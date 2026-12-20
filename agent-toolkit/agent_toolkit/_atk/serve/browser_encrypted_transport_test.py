@@ -23,6 +23,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _held_port,
     _isolate_screen_server,
     _observe_screen_requests,
+    _wait_async_condition,
     _wait_for_server,
     _wait_screen_requests_consumed,
     _wait_wi_initial_load,
@@ -269,7 +270,8 @@ async def _subscribe_and_receive(
 
     def on_update(event: dict[str, Any]) -> None:
         for registration in event["registrations"]:
-            if registration["scopeURL"] == base + "/" and not registered.done():
+            # 登録を入れ替えた直後は、解除済みの古い登録も同じ範囲で届く。 pyfltr: allow-comment
+            if registration["scopeURL"] == base + "/" and not registration["isDeleted"] and not registered.done():
                 registered.set_result(registration["registrationId"])
 
     cdp.on("ServiceWorker.workerRegistrationUpdated", on_update)
@@ -280,7 +282,8 @@ async def _subscribe_and_receive(
         "ServiceWorker.deliverPushMessage",
         {"origin": base, "registrationId": registration_id, "data": json.dumps({"title": title, "body": "", "url": url})},
     )
-    await page.wait_for_function(
+    await _wait_async_condition(
+        page,
         """async title => {
           const registration = await navigator.serviceWorker.getRegistration();
           return (await registration.getNotifications()).some(notice => notice.title === title);
@@ -327,7 +330,8 @@ async def test_switching_keeps_screen_and_web_push(
                     await _wait_marker(page)
                     # 無効へ戻した端末では、WI画面が暗号化のService Workerの登録を解除して読み直す。 pyfltr: allow-comment
                     # 読み直した画面がPush用のService Workerを登録し直す（読み直した画面は制御されない）。 pyfltr: allow-comment
-                    await page.wait_for_function(
+                    await _wait_async_condition(
+                        page,
                         """async ([script, controlled]) => {
                           const registrations = await navigator.serviceWorker.getRegistrations();
                           return registrations.length === 1 &&
@@ -335,7 +339,6 @@ async def test_switching_keeps_screen_and_web_push(
                             Boolean(navigator.serviceWorker.controller) === controlled;
                         }""",
                         arg=[worker, encrypted],
-                        timeout=15000,
                     )
                     await _subscribe_and_receive(context, page, base, worker, f"通知{step}")
                     await page.close()

@@ -1,5 +1,3 @@
-"""lane integrateの計画最終化が、計画の検査を計画の`target_repo`の作業ツリーで行うことを検証する。  pyfltr: allow-comment"""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +26,7 @@ def _plan(path: pathlib.Path, target_repo: pathlib.Path) -> pathlib.Path:
 
 @pytest.mark.parametrize("declared", ["inner", "unrelated"])
 @pytest.mark.cpu_limit(3.0, reason="実Gitの統合と、計画の検査の作業ツリーの選択を確かめる。")
-def test_plan_check_runs_in_plan_target_repo(
+def test_plan_commands_run_in_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], declared: str
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
@@ -37,18 +35,12 @@ def test_plan_check_runs_in_plan_target_repo(
     inner = tmp_path / "inner"
     git_repository.run_git(repo, "worktree", "add", "--quiet", "--detach", str(inner))
     unrelated = git_repository.init_repository(tmp_path / "unrelated", initial_branch="main", commit_message="別")
-    expected = inner if declared == "inner" else worktree
     plan = _plan(tmp_path / "plan.md", inner if declared == "inner" else unrelated)
-    prior = _plan(tmp_path / "prior.md", repo)
     head = git_repository.commit_all(worktree, "成果")
     check = [
         sys.executable,
         "-c",
         _PROBE,
-        "wi-processing-list-check",
-        "--",
-        "--prior-plan",
-        str(prior),
         "--work-dir",
         str(worktree),
     ]
@@ -56,7 +48,7 @@ def test_plan_check_runs_in_plan_target_repo(
     manifest.write_text(
         json.dumps(
             {
-                "plans": [{"name": "plan.md", "commands": [[*check, str(expected), str(plan)]]}],
+                "plans": [{"name": "plan.md", "commands": [[*check, str(worktree), str(plan)]]}],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
                 "verification": [],
             }

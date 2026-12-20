@@ -100,9 +100,7 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    controls = page.locator(
-        "#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, #copy-all-button, .wi-entry-head)"
-    )
+    controls = page.locator("#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, .wi-entry-head)")
     # pyfltr: allow-comment 通常表示での入力（条件検索へ移っても条件の欄は開かない）と、条件検索での入力の両方で確かめる。
     for mode in ("通常表示", "条件検索"):
         await page.get_by_role("radio", name=mode, exact=True).click()

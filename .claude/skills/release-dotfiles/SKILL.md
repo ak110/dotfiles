@@ -58,6 +58,8 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 1. 候補を選ぶ。
    本書と同じ世代のcheckout（以下、ツールのcheckout。統合先など）を使う。
    そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
+   `candidate`と`prepare`は公開担当の判定を通った時だけ進む。
+   originに`release/*`が1本でもあれば新しい便を始めず、表示されたbranchとopen PRを照合して工程8から再開する。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
    修正のCIが未完了なら`candidate`は`null`になり、CIの完了後に判定し直す。
    - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当がない。
@@ -100,16 +102,15 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    stderrに検査名・tree・pyfltrのrun IDと、保存した照合記録の所在が出る。
    壊れたプラグインマニフェストや型不整合の公開を防ぐため、未実行や暫定成功のままではpushせず原因を直して新しい作業ツリーでやり直す。
    取得できた診断とrun IDを記録し、原因を直してから採番前の候補を使い、新しい作業ツリーでやり直す。
-   pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchがないときだけ新しく作る。
-   同名のbranchがあれば、`prepare`はpushせずに失敗する。
-   このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」の手順4・5を適用しない。
+   pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに`release/*`がないときだけ新しく作る。
+   このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」のdry-runと「CIの待機」のbaseline作成を適用しない。
    送信元と宛先はコードが固定するためdry-runで確かめる不確かさがなく、新しいbranchにはpush前のCIのrunがないため、baselineで除くrunがない。
    - 完了条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
    - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`がないと保持される）。
      一致しない時と`prepare`が失敗したときは回収せず、工程8に従う。
 4. release branchのCIを待つ。
    `head`のpush CIを`agent-toolkit:publish-changes/SKILL.md`「CIの待機」で待つ。
-   工程3のpushにはbaselineがないため、同書「待機の起動と回収」のpush前のbaselineがない場合として、`head`を`--wait-sha`へ渡す。
+   工程3のpushにはbaselineがないため、`head`を`--wait-sha`へ渡す。
    `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
@@ -148,10 +149,14 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
-   - 実際に使い方が変わる場合だけ、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」の手順3に従って回答不要の案内UWIを登録する。
+   - 実際に使い方が変わる場合だけ、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従って回答不要の通知UWI（`--question-type=report`）を登録する。
+     自動で更新される環境に`update-dotfiles`の実行を頼まない。
    - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（branch、PR、run）と再開に必要な情報を記録する。
-     マージ前に止まって候補を作り直す場合（工程4の失敗など）は、次の便か緊急便で工程1から判定し直す。
+     マージ前に止まって候補を作り直す場合（工程4の失敗など）は、古いrelease branchを片付けてから次の便か緊急便で工程1から判定し直す。
+     open PRがなく、取得した先端のうち`origin/develop`にないcommitが採番と`master`の取り込みだけかを履歴と差分で確かめる。
+     両条件を満たす場合に限り、確認した先端を期待値に`git push --force-with-lease=refs/heads/<branch>:<完全OID> origin :refs/heads/<branch>`で消す。
+     確かめられない場合は消さず、既存の便の未完了の工程に戻る。
      マージ後の工程は、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」のとおり未完了の工程だけを再開する。
      ユーザーの権限や操作が要る原因のときだけUWIにする。
    - 完了条件: 下の報告の項目がすべて埋まっている。

@@ -7,6 +7,17 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_archive import Record
 from agent_toolkit._git import command
 
+UNSHALLOW_NEXT_ACTION = "private-notesでgit fetch（浅い複製ではgit fetch --unshallow）を行い、履歴と台帳を確認する"
+
+
+def is_shallow(notes: Path) -> bool:
+    result = command.run(["rev-parse", "--is-shallow-repository"], cwd=notes, capture_output=True, text=True)
+    return not result.returncode and result.stdout.strip() == "true"
+
+
+def unshallow(notes: Path) -> bool:
+    return is_shallow(notes) and not command.run(["fetch", "--unshallow"], cwd=notes, capture_output=True).returncode
+
 
 def in_range(item: Record, since: datetime.datetime | None, until: datetime.datetime | None) -> bool:
     if since is None and until is None:
@@ -24,9 +35,8 @@ def bodies(notes: Path, items: dict[str, Record]) -> dict[str, str]:
     return result
 
 
-def _read_batch(notes: Path, items: dict[str, Record]) -> dict[str, str]:
-    queries = "".join(f"{item.commit}:{item.path}\n" for item in items.values())
-    completed = command.run(["cat-file", "--batch"], cwd=notes, capture_output=True, input=queries.encode())
+def _try_read_batch(notes: Path, items: dict[str, Record], queries: bytes) -> tuple[dict[str, str], tuple[str, Record] | None]:
+    completed = command.run(["cat-file", "--batch"], cwd=notes, capture_output=True, input=queries)
     stream = io.BytesIO(completed.stdout)
     result: dict[str, str] = {}
     for name, item in items.items():
@@ -37,8 +47,19 @@ def _read_batch(notes: Path, items: dict[str, Record]) -> dict[str, str]:
             if len(raw) == size and stream.read(1) == b"\n":
                 result[name] = raw.decode().replace("\r\n", "\n")
                 continue
+        return result, (name, item)
+    return result, None
+
+
+def _read_batch(notes: Path, items: dict[str, Record]) -> dict[str, str]:
+    queries = "".join(f"{item.commit}:{item.path}\n" for item in items.values()).encode()
+    result, missing = _try_read_batch(notes, items, queries)
+    if missing is not None and unshallow(notes):
+        result, missing = _try_read_batch(notes, items, queries)
+    if missing is not None:
+        name, item = missing
         raise ActionableError(
             f"退避済みのWIを復元できません: {name}（{item.commit}:{item.path}）",
-            next_action="private-notesでgit fetch（浅い複製ではgit fetch --unshallow）を行い、履歴と台帳を確認する",
+            next_action=UNSHALLOW_NEXT_ACTION,
         )
     return result

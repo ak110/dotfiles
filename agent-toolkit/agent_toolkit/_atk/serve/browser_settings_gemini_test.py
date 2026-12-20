@@ -108,7 +108,11 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         await expect(content).not_to_contain_text("current:")
         await expect(content).not_to_contain_text("observed_at:")
         await expect(content).not_to_contain_text("Google特典")
-        await expect(page.locator('[data-payg-engine="gemini"]')).to_contain_text("モデル単価がないため従量課金を使えません")
+        card = page.locator('[data-payg-engine="gemini"]')
+        if registered:
+            await expect(card).to_contain_text("モデル単価がないため従量課金を使えません")
+        else:
+            await expect(card).to_be_hidden()
         printed.append(await page.content())
         assert not any(key in text for key in keys for text in printed)
         await _screenshot(page, f"usage-google-benefit-{str(registered).lower()}")
@@ -116,6 +120,8 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
     assert config_settings.load_config()["gemini_credits_api_key"] == "dummy-retired"
     await agree(True)
     cli("config", "set", "gemini_credits_api_key", keys[0])
+    cli("config", "set", "gemini_payg_weekly_budget_usd", "10")
+    cli("config", "set", "gemini_payg_api_key", "dummy-browser")
     await agree(True, usage=True)
     await screen_save(keys[1])
     assert config_settings.load_config()["gemini_credits_api_key"] == keys[1]
@@ -123,6 +129,7 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
     cli("config", "set", "gemini_credits_api_key", keys[2])
     await agree(True)
     await screen_save("")
+    cli("config", "set", "gemini_payg_api_key", "--clear")
     await agree(False, usage=True)
     await expect(page.locator('[data-setting="google_credits_permitted"]')).to_have_count(0)
     await screen_save(keys[3])

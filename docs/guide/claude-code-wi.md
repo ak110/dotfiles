@@ -183,17 +183,12 @@ atk wi answer <UWIファイル名> '<回答本文>'
 
 ### 完了したWIをGit履歴に退避する
 
-退避を有効にすると、`atk serve` は裏の同期が成功した後、原則1日1回、採用・不採用から30日を過ぎたAWIとUWIを退避する。
+2027年1月3日（UTC）以降、`atk serve` は裏の同期が成功した後、原則1日1回、採用・不採用から30日を過ぎたAWIとUWIを自動で退避する。
 処理日時が分からない旧形式は、30日前までの履歴に同じパスと内容がある場合に限る。
 未完了のWIや未保存の変更は退避しない。
 
-1. 同じprivate-notesを使う全環境（私用・仕事のLinuxとWindowsを含む）で、先に退避対応版へ更新し、常駐中の旧版も終了する。
-   各複製で `git rev-parse --is-shallow-repository` が `true` なら、private-notesで `git fetch --unshallow` を実行する。完全な複製なら通常の同期でよい。
-2. 全環境の対応を確認したら、1か所のprivate-notesで `wi-archive/enabled-v1` に `v1` の1行を保存し、そのファイルをcommitして共有する。
-   このファイルを削除して共有すると以後の退避を止められる。すでに退避したWIは旧版から読めない。
-
 退避後は対象リポジトリの作業ツリーで `atk wi grep --summary-only --state=all <検索語>` でファイル名と状態を調べ、`atk wi show <WIのファイル名>` で本文を読む。添付の場所は変わらない。
-履歴不足を通知されたら、private-notesで `git fetch`（浅い複製なら `git fetch --unshallow`）を実行する。
+浅い複製のprivate-notesでは退避時と本文の読み取り時に `git fetch --unshallow` で履歴を自動取得し、取得に失敗したときだけ `git fetch`（浅い複製なら `git fetch --unshallow`）を案内する。
 手動で調べる場合は `wi-archive/YYYYMM.json`（採番月）のファイル名に対応する `commit` と `path` を使い、`git show <commit>:<path>` で読む。
 再開には手動でファイルを複製せず、採用済みなら `atk wi return-to-inbox --state=adopted <WIのファイル名>`、不採用なら `atk wi return-to-inbox --state=rejected <WIのファイル名>` を使う。
 最後の処理結果を除いた本文が同じ名前でinboxへ戻り、台帳からその項目が消える。
@@ -244,6 +239,16 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 process-loopは、別のPC、同じPCの別のOSユーザー、同じPCのWindowsとWSLで、同時に動かせる。
 同じリポジトリも複数の場所で処理でき、Claudeのアカウントが違う場所どうしなら両方の利用枠を使える。
 処理中のWIは場所ごとに所有を分けて記録し、互いの作業を戻さない。
+
+統合と公開はリポジトリごとに1か所の常駐が担当する。
+初めて巡回する常駐が担当を登録し、ほかの場所は検証とレビューを終えた変更をレーンごとに1本の一時ブランチで渡す。
+担当はCIに成功した組を取り込み、公開後にそのブランチを片付ける。
+
+担当は`atk config repos list`で、停止・応答なしと取り込み待ち件数は`atk wi process-loop status`で確認できる。
+停止しても担当は自動では移らない。
+移す時は移転先で`atk config repos set <リポジトリ> --publisher here`を実行する。
+`here`の代わりに`remote_hosts`の`<ユーザー>@<ホスト>`も使えるが、接続先を一意に確認できない場合は移転先で実行する。
+担当はOSも区別する。移転前に統合した変更は元の担当が公開を終える。
 
 別の場所で動かし始めるには、その場所で次を行う。
 

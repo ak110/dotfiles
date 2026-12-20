@@ -11,6 +11,9 @@
 
 ## 載せる情報
 
+選択肢で決めるのは問いで尋ねたことだけにする。
+別の要求を取りやめる判断や、未達のまま閉じる判断を選択肢の説明に混ぜない。
+
 - `question`: 疑問文で書く。
   方針確認など、エージェントが決める事項の認識合わせでは、「〇〇してよいか」と許可を求めず、「〇〇すべきだと考える。認識は合っているか」のように、判断を示してから認識を確かめる。
   ユーザーが決める事項（目的・要件・選好・認可）を尋ねるときは、その事項を1文で直接問う。
@@ -76,4 +79,5 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 <!-- return-contract:uwi-question-review:end -->
 
 `process-wi`・`process-loop`・`atk run-skill`で新規質問UWIを保存する前は、GLATasksの方針確認を除いて`uwi-question-review`を1回起動する。
-`agent_decides`なら自律決定し、`ask_user`の時だけ`frontmatter.question_review`を添えて保存する。
+`agent_decides`なら自分で決め、`ask_user`なら`frontmatter.question_review`に`status: ask_user`と`reason`を記して保存する。
+担当を起動できない時は必須の問いだけ、同じ欄に`status: unavailable`を置き、`reason`に起動できない理由を書いて保存する。

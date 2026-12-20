@@ -113,7 +113,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
     await expect(peer).to_have_value("60")
     await expect(local).to_have_value("25")
     if failure == "conflict":
-        retry = page.locator("#settings-group-usage").get_by_role("button", name="再取得", exact=True)
+        retry = page.locator("#settings-group-usage").get_by_role("button", name=f"{host}の設定を再取得", exact=True)
         await retry.click()
         await expect(retry).to_have_count(0)
         await expect(peer).to_have_value("60")
@@ -136,6 +136,7 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
 async def test_settings_weekly_budgets_change_the_read_only_usage(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    config_screen.update_settings({"action": "set", "key": "gemini_payg_api_key", "value": "dummy-browser"})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_args, **_kwargs: 5)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})

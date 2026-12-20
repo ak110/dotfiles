@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import subprocess
 import sys
 import uuid
 
@@ -291,3 +292,54 @@ def test_quota_guard_refuses_launch(normal: pathlib.Path, area: pathlib.Path, mo
     assert _evidence(area)[-1]["decision"] == "refused"
     err = capsys.readouterr().err
     assert "利用枠の保護" in err and "次の操作:" in err
+
+
+@pytest.mark.parametrize("mode", ["ok", "no_login", "interrupted", "failed"])
+def test_login_batch(normal: pathlib.Path, area: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    calls = []
+
+    def run(command, *, cwd, env, stdout, check):
+        home = pathlib.Path(env["HOME"])
+        assert home.parent == area and home != normal
+        assert "ANTHROPIC_API_KEY" not in env
+        calls.append(command[-1])
+        marker = home / "session"
+        if command[-1] == "login":
+            if mode != "no_login":
+                marker.write_text(_SYNTHETIC_SECRET, encoding="utf-8")
+        elif command[-1] == "status":
+            assert stdout == subprocess.DEVNULL
+            if not marker.exists():
+                return subprocess.CompletedProcess(command, 1)
+        else:
+            assert marker.read_text(encoding="utf-8") == _SYNTHETIC_SECRET
+            if mode == "interrupted":
+                raise KeyboardInterrupt
+            if mode == "failed":
+                return subprocess.CompletedProcess(command, 2)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(claude_eval_launch.subprocess, "run", run)
+    args = [
+        "--area",
+        str(area),
+        "--cwd",
+        str(area / "work"),
+        "--login",
+        "--",
+        "claude",
+        "-p",
+        "A",
+        "--next-trial",
+        "claude",
+        "-p",
+        "B",
+    ]
+    if mode == "interrupted":
+        with pytest.raises(KeyboardInterrupt):
+            claude_eval_launch.main(args)
+    else:
+        assert claude_eval_launch.main(args) == {"ok": 0, "no_login": 1, "failed": 2}[mode]
+    assert calls == ["login", "status"] + ([] if mode == "no_login" else ["A", "B"] if mode == "ok" else ["A"])
+    assert not list(area.glob("home-*"))
+    assert _SYNTHETIC_SECRET not in str(_evidence(area))

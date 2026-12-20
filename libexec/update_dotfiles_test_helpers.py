@@ -411,6 +411,39 @@ def _create_git_pair(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path
     return local, seed, remote
 
 
+def _push_upstream_change(local: pathlib.Path, seed: pathlib.Path) -> str:
+    """上流へ1件のcommitを送り、ローカルの追跡refへ取り込んで、そのOIDを返す。  pyfltr: allow-comment"""
+    (seed / "tracked.txt").write_text("upstream\n", encoding="utf-8")
+    _git(seed, "commit", "-am", "upstream")
+    _git(seed, "push")
+    _git(local, "fetch")
+    return _git(seed, "rev-parse", "HEAD")
+
+
+class _PacedTime:
+    """Git更新の待機の経過を`sleep`の累計だけで数える仮想の時計。  pyfltr: allow-comment
+
+    実時間の遅さで期限を早めないよう、生成時に固定した基点に累計を足す。
+    `on_sleep`は各`sleep`の前に呼ぶ。待機に入った時点で試験が実プロセスを終了させる契機に使う。
+    """
+
+    def __init__(self, on_sleep: Any = None) -> None:
+        self.base = time.monotonic()
+        self.offset = 0.0
+        self.on_sleep = on_sleep
+
+    def monotonic(self) -> float:
+        return self.base + self.offset
+
+    def sleep(self, seconds: float) -> None:
+        if self.on_sleep is not None:
+            self.on_sleep()
+        self.offset += seconds
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(time, name)
+
+
 def _patch_real_pull(monkeypatch: pytest.MonkeyPatch, local: pathlib.Path) -> None:
     """競合回復テストのpullだけを一時Gitリポジトリへ向ける。"""
     monkeypatch.setenv("PATH", os.pathsep.join((str(_REPOSITORY_ATK_BIN), os.environ.get("PATH", ""))))

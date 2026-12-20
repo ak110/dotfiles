@@ -11,7 +11,7 @@ lazy from agent_toolkit._atk.managed_temp import trial_registry
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
     """レーンbranchの成果が統合先から辿れることを確かめる。
 
-    最終化で記録した先端、祖先、内容の完全一致のどれかで認める。  pyfltr: allow-comment
+    最終化で記録した先端、祖先、内容の完全一致か、引き渡した枝の先端との一致で認める。  pyfltr: allow-comment
     """
     if _lane_records.common(repo) != record["common_dir"]:
         raise ValueError(Check.DATA.explain("repoのGit共通ディレクトリが所有記録と異なる"))
@@ -24,6 +24,11 @@ def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
     integration = record.get("integration")
     if isinstance(integration, dict) and integration.get("phase") == "finalized" and integration.get("new_head") == head:
         return {"head": head, "base_head": base_head, "basis": "finalized"}
+    handoff = record.get("handoff")
+    if handoff and handoff["head"] == head:
+        ref = f"refs/heads/{handoff['merge_branch']}"
+        if _lane_records.git(repo, "ls-remote", "--refs", "origin", ref).partition("\t")[0] == head:
+            return {"head": head, "base_head": base_head, "basis": "handoff"}
     return prove_heads(repo, head, base_head)
 
 

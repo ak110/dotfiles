@@ -679,7 +679,7 @@ def eligibility(
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
     同じworktreeかbranchを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
     不要の明示では、終了済みの委譲先だけが使った作業ツリーに管理サービスの子として残るCLIを止めてから利用を判定する。
-    branchのcommitは、統合先から辿れるときだけ回収する（`lane_retirement.prove`）。
+    branchのcommitは、統合先から辿れるか、引き渡したリモートの先端と一致するときだけ回収する（`lane_retirement.prove`）。
     早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
     通常の回収では割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
     最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未commit・未追跡の変更があれば保持する。
@@ -810,6 +810,10 @@ def eligibility(
             return data
     current = _lane_records.allocation(dict(record))
     remaining = set(current["lane_wis"]) - set(current["processed_wis"])
+    if not early and (handoff := record.get("handoff")) and remaining == set(handoff["finished"] + handoff["unfinished"]):
+        if state.worktree_path:
+            data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
+        return data
     if not current["integrated"] and (record.get("integration") or {}).get("phase") == "finalized" and remaining:
         # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みに数える。  # pyfltr: allow-comment
         remaining -= _lane_records.settled_wis(record, remaining)

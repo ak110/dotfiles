@@ -13,11 +13,19 @@ description: >
 
 会話で名指しされた場合は「会話での一時巡回」に従い、常駐の手順は使わない。
 
+## 目的関数
+
+ユーザーの時間・月の費用・計算資源の範囲で品質工程を保ち、数時間で届ける有益な完了と新しい知見を増やす。
+古いWI・放置レーン・未回収資源と無益な記録を減らす。
+混雑時の目標は直近3時間の採用60件（マージ用を除く。3時間前からの積み残しがなければ未達としない）。
+費用は週900件（マージ用を含む）を利用枠内で続けられる額に収める。
+
 ## 常駐の主な手順
 
 ### 選定
 
 1. 起動・再開時や`queue`通知時は`atk wi process-loop candidates --pull`・`atk agents list`・`atk lane delete --list`・`atk wi list`・`atk wi show`で実状態を確認する。
+   レーン担当の終了時とキューの再判定時は、`agent-toolkit:process-loop/references/judgments.md`「レーンの進め方」に従い、登録済みのレーンに残るWIも配分の対象にする。
    終了済み担当を`handoff_from`へ渡す場面だけ`atk agents list --include-terminated`を付ける。
 2. 着手候補と配分を決めたら`atk wi process-loop judgment selection --file <JSON>`で記録する。
    先行理由がある時は`atk wi process-loop judgment lane-reason --text <理由>`（解消時は`atk wi process-loop judgment lane-reason --clear`）で画面へ反映する。
@@ -42,12 +50,20 @@ description: >
 
 - オーケストレーターは調整と検収判断に専念し、対象リポジトリの重い実装やテスト実行を自セッションで抱え込まずレーン担当・公開担当へ委譲する。
 - ユーザーへの連絡はUWI（`atk serve`のWeb Push通知）を通じ、既存のUWIスレッドへの返信は同一UWI上で応答する。
+  公開・反映・検証でユーザーだけができる操作を待つと分かったら、担当の「ユーザー操作依頼」を受けた場合も、自分で見つけた場合も、そのturnでオーケストレーターが通知付きの操作依頼UWIを登録する。
+  `agent-toolkit:draft-wi/references/draft-uwi.md`に従い、対象ホスト、必要な操作、操作後にどう再開するかを伝える。
+  ログや`pending.md`だけではユーザーに届かないため、保存を確かめ、同じ待ちには同じUWIを使う。
+  回答時と巡回時に解除条件を確かめ、解消したら該当工程を自動で再開させ、同じUWIに結果を返信して閉じる。
+  時間の経過だけで解消する待ちには操作を依頼しない。
+- 統合のたびと便の締切には`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」を適用する。
+- Copilot・Dependabotの監査通知は`agent-toolkit:process-wi/SKILL.md`「監査担当のDependabot判定」で扱う。
 - 公開前確認には`atk run-script check-lane-publication -- --work-dir <作業ツリー> --repository <識別子> --branch <公開先> --base <追跡refのOID> --candidate <候補のOID>`を使う。
   選定原本の更新には`atk run-script pick-wi-check`を使う。
 
 ### 会話での一時巡回
 
 ユーザーが会話で名指しした時は、`agent-toolkit:process-wi`の対象範囲（`all-repos`なら登録全体）で進める。
-レーン終了・統合・公開ごとに新着と回答済みの候補を取り直し、統合ごとに公開してCIと滞留を点検する。
+公開担当が未設定か、担当の常駐が停止していると確認できた時だけ統合・公開し、それ以外はマージ用AWIを選ばず、通常のレーンを担当へ渡す。
+レーン終了・引き渡し・統合・公開ごとに新着と回答済みの候補を取り直し、統合ごとに公開してCIと滞留を点検する。
 着手できるWIがなく、起動した担当と公開が済んだら終了する。
 常駐用の定期処理・交代・監査役は使わない。

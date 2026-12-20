@@ -123,7 +123,15 @@ function selectPlace(host) {
   else void refreshStatus();
 }
 
+const publisherNotices = document.createElement("div");
+overview.prepend(publisherNotices);
+
 function displayStatus(data) {
+  publisherNotices.replaceChildren(...(data.publisher_notices ?? []).map(text => {
+    const message = document.createElement("p");
+    message.textContent = text;
+    return message;
+  }));
   const state = stopped => stopped == null ? UNKNOWN : stopped ? "停止" : "稼働中";
   if (statusHost !== data.host) {
     lastOrchestrator = null;
@@ -694,7 +702,7 @@ document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind === "loop-log") void refresh();
   if (detail.kind === "loop-reports") void refreshReports(wantedHost);
   if (detail.kind === "loop-directives") void refreshDirectives(wantedHost);
-  if (detail.kind === "loop-status") {
+  if (detail.kind === "loop-status" || detail.kind === "loop-publishers") {
     if (statusPending) statusChanged = true;
     else void refreshStatus();
   }

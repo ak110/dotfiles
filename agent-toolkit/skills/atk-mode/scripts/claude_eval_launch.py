@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, MutableMapping, Sequence
@@ -217,6 +218,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--cwd", type=pathlib.Path, required=True, metavar="DIR", help="子の作業ディレクトリ。評価領域内の既存ディレクトリ。"
     )
+    parser.add_argument(
+        "--login",
+        action="store_true",
+        help="専用ホームで対話ログインし、--next-trialで区切ったclaude -pの試行を順に実行する。終了時にホームを消す。",
+    )
     parser.add_argument("command", nargs=argparse.REMAINDER, help="`--`の後に起動するコマンドと引数（例: `claude -p ...`）。")
     return parser
 
@@ -234,10 +240,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"評価領域は既存ディレクトリの絶対パスで指定する: {area}", file=sys.stderr)
         return 2
     cwd = args.cwd.resolve()
-    evidence = area.resolve() / EVIDENCE_NAME
-    argv = recorded_argv(command)
-    record: dict[str, object] = {"area": str(area.resolve()), "cwd": str(cwd), "argv": argv}
     if sys.platform != "linux":
+        evidence = area.resolve() / EVIDENCE_NAME
+        record = {"area": str(area.resolve()), "cwd": str(cwd), "argv": recorded_argv(command)}
         _append(evidence, {**record, "decision": "refused", "problems": ["Linux以外の保存先の照合は未対応"]})
         print("拒否: Linux以外の保存先の照合は未対応のため起動しない", file=sys.stderr)
         print(
@@ -246,11 +251,55 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return EXIT_REFUSED
+    commands: list[list[str]] = [[]]
+    for arg in command:
+        if args.login and arg == "--next-trial":
+            commands.append([])
+        else:
+            commands[-1].append(arg)
+    if args.login and any(
+        not trial or trial[0] != command[0] or pathlib.Path(trial[0]).name != "claude" or "-p" not in trial
+        for trial in commands
+    ):
+        print("--loginでは各試行をclaude -pで指定する", file=sys.stderr)
+        return 2
     environ = isolated_environment(child_environment(os.environ), area)
+    try:
+        if cwd.is_dir():
+            install_write_guard(environ, cwd)
+        if args.login:
+            for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
+                environ.pop(key, None)
+            for trial in commands:
+                if code := _run(trial, area, cwd, environ, preflight=True):
+                    return code
+            for action in ("login", "status"):
+                if code := _run([commands[0][0], "auth", action], area, cwd, environ, auth=True):
+                    print("認証を確認できないため試行を中止する", file=sys.stderr)
+                    return code
+        for trial in commands:
+            if code := _run(trial, area, cwd, environ):
+                return code
+        return 0
+    finally:
+        if args.login:
+            shutil.rmtree(environ["HOME"])
+
+
+def _run(
+    command: list[str],
+    area: pathlib.Path,
+    cwd: pathlib.Path,
+    environ: dict[str, str],
+    *,
+    auth: bool = False,
+    preflight: bool = False,
+) -> int:
+    evidence = area.resolve() / EVIDENCE_NAME
+    argv = recorded_argv(command)
+    record: dict[str, object] = {"area": str(area.resolve()), "cwd": str(cwd), "argv": argv}
     # 子の会話を評価領域の待ちへ登録させ、隔離の照合に使う。ツールからの直接起動として外させない。  # pyfltr: allow-comment
     environ[session_activity.LAUNCHER_PID_ENV] = str(os.getpid())
-    if cwd.is_dir():
-        install_write_guard(environ, cwd)
     rows, problems = check(environ, cwd, area, command)
     if not cwd.is_dir():
         problems.append(f"作業ディレクトリが存在しない: {cwd}")
@@ -263,13 +312,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"根拠: {evidence}", file=sys.stderr)
         print(_NEXT_STEP, file=sys.stderr)
         return EXIT_REFUSED
+    if preflight:
+        return 0
     quota = direct_launch_quota.blocked_reason("claude")
     if quota is not None:
         _append(evidence, {**record, "decision": "refused", "problems": [quota]})
         print(f"拒否: 利用枠の保護によりClaude Codeを起動しない: {quota}", file=sys.stderr)
         return EXIT_REFUSED
     _append(evidence, {**record, "decision": "launched", "write_roots": [str(cwd)]})
-    returncode = subprocess.run(command, cwd=cwd, env=environ, check=False).returncode
+    output = (subprocess.DEVNULL if command[-1] == "status" else sys.stderr) if auth else None
+    try:
+        returncode = subprocess.run(command, cwd=cwd, env=environ, stdout=output, check=False).returncode
+    except KeyboardInterrupt:
+        _append(evidence, {"decision": "interrupted", "argv": argv})
+        raise
     _append(evidence, {"area": str(area.resolve()), "argv": argv, "decision": "finished", "returncode": returncode})
     return returncode
 

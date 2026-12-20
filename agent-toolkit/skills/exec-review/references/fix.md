@@ -6,7 +6,10 @@
 
 1. `agent-basics:reviewee-standards`に従い、原要求の未達と通常利用での実害がある指摘を採用し、根拠のない過剰追加は不採用理由を残す。
 2. 指摘管理表を使う場合は`atk review-table show`の`row-id`へ`atk review-table respond`で採否（`--decision-file`）と対応結果（`--response-file`等）を記録する。
-   内容は自由記述で簡潔に記してよく、定型ラベル一覧は`agent-toolkit:exec-review/references/review-record-response.md`を参照する。
+   修正前の採否本文には`採否:`の行を1つだけ置き、値は`採用`・`不採用`・`移管`のいずれかだけとする。
+   理由は別の行に書く（標準ラベルは`agent-toolkit:exec-review/references/review-record-response.md`）。
+   移管は登録先を確かめ、対応不要理由に`移管先: <WIファイル名>`を1行添える。
+   起動側は`show --round <対象回> --format=summary`の`unanswered_count`が0で、各`検収結果:`の短縮OIDが修正後のHEADと一致し、結果が合格なら再レビューへ進む。
 3. 同一論点の反復指摘が起きた時は局所パッチを重ねず方式自体を見直し、レビュー担当が再レビュー「要」とした範囲は同一セッションへ`instruction: 再レビューせよ`で新`対象HEAD`を渡す。
 
 ## レビュー修正の履歴統合

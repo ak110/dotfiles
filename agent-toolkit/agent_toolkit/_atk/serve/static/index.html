@@ -144,8 +144,6 @@
       </div>
     </aside>
     <section class="entry-pane card">
-      <div id="copy-all-status" class="secondary-text" role="status" hidden></div>
-      <div id="copy-all-announcement" class="visually-hidden" role="status"></div>
       <div id="result-status" class="visually-hidden" role="status"></div>
       <!-- 外枠は改行を保持する表示（pre-wrap）のため、タグの間へ空白を入れると余分な行になる。 -->
       <div id="list-warning-box" class="list-warning notice notice-warning" role="alert" hidden><details id="list-warning-details"><summary id="list-warning-summary"></summary><div id="list-warning" hidden></div></details></div>
@@ -157,7 +155,6 @@
           </div>
           <span id="loading-indicator" class="inline-loading" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
         </div>
-        <button id="copy-all-button" class="button-text" type="button" title="フィルターに一致する全ページをコピー" aria-label="フィルターに一致する全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg>全ページをコピー</button>
       </div>
       <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
         <div class="wi-entry-table" role="table" aria-label="ワークアイテム一覧">
@@ -189,7 +186,7 @@
     <article id="detail-shell" class="dialog-frame">
       <header class="dialog-header">
         <h2 id="detail-heading" class="page-heading"><span id="detail-filename" class="detail-filename"></span> <span id="detail-state" class="status-chip state-badge"></span></h2>
-        <div id="detail-scroll-actions"></div>
+        <div id="detail-scroll-actions"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button></div>
         <button id="detail-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div id="detail-dialog-body" class="dialog-body" tabindex="0">

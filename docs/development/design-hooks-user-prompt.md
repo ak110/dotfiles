@@ -54,7 +54,7 @@ Claude Codeでターンの途中に人が送った発話は、UserPromptSubmit�
 原因は発話の区切りを示すものが何も届かないことであり、ターンの始まりの`_utterance_notice`が2回目以降に出ないこととは別である。
 
 そこでPostToolUse（`queued_utterances.py`）が、前回の読取位置より後に記録された人の`queued_command`を拾う。
-人の判定は終了工程の取り込み（`termination_evidence_state.read_queued_commands`）と共有し、`origin.kind=human`でサイドチェーンを除く。
+人の判定は`origin.kind=human`でサイドチェーンを除く。
 発話ごとに、発話の冒頭を含めて「発話の理解」を求める通知と、その発話を入力にした範囲の通知・作業契約の案内を返す。
 作業契約の案内はUserPromptSubmitと同じ記録の鍵を使い、原本が変わったときだけ再送する。
 発話の通知の重複抑止は`queued_command`の`source_uuid`ごとに変え、同じ本文の発話も別の発話として届ける。

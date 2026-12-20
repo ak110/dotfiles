@@ -55,10 +55,6 @@ _RECOVERY_GUIDANCE = (
 )
 _FIX_FORMAT_NEXT_ACTION = f"表を次の形式へ直して再実行する。{_RECOVERY_GUIDANCE}"
 _FIX_ROW_NEXT_ACTION = "`atk review-table show <PATH>`で該当行を確認し、表を直して再実行する"
-# 応答本文の必須ラベル。各ラベルに書く内容は  # pyfltr: allow-comment
-# `agent-toolkit:exec-review/SKILL.md`を参照する。  # pyfltr: allow-comment
-# 類似見直しを終えた件数と不採用の根拠を記録時点で書かせるため、列を増やさず本文の行頭ラベルで表す。
-# 書く欄は増えるほど記録が遅くなるため、類似見直しは文章でなく件数だけを書かせる。
 SIMILAR_REVIEW_LABEL = "類似見直し完了件数:"
 ACCEPTANCE_RESULT_LABEL = "検収結果:"
 CAUSE_AXES_LABEL = "同じ原因の軸:"
@@ -369,7 +365,7 @@ def issue_digest(issue: str) -> str:
     return hashlib.sha256(issue_key(issue).encode()).hexdigest()[:ISSUE_DIGEST_LENGTH]
 
 
-# 拒否文・成功の出力・`--help`は採否のラベルをこの並びから組み立て、検査と別の一覧を持たない。  pyfltr: allow-comment
+# 採否の標準ラベルを定義文書と同じ順でヘルプに示す。  pyfltr: allow-comment
 RELATED_ROW_LABEL = "同一論点の前回行:"
 DECISION_LABELS = (
     "採否:",
@@ -443,15 +439,13 @@ def _requires_method_review(related: str | None, disposition: str | None, origin
 
 def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_argument: str = "") -> str:
     del rows, response_argument
-    if not body.strip():
-        raise _ActionableError(f"{_row_position(row_id)}の採否本文が空である", next_action="採否（採用・不採用・移管）を記す")
     disposition = _single_value(body, "採否:")
-    if disposition in DISPOSITION_VALUES:
-        return disposition
-    for cand in DISPOSITION_VALUES:
-        if cand in body:
-            return cand
-    return "採用"
+    if disposition not in DISPOSITION_VALUES:
+        raise _ActionableError(
+            f"{_row_position(row_id)}の採否を一意に読み取れない",
+            next_action=f"採否: で始まる行を1つ置き、値は{'・'.join(DISPOSITION_VALUES)}から選ぶ。理由は別の行に書く",
+        )
+    return disposition
 
 
 def response_labels(row: list[str], disposition: str) -> tuple[str, ...]:

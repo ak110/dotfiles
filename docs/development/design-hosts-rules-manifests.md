@@ -11,9 +11,9 @@ Codexのコマンド回収は、外側の`functions.exec`のcellと内側の`exe
 
 hook・MCP定義などホスト別に明確に分離された資源を除き、Claude CodeとCodexに共通するルール・スキルは`agent-toolkit/`の共有原本で定義する。
 Codexだけの公開能力との差分は上書きとして置き、共通の入口と手順書へCodex固有の条件を持ち込まない。
-Codexに固有の操作は、全主体向けとメイン向けを`agent-toolkit/skills/host-codex/SKILL.md`の1ファイルへ置き、冒頭の「読む節」の表が条件と主体ごとに読む節を選ばせる。
+Codexに固有の操作は、全主体向けとメイン向けを`agent-toolkit/skills/host-codex/SKILL.md`の1ファイルへ置き、ホスト固有の操作ごとに節を分ける。
 本文を自動では配らず読む主体が節を選ぶため、メイン向けの節を同じファイルへ置いても委譲先へは届かない。
-ホスト間の差の一覧は`agent-toolkit/skills/run-commands/SKILL.md`にある。
+ホスト別の操作はそれぞれのスキルで扱う。
 Codex基礎指示の上書きは、確認・待機・並列化・ツール利用前説明のホスト契約をCodex側へ閉じ込め、Claude Codeの共通契約を変更しない。
 Codexの委譲は、`spawn_agent`・`send_message`・`followup_task`・`wait_agent`・`interrupt_agent`を使うネイティブ方式とagents_server方式を分ける。
 ネイティブ方式では`fork_turns`が選ぶ会話履歴、worktreeの`AGENTS.md`、`SubagentStart` hookが所在を示す`agent-toolkit:delegate/references/subagent.md`を独立した入力とする。

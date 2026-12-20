@@ -113,3 +113,29 @@ def test_leaves_user_hooks_path_outside_git_directory(
         run_git(other, "config", "core.hooksPath", shared.as_posix())
     (other / "a.txt").write_text("b\n", encoding="utf-8")
     run_git(other, "commit", "-am", "他のリポジトリ")
+
+
+def test_registered_public_repository_uses_dotfiles_checker(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    checker = repo / "scripts/check_push_terms.py"
+    checker.parent.mkdir()
+    checker.touch()
+    other = init_repository(repo.parent / "other", files={"a": "a"}, commit_message="base")
+    run_git(other, "remote", "add", "origin", "https://github.com/ak110/gv.git")
+    settings = {"github.com/ak110/gv": {"path": str(other)}, "github.com/ak110/lc": {}}
+    monkeypatch.setattr(setup_commit_hook.config_settings, "repository_settings", lambda **_kwargs: settings)
+    monkeypatch.setattr(setup_commit_hook, "_prek", lambda _root: sys.executable)
+    (repo / ".git/hooks").mkdir(exist_ok=True)
+    (repo / ".git/hooks/pre-commit").touch()
+    hook = other / ".git/hooks/pre-push"
+    assert setup_commit_hook.run(repo).changed
+    assert checker.as_posix() in hook.read_text(encoding="utf-8")
+    assert hook.read_text(encoding="utf-8").endswith(' "$2"\n')
+    assert not setup_commit_hook.run(repo).changed
+    hook.write_text("custom", encoding="utf-8")
+    assert setup_commit_hook.run(repo).notices
+    assert hook.read_text(encoding="utf-8") == "custom"
+    if sys.platform != "win32":
+        hook.unlink()
+        hook.symlink_to("pre-commit")
+        assert setup_commit_hook.run(repo).notices
+        assert hook.is_symlink() and not (hook.parent / "pre-commit").exists()

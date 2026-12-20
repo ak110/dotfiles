@@ -89,6 +89,40 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       shared.element.append(wrapper);
       shared.inputs.push(input);
     }
+    const field = element("div", "", "settings-field");
+    const destination = control();
+    const label = element("label", "publisher");
+    label.htmlFor = destination.id;
+    record.publisher = element("span", "", "secondary-text");
+    record.publisher.id = `publisher-${nextFieldId()}`;
+    destination.setAttribute("aria-describedby", record.publisher.id);
+    const outcome = element("p", "", "settings-row-result");
+    const change = button("担当を変更", async () => {
+      const publisher = destination.value.trim();
+      if (!publisher) {
+        destination.focus();
+        return;
+      }
+      const target = publisher === "here" ? data("").publisher_here ?? hostLabel("") : publisher;
+      if (!window.confirm(`${repo} の公開担当を ${target} に変更しますか？`)) return;
+      change.disabled = true;
+      try {
+        const payload = {action: "repo", operation: "publisher", repo, publisher, user_instruction: true};
+        if (await actions.run("", payload, outcome)) destination.value = "";
+      } finally {
+        change.disabled = false;
+      }
+    }, "button-secondary");
+    const controls = element("div", "", "form-actions");
+    destination.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        change.click();
+      }
+    });
+    controls.append(record.publisher, change);
+    field.append(label, destination);
+    shared.element.append(field, controls, outcome);
     common.append(shared.element);
     shared.payload = () => {
       const payload = {action: "repo", operation: "set", repo};
@@ -185,6 +219,8 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         record = newRepositoryRecord(repo);
         repositories.set(repo, record);
       }
+      const here = data("").publisher_here ?? hostLabel("");
+      record.publisher.textContent = `現在の担当: ${data("").publishers?.[repo] ?? "未設定"}。here（${here}）または ユーザー@ホスト を入力してください。`;
       record.up.disabled = position === 0;
       record.down.disabled = position === ordered.length - 1;
       const values = repositoryValues(attributes);

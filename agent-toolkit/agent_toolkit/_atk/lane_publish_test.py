@@ -235,3 +235,28 @@ def test_publication_without_ci_and_foreign_record(site: _Site) -> None:
         *("--branch", "main", "--base", site.candidate, "--candidate", site.base, "--record", result["record"]),
     )
     assert code == 1 and not out and "別の公開" in err
+
+
+def test_publication_removes_only_complete_groups(site: _Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    registered = lane_publish.lane_run_merge._shared_branches
+    monkeypatch.setattr(lane_publish.lane_run_merge, "_shared_branches", lambda *args: registered(*args) | {"registered"})
+    directory = site.flow.notes / "2026" / "12"
+    directory.mkdir(parents=True, exist_ok=True)
+    branches = ["ready", "pending", "rejected", "changed", "develop", "registered", "release/next"]
+    for index, branch in enumerate(branches):
+        git_repository.run_git(site.flow.repo, "push", "origin", f"{site.base}:refs/heads/{branch}")
+        for num in range(3):
+            state = {"pending": "inbox", "rejected": "rejected"}.get(branch, "adopted") if num == 2 else "adopted"
+            head = site.candidate if branch == "changed" else site.base
+            (directory / f"20261201-12000{index}-00{num + 1}.md").write_text(
+                f"---\ntarget_repo: {_REPOSITORY}\ntype: awi\nstate: {state}\n"
+                f"merge_branch: {branch}\n---\n\n# test\n\n{head}\n",
+                encoding="utf-8",
+            )
+    code, _, err = site.publish()
+    assert code == 0, err
+    assert "changed" in err and "rejected" in err
+    assert set(
+        git_repository.git_output(site.bare, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads").splitlines()
+    ) == {"main", *branches[1:]}
+    assert sum(":refs/heads/ready" in args for args in site.pushes) == 1

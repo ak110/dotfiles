@@ -524,6 +524,15 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             "actions": {"スーパーバイザーの停止": not running},
         }
 
+    async def publishers(_host: str) -> dict[str, list[str]]:
+        import asyncio  # noqa: PLC0415
+
+        from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
+
+        rows = await asyncio.to_thread(publisher_status.notices, operations.publisher_inbox)
+        return {"publisher_notices": rows}
+
+    store.register("loop-publishers", publishers, 60, watched_only=True)
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)
 
     @app.get("/api/process-loop/status")
@@ -539,6 +548,7 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         return json_no_store(
             {
                 **entry.value,
+                **(store.get("loop-publishers").value or {}),
                 "stale": lost or entry.error is not None or store.get("loop-host").error is not None,
                 "places": [dataclasses.asdict(item) for item in places],
             }

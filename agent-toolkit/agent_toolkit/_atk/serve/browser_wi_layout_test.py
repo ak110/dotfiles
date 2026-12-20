@@ -310,7 +310,7 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
     await page.locator("#search-input").fill("編集対象")
     await playwright.async_api.expect(rows).to_have_count(1)
     await playwright.async_api.expect(page.locator("#result-status")).to_have_text("1件を表示")
-    controls = ["#refresh-button", "#create-button", "#search-input", "#copy-all-button"]
+    controls = ["#refresh-button", "#create-button", "#search-input"]
 
     async def control_positions() -> list[dict[str, float]]:
         return [await page.locator(selector).evaluate("e => e.getBoundingClientRect().toJSON()") for selector in controls]
@@ -332,16 +332,16 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
     await playwright.async_api.expect(message).to_contain_text(error)
     assert await control_positions() == before
     await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
-    copy_all = page.locator("#copy-all-button")
+    copy_button = page.locator("#entry-list .entry-copy").first
     assert await rows.first.evaluate(_NOTICE_REACH_SCRIPT), "先頭行が通知に覆われる"
-    assert await copy_all.evaluate(_NOTICE_REACH_SCRIPT), "全ページをコピーが通知に覆われる"
+    assert await copy_button.evaluate(_NOTICE_REACH_SCRIPT), "コピーが通知に覆われる"
     await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
-    box = await copy_all.bounding_box()
+    box = await copy_button.bounding_box()
     assert box is not None
     await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    await playwright.async_api.expect(page.locator("#copy-all-announcement")).to_have_text("1件をコピーしました。")
+    await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
 
-    assert (await page.evaluate("navigator.clipboard.readText()")).startswith("awi.md ")
+    assert (await page.evaluate("navigator.clipboard.readText()")) == await copy_button.get_attribute("data-key")
     if long_error:
         await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
         assert await message.evaluate("e => e.scrollTop === 0")

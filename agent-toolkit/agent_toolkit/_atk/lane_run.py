@@ -24,9 +24,24 @@ import typing
 import uuid
 from collections.abc import Callable, Generator, Sequence
 
-from agent_toolkit._atk import lane_integration_input, lane_integration_steps, lane_records, lane_report, lane_run_merge
+from agent_toolkit._atk import (
+    lane_integration_input,
+    lane_integration_steps,
+    lane_merge_groups,
+    lane_records,
+    lane_report,
+    lane_run_merge,
+)
 from agent_toolkit._atk.wi import frontmatter
-from agent_toolkit._common import atomic_file, delegated_session, file_lock, host_homes, mcp_environment, state_paths
+from agent_toolkit._common import (
+    atomic_file,
+    delegated_session,
+    file_lock,
+    host_homes,
+    mcp_environment,
+    private_notes,
+    state_paths,
+)
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._common.rejection import Check
 
@@ -650,7 +665,7 @@ class _Run:
                 if changes := self.git("status", "--porcelain"):
                     raise _Blocked("merge", "other", Check.DATA.explain(f"未commitの変更が残っている:\n{changes}"))
                 self.merge("merge", self.target, "統合先")
-                for item in selection["included"]:
+                for item in {row["branch"]: row for row in selection["included"]}.values():
                     self.merge("merge", item["head"], f"{item['wi']}（{item['branch']}）")
         if (failure := self.verify()) is not None:
             raise _Blocked("verify", "other", failure)
@@ -691,6 +706,10 @@ class _Run:
                     reviewed.append("--restart-review")
                 self.atk(target, *command, *reviewed, "--check-only")
             try:
+                if self.data["merge"]:
+                    lane_merge_groups.require_complete(
+                        private_notes.default_private_notes(), {wi: lane_integration_steps.local_wi_text(wi) for wi in notes}
+                    )
                 self.atk(target, *command, *reviewed, "--run-verification")
             except _TargetAdvanced:
                 continue

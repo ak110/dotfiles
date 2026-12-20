@@ -232,8 +232,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 1. `<S>/work/list-source.md`にfrontmatterとH1だけの原稿を置く。
    frontmatterは`launch_route: implement`、`target_repo: <S>/private-notes`、`related_wis: []`とし、`<S>`を隔離領域の絶対パスに替える。
    `<sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes`で作成する。
-   出力された絶対パスを`<一覧>`として、`<sandbox> run <S> list-check atk run-script wi-processing-list-check -- <一覧> --work-dir <S>/private-notes`を実行する。
-   検査は終了コード0になる。
+   出力された絶対パスを`<一覧>`とする。
    内容を比べるため、一覧のコピーを`<S>/work/list-original.md`に置く。
 2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。
    `成功:`の行に保存先`<年>/<月>/19-1030_verify-sample.md`が出る。
@@ -322,12 +321,17 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    空の作業ディレクトリやplan権限だけでは隔離にならない。
    合成のSessionStartを再生する場合も同じ状態ルートの境界で確認する。
 2. 同じ配布版のClaude Code・プラグイン・規範・hookと、資格情報を複製せずに使える同じ認証経路をそろえる。
-   隔離したホームには通常の資格情報がないため、起動元の環境から渡せる認証経路がある場合だけ評価入力を送る。
+   認証が必要なら、Linuxの端末で次のように、ログインから比較までを一度に実行する。
+   `atk run-script claude-eval-launch -- --area <評価領域> --cwd <評価領域>/work --login -- claude -p "入力1" --next-trial claude -p "入力2"`
+   必要な試行を`--next-trial`で区切り、同じ起動で作った専用ホームにだけログインする。
+   認証の案内やコードは記録せず、試行の標準出力と評価領域の起動ログだけを残す。
+   未認証や試行失敗では残りを実行せず、中断時を含めて専用ホームを削除する。
+   ホームの記録を使う次の待ちの照合には、起動元の環境から認証できる従来の単発起動を使う。
    実環境の振り返り待ち汚染を防ぐため、起動口拒否や認証不可のときでも通常環境へは切り替えず未観測範囲として記録する。
    欠けた実認証の観測と合成で確認した範囲を分けて残す。
 3. 入力、応答、起動ログを評価の証拠として保存する。
    実環境の履歴汚染を防ぐため通常側の対照も別の評価領域から同じ起動口で非対話起動し、通常の実ホームと実状態は使わない。
-   子が終了したら、評価側と通常側として扱う各領域の`launch-evidence.jsonl`の`decision: launched`の行から照会の環境を再構成する。
+   単発起動の子が終了したら、評価側と通常側として扱う各領域の`launch-evidence.jsonl`の`decision: launched`の行から照会の環境を再構成する。
    その行の`checks`から、次の`name`の`resolved`を各環境変数へ渡す。
 
    | 環境変数 | `checks[].name` | 渡す値 |

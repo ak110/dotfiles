@@ -388,3 +388,67 @@ def test_assignment_added_after_selection_is_refused(merge: _Merge) -> None:
     record.write_text(json.dumps(data), encoding="utf-8")
     code, out = merge.run()
     assert code != 0 and "割当が変わった" in out
+
+
+def _set_branch(flow: _Flow, wi: str, branch: str) -> None:
+    (path,) = flow.notes.rglob(wi)
+    body = path.read_text(encoding="utf-8").replace("---\n", f"---\nmerge_branch: {branch}\n", 1)
+    path.write_text(body, encoding="utf-8")
+
+
+def test_create_requires_complete_group(flow: _Flow) -> None:
+    wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
+    for wi in wis:
+        _set_branch(flow, wi, "feat/group")
+    flow.ok("wi", "commit")
+    code, _, err = flow.atk(
+        "lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", "lane-01", "--wi", wis[0], "--wi", wis[1]
+    )
+    assert code != 0 and wis[2] in err and "merge_branch" in err
+
+
+def _group(merge: _Merge) -> None:
+    first, second, third = merge.wis
+    merge.branch(second, {"src/second.py": "1\n"}, start="feat/first")
+    merge.branch(third, {"src/third.py": "1\n"}, start="feat/second")
+    for wi in (first, second):
+        merge.texts[wi] = (
+            merge.texts[wi].replace(f"feat/{merge.flow.titles[wi]}", "feat/third").replace(merge.heads[wi], merge.heads[third])
+        )
+        merge.heads[wi] = merge.heads[third]
+
+
+def test_same_branch_is_merged_once(merge: _Merge, monkeypatch: pytest.MonkeyPatch) -> None:
+    _group(merge)
+    calls = []
+    original = lane_run._Run.merge
+
+    def record(run: Any, step: str, revision: str, label: str) -> None:
+        calls.append(revision)
+        original(run, step, revision, label)
+
+    monkeypatch.setattr(lane_run._Run, "merge", record)
+    code, out = merge.run()
+    assert code == 0, out
+    assert calls.count(merge.heads[merge.wis[0]]) == 1
+    assert [_state(merge.flow, wi) for wi in merge.wis] == ["adopted"] * 3
+
+
+def test_exclude_whole_branch(merge: _Merge) -> None:
+    _group(merge)
+    _commented(merge, merge.wis[1])
+    before = merge.target()
+    code, out = merge.run()
+    assert code != 0 and merge.target() == before, out
+    assert {item["wi"] for item in merge.data()["merge"]["excluded"]} == set(merge.wis)
+
+
+def test_added_after_creation(merge: _Merge) -> None:
+    _group(merge)
+    extra = _add_awi(merge.flow, "extra")
+    _set_branch(merge.flow, extra, "feat/third")
+    merge.flow.ok("wi", "commit")
+    before = merge.target()
+    code, out = merge.run()
+    assert code != 0 and merge.target() == before, out
+    assert extra in _report(out).summary

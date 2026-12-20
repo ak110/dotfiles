@@ -624,3 +624,61 @@ def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(
     assert coverage == {"previous": 1, "current": 0}
     assert rows[-1]["since"] == datetime.datetime.fromisoformat(later).astimezone().isoformat()
     assert rows[-1]["until"] == datetime.datetime.fromisoformat(periods[1][1]).astimezone().isoformat()
+
+
+@pytest.mark.parametrize("repo", ["ak110/dotfiles", "example/project"])
+def test_ci_period_reuses_completed_failures(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, repo: str
+) -> None:
+    run = _github_run(21, "2026-10-06T12:00:00Z", conclusion="failure")
+    base = f"repos/{repo}/actions/runs/21"
+    jobs_url = f"{base}/attempts/1/jobs?per_page=100"
+    artifacts_url = f"{base}/artifacts?per_page=100"
+    calls = []
+    jobs = [
+        {
+            "name": name,
+            "id": index,
+            "head_sha": run["head_sha"],
+            "started_at": run["created_at"],
+            "completed_at": "2026-10-06T12:01:00Z",
+            "conclusion": "failure",
+            "steps": [{"name": step, "conclusion": "failure"}],
+        }
+        for index, (name, step) in enumerate(
+            [("browser-e2e (1/4)", "Browser tests"), ("test-linux", "必須checkの全実行結果確認")], 1
+        )
+    ]
+
+    def github(endpoint: str, *, paginate: bool = False) -> Any:
+        if paginate:
+            calls.append(endpoint)
+            if endpoint == artifacts_url:
+                return [{"artifacts": [], "total_count": 0}]
+            assert endpoint == jobs_url
+            return [{"jobs": jobs, "total_count": len(jobs)}]
+        if "/attempts/1" in endpoint:
+            return run
+        assert f"repos/{repo}/actions/runs?event=push" in endpoint
+        return {"total_count": 1, "workflow_runs": [run] if endpoint.endswith("&page=1") else []}
+
+    monkeypatch.setattr(cost_metrics.config_settings, "repository_settings", lambda **_kwargs: {f"github.com/{repo}": {}})
+    monkeypatch.setattr(session_ci_first_runs, "_github", github)
+    monkeypatch.setattr(session_ci_failure_evidence, "_github", github)
+    monkeypatch.setattr(session_ci_failure_evidence, "_hook_configuration", lambda *_: {})
+    outputs = []
+    for expected_hits in (0, 1):
+        claude, codex, notes = map(str, dataset)
+        args = ["--claude-projects-dir", claude, "--codex-sessions-dir", codex, "--private-notes", notes]
+        assert cost_metrics.main([*args, "--only", "ci", "--since", "2026-10-05", "--until", "2026-10-12"]) == 0
+        captured = capsys.readouterr()
+        assert f"保存から {expected_hits} 件" in captured.err
+        rows = [json.loads(line) for line in captured.out.splitlines()]
+        outputs.append([row for row in rows if row["kind"] in ("cost-metrics-week", "cost-metrics-ci-period")])
+    assert outputs[0] == outputs[1]
+    assert calls == ([jobs_url, artifacts_url] if repo == "ak110/dotfiles" else [jobs_url])
+    summary = next(row for row in outputs[1] if row["kind"] == "cost-metrics-ci-period")
+    assert len(summary["first_failures"]) == 1
+    week = next(row for row in outputs[1] if row["kind"] == "cost-metrics-week")
+    unit = next(group for group in week["first_pass"] if group["stage"] == "ci")["units"][0]
+    assert unit["ci_failure_evidence"]["jobs"][0]["job"] == "browser-e2e (1/4)"

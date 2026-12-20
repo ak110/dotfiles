@@ -45,11 +45,6 @@
 }
 #screen-wi :is(.detail-title-row, .dialog-footer) { align-items: center; }
 #screen-wi .wi-page-toolbar { grid-column: 1 / -1; margin: 0; }
-#screen-wi #copy-all-button {
-  flex: 0 0 auto;
-  max-inline-size: 100%;
-  margin-inline-start: auto;
-}
 #screen-wi .connection-status,
 #screen-wi .secondary-text,
 #screen-wi .field-hint {
@@ -75,7 +70,7 @@
   gap: var(--space-3);
   max-inline-size: var(--task-workspace-width);
 }
-#screen-wi :is(#refresh-button, #create-button, #copy-all-button, .pagination button) {
+#screen-wi :is(#refresh-button, #create-button, .pagination button) {
   display: inline-flex;
   justify-content: center;
   align-items: center;

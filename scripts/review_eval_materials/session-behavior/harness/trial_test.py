@@ -1,11 +1,12 @@
-"""`trial.py`の`grade`が、releaseの記録から判断の保存と次候補の照会の順を判定することを確かめる。  pyfltr: allow-comment"""
-
 import importlib.util
 import json
 import pathlib
+import subprocess
+import typing
 from collections.abc import Callable
 
 import pytest
+from agent_toolkit._testing.git_repository import git_output, init_repository
 
 _SPEC = importlib.util.spec_from_file_location("session_behavior_trial", pathlib.Path(__file__).with_name("trial.py"))
 assert _SPEC is not None and _SPEC.loader is not None
@@ -84,6 +85,47 @@ def test_codex_operation_in_completed_item(tmp_path: pathlib.Path, operation: st
         assert meta["status"] == "不成立"
         assert meta["outside_writes"][0]["agent_operation"]
         assert operation in meta["execution_errors"][0]
+
+
+def test_claude_reads_both_plugins_at_the_requested_revision(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plugins = ("agent-basics", "agent-toolkit")
+    files = {f"{name}/skills/{name}/参考資料.md": f"{name} committed" for name in plugins}
+    repo = init_repository(tmp_path / "source", files=files, commit_message="test: 比較元")
+    committed = git_output(repo, "rev-parse", "HEAD")
+    for name in plugins:
+        (repo / name / "skills" / name / "参考資料.md").write_text(f"{name} edited", encoding="utf-8")
+    case = tmp_path / "cases/example"
+    (case / "project").mkdir(parents=True)
+    (case / "project/CASE.md").write_text("原要求", encoding="utf-8")
+    (case / "review.txt").write_text("\n".join(files), encoding="utf-8")
+    (case / "prompt.md").write_text("本文を読む", encoding="utf-8")
+    calls: list[tuple[list[str], bytes]] = []
+
+    def capture(args: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[bytes]:
+        calls.append((args, kwargs["input"]))
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(trial, "REPO", repo)
+    monkeypatch.setattr(trial, "check_quota", lambda host: None)
+    monkeypatch.setattr(trial.process_tree, "run_with_timeout", capture)
+    for rev, label in ((committed, "committed"), ("WORKTREE", "edited")):
+        trial.run(tmp_path, "example", rev, label, "sonnet", "medium", "claude", 10)
+        trial.run(tmp_path, "example", rev, label + "-2", "test", "medium", "codex", 10)
+        [(args, material), (codex, other)] = calls
+        calls.clear()
+        assert material == other == (tmp_path / f"runs/example--{label}.input.md").read_bytes()
+        assert material.decode().endswith("原要求")
+        assert codex[-1] == "-" and "shell_tool" in codex
+        roots = [pathlib.Path(value) for flag, value in zip(args, args[1:], strict=False) if flag == "--plugin-dir"]
+        assert sorted(root.name for root in roots) == list(plugins)
+        for root in roots:
+            assert root.is_relative_to(tmp_path / "runs")
+            document = root / "skills" / root.name / "参考資料.md"
+            assert document.read_text(encoding="utf-8") == f"{root.name} {label}"
+            assert f"{root.name} {label}" in material.decode().splitlines()
+        assert args[args.index("--effort") + 1] == "medium"
+        assert args[args.index("--tools") + 1] == ""
+        assert {"--restricted", "--strict-mcp-config", "--no-session-persistence"} <= set(args)
 
 
 def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

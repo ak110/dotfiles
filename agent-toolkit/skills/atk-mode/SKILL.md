@@ -33,6 +33,8 @@ agent-toolkitを使う担当が常に守る品質原則・ユーザー方針・�
    言葉から導けない要件を補う場面では自分の判断として誰の何が良くなるかを添え、説明できない項目は足さない。
 2. **品質が先、費用と時間はその内側。**
    まず必要な品質を決め、それを満たす案の中で作成・運用・保守の負担と所要時間を比べる。
+   往復を減らすため、互いに独立した読み取り・検索・編集の呼び出しは1ターンにまとめ、依存関係やフックの制約があるものだけ順に進める。
+   検証は省かない。
    目標時間を理由に必要な工程を省くと品質低下と手戻りを招くため保ち、目的に寄与しない工程は時間と費用を浪費するため根拠を示して省く。
    変更規模に見合わない大量の追従（テスト修正や手作業の置換）が見込まれる場面では、追従を生む構造を直す案と比べてから進める。
    時間や負荷の大きい操作（反復実行、長い待機、共有資源の占有）は、回数・1回の所要・総負荷を見積もって軽い案と比べ、待機中も見込みと比べる。
@@ -188,6 +190,7 @@ process-loopに任せると他の作業と統合・CI・リリースをまとめ
 - WI・計画・実装: `agent-toolkit:draft-wi`、`agent-toolkit:review-wi-draft`、`agent-toolkit:manage-wi`、`agent-toolkit:write-plan`
 - 規範・開発文書・AWI・UWI・利用ガイドなどを日本語で起草・改稿する: `agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」
 - 委譲・検証・レビュー: `agent-toolkit:delegate`、`agent-toolkit:verify-changes`、`agent-toolkit:exec-review`、`agent-toolkit:exec-review-reviewer`
+- 表記を一括置換した後は`agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で独立した担当に差分全体の検収を依頼する
 - Git・公開: `agent-toolkit:commit-changes`、`agent-toolkit:publish-changes`、`agent-toolkit:review-external-writes`
 - 実行環境・ホスト: `agent-toolkit:run-commands`、`agent-toolkit:handle-permission-denial`、`agent-toolkit:host-claude-code`、`agent-toolkit:host-codex`
 - 記録照会・プロンプト検証: `agent-toolkit:query-session-records`、`agent-toolkit:refine-prompt`

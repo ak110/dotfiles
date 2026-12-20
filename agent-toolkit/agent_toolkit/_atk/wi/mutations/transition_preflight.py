@@ -38,8 +38,9 @@ _AGENT_REMOVE_NEXT_ACTION = "削除はユーザーへ依頼する。不要にな
 _IMPLICIT_TERMINAL_STATE_PRIORITY = (WI_STATE_PROCESSING, WI_STATE_INBOX, WI_STATE_HOLD)
 
 _ANSWER_DISPOSITIONS_NEXT = (
-    "回答の保存要否を確かめ、反映後に --answer-dispositions のJSONで各UWI名に "
-    '{"artifact":"次の判断で参照する成果物"} または {"reason":"保存対象外の理由"} を対応させて再実行する'
+    "AWI名だけでなく反映箇所と判断を1行で記す。例: --answer-dispositions のJSONで各UWI名に "
+    '{"artifact":"20261201-090000-001.md の完成条件に、通知は手動時だけと明記"} '
+    'または {"reason":"保存対象外の理由"} を対応させて再実行する'
 )
 
 

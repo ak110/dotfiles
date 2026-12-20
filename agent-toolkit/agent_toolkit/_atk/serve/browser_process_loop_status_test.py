@@ -194,3 +194,30 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(page.locator("#process-loop-transcript > .event").last).to_be_in_viewport()
         await page.locator("#process-loop-overview-button").press("Enter")
         await expect(report).to_contain_text("Windowsでの検証")
+
+
+@pytest.mark.parametrize(("state", "label"), [("stopped", "停止"), ("unknown", "応答なし")])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_publisher_notice(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state: str, label: str
+) -> None:
+    from agent_toolkit._atk import config_settings, publisher, publisher_gate  # noqa: PLC0415
+
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    repo = "github.com/example/project"
+    owner = publisher.Publisher("peer", "dev", "Linux")
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {}})
+    monkeypatch.setattr(publisher, "get_publisher", lambda _repo: owner)
+    monkeypatch.setattr(publisher_gate, "publisher_state", lambda _owner: state)
+    wi_entry_files.entry_path(tmp_path, "20261201-120000-001.md").write_text(
+        f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\nmerge_branch: example\n---\n\n# Changes\n", encoding="utf-8"
+    )
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        overview = page.locator("#process-loop-overview")
+        for width in (1280, 390):
+            await page.set_viewport_size({"width": width, "height": 900})
+            for text in (f"publisher {owner} {label}", "取り込み待ち 1件", f"atk config repos set {repo} --publisher here"):
+                await playwright.async_api.expect(overview).to_contain_text(text)
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory) / f"publisher-{state}-{width}.png")

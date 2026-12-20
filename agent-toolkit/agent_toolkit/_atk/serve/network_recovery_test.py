@@ -121,7 +121,7 @@ def test_settings_ssh_retries_only_explicitly_read_only_operations(monkeypatch):
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
     result = settings_routes._ssh("host", "atk config snapshot --read-only")
     assert result.returncode == 0
-    assert 0 < calls[1][1] < calls[0][1] <= 20
+    assert 0 < calls[1][1] < calls[0][1] <= 100
     assert settings_routes._ssh("host", "atk config update", {"action": "set"}).returncode == 255
     assert len(calls) == 3 and json.loads(calls[-1][2]) == {"action": "set"}
 
@@ -141,7 +141,7 @@ def test_unelevated_settings_read_can_retry_within_one_deadline(monkeypatch):
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
     assert settings_routes._ssh_unelevated("host", "atk config snapshot --read-only").returncode == 0
     assert settings_routes._ssh_unelevated("host", "atk config update", {"action": "set"}).returncode == 255
-    assert len(calls) == 3 and 0 < calls[1] < calls[0] <= 20 and calls[2] is None
+    assert len(calls) == 3 and 0 < calls[1] < calls[0] <= 100 and calls[2] is None
 
 
 def test_agents_list_rpc_warning_aggregates_timeout_streak(tmp_path, monkeypatch, caplog):

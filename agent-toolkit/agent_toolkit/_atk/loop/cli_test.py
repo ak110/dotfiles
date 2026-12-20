@@ -172,3 +172,33 @@ def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     cli.print_status()
     (line,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("オーケストレーター:")]
     assert line.startswith("オーケストレーター: 動いていない（利用上限の解除待ち（")
+
+
+@pytest.mark.parametrize(("state", "label"), [("stopped", "停止"), ("unknown", "応答なし"), ("running", None)])
+def test_publisher_status(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    label: str | None,
+) -> None:
+    from agent_toolkit._atk import config_settings, publisher, publisher_gate  # noqa: PLC0415
+    from agent_toolkit._testing import wi_entry_files  # noqa: PLC0415
+
+    _status(tmp_path, monkeypatch, running=True, answers={})
+    repo = "github.com/example/project"
+    owner = publisher.Publisher("peer", "dev", "Linux")
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {}})
+    monkeypatch.setattr(publisher, "get_publisher", lambda _repo: owner)
+    monkeypatch.setattr(publisher_gate, "publisher_state", lambda _owner: state)
+    for index, kind in enumerate(("inbox", "inbox", "adopted")):
+        wi_entry_files.entry_path(tmp_path, f"20261201-120000-00{index + 1}.md").write_text(
+            f"---\ntype: awi\nstate: {kind}\ntarget_repo: {repo}\nmerge_branch: example\n---\n\n# Changes\n", encoding="utf-8"
+        )
+    cli.print_status(tmp_path)
+    text = capsys.readouterr().out
+    command = f"atk config repos set {repo} --publisher here"
+    if label is None:
+        assert command not in text
+    else:
+        assert f"publisher {owner} {label}" in text and "取り込み待ち 2件" in text and command in text

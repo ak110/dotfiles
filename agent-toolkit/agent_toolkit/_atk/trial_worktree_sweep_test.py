@@ -139,19 +139,13 @@ def test_trial_recovery_uses_latest_external_reference(repo, scan_processes, mon
         # 模擬プロセス表には祖先がなく、別の実機表から自己参照を補わない。  # pyfltr: allow-comment
         patch.setattr(process_identity, "parents", lambda _process: [])
         outcome = trial_worktree.finish(trial.id)
-        if observation in {"gone", "outside"}:
-            assert iterations == 3
+        if observation != "inside":
             assert outcome.removed
             _assert_removed(repo, trial)
             return
-        assert iterations == (1 if observation == "initial" else 2)
+        assert iterations == 2
         assert not outcome.removed
-        if observation == "inside":
-            assert "参照中: pid=-1" in outcome.reason
-        else:
-            assert f"確認できないため、回収を保留した（pid=-1、{lane_activity.Uncertainty.PATH.value}）" in outcome.reason
-            assert "同じ回収操作を再実行" in outcome.reason
-            assert "読み取れない" not in outcome.reason and str(alias) not in outcome.reason
+        assert "参照中: pid=-1" in outcome.reason
         assert trial.path.is_dir()
         assert git_repository.git_output(repo, "rev-parse", trial.ref)
     assert _one_retry() == trial_worktree.Result(trial.path, True)
@@ -561,7 +555,7 @@ def test_finish_prunes_ignored_directory_walk_and_keeps_change_detection(repo, m
 
 
 @pytest.mark.parametrize("mode", ["uninitialized", "clean", "dirty"])
-def test_finish_handles_submodule_trial_worktree(repo, tmp_path, mode):
+def test_finish_handles_submodule_trial_worktree(repo, tmp_path, mode, monkeypatch):
     sub_origin = git_repository.init_repository(tmp_path / "sub-origin")
     (sub_origin / "sub.txt").write_text("initial\n", encoding="utf-8")
     git_repository.commit_all(sub_origin, "sub initial")
@@ -576,6 +570,10 @@ def test_finish_handles_submodule_trial_worktree(repo, tmp_path, mode):
         (trial.path / "deps" / "sub" / "sub.txt").write_text("modified\n", encoding="utf-8")
         retained = trial_worktree.finish(trial.id)
         assert not retained.removed and "初期OIDからの変更" in retained.reason
+        later = trial_worktree.time.time() + 8 * 86400
+        monkeypatch.setattr(trial_worktree.time, "time", lambda: later)
+        held = _one_retry()
+        assert not held.removed and "サブモジュール" in held.reason
         assert trial.path.is_dir()
 
     removed = trial_worktree.finish(trial.id, discard=True)
@@ -597,8 +595,11 @@ def test_sweep_auto_recovers_clean_integrated_trial_after_owner_exit(repo, monke
         owner.communicate()
     _wait_gone(identity)
 
-    results = _retry()
-    assert len(results) == 1 and results[0].removed
+    now = datetime.datetime.now(datetime.UTC)
+    managed_temp.sweep_managed_temp(now=now, force=True)
+    assert trial.path.exists()
+    result = managed_temp.sweep_managed_temp(now=now, retry_trials=trial_worktree.retry_for_sweep)
+    assert trial.path in result.deleted
     _assert_removed(repo, trial)
 
 
@@ -628,3 +629,79 @@ def test_sweep_retains_unintegrated_dirty_or_active_trial(repo, monkeypatch, obs
         assert trial.path.is_dir()
     assert trial_worktree.finish(trial.id, consumed=True, discard=True).removed
     _assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("hold", [True, False])
+def test_trial_archive_survives_gc_until_expiry(repo, monkeypatch, hold):
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
+        identity = process_identity.ProcessIdentity.of(owner.pid)
+        assert identity
+        trial = trial_worktree.create(repo, _target(), branch=True, owner=identity, hold=hold)
+        owner.communicate()
+    _wait_gone(identity)
+    tracked = trial.path / "tracked.txt"
+    tracked.write_text("committed", encoding="utf-8")
+    head = git_repository.commit_all(trial.path, "commit")
+    tracked.write_text("staged", encoding="utf-8")
+    git_repository.run_git(trial.path, "add", "tracked.txt")
+    tracked.write_text("modified", encoding="utf-8")
+    (trial.path / "new.txt").write_text("new", encoding="utf-8")
+    (trial.path / "build.ignored").write_text("ignored", encoding="utf-8")
+    stamp = 1800000000
+    monkeypatch.setattr(trial_worktree.time, "time", lambda: stamp)
+    assert not _one_retry().removed
+    stamp += 7 * 86400 - 1
+    assert not _one_retry().removed
+    stamp += 1
+    result = _one_retry()
+    assert result.removed, result.reason
+    _assert_removed(repo, trial)
+    ref = "refs/atk-trial-archive/" + trial.id
+    git_repository.run_git(repo, "gc", "--prune=now")
+    stamp += 30 * 86400 - 1
+    assert not _retry()
+    assert git_repository.git_output(repo, "rev-parse", ref + "^") == head
+    assert git_repository.git_output(repo, "show", ref + ":tracked.txt") == "modified"
+    assert git_repository.git_output(repo, "show", ref + "^2:tracked.txt") == "staged"
+    assert git_repository.git_output(repo, "show", ref + ":new.txt") == "new"
+    assert "build.ignored" not in git_repository.git_output(repo, "ls-tree", ref)
+    stamp += 1
+    assert not _retry()
+    assert not git_repository.git_output(repo, "for-each-ref", ref)
+
+
+def test_trial_removes_long_paths(repo):
+    trial = trial_worktree.create(repo, _target())
+    child = trial.path / ("a" * 130) / ("b" * 130) / "output.ignored"
+    child.parent.mkdir(parents=True)
+    child.write_text("output", encoding="utf-8")
+    assert trial_worktree.finish(trial.id).removed
+    _assert_removed(repo, trial)
+
+
+def test_failed_archive_keeps_content_and_reports_failure(repo, monkeypatch):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    note = trial.path / "new.txt"
+    note.write_text("pending", encoding="utf-8")
+    assert not trial_worktree.finish(trial.id).removed
+    state = paths.state_root()
+    file = trial_registry.record_file(state, trial.id)
+    old = json.loads(file.read_text(encoding="utf-8"))
+    old["recovering_owner"] = None
+    old["inactive_since"] -= 8 * 86400
+    file.write_text(json.dumps(old), encoding="utf-8")
+    original = trial_worktree._git
+
+    def fail_archive(path, *args, **kwargs):
+        if args[0] == "commit-tree":
+            raise OSError("disk full")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(trial_worktree, "_git", fail_archive)
+    result = managed_temp.sweep_managed_temp(
+        now=datetime.datetime.now(datetime.UTC), force=True, retry_trials=trial_worktree.retry_for_sweep
+    )
+    assert trial.path not in result.deleted
+    assert note.read_text(encoding="utf-8") == "pending"
+    report = json.loads((state / ".sweep" / "last-trial-sweep.json").read_text(encoding="utf-8"))
+    assert "控えを保存できない" in report["retained"][trial.id]

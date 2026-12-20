@@ -42,7 +42,7 @@ def _low_space(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(sweep.MIN_FREE_RATIO_ENV, "0.10")
     monkeypatch.setattr(resources, "process_references", lambda: [])
     monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=100, free=20))
-    assert not managed_temp.sweep_managed_temp(now=_NOW, force=True).failed
+    assert not managed_temp.sweep_managed_temp(now=_NOW, force=True, retry_trials=lambda _: []).failed
     monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=100, free=8))
 
 

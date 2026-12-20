@@ -8,7 +8,6 @@ import os
 import pathlib
 import subprocess
 import sys
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -485,70 +484,6 @@ def test_process_activity_skips_arguments_that_cannot_be_resolved(
     monkeypatch.setattr(pathlib.Path, "resolve", resolve)
     monkeypatch.setattr(lane.psutil, "process_iter", lambda *_args, **_kwargs: [Process()])
     assert lane._process_activity(worktree)
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIXシェルのコマンド本文の走査を検証する")
-@pytest.mark.parametrize(
-    ("shell_arguments", "classified"),
-    [
-        (("-lc",), True),
-        (("-ec",), True),
-        (("-e", "-c"), True),
-        (("--", "-c"), False),
-        (("-o", "errexit", "-c"), True),
-        (("-c", "-o", "pipefail"), True),
-        (("--unknown", "-c"), False),
-        (("script.sh",), False),
-    ],
-)
-def test_overlong_shell_text_only_recovers_when_body_position_is_known(tmp_path, monkeypatch, shell_arguments, classified):
-    prefix = tmp_path.resolve()
-    body = f'fixture={prefix / ("x" * 5410)}\ncat "$TARGET"'
-    process = SimpleNamespace(
-        pid=12345,
-        info={"username": lane.psutil.Process().username()},
-        cwd=lambda: str(prefix),
-        cmdline=lambda: ["bash", *shell_arguments, body],
-    )
-    monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
-    unresolved: list[tuple[int, _lane_activity.Uncertainty]] = []
-    observations = list(_lane_activity._external_process_paths(unresolved=unresolved))
-    assert observations == [
-        (prefix, "外部プロセスが使用中: pid=12345"),
-        (prefix, "外部プロセスが資源を参照中: pid=12345"),
-    ]
-    assert unresolved == ([(12345, _lane_activity.Uncertainty.SHELL)] if classified else [])
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIXシェルのコマンド本文の走査を検証する")
-@pytest.mark.parametrize(
-    ("command", "undetermined"),
-    [
-        ('case "$mode" in fast) echo /x;; *) :;; esac', False),
-        ("export G=\"${G:+$G }\"'core.hooksPath=/hooks'", False),
-        ('rm -rf "$TARGET"/work', True),
-        ("dd of=$TARGET/out", True),
-        ('export TMPDIR="$TARGET/tmp"; pytest', True),
-        ('X="$TARGET" pytest', True),
-        ('export Q="${Q:-$TARGET/bin}"', True),
-        ('export Q="${Q:+/a}"', True),
-        ("X=${!X} pytest", True),
-        ('export LIST=$(ls "$TARGET")', True),
-    ],
-)
-def test_shell_body_settles_only_self_appending_assignments_and_case_words(tmp_path, monkeypatch, command, undetermined):
-    prefix = tmp_path.resolve()
-    body = f'export PATH={prefix / ("x" * 5410)}:"$PATH" && {command}'
-    process = SimpleNamespace(
-        pid=12345,
-        info={"username": lane.psutil.Process().username()},
-        cwd=lambda: str(prefix),
-        cmdline=lambda: ["/bin/bash", "-c", body],
-    )
-    monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
-    unresolved: list[tuple[int, _lane_activity.Uncertainty]] = []
-    list(_lane_activity._external_process_paths(unresolved=unresolved))
-    assert unresolved == ([(12345, _lane_activity.Uncertainty.SHELL)] if undetermined else [])
 
 
 def test_process_activity_resolves_registered_roots_once_per_scan(

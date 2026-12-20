@@ -186,7 +186,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
     context = _context(tmp_path, remote_hosts=["busy"])
     context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True, answer=answer))
     app = quart.Quart(__name__)
-    process_loop_status.register(app, typing.cast(typing.Any, None), context)
+    process_loop_status.register(app, typing.cast(typing.Any, types.SimpleNamespace(publisher_inbox=list)), context)
 
     await app.startup()
     try:
@@ -251,7 +251,8 @@ def test_helper_status_is_collected_by_the_hosts_atk_for_the_requested_bucket(
     status = process_loop_remote.payload(process_loop_remote.STATUS, {"at": 1800.0, "previous": previous})
 
     places = [{"place": str(place.current()), "local": True, "state": "stopped"}]
-    assert status == {"status": {"at": 1800.0, "ready": 3, "places": places}}
+    notices = {"publisher_notices": []} if old else {}
+    assert status == {"status": {"at": 1800.0, "ready": 3, "places": places, **notices}}
     assert collected == [(orchestrator_identity.supervisor_directory(), 1800.0, previous)]
 
 
@@ -431,7 +432,7 @@ async def test_every_running_place_is_listed_and_read_by_choice(
     peer = _Peer(running=True, answer=answer)
     context.state.clients.update(typing.cast(typing.Any, {"idle": _Peer(), "busy": peer}))
     client = _transcript_app(context, local)
-    process_loop_status.register(client.app, typing.cast(typing.Any, None), context)
+    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace(publisher_inbox=list)), context)
 
     async def shown(query: str) -> tuple[typing.Any, ...]:
         status, reports, directives, log = [

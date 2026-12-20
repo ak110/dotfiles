@@ -12,10 +12,19 @@
 | 種別 | 所在 |
 | --- | --- |
 | 指定があるときの保存先 | 指定のディレクトリ |
-| 既定の保存先 | private-notes（`~/private-notes`か環境変数`AGENT_TOOLKIT_PRIVATE_NOTES`）の`process-loop/followup-records/` |
+| 既定の保存先 | `atk config get private_notes`で示す保存先の`process-loop/followup-records/` |
 | 次回も使う保存先の記録 | `~/.local/state/dotfiles/followup-records/location`。指定の絶対パス1行 |
 
 確認記録はプロジェクトごとに1ファイルである。
+private-notesは次の順で決まる。
+
+1. 環境変数`AGENT_TOOLKIT_PRIVATE_NOTES`
+2. `AGENT_TOOLKIT_STORAGE_ROOT`配下の`private-notes`
+3. 既存の`~/private-notes`
+4. agent-toolkitのユーザーデータディレクトリ配下の`private-notes`
+
+既定先では手動・巡回とも`atk run-script followup-record -- --project-dir <対象ルート>`で現状を読む。
+保存先の取り違えを防ぐため、直接編集せず、下記の保存操作を使う。
 既定の保存先はprocess-loopの動く場所の間で共有し、以前の既定先`~/.local/state/dotfiles/followup-records/`の記録は、巡回の追従一覧の確認が共有の記録へ移す。
 `plugins/<名前>/`のリポジトリ内へ保存した記録は、そのリポジトリを通じて別のPCに引き継げる。
 
@@ -48,7 +57,11 @@
    - 手動で保存先を変えるときは記録消失を防ぐため全プロジェクト分を新保存先へ複製・確認してから`location`を一時ファイル経由のアトミック置換で更新し、完了まで変更前の保存先を残す。
      途中失敗時は変更前の保存先を維持して保存先もそこへ限定し、変更前の保存先の保全や書込認可も未確認なら保存せず理由を報告する。
    - 明示指定時はその絶対パスを`location`へ1行保存し、成功した新規適用は記録上`適用済み`（報告では`今回適用`）、`不採用`は保持、判定不能・失敗・確認待ちは`保留`として保存する。
-   既定の保存先へ保存したら、`atk wi commit`でcommitしてpushする。
+   - 既定先には、読み取った`project`と今回確認した項目だけの`items`を上の形式で一時ファイルに作る。
+     `atk run-script followup-record -- --project-dir <対象ルート> --save <一時ファイル>`で保存する。
+     新規・更新とも他の項目を保ってcommitし、共有先があれば同期する。
+     同期だけが失敗したら、原因を解消して`atk wi commit`で保存済みの変更を再送する。
+     同じ照会で読み戻し、ローカル保存と共有先への同期を分けて報告する。
 
 ## 返す報告に含める項目
 

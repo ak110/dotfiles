@@ -14,8 +14,8 @@ import pathlib
 import subprocess
 import typing
 
+from agent_toolkit._atk import lane_merge_groups, outcome
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import deferred_merge, entries, readiness
 from agent_toolkit._atk.wi import lease as _lease
@@ -62,6 +62,8 @@ def _snapshot(notes: pathlib.Path, names: list[str], callers: frozenset[str]) ->
     """呼び出し側の排他区間内で所有・状態・待ちを同じ版から読む。  pyfltr: allow-comment"""
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
     foreign = _lane_records.foreign_holders(names, callers)
+    available = {path.name: text for path, _, text, _, _ in found if path.name not in foreign}
+    lane_merge_groups.require_complete(notes, available)
     states = {path.name: state for path, _repo, _text, state, _kind in found}
     inbox = {name for name in names if states.get(name) == WI_STATE_INBOX}
     waits = readiness.calculate_readiness(notes, None).blocked_reasons if inbox else {}

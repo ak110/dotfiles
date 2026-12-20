@@ -5,6 +5,7 @@ from agent_toolkit._review.review_table_format import (
     ACCEPTANCE_RESULT_LABEL,
     CAUSE_AXES_LABEL,
     DECISION_LABELS,
+    DISPOSITION_VALUES,
     LEGACY_RESPONSE_LABELS,
     METHOD_REVIEW_LABELS,
     NO_RESPONSE_REASON_LABELS,
@@ -19,6 +20,18 @@ def _labels(labels: tuple[str, ...]) -> str:
 WI_REVIEW_TABLE_NAME_FORMAT = "wi-<処理開始時点の短縮OID>-<先頭WIのstem>.exec-review.tsv"
 
 WORKFLOW_HELP: dict[str, dict[str, str]] = {
+    "atk lane handoff": {
+        "summary": "レーンを一時ブランチで公開担当へ渡す。",
+        "description": (
+            "レーンの成果を公開担当へ渡す。\n\n目的: 統合先を変えずに1本の一時ブランチで全件を渡す。"
+            "\n利用場面: 公開を担当しない場所で実行レビューが収束したとき。"
+            "\n対象と出力: originへpushし、CI成功後に結果とmerge_branchを記録して全件を1回のcommitでinboxへ戻す。"
+            "ブランチ名、完全OIDと各WI名をJSONで返す。"
+            "\n前提: 未完分の変更をレビュー前に外し、未完のWIは--unfinishedで指定する。未完分は結果と枝を付けずに戻す。"
+            "\n復元・後始末: CI待ちでは同じ引数で再実行する。成功後は作業を終えてatk lane deleteで回収する。"
+        ),
+        "epilog": "実行例:\n\n  atk lane handoff --record <登録> --reviewed-head <完全OID> --result <結果のファイル>",
+    },
     "atk lane integrate": {
         "summary": "レビュー済みレーンを統合し最終化する",
         "epilog": (
@@ -36,7 +49,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "統合範囲の実装commit）を`atk wi edit --append`で保存する。\n\n"
             "実値の取得:\n\n  atk agents list\n\n対象のHEADは受理した実行レビューのレビューHEADを使う。"
         ),
-        "description": "レビュー済みレーンを統合し最終化する。\n\n目的: レーンのGit統合と計画保存・WI終了・選定更新を再開可能に実行する。\n利用場面: レーンのレビューと検証が完了したとき。\n対象と出力: --record ABS --reviewed-head OID --manifest ABSを指定する。割当のWIを別の会話がリース中なら拒否する（--session-idは操作する会話で、省略すると実行環境から解決する）。--target-worktreeと--target-branchは所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。manifestのplans/wisは{name, commands}の順序付き配列（commandsは最終化argvの配列）、verificationはmerge後の検証argvの配列、verification_recordsは同条件の保存済み成功記録、verification_input_filesは範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルの絶対パス配列（変化・同定不能なら再実行）、verification_timeoutは正の有限秒数で未指定はCLI側の上限なし。lane_started_atは省略すると所有登録の開始時刻を使う。確定した{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}を最終化時に展開し、{{expand-file:ABS}}はテンプレートABSへ同じ値を展開したファイルの絶対パスへ置き換える（--note-fileなどファイルを受け取る引数に使い、--noteには使わない）。--note-fileへ直接渡したファイルの中身は置き換わらないため、参照を残すとadopt・rejectが拒否する。再開では保存値を使う。工程・HEAD・実行記録JSONを返す。\n前提: 登録、cleanなGit状態（統合先の未追跡ファイルは下記の作業ツリーの検査に従う）、レビュー対象HEADとの一致。合意済み書込担当は--writer-sessionへ反復指定する。\n復元・後始末: 分岐時はレーンで最新統合先を通常mergeし、元OIDを保つ。検証後に短い排他で統合先をffする。統合先の前進はtarget_advancedと終了1を返し、現在HEADと--restart-reviewで追加mergeする。競合は成果を保持して解消・commit・レビュー後、現在HEADと--restart-reviewで再開する。検証失敗でも統合先は更新しない。Git統合後は同じ入力で未完了の最終化だけを再開し（直前の実行に--restart-reviewを付けていても外す）、そのargvのみの補完には--amend-finalizationを使う。通常統合では履歴書換え対応表を生成しない。",
+        "description": "レビュー済みレーンを統合し最終化する。\n\n目的: レーンのGit統合と計画保存・WI終了・選定更新を再開可能に実行する。\n利用場面: レーンのレビューと検証が完了したとき。公開担当の制限で統合できない場合はatk lane handoffで渡す。\n対象と出力: --record ABS --reviewed-head OID --manifest ABSを指定する。割当のWIを別の会話がリース中なら拒否する（--session-idは操作する会話で、省略すると実行環境から解決する）。--target-worktreeと--target-branchは所有登録のrepoとbase_branchが既定で、別の値を指定すると所有登録と一致するか検証する。manifestのplans/wisは{name, commands}の順序付き配列（commandsは最終化argvの配列）、verificationはmerge後の検証argvの配列、verification_recordsは同条件の保存済み成功記録、verification_input_filesは範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルの絶対パス配列（変化・同定不能なら再実行）、verification_timeoutは正の有限秒数で未指定はCLI側の上限なし。lane_started_atは省略すると所有登録の開始時刻を使う。確定した{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}を最終化時に展開し、{{expand-file:ABS}}はテンプレートABSへ同じ値を展開したファイルの絶対パスへ置き換える（--note-fileなどファイルを受け取る引数に使い、--noteには使わない）。--note-fileへ直接渡したファイルの中身は置き換わらないため、参照を残すとadopt・rejectが拒否する。再開では保存値を使う。工程・HEAD・実行記録JSONを返す。\n前提: 登録、cleanなGit状態（統合先の未追跡ファイルは下記の作業ツリーの検査に従う）、レビュー対象HEADとの一致。合意済み書込担当は--writer-sessionへ反復指定する。\n復元・後始末: 分岐時はレーンで最新統合先を通常mergeし、元OIDを保つ。検証後に短い排他で統合先をffする。統合先の前進はtarget_advancedと終了1を返し、現在HEADと--restart-reviewで追加mergeする。競合は成果を保持して解消・commit・レビュー後、現在HEADと--restart-reviewで再開する。検証失敗でも統合先は更新しない。Git統合後は同じ入力で未完了の最終化だけを再開し（直前の実行に--restart-reviewを付けていても外す）、そのargvのみの補完には--amend-finalizationを使う。通常統合では履歴書換え対応表を生成しない。",
     },
     "atk run-script": {
         "summary": "登録済みの補助スクリプトを実行する",
@@ -243,7 +256,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop candidates": {
         "summary": "process-loopの未割当の選定候補を、前回の判断とともに1件1行で出す",
-        "description": "process-loopの未割当の選定候補を、前回の判断とともに1件1行で出す。\n\n目的: オーケストレーターが、交代の後も仕分けをやり直さず、古いものを含む候補から割り当てるWIを選ぶ。\n利用場面: オーケストレーターがキューを再判定するとき、レーンへ割り当てるWIを選ぶとき。\n対象と出力: 巡回の対象として登録した全リポジトリの選定候補（`atk wi list --selection-candidates`と同じ範囲）を、リポジトリと系統ごとに古い順で出す。1行に、ファイル名、登録からの日数、区別（UWI、マージ用、処理中から再開を待つもの、先行も未着手で1組で割り当てれば始められる「一括着手可」、先行が処理中の「先行の処理待ち」）、表題、印、前回の判断と時刻を載せる。印は、判断の記録がない〔新〕、判断の後に本文か区別が変わった〔変〕、どちらも変わっていない〔済〕の3つで、区別を変えないfrontmatterの変更は数えない。オーケストレーターの会話で最初の表と、他の会話からの表では、区別のない〔済〕のうち古い方から10件を超える分の表題を省き、同じ判断のWIを1行にまとめる。同じオーケストレーターの2回目からの表では、〔新〕〔変〕、区別が前の表から変わったもの、古い方から10件の〔済〕だけを出し、変わらない候補は件数を示す。`--all`は全件を表題付きで出す。統合前のレーンに割り当て済みのWIは件数だけ、他の会話が処理中のWIは件数とファイル名だけを示す。対象の一部でも取得できなければ失敗する。オーケストレーターの会話から実行すると、表に出した時点の本文のダイジェストを状態ディレクトリの`selection.json`へ控え、候補でなくなったWIの判断を消す。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。`--pull`で取得してから表示する。\n復元・後始末: 不要。",
+        "description": "process-loopの未割当の選定候補を、前回の判断とともに1件1行で出す。\n\n目的: オーケストレーターが、交代の後も仕分けをやり直さず、古いものを含む候補から割り当てるWIを選ぶ。\n利用場面: オーケストレーターがキューを再判定するとき、レーンへ割り当てるWIを選ぶとき。\n対象と出力: 巡回の対象として登録した全リポジトリの選定候補（公開できない場所ではマージ用AWIを除く）を、リポジトリと系統ごとに古い順で出す。1行に、ファイル名、登録からの日数、区別（UWI、マージ用、処理中から再開を待つもの、先行も未着手で1組で割り当てれば始められる「一括着手可」、先行が処理中の「先行の処理待ち」）、表題、印、前回の判断と時刻を載せる。印は、判断の記録がない〔新〕、判断の後に本文か区別が変わった〔変〕、どちらも変わっていない〔済〕の3つで、区別を変えないfrontmatterの変更は数えない。オーケストレーターの会話で最初の表と、他の会話からの表では、区別のない〔済〕のうち古い方から10件を超える分の表題を省き、同じ判断のWIを1行にまとめる。同じオーケストレーターの2回目からの表では、〔新〕〔変〕、区別が前の表から変わったもの、古い方から10件の〔済〕だけを出し、変わらない候補は件数を示す。`--all`は全件を表題付きで出す。統合前のレーンに割り当て済みのWIは件数だけ、他の会話が処理中のWIは件数とファイル名だけを示す。対象の一部でも取得できなければ失敗する。オーケストレーターの会話から実行すると、表に出した時点の本文のダイジェストを状態ディレクトリの`selection.json`へ控え、候補でなくなったWIの判断を消す。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。`--pull`で取得してから表示する。\n復元・後始末: 不要。",
         "epilog": "実行例:\n\n  atk wi process-loop candidates --pull\n  atk wi process-loop candidates --all",
     },
     "atk wi process-loop tell": {
@@ -346,7 +359,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane create": {
         "summary": "レーン専用資源を準備して割当を登録する",
-        "description": "レーン専用資源を準備して割当を登録する。\n\n目的: レーンの専用worktreeとbranchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）に作り、割当識別子と割り当てたWIで登録する。レーンの作業を他の作業ツリーから隔離し、使い終えた枠を持ち主の会話に依らず回収できるようにする。\n利用場面: 初期レーンを起動する前、統合済みレーンを同じ資源で再開するとき、中断したレーンを再開するとき。\n対象と出力: --integration-worktree、または--repo（作業ツリーの最上位）と--base-branchの組に、laneと、割り当てるWIの出所（process-wiは--selection-file、選定YAMLを使わないprocess-loopは--wiの反復）を加えて指定する。専用branch・worktree・表示番号display_lane・record_pathをJSONで返す。同じ割当識別子の登録があれば、その資源と成果を再利用する（作った会話が終わっていても同じ）。\nWIの状態: 割り当てるWIのうちinboxのものを、作業ツリーの準備より先にprocessingにし、操作した会話を所有者にする（started_wis）。担当は`atk wi start-processing`で所有を引き継ぐ。冷却期限・別リポジトリの先行・未回答のUWIなどを待つWIは着手せずに割り当てへ残す（not_started_wis）。別の会話か場所が処理中のWIは割り当てから外して続ける（dropped_wis）。残りがなければ割り当てを変えずに終了2とし、--selection-fileの割当では外すWIが1件でもあれば終了2とする。準備の失敗では、この操作で着手したWIだけをinboxへ戻す。--wiの縮小では、外したWIのうち操作した会話が所有するものをinboxへ戻す（returned_wis）。\n上限: レーン数の上限はCLIが`atk status`と同じ算出（対象リポジトリ・系統の着手可能な候補N件から(N+9)//10、1以上）で決め、選定原本の候補数は狭める方向にだけ使う。自動配分・明示番号・明示パス・再開・番号の付け替えのすべてで上限外の番号には作らない。上限内に空きがなければ、各番号を使う割当を示して終了2とする。上限が下がる前から上限外の番号で稼働中の割当は止めない。\n書き込みの権限: ローカル資源への操作は割当のWIを同一ホストの別の会話がリース中（processing）なら拒否する。別ホストのリースは通常の--wi縮小でbranchを動かさずに外せ、同一ホスト他会話リースは稼働がない状態で--force（任意の--reason）を付けた--wi縮小に限り外せる（統合途中や新--wiに他会話リースが残る場合は拒否）。--session-idは操作する会話で、省略すると実行環境から解決する。\n前提: --worktreeを省略すると、同じGitリポジトリの主作業ツリーの.claude/worktrees/process-wi-<番号>（系統を登録したrepositoryではprocess-wi-<統合先ブランチ>-<番号>）を作成先とする。WorktreeCreate hookへ渡す名前も作成先と同じ名前とする。番号を別の割当が使っていれば上限内の空き番号へ作る。--commands-fileはcreate・prepare・deleteをキーとするJSON objectで、値はshellを使わないargv配列。各引数の{repo}・{worktree}・{branch}・{lane}を資源の値へ展開し、repoをcwdとして実行する。--timeoutの正の有限上限（省略600秒）は、固有手順、hook定義にtimeoutがないWorktreeCreate・WorktreeRemove hook、atk lane integrateの最終化操作へ適用する。\n復元・後始末: 失敗時は資源と登録を保持して回復へ使う。使い終えた割当はatk lane deleteで回収する。",
+        "description": "レーン専用資源を準備して割当を登録する。\n\n目的: レーンの専用worktreeとbranchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）に作り、割当識別子と割り当てたWIで登録する。レーンの作業を他の作業ツリーから隔離し、使い終えた枠を持ち主の会話に依らず回収できるようにする。\n利用場面: 初期レーンを起動する前、統合済みレーンを同じ資源で再開するとき、中断したレーンを再開するとき。\n対象と出力: --integration-worktree、または--repo（作業ツリーの最上位）と--base-branchの組に、laneと、割り当てるWIの出所（process-wiは--selection-file、選定YAMLを使わないprocess-loopは--wiの反復）を加えて指定する。同じmerge_branchの未終了WIは全件をまとめて指定する。専用branch・worktree・表示番号display_lane・record_pathをJSONで返す。同じ割当識別子の登録があれば、その資源と成果を再利用する（作った会話が終わっていても同じ）。\nWIの状態: 割り当てるWIのうちinboxのものを、作業ツリーの準備より先にprocessingにし、操作した会話を所有者にする（started_wis）。担当は`atk wi start-processing`で所有を引き継ぐ。冷却期限・別リポジトリの先行・未回答のUWIなどを待つWIは着手せずに割り当てへ残す（not_started_wis）。別の会話か場所が処理中のWIは割り当てから外して続ける（dropped_wis）。残りがなければ割り当てを変えずに終了2とし、--selection-fileの割当では外すWIが1件でもあれば終了2とする。準備の失敗では、この操作で着手したWIだけをinboxへ戻す。--wiの縮小では、外したWIのうち操作した会話が所有するものをinboxへ戻す（returned_wis）。\n上限: レーン数の上限はCLIが`atk status`と同じ算出（対象リポジトリ・系統の着手可能な候補N件から(N+9)//10、1以上）で決め、選定原本の候補数は狭める方向にだけ使う。自動配分・明示番号・明示パス・再開・番号の付け替えのすべてで上限外の番号には作らない。上限内に空きがなければ、各番号を使う割当を示して終了2とする。上限が下がる前から上限外の番号で稼働中の割当は止めない。\n書き込みの権限: ローカル資源への操作は割当のWIを同一ホストの別の会話がリース中（processing）なら拒否する。別ホストのリースは通常の--wi縮小でbranchを動かさずに外せ、同一ホスト他会話リースは稼働がない状態で--force（任意の--reason）を付けた--wi縮小に限り外せる（統合途中や新--wiに他会話リースが残る場合は拒否）。--session-idは操作する会話で、省略すると実行環境から解決する。\n前提: --worktreeを省略すると、同じGitリポジトリの主作業ツリーの.claude/worktrees/process-wi-<番号>（系統を登録したrepositoryではprocess-wi-<統合先ブランチ>-<番号>）を作成先とする。WorktreeCreate hookへ渡す名前も作成先と同じ名前とする。番号を別の割当が使っていれば上限内の空き番号へ作る。--commands-fileはcreate・prepare・deleteをキーとするJSON objectで、値はshellを使わないargv配列。各引数の{repo}・{worktree}・{branch}・{lane}を資源の値へ展開し、repoをcwdとして実行する。--timeoutの正の有限上限（省略600秒）は、固有手順、hook定義にtimeoutがないWorktreeCreate・WorktreeRemove hook、atk lane integrateの最終化操作へ適用する。\n復元・後始末: 失敗時は資源と登録を保持して回復へ使う。使い終えた割当はatk lane deleteで回収する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>",
     },
     "atk lane merge-release": {
@@ -409,12 +422,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "次は--round=2で受け付ける例（round 1では区分の行を省ける）。\n"
         '  [{"location":"対象の位置","issue":"指摘本文\\n類似見直し完了件数: 2\\n検収: 対象の入力で期待結果を確認する\\n区分: 新しい変更","level":"仕様"}]\n'
         "単数形の3オプションと配列入力は併用できない。"
-        "指摘内容は`類似見直し完了件数:`を行頭に置き、同じ行へ類似見直しで確かめた箇所の件数を整数だけで書き、ラベルの行のほかに問題を書いた行を置く。"
-        "2以上のroundでは`区分:`の行を1つ置き、同じ行へ修正に起因・前回の見落とし・新しい変更・要求追加のいずれか1つだけを書く（補足は別の行へ書く）。"
-        "前回の指摘が残る区分「前回から残存」の行は、`atk review-table recheck`の対応不十分・未対応が登録するため、addでは受け付けない。"
-        "exec-reviewの指摘には`検収:`を行頭に置き、同じ行へ修正後に実行できる確認を書く。CLIが新しい契約の印を付ける。"
-        "指摘箇所が`担当の記録:`で始まる行は、これらのラベルを求めない。"
-        "各ラベルに書く内容は`agent-toolkit:exec-review-reviewer/SKILL.md`「レビュー指摘管理表への登録」が定める。"
+        "指摘には問題と`類似見直し完了件数:`、`検収:`を書く。2回目からは`区分:`も書く。"
+        "前回から残存する指摘はaddで重ねず、`atk review-table recheck`で登録する。"
+        "区分の意味は`agent-toolkit:exec-review-reviewer/SKILL.md`「主な手順」を参照する。"
         "不正な入力は表を変更せず終了する。"
         "\n復元・後始末: 追加した行の応答は`atk review-table respond`で更新する。",
         "epilog": "実行例:\n\n  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<対象箇所の絶対パス> --issue-file=<指摘原稿の絶対パス>",
@@ -422,15 +432,16 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk review-table respond": {
         "summary": "レビューイーの応答を更新する",
         "description": "レビューイーの応答を更新する。\n\n目的: `show`が出力した`row-id`で応答対象を一意に指定し、レビューイーの対応内容または対応不要理由を記録する。レビュー担当と委譲元が、各指摘への対応を確かめてから統合へ進めるようにする。\n利用場面: 指摘への採否を確定し、`show`で確認した短い`row-id`を使って対応内容か対応不要理由を記録するとき。\n対象と出力: 指定した表をロックして該当する行を更新する。保存済みの表から読み直した対応内容と対応不要理由のうち更新した方が、送信した本文（引き継いだ`再確認:`の行を含む）と一致するかを確かめる。有効な判定（`show --format=summary`が数える`atk review-table recheck`の判定）がある行は応答を変更できず、記録済みと同じ本文の場合だけ表を変更せず終了0とし、それ以外は表を変更せず非0で終了する。有効な判定でない`再確認:`の行は、記録する本文の末尾へ引き継ぐ。不一致では非0で終了し、差異の特定に必要な内容を標準エラーへ書く。特定できる行がない場合と複数ある場合は失敗する。\n前提: 応答対象は`show`が出力した`row-id`で指定する。従来の`round`、`track`、`location`、`issue`による部分複合キー指定も互換の指定方法として利用できる。"
-        "実行レビューの指摘には、ラウンドによらず応答の前に`--row-id`と`--decision-file`で採否を記録する。"
-        f"採否本文は{_labels(DECISION_LABELS)}を行頭に置き、`同一論点の前回行:`が`行<ROW_ID>`で採否が採用の時と、`区分: 前回から残存`の指摘を採用する時は{_labels(METHOD_REVIEW_LABELS)}も置く。"
-        "不足は1回の拒否にまとめて示し、採否の記録に成功すると続く応答に要る行頭ラベルと類似見直しの記録の節を示す。"
-        "採否のない応答は記録できない。前のラウンドの採否が空の指摘と、応答済みで採否が空の行（応答に合う採否に限る）にも採否を記録できる。"
-        "最終応答は`--response-file`か`--no-response-reason-file`の一方を指定する。判定前に記録済みの採否と応答を訂正するときは、`--decision-file`と訂正後の応答を同時に指定する。"
-        f"`--response-file`の本文は{_labels(LEGACY_RESPONSE_LABELS)}を、`--no-response-reason-file`の本文は{_labels(NO_RESPONSE_REASON_LABELS)}を、それぞれ行頭に置き、同じ行のラベルの後へ空でない内容を書く。"
-        f"新しい契約で登録したexec-reviewの指摘への`--response-file`には`{ACCEPTANCE_RESULT_LABEL}`も必要で、同じ行へ空でない内容を書く。旧行と対応不要理由には求めない。"
-        f"`区分: 前回から残存`の指摘への`--response-file`には、さらに`{CAUSE_AXES_LABEL}`（欠陥が依存する軸と各軸で確かめた値）が必要である。"
-        "`類似見直し完了件数:`には確かめた箇所の件数を整数で書く。1以上のときは、応答の前に確かめた箇所を表と同じディレクトリの類似見直しの記録（表の名前の`.exec-review.tsv`を`.similar-review.md`に替えたファイル）の`## 行<row-id>`の節へ、検索した語と範囲、確かめた箇所ごとのパスか操作と判定（同じ原因あり・修正済み／該当なし）を保存する。節がなければ表を変更せず非0で終了する。判断主体はメイン・レーン担当・統括・ユーザー・レビュー担当の1値を指定する。移管時は登録済みWIのファイル名を任意の`移管先:`へ1件書く。CLIは形式を検査し、登録確認は記録する担当が行う。ラベルの欠落・空値・重複、不正な判断主体と移管先は表を変更せず非0で終了する。各ラベルに書く内容は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」が定める。\n復元・後始末: 誤った更新は、判定の前なら同じコマンドで正しい値へ上書きする。判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが前回のレビューHEADからの修正差分として確かめる。",
+        "修正前に採否を記録するには`--row-id`と`--decision-file`を指定する。"
+        f"採否本文に`採否:`で始まる行を1つだけ置く。値は{_labels(DISPOSITION_VALUES)}のいずれかだけとし、理由は別の行に書く。"
+        "採否の記録がなくても応答できる。記録済みなら採否と応答を一致させる。"
+        "採用は`--response-file`、不採用・移管は`--no-response-reason-file`を使い、移管時だけ`移管先: <WIファイル名>`を1行添える。"
+        "判定前に記録済みの採否と応答を訂正するときは、`--decision-file`と訂正後の応答を同時に指定する。"
+        "\n標準ラベル（採否の値以外は内容に応じて使う）: "
+        f"採否は{_labels(DECISION_LABELS)}、方式の見直しは{_labels(METHOD_REVIEW_LABELS)}、"
+        f"対応内容は{_labels((*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL, CAUSE_AXES_LABEL))}、"
+        f"対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
+        "詳細は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」を参照する。\n復元・後始末: 誤った更新は、判定の前なら同じコマンドで正しい値へ上書きする。判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが前回のレビューHEADからの修正差分として確かめる。",
         "epilog": "実行例:\n\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"
@@ -448,7 +459,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "summaryはcurrent_round（同じtrackの指摘の行と有効な判定の最大のround。記録がなければ0）と"
         "next_round（その次のラウンド番号）を持つ1件のJSON。--round指定時は"
         "round・track・total_count・unanswered_count・answered_countも返す。"
-        "未応答にはresponseとno-response-reasonがともに空の行と、新しい契約で登録した指摘に対応内容はあるが空でない`検収結果:`がない行を数える。過去ラウンドの応答は含めない。"
+        "未応答にはresponseとno-response-reasonがともに空の行を数える。過去ラウンドの応答は含めない。"
         "指定roundと同じtrackの過去roundにも指摘がある場合、previous_findingsの各要素へroundとrow_idsを返す。"
         "history_commandは全ラウンドの指摘と応答を読む公開操作、repetition_guidanceは反復原因の判定先を示す。"
         "過去の件数と同じ完成条件であることだけでは同じ指摘と判定せず、違反規定と発生条件を比較する。"

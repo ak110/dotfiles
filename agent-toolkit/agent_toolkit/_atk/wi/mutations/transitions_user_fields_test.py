@@ -444,3 +444,29 @@ def test_cli_edit_reports_body_mismatch_when_saved_body_is_altered(
     assert f"最初の差異: {position}文字目" in error
     assert "送信元本文:" in error
     assert "保存本文:" in error
+
+
+@pytest.mark.parametrize("name", ["20261201-090000-001", "`20261201-090000-001.md`"])
+def test_retry_answer_with_artifact_detail(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_bulk_git(monkeypatch, [])
+    monkeypatch.setenv("AI_AGENT", "1")
+    path = _test_entry_path(notes, "answer.md")
+    path.write_text(
+        "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\n---\n\n"
+        "## 質問\n\n通知は？\n\n## 回答\n\n手動時だけ\n",
+        encoding="utf-8",
+    )
+    args = ["wi", "adopt", path.name, "--answer-dispositions"]
+    with pytest.raises(SystemExit) as rejected:
+        atk.main([*args, '{"answer.md":{"artifact":"' + name + '"}}'], home=tmp_path, now=_FIXED_DT)
+    assert rejected.value.code != 0
+    message = capsys.readouterr().err
+    assert "反映箇所と判断" in message
+    example = message.split('{"artifact":"', 1)[1].split('"}', 1)[0]
+    assert "完成条件" in example and "手動時だけ" in example
+    with pytest.raises(SystemExit) as accepted:
+        atk.main([*args, '{"answer.md":{"artifact":"' + example + '"}}'], home=tmp_path, now=_FIXED_DT)
+    assert accepted.value.code == 0

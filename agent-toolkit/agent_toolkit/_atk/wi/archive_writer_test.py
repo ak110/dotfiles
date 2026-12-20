@@ -5,7 +5,8 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk.wi import archive, archive_writer, background_sync
+from agent_toolkit._atk.wi import archive, archive_writer, background_sync, entries
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_archive import records
 from agent_toolkit._git import command as git
 from agent_toolkit._testing.git_repository import (
@@ -18,12 +19,12 @@ from agent_toolkit._testing.git_repository import (
 from agent_toolkit._testing.git_repository import leaf_git_commands as leaf_git_commands
 
 pytestmark = pytest.mark.usefixtures("leaf_git_commands")
-_NOW = datetime.datetime(2026, 3, 31, tzinfo=datetime.UTC)
+_BEFORE_START = datetime.datetime(2027, 1, 2, 23, 59, 59, tzinfo=datetime.UTC)
+_NOW = datetime.datetime(2027, 1, 3, tzinfo=datetime.UTC)
 _NAME = "20260101-010101-001.md"
 _PATH = "2026/01/" + _NAME
-_MARKER = "wi-archive/enabled-v1"
 _OLD = "---\ntype: awi\ntarget_repo: example/repo\nstate: adopted\n---\n本文\n"
-_CLOSED = _OLD.replace("state:", "adopted_at: '2026-03-01T00:00:00Z'\nstate:")
+_CLOSED = _OLD.replace("state:", "adopted_at: '2026-12-01T00:00:00Z'\nstate:")
 
 
 def _clones(root: Path, files: dict[str, str]) -> tuple[Path, Path]:
@@ -34,7 +35,7 @@ def _clones(root: Path, files: dict[str, str]) -> tuple[Path, Path]:
         origin=str(origin),
         files=files,
         commit_message="初期",
-        env={**os.environ, "GIT_COMMITTER_DATE": "2026-02-20T01:02:03Z"},
+        env={**os.environ, "GIT_COMMITTER_DATE": "2026-11-20T01:02:03Z"},
     )
     run_git(first, "push", "-u", "origin", "main")
     second = root / "second"
@@ -42,7 +43,7 @@ def _clones(root: Path, files: dict[str, str]) -> tuple[Path, Path]:
     return first, second
 
 
-def test_shared_marker_and_completed_months(tmp_path: Path) -> None:
+def test_start_date_and_completed_months(tmp_path: Path) -> None:
     old = "2026/02/20260201-010101-001.md"
     changed = _PATH.replace("001.md", "002.md")
     recent = _PATH.replace("001.md", "003.md")
@@ -54,24 +55,22 @@ def test_shared_marker_and_completed_months(tmp_path: Path) -> None:
             _PATH: _CLOSED,
             old: _OLD.replace("adopted", "rejected"),
             changed: _OLD,
-            recent: _CLOSED.replace("00:00:00", "00:00:01"),
+            recent: _CLOSED.replace("2026-12-01T00:00:00Z", "2026-12-04T00:00:01Z"),
             dirty: _OLD,
             held: _OLD.replace("adopted", "hold"),
         },
     )
-    (a / _MARKER).parent.mkdir()
-    (a / _MARKER).write_text("v1\n", encoding="utf-8")
-    assert archive_writer.run(a, _NOW)
+    assert archive_writer.run(a, _BEFORE_START)
     assert (a / _PATH).exists()
     (a / changed).write_text(_OLD + "変更\n", encoding="utf-8")
-    commit_all(a, "有効化")
+    commit_all(a, "更新")
     run_git(a, "push")
     (a / dirty).write_text(_OLD + "未保存\n", encoding="utf-8")
     assert archive_writer.run(a, _NOW)
     assert background_sync.run(b)
     items = records(b)
     assert set(items) == {_NAME, Path(old).name}
-    assert items[_NAME].closed_at == "2026-03-01T00:00:00+00:00"
+    assert items[_NAME].closed_at == "2026-12-01T00:00:00+00:00"
     assert items[Path(old).name].closed_at is None
     assert "同じパス" in items[Path(old).name].evidence
     assert archive.bodies(b, items)[_NAME] == _CLOSED
@@ -81,9 +80,68 @@ def test_shared_marker_and_completed_months(tmp_path: Path) -> None:
     assert (a / dirty).read_text(encoding="utf-8").endswith("未保存\n")
 
 
+def test_shallow_clones_unshallow_on_archive_and_read(tmp_path: Path) -> None:
+    old_name = "20260201-010101-001.md"
+    old_path = "2026/02/" + old_name
+    old_body = _OLD.replace("adopted", "rejected")
+    active = "2026/12/20261220-010101-001.md"
+    origin = init_bare_repository(tmp_path / "remote")
+    seed = init_repository(
+        tmp_path / "seed",
+        initial_branch="main",
+        origin=str(origin),
+        files={_PATH: _CLOSED, old_path: old_body},
+        commit_message="初期",
+        env={**os.environ, "GIT_COMMITTER_DATE": "2026-11-20T01:02:03Z"},
+    )
+    run_git(seed, "push", "-u", "origin", "main")
+    (seed / active).parent.mkdir(parents=True)
+    (seed / active).write_text(_OLD.replace("adopted", "inbox"), encoding="utf-8")
+    run_git(seed, "add", active)
+    run_git(
+        seed,
+        "commit",
+        "-m",
+        "新規投入",
+        env={**os.environ, "GIT_COMMITTER_DATE": "2027-01-02T01:02:03Z"},
+    )
+    run_git(seed, "push")
+
+    origin_uri = origin.as_uri()
+    writer = tmp_path / "shallow-writer"
+    run_git(tmp_path, "clone", "--depth=1", origin_uri, str(writer))
+    assert git_output(writer, "rev-parse", "--is-shallow-repository") == "true"
+
+    missing_uri = (tmp_path / "missing-remote").as_uri()
+    run_git(writer, "remote", "set-url", "origin", missing_uri)
+    with pytest.raises(ActionableError) as writer_err:
+        archive_writer.run(writer, _NOW)
+    assert "git fetch --unshallow" in (writer_err.value.next_action or "")
+
+    run_git(writer, "remote", "set-url", "origin", origin_uri)
+    assert archive_writer.run(writer, _NOW)
+    assert git_output(writer, "rev-parse", "--is-shallow-repository") == "false"
+    assert set(records(writer)) == {_NAME, old_name}
+
+    reader = tmp_path / "shallow-reader"
+    run_git(tmp_path, "clone", "--depth=1", origin_uri, str(reader))
+    assert git_output(reader, "rev-parse", "--is-shallow-repository") == "true"
+
+    run_git(reader, "remote", "set-url", "origin", missing_uri)
+    with pytest.raises(ActionableError) as reader_err:
+        entries.read_named_entries(reader, [(_NAME, _NAME)], target_repo=None)
+    assert "git fetch --unshallow" in (reader_err.value.next_action or "")
+
+    run_git(reader, "remote", "set-url", "origin", origin_uri)
+    found, missing = entries.read_named_entries(reader, [(_NAME, _NAME), (old_name, old_name)], target_repo=None)
+    assert not missing
+    assert {path.name: text for path, _, text, _, _ in found} == {_NAME: _CLOSED, old_name: old_body}
+    assert git_output(reader, "rev-parse", "--is-shallow-repository") == "false"
+
+
 @pytest.mark.parametrize("event", ["archive", "reopen", "reject", "stop"])
 def test_race_before_or_after_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -> None:
-    a, b = _clones(tmp_path, {_MARKER: "v1", _PATH: _CLOSED})
+    a, b = _clones(tmp_path, {_PATH: _CLOSED})
     original = git.run
     reopened = _OLD.replace("adopted", "inbox")
     intercepted = False
@@ -126,7 +184,7 @@ def test_race_before_or_after_push(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 
 def test_edit_during_preparation_cancels_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second = _clones(tmp_path, {_MARKER: "v1", _PATH: _CLOSED})
+    first, second = _clones(tmp_path, {_PATH: _CLOSED})
     original = archive_writer._commit
 
     def edit(*args: Any) -> str:
