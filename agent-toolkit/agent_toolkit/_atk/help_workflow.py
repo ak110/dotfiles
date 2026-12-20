@@ -422,7 +422,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "次は--round=2で受け付ける例（round 1では区分の行を省ける）。\n"
         '  [{"location":"対象の位置","issue":"指摘本文\\n類似見直し完了件数: 2\\n検収: 対象の入力で期待結果を確認する\\n区分: 新しい変更","level":"仕様"}]\n'
         "単数形の3オプションと配列入力は併用できない。"
-        "指摘には問題と`類似見直し完了件数:`、`検収:`を書く。2回目からは`区分:`も書く。"
+        "新しい指摘には問題と`類似見直し完了件数:`、`検収:`を書く。2回目からは`区分:`も書く。"
         "前回から残存する指摘はaddで重ねず、`atk review-table recheck`で登録する。"
         "区分の意味は`agent-toolkit:exec-review-reviewer/SKILL.md`「主な手順」を参照する。"
         "不正な入力は表を変更せず終了する。"
@@ -441,7 +441,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         f"採否は{_labels(DECISION_LABELS)}、方式の見直しは{_labels(METHOD_REVIEW_LABELS)}、"
         f"対応内容は{_labels((*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL, CAUSE_AXES_LABEL))}、"
         f"対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
-        "詳細は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」を参照する。\n復元・後始末: 誤った更新は、判定の前なら同じコマンドで正しい値へ上書きする。判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが前回のレビューHEADからの修正差分として確かめる。",
+        "詳細は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
         "epilog": "実行例:\n\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"
@@ -489,8 +489,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "現在のroundより前の行、担当の記録ではない行、応答済みの行だけを受け付け、それ以外は表を変更せず非0で終了する。"
         "\n前提: `--row-id`は`show`が出力した識別子、`--round`は現在の再レビューのラウンド番号（2以上で、現在のround以上）とする。"
         "現在のroundは、同じtrackの指摘の行と有効な判定（summaryが数える判定）の最大のroundである。"
-        "判定の根拠は書かない。対応不十分・未対応では、`--issue-file`へ`類似見直し完了件数:`の行（整数だけ）と残る問題を書いた行を書き、区分と元の指摘の行は書かない。exec-reviewの差戻しでは同じ本文に空でない`検収:`も書く。"
-        "完了では`--issue-file`を指定しない。未記録の行は`show --format=summary`のrecheck_pending_row_idsで確かめる。"
+        "対応不十分・未対応では`--issue-file`に残る問題と検収方法を書く。区分と元の行番号はCLIが付ける。"
+        "完了では`--issue-file`を省く。未記録の行は`show --format=summary`のrecheck_pending_row_idsで確かめる。"
         "\n復元・後始末: 誤った判定は、同じ行へ同じroundで正しい判定を再実行して直す。判定の行は追記され、集計は後の行を使う。"
         "そのroundで登録した行が未応答なら、対応不十分・未対応では同じ行を書き換え、完了ではレビュー担当の撤回として対応不要理由を書く。"
         "登録した行が応答済みなら、記録し直しは表を変更せず非0で終了する。前のroundの判定は記録し直せない。別のroundの判定と応答の他の行は残る。",

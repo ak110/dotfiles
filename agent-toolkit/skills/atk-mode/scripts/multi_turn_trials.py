@@ -425,26 +425,6 @@ def _not_launched(reason: str) -> int:
     return 2
 
 
-def _physical_line_count(path: pathlib.Path) -> int:
-    if not path.exists():
-        return 0
-    return len(path.read_bytes().splitlines())
-
-
-def _last_appended_line(path: pathlib.Path, size_before: int, first_line: int) -> int:
-    if not path.exists() or path.stat().st_size <= size_before:
-        return first_line - 1
-    return _physical_line_count(path)
-
-
-def _first_appended_line(path: pathlib.Path) -> int:
-    if not path.exists():
-        return 1
-    data = path.read_bytes()
-    count = len(data.splitlines())
-    return count if data and not data.endswith((b"\n", b"\r")) else count + 1
-
-
 def _run_subject(args: argparse.Namespace) -> int:
     from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415
     from agent_toolkit._common import (  # noqa: PLC0415
@@ -480,8 +460,6 @@ def _run_subject(args: argparse.Namespace) -> int:
             message = args.message_file.read_text(encoding="utf-8")
             args.record.parent.mkdir(parents=True, exist_ok=True)
             start = len(subject_write_guard.read_records(args.record)) if args.record.exists() else 0
-            first_line = _first_appended_line(args.record)
-            size_before = args.record.stat().st_size if args.record.exists() else 0
             err = stack.enter_context(stderr_path.open("a", encoding="utf-8"))
             out = stack.enter_context(args.record.open("a", encoding="utf-8"))
         except (OSError, ValueError) as error:
@@ -525,7 +503,6 @@ def _run_subject(args: argparse.Namespace) -> int:
                 "argv": command[:-1],
                 "write_roots": [str(workspace)],
                 "record": str(args.record.resolve()),
-                "record_lines": [first_line, _last_appended_line(args.record, size_before, first_line)],
                 "outside_writes": outside,
                 **(subject_write_guard.trial_observations(records) if args.engine == "claude" else {}),
                 "execution_errors": errors,
@@ -555,10 +532,8 @@ def main(argv: list[str] | None = None) -> int:
             "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず、JSONも記録も出さずに"
             "標準エラーへ理由を示して終了コード3で終わる。"
             "記録を走査して作業領域の外への書き込み、書込先を確かめられないBashの実行、担当の操作の実行を見つけた時と、"
-            "被験の起動・実行が失敗した時は、不成立のJSONを表示して終了コード2で終わる。"
-            "JSONのrecord_linesは今回のターンが追記した記録の行の範囲である。"
-            "作業領域・発話・記録の準備に失敗した時と引数の誤りでは、起動せず、JSONを出さず記録へ追記せずに"
-            "標準エラーへ理由を示して終了コード2で終わる。"
+            "被験の起動・実行や記録の取得に失敗した時は終了コード2で終わる。理由はJSONのexecution_errorsか標準エラーに示す。"
+            "引数や準備の誤りでは起動せず、記録に追記せずに標準エラーへ理由を示す（終了コード2）。"
         ),
     )
     run.add_argument("--engine", choices=("claude", "codex"), required=True, help="起動するCLI")
@@ -637,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": result["status"], "result_path": str(args.output.resolve())}, ensure_ascii=False))
         return code
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        print(f"試行の入力または採点が不正です: {exc}。保存入力と素材を確認して再実行してください", file=sys.stderr)
+        print(f"試行を完了できません: {exc}。入力と試行記録を確認してください", file=sys.stderr)
         return 2
 
 
