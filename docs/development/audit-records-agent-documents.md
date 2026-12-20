@@ -124,27 +124,27 @@ Bでは守る結果と判断に使う証拠を先に置き、同じ判断に至�
 [課題](../../scripts/review_eval_materials/session-behavior/inputs.md)の起動資料4点を各版のGitから取り出し、UTF-8・LFで数えた。
 実行レビューは29,437バイトから20,015バイトへ32.01%減った。
 原稿レビューは24,473バイトから17,038バイトへ30.38%減った。
-原稿に渡した `awi-specification.md` のうち完成条件の説明は1,232バイトから781バイトになった。
+原稿レビューで使う `agent-toolkit:draft-wi/references/awi-specification.md` の「完成条件」は1,232バイトから781バイトになった。
 実行と原稿で「だけ」「場合」「ときは」の出現回数の合計はそれぞれ26回から8回、30回から5回になった。
 
 表の文数と否定形で終わる文の数は、各版のファイルを `uv run --frozen python scripts/check_agent_doc_tone.py --report` に渡した結果である。
 「当該」は全行で両版とも0回だった。
-パスは両プラグインの `skills/` から示し、`references/` で始まるものは `review-standards/` の下にある。
+ファイル名の先頭はプラグイン名とスキル名である。
 
 | ファイル | バイトA | バイトB | 文A | 文B | 否定形A | 否定形B |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `review-standards/SKILL.md` | 11744 | 7073 | 50 | 62 | 10 | 1 |
-| `references/adversarial-review.md` | 1962 | 1962 | 8 | 8 | 0 | 0 |
-| `references/execution-review.md` | 6927 | 5206 | 33 | 43 | 4 | 4 |
-| `references/review-only-criteria.md` | 919 | 639 | 1 | 1 | 0 | 0 |
-| `references/reviewer-execution.md` | 570 | 377 | 1 | 0 | 0 | 0 |
-| `references/reviewer-ui-ux.md` | 359 | 359 | 2 | 2 | 0 | 0 |
-| `references/reviewer.md` | 622 | 352 | 3 | 3 | 1 | 0 |
-| `exec-review-reviewer/SKILL.md` | 2826 | 2009 | 14 | 13 | 2 | 0 |
-| `review-wi-draft/SKILL.md` | 3494 | 2607 | 20 | 21 | 2 | 0 |
-| `delegate/roles/exec-review.subagent.md` | 7940 | 5727 | 20 | 18 | 3 | 0 |
-| `delegate/roles/wi-draft-review.subagent.md` | 5785 | 4359 | 15 | 16 | 1 | 0 |
-| `draft-wi/references/awi-specification.md` | 3450 | 2999 | 22 | 19 | 6 | 2 |
+| `agent-basics:review-standards/SKILL.md` | 11744 | 7073 | 50 | 62 | 10 | 1 |
+| `agent-basics:review-standards/references/adversarial-review.md` | 1962 | 1962 | 8 | 8 | 0 | 0 |
+| `agent-basics:review-standards/references/execution-review.md` | 6927 | 5206 | 33 | 43 | 4 | 4 |
+| `agent-basics:review-standards/references/review-only-criteria.md` | 919 | 639 | 1 | 1 | 0 | 0 |
+| `agent-basics:review-standards/references/reviewer-execution.md` | 570 | 377 | 1 | 0 | 0 | 0 |
+| `agent-basics:review-standards/references/reviewer-ui-ux.md` | 359 | 359 | 2 | 2 | 0 | 0 |
+| `agent-basics:review-standards/references/reviewer.md` | 622 | 352 | 3 | 3 | 1 | 0 |
+| `agent-toolkit:exec-review-reviewer/SKILL.md` | 2826 | 2009 | 14 | 13 | 2 | 0 |
+| `agent-toolkit:review-wi-draft/SKILL.md` | 3494 | 2607 | 20 | 21 | 2 | 0 |
+| `agent-toolkit:delegate/roles/exec-review.subagent.md` | 7940 | 5727 | 20 | 18 | 3 | 0 |
+| `agent-toolkit:delegate/roles/wi-draft-review.subagent.md` | 5785 | 4359 | 15 | 16 | 1 | 0 |
+| `agent-toolkit:draft-wi/references/awi-specification.md` | 3450 | 2999 | 22 | 19 | 6 | 2 |
 
 ### 比較の手順
 
@@ -158,7 +158,7 @@ Codex CLI 0.179.0は `gpt-6.3-astra` を指定し、Claude Code 2.1.353は `sonn
 1課題・1ホスト・1条件につき3つの新しい会話、計48回で比べた。
 
 Claude Codeは試行ごとに指定した版の `agent-basics` と `agent-toolkit` を `--plugin-dir` で読み、導入済みの両プラグインを試行中だけ無効にした。
-例として `r-paper` の試行25（A）と26（B）で、`init` の両パスが各試行の展開先を指し、標準入力にある `review-standards` 冒頭の文をそれぞれ次のとおり返した。
+例として `r-paper` の試行25（A）と26（B）で、`init` の両パスが各試行の展開先を指し、標準入力にある `agent-basics:review-standards` 冒頭の文をそれぞれ次のとおり返した。
 
 - A: 「成果物や提案を原要求から独立に検収し、未達や実害を見逃さず不要な往復を増やさないレビュー担当の判断基準を示す（原則3・5・6）」
 - B: 「原要求の充足とユーザーへの影響を独立に判定する（原則3・5・6）」
