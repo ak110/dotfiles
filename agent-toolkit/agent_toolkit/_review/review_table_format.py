@@ -341,15 +341,6 @@ def require_decision(row_id: int, body: str) -> str:
     return disposition
 
 
-def response_labels(row: list[str], disposition: str) -> tuple[str, ...]:
-    if disposition != "採用":
-        return NO_RESPONSE_REASON_LABELS
-    labels = RESPONSE_LABELS if requires_acceptance_result(row) else LEGACY_RESPONSE_LABELS
-    if requires_acceptance_result(row) and classification(issue_content(row)) == REREGISTERED_CLASSIFICATION:
-        labels = (*labels, CAUSE_AXES_LABEL)
-    return labels
-
-
 def response_disposition(row: list[str]) -> str | None:
     state = response_state(row)
     return {"adopted": "採用", "transferred": "移管", "rejected": "不採用"}.get(state)
