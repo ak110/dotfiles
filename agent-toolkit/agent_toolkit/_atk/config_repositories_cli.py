@@ -15,6 +15,7 @@ from agent_toolkit._atk import (
     config_shared_migration,
     help_text,
     outcome,
+    publisher,
 )
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common.rejection import Check
@@ -37,6 +38,13 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
         command.add_argument("repo", metavar="REPO", help="originのURL・host/owner/repository・ローカルworktreeのパス。")
         if name == "remove":
             continue
+        if name == "set":
+            command.add_argument(
+                "--publisher", metavar="here|USER@HOST", help="全端末で共有する公開担当を変更する。他の属性とは別に指定する。"
+            )
+            command.add_argument(
+                "--user-instruction", action="store_true", help="ユーザーから公開担当の変更を指示されたときだけ付ける。"
+            )
         command.add_argument("--edit", choices=("allow", "awi", "deny"), required=name == "add", help="編集可否。addでは必須。")
         command.add_argument("--short-name", help="リポジトリの短縮名。画面でリポジトリを表す名前に使う。空文字列で解除する。")
         command.add_argument("--path", help="ローカルworktreeのパス。相対パスと~は絶対パスへ解決する。")
@@ -86,6 +94,14 @@ def update_repositories(
         raise ValueError(Check.MISTAKE.explain(f"登録済み: {repo_id}。`atk config repos set`で属性を変更する"))
     if args.repos_subcommand != "add" and not exists:
         raise ValueError(Check.MISTAKE.explain(f"未登録: {repo_id}。現在の登録: {', '.join(repositories) or 'なし'}"))
+    if (destination := getattr(args, "publisher", None)) is not None:
+        if any(
+            getattr(args, key, None) is not None
+            for key in (*config_repositories.SHARED_ATTRIBUTES, "short_name", "path", "process_loop")
+        ):
+            raise ValueError(Check.MISTAKE.explain("--publisherは他の属性とは別に指定する"))
+        publisher.set_publisher(repo_id, destination, user_instruction=args.user_instruction)
+        return repo_id
     item: config_repositories.RepositoryEntry | None = None
     if args.repos_subcommand != "remove":
         draft: dict[str, Any] = dict(repositories.get(repo_id, {"process_loop": False, "platforms": ["linux", "windows"]}))
@@ -277,7 +293,11 @@ def dispatch(args: argparse.Namespace) -> None:
     result = update_repositories(args)
     if isinstance(result, dict):
         if args.json or not is_human_terminal(sys.stdout):
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            rows = {repo: dict(entry) for repo, entry in result.items()}
+            for repo, row in rows.items():
+                if owner := publisher.get_publisher(repo):
+                    row["publisher"] = dataclasses.asdict(owner)
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
         elif result:
             _print_repositories(result, config_settings.repository_scopes(), config_local_migration.notices())
         else:
@@ -296,6 +316,8 @@ def _print_repositories(
         print(repo)
         if (scope := scopes.get(repo, "shared")) != "shared":
             print(f"  保存先: {config_settings.REPOSITORY_SCOPE_LABELS[scope]}")
+        if owner := publisher.get_publisher(repo):
+            print(f"  publisher: {owner}")
         if short_name := entry.get("short_name"):
             print(f"  短縮名: {short_name}")
         print(f"  編集: {edit[entry['edit']]} / 巡回: {'対象' if entry['process_loop'] else '対象外'}")

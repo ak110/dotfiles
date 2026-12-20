@@ -18,6 +18,8 @@ from agent_toolkit._atk import (
     config_screen,
     config_settings,
     config_shared_migration,
+    environment,
+    publisher,
 )
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._common import agents_generation_index, next_action, state_paths
@@ -543,3 +545,57 @@ def test_pending_rebase_defers_stage_model_migration(hosts, capsys, monkeypatch)
     assert stored["execute_models"] in out
     assert "共有設定へ移せなかった: rebase中" in err
     assert hosts.local("a") == stored
+
+
+def test_publisher_shared_cli(hosts, monkeypatch, capsys):
+    hosts.use("a")
+    repo = "example.org/team/repo"
+    cli = (hosts.tmp_path, "config", "repos")
+    assert _main(*cli, "add", repo, "--edit", "allow") == 0
+    before = config_settings.repository_settings(check_paths=False)
+    monkeypatch.setattr(environment, "is_agent_environment", lambda: True)
+    args = (*cli, "set", repo, "--publisher", "here")
+    assert _main(*args) == 2
+    assert publisher.get_publisher(repo) is None
+    assert _main(*args, "--user-instruction") == 0
+    hosts.use("b")
+    assert config_settings.repository_settings(check_paths=False) == before
+    assert publisher.get_publisher(repo) == publisher.here()
+    capsys.readouterr()
+    assert _main(*cli, "list", "--json") == 0
+    assert json.loads(capsys.readouterr().out)[repo]["publisher"]["system"] == publisher.here().system
+
+
+def test_publisher_race(hosts, monkeypatch):
+    hosts.use("a")
+    repo = "example.org/team/repo"
+    winner = publisher.Publisher("pc", "test", "Windows")
+    loser = publisher.Publisher("pc", "test", "Linux")
+    candidate = publisher._candidate
+
+    def compete(notes, tracked, head, owner):
+        other = hosts.notes["b"]
+        commit = candidate(other, tracked, head, winner)
+        git.run_git(other, "push", "origin", f"{commit}:refs/heads/main")
+        return candidate(notes, tracked, head, owner)
+
+    monkeypatch.setattr(publisher, "_candidate", compete)
+    monkeypatch.setattr(publisher, "here", lambda: loser)
+    assert publisher.claim_publisher(repo) == winner
+    assert publisher.get_publisher(repo) == winner
+    hosts.use("b")
+    assert publisher.claim_publisher(repo) == winner
+
+
+def test_publisher_remote_identity(monkeypatch):
+    from agent_toolkit._atk.loop import place_status  # noqa: PLC0415
+
+    states = [place_status.RemoteState("ssh", "user@pc", "running", "Windows")]
+    monkeypatch.setattr(place_status, "remote_states", lambda: states)
+    assert publisher._destination("user@pc") == publisher.Publisher("pc", "user", "Windows")
+    states.append(place_status.RemoteState("ssh2", "user@pc", "stopped", "Linux"))
+    with pytest.raises(ValueError, match="--publisher here"):
+        publisher._destination("user@pc")
+    states[:] = [place_status.RemoteState("user@pc", "user@pc", "unanswered")]
+    with pytest.raises(ValueError, match="--publisher here"):
+        publisher._destination("user@pc")
