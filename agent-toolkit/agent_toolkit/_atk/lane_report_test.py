@@ -450,3 +450,42 @@ def test_integrated_omitted_agent_docs_total_is_filled_from_previous_reports(
     )
     assert code == 1
     assert "agent_docs_totalがoutcome.agent_docsを含まない" in output
+
+
+def test_resume_matches_review_inputs_and_results(
+    lane: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = lane["tmp"] / "notes"
+    monkeypatch.setattr(lane_report.private_notes, "default_private_notes", lambda: notes)
+    wi = notes / "2026/12/20261207-090000-001.md"
+    wi.parent.mkdir(parents=True)
+    plan, review, proof = (notes / name for name in ("plan", "review", "proof"))
+    for file in (wi, plan, review, proof):
+        file.write_text(file.name)
+    _git(lane["repo"], "checkout", "-q", "lane-branch")
+    review.write_text(f"状態: completed\nレビューHEAD: {lane['head']}\n未解決の指摘数: 0", encoding="utf-8")
+    record = {"lane": "lane-01", "branch": "lane-branch", "worktree": str(lane["repo"]), "wis": [wi.name]}
+    code, _, saved = _report(
+        lane,
+        capsys,
+        phase="integration_ready",
+        plan_files=[str(plan)],
+        review={"verdict": "pass", "record": str(review), "head": lane["head"]},
+        verification={"passed": True, "commands": [["pytest"]], "record": str(proof)},
+    )
+    assert code == 0
+    path = saved[0]
+    assert lane_report.reusable_review(path, record)
+    for file in (wi, plan, review, proof):
+        original = file.read_bytes()
+        file.write_text("changed")
+        assert not lane_report.reusable_review(path, record)
+        file.unlink()
+        assert not lane_report.reusable_review(path, record)
+        file.write_bytes(original)
+    (lane["repo"] / "new").touch()
+    assert not lane_report.reusable_review(path, record)
+    (lane["repo"] / "new").unlink()
+    _git(lane["repo"], "checkout", "-q", "main")
+    assert not lane_report.reusable_review(path, record)
+    assert lane_report.review_digest(lane_report.read_report(path).model_copy(update={"verification": None})) is None
