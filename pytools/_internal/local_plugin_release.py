@@ -147,17 +147,44 @@ def _stage_release(release: Path, files: dict[Path, tuple[bytes, int]], *, previ
         try:
             staging.rename(release)
         except PermissionError:
-            if _WINDOWS:
-                logger.warning(
-                    "ローカル導入用の配布物の公開で改名が拒否された（%s -> %s）。%s",
-                    staging,
-                    release,
-                    winutils.describe_tree_users(staging),
-                )
-            raise
+            if not (_WINDOWS and _rename_after_diagnosis(staging, release)):
+                raise
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+
+def _rename_after_diagnosis(staging: Path, release: Path) -> bool:
+    """Windowsで改名が拒否されたときに使用者を診断し、もう一度だけ改名して成否を返す。
+
+    診断の後に改名が通れば、拒否が一時的だったと分かる。
+    原因が一時的な使用だと示せるまで、待ち時間と回数は増やさない。
+    1件の拒否の記録を1回の検索で読めるよう、診断と結果を1行にまとめて残す。pyfltr: allow-comment
+    """
+    denied = time.monotonic()
+    release_existed = os.path.lexists(release)
+    diagnosis_started = time.monotonic()
+    users = winutils.describe_tree_users(staging)
+    diagnosis_finished = time.monotonic()
+    retried = time.monotonic()
+    try:
+        staging.rename(release)
+        failure = None
+    except OSError as error:
+        failure = error
+    logger.warning(
+        "ローカル導入用の配布物の公開で改名が拒否された（%s -> %s）。%s。拒否の時点の改名先: %s。"
+        "拒否からの経過: 診断の開始%.3f秒、診断の終了%.3f秒、2回目の改名%.3f秒。2回目の改名: %s",
+        staging,
+        release,
+        users,
+        "あり" if release_existed else "なし",
+        diagnosis_started - denied,
+        diagnosis_finished - denied,
+        retried - denied,
+        "成功（公開を続ける）" if failure is None else f"失敗: {failure!r}",
+    )
+    return failure is None
 
 
 def _link_unchanged(source: Path, target: Path, content: bytes, mode: int) -> bool:
