@@ -369,6 +369,7 @@
     font-size: var(--font-size-heading);
   }
   #screen-wi #detail-scroll-actions {
+    justify-self: end;
     grid-column: 1 / -1;
     grid-row: 2;
   }
