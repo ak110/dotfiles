@@ -64,11 +64,25 @@ export function detailFailureMessage(error, prefix = '', recovery = '') {
   return error.wiReason === undefined ? message : `${message} ${diagnostic('WI', SERVE_HOST, WI_ROOT, '')}`;
 }
 
-export function setTextMessage(id, message, {inputMode = ''} = {}) {
+export function setTextMessage(id, message, {inputMode = '', filenames = []} = {}) {
   const element = byId(id);
-  element.textContent = message;
-  element.hidden = !message;
   if (id === 'detail-alert') element.dataset.inputMode = inputMode;
+  element.hidden = !message;
+  if (!message) {
+    element.replaceChildren();
+    return;
+  }
+  const output = document.createElement('span');
+  setOperationReferenceText(output, message, filenames);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'operation-notice-close';
+  close.setAttribute('aria-label', '操作通知を閉じる');
+  close.addEventListener('click', () => {
+    element.hidden = true;
+    element.closest('.dialog-body').focus({preventScroll: true});
+  });
+  element.replaceChildren(output, close);
 }
 
 export function clearDetailInputFailure(mode) {
@@ -189,10 +203,7 @@ export function deliverOperationMessage(message, isError = false, filenames = []
   // モーダルはtop layerへ描画されるため、ページに固定した通知は`::backdrop`の下に隠れ、暗く表示されて操作も受け付けない。
   // 開いているダイアログがあるときは、そのダイアログ内の結果表示領域へ配送する。
   const name = dialog.id.replace(/-dialog$/, '');
-  const target = byId(`${name}-${isError ? 'alert' : 'status'}`);
-  setOperationReferenceText(target, message, filenames);
-  target.hidden = !message;
-  if (name === 'detail' && isError) target.dataset.inputMode = inputMode;
+  setTextMessage(`${name}-${isError ? 'alert' : 'status'}`, message, {filenames, inputMode});
   setTextMessage(`${name}-${isError ? 'status' : 'alert'}`, '');
 }
 

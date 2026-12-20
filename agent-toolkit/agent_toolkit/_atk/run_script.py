@@ -41,6 +41,7 @@ SCRIPT_PATHS = {
     "session-review-evidence": pathlib.Path("skills/atk-mode/scripts/session_review_evidence.py"),
     "warning-count": pathlib.Path("skills/atk-mode/scripts/session_evidence_warn.py"),
     "continuation-count": pathlib.Path("skills/atk-mode/scripts/session_evidence_continuations.py"),
+    "weekly-metrics": pathlib.Path("skills/atk-mode/scripts/weekly_metrics.py"),
     "fix-rework": pathlib.Path("skills/atk-mode/scripts/fix_rework_by_model.py"),
     "session-review-prepare": pathlib.Path("skills/atk-mode/scripts/session_review_prepare.py"),
     "session-review-state": pathlib.Path("skills/atk-mode/scripts/session_review_state.py"),
@@ -62,6 +63,7 @@ BACKGROUND_SCRIPTS = frozenset(
         "session-review-prepare",
         "warning-count",
         "continuation-count",
+        "weekly-metrics",
         "fix-rework",
         "research-sources",
     }

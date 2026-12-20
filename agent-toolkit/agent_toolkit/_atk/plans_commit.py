@@ -10,13 +10,13 @@ from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_save_evidence as _save_evidence
 from agent_toolkit._atk import plans_storage as _plans_storage
 from agent_toolkit._atk import plans_wi_review
-from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.wi import background_sync as _background_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import owner_records as _owner_records
+from agent_toolkit._review.table_inputs import CI_REVIEW_TABLE_NAME_FORMAT
 
 
 def _plan_commit_input(

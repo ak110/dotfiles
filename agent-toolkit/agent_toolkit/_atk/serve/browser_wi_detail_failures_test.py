@@ -74,7 +74,7 @@ async def test_detail_reason_and_action_precede_storage_in_browser(
     )
     await expect(alert).to_have_text(expected)
     await expect(alert).to_be_in_viewport()
-    positions = await alert.evaluate(
+    positions = await alert.locator(":scope > span").evaluate(
         """(element, labels) => {
           const text = element.firstChild;
           return labels.map(label => {

@@ -178,3 +178,11 @@ def test_missing_document_in_selected_installation_names_repair(
 def test_malformed_startup_documents_are_rejected(tmp_path: pathlib.Path, startup: str) -> None:
     declaration = task_documents.read_declaration_unchecked(_role_plugin(tmp_path / "plugin", startup))
     assert isinstance(declaration, str) and "startup_documents" in declaration
+
+
+@pytest.mark.asyncio
+async def test_question_review_receives_decision_criteria(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    draft = tmp_path / "question.json"
+    draft.write_text("{}", encoding="utf-8")
+    prompt = await _delivered(monkeypatch, tmp_path, "uwi-question-review", {"質問原稿": str(draft), "根拠の所在": "依頼本文"})
+    assert _body(SERVER_PLUGIN_ROOT / "skills/confirm-with-user/SKILL.md") in prompt

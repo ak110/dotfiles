@@ -7,12 +7,12 @@ import pathlib
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_wi_review
-from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import owner_records as _owner_records
+from agent_toolkit._review.table_inputs import CI_REVIEW_TABLE_NAME_FORMAT
 
 
 def checkout_record_root(

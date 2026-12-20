@@ -74,6 +74,13 @@ commitのtypeを判定するときは `docs/development/commit-types.md` の判�
 
 ## 作業ツリーの準備
 
+並行作業へ不具合を広げないため、dotfilesの`develop`向けの新規レーンは原則として公開CIに通った`origin/develop`から始める。
+`atk lane create`は手元の`develop`を使うので、オーケストレーターは作成前に取得した`origin/develop`と手元の先端が一致し、そのOIDへのpushのCIが成功したことを確かめる。
+作成後も作業開始前にレーンのHEADとそのOIDを比べる。
+不一致・未公開・CI待ち・失敗・照会不能なら、通常の新規作業は保留する。
+既存のレーンは作り直さず独立した作業を続け、オーケストレーターは公開や復旧と結果確認を先に進める。
+復旧担当は失敗した版を調べて直せる（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。
+
 環境を作る前、変更した `atk` を起動する前、試行を回収する前に、作業場所に応じた準備と後始末を `.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」で確認する。
 
 ## テスト配置
