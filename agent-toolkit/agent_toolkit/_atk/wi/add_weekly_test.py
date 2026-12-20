@@ -50,7 +50,6 @@ def _add(notes, messages, **kwargs):
         ("choice", False, session_review.RESEARCH_SCOPE, True),
         ("post-approval", True, session_review.RESEARCH_SCOPE, True),
         ("post-approval", False, session_review.RESEARCH_SCOPE, False),
-        ("choice", False, session_review.META_SCOPE, False),
         ("post-approval", True, "review-session research", True),
     ],
 )

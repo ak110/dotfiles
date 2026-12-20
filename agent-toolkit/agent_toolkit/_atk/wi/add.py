@@ -51,7 +51,7 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.repo import resolve_add_target, resolve_head_commit, resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import body_match as _body_match
-from agent_toolkit._common import display_time, markdown_headings, session_review, skill_modes, weekly_work
+from agent_toolkit._common import display_time, markdown_headings, session_review, weekly_work
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import uwi_watch as _uwi_watch
 from agent_toolkit._common.rejection import Check
@@ -93,12 +93,6 @@ def _active_batch() -> tuple[session_review.BatchWriter, session_review.ReviewBa
     return writer, batch
 
 
-def _active_report_batch(scope: object) -> tuple[session_review.BatchWriter, session_review.ReviewBatch] | None:
-    if isinstance(scope, str) and skill_modes.canonical_scope(scope) == session_review.BATCH_SCOPE:
-        return _active_batch()
-    return None
-
-
 @contextlib.contextmanager
 def _track_batch_report_save(
     private_notes: pathlib.Path,
@@ -117,7 +111,7 @@ def _track_batch_report_save(
                     data.get("run_skill_report") == "true"
                     or needs_run_skill_report_mark(data, source=source, question_type=question_type, body=body)
                 )
-                and (active := _active_report_batch(_result_scope(data, scope, source=source))) is not None
+                and (active := _active_batch()) is not None
             ):
                 break
     if active is None:
@@ -149,7 +143,7 @@ def item_scope(data: dict[str, object], scope: str | None) -> str | None:
 def _result_scope(data: dict[str, object], scope: str | None, *, source: str | None) -> str | None:
     """UWIの起動単位を返す。指定がないrun-skillの結果は、起動入力から補う。  pyfltr: allow-comment
 
-    起動元は起動単位の一致で結果の保存を確かめるため、書き忘れると保存済みでも失敗と数えられ、同じ実行を繰り返す。
+    起動単位は、後の実行が過去の同じ作業のUWIを探すための記録であり、保存の確認には使わない。
     """
     explicit = item_scope(data, scope)
     if explicit is not None or not os.environ.get(run_skill_state.RUN_ID_ENV) or item_source(data, source) != "run-skill":
@@ -207,18 +201,16 @@ def run_report_metadata(
     data: dict[str, object],
     *,
     question_type: str | None = None,
-    scope: str | None = None,
     new_report: bool = False,
     body: str = "",
 ) -> dict[str, object]:
-    raw_scope = scope if scope is not None else data.get("scope")
     if new_report and needs_run_skill_report_mark(data, source=None, question_type=question_type, body=body):
         data = {**data, "run_skill_report": "true"}
     if (
         new_report
         and data.get("source") == "run-skill"
         and data.get("run_skill_report") == "true"
-        and (active := _active_report_batch(raw_scope))
+        and (active := _active_batch())
     ):
         return {**data, "run_skill_run_id": active[1].run_id}
     if data.get("run_skill_run_id"):
@@ -231,10 +223,8 @@ def run_report_metadata(
     slot = os.environ.get(session_review.WEEKLY_SLOT_ENV, "")
     kind = question_type if question_type is not None else data.get("question_type")
     if (
-        (match := _WEEKLY_SLOT.fullmatch(slot)) is not None
+        _WEEKLY_SLOT.fullmatch(slot) is not None
         and data.get("source") == "run-skill"
-        and isinstance(raw_scope, str)
-        and skill_modes.canonical_scope(raw_scope) == weekly_work.DEFINITIONS[match["work"]].scope
         and (data.get("run_skill_report") == "true" or kind in ("choice", QUESTION_TYPE_REPORT))
     ):
         data = {**data, "run_skill_run_id": run_id, "weekly_slot": slot}
@@ -447,9 +437,7 @@ def add_entries_locked(
                 frontmatter_data, source=None, question_type=question_type, body=body
             ):
                 auto_marked.add(filename)
-            frontmatter_data = run_report_metadata(
-                frontmatter_data, question_type=question_type, scope=effective_scope, new_report=True, body=body
-            )
+            frontmatter_data = run_report_metadata(frontmatter_data, question_type=question_type, new_report=True, body=body)
         if entry_type != WI_TYPE_AWI:
             if effective_scope:
                 frontmatter_data["scope"] = effective_scope

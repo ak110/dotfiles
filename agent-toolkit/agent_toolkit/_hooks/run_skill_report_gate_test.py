@@ -56,18 +56,7 @@ def test_warns_until_report_is_saved(tmp_path: pathlib.Path, calls: list[dict[st
 
     assert decision == "notify_user"
     assert 'source="run_skill_report_gate"' in reason
-    assert [(call["run_id"], call["scope"]) for call in calls] == [(_RUN_ID, _SKILL)]
-
-
-def test_weekly_mode_is_checked_by_its_own_scope(
-    tmp_path: pathlib.Path, calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(
-        mcp_environment.SESSION_START_INPUT_ENV,
-        json.dumps({"source": "run-skill", "skill": "agent-toolkit:review-session", "arguments": "architecture"}),
-    )
-    assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == "notify_user"
-    assert [(call["run_id"], call["scope"]) for call in calls] == [(_RUN_ID, "agent-toolkit:review-session architecture")]
+    assert [call["run_id"] for call in calls] == [_RUN_ID]
 
 
 def test_approves_after_report_is_saved(
@@ -159,37 +148,18 @@ def test_approves_without_checking_outside_target(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.parametrize(
-    ("skill", "arguments", "report_scope", "decision"),
-    [
-        ("agent-toolkit:process-wi", "single-lane 追加指示", "agent-toolkit:process-wi single-lane", "approve"),
-        ("agent-toolkit:process-wi", "single-lane 追加指示", "agent-toolkit:process-wi", "notify_user"),
-        ("agent-toolkit:review-session", "batch", "agent-toolkit:review-session batch", "approve"),
-        ("agent-toolkit:review-session", "batch", "agent-toolkit:review-session", "notify_user"),
-        ("review-session", None, "review-session", "approve"),
-        ("review-session", None, "agent-toolkit:review-session", "approve"),
-    ],
-    ids=["mode", "other-mode", "batch", "unsaved-batch", "unqualified-record", "qualified-report-for-unqualified-record"],
-)
-def test_judges_saved_report_by_scope_of_startup_input(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    skill: str,
-    arguments: str | None,
-    report_scope: str,
-    decision: str,
+@pytest.mark.parametrize(("report_run_id", "decision"), [(_RUN_ID, "approve"), ("other-run", "notify_user")])
+def test_judges_saved_report_by_run_id_without_scope(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, report_run_id: str, decision: str
 ) -> None:
     report = (
-        f"---\nstate: inbox\ntype: uwi\nsource: run-skill\nscope: {json.dumps(report_scope)}\n"
-        f"run_skill_report: true\nrun_skill_run_id: {_RUN_ID}\n---\n報告\n"
+        "---\nstate: inbox\ntype: uwi\nsource: run-skill\n"
+        f"run_skill_report: true\nrun_skill_run_id: {report_run_id}\n---\n報告\n"
     )
     notes = git_repository.init_repository(tmp_path / "notes", files={"2026/10/report.md": report}, commit_message="report")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setenv(run_skill_report_gate.RUN_ID_ENV, _RUN_ID)
-    monkeypatch.setenv(
-        mcp_environment.SESSION_START_INPUT_ENV,
-        json.dumps({"source": "run-skill", "skill": skill, "arguments": arguments}, ensure_ascii=False),
-    )
+    monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"source": "run-skill", "skill": _SKILL}))
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
 
     assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == decision

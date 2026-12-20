@@ -41,8 +41,7 @@ class _ResultUWI(TypedDict):
 
 RESULT_UWI: _ResultUWI = {
     "with_proposals": (
-        "`atk wi add --type=uwi --question-file <JSON> --source=run-skill "
-        "--scope=<起動入力のaccepted_scopesの先頭>`で1件保存する。"
+        "`atk wi add --type=uwi --question-file <JSON> --source=run-skill`で1件保存する。"
         "JSONのchoicesのlabelは「推奨の提案を全て採用」「自由記入に書いた提案IDだけ採用」「全て見送る」とし、"
         "それぞれのdescriptionに選んだ結果を書く。提案の一覧はbodyに書く。"
     ),

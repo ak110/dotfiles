@@ -712,9 +712,7 @@ def _finish_batch(manifest: dict[str, Any], path: pathlib.Path) -> int:
     diagnostics: _FailureDiagnostics | None = None
     try:
         notes = session_review.resolve_report_notes(manifest.get("report_notes"))
-        gap = add.check_run_report_sync(
-            notes, run_id=manifest["run_id"], scope=session_review.BATCH_SCOPE, sync_report=True, local_only=True
-        )
+        gap = add.check_run_report_sync(notes, run_id=manifest["run_id"], sync_report=True, local_only=True)
         session_review.BatchWriter(path).record_report_step(
             "batch-finish",
             {"notes": str(notes), "status": "report-committed" if gap is None else gap.reason},
@@ -873,7 +871,6 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
         launcher = session_registry.ProcessIdentity.of(os.getpid())
         initial: session_review_storage.BatchInput = {
             "run_id": run_id,
-            "report_scope": session_review.BATCH_SCOPE,
             "report_notes": str(private_notes.default_private_notes().resolve()),
             "manifest_path": str(path),
             "status": "running",

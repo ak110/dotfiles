@@ -19,4 +19,4 @@ atk run-skill --args "batch <追加の着眼点>" agent-toolkit:review-session
 
 ## 報告と終了
 
-- 分析結果と起票候補を報告用UWI（`--source run-skill --scope "agent-toolkit:review-session batch"`）へ保存し、`atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。
+- 分析結果と起票候補を報告用UWI（`--source run-skill`）へ保存し、`atk run-script session-review-state -- finish`を実行して回答を待たずに終了する。
