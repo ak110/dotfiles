@@ -41,7 +41,7 @@ _CLICK = """async url => {
   event.waitUntil = promise => { handled = promise; };
   self.dispatchEvent(event);
   await handled;
-  return {opened, focused};
+  return url === null ? {opened, focused, filename: notification.body} : {opened, focused};
 }"""
 
 
@@ -190,6 +190,7 @@ async def test_page_notification_opens_target_after_its_page_is_gone(
         for _ in items:
             result = await worker.evaluate(_CLICK, None)
             assert (result["opened"], len(result["focused"])) == ([], 1)
+            await expect(page.locator("#detail-filename")).to_have_text(result["filename"])
+            await expect(page).to_have_url(f"{base}/?filename={result['filename']}")
             shown.add(page.url)
-            await expect(page.locator("#detail-filename")).to_have_text(page.url.partition("filename=")[2])
         assert shown == targets
