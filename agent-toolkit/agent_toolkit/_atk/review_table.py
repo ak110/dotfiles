@@ -48,7 +48,6 @@ from agent_toolkit._review.review_table_format import (
     _normalize_track,
     _normalized,
     _parse_text,
-    _require_labels,
     _row_position,
     _valid_verdicts,
     _validate_rows,
@@ -61,12 +60,10 @@ from agent_toolkit._review.review_table_format import (
     issue_with_decision,
     mark_issue,
     reject_recheck_label,
-    require_carried_issue,
     require_decision,
     requires_acceptance_result,
     response_content,
     response_disposition,
-    response_labels,
     response_with_history,
     uses_versioned_response,
     withdrawn_reason,
@@ -130,7 +127,7 @@ def read_rows(path: str | Path) -> list[list[str]]:
 def validate(path: str | Path, *, require_responses: bool = True) -> int:
     target = _path(str(path))
     rows = _read(target)
-    _validate_rows(rows, require_responses=require_responses, require_decisions=require_responses)
+    _validate_rows(rows, require_responses=require_responses)
     label = "応答欄を含めて検証した" if require_responses else "構造を検証した"
     _outcome.report_success(f"{label}: {target}（{len(rows)}件）")
     return 0
@@ -369,8 +366,6 @@ def respond(
                 next_action="`atk review-table show <PATH>`でrow-idを確認し、--row-idで指定し直す",
             )
         row = rows[matches[0]]
-        if replacement:
-            _require_labels(replacement, response_labels(row, "採用"), "--response-file")
         position = matches[0] + 1
         decision = decision_content(row)
         column = 5 if replacement else 6
@@ -383,9 +378,8 @@ def respond(
                 raise _ActionableError(
                     Check.DATA.explain(f"{_row_position(matches[0] + 1)}はレビュー担当の有効な判定があり、応答を変更できない"),
                     next_action=(
-                        "判定が対応不十分・未対応なら、判定の行の末尾の`行<row-id>`が指す行へ応答する。"
-                        "判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが"
-                        "前回のレビューHEADからの修正差分として確かめる"
+                        "対応不十分・未対応なら、判定の行が指す行へ応答する。"
+                        "判定後に変えた修正は、次の再レビューで前回のレビューHEADとの差分を確かめる"
                     ),
                 )
             unchanged.append(True)
@@ -405,12 +399,7 @@ def respond(
             decision = corrected_decision.strip()
             final_issue = issue_with_decision(row[3], decision)
         if decision:
-            response_argument = ""
-            if corrected_decision is not None:
-                response_argument = (
-                    " --response-file <応答本文>" if replacement else " --no-response-reason-file <対応不要理由本文>"
-                )
-            disposition = require_decision(rows, position, decision, response_argument=response_argument)
+            disposition = require_decision(position, decision)
             actual = "採用" if replacement else "移管" if _label_values(reason, "移管先:") else "不採用"
             if actual != disposition:
                 raise _ActionableError(
@@ -500,7 +489,7 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
                         "前のroundの採否は変えない"
                     ),
                 )
-        disposition = require_decision(rows, row_id, body)
+        disposition = require_decision(row_id, body)
         if answered is not None and answered != disposition:
             raise _ActionableError(
                 Check.MISTAKE.explain(
@@ -517,12 +506,11 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
     _outcome.report_success(f"修正前の採否を記録した: {target}・{_row_position(row_id)}")
     row, disposition = recorded[0]
     if response_disposition(row) is None:
-        print(_response_requirements(target, row_id, row, disposition))
+        print(_response_requirements(disposition))
     return 0
 
 
-def _response_requirements(table: Path, row_id: int, row: list[str], disposition: str) -> str:
-    del table, row_id, row
+def _response_requirements(disposition: str) -> str:
     option = "--response-file" if disposition == "採用" else "--no-response-reason-file"
     transfer = "（移管は`移管先: <WIファイル名>`を添える）" if disposition == "移管" else ""
     return f"次の応答は{option}へ対応内容または理由を記す{transfer}"
@@ -545,11 +533,11 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
         raise _ActionableError(
             Check.MISTAKE.explain(f"判定{RECHECK_DONE}には残る問題を書かない"), next_action="--issue-fileを外して再実行する"
         )
-    if verdict != RECHECK_DONE and not remaining_issue:
+    if verdict != RECHECK_DONE and not remaining_issue.strip():
         raise _ActionableError(
             Check.MISTAKE.explain(f"判定{verdict}には残る問題の本文が必要である"),
             next_action=(
-                f"--issue-fileへ`{SIMILAR_REVIEW_LABEL}`の行と残る問題を書いて再実行する。"
+                "--issue-fileへ残る問題を書いて再実行する。"
                 f"今回のroundへ`{REREGISTERED_CLASSIFICATION}`の指摘行をこのコマンドが登録する"
             ),
         )
@@ -593,7 +581,6 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
             if carried_id is not None:
                 updated[carried_id - 1][6] = withdrawn
         else:
-            require_carried_issue(remaining_issue, "--issue-file", track=row[1])
             issue = mark_issue(carried_issue(remaining_issue, row_id), row[1], row[2])
             if carried_id is None:
                 updated.append([normalized_round, row[1], row[2], issue, row[4], "", ""])

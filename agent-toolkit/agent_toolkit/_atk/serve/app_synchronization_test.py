@@ -5,10 +5,10 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._atk.serve import state, wi_operations
+from agent_toolkit._atk.serve import runtime, state, wi_operations
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._testing.serve_support import _BlockingSync, _sync_app
+from agent_toolkit._testing.serve_support import _BlockingSync, _sync_app, _three_screen_app
 
 
 @pytest.mark.asyncio
@@ -17,6 +17,23 @@ async def test_sse_heartbeat(tmp_path: pathlib.Path) -> None:
     assert await anext(events) == "event: subscribed\ndata: {}\n\n"
     assert await anext(events) == "event: heartbeat\ndata: {}\n\n"
     await events.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/api/events", "/api/plans/events", "/api/sessions/events"])
+async def test_event_stream_outlives_the_response_timeout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setattr(runtime, "SSE_HEARTBEAT_SEC", 0.02)
+    app = _three_screen_app(tmp_path)
+    app.config["RESPONSE_TIMEOUT"] = 0.1
+    received = b""
+    async with app.test_client().request(path) as connection:
+        await connection.send_complete()
+        async with asyncio.timeout(10):
+            while received.count(b"event: heartbeat") < 20:
+                received += await connection.receive()
+        await connection.disconnect()
 
 
 @pytest.mark.asyncio

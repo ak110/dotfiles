@@ -416,11 +416,16 @@ def _subscription_stream(
         finally:
             await unsubscribe(queue)
 
-    return quart.Response(
-        generate(),
-        content_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "Connection": "keep-alive"},
+    return event_stream(generate())
+
+
+def event_stream(events: typing.AsyncGenerator[str]) -> quart.Response:
+    response = quart.Response(
+        events, content_type="text/event-stream", headers={"Cache-Control": "no-store", "Connection": "keep-alive"}
     )
+    # pyfltr: allow-comment Quartの既定（60秒）では送信だけが打ち切られ、接続は開いたまま更新が届かなくなる。
+    response.timeout = None
+    return response
 
 
 async def _plan_request_target(context: serve_plans.PlansContext) -> tuple[str, str, str]:

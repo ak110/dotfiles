@@ -91,3 +91,16 @@ def record(
             atomic_write(directory / NAME, json.dumps(rows[:LIMIT], ensure_ascii=False))
         finally:
             file_lock.release_lock(lock)
+
+
+def scheduled(directory: pathlib.Path) -> list[str]:
+    try:
+        path = directory / "scheduled-releases.json"
+        if not path.exists():
+            return []
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(rows, dict):
+            raise ValueError("定時便の記録が不正")
+        return [f"{row['slot']}便（締切 {row['cutoff']}）: {row['status']}" for row in reversed(rows.values())]
+    except KeyError, OSError, TypeError, ValueError:
+        return ["定時便の記録を読み取れない"]

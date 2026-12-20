@@ -177,3 +177,12 @@ def test_active_users_reads_current_generation(monkeypatch: pytest.MonkeyPatch, 
         _inject_previous_generation(monkeypatch, child.pid, name="python", exe=str(environment / "bin/python"))
         active = prune_installation._active_users((environment,))
     assert not active
+
+
+@pytest.mark.parametrize("mode", ["minimal", "full"])
+def test_shared_mcp_defers_installation_cleanup(tmp_path, monkeypatch, mode):
+    _, calls = prepare(tmp_path, monkeypatch, mode)
+    monkeypatch.setattr(prune_installation, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(prune_installation.setup_desktop_commander_mcp, "needs_shared_tools", lambda: True)
+    assert prune_installation._remove_installation().failure is None
+    assert not calls

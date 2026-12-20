@@ -91,6 +91,11 @@ def build_parser(sub: Any) -> None:
         choices=("snapshot", "claim", "commit"),
         help="snapshotは読み取りのみ。claimは見直しの所有を取り、commitは判断を保存する",
     )
+    allocation.add_argument(
+        "--save-claim",
+        action="store_true",
+        help="claim用。担当の一時領域へ応答を保存し、所有情報を除いた材料のパスと提出用のパスを返す",
+    )
     allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
     allocation.add_argument(
         "--reset-check",
@@ -323,6 +328,8 @@ def dispatch(
                 Check.MISTAKE.explain("--work-revisionには配分のclaimで仕事の版を指定してください"),
                 next_action="atk config allocation --helpで引数を確認する",
             )
+        if args.save_claim and args.action != "claim":
+            raise ActionableError(Check.MISTAKE.explain("--save-claimはclaim専用です"), next_action="--save-claimを外す")
         if args.reset_check and args.action != "claim":
             raise ActionableError(
                 Check.MISTAKE.explain("--reset-checkは配分のclaimだけに指定してください"),
@@ -334,6 +341,14 @@ def dispatch(
                 next_action="atk config allocation --helpで引数を確認する",
             )
         try:
+            if args.save_claim:
+                print(
+                    json.dumps(
+                        usage_control.save_claim(work_revision=args.work_revision, reset_check=args.reset_check),
+                        ensure_ascii=False,
+                    )
+                )
+                return
             result = usage_control.review(
                 args.action, args.decision_file, work_revision=args.work_revision, reset_check=args.reset_check
             )

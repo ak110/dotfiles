@@ -246,6 +246,7 @@ function reportUnavailable() {
 async function refreshReports(host) {
   if (reportHost !== host) {
     reportRequest?.abort();
+    document.getElementById("scheduled-releases")?.remove();
     reportHost = host;
     reports = [];
     renderReport(0);
@@ -261,6 +262,22 @@ async function refreshReports(host) {
     if (!response.ok || (data.host ?? "") !== host || !Array.isArray(data.reports)) {
       reportUnavailable();
       return;
+    }
+    let schedule = document.getElementById("scheduled-releases");
+    if (!schedule) {
+      schedule = document.createElement("details");
+      schedule.id = "scheduled-releases";
+      const title = document.createElement("summary");
+      title.textContent = "定時便の処理状況";
+      schedule.append(title);
+      reportState.before(schedule);
+    }
+    for (const previous of schedule.querySelectorAll("p")) previous.remove();
+    schedule.hidden = !data.scheduled?.length;
+    for (const entry of data.scheduled ?? []) {
+      const line = document.createElement("p");
+      line.textContent = entry;
+      schedule.append(line);
     }
     reportState.hidden = data.reports.length > 0;
     reportState.textContent = reportState.hidden ? "" : "まだ報告はありません。";

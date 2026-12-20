@@ -570,30 +570,15 @@ def _subject_run(workspace: pathlib.Path, message: pathlib.Path, record: pathlib
     )
 
 
-def test_run_record_lines_separate_the_current_turn(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake_claude(tmp_path, monkeypatch)
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    message = tmp_path / "message.md"
-    message.write_text(str(workspace / "task.py"), encoding="utf-8")
-    record = tmp_path / "subject.jsonl"
-
-    first = json.loads(_subject_run(workspace, message, record).stdout)
-    second = json.loads(_subject_run(workspace, message, record).stdout)
-
-    assert first["record_lines"] == [1, 3]
-    assert second["record_lines"] == [4, 6]
-
-
 @pytest.mark.parametrize(
-    ("previous", "expected"),
+    "previous",
     [
-        ('{"type":"result","result":"前1"}\n\n{"type":"result","result":"前2"}\n', [4, 6]),
-        ('{"type":"result","result":"前1"}\n{"type":"res', [2, 4]),
+        '{"type":"result","result":"前1"}\n\n{"type":"result","result":"前2"}\n',
+        '{"type":"result","result":"前1"}\n{"type":"res',
     ],
 )
-def test_run_record_lines_are_physical_line_numbers(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, previous: str, expected: list[int]
+def test_run_appends_to_record_and_returns_current_reply(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, previous: str
 ) -> None:
     _fake_claude(tmp_path, monkeypatch)
     workspace = tmp_path / "workspace"
@@ -603,15 +588,17 @@ def test_run_record_lines_are_physical_line_numbers(
     record = tmp_path / "subject.jsonl"
     record.write_text(previous, encoding="utf-8")
 
-    result = json.loads(_subject_run(workspace, message, record).stdout)
+    proc = _subject_run(workspace, message, record)
 
-    lines = record.read_text(encoding="utf-8").splitlines()
-    assert result["record_lines"] == expected
-    assert len(lines) == expected[1]
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["response"] == "編集しました"
+    saved = record.read_text(encoding="utf-8")
+    assert saved.startswith(previous)
+    assert json.loads(saved.splitlines()[-1])["result"] == "編集しました"
 
 
 @pytest.mark.parametrize("previous", ['{"type":"result","result":"前1"}\n', '{"type":"result","result":"前1"}\n{"type":"res'])
-def test_run_record_lines_are_empty_when_nothing_is_appended(
+def test_run_keeps_previous_record_without_reusing_reply_on_failure(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, previous: str
 ) -> None:
     workspace = tmp_path / "workspace"
@@ -628,9 +615,8 @@ def test_run_record_lines_are_empty_when_nothing_is_appended(
 
     proc = _subject_run(workspace, message, record)
 
-    start, end = json.loads(proc.stdout)["record_lines"]
     assert proc.returncode == 2
-    assert end < start
+    assert json.loads(proc.stdout)["response"] is None
     assert record.read_text(encoding="utf-8") == previous
 
 

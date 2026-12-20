@@ -5,7 +5,9 @@ import dataclasses
 import hashlib
 import json
 import math
+import os
 import subprocess
+import tempfile
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,9 +15,17 @@ from typing import Any, Literal, NotRequired, TypedDict, cast, overload
 
 import pydantic
 
-from agent_toolkit._atk import codex_global_resets, config_resolution, config_settings, config_stage_models, payg_remote
+from agent_toolkit._atk import (
+    codex_global_resets,
+    config_resolution,
+    config_settings,
+    config_stage_models,
+    managed_temp,
+    payg_remote,
+)
 from agent_toolkit._common import (
     antigravity_cli,
+    delegated_session,
     effort,
     model_catalog,
     payg_budget,
@@ -770,6 +780,23 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
             raise ValueError(Check.MISTAKE.explain("指定モデルが受理しないeffortです"))
 
 
+def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str | None]:
+    session = delegated_session.current_conversation_session_id(os.environ)
+    if not session:
+        raise ValueError("所有の保存には会話の識別子が必要")
+    directory = managed_temp.resolve_session_temp(session)
+    response = review("claim", None, work_revision=work_revision, reset_check=reset_check)
+    if response["claim"] is None:
+        return {"claim": None}
+    with (
+        tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as submission,
+        tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as materials,
+    ):
+        json.dump({"claim": response["claim"]}, submission, ensure_ascii=False)
+        json.dump({k: v for k, v in response.items() if k != "claim"}, materials, ensure_ascii=False, indent=2)
+        return {"materials": materials.name, "submission": submission.name}
+
+
 class Claimed(TypedDict):
     claim: dict[str, Any]
     snapshot: ReviewSnapshot
@@ -817,6 +844,8 @@ def review(
     if action == "snapshot":
         return _snapshot(store.snapshot())
     if action == "claim":
+        if reset_check and store.snapshot().last_decision is None:
+            return {"claim": None, "snapshot": None, "concurrency": None}
         if work_revision:
             store.record_work(_digest(work_revision))
         snapshot = synchronize(store)

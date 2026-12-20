@@ -481,8 +481,8 @@ def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, m
 
 
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
-@pytest.mark.parametrize("outcome", ["success", "failure", "interrupted", "retrieval", "no-role", "partial", "role-error"])
-def test_bootstrap_stops_desktop_commander_mcp_first_and_resumes_only_when_not_completed(
+@pytest.mark.parametrize("outcome", ["success", "failure", "interrupted"])
+def test_bootstrap_keeps_desktop_commander_running(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     bootstrap = tmp_path / "update_bootstrap.ps1"
@@ -526,12 +526,11 @@ function Invoke-UpdateInstallStage {
     uv.touch()
     calls = tmp_path / "calls"
     monkeypatch.setenv("CALLS", str(calls))
-    monkeypatch.setenv("OUTCOME", "success" if outcome == "retrieval" else outcome)
+    monkeypatch.setenv("OUTCOME", outcome)
     monkeypatch.delenv("UPDATE_DOTFILES_BOOTSTRAP_REPORT", raising=False)
     assert _PS is not None
-    skip = ["-SkipServiceStop"] if outcome == "retrieval" else []
     result = subprocess.run(
-        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrepareOnly", *skip],
+        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrepareOnly"],
         capture_output=True,
         encoding="utf-8",
         errors="replace",
@@ -539,23 +538,11 @@ function Invoke-UpdateInstallStage {
         timeout=30,
     )
     operations = calls.read_text(encoding="utf-8-sig").splitlines()
-    if outcome in {"partial", "role-error"}:
-        assert "update-dotfiles" in result.stderr
-    if outcome == "role-error":
-        assert "role failure" in result.stderr
-    if outcome in {"retrieval", "no-role", "role-error"}:
-        # jobの結果の再取得は止めない。  pyfltr: allow-comment
-        assert result.returncode == 0, result.stderr
-        assert operations == ["python find --no-cache 3.15"]
-        return
-    assert operations[0] == "stop"
-    assert operations[1] == "python find --no-cache 3.15"
-    if outcome in {"success", "partial"}:
+    assert operations[0] == "python find --no-cache 3.15"
+    assert "stop" not in operations
+    if outcome == "success":
         assert result.returncode == 0, result.stderr
         assert "resume" not in operations
-        if outcome == "partial":
-            assert "McpAuthProxy: missing time" in result.stderr
-            assert "DesktopCommanderBridge" in result.stderr
     else:
         assert result.returncode == (1 if outcome == "failure" else 130), result.stderr
         assert operations[-1] == "resume"

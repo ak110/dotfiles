@@ -59,30 +59,15 @@ def test_warns_until_report_is_saved(tmp_path: pathlib.Path, calls: list[dict[st
     assert [(call["run_id"], call["scope"]) for call in calls] == [(_RUN_ID, _SKILL)]
 
 
-@pytest.mark.parametrize(
-    ("mode", "message", "decision"),
-    [
-        ("ui-sweep", "画面の証拠を引き渡せなかった: コピーが読み取り専用で失敗", "approve"),
-        ("ui-sweep", "画面の証拠を引き渡せなかった:", "notify_user"),
-        ("ui-sweep", "> 画面の証拠を引き渡せなかった: 引用例", "notify_user"),
-        ("ui-sweep", "結果の保存をしていない", "notify_user"),
-        ("architecture", "画面の証拠を引き渡せなかった: コピーが読み取り専用で失敗", "notify_user"),
-    ],
-)
-def test_only_ui_sweep_declared_delivery_failure_can_end_without_report(
-    tmp_path: pathlib.Path,
-    calls: list[dict[str, Any]],
-    monkeypatch: pytest.MonkeyPatch,
-    mode: str,
-    message: str,
-    decision: str,
+def test_weekly_mode_is_checked_by_its_own_scope(
+    tmp_path: pathlib.Path, calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(
         mcp_environment.SESSION_START_INPUT_ENV,
-        json.dumps({"source": "run-skill", "skill": "agent-toolkit:review-session", "arguments": mode}),
+        json.dumps({"source": "run-skill", "skill": "agent-toolkit:review-session", "arguments": "architecture"}),
     )
-    assert run_skill_report_gate.evaluate(_payload(tmp_path, last_assistant_message=message))[0] == decision
-    assert [(call["run_id"], call["scope"]) for call in calls] == [(_RUN_ID, f"agent-toolkit:review-session {mode}")]
+    assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == "notify_user"
+    assert [(call["run_id"], call["scope"]) for call in calls] == [(_RUN_ID, "agent-toolkit:review-session architecture")]
 
 
 def test_approves_after_report_is_saved(

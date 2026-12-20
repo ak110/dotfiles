@@ -189,11 +189,11 @@ def _age_seconds(timestamp: object, now: float) -> int | None:
     return None
 
 
-def scan_entries(notes: pathlib.Path) -> list[entry_index.IndexedEntry] | None:
+def scan_entries(notes: pathlib.Path, *, cache_path: pathlib.Path | None = None) -> list[entry_index.IndexedEntry] | None:
     if not notes.is_dir():
         return None
     try:
-        index = entry_index.EntryIndex(notes, cache_path=None)
+        index = entry_index.EntryIndex(notes, cache_path=cache_path, verify_content=True)
         entries, warnings = index.scan(wi_constants.WI_STATES)
     except OSError, ValueError:
         return None
@@ -206,6 +206,7 @@ def scan_queue(
     entries: list[entry_index.IndexedEntry] | None,
     *,
     include_backlog: bool = True,
+    actionable: set[str] | None = None,
 ) -> QueueSummary | None:
     if entries is None:
         return None
@@ -224,6 +225,8 @@ def scan_queue(
     except OSError, ValueError:
         return None
     ready_set = listing_candidates.selection_names(snapshot, readiness)
+    if actionable is not None:
+        actionable.update(ready_set.intersection(readiness.ready))
     merge_counts: Counter[str] = Counter()
     lanes = judgment.lane_wis()
     assigned = {name for names in (lanes or {}).values() for name in names}
@@ -636,13 +639,14 @@ def collect(
     private_notes: pathlib.Path | None = None,
     *,
     now: float | None = None,
+    cache_path: pathlib.Path | None = None,
 ) -> Snapshot:
     resolved_now = time.time() if now is None else float(now)
     resolved_dir = runner.root() if directory is None else directory
     resolved_notes = wi_private_notes.default_private_notes() if private_notes is None else private_notes
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
-    entries = scan_entries(resolved_notes)
+    entries = scan_entries(resolved_notes, cache_path=cache_path)
     queue = scan_queue(resolved_notes, resolved_now, entries)
     changes = history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)

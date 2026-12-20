@@ -34,9 +34,10 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.wi import formatters, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import display_time, storage_locations
+from agent_toolkit._common import display_time, prevention_kinds, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.loop import lane_presence
 
 USAGE_ERROR = 2
 
@@ -206,8 +207,12 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
 
             for notice in publisher_status.notices(lambda: entries):
                 print(notice)
-        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False)
+        ready: set[str] = set()
+        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False, actionable=ready)
         print(snapshot.merge_wait_line(queue, state, now))
+        if local:
+            for line in lane_presence.from_queue(entries, ready, unknown=queue is None)[1]:
+                print(line)
     print(intake_status.display_line())
     print(f"記録: {directory}")
 
@@ -403,6 +408,14 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             releases = snapshot.collect()["next_release"]
         except OSError, ValueError, subprocess.SubprocessError:
             releases = None
+        for line, outside in formatters.markdown_body_lines(text):
+            if (
+                outside
+                and (match := re.match(r"^[ \t*_-]*再発防止[:：](.*)", line))
+                and prevention_kinds.temporary_only(match[1])
+            ):
+                raise ValueError(Check.MISTAKE.explain("一時指示は応急処置に分け、再発防止には別環境で働く成果物を書く"))
+        text = lane_presence.report(text, *lane_presence.collect())
         report_history.record(directory, session, int(checked.timestamp()), text, next_release=releases)
         outcome.report_success("process-loop画面の点検報告を記録した")
         headings = ["次のリリース", "前回の報告から使えるようになったもの", "進行中の変更"]

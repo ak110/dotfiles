@@ -37,7 +37,7 @@ function New-FakeTask([string]$Name, [int[]]$Engines, [bool]$Enabled) {
         Name = $Name
         Engines = $Engines
         Enabled = $Enabled
-        Definition = [pscustomobject]@{ Actions = @($action) }
+        Definition = [pscustomobject]@{ Actions = @($action); Principal = [pscustomobject]@{ UserId = $env:USERNAME } }
     }
     $task | Add-Member ScriptMethod GetInstances {
         param($flags)
@@ -307,3 +307,24 @@ def test_missing_migration_credentials_block_only_proxy(tmp_path: pathlib.Path, 
     assert (saved.read_text(encoding="utf-8") if saved.exists() else None) == store
     assert all("McpAuthProxy" not in line and line != "kill 201" for line in log)
     assert marker.exists()
+
+
+@pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
+def test_private_runtime_is_managed_only_under_local_appdata(tmp_path: pathlib.Path) -> None:
+    from pytools._internal import setup_desktop_commander_mcp as setup
+
+    root = tmp_path / "dotfiles" / "mcp" / ("a" * 20)
+    definitions = setup._desired_tasks(root / "node.exe", root / "sg.js", root / "dc.js", root / "pythonw.exe")
+    script = []
+    for name, task in definitions.items():
+        action = f"$tasks.{name}.Definition.Actions[0]"
+        script.append(f"{action}.Path = '{task['Execute']}'; {action}.Arguments = '{task['Arguments']}'")
+    script.extend(
+        [
+            "Test-DesktopCommanderMcpDefinition $tasks.DesktopCommanderBridge DesktopCommanderBridge",
+            "Test-DesktopCommanderMcpDefinition $tasks.McpAuthProxy McpAuthProxy",
+            "$tasks.McpAuthProxy.Definition.Actions[0].Path = 'elsewhere/pythonw.exe'",
+            "Test-DesktopCommanderMcpDefinition $tasks.McpAuthProxy McpAuthProxy",
+        ]
+    )
+    assert _run(tmp_path, "; ".join(script))[0] == [True, True, False]

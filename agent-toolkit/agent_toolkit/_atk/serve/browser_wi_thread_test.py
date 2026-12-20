@@ -350,6 +350,19 @@ async def test_edit_rejection_guides_user_to_answer_field(browser_harness: _Brow
     # 拒否表示はダイアログ上部に重ねて出るため、本文欄の半分以上が覆われずに見えることを確かめる。  pyfltr: allow-comment
     uncovered = input_box["y"] + input_box["height"] - max(input_box["y"], alert_box["y"] + alert_box["height"])
     assert uncovered >= input_box["height"] / 2, f"拒否表示が本文欄を覆う: {alert_box} {input_box}"
+    draft = await edit_input.input_value()
+    assert "背景を直した" in draft
+    close = alert.get_by_role("button", name="操作通知を閉じる")
+    await playwright.async_api.expect(close).to_be_visible()
+    if width == 390:
+        await close.click()
+    else:
+        await close.press("Enter")
+    await playwright.async_api.expect(alert).to_be_hidden()
+    await playwright.async_api.expect(edit_input).to_have_value(draft)
+    await edit_input.press("Control+End")
+    await page.keyboard.insert_text("追記")
+    await playwright.async_api.expect(edit_input).to_have_value(draft + "追記")
 
 
 @pytest.mark.parametrize("width", [1280, 390])

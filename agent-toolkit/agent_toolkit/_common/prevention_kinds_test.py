@@ -36,3 +36,9 @@ def test_starts_with_kind(text: str, *, expected: bool) -> None:
 def test_kinds_missing_location(text: str, missing: list[str]) -> None:
     assert prevention_kinds.kinds_missing_location(text) == missing
     assert prevention_kinds.states_summary(text) is (not missing)
+
+
+def test_temporary_instruction_is_not_prevention() -> None:
+    assert not prevention_kinds.states_summary("確認項目: dir-870を記録しました")
+    assert prevention_kinds.states_summary("自動検出: 配布する検査で停止中の誤記を拒否する")
+    assert prevention_kinds.states_summary("設計: 稼働情報を直接表示する")

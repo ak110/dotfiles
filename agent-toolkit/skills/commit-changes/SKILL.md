@@ -15,8 +15,15 @@ description: >
 ## 主な手順
 
 1. **メッセージと識別子**: 固有規約がなければConventional Commits（規範判断を変える改訂は`fix`、整理は`refactor`）で書き、`Co-Authored-By:`と`WI: <ファイル名>`を添える。
-   細目は`agent-toolkit:commit-changes/references/commit-message.md`、OID表記は`agent-toolkit:commit-changes/references/git-identifier.md`を参照する。
+   標準の検査は`#`（または`core.commentChar`）で始まるコメント行を除くため、`--cleanup=verbatim`等で`#`開始行を本文に残さない。
 2. **実行前確認**: `git diff --cached`でステージ実差分を確認して他担当の差分を混ぜず、競合マーカー不在と必要検査を確かめ、`--no-verify`でhookを迂回しない。
+
+### 読み手ごとの識別子
+
+- 人間向けの報告・文書では`agent-basics:writing-standards/SKILL.md`「文章の共通規定」に従い、ブランチ名も添える。
+  手元のWI名は非公開の報告・文書と計画・WI・指摘管理表に限って併記する。
+- エージェントや工程間の受け渡しでは`git rev-parse --short=7 <revision>`（1件ずつ指定）の7文字以上の短縮OIDまたは直前に解決した完全OIDを使う。
+- `git push`の空送信元refspecはリモート参照削除になるため、変数展開時は必ず非空を確認してから実行する。
 
 ### hookの打ち切りと退避の復元
 

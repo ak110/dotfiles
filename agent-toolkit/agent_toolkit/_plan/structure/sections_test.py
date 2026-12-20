@@ -651,3 +651,17 @@ def test_transferred_action_requires_registered_wi(
     assert bool(errors) is rejected, errors
     if not notes_exist:
         assert any("private-notesが実在しない" in skip for skip in skips), skips
+
+
+@pytest.mark.parametrize(
+    ("text", "valid"),
+    [
+        ("確認項目として dir-870 を記録しました。", False),
+        ("確認項目: dir-870を記録（回帰試験は未実施）", False),
+        ("確認項目: dir-870 を後任に伝える", False),
+        ("自動検出: 判断記録だけの対策を配布版CLIで拒否する", True),
+    ],
+)
+def test_new_prevention(text, valid):
+    record = _RECORD.replace(_plan_fixture.cause_record_line("再発防止"), f"- 再発防止: {text}")
+    assert bool(plan_sections.cause_record_errors(record)) is not valid

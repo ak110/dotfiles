@@ -1,16 +1,8 @@
 r"""DesktopCommanderBridgeとMcpAuthProxyの導入（Windows / 役割desktop_commander_mcpのホストのみ）。  pyfltr: allow-comment
 
-役割を持つホストでは、ログオン時に起動して失敗時に再起動する2つのタスクを登録し、
-`pythonw.exe -m pytools.desktop_commander_mcp <bridge|proxy>`（pytoolsのuv tool venv）を起動させる。
-bridgeへ渡すnodeとsupergateway・desktop-commanderの入口は、miseがlockの版で導入したものを登録時に解決して引数へ書く。
-版が変わると定義が変わるため、登録し直して再起動する。
-
-update-dotfilesの間の停止は`libexec/desktop_commander_mcp.ps1`が持つ。
-bootstrapがタスクを止めると目印のファイル（`%LOCALAPPDATA%\dotfiles\update-stopped\<タスク名>`）を残し、
-更新を終える各層の共通の再開（`libexec/update_stopped.ps1`）が起動し直す。本工程は起動しない。
-新規登録したタスクと、旧定義のプロセスを止めたタスクだけを共通の再開に渡す。再登録しても無効なタスクは無効のままにする。
-旧配置の削除は、新しい登録で両方が待ち受けていることを確かめる共通の再開に任せる。
-役割を持たないホストでは、本工程が登録したタスクを消す。
+稼働中のプロセスはそのまま、次の起動先だけを準備した版へ更新する。
+新規登録したタスクは共通の再開へ渡す。無効設定と以前の停止の目印を保つ。
+役割を外したときだけ管理対象を停止し登録を消す。
 """
 
 import base64
@@ -18,10 +10,18 @@ import json
 import logging
 import os
 import pathlib
+import re
 import subprocess
-import sys
 
-from pytools._internal import common, host_roles, log_format, post_apply_outcome, setup_mise_binary, setup_mise_common
+from pytools._internal import (
+    common,
+    desktop_commander_runtime,
+    host_roles,
+    log_format,
+    post_apply_outcome,
+    setup_mise_binary,
+    setup_mise_common,
+)
 from pytools.desktop_commander_mcp import _launch
 
 logger = logging.getLogger(__name__)
@@ -46,16 +46,24 @@ def marker_path(name: str) -> pathlib.Path:
 def run() -> post_apply_outcome.PostApplyOutcome:
     try:
         if not host_roles.has_role(host_roles.DESKTOP_COMMANDER_MCP):
-            removed = _ensure_absent()
+            if desktop_commander_runtime.runtime_root().is_dir():
+                with desktop_commander_runtime.update_lock():
+                    removed = _ensure_absent()
+                    desktop_commander_runtime.collect(None)
+            else:
+                removed = _ensure_absent()
             return post_apply_outcome.PostApplyOutcome(changed=removed)
         launch = _prerequisites()
         if isinstance(launch, str):
             return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(launch),))
-        current = _read_tasks()
-        notice = _migration_notice(current)
-        if notice:
-            return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(notice),))
-        changed = _ensure_registered(current, _desired_tasks(*launch))
+        with desktop_commander_runtime.update_lock():
+            current = _read_tasks()
+            notice = _migration_notice(current)
+            if notice:
+                return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(notice),))
+            pythonw, node, gateway, commander = desktop_commander_runtime.prepare(*launch)
+            changed = _ensure_registered(current, _desired_tasks(node, gateway, commander, pythonw))
+            desktop_commander_runtime.collect(pythonw)
     except OSError as error:
         return post_apply_outcome.PostApplyOutcome(failure=str(error), next_action=_NEXT_ACTION)
     return post_apply_outcome.PostApplyOutcome(changed=changed)
@@ -146,9 +154,8 @@ def _entry(mise_bin: pathlib.Path, tool: str, package: str, command: str) -> pat
 
 
 def _desired_tasks(
-    node: pathlib.Path, supergateway: pathlib.Path, desktop_commander: pathlib.Path
+    node: pathlib.Path, supergateway: pathlib.Path, desktop_commander: pathlib.Path, pythonw: pathlib.Path
 ) -> dict[str, dict[str, object]]:
-    pythonw = pathlib.Path(sys.executable).with_name("pythonw.exe")
     bridge = ["-m", MODULE, "bridge", "--node", str(node), "--supergateway", str(supergateway)]
     bridge += ["--desktop-commander", str(desktop_commander)]
     return {
@@ -160,6 +167,7 @@ def _desired_tasks(
 def _definition(pythonw: pathlib.Path, arguments: list[str]) -> dict[str, object]:
     """タスクの定義のうち、本工程が決めて比べる値。`_read_tasks`が同じ形で読む。  pyfltr: allow-comment"""
     return {
+        "Owned": True,
         "Enabled": True,
         "Execute": str(pythonw),
         "Arguments": subprocess.list2cmdline(arguments),
@@ -199,8 +207,6 @@ def _ensure_task(name: str, current: dict[str, object] | None, desired: dict[str
             marker.unlink(missing_ok=True)
         if current == desired:
             return False
-        if current["Enabled"]:
-            _stop(name)
     if current is None:
         marker.parent.mkdir(parents=True, exist_ok=True)
     _register(name, desired)
@@ -210,11 +216,36 @@ def _ensure_task(name: str, current: dict[str, object] | None, desired: dict[str
     return True
 
 
+def needs_shared_tools() -> bool:
+    if desktop_commander_runtime.uses_shared_tools():
+        return True
+    if not host_roles.has_role(host_roles.DESKTOP_COMMANDER_MCP):
+        return False
+    try:
+        bridge = _read_tasks().get(BRIDGE_TASK)
+    except OSError:
+        return True
+    return bridge is not None and not _private_python(str(bridge.get("Execute")))
+
+
+def _private_python(execute: str) -> bool:
+    path = pathlib.Path(execute)
+    return (
+        path.parent.parent == desktop_commander_runtime.runtime_root()
+        and re.fullmatch("[0-9a-f]{20}", path.parent.name) is not None
+        and path.name.lower() == "pythonw.exe"
+    )
+
+
 def _managed(name: str, item: dict[str, object]) -> bool:
     role = "bridge" if name == BRIDGE_TASK else "proxy"
     return (
-        item.get("Actions") == 1
-        and pathlib.PureWindowsPath(str(item.get("Execute"))).name.lower() == "pythonw.exe"
+        item.get("Owned") is True
+        and item.get("Actions") == 1
+        and (
+            pathlib.PureWindowsPath(str(item.get("Execute"))).match("pytools/Scripts/pythonw.exe")
+            or _private_python(str(item.get("Execute")))
+        )
         and str(item.get("Arguments")).split()[:3] == ["-m", MODULE, role]
     )
 
@@ -222,7 +253,8 @@ def _managed(name: str, item: dict[str, object]) -> bool:
 def _legacy(name: str, item: dict[str, object]) -> bool:
     script = "run_bridge.pyw" if name == BRIDGE_TASK else "run_proxy.pyw"
     return (
-        item.get("Actions") == 1
+        item.get("Owned") is True
+        and item.get("Actions") == 1
         and pathlib.PureWindowsPath(str(item.get("Execute"))).name.lower() == "pythonw.exe"
         and pathlib.PureWindowsPath(str(item.get("Arguments")).strip('"')).match(f"services/mcp-auth-proxy/{script}")
     )
@@ -235,6 +267,7 @@ def _stop(name: str) -> None:
 def _read_tasks() -> dict[str, dict[str, object]]:
     names = ", ".join(f"'{name}'" for name in TASK_NAMES)
     script = f"""
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $tasks = @{{}}
 Get-ScheduledTask -ErrorAction Stop | Where-Object {{ $_.TaskPath -eq '\\' }} | ForEach-Object {{
     $tasks[$_.TaskName] = $_
@@ -245,6 +278,7 @@ $items = @(foreach ($name in @({names})) {{
     $action = @($task.Actions)[0]
     [pscustomobject]@{{
         Name = $name
+        Owned = $task.Principal.UserId -in @($identity.Name, $identity.User.Value, $env:USERNAME)
         Enabled = [bool]$task.Settings.Enabled
         Execute = [string]$action.Execute
         Arguments = [string]$action.Arguments

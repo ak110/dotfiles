@@ -19,9 +19,18 @@ from agent_toolkit._atk import (
     weekly_command,
     weekly_schedule,
 )
-from agent_toolkit._common import private_notes, session_activity, session_review, usage_observation, usage_settings
+from agent_toolkit._common import (
+    private_notes,
+    session_activity,
+    session_review,
+    usage_observation,
+    usage_settings,
+    weekly_work,
+)
 
 _JST = zoneinfo.ZoneInfo("Asia/Tokyo")
+_DAY = 24 * 60 * 60
+_RESULT_MODES = [mode for mode, work in weekly_work.DEFINITIONS.items() if work.require_saved_result]
 _REPO = "github.com/test/package"
 
 
@@ -357,7 +366,7 @@ def test_research_is_disabled_by_default(tokyo, monkeypatch):
 
 
 def test_research_failure_is_reported_once_after_consecutive_failures(weekly, monkeypatch):
-    """失敗した回は報告の後も次の判定で再実行し、連続失敗の報告は同じ回で1回だけ保存する。  pyfltr: allow-comment"""
+    """続けて失敗した回は報告の後に1日1回だけ再実行し、連続失敗の報告は同じ回で1回だけ保存する。  pyfltr: allow-comment"""
     reports = []
 
     def save(*_args, **kwargs):
@@ -369,9 +378,11 @@ def test_research_failure_is_reported_once_after_consecutive_failures(weekly, mo
     weekly["save"] = False
     weekly["code"] = 1
     now = _at(2026, 11, 22, 15)
-    for attempt in range(3):
-        _clock(monkeypatch, now + attempt * 60)
-        assert _due(now + attempt * 60) == ["research"]
+    for attempt, moment in enumerate((now, now + 60, now + 60 + _DAY)):
+        if attempt == 2:
+            assert not _due(moment - 1)
+        _clock(monkeypatch, moment)
+        assert _due(moment) == ["research"]
         weekly_command.run_due()
     assert weekly["calls"] == ["research@2026-11-22"] * 3
     assert len(reports) == 1
@@ -381,17 +392,17 @@ def test_research_failure_is_reported_once_after_consecutive_failures(weekly, mo
     assert "## " not in message, "報告の本文は枠の見出しを持たない"
     summary = message.split("\n\n")[2]
     assert "週次の予定で`atk run-skill`が起動した外部情報の調査" in summary
-    assert "提案はまだ届いていません" in summary
-    assert "次の判定で同じ回を再実行" in summary
+    assert "この回は完了していません" in summary
+    assert "1日1回だけ同じ回を再実行" in summary
     assert "手動での確認は任意" in summary
     assert "「問題がある」を選んで是正内容" in summary
     assert weekly_schedule.read_record("research")["failures"] == 3
     weekly["save"] = True
     weekly["code"] = 0
-    _clock(monkeypatch, now + 180)
+    _clock(monkeypatch, now + 60 + 2 * _DAY)
     weekly_command.run_due()
     assert weekly["calls"] == ["research@2026-11-22"] * 4
-    assert not _due(now + 240)
+    assert not _due(now + 60 + 2 * _DAY)
     assert len(reports) == 1
 
 
@@ -465,7 +476,7 @@ def test_legacy_meta_record_is_migrated_without_interval_judgment(weekly, monkey
     assert weekly_schedule.read_record("meta") == {"started_at": "2026-11-22T05:30:00+00:00"}
 
 
-@pytest.mark.parametrize("mode", ["architecture", "ui-sweep"])
+@pytest.mark.parametrize("mode", _RESULT_MODES)
 def test_new_weekly_work_retries_missing_uwi_and_finishes_with_saved_uwi(weekly, monkeypatch, mode):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_META_AUTO_START", "false")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_AUTO_START", "false")
@@ -476,10 +487,13 @@ def test_new_weekly_work_retries_missing_uwi_and_finishes_with_saved_uwi(weekly,
     reports = []
     monkeypatch.setattr(run_skill_batch.add, "add_entries", lambda *_args, **kwargs: reports.append(kwargs))
     weekly["save"] = False
-    for attempt in range(3):
-        _clock(monkeypatch, now + attempt * 60)
-        assert _due(now + attempt * 60) == [mode]
+    for moment in (now, now + 60, now + 60 + _DAY):
+        _clock(monkeypatch, moment)
+        assert _due(moment) == [mode]
         assert weekly_command.run_due() == 1
+        _clock(monkeypatch, moment + 120)
+    assert not _due(now + 120 + _DAY)
+    _clock(monkeypatch, now + 60 + 2 * _DAY)
     identifier = f"{mode}@2026-11-22"
     assert weekly["calls"] == [identifier] * 3
     assert len(reports) == 1
@@ -493,7 +507,7 @@ def test_new_weekly_work_retries_missing_uwi_and_finishes_with_saved_uwi(weekly,
     assert weekly["calls"] == [identifier] * 4
 
 
-@pytest.mark.parametrize("mode", ["architecture", "ui-sweep"])
+@pytest.mark.parametrize("mode", _RESULT_MODES)
 @pytest.mark.parametrize("resume", [False, True])
 def test_new_weekly_work_manual_and_resume_use_weekly_slot(weekly, monkeypatch, tmp_path, mode, resume):
     now = _at(2026, 11, 22, 15)
@@ -522,7 +536,7 @@ def test_new_weekly_work_manual_and_resume_use_weekly_slot(weekly, monkeypatch, 
     assert weekly_schedule.completed_slot(mode, datetime.date(2026, 11, 22))
 
 
-@pytest.mark.parametrize("mode", ["architecture", "ui-sweep"])
+@pytest.mark.parametrize("mode", _RESULT_MODES)
 @pytest.mark.parametrize("new_week", [False, True])
 def test_resume_preserves_original_slot_and_tracks_only_current_slot_failures(
     weekly, monkeypatch, tmp_path, mode, new_week, capsys
@@ -573,7 +587,7 @@ def test_resume_preserves_original_slot_and_tracks_only_current_slot_failures(
     assert weekly["calls"] == [original] * 3
 
 
-@pytest.mark.parametrize("mode", ["architecture", "ui-sweep"])
+@pytest.mark.parametrize("mode", _RESULT_MODES)
 def test_resumed_failure_does_not_overwrite_week_started_during_execution(weekly, monkeypatch, tmp_path, mode):
     del weekly
     old = f"{mode}@2026-11-22"

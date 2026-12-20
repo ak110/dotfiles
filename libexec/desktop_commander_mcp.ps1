@@ -28,6 +28,10 @@ function Get-DesktopCommanderMcpTaskFolder {
 # タスク名だけでは所有を判断できない。登録工程の単一の実行アクションと旧配置を区別する。  pyfltr: allow-comment
 function Get-DesktopCommanderMcpDefinitionKind {
     param($Task, [string]$Name)
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+        $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+        if ($Task.Definition.Principal.UserId -notin @($identity.Name, $identity.User.Value, $env:USERNAME)) { return }
+    }
     $actions = @($Task.Definition.Actions)
     if ($actions.Count -ne 1 -or $actions[0].Type -ne 0) { return }
     $action = $actions[0]
@@ -36,7 +40,9 @@ function Get-DesktopCommanderMcpDefinitionKind {
         'McpAuthProxy' { 'proxy' }
         default { return }
     }
-    if ($action.Path -match '\\pytools\\Scripts\\pythonw\.exe$') {
+    $privateRoot = [regex]::Escape($env:LOCALAPPDATA.TrimEnd('\', '/'))
+    if ($action.Path -match '\\pytools\\Scripts\\pythonw\.exe$' -or
+        $action.Path -match ("^" + $privateRoot + '[\\/]dotfiles[\\/]mcp[\\/][0-9a-f]{20}[\\/]pythonw\.exe$')) {
         $prefix = "-m pytools.desktop_commander_mcp $role"
         if ($role -eq 'proxy' -and $action.Arguments -ceq $prefix) { return 'managed' }
         $path = '(?:"[^"]+"|[^\s"]+)'
