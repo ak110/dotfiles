@@ -34,7 +34,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.wi import formatters, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import display_time, storage_locations
+from agent_toolkit._common import display_time, prevention_kinds, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.loop import lane_presence
@@ -407,6 +407,13 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             releases = snapshot.collect()["next_release"]
         except OSError, ValueError, subprocess.SubprocessError:
             releases = None
+        for line, outside in formatters.markdown_body_lines(text):
+            if (
+                outside
+                and (match := re.match(r"^[ \t*_-]*再発防止[:：](.*)", line))
+                and prevention_kinds.temporary_only(match[1])
+            ):
+                raise ValueError(Check.MISTAKE.explain("一時指示は応急処置に分け、再発防止には別環境で働く成果物を書く"))
         text = lane_presence.report(text, *lane_presence.collect())
         report_history.record(directory, session, int(checked.timestamp()), text, next_release=releases)
         outcome.report_success("process-loop画面の点検報告を記録した")

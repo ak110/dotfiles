@@ -100,3 +100,23 @@ def test_report_keeps_the_release_snapshot(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
     assert cli.cmd_judgment(args) == 0
     assert report_history.read(tmp_path)[0]["next_release"] is None
+
+
+def test_judgment_rejects_temporary_prevention_and_invented_activity(tmp_path, monkeypatch):
+    (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
+    monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "_own_session", lambda: "first")
+    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    monkeypatch.setattr(cli.lane_presence, "collect", lambda: (["lane-01"], ["lane-03は担当停止"]))
+    parser = argparse.ArgumentParser()
+    cli.build_judgment_parser(parser)
+    body = tmp_path / "report.md"
+    args = parser.parse_args(["report", "--file", str(body), "--checked-at", "2026-01-01T01:02:03+09:00"])
+    for bad in ["再発防止: 確認項目として dir-870 を記録しました。", "lane-03は続行中"]:
+        body.write_text("## 進行中の変更\n" + bad, encoding="utf-8")
+        with pytest.raises(ValueError):
+            cli.cmd_judgment(args)
+        assert not report_history.read(tmp_path)
+    body.write_text("## 進行中の変更\n応急処置: dir-870を記録\n再発防止: 自動検出: 配布する検査で誤記を拒否", encoding="utf-8")
+    assert cli.cmd_judgment(args) == 0
+    assert "lane-03は担当停止" in report_history.read(tmp_path)[0]["text"]

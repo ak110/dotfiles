@@ -85,6 +85,7 @@ def kinds_missing_location(text: str) -> list[str]:
 
 
 def temporary_only(text: str) -> bool:
+    text = text.replace("確認項目として", "確認項目: ", 1)
     return any(
         kind in ADOPTED_KINDS
         and re.search(r"dir-\d+|directive|判断記録|一時メモ|作業メモ|会話内の約束|暫定指示", summary, re.IGNORECASE)
