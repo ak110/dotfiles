@@ -471,7 +471,8 @@ def test_delivered_improvement_is_saved_before_end_and_keeps_first_source(
     line = "気付いた改善点: 最初の通知"
     nested = message_format.auto_message("気付いた改善点: 内部", source="test", kind="notice")
     examples = _delivery("気付いた改善点: 例1") + "\n\n" + _delivery("気付いた改善点: 例2")
-    notice = _delivery(f"{examples}\n> 気付いた改善点: 引用\n```\n{examples}\n```\n{line}\n{nested}")
+    opening = examples.splitlines()[0]
+    notice = _delivery(f"{examples}\n> 気付いた改善点: 引用\n```\n{examples}\n{opening}\n```\n{line}\n{nested}")
     assert not runtime_inserted.reported_improvement_lines(_delivery(line))
     ops.notice("worker-a", text=notice)
     _deliver(supervisor, ops, NOW + 5)
@@ -482,7 +483,8 @@ def test_delivered_improvement_is_saved_before_end_and_keeps_first_source(
 
     ops.end("worker-a", text=line + "\n" + _delivery("気付いた改善点: 終了本文内の例"))
     path = tmp_path / "notices.md"
-    path.write_text(_delivery(line) + "\n\n" + _delivery("気付いた改善点: 同時通知"), encoding="utf-8")
+    first_notice = _delivery(f'~~~\n{opening}\n~~~\n{line}\n<atk-auto source="test" kind="notice">例</atk-auto>')
+    path.write_text(first_notice + "\n\n" + _delivery("気付いた改善点: 同時通知"), encoding="utf-8")
     ops.entries[-1]["row"]["notice_path"] = str(path)
     ops.notice("worker-a", text=_delivery("気付いた改善点: 別の担当", "worker-b"))
     _deliver(supervisor, ops, NOW + 10)

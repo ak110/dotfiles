@@ -16,6 +16,7 @@ from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingI
 from agent_toolkit._atk.wi import uwi_answers
 from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.requirement_units import without_fenced_blocks
 from agent_toolkit._common.session_state import read_state
 
 
@@ -290,12 +291,12 @@ def _notice_improvements(session: object, text: str) -> list[str]:
     prefix = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">'
     if not isinstance(session, str) or not session or not text.startswith('<atk-auto source="agents-notify" '):
         return runtime_inserted.reported_improvement_lines(text)
-    body = text.splitlines()
+    body = without_fenced_blocks(text.splitlines())
     lines: list[str] = []
     depth = 0
     start = 0
     for index, line in enumerate(body):
-        if line.startswith("<atk-auto ") and line.endswith(">"):
+        if line.startswith("<atk-auto ") and line.endswith(">") and line.count(">") == 1:
             if not depth:
                 start = index
             depth += 1
