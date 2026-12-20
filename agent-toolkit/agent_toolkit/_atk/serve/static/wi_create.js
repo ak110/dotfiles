@@ -24,6 +24,23 @@ function acceptsAttachments() {
   return byId('create-kind').value !== 'batch' && !isShowFormatCandidate(byId('create-content').value);
 }
 
+export function closeCreateDialog() {
+  const typed = ['create-content', 'create-scope', 'create-choices'].some(id => byId(id).value !== '');
+  const unsaved = typed || byId('create-confirm-plan').checked || createAttachments.hasPending();
+  if (unsaved && !wiState.pendingOperations.has('create') && !window.confirm('変更した入力を破棄しますか？')) return;
+  closeDialog(byId('create-dialog'));
+}
+
+export function changeCreateKind() {
+  clearCreateErrors();
+  updateCreateFields();
+}
+
+function clearCreateErrors() {
+  clearDialogMessages('create');
+  createAttachments.showError('');
+}
+
 function resetCreateForm() {
   byId('create-kind').value = 'awi';
   byId('create-content').value = '';
@@ -139,6 +156,8 @@ function createResultMessage(isBatch, result) {
 
 export async function createEntry(event) {
   event.preventDefault();
+  if (wiState.pendingOperations.has('create')) return;
+  clearCreateErrors();
   const type = byId('create-kind').value;
   const isBatch = type === 'batch';
   // 一括登録は原文保持のため、送信値へtrimを適用せず入力の生テキストをそのまま送る。
@@ -177,7 +196,6 @@ export async function createEntry(event) {
       if (payload.question_type === 'choice') payload.choices = choices;
     }
   }
-  clearDialogMessages('create');
   // 所要は追加ボタンから、ダイアログを閉じた後の一覧の再描画と結果の表示までを1件の操作として残す。
   const operation = beginOperation('wi', 'mutation:create', {trigger: 'click'});
   let outcome = 'ok';

@@ -8,7 +8,7 @@ import {
 } from "./wi_feedback.js";
 import {
   DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerInputChanged, answerWord,
-  closeDetailDialog, editAttachments, entryButtonForKey,
+  closeDetailDialog, editAttachments, entryButtonForKey, focusEditBelowAlert, refreshEditAttachments,
   invalidateDeleteConfirmation, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode,
   syncDetailMutationAvailability, waitingAnswerSavable
 } from "./wi_detail.js";
@@ -174,6 +174,7 @@ export async function saveEntry() {
   if (firstInvalid([byId('edit-content')])) return;
   const key = entryKey(wiState.currentEntry);
   const path = `/api/entries/${encodeURIComponent(wiState.currentEntry.filename)}`;
+  editAttachments.showError('');
   let payload = {content, expected_content: wiState.currentEntry.content};
   try {
     payload = {...payload, ...await editAttachments.payload()};
@@ -199,6 +200,14 @@ export async function saveEntry() {
         await finishDetailMutation(key, entry.filename, sessionGeneration, `${key}の入力は保存済みです。`);
         return;
       }
+      if (entry && entry.content === payload.expected_content && refreshEditAttachments(entry)) {
+        deliverOperationMessage(
+          `${key}を保存できませんでした。外部で添付が更新されたため、添付の一覧を最新にしました。入力は残っています。` +
+          '添付を確認し、もう一度「保存」を押してください。', true, [], {inputMode: 'edit'}
+        );
+        focusEditBelowAlert();
+        return;
+      }
     }
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
     if (!reportUnconfirmedSave(key, error, byId('save-entry-button'))) {
@@ -207,7 +216,7 @@ export async function saveEntry() {
         prefix: `${key}を保存できませんでした。 `, recovery, inputMode: wiState.detailRefreshRequired ? '' : 'edit'
       });
     }
-    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('edit-content').focus();
+    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusEditBelowAlert();
   }
 }
 

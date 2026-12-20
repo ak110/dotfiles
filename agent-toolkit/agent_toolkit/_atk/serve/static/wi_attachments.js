@@ -56,6 +56,24 @@ function readBase64(item) {
   });
 }
 
+function carriesFiles(event) {
+  return Boolean(event.dataTransfer?.types.includes('Files'));
+}
+
+function pastedImages(event) {
+  return [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'));
+}
+
+// 添付を受け付けない場所へ落としたファイルをブラウザーが開くと、画面と入力を失う。 pyfltr: allow-comment
+document.addEventListener('dragover', event => {
+  if (!carriesFiles(event) || event.defaultPrevented) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'none';
+});
+document.addEventListener('drop', event => {
+  if (carriesFiles(event)) event.preventDefault();
+});
+
 // `refusal`は添付を受け付けない理由を返す。受け付ける時は空文字列、画面の対象外の時は`null`を返す。 pyfltr: allow-comment
 export function createAttachmentInput({prefix, dropZone, refusal}) {
   const content = byId(`${prefix}-content`);
@@ -63,10 +81,10 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
   const picker = byId(`${prefix}-attachment-input`);
   const button = byId(`${prefix}-attachment-button`);
   const errorElement = byId(`${prefix}-attachment-error`);
-  let filename = '';
   let pending = [];
   let saved = [];
   let removed = [];
+  let acceptingNow = true;
 
   function showError(message) {
     errorElement.textContent = message;
@@ -114,6 +132,33 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
     content.dispatchEvent(new Event('input', {bubbles: true}));
   }
 
+  function removeReference({name, before = '', after = ''}) {
+    const match = referencePattern(name).exec(content.value);
+    if (!match) return;
+    let start = match.index;
+    let end = start + match[0].length;
+    if (before && content.value.slice(0, start).endsWith(before)) start -= before.length;
+    if (after && content.value.startsWith(after, end)) end += after.length;
+    replaceText('', start, end, 'preserve');
+  }
+
+  // 保存済みの添付を最新へ置き換え、残っている添付を外す指定は保ち、追加した添付は重ならない名前にする。 pyfltr: allow-comment
+  function mergeSaved(entry, onRename = () => {}) {
+    const latest = (entry?.attachments ?? []).map(item => ({
+      ...item, url: item.image ? attachmentUrl(entry.filename, item.name) : ''
+    }));
+    const wasRemoved = item => removed.some(other => other.name === item.name && other.size === item.size);
+    saved = latest.filter(item => !wasRemoved(item));
+    removed = latest.filter(wasRemoved);
+    const used = latest.map(item => item.name);
+    for (const item of pending) {
+      const name = safeAttachmentName(item.name, used);
+      if (name !== item.name) onRename(item.name, name);
+      item.name = name;
+      used.push(name);
+    }
+  }
+
   function removeItem(item) {
     const index = [...list.children].findIndex(row => row.contains(document.activeElement));
     if (item.file) {
@@ -123,15 +168,7 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
       saved = saved.filter(other => other !== item);
       removed.push(item);
     }
-    const match = referencePattern(item.name).exec(content.value);
-    if (match) {
-      const {before = '', after = ''} = item;
-      let start = match.index;
-      let end = start + match[0].length;
-      if (before && content.value.slice(0, start).endsWith(before)) start -= before.length;
-      if (after && content.value.startsWith(after, end)) end += after.length;
-      replaceText('', start, end, 'preserve');
-    }
+    removeReference(item);
     markEdited(content);
     showError('');
     render();
@@ -150,7 +187,11 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
 
   function add(files, {pasted = false} = {}) {
     const reason = refusal();
-    if (reason === null || content.disabled) return;
+    if (reason === null) return;
+    if (content.disabled) {
+      showError('保存中のため添付していません。保存が終わってから添付し直してください。');
+      return;
+    }
     if (reason) {
       showError(reason);
       return;
@@ -188,15 +229,19 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
   }
 
   content.addEventListener('paste', event => {
-    const images = [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'));
+    const images = pastedImages(event);
     // 表計算などは文字と一緒に画像も渡すため、文字があれば今までどおり文字を貼り付ける。 pyfltr: allow-comment
     if (!images.length || event.clipboardData.getData('text/plain')) return;
     event.preventDefault();
     add(images, {pasted: true});
   });
-  const carriesFiles = event => refusal() !== null && Boolean(event.dataTransfer?.types.includes('Files'));
+  // 送信中は本文欄が無効でフォーカスを失い、貼り付けは文書へ届く。 pyfltr: allow-comment
+  document.addEventListener('paste', event => {
+    if (dropZone.open && content.disabled && pastedImages(event).length) add([]);
+  });
+  const acceptsDrop = event => refusal() !== null && carriesFiles(event);
   dropZone.addEventListener('dragover', event => {
-    if (!carriesFiles(event)) return;
+    if (!acceptsDrop(event)) return;
     event.preventDefault();
     dropZone.dataset.dropping = 'true';
   });
@@ -205,7 +250,7 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
   });
   dropZone.addEventListener('drop', event => {
     delete dropZone.dataset.dropping;
-    if (!carriesFiles(event)) return;
+    if (!acceptsDrop(event)) return;
     event.preventDefault();
     const folder = [...event.dataTransfer.items].map(item => item.webkitGetAsEntry?.()).find(entry => entry?.isDirectory);
     if (folder) {
@@ -224,26 +269,36 @@ export function createAttachmentInput({prefix, dropZone, refusal}) {
     reset(entry = null) {
       for (const item of pending) if (item.url) URL.revokeObjectURL(item.url);
       pending = [];
+      removed = [];
       this.load(entry);
     },
-    // 選んだ添付を残したまま、保存済みの添付を最新の内容へ置き換え、本文に無い参照を末尾へ入れ直す。 pyfltr: allow-comment
+    // 最新の内容へ置き換えた本文に、添付の変更を入れ直す。 pyfltr: allow-comment
     load(entry) {
-      filename = entry?.filename ?? '';
-      saved = (entry?.attachments ?? []).map(item => ({...item, url: item.image ? attachmentUrl(filename, item.name) : ''}));
-      removed = [];
-      const used = [];
-      for (const item of pending) {
-        item.name = safeAttachmentName(item.name, [...saved.map(other => other.name), ...used]);
-        used.push(item.name);
-      }
+      mergeSaved(entry);
+      removed.forEach(removeReference);
       const missing = pending.filter(item => !referencePattern(item.name).test(content.value));
       if (missing.length) insertReferences(missing, content.value.length, content.value.length);
       showError('');
       render();
     },
+    // 他の担当が変えた保存済みの添付だけを、入力中の本文を保って取り込む。変わっていなければ`false`を返す。 pyfltr: allow-comment
+    refresh(entry) {
+      const key = items => JSON.stringify(items.map(item => [item.name, item.size]).sort());
+      if (key([...saved, ...removed]) === key(entry.attachments ?? [])) return false;
+      mergeSaved(entry, (before, after) => {
+        const pattern = referencePattern(before);
+        for (let match = pattern.exec(content.value); match; match = pattern.exec(content.value)) {
+          replaceText(`attachment:${after}`, match.index, match.index + match[0].length, 'preserve');
+        }
+      });
+      showError('');
+      render();
+      return true;
+    },
     setAccepting(accepting) {
       button.hidden = !accepting;
-      showError('');
+      if (accepting !== acceptingNow) showError('');
+      acceptingNow = accepting;
       byId(`${prefix}-attachments`).hidden = !accepting && pending.length === 0;
     },
     changed: () => pending.length > 0 || removed.length > 0,

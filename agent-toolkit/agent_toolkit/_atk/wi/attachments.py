@@ -110,7 +110,7 @@ _LIMIT_LABELS = {"file": "1ファイル", "item": "1件のWIの合計", "total":
 _LIMIT_ACTIONS = {
     "file": "{name}を小さくするか分割して添付し直す",
     "item": "{name}を小さくするか、ほかの添付を外す",
-    "total": "{name}を外して保存する。累計は添付を外しても減らないため、以後は添付を使わない",
+    "total": "{name}を残りの容量に収まる大きさにするか、外す。累計は保存済みの添付を外しても減らない",
 }
 
 
@@ -242,7 +242,8 @@ def _removable(existing: dict[str, pathlib.Path], name: str) -> pathlib.Path:
     validate_name(name)
     if name not in existing:
         raise _rejected(
-            f"添付が見つからない: {name}", next_action="WIを開き直すか`atk wi attachments <WI>`で今の添付を確かめる"
+            f"添付が見つからない: {name}",
+            next_action="画面では「保存」をもう一度押す。CLIでは`atk wi attachments <WI>`で今の添付を確かめる",
         )
     path = existing[name]
     if name.casefold() == HISTORY_NAME and HISTORY_MARKER.match(_read(path, 128).decode("ascii", errors="replace")):

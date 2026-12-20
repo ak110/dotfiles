@@ -513,7 +513,7 @@ export const DETAIL_CONFLICT_RECOVERY =
 
 export const EDIT_CONFLICT_RECOVERY =
   '本文の入力はコピーして退避してください。' +
-  '「最新の内容を読み込む」で本文を最新へ置き換え、必要な変更だけを反映して保存してください。追加した添付は残ります。';
+  '「最新の内容を読み込む」で本文を最新へ置き換え、必要な変更だけを反映して保存してください。添付の変更は残ります。';
 
 export const DELETE_CONFLICT_MESSAGE =
   '外部更新により削除確認を閉じました。詳細を閉じて開き直してから削除してください。';
@@ -718,11 +718,27 @@ export function enterEdit() {
   byId('edit-content').focus();
 }
 
+// 添付だけが外部で変わって保存を拒否された編集へ、最新の添付を取り込む。 pyfltr: allow-comment
+export function refreshEditAttachments(entry) {
+  if (!editAttachments.refresh(entry)) return false;
+  wiState.currentEntry = {...wiState.currentEntry, attachments: entry.attachments};
+  renderDetailView(wiState.currentEntry, byId);
+  return true;
+}
+
+// 上端に留まる警告が本文欄を覆わない位置まで戻す。 pyfltr: allow-comment
+export function focusEditBelowAlert() {
+  const input = byId('edit-content');
+  input.focus();
+  const covered = byId('detail-alert').getBoundingClientRect().bottom - input.getBoundingClientRect().top;
+  if (covered > 0) byId('detail-dialog-body').scrollTop -= covered;
+}
+
 function editInputChanged() {
   return byId('edit-content').value !== wiState.currentEntry?.content || editAttachments.changed();
 }
 
-// 外部の更新で保存を止めた編集を、追加した添付を持ったまま最新の内容から続ける。 pyfltr: allow-comment
+// 外部の更新で保存を止めた編集を、添付の変更を持ったまま最新の内容から続ける。 pyfltr: allow-comment
 export async function reloadEditFromLatest() {
   const entry = wiState.currentEntry;
   if (!entry || byId('edit-panel').hidden) return;

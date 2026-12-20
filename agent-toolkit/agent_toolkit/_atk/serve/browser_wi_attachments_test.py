@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import json
 import os
@@ -357,3 +358,174 @@ async def test_encrypted_transport_saves_an_item_sized_upload(
         await _expect(page.locator(f'#detail-content img[alt="{image}"]')).to_have_js_property("naturalWidth", 480)
     saved = list(tmp_path.glob("attachments/*/*.bin"))
     assert len(saved) == 4 and all(path.read_bytes() == data for path in saved)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_changed_attachments_can_be_saved_again_on_the_screen(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write_target(harness.root)
+    folder = harness.root / "attachments" / _NAME.removesuffix(".md")
+    dialog = await _open_edit(page, harness.base_url)
+    content = dialog.locator("#edit-content")
+    alert = dialog.locator("#detail-alert")
+    save = dialog.get_by_role("button", name="保存", exact=True)
+    await content.press("Control+End")
+    await dialog.evaluate(_DROP, [["new.txt", "mine"]])
+    (folder / "new.txt").write_bytes(b"other")
+    await save.click()
+    await _expect(alert).to_contain_text("もう一度「保存」を押して")
+    await _expect(_rows(dialog)).to_have_text(["new.txt", "old.txt", "new-2.txt"])
+    await _expect(content).to_have_value(_BODY + "attachment:new-2.txt")
+
+    await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
+    (folder / "old.txt").unlink()
+    await save.click()
+    await _expect(alert).to_contain_text("もう一度「保存」を押して")
+    await _expect(_rows(dialog)).to_have_text(["new.txt", "new-2.txt"])
+    await save.click()
+    await _expect(dialog).to_be_hidden()
+    assert _names(harness.root) == ["history.md", "new-2.txt", "new.txt"]
+    assert (folder / "new.txt").read_bytes() == b"other" and (folder / "new-2.txt").read_bytes() == b"mine"
+    saved = path.read_text(encoding="utf-8")
+    assert "attachment:new-2.txt" in saved and "old.txt" not in saved
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reloading_the_latest_body_keeps_removed_attachments(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write_target(harness.root)
+    dialog = await _open_edit(page, harness.base_url)
+    await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
+    path.write_text(_BODY + "\n別の担当の追記\n", encoding="utf-8")
+    save = dialog.get_by_role("button", name="保存", exact=True)
+    await save.click()
+    await _expect(dialog.locator("#detail-alert")).to_contain_text("添付の変更は残ります")
+    with _dialogs(page):
+        await dialog.get_by_role("button", name="最新の内容を読み込む").click()
+        await _expect(dialog.locator("#edit-content")).to_have_value(re.compile("別の担当の追記"))
+    await _expect(_rows(dialog)).to_have_count(0)
+    await _expect(dialog.locator("#edit-content")).not_to_have_value(re.compile("attachment:old"))
+    await save.click()
+    await _expect(dialog).to_be_hidden()
+    assert _names(harness.root) == ["history.md"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("close", ["button", "Escape"])
+async def test_closing_a_filled_creation_asks_before_discarding(browser_harness: _BrowserHarness, close: str) -> None:
+    page = browser_harness.page
+    dialog = await _open_create(page, browser_harness.base_url)
+    await dialog.evaluate(_DROP, [["a.txt", "a"]])
+    await dialog.locator("#create-content").fill("")
+    answers = [False, True]
+    messages: list[str] = []
+
+    async def answer(confirmation: playwright.async_api.Dialog) -> None:
+        messages.append(confirmation.message)
+        await (confirmation.accept() if answers.pop(0) else confirmation.dismiss())
+
+    page.on("dialog", answer)
+
+    async def press() -> None:
+        if close == "button":
+            await dialog.get_by_role("button", name="閉じる").click()
+        else:
+            await page.keyboard.press("Escape")
+
+    await press()
+    await _expect(dialog).to_be_visible()
+    await _expect(_rows(dialog)).to_have_text(["a.txt"])
+    await dialog.locator("#create-content").click()
+    await press()
+    await _expect(dialog).to_be_hidden()
+    assert messages == ["変更した入力を破棄しますか？"] * 2
+
+    await page.get_by_role("button", name="新規追加").click()
+    await press()
+    await _expect(dialog).to_be_hidden()
+    assert len(messages) == 2
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("action", ["drop", "paste"])
+async def test_attaching_while_sending_shows_the_reason(browser_harness: _BrowserHarness, action: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write_target(harness.root)
+    dialog = await _open_edit(page, harness.base_url)
+    content = dialog.locator("#edit-content")
+    await content.press("Control+End")
+    await content.press_sequentially("追記")
+    await page.evaluate(_COPY_IMAGE)
+    harness.operations.arm_edit_delay()
+    try:
+        await dialog.get_by_role("button", name="保存", exact=True).click()
+        assert await asyncio.to_thread(harness.operations.edit_started.wait, 5)
+        await _expect(content).to_be_disabled()
+        if action == "drop":
+            await dialog.evaluate(_DROP, [["late.txt", "a"]])
+        else:
+            await page.keyboard.press("Control+v")
+        await _expect(dialog.locator("#edit-attachment-error")).to_contain_text("保存中のため添付していません")
+        await _expect(_rows(dialog)).to_have_text(["old.txt"])
+    finally:
+        harness.operations.edit_release.set()
+    await _expect(dialog).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_previous_attachment_errors_do_not_remain(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    dialog = await _open_create(page, browser_harness.base_url)
+    picker = dialog.locator("#create-attachment-input")
+    alert, error = dialog.locator("#create-alert"), dialog.locator("#create-attachment-error")
+    submit = dialog.get_by_role("button", name="追加", exact=True)
+    await picker.set_input_files({"name": "log.txt", "mimeType": "", "buffer": b"password=fake-password"})
+    await submit.click()
+    await _expect(alert).to_contain_text("秘匿値")
+    await dialog.locator("#create-kind").select_option("batch")
+    await _expect(alert).to_be_hidden()
+    await submit.click()
+    await _expect(error).to_contain_text("添付を外してから追加")
+    await _expect(alert).to_be_hidden()
+    await dialog.locator("#create-kind").select_option("awi")
+    await _expect(error).to_be_hidden()
+
+    await submit.click()
+    await _expect(alert).to_contain_text("秘匿値")
+    await picker.set_input_files({"name": "big.bin", "mimeType": "", "buffer": b"x" * (5 * _MIB + 1)})
+    await dialog.locator("#create-content").press_sequentially("入力の続き")
+    await _expect(error).to_contain_text("big.bin")
+    await dialog.locator("#create-content").fill("")
+    await submit.click()
+    await _expect(alert).to_be_hidden()
+    await _expect(error).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("place", ["view", "list"])
+async def test_dropping_a_file_outside_the_attachment_area_keeps_the_screen(
+    browser_harness: _BrowserHarness, tmp_path: pathlib.Path, place: str
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write_target(harness.root)
+    source = tmp_path / "dropped.txt"
+    source.write_text("開かれてはいけない", encoding="utf-8")
+    await page.goto(f"{harness.base_url}/?filename={_NAME}" if place == "view" else harness.base_url + "/")
+    target = page.locator("#detail-dialog" if place == "view" else "#entry-list")
+    await _expect(target).to_be_visible()
+    box = await target.bounding_box()
+    assert box is not None
+    point = {"x": box["x"] + 200, "y": box["y"] + 50}
+    url = page.url
+    opened: list[str] = []
+    page.on("framenavigated", lambda frame: opened.append(frame.url))
+    page.context.on("page", lambda new: opened.append(new.url))
+    cdp = await page.context.new_cdp_session(page)
+    data = {"items": [], "files": [str(source)], "dragOperationsMask": 1}
+    for kind in ("dragEnter", "dragOver", "drop"):
+        await cdp.send("Input.dispatchDragEvent", {"type": kind, **point, "data": data})
+    await cdp.detach()
+    # 落とした後の画面の移動は、次の操作の往復より後に始まらない。 pyfltr: allow-comment
+    await page.evaluate("() => new Promise(resolve => setTimeout(resolve, 200))")
+    assert (page.url, opened) == (url, [])
+    await _expect(target).to_be_visible()
