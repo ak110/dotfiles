@@ -350,7 +350,7 @@ def dispatch(
         elif args.temporary_action == "clear":
             update_temporary(args.key, None, None)
         state = read_settings()
-        effective = temporary_settings()
+        effective = temporary_settings(state)
         temporary = _temporary_view(state)
         if args.json or not is_human_terminal(sys.stdout):
             print(json.dumps({"temporary": temporary, "effective": effective}, ensure_ascii=False))
@@ -417,6 +417,11 @@ def dispatch(
     if not args.json:
         for line in stage_model_lines():
             print(line)
+        active = _temporary_view(settings, active_only=True)
+        if active["values"] and active["values"].keys() & usage_settings.STAGE_MODEL_KEYS:
+            print(
+                f"このホストの工程別モデルの一時指定: {active['until'] or '明示解除まで'}（atk config temporary show で確認）"
+            )
         for engine in ("claude", "codex"):
             if not any(window["engine"] == engine for window in visible_windows):
                 print(f"{engine}: 利用枠は取得不明。config usage --refreshで取得する")
@@ -515,7 +520,7 @@ def dispatch(
                 "model_order_policy": MODEL_ORDER_POLICY,
                 "allocation": usage_control.projection(),
                 "stage_models": stage_models_view(),
-                "temporary": _temporary_view(settings),
+                "temporary": _temporary_view(settings, active_only=True),
                 "metadata": _cli_metadata(metadata),
                 "refresh_failures": settings.get("refresh_failures", []),
                 "running_sessions": running,

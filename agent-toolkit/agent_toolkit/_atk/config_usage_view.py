@@ -146,9 +146,14 @@ def _claude_account(state: dict[str, Any]) -> str:
     return account
 
 
-def _temporary_view(state: dict[str, Any]) -> TemporaryView:
-    values = usage_settings.temporary_values(state)
+def _temporary_view(state: dict[str, Any], *, active_only: bool = False) -> TemporaryView:
+    values = temporary_settings(state) if active_only else usage_settings.temporary_values(state)
     until, reserve_until = usage_settings.temporary_deadlines(state)
+    if active_only:
+        if not values.keys() - {usage_settings.CLAUDE_RESERVE_KEY}:
+            until = None
+        if usage_settings.CLAUDE_RESERVE_KEY not in values:
+            reserve_until = None
     return {"values": values or None, "until": until, usage_settings.CLAUDE_RESERVE_UNTIL: reserve_until}
 
 
