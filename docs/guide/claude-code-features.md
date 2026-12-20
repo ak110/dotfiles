@@ -40,11 +40,12 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 #### 週次分析と外部情報の調査
 
 週次ジョブ（`meta`・`research`・`architecture`）は、Claude週間上限リセットの12時間後に始まる週枠ごとに1回、`atk serve`常駐か`atk weekly install`で登録したOSスケジューラから起動する。
-未完了時はセッション開始・終了時にも起動し（2回続けて失敗した後は1日1回だけ）、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する（詳細は[週枠による週次の起動](../development/design-session-review-startup.md#週枠による週次の起動)）。
+未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する（詳細は[週枠による週次の起動](../development/design-session-review-startup.md#週枠による週次の起動)）。
 
 - 自動起動の切替（ホスト別設定。同じキューの複数ホストでは1台だけ残して止める）:
   - `weekly_meta_auto_start`: 初期値`true`（`session_review_auto_start`が`false`でも停止）
-  - `weekly_research_auto_start`・`weekly_architecture_auto_start`: いずれも初期値`false`
+  - `weekly_research_auto_start`・`weekly_architecture_auto_start`: いずれも初期値`false`。
+    この2つは、同じ回が2回続けて失敗すると、以後の自動の再実行が1日1回になる
 - 外部情報調査（`research`）の前提とX購読:
   - dotfilesへのAWI投入が可能な環境では、モデルの評判に差分があれば調査担当がモデル使い分け指針の更新AWIを自動で投入する。
     結果に「指針の更新:」とAWI名が表示され、回答で選ぶ必要はない

@@ -37,6 +37,7 @@ description: >
 ### 週次点検（meta・research・architecture）
 
 モードで起動した担当は、着手前に`agent-toolkit:review-session/references/weekly.md`を全文読み、「どのモードでも守ること」と該当する節に従う。
+個別のセッションを対象にする「一次選別」は行わない。
 
 ## 注意点
 

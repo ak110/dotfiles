@@ -37,7 +37,8 @@ Codexの非対話起動は`/goal`の行を通常の入力として残し目標�
 
 報告用UWIの本文作成と内容の十分性の判断は、セッション内の`agent-toolkit:report-to-user/SKILL.md`が所有する。
 CLIは子の正常終了に加え、同じ実行IDと`source=run-skill`・`scope=<スキル名>`・`run_skill_report=true`を持つUWI本文のcommitを確かめる。
-`scope`と`run_skill_report`は実行から機械的に決まるため、書き忘れは`atk wi add`が起動入力から補う。
+書き忘れは`atk wi add`が補う。
+`scope`は起動入力から決め、`run_skill_report`は作業完了の報告（事後承認型で表題が`# 報告:`）にだけ付ける。
 2026年12月20日、規範の簡素化で`--scope`の指示が消えた後の設計の点検と画面の巡回が、報告を保存しても未保存と判定され、同じ回を計5回実行した。
 upstreamがある場合は実remoteへのpush到達も確かめ、すべて成立した場合だけ終了コード0を返す。
 保存未達は終了コード1とし、標準エラーへ診断、ログの所在と次の操作を書く。
