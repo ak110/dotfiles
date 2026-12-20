@@ -72,6 +72,9 @@ description: >
 ### 公開担当の手順
 
 `agent-toolkit:publish-changes/SKILL.md`とプロジェクト固有の公開手順に従い、push前の最終検証、push、CI待機、リリースや稼働反映確認までを一貫して完了させる。
+公開・反映・検証の再開にユーザー自身の操作が要る時は、公開担当もレーン担当も`external_wait`の「続行できない理由」に`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を記す。
+レーンの`blocked`報告では同じ欄を`blocker.detail`に含める。
+受け取ったオーケストレーターは`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
 
 #### CI修正
 
