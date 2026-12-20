@@ -19,8 +19,17 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import config_repositories, config_settings, status_resources
-from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, merge_wait, report_history, snapshot, state_file
+from agent_toolkit._atk import config_repositories, status_resources
+from agent_toolkit._atk.loop import (
+    boot_state,
+    children,
+    dotfiles_update,
+    merge_wait,
+    publication_scope,
+    report_history,
+    snapshot,
+    state_file,
+)
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
@@ -84,12 +93,6 @@ def _failure(args: list[str], result: subprocess.CompletedProcess[str]) -> str:
     return f"atk {' '.join(args)}が失敗した（{children.tail(result)}）"
 
 
-def _repositories() -> dict[str, config_repositories.RepositoryEntry]:
-    """巡回の対象で、このホストに作業ツリーがあるリポジトリ。  pyfltr: allow-comment"""
-    settings = config_settings.repository_settings(check_paths=False)
-    return {repo: item for repo, item in settings.items() if item["process_loop"] and item.get("path")}
-
-
 def _dotfiles_update(context: Context) -> CommandResult:
     repo = storage_locations.home() / "dotfiles"
     if not (repo / ".git").exists():
@@ -137,7 +140,7 @@ def _git_text(worktree: pathlib.Path, *args: str) -> str | None:
 def _published_refs() -> dict[str, tuple[pathlib.Path, str]]:
     """`<リポジトリ>:<系統>`ごとの、作業ツリーと系統のブランチ。  pyfltr: allow-comment"""
     refs = {}
-    for repo, item in _repositories().items():
+    for repo, item in publication_scope.repositories().items():
         worktree = pathlib.Path(item["path"])
         settings = config_repositories.branch_settings(item)
         branches = settings.branches if settings is not None else [_git_text(worktree, "branch", "--show-current")]
@@ -199,7 +202,9 @@ def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context) -> tup
 
 
 def _review_audits(context: Context, report: _Report) -> None:
-    for repo in _repositories():
+    for repo in publication_scope.repositories():
+        if not publication_scope.responsible(repo):
+            continue
         host, _, name = repo.partition("/")
         if host != "github.com":
             continue
@@ -479,7 +484,7 @@ def _followup(context: Context) -> CommandResult:
     titled = re.compile(rf"^# {FOLLOWUP_TITLE}", re.MULTILINE)
     filed = {row.metadata.get("target_repo") for row in entries if row.state in open_states and titled.search(row.body)}
     today = datetime.datetime.fromtimestamp(context.now).astimezone().date().isoformat()
-    for repo, item in _repositories().items():
+    for repo, item in publication_scope.repositories().items():
         if item.get("edit") == "deny" or repo in filed or pathlib.Path(item["path"]).resolve() in siblings:
             continue
         name = re.sub(r"[/:]", "_", repo) + ".json"

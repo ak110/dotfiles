@@ -114,10 +114,8 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
     refs = git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads/atk-trial/")
     assert refs and not target.exists()
 
-    def observe(*, unresolved=None):
+    def observe(*, trial=False):
         if unknown:
-            if unresolved is not None:
-                unresolved.append((-1, lane_activity.Uncertainty.SHELL))
             return iter(())
         return iter([(target, "作成中のGit子プロセス")])
 
@@ -126,9 +124,11 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
         patch.setattr(session_activity, "host_process", lambda: None)
         patch.setattr(session_activity, "host_processes", lambda: ())
         result = _one_retry()
-        assert not result.removed
-        expected = f"参照しているか確認できないため、回収を保留した（pid=-1、{lane_activity.Uncertainty.SHELL.value}）"
-        assert (expected if unknown else "Git子プロセス") in result.reason
+        if unknown:
+            assert result.removed
+            assert not git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", refs)
+            return
+        assert not result.removed and "Git子プロセス" in result.reason
         assert git_repository.git_output(repo, "rev-parse", refs) == git_repository.git_output(repo, "rev-parse", "main")
     assert _retry() == [trial_worktree.Result(target, True)]
     assert not git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads/atk-trial/")
@@ -472,18 +472,12 @@ def test_trial_recovery_distinguishes_overlong_shell_text_and_trial_directory(
 
     if recheck:
         assert iterations > 1
-    if reference in {"outside", "nested-outside", "normal-argument"}:
+    if reference in {"outside", "nested-outside", "normal-argument", "unknown", "unparsable", "nested-unknown"}:
         assert result == trial_worktree.Result(trial.path, True)
         _assert_removed(repo, trial)
     else:
         assert not result.removed
-        shell = f"確認できないため、回収を保留した（pid=-41、{lane_activity.Uncertainty.SHELL.value}）"
-        expected = {
-            "unknown": shell,
-            "unparsable": shell,
-            "nested-unknown": shell,
-            "cwd": "使用中: pid=-41",
-        }.get(reference, "資源を参照中: pid=-41")
+        expected = "使用中: pid=-41" if reference == "cwd" else "資源を参照中: pid=-41"
         assert expected in result.reason
         for leaked in (str(repo), "x" * 20, "$TARGET", "$COMMAND", "unterminated", os.strerror(errno.ENAMETOOLONG), "閉じない"):
             assert leaked not in result.reason
@@ -545,12 +539,10 @@ def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processe
 
     result = trial_worktree.finish(trial.id)
 
-    if expected is None:
+    if expected in (None, "shell"):
         assert result == trial_worktree.Result(trial.path, True)
         _assert_removed(repo, trial)
     else:
-        if expected == "shell":
-            expected = f"確認できないため、回収を保留した（pid=-42、{lane_activity.Uncertainty.SHELL.value}）"
         assert not result.removed
         assert expected in result.reason
         assert trial.path.is_dir()

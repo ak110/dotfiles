@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import enum
 import errno
 import os
 import pathlib
@@ -30,15 +29,6 @@ lazy from agent_toolkit._common import bash_invocations, process_tree, session_r
 
 # 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
 _RELEASE_WAIT_SECONDS = 30.0
-
-
-class Uncertainty(enum.Enum):
-    SHELL = "シェル本文の参照先を確定できない"
-    PATH = "OSがパスを解決できない"
-
-
-class _ShellUndetermined(Exception):
-    pass
 
 
 @dataclasses.dataclass(frozen=True)
@@ -97,13 +87,11 @@ def _owners_by_cwd(
     return {cwd: git_worktrees.owning_resolved_worktree(pathlib.Path(cwd), owners) for cwd in candidates}
 
 
-def observe_read_only_activity(
-    entries: list[git_worktrees.Worktree], *, unresolved: list[tuple[int, Uncertainty]] | None = None
-) -> ReadOnlyActivityInspection:
+def observe_read_only_activity(entries: list[git_worktrees.Worktree], *, trial: bool = False) -> ReadOnlyActivityInspection:
     owners = git_worktrees.resolve_worktrees(entries)
     registry = registry_index.entries(state_paths.state_dir())
     processes: dict[git_worktrees.Worktree, str] = {}
-    for path, reason in _external_process_paths(unresolved=unresolved):
+    for path, reason in _external_process_paths(trial=True) if trial else _external_process_paths():
         if (owner := git_worktrees.owning_canonical_worktree(path, owners)) is not None:
             processes.setdefault(owner, reason)
     return ReadOnlyActivityInspection(owners, registry, _owners_by_cwd(registry, owners), processes)
@@ -387,10 +375,8 @@ def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
         bodies, prefix_words = parts.bodies, parts.paths
     try:
         words = (*(word for text in bodies for word in bash_invocations.bash_reference_words(text)), *prefix_words)
-    except ValueError as error:
-        raise _ShellUndetermined from error
-    if not words:
-        raise _ShellUndetermined
+    except ValueError:
+        return
     for word in words:
         if word is None:
             continue
@@ -399,11 +385,9 @@ def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
             candidate = pathlib.Path(word.split("=", 1)[-1])
         if candidate.is_absolute():
             yield _resolve_process_path(candidate, strict=True, shell_body=True)
-    if None in words:
-        raise _ShellUndetermined
 
 
-def _external_process_paths(*, unresolved: list[tuple[int, Uncertainty]] | None = None) -> Iterator[tuple[pathlib.Path, str]]:
+def _external_process_paths(*, trial: bool = False) -> Iterator[tuple[pathlib.Path, str]]:
     username = psutil.Process().username()
     for process in psutil.process_iter(["username"]):
         if process.info["username"] != username:
@@ -421,19 +405,13 @@ def _external_process_paths(*, unresolved: list[tuple[int, Uncertainty]] | None 
             argv = process.cmdline()
         except psutil.NoSuchProcess, psutil.AccessDenied:
             continue
-        shell_body = _shell_body_index(argv) if unresolved is not None else None
+        shell_body = _shell_body_index(argv) if trial else None
         for index, argument in enumerate(argv):
             try:
-                for resolved in _process_argument_paths(
-                    argument, strict=unresolved is not None, shell_body=index == shell_body
-                ):
+                for resolved in _process_argument_paths(argument, strict=trial, shell_body=index == shell_body):
                     yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"
-            except _ShellUndetermined:
-                if unresolved is not None:
-                    unresolved.append((process.pid, Uncertainty.SHELL))
-            except OSError:
-                if unresolved is not None:
-                    unresolved.append((process.pid, Uncertainty.PATH))
+            except OSError, ValueError:
+                continue
 
 
 def worktree_activity(

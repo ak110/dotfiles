@@ -20,7 +20,11 @@ head branchの機械的な限定は設けない。
 `develop`へ書き込むのは統合先を持つ担当だけに保ち、GitHub Actionsなど別の書き手から`develop`へpushしない。
 別の書き手がpushすると、手元の統合先と`origin/develop`が分岐し、次の公開のたびに取り込みのレーンが要るためである。
 取り込みが遅れても、次の便の`scripts/release_dotfiles.py prepare`が候補へ公開済み`master`を取り込んでから採番するため、PRは競合しない。
+公開担当はリポジトリごとに1か所を登録し、候補の選定と作成には統合と同じ判定を使う。
+担当が替わっても、前の担当は統合済みの候補の公開と、作成済みの便のマージと同期を終える。
+便が重ならないよう、originに名前を問わず`release/*`があれば次の候補を選ばず、新しいbranchも作らない。
 release branchはマージ後に削除する。
+マージ前に候補を作り直す場合の削除条件は[release-dotfiles「手順」](../../.claude/skills/release-dotfiles/SKILL.md#手順)の工程8に従う。
 atk-launcherとstatusLineの配布物のReleaseは、release branchのCIの成功を受けてマージより前に公開する。
 `master`を追跡するホストはマージ直後から取り込んだソースに対応するReleaseを名指しで取得し、なければ`update-dotfiles`の失敗にするため、`master`へ入る時点で公開済みでなければならない（2026年12月9日）。
 `master`のCIの成功後に公開していたときは、マージから公開までの数分から十数分の間に取り込んだホストに古いバイナリが残った。

@@ -845,7 +845,8 @@ def _sweep_locked(
     if daily:
         with contextlib.suppress(OSError):
             legacy_state.sweep_legacy_state(state_root)
-        _save_sweep_time(state_root, now_ns)
+        if retry_trials is not None and trials is not None:
+            _save_sweep_time(state_root, now_ns)
     still_failed = {path for path, _reason in failed}
     candidates = tuple(path for path in permission_candidates if path in still_failed)
     return SweepResult(deleted, failed, pressure, candidates, path_limited)

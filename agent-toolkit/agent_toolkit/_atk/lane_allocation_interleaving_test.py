@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import dataclasses
 import datetime
+import itertools
 import json
 import os
 import pathlib
@@ -30,10 +31,13 @@ from agent_toolkit._atk import (
     lane_cleanup,
     lane_create,
     lane_integration,
+    lane_merge_groups,
     lane_publication,
     lane_records,
     lane_report,
     lane_worktree_cleanup,
+    publisher,
+    publisher_gate,
 )
 from agent_toolkit._atk.loop import retired_lane_metrics
 from agent_toolkit._atk.wi import lease
@@ -50,7 +54,15 @@ _LANE_Y = "lane-20261207-110000-002"
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
-    ("conversation-owner", "publication-ignores-state", "claim-ignores-holder", "discard-keeps-started"),
+    (
+        "conversation-owner",
+        "publication-ignores-state",
+        "claim-ignores-holder",
+        "discard-keeps-started",
+        "claim-local",
+        "stale-publisher",
+        "partial-group",
+    ),
 )
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "") == "all"
 
@@ -667,3 +679,135 @@ def test_every_interleaving_keeps_lane_allocation_contract(
     for violation, schedule in sorted(report["violations"].items()):
         print(f"  {violation}: {schedule}")
     assert not report["violations"], summary
+
+
+_REPO = "github.com/test/repo"
+_FIRST = publisher.Publisher("host", "user", "Windows")
+_SECOND = publisher.Publisher("host", "user", "Linux")
+
+
+def _concurrent_claims(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    origin = git_repository.init_bare_repository(tmp_path / "origin")
+    seed = git_repository.init_repository(
+        tmp_path / "seed", initial_branch="main", origin=str(origin), commit_message="初期状態"
+    )
+    git_repository.run_git(seed, "push", "origin", "main")
+    base = git_repository.git_output(seed, "rev-parse", "HEAD")
+    roots = {name: tmp_path / name for name in ("A", "B")}
+
+    def restore() -> None:
+        git_repository.run_git(origin, "update-ref", "refs/heads/main", base)
+        for path in roots.values():
+            if path.exists():
+                shutil.rmtree(path)
+            git_repository.run_git(tmp_path, "clone", str(origin), str(path))
+
+    candidate = publisher._candidate
+
+    def prepare(*args: Any) -> str:
+        modelcheck.step(("origin",), write=True, label="push")
+        return candidate(*args)
+
+    monkeypatch.setattr(publisher, "_candidate", prepare)
+    if _MUTANT == "claim-local":
+        interleaving_mutants.replace(
+            monkeypatch,
+            publisher,
+            "_save",
+            _MUTANT,
+            lambda real: lambda settings, repo, owner, *, initial: real(settings, repo, owner, initial=initial) and owner,
+        )
+
+    def register() -> publisher.Publisher:
+        modelcheck.step(("origin",), write=True, label="pull")
+        return publisher._save(roots[_actor()] / "settings.json", _REPO, _FIRST if _actor() == "A" else _SECOND, initial=True)
+
+    explorer = modelcheck.ThreadExplorer({"A": register, "B": register}, restore, step_timeout=60.0, count_equivalent=False)
+    runs = 0
+    for result in explorer:
+        if result.equivalent:
+            continue
+        assert not result.exceptions and not result.deadlock, (result.exceptions, result.schedule)
+        runs += 1
+        tracked = publisher._path(tmp_path / "settings.json", _REPO).relative_to(tmp_path)
+        saved = publisher.Publisher(**json.loads(git_repository.git_output(origin, "show", f"main:{tracked.as_posix()}")))
+        assert saved in (_FIRST, _SECOND) and set(result.returns.values()) == {saved}, (
+            f"性質8: 公開担当が一致しない {result.schedule}"
+        )
+    assert explorer.outcome is modelcheck.Outcome.EXHAUSTIVE and runs == 6
+    print(f"同時登録: 順序{runs}通り")
+
+
+def _move_publisher(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(publisher_gate, "_caller", lambda: "service")
+    monkeypatch.setattr(publisher, "here", lambda: place)
+    monkeypatch.setattr(publisher, "claim_publisher", lambda _repo: owner)
+    if _MUTANT == "stale-publisher":
+        interleaving_mutants.replace(monkeypatch, publisher, "claim_publisher", _MUTANT, lambda _real: lambda _repo: _FIRST)
+    for order in itertools.permutations(("move", "old", "new")):
+        owner = _FIRST
+        for event in order:
+            if event == "move":
+                owner = _SECOND
+                continue
+            place = _FIRST if event == "old" else _SECOND
+            try:
+                publisher_gate.require_publisher(_REPO)
+            except RuntimeError:
+                passed = False
+            else:
+                passed = True
+            assert passed == (place == owner), f"性質9: 移転と統合判定が一致しない {order=} {event=}"
+    print("移転と統合判定: 順序6通り")
+
+
+def _extend_group(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lane_records, "foreign_holders", lambda *_args: {})
+    if _MUTANT == "partial-group":
+        interleaving_mutants.replace(monkeypatch, lane_merge_groups, "missing", _MUTANT, lambda _real: lambda *_args: {})
+    text = serialize_frontmatter(
+        {"target_repo": _REPO, "state": "processing", "type": "awi", "merge_branch": "topic"}, "\n# WI\n"
+    )
+    assigned = dict.fromkeys((_X, _Y), text)
+    for position in range(3):
+        notes = tmp_path / str(position)
+        for name in assigned:
+            wi_entry_files.entry_path(notes, name).write_text(text, encoding="utf-8")
+        events = ["assign", "integrate"]
+        events.insert(position, "extend")
+        for i, event in enumerate(events):
+            if event == "extend":
+                wi_entry_files.entry_path(notes, _Z).write_text(text, encoding="utf-8")
+                continue
+            try:
+                if event == "assign":
+                    lane_claims._snapshot(notes, list(assigned), frozenset())
+                else:
+                    lane_merge_groups.require_complete(notes, assigned)
+            except ValueError as exc:
+                assert _Z in str(exc) and position < i
+                break
+            else:
+                assert i < position, f"性質10: 組の不足を見逃した {position=}"
+    print("組の割当と取り込み: 順序3通り")
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        pytest.param(
+            name,
+            id=name,
+            marks=(pytest.mark.skipif(not _EXHAUSTIVE, reason="公開担当と組の順序を列挙する"), *HEAVY_SCENARIO_MARKS),
+        )
+        for name in ("claim", "move", "group")
+    ],
+)
+def test_publisher_order(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: str) -> None:
+    if scenario == "claim":
+        _concurrent_claims(tmp_path, monkeypatch)
+    elif scenario == "move":
+        _move_publisher(monkeypatch)
+    else:
+        _extend_group(tmp_path, monkeypatch)

@@ -5,7 +5,7 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import output_file
+from agent_toolkit._atk import output_file, publisher_gate
 from agent_toolkit._atk.loop import cli, judgment, runner, selection
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing import git_repository
@@ -106,6 +106,9 @@ def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: 
     assert f"先行の処理待ち（{behind}）" in _line(table, behind_next)
     assert " マージ用 " in _line(table, merge)
     assert " 再開 " in _line(table, own)
+    monkeypatch.setattr(publisher_gate, "can_publish", lambda repo: False)
+    filtered = run("candidates", "--all")
+    assert " マージ用 " not in filtered and " 再開 " in _line(filtered, own)
     assert f"割り当て済み1件、他の会話が処理中1件（{others}）" in table
 
 

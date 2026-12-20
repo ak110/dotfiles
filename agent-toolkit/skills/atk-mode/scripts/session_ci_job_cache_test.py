@@ -191,6 +191,14 @@ def test_cache_rejects_other_keys_versions_and_shapes(tmp_path: Path, monkeypatc
     assert {item: item.read_bytes() for item in tmp_path.rglob("*.json")} == files
 
 
+def test_null_junit_is_not_cached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
+    job = _job(1)
+    job["junit"] = None
+    storage.JobCache(1).save(_url(), _COMMIT, {"jobs": [job], "aggregation_jobs": []})
+    assert storage.JobCache(1).read(_url(), _COMMIT) is None
+
+
 def test_concurrent_saves_keep_one_whole_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
 
@@ -209,3 +217,31 @@ def test_concurrent_saves_keep_one_whole_result(tmp_path: Path, monkeypatch: pyt
             future.result()
     assert storage.JobCache(1).read(_url(), _COMMIT) in expected
     assert storage.JobCache(1).read(_url(), "b" * 40) is None
+
+
+def test_mixed_failure_jobs_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
+    browser, upgrade, windows = map(_job, (1, 2, 3))
+    del browser["junit"], upgrade["junit"]
+    browser.update(job="browser-e2e (2/4)", steps=["試" * 512])
+    upgrade.update(job="update-dotfiles-upgrade (windows)")
+    windows.update(job="test-windows (tests)", steps=["Run ./dotfiles/.github/actions/ci-test-windows"])
+    result = {"jobs": [browser, upgrade, windows], "aggregation_jobs": ["test-linux"]}
+    storage.JobCache(1).save(_url(), _COMMIT, result)
+    assert storage.JobCache(1).read(_url(), _COMMIT) == result
+
+
+@pytest.mark.parametrize("name", ["a\x00b", "a\x7fb", "a\x9fb", "a\nb", "a\u2028b", "a\u2029b", "試" * 513])
+@pytest.mark.parametrize("field", ["job", "steps", "aggregation_jobs"])
+def test_invalid_name_is_not_cached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, field: str) -> None:
+    monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
+    job = _job(1)
+    del job["junit"]
+    job["job"] = "python-lint-other (3.15)"
+    result = {"jobs": [job], "aggregation_jobs": []}
+    if field == "aggregation_jobs":
+        result[field] = [name]
+    else:
+        job[field] = name if field == "job" else [name]
+    storage.JobCache(1).save(_url(), _COMMIT, result)
+    assert storage.JobCache(1).read(_url(), _COMMIT) is None

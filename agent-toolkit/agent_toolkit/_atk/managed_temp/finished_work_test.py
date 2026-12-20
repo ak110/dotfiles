@@ -35,7 +35,7 @@ def test_sweep_unregisters_finished_worktrees_and_reclaims_verification(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, force: bool, owner_source: str
 ) -> None:
     monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=100, free=20))
-    assert not managed_temp.sweep_managed_temp(now=_NOW, force=True).failed
+    assert not managed_temp.sweep_managed_temp(now=_NOW, force=True, retry_trials=lambda _: []).failed
     repo = init_repository(tmp_path / "repo", initial_branch="main", commit_message="base")
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
         dead = managed_temp_support.ended_owner_token(monkeypatch)

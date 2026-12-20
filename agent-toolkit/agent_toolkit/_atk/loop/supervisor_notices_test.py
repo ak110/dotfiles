@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_records, lane_report
-from agent_toolkit._atk.loop import runner, supervisor_inbox, supervisor_lines, supervisor_records
+from agent_toolkit._atk.loop import publication_scope, runner, supervisor_inbox, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._common import display_time, session_registry
@@ -122,9 +122,10 @@ def test_integration_groups_join_placements_and_keep_only_included_lanes(tmp_pat
     [(2, 3), (7, 8), (11, 12), (16, 17), (21, 22)],
 )
 def test_each_release_cutoff_wakes_the_orchestrator_just_after_it_passes(
-    tmp_path: pathlib.Path, cutoff_hour: int, slot_hour: int
+    tmp_path: pathlib.Path, cutoff_hour: int, slot_hour: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """スーパーバイザーは締切の直前に起こさず、締切の直後に便の締切を送る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(publication_scope, "release_due_here", lambda: False)
     cutoff = time.mktime((2026, 12, 9, cutoff_hour, 0, 0, 0, 0, -1))
     ops = FakeOps(tmp_path)
     supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
@@ -137,6 +138,9 @@ def test_each_release_cutoff_wakes_the_orchestrator_just_after_it_passes(
     assert not ops.sent, "締切の前は便の締切で起こさない"
 
     supervisor.step(cutoff + 1, "gen-1")
+    assert not ops.sent, "担当する巡回先がなければ締切の後も起こさない"
+    monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
+    supervisor.step(cutoff + 2, "gen-1")
     slot = time.mktime((2026, 12, 9, slot_hour, 0, 0, 0, 0, -1))
     assert len(ops.sent) == 1
     expected = f"リリースの便（{supervisor_lines.clock(slot)}）の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"

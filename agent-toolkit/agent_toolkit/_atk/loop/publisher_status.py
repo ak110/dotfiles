@@ -1,0 +1,62 @@
+"""公開担当を移すか決めるための、CLIと画面に共通の案内。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import functools
+import shlex
+from collections import Counter
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING
+
+from agent_toolkit._atk import config_settings, publisher
+from agent_toolkit._atk.wi import constants
+lazy from agent_toolkit._atk import publisher_gate
+lazy from agent_toolkit._git import remote
+
+if TYPE_CHECKING:
+    from agent_toolkit._atk.serve.entry_index import IndexedEntry
+
+
+def notices(read: Callable[[], Iterable[IndexedEntry] | None]) -> list[str]:
+    try:
+        repos = config_settings.repository_settings(check_paths=False, read_only=True)
+    except OSError, ValueError:
+        return ["公開担当を確認できません。atk config repos listで登録を確認してください。"]
+    messages = []
+    states: dict[publisher.Publisher, str] = {}
+
+    @functools.cache
+    def counts() -> Counter[str] | None:
+        entries = read()
+        if entries is None:
+            return None
+        targets: dict[str, str | None] = {}
+        return Counter(
+            remote.canonical_repo(target, targets) or target
+            for row in entries
+            if row.kind == constants.WI_TYPE_AWI
+            and row.state == "inbox"
+            and row.metadata.get("merge_branch")
+            and isinstance(target := row.metadata.get("target_repo"), str)
+        )
+
+    for repo in sorted(repos):
+        try:
+            owner = publisher.get_publisher(repo)
+            if owner is None:
+                continue
+            if owner not in states:
+                states[owner] = publisher_gate.publisher_state(owner)
+        except OSError, ValueError:
+            messages.append(f"{repo}: 公開担当を確認できません。atk config repos listで登録を確認してください。")
+            continue
+        if states[owner] == "running":
+            continue
+        waiting = counts()
+        count = f"{waiting[repo]}件" if waiting is not None else "不明"
+        label = "停止" if states[owner] == "stopped" else "応答なし（稼働は不明）"
+        messages.append(
+            f"{repo}: publisher {owner} {label}、取り込み待ち {count}。"
+            f"ユーザーの指示で担当を移す場合は移転先で atk config repos set {shlex.quote(repo)} --publisher here"
+        )
+    return messages

@@ -1,5 +1,5 @@
 ---
-verified-digest: 44c6f9b2f1fb4df9ffdb24fbe340b6d924f81ec1a0f3676708ce2fa5faf57dd0
+verified-digest: d9b80d4303a2d8d41d57da672963e9c73d3aa43abbe7fab405ef65995832b330
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -11,6 +11,9 @@ description: >
 verifies:
   - agent-toolkit/agent_toolkit/_atk/lane_create.py
   - agent-toolkit/agent_toolkit/_atk/lane_claims.py
+  - agent-toolkit/agent_toolkit/_atk/lane_merge_groups.py
+  - agent-toolkit/agent_toolkit/_atk/publisher.py
+  - agent-toolkit/agent_toolkit/_atk/publisher_gate.py
   - agent-toolkit/agent_toolkit/_atk/lane_records.py
   - agent-toolkit/agent_toolkit/_atk/lane_cleanup.py
   - agent-toolkit/agent_toolkit/_atk/loop/retired_lane_metrics.py
@@ -45,7 +48,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 ```
 
 - 変数がないときは全シナリオが`skip`になる。
-  全13シナリオは計155通りで約53秒（2026年12月20日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
+  割当・統合・回収の13シナリオは計155通りで約53秒（2026年12月20日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
   ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
   ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
@@ -77,6 +80,19 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   - 作業ツリーを使うプロセスの検査（`lane_activity.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
   - 範囲は主体2つ、割当2つ、WI2件、統合先branch1つ、手順・hook・準備の出力のないレーンである。
 
+### 公開担当と組の境界
+
+`test_publisher_order`は次の3シナリオ（計15通り）を追加で列挙する。
+初回登録の主体は別々のGit複製を使い、移転と組の検査は共有記録の更新と判定をそれぞれ1手順とする。
+判定を終えた後の変更は次の判定から効くものとし、判定と統合先の更新の間に起きる通信障害やGitの競合は扱わない。
+
+- `claim`: ホスト・ユーザーが同じでOSが異なる2か所で、実際の`publisher._save`から隔離した共通のoriginへ登録する。
+  各主体の取得と候補作成から送信・再取得までを2手順に分けて`ThreadExplorer`で列挙し、先に確定した担当を読めた側は送信しない（6通り）。
+- `move`: 担当の移転、旧担当と新担当の常駐での統合直前の判定（`publisher_gate.require_publisher`）の全順列を調べる（6通り）。
+  場所と担当の照会結果を差し替え、統合先への書き込みは行わない。
+- `group`: 同じ一時ブランチを指す2件に3件目が加わる時点を、割当の照合（`lane_claims._snapshot`）の前、割当と取り込みの照合（`lane_merge_groups.require_complete`）の間、取り込みの照合後に置く（3通り）。
+  不足があれば最初の照合で止め、足りない名前も確かめる。
+
 ## 性質と害
 
 性質は、`docs/development/design-lane-allocation.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
@@ -91,6 +107,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-early`、`handover-leased` |
 | 性質6: 公開範囲（最初の統合先の先端から候補まで）に処置を終えていないWIのcommitがあれば公開前の照合を通らず、全て終えていれば通る。判定は照合のコードを使わず、commitの本文とWIの状態から求める | 最終化していないレーンの変更が公開される。正しい公開が止まる | `integrate-vs-publish`（並行する照合）、統合先が進んだ全シナリオ（終了時の照合） |
 | 性質7: 割り当てたWIのうち着手できるもの（冷却期限・回答などの待ちも採否の確定もないもの。シナリオのWIは全てこれに当たる）は、割り当てた会話が処理中にしている。どの割り当てにもないWIを、操作した会話が処理中のまま残さない（別の場所の会話が処理中にしたWIを除く）。判定は着手と返却のコードを使わず、登録とWIのファイルから求める | 別の場所から未割当に見えて同じWIを二重に処理する。担当のいないWIが処理中のまま残り、次の割り当てに出ない | `start-vs-elsewhere`、`discard-vs-create` |
+| 性質8: 初回登録の両者の返却値と共有先の担当が一致する | 公開を2か所で始める | `claim` |
+| 性質9: 統合の判定時に担当の場所だけが進む | 移転後も旧担当が統合するか、新担当が止まる | `move` |
+| 性質10: その時点の組がそろう時だけ割当と取り込みの照合を通る | 未割当のWIの変更が混入する | `group` |
 | 停止: どの順序でも、すべての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | すべて |
 
 性質の文面の独立した確認は、この検査を作った担当と別の実行レビュー担当が行った（2026年12月7日、round 1）。
@@ -224,6 +243,12 @@ Linuxで11シナリオ（52秒）が通った。
 - `discard-keeps-started`: `lane_claims.release`を、何も戻さない版へ差し替える。
   期待する失敗は、`discard-vs-create`で性質7が破れる（回収した割り当てのWIが処理中のまま残る）ことである。
   `discard-vs-create`だけを実行する（約5秒、2026年12月20日、Linux）。
+
+- `claim-local`: 初回登録後に共有先を無視し自分の場所を返すと、`claim`で性質8が破れる。
+- `stale-publisher`: 移転後も旧担当を返すと、`move`で性質9が破れる。
+- `partial-group`: 不足を常に空とすると、`group`で性質10が破れる。
+
+2026年12月20日、Linuxの隔離試行で新しい3シナリオの15通りに違反がなく、対応する3つの変異を検出した。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。

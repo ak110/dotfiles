@@ -1,0 +1,91 @@
+import json
+import pathlib
+
+import pytest
+
+from agent_toolkit._atk import lane_records
+from agent_toolkit._atk.wi import entries, frontmatter, merge_verification
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.process_flow_support import _add_awi, _create_lane, _Flow, _generate
+from agent_toolkit._testing.process_flow_support import _flow as _flow
+
+pytestmark = [
+    pytest.mark.usefixtures("own_process_tree"),
+    pytest.mark.cpu_limit(4.0, reason="実Gitで3件を割り当て、送信・CI待ち・再開・一括返却までを試す。"),
+]
+
+
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool) -> None:
+    wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
+    selection, _ = _generate(flow, dict.fromkeys(wis, "lane-01"))
+    record = _create_lane(flow, selection, "lane-01")
+    tree = pathlib.Path(record["worktree"])
+    bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
+    git = lane_records.git
+    sent = []
+
+    def local(repo: pathlib.Path, *argv: str) -> str:
+        if argv[0] == "push":
+            sent.append(argv)
+        return git(repo, *(str(bare) if value == "origin" else value for value in argv))
+
+    monkeypatch.setattr(lane_records, "git", local)
+    for wi in wis[:2] if incomplete else wis:
+        (tree / flow.titles[wi]).write_text(wi, encoding="utf-8")
+        git_repository.commit_all(tree, f"feat: example\n\nWI: {wi}")
+    head = git(tree, "rev-parse", "HEAD")
+    report = flow.tmp / "result"
+    report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
+    source = flow.tmp / "ready.json"
+    ready_report = {
+        "phase": "integration_ready",
+        "lane_id": record["lane"],
+        "head": head,
+        "merge": True,
+        "wis": wis[:2] if incomplete else wis,
+        "summary": "公開担当へ引き渡し。未完: " + (wis[-1] if incomplete else "なし"),
+        "review": {"verdict": "pass", "head": head, "record": str(report)},
+        "verification": {"commands": [], "passed": True, "record": str(report)},
+    }
+    source.write_text(json.dumps(ready_report), encoding="utf-8")
+    response = flow.ok("lane", "report", "--record", record["record_path"], "--file", str(source))
+    saved = json.loads(pathlib.Path(json.loads(response)["report"]).read_text(encoding="utf-8"))
+    assert all(saved[key] == value for key, value in ready_report.items())
+    args = ["lane", "handoff", "--record", record["record_path"], "--reviewed-head", head, "--result", str(report)]
+    if incomplete:
+        args.extend(["--unfinished", wis[-1]])
+    ready = False
+
+    def ci(text: str, *, head: str) -> merge_verification.Verification:
+        if not ready:
+            raise ValueError("CI待ち")
+        return merge_verification.Verification(f"CI成功: {head}")
+
+    monkeypatch.setattr(merge_verification, "check", ci)
+    before = git(flow.notes, "rev-parse", "HEAD")
+    if not incomplete:
+        rejected, _, diagnostic = flow.atk(*args, "--unfinished", wis[-1])
+        assert rejected == 2 and "未完分" in diagnostic and not sent
+    code, out, err = flow.atk(*args)
+    assert code == 2 and "CI待ち" in err, (out, err)
+    assert git(flow.notes, "rev-parse", "HEAD") == before
+    ready = True
+    code, out, err = flow.atk(*args)
+    assert code == 0, err
+    payload = json.loads(out)
+    assert "失敗:" not in err
+    assert git(bare, "rev-parse", payload["merge_branch"]) == head
+    assert git(flow.notes, "rev-parse", "HEAD^") == before
+    flow.assert_notes_synced()
+    for wi in wis:
+        data, body = frontmatter.parse_frontmatter(entries.entry_path(flow.notes, wi).read_text(encoding="utf-8")) or ({}, "")
+        assert data["state"] == "inbox"
+        if incomplete and wi == wis[-1]:
+            assert flow.titles[wi] not in git(bare, "ls-tree", "--name-only", head).splitlines()
+            assert "merge_branch" not in data
+        else:
+            assert data["merge_branch"] == payload["merge_branch"] and head in body
+    assert flow.atk(*args)[0] == 0
+    assert len(sent) == 1
+    assert json.loads(flow.ok("lane", "delete", "--record", record["record_path"]))["removed"] == ["lane-01"]

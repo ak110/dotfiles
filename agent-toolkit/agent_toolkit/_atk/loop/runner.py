@@ -31,13 +31,14 @@ from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, lane_report, outcome
+from agent_toolkit._atk import codex_connection, lane_records, lane_report, outcome, publisher
 from agent_toolkit._atk.loop import (
     children,
     lane_report_owners,
     launches,
     leases,
     orchestrator_identity,
+    publication_scope,
     sessions,
     supervisor_records,
 )
@@ -71,6 +72,21 @@ _CHECK_SECONDS = 30.0
 """契機が無い時にオーケストレーターの状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
 _WAIT_NOTICE_SECONDS = 20.0
+
+
+def _claim_publishers() -> None:
+    """起動時と巡回先の追加後に、未設定の公開担当だけを登録する。  pyfltr: allow-comment"""
+    try:
+        targets = publication_scope.repositories()
+    except (OSError, ValueError, RuntimeError) as error:
+        _report_failure(f"巡回先を読めないため、公開担当の登録を次の巡回で再試行する: {error}")
+        return
+    for repo in targets:
+        try:
+            if publisher.get_publisher(repo) is None:
+                publisher.claim_publisher(repo)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            _report_failure(f"{repo}の公開担当を登録できないため、次の巡回で再試行する: {error}")
 
 
 def _report_failure(detail: str) -> None:
@@ -658,6 +674,7 @@ class _Loop:
                 if last_leases is None or now - last_leases >= leases.INTERVAL_SECONDS:
                     last_leases = now
                     self._reconcile_leases()
+                    _claim_publishers()
                 woke = self._poll_waiters()
                 if woke or self._requested() or now - last_check >= _CHECK_SECONDS:
                     last_check = now

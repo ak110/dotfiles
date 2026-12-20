@@ -13,7 +13,7 @@ import pytest
 import review_eval
 from _review_eval_test_helpers import _OWNED_PIDS, _case_repository, _cleanup_argv, _git, _results
 from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがfixtureとして収集する。
-from agent_toolkit._atk import lane_activity, review_material_history, review_table, run_script, trial_worktree
+from agent_toolkit._atk import review_material_history, review_table, run_script, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import trial_registry
 
@@ -187,21 +187,21 @@ def test_registered_history_returns_same_git_trees_as_review_prepare(tmp_path, c
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXのシェル本文の判定を使う")
-def test_cleanup_retains_trial_while_owned_concurrent_shell_is_undetermined(tmp_path, monkeypatch, capsys) -> None:
+def test_cleanup_retains_trial_while_concurrent_shell_names_trial(tmp_path, monkeypatch, capsys) -> None:
     if sys.platform == "win32":
         pytest.skip("POSIXのシェル本文の判定を使う")
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", "small-recheck-ledger"]) == 0
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
     body = f'fixture={tmp_path / ("x" * 5410)}\nsleep 600\ncat "$TARGET"'
-    with subprocess.Popen(["bash", "-ec", body], start_new_session=True) as concurrent:
+    with subprocess.Popen(["bash", "-ec", body, str(worktree)], start_new_session=True) as concurrent:
         try:
             monkeypatch.setenv(_OWNED_PIDS, str(concurrent.pid))
             held = subprocess.run(_cleanup_argv(prepared), check=False, capture_output=True, text=True, encoding="utf-8")
         finally:
             os.killpg(concurrent.pid, signal.SIGKILL)
     assert held.returncode != 0
-    assert f"pid={concurrent.pid}、{lane_activity.Uncertainty.SHELL.value}" in held.stdout + held.stderr
+    assert f"資源を参照中: pid={concurrent.pid}" in held.stdout + held.stderr
     common = pathlib.Path(_git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     record = trial_registry.record_file(trial_paths.state_root(), prepared["cleanup"][3])
     assert worktree.is_dir()

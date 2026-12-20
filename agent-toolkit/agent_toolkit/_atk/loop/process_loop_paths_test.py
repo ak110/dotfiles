@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import cli, intake_status, orchestrator_identity, runner, supervisor_records
+from agent_toolkit._atk.loop import cli, intake_status, orchestrator_identity, publication_scope, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import delegated_session, service_load
 from agent_toolkit._common import private_notes as _private_notes
@@ -348,6 +348,7 @@ def test_a_passed_release_cutoff_wakes_the_orchestrator(
     スーパーバイザーがオーケストレーターを起こす。
     """
     agents.entries.clear()
+    monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
     monkeypatch.setattr(sv.process_loop_release, "release_cutoff", lambda now: (now, now + 3600))
     agents.turns.append(lambda session_id: _atk(["wi", "process-loop", "stop"], capsys))
 

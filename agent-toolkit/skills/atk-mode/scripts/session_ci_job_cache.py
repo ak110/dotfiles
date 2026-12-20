@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,8 +10,9 @@ from agent_toolkit._common import state_paths
 
 # 保存の形式か保存する内容を決める処理を変える時に上げ、前の版の保存を使わずに取り直す。  # pyfltr: allow-comment
 # session_ci_failure_evidenceの`_artifact_prefix`の対応を変える時も上げる。  # pyfltr: allow-comment
-_VERSION = 3
+_VERSION = 4
 _MAX_BYTES = 1024 * 1024
+_NAME = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{1,512}")
 
 
 def _identifier(value: Any) -> bool:
@@ -59,6 +61,13 @@ def _valid(result: Any) -> bool:
     )
 
 
+def _bounded_names(result: dict[str, Any]) -> bool:
+    for job in result["jobs"]:
+        if not _NAME.fullmatch(job["job"]) or not all(map(_NAME.fullmatch, job["steps"])):
+            return False
+    return all(map(_NAME.fullmatch, result["aggregation_jobs"]))
+
+
 @dataclass
 class JobCache:
     attempts: int
@@ -89,7 +98,7 @@ class JobCache:
         return None
 
     def save(self, url: str, commit: str, result: dict[str, Any]) -> None:
-        if not _valid(result):
+        if not _valid(result) or not _bounded_names(result):
             return
         try:
             path = self._path(url, commit)

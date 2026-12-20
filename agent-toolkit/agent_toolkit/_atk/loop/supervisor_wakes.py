@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Container
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import intake_status, periodic
+from agent_toolkit._atk.loop import intake_status, periodic, publication_scope
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
@@ -191,6 +191,8 @@ class Wakes(Inbox):
         cutoff_due = st.last_wake_at < cutoff <= now and not any(
             attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values()
         )
+        if cutoff_due:
+            cutoff_due = publication_scope.release_due_here()
         if cutoff_due:
             lines.append(
                 f"- リリースの便（{clock(slot)}）の締切（{clock(cutoff)}）を過ぎた。"
