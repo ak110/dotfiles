@@ -272,24 +272,29 @@ def main(argv: list[str] | None = None) -> int:
         if not repo.is_absolute():
             raise ValueError(Check.MISTAKE.explain("--worktreeは絶対パスで指定する"))
         repo = pathlib.Path(_git(repo, "rev-parse", "--show-toplevel").stdout.strip())
+        if args.command in ("candidate", "prepare"):
+            _require_publisher(repo)
+        if args.command == "candidate" and args.cutoff.tzinfo is None:
+            raise ValueError(Check.MISTAKE.explain("--cutoffは時差付きで指定する"))
         if args.command == "candidate" and args.receipt:
+            if args.require_wi:
+                raise ValueError("定時便では緊急便の条件を指定できない")
             base = args.receipt.parent
             stamp = str(int(args.cutoff.timestamp()))
             rows = json.loads((base.parent / "scheduled-releases.json").read_text(encoding="utf-8"))
             slot = rows.get(stamp, {})
-            if not slot.get("session") or base.name != f"release-{stamp}-{slot.get('attempt')}":
+            if base.name != f"release-{stamp}-{slot.get('attempt')}":
+                raise ValueError("定時便の試行が交代した。公開せず終了する")
+            if not slot.get("session"):
                 raise ValueError("この試行には定時便の担当が確定していない")
-        if args.command in ("candidate", "prepare"):
-            _require_publisher(repo)
+            if evidence := slot.get("evidence"):
+                print(json.dumps(evidence, ensure_ascii=False, indent=2))
+                return 0
         _git(repo, "fetch", "--quiet", "origin", "develop", "master")
         if args.command == "candidate":
-            if args.cutoff.tzinfo is None:
-                raise ValueError(Check.MISTAKE.explain("--cutoffは時差付きで指定する"))
             _require_free_release(repo)
             result = select_candidate(repo, args.cutoff, successful_develop_runs(), tuple(args.require_wi))
             if args.receipt:
-                if args.require_wi:
-                    raise ValueError("定時便では緊急便の条件を指定できない")
                 with args.receipt.open("x", encoding="utf-8") as stream:
                     json.dump({**result, "exit": 0 if result["candidate"] else 1}, stream, ensure_ascii=False)
         elif args.command == "release-assets":

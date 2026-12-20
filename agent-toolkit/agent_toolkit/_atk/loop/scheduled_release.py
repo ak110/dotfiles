@@ -153,7 +153,7 @@ def _advance_one(
     guide = repo / ".claude/skills/release-dotfiles/scheduled.md"
     task = f"定時便。開始時に{guide}に従う。締切 {row['cutoff']}。記録先 {base}"
     if source := row.get("source"):
-        task += f"。工程1の確定済みの根拠 {source} を引き継ぐ。候補を取り直さず、この試行に結果を記録する"
+        task += f"。工程1の確定済みの根拠 {source} を引き継ぐ。今回もcandidate --receiptで試行を確認する"
     if previous := row.get("previous"):
         task += f"。前回の記録先 {previous}。{row['resume']}。前回の引き継ぎと公開状態を照合し、済んだ工程を繰り返さない"
     row.setdefault("since", now)

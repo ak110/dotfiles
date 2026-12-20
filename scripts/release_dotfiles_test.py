@@ -747,7 +747,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
 
 @pytest.mark.parametrize("outcome", ["released", "regression"])
 @pytest.mark.parametrize("broken", ["{", "{}", '{"outcome":"released","candidate":"abababababababababababababababababababab"}'])
-def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, broken):
+def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, broken, repo, capsys):
     from unittest.mock import Mock
 
     from agent_toolkit._atk.loop import scheduled_release as schedule
@@ -762,7 +762,13 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     monkeypatch.setattr(schedule.children, "atk", lambda *a, **kw: subprocess.CompletedProcess([], 0, '{"sessions":[]}', ""))
     monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
     ops = Mock()
-    ops.start.side_effect = [supervisor_records.Launch("started", "first"), supervisor_records.Launch("started", "second")]
+    state = "pending" if outcome == "released" else "unknown"
+    ops.start.side_effect = [
+        supervisor_records.Launch("started", "first"),
+        supervisor_records.Launch(state),
+        supervisor_records.Launch(state),
+        supervisor_records.Launch("started", "second"),
+    ]
     ops.info.return_value = supervisor_records.SessionInfo("completed")
     now = 1797779137
 
@@ -782,18 +788,28 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     tick(61)
     assert "未処理" in schedule.history(tmp_path)[0] and "工程8" in schedule.history(tmp_path)[0]
     tick(122)
+    stale = tmp_path / ops.start.call_args.args[0]
+    tick(723)
+    tick(784)
     task = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
     assert str(receipt) in task and "工程8" in task
     second = tmp_path / ops.start.call_args.args[0]
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
+    cmd = ["candidate", "--cutoff", cutoff, "--receipt"]
+    assert release_dotfiles.main([*cmd, str(stale / "candidate.json")]) == 2
+    capsys.readouterr()
+    assert release_dotfiles.main([*cmd, str(second / "candidate.json")]) == 0
+    assert json.loads(capsys.readouterr().out) == json.loads(receipt.read_text(encoding="utf-8"))
     result = {"outcome": outcome, "candidate": "abababababababababababababababababababab"}
     if outcome == "released":
         result["head"] = "published"
     else:
         result.update(wi="issue", cause="cause", unfixed="未修正")
     (second / "result.json").write_text(json.dumps(result), encoding="utf-8")
-    tick(183)
-    tick(244)
-    assert ops.start.call_count == 2 and not (second / "candidate.json").exists()
+    tick(845)
+    tick(906)
+    assert ops.start.call_count == 4 and not (second / "candidate.json").exists()
     text = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
     assert "abababababababababababababababababababab" in text and "ci-link" in text and "未処理" not in text
     supervisor_audit.Audits._audit_arguments(Mock(directory=tmp_path))  # noqa: SLF001
