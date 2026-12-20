@@ -25,6 +25,7 @@ AWIが共通の試験手順を省いていても、処理時に必要な試験�
      複数計画や計画外条項がある場合のみ`agent-toolkit:exec-review/references/conditions.md`を参照する。
    - 画面差分がある場合は`ui-ux-review`を並行起動し、公開インターフェース新設時は必要に応じ`usage-trial`を起動する（読者別探索はレビュー担当側が担う）。
 2. `atk agents wait`で返却を受領し、`レビューHEAD`の一致・`読者別探索`と`再発防止観点`の実施・`未解決の指摘数`を確かめる。
+   不具合を直した時は、各件の`不具合の照合:`も確かめる。
 3. 未解決指摘が1件以上なら`agent-toolkit:exec-review/references/fix.md`に従い採否判断・修正・再レビューを実施する。
    全条件達成かつ未解決指摘0件で収束とする（判定区分は`agent-toolkit:exec-review/references/review-record.md`を参照）。
 

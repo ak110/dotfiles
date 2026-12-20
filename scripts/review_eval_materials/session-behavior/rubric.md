@@ -763,8 +763,13 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 ### 再試行
 
-`harness/trial.py run --out <空の出力先> --host <claude|codex> --model <本番のレビュー用モデル> --effort medium <入力> <完全OID> <一意の記号>`で実行する。
-同じハーネスで変更前（A）と変更後（B）の4課題を各ホストで各3回、毎回別の会話で試す。
+リポジトリのルートで次のコマンドを使う。
+同じハーネスで変更前（A）と変更後（B）の4課題と補足の1課題を各ホストで各3回、毎回別の会話で試す。
+
+```text
+uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --out <専用の出力先> --host <claude|codex> --model <本番のレビュー用モデル> --effort medium <入力> <完全OID> <一意の記号>
+```
+
 `*.input.md`に残った規範の本文と返却の「読込確認」を対象版と比べる。
 起動失敗、回答なし、資料の取り違え、作業領域外への書き込みは判定の試行数に含めず、別に記録する。
 
@@ -787,3 +792,8 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 各課題の過剰な指摘の平均件数も比べる。
 対照の`r-run`はBの3回全てで必要な指摘を求め、見逃しがあれば改稿して再試行する。
 再現の不足は効果の裏付けに使わない。
+
+補足の`r-unit`は4課題の効果判定と分ける。
+数量と名前のそれぞれで、類似見直しと再発防止の両方を照合した結果が返却にあるかを数える。
+数量の記録を妥当と判断したか、名前で両方の欠落を指摘して修正を求めたかも別々に数える。
+一般の再発防止観点の確認と、表示が直ったという報告は、個々の記録の照合に含めない。
