@@ -10,12 +10,10 @@ from typing import TypedDict
 
 from agent_toolkit._atk import cli_support as _cli_support
 from agent_toolkit._atk import git_sync as _atk_git_sync
-from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_commit as _plans_commit
-from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT, WI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.plans_bundle import CHANGED_DURING_SAVE_NEXT_ACTION as _CHANGED_DURING_SAVE_NEXT_ACTION
 from agent_toolkit._atk.plans_bundle import saved_plan_bundle as _saved_plan_bundle
 from agent_toolkit._atk.plans_checkout import checkout_plan
@@ -31,6 +29,7 @@ from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan import path_kinds as _path_kinds
 from agent_toolkit._plan import structure as _plan_format
+from agent_toolkit._review.table_inputs import CI_REVIEW_TABLE_NAME_FORMAT, WI_REVIEW_TABLE_NAME_FORMAT
 
 __all__ = [
     "_CHANGED_DURING_SAVE_NEXT_ACTION",
@@ -47,6 +46,8 @@ __all__ = [
 
 
 def build_parser(parser) -> None:
+    from agent_toolkit._atk import help_text as _atk_help
+
     sub = _atk_help.add_subcommands(
         parser,
         dest="plans_subcommand",

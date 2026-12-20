@@ -1,6 +1,7 @@
 # ruff: noqa: E501
 
 from agent_toolkit._common import skill_modes
+from agent_toolkit._review import table_inputs
 from agent_toolkit._review.review_table_format import (
     ACCEPTANCE_RESULT_LABEL,
     CAUSE_AXES_LABEL,
@@ -9,14 +10,11 @@ from agent_toolkit._review.review_table_format import (
     METHOD_REVIEW_LABELS,
     NO_RESPONSE_REASON_LABELS,
 )
-from agent_toolkit._review.table_inputs import CI_REVIEW_TABLE_NAME_FORMAT
 
 
 def _labels(labels: tuple[str, ...]) -> str:
     return "・".join(f"`{label}`" for label in labels)
 
-
-WI_REVIEW_TABLE_NAME_FORMAT = "wi-<処理開始時点の短縮OID>-<先頭WIのstem>.exec-review.tsv"
 
 WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk lane handoff": {
@@ -398,9 +396,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk review-table init": {
         "summary": "空のレビュー指摘管理表を作成する",
         "description": "空のレビュー指摘管理表を作成する。\n\n目的: 行を持たない空の実行レビュー指摘管理表を作成し、作成したパスを標準出力へ書く。レビューの指摘と対応を同じ表へ記録し始められるようにする。\n利用場面: 実行レビューを開始する前に、処理対象WI一覧と同じstemの表、一覧のないWIの直接実装の表、または原因commitに対応する計画がない処理のCI対応レビュー指摘管理表を用意するとき。\n対象と出力: 指定したパスへTSVファイルを作成する。同じパスに表が既にある場合は、何も変更せずに失敗する。\n前提: pathは一覧と同じディレクトリにある`<stem>.exec-review.tsv`。処理対象WI一覧がない場合は、一覧の作業先直下にある`"
-        + WI_REVIEW_TABLE_NAME_FORMAT
+        + table_inputs.WI_REVIEW_TABLE_NAME_FORMAT
         + "`か`"
-        + CI_REVIEW_TABLE_NAME_FORMAT
+        + table_inputs.CI_REVIEW_TABLE_NAME_FORMAT
         + "`で指定する。\n復元・後始末: 誤って作成した表は、そのファイルを削除して取り除く。",
         "epilog": "実行例:\n\n  atk review-table init <レビュー指摘管理表の絶対パス>",
     },
