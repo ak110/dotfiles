@@ -34,7 +34,7 @@ description: >
 ### 作業完了報告のフォーマット
 
 `## 作業完了報告`の下に依頼への結論を冒頭1〜2文で置き、該当するH3欄（`### 成果`・`### 検証結果`・`### 判断・外部待ち`・`### 自ら確定した判断`・`### 投入したWI`・`### 振り返り候補`）だけを並べる。
-見本は`agent-toolkit:report-to-user/references/report-formats.md`を参照する。
+各欄の書き方に迷った時は`agent-toolkit:report-to-user/references/report-formats.md`の見本を参照する。
 `### 投入したWI`は報告直前に`atk wi show --summary-only --skip-pull`で実在と表題を確かめる。
 
 #### 振り返り候補
@@ -43,14 +43,14 @@ description: >
 
 ### 検証結果と実行記録
 
-検証済み・未検証・判定不能を区別し、実際の`run_id`・終了コード・CI runや手動観測の所在を対応付けて記す（詳細は`agent-toolkit:report-to-user/references/evidence-and-uwi.md`「検証結果と実行記録」）。
+`agent-toolkit:verify-changes`の判定（検証済み・未検証・判定不能）に、実際の`run_id`・終了コードと、保存出力・CI runのURLや手動観測の所在を対応付ける。
+公開先や`private-notes`添付には秘匿値や個人専用パスを含めない。
 
 ### 進捗報告
 
 #### 進捗点検
 
-途中経過の報告と30分点検通知（`source="progress-self-check"`）を受けた時の見直しは`agent-toolkit:report-to-user/references/progress.md`（「進捗報告」「進捗点検」）に従う。
-改善点ステータスの`予定 <区分> <再開条件>`（`判断待ち`・`認可待ち`・`入力待ち`・`書込競合`）と`不要 <区分> <理由>`（`処置済み`または`agent-basics:bugfix/references/prevention-and-ci.md`の区分と作り込み側・見逃し側・費用比較結論）を明確に書き分ける。
+途中経過や改善点の処置状況を報告する時と、30分点検通知（`source="progress-self-check"`）を受けた時は、`agent-toolkit:report-to-user/references/progress.md`で該当する書式と点検手順を確認する。
 
 ## 注意点
 
