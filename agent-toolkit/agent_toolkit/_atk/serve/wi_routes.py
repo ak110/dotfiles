@@ -318,7 +318,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
     @app.get("/api/events")
     async def events() -> quart.Response:
         current_state: serve_state.ServeState = quart.current_app.config["SERVE_STATE"]
-        return quart.Response(current_state.events(heartbeat=_runtime.SSE_HEARTBEAT_SEC), content_type="text/event-stream")
+        return _shell_routes.event_stream(current_state.events(heartbeat=_runtime.SSE_HEARTBEAT_SEC))
 
 
 async def _transition_request(runtime: _runtime.ServeRuntime, action: str, allowed: set[str]) -> quart.Response:
