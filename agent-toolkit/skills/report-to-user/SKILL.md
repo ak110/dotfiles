@@ -19,12 +19,15 @@ description: >
 成果物を確定して作業を終えるメインは、該当する手順を順に確認する（単発の質問回答や途中報告では不要）。
 
 1. **常時稼働サーバーへの反映と資源回収**: 常駐サーバーがある対象は`agent-toolkit:report-to-user/references/evidence-and-uwi.md`「常時稼働サーバーへの反映」を確認する。
-   起動した一時領域・worktree・プロセスは回収し、共有中の`process-wi`レーン等は保護する。
+   `agent-toolkit:run-commands/SKILL.md`「プロセス終了の安全規定」で残存資源も判定し、使用中の資源を保護して不要な一時領域・worktree・プロセスを回収する。
 2. **継続方針の保存と合意範囲の公開**: 確定した継続方針を規範またはAWIへ残し、公開認可がある変更は`agent-toolkit:publish-changes`で公開・CI確認まで終える。
 3. **完了報告前の次の一手と改善点の回収**: 認可内で今すぐ片付く次の一手や小改善は報告前に実施・検証し、先送り条件に当たるものだけをAWI/UWIへ登録する。
    `process-wi`・`process-loop`中の発見は`atk run-script improvement-intake`で受付IDと処置結果を対応付け、途中報告の`予定`は`済 <WI名>`または`不要`へ確定させる。
 4. **報告の作成と送達**:
-   - 協調モード: 「作業完了報告のフォーマット」で本文を組み、Claude Codeで後続終了処理（`atk agents-exit-session --after-completion`）を呼ぶ場合は`send_to_user`（`kind: "completion"`）で送達後に終了する。
+   - 協調モード: 「作業完了報告のフォーマット」で本文を組む。
+     Claude Codeで`add-awi-by-user`・`implement`・`process-user-comments`を終えてユーザー待ちがなければ、`send_to_user`（`kind: "completion"`）で送る。
+     `ok: true`を確認し、同じターンの最後に別のツール呼び出しで`atk agents-exit-session --after-completion`を実行する。
+     未処理の是正で止まったら対処後に終了だけやり直し、送達済みの本文は再掲しない。
      最終テキスト応答で終える場合だけ末尾に`以上で、このセッションの作業は全て終わった。`を添える。
    - 自律モード: `agent-toolkit:report-to-user/references/evidence-and-uwi.md`に従い1実行1件の報告用UWIを保存してファイル名を返す。
 

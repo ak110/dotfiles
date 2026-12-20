@@ -1,5 +1,5 @@
 ---
-verified-digest: 08c650053428d557b04237150c8fcb7380c2cfc7452e48aa06eea34fb0fb98ea
+verified-digest: 61f3d38a05f07de3b8d9b1788cac33db9452dbe3e9b7be4d85d2136cb3c92628
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -14,6 +14,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/background_sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py
+  - agent-toolkit/agent_toolkit/_atk/wi/archive.py
   - agent-toolkit/agent_toolkit/_atk/wi/archive_writer.py
   - agent-toolkit/agent_toolkit/_atk/wi/archive_writer_test.py
   - agent-toolkit/agent_toolkit/_atk/wi/restore.py

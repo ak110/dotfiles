@@ -28,6 +28,10 @@
 
 状態領域`process-loop/publications/`配下の`pending.md`を`引き継ぎ記録先`として渡し、主作業ツリーを`cwd`にして1件ずつ直列に起動する（完了検収後に`completed.md`へ改名する）。
 
+`延期adopt`には、統合報告の`outcome.deferred`をJSON配列のまま渡す（例: `[{"awi":"<WIファイル名>","commit":"<実装の完全OID>"}]`）。
+先に済ませる公開工程がある場合は`引き継ぎ記録先`に順序と対象を記す。
+`回収するレーン`は送信後に回収してよい所有登録の絶対パスで渡す。
+
 ## 起動
 
 `agents_server`の`start`で`subagent_md_path`に`publication`を指定して起動する。
@@ -44,6 +48,8 @@
 CI成功後の反映中断時も同証拠・`ベースbranchのHEAD`・`CIで検証したcommit`・`CIの結果: CI成功`を残し、dotfilesでは`docs/development/operations-services.md`のホスト別確認結果も`実行した公開工程`へ含める。
 
 成功時は次の固有形式のみを返す。
+`延期adopt`のうち観測だけが残る項目は`実行した公開工程`に`- 反映後の観測だけが残るAWI: {"対象":"<登録名>","AWI":["<AWIファイル名>"]}`を独立した1行で添える（系統ありは`<登録名>@<系統>`）。
+未反映の操作や再実装が残る項目は除く。
 
 ```text
 公開完了

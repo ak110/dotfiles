@@ -311,6 +311,7 @@ def issue_digest(issue: str) -> str:
     return hashlib.sha256(issue_key(issue).encode()).hexdigest()[:ISSUE_DIGEST_LENGTH]
 
 
+# 採否の標準ラベルを定義文書と同じ順でヘルプに示す。  pyfltr: allow-comment
 RELATED_ROW_LABEL = "同一論点の前回行:"
 DECISION_LABELS = (
     "採否:",
@@ -331,15 +332,22 @@ def _single_value(body: str, label: str) -> str | None:
 
 
 def require_decision(row_id: int, body: str) -> str:
-    if not body.strip():
-        raise _ActionableError(f"{_row_position(row_id)}の採否本文が空である", next_action="採否（採用・不採用・移管）を記す")
     disposition = _single_value(body, "採否:")
-    if disposition in DISPOSITION_VALUES:
-        return disposition
-    for cand in DISPOSITION_VALUES:
-        if cand in body:
-            return cand
-    return "採用"
+    if disposition not in DISPOSITION_VALUES:
+        raise _ActionableError(
+            f"{_row_position(row_id)}の採否を一意に読み取れない",
+            next_action=f"採否: で始まる行を1つ置き、値は{'・'.join(DISPOSITION_VALUES)}から選ぶ。理由は別の行に書く",
+        )
+    return disposition
+
+
+def response_labels(row: list[str], disposition: str) -> tuple[str, ...]:
+    if disposition != "採用":
+        return NO_RESPONSE_REASON_LABELS
+    labels = RESPONSE_LABELS if requires_acceptance_result(row) else LEGACY_RESPONSE_LABELS
+    if requires_acceptance_result(row) and classification(issue_content(row)) == REREGISTERED_CLASSIFICATION:
+        labels = (*labels, CAUSE_AXES_LABEL)
+    return labels
 
 
 def response_disposition(row: list[str]) -> str | None:

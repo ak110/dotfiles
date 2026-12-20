@@ -5,6 +5,7 @@ from agent_toolkit._review.review_table_format import (
     ACCEPTANCE_RESULT_LABEL,
     CAUSE_AXES_LABEL,
     DECISION_LABELS,
+    DISPOSITION_VALUES,
     LEGACY_RESPONSE_LABELS,
     METHOD_REVIEW_LABELS,
     NO_RESPONSE_REASON_LABELS,
@@ -421,25 +422,26 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "次は--round=2で受け付ける例（round 1では区分の行を省ける）。\n"
         '  [{"location":"対象の位置","issue":"指摘本文\\n類似見直し完了件数: 2\\n検収: 対象の入力で期待結果を確認する\\n区分: 新しい変更","level":"仕様"}]\n'
         "単数形の3オプションと配列入力は併用できない。"
-        "指摘本文は空にできない。実行レビューでは例のラベルを使い、前回から残る指摘は"
-        "`atk review-table recheck`で元の行と結び付ける。"
-        "書き方は`agent-toolkit:exec-review-reviewer/SKILL.md`を参照する。"
+        "新しい指摘には問題と`類似見直し完了件数:`、`検収:`を書く。2回目からは`区分:`も書く。"
+        "前回から残存する指摘はaddで重ねず、`atk review-table recheck`で登録する。"
+        "区分の意味は`agent-toolkit:exec-review-reviewer/SKILL.md`「主な手順」を参照する。"
+        "不正な入力は表を変更せず終了する。"
         "\n復元・後始末: 追加した行の応答は`atk review-table respond`で更新する。",
         "epilog": "実行例:\n\n  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<対象箇所の絶対パス> --issue-file=<指摘原稿の絶対パス>",
     },
     "atk review-table respond": {
         "summary": "レビューイーの応答を更新する",
         "description": "レビューイーの応答を更新する。\n\n目的: `show`が出力した`row-id`で応答対象を一意に指定し、レビューイーの対応内容または対応不要理由を記録する。レビュー担当と委譲元が、各指摘への対応を確かめてから統合へ進めるようにする。\n利用場面: 指摘への採否を確定し、`show`で確認した短い`row-id`を使って対応内容か対応不要理由を記録するとき。\n対象と出力: 指定した表をロックして該当する行を更新する。保存済みの表から読み直した対応内容と対応不要理由のうち更新した方が、送信した本文（引き継いだ`再確認:`の行を含む）と一致するかを確かめる。有効な判定（`show --format=summary`が数える`atk review-table recheck`の判定）がある行は応答を変更できず、記録済みと同じ本文の場合だけ表を変更せず終了0とし、それ以外は表を変更せず非0で終了する。有効な判定でない`再確認:`の行は、記録する本文の末尾へ引き継ぐ。不一致では非0で終了し、差異の特定に必要な内容を標準エラーへ書く。特定できる行がない場合と複数ある場合は失敗する。\n前提: 応答対象は`show`が出力した`row-id`で指定する。従来の`round`、`track`、`location`、`issue`による部分複合キー指定も互換の指定方法として利用できる。"
-        "実行レビューの標準の書き方は次のとおり。"
-        f"修正前に`--row-id`と`--decision-file`で採否（{_labels(DECISION_LABELS)}）を記録する。"
-        f"同じ論点が続く指摘を採用するときは{_labels(METHOD_REVIEW_LABELS)}で方式を比べる。"
-        "応答は`--response-file`と`--no-response-reason-file`の一方に書く。"
-        f"対応内容には{_labels(LEGACY_RESPONSE_LABELS)}と`{ACCEPTANCE_RESULT_LABEL}`、前回から残る指摘には`{CAUSE_AXES_LABEL}`も記す。"
-        f"対応不要の理由には{_labels(NO_RESPONSE_REASON_LABELS)}を、移管する場合は`移管先:`にWIファイル名を記す。"
-        "各ラベルの定義は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」を参照する。"
-        "\nCLIは採否が記録されている場合に応答との一致を確かめる。ラベルの内容と類似見直しの記録はレビュー担当が確かめる。"
-        "\n復元・後始末: 判定前の応答は上書きできる。採否も訂正するときは`--decision-file`と応答を同時に指定する。"
-        "判定後の修正は次の再レビューで差分を確かめる。",
+        "修正前に採否を記録するには`--row-id`と`--decision-file`を指定する。"
+        f"採否本文に`採否:`で始まる行を1つだけ置く。値は{_labels(DISPOSITION_VALUES)}のいずれかだけとし、理由は別の行に書く。"
+        "採否の記録がなくても応答できる。記録済みなら採否と応答を一致させる。"
+        "採用は`--response-file`、不採用・移管は`--no-response-reason-file`を使い、移管時だけ`移管先: <WIファイル名>`を1行添える。"
+        "判定前に記録済みの採否と応答を訂正するときは、`--decision-file`と訂正後の応答を同時に指定する。"
+        "\n標準ラベル（採否の値以外は内容に応じて使う）: "
+        f"採否は{_labels(DECISION_LABELS)}、方式の見直しは{_labels(METHOD_REVIEW_LABELS)}、"
+        f"対応内容は{_labels((*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL, CAUSE_AXES_LABEL))}、"
+        f"対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
+        "詳細は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
         "epilog": "実行例:\n\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"
@@ -457,7 +459,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "summaryはcurrent_round（同じtrackの指摘の行と有効な判定の最大のround。記録がなければ0）と"
         "next_round（その次のラウンド番号）を持つ1件のJSON。--round指定時は"
         "round・track・total_count・unanswered_count・answered_countも返す。"
-        "指定したラウンドでresponseとno-response-reasonがともに空の行を未応答として数える。"
+        "未応答にはresponseとno-response-reasonがともに空の行を数える。過去ラウンドの応答は含めない。"
         "指定roundと同じtrackの過去roundにも指摘がある場合、previous_findingsの各要素へroundとrow_idsを返す。"
         "history_commandは全ラウンドの指摘と応答を読む公開操作、repetition_guidanceは反復原因の判定先を示す。"
         "過去の件数と同じ完成条件であることだけでは同じ指摘と判定せず、違反規定と発生条件を比較する。"

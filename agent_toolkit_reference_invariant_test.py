@@ -289,20 +289,8 @@ _ALLOWED_UNRESOLVED_REFERENCES = {
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")),
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS),
     (
-        f"{_PLUGIN_PREFIX}/skills/atk-mode/scripts/check_plan_file.py",
-        pathlib.Path("docs/development/architecture.md"),
-    ),
-    (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/termination_evidence.py",
         pathlib.Path("docs/development/audit-records-hooks-lifecycle.md"),
-    ),
-    (
-        f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/termination_evidence.py",
-        pathlib.Path("docs/development/internals-session-state-operation-skills.md"),
-    ),
-    (
-        f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/decision_signal.py",
-        pathlib.Path("docs/development/design-hooks-decision-signals.md"),
     ),
     (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/operation_skills.py",

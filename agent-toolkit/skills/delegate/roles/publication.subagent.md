@@ -19,12 +19,15 @@ writes_worktree: false
 # 公開担当タスク
 
 `cwd`のブランチや追跡設定を変えず、`agent-toolkit:publish-changes`に従い採番・`atk run-script publish-candidate`でのpush・CI監視・公開後操作を進める。
+`回収するレーン`は各所有登録を`--lane-record`に渡す。
+使い方が変わるときは`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」でガイドと案内を検収する。
 CI失敗のコード修正は行わず、即時通知と`CI修正待ち`返却で委譲元へ戻す。
 ユーザーの操作待ちで止まったら、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」に従い、`external_wait`の理由に`ユーザー操作依頼:`欄を含めて返す。
 
 ## 延期adoptの終了
 
-公開・反映後に観測可能となった`延期adopt`対象AWIの完成条件を実環境で確認し、達成した項目だけを実装OID付きで`atk wi adopt`し、未達や未観測の項目は誤採用せず再開記録を残して報告する。
+先行工程の順序を`引き継ぎ記録先`で確かめ、`延期adopt`の各要素の`awi`で対象WIを、`commit`で実装OIDを特定する。
+公開・反映後に観測可能となった`延期adopt`対象AWIの完成条件を実環境で確認し、達成した項目だけを実装OID付きで`atk wi adopt`し、未達や未観測の項目は誤採用せず`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の再開記録を残して報告する。
 
 ## 出力
 
@@ -32,6 +35,8 @@ CI失敗のコード修正は行わず、即時通知と`CI修正待ち`返却�
 CI成功後の反映中断時も同証拠・`ベースbranchのHEAD`・`CIで検証したcommit`・`CIの結果: CI成功`を残し、dotfilesでは`docs/development/operations-services.md`のホスト別確認結果も`実行した公開工程`へ含める。
 
 成功時は次の固有形式のみを返す。
+`延期adopt`のうち観測だけが残る項目は`実行した公開工程`に`- 反映後の観測だけが残るAWI: {"対象":"<登録名>","AWI":["<AWIファイル名>"]}`を独立した1行で添える（系統ありは`<登録名>@<系統>`）。
+未反映の操作や再実装が残る項目は除く。
 
 ```text
 公開完了

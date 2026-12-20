@@ -232,8 +232,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 1. `<S>/work/list-source.md`にfrontmatterとH1だけの原稿を置く。
    frontmatterは`launch_route: implement`、`target_repo: <S>/private-notes`、`related_wis: []`とし、`<S>`を隔離領域の絶対パスに替える。
    `<sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes`で作成する。
-   出力された絶対パスを`<一覧>`として、`<sandbox> run <S> list-check atk run-script wi-processing-list-check -- <一覧> --work-dir <S>/private-notes`を実行する。
-   検査は終了コード0になる。
+   出力された絶対パスを`<一覧>`とする。
    内容を比べるため、一覧のコピーを`<S>/work/list-original.md`に置く。
 2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。
    `成功:`の行に保存先`<年>/<月>/19-1030_verify-sample.md`が出る。

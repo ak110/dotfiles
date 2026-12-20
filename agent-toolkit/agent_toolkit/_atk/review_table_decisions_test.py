@@ -34,6 +34,21 @@ def test_optional_repair_decision_tracks_disposition_when_recorded(tmp_path: Pat
         review_table.respond(path, "", "", "", "", "", "対象外とする", 2)
 
 
+@pytest.mark.parametrize(
+    "body",
+    ["不採用。実害がない", "採否: 不採用（要求外）", "採否: 移管する（採用しない）", "採否:", "採否: 採用\n採否: 移管"],
+)
+def test_ambiguous_decision_leaves_table_unchanged(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "current.exec-review.tsv"
+    review_table.add(path, "1", "exec-review", "file.py", "追加要求の指摘")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="採否"):
+        review_table.record_decision(path, 1, body)
+    assert path.read_bytes() == before
+    review_table.record_decision(path, 1, "採否: 不採用\n理由: 採用する実益がない")
+    assert review_table.respond(path, "", "", "", "", "", "要求外", 1) == 0
+
+
 def test_respond_records_transfer_without_ceremony(tmp_path: Path) -> None:
     path = tmp_path / "current.exec-review.tsv"
     review_table.add(path, "1", "exec-review", "file.py", "追加要求の指摘", "要件")

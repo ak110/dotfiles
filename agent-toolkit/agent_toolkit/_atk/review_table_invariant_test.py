@@ -14,7 +14,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def test_response_labels_match_reviewee_definition_and_respond_help(capsys: pytest.CaptureFixture[str]) -> None:
+def test_standard_labels_match_reviewee_definition_and_respond_help(capsys: pytest.CaptureFixture[str]) -> None:
     ((reference, title),) = re.findall(r"`agent-toolkit:([^`]+)`「([^」]+)」", review_table_format._LABEL_DEFINITION)
     definition = pathlib.Path(__file__).parents[2] / "skills" / reference
     text = "\n" + definition.read_text(encoding="utf-8")
@@ -35,9 +35,11 @@ def test_response_labels_match_reviewee_definition_and_respond_help(capsys: pyte
     help_text = capsys.readouterr().out
     assert all(f"`{label}`" in help_text for label in labels)
     assert review_table_format._LABEL_DEFINITION in help_text
+    assert all(f"`{value}`" in help_text for value in review_table_format.DISPOSITION_VALUES)
 
 
 def test_decision_labels_match_reviewee_definition_and_respond_help(capsys: pytest.CaptureFixture[str]) -> None:
+    """採否の標準ラベルを、定義文書の「採否のラベル」と`respond --help`が全て示す。  pyfltr: allow-comment"""
     ((reference, _title),) = re.findall(r"`agent-toolkit:([^`]+)`「([^」]+)」", review_table_format._LABEL_DEFINITION)
     text = (pathlib.Path(__file__).parents[2] / "skills" / reference).read_text(encoding="utf-8")
     section = text.split("\n## 採否のラベル\n", 1)[1].split("\n## ", 1)[0]

@@ -37,7 +37,7 @@ Claude Codeでは方針を`send_to_user`で送り、成功後に`AskUserQuestion
 
 #### 起動パラメーター
 
-長時間コマンドや待機をClaude Codeのバックグラウンド実行で起動する時は、用途とタイムアウトを明確にし、標準の委譲待機には前景の`atk agents wait`（またはUWI待機の`atk wi wait --uwi <正式名> --timeout <秒>`）を優先する。
+委譲とUWIの待機は`agent-toolkit:delegate/references/wait.md`に従い、完了通知で自動再開できれば背景で起動し、できなければ同じターンで回収する。
 
 #### 実行時能力と通信scope
 
@@ -64,7 +64,7 @@ Claude Codeでは方針を`send_to_user`で送り、成功後に`AskUserQuestion
 
 ### ターンの終え方
 
-- ユーザーへ質問・完了報告・進捗報告を返す時は必要な本文を出力してターンを終え、`atk run-skill`の非対話セッションでは全工程完了時に簡潔な完了文で終える。
+- メインは`agent-toolkit:report-to-user/SKILL.md`「工程」で完了報告の送達と自動終了の条件を確かめ、送達済みの本文を再掲しない。
 
 ### 即時通知の宛先
 
@@ -76,6 +76,8 @@ Claude Codeでは方針を`send_to_user`で送り、成功後に`AskUserQuestion
 
 ### 自身の会話の記録
 
+- メインは開始通知のtranscriptパスとセッションIDを使い、パスがなければ`CLAUDE_CODE_SESSION_ID`を`--claude-session-id`に渡す。
+  別の会話を取り違えないよう更新時刻順で選ばない。
 - 自身の会話トランスクリプト（JSONL）を調べる必要がある時は`agent-toolkit:query-session-records/SKILL.md`に従い`session-review-evidence`で部分照会する。
 
 ### 長時間待機前の会話圧縮

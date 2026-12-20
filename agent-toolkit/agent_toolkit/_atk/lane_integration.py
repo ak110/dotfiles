@@ -848,11 +848,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                             _lane_integration_steps.finish_prior_plan(record, state, key, argv, used_plans[key])
                             continue
                         expanded = _lane_integration_steps.expand(record, state.get("finalization_values"), argv, key=key)
-                        cwd = target
-                        if group == "plans":
-                            expanded, cwd = _lane_integration_steps.plan_check_location(
-                                expanded, worktree, record["common_dir"]
-                            )
+                        cwd = worktree if group == "plans" else target
                         _lane_integration_steps.integration_command(
                             record,
                             state,

@@ -4,6 +4,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import shlex
 import sys
 import types
 
@@ -30,11 +31,12 @@ def test_claude_command_limits_writes_to_the_workspace(trial: types.ModuleType, 
     command = trial.claude_command(work, tmp_path / "plugin", None)
 
     settings = json.loads(command[command.index("--settings") + 1])
-    assert settings["enabledPlugins"] == {"agent-toolkit@ak110-dotfiles": False}
+    assert settings["enabledPlugins"] == {"agent-toolkit@ak110-dotfiles": False, "agent-basics@ak110-dotfiles": False}
     [entry] = settings["hooks"]["PreToolUse"]
     for tool in ("Edit", "Write", "Bash", "Agent", "mcp__plugin_agent-toolkit_agents_server__start"):
         assert re.search(entry["matcher"], tool), tool
-    assert f"--root {work.resolve()}" in entry["hooks"][0]["command"]
+    hook = shlex.split(entry["hooks"][0]["command"])
+    assert hook[hook.index("--root") :] == ["--root", str(work.resolve())]
 
 
 @pytest.mark.parametrize("host", ["codex", "claude"])
@@ -104,7 +106,7 @@ def test_subject_is_launched_with_the_evaluation_subject_mark(
 
     monkeypatch.setattr(trial, "check_quota", lambda _host: None)
     monkeypatch.setattr(trial, "_cases", lambda _out: tmp_path / "cases")
-    monkeypatch.setattr(trial, "_export_plugin", lambda _rev, dest: dest)
+    monkeypatch.setattr(trial, "_export_plugins", lambda _rev, _dest: None)
     monkeypatch.setattr(trial, "_export_skills", lambda _rev, _dest: None)
     monkeypatch.setattr(trial, "_exec", launched)
 

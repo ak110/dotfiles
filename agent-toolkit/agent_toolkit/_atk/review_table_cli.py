@@ -206,7 +206,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     _add_cell_options(
         respond_parser,
         "decision",
-        "修正前に単独で記録する採否本文（--row-idで行を指定する。行の例: 採否: 採用、判定対象: 通常利用での実害）",
+        "修正前に単独で記録する採否本文（--row-idで行を指定する。例: 採否: 採用）",
     )
     recheck_parser = _atk_help.add_command(
         sub,
@@ -275,7 +275,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     validate_mode.add_argument(
         "--for-repair",
         action="store_true",
-        help="修正着手前に、未応答の行を含む表の構造を検証する。",
+        help="修正着手前に、未応答行を許容して表の構造だけを検証する。",
     )
     validate_parser.add_argument("path", help=path_help)
 

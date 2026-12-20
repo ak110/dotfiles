@@ -103,14 +103,14 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    壊れたプラグインマニフェストや型不整合の公開を防ぐため、未実行や暫定成功のままではpushせず原因を直して新しい作業ツリーでやり直す。
    取得できた診断とrun IDを記録し、原因を直してから採番前の候補を使い、新しい作業ツリーでやり直す。
    pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに`release/*`がないときだけ新しく作る。
-   このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」の手順4・5を適用しない。
+   このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」のdry-runと「CIの待機」のbaseline作成を適用しない。
    送信元と宛先はコードが固定するためdry-runで確かめる不確かさがなく、新しいbranchにはpush前のCIのrunがないため、baselineで除くrunがない。
    - 完了条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
    - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`がないと保持される）。
      一致しない時と`prepare`が失敗したときは回収せず、工程8に従う。
 4. release branchのCIを待つ。
    `head`のpush CIを`agent-toolkit:publish-changes/SKILL.md`「CIの待機」で待つ。
-   工程3のpushにはbaselineがないため、同書「待機の起動と回収」のpush前のbaselineがない場合として、`head`を`--wait-sha`へ渡す。
+   工程3のpushにはbaselineがないため、`head`を`--wait-sha`へ渡す。
    `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
@@ -149,7 +149,8 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
-   - 実際に使い方が変わる場合だけ、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」の手順3に従って回答不要の案内UWIを登録する。
+   - 実際に使い方が変わる場合だけ、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従って回答不要の通知UWI（`--question-type=report`）を登録する。
+     自動で更新される環境に`update-dotfiles`の実行を頼まない。
    - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（branch、PR、run）と再開に必要な情報を記録する。
      マージ前に止まって候補を作り直す場合（工程4の失敗など）は、古いrelease branchを片付けてから次の便か緊急便で工程1から判定し直す。
