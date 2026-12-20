@@ -7,6 +7,7 @@
 - 候補は`atk wi list --help`の選定例に従って取得し、選定原本の生成・追加・再開・移管は`atk run-script pick-wi-check`で更新する。
 - 上流依存が未解消の項目は`atk wi set-dependencies`と`atk wi return-to-inbox`で差し戻し、リポジトリ移動済みの項目は`atk wi edit`で`target_repo`を更新してから候補へ含める。
 - `atk lane create`は割り当てと同時に着手する。
+  統括は作成前に、作業場所が別でも対象リポジトリの開発手順で開始時の基点と公開CIの条件を確かめる。
   `not_started_wis`は割り当てに残すが、示された理由が解けるまで着手させない。
   `dropped_wis`は別の会話か場所で処理中なので担当に渡さない。
   既に処理中の項目は状態を戻さず再開する。
