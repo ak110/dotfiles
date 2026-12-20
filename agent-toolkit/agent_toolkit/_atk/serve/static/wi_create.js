@@ -3,7 +3,7 @@ import {
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, closeDialog, deliverOperationFailure, deliverOperationMessage, firstInvalid,
-  openDialog, runPending, setFieldError
+  focusBelowAlert, openDialog, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
   SERVE_HOST, WI_ROOT, beginOperation, diagnostic
@@ -229,7 +229,7 @@ export async function createEntry(event) {
       return;
     }
     deliverOperationFailure(error, {prefix: '項目を追加できませんでした。 '});
-    if (byId('create-dialog').open) byId('create-content').focus();
+    if (byId('create-dialog').open) focusBelowAlert(byId('create-content'), byId('create-alert'));
   } finally {
     operation.end(outcome);
   }

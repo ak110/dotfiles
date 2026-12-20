@@ -529,3 +529,22 @@ async def test_dropping_a_file_outside_the_attachment_area_keeps_the_screen(
     await page.evaluate("() => new Promise(resolve => setTimeout(resolve, 200))")
     assert (page.url, opened) == (url, [])
     await _expect(target).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_rejected_creation_does_not_cover_the_body_on_a_narrow_screen(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    dialog = await _open_create(page, browser_harness.base_url)
+    await page.set_viewport_size({"width": 390, "height": 844})
+    secrets: list[playwright.async_api.FilePayload] = [
+        {"name": f"{n}.txt", "mimeType": "", "buffer": b"password=fake-password"} for n in range(8)
+    ]
+    await dialog.locator("#create-attachment-input").set_input_files(secrets)
+    await dialog.locator(".dialog-body").evaluate("element => { element.scrollTop = element.scrollHeight; }")
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    alert = dialog.locator("#create-alert")
+    await _expect(alert).to_contain_text("秘匿値")
+    await _expect(dialog.locator("#create-content")).to_be_focused()
+    alert_box, input_box = await alert.bounding_box(), await dialog.locator("#create-content").bounding_box()
+    assert alert_box is not None and input_box is not None
+    assert alert_box["y"] + alert_box["height"] <= input_box["y"] + 1

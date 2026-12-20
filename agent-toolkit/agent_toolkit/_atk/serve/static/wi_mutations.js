@@ -3,12 +3,12 @@ import {
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
-  firstInvalid, openDialog, runPending, setFieldError,
+  firstInvalid, focusBelowAlert, openDialog, runPending, setFieldError,
   setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
   DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerInputChanged, answerWord,
-  closeDetailDialog, editAttachments, entryButtonForKey, focusEditBelowAlert, refreshEditAttachments,
+  closeDetailDialog, editAttachments, entryButtonForKey, refreshEditAttachments,
   invalidateDeleteConfirmation, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode,
   syncDetailMutationAvailability, waitingAnswerSavable
 } from "./wi_detail.js";
@@ -205,7 +205,7 @@ export async function saveEntry() {
           `${key}を保存できませんでした。外部で添付が更新されたため、添付の一覧を最新にしました。入力は残っています。` +
           '添付を確認し、もう一度「保存」を押してください。', true, [], {inputMode: 'edit'}
         );
-        focusEditBelowAlert();
+        focusBelowAlert(byId('edit-content'), byId('detail-alert'));
         return;
       }
     }
@@ -216,7 +216,7 @@ export async function saveEntry() {
         prefix: `${key}を保存できませんでした。 `, recovery, inputMode: wiState.detailRefreshRequired ? '' : 'edit'
       });
     }
-    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusEditBelowAlert();
+    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusBelowAlert(byId('edit-content'), byId('detail-alert'));
   }
 }
 

@@ -726,14 +726,6 @@ export function refreshEditAttachments(entry) {
   return true;
 }
 
-// 上端に留まる警告が本文欄を覆わない位置まで戻す。 pyfltr: allow-comment
-export function focusEditBelowAlert() {
-  const input = byId('edit-content');
-  input.focus();
-  const covered = byId('detail-alert').getBoundingClientRect().bottom - input.getBoundingClientRect().top;
-  if (covered > 0) byId('detail-dialog-body').scrollTop -= covered;
-}
-
 function editInputChanged() {
   return byId('edit-content').value !== wiState.currentEntry?.content || editAttachments.changed();
 }
