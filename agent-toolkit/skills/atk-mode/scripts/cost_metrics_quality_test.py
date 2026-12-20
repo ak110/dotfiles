@@ -626,11 +626,14 @@ def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(
     assert rows[-1]["until"] == datetime.datetime.fromisoformat(periods[1][1]).astimezone().isoformat()
 
 
-@pytest.mark.parametrize(("repo", "hits"), [("ak110/dotfiles", 1), ("example/project", 0)])
-def test_ci_period_reuses_only_dotfiles_failures(
-    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, repo: str, hits: int
+@pytest.mark.parametrize("repo", ["ak110/dotfiles", "example/project"])
+def test_ci_period_reuses_completed_failures(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, repo: str
 ) -> None:
     run = _github_run(21, "2026-10-06T12:00:00Z", conclusion="failure")
+    base = f"repos/{repo}/actions/runs/21"
+    jobs_url = f"{base}/attempts/1/jobs?per_page=100"
+    artifacts_url = f"{base}/artifacts?per_page=100"
     calls = []
     jobs = [
         {
@@ -650,6 +653,9 @@ def test_ci_period_reuses_only_dotfiles_failures(
     def github(endpoint: str, *, paginate: bool = False) -> Any:
         if paginate:
             calls.append(endpoint)
+            if endpoint == artifacts_url:
+                return [{"artifacts": [], "total_count": 0}]
+            assert endpoint == jobs_url
             return [{"jobs": jobs, "total_count": len(jobs)}]
         if "/attempts/1" in endpoint:
             return run
@@ -661,7 +667,7 @@ def test_ci_period_reuses_only_dotfiles_failures(
     monkeypatch.setattr(session_ci_failure_evidence, "_github", github)
     monkeypatch.setattr(session_ci_failure_evidence, "_hook_configuration", lambda *_: {})
     outputs = []
-    for expected_hits in (0, hits):
+    for expected_hits in (0, 1):
         claude, codex, notes = map(str, dataset)
         args = ["--claude-projects-dir", claude, "--codex-sessions-dir", codex, "--private-notes", notes]
         assert cost_metrics.main([*args, "--only", "ci", "--since", "2026-10-05", "--until", "2026-10-12"]) == 0
@@ -670,7 +676,7 @@ def test_ci_period_reuses_only_dotfiles_failures(
         rows = [json.loads(line) for line in captured.out.splitlines()]
         outputs.append([row for row in rows if row["kind"] in ("cost-metrics-week", "cost-metrics-ci-period")])
     assert outputs[0] == outputs[1]
-    assert len(calls) == 2 - hits
+    assert calls == ([jobs_url, artifacts_url] if repo == "ak110/dotfiles" else [jobs_url])
     summary = next(row for row in outputs[1] if row["kind"] == "cost-metrics-ci-period")
     assert len(summary["first_failures"]) == 1
     week = next(row for row in outputs[1] if row["kind"] == "cost-metrics-week")
