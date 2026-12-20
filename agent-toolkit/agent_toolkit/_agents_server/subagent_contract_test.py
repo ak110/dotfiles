@@ -31,7 +31,8 @@ async def test_launch_delivers_own_contract_with_restricted_edit_scope() -> None
     assert delegated_session.prompt_own_contract_path(original, managed_temp.temp_root_path()) is None
     assert path.with_name("startup-request.md").read_text(encoding="utf-8") == request + "\n"
     assert "依頼文が読取範囲を限っていても" in notice and "startup-request.md" in notice
-    assert "一度だけ記入" in notice
+    assert "短い単発なら転記不要" in notice
+    assert "転記不要" in path.read_text(encoding="utf-8")
     assert "この通知が示す1ファイルに限り" in notice
     assert "成果物の編集先が限定されていても" in notice
     assert "実行環境が書き込みを拒否した場合は書き込まない" in notice
@@ -111,14 +112,24 @@ def test_confirmed_batch_clears_only_its_uncertain_entry_regardless_of_key_order
         assert "- 担当B: 書式確認\n- 担当C: 内容確認" in active
 
 
-def test_unstructured_task_keeps_request_separate_until_classified() -> None:
+@pytest.mark.parametrize("legacy", [False, True])
+def test_unstructured_task_keeps_request_separate_until_classified(legacy: bool) -> None:
     session_id = "unstructured"
     request = subagent_contract.task_request("review", {"対象": "x.py", "条件": "公開しない"})
     assert subagent_contract.create(session_id, request) is None
     initial = _body(session_id)
+    if legacy:
+        directory = managed_temp.find_session_temp(session_id)
+        assert directory is not None
+        initial = initial.replace(subagent_contract._INITIALIZE, subagent_contract._LEGACY_INITIALIZE)
+        (directory / subagent_contract.RECORD_NAME).write_text(initial, encoding="utf-8")
     assert "公開しない" not in initial and "役割: review" not in initial
     assert [line for line in initial.splitlines() if line.startswith("## ")] == ["## 目的", "## 完遂事項", "## 守る制約"]
-    assert subagent_contract.apply_followup(session_id, {"x.py": "y.py"}, "reply_started") is None
+    changes = {"x.py": "y.py"}
+    assert subagent_contract.apply_followup(session_id, changes, "reply_ambiguous") is None
+    assert "配送結果が不明" in _body(session_id)
+    assert subagent_contract.apply_followup(session_id, changes, "reply_started") is None
+    assert _body(session_id) == initial
     assert subagent_contract.inherit(session_id, "successor") is None
     directory = managed_temp.find_session_temp("successor")
     assert directory is not None
