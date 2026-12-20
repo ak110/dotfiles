@@ -23,10 +23,8 @@ _STARTUP_REQUEST = "startup-request.md"
 _HEADER = (
     "# 担当の作業契約\n"
     "\n"
-    "作業が長引いた時や会話の圧縮の後に、この担当の目的を見失わないよう見返すための記録。\n"
-    "サーバーが起動依頼を記録し、追送時に指定された差分だけを反映する。"
-    "差分の指定がない訂正を受けた担当は、該当箇所だけを書き換える。\n"
-    "上位の目的と制約は全体作業契約を参照する。\n"
+    "長期作業や圧縮後に目的を見返す。上位の目的と制約は全体作業契約を参照。\n"
+    "サーバーは起動依頼と追送で明示した差分を記録する。担当は未反映の訂正だけを補う。\n"
 )
 _PURPOSE = "## 目的"
 _COMPLETION = "## 完遂事項"
@@ -36,7 +34,9 @@ _UNCONFIRMED_HEADING = (
     "受け取っていなければ現行の依頼ではない）**"
 )
 _UNCONFIRMED = f"\n{_UNCONFIRMED_HEADING}\n\n"
-_INITIALIZE = f"[`{_STARTUP_REQUEST}`]({_STARTUP_REQUEST})から着手時に一度だけ、この契約の3区分を記入する。"
+_SOURCE = f"[`{_STARTUP_REQUEST}`]({_STARTUP_REQUEST})"
+_INITIALIZE = f"{_SOURCE}を読む。短い単発は転記不要。長期作業や依頼変更時は3区分に整理する。"
+_LEGACY_INITIALIZE = f"{_SOURCE}から着手時に一度だけ、この契約の3区分を記入する。"
 
 
 def task_request(subagent_md_path: str, inputs: Mapping[str, str]) -> str:
@@ -119,9 +119,9 @@ async def prepare_launch(prompt: str, request: str | pathlib.Path, warnings: lis
         return delegated_session.split_own_contract_notice(prompt)[0]
     notice = auto_message(
         f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{path}\n"
-        "依頼文が読取範囲を限っていても、この記録と、同じ場所の起動依頼（`startup-request.md`）は読取対象です。着手前にこの記録を読み、目的を確かめてください。雛形なら示された起動依頼から一度だけ記入してください。\n"
-        "成果物の編集先が限定されていても、この通知が示す1ファイルに限り、既存の手順で記入・更新してください。"
-        "サーバーが反映した追送の差分は重ねて書かず、実行環境が書き込みを拒否した場合は書き込まないでください。",
+        "依頼文が読取範囲を限っていても、着手前にこの記録と、記録が参照する起動依頼（`startup-request.md`）を読んでください。\n"
+        "短い単発なら転記不要です。長期作業や依頼変更時は現行の3区分を整理し、反映済みの差分は重ねて書きません。"
+        "成果物の編集先が限定されていても、この通知が示す1ファイルに限り更新できます。実行環境が書き込みを拒否した場合は書き込まないでください。",
         source="agents-server",
         kind=delegated_session.OWN_CONTRACT_KIND,
     )
@@ -207,7 +207,7 @@ def apply_followup(session_id: str, changes: Mapping[str, str], delivery: str, l
                 if entry not in pending:
                     pending.append(entry)
             else:
-                if active.startswith("\n" + _INITIALIZE + "\n") or active.startswith("\n" + _INITIALIZE):
+                if active.startswith(("\n" + _INITIALIZE, "\n" + _LEGACY_INITIALIZE)):
                     startup = path.with_name(_STARTUP_REQUEST)
                     atomic_write(startup, _edit_request(startup.read_text(encoding="utf-8"), changes).strip() + "\n")
                 else:
