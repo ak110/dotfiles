@@ -102,7 +102,7 @@ modの全136件は成功した。
 
 ## agent-toolkit/skills/work-contract/SKILL.md：圧縮と再開の後の復元：2026年12月20日
 
-- 対象: 手順1と2の順序と、同じ順序を案内する`agent-toolkit/agent_toolkit/_hooks/notice_text.py`の`ENTRY_COMPACT_NOTICE`。
+- 対象: 手順1内の取得から起動までの順序と、同じ順序を案内する`agent-toolkit/agent_toolkit/_hooks/notice_text.py`の`ENTRY_COMPACT_NOTICE`。
 - 確認した環境: Claude Code 2.1.353、Code Modeが有効な対話会話、Opus 5.5。
 - 観測: 圧縮の後のターンをプラグインの通知で始めると、スキル・エージェント・MCPの一覧は、最初の応答のツール実行の後に会話へ入る。
   その最初の操作の中で`Skill`を起動すると、起動したスキルの本文にも同じ一覧が付き、合計2回（約56,000文字）入る。

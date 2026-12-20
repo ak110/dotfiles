@@ -13,7 +13,7 @@
 | `atk wi add` | 自分で書いた本文（ユーザー発話の引用節なし）をそのまま登録したい |
 | `atk wi add --batch` | 別環境の`atk wi show --all`出力を複数件まとめて移行・復元したい |
 | `/agent-toolkit:atk-mode add-awi-by-user <要求>` | 依頼内容を具体化し、必要な要件確認を対話で済ませて登録したい |
-| `/agent-toolkit:atk-mode process-user-comments` | 登録済みAWIへ込み入ったコメントを書いた後、対話で本文を整理し直したい |
+| `/agent-toolkit:atk-mode process-user-comments` | `inbox`か`hold`のAWIへ込み入ったコメントを書いた後、対話で本文を整理し直したい |
 | `atk serve`の新規追加 | ブラウザー画面から登録したい。種別「一括登録（show形式）」で移行・復元もできる |
 
 モデル別ランチャーで作業した場合の自動終了と再開は[Claude Codeのモデル別ランチャー](claude-code-guide.md#claude-codeのモデル別ランチャー)を参照。
@@ -87,7 +87,7 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
 
 - 新規起票（`/agent-toolkit:atk-mode add-awi-by-user <要求>`）: 目的・範囲・選好・認可など判断が要る点だけを対話で確認し、別の担当が元の発言と原稿を読み比べて漏れを確かめてから登録する（詳細は[add-awi-by-user](../../agent-toolkit/skills/add-awi-by-user/SKILL.md)）。
   関連機能の提案がある場合はその場で範囲に含めるか選べ、本文保存前の一律承認は求めない
-- コメントの反映（`/agent-toolkit:atk-mode process-user-comments`）: 登録済みAWIの原文・対象・目的・完成条件を変えるときは、本文を直接編集せず`## ユーザーコメント`に書いてこの作業を依頼する（詳細は[process-user-comments](../../agent-toolkit/skills/process-user-comments/SKILL.md)）。
+- コメントの反映（`/agent-toolkit:atk-mode process-user-comments`）: `inbox`か`hold`のAWIの原文・対象・目的・完成条件を変えるときは、本文を直接編集せず`## ユーザーコメント`に書いて反映を頼む（詳細は[process-user-comments](../../agent-toolkit/skills/process-user-comments/SKILL.md)）。
   コメント直後に`atk serve`か`atk wi hold`で保留しておくと、起動前に古い本文のまま自動着手されない（元から保留の項目は反映後も保留のまま残す）
 - 着手前後の編集境界: AWIは、process-loopか手動の`process-wi`が担当のレーンへ割り当てた時に`processing`へ移る。
   冷却期限・回答・別リポジトリの依存先を待つ項目は、割り当てても`inbox`に残る。

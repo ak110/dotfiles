@@ -55,8 +55,13 @@ class Claims:
 def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
     with _wi_sync.repo_lock(notes):
         _wi_sync.pull(notes)
-    foreign = _lane_records.foreign_holders(names, callers)
+        return _snapshot(notes, names, callers)
+
+
+def _snapshot(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
+    """呼び出し側の排他区間内で所有・状態・待ちを同じ版から読む。  pyfltr: allow-comment"""
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
+    foreign = _lane_records.foreign_holders(names, callers)
     states = {path.name: state for path, _repo, _text, state, _kind in found}
     inbox = {name for name in names if states.get(name) == WI_STATE_INBOX}
     waits = readiness.calculate_readiness(notes, None).blocked_reasons if inbox else {}
@@ -110,6 +115,7 @@ def claim(
                 now=now,
                 actor_is_agent=is_agent_environment(),
                 lease=owner,
+                validate_start=lambda expected=plan: _snapshot(notes, targets, callers) == expected,
             )
         except (subprocess.CalledProcessError, ValueError, SystemExit) as error:
             # 読んだ後に他の場所が着手したか同期が進んだ時は、状態を読み直して選び直す。  # pyfltr: allow-comment

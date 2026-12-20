@@ -213,6 +213,8 @@ def _queue(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def transition(notes: pathlib.Path, *, action: str, filenames: list[str], **_options: Any) -> list[str]:
         modelcheck.step(("queue",), write=True, label=action)
+        if (validate := _options.get("validate_start")) is not None and not validate():
+            raise ValueError("割り当ての条件が変わった")
         session = _CONVERSATIONS.get(_actor(), _CONVERSATIONS["A"])
         if any(holder.session != session for holder in lease.current_leases(notes, filenames).values()):
             raise ValueError("別の着手が処理中")

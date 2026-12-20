@@ -117,6 +117,11 @@ def test_create_starts_assigned_wis_and_drops_those_held_elsewhere(
     assert "elsewhere" in created["dropped_wis"][0]["reason"] and _SECOND in stderr
     assert _states(notes, _FIRST, dependent, waiting) == ["processing", "processing", "inbox"]
     assert _data(notes, _FIRST)["owner"]["session"] == "parent"
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "list", "--target-repo=github.com/example/repo", "--state=processing", "--jsonl", "--skip-pull"])
+    assert result.value.code == 0
+    listing = capsys.readouterr().out
+    assert _FIRST in listing and dependent in listing and waiting not in listing
     assert _assigned(repo) == [_FIRST, waiting, dependent]
 
 
@@ -260,3 +265,20 @@ def test_claim_replans_when_another_place_starts_between_reading_and_writing(
     assert calls == [[_FIRST, _SECOND], [_FIRST]]
     assert claims.started == (_FIRST,) and [name for name, _reason in claims.taken] == [_SECOND]
     assert set(lease.held("parent", notes)) == {_FIRST}
+
+
+def test_claim_rechecks_wait_after_sync(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_awi(notes, _FIRST)
+    git_repository.commit_all(notes, "WI")
+    transition = transitions.transition_entries
+
+    def raced(*args: Any, **kwargs: Any) -> list[str]:
+        write_uwi(notes, _QUESTION)
+        write_awi(notes, _FIRST, depends_on=(_QUESTION,))
+        git_repository.commit_all(notes, "回答待ち")
+        return transition(*args, **kwargs)
+
+    monkeypatch.setattr(transitions, "transition_entries", raced)
+    claims = lane_claims.claim([_FIRST], frozenset({"parent"}))
+    assert claims.not_started == ((_FIRST, "dependency-unmet-external"),)
+    assert _states(notes, _FIRST) == ["inbox"]

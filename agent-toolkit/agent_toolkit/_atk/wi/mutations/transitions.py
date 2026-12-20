@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections.abc
 import contextlib
 import dataclasses
 import datetime
@@ -249,6 +250,7 @@ def transition_entries(
     force_lease_reason: str | None = None,
     closing_reply: str | None = None,
     unassigned: bool = False,
+    validate_start: collections.abc.Callable[[], bool] | None = None,
 ) -> list[str]:
     """項目の状態を移す。
 
@@ -286,6 +288,9 @@ def transition_entries(
             private_notes, filenames if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED} or action == "remove" else ()
         ) as restoration,
     ):
+        # 同期で所有や依存が変わった時は、待ちを無視して着手せず割り当てからやり直す。  # pyfltr: allow-comment
+        if validate_start is not None and not validate_start():
+            raise ValueError("割り当ての条件が変わったため、着手するWIを選び直す")
         missing_is_conflict = action == "remove" and expected_content is not None
         paths = _preflight.resolve_transition_paths(
             private_notes,
