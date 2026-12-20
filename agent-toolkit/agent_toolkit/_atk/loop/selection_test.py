@@ -88,19 +88,22 @@ def test_successor_sees_judgments_and_only_body_changes(tmp_path: pathlib.Path, 
 
 
 def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
-    assigned, others, waiting, merge, own = map(_name, range(1, 6))
-    for name in (assigned, others, waiting, merge, own):
+    assigned, others, together, merge, own, behind, behind_next = map(_name, range(1, 8))
+    for name in (assigned, others, together, merge, own, behind, behind_next):
         _write_awi_file(notes, name)
     _change(notes, others, "state: inbox\n", f"state: processing\n{HELD_LEASE}")
     _change(notes, own, "state: inbox\n", "state: processing\n")
-    _change(notes, waiting, "type: awi\n", f"type: awi\ndepends_on: [{merge}]\n")
+    for name, prerequisite in ((together, merge), (behind, own), (behind_next, behind)):
+        _change(notes, name, "type: awi\n", f"type: awi\ndepends_on: [{prerequisite}]\n")
     _change(notes, merge, "type: awi\n", "type: awi\nmerge_branch: feat/done\n")
     monkeypatch.setattr(judgment, "lane_wis", lambda: {"lane-01": frozenset({assigned})})
 
     table = run("candidates")
 
-    assert "未割当の候補 3件" in table
-    assert f"先行WI待ち（{merge}）" in _line(table, waiting)
+    assert "未割当の候補 5件" in table
+    assert f"一括着手可（{merge}）" in _line(table, together)
+    assert f"先行の処理待ち（{own}）" in _line(table, behind)
+    assert f"先行の処理待ち（{behind}）" in _line(table, behind_next)
     assert " マージ用 " in _line(table, merge)
     assert " 再開 " in _line(table, own)
     assert f"割り当て済み1件、他の会話が処理中1件（{others}）" in table
@@ -120,7 +123,7 @@ def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, note
     assert "残りの〔済〕4件" in table
     assert f"- 順番待ち: {names[-4]}、{names[-3]}\n" in table
     assert f"- lane-02の統合の後: {names[-2]}\n" in table
-    assert f"- 先行WI待ち（{names[0]}） 順番待ち: {names[-1]}\n" in table
+    assert f"- 一括着手可（{names[0]}） 順番待ち: {names[-1]}\n" in table
     assert _listed(run("candidates", "--all", session="second")) == names
 
 
@@ -141,7 +144,31 @@ def test_later_tables_in_a_conversation_show_changes_and_the_oldest(
     assert f"未割当の候補 {len(names)}件" in table
     assert "変わらない候補: 2件" in table and unchanged not in table
 
+    _judge(run, tmp_path, {waiting: "先行と同じレーンへ"})
     assert _listed(run("candidates")) == [*names[: selection.OLDEST_LIMIT], body, unjudged]
+
+
+def test_judgment_is_reviewed_when_the_prerequisite_starts_or_ends(
+    tmp_path: pathlib.Path, notes: pathlib.Path, run: Run
+) -> None:
+    """先行が処理中になるか終わると、本文が同じでも判断し直す対象として出す。  pyfltr: allow-comment"""
+    first, second, waiting = map(_name, range(1, 4))
+    for name in (first, second, waiting):
+        _write_awi_file(notes, name)
+    _change(notes, waiting, "type: awi\n", f"type: awi\ndepends_on: [{first}, {second}]\n")
+    run("candidates")
+    _judge(run, tmp_path, {waiting: "順番待ち"})
+
+    _change(notes, first, "state: inbox\n", "state: adopted\n")
+    assert "〔済〕" in _line(run("candidates", "--all"), waiting)
+    _change(notes, second, "state: inbox\n", "state: processing\n")
+    line = _line(run("candidates", "--all"), waiting)
+    assert f"先行の処理待ち（{second}）" in line and "〔変〕" in line
+
+    _judge(run, tmp_path, {waiting: "lane-02の統合の後"})
+    assert "〔済〕" in _line(run("candidates", "--all"), waiting)
+    _change(notes, second, "state: processing\n", "state: adopted\n")
+    assert "〔変〕" in _line(run("candidates", "--all"), waiting)
 
 
 def test_full_table_of_a_hundred_judged_candidates_is_printed(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:

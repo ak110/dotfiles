@@ -5,6 +5,9 @@
 ## 選定
 
 - 回答済みのUWI、取り込むだけのマージ用AWI、処理の妨げになる不具合、枠の消費を減らすWI、最古の着手できるWIの順に選ぶ。
+- 最古の着手できるWIには「一括着手可」も含め、先行をたどった全件と同じレーンへ一緒に割り当てる。
+  「先行の処理待ち」は先行のレーンへ足せるかを調べ、足せなければ先行の終了を待つ。
+  〔変〕は本文だけでなく先行の状態による区別の変化も示すので、前の判断を見直す。
 - 候補一覧は`atk wi process-loop candidates --pull`で取得し、通信失敗を候補0件と誤認しない。
   個別確認は`atk wi list --jsonl --state=processable --selection-candidates --target-repo=<絶対パス> --target-branch=auto --pull`を使う。
   語句検索は`atk wi grep --state=processable <語>`を使う。

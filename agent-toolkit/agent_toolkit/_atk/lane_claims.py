@@ -1,0 +1,163 @@
+"""レーンへ割り当てたWIの着手と、割り当てをやめたWIの返却。  pyfltr: allow-comment
+
+割り当ての登録はその場所にしか無く、別の場所からは未割当に見える。
+着手（`processing`と所有）は全部の場所へ同期されるため、割り当てる操作の中で着手し、同じWIを別の場所が取らないようにする。
+担当は`atk wi start-processing`で所有を引き継ぐ。
+"""
+
+from __future__ import annotations
+
+import collections.abc
+import dataclasses
+import datetime
+import pathlib
+import subprocess
+import typing
+
+from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk import outcome
+from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.wi import deferred_merge, entries, readiness
+from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
+from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._common import private_notes
+from agent_toolkit._common.rejection import Check
+
+_ATTEMPTS = 3
+"""他の場所の着手と競合した時に、状態を読み直して選び直す回数。  pyfltr: allow-comment"""
+
+_STARTABLE_WAITS = frozenset({"dependency-unmet-internal", "when-idle"})
+"""割り当てれば着手してよい待ち。同じリポジトリの先行を待つ項目と、後回しの印だけの項目を指す。  pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass(frozen=True)
+class Claims:
+    """割り当てたWIごとの着手の結果。
+
+    `taken`は別の会話か場所が所有していて割り当てから外すWI、`not_started`は待ちや終了などで着手せずに割り当てへ残すWIである。
+    pyfltr: allow-comment
+    """
+
+    started: tuple[str, ...] = ()
+    not_started: tuple[tuple[str, str], ...] = ()
+    taken: tuple[tuple[str, str], ...] = ()
+
+    def result(self) -> dict[str, typing.Any]:
+        return {
+            "started_wis": list(self.started),
+            "not_started_wis": [{"wi": name, "reason": reason} for name, reason in self.not_started],
+            "dropped_wis": [{"wi": name, "reason": reason} for name, reason in self.taken],
+        }
+
+
+def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
+    with _wi_sync.repo_lock(notes):
+        _wi_sync.pull(notes)
+    foreign = _lane_records.foreign_holders(names, callers)
+    found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
+    states = {path.name: state for path, _repo, _text, state, _kind in found}
+    inbox = {name for name in names if states.get(name) == WI_STATE_INBOX}
+    waits = readiness.calculate_readiness(notes, None).blocked_reasons if inbox else {}
+    started, not_started = [], []
+    for name in names:
+        if name in foreign or states.get(name) == WI_STATE_PROCESSING:
+            continue
+        reason = waits.get(name) if name in inbox else states.get(name, "キューに無い")
+        if reason is None or (name in inbox and reason in _STARTABLE_WAITS):
+            started.append(name)
+        else:
+            not_started.append((name, reason))
+    return Claims(tuple(started), tuple(not_started), tuple(sorted(foreign.items())))
+
+
+def claim(
+    names: collections.abc.Iterable[str],
+    callers: frozenset[str],
+    *,
+    requested: collections.abc.Set[str] = frozenset(),
+    partial: bool = True,
+) -> Claims:
+    """割り当てるWIのうち`inbox`で着手できるものを`processing`にする。
+
+    `requested`は今回新しく割り当てるWIで、その全てを他が所有していれば割り当てる意味が無いため失敗する。
+    `partial=False`（選定原本による割り当て）は、外すWIが1件でもあれば着手せずに失敗する。  pyfltr: allow-comment
+    """
+    notes = private_notes.default_private_notes()
+    targets = sorted(set(names))
+    if not targets or not notes.is_dir():
+        return Claims()
+    for attempt in range(1, _ATTEMPTS + 1):
+        plan = _plan(notes, targets, callers)
+        taken = {name for name, _reason in plan.taken}
+        if taken and (not partial or (requested or set(targets)) <= taken):
+            raise ValueError(
+                Check.OWNER.explain(
+                    f"割り当てるWIを別の会話か場所が処理中: {'、'.join(reason for _name, reason in plan.taken)}。"
+                    "そのWIを除いて選び直し、同じ操作を再実行する"
+                )
+            )
+        if not plan.started:
+            return plan
+        now = datetime.datetime.now()
+        owner = _lease.acquire(now)
+        try:
+            transitions.transition_entries(
+                notes,
+                action="start-processing",
+                filenames=list(plan.started),
+                now=now,
+                actor_is_agent=is_agent_environment(),
+                lease=owner,
+            )
+        except (subprocess.CalledProcessError, ValueError, SystemExit) as error:
+            # 読んだ後に他の場所が着手したか同期が進んだ時は、状態を読み直して選び直す。  # pyfltr: allow-comment
+            if attempt == _ATTEMPTS:
+                raise ValueError(f"割り当てるWIに着手できない: {error}。`atk wi list`で状態を確かめて再実行する") from error
+            continue
+        _lease.remember(notes, plan.started, owner.id)
+        return plan
+    raise AssertionError("到達しない")
+
+
+def release(names: collections.abc.Iterable[str], callers: frozenset[str]) -> list[str]:
+    """割り当てをやめたWIのうち、操作する会話が所有する`processing`の項目を`inbox`へ戻し、戻した名前を返す。
+
+    統合を終えて公開後の観測だけを待つ項目は、観測の担当が所有を使うため戻さない。
+    担当が引き継いだ項目は試して戻したものとして、通常の差し戻しと同じ記録を残す。
+    割り当ての変更は済んでいるため、戻せなくても警告だけを出す。  pyfltr: allow-comment
+    """
+    notes = private_notes.default_private_notes()
+    targets = sorted(set(names))
+    if not targets or not notes.is_dir():
+        return []
+    holders = _lease.current_leases(notes, targets)
+    held = set(holders) - set(_lane_records.foreign_holders(targets, callers))
+    found, _ = entries.read_named_entries(notes, [(name, name) for name in targets], target_repo=None)
+    returning = sorted(
+        path.name for path, _, text, _, _ in found if path.name in held and not deferred_merge.observation_only(text)
+    )
+    returned: list[str] = []
+    for unassigned in (True, False):
+        names_to_return = [name for name in returning if (holders[name].session in callers) is unassigned]
+        if not names_to_return:
+            continue
+        try:
+            transitions.transition_entries(
+                notes,
+                action="return-to-inbox",
+                filenames=names_to_return,
+                now=datetime.datetime.now(),
+                actor_is_agent=is_agent_environment(),
+                unassigned=unassigned,
+            )
+        except (subprocess.CalledProcessError, OSError, ValueError, SystemExit) as error:
+            outcome.report_warning(
+                f"割り当てから外したWIをinboxへ戻せなかった（{'、'.join(names_to_return)}: {error}）",
+                next_action=f"`atk wi return-to-inbox {' '.join(names_to_return)}`を実行してください",
+                source="lane-claim-release",
+            )
+            continue
+        returned.extend(names_to_return)
+    return sorted(returned)

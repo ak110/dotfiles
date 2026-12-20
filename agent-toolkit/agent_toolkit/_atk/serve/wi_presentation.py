@@ -148,6 +148,7 @@ class ListEntry(_OwnedEntry):
     target_repo_id: typing.NotRequired[str]
     ready: bool
     candidate: bool
+    startable_together: bool
     blocked: bool
     blocked_reason: str | None
     waiting_for_answer: bool

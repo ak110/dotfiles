@@ -164,6 +164,7 @@ def _transition_commit_message(action: str, count: int, note: str | None) -> str
     return {
         "start-processing": f"chore: start processing {count} {item_word}",
         "return-to-inbox": f"chore: return {count} {item_word} to inbox",
+        "unassign": f"chore: unassign {count} {item_word}",
         "hold": f"chore: hold {count} {item_word}",
         "unhold": f"chore: unhold {count} {item_word}",
         "adopt": f"chore: process {count} {item_word} (adopted)",
@@ -247,10 +248,13 @@ def transition_entries(
     user_instruction: bool = False,
     force_lease_reason: str | None = None,
     closing_reply: str | None = None,
+    unassigned: bool = False,
 ) -> list[str]:
     """項目の状態を移す。
 
     `closing_reply`は、閉じるスレッド形式のUWIへ残すユーザーへの最後の一言とする（adopt・rejectだけ）。
+    `unassigned`は、担当が引き継ぐ前に割り当てをやめた差し戻しを表す。
+    試して戻した項目として次の一手を求められないようcommitの件名を分け、レーンの登録にも返却を残さない。
     pyfltr: allow-comment
     """
     cooldown = cooldown or Cooldown()
@@ -345,7 +349,7 @@ def transition_entries(
         )
         for path in attachment_paths:
             path.unlink()
-        message = _transition_commit_message(action, len(paths), note)
+        message = _transition_commit_message("unassign" if unassigned else action, len(paths), note)
         changed = restoration.changes((*paths, *attachment_paths))
         if action == "start-processing":
             mutation.commit(message, changed, exclusive_claim=True, claim_originals=originals)
@@ -353,7 +357,8 @@ def transition_entries(
             mutation.commit_guarded(message, changed, lease_check)
         else:
             mutation.commit(message, changed)
-    _record_lane_returns(returned)
+    if not unassigned:
+        _record_lane_returns(returned)
     return [path.name for path in paths]
 
 

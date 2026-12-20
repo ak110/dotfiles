@@ -68,6 +68,8 @@ class ReadinessResult:
     unconfirmed_dependency_waits: tuple[tuple[str, str], ...] = ()
     unanswered_uwi_waits: frozenset[str] = frozenset()
     internal_prerequisites: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    startable_together: frozenset[str] = frozenset()
+    """内部の先行を待つWIのうち、自分も先行の全ても`inbox`で、1組で割り当てれば始められるもの。  pyfltr: allow-comment"""
 
     @functools.cached_property
     def blocked_reasons(self) -> dict[str, str]:
@@ -277,6 +279,23 @@ def _internal_dependency_waits(
                 internal.discard(key)
                 changed = True
     return internal
+
+
+def _startable_together(
+    internal_waits: set[tuple[str, str | None]],
+    wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]],
+    inbox: set[tuple[str, str | None]],
+) -> set[tuple[str, str | None]]:
+    """先行が既に処理中のWIは、その担当が終えるまで始められないため除く。  pyfltr: allow-comment"""
+    together = internal_waits & inbox
+    while removed := {
+        key
+        for key in together
+        for target in wait_targets[key]
+        if (pair := (target.filename, target.target_repo)) not in inbox or (pair in internal_waits and pair not in together)
+    }:
+        together -= removed
+    return together
 
 
 def _indexed_record(entry: IndexedEntry) -> _wi_entries.EntryRecord:
@@ -761,6 +780,9 @@ def calculate_readiness(
                 )
                 blocked.extend({name for name, _ in idle_pending} - set(blocked))
     eligible = ready | internal_waits
+    inbox: set[tuple[str, str | None]] = {
+        (path.name, repo) for path, repo, _text, state, _kind in snapshot if state == WI_STATE_INBOX
+    }
     return ReadinessResult(
         ready=tuple(sorted({name for name, _repo in ready})),
         blocked=tuple(sorted(blocked)),
@@ -794,4 +816,5 @@ def calculate_readiness(
                 if (name, repo) in internal_waits
             )
         ),
+        startable_together=frozenset(name for name, _repo in _startable_together(internal_waits, internal_wait_targets, inbox)),
     )

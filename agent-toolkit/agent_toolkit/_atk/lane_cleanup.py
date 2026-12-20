@@ -14,6 +14,7 @@ import time
 import typing
 
 from agent_toolkit._atk import lane_activity as _lane_activity
+from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import lane_report, lane_retirement, lane_run, lane_worktree_cleanup, managed_temp
 from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
@@ -184,6 +185,7 @@ def cleanup(
         # 保存先を確保して全登録の判定を残してから削除する。保存失敗では資源を保持する。
         _lane_records.save(result_path, result)
         metrics = retired_lane_metrics.prepare([(path, record) for path, record, _lock in records], time.time())
+        assigned = {path: _lane_records.allocation(dict(record)) for path, record, _lock in records if discard or force}
         for path, record, lock in records:
             try:
                 _remove(
@@ -210,6 +212,16 @@ def cleanup(
         _lane_records.save(result_path, result)
     _lane_records.sweep()
     retired_lane_metrics.prune(time.time())
+    # 担当がいなくなる割り当てのWIを処理中のまま残さない。登録の排他を解いてからWIを変える。  # pyfltr: allow-comment
+    abandoned = {
+        name
+        for path, current in assigned.items()
+        if not path.exists()
+        for name in set(current["lane_wis"]) - set(current["processed_wis"])
+    }
+    if abandoned:
+        result["returned_wis"] = _lane_claims.release(abandoned, callers)
+        _lane_records.save(result_path, result)
     return result
 
 

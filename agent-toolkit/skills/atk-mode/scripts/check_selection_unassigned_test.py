@@ -8,10 +8,11 @@ import typing
 import pytest
 import yaml
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_records, run_script
+from agent_toolkit._atk import lane_claims, lane_records, run_script
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.listing import selection_snapshot
 from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._common import delegated_session, private_notes
 from agent_toolkit._testing import git_repository, wi_entry_files
 
 _REPO = "github.com/test/selection"
@@ -368,6 +369,36 @@ def test_external_wait_and_unrelated_release_are_not_flagged(
     rows = {row["wi"]: row for row in json.loads(capsys.readouterr().out)["unassigned"]}
     assert "unattended_return" not in rows[_URGENT]
     assert "unattended_return" in rows[_NORMAL]
+
+
+def test_unassigned_wi_is_flagged_only_after_its_delegate_took_over(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """担当が引き継ぐ前に割り当てをやめたWIは、試して戻したものに数えない。  pyfltr: allow-comment"""
+    repo, notes, selected = queue
+    monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args, **_kwargs: notes)
+    for name in (*delegated_session.CURRENT_CONVERSATION_ENVS, delegated_session.OWNER_SESSION_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "parent")
+    callers = frozenset({"parent"})
+    assert lane_claims.claim([_URGENT, _NORMAL], callers).started == (_URGENT, _NORMAL)
+
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "worker")
+    monkeypatch.setenv(delegated_session.OWNER_SESSION_ENV, "parent")
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "start-processing", _NORMAL, f"--target-repo={_REPO}"])
+    assert result.value.code == 0
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "parent")
+    monkeypatch.delenv(delegated_session.OWNER_SESSION_ENV)
+    assert lane_claims.release([_URGENT, _NORMAL], callers) == [_URGENT, _NORMAL]
+    capsys.readouterr()
+
+    assert _command(repo, selected) == 0
+    rows = {row["wi"]: row for row in json.loads(capsys.readouterr().out)["unassigned"]}
+    assert "unattended_return" not in rows[_URGENT] and "unattended_return" in rows[_NORMAL]
 
 
 def test_selection_addition_warns_unattended_returns_even_without_new_lane(

@@ -91,7 +91,7 @@ def test_publication_to_another_branch_binds_integration_and_destination(flow: _
     # pyfltr: allow-comment 送信先の先端が古ければ、その先の範囲のWIも照合する。
     refs[_FEATURE] = published
     code, _, error = check(published, "--destination", "feature", "--destination-head", published)
-    assert code == 1 and f"- {pending}（状態 inbox）: {base}" in error
+    assert code == 1 and f"- {pending}（状態 processing）: {base}" in error
 
     # pyfltr: allow-comment 観測と照会の不一致（作成・移動・消失）と、照会の失敗。
     for state, args in (

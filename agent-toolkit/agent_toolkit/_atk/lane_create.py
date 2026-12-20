@@ -15,6 +15,7 @@ from agent_toolkit._atk import (
     selection_validation,
 )
 from agent_toolkit._atk import lane_activity as _lane_activity
+from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi import deferred_merge, entries
@@ -331,7 +332,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
         # 番号を引き継いだ新しい割当が使用中なら、元の割当を保ったまま空き番号で準備し直す。  # pyfltr: allow-comment
         fixed, automatic = None, True
     path = _lane_records.record_path(common, args.base_branch, args.lane)
-    with _lane_records.lane_locked(path):
+    with _lane_records.lane_locked(path) as lock:
         if path.exists():
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not _same_target(existing, repo, common, args.base_branch, bounded):
@@ -365,15 +366,27 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     saved["wis"] = existing["wis"]
                     saved.pop(_lane_records.RETURNED_KEY, None)
                     _lane_records.save(path, saved)
+            try:
+                claims = _claim(args, callers, current, requested=set(current["lane_wis"]) - set(previous_wis))
+            except BaseException as error:
+                if args.wi and (note := _restore_wis(common, scope, path, previous_wis, existing["wis"])):
+                    raise ValueError(f"{str(error).rstrip('。')}。{note}") from error
+                raise
+            if _drop_taken(existing, claims):
+                saved["wis"] = existing["wis"]
+                _lane_records.save(path, saved)
+                current = _lane_records.allocation(existing)
+            removed = set(previous_wis) - set(current["lane_wis"])
             if wis_only:
-                result = dict(_lane_records.record_summary(saved), record_path=str(path), reused=True)
+                result = dict(_lane_records.record_summary(saved), record_path=str(path), reused=True, **claims.result())
+                result["returned_wis"] = _lane_claims.release(removed, callers)
                 if bypass_warnings:
                     result["bypass_warnings"] = bypass_warnings
                     if reason:
                         result["bypass_reason"] = reason
                 return result
             try:
-                return _reuse(
+                result = _reuse(
                     args,
                     callers,
                     existing,
@@ -387,6 +400,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     commands=commands,
                 )
             except BaseException as error:
+                _lane_claims.release(claims.started, callers)
                 if not args.wi:
                     raise
                 notes = [_restore_wis(common, scope, path, previous_wis, existing["wis"])]
@@ -397,6 +411,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 if isinstance(error, ValueError):
                     raise ValueError("。".join([str(error).rstrip("。"), *filter(None, notes)])) from error
                 raise
+            returned = _lane_claims.release(removed, callers)
+            return {**result, **claims.result(), "returned_wis": returned}
         if force:
             raise ValueError(Check.MISTAKE.explain("--forceは既存レーンの--wi縮小でのみ指定できる"))
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
@@ -474,8 +490,36 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _require_current_merge_work(repo, args.base_branch, set(allocated))
             _require_unshared_wis(common, args.base_branch, path, allocated)
             _lane_records.save(path, record)
-        prepare(record, path)
-        return dict(_lane_records.record_summary(record), record_path=str(path), reused=False)
+        try:
+            claims = _claim(args, callers, _lane_records.allocation(record), requested=set(allocated))
+        except BaseException:
+            # 着手できない割り当ての登録を残すと、番号と作成先を占有し続ける。  # pyfltr: allow-comment
+            _lane_records.retire_record(path, lock)
+            raise
+        if _drop_taken(record, claims):
+            _lane_records.save(path, record)
+        try:
+            prepare(record, path)
+        except BaseException:
+            _lane_claims.release(claims.started, callers)
+            raise
+        return dict(_lane_records.record_summary(record), record_path=str(path), reused=False, **claims.result())
+
+
+def _claim(
+    args: argparse.Namespace, callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]
+) -> _lane_claims.Claims:
+    """割り当ての未処置のWIに着手する。選定原本は書き換えられないため、外すWIがあれば失敗させる。  pyfltr: allow-comment"""
+    pending = set(current["lane_wis"]) - set(current["processed_wis"])
+    return _lane_claims.claim(pending, callers, requested=requested & pending, partial=args.selection_file is None)
+
+
+def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
+    """別の会話か場所が所有するWIを割り当てから外し、外したかを返す（保存は呼び出し側が行う）。  pyfltr: allow-comment"""
+    taken = {name for name, _reason in claims.taken}
+    if taken:
+        record["wis"] = [name for name in record["wis"] if name not in taken]
+    return bool(taken)
 
 
 def _reuse(

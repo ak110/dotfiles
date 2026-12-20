@@ -286,6 +286,7 @@ class Operations:
                     "candidate": processable and filename in candidates,
                     "blocked": reason is not None or (processable and answered and filename in readiness.unconfirmed_branches),
                     "blocked_reason": reason,
+                    "startable_together": reason is not None and filename in readiness.startable_together,
                     "waiting_for_answer": reason is not None and filename in readiness.unanswered_uwi_waits,
                     "owner": owners.describe(filename, metadata) if indexed.state == wi_constants.WI_STATE_PROCESSING else None,
                     **_branch_field(item_branch),

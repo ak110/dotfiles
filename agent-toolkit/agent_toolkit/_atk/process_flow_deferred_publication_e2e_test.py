@@ -210,6 +210,7 @@ def test_inbox_wi_whose_resume_commit_is_in_target_is_not_a_deferred_candidate(f
 def test_inbox_wi_whose_resume_commit_is_in_integration_range_is_rejected(flow: _Flow) -> None:
     deferred, idle = (_add_awi(flow, title) for title in ("延期", "未処置"))
     lane = _publication_lane(flow, deferred, idle)
+    flow.ok("wi", "return-to-inbox", deferred, "--target-repo", str(flow.repo))
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
     head = _implement(flow, lane, deferred)

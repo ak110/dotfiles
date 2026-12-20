@@ -16,6 +16,8 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`と`agent-toolk
 ## 主な手順
 
 - **押さえと解放**: 着手・本文更新・マージ用更新時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で所有を押さえ、中断や待機設定後は`atk wi return-to-inbox`で戻す。
+  レーンへの割り当てでは`atk lane create`が着手し、担当が`atk wi start-processing`で所有を引き継ぐ。
+  準備失敗・`--wi`の縮小・`atk lane delete`の`--discard`か`--force`による回収では、操作した会話が所有する未処置分だけを`inbox`へ戻し、公開後の観測待ちは残す。
   ユーザーの保留（`hold`）はユーザー明示指示時の`--user-instruction`を除きエージェント側で設定・解除しない。
 - **承認型UWIと元項目**:
   - 事後承認型UWIは元項目を留めずに終了させる（肯定単独回答は自動`adopted`、是正回答はそのUWI自体を作業要求として処理する）。

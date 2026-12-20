@@ -26,6 +26,24 @@ class TestReadiness:
         assert result.ready == ("awi.md",)
         assert result.actionable_count == 1
 
+    def test_startable_together_requires_every_prerequisite_in_inbox(self, tmp_path: pathlib.Path) -> None:
+        """先行が処理中なら、その先を待つWIも含めて、一緒に割り当ててもすぐには始められない。  pyfltr: allow-comment"""
+        repo = "github.com/example/repo"
+        write_awi(tmp_path, "first.md")
+        write_awi(tmp_path, "second.md", depends_on=("first.md",))
+        write_awi(tmp_path, "third.md", depends_on=("second.md",))
+        write_awi(tmp_path, "processing.md", state="processing")
+        write_awi(tmp_path, "behind.md", depends_on=("processing.md", "first.md"))
+        write_awi(tmp_path, "behind-next.md", depends_on=("behind.md",))
+        write_awi(tmp_path, "processing-waits.md", state="processing", depends_on=("first.md",))
+
+        before = _wi_readiness.calculate_readiness(tmp_path, repo)
+        assert before.startable_together == {"second.md", "third.md"}
+        assert set(before.internal_dependency_waits) > {"second.md", "third.md", "behind.md", "behind-next.md"}
+
+        write_awi(tmp_path, "first.md", state="processing")
+        assert _wi_readiness.calculate_readiness(tmp_path, repo).startable_together == frozenset()
+
     def test_legacy_local_path_matches_canonical_readiness_target(self, tmp_path: pathlib.Path) -> None:
         local_repo = tmp_path / "repo"
         git_repository.init_repository(local_repo, origin="git@github.com:example/repo.git")

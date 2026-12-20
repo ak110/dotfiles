@@ -26,6 +26,7 @@ from pytilpack import modelcheck
 
 from agent_toolkit._atk import (
     lane,
+    lane_claims,
     lane_cleanup,
     lane_create,
     lane_integration,
@@ -36,6 +37,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._atk.loop import retired_lane_metrics
 from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository, interleaving_mutants, wi_entry_files
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
@@ -47,7 +49,8 @@ _LANE_X = "lane-20261207-110000-001"
 _LANE_Y = "lane-20261207-110000-002"
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 _MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT", ("conversation-owner", "publication-ignores-state")
+    "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+    ("conversation-owner", "publication-ignores-state", "claim-ignores-holder", "discard-keeps-started"),
 )
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "") == "all"
 
@@ -63,6 +66,8 @@ class _Scenario:
     prepared: tuple[str, ...]
     leased: bool = False
     wis: tuple[str, ...] = (_X,)
+    queued: bool = False
+    """割り当てるWIを`inbox`から始め、着手と返却を手順に含める。  pyfltr: allow-comment"""
 
 
 _SCENARIOS = (
@@ -77,7 +82,10 @@ _SCENARIOS = (
     _Scenario("integrate-vs-publish", 2, ("lane", "commit")),
     _Scenario("failed-reuse-vs-create", 2, ("lane", "commit", "integrated", "partial", "ahead"), wis=(_X, _Y)),
     _Scenario("returned-reuse-vs-delete", 2, ("lane", "commit", "integrated", "partial", "returned"), wis=(_X, _Y)),
+    _Scenario("start-vs-elsewhere", 2, (), queued=True),
+    _Scenario("discard-vs-create", 2, ("lane",), queued=True),
 )
+_ELSEWHERE = "elsewhere"
 _CONVERSATIONS = {"A": "conversation-a", "B": "conversation-b", "C": "conversation-c"}
 
 
@@ -175,9 +183,10 @@ def _instrument(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
 
 def _leases(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
     now = datetime.datetime.now(datetime.UTC)
+    recorded = lease.current_leases
 
-    def current(_notes: pathlib.Path, names: Any) -> dict[str, lease.Holder]:
-        return {
+    def current(notes: pathlib.Path, names: Any) -> dict[str, lease.Holder]:
+        return recorded(notes, names) | {
             name: lease.Owner("id", lease.host_name(), lease.Kind.DELEGATE, holders[name], None, now)
             for name in names
             if name in holders
@@ -186,12 +195,49 @@ def _leases(monkeypatch: pytest.MonkeyPatch, holders: dict[str, str]) -> None:
     monkeypatch.setattr(lease, "current_leases", current)
 
 
+def _owner(session: str) -> lease.Owner:
+    context = lease.Context(supervisor_id=lambda: None, conversation_process=lambda _session: None)
+    return lease.acquire(datetime.datetime.now(datetime.UTC), {"CLAUDE_CODE_SESSION_ID": session}, context)
+
+
+def _queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """WIの読み取りと、状態と所有を確かめて書く着手・返却を、それぞれ1手順にする。
+
+    private-notesの同期の中の順序は`git-sync-interleavings`が確かめるため、操作の結果だけを表す。  pyfltr: allow-comment
+    """
+    real_plan = lane_claims._plan
+
+    def plan(*args: Any) -> lane_claims.Claims:
+        modelcheck.step(("queue",), write=False, label="read-queue")
+        return real_plan(*args)
+
+    def transition(notes: pathlib.Path, *, action: str, filenames: list[str], **_options: Any) -> list[str]:
+        modelcheck.step(("queue",), write=True, label=action)
+        session = _CONVERSATIONS.get(_actor(), _CONVERSATIONS["A"])
+        if any(holder.session != session for holder in lease.current_leases(notes, filenames).values()):
+            raise ValueError("別の着手が処理中")
+        starting = action == "start-processing"
+        for name in filenames:
+            _write_wi(notes, name, "processing" if starting else "inbox", _owner(session) if starting else None)
+        return filenames
+
+    monkeypatch.setattr(lane_claims, "_plan", plan)
+    monkeypatch.setattr(lane_claims.transitions, "transition_entries", transition)
+    monkeypatch.setattr(lease, "remember", lambda *_args: None)
+
+
 def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     """既知の誤り（持ち主を作った会話のIDで判定する版、WIの処置を読まずに公開を通す版）を再現する。  pyfltr: allow-comment"""
     if _MUTANT == "publication-ignores-state":
         interleaving_mutants.replace(
             monkeypatch, lane_publication, "_settlement", _MUTANT, lambda _real: lambda *_args: "adopted"
         )
+        return
+    if _MUTANT == "claim-ignores-holder":
+        interleaving_mutants.replace(monkeypatch, lane_records, "foreign_holders", _MUTANT, lambda _real: lambda *_args: {})
+        return
+    if _MUTANT == "discard-keeps-started":
+        interleaving_mutants.replace(monkeypatch, lane_claims, "release", _MUTANT, lambda _real: lambda *_args: [])
         return
     if _MUTANT != "conversation-owner":
         return
@@ -208,8 +254,11 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     interleaving_mutants.replace(monkeypatch, lane_records, "processing_wis", _MUTANT, make)
 
 
-def _write_wi(notes: pathlib.Path, name: str, state: str) -> None:
-    wi_entry_files.entry_path(notes, name).write_text(f"---\ntype: awi\nstate: {state}\n---\n\n# WI\n", encoding="utf-8")
+def _write_wi(notes: pathlib.Path, name: str, state: str, owner: lease.Owner | None = None) -> None:
+    data: dict[str, object] = {"target_repo": "github.com/test/repo", "type": "awi", "state": state}
+    if owner is not None:
+        data[lease.KEY] = owner.to_frontmatter()
+    wi_entry_files.entry_path(notes, name).write_text(serialize_frontmatter(data, "\n# WI\n"), encoding="utf-8")
 
 
 def _returned(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
@@ -223,6 +272,7 @@ def _returned(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -
 def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario) -> _World:
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: scenario.limit)
     _leases(monkeypatch, {_X: _CONVERSATIONS["A"]} if scenario.leased else {})
+    _queue(monkeypatch)
     work = tmp_path / "work"
     repo = git_repository.init_repository(work / "repo", initial_branch="main", commit_message="初期状態")
     state = state_paths.state_dir()
@@ -234,7 +284,8 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     processed = [_X] if {"partial", "settled"} & set(scenario.prepared) else []
     for name in (_X, _Y, _Z):
-        _write_wi(notes, name, "adopted" if name in processed and not scenario.leased else "processing")
+        state_name = "adopted" if name in processed and not scenario.leased else "inbox" if scenario.queued else "processing"
+        _write_wi(notes, name, state_name)
     world = _World(repo, state, notes, tmp_path / "snapshot", base)
     if "lane" in scenario.prepared:
         created = lane_create.create(_create_args(repo, _LANE_X, *scenario.wis), frozenset({_CONVERSATIONS["A"]}))
@@ -397,7 +448,26 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             world.unsettled_publications.extend(_unsettled(world, candidate))
         return result
 
+    def discard() -> Any:
+        return _attempt(
+            lambda: lane_cleanup.cleanup(
+                frozenset({_CONVERSATIONS["A"]}), target=lane_records.find_records(_LANE_X)[0], discard=True
+            )
+        )
+
+    def start_elsewhere() -> Any:
+        """別の場所の会話が、割り当ての登録を見ずにXへ着手する。  pyfltr: allow-comment"""
+        modelcheck.step(("queue",), write=True, label="start-elsewhere")
+        if "state: inbox" not in wi_entry_files.entry_path(world.notes, _X).read_text(encoding="utf-8"):
+            return ValueError("処理中のため着手できない")
+        _write_wi(world.notes, _X, "processing", dataclasses.replace(_owner(_CONVERSATIONS["C"]), host=_ELSEWHERE))
+        return {_ELSEWHERE: True}
+
     match scenario.key:
+        case "start-vs-elsewhere":
+            return {"A": create("A", _LANE_X, _X, _Y), "C": start_elsewhere}
+        case "discard-vs-create":
+            return {"A": discard, "B": create("B", _LANE_Y, _X)}
         case "limit":
             return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y)}
         case "same-wi":
@@ -442,6 +512,8 @@ def _unsettled(world: _World, candidate: str) -> list[str]:
 def _label(value: Any) -> str:
     if not isinstance(value, dict):
         return "拒否"
+    if _ELSEWHERE in value:
+        return "別の場所で着手"
     if "settlement" in str(value.get("wis")):
         return "公開可"
     if "removed" in value:
@@ -516,6 +588,23 @@ def _violations(world: _World, scenario: _Scenario, returns: dict[str, Any]) -> 
             observed = retired_lane_metrics.read([world.integrated_report], time.time())
             if bool(removed) != bool(observed) or (observed is not None and observed[0].wi_count != 1):
                 found.append("性質5: 有効に回収した記録から割当を復元できないか、保持中の割当を回収済みと表示した")
+    if scenario.queued:
+        found += _claim_violations(world, records)
+    return found
+
+
+def _claim_violations(world: _World, records: list[dict[str, Any]]) -> list[str]:
+    """割り当てとWIの状態・所有の食い違いを、着手と返却のコードを使わずに返す。  pyfltr: allow-comment"""
+    found = []
+    assigned = {name: world.creators[record["lane"]] for record in records for name in record["wis"]}
+    for name in (_X, _Y, _Z):
+        text = wi_entry_files.entry_path(world.notes, name).read_text(encoding="utf-8")
+        owner = next((session for session in _CONVERSATIONS.values() if f"session: {session}" in text), None)
+        creator = assigned.get(name)
+        if creator is not None and owner != creator:
+            found.append(f"性質7: 割り当てたWIを、割り当てた会話が処理中にしていない（{name}: 所有{owner}）")
+        if creator is None and owner is not None and f"host: {_ELSEWHERE}" not in text:
+            found.append(f"性質7: どの割り当てにも無いWIが処理中のまま残った（{name}: 所有{owner}）")
     return found
 
 
