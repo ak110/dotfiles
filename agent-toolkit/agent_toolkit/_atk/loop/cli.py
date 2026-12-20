@@ -207,11 +207,12 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
 
             for notice in publisher_status.notices(lambda: entries):
                 print(notice)
-        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False)
+        ready: set[str] = set()
+        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False, actionable=ready)
         print(snapshot.merge_wait_line(queue, state, now))
-    if local:
-        for line in lane_presence.collect(private_notes)[1]:
-            print(line)
+        if local:
+            for line in lane_presence.from_queue(entries, ready, unknown=queue is None)[1]:
+                print(line)
     print(intake_status.display_line())
     print(f"記録: {directory}")
 

@@ -182,7 +182,7 @@ def _publication(context: Context) -> CommandResult:
 
 
 def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context) -> tuple[list[str], list[str]]:
-    """前回の実施の後に期限が来た項目と、根拠も再確認の回数もない冷却期限の項目。  pyfltr: allow-comment"""
+    """前回の実施の後に期限を迎えた項目と、根拠も再確認の回数もない冷却期限の項目。  pyfltr: allow-comment"""
     expired, unfounded = [], []
     for row in entries:
         if row.state != wi_constants.WI_STATE_INBOX or not (value := row.metadata.get("cooldown_until")):
@@ -239,7 +239,6 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
 
 def _queue(context: Context) -> CommandResult:
     report = _Report()
-    report.reasons.extend(lane_presence.collect(context.notes)[1])
     counts: dict[str, int | None] = {}
     args = ["wi", "reconcile-remote"]
     if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:
@@ -292,14 +291,16 @@ def _queue(context: Context) -> CommandResult:
         report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))
         return dataclasses.replace(report.result(), queue_counts=counts)
     entries = snapshot.scan_entries(context.notes)
-    queue = snapshot.scan_queue(context.notes, context.now, entries)
+    ready: set[str] = set()
+    queue = snapshot.scan_queue(context.notes, context.now, entries, actionable=ready)
+    report.reasons.extend(lane_presence.from_queue(entries, ready, unknown=queue is None)[1])
     observed_at = time.time()
     if entries is None or queue is None or queue["unassigned"] is None:
         report.reasons.append("キューかレーンの登録を読めない")
         return dataclasses.replace(report.result(), queue_counts=counts)
     if answered := queue["unassigned"]["回答済みUWI"]["count"]:
         report.reasons.append(f"未割当の回答済みUWIが{answered}件ある")
-    for label, names in zip(("期限が来た項目", "根拠のない冷却期限"), _cooldowns(entries, context), strict=True):
+    for label, names in zip(("期限を迎えた項目", "根拠のない冷却期限"), _cooldowns(entries, context), strict=True):
         if names:
             report.reasons.append(f"{label}が{len(names)}件ある: {'、'.join(names)}")
     counts["積み残し"] = queue.get("backlog_regular")
@@ -423,7 +424,7 @@ def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
         "`~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`に従い、次の項目の適用の要否を判定し、"
         f"当てはまる項目を適用して検証する。反映先は`{repo}`とする。\n\n{listed}\n\n"
         "一覧は`~/.claude/skills/apply-followup-ledger/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
-        "## 調査結果と判断根拠\n\n場所の間で共有する確認記録に、上の項目の判定がないか、再確認の時期が来ている。\n\n"
+        "## 調査結果と判断根拠\n\n場所の間で共有する確認記録に、上の項目の判定がないか、再確認の時期を迎えた。\n\n"
         "## 完成条件\n\n上の全項目の判定が同手順の確認記録に保存され、適用した項目の検証が成功している。\n"
     )
 
