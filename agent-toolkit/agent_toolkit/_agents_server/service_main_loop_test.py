@@ -1,5 +1,4 @@
 import asyncio
-import json
 import os
 import pathlib
 import subprocess
@@ -14,6 +13,7 @@ from agent_toolkit._agents_server import service, service_transport, service_typ
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment
+from agent_toolkit._testing import service_ready
 
 pytestmark = pytest.mark.timeout(30)
 
@@ -65,7 +65,8 @@ def _forward_until_closed(
 
     pyfltr: allow-comment
     """
-    ready = json.loads((directory / "old.json").read_text(encoding="utf-8"))
+    ready = service_ready.read(directory, "old")
+    assert ready is not None
     events: list[str] = []
     with service_transport.connect(ready["endpoint"], ready["process"]) as peer:
         service_transport.send(
@@ -117,10 +118,7 @@ async def _switch_with_forwarders(
     forwarding: dict[str, asyncio.Task[list[str]]] = {}
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as resident:
         try:
-            while not (directory / "old.json").exists():
-                assert not serving.done()
-                await asyncio.sleep(0.01)
-            old = json.loads((directory / "old.json").read_text(encoding="utf-8"))
+            old = await service_ready.wait(directory, "old", service_ready.task_ended(serving))
             registry.publish("old", endpoint=old["endpoint"], process=old["process"], server_instance=old["server_instance"])
             for connection_id, acknowledge in connections:
                 connected = threading.Event()

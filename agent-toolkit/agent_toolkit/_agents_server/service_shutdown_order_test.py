@@ -42,7 +42,7 @@ from agent_toolkit._common import (
     service_distribution,
     session_registry,
 )
-from agent_toolkit._testing import service_lifetime
+from agent_toolkit._testing import service_lifetime, service_ready
 
 
 def test_shutdown_guard_keeps_ownership_for_all_orderings_of_three_obligations(tmp_path: pathlib.Path) -> None:
@@ -93,11 +93,7 @@ async def test_service_shutdown_waits_for_transferred_resource(
     serving = asyncio.create_task(service.run(directory, "G1", shutdown_requested=shutdown, stop=force_stop, resources=broker))
     try:
         async with asyncio.timeout(12):
-            ready = directory / "G1.json"
-            while not ready.exists():
-                assert not serving.done()
-                await asyncio.sleep(0.01)
-            target = json.loads(ready.read_text(encoding="utf-8"))
+            target = await service_ready.wait(directory, "G1", service_ready.task_ended(serving))
             if publish_first:
                 assert (await service_rpc.request(target, "publish", {}))["generation"] == "G1"
             if stop_before_transfer:
@@ -138,11 +134,7 @@ async def test_unpublished_candidate_expiry_respects_explicit_deferral(tmp_path:
     )
     try:
         if mode != "abandoned":
-            ready = directory / "G1.json"
-            while not ready.exists():
-                assert not serving.done()
-                await asyncio.sleep(0.01)
-            target = json.loads(ready.read_text(encoding="utf-8"))
+            target = await service_ready.wait(directory, "G1", service_ready.task_ended(serving))
             if mode == "published":
                 assert (await service_rpc.request(target, "publish", {}))["generation"] == "G1"
             await asyncio.sleep(1.1)
@@ -717,11 +709,7 @@ async def test_shutdown_request_cancels_stuck_preparation_and_ignores_unresponsi
     holder = None
     try:
         async with asyncio.timeout(15):
-            ready = directory / "G1.json"
-            while not ready.exists():
-                assert not serving.done()
-                await asyncio.sleep(0.01)
-            target = json.loads(ready.read_text(encoding="utf-8"))
+            target = await service_ready.wait(directory, "G1", service_ready.task_ended(serving))
             managers = mcp_tools._SERVICE_MANAGERS
             assert managers is not None and managers.before_controls is not None
             coordinator: Any = cast(Any, managers.before_controls).__self__

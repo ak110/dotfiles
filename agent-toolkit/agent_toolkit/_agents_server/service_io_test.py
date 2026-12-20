@@ -18,6 +18,7 @@ from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._common import codex_fast_mode, process_tree, runtime_environment
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._testing import service_ready
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -88,12 +89,7 @@ async def test_origin_resource_survives_three_owners_without_old_decoder(tmp_pat
         return runtime, notification
 
     try:
-        ready = directory / "G1.json"
-        while not ready.exists():
-            if serving.done():
-                await serving
-            await asyncio.sleep(0)
-        origin = json.loads(ready.read_text(encoding="utf-8"))
+        origin = await service_ready.wait(directory, "G1", service_ready.task_ended(serving))
         broker.owner_identity = origin["server_instance"]
         runtime, handler = controller("G1", origin)
 
@@ -179,12 +175,7 @@ async def test_consumer_failure_is_reported_as_reader_failure(tmp_path: pathlib.
         return raw
 
     try:
-        ready = directory / "G1.json"
-        while not ready.exists():
-            if serving.done():
-                await serving
-            await asyncio.sleep(0)
-        origin = json.loads(ready.read_text(encoding="utf-8"))
+        origin = await service_ready.wait(directory, "G1", service_ready.task_ended(serving))
         broker.owner_identity = origin["server_instance"]
         runtime = service_io.Runtime("G1", origin, broker, save)
         client = service_io.CodexResource.create(runtime, factory, notification, unexpected, failure)

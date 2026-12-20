@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import pathlib
 import socket
@@ -18,6 +17,7 @@ import pytest
 from agent_toolkit._agents_server import service_transport, service_types, service_wire
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import mcp_environment, runtime_environment, storage_locations
+from agent_toolkit._testing import service_ready
 
 _MARKER = "synthetic list failure"
 _SENTINEL = b"fake default log\n"
@@ -27,8 +27,8 @@ def _request(directory: pathlib.Path, generation: str, process: subprocess.Popen
     address = service_transport.endpoint(directory, generation)
     assert process.stdout is not None
     assert process.stdout.readline() == f"{generation}\n".encode(), "synthetic service did not announce readiness"
-    ready = directory / f"{generation}.json"
-    target = json.loads(ready.read_bytes())
+    target = service_ready.read(directory, generation)
+    assert target is not None
     assert target["generation"] == generation and target["endpoint"] == address
     with service_transport.connect(address, target["process"]) as peer:
         service_transport.send(peer, service_wire.hello(env, str(directory), uuid.uuid4().hex, None))
