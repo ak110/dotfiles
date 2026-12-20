@@ -240,7 +240,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk weekly": {
         "summary": "週次の作業を実行し、OSのスケジューラへ定期確認を登録する",
-        "description": "Claudeの週間上限に連動する週次作業を実行し、OSのスケジューラへ定期確認を登録する。\n\n目的: 有効な週次作業をClaudeの週間上限のリセットから12時間後に始まる週枠ごとに1回だけ実行する。\n利用場面: `run`は`atk serve`の定期の判定とOSのスケジューラが呼ぶ。`atk serve`を常駐させないホストでは`install`で定時起動を登録し、不要になれば`uninstall`で解除する。\n対象と出力: `run`は最新の週枠で結果のUWIが未保存の作業のうち、このホストで有効なもの（メタ分析、外部情報の調査、設計の点検、画面の巡回）を前景で1件ずつ`atk run-skill`の経路で実行する。リセットを確認できない間は自動起動を見送る。確認できた場合、到来済みの枠のうち最新の1回だけが対象になる。`install`はLinuxでは`atk-weekly.service`と`atk-weekly.timer`をsystemdのユーザー設定へ書いて有効にし、Windowsではタスクスケジューラへ`agent-toolkit-weekly`を登録し、15分ごとに週次の起動条件を確かめる。以前の登録は`install`の再実行で更新する。\n前提: `install`はPATHのうちプラグインの一時配置以外の`atk`か、`--atk-command`の絶対パスを登録する。Linuxの登録はinstall時のPATHを固定する。\n復元・後始末: `uninstall`で登録を解除する。`run`の実行記録は状態ディレクトリの`session-review/weekly/`に残る。",
+        "description": "Claudeの週間上限に連動する週次作業を実行し、OSのスケジューラへ定期確認を登録する。\n\n目的: 有効な週次作業をClaudeの週間上限のリセットから12時間後に始まる週枠ごとに1回だけ実行する。\n利用場面: `run`は`atk serve`の定期の判定とOSのスケジューラが呼ぶ。`atk serve`を常駐させないホストでは`install`で定時起動を登録し、不要になれば`uninstall`で解除する。\n対象と出力: `run`は最新の週枠で結果のUWIが未保存の作業のうち、このホストで有効なもの（メタ分析、外部情報の調査、設計の点検）を前景で1件ずつ`atk run-skill`の経路で実行する。リセットを確認できない間は自動起動を見送る。確認できた場合、到来済みの枠のうち最新の1回だけが対象になる。`install`はLinuxでは`atk-weekly.service`と`atk-weekly.timer`をsystemdのユーザー設定へ書いて有効にし、Windowsではタスクスケジューラへ`agent-toolkit-weekly`を登録し、15分ごとに週次の起動条件を確かめる。以前の登録は`install`の再実行で更新する。\n前提: `install`はPATHのうちプラグインの一時配置以外の`atk`か、`--atk-command`の絶対パスを登録する。Linuxの登録はinstall時のPATHを固定する。\n復元・後始末: `uninstall`で登録を解除する。`run`の実行記録は状態ディレクトリの`session-review/weekly/`に残る。",
         "epilog": "実行例:\n\n  atk weekly run\n  atk weekly install\n  atk weekly uninstall",
     },
     "atk agents": {
@@ -500,7 +500,7 @@ HELP["atk wi add"]["description"] += (
     "`--question-type report`は回答を求めない通知で、ユーザーが確認して採用するまでinboxに残る。返信されると処理の候補になる。"
     "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存するとき、"
     "本文にrun_skill_reportがなければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
-    "scopeは補わないので、起動時と同じ範囲を指定する。"
+    "`source: run-skill`のUWIでscopeを省くと、起動入力から補う。scopeの明示値は優先するため、省略を勧める。"
     "\n保存と同時の着手: --start-processingはAWIをprocessingへ保存し、呼出元の会話の所有を書く。"
     "作業を続けないなら`atk wi return-to-inbox`で戻す。"
     "--holdはユーザーの保留で、エージェント環境では--user-instructionがなければ拒否する。"
