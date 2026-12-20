@@ -314,7 +314,8 @@
 :is(#screen-wi, .wi-reference-layer) .operation-notice[data-error="true"] :focus-visible {
   outline-color: var(--color-on-danger);
 }
-:is(#screen-wi, .wi-reference-layer) .operation-notice-message {
+:is(#screen-wi, .wi-reference-layer) .operation-notice-message,
+#screen-wi .dialog-message > span {
   max-height: 30svh;
   overflow-y: auto;
   min-width: 0;
@@ -325,11 +326,6 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-}
-#screen-wi .dialog-message > span {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 :is(#screen-wi, .wi-reference-layer) .operation-notice-close::before {
   content: "×";
