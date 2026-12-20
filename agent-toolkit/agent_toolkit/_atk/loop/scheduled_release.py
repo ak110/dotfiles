@@ -9,7 +9,7 @@ from typing import Any
 from agent_toolkit._atk import publisher
 from agent_toolkit._atk.loop import children, publication_scope, report_history, supervisor_records
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import session_registry, task_documents
+from agent_toolkit._common import display_time, session_registry, task_documents
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git
 
@@ -17,7 +17,8 @@ history = report_history.scheduled
 
 
 def _iso(stamp: float) -> str:
-    return datetime.datetime.fromtimestamp(stamp, datetime.UTC).astimezone().isoformat()
+    moment = datetime.datetime.fromtimestamp(stamp, datetime.UTC).astimezone()
+    return display_time.format_display_time_with_offset(moment).replace(" ", "T")
 
 
 def _read(path: pathlib.Path) -> dict[str, Any]:

@@ -16,7 +16,6 @@ writes_worktree: false
 
 <!-- caller-input:start -->
 - `スーパーバイザーの記録`: `<atkの状態ディレクトリ>/process-loop/supervisor/`の絶対パス。
-  `audit/releases.txt` があれば、未処理の定時便と見送りの根拠を点検する。
 - `前回の監査結果`: 前回監査返却ファイルの絶対パスか`なし`。
 <!-- caller-input:end -->
 
@@ -24,6 +23,7 @@ writes_worktree: false
 
 1. 各`atk`コマンドはパイプを付けず単独で呼び、`atk wi process-loop status`・`snapshot --json`・`logs`を確認する。
    合わせて`atk agents logs <会話ID> --verbose`・`improvement-intake -- list --undecided`・`atk lane delete --list --summary`を確認する。
+   `スーパーバイザーの記録`に`audit/releases.txt`があれば、未処理の定時便と見送りの根拠を点検する。
 2. 直近3時間の処理量・最長滞留レーン・起こし途絶・前回指摘と伝言の処置・古いworktreeや記録の蓄積を配布済み規範と照合する。
 3. オーケストレーター裁量で解ける遅れは伝言（緊急のみ`【重要】`）、繰り返す構造欠陥は重複確認のうえ`--source process-loop-audit`のAWI、ユーザー固有判断のみUWIとして処置する。
 

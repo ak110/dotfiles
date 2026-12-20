@@ -94,7 +94,7 @@ def build_parser(sub: Any) -> None:
     allocation.add_argument(
         "--save-claim",
         action="store_true",
-        help="claim用。本人の一時領域へ応答を保存し、所有情報を除いた材料のパスと提出用のパスを返す",
+        help="claim用。担当の一時領域へ応答を保存し、所有情報を除いた材料のパスと提出用のパスを返す",
     )
     allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
     allocation.add_argument(
