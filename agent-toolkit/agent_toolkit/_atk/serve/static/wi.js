@@ -7,7 +7,7 @@ import {
   SERVE_HOST, WI_ROOT, beginOperation, connectEvents, diagnostic, notifyDelayMs, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
 } from "./common.js";
 import {
-  api, closeDialog, closeOperationNotice, observeOperationNoticeClearance, runPending, setGlobalError
+  api, closeDialog, closeOperationNotice, deliverOperationMessage, observeOperationNoticeClearance, runPending, setGlobalError
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -187,10 +187,9 @@ function bindEvents() {
     const filename = byId("detail-filename").textContent;
     try {
       await navigator.clipboard.writeText(filename);
-      byId("detail-status").textContent = filename + "をコピーしました。";
-      byId("detail-status").hidden = false;
-    } catch (error) {
-      setGlobalError("ファイル名のコピーに失敗しました。 " + error.message);
+      deliverOperationMessage(filename + "をコピーしました。");
+    } catch {
+      deliverOperationMessage("ファイル名をコピーできません。ブラウザーのクリップボード権限を確認して再度コピーしてください。", true);
     }
   });
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });

@@ -152,6 +152,10 @@ async def test_duplicate_titles_are_not_displayed_or_copied(browser_harness: _Br
     await page.locator("#detail-copy").click()
     await expect(page.locator("#detail-status")).to_contain_text("コピーしました")
     assert await page.evaluate("navigator.clipboard.readText()") == "unique-title-same.md"
+    await page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: null})")
+    await page.locator("#detail-copy").click()
+    await expect(page.locator("#detail-alert")).to_contain_text("クリップボード権限")
+    await expect(page.locator("#detail-status")).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")
