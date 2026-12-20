@@ -546,29 +546,8 @@ ASSEMBLY: dict[str, str] = {
     "確認が必要な事項は回答前に進めない。選好は結果についてのユーザーの好みに限り、"
     "技術判断（設計・規範の文面と置き場所・実装方式）や作業の選び方・着手時機・費用・手段は区分に当たらないため、尋ねずに決めて問いを取り下げる。"
     "方針の事前確認は取り下げず、「確認区分: 方針の認識合わせ: 方針の要旨」を付けて`AskUserQuestion`で聞く。",
-    "DECISION_FACT_QUESTION_BODY": "質問{index}の確認対象「{subject}」は、この会話で調査により確定し"
-    "た事実として登録済みである: {value}（出所: {source}）。認可と方針の認識合わせ以外の区分では、確定した事実をユ"
-    "ーザーへ尋ね直さない。",
-    "DECISION_FACT_QUESTION_FIX": "登録済みの事実で判断を進め、この質問を外して残りを送るか、質問をやめてください。"
-    "事実が誤っているか古い場合は、調べ直した値を`atk run-script decision-signal -"
-    "- fact`で登録し直すか、`atk run-script decision-signal -- remov"
-    "e --kind fact --subject <対象>`で外してから送ってください。ユーザーの認可が要る問"
-    "いは、区分を`認可`とし、認可する操作を対象に書いてください。",
-    "DECISION_PENDING_EDIT_BODY": "`{path}`への編集は、回答待ちの確認「{subject}」の適用先に当たる（{state}）。",
-    "DECISION_PENDING_NO_ANSWER": "登録後の回答なし",
-    "DECISION_PENDING_UNVERIFIED_QUOTE": "記録した逐語を、登録後のユーザーの発話に確認できない",
-    "DECISION_PENDING_EDIT_FIX": "回答に依存しない他の箇所の編集は続けられます。"
-    "未合意の変更を防ぐため、回答を得るまでこの適用先の該当箇所は変えないでください。"
-    "登録後に`AskUserQuestion`で同じ確認区分の対象を尋ねた回答と、登録時に"
-    "結び付けたUWIの回答は自動で数えます。会話の発話で受けた回答は`atk run-script decisio"
-    "n-signal -- answer --subject <対象> --quote <発話の逐語>`で記録して"
-    "ください。確認が不要になった場合は理由を報告に書き、`atk run-script decision-sign"
-    "al -- remove --kind pending --subject <対象>`で外してください。",
     "USER_FACING_LANGUAGE_BODY": "対象の入力欄: `{field_name}`。この入力本文を日本語の説明として判定できない。",
     # タスク起動と発話  # pyfltr: allow-comment
-    "PLAN_FILE_CHECK_BODY": "処理対象WI一覧 {file_path} への書き込み後は、一覧の構造を確かめてください: 起動部分へ`run-script"
-    " wi-processing-list-check -- {file_path_other}{work_dir}`を続けてください。一覧の対象リポジトリがこのセッションの作業デ"
-    "ィレクトリと異なる場合は、`--work-dir`の値に対象リポジトリの絶対パスを指定してください。",
     "ENTRY_WORK_MODE_NOTICE": "続く `{mode}` はモードの指定である。",
     "ENTRY_WORK_BODY": "起動入力の先頭の語 `{work}` は作業の指定である。スキル`agent-toolkit:{work_other}`を起動し、その手順"
     "に従ってください。{mode_notice}指定の後ろにある本文だけを入力として扱ってください。",
@@ -704,7 +683,7 @@ ASSEMBLY: dict[str, str] = {
     "それ以外の`classifier`の拒否を偽陽性と判断できる場合は、同書「偽陽性と判断できる拒否への対応」に従"
     "ってください。具体的な承認と実際の操作が一致し、既存の承認を適用できる時は質問しないでください。適用できなければ同じ操作"
     "を再試行せず、拒否の事実と偽陽性の根拠を伝え、同節の手順で認可を確かめてください。承認を得て実行した後は、回答の種類に"
-    "よらず同節の手順6（同種の誤拒否への許可ルールの修正などの対策）まで行ってください。",
+    "よらず同種の誤拒否を減らす対策まで行ってください。",
     "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。"
     "権限境界の逸脱と重複確認を防ぐため、自分では質問や再試行をしないでください。",
     "PERMISSION_DENIAL_BODY": "ホストがツール呼び出しを拒否した。",

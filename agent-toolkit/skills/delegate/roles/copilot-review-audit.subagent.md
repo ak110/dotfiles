@@ -16,13 +16,20 @@ writes_worktree: false
 
 ### 取得
 
-`pending取得結果`（`なし`ならGraphQLと`gh api --paginate`による全ページ取得）から、`Bot`かつloginに`copilot`を含むauthorのreview本文（全PR）と未解決inline threadを取得する。
+`pending取得結果`が`なし`なら`atk review-audit pending --repo <owner/repo>`で取得し直す。
+失敗時はDependabotを未確認とし、CopilotをGraphQLで全ページ代替取得する。
+代替時は`atk review-audit list --repo <owner/repo>`の判定済み`databaseId`を除き、除外できなければ投稿を保留する。
+取得結果から`Bot`かつloginに`copilot`を含むauthorのreview本文（全PR）と未解決inline threadを取得する。
 合わせて`agent-toolkit:process-wi/SKILL.md`「監査担当のDependabot判定」に従いDependabotアラートを確認する。
 
 ### 判定とGitHubへの記録
 
 各指摘を「要修正」「是正済み」「根拠付き対応不要」（概要のみは「指摘なし」）へ分類し、「要修正」は閉じずに委譲元へ報告する。
 「是正済み」と「根拠付き対応不要」だけを`agent-toolkit:review-external-writes`検収後にPR返信・`resolveReviewThread`または`gh pr comment`で記録する。
+
+本文に要修正が混在すれば全件解消まで投稿もmarkも保留する。
+返信成功を確かめてからthreadを解決する。
+同じ`databaseId`・指摘・分類・根拠の既存コメントは再投稿せず記録済みとし、同一性不明なら投稿も完了扱いもせず報告する。
 
 ### 判定済みの記録
 

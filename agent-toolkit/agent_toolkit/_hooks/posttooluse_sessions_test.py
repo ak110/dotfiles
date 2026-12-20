@@ -240,4 +240,7 @@ def test_context_boundary_reaches_delegates_and_children(
         extra_env={"AGENT_TOOLKIT_DELEGATED_SESSION": "", "AGENT_TOOLKIT_OWNER_SESSION": "", **env},
     )
     assert result.returncode == 0, result.stderr
-    assert expected in json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+    context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert expected in context
+    for instruction in ("compact_conversation", "resume: true"):
+        assert (instruction in context) == (not extra and not env)

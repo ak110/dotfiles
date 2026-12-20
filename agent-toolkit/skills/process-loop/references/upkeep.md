@@ -10,8 +10,11 @@
 ## 効率の点検
 
 - `atk run-script wi-stage-costs -- period --since <24時間前> --until <今> --table`および`atk run-script cost-metrics -- --only efficiency`で直近の1件あたりコストと効率指標を確認する。
+  週900件の1件あたり目標額と合計行の実績を比べ、枯渇・採用構成・見送りも調べる。
+  超過や停滞があれば枠の消費と処理量から改善効果が最大の要因を1つ選び、既存AWIにつなぐか1件起票して優先する。
+  欠測を改善とせず、公開後も改善しなければ原因を調べ直す。
 - 期限切れの運用指示は`atk wi process-loop judgment directive --clear --id <ID>`（伝言解除は`atk wi process-loop tell --release <ID> --note <理由>`）で整理する。
-  整理と確認の完了後に`atk wi process-loop periodic-done efficiency`を実行する。
+  整理と確認の完了後に`atk wi process-loop periodic-done efficiency`（つないだ場合は`--wi <WIファイル名>`付き）を実行する。
 
 ## 画面への点検報告
 

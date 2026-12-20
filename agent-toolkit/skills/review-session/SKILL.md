@@ -18,8 +18,13 @@ description: >
 
 ### 一次選別
 
-1. `atk run-script session-review-prepare`を1回実行して会話の流れ・候補イベント・統計を取得し、`atk run-script session-review-state -- complete --prepared <準備結果JSONの絶対パス>`で対象範囲を確定する。
-2. ユーザーからの軌道修正・差し戻し・繰り返し警告・長時間停滞・高コスト箇所を優先候補として選び、実害のない軽微な揺れは除外する。
+1. 手動では`atk run-script session-review-prepare`で会話・候補・統計を取得し、出力の1行JSONを保存する。
+   `batch`では準備済みの記録を使う。
+   表示外も含め`review_index_path`で候補を照合し、`mandatory_candidates`は全件評価する。
+2. 軌道修正・差し戻し・繰り返し警告・長時間停滞・高コスト箇所を優先する。
+   ユーザーの介入、不適切な確認、不要な手間をかけさせた事象、品質への悪影響、所要時間目標の超過は前例を問わず再発防止策を立てる。
+   必要な確認をせずユーザー固有の値を推測し、誤り・未実施・是正を招いた場合も含める。
+   必要な確認への回答と、以上に当たらない実害のない軽微な揺れは除く。
 
 ### 定義本文の読込の判定
 
@@ -33,6 +38,13 @@ description: >
 
 - `atk wi grep`・`atk wi show`（監視中項目を含む）で過去の類似対策を照合し、未反映・未適用・範囲不足・適用後の再発を切り分ける。
 - 対策は「細則の追記」よりも「複雑な規範の削除・簡素化」または「真に危険な操作だけの機械的ガード」を優先し、新規AWIを起草する場合は`agent-toolkit:draft-wi/SKILL.md`に従う。
+
+手動では分析・必要なAWIの保存・報告本文の確定を終えてから、次のコマンドで処理済み範囲を確定する。
+分析の失敗や`unconfirmed_scope`が残れば確定せず、未確認範囲を報告する。
+
+```text
+atk run-script session-review-state -- complete --prepared <準備結果JSONの絶対パス>
+```
 
 ### 週次点検（meta・research・architecture）
 

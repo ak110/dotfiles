@@ -95,7 +95,11 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 
 #### 助言の依頼と応答
 
-`kind="advice-request"`対象の委譲先から`助言依頼:`通知が届いた時は、`session-review-prepare --conversation-only`等で状況を確認し`send_message`で方針を返すか巻き取る。
+起動時に`kind="advice-request"`の通知を受けた担当は、対処を変えても失敗が続く時や、手戻りの大きい技術案の優劣を決めきれない時に直上の委譲元へ相談できる。
+`atk agents notify`で`助言依頼:`から始め、論点・試した対処と結果・自案を添えて1件送り、独立の作業を進める。
+助言待ちだけなら`owner_input`で理由を返し、助言が実測と異なれば適用前に観測を返す。
+
+委譲元は`atk run-script session-review-prepare -- --agents-session-id <ID> --conversation-only`等で状況を確認し、`send_message`で方針を返すか巻き取る。
 
 ## 注意点
 
@@ -146,6 +150,8 @@ CLIの一覧にあるだけでは配分できない。
 #### ユーザー指定による上書き
 
 ユーザーが対象作業と使用モデルを明示した時だけ`model_type`と`model_override=user_instruction`を渡す。
+WIでユーザーが実装モデルを指定した時は、`exec`の`対象WI`にファイル名を渡し、後任も含めそのWIの実装だけに指定を適用する。
+指定を満たせなければ代替前にユーザーへ確認する。
 
 #### 候補列と設定の確認・変更
 

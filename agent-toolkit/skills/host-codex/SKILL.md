@@ -19,15 +19,43 @@ Codexで稼働しているセッション（メインおよび`agents_server`委
 
 ### Codexのplugin root解決
 
-`agent-toolkit`の資源は配布済みの`agent-toolkit-codex`（または環境変数が指すplugin root）から解決し、`atk`コマンドを通じてスクリプトやWI操作を呼び出す。
+委譲の起動本文が指定する絶対パス、起動通知のroot、同じ導入版の保持値の順で選ぶ。
+`skills/`の実在を確かめ、内部資源も同じ版から読む。
+未確定なら導入元を`codex plugin marketplace list --json`で特定し、次の照会で有効状態と版を確かめる。
+
+```sh
+set -o pipefail
+codex plugin list --json --marketplace "$MARKETPLACE" |
+  jq '.installed[] | select(.name == "agent-toolkit" or .name == "agent-basics") | {marketplaceName,name,version,enabled}'
+```
+
+`agent-toolkit`を一意に特定し、`<CODEX_HOMEまたは~/.codex>/plugins/cache/<marketplaceName>/<name>/<version>`を使う。
+不明なら版を推測せず、診断を残し認可内で修復する。
 
 ### agent-basicsの資源解決
 
-`agent-basics:<スキル名>/...`の参照は、Codex向けに同期・配置された`agent-basics`スキルディレクトリ上の対応する`SKILL.md`および`references/*.md`を読む。
+起動本文の`agent-basics plugin root`を優先する。
+なければ同じ開発ツリーの隣の`agent-basics`か、前節の同じ導入元で有効な`agent-basics`の版を一意に特定し、`skills/`を確認する。
+版の混在を防ぐため両rootは別々に保持する。
 
 ### Claude Code向けに配置された規範の読込
 
-リポジトリ内の`.claude/skills/`や`CLAUDE.md`に置かれたプロジェクト固有規範も、対象リポジトリで作業する際はCodexから同様に参照して遵守する。
+メインと組み込み委譲先は作業前と圧縮後に、次の実在する規範を同一実体ごとに1回読む。
+不在と権限エラー・リンク切れを区別し、読めなかった規範と診断を報告する。
+
+- `~/.claude/CLAUDE.md`と`~/.claude/rules/*.local.md`
+- 作業ディレクトリからルートまでの`CLAUDE.local.md`、同階層に`AGENTS.md`がない場合の`CLAUDE.md`
+- 対象worktreeの`.claude/rules/`と`.claude/skills/`・`.agents/skills/`のうち該当する規範
+
+### 第三者への作用と認可
+
+Codexの全担当は、依頼・WI・成立済み承認の範囲外（不明を含む）の個人・システム・サービス・リポジトリに作用する前に、対象と操作を示してユーザーの明示承認を得る。
+送信・投稿・PRやIssueの作成・コード提供・アカウント作成・認証試行・脆弱性検証などが該当し、公開資料の閲覧は除く。
+委譲先は委譲元へ返す。
+推測・自動応答・対象不明の継続指示は承認に数えず、ユーザー認可で第三者の拒否を覆さない。
+
+発信や貢献はユーザーの既存の身元で内容と目的を開示する。
+信用を損ねる架空の身元・なりすまし・無断のアカウント作成・2FAやCAPTCHAの回避・信頼獲得目的の先行貢献や支持表明は行わない。
 
 ### ツール名の読み替え
 
@@ -40,6 +68,9 @@ Codexのコマンド実行ツールで`atk agents wait --root-session-id <ROOT_S
 ## 注意点
 
 ### Codex固有の入出力
+
+MCPツールが起動直後に見つからなければ別の`functions.exec`で`ALL_TOOLS`を再照会し、一覧への掲載と実際の呼出可否を区別する。
+二重起動を防ぐため、出力と共に`exit_code`と識別子を保ち、外側の`cell_id`は`functions.wait`、内側の`session_id`は`write_stdin`で同じ実行を回収する。
 
 - パッチ適用やファイル書込では文字コード（UTF-8）と改行コード（原則LF、`.ps1`等は規約準拠）を変えないよう確認し、非対話CLI起動時は標準入力待ちで固まらないよう配慮する。
 - `atk agents-exit-session`による自己終了が必要なセッションでは、親への返却や保存がすべて完了した後に呼び出す。

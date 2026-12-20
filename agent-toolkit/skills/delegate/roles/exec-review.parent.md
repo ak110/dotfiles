@@ -41,7 +41,6 @@
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に沿い、以下の規定行だけを返す。
 長い返却は自分のmanaged-tempに同じ内容を保存し、読み戻して次の2行で渡せる。
-固定対象の証拠一覧は正式原本と同じ場所に置く。
 
 ```text
 状態: completed
@@ -56,7 +55,8 @@
 
 - `files`は今回の変更で削除以外の`.md`・`.md.tmpl`、`external`は回答下書きとGit管理外の両拡張子（なければ`{}`）。
   対象外commitだけの変更には`{"omission":"<理由>"}`、管理下の直接確認には`{"direct":[{"読者像":"...","判定":"...","根拠":"...","証拠":"<絶対パス>"}]}`を使う。
-- 再レビューで差分が完全に同じか、読者別探索の「起動」で再確認不要なら`{"omission":"再点検対象なし"}`とし、`external`には`"previous":"<前回複製の絶対パス>"`も添える。
+- 再レビューで読者別探索の「起動」に従って再確認を省ける時だけ`{"omission":"再点検対象なし"}`とする。
+  `external`には`"previous":"<前回複製の絶対パス>"`も添える。
 
 `再発防止観点:`の記録には検索コマンドと終了コードを含める。
 担当内で実施できなければ続行できない区分と理由の2行で返す。
@@ -86,6 +86,6 @@
   出所は逐語引用・観測した欠陥・`agent-toolkit:draft-wi/references/awi-specification.md`「判断の印」で確かめ、出所のない制限や外しても再発しない条件は種類6で登録する。
   再レビューは`agent-basics:review-standards`「再レビューの要否」で決める。
 - `不具合の照合:`は修正した不具合ごとに1行返す。
-- 完成条件証拠を求められた時は`agent-toolkit:exec-review/references/conditions.md`に従い、該当する判定行を全条件分末尾に書く。
+- WIや契約の判定では`agent-toolkit:exec-review/references/conditions.md`に従い、該当する判定行を全条件分末尾に書く。
   所在か観測内容が欠けたら`根拠不足`とし、`引用照合`の複数参照は中黒か範囲（`原文要求1〜3`）で示す。
 <!-- return-contract:exec-review:end -->
