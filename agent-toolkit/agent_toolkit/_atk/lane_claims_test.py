@@ -12,6 +12,7 @@ import yaml
 from agent_toolkit import atk
 from agent_toolkit._atk import lane, lane_claims, lane_records
 from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import delegated_session, private_notes
@@ -282,3 +283,35 @@ def test_claim_rechecks_wait_after_sync(notes: pathlib.Path, monkeypatch: pytest
     claims = lane_claims.claim([_FIRST], frozenset({"parent"}))
     assert claims.not_started == ((_FIRST, "dependency-unmet-external"),)
     assert _states(notes, _FIRST) == ["inbox"]
+
+
+def _group(notes: pathlib.Path, name: str, *, state: str, observing: bool = False) -> None:
+    """同じmerge_branchの組のWIを置く。observingは反映後の観測だけを残す再開記録を足す。  pyfltr: allow-comment"""
+    path = write_awi(notes, name, state=state)
+    text = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nmerge_branch: handoff/group\n", 1)
+    if observing:
+        text += f"\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n- 実装commit: {'a' * 40}\n"
+    path.write_text(text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("observing", [True, False])
+def test_adding_wi_beside_group_member_handed_to_observation(
+    notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str], observing: bool
+) -> None:
+    """観測担当へ移った延期adoptは組の不足と数えず、観測記録の無い残りは従来どおり拒否する。  pyfltr: allow-comment"""
+    _group(notes, _FIRST, state="adopted")
+    _group(notes, _SECOND, state="inbox", observing=observing)
+    write_awi(notes, _THIRD)
+    git_repository.commit_all(notes, "WI")
+    _start_elsewhere(notes, _SECOND)
+    git_repository.commit_all(notes, "観測担当の所有")
+
+    code, created, stderr = _create(capsys, repo, _FIRST, _THIRD)
+
+    if observing:
+        assert code == 0, stderr
+        assert created["started_wis"] == [_THIRD]
+        assert _states(notes, _SECOND, _THIRD) == ["processing", "processing"]
+    else:
+        assert code == 2 and f"同じmerge_branchの未終了のWIが不足（handoff/group: {_SECOND}）" in stderr
+        assert not _record_path(repo).exists()

@@ -1,5 +1,5 @@
 ---
-verified-digest: e9d7fa8430f428d6f2b676d4f6fc826b216779ec3fc1c693bb1b2062de49520d
+verified-digest: f3abdd5952b6d24d7012597573b3294fcbeec781cf3fcf2e20eeaa3b42f3293a
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -92,6 +92,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   場所と担当の照会結果を差し替え、統合先への書き込みは行わない。
 - `group`: 同じ一時ブランチを指す2件に3件目が加わる時点を、割当の照合（`lane_claims._snapshot`）の前、割当と取り込みの照合（`lane_merge_groups.require_complete`）の間、取り込みの照合後に置く（3通り）。
   不足があれば最初の照合で止め、足りない名前も確かめる。
+  反映後の観測だけを残すWIは組の不足に数えない（`lane_merge_groups.missing`）。
+  この除外は列挙せず、`lane_claims_test.py`の試験で確かめる。
 
 ## 性質と害
 
