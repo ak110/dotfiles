@@ -2,17 +2,12 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/query-session-records/references/session-records.md：セッション記録の形式と照会：2026年9月2日
-
-2026年9月2日に`~/.claude/projects`配下と`~/.codex/sessions`配下の記録で確認した。
-再検証は両ディレクトリの記録から対象のキーを検索する。
-
-## agent-toolkit/skills/query-session-records/references/session-records.md：集計値の典拠：2026年9月3日
+## agent-toolkit/skills/query-session-records/SKILL.md：集計値の典拠：2026年9月3日
 
 本節の記述は2026年9月3日に`agent-toolkit/skills/atk-mode/scripts/session_review_evidence.py`の`_latest_claude_usages`と`_stats_summary_data`を読んで確認した。
 再検証は同じ2つの関数を読む。
 
-## agent-toolkit/skills/query-session-records/references/session-records.md：スキル起動の判定：2026年9月10日
+## agent-toolkit/skills/query-session-records/SKILL.md：スキル起動の判定：2026年9月10日
 
 2026年9月10日に確認した。
 `~/.claude/projects`配下でClaude Code 2.1.252と2.1.267の記録を読んだ。
@@ -30,14 +25,7 @@
 あわせてCodexの記録から`atk wi process-loop`が渡す起動プロンプトの完全一致と包含の件数を数える。
 user役レコードの`text`の先頭が前置きであることも確認する。
 
-## agent-toolkit/skills/query-session-records/references/session-records.md：Claude Codeの記録：2026年10月6日
-
-2026年10月6日にClaude Code 2.1.291の本体（`~/.local/share/claude/versions/2.1.291`）を確かめた。
-出力の項目`narration_block_indexes`の説明は該当する`thinking`ブロックを「server summaries of the prose between tool calls, not the model's own reasoning」と記す。
-本体のバイナリを`rg -a -F 'server summaries of the prose between tool calls'`で検索して再検証する。
-検索の手順は`.claude/skills/develop-dotfiles/SKILL.md`「ホスト本体のバイナリの検索」に従う。
-
-## agent-toolkit/skills/query-session-records/references/session-records.md：暗号化された値：2026年10月7日
+## agent-toolkit/skills/query-session-records/SKILL.md：暗号化された値：2026年10月7日
 
 2026年10月7日に公式文書「Thinking」（<https://platform.claude.com/docs/en/build-with-claude/thinking>、同日取得）を確かめた。
 節「Thinking encryption」は`signature`を「The `signature` field is opaque: don't interpret or parse it.」と定め、`redacted_thinking`の`data`を「opaque and encrypted」と記す。
@@ -45,6 +33,18 @@ user役レコードの`text`の先頭が前置きであることも確認する�
 同日、codex-cli 0.160.1の記録（`~/.codex/sessions/2026/10/06/rollout-*.jsonl`）で、`encrypted_content`を持つレコードの`type`が`response_item`、`payload.type`が`reasoning`であることを確かめた。
 観測はいずれも値を開かずに行った。
 公式文書の2つの節を取得して前掲の記述を確かめ、Codexの記録で`encrypted_content`を持つレコードの`payload.type`を数えて再検証する。
+
+## agent-toolkit/skills/query-session-records/references/session-records.md：セッション記録の形式と照会：2026年9月2日
+
+2026年9月2日に`~/.claude/projects`配下と`~/.codex/sessions`配下の記録で確認した。
+再検証は両ディレクトリの記録から対象のキーを検索する。
+
+## agent-toolkit/skills/query-session-records/references/session-records.md：Claude Codeの記録：2026年10月6日
+
+2026年10月6日にClaude Code 2.1.291の本体（`~/.local/share/claude/versions/2.1.291`）を確かめた。
+出力の項目`narration_block_indexes`の説明は該当する`thinking`ブロックを「server summaries of the prose between tool calls, not the model's own reasoning」と記す。
+本体のバイナリを`rg -a -F 'server summaries of the prose between tool calls'`で検索して再検証する。
+検索の手順は`.claude/skills/develop-dotfiles/SKILL.md`「ホスト本体のバイナリの検索」に従う。
 
 ## agent-toolkit/skills/query-session-records/references/session-records.md：Claude Codeの記録：2026年10月18日
 
