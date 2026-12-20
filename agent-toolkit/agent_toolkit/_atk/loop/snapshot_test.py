@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 import pathlib
+from unittest import mock
 
 import pytest
 
@@ -15,6 +16,7 @@ from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records
 from agent_toolkit._atk.loop.runner import AgentsOperations
 from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes, write_wi
 
 
@@ -545,3 +547,41 @@ def test_unresolved_wake_is_not_an_overdue_unsent_item(tmp_path):
     ]
     state["wake_attempts"] = {}
     assert not snapshot._supervisor_summary(tmp_path, state, 100)["held_wakes"]
+
+
+def test_restart_reuses_only_intact_wi_analysis(tmp_path: pathlib.Path) -> None:
+    cache = tmp_path / "wi-entry-index.json"
+    path = tmp_path / "2026" / "12" / "20261207-100000-001.md"
+    write_wi(path, frontmatter="type: awi\nstate: inbox", body="first")
+    os.utime(path, (1_796_640_000, 1_796_640_000))
+
+    def scan(expected_calls: int) -> str:
+        with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
+            entries = snapshot.scan_entries(tmp_path, cache_path=cache)
+            assert entries is not None and len(entries) == 1
+            assert parser.call_count == expected_calls
+            return entries[0].text
+
+    original = scan(1)
+    assert scan(0) == original
+    path.write_text(original.replace("first", "other"), encoding="utf-8")
+    os.utime(path, (1_796_640_000, 1_796_640_000))
+    assert "other" in scan(1)
+    payload = json.loads(cache.read_text(encoding="utf-8"))
+    payload["version"] = -1
+    cache.write_text(json.dumps(payload), encoding="utf-8")
+    scan(1)
+    payload = json.loads(cache.read_text(encoding="utf-8"))
+    next(iter(payload["entries"].values()))[2]["state"] = "adopted"
+    cache.write_text(json.dumps(payload), encoding="utf-8")
+    scan(1)
+    cache.write_text("{", encoding="utf-8")
+    scan(1)
+    cache.unlink()
+    scan(1)
+    path.write_text("---\ntype: awi", encoding="utf-8")
+    os.utime(path, (1_796_640_000, 1_796_640_000))
+    scan(1)
+    scan(1)
+    path.unlink()
+    assert snapshot.scan_entries(tmp_path, cache_path=cache) == []

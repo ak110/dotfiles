@@ -8,7 +8,6 @@ CLIは形とGitの事実（`head`がレーンのbranchの先端であること�
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import pathlib
 import re
@@ -23,8 +22,6 @@ from typing import Annotated, Any, Literal
 import pydantic
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.wi import layout
-from agent_toolkit._common import private_notes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -151,7 +148,6 @@ class LaneReport(_Strict):
             )
         ),
     ]
-    review_digest: str | None = pydantic.Field(default=None, description="保存時にCLIが設定する。入力値は使用しない。")
     summary: Summary
     plan_files: tuple[str, ...] = ()
     review: Annotated[
@@ -495,73 +491,10 @@ def fill_agent_docs_total(record_path: pathlib.Path, report: LaneReport) -> Lane
     return report.model_copy(update={"outcome": report.outcome.model_copy(update={"agent_docs_total": total})})
 
 
-def review_digest(report: LaneReport) -> str | None:
-    """再開で実行レビューをやり直さないため、依頼と成果を報告の時点で同定する。  pyfltr: allow-comment"""
-    review = report.review
-    verification = report.verification
-    if (
-        report.phase != "integration_ready"
-        or not report.merge
-        or not report.wis
-        or not review
-        or review.verdict != "pass"
-        or review.head != report.head
-        or not verification
-        or not verification.passed
-    ):
-        return None
-    digest = hashlib.sha256(report.model_dump_json(exclude={"review_digest"}).encode())
-    try:
-        lines = pathlib.Path(review.record).read_text(encoding="utf-8").splitlines()
-        if lines[:3] != ["状態: completed", f"レビューHEAD: {report.head}", "未解決の指摘数: 0"]:
-            return None
-        notes = private_notes.default_private_notes()
-        paths = [pathlib.Path(name) for name in (*report.plan_files, review.record, verification.record)]
-        for name in report.wis:
-            entry = layout.unique_dated_entry_path(notes, name)
-            if entry is None:
-                return None
-            paths.append(entry)
-        for path in paths:
-            if not path.is_absolute() or not path.is_file() or not path.stat().st_size:
-                return None
-            with path.open("rb") as stream:
-                digest.update(hashlib.file_digest(stream, "sha256").digest())
-    except OSError, ValueError:
-        return None
-    return digest.hexdigest()
-
-
-def reusable_review(path: pathlib.Path, record: Mapping[str, Any]) -> bool:
-    """作業ツリーに差分があれば、同じcommitでもレビューを省かない。  pyfltr: allow-comment"""
-    try:
-        report = read_report(path)
-        worktree = record.get("worktree")
-        if (
-            not isinstance(worktree, str)
-            or report.lane_id != record["lane"]
-            or not report.review_digest
-            or report.review_digest != review_digest(report)
-            or not set(report.wis) <= set(record.get("wis", []))
-        ):
-            return False
-        status = _git(worktree, "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "--untracked-files=normal")
-        lines = status.stdout.splitlines()
-        return (
-            status.returncode == 0
-            and f"# branch.oid {report.head}" in lines
-            and f"# branch.head {record.get('branch')}" in lines
-            and all(line.startswith("# ") for line in lines)
-        )
-    except OSError, ValueError:
-        return False
-
-
 def save(record_path: pathlib.Path, report: LaneReport) -> pathlib.Path:
     directory = reports_directory(record_path)
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{report.lane_id}-{time.time_ns()}-{report.phase}.json"
-    report = report.model_copy(update={"review_digest": review_digest(report)})
     atomic_write(path, report.model_dump_json(indent=2))
     return path
 

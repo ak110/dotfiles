@@ -11,7 +11,7 @@ import pathlib
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from agent_toolkit._atk import lane_records, lane_report
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import children, intake_status, lane_timeline, snapshot
 from agent_toolkit._common import display_time
 
@@ -50,7 +50,8 @@ def _part(title: str, source: str, read: Any) -> str:
 
 
 def _throughput(directory: pathlib.Path, private_notes: pathlib.Path, now: float) -> Iterable[str]:
-    return [f"- {line}" for line in snapshot.summary_lines(snapshot.collect(directory, private_notes, now=now))]
+    data = snapshot.collect(directory, private_notes, now=now, cache_path=directory / "wi-entry-index.json")
+    return [f"- {line}" for line in snapshot.summary_lines(data)]
 
 
 def _lanes(supervisor_id: str, now: float, visible: set[str]) -> Iterable[str]:
@@ -67,14 +68,12 @@ def _lanes(supervisor_id: str, now: float, visible: set[str]) -> Iterable[str]:
 
 def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset[str], now: float, visible: set[str]) -> str:
     lane = str(record.get("lane") or "")
-    owned = False
     try:
         allocation = lane_records.allocation(dict(record))
         done = set(allocation["processed_wis"])
         rest = [name for name in allocation["lane_wis"] if name not in done]
         wis = f"残り{len(rest)}件（{'、'.join(rest) or 'なし'}）、処置済み{len(done)}件"
         state, _ = lane_records.lane_wi_ownership(dict(record), callers)
-        owned = state == "owned"
         ownership = {"owned": "", "unleased": "。リースなし", "foreign": "。他の会話のリースを含む"}[state]
         sessions = lane_records.delegate_sessions(allocation["lane_wis"])
         ownership += "。委譲先: " + ("、".join(sessions) or "なし")
@@ -84,8 +83,6 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
         wis, ownership = f"読めない（{error}）", ""
     reports = [entry for entry in lane_timeline.report_entries(path, lane) if entry[0] <= now]
     latest = f"{reports[-1][1]} {display_time.format_display_time(reports[-1][0])} {reports[-1][2]}" if reports else "なし"
-    if reports and reports[-1][1] == "integration_ready" and owned and lane_report.reusable_review(reports[-1][2], record):
-        latest += "（報告時の依頼・成果と一致。実行レビューは合格済み。統合前の検査と許可は別途必要）"
     phase = (record.get("integration") or {}).get("phase") or "未開始"
     target = f"{pathlib.Path(str(record.get('repo'))).name}:{record.get('base_branch')}"
     return (
