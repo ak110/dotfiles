@@ -41,6 +41,13 @@ Linuxのtmuxプラグインのclone・fetch・pullは1回60秒で打ち切り、
 
 既に警告で続行するmiseの導入・更新、Claude・Antigravity・OpenCode・HerdrのCLI更新、claude-statuslineとlibarchiveの取得、外部プラグインの更新、pytoolsの再導入には、通信失敗による再試行を追加しない。
 
+Windowsのlibarchiveの導入で依存パッケージの取得が途中で止まった場合は、再び`update-dotfiles`を実行する。
+自動配置先は`%USERPROFILE%\.local\lib\libarchive`（`libarchive_resolver.INSTALL_DIR`）で、別途指定した`LIBARCHIVE`の場所ではない。
+先に照合・展開したパッケージはここに`.download-<64桁の16進数>`として残る。
+最新の公式DBのSHA256と内容が一致するものだけを使う。
+対象外になったファイルは次の取得前に、残りは全パッケージの展開後に削除する。
+更新が動いていない時にこの一時ファイルを手動で削除しても、必要なら再取得する。
+
 `update-dotfiles`が「復元は成功しましたが退避の回収は未完了です」と表示した場合は、作業内容とindexが復元済みであることを保存refの内容と比べて確かめる。
 確かめられたら、その実行が表示した完全なrefだけを`atk worktree-stash drop <ref>`で回収し、`update-dotfiles`を再実行する。
 復元を確認できない場合はrefを保持して原因を調べる。
