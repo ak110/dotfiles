@@ -57,7 +57,8 @@ description: >
 
 ### 圧縮と再開の後の復元
 
-1. `agent-toolkit:atk-mode`を起動し直し、復元通知の`work-contract.md`・`### 暫定規範`・引き継ぎ記録と現物差分から済んだ工程と残工程を仕分ける。
+1. Claude Codeのメイン会話の圧縮後は、一覧が二重に入らないよう、最初の操作で作業契約と会話の要約を取得する。
+   その場合は取得結果が届いた後の次の操作で、それ以外は再開時に`agent-toolkit:atk-mode`を起動し直し、復元通知の`work-contract.md`・`### 暫定規範`・引き継ぎ記録と現物差分から済んだ工程と残工程を仕分ける。
 2. 要約の数値・識別子・ユーザー決定に依拠する前は原本または`session-review-evidence`で確かめ、稼働中のバックグラウンド処理や`atk agents list`/`wait`を重複起動せずに回収する。
 3. 利用上限による中断からの再開は`agent-toolkit:report-to-user/references/usage-limit.md`も参照する。
 

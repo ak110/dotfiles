@@ -319,6 +319,8 @@ DELEGATED_COMPACT_NOTICE = "作業を再開する前に次を読み直してく�
 ENTRY_START_NOTICE = "作業を始める前に、スキル`agent-toolkit:atk-mode`を起動してください。"
 ENTRY_COMPACT_NOTICE = (
     "作業を再開する前にスキル`agent-toolkit:atk-mode`を起動し直してください。"
+    "起動は、作業契約と会話の要約の取得結果が届いた後の、次の操作で行ってください"
+    "（`Claude Code`では、圧縮の直後の最初の操作で起動すると、スキルなどの一覧が会話へ2回入る）。"
     "進めていた作業のスキルは、次に行う操作・判断の条件に該当した時に起動し直してください。"
 )
 CODEX_ENTRY_READ_NOTICE = (
