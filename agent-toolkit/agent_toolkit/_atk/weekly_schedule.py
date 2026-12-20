@@ -65,6 +65,9 @@ def _reset_times(now: datetime.datetime) -> tuple[datetime.datetime, ...]:
             # 同じ回の時刻が補正された場合は、最後に確認した時刻を使う。  # pyfltr: allow-comment
             if oldest <= reset <= now + _WEEK and all(abs(reset - previous).days >= 1 for previous in resets):
                 resets.append(reset)
+        # 他の窓の観測で履歴が埋まり、過去のリセットが消えたときだけ次回から逆算する。  pyfltr: allow-comment
+        if resets and (upcoming := min(resets)) > now:
+            resets.extend((upcoming - _WEEK, upcoming - 2 * _WEEK))
         return tuple(resets)
     except OSError, ValueError, OverflowError:
         return ()

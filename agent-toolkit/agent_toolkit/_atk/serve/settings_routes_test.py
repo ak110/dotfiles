@@ -565,3 +565,51 @@ async def test_stage_model_save_reports_only_the_destination_diagnosis(monkeypat
     else:
         assert response.status_code == 200
         assert result == {"saved": True, "warning": f"警告: {key} の {candidate} は未確認です"}
+
+
+@pytest.mark.asyncio
+async def test_retry_remote_snapshot_does_not_replay_previous_timeout(monkeypatch, caplog):
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    app = quart.Quart(__name__)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    observations = settings_routes.retained.for_app(app)
+    sample = settings_routes.retained.Sample()
+    observations.samples["settings", "host"] = sample
+    client = app.test_client()
+    url = "/api/settings?host=host&selection=1"
+
+    def timeout(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired(["ssh-unelevated", "--interpret-result", "private-input"], 30)
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", timeout)
+    await observations.refresh("settings", "host", sample)
+    assert "非昇格の結果受信" in caplog.text and "private-input" not in caplog.text
+    assert (await (await client.get(url)).get_json())["settings_state"] == "error"
+    await client.post("/api/settings/refresh?host=host")
+    assert sample.wake.is_set()
+    assert (await (await client.get(url)).get_json())["settings_state"] == "pending"
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda *_args, **_kwargs: ({"settings": {}}, None))
+    await observations.refresh("settings", "host", sample)
+    assert (await (await client.get(url)).get_json())["settings_state"] == "ready"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["SSH接続の準備", "非昇格の設定取得"])
+async def test_snapshot_timeout_logs_stage_without_payload(monkeypatch, caplog, stage):
+    app = quart.Quart(__name__)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    observations = settings_routes.retained.for_app(app)
+    sample = settings_routes.retained.Sample()
+    monkeypatch.setattr(settings_routes, "_posix_runner", lambda _host: False)
+
+    def timeout(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired(["ssh", "private-input"], 5)
+
+    if stage == "SSH接続の準備":
+        monkeypatch.setattr(settings_routes.ssh_transport, "control_path", timeout)
+    else:
+        failure = subprocess.CompletedProcess([], 124, b"private-input", b"private-input")
+        monkeypatch.setattr(settings_routes, "_ssh_unelevated", lambda *_args: failure)
+    await observations.refresh("settings", "host", sample)
+    assert sample.error is not None
+    assert f"{stage}で時間切れ" in caplog.text and "private-input" not in caplog.text

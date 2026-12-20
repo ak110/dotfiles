@@ -13,8 +13,11 @@ pyfltr: allow-comment
 
 import logging
 import os
+import shlex
 import shutil
 from pathlib import Path
+
+from agent_toolkit._atk import config_repositories, config_settings
 
 from pytools._internal import common, post_apply_outcome
 
@@ -37,6 +40,16 @@ def run(root: Path | None = None) -> post_apply_outcome.PostApplyOutcome:
         logger.debug("prekが無いため、開発環境の無い環境としてhookを入れない: %s", root)
         return post_apply_outcome.PostApplyOutcome()
     results = [_install_pre_commit(root, prek), _install_pre_push(root)]
+    checker = root / "scripts/check_push_terms.py"
+    if checker.is_file():
+        command = shlex.join(["uv", "run", "--frozen", "--project", root.as_posix(), "python", checker.as_posix()])
+        body = f'#!/bin/sh\nexec {command} "$2"\n'
+        for repo_id, entry in config_settings.repository_settings(check_paths=False, read_only=True).items():
+            if repo_id.lower() not in _PUBLIC_REPOS or not entry.get("path"):
+                continue
+            location = config_repositories.locate(Path(entry["path"]))
+            if location is not None and location.repo_id.lower() == repo_id.lower():
+                results.append(_install_pre_push(location.worktree, body))
     return post_apply_outcome.PostApplyOutcome(
         changed=any(changed for changed, _ in results),
         notices=tuple(notice for _, notice in results if notice is not None),
@@ -56,16 +69,27 @@ def _install_pre_commit(root: Path, prek: str) -> tuple[bool, post_apply_outcome
     return False, _notice(root, hook, detail, f"prek install -c {_CONFIG}")
 
 
-def _install_pre_push(root: Path) -> tuple[bool, post_apply_outcome.PostApplyNotice | None]:
+_PUBLIC_REPOS = {f"github.com/ak110/{name}" for name in ("pyfltr", "pytilpack", "glatasks", "lc", "gv", ".github")}
+
+
+def _install_pre_push(root: Path, body: str = PRE_PUSH) -> tuple[bool, post_apply_outcome.PostApplyNotice | None]:
     hook = _hook_path(root, "pre-push")
-    if hook is None or hook.exists() or hook.is_symlink():
+    if hook is None:
+        if body != PRE_PUSH:
+            return False, post_apply_outcome.PostApplyNotice(f"{root}のpre-pushの場所を確認し、非公開の語の照合を追加する。")
         return False, None
     try:
+        if hook.exists() or hook.is_symlink():
+            if body != PRE_PUSH and (hook.is_symlink() or hook.read_bytes() != body.encode() or not os.access(hook, os.X_OK)):
+                return False, post_apply_outcome.PostApplyNotice(f"既存の{hook}に非公開の語の照合を追加する。")
+            return False, None
         hook.parent.mkdir(parents=True, exist_ok=True)
         with hook.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write(PRE_PUSH)
+            stream.write(body)
         hook.chmod(0o755)
     except OSError as error:
+        if body != PRE_PUSH:
+            return False, post_apply_outcome.PostApplyNotice(f"{hook}を導入できない（{error}）。権限を確認して再度更新する。")
         return False, _notice(root, hook, str(error), "make install-plugin-version-hook")
     return True, None
 
@@ -80,7 +104,7 @@ def _notice(root: Path, hook: Path, detail: str, command: str) -> post_apply_out
 
 def _hook_path(root: Path, name: str) -> Path | None:
     result = common.run_subprocess(
-        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", f"hooks/{name}"],
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "hooks"],
         cwd=root,
         timeout=_TIMEOUT,
         tag=_TAG,
@@ -89,7 +113,8 @@ def _hook_path(root: Path, name: str) -> Path | None:
     lines = [] if result is None or result.returncode != 0 else result.stdout.splitlines()
     if len(lines) != 2:
         return None
-    common_dir, hook = (Path(line).resolve() for line in lines)
+    common_dir = Path(lines[0]).resolve()
+    hook = Path(lines[1]).resolve() / name
     return hook if hook.is_relative_to(common_dir) else None
 
 

@@ -119,6 +119,17 @@ def test_scheduled_slot_uses_utc_elapsed_time_and_keeps_distinct_dst_weeks(monke
     assert weekly_schedule.slot_id("meta", starts[0]) != weekly_schedule.slot_id("meta", starts[1])
 
 
+def test_only_next_reset_survives_history_eviction(monkeypatch):
+    upcoming = datetime.datetime(2026, 12, 27, 2, tzinfo=datetime.UTC)
+    monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "active"})
+    monkeypatch.setattr(
+        usage_observation, "claude_weekly_history", lambda *_args, **_kwargs: [{"resets_at": upcoming.timestamp()}]
+    )
+    start = datetime.datetime(2026, 12, 20, 14, tzinfo=datetime.UTC)
+    assert weekly_schedule.latest_scheduled_slot(start - datetime.timedelta(seconds=1)) == start - datetime.timedelta(days=7)
+    assert weekly_schedule.latest_scheduled_slot(start) == start
+
+
 @pytest.mark.parametrize("hours", [167, 169])
 def test_schedule_after_usage_rollover_uses_the_actual_prior_reset(monkeypatch, hours):
     old = datetime.datetime(2026, 11, 22, 2, tzinfo=datetime.UTC)

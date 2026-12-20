@@ -562,6 +562,8 @@ def _gemini_status(**changes: object) -> payg_budget.PaygBudgetStatus:
     ],
 )
 def test_gemini_display_fields(changes: dict, key_configured: bool, expected: dict) -> None:
+    if not key_configured:
+        expected = {**expected, "key_configured": False}
     status = _gemini_status(**changes)
     original = status.to_json()
     assert payg_budget.display_fields(status, key_configured=key_configured) == expected

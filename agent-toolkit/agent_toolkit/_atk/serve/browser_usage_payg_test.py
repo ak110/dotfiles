@@ -26,6 +26,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, has_rate: bool
 ) -> None:
     claude = "claude_payg_weekly_budget_usd"
+    config_screen.update_settings({"action": "set", "key": "gemini_payg_api_key", "value": "dummy-browser"})
     codex = "codex_payg_weekly_budget_usd"
     config_screen.update_settings({"action": "set", "key": claude, "value": "20"})
     config_screen.update_settings({"action": "set", "key": codex, "value": "unlimited"})
@@ -53,9 +54,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(section).not_to_contain_text("実効予算")
     await expect(codex_card).to_contain_text("無制限")
     gemini_card = section.get_by_role("region", name="Antigravity（Gemini API）", exact=True)
-    await expect(gemini_card).to_contain_text(re.compile(r"USD\s+2"))
-    # pyfltr: allow-comment 該当する記録が無いだけの理由は、使用額と同じ事実のため示さない。
-    await expect(gemini_card).not_to_contain_text("単価のあるモデルの使用量を確認できません")
+    await expect(gemini_card).to_have_count(0)
     tooltip = claude_card.locator(".metric-reading")
     if has_rate:
         await expect(tooltip).to_have_attribute("data-tooltip", re.compile("1,125"))
@@ -84,7 +83,7 @@ async def test_weekly_payg_budget_display_and_local_save(
         assert config_screen.saved_setting_value(key) == final
     assert config_screen.saved_setting_value(codex) == "unlimited"
     await page.goto(screen_harness.base_url + "/usage")
-    await expect(claude_card).to_contain_text("無効")
+    await expect(claude_card).to_have_count(0)
     await expect(gemini_card).to_contain_text("USD 2 / 10")
 
 
@@ -280,7 +279,7 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
     await refresh.click()
     await expect(section).to_contain_text(re.compile(r"使用率\s*15%\s*USD\s+1未満\s*/\s*1未満"))
     await expect(section.get_by_text("次回リセット", exact=True)).to_have_count(2)
-    await expect(section.locator('[data-payg-engine="gemini"] .payg-host-row')).to_contain_text("不明")
+    await expect(section.locator('[data-payg-engine="gemini"] .payg-host-row')).to_have_count(0)
     healthy = False
     await refresh.click()
     await expect(message).to_contain_text("browser-testの従量課金の額を取得できません")
@@ -300,6 +299,7 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
 ) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
+    config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
@@ -354,6 +354,7 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
 ) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
+    config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_: 7.5)
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"}

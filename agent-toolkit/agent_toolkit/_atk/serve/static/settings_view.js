@@ -101,7 +101,6 @@ export function createSettingsView({content, navigation, actions}) {
     if (!section) return;
     const card = element("details", "", "settings-row");
     card.id = "settings-glatasks-oauth";
-    card.open = true;
     card.dataset.search = "glatasks oauth 連携 認証 トークン glatasks_url glatasks_list_name";
     const summary = element("summary");
     const label = element("span", "GLATasks OAuth連携", "settings-row-label");
@@ -723,7 +722,9 @@ export function createSettingsView({content, navigation, actions}) {
     banner.replaceChildren(...failures.map(host => {
       const line = element("p", `${hostLabel(host)}: ${state.entries.get(host).reason} `);
       line.dataset.failedHost = host;
-      line.append(button("再取得", () => actions.retryHost(host), "button-text"));
+      const retry = button("再取得", () => actions.retryHost(host), "button-text");
+      retry.setAttribute("aria-label", `${hostLabel(host)}の設定を再取得`);
+      line.append(retry);
       return line;
     }));
   }

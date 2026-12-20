@@ -36,6 +36,8 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 自分で設定画面から保存するときに承認は要らない。
 手元のエージェントに共通設定や一時指定の変更を頼むときは、変更する工程を指定する。
 対話中のClaude Codeでは確認に答え、Codexや委譲した担当ではエージェントが出す承認のUWIに答える。
+`atk serve`の「ワークアイテム」で「判断待ち」から承認のUWIを開き、回答を保存する。
+private-notesがない場合は、`atk serve`の設定画面で対象のキーを検索し、自分で値を入力して保存する。
 
 Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<provider>/<model>[@<effort>]` と書く。
 推論強度（effort）を省くと `medium` を使う。
@@ -88,7 +90,7 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
 初回候補は、以前に`atk config set`で保存した工程別の候補列（共有設定を含む）があればそれを参考値とし、なければ次の値を使う。
 保存値は最初の期間配分の見直し（移行）の時に一度だけ読み、以後に設定ファイルの値が変わっても初回候補は変わらない。
 保存値に無い既定の系列は、起動時に既定の順で末尾に補う。
-冷開始ではCodexのサブスクリプションの枠を先に使うため、オーケストレーター（`orchestrate_model`）と執筆（`write_model`）以外の工程はCodexを先頭にしている。
+既定の先頭は、オーケストレーター（`orchestrate_model`）と定型作業（`chores_model`）ではClaude、執筆（`write_model`）ではagy、ほかの工程ではCodexである。
 agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex・agyのGemini系の枠が尽きた時にも起動できるよう、同じ工程の末尾に置いている。
 
 | 工程のキー | 初回候補 |

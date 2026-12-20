@@ -8,7 +8,7 @@ import {
   reloadFromExternalChange
 } from "./wi.js";
 import {
-  buildQuery, refreshRepositoryDisplays, renderEntries, setDisplayMode, updateCopyAllScope
+  buildQuery, refreshRepositoryDisplays, renderEntries, setDisplayMode
 } from "./wi_list_render.js";
 import {
   api, setGlobalError
@@ -158,7 +158,6 @@ function reportTemporaryListError(visibleClearOrigin) {
 export async function loadEntries({announce = false, showLoading = true, timing = {}, visibleClearOrigin = null} = {}) {
   wiState.pendingListAnnouncement = wiState.pendingListAnnouncement || announce;
   const query = buildQuery(wiState.currentPage);
-  updateCopyAllScope(query);
   const countQuery = new URLSearchParams(query);
   countQuery.delete('page');
   const counts = byId('wi-state-counts');

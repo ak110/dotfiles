@@ -156,7 +156,21 @@ dotfilesのpre-pushとエージェントのgh投稿前に、大文字と小文�
 既存のフックは自動で置き換わらない。
 dotfilesのpre-pushで `scripts/check_plugin_version.py --pre-push "$@"` のようにリモート名と送信先URLを渡しているか確認する。
 引数がなければ語を照合しない。
-手元のpre-pushは他のリポジトリへ自動では入らない。
+prekがある開発端末では、`update-dotfiles`がpyfltr、pytilpack、GLATasks、lc、gv、.githubにも語を照合するpre-pushを入れる。
+対象はこの端末で登録した`path`とリポジトリが一致し、既存のpre-pushがない作業ツリーである。
+未登録なら`atk config repos set <リポジトリ> --path <パス>`で登録し、再度更新する。
+ただし、`core.hooksPath`がGit共通ディレクトリの外を指す場合は、既存のpre-pushがなくても自動では導入しない。
+更新時に、pre-pushの場所の確認か既存のpre-pushへの照合の追加を促す案内が出た場合だけ、そのリポジトリの担当へ照合の追加をAWIで依頼する。
+自動導入済みで案内が出ない場合は依頼しない。
+担当は送信元の作業ツリーで次のコマンドを実行し、失敗したら送信を止める。
+既存の検査も標準入力を読む場合は、更新する参照の一覧を一度保存し、両方の検査へ同じ入力を渡す。
+
+```sh
+uv run --frozen --project "$HOME/dotfiles" python "$HOME/dotfiles/scripts/check_push_terms.py" "$2" || exit 1
+```
+
+`$2`はGitがpre-pushへ渡す送信先URLである。
+dotfilesを別の場所に置いた場合は両方のパスを読み替える。
 
 dotfilesを登録した環境でprocess-loopが定期照合するのは、dotfiles、pyfltr、pytilpack、GLATasks、lc、gv、.githubの公開投稿である。
 Issue・PR・Releaseの題名と本文、IssueとPRのコメント、PRのレビュー本文とレビューコメントを調べる。

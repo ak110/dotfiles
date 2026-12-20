@@ -125,7 +125,7 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
     expected = await _row_parts(subscription)
     assert expected["ticks"] == 6
     assert expected["reset"] == ["次回リセット"]
-    for row in (shared, disabled, unlimited, reached, within, gemini):
+    for row in (shared, unlimited, reached, within, gemini):
         parts = await _row_parts(row)
         assert parts["ticks"] == expected["ticks"]
         assert parts["marker"] == "期間の経過 50%", parts
@@ -142,12 +142,11 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
     await expect(within.locator(".metric-warning")).to_have_count(0)
     await expect(within.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
 
-    # pyfltr: allow-comment 無制限・無効の行は上限が無いため、使用率・帯・見込みを示さず、予算の状態を金額の横に示す。
-    for row, status in ((unlimited, "USD 3 / 無制限"), (disabled, "USD 1 / 無効")):
-        await expect(row.locator(".metric-reading")).to_have_text(status)
-        await expect(row.get_by_role("progressbar")).to_have_count(0)
-        await expect(row.locator(".metric-warning")).to_have_count(0)
-        await expect(row).not_to_contain_text("見込み")
+    await expect(disabled).to_have_count(0)
+    await expect(unlimited.locator(".metric-reading")).to_have_text("USD 3 / 無制限")
+    await expect(unlimited.get_by_role("progressbar")).to_have_count(0)
+    await expect(unlimited.locator(".metric-warning")).to_have_count(0)
+    await expect(unlimited).not_to_contain_text("見込み")
 
     amount = shared.locator(".metric-reading")
     await expect(shared).not_to_contain_text("￥")
@@ -204,11 +203,11 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
     expect = playwright.async_api.expect
     await expect(page.locator("#usage-refresh")).to_be_enabled()
     if reason:
-        await expect(section).to_contain_text(reason)
-        await expect(section.locator(".payg-host-row")).to_have_count(3)
+        await expect(section).not_to_contain_text(reason)
+        await expect(section.locator(".payg-host-row")).to_have_count(1)
         await expect(section).to_contain_text("設定不一致")
-        await expect(section.locator(".metric-track")).to_have_count(0)
-        await expect(section).not_to_contain_text("次回リセット")
+        await expect(section.locator(".metric-track")).to_have_count(1)
+        await expect(section).to_contain_text("次回リセット")
     else:
         await expect(section).to_be_hidden()
 
@@ -219,6 +218,7 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
     [
         "all-unused",
         "one-used",
+        "no-key",
         "shared-failed",
         "legacy-peer",
         "tiny",
@@ -232,12 +232,14 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
     ],
 )
 async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarness, case: str) -> None:
-    """予算と実績がともに0と分かる端末だけを省く。  pyfltr: allow-comment"""
+    """実績にかかわらず予算が0か鍵のない端末を省く。  pyfltr: allow-comment"""
     page = screen_harness.page
     week = datetime.datetime.now(datetime.UTC).isoformat()
     unused = {"budget_usd": 0, "used_usd": 0, "unlimited": False, "account": "", "week_start": week, "usage_state": "zero"}
     local = {"gemini": unused}
     remote: dict[str, dict] = {"stheno": {"gemini": unused}, "circe": {"gemini": unused}}
+    if case == "no-key":
+        local = {"gemini": {**unused, "budget_usd": 20, "key_configured": False}}
     if case == "one-used":
         remote["stheno"] = {"gemini": {**unused, "used_usd": 1.2, "usage_state": "positive"}}
     if case == "shared-failed":
@@ -257,10 +259,12 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
         remote["circe"] = {"gemini": {**legacy, "omittable": True}}
     if case in ("yen", "shared-yen"):
         account = "team" if case == "shared-yen" else ""
-        local = {"gemini": {**unused, "account": account}}
-        remote["circe"] = {"gemini": {**unused, "account": account, "used_usd": 0.4, "usage_state": "positive"}}
+        local = {"gemini": {**unused, "budget_usd": 10 if account else 0, "account": account}}
+        remote["circe"] = {
+            "gemini": {**unused, "budget_usd": 10, "account": account, "used_usd": 0.4, "usage_state": "positive"}
+        }
     if case == "tiny":
-        remote["circe"] = {"gemini": {**unused, "usage_state": "positive"}}
+        remote["circe"] = {"gemini": {**unused, "budget_usd": 10, "usage_state": "positive"}}
     if case == "unknown":
         remote["circe"] = {
             "gemini": {
@@ -283,21 +287,10 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
     await expect(page.locator("#usage-refresh")).to_be_enabled()
     gemini = page.locator('[data-payg-engine="gemini"]')
     rows = gemini.locator(".payg-host-row")
-    if case == "all-unused":
+    if case not in ("tiny", "yen", "shared-yen", "unknown", "positive-budget", "unlimited"):
         await expect(rows).to_have_count(0)
         await expect(gemini).to_be_hidden()
         await expect(page.locator("#usage-payg")).not_to_contain_text("単価のあるモデルの使用量")
-    elif case == "one-used":
-        await expect(rows).to_have_count(1)
-        await expect(rows).to_contain_text("stheno")
-        await expect(rows).to_contain_text(re.compile(r"USD\s+1"))
-    elif case == "shared-failed":
-        # pyfltr: allow-comment 1端末が未使用を確定できなければ共有の行を残し、合計と失敗の理由を示す。
-        await expect(rows).to_have_count(1)
-        await expect(rows).to_contain_text("agyの使用量を取得できません。")
-    elif case == "old":
-        await expect(rows).to_have_count(3)
-        await expect(rows).to_contain_text(["最終取得時 USD 0"] * 3)
     else:
         await expect(rows).to_have_count(1)
         await expect(rows).to_contain_text("circe")
@@ -308,6 +301,5 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
             await expect(rows.locator(".metric-reading")).to_have_attribute("data-tooltip", re.compile("約.*60"))
         if case == "unknown":
             await expect(rows).to_contain_text("不明 / USD 20")
-        if case in ("legacy-peer", "unknown", "mixed"):
             await expect(rows).to_contain_text("不明")
             await expect(rows).not_to_contain_text("使用量か単価を読めない")

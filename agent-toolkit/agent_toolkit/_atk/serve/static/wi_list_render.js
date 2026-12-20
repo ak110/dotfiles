@@ -9,7 +9,7 @@ import {
   entryButtonForKey, selectEntry
 } from "./wi_detail.js";
 import {
-  api, runPending, setGlobalError, setTextMessage, withNextAction
+  setGlobalError, withNextAction
 } from "./wi_feedback.js";
 import {decorateWiReferences, entryPageUrl} from "./wi_reference.js";
 import {
@@ -201,7 +201,7 @@ function renderEntry(entry) {
   const key = entryKey(entry);
   copy.dataset.key = key;
   copy.dataset.copied = String((copiedLabelDeadlines.get(key) ?? 0) > Date.now());
-  copy.title = '要約をコピー';
+  copy.title = 'ファイル名をコピー';
   const svgNamespace = 'http://www.w3.org/2000/svg';
   const icon = document.createElementNS(svgNamespace, 'svg');
   icon.classList.add('app-icon');
@@ -213,10 +213,10 @@ function renderEntry(entry) {
     icon.append(shape);
   }
   copy.append(icon);
-  copy.setAttribute('aria-label', `${entry.filename}の要約をコピー`);
+  copy.setAttribute('aria-label', `${entry.filename}のファイル名をコピー`);
   copy.addEventListener('click', async () => {
     try {
-      await (navigator.clipboard.writeText(`${entry.filename} ${entry.summary || ''}`));
+      await navigator.clipboard.writeText(entry.filename);
       const deadline = Date.now() + COPIED_LABEL_MS;
       copiedLabelDeadlines.set(key, deadline);
       copy.dataset.copied = 'true';
@@ -363,65 +363,6 @@ export function buildQuery(page = wiState.currentPage) {
   return parameters;
 }
 
-let copyAllScope;
-let copyAllGeneration = 0;
-let copyAllSuccessTimer;
-let lastCopyAllAnnouncement = '';
-
-function clearCopyAllSuccess() {
-  clearTimeout(copyAllSuccessTimer);
-  byId('copy-all-button').querySelector('use').setAttribute('href', '#icon-copy');
-  byId('copy-all-announcement').textContent = '';
-}
-
-export function updateCopyAllScope(query = buildQuery()) {
-  const scope = new URLSearchParams(query);
-  scope.delete('page');
-  const key = scope.toString();
-  if (key !== copyAllScope) {
-    copyAllScope = key;
-    copyAllGeneration += 1;
-    clearCopyAllSuccess();
-  }
-  return copyAllGeneration;
-}
-
-function showCopyAllSuccess(count) {
-  byId('copy-all-button').querySelector('use').setAttribute('href', '#icon-check');
-  const message = `${count}件をコピーしました。`;
-  // 同じ件数を続けてコピーしても読み上げに変化を通知する。 pyfltr: allow-comment
-  lastCopyAllAnnouncement = message === lastCopyAllAnnouncement ? `${message}\u00a0` : message;
-  byId('copy-all-announcement').textContent = lastCopyAllAnnouncement;
-  copyAllSuccessTimer = setTimeout(clearCopyAllSuccess, COPIED_LABEL_MS);
-}
-
-export async function copyAllEntries() {
-  if (wiState.pendingOperations.has('copy-all')) return;
-  const query = buildQuery();
-  query.delete('page');
-  const generation = updateCopyAllScope(query);
-  clearCopyAllSuccess();
-  setTextMessage('copy-all-status', '');
-  try {
-    await runPending('copy-all', {
-      container: byId('copy-all-button').parentElement, button: byId('copy-all-button')
-    }, async () => {
-      const payload = await api(`/api/entries?${query.toString()}`);
-      const selected = payload.entries;
-      if (!selected.length) {
-        if (generation === updateCopyAllScope()) {
-          setTextMessage('copy-all-status', '現在のフィルターに一致する項目は0件です。条件を変更してください。');
-        }
-        return;
-      }
-      await navigator.clipboard.writeText(selected.map(entry => `${entry.filename} ${entry.summary || ''}`).join('\n'));
-      if (generation === updateCopyAllScope()) showCopyAllSuccess(selected.length);
-    });
-  } catch (error) {
-    setGlobalError(`全てコピーに失敗しました。 ${error.message} ブラウザーのクリップボード権限と接続を確認し、再度実行してください。`);
-  }
-}
-
 function renderEffectiveConditions() {
   const query = buildQuery();
   const labels = [];
@@ -446,9 +387,6 @@ function renderEffectiveConditions() {
   const status = byId('wi-effective-conditions');
   status.textContent = labels.join('、');
   status.hidden = !labels.length;
-  const copy = byId('copy-all-button');
-  if (labels.length) copy.setAttribute('aria-describedby', 'wi-effective-conditions');
-  else copy.removeAttribute('aria-describedby');
 }
 
 // pyfltr: allow-comment 条件の欄はユーザーが条件検索を選んだ時だけ開く。検索欄への入力で条件検索へ移っても開かず、一覧の位置を動かさない。
@@ -462,6 +400,5 @@ export function setDisplayMode(mode, {openOptions = true} = {}) {
   byId('wi-mode-waiting').checked = mode === 'waiting';
   options.hidden = !open;
   byId('clear-filters-button').hidden = !open;
-  updateCopyAllScope();
   renderEffectiveConditions();
 }

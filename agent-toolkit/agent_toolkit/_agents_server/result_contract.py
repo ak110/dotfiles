@@ -219,7 +219,7 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
 
 
 def _exec_review_inputs(session: SessionState) -> dict[str, str] | None:
-    """初回の起動時の入力を返す。再レビューの追送があれば、初回の入力と照合しないよう`round`を進める。  pyfltr: allow-comment"""
+    """配送した再レビューの指定を順に反映し、最後に受理した対象と返却を照合する。  pyfltr: allow-comment"""
     try:
         inputs = task_documents.task_prompt_inputs(session.prompt)
     except ActionableError:
@@ -229,6 +229,8 @@ def _exec_review_inputs(session: SessionState) -> dict[str, str] | None:
         if lines and lines[0] == "再レビューせよ":
             params = task_documents.parse_named_inputs(lines[1:])
             inputs["round"] = params.get("round", "2")
+            if head := params.get("対象HEAD", "").strip():
+                inputs["対象HEAD"] = head
             if "review_contract" in params:
                 inputs["review_contract"] = params["review_contract"]
     return inputs

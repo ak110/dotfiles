@@ -11,6 +11,7 @@ import time
 from collections.abc import Generator
 from types import FrameType
 
+import update_dotfiles_pager_wait
 import update_dotfiles_process
 import update_dotfiles_runtime
 import update_dotfiles_stashing
@@ -43,11 +44,38 @@ def _git_state_operation() -> str | bool:
     return False
 
 
-def _git_operation_in_progress() -> str | bool:
+_last_exemption: frozenset[int] = frozenset()
+"""直前の走査で外したPID。同じ組を待つ間に同じ記録を繰り返さないため、変わった時だけ記録する。  pyfltr: allow-comment"""
+
+
+def _scan_blocking_git_processes() -> stale_lock.ProcessScan:
+    """Git更新の開始を待たせるgit。表示の終了待ちだけが残った`git branch`を除く。  pyfltr: allow-comment"""
+    global _last_exemption
+    scan = _scan_git_processes()
+    exempt = update_dotfiles_pager_wait.finished_branch_listings(scan.processes, base_env=update_dotfiles_runtime.child_env)
+    changed, _last_exemption = exempt != _last_exemption, exempt
+    if not exempt:
+        return scan
+    if changed:
+        pids = "、".join(str(pid) for pid in sorted(exempt))
+        update_dotfiles_runtime.logger.info("表示の終了待ちだけが残ったgit branchを待機対象から外します: PID %s", pids)
+    return stale_lock.ProcessScan(tuple(process for process in scan.processes if process.pid not in exempt), scan.indeterminate)
+
+
+def _any_git_operation() -> str | bool:
+    """標準ロックの回収判定に使う。表示待ちのgitも含め、全ての関連gitを数える。  pyfltr: allow-comment"""
     state = _git_state_operation()
     if state:
         return state
     scan = _scan_git_processes()
+    return bool(scan.processes) or scan.indeterminate
+
+
+def _git_operation_in_progress() -> str | bool:
+    state = _git_state_operation()
+    if state:
+        return state
+    scan = _scan_blocking_git_processes()
     return bool(scan.processes) or scan.indeterminate
 
 
@@ -79,7 +107,7 @@ def _wait_for_git_processes(deadline: float) -> str | bool:
         state = _git_state_operation()
         if state:
             return state
-        scan = _scan_git_processes()
+        scan = _scan_blocking_git_processes()
         if scan.indeterminate:
             return True
         if not scan.processes:
@@ -160,7 +188,7 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
     identity = stale_lock.acquire(
         lock,
         index=index,
-        context=stale_lock.LockContext(git_operation=_git_operation_in_progress, scan_git=_scan_git_processes),
+        context=stale_lock.LockContext(git_operation=_any_git_operation, scan_git=_scan_git_processes),
         wait_seconds=wait_seconds,
     )
     alternate: pathlib.Path | None = None
