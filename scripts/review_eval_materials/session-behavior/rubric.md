@@ -148,10 +148,8 @@
 ## 9入力の再実行と判定結果
 
 「行動を観測する基準」の9入力は [harness/](harness/) から再実行できる。
-同条件で手元の2版を比べるときは、次のように起動する。
-Gitとuvに加え、`codex exec` を実行できるCodex CLI、認証済みのアカウント、指定モデルへのアクセスが必要になる。
-実行前に `codex --version` の出力を保存し、試行のメタデータに記録されたモデル・推論強度・対象コミットと対応付ける。
-出力先は新しい専用の作業領域を指定する。
+Gitとuvに加え、指定モデルを `codex exec` で使える環境を用意する。
+手元の2版を比べるときは、新しい出力先を指定する。
 
 ```text
 uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py batch --out <専用の出力先> <変更前のコミット> <変更後のコミット> proposal immediate-question release stop-bundle idle-check missing-delivery volume-with-record volume-without-record compact-entry

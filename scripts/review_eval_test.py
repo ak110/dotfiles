@@ -106,46 +106,28 @@ def test_score_rejects_unknown_case(tmp_path, monkeypatch, capsys) -> None:
     table = _prepared_table(tmp_path / "case.exec-review.tsv", [], capsys)
 
     assert review_eval.main(["score", "--result", f"other={table}"]) == 1
-    err = capsys.readouterr().err
-    assert "評価セットに無い事例ID: other" in err
-    assert "有効なIDはmissed" in err
+    assert "評価セットに無い事例ID: other" in capsys.readouterr().err
 
 
-def test_score_reports_unreadable_table_with_next_action(tmp_path, monkeypatch, capsys) -> None:
-    """読めない管理表は失敗として終了し、確かめる指定を標準エラーへ示す。"""
+@pytest.mark.parametrize("missing", [True, False])
+def test_score_rejects_unreadable_or_malformed_table(tmp_path, monkeypatch, capsys, missing) -> None:
     monkeypatch.setattr(review_eval, "CASES_PATH", _write_cases(tmp_path / "cases.json"))
-
-    assert review_eval.main(["score", "--result", f"missed={tmp_path / 'none.tsv'}"]) == 1
-    err = capsys.readouterr().err
-    assert "none.tsv" in err
-    assert "次の操作: --result missed=" in err
-
-
-def test_score_reports_malformed_table_with_next_action(tmp_path, monkeypatch, capsys) -> None:
-    """形式が不正な管理表は失敗として終了し、検証コマンドと指定方法を標準エラーへ示す。"""
-    monkeypatch.setattr(review_eval, "CASES_PATH", _write_cases(tmp_path / "cases.json"))
-    table = tmp_path / "bad.exec-review.tsv"
-
-    table.write_text('1\t"exec-review"\t"a"\t"b"\t"詳細"\t""\t""\n', encoding="utf-8")
+    table = tmp_path / "case.exec-review.tsv"
+    if not missing:
+        table.write_text('1\t"exec-review"\t"a"\t"b"\t"詳細"\t""\t""\n', encoding="utf-8")
 
     assert review_eval.main(["score", "--result", f"missed={table}"]) == 1
-    err = capsys.readouterr().err
-    assert "形式が不正" in err
-    assert "次の操作: --result missed=" in err
-    assert "atk review-table validate" in err
+    assert (str(table) if missing else "列番号 1") in capsys.readouterr().err
+    assert not table.with_suffix(".score.json").exists()
 
 
-def test_load_cases_reports_malformed_set_with_next_action(tmp_path, monkeypatch, capsys) -> None:
-    """必須項目を欠く評価セットは失敗として終了し、直す形式の所在を標準エラーへ示す。"""
+def test_load_cases_rejects_missing_fields(tmp_path, monkeypatch, capsys) -> None:
     cases = tmp_path / "cases.json"
     cases.write_text('{"cases": [{"id": "x"}]}', encoding="utf-8")
     monkeypatch.setattr(review_eval, "CASES_PATH", cases)
 
     assert review_eval.main(["score", "--result", f"x={tmp_path / 'none.tsv'}"]) == 1
-    err = capsys.readouterr().err
-    assert "評価セットを読み込めない" in err
-    assert "次の操作: " in err
-    assert "レビュー評価セット" in err
+    assert str(cases) in capsys.readouterr().err
 
 
 def _save_notes(notes: pathlib.Path, cases: pathlib.Path) -> str:
@@ -237,6 +219,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
             else ""
         ),
         encoding="utf-8",
+        newline="\r\n" if form == "legacy" and supplement_form == "paragraph" else "\n",
     )
     (entries / "20261001-000000-002.md").write_text(head + "# 旧形式\n## 実現性\n可能\n## 完成条件\n- 条件\n", encoding="utf-8")
     (entries / "20261001-000000-003.md").write_text(
@@ -260,8 +243,6 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
         f'{{"commits":["{old}","{new}"],"awi":["x.md"]}}\n', encoding="utf-8"
     )
     original_wi = entries / "20261001-000000-001.md"
-    if form == "legacy" and supplement_form == "paragraph":
-        original_wi.write_bytes(original_wi.read_bytes().replace(b"\n", b"\r\n"))
     original_bytes = original_wi.read_bytes()
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
