@@ -60,6 +60,8 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 
 - `質問原稿`: 保存予定の質問JSONの絶対パス。
 - `根拠の所在`: 前提となる操作・制約・認可の参照箇所。
+  人間由来のAWIの一部を見送るときは、求められた成果と内部手段を分ける。
+  成果を保ったまま内部手順・規範の整理や検証規模だけを変えるなら、質問せずにQCDで決めて報告する。
 
 <!-- return-contract:uwi-question-review:start -->
 <!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.md「出力」。手動編集しない。 -->

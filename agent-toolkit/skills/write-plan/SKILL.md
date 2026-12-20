@@ -22,6 +22,8 @@ description: >
 
 ### 詳細化と方針確認
 
+- 方針の根拠に指定された外部資料は、案を作る前に`agent-basics:fetch-sources`で本文を確かめる。
+  本文を取得できなければ、例や見出しだけで判断せず、資料が必要な作業だけを止めてユーザーに提供を依頼する。
 - `confirm_plan: true`を持つAWIは、詳細化・実装の前に方針確認UWIを出してユーザー合意を得る。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
   ユーザー原文AWI（`source`未設定または`user`）の詳細化では保存前に`wi-draft-review`の独立検収を通す。
