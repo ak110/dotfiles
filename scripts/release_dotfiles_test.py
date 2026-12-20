@@ -639,8 +639,15 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
     runs = [_run(repo, "HEAD", "2026-12-04T21:40:00Z")] if available else []
     monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
     monkeypatch.setattr(release_dotfiles, "successful_develop_runs", lambda: runs)
-    receipt = tmp_path / "candidate.json"
     cutoff = "2026-12-05T07:00:00+09:00"
+    stamp = str(int(datetime.datetime.fromisoformat(cutoff).timestamp()))
+    (tmp_path / "scheduled-releases.json").write_text(json.dumps({stamp: {"attempt": 1, "session": "owner"}}), encoding="utf-8")
+    receipt = tmp_path / f"release-{stamp}-1" / "candidate.json"
+    receipt.parent.mkdir()
+    stale = tmp_path / f"release-{stamp}-0" / "candidate.json"
+    stale.parent.mkdir()
+    assert release_dotfiles.main(["candidate", "--cutoff", cutoff, "--receipt", str(stale)]) == 2
+    assert not stale.exists()
     code = release_dotfiles.main(["candidate", "--cutoff", cutoff, "--receipt", str(receipt)])
     evidence = json.loads(receipt.read_text(encoding="utf-8"))
     assert evidence["cutoff"] == cutoff
@@ -650,3 +657,33 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
         assert evidence["ci_run"] == runs[0]["url"]
     else:
         assert evidence["candidate"] is None and evidence["reason"]
+    from unittest.mock import Mock
+
+    from agent_toolkit._atk.loop import scheduled_release, supervisor_audit, supervisor_records
+    from agent_toolkit._atk.serve import process_loop_remote as remote
+
+    row = {"cutoff": cutoff, "slot": "08:00", "attempt": 1, "session": "owner"}
+    if available:
+        candidate = evidence["candidate"]
+        _git(repo, "update-ref", "refs/remotes/origin/master", candidate)
+        published = {"outcome": "released", "candidate": candidate, "head": candidate}
+        assert "公開済み" in (scheduled_release.verdict(repo, cutoff, evidence, published) or "")
+        safe = _git(repo, "rev-parse", "HEAD~1")
+        result = {"outcome": "regression", "candidate": candidate, "cause": candidate, "wi": "issue", "unfixed": "未解消"}
+        assert "既知の退行" in (scheduled_release.verdict(repo, cutoff, evidence, result) or "")
+        result.update(safe_candidate=safe, head=safe, safe_ci_run="https://example.org/safe")
+        receipt.with_name("result.json").write_text(json.dumps(result), encoding="utf-8")
+    ops = Mock()
+    ops.info.return_value = supervisor_records.SessionInfo("completed")
+    scheduled_release._advance_one(tmp_path, repo, ops, "sup", stamp, row, 0)  # noqa: SLF001
+    assert row["done"]
+    (tmp_path / "scheduled-releases.json").write_text(json.dumps({stamp: row}), encoding="utf-8")
+    line = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
+    audit = Mock(directory=tmp_path)
+    supervisor_audit.Audits._audit_arguments(audit)  # noqa: SLF001
+    assert line == (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8")
+    if available:
+        assert _git(repo, "rev-parse", "HEAD~1") in line
+        assert "https://example.org/safe" in line and evidence["candidate"] in line
+    else:
+        assert "候補なし" in line

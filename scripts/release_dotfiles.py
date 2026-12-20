@@ -272,6 +272,13 @@ def main(argv: list[str] | None = None) -> int:
         if not repo.is_absolute():
             raise ValueError(Check.MISTAKE.explain("--worktreeは絶対パスで指定する"))
         repo = pathlib.Path(_git(repo, "rev-parse", "--show-toplevel").stdout.strip())
+        if args.command == "candidate" and args.receipt:
+            base = args.receipt.parent
+            stamp = str(int(args.cutoff.timestamp()))
+            rows = json.loads((base.parent / "scheduled-releases.json").read_text(encoding="utf-8"))
+            slot = rows.get(stamp, {})
+            if not slot.get("session") or base.name != f"release-{stamp}-{slot.get('attempt')}":
+                raise ValueError("この試行には定時便の担当が確定していない")
         if args.command in ("candidate", "prepare"):
             _require_publisher(repo)
         _git(repo, "fetch", "--quiet", "origin", "develop", "master")

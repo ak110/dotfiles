@@ -60,6 +60,20 @@ def verdict(repo: pathlib.Path, cutoff: str, evidence: dict[str, Any], result: d
     if result.get("outcome") == "regression" and result.get("wi") and _ancestor(repo, result["cause"], candidate):
         fix = result.get("fix")
         if (fix and not _ancestor(repo, fix, candidate)) or (fix is None and result.get("unfixed")):
+            if result.get("head") is not None:
+                safe = result["safe_candidate"]
+                if not (
+                    result.get("safe_ci_run")
+                    and _ancestor(repo, safe, candidate)
+                    and not _ancestor(repo, result["cause"], safe)
+                    and _ancestor(repo, safe, result["head"])
+                    and _ancestor(repo, result["head"], "origin/master")
+                    and not _ancestor(repo, result["cause"], result["head"])
+                ):
+                    return None
+                detail += f"。手前の候補 {safe}、CI {result['safe_ci_run']}、公開済み {result['head']}"
+            elif result.get("safe_candidate") or result.get("safe_ci_run"):
+                return None
             return f"既知の退行 {result['wi']}（原因 {result['cause']}、修正 {fix or result['unfixed']}）。{detail}"
     return None
 
@@ -101,7 +115,7 @@ def advance(directory: pathlib.Path, ops: supervisor_records.Operations, supervi
         if row.get("done") or now < row.get("retry", 0):
             continue
         try:
-            _advance_one(directory, repo, ops, supervisor_id, stamp, row)
+            _advance_one(directory, repo, ops, supervisor_id, stamp, row, now)
         except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
             row["status"] = f"未処理（{type(error).__name__}、担当の記録を確認）"
         row["retry"] = now + 60
@@ -116,6 +130,7 @@ def _advance_one(
     supervisor_id: str,
     stamp: str,
     row: dict[str, Any],
+    now: float,
 ) -> None:
     key = f"release-{stamp}-{row['attempt']}"
     base = directory / key
@@ -125,21 +140,33 @@ def _advance_one(
             if status not in {"pending", "starting", "running"}:
                 row["status"] = "未処理（担当の稼働を照会できない）"
             return
-        row.pop("session")
-        row["attempt"] += 1
         evidence = _read(base / "candidate.json")
         decision = verdict(repo, row["cutoff"], evidence, _read(base / "result.json"))
+        row.pop("session")
+        row["attempt"] += 1
         row["done"] = bool(decision)
-        row["status"] = (
-            decision or f"未処理（工程1または公開の証拠不足、候補 {evidence.get('candidate')}、CI {evidence.get('ci_run')}）"
-        )
+        if decision:
+            row["status"] = decision
+        else:
+            row["previous"] = str(base)
+            progress = _read(base / "progress.json")
+            row["resume"] = f"{progress.get('reason', status)}、再開: {progress.get('step', '工程1と公開状況の照合')}"
+            row["status"] = f"未処理（{row['resume']}、候補 {evidence.get('candidate')}、CI {evidence.get('ci_run')}）"
+            row["wait_for"] = progress.get("wait_for")
         return
-    if _busy(supervisor_id, repo):
+    if wait_for := row.get("wait_for"):
+        if not _ancestor(repo, wait_for, "origin/develop"):
+            return
+        row.pop("wait_for")
+    if "since" not in row and _busy(supervisor_id, repo):
         row["status"] = "未処理（公開担当の終了待ち）"
         return
     base.mkdir(exist_ok=True)
     guide = repo / ".claude/skills/release-dotfiles/scheduled.md"
     task = f"定時便。開始時に{guide}に従う。締切 {row['cutoff']}。記録先 {base}"
+    if previous := row.get("previous"):
+        task += f"。前回の記録先 {previous}。{row['resume']}。前回の引き継ぎと公開状態を照合し、済んだ工程を繰り返さない"
+    row.setdefault("since", now)
     launch = ops.start(
         key,
         {
@@ -155,15 +182,12 @@ def _advance_one(
             },
         },
     )
-    if launch.state == "unknown":
-        row.setdefault("uncertain", now := datetime.datetime.now(datetime.UTC).timestamp())
-        if now - row["uncertain"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:
-            row["attempt"] += 1
-            row.pop("uncertain")
     if launch.session_id:
         row["session"] = launch.session_id
         row["status"] = "公開担当が判定中"
+        row.pop("since")
     else:
-        if launch.state == "failed":
+        if launch.state == "failed" or now - row["since"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:
             row["attempt"] += 1
+            row.pop("since")
         row["status"] = f"未処理（起動 {launch.state}）"
