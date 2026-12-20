@@ -312,6 +312,9 @@ def _remote_snapshot(
         return snapshot, runner
     if runner is _ssh_unelevated and result.returncode == 125:
         raise ValueError("非昇格の設定取得に失敗しました。SSH先でユーザーがログオンしているかを確認してください")
+    if result.returncode == 124:
+        stage = "非昇格の設定取得" if runner is _ssh_unelevated else "設定取得"
+        logging.getLogger(__name__).warning("%s: %sで時間切れ（終了124）", host, stage)
     if result.returncode != 2:
         raise ValueError("SSH先で設定を取得できません。接続とSSH先のatkの起動を確認してください")
 
@@ -445,6 +448,14 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         async with locks.setdefault(host, asyncio.Lock()):
             try:
                 snapshot, _runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
+            except _RemoteNotSent as error:
+                reason = (
+                    "時間切れ"
+                    if isinstance(error.__cause__, (TimeoutError, subprocess.TimeoutExpired)) or not error.__cause__
+                    else "失敗"
+                )
+                logging.getLogger(__name__).warning("%s: SSH接続の準備で%s", host, reason)
+                raise
             except subprocess.TimeoutExpired as error:
                 command = error.cmd if isinstance(error.cmd, list) else []
                 stage = "OS判定" if "uname -s" in command else "設定取得"
