@@ -6,6 +6,8 @@ from typing import Literal, Self, TypedDict
 
 import pydantic
 
+from agent_toolkit._common.display_time import format_display_time_with_offset
+
 Axis = Literal["incomplete-wi", "premature-turn", "user-defect", "unnecessary-confirmation", "self-detected", "self-fixed"]
 Channel = Literal["conversation", "awi-comment", "uwi-answer", "adoption"]
 AXES: tuple[Axis, ...] = (
@@ -206,7 +208,8 @@ def summarize(
     through = max([until, *(row.until for row in follow_up)])
     for channel in ("awi-comment", "uwi-answer"):
         if not _covered([(row.since, row.until) for row in follow_up if row.channels[channel]], since, through):
-            rate_gaps.add(f"{channel}: {since.isoformat()}〜{through.isoformat()}に未観測の区間あり")
+            span = f"{format_display_time_with_offset(since)}〜{format_display_time_with_offset(through)}"
+            rate_gaps.add(f"{channel}: {span}に未観測の区間あり")
     return {
         "since": since.astimezone().isoformat(),
         "until": until.astimezone().isoformat(),
