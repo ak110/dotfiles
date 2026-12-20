@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import pathlib
 import re
 from collections.abc import Callable, Iterable
@@ -484,6 +485,16 @@ def _reader_fit_reason(session: SessionState, document: pathlib.Path, message: s
     return None
 
 
+def _reported_classifications(message: str) -> set[str]:
+    """形式に適合した返却の、理由の行を伴う区分を返す。不足の申告がなければ空とする。  pyfltr: allow-comment"""
+    lines = _visible_result_lines(message)
+    return {
+        classification.strip().removeprefix(_CLASSIFICATION_PREFIX).strip()
+        for classification, reason in itertools.pairwise(lines)
+        if reason.lstrip().startswith(_REASON_PREFIX)
+    }
+
+
 def hold_invalid_result(session: SessionState, result: dict[str, Any], *, allow_hold: bool = True) -> bool:
     reason = invalid_result_reason(session, result)
     if reason is None:
@@ -494,7 +505,8 @@ def hold_invalid_result(session: SessionState, result: dict[str, Any], *, allow_
             (session.launch_kind != "explore" and not role)
             or result.get("status") != "completed"
             or not isinstance(message, str)
-            or not any(line.lstrip().startswith(_REASON_PREFIX) for line in _visible_result_lines(message))
+            # 容量の区切りで交代する担当に、満杯に近い会話で作業を再開させない。  pyfltr: allow-comment
+            or _reported_classifications(message) <= {CONTEXT_HANDOFF_CLASSIFICATION}
             or session.result_contract_recovery_consumed
         ):
             return False

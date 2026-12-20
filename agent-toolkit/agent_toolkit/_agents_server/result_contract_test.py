@@ -166,21 +166,26 @@ async def test_freeform_explore_publishes_common_contract(tmp_path: pathlib.Path
 
 
 @pytest.mark.parametrize(
-    "message",
+    ("message", "rechecked"),
     [
-        "状態: completed  \n結果: 完了\n根拠: 観測済み",
-        "続行できない区分: owner_input\n続行できない理由: 委譲元の入力が必要",
-        "  続行できない区分: permission_denied\n  続行できない理由: 権限が必要",
-        "続行できない区分: context_handoff\n続行できない理由: 再開情報は/tmp/handoff.md。残りは検証",
-        "待機中: session-1",
+        ("状態: completed  \n結果: 完了\n根拠: 観測済み", False),
+        ("続行できない区分: owner_input\n続行できない理由: 委譲元の入力が必要", True),
+        ("  続行できない区分: permission_denied\n  続行できない理由: 権限が必要", True),
+        ("続行できない区分: context_handoff\n続行できない理由: 再開情報は/tmp/handoff.md。残りは検証", False),
+        (
+            "続行できない区分: context_handoff\n続行できない理由: 残りは検証\n"
+            "続行できない区分: owner_input\n続行できない理由: 委譲元の入力が必要",
+            True,
+        ),
+        ("待機中: session-1", False),
     ],
 )
-def test_valid_result_is_not_held(tmp_path: pathlib.Path, message: str) -> None:
-    """正常結果と待機はそのまま、不足申告は一度再確認して公開する。"""
+def test_valid_result_is_not_held(tmp_path: pathlib.Path, message: str, rechecked: bool) -> None:
+    """正常結果・待機・容量の区切りの交代はそのまま、ほかの不足申告は一度再確認して公開する。  pyfltr: allow-comment"""
     session = _task_session(tmp_path)
     result = {"status": "completed", "agent_message": message, "error": None}
 
-    if "続行できない理由:" in message:
+    if rechecked:
         assert result_contract.hold_invalid_result(session, result)
         session.result_contract_recovery_consumed = True
     assert not result_contract.hold_invalid_result(session, result)
