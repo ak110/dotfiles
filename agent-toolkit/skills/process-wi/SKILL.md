@@ -22,39 +22,36 @@ description: >
 
 #### 選定
 
-`atk wi list --help`の選定例と`atk run-script pick-wi-check`を使い、依存解消済みで処理可能なAWIを取得し、保留中・質問回答待ち・前提未成立の項目を除外して着手対象を定める。
-`atk config repos list`で複数ブランチ系統を持つリポジトリは系統ごとに候補取得から公開検収までを揃える。
+`atk config repos list`の系統ごとに公開検収まで進める。
+`atk wi list --help`の例と`atk run-script pick-wi-check`で、依存・前提を満たし保留・回答待ちでないAWIを選ぶ。
 
 #### レーン分けと配分
 
-常駐は公開担当の場所だけが、会話からの起動では担当が未設定か担当の常駐の停止を確認できた時だけが、マージ用AWIの選定・統合・公開へ進む。
-それ以外は通常のレーンを`agent-toolkit:process-wi/references/integration.md`の手順で担当へ渡す。
-公開できる時は回答済みのUWIに続いてマージ用AWIを先に割り当て、ほかのAWIは1レーンに8〜12件ずつまとめる。
-書き込み範囲が重なるAWIは同じレーンへ束ねると競合が減るが、重なりを理由に割り当てや統合を待たせない（基準と理由は`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
-単一AWIの軽微な変更は計画なしで進め、複数AWIを束ねるレーンや複雑な変更でのみ処理対象WI一覧を作成する。
+マージ用AWIの選定・統合・公開は、常駐なら公開担当の場所、会話なら担当未設定か担当の常駐の停止を確認した時に限る。
+それ以外は通常レーンを`agent-toolkit:process-wi/references/integration.md`に従い渡す。
+回答済みUWI、公開できるマージ用AWI、残りの順に割り当てる。
+残りは8〜12件ずつ、書込先が重なるものを優先して束ねるが、重なりで割当・統合を待たせない（前掲のselection.md「レーン分けと配分」）。
+複数件か複雑な変更だけ処理対象WI一覧を作る。
 
 #### 進行の観測
 
-レーン担当からは`atk lane report`と`atk agents wait`等で相の区切り（`計画作成完了`・`計画なし準備完了`・`統合準備完了`・`統合完了`）を受け取る。
-停滞や続行不能（`blocked`）が起きた時は記録を確認して継続・交代・差し戻しを判断する。
+`atk lane report`と`atk agents wait`等で計画の有無・統合準備・統合の完了を受け取り、停滞・`blocked`時は記録から継続・交代・差し戻しを決める。
 
 #### 監査担当のDependabot判定
 
-公開前または定期点検でDependabot等の自動PRやCopilotレビュー指摘がある場合は、監査担当（`copilot-review-audit`等）の結果を確認し、重大な互換性破壊や脆弱性がなければ統合・公開対象へ含め、問題があれば修正AWIまたは保留へ分ける。
+公開前・定期点検の自動PRやCopilot指摘は`copilot-review-audit`等の監査結果で判断する。
+重大な互換性破壊や脆弱性があれば修正AWIか保留へ、なければ統合・公開へ回す。
 
 #### 統合の許可（オーケストレーター）
 
-統合できない場所では`integration_ready`の引き渡し報告を受け取り、`統合許可`を送らずに`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」に従って`atk lane handoff`を実行する。
-統合できる場所では次の手順を使う。
-レーン担当から`integration_ready`（実行レビュー収束と`atk lane integrate --check-only`通過済み）の報告を受けたら、他レーンの統合順序や公開待ちとの競合を確認した上で`統合許可`を送る。
-待つほど競合が増える変更を、重なるほかの変更より先に統合する。
-オーケストレーター自身はレーン内の`atk wi adopt`を直接実行せず、統合を担うレーン担当またはレーン担当の手順に委ねる。
+`integration_ready`を受け、統合できない場所では許可を送らず、前掲のintegration.md「公開担当へ渡す場合」で`atk lane handoff`する。
+統合できる場所ではレビュー収束と`atk lane integrate --check-only`通過、他レーンの順と公開待ちとの競合を確認し、待つほど競合が増す変更から`統合許可`を送る。
+`atk wi adopt`は統合するレーン担当かその手順に委ねる。
 
 #### 公開の時機と単位（オーケストレーターの判断基準）
 
-すでに統合した変更は元の場所で公開まで済ませてから担当を移す。
-統合済み変更がまとまった時点等で、`atk run-script check-lane-publication`により未処置WIや未統合差分の不在を確認する。
-確認後に公開担当（`publication`）または`atk run-script publish-candidate`で公開を進める。
+統合済みの変更がまとまったら`atk run-script check-lane-publication`で未処置WI・未統合差分がないことを確かめる。
+元の場所で`publication`か`atk run-script publish-candidate`で公開してから担当を移す。
 
 ### レーン担当の工程
 
