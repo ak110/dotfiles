@@ -118,14 +118,13 @@ async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_pat
     ("items", "removed", "expected", "status", "reason"),
     [
         ([("ok.txt", b"ok"), ("big.bin", b"x" * (5 * _MIB + 1))], [], True, 400, "big.binを添付できない"),
-        ([(f"{n}.bin", b"x" * (5 * _MIB)) for n in range(4)], [], True, 400, "3.binを添付できない"),
         ([("log.txt", b"password=fake-password")], ["old.txt"], True, 400, "添付に秘匿値が含まれる: log.txt"),
         ([("old.txt", b"same")], [], True, 400, "同名の添付がある: old.txt"),
         ([("../x", b"x")], [], True, 400, "添付名に使用できない名前"),
         ([("ok.txt", b"ok")], ["missing.txt"], True, 400, "添付が見つからない: missing.txt"),
         ([("ok.txt", b"ok")], ["old.txt"], False, 409, "編集中に他プロセスが対象を変更しました"),
     ],
-    ids=["file-limit", "item-limit", "secret", "duplicate", "name", "missing", "conflict"],
+    ids=["file-limit", "secret", "duplicate", "name", "missing", "conflict"],
 )
 async def test_rejected_edit_keeps_body_and_attachments(
     tmp_path: pathlib.Path, items: list[tuple[str, bytes]], removed: list[str], expected: bool, status: int, reason: str
@@ -146,6 +145,19 @@ async def test_rejected_edit_keeps_body_and_attachments(
     assert reason in payload["error"]
     assert "動かせない制約" not in payload["error"] and "うっかり防止" not in payload["error"]
     assert status == 409 or payload["next_action"]
+    assert _snapshot(notes) == before
+
+
+@pytest.mark.asyncio
+async def test_edit_over_the_item_limit_counts_saved_attachments(tmp_path: pathlib.Path) -> None:
+    notes, app, content = _repository(tmp_path)
+    with (notes / "attachments" / _STEM / "old.txt").open("r+b") as file:
+        file.truncate(20 * _MIB - 1)
+    before = _snapshot(notes)
+    body = {"content": content + "追記\n", "expected_content": content, "attachments": [_item("new.bin", b"xx")]}
+    response = await app.test_client().put(f"/api/entries/{_NAME}", json=body)
+    assert response.status_code == 400
+    assert "1件のWIの合計" in (await response.get_json())["error"]
     assert _snapshot(notes) == before
 
 
@@ -190,6 +202,12 @@ async def test_batch_rejects_attachments(tmp_path: pathlib.Path) -> None:
 async def test_only_attachment_routes_accept_an_item_sized_body(tmp_path: pathlib.Path) -> None:
     _notes, app, content = _repository(tmp_path)
     client = app.test_client()
-    body = {"content": content, "attachments": [_item(f"{n}.bin", b"x" * (5 * _MIB - 1)) for n in range(4)]}
-    assert (await client.put(f"/api/entries/{_NAME}", json=body)).status_code == 200
+    item = {"name": "../x", "data": "A" * (20 * _MIB * 4 // 3 // 4 * 4)}
+    create = {"type": "awi", "messages": ["本文"], "target_repo": "github.com/example/repo", "attachments": [item]}
+    for response in (
+        await client.post("/api/entries", json=create),
+        await client.put(f"/api/entries/{_NAME}", json={"content": content, "attachments": [item]}),
+    ):
+        assert response.status_code == 400
+        assert "添付名に使用できない名前" in (await response.get_json())["error"]
     assert (await client.post("/api/entries/batch", json={"text": "x" * (17 * _MIB)})).status_code == 413
