@@ -25,6 +25,9 @@ description: >
 ### 選定
 
 1. 起動・再開時や`queue`通知時は`atk wi process-loop candidates --pull`・`atk agents list`・`atk lane delete --list`・`atk wi list`・`atk wi show`で実状態を確認する。
+   起動時点の状態に「実行レビューは合格済み」とあれば、同じ依頼と成果のレビューを繰り返さず、統合前の検査へ進む。
+   報告後の追送や依頼・成果の変更、証拠の欠落があれば影響する工程からやり直す。
+   所有者の照合と統合許可は省かない。
    レーン担当の終了時とキューの再判定時は、`agent-toolkit:process-loop/references/judgments.md`「レーンの進め方」に従い、登録済みのレーンに残るWIも配分の対象にする。
    終了済み担当を`handoff_from`へ渡す場面だけ`atk agents list --include-terminated`を付ける。
 2. 着手候補と配分を決めたら`atk wi process-loop judgment selection --file <JSON>`で記録する。

@@ -5,6 +5,7 @@ MSYS2リポジトリからlibarchiveと動的依存パッケージのDLLを取�
 """
 
 import compression.zstd
+import contextlib
 import dataclasses
 import hashlib
 import io
@@ -14,7 +15,7 @@ import pathlib
 import re
 import tarfile
 
-from pytools._internal import http_retry, libarchive_resolver, log_format, post_apply_outcome, winutils
+from pytools._internal import common, http_retry, libarchive_resolver, log_format, post_apply_outcome, winutils
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,10 @@ class _Package:
     filename: str
     sha256: str
     dependencies: tuple[str, ...]
+
+    @property
+    def cache_key(self) -> str:
+        return hashlib.sha256(f"{self.filename}:{self.sha256}".encode()).hexdigest()
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
@@ -109,14 +114,33 @@ def _download_dlls() -> bool:
     with httpx.Client(timeout=_HTTP_TIMEOUT, follow_redirects=True) as client:
         response = http_retry.get(client, f"{_MSYS2_REPO}mingw64.db", timeout=_HTTP_TIMEOUT)
         packages = _resolve_packages(_read_database(response.content), _ROOT_PACKAGE)
+        _prune_downloads({package.cache_key for package in packages})
         for package in packages:
+            cache = _INSTALL_DIR / f".download-{package.cache_key}"
+            try:
+                data = cache.read_bytes()
+            except OSError:
+                data = None
+            if data is not None and hashlib.sha256(data).hexdigest() == package.sha256:
+                _extract_dlls(data)
+                continue
             logger.info(log_format.format_status("libarchive", f"downloading {package.filename}"))
             response = http_retry.get(client, f"{_MSYS2_REPO}{package.filename}", timeout=_HTTP_TIMEOUT)
             data = response.content
             if hashlib.sha256(data).hexdigest() != package.sha256:
                 raise ValueError(f"SHA256が公式DBと一致しない: {package.filename}")
             _extract_dlls(data)
+            if package is not packages[-1]:
+                common.atomic_write_bytes(cache, data)
+    _prune_downloads(set())
     return True
+
+
+def _prune_downloads(keep: set[str]) -> None:
+    for path in _INSTALL_DIR.glob(".download-*"):
+        if (match := re.fullmatch(r"\.download-([0-9a-f]{64})", path.name)) and match[1] not in keep:
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def _is_loadable() -> bool:
