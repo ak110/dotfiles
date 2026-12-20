@@ -12,8 +12,7 @@
 3. `is_pending_async_work`が真: 非同期処理または未回収の結果が残るためapprove
    （再開後のStopで改めて判定する。Codexでは判定せず偽とする）
 4. 報告用UWIの保存を確認できる: 今回の成果の通知が残れば通知だけを求め、他はapprove
-5. 週次の画面巡回が証拠の引き渡し失敗を明示した: approve（完了にはせず、起動元の失敗判定へ戻す）
-6. 保存が済んでいないと確認でき、成果があるときは続行を求める。他は警告する。
+5. 保存が済んでいないと確認でき、成果があるときは続行を求める。他は警告する。
 
 委譲先での実行可否: 委譲先は最上位セッションの報告を保存しないため、hook入力と環境印で除外する。
 """
@@ -33,8 +32,6 @@ lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import mcp_environment as _mcp_environment
 lazy from agent_toolkit._common import private_notes as _private_notes
 lazy from agent_toolkit._common import skill_modes as _skill_modes
-lazy from agent_toolkit._common import weekly_work as _weekly_work
-lazy from agent_toolkit._common.runtime_inserted import report_lines
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks import plugin_resources
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
@@ -66,7 +63,6 @@ _HOOK_ID = "run_skill_report_gate"
 RUN_ID_ENV = "AGENT_TOOLKIT_RUN_SKILL_ID"
 
 _notice = formatter(_HOOK_ID)
-_EVIDENCE_DELIVERY_FAILED = "画面の証拠を引き渡せなかった:"
 
 
 def _run_target(environ: dict[str, str] | os._Environ[str]) -> tuple[str, str] | None:
@@ -138,15 +134,6 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if saved:
         append_stop_log(session_id, "approve_run_skill_report_saved", checked)
         return "approve", ""
-
-    if scope == _weekly_work.DEFINITIONS["ui-sweep"].scope:
-        last_message = payload.get("last_assistant_message")
-        if isinstance(last_message, str) and any(
-            line.startswith(_EVIDENCE_DELIVERY_FAILED) and line.removeprefix(_EVIDENCE_DELIVERY_FAILED).strip()
-            for line in report_lines(last_message)
-        ):
-            append_stop_log(session_id, "approve_run_skill_evidence_delivery_failed", {"run_id": run_id, "scope": scope})
-            return "approve", ""
 
     append_stop_log(
         session_id,
