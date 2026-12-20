@@ -309,8 +309,8 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
 
     alert = detail.locator("#detail-alert")
     await playwright.async_api.expect(alert).to_contain_text(f"target.md{failure}")
-    await playwright.async_api.expect(alert).to_contain_text("閉じる前にコピーして退避してください。")
-    await playwright.async_api.expect(alert).to_contain_text("最新の内容へ必要な変更だけを反映")
+    await playwright.async_api.expect(alert).to_contain_text("コピーして退避してください。")
+    await playwright.async_api.expect(alert).to_contain_text("必要な変更だけを反映")
     assert await page.locator(field).input_value() == user_input
     assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI.replace("方針はどうするか？", "他プロセスが変えた質問")
 

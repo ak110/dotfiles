@@ -8,6 +8,7 @@ import typing
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi.constants import WI_STATES, unrepairable_entry_next_action
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, unique_dated_entry_path
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
@@ -325,6 +326,7 @@ def edit_entry(
     content_validator: typing.Callable[[str, str], None] | None = None,
     content_transformer: typing.Callable[[str, str], str] | None = None,
     finalized_content: dict[str, str] | None = None,
+    attachment_changes: attachments.Changes | None = None,
 ) -> bool:
     """AWI・UWI共通の平引数編集操作。ロック内でpull・検証・書き込み・commitまでを完結する。
 
@@ -334,6 +336,9 @@ def edit_entry(
     分類情報であり、編集で書き換わると警告なしに一覧・集計から外れるため）。
     `finalized_content`を渡した場合は、変換後の確定本文を`content`キーへ格納する。
     呼び出し元が保存本文との一致判定へ用いる。
+    `attachment_changes`は本文と同じcommitで保存し、本文が同じでも添付だけを更新する。
+
+    pyfltr: allow-comment
     """
     with (
         storage.mutation(private_notes, push_pending=True) as mutation,
@@ -356,7 +361,7 @@ def edit_entry(
             content_validator(previous, content)
         if finalized_content is not None:
             finalized_content["content"] = content
-        if previous == content:
+        if previous == content and attachment_changes is None:
             return False
         lease.check_expired_owner(private_notes, filename)
         previous_type = _wi_entries.entry_type_of(path, previous)
@@ -370,8 +375,15 @@ def edit_entry(
             sys.exit(2)
         if path.parent.name not in WI_STATES:
             entry_state_of(path, content)
-        _frontmatter.write_entry_text(path, content)
-        mutation.commit(commit_message, restoration.changes([path]))
+        if attachment_changes is None:
+            _frontmatter.write_entry_text(path, content)
+            changed = restoration.changes([path])
+        else:
+            with attachment_changes.applied(private_notes, path.name):
+                atomic_write(path, _frontmatter.normalize_newlines(content))
+                changed = restoration.changes([path])
+            changed += attachment_changes.relative_paths(private_notes)
+        mutation.commit(commit_message, changed)
     return True
 
 

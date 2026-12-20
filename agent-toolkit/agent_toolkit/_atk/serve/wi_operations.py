@@ -37,12 +37,12 @@ from agent_toolkit._atk.serve.wi_presentation import _terminal_processing_time a
 from agent_toolkit._atk.serve.wi_presentation import _uwi_answer as _uwi_answer
 from agent_toolkit._atk.serve.wi_presentation import _without_source_frontmatter as _without_source_frontmatter
 from agent_toolkit._atk.wi import add as awi_add
+from agent_toolkit._atk.wi import attachments, frontmatter
 from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
-from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi import mutations as awi_mutations
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import repo as awi_repo
@@ -447,6 +447,7 @@ class Operations:
         filename: str,
         content: str,
         expected_content: str | None = None,
+        attachment_changes: attachments.Changes | None = None,
     ) -> bool:
         try:
             return awi_mutations.edit_entry_content(
@@ -458,6 +459,7 @@ class Operations:
                 expected_content=expected_content,
                 allow_terminal=True,
                 check_layout=False,
+                attachment_changes=attachment_changes,
             )
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
@@ -514,6 +516,7 @@ class Operations:
         choices: list[str] | None = None,
         target_branch: str | None = None,
         confirm_plan: bool = False,
+        attachment_changes: attachments.Changes | None = None,
     ) -> list[str]:
         if entry_type not in wi_constants.WI_TYPES:
             raise WebApiInputError("typeが不正です")
@@ -549,6 +552,7 @@ class Operations:
             target_branch=target_branch,
             confirm_plan=confirm_plan,
             resolve_draft_links=False,
+            attachment_changes=attachment_changes,
         )
 
     def add_batch(self, text: str) -> BatchResult:

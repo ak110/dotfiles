@@ -205,6 +205,13 @@
           <label for="edit-content">ファイル全体（メタデータを含む）</label>
           <textarea id="edit-content" aria-describedby="edit-content-error" required></textarea>
           <p id="edit-content-error" class="inline-error" hidden></p>
+          <button id="reload-edit-button" class="button-secondary" type="button" hidden>最新の内容を読み込む</button>
+          <div id="edit-attachments" class="attachment-field">
+            <ul id="edit-attachment-list" class="attachment-list" aria-label="添付" hidden></ul>
+            <input id="edit-attachment-input" type="file" multiple hidden>
+            <button id="edit-attachment-button" class="button-secondary" type="button">ファイルを選ぶ</button>
+          </div>
+          <p id="edit-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
         </section>
         <section id="user-comment-panel" class="user-comment-panel" hidden>
           <label for="user-comment-input">ユーザーコメント</label>
@@ -286,7 +293,14 @@
           </select></div>
           <div class="dialog-field"><label id="create-content-label" for="create-content">本文</label>
           <textarea id="create-content" name="message" aria-describedby="create-content-error" required></textarea>
-          <p id="create-content-error" class="inline-error" hidden></p></div>
+          <p id="create-content-error" class="inline-error" hidden></p>
+          <div id="create-attachments" class="attachment-field">
+            <ul id="create-attachment-list" class="attachment-list" aria-label="添付" hidden></ul>
+            <input id="create-attachment-input" type="file" multiple hidden>
+            <button id="create-attachment-button" class="button-secondary" type="button">ファイルを選ぶ</button>
+          </div>
+          <p id="create-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
+          </div>
           <div id="create-repo-fields" class="dialog-field">
             <label for="create-target">対象リポジトリ</label>
             <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">選択してください</option></select>

@@ -3,11 +3,12 @@ import {
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, deliverOperationFailure, deliverOperationMessage, detailFailureMessage,
-  firstInvalid, openDialog, runPending, setFieldError,
+  firstInvalid, focusBelowAlert, openDialog, runPending, setFieldError,
   setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
-  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, answerInputChanged, answerWord, closeDetailDialog, entryButtonForKey,
+  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerInputChanged, answerWord,
+  closeDetailDialog, editAttachments, entryButtonForKey, refreshEditAttachments,
   invalidateDeleteConfirmation, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode,
   syncDetailMutationAvailability, waitingAnswerSavable
 } from "./wi_detail.js";
@@ -68,7 +69,7 @@ function mutationFailureRecovery(key, error) {
   if (!recoveryRequired) return '';
   wiState.detailRefreshRequired = true;
   syncDetailMutationAvailability();
-  return ` ${key}は外部で更新されました。${DETAIL_CONFLICT_RECOVERY}`;
+  return ` ${key}は外部で更新されました。${byId('edit-panel').hidden ? DETAIL_CONFLICT_RECOVERY : EDIT_CONFLICT_RECOVERY}`;
 }
 
 // 操作の対象と開いている詳細の同一性は、操作で変わり得る状態を除き、詳細を開いた単位とファイル名で判定する。
@@ -173,9 +174,18 @@ export async function saveEntry() {
   if (firstInvalid([byId('edit-content')])) return;
   const key = entryKey(wiState.currentEntry);
   const path = `/api/entries/${encodeURIComponent(wiState.currentEntry.filename)}`;
-  const payload = {content, expected_content: wiState.currentEntry.content};
+  editAttachments.showError('');
+  let payload = {content, expected_content: wiState.currentEntry.content};
+  try {
+    payload = {...payload, ...await editAttachments.payload()};
+  } catch (error) {
+    editAttachments.showError(error.message);
+    return;
+  }
+  if (!isCurrentMutationDetail(key, sessionGeneration) || byId('edit-panel').hidden) return;
+  const changesAttachments = editAttachments.changed();
   const matchesSaved = entry => !byId('edit-panel').hidden && byId('edit-content').value === content &&
-    (entry.content === content || entry.content === content + '\n');
+    (entry.content === content || entry.content === content + '\n') && editAttachments.savedIn(entry);
   clearDialogMessages('detail');
   try {
     await (runDetailMutation('save', {
@@ -183,10 +193,19 @@ export async function saveEntry() {
     }, timing => api(path, {method: 'PUT', body: JSON.stringify(payload), timing}),
     `${key}を保存しました。`, null, matchesSaved));
   } catch (error) {
-    if (error.payload?.code === 'edit_conflict') {
+    // 応答だけを失った保存をやり直すと、保存済みの添付と名前が重なって拒否される。 pyfltr: allow-comment
+    if (error.payload?.code === 'edit_conflict' || changesAttachments && error.status === 400) {
       const entry = await readCurrentMutationEntry(key, sessionGeneration);
       if (entry && matchesSaved(entry)) {
         await finishDetailMutation(key, entry.filename, sessionGeneration, `${key}の入力は保存済みです。`);
+        return;
+      }
+      if (entry && entry.content === payload.expected_content && refreshEditAttachments(entry)) {
+        deliverOperationMessage(
+          `${key}を保存できませんでした。外部で添付が更新されたため、添付の一覧を最新にしました。入力は残っています。` +
+          '添付を確認し、もう一度「保存」を押してください。', true, [], {inputMode: 'edit'}
+        );
+        focusBelowAlert(byId('edit-content'), byId('detail-alert'));
         return;
       }
     }
@@ -197,7 +216,7 @@ export async function saveEntry() {
         prefix: `${key}を保存できませんでした。 `, recovery, inputMode: wiState.detailRefreshRequired ? '' : 'edit'
       });
     }
-    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('edit-content').focus();
+    if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) focusBelowAlert(byId('edit-content'), byId('detail-alert'));
   }
 }
 

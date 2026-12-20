@@ -154,6 +154,7 @@ async def test_lock_timeout_returns_conflict(tmp_path: pathlib.Path, monkeypatch
         _filename: str,
         _content: str,
         _expected_content: str | None = None,
+        _attachment_changes: object = None,
     ) -> bool:
         raise filelock.Timeout("locked")
 

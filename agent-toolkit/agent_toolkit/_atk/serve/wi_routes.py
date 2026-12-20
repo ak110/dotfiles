@@ -1,5 +1,6 @@
 """WI画面のAPI（一覧・詳細・同期・変更）のルートの登録と、要求の検証。"""
 
+import base64
 import json
 import logging
 import math
@@ -97,6 +98,45 @@ def _specified_text(data: _wi_operations.JsonObject, name: str) -> str | None:
     return value
 
 
+def _attachment_changes(data: _wi_operations.JsonObject) -> attachments.Changes | None:
+    added: list[tuple[str, bytes]] = []
+    items = data.get("attachments", [])
+    if not isinstance(items, list):
+        raise _wi_operations.WebApiInputError("attachmentsは配列で指定してください")
+    for item in items:
+        fields = _json_object(item, allowed={"name", "data"}, required={"name", "data"})
+        if not isinstance(fields["name"], str) or not isinstance(fields["data"], str):
+            raise _wi_operations.WebApiInputError("attachmentsのnameとdataは文字列で指定してください")
+        try:
+            added.append((fields["name"], base64.b64decode(fields["data"], validate=True)))
+        except ValueError as error:
+            raise _wi_operations.WebApiInputError("attachmentsのdataはBase64で指定してください") from error
+    removed = _strings(data["removed_attachments"], "removed_attachments") if "removed_attachments" in data else []
+    return attachments.Changes(added=added, removed=removed) if added or removed else None
+
+
+_UPLOAD_PATH = re.compile(r".*/api/entries(?:/[^/]+){0,2}")
+
+
+class UploadRequest(quart.Request):
+    """添付を送る追加と編集の要求だけ、本文の上限と受信の待ち時間を1件の添付の上限に合わせる。  pyfltr: allow-comment"""
+
+    def __init__(self, method: str, scheme: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> None:
+        if (method == "POST" and path.endswith("/api/entries")) or (method == "PUT" and _UPLOAD_PATH.fullmatch(path)):
+            kwargs["max_content_length"] = upload_body_limit(kwargs.get("max_content_length"))
+            kwargs["body_timeout"] = _UPLOAD_TIMEOUT_SEC
+        super().__init__(method, scheme, path, *args, **kwargs)
+
+
+_UPLOAD_TIMEOUT_SEC = 600
+"""遅い回線の端末から、1件の上限までの添付を送り終えるための待ち時間（秒）。  pyfltr: allow-comment"""
+
+
+def upload_body_limit(base: int | None) -> int | None:
+    """本文などの元の上限に、Base64にした1件の添付の上限を加える。  pyfltr: allow-comment"""
+    return None if base is None else base + attachments.SCREEN_LIMITS["item"] * 4 // 3
+
+
 def _ignored_single_fields(data: dict[str, typing.Any]) -> list[str]:
     ignored = [name for name in ("target_repo", "target_branch", "scope") if data.get(name)]
     question_type = data.get("question_type")
@@ -174,6 +214,7 @@ def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int]:
 class _Attachment(typing.TypedDict):
     name: str
     image: bool
+    size: int
 
 
 class _DetailWithAttachments(_wi_operations.Detail):
@@ -278,7 +319,11 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
                     f"{entry['body_html']}<details><summary>経緯: {len(history)}件</summary>{records}</details>"
                 )
             files.append(
-                {"name": path.name, "image": not history and attachments.previewable(ops.private_notes, name, path.name)}
+                {
+                    "name": path.name,
+                    "image": not history and attachments.previewable(ops.private_notes, name, path.name),
+                    "size": path.stat().st_size,
+                }
             )
         return {**entry, "attachments": files}
 
@@ -398,11 +443,19 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
 
     @app.put("/api/entries/<state_name>/<filename>")
     async def edit_entry(state_name: str, filename: str) -> quart.Response:
-        data = _json_object(await _request_json(), allowed={"content", "expected_content"}, required={"content"})
+        data = _json_object(
+            await _request_json(),
+            allowed={"content", "expected_content", "attachments", "removed_attachments"},
+            required={"content"},
+        )
         if not isinstance(data["content"], str) or not data["content"].strip():
             raise _wi_operations.WebApiInputError("contentは空でない文字列で指定してください")
         expected_content = _specified_string(data, "expected_content")
-        return quart.jsonify(changed=await workers.run(ops.edit, state_name, filename, data["content"], expected_content))
+        return quart.jsonify(
+            changed=await workers.run(
+                ops.edit, state_name, filename, data["content"], expected_content, _attachment_changes(data)
+            )
+        )
 
     @app.put("/api/entries/<filename>")
     async def stable_edit_entry(filename: str) -> quart.Response:
@@ -465,6 +518,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
                 "choices",
                 "raw_text",
                 "confirm_plan",
+                "attachments",
             },
             required={"type", "messages"},
         )
@@ -477,10 +531,15 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         if not isinstance(confirm_plan, bool):
             raise _wi_operations.WebApiInputError("confirm_planはbooleanで指定してください")
 
+        attachment_changes = _attachment_changes(data)
         if raw_text is not None and awi_batch.is_show_batch_format(raw_text):
+            if attachment_changes is not None:
+                raise _wi_operations.WebApiInputError("一括登録では添付を保存できません。添付を外してください")
             result = await workers.run(ops.add_batch, raw_text)
             return quart.jsonify(batch=True, ignored_fields=_ignored_single_fields(data), **result), 201
         messages = _strings(data["messages"], "messages")
+        if attachment_changes is not None and len(messages) != 1:
+            raise _wi_operations.WebApiInputError("attachmentsはmessagesが1件の時だけ指定できます")
         for key in ("target_repo", "target_branch"):
             if key in data and (not isinstance(data[key], str) or not data[key]):
                 raise _wi_operations.WebApiInputError(f"{key}は空でない文字列で指定してください")
@@ -495,6 +554,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             question_type=question_type,
             choices=_strings(data["choices"], "choices") if "choices" in data else None,
             confirm_plan=confirm_plan,
+            attachment_changes=attachment_changes,
         )
         return quart.jsonify(filenames=filenames), 201
 

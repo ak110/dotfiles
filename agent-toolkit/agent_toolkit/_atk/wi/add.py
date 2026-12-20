@@ -9,6 +9,7 @@ from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import run_skill_isolation, run_skill_state
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
+from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -54,6 +55,7 @@ from agent_toolkit._common import body_match as _body_match
 from agent_toolkit._common import display_time, markdown_headings, session_review, skill_modes, weekly_work
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import uwi_watch as _uwi_watch
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
@@ -369,6 +371,7 @@ def add_entries_locked(
     auto_marked: set[str] | None = None,
     recheck: bool = False,
     owner: _lease.Owner | None = None,
+    attachment_changes: _attachments.Changes | None = None,
 ) -> list[tuple[str, str]]:
     """取得済みrepoロック内でエントリを書き込み、生成ファイル名と確定本文の組を返す。  pyfltr: allow-comment
 
@@ -378,7 +381,10 @@ def add_entries_locked(
     `target_commit_branch`と一致する項目にだけ記録する。
     `dry_run`では保存用データで再投入を照合し、ファイルを書かない。
     `auto_marked`には、`run_skill_report`の印をCLIが補った項目のファイル名を加える。
+    `attachment_changes`は1件だけの追加に添え、添付を先に書いて、どちらかに失敗すれば両方を残さない。
     """
+    if attachment_changes is not None and len(parsed_messages) != 1:
+        raise ValueError("添付は1件だけの追加に指定してください")
     effective_branches: list[str | None] = [None for _ in parsed_messages] if item_branches is None else item_branches
     effective_repair_targets: list[str | None] = [None for _ in parsed_messages] if repair_targets is None else repair_targets
     effective_repair_kinds: list[str | None] = [None for _ in parsed_messages] if repair_kinds is None else repair_kinds
@@ -486,7 +492,11 @@ def add_entries_locked(
         content = _frontmatter.normalize_newlines(_frontmatter.serialize_frontmatter(frontmatter_data, logical_body))
         path = _wi_entries.entry_path(private_notes, filename)
         path.parent.mkdir(parents=True, exist_ok=True)
-        _frontmatter.write_entry_text(path, content)
+        if attachment_changes is None:
+            _frontmatter.write_entry_text(path, content)
+        else:
+            with attachment_changes.applied(private_notes, filename):
+                atomic_write(path, content)
         if entry_type != WI_TYPE_AWI and question_type != QUESTION_TYPE_REPORT:
             _uwi.warn_question_quality(filename, body)
         generated.append((filename, content))
@@ -526,6 +536,7 @@ def add_entries(
     owner: _lease.Owner | None = None,
     draft_sources: list[str] | None = None,
     diagnose_commit_identity: bool = False,
+    attachment_changes: _attachments.Changes | None = None,
 ) -> list[str]:
     """個別の引数を受け取ってキューへエントリを追加し、生成ファイル名を返す。  pyfltr: allow-comment
 
@@ -645,6 +656,7 @@ def add_entries(
             auto_marked=auto_marked,
             recheck=recheck,
             owner=owner,
+            attachment_changes=attachment_changes,
         )
         generated = [filename for filename, _content in written]
         if not generated:
@@ -653,6 +665,8 @@ def add_entries(
         rel_paths = [
             _wi_entries.entry_path(private_notes, filename).relative_to(private_notes).as_posix() for filename in generated
         ]
+        if attachment_changes is not None:
+            rel_paths += attachment_changes.relative_paths(private_notes)
         try:
             mutation.commit(
                 f"chore: add {count} {entry_type} {'item' if count == 1 else 'items'}",

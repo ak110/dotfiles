@@ -17,10 +17,11 @@ import {
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
-  reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability
+  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability
 } from "./wi_detail.js";
 import {
-  clearCreateTargetError, createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
+  changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, updateCreateBranchChoices,
+  updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
   confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail, toggleWhenIdle
@@ -135,11 +136,10 @@ async function reloadFromExternalChangeOnce(timing = {}) {
   await (reloadOpenDetailFromExternalChange({timing}));
 }
 
-function attachDialogCloseHandlers(dialogId, closeButtonId, closeHandler = null) {
+function attachDialogCloseHandlers(dialogId, closeButtonId, close, cancel = close) {
   const dialog = byId(dialogId);
-  const close = closeHandler || (() => closeDialog(dialog));
   byId(closeButtonId).addEventListener('click', close);
-  dialog.querySelector('[id$="-cancel-button"]')?.addEventListener('click', close);
+  dialog.querySelector('[id$="-cancel-button"]')?.addEventListener('click', cancel);
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     close();
@@ -251,6 +251,7 @@ function bindEvents() {
   byId('edit-button').addEventListener('click', enterEdit);
   byId('user-comment-button').addEventListener('click', enterUserComment);
   byId('save-entry-button').addEventListener('click', saveEntry);
+  byId('reload-edit-button').addEventListener('click', () => { void reloadEditFromLatest(); });
   byId('save-answer-button').addEventListener('click', saveAnswer);
   byId('save-next-answer-button').addEventListener('click', () => { void saveAnswer({next: true}); });
   byId('answer-input').addEventListener('input', syncDetailMutationAvailability);
@@ -266,14 +267,16 @@ function bindEvents() {
   byId('unhold-button').addEventListener('click', () => { void transitionDetail('unhold'); });
   byId('return-to-inbox-button').addEventListener('click', () => { void transitionDetail('return-to-inbox'); });
   byId('delete-button').addEventListener('click', openDeleteDialog);
-  byId('create-kind').addEventListener('change', updateCreateFields);
+  byId('create-kind').addEventListener('change', changeCreateKind);
   byId('create-question-type').addEventListener('change', updateCreateFields);
   byId('create-content').addEventListener('input', updateCreateFields);
   byId('create-choices').addEventListener('input', updateCreateChoices);
   byId('create-form').addEventListener('submit', createEntry);
   byId('delete-form').addEventListener('submit', deleteEntry);
   attachDialogCloseHandlers('detail-dialog', 'detail-close-button', closeDetailDialog);
-  attachDialogCloseHandlers('create-dialog', 'create-close-button', () => closeDialog(byId('create-dialog')));
+  attachDialogCloseHandlers(
+    'create-dialog', 'create-close-button', closeCreateDialog, () => closeDialog(byId('create-dialog'))
+  );
   attachDialogCloseHandlers('delete-dialog', 'delete-close-button', closeDeleteDialog);
 }
 

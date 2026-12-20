@@ -106,6 +106,7 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
         + "\n".join(
             _module_body(assets.SCRIPTS[name])
             for name in (
+                "wi_attachments.js",
                 "wi_detail.js",
                 "wi_waiting.js",
                 "wi_mutations.js",
@@ -266,6 +267,7 @@ class Element {{
     return this.children.flatMap(child => [ ...(matches(child) ? [child] : []), ...child.querySelectorAll(selector) ]);
   }}
   scrollIntoView() {{}}
+  getBoundingClientRect() {{ return {{ top: 0, bottom: 0 }}; }}
   showModal() {{ this.open = true; }}
   close() {{ this.open = false; }}
   focus() {{
