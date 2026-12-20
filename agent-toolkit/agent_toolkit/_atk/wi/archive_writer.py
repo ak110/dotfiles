@@ -11,10 +11,11 @@ from agent_toolkit._atk.wi import archive, background_sync, filters, sync, uwi_s
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import EntryText
 from agent_toolkit._common import wi_archive, wi_layout
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_archive import Record
 from agent_toolkit._git import command as git
 
-_MARKER = "wi-archive/enabled-v1"
+START_AT = datetime.datetime(2027, 1, 3, tzinfo=datetime.UTC)
 logger = logging.getLogger(__name__)
 
 
@@ -112,14 +113,14 @@ def _stopped() -> bool:
 def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -> str | None:
     ledger = wi_archive.ledger_path(notes, month).relative_to(notes).as_posix()
     with git_sync.repo_lock(notes):
-        if _shared(notes) != head or {_MARKER, ledger} & _dirty(notes):
+        if _shared(notes) != head or ledger in _dirty(notes):
             return None
         existing = {k: v for k, v in wi_archive.records(notes).items() if k.startswith(month)}
         if additions.keys() & existing.keys():
             raise ValueError(f"退避台帳と現物に同じWIがあります: {month}")
         commit = _commit(notes, head, ledger, wi_archive.encode(existing | additions), additions)
         remote, ref, _ = background_sync._upstream_refs(notes)
-        affected = {item.path for item in additions.values()} | {ledger, _MARKER}
+        affected = {item.path for item in additions.values()} | {ledger}
         if _stopped() or _shared(notes) != head or affected & _dirty(notes):
             return None
         # 同じcloneで確認と送信の間に再開が確定するのを防ぐ。別cloneの先着時は送り直さない。  # pyfltr: allow-comment
@@ -133,20 +134,34 @@ def _publish(notes: Path, head: str, month: str, additions: dict[str, Record]) -
     return commit
 
 
+def _previous_before_cutoff(notes: Path, head: str, cutoff: datetime.datetime) -> str | None:
+    previous = git.output(["rev-list", "--first-parent", "-1", f"--before={cutoff.isoformat()}", head], notes)
+    if not previous and archive.is_shallow(notes):
+        with background_sync._periodic_transfer(background_sync.PERIODIC_STOP.get()):
+            if not archive.unshallow(notes):
+                raise ActionableError(
+                    "浅い複製のprivate-notesで退避判定に必要な履歴を取得できません",
+                    next_action=archive.UNSHALLOW_NEXT_ACTION,
+                )
+        if _shared(notes) != head:
+            return None
+        previous = git.output(["rev-list", "--first-parent", "-1", f"--before={cutoff.isoformat()}", head], notes)
+    return previous
+
+
 def run(notes: Path, now: datetime.datetime) -> bool:
-    marker = notes / _MARKER
-    if not marker.is_file() or marker.read_bytes().strip() != b"v1":
+    if now < START_AT:
         return True
     cutoff = now - datetime.timedelta(days=30)
     with git_sync.repo_lock(notes):
         head = _shared(notes)
         if not head:
             return False
+        previous = _previous_before_cutoff(notes, head, cutoff)
+        if previous is None:
+            return False
         tree = _tree(notes, head)
         dirty = _dirty(notes)
-        if _MARKER not in tree or _MARKER in dirty or git.output(["show", f"{head}:{_MARKER}"], notes) != "v1":
-            return True
-        previous = git.output(["rev-list", "--first-parent", "-1", f"--before={cutoff.isoformat()}", head], notes)
         history = _History(cutoff, previous, _tree(notes, previous) if previous else {})
     months: dict[str, list[str]] = defaultdict(list)
     for path in tree:
