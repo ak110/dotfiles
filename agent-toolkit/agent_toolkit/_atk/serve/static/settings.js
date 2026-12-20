@@ -68,12 +68,12 @@ function setHosts(hosts) {
 function loadHost(host, {preload = false, retry = false, background = false, fresh = false} = {}) {
   if (reads.has(host)) {
     const current = reads.get(host);
-    return fresh ? current.then(() => loadHost(host, {fresh: true})) : current;
+    return fresh || retry ? current.then(() => loadHost(host, {fresh, retry})) : current;
   }
   const entry = entries.get(host);
   if (!entry) return Promise.resolve();
   if (!background || entry.state === "error") {
-    entries.set(host, {...entry, state: entry.data ? entry.state : "loading"});
+    entries.set(host, {...entry, state: entry.data && !retry ? entry.state : "loading"});
   }
   const read = (async () => {
     try {

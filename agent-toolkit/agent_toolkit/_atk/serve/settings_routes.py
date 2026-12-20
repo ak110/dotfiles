@@ -3,6 +3,7 @@ import base64
 import contextlib
 import datetime
 import json
+import logging
 import math
 import re
 import subprocess
@@ -50,7 +51,7 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
             return (int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) if writes_shared else 0) + 100
         if action in ("repo", "reset-reissue") or writes_shared:
             return int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) + 20
-    return 100 if operation.endswith(" --observe-usage") else 20
+    return 100 if operation.startswith("atk config snapshot --read-only") else 20
 
 
 class _RemoteNotSent(WebInputError):
@@ -442,7 +443,17 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
     async def read_remote(host: str) -> dict[str, typing.Any]:
         async with locks.setdefault(host, asyncio.Lock()):
-            snapshot, _runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
+            try:
+                snapshot, _runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
+            except subprocess.TimeoutExpired as error:
+                command = error.cmd if isinstance(error.cmd, list) else []
+                stage = "OS判定" if "uname -s" in command else "設定取得"
+                if "--emit-request" in command:
+                    stage = "非昇格要求の準備"
+                elif "--interpret-result" in command:
+                    stage = "非昇格の結果受信"
+                logging.getLogger(__name__).warning("%s: %sで時間切れ（%.1f秒）", host, stage, error.timeout)
+                raise
             snapshot["fetched_at"] = datetime.datetime.now().astimezone().isoformat()
             return snapshot
 
@@ -488,6 +499,12 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     @app.post("/api/settings/refresh")
     async def settings_refresh() -> quart.Response:
         host = await read_thread.run(_request_host)
+        if host:
+            sample = observations.get("settings", host)
+            if sample.error is not None:
+                sample.error = None
+                observations.request("settings", host, invalidate=True)
+                return json_no_store({"requested": True})
         observations.request("settings", host or None)
         return json_no_store({"requested": True})
 
