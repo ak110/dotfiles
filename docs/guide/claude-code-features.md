@@ -1,7 +1,7 @@
 # Claude Codeの機能と週次調査
 
 Claude Codeで使える拡張・フック・スキルを[構成と機能](#構成と機能)にまとめる。
-週次X調査を使う人だけ[承認残額を登録する手順](#週次xの承認残額を登録する)へ進む。
+X APIを使う週次調査の設定は[週次分析と外部情報の調査](#週次分析と外部情報の調査)にある。
 
 ## 構成と機能
 
@@ -52,71 +52,9 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
   - `atk config repos`の登録先を対象とするため、起動ホストに1件以上の実在Git作業ツリーを登録する
   - X購読はprivate-notesの`research-subscriptions.json`で共有する。
     結果UWIの回答、または`atk run-script research-sources -- --add-account=<アカウント>` / `--add-query=<検索語>`（削除は`--remove-account` / `--remove-query`）で編集する
-  - X APIは`weekly_research_x_api`を`true`にし、担当ホストへ週次専用の承認残額を登録するまで呼ばない（1回上限は100投稿・20ユーザー。枠超過時は週ごとに輪番、直近7日対象のため読まない週の投稿は欠ける場合がある）
+  - X APIは`weekly_research_x_api`を`true`にし、次項の認証を設定したホストだけで呼ぶ。
+    支出の上限は、有効にする前に[X Developer Consoleの支出上限](https://docs.x.com/x-api/getting-started/pricing#spending-limits)で設定する。
+    調査が1回に読む件数は100投稿・20ユーザーまでである。
+    購読1件ごとに最低でもアカウントは5投稿、検索語は10投稿を割り当てる。
+    その合計が100投稿を超えるか、アカウントが20を超えると、週ごとに対象を入れ替える（読まない週の投稿は欠ける場合がある）
   - `X_BEARER_TOKEN=値`は担当端末の`weekly_research_x_env`へ保存する（設定画面または`atk config set weekly_research_x_env <KEY=VALUE>`。扱いは[認証の用意](claude-code-connections.md#認証の用意)と同じ）
-
-### 週次Xの承認残額を登録する
-
-週次X調査で有料X APIを使うには、週次の設定担当が承認残額を事前照合して登録する（既存の有効設定や件数・レート制限からは引き継がない。Xが未設定・残額不足でも他情報源の調査は続く）。
-全体の流れは「1. 有料送信と自動起動の停止 → 2. 課金状況の確認 → 3. 承認JSONの作成 → 4. 事前照合と登録 → 5. 全入口のバージョン確認と再開」の5段階である。
-
-#### 1. 有料送信と自動起動を止め、実行中の終了を確かめる
-
-1. 週次調査を起動できる全端末で`atk config set weekly_research_x_api false`と`atk config set weekly_research_auto_start false`を実行し、環境変数による上書きも外して手動起動もしない
-2. 端末ごとに`atk config get state_dir`配下の`session-review/launches/`で起動記録を確認する。
-   開始済みの実行と子プロセスがすべて終了したことをOSのプロセス一覧で確認する（Linux: `ps -eo pid,ppid,lstart,comm`、Windows: `Get-CimInstance Win32_Process`）
-3. Linuxの`atk-serve-weekly.service`（`atk serve`が起動。定時用`atk-weekly.service`とは別）は終了を確認する。
-   `systemctl --user show atk-serve-weekly.service -p LoadState -p ActiveState -p MainPID -p ControlGroup`を実行し、制御グループが残る場合は`systemd-cgls --user-unit atk-serve-weekly.service`で配下プロセスまで待つ
-4. 起動元をたどれない、または実行全体の終了を確認できない場合は、有料送信を停止したままにする
-
-#### 2. 請求周期・消費額・単価を確かめる
-
-有料送信を止めた状態で、[X Developer Consoleの課金](https://docs.x.com/x-api/getting-started/pricing#spending-limits)から現行請求周期・上限・確定消費・投稿とユーザーの読取単価を確認する。
-共通上限がある場合は手動と週次を事前配分し、既送信・進行中・課金不明のうち確定消費に含まれると確認できない最大費用を未確定分として控除に含める。
-
-#### 3. 承認JSONを作成する
-
-指定された1台の同じOSユーザー・状態領域で、確認値をJSONファイルへ書く（資格情報は書かない）。
-金額の単位は100万分の1米ドル（消費額・単価は切り上げ、上限は切り捨て）とする。
-
-| 項目 | 内容 |
-| --- | --- |
-| `host` | 実行ホストの`socket.gethostname()`の値 |
-| `approval_id` | 承認記録を一意に示す英数字（`_`・`-`・`.`可）。同じ承認には同じ値 |
-| `billing_start`・`billing_end`・`expires_at` | 時差付き日時（終了時刻は枠に含まない） |
-| `weekly_cap`・`weekly_spent` | 週次配分とその確定消費（同請求周期の更新時は累計） |
-| `billing_cap`・`billing_spent`・`unconfirmed` | 請求枠、その確定消費、未確定分 |
-| `post_price`・`user_price` | 承認期間を通じた投稿・ユーザーごとの上限単価 |
-| `uncertain_slot` | 移行時に課金不明要求がある週の回識別子（起動時の`AGENT_TOOLKIT_WEEKLY_SLOT`や週次の記録からそのままコピーする。`research@2026-11-29`や`research@u2026-12-01`）。該当なしと確認できたときのみ`null`（特定不能・複数時は停止のまま） |
-
-#### 4. 事前照合して登録する
-
-有料送信を止めたまま、事前照合で残額を計算してから登録する（`--preview-x-approval`は状態変更も通信もしない）。
-次の例では、`5000000`を事前照合の出力に表示された残額へ置き換えて実行する。
-
-```bash
-atk run-script research-sources -- --preview-x-approval approval.json
-atk run-script research-sources -- --install-x-approval approval.json --expected-x-remaining 5000000
-```
-
-- 既存枠の更新なのに`x_approval.has_previous_approval`が`false`の場合や既存状態を読めない場合は登録しない
-- 登録時は計算値が`--expected-x-remaining`と一致しなければ書き換えずに止まる。
-  登録後の`x_approval.remaining_microusd`が事前照合と一致することを確かめる
-
-#### 5. 全入口のバージョンを確認して再開する
-
-有料送信を止めたまま、各起動元が残額事前照合に対応する配布物を指していることを確認してから再開する。
-
-- セッションフック: 旧フックを使うセッションを終了し、新セッションで配布先を確認
-- 常駐プロセス: `atk serve versions`で公開OIDとの一致を確認（[公開単位ごとの反映の確認](../development/operations-services.md#公開単位ごとの反映と稼働中のバージョンの確認)）
-- OSスケジューラ: Linuxは`systemctl --user cat atk-weekly.service`の`ExecStart`、Windowsは`(Get-ScheduledTask -TaskName agent-toolkit-weekly).Actions`を確認
-- 常駐以外の各入口（手動起動を含む）: 各入口と同じ起動先の`atk info`で`plugin root`を照合
-
-全入口の照合と残額一致を確認できた場合だけ、指定ホストの`weekly_research_x_api`を`true`へ戻し、更新済み入口の週次自動起動を戻す（他情報源の調査は有料送信の有無によらず再開可）。
-
-#### 登録後の運用上の制約
-
-- 同じ承認は上書きできず、別承認は旧承認の期限後に登録できる（同じ請求周期では確保済みの最大費用を差し引いた残額を超えない）
-- 状態ファイル（`state_dir`配下の`session-review/weekly/research-x-approval.sqlite3`）の削除・複製・巻き戻しで残額を補充しない
-- 送信前に最大費用を確保し、成功や通信切断でも返却しない（課金不明の同情報源や停止済み旧回は再送しない）
-- 残額・認可・単価が不明になったときは`weekly_research_x_api`を`false`にして有料分だけを止め、結果へ確認項目を残す

@@ -59,6 +59,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import owner_records as _owner_records
 from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
+lazy from agent_toolkit._atk import research_sources
 
 _WEEKLY_SLOT = weekly_work.SLOT_PATTERN
 _AUTO_REPORT_MARK_DETAIL = "run_skill_report_auto"
@@ -239,6 +240,16 @@ def run_report_metadata(
         and skill_modes.canonical_scope(raw_scope) == weekly_work.DEFINITIONS[match["work"]].scope
         and (data.get("run_skill_report") == "true" or kind in ("choice", QUESTION_TYPE_REPORT))
     ):
+        if match["work"] == "research" and (unread := research_sources.unread_sources(slot)):
+            raise WebInputError(
+                Check.MISTAKE.explain(
+                    f"取得できた情報源が未読のまま残り、外部情報の調査の回を完了できない: {', '.join(unread)}"
+                ),
+                next_action=(
+                    "残りを読んで評価し、`atk run-script research-sources -- --mark-read <source>...`で記録する。"
+                    "試しても読めないものは`--mark-unreadable <source> <試した操作と結果>`で記録して報告にも書き、保存し直す"
+                ),
+            )
         data = {**data, "run_skill_run_id": run_id, "weekly_slot": slot}
     return data
 

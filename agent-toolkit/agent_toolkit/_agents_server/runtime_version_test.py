@@ -5,6 +5,7 @@ import pytest
 from agent_toolkit._agents_server import runtime_version, service, service_rpc
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index
+from agent_toolkit._testing import service_ready
 
 
 @pytest.mark.asyncio
@@ -19,12 +20,7 @@ async def test_agents_version_comes_from_live_accepting_generation(tmp_path, mon
     stop = asyncio.Event()
     server = asyncio.create_task(service.run(directory, generation, stop=stop))
     try:
-        while not (directory / f"{generation}.json").is_file():
-            if server.done():
-                await server
-                pytest.fail("受付世代が起動前に終了した")
-            await asyncio.sleep(0.01)
-        target = service_rpc.discovery(directory, generation)
+        target = await service_ready.wait(directory, generation, service_ready.task_ended(server))
         assert (await asyncio.to_thread(runtime_version.observe))[1] is None
         await asyncio.to_thread(service_rpc.request_sync, target, "publish", {}, timeout=5)
         assert await asyncio.to_thread(runtime_version.observe) == (True, f"{version}/{generation}")

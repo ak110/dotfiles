@@ -34,6 +34,7 @@ from agent_toolkit._agents_server.service_publication_test_child import PREVIOUS
 from agent_toolkit._agents_server.service_registry import RegistryForwarder
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import registry_forwarding, runtime_environment, session_registry
+from agent_toolkit._testing import service_ready
 
 # 終了した受付先への接続の失敗はOSごとに例外が異なる（Windowsの名前付きパイプは`FileNotFoundError`）ため、Windowsでも確かめる。
 pytestmark = [pytest.mark.windows, pytest.mark.timeout(20)]
@@ -339,11 +340,7 @@ async def test_idle_previous_generation_retires_even_if_commit_is_lost_or_late(
 
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as resident:
         try:
-            while not (directory / "old.json").exists():
-                if serving.done():
-                    await serving
-                await asyncio.sleep(0.01)
-            old = json.loads((directory / "old.json").read_text(encoding="utf-8"))
+            old = await service_ready.wait(directory, "old", service_ready.task_ended(serving))
             registry.publish("old", endpoint=old["endpoint"], process=old["process"], server_instance=old["server_instance"])
             registry.reserve("new", tmp_path / "new", "1.0.1")
             new = _target(
@@ -498,9 +495,7 @@ async def _wait_for_child_file(path: pathlib.Path, process: subprocess.Popen) ->
 
 
 async def _wait_for_discovery(directory: pathlib.Path, generation: str, process: subprocess.Popen) -> dict[str, Any]:
-    discovery = directory / f"{generation}.json"
-    await _wait_for_child_file(discovery, process)
-    return json.loads(discovery.read_text(encoding="utf-8"))
+    return await service_ready.wait(directory, generation, lambda: process.poll() is not None)
 
 
 def _reap_generation_process(process: subprocess.Popen) -> None:
@@ -569,11 +564,7 @@ async def _launch_previous_generation(
 
 async def _start_generation(directory: pathlib.Path, generation: str, stop: asyncio.Event) -> tuple[asyncio.Task, dict]:
     serving = asyncio.create_task(service.run(directory, generation, stop=stop))
-    while not (directory / f"{generation}.json").exists():
-        if serving.done():
-            await serving
-        await asyncio.sleep(0.01)
-    return serving, json.loads((directory / f"{generation}.json").read_text(encoding="utf-8"))
+    return serving, await service_ready.wait(directory, generation, service_ready.task_ended(serving))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのSIGTERMとSIGKILLで旧世代を終了させる")

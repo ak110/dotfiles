@@ -2,11 +2,8 @@ import argparse
 import datetime
 import http.client
 import json
-import socket
 import typing
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
 from typing import Any
 
 import pytest
@@ -14,14 +11,11 @@ import pytest
 from agent_toolkit._atk import (
     research_sources,
     research_subscriptions,
-    research_x_budget,
     run_script,
     run_skill,
-    weekly_schedule,
 )
 from agent_toolkit._common import display_time, private_notes, session_review
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.research_x_approval_support import approval_input
 
 _SLOT = "research@2026-11-22"
 _NOW = datetime.datetime(2026, 11, 22, 6, tzinfo=datetime.UTC)
@@ -116,7 +110,6 @@ def _x_settings(monkeypatch, tmp_path):
     env_file = tmp_path / "x-api.env"
     env_file.write_text(f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}\n", encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
-    _install_budget()
     _subscriptions(accounts=["poteto", "mattpocockuk"])
     _subscriptions(queries=["claude code hooks"])
     return env_file
@@ -124,190 +117,6 @@ def _x_settings(monkeypatch, tmp_path):
 
 def _by_source(result):
     return {source["source"]: source for source in result["sources"]}
-
-
-def _install_budget(**changes):
-    return research_x_budget.install(research_sources.x_approval_path(), approval_input(**changes), _TOKEN, now=_NOW)
-
-
-def test_renewal_in_same_billing_cycle_carries_prior_reservations():
-    path = research_sources.x_approval_path()
-    expiry = (_NOW + datetime.timedelta(hours=1)).isoformat()
-    old = approval_input(weekly_cap=100, billing_cap=100, expires_at=expiry)
-    assert research_x_budget.install(path, old, _TOKEN, now=_NOW) == 100
-    api = research_sources.X_API_BASE
-    stale = research_x_budget.Approval(path, _SLOT, _TOKEN, lambda: _NOW)
-    stale.reserve(f"{api}/users/35/tweets?max_results=35")
-    new = approval_input(approval_id="approval-renewed", weekly_cap=100, weekly_spent=35, billing_cap=100)
-    with pytest.raises(research_x_budget.BudgetError, match="有効な"):
-        research_x_budget.install(path, new, _TOKEN, now=_NOW)
-    later = _NOW + datetime.timedelta(hours=2)
-    with pytest.raises(research_x_budget.BudgetError, match="同じ承認"):
-        research_x_budget.install(path, old | {"expires_at": new["expires_at"]}, _TOKEN, now=later)
-    assert research_x_budget.install(path, new, _TOKEN, now=later) == 65
-    after = research_x_budget.Approval(path, _SLOT, _TOKEN, lambda: later)
-    with pytest.raises(research_x_budget.BudgetError, match="自動再送しない"):
-        after.reserve(f"{api}/users/35/tweets?max_results=10")
-    after.reserve(f"{api}/users/65/tweets?max_results=65")
-    with pytest.raises(research_x_budget.BudgetError, match="確保できない"):
-        after.reserve(f"{api}/users/9/tweets?max_results=5")
-
-
-@pytest.mark.parametrize("utc_slot", [False, True])
-def test_renewal_preserves_imported_uncertain_slot_without_reentering_it(utc_slot):
-    path = research_sources.x_approval_path()
-    expiry = (_NOW + datetime.timedelta(hours=1)).isoformat()
-    slot_date = _NOW + datetime.timedelta(days=2) if utc_slot else weekly_schedule.slot_start(_NOW.date())
-    slot = weekly_schedule.slot_id("research", slot_date)
-    assert slot.startswith("research@u") is utc_slot
-    old = approval_input(weekly_cap=100, billing_cap=100, expires_at=expiry, uncertain_slot=slot, unconfirmed=35)
-    assert research_x_budget.preview(path, old, _TOKEN, now=_NOW) == (65, False)
-    assert research_x_budget.install(path, old, _TOKEN, now=_NOW, expected=65) == 65
-    new = approval_input(approval_id="approval-renewed", weekly_cap=100, billing_cap=100)
-    later = _NOW + datetime.timedelta(hours=2)
-    sends = []
-
-    def send(url, _headers):
-        sends.append(url)
-        return 200, b'{"data":[]}'
-
-    url = f"{research_sources.X_API_BASE}/users/25/tweets?max_results=25"
-    first = research_x_budget.Approval(path, slot, _TOKEN, lambda: _NOW)
-    with pytest.raises(research_sources.SourceError, match="自動再送しない"):
-        research_sources._approved_x_fetch(send, first)(url, {})
-    assert not sends
-    assert research_x_budget.preview(path, new, _TOKEN, now=later) == (65, True)
-    assert research_x_budget.install(path, new, _TOKEN, now=later, expected=65) == 65
-    replay = research_x_budget.Approval(path, slot, _TOKEN, lambda: later)
-    with pytest.raises(research_sources.SourceError, match="自動再送しない"):
-        research_sources._approved_x_fetch(send, replay)(url, {})
-    assert not sends
-    future_slot = weekly_schedule.slot_id("research", slot_date + datetime.timedelta(days=7))
-    next_slot = research_x_budget.Approval(path, future_slot, _TOKEN, lambda: later)
-    assert research_sources._approved_x_fetch(send, next_slot)(url, {})[0] == 200
-    assert sends == [url]
-
-
-@pytest.mark.parametrize("slot", ["meta@u2026-12-01", "research@u2026-11-31"])
-def test_invalid_imported_slot_cannot_create_an_approval(slot):
-    path = research_sources.x_approval_path()
-    with pytest.raises(research_x_budget.BudgetError, match="登録値が不足または不正"):
-        research_x_budget.preview(path, approval_input(uncertain_slot=slot, unconfirmed=35), _TOKEN, now=_NOW)
-    assert not path.exists()
-
-
-def test_preview_includes_prior_maximum_without_write_or_approval_consumption():
-    path = research_sources.x_approval_path()
-    old = approval_input(weekly_cap=100, billing_cap=100, expires_at=(_NOW + datetime.timedelta(hours=1)).isoformat())
-    assert research_x_budget.preview(path, old, _TOKEN, now=_NOW) == (100, False)
-    assert not path.exists()
-    with pytest.raises(research_x_budget.BudgetError, match="事前照合した"):
-        research_x_budget.install(path, old, _TOKEN, now=_NOW, expected=65)
-    assert not path.exists()
-    assert research_x_budget.install(path, old, _TOKEN, now=_NOW, expected=100) == 100
-    current = research_x_budget.Approval(path, _SLOT, _TOKEN, lambda: _NOW)
-    current.received(current.reserve(f"{research_sources.X_API_BASE}/users/35/tweets?max_results=35"))
-    new = approval_input(approval_id="approval-renewed", weekly_cap=100, billing_cap=100, weekly_spent=10, billing_spent=10)
-    later = _NOW + datetime.timedelta(hours=2)
-    before = path.read_bytes()
-    assert research_x_budget.preview(path, new, _TOKEN, now=later) == (65, True)
-    assert path.read_bytes() == before
-    with pytest.raises(research_x_budget.BudgetError, match="事前照合した"):
-        research_x_budget.install(path, new, _TOKEN, now=later, expected=90)
-    assert path.read_bytes() == before
-    assert research_x_budget.install(path, new, _TOKEN, now=later, expected=65) == 65
-
-
-def test_preview_does_not_treat_unreadable_prior_state_as_first_approval():
-    path = research_sources.x_approval_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"unreadable")
-    with pytest.raises(research_x_budget.BudgetError, match="既存枠を確認"):
-        research_x_budget.preview(path, approval_input(), _TOKEN, now=_NOW)
-    assert path.read_bytes() == b"unreadable"
-
-
-@pytest.mark.parametrize(("left", "expected"), [(50, 1), (60, 2)])
-def test_same_approval_serializes_the_reservation_without_serializing_the_send(left, expected):
-    assert _install_budget(weekly_cap=100, weekly_spent=35, unconfirmed=65 - left) == left
-    budget_path = research_sources.x_approval_path()
-    ready = Barrier(2, timeout=5)
-    sent = Barrier(2, timeout=5) if expected == 2 else None
-
-    def request(size):
-        def fake_send(url, _headers):
-            if sent is not None:
-                sent.wait()
-            return 200, b'{"data":[]}'
-
-        approval = research_x_budget.Approval(budget_path, _SLOT, _TOKEN, lambda: _NOW)
-        fetch = research_sources._approved_x_fetch(fake_send, approval)
-        ready.wait()
-        url = f"{research_sources.X_API_BASE}/users/{size}/tweets?max_results={size}"
-        try:
-            fetch(url, {})
-        except research_sources.SourceError:
-            return 0
-        return size
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        charges = list(pool.map(request, (35, 25)))
-    assert sum(charge > 0 for charge in charges) == expected
-    assert sum(charges) <= left
-    with pytest.raises(research_x_budget.BudgetError, match="上書きできない"):
-        _install_budget()
-
-
-@pytest.mark.parametrize("bound", ["absent", "different-host", "different-key", "expired"])
-def test_unverified_approval_stops_only_paid_x(monkeypatch, bound):
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
-    _subscriptions(queries=["claude code hooks"])
-    now = _NOW
-    if bound != "absent":
-        _install_budget()
-    if bound == "different-host":
-        monkeypatch.setattr(socket, "gethostname", lambda: "not-approved")
-    if bound == "different-key":
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}=unbound")
-    if bound == "expired":
-        now += datetime.timedelta(days=10)
-    fetch = _Recorded(_base_responses())
-    results = _by_source(research_sources.collect(_SLOT, fetch=fetch, now=now))
-    assert fetch.x_calls() == []
-    assert "--preview-x-approval" in results["x:search:claude code hooks"]["reason"]
-    assert results["changelog:claude-code"]["status"] == "read"
-
-
-def test_uncertain_send_survives_collector_restart(monkeypatch):
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
-    _subscriptions(queries=["one query"])
-    _install_budget(weekly_cap=500)
-    first = _Recorded(_base_responses())
-    research_sources.collect(_SLOT, fetch=first, now=_NOW)
-    assert len(first.x_calls()) == 1
-    second = _Recorded(_base_responses())
-    results = _by_source(research_sources.collect(_SLOT, fetch=second, now=_NOW + datetime.timedelta(minutes=1)))
-    assert second.x_calls() == []
-    assert "自動再送しない" in results["x:search:one query"]["reason"]
-
-
-def test_later_page_uses_the_migrated_remaining_amount(monkeypatch):
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
-    _subscriptions(accounts=["poteto"])
-    monkeypatch.setattr(research_sources.config_settings, "X_MAX_POSTS", 10)
-    session_review.write(
-        research_sources.positions_path(),
-        {"user_ids": {"poteto": "123"}, "gaps": {"x:account:poteto": {"since_id": "100", "until_id": "190"}}},
-    )
-    assert _install_budget(weekly_cap=100, weekly_spent=83, billing_cap=150, billing_spent=135, unconfirmed=3) == 12
-    fetch = _Recorded(_base_responses() | {f"{research_sources.X_API_BASE}/users/123/tweets": (200, b'{"data":[],"meta":{}}')})
-    results = _by_source(research_sources.collect(_SLOT, fetch=fetch, now=_NOW))
-    assert len(fetch.x_calls()) == 1
-    assert "until_id=190" in fetch.x_calls()[0]
-    assert "最大費用を確保できない" in results["x:account:poteto"]["reason"]
 
 
 def test_without_usage_start_x_api_is_not_called(x_settings):
@@ -618,6 +427,21 @@ def test_github_releases_follow_pages_until_previous_position(monkeypatch, reach
         assert position == (_NOW - datetime.timedelta(days=7)).astimezone().isoformat()
 
 
+@pytest.mark.parametrize(
+    ("repositories", "expected"),
+    [
+        ('{"github.com/ak110/dotfiles":{"edit":"allow"}}', True),
+        ('{"github.com/ak110/dotfiles":{"edit":"awi"}}', True),
+        ('{"github.com/ak110/dotfiles":{"edit":"deny"}}', False),
+        ('{"github.com/test/package":{"edit":"allow"}}', False),
+    ],
+)
+def test_model_reputation_must_be_read_only_where_guide_is_updatable(monkeypatch, repositories, expected):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", repositories)
+    research_sources.collect(_SLOT, fetch=_Recorded(_base_responses()), now=_NOW)
+    assert ("web:model-reputation" in research_sources.unread_sources(_SLOT)) is expected
+
+
 def test_model_sources_advance_only_when_marked_read(monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"github.com/test/package":{"edit":"deny"}}')
     first = research_sources.collect(_SLOT, fetch=_Recorded(_base_responses()), now=_NOW)
@@ -642,7 +466,12 @@ def test_script_marks_model_sources_read(monkeypatch, capsys, source):
     assert source in {item["source"] for item in result["model_sources"]}
     args = argparse.Namespace(script_name="research-sources", script_args=["--mark-read", source])
     assert run_script.dispatch(args) == 0
-    assert json.loads(capsys.readouterr().out) == {"slot": _SLOT, "marked": [source]}
+    assert json.loads(capsys.readouterr().out) == {
+        "slot": _SLOT,
+        "marked": [source],
+        "unreadable": [],
+        "unread": [other for other in research_sources.unread_sources(_SLOT) if other != source],
+    }
     research_sources.commit_positions(_SLOT)
     state = research_sources.load_state()["positions"]
     assert state[source] == _NOW.astimezone().isoformat()
@@ -819,6 +648,41 @@ def test_oversized_subscriptions_rotate_both_kinds_within_budget():
         assert 5 * len(selected_accounts) + 10 * len(selected_queries) <= budget.max_posts
     assert {account for group, _ in selections for account in group} == set(accounts)
     assert {query for _, group in selections for query in group} == set(queries)
+
+
+def test_unread_sources_remain_until_read_or_explained(x_settings, monkeypatch):
+    """取得できた情報源は読了か読めなかった理由が要り、読めなかったXの投稿は次回に読み直す。  pyfltr: allow-comment"""
+    del x_settings
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
+    _subscriptions(accounts=["poteto"], queries=["claude code hooks"])
+    responses = {
+        **_base_responses(),
+        f"{research_sources.X_API_BASE}/users/by/username/": (200, b'{"data": {"id": "11"}}'),
+        f"{research_sources.X_API_BASE}/users/11/tweets": _timeline(2, newest=105),
+        f"{research_sources.X_API_BASE}/tweets/search/recent": _timeline(1, newest=305),
+    }
+    result = research_sources.collect(_SLOT, fetch=_Recorded(responses), now=_NOW)
+    unread = research_sources.unread_sources(_SLOT)
+    with_items = {source["source"] for source in result["sources"] if source["items"]}
+    # 指針を更新できないホストでは評判の読了を求めない。  # pyfltr: allow-comment
+    models = {source["source"] for source in result["model_sources"]} - {"web:model-reputation"}
+    assert set(unread) == with_items | models
+    assert {"x:account:poteto", "x:search:claude code hooks", "changelog:codex"} <= with_items
+
+    with pytest.raises(ValueError, match="空の情報源"):
+        research_sources.mark_unreadable(_SLOT, {"web:topics": " "})
+    with pytest.raises(ValueError, match="changelog:opencode"):
+        research_sources.mark_unreadable(_SLOT, {"changelog:opencode": "HTTP 500"})
+    failed = {"x:account:poteto": "要約の途中で会話が止まった", "changelog:codex": "詳細のリンクがHTTP 404"}
+    research_sources.mark_read(_SLOT, tuple(unread))
+    research_sources.mark_unreadable(_SLOT, failed)
+    assert research_sources.unread_sources(_SLOT) == []
+    assert research_sources.commit_positions(_SLOT)
+    state = research_sources.load_state()
+    assert "x:account:poteto" not in state["positions"]
+    assert state["positions"]["x:search:claude code hooks"] == "305"
+    assert state["positions"]["changelog:codex"] == (_NOW - datetime.timedelta(days=7)).astimezone().isoformat()
+    assert state["positions"]["changelog:claude-code"] == "2.3.0"
 
 
 class _Response:
