@@ -41,6 +41,7 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git
+lazy from agent_toolkit._atk.loop import lane_presence
 
 _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
@@ -238,6 +239,7 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
 
 def _queue(context: Context) -> CommandResult:
     report = _Report()
+    report.reasons.extend(lane_presence.collect(context.notes)[1])
     counts: dict[str, int | None] = {}
     args = ["wi", "reconcile-remote"]
     if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:
