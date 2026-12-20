@@ -9,4 +9,5 @@
 ## 用途
 
 この環境のAntigravity CLIはコード・文書の実装、調査、計画、レビューを担う汎用コーディングエージェントとして使う。
+ツールを呼ぶ前に、`atk-mode`の原則2に従って独立した読み取り・検索・編集を1ターンにまとめる。
 入口スキル`atk-mode`と作業別スキルは`agent-toolkit`・`agent-basics`プラグインから読み込み、日本語技術文書の推敲では`antigravity-cli/skills/japanese-tech-writing/SKILL.md`も参照する。
