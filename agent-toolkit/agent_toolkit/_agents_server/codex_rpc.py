@@ -577,6 +577,8 @@ class JsonRpcProcess:
         if tasks:
             await lifetime.wait_for_shutdown(tasks)
         if process is not None:
+            if process.returncode is not None:
+                await process_tree.close_pipes(process)
             _LOG.info("Codex App Serverを終了しました: returncode=%s", process.returncode)
         if not job_reclamation and not reclaimed and self._unresolved:
             retry = await asyncio.to_thread(process_tree.stop_tree, None, known=[*self._owned, *self._residual])
