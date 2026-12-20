@@ -61,7 +61,7 @@ def test_cache_replays_only_verified_first_jobs(tmp_path: Path, monkeypatch: pyt
     (path,) = tmp_path.rglob("*.json")
     assert "CONFIG_MARKER" not in path.read_text()
     assert evidence.collect(_URL, job_cache=storage.JobCache(2)) == cold and len(calls) == 2
-    monkeypatch.setattr(storage, "_VERSION", 3)
+    monkeypatch.setattr(storage, "_VERSION", storage._VERSION + 1)
     assert evidence.collect(_URL, job_cache=storage.JobCache(1)) == cold and len(calls) == 3
     path.write_text("{")
     assert evidence.collect(_URL, job_cache=storage.JobCache(1)) == cold and len(calls) == 4
@@ -69,9 +69,19 @@ def test_cache_replays_only_verified_first_jobs(tmp_path: Path, monkeypatch: pyt
     evidence.collect(_URL, job_cache=storage.JobCache(3))
     assert storage.JobCache(3).read(_URL, _COMMIT) is None
     attempt["status"] = "completed"
-    job["junit"] = {"missing": "unavailable"}
-    evidence.collect(_URL, job_cache=storage.JobCache(3))
-    assert storage.JobCache(3).read(_URL, _COMMIT) is None
+    for name, junit in [
+        ("pytest-root", {"missing": "unavailable"}),
+        ("pytest-root", None),
+        ("bad\nname", _job(9)["junit"]),
+        ("x" * 513, _job(9)["junit"]),
+    ]:
+        calls.clear()
+        job.update(job=name, junit=junit)
+        for _ in range(2):
+            result = evidence.collect(_URL, job_cache=storage.JobCache(3))
+            assert result["jobs"][0]["job"] == name
+        assert len(calls) == 2
+        assert storage.JobCache(3).read(_URL, _COMMIT) is None
 
 
 @pytest.mark.usefixtures("_declarations")
@@ -142,3 +152,30 @@ def test_installed_plugin_checks_origin_and_exact_tracked_source(tmp_path: Path,
     assert source.verified_node("b" * 40, node, reading=False) is None
     git("remote", "set-url", "origin", "https://github.com/example/other.git")
     assert source.verified_node(commit, node, reading=False) is None
+
+
+@pytest.mark.usefixtures("_declarations")
+def test_mixed_failure_jobs_round_trip() -> None:
+    browser, upgrade, windows = map(_job, (1, 2, 3))
+    del browser["junit"], upgrade["junit"]
+    browser.update(job="browser-e2e (2/4)", steps=["試" * 512])
+    upgrade.update(job="update-dotfiles-upgrade (windows)")
+    windows.update(job="test-windows (tests)", steps=["Run ./dotfiles/.github/actions/ci-test-windows"])
+    result = {"jobs": [browser, upgrade, windows], "aggregation_jobs": ["test-linux"]}
+    storage.JobCache(1).save(_URL, _COMMIT, result)
+    assert storage.JobCache(1).read(_URL, _COMMIT) == result
+
+
+@pytest.mark.parametrize("name", ["a\x00b", "a\x7fb", "a\x9fb", "a\nb", "a\u2028b", "a\u2029b", "試" * 513])
+@pytest.mark.parametrize("field", ["job", "steps", "aggregation_jobs"])
+def test_invalid_name_is_not_cached(name: str, field: str) -> None:
+    job = _job(1)
+    del job["junit"]
+    job["job"] = "python-lint-other (3.15)"
+    result = {"jobs": [job], "aggregation_jobs": []}
+    if field == "aggregation_jobs":
+        result[field] = [name]
+    else:
+        job[field] = name if field == "job" else [name]
+    storage.JobCache(1).save(_URL, _COMMIT, result)
+    assert storage.JobCache(1).read(_URL, _COMMIT) is None

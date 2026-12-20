@@ -9,13 +9,9 @@ from typing import Any
 from agent_toolkit._common import state_paths
 from session_ci_node_source import verified_node
 
-_VERSION = 2
+_VERSION = 3
 _MAX_BYTES = 1024 * 1024
-_JOB = re.compile(
-    r"python-lint(?:-other)? \(\d\.\d{1,2}\)|pytest-root|browser-e2e|"
-    r"test-windows(?: \(tests\))?|pytest(?:-toolkit)? \(\d\.\d{1,2}(?:, \d{1,2}/\d{1,2})?\)"
-)
-_STEP = re.compile(r"pytest|Python \d\.\d{1,2} pytest(?: 直下| toolkit|以外の検査)|ビルドと試験")
+_NAME = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]+")
 _NODE = re.compile(r"(?:[\w-]+/)*\w+\.py::(?:test_\w+|[\da-f]{64})", re.ASCII)
 _DATE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
@@ -39,17 +35,17 @@ def _safe_job(job: Any) -> bool:
     }:
         return False
     if not (
-        _matches(_JOB, job["job"])
+        _matches(_NAME, job["job"])
         and _identifier(job["job_id"])
         and isinstance(job["steps"], list)
-        and all(_matches(_STEP, step) for step in job["steps"])
+        and all(_matches(_NAME, step) for step in job["steps"])
         and job["conclusion"] in ("failure", "timed_out")
         and all(_matches(_DATE, job[key]) for key in ("started_at", "completed_at"))
     ):
         return False
-    if job["job"].startswith("python-lint-other "):
-        return "junit" not in job
-    junit = job.get("junit")
+    if "junit" not in job:
+        return True
+    junit = job["junit"]
     return (
         isinstance(junit, dict)
         and junit.keys() == {"artifact_id", "node_ids", "unresolved_node_count"}
@@ -69,7 +65,7 @@ def _verified(result: Any, commit: str, *, reading: bool) -> dict[str, Any] | No
         and bool(result["jobs"])
         and all(_safe_job(job) for job in result["jobs"])
         and isinstance(result["aggregation_jobs"], list)
-        and all(_matches(_JOB, name) for name in result["aggregation_jobs"])
+        and all(_matches(_NAME, name) for name in result["aggregation_jobs"])
     ):
         return None
     jobs = []
