@@ -143,33 +143,6 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_cla
         return json.loads(capsys.readouterr().out)
 
     assert run("snapshot")["cutover"] is None
-    if saved_claim:
-        monkeypatch.setattr(
-            usage_control.delegated_session, "current_conversation_session_id", lambda env: "allocation-review-test"
-        )
-        original = usage_control.review
-        calls = []
-
-        def long_response(action, *args, **kwargs):
-            data = original(action, *args, **kwargs)
-            calls.append(action)
-            data["padding"] = "長い判断材料" * 6000
-            return data
-
-        with monkeypatch.context() as context:
-            context.setattr(usage_control, "review", long_response)
-            saved_paths = run("claim", "--save-claim")
-        assert calls == ["claim"]
-        assert len(json.dumps(saved_paths)) < 2000
-        result = json.loads(Path(saved_paths["submission"]).read_text(encoding="utf-8"))
-        materials = json.loads(Path(saved_paths["materials"]).read_text(encoding="utf-8"))
-        assert materials["padding"] == "長い判断材料" * 6000
-        assert "submission_schema" in materials and "claim" not in materials
-    else:
-        result = run("claim")
-    assert result["claim"] and not usage_control.review_due()
-    assert not run("claim")["claim"]
-    source = tmp_path / "decision.json"
     candidate = {
         "account": "fixture",
         "engine": "codex",
@@ -194,6 +167,84 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_cla
             )
         )
 
+    if saved_claim:
+        monkeypatch.setattr(
+            usage_control.delegated_session, "current_conversation_session_id", lambda env: "allocation-review-test"
+        )
+        monkeypatch.setattr(usage_control.managed_temp, "resolve_session_temp", lambda session: tmp_path)
+        assert run("claim", "--save-claim", "--reset-check") == {"claim": None}
+        with monkeypatch.context() as past:
+            past.setattr(store, "_now", lambda: time.time() - 7200)
+            assert store.begin_review("same", "old", lambda _: False, store.snapshot())
+            store.finish_review("old", "same", "未保存")
+        assert store.automatic_review().failures == 1
+        assert store.begin_review("same", "current", lambda _: False, store.snapshot())
+        original = usage_control.review
+        calls = []
+
+        def long_response(action, *args, **kwargs):
+            data = original(action, *args, **kwargs)
+            calls.append(action)
+            data["padding"] = "長い判断材料" * 6000
+            return data
+
+        with monkeypatch.context() as context:
+            context.setattr(usage_control, "review", long_response)
+            saved_paths = run("claim", "--save-claim")
+        assert calls == ["claim"]
+        assert len(json.dumps(saved_paths)) < 2000
+        result = json.loads(Path(saved_paths["submission"]).read_text(encoding="utf-8"))
+
+        def read_parts(paths):
+            with Path(paths["materials"]).open(encoding="utf-8") as stream:
+                parts = list(iter(lambda: stream.read(1024), ""))
+            assert len(parts) > 30
+            return json.loads("".join(parts))
+
+        materials = read_parts(saved_paths)
+        assert materials["padding"] == "長い判断材料" * 6000
+        assert "submission_schema" in materials and "claim" not in materials
+        assert result["claim"] and not usage_control.review_due()
+        source = Path(saved_paths["submission"])
+        write()
+        first = run("commit", "--decision-file", str(source))
+        assert first["current"] and first["plan_revision"] == 1
+        for path in saved_paths.values():
+            Path(path).unlink()
+        before_files = set(tmp_path.glob("*.json"))
+        assert run("claim", "--save-claim") == {"claim": None}
+        assert set(tmp_path.glob("*.json")) == before_files
+        with monkeypatch.context() as context:
+            context.setattr(usage_control, "review", long_response)
+            reset = run("claim", "--save-claim", "--reset-check")
+        assert read_parts(reset)["snapshot"]["last_decision"]
+        source = Path(reset["submission"])
+        result = json.loads(source.read_text(encoding="utf-8"))
+        write()
+        second = run("commit", "--decision-file", str(source))
+        assert second["plan_revision"] == 2 and second["current"]
+        store.finish_review("current", "same", "")
+        assert store.automatic_review().failures == 0
+        assert calls == ["claim", "claim"]
+        for path in reset.values():
+            Path(path).unlink()
+        expired = run("claim", "--save-claim", "--reset-check")
+        source = Path(expired["submission"])
+        result = json.loads(source.read_text(encoding="utf-8"))
+        write()
+        with monkeypatch.context() as late:
+            late.setattr(usage_control, "local_store", lambda: store)
+            late.setattr(store, "_now", lambda: result["claim"]["expires_at"] + 1)
+            with pytest.raises(ValueError):
+                usage_control.review("commit", source)
+        for path in expired.values():
+            Path(path).unlink()
+        assert set(tmp_path.glob("*.json")) == before_files
+        return
+    result = run("claim")
+    assert result["claim"] and not usage_control.review_due()
+    assert not run("claim")["claim"]
+    source = tmp_path / "decision.json"
     before = store.snapshot()
     for bad in ({"model": "unknown"}, {"effort": "low"}, {"payment": "credits"}, {"payment": "payg"}, {"account": "other"}):
         write(**bad)

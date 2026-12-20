@@ -11,7 +11,7 @@ writes_worktree: false
 
 ## 手順
 
-1. `atk config allocation claim --save-claim --reset-check`で所有と材料を取得する（所有不成立または`last_decision`不在なら終了）。
+1. `atk config allocation claim --save-claim --reset-check`で所有と材料を取得する（`last_decision`不在も所有不成立として終了）。
    materialsのJSONを項目や行で分けて読み、同じ所有のまま判断する。
    表示が欠けてもclaimを取り直さない。
    submissionの中身を表示せず、JSONの読み書きでdecisionだけを加え、提出先にこのファイルを使う。

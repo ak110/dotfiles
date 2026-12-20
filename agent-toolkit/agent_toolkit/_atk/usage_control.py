@@ -785,13 +785,13 @@ def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str
     if not session:
         raise ValueError("所有の保存には会話の識別子が必要")
     directory = managed_temp.resolve_session_temp(session)
+    response = review("claim", None, work_revision=work_revision, reset_check=reset_check)
+    if response["claim"] is None:
+        return {"claim": None}
     with (
         tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as submission,
         tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False, suffix=".json") as materials,
     ):
-        response = review("claim", None, work_revision=work_revision, reset_check=reset_check)
-        if response["claim"] is None:
-            return {"claim": None}
         json.dump({"claim": response["claim"]}, submission, ensure_ascii=False)
         json.dump({k: v for k, v in response.items() if k != "claim"}, materials, ensure_ascii=False, indent=2)
         return {"materials": materials.name, "submission": submission.name}
@@ -844,6 +844,8 @@ def review(
     if action == "snapshot":
         return _snapshot(store.snapshot())
     if action == "claim":
+        if reset_check and store.snapshot().last_decision is None:
+            return {"claim": None, "snapshot": None, "concurrency": None}
         if work_revision:
             store.record_work(_digest(work_revision))
         snapshot = synchronize(store)
