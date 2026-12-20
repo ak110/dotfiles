@@ -10,7 +10,7 @@ import subprocess
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk.wi import frontmatter, sections
+from agent_toolkit._atk.wi import entries, filters, frontmatter, sections, uwi_thread
 from agent_toolkit._common import json_lines, review_quality, session_review, skill_modes
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -73,7 +73,7 @@ class _RecordCandidate(TypedDict):
 
 class _WICandidate(TypedDict):
     id: str
-    kind: Literal["awi-comment", "uwi-answer"]
+    kind: Literal["awi-comment", "uwi-answer", "corrective-awi"]
     wi: str
     evidence: str
     text: str
@@ -201,7 +201,76 @@ def _reviewed_revision(batches: list[review_quality.QualityBatch], notes: pathli
     return None
 
 
-def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str) -> Iterable[_WICandidate]:
+def adoptions(notes: pathlib.Path, since: datetime.datetime, until: datetime.datetime) -> set[str]:
+    rows = entries.iter_entries(
+        notes, ["adopted"], None, "awi", indexed=True, archive_states=["adopted"], since=since, until=until
+    )
+    return {
+        path.name
+        for path, _, text, state, kind in rows
+        if filters.merge_branch_of_text(kind, text) is None and filters.closed_matches(text, state, kind, since, until)
+    }
+
+
+def _thread(text: str) -> uwi_thread.Thread | None:
+    body = uwi_thread.body_of(text)
+    thread = uwi_thread.parse_or_none(body)
+    if thread is None and uwi_thread.is_thread(body):
+        raise uwi_thread.ThreadFormatError("UWIの投稿を解析できない")
+    return thread
+
+
+def _changes(
+    text: str, before: str, wi: str, source: str, answers: dict[tuple[str, str], _WICandidate]
+) -> Iterable[_WICandidate]:
+    parsed = frontmatter.parse_frontmatter(text)
+    metadata, body = parsed or ({}, text)
+    if metadata.get("type") != "awi" and (thread := _thread(text)) is not None:
+        prior = _thread(before)
+        existing = {post.id for post in prior.posts} if prior else set()
+        # 同じ期間に訂正した回答は、差し替え前の投稿を候補に残さない。  pyfltr: allow-comment
+        for removed in existing.difference(post.id for post in thread.posts):
+            answers.pop((wi, removed), None)
+        for post in thread.posts:
+            if post.is_user and post.id not in existing:
+                answers[wi, post.id] = {
+                    "id": _unclassified_id(["uwi-answer", wi, post.id]),
+                    "kind": "uwi-answer",
+                    "wi": wi,
+                    "evidence": f"{source}#{post.id}",
+                    "text": post.body,
+                }
+        return
+    if metadata.get("type") == "awi" and metadata.get("kind") == "bug":
+        old = frontmatter.parse_frontmatter(before)
+        if not old or old[0].get("kind") != "bug":
+            yield {
+                "id": _unclassified_id(["corrective-awi", wi]),
+                "kind": "corrective-awi",
+                "wi": wi,
+                "evidence": source,
+                "text": body.strip().split("\n## ", 1)[0],
+            }
+    earlier = sections.h2_sections(before)
+    current = sections.h2_sections(text)
+    for section, kind in (("ユーザーコメント", "awi-comment"), ("回答", "uwi-answer")):
+        content = current.get(section, "").strip()
+        previous_lines = earlier.get(section, "").strip().splitlines()
+        current_lines = content.splitlines()
+        for operation, _, _, start, stop in difflib.SequenceMatcher(a=previous_lines, b=current_lines).get_opcodes():
+            change = "\n".join(current_lines[start:stop]).strip()
+            if operation not in {"insert", "replace"} or not change:
+                continue
+            yield {
+                "id": _unclassified_id([kind, wi, change]),
+                "kind": kind,
+                "wi": wi,
+                "evidence": f"{source}#{section}",
+                "text": change,
+            }
+
+
+def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str, gaps: list[str]) -> Iterable[_WICandidate]:
     # マージ前に別ブランチで追加・移動された記入欄も、当時のcommitの本文から取得する。  pyfltr: allow-comment
     if previous:
         revisions = git.output(["rev-list", "--reverse", "--topo-order", head, f"^{previous}"], notes).splitlines()
@@ -210,6 +279,7 @@ def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str
         start = int(datetime.datetime.fromisoformat(since).timestamp())
         listed = git.output(["rev-list", "--reverse", "--topo-order", "--timestamp", head], notes).splitlines()
         revisions = [revision for stamp, revision in (line.split(" ", 1) for line in listed) if int(stamp) >= start]
+    answers: dict[tuple[str, str], _WICandidate] = {}
     for revision in revisions:
         paths = git.output(
             ["diff-tree", "--root", "-m", "--no-commit-id", "--diff-filter=AMR", "--name-only", "-r", "-z", revision],
@@ -223,22 +293,13 @@ def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str
             if result.returncode != 0:
                 raise subprocess.CalledProcessError(result.returncode, result.args, stderr=result.stderr)
             parent = git.run(["show", f"{revision}^:{path}"], notes, capture_output=True, text=True, check=False)
-            earlier = sections.h2_sections(parent.stdout) if parent.returncode == 0 else {}
-            for section, kind in (("ユーザーコメント", "awi-comment"), ("回答", "uwi-answer")):
-                content = sections.h2_sections(result.stdout).get(section, "").strip()
-                previous_lines = earlier.get(section, "").strip().splitlines()
-                current_lines = content.splitlines()
-                for operation, _, _, start, stop in difflib.SequenceMatcher(a=previous_lines, b=current_lines).get_opcodes():
-                    change = "\n".join(current_lines[start:stop]).strip()
-                    if operation not in {"insert", "replace"} or not change:
-                        continue
-                    yield {
-                        "id": _unclassified_id([kind, wi, change]),
-                        "kind": kind,
-                        "wi": wi,
-                        "evidence": f"{revision}:{path}#{section}",
-                        "text": change,
-                    }
+            try:
+                yield from _changes(
+                    result.stdout, parent.stdout if parent.returncode == 0 else "", wi, f"{revision}:{path}", answers
+                )
+            except uwi_thread.ThreadFormatError:
+                gaps.append(f"UWIの投稿を解析できなかった: {revision}:{path}")
+    yield from answers.values()
 
 
 def candidates(
@@ -249,7 +310,7 @@ def candidates(
     items, gaps = _candidates_from_records(prepared)
     known = {evidence for batch in saved for row in batch.decisions if row.status != "unknown" for evidence in row.evidence}
     try:
-        items.extend(_wi_entries(notes, head, previous, since))
+        items.extend(_wi_entries(notes, head, previous, since, gaps))
     except OSError, subprocess.SubprocessError, ValueError:
         gaps.append("AWIコメント・UWI回答のGit差分を取得できなかった")
         head = None

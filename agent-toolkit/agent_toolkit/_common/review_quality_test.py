@@ -154,3 +154,34 @@ def test_known_adopted_wi_counts_in_adoption_rate_even_if_change_time_is_unknown
     summary = review_quality.summarize([data], _SINCE, _UNTIL)
     assert summary["unattributed"] == 1
     assert summary["incomplete_rate"] == 1
+
+
+def test_wi_only_rate_uses_automatic_cohort_and_later_findings() -> None:
+    observation = review_quality.Observation(
+        id="week",
+        since=_SINCE,
+        until=_UNTIL,
+        channels={channel: channel in {"awi-comment", "uwi-answer"} for channel in review_quality.CHANNELS},
+        checkpoints={"awi-comment": ("notes",), "uwi-answer": ("notes",)},
+    )
+    decisions = tuple(
+        review_quality.Decision(
+            id=source,
+            at=_UNTIL,
+            observed_at=_UNTIL,
+            wi="original.md",
+            status="confirmed",
+            axes=("incomplete-wi",),
+            evidence=(source,),
+            references=(source,),
+        )
+        for source in ("reply", "follow-up")
+    )
+    batch = review_quality.QualityBatch(id="batch", observations=(observation,), decisions=decisions)
+    result = review_quality.summarize([batch], _SINCE, _UNTIL, cohort={"original.md", "other.md"})
+    assert result["adopted"] == 2
+    assert result["incomplete_in_adopted"] == 1
+    assert result["incomplete_rate"] == 0.5
+    assert not result["incomplete_rate_partial"]
+    assert review_quality.summarize([batch], _SINCE, _UNTIL, cohort=set())["incomplete_rate"] is None
+    assert review_quality.summarize([], _SINCE, _UNTIL, cohort={"other.md"})["incomplete_rate_partial"]

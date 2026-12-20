@@ -27,6 +27,7 @@ class Summary(TypedDict):
     adopted: int | None
     incomplete_in_adopted: int | None
     incomplete_rate: float | None
+    incomplete_rate_partial: bool
     checkpoints: dict[Channel, list[str]]
     observed: dict[str, int | None]
     occurred: dict[str, int | None]
@@ -104,7 +105,9 @@ def _covered(
     return False
 
 
-def summarize(batches: list[QualityBatch], since: datetime.datetime, until: datetime.datetime) -> Summary:
+def summarize(
+    batches: list[QualityBatch], since: datetime.datetime, until: datetime.datetime, *, cohort: set[str] | None = None
+) -> Summary:
     if since.tzinfo is None or until.tzinfo is None or since >= until:
         raise ValueError("タイムゾーン付きの開始時刻と、それより後の終了時刻を指定する")
     decisions: dict[str, Decision] = {}
@@ -129,14 +132,16 @@ def summarize(batches: list[QualityBatch], since: datetime.datetime, until: date
                     raise ValueError(f"同じ根拠を同じ区分の複数事象に割り当てている: {evidence}")
     in_range = [row for row in observations.values() if row.since < until and since < row.until]
     with_adoptions = [row for row in in_range if row.adopted is not None and all(row.channels.values()) and not row.gaps]
-    adopted = None
-    if _covered([(row.since, row.until) for row in with_adoptions], since, until):
+    adopted = cohort
+    if adopted is None and _covered([(row.since, row.until) for row in with_adoptions], since, until):
         adopted = {wi for row in with_adoptions for wi, at in (row.adopted or {}).items() if since <= at < until}
     matched: set[str] = set()
     channels = {
         channel: _covered([(row.since, row.until) for row in in_range if row.channels[channel]], since, until)
         for channel in CHANNELS
     }
+    if cohort is not None:
+        channels["adoption"] = True
     axis_channel: dict[Axis, Channel] = {
         "incomplete-wi": "adoption",
         "premature-turn": "conversation",
@@ -194,6 +199,9 @@ def summarize(batches: list[QualityBatch], since: datetime.datetime, until: date
                 incomplete.add(row.wi)
     observed["incomplete-wi"] = len(incomplete_observed)
     occurred["incomplete-wi"] = len(incomplete_occurred)
+    partial = (
+        unresolved_in_cohort or not channels["awi-comment"] or not channels["uwi-answer"] or any(row.gaps for row in in_range)
+    )
     return {
         "since": since.astimezone().isoformat(),
         "until": until.astimezone().isoformat(),
@@ -201,7 +209,10 @@ def summarize(batches: list[QualityBatch], since: datetime.datetime, until: date
         "gaps": sorted({gap for row in in_range for gap in row.gaps}),
         "adopted": len(adopted) if adopted is not None else None,
         "incomplete_in_adopted": len(matched) if adopted is not None else None,
-        "incomplete_rate": len(matched) / len(adopted) if adopted and not unresolved_in_cohort else None,
+        "incomplete_rate": len(matched) / len(adopted)
+        if adopted and (cohort is not None or not unresolved_in_cohort)
+        else None,
+        "incomplete_rate_partial": partial,
         "checkpoints": {
             channel: sorted({item for row in in_range for item in row.checkpoints.get(channel, ())}) for channel in CHANNELS
         },

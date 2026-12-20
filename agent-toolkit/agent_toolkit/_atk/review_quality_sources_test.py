@@ -6,6 +6,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import review_quality_sources as sources
+from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._common import review_quality
 from agent_toolkit._testing import git_repository as git
 
@@ -148,3 +149,63 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
         review_quality.summarize(sources.reports(notes), when, when + datetime.timedelta(days=1))["observed"]["user-defect"]
         == 1
     )
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_thread_answers_are_identified_by_post_not_body(tmp_path: pathlib.Path) -> None:
+    thread = uwi_thread.new_report_thread("# 報告: 試験\n\n## 回答\n\n担当の発言")
+    thread = thread.with_posts((*thread.posts, uwi_thread.user_post("前回")))
+    path = f"2026/12/{_ANSWER}"
+    notes = git.init_repository(tmp_path / "notes", files={path: thread.render()}, commit_message="thread")
+    previous = git.git_output(notes, "rev-parse", "HEAD")
+    old = review_quality.QualityBatch(id="old", notes_revision=previous, observations=(), decisions=())
+    draft = thread.with_posts((*thread.posts, uwi_thread.user_post("訂正前")))
+    (notes / path).write_text(draft.render(), encoding="utf-8")
+    git.commit_all(notes, "first reply")
+    answers = (uwi_thread.user_post("同じ"), uwi_thread.user_post("同じ"))
+    final = thread.with_posts((*thread.posts, *answers))
+    (notes / path).write_text(final.render(), encoding="utf-8")
+    git.commit_all(notes, "replace and reply")
+    output = sources.candidates(notes, [], [old], "2026-12-01T00:00:00+00:00")
+    assert output["gaps"] == []
+    assert [(row["kind"], row["text"]) for row in output["candidates"] if row["kind"] == "uwi-answer"] == [
+        ("uwi-answer", "同じ")
+    ] * 2
+    assert {row["evidence"].split("#")[-1] for row in output["candidates"] if row["kind"] == "uwi-answer"} == {
+        post.id for post in answers
+    }
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_adoption_window_ignores_merges_and_other_types(tmp_path: pathlib.Path) -> None:
+    start = datetime.datetime(2026, 12, 10, tzinfo=datetime.UTC)
+    end = start + datetime.timedelta(days=1)
+    files = {}
+    for number, (kind, at, extra) in enumerate(
+        (("awi", start, "kind: bug"), ("awi", end, ""), ("awi", start, "merge_branch: fix/a"), ("uwi", start, "")), 1
+    ):
+        files[f"2026/12/20261210-100000-{number:03}.md"] = (
+            f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: adopted\n"
+            f"adopted_at: '{at.isoformat()}'\n{extra}\n---\n# 修正\n"
+        )
+    notes = git.init_repository(tmp_path / "notes", files=files, commit_message="adoptions")
+    assert sources.adoptions(notes, start, end) == {_COMMENT}
+    output = sources.candidates(notes, [], [], "2000-01-01T00:00:00+00:00")
+    assert [(row["kind"], row["wi"]) for row in output["candidates"] if row["kind"] == "corrective-awi"] == [
+        ("corrective-awi", _COMMENT)
+    ]
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_malformed_thread_does_not_hide_other_candidates(tmp_path: pathlib.Path) -> None:
+    notes = git.init_repository(
+        tmp_path / "notes",
+        files={
+            f"2026/12/{_ANSWER}": "# Broken\n\n<!-- atk-uwi-post invalid -->\n",
+            f"2026/12/{_COMMENT}": "# Fix\n\n## ユーザーコメント\n\n指摘\n",
+        },
+        commit_message="broken thread",
+    )
+    output = sources.candidates(notes, [], [], "2000-01-01T00:00:00+00:00")
+    assert _ANSWER in output["gaps"][0]
+    assert [row["kind"] for row in output["candidates"]] == ["awi-comment"]
