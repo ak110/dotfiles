@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import candidate_exclusions, config, config_resolution, payg_launch
-from agent_toolkit._atk.loop import periodic, supervisor_limits, supervisor_payg
+from agent_toolkit._atk.loop import periodic, scheduled_release, supervisor_limits, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_INTERVAL_SECONDS,
@@ -239,6 +239,8 @@ class Audits(FailureStreaks):
                 "前回の監査結果": str(last) if last.is_file() else "なし",
             },
         }
+        if history := scheduled_release.history(self.directory):
+            atomic_write(directory / "releases.txt", "\n".join(history))
         if payg:
             arguments["payg_only_engines"] = payg
         return arguments

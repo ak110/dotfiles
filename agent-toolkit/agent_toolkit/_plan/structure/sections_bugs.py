@@ -18,6 +18,7 @@ from agent_toolkit._common.prevention_kinds import (
     recurrence_kind,
     recurrence_reason,
     starts_with_kind,
+    temporary_only,
 )
 from agent_toolkit._plan.structure.constants import (
     CAUSE_RECORD_OPTIONAL_LABELS,
@@ -148,6 +149,11 @@ def _label_line_errors(unit: _CauseRecordUnit, *, saved_record: bool) -> list[st
             for line in lines
             if line.label == "再発防止" and line.text and starts_with_kind(line.text)
             for kind in kinds_missing_location(line.text)
+        )
+        errors.extend(
+            "一時指示は応急処置に分け、再発防止には別環境で働く成果物と作用を書く"
+            for line in lines
+            if line.label == "再発防止" and temporary_only(line.text)
         )
         errors.extend(_recurrence_line_errors(lines))
     return errors

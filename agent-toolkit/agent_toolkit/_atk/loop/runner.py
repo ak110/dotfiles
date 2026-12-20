@@ -39,6 +39,7 @@ from agent_toolkit._atk.loop import (
     leases,
     orchestrator_identity,
     publication_scope,
+    scheduled_release,
     sessions,
     supervisor_records,
 )
@@ -665,6 +666,7 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         current = generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
+        last_release = -60.0
         last_check = 0.0
         last_generation = time.monotonic()
         last_leases: float | None = None
@@ -681,6 +683,12 @@ class _Loop:
                     if self.supervisor.step(time.time(), current) == "stop":
                         print("スーパーバイザーを止める", flush=True)
                         return 0, None
+                if now - last_release >= 60:
+                    last_release = now
+                    try:
+                        scheduled_release.advance(self.directory, self.ops, self.ops.supervisor_id, time.time())
+                    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                        _report_failure(f"定時便の確認を再試行する: {error}")
                 if now - last_generation >= _GENERATION_SECONDS:
                     last_generation = now
                     if (target := restart_target(_ROOT, current, launched_code=self.launched_code)) is not None:

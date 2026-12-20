@@ -269,7 +269,7 @@ class _StartArguments(TypedDict):
     cwd: str
     whole_contract_path: str
     label: str
-    claude_quota_override: str
+    claude_quota_override: NotRequired[str]
     payg_only_engines: NotRequired[list[str]]
 
 

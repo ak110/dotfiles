@@ -225,7 +225,9 @@ def test_publication_hands_over_lanes_that_are_left_or_unreadable(
 
 
 def _entry(name: str, **metadata: Any) -> entry_index.IndexedEntry:
-    row = types.SimpleNamespace(state=metadata.pop("state", "inbox"), metadata=metadata, path=pathlib.Path(name))
+    row = types.SimpleNamespace(
+        text=metadata.pop("text", ""), state=metadata.pop("state", "inbox"), metadata=metadata, path=pathlib.Path(name)
+    )
     return cast(entry_index.IndexedEntry, row)
 
 
@@ -242,7 +244,7 @@ class _Queue:
         self.reports = 0
         self.atk = atk
         monkeypatch.setattr(snapshot, "scan_entries", lambda _notes: self.entries if self.readable else None)
-        monkeypatch.setattr(snapshot, "scan_queue", lambda *_args: self.queue)
+        monkeypatch.setattr(snapshot, "scan_queue", lambda *_args, **_kwargs: self.queue)
         monkeypatch.setattr(snapshot, "shortfall_lines", lambda *_args, **_kwargs: self.shortfall)
         monkeypatch.setattr(snapshot, "recovery_lines", lambda _directory: self.recovery)
         monkeypatch.setattr(snapshot, "queue_lines", lambda *_args: ["未割当の内訳"])
@@ -284,7 +286,7 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "要対応": lambda queue: queue.status["attention"].append({"kind": "lane_underfilled"}),
     "未確認": lambda queue: queue.status["unconfirmed"].append({"kind": "sessions"}),
     "回答済みUWI": lambda queue: queue.queue["unassigned"]["回答済みUWI"].update(count=1),
-    "期限が来た項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),
+    "期限を迎えた項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),
     "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
     "処理量の不足": lambda queue: queue.shortfall.append("  - 処理量: 3時間で10件"),
     "臨時回復": lambda queue: queue.recovery.append("  - 臨時回復"),
@@ -755,3 +757,45 @@ def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, 
     queue.queue["unassigned"].update({"通常": {"count": 7}, "マージ用": {"count": 4}})
     queue.queue["backlog_regular"] = 6
     assert queue.run(context).queue_counts == {"要対応": 2, "観測期限": 1, "未割当通常": 7, "未割当マージ用": 4, "積み残し": 6}
+
+
+@pytest.mark.parametrize("running,ready", [(True, True), (False, True), (False, False)])
+def test_presence_after_sync(context, queue, monkeypatch, tmp_path, capsys, running, ready):
+    import argparse
+
+    from agent_toolkit._atk.loop import cli, lane_presence, report_history
+
+    rows = [{"lane": "lane-03", "worker_running": running, "remaining_wis": ["ready.md", "observe.md"]}]
+    monkeypatch.setattr(lane_presence, "resources", lambda: (rows, False))
+    queue.entries = [
+        _entry("ready.md"),
+        _entry("observe.md", text="## 反映後の観測の再開記録\n- 再開区分: 反映後の観測だけが残る"),
+    ]
+
+    def scan(*args, actionable, **kwargs):
+        synced = ["status", "--pull", "--json"] in queue.atk.calls
+        if synced == ready:
+            actionable.add("ready.md")
+        actionable.add("observe.md")
+        return queue.queue
+
+    monkeypatch.setattr(snapshot, "scan_queue", scan)
+    result = queue.run(context)
+    monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "print_throughput", lambda *args: None)
+    monkeypatch.setattr(cli, "_session_status", lambda *args: None)
+    monkeypatch.setattr(cli.snapshot, "merge_wait_line", lambda *args: "")
+    cli.print_status(context.notes, local=True)
+    out = capsys.readouterr().out
+    (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
+    monkeypatch.setattr(cli, "_own_session", lambda: "first")
+    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    parser = argparse.ArgumentParser()
+    cli.build_judgment_parser(parser)
+    body = tmp_path / "report.md"
+    body.write_text("## 進行中の変更\n画面", encoding="utf-8")
+    args = parser.parse_args(["report", "--file", str(body), "--checked-at", "2026-01-01T01:02:03+09:00"])
+    assert cli.cmd_judgment(args) == 0
+    for text in [result.text, out, report_history.read(tmp_path)[0]["text"]]:
+        assert ("担当停止" in text) == (ready and not running)
+        assert "observe.md" not in text

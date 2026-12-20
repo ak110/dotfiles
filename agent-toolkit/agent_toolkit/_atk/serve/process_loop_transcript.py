@@ -213,7 +213,9 @@ def register(
         except Exception:  # noqa: BLE001
             # pyfltr: allow-comment 旧版の遠隔ヘルパーや読めない履歴は「未報告」と区別する。
             return json_no_store({"host": host, "state": "unavailable"})
-        return json_no_store({"host": host, "state": "ok" if reports else "none", "reports": reports})
+        return json_no_store(
+            {"host": host, "state": "ok" if reports else "none", "reports": reports, "scheduled": result.get("scheduled", [])}
+        )
 
     @app.get("/api/process-loop/directives")
     async def process_loop_directives() -> quart.Response:

@@ -356,7 +356,5 @@ def test_a_passed_release_cutoff_wakes_the_orchestrator(
 
     assert code == 0 and "スーパーバイザーを止める" in out
     assert len(agents.sent) == 1 and "リリースの便" in agents.sent[0][1] and "締切" in agents.sent[0][1]
-    pointer = (
-        "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」で、この便のリリースを決める。"
-    )
+    pointer = "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」で、自動便は重ねない。"
     assert pointer in agents.sent[0][1]

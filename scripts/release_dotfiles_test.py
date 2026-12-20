@@ -630,3 +630,187 @@ def test_release_assets_cli_exit_code_and_output(release_repo, monkeypatch, caps
     )
     assert release_dotfiles.main(["release-assets", "--head", head]) == 0
     assert json.loads(capsys.readouterr().out)["tags"] == [launcher, "statusline-v0.1.1"]
+
+
+@pytest.mark.parametrize("available", [False, True])
+def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, available):
+    _prepare_origin(repo, tmp_path)
+    monkeypatch.chdir(repo)
+    runs = [_run(repo, "HEAD", "2026-12-04T21:40:00Z")] if available else []
+    monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
+    monkeypatch.setattr(release_dotfiles, "successful_develop_runs", lambda: runs)
+    cutoff = "2026-12-05T07:00:00+09:00"
+    stamp = str(int(datetime.datetime.fromisoformat(cutoff).timestamp()))
+    (tmp_path / "scheduled-releases.json").write_text(json.dumps({stamp: {"attempt": 1, "session": "owner"}}), encoding="utf-8")
+    receipt = tmp_path / f"release-{stamp}-1" / "candidate.json"
+    receipt.parent.mkdir()
+    stale = tmp_path / f"release-{stamp}-0" / "candidate.json"
+    stale.parent.mkdir()
+    assert release_dotfiles.main(["candidate", "--cutoff", cutoff, "--receipt", str(stale)]) == 2
+    assert not stale.exists()
+    code = release_dotfiles.main(["candidate", "--cutoff", cutoff, "--receipt", str(receipt)])
+    evidence = json.loads(receipt.read_text(encoding="utf-8"))
+    assert evidence["cutoff"] == cutoff
+    assert code == evidence["exit"] == (0 if available else 1)
+    if available:
+        assert evidence["candidate"] == _git(repo, "rev-parse", "HEAD")
+        assert evidence["ci_run"] == runs[0]["url"]
+    else:
+        assert evidence["candidate"] is None and evidence["reason"]
+    from unittest.mock import Mock
+
+    from agent_toolkit._atk.loop import scheduled_release, supervisor_audit, supervisor_records
+    from agent_toolkit._atk.serve import process_loop_remote as remote
+
+    row = {"cutoff": cutoff, "slot": "08:00", "attempt": 1, "session": "owner"}
+    if available:
+        candidate = evidence["candidate"]
+        _git(repo, "update-ref", "refs/remotes/origin/master", candidate)
+        published = {"outcome": "released", "candidate": candidate, "head": candidate}
+        assert "公開済み" in (scheduled_release.verdict(repo, cutoff, evidence, published) or "")
+        safe = _git(repo, "rev-parse", "HEAD~1")
+        result = {"outcome": "regression", "candidate": candidate, "cause": candidate, "wi": "issue", "unfixed": "未解消"}
+        assert "既知の退行" in (scheduled_release.verdict(repo, cutoff, evidence, result) or "")
+        result.update(safe_candidate=safe, head=safe, safe_ci_run="https://example.org/safe")
+        receipt.with_name("result.json").write_text(json.dumps(result), encoding="utf-8")
+    ops = Mock()
+    ops.info.return_value = supervisor_records.SessionInfo("completed")
+    scheduled_release._advance_one(tmp_path, repo, ops, "sup", stamp, row, 0)  # noqa: SLF001
+    assert row["done"]
+    (tmp_path / "scheduled-releases.json").write_text(json.dumps({stamp: row}), encoding="utf-8")
+    line = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
+    audit = Mock(directory=tmp_path)
+    supervisor_audit.Audits._audit_arguments(audit)  # noqa: SLF001
+    assert line == (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8")
+    if available:
+        assert _git(repo, "rev-parse", "HEAD~1") in line
+        assert "https://example.org/safe" in line and evidence["candidate"] in line
+    else:
+        assert "候補なし" in line
+
+
+@pytest.mark.parametrize("uncertain", ["unknown", "pending"])
+def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
+    from subprocess import CompletedProcess
+    from unittest.mock import Mock
+
+    from agent_toolkit._agents_server import launch_requests
+    from agent_toolkit._atk.loop import scheduled_release as schedule
+    from agent_toolkit._atk.loop import supervisor_records
+
+    marker = tmp_path / ".claude/skills/release-dotfiles/scheduled.md"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
+    monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
+
+    def listing(rows):
+        return CompletedProcess([], 0, json.dumps({"sessions": rows}), "")
+
+    replies = [CompletedProcess([], 1, "", ""), listing([{"session_id": "busy", "label": "公開", "status": "running"}])]
+    monkeypatch.setattr(schedule.children, "atk", lambda *a, **kw: replies.pop(0) if replies else listing([]))
+    monkeypatch.setattr(schedule.session_registry, "resolve", lambda session: Mock(resume_info=None))
+    ops = Mock()
+    ops.start.side_effect = [
+        supervisor_records.Launch(uncertain),
+        supervisor_records.Launch(uncertain),
+        supervisor_records.Launch("started", "owner"),
+        supervisor_records.Launch("started", "next"),
+    ]
+    ops.info.return_value = supervisor_records.SessionInfo("completed")
+
+    def tick(offset):
+        schedule.advance(tmp_path, ops, "sup", 1797779137 + offset)
+
+    tick(0)
+    tick(61)
+    ops.start.assert_not_called()
+    for offset in (122, 723, 784):
+        tick(offset)
+    first, second, third = ops.start.call_args_list
+    assert first.args[0] == second.args[0] != third.args[0]
+    args = third.args[1]
+    assert "定時便" in launch_requests.builtin_task_prompt(args["subagent_md_path"], args["extra_params"], cwd=args["cwd"])
+    base = tmp_path / third.args[0]
+    (base / "progress.json").write_text(
+        json.dumps({"reason": "CI修正待ち", "step": "工程8", "wait_for": "a" * 40}), encoding="utf-8"
+    )
+    tick(845)
+    monkeypatch.setattr(schedule, "_ancestor", lambda *a: False)
+    tick(906)
+    assert ops.start.call_count == 3 and "CI修正待ち" in schedule.history(tmp_path)[0]
+    monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
+    tick(967)
+    follow = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
+    assert "工程8" in follow and str(base) in follow
+
+
+@pytest.mark.parametrize("outcome", ["released", "regression"])
+@pytest.mark.parametrize("broken", ["{", "{}", '{"outcome":"released","candidate":"abababababababababababababababababababab"}'])
+def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, broken, repo, capsys):
+    from unittest.mock import Mock
+
+    from agent_toolkit._atk.loop import scheduled_release as schedule
+    from agent_toolkit._atk.loop import supervisor_audit, supervisor_records
+    from agent_toolkit._atk.serve import process_loop_remote as remote
+
+    marker = tmp_path / ".claude/skills/release-dotfiles/scheduled.md"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    monkeypatch.setattr(schedule.publication_scope, "repositories", lambda: {"repo": {"path": str(tmp_path)}})
+    monkeypatch.setattr(schedule.publisher, "get_publisher", lambda name: schedule.publisher.here())
+    monkeypatch.setattr(schedule.children, "atk", lambda *a, **kw: subprocess.CompletedProcess([], 0, '{"sessions":[]}', ""))
+    monkeypatch.setattr(schedule, "_ancestor", lambda *a: True)
+    ops = Mock()
+    state = "pending" if outcome == "released" else "unknown"
+    ops.start.side_effect = [
+        supervisor_records.Launch("started", "first"),
+        supervisor_records.Launch(state),
+        supervisor_records.Launch(state),
+        supervisor_records.Launch("started", "second"),
+    ]
+    ops.info.return_value = supervisor_records.SessionInfo("completed")
+    now = 1797779137
+
+    def tick(offset):
+        schedule.advance(tmp_path, ops, "supervisor", now + offset)
+
+    tick(0)
+    base = tmp_path / ops.start.call_args.args[0]
+    cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(now)[0])  # noqa: SLF001
+    receipt = base / "candidate.json"
+    receipt.write_text(
+        json.dumps({"cutoff": cutoff, "candidate": "abababababababababababababababababababab", "ci_run": "ci-link", "exit": 0}),
+        encoding="utf-8",
+    )
+    (base / "progress.json").write_text(json.dumps({"step": "工程8", "reason": "CI修正待ち"}), encoding="utf-8")
+    (base / "result.json").write_text(broken, encoding="utf-8")
+    tick(61)
+    assert "未処理" in schedule.history(tmp_path)[0] and "工程8" in schedule.history(tmp_path)[0]
+    tick(122)
+    stale = tmp_path / ops.start.call_args.args[0]
+    tick(723)
+    tick(784)
+    task = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
+    assert str(receipt) in task and "工程8" in task
+    second = tmp_path / ops.start.call_args.args[0]
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(release_dotfiles, "_require_publisher", lambda repo: None)
+    cmd = ["candidate", "--cutoff", cutoff, "--receipt"]
+    assert release_dotfiles.main([*cmd, str(stale / "candidate.json")]) == 2
+    capsys.readouterr()
+    assert release_dotfiles.main([*cmd, str(second / "candidate.json")]) == 0
+    assert json.loads(capsys.readouterr().out) == json.loads(receipt.read_text(encoding="utf-8"))
+    result = {"outcome": outcome, "candidate": "abababababababababababababababababababab"}
+    if outcome == "released":
+        result["head"] = "published"
+    else:
+        result.update(wi="issue", cause="cause", unfixed="未修正")
+    (second / "result.json").write_text(json.dumps(result), encoding="utf-8")
+    tick(845)
+    tick(906)
+    assert ops.start.call_count == 4 and not (second / "candidate.json").exists()
+    text = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
+    assert "abababababababababababababababababababab" in text and "ci-link" in text and "未処理" not in text
+    supervisor_audit.Audits._audit_arguments(Mock(directory=tmp_path))  # noqa: SLF001
+    assert (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8") == text

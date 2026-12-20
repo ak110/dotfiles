@@ -206,6 +206,7 @@ def scan_queue(
     entries: list[entry_index.IndexedEntry] | None,
     *,
     include_backlog: bool = True,
+    actionable: set[str] | None = None,
 ) -> QueueSummary | None:
     if entries is None:
         return None
@@ -224,6 +225,8 @@ def scan_queue(
     except OSError, ValueError:
         return None
     ready_set = listing_candidates.selection_names(snapshot, readiness)
+    if actionable is not None:
+        actionable.update(ready_set.intersection(readiness.ready))
     merge_counts: Counter[str] = Counter()
     lanes = judgment.lane_wis()
     assigned = {name for names in (lanes or {}).values() for name in names}
