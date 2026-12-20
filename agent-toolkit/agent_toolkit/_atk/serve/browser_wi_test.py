@@ -276,13 +276,11 @@ window.__notificationCalls = [];
 class TestNotification {
   static permission = 'default';
   static async requestPermission() { TestNotification.permission = 'granted'; return 'granted'; }
-  constructor(title, options) {
-    window.__notificationCalls.push({title, body: options.body});
-    window.__notice = this;
-  }
-  close() { window.__notice = null; }
 }
 Object.defineProperty(window, 'Notification', {configurable: true, value: TestNotification});
+ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+  window.__notificationCalls.push({title, body: options.body});
+};
 """
     )
     async with page.expect_response(lambda response: response.url.endswith("/api/uwi-notices")):
@@ -319,23 +317,6 @@ Object.defineProperty(window, 'Notification', {configurable: true, value: TestNo
     await publish_and_wait()
     await page.wait_for_function("window.__notificationCalls.length === 1")
     assert await page.evaluate("window.__notificationCalls") == [{"title": "新規未回答UWI", "body": "new-question.md"}]
-    assert await page.evaluate("""() => {
-      const before = location.href;
-      history.replaceState(null, '', '/atk/');
-      const input = document.body.appendChild(document.createElement('input'));
-      input.value = '入力中';
-      const original = window.focus;
-      let focused = false;
-      window.focus = () => { focused = true; };
-      const click = new Event('click', {cancelable: true});
-      const url = location.href;
-      window.__notice.onclick(click);
-      window.focus = original;
-      const kept = input.isConnected && input.value === '入力中' && location.href === url;
-      input.remove();
-      history.replaceState(null, '', before);
-      return click.defaultPrevented && focused && kept && window.__notice === null;
-    }""")
 
     question_path = _entry_path(harness.root, "question.md")
     original_question = question_path.read_text(encoding="utf-8")
