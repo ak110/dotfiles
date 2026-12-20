@@ -272,6 +272,61 @@ def test_dynamic_properties_keep_acquisition_unresolved_through_prepare(
     assert unresolved["candidate_id"] not in output["mandatory_candidates"]
 
 
+@pytest.mark.parametrize(
+    "script",
+    [
+        r"$env:UV_PROJECT_ENVIRONMENT='C:\work\.venv'; uv run --frozen pytest -k 'role.subagent.md'",
+        r"$out = Get-Content -Raw -LiteralPath 'C:\managed-temp\run 1;2\output.txt'; $out.Length",
+        "$v = npm view example version",
+        r'$lines = Get-Content ".\Makefile" | Select-String -Pattern "test"',
+        "Select-String -Pattern 'test.*' -Path Makefile",
+        "$n = rg -n test Makefile",
+    ],
+)
+def test_powershell_non_definition_operations_are_not_candidates(script: str) -> None:
+    command = rf"C:\Program Files\PowerShell\7\pwsh.exe -Command {script}"
+    assert session_evidence_tool_calls_definitions._definition_read_operations("CommandExecution", {}, command) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("script", "kind"),
+    [
+        ("Get-Content $env:ROLE_PATH", "definition-read-unresolved"),
+        ("$env:T='1'; Get-Content $f", "definition-read-unresolved"),
+        ("$out=Get-Content $f", "definition-read-unresolved"),
+        ('Get-Content -Raw "$dir\\role.subagent.md"', "definition-read-unresolved"),
+        ("Get-Content (Join-Path $dir $file)", "definition-read-unresolved"),
+        (r"$out = Get-Content 'C:\plugin\roles\reader-fit-review.subagent.md'", "definition-body-read"),
+    ],
+)
+def test_powershell_reads_before_launch_are_mandatory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], script: str, kind: str
+) -> None:
+    entries = [
+        support.codex_item(
+            "2026-10-21T00:00:02Z",
+            {
+                "type": "item_completed",
+                "item": {
+                    "id": "read",
+                    "type": "CommandExecution",
+                    "command": ["powershell.exe", "-NoProfile", "-COMMAND", script],
+                    "result": {"exit_code": 0},
+                },
+            },
+        ),
+        support.claude_call(
+            "2026-10-21T00:00:04Z", "launch", "mcp__agents_server__start", {"subagent_md_path": "reader-fit-review"}
+        ),
+    ]
+    output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind=None)
+    reads = [row for row in candidates if row["candidate_kind"] in {"definition-body-read", "definition-read-unresolved"}]
+    assert len(reads) == 1 and reads[0]["candidate_kind"] == kind
+    assert reads[0]["candidate_id"] in output["mandatory_candidates"]
+    expected = ["C:/plugin/roles/reader-fit-review.subagent.md"] if kind == "definition-body-read" else []
+    assert reads[0]["calls"][0]["targets"] == expected
+
+
 def test_unknown_get_content_option_keeps_target_boundary_unresolved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
