@@ -213,9 +213,6 @@ def test_update_keeps_lock_and_explains_when_owner_is_not_gone(
     if cause == "access-denied":
         monkeypatch.setattr(stale_lock, "_process_state", lambda *_args: "unknown")
     if cause == "git-running":
-        # 取得前の確認では操作中でなく、ロック判定の時点で操作中になる。
-        checks = iter([False, True, True, True, True])
-        monkeypatch.setattr(update_dotfiles_git, "_git_operation_in_progress", lambda: next(checks, True))
         monkeypatch.setattr(
             update_dotfiles_git, "_scan_git_processes", lambda: stale_lock.ProcessScan((stale_lock.ProcessInfo(4242, "git"),))
         )

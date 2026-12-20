@@ -4,7 +4,6 @@ import shlex
 import signal
 import subprocess
 import sys
-import time
 from typing import Any
 
 import psutil
@@ -25,7 +24,9 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
         _create_git_pair,
         _dirty_snapshot,
         _git,
+        _PacedTime,
         _prepare_dirty,
+        _push_upstream_change,
         _UnreadableGitProcess,
         _wait_process_ready,
     )
@@ -134,31 +135,6 @@ def _start_lockless_git(tmp_path: pathlib.Path, local: pathlib.Path, *, linger: 
     return process
 
 
-def _push_upstream_change(local: pathlib.Path, seed: pathlib.Path) -> str:
-    (seed / "tracked.txt").write_text("upstream\n", encoding="utf-8")
-    _git(seed, "commit", "-am", "upstream")
-    _git(seed, "push")
-    _git(local, "fetch")
-    return _git(seed, "rev-parse", "HEAD")
-
-
-class _PacedTime:
-    def __init__(self, on_sleep: Any = None) -> None:
-        self.offset = 0.0
-        self.on_sleep = on_sleep
-
-    def monotonic(self) -> float:
-        return time.monotonic() + self.offset
-
-    def sleep(self, seconds: float) -> None:
-        if self.on_sleep is not None:
-            self.on_sleep()
-        self.offset += seconds
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(time, name)
-
-
 def test_update_waits_for_lockless_git_to_exit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -193,13 +169,15 @@ def test_update_skips_when_lockless_git_outlives_wait(
     paced = _PacedTime()
     monkeypatch.setattr(update_dotfiles_git, "time", paced)
     try:
-        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10) == 1
+        # 期限は仮想の1秒とし、待機の走査を数回に抑える。  pyfltr: allow-comment
+        assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=1) == 1
         assert process.poll() is None
     finally:
         _finish_lockless_git(tmp_path, process)
     assert paced.offset >= 1
     stderr = capsys.readouterr().err
     assert "ロックを持たない実行中のgitの終了を待っています" in stderr
+    assert f"PID {process.pid}" in stderr
     assert update_dotfiles_git.skip_message("既存のGit操作が進行中", True, None) in stderr
     assert _git(local, "rev-parse", "HEAD") == head
 
