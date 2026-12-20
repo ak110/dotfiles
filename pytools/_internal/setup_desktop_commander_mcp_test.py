@@ -187,6 +187,7 @@ def test_legacy_definitions_are_replaced_but_files_are_kept_for_common_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     legacy_action: dict[str, object] = {
+        "Owned": True,
         "Enabled": True,
         "Actions": 1,
         "Execute": r"C:\Python313\pythonw.exe",
@@ -393,3 +394,13 @@ def test_stopped_shared_bridge_keeps_mise_until_registration(monkeypatch: pytest
     assert all(setup._managed(name, item) for name, item in host.tasks.items())
     host.tasks[setup.PROXY_TASK]["Execute"] = str(python.parent.parent / "other/pythonw.exe")
     assert not setup._managed(setup.PROXY_TASK, host.tasks[setup.PROXY_TASK])
+
+
+def test_other_user_is_not_managed(monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path) -> None:
+    tasks = _desired()
+    for item in tasks.values():
+        item["Owned"] = False
+    host = _Host(monkeypatch, tasks)
+    assert setup.run().failure
+    assert not setup._ensure_absent()
+    assert not host.operations

@@ -46,7 +46,12 @@ def marker_path(name: str) -> pathlib.Path:
 def run() -> post_apply_outcome.PostApplyOutcome:
     try:
         if not host_roles.has_role(host_roles.DESKTOP_COMMANDER_MCP):
-            removed = _ensure_absent()
+            if desktop_commander_runtime.runtime_root().is_dir():
+                with desktop_commander_runtime.update_lock():
+                    removed = _ensure_absent()
+                    desktop_commander_runtime.collect(None)
+            else:
+                removed = _ensure_absent()
             return post_apply_outcome.PostApplyOutcome(changed=removed)
         launch = _prerequisites()
         if isinstance(launch, str):
@@ -162,6 +167,7 @@ def _desired_tasks(
 def _definition(pythonw: pathlib.Path, arguments: list[str]) -> dict[str, object]:
     """タスクの定義のうち、本工程が決めて比べる値。`_read_tasks`が同じ形で読む。  pyfltr: allow-comment"""
     return {
+        "Owned": True,
         "Enabled": True,
         "Execute": str(pythonw),
         "Arguments": subprocess.list2cmdline(arguments),
@@ -234,7 +240,8 @@ def _private_python(execute: str) -> bool:
 def _managed(name: str, item: dict[str, object]) -> bool:
     role = "bridge" if name == BRIDGE_TASK else "proxy"
     return (
-        item.get("Actions") == 1
+        item.get("Owned") is True
+        and item.get("Actions") == 1
         and (
             pathlib.PureWindowsPath(str(item.get("Execute"))).match("pytools/Scripts/pythonw.exe")
             or _private_python(str(item.get("Execute")))
@@ -246,7 +253,8 @@ def _managed(name: str, item: dict[str, object]) -> bool:
 def _legacy(name: str, item: dict[str, object]) -> bool:
     script = "run_bridge.pyw" if name == BRIDGE_TASK else "run_proxy.pyw"
     return (
-        item.get("Actions") == 1
+        item.get("Owned") is True
+        and item.get("Actions") == 1
         and pathlib.PureWindowsPath(str(item.get("Execute"))).name.lower() == "pythonw.exe"
         and pathlib.PureWindowsPath(str(item.get("Arguments")).strip('"')).match(f"services/mcp-auth-proxy/{script}")
     )
@@ -259,6 +267,7 @@ def _stop(name: str) -> None:
 def _read_tasks() -> dict[str, dict[str, object]]:
     names = ", ".join(f"'{name}'" for name in TASK_NAMES)
     script = f"""
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $tasks = @{{}}
 Get-ScheduledTask -ErrorAction Stop | Where-Object {{ $_.TaskPath -eq '\\' }} | ForEach-Object {{
     $tasks[$_.TaskName] = $_
@@ -269,6 +278,7 @@ $items = @(foreach ($name in @({names})) {{
     $action = @($task.Actions)[0]
     [pscustomobject]@{{
         Name = $name
+        Owned = $task.Principal.UserId -in @($identity.Name, $identity.User.Value, $env:USERNAME)
         Enabled = [bool]$task.Settings.Enabled
         Execute = [string]$action.Execute
         Arguments = [string]$action.Arguments

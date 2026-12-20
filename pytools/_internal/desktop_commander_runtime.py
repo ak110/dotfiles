@@ -4,12 +4,13 @@ import hashlib
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import filelock
 import psutil
-from agent_toolkit._common import private_directory
+from agent_toolkit._common import private_directory, process_tree
 
 from pytools.desktop_commander_mcp import _launch
 
@@ -45,6 +46,18 @@ def _copy_python(base: Path, target: Path, source: Path) -> None:
     shutil.copytree(source, package / source.name, ignore=shutil.ignore_patterns("__pycache__", "*_test.py"))
 
 
+def _verify(directory: Path, paths: tuple[Path, ...]) -> None:
+    commands = [
+        [directory / "pythonw.exe", "-I", "-c", "from pytools.desktop_commander_mcp import _launch, server"],
+        *[[directory / "node.exe", "--check", directory / path] for path in paths],
+    ]
+    for command in commands:
+        try:
+            process_tree.run_with_timeout(command, cwd=directory, check=True, timeout=30, capture_output=True)
+        except subprocess.SubprocessError as error:
+            raise OSError(f"MCPの起動環境を確認できない: {error}") from error
+
+
 def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Path, Path]:
     base = Path(sys.base_prefix)
     source = Path(_launch.__file__).parent
@@ -69,7 +82,10 @@ def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Pat
             for required in ("pythonw.exe", "Lib/os.py", *paths):
                 if not (stage / required).is_file():
                     raise OSError(f"MCPの起動に必要なファイルがない: {required}")
+            _verify(stage, paths)
             stage.rename(destination)
+    else:
+        _verify(destination, paths)
     return destination / "pythonw.exe", destination / "node.exe", destination / paths[0], destination / paths[1]
 
 
@@ -92,9 +108,9 @@ def uses_shared_tools() -> bool:
     return False
 
 
-def collect(pythonw: Path) -> None:
+def collect(pythonw: Path | None) -> None:
     root = runtime_root()
-    live = {pythonw.parent}
+    live = {pythonw.parent} if pythonw else set()
     for proc in psutil.process_iter(["exe"]):
         if proc.info["exe"]:
             live.add(Path(proc.info["exe"]).parent)

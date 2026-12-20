@@ -37,7 +37,7 @@ function New-FakeTask([string]$Name, [int[]]$Engines, [bool]$Enabled) {
         Name = $Name
         Engines = $Engines
         Enabled = $Enabled
-        Definition = [pscustomobject]@{ Actions = @($action) }
+        Definition = [pscustomobject]@{ Actions = @($action); Principal = [pscustomobject]@{ UserId = $env:USERNAME } }
     }
     $task | Add-Member ScriptMethod GetInstances {
         param($flags)

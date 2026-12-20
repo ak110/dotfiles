@@ -20,6 +20,7 @@ def test_prepare_retains_running_version_until_exit(tmp_path: pathlib.Path, monk
     for entry in (gateway, commander):
         entry.parent.mkdir(parents=True)
         entry.write_text("old", encoding="utf-8")
+    monkeypatch.setattr(runtime, "_verify", lambda *_: None)
     first = runtime.prepare(node, gateway, commander)
     assert runtime.prepare(node, gateway, commander) == first
     assert all(path.is_file() for path in first)
@@ -32,6 +33,17 @@ def test_prepare_retains_running_version_until_exit(tmp_path: pathlib.Path, monk
     runtime.collect(second[0])
     assert first[2].read_text(encoding="utf-8") == "old"
     assert second[2].read_text(encoding="utf-8") == "new"
+    with monkeypatch.context() as guard:
+
+        def reject(*_args: object) -> None:
+            raise OSError("broken")
+
+        guard.setattr(runtime, "_verify", reject)
+        with pytest.raises(OSError, match="broken"):
+            runtime.prepare(node, new, commander)
+        with pytest.raises(OSError, match="broken"):
+            runtime.prepare(node, new, new)
+        assert all(path.is_file() for path in first)
     processes.clear()
     runtime.collect(second[0])
     assert not first[0].parent.exists()
@@ -39,3 +51,11 @@ def test_prepare_retains_running_version_until_exit(tmp_path: pathlib.Path, monk
     with pytest.raises(OSError):
         runtime.prepare(tmp_path / "missing.exe", new, commander)
     assert all(path.is_file() for path in second)
+    runtime.collect(None)
+    assert not second[0].parent.exists()
+
+
+def test_verify_rejects_non_executable_python(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "pythonw.exe").touch()
+    with pytest.raises(OSError):
+        runtime._verify(tmp_path, ())
