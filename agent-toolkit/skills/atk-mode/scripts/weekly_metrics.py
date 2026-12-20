@@ -20,7 +20,7 @@ DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホスト�
 
 期間は時差付きの開始以上・終了未満。会話はClaude Codeのuser・待機中の人の入力とCodexのresponse_itemの
 入力日時で数える。自動挿入、非対話起動、引数なしの操作、再開時の転載を除く。
-どちらかの期間に会話記録がないホストは両期間から外す。仕事の環境は含めない。
+どちらかの期間にセッション記録がないホストは両期間から外す。仕事の環境は含めない。
 会話に全状態のUWIのユーザー投稿を投稿日時で足し、全リポジトリの採用AWI数で割る。
 前週より前のGit記録ですでに採用済みのWIは採用日時がなくても除ける。
 採用はadopted_at、なければ処理結果の処理日時。ユーザー起点（source未設定、human、
@@ -123,9 +123,9 @@ def conversations(bounds: Bounds) -> dict[str, Any]:
                                 inputs.add(key)
                                 counts[index][product] += 1
     except (OSError, ValueError, TypeError) as error:
-        return {"error": f"{product}の会話記録を読めない: {type(error).__name__}"}
+        return {"error": f"{product}のセッション記録を読めない: {type(error).__name__}"}
     if len(seen) != 2:
-        return {"error": "・".join(name for i, name in enumerate(_WEEKS) if i not in seen) + "の会話記録なし"}
+        return {"error": "・".join(name for i, name in enumerate(_WEEKS) if i not in seen) + "のセッション記録なし"}
     return {"counts": counts}
 
 
@@ -219,12 +219,16 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for name in ("previous", "start", "end"):
-        parser.add_argument(f"--{name}", required=True, type=filters.parse_closed_timestamp)
+    for name, boundary in (("previous", "前週の開始"), ("start", "対象週の開始"), ("end", "対象週の終了")):
+        parser.add_argument(
+            f"--{name}", required=True, type=filters.parse_closed_timestamp, help=f"{boundary}（時差付きISO 8601）"
+        )
     parser.add_argument("--host", default=socket.gethostname(), help="この私用ホストの識別名")
     parser.add_argument("--sessions-only", action="store_true", help="合算用の会話件数だけをJSONで出す")
     parser.add_argument("--remote", action="append", default=[], metavar="JSON", help="他ホストの会話集計。複数指定可")
-    parser.add_argument("--exclude", nargs=2, action="append", default=[], metavar=("HOST", "理由"))
+    parser.add_argument(
+        "--exclude", nargs=2, action="append", default=[], metavar=("HOST", "理由"), help="除外するホストと理由"
+    )
     args = parser.parse_args()
     bounds = (args.previous, args.start, args.end)
     if not bounds[0] < bounds[1] < bounds[2]:
