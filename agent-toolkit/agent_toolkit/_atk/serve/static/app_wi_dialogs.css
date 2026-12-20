@@ -314,12 +314,21 @@
 :is(#screen-wi, .wi-reference-layer) .operation-notice[data-error="true"] :focus-visible {
   outline-color: var(--color-on-danger);
 }
-:is(#screen-wi, .wi-reference-layer) .operation-notice-message {
+:is(#screen-wi, .wi-reference-layer) .operation-notice-message,
+#screen-wi .dialog-message > span {
   max-height: 30svh;
   overflow-y: auto;
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
+}
+#screen-wi .dialog-message:not([hidden]) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+:is(#screen-wi, .wi-reference-layer) .operation-notice-close::before {
+  content: "×";
 }
 :is(#screen-wi, .wi-reference-layer) .operation-notice-close {
   display: inline-grid;
@@ -394,6 +403,10 @@
   :is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-message {
     position: static;
     overflow-wrap: anywhere;
+  }
+  #screen-wi .detail-dialog .dialog-message > span {
+    max-height: none;
+    overflow-y: visible;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -2,14 +2,14 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/commit-changes/references/git-identifier.md：読み手ごとの識別子：2026年9月14日
+## agent-toolkit/skills/commit-changes/SKILL.md：読み手ごとの識別子：2026年9月14日
 
 2026年9月14日、Git 2.43.0で実際に動かして確かめた。
 公式`git-rev-parse`文書は`--short=<length>`を、少なくとも指定長を持つ一意な接頭辞と定める。
 `core.abbrev`を設定していない対象HEADでは`git rev-parse --short HEAD`が9文字、`git rev-parse --short=7 HEAD`が7文字を返した。
 再検証は`git config --get core.abbrev`の設定有無を記録し、同じHEADに対する`git rev-parse --short HEAD`と`git rev-parse --short=7 HEAD`の文字数を比較し、後者が7文字以上で一意に解決できることを確認する。
 
-## agent-toolkit/skills/commit-changes/references/git-identifier.md：読み手ごとの識別子：2026年9月20日
+## agent-toolkit/skills/commit-changes/SKILL.md：読み手ごとの識別子：2026年9月20日
 
 2026年9月20日、Git 2.43.0で`git rev-parse --short=7 HEAD HEAD~1`が標準エラーへ`fatal: Needed a single revision`を書いて終了コード128となることを確認した。
 PowerShell 7.6.0では、未引用の`git rev-parse --verify HEAD^{commit}`が同じエラーと終了コード128を返し、単一引用符で囲んだ`git rev-parse --verify 'HEAD^{commit}'`が完全OIDと終了コード0を返した。

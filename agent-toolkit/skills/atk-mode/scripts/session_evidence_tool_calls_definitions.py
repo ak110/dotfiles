@@ -8,6 +8,7 @@ from typing import Any, Literal, NamedTuple
 
 import session_evidence_enumeration
 import session_evidence_execution
+import session_evidence_powershell
 import session_evidence_static
 from agent_toolkit._common import codex_execution_inputs, shell_segments, shell_tokens, task_documents
 from session_evidence_extract import _CollectedRecord, _role_document
@@ -34,6 +35,14 @@ def _definition_read_operations(
     ):
         return [], []
     command = inputs.get("command", inputs.get("cmd", inputs.get("CommandLine", text)))
+    if name in {"CommandExecution", "shell", "exec_command"}:
+        if isinstance(command, list) and all(isinstance(arg, str) for arg in command):
+            invocation = " ".join(command)
+        else:
+            invocation = command
+        if isinstance(invocation, str) and (prefix := session_evidence_powershell.COMMAND.match(invocation)):
+            original = {"operation": 1, "input": invocation, "command": invocation}
+            return session_evidence_powershell.definition_reads(invocation[prefix.end() :], original)
     if not isinstance(command, str):
         return [], [{"input": inputs, "reason": "実行入力が文字列として記録されていない"}]
     reads: list[dict[str, Any]] = []

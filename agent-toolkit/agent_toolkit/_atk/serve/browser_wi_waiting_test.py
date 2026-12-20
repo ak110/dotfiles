@@ -84,6 +84,43 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await expect(page.locator(f'.entry-select[data-key="{normal_report.name}"]')).to_have_count(0)
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_dismiss_answer_notice_keeps_next_input(browser_harness: _BrowserHarness, width: int) -> None:
+    harness = browser_harness
+    wi_entry_files.entry_path(harness.root, "question.md").unlink()
+    questions = [_question(harness.root, f"20200101-000000-{i:03d}.md") for i in range(3)]
+    page = harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": width, "height": 844})
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await expect(page.locator(".entry-select")).to_have_count(3)
+    await page.locator(".entry-select").first.click()
+    detail = page.locator("#detail-dialog")
+    field = detail.locator("#answer-input")
+    notice = detail.locator("#detail-status")
+    close = notice.get_by_role("button", name="操作通知を閉じる")
+    answers = ["はい", "いいえ", "書きかけ"]
+    await field.fill(answers[0])
+    for index, saved in enumerate(questions[:-1], start=1):
+        await detail.get_by_role("button", name="保存して次へ", exact=True).click()
+        await expect(notice).to_contain_text(saved.name)
+        await expect(close).to_be_visible()
+        draft = answers[index]
+        await field.fill(draft)
+        if index == 1:
+            await close.click()
+        else:
+            await close.press("Enter")
+        await expect(notice).to_be_hidden()
+        await expect(detail.locator("#detail-dialog-body")).to_be_focused()
+        await expect(detail.locator("#detail-filename")).to_have_text(questions[index].name)
+        await expect(field).to_have_value(draft)
+        assert saved.read_text(encoding="utf-8").endswith(f"{answers[index - 1]}\n")
+        assert harness.operations.answer_calls == index
+
+
 @pytest.mark.parametrize("named", [True, False])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_view_has_no_repository_select_and_shows_short_names(
