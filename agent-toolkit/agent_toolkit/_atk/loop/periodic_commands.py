@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._atk import config_repositories, config_settings, status_resources
-from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, report_history, snapshot, state_file
+from agent_toolkit._atk.loop import boot_state, children, dotfiles_update, merge_wait, report_history, snapshot, state_file
 from agent_toolkit._atk.loop.supervisor_records import CommandResult
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
@@ -39,7 +39,7 @@ _PUBLICATION_ISSUES = frozenset({"integrated_not_published", "publication_pendin
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 FOLLOWUP_RECORDS = "process-loop/followup-records"
 """追従一覧の確認記録を、process-loopの動く場所の間で共有するprivate-notesの置き場所。  pyfltr: allow-comment"""
-_LEDGER_SKILLS = ("apply-followup-ledger", "followup-ledger-testing", "followup-ledger-reviews")
+_LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
 _WI_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
 _PROJECT_ROW = re.compile(r"^\| `(~/[^`]+)` \|", re.MULTILINE)
@@ -278,6 +278,8 @@ def _queue(context: Context) -> CommandResult:
             counts["観測時刻"] = int(context.now)
         shown = "未確認" if actual is None else f"{actual}件"
         report.outputs.append(f"3時間の非マージ採用 {shown}。積み残しが不明のため達否保留。")
+        state = state_file.read(context.directory)
+        report.outputs.append(merge_wait.previous_line(None if state is None else state.get("merge_wait"), context.now))
         if directives := snapshot.recovery_lines(context.directory):
             report.reasons.append("臨時回復の判断か未取得がある")
             report.outputs += directives
@@ -414,8 +416,7 @@ def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
         "## 反映内容と反映先\n\n"
         "`~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`に従い、次の項目の適用の要否を判定し、"
         f"当てはまる項目を適用して検証する。反映先は`{repo}`とする。\n\n{listed}\n\n"
-        "一覧は`~/.claude/skills/`の`apply-followup-ledger/references/`・`followup-ledger-testing/references/`・"
-        "`followup-ledger-reviews/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
+        "一覧は`~/.claude/skills/apply-followup-ledger/references/`にある`followup-ledger-`で始まるファイルである。\n\n"
         "## 調査結果と判断根拠\n\n場所の間で共有する確認記録に、上の項目の判定がないか、再確認の時期が来ている。\n\n"
         "## 完成条件\n\n上の全項目の判定が同手順の確認記録に保存され、適用した項目の検証が成功している。\n"
     )

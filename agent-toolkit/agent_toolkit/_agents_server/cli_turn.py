@@ -9,10 +9,11 @@ import pathlib
 import typing
 import uuid
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     engine_availability,
+    engine_types,
     gemini,
     launch_requests,
     result_contract,
@@ -242,13 +243,13 @@ class CliTurnManager:
             result_contract_recovery_consumed=result_contract_recovery_consumed,
         )
 
-    async def send_message(self, session: SessionState, prompt: str) -> dict[str, Any]:
+    async def send_message(self, session: SessionState, prompt: str) -> engine_types.CliReply:
         return await self._reply(session, prompt, repair_result_contract=False)
 
-    async def recover_result_contract(self, session: SessionState, prompt: str) -> dict[str, Any]:
+    async def recover_result_contract(self, session: SessionState, prompt: str) -> engine_types.CliReply:
         return await self._reply(session, prompt, repair_result_contract=True)
 
-    async def _reply(self, session: SessionState, prompt: str, *, repair_result_contract: bool) -> dict[str, Any]:
+    async def _reply(self, session: SessionState, prompt: str, *, repair_result_contract: bool) -> engine_types.CliReply:
         validate_prompt(prompt)
         async with session.turn_control_lock:
             if repair_result_contract:
@@ -663,8 +664,10 @@ def decode_event(line: bytes) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def finalize_turn(session: SessionState, result: dict[str, Any]) -> None:
-    if session.effort_resume_turn != session.turn_seq and result_contract.hold_invalid_result(session, result):
+def finalize_turn(session: SessionState, result: engine_types.TurnResult) -> None:
+    if session.effort_resume_turn != session.turn_seq and result_contract.hold_invalid_result(
+        session, cast(dict[str, Any], result)
+    ):
         return
     session.clear_hold()
     session.status = result["status"]

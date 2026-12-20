@@ -64,5 +64,5 @@ def plan_commands(content: str, *, current_content: str | None = None) -> list[t
             return commands_from_cell(cells[0])
     raise ActionableError(
         "計画の変更範囲の検証行を一意に取得できません",
-        next_action="計画の## 検証へ変更範囲の検証行を1つ置き、plan-check後に同じ引数で再実行する",
+        next_action="計画の## 検証へ変更範囲の検証行を1つ置き、同じ引数で再実行する",
     )

@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import service_coordinator, service_transport, service_turns
+from agent_toolkit._agents_server import service_coordinator, service_transport, service_turns, service_types
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
@@ -26,7 +26,7 @@ from agent_toolkit._common import agents_generation_index
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
-_OLD = {"generation": "G1", "epoch": 1, "process": "1:old"}
+_OLD: service_types.TurnTarget = {"generation": "G1", "epoch": 1, "process": "1:old"}
 _NEW = {"generation": "G2", "epoch": 2, "process": "2:new"}
 _TOKEN = "update"
 _SETTLE_ROUNDS = 60
@@ -266,7 +266,7 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     if _MUTANT == "freeze-without-waiting":
         interleaving_mutants.require(
-            service_turns.TurnGate("probe", dict(_OLD)), ("_condition", "_freezes", "_preparing"), _MUTANT
+            service_turns.TurnGate("probe", _OLD.copy()), ("_condition", "_freezes", "_preparing"), _MUTANT
         )
 
         def without_waiting(_real: Any) -> Any:

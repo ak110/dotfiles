@@ -22,7 +22,7 @@ import shlex
 import signal
 import threading
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common import storage_locations
@@ -427,16 +427,31 @@ class InstanceReference:
     turn_seq: int
 
 
-def diagnostics_reference(reference: InstanceReference, *, state_root: pathlib.Path | None = None) -> dict[str, Any]:
-    result: dict[str, Any] = {"server_instance": reference.server_instance, "turn_seq": reference.turn_seq}
+class _DiagnosticEvaluation(TypedDict):
+    path: str | None
+    status: Literal["not_collected", "missing", "unreadable", "collected", "incomplete"]
+    next_action: str
+
+
+class DiagnosticReference(_DiagnosticEvaluation):
+    server_instance: str | None
+    turn_seq: int
+
+
+def diagnostics_reference(reference: InstanceReference, *, state_root: pathlib.Path | None = None) -> DiagnosticReference:
     if reference.server_instance is None:
         return {
-            **result,
+            "server_instance": reference.server_instance,
+            "turn_seq": reference.turn_seq,
             "status": "not_collected",
             "path": None,
             "next_action": "この中断は終了診断の記録を始める前の記録であり、終了の経過は共通ログ`agents-server.log`だけが持つ",
         }
-    return _evaluated_reference(result, instance_path(reference.server_instance, state_root))
+    return {
+        "server_instance": reference.server_instance,
+        "turn_seq": reference.turn_seq,
+        **_evaluated_reference(instance_path(reference.server_instance, state_root)),
+    }
 
 
 def refresh_diagnostics_reference(value: Mapping[str, Any]) -> dict[str, Any]:
@@ -444,22 +459,21 @@ def refresh_diagnostics_reference(value: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(path, str) or not pathlib.Path(path).is_absolute():
         return dict(value)
     base = {key: value[key] for key in ("server_instance", "turn_seq") if key in value}
-    return _evaluated_reference(base, pathlib.Path(path))
+    return {**base, **_evaluated_reference(pathlib.Path(path))}
 
 
-def _evaluated_reference(result: dict[str, Any], path: pathlib.Path) -> dict[str, Any]:
-    result = {**result, "path": str(path)}
+def _evaluated_reference(path: pathlib.Path) -> _DiagnosticEvaluation:
     try:
         lines = split_lines(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {
-            **result,
+            "path": str(path),
             "status": "missing",
             "next_action": "診断ファイルが削除されている。終了の経過は共通ログ`agents-server.log`の同じ時刻の記録で確かめる",
         }
     except (OSError, UnicodeError) as exc:
         return {
-            **result,
+            "path": str(path),
             "status": "unreadable",
             "next_action": f"表示したpathと読取エラー（{exc}）を添えてagents_serverの開発担当へ調査を依頼する",
         }
@@ -471,9 +485,9 @@ def _evaluated_reference(result: dict[str, Any], path: pathlib.Path) -> dict[str
                 events.add(value["event"])
     read_action = f"`sed -n '1,200p' -- {shlex.quote(str(path))}`のように行範囲を分けて終了診断を読む"
     if events & TERMINATION_EVENTS:
-        return {**result, "status": "collected", "next_action": read_action}
+        return {"path": str(path), "status": "collected", "next_action": read_action}
     return {
-        **result,
+        "path": str(path),
         "status": "incomplete",
         "next_action": read_action
         + "。終了を示す記録が無く、サーバーと起動ランチャーが記録できずに終了したため原因を判断できない",

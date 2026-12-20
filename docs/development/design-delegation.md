@@ -21,7 +21,7 @@
 文書の更新だけでメモリーのコードも更新されたと扱う案と、自動再ロードで稼働中の所有状態を切り替える案は採らない。
 
 目的は同じ担当へ同じタスクの未完了作業、指摘への対応または再レビューを返す場合に、会話履歴と検収前提を保持したまま作業を続けられるようにすることである。
-構造の理由は、`agent-toolkit:delegate/SKILL.md`「継続と新規起動」だけが継続可否を定めるものとし、起動時に確定した実効`engine`・`model`・`effort`をサーバーが保持し続けるためである。
+構造の理由は、`agent-toolkit:delegate/references/continuation.md`「継続と新規起動」だけが継続可否を定めるものとし、起動時に確定した実効`engine`・`model`・`effort`をサーバーが保持し続けるためである。
 継続手段は実際の起動routeと保持識別子で決める。
 `agents_server`で起動したthreadは実行ホストとengineによらず`send_message(session_id, ...)`を使い、Claude CodeのAgentツールで起動したthreadだけは`SendMessage`を使う。
 判断理由は同じthreadが保持する実行条件と工程の現在値を一致させることで、観測可能な条件を継続可否の根拠にできる点にある。

@@ -68,7 +68,7 @@ class TestBashOptionAfterTerminator:
             "git log --oneline -- path",
             "git diff --stat -- a.py b.py",
             "uv run --frozen pytest -- -x",
-            "atk run-script plan-check -- --reject-migration-warnings /tmp/plan.md",
+            "atk run-script plan-create -- --name example /tmp/plan.md",
             "echo 'rg -- x --glob y'",
             "cat - -- file",
             "rg -n -- pattern - ",

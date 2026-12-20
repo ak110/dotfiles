@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 _THRESHOLD_SECONDS = 30 * 60
 
@@ -23,6 +23,7 @@ class Observation(TypedDict):
 class History(TypedDict):
     at: float
     entries: dict[str, Item]
+    stale: NotRequired[bool]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -32,10 +33,13 @@ class Summary:
     seconds: int | None = None
 
 
-def advance(previous: History | None, observation: Observation, *, max_gap: float) -> History:
-    """連続して同じ待ちを観測した期間だけ、初回と通知の記録を保つ。  pyfltr: allow-comment"""
+def advance(previous: History | None, observation: Observation) -> History:
+    """同じWIが同じブランチで未割当のまま残る間、初回と通知の記録を保つ。  pyfltr: allow-comment
+
+    観測の間隔では打ち切らない。照会の失敗や停止のたびに経過が0へ戻ると、長い待ちを短く表示する。
+    """
     now = observation["at"]
-    prior = previous["entries"] if previous is not None and 0 <= now - previous["at"] <= max_gap else {}
+    prior = previous["entries"] if previous is not None and previous["at"] <= now else {}
     entries: dict[str, Item] = {}
     for name, branch in observation["entries"].items():
         older = prior.get(name)
@@ -47,14 +51,19 @@ def advance(previous: History | None, observation: Observation, *, max_gap: floa
     return {"at": now, "entries": entries}
 
 
-def summarize(entries: Mapping[str, str] | None, history: History | None, now: float, *, max_gap: float) -> Summary | None:
+def failed(previous: History | None) -> History | None:
+    """照会に失敗した回の記録。待ちの起点は残し、次に成功するまで前倒しの再確認を止める。  pyfltr: allow-comment"""
+    return None if previous is None else {**previous, "stale": True}
+
+
+def summarize(entries: Mapping[str, str] | None, history: History | None, now: float) -> Summary | None:
     if entries is None:
         return None
     if not entries:
         return Summary(0)
     tracked = (
         {name: row["since"] for name, row in history["entries"].items() if entries.get(name) == row["branch"]}
-        if history is not None and 0 <= now - history["at"] <= max_gap
+        if history is not None and history["at"] <= now
         else {}
     )
     if not tracked:
@@ -74,9 +83,16 @@ def line(summary: Summary | None) -> str:
     return f"{text}、最古 {summary.oldest}、経過 {elapsed}"
 
 
-def overdue(history: History | None, now: float, *, max_gap: float) -> str | None:
-    """観測の続く最古の待ちが30分を超え、今回の待ちの通知がまだなら名前を返す。  pyfltr: allow-comment"""
-    if history is None or not (0 <= now - history["at"] <= max_gap) or not (entries := history["entries"]):
+def previous_line(history: History | None, now: float) -> str:
+    """今回の照会ができない時に示す、前回の観測による行。  pyfltr: allow-comment"""
+    entries = None if history is None else {name: row["branch"] for name, row in history["entries"].items()}
+    text = line(summarize(entries, history, now))
+    return text if entries is None else f"{text}。今回は照会できず、前回の観測による"
+
+
+def overdue(history: History | None, now: float) -> str | None:
+    """最古の待ちが30分を超え、今回の待ちの通知がまだなら名前を返す。  pyfltr: allow-comment"""
+    if history is None or history.get("stale") or now < history["at"] or not (entries := history["entries"]):
         return None
     name = min(entries, key=lambda key: (entries[key]["since"], key))
     row = entries[name]
@@ -86,7 +102,7 @@ def overdue(history: History | None, now: float, *, max_gap: float) -> str | Non
 def notice(history: History) -> str | None:
     """30分を超えた最古の待ちについて、新しい通知を一度だけ作る。  pyfltr: allow-comment"""
     now = history["at"]
-    name = overdue(history, now, max_gap=0)
+    name = overdue(history, now)
     if name is None:
         return None
     entries = history["entries"]

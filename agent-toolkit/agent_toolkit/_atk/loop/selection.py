@@ -11,6 +11,7 @@ import datetime
 import hashlib
 import json
 import pathlib
+import re
 import time
 from collections.abc import Collection, Mapping
 
@@ -28,6 +29,7 @@ from agent_toolkit._common.rejection import Check
 
 NAME = "selection.json"
 PENDING_MARKS = "selection-when-idle-*.pending.json"
+_PREREQUISITES = re.compile("（[^（）]*）")
 TEXT_LIMIT = 60
 OLDEST_LIMIT = 10
 """判断が記録のとおりの行のうち、既定の表に表題付きで出す、古い方からの件数。  pyfltr: allow-comment
@@ -35,8 +37,13 @@ OLDEST_LIMIT = 10
 表は会話に残り、後の応答のたびに読み直される。表題を省いた残りも、判断とファイル名は全件を出す。
 省いた件数だけを示すと、着手できるWIや条件が満たされたWIを見落とすためである。
 """
-WAITING = "先行WI待ち"
-LEGEND = "印: 〔新〕判断の記録がない、〔変〕判断の後に本文が変わった、〔済〕判断の後に本文は変わっていない"
+TOGETHER = "一括着手可"
+"""先行も未着手で、先行と1組で割り当てればすぐ始められるWIの区別。画面の一覧と同じ言葉にする。  pyfltr: allow-comment"""
+WAITING = "先行の処理待ち"
+LEGEND = (
+    "印: 〔新〕判断の記録がない、〔変〕判断の後に本文か区別（一括着手可、先行の処理待ちなど）が変わった、"
+    "〔済〕判断の後に本文も区別も変わっていない"
+)
 
 
 class InvalidInput(ValueError):
@@ -52,6 +59,8 @@ class Judged:
     text: str
     at: float
     digest: str
+    labels: str | None = None
+    """判断した時の区別。区別を控える前の記録では`None`になる。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -61,7 +70,7 @@ class Record:
     seen: dict[str, str] = dataclasses.field(default_factory=dict)
     """最後に出した表の時点の、候補の本文のダイジェスト。  pyfltr: allow-comment"""
     shown: dict[str, str] = dataclasses.field(default_factory=dict)
-    """最後に出した表の、未割当の候補の区別（先行WI待ちなど）。  pyfltr: allow-comment"""
+    """最後に出した表の、未割当の候補の区別（一括着手可など）。  pyfltr: allow-comment"""
     judged: dict[str, Judged] = dataclasses.field(default_factory=dict)
     revisions: dict[str, str] = dataclasses.field(default_factory=dict)
 
@@ -75,7 +84,7 @@ def read(directory: pathlib.Path) -> Record:
             {str(name): str(digest) for name, digest in value["seen"].items()},
             {str(name): str(labels) for name, labels in value["shown"].items()},
             {
-                str(name): Judged(str(row["text"]), float(row["at"]), str(row["digest"]))
+                str(name): Judged(str(row["text"]), float(row["at"]), str(row["digest"]), row.get("labels"))
                 for name, row in value["judged"].items()
             },
             {str(name): str(digest) for name, digest in value.get("revisions", {}).items()},
@@ -202,7 +211,7 @@ def judge(
     now = time.time()
     judged = {name: row for name, row in record.judged.items() if name not in values}
     removed = sum(not text and name in record.judged for name, text in values.items())
-    judged.update({name: Judged(text, now, record.seen[name]) for name, text in values.items() if text})
+    judged.update({name: Judged(text, now, record.seen[name], record.shown[name]) for name, text in values.items() if text})
     requested = {name: record.revisions.get(name, "") for name, text in values.items() if text.startswith("後回し")}
     reasons: dict[str, str] = {}
     prepared: list[pathlib.Path] = []
@@ -237,7 +246,7 @@ class _Row:
 
     @property
     def settled(self) -> bool:
-        return self.mark == "済" and (not self.labels or self.labels.startswith(WAITING))
+        return self.mark == "済" and (not self.labels or self.labels.startswith((TOGETHER, WAITING)))
 
 
 def _days(name: str, now: datetime.datetime) -> str:
@@ -251,6 +260,7 @@ def _days(name: str, now: datetime.datetime) -> str:
 def _row(
     entry: tuple[pathlib.Path, str, str, str, str | None],
     prerequisites: tuple[str, ...] | None,
+    together: bool,
     judged: Judged | None,
     now: datetime.datetime,
 ) -> _Row:
@@ -264,9 +274,16 @@ def _row(
     if state == "processing":
         labels.append("再開")
     if prerequisites is not None:
-        labels.append(f"{WAITING}（{'・'.join(prerequisites)}）")
-    mark = "新" if judged is None else "済" if judged.digest == _digest(text) else "変"
-    return _Row(path.name, _days(path.name, now), " ".join(labels), sections.title(text), mark, judged)
+        labels.append(f"{TOGETHER if together else WAITING}（{'・'.join(prerequisites)}）")
+    label = " ".join(labels)
+    same = judged is not None and judged.digest == _digest(text) and _same_distinction(judged.labels, label)
+    mark = "新" if judged is None else "済" if same else "変"
+    return _Row(path.name, _days(path.name, now), label, sections.title(text), mark, judged)
+
+
+def _same_distinction(judged: str | None, current: str) -> bool:
+    """先行の一部が終わっただけの変化は、判断を見直す理由にならないため、先行の名前を除いて比べる。  pyfltr: allow-comment"""
+    return judged is None or _PREREQUISITES.sub("", judged) == _PREREQUISITES.sub("", current)
 
 
 def _full(rows: list[_Row]) -> list[str]:
@@ -335,7 +352,8 @@ def table(
                 others.append(path.name)
             else:
                 waits = None if path.name in ready else prerequisites.get(path.name, ())
-                rows.append(_row(entry, waits, record.judged.get(path.name), now))
+                together = path.name in snapshot.readiness.startable_together
+                rows.append(_row(entry, waits, together, record.judged.get(path.name), now))
         shown.update({row.name: row.labels for row in rows})
         branch = snapshot.repository.branch
         target = snapshot.repository.repo_id + ("" if branch is None else f"（{branch}）")

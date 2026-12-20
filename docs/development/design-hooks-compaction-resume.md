@@ -153,7 +153,7 @@ OpenAIの単価は、1応答の入力が272k（`context_policy.CODEX_LONG_CONTEX
 
 WI `20261207-011045-001.md`で、第1段・第2段と同じ境界と使用量の読み方を組み込みの子へ広げた。
 Claude Codeの子も自分で圧縮を予約できない（ホストの自動圧縮は子でも起きる。[audit-records-compaction.md](audit-records-compaction.md)の「子の自動圧縮4回」）ので、委譲先と同じく再開情報を返却に書き、未完の単位を`context_handoff`で返す。
-親は委譲元として、`agent-toolkit:delegate/references/delegation-receiving.md`のとおり後任を起動する。
+親は委譲元として、`agent-toolkit:delegate/references/continuation.md`のとおり後任を起動する。
 完了した子は交代しない。
 hookは`agent_id`を持つ発火を子として扱い、委譲先やオーケストレーターの判定より先に子の通知を出す。
 通知済みの印は子ごとに分けて親の会話の状態に置くので、親や別の子の印と混ざらない。

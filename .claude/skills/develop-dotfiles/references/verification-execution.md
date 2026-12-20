@@ -1,14 +1,14 @@
 # 検証の実行と記録
 
-検証する担当は、対象に応じた枠で検査し、結果と再開に必要な証拠を後続の担当へ渡す。
+守る結果: 対象規模に応じた実行枠で待機渋滞を避けて検証し、後続工程が再実行なしで検収・再開できる証拠を残す。
 
 ## 検証コマンドの実行
 
-段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「速度」に従い、所要時間の比べ方は`agent-basics:check-execution/SKILL.md`「読む出力」に従う。
+段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「変異試験と速度の例」に従い、所要時間の比べ方は`agent-basics:check-execution/SKILL.md`「読む出力」に従う。
 共有枠の対象と具体コマンドは本書「共有枠の対応表」を使う。
 
 読み取り専用のサンドボックスでは、pytestと枠を使う検証は一時領域と`execution.queue.lock`へ書けず、試験の前に終わる（`No usable temporary directory`、`Read-only file system`）。
-この診断を受けたら起動のオプションを変えて再試行しない。
+無駄な失敗反復を防ぐため、この診断を受けたら起動オプションを変えた再試行は行わず下記の既存記録確認またはサンドボックス外承認へ進む。
 対象のcommitと一致する既存の成功記録を`pyfltr list-runs`で探し、なければ同じコマンドをホストの承認手段でサンドボックスの外で実行し、承認されなければ理由を添えて未実行とする。
 
 ### 短い検証を共有枠の外で進める
@@ -26,7 +26,7 @@
   `ruff-format`は`--no-fix`でも整形を書き込むため、変更したPythonファイルの整形もこの形で行う。
   `claude-plugin-validate`は変更した`plugin.json`か`marketplace.json`を渡す。
   `textlint`と`markdownlint`は枠外で動かないため、文書の検査は通常の枠を使う。
-  `file-lines`は全体を読む`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`には使わない。
+  リポジトリ全体設定の影響を見落とさないため、`file-lines`の少数指定は全体設定を変える`pyproject.toml`・`.gitattributes`・`scripts/check_file_lines.py`には使わず通常枠で回す。
   成功記録を他の工程へ渡すときは、作業ツリーの環境のpyfltr（`.venv/bin/pyfltr`など）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
   少数ファイルでの起動例は本書「操作例1」にある。
 
@@ -69,7 +69,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は、同じ仮想環境のパスでは直列に、並行するなら別のパスで実行する。
 2. レーンや統合前の自動修正は、変更したファイルと、そのファイルに必要な整形ツールを明示して実行する。
    例: Pythonファイルの整形は本書「短い検証を共有枠の外で進める」の形で`--commands=ruff-format --short-static=ruff-format`を指定する。
-   ファイル名が得られなければ実行しない。
+   意図しない全体書き換えを防ぐため、変更ファイル名が得られなければ自動修正は実行せず対象を先に特定する。
    整形設定を変更した場合など、全体への適用が必要なときだけ`make format`を使う。
    対象と設定だけを調べるなら`--plan`を使う。
    調査・計測では対象ファイルを変更しない検査を選び、`--no-fix`で自動修正を抑える。
@@ -85,8 +85,9 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    広い範囲の試験を手元で実行しない（`make test`や、変更が壊しうると分かっている試験を超えるpytest）。
    並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになり、やり直しがさらに負荷を上げるためである。
    CIの同時実行の枠も全レーンで分け合うため、実行レビューへ渡す候補と統合準備を報告する候補だけに実行し、直している途中のHEADには実行しない。
+   同じ作業ツリーから新しい候補を出すと、前の候補のCIは取り消され、前の候補を待っていた側は、失敗ではなく新しい候補への置き換わりとして終わる。
    成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する（変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
-   Pythonファイルも役割文書も変えないレーンが候補のCIを待つかは、`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」の手順2で判定する。
+   Pythonファイルも役割文書も変えないレーンが候補のCIを待つかは、`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」の手順2で判定する。
    更新経路（`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`）の修正は、同じ手順2のとおり候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
@@ -103,14 +104,14 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
      署名や構成が生成物の条件に合わない場合、早期回収はそのレーンを保持する。
 6. commitする（操作例3で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く）。
    commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分がない状態で操作例4の`--review-static`を実行し、成功記録を渡す（レーンとimplementのどちらも通る）。
-   関所は変更ファイルのlint（textlint、文書量の上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、代用できるのは同じHEADの`--review-static`の成功記録だけである。
+   関所は変更ファイルのlint（textlint、行数上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、検証抜けを防ぐため代用は同じHEADの`--review-static`成功記録だけに限定する。
    その前に`scripts/removed_names_check.py`が、`.py`で撤去・改名したPythonの定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探す。
    元の定義を指すと静的に解決できた参照（定数で書いた属性・import・対象パス）があれば、試験が実行しない関数本体の中でも止まるので、統合準備の前に直す。
    同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
    実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パスなど）は解決できず候補にも出ないことがあるため、そうした箇所は自分で確かめる。
    post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
-7. 統合の最終検証は`.claude/skills/dotfiles-integration-verification/references/verification-integration.md`「統合の最終検証」に従う。
+7. 統合の最終検証は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」に従う。
 
 ## テストとCIの所要基準
 
@@ -124,9 +125,33 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
   統合時検証（`scripts/pyfltr_precommit.py --integration`）、`-m browser`、エージェントの会話の中の起動（委譲先を含む）では、`PYTEST_TIMEOUT`と`--timeout`がなければ共通プラグインが`LANE_PYTEST_TIMEOUT`（60秒）を使う。
   このため担当は値を指定しない。
   正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
-  共通プラグインは短い個別の値を`PYTEST_TIMEOUT`か`--timeout`の値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。
+  ハング検出の鈍化を防ぐため、共通プラグインが`PYTEST_TIMEOUT`や`--timeout`まで自動引き上げする前提に任せ、CIの遅さだけを理由に個別マーカー値を足したり上げたりしない。
 
-CI workflowの全体の改善判断値は、実行開始から必須ジョブの終了までの実時間10分（キュー待ちと承認待ちは除く。以前の同じworkflowの成功実績8〜9分に余裕を持たせた値）とし、公開とPRの検収の担当は律速ジョブの準備・本体・終了処理の内訳を記録して、超えたら原因を調べる。
+CI workflowの全体の改善判断値は、CIの作成から終了までの実時間（順番待ちを含み、承認待ちを除く）で12分とする。
+変更を出した担当が待つのは順番待ちを含む時間で、実行時間だけを見ると、ジョブを増やすほど順番待ちが延びることに気付けないためである。
+12分は、12月19日のCIの記録を使った試算から決めた。
+候補のCIのジョブを同時に動く20ジョブの枠の待ち行列で動かし直すと、中央値は変更前の構成で19.5分、集約ジョブを省き、置き換わった候補のCIを取り消す構成で11.9分だった。
+
+- 公開とPRの検収の担当は、検収するCIごとに、順番待ちと、律速ジョブの準備・本体・終了処理の内訳を記録する。
+- 検収したCIが12分を超えたら、同じ担当がその場で、候補のCIのうち直近に成功した20件の中央値を測る。
+  中央値も12分を超えていれば、順番待ちと実行のどちらが延びたかを分けて原因を調べる。
+  候補のCIだけを数えるのは、結果の再利用や影響する試験の選択がなく、いつも全部の検査を動かすためである。
+- ジョブを分ける・足す変更をする担当は、同じ中央値を、変更を`develop`へ公開する前と後に測って比べる。
+  後の値は、`--created '>=<公開した日時>'`（例: `2026-12-20T03:00:00+09:00`）を足して公開の後に始まったCIだけを数え、件数が20になってから使う。
+
+中央値は次のコマンドで測る。
+
+```sh
+gh run list --workflow ci.yaml --status success --limit 100 --json headBranch,createdAt,updatedAt --jq '[.[]|select(.headBranch|startswith("ci-candidate/"))][:20]|map(((.updatedAt|fromdate)-(.createdAt|fromdate))/60)|sort|length as $n|{"件数":$n,"中央値(分)":(if $n==0 then null else (.[($n-1)/2|floor]+.[$n/2|floor])*5|round/10 end)}'
+```
+
+律速ジョブは、最後に終わったジョブである。
+順番待ちは、律速ジョブと、そこから`needs`をたどった先行ジョブ（複数あれば最後に終わったもの）の、`created_at`（先行ジョブが終わって列に並んだ時刻）から`started_at`までの合計とする。
+次のコマンドが、終わった順に、ジョブごとの順番待ちと実行の分を出す。
+
+```sh
+gh api --paginate "repos/{owner}/{repo}/actions/runs/<run ID>/jobs?per_page=100" --jq '.jobs[]|select(.conclusion!="skipped")|[.completed_at,.name,(((.started_at|fromdate)-(.created_at|fromdate))/6|round/10),(((.completed_at|fromdate)-(.started_at|fromdate))/6|round/10)]|@tsv' | sort
+```
 
 `ci.yaml`・`audit.yaml`・`release-statusline.yaml`の各ジョブの`timeout-minutes`は遅延を失敗として検出する上限である。
 値は同じジョブ（OS・行列・所有の有無）の直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。

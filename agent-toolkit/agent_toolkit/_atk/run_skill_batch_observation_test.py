@@ -269,6 +269,9 @@ def test_stop_report_evidence_distinguishes_same_second_attempts(tmp_path, monke
 @pytest.mark.parametrize(("is_error", "expected"), [(False, "実施を確認"), (True, "明確な未達")])
 def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, expected):
     log = tmp_path / _LOG
+    batch_path = tmp_path / "skills" / rules.BATCH_PLAYBOOK
+    batch_path.parent.mkdir(parents=True, exist_ok=True)
+    batch_path.write_text("batch手順書\n", encoding="utf-8")
     _append(
         log,
         {
@@ -276,7 +279,7 @@ def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, e
             "message": {
                 "content": [
                     {"type": "tool_use", "id": "a", "name": "Skill", "input": {"skill": "agent-toolkit:manage-wi"}},
-                    {"type": "tool_use", "id": "b", "name": "Skill", "input": {"skill": "agent-toolkit:review-session-batch"}},
+                    {"type": "tool_use", "id": "b", "name": "Read", "input": {"file_path": str(batch_path)}},
                 ]
             },
         },
@@ -285,7 +288,12 @@ def test_claude_skill_invocation_is_body_delivery_evidence(tmp_path, is_error, e
             "message": {
                 "content": [
                     {"type": "tool_result", "tool_use_id": "a", "is_error": is_error, "content": "起動"},
-                    {"type": "tool_result", "tool_use_id": "b", "is_error": False, "content": "起動"},
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "b",
+                        "is_error": False,
+                        "content": {"file": {"content": "batch手順書\n"}},
+                    },
                 ]
             },
         },

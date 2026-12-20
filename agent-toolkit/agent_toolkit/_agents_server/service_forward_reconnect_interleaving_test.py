@@ -20,7 +20,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import service_context, service_forward, service_forward_link, service_transport
+from agent_toolkit._agents_server import (
+    service_context,
+    service_forward,
+    service_forward_link,
+    service_transport,
+    service_types,
+)
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index, runtime_environment
@@ -244,7 +250,7 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
 
     read_ready = GenerationRegistry.read_ready
 
-    def denied_read(registry: GenerationRegistry, generation: str) -> dict[str, Any] | None:
+    def denied_read(registry: GenerationRegistry, generation: str) -> service_types.GenerationTarget | None:
         if world.denied:
             world.denied_retry = True
             raise PermissionError(13, "読み取りの拒否", str(directory / f"{generation}.json"))
@@ -446,8 +452,8 @@ def test_same_generation_discovery_keeps_live_owner_and_survives_late_cleanup(
     order: tuple[str, ...], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registry = GenerationRegistry(tmp_path)
-    first = {"generation": "A", "process": "100:1", "endpoint": "first"}
-    second = {"generation": "A", "process": "200:2", "endpoint": "second"}
+    first: service_types.GenerationTarget = {"generation": "A", "process": "100:1", "endpoint": "first"}
+    second: service_types.GenerationTarget = {"generation": "A", "process": "200:2", "endpoint": "second"}
     live = {first["process"], second["process"]}
     monkeypatch.setattr(agents_generation_index, "generation_process_alive", live.__contains__)
     ready = tmp_path / "A.json"
@@ -487,7 +493,7 @@ def test_resident_reclaims_same_generation_only_after_duplicate_exits(
     """
     registry = GenerationRegistry(tmp_path)
     resident = {"generation": "A", "process": "100:1", "endpoint": "resident", "server_instance": "resident"}
-    duplicate = {"generation": "A", "process": "200:2", "endpoint": "duplicate"}
+    duplicate: service_types.GenerationTarget = {"generation": "A", "process": "200:2", "endpoint": "duplicate"}
     live = {resident["process"]}
     monkeypatch.setattr(agents_generation_index, "generation_process_alive", live.__contains__)
     monkeypatch.setattr(service_transport, "process_alive", live.__contains__)
@@ -545,7 +551,7 @@ def test_resident_reclaims_from_older_generation_in_every_order(
     """
     registry = GenerationRegistry(tmp_path)
     resident = {"generation": "A", "process": "100:1", "endpoint": "resident", "server_instance": "resident"}
-    duplicate = {"generation": "A", "process": "200:2", "endpoint": "duplicate"}
+    duplicate: service_types.GenerationTarget = {"generation": "A", "process": "200:2", "endpoint": "duplicate"}
     older = "300:3"
     live = {resident["process"]}
     monkeypatch.setattr(agents_generation_index, "generation_process_alive", live.__contains__)

@@ -16,6 +16,7 @@ from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingI
 from agent_toolkit._atk.wi import uwi_answers
 from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.requirement_units import without_fenced_blocks
 from agent_toolkit._common.session_state import read_state
 
 
@@ -79,7 +80,7 @@ class Inbox(Audits):
                     "notice": True,
                     "body": self._keep_body(entry["seq"], row.get("notice_path")),
                 }
-                if unsaved := _capture_improvements(session, item["body"]):
+                if unsaved := _capture_improvements(session, notices=item["body"]):
                     item["unsaved_improvements"] = unsaved
                 self._remember_reports(item["body"])
                 st.pending.append(item)
@@ -285,20 +286,42 @@ class Inbox(Audits):
         return str(target)
 
 
-def _capture_improvements(session: object, *bodies: str | None) -> int:
+def _notice_improvements(session: object, text: str) -> list[str]:
+    """同時に届いた通知を分け、待機記録の担当と一致する配送の外側だけを外す。  pyfltr: allow-comment"""
+    prefix = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">'
+    if not isinstance(session, str) or not session or not text.startswith('<atk-auto source="agents-notify" '):
+        return runtime_inserted.reported_improvement_lines(text)
+    body = without_fenced_blocks(text.splitlines())
+    lines: list[str] = []
+    depth = 0
+    start = 0
+    for index, line in enumerate(body):
+        if line.startswith("<atk-auto ") and line.endswith(">") and line.count(">") == 1:
+            if not depth:
+                start = index
+            depth += 1
+        elif line == "</atk-auto>" and depth:
+            depth -= 1
+            if not depth and body[start] == prefix:
+                lines.extend(runtime_inserted.reported_improvement_lines("\n".join(body[start + 1 : index])))
+    return lines
+
+
+def _capture_improvements(session: object, result: str | None = None, notices: str | None = None) -> int:
     """担当の返却と通知の行頭の`気付いた改善点:`を、所在と原文のまま受付へ未仕分けで保存し、保存できなかった件数を返す。
 
     保存の失敗で担当の終了と通知の取り込みを止めない。  pyfltr: allow-comment
     """
     found: list[tuple[str, str]] = []
-    for body in bodies:
+    for body in (result, notices):
         if body is None:
             continue
         try:
             text = pathlib.Path(body).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        found += [(line, body) for line in runtime_inserted.reported_improvement_lines(text)]
+        lines = _notice_improvements(session, text) if body == notices else runtime_inserted.reported_improvement_lines(text)
+        found.extend((line, body) for line in lines)
     if not found:
         return 0
     try:

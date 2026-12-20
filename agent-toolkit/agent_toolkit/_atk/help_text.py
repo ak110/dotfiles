@@ -162,7 +162,11 @@ HELP: dict[str, dict[str, str]] = {
     "atk config get": {
         "summary": "1件以上の設定値を取得する",
         "description": "1件以上の設定値を取得する。\n\n目的: 指定した設定キーの値を指定順に1行ずつ出力する。工程別モデルの上書きは複数形（`execute_models`など）で、未設定なら空行を返す。単数形（`execute_model`など）は、その工程の現在の候補列（系列名を含む）を返す。\n利用場面: シェルから`private_notes`などの解決値または工程の現在の候補列を取得するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ値だけを書く。未知のキーは終了コード2で理由を示す。\n前提: KEYは`atk config show`が出力するキーと同じ名前で指定する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
-        "epilog": "実行例:\n\n  atk config get private_notes",
+        "epilog": (
+            "実行例:\n\n  atk config get private_notes\n  atk config get write_models execute_models\n\n"
+            "  execute_modelsだけが未設定なら、1行目はwrite_modelsの値、2行目はexecute_modelsの空行です。\n"
+            "  末尾の空行が見分けにくいときは、atk config get execute_models で単独の値を確認できます。"
+        ),
     },
     "atk config approval-request": {
         "summary": "接続・課金の設定の変更をユーザーに承認してもらうUWIを出す",
@@ -257,7 +261,7 @@ HELP: dict[str, dict[str, str]] = {
             "待機上限は、Claude Codeでキャッシュ保持が1hなら1740秒、5mなら270秒、その他のホストでは270秒。\n"
             "Claude CodeでCLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1の場合は、上限を最大540秒とする。\n"
             "外部のtimeout、パイプ、他コマンドとの連結を使わずに単独で実行する。ホスト別の起動方法は\n"
-            "agent-toolkit:delegate/SKILL.md「待機区間の構成」を参照。\n"
+            "agent-toolkit:delegate/references/wait.md「待機区間の構成」を参照。\n"
             "\n"
             "対象のsession_idと終了statusを確認する。終了行がない、またはstatusがrunningなら未回収。\n"
             "終了コード3ならrunning行のnext_actionに従い、同じコマンドで待機を続ける。\n"
@@ -565,7 +569,7 @@ HELP["atk wi show"]["description"] += (
     "  atk wi show <ファイル名> --pull\n"
     "   項目を特定するための一覧も`atk wi list --pull`で取得する。\n"
     "   同期しても項目がないか更新前のままなら、送信側の保存が終わっていない可能性がある。\n"
-    "   次の確認時点を`agent-toolkit:delegate/SKILL.md`「他の主体の作業を待つ場合」で決める。\n"
+    "   次の確認時点を`agent-toolkit:delegate/references/wait.md`「他の主体の作業を待つ場合」で決める。\n"
     "   その時点で、特定済みなら`atk wi show <ファイル名> --pull`を、未特定なら同じ抽出条件の`atk wi list --pull`をやり直す。\n"
     "   同期の成功と更新内容の到達は分けて扱う。\n"
     "   通常の軽い参照、投入前の回答済みUWIとの整合確認、同期済みの候補の定期的な参照は、強制同期の対象から外す。\n"

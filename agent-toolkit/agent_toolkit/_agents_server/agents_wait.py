@@ -17,7 +17,7 @@ import sys
 import time
 from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._agents_server import (
     continuation_wait,
@@ -112,7 +112,33 @@ def _rerun_wait_next_action(elapsed: Mapping[str, int | None]) -> str:
     )
 
 
-def _timeout_next_action(elapsed: Mapping[str, int | None], running: Mapping[str, dict[str, Any]]) -> str:
+class SavedBodyReceipt(TypedDict):
+    recipient: str
+    sha256: str
+
+
+class JournalRow(TypedDict):
+    session_id: str
+    status: NotRequired[object]
+    turn_seq: NotRequired[int]
+    agent_message_path: NotRequired[str]
+    notice_path: NotRequired[str]
+    next_action: NotRequired[str]
+    quota_failure: NotRequired[quota_failure.PublicFailure | quota_failure.Authentication]
+    delivery_diagnostic: NotRequired[delivery_diagnostic.DeliveryDiagnostic]
+    saved_body_receipt: NotRequired[SavedBodyReceipt]
+    notice_wis: NotRequired[list[str]]
+
+
+class RunningSession(TypedDict):
+    status: Literal["running"]
+
+
+def _is_running(session: Mapping[str, Any]) -> TypeGuard[RunningSession]:
+    return session.get("status") == "running"
+
+
+def _timeout_next_action(elapsed: Mapping[str, int | None], running: Mapping[str, RunningSession]) -> str:
     holds = {}
     for session_id, session in running.items():
         if (limit := wait_status.held_usage_limit(session)) is not None:
@@ -129,7 +155,7 @@ def _timeout_next_action(elapsed: Mapping[str, int | None], running: Mapping[str
     return action
 
 
-def _activity_summary(sessions: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+def _activity_summary(sessions: Iterable[RunningSession]) -> session_listing.ActivitySummary:
     activities = (
         {
             "status": "running",
@@ -191,7 +217,7 @@ def wait_for_result(
         state_root=state_root,
         scope=env.get(service_distribution.SCOPE_ENV),
     )
-    released_interruptions: list[dict[str, Any]] = []
+    released_interruptions: list[wait_summary.InterruptedTarget] = []
     resolving = time.perf_counter()
     origins, _transferred, target_error = route.origins(released_interruptions)
     if target_error is not None:
@@ -285,7 +311,7 @@ class _Route:
         self.diagnostic = f"pid={os.getpid()} root={root_session_id} writer={writer} recipient={recipient} scope={scope}"
 
     def origins(
-        self, interrupted: list[dict[str, Any]]
+        self, interrupted: list[wait_summary.InterruptedTarget]
     ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, WaitExit, str] | None]:
         return wait_origins.target_origins(
             self.own_status_path,
@@ -298,8 +324,8 @@ class _Route:
             memo=self.memo,
         )
 
-    def absent(self, interrupted: list[dict[str, Any]]) -> int:
-        awaiting = continuation_wait.continuation_notices(self.recipient, set(), self.state_root)
+    def absent(self, interrupted: list[wait_summary.InterruptedTarget]) -> int:
+        awaiting = [dict(row) for row in continuation_wait.continuation_notices(self.recipient, set(), self.state_root)]
         if awaiting:
             continuation_wait.add_integration_queue_actions(awaiting, self.recipient, self.state_root)
             print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in awaiting), flush=True)
@@ -341,7 +367,7 @@ class _Route:
     def wait(
         self,
         ordered_ids: list[str],
-        released_interruptions: list[dict[str, Any]],
+        released_interruptions: list[wait_summary.InterruptedTarget],
         wakeup: Any,
         *,
         started: float,
@@ -444,7 +470,7 @@ class _Route:
         self,
         ordered_ids: Iterable[str],
         sessions: Mapping[str, dict[str, Any]] | None = None,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, RunningSession]:
         if sessions is None:
             sessions = status_reader.load_root(self.root_session_id, self.state_root, reconcile_registry=False).sessions
         transferred: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
@@ -463,7 +489,7 @@ class _Route:
                 session = sessions.get(session_id)
             if (
                 session
-                and session.get("status") == "running"
+                and _is_running(session)
                 and not status_reader.registry_end_status(session_id, session.get("turn_seq"), state_root=self.state_root)
             ):
                 running[session_id] = session
@@ -739,7 +765,7 @@ class _Route:
                 rows = [item.row for item in fresh]
                 self._add_first_review_reply_actions(rows, [writers[item.root].path for item in fresh])
                 reminders = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
-                everything = [*rows, *reminders]
+                everything = [*rows, *map(dict, reminders)]
                 continuation_wait.add_integration_queue_actions(everything, self.recipient, self.state_root)
                 for item, row in zip(fresh, everything[: len(rows)], strict=True):
                     writer = writers[item.root]
@@ -783,7 +809,7 @@ class _Route:
         )
         return WaitExit.COLLECTED
 
-    def _journal_row(self, row: dict[str, Any]) -> dict[str, Any]:
+    def _journal_row(self, row: Mapping[str, Any]) -> JournalRow:
         """記録へ置く最小の参照。本文と通知の内容は置かず、書き出したファイルの所在だけを置く。
 
         `next_action`は、待機記録を読んで担当の終了を伝えるprocess-loopのスーパーバイザーが、
@@ -792,11 +818,17 @@ class _Route:
         スーパーバイザーがオーケストレーターの失敗を失敗に数えるか決めるために置く。
         `delivery_diagnostic`は、本文が空の失敗でもオーケストレーターが追送の再送を判断できるように置く。  pyfltr: allow-comment
         """
-        recorded = {
-            key: row[key]
-            for key in ("session_id", "status", "turn_seq", "agent_message_path", "notice_path", "next_action")
-            if key in row
-        }
+        recorded: JournalRow = {"session_id": row["session_id"]}
+        if "status" in row:
+            recorded["status"] = row["status"]
+        if "turn_seq" in row:
+            recorded["turn_seq"] = row["turn_seq"]
+        if "agent_message_path" in row:
+            recorded["agent_message_path"] = row["agent_message_path"]
+        if "notice_path" in row:
+            recorded["notice_path"] = row["notice_path"]
+        if "next_action" in row:
+            recorded["next_action"] = row["next_action"]
         if row.get("status") == "failed" and (judgement := quota_failure.public_judgement(row.get("error"))) is not None:
             recorded[quota_failure.JOURNAL_KEY] = judgement
         if row.get("status") == "failed" and (diagnostic := delivery_diagnostic.from_error(row.get("error"))) is not None:

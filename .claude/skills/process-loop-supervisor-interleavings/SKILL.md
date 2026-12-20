@@ -1,5 +1,5 @@
 ---
-verified-digest: aa1d40f9ea29386ed9b1ae72b7a22ae68cdf2f18fb168faca09fb51909f43c4a
+verified-digest: dc280035962987abc272bd163db9fe52eabebfac28f14b21a53d2134321418ea
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -89,7 +89,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     定期の伝言と同じ送信にまとめる場合も、滞留の知らせを含む送信は配送IDを保存する。
     再起動後は最初に受理を照会する。
     成否が不明な場合は同じ配送IDの予約に従って再提出し、受理の前後の中断を合成試験で区別する。
-    観測の途絶、再起動、前倒しの再試行と重複抑止は \`merge_wait_test.py\` と \`supervisor_commands_test.py\` の合成時刻で確かめる。
+    観測の途絶、再起動、前倒しの再試行と重複抑止は `merge_wait_test.py` と `supervisor_commands_test.py` の合成時刻で確かめる。
     キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
     配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
     仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
@@ -408,7 +408,7 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
 
 反例の各手順が実際のagents_serverで起こりうるかを確かめる。
 起こらない手順があれば`_World`か`_events`の誤りとして直し、すべて起こりうれば`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-性質を変えるのは、設計資料か試験に意図した契約の変更の根拠がある場合だけにする。
+欠陥の見逃しを防ぐため、性質変更は設計資料か試験に意図した契約変更の根拠がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 作成時には、性質8が解除を待つ上限にも当たって失敗し、仕様に合わせて性質の側を直した。
 
 ## 追従
@@ -418,6 +418,6 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
   期日計算、状態遷移、網羅検査を移すときは移動先も`verifies`に含める。
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
-  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/process-loop-supervisor-interleavings/SKILL.md`で記録を進める。
+  未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/process-loop-supervisor-interleavings/SKILL.md`で記録を進める。
 - 新しい外部の操作か待ちを足したときは、`_World`の結果の選択肢か`_events`へ加える。
   点検の間隔を空ける値を`State`の外に持たせたときは、枝の間で混ざらないよう`_Explorer._step`で初期値へ戻す。

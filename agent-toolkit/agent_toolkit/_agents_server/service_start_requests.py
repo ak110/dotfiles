@@ -7,11 +7,12 @@ import logging
 import pathlib
 import uuid
 from collections.abc import Awaitable, Callable, Collection
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, TypedDict, cast
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
+from agent_toolkit._agents_server import manager_types, service_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
 from agent_toolkit._agents_server.launch_requests import REJECTED_START_VALUE
@@ -49,7 +50,7 @@ def pre_start_failure(error: Exception, *, stage: str) -> CallToolResult:
     )
 
 
-def handoff_failure_diagnostics(response: dict[str, Any]) -> list[str]:
+def handoff_failure_diagnostics(response: manager_types.HandoffOutcome) -> list[str]:
     return [
         HANDOFF_FAILED,
         *(
@@ -113,7 +114,9 @@ class StartRequests:
             )
         return _HANDOFF_PREFIX + predecessor + (f".{attempt}" if attempt > 1 else "")
 
-    async def reserve_handoff(self, owner: str, predecessor: str, cwd: str, *, retry_failed: str | None = None) -> dict:
+    async def reserve_handoff(
+        self, owner: str, predecessor: str, cwd: str, *, retry_failed: str | None = None
+    ) -> service_types.Pending:
         key = self.handoff_id(predecessor)
         record, created = await run_file_operation(self._reserve, owner, self.directory / key, "handoff", cwd, retry_failed)
         if created and (waiter := self.reserving.get(predecessor)) is not None and not waiter.done():
@@ -128,9 +131,9 @@ class StartRequests:
                 Check.OWNER.explain(f"前任 {predecessor} の引き継ぎは受付済みです。start_statusのrequest_id: {request_id}"),
                 next_action="start_statusで照会する。failedを確認し再起動する場合は、同じIDをhandoff_retry_failedへ渡す",
             )
-        return record
+        return cast("service_types.Pending", record)
 
-    async def read_handoff(self, owner: str, predecessor: str) -> dict[str, Any] | None:
+    async def read_handoff(self, owner: str, predecessor: str) -> service_types.StartRecord | None:
         if not valid_session_id(predecessor):
             return None
         return await self._owned_record(owner, self.directory / self.handoff_id(predecessor))
@@ -156,17 +159,17 @@ class StartRequests:
         successor = result.get("session_id") if isinstance(result, dict) else None
         return successor if isinstance(successor, str) else None
 
-    async def _owned_record(self, owner: str, path: pathlib.Path) -> dict[str, Any] | None:
+    async def _owned_record(self, owner: str, path: pathlib.Path) -> service_types.StartRecord | None:
         return await self._owned_record_any({owner}, path)
 
-    async def _owned_record_any(self, owners: Collection[str], path: pathlib.Path) -> dict[str, Any] | None:
+    async def _owned_record_any(self, owners: Collection[str], path: pathlib.Path) -> service_types.StartRecord | None:
         record = await run_file_operation(_read, path)
         return record if record is not None and record["owner"] in owners else None
 
-    async def update_handoff(self, predecessor: str, record: dict[str, Any]) -> None:
+    async def update_handoff(self, predecessor: str, record: service_types.StartRecord) -> None:
         await run_file_operation(atomic_write, self.directory / self.handoff_id(predecessor), json.dumps(record))
 
-    def _settle_abandoned(self, path: pathlib.Path) -> dict | None:
+    def _settle_abandoned(self, path: pathlib.Path) -> service_types.StartRecord | None:
         """打ち切られた引き継ぎを、後任の候補の状態で成功か失敗に確定して保存する。  pyfltr: allow-comment
 
         世代交代などで起動の処理が外から止められると、記録は`pending`のまま残る。
@@ -183,7 +186,7 @@ class StartRequests:
                 predecessor = path.name.removeprefix(_HANDOFF_PREFIX)
                 candidate = record.get("candidate")
                 if candidate is None:
-                    record = {**record, "state": "failed", "diagnostics": [HANDOFF_FAILED, _HANDOFF_ABANDONED]}
+                    record = service_types.failed(record, [HANDOFF_FAILED, _HANDOFF_ABANDONED])
                     session_registry.finish_handoff(predecessor, None, state_root=self._state_root)
                 else:
                     try:
@@ -196,14 +199,12 @@ class StartRequests:
                     }
                     status = resolution.resume_info.status if resolution.resume_info is not None else None
                     if resolution.state is session_registry.Resolution.RUNNING or (ended and status not in {None, "failed"}):
-                        record = {**record, "state": "started", "result": {"session_id": candidate, "cwd": record["cwd"]}}
+                        record = service_types.started(record, {"session_id": candidate, "cwd": record["cwd"]})
                         session_registry.finish_handoff(predecessor, candidate, state_root=self._state_root)
                     elif ended and status == "failed":
-                        record = {
-                            **record,
-                            "state": "failed",
-                            "diagnostics": [HANDOFF_FAILED, f"後任の候補 {candidate} は失敗で終了した（status: failed）"],
-                        }
+                        record = service_types.failed(
+                            record, [HANDOFF_FAILED, f"後任の候補 {candidate} は失敗で終了した（status: failed）"]
+                        )
                         session_registry.finish_handoff(predecessor, None, state_root=self._state_root)
                     else:
                         return record
@@ -241,7 +242,7 @@ class StartRequests:
                 if record is None or attempt > record.get("attempt", 1):
                     return _response(request_id, None)
                 if attempt < record.get("attempt", 1):
-                    record = {"cwd": record["cwd"], "state": "failed", "diagnostics": [HANDOFF_FAILED]}
+                    return _response(request_id, {"cwd": record["cwd"], "state": "failed", "diagnostics": [HANDOFF_FAILED]})
                 return _response(request_id, record)
             return _response(request_id, await self._owned_record(owner, path))
 
@@ -276,7 +277,7 @@ class StartRequests:
             )
         cwd = arguments.get("cwd")
         validate_cwd(cwd if isinstance(cwd, str) else "")
-        receipt: asyncio.Future[dict] = asyncio.get_running_loop().create_future()
+        receipt: asyncio.Future[service_types.StartRecord] = asyncio.get_running_loop().create_future()
         request = params.model_copy(update={"name": "start", "arguments": arguments})
         # MCP側だけの取消を受理と起動へ伝えない。pyfltr: allow-comment
         task = asyncio.create_task(self._submit(owner, path, request, start, receipt, admit=admit))
@@ -326,7 +327,7 @@ class StartRequests:
         path: pathlib.Path,
         params: CallToolRequestParams,
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
-        receipt: asyncio.Future[dict],
+        receipt: asyncio.Future[service_types.StartRecord],
         *,
         admit: Callable[[], None] | None,
     ) -> None:
@@ -355,7 +356,7 @@ class StartRequests:
         retry_failed: str | None = None,
         *,
         admit: Callable[[], None] | None = None,
-    ) -> tuple[dict, bool]:
+    ) -> tuple[service_types.StartRecord, bool]:
         self.directory.mkdir(parents=True, exist_ok=True)
         with (self.directory / "reserve.lock").open("a+", encoding="utf-8") as lock:
             file_lock.acquire_lock(lock)
@@ -383,7 +384,7 @@ class StartRequests:
                     )
                 if admit is not None:
                     admit()
-                record: dict[str, Any] = {
+                record: service_types.Pending = {
                     "owner": owner,
                     "digest": digest,
                     "process": self.process,
@@ -400,7 +401,7 @@ class StartRequests:
     async def _run(
         self,
         path: pathlib.Path,
-        record: dict,
+        record: service_types.StartRecord,
         params: CallToolRequestParams,
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
     ) -> None:
@@ -412,32 +413,26 @@ class StartRequests:
                     diagnostics = [item.text for item in result.content if isinstance(item, TextContent)]
                     if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
                         diagnostics = [f"stage={stage} ({exception_name}): {item}" for item in diagnostics]
-                    record = {
-                        **record,
-                        "state": "failed",
-                        "diagnostics": diagnostics,
-                    }
+                    record = service_types.failed(record, diagnostics)
                     if isinstance(failure := detail.get(START_FAILURE_KEY), dict):
                         record[START_FAILURE_KEY] = failure
                 else:
                     # 作成前と確かめられない誤り応答は成否不明のまま、理由だけを残す。  pyfltr: allow-comment
-                    record = {
-                        **record,
-                        "state": "unknown",
-                        "diagnostics": [item.text for item in result.content if isinstance(item, TextContent)],
-                    }
+                    record = service_types.unknown(
+                        record, [item.text for item in result.content if isinstance(item, TextContent)]
+                    )
             elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
-                record = {**record, "state": "started", "result": data}
+                record = service_types.started(record, cast("service_types.StartResult", data))
             else:
-                record = {**record, "state": "unknown"}
+                record = service_types.unknown(record)
         except Exception as error:  # noqa: BLE001  # 成否を記録へ残し、例外ログに残す
             diagnostic = redact_secrets(f"{type(error).__name__}: {error}")
             if (evidence := start_not_created_evidence(error)) is not None:
                 _LOG.warning("非同期起動が委譲先の作成前に失敗しました: stage=%s %s", evidence[0], diagnostic)
-                record = {**record, "state": "failed", "diagnostics": [f"stage={evidence[0]} ({evidence[1]}): {diagnostic}"]}
+                record = service_types.failed(record, [f"stage={evidence[0]} ({evidence[1]}): {diagnostic}"])
             else:
                 _LOG.exception("非同期起動の成否を確定できません")
-                record = {**record, "state": "unknown", "diagnostics": [diagnostic]}
+                record = service_types.unknown(record, [diagnostic])
         await run_file_operation(atomic_write, path, json.dumps(record))
 
     def _finished(self, task: asyncio.Task[Any]) -> None:
@@ -484,41 +479,47 @@ def _handoff_status_id(value: object) -> tuple[str, int] | None:
     return (key, attempt) if attempt > 1 else None
 
 
-def _abandoned(record: dict) -> bool:
+def _abandoned(record: service_types.StartRecord) -> bool:
     # 処理が自ら書いた`unknown`は応答を失った成否不明で、後任の有無を候補から判定できないため確定しない。  pyfltr: allow-comment
     return record.get("digest") == "handoff" and record["state"] == "pending" and not process_alive(record["process"])
 
 
-def _read(path: pathlib.Path) -> dict | None:
+def _read(path: pathlib.Path) -> service_types.StartRecord | None:
     try:
         return json.loads(path.read_bytes())
     except FileNotFoundError:
         return None
 
 
-def _response(request_id: str, record: dict | None) -> CallToolResult:
-    value = {"request_id": request_id}
+class _PastFailure(TypedDict):
+    cwd: str
+    state: Literal["failed"]
+    diagnostics: list[str]
+
+
+def _response(request_id: str, record: service_types.StartRecord | _PastFailure | None) -> CallToolResult:
+    value: dict[str, Any] = {"request_id": request_id}
     if record is None:
         value["request_status"] = "not_found"
     else:
         state = record["state"]
-        if state == "pending" and not process_alive(record["process"]):
+        if record["state"] == "pending" and not process_alive(record["process"]):
             state = "unknown"
         value.update(request_status=state, cwd=record["cwd"])
         value.update(record.get("result", {}))
         if record.get("candidate") is not None and state in {"pending", "unknown"}:
-            value["handoff_candidate"] = record["candidate"]
-        if state == "failed":
+            value["handoff_candidate"] = record.get("candidate")
+        if record["state"] == "failed":
             value["diagnostics"] = record["diagnostics"]
             if not request_id.startswith(_HANDOFF_PREFIX):
                 value["next_action"] = (
                     "この要求では担当を作成していない。診断にある段階の失敗原因を確認し、解消したら新しい要求IDで再試行できる"
                 )
             if isinstance(record.get(START_FAILURE_KEY), dict):
-                value[START_FAILURE_KEY] = record[START_FAILURE_KEY]
+                value[START_FAILURE_KEY] = record.get(START_FAILURE_KEY)
         elif state == "unknown":
             if record.get("diagnostics"):
-                value["diagnostics"] = record["diagnostics"]
+                value["diagnostics"] = record.get("diagnostics")
             value["next_action"] = _USE_SAME_ID
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(value, ensure_ascii=False))], structured_content=value

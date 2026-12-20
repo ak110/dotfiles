@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
-from agent_toolkit._agents_server import manager_wait, tool_names
+from agent_toolkit._agents_server import manager_types, manager_wait, tool_names
 from agent_toolkit._agents_server.input_validation import validate_shell_request
 from agent_toolkit._agents_server.launch_requests import shell_default_label
 from agent_toolkit._agents_server.session_errors import confirm_before_creation
@@ -20,7 +20,7 @@ class ManagerModeStart(manager_wait.ManagerWait):
         *,
         label: str | None = None,
         model_type: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> manager_types.Started:
         resolved_type = model_type or tool_names.START_MODE_MODEL_TYPES["explore"]
         return await cast("ManagerStart", self).start(
             resolved_type,
@@ -38,7 +38,7 @@ class ManagerModeStart(manager_wait.ManagerWait):
         *,
         label: str | None = None,
         model_type: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> manager_types.Started:
         with confirm_before_creation("start_inputs"):
             validate_shell_request(command, summary_policy)
             resolved_type = model_type or tool_names.START_MODE_MODEL_TYPES["shell"]
@@ -59,7 +59,7 @@ class ManagerModeStart(manager_wait.ManagerWait):
         *,
         label: str | None = None,
         model_type: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> manager_types.Started:
         resolved_type = model_type or tool_names.START_MODE_MODEL_TYPES["write"]
         return await cast("ManagerStart", self).start(
             resolved_type,

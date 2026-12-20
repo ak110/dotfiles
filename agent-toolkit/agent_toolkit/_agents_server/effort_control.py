@@ -6,14 +6,31 @@ import logging
 import pathlib
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
+from agent_toolkit._agents_server import engine_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, local_now
 from agent_toolkit._common import effort, effort_requests, message_format, session_registry
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.effort")
+
+
+class _PendingRequest(TypedDict):
+    session_id: str
+    deadline: float
+    actor: NotRequired[object]
+    direction: NotRequired[object]
+
+
+class _AppliedEffort(TypedDict):
+    previous_effort: str | None
+    effort: str
+    changed: bool
+    at_boundary: bool
+    applies: Literal["next_turn"]
+    auto_resume: bool
 
 
 async def process_requests(
@@ -25,9 +42,9 @@ async def process_requests(
     requests: Sequence[tuple[pathlib.Path, dict[str, Any]]] | None = None,
 ) -> None:
     pending = await run_file_operation(effort_requests.pending, state_root=state_root) if requests is None else requests
-    groups: dict[str, list[tuple[pathlib.Path, dict[str, Any]]]] = {}
+    groups: dict[str, list[tuple[pathlib.Path, _PendingRequest]]] = {}
     for path, payload in pending:
-        groups.setdefault(str(payload.get("session_id")), []).append((path, payload))
+        groups.setdefault(str(payload.get("session_id")), []).append((path, cast(_PendingRequest, payload)))
     await asyncio.gather(*(_process_session(sessions, catalog, apply, group, state_root) for group in groups.values()))
 
 
@@ -35,7 +52,7 @@ async def _process_session(
     sessions: Mapping[str, SessionState],
     catalog: Callable[[str], Awaitable[list[dict[str, Any]]]],
     apply: Callable[[SessionState, str], Awaitable[None]],
-    requests: Sequence[tuple[pathlib.Path, dict[str, Any]]],
+    requests: Sequence[tuple[pathlib.Path, _PendingRequest]],
     state_root: pathlib.Path | None,
 ) -> None:
     for path, payload in requests:
@@ -86,12 +103,14 @@ async def _process_session(
                         session.reserve_effort_resume(session.turn_seq)
                     session.touch()
                 response.update(
-                    previous_effort=previous,
-                    effort=updated,
-                    changed=updated != previous,
-                    at_boundary=updated == previous,
-                    applies="next_turn",
-                    auto_resume=actor == session.session_id and updated != previous,
+                    _AppliedEffort(
+                        previous_effort=previous,
+                        effort=updated,
+                        changed=updated != previous,
+                        at_boundary=updated == previous,
+                        applies="next_turn",
+                        auto_resume=actor == session.session_id and updated != previous,
+                    )
                 )
             warning = await session.publish_registration_async()
             if warning is not None:
@@ -109,7 +128,7 @@ async def _process_session(
 
 
 async def resume_changed(
-    sessions: Mapping[str, SessionState], send: Callable[[SessionState, str], Awaitable[dict[str, Any]]]
+    sessions: Mapping[str, SessionState], send: Callable[[SessionState, str], Awaitable[engine_types.DeliveryResult]]
 ) -> None:
     for session in tuple(sessions.values()):
         reserved = session.effort_resume_turn is not None

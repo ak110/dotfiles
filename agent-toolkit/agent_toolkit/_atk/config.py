@@ -144,7 +144,7 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
     updates = {key: _config_settings.normalize_setting(key, value) for key, value in updates.items()}
     updates, defaults = config_defaults.partition_default_values(updates)
     defaults_changed = config_defaults.remove_saved_keys(defaults)
-    env_updates = {key: value for key, value in updates.items() if key in env_values.SETTING_FILES}
+    env_updates = {key: value for key, value in updates.items() if key in env_values.SECRET_LINE_KEYS}
     env_changed = config_env.save(env_updates) if env_updates else False
     updates = {key: value for key, value in updates.items() if key not in env_updates}
     shared = {key: value for key, value in updates.items() if key in _config_settings.SHARED_SETTING_KEYS}

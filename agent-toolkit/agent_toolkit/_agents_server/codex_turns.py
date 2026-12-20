@@ -8,7 +8,7 @@ import logging
 import typing
 from typing import Any
 
-from agent_toolkit._agents_server import codex_providers, codex_resume_state, configured_model
+from agent_toolkit._agents_server import codex_providers, codex_resume_state, codex_types, configured_model
 from agent_toolkit._agents_server.codex_instructions import _current_service_tier, _send_with_service_tier
 from agent_toolkit._agents_server.codex_protocol import (
     JsonRpcResponseError,
@@ -180,7 +180,7 @@ class CodexTurnsMixin:
             and "subscription" not in allocation
         ):
             raise ValueError(Check.AUTHORITY.explain(config_resolution.ALLOCATION_DENIAL))
-        params: dict[str, Any] = {
+        turn_params: codex_types.TurnParams = {
             "threadId": session.session_id,
             "input": [{"type": "text", "text": prompt}],
             "cwd": session.cwd,
@@ -200,12 +200,13 @@ class CodexTurnsMixin:
             effort=session.effort,
         )
         if session.model is not None:
-            params["model"] = session.model
+            turn_params["model"] = session.model
         if session.effort is not None:
-            params["effort"] = session.effort
+            turn_params["effort"] = session.effort
         reply = session.codex_reply_start
         if reply is not None:
-            params["clientUserMessageId"] = reply.correlation
+            turn_params["clientUserMessageId"] = reply.correlation
+        params: dict[str, Any] = dict(turn_params)
 
         payg = (
             PaygBinding(

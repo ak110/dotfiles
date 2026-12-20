@@ -6,9 +6,8 @@ import json
 import os
 import pathlib
 from collections.abc import Generator
-from typing import Any
 
-from agent_toolkit._agents_server import service_transport
+from agent_toolkit._agents_server import service_transport, service_types
 from agent_toolkit._common import private_directory
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -40,7 +39,7 @@ def process_ended(identity: str) -> bool:
         return False
 
 
-def lookup(directory: pathlib.Path, instance: str) -> dict[str, Any] | None:
+def lookup(directory: pathlib.Path, instance: str) -> service_types.ReadyTarget | None:
     """接続時の相手確認と操作の認可は別に行う。  pyfltr: allow-comment"""
     try:
         target = json.loads(_record_path(directory, instance).read_text(encoding="utf-8"))
@@ -71,7 +70,7 @@ def lookup(directory: pathlib.Path, instance: str) -> dict[str, Any] | None:
 
 
 @contextlib.contextmanager
-def advertise(directory: pathlib.Path, target: dict[str, Any], alternate: pathlib.Path | None) -> Generator[None]:
+def advertise(directory: pathlib.Path, target: service_types.ReadyTarget, alternate: pathlib.Path | None) -> Generator[None]:
     path = _record_path(directory, target["server_instance"])
     path.parent.mkdir(mode=private_directory.MODE, exist_ok=True)
     payload = json.dumps({**target, "owner_endpoint": None if alternate is None else str(alternate)})

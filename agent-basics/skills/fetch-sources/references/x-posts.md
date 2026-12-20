@@ -1,6 +1,6 @@
 # X投稿のAPIと応答の例
 
-本書は、X投稿を`pytilpack fetch`で取得した出力では足りない時（`agent-basics:fetch-sources/SKILL.md`「X投稿の取得」に挙げた場合）に使う手順である。
+X投稿を`pytilpack fetch`で取得した出力では不足する場面（`agent-basics:fetch-sources/SKILL.md`「X投稿の取得」）で使うAPIパスとコマンド例を示す。
 
 | 対象 | 属性またはAPI v2のパス |
 | --- | --- |
@@ -42,11 +42,7 @@ jq -e 'select(.code == 200 and (.status | type == "object")) | .status |
 
 ## 投稿者のスレッドの取得例
 
-`agent-basics:fetch-sources/SKILL.md`「投稿者のスレッドの既定取得」に従い、投稿を要求や判断の根拠に使う場合は、通常はこの手順で1回取得する。
-`/2/status/<投稿ID>`は親の投稿だけを返し、投稿者が続きをリプライで書いた分は含まない。
-`/2/thread/<投稿ID>`の`thread[]`には対象の前後の投稿も含まれうる。
-前節の保存手順でURLのパスだけを`/2/thread/`に替え、別のファイルへ保存する。
-`curl`の成功と最終HTTP 200を確認してから、同じ`post_id`を使って次を実行する。
+`agent-basics:fetch-sources/SKILL.md`「投稿者のスレッドの既定取得」に従い、前節の保存手順でURLパスを`/2/thread/`に替えて別ファイルへ保存し、HTTP 200確認後に次を実行する。
 
 ```sh
 response_file='<thread応答JSONの絶対パス>'
@@ -92,23 +88,13 @@ jq -es --arg post_id "$post_id" '
       if $post.kind == "continuation" then $post + body else $post end]}' -- "$response_file"
 ```
 
-対象投稿の本文は前節で得たものを1回だけ使い、`continuation`（対象より後にある同じ著者の投稿）の本文を配列順に加える。
-`preceding`（同じ著者の先行投稿）、`other_author`（別の著者）、`unidentified`（投稿IDか著者IDを確認できない要素）は続きに含めない。
-記事がある後続は`article.text`と`article.created_at`を使う。
-本文ブロックの配列が空か得られない場合や、ブロックに文字列の`text`がない場合は、`article.text`を`null`にする。
-`article`がある場合は、その中で`null`の本文・作成日時を投稿IDごとに未取得とし、投稿の短文や概要で代用しない。
-後続の本文が空でも、判断に写真が必要なら次節の手順で保存済みのスレッド応答から選んだ後続の写真を調べる。
-
-`target_only: true`なら「この応答には対象投稿だけがあり、後続は含まれていない」と記録する。
-複数件の応答も、確認した投稿IDと未同定の要素を分け、応答外に続きがないとは判断しない。
-`thread`の明示的な`null`、キーの欠落、通信・HTTP・JSON解析などの失敗は理由を区別してスレッド未取得と記録する。
-未取得を「続きがない」根拠に使わない。
+- 対象投稿の本文は前節の取得分を使い、`continuation`（対象より後ろの同一著者投稿）だけを配列順に加える（`preceding`・`other_author`・`unidentified`は除外）。
+- 記事付き後続は`article.text`と`article.created_at`を使い、`null`時は概要代用による欠落を防ぐため投稿IDごとに未取得と記録する（後続写真が必要なら次節で保存済み応答から取得する）。
+- `target_only: true`は「この応答には対象投稿だけがあり後続は含まれない」と記録し、`thread`欠落・`null`・通信や解析失敗はスレッド未取得と記録して「続きが存在しない」根拠には使わない。
 
 ## 添付写真の保存例
 
-対象投稿の写真は、保存済みの`/2/status/`応答を指定し、`continuation_id`は空にする。
-後続の写真が判断に必要な場合は、前節で`continuation`と判定した投稿の`id`を`continuation_id`へ入れ、判定に使った`/2/thread/`応答を指定する。
-その応答の`thread[]`で同じIDの要素が1件だと確かめ、その要素の`media.photos`から必要な写真の添字（先頭は0）を選ぶ。
+対象投稿の写真は`/2/status/`応答で`continuation_id`を空にし、後続投稿の写真は`continuation`と判定した`id`を`continuation_id`に入れて`/2/thread/`応答から一意確認のうえ取得する。
 
 ```sh
 response_file='<保存済み応答JSONの絶対パス>'
@@ -127,4 +113,4 @@ photo_url=$(jq -er --arg continuation_id "$continuation_id" --argjson index "$ph
   curl -fsS --max-time 60 --proto '=https' --output "$image_file" --url "$photo_url"
 ```
 
-Windowsの`curl`でSSL証明書の失効確認エラーが出た環境では、`--ssl-no-revoke`で通信できた。
+Windowsの`curl`でSSL証明書の失効確認エラーが出た環境では、`--ssl-no-revoke`で通信できる。

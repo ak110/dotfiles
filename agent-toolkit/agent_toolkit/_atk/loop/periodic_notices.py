@@ -12,19 +12,19 @@ NOTICES = {
     ),
     "report": (
         "画面への点検報告",
-        "process-loop-upkeepの「画面への点検報告」に従いatk wi process-loop judgment reportで記録する",
+        "process-loop/references/upkeep.md「画面への点検報告」に従いatk wi process-loop judgment reportで記録する",
     ),
     "operations": ("サービスのログ点検", "候補を既存WIと照合して起票か追記をし、失敗した観測元を確かめる"),
     "glatasks": (
         "GLATasksのタスク取り込み",
-        "process-loop-upkeepの「GLATasksのタスク取り込み」に従い、未完了のタスクの方針をまとめてUWIで確かめ、認証の失敗は再連携を求める",
+        "process-loop/references/upkeep.md「GLATasksの取り込み」に従い、未完了のタスクの方針をまとめてUWIで確かめ、認証の失敗は再連携を求める",
     ),
     "followup": ("追従一覧の確認", "読み取りの失敗を解消する"),
     "efficiency": ("efficiency（効率の点検）", "枯渇・費用・採用の内訳・見送りを調べ、最大の要因を直すAWIを優先する"),
     "queue": (
         "キューの再判定",
         "atk wi process-loop candidates --pullで全候補を取り直し、"
-        "空きと未割当があればprocess-wi-selectionの「レーン分けと配分」に従い同じturnで割り当てを決める",
+        "空きと未割当があればprocess-wi/references/selection.md「レーン分けと配分」に従い同じturnで割り当てを決める",
     ),
 }
 

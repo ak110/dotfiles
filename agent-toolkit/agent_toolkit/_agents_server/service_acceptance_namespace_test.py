@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import service, service_forward, service_rpc, service_transport
+from agent_toolkit._agents_server import service, service_forward, service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     agents_generation_index,
@@ -46,7 +46,7 @@ def test_ensure_service_from_other_namespace_keeps_acceptance(tmp_path: pathlib.
     """2026-12-10、別の名前空間の起動確認が常駐を終了と誤り、受付を上書きした。  pyfltr: allow-comment"""
     directory = _service_directory(tmp_path, monkeypatch)
     registry = GenerationRegistry(directory)
-    record = {"generation": "G1", "endpoint": "resident-endpoint", "process": _OTHER}
+    record: service_types.GenerationTarget = {"generation": "G1", "endpoint": "resident-endpoint", "process": _OTHER}
     launches: list[object] = []
     monkeypatch.setattr(service_forward, "_launch_service", lambda *args, **_kwargs: launches.append(args))
     with service_alive.hold(directory, _OTHER):

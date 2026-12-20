@@ -8,10 +8,11 @@ import json
 import logging
 import pathlib
 from collections.abc import Sequence
-from typing import Any, Literal, cast
+from typing import Literal, cast
 
 from agent_toolkit._agents_server import (
     backends,
+    manager_types,
     notice_inbox,
     owner_lost,
     responses,
@@ -174,7 +175,9 @@ class ManagerRegistryRestore(responses.ManagerResponses):
                 return restored
         return resume_state
 
-    async def _expired_result_response(self, session_id: str, *, collector: str) -> dict[str, Any] | None:
+    async def _expired_result_response(
+        self, session_id: str, *, collector: str
+    ) -> manager_types.StoppedResult | manager_types.Expired | None:
         """期限切れsessionの未回収結果を1回だけ返す。"""
         resume_state = await self._resolve_expired_session(session_id)
         if resume_state is None:
@@ -185,7 +188,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         claimed = await self._claim_resume_result(resume_state, response, collector=collector)
         if self.expired_sessions.get(session_id) is resume_state:
             self.expired_sessions[session_id] = dataclasses.replace(resume_state, result_delivered=True)
-        return claimed or {"status": "expired"}
+        return cast(manager_types.StoppedResult | None, claimed) or {"status": "expired"}
 
     async def _resolve_stopped_session(self, session_id: str) -> SessionResumeState | None:
         resume_state = self.stopped_sessions.get(session_id)
@@ -357,7 +360,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             ActionableError(message, next_action=owner_lost.OWNER_LOST_NEXT_ACTION), delivery_class.RESENDABLE
         )
 
-    async def _kill_owner_lost(self, session_id: str) -> dict[str, Any] | None:
+    async def _kill_owner_lost(self, session_id: str) -> manager_types.Kill | None:
         resolution = await run_file_operation(session_registry.resolve, session_id)
         diagnosis = await self._diagnose_owner_lost(session_id, resolution)
         if diagnosis is None:
@@ -397,11 +400,11 @@ class ManagerRegistryRestore(responses.ManagerResponses):
                 ),
             )
         return {
-            "status": current.resume_info.status,
+            "status": cast(manager_types.ResultStatus, current.resume_info.status),
             "kill_requested": True,
             "stopped_processes": [session_registry.process_payload(process) for process in stopped],
             "next_action": (
-                "書き込みの解放を確認してから、同じ`session_id`へ新しい指示を送る。配送の成否が不明な指示は再送しない"
+                "書き込みの解放を確認してから同じ`session_id`へ新しい指示を送る。二重実行を防ぐため配送成否が不明な指示は先に状態を確認し未適用と分かるまで再送しない"
             ),
         }
 
@@ -548,16 +551,16 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         resume_state: SessionResumeState,
         *,
         collector: str,
-    ) -> dict[str, Any] | None:
+    ) -> manager_types.StoppedResult | None:
         response = self._stopped_result_response(resume_state)
         if response is None:
             return None
         claimed = await self._claim_resume_result(resume_state, response, collector=collector)
         if self.stopped_sessions.get(session_id) is resume_state:
             self.stopped_sessions[session_id] = dataclasses.replace(resume_state, result_delivered=True)
-        return claimed
+        return cast(manager_types.StoppedResult | None, claimed)
 
-    async def _expired_kill_response(self, session_id: str) -> dict[str, Any] | None:
+    async def _expired_kill_response(self, session_id: str) -> manager_types.Kill | None:
         """期限切れsessionなら中断対象がないことを示す成功応答を返す。"""
         resume_state = await self._resolve_expired_session(session_id)
         if resume_state is None:

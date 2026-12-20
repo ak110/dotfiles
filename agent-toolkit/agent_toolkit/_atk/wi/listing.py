@@ -17,7 +17,7 @@ from agent_toolkit._atk import git_sync_lock, lane_records
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import has_remote
-from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._atk.wi import archive, background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
@@ -41,7 +41,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_UWI,
     WI_TYPES,
 )
-from agent_toolkit._atk.wi.entry_text import EntryTexts, parse_frontmatter
+from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.formatters import (
     NewWorkItem,
     body_summary,
@@ -81,7 +81,7 @@ from agent_toolkit._atk.wi.listing_candidates import validate_candidate_branch
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_local_worktree, resolve_repo_id
 from agent_toolkit._atk.wi.sections import summary_record
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -327,8 +327,8 @@ def _local_worktrees(args: argparse.Namespace, target_values: list[str]) -> dict
     return worktrees
 
 
-def _staleness_paths(private_notes: pathlib.Path, filenames: list[str]) -> list[pathlib.Path]:
-    paths = []
+def _staleness_paths(private_notes: pathlib.Path, filenames: list[str]) -> dict[str, pathlib.Path | None]:
+    paths = {}
     for name in dict.fromkeys(filenames):
         if DATED_NAME.fullmatch(name) is None:
             raise ActionableError(
@@ -338,17 +338,12 @@ def _staleness_paths(private_notes: pathlib.Path, filenames: list[str]) -> list[
         dated = _wi_entries.entry_path(private_notes, name)
         candidates = (dated, *(private_notes / state / name for state in WI_STATES))
         path = next((candidate for candidate in candidates if candidate.is_file()), None)
-        if path is None:
-            raise ActionableError(
-                Check.MISTAKE.explain(f"指定されたWIが見つからない: {name}"),
-                next_action="ファイル名と同期状態を確かめ、対象のWI名を指定して再実行してください",
-            )
-        if not path.resolve().is_relative_to(private_notes.resolve()):
+        if path is not None and not path.resolve().is_relative_to(private_notes.resolve()):
             raise ActionableError(
                 Check.DATA.explain(f"指定されたWIが管理領域の外を指す: {name}"),
                 next_action="対象のWIを正規の保存先へ戻して再実行してください",
             )
-        paths.append(path)
+        paths[name] = path
     return paths
 
 
@@ -387,9 +382,19 @@ def _print_named_staleness(args: argparse.Namespace, private_notes: pathlib.Path
     now = datetime.datetime.now(datetime.UTC)
     entries = []
     texts = EntryTexts()
-    for path in _staleness_paths(private_notes, filenames):
+    paths = _staleness_paths(private_notes, filenames)
+    items = wi_archive.records(private_notes, (name for name, path in paths.items() if path is None))
+    archived = archive.bodies(private_notes, items)
+    for name, path in paths.items():
+        if path is None:
+            if name not in archived:
+                raise ActionableError(
+                    Check.MISTAKE.explain(f"指定されたWIが見つからない: {name}"),
+                    next_action="ファイル名と同期状態を確かめ、対象のWI名を指定して再実行してください",
+                )
+            path = private_notes / items[name].path
         try:
-            text = texts.read(path)
+            text = EntryText(archived[name]) if name in archived else texts.read(path)
         except OSError as error:
             raise ActionableError(
                 f"指定されたWIを読めない: {path.name} ({error})",
@@ -465,9 +470,27 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         return
     texts = EntryTexts()
     undecodable: list[pathlib.Path] = []
+    targets = getattr(args, "target_repo", None)
+    target_values = targets if isinstance(targets, list) else [targets] if targets else []
+    resolved_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in target_values))
+    archive_repos = _wi_filters.TargetRepoMatcher(resolved_repos)
+    archive_types = {args.type} if isinstance(args.type, str) else set(args.type)
     all_entries = tuple(
         _wi_entries.iter_entries(
-            private_notes, WI_STATES, None, texts=texts, indexed=not ranged, on_undecodable=undecodable.append
+            private_notes,
+            WI_STATES,
+            None,
+            texts=texts,
+            indexed=not ranged,
+            on_undecodable=undecodable.append,
+            archive_states=_wi_filters.resolve_states(args.status),
+            archive_filter=lambda _, item: (
+                ("all" in archive_types or item.metadata["type"] in archive_types)
+                and archive_repos.matches(item.metadata["target_repo"])
+                and _wi_filters.source_matches_any(item.metadata.get("source"), args.source)
+            ),
+            since=since,
+            until=until,
         )
     )
     _wi_entries.warn_undecodable(undecodable)
@@ -553,8 +576,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         if args.count:
             print(total)
         return
-    target_values = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
-    resolved_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in target_values))
     readiness_target = resolved_repos[0] if len(resolved_repos) == 1 else None
     branch_settings = _wi_branches.registry()
     target_branch = _wi_branches.requested_filter(args, resolved_repos, branch_settings)

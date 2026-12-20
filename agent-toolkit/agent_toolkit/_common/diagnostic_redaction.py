@@ -43,7 +43,7 @@ _PRIVATE_KEY = re.compile(
     re.DOTALL,
 )
 
-_GITHUB_TOKEN = re.compile(
+GITHUB_TOKEN = re.compile(
     r"(?<![A-Za-z0-9_])(?:"
     r"ghs_[0-9]+_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
     r"|gh[posu]_[A-Za-z0-9]{36}"
@@ -166,7 +166,7 @@ def contains_secret(text: str) -> bool:
     """
     if any(
         pattern.search(text) is not None
-        for pattern in (_PRIVATE_KEY, _AUTHORIZATION, _SCHEME_CREDENTIAL, _URL_USERINFO, _QUERY_CREDENTIAL, _GITHUB_TOKEN)
+        for pattern in (_PRIVATE_KEY, _AUTHORIZATION, _SCHEME_CREDENTIAL, _URL_USERINFO, _QUERY_CREDENTIAL, GITHUB_TOKEN)
     ):
         return True
     return any(
@@ -182,7 +182,7 @@ def redact_secrets(text: str) -> str:
     text = _SCHEME_CREDENTIAL.sub(rf"\1{REDACTED}", text)
     text = _URL_USERINFO.sub(rf"\1{REDACTED}@", text)
     text = _QUERY_CREDENTIAL.sub(rf"\1{REDACTED}", text)
-    return _GITHUB_TOKEN.sub(REDACTED, text)
+    return GITHUB_TOKEN.sub(REDACTED, text)
 
 
 def redact_diagnostic_values(value: Any) -> Any:

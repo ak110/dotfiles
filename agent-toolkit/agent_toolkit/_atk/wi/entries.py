@@ -1,11 +1,13 @@
 import dataclasses
 import datetime
+import heapq
 import pathlib
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk.wi import archive
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import filters as _wi_filters
@@ -15,6 +17,7 @@ from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontm
 from agent_toolkit._atk.wi.formatters import parse_source, parse_target_repo
 from agent_toolkit._atk.wi.frontmatter import write_entry_text
 from agent_toolkit._atk.wi.layout import entry_path, entry_state_of, iter_entry_paths, unique_dated_entry_path
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -157,6 +160,10 @@ def iter_entries(
     texts: EntryTexts | None = None,
     indexed: bool = False,
     on_undecodable: Callable[[pathlib.Path], None] | None = None,
+    archive_states: Iterable[str] = (),
+    archive_filter: Callable[[str, wi_archive.Record], bool] | None = None,
+    since: datetime.datetime | None = None,
+    until: datetime.datetime | None = None,
 ) -> Iterator[tuple[pathlib.Path, str, str, str, str | None]]:
     """作業項目を状態・対象repo・種別で限定して返す。  pyfltr: allow-comment
 
@@ -191,6 +198,22 @@ def iter_entries(
             )
     else:
         rows = _read_entries(private_notes, texts, on_undecodable)
+    historical = selected_states.intersection(archive_states, ("adopted", "rejected"))
+    if historical:
+        items = {
+            name: record
+            for name, record in wi_archive.records(private_notes).items()
+            if record.metadata["state"] in historical
+            and ("all" in entry_types or record.metadata["type"] in entry_types)
+            and matcher.matches(record.metadata["target_repo"])
+            and archive.in_range(record, since, until)
+            and (archive_filter is None or archive_filter(name, record))
+            and not (private_notes / record.path).exists()
+        }
+        archived = (
+            (private_notes / items[name].path, EntryText(text)) for name, text in archive.bodies(private_notes, items).items()
+        )
+        rows = heapq.merge(rows, archived, key=lambda row: row[0])
     for path, text in rows:
         state = "inbox" if parse_frontmatter(text) is None else entry_state_of(path, text)
         if state not in selected_states:
@@ -265,15 +288,18 @@ def read_named_entries(
     candidates: dict[str, pathlib.Path] = {}
 
     dated = {normalized: unique_dated_entry_path(private_notes, normalized) for _, normalized in filenames}
-    if all(path is not None for path in dated.values()):
+    items = wi_archive.records(private_notes, (name for name, path in dated.items() if path is None))
+    archived = archive.bodies(private_notes, items)
+    if all(path is not None or name in archived for name, path in dated.items()):
         candidates = {name: path for name, path in dated.items() if path is not None}
     else:
         for path in iter_entry_paths(private_notes):
             candidates.setdefault(path.name, path)
+    candidates.update({name: private_notes / item.path for name, item in items.items()})
     for requested, normalized in filenames:
         path = candidates.get(normalized)
         if path is not None:
-            text = texts.read(path)
+            text = EntryText(archived[normalized]) if normalized in archived else texts.read(path)
             parsed = parse_frontmatter(text)
             kind = normalized_wi_type(parsed[0].get("type")) if parsed is not None else None
             if "all" not in kinds and kind not in kinds:
@@ -308,15 +334,31 @@ def select_entries(
     user_comment: str = "all",
     indexed: bool = False,
     merge_branch: str = "all",
+    submitted_since: datetime.date | None = None,
 ) -> list[EntryRecord]:
     selected: list[EntryRecord] = []
     states = _wi_filters.resolve_states(status)
     kinds = {entry_type} if isinstance(entry_type, str) else set(entry_type)
     matcher = _wi_filters.TargetRepoMatcher(target_repo)
+
+    def included(name: str, item: wi_archive.Record) -> bool:
+        if submitted_since is not None and datetime.date.fromisoformat(name[:8]) < submitted_since:
+            return False
+        return _wi_filters.source_matches_any(item.metadata.get("source"), source)
+
     entries = (
         snapshot
         if snapshot is not None
-        else iter_entries(private_notes, states, target_repo, entry_type, texts=texts, indexed=indexed)
+        else iter_entries(
+            private_notes,
+            states,
+            target_repo,
+            entry_type,
+            texts=texts,
+            indexed=indexed,
+            archive_states=states,
+            archive_filter=included,
+        )
     )
     for entry in entries:
         _, _, text, _, actual_type = entry

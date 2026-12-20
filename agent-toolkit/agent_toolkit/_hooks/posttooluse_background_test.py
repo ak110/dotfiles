@@ -13,7 +13,6 @@ from agent_toolkit._hooks import (
     bugfix_gate,
     posttooluse,
     stop,
-    termination_evidence,
     user_prompt_submit,
 )
 from agent_toolkit._hooks.pretooluse import dispatch
@@ -213,35 +212,6 @@ def test_bash_result_is_recorded_at_matched_completion(
         assert state[GUIDANCE_STATE]["main"] == [RESULT_GUIDANCE_NAMES[receipt]]
 
 
-@pytest.mark.parametrize("phase", ("launch", "completion"))
-def test_failed_deliverable_is_not_observed_until_background_completion(tmp_path: pathlib.Path, phase: str) -> None:
-    session = "background-deliverable"
-    termination_evidence.observe_tool(
-        json.dumps(
-            {
-                "session_id": session,
-                "cwd": str(tmp_path),
-                "tool_name": "Bash",
-                "tool_use_id": "previous-success",
-                "tool_input": {"command": "atk wi add --body-file example.md"},
-                "tool_response": {"exit_code": 0},
-            }
-        ),
-        after=True,
-    )
-    event, output = _bash_launch(tmp_path, session, "atk wi add --body-file real.md")
-
-    def records() -> dict:
-        return session_state.read_state(session)[termination_evidence.STATE_KEY]["calls"]
-
-    if phase == "launch":
-        assert "toolu_background" not in records()
-        return
-    output.write_text("失敗: WIを保存できない\n", encoding="utf-8")
-    _completion(event, output, 1)
-    assert records()["toolu_background"][0]["kind"] == "failure"
-
-
 def test_session_exit_resets_process_wi_when_background_job_finishes(tmp_path: pathlib.Path) -> None:
     session = "background-session-exit"
     session_state.update_state(session, lambda state: {**state, "process_wi_skill_invoked": True})
@@ -340,7 +310,6 @@ def test_unusable_bash_completion_preserves_results_without_rescanning(
     def observed() -> tuple:
         state = session_state.read_state(session)
         return (
-            state.get(termination_evidence.STATE_KEY, {}).get("calls", {}),
             state.get("current_plan_file_path"),
             state.get("process_wi_skill_invoked"),
             state.get(bugfix_gate.FAILURE_STATE_KEY),

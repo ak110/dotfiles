@@ -221,13 +221,6 @@ class TestManifestCheck:
         assert _agent_messages(result).strip() == ""
 
 
-def _assert_confirmation_denied(result):
-    assert result.returncode == 0
-    specific = json.loads(result.stdout)["hookSpecificOutput"]
-    assert specific["permissionDecision"] == "deny"
-    return specific["permissionDecisionReason"]
-
-
 class TestUserFacingTextChecks:
     @pytest.mark.parametrize(
         ("field", "text", "warned"),
@@ -280,37 +273,15 @@ class TestUserFacingTextChecks:
         assert specific.get("permissionDecision") != "deny"
         assert "[block]" not in result.stderr
 
-    @pytest.mark.parametrize("count", [1, 2])
-    def test_missing_confirmation_subject_is_blocked(self, count: int) -> None:
+    def test_question_without_confirmation_subject_is_allowed(self) -> None:
         payload = _user_facing_payload("label", "配らない（推奨）")
-        questions = payload["tool_input"]["questions"]
-        questions *= count
-        for question in questions:
-            question["question"] = "全環境に配りますか。"
+        payload["tool_input"]["questions"][0]["question"] = "全環境に配りますか。"
 
         result = _run(payload)
 
-        reason = _assert_confirmation_denied(result)
-        assert "質問1" in reason
-        assert ("質問2" in reason) is (count == 2)
-        assert "送り直す" in reason
-        assert "回答前に進めない" in reason
-        assert "認可を要する操作" in reason and "edit" in reason
-        assert "費用" in reason and "取り下げる" in reason
-
-    def test_mixed_confirmation_subjects_only_identify_question_to_fix(self) -> None:
-        payload = _user_facing_payload("question", "確認区分: 認可: 外部サービスの設定変更")
-        questions = payload["tool_input"]["questions"]
-        assert _run(payload).returncode == 0
-        questions.append({**questions[0], "question": "確認区分: 選好:"})
-
-        result = _run(payload)
-        reason = _assert_confirmation_denied(result)
-        assert "質問1" not in reason
-        assert "質問2" in reason
-
-        questions[1]["question"] = "確認区分: 選好: 通知先"
-        assert _run(payload).returncode == 0
+        assert result.returncode == 0
+        specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
+        assert specific.get("permissionDecision") != "deny"
 
     @pytest.mark.parametrize("field", ["question", "header", "label", "description", "plan"])
     def test_checks_each_user_facing_field(self, field: str) -> None:

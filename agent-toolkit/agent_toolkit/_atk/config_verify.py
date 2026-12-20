@@ -12,10 +12,10 @@ def verify_saved_setting(key: str, value: str, *, account: str | None = None) ->
     if config_defaults.is_default_value(key, value):
         value = config_defaults.default_value(key)
     effective = resolve_mutable_setting(key, account=account)
-    if key in env_values.SETTING_FILES:
+    if key in env_values.SECRET_LINE_KEYS:
         saved = _config_settings.local_setting_strings(_config_settings.load_config_strict()).get(key, "")
         expected = env_values.restore(key, value, saved)
-        if env_values.parse(effective) == env_values.parse(expected):
+        if env_values.parse_setting(key, effective) == env_values.parse_setting(key, expected):
             return
     if effective == value:
         return

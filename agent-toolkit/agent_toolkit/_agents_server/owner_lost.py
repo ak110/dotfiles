@@ -18,10 +18,24 @@ import json
 import os
 import pathlib
 from collections.abc import Iterator
-from typing import Any
+from typing import Literal, TypedDict
 
 from agent_toolkit._agents_server import notice_inbox, retained_results, shared_layout, status_file
 from agent_toolkit._common import session_registry, status_reader
+from agent_toolkit._common.process_identity import ProcessPayload
+
+
+class RecordedProcess(ProcessPayload):
+    role: Literal["owner_server", "executor"]
+    alive: bool
+
+
+class Diagnostics(TypedDict):
+    ownership: Literal["owner_lost"]
+    recorded_processes: list[RecordedProcess]
+    owner_root_session_id: str | None
+    stranded_notice_count: int
+
 
 OWNER_LOST_NEXT_ACTION = (
     "所有サーバーを失った実行中のため、次のどちらかを選ぶ。"
@@ -38,9 +52,9 @@ class OwnerLost:
     resolution: session_registry.SessionResolution
     stranded_notice_count: int
 
-    def diagnostics(self) -> dict[str, Any]:
+    def diagnostics(self) -> Diagnostics:
         resolution = self.resolution
-        processes: list[dict[str, Any]] = []
+        processes: list[RecordedProcess] = []
         if resolution.owner_process is not None:
             processes.append(
                 {

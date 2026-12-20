@@ -160,7 +160,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                     component="effortの変更",
                     evidence="診断と対象sessionの状態",
                     first_step="`atk agents show`で対象と設定済みのeffortを確認してください",
-                    retry="応答を失っただけなら再発行しないでください。未適用を確認できた場合だけ再試行してください",
+                    retry="二重実行を防ぐため応答を失っただけなら再発行せず、未適用を確認できた場合だけ再試行してください",
                 ),
             )
             return 1
@@ -343,7 +343,7 @@ _OWNER_LOST_FIELDS = ("ownership", "recorded_processes", "owner_root_session_id"
 """所有サーバーを失った実行中のsessionだけが持つ診断と案内の項目。"""
 
 
-def _registry_interrupted_turns(session_id: str) -> list[dict[str, Any]]:
+def _registry_interrupted_turns(session_id: str) -> list[result_projection.InterruptedTurn]:
     if not shared_layout.valid_session_id(session_id):
         return []
     return result_projection.interrupted_turns_projection(session_registry.resolve(session_id).interrupted_turns)
@@ -365,7 +365,7 @@ def _watch_list(*, include_terminated: bool) -> int:
         return 0
 
 
-def _human_tree(groups: list[tuple[str, list[dict[str, Any]]]], *, columns: int, now: datetime.datetime) -> str:
+def _human_tree(groups: session_listing.Groups, *, columns: int, now: datetime.datetime) -> str:
     """ルートと委譲先の関係を端末で選択しやすいツリーにし、session IDの右側へstatusLine相当の状況を並べる。
 
     session IDは端末幅によらず省略しない。右側の状況は端末幅に収まるよう、行動・進捗の欄へ
@@ -478,7 +478,7 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_sinc
     return 0
 
 
-def _show_session(session_id: str, root: str | None) -> dict[str, Any] | None:
+def _show_session(session_id: str, root: str | None) -> session_listing.ListingRow | None:
     selected = (
         next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
         if root is not None

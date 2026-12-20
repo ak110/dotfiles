@@ -67,6 +67,7 @@ class TestCodexApplyPatchPlanFile:
             ("codex-plan-update", _patch(f"*** Update File: {updated}\n@@\n-# 旧\n+# 新\n"), False),
         ):
             assert session_state.update_state(session_id, lambda _previous: env_state)
+            del expected
             result = _run(_codex_payload(patch_text, tmp_path, session_id), state_dir=tmp_path)
-            assert ("run-script wi-processing-list-check --" in result.stdout) is expected
+            assert result.returncode == 0 and not result.stdout
             assert _read_state(tmp_path, session_id).get("current_plan_file_path") is not None

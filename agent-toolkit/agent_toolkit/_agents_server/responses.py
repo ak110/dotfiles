@@ -6,7 +6,7 @@ import datetime
 import json
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from agent_toolkit._agents_server import (
@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     notice_inbox,
     record_paths,
     result_projection,
+    result_types,
     retained_results,
     state,
 )
@@ -98,8 +99,91 @@ REPLY_NEXT_ACTIONS = {
 EXPIRED_KILL_NEXT_ACTION = "中断対象は無い。未回収の結果は`atk agents wait`で受領する"
 
 
-def listed_public_session(session: dict[str, Any]) -> dict[str, Any]:
-    public = {"session_id": session["session_id"], "status": session["status"]}
+class PublicSession(TypedDict):
+    session_id: str
+    status: result_types.ListedStatus
+    engine: NotRequired[str]
+    model: NotRequired[str | None]
+    effort: NotRequired[str | None]
+    seconds_since_activity: NotRequired[int]
+    api_error: NotRequired[result_projection.ApiError]
+    owner_server_instance: NotRequired[str]
+    display_status: NotRequired[str]
+    error: NotRequired[object]
+
+
+class StartResponse(TypedDict):
+    session_id: str
+    status: result_types.SessionStatus
+    label: str
+    launch_identity: NotRequired[result_types.LaunchIdentity]
+    observed_identity: NotRequired[None]
+    root_session_id: NotRequired[str]
+    launch_preference: NotRequired[object]
+    warnings: NotRequired[list[str]]
+    admission_wait_seconds: NotRequired[float]
+    admission_limit: NotRequired[int]
+    excluded_candidates: NotRequired[list[result_types.Candidate]]
+    engine: NotRequired[str]
+    model: NotRequired[str | None]
+    effort: NotRequired[str | None]
+    fast_mode: NotRequired[bool]
+    next_action: NotRequired[str]
+    persistence_warnings: NotRequired[list[dict[str, str]]]
+    cwd: NotRequired[str]
+    model_type: NotRequired[str | None]
+    handoff_record_path: NotRequired[str]
+
+
+class SendResponse(TypedDict):
+    delivery: state.ResumeDelivery | Literal["steered", "queued", "reply_duplicate"]
+    label: str
+    warnings: NotRequired[list[str]]
+    root_session_id: NotRequired[str]
+    previous_result: NotRequired[dict[str, Any]]
+    notices: NotRequired[list[dict[str, str]]]
+    delivery_evidence: NotRequired[Mapping[str, object]]
+    next_action: NotRequired[str]
+
+
+class HandoffResponse(TypedDict):
+    delivery: Literal["reply_handoff_required"]
+    label: str
+    handoff_from: str
+    handoff_record_only: bool
+    handoff_reason: str
+    next_action: str
+
+
+class ResumeResponse(TypedDict):
+    delivery: state.ResumeDelivery
+    label: str
+    error: NotRequired[object]
+    previous_result: NotRequired[state.PreviousResult]
+
+
+class ListedSession(result_projection.Activity):
+    session_id: str
+    status: result_types.ListedStatus
+    progress: str
+    model_type: str | None
+    launch_kind: state.LaunchKind
+    label: str
+    result_available: bool
+    engine: str
+    model: str | None
+    effort: str | None
+    turn_seq: int
+    started_at: NotRequired[str]
+
+
+class RecoveredResult(TypedDict):
+    status: result_types.ResumeStatus
+    recovery: Literal["result_unavailable"]
+
+
+def listed_public_session(session: Mapping[str, Any]) -> PublicSession:
+    public: PublicSession = {"session_id": session["session_id"], "status": session["status"]}
     for key in ("engine", "model", "effort"):
         if key in session:
             public[key] = session[key]
@@ -114,7 +198,7 @@ def listed_public_session(session: dict[str, Any]) -> dict[str, Any]:
     return public
 
 
-def public_start_response(response: Mapping[str, Any]) -> dict[str, Any]:
+def public_start_response(response: Mapping[str, Any]) -> StartResponse:
     """起動の応答のうち委譲元へ公開する項目を返す。
 
     候補を切り替えて成立した起動だけが、除外した候補と採用した候補を加える。
@@ -123,7 +207,7 @@ def public_start_response(response: Mapping[str, Any]) -> dict[str, Any]:
     サーバーがroot sessionの識別子を保持する場合は`root_session_id`も加える。
     起動直後に失敗で終了した応答は、委譲元が状態値だけで次の行動を決められるよう`next_action`を加える。
     """
-    public: dict[str, Any] = {key: response[key] for key in ("session_id", "status", "label")}
+    public: StartResponse = {"session_id": response["session_id"], "status": response["status"], "label": response["label"]}
     if all(key in response for key in ("engine", "model", "effort")):
         public["launch_identity"] = {
             "engine": response["engine"],
@@ -147,7 +231,8 @@ def public_start_response(response: Mapping[str, Any]) -> dict[str, Any]:
         public["engine"] = response["engine"]
         public["model"] = response["model"]
         public["effort"] = response["effort"]
-        public.update(state.fast_mode_fields(response.get("engine"), response.get("fast_mode")))
+        if fast := state.fast_mode_fields(response.get("engine"), response.get("fast_mode")):
+            public["fast_mode"] = fast["fast_mode"]
     if response["status"] == "failed":
         public["next_action"] = _START_FAILED_NEXT_ACTION
     if response.get("persistence_warnings"):
@@ -161,15 +246,18 @@ def public_start_response(response: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def public_send_message_response(response: Mapping[str, Any], *, recipient: str | None = None) -> dict[str, Any]:
-    public: dict[str, Any] = {"delivery": response["delivery"], "label": response["label"]}
-    if response["delivery"] == "reply_handoff_required":
-        return {
-            **public,
+    delivery, label = response["delivery"], response["label"]
+    if delivery == "reply_handoff_required":
+        handoff: HandoffResponse = {
+            "delivery": delivery,
+            "label": label,
             "handoff_from": response["handoff_from"],
             "handoff_record_only": response["handoff_record_only"],
             "handoff_reason": response["handoff_reason"],
             "next_action": REPLY_NEXT_ACTIONS["reply_handoff_required"],
         }
+        return dict(handoff)
+    public: SendResponse = {"delivery": delivery, "label": label}
     if response.get("warnings"):
         public["warnings"] = response["warnings"]
     if "root_session_id" in response:
@@ -183,23 +271,23 @@ def public_send_message_response(response: Mapping[str, Any], *, recipient: str 
         public["notices"] = [result_projection.public_notice(notice) for notice in response["notices"]]
     if response.get("delivery_evidence"):
         public["delivery_evidence"] = response["delivery_evidence"]
-    next_action = REPLY_NEXT_ACTIONS.get(response["delivery"])
+    next_action = REPLY_NEXT_ACTIONS.get(delivery)
     if (response.get("delivery_evidence") or {}).get("mark") == "not_delivered":
         next_action = response["delivery_evidence"].get("next_action", delivery_records.RESEND_ACTION)
     error = response.get("error")
     if (
-        response["delivery"] == "reply_failed"
+        delivery == "reply_failed"
         and isinstance(error, dict)
         and error.get("codexErrorInfo") == codex_resume_state.WRITER_CONFLICT
     ):
         next_action = codex_resume_state.WRITER_CONFLICT_NEXT_ACTION
-    if response["delivery"] in {"reply_started", "steered", "queued"} and result_projection.is_finalized_wait_statement(
+    if delivery in {"reply_started", "steered", "queued"} and result_projection.is_finalized_wait_statement(
         public.get("previous_result", {})
     ):
         next_action = "追送は配送済み。同じ入力を再送せず、現在のturnの結果を`atk agents wait`で受け取る"
     if next_action is not None:
         public["next_action"] = next_action
-    return public
+    return dict(public)
 
 
 PREVIOUS_RESULT_INLINE_LIMIT = 1000
@@ -231,11 +319,11 @@ def excluded_candidate_payload(
     excluded: Mapping[ModelCandidate, str],
     session_ids: Mapping[ModelCandidate, str] | None = None,
     resets: Mapping[ModelCandidate, datetime.datetime] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[result_types.Candidate]:
     """除外した候補を応答の形にする。解除の時刻が分かる候補は`resets_at`（ISO 8601）を持つ。  pyfltr: allow-comment"""
-    payload: list[dict[str, Any]] = []
+    payload: list[result_types.Candidate] = []
     for (engine, model, effort), reason in sorted(excluded.items()):
-        item = {"engine": engine, "model": model, "effort": effort, "reason": reason}
+        item: result_types.Candidate = {"engine": engine, "model": model, "effort": effort, "reason": reason}
         candidate = (engine, model, effort)
         if session_ids is not None and candidate in session_ids:
             item["session_id"] = session_ids[candidate]
@@ -260,12 +348,13 @@ class ManagerResponses(manager_base.ManagerBase):
     def _stopped_result_response(resume_state: SessionResumeState) -> dict[str, Any] | None:
         if resume_state.result_delivered or resume_state.status not in TERMINAL_STATUSES or resume_state.finalized_at is None:
             return None
-        response: dict[str, Any] = {
+        message: result_types.Message = {
             "status": resume_state.status,
             "agent_message": resume_state.agent_message,
         }
         if resume_state.error is not None and resume_state.error != "" and resume_state.error != {}:
-            response["error"] = resume_state.error
+            message["error"] = resume_state.error
+        response = dict(message)
         next_action = handoff_next_action.result_next_action(
             {
                 "session_id": resume_state.session_id,
@@ -283,20 +372,21 @@ class ManagerResponses(manager_base.ManagerBase):
 
     @staticmethod
     def _recovered_result_response(resume_state: SessionResumeState) -> dict[str, Any]:
-        return {"status": resume_state.status, "recovery": "result_unavailable"}
+        result: RecoveredResult = {"status": resume_state.status, "recovery": "result_unavailable"}
+        return dict(result)
 
     @staticmethod
     def _listed_session(
         session: SessionState | SessionResumeState,
         *,
-        status: str,
+        status: result_types.ListedStatus,
         progress: str,
         result_available: bool,
     ) -> dict[str, Any]:
         label = session.label
         if len(label) > 100:
             label = f"{label[:100]}…"
-        listed: dict[str, Any] = {
+        listed: ListedSession = {
             "session_id": session.session_id,
             "status": status,
             "progress": progress,
@@ -311,15 +401,13 @@ class ManagerResponses(manager_base.ManagerBase):
         }
         if session.started_at is not None:
             listed["started_at"] = session.started_at
-        listed.update(
-            result_projection.activity_projection(
-                updated_at=session.updated_at,
-                output_updated_at=session.output_updated_at,
-                started_at=session.started_at,
-                api_error=getattr(session, "api_error", None) if status == "running" else None,
-            )
+        activity = result_projection.activity_projection(
+            updated_at=session.updated_at,
+            output_updated_at=session.output_updated_at,
+            started_at=session.started_at,
+            api_error=getattr(session, "api_error", None) if status == "running" else None,
         )
-        return listed
+        return {**listed, **activity}
 
     @staticmethod
     async def _unresolved_session_error(
@@ -402,7 +490,7 @@ class ManagerResponses(manager_base.ManagerBase):
         observed_identity: PublicIdentity | None = None,
         identity_read: bool = False,
     ) -> dict[str, Any]:
-        response: dict[str, Any] = session.public_status(include_result=include_result and session.result_available)
+        response: result_types.PublicStatus = session.public_status(include_result=include_result and session.result_available)
         if not include_result and session.result_available:
             response = {"status": "expired"} if session.result_delivered else {"status": "running", "progress": ""}
         if response.get("status") in TERMINAL_STATUSES:
@@ -428,8 +516,8 @@ class ManagerResponses(manager_base.ManagerBase):
             {"session_id": session.session_id, "engine": session.engine, **response}
         )
         if next_action is not None:
-            response = result_projection.append_result_next_action(response, next_action)
-        return response
+            return result_projection.append_result_next_action(dict(response), next_action)
+        return dict(response)
 
     async def _claim_resume_result(
         self, resume_state: SessionResumeState, response: dict[str, Any], *, collector: str
@@ -478,9 +566,14 @@ class ManagerResponses(manager_base.ManagerBase):
         except Exception:
             if not pending.prompt.before_send_error:
                 raise
-            return {"delivery": "reply_failed", "label": pending.state.label, "error": pending.prompt.before_send_error}
-        delivery = pending.delivery
-        response: dict[str, Any] = {"delivery": delivery, "label": session.label}
+            failure: ResumeResponse = {
+                "delivery": "reply_failed",
+                "label": pending.state.label,
+                "error": pending.prompt.before_send_error,
+            }
+            return dict(failure)
+        delivery = pending.prompt.delivery
+        response: ResumeResponse = {"delivery": delivery, "label": session.label}
         if delivery == "reply_failed" and isinstance(session.error, dict) and session.error.get("requestNotSent") is True:
             response["error"] = {"requestNotSent": True}
         if delivery == "reply_failed" and pending.prompt.before_send_error:
@@ -494,5 +587,6 @@ class ManagerResponses(manager_base.ManagerBase):
         previous_result = pending.take_previous_result()
         if previous_result:
             response["previous_result"] = state.PreviousResult(previous_result, pending.state)
-        response.update(vars(self).get("_admission_wait_fields", {}).pop(session.session_id, {}))
-        return response
+        admitted = dict(response)
+        admitted.update(vars(self).get("_admission_wait_fields", {}).pop(session.session_id, {}))
+        return admitted

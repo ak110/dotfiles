@@ -45,11 +45,13 @@ dotfilesのレーンは、Pythonファイルか役割文書を変えた候補を
 同じ日の15時35分から17時20分までにCodexのレーンで終わったこの試験7回のうち、成功は1回（27分）だけで、3回は途中で打ち切られ、2回は失敗し、1回は6分かけて全件が必要と判定しただけだった。
 候補のCI全体は所要の中央値が11分で、負荷を受けず、Windowsでも確かめる。
 CIの同時実行は20ジョブまで、全件の延べ時間は約2時間なので、1時間に約10回が上限になる（12月19日の調査時点で、その前の2時間の使用率は52%だった）。
+この平均は、候補が集中する時間帯の順番待ちを表していなかった。
+候補のCIの中央値は、12月19日9時から20日0時20分までの32件で17.4分、12月20日1時35分に見た直近の20件で25.1分まで延び、12月20日に順番待ちを減らした（`design-release-ci-ownership.md`）。
 手元の`make test`の成功を統合の条件に使う形も、同じ負荷を生むためやめた。
 
 dotfilesの統合の検証は、変更ファイルと変更したモジュールを使う試験のlintと、変わった試験と常時対象の試験を手元で実行する（`scripts/pyfltr_precommit.py --integration`）。
 pytestの範囲を変わった試験に絞ったのは2026年12月8日からの暫定である。
-戻す基準、lintへ加える試験の選び方、直接importだけの選定から広げた比較は`.claude/skills/dotfiles-integration-verification/references/verification-publishing.md`「統合時の検証の実装と観測」にある。
+戻す基準、lintへ加える試験の選び方、直接importだけの選定から広げた比較は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」にある。
 手順は`.claude/skills/develop-dotfiles/SKILL.md`「統合の最終検証」にある。
 手書きの選定規則とエージェントの意味判定で統合前の必須試験を選ぶ方式は撤去した。
 選定漏れのたびに規則と証拠の受け渡しを足し続けていた（経緯は`git log -i -E --grep='横断検証|利用試験'`）。

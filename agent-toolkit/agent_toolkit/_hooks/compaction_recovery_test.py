@@ -9,7 +9,7 @@ import shlex
 import pytest
 
 from agent_toolkit._atk import run_script
-from agent_toolkit._hooks import rules_context, user_prompt_submit, work_contract
+from agent_toolkit._hooks import rules_context, work_contract
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process as run_hook
 
 
@@ -115,15 +115,13 @@ def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, cap
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args, **_kwargs: tmp_path)
     monkeypatch.setattr(work_contract, "record_path", lambda _session: tmp_path / "work-contract.md")
-    monkeypatch.setattr(user_prompt_submit.termination_evidence, "observe_user", lambda *_args: None)
     contract = tmp_path / "work-contract.md"
     contract.write_text("目的: 作業を完了する\n", encoding="utf-8")
     session = "original-resume"
-    for index, prompt in enumerate(instructions):
+    for prompt in instructions:
         notified = run_hook("user_prompt_submit", {"session_id": session, "prompt": prompt})
         assert notified.returncode == 0
         context = json.loads(notified.stdout)["hookSpecificOutput"]["additionalContext"] if notified.stdout.strip() else ""
-        assert (work_contract.short_notice(contract) in context) == (index == 0)
         assert "目的: 作業を完了する" not in context
     transcript = tmp_path / "transcript.jsonl"
     transcript.write_text(
@@ -151,7 +149,6 @@ def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, cap
     contract.write_text(f"目的: 作業を完了する\n現在の指示: {retained}\n", encoding="utf-8")
     restart = run_hook("user_prompt_submit", {"session_id": session, "prompt": "続きを進めて"})
     assert restart.returncode == 0 and retained not in restart.stdout
-    assert work_contract.short_notice(contract) in json.loads(restart.stdout)["hookSpecificOutput"]["additionalContext"]
 
 
 def test_resolved_resume_notice_path_is_accepted_by_prepare(

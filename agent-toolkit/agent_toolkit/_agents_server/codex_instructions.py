@@ -13,8 +13,8 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from agent_toolkit._agents_server import codex_types, service_io
 from agent_toolkit._agents_server import plugin_root as plugin_roots
-from agent_toolkit._agents_server import service_io
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.launch_prompts import (
@@ -44,7 +44,7 @@ _BOUNDARY_PATH_PATTERN = re.compile(rf'<{AUTO_INSERTED_ELEMENT}\b[^>]*\spath="([
 
 async def _logged_in_payment(
     request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]], auth: dict[str, Any] | None
-) -> str | None:
+) -> typing.Literal["subscription"] | None:
     """接続を切り替えない起動の支払い区分を、ChatGPTのログインならサブスクリプションとする。  pyfltr: allow-comment"""
     if auth is None:
         try:
@@ -99,7 +99,7 @@ async def _current_service_tier(
 
 async def _send_with_service_tier(
     client: Any,
-    method: str,
+    method: typing.Literal["turn/start", "thread/start", "thread/resume"],
     params: dict[str, Any],
     decision: codex_fast_mode.FastTier,
     *,
@@ -197,8 +197,8 @@ def _developer_instructions(launch_kind: LaunchKind) -> str:
     )
 
 
-def codex_instruction_fields(launch_kind: LaunchKind | None = None) -> dict[str, str]:
-    fields = {"baseInstructions": base_instructions()}
+def codex_instruction_fields(launch_kind: LaunchKind | None = None) -> codex_types.Instructions:
+    fields: codex_types.Instructions = {"baseInstructions": base_instructions()}
     if launch_kind is not None:
         fields["developerInstructions"] = _developer_instructions(launch_kind)
     return fields
@@ -212,7 +212,7 @@ class CodexInstructionsMixin:
 
     def _thread_config(
         self: CodexManager, session_id: str | None = None, *, lightweight: bool, client: Any = None
-    ) -> tuple[dict[str, Any], str | None, str | None]:
+    ) -> tuple[codex_types.ThreadConfig, str | None, str | None]:
         config = self._base_thread_config(lightweight=lightweight)
         owner_session_id = self._root_session_id
         if owner_session_id is None:
@@ -222,11 +222,11 @@ class CodexInstructionsMixin:
             writer_session_id = uuid.uuid4().hex
             if session_id is not None:
                 self._writer_session_ids[session_id] = writer_session_id
-        config.update(self._agents_server_config(owner_session_id, writer_session_id, client))
+        config["mcp_servers"] = self._agents_server_config(owner_session_id, writer_session_id, client)["mcp_servers"]
         return config, owner_session_id, writer_session_id
 
     @staticmethod
-    def _agents_server_config(owner_session_id: str, writer_session_id: str, client: Any = None) -> dict[str, Any]:
+    def _agents_server_config(owner_session_id: str, writer_session_id: str, client: Any = None) -> codex_types.ServerConfig:
         """内側のMCPサーバーへ状態ファイルの書込主体を配送する設定を返す。
 
         `env_vars`は内側MCPを起動するApp Server（`client`）へ実際に渡した環境から選ぶ。
@@ -260,7 +260,7 @@ class CodexInstructionsMixin:
         }
 
     @staticmethod
-    def _base_thread_config(*, lightweight: bool) -> dict[str, Any]:
+    def _base_thread_config(*, lightweight: bool) -> codex_types.ThreadConfig:
         """thread開始・再開のリクエストへ常に載せる設定を返す。
 
         `bypass_hook_trust`は、hookの定義が変わった後もcodexが承認済みの記録を要求せずにhookを実行するために渡す。
@@ -271,7 +271,7 @@ class CodexInstructionsMixin:
         `thread/start`系リクエストの`config`だけが受理する。
         """
 
-        config: dict[str, Any] = {
+        config: codex_types.ThreadConfig = {
             "bypass_hook_trust": True,
             "features": {"context_management": {"experimental_mode": False}},
         }
@@ -280,13 +280,13 @@ class CodexInstructionsMixin:
         return config
 
     @staticmethod
-    def _explore_config(config: dict[str, Any]) -> dict[str, Any]:
+    def _explore_config(config: codex_types.ThreadConfig) -> codex_types.ThreadConfig:
         root = plugin_roots.SERVER_PLUGIN_ROOT
         # pluginを無効にする探索にも、出力省略の回収案内をPostToolUse（Bash）から届ける。
         # 回収可能な省略を理由に続行不能を返した委譲先に探索担当が含まれていた。資料本文は返さない。
         # shell・writeはpluginのhookをそのまま受けるため、ここで重ねて接続しない。
         groups = json.loads((root / "hooks/hooks.codex.json").read_text(encoding="utf-8"))["hooks"]
-        hooks = {
+        hooks: codex_types.ExploreHooks = {
             "PostToolUse": [
                 {
                     "matcher": "Bash",

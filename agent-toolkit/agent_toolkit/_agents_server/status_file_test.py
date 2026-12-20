@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import pathlib
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -264,6 +265,7 @@ async def test_terminal_error_saved_redacted_without_changing_live_result(tmp_pa
     saved = writer.read_result(session.session_id)
     assert saved is not None
     assert "fake-terminal" not in str(saved["error"]) and "fake-stderr" not in str(saved["error"])
+    assert isinstance(saved["error"], dict)
     assert saved["error"]["code"] == 429
     assert "fake-bare-terminal" not in str(saved["error"])
     assert saved["error"]["detail"][0]["max_tokens"] == 123
@@ -373,3 +375,12 @@ def test_projection_skips_rewriting_unchanged_content_until_heartbeat_is_due(
     writer._write_projection(payload("h5", [{"session_id": "a"}]))
     assert len(writes) == 4
     assert path.is_file()
+
+
+if TYPE_CHECKING:
+    from agent_toolkit._agents_server import responses, state_resume
+
+    def _stored_result_contract(session: state.SessionState) -> None:
+        state_resume.terminal_result_payload(session)["status"] = "failed"
+        state_resume.terminal_result_payload(session)["status"] = "unrecognized"  # ty: ignore[invalid-assignment]
+        responses.excluded_candidate_payload({}).append({"engine": "codex"})  # ty: ignore[invalid-argument-type, missing-typed-dict-key]

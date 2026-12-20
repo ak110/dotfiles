@@ -57,6 +57,9 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
             Path("skills/operate-ak110-projects/references/followup-ledger-reviews.md"),
             datetime.date(2026, 12, 16),
         ),
+        # pyfltr: allow-comment 追従一覧をapply-followup-ledger/references/へ統合したため、分割スキルを配布先から削除する。
+        cleanup_paths.RemovedPath(Path("skills/followup-ledger-reviews"), datetime.date(2026, 12, 18)),
+        cleanup_paths.RemovedPath(Path("skills/followup-ledger-testing"), datetime.date(2026, 12, 18)),
         # 02-claude-code.md / 03-styles.md / 04-terminology.md →
         # 03-claude-code.md / 04-styles.md / 05-terminology.md リネームに伴い旧ファイルを削除する。
         cleanup_paths.RemovedPath(Path("rules/agent-toolkit/02-claude-code.md"), datetime.date(2026, 7, 14)),
@@ -86,6 +89,8 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("skills/session-review-dotfiles"), datetime.date(2026, 8, 7)),
         cleanup_paths.RemovedPath(Path("skills/sync-cross-project"), datetime.date(2026, 9, 13)),
         cleanup_paths.RemovedPath(Path("skills/ak110-projects-operations"), datetime.date(2026, 11, 1)),
+        cleanup_paths.RemovedPath(Path("skills/followup-ledger-reviews"), datetime.date(2026, 12, 18)),
+        cleanup_paths.RemovedPath(Path("skills/followup-ledger-testing"), datetime.date(2026, 12, 18)),
         # 常時規範の配布の廃止に伴い、post-applyの同期が所有していたCodex向けの配布先を削除する。
         # 親は他に配布物がないため、空になった場合だけ削除する。
         cleanup_paths.RemovedPath(Path("agent-toolkit/rules"), datetime.date(2026, 11, 20)),

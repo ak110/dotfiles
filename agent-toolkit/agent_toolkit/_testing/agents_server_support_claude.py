@@ -15,6 +15,7 @@ import pytest
 
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server import manager_types
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_env
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, install_backend
@@ -327,7 +328,7 @@ async def _start_claude_until_available(
     tmp_path: pathlib.Path,
     messages: list[Any],
     availability_timeout: float,
-) -> tuple[dict[str, Any], float, bool]:
+) -> tuple[manager_types.Started, float, bool]:
     """指定メッセージの後に結果を返さないClaude sessionを`start`で起動し、応答、所要秒数、モデル出力の観測を返す。"""
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", availability_timeout)
     monkeypatch.setattr(

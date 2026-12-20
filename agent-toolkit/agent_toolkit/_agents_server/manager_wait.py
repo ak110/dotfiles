@@ -6,10 +6,12 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Collection
-from typing import Any
+from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     manager_recovery,
+    manager_types,
+    notice_inbox,
     retained_results,
 )
 from agent_toolkit._agents_server.responses import (
@@ -24,8 +26,8 @@ from agent_toolkit._common import wait_schedule as _wait_schedule
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 
-def _wait_event(session_id: str, response: dict[str, Any], *, inherited: bool) -> dict[str, Any]:
-    event = {"session_id": session_id, **response}
+def _wait_event(session_id: str, response: manager_types.ResultState, *, inherited: bool) -> manager_types.WaitEvent:
+    event: manager_types.WaitEvent = {"session_id": session_id, **response}
     if inherited and event.get("status") == "expired":
         event["status"] = "running"
     return event
@@ -61,7 +63,13 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                 targets.add(session_id)
         return sorted(targets)
 
-    async def _retained_result_response(self, session_id: str, *, collector: str) -> dict[str, Any] | None:
+    def _result_with_notices(
+        self, result: manager_types.ResultState, notices: list[notice_inbox.PendingNotice]
+    ) -> manager_types.ResultState:
+        self._deliver_notices(cast(dict[str, Any], result), notices)
+        return result
+
+    async def _retained_result_response(self, session_id: str, *, collector: str) -> manager_types.ResultState | None:
         """破棄済みまたは期限切れsessionの未回収の終了時の結果だけを返す。"""
         stopped_state = await self._resolve_stopped_session(session_id)
         if stopped_state is not None:
@@ -79,13 +87,13 @@ class ManagerWait(manager_recovery.ManagerRecovery):
             else:
                 response = await self._expired_result_response(session_id, collector=collector)
         except retained_results.ResultBeingCollected:
-            return self._deliver_notices({"status": "running", "progress": ""}, notices)
+            return self._result_with_notices({"status": "running", "progress": ""}, notices)
         if response is None or "agent_message" not in response:
-            response = self._deliver_notices({"status": "expired"}, notices)
+            response = self._result_with_notices({"status": "expired"}, notices)
             return response if "notices" in response else None
-        return self._deliver_notices(response, notices)
+        return self._result_with_notices(cast(manager_types.ResultState, response), notices)
 
-    async def _collect_wait_result(self, session: SessionState) -> dict[str, Any] | None:
+    async def _collect_wait_result(self, session: SessionState) -> manager_types.ResultState | None:
         if not session.result_available or session.result_delivered:
             return None
         turn = session.turn_seq, session.finalized_at
@@ -117,7 +125,7 @@ class ManagerWait(manager_recovery.ManagerRecovery):
             session.result_delivered = True
             session.touch()
         _LOG.info("result_collected session_id=%s collector=mcp-wait", session.session_id)
-        return response
+        return cast(manager_types.ResultState, response)
 
     async def wait(
         self, *, inherited_targets: Collection[str] | None = None, inherited_deadline: float | None = None
@@ -132,7 +140,7 @@ class ManagerWait(manager_recovery.ManagerRecovery):
         完了通知で同じセッションへ再開できる待機は、対象の種類・件数によらず、
         `atk agents wait`をホストのバックグラウンドタスクとして起動する。
         通知による再開がない環境では、委譲元は公開された待機手段で終了を確定する。
-        起動と回収は`agent-toolkit:delegate/SKILL.md`「待機区間の構成」に従う。
+        起動と回収は`agent-toolkit:delegate/references/wait.md`「待機区間の構成」に従う。
         委譲先がバックグラウンドタスクを残してturnを終えた場合は、同じsessionを一度だけ自動的に再開し、再開したturnの終了まで待つ。
         委譲元はバックグラウンドタスクの完了後に`send_message`で再開を指示しない。
         終了前に`status: running`が返った場合は、本ツールを再発行して待機を継続する。
@@ -144,6 +152,11 @@ class ManagerWait(manager_recovery.ManagerRecovery):
         `status`が`completed`、`failed`、`interrupted`のいずれかである応答は終了であり、`notices`を含む場合も結果本文とともに受領して本ツールを再発行しない。
         応答へ載せた通知は回収済みとして再び返さない。
         """
+        return dict(await self._wait_response(inherited_targets, inherited_deadline))
+
+    async def _wait_response(
+        self, inherited_targets: Collection[str] | None, inherited_deadline: float | None
+    ) -> manager_types.WaitEvent | manager_types.Expired:
         inherited = inherited_targets is not None
         if not inherited:
             await self._drain_diagnostics()
@@ -213,15 +226,21 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                     try:
                         response = await self._collect_wait_result(session)
                     except retained_results.ResultBeingCollected:
-                        response = {"status": "running", "progress": ""}
+                        response = manager_types.ResultState(status="running", progress="")
                     if response is not None:
-                        return _wait_event(session.session_id, self._deliver_notices(response, notices), inherited=inherited)
+                        return _wait_event(
+                            session.session_id,
+                            self._result_with_notices(response, notices),
+                            inherited=inherited,
+                        )
                     if notices:
                         response = self._deliver_notices(
                             await self._result_response_async(session, include_result=False), notices
                         )
                         if "notices" in response:
-                            return _wait_event(session.session_id, response, inherited=inherited)
+                            return _wait_event(
+                                session.session_id, cast(manager_types.ResultState, response), inherited=inherited
+                            )
                     if not inherited:
                         break
                 if terminal and not inherited:
@@ -242,7 +261,7 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                             await self._result_response_async(session, include_result=False), notices
                         )
                     if "notices" in response:
-                        return _wait_event(session_id, response, inherited=inherited)
+                        return _wait_event(session_id, cast(manager_types.ResultState, response), inherited=inherited)
 
                 retained = [
                     session
@@ -285,15 +304,21 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                     if undelivered is not None:
                         return _wait_event(
                             undelivered.session_id,
-                            await self._result_response_async(undelivered, include_result=False),
+                            cast(
+                                manager_types.ResultState, await self._result_response_async(undelivered, include_result=False)
+                            ),
                             inherited=inherited,
                         )
                     session = retained[0]
-                    timeout_response: dict[str, Any] = {"status": "running", "progress": ""}
+                    timeout_response: manager_types.WaitEvent = {
+                        "session_id": session.session_id,
+                        "status": "running",
+                        "progress": "",
+                    }
                     elapsed_seconds = turn_elapsed_seconds(session.started_at)
                     if elapsed_seconds is not None:
                         timeout_response["elapsed_seconds"] = elapsed_seconds
-                    return {"session_id": session.session_id, **timeout_response}
+                    return timeout_response
                 interval = 0.1 if any(candidate.awaiting_auto_resume for candidate in retained) else 1.0
                 try:
                     if inherited:

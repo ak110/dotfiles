@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     launch_prompts,
     launch_requests,
     manager_registry,
+    manager_types,
     result_contract,
     resume_waits,
     retained_results,
@@ -60,7 +61,7 @@ from agent_toolkit._common.next_action import ActionableError
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 
-def admission_wait_fields(manager: object) -> dict[str, dict[str, object]]:
+def admission_wait_fields(manager: object) -> dict[str, manager_types.Empty | manager_types.AdmissionWait]:
     return vars(manager).setdefault("_admission_wait_fields", {})
 
 
@@ -106,7 +107,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         codex_provider_retry: bool = False,
         child_delivery: ChildCompletionDelivery | None = None,
         delivery_id: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> manager_types.BackendReply:
         await run_file_operation(connection_limit.require_session_scope, session.session_id, self._state_root())
         if limit := connection_limit.current():
             kind = (
@@ -580,16 +581,16 @@ class ManagerResume(manager_registry.ManagerRegistry):
             return
         await self._discard_automatic_reply(session, delivery)
 
-    async def _discard_automatic_reply(self, session: SessionState, delivery: dict[str, Any]) -> None:
+    async def _discard_automatic_reply(self, session: SessionState, delivery: manager_types.BackendReply) -> None:
         previous = delivery.get("previous_result")
         if self._status_writer is not None and isinstance(previous, PreviousResult) and (end := previous.end) is not None:
             await self._status_writer.delete_result_async(session.session_id, collector="auto-resume", expected_end=end)
 
-    async def _pending_resume_status(self, pending: PendingResume) -> dict[str, Any]:
+    async def _pending_resume_status(self, pending: PendingResume) -> manager_types.ResultState:
         session = self.sessions.get(pending.state.session_id)
         if session is not None:
-            return await self._result_response_async(session, include_result=False)
-        response: dict[str, Any] = {"status": "running", "progress": ""}
+            return cast(manager_types.ResultState, await self._result_response_async(session, include_result=False))
+        response: manager_types.ResultState = {"status": "running", "progress": ""}
         elapsed_seconds = turn_elapsed_seconds(pending.state.started_at)
         if elapsed_seconds is not None:
             response["elapsed_seconds"] = elapsed_seconds
@@ -725,7 +726,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         self,
         resume_state: SessionResumeState,
         prompt: str,
-        previous_result: dict[str, Any] | None,
+        previous_result: manager_types.StoppedResult | None,
         *,
         on_failure: Callable[[str, Exception], Awaitable[None]] | None = None,
         supersede_interruption: bool = False,
@@ -825,8 +826,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
         self,
         resume_state: SessionResumeState,
         prompt: str,
-        previous_result: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+        previous_result: manager_types.StoppedResult | None = None,
+    ) -> manager_types.Delivered:
         """保存済みの最小状態から同じ会話を再開し、公開契約の応答を返す。
 
         再開は結果保持期限の経過と所有主体の終了の双方を契機とする。
@@ -841,4 +842,4 @@ class ManagerResume(manager_registry.ManagerRegistry):
             prompt,
             previous_result,
         )
-        return await self._resume_response(pending, ticket)
+        return cast(manager_types.Delivered, await self._resume_response(pending, ticket))

@@ -49,7 +49,7 @@ async def test_start_and_followups_send_resources_only_on_first_input_and_change
         await manager._send_with_resources(session, "継続1")
         await manager._send_with_resources(session, "継続2")
         assert _counts(backend.prompts) == [1, 0, 0]
-        assert "draft-wi:" in backend.prompts[0]
+        assert "初読は短い資料・契約・原稿・CLI出力も" in backend.prompts[0]
 
         original = launch_prompts.plugin_resource_instructions
 
@@ -259,4 +259,4 @@ async def test_lightweight_start_skips_skill_ranges(
     async with _manager_with_fake("codex") as (manager, backend):
         await manager.start("execute", "調査", str(tmp_path), launch_kind=kind)
         assert _counts(backend.prompts) == [1]
-        assert "draft-wi:" not in backend.prompts[0]
+        assert "初読は短い資料・契約・原稿・CLI出力も" not in backend.prompts[0]

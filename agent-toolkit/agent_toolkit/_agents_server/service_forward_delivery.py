@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import service_rpc
+from agent_toolkit._agents_server import service_rpc, service_types
 from agent_toolkit._common.next_action import with_next_action
 
 DEFAULT_SEND_MESSAGE_TIMEOUT = 270.0
@@ -47,7 +47,7 @@ def send_message_uncertain_action(delivery_id: str | None = None, session_id: st
             "届いていなければ（`not_delivered`）、同じ宛先・本文に"
             f"`delivery_id: {delivery_id}`を付けて`send_message`を出し直してください"
             "（同じ配送IDなら、届いていた場合も二重には配送されません）。"
-            "手順は`agent-toolkit:delegate-wait/SKILL.md`「追送の配送が未確定の場合」を参照してください。"
+            "手順は`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」を参照してください。"
         )
     return (
         "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
@@ -83,7 +83,7 @@ def uncertain_reply(
 def stalled_response(
     identifier: str | int,
     method: str,
-    target: dict,
+    target: Mapping[str, object],
     error: str,
     stall_seconds: float,
     *,
@@ -114,7 +114,7 @@ def stalled_response(
         )
     elif tool_name == "start":
         next_action = (
-            "同じ`start`は再送しないでください。応答が再開したら`atk agents list`で"
+            "二重起動を防ぐため同じ`start`は再送しないでください。応答が再開したら`atk agents list`で"
             f"担当が起動済みか確認してから操作してください。{recovery_tail}"
         )
     elif tool_name in {"kill", "stop"}:
@@ -124,7 +124,7 @@ def stalled_response(
         )
     else:
         next_action = (
-            "同じ要求は再送しないでください。上記processの接続先世代が停止・無応答かをOSのプロセス一覧"
+            "二重実行を防ぐため同じ要求は再送しないでください。上記processの接続先世代が停止・無応答かをOSのプロセス一覧"
             "（Linuxは`ps -o pid,stat,etime -p <pid>`）で確かめ、応答が再開すれば`atk agents show <session_id>`で"
             "対象sessionの状態を確認してください。応答しないままならそのプロセスを処置してください。"
             "このプロセスは自身のMCP接続の中継先です。"
@@ -161,7 +161,7 @@ def wait_seconds(message: dict) -> float | None:
     return min(timeout, threading.TIMEOUT_MAX) if math.isfinite(timeout) and timeout > 0 else None
 
 
-def probe(target: dict, budget: float) -> str | None:
+def probe(target: service_types.Endpoint, budget: float) -> str | None:
     outcome: list[str | None] = []
 
     def run() -> None:
@@ -203,7 +203,7 @@ class DeliveryDeadline:
         self,
         identifier: str | int,
         timeout: float,
-        target: dict[str, Any],
+        target: service_types.Endpoint,
         probe_seconds: float,
         health: PeerHealth,
         expire: Callable[[str | int, DeliveryDeadline], None],
@@ -237,7 +237,7 @@ class DeliveryDeadline:
             return started_at is not None
         return not answered
 
-    def _check_service(self, target: dict[str, Any]) -> None:
+    def _check_service(self, target: service_types.Endpoint) -> None:
         with self._probe_lock:
             started_at = time.monotonic()
             remaining = self.at - started_at

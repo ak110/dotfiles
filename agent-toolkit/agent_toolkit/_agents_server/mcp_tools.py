@@ -10,8 +10,6 @@ import json
 import logging
 import os
 import pathlib
-import subprocess
-import sys
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
@@ -23,6 +21,7 @@ from agent_toolkit._agents_server import (
     child_environment,
     lifetime,
     logging_config,
+    manager_types,
     send_retry,
     shared_roots,
     state,
@@ -42,7 +41,6 @@ from agent_toolkit._common import (
     mcp_environment,
     response_language_check,
     runtime_environment,
-    runtime_inserted,
 )
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common.next_action import ActionableError
@@ -382,7 +380,7 @@ async def send_to_user_preflight(
     caller = runtime_environment.current()
     if (_UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment)) or not checked:
         raise ValueError(Check.MISTAKE.explain("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。"))
-    return {"ready": ready}
+    return dict(manager_types.Preflight(ready=ready))
 
 
 @mcp.tool(
@@ -452,34 +450,10 @@ async def send_to_user(
             Check.MISTAKE.explain(explanation + send_misdetection.retry_hint(check)),
             next_action=action,
         )
-    try:
-        guidance = ""
-        if runtime_inserted.improvement_report_items(message):
-            root = pathlib.Path(__file__).resolve().parents[2]
-            cwd = caller.cwd if caller is not None else pathlib.Path.cwd()
-            checked = await run_file_operation(
-                subprocess.run,
-                [sys.executable, str(root / "scripts/launch.py"), "agent_toolkit/hook.py", "improvement_status_advisor"],
-                input=json.dumps(
-                    {"session_id": _manager().launcher_session_id(), "last_assistant_message": message, "cwd": str(cwd)}
-                ),
-                capture_output=True,
-                encoding="utf-8",
-                timeout=30,
-                check=False,
-            )
-            if checked.returncode != 0:
-                raise ValueError("報告の案内を取得するhookが失敗した")
-            guidance = json.loads(checked.stdout)["hookSpecificOutput"]["additionalContext"]
-    except Exception:  # noqa: BLE001 -- 補助案内の失敗で本文の送達を止めない
-        _LOG.exception("報告の取得案内を作成できない")
-        guidance = (
-            "報告の案内を取得できなかった。報告した改善点は原因と影響を確かめてその場で是正するか、是正しない理由と担当を報告へ書く。"
-            "報告した逸脱は`agent-basics:bugfix`を起動して診断・是正する。"
-        )
+    guidance = ""
 
     visible = normalize_completion_message(message) if kind == COMPLETION_KIND else message
-    inputs: dict[str, Any] = {"message": visible}
+    inputs: manager_types.UserMessage = {"message": visible}
     if kind is not None:
         inputs["kind"] = kind
     if tool_use_id:
@@ -487,7 +461,7 @@ async def send_to_user(
     if retry:
         inputs["misdetection_checks"] = sorted(retry)
     request = functools.partial(_ui_request, original_message=message)
-    result, sources = await send_retry.deliver(request, inputs, session_id, retry, message)
+    result, sources = await send_retry.deliver(request, dict(inputs), session_id, retry, message)
     if kind == COMPLETION_KIND:
         guidance += await run_file_operation(completion_exit.keep_delivered_report, session_id, result, visible)
     if (
@@ -599,7 +573,8 @@ async def permissions(
 async def compact_conversation(
     resume: Annotated[bool, Field(description="trueなら圧縮成功後に対話画面の次のターンを開始する")] = False,
 ) -> dict[str, Any]:
-    return await _ui_request("compact_conversation", {"resume": resume} if resume else {})
+    inputs: manager_types.Compact = {"resume": resume} if resume else {}
+    return await _ui_request("compact_conversation", dict(inputs))
 
 
 @mcp.tool(
@@ -617,7 +592,7 @@ async def apply_runtime_changes(
 ) -> dict[str, Any]:
     if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server"}:
         raise ValueError(Check.MISTAKE.explain("targetsはpluginsとagents_serverから重複せず指定する"))
-    return await _ui_request("apply_runtime_changes", {"targets": targets})
+    return await _ui_request("apply_runtime_changes", dict(manager_types.RuntimeChanges(targets=targets)))
 
 
 def _prepare_child_environment() -> None:

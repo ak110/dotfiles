@@ -4,7 +4,7 @@ import hashlib
 import json
 import pathlib
 from collections.abc import Container, Mapping
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._agents_server import result_projection, resume_waits, shared_layout, state, wait_output
 from agent_toolkit._common import display_time, session_registry
@@ -64,7 +64,7 @@ def session_is_retained(paths: list[pathlib.Path], session_id: str) -> bool | No
     return False if parsed else None
 
 
-def session_output_activity(paths: list[pathlib.Path], session_id: str) -> dict[str, Any]:
+def session_output_activity(paths: list[pathlib.Path], session_id: str) -> result_projection.Activity:
     for path in paths:
         sessions = read_sessions(path)
         if sessions is None:
@@ -79,7 +79,7 @@ def session_output_activity(paths: list[pathlib.Path], session_id: str) -> dict[
                 updated_at=updated_at if isinstance(updated_at, str) else None,
                 output_updated_at=output_updated_at if isinstance(output_updated_at, str) else None,
                 started_at=started_at if isinstance(started_at, str) else None,
-                api_error=session.get("api_error") if isinstance(session.get("api_error"), dict) else None,
+                api_error=api_error if isinstance(api_error := session.get("api_error"), dict) else None,
             )
     return {}
 
@@ -97,19 +97,31 @@ def seconds_since_start(paths: list[pathlib.Path], session_id: str, state_root: 
     return result_projection.elapsed_seconds(resume_info.started_at) if resume_info is not None else None
 
 
+class SessionRecord(TypedDict):
+    session_id: str
+    engine: NotRequired[object]
+    status: NotRequired[object]
+    started_at: NotRequired[Any]
+    updated_at: NotRequired[object]
+    output_updated_at: NotRequired[object]
+    label: NotRequired[object]
+    api_error: NotRequired[object]
+    claude_usage_limit_waiting: NotRequired[object]
+
+
 class WaitRetryStatus:
     def __init__(self, paths: list[pathlib.Path]) -> None:
         self._paths = iter(paths)
-        self._sessions: dict[str, dict[str, Any]] = {}
+        self._sessions: dict[str, SessionRecord] = {}
 
-    def find(self, session_id: str) -> dict[str, Any] | None:
+    def find(self, session_id: str) -> SessionRecord | None:
         while session_id not in self._sessions and (path := next(self._paths, None)) is not None:
             for session in read_sessions(path) or ():
                 self._sessions.setdefault(session["session_id"], session)
         return self._sessions.get(session_id)
 
 
-def unnotified_api_retry(session: dict[str, Any] | None, announced: Container[str]) -> tuple[str, int] | None:
+def unnotified_api_retry(session: SessionRecord | None, announced: Container[str]) -> tuple[str, int] | None:
     if session is None:
         return None
     api_error = session.get("api_error")
@@ -126,19 +138,34 @@ def unnotified_api_retry(session: dict[str, Any] | None, announced: Container[st
     return first_at, seconds
 
 
-def held_usage_limit(session: Mapping[str, Any] | None) -> dict[str, Any] | None:
+class HeldUsageLimit(TypedDict):
+    type: Literal["usage_limit"]
+    first_at: NotRequired[object]
+    limit_type: NotRequired[object]
+    resets_at: NotRequired[object]
+
+
+def _is_usage_limit(error: object) -> TypeGuard[HeldUsageLimit]:
+    return isinstance(error, dict) and error.get("type") == resume_waits.USAGE_LIMIT_ERROR_TYPE
+
+
+def held_usage_limit(session: Mapping[str, Any] | None) -> HeldUsageLimit | None:
     """解除待ちの状態だけを返す。Claudeの接続切替にも利用上限の診断は付く。  pyfltr: allow-comment"""
     if session is None or session.get("status") != "running":
         return None
     if session.get("engine") != "codex" and session.get("claude_usage_limit_waiting") is not True:
         return None
     api_error = session.get("api_error")
-    if not isinstance(api_error, dict) or api_error.get("type") != resume_waits.USAGE_LIMIT_ERROR_TYPE:
-        return None
-    return api_error
+    return api_error if _is_usage_limit(api_error) else None
 
 
-def unnotified_usage_limit(session: dict[str, Any] | None, announced: Container[str]) -> dict[str, Any] | None:
+class UsageLimitNotice(TypedDict):
+    key: str
+    limit_type: object
+    resets_at: object
+
+
+def unnotified_usage_limit(session: SessionRecord | None, announced: Container[str]) -> UsageLimitNotice | None:
     if session is None or session.get("claude_usage_limit_waiting") is not True:
         return None
     if (api_error := held_usage_limit(session)) is None:
@@ -167,7 +194,11 @@ def add_session_label(response: dict[str, Any], paths: list[pathlib.Path], sessi
                 return
 
 
-def read_sessions(path: pathlib.Path) -> list[dict[str, Any]] | None:
+def _session_records(sessions: list[object]) -> TypeGuard[list[SessionRecord]]:
+    return all(isinstance(session, dict) and isinstance(session.get("session_id"), str) for session in sessions)
+
+
+def read_sessions(path: pathlib.Path) -> list[SessionRecord] | None:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError:
@@ -175,9 +206,14 @@ def read_sessions(path: pathlib.Path) -> list[dict[str, Any]] | None:
     sessions = value.get("sessions") if isinstance(value, dict) and value.get("version") == 1 else None
     if not isinstance(sessions, list):
         return None
-    if any(not isinstance(session, dict) or not isinstance(session.get("session_id"), str) for session in sessions):
+    if not _session_records(sessions):
         return None
     return sessions
+
+
+class RunningResponse(TypedDict):
+    status: Literal["running"]
+    session_id: NotRequired[str]
 
 
 def running_response(session_id: str | None, output_activity: Mapping[str, Any]) -> dict[str, Any]:
@@ -185,8 +221,7 @@ def running_response(session_id: str | None, output_activity: Mapping[str, Any])
 
     対象を1件も解決できない場合は`session_id`を省き、`status`だけを返す。
     """
-    response: dict[str, Any] = {"status": "running"}
+    response: RunningResponse = {"status": "running"}
     if session_id is not None:
         response = {"session_id": session_id, "status": "running"}
-    response.update(output_activity)
-    return wait_output.public_wait_response(response)
+    return wait_output.public_wait_response({**response, **output_activity})

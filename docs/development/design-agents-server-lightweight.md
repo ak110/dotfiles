@@ -51,7 +51,7 @@ Claudeの軽量起動explore・write・shellはすべて`disallowed_tools=["Skil
 案出しと判定を上位段位に残せばこの目的は保たれる。
 類似見直しでも走査を軽量段位へ委ね、非該当と返った対象を上位段位で全件再検証しない。
 現に動いている成果物には致命的な問題が少ないとみなし、母集団は縮めずに上位段位の読み取りを該当・判定保留の対象へ集める。
-これは`agent-basics:bugfix-prevention-and-ci/SKILL.md`「害と費用の比べ方」が許すQを満たす手段どうしの費用比較に当たる。
+これは`agent-basics:bugfix/references/prevention-and-ci.md`「害と費用の比べ方」が許すQを満たす手段どうしの費用比較に当たる。
 その後、軽量起動の設定読込元は`0d7ffbbe6`（2026-09-23）でユーザー設定（`setting_sources=["user"]`）へ変えたため、この確認の空の設定読込元は現行の起動条件と異なる。
 この起動方式はClaude Code組込Exploreとの完全一致を要件にせず、同一認証・設定ディレクトリを維持した軽量化として扱う。
 再検証ではCodexとClaude Agent SDKそれぞれのバージョンをそろえる。
@@ -65,7 +65,7 @@ Codexの`thread/start`応答の`instructionSources`とSDKの`ClaudeAgentOptions`
 
 ## 継続不能
 
-継続不能の詳細な判定条件は`agent-toolkit:delegate/SKILL.md`「継続と新規起動」が定める。
+継続不能の詳細な判定条件は`agent-toolkit:delegate/references/continuation.md`「継続と新規起動」が定める。
 `atk agents wait`は保持期限を過ぎて結果を回収済みのsessionへ`status`が`expired`の応答を返すが、同じsessionの会話再開用の最小状態は保持され、
 `send_message`は保持された会話再開用の最小状態から暗黙再開するため、保持期限の超過だけを継続不能の根拠にしない。
 呼び出し側が`atk agents wait`の`expired`の応答を継続不能と扱う運用は、再開できるthreadを破棄して規範・計画・対象コードの再読み込みを発生させるため採用しない。

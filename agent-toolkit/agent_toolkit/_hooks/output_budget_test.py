@@ -65,7 +65,16 @@ def test_pretooluse_bounds_commit_warning(codex: bool, spill: pathlib.Path, monk
 @pytest.mark.parametrize("condition", ["disk-full", "long-path", "saved"])
 def test_stop_bounds_completion_warning(condition: str, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pending = "未回収: " + ", ".join(f"agent-{index:032d}" for index in range(85))
-    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: pending)
+    monkeypatch.setattr(
+        agents_server_session_advisor,
+        "evaluate",
+        lambda *_args, **_kwargs: (
+            "block",
+            notice.block_formatter("agents_server_session_advisor")(
+                "未回収の委譲先がある。", fix="回収してから終える。", details=pending
+            ),
+        ),
+    )
     payload = build_hook_input(
         "Stop",
         session_id=_SESSION,

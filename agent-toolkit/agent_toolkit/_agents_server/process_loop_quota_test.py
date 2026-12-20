@@ -127,7 +127,7 @@ class _Server:
         assert code == agents_wait.WaitExit.COLLECTED, buffer.getvalue()
         assert not self.manager._status_writer.result_exists(session_id), "結果は回収された"
 
-    def journal(self) -> list[dict[str, Any]]:
+    def journal(self) -> list[wait_journal.Entry]:
         return wait_journal.entries(wait_journal.journal_path(self.root, self.state_root))
 
     def fail(self, session_id: str, error: dict[str, Any]) -> None:

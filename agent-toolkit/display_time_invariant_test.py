@@ -53,6 +53,7 @@ _ALLOWED = (
     ),
     ("agent-toolkit/agent_toolkit/_atk/serve/static/sessions_detail.js", ".toLocaleString()", "数値の桁区切り"),
     ("agent-toolkit/agent_toolkit/_atk/weekly_schedule.py", "slot.isoformat()", "予定の識別キー"),
+    ("agent-toolkit/agent_toolkit/_atk/wi/archive_writer.py", "--before={cutoff.isoformat()}", "git rev-listに渡す履歴の期限"),
     ("agent-toolkit/agent_toolkit/_atk/wi/entries.py", "- 処理日時:", "WI本文の処理日時は読み直す機械向けの値"),
     (
         "agent-toolkit/agent_toolkit/_atk/wi/github_submission_approval.py",
@@ -64,7 +65,6 @@ _ALLOWED = (
     ("agent-toolkit/agent_toolkit/_atk/research_feed.py", '"%Y-%m-%dT%H:%M:%SZ"', "外部APIの引数"),
     ("agent-toolkit/agent_toolkit/_common/send_misdetection.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_hooks/stop_session.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
-    ("agent-toolkit/agent_toolkit/_hooks/clock_claims.py", '"%Y-%m-%d %H:%M"', "表示形式の申告値との照合"),
     ("agent-toolkit/skills/atk-mode/scripts/session_ci_first_runs.py", '"%Y-%m-%dT%H:%M:%SZ"', "外部APIの引数"),
     ("agent-toolkit/agent_toolkit/_agents_server/claude_messages.py", "resets_at_iso()", "APIエラーの状態の欄"),
     ("agent-toolkit/agent_toolkit/_agents_server/codex_reset.py", "resets_at_iso()", "応答のusageLimitと状態の欄"),

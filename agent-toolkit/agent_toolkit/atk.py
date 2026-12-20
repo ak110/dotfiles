@@ -284,7 +284,7 @@ def serve_isolated_agents_version() -> tuple[str, str | None] | None:
 
 
 def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
-    return _agent_listing(include_terminated=include_terminated)
+    return [dict(row) for row in _agent_listing(include_terminated=include_terminated)]
 
 
 def _notify_owner(body: str) -> bool:

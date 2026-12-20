@@ -100,7 +100,7 @@ def test_reply_guidance_keeps_previous_wait_distinct_from_delivery(delivery: str
     elif delivery == "reply_ambiguous":
         action = answer["next_action"]
         assert "同じIDでも別IDでも送り直さない" in action
-        assert "`agent-toolkit:delegate/SKILL.md`「追送の配送が未確定の場合」" in action
+        assert "`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」" in action
         assert "根拠が不足する間は保留" in action and "`atk agents wait`で正式な終了または失敗" in action
     else:
         assert answer["next_action"] == responses.REPLY_NEXT_ACTIONS[delivery]
@@ -120,7 +120,11 @@ def test_resend_guidance_matches_the_id_reservation(wake: bool, admission: bool)
         assert evidence is not None
         public = responses.public_send_message_response({**response, "delivery_evidence": evidence})
     else:
-        failed = {**response, "error": {"requestNotSent": True}}
+        failed: delivery_records.DeliveryResponse = {
+            "delivery": "reply_failed",
+            "label": "担当",
+            "error": {"requestNotSent": True},
+        }
         records.record_delivery_response("dest", ident, token, failed, codex=True)
         public = responses.public_send_message_response(failed)
     action = public["next_action"]

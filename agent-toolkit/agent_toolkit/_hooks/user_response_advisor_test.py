@@ -23,20 +23,22 @@ _QUEUED = _queued("進捗を報告して")
 
 
 # test-copy-contract: origin無しのコマンド後の応答義務をStopで判定し、前ターンの可視本文の混入を検出する。
-@pytest.mark.parametrize("text", ["", "今回の応答です。"])
+@pytest.mark.parametrize(
+    ("argument", "text", "noticed"), [("進捗を教えて", "", True), ("進捗を教えて", "今回の応答です。", False), ("", "", False)]
+)
 def test_originless_command_response_is_checked_in_its_own_turn(
-    text: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    argument: str, text: str, noticed: bool, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     command = {
         "type": "user",
         "promptId": "command-turn",
         "message": {
             "content": "<command-name>/goal</command-name>\n<command-message>goal</command-message>\n"
-            "<command-args>進捗を教えて</command-args>"
+            f"<command-args>{argument}</command-args>"
         },
     }
     output = _stop([_HUMAN, _assistant("前の回答です。"), command, _assistant(text)], tmp_path, capsys)
-    assert _has_advisor_notice(output) is (not text)
+    assert _has_advisor_notice(output) is noticed
 
 
 def _assistant(text: str) -> dict:
@@ -384,7 +386,6 @@ def test_contract_guidance_update_and_ellipsis_reaches_public_stop(tmp_path, mon
     payload = {"session_id": "ack-contract-flow", "cwd": str(tmp_path)}
     submitted = _run_hook_in_process("user_prompt_submit", {**payload, "prompt": prompt})
     assert submitted.returncode == 0 and not submitted.stderr
-    assert str(contract) in submitted.stdout
     updated = "目的: 継続\n入力を確認した。\n"
     inputs = {"file_path": str(contract), "content": updated}
     contract.write_text(updated, encoding="utf-8")

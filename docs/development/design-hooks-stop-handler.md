@@ -16,7 +16,7 @@ Claude CodeとCodexのメインの最終応答に、判断依頼や操作の打�
 `send_to_user`では同じ表現を表示要求の前に検出し、MCPが本文の修正や誤検出の申告に使える参照を返す。
 表示後の警告では、ユーザーが先に答えた場合の負担を防げない。
 疑問符だけでは止めず、引用や固定形式の質問を除く。
-質問の意味と確認手段は`agent-toolkit:confirm-with-user/SKILL.md`と`agent-toolkit:confirm-with-user/references/delivery.md`へ委ねる。
+質問の意味と確認手段は`agent-toolkit:confirm-with-user/SKILL.md`と`agent-toolkit:confirm-with-user/references/presentation.md`へ委ねる。
 `user_response_advisor.py`は最新の人間の発話の後に可視の本文がない終了を通知する。
 セッション記録では通常のテキストの回答と`send_to_user`の本文を数え、失敗した送達は除く。
 回答が質問に答えているかは判断せず、同じターンで本文を出力すれば解除できる。

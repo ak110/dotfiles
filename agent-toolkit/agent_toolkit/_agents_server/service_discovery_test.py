@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from mcp.types import Tool
 
-from agent_toolkit._agents_server import mcp_tools, service, service_forward, service_transport
+from agent_toolkit._agents_server import mcp_tools, service, service_forward, service_transport, service_types
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import plugin_environment, runtime_environment, service_distribution
@@ -117,7 +117,7 @@ async def test_stdio_discovery_while_preparing(
         stalled.set()
         await release.wait()
 
-    async def gated_publish(coordinator: ServiceCoordinator) -> dict:
+    async def gated_publish(coordinator: ServiceCoordinator) -> service_types.PublishedGeneration:
         if stall == "publish":
             await gate()
         if outcome == "publish-error":

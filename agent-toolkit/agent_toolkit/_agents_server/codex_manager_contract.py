@@ -12,6 +12,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     codex_providers,
     codex_resume_state,
+    codex_types,
     session_identity,
     turn_state,
 )
@@ -19,6 +20,9 @@ from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState
 from agent_toolkit._common import codex_fast_mode, codex_usage_limit
+
+if typing.TYPE_CHECKING:
+    from agent_toolkit._atk import config_resolution
 
 
 class CodexManager(typing.Protocol):
@@ -94,14 +98,14 @@ class CodexManager(typing.Protocol):
     ) -> None: ...
 
     async def _request_thread_resume(
-        self, client: Any, params: dict[str, Any], *, decision: codex_fast_mode.FastTier | None = None
+        self, client: Any, params: codex_types.ResumeParams, *, decision: codex_fast_mode.FastTier | None = None
     ) -> dict[str, Any]: ...
 
     def _hold_provider_failure(self, session: SessionState, error: Any = None) -> bool: ...
 
     def _thread_config(
         self, session_id: str | None = None, *, lightweight: bool, client: Any = None
-    ) -> tuple[dict[str, Any], str | None, str | None]: ...
+    ) -> tuple[codex_types.ThreadConfig, str | None, str | None]: ...
 
     async def _handle_notification(
         self, message: dict[str, Any], *, client: Any = None, replaying_reply: turn_state.CodexReplyStart | None = None
@@ -127,7 +131,7 @@ class CodexManager(typing.Protocol):
 
     def _find_session(self, params: Any) -> SessionState | None: ...
 
-    async def send_message(self, session: SessionState, prompt: str) -> dict[str, Any]: ...
+    async def send_message(self, session: SessionState, prompt: str) -> codex_types.SendResult: ...
 
     def _input_turn_control(self, session: SessionState) -> contextlib.AbstractAsyncContextManager[None]: ...
 
@@ -137,13 +141,15 @@ class CodexManager(typing.Protocol):
 
     async def _start_reply_locked(
         self, session: SessionState, prompt: str, *, provider_retry: bool = False
-    ) -> tuple[str, dict[str, Any], BaseException | None]: ...
+    ) -> codex_types.ReplyStart: ...
 
     async def _start_reply_accepted(
         self, session: SessionState, prompt: str, *, provider_retry: bool = False
-    ) -> tuple[str, dict[str, Any], BaseException | None]: ...
+    ) -> codex_types.ReplyStart: ...
 
-    async def _wait_after_steer_rejection(self, session: SessionState, expected_turn_id: str, client: Any) -> str: ...
+    async def _wait_after_steer_rejection(
+        self, session: SessionState, expected_turn_id: str, client: Any
+    ) -> codex_types.SteerOutcome: ...
 
     def _hold_usage_limit_failure(
         self, session: SessionState, limit: codex_usage_limit.UsageLimitState | None, *, auto_reset: bool = False
@@ -183,10 +189,10 @@ class CodexManager(typing.Protocol):
         model: str | None,
         launch_kind: LaunchKind,
         *,
-        role: str = "delegate",
+        role: config_resolution.ConnectionRole = "delegate",
         stage: str | None = None,
         effort: str | None = None,
-    ) -> tuple[dict[str, Any], codex_providers.ProviderSelection | None, set[str], str | None, str | None]: ...
+    ) -> tuple[codex_types.StartedThread, codex_providers.ProviderSelection | None, set[str], str | None, str | None]: ...
 
     async def resume(
         self,
@@ -230,7 +236,7 @@ class CodexManager(typing.Protocol):
 
     async def _read_started_reply(
         self, session: SessionState, client: Any, correlation: str, prompt: str
-    ) -> dict[str, Any] | None: ...
+    ) -> codex_types.ObservedTurn | None: ...
 
     def _schedule_reply_completion(self, session: SessionState, client: Any) -> None: ...
 
@@ -242,28 +248,30 @@ class CodexManager(typing.Protocol):
         client: Any,
         reply: turn_state.CodexReplyStart,
         turn_id: str,
-        observed: dict[str, Any] | None = None,
+        observed: codex_types.ObservedTurn | None = None,
     ) -> None: ...
 
     async def _notify_waiters(self) -> None: ...
 
-    def session_quota_origin(self, session: SessionState) -> dict[str, Any] | None: ...
+    def session_quota_origin(self, session: SessionState) -> codex_types.CurrentQuotaOrigin | None: ...
 
     async def _release_on_early_recovery(
-        self, session: SessionState, hold: turn_state.UsageLimitWait, origin: dict[str, Any] | None
+        self, session: SessionState, hold: turn_state.UsageLimitWait, origin: codex_types.CurrentQuotaOrigin | None
     ) -> None: ...
 
     @staticmethod
-    def _agents_server_config(owner_session_id: str, writer_session_id: str, client: Any = None) -> dict[str, Any]: ...
+    def _agents_server_config(
+        owner_session_id: str, writer_session_id: str, client: Any = None
+    ) -> codex_types.ServerConfig: ...
 
     @staticmethod
-    def _base_thread_config(*, lightweight: bool) -> dict[str, Any]: ...
+    def _base_thread_config(*, lightweight: bool) -> codex_types.ThreadConfig: ...
 
     @staticmethod
-    def _explore_config(config: dict[str, Any]) -> dict[str, Any]: ...
+    def _explore_config(config: codex_types.ThreadConfig) -> codex_types.ThreadConfig: ...
 
     @staticmethod
-    def _capture_result(session: SessionState) -> dict[str, Any]: ...
+    def _capture_result(session: SessionState) -> codex_types.CapturedResult: ...
 
     @staticmethod
     def _initialize_turn(session: SessionState) -> None: ...

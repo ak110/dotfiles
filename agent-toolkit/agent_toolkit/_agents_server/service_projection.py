@@ -8,9 +8,11 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     load_breakdown,
+    result_types,
     retained_results,
     service_rpc,
     service_state,
+    service_types,
     shared_layout,
     shared_roots,
     state,
@@ -450,7 +452,13 @@ class ProjectionHub:
 
 
 async def seed_from_previous(
-    hub: ProjectionHub, directory: pathlib.Path, previous: dict, target: dict, token: str, *, timeout: float = 270
+    hub: ProjectionHub,
+    directory: pathlib.Path,
+    previous: service_types.PublishedGeneration,
+    target: dict,
+    token: str,
+    *,
+    timeout: float = 270,
 ) -> None:
     observed = await run_file_operation(observe_legacy_slots, directory.parent.parent, previous["process"])
     inventory = await service_rpc.request(previous, "prepare_update", {"token": token, "target": target}, timeout=timeout)
@@ -686,7 +694,7 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
         self._flush_handle = self._retention_handle = None
         await self._hub.request(self._identity, "deactivate", {})
 
-    async def result_state_async(self, session_id: str, *, session=None) -> str:
+    async def result_state_async(self, session_id: str, *, session=None) -> result_types.ResultState:
 
         if session is None:
             local = self.sessions.get(session_id) or self.expired_sessions.get(session_id)

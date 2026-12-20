@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections.abc
 import contextlib
 import dataclasses
 import datetime
@@ -13,6 +14,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
+from agent_toolkit._atk.wi import restore
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
@@ -163,6 +165,7 @@ def _transition_commit_message(action: str, count: int, note: str | None) -> str
     return {
         "start-processing": f"chore: start processing {count} {item_word}",
         "return-to-inbox": f"chore: return {count} {item_word} to inbox",
+        "unassign": f"chore: unassign {count} {item_word}",
         "hold": f"chore: hold {count} {item_word}",
         "unhold": f"chore: unhold {count} {item_word}",
         "adopt": f"chore: process {count} {item_word} (adopted)",
@@ -246,10 +249,14 @@ def transition_entries(
     user_instruction: bool = False,
     force_lease_reason: str | None = None,
     closing_reply: str | None = None,
+    unassigned: bool = False,
+    validate_start: collections.abc.Callable[[], bool] | None = None,
 ) -> list[str]:
     """項目の状態を移す。
 
     `closing_reply`は、閉じるスレッド形式のUWIへ残すユーザーへの最後の一言とする（adopt・rejectだけ）。
+    `unassigned`は、担当が引き継ぐ前に割り当てをやめた差し戻しを表す。
+    試して戻した項目として次の一手を求められないようcommitの件名を分け、レーンの登録にも返却を残さない。
     pyfltr: allow-comment
     """
     cooldown = cooldown or Cooldown()
@@ -277,7 +284,13 @@ def transition_entries(
     with (
         _wi_sync.local_save(False) if synchronous else contextlib.nullcontext(),
         storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation,
+        restore.restored(
+            private_notes, filenames if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED} or action == "remove" else ()
+        ) as restoration,
     ):
+        # 同期で所有や依存が変わった時は、待ちを無視して着手せず割り当てからやり直す。  # pyfltr: allow-comment
+        if validate_start is not None and not validate_start():
+            raise ValueError("割り当ての条件が変わったため、着手するWIを選び直す")
         missing_is_conflict = action == "remove" and expected_content is not None
         paths = _preflight.resolve_transition_paths(
             private_notes,
@@ -341,15 +354,16 @@ def transition_entries(
         )
         for path in attachment_paths:
             path.unlink()
-        message = _transition_commit_message(action, len(paths), note)
-        changed = [str(path.relative_to(private_notes)) for path in (*paths, *attachment_paths)]
+        message = _transition_commit_message("unassign" if unassigned else action, len(paths), note)
+        changed = restoration.changes((*paths, *attachment_paths))
         if action == "start-processing":
             mutation.commit(message, changed, exclusive_claim=True, claim_originals=originals)
         elif lease_check is not None and not mutation.skip_push:
             mutation.commit_guarded(message, changed, lease_check)
         else:
             mutation.commit(message, changed)
-    _record_lane_returns(returned)
+    if not unassigned:
+        _record_lane_returns(returned)
     return [path.name for path in paths]
 
 
@@ -373,41 +387,45 @@ def apply_bulk_transition(
 ) -> list[str]:
     cooldown = cooldown or Cooldown()
     paths = [entry[0] for entry in candidates]
-    _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
-    _preflight.validate_transition_targets(
-        paths,
-        action=action,
-        target_repo=target_repo,
-        expected_content=None,
-        cooldown=cooldown,
-        force=True,
-    )
-    commit_values = commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
-    answer_notes = _preflight.answer_disposition_notes(
-        paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
-    )
-    inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
-    lease_check = _lease.guard(notes, paths, claiming=action == "start-processing") if actor_is_agent else None
-    originals = _wi_sync.claim_snapshot(notes, paths) if action == "start-processing" else None
-    _apply_transition(
-        paths,
-        action=action,
-        now=now,
-        lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
-        note=note,
-        commit_values=commit_values,
-        local_worktree=local_worktree,
-        cooldown=cooldown,
-        answer_notes=answer_notes,
-        actor_is_agent=actor_is_agent,
-    )
-    message = _transition_commit_message(action, len(paths), note)
-    changed = [str(path.relative_to(notes)) for path in paths]
-    if action == "start-processing":
-        _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=True, claim_originals=originals)
-    elif lease_check is not None and not skip_push:
-        _wi_sync.commit_guarded(notes, message, changed, lease_check)
-    else:
-        _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push)
+    names = [path.name for path, _, _, state, _ in candidates if state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}]
+    with restore.restored(notes, names) as restoration:
+        _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
+        _preflight.validate_transition_targets(
+            paths,
+            action=action,
+            target_repo=target_repo,
+            expected_content=None,
+            cooldown=cooldown,
+            force=True,
+        )
+        commit_values = commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
+        answer_notes = _preflight.answer_disposition_notes(
+            paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
+        )
+        inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
+        lease_check = _lease.guard(notes, paths, claiming=action == "start-processing") if actor_is_agent else None
+        originals = _wi_sync.claim_snapshot(notes, paths) if action == "start-processing" else None
+        _apply_transition(
+            paths,
+            action=action,
+            now=now,
+            lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
+            note=note,
+            commit_values=commit_values,
+            local_worktree=local_worktree,
+            cooldown=cooldown,
+            answer_notes=answer_notes,
+            actor_is_agent=actor_is_agent,
+        )
+        message = _transition_commit_message(action, len(paths), note)
+        changed = restoration.changes(paths)
+        if action == "start-processing":
+            _wi_sync.commit_and_push(
+                notes, message, changed, skip_push=skip_push, exclusive_claim=True, claim_originals=originals
+            )
+        elif lease_check is not None and not skip_push:
+            _wi_sync.commit_guarded(notes, message, changed, lease_check)
+        else:
+            _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push)
     _record_lane_returns(_returned_from_processing(action, {entry[0]: entry[3] for entry in candidates}))
     return [path.name for path in paths]

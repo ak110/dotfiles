@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     launch_prompts,
     launch_requests,
     manager,
+    manager_types,
     mcp_tools,
     opencode,
     result_contract,
@@ -463,7 +464,7 @@ async def test_cli_result_recovery_is_reserved_before_waiting_for_delivery(
         send = owner._send_with_resources
         preparations = []
 
-        async def blocked_send(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        async def blocked_send(*args: Any, **kwargs: Any) -> manager_types.BackendReply:
             preparations.append(session.turn_seq)
             preparing.set()
             await release.wait()

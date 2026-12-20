@@ -9,7 +9,7 @@ import typing
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import mcp_tools, resume_waits, state, turn_state
+from agent_toolkit._agents_server import mcp_tools, result_types, resume_waits, state, turn_state
 from agent_toolkit._common import process_identity, registry_forwarding, state_paths
 from agent_toolkit._common import session_registry as subject
 from agent_toolkit._common import wait_schedule as _wait_schedule
@@ -63,7 +63,7 @@ def test_publish_and_observe_terminal_state(tmp_path: pathlib.Path) -> None:
 def test_publication_state_preserves_saved_and_resolved_values(
     publication: subject.PublicationState,
     terminal: bool,
-    status: str,
+    status: result_types.ResumeStatus,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

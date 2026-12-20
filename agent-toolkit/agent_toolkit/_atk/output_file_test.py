@@ -200,24 +200,16 @@ def test_long_agents_logs_failure_keeps_full_body_and_action(
     assert summary[-1] == next_action.next_action_line(action)
 
 
-@pytest.mark.parametrize("check", ["writing-check-dash", "wi-quote-check"])
+@pytest.mark.parametrize("check", ["writing-check-dash"])
 def test_run_script_long_diagnostics_keep_reason_and_full_stderr(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], check: str
 ) -> None:
     target = tmp_path / "target.md"
     count = 900
-    if check == "writing-check-dash":
-        target.write_text("本文" + ("—説明\n\n本文" * count), encoding="utf-8")
-        expected = "error: em-dash(U+2014)"
-        summary = f"失敗: ダッシュの規定違反が{count}件ある"
-        argv = [str(target)]
-    else:
-        source = tmp_path / "source.txt"
-        source.write_text("原文。", encoding="utf-8")
-        target.write_text("## ユーザー発言の逐語引用\n\n" + "```text\n不一致。\n```\n\n" * count, encoding="utf-8")
-        expected = "原文の部分文字列でもありません"
-        summary = f"失敗: 逐語引用に修正が必要な箇所が{count}件ある"
-        argv = [str(target), "--source", str(source)]
+    target.write_text("本文" + ("—説明\n\n本文" * count), encoding="utf-8")
+    expected = "error: em-dash(U+2014)"
+    summary = f"失敗: ダッシュの規定違反が{count}件ある"
+    argv = [str(target)]
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     before = target.read_bytes()
     for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):

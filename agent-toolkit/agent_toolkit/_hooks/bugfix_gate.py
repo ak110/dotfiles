@@ -6,19 +6,76 @@
 import json
 import re
 lazy import os
+lazy import pathlib
+lazy from collections.abc import Sequence
 lazy from pathlib import PurePath
 
 lazy from agent_toolkit._common import transcript
-lazy from agent_toolkit._common.bash_invocations import extract_bash_effects
+lazy from agent_toolkit._common.bash_invocations import extract_bash_effects, extract_bash_invocations
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
+lazy from agent_toolkit._common.uv_arguments import is_python_token
 lazy from agent_toolkit._hooks import notice
 lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 lazy from agent_toolkit._hooks.host import is_codex_payload
 lazy from agent_toolkit._hooks.notice_text import VERIFICATION_FAILURE_OBSERVED
-lazy from agent_toolkit._hooks.pretooluse.operation_skills import is_verification_operation
+
+_PYFLTR_RUN_SUBCOMMANDS = frozenset({"run", "fast", "ci", "run-for-agent"})
+_TASK_TARGETS = frozenset({"test", "check", "lint", "format", "verify"})
+_QUERY_OPTIONS = frozenset({"--help", "-h", "--version", "--collect-only", "--co"})
+_UV_VALUE_OPTIONS = frozenset(
+    {"--with", "--with-editable", "--with-requirements", "--python", "-p", "--project", "--directory", "--package"}
+    | {"--extra", "--group", "--env-file", "--from", "--index", "-w"}
+)
+
+
+def _skip_runner_options(tokens: Sequence[str]) -> Sequence[str]:
+    index = 0
+    while index < len(tokens) and tokens[index].startswith("-"):
+        index += 2 if tokens[index] in _UV_VALUE_OPTIONS else 1
+    return tokens[index:]
+
+
+def _is_task_target(target: str) -> bool:
+    return target in _TASK_TARGETS or target.startswith(("test-", "test:"))
+
+
+def _is_verification_tokens(tokens: Sequence[str]) -> bool:
+    if not tokens or _QUERY_OPTIONS.intersection(tokens):
+        return False
+    name = pathlib.PurePath(tokens[0]).name
+    rest = tokens[1:]
+    if name == "uv" and tuple(rest[:1]) == ("run",):
+        return _is_verification_tokens(_skip_runner_options(rest[1:]))
+    if name in {"uvx", "npx", "pnpx"}:
+        return _is_verification_tokens(_skip_runner_options(rest))
+    if is_python_token(name) and tuple(rest[:1]) == ("-m",):
+        return _is_verification_tokens(rest[1:])
+    if name in {"npm", "pnpm", "yarn"}:
+        if tuple(rest[:1]) == ("exec",):
+            return _is_verification_tokens(rest[1:])
+        targets = rest[1:] if tuple(rest[:1]) == ("run",) else rest
+        return bool(targets) and _is_task_target(targets[0])
+    if name == "make" or (name == "mise" and tuple(rest[:1]) == ("run",)):
+        targets = rest[1:] if name == "mise" else rest
+        return any(_is_task_target(target) for target in targets if not target.startswith("-") and "=" not in target)
+    if name == "pyfltr":
+        return bool(rest) and rest[0] in _PYFLTR_RUN_SUBCOMMANDS
+    if name in {"pytest", "py.test", "vitest"}:
+        return True
+    return name in {"playwright", "cargo", "dotnet"} and tuple(rest[:1]) == ("test",)
+
+
+def is_verification_operation(tool_name: str, tool_input: dict) -> bool:
+    if tool_name != "Bash":
+        return False
+    command = tool_input.get("command")
+    if not isinstance(command, str):
+        return False
+    return any(_is_verification_tokens(invocation.segment.tokens) for invocation in extract_bash_invocations(command))
+
 
 # フェンス付きコードブロック、インラインコードおよび`>`で始まる引用行は、貼り付けた素材として扱う。
 QUOTED_MATERIAL_RE = re.compile(r"^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[^\n]*$|`[^`\n]+`|^[ \t]*>[^\n]*$", re.MULTILINE)

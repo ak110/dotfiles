@@ -32,6 +32,7 @@ from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState, 
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_server_tool_result
 from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._common.shell_tokens import is_agents_wait_command
+from agent_toolkit._common.status_reader import EndStatus
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -91,7 +92,9 @@ def _precompact_stop_text(run: object) -> str | None:
     return " ".join(texts)
 
 
-def _classify_stop(status: str, error: Any, evidence: Mapping[str, str], compaction_in_progress: bool) -> tuple[str, Any]:
+def _classify_stop(
+    status: EndStatus, error: Any, evidence: Mapping[str, str], compaction_in_progress: bool
+) -> tuple[EndStatus, Any]:
     """依頼していない停止と失敗へ、観測した事実に見合う停止理由を`error`へ残す。  pyfltr: allow-comment
 
     圧縮前フックの停止と、圧縮のitemが完了する前のturnの終了は、圧縮が停止の原因である事実として扱う。
@@ -303,7 +306,9 @@ class CodexNotificationsMixin:
                 status = "failed"
             evidence = _TURN_COMPACTION_EVIDENCE.pop((session.session_id, session.turn_id), {})
             if not failure_pending_completion and not session.interrupt_requested:
-                status, error = _classify_stop(status, error, evidence, bool(session.compaction_started_at_ms))
+                status, error = _classify_stop(
+                    typing.cast(EndStatus, status), error, evidence, bool(session.compaction_started_at_ms)
+                )
             changed = (
                 await configured_model.changed_model_error(session, error)
                 if status == "failed"

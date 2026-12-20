@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import psutil
 import pytest
-from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
+from agent_toolkit._agents_server import service_forward, service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_publication_test import (
     _OWNED,
@@ -219,7 +219,7 @@ def test_published_service_outlives_startup_check(
         pending_generation, pending_version = service_forward.code_identity(updated, registry.directory)
         registry.reserve(pending_generation, updated, pending_version)
 
-    def published(target: pathlib.Path) -> dict:
+    def published(target: pathlib.Path) -> service_types.PublishedGeneration:
         outcome = asyncio.run(_CHECK_STARTUP(_launch_command(target)))
         assert outcome.ok, outcome.message
         if outcome.shared_deferred:

@@ -274,33 +274,6 @@ def test_module_failure_never_records_previous_session(monkeypatch):
     assert not session_state.read_state("previous-payload").get("notice_fingerprints")
 
 
-@pytest.mark.parametrize(
-    ("subcommand", "module_name", "function", "payload"),
-    [
-        ("pretooluse", "termination_evidence", "observe_tool", {"tool_name": "Read", "tool_input": {}}),
-        ("posttooluse", "termination_evidence", "observe_tool", {"tool_name": "Read", "tool_input": {}}),
-        ("user_prompt_submit", "termination_evidence", "observe_user", {"prompt": "確認する"}),
-        ("user_prompt_submit", "work_contract", "observe_input", {"prompt": "確認する"}),
-    ],
-)
-def test_internal_observation_failure_uses_one_marked_context(monkeypatch, subcommand, module_name, function, payload):
-    """個別処理が捕捉する内部障害も、単一JSONの追加コンテキストへ配送する。"""
-    module = importlib.import_module("agent_toolkit._hooks." + module_name)
-
-    def fail(*_args, **_kwargs):
-        raise OSError("観測の故障注入")
-
-    monkeypatch.setattr(module, function, fail)
-    result = _run_hook_in_process(subcommand, {"session_id": "internal-failure", **payload})
-    assert result.returncode == 0
-    assert not result.stderr
-    response = json.loads(result.stdout)
-    context = response["hookSpecificOutput"]["additionalContext"]
-    assert f'source="{subcommand}" kind="warn"' in context
-    assert "観測の故障注入" in context
-    assert response.get("decision") != "block"
-
-
 @pytest.mark.skipif(os.name == "nt", reason="POSIXシェルでの起動コマンドの終了コードを確かめる")
 @pytest.mark.parametrize(("name", "command"), _definition_commands())
 def test_hook_launch_failure_exits_with_non_blocking_code(tmp_path: pathlib.Path, name: str, command: str) -> None:

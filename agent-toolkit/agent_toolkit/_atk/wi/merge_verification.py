@@ -24,6 +24,13 @@ _SHA = re.compile(r"[a-f0-9]{40}")
 _TIMEOUT = 15.0
 # 条件付きのジョブのskipは許し、試験のジョブのskipは検証の欠落として拒否する。  pyfltr: allow-comment
 _TEST_JOB = re.compile(r"test", re.IGNORECASE)
+# dotfilesのCIは、結果をまとめるだけの次の6件をmasterへのリリース以外で飛ばし、その名前は式のまま返る。  pyfltr: allow-comment
+# まとめる元のjobは同じ一覧に別にあるため、検証の欠落にも非所有のrunにも数えない。  pyfltr: allow-comment
+_SKIPPED_RESULT_JOB = re.compile(
+    r"needs\.[\w-]+\.outputs\.\w+ == 'false' && '(?P<name>"
+    r"test-linux|test-windows|browser-e2e|(?:python-lint|pytest|pytest-toolkit) \(\d+\.\d+\)"
+    r") \(non-owner\)' \|\| '(?P=name)'"
+)
 _RETRY = (
     "対象ブランチと完全OIDのCIを確認する。"
     "保留されていないマージ用WIでは、CIの失敗・未確認を取り込みを止める理由にせず、"
@@ -104,6 +111,9 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
 
 
 def _configured_checks_executed(jobs: Sequence[JobRecord]) -> bool:
+    jobs = [
+        job for job in jobs if not (job.get("conclusion") == "skipped" and _SKIPPED_RESULT_JOB.fullmatch(str(job.get("name"))))
+    ]
     if not jobs or any(not isinstance(name := job.get("name"), str) or "(non-owner)" in name for job in jobs):
         return False
     return all(

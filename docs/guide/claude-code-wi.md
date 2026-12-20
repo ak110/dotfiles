@@ -13,7 +13,7 @@
 | `atk wi add` | 自分で書いた本文（ユーザー発話の引用節なし）をそのまま登録したい |
 | `atk wi add --batch` | 別環境の`atk wi show --all`出力を複数件まとめて移行・復元したい |
 | `/agent-toolkit:atk-mode add-awi-by-user <要求>` | 依頼内容を具体化し、必要な要件確認を対話で済ませて登録したい |
-| `/agent-toolkit:atk-mode process-user-comments` | 登録済みAWIへ込み入ったコメントを書いた後、対話で本文を整理し直したい |
+| `/agent-toolkit:atk-mode process-user-comments` | `inbox`か`hold`のAWIへ込み入ったコメントを書いた後、対話で本文を整理し直したい |
 | `atk serve`の新規追加 | ブラウザー画面から登録したい。種別「一括登録（show形式）」で移行・復元もできる |
 
 モデル別ランチャーで作業した場合の自動終了と再開は[Claude Codeのモデル別ランチャー](claude-code-guide.md#claude-codeのモデル別ランチャー)を参照。
@@ -52,7 +52,8 @@ atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<そ�
   期限だけの変更は`atk wi edit <ファイル名> --cooldown-until <日時> --cooldown-reason <その時刻の根拠>`か`--recheck`、解除は`--cooldown-until ''`で行う
 - 一時停止と再開: `atk wi hold <ファイル名>`で保留し、`atk wi unhold <ファイル名>`で再開する。
   保留はユーザーの操作で、エージェントは保留を置かず解かない（会話で明示に指示したときだけ実行する）。
-  処理中（`processing`）の項目は保留せず、変更内容を新しいAWIとして登録する
+  処理中（`processing`）の項目は保留しない。
+  直し方は[対話で起票・コメント反映する](#対話で起票コメント反映する)の「着手前後の編集境界」で選ぶ
 - 処理中の項目: 画面か `atk wi list` で所有者の種類・場所（`<ユーザー>@<ホスト>`）・判定・着手からの経過を確認する。
   同じPCでもOSユーザーが異なる場合やWindowsとWSLでは別の場所になる。
   時間だけでは戻らず、所有者の場所で会話や担当の終了を確認すると `inbox` に戻る。
@@ -86,10 +87,14 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
 
 - 新規起票（`/agent-toolkit:atk-mode add-awi-by-user <要求>`）: 目的・範囲・選好・認可など判断が要る点だけを対話で確認し、別の担当が元の発言と原稿を読み比べて漏れを確かめてから登録する（詳細は[add-awi-by-user](../../agent-toolkit/skills/add-awi-by-user/SKILL.md)）。
   関連機能の提案がある場合はその場で範囲に含めるか選べ、本文保存前の一律承認は求めない
-- コメントの反映（`/agent-toolkit:atk-mode process-user-comments`）: 登録済みAWIの原文・対象・目的・完成条件を変えるときは、本文を直接編集せず`## ユーザーコメント`に書いてこの作業を依頼する（詳細は[process-user-comments](../../agent-toolkit/skills/process-user-comments/SKILL.md)）。
+- コメントの反映（`/agent-toolkit:atk-mode process-user-comments`）: `inbox`か`hold`のAWIの原文・対象・目的・完成条件を変えるときは、本文を直接編集せず`## ユーザーコメント`に書いて反映を頼む（詳細は[process-user-comments](../../agent-toolkit/skills/process-user-comments/SKILL.md)）。
   コメント直後に`atk serve`か`atk wi hold`で保留しておくと、起動前に古い本文のまま自動着手されない（元から保留の項目は反映後も保留のまま残す）
-- 着手前後の編集境界: 担当が決まっただけのAWIは着手まで`inbox`に残り編集できる。
-  着手後は`processing`へ移り、着手後の更新は統合・採否の前にエージェントが確かめる
+- 着手前後の編集境界: AWIは、process-loopか手動の`process-wi`が担当のレーンへ割り当てた時に`processing`へ移る。
+  冷却期限・回答・別リポジトリの依存先を待つ項目は、割り当てても`inbox`に残る。
+  `## ユーザーコメント`の追記とコメントの反映は、`inbox`か`hold`の間だけできる。
+  `processing`の項目を直すときは、`atk serve`の詳細に出る`owner`で選ぶ。
+  `process_loop`で始まる間は担当がまだ計画を作っていないため、詳細から本文を編集すれば反映される。
+  それ以外は計画に間に合わないことがあるため、新しいAWIとして登録する
 - 廃止オプション: `atk wi add`・`atk wi edit`の以前の`--origin-review`と`--compare-opening-file`は廃止され、指定するとエラーになる
 
 ### 要望を正式配布より先に反映する
@@ -175,6 +180,23 @@ atk wi answer <UWIファイル名> '<回答本文>'
 未登録の系統を指定した場合は、登録済みの系統か `auto` を選ぶ。
 
 別ホストで登録した項目が一覧に出ないときは、[同期のタイミングとローカル操作](#同期のタイミングとローカル操作)の手順で受信してから確かめる。
+
+### 完了したWIをGit履歴に退避する
+
+退避を有効にすると、`atk serve` は裏の同期が成功した後、原則1日1回、採用・不採用から30日を過ぎたAWIとUWIを退避する。
+処理日時が分からない旧形式は、30日前までの履歴に同じパスと内容がある場合に限る。
+未完了のWIや未保存の変更は退避しない。
+
+1. 同じprivate-notesを使う全環境（私用・仕事のLinuxとWindowsを含む）で、先に退避対応版へ更新し、常駐中の旧版も終了する。
+   各複製で `git rev-parse --is-shallow-repository` が `true` なら、private-notesで `git fetch --unshallow` を実行する。完全な複製なら通常の同期でよい。
+2. 全環境の対応を確認したら、1か所のprivate-notesで `wi-archive/enabled-v1` に `v1` の1行を保存し、そのファイルをcommitして共有する。
+   このファイルを削除して共有すると以後の退避を止められる。すでに退避したWIは旧版から読めない。
+
+退避後は対象リポジトリの作業ツリーで `atk wi grep --summary-only --state=all <検索語>` でファイル名と状態を調べ、`atk wi show <WIのファイル名>` で本文を読む。添付の場所は変わらない。
+履歴不足を通知されたら、private-notesで `git fetch`（浅い複製なら `git fetch --unshallow`）を実行する。
+手動で調べる場合は `wi-archive/YYYYMM.json`（採番月）のファイル名に対応する `commit` と `path` を使い、`git show <commit>:<path>` で読む。
+再開には手動でファイルを複製せず、採用済みなら `atk wi return-to-inbox --state=adopted <WIのファイル名>`、不採用なら `atk wi return-to-inbox --state=rejected <WIのファイル名>` を使う。
+最後の処理結果を除いた本文が同じ名前でinboxへ戻り、台帳からその項目が消える。
 
 ## 処理対象と検証OS
 

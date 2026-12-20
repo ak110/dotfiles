@@ -432,6 +432,8 @@ def _workflow_fixture() -> dict[str, object]:
 
 
 _OWNS = "needs.common-ci-owner.outputs.owns == 'true'"
+# masterのrulesetの必須checkに名前が要る実行だけで、結果をまとめるjobを動かす。  pyfltr: allow-comment
+_RESULT_RUNS = "(github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/release/'))"
 
 
 _JUNIT_UPLOAD = "${{ !cancelled() && " + _OWNS + " && steps.pytest.outputs.junit != '' }}"

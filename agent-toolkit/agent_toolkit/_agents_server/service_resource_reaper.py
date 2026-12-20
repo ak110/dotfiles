@@ -10,8 +10,8 @@ from __future__ import annotations
 import json
 import logging
 import pathlib
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import TypedDict
 
 import psutil
 
@@ -23,12 +23,18 @@ _LOG = logging.getLogger(__name__)
 SWEEP_SECONDS = 60.0
 
 
+class ResourceOwner(TypedDict, total=False):
+    server_instance: str
+    process: str
+    endpoint: str
+
+
 class ResourceReaper:
     def __init__(
         self,
         broker: ResourceBroker,
         local_owner: str,
-        generations: Callable[[], dict[str, dict[str, Any]]],
+        generations: Callable[[], Mapping[str, ResourceOwner]],
         held_locally: Callable[[str], bool],
         instance_directory: pathlib.Path | None = None,
     ) -> None:

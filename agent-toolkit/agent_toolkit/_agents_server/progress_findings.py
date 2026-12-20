@@ -147,9 +147,20 @@ def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: floa
     return boundary.isascii() and boundary.isdigit() and len(boundary) < 12 and at >= int(boundary)
 
 
+type TransferStatus = Literal[
+    "完了",
+    "待機中",
+    "操作・終了の根拠未確認",
+    "新担当が実受領済み・旧担当の終了待ち",
+    "起動受付のみ・実受領未確認",
+    "未実行",
+    "旧担当は終了・新担当の実受領なし",
+]
+
+
 def transfer_status(
     assigned: progress_evidence.Assignments, *, target: str, wi: str, previous: str, successor: str | None, waiting: bool
-) -> str:
+) -> TransferStatus:
     live = assigned.live_sessions
     received = successor is not None and (successor, target, wi) in assigned.receipts
     ended = previous in assigned.terminal_sessions
@@ -288,7 +299,7 @@ type Overrun = tuple[str, float, float, int, bool]
 NEW_LANE_MIN_WIS = 8
 """稼働中のレーンがある時に、新しいレーンを起こす未割当WIの最少件数。
 
-これ未満なら新しいレーンを作らず、稼働中のレーンへ加える（`agent-toolkit:process-wi-selection/SKILL.md`「レーン分けと配分」）。
+これ未満なら新しいレーンを作らず、稼働中のレーンへ加える（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 pyfltr: allow-comment
 """
 
@@ -297,7 +308,7 @@ def new_lane_wis(unassigned: tuple[str, ...], *, running: bool) -> tuple[str, ..
     """新しいレーンを起こして割り当てられる未割当WIを返す。
 
     稼働中のレーンが無ければ件数によらず全件を、あれば最少件数に届いた時だけ全件を返し、届かなければ空を返す。
-    稼働中のレーンとの書き込みの重なりは記録が無いため判定せず、オーケストレーターが割り当てる時に確かめる。
+    稼働中のレーンとの書き込みの重なりは、割り当てを待つ理由にならないため見ない。
     pyfltr: allow-comment
     """
     if not running or len(unassigned) >= NEW_LANE_MIN_WIS:

@@ -79,3 +79,40 @@ async def test_superseded_generation_closes_unreferenced_resource_and_can_retire
 
 async def _noop(*_args: Any, **_kwargs: Any) -> None:
     return None
+
+
+@pytest.mark.parametrize("engine", ["claude", "agy", "codex"])
+@pytest.mark.asyncio
+async def test_running_turn_survives_move_and_sweeps(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    from agent_toolkit._agents_server import turn_state
+
+    coordinator, session, backend = _coordinator(tmp_path, monkeypatch, current=False)
+    manager = coordinator.managers.conversations["parent"].manager
+    manager._backends = {engine: backend}
+    session.engine = engine
+    session.status = "running"
+    session.turn_end = turn_state.TurnEnd.IN_PROGRESS
+    coordinator.start_requests.tasks = {}
+    backend._clients = {}
+    backend._unassigned_clients = {}
+    broker = coordinator._runtime.broker
+    closed: list[str] = []
+    # pyfltr: allow-comment agyのCLIはSDKやApp Serverの資源を登録せず、実行中のtaskが旧世代に残る。
+    identifier = None if engine == "agy" else _register(coordinator, closed)
+    if identifier is not None:
+        client = types.SimpleNamespace(resource=types.SimpleNamespace(identifier=identifier))
+        clients = backend._sdk_clients if engine == "claude" else backend._clients
+        clients[session.session_id] = client
+    reaper = service_resource_reaper.ResourceReaper(broker, broker.owner_identity, dict, coordinator.resource_held)
+    for now in (0, service_resource_reaper.SWEEP_SECONDS):
+        assert await coordinator.move(session.session_id) == {"moved": False}
+        assert await reaper.sweep(now) == []
+    assert manager.sessions[session.session_id] is session
+    assert session.status == "running" and not session.turn_completed and not closed
+    if identifier is not None:
+        await broker.emit(identifier, {"continued": True})
+        assert await broker.events(identifier, broker.owner_identity, 0) == [{"sequence": 1, "payload": {"continued": True}}]
+        await broker.acknowledge(identifier, broker.owner_identity, 1)
+        await broker.release(identifier, broker.owner_identity)

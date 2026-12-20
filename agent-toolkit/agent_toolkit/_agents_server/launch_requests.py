@@ -17,6 +17,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     codex_spawn_diagnostics,
     launch_prompts,
+    manager_types,
     model_override,
     shared_roots,
 )
@@ -63,6 +64,7 @@ from agent_toolkit._common import (
     session_registry,
     task_documents,
 )
+from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.markdown_headings import parse_headings, without_literal_blocks
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
@@ -265,14 +267,14 @@ SUPERVISOR_LABEL = "オーケストレーター"
 """
 
 
-def supervisor_launch(mode: str, model_type: Any, label: str | None) -> bool:
+def supervisor_launch(mode: StartMode, model_type: Any, label: str | None) -> bool:
     """スーパーバイザーによるオーケストレーターの起動要求か。`orchestrate`を受理する条件。  pyfltr: allow-comment"""
     return (
         mode == "delegate" and isinstance(model_type, str) and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL
     )
 
 
-def validate_model_type_for_mode(mode: str, model_type: Any, *, label: str | None = None) -> None:
+def validate_model_type_for_mode(mode: StartMode, model_type: Any, *, label: str | None = None) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
     if supervisor_launch(mode, model_type, label):
@@ -290,7 +292,7 @@ def validate_model_type_for_mode(mode: str, model_type: Any, *, label: str | Non
     )
 
 
-def validate_start_inputs(mode: str, **inputs: Any) -> None:
+def validate_start_inputs(mode: StartMode, **inputs: Any) -> None:
     if mode not in START_MODE_INPUTS:
         raise StartInputError(
             Check.MISTAKE.explain(f"未知のmodeです: {mode}; 受理する値: {', '.join(START_MODE_INPUTS)}。"),
@@ -588,7 +590,7 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
     return False
 
 
-def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
+def task_document_inputs(subagent_md_path: str) -> manager_types.TaskInputs:
     """役割固有の入力名と説明の所在を、起動用の本文や記録を作らずに返す。 pyfltr: allow-comment"""
     document = resolve_task_document_path(subagent_md_path, for_inputs=True).resolve()
     _require_task_document(document, next_action=_INPUTS_PATH_NEXT_ACTION)
@@ -699,9 +701,8 @@ def delegate_request(
             "通常委譲の作業記録先を用意できません。委譲先は起動していない。",
             next_action="managed-tempの診断を確認し、記録先を確保してからstartを再発行する",
         )
-    return prompt + "\n\n" + handoff_notice(
-        None if present else path, plugin_root.SERVER_PLUGIN_ROOT
-    ) + "\n\n" + whole_contract, path
+    suffix = f"\n\n{whole_contract}" if whole_contract is not None else ""
+    return prompt + "\n\n" + handoff_notice(None if present else path, plugin_root.SERVER_PLUGIN_ROOT) + suffix, path
 
 
 _WHOLE_CONTRACT_REISSUE = "`whole_contract_path`へ既存の全体作業契約の絶対パスを指定して`start`を再発行する"
@@ -753,11 +754,10 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
     return path
 
 
-def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id: str | None) -> pathlib.Path:
+def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id: str | None) -> pathlib.Path | None:
     """全体作業契約を、明示入力、委譲元の受領済み参照、所有会話の`work-contract.md`の順に解決する。
 
-    いずれも成立しない場合と、期待パスが確定して未作成の場合は起動前に拒否する。
-    未解決のまま担当を起動すると、担当が委譲元へ所在を照会する往復が生じるためである。
+    明示指定がない場合は任意メモとして扱い、未作成なら`None`を返して起動を止めない。  pyfltr: allow-comment
     """
     if whole_contract_path is not None:
         return _explicit_whole_contract(whole_contract_path)
@@ -766,35 +766,19 @@ def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id
         owner = _owner_conversation(launcher_session_id)
         directory = _conversation_temp(owner) if owner is not None else None
         if directory is None:
-            reason = (
-                "全体作業契約を所有する会話を特定できません"
-                if owner is None
-                else f"全体作業契約を所有する会話の保存領域を解決できません: {owner}"
-            )
-            raise ActionableError(
-                Check.MISTAKE.explain(f"{reason}。委譲先は起動していない。"), next_action=_WHOLE_CONTRACT_REISSUE
-            )
+            return None
         expected = directory / "work-contract.md"
-    if not expected.is_file():
-        raise ActionableError(
-            Check.MISTAKE.explain(
-                f"全体作業契約が未作成です: {expected}。"
-                "委譲先が作業が長引いた時や圧縮の後に目的を見失わないよう、契約の無い起動は拒否する。委譲先は起動していない。"
-            ),
-            next_action=(
-                "`skills/work-contract/SKILL.md`に従い、目的・完遂事項・守る制約を期待パスへ記録して`start`を再発行する。"
-                f"別の記録を使う場合は{_WHOLE_CONTRACT_REISSUE}"
-            ),
-        )
-    return expected
+    return expected if expected.is_file() else None
 
 
 def whole_contract_reference(
     *,
     whole_contract_path: str | None = None,
     launcher_session_id: str | None = None,
-) -> str:
+) -> str | None:
     path = _resolve_whole_contract(whole_contract_path, launcher_session_id)
+    if path is None:
+        return None
     try:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as error:
@@ -924,6 +908,6 @@ def task_document_request(
     if launch_kind == "delegate":
         notice_path = handoff_path if _HANDOFF_INPUT_NAME not in extra_params else None
         prompt_lines.append(handoff_notice(notice_path, task_documents.document_plugin_root(task_document)))
-        assert whole_contract is not None
-        prompt_lines.append(whole_contract)
+        if whole_contract is not None:
+            prompt_lines.append(whole_contract)
     return model_type, "\n".join(prompt_lines), launch_kind, handoff_path

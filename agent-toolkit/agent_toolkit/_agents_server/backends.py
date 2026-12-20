@@ -19,6 +19,7 @@ from typing import Any
 from agent_toolkit._agents_server import antigravity as antigravity_backend
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import codex as codex_backend
+from agent_toolkit._agents_server import engine_types
 from agent_toolkit._agents_server import opencode as opencode_backend
 from agent_toolkit._agents_server.launch_requests import MODEL_TYPE_NEXT_ACTION
 from agent_toolkit._agents_server.session_identity import IdentityValidator
@@ -83,7 +84,7 @@ class Backend(typing.Protocol):
         fast_mode: bool | None = None,
     ) -> SessionState: ...
 
-    async def send_message(self, session: SessionState, prompt: str) -> dict[str, Any]: ...
+    async def send_message(self, session: SessionState, prompt: str) -> engine_types.DeliveryResult: ...
 
     async def interrupt(self, session: SessionState) -> None: ...
 

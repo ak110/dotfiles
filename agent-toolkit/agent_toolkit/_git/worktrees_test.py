@@ -4,6 +4,7 @@
 （`agent_toolkit/_testing/isolation.py`）。
 """
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -204,3 +205,64 @@ def test_main_worktree_is_listed_without_git_suffix_from_both_starting_points(tm
         assert listed[0].path.name != ".git"
         owner = worktrees.owning_worktree((repository / "CLAUDE.md").resolve(), listed)
         assert owner is not None and owner.path.resolve() == repository.resolve()
+
+
+def test_reftable_registry_uses_git_head_and_preserves_ownership_checks(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "reftable repository"
+    repo.mkdir()
+    init = git_repository.run_git(repo, "init", "--ref-format=reftable", "--initial-branch=main", check=False)
+    if init.returncode == 129 and "ref-format" in init.stderr:
+        pytest.skip("Git does not support reftable")
+    assert init.returncode == 0, init.stderr
+    git_repository.commit_all(repo, "initial")
+    linked = tmp_path / "linked tree"
+    detached = tmp_path / "detached tree"
+    git_repository.run_git(repo, "worktree", "add", "-b", "topic", str(linked))
+    git_repository.run_git(repo, "worktree", "add", "--detach", str(detached))
+    gitdir = pathlib.Path(git_repository.git_output(linked, "rev-parse", "--absolute-git-dir"))
+    pointer = gitdir / "gitdir"
+    pointer.write_bytes(pointer.read_bytes().rstrip(b"\r\n") + b"\r\n")
+    listed = worktrees.list_worktrees(linked, strict_locations=True)
+    assert {entry.path.resolve(): entry.branch for entry in listed} == {
+        repo.resolve(): "main",
+        linked.resolve(): "topic",
+        detached.resolve(): None,
+    }
+    owner = worktrees.owning_worktree(linked / "example.txt", listed)
+    assert owner is not None and owner.branch == "topic"
+    other = worktrees.owning_worktree(detached, listed)
+    assert other is not None and other.detached and other.branch is None
+    assert worktrees.owning_worktree(tmp_path / "unregistered", listed) is None
+    _assert_matches_git(linked, listed)
+
+    original_git = worktrees._git_bytes
+
+    def git_without_registered_owner(repo_path: pathlib.Path, args: list[str], timeout: float | None) -> bytes:
+        output = original_git(repo_path, args, timeout)
+        if args == ["worktree", "list", "--porcelain", "-z"]:
+            return output.replace(b"branch refs/heads/topic", b"branch refs/heads/.invalid")
+        return output
+
+    monkeypatch.setattr(worktrees, "_git_bytes", git_without_registered_owner)
+    with pytest.raises(worktrees.WorktreeListError, match="Invalid Git worktree HEAD"):
+        worktrees.list_worktrees(linked, strict_locations=True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows paths cannot contain carriage returns")
+def test_reftable_preserves_raw_posix_worktree_paths(tmp_path: pathlib.Path) -> None:
+    repo = tmp_path / os.fsdecode(b"main\r\xff")
+    repo.mkdir()
+    init = git_repository.run_git(repo, "init", "--ref-format=reftable", "--initial-branch=main", check=False)
+    if init.returncode == 129 and "ref-format" in init.stderr:
+        pytest.skip("Git does not support reftable")
+    assert init.returncode == 0, init.stderr
+    git_repository.commit_all(repo, "initial")
+    linked = tmp_path / os.fsdecode(b"linked\r\xfe")
+    git_repository.run_git(repo, "worktree", "add", "-b", "topic", str(linked))
+    listed = worktrees.list_worktrees(linked, strict_locations=True)
+    assert {entry.path.resolve(): entry.branch for entry in listed} == {
+        repo.resolve(): "main",
+        linked.resolve(): "topic",
+    }

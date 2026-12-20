@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
+from agent_toolkit._agents_server import service_forward, service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import plugin_environment, runtime_environment, windows_job
 from agent_toolkit._testing.service_stand_in import write_service_stand_in
@@ -34,7 +34,10 @@ def test_service_launch_inherits_job_when_breakaway_is_denied(monkeypatch: pytes
         return service
 
     monkeypatch.setattr(service_forward.subprocess, "Popen", spawn)
-    attempts = [{"creationflags": detached | windows_job.CREATE_BREAKAWAY_FROM_JOB}, {"creationflags": detached}]
+    attempts: list[service_forward._LaunchOptions] = [
+        {"creationflags": detached | windows_job.CREATE_BREAKAWAY_FROM_JOB},
+        {"creationflags": detached},
+    ]
     with (tmp_path / "stderr.log").open("wb") as stderr:
         assert service_forward._launch_service(["python"], attempts, stderr=stderr, cwd=tmp_path, env={}) is service
     assert calls == [detached | windows_job.CREATE_BREAKAWAY_FROM_JOB, detached]
@@ -44,12 +47,15 @@ def test_service_launch_inherits_job_when_breakaway_is_denied(monkeypatch: pytes
 _DETACHED = windows_job.HIDDEN_DETACHED_CREATIONFLAGS | windows_job.CREATE_SUSPENDED
 
 
-_WINDOWS_ATTEMPTS = [{"creationflags": _DETACHED | windows_job.CREATE_BREAKAWAY_FROM_JOB}, {"creationflags": _DETACHED}]
+_WINDOWS_ATTEMPTS: list[service_forward._LaunchOptions] = [
+    {"creationflags": _DETACHED | windows_job.CREATE_BREAKAWAY_FROM_JOB},
+    {"creationflags": _DETACHED},
+]
 
 
 @pytest.mark.parametrize("attempts", [_WINDOWS_ATTEMPTS, [{"start_new_session": True}]], ids=["windows", "posix"])
 def test_service_launch_failure_carries_launch_diagnostic(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, attempts: list[dict[str, Any]]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, attempts: list[service_forward._LaunchOptions]
 ) -> None:
     """起動の失敗には、どの試行で失敗しても実行ファイル・作業ディレクトリ・指定を診断として添える。"""
 
@@ -165,7 +171,7 @@ def _deny_ready(monkeypatch: pytest.MonkeyPatch, directory: pathlib.Path, times:
     original = GenerationRegistry.read_ready
     denied: list[str] = []
 
-    def read_ready(registry: GenerationRegistry, generation: str) -> dict[str, Any] | None:
+    def read_ready(registry: GenerationRegistry, generation: str) -> service_types.GenerationTarget | None:
         path = directory / f"{generation}.json"
         if path.exists() and len(denied) < times:
             denied.append(generation)
@@ -369,7 +375,7 @@ def test_restart_waits_while_previous_record_is_held_without_sharing(
     denials: list[int | None] = []
     original = GenerationRegistry.read_ready
 
-    def read_ready(registry: GenerationRegistry, generation: str) -> dict[str, Any] | None:
+    def read_ready(registry: GenerationRegistry, generation: str) -> service_types.GenerationTarget | None:
         try:
             return original(registry, generation)
         except PermissionError as error:

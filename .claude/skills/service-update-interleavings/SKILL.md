@@ -1,5 +1,5 @@
 ---
-verified-digest: 99d14ef685a23e657bec1c3de4e4142b984935e447f3e9d809b5d77cd2997390
+verified-digest: b292461c844111f95f446871a508e38fcc6b424be1efa34647c34eac9ab9273f
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -176,13 +176,13 @@ WI 20261129-171031-001の完成条件も根拠にした。
 各手順を実際のコードで起こりうるかを確かめ、起こらない手順があれば検査の枠組み（`_build`の代用、`_decide`の公開元の判断、`_persist`、前提）の誤りとして直す。
 例えば、公開元が成功した準備に取消を送る順序は実際の`publish`では起こらない。
 すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-性質を変えるのは、意図した契約の変更の根拠（docstring、設計資料、試験、commitの説明）がある場合だけにする。
+欠陥の見逃しを防ぐため、性質を変えるのは意図した契約変更の根拠（docstring・設計資料・試験・commit説明）がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 
 ## 追従
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
   commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
-  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
+  未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
 - 準備・監視へ新しい待ちや取消の経路を足したときは、外から与える出来事として手順へ加える。
   手順にしない待ちは、その中の順序が列挙されない。

@@ -32,12 +32,12 @@
 判断基準は`agent-basics:design-standards/SKILL.md`「設計案の予備選別」が所有し、レビュー側は導出の時点だけを定めて基準を複製しない。
 役割ごとに別スキルへ分ける案は、両役割が同じ場面で一方だけを起動するため、起動手順と常時ロードされる`description`を二重に持つだけとなり採用しない。
 
-レビュー担当とレビューイーの手順は、`agent-basics:review-standards/SKILL.md`「役割ごとの着手」で選ぶ。
+レビュー担当とレビューイーの手順は、`agent-basics:review-standards/SKILL.md`「役割ごとの着手と手順」で選ぶ。
 再指摘の判断は`agent-basics:review-standards/SKILL.md`「再レビューの場合」、指摘の採否と修正範囲は`agent-basics:reviewee-standards/SKILL.md`「レビューイーの採否と修正」の手順5〜8にある。
 役割を取り違えないように手順を分け、「解決案の比較」と「検収手段の到達可能性」は両者が使う。
 例は`agent-basics:review-standards/references/reviewer.md`（失敗を指摘しない場合）と`agent-basics:reviewee-standards/references/reviewee.md`（指摘への対応で再レビューが増えた場合）に分ける。
 メインは指摘の採否を常に確定するため、`agent-basics:review-standards`と`agent-basics:reviewee-standards`を起動する。
-単純案の比較のうち、一般判断向けの局所運用案は`agent-basics:quality-principles`の原則2（`agent-basics:quality-principles-details/references/qcd.md`）と入口`agent-toolkit:atk-mode`で扱う。
+単純案の比較のうち、一般判断向けの局所運用案は`agent-basics:quality-principles`の原則2（`agent-basics:quality-principles/references/qcd.md`）と入口`agent-toolkit:atk-mode`で扱う。
 局所修正を続けず方式を見直す条件は`agent-basics:reviewee-standards/SKILL.md`「レビューイーの採否と修正」の手順11にある。
 
 重複を残して文言だけを統一する案は、各文書の改訂で再び文言差が生じるため採用しない。
@@ -80,6 +80,25 @@
 `agent-basics:bugfix`「検査とレビューの初回と2回目以降」が類似見直しを含む7つの問いを省かせ、`agent-basics:reviewee-standards/SKILL.md`「安全な修正」の手順8が類型から範囲を決めさせていた。
 初回も採否と出どころを確かめ、同じ欠陥を一緒に直すよう両者をそろえた。
 通常の初回の修正で出どころを1回たどれば、手本を選ぶたびに点検する費用はかからない。
+
+更新が中断した後の再開漏れでは、手本の実装を読んでも、安全な経路を1つ見つけただけで別の経路の確認を終えた例があった。
+そこで、見つけた既存箇所ごとに同じ条件での結果を比べて、修正に含めるか理由を示すことにした。
+別の監視が再開する構成では、同じ処理を足さずに済む。
+
+原稿の再レビューでは、停止記録からの復旧を本文で求めた後も、実装者が省いても完成条件だけなら通るという理由で再掲を求めた。
+また、調査した更新工程を試験の前提に写すと、ユーザーには同じ失敗でも内部のどこまで進んだかで完成条件が分かれた。
+要求の不足は本文全体で調べ、ユーザーの操作と結果を先に書き、実装固有の確認は反映内容と検証記録に残す。
+
+比較の[入力](../../scripts/review_eval_materials/session-behavior/inputs.md#初回の指摘から修正範囲を決める場面と原稿の検収)と[採点基準](../../scripts/review_eval_materials/session-behavior/rubric.md#初回の指摘から修正範囲を決める場面と原稿の検収)に、更新経路と監視の有無を区別する条件を記した。
+2026年12月、Codexの`gpt-6.2-sol`、`medium`、読み取り専用で、`ce895c9`と規範を整理した後の候補を場面ごとに3回ずつ比べた。
+変更前は再掲要求の不採用、内部工程を指定しない起草、内部工程を指定した原稿への指摘で、それぞれ3回とも失敗した。
+変更後はこれらと、帳票を題材にした対応する3場面で各3回とも合格した。
+既存のサービスも修正する場面は変更前の0回から3回に改善し、監視がある対照では変更後も3回とも新規側だけを修正対象にした。
+更新例での起草にかかった時間の中央値は32秒から14秒になったが、個別の条文の寄与や一律の時間短縮は確認していない。
+
+再掲要求を出す側は、前稿と当時の指摘・回答を加えても、変更前に重複を明示的に求めた試行が3回中0回で、再現に必要な2回に届かなかった。
+復旧方法の不明点を尋ねる指摘は重複要求に数えていない。
+この場面では変更後も別題材も試しておらず、改善も非退行も未確認である。
 
 ### レビュー担当の指摘のラベルと前回指摘の再確認
 

@@ -5,11 +5,12 @@ import datetime
 import json
 import pathlib
 import re
+from typing import TYPE_CHECKING
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, state, status_file, turn_state, wait_status, wait_targets
+from agent_toolkit._agents_server import agents_wait, result_types, state, status_file, turn_state, wait_status, wait_targets
 from agent_toolkit._common import display_time, session_registry
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
@@ -301,7 +302,9 @@ def test_agents_wait_notifies_long_codex_api_retry_once_per_retry(
     assert "handoff_from" in json.loads(capsys.readouterr().out)["next_action"]
 
 
-def _usage_limited(cwd: pathlib.Path, first_at: str, engine: str = "claude", *, switching: bool = False) -> dict[str, object]:
+def _usage_limited(
+    cwd: pathlib.Path, first_at: str, engine: str = "claude", *, switching: bool = False
+) -> result_types.SessionRow:
     session = state.SessionState("session-1", str(cwd), engine=engine, status="running")
     result = {"status": "failed", "error": {}, "agent_message": ""}
     session.hold_result(turn_state.ClaudeConnectionWait(result) if switching else turn_state.UsageLimitWait(result, 100))
@@ -345,7 +348,7 @@ def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
         "resets_at": display_time.local_iso("2026-12-12T05:00:00+00:00"),
     }
     assert "`atk agents wait`を再実行する" in response["next_action"]
-    assert "ユーザーが切替を明示した場合に限る" in response["next_action"]
+    assert "ユーザーが切替を明示した場合に限り" in response["next_action"]
 
     with pytest.raises(SystemExit, match="3"):
         atk.main(["agents", "wait"])
@@ -355,7 +358,7 @@ def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
     assert row["status"] == "running"
     assert "usage_limit" not in row
     assert f"{display_time.format_display_iso('2026-12-12T05:00:00+00:00')}に解除予定" in row["next_action"]
-    assert "ユーザーが切替を明示した場合に限る" in row["next_action"]
+    assert "ユーザーが切替を明示した場合に限り" in row["next_action"]
     assert "成果物の側" not in row["next_action"]
 
     _write_own_status(wait_environment, [_usage_limited(wait_environment.parent, _seconds_ago(0))])
@@ -392,7 +395,7 @@ def test_timeout_guides_waiting_and_active_sessions_without_basing_hold_on_elaps
     action = row["next_action"]
     assert "session-2: Codexの利用上限" in action
     assert "解除予定は不明" in action and "同じセッションで解除を待つ" in action
-    assert "ユーザーが切替を明示した場合に限る" in action
+    assert "ユーザーが切替を明示した場合に限り" in action
     assert "保留中以外の担当（session-1）" in action and "成果物の側" in action
     assert re.search(r"session-1 6\d\d秒", action) and not re.search(r"session-2 \d+秒", action)
 
@@ -422,7 +425,7 @@ def test_agents_wait_reuses_diagnostic_projection_for_many_targets(
     reads = 0
     original = wait_status.read_sessions
 
-    def read(candidate: pathlib.Path) -> list[dict[str, object]] | None:
+    def read(candidate: pathlib.Path) -> list[wait_status.SessionRecord] | None:
         nonlocal reads
         if candidate == path:
             reads += 1
@@ -452,3 +455,12 @@ def test_retry_diagnosis_prefers_first_valid_row_and_reads_again_next_pass(tmp_p
     first.write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
     assert snapshot.find("session-1") == cleared
     assert wait_status.WaitRetryStatus(paths).find("session-1") == retry
+
+
+if TYPE_CHECKING:
+    from agent_toolkit._agents_server import wait_journal
+
+    agents_wait._activity_summary([{"status": "running"}])
+    agents_wait._activity_summary([{"status": "failed"}])  # ty: ignore[invalid-argument-type]
+    wait_journal.WrittenEntry(seq=1, at="", keys=["k"], recipient=None, row={})
+    wait_journal.WrittenEntry(seq=1, keys=["k"], recipient=None, row={})  # ty: ignore[missing-typed-dict-key]

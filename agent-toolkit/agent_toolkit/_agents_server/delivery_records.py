@@ -16,7 +16,7 @@ import json
 import logging
 import pathlib
 from collections.abc import Generator
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, NewType, NotRequired, ReadOnly, TypedDict, cast
 
 from filelock import FileLock
 
@@ -26,7 +26,31 @@ from agent_toolkit._common import delivery_class
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
+if TYPE_CHECKING:
+    from agent_toolkit._agents_server.state_resume import ResumeDelivery
+
 Mark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
+
+
+class _Settlement(TypedDict):
+    mark: Mark
+    attempt: NotRequired[str]
+    stage: NotRequired[str]
+    reason: NotRequired[str]
+
+
+_Reservation = NewType("_Reservation", str)
+
+type _Marks = dict[str, Mark | _Reservation | _Settlement]
+
+
+class DeliveryResponse(TypedDict):
+    delivery: ReadOnly[ResumeDelivery | Literal["steered", "queued", "reply_duplicate", "reply_handoff_required"]]
+    label: NotRequired[ReadOnly[str | None]]
+    error: NotRequired[object]
+    delivery_evidence: NotRequired[dict[str, str]]
+
+
 _MARKS = frozenset({"reserved", "accepted", "unconfirmed", "not_delivered"})
 _ACCEPTED = frozenset({"reply_started", "steered", "queued"})
 RESEND_ACTION = "同じ本文と配送IDで`send_message`を再実行する"
@@ -67,7 +91,7 @@ class DeliveryRecords:
 
     def __init__(self, directory: pathlib.Path | None) -> None:
         self.directory = directory
-        self.memory: dict[str, dict[str, object]] = {}
+        self.memory: dict[str, _Marks] = {}
 
     @classmethod
     def under(cls, root_session_id: str | None, state_root: pathlib.Path | None) -> DeliveryRecords:
@@ -84,8 +108,8 @@ class DeliveryRecords:
         return cast("Mark", value) if isinstance(value, str) and value in _MARKS else "unconfirmed"
 
     @staticmethod
-    def _reservation(attempt: str | None) -> str:
-        return "reserved" if attempt is None else f"reserved:{attempt}"
+    def _reservation(attempt: str | None) -> Literal["reserved"] | _Reservation:
+        return "reserved" if attempt is None else _Reservation(f"reserved:{attempt}")
 
     def _lock(self, session_id: str) -> contextlib.AbstractContextManager[object]:
         path = self._path(session_id)
@@ -183,7 +207,7 @@ class DeliveryRecords:
         )
 
     def record_delivery_response(
-        self, session_id: str, delivery_id: str, attempt: str | None, response: dict[str, Any], *, codex: bool
+        self, session_id: str, delivery_id: str, attempt: str | None, response: DeliveryResponse, *, codex: bool
     ) -> None:
         delivery = response["delivery"]
         error = response.get("error")
@@ -219,7 +243,7 @@ class DeliveryRecords:
         with self._lock(session_id):
             marks = dict(self._read(session_id))
             wake = delivery_class.wake_attempt(delivery_id)
-            record: dict[str, str] = {"mark": "not_delivered", "stage": stage, "reason": reason}
+            record: _Settlement = {"mark": "not_delivered", "stage": stage, "reason": reason}
             if wake is not None:
                 record["attempt"] = wake
             marks[delivery_id] = record
@@ -243,7 +267,7 @@ class DeliveryRecords:
                 return None
             if attempt is not None and marks.get(delivery_id) != self._reservation(attempt):
                 return None
-            mark: str | None = None
+            mark: Mark | None = None
             if delivery in _ACCEPTED:
                 mark = "accepted"
             elif delivery == "reply_ambiguous":
@@ -253,7 +277,7 @@ class DeliveryRecords:
             if wake is not None:
                 if self.directory and self._recovery_path(session_id, wake).exists():
                     return None
-                result = {"mark": mark or "unconfirmed", "attempt": wake}
+                result: _Settlement = {"mark": mark or "unconfirmed", "attempt": wake}
                 if stage and reason:
                     result.update(stage=stage, reason=reason)
                 try:
@@ -280,7 +304,7 @@ class DeliveryRecords:
     def _path(self, session_id: str) -> pathlib.Path | None:
         return None if self.directory is None else self.directory / f"{session_id}.json"
 
-    def _read(self, session_id: str) -> dict[str, object]:
+    def _read(self, session_id: str) -> _Marks:
         path = self._path(session_id)
         if path is None:
             return self.memory.get(session_id, {})
@@ -292,7 +316,7 @@ class DeliveryRecords:
             raise ValueError("配送管理表の書式を解釈できない")
         return value
 
-    def _write(self, session_id: str, marks: dict[str, object]) -> None:
+    def _write(self, session_id: str, marks: _Marks) -> None:
         path = self._path(session_id)
         if path is None:
             self.memory[session_id] = marks

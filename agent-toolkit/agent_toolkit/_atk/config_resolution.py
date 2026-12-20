@@ -805,7 +805,7 @@ def resolve_mutable_setting(
             if env_value
             else f"`atk config set {key} <VALUE>`で受理可能書式の値へ直して再実行する"
         )
-        displayed = "[REDACTED]" if key in env_values.SETTING_FILES or key in env_values.GEMINI_KEYS else value
+        displayed = "[REDACTED]" if key in env_values.SECRET_LINE_KEYS or key in env_values.GEMINI_KEYS else value
         raise ActionableError(
             Check.MISTAKE.explain(f"{source}の値が不正です（値: {displayed}）。{error}"), next_action=next_action
         ) from error

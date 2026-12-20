@@ -22,6 +22,7 @@ from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITra
 from agent_toolkit._agents_server import (
     claude,
     manager_resume,
+    manager_types,
     result_projection,
     resume_waits,
     retained_results,
@@ -365,7 +366,7 @@ async def test_wait_and_monitor_send_child_completion_once(
                 if task is not None and task.get_name() == "second-driver":
                     second_checked.set()
 
-        async def complete_send(session: state.SessionState, prompt: str) -> dict[str, Any]:
+        async def complete_send(session: state.SessionState, prompt: str) -> manager_types.BackendReply:
             if not sending.is_set():
                 sending.set()
                 await release.wait()

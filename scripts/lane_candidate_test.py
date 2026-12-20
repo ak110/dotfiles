@@ -96,7 +96,8 @@ def test_candidate_stops_at_first_failed_gate(
     [(0, 0), (1, 1), (2, 75), (3, 75), (4, 75), (5, 5), (6, 6), (7, 7), (8, 8)],
 )
 def test_candidate_distinguishes_pending_ci_from_test_failure(
-    monkeypatch: pytest.MonkeyPatch, ci_code: int, expected: int
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], ci_code: int, expected: int
 ) -> None:
     monkeypatch.setattr(ci_candidate, "main", lambda _argv: ci_code)
     assert lane_candidate._candidate_ci(["base"]) == expected
+    assert ("`ci-candidate:`の案内に従い、同じ検証を再実行する" in capsys.readouterr().err) is (expected == 75)

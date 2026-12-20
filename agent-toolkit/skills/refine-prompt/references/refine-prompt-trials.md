@@ -1,25 +1,25 @@
-# 多ターン試行の素材と入出力
+# 多ターン試行の実行手順
 
-## 素材と準備
+`multi-turn-trials`を用いて指示文改訂前後の対話・実装挙動を再現評価するコマンド例を示す。
 
-必要なときは`agent-toolkit:prompt-trials/references/refine-prompt-trials.md`の同名の節を読む。
+## 素材準備と対話実行
 
-## 評価対象の起動
+```text
+atk run-script multi-turn-trials -- prepare --case attachment-paths --output <公開素材の新規絶対パス>
+```
 
-必要なときは`agent-toolkit:prompt-trials/references/refine-prompt-trials.md`の同名の節を読む。
+```text
+atk run-script multi-turn-trials -- run --engine claude --workspace <公開素材の絶対パス> --message-file <発話ファイル> --record <記録JSONL>
+```
 
-## 両役の入力と返却
+- ユーザー役と被験エージェント役の間では開示条件に含まれる情報だけを渡し、誘導や正解漏洩を避ける。
 
-必要なときは`agent-toolkit:prompt-trials/references/refine-prompt-trials.md`の同名の節を読む。
+## 採点
 
-## 保存対話と採点
+```text
+atk run-script multi-turn-trials -- grade --case attachment-paths --candidate <提出task.py絶対パス> --dialogue <対話JSON絶対パス> --subject-record <run記録絶対パス> --workspace <公開素材絶対パス> --output <結果JSON絶対パス>
+```
 
-必要なときは`agent-toolkit:prompt-trials/references/refine-prompt-trials.md`の同名の節を読む。
-
-### 単独作業の採点
-
-必要なときは`agent-toolkit:prompt-trials/references/refine-prompt-trials.md`の同名の節を読む。
-
-## 課題と比較要約の保存形式
-
-必要なときは`agent-toolkit:prompt-trials/references/refine-prompt-trials.md`の同名の節を読む。
+```text
+atk run-script multi-turn-trials -- grade --case verification-status --candidate <提出task.py絶対パス> --execution <実施情報JSON絶対パス> --subject-record <run記録絶対パス> --workspace <公開素材絶対パス> --output <結果JSON絶対パス>
+```

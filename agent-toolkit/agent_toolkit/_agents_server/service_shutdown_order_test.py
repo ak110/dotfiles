@@ -525,7 +525,7 @@ def test_idle_service_exits_after_host_cli_of_retained_conversation_exits(
     caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="idle-test")
     source, _retained, processes = _launchable_source(tmp_path, monkeypatch, setup=_EXPIRED_CONVERSATION)
     with service_lifetime.guard(state_root):
-        target = service_forward.ensure_service(caller, source)
+        target = dict(service_forward.ensure_service(caller, source))
         command, client_environment = _host_cli(tmp_path, _HOST, _CLIENT, target, environment)
         completed = subprocess.run(command, env=client_environment, check=False, timeout=60)
         assert completed.returncode == 0
@@ -625,7 +625,7 @@ def test_service_with_finished_delegate_exits_on_sigterm_while_caller_lives(
     # pyfltr: allow-comment ホストCLIは接続の後も生存し、会話の回収条件（ホストの終了）を満たさない。
     lingering_host = "import subprocess, sys\nsubprocess.run(sys.argv[1:], check=True)\nsys.stdin.read()\n"
     with service_lifetime.guard(state_root):
-        target = service_forward.ensure_service(caller, source)
+        target = dict(service_forward.ensure_service(caller, source))
         command, client_environment = _host_cli(
             tmp_path, lingering_host, _HOLDING_CLIENT, target, environment, hold=hold, ready=str(tmp_path / "caller-ready")
         )

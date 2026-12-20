@@ -32,6 +32,7 @@ from collections.abc import Callable
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.wi import archive
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -48,6 +49,7 @@ from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import wi_archive
 from agent_toolkit._common import wi_show_attachments as _show_attachments
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as _git_remote
@@ -231,10 +233,6 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
     return remaining
 
 
-def _existing_entry_path(private_notes: pathlib.Path, name: str) -> pathlib.Path | None:
-    return next((path for path in iter_entry_paths(private_notes) if path.name == name), None)
-
-
 def _inbox_content(content: str) -> str:
     """取り込み先の保存状態をinboxへそろえ、本文の字面を保持する。"""
     parsed = _frontmatter.parse_frontmatter(content)
@@ -280,23 +278,31 @@ def _skipped_original_names(
     entries: list[BatchEntry],
     *,
     existing: set[str],
+    archived: dict[str, wi_archive.Record],
+    paths: dict[str, pathlib.Path],
     case_sensitive: bool,
     resolutions: typing.Mapping[str, str],
 ) -> set[str]:
     key = functools.partial(_wi_filenames.comparison_key, case_sensitive=case_sensitive)
     existing_by_key = {key(name): name for name in existing}
+    matches = {existing_by_key.get(key(entry.original_name)) for entry in entries}
+    texts = archive.bodies(private_notes, {name: record for name, record in archived.items() if name in matches})
     skipped: set[str] = set()
     unresolved: list[str] = []
     misapplied: dict[str, str] = {}
     for entry in entries:
         resolution = resolutions.get(entry.original_name)
         stored_name = existing_by_key.get(key(entry.original_name))
-        stored_path = None if stored_name is None else _existing_entry_path(private_notes, stored_name)
-        if stored_path is None:
+        if stored_name is None:
             if resolution is not None:
                 misapplied[entry.original_name] = "同名の既存項目が無い"
             continue
-        stored_text = _frontmatter.decode_entry_text(stored_path.read_bytes())
+        if stored_name in archived:
+            stored_path = private_notes / archived[stored_name].path
+            stored_text = texts[stored_name]
+        else:
+            stored_path = paths[stored_name]
+            stored_text = _frontmatter.decode_entry_text(stored_path.read_bytes())
         normalized = _frontmatter.normalize_newlines(entry.raw_text)
         if stored_text in (normalized, _inbox_content(normalized)):
             if resolution is not None:
@@ -567,9 +573,22 @@ def _save_batch_entries(
                 Check.MISTAKE.explain(f"元ファイル名が重複しています: {'、'.join(duplicated)}"),
                 next_action="重複した見出しのファイル名を別名にして再投入する",
             )
-        existing = _wi_filenames.existing_entry_filenames(private_notes)
+        paths = {path.name: path for path in iter_entry_paths(private_notes)}
+        archived = wi_archive.records(private_notes)
+        existing = paths.keys() | archived.keys()
+        if duplicates := paths.keys() & archived.keys():
+            raise WebInputError(
+                Check.DATA.explain(f"退避台帳と元のパスに同じWIがあります: {', '.join(sorted(duplicates))}"),
+                next_action="private-notesの履歴と照合して重複を解消してから取り込む",
+            )
         skipped = _skipped_original_names(
-            private_notes, entries, existing=existing, case_sensitive=case_sensitive, resolutions=resolutions
+            private_notes,
+            entries,
+            existing=existing,
+            paths=paths,
+            archived=archived,
+            case_sensitive=case_sensitive,
+            resolutions=resolutions,
         )
         imported = [entry for entry in entries if entry.original_name not in skipped]
         assignments = _assign_filenames(

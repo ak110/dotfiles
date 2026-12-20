@@ -409,7 +409,7 @@ def test_selection_and_new_allocation_recheck_deleted_merge_branch(
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="統合済みの実装")
     selected = tmp_path / "selection.yaml"
     _integration_selection(selected, monkeypatch, repo)
-    monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
+    _test_owner(monkeypatch)
     head = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
     git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", head)
     git_repository.run_git(repo, "branch", "--set-upstream-to", "origin/main", "main")

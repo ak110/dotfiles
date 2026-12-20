@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import github_submission_approval as _github_approval
+from agent_toolkit._atk.wi import restore
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
@@ -140,7 +141,7 @@ def answer_uwi(
     """
     if not answer.strip() and not allow_clear:
         raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
-    with storage.mutation(private_notes) as mutation:
+    with storage.mutation(private_notes) as mutation, restore.restored(private_notes, [filename]) as restoration:
         try:
             path = _resolve_active_entry(private_notes, filename, state, include_closed=True)
             text = _frontmatter.decode_entry_text(path.read_bytes())
@@ -154,7 +155,14 @@ def answer_uwi(
         parsed_text = _frontmatter.parse_frontmatter(text)
         if parsed_text is not None and _uwi_thread.is_thread(parsed_text[1]):
             return _post_user_answer(
-                private_notes, path, parsed_text, answer, edit_latest=edit_latest, allow_clear=allow_clear, mutation=mutation
+                private_notes,
+                path,
+                parsed_text,
+                answer,
+                edit_latest=edit_latest,
+                allow_clear=allow_clear,
+                mutation=mutation,
+                restoration=restoration,
             )
         if _wi_entries.entry_state_of(path, text) not in _ANSWER_TARGET_STATES:
             raise FileNotFoundError(filename)
@@ -212,6 +220,7 @@ def _post_user_answer(
     edit_latest: bool,
     allow_clear: bool,
     mutation: _wi_sync.Mutation,
+    restoration: restore.Restoration,
 ) -> bool:
     metadata, body = parsed
     try:
@@ -256,7 +265,7 @@ def _post_user_answer(
         changed = _github_approval.apply(
             private_notes, path, metadata, updated.render(), _uwi_thread.first_post_document(updated), state_after_answer
         )
-        mutation.commit("chore: answer GitHub submission", changed)
+        mutation.commit("chore: answer GitHub submission", restoration.changes(private_notes / name for name in changed))
         return True
     if approval is not None and ("permission_request" in metadata or "operation_approval" in metadata):
         operation_approvals.bind_answer(
@@ -273,11 +282,11 @@ def _post_user_answer(
     _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, updated.render()))
     if auto_adopt:
         _adopt_answered(path)
-        mutation.commit("chore: answer and adopt uwi item", [str(path.relative_to(private_notes))])
+        mutation.commit("chore: answer and adopt uwi item", restoration.changes([path]))
     else:
         mutation.commit(
             "chore: reopen uwi item with answer" if closed else "chore: answer uwi item",
-            [str(path.relative_to(private_notes))],
+            restoration.changes([path]),
         )
     return True
 

@@ -36,7 +36,7 @@ from collections.abc import Callable, Generator
 
 import psutil
 
-from agent_toolkit._agents_server import shared_layout
+from agent_toolkit._agents_server import manager_types, shared_layout
 from agent_toolkit._atk import config_settings
 from agent_toolkit._common import file_lock, status_reader
 from agent_toolkit._common import state_paths as _state_paths
@@ -209,13 +209,13 @@ class Admission:
             with contextlib.suppress(OSError):
                 self.path.unlink()
 
-    def response_fields(self) -> dict[str, object]:
+    def response_fields(self) -> manager_types.Empty | manager_types.AdmissionWait:
         if self.waited_seconds < POLL_SECONDS:
             return {}
         return {"admission_wait_seconds": round(self.waited_seconds, 1), "admission_limit": self.limit.source}
 
 
-def _atomic_write(path: pathlib.Path, payload: dict[str, object]) -> None:
+def _atomic_write(path: pathlib.Path, payload: manager_types.WaitingTicket | manager_types.AdmittedTicket) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, path)

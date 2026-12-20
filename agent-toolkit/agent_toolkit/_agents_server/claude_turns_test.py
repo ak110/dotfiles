@@ -32,6 +32,7 @@ def _session() -> shared_state.SessionState:
 def test_refusal_is_failed_with_refusal_error(body: str | None) -> None:
     values = ClaudeTurns._result_values(_session(), _message(result=body, stop_reason="refusal"))  # noqa: SLF001
     assert values["status"] == "failed"
+    assert isinstance(values["error"], dict)
     assert values["error"]["type"] == result_projection.CLAUDE_REFUSAL_ERROR
     assert values["error"]["stopReason"] == "refusal"
     assert "message" in values["error"]
@@ -59,6 +60,7 @@ def test_other_stop_reasons_keep_existing_status(body: str | None, stop_reason: 
     values = ClaudeTurns._result_values(_session(), _message(result=body, stop_reason=stop_reason))  # noqa: SLF001
     assert values["status"] == expected_status
     if values["error"] is not None:
+        assert isinstance(values["error"], dict)
         assert values["error"].get("type") != result_projection.CLAUDE_REFUSAL_ERROR
 
 

@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
 )
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._agents_server.service_types import GenerationEntry
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import (
     delegated_session,
@@ -158,7 +159,7 @@ def _isolation_note(caller: runtime_environment.CallerContext) -> str:
     )
 
 
-def _conversation_generation(registry: GenerationRegistry, environment: Mapping[str, str]) -> dict[str, Any] | None:
+def _conversation_generation(registry: GenerationRegistry, environment: Mapping[str, str]) -> GenerationEntry | None:
     """呼出元の会話の状態を書いている生存中の世代を返す。  pyfltr: allow-comment
 
     世代交代の後も、起動中の会話の状態は旧い世代が書き続け、受付中の世代は同じ会話の操作を拒否する。

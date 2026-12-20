@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 from collections.abc import AsyncIterator, Callable
+from typing import cast
 
 from agent_toolkit._agents_server import api_credits, backends, engine_availability
 from agent_toolkit._agents_server.codex_protocol import AppServerError
@@ -23,16 +24,17 @@ from agent_toolkit._atk import (
     config_stage_models,
 )
 from agent_toolkit._common import codex_models, connection_limit, model_catalog, payg_budget, unavailable_candidates
+from agent_toolkit._common.task_documents import LaunchKind
 
 _REJECTED = engine_availability.ENGINE_MODEL_REJECTED_REASON
 _VERSION = re.compile(r"([a-z-]+)-(\d+)(?:\.(\d+))?(-[a-z-]+)?")
 
 
-def connection(engine: str, stage: str) -> str:
+def connection(engine: str, stage: str) -> claude_connection.ConnectionKind:
     if limit := connection_limit.current():
         return limit.kind
     if engine == "agy":
-        return config_resolution.agy_payment()
+        return cast(connection_limit.ConnectionKind, config_resolution.agy_payment())
     if config_resolution.PAYG_MODE.get() == "only":
         return "payg"
     role = codex_connection.role_of(stage)
@@ -108,7 +110,7 @@ class LaunchModels:
     user_selected: bool = False
     configured_writing: bool = False
 
-    def inspect_candidates(self, candidates: list[ModelCandidate], launch_kind: str) -> None:
+    def inspect_candidates(self, candidates: list[ModelCandidate], launch_kind: LaunchKind) -> None:
         if self.stage not in config_settings.MODEL_TYPES:
             return
         value, origin = config_resolution.stage_model_candidates(self.stage, launch_kind=launch_kind)
@@ -122,7 +124,11 @@ class LaunchModels:
         )
 
     async def catalog(
-        self, candidate: ModelCandidate, kind: str, scope: str, backend: Callable[[str], backends.Backend]
+        self,
+        candidate: ModelCandidate,
+        kind: claude_connection.ConnectionKind,
+        scope: str,
+        backend: Callable[[str], backends.Backend],
     ) -> model_catalog.Catalog | None:
         engine = candidate[0]
         if engine not in config_stage_models.MODEL_CATALOGS:
@@ -176,7 +182,7 @@ class LaunchModels:
                     break
 
 
-def record_rejection(stage: str, launch_kind: str, candidate: ModelCandidate, scope: str) -> None:
+def record_rejection(stage: str, launch_kind: LaunchKind, candidate: ModelCandidate, scope: str) -> None:
     unavailable_candidates.record_unavailable_candidate(
         stage, launch_kind, candidate, _REJECTED, now=datetime.datetime.now(datetime.UTC), scope=scope
     )

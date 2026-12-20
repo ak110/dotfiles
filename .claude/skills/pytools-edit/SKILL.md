@@ -9,7 +9,7 @@ description: >
 
 # pytools・scripts・binの編集
 
-ツールやスクリプトを、使う人の環境とOSで同じように動く配置と実装で届ける。
+守る結果: エンドユーザーの環境と対象OS（Linux・Windows）で同じように起動・動作する配置と実装でCLI・スクリプトを届ける。
 コマンドラインツールやスクリプトを改める担当は、誰がどの環境で起動するかから配置と公開範囲を決める。
 実装時は呼び出し元、対象OS、配布した後の終了状態を、本書の対応する規約で確かめる。
 テストの配置と検証の手順は`.claude/skills/develop-dotfiles/SKILL.md`の表から選ぶ。
@@ -22,18 +22,17 @@ description: >
 - 開発とCIの工程（prek、Makefile、pyfltr、CI）から起動するスクリプトは`scripts/`に置く。
 - 他のプログラムから呼ばれ、`pytools`の外でエンドユーザーの環境（LinuxとWindows）で動く実行ファイル（`bin/`のランチャー、chezmoiの後処理、systemd unit、フック定義から起動するスクリプトなど）は`libexec/`に置き、両OSで動くように書く。
 - `scripts/`と`libexec/`のPythonスクリプトは`[project.scripts]`に登録せず、PEP 723の単独実行スクリプトか、プロジェクト環境で直接起動するスクリプトとして書く。
-  `pytools`からリポジトリ内のコードをimportするときは、配布用wheelに含まれる`pytools`と`agent_toolkit`に限る。
-  同梱されない`scripts/`と`libexec/`には依存させない。
+  導入先でのModuleNotFoundErrorを防ぐため、`pytools`からのリポジトリ内importは配布wheelに含まれる`pytools`と`agent_toolkit`だけに限定し、同梱されない`scripts/`と`libexec/`には依存させない。
 - 単純なコマンドラッパーは`scripts/new_bin_cmd.py <name> <command...>`で`bin/<name>`と`bin/<name>.cmd`の対を生成する。
 - 起動頻度の高いフックやstatusline相当のスクリプトは、Windowsでの`uv run`の起動の費用を考え、ネイティブバイナリ化を第一候補にする（先例は`rust/claude-statusline/`）。
-- `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:backend-coding-standards/references/rust.md`に従う。
+- `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:coding-standards/references/rust.md`に従う。
 
 ## 実装規約
 
 ### 作業ツリーを特定する
 
 - dotfilesの作業ツリーの位置は`pytools._internal.common.find_dotfiles_root()`で取得する（`None`の扱いは呼び出し元が決める）。
-  CIとエンドユーザーの環境では作業ツリーが`$HOME`直下とは限らず、階層数による相対解決は構成の変更で壊れるため、`~/dotfiles`の固定パスと`Path(__file__)`からの階層計算は使わない。
+  CIや別配置環境での解決失敗を防ぐため、`~/dotfiles`の固定パスや`Path(__file__)`からの階層数計算は使わず`find_dotfiles_root()`を使う。
   `pytools`をimportできないPEP 723スクリプトだけは`Path(__file__)`を起点にする。
   `CHEZMOI_WORKING_TREE`の読み取りは対象外とする。
 - bash、PowerShell、JSON、chezmoiテンプレートの`~/dotfiles`の固定パスは`install.sh`のクローン先を前提にしている。

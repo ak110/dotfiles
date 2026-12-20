@@ -38,7 +38,7 @@ WI作成専用セッションでは要求数によらずメインが調査・起
 指摘ごとに成立性への作用を添え、再判定では前回指摘の解消・修正差分・要求追加を分けることで、修正由来の不成立を保持しながら変更外への内部設計の要求を抑える。
 レビュー回数を一律に制限する案は要求追加と修正由来の不成立を取り残し、ラウンド管理表やhookは意味の判定を代替できず恒常費用を加えるため採らない。
 専念型のレビュー担当と付随型の親は同じ基準を読む。
-投入前レビュー担当と付随型の親は、原稿の要求・完成条件の出所を`agent-toolkit:wi-provenance/SKILL.md`「由来と承認」に従って項目ごとに確かめる。
+投入前レビュー担当と付随型の親は、原稿の要求・完成条件の出所を`agent-toolkit:draft-wi/references/wi-provenance.md`「由来と承認」に従って項目ごとに確かめる。
 選択回答がユーザーの指定として確定するのはその質問が問うた判断だけであり、質問本文・選択肢の説明・`共通前提:`行から補った実行方法や対象除外はユーザーの指定に含めない。
 LinuxからWindows向けの開発を可能にするWIの作成で、到達範囲を問う質問の選択肢説明にあったタスク配置をレビューが確定要件とし、技術判断で決められる分担をユーザーへ追加確認した観測に由来する。
 
@@ -50,7 +50,7 @@ agents_serverへfork機能を実装する案は、ホスト標準の起動手段
 
 委譲は入口`agent-toolkit:atk-mode`のスキルの地図から`agent-toolkit:delegate`を選び、対象、読み取り・書き込み権限、完了条件および受領後に成果物を直接確かめる検収を確定する。
 工程別モデル設定、継続、停滞検知または巻き取りでは、同書が条件ごとに示す次の資料を必要なときだけ読む。
-待機と受領の資料は`agent-toolkit:delegate/SKILL.md`と`agent-toolkit:delegate/references/delegation-receiving.md`である。
+待機と受領の資料は`agent-toolkit:delegate/SKILL.md`と`agent-toolkit:delegate/references/wait.md`である。
 継続と復旧の資料は`agent-toolkit:delegate/references/delegation-recovery.md`、工程別モデル設定の資料は`agent-toolkit:delegate/references/model-settings.md`である。
 
 委譲元が委譲プロンプトへ載せる値に起因する欠落は、委譲元が起動前に防ぐ。

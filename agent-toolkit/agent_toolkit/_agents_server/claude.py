@@ -14,7 +14,7 @@ import pathlib
 import shutil
 import sqlite3
 import typing
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from agent_toolkit._agents_server import (
     api_credits,
@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
     claude_settings,
     claude_stream,
     engine_availability,
+    engine_types,
     launch_requests,
     launch_requests_preflight,
     result_projection,
@@ -136,7 +137,7 @@ class ClaudeServerManager(ClaudeStream):
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
     ) -> SessionState:
-        role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
+        role = engine_types.claude_connection_role(model_type)
         inherited_env = child_environment.inherited()
         # 課金先の観測の取り直しはCLIを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment
         await run_file_operation(config_resolution.allocation_kinds, "claude")
@@ -255,7 +256,7 @@ class ClaudeServerManager(ClaudeStream):
                     isolation_env_files,
                 ),
                 role=(existing_session.claude_role if existing_session else None)
-                or ("orchestrator" if model_type == "cli" else "delegate"),
+                or engine_types.claude_session_role(model_type),
                 env=child_environment.inherited(),
             )
         connection_kind = selected_connection.kind
@@ -275,7 +276,7 @@ class ClaudeServerManager(ClaudeStream):
             if isinstance(prompt, ChildCompletionPrompt):
                 prompt.child_delivery.reply_key = (existing_session.turn_seq, existing_session.started_at)
         selected = connection_kind
-        role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
+        role = engine_types.claude_connection_role(model_type)
         _LOG.info("claude_connection_attempt connection=%s role=%s resumed=true", selected, role)
         try:
             session = await self._start_owned_task(
@@ -337,7 +338,7 @@ class ClaudeServerManager(ClaudeStream):
         if connection_kind == "subscription" and not isolation_env_files:
             isolation_env_files = claude_connection.apply_current_settings(
                 connection_settings.Connection(connection_kind),
-                role="orchestrator" if model_type == "cli" else "delegate",
+                role=engine_types.claude_session_role(model_type),
                 env=child_environment.inherited(),
             ).isolation_env_files
         payg = (
@@ -349,7 +350,7 @@ class ClaudeServerManager(ClaudeStream):
                         launch=session_id or payg_spending.launch_id(),
                         turn=str(turn_seq),
                         model=model,
-                        role="cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate",
+                        role=engine_types.claude_connection_role(model_type),
                         session_id=session_id,
                     )
                 )
@@ -580,7 +581,7 @@ class ClaudeServerManager(ClaudeStream):
 
     async def send_message(
         self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
-    ) -> dict[str, Any]:
+    ) -> engine_types.ReplyResult | engine_types.Steered:
 
         lock = self._reply_locks.get(session.session_id)
         if lock is None:
@@ -592,7 +593,7 @@ class ClaudeServerManager(ClaudeStream):
 
     async def _send_message_owned(
         self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
-    ) -> dict[str, Any]:
+    ) -> engine_types.ReplyResult | engine_types.Steered:
         channel = self._channels.get(session.session_id)
         extra = {} if child_delivery is None else {"child_delivery": child_delivery}
         retry = child_delivery is not None and session.claude_child_resume_retry_turn == session.turn_seq
@@ -609,7 +610,7 @@ class ClaudeServerManager(ClaudeStream):
             previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
             await self._resume_next_turn(session, prompt, **extra)
             return {"delivery": "reply_started", "previous_result": previous}
-        role = session.claude_role or ("orchestrator" if session.model_type == "cli" else "delegate")
+        role = session.claude_role or engine_types.claude_session_role(session.model_type)
 
         if (session.terminal or held_without_pending) and claude_connection.outside_order(session.claude_connection, role):
             previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
@@ -647,7 +648,8 @@ class ClaudeServerManager(ClaudeStream):
                         next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
                     )
                 future = channel.send("prompt", prompt, payg=payg, **extra)
-                actual_delivery, previous_result = await future
+                receipt, previous_result = await future
+                actual_delivery = cast(engine_types.ReplyDelivery | Literal["steered"], receipt)
         except BaseException as error:
             not_sent = future is None or (
                 isinstance(error, SessionOwnerGoneError) and child_delivery is not None and child_delivery.outcome == "not_sent"
@@ -661,10 +663,9 @@ class ClaudeServerManager(ClaudeStream):
             return {"delivery": "reply_started", "previous_result": None}
         if payg is not None:
             payg.release_unbound()
-        result: dict[str, Any] = {"delivery": actual_delivery}
-        if actual_delivery in {"reply_started", "reply_failed", "reply_ambiguous"}:
-            result["previous_result"] = previous_result
-        return result
+        if actual_delivery in ("reply_started", "reply_failed", "reply_ambiguous"):
+            return {"delivery": actual_delivery, "previous_result": previous_result}
+        return {"delivery": actual_delivery}
 
     async def set_effort(self, session: SessionState, value: str) -> None:
         channel = self._channels.get(session.session_id)
@@ -677,7 +678,7 @@ class ClaudeServerManager(ClaudeStream):
 
     async def _return_to_subscription(
         self, session: SessionState, prompt: str, *, child_delivery: ChildCompletionDelivery | None = None
-    ) -> dict[str, Any]:
+    ) -> engine_types.ReplyResult | engine_types.Steered:
         """APIへ移した会話を、次のturnの指示とともにサブスクリプションの新しい所有タスクで再開する。
 
         接続は所有タスクの起動時に決まるため、上限でAPIへ移した場合と同じ再開の処理で同じsession IDを続ける。

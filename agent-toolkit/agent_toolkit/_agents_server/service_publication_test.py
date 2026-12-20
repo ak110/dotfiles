@@ -11,7 +11,7 @@ import sys
 import time
 from collections.abc import AsyncGenerator
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -23,6 +23,7 @@ from agent_toolkit._agents_server import (
     service_io,
     service_rpc,
     service_transport,
+    service_types,
     shared_roots,
 )
 from agent_toolkit._agents_server.service_context import ServiceManagers
@@ -125,7 +126,7 @@ async def test_projection_is_saved_by_surviving_generation_after_published_one_e
 async def test_surviving_generation_resumes_acceptance_after_published_one_exited(tmp_path: pathlib.Path) -> None:
     directory, old, new = _superseded(tmp_path)
     coordinator = _coordinator(directory, old)
-    await coordinator.gate.observe_current(new)
+    await coordinator.gate.observe_current(cast("service_types.TurnTarget", new))
     assert await coordinator.tick()
     assert coordinator.gate.current["generation"] == "old"
     async with coordinator.gate.admit(new_turn=True):
@@ -907,7 +908,9 @@ def test_publication_restores_live_generation_when_published_one_exits(
     def process_alive(identity: str) -> bool:
         return not published if identity == new["process"] else is_alive(identity)
 
-    def publish_then_exit(record: dict[str, Any], operation: str, _arguments: dict, **_kwargs: Any) -> dict[str, Any]:
+    def publish_then_exit(
+        record: dict[str, Any], operation: str, _arguments: dict, **_kwargs: Any
+    ) -> service_types.PublishedGeneration:
         nonlocal published
         assert (record, operation) == (new, "publish")
         accepted = GenerationRegistry(directory).publish(

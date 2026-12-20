@@ -11,6 +11,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     context_usage,
     engine_availability,
+    engine_types,
     gemini,
     launch_requests,
     result_projection,
@@ -84,7 +85,7 @@ def _user_rules() -> str:
     return "\n\n".join(parts)
 
 
-def result_values(session: SessionState, payload: dict[str, Any]) -> dict[str, Any]:
+def result_values(session: SessionState, payload: dict[str, Any]) -> engine_types.TurnResult:
     stop = payload.get("stopReason")
     agent_message = session.agent_message
     if stop == "end_turn" and (notice := antigravity_cli.quota_notice(agent_message)) is not None:
@@ -229,7 +230,9 @@ class AntigravityManager(CliTurnManager):
             session.interrupt_requested = False
             await self._notify_waiters()
 
-    async def send_message(self, session: SessionState, prompt: str, *, delivery_id: str | None = None) -> dict[str, Any]:
+    async def send_message(
+        self, session: SessionState, prompt: str, *, delivery_id: str | None = None
+    ) -> engine_types.CliReply:
         """実行中のturnへの追送は取り消さずに預かり、それ以外は保留した待機結果を引き継いで同じ会話へ配送する。
 
         ACPには実行中のturnへ指示を足す手段がなく、2本目の`session/prompt`は先行turnを置き換えるため、
@@ -244,7 +247,7 @@ class AntigravityManager(CliTurnManager):
                 return {"delivery": "queued", "previous_result": {}}
         return await self._send_now(session, prompt)
 
-    async def _send_now(self, session: SessionState, prompt: str) -> dict[str, Any]:
+    async def _send_now(self, session: SessionState, prompt: str) -> engine_types.CliReply:
         held = resume_waits.HeldTurn.capture(session)
         if held is not None:
             resume_waits.finalize_pending_result(session, touch=False)

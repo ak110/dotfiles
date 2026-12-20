@@ -4,8 +4,9 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from agent_toolkit._agents_server import result_types
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.logging_config import redact_diagnostic_values
 from agent_toolkit._agents_server.state_resume import local_now
@@ -17,11 +18,11 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.state import SessionState
 
 
-def add_lifecycle_listener(listener: Callable[[SessionState, str], None]) -> None:
+def add_lifecycle_listener(listener: Callable[[SessionState, state.LifecycleEvent], None]) -> None:
     state._LIFECYCLE_LISTENERS.add(listener)
 
 
-def remove_lifecycle_listener(listener: Callable[[SessionState, str], None]) -> None:
+def remove_lifecycle_listener(listener: Callable[[SessionState, state.LifecycleEvent], None]) -> None:
     state._LIFECYCLE_LISTENERS.discard(listener)
 
 
@@ -96,7 +97,7 @@ def touch(self: SessionState) -> None:
     else:
         self.retention_deadline = None
     registry_terminal = self.result_available
-    event = None
+    event: state.LifecycleEvent | None = None
     if self.status == "running" and not self._lifecycle_running:
         self._lifecycle_running = True
         event = "start"
@@ -187,7 +188,7 @@ def publish_registration(self: SessionState) -> str | None:
     return None
 
 
-def _registration_parameters(self: SessionState) -> dict[str, Any] | None:
+def _registration_parameters(self: SessionState) -> result_types.Registration | None:
     if not self.publish_registry or self.result_delivered:
         return None
     registry_state = session_registry.PublicationState.from_status(self.status, result_available=self.result_available)
@@ -242,7 +243,7 @@ def _registration_parameters(self: SessionState) -> dict[str, Any] | None:
 
 
 def _remember_registration(
-    self: SessionState, parameters: dict[str, Any], executor: session_registry.ProcessIdentity | None
+    self: SessionState, parameters: result_types.Registration, executor: session_registry.ProcessIdentity | None
 ) -> None:
     self._published_registry_effort = parameters["effort"]
     self._published_registry_launcher = parameters["launcher_session_id"]

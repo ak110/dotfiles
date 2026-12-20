@@ -596,16 +596,22 @@ def foreign_leases_for_wis(wis: typing.Iterable[str], callers: frozenset[str], *
     """指定WI集合のうち、操作する会話が持たないリースのprocessingの項目を説明つきで返す。  pyfltr: allow-comment"""
     notes = private_notes.default_private_notes()
     leases = _lease.current_leases(notes, list(wis))
-    return _foreign_leases(notes, leases, callers, local_only=local_only)
+    return list(_foreign_leases(notes, leases, callers, local_only=local_only).values())
+
+
+def foreign_holders(wis: typing.Iterable[str], callers: frozenset[str]) -> dict[str, str]:
+    """指定WI集合のうち、別の会話か別の場所が所有するprocessingの項目の名前から説明を引く辞書を返す。  pyfltr: allow-comment"""
+    notes = private_notes.default_private_notes()
+    return _foreign_leases(notes, _lease.current_leases(notes, list(wis)), callers, local_only=False)
 
 
 def _foreign_leases(
     notes: pathlib.Path, leases: dict[str, _lease.Holder], callers: frozenset[str], *, local_only: bool = True
-) -> list[str]:
+) -> dict[str, str]:
     here = _place.current()
     owned = {lease_id for session in callers for lease_id in _lease.held(session, notes).values()} if leases else set()
-    return [
-        f"{name}（会話{lease.session or '不明'}、場所{lease.place}）"
+    return {
+        name: f"{name}（会話{lease.session or '不明'}、場所{lease.place}）"
         for name, lease in sorted(leases.items())
         if lease.id not in owned
         and (
@@ -613,7 +619,7 @@ def _foreign_leases(
             if local_only
             else (not lease.place.same(here) or lease.session not in callers)
         )
-    ]
+    }
 
 
 def delegate_sessions(wis: typing.Iterable[str]) -> list[str]:

@@ -12,9 +12,17 @@ import logging
 import os
 import pathlib
 import time
+from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, load_breakdown, result_projection, retained_results, turn_state
+from agent_toolkit._agents_server import (
+    context_usage,
+    load_breakdown,
+    result_projection,
+    result_types,
+    retained_results,
+    turn_state,
+)
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.notice_inbox import PendingNotice, consume_notices, read_notices
 from agent_toolkit._agents_server.retained_results import read_retained_result, take_result
@@ -129,7 +137,7 @@ class StatusFileWriter:
         self._next_status_sweep = 0.0
         self._legacy_scan = retained_results.LegacyScan()
         self._descendants = _DescendantFiles(self._directory)
-        self._rows: dict[str, tuple[SessionState | SessionResumeState, dict[str, Any]]] | None = (
+        self._rows: dict[str, tuple[SessionState | SessionResumeState, result_types.SessionRow]] | None = (
             {} if reuse_projection_rows else None
         )
         self._projected_host_session_id: str | None = None
@@ -263,7 +271,7 @@ class StatusFileWriter:
                 await session.drain_registration()
                 await session.publish_registration_async()
             await run_file_operation(self._expose_legacy_slots)
-            result_states: dict[str, str] = {}
+            result_states: dict[str, result_types.ResultState] = {}
             for session in tuple(self._sessions.values()):
                 if session.result_delivered:
                     await self._discard_delivered_async(session)
@@ -358,9 +366,9 @@ class StatusFileWriter:
     def _projection(
         self,
         live_hosts: set[str] | None = None,
-        result_states: dict[str, str] | None = None,
+        result_states: dict[str, result_types.ResultState] | None = None,
         host_session_id: str | None = None,
-    ) -> tuple[list[SessionState | SessionResumeState], float, dict[str, Any]]:
+    ) -> tuple[list[SessionState | SessionResumeState], float, result_types.Projection]:
         now = asyncio.get_running_loop().time()
         # 稼働中の子孫を持つsessionは、自身の結果回収と表示期限によらず祖先の行として残す。
         # 結果の再公開や期限の延長はせず、子孫の終了後の次回flushで通常の判定へ戻る。
@@ -394,7 +402,7 @@ class StatusFileWriter:
             and session.started_at is not None
         )
         visible.sort(key=lambda session: display_time.iso_sort_key(session.started_at))
-        payload: dict[str, Any] = {
+        payload: result_types.Projection = {
             "version": 1,
             "host_session_id": host_session_id,
             "heartbeat_at": datetime.datetime.now().astimezone().isoformat(),
@@ -407,7 +415,7 @@ class StatusFileWriter:
         return visible, now, payload
 
     @load_breakdown.measure("projection_rows")
-    def _projection_rows(self, visible: list[SessionState | SessionResumeState]) -> list[dict[str, Any]]:
+    def _projection_rows(self, visible: list[SessionState | SessionResumeState]) -> list[result_types.SessionRow]:
         if self._rows is None:
             return [_serialize_session(session) for session in visible]
         rows = {}
@@ -418,7 +426,7 @@ class StatusFileWriter:
         return [row for _, row in rows.values()]
 
     @load_breakdown.measure("write_projection")
-    def _write_projection(self, payload: dict[str, Any]) -> None:
+    def _write_projection(self, payload: Mapping[str, object]) -> None:
         body = {key: value for key, value in payload.items() if key != "heartbeat_at"}
         now = time.monotonic()
         if (
@@ -525,7 +533,9 @@ class StatusFileWriter:
             if forget_session and (root, owner) == (self.root_session_id, self._identity.file_name):
                 self._published_results.discard(session.session_id)
 
-    async def result_state_async(self, session_id: str, *, session: SessionState | SessionResumeState | None = None) -> str:
+    async def result_state_async(
+        self, session_id: str, *, session: SessionState | SessionResumeState | None = None
+    ) -> result_types.ResultState:
         session = session or self._sessions.get(session_id) or self._expired_sessions.get(session_id)
         if session is not None and session.finalized_at is not None:
             end = session.turn_seq, session.finalized_at
@@ -591,19 +601,10 @@ class StatusFileWriter:
         path = self._result_path(session_id)
         return path.is_file() or any(path.parent.glob(f"{session_id}.*.json"))
 
-    def read_result(self, session_id: str, *, expected_turn_seq: int | None = None) -> dict[str, Any] | None:
+    def read_result(self, session_id: str, *, expected_turn_seq: int | None = None) -> retained_results.ReadResult | None:
         self._result_path(session_id)
         payload = read_retained_result(self.root_session_id, session_id, self._state_root, expected_turn_seq=expected_turn_seq)
-        if (
-            not isinstance(payload, dict)
-            or payload.get("status") not in TERMINAL_STATUSES
-            or not isinstance(payload.get("agent_message"), str)
-            or not isinstance(payload.get("turn_seq"), int)
-            or isinstance(payload.get("turn_seq"), bool)
-            or not isinstance(payload.get("finalized_at"), str)
-        ):
-            return None
-        return payload
+        return retained_results.checked_result(payload)
 
     def take_result(self, session_id: str, *, collector: str) -> tuple[dict[str, Any] | None, str | None]:
         result = take_result(
@@ -617,7 +618,7 @@ class StatusFileWriter:
             self._published_results.discard(session_id)
         return result
 
-    def result_state(self, session_id: str) -> str:
+    def result_state(self, session_id: str) -> result_types.ResultState:
         session = self.sessions.get(session_id) or self.expired_sessions.get(session_id)
         if session is None:
             return "published" if self.result_exists(session_id) else "unpublished"
@@ -662,11 +663,12 @@ class StatusFileWriter:
         self._published_results.add(session.session_id)
         _LOG.info("result_written session_id=%s writer=%s", session.session_id, self._identity.file_name)
 
-    def _result_payload(self, session: SessionState | SessionResumeState) -> dict[str, Any]:
-        payload = terminal_result_payload(session)
-        payload["owner_status_file"] = self._identity.file_name
-        payload["session"] = _serialize_retained_session(session)
-        return payload
+    def _result_payload(self, session: SessionState | SessionResumeState) -> result_types.StoredResult:
+        return {
+            **terminal_result_payload(session),
+            "owner_status_file": self._identity.file_name,
+            "session": _serialize_retained_session(session),
+        }
 
     async def _write_terminal_result_async(self, session: SessionState | SessionResumeState) -> None:
         payload = self._result_payload(session)
@@ -942,10 +944,10 @@ def _status_entry(payload: dict[str, Any] | None) -> _ChildFile | None:
     )
 
 
-def _serialize_session(session: SessionState | SessionResumeState) -> dict[str, Any]:
+def _serialize_session(session: SessionState | SessionResumeState) -> result_types.SessionRow:
     if isinstance(session, SessionResumeState):
         return {**_serialize_retained_session(session), "progress": "", "last_action": session.last_action}
-    serialized = {
+    serialized: result_types.SessionRow = {
         **_serialize_retained_session(session),
         "progress": session.progress,
         "last_action": session.last_action,
@@ -963,7 +965,7 @@ def _serialize_session(session: SessionState | SessionResumeState) -> dict[str, 
     return serialized
 
 
-def _serialize_retained_session(session: SessionState | SessionResumeState) -> dict[str, Any]:
+def _serialize_retained_session(session: SessionState | SessionResumeState) -> result_types.RetainedSession:
     """表示期限後もCLIの詳細表示へ必要な起動情報を結果と共に残す。"""
     return {
         "session_id": session.session_id,

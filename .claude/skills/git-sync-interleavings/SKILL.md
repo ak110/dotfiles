@@ -1,5 +1,5 @@
 ---
-verified-digest: 635a6b171835bb85c6fb4c0d537d599fdd6e44291084b3bffbacaacd3344dd4c
+verified-digest: d37396339ea6af6eb7017d337eda31c4a62b5ea1ffc17500582c75bdb2dcdb9e
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -14,6 +14,10 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/background_sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py
+  - agent-toolkit/agent_toolkit/_atk/wi/archive_writer.py
+  - agent-toolkit/agent_toolkit/_atk/wi/archive_writer_test.py
+  - agent-toolkit/agent_toolkit/_atk/wi/restore.py
+  - agent-toolkit/agent_toolkit/_atk/wi/restore_test.py
   - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync.py
   - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync_test.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions.py
@@ -159,6 +163,9 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて背景・一括の同期26件、Git同期と共有の受付の全シナリオ9件、受付待ちとpush再試行の直接試験19件が成功した。
 Gitリポジトリと送り先は試験の一時領域に限った。
 
+2026年12月20日（circe、Linux）、レーンの割り当てと同時にWIを着手する変更（WI 20261220-011947-001）の作業ツリーで、上の6シナリオと定期同期の2シナリオ、操作の終了時の性質、push再試行の有界検査、伝言の6シナリオを実行し、どれも違反は無かった。
+`transition_entries`へ、担当が引き継ぐ前に割り当てをやめた差し戻しを表す引数（`unassigned`）を足した変更で、commitの件名と、レーンの登録に返却を残すかだけが変わり、同期の順序は変えていない。
+
 ## 既知の反例
 
 現在登録している既知の反例はない（`_KNOWN_FINDINGS`は空）。
@@ -274,7 +281,7 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
 反例の各行は、主体と、その主体が実行したGitのコマンドである。
 各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_git_op`の分類、`_atk_update`の流れ、前提）の誤りとして直す。
 すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-性質の判定は`_judge`と`_follow_up`にあり、性質を変えるのは意図した契約の変更の根拠（テストまたはcommitの説明）がある場合だけにする。
+欠陥の見逃しを防ぐため、`_judge`と`_follow_up`の性質変更は意図した契約変更の根拠（テストまたはcommit説明）がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 
 ## 追従
 
@@ -283,7 +290,10 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
   commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
-  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
+  未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
+- 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
+  再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
+  退避の前後の競合と再開は一般の同期順序の列挙とは別に、実Gitで`wi/archive_writer_test.py`と`wi/restore_test.py`を実行して確かめる。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`verifies`の対象に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。
