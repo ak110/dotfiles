@@ -66,7 +66,6 @@ _TRANSFER_TARGET_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 _LABEL_DEFINITION = "`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」"
 CLASSIFICATION_LABEL = "区分:"
 CLASSIFICATION_VALUES = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加")
-# レビュー担当の指摘ではない担当の記録の書き出し（必須ラベルと再確認の対象外）。  pyfltr: allow-comment
 _OWN_RECORD_PREFIX = "担当の記録:"
 # 再レビューでレビュー担当が前回の指摘行の応答を確かめた判定。応答のある列の末尾へ1行ずつ追記する。
 # 対応不十分・未対応の詳細は`recheck`が現在のroundへ登録する行に書くため、判定の行には根拠の文章を書かせず、
