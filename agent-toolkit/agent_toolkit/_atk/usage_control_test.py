@@ -133,7 +133,8 @@ def test_reset_check_is_only_for_claim(tmp_path: Path, capsys, action):
     assert "--reset-checkは配分のclaimだけ" in capsys.readouterr().err
 
 
-def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
+@pytest.mark.parametrize("saved_claim", [False, True])
+def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_claim):
     store = _seed()
     monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6.3-astra": ["high"]} if engine == "codex" else None)
 
@@ -142,7 +143,30 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
         return json.loads(capsys.readouterr().out)
 
     assert run("snapshot")["cutover"] is None
-    result = run("claim")
+    if saved_claim:
+        monkeypatch.setattr(
+            usage_control.delegated_session, "current_conversation_session_id", lambda env: "allocation-review-test"
+        )
+        original = usage_control.review
+        calls = []
+
+        def long_response(action, *args, **kwargs):
+            data = original(action, *args, **kwargs)
+            calls.append(action)
+            data["padding"] = "長い判断材料" * 6000
+            return data
+
+        with monkeypatch.context() as context:
+            context.setattr(usage_control, "review", long_response)
+            saved_paths = run("claim", "--save-claim")
+        assert calls == ["claim"]
+        assert len(json.dumps(saved_paths)) < 2000
+        result = json.loads(Path(saved_paths["submission"]).read_text(encoding="utf-8"))
+        materials = json.loads(Path(saved_paths["materials"]).read_text(encoding="utf-8"))
+        assert materials["padding"] == "長い判断材料" * 6000
+        assert "submission_schema" in materials and "claim" not in materials
+    else:
+        result = run("claim")
     assert result["claim"] and not usage_control.review_due()
     assert not run("claim")["claim"]
     source = tmp_path / "decision.json"
