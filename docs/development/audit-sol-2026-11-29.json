@@ -61,7 +61,6 @@
       "agent-toolkit/skills/implement/SKILL.md",
       "agent-toolkit/skills/process-wi/references/orchestration.md",
       "agent-toolkit/skills/verify-changes/SKILL.md",
-      "agent-toolkit/skills/commit-changes/references/commit-message.md",
       "agent-toolkit/skills/delegate/roles/exec-review.parent.md"
     ],
     "結論": "退避、配送結果の回収、型・lintの証拠を引き継ぐ保護は維持する。現物に対応する読み手間の役割を区別する。"
@@ -414,7 +413,7 @@
     {"path": "agent-toolkit/skills/draft-wi/references/awi-body.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"常時と起動条件": 2, "自律と承認": 2}},
     {"path": "agent-toolkit/skills/confirm-with-user/references/choice-construction.md", "配送": "配布スキルの入口と参照資料", "検査手段": "独立通読", "結果": "提案候補あり", "観点別一致件数": {"旧ホスト経路": 2, "自律と承認": 3, "検証の重複": 3}, "提案候補": [30]},
     {"path": "agent-toolkit/skills/publish-changes/references/ci.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"自律と承認": 26, "検証の重複": 7}},
-    {"path": "agent-toolkit/skills/commit-changes/references/commit-message.md", "配送": "配布スキルの入口と参照資料", "検査手段": "独立通読", "結果": "提案候補あり", "観点別一致件数": {"モデル補助": 4, "常時と起動条件": 1, "検証の重複": 1}, "提案候補": [39]},
+    {"path": "agent-toolkit/skills/commit-changes/SKILL.md", "点検時の別紙": "references/commit-message.md", "配送": "配布スキルの入口と参照資料", "検査手段": "独立通読", "結果": "提案候補あり", "観点別一致件数": {"モデル補助": 4, "常時と起動条件": 1, "検証の重複": 1}, "提案候補": [39]},
     {"path": "agent-toolkit/skills/atk-mode/references/commit-wi-records.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"常時と起動条件": 1}},
     {"path": "agent-toolkit/skills/atk-mode/references/conduct.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"自律と承認": 13, "検証の重複": 2}},
     {"path": "agent-toolkit/skills/draft-wi/references/cross-repository-submission.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致なし", "結果": "点検した観点で追加提案なし", "観点別一致件数": {}},
@@ -425,7 +424,7 @@
     {"path": "agent-toolkit/skills/draft-wi/references/draft-semantic-review.md", "配送": "配布スキルの入口と参照資料", "検査手段": "独立通読", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"自律と承認": 2, "検証の重複": 1, "外部一次資料": 1}},
     {"path": "agent-toolkit/skills/draft-wi/references/drafting-decisions.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"自律と承認": 4, "検証の重複": 2}},
     {"path": "agent-toolkit/skills/process-wi/references/orchestration.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"検証の重複": 1}},
-    {"path": "agent-toolkit/skills/commit-changes/references/git-identifier.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"自律と承認": 1}},
+    {"path": "agent-toolkit/skills/commit-changes/SKILL.md", "点検時の別紙": "references/git-identifier.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"自律と承認": 1}},
     {"path": "agent-toolkit/skills/run-commands/references/hosts.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"常時と起動条件": 1, "自律と承認": 1, "検証の重複": 1}},
     {"path": "agent-toolkit/skills/process-wi/references/integration.md", "配送": "配布スキルの入口と参照資料", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"常時と起動条件": 3, "自律と承認": 5, "検証の重複": 7}},
     {"path": "agent-toolkit/skills/delegate/references/model-settings.md", "配送": "配布スキルの入口と参照資料", "検査手段": "独立通読", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"モデル補助": 5, "常時と起動条件": 2, "自律と承認": 5}},

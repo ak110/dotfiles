@@ -421,7 +421,7 @@
     "番号": 39,
     "点検担当": 4,
     "題名": "既存の共同著者を保つ規定と、commit検査の受理条件が一致しない",
-    "対象": ["agent-toolkit/skills/commit-changes/references/commit-message.md", "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_git.py"],
+    "対象": ["agent-toolkit/skills/commit-changes/SKILL.md", "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_git.py"],
     "現物": "「既存の異なるtrailerは保つ」と、検査の `trailers != [expected]`",
     "問題": "既存の異なる `Co-Authored-By:` と、実行ターンで観測した帰属行を両方入れると、PreToolUseの該当経路では拒否される。診断も該当する帰属行だけを入れるよう指示する。",
     "影響": "規範に従ったcommitが止まるか、通すために既存の共同著者を消してしまう。",
