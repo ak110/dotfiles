@@ -24,7 +24,12 @@ _TRUSTED_AGE_NS = 2_000_000_000
 """解析結果を信用するために必要な、走査開始時刻と更新時刻の差。更新時刻の精度が1秒または2秒（FAT）のファイルシステムでも書き換えを区別できる値とする。"""
 
 
-_CACHE_VERSION = 2
+_CACHE_VERSION = 3
+
+
+def _checksum(entries: dict[str, typing.Any]) -> str:
+    return hashlib.sha256(json.dumps(entries, separators=(",", ":")).encode()).hexdigest()
+
 
 _SAVE_INTERVAL_SEC = 60.0
 """保存した解析結果を書き直す最短の間隔。最初の保存は間隔を待たない。"""
@@ -367,7 +372,7 @@ class EntryIndex:
         if not isinstance(payload, dict) or payload.get("version") != _CACHE_VERSION:
             return {}
         entries = payload.get("entries")
-        if not isinstance(entries, dict):
+        if not isinstance(entries, dict) or payload.get("checksum") != _checksum(entries):
             return {}
         return {
             key: value
@@ -396,7 +401,11 @@ class EntryIndex:
             self._cache_path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(
                 self._cache_path,
-                json.dumps({"version": _CACHE_VERSION, "entries": self._saved}, ensure_ascii=False, separators=(",", ":")),
+                json.dumps(
+                    {"version": _CACHE_VERSION, "entries": self._saved, "checksum": _checksum(self._saved)},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
             )
         except OSError:
             self._saved_dirty = True
@@ -429,7 +438,7 @@ class EntryIndex:
         stamp = file_stat.st_mtime_ns, file_stat.st_size, file_stat.st_ctime_ns
         reusable = cached is not None and cached.trusted and (cached.mtime_ns, cached.size, cached.ctime_ns) == stamp
         saved = self._saved.get(real_path)
-        if saved is not None and (saved[0], saved[1], saved[7]) != stamp:
+        if saved is not None and (saved[5] or (saved[0], saved[1], saved[7]) != stamp):
             saved = None
         text = None
         digest = None

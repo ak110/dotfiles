@@ -25,6 +25,8 @@ description: >
 ### 選定
 
 1. 起動・再開時や`queue`通知時は`atk wi process-loop candidates --pull`・`atk agents list`・`atk lane delete --list`・`atk wi list`・`atk wi show`で実状態を確認する。
+   起動時のキュー集計はWIを読み直し、内容と解析形式が同じで保存結果の整合性を確認できた場合だけ解析結果を再利用する。
+   所有者の確認や統合許可はその都度必要になる。
    レーン担当の終了時とキューの再判定時は、`agent-toolkit:process-loop/references/judgments.md`「レーンの進め方」に従い、登録済みのレーンに残るWIも配分の対象にする。
    終了済み担当を`handoff_from`へ渡す場面だけ`atk agents list --include-terminated`を付ける。
 2. 着手候補と配分を決めたら`atk wi process-loop judgment selection --file <JSON>`で記録する。
