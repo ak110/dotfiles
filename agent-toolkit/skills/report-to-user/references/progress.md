@@ -17,6 +17,8 @@
 次: <次の対応>
 ```
 
+改善点ステータスの`予定 <区分> <再開条件>`（`判断待ち`・`認可待ち`・`入力待ち`・`書込競合`）と`不要 <区分> <理由>`（`処置済み`または`agent-basics:bugfix/references/prevention-and-ci.md`の区分と作り込み側・見逃し側・費用比較結論）を明確に書き分ける。
+
 ## 進捗点検
 
 `source="progress-self-check"`通知を受けた時は、原要求・未読手順書の再確認とOS現在時刻・経過時間の比較（`atk run-script progress-check-detail`）を実施する。
