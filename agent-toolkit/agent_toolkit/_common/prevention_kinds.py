@@ -86,13 +86,23 @@ def kinds_missing_location(text: str) -> list[str]:
 
 def temporary_only(text: str) -> bool:
     text = text.replace("確認項目として", "確認項目: ", 1)
-    return any(
-        kind in ADOPTED_KINDS
-        and re.search(r"dir-\d+|directive|判断記録|一時メモ|作業メモ|会話内の約束|暫定指示", summary, re.IGNORECASE)
-        and re.search(r"記録|登録|保存|申し送|引き継|残す|残した", summary)
-        and not re.search(r"配布する検査|回帰試験|自動検出|自動で検出", summary)
-        for kind, summary in _segments(text) or ()
-    )
+    target = r"(?:dir-\d+|directive|判断記録|一時メモ|作業メモ|会話内の約束|暫定指示)"
+    action = r"(?:記録|登録|保存|申し送|引き継|残す|残した|伝え|共有|追記)"
+    for kind, summary in _segments(text) or ():
+        if kind not in ADOPTED_KINDS:
+            continue
+        for clause in re.split(r"[。、;；\n]", summary):
+            plain = re.sub(r"[（(][^（）()]*[）)]", "", clause)
+            if re.search(
+                target
+                + r"[`\s]*(?:を|に|として)?\s*(?:後任に|次の担当に)?\s*"
+                + action
+                + r"(?:し(?:た|ます|ました)?|する|る|た|った|ぐ|いだ)?[。\s]*$",
+                plain,
+                re.IGNORECASE,
+            ):
+                return True
+    return False
 
 
 def states_summary(text: str) -> bool:

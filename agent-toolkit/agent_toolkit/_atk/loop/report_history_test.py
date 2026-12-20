@@ -112,11 +112,19 @@ def test_judgment_rejects_temporary_prevention_and_invented_activity(tmp_path, m
     cli.build_judgment_parser(parser)
     body = tmp_path / "report.md"
     args = parser.parse_args(["report", "--file", str(body), "--checked-at", "2026-01-01T01:02:03+09:00"])
-    for bad in ["再発防止: 確認項目として dir-870 を記録しました。", "lane-03は続行中"]:
+    for bad in [
+        "再発防止: 確認項目として dir-870 を記録しました。",
+        "再発防止: 確認項目: dir-870を記録（回帰試験は未実施）",
+        "再発防止: 確認項目: dir-870 を後任に伝える",
+        "lane-03は続行中",
+    ]:
         body.write_text("## 進行中の変更\n" + bad, encoding="utf-8")
         with pytest.raises(ValueError):
             cli.cmd_judgment(args)
         assert not report_history.read(tmp_path)
-    body.write_text("## 進行中の変更\n応急処置: dir-870を記録\n再発防止: 自動検出: 配布する検査で誤記を拒否", encoding="utf-8")
+    body.write_text(
+        "## 進行中の変更\n応急処置: dir-870を記録\n再発防止: 自動検出: 判断記録だけの対策を配布版CLIで拒否する",
+        encoding="utf-8",
+    )
     assert cli.cmd_judgment(args) == 0
     assert "lane-03は担当停止" in report_history.read(tmp_path)[0]["text"]
