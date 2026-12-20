@@ -10,19 +10,29 @@ description: >
 
 ## 目的
 
-各ホスト（Claude Code・Codex・OpenCode・Antigravity）のセッション記録を安全かつ省コンテキストに照会し、事実と典拠に基づく分析・集計する。
-記録の形式・検索コマンド・集計典拠の詳細は`agent-toolkit:query-session-records/references/session-records.md`を参照する。
+必要な範囲だけを安全に照会し、記録を根拠に分析・集計する。
 
-## 主な手順
+## 本文の検索
 
-1. **記録の特定と部分照会**: セッションIDまたは`agents_server`登録簿から記録パスを特定し、`atk run-script session-review-evidence`（または`atk agents logs`）で必要な範囲だけを検索・抽出する。
-2. **トークン・所要時間・費用の集計**: 期間集計は`atk run-script cost-metrics`、個別セッション統計は`session-review-evidence -- --stats`を典拠とし、実支払額とAPI単価換算の見積額を混同しない。
+セッションIDか`agents_server`登録簿から記録を特定し、`atk run-script session-review-evidence`か`atk agents logs`で調べる。
+ホスト別の保存場所・形式や検索例が必要なら`agent-toolkit:query-session-records/references/session-records.md`を使う。
+巨大なJSONLは全量表示や無制限の全文検索を避け、件数制限か要約を使い、全文が必要なら`保存先:`のファイルを部分読みする。
+
+## 集計値の典拠
+
+週次・期間の費用と効率は`atk run-script cost-metrics -- --since <開始日> --until <終了日>`で調べる（週はローカルの月曜0時起点）。
+個別のトークンと所要時間は`atk run-script session-review-evidence -- --transcript <記録の絶対パス> --stats`で調べる。
+実支払額とAPI単価換算の見積額は分ける。
+
+### スキル起動の判定
+
+一覧への掲載だけでは既読とせず、スキルや役割文書を読んだツール（`Skill`や定義ファイルへの`Read`）の成功記録で判定する。
 
 ### 初回品質とレビューの指標
 
 初回実装でのレビュー合格率や手戻り回数を集計する時は、記録上で実際に完了した`atk wi`操作・レビュー結果・修正往復をセッションIDと記録行番号付きで照合し、特定できない属性は推測せず`unknown`として扱う。
 
-## 注意点
+## 暗号化された値
 
-- 巨大なJSONL記録を標準出力へ全量ダンプしたり無制限の全文grepをかけたりせず、必ず件数制限や要約オプションを使う。
-- 記録内の秘匿値や暗号化フィールドを復号・転記しない。
+記録は直接書き換えない。
+秘匿値・認証トークンや`encrypted_content`等の暗号化フィールドは復号・解析・転記しない。
