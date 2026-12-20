@@ -7,77 +7,65 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._common import state_paths
-from session_ci_node_source import verified_node
 
-_VERSION = 3
+# 保存の形式か保存する内容を決める処理を変える時に上げ、前の版の保存を使わずに取り直す。  # pyfltr: allow-comment
+# session_ci_failure_evidenceの`_artifact_prefix`の対応を変える時も上げる。  # pyfltr: allow-comment
+_VERSION = 4
 _MAX_BYTES = 1024 * 1024
-_NAME = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]+")
-_NODE = re.compile(r"(?:[\w-]+/)*\w+\.py::(?:test_\w+|[\da-f]{64})", re.ASCII)
-_DATE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+_NAME = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{1,512}")
 
 
 def _identifier(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-def _matches(pattern: re.Pattern[str], value: Any) -> bool:
-    return isinstance(value, str) and len(value) <= 512 and pattern.fullmatch(value) is not None
+def _strings(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
-def _safe_job(job: Any) -> bool:
-    if not isinstance(job, dict) or job.keys() - {"junit"} != {
-        "job",
-        "job_id",
-        "steps",
-        "conclusion",
-        "started_at",
-        "completed_at",
-    }:
+def _junit(junit: Any) -> bool:
+    if not isinstance(junit, dict) or not isinstance(junit.get("missing", ""), str):
         return False
-    if not (
-        _matches(_NAME, job["job"])
-        and _identifier(job["job_id"])
-        and isinstance(job["steps"], list)
-        and all(_matches(_NAME, step) for step in job["steps"])
-        and job["conclusion"] in ("failure", "timed_out")
-        and all(_matches(_DATE, job[key]) for key in ("started_at", "completed_at"))
-    ):
-        return False
-    if "junit" not in job:
-        return True
-    junit = job["junit"]
+    if not (found := junit.keys() - {"missing"}):
+        return "missing" in junit
     return (
-        isinstance(junit, dict)
-        and junit.keys() == {"artifact_id", "node_ids", "unresolved_node_count"}
+        found == {"artifact_id", "node_ids", "unresolved_node_count"}
         and _identifier(junit["artifact_id"])
-        and isinstance(junit["node_ids"], list)
-        and bool(junit["node_ids"])
-        and all(_matches(_NODE, node) for node in junit["node_ids"])
-        and junit["unresolved_node_count"] == 0
+        and _strings(junit["node_ids"])
+        and isinstance(junit["unresolved_node_count"], int)
+        and not isinstance(junit["unresolved_node_count"], bool)
+        and junit["unresolved_node_count"] >= 0
     )
 
 
-def _verified(result: Any, commit: str, *, reading: bool) -> dict[str, Any] | None:
-    if not (
+def _job(job: Any) -> bool:
+    return (
+        isinstance(job, dict)
+        and job.keys() - {"junit"} == {"job", "job_id", "steps", "conclusion", "started_at", "completed_at"}
+        and isinstance(job["job"], str)
+        and _identifier(job["job_id"])
+        and _strings(job["steps"])
+        and isinstance(job["conclusion"], str)
+        and all(job[key] is None or isinstance(job[key], str) for key in ("started_at", "completed_at"))
+        and ("junit" not in job or _junit(job["junit"]))
+    )
+
+
+def _valid(result: Any) -> bool:
+    return (
         isinstance(result, dict)
         and result.keys() == {"jobs", "aggregation_jobs"}
         and isinstance(result["jobs"], list)
-        and bool(result["jobs"])
-        and all(_safe_job(job) for job in result["jobs"])
-        and isinstance(result["aggregation_jobs"], list)
-        and all(_matches(_NAME, name) for name in result["aggregation_jobs"])
-    ):
-        return None
-    jobs = []
+        and all(_job(job) for job in result["jobs"])
+        and _strings(result["aggregation_jobs"])
+    )
+
+
+def _bounded_names(result: dict[str, Any]) -> bool:
     for job in result["jobs"]:
-        if "junit" not in job:
-            jobs.append(job)
-            continue
-        nodes = [verified_node(commit, node, reading=reading) for node in job["junit"]["node_ids"]]
-        if None in nodes:
-            return None
-        jobs.append({**job, "junit": {**job["junit"], "node_ids": nodes}})
-    return {"jobs": jobs, "aggregation_jobs": result["aggregation_jobs"]}
+        if not _NAME.fullmatch(job["job"]) or not all(map(_NAME.fullmatch, job["steps"])):
+            return False
+    return all(map(_NAME.fullmatch, result["aggregation_jobs"]))
 
 
 @dataclass
@@ -101,22 +89,20 @@ class JobCache:
                     and type(row.get("version")) is int
                     and row.get("version") == _VERSION
                     and row.get("key") == path.stem
+                    and _valid(row.get("result"))
                 ):
-                    result = _verified(row.get("result"), commit, reading=True)
-                    if result is not None:
-                        self.hit = True
-                        return result
+                    self.hit = True
+                    return row["result"]
         except OSError, ValueError, RecursionError:
             return None
         return None
 
     def save(self, url: str, commit: str, result: dict[str, Any]) -> None:
-        checked = _verified(result, commit, reading=False)
-        if checked is None:
+        if not _valid(result) or not _bounded_names(result):
             return
         try:
             path = self._path(url, commit)
-            data = json.dumps({"version": _VERSION, "key": path.stem, "result": checked}).encode()
+            data = json.dumps({"version": _VERSION, "key": path.stem, "result": result}).encode()
             if len(data) > _MAX_BYTES:
                 return
             path.parent.mkdir(parents=True, exist_ok=True)

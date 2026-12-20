@@ -1,29 +1,24 @@
-import hashlib
+import io
 import json
+import subprocess
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import session_ci_failure_evidence as evidence
 import session_ci_job_cache as storage
-import session_ci_node_source as source
 
-_URL = "https://github.com/ak110/dotfiles/actions/runs/21"
 _COMMIT = "a" * 40
 
 
-@pytest.fixture
-def _declarations(monkeypatch: pytest.MonkeyPatch) -> None:
-    def known(commit: str, module: str) -> dict[str, str]:
-        if commit != _COMMIT or module != "tests/test_app.py":
-            return {}
-        return {hashlib.sha256(b"test_app").hexdigest(): "test_app"}
-
-    monkeypatch.setattr(source, "_declarations", known)
+def _url(repo: str = "ak110/dotfiles") -> str:
+    return f"https://github.com/{repo}/actions/runs/21"
 
 
-def _job(identifier: int) -> dict[str, Any]:
+def _job(identifier: int, node: str = "tests/test_app.py::test_app") -> dict[str, Any]:
     return {
         "job": "pytest-root",
         "job_id": identifier,
@@ -31,144 +26,215 @@ def _job(identifier: int) -> dict[str, Any]:
         "conclusion": "failure",
         "started_at": "2026-12-16T00:01:00Z",
         "completed_at": "2026-12-16T00:02:00Z",
-        "junit": {"artifact_id": 42, "node_ids": ["tests/test_app.py::test_app"], "unresolved_node_count": 0},
+        "junit": {"artifact_id": 42, "node_ids": [node], "unresolved_node_count": 0},
     }
 
 
-@pytest.mark.usefixtures("_declarations")
-def test_cache_replays_only_verified_first_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _github(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, job: str, artifact: str, node: str = "tests/test_app.py::test_app"
+) -> tuple[list[str], dict[str, Any]]:
     monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
-    calls = []
-    attempt = {"status": "completed", "conclusion": "failure", "id": 21, "head_sha": _COMMIT, "run_attempt": 1}
-    job = _job(9)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("report.xml", f"<testsuite><testcase name='x'><failure>FAILED {node}</failure></testcase></testsuite>")
+    data = buffer.getvalue()
+    calls: list[str] = []
+    state: dict[str, Any] = {"status": "completed", "jobs": "ok", "listing": "ok", "archive": "ok"}
+    raw = {
+        "id": 9,
+        "name": job,
+        "head_sha": _COMMIT,
+        "conclusion": "failure",
+        "started_at": "2026-12-16T00:01:00Z",
+        "completed_at": "2026-12-16T00:02:00Z",
+        "steps": [{"name": "試験", "conclusion": "failure"}],
+    }
 
-    def github(path: str, *, paginate: bool = False) -> object:
+    def github(endpoint: str, *, paginate: bool = False) -> object:
         if not paginate:
-            return attempt
-        calls.append(path)
-        raw = {**job, "id": 9, "name": job["job"], "head_sha": _COMMIT, "steps": [{"name": "pytest", "conclusion": "failure"}]}
-        return [{"jobs": [raw], "total_count": 1}]
+            return {"status": state["status"], "conclusion": "failure", "id": 21, "head_sha": _COMMIT, "run_attempt": 1}
+        calls.append(endpoint)
+        if "/jobs?" in endpoint:
+            return [{"jobs": [raw], "total_count": 2 if state["jobs"] == "missing-page" else 1}]
+        created = "2026-12-16T00:01:30Z"
+        item = {"id": 41, "name": artifact, "size_in_bytes": len(data), "expired": False, "created_at": created}
+        match state["listing"]:
+            case "error":
+                raise subprocess.CalledProcessError(1, "gh")
+            case "no-pages":
+                return []
+            case "missing-page":
+                return [{"total_count": 101, "artifacts": [item]}]
+            case "empty":
+                return [{"total_count": 0, "artifacts": []}]
+        return [{"total_count": 1, "artifacts": [item]}]
 
-    def add(_repo: str, _run: str, jobs: list[dict[str, Any]]) -> None:
-        jobs[0]["junit"] = job["junit"]
+    def download(args: list[str], **_kwargs: object) -> SimpleNamespace:
+        calls.append(args[-1])
+        if state["archive"] == "error":
+            raise subprocess.CalledProcessError(1, "gh")
+        if state["archive"] == "corrupt":
+            broken = bytearray(data)
+            offset = broken.index(b"report.xml") + len("report.xml")
+            broken[offset : offset + 8] = bytes(byte ^ 0xFF for byte in broken[offset : offset + 8])
+            return SimpleNamespace(stdout=bytes(broken))
+        return SimpleNamespace(stdout=data)
 
     monkeypatch.setattr(evidence, "_github", github)
-    monkeypatch.setattr(evidence, "_add_junit", add)
+    monkeypatch.setattr(evidence.process_tree, "run_with_timeout", download)
     monkeypatch.setattr(evidence, "_hook_configuration", lambda *_: {"hooks": [{"args": ["CONFIG_MARKER"]}]})
-    cold = evidence.collect(_URL, job_cache=storage.JobCache(1))
-    warm = evidence.collect(_URL, job_cache=storage.JobCache(1))
-    assert cold == warm and len(calls) == 1
+    return calls, state
+
+
+def _no_hooks(*_args: object) -> dict[str, Any]:
+    raise ValueError("設定を取得できない")
+
+
+@pytest.mark.parametrize(
+    ("repo", "job", "artifact", "node", "hooks"),
+    [
+        ("ak110/dotfiles", "browser-e2e (1/3)", "browser-e2e-junit-1-of-3", "serve/page_test.py::test_page", None),
+        ("ak110/dotfiles", "update-dotfiles-upgrade (windows)", "", "", None),
+        ("ak110/dotfiles", "pytest-root", "pytest-root-junit", "tests/test_app.py::test_app[PRIVATE-1]", None),
+        ("ak110/dotfiles", "pytest-root", "pytest-root-junit", "診断のみ", None),
+        ("owner/project", "pytest-root", "pytest-root-junit", "tests/test_app.py::test_app", None),
+        ("ak110/dotfiles", "pytest-root", "pytest-root-junit", "tests/test_app.py::test_app", _no_hooks),
+        (
+            "ak110/dotfiles",
+            "pytest-root",
+            "pytest-root-junit",
+            "tests/test_app.py::test_app",
+            lambda *_: {"pyfltr": {"missing": "commit時点のpyfltr設定を取得できない"}},
+        ),
+    ],
+)
+def test_second_collect_reuses_completed_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repo: str, job: str, artifact: str, node: str, hooks: Any
+) -> None:
+    calls, _ = _github(monkeypatch, tmp_path, job, artifact, node)
+    if hooks:
+        monkeypatch.setattr(evidence, "_hook_configuration", hooks)
+    cold = evidence.collect(_url(repo), job_cache=storage.JobCache(1))
+    fetched = list(calls)
+    warm = evidence.collect(_url(repo), job_cache=storage.JobCache(1))
+    assert cold == warm and calls == fetched
+    assert any("/jobs?" in call for call in calls)
+    if "::" in node:
+        assert cold["jobs"][0]["junit"]["node_ids"] == [node]
+    elif node:
+        assert cold["jobs"][0]["junit"]["unresolved_node_count"] == 1 and "missing" in cold["jobs"][0]["junit"]
+    (path,) = tmp_path.rglob("*.json")
+    saved = path.read_text()
+    assert not [marker for marker in ("CONFIG_MARKER", "pre_commit", "FAILED ", "<testsuite") if marker in saved]
+
+
+def test_complete_empty_artifact_list_is_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls, state = _github(monkeypatch, tmp_path, "pytest-root", "pytest-root-junit")
+    state["listing"] = "empty"
+    cold = evidence.collect(_url(), job_cache=storage.JobCache(1))
+    assert cold["jobs"][0]["junit"] == {"missing": "JUnitの成果物が見つからない"}
+    fetched = list(calls)
+    assert evidence.collect(_url(), job_cache=storage.JobCache(1)) == cold and calls == fetched
+
+
+@pytest.mark.parametrize(
+    ("field", "failure"),
+    [("listing", "error"), ("listing", "no-pages"), ("listing", "missing-page"), ("archive", "error"), ("archive", "corrupt")],
+)
+def test_junit_fetch_failures_are_fetched_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, failure: str
+) -> None:
+    calls, state = _github(monkeypatch, tmp_path, "pytest-root", "pytest-root-junit")
+    state[field] = failure
+    reason = "JUnitの成果物一覧を取得できない" if field == "listing" else "JUnitを読み取れない"
+    assert evidence.collect(_url(), job_cache=storage.JobCache(1))["jobs"][0]["junit"] == {"missing": reason}
+    assert not list(tmp_path.rglob("*.json"))
+    state[field] = "ok"
+    calls.clear()
+    assert evidence.collect(_url(), job_cache=storage.JobCache(1))["jobs"][0]["junit"]["node_ids"]
+    assert any("/jobs?" in call for call in calls) and any(call.endswith("/zip") for call in calls)
+
+
+def test_incomplete_job_list_is_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls, state = _github(monkeypatch, tmp_path, "pytest-root", "pytest-root-junit")
+    state["jobs"] = "missing-page"
+    assert "missing" in evidence.collect(_url(), job_cache=storage.JobCache(1))
+    assert not list(tmp_path.rglob("*.json"))
+    state["jobs"] = "ok"
+    calls.clear()
+    assert evidence.collect(_url(), job_cache=storage.JobCache(1))["jobs"][0]["junit"]["node_ids"]
+    assert any("/jobs?" in call for call in calls)
+
+
+def test_cache_rejects_other_keys_versions_and_shapes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls, state = _github(monkeypatch, tmp_path, "pytest-root", "pytest-root-junit")
+
+    def jobs_calls() -> int:
+        return sum("/jobs?" in call for call in calls)
+
+    cold = evidence.collect(_url(), job_cache=storage.JobCache(1))
     (path,) = tmp_path.rglob("*.json")
     assert "CONFIG_MARKER" not in path.read_text()
-    assert evidence.collect(_URL, job_cache=storage.JobCache(2)) == cold and len(calls) == 2
+    assert evidence.collect(_url(), job_cache=storage.JobCache(2)) == cold and jobs_calls() == 2
     monkeypatch.setattr(storage, "_VERSION", storage._VERSION + 1)
-    assert evidence.collect(_URL, job_cache=storage.JobCache(1)) == cold and len(calls) == 3
+    assert evidence.collect(_url(), job_cache=storage.JobCache(1)) == cold and jobs_calls() == 3
+    row = json.loads(path.read_text())
+    row["result"]["jobs"][0]["job_id"] = "9"
+    path.write_text(json.dumps(row))
+    assert evidence.collect(_url(), job_cache=storage.JobCache(1)) == cold and jobs_calls() == 4
     path.write_text("{")
-    assert evidence.collect(_URL, job_cache=storage.JobCache(1)) == cold and len(calls) == 4
-    attempt["status"] = "in_progress"
-    evidence.collect(_URL, job_cache=storage.JobCache(3))
-    assert storage.JobCache(3).read(_URL, _COMMIT) is None
-    attempt["status"] = "completed"
-    for name, junit in [
-        ("pytest-root", {"missing": "unavailable"}),
-        ("pytest-root", None),
-        ("bad\nname", _job(9)["junit"]),
-        ("x" * 513, _job(9)["junit"]),
-    ]:
-        calls.clear()
-        job.update(job=name, junit=junit)
-        for _ in range(2):
-            result = evidence.collect(_URL, job_cache=storage.JobCache(3))
-            assert result["jobs"][0]["job"] == name
-        assert len(calls) == 2
-        assert storage.JobCache(3).read(_URL, _COMMIT) is None
+    assert evidence.collect(_url(), job_cache=storage.JobCache(1)) == cold and jobs_calls() == 5
+    state["status"] = "in_progress"
+    files = {item: item.read_bytes() for item in tmp_path.rglob("*.json")}
+    assert evidence.collect(_url(), job_cache=storage.JobCache(1)) == cold and jobs_calls() == 6
+    evidence.collect(_url(), job_cache=storage.JobCache(3))
+    assert {item: item.read_bytes() for item in tmp_path.rglob("*.json")} == files
 
 
-@pytest.mark.usefixtures("_declarations")
-def test_atomic_results_exclude_parameters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_null_junit_is_not_cached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
     job = _job(1)
-    job["junit"]["node_ids"] = ["tests/test_app.py::test_app[PRIVATE_MARKER]"]
-    storage.JobCache(1).save(_URL, _COMMIT, {"jobs": [job], "aggregation_jobs": []})
-    job["junit"]["node_ids"] = ["tests/test_app.py::test_private_marker"]
-    storage.JobCache(1).save(_URL, _COMMIT, {"jobs": [job], "aggregation_jobs": []})
-    assert not list(tmp_path.iterdir())
+    job["junit"] = None
+    storage.JobCache(1).save(_url(), _COMMIT, {"jobs": [job], "aggregation_jobs": []})
+    assert storage.JobCache(1).read(_url(), _COMMIT) is None
+
+
+def test_concurrent_saves_keep_one_whole_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
 
     def save(number: int) -> None:
-        storage.JobCache(1).save(_URL, _COMMIT, {"jobs": [_job(number)], "aggregation_jobs": []})
+        storage.JobCache(1).save(
+            _url(), _COMMIT, {"jobs": [_job(number, f"t_test.py::test[{number}]")], "aggregation_jobs": []}
+        )
 
     save(1)
-    expected = [{"jobs": [_job(number)], "aggregation_jobs": []} for number in [1, 2]]
+    expected = [{"jobs": [_job(number, f"t_test.py::test[{number}]")], "aggregation_jobs": []} for number in [1, 2]]
     with ThreadPoolExecutor(max_workers=2) as pool:
         pending = [pool.submit(save, number) for number in [1, 2]]
-        observed = storage.JobCache(1).read(_URL, _COMMIT)
+        observed = storage.JobCache(1).read(_url(), _COMMIT)
         assert observed is None or observed in expected
         for future in pending:
             future.result()
-    (path,) = tmp_path.rglob("*.json")
-    result = json.loads(path.read_bytes())["result"]
-    assert result["jobs"][0]["job_id"] in (1, 2)
-    assert "::test_app" not in path.read_text()
-    assert storage.JobCache(1).read(_URL, _COMMIT) in expected
-    assert storage.JobCache(1).read(_URL, "b" * 40) is None
+    assert storage.JobCache(1).read(_url(), _COMMIT) in expected
+    assert storage.JobCache(1).read(_url(), "b" * 40) is None
 
 
-def test_known_lint_job_needs_no_test_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mixed_failure_jobs_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
-    job = _job(1)
-    del job["junit"]
-    job.update(job="python-lint-other (3.15)", steps=["Python 3.15 pytest以外の検査"])
-    result = {"jobs": [job], "aggregation_jobs": ["python-lint (3.15)"]}
-    storage.JobCache(1).save(_URL, _COMMIT, result)
-    assert storage.JobCache(1).read(_URL, _COMMIT) == result
-
-
-def test_installed_plugin_checks_origin_and_exact_tracked_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = tmp_path / "dotfiles"
-    repo.mkdir()
-    marker = repo / "libexec/update_dotfiles.py"
-    marker.parent.mkdir()
-    marker.touch()
-    monkeypatch.setattr(source.versions, "package_checkout", lambda: None)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(source, "_dotfiles", source._dotfiles.__wrapped__)
-    monkeypatch.setattr(source, "_declarations", source._declarations.__wrapped__)
-
-    def git(*args: str) -> str:
-        return source.command.run(args, cwd=repo, text=True, capture_output=True, check=True).stdout.strip()
-
-    git("init", "-q")
-    git("remote", "add", "origin", "https://github.com/ak110/dotfiles.git")
-    module = repo / "test_app.py"
-    module.write_text("def test_app(): pass\n")
-    git("add", "test_app.py")
-    git("-c", "user.email=fixture@example.invalid", "-c", "user.name=fixture", "commit", "-qm", "fixture")
-    commit = git("rev-parse", "HEAD")
-    module.write_text("def test_untrusted(): pass\n")
-    assert source.verified_node(commit, "test_app.py::test_untrusted", reading=False) is None
-    node = "test_app.py::test_app"
-    saved = source.verified_node(commit, node, reading=False)
-    assert saved and source.verified_node(commit, saved, reading=True) == node
-    assert source.verified_node("b" * 40, node, reading=False) is None
-    git("remote", "set-url", "origin", "https://github.com/example/other.git")
-    assert source.verified_node(commit, node, reading=False) is None
-
-
-@pytest.mark.usefixtures("_declarations")
-def test_mixed_failure_jobs_round_trip() -> None:
     browser, upgrade, windows = map(_job, (1, 2, 3))
     del browser["junit"], upgrade["junit"]
     browser.update(job="browser-e2e (2/4)", steps=["試" * 512])
     upgrade.update(job="update-dotfiles-upgrade (windows)")
     windows.update(job="test-windows (tests)", steps=["Run ./dotfiles/.github/actions/ci-test-windows"])
     result = {"jobs": [browser, upgrade, windows], "aggregation_jobs": ["test-linux"]}
-    storage.JobCache(1).save(_URL, _COMMIT, result)
-    assert storage.JobCache(1).read(_URL, _COMMIT) == result
+    storage.JobCache(1).save(_url(), _COMMIT, result)
+    assert storage.JobCache(1).read(_url(), _COMMIT) == result
 
 
 @pytest.mark.parametrize("name", ["a\x00b", "a\x7fb", "a\x9fb", "a\nb", "a\u2028b", "a\u2029b", "試" * 513])
 @pytest.mark.parametrize("field", ["job", "steps", "aggregation_jobs"])
-def test_invalid_name_is_not_cached(name: str, field: str) -> None:
+def test_invalid_name_is_not_cached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, field: str) -> None:
+    monkeypatch.setattr(storage.state_paths, "state_dir", lambda: tmp_path)
     job = _job(1)
     del job["junit"]
     job["job"] = "python-lint-other (3.15)"
@@ -177,5 +243,5 @@ def test_invalid_name_is_not_cached(name: str, field: str) -> None:
         result[field] = [name]
     else:
         job[field] = name if field == "job" else [name]
-    storage.JobCache(1).save(_URL, _COMMIT, result)
-    assert storage.JobCache(1).read(_URL, _COMMIT) is None
+    storage.JobCache(1).save(_url(), _COMMIT, result)
+    assert storage.JobCache(1).read(_url(), _COMMIT) is None
