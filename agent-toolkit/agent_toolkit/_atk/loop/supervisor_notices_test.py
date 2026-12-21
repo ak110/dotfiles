@@ -435,6 +435,20 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
             if label != "未達":
                 assert f"{label}{value}件（{value - 3:+d}）" in large
         assert "未達、改善の処置を判断" in large
+        assert "要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。" in large
+        unchanged_overdue: supervisor_records.PendingItem = {
+            **item,
+            "queue_counts": {**counts, **capacity, "未達": 0, "要対応": 9, "観測期限": 9},
+            "previous": {**previous, "要対応": 9, "観測期限": 9},
+        }
+        unchanged_line = supervisor_lines.item_line(unchanged_overdue)
+        assert "観測期限9件（+0）" in unchanged_line
+        assert "3時間の処理量は未達なし。要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。" in unchanged_line
+        clean_counts: supervisor_records.PendingItem = {
+            **item,
+            "queue_counts": {**counts, **capacity, "未達": 0, "要対応": 0, "観測期限": 0},
+        }
+        assert "要対応・観測期限超過は前回と同数でも" not in supervisor_lines.item_line(clean_counts)
     else:
         assert "要約（冒頭）" in large
 
