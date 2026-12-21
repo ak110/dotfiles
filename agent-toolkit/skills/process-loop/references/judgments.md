@@ -19,9 +19,13 @@
 
 - 各turnでは`atk wi process-loop status --local`と`atk wi process-loop snapshot`で実績・滞留工程を確認し、律速になっている工程（レビュー待ち・統合待ち・公開待ち）を優先して解消する。
   未達や遅れがあれば直近3時間の統合レーン（なければ最長稼働分）の工程別所要と待ちから原因を特定する。
+  2か所以上で動く時、全体の達成の判定は公開担当の場所が行い、処理量の未達の伝言もその場所だけに届く。
+  原因分析と起票は、どの場所も自分のレーンが律速の時だけ自分のレーンについて行い、起票の前に既存のWIと重ならないか確かめる。
   同じturnで処理量・費用・品質を比べて対処し、改善しなければ`agent-basics:bugfix`で分析し直す。
 - 通常のAWIを複数まとめるときは、`atk agents start --arguments-file <JSON>`でレーン担当（`exec`）を起動する。
   `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
+  通常1件の`lane-run`は統合できる場所（そのリポジトリの公開担当の場所）に限る。
+  ほかの場所では始める前に断るので、`exec`で起動してレビューの後に`atk lane handoff`で渡す。
   `confirm_plan: true`で方針未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」で合意を確かめる。
   結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
 - Claudeの週次枠のペース保護が働く間も、後回しにするのは新しい作業だけとし、着手済みの作業の仕上げは解除を待たずに起動する。
