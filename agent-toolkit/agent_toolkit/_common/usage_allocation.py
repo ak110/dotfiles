@@ -465,6 +465,14 @@ class Store:
             return True
 
     def record_observation(self, observation: Observation, *, commit_guard: Callable[[], AbstractContextManager[bool]]) -> None:
+        if not 0 <= self._now() - observation.observed_at <= usage_observation.FRESH_SECONDS:
+            return
+        if any(
+            (row.engine, row.account) == (observation.engine, observation.account)
+            and row.observed_at >= observation.observed_at
+            for row in self.snapshot().observations
+        ):
+            return
         with usage_observation.allocation_database(self._root, write=True, best_effort=True) as db:
             if db is None or not 0 <= self._now() - observation.observed_at <= usage_observation.FRESH_SECONDS:
                 return

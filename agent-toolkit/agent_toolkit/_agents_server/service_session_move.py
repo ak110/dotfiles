@@ -5,8 +5,10 @@ import logging
 import pathlib
 import weakref
 from abc import abstractmethod
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+import psutil
 from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import (
@@ -15,6 +17,7 @@ from agent_toolkit._agents_server import (
     service_io,
     service_move_pacing,
     service_rpc,
+    service_start_requests,
     service_state,
     service_turns,
     shared_layout,
@@ -22,7 +25,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_move_pacing import UnsentMoveFailure, move_identity
 from agent_toolkit._agents_server.service_move_source import MoveSource
-from agent_toolkit._common import agents_generation_index, runtime_environment, session_registry
+from agent_toolkit._common import agents_generation_index, runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
@@ -87,15 +90,111 @@ class ServiceSessionMove:
         def _client(self, backend: Any, identifier: str) -> Any: ...
         async def _finish_adoption(self, identifier: str) -> None: ...
 
+    def _excluded_moves(self) -> dict[str, tuple[int, str | None, str]]:
+        return self.__dict__.setdefault("_move_excluded", {})
+
+    def _dead_targets(self) -> set[str]:
+        return self.__dict__.setdefault("_dead_move_targets", set())
+
+    def _note_dead_target(self, process: str) -> None:
+        dead = self._dead_targets()
+        if len(dead) >= 16 and process not in dead:
+            dead.clear()
+        dead.add(process)
+
+    def _active_move_target(self, identifier: str) -> dict[str, Any]:
+        if (pending := self._pending_restores.get(identifier)) is not None and pending.reservation is not None:
+            return pending.reservation[0]
+        return self._current()
+
+    def _ownership_status(self, identifier: str) -> str:
+        if identifier in self._uncertain:
+            return "uncertain(所有未確定・解放せず保持)"
+        if (pending := self._pending_restores.get(identifier)) is not None and pending.reservation is not None:
+            return "reserved_unconfirmed(移譲先予約あり・所有未確定・解放せず保持)"
+        if self._conversation(identifier) is not None:
+            return "local_confirmed(この世代の所有を確認済み)"
+        return "moved_or_released(この世代の保持なし)"
+
+    def _exclude_from_retry(
+        self,
+        identifier: str,
+        session: Any,
+        reason: str,
+        *,
+        target: Mapping[str, Any] | None = None,
+    ) -> None:
+        excluded = self._excluded_moves()
+        key = (session.turn_seq, session.turn_id, reason)
+        already = excluded.get(identifier) == key
+        excluded[identifier] = key
+        previous = self._move_backoff.pop(identifier, None)
+        if not already:
+            effective = target if target is not None else self._active_move_target(identifier)
+            _LOG.warning(
+                "会話の移譲の自動再試行を停止します: session_id=%s turn_seq=%s target_generation=%s target_process=%s "
+                "failures=%d reason=%s ownership=%s",
+                identifier,
+                session.turn_seq,
+                effective.get("generation") or "-",
+                effective.get("process") or "-",
+                0 if previous is None else previous.failures,
+                reason,
+                self._ownership_status(identifier),
+            )
+
+    async def _confirmed_successor(self, parent: str, conversation: Conversation, identifier: str) -> str | None:
+        if (successor := conversation.handoff_successors.get(identifier)) is not None:
+            return successor
+        if not session_launchers.valid_launcher(identifier):
+            return None
+        state_root = self.directory.parent.parent
+        if (
+            registered := await run_file_operation(session_registry.handoff_successor, identifier, state_root=state_root)
+        ) is not None:
+            return registered
+        start_requests = getattr(self, "start_requests", None)
+        if start_requests is None:
+            return None
+        handoff_owners_fn = getattr(self, "_handoff_owners", None)
+        owners = (
+            await handoff_owners_fn(parent, identifier, manager=conversation.manager)
+            if callable(handoff_owners_fn)
+            else {parent}
+        )
+        record = await start_requests.read_owned_handoff(owners, identifier)
+        return service_start_requests.handoff_successor(record) if record is not None else None
+
     def _move_waiting(self, identifier: str) -> bool:
+        found = self._conversation(identifier)
+        if found is None:
+            self._excluded_moves().pop(identifier, None)
+            self._move_backoff.pop(identifier, None)
+            return False
+        session = found[1].manager.sessions[identifier]
+        if (excluded := self._excluded_moves().get(identifier)) is not None:
+            if (session.turn_seq, session.turn_id) == excluded[:2]:
+                return True
+            self._excluded_moves().pop(identifier, None)
+        pending = self._pending_restores.get(identifier)
+        if pending is None or pending.reservation is None:
+            current = self._current()
+            if (
+                current.get("generation") != self.generation
+                and isinstance(proc := current.get("process"), str)
+                and proc in self._dead_targets()
+            ):
+                return True
         if (backoff := self._move_backoff.get(identifier)) is None:
             return False
-        if backoff.parked:
-            found = self._conversation(identifier)
-            if found is not None and backoff.condition is not None:
-                session = found[1].manager.sessions[identifier]
-                if service_move_pacing.move_identity(session, self._current()) == backoff.condition[0]:
-                    return service_move_pacing.now() < backoff.probe_at
+        target = self._active_move_target(identifier)
+        identity = service_move_pacing.move_identity(session, target)
+        if backoff.stopped:
+            if backoff.identity is None or identity == backoff.identity:
+                return True
+            self._move_backoff.pop(identifier, None)
+            return False
+        if backoff.identity is not None and identity != backoff.identity:
             self._move_backoff.pop(identifier, None)
             return False
         return service_move_pacing.now() < backoff.next_at
@@ -107,22 +206,31 @@ class ServiceSessionMove:
         if (error := task.exception()) is None:
             self._move_backoff.pop(identifier, None)
             return
+        if identifier in self._excluded_moves():
+            return
         found = self._conversation(identifier)
-        identity = (
-            None if found is None else service_move_pacing.move_identity(found[1].manager.sessions[identifier], self._current())
-        )
+        target = self._active_move_target(identifier)
+        identity = None if found is None else service_move_pacing.move_identity(found[1].manager.sessions[identifier], target)
         backoff = service_move_pacing.failed(self._move_backoff.get(identifier), error, service_move_pacing.now(), identity)
         self._move_backoff[identifier] = backoff
-        if backoff.parked:
+        if backoff.stopped:
             if backoff.stopped_now:
                 unsent = isinstance(error, service_move_pacing.UnsentMoveFailure)
+                turn_seq = identity.turn_seq if identity is not None else "-"
+                target_gen = (identity.generation if identity is not None else target.get("generation")) or "-"
+                target_proc = (identity.process if identity is not None else target.get("process")) or "-"
                 _LOG.warning(
-                    "%s移譲を一時停止します: session_id=%s failures=%d reason=%s。同じ条件なら%.0f分後から再試行できます",
+                    "%s移譲の自動再試行を停止します: session_id=%s turn_seq=%s target_generation=%s target_process=%s "
+                    "failures=%d reason=%s detail=%s ownership=%s",
                     "未対応の会話状態の" if unsent else "失敗が続く会話の",
                     identifier,
+                    turn_seq,
+                    target_gen,
+                    target_proc,
                     backoff.failures,
                     "unsupported_state_enum" if unsent else type(error).__name__,
-                    service_move_pacing.PARK_SECONDS / 60,
+                    error,
+                    self._ownership_status(identifier),
                 )
             return
         _LOG.warning(
@@ -201,15 +309,53 @@ class ServiceSessionMove:
                 return {"moved": False}
             with self.managers._bound(conversation):
                 if pending := self._pending_restores.get(identifier):
+                    await self._drop_dead_origin_resource(pending)
+                    if await self._can_forget_failed_move(manager, pending):
+                        return await self._finish_move(manager, pending)
                     if pending.reservation is not None:
-                        return await self._resolve_move(manager, pending)
-                    await self._restore_source(manager, pending)
+                        try:
+                            result = await self._resolve_move(manager, pending)
+                        except Exception:
+                            if (successor := await self._confirmed_successor(parent, conversation, identifier)) is not None:
+                                reserved_target = pending.reservation[0] if pending.reservation is not None else current
+                                self._exclude_from_retry(
+                                    identifier,
+                                    pending.session,
+                                    f"handoff_succeeded:{successor}",
+                                    target=reserved_target,
+                                )
+                            raise
+                        if (
+                            not result["moved"]
+                            and (successor := await self._confirmed_successor(parent, conversation, identifier)) is not None
+                        ):
+                            self._exclude_from_retry(
+                                identifier, pending.session, f"handoff_succeeded:{successor}", target=current
+                            )
+                        return result
+                    try:
+                        await self._restore_source(manager, pending)
+                    except Exception:
+                        if (successor := await self._confirmed_successor(parent, conversation, identifier)) is not None:
+                            self._exclude_from_retry(
+                                identifier, pending.session, f"handoff_succeeded:{successor}", target=current
+                            )
+                        raise
+                    if (successor := await self._confirmed_successor(parent, conversation, identifier)) is not None:
+                        self._exclude_from_retry(identifier, pending.session, f"handoff_succeeded:{successor}", target=current)
                     return {"moved": False}
                 if not source_is_current and not self._ended_turn(session):
                     return {"moved": False}
                 client = self._client(backend, identifier)
                 if source_is_current and (client is None or not client.transferred):
                     return {"moved": False}
+                if not source_is_current:
+                    probe = MoveSource(client, backend, session)
+                    if await self._can_forget_transferred_move(manager, probe):
+                        return await self._finish_move(manager, probe)
+                    if (successor := await self._confirmed_successor(parent, conversation, identifier)) is not None:
+                        self._exclude_from_retry(identifier, session, f"handoff_succeeded:{successor}", target=current)
+                        return {"moved": False}
                 source = MoveSource(client, backend, session)
                 try:
                     if not source_is_current:
@@ -227,14 +373,28 @@ class ServiceSessionMove:
                     return {"moved": False}
                 # pyfltr: allow-comment 移譲先の予約前は旧側が所有するので、失敗時は制御を旧側へ戻す。
                 preparing_packet = False
+                sending_prepare = False
                 try:
                     await source.save_control_state(manager)
                     caller = _caller_payload(conversation.caller)
                     preparing_packet = True
                     packet = await source.packet(self.target, parent, caller)
                     preparing_packet = False
+                    sending_prepare = True
                     prepared = await service_rpc.request(current, "prepare_move", packet)
+                    sending_prepare = False
                 except (Exception, asyncio.CancelledError) as error:
+                    if (
+                        sending_prepare
+                        and isinstance(error, (OSError, EOFError))
+                        and isinstance(target_proc := current.get("process"), str)
+                        and target_proc
+                        and await run_file_operation(
+                            agents_generation_index.observe_generation_process, self.directory, target_proc
+                        )
+                        is False
+                    ):
+                        self._note_dead_target(target_proc)
                     await self._restore_source(manager, source)
                     if (
                         preparing_packet
@@ -263,9 +423,8 @@ class ServiceSessionMove:
                         and session.turn_id == source.turn_id
                         and session.terminal
                         and self._ended_turn(session)
-                        and (identity := move_identity(session, current)) is not None
                     ):
-                        raise UnsentMoveFailure(error, identity) from error
+                        raise UnsentMoveFailure(error, move_identity(session, current)) from error
                     raise
                 if not prepared.get("prepared"):
                     await self._restore_source(manager, source)
@@ -300,7 +459,30 @@ class ServiceSessionMove:
                     return result
                 return await self._finish_move(manager, source)
 
-    def _local_failed_move_is_idle(self, manager: Any, source: MoveSource) -> bool:
+    def _source_resource(self, source: MoveSource) -> service_io.Resource | None:
+        runtime = self._runtime
+        if runtime is None:
+            return None
+        if source.descriptor is not None:
+            return service_io.Resource.attach(runtime, source.descriptor)
+        client = source.client or self._client(source.backend, source.session.session_id)
+        resource = getattr(client, "resource", None)
+        return resource if isinstance(resource, service_io.Resource) else None
+
+    def _raw_resource_held_locally(self, source: MoveSource) -> bool:
+        self._drop_closed_resource(source)
+        resource = self._source_resource(source)
+        if resource is None:
+            return False
+        runtime = self._runtime
+        if runtime is not None and resource.local:
+            if not runtime.broker.registered(resource.identifier):
+                return False
+            owner = runtime.broker.owners().get(resource.identifier)
+            return owner is None or owner == runtime.owner
+        return True
+
+    def _local_failed_move_is_idle(self, manager: Any, source: MoveSource, *, require_pending: bool = True) -> bool:
         session = source.session
         identifier = session.session_id
         found = self._conversation(identifier)
@@ -313,7 +495,7 @@ class ServiceSessionMove:
             and found[1].manager is manager
             and not found[1].active
             and not found[1].closing
-            and self._pending_restores.get(identifier) is source
+            and (not require_pending or self._pending_restores.get(identifier) is source)
             and identifier not in self._incoming
             and identifier not in self._pending_adoptions
             and identifier not in manager._pending_resumes
@@ -336,24 +518,48 @@ class ServiceSessionMove:
             and session.cli_turn_state in (None, "idle")
             and not any(name == identifier and not task.done() for task, name in backend_tasks.items())
             and (session.executor_process is None or not session.executor_process.exists())
-            and source.client is None
-            and source.descriptor is None
-            and self._client(source.backend, identifier) is None
+            and not self._raw_resource_held_locally(source)
         )
 
-    def _registry_excludes_failed_move(self, record: session_registry.SessionResolution, turn_seq: int) -> bool:
+    def _registry_confirms_transferred(self, record: session_registry.SessionResolution, turn_seq: int) -> bool:
         old_instance = self.target.get("server_instance")
         if record.resume_pending or not old_instance or not record.server_instance or record.recorded_turn_seq is None:
             return False
+        if record.server_instance == old_instance or record.recorded_turn_seq < turn_seq:
+            return False
         if record.state is session_registry.Resolution.RELEASED:
-            return (
-                record.recorded_turn_seq >= turn_seq and record.released_reason is not None and record.released_at is not None
-            )
+            return record.released_reason is not None and record.released_at is not None
+        return record.state in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RUNNING) and (
+            record.owner_process is not None or record.inferred_terminal
+        )
+
+    def _registry_excludes_failed_move(self, record: session_registry.SessionResolution, turn_seq: int) -> bool:
+        if self._registry_confirms_transferred(record, turn_seq):
+            return True
+        old_instance = self.target.get("server_instance")
+        if record.resume_pending or not old_instance or not record.server_instance or record.recorded_turn_seq is None:
+            return False
         return (
-            record.state in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RUNNING)
-            and record.server_instance != old_instance
-            and record.owner_process is not None
-            and record.recorded_turn_seq > turn_seq
+            record.state is session_registry.Resolution.RELEASED
+            and record.recorded_turn_seq >= turn_seq
+            and record.released_reason is not None
+            and record.released_at is not None
+        )
+
+    async def _can_forget_transferred_move(self, manager: Any, source: MoveSource) -> bool:
+        identifier = source.session.session_id
+        state_root = self.directory.parent.parent
+        record = await run_file_operation(session_registry.resolve, identifier, state_root=state_root)
+        if not self._registry_confirms_transferred(record, source.turn_seq):
+            return False
+        await self._drop_dead_origin_resource(source)
+        if not self._local_failed_move_is_idle(manager, source, require_pending=False):
+            return False
+        fresh = await run_file_operation(session_registry.resolve, identifier, state_root=state_root)
+        return (
+            fresh == record
+            and self._registry_confirms_transferred(fresh, source.turn_seq)
+            and self._local_failed_move_is_idle(manager, source, require_pending=False)
         )
 
     async def _can_forget_failed_move(self, manager: Any, source: MoveSource) -> bool:
@@ -365,27 +571,31 @@ class ServiceSessionMove:
         record = await run_file_operation(session_registry.resolve, identifier, state_root=state_root)
         if not self._registry_excludes_failed_move(record, source.turn_seq):
             return False
+        transferred = self._registry_confirms_transferred(record, source.turn_seq)
         finalized = session.finalized_at
-        if finalized is None:
-            if session.result_available or session.result_delivered:
-                return False
-        else:
-            writer = manager._status_writer
-            root = writer.root_session_id if writer is not None else record.owner_root_session_id
-            if root is None:
-                return False
-            path = shared_layout.results_directory(root, state_root) / f"{identifier}.json"
-            if (
-                await run_file_operation(retained_results.result_state, path, (source.turn_seq, finalized), inspect_only=True)
-                != "consumed"
-            ):
-                return False
+        if not transferred:
+            if finalized is None:
+                if session.result_available or session.result_delivered:
+                    return False
+            else:
+                writer = manager._status_writer
+                root = writer.root_session_id if writer is not None else record.owner_root_session_id
+                if root is None:
+                    return False
+                path = shared_layout.results_directory(root, state_root) / f"{identifier}.json"
+                if (
+                    await run_file_operation(
+                        retained_results.result_state, path, (source.turn_seq, finalized), inspect_only=True
+                    )
+                    != "consumed"
+                ):
+                    return False
         fresh = await run_file_operation(session_registry.resolve, identifier, state_root=state_root)
         return (
             fresh == record
             and self._registry_excludes_failed_move(fresh, source.turn_seq)
             and session.finalized_at == finalized
-            and (finalized is not None or not (session.result_available or session.result_delivered))
+            and (transferred or finalized is not None or not (session.result_available or session.result_delivered))
             and self._local_failed_move_is_idle(manager, source)
         )
 
@@ -394,22 +604,24 @@ class ServiceSessionMove:
         target, transfer = source.reservation
         identifier = source.session.session_id
         ticket = {"session_id": identifier, "transfer_id": transfer}
+        abort_replied = False
         try:
             status = await service_rpc.request(target, "move_status", ticket)
+            if status.get("prepared") is True and status.get("owned") is False:
+                source.abort_requested = True
+                status = await service_rpc.request(target, "abort_move", ticket)
+                abort_replied = True
         except OSError, EOFError, RuntimeError:
             if identifier not in self._uncertain or not target.get("server_instance") or self._updates:
                 raise
             alive = await run_file_operation(
                 agents_generation_index.observe_generation_process, self.directory, target.get("process")
             )
-            if alive is not False or self._current().get("process") == target.get("process"):
+            if alive is not False:
                 raise
+            if isinstance(target_proc := target.get("process"), str) and target_proc:
+                self._note_dead_target(target_proc)
             return await self._settle_unaccepted(manager, source, target)
-        abort_replied = False
-        if status.get("prepared") is True and status.get("owned") is False:
-            source.abort_requested = True
-            status = await service_rpc.request(target, "abort_move", ticket)
-            abort_replied = True
         no_reservation = status.get("prepared") is False or (abort_replied and "prepared" not in status)
         if no_reservation and status.get("owned") is True:
             return await self._finish_move(manager, source)
@@ -418,38 +630,58 @@ class ServiceSessionMove:
         return await self._settle_unaccepted(manager, source, target)
 
     async def _settle_unaccepted(self, manager: Any, source: MoveSource, target: dict) -> dict:
-        """移譲先が引き取らないと確定した会話を、所有の記録に従って手放すか旧側へ戻す。  pyfltr: allow-comment"""
+        """未引き取り・移譲先消失の会話を最新の所有記録に従い確定・手放し・旧側復帰で決着させる。  pyfltr: allow-comment"""
         identifier = source.session.session_id
-        self._drop_closed_resource(source)
+        await self._drop_dead_origin_resource(source)
         if await self._can_forget_failed_move(manager, source):
-            source.reservation = None
-            source.forget(manager)
-            manager._service_paused.discard(identifier)
-            self._uncertain.pop(identifier, None)
-            self._pending_restores.pop(identifier, None)
-            self._ended.pop(identifier, None)
-            self._ended_sdk_clients.pop(identifier, None)
-            return {"moved": True}
+            return await self._finish_move(manager, source)
         if identifier in self._uncertain:
             await self._check_restore_owner(manager, source)
         return await self._return_ownership(manager, source, target)
 
     def _drop_closed_resource(self, source: MoveSource) -> None:
-        """この世代のbrokerが閉じ終えた生I/Oの参照を外す。  pyfltr: allow-comment
+        """この世代のbrokerが閉じ終えた生I/Oの参照を、descriptor作成前も含めて外す。  pyfltr: allow-comment
 
         brokerは閉じ終えた資源だけを登録から消すため、登録がなければ止める実行も戻す所有もない。
-        参照を残すと所有を戻す操作が`KeyError`で失敗し続け、会話を移すことも手放すこともできない
-        （2026-12-18、終了した会話の移譲が約1分ごとに3時間以上失敗した）。
-        別の世代が元の資源は、登録の有無をこの世代では判定できないため対象にしない。
+        参照を残すと所有を戻す操作やacknowledgeが`KeyError`で失敗し続け、会話を移すことも手放すこともできない
+        （2026-12-18・2026-12-21、終了した会話の移譲が約1分ごとに失敗し続けた）。
         """
         runtime = self._runtime
-        if runtime is None or source.descriptor is None:
+        resource = self._source_resource(source)
+        if runtime is None or resource is None:
             return
-        resource = service_io.Resource.attach(runtime, source.descriptor)
         if not resource.local or runtime.broker.registered(resource.identifier):
             return
         identifier = source.session.session_id
         _LOG.warning("閉じ終えた生I/Oの参照を外して移譲を続けます: session_id=%s resource=%s", identifier, resource.identifier)
+        source.release_references()
+        self._ended_sdk_clients.pop(identifier, None)
+
+    async def _drop_dead_origin_resource(self, source: MoveSource) -> None:
+        """元世代のプロセスと実行中CLIがともに終了した別世代起源の生I/O参照を外す。  pyfltr: allow-comment"""
+        self._drop_closed_resource(source)
+        resource = self._source_resource(source)
+        if resource is None or resource.local:
+            return
+        if (source.session.executor_process is not None and source.session.executor_process.exists()) or not self._ended_turn(
+            source.session
+        ):
+            return
+        origin_alive = await run_file_operation(
+            agents_generation_index.observe_generation_process, self.directory, resource.origin.get("process")
+        )
+        if origin_alive is not False:
+            return
+        pid = source.descriptor.get("pid") if isinstance(source.descriptor, dict) else None
+        if isinstance(pid, int) and await run_file_operation(psutil.pid_exists, pid):
+            return
+        identifier = source.session.session_id
+        _LOG.warning(
+            "終了済みの元世代の生I/O参照を外して移譲を続けます: session_id=%s resource=%s origin_generation=%s",
+            identifier,
+            resource.identifier,
+            resource.origin.get("generation"),
+        )
         source.release_references()
         self._ended_sdk_clients.pop(identifier, None)
 
@@ -468,16 +700,19 @@ class ServiceSessionMove:
         identifier = source.session.session_id
         source.reservation = None
         source.forget(manager)
+        manager._service_paused.discard(identifier)
         self._pending_restores.pop(identifier, None)
         self._uncertain.pop(identifier, None)
         self._ended.pop(identifier, None)
         self._ended_sdk_clients.pop(identifier, None)
+        self._move_backoff.pop(identifier, None)
+        self._excluded_moves().pop(identifier, None)
         await manager.save_control_state()
         return {"moved": True}
 
     async def _check_restore_owner(self, manager: Any, source: MoveSource) -> None:
         identifier = source.session.session_id
-        record = await run_file_operation(session_registry.resolve, identifier)
+        record = await run_file_operation(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
         if (
             record.state is not session_registry.Resolution.TERMINAL
             or record.inferred_terminal
@@ -496,7 +731,7 @@ class ServiceSessionMove:
 
     async def _restore_source(self, manager: Any, source: MoveSource) -> None:
         identifier = source.session.session_id
-        self._drop_closed_resource(source)
+        await self._drop_dead_origin_resource(source)
         if source.session.engine == "codex":
             manager._service_paused.add(identifier)
         try:

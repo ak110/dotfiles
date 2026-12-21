@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -7,7 +8,7 @@ import sqlite3
 import time
 import uuid
 from collections.abc import Callable, Generator, Iterable, Mapping
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, TypeGuard, cast, overload
@@ -18,6 +19,9 @@ from agent_toolkit._common.atomic_file import atomic_write
 CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
 # 起動の判定が観測を新しいとみなす期間。Claude・Codex・agyで同じ値を使い、過ぎたら取り直す。  pyfltr: allow-comment
 FRESH_SECONDS = 300.0
+READ_LOCK_WAIT_SECONDS = 15.0
+_READ_ATTEMPT_TIMEOUT_SECONDS = 0.5
+_LOCK_RETRY_PAUSE_SECONDS = 0.05
 
 _PRODUCER = uuid.uuid4().hex
 
@@ -242,24 +246,122 @@ def _database_path(root: Path) -> Path:
     return root / "usage-observations.sqlite3"
 
 
-@contextmanager
-def _database(
-    root: Path, *, read_only: bool = False, timeout: float = 5.0, path: Path | None = None
-) -> Generator[sqlite3.Connection]:
-    path = _database_path(root) if path is None else path
-    try:
-        with closing(
-            sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True)
-            if read_only
-            else sqlite3.connect(path, timeout=timeout)
-        ) as db:
+class _DatabaseLockedError(ValueError):
+    pass
+
+
+def _is_transient_lock_error(error: sqlite3.Error) -> bool:
+    code = getattr(error, "sqlite_errorcode", None)
+    if isinstance(code, int) and (code & 0xFF) in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+        return True
+    if not isinstance(error, sqlite3.OperationalError):
+        return False
+    text = str(error).lower()
+    return "database is locked" in text or "database table is locked" in text or "database schema is locked" in text
+
+
+def _wrap_sqlite_error(error: sqlite3.Error) -> ValueError:
+    message = f"利用枠の観測DBを開けません: {error}"
+    return _DatabaseLockedError(message) if _is_transient_lock_error(error) else ValueError(message)
+
+
+def _open_read_only_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    # 空DB生成を防ぎつつhot journal復旧を許すためmode=rwとquery_onlyを併用する。  pyfltr: allow-comment
+    uri = path.absolute().as_uri() + "?mode=rw"
+    while True:
+        remaining = max(0.0, deadline - time.monotonic())
+        attempt_timeout = min(_READ_ATTEMPT_TIMEOUT_SECONDS, remaining)
+        try:
+            db = sqlite3.connect(uri, uri=True, timeout=attempt_timeout)
+        except sqlite3.Error as error:
+            if _is_transient_lock_error(error) and time.monotonic() < deadline:
+                pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
+                if pause > 0:
+                    time.sleep(pause)
+                continue
+            raise _wrap_sqlite_error(error) from error
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+            # DEFERREDのBEGINは初回読取までSHAREDロックを取らないため先に読んで確定する。  pyfltr: allow-comment
+            db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
+        except sqlite3.Error as error:
+            with contextlib.suppress(sqlite3.Error):
+                db.close()
+            if _is_transient_lock_error(error) and time.monotonic() < deadline:
+                pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
+                if pause > 0:
+                    time.sleep(pause)
+                continue
+            raise _wrap_sqlite_error(error) from error
+        return db
+
+
+def _open_write_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connection:
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    while True:
+        remaining = max(0.0, deadline - time.monotonic())
+        attempt_timeout = min(_READ_ATTEMPT_TIMEOUT_SECONDS, remaining) if wait_seconds > 0 else 0.0
+        try:
+            db = sqlite3.connect(path, timeout=attempt_timeout)
+        except sqlite3.Error as error:
+            if wait_seconds > 0 and _is_transient_lock_error(error) and time.monotonic() < deadline:
+                pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
+                if pause > 0:
+                    time.sleep(pause)
+                continue
+            raise _wrap_sqlite_error(error) from error
+        try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
-            with db:
-                db.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
-                yield db
+            db.execute("BEGIN IMMEDIATE")
+        except sqlite3.Error as error:
+            with contextlib.suppress(sqlite3.Error):
+                db.close()
+            if wait_seconds > 0 and _is_transient_lock_error(error) and time.monotonic() < deadline:
+                pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
+                if pause > 0:
+                    time.sleep(pause)
+                continue
+            raise _wrap_sqlite_error(error) from error
+        return db
+
+
+@contextmanager
+def _database(
+    root: Path, *, read_only: bool = False, timeout: float | None = None, path: Path | None = None
+) -> Generator[sqlite3.Connection]:
+    path = _database_path(root) if path is None else path
+    wait_seconds = (READ_LOCK_WAIT_SECONDS if read_only else READ_LOCK_WAIT_SECONDS) if timeout is None else timeout
+    db = (
+        _open_read_only_connection(path, wait_seconds=wait_seconds)
+        if read_only
+        else _open_write_connection(path, wait_seconds=wait_seconds)
+    )
+    try:
+        with db:
+            yield db
     except sqlite3.Error as error:
-        raise ValueError(f"利用枠の観測DBを開けません: {error}") from error
+        raise _wrap_sqlite_error(error) from error
+    finally:
+        db.close()
+
+
+def _query_read_only[Result](root: Path, query: Callable[[sqlite3.Connection], Result]) -> Result:
+    deadline = time.monotonic() + READ_LOCK_WAIT_SECONDS
+    while True:
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            with _database(root, read_only=True, timeout=remaining) as db:
+                return query(db)
+        except _DatabaseLockedError:
+            if time.monotonic() >= deadline:
+                raise
+            pause = min(_LOCK_RETRY_PAUSE_SECONDS, max(0.0, deadline - time.monotonic()))
+            if pause > 0:
+                time.sleep(pause)
 
 
 def _value(db: sqlite3.Connection, name: str, fallback: Any) -> Any:
@@ -387,7 +489,7 @@ def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None)
 
 @contextmanager
 def _writer(
-    *, deadline: float | None = None, root: Path | None = None, sqlite_timeout: float = 5.0
+    *, deadline: float | None = None, root: Path | None = None, sqlite_timeout: float = READ_LOCK_WAIT_SECONDS
 ) -> Generator[sqlite3.Connection]:
     if root is None:
         root = state_dir()
@@ -415,9 +517,18 @@ def allocation_database(root: Path, *, write: bool, best_effort: bool = False) -
         if best_effort and (not _database_path(root).is_file() or _load_legacy(root) != _FORMAT):
             yield None
             return
-        with _writer(
-            root=root, deadline=time.monotonic() if best_effort else None, sqlite_timeout=0.0 if best_effort else 5.0
-        ) as db:
+        if best_effort:
+            stack = contextlib.ExitStack()
+            try:
+                db = stack.enter_context(_writer(root=root, deadline=time.monotonic(), sqlite_timeout=0.0))
+            except TimeoutError, _DatabaseLockedError:
+                stack.close()
+                yield None
+                return
+            with stack:
+                yield db
+            return
+        with _writer(root=root, deadline=None, sqlite_timeout=READ_LOCK_WAIT_SECONDS) as db:
             yield db
     elif _database_path(root).is_file():
         with _database(root, read_only=True) as db:
@@ -427,6 +538,11 @@ def allocation_database(root: Path, *, write: bool, best_effort: bool = False) -
 
 
 def record_credit_shortage(engine: str, observed_at: float) -> None:
+    root = state_dir()
+    if _database_path(root).is_file():
+        existing = read_credit_shortage(engine)
+        if existing is not None and observed_at <= existing:
+            return
     key = f"credit_shortage:{engine}"
     with _writer(deadline=time.monotonic() + 5) as db:
         if observed_at > _value(db, key, float("-inf")):
@@ -437,8 +553,7 @@ def read_credit_shortage(engine: str) -> float | None:
     root = state_dir()
     if not _database_path(root).is_file():
         return None
-    with _database(root, read_only=True) as db:
-        value = _value(db, f"credit_shortage:{engine}", None)
+    value = _query_read_only(root, lambda db: _value(db, f"credit_shortage:{engine}", None))
     return float(value) if _valid(value) else None
 
 
@@ -446,9 +561,12 @@ def read_codex_metadata(context: str) -> dict[str, Any] | None:
     root = state_dir()
     if _load_legacy(root) != _FORMAT:
         return None
-    with _database(root, read_only=True) as db:
+
+    def query(db: sqlite3.Connection) -> dict[str, Any]:
         row = db.execute("SELECT value FROM metadata WHERE context=?", (context,)).fetchone()
         return json.loads(row[0]) if row is not None else {}
+
+    return _query_read_only(root, query)
 
 
 def read_codex_quota(
@@ -458,12 +576,16 @@ def read_codex_quota(
     if not _database_path(root).is_file():
         return {}, {}
     identities = [_encode(["codex", account, window_id, "all"]) for window_id in window_ids]
+
+    def query(db: sqlite3.Connection) -> tuple[list[sqlite3.Row], sqlite3.Row | None]:
+        rows = db.execute(
+            "SELECT payload FROM latest WHERE identity IN (?, ?) AND contract=?", (*identities, contract)
+        ).fetchall()
+        metadata = db.execute("SELECT value FROM metadata WHERE context=?", (context,)).fetchone()
+        return rows, metadata
+
     try:
-        with _database(root, read_only=True) as db:
-            rows = db.execute(
-                "SELECT payload FROM latest WHERE identity IN (?, ?) AND contract=?", (*identities, contract)
-            ).fetchall()
-            metadata = db.execute("SELECT value FROM metadata WHERE context=?", (context,)).fetchone()
+        rows, metadata = _query_read_only(root, query)
         windows = [QuotaWindow(**json.loads(row[0])["window"]) for row in rows]
         return {window.window_id: window for window in windows}, json.loads(metadata[0]) if metadata is not None else {}
     except sqlite3.Error, OSError, KeyError, TypeError, ValueError:
@@ -487,7 +609,8 @@ def _read() -> _History:
     legacy = _load_legacy(root)
     if legacy != _FORMAT:
         return cast(_History, legacy)
-    with _database(root, read_only=True) as db:
+
+    def query(db: sqlite3.Connection) -> _History:
         return {
             "observations": [
                 _settled_row(json.loads(row[0])) for row in db.execute("SELECT payload FROM history ORDER BY seq")
@@ -499,6 +622,37 @@ def _read() -> _History:
             "mixed": _value(db, "mixed", False),
         }
 
+    return _query_read_only(root, query)
+
+
+def _read_for_snapshot(now: float) -> _History:
+    """履歴一覧を返さないsnapshot向けに、最新値と直近7日のCodex観測だけを1トランザクションで読む。  pyfltr: allow-comment"""
+    root = state_dir()
+    legacy = _load_legacy(root)
+    if legacy != _FORMAT:
+        return cast(_History, legacy)
+    since = now - 7 * 86400
+
+    def query(db: sqlite3.Connection) -> _History:
+        return {
+            "observations": [
+                _settled_row(json.loads(row[0]))
+                for row in db.execute(
+                    """SELECT payload FROM history
+                       WHERE stamp BETWEEN ? AND ? AND SUBSTR(identity, 1, 9) = '["codex",'
+                       ORDER BY seq""",
+                    (since, now),
+                )
+            ],
+            "latest": {
+                key: _settled_row(json.loads(payload))
+                for key, payload in db.execute("SELECT identity, payload FROM latest ORDER BY rowid")
+            },
+            "mixed": _value(db, "mixed", False),
+        }
+
+    return _query_read_only(root, query)
+
 
 def latest_windows(engine: str, account: str) -> list[StoredWindow]:
     root = state_dir()
@@ -509,11 +663,13 @@ def latest_windows(engine: str, account: str) -> list[StoredWindow]:
             for row in legacy["latest"].values()
             if (window := row["window"]).get("engine") == engine and window.get("account") == account
         ]
-    with _database(root, read_only=True) as db:
-        return [
+    return _query_read_only(
+        root,
+        lambda db: [
             _settled(json.loads(row[0])["window"])
             for row in db.execute("SELECT payload FROM latest WHERE engine=? AND account=?", (engine, account))
-        ]
+        ],
+    )
 
 
 def claude_weekly_history(account: str, *, observed_since: float) -> list[StoredWindow]:
@@ -532,15 +688,17 @@ def claude_weekly_history(account: str, *, observed_since: float) -> list[Stored
         ]
         return sorted(windows, key=lambda window: window["observed_at"], reverse=True)
     identities = tuple(_encode(["claude", account, kind, "all"]) for kind in kinds)
-    with _database(root, read_only=True) as db:
-        return [
+    return _query_read_only(
+        root,
+        lambda db: [
             _settled(json.loads(row[0]))
             for row in db.execute(
                 """SELECT json_extract(payload, '$.window') FROM history
                    WHERE stamp>=? AND identity IN (?, ?) ORDER BY stamp DESC""",
                 (observed_since, *identities),
             )
-        ]
+        ],
+    )
 
 
 def observe(windows: list[QuotaWindow], *, setting_signature: str, active_seconds: float, mixed: bool = False) -> None:
@@ -638,7 +796,7 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
 def snapshot(*, now: float | None = None, include_history: bool = False) -> Snapshot:
     if now is None:
         now = time.time()
-    data = _read()
+    data = _read() if include_history else _read_for_snapshot(now)
     rows = list(data["latest"].values())
     current: dict[str, StoredWindow] = {}
     for row in rows:
@@ -713,11 +871,13 @@ def pacing_history(now: float) -> list[StoredWindow]:
     if legacy != _FORMAT:
         windows = [row["window"] for row in legacy["observations"] if since <= row["window"]["observed_at"] <= now]
         return sorted(windows, key=lambda window: window["observed_at"])
-    with _database(root, read_only=True) as db:
-        return [
+    return _query_read_only(
+        root,
+        lambda db: [
             _settled(json.loads(row[0]))
             for row in db.execute(
                 "SELECT json_extract(payload, '$.window') FROM history WHERE stamp BETWEEN ? AND ? ORDER BY stamp, seq",
                 (since, now),
             )
-        ]
+        ],
+    )

@@ -210,7 +210,8 @@ class Spending:
         windows: dict[str, list[payg_ledgers.Window]] = {}
         amounts: dict[str, int] = {}
         with usage_observation.allocation_database(self._root, write=False) as db:
-            assert db is not None
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
+                return {}
             rows = db.execute(
                 "SELECT request, session_id, started_at, COALESCE(settled_until, ended_at), actual FROM payg_turn"
                 " WHERE engine=? AND account=? AND session_id IS NOT NULL",
@@ -241,9 +242,6 @@ class Spending:
         額はsessionごとに残し、下げるのは、残した額より後に測り始めた実測で、そのsessionの全ての記録を読めた時だけにする。
         登録簿や記録を読めないsession、週の途中で別の接続へ移って対象から外れたsessionは、残した額を保つ。
         """
-        with self._write() as db:
-            assert db is not None
-            self._execute_schema(db)
         measured_at = time.time_ns()
         reported = self._refresh_charges(wallet_topology, now)
         spend = payg_budget.UntrackedSpend(self._tracked(wallet_topology, week, reported))
