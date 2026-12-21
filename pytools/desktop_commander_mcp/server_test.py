@@ -5,6 +5,7 @@ import http.client
 import http.server
 import json
 import pathlib
+import queue
 import threading
 
 import pytest
@@ -23,6 +24,11 @@ class _Gateway(http.server.ThreadingHTTPServer):
         self.sessions: dict[str, list[str]] = {}
         self.initialize_params: list[dict[str, object]] = []
         self.accepts_initialize = True
+        self.conflict_on_get = False
+        self.streams: dict[object, queue.SimpleQueue[list[dict[str, object]]]] = {}
+        self.cancelled: list[object] = []
+        self.requests: list[dict[str, object]] = []
+        self.both_waiting = threading.Barrier(2)
         self._issued = 0
         self._lock = threading.Lock()
 
@@ -48,10 +54,18 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
         del format, args
 
     def do_GET(self) -> None:
+        if self.headers.get("Mcp-Session-Id") in self.gateway.sessions and self.gateway.conflict_on_get:
+            self._reply(409, {"error": "Only one SSE stream is allowed per session"})
+            return
         self._known_session_only()
 
     def do_DELETE(self) -> None:
-        self._known_session_only()
+        session = self.headers.get("Mcp-Session-Id")
+        if session in self.gateway.sessions:
+            del self.gateway.sessions[session]
+            self._reply(200, None)
+        else:
+            self._reply(404, "Session not found")
 
     def do_POST(self) -> None:
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -60,17 +74,46 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
             if not self.gateway.accepts_initialize:
                 self._reply(500, {"error": "spawn failed"})
                 return
-            self._reply(200, {"id": message["id"], "result": {}}, self.gateway.open_session(message["params"]))
+            self._reply(
+                200,
+                {"id": message["id"], "result": {"serverInfo": {"name": "dc"}}},
+                self.gateway.open_session(message["params"]),
+            )
         elif session not in self.gateway.sessions:
             self._reply(404, {"error": {"code": -32001, "message": "Session not found"}})
         elif message["method"] == "unknown":
             self._reply(404, {"error": {"code": -32601, "message": "Method not found"}}, session)
+        elif message["method"] == "tools/slow":
+            self._reply_after_other_request(message)
         else:
+            if message["method"] == "notifications/cancelled":
+                self.gateway.cancelled.append(message["params"]["requestId"])
             self.gateway.sessions[session].append(message["method"])
             if "id" in message:
+                self.gateway.requests.append(message)
                 self._reply(200, {"id": message["id"], "result": "ok"}, session)
             else:
                 self._reply(202, None, session)
+
+    def _reply_after_other_request(self, message: dict[str, object]) -> None:
+        # 上流のSDKは応答先を`id`だけで引き、後から来た同じ`id`の要求で上書きする。  pyfltr: allow-comment
+        stream: queue.SimpleQueue[list[dict[str, object]]] = queue.SimpleQueue()
+        self.gateway.streams[message["id"]] = stream
+        self.gateway.both_waiting.wait(5)
+        params = message["params"]
+        assert isinstance(params, dict)
+        progress: dict[str, object] = {
+            "method": "notifications/progress",
+            "params": {"progressToken": params["_meta"]["progressToken"]},
+        }
+        self.gateway.streams[message["id"]].put([progress, {"id": message["id"], "result": params["name"]}])
+        events = stream.get(timeout=5)
+        data = b"".join(b"event: message\ndata: " + json.dumps(event).encode() + b"\n\n" for event in events)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def _known_session_only(self) -> None:
         known = self.headers.get("Mcp-Session-Id") in self.gateway.sessions
@@ -198,3 +241,91 @@ def test_original_not_found_is_returned_when_renewal_fails(gateway: _Gateway, cl
     assert json.loads(body)["error"]["message"] == "Session not found"
     gateway.accepts_initialize = True
     assert client.call(session)[0] == 200
+
+
+def test_multiple_clients_share_one_upstream_session_and_survive_single_delete(gateway: _Gateway, client: _Client) -> None:
+    first = client.open()
+    status, second, body = client.send("POST", None, {"id": 9, "method": "initialize", "params": {}})
+    assert status == 200 and second is not None and second != first
+    assert json.loads(body)["result"] == {"serverInfo": {"name": "dc"}}
+    assert len(gateway.sessions) == 1
+
+    assert client.send("POST", first, {"method": "notifications/initialized"})[0] == 202
+    assert client.send("POST", second, {"method": "notifications/initialized"})[0] == 202
+    assert client.call(first)[0] == 200
+    assert client.call(second)[0] == 200
+    assert list(gateway.sessions.values()) == [["notifications/initialized", "tools/call", "tools/call"]]
+
+    assert client.send("DELETE", first)[0] == 200
+    assert len(gateway.sessions) == 1
+    assert client.call(second)[0] == 200
+
+    gateway.restart()
+    assert client.call(second)[0] == 200
+    assert len(gateway.sessions) == 1
+
+
+def test_restarted_proxy_keeps_the_upstream_session(
+    gateway: _Gateway, client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    def restart_proxy() -> None:
+        sessions = _sessions.UpstreamSessions("127.0.0.1", gateway.server_port)
+        sessions.restore(tmp_path / "upstream_session.json")
+        monkeypatch.setattr(server, "_upstream", sessions)
+
+    restart_proxy()
+    session = client.open()
+    call: dict[str, object] = {"id": 7, "method": "tools/call", "params": {"_meta": {"progressToken": 1}}}
+    assert client.send("POST", session, call)[0] == 200
+    restart_proxy()
+    assert client.send("POST", session, call)[0] == 200
+    # 上流では再起動前の要求が実行中の場合があり、同じ値だと古い結果が新しい要求へ届く。  # pyfltr: allow-comment
+    before, after = gateway.requests
+    assert before["id"] != after["id"] and before["params"] != after["params"]
+    status, other, body = client.send("POST", None, {"id": 2, "method": "initialize", "params": {}})
+    assert status == 200 and other != session
+    assert json.loads(body)["result"] == {"serverInfo": {"name": "dc"}}
+    assert len(gateway.initialize_params) == 1
+
+    gateway.restart()
+    restart_proxy()
+    assert client.call(session)[0] == 200
+    assert len(gateway.sessions) == 1
+
+
+def test_initialize_result_keeps_unicode_line_separator() -> None:
+    payload = 'event: message\r\ndata: {"id":0,"result":{"instructions":"a\u2028b"}}\r\n\r\n'.encode()
+    assert _sessions._extract_init_result(payload) == {"instructions": "a\u2028b"}  # noqa: SLF001
+
+
+def test_same_request_id_of_two_clients_returns_to_each_client(gateway: _Gateway, client: _Client) -> None:
+    sessions = {name: client.open() for name in ("first", "second")}
+
+    def call(name: str) -> list[dict[str, object]]:
+        params = {"name": name, "_meta": {"progressToken": 1}}
+        status, _, body = client.send("POST", sessions[name], {"id": 1, "method": "tools/slow", "params": params})
+        assert status == 200
+        lines = body.decode().splitlines()
+        assert lines.count("event: message") == 2
+        return [json.loads(line.removeprefix("data: ")) for line in lines if line.startswith("data: ")]
+
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        results = dict(zip(sessions, pool.map(call, sessions), strict=True))
+
+    progress = {"method": "notifications/progress", "params": {"progressToken": 1}}
+    assert results == {name: [progress, {"id": 1, "result": name}] for name in sessions}
+
+
+def test_cancellation_reaches_only_the_request_of_its_client(gateway: _Gateway, client: _Client) -> None:
+    first, second = client.open(), client.open()
+    client.call(first)
+    cancel: dict[str, object] = {"method": "notifications/cancelled", "params": {"requestId": 7}}
+    assert client.send("POST", second, cancel)[0] == 202
+    assert client.send("POST", first, cancel)[0] == 202
+    assert gateway.cancelled == [7, gateway.requests[0]["id"]]
+
+
+def test_conflicting_get_stream_returns_method_not_allowed(gateway: _Gateway, client: _Client) -> None:
+    session = client.open()
+    gateway.conflict_on_get = True
+    assert client.send("GET", session)[0] == 405
