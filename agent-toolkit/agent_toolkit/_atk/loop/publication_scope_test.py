@@ -34,9 +34,10 @@ def test_claim_new_repositories(monkeypatch: pytest.MonkeyPatch) -> None:
     assert claim.call_count == 2
 
 
+@pytest.mark.parametrize("grouped", [True, False], ids=["configured-repos", "target-repo"])
 @pytest.mark.parametrize("owner", [HERE, REMOTE, None])
-def test_only_publisher_checks_ci_and_audits(
-    owner: publisher.Publisher | None, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+def test_only_publisher_checks_ci_imports_and_audits(
+    owner: publisher.Publisher | None, grouped: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     monkeypatch.setattr(publisher, "here", lambda: HERE)
     monkeypatch.setattr(publisher, "get_publisher", lambda repo: owner)
@@ -46,9 +47,9 @@ def test_only_publisher_checks_ci_and_audits(
     imports = Mock(return_value=Mock(failed=False, enabled=False))
     monkeypatch.setattr(process_loop_alerts._github_submission, "check_and_submit", imports)
     process_loop_alerts._check_repository(
-        tmp_path, datetime.datetime.now(datetime.UTC), "github", APP, tmp_path, None, grouped=True
+        tmp_path, datetime.datetime.now(datetime.UTC), "github", APP, tmp_path, None, grouped=grouped
     )
-    imports.assert_called_once()
+    assert imports.call_count == int(owner != REMOTE), "Issue・PRの取り込みも公開担当だけが行う"
     audit = Mock(return_value=Mock(returncode=0, stdout='{"counts":{}}'))
     monkeypatch.setattr(periodic_commands, "_atk", audit)
     context = periodic_commands.Context(tmp_path, "sup", 0, 0, tmp_path)

@@ -331,6 +331,21 @@ class ScopeEvidence:
     observation_deadlines: tuple[tuple[str, str], ...] = ()
 
 
+def elsewhere(scope: RepositorySnapshot) -> frozenset[str]:
+    """別の場所が持つ処理中のWI。その場所の照会が扱うため、この場所の上限と要対応から除く。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.wi import constants, frontmatter, lease
+
+    here = None
+    found = set()
+    for path, _, text, state, _kind in scope.entries:
+        if state != constants.WI_STATE_PROCESSING:
+            continue
+        here = here or lease.observer().place
+        if lease.held_elsewhere((frontmatter.parse_frontmatter(text) or ({}, ""))[0], here=here):
+            found.add(path.name)
+    return frozenset(found)
+
+
 def observation_deadlines(
     scope: RepositorySnapshot, observations: frozenset[str], now: float
 ) -> tuple[frozenset[str], tuple[tuple[str, str], ...]]:
@@ -341,8 +356,9 @@ def observation_deadlines(
 
     scheduled = set()
     problems = []
+    others = elsewhere(scope)
     for path, _, text, state, _kind in scope.entries:
-        if state != constants.WI_STATE_PROCESSING or path.name not in observations:
+        if state != constants.WI_STATE_PROCESSING or path.name not in observations or path.name in others:
             continue
         lines = observation_record.latest_lines(text) or ()
         if next((line.rstrip() for line in lines if line.strip()), "") != constants.OBSERVATION_ONLY_RESUME_LINE:
@@ -375,7 +391,8 @@ def inspect_scope(
     observations = frozenset(listing.recorded_observation_wis(scope, selected=selected))
     scheduled_observations, deadline_problems = observation_deadlines(scope, observations, now)
     reflections = progress_evidence_lifecycle.read_reflections(scope, observations, now)
-    ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates)
+    others = elsewhere(scope)
+    ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates) - others
     from agent_toolkit._atk import lane_records
 
     registered = tuple(
@@ -407,7 +424,7 @@ def inspect_scope(
             assigned.selected_by,
             now,
             selection=frozenset(assigned.selection),
-            completed=frozenset(wi for wi, (reflected, _, _) in reflections.items() if reflected is True),
+            completed=frozenset(wi for wi, (reflected, _, _) in reflections.items() if reflected is True) | others,
             waiting=scheduled_observations
             | frozenset(
                 wi

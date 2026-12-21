@@ -1,5 +1,5 @@
 ---
-verified-digest: 52033e60b7e248ce676b675a106a88dba738ee39c7a2557838bd501b6ef3d40d
+verified-digest: b28daa452fc2283b0ff83cb945dcc793e1bf9793fa773b6707f9d2d7a7d952bd
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -141,6 +141,11 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月21日、定期の仕事に行う場所（`periodic.Scope`）を持たせ、公開担当の場所でない時は全体で1回でよい仕事を期日にしない判定を`periodic.due_jobs`へ足した（WI 20261221-132149-002）。
+スーパーバイザーは`Operations.publishing_place`で照会し、代用（`_World`）は公開担当の場所として真を返すので、列挙する状態と点検の組は変わらない。
+Linuxで全範囲（23件、852秒）を実行し、違反はなかった。
+公開担当でない場所の期日の判定は`periodic_scope_test.py`と`supervisor_delivery_test.py`が直接確かめる。
 
 2026年12月21日、`supervisor_handoff.py`が後任の起動の依頼に載せる引き継ぎを、長い時だけ冒頭と省いた節の見出しにした（WI 20261218-153034-001）。
 変えたのは依頼の本文の組み立てだけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。

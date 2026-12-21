@@ -70,6 +70,7 @@ class FakeOps:
         self.load_reads = 0
         self.lanes: set[str] | None = set()
         self.pressed = False
+        self.publishing = True
         self.commands: list[tuple[str, float]] = []
         """動かした定期の仕事のコマンドと、渡した前回の実施の時刻。  pyfltr: allow-comment"""
         self.stopped_commands: list[str] = []
@@ -190,6 +191,9 @@ class FakeOps:
 
     def quota_pressed(self, now: float) -> bool:
         return self.pressed
+
+    def publishing_place(self) -> bool:
+        return self.publishing
 
     def start_command(self, ident: str, key: str, since: float) -> None:
         self.commands.append((key, since))

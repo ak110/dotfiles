@@ -1,5 +1,5 @@
 ---
-verified-digest: 290329ec9692f1093b4fd8ea799f2adf80cd19529f2f1c1d0518aaf72195e235
+verified-digest: 7c2bc07fb49f8785ec27053536358ce4c42e42530357dad1af42009904632b4b
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -240,6 +240,9 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 残ったCLIを持つ構成はシナリオになく、`lane_leftover_test.py`で確かめる。
 同日、別の場所を登録した実行中の担当の実行プロセスを、止める対象から外した（同じWIの実行レビューの指摘）。
 Linuxで全16シナリオを再実行し、違反はなかった。
+同日、公開担当の記録を全部読む`publisher.registered`を足した（WI 20261221-132149-002）。
+読み取りだけで、登録・排他・Gitの状態の順序は変えていない。
+Linuxで全16シナリオを再実行し、違反はなかった（83秒）。
 
 ## 検査が働く証拠
 

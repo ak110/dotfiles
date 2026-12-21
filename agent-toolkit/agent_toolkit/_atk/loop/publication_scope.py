@@ -17,6 +17,20 @@ def responsible(repo: str) -> bool:
     return owner is None or owner == publisher.here()
 
 
+def publishing_place() -> bool:
+    """この場所が、場所の間で1回でよい仕事（GLATasks、公開投稿と単価表の照合、処理量の未達の伝言など）を担うか。
+
+    共有の公開担当の記録が全部同じ場所を指せばその場所、分かれていれば記録のファイル名の順で最初の場所が担う。
+    記録がない時（1か所だけで動かす環境や初回登録の前）と読めない時は、仕事が誰にも行われない状態を避けるため、この場所が担うとする。
+    pyfltr: allow-comment
+    """
+    try:
+        owners = publisher.registered()
+        return not owners or owners[0] == publisher.here()
+    except OSError, ValueError:
+        return True
+
+
 def release_due_here() -> bool:
     try:
         return any(responsible(repo) for repo in repositories())
