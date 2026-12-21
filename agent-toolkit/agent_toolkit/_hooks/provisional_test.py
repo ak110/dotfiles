@@ -161,3 +161,34 @@ def test_old_checkout_and_recovery(
     git_repository.run_git(notes, "switch", "--detach", revised)
     dispatch.main(payload)
     assert _read(capsys.readouterr().out)["先行適用"][_PATH]["rule"] == "集計時刻を書く"
+
+
+def test_blind_launch_never_receives_the_excluded_policy(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """案を見せない担当には、起動・発話・ツール呼出のどの経路からも除外したAWIの項目が届かない。  pyfltr: allow-comment"""
+    other = "2026/12/20261213-111111-002.md"
+    body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
+    notes = git_repository.init_repository(
+        tmp_path / "notes", files={_PATH: body, other: body.replace("集計日", "締め日")}, commit_message="投入"
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AGENT_TOOLKIT_PROVISIONAL_EXCLUDE", "20261213-111111-001.md")
+    payload = {"session_id": "policy-blind", "cwd": str(notes)}
+    rules_context.main(json.dumps(dict(payload, hook_event_name="SessionStart", source="startup")), host="codex")
+    started = _read(capsys.readouterr().out)
+    assert list(started["先行適用"]) == [other]
+    entry = notes / _PATH
+    entry.write_text(body.replace("集計日", "集計時刻"), encoding="utf-8")
+    git_repository.commit_all(notes, "訂正")
+    outputs = []
+    dispatch.main(json.dumps(dict(payload, tool_name="Read", tool_input={"file_path": "README.md"})))
+    outputs.append(capsys.readouterr().out)
+    user_prompt_submit.main(json.dumps(dict(payload, prompt="洗い出してください")))
+    outputs.append(capsys.readouterr().out)
+    rules_context.main(json.dumps(dict(payload, hook_event_name="SessionStart", source="resume")), host="codex")
+    resumed = capsys.readouterr().out
+    assert list(_read(resumed)["先行適用"]) == [other]
+    for output in [*outputs, resumed]:
+        delivered = pathlib.Path(m[1]).read_text(encoding="utf-8") if (m := re.search(r"(/\S+?\.json)", output)) else ""
+        assert "集計" not in output + delivered

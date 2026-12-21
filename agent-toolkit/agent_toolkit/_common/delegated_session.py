@@ -12,6 +12,7 @@ import pathlib
 import re
 from collections.abc import Mapping
 
+from agent_toolkit._common import wi_layout
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, opening_tag
 
 DELEGATED_SESSION_ENV = "AGENT_TOOLKIT_DELEGATED_SESSION"
@@ -121,7 +122,36 @@ def launch_environment(prompt: str) -> dict[str, str]:
     environment = handoff_environment(prompt)
     if _EXEC_TASK.search(prompt) and _CI_FIX_ROLE.search(prompt):
         environment[SLOT_PRIORITY_ENV] = "1"
+    environment.update(provisional_exclusion_environment(prompt))
     return environment
+
+
+PROVISIONAL_EXCLUDE_ENV = "AGENT_TOOLKIT_PROVISIONAL_EXCLUDE"
+"""委譲先のhookが先行適用の配布から除くWIのファイル名（空白区切り）。  pyfltr: allow-comment
+
+案を見せずに影響を洗い出す担当へ、検討中のAWIの方式を届けないために使う。
+"""
+
+_PROVISIONAL_EXCLUDE_LINE = re.compile(r"^先行適用から除くWI[:：][ \t]*([^\r\n]*?)[ \t]*\r?$", re.MULTILINE)
+
+
+def provisional_exclusion_environment(prompt: str) -> dict[str, str]:
+    """起動本文の`先行適用から除くWI:`の行から、除くWIのファイル名を環境変数の値にする。  pyfltr: allow-comment
+
+    行頭から始まる行だけを読み、引用や箇条書きの中の同じ語では除かない。
+    名前の形が1つでも合わなければ、取り違えを防ぐため何も除かない。
+    """
+    match = _PROVISIONAL_EXCLUDE_LINE.search(prompt)
+    if match is None:
+        return {}
+    names = [pathlib.PurePosixPath(token).name for token in re.split(r"[\s,、]+", match[1]) if token]
+    if not names or not all(wi_layout.DATED_NAME.fullmatch(name) for name in names):
+        return {}
+    return {PROVISIONAL_EXCLUDE_ENV: " ".join(names)}
+
+
+def provisional_exclusions(environ: Mapping[str, str]) -> frozenset[str]:
+    return frozenset(environ.get(PROVISIONAL_EXCLUDE_ENV, "").split())
 
 
 def slot_priority(environ: Mapping[str, str]) -> bool:

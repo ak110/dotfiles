@@ -38,6 +38,11 @@
   CI修正担当がさらに起動する担当へは渡さない（`child_environment`が環境から除く）。
   `atk lane integrate`は、CI修正担当を起動したレーンの印（所有登録と同じ場所の`<レーン>.ci-fix`）があれば、統合時検証の子へ同じ値を渡す。
   この印はファイルで、レーンの回収で消える。
+- `AGENT_TOOLKIT_PROVISIONAL_EXCLUDE`: `agents_server`が起動本文の行頭の`先行適用から除くWI: <WIのファイル名>`の行から導き、Claude・Codex・CLI turnの委譲先のプロセスへ空白区切りのファイル名を渡す。
+  `_hooks/provisional.py`の`changes()`がこのWIを先行適用の配布から除くため、起動時（`rules_context.py`）・発話（`user_prompt_submit.py`）・ツール呼び出し（`pretooluse/dispatch.py`）のどの通知にも載らない。
+  案を見せずに影響を洗い出す担当（`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」）へ、検討中のAWIの方式を届けないために使う。
+  ファイル名の形が1つでも合わない行は無視する。
+  その担当がさらに起動する担当へは渡さない（`mcp_environment`の継承しない名前に含める）。
 - `AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT`: CodexとClaudeの起動側が開始・再開時に選んだagent-toolkitの配布ルートの絶対パス。
   CodexではApp Serverの子環境と内側MCPへ渡し、hookの通知が示す資料のパス、終了工程の手順書の解決、CLI案内が同じ実体を使う。
   hookは実体とplugin識別を検証し、不正な明示指定を診断する。
