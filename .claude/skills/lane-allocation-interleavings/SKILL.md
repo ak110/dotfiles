@@ -159,12 +159,16 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 
 2026年12月21日、手順の実行（`lane_records.procedure`）から、試行worktreeと共用する処理を`run_procedure`へ分けた（WI 20261218-153034-002）。
 登録・排他・Gitの状態の読み書きの順序は変えていない。
+Linuxで全シナリオ（62.03秒）に違反はなく、変異`conversation-owner`・`partial-group`・`claim-ignores-holder`も検出された。
+
 2026年12月21日、レーン担当が返事を待たずに統合する変更をした（WI 20261221-163854-001）。
 `lane_integration.py`・`lane_deferred.py`の案内の文面を「統合許可を取り直す」から「実行レビューをやり直す」へ直し、`lane_report.py`の集約の候補（`integration_groups`）を撤去した。
 割当・統合・回収の手順と排他は変わらない。
 Linuxで全シナリオ（16件、116秒）に違反はなく、変異`conversation-owner`・`partial-group`・`claim-ignores-holder`も検出された。
-レーンの先端（275f705cf4）へ積み直した後にも全シナリオ（16件、61.8秒）と3つの変異を再実行し、違反はなく変異も検出された。
-Linuxで全シナリオ（62.03秒）に違反はなく、変異`conversation-owner`・`partial-group`・`claim-ignores-holder`も検出された。
+レーンの先端（275f705cf4）へ積み直した後にも全シナリオ（16件、61.8秒）と同じ3つの変異を再実行し、違反はなく変異も検出された。
+2026年12月22日、同じ変更について、残りの変異4件を`scripts/run_interleaving_mutants.py`で実行し、4件とも検出された。
+所要は`publication-ignores-state`が37.8秒、`discard-keeps-started`が7.1秒、`claim-local`が2.3秒、`stale-publisher`が1.9秒である。
+上の61.8秒の実行から、本書の対象のコードは変わっていない。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
