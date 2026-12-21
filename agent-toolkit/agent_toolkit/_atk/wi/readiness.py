@@ -8,9 +8,11 @@ from typing import Literal
 
 from agent_toolkit._atk.serve.entry_index import IndexedEntry
 from agent_toolkit._atk.wi import branches as _wi_branches
+from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi.constants import (
+    OBSERVATION_ONLY_RESUME_LINE,
     WI_ACTIVE_STATES,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
@@ -154,6 +156,12 @@ def _queue_entry(
         repair_kind = None
     schedule = data.get("queue_schedule")
     legacy_dependency = schedule.get("dependency") if isinstance(schedule, dict) else None
+    cooldown = data.get("cooldown_until")
+    if entry_type == WI_TYPE_AWI and data.get("state") == WI_STATE_INBOX and OBSERVATION_ONLY_RESUME_LINE in text:
+        wait = _observation_until(text)
+        saved = applicable_cooldown_until(entry_type, cooldown)
+        if wait and ("cooldown_until" not in data or (saved and saved < wait)):
+            cooldown = wait.isoformat()
     return QueueEntry(
         filename=path.name,
         text=text,
@@ -161,12 +169,27 @@ def _queue_entry(
         target_repo=entry_repo,
         uwi_answered=_is_uwi_answered(text) if entry_type == WI_TYPE_UWI else None,
         frontmatter_broken=frontmatter_broken,
-        cooldown_present="cooldown_until" in data,
-        cooldown_until=data.get("cooldown_until"),
+        cooldown_present="cooldown_until" in data or cooldown is not None,
+        cooldown_until=cooldown,
         legacy_dependency=legacy_dependency if isinstance(legacy_dependency, dict) else None,
         repair_target_filename=repair_target if isinstance(repair_target, str) else None,
         repair_kind=repair_kind,
     )
+
+
+def _observation_until(text: str) -> datetime.datetime | None:
+    """反映や再実装の追記で待ちを解けるよう、観測待ちをWIの冷却期限には書き込まない。  pyfltr: allow-comment"""
+    if not deferred_merge.observation_only(text):
+        return None
+    fields = dict(
+        line[2:].split(": ", 1)
+        for line in observation_record.latest_lines(text) or []
+        if line.startswith("- ") and ": " in line
+    )
+    earliest = fields.get("観測できる最も早い時刻")
+    if earliest == "不明" and not fields.get(observation_record.REFLECTION_FIELD):
+        earliest = fields.get("確認期限")
+    return applicable_cooldown_until(WI_TYPE_AWI, earliest)
 
 
 def _effective_dependencies(

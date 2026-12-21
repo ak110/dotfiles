@@ -258,8 +258,11 @@ def _remote_history(remote: pathlib.Path) -> str:
 
 
 def test_ended_conversation_is_released_with_trace_and_pushed(tmp_path: pathlib.Path) -> None:
+    from agent_toolkit._atk.wi.readiness import calculate_readiness
+
     remote, host_a, _ = _clones(tmp_path, _ended())
     result = lease.reconcile(host_a, now=_NOW, observer=_local_observer())
+    assert calculate_readiness(host_a, None, now=_NOW).actionable_count == 1
     assert result is not None and result.released == ((_NAME, "着手した会話のプロセスが終了した"),)
     data, body = _remote_state(remote)
     assert data["state"] == "inbox" and lease.KEY not in data
@@ -964,3 +967,27 @@ def test_the_acquired_place_survives_the_frontmatter() -> None:
     here = place.current()
     assert owner.place == here and here.user and here.system
     assert lease.Owner.parse(owner.to_frontmatter()) == owner
+
+
+@pytest.mark.parametrize(
+    ("extra", "waiting"),
+    [
+        ("", True),
+        ("- 観測先への反映: 反映済み", False),
+        ("\n## 反映後の観測の再開記録\n- 再開区分: 再実装へ戻す", False),
+    ],
+)
+def test_released_observation_waits_until_trigger(tmp_path: pathlib.Path, extra: str, waiting: bool) -> None:
+    from agent_toolkit._atk.wi.readiness import calculate_readiness
+
+    body = (
+        "\n# 要求\n\n## 反映後の観測の再開記録\n- 再開区分: 反映後の観測だけが残る\n"
+        "- 観測できる最も早い時刻: 不明\n- 確認期限: 2099-01-01T00:00:00+09:00\n" + extra + "\n"
+    )
+    _, host, _ = _clones(tmp_path, _ended(), body=body)
+    result = lease.reconcile(host, now=_NOW, observer=_local_observer())
+    assert result and result.released
+    ready = calculate_readiness(host, None, now=_NOW)
+    assert calculate_readiness(host, None, now=_NOW.replace(year=2099)).actionable_count == 1
+    assert (_NAME in ready.cooldown_pending) is waiting
+    assert ready.actionable_count == int(not waiting)
