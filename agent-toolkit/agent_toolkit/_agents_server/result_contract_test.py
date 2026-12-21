@@ -582,3 +582,37 @@ def test_invalid_freeform_fails_after_one_recovery(kind: state.LaunchKind, tmp_p
     assert not result_contract.hold_invalid_result(session, result)
     assert result["status"] == "failed" and result["agent_message"] == message
     assert result["error"]["resultContract"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_each_instruction_gets_one_retry(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("agent_toolkit._agents_server.manager_send.launch_requests.reject_stale_role_reply", AsyncMock())
+    session = _task_session(tmp_path)
+
+    async def reply(current: state.SessionState, prompt: str) -> dict[str, object]:
+        previous = current.previous_result()
+        state.begin_reply(current, preserve_waits=True)
+        return {"delivery": "reply_started", "previous_result": previous}
+
+    sender = AsyncMock(side_effect=reply)
+    backend = Mock(send_message=sender)
+    async with manager.AgentsServerManager() as owner:
+        monkeypatch.setattr(owner, "_backend", Mock(return_value=backend))
+        owner.sessions[session.session_id] = session
+
+        def finish(message: str) -> None:
+            cli_turn.finalize_turn(session, {"status": "completed", "agent_message": message, "error": None})
+
+        finish("不正")
+        await owner._advance_child_session_wait(session)
+        assert session.result_contract_recovery_consumed
+        finish("状態: completed\n結果: 完了")
+        assert session.result_available
+        await owner._deliver_message(session.session_id, "次の指示")
+        finish("不正")
+        await owner._advance_child_session_wait(session)
+        assert sender.await_count == 3
+        finish("再び不正")
+        assert session.status == "failed"
+        owner.sessions.pop(session.session_id)

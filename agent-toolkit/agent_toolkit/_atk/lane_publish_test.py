@@ -253,6 +253,24 @@ def _record_wi(site: _Site, number: int, state: str, branch: str, body: str) -> 
     return name
 
 
+@pytest.mark.parametrize(
+    "suffix", ["", "（反映内容1）", "（注）別名.md", "(注)", "（注）.md", "（注", "（注）（別）", "別名（注）"]
+)
+def test_publication_checks_only_a_single_trailing_annotation(site: _Site, suffix: str) -> None:
+    wi = _record_wi(site, 911, "adopted", "topic", "")
+    repo = site.flow.repo
+    git_repository.run_git(repo, "commit", "--allow-empty", "-m", f"test: 注記の照合\n\nWI: {wi}\nWI: {wi}{suffix}")
+    site.candidate = git_repository.git_output(repo, "rev-parse", "HEAD")
+    code, result, err = site.publish()
+    if suffix in ("", "（反映内容1）"):
+        assert code == 0 and result["pushed"], err
+        assert result["wis"].count({"name": wi, "settlement": "adopted"}) == 1
+        assert ("規範外" in err) == bool(suffix)
+    else:
+        assert code == 1 and result["stopped_at"] == "check" and not site.pushes, err
+        assert wi + suffix in err
+
+
 def _push(site: _Site, head: str, *branches: str) -> None:
     git_repository.run_git(site.flow.repo, "push", "--quiet", "origin", *(f"{head}:refs/heads/{name}" for name in branches))
 
@@ -352,3 +370,40 @@ def test_publication_keeps_a_branch_moved_after_the_check(site: _Site, monkeypat
     code, _, err = site.publish()
     assert code == 0 and _remaining(site) == {"ready"}, err
     assert "- ready: 判定不能（照合か削除の失敗" in err
+
+
+@pytest.mark.cpu_limit(4.0, reason="実Gitで引き渡し前後のWIと公開先の先端を照合する。")
+@pytest.mark.parametrize("case", ["ready", "running", "old", "unknown"])
+def test_released_handoff_requires_the_whole_observation_group(site: _Site, case: str) -> None:
+    head = site.candidate
+    branch = f"handoff/lane-03-{head}"
+    _push(site, head, branch)
+    notes = site.flow.notes
+    body = f"## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 実装commit: {head}\n\n先端: {head}\nCI: 成功"
+    paths = [notes / "2026" / "12" / _record_wi(site, n, "processing", branch, body) for n in (301, 302)]
+    git_repository.run_git(notes, "add", "2026/12")
+    git_repository.run_git(notes, "commit", "-m", "引き渡し")
+    for path in paths:
+        path.write_text(path.read_text(encoding="utf-8").replace(f"merge_branch: {branch}\n", ""), encoding="utf-8")
+    git_repository.run_git(notes, "commit", "-am", "観測へ移す")
+    if case == "running":
+        site.branch_ci[branch] = [("in_progress", None)]
+    elif case == "old":
+        paths[1].write_text(paths[1].read_text(encoding="utf-8").replace(head, site.base), encoding="utf-8")
+    elif case == "unknown":
+        paths[1].unlink()
+    code, _, err = site.publish()
+    assert code == 0 and (branch in _remaining(site)) == (case != "ready"), err
+    assert (branch in err) == (case != "ready")
+
+
+def test_unpublished_and_unrecorded_handoffs_stay_with_warnings(site: _Site) -> None:
+    head = _commit(site, site.candidate, site.base, "未公開")
+    unpublished = f"handoff/lane-03-{head}"
+    unrecorded = f"handoff/lane-04-{site.candidate}"
+    _push(site, head, unpublished)
+    _push(site, site.candidate, unrecorded)
+    code, _, err = site.publish()
+    assert code == 0 and _remaining(site) == {unpublished, unrecorded}, err
+    assert f"{unpublished}: 未統合（先端を公開していない）" in err
+    assert f"{unrecorded}: 判定不能（対応するWIがない" in err

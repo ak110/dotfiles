@@ -35,17 +35,16 @@ description: >
 
 #### 進行の観測
 
-`atk lane report`と`atk agents wait`等で計画の有無・統合準備・統合の完了を受け取り、停滞・`blocked`時は記録から継続・交代・差し戻しを決める。
+レーン担当は計画から統合（統合できない場所では`atk lane handoff`による引き渡し）まで返事を待たずに進むため、オーケストレーターは`plan_ready`と`integration_ready`に返事をしない。
+`atk agents wait`等で`integrated`・`blocked`と終了の返却（`統合完了`・`引き渡し完了`）を受け取り、停滞・`blocked`時は記録から継続・交代・差し戻しを決める。
+統合を待たせる理由がある時だけ、先にそのレーンへ伝える。
+統合の順番は、レーンどうしが`atk lane integrate`で1本ずつ通ることで決まり、統合先が先に進んだレーンは`--restart-review`で取り込み直す。
 
 レーン担当は詳細化から統合準備までを1つの会話で進めるのを既定とし、工程ごとに担当を分けない。
 分けると、資料とコードの読み直しと引き継ぎの費用が、小さいレーンでは減る読み直しの費用を上回るためである。
-Claude Codeのレーン担当で、会話の大きさを理由に後任へ渡すのは、次のどちらかに当たる時だけとする。
-レビューと検証はどちらの場合も減らさない。
-
-- `plan_ready`の受領時に、担当の会話（`atk agents list`の文脈量）が30万トークン以上で、残りが40応答以上と見込まれる。
-  オーケストレーターは`実装開始`を追送せず、前任の終了を確かめて`start(handoff_from=前任ID)`の依頼に`実装開始`を含める。
-- 担当が会話容量の通知を受け、残る作業に25応答を超えてかかる見込みである（実行レビューの指摘への応答と修正を含む）。
-  担当が`context_handoff`で返し、オーケストレーターが後任を起動する。
+Claude Codeのレーン担当で、会話の大きさを理由に後任へ渡すのは、担当が会話容量の通知を受け取り、残る作業に25応答を超えてかかる見込みの時だけとする（実行レビューの指摘への応答と修正を含む）。
+担当が`context_handoff`で返し、オーケストレーターが後任を起動する。
+レビューと検証は減らさない。
 
 #### 監査担当のDependabot判定
 
@@ -59,25 +58,19 @@ GitHubの単回選定前と常駐の監査通知時は`agent-toolkit:process-wi/
 - 却下確定・反映待ち・要修正だけ`atk review-audit mark --repo <owner/repo> --revision <確認SHA> dependabot:<番号>`で記録する。
   却下失敗と未判定は再取得へ残す。
 
-#### 統合の許可（オーケストレーター）
-
-`integration_ready`を受け取ったら、統合できない場所では許可を送らず、`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」で`atk lane handoff`する。
-統合できる場所ではレビュー収束と`atk lane integrate --check-only`通過、他レーンの順と公開待ちとの競合を確認し、待つほど競合が増す変更から`統合許可`を送る。
-`atk wi adopt`は統合するレーン担当かその手順に委ねる。
-
 #### 公開の時機と単位（オーケストレーターの判断基準）
 
 単回実行は選定分のレーン完了後に公開する。
 常駐は統合のたびに`publication`で統合先（dotfilesでは`origin/develop`）へpushし、便を待たない。
 定時便はプロジェクトの公開規範で自動起動の対象を確認する。
-dotfilesでは`docs/development/design-release-branches.md`「定時便の開始と記録」に従う。
+dotfilesでは`docs/development/design-release.md`「定時便の開始と記録」に従う。
 自動起動の対象なら担当を重ねず、記録から未処理の原因を確認する。
 それ以外のリリースは締切の伝言ごとに未反映分とCI成功を確かめ、プロジェクトの公開規範で決める。
 進行を妨げる不具合の修正が未リリースなら緊急便を判定する。
 
 公開前に`atk run-script check-lane-publication`で未処置WI・未統合差分がないことを確かめる（統合先と同じbranchへ送る時は`--destination`系を付けず`--base`だけを渡す）。
 担当を移す時は元の場所で公開を終える。
-単回でも全件処置・最終化済みで未統合差分がなく、集約などで使い終えたレーンの統合報告と検証結果をレーン外へ引き継ぐ。
+単回でも全件処置・最終化済みで未統合差分がなく、使い終えたレーンの統合報告と検証結果をレーン外へ引き継ぐ。
 `publication`の`回収するレーン`（直接公開は`publish-candidate`の`--lane-record`）に渡して送信後に回収し、残りは理由解消と公開検収の後に`atk lane delete --record <所有登録>`で回収する。
 
 ### レーン担当の工程
@@ -88,7 +81,7 @@ dotfilesでは`docs/development/design-release-branches.md`「定時便の開始
    ユーザー原文のAWIは`agent-toolkit:intake-request`で関連機能と選択肢も調べて詳細化案を作る。
    保存前に`wi-draft-review`の独立検収を通し、`atk wi edit --detail`で保存する。
    計画は複数AWIか設計整理が必要なときに`agent-toolkit:write-plan`で作る。
-2. **計画の報告**: `所有登録`があるレーンでは`plan_ready`を報告し、オーケストレーターから`実装開始`（または`実装なし`）を受けてから次へ進む。
+2. **計画の報告**: `所有登録`があるレーンでは`plan_ready`を報告し、返事を待たずに実装へ進む（実装のない計画は最終化へ進む）。
 
 #### 3. 実装
 
@@ -99,10 +92,12 @@ dotfilesでは`docs/development/design-release-branches.md`「定時便の開始
 
 #### レーンの統合
 
-統合できない場所では`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」の手順1で`integration_ready`を報告して終える。
+統合できない場所では`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」の手順1・2で`integration_ready`を報告し、自分で`atk lane handoff`を実行して`引き渡し完了`で終える。
 次の統合手順は行わない。
-実行レビュー収束後に`atk lane integrate --check-only`を通し、`integration_ready`を報告して`統合許可`を受ける。
-その後`atk lane integrate --reviewed-head <承認HEAD>`（または`lane-integration`委譲）で統合し、対象AWIの状態を確定させる。
+実行レビュー収束後に`atk lane integrate --check-only`を通して`integration_ready`を報告する。
+返事を待たずに`atk lane integrate --reviewed-head <実行レビュー済みHEAD>`で統合し、対象AWIの状態を確定させる（入力は`agent-toolkit:process-wi/references/integration.md`「統合の入力と実行」）。
+単回の`process-wi`で複数のレーンを動かす時も同じ手順とする。
+ユーザーの要求を外す時、完成条件を変える時、自分で決められない時は`blocked`で報告して返事を待つ。
 
 ### 公開担当の手順
 
@@ -119,6 +114,7 @@ dotfilesでは`docs/development/design-release-branches.md`「定時便の開始
 公開先のCIが失敗したら、対象リポジトリの復旧手順を確かめる。
 他の作業への影響と復旧時間を比べ、安全に切り離せる原因の変更を取り消す場合も修正と同様に検証し、直してから再投入する。
 公開または待機中にCI失敗が見つかった場合は、失敗ログの原本から原因を特定し、フレークでない不具合は修正commitと再検証・独立コンテキストレビューを経て再度CIを通す。
+CI修正担当が`pyfltr run`を直接起動する時は`--slot-priority`を付ける（pyfltrは優先の環境変数を読まないため）。
 
 #### 反映後の観測と効果記録
 
@@ -138,6 +134,8 @@ dotfilesでは`docs/development/design-release-branches.md`「定時便の開始
 
 反映を確かめたら`- 観測先への反映: {"公開HEAD":"<実装を含む公開済み完全OID>","反映確認時刻":"<時差付きISO 8601>","結果":"<原本の所在と観測版>"}`を1行、待ちがなければ`- 観測待機: なし`も書く。
 公開検収までは`processing`を保ち、自然発生待ちは最終化後に`pick-wi-check`（選定原本なしなら`atk lane delete --lane <割当識別子>`）の`--handoff-observation <WI>`で引き渡す。
+観測だけを残して担当が終了し、`inbox`へ戻ったAWIは、観測できる最も早い時刻まで選定しない。
+時刻が不明なら反映の記録か確認期限を待つ。
 達成時は実装commitを関連付けて採用する。
 未観測なら到達できる環境と起動元を調べ、自力で整えられる前提は自分で整える。
 追加認可だけが必要なら認可を得て自分で操作・観測し、ユーザーにしかできない操作だけを依頼する。

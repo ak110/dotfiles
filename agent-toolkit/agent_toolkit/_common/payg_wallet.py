@@ -289,6 +289,11 @@ class Ledger:
     def register(self, topology: Topology, *, approved: bool | None) -> bool:
         if approved is not True or topology.generation != 1 or topology.representative != self._host:
             return False
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is not None and db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_authority'").fetchone():
+                current = _authority(db, topology)
+                if current is not None:
+                    return current.topology == topology and current.successor is None
         with self._write() as db:
             current = _authority(db, topology)
             if current is not None:

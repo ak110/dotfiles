@@ -59,10 +59,10 @@ def test_readiness_from_index_and_files(tmp_path: Path, legacy: bool) -> None:
         assert not warnings
         queue = snapshot.scan_queue(notes, 1797705997, rows)
         assert queue is not None
-        return entry["ready"], entry["blocked_reason"], queue["ready"], operations.process_loop_queue()
+        return entry["ready"], entry["blocked_reason"], queue["unassigned"], operations.process_loop_queue()
 
     observed = consumers()
-    assert observed[:3] == (True, None, 1)
+    assert observed[:2] == (True, None)
     before = readiness.calculate_readiness(notes, None)
     assert before.ready == (active.name,)
     ledger = _archive(notes, closed, metadata)
@@ -75,7 +75,7 @@ def test_readiness_from_index_and_files(tmp_path: Path, legacy: bool) -> None:
     with pytest.raises(ActionableError, match="退避台帳"):
         readiness.calculate_readiness(notes, None)
     ledger.unlink()
-    assert consumers()[:3:2] == (False, 0)
+    assert consumers()[0] is False
     assert readiness.calculate_readiness(notes, None).missing_dependencies == (active.name,)
 
 

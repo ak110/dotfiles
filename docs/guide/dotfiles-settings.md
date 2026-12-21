@@ -1,11 +1,11 @@
 # dotfilesの任意設定
 
-dotfiles環境の任意設定（GitHubトークン、Antigravity CLI、OpenCode委譲先、個人用dotfilesプラグイン）をまとめる。
+dotfiles環境の任意設定（GitHubトークン、Antigravity CLI、OpenCode委譲先、ホスト単位の切り替え、個人用dotfilesプラグイン）をまとめる。
 `atk config`と共通の設定は`atk serve`の「設定」画面からも確認・変更できる。
 
 ## GitHubトークンの設定（任意）
 
-mise経由で導入される一部ツール（`jq`・`actionlint`・`pinact`など）はGitHub APIへアクセスする（[miseの導入と再評価](../development/operations-mise.md#github-apiへの接続)）。
+mise経由で導入される一部ツール（`jq`・`actionlint`・`pinact`など）は、aquaがGitHub artifact attestationsを検証するためにGitHub API（`api.github.com`）へアクセスする。
 未認証（1時間60リクエストのIP制限）では`update-dotfiles`実行時に`API rate limit exceeded`で失敗することがある。
 個人アクセストークンを発行してユーザー環境変数`GITHUB_TOKEN`へ設定すると回避できる。
 
@@ -81,7 +81,12 @@ OpenCodeのモデルを使わせるときは、委譲の依頼で`opencode:<prov
 
 `update-dotfiles`の後処理が、agent-toolkit・agent-basicsのスキルと入口起動案内を導入する（配置先は`OPENCODE_CONFIG_DIR`＞`$XDG_CONFIG_HOME/opencode/`＞`~/.config/opencode/`）。
 既存の接続設定・権限・規範は保持し、MCPサーバーとClaude Code用hookは登録しない。
-反映は`update-dotfiles`後の新しいOpenCodeセッションで確認する（構成は[OpenCodeの対話ホストへの導入](../development/architecture-distribution.md#opencodeの対話ホストへの導入)、検出仕様は[OpenCodeのskills仕様](https://opencode.ai/docs/skills/)）。
+反映は`update-dotfiles`後の新しいOpenCodeセッションで確認する（導入範囲の理由は[OpenCodeの対話ホストへの導入](../development/architecture-distribution.md#opencodeの対話ホストへの導入)、検出仕様は[OpenCodeのskills仕様](https://opencode.ai/docs/skills/)）。
+
+## ホスト単位の切り替え
+
+- SSH対話ログイン時の`tmux`への自動アタッチは、`autotmux on`・`autotmux off`・`autotmux status`でホストごとに切り替える（`~/.config/dotfiles/tmux-auto-attach`の有無で決まる）。
+- Windowsでは`optimize-power-settings`で、高速スタートアップとUSB selective suspendをまとめて無効にできる（管理者権限が必要で、未昇格ならUACの確認が出る）。
 
 ## dotfilesプラグイン
 
@@ -102,4 +107,4 @@ plugins/
 
 - 上書きと制約: 本体と配布先が重なるファイルはプラグイン側で上書きして警告し、プラグイン同士は名前順で後のものが優先する（本体の`.chezmoidata.toml`は参照不可）
 - Git更新と失敗時: `.git`を持つプラグインも`update-dotfiles`が上流を取り込む（取り込むcommitと未commit変更が両方あるときは作業ツリーを変えず失敗報告するため、commit・push後に再実行する）。
-  apply失敗時はそのプラグインの`post_apply.py`を実行せず、他プラグインの処理は継続する（順序は[dotfilesプラグインの適用と更新](../development/operations-update.md#dotfilesプラグインの適用と更新)）
+  apply失敗時はそのプラグインの`post_apply.py`を実行せず、他プラグインの処理は継続する（失敗時の回復は[dotfilesプラグインの適用と更新](../development/operations-update.md#dotfilesプラグインの適用と更新)）

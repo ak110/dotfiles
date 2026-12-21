@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import claude_stream, resume_waits, state
+from agent_toolkit._agents_server import claude_stream, launch_admission, resume_waits, state
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
@@ -102,7 +102,7 @@ def test_credit_shortage_respects_subscription_guard(
         }
     )
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
-    monkeypatch.setattr(managed_interrupt, "under_supervisor", lambda _caller: process_loop)
+    monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda _caller, **_kwargs: process_loop)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:sonnet/high" + (",codex:gpt-6-sol/high" if other else ""))
     # 週の半分の経過では、使用率が50%を超えると次回リセットより前に尽きる見込みになる。  # pyfltr: allow-comment
@@ -116,7 +116,7 @@ def test_credit_shortage_respects_subscription_guard(
     with manager_start.CLAUDE_QUOTA_OVERRIDE.set(override):
         session.claude_quota_new_work = manager_start.quota_new_work("caller-session")
         # 残高のあるクレジットが先頭なら、起動は止めない。  pyfltr: allow-comment
-        manager_start.check_claude_quota("execute", new_work=session.claude_quota_new_work)
+        launch_admission.check_claude_quota("execute", new_work=session.claude_quota_new_work)
     assert resume_waits.begin_usage_limit_wait(session, result) is (expected is not None)
     assert session.claude_connection == (expected or "credits")
     assert session.claude_api_resume_pending is (expected is not None)
@@ -166,7 +166,7 @@ def test_credit_shortage_reports_preferred_alternative(tmp_path, monkeypatch):
     choices = claude_connection.Candidates(tuple(claude_connection.Connection(k) for k in ("credits", "subscription", "payg")))
     monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: choices)
     monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _: True)
-    monkeypatch.setattr(configured_model, "claude_quota_block", lambda **_: "週次保護")
+    monkeypatch.setattr(launch_admission, "claude_subscription_block", lambda *_a, **_kw: "週次保護")
     session = _session(tmp_path, "credits", "five_hour")
     session.usage_limit = None
     result = {"status": "failed", "error": {"message": samples.CREDIT_SHORTAGE_MESSAGE}}

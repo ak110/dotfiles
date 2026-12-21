@@ -152,12 +152,16 @@ class RecordScan:
 
 
 def scan_record(path: pathlib.Path, engine: str, *, delegations: bool = True) -> RecordScan:
-    """記録を1回だけ開き、一覧が記録1件ごとに求める値を1つの走査で求める。
+    """記録を1回だけ開き、一覧が記録1件ごとに求める値を1つの走査で求める。  pyfltr: allow-comment
 
     全件で保持する選別メタ情報だけを返し、表示本文は選択後に`first_user_message`で取得する。
     行は要約と子セッションIDのどちらかが結果を変え得る場合だけJSONとして解析する。
     文字コードは要約側が不正なバイトを置換して読み、子セッションIDの側はUTF-8として復号できる行だけを使う。
     記録を読み取れない場合は、要約の発話の有無を`None`、子セッションIDを空集合とする。
+
+    記録単位の値を加える時は、記録を別に開く関数を足さずこの走査へ加える。値ごとに開くと、起動直後や単発の`list`の
+    初回走査で全記録の読み込みが値の数だけ増える。2026-10-07に走査対象約3,600件・約6GBのホストで、リモートヘルパーの
+    単発`list`は1回読みへ改める前の148.8〜173.2秒から31.8〜66.5秒になった（負荷平均15〜28の条件で交互に2回ずつ計測）。
     """
     summary = _SummaryScan(engine)
     collector = session_delegations.DelegationCollector(engine) if delegations else None

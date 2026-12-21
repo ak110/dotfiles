@@ -7,6 +7,8 @@ set -euo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "${SELF}")/.." && pwd)"
 UV="$HOME/.local/bin/uv"
+# uv 0.14以降は、呼び出し元から継承したUV_FROZEN・UV_LOCKEDでlockfileのない単独スクリプトの起動を拒否する。
+unset UV_FROZEN UV_LOCKED
 python_path=''
 help_requested=0
 for argument in "$@"; do

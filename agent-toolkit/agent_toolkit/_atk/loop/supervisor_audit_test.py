@@ -8,10 +8,11 @@ from __future__ import annotations
 import datetime
 import pathlib
 import re
+import typing
 
 import pytest
 
-from agent_toolkit._atk import payg_launch
+from agent_toolkit._atk import launch_admission_port, payg_launch
 from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
@@ -413,12 +414,22 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
     assert _audits(ops) == ["audit:0"]
 
 
-@pytest.mark.parametrize("reset,payg,expected", [(None, False, False), (NOW + 60, False, True), (NOW + 60, True, False)])
-def test_execution_exhaustion_requires_evidence_for_every_candidate(monkeypatch, reset, payg, expected):
-    candidates = [("claude", "opus", "medium"), ("codex", "gpt", "medium")]
-    monkeypatch.setattr(supervisor_audit.config, "parse_unresolved_model_candidates", lambda *a, **kw: candidates)
-    monkeypatch.setattr(supervisor_audit.config_resolution, "connection_order", lambda *_: ("subscription",))
-    monkeypatch.setattr(supervisor_audit.unavailable_candidates, "load_unavailable_candidates", lambda *a, **kw: {})
-    monkeypatch.setattr(supervisor_audit.supervisor_limits, "observed_reset", lambda e, _: NOW + 60 if e == "codex" else reset)
-    monkeypatch.setattr(payg_launch, "available", lambda *_: payg)
+@pytest.mark.parametrize("claude_blocked,payg,expected", [(False, False, False), (True, False, True), (True, True, False)])
+def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_blocked, payg, expected):
+    """起動の順と可否は`launch_admission.evaluate`をそのまま使う。従量課金の巡もその結果に含む。  pyfltr: allow-comment"""
+    # 判定の層（`_agents_server`）は前の層の試験からimportできないため、登録された判定から型を取る。  pyfltr: allow-comment
+    launch_admission: typing.Any = launch_admission_port.admissions()
+    backends = launch_admission.backends
+
+    def evaluate(_model_type, **_kwargs):
+        blocked = backends.StartCandidateUnavailable("利用上限")
+        rows = [
+            launch_admission.Admission(("claude", "opus", "medium"), blocked if claude_blocked else None),
+            launch_admission.Admission(("codex", "gpt", "medium"), blocked),
+        ]
+        if payg:
+            rows.insert(0, launch_admission.Admission(("claude", "opus", "medium"), None, payment="only"))
+        return rows
+
+    monkeypatch.setattr(launch_admission, "evaluate", evaluate)
     assert supervisor_audit._execution_exhausted(NOW) is expected  # noqa: SLF001

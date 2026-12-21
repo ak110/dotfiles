@@ -1,7 +1,7 @@
 """ローカル導入用marketplaceの配布物を公開ごとの不変ディレクトリへ置き、旧版を回収する。
 
 公開OIDのGitオブジェクトから配布物の原本を取り出すスナップショットと、追跡先との関係の判定も持つ。
-設計は`docs/development/design-hosts-plugin-lifecycle.md`「ローカル導入用marketplaceの公開」にある。pyfltr: allow-comment
+設計は`docs/development/design-hosts.md`「ローカル導入用marketplaceの公開」にある。pyfltr: allow-comment
 """
 
 import contextlib

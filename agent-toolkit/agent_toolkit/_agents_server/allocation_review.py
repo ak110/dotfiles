@@ -12,7 +12,7 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import plugin_root, service_transport, turn_state
+from agent_toolkit._agents_server import plugin_root, retained_results, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
 lazy from agent_toolkit._atk import config_resolution, usage_control
@@ -52,9 +52,15 @@ def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None]
 
 def _begin(process: str) -> bool:
     store = usage_control.local_store()
-    snapshot = store.snapshot()
     if not usage_control.review_due():
         return False
+    review = store.automatic_review()
+    now = store.now()
+    if review.failures > 0 and not review.stopped_on and (review.retry_after is None or now >= review.retry_after):
+        usage_control.refresh_review_inputs()
+        if not usage_control.review_due():
+            return False
+    snapshot = store.snapshot()
     return store.begin_review(usage_control.review_inputs(snapshot), process, service_transport.process_alive, snapshot)
 
 
@@ -153,6 +159,8 @@ async def _review(process: str, dispatch: Dispatch) -> None:
             reviewed = await asyncio.to_thread(_revision)
             if reviewed > before:
                 await result.discard(dispatch)
+            elif result.detail:
+                reason = f"{reason}: {result.detail}"
             choice = await asyncio.to_thread(_reset_choice)
             if reviewed > before and choice is not None and not _same_choice(choice, await asyncio.to_thread(_checked)):
                 await _check(dispatch, choice, reviewed)
@@ -190,6 +198,7 @@ class _Result:
     reason: str
     owner: runtime_environment.CallerContext | None = None
     session_id: str | None = None
+    detail: str | None = None
 
     async def discard(self, dispatch: Dispatch) -> None:
         if self.reason != _COMPLETED or self.owner is None or not self.session_id:
@@ -201,6 +210,34 @@ class _Result:
                 _LOG.warning("判断を保存した担当の破棄が拒否されました: %s", self.session_id)
         except Exception as error:  # noqa: BLE001 -- 破棄に失敗しても判断は有効で、保持期限に回収される
             _LOG.warning("担当を破棄できません: %s (%s)", self.session_id, type(error).__name__)
+
+
+def _extract_failure_detail(text: str) -> str | None:
+    prefixes = ("続行できない区分:", "続行できない理由:", "結果:", "根拠:")
+    picked = [
+        " ".join(line.split()) for line in text.splitlines() if any(line.strip().startswith(prefix) for prefix in prefixes)
+    ]
+    summary = " / ".join(picked) if picked else " ".join(text.split())
+    return summary[:_REJECTION_LIMIT] or None
+
+
+def _completion_detail(owner_root_id: str, session_id: str | None, details: Mapping[str, Any]) -> str | None:
+    for key in ("result", "agent_message"):
+        if isinstance(raw := details.get(key), str) and raw.strip():
+            return _extract_failure_detail(raw)
+    if isinstance(err := details.get("error"), str) and err.strip():
+        return _extract_failure_detail(err)
+    if isinstance(err, Mapping) and err:
+        return json.dumps(dict(err), ensure_ascii=False)[:_REJECTION_LIMIT]
+    if not session_id or not retained_results.valid_session_id(session_id):
+        return None
+    try:
+        queued, _ = retained_results.peek_result(owner_root_id, session_id, "root.json")
+    except OSError, ValueError:
+        return None
+    if queued is not None and isinstance(msg := queued.payload.get("agent_message"), str) and msg.strip():
+        return _extract_failure_detail(msg)
+    return None
 
 
 async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
@@ -218,7 +255,8 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
         delegated_session.HANDOFF_PATH_ENV,
     ):
         environment.pop(key, None)
-    environment["CODEX_THREAD_ID"] = str(uuid.uuid4())
+    owner_root_id = str(uuid.uuid4())
+    environment["CODEX_THREAD_ID"] = owner_root_id
     document = plugin_root.SERVER_PLUGIN_ROOT / f"skills/delegate/roles/{role}.subagent.md"
     request = CallToolRequestParams(
         name="start",
@@ -236,7 +274,9 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
                 return _Result(f"見直しの{request.name}要求が拒否された{_rejection(result)}")
             details = result.structured_content or {}
             if details.get("status") in turn_state.TERMINAL_STATUSES:
-                return _Result(f"判断を保存せずに終了（{details['status']}）", owner, details.get("session_id"))
+                session_id = details.get("session_id")
+                detail = await asyncio.to_thread(_completion_detail, owner_root_id, session_id, details)
+                return _Result(f"判断を保存せずに終了（{details['status']}）", owner, session_id, detail)
             request = CallToolRequestParams(name="show", arguments={"session_id": details["session_id"]})
             await asyncio.sleep(5)
 

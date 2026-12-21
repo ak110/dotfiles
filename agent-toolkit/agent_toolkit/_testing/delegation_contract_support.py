@@ -249,7 +249,7 @@ _READ_TABLE_SUBAGENT_PATTERN = re.compile(_ROLE_DIRECTORY_PATTERN + r"/([A-Za-z0
 def _read_table_subagents(recipient: pathlib.Path, launched: set[str] | None = None) -> list[str]:
     """`<役割名>.subagent.md`の読込表と読む時機の箇条が読ませる他の`<役割名>.subagent.md`のファイル名を返す。
 
-    起動された委譲先が工程の途中で読む文書（統合の指示で読む`lane-integration.subagent.md`など）は、
+    起動された委譲先が工程の途中で読む文書は、
     `start`で起動されないため起動対象に挙げない。その指示を送る委譲元は、起動した委譲先の委譲元である。
     """
     content = recipient.read_text(encoding="utf-8")

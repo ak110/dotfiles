@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/ak110/dotfiles/master/install-claud
 
 ## 旧い常時規範の回収
 
-以前のagent-toolkitがホームへ配置していた常時規範が残ると、廃止スキルの起動指示が読まれ続けるため回収する（現行配置は[規範の配送の設計](../development/design-hosts-rules-delivery.md)）。
+以前のagent-toolkitがホームへ配置していた常時規範が残ると、廃止スキルの起動指示が読まれ続けるため回収する（現行配置は[規範の配送の設計](../development/design-hosts.md#ルールの配置と配送)）。
 
 - dotfilesユーザー: `update-dotfiles`の後処理が`~/.claude/rules/agent-toolkit/`と`~/.codex/agent-toolkit/rules/`を自動削除する。
   Codex向け`AGENTS.md`・Antigravityプラグイン・OpenCodeの`agent-toolkit.md`も同じ実行で置き換わる

@@ -10,53 +10,10 @@ Claude Code公式資料（Claude Code 2.1.286の時点）の「For MCP server au
 「MCP output limits and warnings」は1万トークンの警告と2万5千トークンの上限を記し、上限を変える`MAX_MCP_OUTPUT_TOKENS`と`_meta["anthropic/maxResultSizeChars"]`を示す。
 MCP 2025-11-25のSchema Referenceは`InitializeResult.instructions`をsystem promptへ加えてもよいヒントとし、`ToolAnnotations`の全項目をヒントとする。
 再検証は各資料の該当節を取得し、切り詰めの文字数、出力上限、instructionsの扱いを比べる。
-値が変わった場合は同書の「ホスト固有の条件」と、後述の説明長のテストを改める。
+値が変わった場合は`agent-basics/skills/design-standards/references/runtime-services.md`「設計の推奨とホスト固有の条件」と、`_agents_server/tool_descriptions_test.py`の説明長のテストを改める。
 
-既存の2サーバーへ同書の観点を適用した。
-判定は「適用済み」「任意の改善候補」「仕様上の是正」に分ける。
-任意の推奨との相違だけでは不良と判定しない。
-
-agents_server（`agent-toolkit/agent_toolkit/agents_server_mcp.py`、MCP Python SDK 1.30.0）の公開ツールは`start`、`send_message`、`kill`、`stop`、`list`、`show`の6件である。
-`FastMCP.list_tools()`の取得結果と、各ツールの直接の応答生成（`_public_start_response`、`AgentsServerManager`の各公開メソッド、`_actionable_tool`）を読んだ。
-
-- 適用済み: 起動操作は`start`の`mode`へ統合し、modeを列挙型でスキーマへ示し、modeごとの必須・禁止の入力を説明と`_validate_start_inputs`の双方に置く。
-  応答は`session_id`と次の操作を返し、`list`は除いた件数を`omitted`へ、`show`は`verbose`で詳細を選ぶ。
-  例外は`_actionable_tool`が`next_action`付きの`ToolError`へ変え、SDKがツール実行エラーとして返す。
-  全ツールが構造化応答を返し、`outputSchema`は任意の項目を許すobjectである。
-  stdio transportのログは標準エラーとファイルへ出力する
-- 是正済み（同書の「単体での利用」とホスト固有の条件による）: 適用前の`start`の説明は2,932文字で、Claude Codeの設定を変えない状態では後半の結果受領・起動前の準備・応答の説明が切り詰められていた。
-  結果受領を先頭へ移し、modeの選び方を`mode`の引数説明へ移して1,962文字とした。
-  `send_message`・`kill`・`stop`・`show`の`session_id`、`send_message`の`prompt`、`list`の`include_terminated`、`show`の`verbose`は引数説明を持たなかったため説明を加えた。
-  `_agents_server/tool_descriptions_test.py::test_tool_descriptions_fit_claude_code_truncation_and_describe_every_argument`が説明長と全引数の説明を確かめる。
-  instructionsは690文字である
-- 任意の改善候補: `outputSchema`は応答の項目を列挙していない。
-  応答は`mode`や状態で項目が変わり、列挙の保守負担が大きいため、2026年10月29日の見直しでも列挙しない
-- 適用済み（2026年10月29日）: 全ツールへ日本語の`title`と注釈を付けた。
-  `list`と`show`は`readOnlyHint`、`start`と`send_message`は`destructiveHint: false`、`kill`と`stop`は`destructiveHint: true`である。
-  `list`が内部で行う保持期限到来sessionの失効は、保持期限のタイマーが同じ時刻に行う失効を先に反映するだけで、呼び出しの有無と回数で観測できる状態が変わらないため、`readOnlyHint`を付けた。
-  `_agents_server/tool_descriptions_test.py::test_tool_list_publishes_title_and_side_effect_annotations`が`tools/list`の応答の値を確かめる
-- 仕様上の是正: 該当なし
-
-pyfltrの公開ツールは`build_server`が登録する11件である。
-対象は`/home/aki/pyfltr/pyfltr/cli/mcp_server.py`で、対応する変更は2026年10月1日「fix: 置換失敗時の復旧とMCPの応答性を改善し、公開前の動作確認を追加する」、`c5aa7e2`である。
-観測環境のMCP Python SDKは2.2.0だった。
-読み取り専用で`list_tools()`の結果と各ツールの直接の応答生成を読んだ。
-
-- 適用済み: 全ツールの`inputSchema`はobjectで、構造化結果は戻り値の型で検証してから返す。
-  想定内の誤りは`ToolError`からツール実行エラーとして返り、`show_run`などは有効な値を得るツールを案内する。
-  `grep`は件数上限、要約の選択、省略件数と`guidance`を返す。
-  MCPのstdoutへは書かず、ログを標準エラーへ向ける
-- 任意の改善候補: 公開される説明は`description=`の文字列だけで、引数の意味、組み合わせ条件、省略時の動作はクライアントへ届かないdocstringにある。
-  例として`grep`の`max_count`の0の意味、`replace`の`within`と文脈行数の組み合わせ、`config`の`action`ごとの必須引数がある。
-  全ツールの引数に説明がない。
-  `run`の`mode`、`replace_history`と`config`の`action`は文字列型で列挙値がスキーマにない。
-  `show_run_output`は出力ログの全文、`show_run_diagnostics`は指定コマンドの診断の全件を返し、範囲・件数の指定と省略の通知を持たない。
-  annotationsは全ツールで未設定で、書き込みを伴う`replace_undo`と`config`の説明は書き換えを明示しない。
-  説明の言語が日本語と英語で混在する。
-  instructionsは未設定である
-- 仕様上の是正: 確定した該当なし。
-  未確定として、workerプロセスからの結果JSONの読み取りに例外処理がなく、外部ツールがファイル記述子1へ直接書いた場合は汎用のエラー本文になる可能性がある（プロトコル違反ではない）。
-  子プロセスの標準出力が常に取り込まれるかは確認していない
+同書の観点をagents_server（MCP Python SDK 1.30.0）へ適用した判定は「適用済み」「任意の改善候補」「仕様上の是正」に分け、任意の推奨との相違だけでは不良と判定しなかった。
+適用前の`start`の説明は2,932文字で、設定を変えない状態では後半が切り詰められていたため是正した。
 
 ## agent-basics/skills/design-standards/references/runtime-services.md：設計の推奨とホスト固有の条件：2026年10月13日
 
@@ -69,23 +26,13 @@ v2.1.296: Changed the default limit on MCP tool descriptions sent up front and o
 ```
 
 取得元は[v2.1.295](https://github.com/anthropics/claude-code/releases/tag/v2.1.295)と[v2.1.296](https://github.com/anthropics/claude-code/releases/tag/v2.1.296)である。
-前掲の2026年10月2日の記録にある2,048文字は、Claude Code 2.1.286の時点の公式資料の観測であり、本記録はその値を置き換えずに後のバージョンの仕様を記録する。
 2026年10月11日の時点の公式MCPガイドには2,048文字の記述が残っていたため、バージョンを特定したリリースノートを根拠とする。
 上限を変える`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`は2026年10月2日の公式資料の記述であり、後のバージョンでの名称は再確認していない。
 引数の説明への適用は両リリースノートとも記していない。
-
-agents_serverは全説明とinstructionsを初期送信の4,096文字以内に保つ。
-検索後の16,384文字も同時に満たすため、検索の有無で説明を変えない。
-説明長とinstructions長は`_agents_server/tool_descriptions_test.py::test_tool_descriptions_fit_claude_code_truncation_and_describe_every_argument`が確かめる。
-委譲元が読む軽量modeの選択の目安は、`tool_descriptions.py`の`MODE_DESCRIPTION`（`start`の`mode`の引数説明）が示す。
-委譲先へ届く能力説明は、`launch_prompts.py`が`explore`の起動本文へ加える`EXPLORE_CAPABILITIES`である。
-`start`の説明へこの定数を連結する構成は`1a80b6b65`で除いた。
-登録済み`start`の説明と`mode`引数への到達、軽量modeの選択基準、起動プロンプトへの能力説明の有無を確かめていた3件のテストは、定数の写しを含むテストの整理として2026年11月12日の`7d138ed8d`で除いた。
-現行のテストが確かめるのは長さだけである。
-配送内容の再検証は、公開schemaの`start`の説明と`mode`引数を取得し、組立箇所（`tool_descriptions.py`と起動プロンプトの組立）と照合して行う。
+初期送信の4,096文字と検索後の16,384文字を同時に満たすため、agents_serverは検索の有無で説明を変えない。
 
 再検証は同じコマンドで後続のバージョンのリリースノートからMCPの説明とinstructionsの上限の変更項目を探し、公式MCPガイドの「For MCP server authors」と比べる。
-値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions.py`の`START_DESCRIPTION`直前のコメントと前記のテストを改める。
+値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions.py`の`START_DESCRIPTION`直前のコメントと説明長のテストを改める。
 
 ## agent-basics/skills/design-standards/references/mcp-server-design.md：MCPサーバーの設計指針の仕様資料：2026年10月29日
 

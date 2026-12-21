@@ -8,11 +8,12 @@ import os
 import pathlib
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable
 from typing import Literal
 
 from agent_toolkit._atk.loop import children
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import loop_cgroup, process_tree
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._git import remote as git_remote
 
@@ -62,6 +63,23 @@ VersionProbe = Callable[[pathlib.Path, str, str], _VersionResult]
 
 
 def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+    if argv[1:2] == ["--published-head"] and loop_cgroup.in_service(os.getpid()):
+        # Gitの退避と復元の間に止めると、次回の更新だけでは元に戻らない。  # pyfltr: allow-comment
+        # 親が終了しても出力先が閉じないよう、パイプの代わりに一時ファイルを渡す。  # pyfltr: allow-comment
+        with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+            result = process_tree.run_with_timeout(
+                [*loop_cgroup.SCOPE, *argv],
+                cwd=cwd,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=errors,
+            )
+            output.seek(0)
+            errors.seek(0)
+            return subprocess.CompletedProcess(
+                argv, result.returncode, output.read().decode(errors="replace"), errors.read().decode(errors="replace")
+            )
     return process_tree.run_with_timeout(
         argv,
         cwd=cwd,

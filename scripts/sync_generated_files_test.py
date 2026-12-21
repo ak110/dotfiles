@@ -554,29 +554,6 @@ def test_input_contract_rejects_worker_procedure_in_caller_input(tmp_path: Path)
     assert "自分でも" not in task_documents.input_contract_body(source)
 
 
-@pytest.mark.parametrize("matching", [True, False])
-def test_input_contract_of_continuation_role_points_to_continuation(tmp_path: Path, matching: bool) -> None:
-    roles = task_documents.role_document_directory(tmp_path)
-    roles.mkdir(parents=True)
-    (roles / "owner.subagent.md").write_text(
-        "---\nmode: delegate\nmodel_type: execute\nrequired_inputs: [担当]\nwrites_worktree: true\n"
-        "continuations:\n- instruction: 後段開始\n  required: [区分]\n  optional: [証拠]\n---\n# 継続元\n",
-        encoding="utf-8",
-    )
-    (roles / "owner.parent.md").write_text("# 継続元の起動\n", encoding="utf-8")
-    optional = "[証拠]" if matching else "[]"
-    target = roles / "later.subagent.md"
-    target.write_text(
-        f"---\nmode: delegate\nmodel_type: execute\nrequired_inputs: [区分]\noptional_inputs: {optional}\n"
-        "writes_worktree: true\n---\n# 後段\n",
-        encoding="utf-8",
-    )
-    body = task_documents.input_contract_body(target)
-    assert ("instruction: 後段開始" in body) is matching
-    assert ("owner.parent.md" in body) is matching
-    assert ("whole_contract_path" in body) is not matching
-
-
 def test_context_settings_follow_policy_without_changing_other_values(monkeypatch, tmp_path: Path) -> None:
     paths = (
         ("share/claude_settings_json_managed.json", '"autoCompactWindow": 500000', '"autoCompactWindow": 525000'),

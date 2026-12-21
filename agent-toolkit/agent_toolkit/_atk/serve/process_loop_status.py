@@ -16,7 +16,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
 
-from agent_toolkit._atk import config, payg_launch
+from agent_toolkit._atk import config, launch_admission_port
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
@@ -24,8 +24,8 @@ from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
-from agent_toolkit._common import claude_quota_guard, display_time, status_reader
+from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_PROCESSABLE_STATES
+from agent_toolkit._common import claude_quota_guard, display_time
 from agent_toolkit._common.wi_layout import DATED_NAME, entry_path
 from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.serve import loop_observations
@@ -183,25 +183,32 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
 
     process-loopの新しい作業を止めていれば理由と解除見込みの文、いなければ偽、観測が古ければNoneを返す。
 
-    止めるかは起動の判定と同じ`claude_quota_guard.blocks_new_work`で決める。
-    `explain_release`は、解除見込みの前提と、仕上げの起動を続ける方法を文へ加える。
+    止めるかは起動の判定（`launch_admission.claude_new_work_block`）の結果をそのまま使う。
+    `explain_release`は、解除見込みの前提と、オーケストレーターが仕上げの起動を続ける方法を文へ加える。
     """
+    launch_admission = launch_admission_port.admissions()
+
     if not config.claude_weekly_guard_enabled():
         return False
     window, prediction = claude_quota_guard.observed(now=now)
     if window is None or claude_quota_guard.stale(window, now=now):
         return None
-    decision = claude_quota_guard.evaluate(prediction, window=window)
-    payg = decision.reason == "pace" and payg_launch.available("claude", "execute", include_reservations=False)
-    if not claude_quota_guard.blocks_new_work(decision, payg_available=payg):
+    blocked = launch_admission.claude_new_work_block()
+    if blocked is None:
         return None if prediction.kind in {"missing", "expired"} else False
+    decision = claude_quota_guard.evaluate(prediction, window=window)
     if decision.reason == "reached":
         return "週の利用枠の保護（理由 上限到達）"
     estimate = claude_quota_guard.format_release_estimate(
         claude_quota_guard.released_at(window, now=now), explain=explain_release
     )
     until = f"、{estimate}" if estimate else ""
-    finishing = "。着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" if explain_release else ""
+    finishing = (
+        "。レーンの担当などが起動する担当は仕上げとして止めない。オーケストレーターが着手済みの作業を仕上げる起動は"
+        "`claude_quota_override`を付けて起動できる"
+        if explain_release
+        else ""
+    )
     return (
         "週の利用枠の保護（理由 使用率が前回のリセットからの経過の割合を超えている。"
         f"従量課金の週予算がないため、process-loopの新しい作業をClaudeで始めない{until}）{finishing}"
@@ -231,17 +238,16 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
     if not running:
         return "停止"
     waits = orchestrator_status.launch_waits(state)
-    owner, session = state.get("supervisor_id"), state.get("orchestrator")
-    status = None
-    if not waits and session is not None:
-        if not isinstance(owner, str) or not isinstance(session, str):
-            return None
-        snapshot = status_reader.load_root(owner)
-        if snapshot.failures:
-            return None
-        if session in snapshot.sessions:
-            status = snapshot.sessions[session].get("status") or ""
-    label = orchestrator_status.classify(waits, status)
+    status: str | None = None
+    usage_waiting = False
+    usage_resets: str | None = None
+    if not waits:
+        status, entry = orchestrator_status.session_state(state)
+        if entry is not None:
+            usage_waiting, usage_resets = orchestrator_status.usage_wait_resets(entry)
+    label = orchestrator_status.classify(waits, status, usage_waiting=usage_waiting)
+    if label == "解除待ち":
+        return f"{label} {usage_resets}" if usage_resets else label
     if waits:
         for key in ("failure_pause_until", "launch_wait_until", "usage_limit_until"):
             if isinstance(until := state.get(key), (int, float)):
@@ -263,8 +269,6 @@ type Verdict = Literal["達成", "供給分を処理済み", "未達"]
 
 class Throughput(TypedDict):
     windows: list[ThroughputWindow]
-    ready_regular: int | None
-    ready_regular_with_processing: int | None
     backlog_regular: NotRequired[int | None]
     verdict_regular: NotRequired[Verdict | None]
     ready: NotRequired[int]
@@ -282,9 +286,14 @@ class _Actions(TypedDict):
     スーパーバイザーの停止: bool | None
 
 
+class Repository(TypedDict):
+    name: str
+    summary: str
+
+
 class Status(TypedDict):
     at: float
-    lanes: int | None
+    repositories: list[Repository] | None
     windows: list[_RecentWindow]
     orchestrator_status: str | None
     actions: _Actions
@@ -292,6 +301,137 @@ class Status(TypedDict):
 
 class _HostStatus(Status):
     host: str | None
+
+
+def repositories(operations: wi_operations.Operations, now: float) -> list[Repository] | None:
+    """対象ごとの区分とレーン数。`atk status`・`atk wi process-loop status`・`snapshot`と同じ`snapshot.scan_queue`の結果を出す。
+
+    pyfltr: allow-comment
+    """
+    return _repositories(operations, now)[0]
+
+
+def _repositories(operations: wi_operations.Operations, now: float) -> tuple[list[Repository] | None, float | None]:
+    """区分とレーン数と、時刻だけで区分が次に変わりうる時刻（未来の冷却期限の最も早いもの。なければNone）。
+
+    pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+    from agent_toolkit._atk.loop import snapshot as loop_snapshot  # noqa: PLC0415
+
+    try:
+        entries, warnings = operations.scan_entries()
+        queue = loop_snapshot.scan_queue(
+            operations.private_notes,
+            now,
+            None if warnings else entries,
+            include_backlog=False,
+            lane_rows=lane_presence.resources()[0],
+        )
+    except OSError, ValueError, KeyError, TypeError:
+        # 区分を求められない時も、画面のほかの部分（稼働・採用件数）は出す。  pyfltr: allow-comment
+        logger.warning("process_loop_repositories_unavailable", exc_info=True)
+        return None, None
+    if queue is None or queue["repositories"] is None:
+        return None, None
+    rows: list[Repository] = [{"name": row["name"], "summary": row["summary"]} for row in queue["repositories"]]
+    return rows, _next_cooldown(entries, now)
+
+
+def _next_cooldown(entries: Iterable[Any], now: float) -> float | None:
+    """未着手と処理中のAWIの冷却期限のうち、`now`より後で最も早いもの。期限を過ぎると区分（未割当など）が変わる。
+
+    pyfltr: allow-comment
+    """
+    times = []
+    for entry in entries:
+        metadata = entry.metadata
+        if entry.state not in WI_PROCESSABLE_STATES or "cooldown_until" not in metadata:
+            continue
+        until = wi_readiness.applicable_cooldown_until(metadata.get("type"), metadata["cooldown_until"])
+        if until is not None and until.timestamp() > now:
+            times.append(until.timestamp())
+    return min(times, default=None)
+
+
+_SUMMARY_SECONDS = 120
+"""入力が変わらない時に区分とレーン数を求め直す間隔。  pyfltr: allow-comment
+
+入力の変化で求め直す分が増えるため、60秒から延ばして1日の計算の回数を前と同じ程度に保つ。
+2026-12-22のeuryaleで、1回の計算は約5.5秒（負荷の高い時）、private-notesのcommitは24時間で715件（367分に分布）だった。
+時刻で変わる冷却期限と、担当の稼働の変化は、期限を待たずに求め直す（`_Cached`）。
+この間隔は、旧形式の依存の再確認の時刻など、それ以外の時刻による変化を拾う上限である。
+"""
+
+
+def _inputs(notes: pathlib.Path) -> tuple[object, ...]:
+    """区分とレーン数の入力が変わったかを見分ける値。WIの更新（private-notesのcommit・index）とレーンの登録の更新で変わる。
+
+    ファイルの状態（stat）だけを読み、WIの本文やレーンの登録は読まない。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk import lane_records  # noqa: PLC0415
+
+    def stamp(path: pathlib.Path) -> tuple[int, int] | None:
+        try:
+            status = path.stat()
+        except OSError:
+            return None
+        return status.st_mtime_ns, status.st_size
+
+    lanes: list[tuple[str, tuple[int, int] | None]] = []
+    for directory, names, files in os.walk(lane_records.lanes_root()):
+        names.sort()
+        base = pathlib.Path(directory)
+        lanes.append((directory, stamp(base)))
+        lanes.extend((str(base / name), stamp(base / name)) for name in sorted(files))
+    git_dir = notes / ".git"
+    return stamp(git_dir / "index"), stamp(git_dir / "logs" / "HEAD"), stamp(notes), tuple(lanes), _lane_states()
+
+
+def _lane_states() -> tuple[object, ...]:
+    """各レーンの担当の状態（`lane_presence.state`）。担当の終了・再開で使用中の内訳が変わる。
+
+    レーンの要約は、3レーンで約0.17秒（2026-12-22、euryale）で、区分の計算より十分に軽い。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+
+    rows, unknown = lane_presence.resources()
+    return unknown, tuple(sorted((str(row.get("record_path")), lane_presence.state(row)) for row in rows))
+
+
+class _Cached:
+    """区分とレーン数を、入力（`inputs`）が変わった時と`seconds`ごとに求め直す。  pyfltr: allow-comment
+
+    求めるにはWIとレーンの登録を全部読むため、画面の取得ごとには求めない。
+    割当・回収の直後も同じ場所のCLIと一致させるため、入力が変われば期限の前でも求め直す。
+    冷却期限を過ぎると区分が変わるため、`compute`が返す次の冷却期限を過ぎた値は使わない。
+    担当の稼働の変化は`inputs`に含める（`_lane_states`）。
+    """
+
+    def __init__(
+        self,
+        compute: Callable[[float], tuple[list[Repository] | None, float | None]],
+        seconds: float,
+        inputs: Callable[[], object],
+    ) -> None:
+        self._compute = compute
+        self._seconds = seconds
+        self._inputs = inputs
+        self._lock = threading.Lock()
+        self._at: float | None = None
+        self._key: object = None
+        self._value: list[Repository] | None = None
+        self._changes_at: float | None = None
+
+    def get(self, now: float) -> list[Repository] | None:
+        with self._lock:
+            key = self._inputs()
+            expired = self._at is None or not 0 <= now - self._at < self._seconds
+            if expired or key != self._key or (self._changes_at is not None and now >= self._changes_at):
+                self._value, self._changes_at = self._compute(now)
+                self._at = now
+                self._key = key
+            return self._value
 
 
 def _queue(operations: wi_operations.Operations) -> list[wi_operations.QueueRow] | None:
@@ -302,11 +442,7 @@ def _queue(operations: wi_operations.Operations) -> list[wi_operations.QueueRow]
     return None if warnings or any(row["kind"] == "unknown" for row in rows) else rows
 
 
-def _throughput(
-    history: History | None,
-    queue: list[wi_operations.QueueRow] | None,
-    now: float,
-) -> Throughput:
+def _throughput(history: History | None, now: float) -> Throughput:
     regular = None if history is None else [t for name, t in history[1].items() if name not in history[2]]
     every = None if history is None else list(history[1].values())
     return {
@@ -314,15 +450,6 @@ def _throughput(
             {"adopted": _count(every, now, window), "adopted_regular": _count(regular, now, window)}
             for window in (INTERVAL, WINDOW)
         ],
-        "ready_regular": None
-        if queue is None
-        else sum(
-            row["ready"] is True and row["kind"] == "awi" and row["state"] == "inbox" and not row.get("merge_branch")
-            for row in queue
-        ),
-        "ready_regular_with_processing": None
-        if queue is None
-        else sum(row["ready"] is True and row["kind"] == "awi" and not row.get("merge_branch") for row in queue),
     }
 
 
@@ -447,16 +574,17 @@ def lane_wi_names() -> frozenset[str] | None:
 
 
 def throughput(operations: wi_operations.Operations, now: float, *, judged: bool = False) -> Throughput:
-    """直近30分と3時間の採用件数（全体とマージ用AWIを除く値）と、着手できる通常のAWIの件数（未着手の`ready_regular`と処理中を含む`ready_regular_with_processing`）を数える。
+    """直近30分と3時間の採用件数（全体とマージ用AWIを除く値）を数える。
+
+    WIの件数は区分（`RepositorySnapshot.divisions`）だけで数え、ここでは数えない。
 
     process-loop画面と、オーケストレーター・監査役が読む`atk wi process-loop status`が同じ定義で数えるため1か所に置く。
     処理量の目標はマージ用AWIを除いた採用件数で比べる。`judged`では積み残しと判定（`verdict`）も返す。
     読めない値は0件と区別してNoneにする。  pyfltr: allow-comment
     """
-    queue = _queue(operations)
-    counts = _throughput(_history(operations.private_notes, now), queue, now)
+    counts = _throughput(_history(operations.private_notes, now), now)
     if judged:
-        waiting = backlog_of(operations.private_notes, queue, lane_wi_names(), now)
+        waiting = backlog_of(operations.private_notes, _queue(operations), lane_wi_names(), now)
         counts["backlog_regular"] = waiting
         counts["verdict_regular"] = verdict(counts["windows"][1]["adopted_regular"], waiting)
     return counts
@@ -469,13 +597,12 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
     """
     del previous
     state = state_file.read(directory)
-    lane_ids = loop_judgment.lanes()
-    counts = _throughput(_history(operations.private_notes, now), None, now)
+    counts = _throughput(_history(operations.private_notes, now), now)
     heartbeat = directory / "runner.json"
     running = None if heartbeat.exists() and state_file.read_heartbeat(directory) is None else state_file.is_running(directory)
     return {
         "at": now,
-        "lanes": None if lane_ids is None else len(lane_ids),
+        "repositories": repositories(operations, now),
         "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
         "orchestrator_status": orchestrator_display(state, running),
         "actions": {"スーパーバイザーの停止": None if running is None else not running},
@@ -507,6 +634,7 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
     """
     store = loop_observations.register(app, context, runner.root)
     local = Samples(lambda now, _previous: throughput(operations, now))
+    summaries = _Cached(lambda now: _repositories(operations, now), _SUMMARY_SECONDS, lambda: _inputs(operations.private_notes))
 
     async def sample(host: str) -> _HostStatus:
         now = clock()
@@ -519,7 +647,7 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             return {
                 "host": host,
                 "at": row["at"],
-                "lanes": row.get("lanes"),
+                "repositories": row.get("repositories"),
                 "windows": [{"adopted_regular": recent.get("adopted_regular")}],
                 "orchestrator_status": row.get("orchestrator_status"),
                 "actions": {"スーパーバイザーの停止": actions.get("スーパーバイザーの停止")},
@@ -527,11 +655,11 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         counts = await read_thread.run(local.get, now)
         state = await read_thread.run(state_file.read, runner.root())
         running = await read_thread.run(state_file.is_running, runner.root())
-        lanes = await read_thread.run(loop_judgment.lanes)
+        rows = await read_thread.run(summaries.get, now)
         return {
             "host": None,
             "at": int(now) // INTERVAL * INTERVAL,
-            "lanes": len(lanes) if lanes is not None else None,
+            "repositories": rows,
             "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
             "orchestrator_status": await read_thread.run(orchestrator_display, state, running),
             "actions": {"スーパーバイザーの停止": not running},

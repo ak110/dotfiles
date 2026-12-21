@@ -192,10 +192,11 @@ class QuotaBlock(TypedDict):
     cause: str
 
 
-def status(
-    *, enabled: bool, payg_available: bool, now: float | None = None, include_release_estimate: bool = False
-) -> GuardStatus:
-    """週次枠の見込みと、process-loopの新しい作業を止めているか（`blocks_new_work`）を返す。  pyfltr: allow-comment"""
+def status(*, enabled: bool, blocked: bool, now: float | None = None, include_release_estimate: bool = False) -> GuardStatus:
+    """週次枠の見込みを返す。  pyfltr: allow-comment
+
+    `blocked`は起動の判定（`launch_admission.claude_new_work_block`）の結果を渡す。
+    """
     if include_release_estimate and now is None:
         now = time.time()
     window, prediction = observed(now=now)
@@ -209,7 +210,7 @@ def status(
         "projected_percent": prediction.percent if prediction.kind == "sufficient" else None,
         "used_percent": used_percent,
         "resets_at": resets_at,
-        "blocked": enabled and blocks_new_work(decision, payg_available=payg_available),
+        "blocked": enabled and blocked,
     }
     if include_release_estimate and result["blocked"] and now is not None and window is not None and not stale(window, now=now):
         result["release_estimate"] = format_release_estimate(released_at(window, now=now), explain=True)

@@ -27,3 +27,7 @@
 - ユーザーは、sthenoで計測のために`update-dotfiles`を実行する操作が拒否されないよう求めた
   （2026年12月7日のユーザーの発話「sthenoでの計測が拒否された件これも対策して拒否されないようにしてほしい」）。
   許可の範囲（ローカルとリモートのホスト、繰り返し実行など）と除外はエージェントが決め、許可ルール`User Environment Updates`の文面（`share/claude_settings_json_managed.json`）にある
+- Antigravity CLIの委譲先には`--dangerously-skip-permissions`を付ける（ユーザーが確定。当初の執筆用途に加え、2026年12月2日のユーザーの発話で5工程の常用の委譲先へ広げた）。
+  ファイルの読み書きや検証コマンドの実行までを任せる用途で、Antigravity CLIの非対話モードは対話確認を持たず、agent-toolkitのhookによる遮断もAntigravity CLIへ及ばないためである。
+  Antigravity CLIの権限を見直す作業は、この決定を根拠として扱う。
+  ACPの承認要求（`session/request_permission`）へ許可の選択肢で答えるのも、この決定の範囲内である

@@ -24,7 +24,8 @@ NOTICES = {
     "queue": (
         "キューの再判定",
         "atk wi process-loop candidates --pullで全候補を取り直し、"
-        "空きと未割当があればprocess-wi/references/selection.md「レーン分けと配分」に従い同じturnで割り当てを決める",
+        "空きと未割当があればprocess-wi/references/selection.md「レーン分けと配分」に従い同じturnで割り当てを決める。"
+        "要対応・観測期限超過と冷却期限はprocess-loop/references/upkeep.md「キューの再判定（`queue`）」に従い項目ごとに処置する",
     ),
 }
 

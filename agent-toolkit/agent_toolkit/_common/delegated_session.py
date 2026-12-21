@@ -15,6 +15,10 @@ from collections.abc import Mapping
 from agent_toolkit._common import wi_layout
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, opening_tag
 
+RERUN_CALLER = "AGENT_TOOLKIT_ORCHESTRATOR_RERUN_CALLER"
+"""所有者を替えて実行し直す前の呼出元。週の利用枠の判定に使う。  pyfltr: allow-comment"""
+
+
 DELEGATED_SESSION_ENV = "AGENT_TOOLKIT_DELEGATED_SESSION"
 """Claude Codeの委譲先へ`1`を設定する環境変数の名前。"""
 

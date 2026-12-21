@@ -99,7 +99,6 @@ async def test_origin_controls_allocation_commit(route: str, scenario: str, monk
     loop = asyncio.get_running_loop()
     changes = []
     transactions = []
-    connect = sqlite3.connect
 
     def switch():
         return raw._dispatch_stdout_line(b'{"method":"account/updated","params":{}}')
@@ -107,6 +106,7 @@ async def test_origin_controls_allocation_commit(route: str, scenario: str, monk
     write = usage_allocation._write
 
     def write_then_switch(db: sqlite3.Connection, *args: Any) -> None:
+        db.set_trace_callback(trace)
         write(db, *args)
         if scenario == "before-commit":
             assert db.in_transaction
@@ -119,16 +119,10 @@ async def test_origin_controls_allocation_commit(route: str, scenario: str, monk
             if scenario == "commit-first" and sql == "COMMIT":
                 changes.append(asyncio.run_coroutine_threadsafe(switch(), loop))
 
-    def traced(*args: Any, **kwargs: Any) -> sqlite3.Connection:
-        db = connect(*args, **kwargs)
-        db.set_trace_callback(trace)
-        return db
-
     try:
         if scenario == "prior-generation":
             await switch()
         with monkeypatch.context() as patch:
-            patch.setattr(sqlite3, "connect", traced)
             patch.setattr(usage_allocation, "_write", write_then_switch)
             await codex_providers.record_allocation(client, account, limits)
         for change in changes:

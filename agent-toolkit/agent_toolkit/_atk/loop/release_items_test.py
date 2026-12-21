@@ -14,10 +14,13 @@ def test_pending_adoptions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-b", "develop")
+    remote = tmp_path / "origin.git"
+    git(repo, "init", "--bare", str(remote))
+    git(repo, "remote", "add", "origin", str(remote))
     ids = []
     for ref in ("master", "develop"):
         git(repo, "commit", "--allow-empty", "-m", ref)
-        git(repo, "update-ref", f"refs/remotes/origin/{ref}", "HEAD")
+        git(repo, "push", "origin", f"HEAD:refs/heads/{ref}")
         ids.append(subprocess.check_output(["git", "rev-parse", "--short=10", "HEAD"], cwd=repo, text=True).strip())
     name = "github.com/example/repo"
     target = config_settings.ConfiguredRepository(name, repo, repo / ".git")
@@ -33,7 +36,9 @@ def test_pending_adoptions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
     entries, warnings = entry_index.EntryIndex(notes, cache_path=None).scan(WI_STATES)
     assert not warnings
     assert release_items.collect(entries) == {name: [{"filename": "20261212-192036-001.md", "title": "表題1"}]}
-    git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+    git(remote, "update-ref", "refs/heads/master", "refs/heads/develop")
     assert release_items.collect(entries) == {name: []}
+    remote.rename(tmp_path / "offline")
+    assert release_items.collect(entries) is None
     repo.rename(tmp_path / "unavailable")
     assert release_items.collect(entries) is None

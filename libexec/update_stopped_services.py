@@ -40,7 +40,16 @@ def resume(run_with_timeout: Callable[..., subprocess.CompletedProcess[Any]] | N
     """
     if not stopped_names():
         return
-    command = ["powershell", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(_RESUME_SCRIPT)]
+    command = [
+        "powershell",
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(_RESUME_SCRIPT),
+    ]
     try:
         if run_with_timeout is None:
             result = subprocess.run(command, check=False, stdin=subprocess.DEVNULL)

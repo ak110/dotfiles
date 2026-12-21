@@ -66,13 +66,16 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     """
     if list(argv[:2]) == ["wi", "process-loop"]:
         return None
-    state = state_file.current(supervisor_directory(), own_session())
-    if (supervisor := supervisor_of(state)) is None:
+    caller = own_session()
+    state = state_file.current(supervisor_directory(), caller)
+    if not caller or (supervisor := supervisor_of(state)) is None:
         return None
     # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かったときだけ読み込む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import children  # noqa: PLC0415
 
-    return subprocess.run(children.argv(list(argv)), env=environment(supervisor), check=False).returncode
+    env = environment(supervisor)
+    env[delegated_session.RERUN_CALLER] = caller
+    return subprocess.run(children.argv(list(argv)), env=env, check=False).returncode
 
 
 def environment(supervisor: str) -> dict[str, str]:

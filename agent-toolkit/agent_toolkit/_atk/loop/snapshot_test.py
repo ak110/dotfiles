@@ -13,11 +13,15 @@ from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import periodic, snapshot, supervisor_records
-from agent_toolkit._atk.loop.runner import AgentsOperations
+from agent_toolkit._atk.loop import periodic, publication_scope, snapshot, supervisor_records
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import frontmatter
-from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes, write_wi
+from agent_toolkit._testing.process_loop_snapshot_support import (
+    configure_repository,
+    init_notes,
+    setup_supervisor_and_lanes,
+    write_wi,
+)
 
 
 def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -43,9 +47,11 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["windows"]["3h"]["adopted_non_merge"] == 2
     assert data["windows"]["3h"]["rotations"] == 1
 
-    assert data["queue"] is not None
-    assert data["queue"]["ready"] == 3
-    assert data["queue"]["ready_inbox"] == 3
+    assert data["queue"] is not None and data["queue"]["repositories"] is not None
+    (row,) = data["queue"]["repositories"]
+    assert row["lanes"] is not None
+    assert row["divisions"]["未割当"] == 1 and row["divisions"]["レーンに割り当て済み"] == 2
+    assert row["lanes"]["used"] == 3 and row["lanes"]["limit"] == 1
     assert data["queue"]["merge"] == {"ready": 1, "hold": 1, "processing": 0}
     assert data["queue"]["hold"] == 1
     assert data["queue"]["cooldown"] == 1
@@ -71,7 +77,8 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["backlog_non_merge_3h"] == 0, "窓の中で投入した仕事と冷却期限・依存で待つ仕事は積み残しにしない"
     assert data["verdict_non_merge_3h"] == "供給分を処理済み"
     assert "非マージ採用 2件 / 目標60件、積み残し0件（供給分を処理済み）" in text
-    assert "選定候補 3件（依存先と一緒に処理できるWIを含む）" in text
+    assert "- github.com/ak110/dotfiles: 未割当1件、レーンに割り当て済み2件。レーン 使用中3/上限1（" in text
+    assert "レーンごとの工程:\n- lane-01 " in text
     assert "未達積残 2件（最古 30分前）" in text
     assert "統合待ち" in text
     assert "統合準備2回" in text
@@ -118,7 +125,7 @@ def test_snapshot_cli_distinguishes_the_latest_blocker(
 
 
 def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """処理中の着手できる項目は`ready`だけに数え、未着手だけの`ready_inbox`には数えない。  pyfltr: allow-comment"""
+    """所有の記録がない処理中の項目は再開の区分に数え、未割当には数えない。  pyfltr: allow-comment"""
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
@@ -134,7 +141,9 @@ def test_queue_separates_unstarted_ready_from_processing(tmp_path: pathlib.Path,
     after = snapshot.collect(sup_dir, notes, now=now)["queue"]
 
     assert before is not None and after is not None
-    assert (after["ready"], after["ready_inbox"]) == (before["ready"] + 1, before["ready_inbox"])
+    assert before["repositories"] is not None and after["repositories"] is not None
+    (old,), (new,) = before["repositories"], after["repositories"]
+    assert (new["divisions"]["再開"], new["divisions"]["未割当"]) == (old["divisions"]["再開"] + 1, old["divisions"]["未割当"])
 
 
 def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -145,6 +154,9 @@ def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, mon
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     sup_dir = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    configure_repository(
+        tmp_path, monkeypatch, "github.com/ak110/dotfiles", "github.com/example/far", "github.com/example/near"
+    )
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
     monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
     before = snapshot.collect(sup_dir, notes, now=now)["queue"]
@@ -157,7 +169,7 @@ def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, mon
             frontmatter=f"target_repo: {repo}\ntype: awi\nstate: inbox\nmerge_branch: feat/x",
             body="# マージ用AWI",
         )
-    monkeypatch.setattr(snapshot.publication_scope, "responsible", lambda repo: repo != "github.com/example/far")
+    monkeypatch.setattr(publication_scope, "responsible", lambda repo: repo != "github.com/example/far")
     data = snapshot.collect(sup_dir, notes, now=now)
     after = data["queue"]
     assert before is not None and after is not None
@@ -169,9 +181,7 @@ def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, mon
     assert "公開担当の取り込み待ち: マージ用 1件（最古 20261207-140000-001.md）" in snapshot.format_text(data)
 
 
-def test_integration_queue_and_snapshot_use_the_same_lane_owner(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_snapshot_lists_only_the_lanes_of_its_own_supervisor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     supervisor = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
@@ -195,9 +205,6 @@ def test_integration_queue_and_snapshot_use_the_same_lane_owner(
         (lanes / f"{name}.json").write_text(json.dumps(candidate), encoding="utf-8")
         (reports / f"{name}-{now * 1_000_000_000}-integration_ready.json").write_text(ready(name), encoding="utf-8")
 
-    operations = AgentsOperations(supervisor)
-    operations.supervisor_id = "sup-session-1"
-    assert operations.integration_queue() == [("/tmp/dotfiles", "develop", ["lane-01", "lane-05"])]
     rows = snapshot.collect(supervisor, notes, now=now)["lanes"]
     assert rows is not None
     assert {row["lane"] for row in rows} == {"lane-01", "lane-05"}

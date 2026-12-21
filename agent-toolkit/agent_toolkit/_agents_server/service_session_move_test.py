@@ -32,7 +32,7 @@ async def test_disconnected_collection_during_generation_change(
     monkeypatch.setattr(service_move_pacing, "now", lambda: clock)
     target = {"generation": "G1", "epoch": 1, "process": "1:owner", "server_instance": "G1"}
     managers = ServiceManagers(state_root=tmp_path)
-    coordinator = ServiceCoordinator(target, tmp_path, managers, Mock(), Mock())
+    coordinator = ServiceCoordinator(target, tmp_path / "state/agent-toolkit/services/agents-server", managers, Mock(), Mock())
     monkeypatch.setattr(coordinator.registry, "current", lambda: {"generation": "G3", "epoch": 3, "process": "3:new"})
     if order == "exited":
         from agent_toolkit._common import agents_generation_index
@@ -446,10 +446,17 @@ async def test_failed_move_forgets_only_an_idle_session_with_confirmed_lost_owne
         owner_process=owner,
         owner_root_session_id="parent",
     )
-    if scenario in {"released", "foreign-release", "foreign-newer-release", "older-release", "release-after-eof"}:
+    local_result = scenario in {"unconsumed", "unmarked-result", "wrong-marker", "bad-marker", "bad-slot"}
+    if local_result or scenario in {
+        "released",
+        "foreign-release",
+        "foreign-newer-release",
+        "older-release",
+        "release-after-eof",
+    }:
         record = session_registry.SessionResolution(
             session_registry.Resolution.RELEASED,
-            server_instance="G1" if scenario in {"released", "release-after-eof"} else "G3",
+            server_instance="G1" if local_result or scenario in {"released", "release-after-eof"} else "G3",
             recorded_turn_seq={"foreign-newer-release": 6, "older-release": 4}.get(scenario, 5),
             released_at=finalized,
             released_reason="retention_expired",
@@ -475,6 +482,9 @@ async def test_failed_move_forgets_only_an_idle_session_with_confirmed_lost_owne
     def resolve(_identifier: str, *, state_root: pathlib.Path) -> session_registry.SessionResolution:
         nonlocal reads
         assert state_root == root
+        # pyfltr: allow-comment 移譲前に別世代への移譲が確定するとacceptを送らない。ここでは失敗後に所有が変わる順序を試す。
+        if "accept" not in wire:
+            return dataclasses.replace(record, server_instance="G1", recorded_turn_seq=5)
         reads += 1
         if scenario == "registry-race" and reads > 1:
             return dataclasses.replace(record, server_instance="G1")
@@ -515,6 +525,7 @@ async def test_failed_move_forgets_only_an_idle_session_with_confirmed_lost_owne
     try:
         if scenario in {
             "newer",
+            "same-turn",
             "released",
             "foreign-release",
             "foreign-newer-release",

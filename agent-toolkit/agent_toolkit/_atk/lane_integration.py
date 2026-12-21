@@ -164,7 +164,7 @@ def _missing_trailers(
             Check.MISTAKE.explain(
                 f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
                 "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
-                "新しいHEADの統合許可を取り直して--reviewed-headにそのOIDを渡す"
+                "新しいHEADで実行レビューをやり直して--reviewed-headにそのOIDを渡す"
             )
         )
     processed = set(_lane_integration_input.processed_wis(manifest))

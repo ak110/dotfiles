@@ -37,12 +37,13 @@ from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import lease, process_loop_alerts, uwi_scan
+from agent_toolkit._atk.wi import lease, listing_candidates, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
+lazy from agent_toolkit._atk import usage_control
 lazy from agent_toolkit._atk.loop import lane_presence
 
 _QUERY_SECONDS = 180.0
@@ -246,8 +247,20 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
     report.reasons.append(_failure(args, result))
 
 
+def _allocation_review_issue(report: _Report) -> None:
+    """見直しが2回以上続けて失敗した時（3回で止まる前を含む）に、原因をオーケストレーターへ届ける。  pyfltr: allow-comment"""
+    try:
+        automatic = usage_control.projection()["automatic_review"]
+    except ValueError, OSError:
+        return
+    if (automatic["failures"] >= 2 or automatic["stopped"]) and (notice := usage_control.review_notice(before_stop=True)):
+        report.reasons.append("期間配分の見直しが続けて失敗している")
+        report.outputs.append(notice)
+
+
 def _queue(context: Context) -> CommandResult:
     report = _Report()
+    _allocation_review_issue(report)
     counts: dict[str, int | None] = {}
     args = ["wi", "reconcile-remote"]
     if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:
@@ -262,8 +275,10 @@ def _queue(context: Context) -> CommandResult:
         repositories = observed.get("repositories", [])
         for row in repositories:
             suffix = f":{row['target']}" if len(repositories) > 1 else ""
-            for label, field in (("登録", "live_lanes"), ("上限", "lane_limit"), ("未割当", "waiting")):
-                counts[label + suffix] = row.get(field)
+            lanes = row.get("lanes") or {}
+            counts["使用中" + suffix] = lanes.get("used")
+            counts["上限" + suffix] = lanes.get("limit")
+            counts["未割当" + suffix] = (row.get("divisions") or {}).get(listing_candidates.UNASSIGNED)
         freshness = observed.get("freshness") or {}
         if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:
             local_reference = {
@@ -294,9 +309,6 @@ def _queue(context: Context) -> CommandResult:
         report.outputs.append(f"3時間の非マージ採用 {shown}。積み残しが不明のため達否保留。")
         state = state_file.read(context.directory)
         report.outputs.append(merge_wait.previous_line(None if state is None else state.get("merge_wait"), context.now))
-        if directives := snapshot.recovery_lines(context.directory):
-            report.reasons.append("臨時回復の判断か未取得がある")
-            report.outputs += directives
         report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))
         return dataclasses.replace(report.result(), queue_counts=counts)
     entries = snapshot.scan_entries(context.notes)
@@ -323,12 +335,11 @@ def _queue(context: Context) -> CommandResult:
     )
     if counts.get("処理量") is not None:
         counts["観測時刻"] = int(context.now)
-    directives = snapshot.recovery_lines(context.directory)
-    for label, lines in (("処理量の不足か未取得", shortfall), ("臨時回復の判断か未取得", directives)):
-        if lines:
-            report.reasons.append(f"{label}がある")
-            report.outputs += lines
-    if not queue["ready_inbox"]:
+    if shortfall:
+        report.reasons.append("処理量の不足か未取得がある")
+        report.outputs += shortfall
+    startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
+    if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
         _review_audits(context, report)
     observed = queue.get("merge_wait_entries") if not (status.returncode or remote.returncode) else None
     if report.reasons:

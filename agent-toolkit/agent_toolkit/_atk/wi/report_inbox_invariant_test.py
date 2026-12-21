@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit._atk.loop import snapshot as loop_snapshot
 from agent_toolkit._atk.wi import filters, uwi_scan, wait
+from agent_toolkit._testing.process_loop_snapshot_support import configure_repository
 
 _REPO = "github.com/example/project"
 _SESSION = "report-session"
@@ -49,10 +50,14 @@ def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     return notes
 
 
-def test_process_loop_does_not_select_or_count_inbox_report(notes: pathlib.Path) -> None:
+def test_process_loop_does_not_select_or_count_inbox_report(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure_repository(tmp_path, monkeypatch, _REPO)
     queue = loop_snapshot.scan_queue(notes, 0.0, loop_snapshot.scan_entries(notes))
-    assert queue is not None
-    assert queue["ready"] == 1
+    assert queue is not None and queue["repositories"] is not None
+    (row,) = queue["repositories"]
+    assert sum(row["divisions"].values()) == 1, "報告と、報告に依存するAWIは区分に入らない"
     assert queue["unanswered_uwi"] == 1
     report_text = (notes / "2026" / "12" / _REPORT).read_text(encoding="utf-8")
     assert not filters.answered_matches("uwi", report_text, ["no"])

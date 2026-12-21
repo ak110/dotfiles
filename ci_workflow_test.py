@@ -134,6 +134,16 @@ def test_every_job_fails_on_unintended_slowdown(name: str) -> None:
         assert minutes.isdecimal() and 0 < int(minutes) < 360, job_name
 
 
+@pytest.mark.parametrize("path", sorted((REPO_ROOT / ".github" / "workflows").glob("*.yaml")), ids=lambda path: path.name)
+def test_every_job_limits_token_permissions(path: Path) -> None:
+    """リポジトリの既定（書き込み）の`GITHUB_TOKEN`をjobへ渡さない。  pyfltr: allow-comment"""
+    workflow = workflow_mapping(yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader))
+    if "permissions" in workflow:
+        return
+    for job_name, job in workflow_jobs(workflow).items():
+        assert "permissions" in workflow_mapping(job), job_name
+
+
 def test_diagnostic_logs_are_saved_when_job_times_out() -> None:
     saving = []
     for action in sorted((REPO_ROOT / ".github" / "actions").glob("*/action.yml")):

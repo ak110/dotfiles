@@ -21,12 +21,12 @@ from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_lines import clock, kept_line
 from agent_toolkit._atk.loop.supervisor_records import (
-    DIRECTIVE_HEADING,
     FINISHING_REASON,
     HANDOFF_DISTRIBUTION,
     HANDOFF_REQUEST,
     HANDOFF_RETRY_SECONDS,
     KEPT_HEADING,
+    LANE_REASON_HEADING,
     LATE_LAUNCH_INTERVAL_SECONDS,
     LATE_LAUNCH_SECONDS,
     LAUNCH_TIMEOUT_SECONDS,
@@ -156,7 +156,7 @@ class Handoffs(Wakes):
         )
 
     def _write_contract(self) -> pathlib.Path:
-        """契約を、固定の目的・制約と、届けた続けて守る指示と、記録された判断から書く。  pyfltr: allow-comment"""
+        """契約を、固定の目的・制約と、届けた続けて守る指示と、その場所の段取りから書く。  pyfltr: allow-comment"""
         contract = self.directory / "contract.md"
         text = CONTRACT
         if self.state.kept:
@@ -168,12 +168,28 @@ class Handoffs(Wakes):
                 + "\n".join(rows)
                 + "\n"
             )
-        if decisions := judgment.directives(self.directory):
-            rows = [f"- [{row['id']}] {clock(row['at'])}記録: {row['text']}" for row in decisions]
+        try:
+            reason = judgment.lane_reason(self.directory)
+            line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}"
+        except OSError as error:
+            line = (
+                f"- `judgment.json`を読めなかった（{error}）。"
+                "内容が壊れているかは確かめられていないため、移さず上書きもせず、次の交代で読み直す。"
+                "今の段取りが要る時は、この場所のレーンと利用枠から決め直す"
+                "（`judgment lane-reason`で書くと前任の段取りは置き換わる）。"
+            )
+        except ValueError:
+            path = self.directory / "judgment.json"
+            line = (
+                f"- `judgment.json`の内容が壊れていて読めない。`judgment lane-reason`（`--clear`を含む）も拒否されるため、"
+                f"先に`{path}`を同じディレクトリの別名へ移して元の記録を残し、"
+                "この場所のレーンと利用枠から段取りを決め直して`judgment lane-reason`で書き直す。"
+            )
+        if line is not None:
             text += (
-                f"\n{DIRECTIVE_HEADING}\n\n前任までのオーケストレーターが残した、レーンへの指示の改訂など交代の後も有効な判断。"
-                "起動時の記録（レーンの固有指示など）と矛盾すればこちらを優先し、当てはまらなくなれば外す。\n\n"
-                + "\n".join(rows)
+                f"\n{LANE_REASON_HEADING}\n\n前任のオーケストレーターが`judgment lane-reason`で残した、この場所だけの段取り"
+                "（レーンを増やさない理由、枠待ち、起動の順番など）。当てはまらなくなれば書き直すか`--clear`で消す。\n\n"
+                + line
                 + "\n"
             )
         with contextlib.suppress(OSError):
@@ -448,7 +464,10 @@ class Handoffs(Wakes):
         st.rotation_notice = dict(pending)
         if st.turn_items:
             st.rotation_notice["delivered"] = "、".join(
-                f"[{item['id']}]" + (f"（本文: {item['body']}）" if item.get("body") else "") for item in st.turn_items
+                item["inline"].removeprefix("- ").replace("\n", "\n    ")
+                if "inline" in item
+                else f"[{item['id']}]" + (f"（本文: {item['body']}）" if item.get("body") else "")
+                for item in st.turn_items
             )
         st.turn_items = []
         st.pending_handoff = None
@@ -460,7 +479,7 @@ class Handoffs(Wakes):
     def _suspend_handoff(self, now: float, pending: dict[str, str]) -> Outcome:
         """後任の起動が成立しなかった。動ける前任へ配送を戻し、前任のturnの区切りで交代を試し直す。  pyfltr: allow-comment
 
-        後任の起動が失敗し続ける間も、届いた伝言・統合の許可・担当の起動を前任が進めるため。
+        後任の起動が失敗し続ける間も、届いた伝言・担当の起動を前任が進めるため。
         オーケストレーターを1つに保つため、起動の結果が確定した（失敗か時間切れで放棄した）時だけ戻す。
         """
         st = self.state

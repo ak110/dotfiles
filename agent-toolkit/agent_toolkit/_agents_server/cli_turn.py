@@ -57,6 +57,8 @@ def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
     inherited_venv.strip_inherited_venv(env)
     mcp_environment.strip_conversation_context(env)
     env.pop(_delegated_session.SLOT_PRIORITY_ENV, None)
+    # pyfltr: allow-comment 親の会話環境を除いた後に設定し、端末上でもエージェントの実行と分かるようにする。
+    # pyfltr: allow-comment 親のホスト名は継がない。
     env["AI_AGENT"] = "1"
     env[_delegated_session.DELEGATED_SESSION_ENV] = "1"
     if _delegated_session.SLOT_PRIORITY_ENV in _delegated_session.launch_environment(prompt):

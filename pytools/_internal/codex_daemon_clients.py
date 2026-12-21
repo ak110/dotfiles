@@ -2,6 +2,7 @@
 
 app-serverのRPCとCLIには接続中のクライアントを返す照会がない（codex-cli 0.174.0）。
 `daemon version`と`thread/loaded/list`も接続の一覧ではないため、OSの観測で判定する。
+daemonの診断ログ（`logs_2.sqlite`）には接続の初期化は出るが切断は確実には出ないため、判定に使わない。
 
 - Linux: `/proc/net/unix`で、daemonが待ち受けるソケットに確立した接続（状態03）を数える。
   接続相手のプロセスは`ss -xpn`のpeer inodeで引き、`ss`がなければ不明と示す。

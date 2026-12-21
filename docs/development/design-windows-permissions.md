@@ -4,152 +4,115 @@
 
 ## 所有者だけが使うディレクトリの作成
 
-agent-toolkitの状態ディレクトリとmanaged-tempは、POSIXでは0o700で作成し、Windowsでは親（`%LOCALAPPDATA%`などユーザーprofile配下）から継承するACLで作成する。
-作成は`agent_toolkit._common.private_directory`へ集め、`private_directory_invariant_test.py`が0o700の`mkdir`と`mkdtemp`の直接の呼び出しを拒否する。
-Windowsの`os.mkdir`はmodeが0o700のとき`D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)`の保護付きDACLを付け、`tempfile.mkdtemp`も0o700を渡す。
-OWNER RIGHTSは対象の所有者を指し、昇格したプロセスが作成したファイルの所有者は`BUILTIN\Administrators`になるため、同じユーザーの非昇格のプロセスは読めない（2026年11月19日、管理サービスの世代索引で発生）。
+状態ディレクトリとmanaged-tempは、Windowsでは親（ユーザーprofile配下）から継承するACLで作る。
+Windowsの`os.mkdir`と`tempfile.mkdtemp`は0o700のとき`D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)`の保護付きDACLを付ける。
+OWNER RIGHTSは対象の所有者を指し、昇格したプロセスが作ったファイルの所有者は`BUILTIN\Administrators`になるため、同じユーザーの非昇格のプロセスが読めなかった（2026年11月19日、管理サービスの世代索引で発生）。
 ユーザーprofile配下の継承するACLはユーザー・SYSTEM・Administratorsに限られるため、継承に任せても他のユーザーへは公開しない。
-作成後に保護付きDACLを継承へ付け替える案は、作成のたびにACLの操作と失敗の分岐を加えるため採らない。
+作成後に保護付きDACLを継承へ付け替える案は、作成のたびにACLの操作と失敗の分岐が加わるため採らない。
 
 ## 読めない状態ファイルの修復
 
-同じユーザーの通常のプロセスが読めない状態ファイルと従来の実装が設定した保護付きDACLは、更新後処理の工程（`pytools/_internal/restore_agent_toolkit_acl.py`）が継承へ戻す。
-同工程は`%LOCALAPPDATA%\agent-toolkit`配下の全項目を`windows_security.restore_inheritance`で判定し、次の2種類を戻す。
-
-- 同じユーザーの通常のプロセスが読めない項目。
-  `AccessCheck`で判定し、UACで通常のプロセスが非昇格で動く環境の昇格した実行では、Administratorsを拒否専用にしたtokenで通常のプロセスを表す。
-- 保護付きDACLへ従来の実装が設定したOWNER RIGHTSのACEを明示したディレクトリ。
-  配下の読み取りを所有者に依存させ、昇格したプロセスが書いた配下を非昇格のプロセスから閉ざすためである。
 2026年11月19日、sthenoには、所有者がユーザーでSYSTEMとAdministratorsだけを許す保護付きのACL（`O:<ユーザー>D:P(A;;FA;;;SY)(A;;FA;;;BA)`）の項目と、その形のディレクトリから継承した子が4,985件残った。
 非昇格の管理サービスは世代索引を読めずに起動できなかった。
-
 従来の実装が設定したACEを明示したディレクトリだけを対象にした判定は、この形を直さなかった。
-OWNER RIGHTSのACEがなければ、所有者は暗黙にREAD_CONTROLとWRITE_DACを持つ（Microsoftの資料「Owner of a New Object」と、MS-DTYPのOWNER_RIGHTSの定義）。
-所有者がユーザーの項目を非昇格の実行で戻せることは、Administratorsを拒否専用にしたtokenを使うWindowsのCIのテストで確かめた。
-ただし`CreateFileW`は要求にSYNCHRONIZEを加え（`FILE_FLAG_OVERLAPPED`を付けても同じ）、所有者の暗黙の権限だけでは開けなかった。
-変更するハンドルは`NtOpenFile`でREAD_CONTROL・WRITE_DAC・FILE_READ_ATTRIBUTESだけを求めて開く。
-FILE_READ_ATTRIBUTESは、項目のACLが許可しなくても親ディレクトリを列挙できる呼び出し元に許可された（2026年11月19日、WindowsのCIで観測）。
-所有者がAdministratorsで読めない項目は、非昇格の実行では変更せず、管理者として起動した端末での`update-dotfiles`の実行を案内する。
-非昇格のtokenで親の保護を外すと、OSは書けない配下を更新しないまま成功を返すが、全項目を判定するため、残った配下も同じ走査で読めない項目として見つかる。
-戻しても親から継承するACEがユーザーに許可しない項目は、戻したうえで失敗として報告する。
-`icacls /reset /T`はjunctionの先までたどりうるため案内しない。
-従来の実装が設定したACEは保護付きDACLのディレクトリだけを対象にし、継承したOWNER RIGHTSのACEは対象にしない。
+そのため`update-dotfiles`の更新後処理で、同じユーザーの通常のプロセスが読めない項目も継承へ戻す。
 
-WindowsのCIでは更新検証のhomeが`tempfile.mkdtemp`の配下にあり、継承したACEも対象にした実装は戻した後も全配下を対象と誤認し、2823件の配下ごとに走査と再計算を繰り返して93.7秒を要した。
-明示したACEだけを対象にした実装は、同じ更新検証で5件を戻して5.7秒で終え、明示したOWNER RIGHTSのACEは残らなかった。
-ACLは`GetFileSecurityW`でOSの記録のまま読む。
-親が自動継承の印を持たないと、記録では継承したACEにも`ID`が付かず、明示したACEと区別できない（2026年11月19日、sthenoで観測）。
-`GetNamedSecurityInfoW`は親と比べて`ID`を補うが、1項目あたりの所要時間が約2倍のため使わず、記録のままでも区別できる保護の有無で判定する。
-走査はリンクとjunctionをたどらず、OSの継承の再計算がjunctionの先のACLを変えないこともCIで確かめた。
+外部の仕様と観測は次のとおりである。
+
+- OWNER RIGHTSのACEがなければ、所有者は暗黙にREAD_CONTROLとWRITE_DACを持つ（Microsoftの資料「Owner of a New Object」と、MS-DTYPのOWNER_RIGHTSの定義）。
+  所有者がユーザーの項目を非昇格の実行で戻せることは、Administratorsを拒否専用にしたtokenを使うWindowsのCIで確かめた。
+- `CreateFileW`は要求にSYNCHRONIZEを加え（`FILE_FLAG_OVERLAPPED`を付けても同じ）、所有者の暗黙の権限だけでは開けなかった。
+  そのため`NtOpenFile`でREAD_CONTROL・WRITE_DAC・FILE_READ_ATTRIBUTESだけを求めて開く。
+  FILE_READ_ATTRIBUTESは、ACLが許可しなくても親ディレクトリを列挙できる呼び出し元に許可された（2026年11月19日、WindowsのCI）。
+- 非昇格のtokenで親の保護を外すと、OSは書けない配下を更新しないまま成功を返す。
+  全項目を走査するため、残った配下も同じ走査で見つかる。
+- `icacls /reset /T`はjunctionの先までたどりうるため案内しない。
+- 継承したOWNER RIGHTSのACEも対象にした実装は、WindowsのCIで更新検証のhomeが`tempfile.mkdtemp`の配下にあり、戻した後も全配下を対象と誤認して2823件の配下ごとに走査と再計算を繰り返し、93.7秒かかった。
+  明示したACEだけを対象にした実装は5件を戻して5.7秒で終えた。
+- 親が自動継承の印を持たないと、`GetFileSecurityW`が返すOSの記録では継承したACEにも`ID`が付かず、明示したACEと区別できない（2026年11月19日、sthenoで観測）。
+  `GetNamedSecurityInfoW`は`ID`を補うが1項目あたりの所要が約2倍のため使わず、保護の有無で判定する。
+- OSの継承の再計算がjunctionの先のACLを変えないことをCIで確かめた。
+  WindowsのCIでは空のディレクトリ5051件の走査とACLの読み取りが0.62秒だったため、更新のたびに走査する。
+
 変更する対象は、reparse pointをたどらずに開いたハンドルで判定し直し、同じハンドルで変更する。
 昇格した実行の判定と変更の間に、非昇格のプロセスが対象をjunctionへ差し替えても、差し替え先のACLを変えないためである。
-パスの途中の要素の差し替えとハードリンクにも備え、ハンドルの最終パスが走査したパスと一致しない項目と、ほかのハードリンクを持つファイルは変更しない。
-全項目を対象にした判定では、root外の管理者だけが読める項目の大半が「通常のプロセスが読めない項目」に当たるためである。
-ディレクトリを戻したときのOSによる配下の継承の再計算が、配下のファイルのハードリンクを通じてroot外の実体のACLを変えうる点は対処していない（推論、未検証）。
-WindowsのCIでは、空のディレクトリ5051件の走査とACLの読み取りが0.62秒だったため、更新のたびに走査する。
-
+ディレクトリを戻した時のOSによる配下の継承の再計算が、ハードリンクを通じてroot外の実体のACLを変えうる点は対処していない（推論、未検証）。
 修復を管理サービスの起動時に行う案は、起動の上限30秒の内側で配下全体を走査することになり、昇格した実行が書く前に戻す順序も保証できないため採らない。
 
 ## 昇格した更新での管理サービスの扱い
 
-UACの管理者承認モードで動くユーザーがWindowsで昇格したプロセスから`update-dotfiles`を実行した場合、agents_serverのウォームアップは依存の準備だけを行う。
-管理サービスの起動と公開は省略し、起動条件の成功記録も残さず、次の非昇格の実行へ延期する。
-管理者承認モードでは同じユーザーの通常のプロセスが非昇格のtokenで動き、非昇格の会話の転送側は昇格したプロセスを開けず、昇格したプロセスが受付先として公開した管理サービスとの接続を認証できないためである。
-`windows_security.is_elevated_above_user_processes`が、自身のtokenの昇格とUACのポリシー（`EnableLUA`、組み込みAdministratorの`FilterAdministratorToken`）から判定する。
-SSHのログオンのtokenの種類から通常のプロセスの昇格を判別できるかは確かめていないためである。
-UACが無効な環境と、承認モードを適用しない組み込みAdministrator（GitHub ActionsのWindows runner）では、通常のプロセスも昇格したtokenで動くため、起動と公開を省略しない。
+UACの管理者承認モードのWindowsで、昇格したプロセスから`update-dotfiles`を実行した回は、管理サービスの起動と公開を省き、次の非昇格の実行へ延ばす。
+同じユーザーの通常のプロセスは非昇格のtokenで動き、非昇格の会話の転送側は昇格したプロセスを開けず、昇格したプロセスが公開した管理サービスとの接続を認証できないためである。
+判定にSSHのログオンのtokenの種類を使わないのは、それで通常のプロセスの昇格を判別できるかを確かめていないためである。
 昇格したtokenで起動した会話（SSH経由の`claude`など）の転送側が管理サービスを起動して公開する場合は対象外で、同じ問題が残る。
 
 `update-dotfiles`自体は昇格した実行を拒否しない。
 GitHub ActionsのWindows runnerは昇格したtokenで初回導入と旧コミットからの更新を検証し、SSHからの更新も昇格したtokenで動くためである。
-状態ディレクトリは継承するACLで作成するため、昇格した実行が書いたファイルも同じユーザーの非昇格のプロセスが読める。
-別の作業の調査では、SSHの昇格したtoken（High Mandatory Level）でRedirectionGuardが有効になり、非昇格のユーザーが作成したjunctionをたどれず`WinError 448`になった。
+状態ディレクトリは継承するACLで作るため、昇格した実行が書いたファイルも同じユーザーの非昇格のプロセスが読める。
+SSHの昇格したtoken（High Mandatory Level）ではRedirectionGuardが有効になり、非昇格のユーザーが作ったjunctionをたどれず`WinError 448`になった（別の作業の調査）。
 修復の工程はjunctionをたどらないため影響を受けないが、ほかの工程は昇格した実行で同じ形の失敗を起こしうる。
 
 ## SSHからの非昇格の実行
 
-別のホストのエージェントがsshで入ったWindowsで、`ssh-unelevated`（`pytools/ssh_unelevated/`）は状態を書く処理（`update-dotfiles`、`codex`、`uv`など）をユーザーの普段の権限で実行する。
-鍵認証のsshのセッションのtokenは、ネットワークのログオン（`NT AUTHORITY\NETWORK`）でHigh Mandatory Levelになる（2026年11月19日、sthenoで観測）。
-
-sshのセッションから予定タスク（`LogonType Interactive`、`RunLevel Limited`）を一時登録し、ログオン中のユーザーの対話セッションで実行する。
-タスクのtokenは対話のログオン（`NT AUTHORITY\INTERACTIVE`、`CONSOLE LOGON`）でMedium Mandatory Levelになり、作ったファイルの所有者はユーザーだった（同日、sthenoで観測）。
-普段の非昇格のプロセスと同じ種類のtokenで動くため、書いたファイルを普段のプロセスが読める。
-`runas /trustlevel`はsshのセッションのtokenから制限付きのtokenを作り、対話のログオンのtokenにはならないため採らない（呼び出し元のtokenを制限する仕組みからの推論。sshから試した起動では結果を回収できなかった）。
-sthenoに定義した更新・診断のジョブを名前で起動する案は、確認の内容（ログ、ACL、プロセス、更新、起動確認など）が変わるたびにdotfilesの変更が必要なため採らない。
+`ssh-unelevated`（`pytools/ssh_unelevated/`）は、予定タスク（`LogonType Interactive`、`RunLevel Limited`）を一時登録して、ログオン中のユーザーの対話セッションで実行する。
+鍵認証のsshのセッションのtokenはネットワークのログオン（`NT AUTHORITY\NETWORK`）でHigh Mandatory Levelになる。
+タスクのtokenは対話のログオン（`NT AUTHORITY\INTERACTIVE`、`CONSOLE LOGON`）でMedium Mandatory Levelになり、作ったファイルの所有者はユーザーだった（2026年11月19日、sthenoで観測）。
 sshのセッションは既に管理者の権限を持つため、任意のスクリプトを非昇格で実行できても新しい権限は加わらない。
 
-sshのコマンド行には短い起動部だけを置き、接続先の処理とスクリプトは標準入力からbase64で渡す。
-sshの既定シェルのcmd.exeの1行の上限（8191文字）に掛からないためである。
-Windowsの`atk serve`が接続を集約しているときは、`--emit-request`で起動部と標準入力を受け取って集約した接続で実行し、結果を`--interpret-result`で解釈させる（[design-serve-shell.md](design-serve-shell.md)「WindowsからのSSH接続の集約」）。
-接続先はスクリプトをユーザーの`%TEMP%`の作業ディレクトリへ置き、タスクの引数にはそのパスだけを渡し、タスクは出力と終了コードを同じディレクトリへ書く。
-作業ディレクトリは昇格したセッションが作るが、`%TEMP%`から継承するACLでユーザーが読み書きでき、実行の終わりに消す。
+採らなかった案は次のとおりである。
 
-起動部は標準入力を`[Console]::In`で読まず、そのハンドルを直接読むFileStreamで読む。
-Windows PowerShell 5.1（.NET Framework）のコンソールのstreamは、読む前に`PeekNamedPipe`でパイプの残りを調べる。
-空のまま開いているパイプでは、パイプのハンドルを待つ（.NET Frameworkの`WaitForAvailableConsoleInput`）。
-この待ちは後から本文やEOFがパイプへ届いても戻らない。
-手元が接続から3秒後に本文を送る条件で、sthenoの`ReadToEnd`は5回中5回、`ReadLine`も5回中5回止まった。
-手元が本文をすぐ送り、3秒後に標準入力を閉じる条件でも、`ReadToEnd`は10回中10回止まった。
-FileStreamは同じ2つの条件の計20回のすべてで、本文とEOFが届いた時点で読み終えた（2026年11月19日、sthenoで観測）。
-通常の実行でも、sshdが本文かEOFを書き込む前に読み始めると、同じ待ちに入る（推論）。
-`ssh-unelevated`を8件同時に実行し続けた条件では、修正前の起動部は200回のうち8回が手元の上限まで止まり、接続先のpowershellはsshの切断後も残った。
-同じ時間帯に修正前と交互に実行した修正後の起動部は、200回中0回だった。
-同時実行のない150回と4件同時の150回では、修正前も修正後も止まらなかった。
-修正後は1回の実行の中央値も0.5〜1.9秒短くなった（同日、sthenoで観測）。
-本文の長さを先に送る方式や、改行までを読む方式は採らない。
-読み始めた時点でパイプが空なら同じ待ちに入るためである。
-ハンドルは.NET Frameworkの非公開のフィールド（`_handle`）から取る。
-公開のAPIでは標準入力のハンドルを得られず、P/Invokeの`Add-Type`は実行ごとにC#のコンパイルが必要なためである。
-起動部は本文を60秒以内に読み終えなければ、診断を標準エラーへ書いて終了する。
-手元は結果を受け取れないため、終了コード125を返す。
-起動部を変えるときは、Defenderの検出が増えないことを確かめる。
-計測のために`Get-Process -Id $PID`と時刻の取得を足した試作の起動部は、`Trojan:PowerShell/Powdow.RRA!MTB`として遮断された。
-その実行では、sshが`exec request failed on channel 0`で終わった。
-修正後の起動部は526回の実行で検出されなかった（同日、sthenoで観測）。
+- `runas /trustlevel`: sshのセッションのtokenから制限付きのtokenを作り、対話のログオンのtokenにはならない（呼び出し元のtokenを制限する仕組みからの推論。sshから試した起動では結果を回収できなかった）。
+- sthenoに定義した更新・診断のジョブを名前で起動する案: 確認の内容が変わるたびにdotfilesの変更が要る。
+- 起動部で本文の長さを先に送る方式や、改行までを読む方式: 読み始めた時点でパイプが空なら、`[Console]::In`と同じ待ちに入る。
+- P/Invokeの`Add-Type`で標準入力のハンドルを得る案: 実行ごとにC#のコンパイルが要る。
 
-後始末は次の実行でも収束するようにした。
-タスクと作業ディレクトリの名前へ片付けてよい時刻（上限の120秒後）を入れ、各実行は期限を過ぎたものだけを片付けるため、同時に動く実行には触れない。
-上限に達した場合は、タスクを止めたうえで、コマンド行に作業ディレクトリを含むプロセスとその子孫を終了させる。
-タスクの停止だけではconhost.exeだけが終わり、スクリプトを実行するPowerShellとその子のプロセスが残って作業ディレクトリを消せなかったためである（同日、sthenoで観測）。
-手元でsshを中断しても接続先の処理は続き、スクリプトの終了後に接続先が自身で後始末した（同日、sthenoで観測）。
+### 起動部の標準入力の観測
 
-名前を指定したタスクの照会、開始、停止、削除は、タスクスケジューラーのCOM（`Schedule.Service`）で名前から直接引いて行う。
-`Get-ScheduledTask`は名前を指定してもフォルダーのタスクを列挙し、列挙中に別のタスクが消えると`0x80070002`で失敗する。
-同時に動く別の実行がその実行のタスクを消したときに、待っている実行がこの失敗で終了コード125を返し、実行中のスクリプトを止めて片付けていた（同日、sthenoで観測）。
-別の実行がタスクの登録と削除を繰り返す間に名前の照会を繰り返した測定では、`Get-ScheduledTask`が456回中2回失敗し、COMの`GetTask`は352回中1回も失敗しなかった。
-期限切れの残骸を探す列挙も同じ理由で失敗しうるが、取りこぼした残骸は次回以降の実行が片付けるため、列挙の失敗は無視する。
+2026年11月19日のsthenoで、Windows PowerShell 5.1の`[Console]::In`は次のとおり止まった。
 
-予定タスクの起動は`-File runner.ps1`の形にし、`-EncodedCommand`は使わない。
-試作では`conhost.exe --headless powershell.exe ... -EncodedCommand <base64>`で起動した予定タスクが、スクリプトの内容によってMicrosoft Defenderに遮断された。
-検出名は`Trojan:Win32/ConAtt.SE`である（Defender Operationalのイベント1116・1117）。
-遮断されたタスクは結果を残さずに`LastTaskResult=0x80070005`で終わった。
-コマンド行の長さは原因ではなく、同じスクリプトが`-File`の形では通り、検出もなかった（同日、sthenoで観測）。
-`-EncodedCommand`へ戻す変更は、同様に遮断されうるため行わない。
+- 手元が接続から3秒後に本文を送る条件で、`ReadToEnd`は5回中5回、`ReadLine`も5回中5回止まった。
+  本文をすぐ送り3秒後に標準入力を閉じる条件でも、`ReadToEnd`は10回中10回止まった。
+  FileStreamは同じ2条件の計20回すべてで、本文とEOFが届いた時点で読み終えた。
+- `ssh-unelevated`を8件同時に実行し続けた条件では、修正前の起動部は200回のうち8回が手元の上限まで止まり、接続先のpowershellはsshの切断後も残った。
+  同じ時間帯に交互に実行した修正後の起動部は200回中0回だった。
+  同時実行のない150回と4件同時の150回では、どちらも止まらなかった。
+  修正後は1回の実行の中央値も0.5〜1.9秒短くなった。
 
-スクリプトは予定タスクのジョブの外で実行する。
-タスクスケジューラーは、ユーザーのセッションで動く予定タスクのプロセスを共通の1つのジョブへ入れる（同日、sthenoで観測。PowerToysなど別のタスクのプロセスも同じジョブに属していた）。
-そのジョブの制限（`JobObjectExtendedLimitInformation`のフラグ）は0だった。
-`JOB_OBJECT_LIMIT_BREAKAWAY_OK`、`JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`、`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`のどれも持たない。
-そのため子の切り離し（`CREATE_BREAKAWAY_FROM_JOB`）を指定した起動がアクセス拒否で失敗する。
-Codexは`app-server daemon`を止める前に、切り離した起動を試す（openai/codexの`codex-rs/app-server-daemon/src/backend/windows.rs`の`ensure_detached_launch`）。
-この起動がアクセス拒否で失敗すると、`this Windows launcher prevents background processes from outliving it`のエラーを返す。
-`update-dotfiles`の「Codex pluginのインストール」は、この理由でdaemonを再起動できずに失敗した。
+### Microsoft Defenderの検出
+
+起動部と予定タスクの起動の形を変える時は、Defenderの検出が増えないことを確かめる。
+2026年11月19日のsthenoで次を観測した。
+
+- 計測のために`Get-Process -Id $PID`と時刻の取得を足した試作の起動部は、`Trojan:PowerShell/Powdow.RRA!MTB`として遮断され、sshは`exec request failed on channel 0`で終わった。
+  修正後の起動部は526回の実行で検出されなかった。
+- `conhost.exe --headless powershell.exe ... -EncodedCommand <base64>`の予定タスクが、内容によって`Trojan:Win32/ConAtt.SE`として遮断された（Defender Operationalのイベント1116・1117）。
+  タスクは結果を残さず`LastTaskResult=0x80070005`で終わった。
+  同じスクリプトは`-File`の形では通ったため、`-EncodedCommand`へは戻さない。
+- WMIからのプロセスの生成は、攻撃面の縮小のルール「Block process creations originating from PSExec and WMI commands」を有効にした環境では遮断される。
+  sthenoではこのルールは未設定で、検証の前後で検出（イベント1116・1117、`Get-MpThreatDetection`）は増えなかった。
+
+### 予定タスクのジョブからの切り離し
+
+タスクスケジューラーは、ユーザーのセッションで動く予定タスクのプロセスを共通の1つのジョブへ入れる（2026年11月19日、sthenoで観測。PowerToysなど別のタスクのプロセスも同じジョブに属していた）。
+そのジョブの制限のフラグは0で、`JOB_OBJECT_LIMIT_BREAKAWAY_OK`・`JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`・`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`のどれも持たない。
+Codexは`app-server daemon`を止める前に切り離した起動を試し（openai/codexの`codex-rs/app-server-daemon/src/backend/windows.rs`の`ensure_detached_launch`）。
+それがアクセス拒否で失敗すると`this Windows launcher prevents background processes from outliving it`を返す。
+そのため`update-dotfiles`の「Codex pluginのインストール」がdaemonを再起動できずに失敗した。
 ユーザーが端末から起動したPowerShellと`explorer.exe`はどのジョブにも属していなかった。
+WMIの`Win32_Process.Create`で切り離して起動し直したプロセスはどのジョブにも属さず、Medium Mandatory Levelで動き、切り離した起動も成功した。
 
-`runner.ps1`は予定タスクから`-LeaveTaskJob`付きで起動されると、WMIの`Win32_Process.Create`に`CREATE_BREAKAWAY_FROM_JOB`を指定して自身を起動し直し、その終了を待つ。
-起動し直したプロセスはどのジョブにも属さず、ユーザーのセッションで対話のログオンの非昇格のtoken（Medium Mandatory Level）で動き、切り離した起動も成功した（同日、sthenoで観測）。
-タスクのプロセスがスクリプトの終了まで残るため、タスクの状態による待機の判定はそのまま使える。
-上限到達と期限切れの後始末は、これまでどおりコマンド行に作業ディレクトリを含むプロセスとその子孫を終了させ、起動し直したプロセスの子孫も回収した（同日、sthenoで観測）。
-起動し直せなかった場合は、理由を出力へ書き、終了コードを残さずに終わる。
-
-次の案は採らない。
+採らなかった案は次のとおりである。
 
 - 予定タスクの設定を変える案: 互換性の水準（`Compatibility`のV1、Vista、Win7、Win8）を変えても同じジョブに入った（同日、sthenoで観測）。
-- `explorer.exe`に起動させる案（`ShellWindows`のCOMから`ShellExecute`を呼ぶ）: 起動したプロセスのIDが得られず、待機と停止の判定を作り直す必要がある。
+- `explorer.exe`に起動させる案（`ShellWindows`のCOMから`ShellExecute`）: 起動したプロセスのIDが得られず、待機と停止の判定を作り直す必要がある。
   遠隔操作の手口と同じ形のため、Defenderの検出も招きやすい（推論）。
 - 親プロセスを指定して`explorer.exe`の子として起動する案（`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`）: 実行ごとにC#のコンパイルが要り、親の偽装は検出の対象になりやすい（推論）。
 - sshのセッションから`explorer.exe`のtokenで`CreateProcessWithTokenW`を呼ぶ案: 予定タスクを使わない作りへの書き換えになり、他のプロセスのtokenの複製も検出の対象になりやすい（推論）。
 - Codexのdaemonの再起動だけを避ける案: 切り離して起動する他の処理が同じ理由で失敗する。
 
-WMIからのプロセスの生成は、Defenderの攻撃面の縮小のルール「Block process creations originating from PSExec and WMI commands」を有効にした環境では遮断される。
-sthenoではこのルールは未設定で、検証の前後でDefenderの検出（イベント1116・1117、`Get-MpThreatDetection`）は増えなかった（同日、sthenoで観測）。
+### 後始末
+
+上限に達した時は、タスクの停止に加えて、コマンド行に作業ディレクトリを含むプロセスとその子孫を終了させる。
+タスクの停止だけではconhost.exeだけが終わり、スクリプトを実行するPowerShellとその子が残って作業ディレクトリを消せなかったためである（2026年11月19日、sthenoで観測）。
+手元でsshを中断しても接続先の処理は続き、スクリプトの終了後に接続先が自身で後始末した（同日、sthenoで観測）。
+別の実行がタスクの登録と削除を繰り返す間に名前の照会を繰り返した測定では、`Get-ScheduledTask`が456回中2回失敗し、COMの`GetTask`は352回中1回も失敗しなかった。

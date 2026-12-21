@@ -1,22 +1,9 @@
 from __future__ import annotations
 
-import ast
 import pathlib
 import re
 
 from _test_helpers import _PLUGIN_PREFIX, _tracked_source_paths
-
-
-def test_session_state_design_reference_reaches_local_development_rule() -> None:
-    root = pathlib.Path(__file__).resolve().parent
-    source = root / "agent-toolkit/agent_toolkit/_common/session_state.py"
-    docstring = ast.get_docstring(ast.parse(source.read_text(encoding="utf-8")))
-    assert docstring is not None
-    reference = re.search(r"`([^`]+internals-session-state-common\.md)`", docstring)
-    assert reference is not None
-    target = root / reference[1]
-    assert target == root / "docs/development/internals-session-state-common.md"
-    assert "## 状態ファイルの設計" in target.read_text(encoding="utf-8")
 
 
 def _plugin_documents(root: pathlib.Path) -> list[pathlib.Path]:

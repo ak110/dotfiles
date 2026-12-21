@@ -10,7 +10,14 @@ import json
 
 import pytest
 
-from agent_toolkit._agents_server import backends, configured_model, managed_interrupt, manager_start, manager_start_lifecycle
+from agent_toolkit._agents_server import (
+    backends,
+    configured_model,
+    launch_admission,
+    managed_interrupt,
+    manager_start,
+    manager_start_lifecycle,
+)
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
 from agent_toolkit._atk import antigravity_usage, claude_connection, config_resolution
 from agent_toolkit._atk import config as atk_config
@@ -27,6 +34,8 @@ _RESET = _START + _WEEK
 _SUPERVISOR = "supervisor-session"
 _ORCHESTRATOR = "orchestrator-session"
 _LANE = "lane-session"
+_AUDIT = "audit-session"
+_RELEASE = "release-session"
 _INTERACTIVE = "interactive-session"
 
 
@@ -37,12 +46,13 @@ def _observe(monkeypatch: pytest.MonkeyPatch, hours: float, percent: float) -> i
     return now
 
 
-def _publish(session_id: str, launcher: str) -> None:
+def _publish(session_id: str, launcher: str, model_type: str = "execute") -> None:
     session_registry.publish(
         session_id,
         state=session_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd="/work",
+        model_type=model_type,
         turn_seq=1,
         launcher_session_id=launcher,
         owner_root_session_id=launcher,
@@ -51,11 +61,13 @@ def _publish(session_id: str, launcher: str) -> None:
 
 @pytest.fixture(autouse=True)
 def _process_loop() -> None:
-    """スーパーバイザーが起動したオーケストレーターと、オーケストレーターが起動したレーン担当がいる。  pyfltr: allow-comment"""
+    """スーパーバイザーが起動した3つの担当と、オーケストレーターが起動したレーン担当。  pyfltr: allow-comment"""
     directory = orchestrator_identity.supervisor_directory()
     directory.mkdir(parents=True, exist_ok=True)
     (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": _SUPERVISOR}), encoding="utf-8")
-    _publish(_ORCHESTRATOR, _SUPERVISOR)
+    _publish(_ORCHESTRATOR, _SUPERVISOR, "orchestrate")
+    _publish(_AUDIT, _SUPERVISOR, "review")
+    _publish(_RELEASE, _SUPERVISOR)
     _publish(_LANE, _ORCHESTRATOR)
 
 
@@ -66,22 +78,52 @@ def _claude_only(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_process_loop_is_found_by_tracing_the_launchers() -> None:
-    assert managed_interrupt.under_supervisor(_ORCHESTRATOR)
-    assert managed_interrupt.under_supervisor(_LANE)
-    # オーケストレーターの起動（起動元がスーパーバイザー自身）と対話からの起動は含めない。  pyfltr: allow-comment
-    assert not managed_interrupt.under_supervisor(_SUPERVISOR)
-    assert not managed_interrupt.under_supervisor(_INTERACTIVE)
-    assert not managed_interrupt.under_supervisor(None)
+def test_orchestrator_is_found_from_the_supervisor_record() -> None:
+    """登録に`model_type`がなくても、スーパーバイザーの記録の今と歴代のオーケストレーターは見分ける。  pyfltr: allow-comment"""
+    _publish("current-orchestrator", _SUPERVISOR, "")
+    _publish("earlier-orchestrator", _SUPERVISOR, "")
+    state = {
+        "supervisor_id": _SUPERVISOR,
+        "orchestrator": "current-orchestrator",
+        "orchestrators": [{"session_id": "earlier-orchestrator"}],
+    }
+    (orchestrator_identity.supervisor_directory() / state_file.NAME).write_text(json.dumps(state), encoding="utf-8")
+    assert managed_interrupt.launched_by_supervisor("current-orchestrator")
+    assert managed_interrupt.launched_by_supervisor("earlier-orchestrator")
+    assert not managed_interrupt.launched_by_supervisor(_AUDIT)
 
 
-def test_new_work_is_decided_from_the_launcher_and_finishing_marks() -> None:
-    assert manager_start.quota_new_work(_LANE)
+@pytest.mark.parametrize(("caller", "new_work"), [(_ORCHESTRATOR, True), (_AUDIT, False), (_RELEASE, False), (_LANE, False)])
+def test_direct_launch_paces_only_what_the_orchestrator_starts(monkeypatch, caller, new_work) -> None:
+    """直接起動の入口も、オーケストレーターが始める起動だけを新しい作業として止める。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server import direct_launch_quota
+
+    _observe(monkeypatch, 0.3 * 168, 60.0)
+    reason = direct_launch_quota.blocked_reason("claude", "execute", env={"CLAUDE_CODE_SESSION_ID": caller})
+    assert (reason is not None) is new_work
+
+
+def test_orchestrator_is_found_from_the_direct_launcher() -> None:
+    assert managed_interrupt.launched_by_supervisor(_ORCHESTRATOR)
+    # レーンの担当（起動元がオーケストレーター）、スーパーバイザー自身、対話からの起動は含めない。  pyfltr: allow-comment
+    assert not managed_interrupt.launched_by_supervisor(_LANE)
+    # 監査役と定時便の公開担当も含めない。変更前はスーパーバイザーの直下をすべて含めていた。  pyfltr: allow-comment
+    assert not managed_interrupt.launched_by_supervisor(_AUDIT)
+    assert not managed_interrupt.launched_by_supervisor(_RELEASE)
+    assert not managed_interrupt.launched_by_supervisor(_SUPERVISOR)
+    assert not managed_interrupt.launched_by_supervisor(_INTERACTIVE)
+    assert not managed_interrupt.launched_by_supervisor(None)
+
+
+def test_new_work_is_only_what_the_orchestrator_starts() -> None:
+    """オーケストレーターの起動だけを新しい作業とし、レーンの担当の起動は申告なしで仕上げとする。  pyfltr: allow-comment"""
+    assert manager_start.quota_new_work(_ORCHESTRATOR)
+    assert not manager_start.quota_new_work(_LANE)
     assert not manager_start.quota_new_work(_INTERACTIVE)
     with manager_start_lifecycle.FINISHING_LAUNCH.set(True):
-        assert not manager_start.quota_new_work(_LANE)
+        assert not manager_start.quota_new_work(_ORCHESTRATOR)
     with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set("着手済みの差分の実行レビュー"):
-        assert not manager_start.quota_new_work(_LANE)
+        assert not manager_start.quota_new_work(_ORCHESTRATOR)
     # 最初の応答より前の切り替えは、起動の時に決めた区分を渡す。  pyfltr: allow-comment
     with manager_start_lifecycle.FINISHING_LAUNCH.set(True), manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(True):
         assert manager_start.quota_new_work(_INTERACTIVE)
@@ -143,10 +185,10 @@ def test_temporary_release_lets_urgent_work_start(monkeypatch) -> None:
 def test_start_refusal_tells_new_work_to_wait_and_finishing_work_to_pass_the_reason(monkeypatch) -> None:
     _observe(monkeypatch, 0.3 * 168, 60.0)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により") as caught:
-        manager_start.check_claude_quota("execute", new_work=True)
+        launch_admission.check_claude_quota("execute", new_work=True)
     next_action = caught.value.next_action or ""
     assert "claude_quota_override" in next_action and "新しい作業" in next_action
-    manager_start.check_claude_quota("execute", new_work=False)
+    launch_admission.check_claude_quota("execute", new_work=False)
 
 
 def _condition(monkeypatch: pytest.MonkeyPatch, condition: str) -> list[tuple[str, str, str]]:
@@ -156,7 +198,7 @@ def _condition(monkeypatch: pytest.MonkeyPatch, condition: str) -> list[tuple[st
         atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test"})
         monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
         monkeypatch.setattr(
-            manager_start.api_credits,
+            launch_admission.api_credits,
             "order",
             lambda connections, key, **_kw: sorted(connections, key=lambda connection: key(connection) == "credits"),
         )
@@ -204,18 +246,17 @@ async def test_process_loop_new_work_does_not_use_the_subscription_over_the_pace
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("condition", _CONDITIONS)
-@pytest.mark.parametrize("launcher", [_INTERACTIVE, _LANE])
+@pytest.mark.parametrize("launcher", [_INTERACTIVE, _LANE, _AUDIT, _RELEASE])
 async def test_finishing_and_interactive_launches_keep_using_claude(tmp_path, monkeypatch, condition, launcher) -> None:
     from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
 
     _observe(monkeypatch, 0.3 * 168, 60.0)
     _condition(monkeypatch, condition)
-    # 対話からの起動はそのまま、process-loopのレーンは仕上げの理由を渡して起動する。  pyfltr: allow-comment
-    override = "着手済みの差分の実行レビュー" if launcher == _LANE else None
+    # 対話からの起動も、process-loopのレーンの担当の起動も、仕上げの理由を渡さずに起動する。  pyfltr: allow-comment
+    # 変更前は、レーンの担当の起動も新しい作業として外していた。  pyfltr: allow-comment
     async with _manager_with_fake("claude") as (manager, claude_backend):
         monkeypatch.setattr(manager, "launcher_session_id", lambda: launcher)
-        with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set(override):
-            result = await manager.start("execute", "作業", str(tmp_path))
+        result = await manager.start("execute", "作業", str(tmp_path))
         assert result["engine"] == "claude"
         assert claude_backend.start_calls
         session = manager.sessions[result["session_id"]]
@@ -286,7 +327,7 @@ def test_status_lines_follow_the_same_judgement(
     assert ("現在停止中" in guard_line) is stopped
     if stopped and percent < 100:
         assert "理由 使用率が前回のリセットからの経過の割合を超えている" in line and "解除見込み" in line
-        assert "着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" in line
+        assert "着手済みの作業を仕上げる起動は`claude_quota_override`を付けて起動できる" in line
     assert "不明" in cli.claude_guard_line(now + 3600)
 
 
@@ -309,3 +350,42 @@ def test_usage_screen_forecast_uses_the_weekly_average(monkeypatch: pytest.Monke
     snapshot = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
     (window,) = [item for item in snapshot["windows"] if item["engine"] == "claude" and item["window_id"] == "weekly_all"]
     assert "forecast" not in window
+
+
+def test_cli_rerun_keeps_owner_but_paces_the_orchestrator(monkeypatch) -> None:
+    """CLIの所有者は同じでも、元の呼出元がオーケストレーターの要求だけを止める。  pyfltr: allow-comment"""
+    from unittest.mock import patch
+
+    from agent_toolkit._agents_server import direct_launch_quota, tool_commands
+    from agent_toolkit._common import runtime_environment
+
+    _observe(monkeypatch, 0.3 * 168, 60.0)
+    state = {"supervisor_id": _SUPERVISOR, "orchestrator": _ORCHESTRATOR}
+    (orchestrator_identity.supervisor_directory() / state_file.NAME).write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _ORCHESTRATOR)
+    with patch.object(orchestrator_identity.subprocess, "run") as run:
+        run.return_value.returncode = 0
+        assert orchestrator_identity.rerun_as_supervisor(["agents", "start"]) == 0
+    env = run.call_args.kwargs["env"]
+    owner = env["CLAUDE_CODE_SESSION_ID"]
+    assert owner == _SUPERVISOR
+    with runtime_environment.bind(tool_commands._caller(env)):
+        assert manager_start.quota_new_work(owner)
+        assert not manager_start.quota_new_work(_LANE)
+        with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set("仕上げ"):
+            assert not manager_start.quota_new_work(owner)
+    with runtime_environment.bind(tool_commands._caller(orchestrator_identity.environment(owner))):
+        assert not manager_start.quota_new_work(owner)
+        assert direct_launch_quota.blocked_reason("claude", "execute", env=env)
+        assert not direct_launch_quota.blocked_reason("claude", "execute", env=env, finishing=True)
+
+
+def test_rerun_caller_does_not_follow_delegates_or_change_verification() -> None:
+    from agent_toolkit._atk import run_command
+    from agent_toolkit._common import mcp_environment
+
+    for caller in (_ORCHESTRATOR, "successor"):
+        env = {"AGENT_TOOLKIT_ORCHESTRATOR_RERUN_CALLER": caller}
+        assert run_command.execution_conditions(env) == run_command.execution_conditions({})
+        mcp_environment.strip_conversation_context(env)
+        assert not env

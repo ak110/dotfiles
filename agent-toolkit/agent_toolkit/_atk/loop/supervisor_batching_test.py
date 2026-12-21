@@ -35,7 +35,7 @@ _URGENT: dict[str, Callable[[sv.Supervisor, FakeOps], None]] = {
     "failed-end": lambda _supervisor, ops: ops.end("worker", status="failed", text=ROUTINE),
     "interrupted-end": lambda _supervisor, ops: ops.end("worker", status="interrupted", text=ROUTINE),
     "blocked-end": lambda _supervisor, ops: ops.end("worker", text="確認した\n  続行できない区分: owner_input"),
-    "report-without-notice": lambda _supervisor, ops: ops.end("lane", text="統合準備完了\n報告: /nonexistent/ready.json"),
+    "report-without-notice": lambda _supervisor, ops: ops.end("lane", text="引き渡し完了\n報告: /nonexistent/ready.json"),
     "important-audit": lambda supervisor, _ops: supervisor.state.pending.append(
         {"id": "audit-1", "audit": "オーケストレーターへの伝言:\n- 【重要】枠が尽きる"}
     ),

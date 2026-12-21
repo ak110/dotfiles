@@ -1,7 +1,7 @@
 """起動時に登録する共通fixture。自動の差し替えは元のディレクトリ境界だけへ適用する。
 
 package collectorが収集順で再生成されても、fixtureの登録を失わないようにする。
-上流pytestの修正採用後の撤去条件はdocs/development/design-packages-test-isolation.mdに記す。
+上流pytestの修正採用後の撤去条件はdocs/development/design-packages.md「テストの実行環境の隔離」に記す。
 """
 
 import asyncio
@@ -427,6 +427,22 @@ def _fix_time_zone() -> None:
         time.tzset()
 
 
+def _check_lane_targets(config: pytest.Config) -> None:
+    if os.environ.get("CI") or not delegated_session.is_delegated(os.environ) or hasattr(config, "workerinput"):
+        return
+    root = config.rootpath
+    if config.args_source is pytest.Config.ArgsSource.ARGS:
+        broad = {root, root / "agent-toolkit", root / "pytools", root / "scripts"}
+        if not any((config.invocation_params.dir / arg.partition("::")[0]).resolve() in broad for arg in config.args):
+            return
+    branch = _git_command.optional_stdout(["branch", "--show-current"], root)
+    if branch and branch.strip() not in {"develop", "master", "main"}:
+        raise pytest.UsageError(
+            "レーンで広い範囲の試験を実行すると、ほかの検査が共有枠を待ち続けます。"
+            "変更した試験ファイルを指定してください。候補全体の検査: uv run --frozen python scripts/ci_candidate.py"
+        )
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     """共有検証の所有と一時領域をpytestの寿命へ結び、配布CLIの依存環境の保存先を固定する。
@@ -436,6 +452,7 @@ def pytest_configure(config: pytest.Config) -> None:
     """
     _fix_time_zone()
     _validate_import_root(config)
+    _check_lane_targets(config)
     pytest_timeout_floor.apply_lane_default(config)
     pytest_cpu_budget.configure(config)
     if not config.pluginmanager.is_registered(xdist_stop):

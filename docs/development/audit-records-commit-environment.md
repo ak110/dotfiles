@@ -11,9 +11,7 @@ uv 0.13.0で、`UV_PROJECT_ENVIRONMENT`で隔離した仮想環境を使い、do
 
 仮想環境のPythonバージョンの保持と再構築は、対象プロジェクト自身の`.python-version`の有無、`UV_PYTHON`の指定、`--python`の明示で結果が変わる。
 条件ごとの観測は次節の表にある。
-`agent-toolkit/`は`.python-version`を持たないため、`--python`を渡さない同期は既存の仮想環境をリポジトリ直下が指定するPythonバージョンで構築し直さない。
-その後`agent-toolkit/pyproject.toml`の`requires-python`が`>=3.15`となり、`agent-toolkit/`を3.14で同期する手順は解決の不一致で終了コード2となって成立しなくなった。
-このためPythonバージョンの保持は、`requires-python`が`>=3.14`で依存を持たない一時プロジェクトを`.python-version`（`3.15`）を置いたディレクトリの直下に作成し、`agent-toolkit/`と同じ配置で再現した。
+`.python-version`を持たないプロジェクトでの保持は、`requires-python`が`>=3.14`で依存を持たない一時プロジェクトを`.python-version`（`3.15`）を置いたディレクトリの直下に作成し、`agent-toolkit/`と同じ配置で再現した。
 
 余分なパッケージの残存と除去の再検証手順を次に示す。
 `WORKTREE`にはdotfilesの作業ツリーの絶対パス、`TMP_DIR`には作業ツリーの外に用意した空の一時ディレクトリの絶対パスを設定する。

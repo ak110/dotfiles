@@ -125,6 +125,11 @@ def _run_completion_launcher(
     environment: dict[str, str] | None = None,
     flag: str | None = None,
 ) -> int:
+    """Claude Codeを起動し、完了報告の後の自動終了を待つ。
+
+    自動終了の確認でセッションに残り、後で手動終了しても完了報告は表示されるため、報告の表示だけでは自動終了したか分からない。
+    pyfltr: allow-comment
+    """
     launch = uuid.uuid4().hex
     env = {**(os.environ if environment is None else environment), completion_exit.LAUNCH_ENV: launch}
     root = host_homes.claude_config_dir(env, home=home)

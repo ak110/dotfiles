@@ -210,7 +210,8 @@ class Spending:
         windows: dict[str, list[payg_ledgers.Window]] = {}
         amounts: dict[str, int] = {}
         with usage_observation.allocation_database(self._root, write=False) as db:
-            assert db is not None
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
+                return {}
             rows = db.execute(
                 "SELECT request, session_id, started_at, COALESCE(settled_until, ended_at), actual FROM payg_turn"
                 " WHERE engine=? AND account=? AND session_id IS NOT NULL",
@@ -241,9 +242,6 @@ class Spending:
         額はsessionごとに残し、下げるのは、残した額より後に測り始めた実測で、そのsessionの全ての記録を読めた時だけにする。
         登録簿や記録を読めないsession、週の途中で別の接続へ移って対象から外れたsessionは、残した額を保つ。
         """
-        with self._write() as db:
-            assert db is not None
-            self._execute_schema(db)
         measured_at = time.time_ns()
         reported = self._refresh_charges(wallet_topology, now)
         spend = payg_budget.UntrackedSpend(self._tracked(wallet_topology, week, reported))
@@ -619,15 +617,17 @@ class Spending:
         )
         return unposted / MICRO_USD
 
-    def with_reservations(self, status: payg_budget.PaygBudgetStatus) -> payg_budget.PaygBudgetStatus:
+    def with_reservations(self, status: payg_budget.PaygBudgetStatus, *, refresh: bool = True) -> payg_budget.PaygBudgetStatus:
         """未確定の仮計上を含めて、上限に達したかを判定し直す。 pyfltr: allow-comment"""
-        self.settle()
+        if refresh:
+            self.settle()
         if status.requires_shared_authority:
             return dataclasses.replace(status, allowed=status.allowed and status.wallet_protocol)
         if not status.allowed or status.unlimited or status.budget_usd is None:
             return status
         wallet = topology(status.engine, status.account, self._host)
-        self._refresh_charges(wallet, self._clock())
+        if refresh:
+            self._refresh_charges(wallet, self._clock())
         ledger = self._ledger()
         week = status.week_start.date()
         posted, unposted = ledger.totals(wallet, week)

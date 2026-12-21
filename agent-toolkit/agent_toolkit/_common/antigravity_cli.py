@@ -46,6 +46,7 @@ def launch_environment(environment: Mapping[str, str], *, windows: bool = sys.pl
     Windowsの更新確認（`agy --bg-updater`）はコンソールを持たずに`agy --version`を起動し、そのコンソールが
     既定の端末（Windows Terminal）へ引き渡されて前面に出る。起動フラグは孫へ届かないため環境変数で止める。
     値は`true`に限る（`1`では止まらない）。止めた分の更新は`update-dotfiles`が行う。
+    以上は2026年12月9日にagy 1.5.27で観測した。Linuxでは自動更新を残す。
     """
     result = {key: value for key, value in environment.items() if key.upper() not in {"GEMINI_API_KEY", "GOOGLE_API_KEY"}}
     if windows:

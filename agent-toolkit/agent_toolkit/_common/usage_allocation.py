@@ -316,6 +316,10 @@ class Store:
         self._environment = environment
         self._clock = clock
 
+    def now(self) -> float:
+        """店の時計の現在時刻。再試行の時期の判定を、店の記録と同じ時計で行うために使う。  pyfltr: allow-comment"""
+        return self._now()
+
     def _now(self) -> float:
         now = self._clock()
         if not math.isfinite(now):
@@ -465,6 +469,14 @@ class Store:
             return True
 
     def record_observation(self, observation: Observation, *, commit_guard: Callable[[], AbstractContextManager[bool]]) -> None:
+        if not 0 <= self._now() - observation.observed_at <= usage_observation.FRESH_SECONDS:
+            return
+        if any(
+            (row.engine, row.account) == (observation.engine, observation.account)
+            and row.observed_at >= observation.observed_at
+            for row in self.snapshot().observations
+        ):
+            return
         with usage_observation.allocation_database(self._root, write=True, best_effort=True) as db:
             if db is None or not 0 <= self._now() - observation.observed_at <= usage_observation.FRESH_SECONDS:
                 return

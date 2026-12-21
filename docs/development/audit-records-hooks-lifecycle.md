@@ -5,19 +5,15 @@
 ## agent-toolkit/agent_toolkit/_hooks/stop.py：未配送通知を次ターンへ返す：2026年10月10日
 
 Claude Code 2.1.296の非対話CLIで、goalなし・ありの専用sessionを1件ずつ起動した。
-対象は基準commit `fb5cbb72380af87aa26c302816b0c87efdb17004`へ本変更の未commit差分を加えた作業ツリーである。
-配布するStopの起動コマンドを一時settingsへ登録し、実際のstdin・応答・終了コードを保存した。
+対象は基準commit `fb5cbb72380af87aa26c302816b0c87efdb17004`に変更を加えた作業ツリーで、配布するStopの起動コマンドを一時settingsへ登録した。
 各sessionはBashで固定文字列を1回だけ背景出力し、Read前に待機を表明した。
 両方でStopは終了0の`continue: false`を返した後、同じsessionがtask-notificationによる次ターンで再開した。
 Readは背景の出力ファイルの全量と`[exited with code 0]`を取得し、最終結果は`terminal_reason: completed`だった。
 goalありでは実際の`Goal set`、待機時の未充足評価、結果受領後の正常終了を保存した。
 追加のgoal観測では`--debug-file`を指定した。
 同じ条件の評価は待機時に`ok: false`、通知からの再開後に`ok: true`となり、その後にsessionのStop評価hookが除去された。
-この追加観測の実行記録は`atk-command-t1dania1/record.json`、詳細索引は`session-4bef2h87/goal-evaluation-observation.json`にある。
 バックグラウンドコマンドの再発行と追加のユーザー入力はなかった。
 
-証拠索引は管理対象一時領域の`session-4bef2h87/delivery-observations.json`で、各条件のargv・session・両出力・StopログとCLI終了を保持する。
-外側の実行記録は`atk-command-pez6xwtn/record.json`へ保存した。
 再検証は`claude --version`と`--help`を確認し、専用sessionで同じBash・Readの順序を指示する。
 起動には次の公開引数を使う。
 
@@ -29,8 +25,7 @@ claude -p --session-id <専用UUID> --setting-sources '' --strict-mcp-config \
 
 goalありは公開された`/goal`を先頭に置き、設定・評価・同一sessionの再開を併せて確認する。
 Stopの応答だけやホストのtask_notificationだけを、モデルによる結果受領の代用にしない。
-他のblockとの合成は`stop_test.py`が扱い、本実機観測はblockなしのBash結果に限る。
-上流の修正やIssue投稿は行わない。
+本実機観測はblockなしのBash結果に限る。
 上流改善後に同条件で警告による継続が通知配送を妨げなくなったことを確認して、回避の撤去を判断する。
 
 ## agent-toolkit/agent_toolkit/_hooks/user_prompt_submit.py：UserPromptSubmitの出所欄：2026年9月17日
@@ -71,4 +66,4 @@ SessionEnd hook自体は完了状態0だった。
 
 再検証では`claude -p`へ同じSessionEnd設定、専用の`--session-id`、`--debug-file`を指定し、CLIの終了コードと結果JSON、標準エラー、debugログの登録・完了状態・予算・`Hook cancelled`の有無を確認する。
 常駐ループ用の環境変数を検証用CLIへ継承させない。
-2026年9月26日以降のSessionEnd hookはセッション単位の領域を削除しないため、同IDで作成した領域の終了後の不在はhookの完了の観測に使わない。
+セッション単位の領域の終了後の不在は、hookの完了の観測に使わない。

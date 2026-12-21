@@ -168,6 +168,10 @@ def compose_session_start(
 
 
 def _without_screen() -> bool:
+    """run-skillと、`CLAUDE_CODE_ENTRYPOINT`が`sdk-cli`（`claude -p`）の起動を画面のない起動とする。  pyfltr: allow-comment
+
+    対話の`cli`、agents_serverの委譲先の`sdk-py`、未観測の値と未設定は、画面のある起動の文面のままにする。
+    """
     return bool(os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID")) or os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli"
 
 

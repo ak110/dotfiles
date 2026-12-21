@@ -1,5 +1,5 @@
 ---
-verified-digest: d62471aaab17e62f3cae21f7f5007f52535b74c6cd2510b3c7db9ec768685398
+verified-digest: 14cd76254c5a7321498325d3dca4227ca645c54ab87306b63bb42071224ab4c6
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -36,7 +36,7 @@ verifies:
 cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ```
 
-- 10シナリオで合計265通りを列挙する。
+- 10シナリオで合計266通りを列挙する。
   このほか、別系統が先に公開された後の更新候補の再予約・公開の前後に、通常接続の索引予約を入れた4通りを検査する。
   この4通りは、再予約だけでは共有受付が変わらず、通常側の予約も受付を戻さないことを確かめる索引の検査で、MCPの接続を起動しない。
   同世代の再起動は、先発の終了と後処理の順序を保ち、後発の発見記録の書き込みを合流させる3通りも検査する。
@@ -101,6 +101,13 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
     `attach`と受信の本体、終了を待つ間の実時間は代用する。
   - 接続先が接続を閉じず、残る出来事もなければ、ホストの入力終了で転送プロセスを終える。
   - 範囲は、旧世代1つ、新世代1つ、別の処理による起動ロックの保持1回、転送プロセス1つである。
+  - 管理領域は削除されない（起動ロックの取得後の`file_lock.still_at`は常に真とする）。
+    退役（`GenerationRegistry.retire`）は実際に行うため、読み取った受付の予約が索引から整理され、起動ロックの取得後の予約の確認でやり直す順序はこの網羅検査に含まれる（「結果」の`late-publish`）。
+    使い終わった隔離領域の削除と、予約・ロックの取り直しの順序は単体の試験が確かめ、この網羅検査の範囲に含めない。
+    `service_prune_test.py`は、世代索引のロックを開いた後、取る前に領域が消される順序で、作り直した領域で取り直して予約を書くことを確かめる。
+    `service_forward_startup_test.py`の`test_startup_after_area_removal_publishes_a_valid_reservation`は、`ensure_service`が予約か受付の読み取りの後に領域を失う次の3つの順序で、予約からやり直し、起動ロックを取った領域の予約で起動・公開することを確かめる。
+    受付を読んだ後、起動ロックを開く前に領域が消されて作り直される順序、起動ロックを待つ間に領域が消される順序、Windowsの削除がロックを閉じてから領域を移すまでの間に予約が書かれる順序（POSIXでロックを閉じてから移す分岐を通して再現する）である。
+    起動の試行は初回を含めて最大3回で、3回とも予約を失う順序と、Windowsの実機での移動は確かめていない。
 
 ## 性質と害
 
@@ -131,6 +138,17 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 ## 結果
 
+2026年12月22日、`ensure_service`が起動ロックを取った後に、取った領域の世代索引に使う世代の予約があることを確かめ、無ければ予約か受付の読み取りからやり直すよう変えた（WI 20261221-180604-001。試行は初回を含めて最大3回）。
+Linuxで53件を実行して違反はなかった。
+`late-publish`は28通りから29通りに増えた。
+読み取った受付Aが起動ロックの取得の前に退役して索引から整理され、やり直してBへ接続する順序が加わったためで、結果の分布（終了コード0、起動なし）は変わらない。
+性質とモデルは変えていない。
+同日、試行の回数の上限に説明を足し、前提の記述を直した後にも53件を実行し、件数と分布は同じで違反はなかった。
+
+2026年12月22日、`atk serve versions`だけが使う`observe_non_accepting`で、欠けた記録を判定不能に数えるよう変えた。
+その後にLinuxで53件を実行して違反はなかった（WI 20261221-142642-001）。
+性質とモデルは変えていない。
+
 2026年12月21日、閉じ終えた生I/Oを持つ会話の移譲と再試行の一時停止を変え、`service_coordinator.py`から受付の公開・取り込み・移譲の予定を別ファイルへ分けた後に、Linuxで53件を実行して違反はなかった（WI 20261218-161811-002）。
 性質とモデルは変えていない。
 
@@ -144,7 +162,7 @@ Linuxで53件が成功し、再接続・拒否・転送先切替の変異3件を
 | `switch` | 6 | すべて終了コード0、起動なし |
 | `shutdown` | 6 | すべて終了コード0、起動1回 |
 | `unlocked-shutdown` | 4 | すべて終了コード0、起動1回 |
-| `late-publish` | 28 | すべて終了コード0、起動なし |
+| `late-publish` | 29 | すべて終了コード0、起動なし |
 | `switch-shutdown` | 78 | すべて終了コード0、起動1回 |
 | `new-style-switch-shutdown` | 78 | すべて終了コード0、起動1回 |
 | `denied-shutdown` | 10 | すべて終了コード0、起動1回 |

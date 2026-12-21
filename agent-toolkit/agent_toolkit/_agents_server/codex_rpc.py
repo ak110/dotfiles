@@ -380,6 +380,11 @@ class JsonRpcProcess:
         await self._send(message)
 
     async def _read_stdout(self) -> None:
+        """固定長のchunkを蓄積して改行ごとにJSON-RPC recordへ復元し、1 recordの長さに上限を置かない。  pyfltr: allow-comment
+
+        `StreamReader.readline()`のlimitを大きくする案は、その値を超えたplanやdiffの応答でreaderを止めるため採らない。
+        無制限に一度で読む案も、backpressureとメモリー使用量を有界にできないため採らない。
+        """
         assert self.process is not None and self.process.stdout is not None
         buffer = bytearray()
         try:

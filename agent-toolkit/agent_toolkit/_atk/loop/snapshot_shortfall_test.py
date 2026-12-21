@@ -419,12 +419,6 @@ def test_queue_reassessment_includes_work_and_temporary_reset_even_at_target(
     assert len(lines) == 1
     assert "通常2件（最古20261207-100200-001.md）" in lines[0]
     assert "マージ用1件（最古20261207-100300-001.md）" in lines[0]
-    assert snapshot.recovery_lines(directory) == []
-    directive = "臨時回復: Codex 13時、08:11残38%、08:37残37%"
-    key = loop_judgment.add_directive(directory, "orch-session-2", directive)
-    assert directive in snapshot.recovery_lines(directory)[0]
-    loop_judgment.release_directive(directory, "orch-session-2", key)
-    assert snapshot.recovery_lines(directory) == []
 
 
 def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -465,9 +459,9 @@ def test_efficiency_linked_wi_persists_in_queue_until_started_or_closed(
     periodic.record(directory, "orch-session-2", ["efficiency"], at=now, wi=target)
     assert periodic.efficiency_wi(directory) == target
 
-    # 判断記録の追加・置換やオーケストレーター交代後も載り続ける。  # pyfltr: allow-comment
-    first_dir = loop_judgment.add_directive(directory, "orch-session-2", "判断A")
-    loop_judgment.replace_directive(directory, "orch-session-2", first_dir, "判断B")
+    # 段取りの書き直しやオーケストレーター交代後も載り続ける。  # pyfltr: allow-comment
+    loop_judgment.update_lane_reason(directory, "orch-session-2", "段取りA")
+    loop_judgment.update_lane_reason(directory, "orch-session-2", "段取りB")
     state_path = directory / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
     state["orchestrator"] = "orch-session-3"

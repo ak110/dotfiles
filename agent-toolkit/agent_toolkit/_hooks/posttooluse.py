@@ -139,6 +139,14 @@ _WI_FILENAME = re.compile(r"(?<![0-9A-Za-z_-])\d{8}-\d{6}-\d{3}\.md(?!\.?[0-9A-Z
 
 
 def _wi_filename_notice(prompt: str, source: str, *, subject: str) -> str | None:
+    """発話にあるWIのファイル名と、本文を取得する`atk wi show`を1件の情報通知で示す。
+
+    取得の手段はWIを扱うスキルを起動した後にしか届かず、ファイル名だけの依頼でファイル検索を続けた事例（2026年12月6日）による。
+    入口の常時読み込みの本文へ足す案は、常に読む量が増え発話の直後に読まれる保証もないため採らない。
+    誤って出ても1行の情報通知で害が小さいため、コードブロックや引用の中の名前は除かない。
+
+    pyfltr: allow-comment
+    """
     names = list(dict.fromkeys(_WI_FILENAME.findall(prompt)))
     if not names:
         return None

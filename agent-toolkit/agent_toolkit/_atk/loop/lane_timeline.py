@@ -8,12 +8,10 @@ from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_records, lane_report
 from agent_toolkit._atk.loop import lane_review_rounds
-from agent_toolkit._common import session_launchers, task_documents
 
 LANE_INPUT = "レーン識別子"
 EXEC_ROLE = "exec.subagent.md"
 _STEP_DIGEST = re.compile(r"-[0-9a-f]{8}$")
-_PERMIT_LINE = re.compile(r"(?:^|: ?)統合許可(?:$|[。、\s])")
 
 
 def stamp_of(value: object) -> float | None:
@@ -80,7 +78,6 @@ class Timeline(TypedDict):
     integrated_at: float | None
     ready_to_integrated_seconds: int | None
     ready_to_integrated_running: bool
-    integration_permits: int | None
     verification_runs: int | None
     verification_failures: list[float] | None
     verification_steps: list[VerificationRun] | None
@@ -144,49 +141,6 @@ def _review_count(
     return lane_review_rounds.count(lane, reports, sessions)
 
 
-def permit_counts(state_root: pathlib.Path, lanes: set[str]) -> dict[str, int]:
-    """agents_serverの会話の記録から、レーンごとに継続指示`統合許可`を送った回数を数える。  pyfltr: allow-comment
-
-    レーン担当（`exec.subagent.md`）の会話は、起動の入力の`レーン識別子`でレーンに結び付ける。
-    1行目が`統合許可`の継続指示と、文中で`統合許可。`と許可を伝えた追送を数える。担当の交代で会話が複数あれば合算する。
-    記録は回ごとの時刻を持たないため、回数だけを返す。会話の記録がないレーンは結果に含めない。  pyfltr: allow-comment
-    """
-    found: dict[str, int] = {}
-    directory = session_launchers.registry_directory(state_root)
-    if not lanes or not directory.is_dir():
-        return found
-    markers = {lane: f"{LANE_INPUT}: {lane}" for lane in lanes}
-    for path in directory.glob("*.json"):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError, UnicodeError:
-            continue
-        candidates = [lane for lane, marker in markers.items() if marker in text]
-        if not candidates:
-            continue
-        try:
-            payload = json.loads(text)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(payload, dict):
-            continue
-        # 終了した会話は形式ごとに起動の情報を別の項目へ持つ（session_registryと同じ読み方）。  # pyfltr: allow-comment
-        info = payload.get("handoff_info", payload.get("codex_resume_info", payload.get("claude_resume_info", payload)))
-        if not isinstance(info, dict) or info.get("task_role") != EXEC_ROLE or not isinstance(info.get("prompt"), str):
-            continue
-        lane = task_documents.task_prompt_inputs(info["prompt"]).get(LANE_INPUT)
-        if lane not in candidates:
-            continue
-        followups = info.get("followup_prompts")
-        count = sum(
-            1
-            for item in (followups if isinstance(followups, list) else ())
-            if isinstance(item, str) and item.strip() and _PERMIT_LINE.search(item.strip().splitlines()[0])
-        )
-        found[lane] = found.get(lane, 0) + count
-    return found
-
-
 def _integration_wait(ready_times: list[float], integrated_times: list[float], now: float) -> tuple[int | None, bool]:
     if not integrated_times:
         return (max(0, int(now - ready_times[0])), True) if ready_times else (None, False)
@@ -244,7 +198,6 @@ def collect(
     record: dict[str, Any],
     record_path: pathlib.Path,
     now: float,
-    permits: dict[str, int] | None,
     entries: list[tuple[float, str, pathlib.Path]] | None = None,
     *,
     review_sessions: list[tuple[str, dict[str, Any]]] | None = None,
@@ -273,7 +226,6 @@ def collect(
         "integrated_at": integrated_times[-1] if integrated_times else None,
         "ready_to_integrated_seconds": seconds,
         "ready_to_integrated_running": waiting,
-        "integration_permits": None if permits is None else permits.get(lane),
         "verification_runs": None if runs is None else len(runs),
         "verification_failures": None if runs is None else [run["at"] for run in runs if run["failed"]],
         "verification_steps": runs,

@@ -14,7 +14,7 @@
 
 ## agent-toolkit/agent_toolkit/_common/effort.py：Antigravity CLIのモデル指定：2026年9月18日
 
-2026年9月18日、Antigravity CLI 1.2.5（`/home/aki/.local/bin/agy`）で確認した。
+2026年9月18日、Antigravity CLI 1.2.5で確認した。
 `agy models`は終了コード0で14件を返し、各行は推論の深さを含む完全スラッグと表示名をタブで区切る。
 完全スラッグは`gemini-3.8-flash-high`、`gemini-3.8-flash-medium`、`gemini-3.8-flash-low`のように、ベース名へ`-high`・`-medium`・`-low`を付けた形である。
 `gemini-3.1-pro`は`-high`と`-low`だけを持つ。
@@ -28,7 +28,7 @@ error: invalid model selection (--model "gemini-3.8-flash" --effort ""): --model
 ```
 
 同じ呼び出しへ`--effort low`を加えると終了コード0で終わり、標準出力へ`OK`だけを書いた。
-この検証により、`--model`へベース名を渡し`--effort`を別に渡す`agent_toolkit/_agents_server/antigravity.py`の`build_command`の形が、観測したバージョンで成立することを確認した。
+観測したバージョンでは、`--model`へベース名を渡し`--effort`を別に渡す形が成立する。
 再検証は`agy models`の出力から完全スラッグの接尾辞の有無を確認し、`agy -p 'reply with OK only' --model <ベース名>`を`--effort`の有無で1回ずつ実行して終了コードと標準エラーを比べる。
 
 2026年9月23日、Antigravity CLI 1.2.9で非対話実行の時間指定を確認した。
@@ -41,7 +41,6 @@ agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-fo
 ```
 
 2026年9月24日の同じバージョンの出力では、`result`イベントの`status`と`response`は内側の`result`オブジェクトにあり、状態値は`SUCCESS`、本文は`OK`であった。
-作業ツリーの`start_custom`で同じ候補を起動した結果もagyのsessionが`completed`となり、待機応答の本文に`OK`を受け取った。
 同日、同じバージョンへ「検証完了」とだけ答える指示を与えた。
 `--output-format stream-json --print-timeout 120s --model gemini-3.8-flash --effort low --mode plan --disable-slash-commands`で実行すると、終了コード0で5行のJSONLを返した。
 イベントは`init`が1行、`step_update`が3行、`result`が1行で、最後の`result.response`は`検証完了`だった。
@@ -58,12 +57,11 @@ agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-fo
 2回とも`end_turn`と使用量を観測した。
 先行turnが`sleep 12`のツール呼び出しに達してから追送し、先行結果は`interrupted`、同じIDの新turnの結果は`completed`となった。
 別の実行中turnを明示中断し、同じIDで次の指示へ続いた。
-移行前の起動で作成した会話を`session/load`で開き、同じIDで新たな回答を受け取った。
-`atk agents logs`は新規会話の2つの回答と、移行前の会話の新旧2つの回答を表示した。
+ACPへ切り替える前の起動で作成した会話を`session/load`で開き、同じIDで新たな回答を受け取った。
 
 読み取り専用の子に定型句を返させる試行では、`invoke_subagent`の`tool_call`と、同じ`toolCallId`の完了更新が届き、親は同じturnで子の返却を受け取った。
 ACP通知のどちらにも子の会話IDや結果原本がなく、親の生成した文章にだけ会話IDが現れた。
-この文を機械の追跡根拠にはせず、別turnへの自動再開は保証しない案内を維持する。
+この文を機械の追跡根拠にはせず、別turnへの自動再開は保証しない。
 再検証は隔離ディレクトリで実際の`agy acp`を接続し、同じ会話IDへの追送・実行中の中断と`session/update`を採取する。
 子の試行では子の開始と完了が別turnにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。
 
@@ -79,7 +77,6 @@ ACPのログ（`~/.gemini/antigravity-cli/log/acp-server-*.log`）には、保�
 `initialize`の`authMethods`が示す`oauth-personal`で`authenticate`を送ると、ブラウザーを開かずに保存済みのトークンを読み込んで成功した（`ChainedAuth: authenticated via keyring`）。
 続く`session/new`と、`claude-sonnet-5-5`・`low`への短い返却の要求は`end_turn`で終わった。
 保存済みのログインがない空のHOMEで同じ`authenticate`を送ると、画面がない環境ではすぐに-32603（`No browser is available here …`）を返し、`agy acp --login`でのログインを案内した。
-agents_serverはサブスクリプションの接続でこの方式が示されていれば、会話を開く前に`authenticate`を送る（`_agents_server/antigravity_acp.py`の`AcpSession.open`）。
 再検証では実HOMEで`agy acp`へ接続し、`authenticate`を送らない`session/new`と、`oauth-personal`の`authenticate`の後の`session/new`の応答を記録する。
 
 ### Auto modeを選べないホストでの自動承認
@@ -89,7 +86,7 @@ euryaleはユーザー名前空間を作れる（`unshare -Ur true`が成功す�
 それでも`session/new`の`mode`の選択肢は`default`・`accept-edits`・`plan`だけだった。
 `mode=auto`の設定は-32602（`Auto mode is not available: it needs the OS terminal sandbox and may not be rolled out to you yet`）で拒否された。
 Auto modeの有無はホストのAppArmorの制限（`kernel.apparmor_restrict_unprivileged_userns = 1`、Ubuntu 24.04で観測）に加え、配布状況でも変わる。
-手元のagyはGoogleログインが無かったため、`gemini-api-key`の認証方式（agents_serverのcreditsの接続と同じ鍵）で認証した。
+認証は`gemini-api-key`の方式で行った。
 `mode`と`model`を設定しない会話（`default`、既定のモデル`gemini-3.1-pro`）で、端末で`echo`をファイルへ書かせ、編集ツールで別のファイルを作らせるプロンプトを1回送った。
 両方のファイルが作られ、`stopReason: end_turn`で終わり、`session/request_permission`は届かなかった（`tool_call`は5件）。
 agy 1.5.30の同梱の変更履歴によると、`auto`と`accept-edits`の会話では自動承認されないエスカレーションが`session/request_permission`で届く。
@@ -104,7 +101,6 @@ agy 1.5.30の同梱の変更履歴によると、`auto`と`accept-edits`の会�
 プロセスは終了コード0で終わり、標準エラーは空だった。
 同時刻のACPのログ（`~/.gemini/antigravity-cli/log/acp-server-*.log`）は`transport error (ResourceExhausted, HTTP 429)`を記録した。
 同じ候補を`agy -p`で起動すると終了コード3で、標準エラーに同じ本文と`AGY_ERROR`（`error_code: 429`）を出した。
-agents_serverは本文の最後の行がこの通知のときに利用上限の失敗とし（`_common/antigravity_cli.py`の`quota_notice`）、`Resets in`から解除の時刻を求める。
 再検証は上限中のモデルへ`agy acp`で`initialize`・`session/new`・`session/set_config_option`・`session/prompt`を順に送り、`session/update`と応答を採取する。
 
 ### 裏で動かした処理の完了による再開

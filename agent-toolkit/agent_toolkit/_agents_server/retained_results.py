@@ -306,6 +306,42 @@ def result_state(path: pathlib.Path, end: ResultEnd, *, inspect_only: bool = Fal
     return "consumed" if published else "unpublished"
 
 
+def turn_result_state(path: pathlib.Path, turn_seq: int) -> result_types.ResultState:
+    """終了時刻を知らない側が、そのturnの結果を公開したか・回収済みか・読めるかを返す。  pyfltr: allow-comment
+
+    公開の印ごとに、終了別の原本（`<session>.<印>.json`）と通常名の原本を`result_state`の読取だけの判定と同じ基準で調べる。
+    原本が無いか、通常名の原本が終了識別の揃った別の終了なら回収済みとし、
+    原本が読めないか、通常名の原本の終了識別が欠けるか、終了別の原本の識別が印と違えば`unreadable`を返す。
+    """
+    states: list[result_types.ResultState] = []
+    markers = published_markers_directory(path.parent, path.stem)
+    for marker in markers.glob(f"{turn_seq}-*"):
+        try:
+            metadata = marker.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return "unreadable"
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != 0:
+            return "unreadable"
+        state: result_types.ResultState = "consumed"
+        for candidate in (path.with_suffix(f".{marker.name}.json"), path):
+            try:
+                payload = _read(candidate)
+            except _UnreadableResult:
+                return "unreadable"
+            if payload is None:
+                continue
+            end = result_end(payload)
+            if end is not None and _suffix(end) == marker.name:
+                state = "published"
+                break
+            if end is None or candidate != path:
+                return "unreadable"
+        states.append(state)
+    return "published" if "published" in states else "consumed" if states else "unpublished"
+
+
 def _owned(payload: dict[str, Any], owner: str) -> bool:
     recorded = payload.get("owner_status_file")
     return recorded == owner or (recorded is None and owner == "root.json")

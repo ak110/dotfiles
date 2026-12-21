@@ -444,6 +444,13 @@ def test_explicit_route_rejected_outside_versions(tmp_path, actions):
         ("reused-pid", "生存を0件確認"),
         ("only-unknown", "生存は未確認（判定不能1件）"),
         ("live-and-unknown", "生存を1件確認、判定不能1件"),
+        ("reservation-without-receipt", "生存を0件確認"),
+        ("reservation-with-dead-receipt", "生存を0件確認"),
+        ("reservation-with-live-receipt", "生存を1件確認"),
+        ("reservation-with-broken-receipt", "生存は未確認（判定不能1件）"),
+        ("reservation-with-null-receipt", "生存は未確認（判定不能1件）"),
+        ("ready-without-process", "生存は未確認（判定不能1件）"),
+        ("empty-entry", "生存は未確認（判定不能1件）"),
         pytest.param(
             "wrong-scope-marker",
             "生存を0件確認",
@@ -478,16 +485,31 @@ def test_versions_reports_only_confirmed_non_accepting_generations(publication, 
     else:
         started = int(identity.start_id.rsplit(":", 1)[-1])
     process = f"{pid}:{started}"
-    snapshot = {"schema": 1, "current": "current", "generations": {"current": {"process": process}}}
+    generations: dict[str, dict[str, object]] = {"current": {"process": process}}
+    snapshot = {"schema": 1, "current": "current", "generations": generations}
     stale = f"{pid}:{started + 10_000_000}"
     if case in {"reused-pid", "live-and-unknown", "wrong-scope-marker", "same-scope-marker"}:
-        snapshot["generations"]["gone"] = {"process": stale}
+        generations["gone"] = {"process": stale}
     if case in {"only-unknown", "live-and-unknown"}:
-        snapshot["generations"]["unknown"] = {}
+        generations["unknown"] = {"version": "1.2.3", "process": 123}
+    if case.startswith("reservation-"):
+        generations["reserved"] = {"version": "1.2.3", "ready": False}
+        receipt = {
+            "reservation-with-dead-receipt": json.dumps({"process": stale}),
+            "reservation-with-live-receipt": json.dumps({"process": process}),
+            "reservation-with-broken-receipt": "[]",
+            "reservation-with-null-receipt": json.dumps({"process": None}),
+        }.get(case)
+        if receipt is not None:
+            (directory / "reserved.json").write_text(receipt, encoding="utf-8")
+    if case == "ready-without-process":
+        generations["published"] = {"version": "1.2.3", "ready": True}
+    if case == "empty-entry":
+        generations["empty"] = {}
     if case == "live-and-unknown":
-        snapshot["generations"]["live"] = {"process": process}
+        generations["live"] = {"process": process}
     if case == "inaccessible-start":
-        snapshot["generations"]["inaccessible"] = {"process": process}
+        generations["inaccessible"] = {"process": process}
 
         def unavailable(_pid):
             raise ValueError("起動世代の記録を解釈できない")
@@ -511,6 +533,21 @@ def test_versions_reports_only_confirmed_non_accepting_generations(publication, 
     output = capsys.readouterr().out
     assert "公開バージョン:" in output and "一致" in output
     assert f"agents_server: 共有索引で現行受付先ではない世代の{expected}" in output
+    details = [line for line in output.splitlines() if line.startswith("  判定不能: ")]
+    if case in {"only-unknown", "live-and-unknown"}:
+        assert details == ["  判定不能: unknown（1.2.3）: process欄が形式不一致（123）"]
+    elif case == "reservation-with-broken-receipt":
+        assert details == ["  判定不能: reserved（1.2.3）: 受付記録を読めない（ValueError）"]
+    elif case == "reservation-with-null-receipt":
+        assert details == ["  判定不能: reserved（1.2.3）: process欄が形式不一致（None）"]
+    elif case == "ready-without-process":
+        assert details == ["  判定不能: published（1.2.3）: 予約でない項目にprocess欄が無い"]
+    elif case == "empty-entry":
+        assert details == ["  判定不能: empty（不明）: 予約でない項目にprocess欄が無い"]
+    elif case == "inaccessible-start":
+        assert details == [f"  判定不能: inaccessible（不明）: プロセスの権限拒否か開始時刻の不明（{process}）"]
+    else:
+        assert details == []
 
 
 @pytest.mark.parametrize("json_mode", [False, True])

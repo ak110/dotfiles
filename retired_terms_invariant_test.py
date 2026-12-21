@@ -110,7 +110,6 @@ _RETIRED_TERMS = (
             term=term,
             replacement=replacement,
             allowed=(
-                _AllowedLocation("docs/development/audit-sol-2026-11-29*.json"),
                 # 評価用に固定した改名前の文書の写し（当時の版の本文を保つ）  # pyfltr: allow-comment
                 _AllowedLocation(
                     "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/"
@@ -252,13 +251,6 @@ _RETIRED_TERMS = (
                 "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
                 "ing-standards/before/references/writing.md.txt",
                 line_exact=(f"  反応が無いことを理解の証拠とせず、{_AMBIGUOUS_USER_TERM}が確かめていない特性を事実としない"),
-            ),
-            _AllowedLocation(
-                "docs/development/audit-sol-2026-11-29-proposals.json",
-                line_exact=(
-                    '    "現物": "「到達できない環境の結果を得るためだけの確認は依頼しない」'
-                    f'「{_AMBIGUOUS_USER_TERM}専用のために残る操作だけを理由付きの依頼として保存する」",'
-                ),
             ),
             _AllowedLocation(
                 "docs/development/concepts-confirmation-decisions.md",
@@ -485,7 +477,7 @@ _RETIRED_TERMS = (
             ("履歴契約", "「history-rewrite.mdの規定」"),
             ("履歴書換え契約", "「history-rewrite.mdの規定」"),
             ("原因分析契約", "「agent-basics:bugfixの入口の条件」"),
-            ("延期`adopt`契約", "「lane-integration.subagent.mdの延期adoptの条件」"),
+            ("延期`adopt`契約", "「process-wi/SKILL.mdの延期adoptの条件」"),
             ("本文契約", "「`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件」"),
             ("process-wi契約", "「process-wiの規定の読み替え」"),
             ("分割規範", "「host-codex.md「Codex固有の入出力」の分割取得の規定」"),
@@ -940,8 +932,8 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
         ("docs/development/design-review-acceptance.md", "過去の標識「証拠行」を読む。\n", True),
         ("docs/development/design-review-acceptance.md", "証拠行を新たに記す。\n", True),
         ("docs/development/design-review-acceptance.md", "振り返り担当を起動する。\n", True),
-        ("docs/development/design-session-review-analysis.md", "撤去した振り返り担当の経緯。\n", False),
-        ("docs/development/design-session-review-analysis.md", "起草担当を追加する。\n", True),
+        ("docs/development/design-session-review.md", "撤去した振り返り担当の経緯。\n", False),
+        ("docs/development/design-session-review.md", "起草担当を追加する。\n", True),
         ("docs/development/design.md", "標識「証拠行」を読む。\n", True),
         ("docs/development/design.md", "振り返り担当の経緯。\n", True),
         (

@@ -22,7 +22,7 @@ process-loop（`atk wi process-loop run`）では、緊急便はオーケスト�
 常駐が起動する定時便ではOIDを起動時に固定せず、`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の照合を通ったOIDを使う。
 公開担当はこの条件の範囲なら往復せずに取り込んでpushし、外れたら（統合先が指定外のcommitを持つ、上流が進んだなど）止めて返す。
 先端の競合は`merge-pr`のpush直前の再取得と強制しないpushが防ぐため、途中の許可は要らない。
-branchの設計と便の時刻の根拠は`docs/development/design-release-branches.md`にある。
+branchの設計と便の締切の根拠は`docs/development/design-release.md`にある。
 
 ## 便
 
@@ -42,6 +42,23 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめたときだけ進める。
 進行中の緊急便があれば重ねない。
 オーケストレーターの居ない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめたときに工程1から始める。
+
+## 各ホストへの反映までの状態の見方
+
+リリースから各ホストへの反映までの段と、今の状態の見方を示す（登録から公開までは`agent-toolkit:atk-mode/references/workflow-overview.md`「要求の登録から公開・振り返りまでの定義元」）。
+
+表の定時便と緊急便の起動は常駐の場合を示す。
+オーケストレーターのいない協調モードでは「便」に従い、公開担当が自分で工程1から始める。
+
+| 段 | 決める人 | 何を見て決めるか | 結果を書く先 | 今の状態の見方 |
+| --- | --- | --- | --- | --- |
+| 定時便の`master`へのリリース | 公開担当の場所のスーパーバイザーが締切後に起動する公開担当 | 便の締切、`develop`のpush CIの成功 | リリースPR、`scheduled-releases.json` | `atk wi process-loop status --local`の「記録:」のディレクトリにある`scheduled-releases.json`、`gh pr list --base master --state all` |
+| 緊急便の`master`へのリリース | オーケストレーターが起動する公開担当 | 進行に支障が出る不具合の修正、`develop`のpush CIの成功 | リリースPR | `gh pr list --base master --state all` |
+| `develop`を追跡するホストへの反映 | 公開担当と、常駐する場所ではprocess-loopの定期の仕事`dotfiles-update` | `develop`の公開OIDとそのCIの成功、各ホストの前回の更新のログ | 配布物と稼働中のサービス | ホストごとに`atk serve versions --published <公開OID> --published-branch develop`と`update-dotfiles logs` |
+| `master`を追跡するホストへの反映 | 公開担当（手順の工程7） | マージ後の`master`の公開OID | 配布物と稼働中のサービス | ホストごとに`atk serve versions --published <公開OID> --published-branch master` |
+
+接続元以外で`develop`を追跡するホストへの反映は、`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順3に従う。
+前回の更新に成功して開始から3時間未満なら見送り、前回の失敗、ログで確認できない場合、ユーザーが即時反映を求めた場合は3時間を待たずに反映する。
 
 ## 前提: statuslineのバージョン
 

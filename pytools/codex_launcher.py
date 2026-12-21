@@ -11,7 +11,7 @@ import sys
 from collections.abc import Sequence
 
 # 非対話の公開コマンドはhookから繰り返し起動される。対話端末の復旧だけが使う依存は、
-# 実行体へ引き渡すまで読み込まない（docs/development/design-hosts-codex-runtime.md「Codexの起動管理とdaemon復旧」）。
+# 実行体へ引き渡すまで読み込まない。  pyfltr: allow-comment
 lazy import asyncio
 
 lazy import psutil
@@ -124,6 +124,10 @@ def uses_startup_features(arguments: Sequence[str]) -> bool:
 
 
 def _with_cwd(arguments: Sequence[str], cwd: str) -> list[str]:
+    """`-C`・`--cd`のない対話起動へ起動したディレクトリを補う。  pyfltr: allow-comment
+
+    `--remote`で接続したTUIは自身のcwdを送らず、管理daemonのcwdで会話を始めるため、通常起動と同じ作業ルートを保つ。
+    """
 
     options = arguments[: arguments.index("--")] if "--" in arguments else arguments
     if any(token in {"-C", "--cd"} or token.startswith(("-C", "--cd=")) for token in options):
@@ -203,7 +207,10 @@ async def _run(binary: pathlib.Path, arguments: list[str], *, timeout: float, fu
                 if process.returncode is None:
                     result = await asyncio.to_thread(process_tree.stop_tree, identity)
                     process_tree.log_residual(result.descriptions(), context="Codex TUI")
-                    await asyncio.wait_for(process.wait(), process_tree.RECLAIM_TIMEOUT_SECONDS)
+                    try:
+                        await asyncio.wait_for(process.wait(), process_tree.RECLAIM_TIMEOUT_SECONDS)
+                    except TimeoutError as error:
+                        raise TimeoutError("TUIプロセスの終了待機") from error
             conversation = bridge.state.conversation
             if code == 0 or code in _INTERRUPTED or not isinstance(conversation, RunningTurn):
                 return code if code >= 0 else 128 - code
@@ -259,6 +266,9 @@ def _safe_error(error: BaseException) -> str:
     if isinstance(error, BaseExceptionGroup):
         return "; ".join(_safe_error(child) for child in error.exceptions)
     if isinstance(error, TimeoutError):
+        detail = str(error).strip()
+        if detail:
+            return f"復旧の応答待機が設定した期限に達した（{detail}）"
         return "復旧の応答待機が設定した期限に達した"
     return str(error) if isinstance(error, (OSError, RuntimeError, TimeoutError)) else type(error).__name__
 

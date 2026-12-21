@@ -17,6 +17,7 @@ public static void Reset(string sequence)
     IntPtr input = GetStdHandle(-10);
     uint mode;
     if (!GetConsoleMode(input, out mode)) return;
+    // 仮想端末入力が無効だとConPTYが解除列を内部で消費するため、出力の間だけ有効にする。
     bool enable = (mode & EnableVirtualTerminalInput) == 0;
     try
     {

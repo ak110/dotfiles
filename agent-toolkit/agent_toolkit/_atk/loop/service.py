@@ -1,6 +1,8 @@
 """process-loopのスーパーバイザーをsystemdのユーザーサービスとして常駐させる。  pyfltr: allow-comment
 
 設定`process_loop_service`の保存で`config.save_mutable_settings`が`saving`を呼び、設定を書き込む前にサービスの状態を設定値へそろえる。
+`atk serve`と違い`update-dotfiles`ではなく設定の保存を契機にするのは、設定画面で有効にした時点で起動するためである。
+設定は環境変数で上書きしない（`SAVED_ONLY_KEYS`）。保存と連動しない値のために、サービスの状態と画面の表示がずれるのを防ぐ。
 有効にするとunitを配置して起動し、スーパーバイザーがサービスの中で稼働したことを確かめてから戻る。
 unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログインを待たずに起動する。
 異常終了（強制終了を含む）は`Restart=on-failure`で起動し直す。スーパーバイザーの状態はファイルにあるので、起動し直したスーパーバイザーが続きから動く。
@@ -8,8 +10,7 @@ unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログ�
 オーケストレーターが続けて止まったときはスーパーバイザーが終わらずに休止して再び試すので（`supervisor.py`の`FAILURE_PAUSE_SECONDS`）、systemdの起動し直しに頼らない。
 
 unitの`ExecStart`はログインシェルの`atk`を使う。配布物のパス（`releases/<ハッシュ>/`）は更新で退役するため書かない。
-`KillMode=process`にするのは、スーパーバイザーが起動したagents_server（ホストの全会話が共有する）と担当のCLIを、
-サービスの停止で巻き込んで止めないためである。
+サービスを止めても共有のagents_serverと担当のCLIが続くように、全世代が別のcgroupへ移ってから停止対象を広げる。
 """
 
 from __future__ import annotations
@@ -25,13 +26,14 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
-from agent_toolkit._common import file_lock, process_tree, storage_locations
+from agent_toolkit._common import file_lock, loop_cgroup, process_tree, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 _SYSLOG_IDENTIFIER = "atk-process-loop"
-UNIT = f"{_SYSLOG_IDENTIFIER}.service"
+UNIT = loop_cgroup.UNIT
+in_service = loop_cgroup.in_service
 LOGS_COMMAND = "atk wi process-loop logs"
 _COMMAND_SECONDS = 30.0
 _START_SECONDS = 120.0
@@ -54,7 +56,6 @@ SyslogIdentifier={_SYSLOG_IDENTIFIER}
 ExecStart={_LOGIN_SHELL} -lc 'exec atk wi process-loop run'
 Restart=on-failure
 RestartSec=10
-KillMode=process
 TimeoutStopSec=30
 
 [Install]
@@ -117,15 +118,6 @@ def _check(result: subprocess.CompletedProcess[str], action: str) -> None:
 
 def supported() -> bool:
     return sys.platform.startswith("linux") and shutil.which("systemctl") is not None
-
-
-def in_service(pid: int) -> bool:
-    """PIDがこのサービスのcgroupで動いているか。  pyfltr: allow-comment"""
-    try:
-        text = pathlib.Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8")
-    except OSError:
-        return False
-    return any(line.rstrip().endswith(f"/{UNIT}") for line in text.splitlines())
 
 
 def _state_directory() -> pathlib.Path:
@@ -236,6 +228,42 @@ def diagnostic_journal(since: str | None = None, priority: str | None = None) ->
     )
 
 
+def _safe_to_migrate(owned: set[int]) -> bool:
+    result = _systemctl("show", UNIT, "-p", "ControlGroup", "--value")
+    if result.returncode:
+        return False
+    try:
+        group = result.stdout.strip()
+        return (not group and not owned) or loop_cgroup.members(group) <= owned
+    except OSError, ValueError:
+        return False
+
+
+def migrate(owned: set[int]) -> bool:
+    if os.environ.get(storage_locations.STORAGE_ROOT_ENV) or not in_service(os.getpid()):
+        return True
+    path = unit_path()
+    if not path.exists() or path.read_text(encoding="utf-8") == UNIT_CONTENT:
+        return True
+    lock = _state_directory().parent / "service.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a+b") as handle:
+        file_lock.acquire_lock(handle, blocking=False)
+        try:
+            old = path.read_text(encoding="utf-8")
+            if old.replace("KillMode=process\n", "") != UNIT_CONTENT or not _safe_to_migrate(owned):
+                return False
+            atomic_write(path, UNIT_CONTENT)
+            try:
+                _check(_systemctl("daemon-reload"), "読み込み直")
+            except BaseException:
+                atomic_write(path, old)
+                raise
+        finally:
+            file_lock.release_lock(handle)
+    return True
+
+
 def enable() -> Restore:
     if not supported():
         raise ActionableError(
@@ -259,6 +287,10 @@ def enable() -> Restore:
     if pid is not None and current == UNIT_CONTENT and _enabled():
         # 既にこのサービスで稼働し、再起動後の自動起動の前提もそろっている。  # pyfltr: allow-comment
         return lambda: None
+    if current is not None and current != UNIT_CONTENT and not _safe_to_migrate({pid} if pid else set()):
+        raise ActionableError(
+            "旧サービスに共有プロセスが残っている可能性があります", next_action="旧世代の退役後に設定を保存し直す"
+        )
     restore = _snapshot()
     try:
         if current != UNIT_CONTENT:

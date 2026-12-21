@@ -188,7 +188,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             **({"account_setting": True} if key in _config_settings.ACCOUNT_SETTING_ENGINE else {}),
             **_account_row(key, local, shared),
         }
-    for row in config_usage.stage_models_view():
+    for row in config_usage.stage_models_view(admissions=False):
         settings[f"{row['stage']}_models"]["stage"] = row
     usage = usage_observation.snapshot(include_history=True)
     windows = config_usage.profile_windows(usage)

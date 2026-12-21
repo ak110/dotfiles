@@ -14,6 +14,8 @@ from typing import Any
 
 from pytools._internal import common, post_apply_outcome
 
+# 再信頼の操作だけではSessionStartの通知が届くことを検収できないため、  # pyfltr: allow-comment
+# 新しいセッションでの確認まで案内する。  # pyfltr: allow-comment
 TRUST_NOTICE = post_apply_outcome.PostApplyNotice(
     message=(
         "Codexの入力欄で`/hooks`を実行し、agent-toolkitの未信頼・変更済みフックの定義を確認して信頼してください。"

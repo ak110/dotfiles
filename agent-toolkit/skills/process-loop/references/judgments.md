@@ -11,9 +11,21 @@
 - 候補一覧は`atk wi process-loop candidates --pull`で取得し、通信失敗を候補0件と誤認しない。
   個別確認は`atk wi list --jsonl --state=processable --selection-candidates --target-repo=<絶対パス> --target-branch=auto --pull`を使う。
   語句検索は`atk wi grep --state=processable <語>`を使う。
+- 別の場所のprocess-loopが同じ所を変えていれば、そちらのレーンに任せる。
+  通常のAWIを新しく割り当てる前に、処理中のWIの表題と所有者を`atk wi list --state=processing --target-repo=<作業ツリー> --skip-pull --no-jsonl`で読む。
+  候補と同じ機能・画面・ファイルを変えるWIの`owner`が別の場所の`process_loop`か`delegate`で、自分の場所に重なるレーンがなければ、今回は割り当てない。
+  `judgment selection`の判断は`別の場所に任せる: <場所>`で始める（`後回し`で始めると全部の場所で後回しになる印`when_idle`が付く）。
+  相手の場所が稼働中と`atk wi process-loop status`で確かめられない時（停止・応答なし）と、処理中の一覧を読めない時は、任せずに割り当てる。
+  待たせるより、後で競合を直す方が損失が小さいためである。
+  `conversation`・`user`が持つWIと、`cooldown_until`のある観測待ちのWIは重なりに数えない。
+  マージ用AWI、回答済みのUWI、処理の妨げになる不具合、最古の着手できるWI、処理中のWIを先行に持つWIは任せない。
+- 任せたWIは、次に仕分ける時に〔済〕も含めて割り当ての対象に戻し、重なりにかかわらず割り当てる。
+  見送りを1回に限るのは、重なりを理由に待たせ続けると、多くと重なるWIほど順番が来ないためである。
 - 選定結果は`atk wi process-loop judgment selection --file <JSON>`でまとめて記録し、外部条件待ちの再確認設定には`atk wi edit <WI> --recheck`を使う。
 - 改善受付の未処置分は`atk run-script improvement-intake -- list --undecided`で確認する。
   処置は`atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
+  ペース保護を理由に保留にせず、オーケストレーターが既存のWIとの重複を確かめてAWIにする。
+  保留（`--status waiting`）にする時は、見直しの時機を失わないよう`--review-at`か`--review-event`を付ける。
 
 ## レーンの進め方
 
@@ -25,7 +37,7 @@
 - 通常のAWIを複数まとめるときは、`atk agents start --arguments-file <JSON>`でレーン担当（`exec`）を起動する。
   `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
   通常1件の`lane-run`は統合できる場所（そのリポジトリの公開担当の場所）に限る。
-  ほかの場所では始める前に断るので、`exec`で起動してレビューの後に`atk lane handoff`で渡す。
+  ほかの場所では始める前に断るので、`exec`で起動し、レーン担当がレビューの後に自分で`atk lane handoff`で渡す。
   `confirm_plan: true`で方針未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」で合意を確かめる。
   常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」の案を見せない洗い出しが届かないため、`lane-run`を使わず`exec`へ渡す。
   結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
@@ -44,7 +56,7 @@
 
 - キューの再判定が届くたびに、`atk config usage`で利用枠の残りと工程別の候補を前回の割り当て時と比べる。
   交代直後などで前回値が分からなければ、現在の枠と候補で見直す。
-  前回値がない、枠が戻った、候補のエンジンが変わった、のいずれかなら同じturnで`lane_reason`の枠の都合を消すか書き直す。
+  前回値がない、枠が戻った、候補のエンジンが変わった、のいずれかなら同じturnで`lane_reason`のうち枠の都合の部分だけを消すか書き直し、残りの段取りは保つ。
   枠のために見送ったWIと「順番待ち」の全件を、〔済〕も含めて割り当ての対象に戻し、空いたレーンへ割り当てる。
   利用枠の残りや回復だけを待つWIも「順番待ち」とし、枠の都合はWIごとに書かず`lane_reason`に一度だけ書く。
 - `agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の登録の区分3に当たる不具合だけは、判断を「後回し」で始める。

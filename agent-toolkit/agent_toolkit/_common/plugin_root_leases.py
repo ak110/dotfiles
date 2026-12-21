@@ -122,6 +122,11 @@ def _directory() -> Path:
 
 @contextlib.contextmanager
 def plugin_root_lock(path: Path, *, blocking: bool = True) -> Generator[None]:
+    """使用の登録と回収で共有する領域ごとのロック。  pyfltr: allow-comment
+
+    共有するのは、回収側の生存確認と起動側の新しい登録の合間に実体が削除されるのを防ぐためである。
+    `atk`の自動掃引は`blocking=False`で待たず、競合した領域を次回に回す。
+    """
     with _lock(_directory() / f"{_key(path)}.lock", blocking=blocking):
         yield
 

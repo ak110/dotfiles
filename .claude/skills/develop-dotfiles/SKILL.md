@@ -56,7 +56,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 レーン数の上限と費用の要件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
 共有実行枠の競合遅延を防ぐため方式・性能の全量比較計測は必須検証と重ならない時間へ置き（本書「検証コマンドの実行」）、別セッションの計測はその担当と合意した空き時間で行う。
 マシン飽和を防ぐため内部担当の同時数は委譲先上限（`atk config`の`agents_concurrency`、初期値は論理CPU数×1.5）以下で見込む。
-計測範囲は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`「セッションの所要時間目標」、比較の基準値は`docs/development/design-session-review-materials.md`「所要分析の基準値」に従う。
+計測範囲は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`「セッションの所要時間目標」、比較の基準値は`docs/development/design-session-review.md`「所要分析の基準値」に従う。
 
 ## コミットメッセージ方針
 

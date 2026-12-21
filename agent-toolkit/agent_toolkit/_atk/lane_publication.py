@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import config_repositories, lane_deferred, lane_records
-from agent_toolkit._atk.outcome import report_failure
+from agent_toolkit._atk.outcome import report_failure, report_warning
 from agent_toolkit._atk.wi import branches, entries, partial_record
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
 from agent_toolkit._common.next_action import ActionableError
@@ -64,12 +64,32 @@ def _settlement(work: pathlib.Path, commits: frozenset[str], state: str, text: s
     return None
 
 
-def trailer_wis(work: pathlib.Path, base: str, head: str, published: Sequence[str] = ()) -> list[TrailerWi]:
+def _publication_names(traced: dict[str, set[str]]) -> dict[str, set[str]]:
+    result: dict[str, set[str]] = {}
+    annotated: set[str] = set()
+    for name, commits in traced.items():
+        if match := re.fullmatch(r"([0-9]{8}-[0-9]{6}-[0-9]{3}\.md)（[^（）]+）", name):
+            name = match[1]
+            annotated.add(name)
+        result.setdefault(name, set()).update(commits)
+    for name in sorted(annotated):
+        report_warning(
+            f"WI: trailerの全角括弧の注記は規範外です。注記を除いた {name} で公開前の照合を行います。",
+            next_action="次のcommitではWI: にファイル名だけを書き、注記は本文に書いてください。",
+        )
+    return result
+
+
+def trailer_wis(
+    work: pathlib.Path, base: str, head: str, published: Sequence[str] = (), *, for_publication: bool = False
+) -> list[TrailerWi]:
     """`base`から`head`までのcommitのtrailerが示すWIと、その処置を名前順に返す。
 
     `published`（`published_heads`の結果）に含まれるcommitは、新たに送る作業ではないため数えない。  pyfltr: allow-comment
     """
     traced = lane_deferred.wi_commits(work, base, head, published)
+    if for_publication:
+        traced = _publication_names(traced)
     notes = locations.private_notes_root()
     found = entries.read_named_entries(notes, [(wi, wi) for wi in traced], target_repo=None)[0] if notes.is_dir() else []
     texts = {path.name: (state, text) for path, _, text, state, _ in found}
@@ -231,7 +251,7 @@ def check(args: argparse.Namespace) -> Publication:
 
     # 別の送信先へは、統合先で公開済みのcommitも新たに送るため除かない。  pyfltr: allow-comment
     published = published_heads(work, args.branch) if args.destination is None else ()
-    wis = trailer_wis(work, args.base, args.candidate, published)
+    wis = trailer_wis(work, args.base, args.candidate, published, for_publication=True)
     if unsettled := [wi for wi in wis if wi.settlement is None]:
         raise ActionableError(
             Check.MISTAKE.explain(

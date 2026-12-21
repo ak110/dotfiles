@@ -51,7 +51,11 @@ class _PublicDiagnostic(TypedDict):
 
 
 class _InitializationDiagnostic:
-    """Claude SDK初期化の到達段階と、件数と長さに上限を設けた観測値を保持する。"""
+    """Claude SDK初期化の到達段階と、件数と長さに上限を設けた観測値を保持する。  pyfltr: allow-comment
+
+    初期化の上限に達した時の診断へ、受信したメッセージを識別できる要約と委譲先が起動した子プロセスの一覧を含める。
+    型別の件数だけではどのメッセージで止まったかを区別できず、入れ子起動したサーバープロセスの残留も観測できないためである。
+    """
 
     def __init__(self) -> None:
         self.stage: _Stage = "created"

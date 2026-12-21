@@ -677,6 +677,7 @@ def _reclaim_space(
             if contents_only and (after_daily_sweep or not stat.S_ISDIR(metadata.st_mode)):
                 continue
 
+            # 候補は先行する回収の間に再開され得るため、回収の直前に実体・最終利用・用途を調べ直す。  pyfltr: allow-comment
             current = candidate(child)
             if (
                 current is None

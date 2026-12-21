@@ -69,11 +69,11 @@ def test_unexpected_error_returns_to_the_saved_state(
     ops.status[orchestrator] = "completed"
     ops.end("worker-a")
 
-    def broken() -> list[tuple[str, str, list[str]]]:
+    def broken() -> None:
         raise KeyError("壊れた記録")
 
     with monkeypatch.context() as patch:
-        patch.setattr(ops, "integration_queue", broken)
+        patch.setattr(ops, "read_service_load", broken)
         assert supervisor.step(NOW + 10, "gen-1") == "continue"
         assert "壊れた記録" in capsys.readouterr().err
         (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
@@ -222,7 +222,9 @@ def test_finishing_orchestrator_launch_requery_keeps_single_conversation(
         },
         contract="max",
     )
-    assert claude_quota_guard.status(enabled=True, payg_available=False, now=now)["blocked"] is True
+    window, prediction = claude_quota_guard.observed(now=now)
+    decision = claude_quota_guard.evaluate(prediction, window=window)
+    assert claude_quota_guard.blocks_new_work(decision, payg_available=False)
 
     # ペース保護を外した起動がpendingのまま再照会されても、同じ要求の1会話だけを完了させる。  pyfltr: allow-comment
     created: dict[str, str] = {}

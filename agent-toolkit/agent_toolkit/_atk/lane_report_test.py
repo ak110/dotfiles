@@ -47,6 +47,9 @@ def lane(tmp_path: pathlib.Path) -> dict[str, Any]:
     return {"repo": repo, "record": record, "head": _git(repo, "rev-parse", "lane-branch"), "tmp": tmp_path}
 
 
+_BLOCKED: dict[str, Any] = {"phase": "blocked", "blocker": {"kind": "question", "detail": "統合先の選択が要る"}}
+
+
 def _report(lane: dict[str, Any], capsys: pytest.CaptureFixture[str], **fields: Any) -> tuple[int, str, list[pathlib.Path]]:
     body = {
         "lane_id": "lane-01",
@@ -115,16 +118,22 @@ def test_blocked_cli_help_says_when_to_report_each_explicit_wait(capsys: pytest.
 def test_a_report_saved_inside_a_delegation_notifies_the_owner_once(
     lane: dict[str, Any], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """担当がturnを続けても報告がオーケストレーターへ届くよう、保存1回につき委譲元への通知を1件作る。  pyfltr: allow-comment"""
+    """続行できない報告は、担当がturnを続けても委譲元へ届くよう、保存1回につき通知を1件作る。
+
+    計画（`plan_ready`）は保存だけにし、担当は返事を待たずに進むので通知しない。  pyfltr: allow-comment
+    """
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
     monkeypatch.setenv("CODEX_THREAD_ID", "lane-worker")
     code, _, saved = _report(lane, capsys)
+    assert code == 0 and len(saved) == 1
+    assert not sorted((lane["tmp"] / "state").rglob("lane-worker.*.json"))
+    code, _, saved = _report(lane, capsys, **_BLOCKED)
     assert code == 0
     notices = sorted((lane["tmp"] / "state").rglob("lane-worker.*.json"))
     assert len(notices) == 1
     body = json.loads(notices[0].read_text(encoding="utf-8"))["body"]
-    assert "レーンの報告: lane-01 plan_ready" in body
-    assert f"報告: {saved[0].resolve()}" in body
+    assert "レーンの報告: lane-01 blocked" in body
+    assert f"報告: {saved[-1].resolve()}" in body
     assert "root-session" in str(notices[0])
 
 
@@ -146,7 +155,7 @@ def test_a_failed_notice_keeps_the_saved_report(
         raise OSError("書けない")
 
     monkeypatch.setattr("agent_toolkit._agents_server.notify.save_notification", fail)
-    code, output, saved = _report(lane, capsys)
+    code, output, saved = _report(lane, capsys, **_BLOCKED)
     assert code == 0 and len(saved) == 1
     assert "委譲元への通知を保存できない" in output
 
@@ -358,7 +367,7 @@ def test_schema_and_save_agree_on_review_by_merge(
         assert code == 1 and saved == []
         assert ("reviewが無い" if review is _ABSENT else "reviewがnull（phaseがintegration_readyでmergeがtrue") in output
         # マージありは実行レビューへ戻る根拠と次の操作を示し、マージなしの書き漏らしには示さない。  pyfltr: allow-comment
-        guided = "「統合の許可（オーケストレーター）」" in output and "agent-toolkit:exec-reviewで実行レビューを起動" in output
+        guided = "「レーンの統合」" in output and "agent-toolkit:exec-reviewで実行レビューを起動" in output
         assert guided is merge
         return
     assert code == 0, output
@@ -386,7 +395,7 @@ def test_merge_free_reports_count_independent_reviews_only_from_records(
         lane, capsys, phase="integration_ready", merge=False, review=review, verification=_VERIFICATION, wis=[]
     )
     assert code == 0, output
-    timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None, review_sessions=[])
+    timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, review_sessions=[])
     assert timeline["review_count"] == expected
 
 
@@ -400,7 +409,7 @@ def test_an_unreadable_report_leaves_the_review_count_undetermined(
     )
     assert code == 0, output
     saved[-1].write_text("{", encoding="utf-8")
-    timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None, review_sessions=[])
+    timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, review_sessions=[])
     assert timeline["review_count"] is None
 
 

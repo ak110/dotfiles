@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import pathlib
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
@@ -303,17 +304,11 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             return {"move_required": True}
         return await self.owned_call(parent, caller, params, recover=True)
 
-    async def _read_owned_handoff(self, owners: set[str], predecessor: str) -> service_types.StartRecord | None:
-        for owner in sorted(owners):
-            if (record := await self.start_requests.read_handoff(owner, predecessor)) is not None:
-                return record
-        return None
-
     async def _check_handoff_send(self, parent: str, manager: AgentsServerManager, identifier: str) -> None:
         current = (
             manager.sessions.get(identifier)
-            or manager.expired_sessions.get(identifier)
-            or manager.stopped_sessions.get(identifier)
+            or (expired.get(identifier) if isinstance(expired := getattr(manager, "expired_sessions", None), Mapping) else None)
+            or (stopped.get(identifier) if isinstance(stopped := getattr(manager, "stopped_sessions", None), Mapping) else None)
         )
         try:
             owners = await self._handoff_owners(parent, identifier, manager=manager)
@@ -335,10 +330,21 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                         ),
                         delivery_class.RESENDABLE,
                     )
-            if (current is None or current.status not in {"starting", "running"}) and (
-                outgoing := await self._read_owned_handoff(owners, identifier)
-            ) is not None:
-                if (successor := service_start_requests.handoff_successor(outgoing)) is not None:
+            if current is None or current.status not in {"starting", "running"}:
+                origin = self.managers.conversations.get(parent)
+                if origin is not None:
+                    successor, request_id = await self._resolve_send_handoff_state(
+                        parent, origin, manager, identifier, owner_verified=current is not None
+                    )
+                else:
+                    outgoing = await self._read_owned_handoff(owners, identifier)
+                    successor = service_start_requests.handoff_successor(outgoing) if outgoing is not None else None
+                    request_id = (
+                        self.start_requests.handoff_id(identifier, outgoing.get("attempt", 1))
+                        if outgoing is not None and successor is None
+                        else None
+                    )
+                if successor is not None:
                     raise delivery_class.mark(
                         ActionableError(
                             Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。後任 {successor} へ引き継ぎ済みです"),
@@ -348,15 +354,17 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                         ),
                         delivery_class.REJECTED,
                     )
-                request_id = self.start_requests.handoff_id(identifier, outgoing.get("attempt", 1))
-                # pyfltr: allow-comment 引き継ぎの記録がある前任は、起動の成否によらず追送を受け付けない。
-                raise delivery_class.mark(
-                    ActionableError(
-                        Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。start_statusのrequest_id: {request_id}"),
-                        next_action=f"request_id={request_id} をstart_statusで照会する",
-                    ),
-                    delivery_class.REJECTED,
-                )
+                if request_id is not None:
+                    # pyfltr: allow-comment 引き継ぎの記録がある前任は、起動の成否によらず追送を受け付けない。
+                    raise delivery_class.mark(
+                        ActionableError(
+                            Check.OWNER.explain(
+                                f"前任 {identifier} への追送は未配送です。start_statusのrequest_id: {request_id}"
+                            ),
+                            next_action=f"request_id={request_id} をstart_statusで照会する",
+                        ),
+                        delivery_class.REJECTED,
+                    )
         except ActionableError:
             raise
         except (OSError, KeyError, TypeError, ValueError) as error:

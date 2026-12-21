@@ -214,8 +214,6 @@ colloquial-check-exclude = [
     ".pyfltr-comment-baseline.json",
     # 実モデル試行の入力資料（過去の規範の写しを含む）と試行結果の記録。
     "agent-toolkit/skills/atk-mode/fixtures",
-    # 日付付きの監査記録。
-    "docs/development/audit-sol-2026-11-14.json",
     # 口語の言い訳の文を検出する正規表現と、その検出試験の入力。
     "agent-toolkit/agent_toolkit/_hooks/output_contract_test.py",
     "agent-toolkit/agent_toolkit/_hooks/stop_intermission_test.py",

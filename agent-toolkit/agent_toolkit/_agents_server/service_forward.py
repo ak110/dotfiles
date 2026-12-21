@@ -28,6 +28,7 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     delegated_session,
     file_lock,
+    loop_cgroup,
     mcp_environment,
     plugin_environment,
     plugin_manifest,
@@ -68,6 +69,7 @@ def _add_service_diagnostic(error: Exception, directory: pathlib.Path, generatio
 
 DEFER_PUBLISH_ENV = "AGENT_TOOLKIT_DEFER_SERVICE_PUBLISH"
 # pyfltr: allow-comment 実launcherを子として起動する試験で、負荷で延びた起動がreadyの期限で失敗しないようにする内部値。
+# pyfltr: allow-comment 外すのは期限だけで、サービスの終了の検出は残し、ハングはpytestの打ち切りで止める。
 READY_UNBOUNDED_ENV = "AGENT_TOOLKIT_SERVICE_READY_UNBOUNDED"
 
 
@@ -82,6 +84,7 @@ INHERITED_JOB_WARNING = with_next_action(
 
 
 _IDENTITY_INDEX = pathlib.PurePath("code-identity", "index.json")
+"""管理領域の直下の`*.json`は世代の記録だけに使うため、世代の識別の索引は下位のディレクトリへ置く。  pyfltr: allow-comment"""
 _IDENTITY_INDEX_VERSION = 1
 _IDENTITY_INDEX_ENTRIES = 32
 _RECENT_NS = 2_000_000_000
@@ -145,6 +148,24 @@ def _saved_identities(path: pathlib.Path) -> dict[str, str]:
 class _LaunchOptions(TypedDict, total=False):
     creationflags: int
     start_new_session: bool
+
+
+def _scope_command(command: list[str], marker: pathlib.Path, stderr: Any) -> list[str]:
+    if not loop_cgroup.in_service(os.getpid()):
+        return command
+    scope = loop_cgroup.SCOPE
+    try:
+        subprocess.run(
+            [*scope, "true"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr, timeout=10, check=True
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        message = "agents_serverをprocess-loopのサービスから分離できないため、起動を見送りました"
+        stderr.write((message + "\n").encode())
+        stderr.flush()
+        atomic_write(marker, message)
+        raise RuntimeError(message) from error
+    marker.unlink(missing_ok=True)
+    return [*scope, *command]
 
 
 def _launch_service(
@@ -249,6 +270,19 @@ def _isolated_distribution_owner(caller: runtime_environment.CallerContext, root
     return owner
 
 
+class _NamespaceRemoved(Exception):
+    """予約か受付の読み取りの後に管理領域が削除された（service_pruneの使い終わった隔離領域の削除）。  pyfltr: allow-comment
+
+    起動ロックが元の場所に無いか、起動ロックを取った領域の世代索引に使う世代の予約が無い時に送出する。
+    予約が無いのは、領域の削除のほか、読み取った受付が退役して同じ配布元の新しい世代に整理された時（`retire`）にも起きる。
+    どちらも予約か受付の読み取りからやり直す。
+    """
+
+
+_NAMESPACE_RETRIES = 3
+"""起動の試行の回数の上限。初回を含む。  pyfltr: allow-comment"""
+
+
 def ensure_service(
     caller: runtime_environment.CallerContext,
     root: pathlib.Path,
@@ -259,7 +293,23 @@ def ensure_service(
     """起動を世代ごとに合流し、MCPの通常導入経路だけでreadyへ到達させる。
 
     呼出元の環境が`DEFER_PUBLISH_ENV`を指定していれば、readyの世代を受付先として公開せずに返す。
+    予約か受付の読み取りの後に管理領域が削除されたら、作り直した領域で予約からやり直す。  pyfltr: allow-comment
     """
+    for _attempt in range(_NAMESPACE_RETRIES):
+        try:
+            return _ensure_service_once(caller, root, python=python, unavailable_process=unavailable_process)
+        except _NamespaceRemoved:
+            continue
+    raise RuntimeError("管理サービスの起動中に管理領域が繰り返し削除されました。もう一度接続してください")
+
+
+def _ensure_service_once(
+    caller: runtime_environment.CallerContext,
+    root: pathlib.Path,
+    *,
+    python: pathlib.Path | None,
+    unavailable_process: str | None,
+) -> service_types.GenerationTarget:
     publish = caller.environment.get(DEFER_PUBLISH_ENV) != "1"
     caller = service_transport.plugin_caller(caller, root)
     for_update = (
@@ -310,9 +360,21 @@ def ensure_service(
     generation = target["generation"]
     if for_update and generation != requested:
         raise ValueError(f"指定版とは別の世代が受付中のため起動確認できません: requested={requested} current={generation}")
-    with (directory / "startup.lock").open("a+", encoding="utf-8") as handle:
+    startup_lock = directory / "startup.lock"
+    try:
+        opened = startup_lock.open("a+", encoding="utf-8")
+    except FileNotFoundError as error:
+        raise _NamespaceRemoved from error
+    with opened as handle:
         file_lock.acquire_lock(handle)
         try:
+            if not file_lock.still_at(handle, startup_lock):
+                raise _NamespaceRemoved
+            # pyfltr: allow-comment 予約か受付の読み取りの後に領域が消されて作り直されると、
+            # pyfltr: allow-comment 起動ロックは新しい領域で取れても予約が無い。
+            # pyfltr: allow-comment 起動ロックを持つ間は領域を消されないため、ここで予約を確かめれば公開まで予約が残る。
+            if generation not in registry.generations():
+                raise _NamespaceRemoved
             deadline = time.monotonic() + service_forward_link.PROBE_SECONDS
             denials = _ReadyDenials()
             while True:
@@ -412,6 +474,7 @@ def ensure_service(
 
                 # pyfltr: allow-comment 転送側はplatformdirsを持たないため、起動の予約の状態ディレクトリを呼出元の環境で求める。
                 with runtime_environment.bind(caller):
+                    command = _scope_command(command, directory / loop_cgroup.SCOPE_FAILURE, stderr)
                     process = _launch_service(command, attempts, stderr=stderr, cwd=root, env=env)
                 try:
                     operation = (

@@ -74,7 +74,7 @@ def test_configured_repo_snapshot(
     assert snapshots[0].readiness.internal_dependency_waits == ("internal.md",)
     assert "external.md" in snapshots[0].readiness.blocked
     assert [len(snapshot.candidates) for snapshot in snapshots] == [2, 1, 0]
-    assert [snapshot.lane_limit for snapshot in snapshots] == [1, 1, 0]
+    assert [snapshot.lane_limit for snapshot in snapshots] == [1, 1, 1]
     reads: list[pathlib.Path] = []
     original_read = pathlib.Path.read_text
 

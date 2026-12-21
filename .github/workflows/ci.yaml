@@ -8,6 +8,11 @@ on:
   pull_request:
     branches:
       - master
+# リポジトリの既定は書き込みの権限のため、jobごとの指定が無いjobへ読み取りだけを与える。
+# actions: readは前回のCIの試験記録（artifact）の取得に使う。
+permissions:
+  actions: read
+  contents: read
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true

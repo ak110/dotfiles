@@ -107,11 +107,13 @@
 - 適用方法:
   - 画面ごとに更新の方式（変更通知、定期取得）を確かめ、手動の再読込でしか更新されない画面に通知か定期取得を加える
   - 入力途中のデータ喪失を防ぐため編集中の入力は自動更新で上書きせず保持する。
-    一時的な取得失敗は同じ対象の直前の成功値と入力を保ち、回復中の表示は参照先の「自動更新」に従う
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と`docs/development/design-serve-shell.md`
+    一時的な取得失敗は同じ対象の直前の成功値と入力を保ち、回復中の表示と再取得は参照先の回復処理に従う
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/SKILL.md`と、次の回復処理。
+  ユーザーから見た回復と「再取得」は`docs/guide/claude-code-serve.md`「補足・トラブルシュート」の「自動再取得とキャッシュ」にある。
+  実装は`agent-toolkit/agent_toolkit/_atk/serve/static/common.js`の`retryDisplayedRead`（間隔を延ばす自動再取得）と`setUpdateError`・`renderUpdateStatus`（失敗の表示と「再取得」の操作）にある
 - 適用済みの見分け方: 画面の外でデータを変えると、操作なしで表示が更新され、編集中の入力が残る。
   同じ対象の一時的な取得失敗では直前の成功値と入力が残る。
-  回復中と回復不能が確定した後の表示・再取得の操作も、参照先の「自動更新」に従う
+  回復中と失敗が続いた後の表示・再取得の操作も、参照先の回復処理に従う
 
 ## 画面の見た目の段とWeb画面の識別をそろえる
 

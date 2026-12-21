@@ -139,6 +139,10 @@ def diagnostic_lines(found: Iterable[tuple[str, str, list[str]]]) -> list[str]:
     return [f"- {oid[:12]} {subject}: {' '.join(violations)}" for oid, subject, violations in found]
 
 
+# 未公開の判定は押し先の追跡参照からの到達で行うため、  # pyfltr: allow-comment
+# 他リポジトリの公開済み履歴を取り込んだリポジトリでは誤って対象に入る。  # pyfltr: allow-comment
+# 取り込み元はhookから判定できず、committerの日時で推定すると古い日時のcommitを漏らすため、  # pyfltr: allow-comment
+# 取り込み側がこの設定で検査を外す。  # pyfltr: allow-comment
 _PUSH_CHECK_KEY = "agent-toolkit.pushFormatCheck"
 
 

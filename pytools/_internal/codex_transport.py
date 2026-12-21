@@ -102,8 +102,11 @@ async def accept_tui(
 ) -> AsyncGenerator[RpcChannel]:
     try:
         channel = RpcChannel(reader, writer, client=False)
-        async with asyncio.timeout(timeout):
-            await channel.handshake(token=token)
+        try:
+            async with asyncio.timeout(timeout):
+                await channel.handshake(token=token)
+        except TimeoutError as error:
+            raise TimeoutError("TUIの接続") from error
         yield channel
     finally:
         writer.close()
@@ -138,6 +141,8 @@ async def native_proxy(binary: str, environment: Mapping[str, str], *, timeout: 
         try:
             async with asyncio.timeout(timeout):
                 await channel.handshake()
+        except TimeoutError as error:
+            raise TimeoutError("control proxyの接続") from error
         except EOFError as error:
             await process.wait()
             diagnostic = (await stderr).decode("utf-8", errors="replace").strip()
@@ -159,7 +164,10 @@ async def _reclaim_proxy(
             except TimeoutError:
                 result = await asyncio.to_thread(process_tree.stop_tree, identity)
                 process_tree.log_residual(result.descriptions(), context="Codex control proxy")
-                await asyncio.wait_for(process.wait(), process_tree.RECLAIM_TIMEOUT_SECONDS)
+                try:
+                    await asyncio.wait_for(process.wait(), process_tree.RECLAIM_TIMEOUT_SECONDS)
+                except TimeoutError as error:
+                    raise TimeoutError("control proxyの終了待機") from error
         # wait()は子の終了で戻り、pipeのtransportはEOFを処理してから閉じる。
         # 閉じる前にイベントループが終わると、破棄時にWindowsのProactorがValueErrorを出す。
         readers: list[Awaitable[bytes]] = [process.stdout.read()] if process.stdout is not None else []

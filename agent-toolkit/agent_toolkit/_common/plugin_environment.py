@@ -153,6 +153,11 @@ def _environment_from_payload(payload: object, environment: Mapping[str, str]) -
 
 
 def legacy_project_environment(root: Path, environment: Mapping[str, str], *, python_executable: Path) -> Path:
+    """依存の固定内容が`uv.lock`だった旧形式の版が使う共有環境を返す。
+
+    現行のキーでは旧形式の版の環境を特定できないため、Claude CodeかCodexの登録が旧形式の版を指す間は、
+    回収の側がこのキーで照合して環境を残す。  pyfltr: allow-comment
+    """
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     project = data.get("project", {})
     build = data.get("build-system", {})

@@ -167,6 +167,12 @@ async def test_hosts_that_cannot_answer_leave_the_local_supervisor_shown_as_stop
     assert page["host"] is None and page["running"] is False and page["events"] == []
 
 
+_REMOTE_REPOSITORIES = [
+    {"target": "github.com/example/repo", "line": "github.com/example/repo: 未割当2件。レーン 使用中1/上限1（担当が動作中1）"}
+]
+"""別の場所のスーパーバイザーが返す、対象ごとの区分とレーン数の行。画面はこれをそのまま示す。  pyfltr: allow-comment"""
+
+
 @pytest.mark.asyncio
 async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_path: pathlib.Path) -> None:
     requests: list[dict[str, typing.Any]] = []
@@ -177,7 +183,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
         return {
             "status": {
                 "at": args["at"],
-                "lanes": 4,
+                "repositories": _REMOTE_REPOSITORIES,
                 "ready": 2,
                 "usage": {"Claude": "合成の解除見込み", "Codex": False},
             }
@@ -195,7 +201,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
     finally:
         await app.shutdown()
 
-    assert status["host"] == "busy" and status["lanes"] == 4
+    assert status["host"] == "busy" and status["repositories"] == _REMOTE_REPOSITORIES
     assert "usage" not in status and "合成の解除見込み" not in json.dumps(status, ensure_ascii=False)
     assert [args["at"] % process_loop_status.INTERVAL for args in requests] == [0]
 
@@ -381,25 +387,68 @@ async def test_running_timeout_preserves_history_until_confirmed_stop(tmp_path: 
 
 
 @pytest.mark.asyncio
-async def test_directives_endpoint_returns_local_kept_and_judgment_directives(tmp_path: pathlib.Path) -> None:
+async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: pathlib.Path) -> None:
+    """続けて守る指示と、その場所の段取りの1件を返す。旧版の`directives`は返さない。  pyfltr: allow-comment"""
     local = _supervisor(tmp_path / "local", running=True)
     state_path = local / "state.json"
     state_data = json.loads(state_path.read_text(encoding="utf-8"))
     state_data["kept"] = [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}]
     state_path.write_text(json.dumps(state_data), encoding="utf-8")
-    (local / "judgment.json").write_text(
-        json.dumps({"directives": [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}]}),
+    judgment_path = local / "judgment.json"
+    judgment_path.write_text(
+        json.dumps(
+            {
+                "lane_reason": {"text": "Codexの枠待ち", "at": 1700000200.0, "lanes": []},
+                "directives": [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}],
+            }
+        ),
         encoding="utf-8",
     )
     client = _transcript_app(_context(tmp_path, remote_hosts=[]), local)
     async with serving(client.app):
-        response = await client.get("/api/process-loop/directives")
-        assert response.status_code == 200
-        body = await response.get_json()
-        assert body["state"] == "ok"
-        assert body["host"] is None
-        assert body["kept"] == [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}]
-        assert body["directives"] == [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}]
+        body = await (await client.get("/api/process-loop/directives")).get_json()
+        assert body == {
+            "host": None,
+            "state": "ok",
+            "kept": [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}],
+            "lane_reason_state": "ok",
+            "lane_reason": {"text": "Codexの枠待ち", "at": 1700000200.0},
+        }
+        judgment_path.write_text("{}", encoding="utf-8")
+        body = await (await client.get("/api/process-loop/directives")).get_json()
+        assert body["lane_reason_state"] == "none" and "lane_reason" not in body
+        judgment_path.write_text("{broken", encoding="utf-8")
+        body = await (await client.get("/api/process-loop/directives")).get_json()
+        assert body["state"] == "ok" and body["kept"] and body["lane_reason_state"] == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """段取りを返さない旧版のホストでも続けて守る指示は示し、段取りは読めないと示す。  pyfltr: allow-comment"""
+    local = _supervisor(tmp_path / "local", running=False)
+    remote = _supervisor(tmp_path / "remote", running=True)
+    monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.DIRECTIVES:
+            return {"kept": [{"id": "msg-1", "text": "遠隔の指示", "at": 1}], "directives": []}
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        return process_loop_remote.payload(op, args, directory=remote)
+
+    context = _context(tmp_path / "local", remote_hosts=["busy"])
+    context.state.clients.update(typing.cast(typing.Any, {"busy": _Peer(running=True, answer=answer)}))
+    client = _transcript_app(context, local)
+    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace()), context)
+    async with serving(client.app):
+        store = retained.for_app(client.app)
+        await _until(lambda: store.get("loop-directives", "busy").value is not None)
+        body = await (await client.get("/api/process-loop/directives?place=busy")).get_json()
+        assert body["host"] == "busy" and body["state"] == "ok"
+        assert [row["text"] for row in body["kept"]] == ["遠隔の指示"]
+        assert body["lane_reason_state"] == "unavailable"
 
 
 @pytest.mark.asyncio
@@ -425,14 +474,17 @@ async def test_every_running_place_is_listed_and_read_by_choice(
 
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
-            return {"status": {"at": args["at"], "lanes": 7}}
+            return {"status": {"at": args["at"], "repositories": _REMOTE_REPOSITORIES}}
         return process_loop_remote.payload(op, args, directory=remote)
 
+    # この試験は場所の選び分けを確かめるため、手元の区分とレーン数は求めない。  pyfltr: allow-comment
+    monkeypatch.setattr(process_loop_status, "_repositories", lambda _operations, _now: (None, None))
     context = _context(tmp_path / "local", remote_hosts=["idle", "busy"])
     peer = _Peer(running=True, answer=answer)
     context.state.clients.update(typing.cast(typing.Any, {"idle": _Peer(), "busy": peer}))
     client = _transcript_app(context, local)
-    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace()), context)
+    operations = types.SimpleNamespace(private_notes=tmp_path / "local")
+    process_loop_status.register(client.app, typing.cast(typing.Any, operations), context)
 
     async def shown(query: str) -> tuple[typing.Any, ...]:
         status, reports, directives, log = [
@@ -441,7 +493,13 @@ async def test_every_running_place_is_listed_and_read_by_choice(
         ]
         assert status["host"] == reports["host"] == directives["host"] == log["host"]
         kept = [row["text"] for row in directives["kept"]]
-        return status["host"], status["lanes"] == 7, reports["reports"][0]["html"], kept, len(log["events"])
+        return (
+            status["host"],
+            status["repositories"] == _REMOTE_REPOSITORIES,
+            reports["reports"][0]["html"],
+            kept,
+            len(log["events"]),
+        )
 
     async with serving(client.app):
         store = retained.for_app(client.app)

@@ -22,7 +22,7 @@
   初回だけ（`config.bk`がない場合）既存のconfigを`config.bk`へ退避する。
   上書きされるため、configは直接編集せず`localconfig`を使う
 - `~/.ssh/authorized_keys`: `conf.d/authorized_keys`と`local_authorized_keys`の鍵のうち、未登録のものだけを追加する。
-  コメントだけが違う鍵は登録済みとして扱う（比較の方法は[SSH設定の生成](../development/operations-chezmoi.md#ssh設定の生成)を参照）。
+  鍵の本体（base64の部分）で比べ、コメントだけが違う鍵は登録済みとして扱う。
   既存の鍵（クラウドプロバイダーや手動で追加した鍵を含む）は削除しない
 
 鍵を削除するときは、`~/.ssh/authorized_keys`から該当行を手動で削除する。

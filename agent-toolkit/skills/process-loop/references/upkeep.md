@@ -4,7 +4,19 @@
 
 ## キューの再判定（`queue`）
 
-- `atk wi process-loop candidates --pull`で新規・回答済み・待ち期限到来のWIを取り込み、`agent-toolkit:process-loop/SKILL.md`「選定」に従って空きレーンへの配分と`judgment selection`の更新する。
+- `atk wi process-loop candidates --pull`で新規・回答済み・待ち期限到来のWIを含む全候補を取り直す。
+  `agent-toolkit:process-loop/SKILL.md`「選定」に従い、空きレーンへ配分して`judgment selection`を更新する。
+  未仕分けの改善点が伝言にあれば`agent-toolkit:process-loop/references/judgments.md`「選定」に従いまとめて処置する。
+  `lane_underfilled`や`lane_capacity_idle`の指摘がある時は、`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」で合流か新規起動を決める。
+- `processing`のまま観測を待つ延期adoptのWI（`## 反映後の観測の再開記録`の最新が`反映後の観測だけが残る`もの。確認期限超過や期限未記録を含む）は、前回と同数でも放置を防ぐため項目ごとに確認する。
+  `agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」に従い、観測担当の割当・待ち条件と確認期限の再記録・`inbox`への差し戻し・採用完了のいずれかを同じturnで決める。
+- `atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`・`observation_deadline`）は同じturnで項目ごとに処置する。
+  自担当の`processing_long`は進捗を確かめて継続か停止を決め、`recheck_repeated`は待ちの継続か取り下げを決める。
+  二重起動や作業破壊を防ぐため、同一ホストの`processing_unknown`は自レーンや委譲記録で所有を確かめられた時だけ継続か停止を決める。
+  所有不明分や他ホストの`processing`・照会失敗分はリースを保ち選定対象から外す（他ホストの終了済み分は`atk wi reconcile-remote`が事前に戻す）。
+  ユーザー自身が着手した`user`項目などユーザーにしか決められない事項に限り、意図しない状態変更を避けるため`agent-toolkit:confirm-with-user`に基づきUWIで確認する。
+- 作業で解ける待ちの放置を防ぐため、根拠も再確認回数もない冷却期限と作業で解ける条件（負荷低下を含む）の冷却期限は期限前でも外して担当か依存に置き換える。
+  ユーザーの判断である保留（`hold`）はそのまま保つ。
 - GLATasksは下の「GLATasksの取り込み」で方針をUWIにしてから完了にする。
 
 ## 効率の点検
@@ -16,7 +28,7 @@
 - process-loopが2か所以上で動く時、公開担当の場所は、別の場所で同じ`--since`・`--until`を`period --summary`で集計したJSONを`--remote`に渡し、全部の場所の合計と全体の採用で判定する。
   受け取れない場所は`--exclude <場所> <理由>`で示し、採用1件あたりと倍率を不明のまま扱う。
   公開担当でない場所へは、その場所のClaudeの週の利用枠が尽きる見込みの時だけ届くので、その利用枠の使い方だけを点検する。
-- 期限切れの運用指示は`atk wi process-loop judgment directive --clear --id <ID>`（伝言解除は`atk wi process-loop tell --release <ID> --note <理由>`）で整理する。
+- 外す条件が成立した続けて守る指示は`atk wi process-loop tell --release <ID> --note <理由>`で外し、当てはまらなくなった段取りは`atk wi process-loop judgment lane-reason`で書き直すか`--clear`で消す。
   整理と確認の完了後に`atk wi process-loop periodic-done efficiency`（つないだ場合は`--wi <WIファイル名>`付き）を実行する。
 
 ## 画面への点検報告

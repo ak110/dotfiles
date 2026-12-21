@@ -14,9 +14,8 @@ import subprocess
 import time
 from typing import Any
 
-from agent_toolkit._atk import outcome, place
+from agent_toolkit._atk import config_usage_view, outcome, place
 from agent_toolkit._atk.loop import (
-    children,
     intake_status,
     judgment,
     orchestrator_identity,
@@ -27,7 +26,6 @@ from agent_toolkit._atk.loop import (
     runner,
     selection,
     service,
-    sessions,
     snapshot,
     state_file,
     supervisor_records,
@@ -73,11 +71,6 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
         f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
         f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'])}"
     )
-    print(
-        f"着手できる通常のAWI: 未着手（inbox） {_count_text(counts['ready_regular'])}、"
-        f"処理中（processing）を含めると {_count_text(counts['ready_regular_with_processing'])}"
-        "（どちらも依存先と一緒に処理できるAWIを含む）"
-    )
 
 
 def build_status_parser(parser: argparse.ArgumentParser) -> None:
@@ -94,7 +87,11 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="remote_hostsへ接続せず、このホストのスーパーバイザーの記録だけを示す",
     )
-    parser.add_argument("--at", type=float, help="--jsonの集計時刻（UNIX秒）。省略時は現在")
+    parser.add_argument(
+        "--at",
+        type=float,
+        help="--jsonの集計時刻（UNIX秒）。省略時は現在で、工程別の候補（stages）も出す",
+    )
     parser.add_argument("--previous", type=int, help="旧版のatk serveとの互換のために受け取り、使わない")
 
 
@@ -117,7 +114,11 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             )
         else:
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
-    result = {**data, "places": places}
+    result: dict[str, Any] = {**data, "places": places}
+    if args.at is None:
+        # 工程ごとの「新しい作業の起動」と「外れる候補」は、`atk config usage`と同じ結果を使う。  pyfltr: allow-comment
+        # 今の判定なので、集計時刻を指定した取得（`atk serve`の別の場所の画面）には付けない。  pyfltr: allow-comment
+        result["stages"] = config_usage_view.stage_models_view()
     if not args.local:
         from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
 
@@ -183,7 +184,8 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(line)
     state = state_file.read(directory) or {}
     if state.get("orchestrator") or state.get("pending_handoff"):
-        status, usage_wait = _session_status(state["orchestrator"]) if state.get("orchestrator") else (None, None)
+        status, entry = orchestrator_status.session_state(state)
+        usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
         print(orchestrator_line(state, status, usage_wait))
     if isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
@@ -199,6 +201,9 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     except OSError, ValueError, AttributeError:
         pass
     print(claude_guard_line(time.time()))
+    print("工程別の候補（`atk config usage`と同じ判定）:")
+    for line in config_usage_view.stage_model_lines():
+        print(f"  {line}")
     if private_notes is not None:
         now = time.time()
         print_throughput(private_notes, now)
@@ -209,10 +214,14 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
             for notice in publisher_status.notices(lambda: entries):
                 print(notice)
         ready: set[str] = set()
-        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False, actionable=ready)
+        rows, incomplete = lane_presence.resources()
+        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False, actionable=ready, lane_rows=rows)
+        print("リポジトリ・系統:" if queue is not None else "リポジトリ・系統: WIのキューを読めず、区分とレーン数は未取得")
+        for row in [] if queue is None else queue["repositories"] or []:
+            print(f"- {row['line']}")
         print(snapshot.merge_wait_line(queue, state, now))
         if local:
-            for line in lane_presence.from_queue(entries, ready, unknown=queue is None)[1]:
+            for line in lane_presence.from_queue(entries, ready, unknown=queue is None or incomplete, rows=rows)[1]:
                 print(line)
     print(intake_status.display_line())
     print(f"記録: {directory}")
@@ -247,24 +256,6 @@ def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
     return f"監査役: {running}（{'、'.join(parts)}）"
 
 
-def _session_status(session_id: str) -> tuple[str | None, str | None]:
-    """`atk agents show`の会話の状態と、利用上限の解除待ちの説明を返す。agents_serverが知らない会話の状態はNone。
-
-    pyfltr: allow-comment
-    """
-    try:
-        result = children.atk(["agents", "show", session_id], session_id=None, timeout=60)
-    except OSError, subprocess.SubprocessError:
-        return orchestrator_status.UNREACHABLE, None
-    if result.returncode != 0:
-        return None if sessions.UNKNOWN in result.stdout + result.stderr else orchestrator_status.UNREACHABLE, None
-    try:
-        value = children.json_output(result)
-    except ValueError:
-        return orchestrator_status.UNREACHABLE, None
-    return str(value.get("status") or ""), orchestrator_status.usage_wait(value)
-
-
 def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str | None = None) -> str:
     """オーケストレーターが動いているか、動いていなければ待っている理由と次に起動を試す時刻を1行で示す。  pyfltr: allow-comment
 
@@ -273,8 +264,8 @@ def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str
     orchestrator = state.get("orchestrator")
     name = f"{orchestrator}（第{state.get('generation', '?')}世代）" if orchestrator else "なし"
     waits = orchestrator_status.launch_waits(state)
-    phase = orchestrator_status.classify(waits, status)
-    if phase == "動作中" and usage_wait is not None:
+    phase = orchestrator_status.classify(waits, status, usage_waiting=usage_wait is not None)
+    if phase == "解除待ち" and usage_wait is not None:
         return f"オーケストレーター: {name}、{usage_wait}"
     if phase == "動作中":
         return f"オーケストレーター: {name}、動作中（turnを実行中）"
@@ -383,33 +374,19 @@ def cmd_stop() -> int:
 def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "field",
-        choices=("lane-reason", "directive", "report", "selection"),
-        help="レーンを増やさない理由、交代の後も有効な判断（directive）、画面への点検報告（report）、"
-        "割り当てなかったWIごとの判断（selection）",
+        choices=("lane-reason", "report", "selection"),
+        help="その場所の段取り（lane-reason）、画面への点検報告（report）、割り当てなかったWIごとの判断（selection）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
-    value.add_argument(
-        "--text",
-        help="lane-reasonかdirectiveの短い本文。directiveは記録を足し、取り消しに使うIDを示す。--replaceと併せると既存の判断を置き換える",
-    )
+    value.add_argument("--text", help="lane-reasonの短い本文。記録を置き換える")
     parser.add_argument("--checked-at", help="reportの点検時刻（時差付きISO 8601）。再試行は同じ時刻を使う")
     value.add_argument("--file", type=pathlib.Path, help="reportのMarkdown本文（UTF-8、8000文字以内）か、selectionのJSON")
-    value.add_argument("--clear", action="store_true", help="記録を取り消す。directiveは--idで指した1件を外す")
-    parser.add_argument("--id", dest="directive_id", help="--clearで外すdirectiveのID（dir-<番号>）")
-    parser.add_argument(
-        "--replace",
-        dest="replace_id",
-        metavar="ID",
-        help=(
-            "--textのdirectiveで、記録中の判断ID（dir-<番号>）を新しい判断へ1回の書き込みで置き換える。"
-            "件数の上限に達していても使え、失敗した時は元の記録を変えない。新しいIDを示す"
-        ),
-    )
+    value.add_argument("--clear", action="store_true", help="lane-reasonの記録を取り消す")
 
 
 def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> int:
     if args.field == "report":
-        if not args.file or not args.checked_at or args.directive_id is not None or args.replace_id is not None:
+        if not args.file or not args.checked_at:
             raise ValueError(Check.MISTAKE.explain("reportは--checked-atと--fileだけを指定する"))
         checked = datetime.datetime.fromisoformat(args.checked_at)
         if checked.tzinfo is None or not 0 < checked.timestamp() <= time.time():
@@ -446,7 +423,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             )
         return 0
     if args.field == "selection":
-        if not args.file or args.checked_at is not None or args.directive_id is not None or args.replace_id is not None:
+        if not args.file or args.checked_at is not None:
             outcome.report_failure(
                 "selectionは--fileだけを指定する",
                 next_action="--file <JSON>だけを渡して再実行する。記録を取り消すWIは、JSONの値を空にする",
@@ -472,37 +449,9 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
     text = "" if args.clear else args.text.strip()
     if not text and not args.clear:
         raise ValueError(Check.MISTAKE.explain("判断の本文を指定するか、--clearで記録を取り消す"))
-    if args.replace_id is not None and (args.field != "directive" or args.clear):
-        raise ValueError(Check.MISTAKE.explain("--replaceはdirectiveの--textと併せて使う"))
-    if args.field != "directive":
-        if args.directive_id is not None:
-            raise ValueError(Check.MISTAKE.explain("--idはdirectiveの取り消しだけに使う"))
-        judgment.update_lane_reason(runner.root(), _own_session(), text)
-        outcome.report_success("判断の記録を更新した")
-        return 0
-    if args.clear:
-        if not args.directive_id:
-            raise ValueError(Check.MISTAKE.explain("外すdirectiveを--id <ID>で指定する"))
-        released = judgment.release_directive(runner.root(), _own_session(), args.directive_id)
-        outcome.report_success(f"判断{args.directive_id}を外した（{_summary(released)}）。次の後任の契約から消える")
-        return 0
-    if args.replace_id is not None:
-        if args.directive_id is not None:
-            raise ValueError(Check.MISTAKE.explain("--idは--clearで外す時だけに使い、置き換える判断は--replace <ID>で指す"))
-        ident, replaced = judgment.replace_directive(runner.root(), _own_session(), args.replace_id, text)
-        outcome.report_success(
-            f"判断{args.replace_id}（{_summary(replaced)}）を判断{ident}（{_summary(text)}）に置き換えた。"
-            "交代の後の後任の契約には新しい判断が載る"
-        )
-        return 0
-    ident = judgment.add_directive(runner.root(), _own_session(), text)
-    outcome.report_success(f"判断{ident}を記録した（{_summary(text)}）。交代の後の後任の契約に載る")
+    judgment.update_lane_reason(runner.root(), _own_session(), text)
+    outcome.report_success("段取りの記録を更新した。交代の後の後任の契約に載る" if text else "段取りの記録を取り消した")
     return 0
-
-
-def _summary(text: str, limit: int = 80) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
 def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:

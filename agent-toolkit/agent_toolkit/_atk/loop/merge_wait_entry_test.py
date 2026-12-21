@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import cli, judgment, periodic_commands, runner, service, snapshot, state_file
-from agent_toolkit._testing.process_loop_snapshot_support import git, write_wi
+from agent_toolkit._testing.process_loop_snapshot_support import configure_repository, git, write_wi
 
 
 @pytest.mark.parametrize("failed_query", [None, "reconcile-remote", "--pull"])
@@ -47,6 +47,7 @@ def test_status_and_periodic_queue_share_actual_unassigned_merge_waits(
     }
     (directory / state_file.NAME).write_text(json.dumps({"merge_wait": history}), encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    configure_repository(tmp_path, monkeypatch)
     monkeypatch.setattr(runner, "root", lambda: directory)
     monkeypatch.setattr(state_file, "is_running", lambda _directory: True)
     monkeypatch.setattr(service, "status_line", lambda: None)
@@ -71,7 +72,6 @@ def test_status_and_periodic_queue_share_actual_unassigned_merge_waits(
 
     monkeypatch.setattr(periodic_commands, "_atk", query)
     monkeypatch.setattr(snapshot, "shortfall_lines", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(snapshot, "recovery_lines", lambda _directory: [])
     result = periodic_commands.execute("queue", periodic_commands.Context(directory, "test", now - 3600, now - 900, notes))
     assert result.handoff and not result.urgent and expected in result.text
     if failed_query is None:

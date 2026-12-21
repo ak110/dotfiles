@@ -65,8 +65,6 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
         wait_text = f"統合準備から現在まで {_fmt_duration(wait)}（未統合）"
     else:
         wait_text = f"統合準備から統合まで {_fmt_duration(wait)}"
-    permits = timeline["integration_permits"]
-    permit_text = f"統合許可 {UNRECORDED}" if permits is None else f"統合許可 {permits}回（各回の時刻は{UNRECORDED}）"
     runs = timeline["verification_runs"]
     failures = timeline["verification_failures"]
     if runs is None or failures is None:
@@ -78,7 +76,7 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
     review_text = f"実行レビュー {UNRECORDED}" if reviews is None else f"実行レビュー {reviews}回"
     ready = timeline["integration_ready_count"]
     ready_text = f"統合準備 {UNRECORDED}" if ready is None else f"統合準備 {ready}回"
-    counts = f"{ready_text} / {permit_text} / {verify_text} / {review_text}"
+    counts = f"{ready_text} / {verify_text} / {review_text}"
     return [f"  段階: {' → '.join(steps)}", f"  {wait_text} / {counts}"]
 
 
@@ -109,9 +107,10 @@ def _capacity_lines(data: Snapshot) -> list[str]:
         merge = queue["merge"]
         merge_text = f"ready {merge['ready']}・hold {merge['hold']}・processing {merge['processing']}"
         lines.append(
-            f"キュー: 選定候補 {queue['ready']}件（依存先と一緒に処理できるWIを含む） / マージ用({merge_text})"
+            f"キュー: マージ用({merge_text})"
             f" / hold {queue['hold']}件 / cooldown {queue['cooldown']}件 / 未回答UWI {queue['unanswered_uwi']}件"
         )
+        lines += [f"- {row['line']}" for row in queue["repositories"] or []]
         if elsewhere := queue.get("merge_elsewhere", {}).get("count"):
             oldest = queue["merge_elsewhere"]["oldest"]
             lines.append(f"公開担当の取り込み待ち: マージ用 {elsewhere}件（最古 {oldest}）。公開担当の場所が取り込む")
@@ -173,11 +172,12 @@ def format_text(data: Snapshot) -> str:
 
     lanes = data["lanes"]
     if lanes is None:
-        lines.append("レーン: 取得不能")
+        lines.append("レーンごとの工程: 取得不能")
     elif not lanes:
-        lines.append("レーン: 0本")
+        lines.append("レーンごとの工程: このスーパーバイザーのレーンなし")
     else:
-        lines.append(f"レーン({len(lanes)}本):")
+        # レーン数は対象ごとの「レーン 使用中N/上限M」に出し、ここでは本数を数えない。  # pyfltr: allow-comment
+        lines.append("レーンごとの工程:")
         for lane in lanes:
             wi_text = f"{lane['wi_count']}件" if lane["wi_count"] is not None else "?件"
             report_text = (

@@ -13,9 +13,6 @@ from __future__ import annotations
 
 import pathlib
 import re
-import sys
-
-import pytest
 
 from _test_helpers import _tracked_source_paths
 
@@ -33,30 +30,13 @@ _REPOSITORY = re.compile(rf"{_BOUNDARY}(?P<base>{_BASES})/skills/{_RELATIVE}")
 # 配布する個人用の規範が書く`.claude/skills/`は、配布先の各プロジェクトのスキルを指す。
 _DISTRIBUTED_SOURCES = ".chezmoi-source/"
 
-# 過去の時点の参照を記録した監査記録は、当時のパスのまま残す。
-_HISTORICAL = re.compile(r"docs/development/audit-[^/]*\.json")
-# Markdownの監査記録は現行のパスも書くため検査に残し、当時の原文が指す削除済みの資料だけを件数で許す。  pyfltr: allow-comment
-# 件数を超える新しい参照と、許した参照が無くなった登録の両方を失敗にする。  pyfltr: allow-comment
-_ALLOWED_HISTORICAL_MISSING = {
-    (
-        "docs/development/audit-records-norm-review-2026-11-early.md",
-        "agent-toolkit:process-wi/references/orchestration.md",
-    ): 1,
-    (
-        "docs/development/audit-sol-2026-11-29-trials.md",
-        "agent-toolkit:process-wi/references/lane-execution.md",
-    ): 1,
-}
-
 
 def _is_test_code(path: pathlib.Path) -> bool:
     return path.name.endswith("_test.py") or "_testing" in path.parts or path.name == "test_durations.json"
 
 
 def _scanned_sources(root: pathlib.Path) -> list[pathlib.Path]:
-    return [
-        path for path in _tracked_source_paths(root) if not _is_test_code(path) and not _HISTORICAL.fullmatch(path.as_posix())
-    ]
+    return [path for path in _tracked_source_paths(root) if not _is_test_code(path)]
 
 
 def _candidates(match: re.Match[str]) -> list[pathlib.Path]:
@@ -191,24 +171,8 @@ def _fix_message(problems: list[str]) -> str:
     )
 
 
-def _unallowed_missing(missing: list[str]) -> list[str]:
-    remaining = dict(_ALLOWED_HISTORICAL_MISSING)
-    unallowed: list[str] = []
-    for problem in missing:
-        source, _, reference = problem.partition(": 参照先が無い: ")
-        key = (source.rpartition(":")[0].replace("\\", "/"), reference)
-        if remaining.get(key, 0) > 0:
-            remaining[key] -= 1
-        else:
-            unallowed.append(problem)
-    unallowed.extend(
-        f"{source}: 許した参照が無くなった: {reference}" for (source, reference), count in remaining.items() if count
-    )
-    return unallowed
-
-
 def test_skill_file_references_exist() -> None:
-    missing = _unallowed_missing(_missing_references(_ROOT, _scanned_sources(_ROOT)))
+    missing = _missing_references(_ROOT, _scanned_sources(_ROOT))
     assert not missing, _fix_message(missing)
 
 
@@ -251,10 +215,9 @@ def test_missing_reference_is_reported_for_each_form(tmp_path: pathlib.Path) -> 
     ]
 
 
-def test_scanned_sources_exclude_test_code_and_historical_records() -> None:
+def test_scanned_sources_exclude_test_code() -> None:
     sources = {path.as_posix() for path in _scanned_sources(_ROOT)}
     assert "skill_reference_form_invariant_test.py" not in sources
-    assert not any(_HISTORICAL.fullmatch(source) for source in sources)
     assert "agent-toolkit/skills/atk-mode/SKILL.md" in sources
 
 
@@ -303,15 +266,3 @@ def test_human_documents_are_checked_only_for_names(tmp_path: pathlib.Path) -> N
     assert _form_violations(tmp_path, [target, human, code]) == [
         f"{human}:1: スキル名を欠く相対表記: references/target.md",
     ]
-
-
-def test_historical_missing_references_are_allowed_only_by_count(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        sys.modules[__name__], "_ALLOWED_HISTORICAL_MISSING", {("docs/a.md", "agent-toolkit:x/references/old.md"): 1}
-    )
-    allowed = "docs/a.md:3: 参照先が無い: agent-toolkit:x/references/old.md"
-    extra = "docs/a.md:9: 参照先が無い: agent-toolkit:x/references/old.md"
-
-    assert _unallowed_missing([allowed]) == []
-    assert _unallowed_missing([allowed, extra]) == [extra]
-    assert _unallowed_missing([]) == ["docs/a.md: 許した参照が無くなった: agent-toolkit:x/references/old.md"]

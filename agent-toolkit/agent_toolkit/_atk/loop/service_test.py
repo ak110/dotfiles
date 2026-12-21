@@ -137,7 +137,7 @@ def test_enabling_starts_the_service_and_saves_only_after_the_supervisor_runs_in
     capsys.readouterr()
     unit = service.unit_path().read_text(encoding="utf-8")
     assert "ExecStart=/bin/bash -lc 'exec atk wi process-loop run'" in unit
-    assert "Restart=on-failure" in unit and "KillMode=process" in unit and "WantedBy=default.target" in unit
+    assert "Restart=on-failure" in unit and "KillMode=" not in unit and "WantedBy=default.target" in unit
     assert host.linger == "yes"
     commands = host.systemctl_commands()
     assert commands.index("daemon-reload") < commands.index(f"enable --now {service.UNIT}")
@@ -384,3 +384,28 @@ def test_an_environment_override_does_not_change_the_saved_service_setting(
 def test_in_service_reads_the_cgroup_of_the_process(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     del tmp_path
     assert not service.in_service(1 << 30)
+
+
+def test_old_unit_waits_for_every_generation(host: FakeHost, monkeypatch: pytest.MonkeyPatch) -> None:
+    service.enable()
+    path = service.unit_path()
+    old = service.UNIT_CONTENT.replace("TimeoutStopSec", "KillMode=process\nTimeoutStopSec")
+    path.write_text(old, encoding="utf-8")
+    monkeypatch.delenv(service.storage_locations.STORAGE_ROOT_ENV, raising=False)
+    monkeypatch.setattr(service, "unit_path", lambda: path)
+    monkeypatch.setattr(service, "in_service", lambda pid: True)
+    members = {SERVICE_PID, 9999}
+    monkeypatch.setattr(service.loop_cgroup, "members", lambda group: members)
+    calls = []
+
+    def systemctl(*args: str) -> subprocess.CompletedProcess[str]:
+        calls.append(args[0])
+        return subprocess.CompletedProcess(args, 0, "/app.slice/atk-process-loop.service", "")
+
+    monkeypatch.setattr(service, "_systemctl", systemctl)
+    assert not service.migrate({SERVICE_PID})
+    assert path.read_text(encoding="utf-8") == old
+    members.remove(9999)
+    assert service.migrate({SERVICE_PID})
+    assert path.read_text(encoding="utf-8") == service.UNIT_CONTENT
+    assert calls == ["show", "show", "daemon-reload"]

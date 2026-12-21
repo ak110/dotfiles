@@ -17,9 +17,8 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk import place, publisher_gate
 from agent_toolkit._atk.loop import judgment, selection_idle, state_file
-from agent_toolkit._atk.wi import filters, lease, sections, sync
+from agent_toolkit._atk.wi import filters, listing_candidates, sections, sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
@@ -37,9 +36,9 @@ OLDEST_LIMIT = 10
 表は会話に残り、後の応答のたびに読み直される。表題を省いた残りも、判断とファイル名は全件を出す。
 省いた件数だけを示すと、着手できるWIや条件が満たされたWIを見落とすためである。
 """
-TOGETHER = "一括着手可"
+TOGETHER = listing_candidates.TOGETHER
 """先行も未着手で、先行と1組で割り当てればすぐ始められるWIの区別。画面の一覧と同じ言葉にする。  pyfltr: allow-comment"""
-WAITING = "先行の処理待ち"
+WAITING = listing_candidates.WAITING
 LEGEND = (
     "印: 〔新〕判断の記録がない、〔変〕判断の後に本文か区別（一括着手可、先行の処理待ちなど）が変わった、"
     "〔済〕判断の後に本文も区別も変わっていない"
@@ -309,6 +308,41 @@ def _changes(rows: list[_Row], record: Record) -> list[str]:
     return lines
 
 
+@dataclasses.dataclass(frozen=True)
+class Observer:
+    """この場所から見た区分の入力。レーンに割り当てたWIと、この場所のスーパーバイザーの会話。  pyfltr: allow-comment"""
+
+    assigned: frozenset[str]
+    supervisor_id: str | None
+    lanes_readable: bool
+
+    def divisions(self, snapshot: RepositorySnapshot) -> listing_candidates.Divisions:
+        return snapshot.divisions(self.assigned, self.supervisor_id)
+
+
+def observer(directory: pathlib.Path) -> Observer:
+    """レーンの登録を読めない時は、割り当て済みのWIも未割当などに数え、`lanes_readable`で示す。  pyfltr: allow-comment"""
+    lanes = judgment.lane_wis()
+    supervisor = (state_file.read(directory) or {}).get("supervisor_id")
+    return Observer(
+        frozenset().union(*(lanes or {}).values()), supervisor if isinstance(supervisor, str) else None, lanes is not None
+    )
+
+
+def target_name(snapshot: RepositorySnapshot) -> str:
+    branch = snapshot.repository.branch
+    return snapshot.repository.repo_id + ("" if branch is None else f"（{branch}）")
+
+
+def repository_summary(divisions: listing_candidates.Divisions, lanes: str) -> str:
+    """対象ごとの区分とレーン数。件数とレーン数を出すコマンドと画面は、この形で出す。  pyfltr: allow-comment"""
+    return f"{divisions.text()}。レーン {lanes}"
+
+
+def repository_line(snapshot: RepositorySnapshot, divisions: listing_candidates.Divisions, lanes: str) -> str:
+    return f"{target_name(snapshot)}: {repository_summary(divisions, lanes)}"
+
+
 def table(
     directory: pathlib.Path,
     session_id: str | None,
@@ -318,15 +352,17 @@ def table(
     *,
     show_all: bool = False,
 ) -> str:
-    """対象ごとに未割当の候補を古い順に並べ、今のオーケストレーターが出した時は控えを書き直す。  pyfltr: allow-comment
+    """対象ごとに区分の件数を示し、まだ割り当てていない区分の候補を古い順に並べ、今のオーケストレーターが出した時は控えを書き直す。
 
+    区分は`RepositorySnapshot.divisions`の結果をそのまま使い、表の側では数え直さない。
     判断は控えた本文へ結び付ける。記録の時点の本文へ結び付けると、読んでから記録するまでの追記を見落とす。
+    pyfltr: allow-comment
     """
     current = state_file.current(directory, session_id)
     notes = {item.private_notes for item in snapshots}
     pending = _settle_marks(directory, next(iter(notes))) if current is not None and len(notes) == 1 else frozenset()
     record = read(directory)
-    supervisor_id = (state_file.read(directory) or {}).get("supervisor_id")
+    here = Observer(frozenset(assigned), (state_file.read(directory) or {}).get("supervisor_id"), True)
     digests = {path.name: _digest(text) for item in snapshots for path, _repo, text, _state, _kind in item.candidates}
     revisions = {path.name: selection_idle.revision(text) for item in snapshots for path, _, text, _, _ in item.candidates}
     for item in snapshots:
@@ -337,45 +373,33 @@ def table(
     if pending:
         lines.append("前回の後回し設定はprivate-notesへの保存を確認中。同期後に表を取り直す。")
     for snapshot in snapshots:
-        allowed: bool | None = None
-        ready = set(snapshot.readiness.ready)
+        divisions = here.divisions(snapshot)
         prerequisites = dict(snapshot.readiness.internal_prerequisites)
-        rows: list[_Row] = []
-        in_lanes = 0
-        others: list[str] = []
-        for entry in snapshot.candidates:
-            path, _repo, text, state, _kind = entry
-            parsed = parse_frontmatter(text)
-            if parsed is not None and filters.merge_branch(_kind, parsed[0]) is not None:
-                if allowed is None:
-                    allowed = publisher_gate.can_publish(snapshot.repository.repo_id)
-                if not allowed:
-                    continue
-            holder = lease.holder_of(parsed[0]) if state == "processing" and parsed is not None else None
-            if path.name in assigned:
-                in_lanes += 1
-            elif holder is not None and (not holder.place.same(place.current()) or holder.session != supervisor_id):
-                others.append(path.name)
-            else:
-                waits = None if path.name in ready else prerequisites.get(path.name, ())
-                together = path.name in snapshot.readiness.startable_together
-                rows.append(_row(entry, waits, together, record.judged.get(path.name), now))
+        rows = [
+            _row(
+                entry,
+                None
+                if divisions.of[entry[0].name] in (listing_candidates.UNASSIGNED, listing_candidates.RESUME)
+                else prerequisites.get(entry[0].name, ()),
+                divisions.of[entry[0].name] == listing_candidates.TOGETHER,
+                record.judged.get(entry[0].name),
+                now,
+            )
+            for entry in snapshot.candidates
+            if divisions.of[entry[0].name] in listing_candidates.UNSELECTED
+        ]
         shown.update({row.name: row.labels for row in rows})
-        branch = snapshot.repository.branch
-        target = snapshot.repository.repo_id + ("" if branch is None else f"（{branch}）")
         counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in rows)}件" for mark in "新変済")
-        lines += ["", f"## {target}: 未割当の候補 {len(rows)}件（{counts}）"]
+        lines += ["", f"## {target_name(snapshot)}: {divisions.text()}", f"表の候補 {len(rows)}件（{counts}）"]
         if show_all:
             lines += [row.line for row in rows]
         elif current is not None and record.session == session_id:
             lines += _changes(rows, record)
         else:
             lines += _full(rows)
-        lines.append(
-            f"表に含めない候補: レーンに割り当て済み{in_lanes}件、他のセッションが処理中{len(others)}件"
-            + (f"（{'、'.join(others)}）" if others else "")
-            + (f"、後回し{len(snapshot.readiness.when_idle_pending)}件" if snapshot.readiness.when_idle_pending else "")
-        )
+        others = divisions.names(listing_candidates.ELSEWHERE)
+        if others:
+            lines.append(f"{listing_candidates.ELSEWHERE}: {'、'.join(others)}")
     if current is not None:
         judged = {name: row for name, row in record.judged.items() if name in digests}
         _write(directory, Record(session_id or "", digests, shown, judged, revisions))

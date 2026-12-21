@@ -49,7 +49,7 @@ XMLタグの境界と属性の書き方は`agent-basics:agent-hook-design/SKILL.
 
 - 反復の抑止は`agent_toolkit._hooks.notice`の`formatter`と`warning_formatter`が行い、単位は同じ会話、呼び出し主体、操作範囲である。
 - 既存の呼び出し元が渡す`removable_cause`、`escalate_on_repeat`、`summary`は、入力の受理形式を保つために受け付けるが、回数の通知と遮断への格上げの判定には使わない。
-- 読取観測不能なホストでの回復不能な停止を防ぐため、資料取得・スキル起動の案内は遮断せず、規範未読では書けない引数による拒否も置かない（[操作スキルの取得](../../../../docs/development/internals-session-state-operation-skills.md)、[作業契約の取得](../../../../docs/development/internals-session-state-planning.md)）。
+- 読取観測不能なホストでの回復不能な停止を防ぐため、資料取得・スキル起動の案内は遮断せず、規範未読では書けない引数による拒否も置かない。
   読み取りの観測はホストごとにhook入力の形が違い、観測できないホストでは遮断から回復できなくなるためである。
 
 ## 通知本文の整形
