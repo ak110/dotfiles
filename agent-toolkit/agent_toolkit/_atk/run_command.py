@@ -47,7 +47,7 @@ _GIT_STATE_TIMEOUT_SECONDS = 30.0
 # cwdは記録の`cwd`で別に比較する。名前で扱うのはここに挙げた既知の変数だけとし、未知の変数は値を比較する。
 # 値を比べていた間は、同じHEAD・argv・cwdの成功が再開のたびに再利用されず、  pyfltr: allow-comment
 # 全体検証を繰り返した（2026年11月の観測）。  pyfltr: allow-comment
-# 環境値の平文を別の管理表へ保存する案は秘匿値を残すため採らない。  pyfltr: allow-comment
+# 環境値の平文を別の管理表へ保存する案は採らない。  pyfltr: allow-comment
 # 接頭辞による一括除外は、意味を確かめていない変数を比較から除くため採らない。  pyfltr: allow-comment
 # 結果に影響する変数だけを許す一覧は、プロジェクト固有の未知の入力が比較から落ちるため採らない。  pyfltr: allow-comment
 # 一覧を変えたら実行条件の`version`を上げ、旧形式の記録を再利用の対象から外す。  pyfltr: allow-comment
