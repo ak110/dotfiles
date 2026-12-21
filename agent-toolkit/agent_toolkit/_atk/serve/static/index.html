@@ -506,7 +506,7 @@
     </main>
   </section>
 
-  <section id="screen-agents" class="screen" __AGENTS_HIDDEN__>
+  <section id="screen-agents" class="screen agents-screen" __AGENTS_HIDDEN__>
     <header class="app-header">
     <a id="agents-skip-content" class="skip-content" href="#agents-app">本文へ移動</a>
       <div class="header-title"><h1 class="visually-hidden">エージェント</h1></div>
@@ -521,10 +521,10 @@
     </nav>
     </header>
     <main id="agents-app" tabindex="-1" aria-labelledby="agents-heading">
-      <div class="workspace">
+      <div class="agents-workspace ui-page" data-width="task">
         <h2 id="agents-heading" class="visually-hidden">エージェント</h2>
-        <p id="agents-error" role="status" hidden></p>
-        <div id="agents-hosts"></div>
+        <p id="agents-error" class="ui-notice" data-tone="error" role="status" hidden></p>
+        <div id="agents-hosts" class="agents-hosts ui-stack"></div>
       </div>
     </main>
   </section>

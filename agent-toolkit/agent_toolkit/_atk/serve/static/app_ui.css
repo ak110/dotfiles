@@ -407,6 +407,8 @@
     background: var(--color-surface);
   }
   .ui-panel[data-flush] { padding: 0; }
+  /* 区画の中の読み込み中・空の表示は、区画の余白に合わせて二重に字下げしない。 pyfltr: allow-comment */
+  :is(.ui-panel, .metric-section) :is(.empty-state, .loading-state) { padding: 0; }
   /* 端まで広げた区画の中で、文や操作を区画の余白の位置に置く。 pyfltr: allow-comment */
   .ui-inset { padding: var(--space-3); }
   /* 前の内容と罫線で区切る区画。 pyfltr: allow-comment */

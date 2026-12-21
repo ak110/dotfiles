@@ -212,7 +212,6 @@ button.choice-button[aria-current="page"] {
 }
 /* pyfltr: allow-comment 本文の列や枠の中の空状態は、外側の余白に合わせて二重に字下げしない。 */
 .reading-column > :is(.empty-state, .loading-state) { padding-inline: 0; }
-:is(#agents-hosts, .metric-section) :is(.empty-state, .loading-state) { padding: 0; }
 .inline-loading { color: var(--color-primary); font-size: var(--font-size-secondary); }
 :is(.inline-loading, .loading-state, button.is-pending)::before {
   display: inline-block;

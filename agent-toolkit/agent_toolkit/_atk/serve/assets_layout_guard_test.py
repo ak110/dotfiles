@@ -48,6 +48,13 @@ _MIGRATED = (
     ".uwi-",
     "\tapp_markdown.css\t",
     "\tapp_wi_dialogs.css\t",
+    "#agents",
+    "#screen-agents",
+    "\tagents.js\t",
+    "\tapp_agents.css\t",
+    ".agent-row",
+    ".agent-list",
+    ".agent-action",
 )
 
 

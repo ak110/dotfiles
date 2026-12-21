@@ -31,7 +31,6 @@ css	app.css	legacy	.settings-work > .section-heading	spacing:margin-block-end
 css	app.css	legacy	.skip-content	spacing:padding
 css	app.css	legacy	.status-chip	spacing:padding-inline
 css	app.css	legacy	.workspace	spacing:margin-inline,spacing:padding
-css	app.css	legacy	:is(#agents-hosts, .metric-section) :is(.empty-state, .loading-state)	id-placement:padding,spacing:padding
 css	app.css	legacy	:is(.inline-loading, .loading-state, button.is-pending)::before	spacing:margin-inline-end
 css	app.css	legacy	@media (width < 40rem) .metric-section	spacing:padding-inline
 css	app.css	legacy	@media (width <= 48rem) .app-nav	spacing:padding
@@ -40,8 +39,6 @@ css	app.css	legacy	@media (width <= 60rem) .app-header	spacing:gap,spacing:paddi
 css	app.css	legacy	@media (width <= 60rem) .app-nav a	spacing:padding-inline
 css	app.css	legacy	button.is-pending:has(> .app-icon)::before	spacing:margin
 css	app.css	legacy	button.is-pending:not(:has(> .app-icon))::before	spacing:margin
-css	app_monitoring.css	legacy	#agents-app .agent-caption	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:min-inline-size,spacing:gap
-css	app_monitoring.css	legacy	#agents-app .agent-name	id-placement:min-inline-size
 css	app_monitoring.css	legacy	#usage-loading	id-placement:position
 css	app_monitoring.css	legacy	#usage-payg	id-placement:margin-block-start,spacing:margin-block-start
 css	app_monitoring.css	legacy	#usage-payg .payg-host-row	id-placement:padding-block,spacing:padding-block
@@ -54,7 +51,6 @@ css	app_monitoring.css	legacy	#usage-refresh	id-placement:margin-inline-start,sp
 css	app_monitoring.css	legacy	#usage-workspace .monitor-list-heading	id-placement:justify-content,id-placement:margin-block-end,spacing:margin-block-end
 css	app_monitoring.css	legacy	#usage-workspace .monitor-overview	id-placement:margin-block-end,id-placement:padding-block,spacing:margin-block-end,spacing:padding-block
 css	app_monitoring.css	legacy	#usage-workspace .monitor-toolbar	id-placement:flex
-css	app_monitoring.css	legacy	.agent-action-detail p	spacing:margin-block
 css	app_monitoring.css	legacy	.metric-quota-group > .metric-row	spacing:padding-block
 css	app_monitoring.css	legacy	.metric-quota-group > h4	spacing:margin-block
 css	app_monitoring.css	legacy	.metric-quota-group:has(> h4) + .metric-quota-group	spacing:margin-block-start
@@ -79,20 +75,6 @@ css	app_monitoring.css	legacy	.usage-host-notices > p	spacing:margin-block
 css	app_monitoring.css	legacy	.usage-official-links	spacing:gap,spacing:margin-inline-end
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details	spacing:row-gap
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details > div + div > dt	spacing:margin-block-start
-css	app_sessions.css	legacy	#agents-app	id-placement:inline-size,id-placement:margin-inline,spacing:margin-inline
-css	app_sessions.css	legacy	#agents-app .agent-identity	id-placement:display,id-placement:grid-area,id-placement:min-inline-size,id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_sessions.css	legacy	#agents-app .agent-list	id-placement:margin,id-placement:padding,spacing:margin,spacing:padding
-css	app_sessions.css	legacy	#agents-app .agent-list .agent-list .agent-caption	id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_sessions.css	legacy	#agents-app .agent-metrics	id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:grid-area,id-placement:justify-content,spacing:gap
-css	app_sessions.css	legacy	#agents-app .agent-metrics > :empty	id-placement:display
-css	app_sessions.css	legacy	#agents-app .agent-row	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:grid-template-areas,id-placement:grid-template-columns,id-placement:padding-block,spacing:gap,spacing:padding-block
-css	app_sessions.css	legacy	#agents-app .agent-row:not(:has(> .agent-status)) > .agent-metrics	id-placement:grid-column
-css	app_sessions.css	legacy	#agents-app .agent-status	id-placement:grid-area,id-placement:justify-self
-css	app_sessions.css	legacy	#agents-app .agent-title	id-placement:flex,id-placement:min-inline-size
-css	app_sessions.css	legacy	#agents-hosts	id-placement:display,id-placement:gap,spacing:gap
-css	app_sessions.css	legacy	#agents-hosts .agent-host-failure	id-placement:margin-block-end,spacing:margin-block-end
-css	app_sessions.css	legacy	#agents-hosts .agent-host-heading	id-placement:margin-block-end,spacing:margin-block-end
-css	app_sessions.css	legacy	#agents-hosts > section	id-placement:min-inline-size,id-placement:padding,spacing:padding
 css	app_sessions.css	legacy	#settings-app :is(input, select, textarea)	id-placement:max-inline-size
 css	app_sessions.css	legacy	#settings-content > section	id-placement:padding,spacing:padding
 css	app_sessions.css	legacy	#settings-content > section > h3	id-placement:margin-block-end,spacing:margin-block-end
@@ -109,11 +91,6 @@ css	app_sessions.css	legacy	.settings-page-toolbar	spacing:margin-block-end
 css	app_sessions.css	legacy	.settings-search	spacing:gap
 css	app_sessions.css	legacy	.settings-section-heading	spacing:gap
 css	app_sessions.css	legacy	.settings-work, #settings-content	id-placement:min-inline-size
-css	app_sessions.css	legacy	@container agents (inline-size < 42rem) #agents-app .agent-metrics	id-placement:justify-content
-css	app_sessions.css	legacy	@container agents (inline-size < 42rem) #agents-app .agent-row	id-placement:grid-template-areas,id-placement:grid-template-columns
-css	app_sessions.css	legacy	@container agents (inline-size < 42rem) #agents-app .agent-row:not(:has(> .agent-status)) > .agent-metrics	id-placement:grid-column
-css	app_sessions.css	legacy	@container agents (inline-size >= 42rem) #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http))	id-placement:display,id-placement:grid-auto-columns,id-placement:grid-auto-flow
-css	app_sessions.css	legacy	@container agents (inline-size >= 42rem) #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http)) > :empty	id-placement:display
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-content > section	id-placement:padding,spacing:padding
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-group-links	id-placement:display
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-group-picker	id-placement:inline-size
@@ -197,7 +174,6 @@ css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-r
 css	app_settings.css	legacy	@media (width > 48rem) #settings-content details[data-repository] > summary > .settings-current-values	id-placement:flex,id-placement:margin-inline-start,spacing:margin-inline-start
 css	app_settings.css	legacy	@media (width >= 62rem) #settings-app #settings-nav	id-placement:position
 css	app_settings.css	legacy	@media (width >= 62rem) #settings-app .settings-index	id-placement:align-self,id-placement:inset-block-start,id-placement:position
-style	agents.js	row.style.setProperty("--agent-depth", depth);
 style	usage.js	refreshButton.style.visibility = failed && !data.refreshing ? "hidden" : "";
 style	usage_display.js	bar.style.setProperty("--metric-marker-position", `${Math.round(1000 * elapsed) / 10}%`);
 style	usage_display.js	tick.style.insetInlineStart = `${100 * index / segments}%`;

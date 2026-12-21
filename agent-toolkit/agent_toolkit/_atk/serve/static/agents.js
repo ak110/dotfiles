@@ -98,7 +98,7 @@ function agentRow(agent, depth) {
   item.dataset.agentId = agent.id;
   const row = document.createElement("div");
   row.className = "agent-row list-row";
-  row.style.setProperty("--agent-depth", depth);
+  row.dataset.depth = String(depth);
   const identity = document.createElement("div");
   identity.className = "agent-identity";
   const target = agent.record ? document.createElement("a") : document.createElement("span");
@@ -154,7 +154,7 @@ function agentRow(agent, depth) {
 
 function agentList() {
   const list = document.createElement("ul");
-  list.className = "agent-list";
+  list.className = "agent-list ui-list";
   list.setAttribute("role", "list");
   return list;
 }
@@ -229,15 +229,19 @@ function watchHost(content, host, heading, signal) {
   let failed = false;
   let lastSuccess;
   const failure = document.createElement("div");
-  failure.className = "agent-host-failure";
+  failure.className = "agent-host-failure ui-notice";
+  failure.dataset.tone = "error";
   failure.hidden = true;
-  const message = agentText("secondary-text", "");
+  const line = document.createElement("div");
+  line.className = "ui-split";
+  const message = agentText("agent-host-failure-text", "");
   message.setAttribute("role", "status");
   const button = document.createElement("button");
   button.type = "button";
   button.className = "button-secondary";
   button.textContent = "再取得";
-  failure.append(message, button);
+  line.append(message, button);
+  failure.append(line);
   content.before(failure);
   let snapshot;
   async function refresh() {
@@ -298,6 +302,7 @@ function watchHost(content, host, heading, signal) {
 
 function addHost(hostname, signal) {
   const section = document.createElement("section");
+  section.className = "agents-host ui-panel ui-stack";
   const heading = document.createElement("h4");
   heading.className = "agent-host-heading section-heading";
   heading.textContent = hostname ?? SERVE_HOST;
