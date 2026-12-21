@@ -442,10 +442,10 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <section id="process-loop-status" class="reading-column process-loop-status ui-stack" data-density="tight" aria-label="process-loopの状況" tabindex="0">
+    <section id="process-loop-status" class="reading-column process-loop-status ui-band ui-stack" data-density="tight" aria-label="process-loopの状況" tabindex="0">
       <div class="ui-cluster" data-density="loose">
         <select id="process-loop-place" aria-label="表示する場所" hidden></select>
-        <dl id="process-loop-status-summary" class="process-loop-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+        <dl id="process-loop-status-summary" class="process-loop-summary ui-meta" data-layout="row"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
       </div>
       <div class="process-loop-status-tools ui-actions">
       <div class="process-loop-tabs" role="tablist" aria-label="表示の切り替え">
@@ -455,8 +455,8 @@
       </div>
       <span id="process-loop-status-at" hidden class="process-loop-status-at secondary-text"></span>
       <details id="process-loop-intervene" class="process-loop-intervene" data-end>
-        <summary>介入</summary>
-        <form id="process-loop-intervene-form" class="process-loop-overlay ui-stack" data-density="compact" novalidate>
+        <summary class="ui-reach-up">介入</summary>
+        <form id="process-loop-intervene-form" class="process-loop-overlay ui-overlay ui-stack" data-density="compact" novalidate>
           <p id="process-loop-intervene-reason" class="ui-notice" data-tone="warning" role="status" hidden></p>
           <div id="process-loop-intervene-fields" class="ui-stack" data-density="compact">
             <label id="process-loop-intervene-repo-label" for="process-loop-intervene-repo" hidden>対象リポジトリ（「起動」だけで使う）</label>
@@ -476,7 +476,7 @@
     <main id="process-loop-app" class="process-loop-body" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
       <p id="process-loop-switching" class="reading-column ui-pinned-status" role="status"></p>
-      <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="reading-column process-loop-panel ui-stack">
+      <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="reading-column process-loop-panel ui-section ui-stack">
         <div id="process-loop-history" class="ui-actions">
           <span>点検報告</span>
           <span id="report-time" class="process-loop-report-time"></span>
@@ -489,7 +489,7 @@
         <p id="process-loop-report-state" role="status">取得中…</p>
         <article id="process-loop-report" class="markdown-body"></article>
       </section>
-      <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column process-loop-panel ui-stack">
+      <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column process-loop-panel ui-section ui-stack">
         <p id="process-loop-directives-state" role="status">取得中…</p>
         <p id="process-loop-directives-result" class="ui-notice" role="status" tabindex="-1" hidden></p>
         <div id="process-loop-directives-body" class="ui-stack" data-density="loose" hidden>
@@ -569,18 +569,18 @@
         <div class="reading-column browse-masthead ui-masthead">
           <div class="session-heading ui-stack" data-density="compact">
             <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
-            <p id="session-record-meta" class="session-detail-meta secondary-text" hidden><span id="session-origin" class="session-origin"></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
+            <p id="session-record-meta" class="session-detail-meta ui-separated secondary-text" hidden><span id="session-origin" class="session-origin" data-unseparated></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
           </div>
           <div class="detail-toolbar ui-actions" role="group" aria-label="記録の操作">
             <button id="sessions-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="sessions-sidebar">セッション一覧へ</button>
           </div>
         </div>
         <div id="session-reading" class="reading-column reading-toolbar" hidden>
-          <div class="reading-tools ui-split">
+          <div class="reading-tools ui-toolbar ui-split" data-narrow-start>
             <div class="reading-search ui-actions" role="group" aria-label="検索と一致箇所">
               <label for="session-search" class="visually-hidden">記録内検索</label>
               <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
-              <span class="reading-matches">
+              <span class="reading-matches ui-cluster">
                 <output id="session-search-count" class="session-search-count" aria-live="polite"></output>
                 <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
                 <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>

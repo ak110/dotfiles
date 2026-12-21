@@ -81,11 +81,12 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     for (const subagent of detail.subagents) {
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "subagent-item";
+      item.className = "subagent-item ui-bar ui-row ui-indent";
+      item.dataset.inset = "";
       if (subagent.path) item.dataset.focusKey = subagent.path;
       // 起動の深さを字下げで表す。`parent_agent_id`は深さ2以上の記録にしか現れないため使わない。  // pyfltr: allow-comment
       const depth = Number.isInteger(subagent.spawn_depth) ? subagent.spawn_depth : 0;
-      item.dataset.depth = String(depth);
+      item.dataset.depth = String(Math.max(0, depth - 1));
       const type = document.createElement("span");
       type.className = "subagent-type";
       type.textContent = subagent.agent_type || "(種別不明)";
@@ -103,6 +104,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         const row = document.createElement("div");
         row.className = "subagent-reference-row";
         item.before(row);
+        description.classList.add("ui-bar-tail");
         row.append(item, description);
         item.setAttribute("aria-label", [type.textContent, description.textContent].filter(Boolean).join(" "));
       }});

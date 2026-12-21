@@ -1,30 +1,13 @@
-/* セッションの画面と、process-loopの記録と共有する発話の一覧。 pyfltr: allow-comment
-   一覧の行・発話・読む操作の帯は部品として間隔を持ち、画面の側（screens）は表示の切替と色だけを書く。 */
+/* セッションの画面。記録の一覧の行（木）・サブエージェントの行・補足・読む操作の帯は部品（app_ui.css）で間隔を持ち、 pyfltr: allow-comment
+   画面の側は格子の配置・表示の切替・色だけを書く。発話の一覧は共有の部品（app_events.css）で描く。 */
 @layer components {
-:root {
-  --event-disclosure-half-height: 0.32em;
-  --event-disclosure-width: 0.5em;
-  --tab-indicator-width: 3px;
-}
-
 /* 記録の一覧の行（木）。区切り線は行が1本だけ持ち、行内の項目は下線を持たない。 pyfltr: allow-comment
-   字下げは行の深さ（aria-level）から決め、一覧の幅の20%で頭打ちにする。 */
+   字下げは行の深さ（data-depth）から部品（ui-indent）が決める。 */
 .session-tree-row {
-  --session-depth: 0;
   display: flex;
   align-items: stretch;
-  padding-inline-start: min(calc(var(--session-depth) * var(--space-3)), 20%);
   border-block-end: 1px solid var(--color-border);
 }
-.session-tree-row[aria-level="2"] { --session-depth: 1; }
-.session-tree-row[aria-level="3"] { --session-depth: 2; }
-.session-tree-row[aria-level="4"] { --session-depth: 3; }
-.session-tree-row[aria-level="5"] { --session-depth: 4; }
-.session-tree-row[aria-level="6"] { --session-depth: 5; }
-.session-tree-row[aria-level="7"] { --session-depth: 6; }
-.session-tree-row[aria-level="8"] { --session-depth: 7; }
-.session-tree-row[aria-level]:not([aria-level="1"], [aria-level="2"], [aria-level="3"], [aria-level="4"],
-  [aria-level="5"], [aria-level="6"], [aria-level="7"], [aria-level="8"]) { --session-depth: 8; }
 .session-tree-row .pane-item { border-block-end: 0; }
 .session-tree-row:has(> .pane-item[aria-current="true"]) {
   border-block-end-color: var(--color-primary);
@@ -34,7 +17,6 @@
 .session-tree-row .pane-item[aria-current="true"] { box-shadow: none; }
 .session-tree-toggle {
   flex: 0 0 var(--control-height);
-  padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -51,9 +33,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
 }
+/* 題は項目の外の見出し（pane-item-head）として、項目と同じ字下げで置く。 pyfltr: allow-comment */
 .session-tree-row > .session-cwd {
   grid-column: 1;
-  padding: var(--space-row) var(--space-4) 0;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -89,78 +71,42 @@
 .session-tree-row[data-compact="true"] > .session-cwd {
   box-sizing: border-box;
   block-size: calc(var(--space-3) + 1lh);
-  padding: var(--space-3) var(--space-4) 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item { min-block-size: 0; padding-block-start: 0; }
+.session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item { min-block-size: 0; }
 
-/* 記録の補足（作業ディレクトリ・コストなど）を「·」で区切って並べる。 pyfltr: allow-comment */
-.session-detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-  overflow-wrap: anywhere;
-}
-.session-detail-meta > span:not(:empty, .session-origin) ~ span:not(:empty)::before {
-  content: "·";
-  margin-inline-end: var(--space-2);
-}
-/* 狭い幅では補足を1項目1行で積み、行頭に区切りの記号を出さない。 pyfltr: allow-comment */
-@media (width <= 48rem) {
-  .session-detail-meta { display: grid; justify-items: start; }
-  .session-detail-meta > span:not(:empty, .session-origin) ~ span:not(:empty)::before { content: none; }
-}
+/* 記録の補足（作業ディレクトリ・コストなど）は「·」で区切って並べる（ui-separated）。 pyfltr: allow-comment */
+.session-detail-meta { overflow-wrap: anywhere; }
 
-/* 読む操作の帯（記録内検索・発話の移動・表示の切替・先頭へ末尾へ）。 pyfltr: allow-comment
-   狭い幅で折り返した行は、見出しの操作群と同じく行頭から並べる。 */
-.reading-tools { padding-block: var(--space-2); }
-/* 一致の件数と前後の移動は折り返しで離さず、1つの塊として操作群に並べる。 pyfltr: allow-comment */
+/* 読む操作の帯（ui-toolbarのui-split。記録内検索・発話の移動・表示の切替・先頭へ末尾へ）。 pyfltr: allow-comment
+   狭い幅で折り返した行は、見出しの操作群と同じく行頭から並べる（data-narrow-start）。 */
+/* 一致の件数と前後の移動（ui-cluster）は折り返しで離さず、1つの塊として操作群に並べる。 pyfltr: allow-comment */
 .reading-matches {
   display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: var(--space-2);
-}
-@media (width <= 48rem) {
-  .reading-tools > :last-child { margin-inline-start: 0; }
+  flex-wrap: nowrap;
 }
 
-/* 発話の一覧。委譲元へ戻る操作とサブエージェントの一覧を先頭に置き、末尾に余白を取る。 pyfltr: allow-comment */
-.event-log { padding-block: 0 var(--space-4); }
-.event-log > :is(.detail-back, .subagents) { margin-block: 0 var(--space-2); }
-.event-log > .session-omitted { margin-block: var(--space-2); text-align: center; }
 .subagents > summary {
   min-block-size: var(--control-height);
-  margin: 0;
   align-content: center;
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
   cursor: pointer;
 }
-/* サブエージェントの行。起動の深さ（data-depth）だけ字下げする。 pyfltr: allow-comment */
+/* サブエージェントの行（ui-barの余白・ui-rowの間隔）。起動の深さだけ行の余白の後ろから字下げする（ui-indent）。 pyfltr: allow-comment */
 .subagent-item {
-  --subagent-depth: 0;
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
   inline-size: 100%;
-  padding: var(--space-row) var(--space-3);
-  padding-inline-start: calc(var(--space-3) + var(--subagent-depth) * var(--space-4));
   border: 0;
   border-block-end: 1px solid var(--color-border);
   border-radius: 0;
   background: transparent;
   font-size: var(--font-size-base);
   text-align: start;
-}
-.subagent-item[data-depth="2"] { --subagent-depth: 1; }
-.subagent-item[data-depth="3"] { --subagent-depth: 2; }
-.subagent-item[data-depth="4"] { --subagent-depth: 3; }
-.subagent-item[data-depth]:not([data-depth="0"], [data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"]) {
-  --subagent-depth: 4;
 }
 .subagent-item:last-child { border-block-end: 0; }
 .subagent-item:hover:not(:disabled) { background: var(--color-primary-quiet); }
@@ -176,7 +122,6 @@
 }
 .subagent-reference-row > .subagent-description {
   min-inline-size: 0;
-  padding-inline-end: var(--space-3);
   color: var(--color-secondary-text);
   overflow-wrap: anywhere;
 }
@@ -189,177 +134,6 @@
   color: var(--color-secondary-text);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* 1件の発話。開閉で見出しの行と枠の上端が動かないよう、見出しの寸法は開閉に依らず一定にし、行は境界線で区切る。 pyfltr: allow-comment */
-.event {
-  overflow: hidden;
-  border-block-end: 1px solid var(--color-border);
-  scroll-margin-block-start: var(--space-2);
-}
-.event > summary {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: var(--space-2);
-  box-sizing: border-box;
-  block-size: var(--control-height);
-  padding: 0 var(--space-3);
-  background: var(--color-surface);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.event > summary:hover { background: var(--color-normal-hover); }
-.event > summary:focus-visible { outline-offset: -2px; }
-.event > summary::before {
-  flex: none;
-  border-block: var(--event-disclosure-half-height) solid transparent;
-  border-left: var(--event-disclosure-width) solid var(--color-secondary-text);
-  content: "";
-}
-.event[open] > summary::before { transform: rotate(90deg); }
-.event .event-time {
-  flex: 0 0 auto;
-  color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
-  white-space: nowrap;
-}
-.event > summary .event-kind {
-  flex: none;
-  white-space: nowrap;
-}
-.event > summary :is(.event-name, .event-input-summary) {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.kind-tool_call > summary .event-name {
-  flex: 0 0 auto;
-  max-inline-size: 45%;
-  direction: rtl;
-  text-align: left;
-}
-.event > summary :is(.event-name, .event-input-summary):has(a) {
-  flex-shrink: 0;
-  max-inline-size: 45%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.event-time-short { display: none; }
-.event > .event-date { display: none; }
-/* 整形しない本文の`<pre>`に限る。整形したアシスタントの発言の中のコードブロックへ及ぼさない。 pyfltr: allow-comment */
-.event > pre {
-  margin: 0;
-  padding: var(--space-3);
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  background: var(--color-surface);
-  font-size: var(--font-size-body);
-}
-/* 整形したアシスタントの発言。長いコード行と幅の広い表は本文の中で横スクロールさせ、右ペインの横幅を超えさせない。 pyfltr: allow-comment */
-.markdown-body.event-markdown {
-  padding: var(--space-3);
-  background: var(--color-surface);
-}
-.markdown-body.event-markdown pre {
-  overflow-x: auto;
-  white-space: pre;
-}
-.markdown-body.event-markdown table {
-  display: block;
-  overflow-x: auto;
-}
-.event > :is(pre, .event-markdown) {
-  border: 0;
-  border-radius: 0;
-  font-family: var(--font-family-base);
-}
-.event:is(.kind-user, .kind-assistant) > :is(pre, .event-markdown) {
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-}
-.event:is(.kind-tool_result, .kind-tool_call, .kind-injected) > pre { font-family: var(--font-family-code); }
-.kind-tool_result .event-kind {
-  color: var(--color-primary);
-  background: var(--color-primary-quiet);
-}
-/* 本文の容器（markdown-body）のリンクの色と下線より優先する。 pyfltr: allow-comment */
-.event .event-link {
-  flex: none;
-  margin-inline-start: auto;
-  color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.event .event-link:is(:hover, :focus-visible) {
-  border-radius: var(--radius-small);
-  color: var(--color-primary);
-  background: var(--color-primary-quiet);
-  outline-offset: -2px;
-}
-.event:has(.event-link:is(:hover, :focus-visible)) { overflow: visible; }
-.event-link-caption { display: none; }
-.event-linked, .event-search-match { outline: 2px solid var(--color-primary); }
-/* process-loopの監査役の発話。左の帯と見出しの背景で、他の発話と見分ける。 pyfltr: allow-comment */
-.event-audit { border-inline-start: var(--space-1) solid var(--color-primary); }
-.event-audit > summary { background: var(--color-primary-quiet); }
-.event-audit-findings { border-inline-start-color: var(--color-warning); }
-.event-audit-findings > summary { background: var(--color-warning-quiet); }
-@media (hover: none), (pointer: coarse) {
-  .event-link.browse-icon-action {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    inline-size: auto;
-    padding-inline: var(--space-1);
-  }
-  .event-link.browse-icon-action::after { content: none; }
-  .event-link-caption { display: inline; }
-}
-@media (width <= 480px) {
-  .event > .event-date {
-    display: block;
-    margin: 0;
-    padding: var(--space-2) var(--space-3) 0;
-    color: var(--color-secondary-text);
-    background: var(--color-surface);
-    font-size: var(--font-size-secondary);
-  }
-  .event > summary .event-time:has(.event-time-short) > :first-child { display: none; }
-  .event > summary .event-time-short { display: inline; }
-  .kind-tool_call > summary:has(.event-input-summary a) > .event-name:not(:has(a)) { flex-shrink: 1; }
-  .event > summary :is(.event-name, .event-input-summary):has(a) {
-    flex: 1 1 auto;
-    min-inline-size: 2rem;
-  }
-  .event > summary .event-reference-text { display: none; }
-  .event > summary a[data-wi-reference-name] {
-    display: inline-flex;
-    align-items: center;
-    min-block-size: var(--control-height);
-  }
-  .event > summary a[data-wi-reference-name]::after {
-    content: "WI" / "";
-    display: inline-block;
-    padding: var(--space-2) var(--space-1);
-    font-size: var(--font-size-secondary);
-  }
-}
-@media (width <= 360px) {
-  .kind-tool_call > summary:has(.event-input-summary a) { column-gap: var(--space-1); }
-  .kind-user_report > summary .event-kind {
-    flex: 0 1 auto;
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .event > summary :is(.report-recipient, .event-link-caption) { display: none; }
-}
-@media (width <= 30rem) {
-  .event-audit > summary .event-kind { display: none; }
 }
 }
 

@@ -1,46 +1,19 @@
 /* process-loopの画面。状況の帯・介入の欄・概要と指示の区画は部品として間隔を持ち、画面の側（screens）は表示の切替と色だけを書く。 pyfltr: allow-comment
    記録（ログ）の発話は、セッションの画面と共有する発話の部品（app_sessions.css）で描く。 */
 @layer components {
-/* 状況の帯。場所の選択と要点の行・タブと介入の行を縦に積み、本文との境に罫線を引く。 pyfltr: allow-comment */
-.process-loop-status {
-  padding-block: var(--space-1) var(--space-2);
-  border-block-end: 1px solid var(--color-border);
-}
-.process-loop-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin-block: 0;
-}
-.process-loop-summary > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-.process-loop-summary dd { margin: 0; overflow-wrap: anywhere; }
+/* 状況の帯（ui-band）。場所の選択と要点（ui-metaの1行）の行・タブと介入の行を縦に積む。 pyfltr: allow-comment */
 .process-loop-tabs { display: flex; }
 .process-loop-intervene > summary {
   inline-size: fit-content;
   color: var(--color-secondary-text);
   cursor: pointer;
 }
-/* pyfltr: allow-comment 介入は発話欄の上に重ねて開き、状況の帯の高さを変えずに発話欄を残す。
-   重ねた欄の中身も、状況の帯と発話の本文と同じ左端（本文の列の余白）から始める。 */
+/* pyfltr: allow-comment 介入は発話欄の上に重ねて開き（ui-overlay）、状況の帯の高さを変えずに発話欄を残す。 */
 .process-loop-overlay {
   position: absolute;
   inset-inline: 0;
   inset-block-start: 100%;
   max-block-size: 60vh;
-  margin: 0;
-  padding: var(--space-2) var(--page-gutter);
-  overflow: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-overlay);
 }
 /* pyfltr: allow-comment 高さは発話欄の高さを超えない。状況の帯の幅に合わせ、発話欄の上端から重ねる。 */
 @supports (anchor-name: --a) {
@@ -54,16 +27,8 @@
     max-block-size: min(60vh, anchor-size(--process-loop-body height));
   }
 }
-/* 概要と指示の区画。 pyfltr: allow-comment */
-.process-loop-panel { padding-block: var(--space-3); }
-/* pyfltr: allow-comment 狭い画面の介入はタッチで押すため、文字を縮めても上の余白で押せる高さを保ち、同じ幅の負の外余白で帯の高さは変えない。
+/* pyfltr: allow-comment 狭い画面の介入はタッチで押すため、見出しを帯の上余白の幅まで上へ押せるようにする（ui-reach-up）。
    下は次の行の要素に、帯の上余白より上は前の要素に覆われて押せないため、広げるのは帯の上余白の幅までとする。 */
-@media (width <= 30rem) {
-  .process-loop-intervene > summary {
-    margin-block-start: calc(-1 * var(--space-1));
-    padding-block-start: var(--space-1);
-  }
-}
 }
 
 @layer screens {
@@ -92,7 +57,7 @@
 }
 /* pyfltr: allow-comment 場所の切り替えを待つ間は、前の場所の内容を隠して読む位置を保つ。 */
 .process-loop-body[aria-busy="true"] > [role="tabpanel"] { visibility: hidden; }
-.process-loop-summary dt { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
+.process-loop-summary dt { color: var(--color-secondary-text); font-size: var(--font-size-secondary); font-weight: normal; }
 .process-loop-summary dd { font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }
 @media (width <= 60rem) {
   .process-loop-status-at { order: 1; }

@@ -18,8 +18,7 @@ _GEOMETRY = {
     (".visually-hidden", "margin"),
     ("::highlight(session-search)", "background-color"),
     ("::highlight(session-search)", "color"),
-    (".agent-identity", "padding-inline-start"),
-    (".session-tree-row", "padding-inline-start"),
+    (".ui-indent", "padding-inline-start"),
 }
 _CONTROL_PROPERTY = re.compile(
     r"(?:padding|margin|gap|row-gap|column-gap|font|border-radius)(?:-[\w-]+)?|"
@@ -144,7 +143,7 @@ def test_style_guard_accepts_shared_values_and_content_geometry() -> None:
         "#screen-plans .diagram-source pre { font-size: 0.875rem; }"
         ".markdown-body h2 { font-size: 1.5em; }"
         "#screen-plans .diagram-output { margin: 1rem; }"
-        ".agent-identity { padding-inline-start: min(calc(var(--agent-depth) * 0.875rem), 20%); }"
+        ".ui-indent { padding-inline-start: min(calc(var(--ui-depth) * 0.875rem), 20%); }"
     )
 
 

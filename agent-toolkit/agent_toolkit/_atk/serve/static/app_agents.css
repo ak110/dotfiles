@@ -1,45 +1,28 @@
 /* エージェントの画面。ホストごとの区画とエージェントの木の行は部品として間隔を持ち、画面の側（screens）は表示の切替と色だけを書く。 pyfltr: allow-comment */
 @layer components {
-/* エージェントの木の1行。名前・指標・状態を格子に置き、親子の深さ（data-depth）だけ名前を字下げする。 pyfltr: allow-comment */
+/* エージェントの木の1行（ui-row）。名前・指標・状態を格子に置き、親子の深さ（data-depth）だけ名前を字下げする（ui-indent）。 pyfltr: allow-comment */
 .agent-row {
-  --agent-depth: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 17rem) 7rem;
   grid-template-areas: "identity metrics status";
   align-items: baseline;
-  gap: var(--space-1) var(--space-2);
-  padding-block: var(--space-row);
-}
-.agent-row[data-depth="1"] { --agent-depth: 1; }
-.agent-row[data-depth="2"] { --agent-depth: 2; }
-.agent-row[data-depth="3"] { --agent-depth: 3; }
-.agent-row[data-depth="4"] { --agent-depth: 4; }
-.agent-row[data-depth]:not([data-depth="0"], [data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"]) {
-  --agent-depth: 5;
 }
 .agent-identity {
   display: grid;
   grid-area: identity;
   min-inline-size: 0;
-  padding-inline-start: min(calc(var(--agent-depth) * 1.5rem), 20%);
 }
+/* 名前と題（ui-cluster）。題を1行に切り詰めるため折り返さない。 pyfltr: allow-comment */
 .agent-caption {
-  display: flex;
+  flex-wrap: nowrap;
   align-items: baseline;
-  gap: var(--space-1);
   min-inline-size: 0;
-}
-.agent-list .agent-list .agent-caption {
-  padding-inline-start: var(--space-2);
-  border-inline-start: 2px solid var(--color-border);
 }
 .agent-title { flex: 1 1 0; min-inline-size: 0; }
 .agent-metrics {
-  display: flex;
-  flex-wrap: wrap;
   grid-area: metrics;
+  align-items: stretch;
   justify-content: end;
-  gap: var(--space-2);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
@@ -62,7 +45,7 @@
   .agent-row:not(:has(> .agent-status)) > .agent-metrics { grid-column: 1 / -1; }
   .agent-metrics { justify-content: start; text-align: start; }
 }
-/* 実行中の操作の要約。開くと全文を表示する。 pyfltr: allow-comment */
+/* 実行中の操作の要約（ui-disclosure）。開くと全文を表示する。 pyfltr: allow-comment */
 .agent-action-detail { min-inline-size: 0; }
 .agent-action-detail summary { min-block-size: var(--space-4); cursor: pointer; }
 .agent-action-detail summary > span {
@@ -71,7 +54,6 @@
   vertical-align: bottom;
 }
 .agent-action-detail p {
-  margin-block: var(--space-2);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

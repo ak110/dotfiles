@@ -163,6 +163,33 @@
   .ui-grid > * { min-inline-size: 0; margin: 0; }
   /* 記号の無い一覧。ui-stackと組み合わせて項目を積む。 pyfltr: allow-comment */
   .ui-list { margin: 0; padding: 0; list-style: none; }
+  /* 一覧の1行。上下の余白と、行の中の項目（格子・横並び）の間隔を持つ。 pyfltr: allow-comment */
+  .ui-row { padding-block: var(--space-row); gap: var(--space-1) var(--space-2); }
+  /* 区切りの記号「·」で並べる情報。空の項目と、data-unseparatedの項目の後ろには記号を出さない。狭い幅では1項目1行で積む。 pyfltr: allow-comment */
+  .ui-separated {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+  }
+  .ui-separated > :not(:empty, [data-unseparated]) ~ :not(:empty)::before {
+    content: "·";
+    margin-inline-end: var(--space-2);
+  }
+  @media (width <= 48rem) {
+    .ui-separated { display: grid; justify-items: start; }
+    .ui-separated > :not(:empty, [data-unseparated]) ~ :not(:empty)::before { content: none; }
+  }
+  /* 本文の上の操作の帯。 pyfltr: allow-comment */
+  .ui-toolbar { padding-block: var(--space-2); }
+  /* pyfltr: allow-comment 狭い幅で折り返した後ろの操作を、行末ではなく行頭から並べる（ui-split）。 */
+  @media (width <= 48rem) {
+    .ui-split[data-narrow-start] > :last-child { margin-inline-start: 0; }
+  }
+  /* 開閉の欄。開いた中身を見出しと後ろの内容から離す。 pyfltr: allow-comment */
+  .ui-disclosure > :not(summary) { margin-block: var(--space-2); }
+  /* 入れ子の項目を示す行頭の線。 pyfltr: allow-comment */
+  .ui-rail { padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--color-border); }
 }
 
 @layer components {
@@ -379,6 +406,8 @@
     padding: var(--space-row) var(--space-3);
     border-block-end: 1px solid var(--color-border);
   }
+  /* 行（ui-bar）の項目の外へ出した続きの文。行と同じ行末の余白を取る。 pyfltr: allow-comment */
+  .ui-bar-tail { padding-inline-end: var(--space-3); }
   /* 本文の上の見出しと操作の組。見出しが残りの幅を使い、操作を行末へ寄せる。狭い幅では操作を見出しの下の行頭に置く。 pyfltr: allow-comment */
   .ui-masthead {
     display: flex;
@@ -394,6 +423,30 @@
   }
   /* 長い文書の本文。見出しの帯との間と末尾に余白を取る。 pyfltr: allow-comment */
   .ui-document { padding-block: var(--space-4) var(--space-6); }
+  /* 帯の下に続く区画。上下に同じ余白を取る。 pyfltr: allow-comment */
+  .ui-section { padding-block: var(--space-3); }
+  /* 画面の見出しの下に続く状況の帯。行を詰めて積み、本文との境に罫線を引く。 pyfltr: allow-comment */
+  .ui-band {
+    padding-block: var(--space-1) var(--space-2);
+    border-block-end: 1px solid var(--color-border);
+  }
+  /* 本文の上に重ねて開く欄。中身は本文の列と同じ左端から始める。 pyfltr: allow-comment */
+  .ui-overlay {
+    margin: 0;
+    padding: var(--space-2) var(--page-gutter);
+    overflow: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-overlay);
+  }
+  /* pyfltr: allow-comment 狭い画面で文字を縮めた開閉の見出しを、前の要素との余白の分だけ上へ押せる範囲を広げる。同じ幅の負の外余白で行の高さは変えない。 */
+  @media (width <= 30rem) {
+    .ui-reach-up {
+      margin-block-start: calc(-1 * var(--space-1));
+      padding-block-start: var(--space-1);
+    }
+  }
   /* 検索欄の対象を示す吹き出し。欄にポインターかフォーカスがある間だけ出す。 pyfltr: allow-comment */
   .browse-search-field { position: relative; }
   .browse-search-field > [role="tooltip"] {
@@ -517,6 +570,9 @@
   .ui-meta[data-layout="inline-items"] { grid-template-columns: minmax(0, 1fr); gap: var(--space-1) var(--space-3); }
   .ui-meta[data-layout="inline-items"] > div { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); min-inline-size: 0; }
   .ui-meta[data-layout="inline-items"] > div > * { min-inline-size: 0; max-inline-size: 100%; }
+  /* 項目を1行に並べ、幅が足りなければ折り返す。見出しと値は基線でそろえる。 pyfltr: allow-comment */
+  .ui-meta[data-layout="row"] { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+  .ui-meta[data-layout="row"] > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); min-inline-size: 0; max-inline-size: 100%; }
   /* 背景で囲んだ補足の箱（メタデータなど）。 pyfltr: allow-comment */
   .ui-box {
     padding: var(--space-3);
@@ -696,4 +752,22 @@
     color: var(--color-secondary-text);
     cursor: pointer;
   }
+}
+
+/* 木の深さの字下げ。自身か祖先のdata-depth（5以上は5）だけ行頭を空け、幅の20%で頭打ちにする。 pyfltr: allow-comment
+   行の余白（ui-barなど）より後に置き、行頭の余白をこの部品が決める。data-insetの行は行の余白（--space-3）の後ろから字下げする。 */
+@layer components {
+  :where([data-depth="0"]) { --ui-depth: 0; }
+  :where([data-depth="1"]) { --ui-depth: 1; }
+  :where([data-depth="2"]) { --ui-depth: 2; }
+  :where([data-depth="3"]) { --ui-depth: 3; }
+  :where([data-depth="4"]) { --ui-depth: 4; }
+  :where([data-depth]:not([data-depth="0"], [data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"])) { --ui-depth: 5; }
+  .ui-indent { padding-inline-start: calc(var(--ui-indent-base, 0px) + min(calc(var(--ui-depth, 0) * var(--space-4)), 20%)); }
+  .ui-indent[data-inset] { --ui-indent-base: var(--space-3); }
+  /* pyfltr: allow-comment 題をリンクとして項目の外（直前）に置く一覧の行の題。項目（pane-item）と同じ字下げで始める。
+     data-joinedの題は項目の上余白を引き継ぎ、続く項目を上余白なしで題に付ける。 */
+  .pane-item-head { padding: var(--space-row) var(--space-4) 0; }
+  .pane-item-head[data-joined] { padding-block-start: var(--space-3); }
+  .pane-item-head[data-joined] + .pane-item { padding-block-start: 0; }
 }

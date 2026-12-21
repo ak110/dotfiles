@@ -83,7 +83,7 @@ function agentMetrics(agent, state, kind) {
     fields = [elapsed, usage];
   }
   const metrics = document.createElement("div");
-  metrics.className = "agent-metrics";
+  metrics.className = "agent-metrics ui-cluster";
   for (const [field, label, value] of fields) {
     const cell = document.createElement("span");
     cell.className = `agent-${field}`;
@@ -97,10 +97,10 @@ function agentRow(agent, depth) {
   const item = document.createElement("li");
   item.dataset.agentId = agent.id;
   const row = document.createElement("div");
-  row.className = "agent-row list-row";
+  row.className = "agent-row ui-row list-row";
   row.dataset.depth = String(depth);
   const identity = document.createElement("div");
-  identity.className = "agent-identity";
+  identity.className = "agent-identity ui-indent";
   const target = agent.record ? document.createElement("a") : document.createElement("span");
   if (agent.record) target.href = BASE_PATH + "/sessions?" + new URLSearchParams(agent.record);
   target.className = "agent-name";
@@ -110,7 +110,8 @@ function agentRow(agent, depth) {
   if (engine) target.append(`${label} `, agentText("agent-engine identifier", engine));
   else target.textContent = name;
   const caption = document.createElement("div");
-  caption.className = "agent-caption";
+  caption.className = depth > 0 ? "agent-caption ui-cluster ui-rail" : "agent-caption ui-cluster";
+  caption.dataset.density = "compact";
   caption.append(target);
   if (agent.title) {
     const title = agentText("agent-title secondary-text text-clip", agent.title);
@@ -124,7 +125,7 @@ function agentRow(agent, depth) {
   identity.append(caption);
   if (subline) {
     const details = document.createElement("details");
-    details.className = "agent-action-detail";
+    details.className = "agent-action-detail ui-disclosure";
     const summary = document.createElement("summary");
     summary.append(
       agentText("agent-action secondary-text text-clip", subline),
