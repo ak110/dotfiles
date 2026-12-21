@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit._atk import config, place
 from agent_toolkit._atk.loop import cli, runner, service, state_file
 from agent_toolkit._atk.serve import process_loop_remote, process_loop_status
+from agent_toolkit._common import display_time
 
 _START = "atk wi process-loop runで起動する"
 
@@ -173,7 +174,8 @@ def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.Mo
     reply = subprocess.CompletedProcess([], 0, json.dumps(value), "")
     monkeypatch.setattr(cli.children, "atk", lambda *_args, **_kwargs: reply)
     line = cli.orchestrator_line(_ORCHESTRATOR, *cli._session_status("orch-1"))
-    assert all(part in line for part in ("解除待ち（seven_day", "12-21 14:00", "12-18 15:05", "従量課金")), line
+    resets_at, check_at = (display_time.format_display_iso(error[key]) for key in ("resets_at", "payg_check_at"))
+    assert f"解除待ち（seven_day、解除予定 {resets_at}、{check_at}に従量課金" in line
     assert "turnを実行中" not in line
 
 
