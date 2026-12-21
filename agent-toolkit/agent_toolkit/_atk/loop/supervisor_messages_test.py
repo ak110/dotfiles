@@ -499,8 +499,9 @@ def test_lane_reason_recovers_after_read_error(
     supervisor.step(NOW + 700, "gen-2")
     second = supervisor.state.orchestrator
     assert second not in (None, first)
-    assert "`judgment.json`を一時的に読めなかった" in ops.contracts[-1]
+    assert "`judgment.json`を読めなかった" in ops.contracts[-1]
     assert "別名へ移して" not in ops.contracts[-1]
+    assert "壊れていない" not in ops.contracts[-1]
     ops.status[second] = "failed"
     supervisor.step(NOW + 1400, "gen-2")
     assert supervisor.state.orchestrator not in (None, first, second)

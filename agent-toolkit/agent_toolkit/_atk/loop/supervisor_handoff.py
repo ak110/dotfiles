@@ -173,7 +173,8 @@ class Handoffs(Wakes):
             line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}"
         except OSError as error:
             line = (
-                f"- `judgment.json`を一時的に読めなかった（{error}）。記録は壊れていないため移さず、次の交代で読み直す。"
+                f"- `judgment.json`を読めなかった（{error}）。"
+                "内容が壊れているかは確かめられていないため、移さず上書きもせず、次の交代で読み直す。"
                 "今の段取りが要る時は、この場所のレーンと利用枠から決め直す"
                 "（`judgment lane-reason`で書くと前任の段取りは置き換わる）。"
             )
@@ -475,7 +476,7 @@ class Handoffs(Wakes):
     def _suspend_handoff(self, now: float, pending: dict[str, str]) -> Outcome:
         """後任の起動が成立しなかった。動ける前任へ配送を戻し、前任のturnの区切りで交代を試し直す。  pyfltr: allow-comment
 
-        後任の起動が失敗し続ける間も、届いた伝言・統合の許可・担当の起動を前任が進めるため。
+        後任の起動が失敗し続ける間も、届いた伝言・担当の起動を前任が進めるため。
         オーケストレーターを1つに保つため、起動の結果が確定した（失敗か時間切れで放棄した）時だけ戻す。
         """
         st = self.state
