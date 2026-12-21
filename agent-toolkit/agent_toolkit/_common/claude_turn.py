@@ -53,6 +53,12 @@ def input_text(entry: dict) -> str | None:
 
 
 def _is_human_input(entry: dict) -> bool:
+    """ホストの`origin.kind=human`で人の入力を決める。
+
+    要素の種別と既知の機械文言の除外だけでは、圧縮・peer・自動継続・SDKなど未知の機械入力まで応答の対象になるためである。
+
+    pyfltr: allow-comment
+    """
     source = entry.get("attachment") if entry.get("type") == "attachment" else entry
     origin = source.get("origin") if isinstance(source, dict) else None
     return isinstance(origin, dict) and origin.get("kind") == "human"

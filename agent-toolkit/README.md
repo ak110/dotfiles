@@ -40,7 +40,7 @@ dotfilesがClaude CodeとCodexを導入し、両方へプラグインを設定�
 
 ローカルのClaude CodeとCodexへは、dotfilesの[インストール手順](https://github.com/ak110/dotfiles#インストール)でdotfiles全体を導入する。
 `update-dotfiles`がClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
-入口のスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design-hosts-rules-delivery.md)を参照）。
+入口のスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照）。
 Codexの既存`~/.codex/AGENTS.md`は保持する。
 配置とホスト固有の注意は[Codex利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md)を参照。
 
@@ -103,7 +103,7 @@ atk serve
 起動方法の指定がなければ`uvx --from pyfltr2 pyfltr`を使う。
 
 警告や遮断が表示された場合は、本文が示す次の操作に従う。
-ホストごとのフックの対応範囲は[フックの設計資料](https://github.com/ak110/dotfiles/blob/master/docs/development/design-hooks-host-support.md)を参照。
+ホストごとのフックの対応範囲は[フックの設計資料](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照。
 
 Claude Codeで応答が終わって入力待ちになったときは、すべてのOSで端末ベルを鳴らす（設定はない）。
 

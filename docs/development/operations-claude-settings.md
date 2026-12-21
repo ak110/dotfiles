@@ -75,7 +75,7 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 - 以前に配布していた`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`と`env.CLAUDE_CODE_AUTO_COMPACT_WINDOW`は、`/autocompact`より優先されて会話の途中で変えられないため、設定更新時に除去する。
 - `/autocompact`が保存するモデルごとの`modelSettings.<モデル>.autoCompactWindow`は、`full`モードの設定更新（`update_claude_settings.py`）で、値を問わず全モデルから一律に除去する。
   除去する理由: agent-toolkitの会話の容量の区切り（`context_policy.py`の`BOUNDARY_TOKENS`、385,000）は、配布値500,000での実際の自動圧縮より前に置かれている。
-  Claude Codeの自動圧縮は設定値（名目）より手前で始まる（配布値500,000では約467,000で圧縮した記録がある。[設計記録](design-hooks-compaction-resume.md)）。
+  Claude Codeの自動圧縮は設定値（名目）より手前で始まる（配布値500,000では約467,000で圧縮した記録がある。[設計記録](design-hooks.md#ホストの安全網と使用量の取得元の観測)）。
   このため名目が区切りより大きい上書きでも、実際の圧縮開始が区切りより手前になれば、区切りの判定より先に自動圧縮が起きて作業の途中で文脈を失う。
   2026年12月10日には、名目400,000の上書きが残ったホストで、約378,773トークン（区切りの手前）で自動圧縮が起きた。
   一律に除去する理由: 実際の圧縮開始は名目の値から正確には決まらないため、害の有無を値ごとに判定せず、配布値と同じ値も含めてすべての上書きを除去する。

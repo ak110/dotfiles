@@ -22,7 +22,7 @@
 | `autoCompactWindow` | 配布値（共通定義から生成） | 作業区切りでの圧縮ができなかったときの安全網 |
 
 - 圧縮のコスト: Claude Codeのメインのセッションの圧縮は、agent-toolkitが要約を作らずに元のセッションの記録を参照する形へ置き換える。
-  要約の料金と待ちはなく、復元で読み直す分のコストだけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
+  要約の料金と待ちはなく、復元で読み直す分のコストだけが残る（仕組みと例外は[設計記録](../development/design-hooks.md#メインの会話圧縮予約)）。
 - 上書きに注意する配布値: `full`モードの`update-dotfiles`はClaude設定の更新でトップレベルの`autoCompactWindow`と`feedbackDrafts`を毎回配布値で上書きする。
   同じ更新で、`/autocompact <値>`が保存したモデルごとの境界（`modelSettings.<モデル>.autoCompactWindow`）も消し、全モデルの境界を配布値へ戻す（`/autocompact auto`で保存した値も消す。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
   このため`/autocompact`による変更は、次に`full`モードの`update-dotfiles`を実行するまでの一時的な変更である。

@@ -1,4 +1,4 @@
-"""Claude Code agent-toolkit: hook間で共有するセッション状態ファイルのアクセスヘルパー。
+"""Claude Code agent-toolkit: hook間で共有するセッション状態ファイルのアクセスヘルパー。  pyfltr: allow-comment
 
 並列ツール呼び出しで複数のhookプロセスが同一の状態ファイルへ同時書き込みする
 仕様に対応するため、状態は排他ロック付き`update_state`経由で書き込む。
@@ -8,6 +8,8 @@
 ロック取得・解放は`file_lock.py`（POSIX: `fcntl.flock`、Windows: `msvcrt.locking`）へ委譲する。
 状態ディレクトリの固定1個のロックで、短いJSONの更新と回収を直列化する。
 ロックは削除せず、書き込みは同一ディレクトリの一時ファイル経由`os.replace`で反映する。
+ロックと状態を一時ディレクトリでなく状態ディレクトリへ置くのは、TMPDIRが異なるプロセスも同じ排他を使い、
+再起動で保存先が変わって起動済みの委譲先への追送を拒否しないためである。
 
 dotfilesでの開発用パス規則は`docs/development/internals-session-state-common.md`の
 「状態ファイルの設計」節に記載がある。

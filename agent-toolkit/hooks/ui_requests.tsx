@@ -103,7 +103,7 @@ export function register(on: On): void {
             ok = true;
             // 呼出しを識別できる時は、警告を送信結果の本文（データとして読まれる）に入れず応答の別欄で返す。 pyfltr: allow-comment
             // MCPが呼出しごとに預け、PostToolUseのhookが結果の外の添付として届ける（`_hooks/posttooluse.py`）。 pyfltr: allow-comment
-            // `tool.call`への登録はCode Modeの結果待ちを無効にするため使わない（design-hooks-send-to-user.md）。 pyfltr: allow-comment
+            // `tool.call`への登録はCode Modeの結果待ちを無効にするため使わない（design-hooks.md「ユーザーへの本文送達」）。 pyfltr: allow-comment
             const found = reportWarnings(request.input.message, request.id, skipped);
             if (found.length > 0) warnings = found;
             const subjects = (await $.state.get(guidanceKey).catch(() => undefined))?.value ?? {};

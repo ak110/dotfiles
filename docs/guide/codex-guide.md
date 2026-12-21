@@ -45,7 +45,7 @@ Codex向けプラグインは`update-dotfiles`または`chezmoi apply`で更新�
 - Codexのセッション内からの更新: 独立したjobへ分離して実行されるため、daemon再起動でセッションが終了しても更新は継続する。
   再開した同じセッションでは`update-dotfiles job`、別端末・別のセッションからは`update-dotfiles job <UUID>`で出力と終了状態を確認する（再実行はしない）
 - 延期・失敗時: `update-dotfiles logs`で原因と次の操作（Codex終了後の再実行など）を確認する
-- キャッシュ回収の注意: 通常整理は使用中・使用見込みのあるキャッシュを保持する（[通常整理の候補選定と参照判定](../development/design-hosts-plugin-lifecycle.md#codexの通常整理)）。
+- キャッシュ回収の注意: 通常整理は使用中・使用見込みのあるキャッシュを保持する（[通常整理の候補選定と参照判定](../development/design-hosts.md#通常整理)）。
   再開したセッションが回収済みキャッシュを指す場合は新しいセッションで続ける
 
 ### daemonの再起動
@@ -102,7 +102,7 @@ try {
 3. そのセッションを終了し、新しいセッションを開始する（SessionStartフックは開始時に動くため）
 4. 新しいセッションで「起動時に`atk-mode`の起動を求める通知を受け取ったか確認して」と尋ねる
 
-フックの判定内容とClaude Codeとの差は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)を参照。
+フックの判定内容とClaude Codeとの差は[design-hooks.md](../development/design-hooks.md#フックごとの処理とcodexの対応範囲)を参照。
 
 ## CodexのサブスクとAPI接続先
 

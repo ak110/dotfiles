@@ -345,6 +345,12 @@ def _collection_events(
 
 
 def _referenced_provenance_events(collected: list[_CollectedRecord], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """照会の結果が参照する記録と、その起動元の記録だけの由来を返す。  pyfltr: allow-comment
+
+    全収集記録の由来を前置すると、委譲先の多い記録で結果が由来の行に埋もれる
+    （2026年10月12日、`explore`の委譲先653件の記録への`--fixed-string`の出力674行のうち673行が由来だった）。
+    `--bundle`が書くファイルは、準備が候補の起動元をたどるため全収集記録の由来を保つ。
+    """
     referenced: set[str] = set()
     for event in events:
         values: list[Any] = [event.get("record")]

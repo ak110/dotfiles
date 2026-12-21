@@ -932,8 +932,8 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
         ("docs/development/design-review-acceptance.md", "過去の標識「証拠行」を読む。\n", True),
         ("docs/development/design-review-acceptance.md", "証拠行を新たに記す。\n", True),
         ("docs/development/design-review-acceptance.md", "振り返り担当を起動する。\n", True),
-        ("docs/development/design-session-review-analysis.md", "撤去した振り返り担当の経緯。\n", False),
-        ("docs/development/design-session-review-analysis.md", "起草担当を追加する。\n", True),
+        ("docs/development/design-session-review.md", "撤去した振り返り担当の経緯。\n", False),
+        ("docs/development/design-session-review.md", "起草担当を追加する。\n", True),
         ("docs/development/design.md", "標識「証拠行」を読む。\n", True),
         ("docs/development/design.md", "振り返り担当の経緯。\n", True),
         (

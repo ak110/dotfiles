@@ -1,5 +1,5 @@
 ---
-verified-digest: 46ac79601ee1d24f56e28bcbfcc6bf0e53d99439eec5914a2f942af526787c81
+verified-digest: 2dccaf8410ae98f268285218963873a48a173e7113f087ce6be38aa69ef0adb0
 name: operation-approval-interleavings
 user-invocable: false
 description: >

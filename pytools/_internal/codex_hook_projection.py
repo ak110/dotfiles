@@ -45,7 +45,9 @@ def local_codex_hook_manifest(content: str, launcher: Path | None = None) -> str
                         "agent-toolkit/hooks/hooks.jsonのcommandを確認し、"
                         "scripts/sync_codex_plugin_manifests.pyを再実行してください"
                     )
-                # local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。
+                # pyfltr: allow-comment local用はWindowsのCodexが使うシェルを公開文書で確かめられず、
+                # pyfltr: allow-comment PowerShell 5.1では` || `が構文エラーになり全hookが常に失敗するため、
+                # pyfltr: allow-comment 末尾の変換を付けない。
                 subcommand = command.removesuffix(HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1]
                 if launcher is None:
                     hook["command"] = f"atk-hook {subcommand}"

@@ -1,14 +1,14 @@
 # アーキテクチャ: ホスト別配布とOpenCode
 
 構成はソースと生成処理から読み、本書には構成を選んだ理由と、ホストの仕様を確かめた記録だけを置く。
-全エージェントへ常に読み込ませる規範ファイルを配らない決定は[規範の配送の設計記録](design-hosts-rules-delivery.md)にある。
+全エージェントへ常に読み込ませる規範ファイルを配らない決定は[規範の配送の設計記録](design-hosts.md#ルールの配置と配送)にある。
 
 ## Codex向けの生成物
 
 Codex 0.154.0はプラグイン導入時にsourceをsnapshotするため、`agent-toolkit-codex/`は相対シンボリックリンクを含めず、実行資源を通常ファイルとして含める。
 作業ツリーの`.agents/plugins/marketplace.json`は開発用の`ak110-dotfiles-development`を公開する。
 通常更新が登録する`.local-plugin-marketplace/`は正規の`ak110-dotfiles`を公開し、プラグインIDを分ける。
-作業ツリーを開くだけで正規IDのcacheを置き換えないためである（[公開の設計](design-hosts-plugin-lifecycle.md#ローカル導入用marketplaceの公開)）。
+作業ツリーを開くだけで正規IDのcacheを置き換えないためである（[公開の設計](design-hosts.md#ローカル導入用marketplaceの公開)）。
 
 Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展開せず、相対の`cwd`だけをplugin rootから解決する。
 `cwd`のないserverは会話のcwdで起動する（Codex 0.170の`codex-mcp/src/plugin_config.rs`で確認）。

@@ -4,7 +4,7 @@ import { pluginLaunchCommand } from "./plugin_launch.ts";
 
 // 伏せる値・正規表現・印・順序は agent_toolkit/_atk/secret_values.py が決め、ここは受け取った一覧を当てるだけにする。  pyfltr: allow-comment
 // session.appendの書き換えは保存と送信の前に働くため、モデルも会話の記録も元の値を読まない。  pyfltr: allow-comment
-// 設計と、PostToolUseを使わない理由はdocs/development/design-hooks-secret-redaction.mdにある。  pyfltr: allow-comment
+// 設計と、PostToolUseを使わない理由はdocs/development/design-hooks.md「秘匿値の置き換え」にある。  pyfltr: allow-comment
 
 type Rule = { marker: string; source: string };
 type Catalog = { minimumLength: number; blocks: Rule[]; values: { marker: string; value: string }[]; patterns: Rule[]; problems: string[] };

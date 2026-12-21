@@ -44,9 +44,6 @@ def _names_retired_skill(reference: str, skills: tuple[str, ...]) -> bool:
     )
 
 
-_DESIGN_HOSTS_AUTHORIZATION = pathlib.Path("docs/development/design-hosts-authorization.md")
-
-
 _SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_records.py")
 
 
@@ -77,7 +74,6 @@ _ALLOWED_UNRESOLVED_REFERENCES = {
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/operation_skills.py",
         pathlib.Path("scripts/review_eval_materials/session-behavior/rubric.md"),
     ),
-    (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION),
 }
 
 
