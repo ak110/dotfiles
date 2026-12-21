@@ -477,7 +477,7 @@ _RETIRED_TERMS = (
             ("履歴契約", "「history-rewrite.mdの規定」"),
             ("履歴書換え契約", "「history-rewrite.mdの規定」"),
             ("原因分析契約", "「agent-basics:bugfixの入口の条件」"),
-            ("延期`adopt`契約", "「lane-integration.subagent.mdの延期adoptの条件」"),
+            ("延期`adopt`契約", "「process-wi/SKILL.mdの延期adoptの条件」"),
             ("本文契約", "「`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件」"),
             ("process-wi契約", "「process-wiの規定の読み替え」"),
             ("分割規範", "「host-codex.md「Codex固有の入出力」の分割取得の規定」"),

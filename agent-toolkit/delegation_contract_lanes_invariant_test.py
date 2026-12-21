@@ -2,6 +2,7 @@
 
 import pathlib
 
+import pytest
 from agent_toolkit._common import task_documents
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent
@@ -17,4 +18,5 @@ def test_lane_owner_integrates_without_waiting_for_a_reply() -> None:
 
     assert [item.instruction for item in executor.continuations] == ["レビュー指摘の対応をせよ"]
     assert {"統合完了", "引き渡し完了"} <= set(executor.result_heads)
-    assert "lane-integration.subagent.md" not in {path.name for path in task_documents.role_documents(_PLUGIN_ROOT)}
+    with pytest.raises(ValueError, match="役割文書が存在しない"):
+        task_documents.require_role_document(_PLUGIN_ROOT, "lane-integration")
