@@ -53,7 +53,7 @@ from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
 from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
 from agent_toolkit._atk import codex_connection
-from agent_toolkit._common import connection_limit, session_registry, startup_features, task_documents
+from agent_toolkit._common import connection_limit, registry_index, session_registry, startup_features, task_documents
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.delivery_class import RESENDABLE
 from agent_toolkit._common.next_action import ActionableError
@@ -645,11 +645,21 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 provider_args["handoff_prompt"] = resume_state.prompt
             if supersede_interruption and self._is_registry_resume_state(resume_state):
                 try:
-                    await self._take_stopped_result(session_id, resume_state, collector="auto-resume")
+                    taken = await self._take_stopped_result(session_id, resume_state, collector="auto-resume")
                 except retained_results.ResultBeingCollected as busy:
                     if self._status_writer is not None and session_id in self._recovery_targets:
                         self._status_writer.show_recovery_wait(resume_state)
                     raise ResumeDeferred(busy.reason, next_action=busy.next_action) from busy
+                # 再開を始めてからここまでに委譲元が回収した結果は、回収済みの判定をやり直させる。  pyfltr: allow-comment
+                if taken is None and await run_file_operation(
+                    registry_index.interrupted_result_collected,
+                    session_id,
+                    resume_state.turn_seq,
+                    state_root=self._state_root(),
+                ):
+                    raise ResumeDeferred(
+                        "中断した結果は委譲元が回収済み", next_action="続ける時は同じsession_idへsend_messageする"
+                    )
             # 止まっているsessionを再び動かす追送も、マシン全体の同時稼働数の上限に空きが出るまで待つ。
             ticket = await admission.acquire(
                 await run_file_operation(self.launcher_session_id),

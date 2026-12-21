@@ -230,8 +230,10 @@ async def test_parent_retries_recovery_after_result_collection_lock(
             assert writer is not None
             (row,) = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
             assert (row["session_id"], row["status"], row["turn_seq"]) == (identifier, "interrupted", 1)
-            # 先行CLIが原本を受領してからロックを離す。親のCLIを巡回のやり直しに頼らせない。
-            original.unlink()
+        # 先行CLIが受領せずに終われば、残った中断結果を引き取って再開する。  pyfltr: allow-comment
+        async with asyncio.timeout(20):
+            while not backend.resume_calls:
+                await asyncio.sleep(0.05)
         capsys.readouterr()
         code = await asyncio.to_thread(
             agents_wait.wait_for_result,
@@ -243,6 +245,41 @@ async def test_parent_retries_recovery_after_result_collection_lock(
         assert (result["session_id"], result["status"], result["agent_message"]) == (identifier, "completed", "復旧後の成果")
         assert (await owner.wait())["status"] == "expired"
         assert backend.resume_calls == [identifier]
+
+
+@pytest.mark.asyncio
+async def test_recovery_overlapping_collection_tells_the_parent_it_will_not_resume(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, recovery_log: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    recovery_log.set_level(logging.INFO, logger="agent-toolkit.agents-server.mcp")
+    async with _mcp_owner(monkeypatch, tmp_path, "old-root", "parent", "claude"):
+        started = await mcp_tools.start(str(tmp_path), mode="explore", prompt="中断した作業", model_type="chores_fast")
+    identifier = started["session_id"]
+    directory = shared_layout.results_directory("old-root", tmp_path)
+    original = directory / f"{identifier}.json"
+    interrupted = json.loads(original.read_text(encoding="utf-8"))
+    # 回収した委譲元が受け取る結果に、続けるための操作がある。  pyfltr: allow-comment
+    assert "not resumed automatically" in interrupted["error"]["message"]
+    assert "send_message" in interrupted["error"]["message"]
+    async with contextlib.AsyncExitStack() as owners:
+        with retained_results._locked(directory / f".{identifier}.claim.lock"):
+            owner, backend = await owners.enter_async_context(
+                _mcp_owner(monkeypatch, tmp_path, "new-root", "parent", "claude", ready_for_requests=True)
+            )
+            assert (await owner.wait())["status"] == "running"
+            writer = owner._status_writer
+            assert writer is not None
+            (row,) = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
+            assert "自動で再開しない" in row["last_action"] and "send_message" in row["last_action"]
+            end = retained_results.result_end(interrupted)
+            assert end is not None
+            retained_results.mark_published(original, end)
+            original.unlink()
+        async with asyncio.timeout(20):
+            while not any("delegation_recovery_skipped" in record.getMessage() for record in recovery_log.records):
+                await owner.wait()
+        assert not backend.resume_calls
 
 
 @pytest.mark.asyncio
