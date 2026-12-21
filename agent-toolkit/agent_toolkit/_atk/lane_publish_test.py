@@ -395,3 +395,15 @@ def test_released_handoff_requires_the_whole_observation_group(site: _Site, case
     code, _, err = site.publish()
     assert code == 0 and (branch in _remaining(site)) == (case != "ready"), err
     assert (branch in err) == (case != "ready")
+
+
+def test_unpublished_and_unrecorded_handoffs_stay_with_warnings(site: _Site) -> None:
+    head = _commit(site, site.candidate, site.base, "未公開")
+    unpublished = f"handoff/lane-03-{head}"
+    unrecorded = f"handoff/lane-04-{site.candidate}"
+    _push(site, head, unpublished)
+    _push(site, site.candidate, unrecorded)
+    code, _, err = site.publish()
+    assert code == 0 and _remaining(site) == {unpublished, unrecorded}, err
+    assert f"{unpublished}: 未統合（先端を公開していない）" in err
+    assert f"{unrecorded}: 判定不能（対応するWIがない" in err
