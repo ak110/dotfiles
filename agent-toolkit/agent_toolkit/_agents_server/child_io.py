@@ -11,11 +11,15 @@ import collections
 import dataclasses
 import os
 import pathlib
+import subprocess
 import sys
 from collections.abc import Generator
 from types import FrameType
 
 _SPAWN_EVENTS = frozenset({"subprocess.Popen", "os.fork", "os.forkpty", "os.posix_spawn", "os.spawn", "os.system"})
+_EVENTS_WITH_ARGV = frozenset({"subprocess.Popen", "os.posix_spawn"})
+# `Popen`はPythonのビルドと引数によって内部で`os.posix_spawn`を呼び、1つの子で監査イベントが2回出る。  pyfltr: allow-comment
+_POPEN_POSIX_SPAWN = getattr(getattr(subprocess.Popen, "_posix_spawn", None), "__code__", None)
 PACKAGE = "agent_toolkit"
 _LAUNCH_HELPERS = frozenset({PACKAGE + "._common.process_tree"})
 """起動を代行するだけの部品。内訳には、これを呼んだ処理を示す。  pyfltr: allow-comment"""
@@ -47,8 +51,11 @@ def _argv(value: object) -> list[bytes]:
 
 def _count_spawn(event: str, arguments: tuple[object, ...]) -> None:
     if event in _SPAWN_EVENTS:
-        site = frame_site(sys._getframe(1), skip=_LAUNCH_HELPERS)  # pylint: disable=protected-access
-        _launches.append((_argv(arguments[1]) if event == "subprocess.Popen" else [], site))
+        caller = sys._getframe(1)  # pylint: disable=protected-access
+        if event == "os.posix_spawn" and caller.f_code is _POPEN_POSIX_SPAWN:
+            return
+        site = frame_site(caller, skip=_LAUNCH_HELPERS)
+        _launches.append((_argv(arguments[1]) if event in _EVENTS_WITH_ARGV else [], site))
         _started_sites.append(site)
         _spawns[0] += 1
 

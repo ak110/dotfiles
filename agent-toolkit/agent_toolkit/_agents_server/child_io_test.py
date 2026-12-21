@@ -1,3 +1,5 @@
+import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -5,12 +7,12 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import child_io, load_breakdown, service_load
+from agent_toolkit._agents_server import child_io, load_breakdown
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="子の`/proc/<pid>/io`はLinuxだけにある")
 
 _CHILD = """
-import os, subprocess, sys
+import os, sys
 source = os.open("/dev/zero", os.O_RDONLY)
 sink = os.open("/dev/null", os.O_WRONLY)
 for _ in range(3000):
@@ -20,37 +22,74 @@ for _ in range(2000):
 print("ready", flush=True)
 sys.stdin.readline()
 """
+# 読み書きの累積と起動の記録はプロセス全体の値なので、ほかの試験の子が混ざらない専用のプロセスで測る。  pyfltr: allow-comment
+_PROBE = """
+import json, pathlib, subprocess, sys
+from agent_toolkit._agents_server import child_io, service_load
+
+__name__ = "agent_toolkit.probe"
+
+def launch():
+    return subprocess.Popen(
+        [sys.executable, "-c", sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, close_fds=sys.argv[2] == "True"
+    )
+
+events = []
+sys.addaudithook(lambda event, _: events.append(event) if event in ("subprocess.Popen", "os.posix_spawn") else None)
+sampler = child_io.ChildSampler()
+early = list(sampler.poll())
+counters = service_load._LinuxThreadIO()
+own, whole, _ = counters()
+before = whole[0] - own[0], whole[1] - own[1]
+with launch() as child:
+    child.stdout.readline()
+    early += sampler.poll()
+    name = pathlib.Path(f"/proc/{child.pid}/comm").read_text().strip()
+    child.stdin.write(b"\\n")
+own, whole, _ = counters()
+print(json.dumps({
+    "early": early,
+    "name": name,
+    "events": events,
+    "inherited": [whole[0] - own[0] - before[0], whole[1] - own[1] - before[1]],
+    "ended": list(sampler.poll()),
+    "again": list(sampler.poll()),
+    "sites": child_io.take_started_sites(),
+    "started": child_io.children_started(),
+    "unmatched": len(child_io._launches),
+}))
+"""
 
 
 def _drain(sampler: child_io.ChildSampler) -> list[tuple[str, int, int]]:
     return list(sampler.poll())
 
 
-def test_ended_child_explains_the_transfer_the_parent_inherits() -> None:
-    sampler = child_io.ChildSampler()
-    assert _drain(sampler) == []
-    child_io.take_started_sites()
-    counters = service_load._LinuxThreadIO()
-    own, whole, _ = counters()
-    before = (whole[0] - own[0], whole[1] - own[1])
-    with subprocess.Popen([sys.executable, "-c", _CHILD], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
-        assert child.stdin is not None and child.stdout is not None
-        assert child.stdout.readline() == b"ready\n"
-        assert _drain(sampler) == []
-        name = pathlib.Path(f"/proc/{child.pid}/comm").read_text(encoding="utf-8").strip()
-        child.stdin.write(b"\n")
-    own, whole, _ = counters()
-    inherited = (whole[0] - own[0] - before[0], whole[1] - own[1] - before[1])
+@pytest.mark.parametrize("close_fds", [True, False], ids=["default", "posix-spawn"])
+def test_ended_child_explains_the_transfer_the_parent_inherits(close_fds: bool) -> None:
+    package_root = pathlib.Path(child_io.__file__).resolve().parents[2]
+    completed = subprocess.run(
+        [sys.executable, "-c", _PROBE, _CHILD, str(close_fds)],
+        env={**os.environ, "PYTHONPATH": str(package_root)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout)
 
-    (site,) = child_io.take_started_sites()
-    ended = [row for row in _drain(sampler) if row[0] == f"{name}<{site}>"]
-
-    assert len(ended) == 1
-    assert ended[0][1] >= 3000 and ended[0][2] >= 2000
+    assert result["early"] == [] and result["again"] == []
+    if not close_fds:
+        assert result["events"] == ["subprocess.Popen", "os.posix_spawn"], "1回の起動で監査イベントが2回出る条件を作れていない"
+    assert (result["sites"], result["started"], result["unmatched"]) == (["probe:launch"], 1, 0)
+    ((label, read, write),) = result["ended"]
+    assert label == f"{result['name']}<probe:launch>"
+    assert read >= 3000 and write >= 2000
     # 控えの後から終了までの分だけが、説明できない残りになる。  pyfltr: allow-comment
-    assert 0 <= inherited[0] - ended[0][1] < 200
-    assert 0 <= inherited[1] - ended[0][2] < 50
-    assert _drain(sampler) == []
+    assert 0 <= result["inherited"][0] - read < 200
+    assert 0 <= result["inherited"][1] - write < 50
 
 
 def test_idle_polls_read_only_each_live_child(tmp_path: pathlib.Path) -> None:
@@ -85,8 +124,6 @@ def test_ended_children_are_summed_by_command_in_the_window() -> None:
 
 
 def test_launch_through_the_shared_helper_names_the_operation_that_called_it() -> None:
-    child_io.children_started()
-    child_io.take_started_sites()
     helper: dict[str, Any] = {"__name__": "agent_toolkit._common.process_tree"}
     exec("def launch(site): return site()", helper)  # noqa: S102  # pylint: disable=exec-used
     site = helper["launch"](lambda: child_io.frame_site(sys._getframe(1), skip=child_io._LAUNCH_HELPERS))
