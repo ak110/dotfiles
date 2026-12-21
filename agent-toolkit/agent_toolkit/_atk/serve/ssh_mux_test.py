@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit._atk.serve import remote, ssh_mux, ssh_mux_server, ssh_transport
 from agent_toolkit._testing import process_state
 
-_BOOTSTRAP = remote.mux_server_argv("3.15")[-1].strip('"')
+_BOOTSTRAP = remote.MUX_SERVER_BOOTSTRAP
 _PYTHON = f'"{sys.executable}" -I -c'
 
 

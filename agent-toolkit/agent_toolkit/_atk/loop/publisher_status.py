@@ -40,6 +40,7 @@ def notices(read: Callable[[], Iterable[IndexedEntry] | None]) -> list[str]:
             and isinstance(target := row.metadata.get("target_repo"), str)
         )
 
+    grouped: dict[tuple[publisher.Publisher, str], list[tuple[str, str]]] = {}
     for repo in sorted(repos):
         try:
             owner = publisher.get_publisher(repo)
@@ -54,9 +55,19 @@ def notices(read: Callable[[], Iterable[IndexedEntry] | None]) -> list[str]:
             continue
         waiting = counts()
         count = f"{waiting[repo]}件" if waiting is not None else "不明"
-        label = "停止" if states[owner] == "stopped" else "応答なし（稼働は不明）"
+        grouped.setdefault((owner, states[owner]), []).append((repo, count))
+    for (owner, state), items in grouped.items():
+        label = "停止" if state == "stopped" else "応答なし（稼働は不明）"
+        if len(items) == 1:
+            repo, count = items[0]
+            messages.append(
+                f"{repo}: publisher {owner} {label}、取り込み待ち {count}。"
+                f"ユーザーの指示で担当を移す場合は移転先で atk config repos set {shlex.quote(repo)} --publisher here"
+            )
+            continue
+        targets = "、".join(f"{repo}（取り込み待ち {count}）" for repo, count in items)
+        commands = " / ".join(f"atk config repos set {shlex.quote(repo)} --publisher here" for repo, _ in items)
         messages.append(
-            f"{repo}: publisher {owner} {label}、取り込み待ち {count}。"
-            f"ユーザーの指示で担当を移す場合は移転先で atk config repos set {shlex.quote(repo)} --publisher here"
+            f"publisher {owner} {label}（{len(items)}件）: {targets}。ユーザーの指示で担当を移す場合は移転先で実行: {commands}"
         )
     return messages

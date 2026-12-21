@@ -361,27 +361,44 @@ def _uv_run_python(python: str, *, offline: bool) -> list[str]:
     ]
 
 
+MUX_SERVER_BOOTSTRAP = "import base64, sys; exec(compile(base64.b64decode(sys.stdin.buffer.readline()), 'atk-ssh-mux', 'exec'))"
+
+
+def _remote_command_line(argv: typing.Sequence[str]) -> str:
+    """SSH接続先へ渡す起動要素列を空白区切りの単一コマンド文字列へ連結する。
+
+    Windowsの`subprocess.list2cmdline`は空白を含まないダブルクォート付き要素（`'"pydantic>=2"'`など）を外側の引用符なしの
+    `\\"pydantic>=2\\"`へ変換し、MSYS2/OpenSSH系の`ssh.exe`経由でリモートPOSIXシェルの引用と`>`解釈が崩れる。
+    空白を含む1要素のコマンド文字列として渡すことで、常に外側引用符付きで`ssh`へ引き渡す。
+    pyfltr: allow-comment
+    """
+    return " ".join(argv)
+
+
 def mux_server_argv(python: str) -> list[str]:
     """集約したSSH接続の多重化サーバーを起動するargv要素列を返す。  pyfltr: allow-comment
 
     多重化サーバーは標準ライブラリだけを使うため、`--with`の依存も索引への照会も要らず、専用キャッシュだけで起動する。
     本体は標準入力の1行目でbase64として受け取り、コマンド行の長さとシェルの記号の制約（`remote_command_argv`）を避ける。
     """
-    bootstrap = "import base64, sys; exec(compile(base64.b64decode(sys.stdin.buffer.readline()), 'atk-ssh-mux', 'exec'))"
     return [
-        "uv",
-        "run",
-        "--cache-dir",
-        _HELPER_UV_CACHE,
-        "--offline",
-        "--no-project",
-        "--no-python-downloads",
-        "--python",
-        python,
-        "python",
-        "-B",
-        "-c",
-        f'"{bootstrap}"',
+        _remote_command_line(
+            [
+                "uv",
+                "run",
+                "--cache-dir",
+                _HELPER_UV_CACHE,
+                "--offline",
+                "--no-project",
+                "--no-python-downloads",
+                "--python",
+                python,
+                "python",
+                "-B",
+                "-c",
+                f'"{MUX_SERVER_BOOTSTRAP}"',
+            ]
+        )
     ]
 
 
@@ -404,17 +421,17 @@ def remember_python(host: str, python: str) -> None:
 
 
 def remote_command_argv(bootstrap: str, op: str, args: list[str], *, python: str, offline: bool) -> list[str]:
-    """SSH経由でリモートヘルパーを起動するargv要素列を返す。両画面が同じ起動形を使う。
+    """SSH経由でリモートヘルパーを起動するargv要素列を返す。両画面が同じ起動形を使う。  pyfltr: allow-comment
 
     SSHは末尾の各要素を空白で連結してリモートシェルへ渡すため、
-    シェルにより1単位として解釈すべき要素はあらかじめダブルクォートで囲んで返す。
+    シェルにより1単位として解釈すべき要素はあらかじめダブルクォートで囲み、空白を含む1つのコマンド文字列へ連結して返す。
     リモート起動コマンドはPOSIXシェル非依存とする。
     Windows OpenSSHが指定を省いた場合に使う`cmd.exe`では`bash -c`やheredoc展開が利用できないため、
     シェル組み込みコマンドへ依存しない。クオートはPOSIXシェル/cmd.exe共通のダブルクォートのみを使い、
     `$`・`%`・`<`・`>`・`|`・`&`・`^`はコマンド本体に含めない。bootstrapコード本体が満たす制約は`remote_bootstrap`が定める。
     `python`と`offline`の意味は`_uv_run_python`が定める。
     """
-    return [*_uv_run_python(python, offline=offline), "-c", f'"{bootstrap}"', op, *args]
+    return [_remote_command_line([*_uv_run_python(python, offline=offline), "-c", f'"{bootstrap}"', op, *args])]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -473,7 +490,8 @@ async def _launch(
     try:
         async with contextlib.aclosing(_attempts(host, ssh_options, deadline)) as attempts:
             async for attempt in attempts:
-                command = ["ssh", *ssh_options, host, *_uv_run_python(attempt.python, offline=attempt.offline), *program]
+                remote_line = _remote_command_line([*_uv_run_python(attempt.python, offline=attempt.offline), *program])
+                command = ["ssh", *ssh_options, host, remote_line]
                 returncode, stdout, stderr = await run_ssh(command, timeout=_time_left(deadline, command))
                 completed = request is not None and _check_remote_result(request, returncode, stderr)
                 if returncode == 0 or completed:
