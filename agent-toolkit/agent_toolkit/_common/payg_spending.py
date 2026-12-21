@@ -22,7 +22,15 @@ from pathlib import Path
 from typing import Literal, TypedDict
 
 from agent_toolkit._common import delivery_class as delivery_classes
-from agent_toolkit._common import model_pricing, payg_budget, payg_wallet, session_registry, state_paths, usage_observation
+from agent_toolkit._common import (
+    model_pricing,
+    payg_budget,
+    payg_ledgers,
+    payg_wallet,
+    session_registry,
+    state_paths,
+    usage_observation,
+)
 from agent_toolkit._common.rejection import Check
 
 MICRO_USD = 1_000_000
@@ -199,7 +207,7 @@ class Spending:
         `reported`は、実行中のturnの実績をこの判定で計上した時刻である。
         """
         posted = self._ledger().posted(wallet_topology, week.date())
-        windows: dict[str, list[payg_budget.Window]] = {}
+        windows: dict[str, list[payg_ledgers.Window]] = {}
         amounts: dict[str, int] = {}
         with usage_observation.allocation_database(self._root, write=False) as db:
             assert db is not None

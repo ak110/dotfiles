@@ -665,6 +665,41 @@ def test_settled_turns_are_counted_once(
     assert _judged(spending, clock) == pytest.approx(_usage(tmp_path, clock)) == pytest.approx(2 * _unit())
 
 
+@pytest.mark.parametrize("cumulative", ["none", "untimed", "timed"])
+def test_subagent_responses_are_counted_once_in_usage_and_in_the_judgement(
+    tmp_path: pathlib.Path,
+    spending: payg_spending.Spending,
+    clock: _Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    cumulative: str,
+) -> None:
+    """サブエージェントを使った会話でも、判定の合計がusageの推定使用額と一致する。  pyfltr: allow-comment
+
+    `cost-state`の累計はサブエージェント分を含むため、累計より前の子の応答は重ねず、後の応答は足す。
+    """
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    turn = spending.open(_status(budget=1000.0), launch="l", turn="1", model="ten", role="delegate", session_id="s")
+    _publish(tmp_path, "s")
+    before = clock.now - datetime.timedelta(minutes=30)
+    inside, later = (clock.now + datetime.timedelta(seconds=offset) for offset in (5, 20))
+    parent = _write_claude_record(tmp_path, "s", [before, inside], untimed_cost=4 * _unit() if cumulative != "none" else None)
+    if cumulative == "timed":
+        *entries, last = parent.read_text(encoding="utf-8").splitlines()
+        stamped = {**json.loads(last), "timestamp": inside.isoformat()}
+        parent.write_text("\n".join([*entries, json.dumps(stamped)]), encoding="utf-8")
+    (parent.parent / "s" / "subagents").mkdir(parents=True)
+    _write_claude_record(tmp_path, "agent-1", [before, inside], name="s/subagents/agent-1")
+    clock.now += datetime.timedelta(minutes=1)
+    assert _usage(tmp_path, clock) == pytest.approx(4 * _unit()), "親2件と子2件を1回ずつ数える"
+    if cumulative != "timed":
+        # 時刻のある累計からはturnの分を分けられず、実績を計上しないまま確定額で数える。  pyfltr: allow-comment
+        spending.end(turn, "finished")
+        spending.settle()
+    assert _judged(spending, clock) == pytest.approx(4 * _unit())
+    _write_claude_record(tmp_path, "agent-1", [before, inside, later], name="s/subagents/agent-1")
+    assert _usage(tmp_path, clock) == pytest.approx(5 * _unit()), "累計より後の子の応答は足す"
+
+
 def test_uncounted_part_of_a_turn_stays_confirmed(
     tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -693,8 +728,10 @@ def test_confirmed_spend_is_kept_when_a_session_becomes_unreadable(
     entry = _publish(tmp_path, "s")
     _publish(tmp_path, "other")
     record = _write_claude_record(tmp_path, "s", [clock.now, clock.now])
+    (record.parent / "s" / "subagents").mkdir(parents=True)
+    _write_claude_record(tmp_path, "agent-1", [clock.now], name="s/subagents/agent-1")
     _write_claude_record(tmp_path, "other", [clock.now])
-    assert _confirmed(spending, clock) == pytest.approx(3 * _unit())
+    assert _confirmed(spending, clock) == pytest.approx(4 * _unit())
     match loss:
         case "registry":
             entry.write_text("{", encoding="utf-8")
@@ -705,7 +742,7 @@ def test_confirmed_spend_is_kept_when_a_session_becomes_unreadable(
         case "connection":
             _publish(tmp_path, "s", "subscription")
     clock.now += datetime.timedelta(minutes=1)
-    assert _confirmed(spending, clock) == pytest.approx(3 * _unit())
+    assert _confirmed(spending, clock) == pytest.approx(4 * _unit())
 
 
 @pytest.mark.parametrize("readable", [False, True])
