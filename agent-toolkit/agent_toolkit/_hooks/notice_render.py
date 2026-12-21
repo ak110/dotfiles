@@ -772,8 +772,15 @@ def queued_task_results(*, items: Sequence[tuple[str, str | None]], agent_tasks:
     )
 
 
-def permission_denial(*, main_agent: bool, review_cancelled: bool = False, tool_name: str = "") -> NoticeText:
-    if review_cancelled:
+def permission_denial(
+    *, main_agent: bool, retry: Literal["cancelled", "reissue"] | None = None, tool_name: str = ""
+) -> NoticeText:
+    if retry == "reissue":
+        return NoticeText(
+            templates.ASSEMBLY["PERMISSION_DENIAL_REISSUE_BODY"].format(tool_name=tool_name),
+            templates._PERMISSION_DENIAL_COMMON + templates.ASSEMBLY["PERMISSION_DENIAL_REISSUE_GUIDANCE"],
+        )
+    if retry == "cancelled":
         body = (
             templates.ASSEMBLY["PERMISSION_DENIAL_CANCELLED_BODY_WITH_TOOL"].format(tool_name=tool_name)
             if tool_name

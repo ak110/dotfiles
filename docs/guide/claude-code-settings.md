@@ -16,13 +16,13 @@
 | `showClearContextOnPlanAccept` | `false` | plan mode承認時のコンテキストクリア案内を非表示 |
 | `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` | `"1"` | Bash呼び出しごとに作業ディレクトリをプロジェクトへ戻す |
 | `env.CLAUDE_CODE_NO_FLICKER` | `"1"` | 画面のちらつきを抑制 |
-| `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` | `"1"` | 新規ターミナル会話でCode Modeを有効化（`claude_code_mode`が`false`なら`"0"`） |
+| `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` | `"1"` | 新規ターミナルのセッションでCode Modeを有効化（`claude_code_mode`が`false`なら`"0"`） |
 | `env.PLAYWRIGHT_MCP_OUTPUT_DIR` | `~/.cache/playwright-mcp`の絶対パス | 作業リポジトリへの`.playwright-mcp/`残留を防止 |
 | `permissions` | [管理設定の例](https://github.com/ak110/dotfiles/blob/master/share/claude_settings_json_managed.json) | 許可・拒否するツールやパターンを指定 |
 | `autoCompactWindow` | 配布値（共通定義から生成） | 作業区切りでの圧縮ができなかったときの安全網 |
 
-- 圧縮の費用: Claude Codeのメイン会話の圧縮は、agent-toolkitが要約を作らずに元の会話の記録を参照する形へ置き換える。
-  要約の料金と待ちはなく、復元で読み直す分の費用だけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
+- 圧縮のコスト: Claude Codeのメインのセッションの圧縮は、agent-toolkitが要約を作らずに元のセッションの記録を参照する形へ置き換える。
+  要約の料金と待ちはなく、復元で読み直す分のコストだけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
 - 上書きに注意する配布値: `full`モードの`update-dotfiles`はClaude設定の更新でトップレベルの`autoCompactWindow`と`feedbackDrafts`を毎回配布値で上書きする。
   同じ更新で、`/autocompact <値>`が保存したモデルごとの境界（`modelSettings.<モデル>.autoCompactWindow`）も消し、全モデルの境界を配布値へ戻す（`/autocompact auto`で保存した値も消す。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
   このため`/autocompact`による変更は、次に`full`モードの`update-dotfiles`を実行するまでの一時的な変更である。
@@ -43,11 +43,11 @@ Code Modeは、Claude Code 2.1.323以降のネイティブ実行ファイルと�
 
 有効・無効は共有設定`claude_code_mode`（例: `atk config set claude_code_mode false`）で切り替え、次の起動から反映される。
 
-- `opus`・`sonnet`・`fable`などのラッパー: 起動のたびに設定値を渡すため、どのホストで変えても次の起動から反映される（Code Modeで始めた会話は`claude_code_mode`が`true`の間にラッパーの`--resume`で再開する）
+- `opus`・`sonnet`・`fable`などのラッパー: 起動のたびに設定値を渡すため、どのホストで変えても次の起動から反映される（Code Modeで始めたセッションは`claude_code_mode`が`true`の間にラッパーの`--resume`で再開する）
 - 素の`claude`: `~/.claude/settings.json`の`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`に従う。
   同ホストで変えたときは即時書き換わり次の起動から、別ホストで変えたときは初回起動時に書き換わりその次の起動から反映される
 - 対象外と制限: Agent SDK、`-p`、VSCodeパネルは対象外。
-  Remote Control・Chrome連携・computer useとは併用できず、Desktopやcloudへの会話移動もできない（再開もCode Mode有効なターミナルで行う）
+  Remote Control・Chrome連携・computer useとは併用できず、Desktopやcloudへのセッションの移動もできない（再開もCode Mode有効なターミナルで行う）
 
 ### `/plugin`コマンド
 
@@ -63,9 +63,9 @@ Code Modeは、Claude Code 2.1.323以降のネイティブ実行ファイルと�
 Modsを使うにはCLIが2.1.287以降であることを`claude --version`で確認する。
 読み込み状況の確認と個別停止は`/plugin`のInstalledタブから行う（`disableAllHooks: true`は設定hookやstatuslineも止めるため個別停止を優先する。読み込み条件は[公式の読み込み条件](https://code.claude.com/docs/en/plugins/mods/overview#turn-mods-on-or-off)）。
 
-- 対話パネル（`/atk`）: agent-toolkitのModを読み込んだメインのターミナル会話で`/atk`を実行すると、担当の選択、指示の追送、effortの相対変更（次ターンから適用）、会話と子孫の推定費用確認を行える（「閉じる」またはEscで閉じる）
-- 再読み込みと再接続: Modを読み込んだ会話では、更新後に`apply_runtime_changes`で再読み込みを予約でき、MCP接続失敗時もClaudeが自分で再接続を予約できる（Modなしでは`/reload-plugins`・`/mcp`を使う）
-- 再起動をまたぐ待機: Mod有効のメイン会話で単独バックグラウンド処理として`atk agents wait`を実行していた場合、手動の`/restart`や`/update`の後も同じ会話で待機を続ける。
+- 対話パネル（`/atk`）: agent-toolkitのModを読み込んだメインのターミナルのセッションで`/atk`を実行すると、担当の選択、指示の追送、effortの相対変更（次ターンから適用）、セッションと子孫の推定費用確認を行える（「閉じる」またはEscで閉じる）
+- 再読み込みと再接続: Modを読み込んだセッションでは、更新後に`apply_runtime_changes`で再読み込みを予約でき、MCP接続失敗時もClaudeが自分で再接続を予約できる（Modなしでは`/reload-plugins`・`/mcp`を使う）
+- 再起動をまたぐ待機: Mod有効のメインのセッションで単独バックグラウンド処理として`atk agents wait`を実行していた場合、手動の`/restart`や`/update`の後も同じセッションで待機を続ける。
   条件は[背景完了と自動再開の設計](../development/design-agents-server-background-resume.md#再起動をまたぐ待機)を参照（他のバックグラウンド処理やREPL実行中は本体が再起動を拒否する場合がある）
 
 ### 組織でModsを利用する設定
@@ -83,7 +83,7 @@ Claude Code 2.1.324以降でリモートmarketplaceを使う場合は次の3点�
 - ローカルmarketplace配布: 管理設定の絶対パスと各端末の配置を合わせ、marketplaceからプラグインを相対パスで列挙する。
   そのディレクトリと上位ディレクトリは管理者だけが書き込めるようにする（`strictKnownMarketplaces`は導入制限用で組織Mod区分には使わない。digest指定の例は2.1.322で確認）
 - 組み込みガードを使わない組織: `{"prependPlugins": []}`で組み込みガード全体を外すと全Modのhookが省略されずに動く（特定hookだけの有効化には使えない）
-- 反映確認: server-managed settingsは反映まで時間がかかる場合があるため、新しい会話の`/plugin`または`claude --debug`（`tier prepend`）で確認する（個別組織での実配信は未確認）
+- 反映確認: server-managed settingsは反映まで時間がかかる場合があるため、新しいセッションの`/plugin`または`claude --debug`（`tier prepend`）で確認する（個別組織での実配信は未確認）
 
 ## VSCode設定（任意）
 

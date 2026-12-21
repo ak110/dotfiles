@@ -305,7 +305,7 @@ def _changes(rows: list[_Row], record: Record) -> list[str]:
     oldest = {row.name for row in [row for row in rows if row.settled][:OLDEST_LIMIT]}
     lines = [row.line for row in rows if row.mark != "済" or row.name in oldest or record.shown.get(row.name) != row.labels]
     if len(lines) < len(rows):
-        lines.append(f"この会話で前に出した表から変わらない候補: {len(rows) - len(lines)}件（--allで全件を出す）")
+        lines.append(f"このセッションで前に出した表から変わらない候補: {len(rows) - len(lines)}件（--allで全件を出す）")
     return lines
 
 
@@ -372,7 +372,7 @@ def table(
         else:
             lines += _full(rows)
         lines.append(
-            f"表に含めない候補: レーンに割り当て済み{in_lanes}件、他の会話が処理中{len(others)}件"
+            f"表に含めない候補: レーンに割り当て済み{in_lanes}件、他のセッションが処理中{len(others)}件"
             + (f"（{'、'.join(others)}）" if others else "")
             + (f"、後回し{len(snapshot.readiness.when_idle_pending)}件" if snapshot.readiness.when_idle_pending else "")
         )

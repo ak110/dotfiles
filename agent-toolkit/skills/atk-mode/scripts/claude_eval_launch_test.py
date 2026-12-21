@@ -285,7 +285,7 @@ def test_quota_guard_refuses_launch(normal: pathlib.Path, area: pathlib.Path, mo
     monkeypatch.setattr(
         direct_launch_quota,
         "blocked_reason",
-        lambda engine, model_type="delegate": "Claude週次枠の保護により（合成）\n次の操作: 待つ",
+        lambda engine, model_type="delegate": "Claudeの週の利用枠の保護により（合成）\n次の操作: 待つ",
     )
     assert _launch(area, session_id="x") == claude_eval_launch.EXIT_REFUSED
     assert not (area / "work" / "child-env.json").exists()

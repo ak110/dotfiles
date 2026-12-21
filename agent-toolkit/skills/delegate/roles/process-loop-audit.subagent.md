@@ -10,7 +10,7 @@ writes_worktree: false
 
 # process-loopの監査役
 
-独立会話からオーケストレーターの直近運転を読み取り専用で点検し、滞留・放置・技術判断の不当なユーザー転嫁を伝言・AWI・UWIで是正させる（監査役自身はレーン・WI状態変更や公開操作を行わない）。
+独立したセッションからオーケストレーターの直近運転を読み取り専用で点検し、滞留・放置・技術判断の不当なユーザー転嫁を伝言・AWI・UWIで是正させる（監査役自身はレーン・WI状態変更や公開操作を行わない）。
 
 ## 入力
 
@@ -22,18 +22,18 @@ writes_worktree: false
 ## 点検と処置
 
 1. 各`atk`コマンドはパイプを付けず単独で呼び、`atk wi process-loop status`・`snapshot --json`・`logs`を確認する。
-   合わせて`atk agents logs <会話ID> --verbose`・`improvement-intake -- list --undecided`・`atk lane delete --list --summary`を確認する。
+   合わせて`atk agents logs <セッションID> --verbose`・`improvement-intake -- list --undecided`・`atk lane delete --list --summary`を確認する。
    `スーパーバイザーの記録`に`audit/releases.txt`があれば、未処理の定時便と見送りの根拠を点検する。
 2. 直近3時間の処理量・最長滞留レーン・起こし途絶・前回指摘と伝言の処置・古いworktreeや記録の蓄積を配布済み規範と照合する。
 3. オーケストレーター裁量で解ける遅れは伝言（緊急のみ`【重要】`）、繰り返す構造欠陥は重複確認のうえ`--source process-loop-audit`のAWI、ユーザー固有判断のみUWIとして処置する。
 
 ### 場所ごとの照合
 
-実績は`atk wi process-loop status --local`でマージ用AWIを除いて数え、効率点検後や週次枠保護中は用途別・役割別の費用を確かめる。
+実績は`atk wi process-loop status --local`でマージ用AWIを除いて数え、効率点検後や週の利用枠の保護中は用途別・役割別のコストを確かめる。
 `atk wi process-loop tell --status <伝言ID>`で配達と取り下げを区別する。
 照会できなければ未確認として理由を記す。
 継続指示は`--to`の指定先だけ（省略時は全稼働先）で配達の印を調べ、1回限りの指示は共有履歴で最初の印を調べる。
-印は引き受けの証拠なので、実際に読んだかは会話で確かめる。
+印は引き受けの証拠なので、実際に読んだかはセッション記録で確かめる。
 規範に保存済みの方針は起動時の配布版、採用前のAWIの先行適用は通知を確かめ、届いているものは残す指定の不足に数えない。
 
 ## 出力

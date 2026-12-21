@@ -78,7 +78,7 @@ def record(
         file_lock.acquire_until(lock, time.monotonic() + 5)
         try:
             if state_file.current(directory, session) is None or session is None:
-                raise ValueError(Check.OWNER.explain("点検報告は現在のオーケストレーターの会話から行う"))
+                raise ValueError(Check.OWNER.explain("点検報告は現在のオーケストレーターのセッションから行う"))
             try:
                 previous = read(directory)
             except ValueError:

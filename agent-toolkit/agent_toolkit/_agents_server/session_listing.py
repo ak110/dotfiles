@@ -602,6 +602,10 @@ def _registry_row(
         session["status"] = "running"
     elif error is not None:
         session["error"] = error
+    elif resolution.state is not session_registry.Resolution.RUNNING:
+        recorded = result_projection.recorded_error_field(info.status, info.launch_info.terminal_error)
+        if "error" in recorded:
+            session["error"] = recorded["error"]
     diagnosis = owner_lost.diagnose(session_id, resolution, own_root_session_id=root_session_id)
     if diagnosis is not None:
         session.update(**diagnosis.diagnostics(), next_action=owner_lost.OWNER_LOST_NEXT_ACTION)

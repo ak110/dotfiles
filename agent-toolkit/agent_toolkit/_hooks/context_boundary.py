@@ -67,15 +67,15 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         limit = context_policy.CODEX_LONG_CONTEXT_TOKENS
         price = f"Codexは1応答の入力が{limit:,}トークンを超えると単価が2倍になります。" if engine == "codex" else ""
         return (
-            f"現在の会話は約{tokens:,}トークンです。{price}作業の区切りで引き継ぎをファイルに書き、"
+            f"現在のセッションは約{tokens:,}トークンです。{price}作業の区切りで引き継ぎをファイルに書き、"
             "`atk wi process-loop handoff --file <ファイル>`で交代を求めてturnを終えてください。"
         )
     if agent_id is not None:
         # pyfltr: allow-comment -- 組み込みの子も自分で圧縮を予約できないため、委譲先と同じく後任へ渡す。
         return (
-            f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
+            f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
             f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
-            "この会話で終えられる場合も、書き込みと自分が起動した処理を終えてから、"
+            "このセッションで終えられる場合も、書き込みと自分が起動した処理を終えてから、"
             "完了した工程、確定した判断、残る工程を返却に書き、"
             "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください。"
             "委譲元が後任を起動します。"
@@ -83,15 +83,15 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
     if delegated:
         # pyfltr: allow-comment -- 軽量起動の委譲先はスキルを読まないため、処置の要点を通知に含める。
         return (
-            f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
+            f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
             f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
-            "この会話で終えられる場合も、再開情報を引き継ぎ記録先（無ければ返却）へ書き、"
+            "このセッションで終えられる場合も、再開情報を引き継ぎ記録先（無ければ返却）へ書き、"
             "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください"
-            "（agent-toolkit:atk-mode/SKILL.md「会話の容量と作業の区切り」）。"
+            "（agent-toolkit:atk-mode/SKILL.md「セッションの容量と作業の区切り」）。"
         )
     return (
-        f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
-        "agent-toolkit:atk-mode/SKILL.md「会話の容量と作業の区切り」に従い、"
+        f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
+        "agent-toolkit:atk-mode/SKILL.md「セッションの容量と作業の区切り」に従い、"
         "`compact_conversation`で圧縮を予約してください。対話で自動再開するなら`resume: true`を指定し、"
         "受理後はターンを終えてください。"
     )

@@ -134,7 +134,7 @@ def test_start_refusal_tells_new_work_to_wait_and_finishing_work_to_pass_the_rea
     # 週の30%経過で使用率60%は、直近の速度でリセットより前に尽きる。  pyfltr: allow-comment
     _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
     _means(monkeypatch, payg=False, other_engine=False)
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により") as caught:
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により") as caught:
         manager_start.check_claude_quota("execute")
     next_action = caught.value.next_action or ""
     assert "claude_quota_override" in next_action and "新しい作業" in next_action
@@ -157,7 +157,7 @@ async def test_new_work_from_a_running_session_waits_without_means(tmp_path, mon
     _means(monkeypatch, payg=False, other_engine=False)
     async with _manager_with_fake("claude") as (manager, backend):
         monkeypatch.setattr(manager, "launcher_session_id", lambda: launcher)
-        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claudeの週の利用枠の保護"):
             await manager.start("execute", "新しいWIの実装", str(tmp_path))
         assert not backend.start_calls
 

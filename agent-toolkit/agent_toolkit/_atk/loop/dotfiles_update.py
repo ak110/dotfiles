@@ -13,11 +13,14 @@ from typing import Literal
 
 from agent_toolkit._atk.loop import children
 from agent_toolkit._common import process_tree
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._git import remote as git_remote
 
 _RUN_SEARCH_LIMIT = 30
 _COMMAND_TIMEOUT = 120
 _UPDATE_TIMEOUT = 600
+_EXCERPT_LINES = 30
+_EXCERPT_CHARS = 2000
 
 CandidateStatus = Literal["update", "up_to_date", "no_candidate", "error"]
 UpdateStatus = Literal["updated", "failed", "no_candidate", "up_to_date"]
@@ -280,6 +283,16 @@ def update_command() -> str | None:
     return shutil.which(name) or shutil.which("update-dotfiles")
 
 
+def _output_excerpt(completed: subprocess.CompletedProcess[str]) -> str:
+    """失敗した更新の両方の出力の末尾。最後の行は次の操作の案内でありうるため、1行に絞らない。  pyfltr: allow-comment"""
+    sections = []
+    for label, output in (("標準エラー", completed.stderr), ("標準出力", completed.stdout)):
+        excerpt = diagnostic_excerpt(output or "", tail_lines=_EXCERPT_LINES, tail_chars=_EXCERPT_CHARS, omission="…")
+        if excerpt:
+            sections.append(f"{label}の末尾:\n{excerpt}")
+    return "\n".join(sections) or "出力なし"
+
+
 def apply_update(
     repo: pathlib.Path,
     *,
@@ -314,13 +327,12 @@ def apply_update(
     updated = run([executable, "--published-head", selected.candidate], repo, _UPDATE_TIMEOUT)
     verification = version_probe(repo, selected.candidate, selected.branch)
     if updated.returncode != 0:
-        detail = (updated.stderr or updated.stdout).strip().splitlines()
-        summary = detail[-1] if detail else f"終了コード{updated.returncode}"
         return UpdateResult(
             "failed",
             candidate=selected.candidate,
             branch=selected.branch,
-            reason=f"update-dotfilesが終了{updated.returncode}で失敗（{summary}、版の照合: {verification.reason}）",
+            reason=f"update-dotfilesが終了{updated.returncode}で失敗（版の照合: {verification.reason}）\n"
+            + _output_excerpt(updated),
             exit_code=updated.returncode,
             versions_exit_code=verification.exit_code,
             versions=verification.status,

@@ -201,7 +201,7 @@ def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_s
     context = notice.output_text(response)
     assert notice_text.HOOK_OUTPUT_OVER_LIMIT_BODY in context
     if not can_save:
-        assert "会話ID" in context
+        assert "セッションID" in context
     notice.record_delivery(context)
     assert bool(read_state(_SESSION).get("notice_fingerprints")) is can_save
 

@@ -278,7 +278,7 @@ class Audits(FailureStreaks):
             self._record_audit_failure(now, detail)
             print(
                 f"監査役{st.audit_session}が結果を返さずに終わった（状態 {status}）。"
-                f"会話を破棄して次の間隔で起動し直す。原因はatk agents logs {st.audit_session}で確かめる",
+                f"セッションを破棄して次の間隔で起動し直す。原因はatk agents logs {st.audit_session}で確かめる",
                 flush=True,
             )
             return
