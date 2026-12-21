@@ -67,6 +67,7 @@ body[data-screen="agents"] {
 }
 /* pyfltr: allow-comment 文書全体がスクロールし、文書の側でスクロールバーの幅を取るため、本文の領域では二重に取らない。 */
 body[data-screen="agents"] .screen > main { scrollbar-gutter: auto; }
+/* pyfltr: allow-comment 本文の領域（main）は左右の余白を含む幅になるため、行が使える幅で指標の並びを切り替えるよう本文の列を容器にする。 */
 .agents-workspace { container: agents / inline-size; }
 .agent-name {
   min-inline-size: 0;

@@ -282,6 +282,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     renderLimit = Math.max(renderLimit, end);
     updateScrollEdges();
   }
+  // pyfltr: allow-comment 読んでいる発話の判定は、scrollToEventの着地位置（帯の下端から発話のscroll-marginだけ離した位置）を基準にする。
   function currentPosition() {
     const blocks = [...detailEl.querySelectorAll(":scope > [data-event-index]")];
     if (!blocks.length) return 0;

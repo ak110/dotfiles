@@ -1,6 +1,8 @@
 """`atk serve`の画面で、間隔・配置を部品の外に書いた箇所を見つける。 pyfltr: allow-comment
 
-部品（`app_ui.css`の層`primitives`・`components`）が間隔と整列を持ち、画面の側では値を書かない規約を機械的に保つ。
+共有の部品のファイル（`SHARED_PART_FILES`）の部品が間隔と整列を持ち、画面の側では値を書かない規約を機械的に保つ。
+間隔を書ける場所は層とファイルの両方で限る。
+層だけで判定すると、画面のファイルの層`components`に書いた画面固有の間隔を数えない抜け道になる（工程3の後の実行レビュー01725d27の指摘）。
 例外を許す一覧は持たず、違反は部品を使うか部品を広げて解消する。
 `uv run --frozen python -m agent_toolkit._testing.serve_layout_guard`で違反を1行ずつ表示する。
 """
