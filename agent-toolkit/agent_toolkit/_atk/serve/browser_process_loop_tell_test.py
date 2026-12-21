@@ -53,7 +53,7 @@ async def test_tell_sends_the_request_as_is_and_shows_the_delivery_without_launc
         # pyfltr: allow-comment 対象リポジトリの選択を「起動」だけが使うことと、2つの操作の違いを押す前に読める。
         await expect(page.locator("#process-loop-intervene-repo-label")).to_have_text("対象リポジトリ（「起動」だけで使う）")
         await expect(page.locator("#process-loop-intervene-modes")).to_have_text(
-            "「起動」は介入の会話が記録を調べてから伝えます。「伝言を送る」は会話を起動せず、依頼文をそのまま届けます。"
+            "「起動」は介入のセッションが記録を調べてから伝えます。「伝言を送る」はセッションを起動せず、依頼文をそのまま届けます。"
         )
         await page.locator("#process-loop-intervene-text").fill("PR #365を確認してマージして")
         await page.locator("#process-loop-tell-keep").check()
@@ -84,7 +84,7 @@ async def test_tell_sends_the_request_as_is_and_shows_the_delivery_without_launc
         await check.click()
         await expect(result).to_contain_text("取り下げ（euryaleのスーパーバイザー、")
         await expect(result).not_to_contain_text("解除:")
-    assert launches.started == [], "伝言を送る操作は介入の会話を起動しない"
+    assert launches.started == [], "伝言を送る操作は介入のセッションを起動しない"
 
 
 @pytest.mark.asyncio(loop_scope="session")

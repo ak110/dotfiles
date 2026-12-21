@@ -267,6 +267,7 @@ async def test_usage_hides_internal_fields_even_from_older_hosts(
         "上限での待機",
         "手動利用の取り置き",
         "週次枠の保護",
+        "週の利用枠の保護",
         "最後の起動時判定",
     ):
         assert hidden not in visible

@@ -458,7 +458,7 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
     _retired_values(row=retired, saved=retired)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     shown = process_loop_status.claude_guard_state(2_000_000_010)
-    assert (isinstance(shown, str) and "週次枠の保護" in shown) is stopped
+    assert (isinstance(shown, str) and "週の利用枠の保護" in shown) is stopped
     if not stopped:
         assert shown is False
     # 保護を外していても、上限へ達した枠は効率の点検を早める。  pyfltr: allow-comment

@@ -191,7 +191,7 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
         return None
     decision = claude_quota_guard.evaluate(prediction, window=window)
     if decision.reason == "reached":
-        return "週次枠の保護（理由 上限到達）"
+        return "週の利用枠の保護（理由 上限到達）"
     if decision.reason == "pace":
         estimate = claude_quota_guard.format_release_estimate(
             claude_quota_guard.released_at(window, now=now), explain=explain_release
@@ -199,7 +199,7 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
         until = f"、{estimate}" if estimate else ""
         finishing = "。着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" if explain_release else ""
         return (
-            "週次枠の保護（理由 次回リセットより前に尽きる見込み。"
+            "週の利用枠の保護（理由 次回リセットより前に尽きる見込み。"
             f"続ける手段がなければ新しい作業を後回しにする{until}）{finishing}"
         )
     return None if prediction.kind in {"missing", "expired"} else False

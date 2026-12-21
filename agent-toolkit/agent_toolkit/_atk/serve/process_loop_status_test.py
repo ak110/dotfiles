@@ -360,7 +360,7 @@ def test_verdict_counts_supply_shortage_without_old_work_as_keeping_up() -> None
 @pytest.mark.parametrize(
     ("guard", "kind", "stale", "pressed"),
     [
-        ("週次枠の保護（理由 閾値）", "sufficient", False, True),
+        ("週の利用枠の保護（理由 閾値）", "sufficient", False, True),
         (False, "exhausted", False, True),
         (False, "reached", False, True),
         (False, "sufficient", False, False),
