@@ -24,7 +24,10 @@ description: >
 
 ### 選定
 
-1. 起動・再開時や`queue`通知時は`atk wi process-loop candidates --pull`・`atk agents list`・`atk lane delete --list`・`atk wi list`・`atk wi show`で実状態を確認する。
+1. 起動直後は、担当・レーン・公開・処理量に起動依頼の「起動時点の状態」を使い、候補だけを`atk wi process-loop candidates --pull`で取り直す。
+   `queue`通知時は候補を同じコマンドで取り直し、担当を`atk agents list`、レーンを`atk lane delete --list`で確かめる。
+   WIの本文は、割り当てと検収の判断に要るものだけを`atk wi show`で読む。
+   起動直後に読んだ量は以後の全応答で読み直されるため、`atk wi list`の全文とスーパーバイザーの内部の記録は開かない。
    起動時のキュー集計はWIを読み直し、内容と解析形式が同じで保存結果の整合性を確認できた場合だけ解析結果を再利用する。
    所有者の確認や統合許可はその都度必要になる。
    レーン担当の終了時とキューの再判定時は、`agent-toolkit:process-loop/references/judgments.md`「レーンの進め方」に従い、登録済みのレーンに残るWIも配分の対象にする。
