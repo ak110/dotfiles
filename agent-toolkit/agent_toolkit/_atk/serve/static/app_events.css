@@ -1,0 +1,184 @@
+/* 発話の一覧の部品。セッションの画面とprocess-loopの記録（ログ）が共有し、行・見出し・本文の間隔を持つ。 pyfltr: allow-comment */
+@layer components {
+:root {
+  --event-disclosure-half-height: 0.32em;
+  --event-disclosure-width: 0.5em;
+  --tab-indicator-width: 3px;
+}
+
+/* 発話の一覧。委譲元へ戻る操作とサブエージェントの一覧を先頭に置き、末尾に余白を取る。 pyfltr: allow-comment */
+.event-log { padding-block: 0 var(--space-4); }
+.event-log > :is(.detail-back, .subagents) { margin-block: 0 var(--space-2); }
+.event-log > .session-omitted { margin-block: var(--space-2); text-align: center; }
+
+/* 1件の発話。開閉で見出しの行と枠の上端が動かないよう、見出しの寸法は開閉に依らず一定にし、行は境界線で区切る。 pyfltr: allow-comment */
+.event {
+  overflow: hidden;
+  border-block-end: 1px solid var(--color-border);
+  scroll-margin-block-start: var(--space-2);
+}
+.event > summary {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  block-size: var(--control-height);
+  padding: 0 var(--space-3);
+  background: var(--color-surface);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.event > summary:hover { background: var(--color-normal-hover); }
+.event > summary:focus-visible { outline-offset: -2px; }
+.event > summary::before {
+  flex: none;
+  border-block: var(--event-disclosure-half-height) solid transparent;
+  border-left: var(--event-disclosure-width) solid var(--color-secondary-text);
+  content: "";
+}
+.event[open] > summary::before { transform: rotate(90deg); }
+.event .event-time {
+  flex: 0 0 auto;
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
+  white-space: nowrap;
+}
+.event > summary .event-kind {
+  flex: none;
+  white-space: nowrap;
+}
+.event > summary :is(.event-name, .event-input-summary) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kind-tool_call > summary .event-name {
+  flex: 0 0 auto;
+  max-inline-size: 45%;
+  direction: rtl;
+  text-align: left;
+}
+.event > summary :is(.event-name, .event-input-summary):has(a) {
+  flex-shrink: 0;
+  max-inline-size: 45%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.event-time-short { display: none; }
+.event > .event-date { display: none; }
+/* 整形しない本文の`<pre>`に限る。整形したアシスタントの発言の中のコードブロックへ及ぼさない。 pyfltr: allow-comment */
+.event > pre {
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--color-surface);
+  font-size: var(--font-size-body);
+}
+/* 整形したアシスタントの発言。長いコード行と幅の広い表は本文の中で横スクロールさせ、右ペインの横幅を超えさせない。 pyfltr: allow-comment */
+.markdown-body.event-markdown {
+  padding: var(--space-3);
+  background: var(--color-surface);
+}
+.markdown-body.event-markdown pre {
+  overflow-x: auto;
+  white-space: pre;
+}
+.markdown-body.event-markdown table {
+  display: block;
+  overflow-x: auto;
+}
+.event > :is(pre, .event-markdown) {
+  border: 0;
+  border-radius: 0;
+  font-family: var(--font-family-base);
+}
+.event:is(.kind-user, .kind-assistant) > :is(pre, .event-markdown) {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+.event:is(.kind-tool_result, .kind-tool_call, .kind-injected) > pre { font-family: var(--font-family-code); }
+.kind-tool_result .event-kind {
+  color: var(--color-primary);
+  background: var(--color-primary-quiet);
+}
+/* 本文の容器（markdown-body）のリンクの色と下線より優先する。 pyfltr: allow-comment */
+.event .event-link {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.event .event-link:is(:hover, :focus-visible) {
+  border-radius: var(--radius-small);
+  color: var(--color-primary);
+  background: var(--color-primary-quiet);
+  outline-offset: -2px;
+}
+.event:has(.event-link:is(:hover, :focus-visible)) { overflow: visible; }
+.event-link-caption { display: none; }
+.event-linked, .event-search-match { outline: 2px solid var(--color-primary); }
+/* process-loopの監査役の発話。左の帯と見出しの背景で、他の発話と見分ける。 pyfltr: allow-comment */
+.event-audit { border-inline-start: var(--space-1) solid var(--color-primary); }
+.event-audit > summary { background: var(--color-primary-quiet); }
+.event-audit-findings { border-inline-start-color: var(--color-warning); }
+.event-audit-findings > summary { background: var(--color-warning-quiet); }
+@media (hover: none), (pointer: coarse) {
+  .event-link.browse-icon-action {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    inline-size: auto;
+    padding-inline: var(--space-1);
+  }
+  .event-link.browse-icon-action::after { content: none; }
+  .event-link-caption { display: inline; }
+}
+@media (width <= 480px) {
+  .event > .event-date {
+    display: block;
+    margin: 0;
+    padding: var(--space-2) var(--space-3) 0;
+    color: var(--color-secondary-text);
+    background: var(--color-surface);
+    font-size: var(--font-size-secondary);
+  }
+  .event > summary .event-time:has(.event-time-short) > :first-child { display: none; }
+  .event > summary .event-time-short { display: inline; }
+  .kind-tool_call > summary:has(.event-input-summary a) > .event-name:not(:has(a)) { flex-shrink: 1; }
+  .event > summary :is(.event-name, .event-input-summary):has(a) {
+    flex: 1 1 auto;
+    min-inline-size: 2rem;
+  }
+  .event > summary .event-reference-text { display: none; }
+  .event > summary a[data-wi-reference-name] {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--control-height);
+  }
+  .event > summary a[data-wi-reference-name]::after {
+    content: "WI" / "";
+    display: inline-block;
+    padding: var(--space-2) var(--space-1);
+    font-size: var(--font-size-secondary);
+  }
+}
+@media (width <= 360px) {
+  .kind-tool_call > summary:has(.event-input-summary a) { column-gap: var(--space-1); }
+  .kind-user_report > summary .event-kind {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .event > summary :is(.report-recipient, .event-link-caption) { display: none; }
+}
+@media (width <= 30rem) {
+  .event-audit > summary .event-kind { display: none; }
+}
+}

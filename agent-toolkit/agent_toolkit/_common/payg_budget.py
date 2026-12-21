@@ -219,12 +219,19 @@ def _payg_sessions(
     directory = session_registry.registry_directory(state_root)
     sessions = {}
     readable = True
-    for path in directory.glob("*.json"):
+    try:
+        paths = list(directory.glob("*.json"))
+    except OSError:
+        return sessions, False
+    for path in paths:
         session_id = path.stem
         try:
             previously_selected = path.stat().st_mtime >= start_ts
+        except FileNotFoundError:
+            continue
         except OSError:
-            previously_selected = False
+            readable = False
+            continue
         if not previously_selected and session_id not in recorded_ids:
             continue
         try:
@@ -311,10 +318,11 @@ def weekly_payg_spend_usd(
     located = files.located()
     if measurement is not None:
         measurement.complete = (
-            session_ids.keys() == located
+            registry_readable
+            and session_ids.keys() == located
             and len(recorded) == len(files.paths)
             and all(item.complete for item in recorded.values())
-            and any(item.weekly.charges or item.weekly.snapshot is not None for item in recorded.values())
+            and (not session_ids or any(item.weekly.charges or item.weekly.snapshot is not None for item in recorded.values()))
         )
     amounts: list[float] = []
     for sessions, keys in files.groups():

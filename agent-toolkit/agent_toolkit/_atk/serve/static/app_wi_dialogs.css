@@ -1,445 +1,110 @@
-/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
-@layer legacy {
-:is(#screen-wi, .wi-reference-layer) dialog.dialog-shell {
-  width: min(42rem, calc(100% - 2rem));
-  max-height: calc(100svh - 2rem);
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-medium);
-  box-shadow: var(--shadow-overlay);
-  color: var(--color-text);
-  background: var(--color-surface);
+/* WIのダイアログ（詳細・登録・削除・参照）と操作通知。枠・間隔は部品（ui-dialog・ui-toastなど）が持つ。 pyfltr: allow-comment */
+@layer screens {
+/* 見出し・本文・操作の3段をダイアログ（ui-dialog）の直下の並びとして扱う。 pyfltr: allow-comment */
+.wi-dialog-frame { display: contents; }
+/* pyfltr: allow-comment 参照のWIは読み込みの前後で枠の位置と大きさを変えないよう、最初から最大の高さで開く。 */
+dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-3)); }
+/* pyfltr: allow-comment 重ねて開く参照は親の枠（アンカー）と同じ範囲に置き、左上を1remずらして重なりを見せる。
+   ずらした後の枠が読める大きさ（幅32rem・高さ20rem）を下回る時と狭い画面では、ずらさない。 */
+dialog.detail-dialog:not([data-depth]) { anchor-name: --wi-reference-0; }
+dialog.wi-reference-dialog[data-depth="1"] { anchor-name: --wi-reference-1; position-anchor: --wi-reference-0; }
+dialog.wi-reference-dialog[data-depth="2"] { anchor-name: --wi-reference-2; position-anchor: --wi-reference-1; }
+dialog.wi-reference-dialog[data-depth="3"] { anchor-name: --wi-reference-3; position-anchor: --wi-reference-2; }
+dialog.wi-reference-dialog[data-depth="4"] { anchor-name: --wi-reference-4; position-anchor: --wi-reference-3; }
+dialog.wi-reference-dialog[data-depth="5"] { anchor-name: --wi-reference-5; position-anchor: --wi-reference-4; }
+dialog.wi-reference-dialog[data-depth="6"] { position-anchor: --wi-reference-5; }
+dialog.wi-reference-dialog[data-depth] {
+  --wi-reference-shift: min(
+    clamp(0px, (anchor(right) - anchor(left) - 33rem + 0.5px) * 1000, 1rem),
+    clamp(0px, (anchor(bottom) - anchor(top) - 21rem + 0.5px) * 1000, 1rem));
+  inset: calc(anchor(top) + var(--wi-reference-shift)) anchor(right) anchor(bottom) calc(anchor(left) + var(--wi-reference-shift));
+  inline-size: auto;
+  max-inline-size: none;
+  block-size: auto;
+  max-block-size: none;
 }
-:is(#screen-wi, .wi-reference-layer) dialog.create-dialog {
-  width: min(64rem, calc(100% - 2rem));
+@media (width <= 48rem) {
+  dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-2)); }
+  dialog.wi-reference-dialog[data-depth] { --wi-reference-shift: 0px; }
 }
-:is(#screen-wi, .wi-reference-layer) dialog.detail-dialog {
-  width: min(calc(var(--reading-width) + 2 * var(--space-4)), calc(100% - 2rem));
-}
-/* pyfltr: allow-comment 参照のWIは読み込みの前後で枠の位置と大きさを変えないよう、最初から最大の高さで開く。重ねて開く参照は親の枠の寸法を引き継ぐ。 */
-.wi-reference-layer dialog.wi-reference-dialog { block-size: calc(100svh - 2rem); }
-.wi-reference-layer .wi-reference-dialog > .dialog-frame { min-block-size: 100%; }
-.wi-reference-dialog .dialog-footer > [inert] { visibility: hidden; }
-:is(#screen-wi, .wi-reference-layer) dialog::backdrop {
-  background: var(--color-backdrop);
-}
-:is(#screen-wi, .wi-reference-layer) .dialog-frame {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  max-height: calc(100svh - 2rem);
-  margin: 0;
-}
-:is(#screen-wi, .wi-reference-layer) .dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-:is(#screen-wi, .wi-reference-layer) .dialog-close {
-  display: inline-grid;
-  flex: 0 0 2.75rem;
-  margin-inline-start: auto;
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  place-items: center;
-  border-color: transparent;
-  background: transparent;
-  font-size: var(--font-size-icon);
-  line-height: var(--line-height-icon);
-}
-:is(#screen-wi, .wi-reference-layer) .dialog-body {
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--space-4);
-  background: var(--color-surface);
-}
-:is(#screen-wi, .wi-reference-layer) .dialog-footer {
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--color-border);
-  background: var(--color-background);
-}
-:is(#screen-wi, .wi-reference-layer) .detail-footer {
-  justify-content: flex-start;
-  gap: var(--space-3);
-}
-#screen-wi .detail-footer-right {
-  margin-inline-start: auto;
-}
-#screen-wi .detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer {
-  display: none;
-}
-#screen-wi .user-comment-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-:is(#screen-wi, .wi-reference-layer) .detail-more-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-:is(#screen-wi, .wi-reference-layer) .detail-more {
-  min-inline-size: 0;
-  margin-inline-end: auto;
-}
-:is(#screen-wi, .wi-reference-layer) .detail-more > summary {
-  display: none;
-  cursor: pointer;
-}
-:is(#screen-wi, .wi-reference-layer) .detail-more[data-answering="true"] > summary {
-  display: list-item;
-}
-@media (width <= 700px) {
-  :is(#screen-wi, .wi-reference-layer) .detail-more > summary {
-    display: list-item;
-    padding: var(--space-2) var(--space-row);
-    color: var(--color-primary);
-    cursor: pointer;
-  }
-  :is(#screen-wi, .wi-reference-layer) .detail-more[open] { flex-basis: 100%; }
-}
-:is(#screen-wi, .wi-reference-layer) .detail-title-row {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-:is(#screen-wi, .wi-reference-layer) .detail-filename {
-  font-weight: normal;
-}
-:is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-header h2 {
-  min-width: 0;
+.wi-reference-dialog .ui-dialog-footer > [inert] { visibility: hidden; }
+.detail-dialog .ui-dialog-header h2 {
   font-size: var(--font-size-body);
   line-height: var(--line-height-base);
   overflow-wrap: anywhere;
 }
-#screen-wi #detail-dialog .dialog-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-}
-#screen-wi #detail-close-button {
-  margin-inline-start: 0;
-}
-:is(#screen-wi, .wi-reference-layer) .metadata {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-1) var(--space-3);
-}
-:is(#screen-wi, .wi-reference-layer) .metadata dt {
-  font-weight: var(--weight-strong);
-}
-:is(#screen-wi, .wi-reference-layer) .metadata dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-:is(#screen-wi, .wi-reference-layer) .detail-metadata {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border-radius: var(--radius-small);
-  background: var(--color-background);
-}
-@media (width >= 64rem) {
-  :is(#screen-wi, .wi-reference-layer) .detail-metadata {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-:is(#screen-wi, .wi-reference-layer) .detail-metadata .metadata-item {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-1);
-}
-:is(#screen-wi, .wi-reference-layer) .detail-metadata dt {
-  overflow-wrap: anywhere;
-}
-:is(#screen-wi, .wi-reference-layer) .detail-metadata dd {
-  white-space: pre-wrap;
-}
-:is(#screen-wi, .wi-reference-layer) .detail-body {
-  margin-top: var(--space-4);
-}
-:is(#screen-wi, .wi-reference-layer) .entry-content {
-  max-inline-size: var(--reading-width);
-  overflow-wrap: anywhere;
-}
-:is(#screen-wi, .wi-reference-layer) .entry-content :is(h1, h2) {
-  font-size: var(--font-size-heading);
-}
-:is(#screen-wi, .wi-reference-layer) .entry-content :is(h3, h4, h5, h6) {
-  font-size: var(--font-size-body);
-}
-.markdown-body {
-  color: var(--color-text);
-  font-family: var(--font-family-base);
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  letter-spacing: var(--letter-spacing-body);
-}
-.markdown-body > :first-child {
-  margin-top: 0;
-}
-.markdown-body > :last-child {
-  margin-bottom: 0;
-}
-.markdown-body h1,
-.markdown-body h2,
-.markdown-body h3,
-.markdown-body h4,
-.markdown-body ul,
-.markdown-body ol,
-.markdown-body pre,
-.markdown-body blockquote,
-.markdown-body table {
-  margin-block: var(--space-3);
-}
-.markdown-body pre,
-.markdown-body code {
-  font-family:
-    ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
-}
-.markdown-body :not(pre) > code {
-  padding: 0.12rem 0.35rem;
-  border-radius: var(--radius-tight);
-  background: var(--color-background);
-}
-.markdown-body pre code {
-  padding: 0;
-  background: transparent;
-}
-.markdown-body blockquote {
-  margin-inline: 0;
-  padding-left: var(--space-3);
-  border-left: 0.25rem solid var(--color-border);
-  color: var(--color-secondary-text);
-}
-.markdown-body table {
-  border-collapse: collapse;
-}
-.markdown-body th,
-.markdown-body td {
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
-}
-:is(#screen-wi, .wi-reference-layer) .edit-panel,
-:is(#screen-wi, .wi-reference-layer) .answer-panel,
-:is(#screen-wi, .wi-reference-layer) .user-comment-panel,
-:is(#screen-wi, .wi-reference-layer) .decision-panel {
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
-}
-:is(#screen-wi, .wi-reference-layer) .field-hint {
-  margin: 0;
-}
-:is(#screen-wi, .wi-reference-layer) #edit-content {
-  min-height: clamp(14rem, 38svh, 30rem);
-}
-/* 回答欄は詳細のフッター上段に常設し、初期は1行で入力に応じて広げる（開いた時点で回答と他の操作を両方行えるようにするため）。 */
-:is(#screen-wi, .wi-reference-layer) .detail-footer-answer {
-  flex: 1 0 100%;
-  margin-top: 0;
-  padding-top: 0;
-  border-top: none;
-}
-:is(#screen-wi, .wi-reference-layer) .answer-row {
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-end;
-}
-:is(#screen-wi, .wi-reference-layer) #save-answer-button {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-:is(#screen-wi, .wi-reference-layer) #answer-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: auto;
-  max-height: 30svh;
+.detail-filename { font-weight: normal; }
+.detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer { display: none; }
+.detail-more { min-inline-size: 0; }
+.detail-more > summary { display: none; }
+.detail-more[data-answering="true"] > summary { display: list-item; }
+.detail-footer-answer { flex: 1 0 100%; }
+.answer-row { align-items: flex-end; }
+.answer-row > button { white-space: nowrap; }
+.answer-row > textarea {
+  min-block-size: auto;
+  max-block-size: 30svh;
   field-sizing: content;
   resize: vertical;
 }
-:is(#screen-wi, .wi-reference-layer) #create-content {
-  min-height: clamp(9rem, 28svh, 20rem);
+.detail-metadata dt { overflow-wrap: anywhere; }
+.detail-metadata dd { white-space: pre-wrap; }
+@media (width >= 64rem) {
+  .detail-metadata[data-layout="items"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-:is(#screen-wi, .wi-reference-layer) #create-choices {
-  min-height: clamp(6rem, 16svh, 11rem);
-}
-:is(#screen-wi, .wi-reference-layer) .answer-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-:is(#screen-wi, .wi-reference-layer) .inline-error {
-  margin: 0;
-  color: var(--color-danger);
-  font-size: var(--font-size-secondary);
-}
-:is(#screen-wi, .wi-reference-layer) [aria-invalid="true"] {
-  border-color: var(--color-danger);
-}
-#screen-wi .attachment-field:not([hidden]) {
-  display: grid;
-  gap: var(--space-2);
-  margin-block-start: var(--space-1);
-}
-#screen-wi :is(.attachment-field > button, #reload-edit-button) { justify-self: end; }
-#screen-wi .attachment-list:not([hidden]) {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-#screen-wi .attachment-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
-}
-#screen-wi .attachment-preview {
+.entry-content { max-inline-size: var(--reading-width); overflow-wrap: anywhere; }
+.entry-content :is(h1, h2) { font-size: var(--font-size-heading); }
+.entry-content :is(h3, h4, h5, h6) { font-size: var(--font-size-body); }
+.edit-content { min-block-size: clamp(14rem, 38svh, 30rem); }
+.create-content { min-block-size: clamp(9rem, 28svh, 20rem); }
+.create-choices { min-block-size: clamp(6rem, 16svh, 11rem); }
+.inline-error { color: var(--color-danger); font-size: var(--font-size-secondary); }
+:is(.wi-screen, .wi-reference-layer) [aria-invalid="true"] { border-color: var(--color-danger); }
+.attachment-field > button, .reload-edit { align-self: flex-end; }
+.attachment-preview {
   flex: none;
   inline-size: 5rem;
   block-size: 4rem;
   object-fit: contain;
 }
-#screen-wi .attachment-label {
+.attachment-label {
   display: grid;
   flex: 1;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-#screen-wi .attachment-error { white-space: pre-wrap; }
+.attachment-error { white-space: pre-wrap; }
 @media (width <= 27rem) {
-  #screen-wi .attachment-row:has(.attachment-preview) {
+  .attachment-row:has(.attachment-preview) {
     display: grid;
     grid-template-columns: 1fr auto;
   }
-  #screen-wi .attachment-preview + .attachment-label {
-    grid-area: 2 / 1 / auto / -1;
-  }
+  .attachment-preview + .attachment-label { grid-area: 2 / 1 / auto / -1; }
 }
-#screen-wi dialog[data-dropping] .dialog-body {
+dialog[data-dropping] .ui-dialog-body {
   outline: 3px dashed var(--color-primary);
   outline-offset: -6px;
   background: var(--color-primary-quiet);
 }
-:is(#screen-wi, .wi-reference-layer) .force-confirmation {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-  padding: var(--space-3);
-  border-radius: var(--radius-small);
-  background: var(--color-warning-quiet);
+.force-confirmation input { inline-size: auto; }
+.detail-dialog:modal,
+.detail-dialog .ui-dialog-body,
+.detail-dialog::backdrop {
+  overscroll-behavior: contain;
 }
-:is(#screen-wi, .wi-reference-layer) .force-confirmation input {
-  width: auto;
+.detail-dialog::backdrop { overflow: hidden; }
+@media (width <= 48rem) {
+  .detail-dialog .ui-dialog-header { flex-wrap: wrap; }
+  .detail-dialog .ui-dialog-header > h2 { flex-basis: 0; font-size: var(--font-size-heading); }
+  .detail-dialog .ui-dialog-header > .ui-actions { flex-basis: 100%; order: 1; }
 }
-:is(#screen-wi, .wi-reference-layer) .operation-notice {
-  position: fixed;
-  z-index: var(--layer-notice);
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  right: var(--space-4);
-  bottom: var(--space-4);
-  max-width: min(28rem, calc(100% - 2rem));
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-small);
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-}
-:is(#screen-wi, .wi-reference-layer) .operation-notice[data-error="true"] {
-  color: var(--color-on-danger);
-  background: var(--color-danger-fill);
-}
-:is(#screen-wi, .wi-reference-layer) .operation-notice[data-error="true"] :focus-visible {
-  outline-color: var(--color-on-danger);
-}
-:is(#screen-wi, .wi-reference-layer) .operation-notice-message {
-  max-height: 30svh;
-  overflow-y: auto;
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-:is(#screen-wi, .wi-reference-layer) .operation-notice-close::before {
-  content: "×";
-}
-:is(#screen-wi, .wi-reference-layer) .operation-notice-close {
-  display: inline-grid;
-  flex: 0 0 2.75rem;
-  margin-inline-start: auto;
-  width: 2.75rem;
-  min-width: 2.75rem;
-  height: 2.75rem;
-  min-height: 2.75rem;
-  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) 0;
-  padding: 0;
-  place-items: center;
-  border-color: transparent;
-  color: inherit;
-  background: transparent;
-  font-size: var(--font-size-icon);
-  line-height: var(--line-height-icon);
+@media (width <= 700px) {
+  .detail-more > summary { display: list-item; }
+  .detail-more[open] { flex-basis: 100%; }
 }
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-@media (width <= 48rem) {
-  :is(#screen-wi, .wi-reference-layer) dialog.dialog-shell {
-    width: calc(100% - 1rem);
-    max-height: calc(100svh - 1rem);
-  }
-  :is(#screen-wi, .wi-reference-layer) .dialog-frame {
-    max-height: calc(100svh - 1rem);
-  }
-  :is(#screen-wi, .wi-reference-layer) .dialog-header,
-  :is(#screen-wi, .wi-reference-layer) .dialog-body,
-  :is(#screen-wi, .wi-reference-layer) .dialog-footer {
-    padding-inline: var(--space-3);
-  }
-  :is(#screen-wi, .wi-reference-layer) .dialog-footer button {
-    width: auto;
-  }
-  :is(#screen-wi, .wi-reference-layer) .detail-footer {
-    gap: var(--space-2);
-  }
-  #screen-wi #detail-dialog .dialog-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  #screen-wi #detail-heading {
-    font-size: var(--font-size-heading);
-  }
-  :is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-header > .ui-actions {
-    justify-self: end;
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-}
-/* 低い画面では折り返す操作欄が本文を押し潰すため、詳細全体を単一のスクロール領域にする。 */
-@media (height <= 30rem) {
-  :is(#screen-wi, .wi-reference-layer) dialog.detail-dialog {
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-    scroll-padding-block: var(--space-2);
-  }
-  :is(#screen-wi, .wi-reference-layer) .detail-dialog > .dialog-frame {
-    display: block;
-    max-height: none;
-  }
-  :is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-body {
-    overflow-y: visible;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -452,115 +117,5 @@
     animation: none !important;
     transition: none !important;
   }
-}
-
-:is(#screen-wi, .wi-reference-layer) dialog.wi-reference-dialog {
-  position: fixed;
-  inset: auto;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-}
-:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .dialog-frame {
-  height: 100%;
-  max-height: none;
-}
-:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .dialog-body {
-  padding: var(--space-4);
-}
-:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .detail-metadata {
-  gap: var(--space-1) var(--space-3);
-}
-:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .metadata-item {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-2);
-}
-:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .metadata-item > * {
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .detail-body {
-  margin-top: var(--space-2);
-}
-
-:is(#screen-wi, .wi-reference-layer) .detail-dialog:modal,
-:is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-body,
-:is(#screen-wi, .wi-reference-layer) .detail-dialog::backdrop {
-  overscroll-behavior: contain;
-}
-:is(#screen-wi, .wi-reference-layer) .detail-dialog::backdrop {
-  overflow: hidden;
-}
-
-:is(#screen-wi, .wi-reference-layer) > dialog.wi-reference-dialog:not([style]) {
-  inset: 0;
-  margin: auto;
-  max-height: calc(100svh - 2rem);
-}
-:is(#screen-wi, .wi-reference-layer) > dialog.wi-reference-dialog:not([style]) .dialog-frame {
-  height: auto;
-  max-height: calc(100svh - 2rem);
-}
-
-/* スレッド形式のUWIの会話。投稿者と時刻を見出しに置き、エージェントとユーザーの投稿を帯の色で区別する。 pyfltr: allow-comment */
-.uwi-thread {
-  display: grid;
-  gap: var(--space-3);
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.uwi-post {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-left: var(--space-1) solid var(--color-control-border);
-  border-radius: var(--radius-small);
-  background: var(--color-surface);
-}
-
-.uwi-post-user {
-  border-left-color: var(--color-primary);
-  background: var(--color-primary-quiet);
-}
-
-.uwi-post-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-  margin: 0 0 var(--space-1);
-  color: var(--color-secondary-text);
-}
-
-.uwi-post-author {
-  color: var(--color-text);
-  font-weight: var(--weight-strong);
-}
-
-.uwi-post-question-text {
-  margin: var(--space-1) 0;
-  font-weight: var(--weight-strong);
-}
-
-.uwi-post-reason,
-.uwi-post-verification > p:first-child {
-  margin: 0 0 var(--space-1);
-  color: var(--color-secondary-text);
-}
-
-.uwi-post-choices {
-  display: grid;
-  gap: var(--space-1);
-  margin: var(--space-2) 0 0;
-  padding-left: var(--space-4);
-}
-
-.uwi-choice-label {
-  font-weight: var(--weight-strong);
-}
-
-.uwi-choice-description::before {
-  content: "：";
 }
 }

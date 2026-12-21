@@ -165,9 +165,9 @@ export function createPlanPreview({
     }
   }
 
-  // Mermaidが図に埋め込むstyle要素は層の外にあると全ての層に勝つため、画面の従来の指定と同じ層へ入れる。 pyfltr: allow-comment
+  // Mermaidが図に埋め込むstyle要素は層の外にあると全ての層に勝つため、外から取り込む見た目の層（vendor）へ入れる。 pyfltr: allow-comment
   function placeDiagramStylesInLayer(node) {
-    for (const style of node.querySelectorAll("style")) style.textContent = `@layer legacy {\n${style.textContent}\n}`;
+    for (const style of node.querySelectorAll("style")) style.textContent = `@layer vendor {\n${style.textContent}\n}`;
   }
 
   function disableMermaidNavigation(node) {

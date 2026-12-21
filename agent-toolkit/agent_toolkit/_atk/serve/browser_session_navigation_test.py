@@ -648,3 +648,30 @@ async def test_legacy_line_link_to_hidden_event_opens_all_events(screen_harness:
         await expect(toggle).to_be_checked()
         await expect(linked).to_have_count(0)
         assert "view=" not in page.url
+
+
+# 読む操作の帯で表示中の操作を並び順に取り、同じ行で隣り合う操作の間隔を返す。 pyfltr: allow-comment
+_READING_GAPS_SCRIPT = """bar => {
+  const items = [...bar.querySelectorAll('input[type="search"], output, button, label.display-option')]
+    .filter(item => item.getClientRects().length && item.getBoundingClientRect().width > 1)
+    .map(item => item.getBoundingClientRect());
+  return items.slice(1).flatMap((rect, index) =>
+    Math.abs(rect.top - items[index].top) < 1 ? [Math.round(rect.left - items[index].right)] : []);
+}"""
+
+
+@pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reading_toolbar_controls_are_evenly_spaced(screen_harness: _ScreenHarness, width: int, height: int) -> None:
+    """読む操作の帯は、群の中も群の間も同じ間隔で並ぶ（一致の移動を出した状態を含む）。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": height})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    toolbar = page.locator("#session-reading")
+    await toolbar.wait_for(state="visible")
+    for query in ("", "発話"):
+        await toolbar.get_by_label("記録内検索").fill(query)
+        gaps = await toolbar.evaluate(_READING_GAPS_SCRIPT)
+        assert gaps, query
+        assert set(gaps) == {8}, (query, gaps)

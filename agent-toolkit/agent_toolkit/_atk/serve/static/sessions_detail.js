@@ -81,11 +81,12 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     for (const subagent of detail.subagents) {
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "subagent-item";
+      item.className = "subagent-item ui-bar ui-row ui-indent";
+      item.dataset.inset = "";
       if (subagent.path) item.dataset.focusKey = subagent.path;
       // 起動の深さを字下げで表す。`parent_agent_id`は深さ2以上の記録にしか現れないため使わない。  // pyfltr: allow-comment
       const depth = Number.isInteger(subagent.spawn_depth) ? subagent.spawn_depth : 0;
-      item.style.paddingInlineStart = `calc(var(--space-3) + ${Math.max(0, depth - 1)} * var(--space-4))`;
+      item.dataset.depth = String(Math.max(0, depth - 1));
       const type = document.createElement("span");
       type.className = "subagent-type";
       type.textContent = subagent.agent_type || "(種別不明)";
@@ -103,6 +104,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         const row = document.createElement("div");
         row.className = "subagent-reference-row";
         item.before(row);
+        description.classList.add("ui-bar-tail");
         row.append(item, description);
         item.setAttribute("aria-label", [type.textContent, description.textContent].filter(Boolean).join(" "));
       }});
@@ -280,6 +282,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     renderLimit = Math.max(renderLimit, end);
     updateScrollEdges();
   }
+  // pyfltr: allow-comment 読んでいる発話の判定は、scrollToEventの着地位置（帯の下端から発話のscroll-marginだけ離した位置）を基準にする。
   function currentPosition() {
     const blocks = [...detailEl.querySelectorAll(":scope > [data-event-index]")];
     if (!blocks.length) return 0;
@@ -287,7 +290,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const scrollerTop = scroller.getBoundingClientRect().top + scroller.clientTop;
     const toolbarBottom = document.getElementById("session-reading").getBoundingClientRect().bottom;
     const landingMargin = Number.parseFloat(getComputedStyle(blocks[0]).scrollMarginBlockStart);
-    const top = Math.ceil(Math.max(toolbarBottom, scrollerTop + landingMargin));
+    const top = Math.ceil(Math.max(toolbarBottom, scrollerTop) + landingMargin);
     // pyfltr: allow-comment 発話は間隔を空けずに並ぶため、移動先の直前の発話の下端は着地位置と小数点以下でずれうる。1px以内のずれは着地位置より上として扱う。
     return blocks.find(block => block.getBoundingClientRect().bottom > top + 1)?.dataset.eventIndex ?? 0;
   }
@@ -301,7 +304,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     for (let node = target; node && node !== detailEl; node = node.parentElement) {
       if (node.tagName === "DETAILS") node.open = true;
     }
-    target.scrollIntoView({block: "start"});
+    scrollToEvent(target);
     return target;
   }
   function moveToUrlEvent() {
@@ -319,7 +322,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       renderDetail(currentDetail);
     }
     const target = matches.map(moveToEvent).filter(Boolean);
-    target[0]?.scrollIntoView({block: "start"});
+    if (target[0]) scrollToEvent(target[0]);
   }
   function currentSearch() { return document.getElementById("session-search").value.trim(); }
   function refreshSearch(move = false, previousMatch = null) {
@@ -471,6 +474,14 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
   function detailScroller() {
     return detailEl.parentElement;
+  }
+  // pyfltr: allow-comment 読む操作の帯は本文の上端に留まるため、発話の先頭を帯の下（発話のscroll-marginの分だけ離した位置）へ送る。
+  function scrollToEvent(target) {
+    const scroller = detailScroller();
+    const toolbar = document.getElementById("session-reading");
+    const covered = toolbar.hidden ? 0 : toolbar.offsetHeight;
+    const margin = parseFloat(getComputedStyle(target).scrollMarginBlockStart) || 0;
+    scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - covered - margin;
   }
 
   function isReadingTail() {
@@ -637,7 +648,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     recordMeta = document.getElementById("session-record-meta");
     recordFacts = document.getElementById("session-record-facts");
     const controls = document.getElementById("session-reading");
-    new ResizeObserver(() => detailEl.style.setProperty("--reading-height", `${controls.offsetHeight}px`)).observe(controls);
     updateScrollEdges = attachScrollEdges(detailScroller(), controls.querySelector(".reading-options"), detailEl, {
       icons: true,
       beforeEnd: () => appendEvents(visibleEvents.length),

@@ -1,7 +1,8 @@
 import {BASE_PATH, setBusy, valueLabel} from "./common.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
-  arrayText, button, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place, rowDirty, rowSavable, setValue,
+  arrayText, button, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place, rowDirty,
+  rowSavable, setHostCaption, setValue,
 } from "./settings_parts.js";
 import {createRepositorySection} from "./settings_repositories.js";
 
@@ -82,7 +83,8 @@ export function createSettingsView({content, navigation, actions}) {
   function setGlatasksMessage(text, kind) {
     if (!glatasksCard) return;
     glatasksCard.message.hidden = !text;
-    glatasksCard.message.className = kind ? `notice notice-${kind}` : "notice";
+    if (kind) glatasksCard.message.dataset.tone = kind;
+    else delete glatasksCard.message.dataset.tone;
     glatasksCard.message.setAttribute("role", kind === "error" ? "alert" : "status");
     glatasksCard.message.textContent = text;
   }
@@ -99,15 +101,15 @@ export function createSettingsView({content, navigation, actions}) {
     if (glatasksCard) return;
     const section = sections.get("automation");
     if (!section) return;
-    const card = element("details", "", "settings-row");
+    const card = element("details", "", "settings-row ui-disclosure-row");
     card.id = "settings-glatasks-oauth";
     card.dataset.search = "glatasks oauth 連携 認証 トークン glatasks_url glatasks_list_name";
     const {summary, current: summaryValue} = createRowSummary("GLATasks OAuth連携");
     summaryValue.textContent = "確認中…";
-    const body = element("div", "", "settings-row-body");
+    const body = element("div", "", "settings-row-body ui-disclosure-row-body");
     const statusText = element("p", "連携状態を確認中…", "secondary-text");
     statusText.id = "settings-glatasks-status";
-    const message = element("p", "", "notice");
+    const message = element("p", "", "ui-notice");
     message.id = "settings-glatasks-message";
     message.setAttribute("role", "status");
     message.hidden = true;
@@ -220,9 +222,11 @@ export function createSettingsView({content, navigation, actions}) {
   function ensureSections() {
     if (sections.size) return;
     for (const [id, title, url] of GROUPS) {
-      const target = element("section");
+      const target = element("section", "", "settings-group ui-panel");
+      target.dataset.size = "page";
       target.id = `settings-group-${id}`;
-      const header = element("header", "", "settings-section-heading");
+      target.dataset.settingsGroup = id;
+      const header = element("header", "", "settings-section-heading ui-split ui-panel-head");
       const heading = element("h3", title, "section-heading");
       heading.id = `settings-group-${id}-heading`;
       target.setAttribute("aria-labelledby", heading.id);
@@ -513,13 +517,13 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function newRecord(key, title, searchText) {
-    const block = element("details", "", "settings-row");
+    const block = element("details", "", "settings-row ui-disclosure-row");
     const {summary, current, unsaved} = createRowSummary(title);
-    const body = element("div", "", "settings-row-body");
+    const body = element("div", "", "settings-row-body ui-disclosure-row-body");
     const description = element("p", "", "secondary-text setting-description");
     description.id = `settings-description-${nextFieldId()}`;
     summary.setAttribute("aria-describedby", description.id);
-    const rows = element("div", "", "settings-host-rows");
+    const rows = element("div", "", "settings-host-rows ui-field-grid");
     const form = element("form", "", "settings-item-form");
     const outcome = element("p", "", "settings-item-result");
     outcome.setAttribute("role", "status");
@@ -536,7 +540,7 @@ export function createSettingsView({content, navigation, actions}) {
     body.append(description, defaultValue, form, peerNotes);
     block.append(summary, body);
     const record = {key, block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
-      details: element("div", "", "settings-setting-details secondary-text"), hostRows: new Map(), searchText};
+      details: element("div", "", "settings-setting-details ui-field secondary-text"), hostRows: new Map(), searchText};
     body.append(record.details);
     record.collect = () => [...record.hostRows.values()];
     form.addEventListener("submit", event => {
@@ -609,9 +613,13 @@ export function createSettingsView({content, navigation, actions}) {
     updateDetails(record, key, local);
     const wanted = hostsFor(key);
     const keep = new Set(wanted.map(([host]) => host));
+    // pyfltr: allow-comment 共有の判明などで行がまとまる時、消える行にあったフォーカスを、まとめた先の行の入力欄へ移す。
+    // pyfltr: allow-comment 週予算を1つの欄にまとめた時は、入力中の値もまとめた欄へ移す。
     const drafts = [];
+    let lostFocus;
     for (const [host, row] of record.hostRows) {
       if (!keep.has(host)) {
+        if (row.element.contains(document.activeElement)) lostFocus = host;
         if (!row.pending && rowDirty(row)) drafts.push([host, row.inputs[0], document.activeElement === row.inputs[0]]);
         row.element.remove();
         record.hostRows.delete(host);
@@ -625,18 +633,20 @@ export function createSettingsView({content, navigation, actions}) {
         record.hostRows.set(host, row);
         fillSettingRow(row, key);
       } else refreshRowValues(row, key);
-      const caption = row.element.querySelector("label");
-      caption.textContent = caption.title = label;
-      caption.toggleAttribute("data-hosts", names.length > 1);
+      // pyfltr: allow-comment 見出しだけが変わる行（端末名から「共通」へ、週予算の端末がまとまる時）は作り直さず、入力欄とフォーカスを保つ。
+      setHostCaption(row.element.querySelector("label"), names);
       place(record.rows, row.element, index);
     }
-    // pyfltr: allow-comment 後から届いた端末と1つの欄にまとまった時、入力中の値とフォーカスをまとめた欄へ移す。
     for (const [host, input, focused] of drafts) {
       const row = record.hostRows.get(budgetHosts(key, host)[0]);
       if (!row?.inputs.length || rowDirty(row)) continue;
       row.inputs[0].value = input.value;
       row.inputs[0].dispatchEvent(new Event("input", {bubbles: true}));
       if (focused) row.inputs[0].focus();
+    }
+    if (lostFocus !== undefined && !record.rows.contains(document.activeElement)) {
+      const target = record.hostRows.get(budgetHosts(key, lostFocus)[0]) ?? record.hostRows.get(wanted[0]?.[0]);
+      target?.inputs[0]?.focus({preventScroll: true});
     }
     showSharedPeerNotes(record, key, local);
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
@@ -673,7 +683,7 @@ export function createSettingsView({content, navigation, actions}) {
         record.block.dataset.setting = key;
         record.block.dataset.search = record.searchText;
         record.description.textContent = item.description;
-        record.group = element("div", "", "account-settings");
+        record.group = element("div", "", "account-settings ui-subsection");
         record.group.append(element("h4", name, "section-heading"), record.block);
         sections.get("usage").append(record.group);
         accounts.set(id, record);
@@ -693,7 +703,8 @@ export function createSettingsView({content, navigation, actions}) {
       const values = [];
       for (const [host, item] of hosts) {
         if (shared.has(host) && host !== first) continue;
-        const label = shared.has(host) && shared.size > 1 ? [...shared].map(hostLabel).join("・") : hostLabel(host);
+        const names = shared.has(host) && shared.size > 1 ? [...shared].map(hostLabel) : [hostLabel(host)];
+        const label = names.join("・");
         values.push([label, item.value, item.value === data("").settings[key].default]);
         let row = record.hostRows.get(host);
         if (!row) {
@@ -706,8 +717,7 @@ export function createSettingsView({content, navigation, actions}) {
           row.payload = () => ({action: "account-setting", engine: "codex", account_key: id, key, value: input.value || null});
           record.hostRows.set(host, row);
         }
-        const caption = row.element.querySelector("label");
-        caption.textContent = caption.title = label;
+        setHostCaption(row.element.querySelector("label"), names);
         const saved = item.origin === "account" ? item.value : "";
         reconcileInputs(row, {raw: saved, fields: [saved], label: item.value});
         const prefix = host === first && peerNotes.length ? `${hostLabel(host)}の` : "";
@@ -737,7 +747,8 @@ export function createSettingsView({content, navigation, actions}) {
     const heading = group.querySelector(".settings-section-heading");
     for (const host of [...state.names].reverse()) {
       for (const warning of data(host)?.provider_warnings ?? []) {
-        const line = element("p", `${hostLabel(host)}: ${warning.message}`, "notice notice-warning");
+        const line = element("p", `${hostLabel(host)}: ${warning.message}`, "ui-notice");
+        line.dataset.tone = "warning";
         line.dataset.providerWarning = host;
         heading.after(line);
       }
@@ -808,10 +819,10 @@ export function createSettingsView({content, navigation, actions}) {
     for (const key of keys) {
       let block = pathRecords.get(key);
       if (!block) {
-        block = element("details", "", "settings-row");
+        block = element("details", "", "settings-row ui-disclosure-row");
         block.dataset.path = key;
         block.dataset.search = key;
-        block.append(createRowSummary(key).summary, element("div", "", "settings-row-body"));
+        block.append(createRowSummary(key).summary, element("div", "", "settings-row-body ui-disclosure-row-body"));
         pathRecords.set(key, block);
         group.append(block);
       }

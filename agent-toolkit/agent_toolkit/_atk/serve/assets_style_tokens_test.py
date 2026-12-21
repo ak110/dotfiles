@@ -18,7 +18,7 @@ _GEOMETRY = {
     (".visually-hidden", "margin"),
     ("::highlight(session-search)", "background-color"),
     ("::highlight(session-search)", "color"),
-    ("#agents-app .agent-identity", "padding-inline-start"),
+    (".ui-indent", "padding-inline-start"),
 }
 _CONTROL_PROPERTY = re.compile(
     r"(?:padding|margin|gap|row-gap|column-gap|font|border-radius)(?:-[\w-]+)?|"
@@ -47,9 +47,10 @@ _KEYWORDS = {
     "unset",
     "var",
 }
+# 役割の文字の大きさは、持ち主のファイルの持ち主の選択子だけが使う。 pyfltr: allow-comment
 _ROLE_SIZE_OWNERS = {
-    "var(--font-size-page)": {".page-heading"},
-    "var(--font-size-value)": {".metric-value"},
+    "var(--font-size-page)": ("app.css", {".page-heading"}),
+    "var(--font-size-value)": ("app_monitoring.css", {".metric-value"}),
 }
 _ROLE_SIZE_SELECTORS = re.compile(r"\.(?:page-heading|metric-value)(?![\w-])")
 
@@ -103,9 +104,9 @@ def test_page_title_and_quota_value_sizes_belong_to_shared_roles(name: str) -> N
         for prop, value in _DECLARATION.findall(body):
             if prop != "font-size":
                 continue
-            tokens = _ROLE_SIZE_OWNERS.get(value.strip(), set())
+            owner, tokens = _ROLE_SIZE_OWNERS.get(value.strip(), (None, set()))
             if tokens or _ROLE_SIZE_SELECTORS.search(selectors):
-                assert name == "app.css"
+                assert name == owner
                 assert {selector.strip() for selector in selectors.split(",")} == tokens
 
 
@@ -142,7 +143,7 @@ def test_style_guard_accepts_shared_values_and_content_geometry() -> None:
         "#screen-plans .diagram-source pre { font-size: 0.875rem; }"
         ".markdown-body h2 { font-size: 1.5em; }"
         "#screen-plans .diagram-output { margin: 1rem; }"
-        "#agents-app .agent-identity { padding-inline-start: min(calc(var(--agent-depth) * 0.875rem), 20%); }"
+        ".ui-indent { padding-inline-start: min(calc(var(--ui-depth) * 0.875rem), 20%); }"
     )
 
 

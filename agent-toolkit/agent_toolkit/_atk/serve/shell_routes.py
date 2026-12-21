@@ -180,11 +180,11 @@ def render_index(
 
 
 def served_css() -> str:
-    """配信するCSS。コードの色付け（pygments）の規則は、画面の従来の指定と同じ層の末尾へ入れる。  pyfltr: allow-comment
+    """配信するCSS。コードの色付け（pygments）の規則は、外から取り込む見た目の層（vendor）へ入れる。  pyfltr: allow-comment
 
     層の外に置くと全ての層に勝ち、`pre`の行の高さなどが画面の指定を上書きする。
     """
-    return f"{assets.CSS}\n@layer legacy {{\n{serve_plans.read_pygments_css()}\n}}"
+    return f"{assets.CSS}\n@layer vendor {{\n{serve_plans.read_pygments_css()}\n}}"
 
 
 def register_awi_asset_routes(app: quart.Quart, plans_context: serve_plans.PlansContext) -> None:

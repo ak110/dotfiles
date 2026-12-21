@@ -116,7 +116,7 @@ process.stdout.write(JSON.stringify({
     assert result == {
         "restored": "create-origin",
         "deleteInitial": "delete-cancel-button",
-        "closeSizeClass": "dialog-close",
+        "closeSizeClass": "dialog-close ui-dialog-close",
         "detailStillOpen": True,
     }
 

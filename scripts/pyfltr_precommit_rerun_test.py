@@ -5,6 +5,7 @@ import subprocess
 from collections.abc import Generator
 from typing import Any
 
+import _pyfltr_precommit_rerun as rerun
 import pyfltr_precommit
 import pytest
 from _pyfltr_precommit_test_support import _REAL_NETWORK_ISOLATION_PREFIX as _REAL_NETWORK_ISOLATION_PREFIX
@@ -207,9 +208,9 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
         ]
     )
     lines = [
-        "統合の検証: 入力の同定値 " + ("sha256:other" if case == "other-inputs" else pyfltr_precommit._inputs_identity()),
+        "統合の検証: 入力の同定値 " + ("sha256:other" if case == "other-inputs" else rerun.inputs_identity()),
         *(
-            [pyfltr_precommit._LINT_REUSED_LINE]
+            [rerun.LINT_REUSED_LINE]
             if case == "same-head-again"
             else [
                 {"kind": "header", "commands": ["ruff-format"], "run_id": "LINT"},
@@ -229,14 +230,14 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     record.write_text(
         "{" if case == "unreadable" else json.dumps({"git_head": first, "stdout_path": str(stdout)}), encoding="utf-8"
     )
-    monkeypatch.setenv(pyfltr_precommit._PREVIOUS_RECORD_ENV, str(record))
+    monkeypatch.setenv(rerun.PREVIOUS_RECORD_ENV, str(record))
     monkeypatch.chdir(repo)
     launched = _record_pyfltr(monkeypatch, pytest_code=1 if case == "still-failing" else 0, whole=[])
 
     code = pyfltr_precommit.main(["--verification-manages-slot", "--integration", base])
 
     def targets(argv: list[str]) -> set[str]:
-        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+        return {pathlib.Path(path).relative_to(repo).as_posix() for path in argv if path.startswith(str(repo))}
 
     if same_head:
         # 前回に成功したlintと試験は実行せず、失敗した試験だけをやり直す。  pyfltr: allow-comment
@@ -282,9 +283,9 @@ def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
         {"kind": "summary", "exit": main_code, "completion": "completed"},
     ]
     lines = [
-        pyfltr_precommit._INPUTS_LINE + pyfltr_precommit._inputs_identity(),
-        *([pyfltr_precommit._LINT_REUSED_LINE] if case == "marked-again" else [*lint, *main]),
-        pyfltr_precommit._MARKED_STAGE_LINE,
+        rerun.INPUTS_LINE + rerun.inputs_identity(),
+        *([rerun.LINT_REUSED_LINE] if case == "marked-again" else [*lint, *main]),
+        rerun.MARKED_STAGE_LINE,
         {"kind": "header", "commands": ["pytest"], "run_id": "MARKED"},
         {"kind": "diagnostic", "command": "pytest", "file": "src/two_test.py", "messages": [{"line": 1, "msg": "x"}]},
         {"kind": "command", "command": "pytest", "status": "failed", "rc": 1},
@@ -294,7 +295,7 @@ def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
     stdout.write_text("\n".join(line if isinstance(line, str) else json.dumps(line) for line in lines) + "\n", encoding="utf-8")
     record = tmp_path / "record.json"
     record.write_text(json.dumps({"git_head": first, "stdout_path": str(stdout)}), encoding="utf-8")
-    monkeypatch.setenv(pyfltr_precommit._PREVIOUS_RECORD_ENV, str(record))
+    monkeypatch.setenv(rerun.PREVIOUS_RECORD_ENV, str(record))
     monkeypatch.chdir(repo)
     monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", list)
     monkeypatch.setattr(

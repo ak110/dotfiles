@@ -53,7 +53,7 @@ async def test_tell_sends_the_request_as_is_and_shows_the_delivery_without_launc
         # pyfltr: allow-comment 対象リポジトリの選択を「起動」だけが使うことと、2つの操作の違いを押す前に読める。
         await expect(page.locator("#process-loop-intervene-repo-label")).to_have_text("対象リポジトリ（「起動」だけで使う）")
         await expect(page.locator("#process-loop-intervene-modes")).to_have_text(
-            "「起動」は介入の会話が記録を調べてから伝えます。「伝言を送る」は会話を起動せず、依頼文をそのまま届けます。"
+            "「起動」は介入のセッションが記録を調べてから伝えます。「伝言を送る」はセッションを起動せず、依頼文をそのまま届けます。"
         )
         await page.locator("#process-loop-intervene-text").fill("PR #365を確認してマージして")
         await page.locator("#process-loop-tell-keep").check()
@@ -84,7 +84,7 @@ async def test_tell_sends_the_request_as_is_and_shows_the_delivery_without_launc
         await check.click()
         await expect(result).to_contain_text("取り下げ（euryaleのスーパーバイザー、")
         await expect(result).not_to_contain_text("解除:")
-    assert launches.started == [], "伝言を送る操作は介入の会話を起動しない"
+    assert launches.started == [], "伝言を送る操作は介入のセッションを起動しない"
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -147,12 +147,12 @@ async def test_the_reach_warning_stays_after_checking_the_delivery(
         result = page.locator("#process-loop-intervene-result")
         warning = "serveのホストのスーパーバイザーにしか届きません"
         await expect(result).to_contain_text(warning)
-        await expect(result).to_have_class("notice notice-warning")
+        await expect(result).to_have_attribute("data-tone", "warning")
         box.mark = message_box.Mark(message_box.DELIVERED, "supervisor-1", host="browser-test", at=1_796_562_000)
         await result.get_by_role("button", name="配達を確認").click()
         await expect(result).to_contain_text("配達の印あり")
         await expect(result).to_contain_text(warning)
-        await expect(result).to_have_class("notice notice-warning")
+        await expect(result).to_have_attribute("data-tone", "warning")
 
 
 @pytest.mark.parametrize("sent_keep", [False, True])

@@ -99,13 +99,13 @@ function renderSessions() {
     let row = existing;
     if (!row) {
       row = document.createElement("div");
-      row.className = "session-tree-row";
+      row.className = "session-tree-row ui-indent";
     }
     row.setAttribute("role", "listitem");
     row.setAttribute("aria-level", String(level));
+    row.dataset.depth = String(level - 1);
     const compact = !childCount || !(expandedKeys.has(key) || queryText);
     row.dataset.compact = String(compact);
-    row.style.setProperty("--session-depth", String(level - 1));
     let item = row.querySelector(".session-item");
     if (!item) {
       item = document.createElement("button");
@@ -162,7 +162,7 @@ function renderSessions() {
         toggle?.remove();
         toggle = document.createElement("button");
         toggle.type = "button";
-        toggle.className = "session-tree-toggle browse-icon-action";
+        toggle.className = "session-tree-toggle button-icon browse-icon-action";
         toggle.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>';
         toggle.addEventListener("click", () => {
           if (expandedKeys.has(key)) expandedKeys.delete(key);
@@ -188,6 +188,8 @@ function renderSessions() {
     if (item.parentNode !== row) row.insertBefore(item, toggle);
     if (labelText) {
       decorateWiReferences(cwd, {beforeLink: () => {
+        cwd.classList.add("pane-item-head");
+        if (compact) cwd.dataset.joined = "";
         item.before(cwd);
         const action = document.createElement("span");
         action.className = "pane-item-title session-open-action";

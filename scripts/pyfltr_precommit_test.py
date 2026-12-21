@@ -2,8 +2,10 @@ import os
 import pathlib
 import subprocess
 import sys
+from collections.abc import Callable
 from typing import Any
 
+import _pyfltr_precommit_static
 import pyfltr_precommit
 import pytest
 from _pyfltr_precommit_test_support import _REAL_NETWORK_ISOLATION_PREFIX as _REAL_NETWORK_ISOLATION_PREFIX
@@ -239,7 +241,7 @@ def test_integration_lints_importing_tests_but_runs_only_changed_tests(
     assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
 
     def targets(argv: list[str]) -> set[str]:
-        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+        return {pathlib.Path(path).relative_to(repo).as_posix() for path in argv if path.startswith(str(repo))}
 
     # lintはimportで選んだ試験まで広げ、pytestは変わった試験だけを実行する。  pyfltr: allow-comment
     lint = launched[0]
@@ -335,7 +337,7 @@ def test_integration_runs_marker_deselected_tests_separately(
     assert pyfltr_precommit.main(["--integration", base]) == 0
 
     def targets(argv: list[str]) -> set[str]:
-        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+        return {pathlib.Path(path).relative_to(repo).as_posix() for path in argv if path.startswith(str(repo))}
 
     if collection == "error":
         # 収集できない時は判定をpyfltrのpytestへ任せ、lintの後のpytestへ全ファイルを渡す。  pyfltr: allow-comment
@@ -407,7 +409,7 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
     assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
 
     def targets(argv: list[str]) -> set[str]:
-        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+        return {pathlib.Path(path).relative_to(repo).as_posix() for path in argv if path.startswith(str(repo))}
 
     (lint, _), (tests, _), (marked, marked_env) = launched
     selected = {
@@ -505,6 +507,8 @@ def test_claude_plugin_validate_targets_include_hooks_dts_and_script_resolves_ma
     plugin_validate = config.commands["claude-plugin-validate"]
     assert "agent-toolkit/hooks/*.d.ts" in plugin_validate.targets
     assert "claude-plugin-validate" not in config.values.get("fast-commands", [])
+    if os.name == "nt":
+        return
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -530,9 +534,9 @@ def test_claude_plugin_validate_targets_include_hooks_dts_and_script_resolves_ma
     assert log.read_text(encoding="utf-8").splitlines() == ["plugin validate --strict agent-toolkit/.claude-plugin/plugin.json"]
 
 
-@pytest.mark.parametrize("build", ["_static_environment", "_integration_test_environment"])
+@pytest.mark.parametrize("build", [_pyfltr_precommit_static.static_environment, pyfltr_precommit._integration_test_environment])
 def test_child_environments_drop_a_distribution_pythonpath(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, build: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, build: Callable[[], dict[str, str]]
 ) -> None:
     """会話のシェルに残った配布物の`PYTHONPATH`で、検査とpytestが配布物の`agent_toolkit`を読まない。  pyfltr: allow-comment"""
     distribution = tmp_path / "plugin-input" / "agent-toolkit"
@@ -544,7 +548,7 @@ def test_child_environments_drop_a_distribution_pythonpath(
     (inside / "agent_toolkit/__init__.py").write_text("", encoding="utf-8")
     monkeypatch.chdir(worktree)
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(distribution), str(tmp_path / "other"), str(inside)]))
-    environment = getattr(pyfltr_precommit, build)()
+    environment = build()
     assert environment["PYTHONPATH"] == os.pathsep.join([str(tmp_path / "other"), str(inside)])
 
 
@@ -562,3 +566,47 @@ def test_repository_always_targets_include_invariants_result_kinds_and_hook_budg
     tracked = [root / name for name in run_git(root, "ls-files", "*_test.py").stdout.split()]
     matched = filter_by_globs([path.relative_to(root) for path in tracked], patterns)
     assert sorted(root / path for path in matched) == sorted(selected)
+
+
+@pytest.mark.parametrize("os_name", ["posix", "nt"])
+def test_whole_tree_linters_enable_filename_omission_override_on_windows(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, os_name: str
+) -> None:
+    import pyfltr_precommit_fast  # noqa: PLC0415
+    from pyfltr.config.model import DEFAULT_CONFIG, command_setting  # noqa: PLC0415
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    config = load_config(config_dir=root)
+    fake_exe = tmp_path / "pyfltr.exe"
+    fake_exe.write_text("", encoding="utf-8")
+    captured: list[tuple[str, list[str] | None, dict[str, str] | None]] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(pyfltr_precommit.os, "name", os_name)
+        patch.setattr(
+            pyfltr_precommit,
+            "_run_pyfltr",
+            lambda _root, exe, _excluded, _paths, *, env=None, prefix=None, **_kw: captured.append((exe, prefix, env)) or 0,
+        )
+        assert pyfltr_precommit._run_whole_tree_linters(tmp_path, str(fake_exe), config) == 0
+
+    [(exe, prefix, env)] = captured
+    if os_name == "nt":
+        assert exe == str(pathlib.Path(pyfltr_precommit.__file__).with_name("pyfltr_precommit_fast.py"))
+        assert prefix == [pyfltr_precommit.sys.executable]
+        assert env is not None and env[pyfltr_precommit.WHOLE_TREE_ENV] == "1"
+    else:
+        assert exe == str(fake_exe)
+        assert prefix is None
+        assert env is None
+
+    for key in ("ty-pass-filenames", "arid-pass-filenames", "arid-args"):
+        if key in DEFAULT_CONFIG:
+            monkeypatch.setitem(DEFAULT_CONFIG, key, DEFAULT_CONFIG[key])
+        else:
+            monkeypatch.setitem(DEFAULT_CONFIG, key, True)
+            monkeypatch.delitem(DEFAULT_CONFIG, key)
+    pyfltr_precommit_fast._enable_whole_tree_mode()
+    reloaded = load_config(config_dir=root)
+    assert command_setting(reloaded.values, "ty", "pass-filenames", True) is False
+    assert command_setting(reloaded.values, "arid", "pass-filenames", True) is False
+    assert reloaded.values["arid-args"] == []

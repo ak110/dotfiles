@@ -469,23 +469,23 @@ _SETTING_DESCRIPTIONS = {
         "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、週次上限を1つの値で共有し、使用額の合計で判定する"
     ),
     "codex_auto_reset": (
-        "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか（trueの間は週次枠の取り置きで止めない）"
+        "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか（trueの間は週の利用枠の取り置きで止めない）"
     ),
     "account_settings": "アカウントごとの設定の表（Codexの自動リセットと従量課金の週次上限）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
-    "session_review_auto_start": "会話の終わりに振り返りの候補を自動で処理するか",
+    "session_review_auto_start": "セッションの終わりに振り返りの候補を自動で処理するか",
     **{
         work.setting: f"Claudeの週間上限のリセットから12時間後に{work.title}を自動で起動するか"
         for work in weekly_work.DEFINITIONS.values()
     },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
     env_values.PROTECTED_ENV_NAMES: (
-        "会話に入る前に値を伏せる環境変数。名前にKEY・TOKEN・SECRET・PASSWORDを含む環境変数は、登録しなくても伏せる。"
+        "セッションに入る前に値を伏せる環境変数。名前にKEY・TOKEN・SECRET・PASSWORDを含む環境変数は、登録しなくても伏せる。"
         "値が普通の語・数値・パスの時は、変数名をそのまま書いた場合だけ伏せる"
     ),
     env_values.PROTECTED_VALUES: (
-        "会話に入る前に伏せる値。この端末だけに保存し、会話では[伏せた秘匿値: 名前]と表示する。"
+        "セッションに入る前に伏せる値。この端末だけに保存し、セッションでは[伏せた秘匿値: 名前]と表示する。"
         "保存済みの値は[REDACTED]と表示し、[REDACTED]のまま保存すると元の値を保つ"
     ),
     "glatasks_url": "タスクを取り込むGLATasksのベースURL（空欄で無効）",

@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
-from agent_toolkit._common import payg_budget, usage_settings
+from agent_toolkit._common import payg_budget, session_registry, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
@@ -430,3 +430,69 @@ async def test_weekly_payg_keeps_the_failed_engines_last_value(
     await refresh.click()
     await expect(claude).to_contain_text(re.compile(r"USD\s+9"))
     await expect(status).to_be_empty()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_weekly_payg_zero_sessions_is_measured_and_merged_with_peers(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_registry.publish(
+        "subscription-only-session",
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd=".",
+        claude_connection="subscription",
+    )
+    config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "20"})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_account", "value": "team"})
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
+
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
+    response = await page.request.get(screen_harness.base_url + "/api/usage/payg-budget")
+    assert response.status == 200
+    payload = await response.json()
+    assert payload["claude"]["used_usd"] == 0.0
+    assert payload["claude"]["usage_state"] == "zero"
+
+    week = payg_budget.week_start_jst().isoformat()
+    fetched = datetime.datetime.now(datetime.UTC).isoformat()
+
+    async def route_with_peer(route: playwright.async_api.Route) -> None:
+        upstream = await route.fetch()
+        snapshot = await upstream.json()
+        snapshot["payg_remote_hosts"] = ["peer-a"]
+        snapshot["remote_budgets"] = {
+            "peer-a": {
+                "payg_budget": {
+                    "claude": {
+                        "week_start": week,
+                        "used_usd": 13.5,
+                        "own_used_usd": 13.5,
+                        "budget_usd": 20,
+                        "account": "team",
+                        "usage_state": "positive",
+                    }
+                },
+                "fetched_at": fetched,
+            }
+        }
+        await route.fulfill(json=snapshot)
+
+    await page.route("**/api/usage", route_with_peer)
+    await page.goto(screen_harness.base_url + "/usage")
+    shared = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
+    await expect(shared.locator("h6")).to_have_text("team（browser-test・peer-a）")
+    await expect(shared.locator(".metric-reading")).to_have_text("USD 14 / 20")
+    await expect(shared.locator(".metric-percent")).to_have_text("使用率 68%")
+
+    corrupt = session_registry.registry_directory() / "corrupt-entry.json"
+    corrupt.write_text("{bad}\n", encoding="utf-8")
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    await screen_harness.prepare_values()
+    broken_response = await page.request.get(screen_harness.base_url + "/api/usage/payg-budget")
+    broken_payload = await broken_response.json()
+    assert broken_payload["claude"]["usage_state"] == "unknown"

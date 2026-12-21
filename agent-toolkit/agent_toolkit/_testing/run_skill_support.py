@@ -7,6 +7,7 @@ import os
 import pathlib
 import re
 import select
+import shutil
 import stat
 import subprocess
 import sys
@@ -339,13 +340,37 @@ def _engine_env(
     owned: list[subprocess.Popen[typing.Any]] = []
     stop_owned = process_tree.stop_process_tree
 
+    def _resolve_fake_cli(popen_args: typing.Any, popen_kwargs: dict[str, typing.Any]) -> typing.Any:
+        if os.name != "nt" or not isinstance(popen_args, (list, tuple)) or not popen_args:
+            return popen_args
+        head = os.fsdecode(popen_args[0])
+        if head in {"claude", "codex"}:
+            fake = bin_dir / head
+            if not fake.is_file():
+                return popen_args
+            search_path = (popen_kwargs.get("env") or os.environ).get("PATH", "")
+            for entry in search_path.split(os.pathsep):
+                if not entry:
+                    continue
+                if pathlib.Path(entry) == bin_dir:
+                    return [sys.executable, str(fake), *popen_args[1:]]
+                if shutil.which(head, path=entry) is not None:
+                    return popen_args
+            return popen_args
+        head_path = pathlib.Path(head)
+        if head_path.parent == bin_dir and head_path.name in {"claude", "codex"} and head_path.is_file():
+            return [sys.executable, str(head_path), *popen_args[1:]]
+        return popen_args
+
     class OwnedPopen(subprocess.Popen):
         def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+            if args:
+                args = (_resolve_fake_cli(args[0], kwargs), *args[1:])
             super().__init__(*args, **kwargs)
             if (
                 isinstance(self.args, (list, tuple))
                 and self.args
-                and pathlib.Path(os.fsdecode(self.args[0])).name in {"claude", "codex"}
+                and any(pathlib.Path(os.fsdecode(item)).name in {"claude", "codex"} for item in self.args[:2])
             ):
                 owned.append(self)
 
@@ -444,7 +469,7 @@ def _startup_input(record, monkeypatch, capsys, *, source="startup"):
     assert match is not None
     data = json.loads(html.unescape(match[1]))
     assert data == json.loads(raw)
-    assert "manage-wi/SKILL.md" in context and "report-to-user/SKILL.md" in context
+    assert "manage-wi/SKILL.md" in context and str(pathlib.Path("report-to-user/SKILL.md")) in context
     if data["batch_manifest"]:
         assert "review-session/references/batch.md" in context
     return data

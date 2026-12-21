@@ -219,7 +219,8 @@ function renderUpdateStatus() {
     else focusScreenContent(screen);
   }
   updateStatus.hidden = failures.length === 0 && !retrying;
-  updateStatus.classList.toggle("notice-warning", !retrying);
+  if (retrying) delete updateStatus.dataset.tone;
+  else updateStatus.dataset.tone = "warning";
   const status = updateStatus.querySelector("[role=status]");
   status.classList.toggle("visually-hidden", retrying);
   const message = retrying ? "再取得しています。" :
@@ -817,8 +818,8 @@ export function setBusy(button, busy) {
 export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   const activeScroller = () => options.scrollTarget?.() ?? scroller;
   const group = document.createElement("span");
-  // 操作群の部品の中では入れ子の操作群として足し、呼び出し元の群と同じ間隔で並べる。 pyfltr: allow-comment
-  group.className = toolbar.classList.contains("ui-actions") ? "ui-actions" : "scroll-edges";
+  // 呼び出し元の操作群（ui-actions）へ入れ子の操作群として足し、呼び出し元の操作と同じ間隔で並べる。 pyfltr: allow-comment
+  group.className = "ui-actions";
   const move = (label, bottom) => {
     const button = document.createElement("button");
     button.type = "button";

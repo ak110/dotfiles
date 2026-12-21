@@ -12,6 +12,7 @@ import pyfltr_precommit
 import pytest
 import yaml
 from _pyfltr_precommit_test_support import _repository
+from agent_toolkit._atk import run_command
 from agent_toolkit._common import commit_hook_environment, process_tree
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_repository, run_git
 from agent_toolkit._testing.prek_tool import require_project_prek
@@ -28,7 +29,7 @@ def test_precommit_reuses_only_the_same_static_scope(tmp_path: pathlib.Path, mon
     child.parent.mkdir()
     child.write_text("success", encoding="utf-8")
     clock = time.time_ns
-    monkeypatch.setattr(pyfltr_precommit.run_command.time, "time_ns", lambda: clock() + 2_000_000_000)
+    monkeypatch.setattr(run_command.time, "time_ns", lambda: clock() + 2_000_000_000)
     settings = b'{"values": {}}'
     launched = []
 
@@ -170,7 +171,7 @@ def test_static_confirmation_reclaims_same_children_before_returning_failure(
         return run(argv, *args, check=check, **kwargs)
 
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda _name: "/bin/pyfltr")
-    monkeypatch.setattr(pyfltr_precommit.run_command, "verification_input_attributes", lambda *_args: {})
+    monkeypatch.setattr(run_command, "verification_input_attributes", lambda *_args: {})
     monkeypatch.setattr(pyfltr_precommit.process_tree, "run_with_timeout", read_global_config)
     monkeypatch.setattr(pyfltr_precommit.process_tree.ReclaimError, "retry", retry)
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", unexpected_check)

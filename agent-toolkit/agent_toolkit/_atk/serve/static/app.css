@@ -1,6 +1,6 @@
 /* 層の順序。後の層ほど優先する。間隔・整列はprimitivesとcomponentsの部品が持ち、screensでは書かない。 pyfltr: allow-comment
-   legacyは部品へ移していない画面の指定で、部品より優先度を下げて並存させる。 */
-@layer reset, tokens, legacy, primitives, components, screens;
+   vendorは外から取り込む見た目（構文の色分け・図の描画）で、部品と画面の指定より優先度を下げる。 */
+@layer reset, tokens, base, vendor, primitives, components, screens;
 
 @layer tokens {
 :root {
@@ -99,102 +99,9 @@
 }
 }
 
-/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
-@layer legacy {
-html, body { height: 100%; }
-html[data-screen="agents"] { overflow-y: scroll; scrollbar-gutter: stable; }
-:where(.screen main, .pane-sidebar, .review-scroll, .dialog-body, .wi-screen-scroll,
-       .process-loop-overlay, .event > pre) {
-  scrollbar-gutter: stable;
-}
 
-body {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  overflow: hidden;
-  background: var(--color-background);
-  color: var(--color-text);
-  font-family: var(--font-family-base);
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-  letter-spacing: var(--letter-spacing-base);
-}
-
-.screen[hidden] { display: none; }
-.screen:not([hidden]) { display: contents; }
-.screen > main {
-  flex: 1 1 auto;
-  min-block-size: 0;
-  overflow: auto;
-}
-
-button,
-:where(input:not([type="checkbox"], [type="radio"]), select, textarea) {
-  box-sizing: border-box;
-  min-block-size: var(--control-height);
-  max-inline-size: 100%;
-  padding: var(--space-2) var(--space-row);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-small);
-  color: var(--color-text);
-  background: var(--color-surface);
-  font: inherit;
-}
-
-:where(select, button) { cursor: pointer; }
-/* pyfltr: allow-comment アイコンと文字を並べるボタンは、全画面で同じ間隔で並べる。 */
-:where(button:has(> .app-icon)) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); }
-textarea { resize: vertical; }
-:where(input, textarea)::placeholder {
-  color: var(--color-secondary-text);
-  opacity: 1;
-}
-:where(input[type="checkbox"], input[type="radio"]) {
-  appearance: none;
-  font: inherit;
-  box-sizing: border-box;
-  display: inline-grid;
-  place-content: center;
-  inline-size: 1rem;
-  block-size: 1rem;
-  margin: 0;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-tight);
-  background: var(--color-surface);
-  vertical-align: middle;
-  accent-color: var(--color-primary);
-}
-:where(input[type="radio"]) { border-radius: 50%; }
-:where(input[type="checkbox"], input[type="radio"]):checked {
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
-  background: var(--color-primary);
-}
-:where(input[type="checkbox"]):checked::before {
-  inline-size: 0.45rem;
-  block-size: 0.25rem;
-  border: solid currentcolor;
-  border-width: 0 0 2px 2px;
-  transform: translateY(-1px) rotate(-45deg);
-  content: "";
-}
-:where(input[type="radio"]):checked::before {
-  inline-size: 0.45rem;
-  block-size: 0.45rem;
-  border-radius: 50%;
-  background: currentcolor;
-  content: "";
-}
-@media (forced-colors: active) {
-  :where(input[type="checkbox"], input[type="radio"]) { appearance: auto; }
-  :where(input[type="checkbox"], input[type="radio"]):checked::before { content: none; }
-}
-:where(a) { color: var(--color-primary); text-underline-offset: 0.17em; }
-button:hover { background: var(--color-normal-hover); }
-button:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; opacity: 0.55; }
-:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
-
+/* 全画面で共有する部品（ボタンの種類・状態の印・見出し・本文の列・空と読み込み中の表示・ヘッダーとナビ）。 pyfltr: allow-comment */
+@layer components {
 .button-primary {
   font-weight: var(--weight-label);
   border-color: var(--color-primary);
@@ -274,12 +181,6 @@ button.choice-button[aria-current="page"] {
   background: var(--color-danger-quiet);
 }
 .list-row { border-block-end: 1px solid var(--color-border); }
-.text-clip { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* pyfltr: allow-comment 識別子（コマンド・日時・ホスト名・キーなど）は途中で折らず、行の残りに入らなければ丸ごと次の行へ送る。
-   1行に収まらない長さの時だけ要素の中で折り、横にはみ出させない。common.jsのidentifierElement・textWithIdentifiersが付ける。 */
-.identifier, .identifier-unit { display: inline-block; max-inline-size: 100%; overflow-wrap: anywhere; text-indent: 0; }
-a :is(.identifier, .identifier-unit) { text-decoration: inherit; }
-h1, h2, h3, p { overflow-wrap: anywhere; }
 .page-heading,
 .section-heading {
   margin: 0;
@@ -288,27 +189,12 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 }
 .page-heading { font-size: var(--font-size-page); }
 .section-heading { font-size: var(--font-size-heading); }
-.workspace {
-  box-sizing: border-box;
-  max-inline-size: var(--workspace-width);
-  margin-inline: auto;
-  padding: var(--space-6) var(--page-gutter);
-}
 .reading-column {
   box-sizing: border-box;
   inline-size: 100%;
   max-inline-size: var(--reading-width);
   margin-inline: auto;
   padding-inline: var(--page-gutter);
-}
-.page-identity { display: grid; gap: var(--space-2); margin-inline-end: auto; }
-.display-option {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--control-height);
-  gap: var(--space-2);
-  color: var(--color-secondary-text);
-  cursor: pointer;
 }
 .empty-state,
 .loading-state {
@@ -319,7 +205,6 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 }
 /* pyfltr: allow-comment 本文の列や枠の中の空状態は、外側の余白に合わせて二重に字下げしない。 */
 .reading-column > :is(.empty-state, .loading-state) { padding-inline: 0; }
-:is(#agents-hosts, .metric-section) :is(.empty-state, .loading-state) { padding: 0; }
 .inline-loading { color: var(--color-primary); font-size: var(--font-size-secondary); }
 :is(.inline-loading, .loading-state, button.is-pending)::before {
   display: inline-block;
@@ -397,36 +282,6 @@ button.is-pending:not(:has(> .app-icon))::before {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-[data-tooltip] { position: relative; }
-@media (hover: hover) {
-  :is(button, a)[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus-visible)::after {
-    position: absolute;
-    z-index: var(--layer-tooltip);
-    inset-block-start: 100%;
-    inset-inline-end: 0;
-    inline-size: max-content;
-    max-inline-size: 16rem;
-    padding: var(--space-1) var(--space-2);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
-    font-size: var(--font-size-secondary);
-    white-space: normal;
-    content: attr(data-tooltip);
-  }
-}
-@media (hover: none) {
-  :is(button, a).browse-icon-action[data-tooltip] {
-    display: inline-flex;
-    inline-size: auto;
-    gap: var(--space-1);
-    padding-inline: var(--space-2);
-  }
-  .browse-icon-action[data-tooltip]::after {
-    content: attr(data-tooltip);
-  }
-}
 .app-nav {
   display: flex;
   text-autospace: no-autospace;
@@ -484,173 +339,19 @@ button.is-pending:not(:has(> .app-icon))::before {
   scroll-margin-block: 1px;
 }
 
-.page-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--space-2);
-}
-.page-toolbar {
-  margin-block-end: var(--space-4);
-}
-.page-toolbar > .page-heading { margin-inline-end: auto; }
-.settings-work > .section-heading { margin-block-end: var(--space-3); }
-.metric-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr));
-  gap: var(--space-4);
-  align-items: start;
-}
-.metric-section {
-  min-inline-size: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-medium);
-  background: var(--color-surface);
-}
-@media (width < 40rem) {
-  .metric-section { padding-inline: var(--space-2); }
-}
-.metric-provider {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding-block-end: var(--space-3);
-  border-block-end: 1px solid var(--color-border);
-}
-.metric-row { padding-block: var(--space-4); }
-.metric-row h4, .metric-row p { margin-block: var(--space-1); }
-.metric-row h4 { font-size: var(--font-size-base); font-weight: var(--weight-label); }
-.metric-value {
-  color: var(--color-text);
-  font-size: var(--font-size-value);
-  font-weight: var(--weight-heading);
-  line-height: var(--line-height-compact);
-}
-.metric-value, .metric-details dd { font-variant-numeric: tabular-nums; }
-.metric-evidence {
-  margin-block-start: var(--space-3);
-  color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
-}
-.metric-evidence summary { cursor: pointer; }
-.metric-details { margin-block: var(--space-2); }
-.metric-details > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-}
-.metric-details dt { color: var(--color-secondary-text); }
-.metric-details dd { margin: 0; overflow-wrap: anywhere; }
-.metric-row > .metric-details {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-1) var(--space-2);
-}
-.metric-row > .metric-details > div { display: contents; }
-.metric-track {
-  position: relative;
-  block-size: 0.5rem;
-  margin-block: var(--space-4) var(--space-2);
-  border-radius: var(--radius-small);
-  background: var(--color-normal-hover);
-}
-.metric-track progress {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  appearance: none;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  --metric-fill: var(--color-primary);
-}
-.metric-track progress[data-warning] { --metric-fill: var(--color-warning); }
-.metric-track progress::-webkit-progress-bar { background: transparent; }
-.metric-track progress::-webkit-progress-value { background: var(--metric-fill); border-radius: var(--radius-small); }
-.metric-track progress::-moz-progress-bar { background: var(--metric-fill); border-radius: var(--radius-small); }
-.metric-tick {
-  position: absolute;
-  inset-block: 0;
-  border-inline-start: 1px solid var(--color-control-border);
-  pointer-events: none;
-}
-.metric-marker {
-  position: absolute;
-  inset-block-end: 100%;
-  translate: clamp(-100%, calc(var(--metric-marker-position) * -1), 0%) 0;
-  padding-inline: var(--space-1);
-  color: var(--color-secondary-text);
-  background: var(--color-surface);
-  font-size: var(--font-size-small);
-}
-.metric-warning { color: var(--color-warning); }
-
-.notice {
-  padding: var(--space-row) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
-  overflow-wrap: anywhere;
-}
-.notice-warning { color: var(--color-warning); background: var(--color-warning-quiet); }
-.notice-error { color: var(--color-danger); background: var(--color-danger-quiet); }
-.notice-success { color: var(--color-success); background: var(--color-success-quiet); }
-.update-status:not([hidden]) {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  flex: none;
-  margin: 0;
-  border-inline: 0;
-  border-radius: 0;
-}
-/* pyfltr: allow-comment 失敗の説明が隠れても再取得ボタンの右端を保ち、「再取得中」の4文字が入る幅を確保する。 */
-.update-status button {
-  flex: none;
-  margin-inline-start: auto;
-  min-inline-size: calc(4em + 2 * var(--space-row) + 2px);
-}
-#screen-agents > .update-status:not([hidden]) {
-  align-self: center;
-  box-sizing: border-box;
-  inline-size: min(calc(100% - 2 * var(--page-gutter)), calc(var(--task-workspace-width) - 2 * var(--page-gutter)));
-  margin-block-start: var(--space-2);
-  border-radius: var(--radius-small);
-}
-
-.detail-toolbar,
-.pane-sidebar > .toolbar {
-  padding: var(--space-row) var(--space-3);
-  border-block-end: 1px solid var(--color-border);
-}
-.detail-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  background: var(--color-surface);
-}
-.detail-toolbar > button { flex: 0 0 auto; }
-.detail-toolbar > button { white-space: nowrap; }
-.pane-sidebar > .toolbar {
-  position: sticky;
-  z-index: var(--layer-raised);
-  inset-block-start: 0;
-  display: grid;
-  gap: var(--space-2);
-  background: var(--color-background);
-}
-/* 高さの低いウィンドウでは検索欄の下に一覧を隠したまま固定しない。 pyfltr: allow-comment */
-@media (height <= 24rem) {
-  .pane-sidebar > .toolbar { position: static; }
-}
 .secondary-text { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+/* pyfltr: allow-comment フォームの末尾の操作は入力から離し、行頭に置く補足や操作（form-actions-start）は後ろの操作を行末へ寄せる。 */
+form > .form-actions { margin-block-start: var(--space-2); }
+.form-actions > .form-actions-start { margin-inline-end: auto; }
 
-.scroll-edges { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
+/* 画面の上端に出す読み込み失敗の帯。文と再取得の操作をui-splitで並べる。 pyfltr: allow-comment */
+.update-status:not([hidden]) {
+  flex: none;
+  border-inline: 0;
+  border-radius: 0;
+}
+/* 失敗の説明が隠れても再取得ボタンの右端を保ち、「再取得中」の4文字が入る幅を確保する。 pyfltr: allow-comment */
+.update-status button { min-inline-size: calc(4em + 2 * var(--space-row) + 2px); }
 }

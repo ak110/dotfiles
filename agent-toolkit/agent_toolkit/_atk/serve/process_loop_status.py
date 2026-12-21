@@ -196,14 +196,14 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
     if not claude_quota_guard.blocks_new_work(decision, payg_available=payg):
         return None if prediction.kind in {"missing", "expired"} else False
     if decision.reason == "reached":
-        return "週次枠の保護（理由 上限到達）"
+        return "週の利用枠の保護（理由 上限到達）"
     estimate = claude_quota_guard.format_release_estimate(
         claude_quota_guard.released_at(window, now=now), explain=explain_release
     )
     until = f"、{estimate}" if estimate else ""
     finishing = "。着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" if explain_release else ""
     return (
-        "週次枠の保護（理由 使用率が前回のリセットからの経過の割合を超えている。"
+        "週の利用枠の保護（理由 使用率が前回のリセットからの経過の割合を超えている。"
         f"従量課金の週予算がないため、process-loopの新しい作業をClaudeで始めない{until}）{finishing}"
     )
 

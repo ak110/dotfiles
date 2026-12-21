@@ -7,6 +7,7 @@
 pyfltr: allow-comment
 """
 
+import os
 import pathlib
 import re
 
@@ -15,13 +16,20 @@ import pytest
 _PREFIX = "${CLAUDE_PLUGIN_ROOT}/"
 _REFERENCE_PATTERN = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_./-]*[A-Za-z0-9_/]")
 _RUNTIME_CREATED = frozenset({".launch-uv-cache"})
+_IGNORED_DIRS = frozenset({".git", ".launch-uv-cache", ".venv", "__pycache__", "node_modules"})
 
 
 def _collect_references(root: pathlib.Path) -> list[tuple[str, pathlib.Path]]:
     references: list[tuple[str, pathlib.Path]] = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix not in {".md", ".json", ".py"} or _is_test_code(path):
-            continue
+    paths: list[pathlib.Path] = []
+    for current, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in _IGNORED_DIRS]
+        base = pathlib.Path(current)
+        for filename in filenames:
+            path = base / filename
+            if path.suffix in {".md", ".json", ".py"} and not _is_test_code(path):
+                paths.append(path)
+    for path in sorted(paths):
         try:
             content = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:

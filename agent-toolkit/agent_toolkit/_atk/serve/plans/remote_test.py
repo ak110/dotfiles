@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import pathlib
+import shlex
 import types
 import typing
 
@@ -236,8 +237,10 @@ async def test_single_shot_ssh_launches_plans_helper_and_reports_failure(monkeyp
         "ServerAliveCountMax=3",
         "remote-host",
     ]
-    assert plans.REMOTE_BOOTSTRAP in command[-3]
-    assert command[-2:] == ["read", "cGF0aA=="]
+    assert len(command) == 11
+    tokens = shlex.split(command[10], posix=False)
+    assert plans.REMOTE_BOOTSTRAP in tokens[-3]
+    assert tokens[-2:] == ["read", "cGF0aA=="]
     assert max(timeout for _, timeout in sent) == pytest.approx(30.0, abs=0.5)
     assert "終了コード3" in str(error.value)
     assert "helper not found" in str(error.value)

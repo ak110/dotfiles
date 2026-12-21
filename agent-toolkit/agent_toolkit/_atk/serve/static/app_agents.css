@@ -1,0 +1,85 @@
+/* エージェントの画面。ホストごとの区画とエージェントの木の行は部品として間隔を持ち、画面の側（screens）は表示の切替と色だけを書く。 pyfltr: allow-comment */
+@layer components {
+/* エージェントの木の1行（ui-row）。名前・指標・状態を格子に置き、親子の深さ（data-depth）だけ名前を字下げする（ui-indent）。 pyfltr: allow-comment */
+.agent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 17rem) 7rem;
+  grid-template-areas: "identity metrics status";
+  align-items: baseline;
+}
+.agent-identity {
+  display: grid;
+  grid-area: identity;
+  min-inline-size: 0;
+}
+/* 名前と題（ui-cluster）。題を1行に切り詰めるため折り返さない。 pyfltr: allow-comment */
+.agent-caption {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  min-inline-size: 0;
+}
+.agent-title { flex: 1 1 0; min-inline-size: 0; }
+.agent-metrics {
+  grid-area: metrics;
+  align-items: stretch;
+  justify-content: end;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.agent-row:not(:has(> .agent-status)) > .agent-metrics { grid-column: metrics / -1; }
+.agent-status { grid-area: status; justify-self: end; }
+/* overflow: hiddenのinline-blockは基線が下端へ移り、名前と基線がそろわない。clipは基線を文字に保つ。 pyfltr: allow-comment */
+.agent-status .status-chip { overflow: clip; }
+@container agents (inline-size >= 42rem) {
+  .agent-metrics:not(:has(> .agent-reset, > .agent-http)) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(max-content, 1fr);
+  }
+}
+@container agents (inline-size < 42rem) {
+  .agent-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity status" "metrics metrics";
+  }
+  .agent-row:not(:has(> .agent-status)) > .agent-metrics { grid-column: 1 / -1; }
+  .agent-metrics { justify-content: start; text-align: start; }
+}
+/* 実行中の操作の要約（ui-disclosure）。開くと全文を表示する。 pyfltr: allow-comment */
+.agent-action-detail { min-inline-size: 0; }
+.agent-action-detail summary { min-block-size: var(--space-4); cursor: pointer; }
+.agent-action-detail summary > span {
+  display: inline-block;
+  max-inline-size: calc(100% - var(--space-4));
+  vertical-align: bottom;
+}
+.agent-action-detail p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+}
+
+@layer screens {
+body[data-screen="agents"] {
+  min-block-size: 100%;
+  block-size: auto;
+  overflow: visible;
+}
+/* pyfltr: allow-comment 文書全体がスクロールし、文書の側でスクロールバーの幅を取るため、本文の領域では二重に取らない。 */
+body[data-screen="agents"] .screen > main { scrollbar-gutter: auto; }
+/* pyfltr: allow-comment 本文の領域（main）は左右の余白を含む幅になるため、行が使える幅で指標の並びを切り替えるよう本文の列を容器にする。 */
+.agents-workspace { container: agents / inline-size; }
+.agent-name {
+  min-inline-size: 0;
+  font-weight: var(--weight-label);
+  overflow-wrap: anywhere;
+}
+.agent-metrics > :empty { display: none; }
+@container agents (inline-size >= 42rem) {
+  .agent-metrics:not(:has(> .agent-reset, > .agent-http)) > :empty { display: block; }
+}
+.agent-metrics .agent-value, .agent-status .agent-value { white-space: nowrap; }
+.agent-action-detail:not([open]) .agent-action-collapse,
+.agent-action-detail[open] .agent-action { display: none; }
+.agent-row[data-attention] { background: var(--color-warning-quiet); }
+}

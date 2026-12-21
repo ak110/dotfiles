@@ -367,7 +367,7 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
     texts = await element_boxes(page.locator("#process-loop-status-summary, #process-loop-transcript > :first-child"))
     # pyfltr: allow-comment 重ねた欄の最初の要素は、文字なら文字の始まり、注意書きの枠なら枠の左端を本文にそろえる。
     first = page.locator("#process-loop-intervene-form > :not([hidden])").first
-    framed = await first.evaluate("element => element.classList.contains('notice')")
+    framed = await first.evaluate("element => element.classList.contains('ui-notice')")
     overlay = next(iter((await element_boxes(first)).values()))
     texts["介入の欄の最初の要素"] = {**overlay, "contentLeft": overlay["left"] if framed else overlay["contentLeft"]}
     assert_aligned(texts, context=f"process-loopの本文の左端（幅{width}）", check_width=False, edge="contentLeft")
@@ -586,6 +586,15 @@ async def test_vertical_scroll_does_not_move_controls(
         await page.locator("#detail .event").first.wait_for(state="visible")
     assert_unmoved(before, await element_boxes(targets), context=f"{path}を再読み込み")
     scroll = page.locator(pane).first
+    if path == "/agents":
+        # pyfltr: allow-comment エージェントの画面は文書全体がスクロールし、文書が常にスクロールバーを出す。
+        # pyfltr: allow-comment 内容の量で操作は動かず、伸びてスクロールしない本文の領域は幅を二重に取らない。
+        root = await page.evaluate(
+            "() => { const css = getComputedStyle(document.documentElement); return [css.overflowY, css.scrollbarGutter]; }"
+        )
+        assert root[0] == "scroll" and "stable" in root[1].split(), root
+        assert await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter") == "auto"
+        return
     assert "stable" in (await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter")).split()
     # pyfltr: allow-comment 画面のデータ量に依存せず、同じペインの内容が収まる場合とあふれる場合を作る。
     await scroll.evaluate("""el => {
@@ -612,7 +621,7 @@ async def test_session_edges_do_not_move(screen_harness: _ScreenHarness) -> None
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await page.locator("#detail .event").first.wait_for(state="visible")
-    buttons = page.locator("#session-reading .scroll-edges button")
+    buttons = page.locator("#session-reading .reading-options .ui-actions button")
     expect = playwright.async_api.expect
     await expect(buttons).to_have_count(2)
     for button in await buttons.all():

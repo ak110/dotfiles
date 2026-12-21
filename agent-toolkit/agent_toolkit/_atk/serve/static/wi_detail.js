@@ -166,7 +166,6 @@ function renderAttachmentReferences(content, entry) {
         image.src = href;
         image.alt = item.name;
         image.loading = 'lazy';
-        image.style.maxWidth = '100%';
         fragment.append(image);
       } else {
         const link = document.createElement('a');

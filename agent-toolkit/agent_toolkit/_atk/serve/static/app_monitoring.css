@@ -1,27 +1,67 @@
-/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
-@layer legacy {
-.monitor-overview {
-  margin-block: 0 var(--space-4);
-  padding-block: var(--space-3);
-  border-block-end: 1px solid var(--color-border);
+/* 利用枠の画面。区画・行・間隔は共有の部品（ui-panel・ui-stack・ui-split・ui-meta・ui-rail）が持ち、 pyfltr: allow-comment
+   ここには使用率の棒の形と、文字の大きさ・色だけを置く。 */
+@layer components {
+.metric-columns { --ui-grid-min: 27rem; }
+/* 従量課金の枠は、上の利用枠と従量課金の枠の多い方の数で列をそろえる。 pyfltr: allow-comment */
+.usage-workspace:has(#usage-content > .metric-section:not([hidden]) ~ .metric-section:not([hidden])) { --usage-columns: 2; }
+.usage-workspace:has(#usage-content > .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden])) {
+  --usage-columns: 3;
 }
-
-.monitor-overview p { margin-block: var(--space-1); }
-
-.monitor-toolbar,
-.monitor-list-heading,
-.agent-host-failure:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
+.usage-workspace:has(
+  #usage-content > .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden])
+) {
+  --usage-columns: 4;
 }
+.usage-payg > .metric-columns:has(> .metric-section:not([hidden]) ~ .metric-section:not([hidden])) { --payg-columns: 2; }
+.usage-payg > .metric-columns:has(> .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden])) {
+  --payg-columns: 3;
+}
+.usage-payg > .metric-columns { --ui-grid-columns: max(var(--usage-columns, 1), var(--payg-columns, 1)); }
+.metric-row h4 { font-size: var(--font-size-base); font-weight: var(--weight-label); }
+.metric-value {
+  color: var(--color-text);
+  font-size: var(--font-size-value);
+  font-weight: var(--weight-heading);
+  line-height: var(--line-height-compact);
+}
+.metric-value, .metric-details dd { font-variant-numeric: tabular-nums; }
+.metric-details dt { color: var(--color-secondary-text); font-weight: inherit; }
+/* 使用率の棒。経過の文（metric-marker-scale）を棒の上の行に置き、棒（metric-bar）に目盛り・経過の位置を重ねる。 pyfltr: allow-comment
+   5時間の枠は週の枠と見分けられるよう、棒を細く短くする。 */
+.metric-track[data-period="five-hour"] {
+  align-self: center;
+  inline-size: calc(100% - 2 * var(--space-5));
+}
+.metric-bar {
+  position: relative;
+  block-size: 0.5rem;
+  border-radius: var(--radius-small);
+  background: var(--color-normal-hover);
+}
+.metric-track[data-period="five-hour"] .metric-bar { block-size: var(--space-1); }
+.metric-bar progress {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  appearance: none;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  --metric-fill: var(--color-primary);
+}
+.metric-bar progress[data-warning] { --metric-fill: var(--color-warning); }
+.metric-bar progress::-webkit-progress-bar { background: transparent; }
+.metric-bar progress::-webkit-progress-value { background: var(--metric-fill); border-radius: var(--radius-small); }
+.metric-bar progress::-moz-progress-bar { background: var(--metric-fill); border-radius: var(--radius-small); }
+.metric-warning { color: var(--color-warning); }
 
-#screen-usage .monitor-list-heading:has(+ .update-status:not([hidden]) button[aria-disabled="true"]) #usage-refresh {
+.usage-screen .monitor-toolbar:has(+ .update-status:not([hidden]) button[aria-disabled="true"]) .usage-refresh {
   visibility: hidden;
 }
+/* 再取得の失敗を知らせる帯が再取得の操作を持つ間は、見出しの再取得を隠し、位置だけを残す。 pyfltr: allow-comment */
+.usage-refresh[data-concealed] { visibility: hidden; }
 
-#usage-loading { position: absolute; }
+.usage-loading { position: absolute; }
 
 .monitor-progress {
   inline-size: min(100%, 10rem);
@@ -32,176 +72,51 @@
 .metric-row h4,
 .metric-recovery p { overflow-wrap: anywhere; }
 
-.monitor-list-heading {
-  justify-content: space-between;
-  margin-block-end: var(--space-2);
-}
-
-#agents-app .agent-caption {
-  display: flex;
-  gap: var(--space-1);
-  align-items: baseline;
-  min-inline-size: 0;
-}
-
-#agents-app .agent-name { min-inline-size: 0; overflow-wrap: anywhere; }
-
-.agent-action-detail { min-inline-size: 0; }
-.agent-action-detail summary { cursor: pointer; }
-.agent-action-detail summary > span {
-  display: inline-block;
-  vertical-align: bottom;
-  max-inline-size: calc(100% - var(--space-4));
-}
-
-.agent-action-detail:not([open]) .agent-action-collapse,
-.agent-action-detail[open] .agent-action { display: none; }
-
-.agent-action-detail p {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  margin-block: var(--space-2);
-}
-
-#agents-app .agent-row[data-attention] { background: var(--color-warning-quiet); }
-
-.metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.metric-reading[data-tooltip] { inline-size: fit-content; }
-.metric-reading[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus)::after {
-  position: absolute;
-  z-index: var(--layer-tooltip);
-  inset-block-start: 100%;
-  inset-inline-start: 0;
-  inline-size: max-content;
-  max-inline-size: 16rem;
-  padding: var(--space-1) var(--space-2);
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
-  font-size: var(--font-size-secondary);
-  content: attr(data-tooltip);
-}
-.metric-row-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-2);
-}
-.metric-row-head > :is(h5, h6) { margin: 0; font-size: var(--font-size-base); font-weight: var(--weight-label); }
+.metric-row-head > :is(h5, h6) { font-size: var(--font-size-base); font-weight: var(--weight-label); }
 .metric-percent {
   color: var(--color-secondary-text);
   font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
 }
 .usage-host-notices { grid-column: 1 / -1; }
-.usage-host-notices > p { margin-block: 0 var(--space-2); }
-.usage-official-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-inline-end: auto; }
 .metric-quota-group > h4 {
-  margin-block: var(--space-3) var(--space-1);
   font-size: var(--font-size-heading);
   font-weight: var(--weight-heading);
 }
-.metric-quota-group > .metric-row { padding-block: var(--space-2); }
-.metric-quota-group:has(> h4) > .metric-row {
-  margin-inline-start: var(--space-2);
-  padding-inline-start: var(--space-3);
-  border-inline-start: 2px solid var(--color-border);
-}
-.metric-quota-group:has(> h4) + .metric-quota-group { margin-block-start: var(--space-4); }
-.metric-row .metric-track { margin-block-start: var(--space-2); }
-.metric-row .metric-track:has(.metric-marker) {
-  margin-block-start: var(--space-5);
-}
-.metric-row .metric-track[data-period="five-hour"] {
-  block-size: var(--space-1);
-  margin-inline: var(--space-5);
-}
-.metric-row .metric-tick {
-  inset-block: 100% auto;
-  block-size: var(--space-1);
-}
-.metric-row .metric-marker {
-  inset-inline-start: var(--metric-marker-position);
-  inset-block-end: calc(100% + var(--space-1));
-  padding-inline: 0;
-  color: var(--color-text);
-  white-space: nowrap;
-}
-.metric-needle {
-  position: absolute;
-  inset-block: calc(-1 * var(--space-1));
-  inset-inline-start: var(--metric-marker-position);
-  border-inline-start: 2px solid var(--color-text);
-}
-#usage-workspace .monitor-overview {
-  margin-block-end: var(--space-3);
-  padding-block: 0 var(--space-2);
-}
-#usage-workspace .monitor-list-heading { justify-content: flex-end; margin-block-end: 0; }
-#usage-workspace .monitor-toolbar { flex: 1 1 auto; }
-#usage-refresh { margin-inline-start: auto; }
-#usage-payg { margin-block-start: var(--space-5); }
-#usage-payg > .section-heading { margin-block-end: var(--space-3); }
-#usage-payg .payg-remote-status { margin-block: var(--space-2) 0; overflow-wrap: anywhere; }
-#usage-payg .payg-remote-status:empty { display: none; }
-#usage-payg .payg-host-row { padding-block: var(--space-2); }
-#usage-payg .payg-host-row .metric-row-head > h6 { overflow-wrap: anywhere; }
-#usage-payg .payg-host-rows:empty { display: none; }
-#usage-payg :is(#usage-payg-budget-status, #usage-payg-remote-host-status):empty { margin: 0; }
-@media (width <= 480px) {
-  .metric-row > .metric-details {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 0;
-  }
-  .metric-row > .metric-details > div + div > dt { margin-block-start: var(--space-1); }
-}
+.usage-payg .payg-remote-status { overflow-wrap: anywhere; }
+/* 文の無い状態の行と、文を持たない状態の並びは、積み重ねの間隔を取らないよう表示しない。 pyfltr: allow-comment */
+.usage-payg :is(.payg-remote-status, .usage-payg-budget-status, .usage-payg-remote-host-status):empty,
+.usage-payg .payg-host-rows:empty,
+.usage-payg .payg-remote-statuses:not(:has(> :not(:empty))) { display: none; }
+.usage-payg .payg-host-row .metric-row-head > h6 { overflow-wrap: anywhere; }
 
 .metric-row .metric-warning { font-weight: var(--weight-label); }
-.metric-recovery {
-  display: grid;
-  gap: var(--space-2);
-  border-block-start: 1px solid var(--color-border);
-  padding-block-start: var(--space-3);
-}
-.metric-recovery :is(h4, p, dl) { margin-block: 0; }
-.metric-recovery h4:not(:first-child) { margin-block-start: var(--space-2); }
-.metric-evidence summary,
-.agent-action-detail summary { min-block-size: var(--space-4); }
 
-.monitor-permission-caption { overflow-wrap: anywhere; }
-.monitor-permission-suggestion p { margin-block: 0 var(--space-1); }
-
-.process-loop-directive-group + .process-loop-directive-group {
-  margin-block-start: var(--space-5);
+/* 棒の目盛り・経過の位置・経過の文は、期間の中の割合で置くためSVGの座標（%）で描く。 pyfltr: allow-comment
+   経過の文は位置に応じて行頭・中央・行末のどれに揃えるかを描く側で選び、棒の幅からはみ出さない。 */
+:is(.metric-ticks, .metric-needle-scale, .metric-marker-scale) {
+  display: block;
+  inline-size: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
-.process-loop-directive-list {
-  list-style: none;
-  padding: 0;
-  margin: var(--space-2) 0 0;
-  display: grid;
-  gap: var(--space-3);
+:is(.metric-ticks, .metric-needle-scale) {
+  position: absolute;
+  inset-inline: 0;
 }
-.process-loop-directive-item {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-medium);
-  padding: var(--space-3);
-  background: var(--color-surface);
+.metric-ticks {
+  inset-block-start: 100%;
+  block-size: var(--space-1);
 }
-.process-loop-directive-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block-end: var(--space-2);
+.metric-tick { stroke: var(--color-control-border); stroke-width: 1px; }
+.metric-needle-scale {
+  inset-block-start: calc(-1 * var(--space-1));
+  block-size: calc(100% + 2 * var(--space-1));
 }
-.process-loop-directive-release {
-  margin-inline-start: auto;
+.metric-needle { stroke: var(--color-text); stroke-width: 2px; }
+.metric-marker-scale {
+  block-size: 1lh;
+  font-size: var(--font-size-small);
 }
-.process-loop-directive-text {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
+.metric-marker { fill: var(--color-text); }
 }

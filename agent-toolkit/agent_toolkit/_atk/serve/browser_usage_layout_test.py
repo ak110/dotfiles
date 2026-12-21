@@ -25,10 +25,12 @@ def _real_usage_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     isolation.allow_usage_refresh(monkeypatch)
 
 
+# pyfltr: allow-comment 行の字下げは行の内側（見出しの下の線と余白）で示すため、行の左端は行の見出しの文字の始まりで測る。
 _GROUP_BOXES = """groups => groups.map(group =>
     [...group.querySelectorAll(':scope > h4, :scope > article.metric-row')].map(node => {
         const box = node.getBoundingClientRect();
-        return {tag: node.tagName, left: box.left, top: box.top, bottom: box.bottom};
+        const start = (node.querySelector(':scope > .metric-row-head') ?? node).getBoundingClientRect().left;
+        return {tag: node.tagName, left: start, top: box.top, bottom: box.bottom};
     })
 )"""
 

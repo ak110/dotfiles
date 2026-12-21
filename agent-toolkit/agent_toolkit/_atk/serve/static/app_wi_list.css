@@ -1,336 +1,149 @@
-/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
-@layer legacy {
-/* カスタムプロパティー・ボタン・ナビゲーションの共通定義はapp.cssが持つ。
-   本ファイルはWI画面固有の要素の配置と見た目だけを定義する。 */
-
-#screen-wi,
-#screen-wi * {
+/* WI画面の一覧。間隔は部品（app_ui.css）が持ち、ここは列の組み方・色・表示の切替だけを書く。 pyfltr: allow-comment */
+@layer screens {
+.wi-screen,
+.wi-screen * {
   box-sizing: border-box;
 }
-#screen-wi {
-  scroll-behavior: smooth;
-}
-#screen-wi {
-  margin: 0;
-  background: var(--color-background);
-}
-#screen-wi :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
-  width: 100%;
-}
-#screen-wi [hidden] {
-  display: none !important;
-}
-#screen-wi .entry-pane {
-  --wi-row-gutter: var(--space-3);
-  --wi-row-rail: 2px;
-  --wi-terminal-row-background: color-mix(in srgb, var(--color-surface) 84%, var(--color-secondary-text));
-  position: relative;
-}
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-#screen-wi .wi-screen-scroll {
-  --operation-notice-clearance: 0px;
+.wi-screen { scroll-behavior: smooth; background: var(--color-background); }
+.wi-screen :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { inline-size: 100%; }
+.wi-screen [hidden] { display: none !important; }
+/* 右下の操作通知（ui-toast）を末尾に置くため、縦のflexにする。 pyfltr: allow-comment */
+.wi-screen-scroll {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-block-size: 0;
   overflow: auto;
-  padding-block-end: var(--operation-notice-clearance);
   scroll-padding-block-start: calc(var(--control-height) + var(--space-3));
-  scroll-padding-block-end: var(--operation-notice-scroll-padding, 0px);
 }
-#screen-wi :is(.detail-title-row, .dialog-footer) { align-items: center; }
-#screen-wi .wi-page-toolbar { grid-column: 1 / -1; margin: 0; }
-#screen-wi .connection-status,
-#screen-wi .secondary-text,
-#screen-wi .field-hint {
+.wi-screen-scroll > main { flex: none; }
+.wi-screen :is(.connection-status, .secondary-text, .field-hint) {
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
 }
-#screen-wi .list-warning {
-  white-space: pre-wrap;
-}
-#screen-wi .list-warning {
-  margin-block-start: var(--space-3);
-}
-#screen-wi .app-layout {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  max-inline-size: var(--task-workspace-width);
-}
-#screen-wi :is(#refresh-button, #create-button, .pagination button) {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  gap: var(--space-2);
-}
-#screen-wi .wi-query-bar {
+.wi-screen .list-warning { white-space: pre-wrap; }
+.wi-query-row > .ui-segmented { flex: none; }
+.wi-query-row > .ui-search { flex: 1 1 13rem; }
+.wi-clear-filters { align-self: flex-end; white-space: nowrap; }
+.wi-screen .filter-field:has(select[hidden]) { display: none; }
+.wi-screen .entry-pane {
+  --wi-terminal-row-background: color-mix(in srgb, var(--color-surface) 84%, var(--color-secondary-text));
   position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
 }
-#screen-wi .wi-query-input {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  min-inline-size: 0;
-}
-#screen-wi .wi-query-input > :not([hidden]) { flex: 1 1 13rem; min-inline-size: 0; }
-#screen-wi .wi-query-search { position: relative; }
-#screen-wi .wi-query-search .app-icon {
-  position: absolute;
-  inset-block-start: calc((var(--control-height) - 1.125rem) / 2);
-  inset-inline-start: var(--space-row);
-  pointer-events: none;
-  color: var(--color-secondary-text);
-}
-#screen-wi .wi-query-search input { padding-inline-start: var(--space-6); }
-#screen-wi #wi-filter-options { grid-column: 1 / -1; }
-#screen-wi #clear-filters-button { grid-column: 1 / -1; justify-self: end; white-space: nowrap; }
-#screen-wi .card {
-  min-inline-size: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-medium);
-  background: var(--color-surface);
-}
-#screen-wi .filters { padding: var(--space-3); }
-#screen-wi .dialog-form-fields,
-#screen-wi .edit-panel,
-#screen-wi .answer-panel,
-#screen-wi .user-comment-panel,
-#screen-wi .decision-panel {
-  display: grid;
-  gap: var(--space-2);
-}
-#screen-wi .dialog-form-fields { gap: var(--space-3); }
-#screen-wi .dialog-field:not([hidden]) {
-  display: grid;
-  gap: var(--space-1);
-}
-#screen-wi .wi-display-mode {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin: 0;
-  padding: var(--space-1);
-  border: 1px solid var(--color-border);
-  border-radius: calc(var(--radius-small) + var(--space-1));
-  background: var(--color-background);
-}
-#screen-wi .wi-display-mode label {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-block-size: var(--control-height);
-  padding-inline: var(--space-row);
-  border-block-end: 2px solid transparent;
-  border-radius: var(--radius-small);
-  cursor: pointer;
-}
-#screen-wi .wi-display-mode label:hover { background: var(--color-normal-hover); }
-#screen-wi .wi-display-mode label:has(:checked) {
-  background: var(--color-primary-quiet);
-  color: var(--color-primary);
-  border-block-end-color: var(--color-primary);
-  font-weight: var(--weight-label);
-}
-#screen-wi .wi-display-mode input { position: absolute; opacity: 0; }
-#screen-wi #wi-effective-conditions {
-  overflow-wrap: anywhere;
-}
-#screen-wi .filter-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-3);
-}
-#screen-wi .filter-field {
-  display: grid;
-  min-inline-size: 0;
-  gap: var(--space-1);
-}
-#screen-wi .filter-field:has(select[hidden]) { display: none; }
-#screen-wi .entry-columns {
+.wi-screen .entry-columns {
   position: sticky;
-  inset-block-start: 0;
   z-index: var(--layer-raised);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  padding-inline-start: calc(var(--wi-row-gutter) + var(--wi-row-rail));
-  border-block-end: 1px solid var(--color-border);
+  inset-block-start: 0;
   border-start-start-radius: var(--radius-medium);
   border-start-end-radius: var(--radius-medium);
   background: var(--color-surface);
 }
-#screen-wi .list-context {
-  display: flex;
-  align-items: center;
-  flex: 1 1 10rem;
-  gap: var(--space-2);
-  min-inline-size: 0;
-}
-#screen-wi #loading-indicator {
-  flex: 0 0 auto;
+.wi-screen .list-context { flex: 1 1 10rem; flex-wrap: nowrap; min-inline-size: 0; }
+.wi-screen #wi-effective-conditions { overflow-wrap: anywhere; }
+.wi-screen .loading-indicator {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   min-block-size: 1lh;
 }
 /* pyfltr: allow-comment 件数が折り返す幅でもコピー操作を動かさないよう、読み込み表示の幅と取得中の旧件数の高さを保つ。 */
-#screen-wi #loading-indicator[hidden] {
+.wi-screen .loading-indicator[hidden] {
   display: inline-flex !important;
   visibility: hidden;
 }
-#screen-wi .list-context:has(#loading-indicator:not([hidden])) #wi-state-counts[hidden] {
+.wi-screen .list-context:has(.loading-indicator:not([hidden])) .wi-state-counts[hidden] {
   display: block !important;
   visibility: hidden;
 }
-#screen-wi .wi-table-scroll { overflow-x: auto; }
-#screen-wi .wi-entry-table {
+.wi-screen .wi-table-scroll { overflow-x: auto; }
+.wi-screen .wi-entry-table {
   display: grid;
   grid-template-columns: max-content max-content max-content max-content minmax(8rem, 1fr) auto;
 }
-#screen-wi :is(.wi-entry-head, .entry-list, .entry-row) {
+.wi-screen :is(.wi-entry-head, .entry-list, .entry-row) {
   display: grid;
-  grid-template-columns: subgrid;
   grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
 }
-#screen-wi .entry-list { margin: 0; padding: 0; list-style: none; }
-#screen-wi .wi-entry-head {
-  padding-block: var(--space-2);
+.wi-screen .wi-entry-head {
   color: var(--color-secondary-text);
   border-block-end: 1px solid var(--color-border);
 }
-#screen-wi :is(.wi-entry-head, .entry-row) > :first-child {
-  padding-inline-start: calc(var(--wi-row-gutter) + var(--wi-row-rail));
+.wi-screen .entry-row { position: relative; }
+.wi-screen .entry-row:has(.entry-select[data-unanswered-uwi="true"]) {
+  box-shadow: inset var(--ui-table-rail) 0 var(--color-warning);
 }
-#screen-wi .entry-row {
-  position: relative;
-  padding-block: var(--space-2);
-}
-#screen-wi .entry-row:has(.entry-select[data-unanswered-uwi="true"]) {
-  box-shadow: inset var(--wi-row-rail) 0 var(--color-warning);
-}
-#screen-wi .entry-select { color: var(--color-text); font-size: var(--font-size-body); text-decoration: none; }
-#screen-wi .entry-row[data-terminal="true"] { background: var(--wi-terminal-row-background); }
-#screen-wi .entry-row[data-terminal="true"],
-#screen-wi .entry-row[data-terminal="true"] .entry-select { color: var(--color-secondary-text); }
-#screen-wi .entry-row[data-terminal="true"] .state-badge {
+.wi-screen .entry-select { color: var(--color-text); font-size: var(--font-size-body); text-decoration: none; }
+.wi-screen .entry-row[data-terminal="true"] { background: var(--wi-terminal-row-background); }
+.wi-screen .entry-row[data-terminal="true"],
+.wi-screen .entry-row[data-terminal="true"] .entry-select { color: var(--color-secondary-text); }
+.wi-screen .entry-row[data-terminal="true"] .state-badge {
   color: var(--color-secondary-text);
   background: var(--color-background);
 }
-#screen-wi .entry-select::after { content: ""; position: absolute; inset: 0; }
-#screen-wi :is(.summary-cell a, .entry-copy) { position: relative; }
-#screen-wi .entry-row:hover { background: var(--color-normal-hover); }
-#screen-wi .entry-row:has([aria-current="true"]) { background: var(--color-primary-quiet); }
-#screen-wi :is(.wi-entry-head, .entry-row) > span:not(.row-copy-cell) { padding-inline-end: var(--space-2); }
-#screen-wi .summary-cell { min-inline-size: 0; }
-#screen-wi .status-cell { display: flex; align-items: center; gap: var(--space-1); }
-#screen-wi :is(.filename-cell, .status-cell) {
+.wi-screen .entry-select::after { content: ""; position: absolute; inset: 0; }
+.wi-screen :is(.summary-cell a, .entry-copy) { position: relative; }
+.wi-screen .entry-row:hover { background: var(--color-normal-hover); }
+.wi-screen .entry-row:has([aria-current="true"]) { background: var(--color-primary-quiet); }
+.wi-screen .summary-cell { min-inline-size: 0; }
+.wi-screen .status-cell { flex-wrap: nowrap; }
+.wi-screen :is(.filename-cell, .status-cell) {
   font-size: var(--font-size-small);
   white-space: nowrap;
 }
-#screen-wi .target-repo-cell { white-space: nowrap; }
-#screen-wi .wi-display-mode label:has(:focus-visible) {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
-#screen-wi .entry-copy {
-  display: inline-flex;
-  inline-size: var(--control-height);
-  justify-content: center;
-  align-items: center;
-  padding: 0;
-}
-#screen-wi .entry-row:hover .state-badge {
+.wi-screen .target-repo-cell { white-space: nowrap; }
+.wi-screen .entry-row:hover .state-badge {
   outline: 1px solid currentColor;
   outline-offset: -1px;
 }
+.wi-screen .entry-copy [data-copy-done],
+.wi-screen .entry-copy[data-copied="true"] [data-copy-ready] { display: none; }
+.wi-screen .entry-copy[data-copied="true"] [data-copy-done] { display: block; }
 
 @media (width <= 48rem) {
-  #screen-wi .app-layout { padding-block: var(--space-3); }
-  #screen-wi .wi-query-bar { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-  #screen-wi .wi-display-mode { grid-column: 1 / -1; }
-  #screen-wi .wi-display-mode { flex: 1 1 100%; }
-  #screen-wi .wi-display-mode label { flex: 1 1 auto; padding-inline: var(--space-2); }
+  .wi-query-row > .ui-segmented { flex: 1 1 100%; }
 }
 @media (width <= 38rem) {
   /* pyfltr: allow-comment 狭幅では行を段に組み、横スクロールせずに全ての列を読めるようにする。 */
-  #screen-wi .entry-pane { --wi-row-gutter: var(--space-2); }
-  #screen-wi .entry-columns { flex-wrap: wrap; }
-  #screen-wi .wi-table-scroll { overflow-x: visible; }
-  #screen-wi :is(.wi-entry-table, .entry-list) { display: block; }
-  #screen-wi .wi-entry-head {
+  .wi-screen .entry-columns { flex-wrap: wrap; }
+  .wi-screen .wi-table-scroll { overflow-x: visible; }
+  .wi-screen :is(.wi-entry-table, .entry-list) { display: block; }
+  .wi-screen .wi-entry-head {
     position: absolute;
     clip-path: inset(50%);
     inline-size: 1px;
     block-size: 1px;
     overflow: hidden;
   }
-  #screen-wi .entry-row {
+  .wi-screen .entry-row {
     /* pyfltr: allow-comment 状態のバッジは残りの幅で折り返し、リポジトリは語の途中で折らない幅を保つ。バッジの列を内容の幅で固定すると、字幅の広いフォントで行が横にはみ出す。 */
     grid-template-columns: minmax(0, max-content) max-content minmax(min-content, 1fr) auto;
     grid-template-areas:
       "file file file copy"
       "status kind repo repo"
       "summary summary summary summary";
-    row-gap: var(--space-1);
-    padding-inline-start: calc(var(--wi-row-gutter) + var(--wi-row-rail));
   }
-  #screen-wi .entry-row > * { padding-inline-start: 0; }
-  #screen-wi .entry-row > .filename-cell { grid-area: file; white-space: normal; overflow-wrap: anywhere; }
-  #screen-wi .entry-row > .status-cell { grid-area: status; flex-wrap: wrap; white-space: normal; }
-  #screen-wi .entry-row > .entry-kind { grid-area: kind; }
-  #screen-wi .entry-row > .target-repo-cell { grid-area: repo; min-inline-size: 0; white-space: normal; overflow-wrap: break-word; }
-  #screen-wi .entry-row > .summary-cell { grid-area: summary; overflow-wrap: anywhere; white-space: normal; }
-  #screen-wi .entry-row > .row-copy-cell { grid-area: copy; }
-  #screen-wi .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
-  #screen-wi :is(.pagination button, #refresh-button) > span {
+  .wi-screen .entry-row > .filename-cell { grid-area: file; white-space: normal; overflow-wrap: anywhere; }
+  .wi-screen .entry-row > .status-cell { grid-area: status; flex-wrap: wrap; white-space: normal; }
+  .wi-screen .entry-row > .entry-kind { grid-area: kind; }
+  .wi-screen .entry-row > .target-repo-cell { grid-area: repo; min-inline-size: 0; white-space: normal; overflow-wrap: break-word; }
+  .wi-screen .entry-row > .summary-cell { grid-area: summary; overflow-wrap: anywhere; white-space: normal; }
+  .wi-screen .entry-row > .row-copy-cell { grid-area: copy; }
+  .wi-screen .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
+  .wi-screen :is(.pagination button, .wi-refresh) > span {
     position: absolute;
     clip-path: inset(50%);
   }
 }
-#screen-wi .entry-copy [data-copy-done],
-#screen-wi .entry-copy[data-copied="true"] [data-copy-ready] { display: none; }
-#screen-wi .entry-copy[data-copied="true"] [data-copy-done] { display: block; }
-#screen-wi .pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  flex-wrap: wrap;
-}
-#screen-wi .entry-pane:has(#empty-state:not([hidden]), #entry-list[aria-busy="true"]:empty) .pagination {
+.wi-screen .entry-pane:has(.wi-empty-state:not([hidden]), .entry-list[aria-busy="true"]:empty) .pagination {
   display: none;
 }
-#screen-wi .pagination-status {
-  min-width: 8rem;
+.wi-screen .pagination-status {
+  min-inline-size: 8rem;
   color: var(--color-secondary-text);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-#screen-wi #wi-state-counts { font-variant-numeric: tabular-nums; }
-#screen-wi .loading-state::before,
-#screen-plans .loading-state::before {
-  display: inline-block;
-  width: 0.9rem;
-  height: 0.9rem;
-  margin-right: var(--space-2);
-  border: 2px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  content: "";
-}
+.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; }
 }

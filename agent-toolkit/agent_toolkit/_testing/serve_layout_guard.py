@@ -1,20 +1,21 @@
 """`atk serve`の画面で、間隔・配置を部品の外に書いた箇所を見つける。 pyfltr: allow-comment
 
-部品（`app_ui.css`の層`primitives`・`components`）が間隔と整列を持ち、画面の側では値を書かない規約を機械的に保つ。
-部品へ移していない画面の既存の指定は許可リスト（`ALLOWLIST`）に列挙し、画面を移すたびに減らす。
-画面を移した後は`uv run --frozen python -m agent_toolkit._testing.serve_layout_guard --shrink`で解消済みの行を消す。
-新しい違反は許可リストへ足さず、部品を使うか部品を広げて解消する。
+共有の部品のファイル（`SHARED_PART_FILES`）の部品が間隔と整列を持ち、画面の側では値を書かない規約を機械的に保つ。
+間隔を書ける場所は層とファイルの両方で限る。
+層だけで判定すると、画面のファイルの層`components`に書いた画面固有の間隔を数えない抜け道になる（工程3の後の実行レビュー01725d27の指摘）。
+例外を許す一覧は持たず、違反は部品を使うか部品を広げて解消する。
+`uv run --frozen python -m agent_toolkit._testing.serve_layout_guard`で違反を1行ずつ表示する。
 """
 
-import argparse
 import collections
 import pathlib
 import re
 import sys
 
 STATIC = pathlib.Path(__file__).parents[1] / "_atk" / "serve" / "static"
-ALLOWLIST = pathlib.Path(__file__).parents[1] / "_atk" / "serve" / "assets_layout_guard_allowlist.txt"
-SPACING_LAYERS = frozenset({"reset", "tokens", "primitives", "components"})
+SPACING_LAYERS = frozenset({"reset", "tokens", "base", "primitives", "components"})
+# 間隔を書ける共有の部品のファイル。画面のファイルは層によらず間隔を書かず、部品を選んで並べる。 pyfltr: allow-comment
+SHARED_PART_FILES = frozenset({"app.css", "app_ui.css", "app_markdown.css", "app_events.css"})
 _COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _SPACING = re.compile(r"(?:margin|padding|gap|row-gap|column-gap)(?:-[a-z-]+)?")
 _PLACEMENT = re.compile(
@@ -79,7 +80,7 @@ def _css_violations(name: str, text: str) -> list[tuple[str, ...]]:
         for prop in _DECLARATION.findall(part):
             if prop.startswith("--"):
                 continue
-            if _SPACING.fullmatch(prop) and layer not in SPACING_LAYERS:
+            if _SPACING.fullmatch(prop) and (layer not in SPACING_LAYERS or name not in SHARED_PART_FILES):
                 found.append(("spacing", name, layer, place, prop))
             if _PLACEMENT.fullmatch(prop) and _ID.search(selector):
                 found.append(("id-placement", name, layer, place, prop))
@@ -133,29 +134,28 @@ def violations(static: pathlib.Path | None = None) -> collections.Counter[str]:
     return found
 
 
-def read_allowlist(path: pathlib.Path = ALLOWLIST) -> collections.Counter[str]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return collections.Counter(line for line in lines if line and not line.startswith("#"))
+def declared_layers(static: pathlib.Path | None = None) -> tuple[str, ...]:
+    """`app.css`の先頭で宣言した層の順序を返す。 pyfltr: allow-comment"""
+    text = _COMMENT.sub("", ((static or STATIC) / "app.css").read_text(encoding="utf-8"))
+    match = re.search(r"@layer\s+([\w\s,-]+);", text)
+    return tuple(name.strip() for name in match.group(1).split(",")) if match else ()
 
 
-def shrink_allowlist(path: pathlib.Path = ALLOWLIST) -> None:
-    """許可リストから、今は存在しない行だけを消す。新しい違反は足さない。 pyfltr: allow-comment"""
-    lines = path.read_text(encoding="utf-8").splitlines()
-    header = "".join(line + "\n" for line in lines if line.startswith("#"))
-    rows = sorted((violations() & read_allowlist(path)).elements())
-    path.write_text(header + "".join(row + "\n" for row in rows), encoding="utf-8")
+def used_layers(static: pathlib.Path | None = None) -> dict[str, set[str]]:
+    """静的資産のCSSとJSが規則を入れる層ごとに、使うファイルの名前を返す。 pyfltr: allow-comment"""
+    found: dict[str, set[str]] = collections.defaultdict(set)
+    for path in sorted((static or STATIC).iterdir()):
+        if path.suffix in {".css", ".js"}:
+            for layer in re.findall(r"@layer\s+([\w-]+)\s*\{", _COMMENT.sub("", path.read_text(encoding="utf-8"))):
+                found[layer].add(path.name)
+    return dict(found)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--shrink", action="store_true", help="許可リストから解消済みの行を消す")
-    if parser.parse_args().shrink:
-        shrink_allowlist()
-        return 0
-    extra = violations() - read_allowlist()
-    for row in sorted(extra.elements()):
+    found = violations()
+    for row in sorted(found.elements()):
         print(row)
-    return 1 if extra else 0
+    return 1 if found else 0
 
 
 if __name__ == "__main__":

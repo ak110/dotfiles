@@ -7,7 +7,7 @@ import {
   SERVE_HOST, WI_ROOT, beginOperation, connectEvents, diagnostic, notifyDelayMs, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
 } from "./common.js";
 import {
-  api, closeDialog, closeOperationNotice, deliverOperationMessage, observeOperationNoticeClearance, runPending, setGlobalError
+  api, closeDialog, closeOperationNotice, deliverOperationMessage, keepOperationNoticeSpace, runPending, setGlobalError
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -180,8 +180,8 @@ function bindEvents() {
   });
   globalThis.addEventListener?.('popstate', () => { void restoreEntryFromUrl(); });
   document.addEventListener('atk-notification-target-will-open', closeIdleDetailForNotification);
+  keepOperationNoticeSpace();
   byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
-  observeOperationNoticeClearance();
   byId('previous-page-button').addEventListener('click', () => { void movePage(-1); });
   byId("detail-copy").addEventListener("click", async () => {
     const filename = byId("detail-filename").textContent;

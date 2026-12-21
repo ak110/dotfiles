@@ -451,7 +451,7 @@ def test_process_loop_status_stops_at_the_limit_whatever_the_limit_policy_reserv
     _retired_values(row=retired, saved=retired)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     shown = process_loop_status.claude_guard_state(2_000_000_010)
-    assert isinstance(shown, str) and "週次枠の保護（理由 上限到達）" in shown
+    assert isinstance(shown, str) and "週の利用枠の保護（理由 上限到達）" in shown
     assert process_loop_status.claude_quota_pressed(2_000_000_010)
 
 
