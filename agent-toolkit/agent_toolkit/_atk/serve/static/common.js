@@ -802,10 +802,23 @@ export function orderedHosts(remote, local = "") {
   return [...new Set([local, ...hosts])];
 }
 
+// 処理中の操作。disabledにするとフォーカスが外れるため、aria-disabledで受け付けを止める。 pyfltr: allow-comment
+// 操作群の部品（ui-actions・ui-split）の中では、ボタンの外寸を保ったまま処理中の印を出す。 pyfltr: allow-comment
+export function setBusy(button, busy) {
+  if (busy) {
+    button.setAttribute("aria-busy", "true");
+    button.setAttribute("aria-disabled", "true");
+  } else {
+    button.removeAttribute("aria-busy");
+    button.removeAttribute("aria-disabled");
+  }
+}
+
 export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   const activeScroller = () => options.scrollTarget?.() ?? scroller;
   const group = document.createElement("span");
-  group.className = "scroll-edges";
+  // 操作群の部品の中では入れ子の操作群として足し、呼び出し元の群と同じ間隔で並べる。 pyfltr: allow-comment
+  group.className = toolbar.classList.contains("ui-actions") ? "ui-actions" : "scroll-edges";
   const move = (label, bottom) => {
     const button = document.createElement("button");
     button.type = "button";

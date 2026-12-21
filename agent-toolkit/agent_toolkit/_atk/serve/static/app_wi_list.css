@@ -1,4 +1,5 @@
-
+/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
+@layer legacy {
 /* カスタムプロパティー・ボタン・ナビゲーションの共通定義はapp.cssが持つ。
    本ファイルはWI画面固有の要素の配置と見た目だけを定義する。 */
 
@@ -51,15 +52,8 @@
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
 }
-#screen-wi .list-warning,
-#screen-wi .dialog-message {
+#screen-wi .list-warning {
   white-space: pre-wrap;
-}
-/* ダイアログ本文はスクロールするため、結果表示領域を上端へ留め、スクロール位置によらず可視にする。 */
-#screen-wi .dialog-message {
-  position: sticky;
-  top: 0;
-  z-index: var(--layer-raised);
 }
 #screen-wi .list-warning {
   margin-block-start: var(--space-3);
@@ -338,4 +332,5 @@
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
   content: "";
+}
 }

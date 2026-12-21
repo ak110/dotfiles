@@ -1,0 +1,156 @@
+/* 画面の部品。間隔・整列・状態の表示は部品が持ち、画面の側は部品を選んで並べる順序だけを書く。 pyfltr: allow-comment */
+@layer reset {
+  /* 部品のdisplay指定がhidden属性を打ち消さないようにする。 pyfltr: allow-comment */
+  :where(.ui-stack, .ui-cluster, .ui-actions, .ui-split, .ui-notice, .ui-dialog)[hidden] { display: none !important; }
+}
+
+@layer primitives {
+  /* 縦の積み重ね。子の間隔だけを持ち、子の側では外側の余白を書かない。 pyfltr: allow-comment */
+  .ui-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .ui-stack > * { margin-block: 0; }
+  .ui-stack[data-density="compact"] { gap: var(--space-2); }
+  /* 情報の横並び（ラベル・状態の印など）。幅が足りなければ折り返す。 pyfltr: allow-comment */
+  .ui-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  /* 操作群。入れ子の操作群は外側の群へ畳み、群の中の全ての操作を同じ間隔で並べる。 pyfltr: allow-comment */
+  .ui-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .ui-actions > * { flex: none; margin: 0; }
+  .ui-actions > .ui-actions { display: contents; }
+  .ui-actions[data-align="end"] { justify-content: flex-end; }
+  /* 読む内容と操作の組。最初の子が残りの幅を使い、最後の子を行末へ寄せる。 pyfltr: allow-comment */
+  .ui-split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .ui-split > * { margin: 0; }
+  .ui-split > :first-child { flex: 1 1 auto; min-inline-size: 0; }
+  .ui-split > :last-child:not(:first-child) { flex: none; margin-inline-start: auto; }
+}
+
+@layer components {
+  /* 処理中の操作。disabledにせずaria-disabledで受け付けを止め、フォーカスを保つ。 pyfltr: allow-comment
+     文言の色を透明にして同じ位置に回転の印を重ね、ボタンの外寸を変えない。 */
+  :where(.ui-actions, .ui-split) button[aria-busy="true"] {
+    position: relative;
+    color: transparent;
+    opacity: 1;
+    cursor: progress;
+  }
+  :where(.ui-actions, .ui-split) button[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    inline-size: 1em;
+    block-size: 1em;
+    margin: auto;
+    border: 2px solid var(--color-control-border);
+    border-block-start-color: var(--color-primary);
+    border-radius: 50%;
+    animation: ui-spin 0.8s linear infinite;
+  }
+  @keyframes ui-spin { to { rotate: 1turn; } }
+
+  /* 通知。文は枠の幅いっぱいに折り返し、閉じる操作は右上へ回り込ませる。 pyfltr: allow-comment */
+  .ui-notice {
+    display: flow-root;
+    padding: var(--space-row) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    color: var(--color-text);
+    background: var(--color-surface);
+    overflow-wrap: anywhere;
+  }
+  .ui-notice[data-tone="error"] { color: var(--color-danger); background: var(--color-danger-quiet); }
+  .ui-notice[data-tone="warning"] { color: var(--color-warning); background: var(--color-warning-quiet); }
+  .ui-notice[data-tone="success"] { color: var(--color-success); background: var(--color-success-quiet); }
+  .ui-notice-text { white-space: pre-wrap; }
+  .ui-notice-dismiss {
+    display: inline-grid;
+    float: inline-end;
+    place-items: center;
+    inline-size: var(--control-height);
+    block-size: var(--control-height);
+    margin: 0 0 var(--space-1) var(--space-2);
+    padding: 0;
+    border-color: transparent;
+    color: inherit;
+    background: transparent;
+  }
+  /* スクロールする領域の上端に留める通知。領域より高い時だけ通知の中をスクロールする。 pyfltr: allow-comment */
+  .ui-notice[data-pinned] {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: var(--layer-raised);
+    max-block-size: 100%;
+    overflow-y: auto;
+  }
+  @media (height <= 30rem) {
+    .ui-notice[data-pinned] {
+      position: static;
+      max-block-size: none;
+    }
+  }
+
+  /* ダイアログ。見出し・本文・操作の3段で、本文だけをスクロールする。 pyfltr: allow-comment */
+  dialog.ui-dialog {
+    inline-size: min(42rem, 100% - 2 * var(--space-3));
+    max-block-size: calc(100svh - 2 * var(--space-3));
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-medium);
+    box-shadow: var(--shadow-overlay);
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+  dialog.ui-dialog[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  dialog.ui-dialog::backdrop { background: var(--color-backdrop); }
+  .ui-dialog-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-block-end: 1px solid var(--color-border);
+  }
+  .ui-dialog-header > :first-child { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
+  .ui-dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-block-size: 0;
+    padding: var(--space-4);
+    overflow-y: auto;
+  }
+  .ui-dialog-body > * { margin-block: 0; }
+  .ui-dialog-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-block-start: 1px solid var(--color-border);
+    background: var(--color-background);
+  }
+  @media (width <= 48rem) {
+    :is(.ui-dialog-header, .ui-dialog-body, .ui-dialog-footer) { padding-inline: var(--space-3); }
+  }
+}
