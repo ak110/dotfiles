@@ -98,7 +98,7 @@ def run_due() -> int:
             return 0
     due = [work for work in enabled if run_skill_batch.weekly_auto_start_due(work, now=now)]
     if not due:
-        outcome.report_success("起動する週次の作業は無い（最新の週枠は完了済みか、このホストで無効）")
+        outcome.report_success("起動する週次の作業は無い（最新の回は完了済みか、このホストで無効）")
         return 0
     code = 0
     for work in due:

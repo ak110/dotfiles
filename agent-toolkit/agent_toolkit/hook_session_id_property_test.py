@@ -78,4 +78,4 @@ def test_invalid_session_id_is_sanitized_with_warning_at_hook_boundary(
     captured = _run_hook_with_session_id(monkeypatch, bad_session_id)
     assert captured["payload"]["session_id"] == ""
     assert json.loads(captured["payload_text"])["session_id"] == ""
-    assert "会話IDが不正" in captured["input_warning"]
+    assert "セッションIDが不正" in captured["input_warning"]

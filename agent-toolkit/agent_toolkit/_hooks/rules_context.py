@@ -266,14 +266,14 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
     if resolved is None:
         arguments = ["run-script", "session-review-evidence", "--", *source, "--user-events"]
         return (
-            f"会話が圧縮された。起動部分へ`{shlex.join(arguments)}`を続けて実行し、"
+            f"セッションが圧縮された。起動部分へ`{shlex.join(arguments)}`を続けて実行し、"
             f"{purpose}作業契約と取得したユーザー発話の原文を読んでください。{exact}{scope}"
         )
     command = shlex.join(
         ["run-script", "session-review-prepare", "--", "--transcript", resolved, "--conversation-only", "--conversation-digest"]
     )
     return (
-        f"会話が圧縮された。起動部分へ`{command}`を続けて実行し、"
+        f"セッションが圧縮された。起動部分へ`{command}`を続けて実行し、"
         f"{purpose}作業契約と、出力のconversation_pathが示す要約ファイルを読んでください。"
         "ユーザー発話の返答の印を先に見て、残っている応答とその原文を確かめてください。"
         f"上限超過時はコマンドが示す上限で再実行してください。{exact}{scope}"

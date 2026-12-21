@@ -425,8 +425,8 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
                 research_sources.commit_positions(completed)
             session_review.launch_result()
             outcome.report_success(
-                f"{definition.title}の最新の週枠（{completed}）は"
-                "結果のUWIが保存済みのため実行しなかった。次の週枠が始まってから実行してください"
+                f"{definition.title}の最新の回（{completed}）は"
+                "結果のUWIが保存済みのため実行しなかった。次の回が始まってから実行してください"
             )
             return 0
         work_dir = (

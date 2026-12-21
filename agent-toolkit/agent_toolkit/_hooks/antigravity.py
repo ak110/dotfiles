@@ -357,7 +357,7 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
         session_state.sweep_stale_states(keep_session_id=session_id)
         response = _invoke("rules_context", normalized)
         identity = message_format.auto_message(
-            "この会話の原文が必要な場合は`atk run-script session-review-evidence -- --transcript "
+            "このセッションの原文が必要な場合は`atk run-script session-review-evidence -- --transcript "
             f"{shlex.quote(str(normalized['transcript_path']))} --user-events`で取得してください。",
             source="antigravity",
             kind="notice",

@@ -40,7 +40,7 @@ continuations:
 資料のパスは実在するファイルの絶対パスとする。
 
 - `確認段階`: `方針`・`本文`（既定）・`投入不要`。
-- `要求原本`: 会話（必要なら`起動発話の位置`も）、依頼本文、振り返りの抜粋。
+- `要求原本`: セッション記録（必要なら`起動発話の位置`も）、依頼本文、振り返りの抜粋。
 - `方針`・`調査原本`・`判定の記録`: 各段階の比較と根拠。
 - `原稿`: 原稿1件か、`要求識別子`と`原稿`の絶対パスの組を並べたJSON配列のファイル。
 - `ユーザー向け部分`・`dry-run出力`・`追加条件の候補`: 抽出済み冒頭・診断・追加候補の資料。
@@ -49,7 +49,7 @@ continuations:
 
 ## 手順
 
-1. `agent-basics:review-standards`を使い、会話は`session-review-evidence`等で原文を読み、期待結果と範囲・了承内容を決める。
+1. `agent-basics:review-standards`を使い、セッション記録は`session-review-evidence`等で原文を読み、期待結果と範囲・了承内容を決める。
 2. `agent-toolkit:draft-wi/SKILL.md`と`agent-toolkit:review-wi-draft/SKILL.md`で初回と`再判定せよ`を進める。
    自分が求める制限も含め、出所（逐語引用・観測した欠陥・`agent-toolkit:draft-wi/references/awi-specification.md`「判断の印」）と削除・簡素化案との比較を確かめる。
 

@@ -23,7 +23,7 @@ from agent_toolkit._atk.help_workflow import WORKFLOW_HELP
 from agent_toolkit._common import env_values
 
 ROOT_DESCRIPTION = (
-    "作業項目（WI）、処理対象の一覧、レビュー指摘、委譲を操作する。サブコマンドを省略するとこの一覧を表示する。\n\n"
+    "WI、処理対象の一覧、レビュー指摘、委譲を操作する。サブコマンドを省略するとこの一覧を表示する。\n\n"
     "エージェント環境では標準出力と標準エラーの合計が49152バイト（UTF-8）を超える場合、"
     "大きい方の全量を保存し、保存先と行数を表示する。もう一方も単独で上限を超えれば保存する。"
     "保存先は絶対パスで、最終更新から7日で削除される。\n"
@@ -86,7 +86,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config temporary": {
         "summary": "通常設定に重ねる一時指定を操作する",
-        "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 工程別モデル、従量課金の週予算、Code ModeとClaudeの週次枠の取り置きを一時的に上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。期限はclaude_weekly_reserveだけが単独で、ほかのキーは共通。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
+        "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 工程別モデル、従量課金の週予算、Code ModeとClaudeの週の利用枠の取り置きを一時的に上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。期限はclaude_weekly_reserveだけが単独で、ほかのキーは共通。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
         "epilog": "実行例:\n\n  atk config temporary show\n  atk config temporary clear",
     },
     "atk config temporary set": {
@@ -135,7 +135,7 @@ HELP: dict[str, dict[str, str]] = {
     "atk wi": {
         "summary": "作業依頼とユーザーへの確認・報告を操作する",
         "description": (
-            "作業項目を登録、検索、編集する。AWIは作業依頼、UWIはユーザーへの確認や報告。\n"
+            "WIを登録、検索、編集する。AWIは作業依頼、UWIはユーザーへの確認や報告。\n"
             "\n"
             "保存先は `atk config get private_notes` が返すGitリポジトリ。\n"
             "対象リポジトリは通常カレントディレクトリのGit remoteで決まる。指定方法は各サブコマンドの--helpを参照。\n"
@@ -157,7 +157,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config show": {
         "summary": "XDG関連パスと設定を一覧表示する",
-        "description": "XDG関連パスと設定を一覧表示する。\n\n目的: XDG関連パス、Claude・Codexの接続・予算・利用許可などを`<キー> <値>`で1キー1行ずつ表示する。各キーの受理値と初期値は`atk config set --help`に示す。工程別のモデル候補は`execute_models`などで期間配分の判断を上書きできる。現在の候補は`atk config usage`に示す。利用上限での待機と週枠の取り置きは設定キーではなく期間配分の上限の方針で決まり、`atk config usage`に示す。\n利用場面: 現在の設定値を確認するとき。サブコマンドを省略した場合も同じ動作をする。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ一覧を書く。通信や設定の書き換えは行わない。確定できない項目は表示せず、原因と次の操作を標準エラーに示して終了2で返す。端末で表示する場合、このホストで最後にCodexの委譲を起動したときの速度の判定と時刻を標準エラーに表示する。\n前提: 設定ファイルが未作成の場合も各設定の初期値を表示する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "XDG関連パスと設定を一覧表示する。\n\n目的: XDG関連パス、Claude・Codexの接続・予算・利用許可などを`<キー> <値>`で1キー1行ずつ表示する。各キーの受理値と初期値は`atk config set --help`に示す。工程別のモデル候補は`execute_models`などで期間配分の判断を上書きできる。現在の候補は`atk config usage`に示す。利用上限での待機と週の利用枠の取り置きは設定キーではなく期間配分の上限の方針で決まり、`atk config usage`に示す。\n利用場面: 現在の設定値を確認するとき。サブコマンドを省略した場合も同じ動作をする。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ一覧を書く。通信や設定の書き換えは行わない。確定できない項目は表示せず、原因と次の操作を標準エラーに示して終了2で返す。端末で表示する場合、このホストで最後にCodexの委譲を起動したときの速度の判定と時刻を標準エラーに表示する。\n前提: 設定ファイルが未作成の場合も各設定の初期値を表示する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk config show",
     },
     "atk config get": {
@@ -186,7 +186,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n工程別モデル:\n  orchestrate_models、execute_models、review_models、review_fast_models、chores_models、chores_fast_models、write_models。\n  実装はexecute_models、日本語の書き直しはwrite_modelsを使う。全工程の候補順を共有する。執筆とホスト別の一時指定は単独の候補でもよく、それ以外はclaudeとcodexを各1つ以上含める。執筆の指定候補がすべて使えないときは依頼元が書く。許可と予算は変えない。試す順にASCIIカンマで区切る。\n  claude・codex・agyは <engine>:<model>[/<effort>]、OpenCodeは opencode:<provider>/<model>[@<effort>]（orchestrate_modelsでは不可）。省略時はmedium。非対応なら列全体を保存せず使える値を示す。確認できなければ警告して保存する。\n  設定: atk config set execute_models claude:sonnet/low,codex:astra/medium\n  確認: atk config get execute_models（現在の候補は atk config usage）\n  解除: atk config set execute_models --clear\n  単数形のキーと旧atk config engine-orderは終了2で移行先を案内する。\n\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週枠を取り置かない（リセット前に尽きる見込みで、従量課金の週予算も他のエンジンもない時だけ新しい作業を後回しにする）。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する（期間配分の見直しが温存を選んだ週の期間は使わない）。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。どちらの状態かはatk serveの設定画面に「既定値に従う」「固定」で示す。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。\n復元・後始末: `--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n工程別モデル:\n  orchestrate_models、execute_models、review_models、review_fast_models、chores_models、chores_fast_models、write_models。\n  実装はexecute_models、日本語の書き直しはwrite_modelsを使う。全工程の候補順を共有する。執筆とホスト別の一時指定は単独の候補でもよく、それ以外はclaudeとcodexを各1つ以上含める。執筆の指定候補がすべて使えないときは依頼元が書く。許可と予算は変えない。試す順にASCIIカンマで区切る。\n  claude・codex・agyは <engine>:<model>[/<effort>]、OpenCodeは opencode:<provider>/<model>[@<effort>]（orchestrate_modelsでは不可）。省略時はmedium。非対応なら列全体を保存せず使える値を示す。確認できなければ警告して保存する。\n  設定: atk config set execute_models claude:sonnet/low,codex:astra/medium\n  確認: atk config get execute_models（現在の候補は atk config usage）\n  解除: atk config set execute_models --clear\n  単数形のキーと旧atk config engine-orderは終了2で移行先を案内する。\n\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週の利用枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週の利用枠を取り置かない（リセット前に尽きる見込みで、従量課金の週予算も他のエンジンもない時だけ新しい作業を後回しにする）。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週の利用枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する（期間配分の見直しが温存を選んだ週の期間は使わない）。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。どちらの状態かはatk serveの設定画面に「既定値に従う」「固定」で示す。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。\n復元・後始末: `--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "gemini_credits_api_key: "
         + env_values.GEMINI_NOTICE
         + "\n\n実行例:\n\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n  atk config set agents_concurrency --clear\n\n"
@@ -240,7 +240,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk weekly": {
         "summary": "週次の作業を実行し、OSのスケジューラへ定期確認を登録する",
-        "description": "Claudeの週間上限に連動する週次作業を実行し、OSのスケジューラへ定期確認を登録する。\n\n目的: 有効な週次作業をClaudeの週間上限のリセットから12時間後に始まる週枠ごとに1回だけ実行する。\n利用場面: `run`は`atk serve`の定期の判定とOSのスケジューラが呼ぶ。`atk serve`を常駐させないホストでは`install`で定時起動を登録し、不要になれば`uninstall`で解除する。\n対象と出力: `run`は最新の週枠で結果のUWIが未保存の作業のうち、このホストで有効なもの（メタ分析、外部情報の調査、設計の点検）を前景で1件ずつ`atk run-skill`の経路で実行する。リセットを確認できない間は自動起動を見送る。確認できた場合、到来済みの枠のうち最新の1回だけが対象になる。`install`はLinuxでは`atk-weekly.service`と`atk-weekly.timer`をsystemdのユーザー設定へ書いて有効にし、Windowsではタスクスケジューラへ`agent-toolkit-weekly`を登録し、15分ごとに週次の起動条件を確かめる。以前の登録は`install`の再実行で更新する。\n前提: `install`はPATHのうちプラグインの一時配置以外の`atk`か、`--atk-command`の絶対パスを登録する。Linuxの登録はinstall時のPATHを固定する。\n復元・後始末: `uninstall`で登録を解除する。`run`の実行記録は状態ディレクトリの`session-review/weekly/`に残る。",
+        "description": "Claudeの週間上限に連動する週次作業を実行し、OSのスケジューラへ定期確認を登録する。\n\n目的: 有効な週次作業をClaudeの週間上限のリセットから12時間後に始まる1週間ごとに1回だけ実行する。\n利用場面: `run`は`atk serve`の定期の判定とOSのスケジューラが呼ぶ。`atk serve`を常駐させないホストでは`install`で定時起動を登録し、不要になれば`uninstall`で解除する。\n対象と出力: `run`は最新の回で結果のUWIが未保存の作業のうち、このホストで有効なもの（メタ分析、外部情報の調査、設計の点検）を前景で1件ずつ`atk run-skill`の経路で実行する。リセットを確認できない間は自動起動を見送る。確認できた場合、到来済みの回のうち最新の1回だけが対象になる。`install`はLinuxでは`atk-weekly.service`と`atk-weekly.timer`をsystemdのユーザー設定へ書いて有効にし、Windowsではタスクスケジューラへ`agent-toolkit-weekly`を登録し、15分ごとに週次の起動条件を確かめる。以前の登録は`install`の再実行で更新する。\n前提: `install`はPATHのうちプラグインの一時配置以外の`atk`か、`--atk-command`の絶対パスを登録する。Linuxの登録はinstall時のPATHを固定する。\n復元・後始末: `uninstall`で登録を解除する。`run`の実行記録は状態ディレクトリの`session-review/weekly/`に残る。",
         "epilog": "実行例:\n\n  atk weekly run\n  atk weekly install\n  atk weekly uninstall",
     },
     "atk agents": {
@@ -283,27 +283,27 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents effort": {
         "summary": "自身または直接の子のeffortを1段上げ下げする",
-        "description": "自身または直接の子のeffortを1段上げ下げする。\n\n目的: 同じ会話の次turnの推論量を調整する。\n利用場面: 成果や規範量に応じて推論量を調整するとき。\n対象と出力: orchestrateを除くtask/delegateの現在値と変更結果をJSONで返す。端では変更しない。\n前提: upまたはdownを指定する。対象ID省略時は自身、指定時は自身または直接の子だけを受理する。実行中turnは中断しない。自己変更時は現在turn終了後に1回再開する。受理段を確認できないモデルは理由を返す。\n復元・後始末: 逆方向の操作で戻せる。応答不明時は自動で再送せず、atk agents showで現在値を確認する。",
+        "description": "自身または直接の子のeffortを1段上げ下げする。\n\n目的: 同じセッションの次turnの推論量を調整する。\n利用場面: 成果や規範量に応じて推論量を調整するとき。\n対象と出力: orchestrateを除くtask/delegateの現在値と変更結果をJSONで返す。端では変更しない。\n前提: upまたはdownを指定する。対象ID省略時は自身、指定時は自身または直接の子だけを受理する。実行中turnは中断しない。自己変更時は現在turn終了後に1回再開する。受理段を確認できないモデルは理由を返す。\n復元・後始末: 逆方向の操作で戻せる。応答不明時は自動で再送せず、atk agents showで現在値を確認する。",
         "epilog": "実行例:\n\n  atk agents effort up\n  atk agents effort down <子のsession_id>",
     },
     "atk agents start": {
         "summary": "MCPツールstartと同じ操作で委譲先を起動する",
-        "description": "MCPツールstartと同じ操作で委譲先を起動する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先を起動できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`start`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。結果は`atk agents wait`で受け取る。\n前提: 引数の定義は`--schema`で確かめる。呼出元の会話と管理領域は、MCPの転送プロセスと同じ規則で、このCLIの環境と配布物から決まる。管理サービスが起動していなければ実行しない。\n復元・後始末: 応答を失ったときは再発行せず、`atk agents list`で起動の有無を確かめる。",
+        "description": "MCPツールstartと同じ操作で委譲先を起動する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先を起動できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`start`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。結果は`atk agents wait`で受け取る。\n前提: 引数の定義は`--schema`で確かめる。呼出元のセッションと管理領域は、MCPの転送プロセスと同じ規則で、このCLIの環境と配布物から決まる。管理サービスが起動していなければ実行しない。\n復元・後始末: 応答を失ったときは再発行せず、`atk agents list`で起動の有無を確かめる。",
         "epilog": "実行例:\n\n  atk agents start --schema\n  atk agents start --arguments-file /abs/start.json",
     },
     "atk agents start-submit": {
         "summary": "MCPツールstart_submitと同じ操作で、要求IDを付けた起動を1回だけ受け付けさせる",
-        "description": "MCPツールstart_submitと同じ操作で、要求IDを付けた起動を1回だけ受け付けさせる。\n\n目的: 起動の応答を失っても同じ担当を二重に起動せず、同じ要求の記録から起動した担当を特定できるようにする。\n利用場面: process-loopのスーパーバイザーなど、再起動や再試行をまたいで同じ起動を照会する呼出元が担当を起動するとき。\n対象と出力: 引数のJSONオブジェクト（request_idとstartと同じarguments）をMCPツール`start_submit`へそのまま渡し、受付の記録（request_status）を標準出力へ書く。起動の完了は待たない。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。request_idは呼出元が起動前に決めて保持するUUID v4で、記録は呼出元の会話ごとに持つ。\n復元・後始末: 応答を失ったときは別のIDで起動し直さず、`atk agents start-status`で同じIDを照会する。",
+        "description": "MCPツールstart_submitと同じ操作で、要求IDを付けた起動を1回だけ受け付けさせる。\n\n目的: 起動の応答を失っても同じ担当を二重に起動せず、同じ要求の記録から起動した担当を特定できるようにする。\n利用場面: process-loopのスーパーバイザーなど、再起動や再試行をまたいで同じ起動を照会する呼出元が担当を起動するとき。\n対象と出力: 引数のJSONオブジェクト（request_idとstartと同じarguments）をMCPツール`start_submit`へそのまま渡し、受付の記録（request_status）を標準出力へ書く。起動の完了は待たない。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。request_idは呼出元が起動前に決めて保持するUUID v4で、記録は呼出元のセッションごとに持つ。\n復元・後始末: 応答を失ったときは別のIDで起動し直さず、`atk agents start-status`で同じIDを照会する。",
         "epilog": "実行例:\n\n  atk agents start-submit --schema\n  atk agents start-submit --arguments-file /abs/submit.json",
     },
     "atk agents start-status": {
         "summary": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する",
-        "description": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する。\n\n目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n利用場面: `atk agents start-submit`で受け付けた起動か、`handoff_from`の引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n対象と出力: 引数のJSONオブジェクト（request_idだけ）をMCPツール`start_status`へそのまま渡し、request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを標準出力へ書く。担当の今の状態（status）は返さないため、`atk agents show`で確かめる。結果がエラーなら終了コード1を返す。\n前提: 起動を受け付けさせた会話と同じ呼出元の会話で実行する。\n復元・後始末: 読み取りだけで、記録を変えない。",
+        "description": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する。\n\n目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n利用場面: `atk agents start-submit`で受け付けた起動か、`handoff_from`の引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n対象と出力: 引数のJSONオブジェクト（request_idだけ）をMCPツール`start_status`へそのまま渡し、request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを標準出力へ書く。担当の今の状態（status）は返さないため、`atk agents show`で確かめる。結果がエラーなら終了コード1を返す。\n前提: 起動を受け付けさせたセッションと同じ呼出元のセッションで実行する。\n復元・後始末: 読み取りだけで、記録を変えない。",
         "epilog": '実行例:\n\n  atk agents start-status --arguments=\'{"request_id": "<UUID v4>"}\'',
     },
     "atk agents send-message": {
         "summary": "MCPツールsend_messageと同じ操作で委譲先へ追送する",
-        "description": "MCPツールsend_messageと同じ操作で委譲先へ追送する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先へ指示を送れるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`send_message`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。呼出元の会話と管理領域は、MCPの転送プロセスと同じ規則で決まる。\n復元・後始末: 配送の成否が未確定と表示されたときは、`atk agents show <session_id> --delivery-id <delivery_id>`で配送結果を確かめ、未配送なら同じ宛先・本文に同じ`delivery_id`を付けて出し直す。",
+        "description": "MCPツールsend_messageと同じ操作で委譲先へ追送する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先へ指示を送れるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`send_message`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。呼出元のセッションと管理領域は、MCPの転送プロセスと同じ規則で決まる。\n復元・後始末: 配送の成否が未確定と表示されたときは、`atk agents show <session_id> --delivery-id <delivery_id>`で配送結果を確かめ、未配送なら同じ宛先・本文に同じ`delivery_id`を付けて出し直す。",
         "epilog": "実行例:\n\n  atk agents send-message --arguments-file /abs/message.json",
     },
     "atk agents kill": {
@@ -328,7 +328,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents show": {
         "summary": "指定した委譲sessionの詳しい状態を表示する",
-        "description": "指定した委譲sessionの詳しい状態を表示する。\n\n目的: 1件の委譲sessionの起動条件と現在状態を診断できる形で表示する。\n利用場面: 起動本文、作業場所、モデルまたは停滞状況を調査するとき、または未確定の`send_message`の配送結果を`--delivery-id`で確かめるとき。\n対象と出力: 共有状態ファイルから指定sessionを読み、単一のJSON文書として標準出力へ書く。`--delivery-id`を指定した場合は配送結果（`mark`・`next_action`など）を`delivery`へ含める。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では空白を含めない1行で書き、それ以外の環境では字下げして書く。コンテキスト使用量を除き、いずれの環境でも値は同じである。活動は`seconds_since_activity`、API失敗は種別、HTTP状態、経過時間を返す。エージェント環境でない場合だけ、観測済みのコンテキスト使用量と上限を`context_tokens`と`context_window`で返し、不明な値の項目は省く。\n前提: 対象と同じルートセッションで実行し、完全なsession識別子を指定する。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "指定した委譲sessionの詳しい状態を表示する。\n\n目的: 1件の委譲sessionの起動条件と現在状態を診断できる形で表示する。\n利用場面: 起動本文、作業場所、モデルまたは停滞状況を調査するとき、または未確定の`send_message`の配送結果を`--delivery-id`で確かめるとき。\n対象と出力: 共有状態ファイルから指定sessionを読み、単一のJSON文書として標準出力へ書く。`--delivery-id`を指定した場合は配送結果（`mark`・`next_action`など）を`delivery`へ含める。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では空白を含めない1行で書き、それ以外の環境では字下げして書く。コンテキスト使用量を除き、いずれの環境でも値は同じである。活動は`seconds_since_activity`、API失敗は種別、HTTP状態、経過時間を返す。失敗で終わったsessionの理由は、結果の回収と解放の後も`error`で返す。エージェント環境でない場合だけ、観測済みのコンテキスト使用量と上限を`context_tokens`と`context_window`で返し、不明な値の項目は省く。\n前提: 対象と同じルートセッションで実行し、完全なsession識別子を指定する。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk agents show <session_id>\n  atk agents show <session_id> --delivery-id <delivery_id>\n\n実値の取得:\n\n  atk agents list",
     },
     "atk agents logs": {
@@ -341,7 +341,7 @@ HELP: dict[str, dict[str, str]] = {
             "text表示は`--verbose`を付けない場合に会話の流れを要約し、ツール呼び出し・成功したツール結果・思考を除いて各本文を2000文字で切り詰める。"
             "`--verbose`は全イベントを全文で表示する。どちらも項目の間に空行を1行置く。`--format markdown`では会話とツールの詳細を描画する。"
             "`--all`と`--project-dir`はClaude Codeの親とCodexの記録を一括選択し、`--output-dir`は1件1ファイルへ保存する。\n"
-            "前提: ローカルのセッション記録の読取権限を持つ。Antigravityを直接起動した会話DBは対象外。"
+            "前提: ローカルのセッション記録の読取権限を持つ。Antigravityを直接起動したセッションのDBは対象外。"
             "`--follow`は単一IDのtext表示でだけ使い、Ctrl-Cで終了する。`--verbose`はtext表示でだけ使う。\n"
             "復元・後始末: 出力ファイルは上書きせず、不要ならユーザーが保存先から削除する。"
         ),
@@ -377,7 +377,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk lane": {
         "summary": "レーン資源の作成と回収を管理する",
-        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主の会話に依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: ローカル資源への書き込む操作（create・recover・delete --discard/--force）は、割当のWIを同一ホストの別の会話がリース中なら拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。別ホストのリースは通常の--wi縮小で外せる）。統合（integrate）は別ホストを含む他会話リースがあれば拒否し、縮小手順を案内する。操作する会話は環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
+        "description": "レーン資源の作成と回収を管理する。\n\n目的: 専用worktree・branchを、リポジトリ・統合先ごとの固定の枠（lane-01〜上限）と、その枠を使うWIの割当で登録し、使い終えた資源を持ち主のセッションに依らず回収する。\n利用場面: process-wiとprocess-loopのレーンを準備・統合・回収するとき、残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane、deleteはremoved・retainedとresult_pathをJSONで返す。登録は状態ディレクトリのlanes/<リポジトリと統合先の識別子>/へ置き、回収結果は専用資源の外のmanaged-tempへ保存する。delete --listはすべての登録を読み、削除しない。delete --lane <割当識別子>は指定した割当だけを同じ条件で回収する。\n前提: ローカル資源への書き込む操作（create・recover・delete --discard/--force）は、割当のWIを同一ホストの別のセッションがリース中なら拒否する（--wiの縮小で外す場合は稼働がないことを確認して--forceを付ける。別ホストのリースは通常の--wi縮小で外せる）。統合（integrate）は別ホストを含む他のセッションのリースがあれば拒否し、縮小手順を案内する。操作するセッションは環境から解決し、--session-idで指定もできる。\n復元・後始末: 利用が終わった割当をdeleteで回収する。通常終了時はagents-exit-sessionが同じ条件で回収する。保持した対象は結果の理由を解消してdeleteを再実行する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>\n  atk lane delete",
     },
     "atk trial-worktree": {
@@ -418,10 +418,10 @@ HELP["atk agents"]["description"] += (
     "MCPにつながらない間は、同じ操作を`atk agents start`・`send-message`・`kill`・`stop`で行える。"
     "操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、"
     "表示前の確認はsend_to_user_preflight、"
-    "会話圧縮の予約はcompact_conversation、同一会話への変更反映予約はapply_runtime_changesを使う。"
+    "セッションの圧縮の予約はcompact_conversation、同一セッションへの変更反映予約はapply_runtime_changesを使う。"
     "`handoff_from`で一時操作を引き継いだ子の通知・終了結果はcollect_handoffで回収する（所有を引き取った子は対象外）。"
     "終了した前任の子や孫の所有の引き取りはtransfer_ownershipで行う。"
-    "これらはMCPにつながっている会話そのものに作用するため、CLIから実行できない。"
+    "これらはMCPにつながっているセッションそのものに作用するため、CLIから実行できない。"
     "CLIはwaitで自分が起動した子と所有を引き取った子の待機・回収、notifyで委譲元への通知、"
     "listで一覧、showで詳細、logsで記録を表示する。"
 )
@@ -443,7 +443,7 @@ HELP["atk lane integrate"]["description"] += (
     "\n競合の解消: mergeが競合で止まったら両側の要求を保って解消しmerge commitを作成する。"
     "新しい解消差分を影響するWIへ記録し、レビュー後に現在HEADと--restart-reviewで再開する。"
     "\n担当集合: 初回と再開の両方で、メインが保持する現在の合意済み書込担当一覧の実session ID全要素を"
-    "--writer-sessionへ1件ずつ反復指定する。--session-idは割当のWIのリースと照合する操作する会話を指す。"
+    "--writer-sessionへ1件ずつ反復指定する。--session-idは割当のWIのリースと照合する操作するセッションを指す。"
     "担当の追加・交代後は合意済み一覧を更新し、再開にも更新後の全要素を渡す。"
     "\n処置済みWI: manifestの任意のprocessed_wisへ、今回の統合で処置したWI名をwisの中から重複なく渡す。"
     "未着手のWIと部分統合後も処理を続けるWIは入れず、処置がなければ空配列とする。省略するとwisの全件を処置済みとする。"
@@ -503,7 +503,7 @@ HELP["atk wi add"]["description"] += (
     "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存するとき、"
     "本文にrun_skill_reportがなければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
     "`source: run-skill`のUWIでscopeを省くと、起動入力から補う。scopeの明示値は優先するため、省略を勧める。"
-    "\n保存と同時の着手: --start-processingはAWIをprocessingへ保存し、呼出元の会話の所有を書く。"
+    "\n保存と同時の着手: --start-processingはAWIをprocessingへ保存し、呼出元のセッションの所有を書く。"
     "作業を続けないなら`atk wi return-to-inbox`で戻す。"
     "--holdはユーザーの保留で、エージェント環境では--user-instructionがなければ拒否する。"
     "UWI・--batch・--process-wi-timingとの併用は拒否する。"

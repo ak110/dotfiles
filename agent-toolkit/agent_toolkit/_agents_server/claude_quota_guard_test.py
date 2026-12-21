@@ -85,7 +85,7 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):
             assert not api_credits.shortage_active("claude")
-            with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+            with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
                 manager_start.check_claude_quota("execute")
             now += api_credits.CREDIT_SHORTAGE_TTL_SECONDS
             manager_start.check_claude_quota("execute")
@@ -114,7 +114,7 @@ def test_claude_guard_after_failed_refresh_judges_without_refetching(monkeypatch
 
     monkeypatch.setattr(manager_start, "_fetch_claude_quota", failing)
     for _ in range(2):
-        with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+        with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
             manager_start.check_claude_quota("execute")
     assert calls == ["delegate"]
 
@@ -134,7 +134,7 @@ def test_claude_guard_judges_the_refreshed_observation(
 
     monkeypatch.setattr(manager_start, "_fetch_claude_quota", fetch)
     if blocked:
-        with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+        with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
             manager_start.check_claude_quota("execute")
     else:
         manager_start.check_claude_quota("execute")
@@ -174,7 +174,7 @@ def test_retired_guard_values_do_not_turn_off_the_initial_reserve(
     if env:
         for key, value in _RETIRED_GUARD.items():
             monkeypatch.setenv(atk_config_settings.config_env_name(key), value)
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
         manager_start.check_claude_quota("execute")
 
 
@@ -183,7 +183,7 @@ def test_limit_policy_controls_the_guard(monkeypatch: pytest.MonkeyPatch, reserv
     _exhausted_weekly_for_account(monkeypatch)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     if blocked:
-        with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+        with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
             manager_start.check_claude_quota("execute")
     else:
         manager_start.check_claude_quota("execute")
@@ -207,7 +207,7 @@ async def test_start_follows_the_limit_policy_for_the_guard(tmp_path, monkeypatc
             result = await manager.start("execute", "作業", str(tmp_path))
             assert result["engine"] == "claude"
         else:
-            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            with pytest.raises(session_errors.ActionableRuntimeError, match="Claudeの週の利用枠の保護"):
                 await manager.start("execute", "作業", str(tmp_path))
     assert bool(claude_backend.start_calls) is row
 

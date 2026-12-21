@@ -194,7 +194,7 @@ def record(
     他の会話からは記録を変えずに失敗する。
     """
     if state_file.current(directory, session_id) is None:
-        raise ValueError(Check.OWNER.explain("定期の仕事の記録は現在のオーケストレーターの会話から行う"))
+        raise ValueError(Check.OWNER.explain("定期の仕事の記録は現在のオーケストレーターのセッションから行う"))
     unknown = [key for key in keys if key not in KEYS]
     if unknown or not keys:
         raise ValueError(Check.MISTAKE.explain(f"定期の仕事の名前は{'・'.join(KEYS)}のどれかを指定する"))

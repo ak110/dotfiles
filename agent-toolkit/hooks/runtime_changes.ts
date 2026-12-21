@@ -170,7 +170,7 @@ export async function restoreRuntimeChange($: EngineInterface): Promise<void> {
 export async function registerRecoveryTool($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: recoveryTool,
-    description: "失敗したagents_serverへの接続を、このClaude Codeの対話会話で復旧する。okは予約の受付で、次のモデル呼出しの境界でターンを区切って再接続し、結果を同じ会話へ届ける。受理されたら他の作業を始めず、結果が届いてから作業へ戻る。",
+    description: "失敗したagents_serverへの接続を、このClaude Codeの対話セッションで復旧する。okは予約の受付で、次のモデル呼出しの境界でターンを区切って再接続し、結果を同じセッションへ届ける。受理されたら他の作業を始めず、結果が届いてから作業へ戻る。",
     inputSchema: { type: "object", properties: { server: { type: "string", enum: ["agents_server"] } }, required: ["server"], additionalProperties: false },
   });
 }
@@ -178,7 +178,7 @@ export async function registerRecoveryTool($: EngineInterface): Promise<void> {
 export function register(on: On): void {
   let abortingTurn: string | undefined;
   on("tool.call", { tool: "mcp__agent-toolkit__reconnect_mcp" }, async ($, e) => {
-    if (e.agentId !== undefined) return { deny: "メイン会話で再接続を予約する。" };
+    if (e.agentId !== undefined) return { deny: "メインのセッションで再接続を予約する。" };
     if (e.server !== "agents_server") return { deny: "agents_serverを指定する。" };
     const applyBy = await reserveRuntimeChange($, e.tool_use_id, [e.server]);
     return { result: applyBy ? JSON.stringify({ ok: true, applyBy }) : "未完了の反映予約がある。" };

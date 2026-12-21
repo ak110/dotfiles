@@ -8,7 +8,7 @@ X APIを使う週次調査の設定は[週次分析と外部情報の調査](#�
 ### ModsでClaude Codeを拡張する
 
 Modsは、Claude Codeの画面やツール呼び出しを拡張するプラグインである。
-既存のstatusline表示、`atk agents`の委譲操作、[費用集計](claude-code-models.md#費用とレビュー指標の集計)はそのまま使い、独自のペインや操作が必要な場合に検討する。
+既存のstatusline表示、`atk agents`の委譲操作、[コスト集計](claude-code-models.md#コストとレビュー指標の集計)はそのまま使い、独自のペインや操作が必要な場合に検討する。
 
 - 作成と確認: 対話セッションで`/plugin-authoring`を起動して作成する（API・サンプル・手順は[公式サンプル](https://code.claude.com/docs/en/plugins/mods/overview#try-a-sample-mod)と[公式作成ガイド](https://code.claude.com/docs/en/plugins/mods/create)）。
   読み込み確認・停止・再読み込みは[Modsの確認と停止](claude-code-settings.md#modsの確認と停止)を参照
@@ -17,7 +17,7 @@ Modsは、Claude Codeの画面やツール呼び出しを拡張するプラグ�
 
 ### 常時有効な仕組み
 
-セッション開始時と会話圧縮の後には、フックが入口スキル`atk-mode`の起動を求める1行を通知し、エージェントが規範を読み直せるようにする（配置と配送は[入口のスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)・[規範の配送の設計](../development/design-hosts-rules-delivery.md)、スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照）。
+セッション開始時とセッションの圧縮の後には、フックが入口スキル`atk-mode`の起動を求める1行を通知し、エージェントが規範を読み直せるようにする（配置と配送は[入口のスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)・[規範の配送の設計](../development/design-hosts-rules-delivery.md)、スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照）。
 
 - 途中報告と完了の見分け方: 作業途中の報告は会話内Modが表示し、最後の回答はClaude Codeの通常テキストで表示される。
   完了は末尾の`以上で、このセッションの作業は全て終わった。`で見分けられる。
@@ -32,14 +32,14 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 | --- | --- |
 | `agent-toolkit:atk-mode <作業> [入力]` | 作業の入口（一覧は[入口の場面とスキル](../../agent-toolkit/skills/atk-mode/SKILL.md#場面とスキル)）。例: `add-awi-by-user <要求>`、`process-wi [single-lane\|all-repos]` |
 | `agent-toolkit:atk-mode review-session [着眼点]` | 現在のセッションを振り返り、原因と恒久対策をAWIとして登録する |
-| `agent-toolkit:atk-mode review-session batch` | 振り返り待ちのセッションをまとめて分析する（既定で自動起動。停止は`atk config set session_review_auto_start false`）。Claude Codeなどのエージェントがツール（シェル実行など）から直接起動した`claude`・`codex`の会話は待ちに入らない（`atk run-skill`経由は入る） |
+| `agent-toolkit:atk-mode review-session batch` | 振り返り待ちのセッションをまとめて分析する（既定で自動起動。停止は`atk config set session_review_auto_start false`）。Claude Codeなどのエージェントがツール（シェル実行など）から直接起動した`claude`・`codex`のセッションは待ちに入らない（`atk run-skill`経由は入る） |
 | `agent-toolkit:atk-mode review-session meta`・`research`・`architecture` | 週次のメタ分析・外部情報調査・設計点検（設定は次項） |
 | `agent-toolkit:atk-mode export-session` | Claude CodeとCodexのセッション記録をMarkdownへ出力する |
 | `agent-toolkit:continue [追加の指示]` | 利用上限や誤操作による割り込みで止まった作業を、中断前の指示に従って再開させる（ユーザーだけが起動でき、エージェントからは起動されない） |
 
 #### 週次分析と外部情報の調査
 
-週次ジョブ（`meta`・`research`・`architecture`）は、Claude週間上限リセットの12時間後に始まる週枠ごとに1回、`atk serve`常駐か`atk weekly install`で登録したOSスケジューラから起動する。
+週次ジョブ（`meta`・`research`・`architecture`）は、Claude週間上限リセットの12時間後に始まる1週間ごとに1回、`atk serve`常駐か`atk weekly install`で登録したOSスケジューラから起動する。
 未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する（詳細は[週枠による週次の起動](../development/design-session-review-startup.md#週枠による週次の起動)）。
 
 - 自動起動の切替（ホスト別設定。同じキューの複数ホストでは1台だけ残して止める）:

@@ -20,7 +20,7 @@ NOTICES = {
         "process-loop/references/upkeep.md「GLATasksの取り込み」に従い、未完了のタスクの方針をまとめてUWIで確かめ、認証の失敗は再連携を求める",
     ),
     "followup": ("追従一覧の確認", "読み取りの失敗を解消する"),
-    "efficiency": ("efficiency（効率の点検）", "枯渇・費用・採用の内訳・見送りを調べ、最大の要因を直すAWIを優先する"),
+    "efficiency": ("efficiency（効率の点検）", "枯渇・コスト・採用の内訳・見送りを調べ、最大の要因を直すAWIを優先する"),
     "queue": (
         "キューの再判定",
         "atk wi process-loop candidates --pullで全候補を取り直し、"

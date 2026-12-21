@@ -33,7 +33,7 @@ mise経由で導入される一部ツール（`jq`・`actionlint`・`pinact`な�
 
 `update-dotfiles`はAntigravity CLI（`agy`）も導入する。
 Windowsでは導入済みの`agy`も`update-dotfiles`が更新する（atkから起動する`agy`は自動更新を止めている）。
-工程別モデルの候補や[日本語文面の執筆モデル](claude-code-models.md#工程別モデル)（公開コメントは自動利用の対象外）として使え、委譲先へ実行中に追送すると先行turnを中断して同じ会話で新しい指示を実行する。
+工程別モデルの候補や[日本語の文章を書く`write_models`の候補](claude-code-models.md#工程別モデル)（公開コメントは自動利用の対象外）として使え、委譲先へ実行中に追送すると先行turnを中断して同じセッションで新しい指示を実行する。
 
 初回はブラウザー認証が必要なため、`agy`を対話起動して認証を済ませる（認証まで`agents_server`からは使えない）。
 

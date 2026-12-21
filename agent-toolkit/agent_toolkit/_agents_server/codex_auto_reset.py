@@ -143,12 +143,13 @@ async def reset_if_exhausted(request: Request, *, verify_permission: bool = Fals
             return Result(False, diagnostic="アカウントと利用枠が一致しない")
         reached, selected = _weekly_reached(raw)
         if selected.window is None:
-            return Result(False, diagnostic=f"週次枠を確認できないため自動リセットを見送った: {selected.diagnostic}")
+            return Result(False, diagnostic=f"週の利用枠を確認できないため自動リセットを見送った: {selected.diagnostic}")
         if not reached:
             await _record(auth, raw)
             usable = _usable(raw, selected)
             return Result(
-                usable, diagnostic="取り直した週次枠は上限に届いていない" + ("" if usable else "が、通常の利用を拒まれている")
+                usable,
+                diagnostic="取り直した週の利用枠は上限に届いていない" + ("" if usable else "が、通常の利用を拒まれている"),
             )
         available, credit_id = _available_credit(selected)
         if not available:
@@ -184,7 +185,7 @@ async def reset_if_exhausted(request: Request, *, verify_permission: bool = Fals
         if outcome is None:
             recovered = recovered and raw.get("ordinaryUsageAllowed") is True
         _LOG.info("Codexの自動リセット: outcome=%s recovered=%s", outcome, recovered)
-        return Result(recovered, outcome, "" if recovered else "リセット後の週次枠の回復を確認できない")
+        return Result(recovered, outcome, "" if recovered else "リセット後の週の利用枠の回復を確認できない")
     except (OSError, RuntimeError, ValueError, TimeoutError) as error:
         return Result(False, diagnostic=f"自動リセットを確認できない: {type(error).__name__}: {error}")
 

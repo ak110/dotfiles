@@ -49,4 +49,4 @@ def cause(state: State) -> str | None:
     limits = "、".join(
         f"{engine}のサブスクリプションの利用上限（復旧の見込み {clock(until)}）" for engine, until in sorted(releases.items())
     )
-    return f"{limits}の間に、代わりの接続の会話が続けて失敗した"
+    return f"{limits}の間に、代わりの接続のセッションが続けて失敗した"
