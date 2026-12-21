@@ -13,7 +13,7 @@
 #     "pydantic>=2",
 #     "pyfltr2>=3.37.0",
 #     "pygments",
-#     "pytilpack2[quart]>=1.56.6",
+#     "pytilpack2[quart]>=1.57.0",
 #     "pywebpush>=2.5.0",
 #     "pyyaml",
 #     # 再帰inotify監視がKeyErrorで停止するバージョンを除外する（PYTHONDEVMODE=1のbrowser-e2eで再現）。
