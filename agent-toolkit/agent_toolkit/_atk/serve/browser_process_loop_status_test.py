@@ -268,13 +268,19 @@ async def test_status_shows_the_divisions_and_lanes_of_each_target(
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     name = "github.com/example/a-very-long-repository-name-for-the-narrow-layout"
     summary = "未割当2件、レーンに割り当て済み3件、公開担当の取り込み待ち1件。レーン 使用中2/上限3（担当が動作中1・担当停止1）"
-    monkeypatch.setattr(
-        process_loop_status, "_repositories", lambda _operations, _now: ([{"name": name, "summary": summary}], None)
-    )
+    rows = [{"name": f"{name}-{i}", "summary": summary} for i in range(8)]
+    monkeypatch.setattr(process_loop_status, "_repositories", lambda _operations, _now: (rows, None))
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.set_viewport_size({"width": width, "height": 900})
+        await page.set_viewport_size({"width": width, "height": 640 if width == 320 else 800})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
-        await playwright.async_api.expect(_summary_value(status, name)).to_have_text(summary)
+        last = _summary_value(status, rows[-1]["name"])
+        expect = playwright.async_api.expect
+        await expect(last).to_have_text(summary)
+        await last.scroll_into_view_if_needed()
+        await expect(last).to_be_in_viewport(ratio=0.99)
+        await expect(status.locator("#process-loop-intervene > summary")).to_be_in_viewport(ratio=1)
+        await expect(page.locator(".process-loop-body")).to_be_in_viewport()
+        assert await page.locator(".process-loop-body").evaluate("el => el.clientHeight") > 0
         overflow = await page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
         assert overflow <= 0

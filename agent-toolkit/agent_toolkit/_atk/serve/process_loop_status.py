@@ -24,7 +24,7 @@ from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
+from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_PROCESSABLE_STATES
 from agent_toolkit._common import claude_quota_guard, display_time
 from agent_toolkit._common.wi_layout import DATED_NAME, entry_path
 from agent_toolkit._git import command as git
@@ -339,14 +339,14 @@ def _repositories(operations: wi_operations.Operations, now: float) -> tuple[lis
 
 
 def _next_cooldown(entries: Iterable[Any], now: float) -> float | None:
-    """未着手のAWIの冷却期限のうち、`now`より後で最も早いもの。期限を過ぎると区分（未割当など）が変わる。
+    """未着手と処理中のAWIの冷却期限のうち、`now`より後で最も早いもの。期限を過ぎると区分（未割当など）が変わる。
 
     pyfltr: allow-comment
     """
     times = []
     for entry in entries:
         metadata = entry.metadata
-        if entry.state != "inbox" or "cooldown_until" not in metadata:
+        if entry.state not in WI_PROCESSABLE_STATES or "cooldown_until" not in metadata:
             continue
         until = wi_readiness.applicable_cooldown_until(metadata.get("type"), metadata["cooldown_until"])
         if until is not None and until.timestamp() > now:

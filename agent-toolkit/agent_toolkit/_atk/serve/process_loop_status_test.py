@@ -243,8 +243,8 @@ def test_summaries_are_recomputed_when_a_cooldown_passes_or_a_worker_changes(mon
     assert calls == [1000, 1010, 1020]
 
 
-def test_next_cooldown_is_the_earliest_future_cooldown_of_an_inbox_awi() -> None:
-    """区分を変える時刻は、未着手のAWIの未来の冷却期限のうち最も早いもの。UWIと処理中は数えない。  pyfltr: allow-comment"""
+def test_next_cooldown_tracks_inbox_and_processing_awis() -> None:
+    """区分を変える時刻は、未着手と処理中のAWIの未来の冷却期限のうち最も早いもの。  pyfltr: allow-comment"""
 
     def entry(state: str, kind: str, until: str) -> SimpleNamespace:
         return SimpleNamespace(state=state, metadata={"type": kind, "cooldown_until": until})
@@ -258,8 +258,9 @@ def test_next_cooldown_is_the_earliest_future_cooldown_of_an_inbox_awi() -> None
         entry("processing", "awi", "2026-12-22T03:01:00+00:00"),
     ]
     expected = datetime.datetime(2026, 12, 22, 3, 10, tzinfo=datetime.UTC).timestamp()
-    assert status._next_cooldown(rows, now) == expected  # noqa: SLF001
-    assert status._next_cooldown(rows[2:], now) is None  # noqa: SLF001
+    assert status._next_cooldown(rows, now) == now + 60  # noqa: SLF001
+    assert status._next_cooldown(rows, now + 60) == expected  # noqa: SLF001
+    assert status._next_cooldown(rows[2:], now + 60) is None  # noqa: SLF001
 
 
 def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(
