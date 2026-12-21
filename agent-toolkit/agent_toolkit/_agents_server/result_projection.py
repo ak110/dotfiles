@@ -9,8 +9,9 @@ from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import logging_config, turn_state
-from agent_toolkit._common import runtime_inserted, session_registry
+from agent_toolkit._common import delivery_class, runtime_inserted, session_registry
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
 from agent_toolkit._common.session_layout import valid_session_id
 from agent_toolkit._common.session_state import read_state
@@ -24,6 +25,13 @@ _CONTEXT_HANDOFF_ACTION = (
     "返却の再開情報と残る工程を渡す。完了した単位はそのまま受領する"
 )
 RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから`send_message`を再送する"
+
+
+def resend_after_wait(message: str) -> ActionableError:
+    """本文を渡す前に、実行中のturnの状態で拒否する例外。未配送の区分を付ける。  pyfltr: allow-comment"""
+    return delivery_class.mark(ActionableError(message, next_action=RESEND_AFTER_WAIT_NEXT_ACTION), delivery_class.RESENDABLE)
+
+
 CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR = "claude_child_completion_delivery"
 """turnが中断中または未終了のため継続要求を受け付けない場合の次の操作。MCP層と各backendが共有する。"""
 CLAUDE_REFUSAL_ERROR = "claude_refusal"

@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 
 from agent_toolkit._agents_server import child_environment
+from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
@@ -64,9 +65,13 @@ def require_working_directory(cwd: str, session_id: str | None = None) -> None:
             "`cwd`に存在する新しい作業ディレクトリの絶対パスを渡し、前任の記録と進捗を引き継いだ後任で続ける"
             "（前任の会話そのものは新しい場所では再開しない）"
         )
-    raise ActionableError(
-        Check.MISTAKE.explain(f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={cwd}"),
-        next_action=next_action,
+    # 追送でも本文を渡す前に確かめるため、未配送と確定する。  pyfltr: allow-comment
+    raise delivery_class.mark(
+        ActionableError(
+            Check.MISTAKE.explain(f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={cwd}"),
+            next_action=next_action,
+        ),
+        delivery_class.RESENDABLE,
     )
 
 

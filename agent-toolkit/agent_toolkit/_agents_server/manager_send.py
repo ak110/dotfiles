@@ -56,10 +56,6 @@ _REPLY_AT_TIMEOUT: contextvars.ContextVar[manager_types.Delivered | None] = cont
 REPLY_DELIVERIES = frozenset({"reply_started", "reply_failed", "reply_ambiguous"})
 
 
-class _InterruptBeforeDelivery(ActionableError):
-    delivery_class = delivery_class.RESENDABLE
-
-
 class ManagerSend(manager_start.ManagerStart):
     async def send_message(
         self,
@@ -505,10 +501,7 @@ class ManagerSend(manager_start.ManagerStart):
                 session = await self._get_session(session_id)
             async with session.turn_control_lock:
                 if session.interrupt_requested and not session.terminal:
-                    raise _InterruptBeforeDelivery(
-                        f"session is being interrupted: {session_id}",
-                        next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
-                    )
+                    raise result_projection.resend_after_wait(f"session is being interrupted: {session_id}")
             if self._status_writer is not None and session.result_available and not session.result_delivered:
                 # 配送の打ち切りで追送の応答がなくても、直前の結果はCLIに残す。  pyfltr: allow-comment
                 await self._status_writer.retain_result_async(session)

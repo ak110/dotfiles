@@ -58,7 +58,6 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Resum
 from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import claude_connection as connection_settings
 from agent_toolkit._common import connection_limit, delivery_class, payg_spending
-from agent_toolkit._common.next_action import ActionableError
 
 __all__ = [
     "ClaudeServerManager",
@@ -649,10 +648,7 @@ class ClaudeServerManager(ClaudeStream):
         try:
             async with session.turn_control_lock:
                 if not session.terminal and session.interrupt_requested:
-                    raise ActionableError(
-                        "the active Claude turn is being interrupted",
-                        next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
-                    )
+                    raise result_projection.resend_after_wait("the active Claude turn is being interrupted")
                 future = channel.send("prompt", prompt, payg=payg, **extra)
                 receipt, previous_result = await future
                 actual_delivery = cast(engine_types.ReplyDelivery | Literal["steered"], receipt)
