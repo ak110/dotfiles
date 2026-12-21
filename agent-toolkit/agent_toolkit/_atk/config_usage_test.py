@@ -497,7 +497,7 @@ def test_usage_output_includes_claude_quota_guard(
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
     assert "現在停止中" in guard_line
 
-    # 期間配分の判断の`reserve_percent`がnullでも、保護は切れない。  pyfltr: allow-comment
+    # 期間配分の判断の`reserve_percent`がnullでも、保護は無効にならない。  pyfltr: allow-comment
     limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
