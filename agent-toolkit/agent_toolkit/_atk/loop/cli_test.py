@@ -5,14 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
-import subprocess
 
 import pytest
 
 from agent_toolkit._atk import config, place
-from agent_toolkit._atk.loop import cli, runner, service, state_file
+from agent_toolkit._atk.loop import cli, orchestrator_status, runner, service, state_file
 from agent_toolkit._atk.serve import process_loop_remote, process_loop_status
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, status_reader
 
 _START = "atk wi process-loop runで起動する"
 
@@ -171,9 +170,12 @@ def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.Mo
         "payg_check_at": "2026-12-18T15:05:00+09:00",
     }
     value = {"status": "running", "api_error": error}
-    reply = subprocess.CompletedProcess([], 0, json.dumps(value), "")
-    monkeypatch.setattr(cli.children, "atk", lambda *_args, **_kwargs: reply)
-    line = cli.orchestrator_line(_ORCHESTRATOR, *cli._session_status("orch-1"))
+    snapshot = status_reader.SessionSnapshot()
+    snapshot.sessions["orch-1"] = value
+    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _owner: snapshot)
+    status, entry = orchestrator_status.session_state({**_ORCHESTRATOR, "supervisor_id": "supervisor-1"})
+    assert entry is not None
+    line = cli.orchestrator_line(_ORCHESTRATOR, status, orchestrator_status.usage_wait(entry))
     resets_at, check_at = (display_time.format_display_iso(error[key]) for key in ("resets_at", "payg_check_at"))
     assert f"解除待ち（seven_day、解除予定 {resets_at}、{check_at}に従量課金" in line
     assert "turnを実行中" not in line
@@ -187,7 +189,11 @@ def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     monkeypatch.setattr(state_file, "read_heartbeat", lambda _directory: {"pid": 1})
     monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, "usage_limit_until": 1_800_000_000.0})
     monkeypatch.setattr(service, "status_line", lambda: None)
-    monkeypatch.setattr(cli, "_session_status", lambda session_id: ("failed" if session_id == "orch-1" else None, None))
+    monkeypatch.setattr(
+        orchestrator_status,
+        "session_state",
+        lambda state: ("failed", {"status": "failed"}) if state.get("orchestrator") == "orch-1" else (None, None),
+    )
     cli.print_status()
     (line,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("オーケストレーター:")]
     assert line.startswith("オーケストレーター: 動いていない（利用上限の解除待ち（")
@@ -207,7 +213,7 @@ def test_publisher_status(
     _status(tmp_path, monkeypatch, running=True, answers={})
     repo = "github.com/example/project"
     owner = publisher.Publisher("peer", "dev", "Linux")
-    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {}})
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {"process_loop": False}})
     monkeypatch.setattr(publisher, "get_publisher", lambda _repo: owner)
     monkeypatch.setattr(publisher_gate, "publisher_state", lambda _owner: state)
     for index, kind in enumerate(("inbox", "inbox", "adopted")):

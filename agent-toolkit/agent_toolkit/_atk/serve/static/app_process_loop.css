@@ -3,6 +3,11 @@
 @layer components {
 /* 状況の帯（ui-band）。場所の選択と要点（ui-metaの1行）の行・タブと介入の行を縦に積む。 pyfltr: allow-comment */
 .process-loop-tabs { display: flex; }
+/* pyfltr: allow-comment 対象が多くてもタブ、介入と本文を残し、状況だけをスクロールする。 */
+.process-loop-summary {
+  max-block-size: 32dvh;
+  overflow-y: auto;
+}
 .process-loop-intervene > summary {
   inline-size: fit-content;
   color: var(--color-secondary-text);
@@ -10,6 +15,7 @@
 }
 /* pyfltr: allow-comment 介入は発話欄の上に重ねて開き（ui-overlay）、状況の帯の高さを変えずに発話欄を残す。 */
 .process-loop-overlay {
+  box-sizing: border-box;
   position: absolute;
   inset-inline: 0;
   inset-block-start: 100%;
@@ -32,6 +38,22 @@
 }
 
 @layer screens {
+/* pyfltr: allow-comment 低い画面では状況と本文を一緒にスクロールし、介入も本文と同じ位置に置く。 */
+@media (height <= 26rem) {
+  .process-loop-screen:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .process-loop-screen .process-loop-body { min-block-size: 60dvh; }
+  .process-loop-summary { max-block-size: 60dvh; }
+  .process-loop-overlay {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 100%;
+    max-block-size: 60dvh;
+  }
+}
 @media (width > 48rem) {
   .process-loop-screen .process-loop-body { scrollbar-gutter: stable both-edges; }
 }

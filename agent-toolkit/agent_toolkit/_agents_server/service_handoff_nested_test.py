@@ -184,10 +184,10 @@ async def test_an_outer_handoff_does_not_change_the_lane_that_collects_two_child
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_public_service_preserves_scoped_launches_across_nested_conversations(tmp_path, monkeypatch):
-    async def no_probe(*_args):
+    async def no_probe(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr(codex_weekly_reserve, "current", no_probe)
+    monkeypatch.setattr(codex_weekly_reserve, "refresh_stale", no_probe)
     monkeypatch.setattr(launch_requests, "check_plugin_commands", no_probe)
     limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     target = {

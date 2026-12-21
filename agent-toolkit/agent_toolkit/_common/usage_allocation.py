@@ -316,6 +316,10 @@ class Store:
         self._environment = environment
         self._clock = clock
 
+    def now(self) -> float:
+        """店の時計の現在時刻。再試行の時期の判定を、店の記録と同じ時計で行うために使う。  pyfltr: allow-comment"""
+        return self._now()
+
     def _now(self) -> float:
         now = self._clock()
         if not math.isfinite(now):

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from agent_toolkit._atk.loop import supervisor_payg
-from agent_toolkit._common import display_time, quota_failure
+from agent_toolkit._common import display_time, quota_failure, status_reader
 
 UNREACHABLE = "照会できない"
 
@@ -43,27 +43,60 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
     return waits
 
 
-def usage_wait(value: Mapping[str, Any]) -> str | None:
-    """実行中の会話が利用上限の解除を待っていれば、解除予定と次に再開を試す予定を返す。  pyfltr: allow-comment"""
+def session_state(state: Mapping[str, Any]) -> tuple[str | None, Mapping[str, Any] | None]:
+    """記録上のオーケストレーターの会話の状態と記録の行。CLIと画面が同じ取得元から読む。  pyfltr: allow-comment
+
+    取得元はスーパーバイザーをrootとする会話の状態の記録（`status_reader.load_root`）である。
+    読めない時は`UNREACHABLE`、記録に無い会話と会話の記録がない時はNoneを状態として返す。
+    """
+    owner, session = state.get("supervisor_id"), state.get("orchestrator")
+    if not isinstance(session, str) or not session:
+        return None, None
+    if not isinstance(owner, str) or not owner:
+        return UNREACHABLE, None
+    snapshot = status_reader.load_root(owner)
+    if snapshot.failures:
+        return UNREACHABLE, None
+    entry = snapshot.sessions.get(session)
+    if entry is None:
+        return None, None
+    return str(entry.get("status") or ""), entry
+
+
+def usage_wait_resets(value: Mapping[str, Any]) -> tuple[bool, str | None]:
+    """実行中の会話が利用上限の解除を待っているかと、表示用の解除予定時刻（取れない時はNone）を返す。  pyfltr: allow-comment"""
     error = value.get("api_error")
     if value.get("status") != "running" or not isinstance(error, Mapping) or error.get("type") != quota_failure.USAGE_LIMIT:
+        return False, None
+    resets = error.get("resets_at")
+    if not isinstance(resets, str) or not resets.strip():
+        return True, None
+    formatted = display_time.format_display_iso(resets, unknown="")
+    return True, formatted or None
+
+
+def usage_wait(value: Mapping[str, Any]) -> str | None:
+    """実行中の会話が利用上限の解除を待っていれば、解除予定と次に再開を試す予定を返す。  pyfltr: allow-comment"""
+    waiting, resets_text = usage_wait_resets(value)
+    if not waiting:
         return None
-    resets, check = error.get("resets_at"), error.get("payg_check_at")
+    error = value["api_error"]
+    check = error.get("payg_check_at")
     parts = [str(error.get("limit_type") or "種類は不明")]
-    parts.append(f"解除予定 {display_time.format_display_iso(resets)}" if isinstance(resets, str) else "解除予定は不明")
-    if isinstance(check, str):
+    parts.append(f"解除予定 {resets_text}" if resets_text is not None else "解除予定は不明")
+    if isinstance(check, str) and check.strip():
         parts.append(f"{display_time.format_display_iso(check)}に従量課金での再開を確かめる")
     return f"利用上限の解除待ち（{'、'.join(parts)}）"
 
 
-type Phase = Literal["起動待ち", "動作中", "待機中", "停止"]
+type Phase = Literal["起動待ち", "解除待ち", "動作中", "待機中", "停止"]
 
 
-def classify(waits: list[str], status: str | None) -> Phase | None:
+def classify(waits: list[str], status: str | None, *, usage_waiting: bool = False) -> Phase | None:
     if waits:
         return "起動待ち"
     if status in ("running", "pending", "starting"):
-        return "動作中"
+        return "解除待ち" if usage_waiting else "動作中"
     if status is None or status == "completed":
         return "待機中"
     if status == UNREACHABLE:

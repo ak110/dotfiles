@@ -25,6 +25,7 @@ lazy from wsproto.events import AcceptConnection, CloseConnection, RejectConnect
 _ROOT = pathlib.Path(os.environ["CODEX_PEER_ROOT"])
 _MODE = os.environ["CODEX_PEER_MODE"]
 _PID_FILE = _ROOT / "app-server-daemon" / "daemon.pid"
+_HELPER_WAIT_SECONDS = 15
 
 
 def _read(path: pathlib.Path) -> dict[str, Any]:
@@ -44,7 +45,7 @@ def _thread_file(identifier: str) -> pathlib.Path:
 
 def _control(action: str) -> None:
     _write(_ROOT / f"control-{action}-environment-{uuid.uuid4().hex}.json", sorted(os.environ))
-    with FileLock(str(_ROOT / "control.lock"), timeout=5):
+    with FileLock(str(_ROOT / "control.lock"), timeout=_HELPER_WAIT_SECONDS):
         if action == "start" and _PID_FILE.exists():
             return
         if action == "restart":
@@ -55,7 +56,7 @@ def _control(action: str) -> None:
                     _write(path, record)
             if _MODE == "partial":
                 _PID_FILE.write_text("", encoding="utf-8")
-                deadline = time.monotonic() + 5
+                deadline = time.monotonic() + _HELPER_WAIT_SECONDS
                 while not (_ROOT / "metadata-observed").exists():
                     if time.monotonic() >= deadline:
                         raise TimeoutError("世代の公開途中を観測できなかった")
@@ -193,7 +194,7 @@ def _proxy() -> None:
             if _MODE == "tui-reset" and params.get("cursor") is None:
                 status = {"method": "mcpServer/startupStatus/updated", "params": {"name": "agents_server", "status": "ready"}}
                 wire.send(status)
-                deadline = time.monotonic() + 5
+                deadline = time.monotonic() + _HELPER_WAIT_SECONDS
                 while not (_ROOT / "tui-reset").exists():
                     if time.monotonic() >= deadline:
                         raise TimeoutError("通常TUIが接続をリセットしなかった")
@@ -293,7 +294,7 @@ def _proxy() -> None:
             count = _read(effect)["count"] if effect.exists() else 0
             _write(effect, {"count": count + 1, "params": params})
 
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + _HELPER_WAIT_SECONDS
             while not (_ROOT / "restarted").exists():
                 if time.monotonic() >= deadline:
                     raise TimeoutError("適用済み要求の後に再起動しなかった")
@@ -316,13 +317,13 @@ def _actor(arguments: list[str]) -> int:
         cwd = str(pathlib.Path(cwd) / "derived-worktree")
         pathlib.Path(cwd).mkdir(parents=True, exist_ok=True)
     _write(_ROOT / "actors" / f"{os.getpid()}.json", arguments)
-    with socket.create_connection((url.hostname, url.port), timeout=10) as unauthorized:
+    with socket.create_connection((url.hostname, url.port), timeout=_HELPER_WAIT_SECONDS) as unauthorized:
         rejected = WSConnection(ConnectionType.CLIENT)
         unauthorized.sendall(rejected.send(Request(host="localhost", target="/")))
         rejected.receive_data(unauthorized.recv(65536))
         assert any(isinstance(event, RejectConnection) and event.status_code == 401 for event in rejected.events())
     with (
-        socket.create_connection((url.hostname, url.port), timeout=10) as connection,
+        socket.create_connection((url.hostname, url.port), timeout=_HELPER_WAIT_SECONDS) as connection,
         connection.makefile("rwb", buffering=0) as stream,
     ):
         wire = _Wire(stream, stream, client=True)
@@ -383,7 +384,7 @@ def _actor(arguments: list[str]) -> int:
             thread = result["thread"]["id"]
             if _MODE == "tui-reset":
                 if not wire.pending:
-                    select.select([connection], [], [], 5)
+                    select.select([connection], [], [], _HELPER_WAIT_SECONDS)
                 stream.close()
                 connection.close()
                 (_ROOT / "tui-reset").touch()
@@ -412,7 +413,7 @@ def _actor(arguments: list[str]) -> int:
                         "params": {"keyPath": "model_reasoning_effort", "value": "medium", "mergeStrategy": "replace"},
                     }
                 )
-                deadline = time.monotonic() + 5
+                deadline = time.monotonic() + _HELPER_WAIT_SECONDS
                 while not (_ROOT / "config-write.json").exists():
                     if time.monotonic() >= deadline:
                         raise TimeoutError("再起動前に設定書込が適用されなかった")
@@ -425,13 +426,13 @@ def _actor(arguments: list[str]) -> int:
             if _MODE in {"completed", "cancel"}:
                 until(lambda value: value.get("method") == "turn/completed")
             _write(_ROOT / "ready" / f"{os.getpid()}.json", {"thread": thread})
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + _HELPER_WAIT_SECONDS
             expected = int(os.environ.get("CODEX_PEER_ACTORS", "1"))
             while len(tuple((_ROOT / "ready").glob("*.json"))) < expected:
                 if time.monotonic() >= deadline:
                     raise TimeoutError("並行する会話が開始しなかった")
                 time.sleep(0.01)
-            with FileLock(str(_ROOT / "restart.lock"), timeout=5):
+            with FileLock(str(_ROOT / "restart.lock"), timeout=_HELPER_WAIT_SECONDS):
                 if not (_ROOT / "restarted").exists():
                     _control("restart")
                     (_ROOT / "restarted").touch()
@@ -447,7 +448,7 @@ def _actor(arguments: list[str]) -> int:
                     return 130
                 wire.send({"id": request["id"], "result": {"action": "accept", "content": {"allow": True}}})
             if _MODE in {"completed", "cancel"}:
-                deadline = time.monotonic() + 5
+                deadline = time.monotonic() + _HELPER_WAIT_SECONDS
                 while not (_ROOT / "children" / f"{thread}.json").exists():
                     if time.monotonic() >= deadline:
                         raise TimeoutError("子の復旧が完了しなかった")

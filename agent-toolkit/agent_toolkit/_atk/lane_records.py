@@ -492,13 +492,10 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
 
 
 def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Path | None = None) -> int:
-    """レーン数の上限を、対象リポジトリ・系統の着手可能な候補の件数`N`から算出する。
+    """レーン数の上限を、対象リポジトリ・系統の`RepositorySnapshot.lane_limit`から求める。
 
-    算出は`min((N+9)//10, max(4, 論理CPU数//2))`（1以上）で、`_plan.selection.lane_bound`による。
-
-    `atk status`の「稼働X/上限」と同じ値で、呼び出し側の入力では広げない。
+    レーン数を出すコマンドと画面の「上限」と同じ値で、呼び出し側の入力では広げない。
     単回のprocess-wiの選定原本が持つ候補数は、算出値より狭める方向にだけ使う。
-    候補が0件でも統合先全体の修正などに1本は使えるよう、下限を1とする。
     originからリポジトリを特定できないときは、そこを対象とするWIがないため候補0件と同じ1とする。 pyfltr: allow-comment
     """
     from agent_toolkit._atk.wi import listing  # noqa: PLC0415
@@ -516,7 +513,7 @@ def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Pat
             base_branch if branch_scope(repo, base_branch) is not None else None,
         )
         snapshot = listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0]
-        limit = max(1, snapshot.lane_limit)
+        limit = snapshot.lane_limit
     if selection_file is not None:
         try:
             narrowed = selection.active_lane_bound(yaml.safe_load(selection_file.read_text(encoding="utf-8")))

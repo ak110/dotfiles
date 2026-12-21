@@ -42,6 +42,7 @@ from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import lease_owner as wi_lease_owner
 from agent_toolkit._atk.wi import mutations as awi_mutations
@@ -175,7 +176,7 @@ class Operations:
             else wi_readiness.ReadinessResult()
         )
         ready = set(readiness.ready)
-        candidates = listing_candidates.selection_names(snapshot, readiness) if needs_readiness else set()
+        division_of = self._divisions(snapshot, branch_registry) if needs_readiness else {}
 
         def matches(name: str, state: str, kind: str | None, metadata: JsonObject) -> bool:
             if state not in selected_states:
@@ -284,7 +285,7 @@ class Operations:
                     **({"target_repo_name": short_name} if short_name else {}),
                     **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
                     "ready": processable and filename in ready,
-                    "candidate": processable and filename in candidates,
+                    "division": division_of.get(filename),
                     "blocked": reason is not None or (processable and answered and filename in readiness.unconfirmed_branches),
                     "blocked_reason": reason,
                     "startable_together": reason is not None and filename in readiness.startable_together,
@@ -298,6 +299,21 @@ class Operations:
         return sorted(
             result, key=lambda item: (item.get("when_idle") is not True, str(item["filename"])), reverse=True
         ), warnings
+
+    def _divisions(self, snapshot: tuple[wi_entries.EntryRecord, ...], branch_registry: wi_branches.Registry) -> dict[str, str]:
+        """登録した対象ごとの区分。一覧の件数は区分を数えるだけにし、同じ条件をここで組み立てない。  pyfltr: allow-comment"""
+        from agent_toolkit._atk.loop import runner, selection  # noqa: PLC0415
+
+        here = selection.observer(runner.root())
+        scopes = listing_candidates.configured_repo_snapshot(
+            self.private_notes, entries=snapshot, branch_settings=branch_registry, partial_results=True
+        )
+        return {
+            name: division for scope in scopes if scope.problem is None for name, division in here.divisions(scope).of.items()
+        }
+
+    def scan_entries(self) -> tuple[list[entry_index.IndexedEntry], list[dict[str, str]]]:
+        return self._entry_index.scan(wi_constants.WI_STATES)
 
     def process_loop_queue(self) -> tuple[list[QueueRow], list[dict[str, str]]]:
         entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)

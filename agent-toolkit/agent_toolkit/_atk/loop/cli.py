@@ -14,9 +14,8 @@ import subprocess
 import time
 from typing import Any
 
-from agent_toolkit._atk import outcome, place
+from agent_toolkit._atk import config_usage_view, outcome, place
 from agent_toolkit._atk.loop import (
-    children,
     intake_status,
     judgment,
     orchestrator_identity,
@@ -27,7 +26,6 @@ from agent_toolkit._atk.loop import (
     runner,
     selection,
     service,
-    sessions,
     snapshot,
     state_file,
     supervisor_records,
@@ -73,11 +71,6 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
         f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
         f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'])}"
     )
-    print(
-        f"着手できる通常のAWI: 未着手（inbox） {_count_text(counts['ready_regular'])}、"
-        f"処理中（processing）を含めると {_count_text(counts['ready_regular_with_processing'])}"
-        "（どちらも依存先と一緒に処理できるAWIを含む）"
-    )
 
 
 def build_status_parser(parser: argparse.ArgumentParser) -> None:
@@ -94,7 +87,11 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="remote_hostsへ接続せず、このホストのスーパーバイザーの記録だけを示す",
     )
-    parser.add_argument("--at", type=float, help="--jsonの集計時刻（UNIX秒）。省略時は現在")
+    parser.add_argument(
+        "--at",
+        type=float,
+        help="--jsonの集計時刻（UNIX秒）。省略時は現在で、工程別の候補（stages）も出す",
+    )
     parser.add_argument("--previous", type=int, help="旧版のatk serveとの互換のために受け取り、使わない")
 
 
@@ -117,7 +114,11 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             )
         else:
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
-    result = {**data, "places": places}
+    result: dict[str, Any] = {**data, "places": places}
+    if args.at is None:
+        # 工程ごとの「新しい作業の起動」と「外れる候補」は、`atk config usage`と同じ結果を使う。  pyfltr: allow-comment
+        # 今の判定なので、集計時刻を指定した取得（`atk serve`の別の場所の画面）には付けない。  pyfltr: allow-comment
+        result["stages"] = config_usage_view.stage_models_view()
     if not args.local:
         from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
 
@@ -183,7 +184,8 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(line)
     state = state_file.read(directory) or {}
     if state.get("orchestrator") or state.get("pending_handoff"):
-        status, usage_wait = _session_status(state["orchestrator"]) if state.get("orchestrator") else (None, None)
+        status, entry = orchestrator_status.session_state(state)
+        usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
         print(orchestrator_line(state, status, usage_wait))
     if isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
@@ -199,6 +201,9 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     except OSError, ValueError, AttributeError:
         pass
     print(claude_guard_line(time.time()))
+    print("工程別の候補（`atk config usage`と同じ判定）:")
+    for line in config_usage_view.stage_model_lines():
+        print(f"  {line}")
     if private_notes is not None:
         now = time.time()
         print_throughput(private_notes, now)
@@ -209,10 +214,14 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
             for notice in publisher_status.notices(lambda: entries):
                 print(notice)
         ready: set[str] = set()
-        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False, actionable=ready)
+        rows, incomplete = lane_presence.resources()
+        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False, actionable=ready, lane_rows=rows)
+        print("リポジトリ・系統:" if queue is not None else "リポジトリ・系統: WIのキューを読めず、区分とレーン数は未取得")
+        for row in [] if queue is None else queue["repositories"] or []:
+            print(f"- {row['line']}")
         print(snapshot.merge_wait_line(queue, state, now))
         if local:
-            for line in lane_presence.from_queue(entries, ready, unknown=queue is None)[1]:
+            for line in lane_presence.from_queue(entries, ready, unknown=queue is None or incomplete, rows=rows)[1]:
                 print(line)
     print(intake_status.display_line())
     print(f"記録: {directory}")
@@ -247,24 +256,6 @@ def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
     return f"監査役: {running}（{'、'.join(parts)}）"
 
 
-def _session_status(session_id: str) -> tuple[str | None, str | None]:
-    """`atk agents show`の会話の状態と、利用上限の解除待ちの説明を返す。agents_serverが知らない会話の状態はNone。
-
-    pyfltr: allow-comment
-    """
-    try:
-        result = children.atk(["agents", "show", session_id], session_id=None, timeout=60)
-    except OSError, subprocess.SubprocessError:
-        return orchestrator_status.UNREACHABLE, None
-    if result.returncode != 0:
-        return None if sessions.UNKNOWN in result.stdout + result.stderr else orchestrator_status.UNREACHABLE, None
-    try:
-        value = children.json_output(result)
-    except ValueError:
-        return orchestrator_status.UNREACHABLE, None
-    return str(value.get("status") or ""), orchestrator_status.usage_wait(value)
-
-
 def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str | None = None) -> str:
     """オーケストレーターが動いているか、動いていなければ待っている理由と次に起動を試す時刻を1行で示す。  pyfltr: allow-comment
 
@@ -273,8 +264,8 @@ def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str
     orchestrator = state.get("orchestrator")
     name = f"{orchestrator}（第{state.get('generation', '?')}世代）" if orchestrator else "なし"
     waits = orchestrator_status.launch_waits(state)
-    phase = orchestrator_status.classify(waits, status)
-    if phase == "動作中" and usage_wait is not None:
+    phase = orchestrator_status.classify(waits, status, usage_waiting=usage_wait is not None)
+    if phase == "解除待ち" and usage_wait is not None:
         return f"オーケストレーター: {name}、{usage_wait}"
     if phase == "動作中":
         return f"オーケストレーター: {name}、動作中（turnを実行中）"

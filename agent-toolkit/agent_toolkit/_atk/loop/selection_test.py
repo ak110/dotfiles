@@ -5,8 +5,8 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import output_file, publisher_gate
-from agent_toolkit._atk.loop import cli, judgment, runner, selection
+from agent_toolkit._atk import output_file
+from agent_toolkit._atk.loop import cli, judgment, publication_scope, runner, selection
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE
@@ -100,16 +100,23 @@ def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: 
 
     table = run("candidates")
 
-    assert "未割当の候補 5件" in table
+    assert (
+        "## github.com/example/foo: 未割当1件、再開1件、一括着手可1件、先行の処理待ち2件、"
+        "レーンに割り当て済み1件、他のセッションが処理中1件\n表の候補 5件" in table
+    )
     assert f"一括着手可（{merge}）" in _line(table, together)
     assert f"先行の処理待ち（{own}）" in _line(table, behind)
     assert f"先行の処理待ち（{behind}）" in _line(table, behind_next)
     assert " マージ用 " in _line(table, merge)
     assert " 再開 " in _line(table, own)
-    monkeypatch.setattr(publisher_gate, "can_publish", lambda repo: False)
+    assert f"他のセッションが処理中: {others}\n" in table
+    monkeypatch.setattr(publication_scope, "responsible", lambda repo: False)
     filtered = run("candidates", "--all")
     assert " マージ用 " not in filtered and " 再開 " in _line(filtered, own)
-    assert f"割り当て済み1件、他のセッションが処理中1件（{others}）" in table
+    assert (
+        "未割当0件、再開1件、一括着手可1件、先行の処理待ち2件、レーンに割り当て済み1件、他のセッションが処理中1件、公開担当の取り込み待ち1件"
+        in filtered
+    )
 
 
 def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:
@@ -144,7 +151,7 @@ def test_later_tables_in_a_conversation_show_changes_and_the_oldest(
 
     table = run("candidates")
     assert _listed(table) == [*names[: selection.OLDEST_LIMIT], body, waiting, unjudged]
-    assert f"未割当の候補 {len(names)}件" in table
+    assert f"表の候補 {len(names)}件" in table
     assert "変わらない候補: 2件" in table and unchanged not in table
 
     _judge(run, tmp_path, {waiting: "先行と同じレーンへ"})
