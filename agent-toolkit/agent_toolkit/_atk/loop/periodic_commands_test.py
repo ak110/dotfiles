@@ -32,7 +32,7 @@ from agent_toolkit._atk.loop import (
     state_file,
 )
 from agent_toolkit._atk.serve import entry_index
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
 from agent_toolkit._common import state_paths, storage_locations
@@ -232,6 +232,18 @@ def _entry(name: str, **metadata: Any) -> entry_index.IndexedEntry:
     return cast(entry_index.IndexedEntry, row)
 
 
+def _startable(count: int) -> dict[str, Any]:
+    return {
+        "divisions": {listing_candidates.UNASSIGNED: count, listing_candidates.TOGETHER: 0},
+        "line": f"{REPO}: 未割当{count}件",
+    }
+
+
+def _status_row(target: str, waiting: int, used: int, limit: int) -> dict[str, Any]:
+    """`atk status --json`の対象ごとの行。区分とレーン数だけを持たせる。  pyfltr: allow-comment"""
+    return {"target": target, "divisions": {listing_candidates.UNASSIGNED: waiting}, "lanes": {"used": used, "limit": limit}}
+
+
 class _Queue:
     """`queue`が照会する既存の関数の結果。既定は対象が1件もない。  pyfltr: allow-comment"""
 
@@ -239,7 +251,7 @@ class _Queue:
         self.status: dict[str, Any] = {"attention": [], "unconfirmed": [], "repositories": []}
         self.entries: list[entry_index.IndexedEntry] = []
         self.readable = True
-        self.queue: dict[str, Any] = {"ready_inbox": 1, "unassigned": {"回答済みUWI": {"count": 0}}}
+        self.queue: dict[str, Any] = {"repositories": [_startable(1)], "unassigned": {"回答済みUWI": {"count": 0}}}
         self.shortfall: list[str] = []
         self.recovery: list[str] = []
         self.reports = 0
@@ -269,7 +281,7 @@ def _iso(stamp: float) -> str:
 
 def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands.Context, queue: _Queue, atk: _Atk) -> None:
     queue.status["attention"] = [{"kind": "publication_pending"}]
-    queue.status["repositories"] = [{"target": REPO, "waiting": 3, "live_lanes": 3, "lane_limit": 3}]
+    queue.status["repositories"] = [_status_row(REPO, 3, 3, 3)]
     queue.entries = [
         _entry("held.md", state="hold", cooldown_until=_iso(SINCE + 60)),
         _entry("seen.md", cooldown_until=_iso(SINCE - 60)),
@@ -278,7 +290,7 @@ def test_queue_is_quiet_when_nothing_needs_a_decision(context: periodic_commands
     assert not queue.run(context).handoff
     assert atk.calls[0] == ["wi", "reconcile-remote"]
     assert not any(call[0] == "review-audit" for call in atk.calls), "着手できる候補があれば照会しない"
-    queue.queue["ready_inbox"] = 0
+    queue.queue["repositories"] = [_startable(0)]
     assert not queue.run(context).handoff
     assert ["review-audit", "pending", "--repo=example/app"] in atk.calls
 
@@ -292,29 +304,29 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "処理量の不足": lambda queue: queue.shortfall.append("  - 処理量: 3時間で10件"),
     "臨時回復": lambda queue: queue.recovery.append("  - 臨時回復"),
     "読めない": lambda queue: setattr(queue, "readable", False),
-    "CopilotとDependabot": lambda queue: (queue.queue.update(ready_inbox=0), setattr(queue, "reports", 2))[0],
+    "CopilotとDependabot": lambda queue: (queue.queue.update(repositories=[_startable(0)]), setattr(queue, "reports", 2))[0],
 }
 
 
 def test_queue_leaves_a_few_waiting_wis_to_the_running_lanes(context: periodic_commands.Context, queue: _Queue) -> None:
     """空きレーンがあっても、`lane_capacity_idle`の指摘が無ければオーケストレーターを起こさない。  pyfltr: allow-comment"""
-    queue.status["repositories"].append({"target": REPO, "waiting": 3, "live_lanes": 2, "lane_limit": 3})
+    queue.status["repositories"].append(_status_row(REPO, 3, 2, 3))
     result = queue.run(context)
     assert not result.handoff
     assert result.queue_counts is not None
-    assert {key: result.queue_counts[key] for key in ("登録", "上限", "未割当")} == {"登録": 2, "上限": 3, "未割当": 3}
+    assert {key: result.queue_counts[key] for key in ("使用中", "上限", "未割当")} == {"使用中": 2, "上限": 3, "未割当": 3}
 
 
 def test_queue_keeps_capacity_and_waiting_together_per_branch(context: periodic_commands.Context, queue: _Queue) -> None:
     from agent_toolkit._atk.loop import supervisor_lines
 
     queue.status["repositories"] = [
-        {"target": "repo@develop", "waiting": 8, "live_lanes": 1, "lane_limit": 1},
-        {"target": "repo@master", "waiting": 0, "live_lanes": 0, "lane_limit": 1},
+        _status_row("repo@develop", 8, 1, 1),
+        _status_row("repo@master", 0, 0, 1),
     ]
     counts = queue.run(context).queue_counts
     text = supervisor_lines.item_line({"id": "test", "periodic": "queue", "queue_counts": counts})
-    assert "repo@develop 登録1、上限1、未割当8。repo@master 登録0、上限1、未割当0。" in text
+    assert "repo@develop 使用中1、上限1、未割当8。repo@master 使用中0、上限1、未割当0。" in text
 
 
 @pytest.mark.parametrize("label", _QUEUE_CASES)
@@ -352,7 +364,7 @@ def test_queue_reads_what_the_status_child_actually_prints(
     queue.queue["unassigned"]["回答済みUWI"].update(count=1)
     result = queue.run(context)
     observed = json.loads(outputs[0])
-    assert [row["processable"] for row in observed["repositories"]] == [1]
+    assert [row["divisions"]["未割当"] for row in observed["repositories"]] == [1]
     assert "コマンドが失敗した" not in result.text and "未割当の回答済みUWIが1件ある" in result.text
 
 
@@ -765,7 +777,7 @@ def test_contended_queue_reads_the_committed_candidates_then_syncs(
     assert outputs[-1].returncode == 0 and after == published
     assert last["freshness"]["wi_queue"] == "pulled"
     assert "wi_queue_lock" not in last["freshness"]
-    assert [row["processable"] for row in last["repositories"]] == [2]
+    assert [row["divisions"]["未割当"] for row in last["repositories"]] == [2]
 
 
 @pytest.mark.parametrize("other_failure", [False, True])

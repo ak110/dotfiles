@@ -179,12 +179,12 @@ def _throughput(item: PendingItem) -> str:
 
 def _capacity(item: PendingItem) -> str:
     counts = item.get("queue_counts") or {}
-    suffixes = [key.removeprefix("登録") for key in counts if key.startswith("登録:")]
+    suffixes = [key.removeprefix("使用中") for key in counts if key.startswith("使用中:")]
     lines = []
     for suffix in suffixes or [""]:
         target = f"{suffix[1:]} " if suffix else ""
         values = []
-        for label in ("登録", "上限", "未割当"):
+        for label in ("使用中", "上限", "未割当"):
             value = counts.get(label + suffix)
             values.append(f"{label}{value if value is not None else '不明'}")
         lines.append(target + "、".join(values))

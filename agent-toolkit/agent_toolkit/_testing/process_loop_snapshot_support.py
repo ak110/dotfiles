@@ -27,6 +27,25 @@ def git(repo: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> No
     subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env=merged)
 
 
+def configure_repository(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *repo_ids: str) -> list[pathlib.Path]:
+    """巡回の対象としてリポジトリを登録する（省略時はdotfiles）。区分とレーン数は登録した対象ごとに数える。
+
+    pyfltr: allow-comment
+    """
+    from agent_toolkit._testing import git_repository  # noqa: PLC0415
+
+    repos = [
+        path if (path / ".git").exists() else git_repository.init_repository(path, origin=f"https://{repo_id}.git")
+        for repo_id in repo_ids or ("github.com/ak110/dotfiles",)
+        for path in [tmp_path / repo_id.replace("/", "_")]
+    ]
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps({str(repo): {"edit": "allow", "path": str(repo), "process_loop": True} for repo in repos}),
+    )
+    return repos
+
+
 def write_wi(path: pathlib.Path, *, frontmatter: str, body: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"---\n{frontmatter.strip()}\n---\n\n{body}\n", encoding="utf-8")
@@ -147,6 +166,7 @@ def init_notes(tmp_path: pathlib.Path, now: int) -> pathlib.Path:
 
 
 def setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    (repo,) = configure_repository(tmp_path, monkeypatch)
     state_root = tmp_path / "state"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     sup_dir = state_root / "process-loop" / "supervisor"
@@ -200,6 +220,7 @@ def setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: py
     active_record = {
         "lane": "lane-01",
         "repo": "/tmp/dotfiles",
+        "common_dir": lane_records.common(repo),
         "branch": "process-wi-lane-01",
         "base_branch": "develop",
         "selection": {"lane_wis": ["20261207-100200-001.md", "20261207-100300-001.md"]},
@@ -214,6 +235,7 @@ def setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: py
     finalized_record = {
         "lane": "lane-02",
         "repo": "/tmp/dotfiles",
+        "common_dir": lane_records.common(repo),
         "branch": "process-wi-lane-02",
         "base_branch": "develop",
         "selection": {"lane_wis": ["20261207-100000-001.md"], "processed_wis": ["20261207-100000-001.md"]},

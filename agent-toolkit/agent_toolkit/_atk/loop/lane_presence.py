@@ -1,5 +1,13 @@
+"""レーンの担当が動いているかの判定と、対象ごとのレーン数。
+
+レーン数を出すコマンドと画面（`atk status`・`atk wi process-loop status`・`snapshot`・`atk serve`）は`usage`の結果だけを出す。
+pyfltr: allow-comment
+"""
+
 from __future__ import annotations
 
+import collections
+import dataclasses
 import pathlib
 import re
 import time
@@ -8,6 +16,28 @@ from typing import Any
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._atk.wi import deferred_merge
 from agent_toolkit._common import private_notes, session_registry
+lazy from agent_toolkit._atk import lane_create, lane_records
+lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
+
+RUNNING = "担当が動作中"
+STOPPED = "担当停止"
+RECOVERY = "回収待ち"
+UNKNOWN = "照合できない"
+STATES = (RUNNING, STOPPED, RECOVERY)
+
+
+def state(row: dict[str, Any]) -> str:
+    """`resources`の1行（`lane_cleanup.summarize_resources`の要約）から、レーンの担当の状態を返す。  pyfltr: allow-comment"""
+    if row.get("delete_action") == "removable":
+        return RECOVERY
+    if "worker_running" not in row:
+        return UNKNOWN
+    sessions = [session_registry.resolve(key) for key in row.get("delegate_sessions", [])]
+    if row["worker_running"] or any(item.state is session_registry.Resolution.RUNNING for item in sessions):
+        return RUNNING
+    if any(item.resume_pending or item.state is session_registry.Resolution.UNREADABLE for item in sessions):
+        return UNKNOWN
+    return STOPPED
 
 
 def classify(rows: list[dict[str, Any]], ready: set[str]) -> tuple[list[str], list[str]]:
@@ -16,14 +46,53 @@ def classify(rows: list[dict[str, Any]], ready: set[str]) -> tuple[list[str], li
         if row.get("recovered") or "worker_running" not in row:
             continue
         name = row.get("display_lane") or row["lane"]
-        sessions = [session_registry.resolve(key) for key in row.get("delegate_sessions", [])]
-        if row["worker_running"] or any(item.state is session_registry.Resolution.RUNNING for item in sessions):
+        found = state(row)
+        if found == RUNNING:
             running.append(name)
-        elif any(item.resume_pending or item.state is session_registry.Resolution.UNREADABLE for item in sessions):
-            continue
-        elif remaining := sorted(ready.intersection(row["remaining_wis"])):
+        elif found == STOPPED and (remaining := sorted(ready.intersection(row["remaining_wis"]))):
             idle.append(f"{name}（{row['lane']}）は担当停止。再開を判断する: {', '.join(remaining)}")
     return running, idle
+
+
+@dataclasses.dataclass(frozen=True)
+class Usage:
+    """対象のレーンの使用と上限。使用中は`atk lane create`が空き番号を探す時に使用中とする割当を数える。
+
+    pyfltr: allow-comment
+    """
+
+    states: tuple[str, ...]
+    limit: int
+
+    @property
+    def full(self) -> bool:
+        return len(self.states) >= self.limit
+
+    def counts(self) -> dict[str, int]:
+        found = collections.Counter(self.states)
+        return {name: found[name] for name in (*STATES, UNKNOWN) if name != UNKNOWN or found[name]}
+
+    def text(self) -> str:
+        detail = "・".join(f"{name}{count}" for name, count in self.counts().items())
+        return f"使用中{len(self.states)}/上限{self.limit}（{detail}）"
+
+    def as_json(self) -> dict[str, Any]:
+        return {"used": len(self.states), "limit": self.limit, "states": self.counts(), "text": self.text()}
+
+
+def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
+    """`rows`は`resources`の結果を対象をまたいで使い回す。統合を終えて回収していない割当は回収待ちとする。
+
+    pyfltr: allow-comment
+    """
+    by_path = {str(row.get("record_path")): row for row in rows}
+    return Usage(
+        tuple(
+            RECOVERY if lane_records.allocation(dict(record))["integrated"] else state(by_path.get(str(path), {}))
+            for path, record in lane_create.slot_records(scope.repository)
+        ),
+        scope.lane_limit,
+    )
 
 
 def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
@@ -38,9 +107,13 @@ def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
 
 
 def resources() -> tuple[list[dict[str, Any]], bool]:
+    """形の壊れた登録があっても、件数を出すコマンドを止めず、照合できない分として返す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import lane_cleanup  # noqa: PLC0415
 
-    return lane_cleanup.summarize_resources(frozenset())
+    try:
+        return lane_cleanup.summarize_resources(frozenset())
+    except OSError, ValueError, TypeError, KeyError, AttributeError:
+        return [], True
 
 
 def from_queue(

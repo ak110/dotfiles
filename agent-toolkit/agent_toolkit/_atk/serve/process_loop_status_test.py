@@ -7,7 +7,6 @@ import os
 import pathlib
 import subprocess
 import types
-from typing import Any
 
 import pytest
 
@@ -23,7 +22,7 @@ def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
 
     def collect(at: float, previous: int | None) -> status.Throughput:
         calls.append((at, previous))
-        return {"windows": [], "ready_regular": None, "ready_regular_with_processing": None, "ready": len(calls)}
+        return {"windows": [], "ready": len(calls)}
 
     cache = status.Samples(collect)
     assert cache.get(18000) is cache.get(19799)
@@ -38,7 +37,7 @@ def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
 
     def collect(_at: float, previous: int | None) -> status.Throughput:
         previous_values.append(previous)
-        return {"windows": [], "ready_regular": None, "ready_regular_with_processing": None, "ready": 3}
+        return {"windows": [], "ready": 3}
 
     cache = status.Samples(collect)
     for now in (19740, 19800, 21600, 23400):
@@ -135,7 +134,8 @@ def test_collect_returns_only_the_items_the_remote_screen_reads(
 
     monkeypatch.setattr(children, "atk", unexpected)
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
-    assert set(observations) == {"at", "lanes", "windows", "orchestrator_status", "actions"}
+    assert set(observations) == {"at", "repositories", "windows", "orchestrator_status", "actions"}
+    assert observations["repositories"] == [], "巡回の対象を登録していなければ対象ごとの行はない"
     assert observations["windows"] == [{"adopted_regular": None}], "未commitのWIは採用の履歴を読めない"
     assert set(observations["actions"]) == {"スーパーバイザーの停止"}
 
@@ -155,41 +155,17 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
     assert judgment.read_judgment(path) is None
 
 
-def test_lanes_count_only_ready_unfinished_lanes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def record(
-        name: str, wis: list[str], *, ready: bool = True, phase: str | None = None, processed: list[str] | None = None
-    ) -> dict[str, Any]:
-        selection = {"lane_wis": wis, "processed_wis": processed or []}
-        return {
-            "record_path": f"/lanes/{name}.json",
-            "record": {"ready": ready, "created_at": "t", "selection": selection, "integration": {"phase": phase}},
-        }
+def test_repositories_are_unknown_when_the_queue_cannot_be_read(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WIを読めない時は、区分とレーン数を0件と区別して未取得にする。  pyfltr: allow-comment"""
 
-    def names(prefix: str, count: int) -> list[str]:
-        return [f"20261207-{prefix}0000-00{i}.md" for i in range(count)]
+    def unreadable(_self: object) -> None:
+        raise OSError("読めない")
 
-    def resources() -> dict[str, Any]:
-        rows = [
-            record("a", names("01", 10)),
-            record("b", names("02", 4)),
-            record("c", names("03", 1)),
-            record("merge", names("12", 2)),
-            record("done", names("04", 5), phase="finalized", processed=names("04", 5)),
-            record("partial", names("06", 2), phase="finalized", processed=names("06", 1)),
-            record("starting", names("05", 4), ready=False),
-        ]
-        return {"errors": [], "records": rows}
-
-    monkeypatch.setattr(lane_records, "list_resources", resources)
     monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
-    observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
-    assert observations["lanes"] == 5
-
-
-def test_lanes_are_unknown_when_registrations_cannot_be_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
-    monkeypatch.setattr(judgment, "lanes", lambda: None)
-    assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["lanes"] is None
+    monkeypatch.setattr(status.wi_operations.Operations, "scan_entries", unreadable)
+    assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["repositories"] is None
 
 
 def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(
@@ -231,7 +207,6 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     counts = status.throughput(status.wi_operations.Operations(tmp_path), now)
     assert counts["windows"][1] == {"adopted": 5, "adopted_regular": 3}
     assert counts["windows"][0] == {"adopted": 1, "adopted_regular": 0}
-    assert counts["ready_regular"] == 1
     assert "backlog_regular" not in counts, "画面の集計は積み残しを読まない"
     judged = status.throughput(status.wi_operations.Operations(tmp_path), now, judged=True)
     assert (judged["backlog_regular"], judged["verdict_regular"]) == (0, "供給分を処理済み"), "窓の開始時点に無い候補は数えない"
@@ -245,63 +220,6 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     unreadable = tmp_path_factory.mktemp("unreadable-notes")
     loop_cli.print_throughput(unreadable, now)
     assert "直近3時間 未確認、直近30分 未確認" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    ("rows", "regular", "regular_with_processing"),
-    [
-        (None, None, None),
-        ([], 0, 0),
-        ([("processing", True, False)], 0, 1),
-        ([("processing", True, False), ("inbox", True, False)], 1, 2),
-        (
-            [
-                ("processing", True, False),
-                ("inbox", True, False),
-                ("inbox", True, True),
-                ("inbox", False, False),
-            ],
-            1,
-            2,
-        ),
-    ],
-)
-def test_status_counts_only_unstarted_ready_regular_wis(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    rows: list[tuple[str, bool, bool]] | None,
-    regular: int | None,
-    regular_with_processing: int | None,
-) -> None:
-    queue = (
-        None
-        if rows is None
-        else [
-            dict(
-                filename=f"20261207-000000-00{index}.md",
-                kind="awi",
-                state=state,
-                ready=eligible,
-                merge_branch=merge,
-                answered=None,
-            )
-            for index, (state, eligible, merge) in enumerate(rows)
-        ]
-    )
-    monkeypatch.setattr(status, "_queue", lambda _ops: queue)
-    monkeypatch.setattr(status, "_history", lambda *_args, **_kwargs: ({}, {}, frozenset()))
-    now = 1796562000
-
-    loop_cli.print_throughput(tmp_path, now)
-    unstarted = "未確認" if regular is None else f"{regular}件"
-    started = "未確認" if regular_with_processing is None else f"{regular_with_processing}件"
-    assert (
-        f"着手できる通常のAWI: 未着手（inbox） {unstarted}、処理中（processing）を含めると {started}" in capsys.readouterr().out
-    )
-
-    loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None, local=True))
-    assert json.loads(capsys.readouterr().out)["windows"] == [{"adopted_regular": 0}]
 
 
 @pytest.mark.parametrize(

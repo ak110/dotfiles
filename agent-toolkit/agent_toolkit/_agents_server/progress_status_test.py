@@ -20,7 +20,8 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk.config_settings import ConfiguredRepository
-from agent_toolkit._atk.wi import lease, listing
+from agent_toolkit._atk.loop import lane_presence
+from agent_toolkit._atk.wi import lease, listing, listing_candidates
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
@@ -223,19 +224,19 @@ def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monke
 
     head = git_repository.run_git(notes, "rev-parse", "HEAD").stdout
     result = json.loads(invoke())
-    assert {row["repo"]: row["processable"] for row in result["repositories"]} == {one_id: 1, two_id: 1}
+    assert {row["repo"]: row["divisions"]["未割当"] for row in result["repositories"]} == {one_id: 1, two_id: 1}
     assert result["freshness"]["wi_queue"] == "local"
-    assert all(row["live_lanes"] == 0 for row in result["repositories"])
+    assert all(row["lanes"]["used"] == 0 for row in result["repositories"])
     assert any(item["source"] == "sessions" for item in result["unconfirmed"])
     assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout == head
 
     pulled = json.loads(invoke("--pull", "--target-repo", str(one)))
-    assert [(row["repo"], row["processable"]) for row in pulled["repositories"]] == [(one_id, 2)]
+    assert [(row["repo"], row["divisions"]["未割当"]) for row in pulled["repositories"]] == [(one_id, 2)]
     assert pulled["freshness"]["wi_queue"] == "pulled"
     assert git_repository.run_git(notes, "rev-parse", "HEAD").stdout != head
     monkeypatch.delenv("AI_AGENT")
     text = invoke("--target-repo", str(one))
-    assert "要対応:" in text and one_id in text and "処理可能2件" in text and two_id not in text
+    assert "要対応:" in text and one_id in text and "未割当2件" in text and two_id not in text
 
 
 def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypatch, capsys):
@@ -286,8 +287,8 @@ def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypa
     structured = json.loads(invoke())
     assert structured["freshness"]["wi_queue"] == "local"
     repositories = {row["repo"]: row for row in structured["repositories"]}
-    assert repositories[two_id]["processable"] == 0 and repositories[two_id]["cooldown"] == 1
-    assert repositories[two_id]["live_lanes"] == 0
+    assert repositories[two_id]["divisions"]["未割当"] == 0 and repositories[two_id]["cooldown"] == 1
+    assert repositories[two_id]["lanes"]["used"] == 0
     assert structured["lanes"][0]["session_id"] == structured["sessions"][0]["session_id"] == lane[1]
     assert "context_tokens" not in structured["sessions"][0]
     assert {row["kind"] for row in structured["attention"] if row.get("target") == one_id} >= {
@@ -300,7 +301,7 @@ def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypa
     monkeypatch.delenv("AI_AGENT")
     summary = invoke()
     assert "統合済み・未公開" in summary and "実行レビュー未収束" in summary and "未確認:" in summary
-    assert f"{two_id}: 処理可能0件、稼働0/" in summary
+    assert f"{two_id}: 未割当0件。レーン 使用中0/上限1（担当が動作中0・担当停止0・回収待ち0）" in summary
 
 
 @pytest.mark.parametrize("worker", [False, True])
@@ -533,7 +534,17 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
         },
     )
     observed = progress_findings.ScopeEvidence(
-        frozenset(), {}, set(waiting), set(waiting), set(lanes), "clear", (), ((), ()), registered_wis=tuple(lanes.values())
+        frozenset(),
+        {},
+        set(waiting),
+        set(waiting),
+        set(lanes),
+        "clear",
+        (),
+        ((), ()),
+        registered_wis=tuple(lanes.values()),
+        divisions=listing_candidates.Divisions(dict.fromkeys(waiting, listing_candidates.UNASSIGNED)),
+        usage=lane_presence.Usage(tuple(lane_presence.RUNNING for _ in lanes), scope.lane_limit),
     )
     report = progress_status.Report()
     owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
@@ -541,7 +552,7 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
     findings = [row for row in report.attention if row["kind"] == "lane_underfilled"]
     assert bool(findings) is underfilled
     row = report.repositories[0]
-    assert row["waiting"] == 39
+    assert row["divisions"][listing_candidates.UNASSIGNED] == 39
     assert row["lane_wis"] == ([] if merge_lanes else sorted(lane_sizes))
     if underfilled:
         report.freshness["checked_at"] = "fixture"
@@ -803,7 +814,7 @@ def test_status_reports_when_idle_awi_after_regular_work_is_complete(
             atk.main(["status", "--json", "--target-repo", str(repo)], home=tmp_path)
         assert result.value.code == 0
         data = json.loads(capsys.readouterr().out)
-        return next(row["processable"] for row in data["repositories"] if row["repo"] == repo_id)
+        return next(row["divisions"]["未割当"] for row in data["repositories"] if row["repo"] == repo_id)
 
     assert count() == 1
     normal.write_text(normal.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
@@ -823,14 +834,16 @@ def test_capacity_uses_unrecovered_registrations(tmp_path, monkeypatch, complete
     )
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(names)), tmp_path)
     monkeypatch.setattr(RepositorySnapshot, "lane_limit", 4)
-    records = [{"record": {"common_dir": str(repo.common_dir), "wis": [name]}} for name in names[:lanes]]
+    records = [
+        {"record_path": f"{name}.json", "record": {"common_dir": str(repo.common_dir), "wis": [name]}} for name in names[:lanes]
+    ]
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
     assigned = progress_evidence.Assignments(complete=complete, uncertain={repo.key} if uncertain else set())
     observed = progress_findings.inspect_scope(scope, assigned, 0, lambda *_: {})
     report = progress_status.Report()
     owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
     progress_status._repository(report, scope, observed, assigned, 0, owners)
-    assert report.repositories[0]["live_lanes"] == lanes
+    assert report.repositories[0]["lanes"]["used"] == lanes
     assert observed.unassigned == set(names[lanes:])
     assert any(issue["kind"] == "lane_capacity_idle" for issue in report.attention) is idle
 
@@ -843,7 +856,7 @@ def test_registered_lane_counts_only_for_its_upstream(tmp_path, monkeypatch, bra
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=(name,)), tmp_path)
     active = {"common_dir": str(repo.common_dir), "wis": [name], "base_branch": "worktree-develop"}
     recovered = dict(active, base_branch="master", recovery={"phase": "done"})
-    records = [{"record": record} for record in (active, recovered)]
+    records = [{"record_path": f"{index}.json", "record": record} for index, record in enumerate((active, recovered))]
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
     monkeypatch.setattr(progress_status.lane_records, "registered_branch", lambda _, base: base.removeprefix("worktree-"))
     observed = progress_findings.inspect_scope(scope, progress_evidence.Assignments(complete=False), 0, lambda *_: {})

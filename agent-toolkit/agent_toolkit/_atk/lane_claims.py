@@ -17,7 +17,7 @@ import typing
 from agent_toolkit._atk import lane_merge_groups, outcome
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._atk.wi import deferred_merge, entries, readiness
+from agent_toolkit._atk.wi import branches, deferred_merge, entries, readiness
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
@@ -59,14 +59,18 @@ def _plan(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Cla
 
 
 def _snapshot(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> Claims:
-    """呼び出し側の排他区間内で所有・状態・待ちを同じ版から読む。  pyfltr: allow-comment"""
+    """呼び出し側の排他区間内で所有・状態・待ちを同じ版から読む。
+
+    待ちは`atk wi process-loop candidates`と同じく系統の登録も読んで求め、未登録の系統を指すWIは同じ理由で着手しない。
+    pyfltr: allow-comment
+    """
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
     foreign = _lane_records.foreign_holders(names, callers)
     available = {path.name: text for path, _, text, _, _ in found if path.name not in foreign}
     lane_merge_groups.require_complete(notes, available)
     states = {path.name: state for path, _repo, _text, state, _kind in found}
     inbox = {name for name in names if states.get(name) == WI_STATE_INBOX}
-    waits = readiness.calculate_readiness(notes, None).blocked_reasons if inbox else {}
+    waits = readiness.calculate_readiness(notes, None, branch_settings=branches.registry()).blocked_reasons if inbox else {}
     started, not_started = [], []
     for name in names:
         if name in foreign or states.get(name) == WI_STATE_PROCESSING:

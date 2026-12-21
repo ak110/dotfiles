@@ -10,11 +10,12 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
-from agent_toolkit._atk.serve import process_loop_status, wi_operations, wi_routes
+from agent_toolkit._atk.serve import wi_operations, wi_routes
 from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, listing_candidates, readiness, sync, uwi_thread
 from agent_toolkit._atk.wi import mutations as wi_mutations
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.process_loop_snapshot_support import configure_repository
 from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit._testing.wi_entry_files import entry_path, write_awi, write_uwi
 
@@ -371,9 +372,9 @@ def test_storage_saves_locally_and_preserves_commit_failure(
         assert entries.entry_state_of(path) == "hold"
 
 
-def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path) -> None:
-
+def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = "github.com/example/repo"
+    configure_repository(tmp_path.parent / f"{tmp_path.name}-repos", monkeypatch, repo)
     write_awi(tmp_path, "first.md")
     write_awi(tmp_path, "second.md", depends_on=("first.md",))
     write_awi(tmp_path, "outside.md", target_repo="github.com/example/other")
@@ -404,8 +405,12 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path) -> 
             "merge.md",
             *([] if target else ["outside.md"]),
         }
-        assert wi_routes.state_counts(rows) == {"ready": len(selected), "processing": 1, "cooldown": 2, "dependency": 1}
-    assert process_loop_status.throughput(operations, 1800000000)["ready_regular"] == 3
+        assert wi_routes.state_counts(rows) == {
+            "processing": 1,
+            "cooldown": 2,
+            "dependency": 1,
+            "divisions": "未割当3件、再開1件、一括着手可1件",
+        }
 
 
 def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> None:
@@ -433,7 +438,6 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
     assert "when_idle" not in rows[0]
     assert rows[1]["when_idle"] is True
     assert rows[1]["blocked_reason"] == "when-idle"
-    assert wi_routes.state_counts(rows)["when_idle"] == 1
     selected, _warnings = operations.entries_with_warnings({"status": "active", "when_idle": "yes"})
     assert [row["filename"] for row in selected] == [minor.name]
     assert operations.detail("inbox", minor.name)["when_idle"] is True
@@ -446,7 +450,10 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
     assert minor.read_text(encoding="utf-8") == original
 
 
-def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(tmp_path: pathlib.Path) -> None:
+def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure_repository(tmp_path.parent / f"{tmp_path.name}-repos", monkeypatch, "github.com/example/repo")
     leaf = write_awi(tmp_path, "leaf.md")
     middle = write_awi(tmp_path, "middle.md", depends_on=("leaf.md",))
     for marked in (leaf, middle):
@@ -458,7 +465,7 @@ def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(tm
     rows, _warnings = operations.entries_with_warnings({"status": "processable"})
     result = {row["filename"]: row for row in rows}
     assert result["leaf.md"]["ready"] is True
-    assert result["middle.md"]["candidate"] is True
+    assert result["middle.md"]["division"] == listing_candidates.TOGETHER
     assert result["middle.md"]["blocked_reason"] == "dependency-unmet-internal"
     assert {name for name, row in result.items() if row["startable_together"]} == {"middle.md"}
 

@@ -119,7 +119,7 @@ def test_capacity_needs_the_minimum_batch_while_lanes_run(
     entries = tuple((tmp_path / name, repo.repo_id, "# WI\n", "inbox", "awi") for name in names)
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(names)), tmp_path)
     assigned = progress_evidence.Assignments(complete=True)
-    records = [{"record": {"common_dir": str(repo.common_dir), "wis": lane}}] if running else []
+    records = [{"record_path": "lane.json", "record": {"common_dir": str(repo.common_dir), "wis": lane}}] if running else []
     monkeypatch.setattr(lane_records, "list_resources", lambda: {"records": records, "errors": []})
 
     observed = progress_findings.inspect_scope(scope, assigned, 0.0, lambda *_: {})
