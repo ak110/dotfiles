@@ -635,6 +635,7 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                             "type": "command",
                             "onFailure": "continue",
                             "command": _CODEX_HOOK_PREFIX + "session_activity" + subject.HOOK_FAILURE_SUFFIX,
+                            "timeout": subject.CODEX_INTERRUPT_TIMEOUT_SECONDS,
                         }
                     ]
                 }
