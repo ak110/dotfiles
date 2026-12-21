@@ -65,14 +65,11 @@ def _homes(args: argparse.Namespace, *, indexed: bool = False) -> _RecordSources
     )
 
 
-def _read_state(path: pathlib.Path, label: str, warnings: list[str]) -> dict[str, Any]:
+def _read_state(path: pathlib.Path, label: str, warnings: list[str], absent: str) -> dict[str, Any]:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        warnings.append(
-            f"{label}が無い: {path}。この方式のレーンとオーケストレーターを区別できない。"
-            "次の操作: その方式が稼働していなかったなら無視し、そうでなければ--state-dirか該当する指定を確かめる"
-        )
+        warnings.append(f"{label}が無い: {path}。この方式のレーンとオーケストレーターを区別できない。次の操作: {absent}")
         return {}
     except (OSError, ValueError) as error:
         raise ValueError(f"{label}を読めない: {path}（{error}）") from error
@@ -393,14 +390,25 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
 def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, Any]:
     period = (args.since, args.until)
     warnings: list[str] = []
-    supervisor = _read_state(args.supervisor_dir / "state.json", "スーパーバイザーの記録（LLMのオーケストレーター）", warnings)
+    supervisor = _read_state(
+        args.supervisor_dir / "state.json",
+        "スーパーバイザーの記録（LLMのオーケストレーター）",
+        warnings,
+        "process-loopを動かしていない環境なら無視し、動かしていれば--state-dirか--supervisor-dirを確かめる",
+    )
     # スーパーバイザーは旧スケジューラーの記録を消す前にscheduler_idを自分の記録へ移す。  # pyfltr: allow-comment
     legacy_scheduler = supervisor.get("legacy_scheduler_id")
     scheduler_warnings: list[str] = []
-    scheduler = _read_state(args.scheduler_state, "常駐スケジューラーの記録", scheduler_warnings)
+    scheduler = _read_state(
+        args.scheduler_state,
+        "撤去済みの常駐スケジューラーの記録",
+        scheduler_warnings,
+        "常駐スケジューラーを使ったことがない環境なら無視する",
+    )
     if not scheduler and isinstance(legacy_scheduler, str) and legacy_scheduler:
         scheduler = {"scheduler_id": legacy_scheduler}
-    else:
+    elif not supervisor:
+        # スーパーバイザーの記録があり旧IDを持たなければ、旧方式は使われていない。  pyfltr: allow-comment
         warnings += scheduler_warnings
     pruned_until = supervisor.get("orchestrators_pruned_until")
     pruned = (

@@ -100,14 +100,6 @@ ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
     "`## 原因分析`を書く前に、この文脈で`agent-basics:bugfix`の起動を確認できない。",
     "`agent-basics:bugfix`を起動し、その手順で原因と類似見直しの範囲を確かめてから原因分析を書いてください。",
 )
-DRAFT_WI_NOT_READ = NoticeText(
-    "この文脈で`agent-toolkit:draft-wi`の起動を確認できないまま、`atk wi add`でAWIを保存しようとしている。",
-    "保存の前に`agent-toolkit:draft-wi`を起動し、「直接起草と独立した検収の選択」で起草者と検収者を決めてください。"
-    "ユーザーから起票を頼まれた場合は`add-awi-by-user`を使ってください。"
-    "保存を終えていたら、保存したAWIを同節の条件で判定し、当たれば独立した担当の検収に出して、"
-    "指摘を`atk wi edit`で反映してください"
-    "（別の担当が起草し委譲元が検収した原稿には重ねない）。",
-)
 CORRECTION_CLASSIFICATION_MISSING = NoticeText(
     "直近のユーザー発話への応答に、有効な`分類:`の行を確認できない。",
     "`agent-toolkit:atk-mode`「発話を受けた最初の応答」に従い、発話の理解に`分類:`の行を添えてください。",
