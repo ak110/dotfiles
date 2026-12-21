@@ -11,7 +11,7 @@ from collections import OrderedDict
 from collections.abc import Generator
 from threading import Lock
 from time import time_ns
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NamedTuple, TypedDict
 
 lazy import psutil
 
@@ -157,11 +157,25 @@ def current_generation(directory: pathlib.Path) -> dict[str, Any] | None:
         return _current_entry(path)
 
 
-def observe_non_accepting(directory: pathlib.Path) -> tuple[int, int] | None:
-    """共有領域の索引から、受付中でない生存確認済みと判定不能の登録数を返す。  pyfltr: allow-comment
+class UnknownGeneration(NamedTuple):
+    name: str
+    version: str
+    reason: str
+
+
+class NonAcceptingObservation(NamedTuple):
+    live: int
+    unknown: list[UnknownGeneration]
+
+
+def observe_non_accepting(directory: pathlib.Path) -> NonAcceptingObservation | None:
+    """共有領域の索引から、受付中でない生存確認済みの登録数と判定不能の登録を返す。  pyfltr: allow-comment
 
     原子的に保存された索引の1版だけを読み、受付や資源の状態は変更しない。
     索引のない領域や判定不能の登録を、確認済みの0件と区別する。
+    公開前の予約は索引に`process`欄を持たないため、起動した世代が書く受付記録のプロセスで判定する。
+    受付記録も無い予約は、起動したプロセスを記録していないため数えない。
+    予約の記録は、同じ版の旧内容が新しい順序で予約し直すのを防ぐため索引から消さない。
     """
     try:
         data = _read_index(directory / "generations.json", allow_missing=False)
@@ -171,27 +185,56 @@ def observe_non_accepting(directory: pathlib.Path) -> tuple[int, int] | None:
             return None
     except OSError, ValueError, KeyError, TypeError:
         return None
-    live = unknown = 0
+    live = 0
+    unknown: list[UnknownGeneration] = []
     for name, entry in generations.items():
         if name == current:
             continue
         process = entry.get("process") if isinstance(entry, dict) else None
-        visible = observe_generation_process(directory, process)
+        if process is None:
+            try:
+                process = _receipt_process(directory, name)
+            except (OSError, ValueError) as error:
+                unknown.append(_unknown(name, entry, f"受付記録を読めない（{type(error).__name__}）"))
+                continue
+            if process is None:
+                continue
+        visible, reason = _observe_generation_process(directory, process)
         live += visible is True
-        unknown += visible is None
-    return live, unknown
+        if visible is None:
+            unknown.append(_unknown(name, entry, reason))
+    return NonAcceptingObservation(live, unknown)
+
+
+def _unknown(name: str, entry: object, reason: str) -> UnknownGeneration:
+    version = entry.get("version") if isinstance(entry, dict) else None
+    return UnknownGeneration(name, version if isinstance(version, str) else "不明", reason)
+
+
+def _receipt_process(directory: pathlib.Path, name: str) -> object:
+    try:
+        receipt = json.loads((directory / f"{name}.json").read_bytes())
+    except FileNotFoundError:
+        return None
+    if not isinstance(receipt, dict) or "process" not in receipt:
+        raise ValueError(f"受付記録が不正: {name}")
+    return receipt.get("process")
 
 
 def observe_generation_process(directory: pathlib.Path, process: object) -> bool | None:
+    return _observe_generation_process(directory, process)[0]
+
+
+def _observe_generation_process(directory: pathlib.Path, process: object) -> tuple[bool | None, str]:
     if not isinstance(process, str) or not re.fullmatch(r"[1-9][0-9]{0,9}:[0-9]{1,20}", process):
-        return None
+        return None, f"process欄が形式不一致（{process!r:.40}）"
     try:
         visible = _generation_process_liveness(process, unknown_start=None)
         if visible is not True and service_alive.held_in_namespace(directory, process):
-            return True
-        return visible
-    except OSError, OverflowError:
-        return None
+            return True, ""
+    except (OSError, OverflowError) as error:
+        return None, f"生存確認で例外（{type(error).__name__}）"
+    return visible, "" if visible is not None else f"プロセスの権限拒否か開始時刻の不明（{process}）"
 
 
 def generation_process_alive(value: object) -> bool:

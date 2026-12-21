@@ -168,17 +168,21 @@ def run(
 def _show_non_accepting_agents() -> None:
     caller = runtime_environment.CallerContext(os.environ, pathlib.Path.cwd())
     directory = service_distribution.normal_namespace(caller)
-    counts = agents_generation_index.observe_non_accepting(directory)
+    observed = agents_generation_index.observe_non_accepting(directory)
     heading = "agents_server: 共有索引で現行受付先ではない世代の生存"
-    if counts is None:
+    if observed is None:
         print(f"{heading}は未確認（索引を確認できない）")
         return
-    live, unknown = counts
+    live, unknown = observed
     if unknown and not live:
-        print(f"{heading}は未確認（判定不能{unknown}件）")
-        return
-    suffix = f"、判定不能{unknown}件" if unknown else ""
-    print(f"{heading}を{live}件確認{suffix}")
+        print(f"{heading}は未確認（判定不能{len(unknown)}件）")
+    else:
+        suffix = f"、判定不能{len(unknown)}件" if unknown else ""
+        print(f"{heading}を{live}件確認{suffix}")
+    for generation in unknown:
+        print(f"  判定不能: {generation.name}（{generation.version}）: {generation.reason}")
+    if unknown:
+        print(f"  索引: {directory / 'generations.json'}")
 
 
 def show_versions(
