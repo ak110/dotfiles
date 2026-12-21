@@ -43,6 +43,16 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 進行中の緊急便があれば重ねない。
 オーケストレーターの居ない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめたときに工程1から始める。
 
+## 各ホストへの反映までの状態の見方
+
+リリースから各ホストへの反映までの段と、今の状態の見方を示す（登録から公開までは`agent-toolkit:atk-mode/references/workflow-overview.md`「要求の登録から公開・振り返りまでの定義元」）。
+
+| 段 | 決める人 | 何を見て決めるか | 結果を書く先 | 今の状態の見方 |
+| --- | --- | --- | --- | --- |
+| `master`へのリリース | 公開担当のオーケストレーター | 便の締切、CIの成功 | リリースPR、`scheduled-releases.json` | `atk wi process-loop status --local`の「記録:」のディレクトリにある`scheduled-releases.json` |
+| 自分のホストへの反映 | 各ホストの定期の更新 | CIが成功したcommit、稼働中の版 | 配布物と稼働中のサービス | `atk serve versions` |
+| ほかのホストへの反映 | 公開担当 | 各ホストの前回の更新のログ | 公開の記録 | ホストごとに`atk serve versions`と`update-dotfiles logs` |
+
 ## 前提: statuslineのバージョン
 
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
