@@ -1,5 +1,5 @@
 ---
-verified-digest: 52033e60b7e248ce676b675a106a88dba738ee39c7a2557838bd501b6ef3d40d
+verified-digest: b83b27aa5b8efbaf05adf357719669776f163e08f1ae61b8c41e2af0ccc9a546
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -141,6 +141,10 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月21日、点検の例外、起動と監査役の照会の失敗、失敗の続く理由、定期の仕事のコマンドを起動できない理由を、journal・状態・UWIの題名へ出す前に秘匿値を伏せるようにした（WI 20261221-111923-001）。
+変えたのは出力と保存する文字列だけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
+各経路の伏せ字は`failure_redaction_test.py`が直接確かめる。
 
 2026年12月21日、`supervisor_handoff.py`が後任の起動の依頼に載せる引き継ぎを、長い時だけ冒頭と省いた節の見出しにした（WI 20261218-153034-001）。
 変えたのは依頼の本文の組み立てだけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。

@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -40,6 +41,7 @@ from agent_toolkit._atk.wi import lease, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.loop import lane_presence
 
@@ -545,10 +547,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--since", type=float, required=True)
     parser.add_argument("--result", type=pathlib.Path, required=True)
     args = parser.parse_args(argv)
-    if scope := os.environ.get(service_distribution.SCOPE_ENV):
-        children.pin_service_scope(scope)
-    context = Context(args.directory, args.supervisor_id, args.since, time.time(), private_notes.default_private_notes())
-    atomic_write(args.result, json.dumps(dataclasses.asdict(execute(args.key, context)), ensure_ascii=False))
+    # 結果と標準エラーは`commands/`のファイルへそのまま残るため、外部の出力が含む秘匿値をここで伏せる。  # pyfltr: allow-comment
+    try:
+        if scope := os.environ.get(service_distribution.SCOPE_ENV):
+            children.pin_service_scope(scope)
+        context = Context(args.directory, args.supervisor_id, args.since, time.time(), private_notes.default_private_notes())
+        result = execute(args.key, context)
+        result = dataclasses.replace(result, text=redact_secrets(result.text))
+        atomic_write(args.result, json.dumps(dataclasses.asdict(result), ensure_ascii=False))
+    except Exception:  # noqa: BLE001  # 未捕捉の例外の本文も伏せてからログへ出す
+        print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
+        return 1
     return 0
 
 

@@ -14,6 +14,7 @@ from typing import Any
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import children, intake_status, lane_timeline, snapshot
 from agent_toolkit._common import display_time
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 HEADING = "## 起動時点の状態"
 PENDING_FULL_BYTES = 400
@@ -50,7 +51,7 @@ def _part(title: str, source: str, read: Any) -> str:
     try:
         lines = list(read())
     except Exception as error:  # noqa: BLE001  # 状態の一部を読めなくても後任の起動を止めない
-        lines = [f"読めなかった（{type(error).__name__}: {error}）。`{source}`で読む。"]
+        lines = [f"読めなかった（{type(error).__name__}: {redact_secrets(str(error))}）。`{source}`で読む。"]
     return f"### {title}（`{source}`）\n\n" + "\n".join(lines or ["なし"])
 
 
@@ -85,7 +86,7 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
         if missing := sorted(set(sessions) - visible):
             ownership += f"。担当一覧にない{'、'.join(missing)}は`atk agents send-message`で同じ会話を続けられる"
     except Exception as error:  # noqa: BLE001  # 割当を読めない登録も、あることは示す
-        wis, ownership = f"読めない（{error}）", ""
+        wis, ownership = f"読めない（{redact_secrets(str(error))}）", ""
     reports = [entry for entry in lane_timeline.report_entries(path, lane) if entry[0] <= now]
     latest = f"{reports[-1][1]} {display_time.format_display_time(reports[-1][0])} {reports[-1][2]}" if reports else "なし"
     phase = (record.get("integration") or {}).get("phase") or "未開始"

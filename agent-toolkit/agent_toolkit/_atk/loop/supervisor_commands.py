@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from agent_toolkit._atk.loop import merge_wait, periodic
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, PendingItem, State
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 COMMAND_TIMEOUT_SECONDS = 1500.0
 """コマンドの仕事1回の上限。次の期日（最短30分）より前に打ち切って失敗を届ける。  pyfltr: allow-comment"""
@@ -66,7 +67,7 @@ class Commands:
         try:
             self.ops.start_command(ident, key, since)
         except OSError as error:
-            self._finish_command(key, CommandResult(True, f"コマンドを起動できない: {error}"))
+            self._finish_command(key, CommandResult(True, f"コマンドを起動できない: {redact_secrets(str(error))}"))
 
     def _collect_command(self, key: str, now: float) -> None:
         run = self.state.periodic_runs[key]
