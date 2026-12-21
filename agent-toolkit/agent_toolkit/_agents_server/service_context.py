@@ -6,7 +6,6 @@ import copy
 import dataclasses
 import logging
 import pathlib
-import re
 import time
 import types
 import uuid
@@ -39,6 +38,7 @@ from agent_toolkit._common import (
     effort_requests,
     process_identity,
     runtime_environment,
+    service_distribution,
     session_registry,
     session_release,
 )
@@ -49,7 +49,6 @@ from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _EXPIRED_ONLY_RECONNECT_GRACE_SECONDS = 300.0
-_NAMESPACE_NAME = re.compile(r"agents-server(?:-(?:standard|elevated))?(?:-isolated-[0-9a-f]{64})?")
 
 
 def _foreign_owner_scopes(directory: pathlib.Path, instances: set[str]) -> dict[str, pathlib.Path]:
@@ -63,7 +62,7 @@ def _foreign_owner_scopes(directory: pathlib.Path, instances: set[str]) -> dict[
         return {}
     matches = {}
     for sibling in directory.parent.iterdir():
-        if sibling == directory or not _NAMESPACE_NAME.fullmatch(sibling.name):
+        if sibling == directory or not service_distribution.NAMESPACE_NAME.fullmatch(sibling.name):
             continue
         if not (sibling / "generations.json").is_file():
             continue

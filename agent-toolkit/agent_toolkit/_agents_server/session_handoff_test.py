@@ -779,6 +779,7 @@ async def test_handoff_uses_current_write_without_model_override(
                 await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "prompt": "残りを起草する"})
             diagnostic = str(rejected.value)
             assert "handoff_from" in diagnostic and "ユーザー" in diagnostic
+            assert "配送区分: rejected" in diagnostic
             assert "根拠" not in diagnostic and "model_override" not in diagnostic
             assert backend.send_calls == 0
         inputs = {"handoff_from": session_id, **({"model_type": "write"} if explicit else {})}

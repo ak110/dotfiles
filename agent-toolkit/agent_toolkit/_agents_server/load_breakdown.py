@@ -9,9 +9,9 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator
-from types import FrameType
 from typing import Any, Literal
 
+from agent_toolkit._agents_server import child_io
 from agent_toolkit._common.service_load import Breakdown
 
 type Operation = Literal[
@@ -44,17 +44,36 @@ class Totals:
         values.site_cpu_ns = _top(values.site_cpu_ns)
         values.site_read_bytes = _top(values.site_read_bytes)
         values.site_read_count = _top(values.site_read_count)
+        values.child_starts = _top(values.child_starts)
+        values.child_read_count = _top(values.child_read_count)
+        values.child_write_count = _top(values.child_write_count)
         values.origins = _top(values.origins)
         return values
 
-    def call(self, kind: str, site: str, cpu_ns: int, read: tuple[int, int] | None) -> None:
+    def started_children(self, sites: list[str]) -> None:
+        with self._lock:
+            starts = self._values.child_starts
+            for site in sites:
+                starts[site] = starts.get(site, 0) + 1
+
+    def ended_child(self, name: str, read_count: int, write_count: int) -> None:
+        with self._lock:
+            for values, count in (
+                (self._values.child_read_count, read_count),
+                (self._values.child_write_count, write_count),
+            ):
+                values[name] = values.get(name, 0) + count
+
+    def call(self, kind: str, site: str, cpu_ns: int, transfer: tuple[int, int, int] | None) -> None:
         with self._lock:
             values = self._values
             values.thread_cpu_ns[kind] = values.thread_cpu_ns.get(kind, 0) + cpu_ns
             values.site_cpu_ns[site] = values.site_cpu_ns.get(site, 0) + cpu_ns
-            if read is not None:
-                values.thread_read_bytes[kind] = values.thread_read_bytes.get(kind, 0) + read[0]
-                values.thread_read_count[kind] = values.thread_read_count.get(kind, 0) + read[1]
+            if transfer is not None:
+                for counts, value in zip(
+                    (values.thread_read_bytes, values.thread_read_count, values.thread_write_count), transfer, strict=True
+                ):
+                    counts[kind] = counts.get(kind, 0) + value
 
     def origin(self, name: str) -> None:
         with self._lock:
@@ -116,30 +135,32 @@ def _task_read(native_id: int | None) -> tuple[int, int] | None:
     return int(values[b"rchar"]), int(values[b"syscr"])
 
 
-def _thread_read() -> tuple[int, int] | None:
+def _thread_transfer() -> tuple[int, int, int] | None:
     try:
         raw = pathlib.Path("/proc/thread-self/io").read_bytes()
     except OSError:
         return None
     values = dict(line.split(b": ", 1) for line in raw.splitlines() if b": " in line)
-    return int(values[b"rchar"]), int(values[b"syscr"])
+    return int(values[b"rchar"]), int(values[b"syscr"]), int(values[b"syscw"])
 
 
 def counted_call[T](totals: Totals, kind: str, function: Callable[..., T], *arguments: Any) -> T:
-    """接続ごとのスレッドで呼び、そのCPUと読み取りを呼出しごとに足す。
+    """接続ごとのスレッドで呼び、そのCPUと読み書きを呼出しごとに足す。
 
     接続ごとのスレッドは接続の終了とともに終わり、1秒ごとの標本にも`/proc/self/task`の差にも最後の分が残らないため、
     呼出しの前後の差で数える。標本は同じスレッドを数えない（`PER_CALL_THREAD_PREFIX`）。  pyfltr: allow-comment
     """
-    cpu, read = _cpu(), _thread_read()
+    cpu, before = _cpu(), _thread_transfer()
     try:
         return function(*arguments)
     finally:
-        end, read_end = _cpu(), _thread_read()
+        end, after = _cpu(), _thread_transfer()
         if cpu is not None and end is not None and end >= cpu:
-            delta = None if read is None or read_end is None else (read_end[0] - read[0], read_end[1] - read[1])
+            delta = (
+                None if before is None or after is None else (after[0] - before[0], after[1] - before[1], after[2] - before[2])
+            )
             name = getattr(function, "__qualname__", type(function).__qualname__)
-            totals.call(kind, f"{function.__module__.removeprefix(_PACKAGE + '.')}:{name}", end - cpu, delta)
+            totals.call(kind, f"{function.__module__.removeprefix(child_io.PACKAGE + '.')}:{name}", end - cpu, delta)
 
 
 def per_call_counter() -> Callable[..., Any] | None:
@@ -175,7 +196,6 @@ def measure(name: Operation) -> Generator[None]:
 # 区間記録の大きさの上限（`service_load`の16KiB）に9区間が収まるよう、関数別は上位だけを残す。  pyfltr: allow-comment
 SITE_LIMIT = 8
 SAMPLE_INTERVAL_SECONDS = 1.0
-_PACKAGE = "agent_toolkit"
 _NUMBERED = re.compile(r"[_-]?\d+$")
 PER_CALL_THREAD_PREFIX = "agents-server-peer"
 
@@ -183,19 +203,6 @@ PER_CALL_THREAD_PREFIX = "agents-server-peer"
 def thread_kind(name: str) -> str:
     """`asyncio_3`や`Thread-2`の番号を除き、同じ種類のスレッドをまとめる。  pyfltr: allow-comment"""
     return "main" if name == "MainThread" else _NUMBERED.sub("", name) or name
-
-
-def frame_site(frame: FrameType | None) -> str:
-    """最も内側の`agent_toolkit`の関数を`<モジュール>:<修飾名>`で返す。無ければ最も内側の関数を返す。  pyfltr: allow-comment"""
-    innermost = frame
-    while frame is not None:
-        module = frame.f_globals.get("__name__", "")
-        if module == _PACKAGE or module.startswith(_PACKAGE + "."):
-            return f"{module.removeprefix(_PACKAGE + '.')}:{frame.f_code.co_qualname}"
-        frame = frame.f_back
-    if innermost is None:
-        return "unknown"
-    return f"{innermost.f_globals.get('__name__', '?')}:{innermost.f_code.co_qualname}"
 
 
 class ThreadSampler:
@@ -210,6 +217,7 @@ class ThreadSampler:
         self._interval = interval
         self._previous: dict[int, int] = {}
         self._previous_read: dict[int, tuple[int, int]] = {}
+        self._children = child_io.ChildSampler() if sys.platform == "linux" else None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -243,13 +251,17 @@ class ThreadSampler:
                 current_read[ident] = io_now
                 if (prev_io := self._previous_read.get(ident)) is not None:
                     delta_read = max(0, io_now[0] - prev_io[0]), max(0, io_now[1] - prev_io[1])
-            self._totals.sample(thread_kind(name), frame_site(frame), cpu - before, delta_read)
+            self._totals.sample(thread_kind(name), child_io.frame_site(frame), cpu - before, delta_read)
         self._previous = current
         self._previous_read = current_read
 
     def _run(self) -> None:
         while not self._stop.wait(self._interval):
             self.sample_once()
+            if self._children is not None:
+                for ended in self._children.poll():
+                    self._totals.ended_child(*ended)
+                self._totals.started_children(child_io.take_started_sites())
 
     def __enter__(self) -> ThreadSampler:
         if hasattr(time, "pthread_getcpuclockid"):

@@ -45,7 +45,6 @@ from agent_toolkit._common import (
     stream_lines,
 )
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, diagnostic_head
-from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.cli-turn")
@@ -280,9 +279,7 @@ class CliTurnManager:
 
     async def prepare_active_reply(self, session: SessionState) -> None:
         del session
-        raise ActionableError(
-            f"the active {self.NAME} turn has not finished", next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION
-        )
+        raise result_projection.resend_after_wait(f"the active {self.NAME} turn has not finished")
 
     async def interrupt(self, session: SessionState) -> None:
         if session.terminal:

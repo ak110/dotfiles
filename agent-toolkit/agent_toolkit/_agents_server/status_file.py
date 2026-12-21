@@ -318,7 +318,7 @@ class StatusFileWriter(StatusResults):
             announced=True,
             status=previous.status,
             started_at=previous.started_at or previous.updated_at or local_now(),
-            last_action="中断結果の回収後に同じ会話を自動で再開する",
+            last_action="中断結果を回収中。回収後は自動で再開しないため、続ける時は同じ会話へsend_messageで依頼する",
         )
         session_registry.LaunchInfo.of(previous).apply_to(waiting)
         self._recovering[previous.session_id] = waiting

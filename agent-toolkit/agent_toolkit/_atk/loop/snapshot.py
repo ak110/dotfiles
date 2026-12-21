@@ -434,6 +434,7 @@ def _retired_row(
         timeline.update(
             verification_runs=metrics.verification_runs,
             verification_failures=metrics.verification_failures,
+            verification_steps=None,
             review_count=metrics.review_count,
         )
     return {

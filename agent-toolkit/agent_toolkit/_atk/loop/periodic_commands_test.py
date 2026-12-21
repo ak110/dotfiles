@@ -618,6 +618,27 @@ def test_followup_hands_over_only_unreadable_sources(context: periodic_commands.
     assert result.handoff and "追従一覧を読めない" in result.text and not _filed(context.notes)
 
 
+def test_followup_continues_where_no_sibling_project_is_listed(
+    context: periodic_commands.Context, ledger: pathlib.Path
+) -> None:
+    (ledger / ".claude/rules/myprojects.md").write_text("# myprojects.md\n\n説明だけを置く。\n", encoding="utf-8")
+    result = periodic_commands.execute("followup", context)
+    assert not result.handoff and _filed(context.notes)
+
+
+@pytest.mark.parametrize(
+    "listed",
+    ["- `D:\\VC\\_Develop\\gv`\n", "### プロジェクト一覧\n\n| 名前 |\n| --- |\n| gv |\n"],
+    ids=["bullets", "unread-table"],
+)
+def test_followup_hands_over_when_listed_siblings_have_no_readable_checkout(
+    context: periodic_commands.Context, ledger: pathlib.Path, listed: str
+) -> None:
+    (ledger / ".claude/rules/myprojects.md").write_text(f"# myprojects.md\n\n{listed}", encoding="utf-8")
+    result = periodic_commands.execute("followup", context)
+    assert result.handoff and "追従一覧を読めない" in result.text and not _filed(context.notes)
+
+
 def test_main_writes_the_result_for_the_supervisor(
     context: periodic_commands.Context, atk: _Atk, tmp_path: pathlib.Path
 ) -> None:
@@ -783,7 +804,7 @@ def test_presence_after_sync(context, queue, monkeypatch, tmp_path, capsys, runn
     result = queue.run(context)
     monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
     monkeypatch.setattr(cli, "print_throughput", lambda *args: None)
-    monkeypatch.setattr(cli, "_session_status", lambda *args: None)
+    monkeypatch.setattr(cli, "_session_status", lambda *args: (None, None))
     monkeypatch.setattr(cli.snapshot, "merge_wait_line", lambda *args: "")
     cli.print_status(context.notes, local=True)
     out = capsys.readouterr().out

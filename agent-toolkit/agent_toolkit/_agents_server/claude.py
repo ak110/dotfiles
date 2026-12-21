@@ -60,8 +60,7 @@ from agent_toolkit._agents_server.session_state import PaygBinding
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, begin_reply
 from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import claude_connection as connection_settings
-from agent_toolkit._common import connection_limit, payg_spending
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common import connection_limit, delivery_class, payg_spending
 
 __all__ = [
     "ClaudeServerManager",
@@ -248,20 +247,26 @@ class ClaudeServerManager(ClaudeStream):
         await run_file_operation(config_resolution.allocation_kinds, "claude")
         limit = connection_limit.current()
         prior_kind = (existing_session.claude_connection or "inherit") if existing_session else connection_kind
-        if limit is not None:
-            limit.require_match("claude", prior_kind)
-            selected_connection = claude_connection.configured_connection(limit.kind, env=child_environment.inherited())
-        else:
-            selected_connection = claude_connection.apply_current_settings(
-                connection_settings.Connection(
-                    cast(connection_settings.ConnectionKind, prior_kind),
-                    api_env_file or (existing_session.claude_api_env_file if existing_session else None),
-                    isolation_env_files,
-                ),
-                role=(existing_session.claude_role if existing_session else None)
-                or engine_types.claude_session_role(model_type),
-                env=child_environment.inherited(),
-            )
+        try:
+            if limit is not None:
+                limit.require_match("claude", prior_kind)
+                selected_connection = claude_connection.configured_connection(limit.kind, env=child_environment.inherited())
+            else:
+                selected_connection = claude_connection.apply_current_settings(
+                    connection_settings.Connection(
+                        cast(connection_settings.ConnectionKind, prior_kind),
+                        api_env_file or (existing_session.claude_api_env_file if existing_session else None),
+                        isolation_env_files,
+                    ),
+                    role=(existing_session.claude_role if existing_session else None)
+                    or engine_types.claude_session_role(model_type),
+                    env=child_environment.inherited(),
+                )
+        except (RuntimeError, ValueError) as error:
+            # 接続を選べない拒否は、CLIの起動と本文の送出より前に確定する。  pyfltr: allow-comment
+            if delivery_class.classify(error) == delivery_class.UNDETERMINED:
+                delivery_class.mark(error, delivery_class.RESENDABLE)
+            raise
         connection_kind = selected_connection.kind
         api_env_file = selected_connection.api_env_file
         isolation_env_files = selected_connection.isolation_env_files
@@ -652,10 +657,7 @@ class ClaudeServerManager(ClaudeStream):
         try:
             async with session.turn_control_lock:
                 if not session.terminal and session.interrupt_requested:
-                    raise ActionableError(
-                        "the active Claude turn is being interrupted",
-                        next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
-                    )
+                    raise result_projection.resend_after_wait("the active Claude turn is being interrupted")
                 future = channel.send("prompt", prompt, payg=payg, **extra)
                 receipt, previous_result = await future
                 actual_delivery = cast(engine_types.ReplyDelivery | Literal["steered"], receipt)

@@ -138,6 +138,7 @@ Claudeが報告した直近の利用可能枠（`usage_limit`）は、Claudeバ�
 MCPサーバーの常駐監視処理が予定時刻に該当セッションへ継続リクエストを送信し、正常なモデル出力が得られた時点で利用制限の記録と`api_error`を削除する。
 保留中の結果は`auto_resume_deadline`や保持期限の適用対象から除外される。
 状態ファイル、`show`、`list`、ならびに各種CLIに対しては、`limit_type`と`resets_at`を`api_error`の公開項目として反映する。
+解除予定より前に従量課金での再開を確かめる会話では、次に確かめる時刻を`payg_check_at`に示す（時刻の決め方は[API失敗と利用上限の待機](design-agents-runtime-usage-wait.md)）。
 Claudeの上限待ちでは、接続別の失敗理由（`connection_failures`）と従量課金を見送った理由や移行後に接続が失敗した理由（`payg_reason`）も示す。
 接続別の理由には判定済みの分類と上限の情報を使い、応答の原文を含めない。
 Claudeの週次・5時間の拒否では同じClaudeの別接続を優先し、なければ待つ。

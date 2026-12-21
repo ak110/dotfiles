@@ -1,9 +1,10 @@
 """CLIと画面が同じ待ち理由と会話の状態を使って稼働を判定する。  pyfltr: allow-comment"""
 
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from agent_toolkit._atk.loop import supervisor_payg
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, quota_failure
 
 UNREACHABLE = "照会できない"
 
@@ -40,6 +41,19 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
         reason = dist.get("reason") or "理由不明"
         waits.append(f"起動失敗時の配布物更新（{dist.get('status')}）: {reason}")
     return waits
+
+
+def usage_wait(value: Mapping[str, Any]) -> str | None:
+    """実行中の会話が利用上限の解除を待っていれば、解除予定と次に再開を試す予定を返す。  pyfltr: allow-comment"""
+    error = value.get("api_error")
+    if value.get("status") != "running" or not isinstance(error, Mapping) or error.get("type") != quota_failure.USAGE_LIMIT:
+        return None
+    resets, check = error.get("resets_at"), error.get("payg_check_at")
+    parts = [str(error.get("limit_type") or "種類は不明")]
+    parts.append(f"解除予定 {display_time.format_display_iso(resets)}" if isinstance(resets, str) else "解除予定は不明")
+    if isinstance(check, str):
+        parts.append(f"{display_time.format_display_iso(check)}に従量課金での再開を確かめる")
+    return f"利用上限の解除待ち（{'、'.join(parts)}）"
 
 
 type Phase = Literal["起動待ち", "動作中", "待機中", "停止"]

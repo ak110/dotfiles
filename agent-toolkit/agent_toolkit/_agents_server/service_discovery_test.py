@@ -11,7 +11,7 @@ import pytest
 from mcp.types import Tool
 
 from agent_toolkit._agents_server import mcp_tools, service, service_forward, service_transport, service_types
-from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
+from agent_toolkit._agents_server.service_acceptance import ServiceAcceptance
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import plugin_environment, runtime_environment, service_distribution
 from agent_toolkit._testing import service_lifetime, service_ready
@@ -108,7 +108,7 @@ async def test_stdio_discovery_while_preparing(
     monkeypatch.setattr(mcp_tools.mcp, "list_tools", service_tools)
 
     stalled, release, stop = asyncio.Event(), asyncio.Event(), asyncio.Event()
-    publish = ServiceCoordinator.publish
+    publish = ServiceAcceptance.publish
     call = service_transport.AsyncPeer.call
     forwarded: list[dict] = []
     initialization: list[dict] = []
@@ -117,7 +117,7 @@ async def test_stdio_discovery_while_preparing(
         stalled.set()
         await release.wait()
 
-    async def gated_publish(coordinator: ServiceCoordinator) -> service_types.PublishedGeneration:
+    async def gated_publish(coordinator: ServiceAcceptance) -> service_types.PublishedGeneration:
         if stall == "publish":
             await gate()
         if outcome == "publish-error":
@@ -148,7 +148,7 @@ async def test_stdio_discovery_while_preparing(
                 acknowledged.set()
         return result
 
-    monkeypatch.setattr(ServiceCoordinator, "publish", gated_publish)
+    monkeypatch.setattr(ServiceAcceptance, "publish", gated_publish)
     monkeypatch.setattr(service_transport.AsyncPeer, "call", observe_peer)
     # pyfltr: allow-comment 試験が失敗・中断しても、起動した次世代と転送側を別プロセスで回収する。
     with service_lifetime.guard(state):

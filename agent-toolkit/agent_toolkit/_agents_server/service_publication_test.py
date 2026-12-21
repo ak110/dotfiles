@@ -18,6 +18,7 @@ import pytest
 
 from agent_toolkit._agents_server import (
     service,
+    service_acceptance,
     service_coordinator,
     service_forward,
     service_io,
@@ -408,7 +409,7 @@ async def test_publication_without_commit_requires_handover_record(
             with pytest.raises(RuntimeError, match="会話移転の確定記録"):
                 await coordinator.publish()
         else:
-            monkeypatch.setattr(service_coordinator, "_COMMIT_WAIT_SECONDS", 0.5)
+            monkeypatch.setattr(service_acceptance, "_COMMIT_WAIT_SECONDS", 0.5)
             with pytest.raises(EOFError):
                 await coordinator.publish()
         current = registry.current()
@@ -716,7 +717,7 @@ async def _publisher_with_delayed_commit_response(
 async def test_first_commit_response_deadline_releases_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, prepare_delay: float
 ) -> None:
-    monkeypatch.setattr(service_coordinator, "_COMMIT_WAIT_SECONDS", _COMMIT_WAIT)
+    monkeypatch.setattr(service_acceptance, "_COMMIT_WAIT_SECONDS", _COMMIT_WAIT)
     async with _publisher_with_delayed_commit_response(tmp_path, monkeypatch) as new:
         deliver = service_rpc.request
         loop = asyncio.get_running_loop()
@@ -754,7 +755,7 @@ async def test_commit_retry_deadline_returns_first_error_and_releases_publicatio
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, delay_response: bool
 ) -> None:
     """確定の応答が止まっても、失敗し続けても、10秒で最初のエラーを返して後続の公開を通す。"""
-    monkeypatch.setattr(service_coordinator, "_COMMIT_WAIT_SECONDS", _COMMIT_WAIT)
+    monkeypatch.setattr(service_acceptance, "_COMMIT_WAIT_SECONDS", _COMMIT_WAIT)
     async with _publisher_with_delayed_commit_response(tmp_path, monkeypatch) as new:
         deliver = service_rpc.request
         first_failure: asyncio.Future[float] = asyncio.get_running_loop().create_future()

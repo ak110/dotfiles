@@ -206,7 +206,7 @@ def _worker() -> int:
         patch.setattr(service_transport, "listen", local_listener)
         patch.setattr(service_transport, "connect", unexpected_connect)
         patch.setattr(service, "_process_name", lambda _pid: "synthetic")
-        patch.setattr(service.load_breakdown, "_thread_read", lambda: None)
+        patch.setattr(service.load_breakdown, "_thread_transfer", lambda: None)
         patch.setattr(service.plugin_root, "retain_existing_copies", lambda: None)
         patch.setattr(service.host_observation, "observe_host", lambda _pid: (None, None))
         patch.setattr(service.ServiceManagers, "_monitor", monitor)

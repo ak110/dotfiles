@@ -98,7 +98,7 @@ async def test_per_connection_threads_and_origins_reach_the_window_record(tmp_pa
     kind = load_breakdown.PER_CALL_THREAD_PREFIX
     with load_breakdown.CURRENT.set(recorder.totals):
         await recorder.sample(at=0, wall_time=0, active=2, events=0)
-        recorder.totals.call(kind, "_agents_server.service_transport:receive", 7, (4096, 3))
+        recorder.totals.call(kind, "_agents_server.service_transport:receive", 7, (4096, 3, 2))
         load_breakdown.origin("python3:list_sessions")
         load_breakdown.origin("python3:list_sessions")
         for at in range(10, 301, 10):
@@ -109,4 +109,5 @@ async def test_per_connection_threads_and_origins_reach_the_window_record(tmp_pa
     assert row.breakdown.site_cpu_ns["_agents_server.service_transport:receive"] == 7
     assert row.breakdown.thread_read_bytes == {kind: 4096}
     assert row.breakdown.thread_read_count == {kind: 3}
+    assert row.breakdown.thread_write_count == {kind: 2}
     assert row.breakdown.origins == {"python3:list_sessions": 2}

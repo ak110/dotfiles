@@ -9,7 +9,7 @@ import types
 
 import pytest
 
-from agent_toolkit._common import payg_budget, session_cost_records, session_registry, state_paths
+from agent_toolkit._common import payg_budget, payg_ledgers, session_cost_records, session_registry, state_paths
 
 
 def test_parse_and_normalize_budget() -> None:
@@ -410,13 +410,13 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     for number, path in paths.items():
         write(path, response(f"first-{number}"), stamp)
     read: list[pathlib.Path] = []
-    original = payg_budget._read_record
+    original = payg_ledgers.read_record
 
     def counting(path: pathlib.Path) -> tuple[list[dict], bool]:
         read.append(path)
         return original(path)
 
-    monkeypatch.setattr(payg_budget, "_read_record", counting)
+    monkeypatch.setattr(payg_ledgers, "read_record", counting)
 
     def total() -> float:
         return payg_budget.weekly_payg_spend_usd("claude", now=now, state_root=state)

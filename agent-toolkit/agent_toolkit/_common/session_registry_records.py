@@ -40,11 +40,20 @@ OWNER_PROCESSES_EXITED: InterruptionReason = "owner_processes_exited"
 OWNER_SERVER_STOPPED: InterruptionReason = "owner_server_stopped"
 
 
+_AFTER_COLLECTION = (
+    "; once this result has been collected the session is not resumed automatically, "
+    "so call send_message with the same session_id to continue it"
+)
+
+
 INTERRUPTION_MESSAGES: dict[str, str] = {
     OWNER_PROCESSES_EXITED: (
         "the owning agents_server exited without publishing the terminal state, and no process running the turn remains"
+        + _AFTER_COLLECTION
     ),
-    OWNER_SERVER_STOPPED: "the owning agents_server stopped while the turn was running and published it as interrupted",
+    OWNER_SERVER_STOPPED: (
+        "the owning agents_server stopped while the turn was running and published it as interrupted" + _AFTER_COLLECTION
+    ),
 }
 
 

@@ -29,7 +29,7 @@ class _Network:
         monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / self.current.get())
         monkeypatch.setattr(payg_peers, "_cache", {})
         monkeypatch.setattr(payg_budget, "_spend_cache", {})
-        monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *a, **kw: self.used[self.current.get()])
+        monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", self.spend)
         monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *a: 5)
         monkeypatch.setattr(config_resolution, "resolve_mutable_setting", self.setting)
         monkeypatch.setattr(settings_routes, "_remote_snapshot", self.snapshot)
@@ -37,6 +37,12 @@ class _Network:
         monkeypatch.setattr(payg_budget, "_cached_weekly_spend", lambda *a: (self.used[self.current.get()], 0.0))
         monkeypatch.setattr(settings_routes, "_posix_runner", lambda host: True)
         monkeypatch.setattr(settings_routes, "_ssh", self.rpc)
+
+    def spend(self, *_args, untracked=None, **_kwargs):
+        used = self.used[self.current.get()]
+        if untracked is not None and used:
+            untracked.groups.append(payg_budget.SessionSpend(("other",), used, True))
+        return used
 
     def setting(self, key):
         h = self.current.get()

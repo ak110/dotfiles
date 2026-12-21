@@ -122,8 +122,10 @@ def _rejected_before_save(attempt: PlanSaveAttempt, result: CommandResult | None
         environment = physical["execution_conditions"]["environment"]
         stderr = pathlib.Path(result["stderr_path"]).read_text(encoding="utf-8")
         diagnostic = [f"失敗: 操作を拒否した: {problem.reason}", next_action.next_action_line(problem.next_action)]
+        receipt = lane_records.command_receipt(physical)
+        added = {name for name in lane_records.RECEIPT_MEASUREMENTS if name not in result}
         return (
-            lane_records.command_receipt(physical) == result
+            {name: value for name, value in receipt.items() if name not in added} == result
             and physical["timed_out"] is False
             and physical["signal"] is None
             and environment.get(plans_save_evidence.ENV) == hashlib.sha256(evidence.encode("utf-8")).hexdigest()

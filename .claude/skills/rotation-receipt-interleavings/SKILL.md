@@ -1,5 +1,5 @@
 ---
-verified-digest: c5b47c3f9e5de6789e93b8f2373beaa8228752c8263027a50825db101d397625
+verified-digest: 59f91a5b3ac751de06439ddd7330c10f6f9fc5f1d725b854d70822d639949ce0
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -88,6 +88,12 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。
 起動判定と所有の順序を保ち、診断の内容は`agent-toolkit/agent_toolkit/_agents_server/service_start_dispatch_test.py::test_sync_caller_scope_logs_only_fixed_metadata`で検証した。
 
+2026年12月21日、0件の判定の診断で状態ファイルの不在と解釈の失敗を分けて示す変更（WI 20261221-103611-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
+待機の判定と終了コードは変わらず、表示の違いはモデルの外で`_agents_server/wait_origins_test.py`が直接確かめる。
+同日、自動再開が引き取った結果の印へ引き取った主体を書く変更（WI 20261218-161811-001）の後にも、上の3コマンドと変異2件を実行し、同じ結果だった。
+印は案内と回収の順序を変えず、主体の区別はモデルの外で`_agents_server/manager_recovery_test.py`が直接確かめる。
+
 2026年12月21日、引き継ぎの所有の照合で、スーパーバイザーと歴代のオーケストレーターを同じ所有者とみなす変更（`StartRequests.same_owner`）の後に、モデルと変異2件、引き継ぎと待機の実操作の試験を実行した。
 モデルの9件と、実操作を含む関連の試験206件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
 モデルの所有者は会話1つで表すため、この同一視はモデルの外である。
@@ -101,6 +107,7 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 後任の予約と所有の順序は変わらず、文面と応答はモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`_agents_server/service_start_requests_test.py`が直接確かめる。
 
 同日、上の3つの変更（所有の照合の同一視、接続の種別の記録、追送の拒否文と`start_status`の表示）を同じ系統へ合わせた後に、モデルの試験9件、引き継ぎ・待機・起動要求の実操作の試験81件、変異2件の検出が成功した。
+さらに`develop`の上の2つの変更（WI 20261221-103611-001・20261218-161811-001）と合わせた後にも、モデルと実操作の試験90件、変異2件の検出が成功した。
 
 ## 検査が働く証拠
 

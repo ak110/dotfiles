@@ -11,7 +11,7 @@ import sys
 import tomllib
 import typing
 
-from agent_toolkit._atk import lane_plan_save, outcome, run_command
+from agent_toolkit._atk import lane_plan_save, outcome, run_command, verification_failures
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi import layout as _wi_entry_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
@@ -192,7 +192,14 @@ class IntegrationStepError(ValueError):
         super().__init__(message)
         keys = ("phase", "completed", "old_head", "new_head", "target_head", "integrated_head")
         self.result = {key: state[key] for key in keys if key in state}
-        result_keys = ("record_path", "child_exit_code", "stdout_path", "stderr_path", "narrowed_from")
+        result_keys = (
+            "record_path",
+            "child_exit_code",
+            "stdout_path",
+            "stderr_path",
+            "narrowed_from",
+            *_lane_records.RECEIPT_MEASUREMENTS,
+        )
         self.result.update(
             record_path=record_path,
             failed_step=step,
@@ -253,6 +260,8 @@ def integration_command(
     result = dict(observed)
     if narrow_from is not None:
         result["narrowed_from"] = narrow_from
+    if is_verification and code and (failed := verification_failures.failed_tests(result)):
+        result["failed_tests"] = failed
     observed = _lane_records.persist_observed(record, key, result)
     if code == 0 and (transition := _finalization_transition(key, argv)) is not None:
         observed["wi_transition"] = transition
@@ -260,10 +269,20 @@ def integration_command(
     if code == 0 and plan_args is None:
         state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
+    unstable = ""
+    if is_verification and isinstance(observed.get("record_path"), str):
+        history = pathlib.Path(observed["record_path"]).parents[1]
+        unstable = verification_failures.unstable_note(history, {**result, "record_path": observed["record_path"]})
     if code:
         resume = RESUME_WITHOUT_RESTART_REVIEW if state["phase"] == "git-integrated" else "同じlane integrateで再開する"
-        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}。{resume}"
+        notes = (verification_failures.describe_running(observed.get("running")), unstable)
+        detail = "".join(f"。{note}" for note in notes if note)
+        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}{detail}。{resume}"
         raise IntegrationStepError(message, state, record["record_path"], key)
+    if unstable:
+        outcome.report_warning(
+            f"統合の{key}: {unstable}", next_action="統合は続くため、示した試験の不安定さを別の作業として直す"
+        )
     if plan_args is not None:
         evidence = pathlib.Path(state["plan_saves"][key]["evidence"])
         if error := lane_plan_save.finish(record, state, key, plan_args, evidence, saved_state="local"):
@@ -393,13 +412,18 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
     _lane_records.save(pathlib.Path(record["record_path"]), record)
 
 
-def _previous_failure(record: dict[str, typing.Any], key: str, argv: list[str], cwd: pathlib.Path) -> str | None:
-    """`--restart-review`の前の統合で同じ段が同じargvのまま試験の失敗で終わり、そのHEADが今のHEADの真の祖先なら記録を返す。
+def _previous_failure(
+    record: dict[str, typing.Any], state: dict[str, typing.Any], key: str, argv: list[str], cwd: pathlib.Path
+) -> str | None:
+    """同じ段の前の回が同じargvのまま試験の失敗で終わり、そのHEADが今のHEADか、その祖先なら記録を返す。
+
+    前の回は、この統合の再開ならその前の実行、`--restart-review`の後の初回なら前の統合の実行とする。
 
     時間切れ・シグナル・保存の失敗で終わった実行と、記録やそのHEADを読めない場合は返さない（検証コマンドは全体を実行する）。
     pyfltr: allow-comment
     """
-    previous = record.get("previous_integration", {}).get("results", {}).get(key, {}).get("record_path")
+    results = [source.get("results", {}).get(key, {}) for source in (state, record.get("previous_integration", {}))]
+    previous = next((path for result in results if (path := result.get("record_path"))), None)
     if not isinstance(previous, str) or not previous:
         return None
     try:
@@ -417,7 +441,7 @@ def _previous_failure(record: dict[str, typing.Any], key: str, argv: list[str], 
         return None
     head = observed.get("git_head")
     current = _lane_records.git(cwd, "rev-parse", "HEAD")
-    if not isinstance(head, str) or head == current:
+    if not isinstance(head, str):
         return None
     try:
         return previous if _lane_records.is_ancestor(cwd, head, current) else None
@@ -511,7 +535,7 @@ def verify(
                 cwd,
                 timeout=state["input"]["manifest"].get("verification_timeout"),
                 shared_slot=shared_slot and not git_diff_check,
-                narrow_from=None if reuse_records else _previous_failure(record, key, argv, cwd),
+                narrow_from=None if reuse_records else _previous_failure(record, state, key, argv, cwd),
             )
 
 

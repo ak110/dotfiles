@@ -103,6 +103,12 @@ def payg_budget_status(
     return payg_spending.default().with_reservations(status) if include_reservations else status
 
 
+def payg_turn_fits(engine: str, *, model: str | None, role: str) -> bool:
+    """従量課金の新しいturnを、今の週予算と使用額で始められる見込みかを返す。 pyfltr: allow-comment"""
+    status = payg_budget_status(engine, refresh_peers=True, include_reservations=False)
+    return payg_spending.default().fits(status, model, role)
+
+
 def open_payg_turn(
     engine: str, *, launch: str, turn: str, model: str | None, role: str, session_id: str | None = None
 ) -> payg_spending.Turn:

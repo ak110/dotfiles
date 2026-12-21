@@ -827,6 +827,10 @@ def integration_receipt(state: dict[str, typing.Any]) -> dict[str, typing.Any]:
     }
 
 
+# 受領記録へ後から足した欄。旧版が保存した受領記録には無い。  pyfltr: allow-comment
+RECEIPT_MEASUREMENTS = ("timing", "argv_digest", "failed_tests", "running")
+
+
 def command_receipt(observed: Mapping[str, object]) -> dict[str, typing.Any]:
     return {
         key: observed[key]
@@ -842,6 +846,7 @@ def command_receipt(observed: Mapping[str, object]) -> dict[str, typing.Any]:
             "reused_from",
             "narrowed_from",
             "wi_transition",
+            *RECEIPT_MEASUREMENTS,
         )
         if key in observed
     }

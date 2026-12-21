@@ -52,6 +52,8 @@ _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
 _WI_NAME = re.compile(r"\d{8}-\d{6}-\d{3,}\.md")
 _PROJECT_ROW = re.compile(r"^\| `(~/[^`]+)` \|", re.MULTILINE)
+_PROJECT_LIST = re.compile(r"^#+ プロジェクト一覧|^- `(?:[A-Za-z]:\\|~/|/)", re.MULTILINE)
+"""姉妹プロジェクトの記述がある印（表の見出しか、パスの箇条書き）。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -389,10 +391,14 @@ def _glatasks(context: Context) -> CommandResult:
 
 
 def _siblings(home: pathlib.Path) -> set[pathlib.Path]:
-    """追従AWIが別に届く姉妹プロジェクトの作業ツリー。一覧を読めなければ例外にする。  pyfltr: allow-comment"""
-    rows = _PROJECT_ROW.findall((home / ".claude/rules/myprojects.md").read_text(encoding="utf-8"))
-    if not rows:
-        raise ValueError("myprojects.mdにプロジェクト一覧がなく、姉妹プロジェクトを除けない")
+    """追従AWIが別に届く姉妹プロジェクトの作業ツリー。  pyfltr: allow-comment
+
+    姉妹プロジェクトの記述がないホストでは空とし、記述があるのに作業ツリーを読めなければ例外にする。
+    """
+    text = (home / ".claude/rules/myprojects.md").read_text(encoding="utf-8")
+    rows = _PROJECT_ROW.findall(text)
+    if not rows and _PROJECT_LIST.search(text):
+        raise ValueError("myprojects.mdの姉妹プロジェクトの作業ツリーを読めず、姉妹プロジェクトを除けない")
     return {(home / row.removeprefix("~/")).resolve() for row in rows}
 
 

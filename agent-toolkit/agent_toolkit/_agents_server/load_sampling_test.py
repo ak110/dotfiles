@@ -364,14 +364,14 @@ async def test_move_failure_sets_backoff_and_suppresses_immediate_retry(tmp_path
     coord._reaper = None
     coord.generation = "old-gen"
     coord.target = {"generation": "old-gen", "process": "1:1"}
-    session = SimpleNamespace(session_id="sess-loop", engine="codex")
+    session = SimpleNamespace(session_id="sess-loop", engine="codex", turn_seq=1, turn_id=None)
     conversation = SimpleNamespace(manager=SimpleNamespace(sessions={"sess-loop": session}, _backends={}), active=True)
     coord.managers = SimpleNamespace(conversations={"parent": conversation})
     coord.registry = MagicMock()
     coord._current = lambda: {"generation": "new-gen", "process": "2:2"}
     coord._retry_adoptions = MagicMock(side_effect=lambda: asyncio.sleep(0))
     coord._reclaim_from_older = MagicMock(side_effect=lambda _c: asyncio.sleep(0, result=False))
-    coord._conversation = lambda _sid: conversation
+    coord._conversation = lambda _sid: ("parent", conversation)
     coord._ended_turn = lambda _s: True
     coord._client = lambda _b, _sid: None
     coord.gate = SimpleNamespace(observe_current=MagicMock(side_effect=lambda _c: asyncio.sleep(0)))
