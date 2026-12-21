@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.loop import boot_state, children, runner, supervisor_records
+from agent_toolkit._atk.wi import provisional
 from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._testing.lane_support import hold_leases
 from agent_toolkit._testing.process_loop_snapshot_support import init_notes, setup_supervisor_and_lanes
@@ -159,6 +160,8 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
     monkeypatch.setattr(children, "atk", atk)
     monkeypatch.setattr(private_notes, "default_private_notes", lambda: notes)
     monkeypatch.setattr(boot_state, "text", text)
+    policy = provisional.Policy("agent-toolkit", "非公開の根拠", "候補を再確認する", "解除の条件")
+    monkeypatch.setattr(provisional, "current", lambda root, cwd: {"sample.md": policy})
     operations = runner.AgentsOperations(directory)
 
     class ReviewArguments(supervisor_records.AuditArguments):
@@ -191,6 +194,10 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
     for _ in range(2):
         operations.start("key", arguments)
     assert [boot_state.HEADING in call["prompt"] for call in submitted] == [attached]
+    prompt = submitted[0]["prompt"]
+    assert (policy.rule in prompt) == attached
+    assert (policy.target in prompt) == attached
+    assert policy.basis not in prompt and policy.release not in prompt
     assert len(collected) == int(attached)
     assert arguments["prompt"] == "動く"
 

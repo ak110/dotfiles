@@ -275,6 +275,7 @@ class WakeAttempt(TypedDict):
     merge_wait_text: NotRequired[str]
     merge_wait_in_turn: NotRequired[Literal["only", "mixed"]]
     merge_wait_replayed: NotRequired[bool]
+    policies: NotRequired[str]
 
 
 def wake_result(delivery: str | None) -> WakeResult:

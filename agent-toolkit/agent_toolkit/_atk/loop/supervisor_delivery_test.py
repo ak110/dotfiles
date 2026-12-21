@@ -18,6 +18,7 @@ from agent_toolkit._atk.loop import message_box, periodic, runner, supervisor_re
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.periodic_notices import NOTICES
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids, _started
+from agent_toolkit._atk.wi import provisional
 from agent_toolkit._common import service_load
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.message_box_support import boxed, put
@@ -93,6 +94,22 @@ def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float, box: pathlib.Pa
     again = sv.Supervisor(tmp_path / "supervisor", ops, box=box)
     again.step(now, "gen-1")
     return again
+
+
+def test_policy_replacement_follows_delivery(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
+    policies = {"example.md": provisional.Policy("agent-toolkit", "背景", "新しい方針", "条件")}
+    monkeypatch.setattr(provisional, "current", lambda *_: policies)
+    for index in range(3):
+        if index == 2:
+            policies.clear()
+        put(notes, f"確認{index}")
+        ops.status[orchestrator] = "completed"
+        supervisor.step(NOW + (index + 1) * 10, "gen-1")
+    first, unchanged, cleared = [message for _, message in ops.sent]
+    assert "新しい方針" in first and "背景" not in first
+    assert "先行適用" not in unchanged
+    assert "前の一覧を置き換える）\nなし" in cleared
 
 
 def test_an_undeliverable_message_goes_to_the_successor(

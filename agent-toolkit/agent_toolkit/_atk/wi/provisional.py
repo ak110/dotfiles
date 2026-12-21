@@ -121,3 +121,12 @@ def current(root: pathlib.Path, cwd: str) -> dict[str, Policy]:
             with contextlib.suppress(ValueError):
                 target = remote.normalize_remote_url(url)
     return {path: item for path, item in items.items() if item.target in (_COMMON, target)}
+
+
+def orchestrator_notice(root: pathlib.Path, cwd: str) -> str | None:
+    try:
+        policies = current(root, cwd)
+    except OSError, ValueError, RuntimeError, subprocess.SubprocessError:
+        return None
+    rows = [f"- {key}（{item.target}）: {item.rule}" for key, item in sorted(policies.items())]
+    return "\n".join(rows)

@@ -245,9 +245,13 @@ class AgentsOperations:
         if _is_orchestrator(submission):
             # boot_stateはsnapshotを通じてrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
             from agent_toolkit._atk.loop import boot_state  # noqa: PLC0415
+            from agent_toolkit._atk.wi import provisional  # noqa: PLC0415
 
-            state = boot_state.text(self.directory, _private_notes.default_private_notes(), self.supervisor_id, now=time.time())
+            notes = _private_notes.default_private_notes()
+            state = boot_state.text(self.directory, notes, self.supervisor_id, now=time.time())
             submission["prompt"] = f"{submission['prompt']}\n{state}"
+            if policies := provisional.orchestrator_notice(notes, submission["cwd"]):
+                submission["prompt"] += f"\n\n## AWIの先行適用（全件）\n{policies}"
         return submission
 
     def _ensure_service(self) -> None:
