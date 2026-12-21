@@ -166,7 +166,7 @@ def test_credit_shortage_reports_preferred_alternative(tmp_path, monkeypatch):
     choices = claude_connection.Candidates(tuple(claude_connection.Connection(k) for k in ("credits", "subscription", "payg")))
     monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: choices)
     monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _: True)
-    monkeypatch.setattr(configured_model, "claude_quota_block", lambda **_: "週次保護")
+    monkeypatch.setattr(launch_admission, "claude_subscription_block", lambda *_a, **_kw: "週次保護")
     session = _session(tmp_path, "credits", "five_hour")
     session.usage_limit = None
     result = {"status": "failed", "error": {"message": samples.CREDIT_SHORTAGE_MESSAGE}}

@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve, session_errors
+from agent_toolkit._agents_server import backends, codex_weekly_reserve, launch_admission, session_errors
 from agent_toolkit._atk import candidate_exclusions, config, config_resolution, usage_refresh
 from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations, usage_allocation
 from agent_toolkit._common.next_action import ActionableError
@@ -68,7 +68,7 @@ async def test_overlapping_reserve_reads_share_only_the_pending_refresh(monkeypa
     monkeypatch.setattr(codex_weekly_reserve, "_fetch", fetch)
 
     async def current() -> codex_reserve.Reserve | None:
-        await codex_weekly_reserve._refresh_stale(reserve_only=True)  # noqa: SLF001
+        await codex_weekly_reserve.refresh_stale(reserve_only=True)
         return codex_weekly_reserve._observed()[1]  # noqa: SLF001
 
     snapshots = await asyncio.gather(*(current() for _ in range(8)))
@@ -182,7 +182,7 @@ async def test_disabled_reserve_stops_neither_start_nor_reply(monkeypatch, tmp_p
         limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     _record(99.0)
     await codex_weekly_reserve.check_start("execute")
-    await codex_weekly_reserve.check_reply(subscription=True)
+    await launch_admission.check_reply(subscription=True)
     monkeypatch.setattr(
         config,
         "parse_unresolved_model_candidates",

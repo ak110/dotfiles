@@ -5,7 +5,7 @@ import os
 import pytest
 import quart
 
-from agent_toolkit._agents_server import manager_start
+from agent_toolkit._agents_server import launch_admission
 from agent_toolkit._atk import claude_connection, codex_connection, config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._atk.serve import retained, usage_routes
 from agent_toolkit._common import payg_budget, session_cost, session_registry, state_paths
@@ -143,7 +143,7 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
         orders = [kind for kind, _ in codex_connection.provider_entries("cli")]
     assert orders == ([first, "subscription"] if allowed else ["subscription"])
     candidate = (engine, "isolated-fixture", "medium")
-    assert manager_start._payg_pass_candidates([candidate], "execute") == ([candidate] if allowed else [])
+    assert launch_admission.payg_pass_candidates([candidate], "execute") == ([candidate] if allowed else [])
 
     old_spend = 0.0 if already_running else total
     old_allowed = old_spend < float(budget)

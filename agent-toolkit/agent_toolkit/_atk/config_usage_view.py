@@ -140,7 +140,10 @@ def _with_admissions(row: ResolvedStage) -> ResolvedStage:
         for item in admissions
         if item.blocked is not None
     ]
-    following = next((_candidate_text(item.candidate) for item in admissions if item.blocked is None), None)
+    chosen = launch_admission.next_candidate(admissions)
+    following = (
+        None if chosen is None else _candidate_text(chosen.candidate) + ("（従量課金）" if chosen.payment == "only" else "")
+    )
     return {**row, "next": following, "excluded": excluded}
 
 

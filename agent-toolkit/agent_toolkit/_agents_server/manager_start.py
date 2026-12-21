@@ -7,7 +7,7 @@ import json
 import logging
 import pathlib
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     admission,
@@ -65,7 +65,7 @@ from agent_toolkit._agents_server.session_errors import (
 )
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
-from agent_toolkit._atk import candidate_exclusions, payg_launch
+from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._common import (
@@ -122,11 +122,6 @@ def quota_new_work(launcher: str | None) -> bool:
         return specified
     finishing = manager_start_lifecycle.FINISHING_LAUNCH.get() or bool((CLAUDE_QUOTA_OVERRIDE.get() or "").strip())
     return launch_admission.new_work(launcher, finishing=finishing)
-
-
-def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
-    engines = {engine for engine in {candidate[0] for candidate in candidates} if payg_launch.available(engine, model_type)}
-    return [candidate for candidate in candidates if candidate[0] in engines]
 
 
 class _CreationProgress:
@@ -415,11 +410,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 launch_kind=launch_kind,
                 excluded_candidates=excluded_candidates,
             )
-        recorded = {
-            candidate: excluded[candidate]
-            for candidate in candidates
-            if candidate in excluded and candidate_exclusions.quota_exclusion(candidate[0], excluded[candidate])
-        }
+        recorded = launch_admission.quota_recorded(excluded, candidates)
         unavailable_response: manager_types.StartFields | None = None
         unavailable_session: SessionState | None = None
         excluded_session_ids: dict[ModelCandidate, str] = {}
@@ -434,40 +425,16 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
             parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
             # 起動の時に決めて会話に残し、最初の応答より前の切り替えでも同じ判定を使う。  pyfltr: allow-comment
             new_work = await run_file_operation(lambda: quota_new_work(self.launcher_session_id()))
-        type Passes = list[tuple[_config_resolution.PaygMode | Literal["recorded"], list[ModelCandidate]]]
-        passes: Passes
-        if connection_limit.current() is not None or model_type == "cli":
-            passes = [("all", candidates)]
-        else:
-            payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
-            # サブスクリプションで拒否済みのengineは、従量課金の巡だけで試す。  # pyfltr: allow-comment
-            payg_only = {candidate for candidate in candidates if candidate[0] in PAYG_ONLY_ENGINES.get()}
-            for candidate in payg_only:
-                excluded[candidate] = CALLER_EXCLUDED_REASON
-            regular = [candidate for candidate in candidates if candidate not in payg_only]
-            passes = []
-            passes.extend(
-                await run_file_operation(
-                    _config_resolution.payment_passes,
-                    model_type,
-                    [candidate for candidate in regular if candidate not in excluded],
-                    payg_candidates,
-                    not explicit_model_spec,
-                )
-            )
-            retry = [candidate for candidate in regular if candidate in recorded]
-            if retry:
-                index = len(passes) - int(bool(passes and passes[-1][0] == "only"))
-                passes.insert(index, ("recorded", retry))
-        if last_candidate in candidates:
-            others: Passes = [
-                (mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes
-            ]
-            fallback: Passes = [
-                (mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes
-            ]
-            passes = others + fallback
-        passes = [(mode, batch) for mode, batch in passes if batch]
+        # 試す順は表示（`launch_admission.evaluate`）と同じ関数で決める。  pyfltr: allow-comment
+        passes = await run_file_operation(
+            launch_admission.trial_passes,
+            model_type,
+            candidates,
+            excluded,
+            recorded,
+            explicit=explicit_model_spec,
+            last_candidate=last_candidate,
+        )
         # 接続の拒否で同じ候補の別の支払いを除外しない。記録だけで外した候補は再試行の巡に残す。  pyfltr: allow-comment
         regular_excluded = set(excluded) - set(recorded)
         metered_excluded: set[ModelCandidate] = set()

@@ -155,18 +155,38 @@ def _supervisor() -> str | None:
     return found if isinstance(found, str) and found else None
 
 
+ORCHESTRATOR_MODEL_TYPE = "orchestrate"
+"""オーケストレーターを起動する時の`model_type`（`_atk/loop/runner.py`の`_is_orchestrator`）。  pyfltr: allow-comment"""
+
+
 def launched_by_supervisor(caller: str | None) -> bool:
-    """会話`caller`が、process-loopのスーパーバイザーが起動した会話（オーケストレーター）か。  pyfltr: allow-comment
+    """会話`caller`が、process-loopのスーパーバイザーが起動したオーケストレーターか。  pyfltr: allow-comment
 
     Claudeの週次枠の保護が、process-loopの新しい作業（オーケストレーターが始める起動）を見分けるのに使う。
-    レーンの担当など、オーケストレーターから先の会話の起動は含めない。
+    スーパーバイザーが起動する監査役・定時便の公開担当と、レーンの担当など、オーケストレーターから先の会話は含めない。
+    オーケストレーターは、`model_type`が`orchestrate`の登録か、スーパーバイザーの記録の今と歴代のオーケストレーターで見分ける。
     """
     if not session_launchers.valid_launcher(caller):
         return False
-    supervisor = _supervisor()
-    return supervisor is not None and (
-        session_launchers.read_launcher(session_registry.registry_directory() / f"{caller}.json") == supervisor
-    )
+    state = state_file.read(orchestrator_identity.supervisor_directory()) or {}
+    supervisor = orchestrator_identity.supervisor_of(state)
+    if supervisor is None:
+        return False
+    path = session_registry.registry_directory() / f"{caller}.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeError, json.JSONDecodeError:
+        return False
+    if (
+        not isinstance(payload, dict)
+        or session_launchers.valid_launcher(payload.get(session_launchers.LAUNCHER_KEY)) != supervisor
+    ):
+        return False
+    if payload.get("model_type") == ORCHESTRATOR_MODEL_TYPE:
+        return True
+    rows = state.get("orchestrators")
+    history = {row.get("session_id") for row in rows if isinstance(row, dict)} if isinstance(rows, list) else set()
+    return caller == state.get("orchestrator") or caller in history
 
 
 def covers(arguments: Mapping[str, Any]) -> bool:

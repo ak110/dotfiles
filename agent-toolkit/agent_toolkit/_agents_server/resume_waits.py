@@ -380,13 +380,16 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     wait_for_subscription = reason == "usage_limit" and current in {"subscription", "inherit"}
     session.claude_connection_failure_details[current] = dict(_connection_detail(reason, limit, original_error))
     payg_reason = next((message for message in choices.diagnostics if message.startswith("payg:")), None)
+    # 起動の判定はmanagerの部品を読み、先頭でimportすると循環する。  pyfltr: allow-comment
+    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+
     if (
         role == "delegate"
         and current == "credits"
         and following
         and following[0].kind == "subscription"
-        and configured_model.claude_quota_block(
-            new_work=configured_model.session_new_work(session), model_type=session.model_type or "delegate"
+        and launch_admission.claude_subscription_block(
+            session.model_type or "delegate", new_work=configured_model.session_new_work(session)
         )
         is not None
     ):

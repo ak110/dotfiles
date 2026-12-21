@@ -14,7 +14,7 @@ import subprocess
 import time
 from typing import Any
 
-from agent_toolkit._atk import outcome, place
+from agent_toolkit._atk import config_usage_view, outcome, place
 from agent_toolkit._atk.loop import (
     intake_status,
     judgment,
@@ -87,7 +87,11 @@ def build_status_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="remote_hostsへ接続せず、このホストのスーパーバイザーの記録だけを示す",
     )
-    parser.add_argument("--at", type=float, help="--jsonの集計時刻（UNIX秒）。省略時は現在")
+    parser.add_argument(
+        "--at",
+        type=float,
+        help="--jsonの集計時刻（UNIX秒）。省略時は現在で、工程別の候補（stages）も出す",
+    )
     parser.add_argument("--previous", type=int, help="旧版のatk serveとの互換のために受け取り、使わない")
 
 
@@ -110,7 +114,11 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             )
         else:
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
-    result = {**data, "places": places}
+    result: dict[str, Any] = {**data, "places": places}
+    if args.at is None:
+        # 工程ごとの「新しい作業の起動」と「外れる候補」は、`atk config usage`と同じ結果を使う。  pyfltr: allow-comment
+        # 今の判定なので、集計時刻を指定した取得（`atk serve`の別の場所の画面）には付けない。  pyfltr: allow-comment
+        result["stages"] = config_usage_view.stage_models_view()
     if not args.local:
         from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
 
@@ -193,6 +201,9 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     except OSError, ValueError, AttributeError:
         pass
     print(claude_guard_line(time.time()))
+    print("工程別の候補（`atk config usage`と同じ判定）:")
+    for line in config_usage_view.stage_model_lines():
+        print(f"  {line}")
     if private_notes is not None:
         now = time.time()
         print_throughput(private_notes, now)

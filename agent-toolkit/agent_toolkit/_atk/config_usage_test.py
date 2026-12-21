@@ -432,13 +432,13 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     for line in (status_line, budget_line):
         assert f"解除見込み {expected}" in line and "使用率がこれ以上増えない場合" in line
     assert "上限に達する見込み" in budget_line and "見込みに使った消費速度が続く場合" in budget_line
-    assert calls == [(window, now), (window, now)]
+    assert [call for call in calls if call[1] == now] == [(window, now), (window, now)]
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     guard = json.loads(capsys.readouterr().out)["claude_weekly_quota_guard"]
     assert guard == claude_quota_guard.status(enabled=True, blocked=True, now=now)
     assert "解除見込み" not in guard["forecast"] and "見込みに使った消費速度が続く場合" not in guard["forecast"]
-    assert len(calls) == 2
+    assert len([call for call in calls if call[1] == now]) == 2
     status_usage = process_loop_status.claude_guard_state(now)
     assert isinstance(status_usage, str)
     assert f"解除見込み {expected}" in status_usage and "使用率がこれ以上増えない場合" not in status_usage
@@ -448,7 +448,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     assert _main(tmp_path, "config", "usage") == 0
     stale_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
     assert "解除見込み" not in stale_line
-    assert len(calls) == 3
+    assert len([call for call in calls if call[1] == now]) == 3
 
 
 def test_usage_output_includes_claude_quota_guard(

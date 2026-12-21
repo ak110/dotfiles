@@ -123,7 +123,7 @@ def _setup_codex_credits_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
         del reserve_only
 
     monkeypatch.setattr(codex_weekly_reserve, "_observed", lambda: (True, reached))
-    monkeypatch.setattr(codex_weekly_reserve, "_refresh_stale", no_refresh)
+    monkeypatch.setattr(codex_weekly_reserve, "refresh_stale", no_refresh)
 
 
 def test_codex_direct_launch_blocks_when_credits_lead_and_allows_api_key_login(monkeypatch: pytest.MonkeyPatch) -> None:

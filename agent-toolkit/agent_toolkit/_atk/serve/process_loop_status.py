@@ -314,35 +314,81 @@ def repositories(operations: wi_operations.Operations, now: float) -> list[Repos
 
     try:
         entries, warnings = operations.scan_entries()
-    except OSError, ValueError:
+        queue = loop_snapshot.scan_queue(
+            operations.private_notes,
+            now,
+            None if warnings else entries,
+            include_backlog=False,
+            lane_rows=lane_presence.resources()[0],
+        )
+    except OSError, ValueError, KeyError, TypeError:
+        # 区分を求められない時も、画面のほかの部分（稼働・採用件数）は出す。  pyfltr: allow-comment
+        logger.warning("process_loop_repositories_unavailable", exc_info=True)
         return None
-    queue = loop_snapshot.scan_queue(
-        operations.private_notes,
-        now,
-        None if warnings else entries,
-        include_backlog=False,
-        lane_rows=lane_presence.resources()[0],
-    )
     if queue is None or queue["repositories"] is None:
         return None
     return [{"name": row["name"], "summary": row["summary"]} for row in queue["repositories"]]
 
 
-class _Cached:
-    """区分とレーン数は、レーンの登録とWIを読み直すため、画面の取得ごとでなく`seconds`ごとに求め直す。  pyfltr: allow-comment"""
+_SUMMARY_SECONDS = 120
+"""入力が変わらない時に区分とレーン数を求め直す間隔。  pyfltr: allow-comment
 
-    def __init__(self, compute: Callable[[float], list[Repository] | None], seconds: float) -> None:
+入力の変化で求め直す分が増えるため、60秒から延ばして1日の計算の回数を前と同じ程度に保つ。
+2026-12-22のeuryaleで、1回の計算は約5.5秒（負荷の高い時）、private-notesのcommitは24時間で715件（367分に分布）だった。
+期限で求め直して反映するのは、時刻で変わる区分と担当の稼働の変化だけである。
+"""
+
+
+def _inputs(notes: pathlib.Path) -> tuple[object, ...]:
+    """区分とレーン数の入力が変わったかを見分ける値。WIの更新（private-notesのcommit・index）とレーンの登録の更新で変わる。
+
+    ファイルの状態（stat）だけを読み、WIの本文やレーンの登録は読まない。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk import lane_records  # noqa: PLC0415
+
+    def stamp(path: pathlib.Path) -> tuple[int, int] | None:
+        try:
+            status = path.stat()
+        except OSError:
+            return None
+        return status.st_mtime_ns, status.st_size
+
+    lanes: list[tuple[str, tuple[int, int] | None]] = []
+    for directory, names, files in os.walk(lane_records.lanes_root()):
+        names.sort()
+        base = pathlib.Path(directory)
+        lanes.append((directory, stamp(base)))
+        lanes.extend((str(base / name), stamp(base / name)) for name in sorted(files))
+    git_dir = notes / ".git"
+    return stamp(git_dir / "index"), stamp(git_dir / "logs" / "HEAD"), stamp(notes), tuple(lanes)
+
+
+class _Cached:
+    """区分とレーン数を、入力（`inputs`）が変わった時と`seconds`ごとに求め直す。  pyfltr: allow-comment
+
+    求めるにはWIとレーンの登録を全部読むため、画面の取得ごとには求めない。
+    割当・回収の直後も同じ場所のCLIと一致させるため、入力が変われば期限の前でも求め直す。
+    期限は、時刻で変わる区分（観測待ちの期限など）を反映するために残す。
+    """
+
+    def __init__(
+        self, compute: Callable[[float], list[Repository] | None], seconds: float, inputs: Callable[[], object]
+    ) -> None:
         self._compute = compute
         self._seconds = seconds
+        self._inputs = inputs
         self._lock = threading.Lock()
         self._at: float | None = None
+        self._key: object = None
         self._value: list[Repository] | None = None
 
     def get(self, now: float) -> list[Repository] | None:
         with self._lock:
-            if self._at is None or not 0 <= now - self._at < self._seconds:
+            key = self._inputs()
+            if self._at is None or key != self._key or not 0 <= now - self._at < self._seconds:
                 self._value = self._compute(now)
                 self._at = now
+                self._key = key
             return self._value
 
 
@@ -546,7 +592,7 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
     """
     store = loop_observations.register(app, context, runner.root)
     local = Samples(lambda now, _previous: throughput(operations, now))
-    summaries = _Cached(lambda now: repositories(operations, now), 60)
+    summaries = _Cached(lambda now: repositories(operations, now), _SUMMARY_SECONDS, lambda: _inputs(operations.private_notes))
 
     async def sample(host: str) -> _HostStatus:
         now = clock()
