@@ -24,6 +24,10 @@
   `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
   `confirm_plan: true`で方針未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」で合意を確かめる。
   結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
+- Claudeの週次枠のペース保護が働く間も、後回しにするのは新しい作業だけとし、着手済みの作業の仕上げは解除を待たずに起動する。
+  取り込み待ちのマージ用AWI、統合待ちのレーン、公開は仕上げに当たる。
+  起動には`claude_quota_override="<理由>"`（`lane-run`では`--quota-override <理由>`）を付ける。
+  基準は`agent-toolkit:delegate/SKILL.md`「利用枠の配分」にあり、枠の上限に達した時はこの指定でも起動できない。
 - レーン担当の終了時とキューの再判定時は、未割当の候補がなくても、一部を統合したレーンを含めて残りのWIを確認する。
   `atk lane delete --list --summary`が示す処理中のWIを、`atk agents list`の担当の状態、WIの所有者と再開記録に照らす。
   稼働中や引き継ぎ中の担当がいるWIは、その担当に任せる。
