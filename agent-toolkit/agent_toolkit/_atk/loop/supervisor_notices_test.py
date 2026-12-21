@@ -204,7 +204,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         "未割当マージ用": 2,
     }
     previous: dict[str, int | None] = dict.fromkeys(counts, 3)
-    capacity = {"登録": 4, "上限": 6, "未割当": 40}
+    capacity = {"使用中": 4, "上限": 6, "未割当": 40}
     item: supervisor_records.PendingItem = {
         "id": "test",
         "body": str(body),
@@ -222,13 +222,27 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
     body.write_text(text + "x", encoding="utf-8")
     large = supervisor_lines.item_line(item)
     if key == "queue":
-        assert "登録4、上限6、未割当40" in small and large.count("登録4、上限6、未割当40") == 2
+        assert "使用中4、上限6、未割当40" in small and large.count("使用中4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
     if key in {"queue", "merge_wait"}:
         for label, value in counts.items():
             if label != "未達":
                 assert f"{label}{value}件（{value - 3:+d}）" in large
         assert "未達、改善の処置を判断" in large
+        assert "要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。" in large
+        unchanged_overdue: supervisor_records.PendingItem = {
+            **item,
+            "queue_counts": {**counts, **capacity, "未達": 0, "要対応": 9, "観測期限": 9},
+            "previous": {**previous, "要対応": 9, "観測期限": 9},
+        }
+        unchanged_line = supervisor_lines.item_line(unchanged_overdue)
+        assert "観測期限9件（+0）" in unchanged_line
+        assert "3時間の処理量は未達なし。要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。" in unchanged_line
+        clean_counts: supervisor_records.PendingItem = {
+            **item,
+            "queue_counts": {**counts, **capacity, "未達": 0, "要対応": 0, "観測期限": 0},
+        }
+        assert "要対応・観測期限超過は前回と同数でも" not in supervisor_lines.item_line(clean_counts)
     else:
         assert "要約（冒頭）" in large
 

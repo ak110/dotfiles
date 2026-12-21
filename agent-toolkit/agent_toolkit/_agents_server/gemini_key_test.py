@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import quart
 
-from agent_toolkit._agents_server import antigravity, gemini, manager_start
+from agent_toolkit._agents_server import antigravity, gemini, launch_admission
 from agent_toolkit._atk import config_resolution, config_settings, usage_control
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
@@ -228,9 +228,9 @@ async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
         assert config_resolution.agy_payment() == kind
         if kind != "subscription":
             monkeypatch.setattr(
-                manager_start._antigravity_usage, "antigravity_exhausted_until", lambda *a, **kw: time.time() + 99
+                launch_admission.antigravity_usage, "antigravity_exhausted_until", lambda *a, **kw: time.time() + 99
             )
-            manager_start.check_antigravity_quota(_MODEL)
+            launch_admission.check_antigravity_quota(_MODEL)
         async with antigravity.AntigravityManager(publish_registry=True) as backend:
             session = await backend.start("通常の作業", str(tmp_path), _MODEL, "medium", model_type="execute")
             async with asyncio.timeout(10):

@@ -537,3 +537,80 @@ def test_failures_keep_the_state_readable_by_older_versions(monkeypatch):
     }
     assert store.review_failures() == ()
     assert "旧版の理由" in _queue_notice()
+
+
+@pytest.mark.usefixtures("_isolate_platformdirs")
+def test_claim_includes_active_wis_at_top_level(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    wi_dir = notes / "2026" / "12"
+    wi_dir.mkdir(parents=True)
+    (wi_dir / "20261221-100000-001.md").write_text(
+        "---\ntarget_repo: github.com/ak110/dotfiles\ntype: awi\nstate: processing\n---\n\n# 進行中の重要修正\n",
+        encoding="utf-8",
+    )
+    (wi_dir / "20261221-100000-002.md").write_text(
+        "---\ntarget_repo: github.com/ak110/dotfiles\ntype: awi\nstate: inbox\n---\n\n# 未着手の項目\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CODEX_THREAD_ID", str(uuid.uuid4()))
+    claimed = usage_control.save_claim(work_revision=None, reset_check=False)
+    assert claimed["materials"] is not None
+    with open(claimed["materials"], encoding="utf-8") as stream:
+        materials = json.load(stream)
+    assert {"snapshot", "demand", "catalogs", "model_observations", "codex_global_resets", "active_wis"} <= set(materials)
+    assert materials["active_wis"] == [
+        {
+            "filename": "20261221-100000-001.md",
+            "target_repo": "github.com/ak110/dotfiles",
+            "type": "awi",
+            "summary": "# 進行中の重要修正",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_isolate_platformdirs")
+async def test_retry_refreshes_inputs_and_records_missing_input_detail(tmp_path, monkeypatch):
+    from mcp.types import CallToolResult
+
+    refreshed = []
+    monkeypatch.setattr(usage_control, "refresh_review_inputs", lambda: refreshed.append(True))
+    monkeypatch.setattr(service_transport, "process_alive", lambda _: False)
+    now = [time.time()]
+    store = usage_control.local_store()
+    monkeypatch.setattr(store, "_clock", lambda: now[0])
+    monkeypatch.setattr(usage_control, "local_store", lambda: store)
+
+    async def dispatch(_context, _request):
+        return CallToolResult(
+            content=[],
+            structured_content={
+                "status": "completed",
+                "session_id": "review-1",
+                "result": "状態: completed\n続行できない区分: inaccessible_input\n続行できない理由: catalogs.codexが未取得",
+            },
+        )
+
+    caller = runtime_environment.CallerContext(
+        {
+            "CODEX_THREAD_ID": "caller",
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+            "LOCALAPPDATA": str(tmp_path),
+            "APPDATA": str(tmp_path),
+        },
+        tmp_path,
+    )
+    with runtime_environment.bind(caller):
+        await allocation_review._review("proc-1", dispatch)  # noqa: SLF001
+        assert refreshed == []
+        failures = store.review_failures()
+        assert len(failures) == 1
+        assert "inaccessible_input" in failures[0].reason and "catalogs.codex" in failures[0].reason
+        now[0] += 1800
+        await allocation_review._review("proc-2", dispatch)  # noqa: SLF001
+        assert refreshed == [True]
+        assert len(store.review_failures()) == 2
+        notice = _queue_notice()
+        assert "2回続けて失敗している" in notice and "inaccessible_input" in notice

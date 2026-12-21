@@ -171,12 +171,12 @@ def _throughput(item: PendingItem) -> str:
 
 def _capacity(item: PendingItem) -> str:
     counts = item.get("queue_counts") or {}
-    suffixes = [key.removeprefix("登録") for key in counts if key.startswith("登録:")]
+    suffixes = [key.removeprefix("使用中") for key in counts if key.startswith("使用中:")]
     lines = []
     for suffix in suffixes or [""]:
         target = f"{suffix[1:]} " if suffix else ""
         values = []
-        for label in ("登録", "上限", "未割当"):
+        for label in ("使用中", "上限", "未割当"):
             value = counts.get(label + suffix)
             values.append(f"{label}{value if value is not None else '不明'}")
         lines.append(target + "、".join(values))
@@ -201,9 +201,14 @@ def _summary(item: PendingItem, text: str) -> str:
 
     summary = "、".join(change(key) for key in ("処理量", "積み残し", "要対応", "観測期限", "未割当通常", "未割当マージ用"))
     action = {1: "未達、改善の処置を判断する", 0: "未達なし", None: "達否不明、取得状況を確認する"}[counts.get("未達")]
+    attention = (
+        "要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。"
+        if (counts.get("要対応") or 0) > 0 or (counts.get("観測期限") or 0) > 0
+        else ""
+    )
     return (
         f"\n  要約（前回配送比）: {_capacity(item)}{summary}。\n"
-        f"  全文を読む: 3時間の処理量は{action}。対象ごとの根拠は要約に含まない。"
+        f"  全文を読む: 3時間の処理量は{action}。{attention}対象ごとの根拠は要約に含まない。"
     )
 
 

@@ -107,9 +107,10 @@ def _capacity_lines(data: Snapshot) -> list[str]:
         merge = queue["merge"]
         merge_text = f"ready {merge['ready']}・hold {merge['hold']}・processing {merge['processing']}"
         lines.append(
-            f"キュー: 選定候補 {queue['ready']}件（依存先と一緒に処理できるWIを含む） / マージ用({merge_text})"
+            f"キュー: マージ用({merge_text})"
             f" / hold {queue['hold']}件 / cooldown {queue['cooldown']}件 / 未回答UWI {queue['unanswered_uwi']}件"
         )
+        lines += [f"- {row['line']}" for row in queue["repositories"] or []]
         if elsewhere := queue.get("merge_elsewhere", {}).get("count"):
             oldest = queue["merge_elsewhere"]["oldest"]
             lines.append(f"公開担当の取り込み待ち: マージ用 {elsewhere}件（最古 {oldest}）。公開担当の場所が取り込む")
@@ -171,11 +172,12 @@ def format_text(data: Snapshot) -> str:
 
     lanes = data["lanes"]
     if lanes is None:
-        lines.append("レーン: 取得不能")
+        lines.append("レーンごとの工程: 取得不能")
     elif not lanes:
-        lines.append("レーン: 0本")
+        lines.append("レーンごとの工程: このスーパーバイザーのレーンなし")
     else:
-        lines.append(f"レーン({len(lanes)}本):")
+        # レーン数は対象ごとの「レーン 使用中N/上限M」に出し、ここでは本数を数えない。  # pyfltr: allow-comment
+        lines.append("レーンごとの工程:")
         for lane in lanes:
             wi_text = f"{lane['wi_count']}件" if lane["wi_count"] is not None else "?件"
             report_text = (

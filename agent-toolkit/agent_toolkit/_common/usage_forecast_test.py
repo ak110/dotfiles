@@ -106,7 +106,11 @@ _EURYALE_WINDOWS = [
 def _guard_status(monkeypatch: pytest.MonkeyPatch, windows: list[dict[str, object]]) -> claude_quota_guard.GuardStatus:
     monkeypatch.setattr(claude_quota_guard.usage_settings, "read_metadata", lambda _engine: {"account": "acct"})
     monkeypatch.setattr(claude_quota_guard.usage_observation, "latest_windows", lambda _engine, _account: windows)
-    return claude_quota_guard.status(enabled=True, payg_available=False, now=_EURYALE_NOW)
+    # 止めるかは起動の判定が渡す。ここでは起動の判定が使う週次枠の評価をそのまま渡す。  pyfltr: allow-comment
+    window, prediction = claude_quota_guard.observed(now=_EURYALE_NOW)
+    decision = claude_quota_guard.evaluate(prediction, window=window)
+    blocked = claude_quota_guard.blocks_new_work(decision, payg_available=False)
+    return claude_quota_guard.status(enabled=True, blocked=blocked, now=_EURYALE_NOW)
 
 
 @pytest.mark.parametrize(

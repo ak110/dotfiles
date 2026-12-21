@@ -10,12 +10,12 @@ from typing import Any, TypedDict
 
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.loop import (
-    judgment,
     merge_wait,
     periodic,
     publication_scope,
     release_items,
     runner,
+    selection,
     state_file,
     supervisor_records,
 )
@@ -77,14 +77,24 @@ class Unassigned(TypedDict):
     oldest: str | None
 
 
+class RepositoryRow(TypedDict):
+    """対象ごとの区分（`RepositorySnapshot.divisions`）とレーン数（`lane_presence.usage`）。  pyfltr: allow-comment"""
+
+    target: str
+    name: str
+    divisions: dict[str, int]
+    lanes: dict[str, Any] | None
+    summary: str
+    line: str
+
+
 class QueueSummary(TypedDict):
-    ready: int
-    ready_inbox: int
+    repositories: list[RepositoryRow] | None
     backlog_regular: int | None
     unassigned: dict[str, Unassigned] | None
     merge_wait_entries: dict[str, str] | None
     merge_elsewhere: Unassigned
-    """公開担当が別の場所のリポジトリの、取り込み待ちのマージ用AWI。その場所が取り込むため、未割当と滞留に数えない。
+    """公開担当の取り込み待ちの区分のマージ用AWI。公開担当の場所が取り込むため、未割当と滞留に数えない。
 
     pyfltr: allow-comment
     """
@@ -141,7 +151,7 @@ def _adoptions(
     """画面と同じ採用数を求める。配分用に読んだキューを着手可能件数のためだけに再走査しない。  pyfltr: allow-comment"""
     if history is None:
         return None
-    counts = process_loop_status._throughput(history, None, now)  # noqa: SLF001
+    counts = process_loop_status._throughput(history, now)  # noqa: SLF001
     short, long = counts["windows"]
     return {"30m": short, "3h": long}
 
@@ -178,14 +188,6 @@ def scan_entries(notes: pathlib.Path, *, cache_path: pathlib.Path | None = None)
     return None if warnings else entries
 
 
-def _responsible(repo: str) -> bool:
-    """公開担当を読めない時は、取り込み待ちを見落とさないよう、この場所の分として数える。  pyfltr: allow-comment"""
-    try:
-        return publication_scope.responsible(repo)
-    except OSError, ValueError:
-        return True
-
-
 def scan_queue(
     notes: pathlib.Path,
     now: float,
@@ -193,7 +195,15 @@ def scan_queue(
     *,
     include_backlog: bool = True,
     actionable: set[str] | None = None,
+    lane_rows: list[dict[str, Any]] | None = None,
 ) -> QueueSummary | None:
+    """未割当・取り込み待ちの件数は、登録した対象ごとの区分（`RepositorySnapshot.divisions`）から数える。
+
+    `lane_rows`（`lane_presence.resources`の結果）を渡すと、対象ごとのレーン数も求める。  pyfltr: allow-comment
+    """
+    # lane_presenceはこのモジュールを読み込むため、使う時に読み込んで循環を避ける。  pyfltr: allow-comment
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+
     if entries is None:
         return None
     now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
@@ -214,45 +224,60 @@ def scan_queue(
     if actionable is not None:
         actionable.update(ready_set.intersection(readiness.ready))
     merge_counts: Counter[str] = Counter()
-    lanes = judgment.lane_wis()
-    assigned = {name for names in (lanes or {}).values() for name in names}
+    here = selection.observer(runner.root())
+    try:
+        scopes = listing_candidates.configured_repo_snapshot(
+            notes, entries=snapshot, branch_settings=wi_branches.registry(), partial_results=True, now=now_utc
+        )
+    except OSError, ValueError:
+        return None
+    repositories: list[RepositoryRow] = []
+    division_of: dict[str, str] = {}
+    for scope in scopes:
+        if scope.problem is not None:
+            continue
+        divisions = here.divisions(scope)
+        division_of.update(divisions.of)
+        usage = None if lane_rows is None else lane_presence.usage(scope, lane_rows)
+        summary = selection.repository_summary(divisions, "未取得" if usage is None else usage.text())
+        repositories.append(
+            {
+                "target": scope.repository.key,
+                "name": selection.target_name(scope),
+                "divisions": divisions.counts(),
+                "lanes": None if usage is None else usage.as_json(),
+                "summary": summary,
+                "line": f"{selection.target_name(scope)}: {summary}",
+            }
+        )
     candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "回答済みUWI": []}
     merge_wait_entries: dict[str, str] = {}
     elsewhere: list[str] = []
-    responsible: dict[str, bool] = {}
-    ready_count = 0
-    ready_inbox_count = 0
     hold_count = 0
     unanswered_uwi = 0
     for row in entries:
         if row.state not in wi_constants.WI_ACTIVE_STATES:
             continue
         is_ready = row.path.name in ready_set
-        if is_ready:
-            ready_count += 1
-            ready_inbox_count += row.state == "inbox"
+        division = division_of.get(row.path.name)
+        if division == listing_candidates.PUBLISHER_WAIT:
+            elsewhere.append(row.path.name)
         if row.kind == wi_constants.WI_TYPE_AWI:
             if row.state == "hold":
                 hold_count += 1
-            if row.state == "inbox" and is_ready and row.path.name not in assigned:
+            if division == listing_candidates.UNASSIGNED:
                 branch = wi_filters.merge_branch(row.kind, row.metadata)
                 if branch is None:
                     candidates["通常"].append(row.path.name)
-                elif row.path.name in readiness.ready:
-                    repo = str(row.metadata.get("target_repo") or "")
-                    if repo not in responsible:
-                        responsible[repo] = not repo or _responsible(repo)
-                    if responsible[repo]:
-                        candidates["マージ用"].append(row.path.name)
-                        merge_wait_entries[row.path.name] = branch
-                    else:
-                        elsewhere.append(row.path.name)
+                else:
+                    candidates["マージ用"].append(row.path.name)
+                    merge_wait_entries[row.path.name] = branch
             if row.metadata.get("merge_branch"):
                 if row.state == "inbox" and is_ready:
                     merge_counts["ready"] += 1
                 elif row.state in {"hold", "processing"}:
                     merge_counts[row.state] += 1
-        elif row.kind == wi_constants.WI_TYPE_UWI and is_ready and row.state == "inbox" and row.path.name not in assigned:
+        elif row.kind == wi_constants.WI_TYPE_UWI and division == listing_candidates.UNASSIGNED:
             candidates["回答済みUWI"].append(row.path.name)
         elif (
             row.kind == wi_constants.WI_TYPE_UWI
@@ -275,16 +300,16 @@ def scan_queue(
         if row.state in wi_constants.WI_ACTIVE_STATES
     ]
     return {
-        # readyは処理中の項目も数え、ready_inboxは未着手（inbox）の項目だけを数える。  pyfltr: allow-comment
-        "ready": ready_count,
-        "ready_inbox": ready_inbox_count,
+        "repositories": repositories,
         "backlog_regular": (
-            process_loop_status.backlog_of(notes, rows, None if lanes is None else assigned, now) if include_backlog else None
+            process_loop_status.backlog_of(notes, rows, here.assigned if here.lanes_readable else None, now)
+            if include_backlog
+            else None
         ),
         "unassigned": None
-        if lanes is None
+        if not here.lanes_readable
         else {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
-        "merge_wait_entries": None if lanes is None else merge_wait_entries,
+        "merge_wait_entries": None if not here.lanes_readable else merge_wait_entries,
         "merge_elsewhere": {"count": len(elsewhere), "oldest": min(elsewhere, default=None)},
         "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
         "hold": hold_count,
@@ -425,7 +450,10 @@ def collect(
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
     entries = scan_entries(resolved_notes, cache_path=cache_path)
-    queue = scan_queue(resolved_notes, resolved_now, entries)
+    # lane_presenceはこのモジュールを読み込むため、使う時に読み込んで循環を避ける。  pyfltr: allow-comment
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+
+    queue = scan_queue(resolved_notes, resolved_now, entries, lane_rows=lane_presence.resources()[0])
     changes = history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
     added_times = None if changes is None else [float(stamp) for stamp in changes[0].values()]

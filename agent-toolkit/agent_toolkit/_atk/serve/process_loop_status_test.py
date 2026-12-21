@@ -7,7 +7,7 @@ import os
 import pathlib
 import subprocess
 import types
-from typing import Any
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,7 +23,7 @@ def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
 
     def collect(at: float, previous: int | None) -> status.Throughput:
         calls.append((at, previous))
-        return {"windows": [], "ready_regular": None, "ready_regular_with_processing": None, "ready": len(calls)}
+        return {"windows": [], "ready": len(calls)}
 
     cache = status.Samples(collect)
     assert cache.get(18000) is cache.get(19799)
@@ -38,7 +38,7 @@ def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
 
     def collect(_at: float, previous: int | None) -> status.Throughput:
         previous_values.append(previous)
-        return {"windows": [], "ready_regular": None, "ready_regular_with_processing": None, "ready": 3}
+        return {"windows": [], "ready": 3}
 
     cache = status.Samples(collect)
     for now in (19740, 19800, 21600, 23400):
@@ -136,7 +136,8 @@ def test_collect_returns_only_the_items_the_remote_screen_reads(
 
     monkeypatch.setattr(children, "atk", unexpected)
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
-    assert set(observations) == {"at", "lanes", "windows", "orchestrator_status", "actions"}
+    assert set(observations) == {"at", "repositories", "windows", "orchestrator_status", "actions"}
+    assert observations["repositories"] == [], "巡回の対象を登録していなければ対象ごとの行はない"
     assert observations["windows"] == [{"adopted_regular": None}], "未commitのWIは採用の履歴を読めない"
     assert set(observations["actions"]) == {"スーパーバイザーの停止"}
 
@@ -156,41 +157,111 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
     assert judgment.read_judgment(path) is None
 
 
-def test_lanes_count_only_ready_unfinished_lanes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def record(
-        name: str, wis: list[str], *, ready: bool = True, phase: str | None = None, processed: list[str] | None = None
-    ) -> dict[str, Any]:
-        selection = {"lane_wis": wis, "processed_wis": processed or []}
-        return {
-            "record_path": f"/lanes/{name}.json",
-            "record": {"ready": ready, "created_at": "t", "selection": selection, "integration": {"phase": phase}},
-        }
+def test_repositories_are_unknown_when_the_queue_cannot_be_read(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WIを読めない時は、区分とレーン数を0件と区別して未取得にする。  pyfltr: allow-comment"""
 
-    def names(prefix: str, count: int) -> list[str]:
-        return [f"20261207-{prefix}0000-00{i}.md" for i in range(count)]
+    def unreadable(_self: object) -> None:
+        raise OSError("読めない")
 
-    def resources() -> dict[str, Any]:
-        rows = [
-            record("a", names("01", 10)),
-            record("b", names("02", 4)),
-            record("c", names("03", 1)),
-            record("merge", names("12", 2)),
-            record("done", names("04", 5), phase="finalized", processed=names("04", 5)),
-            record("partial", names("06", 2), phase="finalized", processed=names("06", 1)),
-            record("starting", names("05", 4), ready=False),
-        ]
-        return {"errors": [], "records": rows}
-
-    monkeypatch.setattr(lane_records, "list_resources", resources)
     monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
-    observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
-    assert observations["lanes"] == 5
+    monkeypatch.setattr(status.wi_operations.Operations, "scan_entries", unreadable)
+    assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["repositories"] is None
 
 
-def test_lanes_are_unknown_when_registrations_cannot_be_read(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
-    monkeypatch.setattr(judgment, "lanes", lambda: None)
-    assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["lanes"] is None
+def test_repositories_are_unknown_when_a_repository_setting_cannot_be_read(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """対象の設定を読めない時も、区分を未取得にして画面のほかの部分は出す。  pyfltr: allow-comment
+
+    変更前は、`path`も`process_loop`もない対象の設定で例外が画面の取得まで届き、`/api/process-loop/status`が503を返した。
+    """
+    from agent_toolkit._atk import config_settings  # noqa: PLC0415
+
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {"github.com/example/project": {}})
+    assert status.repositories(status.wi_operations.Operations(tmp_path), 18000) is None
+
+
+def test_summaries_are_recomputed_when_the_lanes_or_wis_change(tmp_path: pathlib.Path) -> None:
+    """区分とレーン数は、レーンの登録かWIが変われば期限の前でも求め直し、変わらなければ再利用する。  pyfltr: allow-comment
+
+    変更前は60秒間、割当・回収の後も前の値を返し、同じ場所のCLIと一致しなかった。
+    """
+    notes = tmp_path / "notes"
+    (notes / ".git" / "logs").mkdir(parents=True)
+    head = notes / ".git" / "logs" / "HEAD"
+    head.write_text("first\n", encoding="utf-8")
+    calls: list[float] = []
+
+    def compute(now: float) -> tuple[list[status.Repository], float | None]:
+        calls.append(now)
+        return [{"name": "repo", "summary": str(len(calls))}], None
+
+    cache = status._Cached(compute, 120, lambda: status._inputs(notes))  # noqa: SLF001
+    cache.get(1000)
+    cache.get(1010)
+    assert calls == [1000]
+    # WIの割当（private-notesのcommit）  pyfltr: allow-comment
+    with head.open("a", encoding="utf-8") as stream:
+        stream.write("assigned\n")
+    assert cache.get(1020) == [{"name": "repo", "summary": "2"}]
+    # レーンの回収（登録の削除）  pyfltr: allow-comment
+    record = lane_records.lanes_root() / "repo" / "develop" / "lane-01.json"
+    record.parent.mkdir(parents=True)
+    record.write_text("{}", encoding="utf-8")
+    cache.get(1030)
+    record.unlink()
+    cache.get(1040)
+    cache.get(1050)
+    assert calls == [1000, 1020, 1030, 1040]
+    cache.get(1040 + 120)
+    assert calls[-1] == 1160
+
+
+def test_summaries_are_recomputed_when_a_cooldown_passes_or_a_worker_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """冷却期限を過ぎた区分と、担当の終了・再開を、ファイルの変更がなくても期限の前に反映する。  pyfltr: allow-comment
+
+    変更前は期限（120秒）の間、冷却が明けた未割当も担当の停止も前の値のままで、同じ時点のCLIと一致しなかった。
+    """
+    workers = ["running"]
+    monkeypatch.setattr(status, "_lane_states", lambda: tuple(workers))
+    calls: list[float] = []
+
+    def compute(now: float) -> tuple[list[status.Repository], float | None]:
+        calls.append(now)
+        return [{"name": "repo", "summary": str(len(calls))}], 1010.0 if now < 1010 else None
+
+    cache = status._Cached(compute, 120, status._lane_states)  # noqa: SLF001
+    cache.get(1000)
+    cache.get(1009)
+    assert calls == [1000]
+    cache.get(1010)
+    cache.get(1015)
+    assert calls == [1000, 1010]
+    workers[0] = "stopped"
+    cache.get(1020)
+    assert calls == [1000, 1010, 1020]
+
+
+def test_next_cooldown_tracks_inbox_and_processing_awis() -> None:
+    """区分を変える時刻は、未着手と処理中のAWIの未来の冷却期限のうち最も早いもの。  pyfltr: allow-comment"""
+
+    def entry(state: str, kind: str, until: str) -> SimpleNamespace:
+        return SimpleNamespace(state=state, metadata={"type": kind, "cooldown_until": until})
+
+    now = datetime.datetime(2026, 12, 22, 3, 0, tzinfo=datetime.UTC).timestamp()
+    rows = [
+        entry("inbox", "awi", "2026-12-22T03:30:00+00:00"),
+        entry("inbox", "awi", "2026-12-22T03:10:00+00:00"),
+        entry("inbox", "awi", "2026-12-22T02:00:00+00:00"),
+        entry("inbox", "uwi", "2026-12-22T03:05:00+00:00"),
+        entry("processing", "awi", "2026-12-22T03:01:00+00:00"),
+    ]
+    expected = datetime.datetime(2026, 12, 22, 3, 10, tzinfo=datetime.UTC).timestamp()
+    assert status._next_cooldown(rows, now) == now + 60  # noqa: SLF001
+    assert status._next_cooldown(rows, now + 60) == expected  # noqa: SLF001
+    assert status._next_cooldown(rows[2:], now + 60) is None  # noqa: SLF001
 
 
 def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(
@@ -232,7 +303,6 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     counts = status.throughput(status.wi_operations.Operations(tmp_path), now)
     assert counts["windows"][1] == {"adopted": 5, "adopted_regular": 3}
     assert counts["windows"][0] == {"adopted": 1, "adopted_regular": 0}
-    assert counts["ready_regular"] == 1
     assert "backlog_regular" not in counts, "画面の集計は積み残しを読まない"
     judged = status.throughput(status.wi_operations.Operations(tmp_path), now, judged=True)
     assert (judged["backlog_regular"], judged["verdict_regular"]) == (0, "供給分を処理済み"), "窓の開始時点に無い候補は数えない"
@@ -246,63 +316,6 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     unreadable = tmp_path_factory.mktemp("unreadable-notes")
     loop_cli.print_throughput(unreadable, now)
     assert "直近3時間 未確認、直近30分 未確認" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    ("rows", "regular", "regular_with_processing"),
-    [
-        (None, None, None),
-        ([], 0, 0),
-        ([("processing", True, False)], 0, 1),
-        ([("processing", True, False), ("inbox", True, False)], 1, 2),
-        (
-            [
-                ("processing", True, False),
-                ("inbox", True, False),
-                ("inbox", True, True),
-                ("inbox", False, False),
-            ],
-            1,
-            2,
-        ),
-    ],
-)
-def test_status_counts_only_unstarted_ready_regular_wis(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    rows: list[tuple[str, bool, bool]] | None,
-    regular: int | None,
-    regular_with_processing: int | None,
-) -> None:
-    queue = (
-        None
-        if rows is None
-        else [
-            dict(
-                filename=f"20261207-000000-00{index}.md",
-                kind="awi",
-                state=state,
-                ready=eligible,
-                merge_branch=merge,
-                answered=None,
-            )
-            for index, (state, eligible, merge) in enumerate(rows)
-        ]
-    )
-    monkeypatch.setattr(status, "_queue", lambda _ops: queue)
-    monkeypatch.setattr(status, "_history", lambda *_args, **_kwargs: ({}, {}, frozenset()))
-    now = 1796562000
-
-    loop_cli.print_throughput(tmp_path, now)
-    unstarted = "未確認" if regular is None else f"{regular}件"
-    started = "未確認" if regular_with_processing is None else f"{regular_with_processing}件"
-    assert (
-        f"着手できる通常のAWI: 未着手（inbox） {unstarted}、処理中（processing）を含めると {started}" in capsys.readouterr().out
-    )
-
-    loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None, local=True))
-    assert json.loads(capsys.readouterr().out)["windows"] == [{"adopted_regular": 0}]
 
 
 @pytest.mark.parametrize(
@@ -384,28 +397,51 @@ def test_quota_is_pressed_when_starts_stop_or_it_will_run_out(
 
 
 @pytest.mark.parametrize(
-    ("turn", "expected", "line"),
+    ("turn", "api_error", "expected", "line"),
     [
-        ("running", "動作中", "turnを実行中"),
-        ("pending", "動作中", "turnを実行中"),
-        ("starting", "動作中", "turnを実行中"),
-        ("completed", "待機中", "turnの区切り"),
-        (None, "待機中", "登録に無い"),
-        ("failed", "停止", "セッションの状態: failed"),
-        ("interrupted", "停止", "セッションの状態: interrupted"),
-        ("stopped", "停止", "セッションの状態: stopped"),
-        ("other", "停止", "セッションの状態: other"),
-        ("照会できない", None, "状態を照会できない"),
+        ("running", None, "動作中", "turnを実行中"),
+        (
+            "running",
+            {"type": "usage_limit", "limit_type": "5h", "resets_at": "2026-12-21T12:00:00+00:00"},
+            "解除待ち ",
+            "利用上限の解除待ち",
+        ),
+        ("running", {"type": "usage_limit", "limit_type": "5h"}, "解除待ち", "解除予定は不明"),
+        ("pending", {"type": "usage_limit", "resets_at": "2026-12-21T12:00:00+00:00"}, "動作中", "turnを実行中"),
+        ("pending", None, "動作中", "turnを実行中"),
+        ("starting", None, "動作中", "turnを実行中"),
+        ("completed", None, "待機中", "turnの区切り"),
+        (None, None, "待機中", "登録に無い"),
+        ("failed", None, "停止", "セッションの状態: failed"),
+        ("interrupted", None, "停止", "セッションの状態: interrupted"),
+        ("stopped", None, "停止", "セッションの状態: stopped"),
+        ("other", None, "停止", "セッションの状態: other"),
+        ("照会できない", None, None, "状態を照会できない"),
     ],
 )
-def test_orchestrator_display_matches_cli(monkeypatch, turn, expected, line):
+def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected, line):
     from types import SimpleNamespace
 
+    from agent_toolkit._atk.loop import orchestrator_status
+    from agent_toolkit._common import display_time
+
     state = {"supervisor_id": "owner", "orchestrator": "current"}
-    snapshot = SimpleNamespace(failures=turn == "照会できない", sessions={} if turn is None else {"current": {"status": turn}})
-    monkeypatch.setattr(status.status_reader, "load_root", lambda _: snapshot)
-    assert line in loop_cli.orchestrator_line(state, turn)
-    assert status.orchestrator_display(state, True) == expected
+    entry = {"status": turn, **({"api_error": api_error} if api_error is not None else {})}
+    snapshot = SimpleNamespace(failures=turn == "照会できない", sessions={} if turn is None else {"current": entry})
+    # CLIと画面は同じ取得元（`orchestrator_status.session_state`）から会話の状態を読む。  pyfltr: allow-comment
+    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _: snapshot)
+    cli_status, cli_entry = orchestrator_status.session_state(state)
+    cli_wait = None if cli_entry is None else orchestrator_status.usage_wait(cli_entry)
+    cli_line = loop_cli.orchestrator_line(state, cli_status, cli_wait)
+    assert line in cli_line
+    expected_display = (
+        f"解除待ち {display_time.format_display_iso(api_error['resets_at'])}"
+        if expected == "解除待ち " and api_error is not None
+        else expected
+    )
+    assert status.orchestrator_display(state, True) == expected_display
+    if expected == "解除待ち " and api_error is not None:
+        assert display_time.format_display_iso(api_error["resets_at"]) in cli_line
     assert status.orchestrator_display(state, False) == "停止"
     assert status.orchestrator_display(None, True) is None
     assert status.orchestrator_display(state | {"pending_handoff": {}}, True) == "起動待ち"
@@ -414,7 +450,7 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, expected, line):
         label = status.orchestrator_display(waiting, True)
         assert label is not None
         assert label.startswith("起動待ち") and label.removeprefix("起動待ち ").strip() in loop_cli.orchestrator_line(
-            waiting, turn
+            waiting, turn, cli_wait
         )
 
 

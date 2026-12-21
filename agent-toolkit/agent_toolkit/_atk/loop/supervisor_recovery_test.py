@@ -222,7 +222,9 @@ def test_finishing_orchestrator_launch_requery_keeps_single_conversation(
         },
         contract="max",
     )
-    assert claude_quota_guard.status(enabled=True, payg_available=False, now=now)["blocked"] is True
+    window, prediction = claude_quota_guard.observed(now=now)
+    decision = claude_quota_guard.evaluate(prediction, window=window)
+    assert claude_quota_guard.blocks_new_work(decision, payg_available=False)
 
     # ペース保護を外した起動がpendingのまま再照会されても、同じ要求の1会話だけを完了させる。  pyfltr: allow-comment
     created: dict[str, str] = {}

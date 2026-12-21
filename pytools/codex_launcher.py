@@ -207,7 +207,10 @@ async def _run(binary: pathlib.Path, arguments: list[str], *, timeout: float, fu
                 if process.returncode is None:
                     result = await asyncio.to_thread(process_tree.stop_tree, identity)
                     process_tree.log_residual(result.descriptions(), context="Codex TUI")
-                    await asyncio.wait_for(process.wait(), process_tree.RECLAIM_TIMEOUT_SECONDS)
+                    try:
+                        await asyncio.wait_for(process.wait(), process_tree.RECLAIM_TIMEOUT_SECONDS)
+                    except TimeoutError as error:
+                        raise TimeoutError("TUIプロセスの終了待機") from error
             conversation = bridge.state.conversation
             if code == 0 or code in _INTERRUPTED or not isinstance(conversation, RunningTurn):
                 return code if code >= 0 else 128 - code
@@ -263,6 +266,9 @@ def _safe_error(error: BaseException) -> str:
     if isinstance(error, BaseExceptionGroup):
         return "; ".join(_safe_error(child) for child in error.exceptions)
     if isinstance(error, TimeoutError):
+        detail = str(error).strip()
+        if detail:
+            return f"復旧の応答待機が設定した期限に達した（{detail}）"
         return "復旧の応答待機が設定した期限に達した"
     return str(error) if isinstance(error, (OSError, RuntimeError, TimeoutError)) else type(error).__name__
 

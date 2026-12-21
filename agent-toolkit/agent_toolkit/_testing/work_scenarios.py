@@ -448,6 +448,12 @@ def serve_idle(workdir: pathlib.Path, size: int) -> dict[str, object]:
             try:
                 client = app.test_client()
                 statuses = {path: (await client.get(path)).status_code for path in screens}
+                # 初回の集計中だけ返す503を待ち、測定中の応答は再試行せずに判定する。  pyfltr: allow-comment
+                loop_status = "/api/process-loop/status"
+                async with asyncio.timeout(30):
+                    while statuses[loop_status] == 503:
+                        await asyncio.sleep(0.1)
+                        statuses[loop_status] = (await client.get(loop_status)).status_code
                 await until("index-text-preload", 1)
                 await until('"pulled"', 1)
                 before, started, cpu = recorded('"pulled"'), len(opened), time.process_time()

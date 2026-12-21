@@ -167,6 +167,12 @@ async def test_hosts_that_cannot_answer_leave_the_local_supervisor_shown_as_stop
     assert page["host"] is None and page["running"] is False and page["events"] == []
 
 
+_REMOTE_REPOSITORIES = [
+    {"target": "github.com/example/repo", "line": "github.com/example/repo: 未割当2件。レーン 使用中1/上限1（担当が動作中1）"}
+]
+"""別の場所のスーパーバイザーが返す、対象ごとの区分とレーン数の行。画面はこれをそのまま示す。  pyfltr: allow-comment"""
+
+
 @pytest.mark.asyncio
 async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_path: pathlib.Path) -> None:
     requests: list[dict[str, typing.Any]] = []
@@ -177,7 +183,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
         return {
             "status": {
                 "at": args["at"],
-                "lanes": 4,
+                "repositories": _REMOTE_REPOSITORIES,
                 "ready": 2,
                 "usage": {"Claude": "合成の解除見込み", "Codex": False},
             }
@@ -195,7 +201,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
     finally:
         await app.shutdown()
 
-    assert status["host"] == "busy" and status["lanes"] == 4
+    assert status["host"] == "busy" and status["repositories"] == _REMOTE_REPOSITORIES
     assert "usage" not in status and "合成の解除見込み" not in json.dumps(status, ensure_ascii=False)
     assert [args["at"] % process_loop_status.INTERVAL for args in requests] == [0]
 
@@ -468,14 +474,17 @@ async def test_every_running_place_is_listed_and_read_by_choice(
 
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
-            return {"status": {"at": args["at"], "lanes": 7}}
+            return {"status": {"at": args["at"], "repositories": _REMOTE_REPOSITORIES}}
         return process_loop_remote.payload(op, args, directory=remote)
 
+    # この試験は場所の選び分けを確かめるため、手元の区分とレーン数は求めない。  pyfltr: allow-comment
+    monkeypatch.setattr(process_loop_status, "_repositories", lambda _operations, _now: (None, None))
     context = _context(tmp_path / "local", remote_hosts=["idle", "busy"])
     peer = _Peer(running=True, answer=answer)
     context.state.clients.update(typing.cast(typing.Any, {"idle": _Peer(), "busy": peer}))
     client = _transcript_app(context, local)
-    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace()), context)
+    operations = types.SimpleNamespace(private_notes=tmp_path / "local")
+    process_loop_status.register(client.app, typing.cast(typing.Any, operations), context)
 
     async def shown(query: str) -> tuple[typing.Any, ...]:
         status, reports, directives, log = [
@@ -484,7 +493,13 @@ async def test_every_running_place_is_listed_and_read_by_choice(
         ]
         assert status["host"] == reports["host"] == directives["host"] == log["host"]
         kept = [row["text"] for row in directives["kept"]]
-        return status["host"], status["lanes"] == 7, reports["reports"][0]["html"], kept, len(log["events"])
+        return (
+            status["host"],
+            status["repositories"] == _REMOTE_REPOSITORIES,
+            reports["reports"][0]["html"],
+            kept,
+            len(log["events"]),
+        )
 
     async with serving(client.app):
         store = retained.for_app(client.app)

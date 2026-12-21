@@ -57,7 +57,13 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await refresh_boundary()
         await page.clock.fast_forward(11_000)
         await expect(orchestrator).to_have_text("停止")
-        for updated, expected in (("待機中", "待機中"), (None, "待機中"), ("起動待ち 12:30", "起動待ち 12:30")):
+        for updated, expected in (
+            ("待機中", "待機中"),
+            (None, "待機中"),
+            ("起動待ち 12:30", "起動待ち 12:30"),
+            ("解除待ち 2026-12-21 21:00", "解除待ち 2026-12-21 21:00"),
+            ("解除待ち", "解除待ち"),
+        ):
             display = updated
             now += 1800
             await refresh_boundary()
@@ -248,3 +254,41 @@ async def test_publisher_guidance_is_left_to_the_cli(
         assert "publisher" not in await page.locator("#process-loop-app").inner_text()
         status = await (await page.request.get(f"http://127.0.0.1:{port}/api/process-loop/status")).json()
         assert "publisher_notices" not in status
+
+
+@pytest.mark.parametrize(("width", "height"), ((1280, 800), (320, 640), (320, 200)))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_status_shows_the_divisions_and_lanes_of_each_target(
+    browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
+    height: int,
+) -> None:
+    """稼働状況は、対象ごとの区分とレーン数の行をサーバーの結果のまま出し、狭い幅でもはみ出さない。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    name = "github.com/example/a-very-long-repository-name-for-the-narrow-layout"
+    summary = "未割当2件、レーンに割り当て済み3件、公開担当の取り込み待ち1件。レーン 使用中2/上限3（担当が動作中1・担当停止1）"
+    rows = [{"name": f"{name}-{i}", "summary": summary} for i in range(8)]
+    monkeypatch.setattr(process_loop_status, "_repositories", lambda _operations, _now: (rows, None))
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.set_viewport_size({"width": width, "height": height})
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        status = page.locator("#process-loop-status")
+        last = _summary_value(status, rows[-1]["name"])
+        expect = playwright.async_api.expect
+        await expect(last).to_have_text(summary)
+        await last.scroll_into_view_if_needed()
+        await expect(last).to_be_in_viewport(ratio=0.99)
+        body = page.locator(".process-loop-body")
+        await body.scroll_into_view_if_needed()
+        await expect(body).to_be_in_viewport()
+        assert await body.evaluate("el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
+        await status.locator("#process-loop-intervene > summary").click()
+        submit = status.locator("#process-loop-tell-submit")
+        await expect(submit).to_be_enabled()
+        await submit.focus()
+        await submit.scroll_into_view_if_needed()
+        await expect(submit).to_be_in_viewport(ratio=0.99)
+        overflow = await page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        assert overflow <= 0

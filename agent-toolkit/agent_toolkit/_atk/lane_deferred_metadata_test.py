@@ -81,6 +81,10 @@ def _queue(notes: pathlib.Path, now: datetime.datetime) -> snapshot.QueueSummary
     return queue
 
 
+def _unassigned(queue: snapshot.QueueSummary) -> int:
+    return sum(row["divisions"]["未割当"] for row in queue["repositories"] or [])
+
+
 @pytest.mark.parametrize(
     ("selected", "interruption", "already_integrated"),
     [
@@ -208,8 +212,11 @@ def test_finalize_observation_before_both_handoffs(
     _wi(capsys, tmp_path, "return-to-inbox", _OTHER, "--target-repo=github.com/test/repo")
     assert _listed(capsys, tmp_path, "--merge-branch", "yes") == {_OTHER}
     assert _listed(capsys, tmp_path, "--selection-candidates") == {_OTHER}
-    assert _queue(notes, before)["ready_inbox"] == 1
-    assert _queue(notes, _FUTURE)["ready_inbox"] == 2
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({str(repo): {"edit": "allow", "path": str(repo), "process_loop": True}})
+    )
+    assert _unassigned(_queue(notes, before)) == 1
+    assert _unassigned(_queue(notes, _FUTURE)) == 2
     assert _queue(notes, _FUTURE)["merge"] == {"processing": 0, "ready": 1, "hold": 0}
     monkeypatch.setattr(readiness, "calculate_readiness", partial(readiness.calculate_readiness, now=_FUTURE))
     assert _listed(capsys, tmp_path, "--selection-candidates") == {_WI, _OTHER}

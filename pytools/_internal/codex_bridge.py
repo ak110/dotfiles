@@ -12,7 +12,7 @@ import secrets
 import time
 import uuid
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
 from typing import Any, Self
 
 from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS, McpRecovery, server_status
@@ -52,6 +52,15 @@ class RecoveryPhase(enum.Enum):
     FAILED = enum.auto()
 
 
+_PHASE_LABELS: dict[RecoveryPhase, str] = {
+    RecoveryPhase.RECONNECTING: "control proxyの再接続",
+    RecoveryPhase.INITIALIZING: "初期化",
+    RecoveryPhase.RESUMING: "会話の再開",
+    RecoveryPhase.RESTORING_DELEGATIONS: "子孫の復元",
+    RecoveryPhase.CHECKING_CONTINUATION: "未完了turnの継続再開",
+}
+
+
 async def _send_to_tui(front: RpcChannel, message: RpcMessage) -> None:
     # 終了したTUIへの送信は接続リセットで失敗する。中継の終了は受信側が切断として判断する。
     with contextlib.suppress(ConnectionError):
@@ -87,6 +96,8 @@ class RecoveryBridge:
         self._pending_methods: dict[str | int, str] = {}
         self._pending_mcp: dict[str | int, McpTarget] = {}
         self._deferred_mcp: deque[DeferredMcpEvent] = deque()
+        self._active_rpc: str | None = None
+        self._reconnect_failures = 0
 
     def prepare_tui_resume(self) -> None:
         self._resuming_tui = copy.deepcopy(self.state)
@@ -100,11 +111,36 @@ class RecoveryBridge:
         return self._generation()
 
     async def wait_tui_closed(self) -> None:
-        async with asyncio.timeout(self.timeout):
-            await asyncio.gather(*tuple(self._authenticated), return_exceptions=True)
+        try:
+            async with asyncio.timeout(self.timeout):
+                await asyncio.gather(*tuple(self._authenticated), return_exceptions=True)
+        except TimeoutError as error:
+            raise TimeoutError("TUI終了後の接続終了待機") from error
         assert self.failure is not None
         if self.failure.done():
             raise self.failure.result()
+
+    @contextlib.asynccontextmanager
+    async def _stage_timeout(self, context: str) -> AsyncGenerator[None]:
+        self._active_rpc = None
+        try:
+            async with asyncio.timeout(self.timeout):
+                yield
+        except TimeoutError as error:
+            detail = str(error).strip()
+            stage = _PHASE_LABELS.get(self.phase)
+            parts = [context]
+            if stage is not None and stage != context:
+                if self.phase == RecoveryPhase.RECONNECTING and self._reconnect_failures > 0:
+                    stage = f"{stage}（接続失敗{self._reconnect_failures}回後の再試行）"
+                parts.append(stage)
+            elif detail and detail != context:
+                parts.append(detail)
+            if self._active_rpc is not None:
+                parts[-1] = f"{parts[-1]}: {self._active_rpc}"
+            raise TimeoutError(" / ".join(parts)) from error
+        finally:
+            self._active_rpc = None
 
     async def __aenter__(self) -> Self:
         self.failure = asyncio.get_running_loop().create_future()
@@ -236,10 +272,12 @@ class RecoveryBridge:
 
     async def _request(self, front: RpcChannel, back: RpcChannel, method: str, params: Mapping[str, object]) -> Any:
         identifier = f"dotfiles-recovery-{uuid.uuid4()}"
+        self._active_rpc = method
         await back.send({"id": identifier, "method": method, "params": dict(params)})
         while True:
             message = await back.receive()
             if message.get("id") == identifier:
+                self._active_rpc = None
                 if "error" in message:
                     # RPC本文は認証情報を含み得るため、例外に複製しない。
                     raise RuntimeError(f"Codexの{method}が失敗した。codex doctorで接続を確認して同じ会話をresumeする")
@@ -292,6 +330,7 @@ class RecoveryBridge:
             resumed_thread = resumed["thread"]
         else:
             raise RuntimeError("Codexの再開応答に会話が無い。同じ会話をresumeする")
+        self.phase = RecoveryPhase.RESUMING
         turns = await self._request(front, back, "thread/turns/list", {"threadId": self.state.thread_id, "limit": 1})
         if not isinstance(turns, dict) or not isinstance(turns.get("data"), list):
             raise RuntimeError("Codexの再開前のturnを確認できない。同じ会話をresumeする")
@@ -350,6 +389,7 @@ class RecoveryBridge:
             except (RuntimeError, TimeoutError) as error:
                 _LOG.warning("Codexの子孫を復元できない: %s", type(error).__name__)
             finally:
+                self._active_rpc = None
                 self.phase = RecoveryPhase.RELAYING
             return
         if rpc_target is not None:
@@ -480,7 +520,8 @@ class RecoveryBridge:
                     self._restore_pending = None
                     self._deferred_mcp.clear()
                     self.phase = RecoveryPhase.RECONNECTING
-                    async with asyncio.timeout(self.timeout):
+                    self._reconnect_failures = 0
+                    async with self._stage_timeout("daemon交代後の再接続と復元"):
                         delay = 0.05
                         while True:
                             try:
@@ -489,6 +530,7 @@ class RecoveryBridge:
                                 )
                                 break
                             except ConnectionError:
+                                self._reconnect_failures += 1
                                 await asyncio.sleep(delay + secrets.randbelow(50) / 1000)
                                 delay = min(1, delay * 2)
                         await self._recover(front, back)

@@ -4,6 +4,7 @@ import datetime
 import json
 import pathlib
 import sys
+from collections.abc import Callable, Collection
 from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import config as _config
@@ -32,6 +33,55 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection
+lazy from agent_toolkit._atk import place as _place
+lazy from agent_toolkit._atk.loop import publication_scope as _publication_scope
+
+UNASSIGNED = "未割当"
+RESUME = "再開"
+TOGETHER = "一括着手可"
+WAITING = "先行の処理待ち"
+IN_LANE = "レーンに割り当て済み"
+ELSEWHERE = "他のセッションが処理中"
+PUBLISHER_WAIT = "公開担当の取り込み待ち"
+WHEN_IDLE = "後回し"
+DIVISIONS = (UNASSIGNED, RESUME, TOGETHER, WAITING, IN_LANE, ELSEWHERE, PUBLISHER_WAIT, WHEN_IDLE)
+"""WIの区分。process-loopの選定の表と、件数を出すコマンド・画面は、この名前と順でこの区分だけを数える。
+
+pyfltr: allow-comment
+"""
+UNSELECTED = (UNASSIGNED, RESUME, TOGETHER, WAITING)
+"""選定の表に並べる、オーケストレーターがまだ割り当てていない区分。  pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass(frozen=True)
+class Divisions:
+    """候補と後回しのWIの区分（ファイル名から区分の名前）。  pyfltr: allow-comment"""
+
+    of: dict[str, str]
+
+    def names(self, division: str) -> list[str]:
+        return sorted(name for name, value in self.of.items() if value == division)
+
+    def count(self, division: str) -> int:
+        return sum(value == division for value in self.of.values())
+
+    def counts(self) -> dict[str, int]:
+        return {division: self.count(division) for division in DIVISIONS}
+
+    def text(self) -> str:
+        """未割当は0件でも出し、ほかの区分は1件以上の時だけ出す。  pyfltr: allow-comment"""
+        return "、".join(f"{division}{count}件" for division, count in self.counts().items() if count or division == UNASSIGNED)
+
+
+def publishable_here(repo: str) -> bool:
+    """この場所のprocess-loopがマージ用AWIを取り込むか。公開担当を読めない時は、取り込み待ちを見落とさないよう取り込む側に数える。
+
+    pyfltr: allow-comment
+    """
+    try:
+        return _publication_scope.responsible(repo)
+    except OSError, ValueError:
+        return True
 
 
 class _Indeterminate(TypedDict):
@@ -98,13 +148,61 @@ class RepositorySnapshot:
 
     @property
     def lane_limit(self) -> int:
-        """この場所のレーンの上限。別の場所が持つ処理中は、その場所のレーンが扱うため数えない。  pyfltr: allow-comment"""
-        return _plan_selection.lane_bound(
-            sum(
-                not (state == WI_STATE_PROCESSING and _lease_owner.held_elsewhere((parse_frontmatter(text) or ({}, ""))[0]))
-                for _path, _repo, text, state, _kind in self.candidates
-            )
+        """この場所のレーンの上限。別の場所が持つ処理中は、その場所のレーンが扱うため数えない。
+
+        候補が0件でも統合先全体の修正などに1本は使えるよう、下限を1とする。`atk lane create`も同じ値で作る。
+        pyfltr: allow-comment
+        """
+        return max(
+            1,
+            _plan_selection.lane_bound(
+                sum(
+                    not (state == WI_STATE_PROCESSING and _lease_owner.held_elsewhere((parse_frontmatter(text) or ({}, ""))[0]))
+                    for _path, _repo, text, state, _kind in self.candidates
+                )
+            ),
         )
+
+    def divisions(
+        self,
+        assigned: Collection[str],
+        supervisor_id: str | None,
+        *,
+        publishable: Callable[[str], bool] = publishable_here,
+    ) -> Divisions:
+        """候補と後回しのWIを区分に分ける。
+
+        `assigned`はこの場所のレーンに割り当てたWI、`supervisor_id`はこの場所のスーパーバイザーの会話である。
+        処理中のWIは、この場所のスーパーバイザーか所有の記録がない時だけ再開とし、ほかは他のセッションが処理中とする。
+        pyfltr: allow-comment
+        """
+        ready = set(self.readiness.ready)
+        together = set(self.readiness.startable_together)
+        here = None
+        allowed: bool | None = None
+        result: dict[str, str] = {}
+        for path, _repo, text, state, kind in self.candidates:
+            metadata = (parse_frontmatter(text) or ({}, ""))[0]
+            if _wi_filters.merge_branch(kind, metadata) is not None:
+                if allowed is None:
+                    allowed = publishable(self.repository.repo_id)
+                if not allowed:
+                    result[path.name] = PUBLISHER_WAIT
+                    continue
+            holder = _lease_owner.holder_of(metadata) if state == WI_STATE_PROCESSING else None
+            if path.name in assigned:
+                result[path.name] = IN_LANE
+            elif holder is not None and (
+                not holder.place.same(here := here or _place.current()) or holder.session != supervisor_id
+            ):
+                result[path.name] = ELSEWHERE
+            elif path.name not in ready:
+                result[path.name] = TOGETHER if path.name in together else WAITING
+            else:
+                result[path.name] = RESUME if state == WI_STATE_PROCESSING else UNASSIGNED
+        for name in self.readiness.when_idle_pending:
+            result.setdefault(name, WHEN_IDLE)
+        return Divisions(result)
 
     def candidate_records(self) -> list[CandidateRecord]:
         now = datetime.datetime.now(datetime.UTC)
@@ -163,6 +261,7 @@ def configured_repo_snapshot(
     entries: tuple[_wi_entries.EntryRecord, ...] | None = None,
     branch_settings: _wi_branches.Registry | None = None,
     partial_results: bool = False,
+    now: datetime.datetime | None = None,
 ) -> tuple[RepositorySnapshot, ...]:
     targets = _config.resolve_configured_repositories() if repositories is None else repositories
     if not targets:
@@ -182,6 +281,7 @@ def configured_repo_snapshot(
                 snapshot=without_broken if index else snapshot,
                 branch_settings=branch_settings,
                 target_branch=repository.branch,
+                now=now,
             )
         except (OSError, ValueError, ActionableError) as error:
             if not partial_results:

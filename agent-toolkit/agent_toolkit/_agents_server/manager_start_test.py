@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any, assert_type
 
 import pytest
 
+from agent_toolkit._agents_server import launch_admission, manager_types, service_turns, session_errors, state
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import manager_start, manager_types, service_turns, session_errors, state
 from agent_toolkit._agents_server.antigravity_acp import AutoModeRejected
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
@@ -201,14 +201,14 @@ async def test_start_marks_only_failures_before_a_delegate_can_be_created(
     )
     async with _manager_with_fake("codex") as (manager, backend):
 
-        async def reject_reserve(_model_type: str) -> None:
+        async def reject_reserve(_model_type: str, *, direct: bool = False) -> None:
             raise ValueError("Codexの利用可能な接続がありません")
 
         async def fail_start(*_args: Any, **_kwargs: Any) -> state.SessionState:
             raise RuntimeError("backend unavailable")
 
         if before_creation:
-            monkeypatch.setattr(manager_start.codex_weekly_reserve, "check_start", reject_reserve)
+            monkeypatch.setattr(launch_admission.codex_weekly_reserve, "check_start", reject_reserve)
         else:
             monkeypatch.setattr(backend, "start", fail_start)
         with pytest.raises((ValueError, RuntimeError)) as caught:

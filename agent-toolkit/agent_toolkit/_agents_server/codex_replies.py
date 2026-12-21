@@ -14,7 +14,6 @@ from agent_toolkit._agents_server import (
     codex_reply_evidence,
     codex_resume_state,
     codex_types,
-    codex_weekly_reserve,
     launch_requests,
     result_projection,
     resume_waits,
@@ -226,8 +225,11 @@ class CodexRepliesMixin:
         *,
         provider_retry: bool = False,
     ) -> codex_types.ReplyStart:
+        # 起動の判定はbackendsを読み、先頭でimportすると循環する。  pyfltr: allow-comment
+        from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+
         await launch_requests.reject_stale_role_reply(session)
-        await codex_weekly_reserve.check_reply(
+        await launch_admission.check_reply(
             subscription=session.codex_model_provider is None
             or session.codex_model_provider == session.codex_subscription_provider
         )

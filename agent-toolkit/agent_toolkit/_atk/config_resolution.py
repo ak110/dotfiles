@@ -40,6 +40,14 @@ ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD = 90.0
 _CLAUDE_USAGE_MAX_AGE = 15 * 60
 _CLAUDE_CLI_NEXT_BOUNDARY = 31 * 60
 PAYG_MODE: contextvars.ContextVar[PaygMode] = contextvars.ContextVar("PAYG_MODE", default="all")
+_BUDGET_PREVIEW = contextvars.ContextVar("budget_preview", default=False)
+
+
+@contextlib.contextmanager
+def budget_preview() -> Generator[None]:
+    """表示のために接続順を調べる間は、未精算の仮計上を更新せずに予算へ含める。  pyfltr: allow-comment"""
+    with _BUDGET_PREVIEW.set(True):
+        yield
 
 
 type ModelCandidate = tuple[str, str, str]
@@ -100,7 +108,9 @@ def payg_budget_status(
     if include_peers and account:
         hosts = config_settings.parse_remote_hosts(resolve_mutable_setting("remote_hosts"))
         status = payg_peers.shared_status(status, hosts, refresh=refresh_peers)
-    return payg_spending.default().with_reservations(status) if include_reservations else status
+    if not include_reservations:
+        return status
+    return payg_spending.default().with_reservations(status, refresh=not _BUDGET_PREVIEW.get())
 
 
 def payg_turn_fits(engine: str, *, model: str | None, role: str) -> bool:
