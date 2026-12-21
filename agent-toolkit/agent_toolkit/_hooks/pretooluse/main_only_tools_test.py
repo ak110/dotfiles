@@ -107,12 +107,21 @@ def test_main_and_delegates_are_left_to_the_service(tmp_path: pathlib.Path, kill
     assert not _denied(tmp_path, kill_env, """atk agents kill --arguments '{"session_id": "worker"}'""", **payload)
 
 
-@pytest.mark.parametrize("listed", [True, False], ids=["interactive", "subagent"])
+@pytest.mark.parametrize("case", ["listed", "first-input", "subagent"])
 def test_antigravity_subagent_is_told_apart_by_the_input_history(
-    tmp_path: pathlib.Path, kill_env: dict[str, str], listed: bool
+    tmp_path: pathlib.Path, kill_env: dict[str, str], case: str
 ) -> None:
     history = tmp_path / "home" / ".gemini" / "antigravity-cli" / "history.jsonl"
     history.parent.mkdir(parents=True)
-    history.write_text(json.dumps({"conversationId": _CONVERSATION if listed else "parent"}) + "\n", encoding="utf-8")
+    row = {"display": "中断して", "timestamp": 1796521202900}
+    if case != "first-input":
+        row["conversationId"] = _CONVERSATION if case == "listed" else "parent"
+    history.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    logs = history.parent / "brain" / _CONVERSATION / ".system_generated" / "logs"
+    logs.mkdir(parents=True)
+    kind = ("SYSTEM_MESSAGE", "SYSTEM_SDK") if case == "subagent" else ("USER_INPUT", "USER_EXPLICIT")
+    content = "<USER_REQUEST>\n中断して\n</USER_REQUEST>"
+    first = {"type": kind[0], "source": kind[1], "created_at": "2026-12-06T01:40:02Z", "content": content}
+    (logs / "transcript.jsonl").write_text(json.dumps(first) + "\n", encoding="utf-8")
     command = """atk agents kill --arguments '{"session_id": "worker"}'"""
-    assert _denied(tmp_path, kill_env, command, runtime="agy") is not listed
+    assert _denied(tmp_path, kill_env, command, runtime="agy") is (case == "subagent")

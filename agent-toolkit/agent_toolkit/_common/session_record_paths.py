@@ -150,14 +150,18 @@ def find_claude_records(session_id: str, *, claude_home: pathlib.Path | None = N
     return tuple(path for path in sorted(claude_projects.glob(f"*/*/subagents/{session_id}{RECORD_SUFFIX}")) if path.is_file())
 
 
-def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | None) -> SessionRecord | None:
-    """AntigravityとOpenCodeの記録を`find_session_record`と同じ順で探す。識別子の検査は呼出側が済ませている。"""
+def antigravity_record(session_id: str) -> pathlib.Path | None:
     logs = (
         storage_locations.process_home() / ".gemini" / "antigravity-cli" / "brain" / session_id / ".system_generated" / "logs"
     )
-    for name in ("transcript_full.jsonl", "transcript.jsonl"):
-        if (logs / name).is_file():
-            return SessionRecord("agy", (logs / name,))
+    paths = (logs / name for name in ("transcript_full.jsonl", "transcript.jsonl"))
+    return next((path for path in paths if path.is_file()), None)
+
+
+def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | None) -> SessionRecord | None:
+    """AntigravityとOpenCodeの記録を`find_session_record`と同じ順で探す。識別子の検査は呼出側が済ませている。"""
+    if (record := antigravity_record(session_id)) is not None:
+        return SessionRecord("agy", (record,))
     for engine in ("agy", "opencode"):
         paths = tuple(
             path

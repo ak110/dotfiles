@@ -116,6 +116,28 @@ def _as_antigravity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, lis
     history.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
+_ASKED_AT = 1796521202.0
+
+
+def _as_first_antigravity_turn(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **changes: Any) -> None:
+    """会話の最初の入力のturn。履歴の行に会話IDがまだ無い実記録の形にする。  pyfltr: allow-comment"""
+    text = "/atk-mode intervene 止まったオーケストレーターを\n中断して"
+    case = {"display": text, "typed_at": _ASKED_AT + 0.95, "type": "USER_INPUT", "source": "USER_EXPLICIT", **changes}
+    _as_antigravity(tmp_path, monkeypatch, "another")
+    root = tmp_path / "home" / ".gemini" / "antigravity-cli"
+    with (root / "history.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({"display": case["display"], "timestamp": int(case["typed_at"] * 1000)}) + "\n")
+    logs = root / "brain" / _CALLER / ".system_generated" / "logs"
+    logs.mkdir(parents=True)
+    first = {
+        "type": case["type"],
+        "source": case["source"],
+        "created_at": "2026-12-06T01:40:02Z",
+        "content": f"<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n</ADDITIONAL_METADATA>",
+    }
+    (logs / "transcript.jsonl").write_text(json.dumps(first) + "\n" + json.dumps({"type": "OTHER"}) + "\n", encoding="utf-8")
+
+
 def _kill(session_id: str, **extra: Any) -> int | str | None:
     with pytest.raises(SystemExit) as ended:
         atk.main(["agents", "kill", "--arguments", json.dumps({"session_id": session_id, "timeout": 5, **extra})])
@@ -125,7 +147,7 @@ def _kill(session_id: str, **extra: Any) -> int | str | None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target", [_ORCHESTRATOR, _WORKER])
 @pytest.mark.parametrize("scope", ["normal", "isolated"])
-@pytest.mark.parametrize("host", ["claude", "antigravity"])
+@pytest.mark.parametrize("host", ["claude", "antigravity", "antigravity-first-turn"])
 async def test_an_interactive_conversation_interrupts_a_managed_turn(
     served: tuple[dict[str, Conversation], list[str]],
     monkeypatch: pytest.MonkeyPatch,
@@ -139,6 +161,8 @@ async def test_an_interactive_conversation_interrupts_a_managed_turn(
     conversations, interrupted = served
     if host == "antigravity":
         _as_antigravity(tmp_path, monkeypatch, _CALLER)
+    elif host == "antigravity-first-turn":
+        _as_first_antigravity_turn(tmp_path, monkeypatch)
     monkeypatch.setattr(service_distribution, "isolated_scope", lambda *_: "distribution:x" if scope == "isolated" else None)
     caller = tool_commands._caller(dict(os.environ))
     assert ("isolated" in service_transport.namespace(caller).name) == (scope == "isolated")
@@ -209,6 +233,45 @@ async def test_antigravity_callers_without_a_person_are_refused(
     for name, value in marks.items():
         monkeypatch.setenv(name, value)
     assert await asyncio.to_thread(_kill, _ORCHESTRATOR) == 1
+    assert not interrupted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("changes", "marks"),
+    [
+        pytest.param({"display": "別の依頼"}, {}, id="print-while-a-person-types-elsewhere"),
+        pytest.param({"typed_at": _ASKED_AT - 60}, {}, id="print-with-an-earlier-input"),
+        pytest.param({"type": "SYSTEM_MESSAGE", "source": "SYSTEM_SDK"}, {}, id="subagent"),
+        pytest.param({}, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, id="delegate"),
+        pytest.param({}, {"AGENT_TOOLKIT_RUN_SKILL_ID": "run"}, id="run-skill"),
+        pytest.param({}, {"CLAUDE_CODE_SESSION_ID": "outer"}, id="inside-claude"),
+    ],
+)
+async def test_first_antigravity_turns_without_a_person_are_refused(
+    served: tuple[dict[str, Conversation], list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    changes: dict[str, Any],
+    marks: dict[str, str],
+) -> None:
+    _conversations, interrupted = served
+    monkeypatch.setattr(service_distribution, "isolated_scope", lambda *_: "distribution:x")
+    _as_first_antigravity_turn(tmp_path, monkeypatch, **changes)
+    for name, value in marks.items():
+        monkeypatch.setenv(name, value)
+    assert await asyncio.to_thread(_kill, _ORCHESTRATOR) == 1
+    assert not interrupted
+
+
+@pytest.mark.asyncio
+async def test_a_first_antigravity_turn_cannot_interrupt_other_sessions(
+    served: tuple[dict[str, Conversation], list[str]], monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    _conversations, interrupted = served
+    monkeypatch.setattr(service_distribution, "isolated_scope", lambda *_: "distribution:x")
+    _as_first_antigravity_turn(tmp_path, monkeypatch)
+    assert await asyncio.to_thread(_kill, _OTHER) == 1
     assert not interrupted
 
 

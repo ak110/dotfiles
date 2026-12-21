@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 from collections.abc import Mapping
@@ -30,6 +31,8 @@ from agent_toolkit._common import (
 
 OPERATION = "interrupt_managed"
 _CODEX_INTERACTIVE_SOURCES = frozenset({"cli", "vscode"})
+_FIRST_INPUT_SECONDS = 5
+"""Antigravityの入力の履歴と会話の記録で、同じ最初の入力とみなす時刻の差。実記録の差は最大1秒だった。  pyfltr: allow-comment"""
 
 
 def interactive_caller(environment: Mapping[str, str]) -> bool:
@@ -69,23 +72,58 @@ def _interactive_codex(thread_id: str) -> bool:
 def interactive_antigravity(conversation_id: str) -> bool:
     """人が入力した会話か。画面のない実行とサブエージェントの会話は、入力の履歴に載らない。  pyfltr: allow-comment
 
-    2026-12-21にeuryaleとcirceで、対話の会話45件だけが載り、委譲先の会話366件とサブエージェントの会話は0件だった。
+    会話の最初の入力の行には会話IDがまだ無いため、本文と時刻が会話の記録の最初の入力と一致するかで判定する。
+    2026-12-21にeuryaleとcirceで、最初の入力の記録が残り、同じ時刻の行がある対話の会話32件は全て本文も一致し、
+    ほかの会話997件に時刻の近い行は無かった。
     """
     path = storage_locations.process_home() / ".gemini" / "antigravity-cli" / "history.jsonl"
     try:
         lines = json_lines.split_lines(path.read_text(encoding="utf-8"))
     except OSError, UnicodeError:
         return False
+    unassigned = []
     for line in lines:
-        if conversation_id not in line:
-            continue
         try:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("conversationId") == conversation_id:
+        if not isinstance(row, dict):
+            continue
+        if row.get("conversationId") == conversation_id:
             return True
-    return False
+        if not row.get("conversationId"):
+            unassigned.append(row)
+    first = _antigravity_first_input(conversation_id)
+    return first is not None and any(_same_input(row, *first) for row in unassigned)
+
+
+def _antigravity_first_input(conversation_id: str) -> tuple[str, float] | None:
+    """会話の記録の先頭が人の入力なら、その本文と時刻。サブエージェントの記録は別の種類の行で始まる。  pyfltr: allow-comment"""
+    record = session_record_paths.antigravity_record(conversation_id)
+    if record is None:
+        return None
+    try:
+        with record.open(encoding="utf-8") as stream:
+            row = json.loads(stream.readline())
+        if row["type"] != "USER_INPUT" or row["source"] != "USER_EXPLICIT":
+            return None
+        head, _, rest = row["content"].partition("<USER_REQUEST>\n")
+        body, end, _ = rest.partition("\n</USER_REQUEST>")
+        if head or not end:
+            return None
+        return body, datetime.datetime.fromisoformat(row["created_at"]).timestamp()
+    except OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError:
+        return None
+
+
+def _same_input(row: Mapping[str, Any], body: str, at: float) -> bool:
+    display, timestamp = row.get("display"), row.get("timestamp")
+    return (
+        isinstance(display, str)
+        and isinstance(timestamp, int | float)
+        and abs(timestamp / 1000 - at) <= _FIRST_INPUT_SECONDS
+        and display.split() == body.split()
+    )
 
 
 def _managed(session_id: str, supervisor: str) -> bool:
