@@ -1,4 +1,4 @@
-import {BASE_PATH, valueLabel} from "./common.js";
+import {BASE_PATH, setBusy, valueLabel} from "./common.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place, rowDirty, rowSavable, setValue,
@@ -703,12 +703,42 @@ export function createSettingsView({content, navigation, actions}) {
     }
   }
 
-  const banner = element("div", "", "notice notice-warning settings-host-failures");
+  const banner = element("div", "", "ui-notice ui-stack settings-host-failures");
+  banner.dataset.tone = "warning";
   banner.dataset.hostFailures = "";
+  // ホストごとの行を使い回し、再取得の間も押したボタンを残してフォーカスを保つ。 pyfltr: allow-comment
+  const failureLines = new Map();
+  function failureLine(host) {
+    if (failureLines.has(host)) return failureLines.get(host);
+    const line = element("p", "", "ui-split");
+    line.dataset.failedHost = host;
+    const retry = button("再取得", () => {
+      if (retry.getAttribute("aria-disabled") !== "true") actions.retryHost(host);
+    }, "button-text");
+    retry.setAttribute("aria-label", `${hostLabel(host)}の設定を再取得`);
+    line.append(element("span"), retry);
+    failureLines.set(host, line);
+    return line;
+  }
+  function leaveFailures(lines) {
+    if (!lines.some(line => line.contains(document.activeElement))) return;
+    const heading = banner.closest("section")?.querySelector(".settings-section-heading h3");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }
   function renderHostFailures() {
-    const failures = state.names.filter(host => host && state.entries.get(host)?.state === "error");
+    const failures = state.names.filter(host => {
+      const entry = host && state.entries.get(host);
+      return entry && (entry.state === "error" || entry.retrying);
+    });
+    const stale = [...failureLines].filter(([host]) => !failures.includes(host));
     if (!failures.length) {
+      leaveFailures(stale.map(([, line]) => line));
       banner.remove();
+      banner.replaceChildren();
+      failureLines.clear();
       return;
     }
     const group = [...sections.values()].find(section => !section.hidden);
@@ -716,17 +746,18 @@ export function createSettingsView({content, navigation, actions}) {
       const heading = group.querySelector(".settings-section-heading");
       if (heading.nextElementSibling !== banner) heading.after(banner);
     } else if (banner.parentNode !== content) content.prepend(banner);
-    const signature = JSON.stringify(failures.map(host => [host, state.entries.get(host).reason]));
-    if (banner.dataset.signature === signature) return;
-    banner.dataset.signature = signature;
-    banner.replaceChildren(...failures.map(host => {
-      const line = element("p", `${hostLabel(host)}: ${state.entries.get(host).reason} `);
-      line.dataset.failedHost = host;
-      const retry = button("再取得", () => actions.retryHost(host), "button-text");
-      retry.setAttribute("aria-label", `${hostLabel(host)}の設定を再取得`);
-      line.append(retry);
-      return line;
-    }));
+    leaveFailures(stale.map(([, line]) => line));
+    for (const [host, line] of stale) {
+      line.remove();
+      failureLines.delete(host);
+    }
+    failures.forEach((host, index) => {
+      const entry = state.entries.get(host);
+      const line = failureLine(host);
+      line.firstChild.textContent = `${hostLabel(host)}: ${entry.reason}`;
+      setBusy(line.lastChild, Boolean(entry.retrying));
+      if (banner.children[index] !== line) banner.insertBefore(line, banner.children[index] ?? null);
+    });
   }
 
   let pathRecords = new Map();

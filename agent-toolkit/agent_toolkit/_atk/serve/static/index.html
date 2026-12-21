@@ -186,12 +186,12 @@
     <article id="detail-shell" class="dialog-frame">
       <header class="dialog-header">
         <h2 id="detail-heading" class="page-heading"><span id="detail-filename" class="detail-filename"></span> <span id="detail-state" class="status-chip state-badge"></span></h2>
-        <div id="detail-scroll-actions"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button></div>
+        <div id="detail-scroll-actions" class="ui-actions" data-align="end"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button></div>
         <button id="detail-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div id="detail-dialog-body" class="dialog-body" tabindex="0">
-        <div id="detail-alert" class="dialog-message error-message notice notice-error" role="alert" hidden></div>
-        <div id="detail-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
+        <div id="detail-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="detail-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <template id="detail-view-template">
           <section id="detail-view" hidden>
             <dl id="detail-metadata" class="metadata detail-metadata"></dl>
@@ -282,8 +282,8 @@
         <button id="create-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body" tabindex="0">
-        <div id="create-alert" class="dialog-message error-message notice notice-error" role="alert" hidden></div>
-        <div id="create-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
+        <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="create-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <div class="dialog-form-fields">
           <div class="dialog-field"><label for="create-kind">種別</label>
           <select id="create-kind" name="type">
@@ -347,8 +347,8 @@
         <button id="delete-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body" tabindex="0">
-        <div id="delete-alert" class="dialog-message error-message notice notice-error" role="alert" hidden></div>
-        <div id="delete-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
+        <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="delete-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <dl class="metadata">
           <dt>filename</dt><dd id="delete-target"></dd>
           <dt>state</dt><dd><span id="delete-state" class="state-badge"></span></dd>

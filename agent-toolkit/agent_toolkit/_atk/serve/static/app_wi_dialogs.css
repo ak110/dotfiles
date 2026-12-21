@@ -1,3 +1,5 @@
+/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
+@layer legacy {
 :is(#screen-wi, .wi-reference-layer) dialog.dialog-shell {
   width: min(42rem, calc(100% - 2rem));
   max-height: calc(100svh - 2rem);
@@ -362,18 +364,12 @@
 :is(#screen-wi, .wi-reference-layer) .operation-notice[data-error="true"] :focus-visible {
   outline-color: var(--color-on-danger);
 }
-:is(#screen-wi, .wi-reference-layer) .operation-notice-message,
-#screen-wi .dialog-message > span {
+:is(#screen-wi, .wi-reference-layer) .operation-notice-message {
   max-height: 30svh;
   overflow-y: auto;
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
-}
-#screen-wi .dialog-message:not([hidden]) {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
 }
 :is(#screen-wi, .wi-reference-layer) .operation-notice-close::before {
   content: "×";
@@ -425,13 +421,10 @@
   #screen-wi #detail-heading {
     font-size: var(--font-size-heading);
   }
-  #screen-wi #detail-scroll-actions {
+  :is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-header > .ui-actions {
     justify-self: end;
     grid-column: 1 / -1;
     grid-row: 2;
-  }
-  #screen-wi #detail-scroll-actions:empty {
-    display: none;
   }
 }
 /* 低い画面では折り返す操作欄が本文を押し潰すため、詳細全体を単一のスクロール領域にする。 */
@@ -446,14 +439,6 @@
     max-height: none;
   }
   :is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-body {
-    overflow-y: visible;
-  }
-  :is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-message {
-    position: static;
-    overflow-wrap: anywhere;
-  }
-  #screen-wi .detail-dialog .dialog-message > span {
-    max-height: none;
     overflow-y: visible;
   }
 }
@@ -577,4 +562,5 @@
 
 .uwi-choice-description::before {
   content: "：";
+}
 }

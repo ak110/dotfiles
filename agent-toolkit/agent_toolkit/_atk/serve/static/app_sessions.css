@@ -1,4 +1,5 @@
-
+/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
+@layer legacy {
 /* セッション画面の2ペイン表示。左ペインで記録を選び、右ペインへ発話を時系列に表示する。 */
 
 :root {
@@ -771,4 +772,5 @@ body[data-screen="agents"] {
 #screen-sessions .session-omitted {
   margin-block: var(--space-2);
   text-align: center;
+}
 }

@@ -73,7 +73,9 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
   const entry = entries.get(host);
   if (!entry) return Promise.resolve();
   if (!background || entry.state === "error") {
-    entries.set(host, {...entry, state: entry.data && !retry ? entry.state : "loading"});
+    // 失敗から読み直す間は、再取得の操作か自動の読み直しかによらず、失敗の行とボタンを残して処理中として示す。 pyfltr: allow-comment
+    const retrying = entry.state === "error" || Boolean(entry.retrying);
+    entries.set(host, {...entry, state: entry.data && !retry ? entry.state : "loading", retrying});
   }
   const read = (async () => {
     try {
@@ -90,7 +92,7 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
     } catch (error) {
       if (!entries.has(host)) return;
       const previous = entries.get(host);
-      entries.set(host, {...previous, state: "error", reason: error.message || "設定を取得できません。"});
+      entries.set(host, {...previous, state: "error", retrying: false, reason: error.message || "設定を取得できません。"});
       if (!host) {
         setDisplayedReadError("settings", "refresh", error.message, () => loadHost("", {background: true}),
           () => loadHost("", {retry: true}));
