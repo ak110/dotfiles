@@ -38,12 +38,16 @@
 領域を消す直前に、そこを保存先にする管理サービスと転送側を子孫ごと止める（`_common/service_processes.py`）。
 止めたことを確かめられなければ領域を残し、失敗として示す。
 保持配布物の複製（`agents-server-plugin-root-*`）だけは、更新のたびに配布元ごとに作られて溜まるため、最終使用から1日（`PLUGIN_ROOT_MAX_AGE_SECONDS`）で回収する（[保持配布物の扱い](internals-agents-server-state-retention.md)）。
-会話の領域（`session-*`）のうち終了を確かめた領域も、日次掃引が配下の最終更新から1日（`FINISHED_SESSION_MAX_AGE_SECONDS`）で領域ごと回収する。
+会話の領域（`session-*`）のうち終了を確かめた領域は手動起動と自動起動で保持期限を分ける。
+手動で起動した対話セッションは最終更新から1日（`FINISHED_SESSION_MAX_AGE_SECONDS`）、自動起動セッションは最終更新から1時間（`AUTOMATED_SESSION_MAX_AGE_SECONDS`）で領域ごと回収する。
+自動起動セッション（`agents_server`委譲、`atk run-skill`、`atk wi process-loop`、Agentツール起動）は`SessionStart`で領域直下に`.automated-session`を置く。
+登録簿（`agents-server/sessions/`）、完了済み`run-skill`記録、`hook-sessions`の`automated_session`からも自動起動を識別する。
+未完了セッションから参照されない作業契約（`work-contract-*`）と完了済み振り返り準備（`review-batch-*`）も、日次掃引と空き不足時の回収の双方で最終更新から1時間で回収する。
 登録簿がある会話は`resolve`の`TERMINAL`か`RELEASED`で終了を確かめ、ない会話は`.owner-process`か`session_activity`が記録したプロセスの終了で確かめる。
 委譲先の`.owner-process`は担当より長く動く主体を記録する場合があるため、登録簿の判定を優先し、そのときは領域自身の`.owner-process`を保護に使わない。
 未回収の結果を持つ担当（`pending_session_ids`）は従来どおり期限によらず残す。
-登録簿の委譲元を辿って生存を確かめられた祖先を持つ担当と、処理中のAWIの`lease`が指す会話の領域は7日の期限に従う。
-処理中のAWIか登録簿を読めないときは守る対象が分からないため、1日の期限を当てない。
+登録簿の委譲元を辿って生存を確かめられた祖先を持つ担当、処理中のAWIの所有が指す会話、稼働・待機中の`process-loop`オーケストレーターとレーン記録の会話、および未完了`run-skill`（`--resume`対象）の領域は7日の期限に従う。
+処理中のAWI、登録簿、または自動再開の記録を読めないときは守る対象が分からないため、早期回収の期限を当てない。
 終了を判定できない領域も7日に従う。
 2026年12月7日にeuryaleで会話の領域が約66GiBに達した。
 作業用の複製を作成者が回収する規範（2回採用）と、所有の印による空き不足時の回収は、どちらも容量を減らせていなかった。
@@ -120,7 +124,7 @@ handoffの抽出は成功時に`conversation.md`だけを残し、失敗時だ�
 原本を参照できない場合は返却に直接記録する（`design-review-acceptance.md`）。
 完成条件の根拠、引き継ぎ記録と再開入力はセッションのmanaged-tempへ置き、作業ツリーとともに捨ててよいものだけを`.git`を含む個別の領域へ置く。
 寿命の異なる保存物を同じ領域へ置くと、作業ツリーの回収で参照先が失われるためである（削除前の障害事例集`docs/development/incidents-data-security.md`「データ破壊と喪失」の2026年10月6日の項）。
-セッションのmanaged-tempの記録と領域自体はSessionEndで削除せず、日次掃引で回収する（終了を確かめた会話は1日、それ以外は7日）。
+セッションのmanaged-tempの記録と領域自体はSessionEndで削除せず、掃引で回収する（終了を確かめた自動起動は1時間、手動起動は1日、それ以外は7日）。
 SessionEndは`--resume`や`send_message`で同じ会話が続く場合にもturnごとに発火するためである。
 配下の再生成環境は記録と分け、所有・消費終了と使用参照を確認して先に回収する。
 通常終了の自領域と既存の日次掃引は`_atk/managed_temp/resources.py`の同じ判定を使い、正常reviewの全量bundleは成功保存後の既存回収を使う。

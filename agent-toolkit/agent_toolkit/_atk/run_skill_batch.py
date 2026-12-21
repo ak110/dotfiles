@@ -915,6 +915,9 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 manifest = writer.select([target for target in targets if target["key"] not in omitted], target_repo)
                 if not any(not target.get("review_batch") for target in manifest["targets"]):
                     writer.resolve()
+                    for _, prepared in prepared_items:
+                        with contextlib.suppress(managed_temp.ManagedTempError, OSError):
+                            managed_temp.cleanup_managed_temp(prepared["work_dir"])
                     continue
 
                 target_repo, cwd = _report_target(manifest["targets"])

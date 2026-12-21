@@ -56,6 +56,9 @@ MCP起動時の掃引は状態ファイルの書き手の有効化で行い、�
 `registry_index.pending_session_ids`が解決する未完了・所有者停止による中断・再開予約と、未回収結果は保持する。
 これらの会話と親の登録簿・会話別managed-tempも保護し、依頼と復旧記録を期限だけで失わせない。
 終了・回収後は通常の掃引へ戻す。
+一時領域（`managed-temp`）では自動再開対象（現行`process-loop`オーケストレーター・レーン・未完了`run-skill`）以外の終了済み自動起動領域を早期回収する。
+回収期限は自動起動の`session-*`・`work-contract-*`・完了済み`review-batch-*`が1時間（`AUTOMATED_SESSION_MAX_AGE_SECONDS`）である。
+終了済みの自動起動セッションの`hook-sessions`状態JSONは1日（`AUTOMATED_STATE_MAX_AGE_SECONDS`）で回収する。
 現在のルートは保持し、compactionのJSONLとロックは対で回収する。
 撤去したCodexの自動resetの記録先`codex-auto-reset`は、`_common/session_layout.py`の予約名のまま実セッションの列挙と期限掃引から除く。
 個別の削除失敗は診断へ記録し、他の対象とサーバーの処理を続ける。

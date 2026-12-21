@@ -11,7 +11,7 @@ import types
 import pytest
 
 from agent_toolkit._atk import managed_temp, run_skill_batch, run_skill_batch_hook, weekly_schedule
-from agent_toolkit._common import session_activity, session_review
+from agent_toolkit._common import session_activity, session_review, session_state
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._hooks import notice_render, rules_context
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
@@ -43,6 +43,32 @@ def test_session_start_temp_notice_points_to_registered_directory(
     assert session_root is not None and str(session_root) in output
     assert session_root.is_dir()
     assert (session_root / managed_temp.OWNER_FILE).read_text(encoding="ascii") == managed_temp.owner_token(identity)
+    assert (session_root / managed_temp.AUTOMATED_SESSION_MARKER).is_file() is delegated
+    assert (session_state.read_state("session-2").get(session_state.AUTOMATED_SESSION_KEY) is True) is delegated
+
+
+@pytest.mark.parametrize("trigger", ["manual", "run-skill", "agent-tool"])
+def test_session_start_marks_automated_launch_triggers(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    trigger: str,
+) -> None:
+    setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
+    if trigger == "run-skill":
+        monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "a" * 32)
+    elif trigger == "agent-tool":
+        monkeypatch.setattr(session_activity, "started_by_agent_tool", lambda _event: True)
+
+    sid = f"session-{trigger}"
+    rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": sid}))
+    _output(capsys)
+    session_root = managed_temp.find_session_temp(sid)
+    expected = trigger != "manual"
+
+    assert session_root is not None
+    assert (session_root / managed_temp.AUTOMATED_SESSION_MARKER).is_file() is expected
+    assert (session_state.read_state(sid).get(session_state.AUTOMATED_SESSION_KEY) is True) is expected
 
 
 def test_subagent_start_notifies_existing_session_temp_without_creating(
