@@ -28,6 +28,7 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     delegated_session,
     file_lock,
+    loop_cgroup,
     mcp_environment,
     plugin_environment,
     plugin_manifest,
@@ -145,6 +146,24 @@ def _saved_identities(path: pathlib.Path) -> dict[str, str]:
 class _LaunchOptions(TypedDict, total=False):
     creationflags: int
     start_new_session: bool
+
+
+def _scope_command(command: list[str], marker: pathlib.Path, stderr: Any) -> list[str]:
+    if not loop_cgroup.in_service(os.getpid()):
+        return command
+    scope = loop_cgroup.SCOPE
+    try:
+        subprocess.run(
+            [*scope, "true"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr, timeout=10, check=True
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        message = "agents_serverをprocess-loopのサービスから分離できないため、起動を見送りました"
+        stderr.write((message + "\n").encode())
+        stderr.flush()
+        atomic_write(marker, message)
+        raise RuntimeError(message) from error
+    marker.unlink(missing_ok=True)
+    return [*scope, *command]
 
 
 def _launch_service(
@@ -412,6 +431,7 @@ def ensure_service(
 
                 # pyfltr: allow-comment 転送側はplatformdirsを持たないため、起動の予約の状態ディレクトリを呼出元の環境で求める。
                 with runtime_environment.bind(caller):
+                    command = _scope_command(command, directory / loop_cgroup.SCOPE_FAILURE, stderr)
                     process = _launch_service(command, attempts, stderr=stderr, cwd=root, env=env)
                 try:
                     operation = (

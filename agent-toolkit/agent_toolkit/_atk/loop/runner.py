@@ -680,6 +680,9 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         current = generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
+        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+
+        migrated = False
         last_release = -60.0
         last_check = 0.0
         last_generation = time.monotonic()
@@ -699,6 +702,15 @@ class _Loop:
                         return 0, None
                 if now - last_release >= 60:
                     last_release = now
+                    if not migrated:
+                        owned = {os.getpid()}
+                        for waiter in (self.waiter, self.host_waiter):
+                            if waiter.process is not None and waiter.process.poll() is None:
+                                owned.add(waiter.process.pid)
+                        try:
+                            migrated = service.migrate(owned)
+                        except OSError, ValueError, RuntimeError:
+                            _report_failure("process-loopのunitを更新できないため、次の点検で再試行する")
                     try:
                         scheduled_release.advance(self.directory, self.ops, self.ops.supervisor_id, time.time())
                     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

@@ -145,6 +145,15 @@ class StartRequests:
             return None
         return await self._owned_record(owner, self.directory / self.handoff_id(predecessor))
 
+    async def read_owned_handoff(self, owners: Collection[str], predecessor: str) -> service_types.StartRecord | None:
+        if not valid_session_id(predecessor):
+            return None
+        path = self.directory / self.handoff_id(predecessor)
+        record = await self._owned_record_any(owners, path)
+        if record is not None and _abandoned(record):
+            record = await run_file_operation(self._settle_abandoned, path)
+        return record
+
     async def succeeds(self, launcher: str | None, caller: str) -> bool:
         seen: set[str] = set()
         current = launcher

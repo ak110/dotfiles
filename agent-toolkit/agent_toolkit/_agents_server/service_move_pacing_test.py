@@ -62,14 +62,21 @@ async def test_move_admission_observes_finished_failure_before_the_next_tick(
     assert attempt.await_count == 2
 
 
-@pytest.mark.parametrize("mode", ["uncertain", "typed-target-change", "typed-same-target", "generic-recovers"])
+@pytest.mark.parametrize(
+    "mode",
+    ["uncertain", "mixed-unidentified-target", "typed-target-change", "typed-same-target", "generic-recovers"],
+)
 @pytest.mark.asyncio
-async def test_failed_moves_respect_delays_and_park_until_the_condition_changes(
+async def test_failed_moves_respect_delays_and_stop_until_the_condition_changes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, mode: str
 ) -> None:
     coordinator, session, _backend = _coordinator(tmp_path, monkeypatch, current=False)
     identifier = session.session_id
-    current = {"generation": "G3", "epoch": 3, "process": "3:new"}
+    current: dict[str, object] = (
+        {"generation": "", "epoch": 3, "process": ""}
+        if mode == "mixed-unidentified-target"
+        else {"generation": "G3", "epoch": 3, "process": "3:new"}
+    )
     monkeypatch.setattr(coordinator.registry, "current", lambda: current)
     monkeypatch.setattr(coordinator, "_runtime", None)
     monkeypatch.setattr(coordinator, "_reclaim_from_older", AsyncMock(return_value=False))
@@ -85,12 +92,18 @@ async def test_failed_moves_respect_delays_and_park_until_the_condition_changes(
             if recovered:
                 return {"moved": True}
             identity = service_move_pacing.move_identity(session, current)
-            assert identity is not None
             raise service_move_pacing.UnsentMoveFailure(_unsupported_error(), identity)
         if mode == "generic-recovers":
             if len(attempts) >= 7:
                 return {"moved": True}
             raise TypeError(str(_unsupported_error()))
+        if mode == "mixed-unidentified-target":
+            errors: tuple[Exception, ...] = (
+                KeyError("missing broker resource"),
+                ConnectionRefusedError("destination vanished"),
+                RuntimeError("transient failure"),
+            )
+            raise errors[(len(attempts) - 1) % len(errors)]
         assert retry
         raise EOFError("synthetic lost response")
 
@@ -105,34 +118,45 @@ async def test_failed_moves_respect_delays_and_park_until_the_condition_changes(
         if (task := coordinator._moving.get(identifier)) is not None:
             if mode == "generic-recovers" and len(attempts) == 6 and _time == 201:
                 assert await task == {"moved": True}
+                await coordinator.tick()
                 break
-            with pytest.raises((service_move_pacing.UnsentMoveFailure, EOFError, TypeError)):
+            with pytest.raises((service_move_pacing.UnsentMoveFailure, EOFError, TypeError, KeyError, OSError, RuntimeError)):
                 await task
     expected = [0, 6, 17, 38, 79, 140]
-    terminal = [record for record in caplog.records if "未対応の会話状態の移譲を一時停止" in record.message]
+    terminal = [record for record in caplog.records if "未対応の会話状態の移譲の自動再試行を停止します" in record.message]
     if mode == "generic-recovers":
         assert attempts == [*expected, 201]
         assert not terminal
+        assert identifier not in coordinator._move_backoff
         return
-    if mode == "uncertain":
+    if mode in {"uncertain", "mixed-unidentified-target"}:
         assert attempts == [*expected, *range(201, 507, 61)]
-        parked = [record for record in caplog.records if "失敗が続く会話の移譲を一時停止" in record.message]
-        assert len(parked) == 1 and "reason=EOFError" in parked[0].message
-        assert coordinator._pending_restores[identifier] is pending
-        assert identifier in coordinator._uncertain
+        stopped = [record for record in caplog.records if "失敗が続く会話の移譲の自動再試行を停止します" in record.message]
+        assert len(stopped) == 1
+        if mode == "uncertain":
+            assert "target_generation=G3 target_process=3:new" in stopped[0].message
+            assert "reason=EOFError" in stopped[0].message
+            assert "ownership=uncertain(" in stopped[0].message
+            assert coordinator._pending_restores[identifier] is pending
+            assert identifier in coordinator._uncertain
+        else:
+            assert "target_generation=- target_process=-" in stopped[0].message
+            assert "reason=RuntimeError" in stopped[0].message
+            assert "ownership=local_confirmed(" in stopped[0].message
         assert coordinator.owns("parent", identifier)
-        for _time in range(601, 3 * 3600):
+        # 従来の15分再確認時刻（900秒後）を過ぎても同じ移譲の自動再試行を再開しない。  pyfltr: allow-comment
+        for _time in (900, 1041, 1500, 3 * 3600):
             await coordinator.tick()
-            if (task := coordinator._moving.get(identifier)) is not None:
-                with pytest.raises(EOFError):
-                    await task
-        assert len(attempts) < 25
-        assert sum("再試行を遅らせます" in record.message for record in caplog.records) < 12
+            assert identifier not in coordinator._moving
+        assert len(attempts) == 12
+        assert sum("再試行を遅らせます" in record.message for record in caplog.records) == 11
         return
     assert attempts == expected
     assert len(terminal) == 1
     assert identifier in terminal[0].message
-    assert "同じ条件なら15分後から再試行できます" in terminal[0].message
+    assert "target_generation=G3 target_process=3:new" in terminal[0].message
+    assert "reason=unsupported_state_enum" in terminal[0].message
+    assert "ownership=local_confirmed(" in terminal[0].message
     assert coordinator.owns("parent", identifier)
     if mode == "typed-target-change":
         current = {"generation": "G4", "epoch": 4, "process": "4:new"}
@@ -141,14 +165,10 @@ async def test_failed_moves_respect_delays_and_park_until_the_condition_changes(
             await coordinator._moving[identifier]
         assert attempts == [*expected, 600]
     else:
-        _time = 1040
-        await coordinator.tick()
-        assert attempts == expected and identifier not in coordinator._moving
-        _time = 1041
-        recovered = True
-        await coordinator.tick()
-        assert await coordinator._moving[identifier] == {"moved": True}
-        assert attempts == [*expected, 1041]
+        for _time in (1040, 1041, 3 * 3600):
+            recovered = True
+            await coordinator.tick()
+            assert attempts == expected and identifier not in coordinator._moving
 
 
 @pytest.mark.parametrize(

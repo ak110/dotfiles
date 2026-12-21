@@ -1,5 +1,5 @@
 ---
-verified-digest: f2ebe780f16f41f76acfd5978bec48a28731b316b77151354c6e426cbfe967ff
+verified-digest: 1db3ecdd42601cc799b70858136626be562b6f8a868b84f14dfe2a8dbcc5d16f
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >

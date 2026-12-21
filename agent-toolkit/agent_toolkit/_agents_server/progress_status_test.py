@@ -239,6 +239,10 @@ def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monke
 
 
 def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypatch, capsys):
+    marker = tmp_path / "services" / "agents-server" / "agents-server-scope-failed"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    monkeypatch.setattr(progress_status.state_paths, "state_dir", lambda: tmp_path)
     one_id, two_id = "example.test/team/one", "example.test/team/two"
     one = git_repository.init_repository(tmp_path / "one", origin=f"https://{one_id}.git", initial_branch="main")
     two = git_repository.init_repository(tmp_path / "two", origin=f"https://{two_id}.git", initial_branch="main")
@@ -300,6 +304,7 @@ def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypa
     monkeypatch.delenv("AI_AGENT")
     summary = invoke()
     assert "統合済み・未公開" in summary and "実行レビュー未収束" in summary and "未確認:" in summary
+    assert "agents_serverをprocess-loopのサービスから分離できません" in summary
     assert f"{two_id}: 処理可能0件、稼働0/" in summary
 
 
