@@ -753,3 +753,48 @@ def test_cmdline_main_limits_workers_and_runs_short_runs_without_workers(
     next(hook)
     assert (config.option.numprocesses, config.option.maxprocesses) == (expected_numprocesses, expected_maxprocesses)
     assert config.stash[pytest_plugin._SHORT_RUN] is short
+
+
+@pytest.mark.parametrize(
+    ("targets", "branch", "delegated", "ci", "reject"),
+    [
+        ([], "lane", True, False, True),
+        (["agent-toolkit", "pytools", "scripts"], "lane", True, False, True),
+        (["./pytools/"], "lane", True, False, True),
+        (["sample_test.py", "scripts"], "lane", True, False, True),
+        (["."], "lane", True, False, True),
+        (["agent-toolkit/sub"], "lane", True, False, False),
+        (["scripts/sample_test.py::test_sample"], "lane", True, False, False),
+        ([], "lane", False, False, False),
+        ([], "lane", True, True, False),
+        *[([], branch, True, False, False) for branch in ("develop", "master", "main")],
+    ],
+)
+def test_lane_targets(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    targets: list[str],
+    branch: str,
+    delegated: bool,
+    ci: bool,
+    reject: bool,
+) -> None:
+    monkeypatch.setenv("CI", "true" if ci else "")
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "owner" if delegated else "")
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.setattr(pytest_plugin._git_command, "optional_stdout", lambda args, cwd: branch + "\n")
+    config = cast(
+        pytest.Config,
+        SimpleNamespace(
+            rootpath=tmp_path,
+            invocation_params=SimpleNamespace(dir=tmp_path),
+            args=targets or ["tests"],
+            args_source=pytest.Config.ArgsSource.ARGS if targets else pytest.Config.ArgsSource.TESTPATHS,
+        ),
+    )
+    with (
+        pytest.raises(pytest.UsageError, match="変更した試験ファイル.*scripts/ci_candidate.py")
+        if reject
+        else contextlib.nullcontext()
+    ):
+        pytest_plugin._check_lane_targets(config)
