@@ -376,7 +376,7 @@
   </div>
   </section>
 
-  <section id="screen-plans" class="screen" __PLANS_HIDDEN__>
+  <section id="screen-plans" class="screen plans-screen" __PLANS_HIDDEN__>
     <header class="app-header">
     <a id="plans-skip-content" class="skip-content" href="#plans-app">本文へ移動</a>
       <div class="header-title"><h1 class="visually-hidden">処理対象WI一覧</h1></div>
@@ -391,39 +391,39 @@
     </nav>
     </header>
     <div id="plans-app" tabindex="-1" class="two-pane browse-workspace" data-view="list">
-      <aside id="plans-sidebar" class="pane-sidebar" aria-label="処理対象WI一覧">
-        <div class="toolbar pane-search">
+      <aside id="plans-sidebar" class="pane-sidebar ui-sidebar" aria-label="処理対象WI一覧">
+        <div class="toolbar pane-search ui-sidebar-bar">
           <label for="plans-filter" class="visually-hidden">処理対象WI一覧を検索</label>
           <div class="browse-search-field">
             <input id="plans-filter" type="search" name="plan-search" placeholder="検索" aria-describedby="plans-filter-scope">
             <span id="plans-filter-scope" role="tooltip">ファイル名・ホスト・本文</span>
           </div>
-          <progress id="plans-search-loading" class="monitor-progress" aria-label="処理対象WI一覧の本文を検索中" hidden></progress>
+          <progress id="plans-search-loading" class="monitor-progress plans-search-loading" aria-label="処理対象WI一覧の本文を検索中" hidden></progress>
           <span id="search-status" class="secondary-text" role="status"></span>
         </div>
-        <div id="plans-selection-status" role="status" hidden></div>
+        <div id="plans-selection-status" class="plans-selection-status ui-bar" role="status" hidden></div>
         <div id="root-warnings" class="ui-notice" data-tone="error" role="alert" hidden></div>
         <div id="plans-list-error" class="ui-notice" data-tone="error" role="alert" hidden></div>
         <div id="plans-list-loading" class="loading-state" role="progressbar" aria-label="処理対象WI一覧を読み込み中"></div>
         <div id="plans-empty" class="empty-state" hidden><p>処理対象WI一覧がありません。</p><button id="plans-clear-filter" class="button-secondary" type="button">検索をクリア</button></div>
         <div id="files"></div>
-        <div id="files-sentinel" hidden></div>
+        <div id="files-sentinel" class="files-sentinel" hidden></div>
       </aside>
       <main class="browse-detail" aria-labelledby="plan-title">
-        <div class="reading-column browse-masthead">
-          <div class="plan-heading">
+        <div class="reading-column browse-masthead ui-masthead">
+          <div class="plan-heading ui-stack" data-density="compact">
             <h2 id="plan-title" tabindex="-1">処理対象WI一覧を選ぶ</h2>
-            <div id="plan-source-identity" class="secondary-text"></div>
+            <div id="plan-source-identity" class="secondary-text plan-source-identity"></div>
           </div>
-          <div class="detail-toolbar" role="group" aria-label="記録の操作">
+          <div class="detail-toolbar ui-actions" role="group" aria-label="記録の操作">
             <button id="plans-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="plans-sidebar">一覧へ</button>
-            <button id="copy-btn" class="button-secondary browse-icon-action" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
-            <button id="copy-path-btn" class="button-secondary browse-icon-action" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg></button>
-            <span id="plan-copy-status" class="secondary-text" role="status"></span>
+            <button id="copy-btn" class="button-secondary browse-icon-action copy-body" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
+            <button id="copy-path-btn" class="button-secondary browse-icon-action copy-path" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg></button>
+            <span id="plan-copy-status" class="secondary-text plan-copy-status" role="status"></span>
           </div>
         </div>
         <div id="plans-loading-indicator" class="loading-state reading-column" role="progressbar" aria-label="処理対象WI一覧を読み込み中" hidden></div>
-        <article id="preview" class="reading-column markdown-body"></article>
+        <article id="preview" class="reading-column markdown-body ui-document"></article>
       </main>
     </div>
   </section>
@@ -544,8 +544,8 @@
     </nav>
     </header>
     <div id="sessions-app" tabindex="-1" class="two-pane browse-workspace" data-view="list">
-      <aside id="sessions-sidebar" class="pane-sidebar" aria-label="セッション一覧">
-        <div class="toolbar pane-search">
+      <aside id="sessions-sidebar" class="pane-sidebar ui-sidebar" aria-label="セッション一覧">
+        <div class="toolbar pane-search ui-sidebar-bar">
           <label for="sessions-filter" class="visually-hidden">セッションを検索</label>
           <div class="browse-search-field">
             <input id="sessions-filter" type="search" name="session-list-search" placeholder="検索" aria-describedby="sessions-filter-scope">
@@ -563,12 +563,12 @@
         <div id="sessions-sentinel" hidden></div>
       </aside>
       <main class="browse-detail" aria-labelledby="detail-title">
-        <div class="reading-column browse-masthead">
+        <div class="reading-column browse-masthead ui-masthead">
           <div class="session-heading">
             <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
             <p id="session-record-meta" class="session-detail-meta secondary-text" hidden><span id="session-origin"></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
           </div>
-          <div class="detail-toolbar" role="group" aria-label="記録の操作">
+          <div class="detail-toolbar ui-actions" role="group" aria-label="記録の操作">
             <button id="sessions-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="sessions-sidebar">セッション一覧へ</button>
           </div>
         </div>

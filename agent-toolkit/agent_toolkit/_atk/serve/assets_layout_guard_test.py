@@ -21,6 +21,11 @@ _MIGRATED = (
     "\twi_reference.js\t",
     "\twi_detail.js\t",
     "#screen-wi",
+    "#screen-plans",
+    "\tplans.js\t",
+    "\tplans_preview.js\t",
+    "detail-toolbar",
+    "pane-search",
     "update-status",
 )
 

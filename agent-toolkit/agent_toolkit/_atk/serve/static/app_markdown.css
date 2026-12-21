@@ -2,14 +2,6 @@
 @layer legacy {
 
 
-#screen-plans {
-  background-color: var(--color-surface);
-  max-width: 860px;
-  margin: 0 auto;
-  padding: 1rem;
-  overflow-wrap: anywhere;
-  text-autospace: normal; /* 和欧混植時の字間自動調整（未対応ブラウザでは無視） */
-}
 
 
 .markdown-body h1,
@@ -186,5 +178,92 @@
 .markdown-body input[type="checkbox"] {
   margin-right: 0.5rem;
   accent-color: var(--color-primary); /* blue-800 */
+}
+}
+
+/* 計画の本文に描く審査の表と図。サーバーが描くHTML（plans/views.py・plans/rendering.py）のクラスに当てる。 pyfltr: allow-comment */
+@layer components {
+.review-scroll {
+  max-inline-size: 100%;
+  overflow: auto;
+}
+.review-table {
+  table-layout: fixed;
+  inline-size: 100%;
+  min-inline-size: 30rem;
+  margin-block-start: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.review-location { inline-size: 22%; }
+.review-issue { inline-size: 39%; }
+@media (width <= 48rem) {
+  .review-location { inline-size: 28%; }
+  .review-issue { inline-size: 36%; }
+}
+.review-table :is(th, td) {
+  padding: var(--space-2);
+  vertical-align: top;
+  border-inline-start: 0;
+  border-block-start: 0;
+}
+.review-table :is(th, td):first-child { border-inline-start: 1px solid var(--color-border); }
+.review-table th {
+  position: sticky;
+  z-index: var(--layer-raised);
+  inset-block-start: 0;
+  padding-inline: var(--space-1);
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-background);
+  white-space: nowrap;
+}
+.review-table td {
+  overflow-wrap: anywhere;
+  line-height: var(--line-height-body);
+  white-space: pre-wrap;
+}
+.review-table td:not(:first-child) { overflow-wrap: break-word; }
+.review-location-text { font-family: var(--font-family-code); font-size: var(--font-size-secondary); }
+.review-meta {
+  margin-block-start: var(--space-1);
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
+}
+.review-response-text + .review-response-text { margin-block-start: var(--space-2); }
+.review-no-response,
+.review-unanswered { color: var(--color-secondary-text); font-weight: var(--weight-label); }
+.diagram {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background: var(--color-surface);
+}
+.diagram-output { max-inline-size: 100%; }
+.mermaid-output {
+  overflow-x: auto;
+  text-align: center;
+}
+.svg-output {
+  display: block;
+  block-size: auto;
+  margin: 0 auto;
+  border-radius: var(--radius-small);
+  background: var(--color-diagram-paper);
+}
+.diagram-source { margin-block-start: var(--space-row); }
+.diagram-source summary {
+  color: var(--color-secondary-text);
+  cursor: pointer;
+  font-size: var(--font-size-base);
+}
+.diagram-source pre {
+  margin-block-end: 0;
+  text-align: start;
+}
+.diagram-error {
+  margin: var(--space-row) 0 0;
+  color: var(--color-danger);
+  font-weight: var(--weight-label);
 }
 }

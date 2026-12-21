@@ -334,6 +334,68 @@
     .ui-page { padding-block: var(--space-3); }
   }
 
+  /* 2ペインの左の一覧。検索の帯（ui-sidebar-bar）を上端に留め、読み込み中と空の表示は一覧の幅に合わせて詰める。 pyfltr: allow-comment */
+  .ui-sidebar {
+    overflow: auto;
+    border-inline-end: 1px solid var(--color-border);
+    background: var(--color-background);
+  }
+  .ui-sidebar > :is(.loading-state, .empty-state) { padding: var(--space-3); }
+  /* 入力欄の文字の始まりを一覧の行の文字の始まりにそろえるため、左の余白は行の余白から入力欄の内側の余白を引く。 pyfltr: allow-comment */
+  .ui-sidebar-bar {
+    position: sticky;
+    z-index: var(--layer-raised);
+    inset-block-start: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-2);
+    padding-block: var(--space-row);
+    padding-inline: calc(var(--space-4) - var(--space-row)) var(--space-4);
+    border-block-end: 1px solid var(--color-border);
+    background: var(--color-background);
+  }
+  .ui-sidebar-bar > * { margin: 0; }
+  /* 高さの低いウィンドウでは検索欄の下に一覧を隠したまま固定しない。 pyfltr: allow-comment */
+  @media (height <= 24rem) {
+    .ui-sidebar-bar { position: static; }
+  }
+  /* 一覧や本文の上に置く1行の帯（選択の状態など）。 pyfltr: allow-comment */
+  .ui-bar {
+    padding: var(--space-row) var(--space-3);
+    border-block-end: 1px solid var(--color-border);
+  }
+  /* 本文の上の見出しと操作の組。見出しが残りの幅を使い、操作を行末へ寄せる。狭い幅では操作を見出しの下の行頭に置く。 pyfltr: allow-comment */
+  .ui-masthead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding-block: var(--space-3) var(--space-2);
+  }
+  .ui-masthead > * { margin: 0; }
+  .ui-masthead > :last-child:not(:first-child) { margin-inline-start: auto; }
+  @media (width <= 48rem) {
+    .ui-masthead > :last-child:not(:first-child) { margin-inline-start: 0; }
+  }
+  /* 長い文書の本文。見出しの帯との間と末尾に余白を取る。 pyfltr: allow-comment */
+  .ui-document { padding-block: var(--space-4) var(--space-6); }
+  /* 検索欄の対象を示す吹き出し。欄にポインターかフォーカスがある間だけ出す。 pyfltr: allow-comment */
+  .browse-search-field { position: relative; }
+  .browse-search-field > [role="tooltip"] {
+    position: absolute;
+    z-index: var(--layer-raised);
+    inset-block-start: 100%;
+    inset-inline-start: var(--space-2);
+    display: none;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    background: var(--color-surface);
+    font-size: var(--font-size-secondary);
+  }
+  .browse-search-field:not([data-dismissed]):is(:hover, :focus-within) > [role="tooltip"] { display: block; }
+
   /* 枠で囲んだ区画。中身を余白つきで置く。表や一覧を端まで広げるときはdata-flushで余白を外す。 pyfltr: allow-comment */
   .ui-panel {
     min-inline-size: 0;

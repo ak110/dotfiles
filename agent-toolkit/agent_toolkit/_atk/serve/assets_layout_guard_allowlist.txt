@@ -7,8 +7,6 @@ css	app.css	legacy	.app-nav a	spacing:gap,spacing:padding
 css	app.css	legacy	.app-nav a[data-nav-group="作業"] + a, .app-nav a[data-nav-group="記録"] + a[data-nav-group="稼働状況"]	spacing:margin-inline-start
 css	app.css	legacy	.app-nav a[data-nav-group="管理"]	spacing:margin-inline-start
 css	app.css	legacy	.button-icon	spacing:padding
-css	app.css	legacy	.detail-toolbar	spacing:gap
-css	app.css	legacy	.detail-toolbar, .pane-sidebar > .toolbar	spacing:padding
 css	app.css	legacy	.display-option	spacing:gap
 css	app.css	legacy	.empty-state, .loading-state	spacing:padding
 css	app.css	legacy	.form-actions	spacing:gap
@@ -28,7 +26,6 @@ css	app.css	legacy	.page-heading, .section-heading	spacing:margin
 css	app.css	legacy	.page-identity	spacing:gap,spacing:margin-inline-end
 css	app.css	legacy	.page-toolbar	spacing:gap,spacing:margin-block-end
 css	app.css	legacy	.page-toolbar > .page-heading	spacing:margin-inline-end
-css	app.css	legacy	.pane-sidebar > .toolbar	spacing:gap
 css	app.css	legacy	.reading-column	spacing:margin-inline,spacing:padding-inline
 css	app.css	legacy	.reading-column > :is(.empty-state, .loading-state)	spacing:padding-inline
 css	app.css	legacy	.scroll-edges	spacing:gap
@@ -47,7 +44,6 @@ css	app.css	legacy	@media (width <= 60rem) .app-header	spacing:gap,spacing:paddi
 css	app.css	legacy	@media (width <= 60rem) .app-nav a	spacing:padding-inline
 css	app.css	legacy	button.is-pending:has(> .app-icon)::before	spacing:margin
 css	app.css	legacy	button.is-pending:not(:has(> .app-icon))::before	spacing:margin
-css	app_markdown.css	legacy	#screen-plans	id-placement:margin,id-placement:max-width,id-placement:padding,spacing:margin,spacing:padding
 css	app_markdown.css	legacy	.markdown-body blockquote	spacing:margin,spacing:padding
 css	app_markdown.css	legacy	.markdown-body blockquote > p:last-child	spacing:margin-bottom
 css	app_markdown.css	legacy	.markdown-body code	spacing:padding
@@ -110,58 +106,10 @@ css	app_monitoring.css	legacy	.usage-host-notices > p	spacing:margin-block
 css	app_monitoring.css	legacy	.usage-official-links	spacing:gap,spacing:margin-inline-end
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details	spacing:row-gap
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details > div + div > dt	spacing:margin-block-start
-css	app_plans.css	legacy	#plan-copy-status	id-placement:inset-block-start,id-placement:inset-inline-end,id-placement:max-inline-size,id-placement:position
-css	app_plans.css	legacy	#plan-source-identity	id-placement:display
-css	app_plans.css	legacy	#screen-plans	id-placement:margin,id-placement:max-width,id-placement:padding,spacing:margin,spacing:padding
-css	app_plans.css	legacy	#screen-plans #files-sentinel	id-placement:height,id-placement:margin,id-placement:padding,spacing:margin,spacing:padding
-css	app_plans.css	legacy	#screen-plans #plans-app	id-placement:flex,id-placement:min-height
-css	app_plans.css	legacy	#screen-plans #plans-selection-status	id-placement:padding,spacing:padding
-css	app_plans.css	legacy	#screen-plans #preview	id-placement:padding-block,spacing:padding-block
-css	app_plans.css	legacy	#screen-plans #preview.review-preview	id-placement:flex,id-placement:min-block-size
-css	app_plans.css	legacy	#screen-plans #preview.review-preview, #screen-plans main:has(.review-preview) > .browse-masthead	id-placement:max-inline-size
-css	app_plans.css	legacy	#screen-plans .diagram	id-placement:margin,id-placement:padding,spacing:margin,spacing:padding
-css	app_plans.css	legacy	#screen-plans .diagram-error	id-placement:margin,spacing:margin
-css	app_plans.css	legacy	#screen-plans .diagram-output	id-placement:max-width
-css	app_plans.css	legacy	#screen-plans .diagram-source	id-placement:margin-top,spacing:margin-top
-css	app_plans.css	legacy	#screen-plans .diagram-source pre	id-placement:margin-bottom,spacing:margin-bottom
-css	app_plans.css	legacy	#screen-plans .file .name	id-placement:display
-css	app_plans.css	legacy	#screen-plans .file .name > :last-child	id-placement:flex
-css	app_plans.css	legacy	#screen-plans .file-name-prefix	id-placement:min-inline-size
-css	app_plans.css	legacy	#screen-plans .file[data-duplicate] .meta	id-placement:flex-wrap,id-placement:justify-content
-css	app_plans.css	legacy	#screen-plans .host-badge	id-placement:display,id-placement:margin-inline-start,id-placement:padding-inline,spacing:margin-inline-start,spacing:padding-inline
-css	app_plans.css	legacy	#screen-plans .host-badge.connecting, #screen-plans .host-badge.disconnected	id-placement:display
-css	app_plans.css	legacy	#screen-plans .review-issue	id-placement:inline-size
-css	app_plans.css	legacy	#screen-plans .review-location	id-placement:inline-size
-css	app_plans.css	legacy	#screen-plans .review-meta	id-placement:margin-block-start,spacing:margin-block-start
-css	app_plans.css	legacy	#screen-plans .review-response-text + .review-response-text	id-placement:margin-block-start,spacing:margin-block-start
-css	app_plans.css	legacy	#screen-plans .review-scroll	id-placement:max-inline-size
-css	app_plans.css	legacy	#screen-plans .review-table	id-placement:inline-size,id-placement:margin-block-start,id-placement:min-inline-size,spacing:margin-block-start
-css	app_plans.css	legacy	#screen-plans .review-table :is(th, td)	id-placement:padding,spacing:padding
-css	app_plans.css	legacy	#screen-plans .review-table th	id-placement:inset-block-start,id-placement:padding-inline,id-placement:position,spacing:padding-inline
-css	app_plans.css	legacy	#screen-plans .svg-output	id-placement:display,id-placement:height,id-placement:margin,spacing:margin
-css	app_plans.css	legacy	#screen-plans main:has(.review-preview) > .browse-masthead	id-placement:flex,id-placement:position
-css	app_plans.css	legacy	#screen-plans main:has(.review-preview), #screen-plans #preview.review-preview	id-placement:display,id-placement:flex-direction
 css	app_plans.css	legacy	.browse-icon-action	spacing:padding
-css	app_plans.css	legacy	.browse-masthead	spacing:gap,spacing:padding-block
-css	app_plans.css	legacy	.browse-masthead > h2, .plan-heading > h2	spacing:margin-block
-css	app_plans.css	legacy	.browse-search-field > [role="tooltip"]	spacing:padding
-css	app_plans.css	legacy	.browse-workspace .browse-masthead > .detail-toolbar	spacing:gap,spacing:margin-inline-start,spacing:padding
-css	app_plans.css	legacy	.browse-workspace .detail-toolbar > .scroll-edges	spacing:gap
-css	app_plans.css	legacy	.browse-workspace .pane-search	spacing:padding-inline
-css	app_plans.css	legacy	.browse-workspace .pane-sidebar .toolbar :is(label, h2)	spacing:margin
-css	app_plans.css	legacy	.browse-workspace .pane-sidebar > .loading-state	spacing:padding
 css	app_plans.css	legacy	.pane-item	spacing:margin,spacing:padding
 css	app_plans.css	legacy	.pane-item-meta	spacing:gap,spacing:margin-top
-css	app_plans.css	legacy	.pane-search > [role="status"], #plans-search-loading	id-placement:grid-column
-css	app_plans.css	legacy	.pane-sidebar	spacing:padding
-css	app_plans.css	legacy	@media (height >= 34rem) #screen-plans .browse-masthead	id-placement:inset-block-start,id-placement:position
 css	app_plans.css	legacy	@media (hover: none) .browse-workspace .browse-icon-action:is(.event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button)	spacing:padding
-css	app_plans.css	legacy	@media (width <= 48rem) #plan-source-identity:not(:empty)	id-placement:display
-css	app_plans.css	legacy	@media (width <= 48rem) #screen-plans .review-issue	id-placement:inline-size
-css	app_plans.css	legacy	@media (width <= 48rem) #screen-plans .review-location	id-placement:inline-size
-css	app_plans.css	legacy	@media (width <= 48rem) .browse-workspace .browse-masthead > .detail-toolbar	spacing:margin-inline-start
-css	app_plans.css	legacy	@media (width <= 48rem) :is(#plans-app, #sessions-app)[data-view="list"] > .browse-detail, :is(#plans-app, #sessions-app)[data-view="detail"] > .pane-sidebar	id-placement:display
-css	app_plans.css	legacy	@media (width > 48rem) #screen-plans #plans-selection-status	id-placement:display
 css	app_sessions.css	legacy	#agents-app	id-placement:inline-size,id-placement:margin-inline,spacing:margin-inline
 css	app_sessions.css	legacy	#agents-app .agent-identity	id-placement:display,id-placement:grid-area,id-placement:min-inline-size,id-placement:padding-inline-start,spacing:padding-inline-start
 css	app_sessions.css	legacy	#agents-app .agent-list	id-placement:margin,id-placement:padding,spacing:margin,spacing:padding

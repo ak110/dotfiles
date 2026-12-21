@@ -423,3 +423,28 @@ async def test_root_warnings_distinguish_hosts_and_sources(multi_root_harness: _
     await playwright.async_api.expect(warnings).to_contain_text("browser-multi / ~/legacy")
     assert (await warnings.inner_text()).count("同じ取得失敗") == 3
     assert serve_plans.NEW_SOURCE_ID not in await warnings.inner_text()
+
+
+# 見出しの操作群（コピー・先頭へ・末尾へ）のボタンを行ごとに並べ、同じ行で隣り合うボタンの間隔を返す。 pyfltr: allow-comment
+_TOOLBAR_GAPS_SCRIPT = """toolbar => {
+  const rects = [...toolbar.querySelectorAll('button')].filter(button => button.getClientRects().length)
+    .map(button => button.getBoundingClientRect());
+  return rects.slice(1).flatMap((rect, index) =>
+    Math.abs(rect.top - rects[index].top) < 1 ? [Math.round(rect.left - rects[index].right)] : []);
+}"""
+
+
+@pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_plan_masthead_actions_are_one_evenly_spaced_group(
+    screen_harness: _ScreenHarness, width: int, height: int
+) -> None:
+    """計画の見出しのコピー・先頭へ・末尾へは1つの操作群として等間隔に並ぶ。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": height})
+    await page.goto(screen_harness.base_url + "/plans")
+    await page.locator("#files .file").first.click()
+    await playwright.async_api.expect(page.locator("#copy-btn")).to_be_enabled()
+    gaps = await page.locator("#screen-plans .detail-toolbar").evaluate(_TOOLBAR_GAPS_SCRIPT)
+    assert len(gaps) >= 2, gaps
+    assert set(gaps) == {8}, gaps

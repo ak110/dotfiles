@@ -397,32 +397,6 @@ button.is-pending:not(:has(> .app-icon))::before {
 }
 .page-toolbar > .page-heading { margin-inline-end: auto; }
 
-.detail-toolbar,
-.pane-sidebar > .toolbar {
-  padding: var(--space-row) var(--space-3);
-  border-block-end: 1px solid var(--color-border);
-}
-.detail-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  background: var(--color-surface);
-}
-.detail-toolbar > button { flex: 0 0 auto; }
-.detail-toolbar > button { white-space: nowrap; }
-.pane-sidebar > .toolbar {
-  position: sticky;
-  z-index: var(--layer-raised);
-  inset-block-start: 0;
-  display: grid;
-  gap: var(--space-2);
-  background: var(--color-background);
-}
-/* 高さの低いウィンドウでは検索欄の下に一覧を隠したまま固定しない。 pyfltr: allow-comment */
-@media (height <= 24rem) {
-  .pane-sidebar > .toolbar { position: static; }
-}
 .secondary-text { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
