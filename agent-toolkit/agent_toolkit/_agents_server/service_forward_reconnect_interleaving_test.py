@@ -10,7 +10,9 @@ import contextlib
 import dataclasses
 import itertools
 import json
+import os
 import pathlib
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Generator
@@ -26,6 +28,7 @@ from agent_toolkit._agents_server import (
     service_forward_link,
     service_transport,
     service_types,
+    service_wire,
 )
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
@@ -62,7 +65,7 @@ _SCENARIOS["redirect-open"] = ("B.start", "B.publish", "A.redirect", "A.retire")
 _SCENARIOS["redirect-close"] = ("B.start", "B.publish", "A.redirect", "A.close", "A.retire", "A.exit")
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
-    ("no-recovery-launch", "denied-as-absent", "receive-ignores-redirect"),
+    ("no-recovery-launch", "denied-as-absent", "receive-ignores-redirect", "ignore-cancel"),
 )
 """既知の誤りの版。内容は`.claude/skills/forward-reconnect-interleavings/SKILL.md`「検査が働く証拠」にある。
 
@@ -602,3 +605,90 @@ def test_resident_reclaims_from_older_generation_in_every_order(
         assert json.loads((tmp_path / "A.json").read_text(encoding="utf-8"))["process"] == resident["process"]
 
     asyncio.run(scenario())
+
+
+def test_cancel_orders(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_transport, "disconnect", lambda peer: None)
+    monkeypatch.setattr(service_transport, "send", lambda peer, message: None)
+    deadline_type = service_forward_link.service_forward_delivery.DeliveryDeadline
+    monkeypatch.setattr(deadline_type, "start", lambda self: None)
+    monkeypatch.setattr(deadline_type, "requires_fallback", lambda self: True)
+    if _MUTANT == "ignore-cancel":
+        interleaving_mutants.replace(
+            monkeypatch,
+            service_forward_link.Forwarder,
+            "_forget_request",
+            _MUTANT,
+            lambda original: lambda *args, **kwargs: None,
+        )
+    count = 0
+    for reply in [(), ("reply",)]:
+        for order in itertools.permutations(("cancel", "other", "redirect", "expire", "eof", *reply)):
+            if order.index("cancel") < order.index("eof"):
+                with monkeypatch.context() as patch:
+                    _cancel_order(tmp_path, order, patch)
+                count += 1
+    assert count == 420
+
+
+def _cancel_order(tmp_path, order, patch):
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, tmp_path))
+    os.close(bridge._stdin)
+    bridge._stdin, writer = os.pipe()
+    os.close(writer)
+    outputs = []
+    patch.setattr(bridge, "output", outputs.append)
+    patch.setattr(bridge, "target", object())
+    peer = SimpleNamespace(poll=lambda timeout: True)
+    bridge.peer = peer
+    bridge._send({"method": "tools/call", "id": 1, "params": {"name": "send_message", "arguments": {}}})
+    bridge._send({"method": "ping", "id": 2})
+    deadline = bridge.delivery_deadlines[1]
+    steps = iter(order)
+    waiting = threading.Event()
+    wait = bridge.condition.wait
+
+    def observe_wait(timeout=None):
+        waiting.set()
+        return wait(timeout)
+
+    patch.setattr(bridge.condition, "wait", observe_wait)
+
+    def receive(_peer):
+        for step in steps:
+            if step == "cancel":
+                bridge._send({"method": "notifications/cancelled", "params": {"requestId": 1}})
+                assert 1 not in bridge.pending, f"性質9: 取り消し後も応答待ち {order}"
+            elif step == "expire":
+                bridge._expire_delivery(1, deadline)
+            elif step == "eof":
+                bridge.reader.start()
+                if bridge.pending:
+                    assert waiting.wait(3), order
+            elif step == "redirect":
+                return service_wire.redirect({"generation": "next"})
+            elif step == "other":
+                return {"id": 2, "result": {}}
+            else:
+                return {"id": 1, "result": {}}
+        raise EOFError
+
+    patch.setattr(service_transport, "receive", receive)
+    try:
+        with contextlib.suppress(EOFError):
+            bridge.receive(peer)
+        # pyfltr: allow-comment 切替で受信が先に終わっても、入力側と発火済みのタイマーは進む。
+        while True:
+            try:
+                receive(peer)
+            except EOFError:
+                break
+        bridge.reader.join(3)
+        assert bridge.input_closed and bridge.failure is None, order
+        assert [msg for msg in outputs if msg["id"] == 2] == [{"id": 2, "result": {}}], order
+        before_cancel = order[: order.index("cancel")]
+        expired = "expire" in before_cancel and "redirect" not in before_cancel[: before_cancel.index("expire")]
+        assert sum(msg["id"] == 1 for msg in outputs) == int(expired or "reply" in before_cancel), order
+        assert not bridge.pending and not bridge.delivery_deadlines, order
+    finally:
+        bridge.close()

@@ -79,6 +79,12 @@ MUTANTS = (
         "性質1: 再接続先 []",
     ),
     Mutant(
+        f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
+        "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
+        "ignore-cancel",
+        "性質9: 取り消し後も応答待ち",
+    ),
+    Mutant(
         f"{_SERVER}/service_update_interleaving_test.py",
         "AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT",
         "freeze-without-waiting",

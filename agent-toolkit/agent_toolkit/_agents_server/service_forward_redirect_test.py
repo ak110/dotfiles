@@ -177,3 +177,19 @@ def test_startup_flush_waiting_for_peer_does_not_block_later_requests(harness, m
     assert "未送信" in item.wait_output(5)["error"]["message"]
     assert "未送信" in item.wait_output(6)["error"]["message"]
     flush.join(_WAIT)
+
+
+def test_cancel_after_redirect_allows_next_call(harness):
+    item = harness()
+    item.loop.start()
+    item.bridge._send(_call(1))
+    assert service_transport.receive(item.old_server)["id"] == 1
+    item.redirect_old()
+    item.dispatch({"method": "notifications/cancelled", "params": {"requestId": 1}}).join(_WAIT)
+    assert item.left_old.wait(_WAIT)
+    item.accept_new()
+    item.dispatch(_call(2))
+    assert item.new_server.poll(_WAIT)
+    assert service_transport.receive(item.new_server)["id"] == 2
+    service_transport.send(item.new_server, {"id": 2, "result": {}})
+    assert item.wait_output(2)["result"] == {}

@@ -1,5 +1,5 @@
 ---
-verified-digest: 14cd76254c5a7321498325d3dca4227ca645c54ab87306b63bb42071224ab4c6
+verified-digest: b4f18f3b1a3faeddf612246f8d13a5638f5f7c1a731e3b140d16457eb795cc33
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -9,7 +9,7 @@ description: >
   `service_generations.py`の`GenerationRegistry`の`reserve`・`publish`・`retire`の扱い、
   `agents_generation_index.py`の世代索引の排他・保存、
   `service_coordinator.py`の`ServiceCoordinator.tick`による同じ世代の受付の取り戻し（旧版の世代へ戻された受付を含む）、
-  接続切替（redirect）のACKの後の`Forwarder.receive`の抜け方を変える時と、
+  取り消し通知の処理や接続切替（redirect）のACKの後の`Forwarder.receive`の抜け方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
   退役した旧コードの再予約と、接続口を閉じた公開先からの復旧の失敗が起きないかを確かめる時に起動する。
 verifies:
@@ -136,7 +136,22 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 名前空間の違う後発が先発を生存と判定できない原因は、`_common/service_alive.py`の印（flock）で除いた。
 その印の判定と、名前空間の違う記録への`ensure_service`の扱いは、`service_acceptance_namespace_test.py`の単体の試験が確かめる。
 
+### 取り消しと応答の競合
+
+性質9: 取り消した要求の応答を待たず、別の要求の応答を1回だけ届ける。
+取り消しより先に応答か期限切れが確定した場合だけ、対象の要求にも1回応答する。
+破れると、入力が終わっても応答を待ち続けたり、次の要求が切替先に届かなかったりする。
+
+`test_cancel_orders`は、送信済みの追送1件と別の要求1件について、取り消し、別の要求の応答、切替、期限切れ、入力の終了に、追送の応答を加えた360通りと加えない60通りを確かめる。
+同じ標準入力から順に読むため、入力の終了は取り消しより後に限る。
+応答と期限切れの確定は、出力時刻ではなくロック内で応答待ちから外した時点とする。
+通信とタイマーを代用し、実際の`Forwarder`で各事象を1つずつ処理する。
+起動中の保留送信、切替後に取り消しより先に届く新規要求、見張りの打ち切りは含めない。
+旧接続が応答しないときの受信の終了と次の要求は、別に`service_forward_link_test.py`と`service_forward_redirect_test.py`でパイプを使って確かめる。
+
 ## 結果
+
+2026年12月22日、Linuxで性質9を加えた54件が成功し、取り消しを無視する変異を検出した。
 
 2026年12月22日、`ensure_service`が起動ロックを取った後に、取った領域の世代索引に使う世代の予約があることを確かめ、無ければ予約か受付の読み取りからやり直すよう変えた（WI 20261221-180604-001。試行は初回を含めて最大3回）。
 Linuxで53件を実行して違反はなかった。
@@ -182,6 +197,7 @@ Linuxで53件が成功し、再接続・拒否・転送先切替の変異3件を
 
 変異は、変数`AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
+- `ignore-cancel`: `_forget_request`が何もしないと、性質9が破れて取り消し後も応答待ちが残る。
 - `no-recovery-launch`: `service_forward.ensure_service`を、2回目以降の呼び出しで`ConnectionRefusedError`を送出する版へ差し替え、再接続の後の接続失敗から復旧する経路を外す。
   期待する失敗は、通常の範囲の`shutdown`・`switch-shutdown`などで本書「性質と害」の性質1・2が破れること（終了コード1、起動なし）である。
 - `denied-as-absent`: `GenerationRegistry.read_ready`を、`PermissionError`で記録なし（None）を返す版へ差し替える。
