@@ -236,7 +236,7 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     code = pyfltr_precommit.main(["--verification-manages-slot", "--integration", base])
 
     def targets(argv: list[str]) -> set[str]:
-        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+        return {pathlib.Path(path).relative_to(repo).as_posix() for path in argv if path.startswith(str(repo))}
 
     if same_head:
         # 前回に成功したlintと試験は実行せず、失敗した試験だけをやり直す。  pyfltr: allow-comment
