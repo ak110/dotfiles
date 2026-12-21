@@ -29,7 +29,14 @@ from agent_toolkit._atk import claude_usage_refresh as _claude_usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import launch_refresh as _launch_refresh
-from agent_toolkit._common import antigravity_cli, claude_quota_guard, connection_limit, unavailable_candidates
+from agent_toolkit._common import (
+    antigravity_cli,
+    claude_quota_guard,
+    connection_limit,
+    delegated_session,
+    runtime_environment,
+    unavailable_candidates,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
@@ -72,7 +79,7 @@ class Admission:
         return self.blocked.retain_until or self.review_at
 
 
-def new_work(caller: str | None, *, finishing: bool) -> bool:
+def new_work(caller: str | None, *, finishing: bool, env: Mapping[str, str] | None = None) -> bool:
     """起動がprocess-loopの新しい作業か。  pyfltr: allow-comment
 
     オーケストレーターが始める、仕上げでない起動だけを新しい作業とする。
@@ -80,7 +87,10 @@ def new_work(caller: str | None, *, finishing: bool) -> bool:
     レーンの担当などがオーケストレーターの下で起動するレビュー・調査・検証は、申告がなくても仕上げとして扱う。
     `finishing`は後任の起動か`claude_quota_override`を渡した起動である。
     """
-    return not finishing and managed_interrupt.launched_by_supervisor(caller)
+    environment = runtime_environment.environment() if env is None else env
+    return not finishing and managed_interrupt.launched_by_supervisor(
+        caller, rerun_caller=environment.get(delegated_session.RERUN_CALLER)
+    )
 
 
 def _claude_role(model_type: str) -> str:

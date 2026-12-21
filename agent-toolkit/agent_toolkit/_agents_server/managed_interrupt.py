@@ -159,7 +159,7 @@ ORCHESTRATOR_MODEL_TYPE = "orchestrate"
 """オーケストレーターを起動する時の`model_type`（`_atk/loop/runner.py`の`_is_orchestrator`）。  pyfltr: allow-comment"""
 
 
-def launched_by_supervisor(caller: str | None) -> bool:
+def launched_by_supervisor(caller: str | None, *, rerun_caller: str | None = None) -> bool:
     """会話`caller`が、process-loopのスーパーバイザーが起動したオーケストレーターか。  pyfltr: allow-comment
 
     Claudeの週次枠の保護が、process-loopの新しい作業（オーケストレーターが始める起動）を見分けるのに使う。
@@ -172,6 +172,8 @@ def launched_by_supervisor(caller: str | None) -> bool:
     supervisor = orchestrator_identity.supervisor_of(state)
     if supervisor is None:
         return False
+    if caller == supervisor and session_launchers.valid_launcher(rerun_caller):
+        caller = rerun_caller
     path = session_registry.registry_directory() / f"{caller}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))

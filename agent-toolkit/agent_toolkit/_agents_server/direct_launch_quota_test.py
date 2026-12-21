@@ -80,7 +80,7 @@ def test_claude_direct_launch_paces_only_new_process_loop_work(
     # 週の半分の経過で使用率60%は、経過の割合を超えている。  pyfltr: allow-comment
     weekly = {"kind": "weekly_all", "percent": 60.0, "resets_at": now + 7 * 86400 // 2}
     usage_refresh.record_claude_report({"rate_limits": {"limits": [weekly]}}, contract="max")
-    monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda session_id: session_id == "orchestrator")
+    monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda session_id, **_kwargs: session_id == "orchestrator")
     reason = direct_launch_quota.blocked_reason("claude", env={"CLAUDE_CODE_SESSION_ID": caller}, finishing=finishing)
     assert (reason is not None) is blocked
 

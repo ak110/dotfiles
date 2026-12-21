@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping, MutableMapping
 from agent_toolkit._common import (
     commit_hook_environment,
     connection_limit,
+    delegated_session,
     host_homes,
     plugin_environment,
     private_notes,
@@ -695,6 +696,7 @@ _NON_INHERITABLE_NAMES = frozenset(
         "AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT",
         "AGENT_TOOLKIT_DELEGATED_SESSION",
         "AGENT_TOOLKIT_OWNER_SESSION",
+        delegated_session.RERUN_CALLER,
         "AGENT_TOOLKIT_PROVISIONAL_EXCLUDE",
         "AGENT_TOOLKIT_RUNTIME_ENVIRONMENT",
         "AGENT_TOOLKIT_STATUS_HOST_SESSION",
