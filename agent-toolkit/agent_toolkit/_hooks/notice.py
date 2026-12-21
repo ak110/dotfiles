@@ -16,7 +16,11 @@ lazy from agent_toolkit._hooks import message_format as _message_format
 
 _WARN_TAG = "warn"
 _REPEAT_FIELD = "warn_notice_counts"
-"""通知ごとの配送済みの指紋。同じ原因の警告が処置されないまま何回届いたかを数える。  pyfltr: allow-comment"""
+"""通知ごとの配送済みの指紋。同じ原因の警告が処置されないまま何回届いたかを数える。  pyfltr: allow-comment
+
+処置の後に再発しても数え直さない。本文が1回目と同じになると、配送側の同文の重複除去で再発が届かなくなるためである。
+遮断は実際の操作条件で決め、この回数だけで警告を遮断へ上げない。
+"""
 _warning_context: dict[str, object] = {"session_id": "", "blocks": []}
 _delivery_candidates: list[dict[str, str]] = []
 _output_context = {"deferred": 0}

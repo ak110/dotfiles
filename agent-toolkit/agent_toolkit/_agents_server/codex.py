@@ -72,10 +72,11 @@ class AppServerManager(
     codex_replies.CodexRepliesMixin,
     codex_notifications.CodexNotificationsMixin,
 ):
-    """Codex App Serverと共有session状態を管理する。
+    """Codex App Serverと共有session状態を管理する。  pyfltr: allow-comment
 
     App Serverは委譲sessionごとに起動し、そのsessionの開始・継続・再開・中断を所有する接続へ送る。
-    App Serverはthreadごとのstdio MCPサーバーを子孫として起動し、購読解除の後も猶予の間は生存させる。
+    App Serverはthreadごとのstdio MCPサーバーを子孫として起動し、購読解除の後も猶予の間は生存させる
+    （2026-10-16にCodex CLI 0.163.0で観測）。
     このためsessionの資源解放は、所有するApp Serverと子孫の終了を確認して完了とする。
     """
 

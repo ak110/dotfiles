@@ -81,6 +81,11 @@ def descendant_session_ids(roots: Iterable[str], *, state_root: pathlib.Path | N
 
 
 def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
+    """期限の掃引から守る会話（未完了・所有元の停止による中断・再開予約・未回収の結果）。  pyfltr: allow-comment
+
+    掃引はこれらの会話と親の登録簿・会話別のmanaged-tempを残し、依頼と復旧記録を期限だけで失わせない。
+    終了・回収の後は通常の掃引へ戻す。
+    """
     state_root = _state_paths.state_dir() if state_root is None else state_root
     records = {sid: entry for sid, entry in entries(state_root).items() if session_layout.valid_session_id(sid)}
     pending = {sid for sid, entry in records.items() if entry.pending}

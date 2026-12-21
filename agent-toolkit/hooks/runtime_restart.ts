@@ -48,6 +48,7 @@ export async function restoreRuntimeRestart($: EngineInterface, path: string): P
     const reservation = uncertaintyNotices.reserve(path, attempt);
     await reservation?.deliver(() => $.ui.log(runtimeNotices.restartUncertain(path)));
   };
+  // 送信中のまま残った予約はホストが受理したか分からないため、自動の続行を再送せず記録の所在だけを示す。 pyfltr: allow-comment
   if (record.phase === "submitting") {
     await showUncertain(contents);
     return;

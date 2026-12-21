@@ -114,6 +114,10 @@ def _older_than(path: pathlib.Path, cutoff: float) -> bool:
 
 
 def _sweep_unused_registry_locks(state_root: pathlib.Path, cutoff: float) -> None:
+    """登録簿のない7日超の会話のロックを、待たずに取得できたときだけ消す。  pyfltr: allow-comment
+
+    `wait-locks/`と`hosts/`は登録簿の有無で書き手の生存を判定できないため、この掃引の対象にしない。
+    """
     registry = session_registry.registry_directory(state_root)
     try:
         locks = tuple((registry / ".locks").iterdir())

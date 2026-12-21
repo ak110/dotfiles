@@ -1,4 +1,7 @@
-"""管理サービスの受付世代をOS排他下で切り替え、遅れた準備の逆行を防ぐ。"""
+"""管理サービスの受付世代をOS排他下で切り替え、遅れた準備の逆行を防ぐ。  pyfltr: allow-comment
+
+`generations.json`は受付先の記録であり、ジョブ管理表にしない。実行の復旧には既存のsession登録簿とbackendの物理記録を使う。
+"""
 
 from __future__ import annotations
 

@@ -34,6 +34,13 @@ from agent_toolkit._common.next_action import next_action_line
 
 LOG_MAX_BYTES = 8 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
+"""共通ログ`agents-server.log`の回転のしきい値と世代数。  pyfltr: allow-comment
+
+2026-12-11のeuryaleの共通ログ（約26分）から、実行中0件のルートを除いた出力量は平均約315 kB/時、
+5分区間の最大の時間換算で約594 kB/時だった。その頻度の合成入力1時間分は、資源記録の減量で12,048,006バイトから
+628,776バイトになった。最大レコード（10,953バイト）の空きを見込んだ`3 × (8 MiB − 10,953バイト)`を
+628,776バイト/時で割ると、約40時間の保持を見込める。
+"""
 
 INSTANCE_DIRECTORY_NAME = "agents-server-instances"
 INSTANCE_FILE_MAX_BYTES = 64 * 1024

@@ -11,8 +11,7 @@
 ロックと状態を一時ディレクトリでなく状態ディレクトリへ置くのは、TMPDIRが異なるプロセスも同じ排他を使い、
 再起動で保存先が変わって起動済みの委譲先への追送を拒否しないためである。
 
-dotfilesでの開発用パス規則は`docs/development/internals-session-state-common.md`の
-「状態ファイルの設計」節に記載がある。
+状態の共有・置き場所・回収の設計理由は`docs/development/design-hooks-session-state.md`にある。pyfltr: allow-comment
 """
 
 from __future__ import annotations

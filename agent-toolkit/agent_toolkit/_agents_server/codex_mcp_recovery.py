@@ -32,6 +32,11 @@ def _event(message: dict[str, Any]) -> tuple[str, str, bool] | None:
 
 
 async def server_status(request: Request, thread: str, server: str) -> dict[str, Any]:
+    """会話とサーバー名を指定して1つのMCPの状態を返す。  pyfltr: allow-comment
+
+    Codex 0.170は`serverName`を省くと設定済みの全MCPを、`threadId`を省くと指定したMCPを新しく起動して破棄する。
+    省いていた間は会話の開始・resume・daemon復旧のたびに全MCPが余分に起動した（2026-11-19、sthenoのCodexのログで観測）。
+    """
     response = await request("mcpServerStatus/list", {"threadId": thread, "serverName": server})
     data = response.get("data") if isinstance(response, dict) else None
     if not isinstance(data, list):

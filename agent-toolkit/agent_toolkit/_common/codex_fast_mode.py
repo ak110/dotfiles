@@ -84,6 +84,7 @@ class FastTier:
 
 
 def record_start_decision(instant: datetime.datetime, decision: FastTier) -> None:
+    """最後に送ると決めた起動時の速度を設定の表示用に残す。速度の再判定には使わない。  pyfltr: allow-comment"""
     try:
         path = state_paths.state_dir() / "codex-fast-start.json"
         atomic_file.atomic_write(
@@ -131,6 +132,10 @@ def latest_start_decision() -> tuple[str, FastTier] | None:
 
 _RETRY_ATTEMPT_SECONDS = 1.5
 _REUSE_LIMIT = datetime.timedelta(minutes=5)
+"""契約の取得に失敗しても、同じ実効接続と認証済みワークスペースの組で成功した直前の速度を使える上限。  pyfltr: allow-comment
+
+提供終端が先に来ればその時点までとする。成功値は観測時刻を比べてから置き換え、後から保存に届いた古い観測で失効を取り消さない。
+"""
 _RPC = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
 
 

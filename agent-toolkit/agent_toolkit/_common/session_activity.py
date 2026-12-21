@@ -532,6 +532,12 @@ def _scan(
     root: pathlib.Path,
     processes: Sequence[HostProcess] | None,
 ) -> _Scan:
+    """活動中の会話と、判定できない会話（活動候補）を集める。  pyfltr: allow-comment
+
+    読めない活動記録は、応答待ちと誤って判定しないよう活動候補に含める。
+    除く会話の子孫は親子関係の解決（`session_parents`）で決め、process-loopの共通環境変数などの識別印だけで
+    別のループの会話まで除かないようにする。
+    """
     general_reasons: list[str] = []
     records: dict[str, dict[str, Any]] = {}
     unresolved: set[str] = set()

@@ -393,6 +393,13 @@ def resolve(
     load_payload: Callable[[pathlib.Path], object] | None = None,
     include_recorded_at: bool = False,
 ) -> SessionResolution:
+    """再起動をまたぐsessionの状態を登録簿だけから解決する。  pyfltr: allow-comment
+
+    statusline向けの状態ファイルは書き込み主体を特定できる処理でしか作られないため、入力にしない。
+    終了の記録がない`running`は別プロセスが実行中の可能性を否定できないため、記録した全プロセスの消失を確かめた時だけ中断と解決し、
+    プロセスの識別を持たない旧記録は実行中とする。
+    `MISSING`・`RELEASED`は所有側の解放のほか7日の掃引でも生じ、終了結果の有無とは独立するため、呼び出し側は結果の有無を結果ファイルで判定する。
+    """
     validate_session_id(session_id)
     path = registry_directory(state_root) / f"{session_id}.json"
     try:

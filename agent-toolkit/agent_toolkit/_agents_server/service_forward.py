@@ -68,6 +68,7 @@ def _add_service_diagnostic(error: Exception, directory: pathlib.Path, generatio
 
 DEFER_PUBLISH_ENV = "AGENT_TOOLKIT_DEFER_SERVICE_PUBLISH"
 # pyfltr: allow-comment 実launcherを子として起動する試験で、負荷で延びた起動がreadyの期限で失敗しないようにする内部値。
+# pyfltr: allow-comment 外すのは期限だけで、サービスの終了の検出は残し、ハングはpytestの打ち切りで止める。
 READY_UNBOUNDED_ENV = "AGENT_TOOLKIT_SERVICE_READY_UNBOUNDED"
 
 
@@ -82,6 +83,7 @@ INHERITED_JOB_WARNING = with_next_action(
 
 
 _IDENTITY_INDEX = pathlib.PurePath("code-identity", "index.json")
+"""管理領域の直下の`*.json`は世代の記録だけに使うため、世代の識別の索引は下位のディレクトリへ置く。  pyfltr: allow-comment"""
 _IDENTITY_INDEX_VERSION = 1
 _IDENTITY_INDEX_ENTRIES = 32
 _RECENT_NS = 2_000_000_000
