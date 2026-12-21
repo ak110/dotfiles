@@ -178,7 +178,7 @@ def test_a_place_started_later_receives_only_instructions_still_in_force(hosts) 
     late.start()
     body = late.deliver(NOW + 30)
     assert body is not None and "新しい指示" in body
-    assert not any(text in body for text in ("取り消す指示", "古い指示", "今回だけの依頼", "取り消した", "置き換える")), body
+    assert not any(text in body for text in ("取り消す指示", "古い指示", "今回だけの依頼", "取り消した", old)), body
     assert [row["id"] for row in late.supervisor.state.kept] == [current]
     assert late.deliver(NOW + 40) is None
 

@@ -463,7 +463,7 @@ async def test_lost_handoff_response_does_not_start_second_successor(tmp_path, m
         reply = await send(predecessor)
         assert reply.is_error and backend.send_calls == 0
         with monkeypatch.context() as read_failure:
-            read_failure.setattr(service.start_requests, "read_handoff", AsyncMock(side_effect=OSError("照会先なし")))
+            read_failure.setattr(service.start_requests, "read_owned_handoff", AsyncMock(side_effect=OSError("照会先なし")))
             unavailable = await send(successor)
         assert unavailable.is_error and backend.send_calls == 0
         sent = await send(successor)
