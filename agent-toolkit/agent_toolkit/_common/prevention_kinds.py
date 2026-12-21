@@ -40,10 +40,6 @@ KINDS_GUIDANCE = (
 )
 
 
-def starts_with_kind(text: str) -> bool:
-    return _KIND_HEAD.match(text.lstrip(_LEADING_DECORATION)) is not None
-
-
 _RETIRED_HEAD = re.compile("(?:" + "|".join(re.escape(kind) for kind in RETIRED_KINDS) + r")(?=$|[\s:：、。,（(*_`])")
 
 
@@ -54,19 +50,6 @@ def retired_kind(text: str) -> str | None:
 
 # 2つ目以降の策の語は、文の区切りの直後に置かれたものだけを数え、要旨の中の語と取り違えない。  pyfltr: allow-comment
 _NEXT_KIND = re.compile(r"[。;；][ \t　*_`]*(?=" + _KIND_HEAD.pattern + ")")
-_SUMMARY_SEPARATORS = " \t　:：、。,;；.*_`"
-
-
-LOCATED_KINDS = ("被覆", UNRESOLVED_KIND)
-"""要旨に所在（引継先・被覆する対策）を要する語。 pyfltr: allow-comment"""
-
-_LOCATION = re.compile(
-    r"(?<![0-9A-Za-z])(?:[0-9]{8}-[0-9]{6}-[0-9]{3}(?:\.md)?|[0-9a-f]{7,40})(?![0-9A-Za-z])|\{\{key:[^{}\s]+\}\}"
-)
-"""所在とみなす形。WIのファイル名、7桁以上の16進のcommitのOID、AWIの一括保存の原稿キーの参照。
-
-実在は確かめない。善意の担当が所在を書き忘れることだけを防ぐ。 pyfltr: allow-comment
-"""
 
 
 def _segments(text: str) -> list[tuple[str, str]] | None:
@@ -77,11 +60,6 @@ def _segments(text: str) -> list[tuple[str, str]] | None:
     found = [kind for kind in kinds if kind is not None]
     ends = [kind.start() for kind in found[1:]] + [len(body)]
     return [(kind.group(0), body[kind.end() : end]) for kind, end in zip(found, ends, strict=True)]
-
-
-def kinds_missing_location(text: str) -> list[str]:
-    """`再発防止:`の行の本文で、所在を要する語のうち要旨に所在がないものを返す。 pyfltr: allow-comment"""
-    return [kind for kind, summary in _segments(text) or () if kind in LOCATED_KINDS and _LOCATION.search(summary) is None]
 
 
 def temporary_only(text: str) -> bool:
@@ -103,17 +81,6 @@ def temporary_only(text: str) -> bool:
             ):
                 return True
     return False
-
-
-def states_summary(text: str) -> bool:
-    """`再発防止:`の行の本文が種類の語で始まり、各語の後に要旨が続き、所在を要する語に所在があるかを返す。
-
-    pyfltr: allow-comment
-    """
-    segments = _segments(text)
-    if segments is None or temporary_only(text):
-        return False
-    return all(summary.strip(_SUMMARY_SEPARATORS) for _, summary in segments) and not kinds_missing_location(text)
 
 
 RECURRENCE_KINDS = ("未適用", "範囲不足", "効果不足", "読込喪失", "削除", "未配布", "誘発入力")

@@ -12,40 +12,12 @@ import markdown_it.token
 
 from agent_toolkit._plan.structure.constants import h2_aliases
 
-_EMPTY_CELL_FIX = "空のセルへ内容を記載し、列数を表頭へそろえる（検証コマンドの欄には実行するコマンドを書く）"
-
 
 def _column_count_error(label: str, expected: int, row: tuple[str, ...], location: str) -> str:
     return (
         f"{label}の列数が一致しない（期待={expected}列、実際={len(row)}列）: {location}。"
         "セル内のリテラルな半角縦線は`\\|`へエスケープするか、半角縦線を使わない"
     )
-
-
-def _check_fixed_table(
-    lines: list[tuple[int, str]],
-    header: tuple[str, ...],
-    label: str,
-    minimum_rows: int = 1,
-) -> tuple[MarkdownTable | None, list[str]]:
-    tables = extract_tables(lines)
-    matching = [candidate for candidate in tables if candidate.header == header]
-    if not matching:
-        return None, [f"{label}は{list(header)}の列を持つ表にする"]
-    table = matching[0]
-    errors = [f"{label}の固定表は1件必要: 実際={len(matching)}件"] if len(matching) != 1 else []
-    if len(table.rows) < minimum_rows:
-        errors.append(f"{label}の表に1行以上の内容が必要")
-    for index, row in enumerate(table.rows):
-        if len(row) != len(header):
-            errors.append(_column_count_error(f"{label}の表", len(header), row, table.row_location(index)))
-        elif any(not cell for cell in row):
-            errors.append(f"{label}の表に空cellがある: {table.row_location(index)}。{_EMPTY_CELL_FIX}")
-    return table, errors
-
-
-def _comma_separated_values(value: str) -> tuple[str, ...]:
-    return tuple(part.strip() for part in value.split(","))
 
 
 _HEADING_PATTERN = re.compile(r"^(#{1,6}) +(.*?)\s*$")
@@ -169,10 +141,6 @@ def iter_markdown_body_lines(content: str) -> Iterator[tuple[int, str]]:
             yield body_start + body_index + 1, line
 
 
-def markdown_body_text(content: str) -> str:
-    return "\n".join(line for _lineno, line in iter_markdown_body_lines(content))
-
-
 @dataclass(frozen=True)
 class PlanHeading:
     lineno: int
@@ -189,34 +157,6 @@ def extract_headings(content: str) -> list[PlanHeading]:
     return headings
 
 
-def check_duplicate_headings(content: str) -> list[str]:
-    """同じ祖先見出しの下に同じ文言の見出しが複数現れる状態を検出する。
-
-    節の置換で撤回済みの記述が重複ブロックとして残ると、実装担当が撤回済みの記述を確定文面として読む。
-    判定キーへ祖先見出しの文言列を含めるのは、同じ文言の見出しが別の親の下に現れる構成が
-    計画書式では正当なためである（既存計画531件を確認した結果、祖先見出しの文言列を含めた判定の一致は0件、
-    文言だけの判定の一致は2ファイル）。
-    """
-    seen: dict[tuple[str, ...], int] = {}
-    stack: list[PlanHeading] = []
-    errors: list[str] = []
-    for heading in extract_headings(content):
-        while stack and stack[-1].level >= heading.level:
-            stack.pop()
-        key = tuple(item.text for item in stack) + (heading.text,)
-        first = seen.get(key)
-        if first is None:
-            seen[key] = heading.lineno
-        else:
-            parent = "/".join(key[:-1]) or "文書直下"
-            errors.append(
-                f"同じ見出しが重複している: `{'#' * heading.level} {heading.text}`"
-                f"（{parent}配下、{first}行目と{heading.lineno}行目）。一方を削除するか、見出しの文言を区別する"
-            )
-        stack.append(heading)
-    return errors
-
-
 def heading_subtree_range(headings: list[PlanHeading], index: int) -> tuple[int, int | None]:
     level = headings[index].level
     for following in headings[index + 1 :]:
@@ -227,15 +167,6 @@ def heading_subtree_range(headings: list[PlanHeading], index: int) -> tuple[int,
 
 def lines_within(lines: list[tuple[int, str]], start: int, end: int | None) -> list[tuple[int, str]]:
     return [(lineno, line) for lineno, line in lines if lineno > start and (end is None or lineno < end)]
-
-
-def child_headings(headings: list[PlanHeading], index: int, level: int) -> list[tuple[int, PlanHeading]]:
-    start, end = heading_subtree_range(headings, index)
-    return [
-        (position, heading)
-        for position, heading in enumerate(headings)
-        if heading.level == level and heading.lineno > start and (end is None or heading.lineno < end)
-    ]
 
 
 def find_heading_index(headings: list[PlanHeading], level: int, text: str) -> int | None:
@@ -253,9 +184,6 @@ class MarkdownTable:
     rows: tuple[tuple[str, ...], ...]
     row_linenos: tuple[int, ...]
     row_sources: tuple[str, ...]
-
-    def row_labels(self) -> tuple[str, ...]:
-        return tuple(row[0] if row else "" for row in self.rows)
 
     def row_location(self, index: int) -> str:
         if index < 0 or index >= len(self.rows):

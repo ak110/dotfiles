@@ -7,24 +7,7 @@ from dataclasses import dataclass
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._plan.structure.constants import (
     _PLAN_METADATA_CANONICAL_BY_FIELD_ALIAS,
-    _PLAN_WI_ORIGIN_CANONICAL_BY_ALIAS,
-    PLAN_DETAIL_H2_ORDER,
-    PLAN_H2_ACTION,
-    PLAN_H2_BUG,
-    PLAN_H2_COMPLETION,
-    PLAN_H2_IMPLEMENTATION,
-    PLAN_H2_LEGACY_HISTORY,
-    PLAN_H2_LEGACY_PROGRESS,
-    PLAN_H2_MATERIALS,
     PLAN_H2_OVERVIEW,
-    PLAN_H2_PERMANENCE,
-    PLAN_HUMAN_IMPLEMENTATION_UNITS_TABLE_HEADER,
-    PLAN_IMPLEMENTATION_UNIT_ID_PATTERN,
-    PLAN_IMPLEMENTATION_UNITS_H3,
-    PLAN_IMPLEMENTATION_UNITS_TABLE_HEADER,
-    PLAN_LEGACY_CURRENT_HUMAN_IMPLEMENTATION_UNITS_TABLE_HEADER,
-    PLAN_LEGACY_CURRENT_IMPLEMENTATION_UNITS_TABLE_HEADER,
-    PLAN_LEGACY_IMPLEMENTATION_UNITS_TABLE_HEADER,
     PLAN_METADATA_BUG_FIELD,
     PLAN_METADATA_CURRENT_FIELDS,
     PLAN_METADATA_DETAIL_FIELD,
@@ -32,39 +15,19 @@ from agent_toolkit._plan.structure.constants import (
     PLAN_METADATA_H3,
     PLAN_METADATA_MAIN_FIELDS,
     PLAN_METADATA_RELATED_WI_FIELD,
-    PLAN_PLACEHOLDER_WORDS,
 )
 from agent_toolkit._plan.structure.markdown import (
-    MarkdownTable,
-    _comma_separated_values,
-    child_headings,
     extract_headings,
-    extract_tables,
-    find_heading_index,
     heading_subtree_range,
     iter_markdown_body_lines,
     lines_within,
 )
-from agent_toolkit._plan.structure.materials import _STRICT_INTERNAL_PLAN_ID_PATTERN
 
 BOM = chr(0xFEFF)
 
 
 def canonical_metadata_field(field: str) -> str:
     return _PLAN_METADATA_CANONICAL_BY_FIELD_ALIAS.get(field, field)
-
-
-def canonical_wi_origin(origin: str) -> str:
-    return _PLAN_WI_ORIGIN_CANONICAL_BY_ALIAS.get(origin, origin)
-
-
-@dataclass(frozen=True)
-class PlanImplementationUnit:
-    unit_id: str
-    purpose: str
-    dependencies: tuple[str, ...]
-    integration_order: int
-    verification: str
 
 
 @dataclass(frozen=True)
@@ -283,165 +246,3 @@ def is_agent_doc_target_file(file_path: str | pathlib.Path) -> bool:
     if any(pat.search(normalized) for pat in AGENT_DOC_TARGET_PATTERNS):
         return True
     return pathlib.Path(normalized).name in AGENT_DOC_TARGET_BASENAMES
-
-
-# `P-256`は外部仕様でも使われるため、自由文では旧素材IDであるとは判定しない。
-_INTERNAL_PLAN_ID_PATTERN = re.compile(
-    r"(?<![0-9A-Za-z_-])(?:R-P-[0-9A-Za-z][0-9A-Za-z_-]*-[0-9]{3}|P-(?!256(?![0-9A-Za-z_-]))[0-9A-Za-z][0-9A-Za-z_-]*|U-[0-9]{3}|H-[0-9]{3}|C-[0-9]{3}|R[0-9]+-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?![0-9A-Za-z_-])"
-)
-
-
-def _is_placeholder_only(lines: list[tuple[int, str]]) -> bool:
-    contents = [line.strip().lstrip("-*+ ").strip("。 ") for _lineno, line in lines if line.strip()]
-    contents = [content for content in contents if content and not content.startswith("#")]
-    if not contents:
-        return True
-    return all(content in PLAN_PLACEHOLDER_WORDS for content in contents)
-
-
-def _find_table_with_rows(tables: list[MarkdownTable], rows: tuple[str, ...]) -> MarkdownTable | None:
-    return next((table for table in tables if table.row_labels() == rows), None)
-
-
-def _legacy_expected_h2(work_type: str | None) -> list[str]:
-    expected = [PLAN_H2_OVERVIEW, PLAN_H2_ACTION, PLAN_H2_MATERIALS, PLAN_H2_LEGACY_HISTORY]
-    if work_type == "バグ対応":
-        expected.append(PLAN_H2_BUG)
-    expected.extend((PLAN_H2_PERMANENCE, PLAN_H2_IMPLEMENTATION, PLAN_H2_COMPLETION, PLAN_H2_LEGACY_PROGRESS))
-    return expected
-
-
-def _detail_expected_h2(work_type: str | None) -> list[str]:
-    expected = [PLAN_H2_BUG] if work_type == "バグ対応" else []
-    expected.extend(PLAN_DETAIL_H2_ORDER)
-    return expected
-
-
-def parse_plan_implementation_units(
-    content: str,
-) -> tuple[tuple[PlanImplementationUnit, ...] | None, list[str]]:
-    """計画ファイル（詳細）の`### 実装単位`の固定表を解析して構造違反を返す。
-
-    単位表は新書式の計画ファイル（詳細）だけの必須契約であり、違反は計画を実装順へ分解できないためerrorとする。
-    旧6列表は読み取り互換として受理し、`対象の実施内容`列の値が基準を満たすかは判定しない。
-    """
-    body = list(iter_markdown_body_lines(content))
-    headings = extract_headings(content)
-    implementation_index = find_heading_index(headings, 2, PLAN_H2_IMPLEMENTATION)
-    if implementation_index is None:
-        return None, []
-    matching_headings = [
-        (position, heading)
-        for position, heading in child_headings(headings, implementation_index, 3)
-        if heading.text == PLAN_IMPLEMENTATION_UNITS_H3
-    ]
-    if len(matching_headings) != 1:
-        return None, [
-            f"`## {PLAN_H2_IMPLEMENTATION}`直下に`### {PLAN_IMPLEMENTATION_UNITS_H3}`を1件置く: 実際={len(matching_headings)}件"
-        ]
-
-    position, _heading = matching_headings[0]
-    start, end = heading_subtree_range(headings, position)
-    tables = extract_tables(lines_within(body, start, end))
-    matching = [
-        candidate
-        for candidate in tables
-        if candidate.header
-        in (
-            PLAN_HUMAN_IMPLEMENTATION_UNITS_TABLE_HEADER,
-            PLAN_IMPLEMENTATION_UNITS_TABLE_HEADER,
-            PLAN_LEGACY_CURRENT_IMPLEMENTATION_UNITS_TABLE_HEADER,
-            PLAN_LEGACY_CURRENT_HUMAN_IMPLEMENTATION_UNITS_TABLE_HEADER,
-            PLAN_LEGACY_IMPLEMENTATION_UNITS_TABLE_HEADER,
-        )
-    ]
-    if not matching:
-        return None, [f"`### {PLAN_IMPLEMENTATION_UNITS_H3}`は{list(PLAN_IMPLEMENTATION_UNITS_TABLE_HEADER)}の列を持つ表にする"]
-    table = matching[0]
-    errors = [f"`### {PLAN_IMPLEMENTATION_UNITS_H3}`の固定表は1件必要: 実際={len(matching)}件"] if len(matching) != 1 else []
-    if not table.rows:
-        errors.append(f"`### {PLAN_IMPLEMENTATION_UNITS_H3}`の表に1行以上の内容が必要")
-    for index, row in enumerate(table.rows):
-        if len(row) != len(table.header) or any(not cell for cell in row):
-            errors.append(
-                f"`### {PLAN_IMPLEMENTATION_UNITS_H3}`の表に空cellまたは列数不一致の行がある: {table.row_location(index)}。"
-                "空cellを埋め、列数を表頭へそろえる"
-            )
-
-    is_human = table.header in (
-        PLAN_HUMAN_IMPLEMENTATION_UNITS_TABLE_HEADER,
-        PLAN_LEGACY_CURRENT_HUMAN_IMPLEMENTATION_UNITS_TABLE_HEADER,
-    )
-    units: list[PlanImplementationUnit] = []
-    for row in table.rows:
-        if len(row) != len(table.header) or any(not cell for cell in row):
-            continue
-        if table.header == PLAN_LEGACY_IMPLEMENTATION_UNITS_TABLE_HEADER:
-            unit_id, purpose, _action_value, dependency_value, order_value, verification = row
-        else:
-            unit_id, purpose, dependency_value, order_value, verification = row
-        if not is_human and PLAN_IMPLEMENTATION_UNIT_ID_PATTERN.fullmatch(unit_id) is None:
-            errors.append(f"実装単位IDは`U-[0-9]{{3}}`形式にする: {unit_id}")
-        if is_human and (
-            _STRICT_INTERNAL_PLAN_ID_PATTERN.fullmatch(unit_id)
-            or _INTERNAL_PLAN_ID_PATTERN.search(unit_id)
-            or unit_id in {"なし", "-"}
-        ):
-            errors.append(f"実装単位は合成IDではない説明的な名前にする: {unit_id}")
-        if is_human and "," in unit_id:
-            errors.append(f"実装単位名へASCIIカンマを含めない: {unit_id}")
-
-        if dependency_value == "なし":
-            dependencies: tuple[str, ...] = ()
-        else:
-            dependencies = _comma_separated_values(dependency_value)
-            if any(not value for value in dependencies):
-                errors.append(f"実装単位`{unit_id}`の`先行依存`に空の値を置かない")
-            if not is_human and any(PLAN_IMPLEMENTATION_UNIT_ID_PATTERN.fullmatch(value) is None for value in dependencies):
-                errors.append(f"実装単位`{unit_id}`の`先行依存`は実装単位IDまたは`なし`にする")
-            if tuple(dict.fromkeys(dependencies)) != dependencies:
-                errors.append(f"実装単位`{unit_id}`の`先行依存`は重複なしで列挙する")
-
-        if not order_value.isdecimal() or int(order_value) < 1:
-            errors.append(f"実装単位`{unit_id}`の`統合順`は1以上の整数にする")
-            integration_order = 0
-        else:
-            integration_order = int(order_value)
-        units.append(
-            PlanImplementationUnit(
-                unit_id,
-                purpose,
-                dependencies,
-                integration_order,
-                verification,
-            )
-        )
-
-    unit_ids = tuple(unit.unit_id for unit in units)
-    if is_human:
-        if len(set(unit_ids)) != len(unit_ids):
-            errors.append("実装単位は表内で一意の説明的な名前にする")
-    else:
-        expected_ids = tuple(f"U-{index:03d}" for index in range(1, len(units) + 1))
-        if unit_ids != expected_ids:
-            errors.append(f"実装単位IDは`U-001`から欠番なく昇順に置く: 実際={list(unit_ids)}")
-
-    integration_orders = tuple(unit.integration_order for unit in units)
-    if integration_orders != tuple(range(1, len(units) + 1)):
-        errors.append(f"実装単位の`統合順`は1から欠番なく昇順に置く: 実際={list(integration_orders)}")
-
-    units_by_id = {unit.unit_id: unit for unit in units}
-    for unit in units:
-        for dependency in unit.dependencies:
-            dependency_unit = units_by_id.get(dependency)
-            if dependency_unit is None:
-                errors.append(
-                    f"実装単位`{unit.unit_id}`の`先行依存`が実装単位表に無い: {dependency}。"
-                    "実装単位表に在るIDへ直すか、`先行依存`から外す"
-                )
-            elif dependency_unit.integration_order >= unit.integration_order:
-                errors.append(
-                    f"実装単位`{unit.unit_id}`の`先行依存`が`統合順`より前にない: {dependency}。"
-                    "先行する単位の`統合順`を小さくする"
-                )
-    return tuple(units), errors

@@ -1,7 +1,7 @@
 """引用・エスケープで同じ意味になる入力と、演算子で意味が変わる入力を、共通表現と各消費側の解析APIで対照する。
 
 各消費側が構文を別々に解釈すると、引用した演算子を実際の区切りやリダイレクトと取り違える。
-同じ対照入力を区間解析、取得計画、待機回収、検証コマンド、CLI例の各判定へ通し、
+同じ対照入力を区間解析、取得計画、待機回収、CLI例の各判定へ通し、
 同じ意味の表記は同じ結果に、異なる意味の演算子は用途ごとの受理条件どおりの結果になることを確かめる。
 公開hook入力から最終結果（警告、取得記録、待機回収）までの対照は、各消費側の試験に置く。
 """
@@ -11,9 +11,7 @@ from __future__ import annotations
 import pytest
 
 from agent_toolkit._common import shell_segments
-from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.shell_tokens import is_agents_wait_command, join_words, split_words, strip_redirections
-from agent_toolkit._plan.structure import verification
 from agent_toolkit._testing import cli_examples
 
 
@@ -64,24 +62,6 @@ def test_wait_collection_uses_segment_execution_positions(command: str, *, expec
         for segment in shell_segments.extract_execution_segments(command)
     )
     assert found is expected
-
-
-@pytest.mark.parametrize(
-    ("cell", "argv"),
-    [
-        ("`echo '|' x`", ["echo", "|", "x"]),
-        ("`echo 'a;b' x`", ["echo", "a;b", "x"]),
-        ("`grep -n 'x>y' file`", ["grep", "-n", "x>y", "file"]),
-    ],
-)
-def test_verification_commands_accept_quoted_operators(cell: str, argv: list[str]) -> None:
-    assert [command[1] for command in verification.commands_from_cell(cell)] == [argv]
-
-
-@pytest.mark.parametrize("cell", ["`echo | x`", "`echo > out`", "`echo a; echo b`", '`echo "$HOME"`', "`FOO=1 echo`"])
-def test_verification_commands_reject_shell_reevaluation(cell: str) -> None:
-    with pytest.raises(ActionableError, match="shellの再評価"):
-        verification.commands_from_cell(cell)
 
 
 @pytest.mark.parametrize(
