@@ -34,6 +34,12 @@ class Breakdown(BaseModel):
     thread_read_count: dict[str, Counter] = Field(default_factory=dict)
     site_read_bytes: dict[str, Counter] = Field(default_factory=dict)
     site_read_count: dict[str, Counter] = Field(default_factory=dict)
+    # 未帰属の内訳。子は「コマンド名<起動した関数>」別の回数、`child_starts`は起動した関数別の数。  pyfltr: allow-comment
+    # 旧形式では空。未帰属からこれらと`thread_read_count`の同じ種類を引いた残りが、説明できない分になる。  pyfltr: allow-comment
+    thread_write_count: dict[str, Counter] = Field(default_factory=dict)
+    child_read_count: dict[str, Counter] = Field(default_factory=dict)
+    child_write_count: dict[str, Counter] = Field(default_factory=dict)
+    child_starts: dict[str, Counter] = Field(default_factory=dict)
     # 接続元の実行ファイル名と要求の種類ごとの接続数。旧形式では空。  pyfltr: allow-comment
     origins: dict[str, Counter] = Field(default_factory=dict)
 

@@ -216,6 +216,19 @@ class ManagerRecovery(manager_resume.ManagerResume):
             session_registry.OWNER_PROCESSES_EXITED,
             session_registry.OWNER_SERVER_STOPPED,
         )
+        if owner_lost and await run_file_operation(
+            registry_index.interrupted_result_collected, identifier, info.turn_seq, state_root=self._state_root()
+        ):
+            # 委譲元は後任の起動などの処置を終えていることがあり、再開すると作業が重なる。  pyfltr: allow-comment
+            # 中断の理由も外し、作り直した各Managerが再開しないようにする  pyfltr: allow-comment
+            # （2026-12-18、統合と回収を終えた担当が、約3時間後の世代の切替で再開した）。  pyfltr: allow-comment
+            if await self._cancel_owner_loss_recovery(identifier):
+                _LOG.info(
+                    "delegation_recovery_skipped session_id=%s turn_seq=%d reason=result_collected",
+                    identifier,
+                    info.turn_seq,
+                )
+            return
         # 復元した中断結果を保持してから再開を始めるまでの間は待機しない。待機中に動いたwaitが中断結果を最終結果として回収する。
         # そのため作業ディレクトリの確認は復元より前に行う。
         if owner_lost and not await run_file_operation(os.path.isdir, info.cwd):

@@ -72,6 +72,11 @@ class MoveSource:
         if self.descriptor is not None:
             await self.backend.adopt_session(self.session, self.descriptor, self.auxiliary)
 
+    def release_references(self) -> None:
+        self.client = self.descriptor = None
+        for name in ("_clients", "_sdk_clients"):
+            getattr(self.backend, name, {}).pop(self.session.session_id, None)
+
     def forget(self, manager: Any) -> None:
         identifier = self.session.session_id
         manager._cancel_retention_timer(identifier)

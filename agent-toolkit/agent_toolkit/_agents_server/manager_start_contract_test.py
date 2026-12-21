@@ -141,6 +141,18 @@ async def test_launcher_model_reads_latest_record_without_effort(tmp_path, monke
 
 
 @pytest.mark.asyncio
+async def test_launcher_model_reads_only_the_end_of_a_growing_record(tmp_path, monkeypatch):
+    record = tmp_path / "parent.jsonl"
+    latest = json.dumps({"type": "assistant", "message": {"model": "claude-fable-5"}})
+    record.write_text("読まない古い行\n" + latest + "\n" + '{"type": "user"}\n' + latest[:20], encoding="utf-8")
+    async with manager.AgentsServerManager(None, launcher_environment={"CODEX_THREAD_ID": "parent-session"}) as current:
+        monkeypatch.setattr(
+            record_paths, "find_session_record", lambda *_a, **_k: record_paths.SessionRecord("claude", (record,))
+        )
+        assert current.launcher_model() == ("claude", "claude-fable-5")
+
+
+@pytest.mark.asyncio
 async def test_unreadable_launcher_record_warning_names_failed_path(tmp_path, monkeypatch, caplog):
     """記録の探索が読取で失敗した場合、警告は例外が保持する探索対象のパスを次の確認先として示す。"""
     denied = tmp_path / "projects" / "denied"

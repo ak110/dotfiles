@@ -8,7 +8,7 @@ import hashlib
 import os
 import pathlib
 import re
-from collections.abc import Callable, Container, Mapping
+from collections.abc import Callable, Container, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report
@@ -345,20 +345,20 @@ def integrating_deferred_wis(
     tree: pathlib.Path,
     target_head: str,
     reviewed: str,
-    published: str | None,
+    published: Sequence[str],
 ) -> set[str]:
     """統合前に、実装commitが承認HEADの統合範囲（統合先HEAD..承認HEAD）にある延期WIを返す。
 
     統合の時点では統合報告が無いため、WIの現在の原本で`deferred_commit`と同じ条件を判定する。
     未公開の延期の候補が`processing`でなければ、統合後の報告（`deferred_commit`）で拒否される前に、ここで拒否する。
-    実装commitが公開済み（`published`は統合先branchの取得済み追跡refの先端）の候補は、冷却待ちでinboxへ戻した実装済みのWIなど
+    実装commitが公開済み（`published`は`lane_publication.published_heads`の結果）の候補は、冷却待ちでinboxへ戻した実装済みのWIなど
     今回の公開の延期ではないため、状態を問わない。未送信の前回分に続けて統合する延期は統合先にあっても未公開のため、拒否の対象に残す。
     原本の無いWIは延期WIと確定できないため含めない。  pyfltr: allow-comment
     """
     candidates = {
         name: (state, commit)
         for name, (state, commit) in observed_deferred_wis(manifest, assigned, tree, reviewed).items()
-        if published is None or not lane_records.is_ancestor(tree, commit, published)
+        if not any(lane_records.is_ancestor(tree, commit, head) for head in published)
     }
     if idle := sorted(f"{name}（状態 {state}）" for name, (state, _) in candidates.items() if state != WI_STATE_PROCESSING):
         raise ValueError(
@@ -441,14 +441,14 @@ def integrating_deferred_problems(
     tree: pathlib.Path,
     target_head: str,
     reviewed: str,
-    published: str | None,
+    published: Sequence[str],
 ) -> tuple[list[str], list[str]]:
     """統合前に、統合範囲に`WI:` trailerを持つ`commands: []`の行のWIを、報告の受理と同じ延期WIの条件で照合する。
 
     戻り値は（処理を続けるWIの名前、延期WIの不一致）とする。
 
     統合の時点では報告の`outcome.deferred`が無いため、期待する実装commitは公開範囲と同じ
-    未公開の範囲（`published`..承認HEAD。追跡refが無ければ統合先HEADから）のcommitとし、
+    未公開の範囲（承認HEADのうち`published`に無いcommit。追跡refが無ければ統合先HEADから）のcommitとし、
     最新の観測再開記録の実装commitがそこに無ければ不一致を返す。未送信の前回分に続けて統合する延期は、前回の実装commitを保てる。採用・不採用で終えたWI（採用後の修正）と
     原本の無いWIは延期WIと確定できないため照合しない。
     `processed`（当回の処置済みWI）に無く、最新の観測再開記録の再開区分が反映後の観測だけを残さないWIは、
@@ -457,7 +457,7 @@ def integrating_deferred_problems(
     公開前の照合は処置を終えていないWIのcommitの送信を拒否するため、どちらも統合前に止める。  pyfltr: allow-comment
     """
     rows = {row["name"]: row for row in manifest["wis"] if row["name"] in assigned and not row["commands"]}
-    traced = wi_commits(tree, target_head, reviewed) if rows else {}
+    traced = wi_commits(tree, target_head, reviewed, published) if rows else {}
     names = [name for name in rows if traced.get(name)]
     notes = locations.private_notes_root()
     if not names or not notes.is_dir():
@@ -465,8 +465,8 @@ def integrating_deferred_problems(
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
     texts = {path.name: (repo, kind, state, text) for path, repo, text, state, kind in found}
     repository = git_remote.resolve_repo_identifier(str(tree))
-    start = published or target_head
-    span = set(lane_records.git(tree, "rev-list", f"{start}..{reviewed}").splitlines())
+    starts = published or (target_head,)
+    span = set(lane_records.git(tree, "rev-list", reviewed, *(f"^{start}" for start in starts)).splitlines())
     continuing = []
     result = []
     for name in names:
@@ -478,7 +478,9 @@ def integrating_deferred_problems(
         if name not in processed and not observation_only(entry[3]):
             continuing.append(f"{name}（状態 {entry[2]}）")
         elif deferred_commit(rows[name], assigned, entry, repository) not in span:
-            result.append(_deferred_mismatch(name, entry, repository, f"未公開の範囲（{start}..{reviewed}）のcommitの1件"))
+            result.append(
+                _deferred_mismatch(name, entry, repository, f"未公開の範囲（{'・'.join(starts)}..{reviewed}）のcommitの1件")
+            )
     return continuing, result
 
 
@@ -497,8 +499,15 @@ CONTINUING_PROBLEMS_NEXT_ACTION = (
 )
 
 
-def wi_commits(work: pathlib.Path, base: str, candidate: str) -> dict[str, set[str]]:
-    log = lane_records.git(work, "log", "-z", "--format=%H%x00%(trailers:key=WI,valueonly)", f"{base}..{candidate}")
+def wi_commits(work: pathlib.Path, base: str, candidate: str, published: Sequence[str] = ()) -> dict[str, set[str]]:
+    log = lane_records.git(
+        work,
+        "log",
+        "-z",
+        "--format=%H%x00%(trailers:key=WI,valueonly)",
+        f"{base}..{candidate}",
+        *(f"^{head}" for head in published),
+    )
     fields = iter(log.removesuffix("\0").split("\0")) if log else iter(())
     result: dict[str, set[str]] = {}
     for oid, trailers in zip(fields, fields, strict=True):
