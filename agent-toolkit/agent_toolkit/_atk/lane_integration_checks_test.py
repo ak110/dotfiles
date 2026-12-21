@@ -38,6 +38,7 @@ def _check_only(
     capsys: pytest.CaptureFixture[str],
     lister: object | None,
     changed: str = "feature.py",
+    options: tuple[str, ...] = (),
 ) -> tuple[dict[str, Any], str]:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
@@ -46,7 +47,7 @@ def _check_only(
     (worktree / changed).write_text("x = 1\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, "実装")
     manifest = _write_empty_finalization_manifest(tmp_path)
-    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--check-only")
+    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--check-only", *options)
     assert rc == 0, stderr
     return result, git_repository.git_output(repo, "rev-parse", "HEAD")
 
@@ -94,3 +95,17 @@ def test_unavailable_listing_keeps_check_only_result(
 
     [listing] = result["project_verification_checks"]
     assert result["passed"] and listing["checks"] is None and reason in listing["reason"], listing
+
+
+def test_omitted_listing_is_not_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "listed"
+    lister = [sys.executable, "-c", f"import pathlib; pathlib.Path({str(marker)!r}).touch(); print('[]')"]
+
+    result, target = _check_only(tmp_path, monkeypatch, capsys, lister, options=("--omit-check-names",))
+
+    [listing] = result["project_verification_checks"]
+    assert result["passed"] and listing["argv"] == [*_VERIFICATION, target]
+    assert listing["checks"] is None and "--omit-check-names" in listing["reason"]
+    assert not marker.exists()

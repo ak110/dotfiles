@@ -1,5 +1,5 @@
 ---
-verified-digest: 0222ec942e879e4ac5253ba5c362a0a89e66993c0e4b4b2c3020af0f2162f515
+verified-digest: 9610d2e6228a56bc57a41fa061e604c870440d4564732fb989414ab36ae4ea33
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -232,6 +232,7 @@ Linuxで11シナリオ（52秒）が通った。
 2026年12月21日、統合の事前確認（`--check-only`）が、必須検査の名前を候補の作業ツリーで取得して示す変更をした（WI 20261221-110607-001）。
 事前確認は所有登録・統合先・branchを変えず、共有状態の操作順に変更はない。
 Linuxで全16シナリオを再実行し、違反はなかった。
+同日、`atk lane run`が内部で呼ぶ事前確認だけ、名前の取得を省く変更の後にも、Linuxで全16シナリオを再実行し、違反はなかった。
 
 ## 検査が働く証拠
 

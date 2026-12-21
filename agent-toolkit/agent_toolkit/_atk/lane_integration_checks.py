@@ -28,11 +28,15 @@ class Listing(typing.TypedDict):
     """`checks`を取得できず、内訳が不明な理由。  pyfltr: allow-comment"""
 
 
-def describe(cwd: pathlib.Path, base: str, candidate: str, project: list[list[str]]) -> list[Listing]:
+def describe(cwd: pathlib.Path, base: str, candidate: str, project: list[list[str]], *, skip: bool = False) -> list[Listing]:
     """必須検査の各argvへ、一覧取得用のargvが返した検査名を対応させる。検査は実行せず、取得の失敗では例外を出さない。
 
+    `skip`なら、数十秒かかる取得を省く。続く統合が検査を自分で実行し、内訳を読む担当がいない時に使う。
     pyfltr: allow-comment
     """
+    if skip:
+        reason = "--omit-check-namesの指定により、内訳を取得していない"
+        return [{"argv": argv, "status": "未実行", "checks": None, "reason": reason} for argv in project]
     listers = _listers(cwd, base, candidate) if project else {}
     result: list[Listing] = []
     for argv in project:

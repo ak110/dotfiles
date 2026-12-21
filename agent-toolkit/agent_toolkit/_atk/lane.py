@@ -315,6 +315,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "合格するとリポジトリの検証のargvをproject_verification、その検査名の内訳をproject_verification_checksで返す（--run-verificationの無い統合では担当が先に実行する）。"
         ),
     )
+    # `atk lane run`だけが使う。検査を続けて実行し、名前を読む担当がいない。  # pyfltr: allow-comment
+    integrate_parser.add_argument("--omit-check-names", action="store_true", help=argparse.SUPPRESS)
     integrate_parser.add_argument(
         "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )

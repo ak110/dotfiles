@@ -325,7 +325,9 @@ def _check_input(
         "wis": sorted(row["name"] for row in manifest["wis"]),
         "adoptions": sorted(adoptions),
         "project_verification": project,
-        "project_verification_checks": lane_integration_checks.describe(worktree, target_head, reviewed, project),
+        "project_verification_checks": lane_integration_checks.describe(
+            worktree, target_head, reviewed, project, skip=getattr(args, "omit_check_names", False)
+        ),
         "publication_commit_format": publication,
         "next_action": (
             "入力検査に合格した。この合格はproject_verificationの検査の合格を含まない。"

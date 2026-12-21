@@ -704,7 +704,7 @@ class _Run:
             else:
                 if state:
                     reviewed.append("--restart-review")
-                self.atk(target, *command, *reviewed, "--check-only")
+                self.atk(target, *command, *reviewed, "--check-only", "--omit-check-names")
             try:
                 if self.data["merge"]:
                     lane_merge_groups.require_complete(
