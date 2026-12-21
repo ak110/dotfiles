@@ -27,7 +27,14 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config_resolution, payg_launch
-from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_limits, supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop import (
+    periodic,
+    place_status,
+    supervisor_audit,
+    supervisor_limits,
+    supervisor_payg,
+    supervisor_records,
+)
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure, service_load
@@ -43,6 +50,7 @@ _MUTANT = interleaving_mutants.selected(
         "stage-candidate-return-ignored",
         "command-result-dropped",
         "wake-timeout-ignored",
+        "remote-audit-ignored",
     ),
 )
 """既知の誤りの版。内容は`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`「検査が働く証拠」にある。
@@ -304,6 +312,22 @@ class _World:
 
     def registered_lanes(self) -> set[str] | None:
         return None
+
+    def audit_remotes(self) -> list[place_status.RemoteState]:
+        result = self._pick("remote-audit", "なし", "進行中", "照会不能")
+        if result == "照会不能":
+            raise OSError("照会不能")
+        if result == "進行中":
+            return [
+                place_status.RemoteState(
+                    "remote",
+                    "remote",
+                    place_status.RUNNING,
+                    "Linux",
+                    {"age": 10, "status": "running", "places": [supervisor_audit.local_key()]},
+                )
+            ]
+        return []
 
     def quota_pressed(self, now: float) -> bool:
         return False
@@ -722,6 +746,8 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
         interleaving_mutants.replace(
             monkeypatch, sv.Supervisor, "_wake_receipt_expired", _MUTANT, lambda _real: lambda *_args: False
         )
+    elif _MUTANT == "remote-audit-ignored":
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_plan_audit", _MUTANT, lambda _real: lambda *_args: True)
     elif _MUTANT == "stop-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
     elif _MUTANT == "stage-candidate-return-ignored":
@@ -749,6 +775,7 @@ def _mock_stage_candidates(explorer: _Explorer, monkeypatch: pytest.MonkeyPatch)
         return _stage_candidates_for_test(explorer, filtered)
 
     monkeypatch.setattr(config_resolution, "stage_model_candidates", stage_candidates)
+    monkeypatch.setattr(supervisor_audit, "_paced", lambda _now: False)
     monkeypatch.setattr(supervisor_audit, "_execution_exhausted", lambda _now: False)
     monkeypatch.setattr(sv.supervisor_budget, "proposal", lambda: None)
 
@@ -887,3 +914,25 @@ def test_wake_deadline(
     assert not world.missing_predecessor_note
     explorer._probe_recovery(node)
     assert not explorer.violations, _report(explorer)
+
+
+@pytest.mark.parametrize("status", ["running", "success", "failed"])
+@pytest.mark.parametrize("age", [0, 3599, 3600])
+@pytest.mark.parametrize("covered", [True, False])
+def test_remote_audit_retry(tmp_path, monkeypatch, status, age, covered):
+    if _MUTANT == "remote-audit-ignored":
+        _mutate(monkeypatch)
+    world = _World()
+    supervisor = _Supervisor(tmp_path / "supervisor", world)
+    places = [supervisor_audit.local_key()] if covered else []
+    remote = place_status.RemoteState(
+        "peer", "peer", place_status.RUNNING, "Linux", {"age": age, "status": status, "places": places}
+    )
+    monkeypatch.setattr(world, "audit_remotes", lambda: [remote])
+    deferred = covered and status != "failed" and age < 3600
+    assert supervisor._plan_audit(_NOW) is not deferred, "別の場所の監査を見落とした"
+    monkeypatch.setattr(world, "audit_remotes", lambda: [])
+    delay = min(600, 3600 - age) if deferred else 0
+    if delay:
+        assert not supervisor._plan_audit(_NOW + delay - 1)
+    assert supervisor._plan_audit(_NOW + delay)

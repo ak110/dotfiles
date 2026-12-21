@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_report
-from agent_toolkit._atk.loop import periodic, supervisor_lines, supervisor_records
+from agent_toolkit._atk.loop import periodic, place_status, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import context_policy, quota_failure, service_load
 from agent_toolkit._testing.message_box_support import boxed, put
@@ -187,6 +187,9 @@ class FakeOps:
 
     def registered_lanes(self) -> set[str] | None:
         return None if self.lanes is None else set(self.lanes)
+
+    def audit_remotes(self) -> list[place_status.RemoteState]:
+        return []
 
     def quota_pressed(self, now: float) -> bool:
         return self.pressed

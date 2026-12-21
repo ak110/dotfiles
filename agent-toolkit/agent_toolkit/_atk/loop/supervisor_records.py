@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
-from agent_toolkit._atk.loop import state_file
+from agent_toolkit._atk.loop import place_status, state_file
 from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
 from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._common import claude_quota_guard, quota_failure, service_load
@@ -328,6 +328,8 @@ class Operations(Protocol):
     def read_service_load(self) -> service_load.Snapshot | None: ...
     def registered_lanes(self) -> set[str] | None:
         """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
+
+    def audit_remotes(self) -> list[place_status.RemoteState]: ...
 
     def quota_pressed(self, now: float) -> bool:
         """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""
@@ -660,6 +662,11 @@ class State:
     """
     audit_session: str | None = None
     """実行中の監査役の会話ID。turnの終了か打ち切りで破棄して空に戻す。  pyfltr: allow-comment"""
+    audit_places: dict[str, str] = dataclasses.field(default_factory=dict)
+    """場所の名前とOSから接続先への対応。起動時は予定、成功後は実際に点検できた場所。  pyfltr: allow-comment"""
+    audit_abandoned_places: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
+    audit_deferred_to: str | None = None
+    audit_retry_at: float = 0
     audit_attempt: int = 0
     audit_started_at: float | None = None
     """最後に監査役の起動を始めた時刻。次の監査の期日と打ち切りの起点。  pyfltr: allow-comment"""

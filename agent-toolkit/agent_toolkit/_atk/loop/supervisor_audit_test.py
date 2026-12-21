@@ -16,6 +16,7 @@ from agent_toolkit._atk import launch_admission_port, payg_launch
 from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
+from agent_toolkit._common import claude_quota_guard, usage_forecast
 
 
 @pytest.fixture(name="ops")
@@ -333,10 +334,12 @@ def test_abandoned_audit_query_does_not_use_payg(tmp_path: pathlib.Path, ops: Fa
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
     assert ops.arguments[-1].get("payg_only_engines") == ["claude"]
     assert "audit:0" in supervisor.state.audit_abandoned
+    supervisor.state.audit_places = {"other@peer[Linux]": "other@peer"}
     del ops.launch_results["audit:0"]
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
     queries = [ops.arguments[i] for i, key in enumerate(ops.launches) if key == "audit:0"]
     assert len(queries) == 2 and "payg_only_engines" not in queries[1]
+    assert queries[0]["extra_params"]["点検する場所"] == queries[1]["extra_params"]["点検する場所"]
 
 
 def test_audit_failure_streak_and_recovery_are_recorded_for_status(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -433,3 +436,77 @@ def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_b
 
     monkeypatch.setattr(launch_admission, "evaluate", evaluate)
     assert supervisor_audit._execution_exhausted(NOW) is expected  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    "outcome", ["running", "success", "failed", "expired", "another-os", "unanswered", "legacy", "stopped", "exception"]
+)
+def test_remote_audit_defers_only_while_covering_this_place(tmp_path, ops, monkeypatch, outcome):
+    import json
+
+    from agent_toolkit._atk.loop import cli, place_status
+
+    supervisor, _ = _started(tmp_path, ops)
+    local = supervisor_audit.local_key()
+    interval = supervisor_records.AUDIT_INTERVAL_SECONDS
+    now = NOW + interval
+    calls = []
+
+    def query():
+        calls.append(1)
+        if outcome == "exception":
+            raise OSError("offline")
+        state = {"unanswered": place_status.UNANSWERED, "stopped": place_status.STOPPED}.get(outcome, place_status.RUNNING)
+        audit = {
+            "age": interval if outcome == "expired" else 20,
+            "status": outcome if outcome in ("failed", "running") else "success",
+            "places": [local.split("[")[0] + "[Other]" if outcome == "another-os" else local],
+        }
+        return [place_status.RemoteState("ssh-alias", "aki@remote", state, "Linux", None if outcome == "legacy" else audit)]
+
+    monkeypatch.setattr(ops, "audit_remotes", query)
+    supervisor.step(now, "gen-1")
+    if outcome in ("running", "success"):
+        assert not _audits(ops)
+        assert "aki@remote[Linux]" in cli.audit_status_line(vars(supervisor.state), supervisor.directory)
+        outcome = "stopped"
+        supervisor.step(now + 599, "gen-1")
+        assert not _audits(ops) and len(calls) == 1
+        supervisor.step(now + 600, "gen-1")
+        assert len(calls) == 2
+    assert _audits(ops) == ["audit:0"]
+    targets = json.loads(ops.arguments[-1]["extra_params"]["点検する場所"])
+    assert targets[local] == ""
+    assert ("aki@remote[Linux]" in targets) == (outcome not in ("unanswered", "stopped", "exception"))
+    auditor = supervisor.state.audit_session
+    assert auditor
+    _audit_end(ops, auditor, f"状態: completed\n点検できた場所: {local}, unknown\n")
+    supervisor.step(now + 610, "gen-1")
+    assert supervisor.state.audit_places == {local: ""}
+
+
+def test_pace_protection_also_extends_periodic_interval(tmp_path, ops, monkeypatch):
+    supervisor, _ = _started(tmp_path, ops)
+    st = supervisor.state
+    st.audit_started_at = NOW + 1
+    st.last_wake_at = st.last_periodic_at = NOW + 20
+    monkeypatch.setattr(supervisor, "_due_jobs", lambda _: [])
+    monkeypatch.setattr(supervisor_audit, "_execution_exhausted", lambda _: False)
+    monkeypatch.setattr(supervisor_audit, "_paced", lambda _: True)
+    supervisor._audit(NOW + 3601)
+    assert not _audits(ops)
+    supervisor._audit(NOW + 7201)
+    assert _audits(ops) == ["audit:0"]
+
+
+@pytest.mark.parametrize(
+    ("reached", "stale", "blocked", "expected"),
+    [(False, False, True, True), (False, False, False, False), (True, False, True, False), (False, True, True, False)],
+)
+def test_paced_requires_a_fresh_pace_block(monkeypatch, reached, stale, blocked, expected):
+    observed_at = NOW - claude_quota_guard.STALE_SECONDS - 1 if stale else NOW
+    window = {"observed_at": observed_at, "resets_at": NOW + 7200}
+    prediction = usage_forecast.LimitTime("reached" if reached else "exhausted", at=NOW + 3600)
+    monkeypatch.setattr(claude_quota_guard, "observed", lambda *, now: (window, prediction))
+    monkeypatch.setattr(launch_admission_port.admissions(), "claude_new_work_block", lambda: "pace" if blocked else None)
+    assert supervisor_audit._paced(NOW) is expected

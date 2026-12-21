@@ -1,5 +1,5 @@
 ---
-verified-digest: 5363e1fff597865d8c61be66d4239394a90b3b351677ed97018b1f92da8700e4
+verified-digest: 20187c6de939a2e88d0b908bffd4c211a8d9c7be94b934c7c5ebcb564fb32fbe
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -65,6 +65,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能、解放した宛先に対する永久の未確定 | `Operations.wake_status` |
 | 失敗のUWI | 保存・終了の成功と失敗 | `Operations.open_failure`・`Operations.close_failure` |
 | 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
+| 別の場所の監査 | なし、この場所を点検中、照会不能 | `Operations.audit_remotes` |
 | 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
@@ -142,6 +143,11 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月22日、別の場所の監査による見送りを加えた（WI 20261221-114543-002）。
+Linuxで全範囲23件が成功した。
+従量課金なし・ありの順に、点検回数は`short`が7162・7032回、`wide`が618808・606831回、`deep`が729251・723941回だった。
+見送り後の再試行の個別試験18件も成功し、登録済みの変異6件を検出した。
 
 2026年12月22日、監査役の`_execution_exhausted`は起動の判定を`_atk/launch_admission_port`へ登録された取得元から受け取る（WI 20261221-185703-001、層の順序の是正）。
 判定の結果と使い方は変わらず状態遷移も変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は同じレーンの直前の全範囲（23件）の結果を使った。
@@ -421,6 +427,8 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
 
 変異は、変数`AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
+- `remote-audit-ignored`: 別の場所の監査を無視して起動する。
+  `test_remote_audit_retry`が進行中・成功・失敗、この場所を含むか、起動からの経過0秒・3599秒・3600秒を組み合わせ、見送りと再照会の期限を確かめる。
 - `launch-query-uncaught`: `supervisor.Supervisor._query_launch`を、起動の照会の例外を捕まえない版へ差し替える。
   期待する失敗は、通常の範囲（`short`）で本書「性質と害」の性質1・2・5・7が破れることである。
 - `stop-ignored`: `supervisor.Supervisor._take_stop`を、停止要求を読まず常に偽を返す版へ差し替える。
