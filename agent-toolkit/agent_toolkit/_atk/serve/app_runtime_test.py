@@ -90,12 +90,14 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     async def fake_exec(*cmd: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
         started.append(" ".join(str(part) for part in cmd))
 
-        if cmd[-1] != "serve":
+        # リモートの起動は空白区切りの1要素で渡る（remote._remote_command_line）。 pyfltr: allow-comment
+        remote = str(cmd[-1])
+        if not remote.endswith(" serve"):
             return await real_exec(sys.executable, "-c", "print('[]')", **kwargs)
         script = "import os, sys; os.close(1); sys.stdin.read()"
         process = await real_exec(sys.executable, "-c", script, **kwargs)
-        if cmd[-1] == "serve" and cmd[-2] in expected_helpers:
-            started_helpers.add(cmd[-2])
+        if helper := next((name for name in expected_helpers if remote.endswith(f" {name} serve")), None):
+            started_helpers.add(helper)
             if started_helpers == expected_helpers:
                 helpers_ready.set()
         return process
