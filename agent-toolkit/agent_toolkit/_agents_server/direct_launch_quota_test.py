@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve, direct_launch_quota, manager_start
+from agent_toolkit._agents_server import backends, codex_weekly_reserve, direct_launch_quota, launch_admission
 from agent_toolkit._atk import claude_connection, codex_connection, config, usage_refresh
 from agent_toolkit._common import codex_reserve, usage_settings
 
@@ -33,7 +33,7 @@ def _record_claude_blocked(monkeypatch: pytest.MonkeyPatch, now: int = 2_000_000
 def test_claude_block_uses_the_agents_server_judgement(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_blocked(monkeypatch)
     with pytest.raises(backends.StartCandidateUnavailable):
-        manager_start.check_claude_quota("delegate", new_work=True)
+        launch_admission.check_claude_quota("delegate", new_work=True)
 
     reason = direct_launch_quota.blocked_reason("claude", env={})
 
@@ -52,7 +52,7 @@ def test_claude_direct_launch_blocks_even_when_credits_lead_delegation_order(mon
     config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n"})
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
 
-    manager_start.check_claude_quota("delegate", new_work=True)
+    launch_admission.check_claude_quota("delegate", new_work=True)
     reason = direct_launch_quota.blocked_reason("claude", env={})
     assert reason is not None
     assert "Claudeの週の利用枠の保護により" in reason
@@ -61,12 +61,16 @@ def test_claude_direct_launch_blocks_even_when_credits_lead_delegation_order(mon
 
 @pytest.mark.usefixtures("subscription_only_backend")
 @pytest.mark.parametrize(
-    ("caller", "finishing", "blocked"), [("lane", False, True), ("lane", True, False), ("main", False, False)]
+    ("caller", "finishing", "blocked"),
+    [("orchestrator", False, True), ("orchestrator", True, False), ("lane", False, False), ("main", False, False)],
 )
 def test_claude_direct_launch_paces_only_new_process_loop_work(
     monkeypatch: pytest.MonkeyPatch, caller: str, finishing: bool, blocked: bool
 ) -> None:
-    """起動元の会話（環境変数）からたどってprocess-loopの新しい作業だけを止める。  pyfltr: allow-comment"""
+    """起動元の会話（環境変数）がオーケストレーターの、仕上げでない起動だけを止める。  pyfltr: allow-comment
+
+    レーンの担当などの起動は申告（`finishing`）がなくても止めない。変更前はレーンの担当の起動も止めていた。
+    """
     from agent_toolkit._agents_server import managed_interrupt
 
     now = 2_000_000_000
@@ -76,7 +80,7 @@ def test_claude_direct_launch_paces_only_new_process_loop_work(
     # 週の半分の経過で使用率60%は、経過の割合を超えている。  pyfltr: allow-comment
     weekly = {"kind": "weekly_all", "percent": 60.0, "resets_at": now + 7 * 86400 // 2}
     usage_refresh.record_claude_report({"rate_limits": {"limits": [weekly]}}, contract="max")
-    monkeypatch.setattr(managed_interrupt, "under_supervisor", lambda session_id: session_id == "lane")
+    monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda session_id: session_id == "orchestrator")
     reason = direct_launch_quota.blocked_reason("claude", env={"CLAUDE_CODE_SESSION_ID": caller}, finishing=finishing)
     assert (reason is not None) is blocked
 
@@ -84,14 +88,15 @@ def test_claude_direct_launch_paces_only_new_process_loop_work(
 def test_codex_reserve_block_shows_reason_and_next_action(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str | None] = []
 
-    async def reached(model_type: str | None) -> None:
+    async def reached(model_type: str | None, *, direct: bool = False) -> None:
+        assert direct
         calls.append(model_type)
         raise backends.StartCandidateUnavailable(
             "Codexの週次枠の取り置き（合成）", next_action=codex_weekly_reserve.NEXT_ACTION, scope="launch_engine"
         )
 
     monkeypatch.setattr(codex_connection, "api_key_login", lambda *_args, **_kwargs: False)
-    monkeypatch.setattr(codex_weekly_reserve, "check_direct_start", reached)
+    monkeypatch.setattr(codex_weekly_reserve, "check_start", reached)
 
     reason = direct_launch_quota.blocked_reason("codex", env={})
 
@@ -114,10 +119,11 @@ def _setup_codex_credits_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
         observed_at=2_000_000_000,
     )
 
-    async def fake_current() -> codex_reserve.Reserve:
-        return reached
+    async def no_refresh(*, reserve_only: bool = False) -> None:
+        del reserve_only
 
-    monkeypatch.setattr(codex_weekly_reserve, "current", fake_current)
+    monkeypatch.setattr(codex_weekly_reserve, "_observed", lambda: (True, reached))
+    monkeypatch.setattr(codex_weekly_reserve, "_refresh_stale", no_refresh)
 
 
 def test_codex_direct_launch_blocks_when_credits_lead_and_allows_api_key_login(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -155,16 +155,18 @@ def _supervisor() -> str | None:
     return found if isinstance(found, str) and found else None
 
 
-def under_supervisor(caller: str | None) -> bool:
-    """会話`caller`から起動元をたどると、process-loopのスーパーバイザーに着くか。  pyfltr: allow-comment
+def launched_by_supervisor(caller: str | None) -> bool:
+    """会話`caller`が、process-loopのスーパーバイザーが起動した会話（オーケストレーター）か。  pyfltr: allow-comment
 
-    スーパーバイザー自身（オーケストレーターの起動）は含めない。
-    Claudeの週次枠の保護が、process-loopの新しい作業を見分けるのにも使う。
+    Claudeの週次枠の保護が、process-loopの新しい作業（オーケストレーターが始める起動）を見分けるのに使う。
+    レーンの担当など、オーケストレーターから先の会話の起動は含めない。
     """
     if not session_launchers.valid_launcher(caller):
         return False
     supervisor = _supervisor()
-    return supervisor is not None and _managed(str(caller), supervisor)
+    return supervisor is not None and (
+        session_launchers.read_launcher(session_registry.registry_directory() / f"{caller}.json") == supervisor
+    )
 
 
 def covers(arguments: Mapping[str, Any]) -> bool:

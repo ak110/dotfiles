@@ -16,7 +16,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
 
-from agent_toolkit._atk import config, payg_launch
+from agent_toolkit._atk import config
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
@@ -183,25 +183,33 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
 
     process-loopの新しい作業を止めていれば理由と解除見込みの文、いなければ偽、観測が古ければNoneを返す。
 
-    止めるかは起動の判定と同じ`claude_quota_guard.blocks_new_work`で決める。
-    `explain_release`は、解除見込みの前提と、仕上げの起動を続ける方法を文へ加える。
+    止めるかは起動の判定（`launch_admission.claude_new_work_block`）の結果をそのまま使う。
+    `explain_release`は、解除見込みの前提と、オーケストレーターが仕上げの起動を続ける方法を文へ加える。
     """
+    # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
+    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+
     if not config.claude_weekly_guard_enabled():
         return False
     window, prediction = claude_quota_guard.observed(now=now)
     if window is None or claude_quota_guard.stale(window, now=now):
         return None
-    decision = claude_quota_guard.evaluate(prediction, window=window)
-    payg = decision.reason == "pace" and payg_launch.available("claude", "execute", include_reservations=False)
-    if not claude_quota_guard.blocks_new_work(decision, payg_available=payg):
+    blocked = launch_admission.claude_new_work_block()
+    if blocked is None:
         return None if prediction.kind in {"missing", "expired"} else False
+    decision = claude_quota_guard.evaluate(prediction, window=window)
     if decision.reason == "reached":
         return "週の利用枠の保護（理由 上限到達）"
     estimate = claude_quota_guard.format_release_estimate(
         claude_quota_guard.released_at(window, now=now), explain=explain_release
     )
     until = f"、{estimate}" if estimate else ""
-    finishing = "。着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" if explain_release else ""
+    finishing = (
+        "。レーンの担当などが起動する担当は仕上げとして止めない。オーケストレーターが着手済みの作業を仕上げる起動は"
+        "`claude_quota_override`を付けて起動できる"
+        if explain_release
+        else ""
+    )
     return (
         "週の利用枠の保護（理由 使用率が前回のリセットからの経過の割合を超えている。"
         f"従量課金の週予算がないため、process-loopの新しい作業をClaudeで始めない{until}）{finishing}"

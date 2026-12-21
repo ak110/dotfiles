@@ -66,10 +66,15 @@ async def test_overlapping_reserve_reads_share_only_the_pending_refresh(monkeypa
     monkeypatch.setattr(codex_reserve, "observed", observed)
     monkeypatch.setattr(codex_weekly_reserve, "run_file_operation", run)
     monkeypatch.setattr(codex_weekly_reserve, "_fetch", fetch)
-    snapshots = await asyncio.gather(*(codex_weekly_reserve.current() for _ in range(8)))
+
+    async def current() -> codex_reserve.Reserve | None:
+        await codex_weekly_reserve._refresh_stale(reserve_only=True)  # noqa: SLF001
+        return codex_weekly_reserve._observed()[1]  # noqa: SLF001
+
+    snapshots = await asyncio.gather(*(current() for _ in range(8)))
     assert launched == 1
     assert snapshots == [value] * 8
-    assert await codex_weekly_reserve.current() == value
+    assert await current() == value
     assert launched == 1, "成功の後は観測が新しく、失敗の直後は取得を待たずに直近の観測で判定する"
 
 
@@ -233,6 +238,29 @@ async def test_check_start_excludes_codex_at_observed_limit_without_reserve(monk
     assert raised.value.scope == "launch_engine"
     assert raised.value.reason.startswith(codex_reserve.LIMIT_REASON_PREFIX)
     assert candidate_exclusions.quota_exclusion("codex", raised.value.reason)
+
+
+@pytest.mark.asyncio
+async def test_config_usage_shows_the_start_judgement_at_observed_limit(monkeypatch, capsys, tmp_path) -> None:
+    """取り置きが無効でも上限到達で起動を止める時、`atk config usage`は同じ理由でCodexを外す。  pyfltr: allow-comment
+
+    変更前は、起動前の判定が上限到達で止めるのに、表示が設定値から「閾値以上でも止めない」と出していた（12-21 circe）。
+    """
+    from agent_toolkit._atk import codex_connection
+    from agent_toolkit._testing.config_support import _main
+
+    monkeypatch.setattr(codex_connection, "managed", lambda: False)
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-test/medium,claude:opus/medium")
+    _record_limits(_weekly(100.0), reset_credits=0)
+    with pytest.raises(backends.StartCandidateUnavailable) as raised:
+        await codex_weekly_reserve.check_start("execute")
+    assert await asyncio.to_thread(_main, tmp_path, "config", "usage") == 0
+    out = capsys.readouterr().out
+    assert "閾値以上でも止めない" not in out
+    stage = out[out.index("\nexecute: ") :]
+    assert f"  外れる候補: codex:gpt-test/medium（{raised.value.reason}" in stage
+    assert "  新しい作業の起動: claude:opus/medium" in stage
 
 
 @pytest.mark.asyncio

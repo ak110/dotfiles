@@ -12,7 +12,6 @@ from collections.abc import Callable
 from typing import Any
 
 from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_peers
-from agent_toolkit._atk.config_usage_view import _OTHER_CANDIDATES as _OTHER_CANDIDATES
 from agent_toolkit._atk.config_usage_view import MODEL_ORDER_POLICY as MODEL_ORDER_POLICY
 from agent_toolkit._atk.config_usage_view import USAGE_METADATA_FIELDS as USAGE_METADATA_FIELDS
 from agent_toolkit._atk.config_usage_view import USAGE_WINDOW_FIELDS as USAGE_WINDOW_FIELDS
@@ -262,7 +261,6 @@ def _codex_reserve(
             "threshold": codex_reserve.threshold(plan, margin_percent),
             "configured_threshold": codex_reserve.threshold(plan, margin_percent),
             "used_percent": None,
-            "reached": False,
             "reset_held": False,
         }
     return {
@@ -272,7 +270,6 @@ def _codex_reserve(
         "threshold": observed.threshold,
         "configured_threshold": codex_reserve.threshold(observed.plan, margin_percent),
         "used_percent": observed.used_percent,
-        "reached": enabled and observed.reached,
         "reset_held": held,
     }
 
@@ -422,12 +419,12 @@ def dispatch(
         margin_percent=str(codex_policy.reserve_percent or 0),
         account=codex_account,
     )
-    # payg_launchはcodex_connection経由でconfigを読み、先頭でimportすると循環する。  pyfltr: allow-comment
-    from agent_toolkit._atk import payg_launch  # noqa: PLC0415
+    # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
+    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
 
     claude_guard = claude_quota_guard.status(
         enabled=config_resolution.claude_weekly_guard_enabled(),
-        payg_available=payg_launch.available("claude", "execute", include_reservations=False),
+        blocked=launch_admission.claude_new_work_block() is not None,
         include_release_estimate=not args.json,
     )
     if not args.json:
@@ -479,12 +476,9 @@ def dispatch(
             f"プラン={reserve['plan'] or '不明'}、閾値={_threshold_text(reserve)}、"
             f"使用率={'未取得' if used is None else f'{used:g}%'}"
             + (
-                "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
-                f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
-                if reserve["enabled"]
-                else "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う。温存中の週窓を除く）"
-                if reserve["auto_reset"] and codex_policy.reserve_percent is not None
-                else "（期間配分の方針が取り置かないため、閾値以上でも止めない）"
+                "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う。温存中の週窓を除く）"
+                if not reserve["enabled"] and reserve["auto_reset"] and codex_policy.reserve_percent is not None
+                else ""
             )
         )
         forecast = claude_quota_guard.with_forecast_rate_assumption(
@@ -497,9 +491,8 @@ def dispatch(
         print(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、見込み={forecast}"
             + (
-                "（週の利用枠は取り置かない。Claudeの従量課金の週予算がなく、使用率が前回のリセットからの経過の割合を超えている間、"
-                "process-loopの新しい作業をClaudeで始めない。着手済みの作業の仕上げと対話から頼んだ作業は止めない"
-                f"。{stop_text}）"
+                "（Claudeの従量課金の週予算がなく、使用率が前回のリセットからの経過の割合を超えている間、"
+                f"process-loopのオーケストレーターが始める新しい作業をClaudeで始めない。{stop_text}）"
                 if claude_guard["enabled"]
                 else "（一時指定でペース保護を解除中）"
             )

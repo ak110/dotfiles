@@ -12,17 +12,14 @@ from typing import Any, Literal, cast
 from agent_toolkit._agents_server import (
     admission,
     advice_request,
-    api_credits,
     backends,
-    codex_weekly_reserve,
-    configured_model,
     engine_availability,
     gemini,
     handoff_next_action,
+    launch_admission,
     launch_models,
     launch_prompts,
     launch_requests,
-    managed_interrupt,
     manager_start_lifecycle,
     manager_types,
     plugin_root,
@@ -68,16 +65,10 @@ from agent_toolkit._agents_server.session_errors import (
 )
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
-from agent_toolkit._atk import antigravity_usage as _antigravity_usage
 from agent_toolkit._atk import candidate_exclusions, payg_launch
-from agent_toolkit._atk import claude_connection as _claude_connection
-from agent_toolkit._atk import claude_usage_refresh as _claude_usage_refresh
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import config_settings as _config_settings
-from agent_toolkit._atk import launch_refresh as _launch_refresh
 from agent_toolkit._common import (
-    antigravity_cli,
-    claude_quota_guard,
     connection_limit,
     runtime_environment,
     session_launchers,
@@ -108,48 +99,6 @@ __all__ = [
 ]
 
 
-def _fetch_claude_quota(role: str) -> None:
-    if connection_limit.current() == ("claude", "subscription"):
-        selected = _claude_connection.configured_connection("subscription")
-    else:
-        selected = next(
-            item
-            for item in _claude_connection.candidates(role, payg_mode="exclude").connections
-            if item.kind in {"subscription", "inherit"}
-        )
-    _claude_usage_refresh.refresh_claude(selected, None)
-
-
-def _refresh_claude_quota(role: str) -> bool:
-    return _launch_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
-
-
-def check_antigravity_quota(model: str | None, recorded: str | None = None) -> bool:
-    """サブスクリプションで起動する候補の枯渇を観測と除外の記録（`recorded`）で判定する。  pyfltr: allow-comment
-
-    尽きていれば、特典の経路で起動できる候補はTrueを返し、他の候補は観測の解除の時刻まで外す。
-    記録だけの枯渇は候補の解決が外す（`_recorded_exclusions`）ため、ここでは外さない。
-    """
-    if _config_resolution.agy_payment(model) != "subscription":
-        return False
-    now = datetime.datetime.now(datetime.UTC)
-    resets_at = _antigravity_usage.antigravity_exhausted_until(model, now=now.timestamp())
-    credits = _config_resolution.agy_credits_ready(model)
-    if resets_at is None:
-        return credits and recorded is not None and candidate_exclusions.quota_exclusion("agy", recorded)
-    if credits:
-        return True
-    until = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
-    raise backends.StartCandidateUnavailable(antigravity_cli.describe_quota("観測残量0%", until), retain_until=until)
-
-
-def _check_agy_candidate(model_type: str, launch_kind: LaunchKind, candidate: ModelCandidate) -> bool:
-    recorded = unavailable_candidates.load_unavailable_candidates(
-        model_type, launch_kind, now=datetime.datetime.now(datetime.UTC)
-    ).get(candidate)
-    return check_antigravity_quota(candidate[1], recorded)
-
-
 def _clear_started_candidate(
     model_type: str, launch_kind: LaunchKind, candidate: ModelCandidate, connection: str | None
 ) -> None:
@@ -163,9 +112,7 @@ def _clear_started_candidate(
 
 
 def quota_new_work(launcher: str | None) -> bool:
-    """この起動がprocess-loopの新しい作業か。  pyfltr: allow-comment
-
-    起動元をたどるとスーパーバイザーに着き、仕上げの起動でない時に真を返す。
+    """この起動がprocess-loopの新しい作業か（`launch_admission.new_work`）。  pyfltr: allow-comment
 
     仕上げの起動は、後任と`claude_quota_override`を渡した起動（`FINISHING_LAUNCH`・`CLAUDE_QUOTA_OVERRIDE`）である。
     `CLAUDE_QUOTA_NEW_WORK`の指定があればそれを使う。
@@ -173,57 +120,8 @@ def quota_new_work(launcher: str | None) -> bool:
     specified = manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.get()
     if specified is not None:
         return specified
-    if manager_start_lifecycle.FINISHING_LAUNCH.get() or (CLAUDE_QUOTA_OVERRIDE.get() or "").strip():
-        return False
-    return managed_interrupt.under_supervisor(launcher)
-
-
-def check_claude_subscription_quota(model_type: str, *, new_work: bool) -> None:
-    role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
-    block = configured_model.claude_quota_block(
-        new_work=new_work, model_type=model_type, refresh=lambda: _refresh_claude_quota(role)
-    )
-    if block is None:
-        return
-    window, prediction, decision = block
-    now = datetime.datetime.now(datetime.UTC)
-    released_at = claude_quota_guard.released_at(window, now=now.timestamp()) if decision.reason == "pace" else None
-    try:
-        claude_quota_guard.record_quota_block(now.timestamp(), released_at)
-    except OSError, ValueError:
-        _LOG.warning("claude_quota_block_record_failed", exc_info=True)
-    raise backends.StartCandidateUnavailable(
-        claude_quota_guard.format_block_reason(window, prediction, decision),
-        next_action=(
-            "上限に達しているため、別エンジン候補かリセット後へ回す。"
-            if decision.reason == "reached"
-            else "使用率が前回のリセットからの経過の割合を超え、Claudeの従量課金の週予算もないため、"
-            "process-loopの新しい作業のClaudeでの起動を後回しにした。工程の次の候補（Codex・agy）があればそちらで起動する。"
-            "着手済みの作業を仕上げる起動（止めると使った枠と時間が無駄になる起動）なら、ユーザーに尋ねずに"
-            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。新しい作業は経過の割合が使用率に並ぶまで待つか、'
-            "急ぎの不良なら`agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従って次回リセットまで保護を外す。"
-        ),
-        scope="launch_engine",
-        retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),
-    )
-
-
-def check_claude_quota(model_type: str, *, new_work: bool) -> None:
-    if _config_resolution.PAYG_MODE.get() == "only":
-        return
-    role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
-    limit = connection_limit.current()
-    if limit is not None and limit.kind != "subscription":
-        return
-    if limit is None and _claude_connection.managed():
-        available = _claude_connection.candidates(role).connections
-        if role == "delegate" and available and available[0].kind == "credits":
-            available = api_credits.order(
-                available, lambda connection: connection.kind, engine="claude", guard_credit_file=available[0].api_env_file
-            )
-        if not available or available[0].kind != "subscription":
-            return
-    check_claude_subscription_quota(model_type, new_work=new_work)
+    finishing = manager_start_lifecycle.FINISHING_LAUNCH.get() or bool((CLAUDE_QUOTA_OVERRIDE.get() or "").strip())
+    return launch_admission.new_work(launcher, finishing=finishing)
 
 
 def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
@@ -651,15 +549,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             continue
                     earlier_creation_possible = creation.possible
                     try:
-                        subscription_exhausted = False
-                        if engine == "claude":
-                            await run_file_operation(functools.partial(check_claude_quota, model_type, new_work=new_work))
-                        elif engine == "codex":
-                            await codex_weekly_reserve.check_start(model_type)
-                        elif engine == "agy":
-                            subscription_exhausted = await run_file_operation(
-                                _check_agy_candidate, model_type, launch_kind, candidate
-                            )
+                        subscription_exhausted = await launch_admission.check(
+                            candidate, model_type, launch_kind=launch_kind, new_work=new_work
+                        )
                         creation.possible = True
                         start_candidate = functools.partial(
                             self._start_until_initialized,
@@ -679,7 +571,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             session = await self._restart_after_credits_rejection(
                                 session,
                                 start_candidate,
-                                functools.partial(run_file_operation, _check_agy_candidate, model_type, launch_kind, candidate),
+                                functools.partial(
+                                    launch_admission.check, candidate, model_type, launch_kind=launch_kind, new_work=new_work
+                                ),
                             )
                             session = await self._restart_with_gemini_credits(session, start_candidate)
                     except backends.StartCandidateUnavailable as exc:

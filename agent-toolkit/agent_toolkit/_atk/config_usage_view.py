@@ -36,13 +36,22 @@ def _payg_reservation_text(budget: payg_budget.PaygBudgetStatus) -> str:
 
 
 MODEL_ORDER_POLICY = "上書きのない工程は期間配分の判断に任せ、判断がなければ移行時の初回候補を使う。"
-_OTHER_CANDIDATES = "工程の他の候補と予算内の従量課金による起動は止めない"
+
+
+class ExcludedCandidate(TypedDict):
+    candidate: str
+    reason: str
+    retry_at: float | None
 
 
 class ResolvedStage(TypedDict):
     stage: str
     candidates: str
     origin: str
+    next: NotRequired[str | None]
+    """新しい作業を`delegate`で始める時に次に使う候補。全候補が外れればNone。  pyfltr: allow-comment"""
+    excluded: NotRequired[list[ExcludedCandidate]]
+    admission_error: NotRequired[str]
 
 
 class FailedStage(TypedDict):
@@ -105,12 +114,41 @@ class CodexReserve(TypedDict):
     threshold: float
     configured_threshold: float
     used_percent: float | None
-    reached: bool
     reset_held: bool
 
 
-def stage_models_view() -> list[StageView]:
-    """工程ごとの現在の候補列と出所を返す。読めない工程は`error`に理由を入れる。  pyfltr: allow-comment"""
+def _candidate_text(candidate: tuple[str, str, str]) -> str:
+    engine, model, effort = candidate
+    return ":".join(part for part in (engine, model) if part) + (f"/{effort}" if effort else "")
+
+
+def _with_admissions(row: ResolvedStage) -> ResolvedStage:
+    """起動の判定（`launch_admission.evaluate`）の結果を加える。表示の側で起動の条件を計算しない。  pyfltr: allow-comment"""
+    # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
+    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+
+    try:
+        admissions = launch_admission.evaluate(row["stage"])
+    except (OSError, ValueError, RuntimeError, ActionableError) as error:
+        return {**row, "admission_error": str(error)}
+    excluded: list[ExcludedCandidate] = [
+        {
+            "candidate": _candidate_text(item.candidate),
+            "reason": item.reason or "",
+            "retry_at": None if item.retry_at is None else item.retry_at.timestamp(),
+        }
+        for item in admissions
+        if item.blocked is not None
+    ]
+    following = next((_candidate_text(item.candidate) for item in admissions if item.blocked is None), None)
+    return {**row, "next": following, "excluded": excluded}
+
+
+def stage_models_view(*, admissions: bool = True) -> list[StageView]:
+    """工程ごとの現在の候補列と出所を返す。読めない工程は`error`に理由を入れる。  pyfltr: allow-comment
+
+    `admissions`は、新しい作業を始める時に次に使う候補と、外れる候補の理由を加える。
+    """
     rows: list[StageView] = []
     for stage in config_settings.MODEL_TYPES:
         try:
@@ -118,7 +156,8 @@ def stage_models_view() -> list[StageView]:
         except ValueError as error:
             rows.append({"stage": stage, "candidates": None, "origin": None, "error": str(error)})
             continue
-        rows.append({"stage": stage, "candidates": candidates, "origin": origin})
+        row: ResolvedStage = {"stage": stage, "candidates": candidates, "origin": origin}
+        rows.append(_with_admissions(row) if admissions else row)
     return rows
 
 
@@ -127,8 +166,17 @@ def stage_model_lines() -> list[str]:
     for row in stage_models_view():
         if "error" in row:
             lines.append(f"{row['stage']}: 取得不可（{row['error']}）")
-        else:
-            lines.append(f"{row['stage']}: {row['candidates']}（出所: {config_resolution.STAGE_ORIGINS[row['origin']]}）")
+            continue
+        lines.append(f"{row['stage']}: {row['candidates']}（出所: {config_resolution.STAGE_ORIGINS[row['origin']]}）")
+        if "admission_error" in row:
+            lines.append(f"  新しい作業の起動: 判定できない（{row['admission_error']}）")
+            continue
+        following = row.get("next")
+        lines.append(f"  新しい作業の起動: {following or 'どの候補も今は起動できない'}")
+        for item in row.get("excluded", []):
+            retry = item["retry_at"]
+            until = "" if retry is None else f"、見直し {display_time.format_display_time(retry)}"
+            lines.append(f"  外れる候補: {item['candidate']}（{item['reason']}{until}）")
     return lines
 
 

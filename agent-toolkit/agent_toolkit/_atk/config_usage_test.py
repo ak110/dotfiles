@@ -10,12 +10,23 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import antigravity_usage, config, config_resolution, config_usage, payg_launch, usage_refresh
+from agent_toolkit._agents_server import launch_admission
+from agent_toolkit._atk import (
+    antigravity_usage,
+    claude_connection,
+    codex_connection,
+    config,
+    config_resolution,
+    config_usage,
+    payg_launch,
+    usage_refresh,
+)
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
+    codex_reserve,
     display_time,
     model_pricing,
     payg_budget,
@@ -383,14 +394,8 @@ def test_usage_blocks_gemini_without_model_prices(
     assert gemini["reason"] == "Geminiのモデル単価がないため従量課金を使えません。"
 
 
-def _assert_stops_only_subscription(line: str) -> None:
-    stop, _, rest = line.partition("を止める")
-    assert "サブスク接続" in stop
-    assert "他の候補" in rest and "従量課金" in rest and "止めない" in rest
-
-
 def _assert_claude_does_not_reserve(line: str) -> None:
-    assert "取り置かない" in line and "従量課金の週予算" in line and "process-loopの新しい作業" in line
+    assert "従量課金の週予算" in line and "process-loopのオーケストレーターが始める新しい作業" in line
 
 
 def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
@@ -408,6 +413,8 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
 
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
     monkeypatch.setattr(payg_launch, "available", lambda *_args, **_kwargs: False)
+    # 表示は起動の判定を使うため、接続の設定がなくサブスクリプションで起動する状態にする。  pyfltr: allow-comment
+    monkeypatch.setattr(claude_connection, "managed", lambda: False)
     monkeypatch.setattr(claude_quota_guard, "observed", lambda **kwargs: (window, prediction))
     monkeypatch.setattr(claude_quota_guard, "released_at", release)
 
@@ -429,7 +436,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     guard = json.loads(capsys.readouterr().out)["claude_weekly_quota_guard"]
-    assert guard == claude_quota_guard.status(enabled=True, payg_available=False, now=now)
+    assert guard == claude_quota_guard.status(enabled=True, blocked=True, now=now)
     assert "解除見込み" not in guard["forecast"] and "見込みに使った消費速度が続く場合" not in guard["forecast"]
     assert len(calls) == 2
     status_usage = process_loop_status.claude_guard_state(now)
@@ -449,6 +456,7 @@ def test_usage_output_includes_claude_quota_guard(
 ) -> None:
     now = 2_000_000_000
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
+    monkeypatch.setattr(claude_connection, "managed", lambda: False)
     usage_settings.record_metadata("claude", {"account": "account", "contract": "max"})
     usage_observation.observe(
         [
@@ -512,6 +520,8 @@ def test_usage_output_includes_claude_quota_guard(
 def test_usage_output_follows_codex_reserve_settings(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # 表示は起動の判定を使うため、接続の設定がなくサブスクリプションで起動する状態にする。  pyfltr: allow-comment
+    monkeypatch.setattr(codex_connection, "managed", lambda: False)
     now = time.time()
     usage_refresh.record_codex(
         {
@@ -533,16 +543,18 @@ def test_usage_output_follows_codex_reserve_settings(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD", "true")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_MARGIN_PERCENT", "20")
     line = reserve_line()
-    assert "設定=無効" in line and "現在停止中" not in line
-    assert "（期間配分の方針が取り置かないため、閾値以上でも止めない）" in line and "turnを止める" not in line
+    # 止めるかは設定値から組み立てず、起動の判定（`launch_admission`）の結果を工程ごとの行に出す。  pyfltr: allow-comment
+    assert "設定=無効" in line and "止め" not in line
+    assert codex_reserve.REASON_PREFIX not in (launch_admission.judge(("codex", "", ""), "execute", new_work=True).reason or "")
     limit_policies.commit(usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=20))
     line = reserve_line()
-    assert "設定=有効" in line and "閾値=80%" in line and "現在停止中" in line
-    _assert_stops_only_subscription(line)
+    assert "設定=有効" in line and "閾値=80%" in line and "止め" not in line
+    assert codex_reserve.REASON_PREFIX in (launch_admission.judge(("codex", "", ""), "execute", new_work=True).reason or "")
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
     reserve = payload["codex_weekly_reserve"]
-    assert (reserve["enabled"], reserve["threshold"], reserve["reached"]) == (True, 80, True)
+    assert (reserve["enabled"], reserve["threshold"]) == (True, 80)
+    assert "reached" not in reserve
     assert payload["allocation"]["limits"][1] == {
         "engine": "codex",
         "wait": "five-hour",
@@ -552,11 +564,11 @@ def test_usage_output_follows_codex_reserve_settings(
     }
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_AUTO_RESET", "true")
     line = reserve_line()
-    assert "設定=無効" in line and "現在停止中" not in line
+    assert "設定=無効" in line and "止め" not in line
     assert "codex_auto_resetがONのため無効として扱い" in line
     assert _main(tmp_path, "config", "usage", "--json") == 0
     reserve = json.loads(capsys.readouterr().out)["codex_weekly_reserve"]
-    assert (reserve["enabled"], reserve["auto_reset"], reserve["reached"]) == (False, True, False)
+    assert (reserve["enabled"], reserve["auto_reset"]) == (False, True)
 
 
 @pytest.mark.parametrize(

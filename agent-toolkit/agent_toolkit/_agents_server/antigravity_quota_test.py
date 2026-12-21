@@ -14,7 +14,14 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import antigravity, backends, cli_turn, engine_availability, manager_start, session_errors
+from agent_toolkit._agents_server import (
+    antigravity,
+    backends,
+    cli_turn,
+    engine_availability,
+    launch_admission,
+    session_errors,
+)
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._atk import (
@@ -305,7 +312,7 @@ def test_stale_exhausted_observation_after_failed_refresh_is_judged_without_refe
     monkeypatch.setattr(antigravity_usage, "refresh_antigravity", failing)
     for _ in range(2):
         with pytest.raises(backends.StartCandidateUnavailable) as raised:
-            manager_start.check_antigravity_quota("claude-sonnet-5-5")
+            launch_admission.check_antigravity_quota("claude-sonnet-5-5")
         assert raised.value.retain_until is not None
         assert raised.value.retain_until.timestamp() == pytest.approx(resets_at)
     assert calls == [True]

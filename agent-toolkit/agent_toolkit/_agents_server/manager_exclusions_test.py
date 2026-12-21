@@ -12,9 +12,8 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve, mcp_transport, session_errors
+from agent_toolkit._agents_server import backends, codex_weekly_reserve, launch_admission, mcp_transport, session_errors
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import manager_start as server_manager_start
 from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution, usage_refresh
@@ -777,16 +776,17 @@ async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex
         _exhaust_codex_weekly_reserve()
     else:
 
-        async def codex_limited(_model_type):
+        async def codex_limited(_model_type, *, direct=False):
+            del direct
             raise backends.StartCandidateUnavailable(codex_reason)
 
         monkeypatch.setattr(codex_weekly_reserve, "check_start", codex_limited)
 
-    def claude_unavailable(_model_type, *, new_work):
-        del new_work
+    def claude_unavailable(_model_type, *, new_work, entry="start", env=None):
+        del new_work, entry, env
         raise backends.StartCandidateUnavailable(claude_reason, scope="launch_engine")
 
-    monkeypatch.setattr(server_manager_start, "check_claude_quota", claude_unavailable)
+    monkeypatch.setattr(launch_admission, "check_claude_quota", claude_unavailable)
     async with server_manager.AgentsServerManager() as manager:
         _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
         _install_backend(manager, "codex", FakeBackend(manager.sessions, "codex"))

@@ -241,7 +241,7 @@ async def check_model_override(
     ]
 
 
-def _recorded_exclusions(
+def recorded_exclusions(
     model_type: str, launch_kind: LaunchKind, candidates: list[ModelCandidate], *, ignore_rejected: bool
 ) -> dict[ModelCandidate, str]:
     """記録のある候補のうち、次の起動の前に外すものを理由とともに返す。  pyfltr: allow-comment
@@ -346,7 +346,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
             raise NoResolvedCandidates(unsupported)
         assert preferred is not None
         excluded = await run_file_operation(
-            _recorded_exclusions, model_type, launch_kind, candidates, ignore_rejected=models is not None
+            recorded_exclusions, model_type, launch_kind, candidates, ignore_rejected=models is not None
         )
         if all(item in excluded for item in candidates):
             return candidates, unsupported, preferred

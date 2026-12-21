@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import datetime
 import pathlib
 import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._atk import candidate_exclusions, config, config_resolution, payg_launch
-from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_limits, supervisor_payg
+from agent_toolkit._atk import payg_launch
+from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_INTERVAL_SECONDS,
@@ -27,7 +26,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     State,
 )
 from agent_toolkit._atk.loop.supervisor_streaks import FailureStreaks
-from agent_toolkit._common import quota_failure, unavailable_candidates
+from agent_toolkit._common import quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
@@ -41,24 +40,19 @@ pyfltr: allow-comment
 
 
 def _execution_exhausted(now: float) -> bool:
-    """新規レーンの候補がすべて利用上限で使えないと確かめたときだけ真を返す。  pyfltr: allow-comment"""
+    """新規レーンの候補がすべて今は起動できず、従量課金でも始められないと確かめたときだけ真を返す。  pyfltr: allow-comment
+
+    候補ごとの可否は起動の判定（`launch_admission.evaluate`）の結果をそのまま使う。
+    """
+    del now
+    # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
+    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+
     try:
-        candidates = config.parse_unresolved_model_candidates("execute", launch_kind="delegate")
-        excluded = unavailable_candidates.load_unavailable_candidates(
-            "execute", "delegate", now=datetime.datetime.fromtimestamp(now, datetime.UTC)
-        )
-        for candidate in candidates:
-            engine = candidate[0]
-            reason = excluded.get(candidate, "")
-            if engine in {"claude", "codex"} and "credits" in config_resolution.connection_order(engine, "delegate"):
-                return False
-            if config_resolution.agy_credits_replace_exhausted(engine, candidate[1], reason):
-                return False
-            if supervisor_limits.observed_reset(engine, now) is None and not candidate_exclusions.recovers_by_record(
-                engine, reason
-            ):
-                return False
-        return bool(candidates) and not any(payg_launch.available(engine, "execute") for engine in {c[0] for c in candidates})
+        admissions = launch_admission.evaluate("execute")
+        if not admissions or any(item.blocked is None for item in admissions):
+            return False
+        return not any(payg_launch.available(engine, "execute") for engine in {item.candidate[0] for item in admissions})
     except OSError, ValueError, RuntimeError:
         return False
 

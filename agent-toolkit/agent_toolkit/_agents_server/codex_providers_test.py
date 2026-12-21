@@ -6,7 +6,7 @@ import asyncio
 import time
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -599,13 +599,14 @@ async def test_explicit_codex_connection_never_changes_to_another_provider(monke
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["subscription", "payg", "credits"])
 async def test_competing_subscription_quota_does_not_gate_exact_api_connection(monkeypatch, kind):
-    quota = AsyncMock(return_value=SimpleNamespace(reached=True, describe=lambda: "サブスクリプション週次枠"))
-    monkeypatch.setattr(codex_weekly_reserve, "current", quota)
+    quota = Mock(return_value=(True, SimpleNamespace(reached=True, describe=lambda: "サブスクリプション週次枠")))
+    monkeypatch.setattr(codex_weekly_reserve, "_observed", quota)
+    monkeypatch.setattr(codex_weekly_reserve, "_refresh_stale", AsyncMock())
     monkeypatch.setenv(connection_limit.ENV, f"codex:{kind}")
     if kind == "subscription":
         with pytest.raises(codex_weekly_reserve.StartCandidateUnavailable, match="週次枠"):
             await codex_weekly_reserve.check_start("delegate")
-        quota.assert_awaited_once()
+        quota.assert_called_once()
     else:
         await codex_weekly_reserve.check_start("delegate")
         quota.assert_not_called()

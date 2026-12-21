@@ -40,13 +40,6 @@ def _observed() -> tuple[bool, codex_reserve.Reserve | None]:
     return True, codex_reserve.observed(margin_percent=margin)
 
 
-async def current() -> codex_reserve.Reserve | None:
-    enabled, reserve = await run_file_operation(_observed)
-    if enabled and codex_reserve.stale(reserve) and await refresh():
-        _, reserve = await run_file_operation(_observed)
-    return reserve
-
-
 def _recoverable(limit: codex_reserve.Limit) -> bool:
     """`codex_auto_reset`のリセット権で回復しうるかを返す。在庫が未観測なら回復しうるとする。  pyfltr: allow-comment
 
@@ -64,26 +57,12 @@ def _recoverable(limit: codex_reserve.Limit) -> bool:
 def blocking_limit() -> codex_reserve.Limit | None:
     """手元の観測だけで、起動を止める上限到達を返す。観測は取り直さない。  pyfltr: allow-comment
 
-    起動前の検査（`reached_limit`）と、従量課金へ移る前に他の候補を数える判定（`configured_model`）が同じ条件を使う。
+    起動前の検査（`start_block`）と、従量課金へ移る前に他の候補を数える判定（`configured_model`）が同じ条件を使う。
     """
     limit = codex_reserve.limit_reached()
     if limit is None or codex_reserve.stale(limit) or should_wait("codex", limit.limit_type) or _recoverable(limit):
         return None
     return limit
-
-
-async def reached_limit() -> codex_reserve.Limit | None:
-    """観測が新しく上限に達し、リセット権でも回復できず、解除を待たないときの上限到達を返す。  pyfltr: allow-comment
-
-    取り置き（`codex_reserve_margin`）の有効・無効によらない。
-    期間配分の上限の方針（`wait`）が解除を待つ種類の上限は返さない（従来どおり起動して解除を待ち、自動で再開する）。上限到達の観測が古ければ取り直し、
-    取り直しても古いか、取り直した観測が上限未満なら起動を試す（リセット予定より早い不定期のリセットを起動の前に反映するため）。
-    上限未満の古い観測は取り直さない（起動の失敗が観測を更新し、次の起動で判定できるため）。
-    """
-    limit = await run_file_operation(codex_reserve.limit_reached)
-    if limit is not None and codex_reserve.stale(limit):
-        await refresh()
-    return await run_file_operation(blocking_limit)
 
 
 def subscription_first(role: str) -> bool:
@@ -102,38 +81,86 @@ def _check_providers(role: str) -> bool:
     return entries[0][0] == "subscription"
 
 
-async def check_subscription_quota() -> None:
-    reserve = await current()
-    if reserve is not None and reserve.reached:
-        raise StartCandidateUnavailable(reserve.describe(), next_action=NEXT_ACTION, scope="launch_engine")
-    limit = await reached_limit()
-    if limit is not None:
-        raise StartCandidateUnavailable(limit.describe(), next_action=LIMIT_NEXT_ACTION, scope="launch_engine")
+def _subscription_applies(model_type: str | None, *, direct: bool) -> bool:
+    """この起動がサブスクリプションの利用枠を使うか。  pyfltr: allow-comment
 
-
-async def check_direct_start(model_type: str | None) -> None:
-    await run_file_operation(_check_providers, codex_connection.role_of(model_type))
-    await check_subscription_quota()
-
-
-async def check_start(model_type: str | None) -> None:
+    接続先が1つもなければ`StartCandidateUnavailable`を送出する。
+    """
+    if direct:
+        _check_providers(codex_connection.role_of(model_type))
+        return True
     limit = connection_limit.current()
     if limit is None:
-        if not await run_file_operation(_check_providers, codex_connection.role_of(model_type)):
-            return
+        if not _check_providers(codex_connection.role_of(model_type)):
+            return False
     elif limit != ("codex", "subscription"):
+        return False
+    return config_resolution.PAYG_MODE.get() != "only"
+
+
+def _subscription_block() -> StartCandidateUnavailable | None:
+    _, reserve = _observed()
+    if reserve is not None and reserve.reached:
+        return StartCandidateUnavailable(reserve.describe(), next_action=NEXT_ACTION, scope="launch_engine")
+    limit = blocking_limit()
+    if limit is not None:
+        return StartCandidateUnavailable(limit.describe(), next_action=LIMIT_NEXT_ACTION, scope="launch_engine")
+    return None
+
+
+def start_block(model_type: str | None, *, direct: bool = False) -> StartCandidateUnavailable | None:
+    """手元の観測だけで、Codexの候補の起動を止める理由を返す。止めなければNone。観測は取り直さない。  pyfltr: allow-comment
+
+    `direct`は`codex exec`を直接起動する入口で、委譲用の接続順・接続限定によるスキップを通さない。
+    起動の入口（`check_start`）は古い観測を取り直してからこの判定を使い、表示はこの判定をそのまま使う。
+    """
+    try:
+        applies = _subscription_applies(model_type, direct=direct)
+    except StartCandidateUnavailable as error:
+        return error
+    return _subscription_block() if applies else None
+
+
+def reply_block(*, subscription: bool) -> str | None:
+    """追送を止める理由。追送は取り置きだけを見る（実行中のturnは止めない）。  pyfltr: allow-comment"""
+    if not subscription:
+        return None
+    _, reserve = _observed()
+    return reserve.describe() if reserve is not None and reserve.reached else None
+
+
+async def _refresh_stale(*, reserve_only: bool = False) -> None:
+    """起動・追送の判定の前に、古い観測だけを取り直す。上限未満の古い上限の観測は取り直さない。  pyfltr: allow-comment
+
+    取り置きの観測は古ければ取り直す。上限到達の観測は古ければ取り直す（リセット予定より早い不定期のリセットを起動の前に反映するため）。
+    上限未満の古い観測は取り直さない（起動の失敗が観測を更新し、次の起動で判定できるため）。
+    """
+    enabled, reserve = await run_file_operation(_observed)
+    if enabled and codex_reserve.stale(reserve):
+        await refresh()
+    if reserve_only:
         return
-    if config_resolution.PAYG_MODE.get() == "only":
+    limit = await run_file_operation(codex_reserve.limit_reached)
+    if limit is not None and codex_reserve.stale(limit):
+        await refresh()
+
+
+async def check_start(model_type: str | None, *, direct: bool = False) -> None:
+    if not await run_file_operation(_subscription_applies, model_type, direct=direct):
         return
-    await check_subscription_quota()
+    await _refresh_stale()
+    blocked = await run_file_operation(_subscription_block)
+    if blocked is not None:
+        raise blocked
 
 
 async def check_reply(*, subscription: bool) -> None:
     if not subscription:
         return
-    reserve = await current()
-    if reserve is not None and reserve.reached:
+    await _refresh_stale(reserve_only=True)
+    reason = await run_file_operation(reply_block, subscription=subscription)
+    if reason is not None:
         raise ActionableError(
-            Check.AUTHORITY.explain(reserve.describe() + "。新しいturnを開始していない（実行中のturnは止めない）"),
+            Check.AUTHORITY.explain(reason + "。新しいturnを開始していない（実行中のturnは止めない）"),
             next_action=NEXT_ACTION,
         )

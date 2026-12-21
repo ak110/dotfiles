@@ -413,12 +413,18 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
     assert _audits(ops) == ["audit:0"]
 
 
-@pytest.mark.parametrize("reset,payg,expected", [(None, False, False), (NOW + 60, False, True), (NOW + 60, True, False)])
-def test_execution_exhaustion_requires_evidence_for_every_candidate(monkeypatch, reset, payg, expected):
-    candidates = [("claude", "opus", "medium"), ("codex", "gpt", "medium")]
-    monkeypatch.setattr(supervisor_audit.config, "parse_unresolved_model_candidates", lambda *a, **kw: candidates)
-    monkeypatch.setattr(supervisor_audit.config_resolution, "connection_order", lambda *_: ("subscription",))
-    monkeypatch.setattr(supervisor_audit.unavailable_candidates, "load_unavailable_candidates", lambda *a, **kw: {})
-    monkeypatch.setattr(supervisor_audit.supervisor_limits, "observed_reset", lambda e, _: NOW + 60 if e == "codex" else reset)
+@pytest.mark.parametrize("claude_blocked,payg,expected", [(False, False, False), (True, False, True), (True, True, False)])
+def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_blocked, payg, expected):
+    """候補ごとの可否は起動の判定（`launch_admission.evaluate`）をそのまま使う。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server import backends, launch_admission
+
+    def evaluate(_model_type, **_kwargs):
+        blocked = backends.StartCandidateUnavailable("利用上限")
+        return [
+            launch_admission.Admission(("claude", "opus", "medium"), blocked if claude_blocked else None),
+            launch_admission.Admission(("codex", "gpt", "medium"), blocked),
+        ]
+
+    monkeypatch.setattr(launch_admission, "evaluate", evaluate)
     monkeypatch.setattr(payg_launch, "available", lambda *_: payg)
     assert supervisor_audit._execution_exhausted(NOW) is expected  # noqa: SLF001

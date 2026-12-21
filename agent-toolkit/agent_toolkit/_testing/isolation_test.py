@@ -16,7 +16,7 @@ import psutil
 import pytest
 from platformdirs import windows
 
-from agent_toolkit._agents_server import codex_weekly_reserve, manager_start
+from agent_toolkit._agents_server import codex_weekly_reserve, launch_admission
 from agent_toolkit._atk import antigravity_usage, claude_usage_refresh, config, usage_refresh
 from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._atk.wi import background_sync
@@ -789,7 +789,7 @@ def test_background_work_is_not_started_under_common_isolation(tmp_path: pathlib
     assert antigravity_usage.read_antigravity_usage() == []
     assert claude_usage_refresh.refresh_claude(typing.cast(typing.Any, None), None) == []
     asyncio.run(codex_weekly_reserve.refresh())
-    manager_start._refresh_claude_quota("delegate")
+    launch_admission._refresh_claude_quota("delegate")
     assert usage_observation.state_dir().is_relative_to(tmp_path)
     usage_observation.snapshot()
     assert started == []
