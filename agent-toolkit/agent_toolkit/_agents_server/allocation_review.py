@@ -130,9 +130,9 @@ def _record_checked(choice: tuple[str, float, bool] | None) -> None:
         _LOG.warning("リセット権の判断の確認を記録できません: %s", type(error).__name__)
 
 
-def _finish(process: str, reason: str) -> None:
+def _finish(process: str, reason: str, session_id: str | None) -> None:
     store = usage_control.local_store()
-    store.finish_review(process, usage_control.review_inputs(store.snapshot()), reason)
+    store.finish_review(process, usage_control.review_inputs(store.snapshot()), reason, session_id)
 
 
 async def _review(process: str, dispatch: Dispatch) -> None:
@@ -145,10 +145,11 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         if not await asyncio.to_thread(_begin, process):
             return
         reason = "見直し中に管理サービスが停止"
+        session_id = None
         try:
             before = await asyncio.to_thread(_revision)
             result = await _run(dispatch)
-            reason = result.reason
+            reason, session_id = result.reason, result.session_id
             reviewed = await asyncio.to_thread(_revision)
             if reviewed > before:
                 await result.discard(dispatch)
@@ -158,7 +159,7 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る例外の本文は保存しない
             reason = f"見直しの起動または終了確認に失敗（{type(error).__name__}）"
         finally:
-            await asyncio.to_thread(_finish, process, reason)
+            await asyncio.to_thread(_finish, process, reason, session_id)
     except Exception:  # noqa: BLE001 -- 配分の記録障害を委譲の処理に伝播させない
         _LOG.exception("期間配分の見直しの状態を記録できません")
 

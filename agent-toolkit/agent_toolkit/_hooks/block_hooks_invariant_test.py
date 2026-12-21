@@ -19,6 +19,9 @@ ALLOWED_BLOCK_HOOKS = {
 ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
     ("agent_checks", "_check_task_stop"): "自セッション所有記録の無いTaskStopを遮断し他者のタスクを守る",
     ("agent_checks", "_check_agents_server_continuation_target"): "起動を回復した主体と異なる主体からの操作を遮断する",
+    ("agent_checks", "_check_subagent_kill"): (
+        "対話の会話だけに認めた担当の中断を、サブエージェントに使わせない。対象と理由をメインへ返して解消する"
+    ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
     ("dispatch", "_decide_bash_tool"): "公開投稿の転記を防ぐ。読めない本文は通し、検出した語を直して解消する",
     (

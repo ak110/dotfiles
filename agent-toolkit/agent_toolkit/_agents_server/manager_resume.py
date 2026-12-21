@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import functools
 import logging
+import sqlite3
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -55,6 +56,7 @@ from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wai
 from agent_toolkit._atk import codex_connection
 from agent_toolkit._common import (
     connection_limit,
+    payg_spending,
     registry_index,
     session_layout,
     session_registry,
@@ -319,6 +321,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if session.usage_limit_resume_at is not None:
             if asyncio.get_running_loop().time() >= session.usage_limit_resume_at:
                 await self._resume_after_usage_limit(session)
+            elif resume_waits.payg_check_due(session):
+                await self._recheck_claude_payg(session)
             elif session.engine == "codex":
                 recheck = getattr(self._backend("codex"), "recheck_usage_limit_wait", None)
                 if recheck is not None:
@@ -498,6 +502,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             if session.interrupt_requested or not session.awaiting_auto_resume or session.pending_result is None:
                 return
             pending = session.pending_result
+            held = resume_waits.HeldTurn.of(session)
             prompt = ResumePrompt(body)
             prompt.deliveries = session.context_deliveries
             try:
@@ -519,6 +524,9 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     finish_on_init_error=False,
                 )
             except BaseException as exc:  # noqa: BLE001  # 失敗・取り消しをsessionのerrorへ記録する
+                if isinstance(exc, payg_spending.Refused) and resume_waits.hold_after_payg_refusal(session, held, exc):
+                    await self._notify_waiters()
+                    return
                 session.clear_hold()
                 session.status = pending["status"]
                 session.agent_message = pending["agent_message"]
@@ -530,6 +538,31 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     raise
             finally:
                 prompt.close()
+
+    async def _recheck_claude_payg(self, session: SessionState) -> None:
+        """利用上限の解除を待つClaudeの会話を、従量課金の余地が戻っていれば解除予定の前に再開する。  pyfltr: allow-comment
+
+        次の予定を先に進め、確かめている間に待機が変わったら（解除・中断・追送）何もしない。
+        """
+        resume_waits.schedule_payg_check(session)
+        hold = session.hold
+        try:
+            selected = await run_file_operation(resume_waits.usable_payg, session)
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
+            _LOG.warning("claude_payg_check_failed session_id=%s error=%s", session.session_id, type(error).__name__)
+            return
+        if selected is None or session.hold is not hold or session.interrupt_requested:
+            return
+        followups = resume_waits.retry_followups(session)
+        resume_waits.begin_payg_retry(session, selected)
+        await self._resume_claude_wait(
+            session,
+            wrap_delivery_body(
+                "直前のturnはClaudeの利用上限で中断したが、従量課金の余地が戻ったため、解除を待たずに同じ会話を再開した。\n"
+                + "".join(f"待っている間に届いた追送（未読）:\n{followup}\n" for followup in followups)
+                + "中断前の作業を続け、所定の返却形式を返せ。"
+            ),
+        )
 
     async def _resume_after_overload(self, session: SessionState) -> None:
         """過負荷の待機を終えたsessionへ、同じ作業を続ける指示を新しいturnとして送る。"""

@@ -205,10 +205,7 @@ class AntigravityManager(CliTurnManager):
 
     async def prepare_active_reply(self, session: SessionState) -> None:
         del session
-        raise ActionableError(
-            "Antigravity ACPの先行turnの終了を確認できない。追送はまだ送っていない。",
-            next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
-        )
+        raise result_projection.resend_after_wait("Antigravity ACPの先行turnの終了を確認できない。追送はまだ送っていない。")
 
     async def interrupt(self, session: SessionState) -> None:
         if session.terminal:

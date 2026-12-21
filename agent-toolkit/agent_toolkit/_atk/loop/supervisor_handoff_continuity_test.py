@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 
+from agent_toolkit._atk.loop import judgment, supervisor_handoff, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids, _started
 from agent_toolkit._atk.loop.supervisor_usage_wait_test import _waiting
 
@@ -107,3 +108,52 @@ def test_a_context_ceiling_handoff_does_not_return_to_the_predecessor(tmp_path: 
     ops.launch_results["orchestrator:1"] = "failed"
     supervisor.step(NOW + 10, "gen-1")
     assert supervisor.state.handoff_suspended is None and supervisor.state.pending_handoff is not None
+
+
+def _successor_prompt(tmp_path: pathlib.Path, ops: FakeOps, text: str) -> tuple[sv.Supervisor, str]:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    note = tmp_path / "note.md"
+    note.write_text(text, encoding="utf-8")
+    judgment.add_directive(tmp_path / "supervisor", orchestrator, "lane-01は統合しない")
+    (tmp_path / "supervisor" / "handoff.json").write_text(
+        json.dumps({"session_id": orchestrator, "note": str(note)}), encoding="utf-8"
+    )
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 40, "gen-1")
+    assert supervisor.state.orchestrator != orchestrator
+    return supervisor, ops.arguments[-1]["prompt"]
+
+
+def test_a_long_handoff_keeps_the_ways_to_reach_ids_workers_and_directives(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    sections = {"処理済みの伝言": "notice-80", "未回収の担当": "worker-b", "有効な指示": "公開しない"}
+    text = "# 引き継ぎ\n\n" + "経過の説明。\n" * 3000 + "".join(f"\n## {name}\n\n{body}\n" for name, body in sections.items())
+    supervisor, prompt = _successor_prompt(tmp_path, ops, text)
+
+    assert len(prompt.encode()) < supervisor_handoff.HANDOFF_EXCERPT_BYTES + 2000
+    assert str(tmp_path / "note.md") in prompt and "開き直さない" not in prompt
+    lines = text.splitlines()
+    for name in sections:
+        found = re.search(rf"^- (\d+)行目: ## {name}$", prompt, re.MULTILINE)
+        assert found is not None and lines[int(found[1]) - 1] == f"## {name}"
+    assert "lane-01は統合しない" in (tmp_path / "supervisor" / "contract.md").read_text(encoding="utf-8")
+    successor = supervisor.state.orchestrator
+    assert successor is not None
+    ops.end("worker-c")
+    ops.status[successor] = "completed"
+    supervisor.step(NOW + 80, "gen-1")
+    assert "前任の最後のturnへ届けた伝言: [end-1]" in ops.sent[-1][1]
+
+
+@pytest.mark.parametrize("size", [supervisor_handoff.HANDOFF_EXCERPT_BYTES + 1, supervisor_handoff.HANDOFF_FULL_BYTES])
+def test_an_ordinary_handoff_is_delivered_in_full(tmp_path: pathlib.Path, ops: FakeOps, size: int) -> None:
+    text = "a" * size
+    _, prompt = _successor_prompt(tmp_path, ops, text)
+    assert text in prompt and "開き直さない" in prompt
+
+
+def test_a_long_handoff_without_headings_points_to_the_rest(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    _, prompt = _successor_prompt(tmp_path, ops, "a" * (supervisor_handoff.HANDOFF_FULL_BYTES + 1))
+    assert "見出しはない。1行目から読む" in prompt and "a" * 100 not in prompt

@@ -15,7 +15,6 @@ from agent_toolkit._agents_server import (
     codex_resume_state,
     delivery_records,
     launch_requests,
-    manager_resume,
     manager_start,
     manager_types,
     responses,
@@ -55,10 +54,6 @@ _REPLY_AT_TIMEOUT: contextvars.ContextVar[manager_types.Delivered | None] = cont
 
 
 REPLY_DELIVERIES = frozenset({"reply_started", "reply_failed", "reply_ambiguous"})
-
-
-class _InterruptBeforeDelivery(ActionableError):
-    delivery_class = delivery_class.RESENDABLE
 
 
 class ManagerSend(manager_start.ManagerStart):
@@ -281,13 +276,13 @@ class ManagerSend(manager_start.ManagerStart):
                 else:
                     self._deliveries().settle_interrupted(session_id, delivery_id, attempt, issued=issued[0])
             raise
-        except manager_resume.ResumeClaimBusy, _InterruptBeforeDelivery:
+        except Exception as error:
             if delivery_id is not None and attempt is not None:
-                self._deliveries().not_delivered(session_id, delivery_id, attempt)
-            raise
-        except Exception:
-            if delivery_id is not None and attempt is not None and not issued[0]:
-                self._deliveries().settle_interrupted(session_id, delivery_id, attempt, issued=False)
+                if delivery_class.classify(error) == delivery_class.RESENDABLE:
+                    # 拒否した側が未配送と確定した。渡す処理に入った後でも、受理されていない。  pyfltr: allow-comment
+                    self._deliveries().not_delivered(session_id, delivery_id, attempt)
+                elif not issued[0]:
+                    self._deliveries().settle_interrupted(session_id, delivery_id, attempt, issued=False)
             raise
         finally:
             delivery_records.ISSUED.reset(issued_token)
@@ -506,10 +501,7 @@ class ManagerSend(manager_start.ManagerStart):
                 session = await self._get_session(session_id)
             async with session.turn_control_lock:
                 if session.interrupt_requested and not session.terminal:
-                    raise _InterruptBeforeDelivery(
-                        f"session is being interrupted: {session_id}",
-                        next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
-                    )
+                    raise result_projection.resend_after_wait(f"session is being interrupted: {session_id}")
             if self._status_writer is not None and session.result_available and not session.result_delivered:
                 # 配送の打ち切りで追送の応答がなくても、直前の結果はCLIに残す。  pyfltr: allow-comment
                 await self._status_writer.retain_result_async(session)

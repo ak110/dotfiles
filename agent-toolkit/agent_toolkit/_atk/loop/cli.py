@@ -183,7 +183,8 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(line)
     state = state_file.read(directory) or {}
     if state.get("orchestrator") or state.get("pending_handoff"):
-        print(orchestrator_line(state, _session_status(state["orchestrator"]) if state.get("orchestrator") else None))
+        status, usage_wait = _session_status(state["orchestrator"]) if state.get("orchestrator") else (None, None)
+        print(orchestrator_line(state, status, usage_wait))
     if isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
     if state.get("supervisor_id"):
@@ -246,21 +247,25 @@ def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
     return f"監査役: {running}（{'、'.join(parts)}）"
 
 
-def _session_status(session_id: str) -> str | None:
-    """`atk agents show`の会話の状態を返す。agents_serverが知らない会話はNone。  pyfltr: allow-comment"""
+def _session_status(session_id: str) -> tuple[str | None, str | None]:
+    """`atk agents show`の会話の状態と、利用上限の解除待ちの説明を返す。agents_serverが知らない会話の状態はNone。
+
+    pyfltr: allow-comment
+    """
     try:
         result = children.atk(["agents", "show", session_id], session_id=None, timeout=60)
     except OSError, subprocess.SubprocessError:
-        return orchestrator_status.UNREACHABLE
+        return orchestrator_status.UNREACHABLE, None
     if result.returncode != 0:
-        return None if sessions.UNKNOWN in result.stdout + result.stderr else orchestrator_status.UNREACHABLE
+        return None if sessions.UNKNOWN in result.stdout + result.stderr else orchestrator_status.UNREACHABLE, None
     try:
-        return str(children.json_output(result).get("status") or "")
+        value = children.json_output(result)
     except ValueError:
-        return orchestrator_status.UNREACHABLE
+        return orchestrator_status.UNREACHABLE, None
+    return str(value.get("status") or ""), orchestrator_status.usage_wait(value)
 
 
-def orchestrator_line(state: dict[str, Any], status: str | None) -> str:
+def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str | None = None) -> str:
     """オーケストレーターが動いているか、動いていなければ待っている理由と次に起動を試す時刻を1行で示す。  pyfltr: allow-comment
 
     交代の途中や起動の待ちでは、記録上のオーケストレーターの会話が終わっていても後任はまだいない。
@@ -269,6 +274,8 @@ def orchestrator_line(state: dict[str, Any], status: str | None) -> str:
     name = f"{orchestrator}（第{state.get('generation', '?')}世代）" if orchestrator else "なし"
     waits = orchestrator_status.launch_waits(state)
     phase = orchestrator_status.classify(waits, status)
+    if phase == "動作中" and usage_wait is not None:
+        return f"オーケストレーター: {name}、{usage_wait}"
     if phase == "動作中":
         return f"オーケストレーター: {name}、動作中（turnを実行中）"
     if phase == "起動待ち":

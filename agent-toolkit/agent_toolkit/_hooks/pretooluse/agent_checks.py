@@ -2,15 +2,26 @@ r"""PreToolUse統合フックで、委譲先の起動・操作を判定する。
 
 from __future__ import annotations
 
+import json
+import os
+import pathlib
+from collections.abc import Sequence
+
 from agent_toolkit._agents_server import (
     tool_names as _agents_server_tool_names,
 )
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._agents_server import managed_interrupt
+lazy from agent_toolkit._common import delegated_session, session_launchers
 lazy from agent_toolkit._common.session_state import read_state
+lazy from agent_toolkit._common.shell_segments import extract_execution_segments
+lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._common.task_stop_state import target_ids
+lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
+lazy from agent_toolkit._hooks.host import is_antigravity_payload
 lazy from agent_toolkit._hooks.notice_render import task_stop_targets
-lazy from agent_toolkit._hooks.notice_text import TASK_STOP_OWNER_MISMATCH, TASK_STOP_OWNER_UNCONFIRMED
+lazy from agent_toolkit._hooks.notice_text import SUBAGENT_KILL_MAIN_ONLY, TASK_STOP_OWNER_MISMATCH, TASK_STOP_OWNER_UNCONFIRMED
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
 
@@ -42,6 +53,49 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
     if not targets or targets.issubset(recorded_ids) or (targets & recorded_ids):
         return None
     return _block_notice(TASK_STOP_OWNER_UNCONFIRMED, details=task_stop_targets(targets=sorted(targets)), check=Check.OWNER)
+
+
+def _check_subagent_kill(payload: dict, command: str) -> str | None:
+    """対話の会話のサブエージェントが、介入の権限で担当やオーケストレーターを止めるのを防ぐ。  pyfltr: allow-comment
+
+    対話の会話の`atk agents kill`は、process-loopの配下の会話を中断できる（`_agents_server/managed_interrupt.py`）。
+    サブエージェントのシェルはメインと同じ環境変数を持ち、`atk`からは区別できない。
+    自分が起動した会話など、process-loopの配下でない会話への操作は止めない。
+    """
+    if "kill" not in command or delegated_session.is_delegated(os.environ) or not _is_subagent(payload):
+        return None
+    for segment in extract_execution_segments(command):
+        if not segment.resolved or not is_atk_command(segment.tokens) or tuple(segment.tokens[1:3]) != ("agents", "kill"):
+            continue
+        if "--schema" in segment.tokens or {"-h", "--help"} & set(segment.tokens):
+            continue
+        arguments = _kill_arguments(segment.tokens[3:])
+        if arguments is None or managed_interrupt.covers(arguments):
+            return _block_notice(SUBAGENT_KILL_MAIN_ONLY, check=Check.AUTHORITY)
+    return None
+
+
+def _is_subagent(payload: dict) -> bool:
+    if is_antigravity_payload(payload):
+        # pyfltr: allow-comment Antigravityのhookの入力は、サブエージェントでも自身の会話IDだけを示す。
+        return not managed_interrupt.interactive_antigravity(str(payload.get("session_id") or ""))
+    return not _agent_id.is_main_agent_context(payload, {})
+
+
+def _kill_arguments(tokens: Sequence[str]) -> dict | None:
+    """`atk agents kill`へ渡る引数を返す。実行前に対象を確かめられなければ`None`を返す。  pyfltr: allow-comment"""
+    options = {name: value for token in tokens for name, _, value in [token.partition("=")] if value}
+    options |= dict(zip(tokens, tokens[1:], strict=False))
+    text = options.get("--arguments")
+    try:
+        if text is None:
+            text = pathlib.Path(options["--arguments-file"]).read_text(encoding="utf-8")
+        arguments = json.loads(text)
+    except KeyError, OSError, ValueError:
+        return None
+    if not isinstance(arguments, dict) or not session_launchers.valid_launcher(arguments.get("session_id")):
+        return None
+    return arguments
 
 
 def _check_agents_server_continuation_target(session_id: str, tool_input: dict, *, actor: str | None = None) -> Decision:
