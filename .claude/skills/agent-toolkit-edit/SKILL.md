@@ -42,15 +42,15 @@ description: >
 
 ## 内部仕様の索引
 
-`agents_server`の共有状態、hookが共有するセッション状態、委譲先の調査の手順、環境変数の一覧は、実装者向けの資料として`docs/development/`にある。
-実装と設計資料の乖離を防ぐため、状態の保存先・更新主体・構成・ログ所在・診断項目・環境変数を変える変更では、同じ変更でその資料も直す。
+`agents_server`の共有状態、hookが共有するセッション状態、環境変数はコードから読む。
+委譲先の調査の手順だけは`docs/development/`にある。
 
-| 作業・条件 | 読む資料 |
+| 作業・条件 | 読む所 |
 | --- | --- |
-| `agents_server`の実装と、共有状態の読み書き、保存先、更新主体、利用関係を変更・調査する | `docs/development/internals.md`「共有状態」 |
-| セッション状態ファイルと内部フラグを設計・変更・調査する | `docs/development/internals.md`「セッション状態」 |
-| `agents_server`が起動した委譲先が動かない事象（起動失敗、初期化未到達、無応答、結果の欠落）を調べる | `docs/development/internals.md`「委譲先の調査」 |
-| 環境変数を新設・変更する、既存の環境変数の名前、用途、参照主体を確かめる | `docs/development/internals.md`「環境変数」 |
+| `agents_server`の実装と、共有状態の読み書き、保存先、更新主体、利用関係を変更・調査する | `agent-toolkit/agent_toolkit/agents_server_mcp.py`と`agent-toolkit/agent_toolkit/_agents_server/`。statuslineは`rust/claude-statusline/src/agents_server.rs`と`rust/claude-statusline/src/agents_server/` |
+| セッション状態ファイルと内部フラグを設計・変更・調査する | `agent-toolkit/agent_toolkit/_common/session_state.py`と、フラグを読み書きする`agent-toolkit/agent_toolkit/_hooks/`の各モジュール |
+| `agents_server`が起動した委譲先が動かない事象（起動失敗、初期化未到達、無応答、結果の欠落）を調べる | `docs/development/internals-agents-server-investigation.md`の手順 |
+| 環境変数を新設・変更する、既存の環境変数の名前、用途、参照主体を確かめる | `agent-toolkit/agent_toolkit/`を変数名で検索する。private-notesの解決は`_common/private_notes.py`、委譲先の印と委譲元の識別子は`_common/delegated_session.py` |
 
 ## ファイル構成と参照方向
 
@@ -82,7 +82,6 @@ agent-basicsは分野やプロジェクトの種類も限らずに配る汎用�
   示し方は`.claude/skills/agent-toolkit-edit/references/documents.md`「エージェント向け文書の技術的条文」に従う。
 - 配布物のスキルの本文では、hookの挙動をエンドユーザーが観測できる結果として示す。
   内部実装変更のたびに配布物改訂が要る事態を防ぐため、ハッシュ値比較や状態フラグ更新などの内部実装は書かない（努力目標）。
-  状態フラグとhookの間の連携の内部仕様は、本書「内部仕様の索引」の資料に置く。
 
 ## 読込表
 
