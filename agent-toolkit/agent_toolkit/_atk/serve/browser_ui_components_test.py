@@ -93,6 +93,7 @@ async def test_dialog_is_centered_and_notice_wraps_without_scroll(
           return {
             left: box.left, right: innerWidth - box.right, top: box.top, bottom: innerHeight - box.bottom,
             widest: Math.max(...lines.map(line => line.width)), content,
+            lineCount: new Set(lines.map(line => Math.round(line.top))).size,
             noticeScrolls: notice.scrollHeight > notice.clientHeight + 1,
             bodyScrolls: body.scrollHeight > body.clientHeight + 1,
           };
@@ -100,7 +101,12 @@ async def test_dialog_is_centered_and_notice_wraps_without_scroll(
     )
     assert abs(metrics["left"] - metrics["right"]) <= 1 and abs(metrics["top"] - metrics["bottom"]) <= 1, metrics
     assert not metrics["noticeScrolls"] and not metrics["bodyScrolls"], metrics
-    assert metrics["widest"] >= metrics["content"] * 0.9, metrics
+    # 1行に収まる幅では短い行が正しい。折り返す時だけ、行が本文の幅いっぱいまで使われることを確かめる。  pyfltr: allow-comment
+    assert metrics["widest"] <= metrics["content"] + 1, metrics
+    if width == 320:
+        assert metrics["lineCount"] > 1, metrics
+    if metrics["lineCount"] > 1:
+        assert metrics["widest"] >= metrics["content"] * 0.9, metrics
     await page.keyboard.press("Escape")
     await playwright.async_api.expect(page.locator("#dialog")).to_be_hidden()
     await playwright.async_api.expect(opener).to_be_focused()
