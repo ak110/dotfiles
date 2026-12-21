@@ -99,7 +99,9 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
         await playwright.async_api.expect(panel).not_to_contain_text(session_id)
         recovered.set()
-        await playwright.async_api.expect(panel.locator('[data-agent-id="remote-recovered"]')).to_be_visible()
+        # pyfltr: allow-comment 回復は、サーバーの遠隔の読み直し（1・2・4・8秒…）と画面の自動の再取得（1.5・3・6秒…）を待つ。
+        # pyfltr: allow-comment 前の確認が負荷で遅れると両方の間隔が延びるため、2つの間隔の和を待てる長さにする。
+        await playwright.async_api.expect(panel.locator('[data-agent-id="remote-recovered"]')).to_be_visible(timeout=45_000)
         await playwright.async_api.expect(remote.locator(".agent-host-failure")).to_be_hidden()
         record = panel.get_by_role("link", name="claude", exact=True)
         # pyfltr: allow-comment 根の行は委譲先のラベルを持たないため、会話の最初の発話でどの会話かを示す。
