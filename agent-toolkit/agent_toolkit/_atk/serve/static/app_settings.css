@@ -1,31 +1,156 @@
-/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
-@layer legacy {
-#settings-app .settings-index {
+/* 設定の画面。項目の行・ホストごとの値・保存の操作は、画面に固有の部品として層componentsに置く。 pyfltr: allow-comment
+   画面の側（screens）に置く指定はない。共通の操作群（form-actions）の右寄せと間隔は従来のまま使う。 */
+@layer components {
+.settings-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.settings-guide {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--control-height);
+  min-block-size: var(--control-height);
+  border-radius: 50%;
+}
+
+.settings-page-toolbar { margin-block-end: var(--space-3); }
+.settings-search {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+.settings-search input { inline-size: min(100%, 20rem); }
+@media (width <= 48rem) {
+  .settings-page-toolbar { column-gap: var(--space-3); }
+  .settings-search { flex-basis: 100%; }
+  .settings-search input { inline-size: 100%; }
+  .settings-content > section { padding: var(--space-3); }
+}
+.settings-status {
+  box-sizing: border-box;
+  flex: none;
+  margin: 0;
+  border-inline: 0;
+  border-radius: 0;
+  background: var(--color-primary-quiet);
+}
+.settings-status:empty,
+.settings-content [role="alert"]:empty {
+  display: none;
+}
+.settings-layout {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-group-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: var(--space-1);
+}
+.settings-nav > :is(label, select) { display: none; }
+@media (width <= 48rem) {
+  .settings-nav > :is(label, select) { display: block; }
+  .settings-group-picker { inline-size: 100%; }
+  .settings-group-links { display: none; }
+}
+.settings-nav[hidden] + .settings-work {
+  grid-column: 1 / -1;
+}
+.settings-work,
+.settings-content {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.settings-content > section {
+  padding: var(--page-gutter);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background: var(--color-surface);
+}
+.settings-content > section > h3 { margin-block-end: var(--space-1); }
+.settings-content > section > a {
+  font-size: var(--font-size-secondary);
+}
+.permission-caption, .permission-actions { margin-block: var(--space-2); }
+.permission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.settings-field:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-1);
+  margin-block: var(--space-2);
+}
+@media (width > 48rem) {
+  .settings-content .settings-field:not([hidden]) {
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: var(--space-3);
+  }
+  .settings-content .settings-field > :not(label) { grid-column: 2; justify-self: end; }
+}
+.settings-screen :is(input, select, textarea) {
+  font: inherit;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+}
+.settings-screen :is(input, select, textarea) {
+  scroll-margin-block: var(--space-1);
+}
+.settings-field :is(input:not([type="datetime-local"]), textarea) {
+  inline-size: min(100%, 38rem);
+}
+.settings-field input[inputmode="numeric"] {
+  inline-size: min(100%, 12ch);
+}
+@media (width >= 62rem) {
+  .settings-layout {
+    grid-template-columns: minmax(11rem, 0.23fr) minmax(0, 1fr);
+  }
+  .settings-nav {
+    position: sticky;
+    inset-block-start: 0;
+    align-self: start;
+  }
+  .settings-group-links { flex-direction: column; }
+}
+
+.settings-screen .settings-index {
   display: grid;
   align-content: start;
   gap: var(--space-3);
   min-inline-size: 0;
 }
-#settings-app .settings-search {
+.settings-screen .settings-search {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
-#settings-app .settings-search input {
+.settings-screen .settings-search input {
   inline-size: 100%;
   min-inline-size: 0;
 }
-#settings-app .settings-search .button-text { justify-self: start; }
-#settings-app :is(.settings-work, #settings-group-links) {
+.settings-screen .settings-search .button-text { justify-self: start; }
+.settings-screen :is(.settings-work, .settings-group-links) {
   overflow-wrap: anywhere;
 }
-#settings-app #settings-group-links button { text-align: start; }
+.settings-screen .settings-group-links button { text-align: start; }
 
-#settings-content > section > h3 { margin-block-end: var(--space-2); }
-#settings-content details.settings-row {
+.settings-content > section > h3 { margin-block-end: var(--space-2); }
+.settings-content details.settings-row {
   border-block-start: 1px solid var(--color-border);
 }
-#settings-content details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
-#settings-content details.settings-row > summary {
+.settings-content details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
+.settings-content details.settings-row > summary {
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
@@ -34,24 +159,24 @@
   cursor: pointer;
   white-space: nowrap;
 }
-#settings-content details.settings-row > summary::before {
+.settings-content details.settings-row > summary::before {
   flex: none;
   content: "";
   border-block: var(--event-disclosure-half-height) solid transparent;
   border-left: var(--event-disclosure-width) solid var(--color-secondary-text);
 }
-#settings-content details.settings-row[open] > summary::before { transform: rotate(90deg); }
-#settings-content details.settings-row > summary::-webkit-details-marker { display: none; }
-#settings-content details.settings-row > summary:hover,
-#settings-content details.settings-row[open] > summary { background: var(--color-normal-hover); }
-#settings-content .settings-row-label {
+.settings-content details.settings-row[open] > summary::before { transform: rotate(90deg); }
+.settings-content details.settings-row > summary::-webkit-details-marker { display: none; }
+.settings-content details.settings-row > summary:hover,
+.settings-content details.settings-row[open] > summary { background: var(--color-normal-hover); }
+.settings-content .settings-row-label {
   flex: 0 1 auto;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: var(--weight-label);
 }
-#settings-content .settings-current-values {
+.settings-content .settings-current-values {
   flex: 1 1 0;
   min-inline-size: 0;
   white-space: pre-line;
@@ -59,56 +184,56 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-#settings-content details[open]:not([data-temporary-host]) > summary > .settings-current-values { display: none; }
-#settings-content details.settings-row[open] > summary > .settings-row-label {
+.settings-content details[open]:not([data-temporary-host]) > summary > .settings-current-values { display: none; }
+.settings-content details.settings-row[open] > summary > .settings-row-label {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 @media (width > 48rem) {
-  #settings-content details[data-repository] > summary > .settings-current-values {
+  .settings-content details[data-repository] > summary > .settings-current-values {
     flex: none;
     margin-inline-start: auto;
   }
 }
-#settings-content .settings-account-badge {
+.settings-content .settings-account-badge {
   flex: none;
   white-space: nowrap;
 }
-#settings-content .settings-repository-url {
+.settings-content .settings-repository-url {
   overflow-wrap: anywhere;
 }
-#settings-content details[open] > summary > .settings-account-badge { display: none; }
-#settings-content .settings-draft-state[hidden] { display: block; visibility: hidden; }
-#settings-content .settings-draft-state {
+.settings-content details[open] > summary > .settings-account-badge { display: none; }
+.settings-content .settings-draft-state[hidden] { display: block; visibility: hidden; }
+.settings-content .settings-draft-state {
   flex: none;
   inline-size: .5rem;
   block-size: .5rem;
   border-radius: 50%;
   background: var(--color-warning);
 }
-#settings-content .settings-row-body {
+.settings-content .settings-row-body {
   display: grid;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-3) var(--space-5);
 }
-#settings-content .settings-row-body p { margin: 0; }
-#settings-content .settings-setting-details:empty { display: none; }
-#settings-content .settings-setting-details { display: grid; gap: var(--space-1); }
-#settings-content .settings-protected-names { margin: 0; }
+.settings-content .settings-row-body p { margin: 0; }
+.settings-content .settings-setting-details:empty { display: none; }
+.settings-content .settings-setting-details { display: grid; gap: var(--space-1); }
+.settings-content .settings-protected-names { margin: 0; }
 
-#settings-content .settings-host-rows {
+.settings-content .settings-host-rows {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-2) var(--space-3);
   align-items: baseline;
 }
-#settings-content .settings-host-row { display: contents; }
-#settings-content .settings-host-row > label {
+.settings-content .settings-host-row { display: contents; }
+.settings-content .settings-host-row > label {
   grid-column: 1;
   font-weight: var(--weight-label);
 }
-#settings-content .settings-host-row > :not(label) { grid-column: 2; }
-#settings-content .settings-host-value {
+.settings-content .settings-host-row > :not(label) { grid-column: 2; }
+.settings-content .settings-host-value {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-start;
@@ -116,65 +241,66 @@
   gap: var(--space-2);
   min-inline-size: 0;
 }
-#settings-content .settings-host-value input:is([inputmode="numeric"], [inputmode="decimal"]) {
+.settings-content .settings-host-value input:is([inputmode="numeric"], [inputmode="decimal"]) {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-#settings-content .account-settings { margin-block-start: var(--space-4); }
-#settings-content .account-settings > h4 { margin-block: 0 var(--space-2); }
-#settings-content .account-settings:has([data-search-excluded]) { display: none; }
-#settings-content .settings-host-error { color: var(--color-warning); }
+.settings-content .account-settings { margin-block-start: var(--space-4); }
+.settings-content .account-settings > h4 { margin-block: 0 var(--space-2); }
+.settings-content .account-settings:has([data-search-excluded]) { display: none; }
+.settings-content .settings-host-error { color: var(--color-warning); }
 /* pyfltr: allow-comment 工程別モデルの値は取得するまで長さが分からないため、短い値でも複数行の入力欄と同じ場所を取る。 */
-#settings-group-models .settings-host-value {
+.settings-group[data-settings-group="models"] .settings-host-value {
   min-block-size: calc(3lh + 2 * var(--space-2) + 2px);
 }
 /* pyfltr: allow-comment 取得中の表示は入力欄と同じ高さと文字の大きさで中央に置き、取得の前後で行の高さとラベルの位置を変えない。 */
-#settings-content :is(.settings-host-value, .settings-field) > .inline-loading {
+.settings-content :is(.settings-host-value, .settings-field) > .inline-loading {
   display: inline-block;
   font-size: inherit;
   line-height: var(--control-height);
 }
-#settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
-#settings-content .settings-row-note[hidden] { display: none; }
+.settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
+.settings-content .settings-row-note[hidden] { display: none; }
 /* pyfltr: allow-comment 期限の予告を消した後も、直前の文が折り返した分だけ場所を残す。 */
-#settings-content .settings-temporary-form .settings-row-note[data-notice]:empty {
+.settings-content .settings-temporary-form .settings-row-note[data-notice]:empty {
   display: block;
   visibility: hidden;
 }
-#settings-content .settings-temporary-form .settings-row-note:empty::before { content: attr(data-notice); }
-#settings-content .settings-row-result[role="alert"] { color: var(--color-warning); }
-#settings-content .settings-row-result { scroll-margin-block: var(--space-1); }
-#settings-content .settings-item-form > .form-actions {
+.settings-content .settings-temporary-form .settings-row-note:empty::before { content: attr(data-notice); }
+.settings-content .settings-row-result[role="alert"] { color: var(--color-warning); }
+.settings-content .settings-row-result { scroll-margin-block: var(--space-1); }
+.settings-content .settings-item-form > .form-actions {
   align-items: baseline;
   margin-block-start: var(--space-2);
 }
-#settings-content .settings-form-start { margin-inline-end: auto; }
+.settings-content .settings-form-start { margin-inline-end: auto; }
 
 @media (width <= 48rem) {
-  #settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
-  #settings-content .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
+  .settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
+  .settings-content .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
 }
 
 @media (width >= 62rem) {
-  #settings-app .settings-index {
+  .settings-screen .settings-index {
     position: sticky;
     inset-block-start: 0;
     align-self: start;
   }
-  #settings-app #settings-nav { position: static; }
+  .settings-screen .settings-nav { position: static; }
 }
-#settings-content .settings-host-failures { margin-block: var(--space-2); }
+/* 区画の中の通知（取得失敗・提供元の警告）は、見出しと設定の行から同じ間隔で離す。 pyfltr: allow-comment */
+.settings-group > .ui-notice { margin-block: var(--space-2); }
 @media (width <= 48rem) {
-  #settings-content details.settings-row > summary {
+  .settings-content details.settings-row > summary {
     flex-wrap: wrap;
     row-gap: var(--space-1);
     white-space: normal;
   }
-  #settings-content .settings-row-label {
+  .settings-content .settings-row-label {
     flex: 1 1 0;
     overflow-wrap: anywhere;
   }
-  #settings-content .settings-current-values {
+  .settings-content .settings-current-values {
     box-sizing: border-box;
     flex: 1 0 100%;
     order: 3;
@@ -182,62 +308,75 @@
     overflow-wrap: anywhere;
     text-align: start;
   }
-  #settings-content .settings-account-badge {
+  .settings-content .settings-account-badge {
     box-sizing: border-box;
     flex: 1 0 100%;
     order: 4;
     padding-inline-start: var(--space-5);
     white-space: normal;
   }
-  #settings-content .settings-row-body { padding-inline-start: var(--space-2); }
+  .settings-content .settings-row-body { padding-inline-start: var(--space-2); }
 }
 
 /* pyfltr: allow-comment 設定画面の入力欄は、全ての節でラベルの列の幅と入力欄の幅を1つの規則にそろえる。 */
-#settings-content {
+.settings-content {
   --settings-label-width: 12rem;
   --settings-control-width: 38rem;
   --settings-row-width: min(100%, calc(var(--settings-label-width) + var(--space-3) + var(--settings-control-width)));
 }
-#settings-content .settings-section-heading {
+.settings-content .settings-section-heading {
   justify-content: space-between;
   align-items: center;
   margin-block-end: var(--space-2);
 }
-#settings-content .settings-section-heading > h3 { margin: 0; }
-#settings-content .settings-host-rows { grid-template-columns: var(--settings-label-width) minmax(0, 1fr); }
+.settings-content .settings-section-heading > h3 { margin: 0; }
+.settings-content .settings-host-rows { grid-template-columns: var(--settings-label-width) minmax(0, 1fr); }
 /* pyfltr: allow-comment ホスト名などの識別子は途中で折り返さない。ラベルの列に収まらない長さは省略し、全文はtitleで示す。 */
-#settings-content .settings-host-row > label {
+.settings-content .settings-host-row > label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#settings-content .settings-field:not([hidden]) { margin-block: 0; }
-#settings-content .settings-field > :not(label) { justify-self: start; }
-#settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea) {
+/* pyfltr: allow-comment 複数の端末をまとめた見出しは端末名の間で折り返し、1つの端末名は省略する。 */
+.settings-content .settings-host-row > label:has(> .settings-host-name) {
+  overflow: visible;
+  white-space: normal;
+}
+.settings-host-name {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
+.settings-content .settings-field:not([hidden]) { margin-block: 0; }
+.settings-content .settings-field > :not(label) { justify-self: start; }
+.settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea) {
   inline-size: min(100%, var(--settings-control-width));
 }
 @media (width > 48rem) {
-  #settings-content .settings-field:not([hidden]) {
+  .settings-content .settings-field:not([hidden]) {
     grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
   }
 }
-#settings-content :is(.settings-repository-fields, .settings-repository-host-fields, .settings-add-repository, .settings-temporary-form) {
+.settings-content :is(.settings-repository-fields, .settings-repository-host-fields, .settings-add-repository, .settings-temporary-form) {
   display: grid;
   gap: var(--space-2);
 }
-#settings-content :is(.settings-repository-shared, .settings-repository-host) {
+.settings-content :is(.settings-repository-shared, .settings-repository-host) {
   min-inline-size: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
-#settings-content :is(.settings-repository-shared, .settings-repository-hosts, .settings-repository-host) > legend {
+.settings-content :is(.settings-repository-shared, .settings-repository-hosts, .settings-repository-host) > legend {
   margin-block-end: var(--space-2);
   padding: 0;
   font-weight: var(--weight-label);
 }
-#settings-content [data-repository] .settings-host-rows { display: block; }
-#settings-content .settings-repository-hosts {
+.settings-content [data-repository] .settings-host-rows { display: block; }
+.settings-content .settings-repository-hosts {
   display: grid;
   gap: var(--space-3);
   min-inline-size: 0;
@@ -245,41 +384,41 @@
   padding: 0;
   border: 0;
 }
-#settings-content .settings-repository-host > legend { font-weight: normal; color: var(--color-secondary-text); }
-#settings-content :is(.setting-description, .settings-setting-details, .settings-row-note) {
+.settings-content .settings-repository-host > legend { font-weight: normal; color: var(--color-secondary-text); }
+.settings-content :is(.setting-description, .settings-setting-details, .settings-row-note) {
   inline-size: var(--settings-row-width);
 }
-#settings-content .settings-host-row > .settings-row-note { grid-column: 1 / -1; }
+.settings-content .settings-host-row > .settings-row-note { grid-column: 1 / -1; }
 @media (width > 48rem) {
-  #settings-content .settings-repository-host > legend {
+  .settings-content .settings-repository-host > legend {
     float: inline-start;
     inline-size: min(25%, var(--settings-label-width));
     line-height: var(--control-height);
     margin: 0 var(--space-3) 0 0;
   }
-  #settings-content .settings-repository-host-fields {
+  .settings-content .settings-repository-host-fields {
     grid-template-columns: minmax(0, 1fr) max-content;
     align-items: center;
   }
-  #settings-content .settings-repository-host-fields .settings-field:not([hidden]) {
+  .settings-content .settings-repository-host-fields .settings-field:not([hidden]) {
     grid-template-columns: auto minmax(0, 1fr);
   }
-  #settings-content .settings-repository-host-fields .settings-field:nth-child(2):not([hidden]) {
+  .settings-content .settings-repository-host-fields .settings-field:nth-child(2):not([hidden]) {
     grid-template-columns: auto 6rem;
   }
-  #settings-content .settings-repository-host-fields > :not(.settings-field) { grid-column: 1 / -1; }
+  .settings-content .settings-repository-host-fields > :not(.settings-field) { grid-column: 1 / -1; }
 }
 /* pyfltr: allow-comment 保存ボタンは入力欄の右端の下に置き、保存中と結果はその左に短く出して後続の行を押し出さない。 */
-#settings-content .form-actions.settings-form-actions {
+.settings-content .form-actions.settings-form-actions {
   box-sizing: border-box;
   inline-size: var(--settings-row-width);
   flex-wrap: nowrap;
   align-items: center;
   margin-block-start: var(--space-2);
 }
-#settings-content .settings-form-actions > button { flex: none; }
-#settings-content .settings-reserved { visibility: hidden; }
-#settings-content .settings-item-result {
+.settings-content .settings-form-actions > button { flex: none; }
+.settings-content .settings-reserved { visibility: hidden; }
+.settings-content .settings-item-result {
   flex: 0 1 auto;
   min-inline-size: 0;
   margin: 0;
@@ -287,24 +426,24 @@
   font-size: var(--font-size-secondary);
   text-align: end;
 }
-#settings-content .settings-item-result[role="alert"] { color: var(--color-warning); }
+.settings-content .settings-item-result[role="alert"] { color: var(--color-warning); }
 @media (width <= 48rem) {
-  #settings-content .settings-temporary-form .settings-form-actions:has(.settings-long-result:not(:empty)) {
+  .settings-content .settings-temporary-form .settings-form-actions:has(.settings-long-result:not(:empty)) {
     flex-wrap: wrap;
   }
-  #settings-content .settings-temporary-form .settings-long-result {
+  .settings-content .settings-temporary-form .settings-long-result {
     flex-basis: 100%;
     text-align: start;
   }
-  #settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
-  #settings-content .form-actions.settings-form-actions { inline-size: min(100%, var(--settings-control-width)); }
+  .settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
+  .settings-content .form-actions.settings-form-actions { inline-size: min(100%, var(--settings-control-width)); }
   /* pyfltr: allow-comment 狭い幅は保存とは別の操作を保存の下の行に分け、その出入りで保存ボタンを動かさない。 */
-  #settings-content .form-actions.settings-form-actions:has(> .settings-form-start) {
+  .settings-content .form-actions.settings-form-actions:has(> .settings-form-start) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  #settings-content .form-actions.settings-form-actions > .settings-form-start { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
-  #settings-content .form-actions.settings-form-actions > .settings-item-result { grid-area: 1 / 1; justify-self: end; }
-  #settings-content .form-actions.settings-form-actions > button:not(.settings-form-start) { grid-area: 1 / 2; }
+  .settings-content .form-actions.settings-form-actions > .settings-form-start { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+  .settings-content .form-actions.settings-form-actions > .settings-item-result { grid-area: 1 / 1; justify-self: end; }
+  .settings-content .form-actions.settings-form-actions > button:not(.settings-form-start) { grid-area: 1 / 2; }
 }
 }

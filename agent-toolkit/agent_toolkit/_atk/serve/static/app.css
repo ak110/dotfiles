@@ -370,7 +370,6 @@ button.is-pending:not(:has(> .app-icon))::before {
 }
 /* 失敗の説明が隠れても再取得ボタンの右端を保ち、「再取得中」の4文字が入る幅を確保する。 pyfltr: allow-comment */
 .update-status button { min-inline-size: calc(4em + 2 * var(--space-row) + 2px); }
-.settings-work > .section-heading { margin-block-end: var(--space-3); }
 .metric-columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr));

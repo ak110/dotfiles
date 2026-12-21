@@ -27,7 +27,6 @@ css	app.css	legacy	.page-toolbar	spacing:gap,spacing:margin-block-end
 css	app.css	legacy	.page-toolbar > .page-heading	spacing:margin-inline-end
 css	app.css	legacy	.reading-column	spacing:margin-inline,spacing:padding-inline
 css	app.css	legacy	.reading-column > :is(.empty-state, .loading-state)	spacing:padding-inline
-css	app.css	legacy	.settings-work > .section-heading	spacing:margin-block-end
 css	app.css	legacy	.skip-content	spacing:padding
 css	app.css	legacy	.status-chip	spacing:padding-inline
 css	app.css	legacy	.workspace	spacing:margin-inline,spacing:padding
@@ -75,105 +74,6 @@ css	app_monitoring.css	legacy	.usage-host-notices > p	spacing:margin-block
 css	app_monitoring.css	legacy	.usage-official-links	spacing:gap,spacing:margin-inline-end
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details	spacing:row-gap
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details > div + div > dt	spacing:margin-block-start
-css	app_sessions.css	legacy	#settings-app :is(input, select, textarea)	id-placement:max-inline-size
-css	app_sessions.css	legacy	#settings-content > section	id-placement:padding,spacing:padding
-css	app_sessions.css	legacy	#settings-content > section > h3	id-placement:margin-block-end,spacing:margin-block-end
-css	app_sessions.css	legacy	#settings-group-links	id-placement:align-content,id-placement:display,id-placement:flex-wrap,id-placement:gap,spacing:gap
-css	app_sessions.css	legacy	#settings-nav > :is(label, select)	id-placement:display
-css	app_sessions.css	legacy	#settings-nav[hidden] + .settings-work	id-placement:grid-column
-css	app_sessions.css	legacy	#settings-status	id-placement:flex,id-placement:margin,spacing:margin
-css	app_sessions.css	legacy	#settings-status:empty, #settings-content [role="alert"]:empty	id-placement:display
-css	app_sessions.css	legacy	.permission-actions	spacing:gap
-css	app_sessions.css	legacy	.permission-caption, .permission-actions	spacing:margin-block
-css	app_sessions.css	legacy	.settings-field:not([hidden])	spacing:gap,spacing:margin-block
-css	app_sessions.css	legacy	.settings-layout	spacing:gap
-css	app_sessions.css	legacy	.settings-page-toolbar	spacing:margin-block-end
-css	app_sessions.css	legacy	.settings-search	spacing:gap
-css	app_sessions.css	legacy	.settings-section-heading	spacing:gap
-css	app_sessions.css	legacy	.settings-work, #settings-content	id-placement:min-inline-size
-css	app_sessions.css	legacy	@media (width <= 48rem) #settings-content > section	id-placement:padding,spacing:padding
-css	app_sessions.css	legacy	@media (width <= 48rem) #settings-group-links	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 48rem) #settings-group-picker	id-placement:inline-size
-css	app_sessions.css	legacy	@media (width <= 48rem) #settings-nav > :is(label, select)	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 48rem) .settings-page-toolbar	spacing:column-gap
-css	app_sessions.css	legacy	@media (width > 48rem) #settings-content .settings-field > :not(label)	id-placement:grid-column,id-placement:justify-self
-css	app_sessions.css	legacy	@media (width > 48rem) #settings-content .settings-field:not([hidden])	id-placement:align-items,id-placement:column-gap,id-placement:grid-template-columns,spacing:column-gap
-css	app_sessions.css	legacy	@media (width >= 62rem) #settings-group-links	id-placement:flex-direction
-css	app_sessions.css	legacy	@media (width >= 62rem) #settings-nav	id-placement:align-self,id-placement:inset-block-start,id-placement:position
-css	app_settings.css	legacy	#settings-app .settings-index	id-placement:align-content,id-placement:display,id-placement:gap,id-placement:min-inline-size,spacing:gap
-css	app_settings.css	legacy	#settings-app .settings-search	id-placement:display,id-placement:grid-template-columns
-css	app_settings.css	legacy	#settings-app .settings-search .button-text	id-placement:justify-self
-css	app_settings.css	legacy	#settings-app .settings-search input	id-placement:inline-size,id-placement:min-inline-size
-css	app_settings.css	legacy	#settings-content .account-settings	id-placement:margin-block-start,spacing:margin-block-start
-css	app_settings.css	legacy	#settings-content .account-settings > h4	id-placement:margin-block,spacing:margin-block
-css	app_settings.css	legacy	#settings-content .account-settings:has([data-search-excluded])	id-placement:display
-css	app_settings.css	legacy	#settings-content .form-actions.settings-form-actions	id-placement:align-items,id-placement:flex-wrap,id-placement:inline-size,id-placement:margin-block-start,spacing:margin-block-start
-css	app_settings.css	legacy	#settings-content .settings-account-badge	id-placement:flex
-css	app_settings.css	legacy	#settings-content .settings-current-values	id-placement:flex,id-placement:min-inline-size
-css	app_settings.css	legacy	#settings-content .settings-draft-state	id-placement:block-size,id-placement:flex,id-placement:inline-size
-css	app_settings.css	legacy	#settings-content .settings-draft-state[hidden]	id-placement:display
-css	app_settings.css	legacy	#settings-content .settings-field > :not(label)	id-placement:justify-self
-css	app_settings.css	legacy	#settings-content .settings-field:not([hidden])	id-placement:margin-block,spacing:margin-block
-css	app_settings.css	legacy	#settings-content .settings-form-actions > button	id-placement:flex
-css	app_settings.css	legacy	#settings-content .settings-form-start	id-placement:margin-inline-end,spacing:margin-inline-end
-css	app_settings.css	legacy	#settings-content .settings-host-failures	id-placement:margin-block,spacing:margin-block
-css	app_settings.css	legacy	#settings-content .settings-host-row	id-placement:display
-css	app_settings.css	legacy	#settings-content .settings-host-row > .settings-row-note	id-placement:grid-column
-css	app_settings.css	legacy	#settings-content .settings-host-row > :not(label)	id-placement:grid-column
-css	app_settings.css	legacy	#settings-content .settings-host-row > label	id-placement:grid-column
-css	app_settings.css	legacy	#settings-content .settings-host-rows	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:grid-template-columns,spacing:gap
-css	app_settings.css	legacy	#settings-content .settings-host-value	id-placement:align-items,id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:justify-content,id-placement:min-inline-size,spacing:gap
-css	app_settings.css	legacy	#settings-content .settings-item-form > .form-actions	id-placement:align-items,id-placement:margin-block-start,spacing:margin-block-start
-css	app_settings.css	legacy	#settings-content .settings-item-result	id-placement:flex,id-placement:margin,id-placement:min-inline-size,spacing:margin
-css	app_settings.css	legacy	#settings-content .settings-protected-names	id-placement:margin,spacing:margin
-css	app_settings.css	legacy	#settings-content .settings-repository-hosts	id-placement:display,id-placement:gap,id-placement:margin,id-placement:min-inline-size,id-placement:padding,spacing:gap,spacing:margin,spacing:padding
-css	app_settings.css	legacy	#settings-content .settings-row-body	id-placement:display,id-placement:gap,id-placement:padding,spacing:gap,spacing:padding
-css	app_settings.css	legacy	#settings-content .settings-row-body p	id-placement:margin,spacing:margin
-css	app_settings.css	legacy	#settings-content .settings-row-label	id-placement:flex,id-placement:min-inline-size
-css	app_settings.css	legacy	#settings-content .settings-section-heading	id-placement:align-items,id-placement:justify-content,id-placement:margin-block-end,spacing:margin-block-end
-css	app_settings.css	legacy	#settings-content .settings-section-heading > h3	id-placement:margin,spacing:margin
-css	app_settings.css	legacy	#settings-content .settings-setting-details	id-placement:display,id-placement:gap,spacing:gap
-css	app_settings.css	legacy	#settings-content .settings-setting-details:empty	id-placement:display
-css	app_settings.css	legacy	#settings-content .settings-temporary-form .settings-row-note[data-notice]:empty	id-placement:display
-css	app_settings.css	legacy	#settings-content :is(.setting-description, .settings-setting-details, .settings-row-note)	id-placement:inline-size
-css	app_settings.css	legacy	#settings-content :is(.settings-host-value, .settings-field) > .inline-loading	id-placement:display
-css	app_settings.css	legacy	#settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea)	id-placement:inline-size
-css	app_settings.css	legacy	#settings-content :is(.settings-repository-fields, .settings-repository-host-fields, .settings-add-repository, .settings-temporary-form)	id-placement:display,id-placement:gap,spacing:gap
-css	app_settings.css	legacy	#settings-content :is(.settings-repository-shared, .settings-repository-host)	id-placement:margin,id-placement:min-inline-size,id-placement:padding,spacing:margin,spacing:padding
-css	app_settings.css	legacy	#settings-content :is(.settings-repository-shared, .settings-repository-hosts, .settings-repository-host) > legend	id-placement:margin-block-end,id-placement:padding,spacing:margin-block-end,spacing:padding
-css	app_settings.css	legacy	#settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty, #settings-content .settings-row-note[hidden]	id-placement:display
-css	app_settings.css	legacy	#settings-content > section > h3	id-placement:margin-block-end,spacing:margin-block-end
-css	app_settings.css	legacy	#settings-content [data-repository] .settings-host-rows	id-placement:display
-css	app_settings.css	legacy	#settings-content details.settings-row > summary	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:min-inline-size,id-placement:padding,spacing:gap,spacing:padding
-css	app_settings.css	legacy	#settings-content details.settings-row > summary::-webkit-details-marker	id-placement:display
-css	app_settings.css	legacy	#settings-content details.settings-row > summary::before	id-placement:flex
-css	app_settings.css	legacy	#settings-content details.settings-row:is([hidden], [data-search-excluded])	id-placement:display
-css	app_settings.css	legacy	#settings-content details[open] > summary > .settings-account-badge	id-placement:display
-css	app_settings.css	legacy	#settings-content details[open]:not([data-temporary-host]) > summary > .settings-current-values	id-placement:display
-css	app_settings.css	legacy	#settings-group-models .settings-host-value	id-placement:min-block-size
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .form-actions.settings-form-actions	id-placement:inline-size
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .form-actions.settings-form-actions > .settings-form-start	id-placement:grid-area,id-placement:justify-self
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .form-actions.settings-form-actions > .settings-item-result	id-placement:grid-area,id-placement:justify-self
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .form-actions.settings-form-actions > button:not(.settings-form-start)	id-placement:grid-area
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .form-actions.settings-form-actions:has(> .settings-form-start)	id-placement:display,id-placement:grid-template-columns
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .settings-account-badge	id-placement:flex,id-placement:order,id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .settings-current-values	id-placement:flex,id-placement:order,id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .settings-host-row > :is(label, :not(label))	id-placement:grid-column
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .settings-host-rows	id-placement:grid-template-columns
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .settings-row-body	id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .settings-row-label	id-placement:flex
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .settings-temporary-form .settings-form-actions:has(.settings-long-result:not(:empty))	id-placement:flex-wrap
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content .settings-temporary-form .settings-long-result	id-placement:flex-basis
-css	app_settings.css	legacy	@media (width <= 48rem) #settings-content details.settings-row > summary	id-placement:flex-wrap,id-placement:row-gap,spacing:row-gap
-css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-field:not([hidden])	id-placement:grid-template-columns
-css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-repository-host > legend	id-placement:float,id-placement:inline-size,id-placement:margin,spacing:margin
-css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-repository-host-fields	id-placement:align-items,id-placement:grid-template-columns
-css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-repository-host-fields .settings-field:not([hidden])	id-placement:grid-template-columns
-css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-repository-host-fields .settings-field:nth-child(2):not([hidden])	id-placement:grid-template-columns
-css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-repository-host-fields > :not(.settings-field)	id-placement:grid-column
-css	app_settings.css	legacy	@media (width > 48rem) #settings-content details[data-repository] > summary > .settings-current-values	id-placement:flex,id-placement:margin-inline-start,spacing:margin-inline-start
-css	app_settings.css	legacy	@media (width >= 62rem) #settings-app #settings-nav	id-placement:position
-css	app_settings.css	legacy	@media (width >= 62rem) #settings-app .settings-index	id-placement:align-self,id-placement:inset-block-start,id-placement:position
 style	usage.js	refreshButton.style.visibility = failed && !data.refreshing ? "hidden" : "";
 style	usage_display.js	bar.style.setProperty("--metric-marker-position", `${Math.round(1000 * elapsed) / 10}%`);
 style	usage_display.js	tick.style.insetInlineStart = `${100 * index / segments}%`;

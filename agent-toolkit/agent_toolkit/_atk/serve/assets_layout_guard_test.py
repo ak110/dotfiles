@@ -55,6 +55,11 @@ _MIGRATED = (
     ".agent-row",
     ".agent-list",
     ".agent-action",
+    "#settings",
+    "\tapp_settings.css\t",
+    "\tsettings_view.js\t",
+    ".settings-",
+    ".permission-",
 )
 
 

@@ -1,7 +1,8 @@
 import {BASE_PATH, setBusy, valueLabel} from "./common.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
-  arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place, rowDirty, rowSavable, setValue,
+  arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place, rowDirty, rowSavable, setHostCaption,
+  setValue,
 } from "./settings_parts.js";
 import {createRepositorySection} from "./settings_repositories.js";
 
@@ -223,8 +224,9 @@ export function createSettingsView({content, navigation, actions}) {
   function ensureSections() {
     if (sections.size) return;
     for (const [id, title, url] of GROUPS) {
-      const target = element("section");
+      const target = element("section", "", "settings-group");
       target.id = `settings-group-${id}`;
+      target.dataset.settingsGroup = id;
       const header = element("header", "", "settings-section-heading");
       const heading = element("h3", title, "section-heading");
       heading.id = `settings-group-${id}-heading`;
@@ -578,19 +580,20 @@ export function createSettingsView({content, navigation, actions}) {
     updateDetails(record, key, local);
     const wanted = hostsFor(key);
     const keep = new Set(wanted.map(([host]) => host));
+    // pyfltr: allow-comment 共有の判明などで行がまとまる時、消える行にあったフォーカスを、まとめた先の行の入力欄へ移す。
+    let lostFocus = false;
     for (const [host, row] of record.hostRows) {
       if (!keep.has(host)) {
+        lostFocus ||= row.element.contains(document.activeElement);
         row.element.remove();
         record.hostRows.delete(host);
       }
     }
     for (const [index, [host, label]] of wanted.entries()) {
       let row = record.hostRows.get(host);
-      if (row && row.element.querySelector("label").textContent !== label) {
-        row.element.remove();
-        record.hostRows.delete(host);
-        row = undefined;
-      }
+      // pyfltr: allow-comment 見出しだけが変わる行（端末名から「共通」へ）は作り直さず、入力欄とフォーカスを保つ。
+      const caption = row?.element.querySelector("label");
+      if (caption && caption.textContent !== label) caption.textContent = caption.title = label;
       if (!row) {
         row = newSettingRow(record, host, label);
         record.hostRows.set(host, row);
@@ -598,6 +601,7 @@ export function createSettingsView({content, navigation, actions}) {
       } else refreshRowValues(row, key);
       place(record.rows, row.element, index);
     }
+    if (lostFocus) record.hostRows.get(wanted[0]?.[0])?.inputs[0]?.focus({preventScroll: true});
     showSharedPeerNotes(record, key, local);
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
@@ -653,7 +657,8 @@ export function createSettingsView({content, navigation, actions}) {
       const values = [];
       for (const [host, item] of hosts) {
         if (shared.has(host) && host !== first) continue;
-        const label = shared.has(host) && shared.size > 1 ? [...shared].map(hostLabel).join("・") : hostLabel(host);
+        const names = shared.has(host) && shared.size > 1 ? [...shared].map(hostLabel) : [hostLabel(host)];
+        const label = names.join("・");
         values.push([label, item.value, item.value === data("").settings[key].default]);
         let row = record.hostRows.get(host);
         if (!row) {
@@ -666,8 +671,7 @@ export function createSettingsView({content, navigation, actions}) {
           row.payload = () => ({action: "account-setting", engine: "codex", account_key: id, key, value: input.value || null});
           record.hostRows.set(host, row);
         }
-        const caption = row.element.querySelector("label");
-        caption.textContent = caption.title = label;
+        setHostCaption(row.element.querySelector("label"), names);
         const saved = item.origin === "account" ? item.value : "";
         reconcileInputs(row, {raw: saved, fields: [saved], label: item.value});
         const prefix = host === first && peerNotes.length ? `${hostLabel(host)}の` : "";

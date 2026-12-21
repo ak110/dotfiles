@@ -599,7 +599,7 @@
     </div>
   </section>
 
-  <section id="screen-settings" class="screen" __SETTINGS_HIDDEN__>
+  <section id="screen-settings" class="screen settings-screen" __SETTINGS_HIDDEN__>
     <header class="app-header">
     <a id="settings-skip-content" class="skip-content" href="#settings-app">本文へ移動</a>
       <div class="header-title"><h1 class="visually-hidden">設定</h1></div>
@@ -613,9 +613,9 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <p id="settings-status" class="ui-notice" role="status"></p>
+    <p id="settings-status" class="settings-status ui-notice" role="status"></p>
     <main id="settings-app" tabindex="-1" aria-labelledby="settings-heading">
-      <div class="workspace">
+      <div class="ui-page">
         <h2 id="settings-heading" class="visually-hidden">設定</h2>
         <div class="settings-layout">
           <div class="settings-index">
@@ -624,16 +624,16 @@
               <input id="settings-search" name="setting" type="search" placeholder="検索">
               <button id="settings-search-clear" class="button-text" type="button" hidden>検索をクリア</button>
             </search>
-            <nav id="settings-nav" aria-label="設定の分類" hidden>
+            <nav id="settings-nav" class="settings-nav" aria-label="設定の分類" hidden>
               <label for="settings-group-picker">分類</label>
-              <select id="settings-group-picker"></select>
-              <div id="settings-group-links"></div>
+              <select id="settings-group-picker" class="settings-group-picker"></select>
+              <div id="settings-group-links" class="settings-group-links"></div>
             </nav>
           </div>
           <section class="settings-work" aria-labelledby="settings-items-heading">
             <h3 id="settings-items-heading" class="visually-hidden">設定項目</h3>
             <p id="settings-no-matches" class="empty-state" role="status" hidden>一致する設定はありません。</p>
-            <div id="settings-content"></div>
+            <div id="settings-content" class="settings-content"></div>
           </section>
         </div>
       </div>

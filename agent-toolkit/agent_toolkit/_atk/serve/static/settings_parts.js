@@ -67,6 +67,13 @@ export function createSettingsHostRow(host, caption) {
   return {wrapper, label, value};
 }
 
+// pyfltr: allow-comment 複数の端末をまとめた見出しは端末名の間で折り返し、全ての名前を読めるようにする。1つの端末名は途中で折らず、列に収まらなければ省略する。
+export function setHostCaption(label, names) {
+  label.title = names.join("・");
+  if (names.length < 2) label.textContent = label.title;
+  else label.replaceChildren(...names.flatMap((name, index) => [...(index ? ["・"] : []), element("span", name, "settings-host-name")]));
+}
+
 export function createRow(item, host, rowElement) {
   const row = {
     item, host, inputs: [], pending: null, saved: undefined,
