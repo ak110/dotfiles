@@ -328,7 +328,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents show": {
         "summary": "指定した委譲sessionの詳しい状態を表示する",
-        "description": "指定した委譲sessionの詳しい状態を表示する。\n\n目的: 1件の委譲sessionの起動条件と現在状態を診断できる形で表示する。\n利用場面: 起動本文、作業場所、モデルまたは停滞状況を調査するとき、または未確定の`send_message`の配送結果を`--delivery-id`で確かめるとき。\n対象と出力: 共有状態ファイルから指定sessionを読み、単一のJSON文書として標準出力へ書く。`--delivery-id`を指定した場合は配送結果（`mark`・`next_action`など）を`delivery`へ含める。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では空白を含めない1行で書き、それ以外の環境では字下げして書く。コンテキスト使用量を除き、いずれの環境でも値は同じである。活動は`seconds_since_activity`、API失敗は種別、HTTP状態、経過時間を返す。エージェント環境でない場合だけ、観測済みのコンテキスト使用量と上限を`context_tokens`と`context_window`で返し、不明な値の項目は省く。\n前提: 対象と同じルートセッションで実行し、完全なsession識別子を指定する。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "指定した委譲sessionの詳しい状態を表示する。\n\n目的: 1件の委譲sessionの起動条件と現在状態を診断できる形で表示する。\n利用場面: 起動本文、作業場所、モデルまたは停滞状況を調査するとき、または未確定の`send_message`の配送結果を`--delivery-id`で確かめるとき。\n対象と出力: 共有状態ファイルから指定sessionを読み、単一のJSON文書として標準出力へ書く。`--delivery-id`を指定した場合は配送結果（`mark`・`next_action`など）を`delivery`へ含める。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では空白を含めない1行で書き、それ以外の環境では字下げして書く。コンテキスト使用量を除き、いずれの環境でも値は同じである。活動は`seconds_since_activity`、API失敗は種別、HTTP状態、経過時間を返す。失敗で終わったsessionの理由は、結果の回収と解放の後も`error`で返す。エージェント環境でない場合だけ、観測済みのコンテキスト使用量と上限を`context_tokens`と`context_window`で返し、不明な値の項目は省く。\n前提: 対象と同じルートセッションで実行し、完全なsession識別子を指定する。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk agents show <session_id>\n  atk agents show <session_id> --delivery-id <delivery_id>\n\n実値の取得:\n\n  atk agents list",
     },
     "atk agents logs": {

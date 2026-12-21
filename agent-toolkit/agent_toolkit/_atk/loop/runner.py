@@ -326,6 +326,7 @@ class AgentsOperations:
             str(value["engine"]) if isinstance(value.get("engine"), str) else None,
             None if value.get("status") in ("running", "pending", "starting") else _connection(session_id),
             supervisor_records.authentication_failed(value),
+            supervisor_records.error_excerpt(value) if value.get("status") == "failed" else "",
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:

@@ -462,6 +462,17 @@ def terminal_error_field(status: str | None, error: Any) -> ErrorField:
     return {"error": refresh_error_diagnostics(redact_diagnostic_values(error))}
 
 
+def recorded_error_field(status: str | None, recorded: str | None) -> ErrorField:
+    """結果の回収と解放の後に残る登録簿の`terminal_error`から、`atk agents show`の`error`を作る。  pyfltr: allow-comment"""
+    if recorded is None:
+        return {}
+    try:
+        error = json.loads(recorded)
+    except ValueError:
+        error = {"message": recorded}
+    return terminal_error_field(status, error)
+
+
 def public_notice(payload: Mapping[str, str], *, include_identity: bool = False) -> dict[str, str]:
     result = {"body": payload["body"]}
     identifier = payload.get("notice_id")

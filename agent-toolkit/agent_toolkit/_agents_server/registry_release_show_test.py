@@ -73,6 +73,46 @@ def test_show_and_list_report_a_released_session_that_can_continue(capsys: pytes
     assert RELEASED not in capsys.readouterr().out, "終了を含めない一覧には出さない"
 
 
+@pytest.mark.parametrize("released", [False, True], ids=["collected", "released"])
+@pytest.mark.usefixtures("session_environment")
+def test_show_keeps_the_redacted_error_of_a_failed_session(capsys: pytest.CaptureFixture[str], released: bool) -> None:
+    """結果の回収の後（登録簿だけが残る）と解放の後も、失敗の理由を照会できる。  pyfltr: allow-comment"""
+    recorded = json.dumps({"message": "Not logged in password=fake-recorded", "apiErrorStatus": 401})
+    session_registry.publish(
+        RELEASED,
+        state=session_registry.PublicationState.RESULT_FAILED,
+        engine="claude",
+        claude_connection="subscription",
+        cwd="/worktree",
+        turn_seq=2,
+        owner_root_session_id="root-session",
+        launch_info=session_registry.LaunchInfo(label="lane", prompt="依頼", terminal_error=recorded),
+    )
+    if released:
+        assert session_registry.release(RELEASED, reason="stopped")
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "show", RELEASED])
+    out = capsys.readouterr().out
+    shown = json.loads(out)
+    assert shown["status"] == "failed" and ("released" in shown) is released
+    assert shown["error"]["apiErrorStatus"] == 401 and "Not logged in" in shown["error"]["message"]
+    assert "fake-recorded" not in out
+
+
+@pytest.mark.usefixtures("session_environment")
+def test_show_does_not_report_the_previous_error_while_running() -> None:
+    session_registry.publish(
+        RELEASED,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd="/worktree",
+        turn_seq=3,
+        launch_info=session_registry.LaunchInfo(label="lane", terminal_error='{"message": "前のturnの失敗"}'),
+    )
+    row = session_listing.registry_session(RELEASED, "root-session")
+    assert row is not None and "error" not in row
+
+
 @pytest.mark.usefixtures("session_environment")
 def test_a_released_session_without_resume_information_stays_unknown(capsys: pytest.CaptureFixture[str]) -> None:
     _publish_released(connection=None)

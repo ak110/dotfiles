@@ -210,6 +210,63 @@ def test_supervisor_launch_failure_triggers_distribution_update(
         assert orchestrator_status.launch_waits({"distribution_update_status": loop.state.distribution_update_status}) == []
 
 
+_FAKE_SECRET = "fake-update-credential"
+
+
+def _failed_update(tmp_path: pathlib.Path) -> dotfiles_update.UpdateResult:
+    """実際の失敗と同じく、理由の後に次の操作の案内を最後の行へ書く`update-dotfiles`の代役。  pyfltr: allow-comment"""
+
+    def run(argv: list[str], _cwd: pathlib.Path, _timeout: float) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "fixture-update":
+            return _completed(
+                argv,
+                1,
+                stdout="古い行\n" * 100 + "## chezmoi apply (post-apply実行)\nchezmoi: 合成した失敗の理由\n",
+                stderr=f"password={_FAKE_SECRET}\n次の操作: 失敗理由を確認し、再実行してください。\n",
+            )
+        return _completed(argv, stdout={"--abbrev-ref": "origin/master", "--verify": "a" * 40}.get(argv[2], ""))
+
+    return dotfiles_update.apply_update(
+        tmp_path, attempted=set(), run=run, command="fixture-update", version_probe=_mismatch
+    )
+
+
+def test_a_failed_update_hands_over_the_redacted_output(
+    hosts, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """定期の仕事と起動失敗時の自動更新のどちらでも、失敗の理由を再実行せずに読める。  pyfltr: allow-comment"""
+    result = _failed_update(tmp_path)
+    assert result.status == "failed" and result.reason.count("古い行") < 30
+
+    home = tmp_path / "home"
+    (home / "dotfiles" / ".git").mkdir(parents=True)
+    monkeypatch.setattr(storage_locations, "home", lambda: home)
+    monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, *, attempted: result)
+    context = periodic_commands.Context(tmp_path / "loop", "supervisor", NOW, NOW, tmp_path / "notes")
+    handed = periodic_commands.execute("dotfiles-update", context)
+    assert handed.handoff
+
+    (host,) = hosts("local")
+    opened: list[str] = []
+
+    def open_failure(proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
+        opened.append(failure_questions.open_question(host.notes, proposal, title, context=context))
+        return opened[-1]
+
+    monkeypatch.setattr(host.ops, "recover_distribution", lambda _attempted: result, raising=False)
+    monkeypatch.setattr(host.ops, "open_failure", open_failure)
+    loop = supervisor.Supervisor(host.directory, host.ops, box=host.notes)
+    for at in (NOW, NOW + supervisor_records.FAILURE_NOTICE_SECONDS):
+        loop._failure_continues(at, "launch", "起動", "failed", auth={"kind": "none", "engines": []})
+    status = loop.state.distribution_update_status
+    assert status is not None
+    question = layout.entry_path(host.notes, opened[0]).read_text(encoding="utf-8")
+    assert "    ## chezmoi apply" in question, "出力の見出しを質問の見出しにしない"
+    for text in (handed.text, status["reason"], question):
+        assert "合成した失敗の理由" in text and "次の操作: 失敗理由を確認し" in text
+        assert _FAKE_SECRET not in text
+
+
 def test_dotfiles_candidate_cli_reports_failure_on_stderr(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],

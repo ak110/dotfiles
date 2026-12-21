@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import enum
+import json
 import pathlib
 import re
 import uuid
@@ -16,6 +17,7 @@ from agent_toolkit._atk.loop import state_file
 from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
 from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._common import claude_quota_guard, quota_failure, service_load
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_diagnostic_values
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.loop import launches
@@ -28,6 +30,9 @@ DIRECTIVE_HEADING = "## 有効なオーケストレーターの判断"
 
 _RELEASE_RETRY_SECONDS = 60.0
 """解除の見込みがすぐでも、起動を試し直すまでに空ける間隔。  pyfltr: allow-comment"""
+
+
+ERROR_EXCERPT_CHARS = 600
 
 
 @dataclasses.dataclass(frozen=True)
@@ -62,13 +67,15 @@ class SessionInfo:
     """turnを終えた会話が使った接続の種別（`payg`、`subscription`など）。分からなければNone。  pyfltr: allow-comment"""
     authentication_failed: bool = False
     """失敗が認証・権限の不受理によると分かっている。ユーザーの操作が要る。  pyfltr: allow-comment"""
+    error: str = ""
+    """失敗のエラー本文の、伏せてから切り詰めた抜粋（`error_excerpt`）。  pyfltr: allow-comment"""
 
 
 def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:
     """`atk agents show`の結果から、利用上限・残高不足による失敗の判定を返す。  pyfltr: allow-comment
 
     agents_serverは失敗で終わったsessionの判定を、結果の回収の後も`quota_failure`に出す。
-    その欄のない応答（旧版のagents_server）は、未回収の間だけ出る`error`を同じ分類で読む。
+    その欄のない応答（結果の回収後と解放後の登録簿の行）は、`error`を同じ分類で読む。
     待つかどうかは失敗の時点に生成側が接続のアカウントの設定で確定した`waits`に従い、ここでは設定を読み直さない。
     """
     engine = value.get("engine") if isinstance(value.get("engine"), str) else None
@@ -80,6 +87,21 @@ def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:
     if failure is not None and failure.engine is None and engine is not None:
         failure = dataclasses.replace(failure, engine=engine)
     return failure
+
+
+def error_excerpt(value: Mapping[str, Any]) -> str:
+    """`atk agents show`の結果の`error`から、交代の理由へ載せる1行の抜粋を作る。  pyfltr: allow-comment"""
+    error = redact_diagnostic_values(value.get("error"))
+    if not error:
+        return ""
+    if isinstance(error, Mapping):
+        # 診断ログの所在は本文ではなく、抜粋の長さを使い切るため除く。  # pyfltr: allow-comment
+        rest = {key: item for key, item in error.items() if key not in ("message", "diagnostics") and item}
+        parts = [str(error.get("message") or ""), json.dumps(rest, ensure_ascii=False) if rest else ""]
+        text = " ".join(filter(None, parts))
+    else:
+        text = str(error)
+    return diagnostic_excerpt(text, prefix_chars=ERROR_EXCERPT_CHARS, collapse_whitespace=True).strip()
 
 
 def authentication_failed(value: Mapping[str, Any]) -> bool:
