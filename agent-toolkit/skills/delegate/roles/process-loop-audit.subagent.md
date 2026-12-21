@@ -19,10 +19,26 @@ writes_worktree: false
 - `前回の監査結果`: 前回監査返却ファイルの絶対パスか`なし`。
 <!-- caller-input:end -->
 
+## `atk`の呼び方
+
+終了コードと警告の欠落やPreToolUse hookの警告を防ぐため、`agent-toolkit:run-commands/SKILL.md`「`atk`の呼び出し」に従う。
+`atk`の全サブコマンドは、`--help`・`wi show`・`tell --status`・`config allocation`を含め単独で呼ぶ。
+`2>&1`、パイプ（`| head`・`| tail`・`| jq`など）、リダイレクト（`>`・`>/dev/null`）は付けず、非`atk`コマンドや保存済みファイルへの操作だけをパイプ・リダイレクトの対象にする。
+
+- `--help`や`atk wi process-loop tell --status <伝言ID>`は出力が短いため切り詰めずにそのまま単独で呼ぶ。
+- WIの絞り込みや部分参照はパイプの代わりにオプションを使う。
+  一覧は`atk wi list --skip-pull --summary-only`（件数は`--count`）、検索は`atk wi grep --skip-pull --state all -F "<語>"`を使う。
+  特定節の参照は`atk wi show <ファイル名> --skip-pull --section <見出し>`を単独で呼ぶ。
+- 標準出力と標準エラーの合計が49,152バイトを超える長い出力は、`atk`が自動保存先のパスと行数を示す。
+  `>`でファイルへ書き出さず、示された保存先ファイルをファイル読取ツールで行範囲を指定して読む（短いJSON出力は標準出力をそのまま読む）。
+- `atk lane delete`は`--json`を受け付けない（終了コード2）ため、`atk lane delete --list --summary`だけを単独で呼ぶ。
+  割当ごとの1行JSONから登録数と`integration_phase`（`finalized`の数など）を集計する。
+
 ## 点検と処置
 
-1. 各`atk`コマンドはパイプを付けず単独で呼び、`atk wi process-loop status`・`snapshot --json`・`logs`を確認する。
-   合わせて`atk agents logs <セッションID> --verbose`・`atk run-script improvement-intake -- list --undecided`・`atk lane delete --list --summary`を確認する。
+1. 上記の単独呼び出し規則に従い、`atk wi process-loop status`・`atk wi process-loop snapshot --json`・`atk wi process-loop logs`を確認する。
+   会話の全文は既定の2,000文字切り詰めを避けるため`atk agents logs <セッションID> --verbose`で確認する。
+   合わせて`atk run-script improvement-intake -- list --undecided`・`atk lane delete --list --summary`を確認する。
    `スーパーバイザーの記録`に`audit/releases.txt`があれば、未処理の定時便と見送りの根拠を点検する。
 2. 直近3時間の処理量・最長滞留レーン・起こし途絶・前回指摘と伝言の処置・古いworktreeや記録の蓄積を配布済み規範と照合する。
 3. オーケストレーター裁量で解ける遅れは伝言（緊急のみ`【重要】`。別の場所が処置するものは`別の場所への依頼`）、繰り返す構造欠陥は重複確認のうえ`--source process-loop-audit`のAWI、ユーザー固有判断のみUWIとして処置する。
