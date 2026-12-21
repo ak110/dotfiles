@@ -16,8 +16,13 @@ from agent_toolkit._atk.loop import children, intake_status, lane_timeline, snap
 from agent_toolkit._common import display_time
 
 HEADING = "## 起動時点の状態"
-PENDING_LIMIT_BYTES = 4096
-"""公開の引き継ぎ記録の全文を載せる上限。超えた記録は所在だけを示す。  pyfltr: allow-comment"""
+PENDING_FULL_BYTES = 400
+_PENDING_TITLE_CHARS = 80
+_PENDING_TAIL_CHARS = 160
+"""公開の引き継ぎ記録の全文を載せる上限と、超えた記録から載せる件名と末尾の行の長さ。  pyfltr: allow-comment
+
+2026年12月21日のeuryaleでは、4,096バイトまで全文を載せた記録が41件・約5.4万字あり、起動の依頼の9割を占めて増え続けていた。
+"""
 _LIST_SECONDS = 60
 
 
@@ -106,9 +111,14 @@ def _agents(supervisor_id: str, visible: set[str]) -> Iterable[str]:
 
 
 def publications(loop: pathlib.Path) -> Iterable[str]:
-    for path in sorted((loop / "publications").glob("*/pending.md")):
+    """完了していない公開の記録を新しい順に返す。長い記録は件名と末尾の行だけにする。  pyfltr: allow-comment"""
+    paths = (loop / "publications").glob("*/pending.md")
+    for path in sorted(paths, key=lambda path: (path.stat().st_mtime, path), reverse=True):
         body = path.read_text(encoding="utf-8", errors="replace").strip()
-        if len(body.encode()) > PENDING_LIMIT_BYTES:
-            yield f"- {path}（長いため全文は載せていない）"
+        lines = body.splitlines()
+        if len(body.encode()) > PENDING_FULL_BYTES:
+            title = lines[0].lstrip("# ")[:_PENDING_TITLE_CHARS]
+            tail = lines[-1].lstrip("- ")[:_PENDING_TAIL_CHARS]
+            yield f"- {path}（{len(lines)}行。扱う時に開く）\n  > {title}\n  > 末尾: {tail}"
             continue
-        yield f"- {path}\n\n" + "\n".join(f"  > {line}".rstrip() for line in body.splitlines())
+        yield f"- {path}\n\n" + "\n".join(f"  > {line}".rstrip() for line in lines)
