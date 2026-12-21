@@ -4,6 +4,7 @@ import re
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.serve.browser_settings_test import _screenshot
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -111,3 +112,58 @@ async def test_outside_detail_toast_keeps_api_location_prefix(browser_harness: _
     await playwright.async_api.expect(page.locator("#operation-notice-message")).to_have_text(
         f"［WI / browser-test / {_STORAGE_LABEL} / missing-permission.md］{_REASON}。次の操作: {_NEXT_ACTION}"
     )
+
+
+@pytest.mark.parametrize(("width", "height"), [(320, 640), (1280, 800)])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_save_failure_notice_wraps_at_body_width_without_scroll(
+    browser_harness: _BrowserHarness, width: int, height: int
+) -> None:
+    """保存失敗の通知は本文の幅で折り返し、低い画面でも通知の中をスクロールせずに次の操作まで読める。 pyfltr: allow-comment"""
+    page = browser_harness.page
+    await page.set_viewport_size({"width": width, "height": height})
+    path = _entry_path(browser_harness.root, "target.md")
+    path.write_text(_FREE_FORM_UWI, encoding="utf-8")
+    url = f"{browser_harness.base_url}/?filename=target.md"
+    await page.route(url, _set_example_storage_label)
+    await page.goto(url)
+    detail = page.locator("#detail-dialog")
+    await detail.wait_for(state="visible")
+    await detail.locator("#detail-more summary").click()
+    await detail.locator("#edit-button").click()
+    await detail.locator("#edit-content").fill(_FREE_FORM_UWI + "\n合成の追記\n")
+    reason = "対象のWIは別の担当が更新済みのため、今回の変更は保存していません"
+    next_action = "最新の内容を読み込み、変更を入れ直してから保存してください。"
+
+    async def fail_save(route: playwright.async_api.Route) -> None:
+        if route.request.method == "PUT":
+            await route.fulfill(status=409, json={"error": reason, "next_action": next_action})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/entries/target.md", fail_save)
+    await detail.locator("#save-entry-button").click()
+    alert = detail.locator("#detail-alert")
+    await playwright.async_api.expect(alert).to_contain_text(next_action)
+    metrics = await alert.evaluate(
+        """alert => {
+          const style = getComputedStyle(alert);
+          const content = alert.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          const lines = [...alert.querySelector('.ui-notice-text').getClientRects()];
+          const body = alert.closest('.dialog-body').getBoundingClientRect();
+          const box = alert.getBoundingClientRect();
+          return {
+            content,
+            widest: Math.max(...lines.map(line => line.width)),
+            lines: lines.length,
+            scrolls: alert.scrollHeight > alert.clientHeight + 1,
+            inside: box.top >= body.top - 1 && box.bottom <= body.bottom + 1,
+          };
+        }"""
+    )
+    assert not metrics["scrolls"], metrics
+    assert metrics["inside"], metrics
+    # 閉じる操作の下の行も含め、文は通知の内側の幅のほぼ全てを使って折り返す。 pyfltr: allow-comment
+    assert metrics["widest"] >= metrics["content"] * 0.9, metrics
+    await playwright.async_api.expect(alert.get_by_role("button", name="操作通知を閉じる")).to_be_visible()
+    await _screenshot(page, f"wi-save-failure-{width}x{height}")

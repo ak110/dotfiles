@@ -156,3 +156,15 @@ def test_merge_release_refuses_head_other_than_accepted(tmp_path, capsys):
 
     assert rc == 2 and "未公開" in stderr
     assert lane_records.git(repo, "rev-parse", "HEAD") == extra
+
+
+def test_merge_release_refuses_accepted_head_after_upstream_advanced(tmp_path, capsys):
+    repo, arguments, accepted = _accepted_integration_repository(tmp_path)
+    base = arguments[arguments.index("--upstream-head") + 1]
+    advanced = lane_records.git(repo, "commit-tree", f"{base}^{{tree}}", "-p", base, "-m", "他者の公開")
+    arguments[arguments.index("--upstream-head") + 1] = advanced
+
+    rc, _, stderr = _invoke(capsys, *arguments)
+
+    assert rc == 2 and "fast-forward できない" in stderr
+    assert lane_records.git(repo, "rev-parse", "HEAD") == accepted

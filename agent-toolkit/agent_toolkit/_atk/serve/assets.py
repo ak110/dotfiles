@@ -49,6 +49,7 @@ STYLES = {
     filename: _read_static_text(filename)
     for filename in (
         "app.css",
+        "app_ui.css",
         "app_wi_list.css",
         "app_wi_dialogs.css",
         "app_markdown.css",
