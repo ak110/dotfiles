@@ -145,6 +145,22 @@ function usageProgress(title, fraction, warned) {
   return progress;
 }
 
+const SVG = "http://www.w3.org/2000/svg";
+
+function scaleElement(className, hidden = true) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.classList.add(className);
+  if (hidden) svg.setAttribute("aria-hidden", "true");
+  return svg;
+}
+
+function scaleLine(className, x) {
+  const line = document.createElementNS(SVG, "line");
+  line.classList.add(className);
+  for (const [name, value] of [["x1", x], ["x2", x], ["y1", "0"], ["y2", "100%"]]) line.setAttribute(name, value);
+  return line;
+}
+
 export function windowTrack(row, title, fraction, duration, resetAt, now, reached = false) {
   const elapsed = (now - resetAt + duration) / duration;
   const hasElapsed = Number.isFinite(resetAt) && elapsed >= 0 && elapsed < 1;
@@ -153,19 +169,26 @@ export function windowTrack(row, title, fraction, duration, resetAt, now, reache
   if (Number.isFinite(fraction)) bar.append(usageProgress(title, fraction, reached));
   const segments = duration === 7 * DAY ? 7 : duration === 5 * 3600 ? 5 : 0;
   if (segments === 5) bar.dataset.period = "five-hour";
-  for (let index = 1; index < segments; index += 1) {
-    const tick = element("span", "", "metric-tick");
-    tick.style.insetInlineStart = `${100 * index / segments}%`;
-    tick.setAttribute("aria-hidden", "true");
-    bar.append(tick);
+  if (segments) {
+    const ticks = scaleElement("metric-ticks");
+    for (let index = 1; index < segments; index += 1) ticks.append(scaleLine("metric-tick", `${100 * index / segments}%`));
+    bar.append(ticks);
   }
   if (hasElapsed) {
-    const marker = element("span", `期間の経過 ${Math.round(100 * elapsed)}%`, "metric-marker");
     // pyfltr: allow-comment 経過位置は0.1%刻みへ丸め、同データ再描画でisEqualNodeがDOM差し替えを抑えられるようにする。
-    bar.style.setProperty("--metric-marker-position", `${Math.round(1000 * elapsed) / 10}%`);
-    const needle = element("span", "", "metric-needle");
-    needle.setAttribute("aria-hidden", "true");
-    bar.append(needle, marker);
+    const position = Math.round(1000 * elapsed) / 10;
+    const needle = scaleElement("metric-needle-scale");
+    needle.append(scaleLine("metric-needle", `${position}%`));
+    // pyfltr: allow-comment 経過の文は棒の両端に近い間は端へ揃え、棒の幅からはみ出させない。
+    const label = scaleElement("metric-marker-scale", false);
+    const text = document.createElementNS(SVG, "text");
+    text.classList.add("metric-marker");
+    text.setAttribute("x", `${position}%`);
+    text.setAttribute("y", "80%");
+    text.setAttribute("text-anchor", position < 30 ? "start" : position > 70 ? "end" : "middle");
+    text.textContent = `期間の経過 ${Math.round(100 * elapsed)}%`;
+    label.append(text);
+    bar.append(needle, label);
   }
   row.append(bar);
 }

@@ -322,7 +322,7 @@ async function update(force) {
     } else {
       recordUpdateSuccess("usage", "refresh");
     }
-    refreshButton.style.visibility = failed && !data.refreshing ? "hidden" : "";
+    refreshButton.toggleAttribute("data-concealed", failed && !data.refreshing);
   } catch {
     setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
   } finally {

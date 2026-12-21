@@ -60,6 +60,13 @@ _MIGRATED = (
     "\tsettings_view.js\t",
     ".settings-",
     ".permission-",
+    "#usage",
+    "#screen-usage",
+    "\tusage.js\t",
+    "\tusage_display.js\t",
+    "\tapp_monitoring.css\t",
+    ".metric-",
+    ".monitor-",
 )
 
 

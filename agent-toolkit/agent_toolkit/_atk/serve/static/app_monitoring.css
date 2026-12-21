@@ -1,5 +1,83 @@
-/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
-@layer legacy {
+/* 利用枠の画面。提供元の区画・利用枠の行・使用率の棒は、画面に固有の部品として層componentsに置く。 pyfltr: allow-comment */
+@layer components {
+.metric-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.metric-section {
+  min-inline-size: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-medium);
+  background: var(--color-surface);
+}
+@media (width < 40rem) {
+  .metric-section { padding-inline: var(--space-2); }
+}
+.metric-provider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+.metric-row { padding-block: var(--space-4); }
+.metric-row h4, .metric-row p { margin-block: var(--space-1); }
+.metric-row h4 { font-size: var(--font-size-base); font-weight: var(--weight-label); }
+.metric-value {
+  color: var(--color-text);
+  font-size: var(--font-size-value);
+  font-weight: var(--weight-heading);
+  line-height: var(--line-height-compact);
+}
+.metric-value, .metric-details dd { font-variant-numeric: tabular-nums; }
+.metric-evidence {
+  margin-block-start: var(--space-3);
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
+}
+.metric-evidence summary { cursor: pointer; }
+.metric-details { margin-block: var(--space-2); }
+.metric-details > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+.metric-details dt { color: var(--color-secondary-text); }
+.metric-details dd { margin: 0; overflow-wrap: anywhere; }
+.metric-row > .metric-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+}
+.metric-row > .metric-details > div { display: contents; }
+.metric-track {
+  position: relative;
+  block-size: 0.5rem;
+  margin-block: var(--space-4) var(--space-2);
+  border-radius: var(--radius-small);
+  background: var(--color-normal-hover);
+}
+.metric-track progress {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  appearance: none;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  --metric-fill: var(--color-primary);
+}
+.metric-track progress[data-warning] { --metric-fill: var(--color-warning); }
+.metric-track progress::-webkit-progress-bar { background: transparent; }
+.metric-track progress::-webkit-progress-value { background: var(--metric-fill); border-radius: var(--radius-small); }
+.metric-track progress::-moz-progress-bar { background: var(--metric-fill); border-radius: var(--radius-small); }
+.metric-warning { color: var(--color-warning); }
+
 .monitor-overview {
   margin-block: 0 var(--space-4);
   padding-block: var(--space-3);
@@ -17,11 +95,13 @@
   gap: var(--space-1) var(--space-3);
 }
 
-#screen-usage .monitor-list-heading:has(+ .update-status:not([hidden]) button[aria-disabled="true"]) #usage-refresh {
+.usage-screen .monitor-list-heading:has(+ .update-status:not([hidden]) button[aria-disabled="true"]) .usage-refresh {
   visibility: hidden;
 }
+/* 再取得の失敗を知らせる帯が再取得の操作を持つ間は、見出しの再取得を隠し、位置だけを残す。 pyfltr: allow-comment */
+.usage-refresh[data-concealed] { visibility: hidden; }
 
-#usage-loading { position: absolute; }
+.usage-loading { position: absolute; }
 
 .monitor-progress {
   inline-size: min(100%, 10rem);
@@ -83,45 +163,28 @@
 }
 .metric-quota-group:has(> h4) + .metric-quota-group { margin-block-start: var(--space-4); }
 .metric-row .metric-track { margin-block-start: var(--space-2); }
-.metric-row .metric-track:has(.metric-marker) {
+.metric-row .metric-track:has(.metric-marker-scale) {
   margin-block-start: var(--space-5);
 }
 .metric-row .metric-track[data-period="five-hour"] {
   block-size: var(--space-1);
   margin-inline: var(--space-5);
 }
-.metric-row .metric-tick {
-  inset-block: 100% auto;
-  block-size: var(--space-1);
-}
-.metric-row .metric-marker {
-  inset-inline-start: var(--metric-marker-position);
-  inset-block-end: calc(100% + var(--space-1));
-  padding-inline: 0;
-  color: var(--color-text);
-  white-space: nowrap;
-}
-.metric-needle {
-  position: absolute;
-  inset-block: calc(-1 * var(--space-1));
-  inset-inline-start: var(--metric-marker-position);
-  border-inline-start: 2px solid var(--color-text);
-}
-#usage-workspace .monitor-overview {
+.usage-workspace .monitor-overview {
   margin-block-end: var(--space-3);
   padding-block: 0 var(--space-2);
 }
-#usage-workspace .monitor-list-heading { justify-content: flex-end; margin-block-end: 0; }
-#usage-workspace .monitor-toolbar { flex: 1 1 auto; }
-#usage-refresh { margin-inline-start: auto; }
-#usage-payg { margin-block-start: var(--space-5); }
-#usage-payg > .section-heading { margin-block-end: var(--space-3); }
-#usage-payg .payg-remote-status { margin-block: var(--space-2) 0; overflow-wrap: anywhere; }
-#usage-payg .payg-remote-status:empty { display: none; }
-#usage-payg .payg-host-row { padding-block: var(--space-2); }
-#usage-payg .payg-host-row .metric-row-head > h6 { overflow-wrap: anywhere; }
-#usage-payg .payg-host-rows:empty { display: none; }
-#usage-payg :is(#usage-payg-budget-status, #usage-payg-remote-host-status):empty { margin: 0; }
+.usage-workspace .monitor-list-heading { justify-content: flex-end; margin-block-end: 0; }
+.usage-workspace .monitor-toolbar { flex: 1 1 auto; }
+.usage-refresh { margin-inline-start: auto; }
+.usage-payg { margin-block-start: var(--space-5); }
+.usage-payg > .section-heading { margin-block-end: var(--space-3); }
+.usage-payg .payg-remote-status { margin-block: var(--space-2) 0; overflow-wrap: anywhere; }
+.usage-payg .payg-remote-status:empty { display: none; }
+.usage-payg .payg-host-row { padding-block: var(--space-2); }
+.usage-payg .payg-host-row .metric-row-head > h6 { overflow-wrap: anywhere; }
+.usage-payg .payg-host-rows:empty { display: none; }
+.usage-payg :is(.usage-payg-budget-status, .usage-payg-remote-host-status):empty { margin: 0; }
 @media (width <= 480px) {
   .metric-row > .metric-details {
     grid-template-columns: minmax(0, 1fr);
@@ -143,4 +206,31 @@
 
 .monitor-permission-caption { overflow-wrap: anywhere; }
 .monitor-permission-suggestion p { margin-block: 0 var(--space-1); }
+
+/* 棒の目盛り・経過の位置・経過の文は、期間の中の割合で置くためSVGの座標（%）で描く。 pyfltr: allow-comment
+   経過の文は位置に応じて行頭・中央・行末のどれに揃えるかを描く側で選び、棒の幅からはみ出さない。 */
+:is(.metric-ticks, .metric-needle-scale, .metric-marker-scale) {
+  position: absolute;
+  display: block;
+  inset-inline: 0;
+  inline-size: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.metric-ticks {
+  inset-block-start: 100%;
+  block-size: var(--space-1);
+}
+.metric-tick { stroke: var(--color-control-border); stroke-width: 1px; }
+.metric-needle-scale {
+  inset-block-start: calc(-1 * var(--space-1));
+  block-size: calc(100% + 2 * var(--space-1));
+}
+.metric-needle { stroke: var(--color-text); stroke-width: 2px; }
+.metric-marker-scale {
+  inset-block-end: calc(100% + var(--space-1));
+  block-size: 1lh;
+  font-size: var(--font-size-small);
+}
+.metric-marker { fill: var(--color-text); }
 }

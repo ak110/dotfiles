@@ -9,18 +9,6 @@ css	app.css	legacy	.app-nav a[data-nav-group="管理"]	spacing:margin-inline-sta
 css	app.css	legacy	.button-icon	spacing:padding
 css	app.css	legacy	.empty-state, .loading-state	spacing:padding
 css	app.css	legacy	.form-actions	spacing:gap
-css	app.css	legacy	.metric-columns	spacing:gap
-css	app.css	legacy	.metric-details	spacing:margin-block
-css	app.css	legacy	.metric-details > div	spacing:gap
-css	app.css	legacy	.metric-details dd	spacing:margin
-css	app.css	legacy	.metric-evidence	spacing:margin-block-start
-css	app.css	legacy	.metric-marker	spacing:padding-inline
-css	app.css	legacy	.metric-provider	spacing:gap,spacing:padding-block-end
-css	app.css	legacy	.metric-row	spacing:padding-block
-css	app.css	legacy	.metric-row > .metric-details	spacing:gap
-css	app.css	legacy	.metric-row h4, .metric-row p	spacing:margin-block
-css	app.css	legacy	.metric-section	spacing:padding
-css	app.css	legacy	.metric-track	spacing:margin-block
 css	app.css	legacy	.page-heading, .section-heading	spacing:margin
 css	app.css	legacy	.page-identity	spacing:gap,spacing:margin-inline-end
 css	app.css	legacy	.page-toolbar	spacing:gap,spacing:margin-block-end
@@ -31,49 +19,9 @@ css	app.css	legacy	.skip-content	spacing:padding
 css	app.css	legacy	.status-chip	spacing:padding-inline
 css	app.css	legacy	.workspace	spacing:margin-inline,spacing:padding
 css	app.css	legacy	:is(.inline-loading, .loading-state, button.is-pending)::before	spacing:margin-inline-end
-css	app.css	legacy	@media (width < 40rem) .metric-section	spacing:padding-inline
 css	app.css	legacy	@media (width <= 48rem) .app-nav	spacing:padding
 css	app.css	legacy	@media (width <= 48rem) .app-nav:has(.app-nav-picker)	spacing:padding
 css	app.css	legacy	@media (width <= 60rem) .app-header	spacing:gap,spacing:padding-block
 css	app.css	legacy	@media (width <= 60rem) .app-nav a	spacing:padding-inline
 css	app.css	legacy	button.is-pending:has(> .app-icon)::before	spacing:margin
 css	app.css	legacy	button.is-pending:not(:has(> .app-icon))::before	spacing:margin
-css	app_monitoring.css	legacy	#usage-loading	id-placement:position
-css	app_monitoring.css	legacy	#usage-payg	id-placement:margin-block-start,spacing:margin-block-start
-css	app_monitoring.css	legacy	#usage-payg .payg-host-row	id-placement:padding-block,spacing:padding-block
-css	app_monitoring.css	legacy	#usage-payg .payg-host-rows:empty	id-placement:display
-css	app_monitoring.css	legacy	#usage-payg .payg-remote-status	id-placement:margin-block,spacing:margin-block
-css	app_monitoring.css	legacy	#usage-payg .payg-remote-status:empty	id-placement:display
-css	app_monitoring.css	legacy	#usage-payg :is(#usage-payg-budget-status, #usage-payg-remote-host-status):empty	id-placement:margin,spacing:margin
-css	app_monitoring.css	legacy	#usage-payg > .section-heading	id-placement:margin-block-end,spacing:margin-block-end
-css	app_monitoring.css	legacy	#usage-refresh	id-placement:margin-inline-start,spacing:margin-inline-start
-css	app_monitoring.css	legacy	#usage-workspace .monitor-list-heading	id-placement:justify-content,id-placement:margin-block-end,spacing:margin-block-end
-css	app_monitoring.css	legacy	#usage-workspace .monitor-overview	id-placement:margin-block-end,id-placement:padding-block,spacing:margin-block-end,spacing:padding-block
-css	app_monitoring.css	legacy	#usage-workspace .monitor-toolbar	id-placement:flex
-css	app_monitoring.css	legacy	.metric-quota-group > .metric-row	spacing:padding-block
-css	app_monitoring.css	legacy	.metric-quota-group > h4	spacing:margin-block
-css	app_monitoring.css	legacy	.metric-quota-group:has(> h4) + .metric-quota-group	spacing:margin-block-start
-css	app_monitoring.css	legacy	.metric-quota-group:has(> h4) > .metric-row	spacing:margin-inline-start,spacing:padding-inline-start
-css	app_monitoring.css	legacy	.metric-reading	spacing:gap
-css	app_monitoring.css	legacy	.metric-reading[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus)::after	spacing:padding
-css	app_monitoring.css	legacy	.metric-recovery	spacing:gap,spacing:padding-block-start
-css	app_monitoring.css	legacy	.metric-recovery :is(h4, p, dl)	spacing:margin-block
-css	app_monitoring.css	legacy	.metric-recovery h4:not(:first-child)	spacing:margin-block-start
-css	app_monitoring.css	legacy	.metric-row .metric-marker	spacing:padding-inline
-css	app_monitoring.css	legacy	.metric-row .metric-track	spacing:margin-block-start
-css	app_monitoring.css	legacy	.metric-row .metric-track:has(.metric-marker)	spacing:margin-block-start
-css	app_monitoring.css	legacy	.metric-row .metric-track[data-period="five-hour"]	spacing:margin-inline
-css	app_monitoring.css	legacy	.metric-row-head	spacing:gap
-css	app_monitoring.css	legacy	.metric-row-head > :is(h5, h6)	spacing:margin
-css	app_monitoring.css	legacy	.monitor-list-heading	spacing:margin-block-end
-css	app_monitoring.css	legacy	.monitor-overview	spacing:margin-block,spacing:padding-block
-css	app_monitoring.css	legacy	.monitor-overview p	spacing:margin-block
-css	app_monitoring.css	legacy	.monitor-permission-suggestion p	spacing:margin-block
-css	app_monitoring.css	legacy	.monitor-toolbar, .monitor-list-heading, .agent-host-failure:not([hidden])	spacing:gap
-css	app_monitoring.css	legacy	.usage-host-notices > p	spacing:margin-block
-css	app_monitoring.css	legacy	.usage-official-links	spacing:gap,spacing:margin-inline-end
-css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details	spacing:row-gap
-css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details > div + div > dt	spacing:margin-block-start
-style	usage.js	refreshButton.style.visibility = failed && !data.refreshing ? "hidden" : "";
-style	usage_display.js	bar.style.setProperty("--metric-marker-position", `${Math.round(1000 * elapsed) / 10}%`);
-style	usage_display.js	tick.style.insetInlineStart = `${100 * index / segments}%`;
