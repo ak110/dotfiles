@@ -35,7 +35,9 @@ _STALE_NEXT_ACTION = (
 
 # ランチャー本文のテンプレート。dotfiles 作業ツリーの agent-toolkit を直接参照し、
 # Claude Code のプラグインキャッシュ配置を前提とせず解決先を1点に定める。
+# プラグインはバージョン付きディレクトリへ展開されるため、unitへ絶対パスを固定で書き込めない。  pyfltr: allow-comment
 # uv は systemd user service の PATH に存在しないため、導入時に解決した絶対パスを埋め込む。
+# miseのshimはサービス実行環境でバージョン未解決となり起動しないため使わない。  pyfltr: allow-comment
 # ~/.local/bin/atk は旧 install-claude.sh が生成したラッパーで内容が競合したため、本モジュールは
 # サービス専用の別名を用いる。dotfiles ホストでは post_apply の旧配布物削除が ~/.local/bin/atk を除去する。
 _LAUNCHER_TEMPLATE = """#!/bin/sh

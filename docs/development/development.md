@@ -38,8 +38,7 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 
 各コマンドの詳細は`Makefile`を参照する。
 
-CIの`pytest (3.15)`は、Ubuntu公式パッケージのGit 2.34.1（最低対応バージョン）で通常のテストを実行する直下pytestの結果を集約する。
-agent-toolkit本体の対象テストは、同じ最低Gitを使うtoolkitの分割ジョブでも実行する。
+Gitの最低対応バージョンはUbuntu公式パッケージのGit 2.34.1で、CIはこのGitでテストする。
 ローカルでは環境変数`AGENT_TOOLKIT_TEST_GIT`へGitの実行ファイルの絶対パスを指定して同じテストを実行できる。
 
 ### CI環境のDocker再現検証
@@ -50,9 +49,6 @@ CI固有の失敗（依存ライブラリ不足など）をローカルで調査
 元の作業ツリーは読み取り専用で渡し、隔離したXDG領域はコンテナーの専用ボリューム内に作る。
 
 rootで書き込み可能なホストのbind mountを渡すと、生成物がroot所有で残り、実行中のOSアカウントで回収できなくなることがある。
-PreToolUseは`docker`・`podman`の`run`・`create`（`container`経由を含む）でこの形を警告する。
-実行ユーザー未指定も対象とし、イメージの既定USERは照会しない。
-compose定義、名前付きボリューム、読み取り専用mountと非root指定は対象外とする。
 ホストへ書き込む必要がある場合は`--user "$(id -u):$(id -g)"`で起動する。
 正当なroot実行では、所有者と回収方法を確認した上で警告を受けたまま実行できる。
 
@@ -96,11 +92,6 @@ docker exec CONTAINER_ID cat /work/.xdg/state/agent-toolkit/update-dotfiles.log 
 
 ## サプライチェーン攻撃対策
 
-`make update`はPython・mise・Actionsの更新に加え、Git管理下のすべての`Cargo.lock`（`rust/atk-launcher`と`rust/claude-statusline`）をCargo.tomlの制約内で更新し、それぞれのfmt・clippy・testを実行する。
-定期・手動のAudit workflowはRustSecの`cargo-audit`で同じすべてのlockを監査し、検出したlockをエラーで示す。
-Rustの検出内容はActionsの「Rust依存の監査」ログで確認し、脆弱性検出とツール異常はそれぞれの診断で失敗する。
-Pythonの検出結果は従来どおりCode Scanningで管理する。
-
 ロックファイル尊重・公開待機・ピン留め運用・脆弱性検知の4点を貫徹する。
 
 - ロックファイル尊重: Python依存は`Makefile`とCIが常時有効化する`UV_FROZEN=1`により、`uv.lock`を再resolveせず使用する。
@@ -111,18 +102,11 @@ Pythonの検出結果は従来どおりCode Scanningで管理する。
   波及する。
   Dependabot alertsを有効化し、自動修正PRの作成（Dependabot security updates）は
   無効化する方針を採用する。
-  あわせて`.github/workflows/audit.yaml`が`uv audit`を定期実行し、
-  検出結果をSARIFでCode Scanningへ送る。
-  Dependabot alertsの未解決分は、`/atk-mode process-wi`が
-  1回の実行ごとに行う自動コードレビュー監査（`atk review-audit pending`）で取得し、削除済みマニフェストに
+  Python依存は`.github/workflows/audit.yaml`の`uv audit`、Rust依存は同じworkflowの`cargo-audit`で定期に監査し、Rustの検出内容はActionsの「Rust依存の監査」ログで確認する。
+  Dependabot alertsの未解決分は自動コードレビュー監査（`atk review-audit pending`）で取得し、削除済みマニフェストに
   紐づく誤検知は却下し、実在する脆弱性は依存更新へ回す。
-  `atk wi process-loop`では、常駐のオーケストレーターが選定の前に同じ`atk review-audit pending`を確かめ、
-  1件以上か取得の失敗・解釈不能なら監査担当を起動し、全件0なら起動しない（定義は`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」）。
-  キューが空の間も、スーパーバイザーが定期の仕事`queue`の期日（30分）に着手する候補がなければ同じ`pending`を確かめ、1件以上か取得の失敗ならオーケストレーターへ出力を渡す。
-  手順は`agent-toolkit:process-loop/references/upkeep.md`「キューの再判定（`queue`）」にある。
-  どの場合もAWIは起票しない。
-  Code Scanning由来のアラートは
-  これらの処理の対象に含めない
+  AWIは起票しない。
+  Code Scanning由来のアラートはこの処理の対象に含めない
 
 設定値の詳細は`Makefile`・`.github/workflows/*.yaml`・`.pre-commit-config.yaml`（prekが読む
 設定ファイルで、ファイル名自体は変更しない）を参照する。
@@ -198,4 +182,22 @@ MCPクライアントは初期化応答を得られないまま接続断とな�
 ## リリース手順
 
 release branch（`release/<名前>`）の作成、`master`へのリリースPRの作成・マージ、マージ後の取り込みと検収は、`release-dotfiles`スキル（`.claude/skills/release-dotfiles/SKILL.md`）が定める。
-リリース運用の方針と経緯は[concepts-workflows.md](concepts-workflows.md)の「developとmasterのリリース運用」、branchの設計は[design-release-branches.md](design-release-branches.md)にある。
+リリース運用の方針と経緯は[concepts-workflows.md](concepts-workflows.md)の「developとmasterのリリース運用」、branchの設計は[design-release.md](design-release.md#developとmasterのbranch)にある。
+
+### rulesetの更新手順
+
+`master`のbranch rulesetは`master-release-pr`という固定名の1件だけを使い、bypass主体を空にし、PR経由の更新、会話threadの解決、最新の`master`を含む必須check、削除禁止およびforce push禁止を設定する。
+必須checkの名前は共通CIのjob表示名と一致させる（現在の一覧は`gh api repos/ak110/dotfiles/rulesets/21524717`で読む）。
+
+1. ruleset一覧には個別ref条件が含まれないため、同名候補の完全なIDを取得した後に個別GETで対象repository、branch rulesetおよび`refs/heads/master`を確認する。
+   候補が0件なら作成し、1件なら完全IDへPUTし、複数件・取得失敗・対象不一致なら設定を変えない。
+2. 個別GETで、応答の完全IDが`21524717`、`source`が`ak110/dotfiles`、`target`が`branch`、条件が`refs/heads/master`であることを確かめる。
+   その完全IDを送信前後の個別GETとPUTのURLパス`repos/ak110/dotfiles/rulesets/21524717`へ固定する。
+3. 更新の本文はmanaged-tempの中のJSONファイルへ保存し、送信前に読み戻す。
+   トップレベルキーが`name`、`target`、`enforcement`、`bypass_actors`、`conditions`、`rules`のいずれかで`id`を含まないこと、`refs/heads/master`条件、必須check名を確かめる。
+4. 確かめた同じファイルを`gh api --method PUT --input <検証したJSONファイルの絶対パス> repos/ak110/dotfiles/rulesets/21524717`へ渡す。
+   擬似端末の標準入力を本文の搬送に使わない（本文が欠落した場合に更新未成立と適用結果不確定を区別できないため）。
+5. 更新要求が失敗したら、追加のPUTの前に個別GETで再取得する。
+   現行状態が更新前と完全に一致し、送るJSONファイルが検証時から変わっておらず、失敗の原因が本文の搬送でファイル入力へ是正できると確かめた場合だけ、同じ本文の再送を1回だけ許す。
+   現行状態を取得できない、更新前と一致しない、更新後の確認が期待値と一致しない場合は再送せず、更新前状態と現行状態を保持して続行できない理由を返して終える。
+   すべての失敗を一律に再送禁止にする案は、更新が成立していないことを再取得で確定できる場合まで工程を止めるため採らない。

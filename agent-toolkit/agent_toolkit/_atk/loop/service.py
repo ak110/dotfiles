@@ -1,6 +1,8 @@
 """process-loopのスーパーバイザーをsystemdのユーザーサービスとして常駐させる。  pyfltr: allow-comment
 
 設定`process_loop_service`の保存で`config.save_mutable_settings`が`saving`を呼び、設定を書き込む前にサービスの状態を設定値へそろえる。
+`atk serve`と違い`update-dotfiles`ではなく設定の保存を契機にするのは、設定画面で有効にした時点で起動するためである。
+設定は環境変数で上書きしない（`SAVED_ONLY_KEYS`）。保存と連動しない値のために、サービスの状態と画面の表示がずれるのを防ぐ。
 有効にするとunitを配置して起動し、スーパーバイザーがサービスの中で稼働したことを確かめてから戻る。
 unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログインを待たずに起動する。
 異常終了（強制終了を含む）は`Restart=on-failure`で起動し直す。スーパーバイザーの状態はファイルにあるので、起動し直したスーパーバイザーが続きから動く。

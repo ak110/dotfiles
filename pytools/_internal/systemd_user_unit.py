@@ -10,6 +10,9 @@ from pytools._internal import common, log_format
 logger = logging.getLogger(__name__)
 
 
+# `~/.local/bin`をmiseのshimより先に置き、実体を持つコマンドを優先する。  pyfltr: allow-comment
+# `ExecStart`を絶対パスで書いても、起動されたプログラムが実行ファイル名で解決する  pyfltr: allow-comment
+# 外部コマンドには及ばないためである。  pyfltr: allow-comment
 USER_UNIT_PATH_ENVIRONMENT = (
     "Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
 )

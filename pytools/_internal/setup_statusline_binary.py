@@ -53,7 +53,9 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
     `origin/master`との差分がある場合は、解決済みmiseからstatuslineをビルドする。
     それ以外の場合は、作業ツリーのバージョンに対応するGitHub Release（`statusline-v<version>`）から取得する。
     差分があってmiseがない場合は、作業ツリーのバージョンが未公開のため`origin/master`のバージョンを取得する。
-    上流が`origin/master`の作業ツリーで対応するリリースがない場合は、リリース手順の破綻として失敗にする。 pyfltr: allow-comment
+    Gitの状態だけで開発ツリーと判定すると、ビルド手段を持たない環境でstatuslineの導入そのものが止まるためである。
+    上流が`origin/master`の作業ツリーで対応するリリースがない場合は、リリース手順がマージ前の公開を保証するため、手順の破綻として失敗にする。
+    上流がほかのbranchなら公開前のバージョンを指すことがあるため、通知だけにする。 pyfltr: allow-comment
     それ以外の判定・ビルド・取得・配置の失敗は警告を出力してスキップと数える。
     更新できなかった場合は、途中の警告に加えて終わりの案内にも出す（古いバイナリのまま終了0で終わるため）。
     """

@@ -3,6 +3,8 @@
 各ステップは独立して動作し、途中で失敗しても他のステップは継続する。
 ステップ間の順序は先行工程の宣言（`_StepSpec.after`）で表し、互いの成果を使わない
 ステップは同時に実行する。画面には各ステップの出力を列挙順にまとめて表示する。
+同時実行は2026-11-11の測定で維持を決めた（同じcommit・同じホストで交互に実行し、同時実行は17.3〜23.7秒、
+同時1工程の実行は31.4〜45.5秒で、平均の差16.4秒が同じ条件の回の幅を超えた）。  pyfltr: allow-comment
 """
 
 import argparse
@@ -197,6 +199,9 @@ class _StepSpec:
 
     `after`は開始前に完了している必要があるステップ名、`after_all_preceding`は列挙順で前にある
     全ステップを先行工程とする指定、`platforms`は実行対象の`sys.platform`値（空なら全OS）を表す。
+    `after`は、同じ資源（設定ファイル、PATH、npmとmiseの管理領域、plugin cache、`agent-toolkit/`、依存環境のデータ領域、
+    systemd、codexプロセスの稼働判定。サービスの再起動などで間接的に書き換えるものを含む）を扱う工程の組と、
+    先行工程が導入する実行ファイルを使う工程に宣言する。  pyfltr: allow-comment
     `host_resources`は、HOMEで解決されない実機の共有資源（systemdのユーザーマネージャー、`/dev/shm`など）を
     操作するステップであることを表す。HOMEを差し替えた実行（手動観測やテスト）ではこのステップを実行しない。
     `systemctl --user`は`XDG_RUNTIME_DIR`とD-Busで接続先を決めるため、HOMEの差し替えでは隔離できない。

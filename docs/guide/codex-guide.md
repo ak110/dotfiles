@@ -70,12 +70,13 @@ codex-daemon-restart
   - Linux: ソケット接続を`/proc/net/unix`で数え、相手プロセスを`ss`で示す
   - Windows: 稼働中のCodexからdaemon接続し得る起動形（引数なし対話・`resume`・`app-server proxy`など）を接続とみなす（`exec`・`--no-daemon`・`app-server --stdio`・`unix:`以外の`--remote`は除外。未接続を数えて延期する場合がある）
 - 共通の制約: リモート操作が有効なdaemon（`--remote-control`または`~/.codex/app-server-daemon/settings.json`の設定）では遠隔接続を数えられないため延期する。
-  `daemon version`や`thread/loaded/list`は無接続確認に使えない（詳細は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)）
+  `daemon version`や`thread/loaded/list`は疎通とロード済みスレッドを示すだけで、無接続確認に使えない
 
 #### 手動で再起動・起動し直す場合
 
 無接続と`codex app-server daemon version`での稼働を確かめてから実行する。
 Bashでは`codex app-server daemon restart`、Windows PowerShell 5.1（`ssh-unelevated`経由を含む）では次を実行する。
+PowerShell 5.1は正常な進行通知も標準エラーへ出すため、`$ErrorActionPreference = 'Stop'`のまま呼ぶと停止通知を例外として扱い、起動を待たずに終わることがある。
 
 ```powershell
 $previousErrorAction = $ErrorActionPreference

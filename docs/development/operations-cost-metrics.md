@@ -114,7 +114,6 @@ turnで最初に見つかった指示がそのturnを始めた指示で、同じ
 同じ担当が一度読んだ資料（ファイルの読取と`cat`・`sed -n`などの表示の対象のパス）を、範囲や書き方を変えても再び読んだ件数と結果のバイト数を、読み直しの指標（`rereads`）として工程ごとに示す。
 担当をまたぐ読み直し（交代の後任、レビュー担当とその子）は含まないため、回数は読み直しの下限である。
 バイト数は既読の資料を1つでも含む呼び出しの出力全体を数えるため、複合コマンドでは未読の資料の分も含む。
-Codexは`exec_command`の呼び出しと、`exec`のセルの中の`tools.exec_command({cmd: ...})`の両方を読む。
 
 `period`の出力だけが持つ`api_cost`の`orchestrator_wakes`は、スーパーバイザーの歴代のオーケストレーターの応答を、turnを始めた契機ごとに分けた値である。
 契機ごとにturn数（`turns`）・応答数（`responses`）・API換算額（`known_usd`）・1応答が読んだ文脈の平均（`mean_context_tokens`）・トークンの内訳（`tokens`）を、額の大きい順に示す。
@@ -139,15 +138,14 @@ Codexは`exec_command`の呼び出しと、`exec`のセルの中の`tools.exec_c
 レーンを1つに決められない採用も`exec`に入るため、`exec`の1件あたりの額は低めに出る。
 `weekly_forecast_usd`は、全役割の費用を全採用で割った額に週の処理量の目標を掛けた値で、マージ用の取り込みも期間の実際の割合のまま含む。
 
-`lane-run`の工程は`agents_server`の登録を持たないため、`<state_dir>/lane-runs/*/record.json`の会話IDから会話の記録を読む。
-1つの会話が実装と直しのように複数の工程を持つため、応答の時刻で`lane-run-<工程>`の役割へ分ける。
+`lane-run`の1つの会話が実装と直しのように複数の工程を持つため、応答の時刻で`lane-run-<工程>`の役割へ分ける。
 `lane_runs`は記録ごとの費用で、`recorded_usd`（期間内に始めた工程の`cost_usd`の合計）は照合にだけ使う。
 `modes`と`lanes`はレーン担当の工程の集計で、`lane-run`の工程とそのWIを含まない。
 
 `--table`を付けると、JSONの代わりに、週枠別、進め方別（`methods`）、役割別（`known_usd_by_role`）、使い道別（`known_usd_by_use`）、契機別（`orchestrator_wakes`）の費用の表だけを額の大きい順に出す。
 週枠別の表の「続けられる1件あたりドル」は、期間の費用を週枠の消費の割合で割って枠の大きさを求め、週の処理量の目標（`wi_stage_costs_period.py`の`WEEKLY_TARGET`）で割った値である。
 同じ枠をprocess-loop以外の会話も使うと、枠を実際より小さく見積もる。
-費用があって消費が進まなかった枠は「不明」と示し、費用のない枠（使い切った枠など）は行を出さない。
+費用があって消費が進まなかった枠は「不明」と示し、費用のない枠（上限に達した枠など）は行を出さない。
 どちらも「合計」の続けられる額に入らない。
 表の採用の件数は、レーンを1つに決められない採用（`unassigned_adoptions`。代表へまとめた分や、オーケストレーターが直接採否を決めた分）も含む。
 効率の点検と監査役は、JSONの一部だけを読んで役割を見落とさないよう、この表を使う。
@@ -198,8 +196,7 @@ Codexは`exec_command`の呼び出しと、`exec`のセルの中の`tools.exec_c
 
 `period`に`--self-reviews`を渡すと、母集団のレーン担当の配下（孫以下を含む）のセルフレビューの担当（工程が`セルフレビュー`の役割）を、役割ごとに方式別の`self_reviews`へまとめる。
 
-- 返却はセッション記録の`wait`の受領から`review-second-round`と同じ処理で読み、索引を`<state_dir>/session-review/draft-review-index/`に置く。
-  記録のルートは`--record-root`（反復可）で変えられ、既定はClaude Codeの`projects/`とCodexの記録である。
+- 記録のルートは`--record-root`（反復可）で変えられ、既定はClaude Codeの`projects/`とCodexの記録である。
 - 指摘数は各返却の`未解決の指摘数`である。
   担当ごとの最初の返却の値の合計を`first_return_findings`、全返却の合計を`all_return_findings`、最初の返却が0件の担当の数を`first_return_zero`とする。
   再レビューの返却は直した後に残る指摘を数えるため、新しく見つかった欠陥の数は`first_return_findings`で読む。

@@ -129,7 +129,7 @@ cache version管理表、POSIXの原本接続、Windowsの原本接続とファ�
 
 導入時刻が新しい3件、現在導入されているバージョン、目標バージョンは削除候補から外す。
 導入時刻は各バージョンの`.codex-plugin/plugin.json`のmtimeで比べ、取得できないときはバージョンのディレクトリのmtimeを使う。
-候補選定は[Claude Codeの古いバージョン整理](operations-plugin-cache.md)と同じ`plugin_cache_versions.py`を使うが、経過日数では判定しない。
+候補選定はClaude Codeの古いバージョン整理（`prune_claude_plugin_cache.py`）と同じ`plugin_cache_versions.py`を使うが、経過日数では判定しない。
 
 - 稼働中のCodexが起動時のバージョンを使い続けるため、候補の後継バージョンが、更新ループを除く最も早いCodexの起動と同時かそれ以降に導入された場合は残す。
   稼働中のCodexの起動時刻を取得できない場合や、そのキャッシュを直接参照するプロセスがある場合も削除しない。
@@ -163,7 +163,7 @@ agent-toolkitの通常更新では旧versionのパスを維持し、Codexの稼�
 | Codexの古いバージョンの通常整理（`codex_plugin_cache.py`の`prune_retired_versions`） | [通常整理の候補選定と参照判定](#codexの通常整理)。Windowsで移動できないキャッシュも残す | 使用の終了後の`update-dotfiles`で再判定する |
 | Codexの名前の順で優先される旧versionの回収（`codex_plugin_cache.py`の`retire_shadowing_versions`） | Codex 0.172.0はバージョンのディレクトリの名前を文字列の順で比べて最後に並ぶバージョンを使うため、目標より後ろに並ぶバージョンは経過日数によらず回収する（`2.326.0.9995`は`2.326.0.10035`より後ろに並ぶ）。`codex_processes.py`の`session`と`claude_plugin_references.py`の直接参照があれば使用中とみなし、導入したバージョンの信頼を登録しない | post-applyの`deferred`と延期の案内。Codexの終了後に`update-dotfiles`を再実行する |
 | 単体インストーラー（`install-claude.sh --basics-only`・`install-claude.ps1 -BasicsOnly`。agent-basicsだけが対象） | post-apply更新と同じ退避先へ、更新前の全通常versionディレクトリを移動する。旧versionの回収は持たない | 同じ実行で更新と旧versionの復旧を完了する。復旧失敗時は退避先と報告先を表示して非0で終わり、次回の実行で戻す |
-| Claude Codeの古いバージョンcache整理（`prune_claude_plugin_cache.py`） | [通常整理の候補選定と保持者記録](operations-plugin-cache.md#claude-code-plugin-cacheの旧版削除)。直接参照と初回に記録した保持者の稼働を判定し、参照先や保持者記録を確認できないキャッシュも残す | 参照の終了後の`update-dotfiles`で再判定する |
+| Claude Codeの古いバージョンcache整理（`prune_claude_plugin_cache.py`） | 通常整理の候補選定と保持者記録（`prune_claude_plugin_cache.py`・`claude_plugin_references.py`のdocstring）。直接参照と初回に記録した保持者の稼働を判定し、参照先や保持者記録を確認できないキャッシュも残す | 参照の終了後の`update-dotfiles`で再判定する |
 | Claude Codeの有効なバージョンのキャッシュ欠落の修復（`install_claude_plugins.py`） | `claude_plugin_references.py`。導入先を指すプロセスと、起動時刻を問わない稼働中のClaude Codeセッション | Claude Codeのセッションがすべて終了した後に`update-dotfiles`を再実行する |
 | Codexの不要pluginの除去（`install_codex_plugins.py`の`_remove_unused_plugins`） | `codex_processes.py`の役割分類。`session`だけを数え、管理daemonとその補助実行体・更新ループは数えない | 対象を利用するCodexが終了した後に`update-dotfiles`を再実行する |
 

@@ -23,7 +23,7 @@ agent-toolkitはローカルではdotfilesと一緒に使う。
 | Agent Plugins対応ホスト | `plugin.json`を含むパッケージルートを指定し、ホストが対応するスキル・MCPを利用する |
 | Antigravity CLI | dotfilesの更新処理が自動で登録する（生成物の構成は[Antigravityの構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-antigravity.md)を参照） |
 
-ホストごとの構成の分担は[配布の構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-distribution.md)を参照。
+ホストごとの配布方法を選んだ理由は[配布の構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-distribution.md)を参照。
 プラグインの追加だけでdotfilesの全設定が有効になるわけではない。
 ClaudeのZIP作成・アップロードと各環境の設定は[詳細ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照。
 
