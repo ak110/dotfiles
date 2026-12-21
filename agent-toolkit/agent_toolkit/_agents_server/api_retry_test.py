@@ -23,7 +23,7 @@ from agent_toolkit._agents_server import (
     result_projection,
     shared_layout,
     state,
-    status_file,
+    status_rows,
 )
 from agent_toolkit._atk import config
 from agent_toolkit._common import state_paths
@@ -83,7 +83,7 @@ async def _assert_public_error(owner, session, tmp_path, monkeypatch, capsys):
         json.dumps(
             {
                 "version": 1,
-                "sessions": [status_file._serialize_session(session)],
+                "sessions": [status_rows._serialize_session(session)],
             }
         )
     )
@@ -145,7 +145,7 @@ async def test_claude_retry_receive_and_public_projection(tmp_path, monkeypatch,
         retry_at = datetime.datetime.fromisoformat(error["retry_at"])
         assert before + datetime.timedelta(seconds=1) <= retry_at <= after + datetime.timedelta(seconds=1)
         assert session.updated_at == last_activity
-        serialized = status_file._serialize_session(session)
+        serialized = status_rows._serialize_session(session)
         assert serialized["api_error"]["count"] == (11 if scenario == "auth-after-limit" else 7)
         saved = json.loads((shared_layout.status_directory("root-session", tmp_path) / "root.json").read_text())
         assert saved["sessions"][0]["api_error"]["count"] == (11 if scenario == "auth-after-limit" else 7)

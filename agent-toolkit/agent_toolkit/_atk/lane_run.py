@@ -44,6 +44,8 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import remote as git_remote
+lazy from agent_toolkit._atk import publisher_gate
 
 _MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi" / "references" / "lane-run"
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
@@ -275,8 +277,21 @@ class _Run:
             raise _Refused(Check.MISTAKE.explain("通常AWIには--modelが要る"))
         else:
             self.data["wi"] = self.wis[0]
+            if not self.resumed:
+                self.check_integrable()
         if not self.resumed and self.git("status", "--porcelain"):
             raise _Refused(Check.DATA.explain("このコマンドの記録がないのに、作業ツリーに未commitの変更がある"))
+
+    def check_integrable(self) -> None:
+        """統合できない場所では、統合の直前で止まらないよう、始める前に断る。  pyfltr: allow-comment"""
+        repo = git_remote.resolve_repo_identifier(str(self.registration["repo"]))
+        if repo is not None and not publisher_gate.can_publish(repo):
+            raise _Refused(
+                Check.AUTHORITY.explain(
+                    f"{repo}の公開担当は別の場所で、lane-runは統合の直前で止まる。"
+                    "execで担当を起動し、レビューの後にatk lane handoffで公開担当へ渡す"
+                )
+            )
 
     def check_merge_startable(self) -> None:
         if self.data["model"] is not None:
@@ -704,7 +719,7 @@ class _Run:
             else:
                 if state:
                     reviewed.append("--restart-review")
-                self.atk(target, *command, *reviewed, "--check-only")
+                self.atk(target, *command, *reviewed, "--check-only", "--omit-check-names")
             try:
                 if self.data["merge"]:
                     lane_merge_groups.require_complete(

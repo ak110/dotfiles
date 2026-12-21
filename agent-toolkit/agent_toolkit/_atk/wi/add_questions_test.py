@@ -55,26 +55,17 @@ def test_run_report_sync_ignores_later_answer_and_state(tmp_path: pathlib.Path, 
     updated = content.replace("state: inbox", f"state: {outcome}") + "了解した。\n\n## 処理結果\n採否を記録した。\n"
     report.write_text(updated, encoding="utf-8")
     git_repository.commit_all(notes, "answer")
-    assert add_module.has_synced_run_report(notes, run_id="run-1", scope="my-skill")
-    missing = add_module.check_run_report_sync(notes, run_id="run-2", scope="my-skill")
+    assert add_module.has_synced_run_report(notes, run_id="run-1")
+    missing = add_module.check_run_report_sync(notes, run_id="run-2")
     assert missing is not None and missing.reason == "報告用UWIが無い"
     assert missing.confirmed_unsynced
-    assert missing.detail["candidates"] == [
-        {
-            "file": report.name,
-            "state": outcome,
-            "scope": "my-skill",
-            "run_skill_report": "true",
-            "run_skill_run_id": "run-1",
-            "weekly_slot": None,
-        }
-    ]
+    assert missing.detail["candidates"] == []
     report.write_text(updated.replace("分析した。", "追加の分析をした。"), encoding="utf-8")
     assert _gap_reason(notes) == unmatched
     git_repository.commit_all(notes, "edit report")
     assert _gap_reason(notes) == unreached
     git_repository.run_git(notes, "push", "origin", "HEAD")
-    assert add_module.has_synced_run_report(notes, run_id="run-1", scope="my-skill")
+    assert add_module.has_synced_run_report(notes, run_id="run-1")
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -94,7 +85,7 @@ def test_report_sync_distinguishes_remote_failure_from_missing_report(tmp_path, 
         return original(args, cwd, **kwargs)
 
     monkeypatch.setattr(git_command, "run", run)
-    gap = add_module.check_run_report_sync(notes, run_id="run-1", scope="my-skill")
+    gap = add_module.check_run_report_sync(notes, run_id="run-1")
     assert gap is not None and gap.reason == "リモートとの通信結果を確認できない"
     assert "Connection reset by peer" in str(gap.detail["diagnostic"])
     assert "probe-test" not in str(gap.detail["diagnostic"])
@@ -102,8 +93,8 @@ def test_report_sync_distinguishes_remote_failure_from_missing_report(tmp_path, 
 
 def _gap_reason(notes: pathlib.Path) -> str | None:
     """同期を確認できなかった段階の区分を返す。真偽値の判定と同じ結果になることも確かめる。  pyfltr: allow-comment"""
-    gap = add_module.check_run_report_sync(notes, run_id="run-1", scope="my-skill")
-    assert add_module.has_synced_run_report(notes, run_id="run-1", scope="my-skill") is (gap is None)
+    gap = add_module.check_run_report_sync(notes, run_id="run-1")
+    assert add_module.has_synced_run_report(notes, run_id="run-1") is (gap is None)
     if gap is not None:
         assert gap.confirmed_unsynced
     return None if gap is None else gap.reason
@@ -133,12 +124,12 @@ def test_run_report_sync_distinguishes_unreadable_layout_from_unsaved(
 
     with monkeypatch.context() as unreadable:
         unreadable.setattr(pathlib.Path, "iterdir", deny_report_dir)
-        gap = add_module.check_run_report_sync(notes, run_id="run-1", scope="my-skill")
+        gap = add_module.check_run_report_sync(notes, run_id="run-1")
         assert gap is not None
         assert gap.detail["path"] == str(directory)
         assert not gap.confirmed_unsynced
     assert _gap_reason(notes) is None
-    absent = add_module.check_run_report_sync(notes, run_id="run-2", scope="my-skill")
+    absent = add_module.check_run_report_sync(notes, run_id="run-2")
     assert absent is not None and absent.confirmed_unsynced
 
 

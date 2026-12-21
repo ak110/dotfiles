@@ -45,7 +45,8 @@ def _review(tmp_path, capsys, action, *args):
 
 def _save(tmp_path, capsys, review, reason, engine, model):
     source = tmp_path / "decision.json"
-    reserve = review["demand"]["claude"]["suggested_reserve_percent"]
+    # Claudeの`reserve_percent`は判定に使わないため、取り置かない値を保存する。  pyfltr: allow-comment
+    reserve = None
     decision = {
         "reason": reason,
         **review_fields(reserve),
@@ -80,7 +81,7 @@ def test_manual_demand_and_rework_change_the_next_launch(engine_env, tmp_path, m
         },
     )
     review = _review(tmp_path, capsys, "claim", "--work-revision", "週前半・小修正")
-    assert review["demand"]["claude"]["suggested_reserve_percent"] == 25
+    assert "suggested_reserve_percent" not in review["demand"]["claude"]
     assert review["snapshot"]["observations"][0]["windows"][0]["used_percent"] == 95
     _save(
         tmp_path,

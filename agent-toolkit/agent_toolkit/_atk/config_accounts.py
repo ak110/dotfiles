@@ -37,8 +37,8 @@ def account_target(account: str, key: str) -> str:
     return account
 
 
-def update_account_setting(account: str, key: str, value: str | None) -> None:
-    """共有設定の`account_settings`の表で、アカウントの行のキーを書き換える。`None`なら消す。  pyfltr: allow-comment
+def update_account_setting(account: str, key: str, value: str | None) -> bool:
+    """共有設定の`account_settings`の表で、行のキーを書き換え、内容が変わったかを返す。`None`なら消す。  pyfltr: allow-comment
 
     表は全アカウントの値を1つのキーに持つため、同期と排他の内側で読んだ現在の表から書き換える。
     同期前に読んだ表を書き戻すと、他の端末が先に保存した値を古い値へ戻してしまう。
@@ -59,31 +59,46 @@ def update_account_setting(account: str, key: str, value: str | None) -> None:
             table.pop(account, None)
         return _config_settings.normalize_setting("account_settings", json.dumps(table))
 
-    _update_table(updated)
+    return _update_table(updated)
 
 
-def _update_table(updated: Callable[[str], str]) -> None:
+def save_payg_budgets(updates: dict[str, str]) -> tuple[dict[str, str], bool]:
+    """従量課金のアカウント名がある端末の週予算をその名前の行へ書き、残りの更新と変更の有無を返す。  pyfltr: allow-comment
+
+    既定値の0も行へ書く。行を消すと、端末ごとに残る古い週予算へ戻るためである。
+    """
+    if not _config_settings.PAYG_BUDGET_KEYS & updates.keys():
+        return updates, False
+    local = _config_settings.local_setting_strings(_config_settings.load_config_strict()) | updates
+    rows = {key: row for key in updates if (row := _config_settings.payg_budget_row(key, local=local)) is not None}
+    changed = [update_account_setting(row, key, updates[key]) for key, row in rows.items()]
+    return {key: value for key, value in updates.items() if key not in rows}, any(changed)
+
+
+def _update_table(updated: Callable[[str], str]) -> bool:
     """保存先の排他の内側で現在の`account_settings`を読み、`updated`で作った表を書く。  pyfltr: allow-comment
 
     共有設定では同期（pull）の後に読むため、他の端末が先に保存した行や値を上書きしない。
     """
     shared_path = config_shared_migration.shared_write_path()
     if shared_path is not None:
-        config_shared_migration.update_shared_settings(
+        return config_shared_migration.update_shared_settings(
             shared_path,
             lambda current: (
                 current
                 | {"account_settings": updated(_config_settings.raw_mutable_setting("account_settings", shared=current))}
             ),
         )
-        return
     local_path = _config_settings.config_file_path()
     with _config_settings.local_config_lock(local_path):
         saved = _config_settings.load_config_strict()
         local = _config_settings.local_setting_strings(saved)
         # 書く先の端末の表から作る。Git管理でないprivate-notesの表から作ると端末の行を失う。  pyfltr: allow-comment
         table = updated(_config_settings.raw_mutable_setting("account_settings", local=local, shared={}))
+        if saved.get("account_settings") == table:
+            return False
         _config_settings.write_config_locked(local_path, saved | {"account_settings": table})
+    return True
 
 
 def migrate_host_account_settings() -> list[str]:

@@ -23,14 +23,15 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 特典用のキーは[前払いの準備と登録の条件](claude-code-models.md#agyでgemini-apiを使う)を確認してから登録する。
 
 関連する設定キーは次のとおり。
-従量課金の上限とprovider ID・認証情報は端末ごとに契約が異なるため、private-notes同期環境でも共有せず端末ごとに保存する。
+provider IDと認証情報は端末ごとに契約が異なるため、private-notes同期環境でも共有せず端末ごとに保存する。
+従量課金の上限は、従量課金アカウント名のない端末では端末ごと、ある端末ではアカウント名ごとに1つの値で保存する。
 
 | キー | 内容 | 初期値 |
 | --- | --- | --- |
 | `codex_credits_provider` | Codexの有限クレジット用provider ID（`config.toml`の`model_providers`に定義。`openai`および`codex_payg_provider`と同値は不可） | 空 |
 | `codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義した従量課金用provider ID（`openai`も可。未定義時は設定画面に警告が出る） | 空 |
 | `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（`KEY=VALUE`） | 空 |
-| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限） | `0` |
+| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限）。[同じ従量課金アカウント名の端末](claude-code-connection-examples.md#複数端末で同じ従量課金アカウントを合算する)は1つの値を共有する | `0` |
 
 ### 役割ごとの接続順
 
@@ -51,7 +52,9 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
   次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残るときだけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）
 - Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上のとき、`payg`を優先する
 
-従量課金は、該当製品の週次上限へ正の数値または`unlimited`を設定した端末だけで使い、今週（日曜0:00 JST起点）の推定使用額が上限に達すると新規起動とフォールバックを抑止する。
+従量課金は、該当製品の週次上限が正の数値または`unlimited`の端末だけで使う。
+同じ従量課金アカウント名で同じprivate-notesを使う端末では、1台で保存した上限をほかの端末でも使う。
+今週（日曜0:00 JST起点）の推定使用額が上限に達すると新規起動とフォールバックを抑止する。
 Claudeの週予算に上限がある場合、委譲先の起動と追送では、オーケストレーターが配分を見直すための1回分の見込み額を残す。
 ほかの接続も利用上限に達し、設定・許可済みのClaude従量課金で残額を確認でき、正の有限な週予算にオーケストレーターのどの候補も収まらない場合は、`atk wi process-loop status`と`logs`に週予算不足と解除方法を表示する。
 この場合に今週だけ上限を引き上げる承認依頼（UWI）が届く。
@@ -208,6 +211,9 @@ atk config temporary set claude_payg_weekly_budget_usd unlimited
 atk config temporary set codex_payg_weekly_budget_usd unlimited
 atk config temporary show
 ```
+
+同じ従量課金アカウント名の端末があると、最小の値で判定するため、1台の一時指定だけでは上限が上がらない。
+同じ名前の全端末で指定するか、設定画面でアカウントの週予算を変える。
 
 上限で待つか従量課金へ移るかは期間配分の上限の方針が決める（以前の`claude_usage_limit_wait`・`codex_usage_limit_wait`の一時指定は廃止し、終了コード2で拒否する）。
 `atk config temporary clear`で解除すると通常設定へ戻る。

@@ -163,6 +163,8 @@ class QueueRow(typing.TypedDict):
     depends_on: object
     cooldown_until: object
     answered: bool | None
+    elsewhere: typing.NotRequired[bool]
+    """別の場所のprocess-loopが処理中。積み残しに、その場所のレーンの分として数える。  pyfltr: allow-comment"""
 
 
 class Detail(_OwnedEntry):

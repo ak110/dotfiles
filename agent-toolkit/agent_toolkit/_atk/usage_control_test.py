@@ -79,7 +79,7 @@ def test_migrate_only_once_with_temporary_budget_and_revocation(tmp_path: Path, 
     assert [
         (limit["wait"], limit["reserve_percent"], limit["origin"]) for limit in usage_control.projection(snapshot)["limits"]
     ] == [
-        ("always", 10, "initial"),
+        ("always", None, "initial"),
         ("five-hour", None, "initial"),
     ]
     settings = json.loads(values["account_settings"])
@@ -594,7 +594,6 @@ def test_manual_reserve_checks_claude_budget_after_holds_and_delay(tmp_path, mon
     assert "concurrency" not in result
     forecast = result["demand"]["claude"]
     assert forecast["payg_covers_history"] is covered
-    assert forecast["suggested_reserve_percent"] == (None if covered else 18)
     assert usage_control.review("claim", None)["claim"] is None
 
 

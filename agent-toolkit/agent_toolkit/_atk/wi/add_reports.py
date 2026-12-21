@@ -26,7 +26,6 @@ from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import markdown_headings as _markdown_headings
-from agent_toolkit._common import skill_modes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
@@ -60,19 +59,15 @@ def _report_communication_gap(error: OSError | subprocess.SubprocessError) -> Ru
     return RunReportGap("リモートとの通信結果を確認できない", {"diagnostic": redact_secrets(stderr or str(error))})
 
 
-def has_synced_run_report(private_notes: pathlib.Path, *, run_id: str, scope: str) -> bool:
-    """当該実行の起動単位`scope`の報告UWIが、保存本文と同じ内容でcommit・必要なpushへ到達したかを返す。
-
-    `scope`と報告の`scope`は、どちらも`skill_modes.canonical_scope`でそろえて比べる。
-    """
-    return check_run_report_sync(private_notes, run_id=run_id, scope=scope) is None
+def has_synced_run_report(private_notes: pathlib.Path, *, run_id: str) -> bool:
+    """当該実行の報告UWIが、保存本文と同じ内容でcommit・必要なpushへ到達したかを返す。  pyfltr: allow-comment"""
+    return check_run_report_sync(private_notes, run_id=run_id) is None
 
 
 def check_run_report_sync(
     private_notes: pathlib.Path,
     *,
     run_id: str | None,
-    scope: str,
     sync_report: bool = False,
     local_only: bool = False,
     weekly_slot: str | None = None,
@@ -80,9 +75,9 @@ def check_run_report_sync(
 ) -> RunReportGap | None:
     """同期済みなら`None`、未同期なら確認できなかった段階を返す。  pyfltr: allow-comment
 
+    報告は、CLIが保存時に書く実行ID（`run_id`）か週枠（`weekly_slot`）だけで見分ける。
     条件に合う報告用UWIが複数あれば、最も同期に近い段階を返す。
     """
-    expected = skill_modes.canonical_scope(scope)
     if not private_notes.is_dir():
         return RunReportGap("private-notesが無い", {"private_notes": str(private_notes)})
     with _wi_sync.repo_lock(private_notes, timeout=30):
@@ -146,13 +141,10 @@ def check_run_report_sync(
                 if parsed is None:
                     continue
                 data, _body = parsed
-                saved_scope = data.get("scope")
-                same_scope = isinstance(saved_scope, str) and skill_modes.canonical_scope(saved_scope) == expected
                 saved_run = data.get("run_skill_run_id")
                 if not (
                     data.get("type") == WI_TYPE_UWI
                     and data.get("source") == "run-skill"
-                    and same_scope
                     and (data.get("run_skill_report") == "true" or bool(data.get("weekly_slot")))
                     and isinstance(saved_run, str)
                     and (run_id is None or saved_run == run_id)
@@ -161,7 +153,7 @@ def check_run_report_sync(
                     if (
                         data.get("type") == WI_TYPE_UWI
                         and data.get("source") == "run-skill"
-                        and (same_scope or data.get("run_skill_run_id") == run_id)
+                        and (saved_run is None or saved_run == run_id)
                     ):
                         candidates.append(
                             {
@@ -271,7 +263,7 @@ def check_run_report_sync(
         if local_only:
             background_sync.finish_local_save(private_notes, 0, skip=False)
         return check_run_report_sync(
-            private_notes, run_id=run_id, scope=scope, local_only=local_only, weekly_slot=weekly_slot, synced_names=synced_names
+            private_notes, run_id=run_id, local_only=local_only, weekly_slot=weekly_slot, synced_names=synced_names
         )
     if gap is not None:
         return gap
@@ -282,13 +274,13 @@ def check_run_report_sync(
     candidates.sort(key=lambda item: str(item["file"]), reverse=True)
     return RunReportGap(
         "報告用UWIが無い",
-        {"run_id": run_id, "scope": expected, "candidates": candidates[:_CANDIDATE_LIMIT], "candidate_count": len(candidates)},
+        {"run_id": run_id, "candidates": candidates[:_CANDIDATE_LIMIT], "candidate_count": len(candidates)},
         confirmed_unsynced=matched == 0,
     )
 
 
-def has_committed_run_report(private_notes: pathlib.Path, *, run_id: str, scope: str) -> bool:
-    return check_run_report_sync(private_notes, run_id=run_id, scope=scope, local_only=True) is None
+def has_committed_run_report(private_notes: pathlib.Path, *, run_id: str) -> bool:
+    return check_run_report_sync(private_notes, run_id=run_id, local_only=True) is None
 
 
 def _run_report_content(content: str) -> tuple[dict[str, object], str] | None:

@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import pathlib
 import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VARIABLE, input_file_list, named_input_lines
 from agent_toolkit._agents_server.launch_requests_materials import full_review_head, prepare_reader_materials
-from agent_toolkit._common import storage_locations, task_documents
+from agent_toolkit._common import delivery_class, storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import draft_review_responses
@@ -41,6 +42,25 @@ def _continuation_recovery(declaration: task_documents.TaskDocumentDeclaration |
     return guidance + "。定型指示の最小の再実行形: " + json.dumps(forms, ensure_ascii=False)
 
 
+def _rejected_unless_marked[**P, R](build: Callable[P, R]) -> Callable[P, R]:
+    """本文の構築で断った追送を、送り直せると示した拒否のほかは入力の不備（`rejected`）として返す。  pyfltr: allow-comment
+
+    未応答の指摘が残る表のように、宛先側の状態を整えれば同じ内容を送れる拒否は、拒否を作る箇所が`resendable`を付ける。
+    """
+
+    @functools.wraps(build)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return build(*args, **kwargs)
+        except ActionableError as error:
+            if delivery_class.classify(error) == delivery_class.UNDETERMINED:
+                delivery_class.mark(error, delivery_class.REJECTED)
+            raise
+
+    return wrapper
+
+
+@_rejected_unless_marked
 def continuation_prompt(
     launch_prompt: str,
     followup_prompts: tuple[str, ...],

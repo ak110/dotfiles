@@ -1,7 +1,9 @@
-"""今のオーケストレーターが呼んだatkを、スーパーバイザーの会話IDで実行し直す。  pyfltr: allow-comment
+"""今のオーケストレーターの会話を、スーパーバイザーの会話IDと同じ所有者として扱う。  pyfltr: allow-comment
 
 担当・レーン・WIのリースの所有者はスーパーバイザーの会話IDにそろえる（`children.py`）。
-オーケストレーターが`atk wi process-loop exec --`を付け忘れても所有を交代で失わないよう、atkの入口で呼出元を判定する。
+オーケストレーターが`atk wi process-loop exec --`を付け忘れても所有を交代で失わないよう、atkの入口で呼出元を判定し、
+スーパーバイザーの会話IDで実行し直す。
+atkの入口を通らないMCPは、所有の照合で`owner_conversations`を使う。
 atkのすべての起動で通るため、判定に要る記録の読み取りだけを置き、子の起動の部品は一致したときだけ読み込む。
 """
 
@@ -11,6 +13,7 @@ import os
 import pathlib
 import subprocess
 from collections.abc import Sequence
+from typing import Any
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import delegated_session, state_paths
@@ -19,8 +22,8 @@ WORK_DIRECTORY = "work"
 """オーケストレーターの作業ディレクトリの名前。スーパーバイザーが自分の記録の下に作る。  pyfltr: allow-comment"""
 
 
-def supervisor_directory() -> pathlib.Path:
-    return state_paths.state_dir() / "process-loop" / "supervisor"
+def supervisor_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return (state_root or state_paths.state_dir()) / "process-loop" / "supervisor"
 
 
 def orchestrator_cwd() -> pathlib.Path:
@@ -34,6 +37,27 @@ def own_session() -> str | None:
     return None
 
 
+def supervisor_of(state: dict[str, Any] | None) -> str | None:
+    supervisor = None if state is None else state.get("supervisor_id")
+    return supervisor if isinstance(supervisor, str) and supervisor else None
+
+
+def owner_conversations(session_id: str, state_root: pathlib.Path) -> frozenset[str]:
+    """所有の照合で`session_id`と同じ所有者とみなす会話。  pyfltr: allow-comment
+
+    MCPで起動した担当の起動元と引き継ぎ記録の`owner`には、オーケストレーター自身の会話IDが残る。
+    呼出元がスーパーバイザーか今のオーケストレーターなら、スーパーバイザーと歴代のオーケストレーターの全てを返す。
+    担当と、交代した前のオーケストレーターからの呼び出しは、自分の会話だけにする。
+    """
+    state = state_file.read(supervisor_directory(state_root))
+    supervisor = supervisor_of(state)
+    if state is None or supervisor is None or session_id not in (supervisor, state.get("orchestrator")):
+        return frozenset({session_id})
+    rows = state.get("orchestrators")
+    history = [row.get("session_id") for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    return frozenset({session_id, supervisor, *(value for value in history if isinstance(value, str) and value)})
+
+
 def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     """呼出元が今のオーケストレーターならスーパーバイザーの会話IDで実行し直して終了コードを返し、それ以外はNoneを返す。
 
@@ -43,7 +67,7 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     if list(argv[:2]) == ["wi", "process-loop"]:
         return None
     state = state_file.current(supervisor_directory(), own_session())
-    if state is None or not isinstance(supervisor := state.get("supervisor_id"), str) or not supervisor:
+    if (supervisor := supervisor_of(state)) is None:
         return None
     # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かったときだけ読み込む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import children  # noqa: PLC0415

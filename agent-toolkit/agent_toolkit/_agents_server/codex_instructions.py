@@ -42,7 +42,7 @@ _BOUNDARY_PATH_PATTERN = re.compile(rf'<{AUTO_INSERTED_ELEMENT}\b[^>]*\spath="([
 """`atk-auto`要素の開始タグから`path`属性の値を取り出す。"""
 
 
-async def _logged_in_payment(
+async def logged_in_payment(
     request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]], auth: dict[str, Any] | None
 ) -> typing.Literal["subscription"] | None:
     """接続を切り替えない起動の支払い区分を、ChatGPTのログインならサブスクリプションとする。  pyfltr: allow-comment"""
@@ -80,7 +80,7 @@ async def _current_service_tier(
         else await run_file_operation(functools.partial(codex_connection.provider_kind, provider, subscription_provider=None))
     )
     if payment is None and stage is not None and provider is None:
-        payment = await _logged_in_payment(request, auth)
+        payment = await logged_in_payment(request, auth)
     allocated = await run_file_operation(config_resolution.allocated_codex_fast, stage, model, payment, effort=effort, now=now)
     if allocated is not None:
         return allocated

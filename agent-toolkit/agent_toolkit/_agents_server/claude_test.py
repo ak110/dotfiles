@@ -321,6 +321,7 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
                     effort=None,
                     engine="claude",
                     claude_connection="inherit",
+                    confirmed_connection=session.confirmed_connection,
                     claude_role="delegate",
                     label=session.label,
                     created_at=session.created_at,

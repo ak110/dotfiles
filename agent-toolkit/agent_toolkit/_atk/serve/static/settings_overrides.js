@@ -1,5 +1,5 @@
 import {formatCliTime} from "./common.js";
-import {button, control, element, hostLabel, setValue} from "./settings_parts.js";
+import {button, control, createRowSummary, element, hostLabel, setValue} from "./settings_parts.js";
 
 // pyfltr: allow-comment 設定画面の一時指定の行を作る。
 export function createOverrideSections({sections, temporaries, data, ready, getState, actions}) {
@@ -23,14 +23,12 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     let {values} = hostData.temporary;
     const deadline = hostData.temporary.until;
     const reserveKey = "claude_weekly_reserve";
-    const count = element("span", "", "settings-current-values");
+    const {summary, current: count} = createRowSummary(hostLabel(host));
     const showCount = () => {
       const size = Object.keys(values).length;
       count.textContent = size ? `${size}件` : "なし";
     };
     showCount();
-    const summary = element("summary");
-    summary.append(element("strong", hostLabel(host), "settings-row-label"), count);
     replacement.append(summary);
     const body = element("div", "", "settings-row-body");
     // pyfltr: allow-comment この値はkeyの一覧に無く、期限も下の入力欄と別なので、値と期限を1行で示す。

@@ -176,7 +176,8 @@ def _waiting_long(
             if lease.processless_conversation(lease.holder_of(metadata)):
                 continue
             owner = owners.describe(path.name, metadata)
-            if owner is None:
+            # 別の場所が持つ処理中は、その場所の`atk status`が示す。  # pyfltr: allow-comment
+            if owner is None or owner["status"] == str(lease.Status.OTHER_HOST):
                 continue
             facts = {
                 "owner_kind": owner["kind"],

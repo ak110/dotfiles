@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator, Callable
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.serve import web_push
 from agent_toolkit._atk.serve.browser_web_push_test import (  # noqa: F401
     _notification_browser,
 )
@@ -191,3 +192,28 @@ async def test_page_notification_opens_target_after_its_page_is_gone(
             shown = await detail.inner_text()
             await expect(page).to_have_url(f"{base}/?filename={shown}")
             remaining.remove(shown)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(0.8, reason="実ブラウザーでサービスワーカーを登録し、画面を開いたまま更新する。")
+async def test_updated_worker_replaces_old_one_while_page_stays_open(
+    notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _worker_app(notification_browser, tmp_path, monkeypatch) as (_context, page, base, _publish):
+        await _open_with_worker(page, base + "/")
+        await page.reload()
+        assert await page.evaluate("Boolean(navigator.serviceWorker.controller)")
+        updated = tmp_path / "updated_worker.js"
+        updated.write_bytes(web_push.WORKER_SCRIPT.read_bytes() + b"\nself.updatedForTest = true;\n")
+        monkeypatch.setattr(web_push, "WORKER_SCRIPT", updated)
+        replaced = await page.evaluate(
+            """async () => {
+              const changed = new Promise(resolve => {
+                navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), {once: true});
+                setTimeout(() => resolve(false), 5000);
+              });
+              await (await navigator.serviceWorker.getRegistration()).update();
+              return changed;
+            }"""
+        )
+        assert replaced

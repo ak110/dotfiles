@@ -104,7 +104,8 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
   環境変数（`AGENT_TOOLKIT_CONFIG_<キーの大文字>`）か一時指定が優先している間は「既定値に従う」と出さず、実効値と優先元を示す。
   固定を外すには、「設定」で対象のキーの項目を開き、外したい端末の名前の行（全端末で共有する設定は「共通」の行）で「既定値に戻す」を押す。
   CLIでは、その端末で`atk config set <キー> --clear`を実行する（アカウントごとの設定と、表を持つ`repositories`・`account_settings`は対象外）。
-  どちらもその行の保存値を消すだけで、環境変数か一時指定が優先していれば実効値は変わらない。
+  従量課金アカウント名のある端末の週次上限（`*_payg_weekly_budget_usd`）では、`0`の保存も`--clear`も同じ名前の全端末の値を`0`にする。
+  週次上限のこの場合を除き、どちらもその行の保存値を消すだけで、環境変数か一時指定が優先していれば実効値は変わらない。
   画面は保存できれば優先元があっても保存の結果を示し、優先元は行の「実効値」の注記で示す。
   CLI（`--clear`と既定値と同じ値の`set`）は保存値を消したうえで、優先元が残っていれば出力にその優先元を示す。
   終了コードは、優先元の値をCLIが既定値の表記（画面の「既定値:」の表記）と照合した結果で決まる。
@@ -125,10 +126,11 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
 
 | 保存先 | 対象の設定 |
 | --- | --- |
-| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程。エージェントによる変更には該当工程の指示が必要）、アカウント別設定、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
-| 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`・`protected_values`）、`codex_payg_provider`、従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
+| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程。エージェントによる変更には該当工程の指示が必要）、アカウント別設定（従量課金のアカウント名を付けた端末の週次上限を含む）、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
+| 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`・`protected_values`）、`codex_payg_provider`、従量課金のアカウント名（`claude_payg_account`・`codex_payg_account`・`gemini_payg_account`）、アカウント名がない端末の従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
 
-- 従量課金の週予算変更: ブラウザーでは`atk serve`の「設定」→「利用枠」から端末行へ米ドルで入力して保存する（一時指定が有効な間は一時指定が優先。資格情報と課金設定は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
+- 従量課金の週予算変更: ブラウザーでは`atk serve`の「設定」→「利用枠」から端末の行へ米ドルで入力して保存する。
+  同じ従量課金アカウント名で同じprivate-notesを使う端末は1つの行にまとまり、保存した値を全端末で使う（一時指定か環境変数で上書きした端末があれば、どの端末も上書きした値と保存した値の小さい方で判定する。資格情報と接続先は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
 - 別端末でのリポジトリ関連付け: 共有済みのリポジトリはcloneを1コマンドで関連付けられる（`origin`が異なる場合は関連付けない。新規端末で巡回するときは`--process-loop`を追加）
 
 ```bash

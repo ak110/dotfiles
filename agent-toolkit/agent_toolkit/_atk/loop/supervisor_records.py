@@ -339,6 +339,13 @@ class Operations(Protocol):
         """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""
         ...
 
+    def publishing_place(self) -> bool:
+        """この場所が、場所の間で1回でよい定期の仕事を担うか（`publication_scope.publishing_place`）。
+
+        pyfltr: allow-comment
+        """
+        ...
+
     def start_command(self, ident: str, key: str, since: float) -> None:
         """定期の仕事`key`のコマンドを`ident`の名で動かし始め、終わりを待たない。  pyfltr: allow-comment"""
         ...
@@ -440,6 +447,9 @@ AUDIT_URGENT = "【重要】"
 """監査役の返却がこの印を持てば、すぐに起こす。持たない伝言は急がない項目として扱う。  pyfltr: allow-comment"""
 AUDIT_NOTHING = "オーケストレーターへの伝言: なし"
 """監査役の返却がこの行を持てば、それだけではオーケストレーターを起こさず、次の起こしに添える。  pyfltr: allow-comment"""
+AUDIT_REQUESTS_SAVED = (
+    "別の場所への依頼の伝言（スーパーバイザーの記録。配達はatk wi process-loop tell --status <ID>で確かめる）:"
+)
 
 
 class PendingItem(TypedDict, total=False):

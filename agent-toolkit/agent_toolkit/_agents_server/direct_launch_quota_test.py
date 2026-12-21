@@ -33,7 +33,7 @@ def _record_claude_blocked(monkeypatch: pytest.MonkeyPatch, now: int = 2_000_000
 def test_claude_block_uses_the_agents_server_judgement(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_blocked(monkeypatch)
     with pytest.raises(backends.StartCandidateUnavailable):
-        manager_start.check_claude_quota("delegate")
+        manager_start.check_claude_quota("delegate", new_work=True)
 
     reason = direct_launch_quota.blocked_reason("claude", env={})
 
@@ -52,11 +52,33 @@ def test_claude_direct_launch_blocks_even_when_credits_lead_delegation_order(mon
     config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n"})
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
 
-    manager_start.check_claude_quota("delegate")
+    manager_start.check_claude_quota("delegate", new_work=True)
     reason = direct_launch_quota.blocked_reason("claude", env={})
     assert reason is not None
     assert "Claudeの週の利用枠の保護により" in reason
     assert direct_launch_quota.blocked_reason("claude", env={"ANTHROPIC_API_KEY": "direct-api-key"}) is None
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize(
+    ("caller", "finishing", "blocked"), [("lane", False, True), ("lane", True, False), ("main", False, False)]
+)
+def test_claude_direct_launch_paces_only_new_process_loop_work(
+    monkeypatch: pytest.MonkeyPatch, caller: str, finishing: bool, blocked: bool
+) -> None:
+    """起動元の会話（環境変数）からたどってprocess-loopの新しい作業だけを止める。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server import managed_interrupt
+
+    now = 2_000_000_000
+    monkeypatch.setattr(usage_refresh.time, "time", lambda: now)
+    monkeypatch.setattr(time, "time", lambda: now)
+    usage_settings.record_metadata("claude", {"account": "direct-test", "contract": "max"})
+    # 週の半分の経過で使用率60%は、経過の割合を超えている。  pyfltr: allow-comment
+    weekly = {"kind": "weekly_all", "percent": 60.0, "resets_at": now + 7 * 86400 // 2}
+    usage_refresh.record_claude_report({"rate_limits": {"limits": [weekly]}}, contract="max")
+    monkeypatch.setattr(managed_interrupt, "under_supervisor", lambda session_id: session_id == "lane")
+    reason = direct_launch_quota.blocked_reason("claude", env={"CLAUDE_CODE_SESSION_ID": caller}, finishing=finishing)
+    assert (reason is not None) is blocked
 
 
 def test_codex_reserve_block_shows_reason_and_next_action(monkeypatch: pytest.MonkeyPatch) -> None:

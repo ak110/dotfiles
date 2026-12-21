@@ -1,7 +1,7 @@
 # 出所: https://github.com/kuraneko1/gemini-desktop-commander-mcp の proxy/server.py
 # （commit c47a6a8496ab16252b587a8db16ce51964c2d896）。
-# dotfilesでの変更は、承認画面のCSPからform-actionを外したことと、上流への中継で失われたセッションを
-# 作り直す（_sessions.py）ことの2つで、該当箇所にコメントを付けた。
+# dotfilesでの変更は、承認画面のCSPからform-actionを外したことと、複数接続を1つの上流セッションへ集約し
+# JSON-RPCのidを中継の間だけ一意な値へ置き換え、失われたセッションを作り直す（_sessions.py）ことの2つで、該当箇所にコメントを付けた。  pyfltr: allow-comment
 # 許諾表示（MIT License）:
 #
 # MIT License
@@ -47,6 +47,7 @@ Secrets live in ~/.config/mcp-auth-proxy/ (0700):
                            replace the file content with your own password)
   cookie_secret  (0600) - HMAC key for the owner login cookie
   store.json     (0600) - clients, auth codes, access/refresh tokens
+  upstream_session.json - shared upstream session kept across proxy restarts
 
 Usability defaults (tuned so MCP clients such as Gemini stay connected):
   * Access tokens live 30 days (MCP_ACCESS_TTL, seconds).
@@ -67,6 +68,7 @@ import hmac
 import html as _htmlmod
 import json
 import os
+import pathlib
 import re
 import secrets
 import threading
@@ -959,6 +961,7 @@ def main():
     with _lock:
         data = _load_store()
         _save_store(data)
+    _upstream.restore(pathlib.Path(CONF_DIR) / "upstream_session.json")
     srv = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
     srv.daemon_threads = True
     print(f"mcp-auth-proxy listening on {LISTEN_HOST}:{LISTEN_PORT} -> upstream "

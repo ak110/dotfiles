@@ -17,6 +17,7 @@ import dataclasses
 import json
 import pathlib
 import subprocess
+import sys
 import traceback
 
 from agent_toolkit._atk import candidate_exclusions
@@ -70,6 +71,7 @@ from agent_toolkit._atk.loop.supervisor_wakes import WAKE_RECEIPT
 from agent_toolkit._atk.wi import process_loop_release
 from agent_toolkit._common import context_policy, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 __all__ = [
     "BOOT_PROMPT",
@@ -177,7 +179,7 @@ class Supervisor(Commands, Handoffs):
                 self._check_budget_wait(now)
             self._reconcile_failure_questions(now)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
-            traceback.print_exc()
+            print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
             self.state = load(self.directory)
             self._failure_continues(
                 now,
@@ -530,7 +532,10 @@ class Supervisor(Commands, Handoffs):
         try:
             launch = self.ops.start(key, arguments)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            print(f"オーケストレーターの起動（{key}）を照会できない: {error}。次の点検で照会し直す", flush=True)
+            print(
+                f"オーケストレーターの起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
+                flush=True,
+            )
             self._failure_continues(now, LAUNCH_QUERY, LAUNCH_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
             return None
         self._failure_ended(LAUNCH_QUERY)

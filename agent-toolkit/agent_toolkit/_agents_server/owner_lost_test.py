@@ -34,6 +34,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     shared_sweep,
     state,
+    status_descendants,
     status_file,
     wait_targets,
 )
@@ -535,7 +536,7 @@ async def test_activation_keeps_same_named_status_file_of_live_writer(
             assert path.read_bytes() == original
             relocated = directory / f"root-p{os.getpid()}.json"
             assert json.loads(relocated.read_text(encoding="utf-8"))["writer_process"]["pid"] == os.getpid()
-            assert status_file.live_writer_holds_session(_SESSION_ID, tmp_path)
+            assert status_descendants.live_writer_holds_session(_SESSION_ID, tmp_path)
         assert path.read_bytes() == original
         assert not relocated.exists()
 

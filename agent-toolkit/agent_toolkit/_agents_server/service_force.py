@@ -16,7 +16,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import mcp_tools, service_rpc, service_turns, service_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._common import reclaim_records, registry_index, session_launchers, session_registry
+from agent_toolkit._common import delivery_class, reclaim_records, registry_index, session_launchers, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError, with_next_action
 from agent_toolkit._common.rejection import Check
@@ -246,8 +246,11 @@ class ServiceForceControl:
         def read_unfenced() -> dict[str, str]:
             epoch = _launch_fence(self.directory.parent.parent, identifier)
             if any(_active_launch_fence(value) for value in epoch.values()):
-                raise ActionableError(
-                    Check.OWNER.explain("委譲経路の強制停止中のため要求は未配送です"), next_action="停止結果を確認する"
+                raise delivery_class.mark(
+                    ActionableError(
+                        Check.OWNER.explain("委譲経路の強制停止中のため要求は未配送です"), next_action="停止結果を確認する"
+                    ),
+                    delivery_class.RESENDABLE,
                 )
             return epoch
 
@@ -258,8 +261,11 @@ class ServiceForceControl:
             return
         assert isinstance(identifier, str)
         if await self._require_unfenced(identifier) != epoch:
-            raise ActionableError(
-                "受付待ちの間に強制停止が行われたため追送は未配送です", next_action="停止結果を確認してから追送する"
+            raise delivery_class.mark(
+                ActionableError(
+                    "受付待ちの間に強制停止が行われたため追送は未配送です", next_action="停止結果を確認してから追送する"
+                ),
+                delivery_class.RESENDABLE,
             )
 
     async def force_owned(self, launcher: str, identifier: str, timeout: float) -> None:

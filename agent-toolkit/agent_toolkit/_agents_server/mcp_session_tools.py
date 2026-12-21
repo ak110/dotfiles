@@ -71,7 +71,7 @@ _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 
 _QUOTA_DESCRIPTION = (
     "起動中の会話の外から、着手済みの作業を仕上げる起動をするときに理由を渡す。"
-    "Claudeの週の利用枠が次回リセットより前に尽きる見込みで、続ける手段がない環境でも、この起動は後回しにしない。新しい作業には使わない。"
+    "Claudeの週の利用枠の使用率が週の経過の割合を超えていても、この起動はprocess-loopの新しい作業として後回しにしない。新しい作業には使わない。"
 )
 
 
@@ -319,6 +319,7 @@ def register_session_tools(
                 session_launchers.START_OBSERVATION.set(session_launchers.valid_start_observation(start_observation))
             )
             handoff_path = None
+            contract_warning: str | None = None
             ci_fix = False
             replacement_head = None
             start_operation: Callable[[], Awaitable[manager_types.Started]]
@@ -333,6 +334,12 @@ def register_session_tools(
                     whole_contract_path=contract_path,
                     launcher_session_id=launcher,
                 )
+                if launch_kind == "delegate":
+                    contract_warning = await run_file_operation(
+                        launch_requests.whole_contract_lifetime_warning,
+                        whole_contract_path=contract_path,
+                        launcher_session_id=launcher,
+                    )
                 resolved_type = model_type or task_model_type
                 document = launch_requests.resolve_task_document_path(subagent_md_path).resolve()
                 warnings = await check_model_override(
@@ -380,6 +387,11 @@ def register_session_tools(
                     whole_contract_path=contract_path,
                     launcher_session_id=launcher,
                 )
+                contract_warning = await run_file_operation(
+                    launch_requests.whole_contract_lifetime_warning,
+                    whole_contract_path=contract_path,
+                    launcher_session_id=launcher,
+                )
                 delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, prompt, warnings)
                 start_operation = functools.partial(
                     _manager().start,
@@ -418,6 +430,8 @@ def register_session_tools(
                     await run_file_operation(lane_records.mark_ci_fix, pathlib.Path(cwd))
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)
+                if contract_warning is not None:
+                    response.setdefault("warnings", []).append({"scope": "work-contract", "message": contract_warning})
                 if replacement_head is not None:
                     response.setdefault("warnings", []).append({"scope": "startup-input", "message": replacement_head})
                 if ignored_contract:

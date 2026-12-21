@@ -16,7 +16,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
 
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config, payg_launch
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
@@ -179,30 +179,33 @@ def _history(
 
 
 def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bool | None:
-    """Claudeの週次枠の保護が働いていれば理由と解除見込みの文、いなければ偽、観測が古ければNone。  pyfltr: allow-comment
+    """Claudeの週次枠の保護の状態。  pyfltr: allow-comment
 
-    尽きる見込みの時は、続ける手段がない環境の新しい作業だけを後回しにする（判定は`configured_model.claude_quota_block`）。
+    process-loopの新しい作業を止めていれば理由と解除見込みの文、いなければ偽、観測が古ければNoneを返す。
+
+    止めるかは起動の判定と同じ`claude_quota_guard.blocks_new_work`で決める。
     `explain_release`は、解除見込みの前提と、仕上げの起動を続ける方法を文へ加える。
     """
-    if config.claude_reserve_threshold() is None:
+    if not config.claude_weekly_guard_enabled():
         return False
     window, prediction = claude_quota_guard.observed(now=now)
     if window is None or claude_quota_guard.stale(window, now=now):
         return None
     decision = claude_quota_guard.evaluate(prediction, window=window)
+    payg = decision.reason == "pace" and payg_launch.available("claude", "execute", include_reservations=False)
+    if not claude_quota_guard.blocks_new_work(decision, payg_available=payg):
+        return None if prediction.kind in {"missing", "expired"} else False
     if decision.reason == "reached":
         return "週次枠の保護（理由 上限到達）"
-    if decision.reason == "pace":
-        estimate = claude_quota_guard.format_release_estimate(
-            claude_quota_guard.released_at(window, now=now), explain=explain_release
-        )
-        until = f"、{estimate}" if estimate else ""
-        finishing = "。着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" if explain_release else ""
-        return (
-            "週次枠の保護（理由 次回リセットより前に尽きる見込み。"
-            f"続ける手段がなければ新しい作業を後回しにする{until}）{finishing}"
-        )
-    return None if prediction.kind in {"missing", "expired"} else False
+    estimate = claude_quota_guard.format_release_estimate(
+        claude_quota_guard.released_at(window, now=now), explain=explain_release
+    )
+    until = f"、{estimate}" if estimate else ""
+    finishing = "。着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" if explain_release else ""
+    return (
+        "週次枠の保護（理由 使用率が前回のリセットからの経過の割合を超えている。"
+        f"従量課金の週予算がないため、process-loopの新しい作業をClaudeで始めない{until}）{finishing}"
+    )
 
 
 def claude_quota_pressed(now: float) -> bool:
@@ -368,6 +371,7 @@ def backlog(
 
     数えるのは、今も選定候補（inboxで着手可能）で窓の開始時点もinboxだったものと、
     process-loopのレーンに割り当てて処理中で窓の開始時点にinboxか処理中だったものである。
+    レーンは全部の場所の分を数える（別の場所のprocess-loopが処理中の行は`elsewhere`が真）。
     窓の開始時点の状態で、窓の中の保留の解除と押さえの解放を除き、本文への追記やコメントでは除かない。
     窓の中で投入されたもの、依存先が窓の中で変わったもの（回答・採用など）、冷却期限が窓の中で明けたものも除く。
     `changes`は`_history(touched=True)`、`start_states`は`_window_start_states`の結果を受け取る。
@@ -384,7 +388,11 @@ def backlog(
             continue
         initial = start_states.get(name)
         waiting = row["state"] == "inbox" and row["ready"] is True and initial == "inbox"
-        in_lane = row["state"] == "processing" and name in lane_wis and initial in {"inbox", "processing"}
+        in_lane = (
+            row["state"] == "processing"
+            and (name in lane_wis or row.get("elsewhere") is True)
+            and initial in {"inbox", "processing"}
+        )
         if not (waiting or in_lane):
             continue
         dependencies = row.get("depends_on")
@@ -529,15 +537,6 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             "actions": {"スーパーバイザーの停止": not running},
         }
 
-    async def publishers(_host: str) -> dict[str, list[str]]:
-        import asyncio  # noqa: PLC0415
-
-        from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
-
-        rows = await asyncio.to_thread(publisher_status.notices, operations.publisher_inbox)
-        return {"publisher_notices": rows}
-
-    store.register("loop-publishers", publishers, 60, watched_only=True)
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)
 
     @app.get("/api/process-loop/status")
@@ -553,7 +552,6 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         return json_no_store(
             {
                 **entry.value,
-                **(store.get("loop-publishers").value or {}),
                 "stale": lost or entry.error is not None or store.get("loop-host").error is not None,
                 "places": [dataclasses.asdict(item) for item in places],
             }

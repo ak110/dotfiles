@@ -43,6 +43,7 @@ from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
+from agent_toolkit._atk.wi import lease_owner as wi_lease_owner
 from agent_toolkit._atk.wi import mutations as awi_mutations
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import repo as awi_repo
@@ -298,10 +299,6 @@ class Operations:
             result, key=lambda item: (item.get("when_idle") is not True, str(item["filename"])), reverse=True
         ), warnings
 
-    def publisher_inbox(self) -> list[entry_index.IndexedEntry] | None:
-        entries, warnings = self._entry_index.scan(("inbox",))
-        return None if warnings else entries
-
     def process_loop_queue(self) -> tuple[list[QueueRow], list[dict[str, str]]]:
         entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
         resolver_cache: dict[str, str | None] = {}
@@ -323,6 +320,8 @@ class Operations:
                 "merge_branch": bool(row.metadata.get("merge_branch")),
                 "depends_on": row.metadata.get("depends_on"),
                 "cooldown_until": row.metadata.get("cooldown_until"),
+                "elsewhere": row.state == wi_constants.WI_STATE_PROCESSING
+                and wi_lease_owner.held_elsewhere(row.metadata, process_loop=True),
                 "answered": wi_uwi_scan.is_uwi_answered(row.text)
                 if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
                 else None,

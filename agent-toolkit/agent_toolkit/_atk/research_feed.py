@@ -59,8 +59,7 @@ RESULT_UWI: _ResultUWI = {
         "各購読提案に対象・追加か削除か・根拠・採否と、反映したフラグと値を書く。"
     ),
     "report": (
-        "提案の有無にかかわらず、`atk wi add --type=uwi --question-type=post-approval --body-file <原稿> --source=run-skill "
-        "--scope=<起動入力のaccepted_scopesの先頭>`で"
+        "提案の有無にかかわらず、`atk wi add --type=uwi --question-type=post-approval --body-file <原稿> --source=run-skill`で"
         "「# 報告: 週次の外部情報の調査の結果（<実行日>、登録済みの全リポジトリ）」と題する1件を保存する。"
         "表題直後に、登録したAWI（提案IDとファイル名）と反映した購読の変更、または改善提案がないことと理由を伝える。"
         "見送った提案は理由を書く。"

@@ -28,7 +28,13 @@ from agent_toolkit._agents_server.service_force import _force_target
 from agent_toolkit._agents_server.service_session_local import _RESULT, ServiceLocalSessionControl
 from agent_toolkit._agents_server.service_session_move import _caller_payload, _restore_caller
 from agent_toolkit._agents_server.shared_layout import valid_session_id
-from agent_toolkit._common import connection_limit, registry_forwarding, runtime_environment, session_registry
+from agent_toolkit._common import (
+    connection_limit,
+    delivery_class,
+    registry_forwarding,
+    runtime_environment,
+    session_registry,
+)
 from agent_toolkit._common.next_action import ActionableError
 
 # 分割前と同じサービス内の所有状態を、このmixinと実体の間で共有する。
@@ -322,29 +328,44 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             if predecessor is not None:
                 previous = await self._read_owned_handoff(owners, predecessor)
                 if previous is None or previous["state"] != "started" or previous["result"]["session_id"] != identifier:
-                    raise ActionableError(
-                        Check.OWNER.explain("引き継ぎ起動が確定していないため、追送は未配送です"),
-                        next_action="前任を起動した会話からstart_statusで同じ要求を照会する",
+                    raise delivery_class.mark(
+                        ActionableError(
+                            Check.OWNER.explain("引き継ぎ起動が確定していないため、追送は未配送です"),
+                            next_action="前任を起動した会話からstart_statusで同じ要求を照会する",
+                        ),
+                        delivery_class.RESENDABLE,
                     )
             if (current is None or current.status not in {"starting", "running"}) and (
                 outgoing := await self._read_owned_handoff(owners, identifier)
             ) is not None:
                 if (successor := service_start_requests.handoff_successor(outgoing)) is not None:
-                    raise ActionableError(
-                        Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。後任 {successor} へ引き継ぎ済みです"),
-                        next_action=f"`show`に後任 {successor} を指定して状態を確かめ、続けるなら後任へ`send_message`を送る",
+                    raise delivery_class.mark(
+                        ActionableError(
+                            Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。後任 {successor} へ引き継ぎ済みです"),
+                            next_action=(
+                                f"`show`に後任 {successor} を指定して状態を確かめ、続けるなら後任へ`send_message`を送る"
+                            ),
+                        ),
+                        delivery_class.REJECTED,
                     )
                 request_id = self.start_requests.handoff_id(identifier, outgoing.get("attempt", 1))
-                raise ActionableError(
-                    Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。start_statusのrequest_id: {request_id}"),
-                    next_action=f"request_id={request_id} をstart_statusで照会する",
+                # pyfltr: allow-comment 引き継ぎの記録がある前任は、起動の成否によらず追送を受け付けない。
+                raise delivery_class.mark(
+                    ActionableError(
+                        Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。start_statusのrequest_id: {request_id}"),
+                        next_action=f"request_id={request_id} をstart_statusで照会する",
+                    ),
+                    delivery_class.REJECTED,
                 )
         except ActionableError:
             raise
         except (OSError, KeyError, TypeError, ValueError) as error:
-            raise ActionableError(
-                "引き継ぎ起動の照会が成立せず、追送は未配送です",
-                next_action="起動照会を復旧し、start_statusで同じ要求を照会する",
+            raise delivery_class.mark(
+                ActionableError(
+                    "引き継ぎ起動の照会が成立せず、追送は未配送です",
+                    next_action="起動照会を復旧し、start_statusで同じ要求を照会する",
+                ),
+                delivery_class.RESENDABLE,
             ) from error
 
     async def owned_call(
@@ -424,7 +445,9 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 else:
                     requesting, _environment, _codex = self.managers.caller_identity(caller, params)
                     if requesting != transfer.owner or parent != transfer.physical_parent:
-                        raise ownership.transferred_error(identifier, transfer.owner)
+                        raise delivery_class.mark(
+                            ownership.transferred_error(identifier, transfer.owner), delivery_class.REJECTED
+                        )
                 with self.managers._bound(conversation):
                     selected = mcp_tools._SELECTED_MANAGER.set(conversation.manager)
                     try:
@@ -435,8 +458,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
         except service_turns.MoveRequired:
             return {"move_required": True}
         except ActionableError as error:
-            rejected = CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
-            return {"result": rejected.model_dump(by_alias=True, exclude_none=True)}
+            return {"result": _rejection(params, error).model_dump(by_alias=True, exclude_none=True)}
 
     async def call_tool(self, context: Any, params: CallToolRequestParams) -> Any:
         try:
@@ -450,7 +472,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 )
                 return _RESULT.validate_python(value)
         except ActionableError as error:
-            return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
+            return _rejection(params, error)
 
     async def _call_tool(self, context: Any, params: CallToolRequestParams) -> Any:
         caller = runtime_environment.current()
@@ -503,15 +525,20 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 try:
                     await stack.enter_async_context(lock)
                 except OSError as error:
-                    raise ActionableError(
-                        Check.OWNER.explain(f"先行の操作を待機中または所有の確認ができません: {error}"),
-                        next_action="showでsessionと処理中の操作を確認し、先行処理の後に再実行する",
+                    raise delivery_class.mark(
+                        ActionableError(
+                            Check.OWNER.explain(f"先行の操作を待機中または所有の確認ができません: {error}"),
+                            next_action="showでsessionと処理中の操作を確認し、先行処理の後に再実行する",
+                        ),
+                        delivery_class.RESENDABLE,
                     ) from error
                 transfer = await run_file_operation(ownership.lookup, identifier, root)
                 if transfer is not None:
                     authority, _environment, _native = self.managers.caller_identity(caller, params)
                     if authority != transfer.owner:
-                        raise ownership.transferred_error(identifier, transfer.owner)
+                        raise delivery_class.mark(
+                            ownership.transferred_error(identifier, transfer.owner), delivery_class.REJECTED
+                        )
                 if params.name in {"send_message", "stop"}:
                     recovered = await self._recover_unindexed_owner(caller, params, identifier, transfer)
                     if recovered is not None:
@@ -551,9 +578,12 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 return None
             raise
         if value.get("move_required"):
-            raise ActionableError(
-                "記録された所有元では操作の受付を確認できず、要求は未配送です",
-                next_action="showで同じsessionの状態と所有元を確認する",
+            raise delivery_class.mark(
+                ActionableError(
+                    "記録された所有元では操作の受付を確認できず、要求は未配送です",
+                    next_action="showで同じsessionの状態と所有元を確認する",
+                ),
+                delivery_class.RESENDABLE,
             )
         return _RESULT.validate_python(value["result"])
 
@@ -572,16 +602,19 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             if not service_transport.process_alive(owner["process"]):
                 # 所有世代が終了している。登録簿の所有者喪失の判定（中断の公開・委譲先CLIの停止）を使う。
                 return False
-            raise ActionableError(
-                f"session {identifier}の所有照会に失敗し、要求は未配送です: owner_generation={owner['generation']}; "
-                f"owner_server_instance={owner.get('server_instance')}; owner_process={owner['process']}; "
-                f"queried_generation={self.generation}; error={type(error).__name__}: {error}",
-                next_action=(
-                    "同じ前提で待機や再発行を繰り返さない。"
-                    "所有世代のプロセスが応答を再開するかをagents_serverの`list`が返す`server_generations`と`show`で確かめ、"
-                    "応答しないままなら所有世代のプロセスを処置する。処置の前に、そのプロセスが自身のMCP接続先"
-                    "（`queried_server_instance`）ではないことを確かめる"
+            raise delivery_class.mark(
+                ActionableError(
+                    f"session {identifier}の所有照会に失敗し、要求は未配送です: owner_generation={owner['generation']}; "
+                    f"owner_server_instance={owner.get('server_instance')}; owner_process={owner['process']}; "
+                    f"queried_generation={self.generation}; error={type(error).__name__}: {error}",
+                    next_action=(
+                        "同じ前提で待機や再発行を繰り返さない。"
+                        "所有世代のプロセスが応答を再開するかをagents_serverの`list`が返す`server_generations`と`show`で確かめ、"
+                        "応答しないままなら所有世代のプロセスを処置する。処置の前に、そのプロセスが自身のMCP接続先"
+                        "（`queried_server_instance`）ではないことを確かめる"
+                    ),
                 ),
+                delivery_class.RESENDABLE,
             ) from error
 
     def _known_owner(self, instance: str, *, generation: str | None = None) -> service_types.ReadyTarget | None:
@@ -605,16 +638,31 @@ class ServiceSessionControl(ServiceLocalSessionControl):
         issues = await self.managers.foreign_owner_issues({resolution.server_instance})
         if error := issues.get(resolution.server_instance):
             assert error.next_action is not None
-            raise ActionableError(f"{error} 要求は未配送です。", next_action=error.next_action)
+            raise delivery_class.mark(
+                ActionableError(f"{error} 要求は未配送です。", next_action=error.next_action), delivery_class.RESENDABLE
+            )
         if os.name == "nt" and resolution.state is session_registry.Resolution.RUNNING:
-            raise ActionableError(
-                Check.OWNER.explain(f"session {identifier}の所有世代は現在の管理サービスの名前空間にありません"),
-                next_action=(
-                    "元のセッションと同じ昇格状態で動くホストから、MCPの`show`を実行してください。"
-                    "所有状況を確認するまでは、同じ送信や停止を繰り返さないでください。"
+            raise delivery_class.mark(
+                ActionableError(
+                    Check.OWNER.explain(f"session {identifier}の所有世代は現在の管理サービスの名前空間にありません"),
+                    next_action=(
+                        "元のセッションと同じ昇格状態で動くホストから、MCPの`show`を実行してください。"
+                        "所有状況を確認するまでは、同じ送信や停止を繰り返さないでください。"
+                    ),
                 ),
+                delivery_class.RESENDABLE,
             )
         return None
+
+
+def _rejection(params: CallToolRequestParams, error: ActionableError) -> CallToolResult:
+    """配送前に断った`send_message`の拒否文へ、拒否を作った箇所が付けた配送区分の行を載せる。  pyfltr: allow-comment
+
+    区分の無い拒否は`undetermined`として載せる。ほかの操作の拒否には区分の行を付けない。
+    """
+    if params.name == "send_message":
+        delivery_class.annotate(error)
+    return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
 
 
 def _terminal_record(identifier: str, state_root: pathlib.Path) -> tuple[session_registry.SessionResolution, bool]:

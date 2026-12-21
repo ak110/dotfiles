@@ -202,6 +202,22 @@ def holder_of(data: Mapping[str, object]) -> Holder | None:
     return Lease.parse(data.get(LEGACY_KEY)) or Owner.parse(data.get(KEY))
 
 
+def held_elsewhere(data: Mapping[str, object], *, process_loop: bool = False, here: _place.Place | None = None) -> bool:
+    """別の場所（`_atk/place.py`、既定はこの場所）が持つ所有か。`process_loop`ではprocess-loopとその委譲先の所有だけを数える。
+
+    process-loopが2か所以上で動く時に、場所ごとの上限と要対応から別の場所の処理中を除き、全体の積み残しには数えるために使う。
+    pyfltr: allow-comment
+    """
+    holder = holder_of(data)
+    if holder is None or holder.place.same(here or _place.current()):
+        return False
+    if not process_loop:
+        return True
+    if isinstance(holder, Lease):
+        return holder.process_loop or holder.delegated
+    return holder.kind in {Kind.PROCESS_LOOP, Kind.DELEGATE}
+
+
 def lease_id(text: str) -> str | None:
     parsed = parse_frontmatter(text)
     holder = holder_of(parsed[0]) if parsed is not None else None

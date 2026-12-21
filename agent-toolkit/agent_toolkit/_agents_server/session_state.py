@@ -39,6 +39,7 @@ class SessionState:
     claude_credit_source: api_credits.CreditSource | None = dataclasses.field(default=None, repr=False)
     gemini_connection: str | None = None
     claude_connection: str | None = None
+    confirmed_connection: str | None = None
     claude_role: str | None = None
     claude_connection_diagnostics: tuple[str, ...] = ()
     claude_mcp_diagnostics: tuple[str, ...] = ()
@@ -69,6 +70,8 @@ class SessionState:
     prompt: str = ""
     explicit_role_model: bool | None = None
     task_role: str | None = None
+    claude_quota_new_work: bool = False
+    """起動の時に決めた、process-loopの新しい作業か（`manager_start.quota_new_work`）。  pyfltr: allow-comment"""
     start_request: StartRequest | None = dataclasses.field(default=None, repr=False)
     unstarted_switch_attempted: bool = False
     unstarted_switch_excluded: dict[contracts.ModelCandidate, str] = dataclasses.field(default_factory=dict, repr=False)

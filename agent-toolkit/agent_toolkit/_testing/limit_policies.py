@@ -43,7 +43,7 @@ def commit(*policies: usage_allocation.LimitPolicy) -> None:
     assert store.commit(claim, decision)
 
 
-def review_fields(reserve: int | None = 10) -> dict[str, object]:
+def review_fields(reserve: int | None = None) -> dict[str, object]:
     return {
         "concurrency": 2,
         "limits": [

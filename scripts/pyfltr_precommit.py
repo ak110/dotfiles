@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -18,6 +19,7 @@ import tomllib
 import typing
 
 from agent_toolkit._common.rejection import Check
+lazy import _pyfltr_precommit_listing as listing
 lazy import pyfltr.verification_sync
 lazy import yaml
 lazy from agent_toolkit._atk import run_command
@@ -103,6 +105,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="atk lane integrateへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
     )
+    parser.add_argument(
+        "--list-checks",
+        action="store_true",
+        help="--integrationと組で指定し、同じ選択で実行する検査の名前を、検査を起動せずにJSONの配列で出す。",
+    )
     parser.add_argument("--comment-check", action="store_true", help="除外設定を適用してコメントだけを検査する。")
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
     parser.add_argument(
@@ -134,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(Check.MISTAKE.explain("検証方法を同時に指定できない"))
     if args.verification_manages_slot and args.integration is None:
         parser.error(Check.MISTAKE.explain("--verification-manages-slotは--integrationと組で指定する"))
+    if args.list_checks and args.integration is None:
+        parser.error(Check.MISTAKE.explain("--list-checksは--integrationと組で指定する"))
     if args.hook and (not args.files or args.static_record is not None or base is not None):
         parser.error(Check.MISTAKE.explain("--hookにはprekの対象パスを指定する"))
     if base is not None and args.files:
@@ -147,7 +156,10 @@ def main(argv: list[str] | None = None) -> int:
     if base is not None:
         label = "統合の検証" if args.integration is not None else "初回実行レビュー前の静的検査"
         try:
-            return _run_changed(pathlib.Path.cwd(), pyfltr, base, label=label, tests=args.integration is not None)
+            run = functools.partial(
+                _run_changed, pathlib.Path.cwd(), pyfltr, base, label=label, tests=args.integration is not None
+            )
+            return listing.run(run) if args.list_checks else run()
         except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as exc:
             stderr = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else None
             diagnostic = stderr.decode("utf-8", errors="replace").strip() if isinstance(stderr, bytes) else stderr
@@ -463,9 +475,11 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         import _pyfltr_precommit_statusline  # noqa: PLC0415
         import verification_records  # noqa: PLC0415
 
-        if statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS):
+        if listing.active():
+            listing.add_preconditions(root, commit, timeout=_QUERY_TIMEOUT_SECONDS)
+        elif statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS):
             return statusline
-        if impact_error := verification_records.check_integration_impact_record(root, commit):
+        elif impact_error := verification_records.check_integration_impact_record(root, commit):
             return impact_error
     changes = git_command.run(
         ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--diff-filter=AMT", commit, "HEAD", "--"],
@@ -519,9 +533,10 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     print(f"{_INPUTS_LINE}{_inputs_identity()}", flush=True)
     narrowed = _narrowed_tests(root, os.environ.get(_PREVIOUS_RECORD_ENV), label=label)
     # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
-    with execution_slot.hold(
+    slot = execution_slot.hold(
         label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
-    ):
+    )
+    with contextlib.nullcontext() if listing.active() else slot:
         # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
         same_head = narrowed is not None and _previous_head() == _head(root)
         others = [name for name in config.commands if name != "pytest"]
@@ -934,22 +949,19 @@ def _run_pyfltr(
     always_targets: bool = False,
     prefix: list[str] | None = None,
 ) -> int:
-    return subprocess.run(
-        [
-            *(prefix or []),
-            executable,
-            "ci",
-            "--disable",
-            ",".join(excluded),
-            *([] if always_targets else ["--no-always-targets"]),
-            "--output-format=jsonl",
-            "--no-quiet",
-            *paths,
-        ],
-        cwd=root,
-        env=env,
-        check=False,
-    ).returncode
+    argv = [
+        executable,
+        "ci",
+        "--disable",
+        ",".join(excluded),
+        *([] if always_targets else ["--no-always-targets"]),
+        "--output-format=jsonl",
+        "--no-quiet",
+        *paths,
+    ]
+    if listing.active():
+        return listing.add_pyfltr(root, argv, excluded, timeout=_QUERY_TIMEOUT_SECONDS)
+    return subprocess.run([*(prefix or []), *argv], cwd=root, env=env, check=False).returncode
 
 
 def _marker_deselected_tests(root: pathlib.Path, paths: list[str]) -> set[str]:

@@ -25,7 +25,7 @@ from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.config_resolution import (
-    claude_reserve_threshold,
+    claude_weekly_guard_enabled,
     codex_auto_reset_enabled,
     codex_reserve_margin,
     connection_order,
@@ -79,7 +79,7 @@ __all__ = [
     "_config_env_name",
     "_config_file_path",
     "atomic_write",
-    "claude_reserve_threshold",
+    "claude_weekly_guard_enabled",
     "codex_auto_reset_enabled",
     "codex_reserve_margin",
     "config_environment_variable_names",
@@ -142,8 +142,9 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
         _config_settings.validate_mutable_setting(key, value, stored=True)
         config_stage_models.check_new_candidates(key, value)
     updates = {key: _config_settings.normalize_setting(key, value) for key, value in updates.items()}
+    updates, budgets_changed = config_accounts.save_payg_budgets(updates)
     updates, defaults = config_defaults.partition_default_values(updates)
-    defaults_changed = config_defaults.remove_saved_keys(defaults)
+    defaults_changed = config_defaults.remove_saved_keys(defaults) or budgets_changed
     env_updates = {key: value for key, value in updates.items() if key in env_values.SECRET_LINE_KEYS}
     env_changed = config_env.save(env_updates) if env_updates else False
     updates = {key: value for key, value in updates.items() if key not in env_updates}

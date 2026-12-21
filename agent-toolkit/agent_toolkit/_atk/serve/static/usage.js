@@ -21,11 +21,10 @@ function link(text, href) {
   return node;
 }
 
-// pyfltr: allow-comment Claudeの全体週次枠は、サーバーが新規起動の保護と同じ直近の消費速度で求めた見込み（forecast）を使う。値を渡さない旧版の端末と他の枠は窓の開始からの平均で計算する。
+// pyfltr: allow-comment 見込みは窓の開始からの平均で計算し、Claudeの週次枠の保護の判定と一致させる。旧版の端末が添える直近の速度の見込み（forecast）は使わない。
 function predictionFor(window, now) {
   if (Number.isFinite(window.resets_at) && window.resets_at <= now) return {kind: "expired"};
-  const local = forecast(window, now);
-  return window.forecast && (local.kind === "exhausted" || local.kind === "sufficient") ? window.forecast : local;
+  return forecast(window, now);
 }
 
 // pyfltr: allow-comment リセット予定を過ぎた枠は今の値を持たないため、行を出さない。

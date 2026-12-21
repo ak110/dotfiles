@@ -512,7 +512,10 @@ def _owned(owner: lease.Owner) -> dict[str, object]:
 def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_to_decide(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """会話を除き、長い処理中・判定できない処理中・待ち直しの続く再確認を要対応へ出す。  pyfltr: allow-comment"""
+    """会話を除き、長い処理中・判定できない処理中・待ち直しの続く再確認を要対応へ出す。
+
+    別の場所が持つ処理中は、その場所の`atk status`が示すので出さない。  pyfltr: allow-comment
+    """
     now = datetime.datetime(2026, 12, 8, 12, tzinfo=datetime.UTC)
     hours = datetime.timedelta(hours=1)
 
@@ -552,7 +555,6 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
     }
     assert {name: row["kind"] for name, row in found.items()} == {
         "long-alive.md": "processing_long",
-        "long-other-host.md": "processing_long",
         "recent-unknown.md": "processing_unknown",
         "recheck-7.md": "recheck_repeated",
     }
@@ -566,7 +568,6 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
         "owner_status": "alive",
         "elapsed_seconds": 25 * 3600,
     }
-    assert found["long-other-host.md"]["owner_status"] == "other_host"
     assert found["recheck-7.md"]["rechecks"] == 7
 
     report.freshness["checked_at"] = "fixture"
@@ -804,3 +805,69 @@ def test_registered_lane_counts_only_for_its_upstream(tmp_path, monkeypatch, bra
     observed = progress_findings.inspect_scope(scope, progress_evidence.Assignments(complete=False), 0, lambda *_: {})
     assert len(observed.registered_wis) == (1 if branch == "develop" else 0)
     assert observed.available_wis == (() if branch == "develop" else (name,))
+
+
+def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_attention(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """別の場所が処理中のWIが何件あっても、この場所のレーンの上限と要対応は変わらない。
+
+    その場所のレーンが扱う処理中を数えると、上限が膨らんで2か所の合計が倍になり、見込み超過や長い処理中が両方の場所に出る。
+    pyfltr: allow-comment
+    """
+    now = datetime.datetime(2026, 12, 21, 12, tzinfo=datetime.UTC)
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
+    monkeypatch.setattr(lease._place, "current", lambda: lease._place.Place("here"))
+    monkeypatch.setattr(lease, "observer", lambda: lease.Observer("here", frozenset(), lambda _session: "running"))
+    monkeypatch.setattr(listing, "_lane_wis", frozenset)
+    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": [], "errors": []})
+    completed = now - datetime.timedelta(days=1)
+    adopted = tuple(
+        (
+            tmp_path / f"20261201-00000{n}-001.md",
+            repo.repo_id,
+            f"# 採用済み\n\n## 処理結果\n\n- 処理日時: {completed.isoformat()}\n",
+            "adopted",
+            "awi",
+        )
+        for n in range(3)
+    )
+    waiting = [f"20261221-100000-{index:03}.md" for index in range(10)]
+    inbox = tuple(
+        (tmp_path / name, repo.repo_id, "---\ntype: awi\nstate: inbox\n---\n# WI\n", "inbox", "awi") for name in waiting
+    )
+    far = [f"20261220-100000-{index:03}.md" for index in range(30)]
+    observation = "# WI\n\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
+    held = tuple(
+        (
+            tmp_path / name,
+            repo.repo_id,
+            serialize_frontmatter(
+                _owned(
+                    lease.Owner(
+                        f"{index:016}", "far", lease.Kind.DELEGATE, f"lane-{index}", None, now - datetime.timedelta(days=2)
+                    )
+                ),
+                observation,
+            ),
+            "processing",
+            "awi",
+        )
+        for index, name in enumerate(far)
+    )
+    times = {row[0].name: completed.timestamp() - 3600 for row in adopted} | {
+        name: (now - datetime.timedelta(days=2)).timestamp() for name in far
+    }
+
+    def attention(entries: tuple[tuple[pathlib.Path, str, str, str, str], ...]) -> tuple[int, list[dict[str, object]]]:
+        names = tuple(row[0].name for row in entries if row[3] in {"inbox", "processing"})
+        scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=names), tmp_path)
+        assigned = progress_evidence.Assignments(complete=True)
+        observed = progress_findings.inspect_scope(scope, assigned, now.timestamp(), lambda *_: times)
+        report = progress_status.Report()
+        progress_status._repository(report, scope, observed, assigned, now.timestamp(), listing.OwnerView(now))
+        return scope.lane_limit, sorted(report.attention, key=json.dumps)
+
+    alone = attention(adopted + inbox)
+    assert attention(adopted + inbox + held) == alone
+    assert alone[0] == 1

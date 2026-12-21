@@ -211,7 +211,7 @@ def test_retired_limit_keys_are_ignored_in_every_store_and_cannot_be_set(
     assert key not in config_settings.MUTABLE_KEY_DEFAULTS
     assert all(key not in keys for keys in config_settings.ACCOUNT_SETTING_KEYS.values())
     assert config_module.limit_policy(engine) == config_resolution.INITIAL_LIMIT_POLICIES[engine]
-    assert config_module.claude_reserve_threshold() == 90.0
+    assert config_module.claude_weekly_guard_enabled() is True
     assert config_module.codex_reserve_margin() is None
 
 

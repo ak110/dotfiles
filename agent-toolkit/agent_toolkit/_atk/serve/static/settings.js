@@ -202,14 +202,14 @@ function saveRows(rows) {
       let message, warning;
       let failed = false;
       try {
-        const result = await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.saved} : {})}});
+        const result = await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})}});
         warning = result.warning;
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
         message = error.message;
       }
-      await loadHost(row.host, {fresh: true});
+      await Promise.all((row.peers ?? [row.host]).map(host => loadHost(host, {fresh: true})));
       if (row.pending !== save) return;
       row.pending = null;
       message ??= "保存しました。";

@@ -123,6 +123,26 @@ def test_collection_binds_import_time_home_to_basetemp(tmp_path: pathlib.Path, w
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="時刻帯の固定はtime.tzsetがある環境だけを対象にする")
+def test_time_zone_is_utc_regardless_of_host(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    (tmp_path / "zone_test.py").write_text(
+        textwrap.dedent("""\
+            import subprocess, sys, time
+
+            OFFSET_AT_COLLECTION = time.localtime().tm_gmtoff
+
+            def test_probe():
+                child = [sys.executable, "-c", "import time; print(time.localtime().tm_gmtoff)"]
+                output = subprocess.run(child, capture_output=True, text=True, check=True).stdout
+                assert (OFFSET_AT_COLLECTION, time.localtime().tm_gmtoff, int(output)) == (0, 0, 0)
+        """),
+        encoding="utf-8",
+    )
+    result = _run_child_pytest(tmp_path, "zone_test.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_agents_server_logging_reclaimed_before_next_test(tmp_path: pathlib.Path) -> None:
     package = tmp_path / "sample"
     package.mkdir()

@@ -506,7 +506,12 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
 
             client.release_resume.set()
             await client.resume_finished.wait()
-            assert [method for method, _params in client.requests] == ["config/read", "thread/read", "thread/resume"]
+            assert [method for method, _params in client.requests] == [
+                "config/read",
+                "thread/read",
+                "thread/resume",
+                "account/read",
+            ]
             response = await manager.send_message(session_id, "後続指示", timeout=1)
 
             assert response["delivery"] == "reply_started"
@@ -552,6 +557,7 @@ async def test_codex_kill_interrupts_turn_with_pending_start_response(
             "config/read",
             "thread/read",
             "thread/resume",
+            "account/read",
             "turn/start",
             "turn/interrupt",
             "thread/archive",

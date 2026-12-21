@@ -16,10 +16,11 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from agent_toolkit._atk import config_repositories, status_resources
+from agent_toolkit._atk import config_repositories, place, status_resources
 from agent_toolkit._atk.loop import (
     boot_state,
     children,
@@ -40,6 +41,7 @@ from agent_toolkit._atk.wi import lease, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.loop import lane_presence
 
@@ -140,9 +142,14 @@ def _git_text(worktree: pathlib.Path, *args: str) -> str | None:
 
 
 def _published_refs() -> dict[str, tuple[pathlib.Path, str]]:
-    """`<リポジトリ>:<系統>`ごとの、作業ツリーと系統のブランチ。  pyfltr: allow-comment"""
+    """この場所が公開を担当するリポジトリの、`<リポジトリ>:<系統>`ごとの作業ツリーと系統のブランチ。  pyfltr: allow-comment
+
+    公開担当が別の場所のリポジトリは、その場所が未公開の変更と公開を確かめる。
+    """
     refs = {}
     for repo, item in publication_scope.repositories().items():
+        if not publication_scope.responsible(repo):
+            continue
         worktree = pathlib.Path(item["path"])
         settings = config_repositories.branch_settings(item)
         branches = settings.branches if settings is not None else [_git_text(worktree, "branch", "--show-current")]
@@ -308,7 +315,12 @@ def _queue(context: Context) -> CommandResult:
     counts["積み残し"] = queue.get("backlog_regular")
     for kind in ("通常", "マージ用"):
         counts[f"未割当{kind}"] = queue["unassigned"].get(kind, {}).get("count")
-    shortfall = snapshot.shortfall_lines(context.directory, context.notes, now=context.now, queue=queue, counts=counts)
+    # 3時間の採用と積み残しは全部の場所の合計なので、未達の伝言は公開担当の場所だけが出す。  # pyfltr: allow-comment
+    shortfall = (
+        snapshot.shortfall_lines(context.directory, context.notes, now=context.now, queue=queue, counts=counts)
+        if publication_scope.publishing_place()
+        else []
+    )
     if counts.get("処理量") is not None:
         counts["観測時刻"] = int(context.now)
     directives = snapshot.recovery_lines(context.directory)
@@ -329,14 +341,19 @@ def _queue(context: Context) -> CommandResult:
 
 
 def _happened(context: Context, since: float) -> str | None:
-    """`since`の後に、採用・公開・着手・停止のどれかがあればその種類。確かめられなければその旨。  pyfltr: allow-comment"""
-    history = snapshot.history(context.notes, context.now)
-    if history is None:
-        return "採用の履歴を読めない"
-    if any(stamp > since for stamp in history[1].values()):
-        return "採用"
+    """`since`の後に、採用・公開・着手・停止のどれかがあればその種類。確かめられなければその旨。
+
+    採用と公開は全部の場所の分を公開担当の場所だけが数え、着手と停止はこの場所の分だけを数える。  pyfltr: allow-comment
+    """
+    if publication_scope.publishing_place():
+        history = snapshot.history(context.notes, context.now)
+        if history is None:
+            return "採用の履歴を読めない"
+        if any(stamp > since for stamp in history[1].values()):
+            return "採用"
+    here = place.current()
     holders = lease.statuses(context.notes, now=context.at, observer=lease.observer()).values()
-    if any(holder.acquired.timestamp() > since for holder, _ in holders):
+    if any(holder.acquired.timestamp() > since and holder.place.same(here) for holder, _ in holders):
         return "着手"
     for worktree, branch in _published_refs().values():
         stamp = _git_text(worktree, "log", "-g", "-1", "--format=%gd", "--date=unix", f"{branch}@{{upstream}}")
@@ -493,7 +510,12 @@ def _followup(context: Context) -> CommandResult:
     filed = {row.metadata.get("target_repo") for row in entries if row.state in open_states and titled.search(row.body)}
     today = datetime.datetime.fromtimestamp(context.now).astimezone().date().isoformat()
     for repo, item in publication_scope.repositories().items():
-        if item.get("edit") == "deny" or repo in filed or pathlib.Path(item["path"]).resolve() in siblings:
+        if (
+            item.get("edit") == "deny"
+            or repo in filed
+            or pathlib.Path(item["path"]).resolve() in siblings
+            or not publication_scope.responsible(repo)
+        ):
             continue
         try:
             path = record_path(context.notes, repo)
@@ -545,10 +567,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--since", type=float, required=True)
     parser.add_argument("--result", type=pathlib.Path, required=True)
     args = parser.parse_args(argv)
-    if scope := os.environ.get(service_distribution.SCOPE_ENV):
-        children.pin_service_scope(scope)
-    context = Context(args.directory, args.supervisor_id, args.since, time.time(), private_notes.default_private_notes())
-    atomic_write(args.result, json.dumps(dataclasses.asdict(execute(args.key, context)), ensure_ascii=False))
+    # 結果と標準エラーは`commands/`のファイルへそのまま残るため、外部の出力が含む秘匿値をここで伏せる。  # pyfltr: allow-comment
+    try:
+        if scope := os.environ.get(service_distribution.SCOPE_ENV):
+            children.pin_service_scope(scope)
+        context = Context(args.directory, args.supervisor_id, args.since, time.time(), private_notes.default_private_notes())
+        result = execute(args.key, context)
+        result = dataclasses.replace(result, text=redact_secrets(result.text))
+        atomic_write(args.result, json.dumps(dataclasses.asdict(result), ensure_ascii=False))
+    except Exception:  # noqa: BLE001  # 未捕捉の例外の本文も伏せてからログへ出す
+        print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
+        return 1
     return 0
 
 

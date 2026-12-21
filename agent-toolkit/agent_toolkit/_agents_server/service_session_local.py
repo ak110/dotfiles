@@ -167,8 +167,8 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
     ) -> set[str]:
         """追送・照会先の引き継ぎ記録を所有しうる会話。物理の親、その会話の委譲元、移譲先の所有者の3つ。  pyfltr: allow-comment
 
-        process-loopのオーケストレーターは、MCPでは委譲元（スーパーバイザー）の会話で起動し、
-        CLIでは自身の会話から追送・照会するため、引き継ぎ記録の`owner`と物理の親が一致しない。
+        process-loopのオーケストレーターは、MCPでは自身の会話、CLIではスーパーバイザーの会話として起動・追送・照会する。
+        この2つと歴代のオーケストレーターを同じ所有者とみなす照合は、`StartRequests.same_owner`が行う。
         2026-12-14に、この経路の追送が「引き継ぎ起動が確定していない」で拒否され、4レーンが約3.5時間止まった。
         """
         owners = {parent}
@@ -334,24 +334,27 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                     try:
                         moved = await service_rpc.request(owner, "move", {"session_id": identifier})
                     except (RuntimeError, OSError, EOFError, TimeoutError) as error:
-                        raise ActionableError(
-                            Check.OWNER.explain(
-                                f"session {identifier}の所有世代からの移譲を確認できず、新しい入力は未配送: "
-                                f"owner_generation={owner['generation']}; error={type(error).__name__}: {error}"
+                        raise delivery_class.mark(
+                            ActionableError(
+                                Check.OWNER.explain(
+                                    f"session {identifier}の所有世代からの移譲を確認できず、新しい入力は未配送: "
+                                    f"owner_generation={owner['generation']}; error={type(error).__name__}: {error}"
+                                ),
+                                next_action=(
+                                    "showで状態と所有世代を確認してから同じ入力を送り直す。"
+                                    "同じ失敗が続く場合は、errorが示す所有世代での失敗の原因を解消してから送り直す"
+                                ),
                             ),
-                            next_action=(
-                                "showで状態と所有世代を確認してから同じ入力を送り直す。"
-                                "同じ失敗が続く場合は、errorが示す所有世代での失敗の原因を解消してから送り直す"
-                            ),
+                            delivery_class.RESENDABLE,
                         ) from error
                     if not moved.get("moved"):
-                        rejection = ActionableError(
-                            Check.OWNER.explain("移譲可能な終了境界を待っています。新しい入力は未配送です"),
-                            next_action="showで状態を確認し、現在の処理の終了後に同じ入力を送る",
+                        raise delivery_class.mark(
+                            ActionableError(
+                                Check.OWNER.explain("移譲可能な終了境界を待っています。新しい入力は未配送です"),
+                                next_action="showで状態を確認し、現在の処理の終了後に同じ入力を送る",
+                            ),
+                            delivery_class.RESENDABLE,
                         )
-                        if params.name == "send_message":
-                            delivery_class.annotate(delivery_class.mark(rejection, delivery_class.RESENDABLE))
-                        raise rejection
                     return await self._call_local(context, params, caller, transfer=transfer)
             send_epoch = None
             if params.name == "send_message" and isinstance(identifier, str) and session_launchers.valid_launcher(identifier):
@@ -397,9 +400,12 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         raise handoff_completed_error(predecessor, existing)
                 if isinstance(identifier, str):
                     if identifier in self._pending_restores or identifier in self._uncertain:
-                        raise ActionableError(
-                            Check.OWNER.explain(f"session {identifier}の所有を確認できず、要求は未配送です"),
-                            next_action="管理サービスの登録簿で所有世代を確認し、通信の復旧後に再照会する",
+                        raise delivery_class.mark(
+                            ActionableError(
+                                Check.OWNER.explain(f"session {identifier}の所有を確認できず、要求は未配送です"),
+                                next_action="管理サービスの登録簿で所有世代を確認し、通信の復旧後に再照会する",
+                            ),
+                            delivery_class.RESENDABLE,
                         )
                     await self._finish_adoption(identifier)
                 next_turn = (
@@ -421,18 +427,26 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                     if inherited_owner is not None and isinstance(identifier, str):
                         child = await self.managers.authorize_handoff_child(parent, identifier, inherited_owner)
                         if params.name == "send_message" and not pathlib.Path(child.cwd).is_absolute():
-                            raise ActionableError(
-                                "所有managerの子sessionに絶対cwdの記録がなく、追送は未配送です",
-                                next_action="所有managerの起動記録でcwdを確認し、確認できるまで追送しない",
+                            raise delivery_class.mark(
+                                ActionableError(
+                                    "所有managerの子sessionに絶対cwdの記録がなく、追送は未配送です",
+                                    next_action="所有managerの起動記録でcwdを確認し、確認できるまで追送しない",
+                                ),
+                                delivery_class.RESENDABLE,
                             )
                         inherited_launcher = inherited_owner.manager.launcher_session_id()
                         if (
                             inherited_launcher is None
                             or self.managers.conversations.get(inherited_launcher) is not inherited_owner
                         ):
-                            raise ActionableError(
-                                Check.OWNER.explain("引き継いだ子の所有会話を確認できず、操作は未実行です"),
-                                next_action="未回収の子はcollect_handoffで回収する。応答欠落時は同じ collection_seq で取り直す",
+                            raise delivery_class.mark(
+                                ActionableError(
+                                    Check.OWNER.explain("引き継いだ子の所有会話を確認できず、操作は未実行です"),
+                                    next_action=(
+                                        "未回収の子はcollect_handoffで回収する。応答欠落時は同じ collection_seq で取り直す"
+                                    ),
+                                ),
+                                delivery_class.RESENDABLE,
                             )
                         send_owner = inherited_launcher
                     if params.name == "send_message" and isinstance(identifier, str):
@@ -621,13 +635,17 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
     ) -> None:
         current = await run_file_operation(ownership.lookup, predecessor, state_root)
         if current is not None:
-            allowed = parent == current.owner or await self.start_requests.succeeds(current.owner, parent)
+            allowed = await self.start_requests.same_owner(current.owner, parent) or await self.start_requests.succeeds(
+                current.owner, parent
+            )
         elif predecessor in started_children:
             allowed = True
         else:
             record = session_registry.registry_directory(state_root) / f"{predecessor}.json"
             recorded = await run_file_operation(session_launchers.read_launcher, record)
-            allowed = recorded == launcher or await self.start_requests.succeeds(recorded, launcher)
+            allowed = await self.start_requests.same_owner(recorded, launcher) or await self.start_requests.succeeds(
+                recorded, launcher
+            )
         if not allowed:
             raise ActionableError(
                 Check.OWNER.explain(

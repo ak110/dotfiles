@@ -1,5 +1,5 @@
 ---
-verified-digest: eb3651277b96f87a8b65a9f58be257d93c5bc478ef2efdf280a9c2194361165b
+verified-digest: f2ebe780f16f41f76acfd5978bec48a28731b316b77151354c6e426cbfe967ff
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -94,12 +94,29 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 同日、自動再開が引き取った結果の印へ引き取った主体を書く変更（WI 20261218-161811-001）の後にも、上の3コマンドと変異2件を実行し、同じ結果だった。
 印は案内と回収の順序を変えず、主体の区別はモデルの外で`_agents_server/manager_recovery_test.py`が直接確かめる。
 
+2026年12月21日、引き継ぎの所有の照合で、スーパーバイザーと歴代のオーケストレーターを同じ所有者とみなす変更（`StartRequests.same_owner`）の後に、モデルと変異2件、引き継ぎと待機の実操作の試験を実行した。
+モデルの9件と、実操作を含む関連の試験206件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
+モデルの所有者は会話1つで表すため、この同一視はモデルの外である。
+MCPとCLIの全ての組、サービスの再起動、オーケストレーターの交代、担当からの拒否は`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
+
+同日、接続の種別を登録簿へ残す変更（`session_registry.publish`の`confirmed_connection`）の後にも、モデル、引き継ぎと待機の実操作の試験、変異2件を実行し、67件の成功と変異の検出を確かめた。
+保存する項目を1つ足すだけで、所有と予約の順序は変わらない。
+
 2026年12月21日、引き継ぎ済みの前任への追送の拒否文と、`start_status`の`started`の応答の表示項目を変えた後に再検証した。
 到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
 後任の予約と所有の順序は変わらず、文面と応答はモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`_agents_server/service_start_requests_test.py`が直接確かめる。
 
+2026年12月21日、管理サービス層が配送前に断った`send_message`の拒否へ配送区分を付ける変更（WI 20261221-111922-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
+拒否の文面と判定の順序は変えず、区分の付与はモデルの外で、`_agents_server/service_send_delivery_class_test.py`と`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
 2026年12月21日、`agents_wait.py`の待機記録の行を説明するdocstringと、`retained_results.py`の警告の文面（WI 20261221-122638-001）だけを変えた後に再検証した（WI 20261221-122835-001）。
 上の変更と合わせた後、Linuxで到達状態は7,788、有界モデルと引き継ぎ・待機の試験51件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
+
+同日、上の3つの変更（所有の照合の同一視、接続の種別の記録、追送の拒否文と`start_status`の表示）を同じ系統へ合わせた後に、モデルの試験9件、引き継ぎ・待機・起動要求の実操作の試験81件、変異2件の検出が成功した。
+さらに`develop`の上の変更（WI 20261221-103611-001・20261218-161811-001・20261221-122835-001）と合わせた後にも、モデルと実操作の試験、変異2件の検出が成功した。
+
+同日、lane-20261218-153034-003（配送区分）へ`develop`（a74d45f825）を取り込んだ後に、上の3コマンドを再実行した。
+到達状態7788で性質の違反はなく、試験68件が成功した。
 
 ## 検査が働く証拠
 

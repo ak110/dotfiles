@@ -152,7 +152,7 @@ _ENTRIES: tuple[_Entry, ...] = (
     _Entry("pytoolsのCLI", paths=(".", "agent-toolkit"), package="pytools", lock="uv.lock", project="pytools"),
     _Entry(
         "pre-commitとレーン統合の静的検査",
-        paths=(".", "agent-toolkit"),
+        paths=("scripts", ".", "agent-toolkit"),
         scripts=("scripts/pyfltr_precommit.py",),
         lock="uv.lock",
     ),

@@ -28,6 +28,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._hooks import notice
+lazy from agent_toolkit._atk.managed_temp import finished_sessions
 
 EVENTS = frozenset({"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"})
 PENDING_CONTEXTS = "antigravity_pending_contexts"
@@ -354,7 +355,9 @@ def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
         },
     )
     if event == "SessionStart":
-        session_state.sweep_stale_states(keep_session_id=session_id)
+        session_state.sweep_stale_states(
+            keep_session_id=session_id, protected_sessions=finished_sessions.protected_state_sessions
+        )
         response = _invoke("rules_context", normalized)
         identity = message_format.auto_message(
             "このセッションの原文が必要な場合は`atk run-script session-review-evidence -- --transcript "

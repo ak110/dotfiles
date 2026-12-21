@@ -176,6 +176,7 @@ def test_restore_reads_previous_public_release_snapshot() -> None:
   "model": {"kind":"value","value":null},
   "effort": {"kind":"value","value":null},
   "engine": {"kind":"value","value":"codex"},
+  "confirmed_connection": {"kind":"value","value":null},
   "fast_mode": {"kind":"value","value":null},
   "codex_model_provider": {"kind":"value","value":null},
   "codex_subscription_provider": {"kind":"value","value":null},

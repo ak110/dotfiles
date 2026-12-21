@@ -12,7 +12,7 @@ import filelock
 import pytest
 
 from agent_toolkit import atk, hook
-from agent_toolkit._atk import run_script, run_skill, run_skill_batch, weekly_account, weekly_schedule
+from agent_toolkit._atk import managed_temp, run_script, run_skill, run_skill_batch, weekly_account, weekly_schedule
 from agent_toolkit._atk.wi import add
 from agent_toolkit._common import (
     diagnostic_process,
@@ -122,7 +122,7 @@ def test_public_meta_cli_selects_report_target_before_running(monkeypatch, tmp_p
         for index in range(2, 4):
             path = notes / inserted.strftime(f"%Y/%m/%Y%m%d-%H%M%S-{index:03d}.md")
             path.write_text(
-                f"---\ntype: uwi\nrun_skill_report: true\nscope: {session_review.LEGACY_BATCH_SCOPE}\n"
+                "---\ntype: uwi\nrun_skill_report: true\nscope: agent-toolkit:session-review-batch\n"
                 "target_repo: github.com/test/other\n---\n",
                 encoding="utf-8",
             )
@@ -628,12 +628,13 @@ def test_public_cli_skips_batch_when_other_target_cannot_be_prepared(tmp_path, m
     scope = tmp_path / "scope.json"
     session_review.write(scope, {})
     failures = []
+    work_dir = managed_temp.create_managed_temp("review-batch")
 
     def prepare(target, **kwargs):
         del kwargs
         if target["session_id"] == "ordinary":
             raise ValueError("通常対象の記録がない")
-        return {"session_id": target["session_id"], "scope_path": str(scope)}
+        return {"session_id": target["session_id"], "scope_path": str(scope), "work_dir": str(work_dir)}
 
     def failure(manifest, path, reason, **kwargs):
         del manifest, kwargs
@@ -655,6 +656,7 @@ def test_public_cli_skips_batch_when_other_target_cannot_be_prepared(tmp_path, m
     assert result.value.code == 1
     assert len(failures) == 1 and "通常対象の記録がない" in failures[0]
     assert {target["session_id"] for target in session_review.pending()} == {"batch", "ordinary"}
+    assert not work_dir.exists(), "対象が残らない準備の領域はすぐ回収する"
 
 
 def _automatic_launch(monkeypatch, launch_id):

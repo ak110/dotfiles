@@ -87,7 +87,7 @@ def _finish() -> dict[str, str | bool]:
         )
     notes = session_review.resolve_report_notes(batch.report_notes)
     try:
-        gap = add_reports.check_run_report_sync(notes, run_id=batch.run_id, scope=session_review.BATCH_SCOPE, local_only=True)
+        gap = add_reports.check_run_report_sync(notes, run_id=batch.run_id, local_only=True)
     except (OSError, ValueError, RuntimeError, filelock.Timeout, subprocess.SubprocessError) as error:
         writer.record_report_step("analysis-finish", {"notes": str(notes), "status": type(error).__name__})
         raise next_action.ActionableError(

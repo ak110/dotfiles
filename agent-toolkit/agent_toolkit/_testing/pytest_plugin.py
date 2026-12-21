@@ -414,6 +414,19 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
     return (yield)
 
 
+def _fix_time_zone() -> None:
+    """試験と、環境を引き継ぐ子プロセスの時刻帯を、実行するホストによらずCIと同じUTCにする。
+
+    ホストの時刻帯のまま実行すると、日本時間を前提にした期待値が手元では成功し、push後のCIで初めて失敗する。
+    別の時刻帯を確かめる試験は、`local_time_jst`などで個別に指定する。
+    `time.tzset`が無いWindowsは対象外で、ホストの時刻帯のまま実行する。
+    pyfltr: allow-comment
+    """
+    if hasattr(time, "tzset"):
+        os.environ["TZ"] = "UTC"
+        time.tzset()
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     """共有検証の所有と一時領域をpytestの寿命へ結び、配布CLIの依存環境の保存先を固定する。
@@ -421,6 +434,7 @@ def pytest_configure(config: pytest.Config) -> None:
     HOMEやキャッシュを一時ディレクトリへ向けたテストから起動すると、未指定ではテストごとに環境を構築し直す。
     保存先そのものを検証するテストは、明示した環境の辞書か`delenv`で上書きする。
     """
+    _fix_time_zone()
     _validate_import_root(config)
     pytest_timeout_floor.apply_lane_default(config)
     pytest_cpu_budget.configure(config)

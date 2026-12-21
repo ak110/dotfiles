@@ -20,7 +20,7 @@ import pathlib
 from collections.abc import Iterator
 from typing import Literal, TypedDict
 
-from agent_toolkit._agents_server import notice_inbox, retained_results, shared_layout, status_file
+from agent_toolkit._agents_server import notice_inbox, retained_results, shared_layout, status_descendants
 from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common.process_identity import ProcessPayload
 
@@ -97,7 +97,7 @@ def diagnose(
         return None
     ownership = session_registry.running_ownership(
         resolution,
-        writer_alive=status_file.live_writer_holds_session(
+        writer_alive=status_descendants.live_writer_holds_session(
             session_id, state_root, recorded_root=resolution.owner_root_session_id
         ),
     )

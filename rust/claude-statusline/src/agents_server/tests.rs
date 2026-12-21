@@ -53,6 +53,7 @@ fn session(
         "engine": engine,
         "model": model,
         "effort": "high",
+        "connection": "subscription",
         "model_type": model_type,
         "launch_kind": launch_kind,
         "status": "running",
