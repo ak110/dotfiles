@@ -104,7 +104,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       未公開・配布物不足の診断が出たら、対象タグの公開状態と添付を一度確かめ、該当するrelease branchの公開結果を手順2の5と照合する。
       checkoutや`gh release view`の失敗だけでは不足と判定しない。
       二重公開による配布物破損を防ぐため、確認できた失敗か原因未確認として記録し、実物の不足を確かめないまま再公開は行わない。
-      所有判定は、共通jobをどのrunで実行するかを決める先行job`common-ci-owner`である（`docs/development/design-release-ci-ownership.md`）。
+      所有判定は、共通jobをどのrunで実行するかを決める先行job`common-ci-owner`である（`docs/development/design-release.md`「必須checkとCIの実処理所有権」）。
       それ以外は`master`側で全体を実行するため、結果を待つ。
       statusLineを含む場合は手順6で配布を検収する。
 6. マージコミットの第一親との差分に`rust/claude-statusline/`の変更があれば、リリースを検収する（なければ省く）。

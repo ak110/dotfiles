@@ -57,7 +57,7 @@
    更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。
    手元の実環境汚染を防ぐため更新経路の修正は手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
    当たらなければpushせずに終了0で返り、待つ間に統合先を候補へmergeし直したら新しいHEADで再実行する。
-   根拠は`docs/development/design-release-verification.md`にある。
+   根拠は`docs/development/design-release.md`「公開前の検証」にある。
 
 ### 合成直後の短い検査
 
