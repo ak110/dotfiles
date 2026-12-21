@@ -12,7 +12,6 @@ from agent_toolkit._testing.lane_support import _invoke, _selection, allow_lanes
 
 
 def _candidate_limit(monkeypatch, limit):
-    """private-notesの着手可能候補から算出するレーン上限を与え、選定原本による狭めは実装に任せる。  pyfltr: allow-comment"""
     monkeypatch.setattr(listing, "configured_repo_snapshot", lambda *_args, **_kwargs: [SimpleNamespace(lane_limit=limit)])
 
 
@@ -140,7 +139,7 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     selected = tmp_path / "selection.yaml"
     data: dict[str, object] = (
-        {"選定": [], "レーン順序": [], "レーン上限の候補数": 10}
+        {"選定": [], "レーン順序": [], "レーン上限の候補数": 99}
         if compact
         else {
             "選定": [],
@@ -149,12 +148,8 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
         }
     )
 
-    def write():
-        selected.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-
-    write()
-    # 候補から算出した上限2を、選定原本の候補数（上限1）が狭める。  pyfltr: allow-comment
-    _candidate_limit(monkeypatch, 2)
+    selected.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    _candidate_limit(monkeypatch, 1)
     create = ("create", "--integration-worktree", str(repo), "--selection-file", str(selected), "--lane")
     code, _, stderr = _invoke(capsys, *create, "lane-02", "--worktree", str(tmp_path / "manual"))
     assert code == 2 and "範囲外" in stderr
@@ -163,17 +158,10 @@ def test_circulation_bounds_new_slots_but_keeps_existing_worktree(tmp_path, monk
     assert code == 0 and first["display_lane"] == "lane-01", stderr
     code, _, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 2 and "上限1の内側に空き番号が無い" in stderr
-    updated = "レーン上限の候補数" if compact else "追加時の配分"
-    additional = {f"20261203-100000-{index:03d}.md": "なし" for index in range(11)}
-    data[updated] = 11 if compact else [additional]
-    if not compact:
-        data["追加WI"] = list(additional)
-        data["選定"] = [{"WI": name, "レーン": "なし", "鮮度": {}} for name in additional]
-    write()
+    _candidate_limit(monkeypatch, 2)
     code, second, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 0 and second["display_lane"] == "lane-02", stderr
-    del data[updated]
-    write()
+    _candidate_limit(monkeypatch, 1)
     code, reused, stderr = _invoke(capsys, *create, "lane-20261203-101126-001")
     assert code == 0 and reused["reused"] and reused["worktree"] == second["worktree"], stderr
 

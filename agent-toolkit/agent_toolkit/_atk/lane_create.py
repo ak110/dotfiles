@@ -349,7 +349,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
     if project_hook and commands.get("create"):
         raise ValueError(Check.MISTAKE.explain("WorktreeCreate hookとcreate手順は同時に指定できない"))
     scope = _lane_records.branch_scope(repo, args.base_branch)
-    limit = _lane_records.lane_limit(repo, getattr(args, "limit_branch", None) or args.base_branch, args.selection_file)
+    limit = _lane_records.lane_limit(repo, getattr(args, "limit_branch", None) or args.base_branch)
     fixed = None if args.worktree or automatic else _lane_records.fixed_worktree(repo, args.lane, scope)
     if fixed is not None and _held_by_other_allocation(common, fixed, args.lane):
         # 番号を引き継いだ新しい割当が使用中なら、元の割当を保ったまま空き番号で準備し直す。  # pyfltr: allow-comment

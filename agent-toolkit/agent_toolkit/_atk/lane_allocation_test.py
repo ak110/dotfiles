@@ -7,7 +7,6 @@ import json
 import os
 import pathlib
 import threading
-import types
 import typing
 from collections.abc import Iterable
 
@@ -15,11 +14,12 @@ import pytest
 import yaml
 
 from agent_toolkit._atk import agents_exit_session, lane, lane_records
-from agent_toolkit._atk.wi import lease, listing
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._common import delegated_session, file_lock
 from agent_toolkit._testing import git_repository, lane_integration_support, lane_support
 from agent_toolkit._testing.lane_support import _invoke
+from agent_toolkit._testing.wi_entry_files import write_awi
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -114,15 +114,30 @@ def test_every_placement_stays_within_the_computed_limit(
     assert not any((repo / ".claude" / "worktrees").glob("process-wi-lane-0[5-9]"))
 
 
-def test_selection_count_only_narrows_the_computed_limit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = _repo(tmp_path)
-    monkeypatch.setattr(listing, "configured_repo_snapshot", lambda *_a, **_k: (types.SimpleNamespace(lane_limit=2),))
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_partial_selection_uses_free_slot_within_repository_limit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(
+        tmp_path / "repo", initial_branch="main", commit_message="初期状態", origin="https://github.com/example/repo.git"
+    )
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", commit_message="初期状態")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(os, "cpu_count", lambda: 12)
+    wis = [f"20261207-100000-{i:03d}.md" for i in range(1, 51)]
+    for name in wis:
+        write_awi(notes, name)
+    git_repository.commit_all(notes, "WI")
+    for index, name in enumerate(wis[:2], 1):
+        code, record, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", f"lane-0{index}", "--wi", name)
+        assert code == 0 and record["display_lane"] == f"lane-0{index}", stderr
+
+    assert lane_records.lane_limit(repo, "main") == 5
     selected = tmp_path / "selection.yaml"
-    _selection(selected, {"lane-01": []}, count=99)
-    assert lane_records.lane_limit(repo, "main", selected) == 2
-    _selection(selected, {"lane-01": []}, count=5)
-    assert lane_records.lane_limit(repo, "main", selected) == 1
-    assert lane_records.lane_limit(repo, "main", None) == 2
+    _selection(selected, {"lane-03": wis[2:10]}, count=8)
+    code, third, stderr = _create(capsys, monkeypatch, "a", repo, "--lane", "lane-03", "--selection-file", str(selected))
+    assert code == 0, stderr
+    assert third["display_lane"] == "lane-03" and third["started_wis"] == wis[2:10]
 
 
 @pytest.mark.cpu_limit(4.0, reason="実Gitで作成・引き継ぎ・回収を別の会話から通す。")

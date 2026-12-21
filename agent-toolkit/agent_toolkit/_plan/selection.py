@@ -114,27 +114,6 @@ def compact_lane_candidate_count(document: dict[str, object]) -> int | None:
     return count
 
 
-def active_lane_bound(document: object) -> int | None:
-    if not isinstance(document, dict):
-        return None
-    if LANE_CANDIDATE_COUNT_KEY in document:
-        count = compact_lane_candidate_count(document)
-        return lane_bound(count) if count is not None else None
-    initial = document.get(INITIAL_ALLOCATION_KEY)
-    if not isinstance(initial, dict):
-        return None
-    candidates = initial.get("候補WI")
-    if not isinstance(candidates, list) or not all(isinstance(name, str) and name for name in candidates):
-        return None
-    additions = document.get(ADDITION_ALLOCATIONS_KEY, [])
-    if not isinstance(additions, list):
-        return None
-    if not additions:
-        return lane_bound(len(set(candidates)))
-    latest = additions[-1]
-    return lane_bound(len(latest)) if isinstance(latest, dict) else None
-
-
 class _SharedCorrection(typing.TypedDict):
     係数: float
 
