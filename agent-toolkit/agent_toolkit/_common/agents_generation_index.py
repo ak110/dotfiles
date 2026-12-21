@@ -186,8 +186,9 @@ def observe_non_accepting(directory: pathlib.Path) -> NonAcceptingObservation | 
 
     原子的に保存された索引の1版だけを読み、受付や資源の状態は変更しない。
     索引のない領域や判定不能の登録を、確認済みの0件と区別する。
-    公開前の予約は索引に`process`欄を持たないため、起動した世代が書く受付記録のプロセスで判定する。
-    受付記録も無い予約は、起動したプロセスを記録していないため数えない。
+    公開前の予約（`ready`が偽で`process`欄の無い項目）は、起動した世代が書く受付記録のプロセスで判定する。
+    受付記録のファイルが無い予約は、まだプロセスを起動していないため数えない。
+    公開済みなのに`process`欄の無い項目、辞書でない項目、`process`が空の受付記録は壊れた記録として判定不能に数える。
     予約の記録は、同じ版の旧内容が新しい順序で予約し直すのを防ぐため索引から消さない。
     """
     try:
@@ -203,14 +204,21 @@ def observe_non_accepting(directory: pathlib.Path) -> NonAcceptingObservation | 
     for name, entry in generations.items():
         if name == current:
             continue
-        process = entry.get("process") if isinstance(entry, dict) else None
-        if process is None:
+        if not isinstance(entry, dict):
+            unknown.append(_unknown(name, entry, "索引の項目が不正"))
+            continue
+        if "process" in entry:
+            process = entry["process"]
+        elif entry.get("ready") is not False:
+            unknown.append(_unknown(name, entry, "予約でない項目にprocess欄が無い"))
+            continue
+        else:
             try:
                 process = _receipt_process(directory, name)
             except (OSError, ValueError) as error:
                 unknown.append(_unknown(name, entry, f"受付記録を読めない（{type(error).__name__}）"))
                 continue
-            if process is None:
+            if process is _NO_RECEIPT:
                 continue
         visible, reason = _observe_generation_process(directory, process)
         live += visible is True
@@ -224,11 +232,14 @@ def _unknown(name: str, entry: object, reason: str) -> UnknownGeneration:
     return UnknownGeneration(name, version if isinstance(version, str) else "不明", reason)
 
 
+_NO_RECEIPT = object()
+
+
 def _receipt_process(directory: pathlib.Path, name: str) -> object:
     try:
         receipt = json.loads((directory / f"{name}.json").read_bytes())
     except FileNotFoundError:
-        return None
+        return _NO_RECEIPT
     if not isinstance(receipt, dict) or "process" not in receipt:
         raise ValueError(f"受付記録が不正: {name}")
     return receipt.get("process")

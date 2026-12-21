@@ -448,6 +448,9 @@ def test_explicit_route_rejected_outside_versions(tmp_path, actions):
         ("reservation-with-dead-receipt", "生存を0件確認"),
         ("reservation-with-live-receipt", "生存を1件確認"),
         ("reservation-with-broken-receipt", "生存は未確認（判定不能1件）"),
+        ("reservation-with-null-receipt", "生存は未確認（判定不能1件）"),
+        ("ready-without-process", "生存は未確認（判定不能1件）"),
+        ("empty-entry", "生存は未確認（判定不能1件）"),
         pytest.param(
             "wrong-scope-marker",
             "生存を0件確認",
@@ -495,9 +498,14 @@ def test_versions_reports_only_confirmed_non_accepting_generations(publication, 
             "reservation-with-dead-receipt": json.dumps({"process": stale}),
             "reservation-with-live-receipt": json.dumps({"process": process}),
             "reservation-with-broken-receipt": "[]",
+            "reservation-with-null-receipt": json.dumps({"process": None}),
         }.get(case)
         if receipt is not None:
             (directory / "reserved.json").write_text(receipt, encoding="utf-8")
+    if case == "ready-without-process":
+        generations["published"] = {"version": "1.2.3", "ready": True}
+    if case == "empty-entry":
+        generations["empty"] = {}
     if case == "live-and-unknown":
         generations["live"] = {"process": process}
     if case == "inaccessible-start":
@@ -530,6 +538,12 @@ def test_versions_reports_only_confirmed_non_accepting_generations(publication, 
         assert details == ["  判定不能: unknown（1.2.3）: process欄が形式不一致（123）"]
     elif case == "reservation-with-broken-receipt":
         assert details == ["  判定不能: reserved（1.2.3）: 受付記録を読めない（ValueError）"]
+    elif case == "reservation-with-null-receipt":
+        assert details == ["  判定不能: reserved（1.2.3）: process欄が形式不一致（None）"]
+    elif case == "ready-without-process":
+        assert details == ["  判定不能: published（1.2.3）: 予約でない項目にprocess欄が無い"]
+    elif case == "empty-entry":
+        assert details == ["  判定不能: empty（不明）: 予約でない項目にprocess欄が無い"]
     elif case == "inaccessible-start":
         assert details == [f"  判定不能: inaccessible（不明）: プロセスの権限拒否か開始時刻の不明（{process}）"]
     else:

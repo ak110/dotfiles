@@ -1,5 +1,5 @@
 ---
-verified-digest: 0aa6cb27abd58e54b8c0da065d887e95815619cffcf2fe90f628f31b79c28f4b
+verified-digest: 2d85a3054b4c427716b601616c6c4c7e5235bdc6c1b99f169e466389d540e18a
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -132,6 +132,10 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 その印の判定と、名前空間の違う記録への`ensure_service`の扱いは、`service_acceptance_namespace_test.py`の単体の試験が確かめる。
 
 ## 結果
+
+2026年12月22日、`atk serve versions`だけが使う`observe_non_accepting`で、欠けた記録を判定不能に数えるよう変えた。
+その後にLinuxで53件を実行して違反はなかった（WI 20261221-142642-001）。
+性質とモデルは変えていない。
 
 2026年12月21日、閉じ終えた生I/Oを持つ会話の移譲と再試行の一時停止を変え、`service_coordinator.py`から受付の公開・取り込み・移譲の予定を別ファイルへ分けた後に、Linuxで53件を実行して違反はなかった（WI 20261218-161811-002）。
 性質とモデルは変えていない。
