@@ -16,7 +16,9 @@ from agent_toolkit import atk
 from agent_toolkit._atk.loop import periodic_notices, supervisor_inbox, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
 
-_SKILLS = sorted((pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-loop").rglob("*.md"))
+_ROOT = pathlib.Path(__file__).resolve().parents[3] / "skills"
+_AUDIT = _ROOT / "delegate" / "roles" / "process-loop-audit.subagent.md"
+_SKILLS = [*sorted((_ROOT / "process-loop").rglob("*.md")), _AUDIT]
 
 
 def _commands(text: str) -> list[list[str]]:
@@ -72,6 +74,12 @@ def test_phase_headings_match_the_lane_role() -> None:
     role = pathlib.Path(__file__).resolve().parents[3] / "skills" / "delegate" / "roles" / "exec.subagent.md"
     line = next(line for line in role.read_text(encoding="utf-8").splitlines() if "相の見出し（" in line)
     assert set(re.findall(r"`([^`]+完了)`", line)) == supervisor_inbox.PHASE_HEADINGS
+
+
+def test_audit_role_atk_examples_have_no_pipe_or_redirect() -> None:
+    examples = [re.sub(r"<[^>]+>", "PLACEHOLDER", match) for match in re.findall(r"`(atk [^`]+)`", _AUDIT.read_text("utf-8"))]
+    assert "atk lane delete --list --summary" in examples
+    assert not [item for item in examples if any(token in item for token in ("|", "2>&1", ">"))]
 
 
 def test_periodic_notice_references_resolve() -> None:
