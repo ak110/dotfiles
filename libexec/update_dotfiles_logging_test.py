@@ -218,7 +218,7 @@ def test_parent_locates_saved_child_warning_across_retries(
         assert parent is not None
         with monkeypatch.context() as child_fault:
             if fault == "child-report-rename":
-                child_fault.setattr(post_apply.sync_report.os, "replace", fail_rename)
+                child_fault.setattr(os, "replace", fail_rename)
             if fault == "child-log-rename":
                 child_fault.setattr(post_apply, "_UPDATE_LOG_MAX_BYTES", 1)
             for _ in range(2):
