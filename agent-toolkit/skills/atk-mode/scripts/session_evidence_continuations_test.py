@@ -77,7 +77,7 @@ def _turn(delivery: str | None, final: str | None, effort: str | None = "low") -
             "delegate",
             "unidentified",
         ),
-        ("実装開始", "計画作成完了\n計画: 済", ("実装開始",), "exec", "declared_stage"),
+        ("レビュー指摘の対応をせよ", "実装完了\n検証結果: 済", ("レビュー指摘の対応をせよ",), "exec", "declared_stage"),
         ("続きをやって", "古い版の結果行", ("続きをやって",), "exec", "unidentified"),
         ("あなたが起動した子は終了した。\n終了したsession/thread: x", "作業中", (), "delegate", "after_wait"),
         ("直前のturnはモデルの過負荷（serverOverloaded）で中断した。", "作業中", (), "delegate", "infra_resume"),
