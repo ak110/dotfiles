@@ -31,10 +31,9 @@ from typing import Any, TypeGuard
 
 from filelock import FileLock, Timeout
 
-from agent_toolkit._atk import codex_connection, lane_records, lane_report, outcome, publisher
+from agent_toolkit._atk import codex_connection, lane_records, outcome, publisher
 from agent_toolkit._atk.loop import (
     children,
-    lane_report_owners,
     launches,
     leases,
     orchestrator_identity,
@@ -476,38 +475,6 @@ class AgentsOperations:
         # process-loop/lanes/のディレクトリは割当識別子で名付ける。  # pyfltr: allow-comment
         # 表示番号は他のレーンが使い回すため照合に使わない。  # pyfltr: allow-comment
         return {str(item["record"]["lane"]) for item in listed["records"] if item["record"].get("lane")}
-
-    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
-        try:
-            root = lane_records.lanes_root()
-            directories = [path for path in sorted(root.iterdir()) if path.is_dir()] if root.is_dir() else []
-            callers = frozenset({self.supervisor_id})
-
-            delivered: dict[pathlib.Path, set[str]] | None = None
-
-            def owned(record: lane_report.ReportRecord, report: pathlib.Path) -> bool:
-                nonlocal delivered
-                try:
-                    ownership, _ = lane_records.lane_wi_ownership(dict(record), callers)
-                except Exception as error:  # noqa: BLE001  # 割当の読み取りの失敗で伝言を止めない
-                    _report_failure(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}")
-                    return False
-                if ownership != "unleased":
-                    return ownership == "owned"
-                integration = record.get("integration")
-                if not isinstance(integration, dict) or integration.get("phase") != "finalized":
-                    return False
-                if delivered is None:
-                    delivered = lane_report_owners.delivered_reports(self.journal(), self.directory)
-                return any(
-                    lane_report_owners.belongs_to_lane(sender, self.supervisor_id, record["lane"])
-                    for sender in delivered.get(report.resolve(), ())
-                )
-
-            return lane_report.integration_groups(*directories, include=owned)
-        except (OSError, ValueError) as error:
-            _report_failure(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}")
-            return []
 
     def _command_path(self, ident: str, suffix: str) -> pathlib.Path:
         return self.directory / "commands" / f"{ident}.{suffix}"

@@ -188,9 +188,6 @@ class FakeOps:
     def registered_lanes(self) -> set[str] | None:
         return None if self.lanes is None else set(self.lanes)
 
-    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
-        return lane_report.integration_groups(self.tmp_path / "lanes")
-
     def quota_pressed(self, now: float) -> bool:
         return self.pressed
 

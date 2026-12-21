@@ -224,7 +224,6 @@ def prepare(records: list[tuple[pathlib.Path, dict[str, Any]]], now: float) -> d
             {"lane": lane, "record_path": path, "lane_started_at": started},
             path,
             now,
-            None,
             entries,
             review_sessions=reviews.get(lane, []) if reviews is not None else None,
         )

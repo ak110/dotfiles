@@ -14,10 +14,11 @@
 1. レーン担当は未完のWIの変更を外し、レーンの残り全件を一緒に検証し、実行レビューを収束させる。
    `atk lane report`の`integration_ready`に対象HEAD、検証・レビューの結果、完了分の`wis`を記す。
    担当側で取り込むため`merge: true`とし、`summary`の冒頭に「公開担当へ引き渡し」と未完のWI名（なければ「なし」）を書く。
-   統合の事前検査と許可待ちはせず、通常の`統合準備完了`と報告パスを返して終える。
-2. オーケストレーターは引き渡し報告の全件と割当、HEADと証拠を照合し、統合を許可せずに`atk lane handoff --help`に従って一時ブランチを1本だけ送り、CI成功を確かめる。
-   中断したら同じ入力で再開する。
-3. 完了分に同じ`merge_branch`と完全OID・結果が付き、未完分には付かず、全件が一括で`inbox`へ戻ったことを確かめてレーンを回収する。
+   統合の事前検査はしない。
+2. 同じレーン担当が続けて`atk lane handoff --help`に従い、一時ブランチを1本だけ送ってCIの成功を確かめる。
+   pushの拒否と一時ブランチのCIの失敗は自分で直し、変えた分の実行レビューを受けてやり直す（中断したら同じ入力で再開する）。
+   成功したら`引き渡し完了`と報告パスを返して終える。
+3. オーケストレーターは`引き渡し完了`を受けたら、完了分に同じ`merge_branch`と完全OID・結果が付き、未完分には付かず、全件が一括で`inbox`へ戻ったことを確かめてレーンを回収する。
 
 ## 手順
 
@@ -41,7 +42,12 @@
 - `延期adopt`: 統合前に`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の再開記録を保存する。
 - `途中成果を送って処理を続ける`: `WI:`付きcommitを含む統合ごとに`partial_continue: true`を付ける。
 
-## 統合を担うレーン担当の起動契約
+## 統合の入力
+
+レーン担当は統合の前に、次節の入力を自分で決めて`agent-toolkit:delegate/roles/lane-integration.subagent.md`の手順で統合する（オーケストレーターから入力を受け取らない）。
+レーン担当とは別の担当へ統合を任せる時だけ、委譲元が次節の起動契約を使う。
+
+## 統合を担う担当の起動契約
 
 ```text
 起動対象: lane-integration.subagent.md
@@ -51,16 +57,19 @@
 
 <!-- input-contract:lane-integration:start -->
 <!-- 生成元: skills/delegate/roles/lane-integration.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-この担当は`start`で起動せず、起動中の`exec`の担当の同じthreadへ`send_message`の`instruction: 統合開始`で入力を送る。
-入力の定義はこの契約と`exec`の役割文書の継続`統合開始`の宣言が所有し、形式の確認は`send_message`に任せる。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、以下の入力だけを`extra_params`に渡す。
-同じthreadを続けられない時は`agent-toolkit:delegate/roles/exec.parent.md`「入力」で`exec`の担当を新しく起動する。
+入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
+役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
+委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
+通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
+`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
+全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`
 - 任意入力名: `完成条件証拠`、`プロジェクト固有の公開後の操作の順序`
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
+  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
 
 <!-- input-contract:lane-integration:end -->
 
@@ -77,7 +86,7 @@
 ### 統合の返却契約
 
 統合の結果は`atk lane report --record <所有登録> --file <報告のJSON>`の`integrated`（`--schema`準拠、`integrated_head`は統合先先端、`head`はレーン先端）で保存する。
-`outcome.agent_docs`には代表・単一マージありのみ統合先worktreeでの`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`のJSON配列を入れ、最終応答には次の形式だけを返す。
+`outcome.agent_docs`にはマージありの時だけ統合先worktreeでの`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`のJSON配列を入れ、最終応答には次の形式だけを返す。
 
 ```text
 統合完了

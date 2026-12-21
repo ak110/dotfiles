@@ -1,5 +1,5 @@
 ---
-verified-digest: b32b10760aa1aa3f41fb0713ec4064bed47f94524ce4c378b3cdb9244c2eb25a
+verified-digest: 99e0e1eaac1f67471b2fd6af33e7e8a16cdd4d98c8be893297d85f071ddde2b3
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -156,6 +156,12 @@ Linuxで全範囲（23件、852秒）を実行し、違反はなかった。
 Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 抜粋の内容と伏せ字は`runner_test.py`が直接確かめる。
 同日、lane-20261218-153034-003へ`develop`（a74d45f825）を取り込んだ後に、Linuxで全範囲（23件、781.68秒）を再実行し、違反はなかった。
+
+2026年12月21日、統合を待つレーンの集約の候補を起こす伝言へ添える処理を撤去し、相の見出しに`引き渡し完了`を加えた（WI 20261221-163854-001）。
+撤去したのは`supervisor_wakes.py`の呼び出し、`supervisor_lines.integration_line`、`Operations.integration_queue`である。
+報告済みの内容だけの終了の判定に使う相の見出し（`supervisor_inbox.PHASE_HEADINGS`）は、役割文書に合わせて`引き渡し完了`と`統合完了`にした。
+代用（`_World`）は集約の候補を返さず、担当の終了もレーンの報告を指さないため、状態遷移は変わらない。
+Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 
 2026年12月21日、`supervisor_handoff.py`が後任の作業契約へ書く「有効なオーケストレーターの判断」の節を、`judgment lane-reason`の段取りを載せる「この場所の段取り」の節へ置き換えた（WI 20261221-114543-001）。
 変えたのは契約の本文だけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。

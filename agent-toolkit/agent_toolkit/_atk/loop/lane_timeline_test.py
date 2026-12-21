@@ -33,16 +33,17 @@ def _verification(record: dict[str, object], key: str, run: str, offset: int, ex
     os.utime(path, (NOW - offset, NOW - offset))
 
 
-def _session(state_root: pathlib.Path, name: str, lane: str, followups: list[str], *, nested: bool) -> None:
+def _session(state_root: pathlib.Path, name: str, lane: str) -> None:
+    """レーン担当の会話の記録。実行レビューの会話は、起動元のこの会話でレーンに結び付く。  pyfltr: allow-comment"""
     directory = state_root / "agents-server" / "sessions"
     directory.mkdir(parents=True, exist_ok=True)
     info = {
         "task_role": "exec.subagent.md",
         "prompt": f"次の文書の手順を実行せよ。\n入力:\n担当種別: レーン担当\nレーン識別子: {lane}\n",
-        "followup_prompts": followups,
     }
-    payload = {"version": 2, "handoff_info": info} if nested else {"version": 2, **info}
-    (directory / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    (directory / f"{name}.json").write_text(
+        json.dumps({"version": 2, "handoff_info": info}, ensure_ascii=False), encoding="utf-8"
+    )
 
 
 def _return_body(remaining: int = 0) -> str:
@@ -86,20 +87,14 @@ def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dic
     _verification(record, "verification-0-aaaa", "atk-command-2", 2_400, 0)
     _verification(record, "verification-project-0-bbbb", "atk-command-3", 2_000, 0)
     _verification(record, "wis_x-cccc", "atk-command-4", 1_500, 1)
-    _session(state_root, "s1", LANE, ["実装開始", "統合許可", "統合許可への補足: 確認事項"], nested=True)
-    _session(
-        state_root, "s2", LANE, ["オーケストレーターから: 統合許可。承認HEAD aaaa", "統合許可\n\n## 補足\n本文"], nested=False
-    )
-    _session(state_root, "s3", "lane-other", ["統合許可"], nested=True)
+    _session(state_root, "s1", LANE)
+    _session(state_root, "s3", "lane-other")
     return record, record_path
 
 
 def test_timeline_reports_stage_times_waits_and_counts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     record, record_path = _setup(tmp_path, monkeypatch)
-    permits = lane_timeline.permit_counts(state_paths.state_dir(), {LANE, "lane-none"})
-    assert permits == {LANE: 3}, "補足の追送と他レーンの許可を数えず、会話の形式の違いを問わず合算する"
-
-    timeline = lane_timeline.collect(record, record_path, NOW, permits, review_sessions=[("review", _review_session(2))])
+    timeline = lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", _review_session(2))])
 
     assert [(stage["phase"], stage["at"]) for stage in timeline["stages"]] == [
         ("started", NOW - 10_800),
@@ -112,7 +107,6 @@ def test_timeline_reports_stage_times_waits_and_counts(tmp_path: pathlib.Path, m
     assert timeline["ready_to_integrated_seconds"] == 6_900
     assert timeline["ready_to_integrated_running"] is False
     assert timeline["integration_ready_count"] == 2
-    assert timeline["integration_permits"] == 3
     assert timeline["verification_runs"] == 3
     assert timeline["verification_failures"] == [NOW - 7_000]
     assert timeline["review_count"] == 2
@@ -127,7 +121,7 @@ def test_verification_steps_use_measured_time_and_fall_back_to_file_time(tmp_pat
     _verification(record, "verification-project-0-0123abcd", "atk-command-2", 100, 1, **measured)
     _verification(record, "verification-1-0123abcd", "atk-command-3", 50, 0, reused_from="/tmp/record.json", **measured)
 
-    timeline = lane_timeline.collect(record, tmp_path / f"{LANE}.json", NOW, None)
+    timeline = lane_timeline.collect(record, tmp_path / f"{LANE}.json", NOW)
 
     common = {"argv_digest": "sha256-json-v1:x", "started_at": NOW - 5_000, "elapsed": 296.5}
     assert timeline["verification_steps"] == [
@@ -189,7 +183,7 @@ def test_timeline_only_displays_current_valid_handoff_or_external_wait(
         raw["phase"] = "plan_ready"
     if latest != "missing":
         current.write_text("{" if latest == "corrupt" else json.dumps(raw), encoding="utf-8")
-    timeline = lane_timeline.collect(record, record_path, NOW, {}, entries)
+    timeline = lane_timeline.collect(record, record_path, NOW, entries)
     stages = timeline["stages"]
     assert stages[-1]["phase"] == phase
     assert stages[-1].get("blocker_kind") == kind
@@ -198,7 +192,7 @@ def test_timeline_only_displays_current_valid_handoff_or_external_wait(
     for displayed in ("context_handoff", "external_wait"):
         assert (f"blocked ({displayed})" in output) is (kind == displayed)
     assert "表示に載せない状況の詳細" not in json.dumps(timeline, ensure_ascii=False)
-    retired = lane_timeline.collect(record, pathlib.Path(), NOW, {}, entries)
+    retired = lane_timeline.collect(record, pathlib.Path(), NOW, entries)
     assert "blocker_kind" not in retired["stages"][-1]
 
 
@@ -208,31 +202,27 @@ def test_timeline_marks_missing_records_as_unrecorded(tmp_path: pathlib.Path, mo
         path.write_text("{", encoding="utf-8")
     missing = {**record, "lane": "lane-none", "lane_started_at": None}
 
-    timeline = lane_timeline.collect(missing, record_path, NOW, {})
-    broken = lane_timeline.collect(record, record_path, NOW, None)
+    timeline = lane_timeline.collect(missing, record_path, NOW)
+    broken = lane_timeline.collect(record, record_path, NOW)
 
     assert timeline["stages"] == [{"phase": "started", "at": None, "since_previous_seconds": None}]
     assert timeline["ready_to_integrated_seconds"] is None
-    assert timeline["integration_permits"] is None, "会話の記録が無いレーンは0回でなく未記録とする"
     assert broken["verification_runs"] is None
-    assert broken["integration_permits"] is None
     lines = snapshot._timeline_lines(timeline)  # noqa: SLF001
     assert lines[0] == "  段階: 起動 未記録 → 報告 未記録"
     assert "統合準備から統合まで 未記録" in lines[1]
-    assert "統合許可 未記録" in lines[1]
 
 
 def test_timeline_running_lane_counts_wait_until_now(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     record, record_path = _setup(tmp_path, monkeypatch)
     next(lane_timeline.lane_report.reports_directory(record_path).glob("*-integrated.json")).unlink()
 
-    timeline = lane_timeline.collect(record, record_path, NOW, {LANE: 3}, review_sessions=[("review", _review_session(2))])
+    timeline = lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", _review_session(2))])
 
     assert timeline["ready_to_integrated_seconds"] == 8_100
     assert timeline["ready_to_integrated_running"] is True
     text = "\n".join(snapshot._timeline_lines(timeline))  # noqa: SLF001
     assert "統合準備から現在まで 2時間15分（未統合）" in text
-    assert "統合許可 3回（各回の時刻は未記録）" in text
     assert "統合時検証 3回・失敗 1回" in text
     assert "実行レビュー 2回" in text
 
@@ -241,7 +231,7 @@ def test_reused_lane_reports_wait_of_the_latest_cycle(tmp_path: pathlib.Path, mo
     record, record_path = _setup(tmp_path, monkeypatch)
     _report(lane_timeline.lane_report.reports_directory(record_path), 600, "integration_ready", review="/reviews/r3.md")
 
-    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", _review_session(3))])
+    timeline = lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", _review_session(3))])
 
     assert timeline["ready_to_integrated_seconds"] == 600, "統合の後の再度の統合準備から現在までを数える"
     assert timeline["ready_to_integrated_running"] is True
@@ -262,22 +252,22 @@ def test_snapshot_counts_recorded_rounds_not_ready_reports(tmp_path: pathlib.Pat
         (directory / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
     sessions = lane_review_rounds.collect_sessions(state_paths.state_dir(), {LANE}, None).reviews
-    item = snapshot._lane_row(record, record_path, [], NOW, {}, sessions)  # noqa: SLF001
+    item = snapshot._lane_row(record, record_path, [], NOW, sessions)  # noqa: SLF001
     assert json.loads(json.dumps(item))["timeline"]["review_count"] == 5
     text = " ".join(snapshot._timeline_lines(item["timeline"]))  # noqa: SLF001
     assert "統合準備 2回" in text
     assert "実行レビュー 5回" in text
 
     broken = {**_review_session(5), "final_responses": _review_session(5)["final_responses"][1:]}
-    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
+    assert lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", broken)])["review_count"] is None
     different_head = "b" * 40
     for followups in (
         ["元の返却をもう一度送ってください"],
         [f"再レビューせよ\nround: 2\n対象HEAD: {different_head}"],
     ):
         broken = {**_review_session(2), "followup_prompts": followups}
-        assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
-    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[])["review_count"] is None
+        assert lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", broken)])["review_count"] is None
+    assert lane_timeline.collect(record, record_path, NOW, review_sessions=[])["review_count"] is None
 
 
 def test_no_merge_plan_distinguishes_zero_from_missing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -287,8 +277,8 @@ def test_no_merge_plan_distinguishes_zero_from_missing(tmp_path: pathlib.Path, m
         path.unlink()
     _report(directory, 10_200, "plan_ready", merge=False)
 
-    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[])["review_count"] == 0
-    assert lane_timeline.collect(record, record_path, NOW, {})["review_count"] is None
+    assert lane_timeline.collect(record, record_path, NOW, review_sessions=[])["review_count"] == 0
+    assert lane_timeline.collect(record, record_path, NOW)["review_count"] is None
 
 
 @pytest.mark.parametrize("problem", [None, "missing", "duplicate", "wrong-head", "unreadable"])
@@ -318,7 +308,7 @@ def test_snapshot_counts_long_formal_review_originals(tmp_path, monkeypatch, pro
     formal = _review_session(2)
     formal["final_responses"] = [[n, f"状態: completed\n正式原本: {path}"] for n, path in enumerate((short, long), 1)]
 
-    row = snapshot._lane_row(record, record_path, [], NOW, {}, {LANE: [("review", formal)]})  # noqa: SLF001
+    row = snapshot._lane_row(record, record_path, [], NOW, {LANE: [("review", formal)]})  # noqa: SLF001
     assert row["timeline"]["review_count"] == (2 if problem is None else None)
 
 
@@ -332,16 +322,16 @@ def test_no_merge_review_counts_formal_results_with_one_ready_report(tmp_path, m
     formal = _review_session(3)
     formal["final_responses"] = [[round_number, _return_body(3 - round_number)] for round_number in range(1, 4)]
     sessions = [("review", formal), ("review", formal)]
-    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=sessions)
+    timeline = lane_timeline.collect(record, record_path, NOW, review_sessions=sessions)
     assert timeline["review_count"] == 3
     assert timeline["integration_ready_count"] == 1
     text = " ".join(snapshot._timeline_lines(timeline))  # noqa: SLF001
     assert "統合準備 1回" in text and "実行レビュー 3回" in text
     broken = {**formal, "final_responses": formal["final_responses"][1:]}
-    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
+    assert lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", broken)])["review_count"] is None
 
     independent = _review_session(1)
-    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[*sessions, ("independent", independent)])
+    timeline = lane_timeline.collect(record, record_path, NOW, review_sessions=[*sessions, ("independent", independent)])
     assert timeline["review_count"] == 4
 
 
@@ -360,7 +350,7 @@ def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, 
         original.write_text(_return_body(1), encoding="utf-8")
     formal = _review_session(1)
     formal["final_responses"] = [[1, report_body if file_result else _return_body(1)]]
-    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", formal)])
+    timeline = lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", formal)])
     assert timeline["review_count"] == 1
     assert "実行レビュー 1回" in " ".join(snapshot._timeline_lines(timeline))  # noqa: SLF001
 
@@ -373,6 +363,6 @@ def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, 
             original.write_text(incomplete, encoding="utf-8")
         else:
             formal["final_responses"] = [[1, incomplete]]
-        timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", formal)])
+        timeline = lane_timeline.collect(record, record_path, NOW, review_sessions=[("review", formal)])
         assert timeline["review_count"] is None
         assert "実行レビュー 未記録" in " ".join(snapshot._timeline_lines(timeline))  # noqa: SLF001

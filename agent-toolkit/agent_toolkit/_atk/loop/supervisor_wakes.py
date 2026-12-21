@@ -11,7 +11,6 @@ from agent_toolkit._atk.loop import intake_status, periodic, publication_scope
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
-    integration_line,
     item_line,
     periodic_line,
     read_body,
@@ -207,8 +206,6 @@ class Wakes(Inbox):
                 lines.append(periodic_line(job, done))
         tokens_over = context_policy.orchestrator_boundary_due(info.tokens, info.engine)
         load_seen = self._load_notice(lines) if lines or loud else None
-        if lines or loud:
-            lines += [integration_line(*group) for group in self.ops.integration_queue()]
         token_notice = (
             (bool(lines) or loud)
             and tokens_over

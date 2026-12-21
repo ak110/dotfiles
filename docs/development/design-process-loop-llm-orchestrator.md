@@ -329,9 +329,6 @@ hook通知と同じ形の囲み（`atk-auto`）を外して、伝言の項目の
 契機ごとの回数と額は、同じ期間を渡した`atk run-script wi-stage-costs -- period`の`orchestrator_wakes`で取り直せる（WI `20261217-102338-001.md`に値がある）。
 agents_serverの負荷が担当数・イベント数に見合わない区間があれば、他の契機で起こす伝言にその件数・最新の区間・照会コマンドを1行添える。
 判定はagents_serverの負荷計測（`_common/service_load.py`）が持ち、スーパーバイザーは判定せず、告知だけでは起こさない。
-同じ取り込み先（所有登録の`repo`と`base_branch`）で統合を待つレーン（最新の報告が`integration_ready`で、所有登録の統合が`finalized`でないレーン）が2本以上あれば、他の契機で起こす伝言に「集約の候補」として取り込み先とレーン識別子を1行添える。
-判定は`lane_report.py`の`integration_groups`が持ち、起こすたびに所有登録と`reports/`から読み直し、告知だけでは起こさない。
-まとめるかと組の決定はオーケストレーターに残し、統合許可の自動送信や拒否はしない（判断をコードへ移さないため）。
 担当の終了の行には、`atk agents wait`が同じ終了に付けた`next_action`（後任の起動、応答待ち、受領の案内など）を添える。
 待機記録の行が`next_action`を持ち、スーパーバイザーはそれを項目へコピーするだけで、案内を作り直さない。
 返却か途中の通知（終了と同じ回収で届いた通知を含む）の本文に行頭の`気付いた改善点:`があれば、スーパーバイザーが取り込みのときに、所在と原文を改善点の受付（`atk run-script improvement-intake`）へ「未仕分け」で保存する。
@@ -772,8 +769,7 @@ private-notesはWIの共有に全ホストが使っており、新しい接続�
   律速と遅れの原因を数字で裏付けて書くためで、2026年12月7日に監視の会話が停止の時間を記録で確かめずに原因とし、内訳は手作りのスクリプトでしか出せなかった。
   段階の時刻はレーンの報告のファイル名と所有登録の`lane_started_at`から読む。
   統合時検証の各回は、統合のディレクトリに実行ごとにコピーした`record.json`（更新時刻と終了コード）から読む。
-  実行レビューの回数は`integration_ready`の報告が指すレビューの記録の種類数、統合許可の回数はagents_serverのレーン担当の会話の記録の継続指示から読む。
-  継続指示は回ごとの時刻を持たないため、統合許可の時刻は「未記録」と出す。
+  実行レビューの回数は`integration_ready`の報告が指すレビューの記録の種類数から読む。
   記録にない値は0や推定で埋めず「未記録」と出す。
   統合を終えたレーンは割当のWIの所有を返しているため持ち主を判定できず、直近3時間に統合したレーンは同じ状態ディレクトリの登録をすべて出す。
   オーケストレーターが記録するその場所の段取りは、スーパーバイザーの状態と別の `judgment.json` に置く。
@@ -887,7 +883,7 @@ Playwrightのheadless Chromium（1280×900）で各7回測った中央値は次�
 | 選定・処理量未達・待ち条件の再点検（`queue`、fc74af4021） | 新着や着手解放後の放置 | 照会の失敗を届け、次の期限に照会し直す | 残す。新着だけでは既存の滞留を拾えない | `unfinished_job_is_delivered_again`、`queue_distinguishes_lane_assignment` |
 | 追加割当・統合レーン・マージ用AWI（`lane`・`lane_records`、本書「残したものと消したもの」） | 未処置のWIの誤終了 | 途中の終了後も登録から復元し、残る割当を次の統合で扱う | 残す。選定原本がない経路にも割当が要る | `integrate_additional_wi`、`partially_integrated_lane` |
 | 統合先の保全と回収（`lane_retirement`・`lane_worktree_cleanup`、同上） | 未統合の変更や統合先の消失 | 証明が足りない場合は保持し、次の回収時に再照合する | 残す。作業用の番号と割当の寿命が異なる | `reclaimed_number_goes`、`early_delete_preserves` |
-| 検収と集約候補（`lane_report_owners`、7947b485bc） | 同じ番号の別レーンへの誤帰属 | 所有が不明な報告は採らず、登録と報告を再照合する | 残す。通知は報告の所在を示すだけ | `integration_queue_and_snapshot` |
+| 検収（`lane_report_owners`、7947b485bc） | 同じ番号の別レーンへの誤帰属 | 所有が不明な報告は採らず、登録と報告を再照合する | 残す。通知は報告の所在を示すだけ | `snapshot_lists_only_the_lanes_of_its_own_supervisor` |
 | 検収回数の復元（`lane_review_rounds`、a544968cf9） | 部分レビューの二重計上 | 完了した原本だけを次の集計で読み直す | 残す。準備完了回数では代用できない | `reviews_do_not_count_partial` |
 | 所要の復元（`lane_timeline`、e065635f2f） | 未記録を待ち時間ゼロとする誤判定 | 欠けた期間だけ未記録とし、次回も時刻を再構成する | 残す。回数では遅れの所在が分からない | `timeline_marks_missing` |
 | 負荷・滞留と停止の診断（`snapshot`・`cli`、15216104ed） | 数えられない処理をゼロと誤認する | 読めない値は未確認として残し、次の点検で原本から再計算する | 残す。通常の画面と違い原因を調べる入口が要る | `shortfall_distinguishes_unreadable`、`retired_lanes_are_rebuilt` |

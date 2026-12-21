@@ -494,7 +494,7 @@ CONTINUING_PROBLEMS_NEXT_ACTION = (
     "延期adoptなら、process-wiの「反映後の観測と効果記録」の書式で再開区分を「反映後の観測だけが残る」とした"
     "`## 反映後の観測の再開記録`を保存する。"
     "途中成果を送って処理を続けるなら、manifestの行に`partial_continue: true`（`commands: []`・`processed_wis`外）を宣言する。"
-    "それ以外で処理を続けるなら、そのWIのcommitを承認HEADの統合範囲から外して再レビューし、新しいHEADの統合許可を取り直す。"
+    "それ以外で処理を続けるなら、そのWIのcommitを承認HEADの統合範囲から外して再レビューし、新しいHEADで実行レビューをやり直す。"
     "いずれも同じlane integrateを再実行する"
 )
 

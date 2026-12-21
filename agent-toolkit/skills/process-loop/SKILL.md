@@ -30,7 +30,7 @@ process-loopが2か所以上で動く時も、3時間60件と週900件は全部�
    WIの本文は、割り当てと検収の判断に要るものだけを`atk wi show`で読む。
    起動直後に読んだ量は以後の全応答で読み直されるため、`atk wi list`の全文とスーパーバイザーの内部の記録は開かない。
    起動時のキュー集計はWIを読み直し、内容と解析形式が同じで保存結果の整合性を確認できた場合だけ解析結果を再利用する。
-   所有者の確認や統合許可はその都度必要になる。
+   所有者の確認はその都度必要になる。
    レーン担当の終了時とキューの再判定時は、`agent-toolkit:process-loop/references/judgments.md`「レーンの進め方」に従い、登録済みのレーンに残るWIも配分の対象にする。
    終了済み担当を`handoff_from`へ渡す場面だけ`atk agents list --include-terminated`を付ける。
 2. 着手候補と配分を決めたら`atk wi process-loop judgment selection --file <JSON>`で記録する。

@@ -65,8 +65,6 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
         wait_text = f"統合準備から現在まで {_fmt_duration(wait)}（未統合）"
     else:
         wait_text = f"統合準備から統合まで {_fmt_duration(wait)}"
-    permits = timeline["integration_permits"]
-    permit_text = f"統合許可 {UNRECORDED}" if permits is None else f"統合許可 {permits}回（各回の時刻は{UNRECORDED}）"
     runs = timeline["verification_runs"]
     failures = timeline["verification_failures"]
     if runs is None or failures is None:
@@ -78,7 +76,7 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
     review_text = f"実行レビュー {UNRECORDED}" if reviews is None else f"実行レビュー {reviews}回"
     ready = timeline["integration_ready_count"]
     ready_text = f"統合準備 {UNRECORDED}" if ready is None else f"統合準備 {ready}回"
-    counts = f"{ready_text} / {permit_text} / {verify_text} / {review_text}"
+    counts = f"{ready_text} / {verify_text} / {review_text}"
     return [f"  段階: {' → '.join(steps)}", f"  {wait_text} / {counts}"]
 
 

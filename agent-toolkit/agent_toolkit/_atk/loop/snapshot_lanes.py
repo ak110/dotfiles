@@ -98,7 +98,6 @@ def _lane_row(
     record_path: pathlib.Path,
     lane_wis: list[str] | None,
     now: float,
-    permits: dict[str, int] | None,
     reviews: dict[str, list[tuple[str, dict[str, Any]]]],
 ) -> LaneRow:
     lane_name = str(record.get("lane") or "")
@@ -116,17 +115,8 @@ def _lane_row(
         "latest_report_age_seconds": latest_age,
         "integration_ready": latest_phase == "integration_ready",
         "integration_ready_count": ready_count,
-        "timeline": lane_timeline.collect(
-            record, record_path, now, permits, entries, review_sessions=reviews.get(lane_name, [])
-        ),
+        "timeline": lane_timeline.collect(record, record_path, now, entries, review_sessions=reviews.get(lane_name, [])),
     }
-
-
-def _permit_counts(lanes: set[str]) -> dict[str, int] | None:
-    try:
-        return lane_timeline.permit_counts(state_paths.state_dir(), lanes)
-    except OSError:
-        return None
 
 
 _EVENT_REPORT = re.compile(r"^報告: (\S+\.json)\s*$", re.MULTILINE)
@@ -160,9 +150,7 @@ def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list
     return {lane: sorted(entries, key=lambda item: item[0]) for lane, entries in found.items()}
 
 
-def _retired_row(
-    lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float, permits: dict[str, int] | None
-) -> LaneRow:
+def _retired_row(lane: str, entries: list[tuple[float, str, pathlib.Path]], now: float) -> LaneRow:
     """所有登録が回収されたレーンの行。  pyfltr: allow-comment
 
     同じ統合報告の回収時点の集計を読み、記録がない時は従来の表示を保つ。
@@ -176,7 +164,7 @@ def _retired_row(
             entry for entry in entries if entry[2].parent == report_directory and (started is None or entry[0] >= started)
         ]
     latest_stamp, latest_phase, _path = entries[-1]
-    timeline = lane_timeline.collect({"lane": lane, "lane_started_at": started}, pathlib.Path(), now, permits, entries)
+    timeline = lane_timeline.collect({"lane": lane, "lane_started_at": started}, pathlib.Path(), now, entries)
     # 統合準備の報告が残らないときは、統合準備とレビューの回数を0回でなく未記録とする。  # pyfltr: allow-comment
     ready_count: int | None = sum(phase == "integration_ready" for _stamp, phase, _path in entries) or None
     if ready_count is None:
@@ -249,10 +237,8 @@ def _collect_lanes(
         if lane not in registered
         and any(phase == "integrated" and now - process_loop_status.WINDOW < stamp <= now for stamp, phase, _path in entries)
     }
-    live_names = {str(record.get("lane") or "") for record, *_ in (*active, *integrated)}
-    permits = _permit_counts(live_names | set(retired))
     reviews = sessions.reviews
-    lanes = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in active]
+    lanes = [_lane_row(record, path, wis, now, reviews) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
     recent = [
         row
@@ -260,10 +246,10 @@ def _collect_lanes(
         if (finished := row["timeline"]["integrated_at"]) is not None and now - process_loop_status.WINDOW < finished <= now
     ]
     for record, path, wis, finished in integrated:
-        row = _lane_row(record, path, wis, now, permits, reviews)
+        row = _lane_row(record, path, wis, now, reviews)
         row["timeline"]["integrated_at"] = finished
         recent.append(row)
-    recent.extend(_retired_row(lane, entries, now, permits) for lane, entries in retired.items())
+    recent.extend(_retired_row(lane, entries, now) for lane, entries in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
     completed: list[LaneRow] = [{**row, "timeline": lane_timeline.completed_projection(row["timeline"])} for row in recent]
     return lanes, completed

@@ -53,8 +53,8 @@ ROOT_EPILOG += """
     atk lane create … で作る。process-wiのレーン準備は
     agent-toolkit:process-wi を参照。レーン担当や通常の委譲元というだけでは作成役にならない。
   レーンを公開担当へ渡す: atk lane handoff --help
-  レーンを統合する: atk lane integrate --help。process-loopではオーケストレーターの統合許可と
-    承認HEADを受けたレーン担当が実行する。オーケストレーター・通常の委譲元は担当に代わって統合しない。
+  レーンを統合する: atk lane integrate --help。実行レビューを収束させたレーン担当が、許可を待たずに
+    実行する。オーケストレーター・通常の委譲元は担当に代わって統合しない。
 
 役割の定義: agent-toolkit:process-loop、agent-toolkit:delegate/roles/exec.subagent.md、
 通常の委譲は agent-toolkit:delegate。MCPはホストに登録されたツールと入力スキーマを調べる。
@@ -477,8 +477,8 @@ HELP["atk lane integrate"]["description"] += (
     "[tool.agent-toolkit.lane-integration-checks]のlist（argv配列。末尾に同じ統合先の完全OIDを付けて実行し、"
     "標準出力の検査名のJSON配列を読む）から取得する。未設定か取得の失敗ではchecksがnullになり、reasonに理由を示すが、合否は変えない。"
     "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。"
-    "統合許可の後にレーンが統合先を取り込み、承認HEADからの差が取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）"
-    "だけなら、レビューと許可を取り直さずに取り込み後のHEADを--reviewed-headへ渡す。"
+    "実行レビューの後にレーンが統合先を取り込み、承認HEADからの差が取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）"
+    "だけなら、レビューを取り直さずに取り込み後のHEADを--reviewed-headへ渡す。"
 )
 HELP["atk wi add"]["description"] += (
     "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへその時刻の根拠"

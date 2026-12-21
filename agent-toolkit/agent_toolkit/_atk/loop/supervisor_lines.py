@@ -54,14 +54,6 @@ def unsorted_line(count: int) -> str:
     )
 
 
-def integration_line(repo: str, branch: str, lanes: list[str]) -> str:
-    return (
-        f"- 集約の候補: 取り込み先 {repo}（{branch}）で統合を待つレーンが{len(lanes)}本ある"
-        f"（統合準備の報告順: {'、'.join(lanes)}）。1本ずつ統合させず、"
-        "agent-toolkit:process-wi/SKILL.md「統合の許可（オーケストレーター）」で代表レーンへまとめて渡す組を決める。"
-    )
-
-
 def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
     """項目1件の文面。  pyfltr: allow-comment
 

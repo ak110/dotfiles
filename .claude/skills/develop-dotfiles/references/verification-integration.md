@@ -37,22 +37,22 @@
    同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめ、成功記録は同じargvの`verify-command`で作る（収集は成功記録にしない）。
    マーカーなしの補助試験は通常のpytestとして別に渡す。
    CLIはmanifestの`verification`の空の配列も受け付けるが、`--run-verification`で統合先のmergeが要るときは空だと止まる。
-   統合許可を求める前に、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を常に実行する。
+   統合へ進む前に、実行レビュー済みのHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を常に実行する。
    出力の`project_verification_checks`は、統合時の検証が今の差分で選ぶ検査の名前（まだ実行していない）である。
    名前は`scripts/pyfltr_precommit.py --integration <統合先の完全OID> --list-checks`が、実行時と同じ選択処理から出す。
    `project_verification`が空なら実行する統合時の検証はない。
-   空でなければ、そのargvを承認を求めるHEADの作業ツリーで実行し、成功を`integration_ready`の報告へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
+   空でなければ、そのargvを実行レビュー済みのHEADの作業ツリーで実行し、成功を`integration_ready`の報告へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
    統合時の検証も、`--run-verification`を付けたときだけCLIが統合時に再実行する。
-   統合許可の後に候補が変わる（統合先が進んで統合のときにmergeが入る）と、CLIは新HEADの検証を求めて止まる。
+   実行レビューの後に候補が変わる（統合先が進んで統合のときにmergeが入る）と、CLIは新HEADの検証を求めて止まる。
    `--run-verification`を付けると、CLIが統合のときに統合先と合成した候補でmanifestの`verification`と`project_verification`を再実行する。
    付けなければ、CLIの`next_action`に従う。
-   `--run-verification`の所要（本書「統合時の検証の実装と観測」の計測と手順2の例外を含む試験範囲）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を許可後に直す再レビュー・再許可と比べる。
+   `--run-verification`の所要（本書「統合時の検証の実装と観測」の計測と手順2の例外を含む試験範囲）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を統合のときに直す再レビューと比べる。
    生成物、設定、合成で初めて失敗しうる検査の対象を変えた候補では付け、変更範囲の検証が対象を覆った候補では付けず、選んだ理由を引き継ぎ記録へ残す。
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たるときは、比較に依らず`integration_ready`の前に次を済ませる。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
    その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。
    `atk run-script lane-run`のレーンでは、この候補のCIと手順2を`scripts/lane_candidate.py`がまとめて実行する。
-2. 手順1で候補のCI全体を通さない候補は、統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
+2. 手順1で候補のCI全体を通さない候補は、`integration_ready`の報告の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
    統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告し、当たった条件を統合準備の記録へ残す。
    更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。
    手元の実環境汚染を防ぐため更新経路の修正は手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
@@ -61,7 +61,7 @@
 
 ### 合成直後の短い検査
 
-複数レーンを合成した直後（`agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」手順2）と、競合を解いた後の統合時の検証の前に、次を実行する。
+統合先をレーンへ取り込んだ直後（統合のときのmergeか、競合を解いた後）の統合時の検証の前に、次を実行する。
 失敗したら統合時の検証を始めずに直す。
 
 ```sh
