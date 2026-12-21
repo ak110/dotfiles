@@ -14,6 +14,7 @@ import datetime
 import json
 import pathlib
 import re
+import socket
 import statistics
 import sys
 from typing import Any
@@ -25,7 +26,15 @@ from agent_toolkit._common import background_priority, display_time, host_homes,
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
-from wi_stage_costs_period import cost_table, period_price, quota_efficiency, weekly_quota_percent_used
+from wi_stage_costs_period import (
+    PLACE_KIND,
+    cost_table,
+    period_price,
+    place_summary,
+    quota_efficiency,
+    weekly_quota_percent_by_account,
+    weekly_quota_percent_used,
+)
 from wi_stage_costs_records import (
     _LANE_ROLE,
     _STAGES,
@@ -415,7 +424,7 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
     sessions = load_registry(args.state_dir)
     cache: dict[str, _Usage] = {}
     orchestrator_rows = [(str(entry.get("session_id")), entry) for entry in supervisor.get("orchestrators") or []]
-    if args.table and not args.self_reviews and args.private_notes is None:
+    if (args.table or args.summary) and not args.self_reviews and args.private_notes is None:
         homes.table_since = args.since
         homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
         homes.orchestrators = {sid for sid, _ in orchestrator_rows}
@@ -663,6 +672,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="JSONの代わりに、週枠別の1件あたりの上限と実績、進め方別の採用1件あたりの費用と週の総額の見込み、役割別の費用、使い道別・エンジン別の費用、オーケストレーターを起こした契機別の費用の表だけを出す。",
     )
     period.add_argument(
+        "--summary",
+        action="store_true",
+        help="別の場所の--remoteへ渡す、この場所の費用・週枠の消費（アカウント別）・採用の作業項目だけをJSONで出す。",
+    )
+    period.add_argument("--host", default=socket.gethostname(), help="この場所の識別名。既定はホスト名。")
+    period.add_argument(
+        "--remote",
+        action="append",
+        default=[],
+        metavar="JSON",
+        help="別の場所で同じ期間を--summaryで集計したJSON。反復可。--tableの週枠別の表を全部の場所の合計にし、場所ごとの行を足す。",
+    )
+    period.add_argument(
+        "--exclude",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("HOST", "REASON"),
+        help="process-loopが動いているのに集計を受け取れない場所と理由。その場所のドルを不明とし、採用1件あたりと倍率を不明にする。",
+    )
+    period.add_argument(
         "--self-reviews",
         action="store_true",
         help="セルフレビューの担当ごとに、返却の指摘数と消費・入力トークンを並べる集計を足す。",
@@ -678,8 +708,39 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _places(
+    args: argparse.Namespace, api_cost: dict[str, Any], warnings: list[str]
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """この場所と、`--remote`で受け取った場所の集計。期間が違うか読めない場所は、理由を付けて受け取れない場所へ回す。
+
+    pyfltr: allow-comment
+    """
+    by_account = weekly_quota_percent_by_account(args.state_dir, args.since, args.until, warnings)
+    local = place_summary(api_cost, by_account, args.host, args.since, args.until)
+    places = [local]
+    excluded = {host: reason for host, reason in args.exclude}
+    for raw in args.remote:
+        try:
+            value = json.loads(raw)
+        except ValueError as error:
+            raise ValueError(f"--remoteには別の場所でperiod --summaryが出したJSONを指定する: {error}") from None
+        if not isinstance(value, dict) or value.get("kind") != PLACE_KIND or not isinstance(value.get("host"), str):
+            raise ValueError("--remoteには別の場所でperiod --summaryが出したJSONを指定する")
+        host = value["host"]
+        if host in excluded or any(place["host"] == host for place in places):
+            raise ValueError(f"場所が重複している: {host}")
+        if (value.get("since"), value.get("until")) != (local["since"], local["until"]):
+            excluded[host] = "集計期間が異なる"
+            continue
+        places.append(value)
+    return places, excluded
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "period" and (args.remote or args.exclude) and not args.table:
+        print("--remoteと--excludeは--tableと一緒に指定する", file=sys.stderr)
+        return 2
     if args.command == "period" and args.wi_dir is None:
         args.wi_dir = args.private_notes or (private_notes.default_private_notes() if args.state_dir is None else None)
     args.state_dir = args.state_dir or _state_paths.state_dir()
@@ -714,6 +775,21 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.command == "period" and (args.summary or args.remote or args.exclude):
+        warnings = []
+        try:
+            places, excluded = _places(args, result["api_cost"], warnings)
+        except ValueError as error:
+            print(f"別の場所の集計を合わせられない: {error}", file=sys.stderr)
+            return 2
+        for warning in warnings:
+            print(f"警告: {warning}", file=sys.stderr)
+        if args.summary:
+            print(json.dumps(places[0], ensure_ascii=False))
+            return 0
+        weekly = result["quota_efficiency"]["weekly_quota_percent_used"]
+        print(cost_table(result["api_cost"], weekly, args.since, args.until, places=places, excluded=excluded))
+        return 0
     if args.command == "period" and args.table:
         print(cost_table(result["api_cost"], result["quota_efficiency"]["weekly_quota_percent_used"], args.since, args.until))
         return 0

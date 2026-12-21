@@ -43,6 +43,8 @@ class LaneRun:
     merge_record: str | None
     """マージ用AWIを取り込んだ時だけ、起動で渡した所有登録のパスを持つ。  pyfltr: allow-comment"""
     steps: tuple[_Step, ...]
+    record: str | None = None
+    """起動で渡した所有登録のパス。起動した会話を、`--record`を渡した`shell`の担当から引くために使う。  pyfltr: allow-comment"""
 
 
 def _lane_run(raw: dict[str, Any]) -> LaneRun:
@@ -57,9 +59,9 @@ def _lane_run(raw: dict[str, Any]) -> LaneRun:
     steps.sort(key=lambda step: step.started_at)
     phase = raw["outcome"]["phase"] if raw["outcome"] else None
     if (merge := raw.get("merge")) is None:
-        return LaneRun((raw["wi"],), raw["lane"], raw["model"], phase, None, tuple(steps))
+        return LaneRun((raw["wi"],), raw["lane"], raw["model"], phase, None, tuple(steps), raw.get("record"))
     wis = tuple(item["wi"] for item in merge["included"])
-    return LaneRun(wis, raw["lane"], raw["model"], phase, raw["record"], tuple(steps))
+    return LaneRun(wis, raw["lane"], raw["model"], phase, raw["record"], tuple(steps), raw["record"])
 
 
 def load_lane_runs(state_dir: pathlib.Path, warnings: list[str]) -> list[LaneRun]:
@@ -104,6 +106,9 @@ class RunCosts:
         """期間より前に終わった会話を除く。  pyfltr: allow-comment"""
         since = self._period[0]
         return [sid for sid in self._of_session if any(s.ended_at is None or s.ended_at >= since for s in self._steps(sid))]
+
+    def record_of(self, session_id: str) -> str | None:
+        return self._runs[self._of_session[session_id]].record
 
     def started_at(self, session_id: str) -> datetime.datetime:
         return self._steps(session_id)[0].started_at
