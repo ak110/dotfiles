@@ -176,3 +176,47 @@ def test_classifier_unavailable_requires_matching_cancellation_result(tmp_path, 
     assert ("単独の応答で1回だけ" in warning) is cancelled
     assert ("既に出し直した場合は追加の操作は不要" in warning) is cancelled
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+@pytest.mark.parametrize(
+    ("content", "reissue"),
+    [
+        (
+            "This is not a judgement against REPL. Repeat the identical REPL call once now; it will be reviewed with the "
+            "repository it runs in. (The server-side auto mode classifier was not told about that repository, so that review "
+            "does not count.)",
+            True,
+        ),
+        (
+            "The server-side auto mode classifier gave no verdict (error), so auto mode cannot determine the safety of REPL. "
+            "This is a transient failure of the check, not a judgment about the action: a later response may get a verdict. "
+            "You may try the action again once, as-is.",
+            True,
+        ),
+        ("The server-side auto mode classifier gave no verdict (it skipped this action). Don't retry it.", False),
+        ("Permission for this action was denied.", False),
+    ],
+    ids=["repository", "error", "skipped", "denied"],
+)
+def test_reissuable_response_guides_one_identical_retry(tmp_path, monkeypatch, delegated, content, reissue):
+    """ホストが同じ呼び出しの出し直しを求めた時は1回の再試行を禁じず、通常の拒否では禁じる。  pyfltr: allow-comment"""
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1" if delegated else "0")
+    transcript = tmp_path / "transcript.jsonl"
+    _denial(tmp_path, tool_use_id="denied", reason="Classifier unavailable")
+    block = {
+        "type": "tool_result",
+        "tool_use_id": "denied",
+        "is_error": True,
+        "content": content,
+    }
+    transcript.write_text(json.dumps({"type": "user", "message": {"content": [block]}}) + "\n", encoding="utf-8")
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {}, "transcript_path": str(transcript)}
+    warning = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]["additionalContext"]
+    assert "前の`REPL`の呼び出し" in warning
+    prohibition = "再試行をしないでください" if delegated else "同じ操作を再試行せず"
+    assert (prohibition in warning) is not reissue
+    assert ("同じ呼び出しを変えずに1回だけ出し直してください" in warning) is reissue
+    assert ("通常の拒否として扱ってください" in warning) is reissue
+    assert "判定を取り消した" not in warning
+    assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))

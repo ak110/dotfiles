@@ -32,6 +32,12 @@ CLAUDE_REFUSAL_NEXT_ACTION = (
     "委譲先のClaudeが依頼を拒否した。同じ依頼をそのまま再送しても結果は変わりにくいため、"
     "`agent_message`で拒否の内容を確かめ、依頼の範囲や表現を見直して出し直すか、作業を巻き取る"
 )
+CLAUDE_UNCHECKED_ERROR = "auto_mode_unchecked"
+"""返却は届いたが、auto modeが確認できず実行されなかった呼び出しがあるturnの注記の区分。  pyfltr: allow-comment"""
+CLAUDE_UNCHECKED_NEXT_ACTION = (
+    "auto modeが確認できず実行されなかったツール呼び出しがある（ツール名は`error.message`）。"
+    "担当が出し直して実行できたかは示されないため、返却の本文と操作の対象の状態を確かめる"
+)
 
 
 # レビューを目的とするsessionのlabelの末尾。`start`のlabelの凡例と、`<役割名>.subagent.md`から生成するlabelがこの末尾を持つ。
@@ -243,6 +249,9 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
         )
     elif result.get("status") == "completed" and isinstance(label, str) and re.fullmatch(r"lane-[0-9]+-exec", label):
         guidance.append((_LANE_RECEIPT_ACTION, (_LANE_RECEIPT_DOCUMENT,)))
+    error = result.get("error")
+    if result.get("status") == "completed" and isinstance(error, dict) and error.get("type") == CLAUDE_UNCHECKED_ERROR:
+        guidance.append((CLAUDE_UNCHECKED_NEXT_ACTION, ()))
     message = result.get("agent_message")
     if result.get("status") == "completed" and has_context_handoff(message):
         guidance.append((_CONTEXT_HANDOFF_ACTION, ()))
