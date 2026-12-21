@@ -144,6 +144,20 @@
 #usage-refresh { margin-inline-start: auto; }
 #usage-payg { margin-block-start: var(--space-5); }
 #usage-payg > .section-heading { margin-block-end: var(--space-3); }
+/* pyfltr: allow-comment 従量課金の表示枠が上の利用枠より少ない時も、上の利用枠のauto-fitと同じ列数・横幅にそろえる。 */
+#usage-content:has(> .metric-section:not([hidden]) ~ .metric-section:not([hidden]))
+  + #usage-payg > .metric-columns:not(
+    :has(> .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden]))
+  ) {
+  --payg-column-floor: calc((100% - var(--space-4)) / 2 - 1px);
+  grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 27rem), var(--payg-column-floor)), 1fr));
+}
+#usage-content:has(> .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden]))
+  + #usage-payg > .metric-columns:not(
+    :has(> .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden]))
+  ) {
+  --payg-column-floor: calc((100% - 2 * var(--space-4)) / 3 - 1px);
+}
 #usage-payg .payg-remote-status { margin-block: var(--space-2) 0; overflow-wrap: anywhere; }
 #usage-payg .payg-remote-status:empty { display: none; }
 #usage-payg .payg-host-row { padding-block: var(--space-2); }

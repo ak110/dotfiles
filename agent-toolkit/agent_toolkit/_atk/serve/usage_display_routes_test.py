@@ -13,7 +13,15 @@ import quart
 from agent_toolkit._atk import antigravity_usage, config, config_settings, usage_refresh
 from agent_toolkit._atk.serve import retained, settings_routes, shell_routes, usage_exchange, usage_routes
 from agent_toolkit._atk.serve.config import ServeConfig
-from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_allocation, usage_observation, usage_settings
+from agent_toolkit._common import (
+    payg_budget,
+    process_tree,
+    session_registry,
+    state_paths,
+    usage_allocation,
+    usage_observation,
+    usage_settings,
+)
 from agent_toolkit._testing import isolation, limit_policies
 
 
@@ -667,3 +675,32 @@ async def test_limit_policies_replace_the_retired_account_settings(usage_client)
     payload = await (await usage_client.get("/api/usage")).get_json()
     assert "allocation" not in payload
     assert config.codex_reserve_margin() == "20"
+
+
+@pytest.mark.asyncio
+async def test_display_payg_budget_reports_zero_without_sessions_and_unknown_when_registry_unreadable(
+    usage_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    await _tick(usage_client, "budget")
+    missing_registry = await (await usage_client.get("/api/usage/payg-budget")).get_json()
+    assert missing_registry["claude"]["usage_state"] == "unknown"
+
+    session_registry.publish(
+        "subscription-only",
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd=".",
+        claude_connection="subscription",
+    )
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    await _tick(usage_client, "budget")
+    zero_spend = await (await usage_client.get("/api/usage/payg-budget")).get_json()
+    assert zero_spend["claude"]["used_usd"] == 0.0
+    assert zero_spend["claude"]["usage_state"] == "zero"
+
+    (session_registry.registry_directory() / "corrupt-entry.json").write_text("{bad}\n", encoding="utf-8")
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    await _tick(usage_client, "budget")
+    corrupt_registry = await (await usage_client.get("/api/usage/payg-budget")).get_json()
+    assert corrupt_registry["claude"]["usage_state"] == "unknown"

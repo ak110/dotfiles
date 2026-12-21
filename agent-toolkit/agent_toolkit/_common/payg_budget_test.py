@@ -582,22 +582,51 @@ def test_omission_needs_measurement(engine: str) -> None:
     }
 
 
-@pytest.mark.parametrize("case", ["zero", "unknown", "empty", "broken", "invalid", "missing", "past", "absent"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "zero",
+        "no_sessions",
+        "unreadable_registry",
+        "missing_registry",
+        "unknown",
+        "empty",
+        "broken",
+        "invalid",
+        "missing",
+        "past",
+        "absent",
+    ],
+)
 def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     state = tmp_path / "state"
     home = tmp_path / "claude"
     monkeypatch.setattr(state_paths, "state_dir", lambda: state)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    for name in ("measured", "peer") if case in ("past", "absent") else ("measured",):
+    if case == "no_sessions":
         session_registry.publish(
-            name,
+            "subscription-only",
             state=session_registry.PublicationState.PENDING_RUNNING,
             engine="claude",
             cwd=str(tmp_path),
             state_root=state,
-            claude_connection="payg",
+            claude_connection="subscription",
         )
+    elif case == "unreadable_registry":
+        registry_dir = session_registry.registry_directory(state)
+        registry_dir.mkdir(parents=True)
+        (registry_dir / "corrupt-session.json").write_text("{bad}\n", encoding="utf-8")
+    elif case != "missing_registry":
+        for name in ("measured", "peer") if case in ("past", "absent") else ("measured",):
+            session_registry.publish(
+                name,
+                state=session_registry.PublicationState.PENDING_RUNNING,
+                engine="claude",
+                cwd=str(tmp_path),
+                state_root=state,
+                claude_connection="payg",
+            )
     path = home / "projects" / "work" / "measured.jsonl"
     path.parent.mkdir(parents=True)
     now = datetime.datetime.now(datetime.UTC)
@@ -616,4 +645,4 @@ def test_weekly_zero_needs_priced_usage(tmp_path: pathlib.Path, monkeypatch: pyt
     for _ in range(2):
         status = payg_budget.check_payg_budget("claude", "0", include_usage_when_disabled=True)
         assert status.used_usd == 0 and not status.allowed
-        assert status.usage_measured == (case in ("zero", "past"))
+        assert status.usage_measured == (case in ("zero", "no_sessions", "past"))
