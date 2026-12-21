@@ -593,6 +593,7 @@ def add_entries(
         cooldown_reason=cooldown_reason,
         agent_cli=agent_cli,
         recheck=recheck,
+        detailed=detailed,
         draft_sources=draft_sources,
         now=now,
     )
