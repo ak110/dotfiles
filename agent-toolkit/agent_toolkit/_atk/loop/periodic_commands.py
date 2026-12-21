@@ -158,18 +158,30 @@ def _published_refs() -> dict[str, tuple[pathlib.Path, str]]:
     return refs
 
 
-def _publication(context: Context) -> CommandResult:
-    report = _Report()
-    publishing = _running_publisher(context, report)
-    unpublished = []
+def unpublished_refs() -> tuple[list[tuple[str, str]], dict[str, bool]]:
+    """この場所が公開を担当する系統の、未pushのcommitがある系統と件数、および照会できない系統とupstreamの設定の有無。
+
+    pyfltr: allow-comment
+    """
+    ahead_refs: list[tuple[str, str]] = []
+    unknown: dict[str, bool] = {}
     for name, (worktree, branch) in _published_refs().items():
         if _git_text(worktree, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}") is None:
             continue
         ahead = _git_text(worktree, "rev-list", "--count", f"{branch}@{{upstream}}..{branch}")
         if ahead is None:
-            report.reasons.append(f"{name}の未公開の変更を照会できない")
+            unknown[name] = _git_text(worktree, "config", "--get", f"branch.{branch}.merge") is not None
         elif ahead != "0":
-            unpublished.append(f"{name} {ahead}件")
+            ahead_refs.append((name, ahead))
+    return ahead_refs, unknown
+
+
+def _publication(context: Context) -> CommandResult:
+    report = _Report()
+    publishing = _running_publisher(context, report)
+    ahead_refs, unknown = unpublished_refs()
+    report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
+    unpublished = [f"{name} {ahead}件" for name, ahead in ahead_refs]
     if unpublished and not publishing:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
     unfinished = list(boot_state.publications(context.directory.parent))

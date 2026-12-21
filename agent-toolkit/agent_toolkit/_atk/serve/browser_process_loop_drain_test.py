@@ -1,0 +1,179 @@
+"""process-loop画面の終了待ちの操作を、実ブラウザーで表示・確認・送信・回復まで確かめる。  pyfltr: allow-comment
+
+実際の`atk wi process-loop stop`は起動せず、記録だけを書き換える。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import time
+import typing
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._atk.loop import drain, runner
+from agent_toolkit._atk.serve import process_loop_drain, process_loop_remote
+from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
+from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
+from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _serve  # noqa: F401
+
+pytestmark = [pytest.mark.browser]
+
+_REPOS = ["github.com/example/a", "github.com/example/b"]
+
+_OVERFLOW = """dialog => [...dialog.querySelectorAll("*")]
+  .filter(item => item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).display !== "inline")
+  .map(item => item.id || item.className)"""
+
+
+class _Cli:
+    """`stop --drain`・`--resume`の代わりに、手元の記録を書き換える。  pyfltr: allow-comment"""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.calls: list[str] = []
+        self.error = ""
+        monkeypatch.setattr(process_loop_drain, "run_with_timeout", self._run)
+
+    def _run(self, command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.calls.append(command[-1])
+        if self.error:
+            return subprocess.CompletedProcess(command, 1, "", self.error)
+        directory = runner.root()
+        if command[-1] == "--drain":
+            drain.request(directory, time.time(), ())
+        else:
+            drain.resume(directory, running=True)
+        return subprocess.CompletedProcess(command, 0, "成功: 終えた", "")
+
+
+async def _shot(page: playwright.async_api.Page, name: str) -> None:
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        await page.screenshot(path=pathlib.Path(directory) / f"process-loop-drain-{name}.png")
+
+
+@pytest.mark.cpu_limit(3.0, reason="実ブラウザーで2つの幅と配色の確認・失敗・終了待ち・再開を描く")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_drain_is_confirmed_shown_and_resumed(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    monkeypatch.setattr(drain, "published_here", lambda: _REPOS)
+    cli = _Cli(monkeypatch)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.set_viewport_size({"width": 320, "height": 640})
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        opener = page.locator("#process-loop-intervene > summary")
+        section = page.locator("#process-loop-drain")
+        button = page.locator("#process-loop-drain-button")
+        dialog = page.locator("#process-loop-drain-dialog")
+        submit = page.locator("#process-loop-drain-submit")
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中")
+        await opener.click()
+        await expect(button).to_have_text("受け付けを止めて、終わったら停止")
+        place = await page.locator("#process-loop-drain-place").text_content()
+        assert place and "@" in place, "押す前に、対象の場所をボタンのそばに示す"
+        await button.scroll_into_view_if_needed()
+        await _shot(page, "section-320")
+
+        for width, height, scheme in ((320, 640, "light"), (1280, 800, "dark")):
+            await page.set_viewport_size({"width": width, "height": height})
+            await page.emulate_media(color_scheme=typing.cast(typing.Any, scheme))
+            await button.focus()
+            await button.press("Enter")
+            await expect(dialog).to_be_visible()
+            await expect(page.locator("#process-loop-drain-target")).to_have_text(place)
+            await expect(page.locator("#process-loop-drain-target")).to_be_in_viewport(ratio=1)
+            await expect(page.locator("#process-loop-drain-publisher")).to_contain_text("2件のリポジトリの公開担当")
+            await expect(page.locator("#process-loop-drain-cancel")).to_be_focused()
+            await expect(submit).to_be_in_viewport(ratio=1)
+            overflow = await dialog.evaluate(_OVERFLOW)
+            assert not overflow
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            await _shot(page, f"dialog-{width}-{scheme}")
+            await page.keyboard.press("Escape")
+            await expect(dialog).to_be_hidden()
+            await expect(button).to_be_focused()
+        assert cli.calls == [], "確認を閉じただけでは送らない"
+
+        cli.error = "失敗: 別の保存がprocess-loopのサービスを操作している"
+        await button.click()
+        await submit.click()
+        await expect(page.locator("#process-loop-drain-alert")).to_contain_text("別の保存が")
+        await expect(submit).to_be_in_viewport(ratio=1)
+        await _shot(page, "failed-1280")
+        cli.error = ""
+        await submit.click()
+        await expect(dialog).to_be_hidden()
+        await expect(section).to_be_visible()
+        await expect(page.locator("#process-loop-drain-result")).to_contain_text("終了待ちにしました")
+        status = page.locator("#process-loop-status")
+        await expect(_summary_value(status, "終了待ち")).to_have_text("残りの担当 確認中。待っている理由: 残る仕事の確認中")
+        await expect(button).to_have_text("受け付けを再開")
+
+        state_path = runner.root() / "state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        record = drain.read(runner.root())
+        assert record is not None
+        observed = {
+            "at": record.at,
+            "checked_at": 1.0,
+            "workers": 2,
+            "working": ["動いている担当: レーン1、監査役"],
+            "judgments": [],
+            "own": [],
+        }
+        state_path.write_text(json.dumps({**state, "drain": observed}), encoding="utf-8")
+        await expect(_summary_value(status, "終了待ち")).to_contain_text("残りの担当 2件", timeout=15_000)
+        await _shot(page, "waiting-1280")
+        await page.set_viewport_size({"width": 320, "height": 640})
+        await expect(_summary_value(status, "終了待ち")).to_be_visible()
+        await _shot(page, "waiting-320")
+
+        await button.click()
+        await expect(page.locator("#process-loop-drain-result")).to_contain_text("受け付けを再開しました")
+        await expect(button).to_have_text("受け付けを止めて、終わったら停止")
+        await expect(status.locator("dt", has_text="終了待ち")).to_have_count(0)
+        assert cli.calls == ["--drain", "--drain", "--resume"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_confirmed_place_that_stopped_is_not_replaced_by_another(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """選んだ別の場所だけを宛先にし、押した時に動いていなければ、手元の場所を止めない。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    cli = _Cli(monkeypatch)
+    places = [RunningPlace("", "aki@serve"), RunningPlace("far", "eco@far")]
+
+    async def running_places(*_args: object) -> tuple[RunningPlace, ...]:
+        return tuple(places)
+
+    async def read(_context: object, _host: str, op: str, _args: object) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            return {
+                "status": {"at": 1_796_562_000, "windows": [{}], "actions": {"スーパーバイザーの停止": False}, "drain": None}
+            }
+        return {"events": [], "before": None, "reports": [], "kept": [], "lane_reason_state": "none"}
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-place").select_option("far")
+        await page.locator("#process-loop-intervene > summary").click()
+        await expect(page.locator("#process-loop-drain-place")).to_have_text("far")
+        await page.locator("#process-loop-drain-button").click()
+        await expect(page.locator("#process-loop-drain-target")).to_have_text("far")
+        del places[1]
+        await page.locator("#process-loop-drain-submit").click()
+        await expect(page.locator("#process-loop-drain-alert")).to_contain_text("farを終了待ちにできませんでした")
+        assert cli.calls == [] and drain.read(runner.root()) is None

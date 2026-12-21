@@ -336,6 +336,6 @@ async def test_intervene_stays_open_while_its_label_text_or_padding_is_pressed(
         await page.locator("#process-loop-log-button").click()
         await expect(intervene).not_to_have_attribute("open", "")
         await intervene.locator("summary").click()
-        await page.locator("#process-loop-intervene-submit").focus()
+        await page.locator("#process-loop-drain-button").focus()
         await page.keyboard.press("Tab")
         await expect(intervene).not_to_have_attribute("open", "")

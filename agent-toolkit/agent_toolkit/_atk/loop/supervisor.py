@@ -22,6 +22,7 @@ import traceback
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import (
+    drain,
     state_file,
     supervisor_budget,
     supervisor_limits,
@@ -30,6 +31,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_commands import Commands
+from agent_toolkit._atk.loop.supervisor_drain import Drains
 from agent_toolkit._atk.loop.supervisor_handoff import (
     BOOT_PROMPT,
     CONTRACT,
@@ -45,7 +47,6 @@ from agent_toolkit._atk.loop.supervisor_handoff import (
     USAGE_LIMIT_WAIT_SECONDS,
     WAKE_RELEASE,
     WORK_DIRECTORY,
-    Handoffs,
 )
 from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -130,7 +131,7 @@ UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
 
 
-class Supervisor(Commands, Handoffs):
+class Supervisor(Commands, Drains):
     def __init__(
         self,
         directory: pathlib.Path,
@@ -225,6 +226,8 @@ class Supervisor(Commands, Handoffs):
         path = self.directory / "stop.json"
         if not path.exists():
             return False
+        # 終了待ちの記録を残すと、次の起動がすぐに終わる。  # pyfltr: allow-comment
+        drain.clear(self.directory)
         path.unlink(missing_ok=True)
         return True
 
@@ -244,6 +247,7 @@ class Supervisor(Commands, Handoffs):
         """
         st = self.state
         self._orchestrator_seen = None
+        self._observe_drain(now)
         self._reconcile_wakes(now)
         self._ingest(now)
         self._housekeep(now)
@@ -251,8 +255,9 @@ class Supervisor(Commands, Handoffs):
         self._observe_distribution(now, distribution)
         self._advance_commands(now)
         self._audit(now)
+        self._check_drain(now)
         self._stamp_pending(now)
-        if self._without_turn() and self._take_stop():
+        if self._without_turn() and (self._take_stop() or self._drained(now, reachable=False)):
             return "stop"
         if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
             return paused
@@ -286,7 +291,11 @@ class Supervisor(Commands, Handoffs):
         self._failure_ended(INFO)
         if info.status in ("running", "pending", "starting"):
             # 会話の中で利用上限の解除を待つ間は、状態が`running`でもモデルのturnは進んでいない。  # pyfltr: allow-comment
-            if info.quota is not None and info.quota.kind == quota_failure.USAGE_LIMIT and self._take_stop():
+            if (
+                info.quota is not None
+                and info.quota.kind == quota_failure.USAGE_LIMIT
+                and (self._take_stop() or self._drained(now, reachable=False))
+            ):
                 return "stop"
             if info.status == "running" and st.send_failed_since is not None:
                 st.send_failed_since = None
@@ -305,7 +314,7 @@ class Supervisor(Commands, Handoffs):
                 ):
                     return self._steer_merge_wait(now)
             return "continue"
-        if self._take_stop():
+        if self._take_stop() or self._drained(now, reachable=info.status in ("completed", None)):
             return "stop"
         self._release_finished_periodic_wakes()
         if self._wake_receipt_expired(now):
@@ -527,10 +536,11 @@ class Supervisor(Commands, Handoffs):
         self._save()
 
     def _query_launch(
-        self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments
+        self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments | None
     ) -> supervisor_records.Launch | None:
+        """起動の結果を照会する。`arguments`がNoneなら、記録がなくても新しく起動しない。  pyfltr: allow-comment"""
         try:
-            launch = self.ops.start(key, arguments)
+            launch = self.ops.launch_status(key) if arguments is None else self.ops.start(key, arguments)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
                 f"オーケストレーターの起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",

@@ -257,6 +257,18 @@ class CommandResult:
     queue_counts: dict[str, int | None] | None = None
 
 
+@dataclasses.dataclass(frozen=True)
+class Remains:
+    """終了待ちの場所に残る仕事（`drain_remains.collect`）。  pyfltr: allow-comment"""
+
+    workers: int | None
+    """オーケストレーター以外の動いている担当の数。照会できなければNone。  pyfltr: allow-comment"""
+    working: tuple[str, ...] = ()
+    """待てば終わるものと、照会できないもの。  pyfltr: allow-comment"""
+    judgments: tuple[str, ...] = ()
+    """オーケストレーターが処置するまで残るもの。  pyfltr: allow-comment"""
+
+
 class CommandState(enum.Enum):
     RUNNING = enum.auto()
     LOST = enum.auto()
@@ -348,6 +360,14 @@ class Operations(Protocol):
 
     def command_result(self, ident: str) -> CommandResult | CommandState: ...
     def stop_command(self, ident: str) -> None: ...
+    def launch_status(self, key: str) -> Launch:
+        """起動の記録を照会するだけで、起動しない。記録がなければ`failed`を返す。  pyfltr: allow-comment"""
+        ...
+
+    def drain_remains(self) -> Remains: ...
+    def disable_service(self) -> str | None:
+        """PCの再起動後に起動しないようにし、できなければ理由を返す。動いているプロセスは止めない。  pyfltr: allow-comment"""
+        ...
 
 
 Outcome = Literal["continue", "stop"]
@@ -479,6 +499,23 @@ class PendingItem(TypedDict, total=False):
     queue_counts: dict[str, int | None]
     previous: dict[str, int | None] | None
     last_throughput: dict[str, int] | None
+    drain: Literal["start", "resumed", "remains"]
+    remains: list[str]
+
+
+class DrainState(TypedDict):
+    """終了待ちの観測。`status`と画面が読む。  pyfltr: allow-comment"""
+
+    at: float
+    checked_at: float | None
+    workers: int | None
+    working: list[str]
+    judgments: list[str]
+    own: list[str]
+    """スーパーバイザー自身の途中の操作。  pyfltr: allow-comment"""
+    idle_since: float | None
+    """担当がいないまま、同じ`judgments`だけが残り始めた時刻。  pyfltr: allow-comment"""
+    reminded_at: float | None
 
 
 class KeptInstruction(TypedDict):
@@ -689,6 +726,7 @@ class State:
     """turnの途中か保留中の送信が届かなかった時、次に送り直してよい時刻。  pyfltr: allow-comment"""
     wake_attempts: dict[str, WakeAttempt] = dataclasses.field(default_factory=dict)
     wake_sequence: int = 0
+    drain: DrainState | None = None
     wake_release_required: bool = False
     """現在のオーケストレーターへの起こしが一時でも未確定なら、交代時に書き込みの解放を先に確かめる。  pyfltr: allow-comment"""
 

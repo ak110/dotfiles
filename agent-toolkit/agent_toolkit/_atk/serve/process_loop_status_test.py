@@ -136,7 +136,15 @@ def test_collect_returns_only_the_items_the_remote_screen_reads(
 
     monkeypatch.setattr(children, "atk", unexpected)
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
-    assert set(observations) == {"at", "repositories", "windows", "orchestrator_status", "actions"}
+    assert set(observations) == {
+        "at",
+        "repositories",
+        "windows",
+        "orchestrator_status",
+        "actions",
+        "drain",
+        "publishes",
+    }
     assert observations["repositories"] == [], "巡回の対象を登録していなければ対象ごとの行はない"
     assert observations["windows"] == [{"adopted_regular": None}], "未commitのWIは採用の履歴を読めない"
     assert set(observations["actions"]) == {"スーパーバイザーの停止"}

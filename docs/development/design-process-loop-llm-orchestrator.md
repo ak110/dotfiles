@@ -192,15 +192,12 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 - **例外と実行方式**: ローカルmarketplaceがない・`source`を読めない・`--launched-code`指定時は起動コードのまま動き、`generation`変化時だけ同じrootで再起動する。
   POSIXでは`uv`を入れ子にしないよう`scripts/launch.py`で直接`os.execv`し、同じPIDのまま新世代Pythonへ置き換わる（Windowsは通常ランチャーで再起動）。
   旧配布物は参照プロセスが残る間`update-dotfiles`が回収しない（`pytools/_internal/local_plugin_release.py`）。
-- **状態の引き継ぎ**: 配送読み位置・会話ID・交代途中状態・配布物の不一致の記録・利用上限期限・休止期限・管理領域は`state.json`に残る。
-  未処理の交代要求・停止要求は`handoff.json`・`stop.json`に、伝言はprivate-notesの`process-loop/messages/`に残るため、どの時点でも安全に再起動できる。
   更新の失敗を観測できるように、`update-dotfiles`の実行はオーケストレーターが担い、スーパーバイザーやランチャーでは自動実行しない（AWI `20261121-180257-001.md`）。
   現行の手順は`agent-toolkit:process-loop/references/upkeep.md`「自ホストのdotfilesの更新（`dotfiles-update`）」にある。
 
 ### 5. 停止
 
-`stop`を受けたらオーケストレーターを区切りで止めて自分も終了する。
-担当とWIの所有はそのまま残り、次の`run`のオーケストレーターが読み直して続ける。
+停止後に別の場所がWIを処理できるよう、終了待ちでは担当がいないWIや観測を待つだけのWIの所有を残さない。
 
 ### 6. WIの所有の照合
 

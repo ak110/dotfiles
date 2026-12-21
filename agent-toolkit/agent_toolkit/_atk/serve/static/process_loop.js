@@ -2,6 +2,7 @@ import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, recordUpdat
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
+import "./process_loop_drain.js";
 import "./process_loop_intervene.js";
 
 // process-loop画面。歴代のオーケストレーターの発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
@@ -114,7 +115,7 @@ function showPlaces(places, host, switched) {
   if (key === announcedKey && !switched) return;
   announcedKey = key;
   const shown = places.find(place => place.host === host) ?? null;
-  announcePlace(shown && {host, address: shown.place, name: placeNames.get(host) ?? null});
+  announcePlace(shown && {host, address: shown.place, name: placeNames.get(host) ?? null, label: placeName(shown)});
 }
 
 let announcedPlace = null;
@@ -161,6 +162,11 @@ function restorePlace() {
   announcePlace(announcedPlace);
 }
 
+function drainText(drain) {
+  const count = drain.workers === null ? "確認中" : `${drain.workers}件`;
+  return `残りの担当 ${count}。待っている理由: ${drain.waiting.join("、")}`;
+}
+
 function displayStatus(data) {
   lastStatus = data;
   const state = stopped => stopped == null ? UNKNOWN : stopped ? "停止" : "稼働中";
@@ -173,8 +179,15 @@ function displayStatus(data) {
   statusSummary.replaceChildren(...statusPairs([
     ["スーパーバイザー", state(data.actions[SUPERVISOR_STOPPED])],
     ["オーケストレーター", lastOrchestrator ?? UNKNOWN],
+    ...(data.drain ? [["終了待ち", drainText(data.drain)]] : []),
     ...(data.repositories ?? []).map(row => [row.name, row.summary]),
   ]));
+  document.dispatchEvent(new CustomEvent("atk-loop-status", {detail: {
+    host: data.host ?? "",
+    running: data.actions[SUPERVISOR_STOPPED] === false,
+    drain: data.drain ?? null,
+    publishes: data.publishes ?? [],
+  }}));
 }
 
 function showSampleTime(unavailable) {

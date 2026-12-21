@@ -443,18 +443,21 @@ def _reaches_supervisor(environment: Mapping[str, str], supervisor: str) -> bool
     """現在の会話または起動元の連鎖が指定スーパーバイザーの会話IDへ到達するかを返す。  pyfltr: allow-comment"""
     own = delegated_session.current_conversation_session_id(environment)
     parent = delegated_session.owner_session_id(environment)
-    if supervisor in (own, parent):
-        return True
-    for start in (own, parent):
-        if not start:
-            continue
+    return launched_from([session for session in (own, parent) if session], frozenset({supervisor}))
+
+
+def launched_from(sessions: Iterable[str], targets: frozenset[str]) -> bool:
+    """会話のどれかか、その起動元の連鎖が`targets`の会話へ届くか。  pyfltr: allow-comment"""
+    for start in sessions:
+        if start in targets:
+            return True
         seen = {start}
         current = start
         for _ in range(_DELEGATOR_DEPTH):
             launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
             if launcher is None or launcher in seen:
                 break
-            if launcher == supervisor:
+            if launcher in targets:
                 return True
             seen.add(launcher)
             current = launcher

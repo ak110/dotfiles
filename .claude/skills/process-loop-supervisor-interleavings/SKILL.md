@@ -1,21 +1,23 @@
 ---
-verified-digest: 20187c6de939a2e88d0b908bffd4c211a8d9c7be94b934c7c5ebcb564fb32fbe
+verified-digest: 6de1c92c7d1815b170db8dd700cdf70349b07bd07b428ddd3c9ee30aa6afd958
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`audit_requests.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  監査役の扱いと、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  監査役と終了待ちの扱い（`drain.py`・`supervisor_drain.py`）と、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/audit_requests.py
+  - agent-toolkit/agent_toolkit/_atk/loop/drain.py
   - agent-toolkit/agent_toolkit/_atk/loop/merge_wait.py
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_budget.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_commands.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_drain.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_handoff.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
@@ -25,6 +27,8 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_records.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_streaks.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_wakes.py
+  - agent-toolkit/agent_toolkit/_testing/supervisor_explorer_support.py
+  - agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py
 ---
 
 # スーパーバイザーの点検の網羅検査
@@ -32,7 +36,9 @@ verifies:
 このスキルが扱う網羅検査は、agents_serverの操作がどこで失敗しても、process-loopが異常終了せず、止まり続けず、停止要求に従うことを確かめるためにある。
 
 `agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
-agents_serverの操作は結果を選べる代用（`_World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
+agents_serverの操作は結果を選べる代用（`World`）にし、工程の候補列、従量課金の可否、利用枠の観測も合成データに置き換える。
+代用と出来事は`agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py`、列挙と性質1〜13の判定は同じ場所の`supervisor_explorer_support.py`にある。
+終了待ちの性質15〜17の判定・変異・範囲は試験ファイルにある。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 
 ## 実行
@@ -44,7 +50,9 @@ dotfilesの作業ツリーのルートで実行する。
 AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
 ```
 
-- 変数がないときは全体の範囲から`short`を実行し、`wide`と`deep`を`skip`にする。
+- 変数がないときは全体の範囲から`short`を実行し、`wide`・`deep`・`failures`を`skip`にする。
+- `test_draining_place_stops_exactly_when_the_work_is_done`は、到達した状態ごとに終了待ちにし、担当が残る場合と残らない場合、途中の解除、点検ごとの保存と読み直しを試す。
+  `short`と`failures`は、終了待ちの最初の点検で外部の操作の1つが失敗する場合も全て調べ、`deep`は調べない。
 - `test_sequences_from_caller_only_wait_check_candidate_recovery`は範囲の指定とは別に毎回実行する。
   呼出元の除外だけで待っている状態を初期値とし、2点検分の候補復帰の有無と起動の結果を列挙する。
 - 出力は、範囲、到達した状態と点検の数、所要、外部の操作の結果の分布である。
@@ -66,15 +74,16 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 失敗のUWI | 保存・終了の成功と失敗 | `Operations.open_failure`・`Operations.close_failure` |
 | 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
 | 別の場所の監査 | なし、この場所を点検中、照会不能 | `Operations.audit_remotes` |
+| 残る仕事の照会と、サービスの無効化 | 照会は担当の有無と照会不能、無効化は成功と失敗 | `Operations.drain_remains`・`Operations.disable_service` |
 | 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
   従量課金を使える場合と使えない場合を別に調べる。
   出来事だけで上限を超える枝は実行せず、上限に達したら同じ点検の別の結果を追加しない。
-  `_Choices.alternatives`は選択済みの先頭部分を保ち、後ろの成功を1つだけ別の結果に換えるため、合計は必ず1つ増える。
+  `Choices.alternatives`は選択済みの先頭部分を保ち、後ろの成功を1つだけ別の結果に換えるため、合計は必ず1つ増える。
   省くのは従来も性質の判定と次の列への追加の前に捨てていた上限外の枝だけである。
   範囲内の全ての列と到達状態を保ち、停止・回復・交代の追加点検や候補復帰と送信期限の専用試験には上限を加えないため、性質1〜14の判定は変わらない。
-- 同じ振る舞いをする状態は、時刻を今からの差に直して1つにまとめる（`_fingerprint`）。
+- 同じ振る舞いをする状態は、時刻を今からの差に直して1つにまとめる（`fingerprint`）。
 - 前提:
   - 点検は1つのプロセスが逐次に行う（`run.lock`）。
   - 状態の保存は省く。
@@ -95,7 +104,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
     配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
     仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
-  - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`_World`に持たせる。
+  - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`World`に持たせる。
   - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄での起動確認を確かめる。
     状態照会はローカル記録を読み、受付世代がないときの点検も同じ試験ファイルで確かめる。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
@@ -133,6 +142,9 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 性質12: 候補を再点検する回で他の候補が復帰したら、期限前でも後任の起動を試す | 使える別の候補が戻った後も週次上限の解除まで巡回が止まる |
 | 性質13: 定期の仕事のコマンドを重ねて動かさず、渡すと決まった結果は届くまで項目に残り、渡すものがない結果を項目にしない | CI失敗や未公開の変更に誰も気付かないか、判断の要らない仕事でオーケストレーターの費用を使う |
 | 性質14: 今の宛先が実行中でなく、未確定か送信前の失敗が900秒続けば、交代して後任へ項目を渡す | 終わった担当の成果がいつまでも届かず、WIの処理が止まる |
+| 性質15: 終了待ちの間は、監査役と新しい作業を生む定期コマンドを始めない | 止めるはずの場所の仕事が増え続ける |
+| 性質16: 担当が残る間と、残る仕事を照会できない間は止まらない | 仕掛かりの仕事と担当の結果を失う |
+| 性質17: 残る仕事がなくなれば、サービスを無効にし、オーケストレーターを残さずに止まる。解除の後は止まらず通常の巡回に戻る | 止まらずに利用枠を使い続けるか、PCの再起動で動き出すか、再開したつもりの場所が止まる |
 
 性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
 性質7の「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す。
@@ -144,10 +156,26 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 ## 範囲と結果
 
+2026年12月22日、終了待ちと別の場所の監査による見送りを合わせた。
+Linuxで全範囲47件が成功し、変異9件を検出した。
+既存の点検回数は見送りを加えた直後と一致し、終了待ちは従量課金なし・ありの順に`short`が5668・5668回、`failures`が39912・38727回、`deep`が67219・66305回だった。
+
 2026年12月22日、別の場所の監査による見送りを加えた（WI 20261221-114543-002）。
 Linuxで全範囲23件が成功した。
 従量課金なし・ありの順に、点検回数は`short`が7162・7032回、`wide`が618808・606831回、`deep`が729251・723941回だった。
 見送り後の再試行の個別試験18件も成功し、登録済みの変異6件を検出した。
+
+2026年12月22日、終了待ち（新しい仕事を受け付けず、残る仕事が終わったら止まる状態）と性質15〜17を加え、モデルと探索を`_testing/`へ分けた（WI 20261221-101023-001）。
+Linuxで全範囲（29件）を2つに分けて実行し、違反はなかった（既存の23件と終了待ちの`short`2件、終了待ちの残り4件）。
+既存の範囲の点検回数は、`short`5513回・5383回、`wide`392405回・382350回、`deep`433542回・429672回で、2026年12月19日の全範囲と一致した。
+終了待ちの点検回数は、従量課金なし・ありの順に次のとおり。
+
+- `short`（点検2回・出来事と失敗1個）: 5570回・5570回
+- `failures`（点検2回・出来事と失敗2個）: 39036回・37851回
+- `deep`（点検3回・出来事と失敗2個）: 64294回・63380回
+
+加えた時に、終了待ちの前に始めた定期コマンドの結果が消えると、終了待ちの間にやり直す欠陥を見つけて直した（`supervisor_commands._collect_command`）。
+残る仕事の集め方（`drain_remains.py`）、CLI、レーンと着手の拒否、伝言の受け取り、起動し直しは列挙に含めず、`drain_test.py`と`supervisor_drain_test.py`で直接確かめる。
 
 2026年12月22日、監査役の`_execution_exhausted`は起動の判定を`_atk/launch_admission_port`へ登録された取得元から受け取る（WI 20261221-185703-001、層の順序の是正）。
 判定の結果と使い方は変わらず状態遷移も変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は同じレーンの直前の全範囲（23件）の結果を使った。
@@ -156,7 +184,7 @@ Linuxで全範囲23件が成功した。
 変えたのは出力と保存する文字列だけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 各経路の伏せ字は`failure_redaction_test.py`が直接確かめる。
 2026年12月21日、定期の仕事に行う場所（`periodic.Scope`）を持たせ、公開担当の場所でない時は全体で1回でよい仕事を期日にしない判定を`periodic.due_jobs`へ足した（WI 20261221-132149-002）。
-スーパーバイザーは`Operations.publishing_place`で照会し、代用（`_World`）は公開担当の場所として真を返すので、列挙する状態と点検の組は変わらない。
+スーパーバイザーは`Operations.publishing_place`で照会し、代用（`World`）は公開担当の場所として真を返すので、列挙する状態と点検の組は変わらない。
 Linuxで全範囲（23件、852秒）を実行し、違反はなかった。
 公開担当でない場所の期日の判定は`periodic_scope_test.py`と`supervisor_delivery_test.py`が直接確かめる。
 同日、伏せ字と行う場所の2件を同じレーン（lane-20261218-153034-003）で合成した後に、Linuxで全範囲（23件、1014秒）を再実行し、違反はなかった。
@@ -181,7 +209,7 @@ Linuxで`short`の点検回数の一致（5513回・5383回）と、登録済み
 2026年12月21日、統合を待つレーンの集約の候補を起こす伝言へ添える処理を撤去し、相の見出しに`引き渡し完了`を加えた（WI 20261221-163854-001）。
 撤去したのは`supervisor_wakes.py`の呼び出し、`supervisor_lines.integration_line`、`Operations.integration_queue`である。
 報告済みの内容だけの終了の判定に使う相の見出し（`supervisor_inbox.PHASE_HEADINGS`）は、役割文書に合わせて`引き渡し完了`と`統合完了`にした。
-代用（`_World`）は集約の候補を返さず、担当の終了もレーンの報告を指さないため、状態遷移は変わらない。
+代用（`World`）は集約の候補を返さず、担当の終了もレーンの報告を指さないため、状態遷移は変わらない。
 Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 
 2026年12月21日、`supervisor_handoff.py`が後任の作業契約へ書く「有効なオーケストレーターの判断」の節を、`judgment lane-reason`の段取りを載せる「この場所の段取り」の節へ置き換えた（WI 20261221-114543-001）。
@@ -438,6 +466,8 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
   `test_wake_deadline`で未確定のまま900秒たっても交代せず、性質14が破れる。
 - `command-result-dropped`: `supervisor.Supervisor._finish_command`を、渡すと決まった結果も渡すものなしとして扱う版へ差し替える。
   期待する失敗は、`short`で本書「性質と害」の性質13が破れることである。
+- `drain-starts-audit`・`drain-remains-ignored`・`drain-never-stops`: 終了待ちの間も監査役を起動する、残る担当を無視する、残る仕事がなくても止まらない版へ差し替える。
+  `test_draining_place_stops_exactly_when_the_work_is_done`の`short`で、順に性質15・16・17が破れる。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
@@ -461,7 +491,7 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
 ## 欠陥と検証の誤りの区別
 
 反例の各手順が実際のagents_serverで起こりうるかを確かめる。
-起こらない手順があれば`_World`か`_events`の誤りとして直し、すべて起こりうれば`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
+起こらない手順があれば`World`か`events`の誤りとして直し、すべて起こりうれば`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
 欠陥の見逃しを防ぐため、性質変更は設計資料か試験に意図した契約変更の根拠がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 作成時には、性質8が解除を待つ上限にも当たって失敗し、仕様に合わせて性質の側を直した。
 
@@ -473,5 +503,5 @@ Linuxで全範囲を実行し（7件、5,982秒。他の検証と同時に実行
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/process-loop-supervisor-interleavings/SKILL.md`で記録を進める。
-- 新しい外部の操作か待ちを足したときは、`_World`の結果の選択肢か`_events`へ加える。
-  点検の間隔を空ける値を`State`の外に持たせたときは、枝の間で混ざらないよう`_Explorer._step`で初期値へ戻す。
+- 新しい外部の操作か待ちを足したときは、`World`の結果の選択肢か`events`へ加える。
+  点検の間隔を空ける値を`State`の外に持たせたときは、枝の間で混ざらないよう`Explorer.step`で初期値へ戻す。

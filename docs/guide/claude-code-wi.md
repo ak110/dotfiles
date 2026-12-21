@@ -438,6 +438,18 @@ remoteとの通信が戻った後の同期（「配達を確認」や`atk wi com
 `atk wi process-loop stop`で停止する。
 オーケストレーターを区切りで止めてスーパーバイザーを終える（担当とWIの所有は残り、次の`run`で読み直して再開する）。
 
+着手中の仕事を仕上げてから止めるには、process-loop画面の「介入・停止」で「受け付けを止めて、終わったら停止」を押すか、その場所の端末で`atk wi process-loop stop --drain`を実行する。
+その場所だけが終了待ちになり、次のように動く。
+
+- 新しいWIを受け付けず、動いている担当が着手中のWIを仕上げる。未着手のWIと待ちのWIはinboxへ戻り、動いている別の場所が処理できる
+- 担当・受け渡し・pushの途中のものがなくなると止まる。サービスとして常駐している場所は`process_loop_service`も`false`になり、PCを再起動しても起動しない
+- 残りの担当の数と待っている理由は、画面の上部と`atk wi process-loop status`に出る
+- 止まるまでは、画面の「受け付けを再開」か`atk wi process-loop stop --resume`で通常の巡回に戻せる
+- 止まった後は、`atk wi process-loop run`か、`process_loop_service`を`true`で保存し直すと再開する
+
+公開担当の場所を止めると、ほかの場所の成果が取り込まれなくなる。先に担当を移すには`atk config repos set <リポジトリ> --publisher <ユーザー>@<ホスト>`を使う。
+終了待ちの間に`atk wi process-loop stop`を実行すると、仕上げを待たずに止まる。
+
 ### Linuxでサービスとして常駐させる
 
 Linuxではsystemdのユーザーサービス`atk-process-loop.service`として常駐させられる。

@@ -1,5 +1,5 @@
 ---
-verified-digest: e8b06b5f101ed9ecd463567350b063f6869facaf180aa08e91aa15c3e5d0b9af
+verified-digest: 234d2b225cb6782b8ba2327791ca60cb63e5fafc3e2dd5266a112a66d62980bb
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -228,6 +228,10 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
 同日、`--status`の表示に使う照会（`_read`）へ、全部の場所へ届く伝言かの区別と配達の結果（`Outcome`）を足した後と、取り消しの知らせの結果を対象の印から決めるように変えた後にも、それぞれ6シナリオを実行し、順序の数は同じで違反は無かった。
 
 旧版の印と混在する順序、後から動かし始める場所は列挙せず、`message_box_test.py`の直接試験で確かめる。
+
+2026年12月22日、終了待ちの場所（`message_box.View.draining`）が、宛先のない未受領の1回限りの伝言を受け取らない判定を加えた（WI 20261221-101023-001）。
+Linuxで上のシナリオを再実行し、違反はなかった。
+列挙する場所はどれも終了待ちでなく、終了待ちの場所の受け取りは`agent-toolkit/agent_toolkit/_atk/loop/supervisor_drain_test.py`で直接確かめる。
 
 ## pushの送り直しの有界検査
 

@@ -79,6 +79,8 @@ class View:
     owner: str = ""
     held: Collection[str] = ()
     """`owner`の契約に残る続けて守る指示のID。受付に記録の無い古い指示を見分ける。  pyfltr: allow-comment"""
+    draining: bool = False
+    """`owner`の場所が終了待ちか。宛先のない1回限りの伝言を、続けて動く場所のために残す。  pyfltr: allow-comment"""
 
     def record(self, ident: str) -> dict[str, Any] | None:
         return self.messages.get(stem_of(ident))
@@ -199,9 +201,18 @@ class View:
         if self.first(stem) is not None:
             return DELIVERED if self.delivers(stem) else None
         settled = self.settled(stem)
+        if self.draining and kind == DELIVERED and destination is None and self._open_message(stem, settled):
+            return None
         if kind == WITHDRAWN or settled is None or settled.kind == WITHDRAWN or settled.owner == self.owner:
             return kind
         return None
+
+    def _open_message(self, stem: str, settled: Mark | None) -> bool:
+        """どの場所もまだ受け取っていない、内容のある伝言か。取り消しと、自分が受け取った伝言の置き換えは当たらない。
+
+        pyfltr: allow-comment
+        """
+        return "release" not in (self.messages.get(stem) or {}) and (settled is None or settled.kind == WITHDRAWN)
 
     def judge(self, done: Collection[str], cutoff: float) -> Judgment:
         """判定が済んでいない伝言のうち`owner`が届けるものを選ぶ。  pyfltr: allow-comment
@@ -393,6 +404,7 @@ def claim(
     now: float,
     held: Collection[str] = (),
     here: place.Place | None = None,
+    draining: bool = False,
 ) -> View | None:
     """取得し直した受付の伝言へ自分の印をpushし、push済みの履歴の印を返す。  pyfltr: allow-comment
 
@@ -402,7 +414,7 @@ def claim(
     """
     here = here or place.current()
     with wi_sync.Storage(lock_timeout=LOCK_TIMEOUT_SECONDS).mutation(private_notes) as mutation:
-        view = View(read_messages(private_notes), read_marks(private_notes), owner, held)
+        view = View(read_messages(private_notes), read_marks(private_notes), owner, held, draining)
         written: list[str] = []
         for stem in view.messages:
             kind = view.wanted_mark(stem, here)

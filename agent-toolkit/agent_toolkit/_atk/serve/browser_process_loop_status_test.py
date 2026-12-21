@@ -183,7 +183,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
                 )
                 assert pair_tops[0] == pair_tops[1]
             await expect(status.locator("details")).to_have_count(1)
-            await expect(status.locator("summary")).to_have_text("介入")
+            await expect(status.locator("summary")).to_have_text("介入・停止")
             excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"
             assert not re.search(excluded, await status.text_content() or "")
             await previous.press("Shift+Tab")
