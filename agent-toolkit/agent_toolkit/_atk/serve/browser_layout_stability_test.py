@@ -586,6 +586,15 @@ async def test_vertical_scroll_does_not_move_controls(
         await page.locator("#detail .event").first.wait_for(state="visible")
     assert_unmoved(before, await element_boxes(targets), context=f"{path}を再読み込み")
     scroll = page.locator(pane).first
+    if path == "/agents":
+        # pyfltr: allow-comment エージェントの画面は文書全体がスクロールし、文書が常にスクロールバーを出す。
+        # pyfltr: allow-comment 内容の量で操作は動かず、伸びてスクロールしない本文の領域は幅を二重に取らない。
+        root = await page.evaluate(
+            "() => { const css = getComputedStyle(document.documentElement); return [css.overflowY, css.scrollbarGutter]; }"
+        )
+        assert root[0] == "scroll" and "stable" in root[1].split(), root
+        assert await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter") == "auto"
+        return
     assert "stable" in (await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter")).split()
     # pyfltr: allow-comment 画面のデータ量に依存せず、同じペインの内容が収まる場合とあふれる場合を作る。
     await scroll.evaluate("""el => {

@@ -1,6 +1,6 @@
 import {recentlyObserved, orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, textWithIdentifiers} from "./common.js";
 import {hostLabel} from "./settings_parts.js";
-import {DAY, appendForecast, element, forecast, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
+import {DAY, appendForecast, element, forecast, meterRow, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 
 const engines = {claude: "Claude", codex: "Codex", gemini: "Gemini"};
 const currencies = {
@@ -50,7 +50,7 @@ function unknownSpend(budget) {
 // pyfltr: allow-comment 判断に使う使用額と上限との比を先に置き、円の目安は金額のツールチップに示す。残額は2つの値から読めるため示さない。
 // pyfltr: allow-comment timing.endは週の終わり、timing.observedは使用額を観測した時刻（どちらも秒）。分からなければ期間と見込みを示さない。
 function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
-  const row = element("article", "", "list-row metric-row payg-host-row");
+  const row = meterRow("payg-host-row");
   row.dataset.paygHost = hosts.join(" ");
   if (account) row.dataset.paygAccount = account;
   const names = hosts.map(hostLabel).join("・");

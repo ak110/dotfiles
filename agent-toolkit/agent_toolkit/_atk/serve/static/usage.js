@@ -1,6 +1,6 @@
 import {orderedHosts, textWithIdentifiers, recordUpdateSuccess, recentlyObserved, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
+import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {renderPayg, usePaygSnapshot, updateRemotePaygHosts} from "./usage_payg.js";
 
 const view = document.getElementById("usage-content");
@@ -53,7 +53,7 @@ function nextReset(seconds, now) {
 }
 
 function quota(window, now, id, prediction, sharedPeriod) {
-  const row = element("article", "", "list-row metric-row");
+  const row = meterRow();
   const title = quotaName(window);
   const rowTitle = quotaRowTitle(window, sharedPeriod);
   const heading = element("h5", rowTitle);
@@ -71,6 +71,19 @@ function quota(window, now, id, prediction, sharedPeriod) {
   }
   appendForecast(row, id, prediction, measured);
   return row;
+}
+
+// pyfltr: allow-comment 同じ対象（全体・モデルなど）の枠の行のまとまり。行は自分の余白と区切りの線を持つため、間を空けずに積む。
+function quotaGroup() {
+  const group = element("section", "", "metric-quota-group ui-stack");
+  group.dataset.density = "flush";
+  return group;
+}
+
+// pyfltr: allow-comment 対象が複数ある時だけ見出しを付け、行を見出しの下の線で字下げして見出しとの対応を示す。
+function headQuotaGroup(group, name) {
+  for (const row of group.children) row.classList.add("ui-rail");
+  group.prepend(element("h4", name));
 }
 
 const remoteUsage = new Map();
@@ -132,7 +145,8 @@ function render(payload, reportFailure = lastReportFailure) {
   };
   const body = document.createDocumentFragment();
   const entries = hostEntries(payload, reportFailure);
-  const notices = element("div", "", "usage-host-notices");
+  const notices = element("div", "", "usage-host-notices ui-stack");
+  notices.dataset.density = "compact";
   for (const entry of entries) {
     if (entry.error) notices.append(element("p", `${hostName(entry.host)}の利用枠を取得できません。${entry.error}`, "secondary-text"));
     if (entry.usage?.legacy) {
@@ -170,8 +184,8 @@ function render(payload, reportFailure = lastReportFailure) {
       const hosts = members.map(member => hostName(member.host));
       const own = members.some(member => !member.host);
       const suffix = own ? "" : `-${encodeURIComponent(members[0].host)}`;
-      const section = element("section", "", "metric-section");
-      const provider = element("header", "", "metric-provider");
+      const section = element("section", "", "metric-section ui-panel ui-stack");
+      const provider = element("header", "", "metric-provider ui-split");
       const heading = element("h3", name, "section-heading");
       heading.id = `usage-${engine}${suffix}`;
       heading.tabIndex = -1;
@@ -219,7 +233,7 @@ function render(payload, reportFailure = lastReportFailure) {
       for (const window of rows) {
         const scope = quotaScope(window);
         if (!groups.has(scope)) {
-          const group = element("section", "", "metric-quota-group");
+          const group = quotaGroup();
           groups.set(scope, group);
           section.append(group);
         }
@@ -228,12 +242,13 @@ function render(payload, reportFailure = lastReportFailure) {
         groups.get(scope).append(quota(window, now, id, prediction, periods.get(periodKey(window)) > 1));
       }
       if (groups.size > 1) {
-        for (const [scope, group] of groups) group.prepend(element("h4", scope));
+        for (const [scope, group] of groups) headQuotaGroup(group, scope);
       }
       const available = members.map(member => member.usage.metadata?.[engine]?.reset_available_count)
         .find(count => count != null);
       if (engine === "codex" && available != null) {
-        const recovery = element("div", "", "metric-recovery");
+        const recovery = element("div", "", "metric-recovery ui-stack");
+        recovery.dataset.density = "compact";
         const recoveryHeading = element("h4", "リセット権", "section-heading");
         recoveryHeading.id = `usage-${engine}${suffix}-recovery`;
         recoveryHeading.tabIndex = -1;
@@ -347,13 +362,12 @@ function renderAntigravity(result) {
   const content = document.createDocumentFragment();
   const isWeekly = window => /^(?:Weekly Remaining|Weekly Limit Remaining)$/.test(window.name);
   for (const [name, windows] of groups) {
-    const group = element("section", "", "metric-quota-group");
+    const group = quotaGroup();
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", name);
-    if (groups.size > 1) group.append(element("h4", name));
     const titles = new Map();
     for (const window of windows.slice().sort((left, right) => Number(isWeekly(right)) - Number(isWeekly(left)))) {
-      const row = element("article", "", "list-row metric-row");
+      const row = meterRow();
       const duration = isWeekly(window) ? 7 * DAY : /^Five Hour(?: Limit)? Remaining$/.test(window.name) ? 5 * 3600 : undefined;
       const title = duration === 7 * DAY ? "週" : duration === 5 * 3600 ? "5時間" : window.name;
       const ordinal = (titles.get(window.name) ?? 0) + 1;
@@ -375,6 +389,7 @@ function renderAntigravity(result) {
       appendForecast(row, id, prediction, showRemaining);
       group.append(row);
     }
+    if (groups.size > 1) headQuotaGroup(group, name);
     content.append(group);
   }
   const active = document.activeElement;

@@ -658,54 +658,54 @@
     </nav>
     </header>
     <main id="usage-workspace" class="usage-workspace" tabindex="-1" aria-labelledby="usage-heading">
-      <div class="ui-page">
+      <div class="ui-page ui-stack">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
-        <section class="monitor-overview" aria-label="利用枠の操作">
-          <div class="monitor-list-heading" data-update-status-anchor>
-            <div class="monitor-toolbar">
-              <nav id="usage-official-links" class="usage-official-links" aria-label="公式の利用状況" hidden></nav>
-              <button id="usage-refresh" class="usage-refresh button-secondary" type="button">再取得</button>
-            </div>
+        <section class="monitor-overview ui-band ui-stack" data-density="tight" aria-label="利用枠の操作">
+          <div class="monitor-toolbar ui-split" data-update-status-anchor>
+            <nav id="usage-official-links" class="usage-official-links ui-cluster" data-density="loose" aria-label="公式の利用状況" hidden></nav>
+            <button id="usage-refresh" class="usage-refresh button-secondary" type="button">再取得</button>
           </div>
           <progress id="usage-loading" class="usage-loading monitor-progress" aria-label="利用枠を取得中" hidden></progress>
         </section>
-        <div id="usage-content" class="metric-columns">
-          <section id="usage-antigravity" class="metric-section" aria-labelledby="usage-antigravity-heading" hidden>
-            <header class="metric-provider">
-              <h3 id="usage-antigravity-heading" class="section-heading">Antigravity</h3>
-              <progress id="usage-antigravity-loading" class="monitor-progress" aria-label="Antigravityを再取得中" hidden></progress>
-            </header>
-            <div id="usage-antigravity-windows"></div>
-          </section>
-        </div>
-        <section id="usage-payg" class="usage-payg" aria-labelledby="usage-payg-heading">
-          <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
-          <p id="usage-payg-budget-status" class="usage-payg-budget-status secondary-text" role="status"></p>
-          <p id="usage-payg-remote-host-status" class="usage-payg-remote-host-status secondary-text" role="status"></p>
-          <div class="metric-columns">
-            <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
-              <header class="metric-provider">
-                <h5 id="usage-payg-claude" class="section-heading">Claude</h5>
+        <div class="ui-stack" data-density="loose">
+          <div id="usage-content" class="metric-columns ui-grid" data-density="loose">
+            <section id="usage-antigravity" class="metric-section ui-panel ui-stack" aria-labelledby="usage-antigravity-heading" hidden>
+              <header class="metric-provider ui-split">
+                <h3 id="usage-antigravity-heading" class="section-heading">Antigravity</h3>
+                <progress id="usage-antigravity-loading" class="monitor-progress" aria-label="Antigravityを再取得中" hidden></progress>
               </header>
-              <div class="payg-host-rows"></div>
-              <div class="payg-remote-statuses"></div>
-            </section>
-            <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
-              <header class="metric-provider">
-                <h5 id="usage-payg-codex" class="section-heading">Codex</h5>
-              </header>
-              <div class="payg-host-rows"></div>
-              <div class="payg-remote-statuses"></div>
-            </section>
-            <section class="metric-section" data-payg-engine="gemini" aria-labelledby="usage-payg-gemini">
-              <header class="metric-provider">
-                <h5 id="usage-payg-gemini" class="section-heading">Antigravity（Gemini API）</h5>
-              </header>
-              <div class="payg-host-rows"></div>
-              <div class="payg-remote-statuses"></div>
+              <div id="usage-antigravity-windows" class="ui-stack"></div>
             </section>
           </div>
-        </section>
+          <section id="usage-payg" class="usage-payg ui-stack" aria-labelledby="usage-payg-heading">
+            <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
+            <p id="usage-payg-budget-status" class="usage-payg-budget-status secondary-text" role="status"></p>
+            <p id="usage-payg-remote-host-status" class="usage-payg-remote-host-status secondary-text" role="status"></p>
+            <div class="metric-columns ui-grid" data-density="loose">
+              <section class="metric-section ui-panel ui-stack" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
+                <header class="metric-provider ui-split">
+                  <h5 id="usage-payg-claude" class="section-heading">Claude</h5>
+                </header>
+                <div class="payg-host-rows"></div>
+                <div class="payg-remote-statuses ui-stack" data-density="compact"></div>
+              </section>
+              <section class="metric-section ui-panel ui-stack" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
+                <header class="metric-provider ui-split">
+                  <h5 id="usage-payg-codex" class="section-heading">Codex</h5>
+                </header>
+                <div class="payg-host-rows"></div>
+                <div class="payg-remote-statuses ui-stack" data-density="compact"></div>
+              </section>
+              <section class="metric-section ui-panel ui-stack" data-payg-engine="gemini" aria-labelledby="usage-payg-gemini">
+                <header class="metric-provider ui-split">
+                  <h5 id="usage-payg-gemini" class="section-heading">Antigravity（Gemini API）</h5>
+                </header>
+                <div class="payg-host-rows"></div>
+                <div class="payg-remote-statuses ui-stack" data-density="compact"></div>
+              </section>
+            </div>
+          </section>
+        </div>
       </div>
     </main>
   </section>

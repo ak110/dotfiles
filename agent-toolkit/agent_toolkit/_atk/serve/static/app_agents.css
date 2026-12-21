@@ -65,6 +65,8 @@ body[data-screen="agents"] {
   block-size: auto;
   overflow: visible;
 }
+/* pyfltr: allow-comment 文書全体がスクロールし、文書の側でスクロールバーの幅を取るため、本文の領域では二重に取らない。 */
+body[data-screen="agents"] .screen > main { scrollbar-gutter: auto; }
 .agents-workspace { container: agents / inline-size; }
 .agent-name {
   min-inline-size: 0;

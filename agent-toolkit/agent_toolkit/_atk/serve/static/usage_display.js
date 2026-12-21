@@ -100,8 +100,16 @@ export function element(tag, text, className) {
   return node;
 }
 
+// pyfltr: allow-comment 利用枠の1行（枠・端末ごと）。見出し・棒・値・見込みを詰めて積み、行の上下の余白と区切りの線を持つ。
+export function meterRow(className = "") {
+  const row = element("article", "", `list-row metric-row ui-row ui-stack ${className}`.trim());
+  row.dataset.density = "compact";
+  return row;
+}
+
 export function values(parent, pairs) {
-  const list = element("dl", "", "metric-details");
+  const list = element("dl", "", "metric-details ui-meta");
+  list.dataset.layout = "inline-items";
   for (const [label, value] of pairs) {
     if (value == null) continue;
     const row = element("div");
@@ -165,10 +173,12 @@ export function windowTrack(row, title, fraction, duration, resetAt, now, reache
   const elapsed = (now - resetAt + duration) / duration;
   const hasElapsed = Number.isFinite(resetAt) && elapsed >= 0 && elapsed < 1;
   if (!Number.isFinite(fraction) && !hasElapsed) return;
-  const bar = element("div", "", "metric-track");
+  const track = element("div", "", "metric-track ui-stack");
+  track.dataset.density = "tight";
+  const bar = element("div", "", "metric-bar");
   if (Number.isFinite(fraction)) bar.append(usageProgress(title, fraction, reached));
   const segments = duration === 7 * DAY ? 7 : duration === 5 * 3600 ? 5 : 0;
-  if (segments === 5) bar.dataset.period = "five-hour";
+  if (segments === 5) track.dataset.period = "five-hour";
   if (segments) {
     const ticks = scaleElement("metric-ticks");
     for (let index = 1; index < segments; index += 1) ticks.append(scaleLine("metric-tick", `${100 * index / segments}%`));
@@ -188,14 +198,17 @@ export function windowTrack(row, title, fraction, duration, resetAt, now, reache
     text.setAttribute("text-anchor", position < 30 ? "start" : position > 70 ? "end" : "middle");
     text.textContent = `期間の経過 ${Math.round(100 * elapsed)}%`;
     label.append(text);
-    bar.append(needle, label);
+    bar.append(needle);
+    track.append(label);
   }
-  row.append(bar);
+  track.append(bar);
+  row.append(track);
 }
 
 // pyfltr: allow-comment 枠の名前を主に、使用率は同じ行の補助の文字に下げる。値はバーのツールチップと読み上げでも得られる。
 export function rowHead(heading, percentText) {
-  const head = element("div", "", "metric-row-head");
+  const head = element("div", "", "metric-row-head ui-split");
+  head.dataset.align = "baseline";
   head.append(heading);
   if (percentText) head.append(element("span", percentText, "metric-percent"));
   return head;

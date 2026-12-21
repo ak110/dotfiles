@@ -8,23 +8,9 @@ import pytest
 from agent_toolkit._atk.serve import shell_routes
 from agent_toolkit._testing import serve_layout_guard
 
-# pyfltr: allow-comment 画面のファイルで部品へ移し終えていない間隔の行数（実行レビュー01725d27の指摘2への対応の途中）。
-# pyfltr: allow-comment 増やさず、0になったら項目を除く。
-_PENDING_SCREEN_SPACING = {"app_monitoring.css": 43}
-
 
 def test_static_assets_have_no_layout_outside_components() -> None:
-    rows = sorted(serve_layout_guard.violations().elements())
-    pending = [
-        row
-        for row in rows
-        if row.startswith("css\t")
-        and row.split("\t")[1] in _PENDING_SCREEN_SPACING
-        and all(item.startswith("spacing:") for item in row.split("\t")[4].split(","))
-    ]
-    for name, ceiling in _PENDING_SCREEN_SPACING.items():
-        assert sum(row.split("\t")[1] == name for row in pending) <= ceiling, name
-    found = [row for row in rows if row not in pending]
+    found = sorted(serve_layout_guard.violations().elements())
     assert not found, "部品の外に間隔・配置・styleの直接操作がある。部品を使うか部品を広げて解消する:\n" + "\n".join(found)
 
 

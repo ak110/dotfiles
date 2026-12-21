@@ -52,7 +52,7 @@
 | `base` | 要素の既定（`body`・`button`・入力欄・チェックボックスなど）。部品と画面の指定より優先度を下げる | 書ける |
 | `vendor` | 外から取り込む見た目（pygmentsのコードの色付け、Mermaidの図のstyle要素）。静的資産の画面の指定には使わない | 検査の対象外（静的資産の外で生成する） |
 | `primitives` | 配置部品（`static/app_ui.css`） | 書ける |
-| `components` | 状態や見た目を持つ部品（`static/app_ui.css`）、全画面で共有する部品（`static/app.css`のボタンの種類・見出し・ヘッダーとナビなど）、画面に固有の部品（`static/app_<画面>.css`） | 書ける |
+| `components` | 状態や見た目を持つ部品（`static/app_ui.css`）、全画面で共有する部品（`static/app.css`のボタンの種類・見出し・ヘッダーとナビなど）、描いた文書と発話の部品（`static/app_markdown.css`・`static/app_events.css`）、画面に固有の見た目（`static/app_<画面>.css`の色・文字・形） | 共有の部品のファイルだけが書ける（下記「機械検査」） |
 | `screens` | 画面に固有の指定（色の意味、表示の切替など） | 書けない |
 
 工程2では、部品へ移していない画面の従来の指定を移行用の層`legacy`（`base`と`primitives`の間）に包んだ。
@@ -79,27 +79,47 @@ Python側で生成するCSSと、描画の後に図へ埋め込まれるCSSは`v
 
 | 部品 | 役割 | 使い方 |
 | --- | --- | --- |
-| `ui-stack` | 縦の積み重ね。子の間隔を`--space-3`でそろえ、子の外側の余白を消す | 区画や本文の段落の並び。詰めるときは`data-density="compact"`（`--space-2`）、帯の中の行のようにさらに詰めるときは`tight`（`--space-1`）、区画どうしを離すときは`loose`（`--space-5`） |
+| `ui-stack` | 縦の積み重ね。子の間隔を`--space-3`でそろえ、子の外側の余白を消す | 区画や本文の段落の並び。詰めるときは`data-density="compact"`（`--space-2`）、帯の中の行のようにさらに詰めるときは`tight`（`--space-1`）、区画どうしを離すときは`loose`（`--space-5`）、自分の余白と罫線を持つ行（`ui-row`・`list-row`）を間を空けずに積むときは`flush` |
 | `ui-cluster` | ラベルや状態の印の横並び。折り返す | 操作を含まない情報の並び。同じ行の項目の間を広げ折り返した行の間を詰めるときは`data-density="loose"`、全て詰めるときは`compact` |
 | `ui-pinned-status` | 待つ間の状況の文。高さを取らず、読む位置によらず表示域の先頭近くに見せる | process-loopの場所の切り替え中の文 |
 | `ui-actions` | 操作群。子の間隔を`--space-2`でそろえ、折り返す。子の`ui-actions`は`display: contents`で外側の群に畳む | 同じ対象への操作をまとめる。右寄せは`data-align="end"`。共通関数が操作を足すときも、この群の中へ入れ子の`ui-actions`として足す |
-| `ui-split` | 読む内容と操作の組。最初の子が残りの幅を使い、最後の子を行末へ寄せる | 失敗の理由と再取得のボタン、見出しと操作など |
-| `ui-notice` | 通知。`data-tone`（`error`・`warning`・`success`）で色を決め、文は枠の幅いっぱいに折り返す | 文は`span.ui-notice-text`（改行を保つ）。閉じる操作は`button.ui-notice-dismiss`を文の前に置き、右上へ回り込ませる |
+| `ui-split` | 読む内容と操作の組。最初の子が残りの幅を使い、最後の子を行末へ寄せる | 失敗の理由と再取得のボタン、見出しと操作など。大きさの違う文字（見出しと補助の値）を基線でそろえるときは`data-align="baseline"`、狭い幅で折り返した後ろの子を行頭から並べるときは`data-narrow-start` |
+| `ui-notice` | 通知。`data-tone`（`error`・`warning`・`success`）で色を決め、文は枠の幅いっぱいに折り返す | 文は`span.ui-notice-text`（改行を保つ）。閉じる操作は`button.ui-notice-dismiss`を文の前に置き、右上へ回り込ませる。画面の見出しの下に全幅で出す帯は`data-band`。`ui-panel`の直下では見出しと前後の内容から同じ間隔で離れる |
 | `ui-notice[data-pinned]` | スクロールする領域の上端に留める通知。領域より高い時だけ通知の中をスクロールし、高さ30rem以下の画面では流れの中に置く | ダイアログ本文の操作結果 |
 | `ui-dialog` | ネイティブの`<dialog>`を使うダイアログ。`ui-dialog-header`・`ui-dialog-body`・`ui-dialog-footer`の3段で、本文だけをスクロールする。幅は`data-size`（既定42rem、`wide`、`reading`）。高さ30rem以下の画面では全体を1つのスクロール領域にする | `showModal()`で開く。Escapeで閉じると開いた操作へフォーカスが戻る。閉じる操作は`ui-dialog-close`。操作欄の子は`data-start`（行頭に留める）・`data-end`（行末へ寄せる）で分ける |
 | `ui-page` | 画面の本文の列。幅の上限・左右の余白・上下の余白を持つ | 作業の画面は`data-width="task"` |
-| `ui-panel` | 枠で囲んだ区画 | 表を端まで広げるときは`data-flush`、その中で文や操作を区画の余白に置くときは`ui-inset` |
+| `ui-panel` | 枠で囲んだ区画 | 表を端まで広げるときは`data-flush`、その中で文や操作を区画の余白に置くときは`ui-inset`。画面の主な区画で本文の列と同じ余白を取るときは`data-size="page"`。区画の見出しの行は`ui-panel-head`で下の内容から離す |
 | `ui-divided` | 前の内容と罫線で区切る区画 | ダイアログの中の編集・回答の欄 |
-| `ui-field` | 入力欄とラベル・補足・誤りの文の縦の組 | 条件の欄、登録の欄 |
-| `ui-grid` | 同じ幅の欄を折り返して並べる格子 | 欄の最小幅は`--ui-grid-min` |
+| `ui-field` | 入力欄とラベル・補足・誤りの文の縦の組 | 条件の欄、登録の欄。広い幅でラベルを左の列に置くときは`ui-field-inline`を重ねる |
+| `ui-field-grid` | ラベルの列と値の列の格子。列の幅は使う側が決める | 設定のホストごとの値 |
+| `ui-fieldset` | 枠を持たない入力のまとまり（`fieldset`）。見出し（`legend`）を中身に付ける | 広い幅で見出しを左の列に置くときは`data-inline-legend`、前のまとまりから離して続けるときは`data-separated` |
+| `ui-subsection` | 区画の中で小見出しを持つまとまり。前の内容から離し、小見出しを中身に付ける | 設定の項目の中の小見出し |
+| `ui-grid` | 同じ幅の欄を折り返して並べる格子 | 欄の最小幅は`--ui-grid-min`。広い間隔（`--space-4`）は`data-density="loose"` |
 | `ui-list` | 記号の無い一覧 | `ui-stack`と組み合わせる |
+| `ui-row` | 一覧の1行。上下の余白と、行の中の項目の間隔を持つ | エージェントの木の行、利用枠の枠の行、サブエージェントの行 |
+| `ui-indent` | 木の深さの字下げ。自身か祖先の`data-depth`（5以上は5）だけ行頭を空け、幅の20%で頭打ちにする | エージェント・セッションの木。行の余白の後ろから字下げするときは`data-inset` |
+| `ui-rail` | 入れ子の項目を示す行頭の線と余白 | 子のエージェント、利用枠の対象ごとの枠の行 |
+| `ui-separated` | 区切りの記号「·」で並べる情報。狭い幅では1項目1行で積む | セッションの記録の補足 |
+| `ui-disclosure` | 開閉の欄。開いた中身を見出しと後ろの内容から離す | エージェントの操作の詳細 |
+| `ui-disclosure-row` | 開閉する一覧の行。見出しの行（`summary`）と中身（`ui-disclosure-row-body`）の余白を持ち、中身を開閉の印の後ろから字下げする | 設定の項目の行。狭い幅で見出しの2行目に回る値は`ui-disclosure-row-line` |
+| `ui-band` | 画面の見出しの下に続く状況や操作の帯。行の間を狭く取り、本文との境に罫線を引く | process-loopの状況の帯、利用枠の公式のリンクと再取得 |
+| `ui-section` | 帯の下に続く区画。上下に同じ余白を取る | process-loopの概要と指示 |
+| `ui-toolbar` | 本文の上の操作の帯 | セッションの読む操作の帯 |
+| `ui-overlay` | 本文の上に重ねて開く欄。中身は本文の列と同じ左端から始める | process-loopの介入の欄 |
+| `ui-bar`・`ui-bar-tail` | 一覧や本文の上の1行の帯と、行の外へ出した続きの文 | 選択の状態の帯、サブエージェントの行 |
+| `pane-item-head` | 題をリンクとして項目の外（直前）に置く一覧の行の題 | セッションの一覧。続く項目を上余白なしで付けるときは`data-joined` |
+| `ui-reach-up` | 狭い画面で、開閉の見出しを押せる範囲を前の要素との余白の分だけ上へ広げる（行の高さは変えない） | process-loopの介入の見出し |
 | `ui-segmented` | ラジオボタンの組を1つの枠にまとめた切替 | WIの表示モード |
 | `ui-search` | アイコンを先頭に重ねた検索欄 | `<search class="ui-search">`の中にアイコンと入力欄 |
 | `ui-table` | 行と列の表。先頭の列と表の上の帯（`ui-table-bar`）を同じ字下げにそろえる | 見出しは`ui-table-head`、行は`ui-table-row`。狭い幅で段に組む表は`data-stack-narrow` |
-| `ui-meta` | 見出しと値の組（`dl`） | 項目ごとに縦に積むときは`data-layout="items"`、1行に並べて詰めるときは`inline-items`。背景で囲むときは`ui-box` |
+| `ui-meta` | 見出しと値の組（`dl`） | 項目ごとに縦に積むときは`data-layout="items"`、項目ごとに見出しと値を1行に並べて詰めるときは`inline-items`、全ての項目を1行に並べて折り返すときは`row`。背景で囲むときは`ui-box` |
 | `ui-tile` | 枠で囲んだ1件分の行 | 添付のファイル |
 | `ui-summary` | 開閉の見出しを文字の操作として見せる | 狭い幅の「その他の操作」 |
 | `ui-toast` | 画面の右下の操作の通知 | スクロール領域（縦のflex）の最後の子に置く。文は`ui-toast-message`、閉じる操作は`ui-toast-close` |
+
+`app.css`の共有の`form-actions`は、フォームの末尾で入力から離し、行頭に置く補足や操作（`form-actions-start`）の後ろの操作を行末へ寄せる。
+吹き出し（`data-tooltip`）は、アイコンだけの操作（`button`・`a`）ではポインターを載せた時とキーボードのフォーカスで開く。
+フォーカスできる値（`tabindex`を持つ`button`・`a`以外の要素）では、タップでも読めるようポインターの種類によらずフォーカスで開き、値の行頭にそろえる（利用枠の従量課金の使用額の円の目安）。
 
 処理中の操作は`common.js`の`setBusy(button, busy)`で表す。
 `aria-busy`と`aria-disabled`を付け外しし、`disabled`は使わないため、押した操作にフォーカスが残る。
@@ -121,7 +141,10 @@ Python側で生成するCSSと、描画の後に図へ埋め込まれるCSSは`v
 `agent-toolkit/agent_toolkit/_testing/serve_layout_guard.py`が静的資産の全件を読み、次を違反として数える。
 試験は`agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_test.py`で、通常の`pytest`とpyfltrの試験で動く。
 
-- 層`reset`・`tokens`・`base`・`primitives`・`components`の外（`screens`・層の外）でのmargin・padding・gap。
+- 間隔（margin・padding・gap）を書けるのは、共有の部品のファイルの層`reset`・`tokens`・`base`・`primitives`・`components`だけである。
+  共有の部品のファイル（`SHARED_PART_FILES`）は`app.css`・`app_ui.css`・`app_markdown.css`・`app_events.css`である。
+  画面のファイル（`app_<画面>.css`）は層によらず、共有の部品のファイルでも`screens`と層の外では、間隔を書けば違反になる。
+  画面のファイルは部品のクラスを選んで並べ、色・文字・形（棒の長さや太さなど要素自身の寸法）だけを書く。
 - IDセレクターを含む規則での配置（margin・padding・gap・position・inset・display・grid・flex・整列・順序・寸法）。
   全ての層で数える。
 - JSでの`style`の直接操作（`.style`、`setAttribute("style")`、文字列の`style=`）と、HTMLの`style`属性。
@@ -146,6 +169,10 @@ Playwrightで`/static/app.css`の応答だけを旧版の連結に差し替え�
 工程2の修正では、`/sessions`で会話を選んで発話を表示した状態と、`/process-loop`で記録を開いた状態を比べた（process-loopは`browser_process_loop_test.py`の合成記録にコードブロックを足した）。
 1280幅・390幅とも、全プロパティーで差がなかった。
 層の外にpygmentsを残した版では、上の行の高さの差を検出した。
+
+工程3の後の実行レビュー（01725d27）で、検査が層だけで判定していたため、画面のファイルの層`components`に書いた画面固有の間隔（5ファイル・約50宣言）を数えない抜け道があると指摘された。
+検査を上のとおりファイルで分ける形に広げ、画面のファイルの間隔を全て部品へ移した。
+経緯は下記「工程3の移行の記録」の節「画面のファイルの間隔」にある。
 
 違反を例外として許す一覧は持たず、試験は違反が1件もないことを求める。
 違反は部品を使うか部品を広げて解消する。
@@ -344,3 +371,33 @@ Playwrightで`/static/app.css`の応答だけを旧版の連結に差し替え�
 - 移す前後で、全画面（WI・WIの詳細・新規追加・処理対象WI一覧と選択・process-loopの概要と指示と記録と介入・エージェント・セッションと選択・設定の6状態・利用枠）の1280×800と320×640の全要素について、余白・寸法・表示・文字・色を比べ、差は0件だった。
   移した規則は`components`のうち最初に読まれる`app.css`にあり、同じ詳細度では後の部品と画面の指定が勝つ。
   詳細度の高い共有の規則（`button.button-text`など）が後の部品に勝つ組み合わせは、上の比較の範囲では現れなかった。
+
+### 画面のファイルの間隔
+
+- 検査を、間隔を書けるファイルを共有の部品のファイルに限る形へ広げた（上記「機械検査」）。
+  `assets_layout_guard_test.py`の`test_css_guard_reports_spacing_outside_components_and_id_placement`が、画面のファイルの層`components`の間隔を違反にし、共有の部品のファイルの同じ宣言を許すことを確かめる。
+- 実行レビュー01725d27の指摘に従い、エージェント・process-loop・セッション・設定・利用枠の画面のファイルから間隔の宣言を除き、既存の部品と足した部品へ置き換えた。
+  足した部品は、上記「部品の一覧と使い方」の`ui-row`から`ui-reach-up`までと、`ui-field-grid`・`ui-fieldset`・`ui-subsection`・`ui-disclosure-row`・`ui-field-inline`である。
+  既存の部品にも変種を足した: `ui-panel`の`data-size="page"`と`ui-panel-head`、`ui-notice`の`data-band`、`ui-grid`の`loose`、`ui-stack`の`flush`、`ui-split`の`baseline`。
+  `ui-disclosure-row`・`ui-field-grid`・`ui-fieldset`は今は設定の画面だけが使うが、他の画面でも使える汎用の型として共有の部品に置いた（委譲元の判断）。
+- 発話の一覧はセッションとprocess-loopの記録が共有するため、共有の部品のファイル`app_events.css`へ分けた。
+- エージェント・process-loop・セッションは、移す前後の1280×800と320×640の全要素の比較で差0件だった。
+  設定（6状態）は、見た目に出ない差（索引の`display`、読み上げ用のラベルの1pxの外余白、見出しの箱の幅）だけだった。
+  セッションの木の字下げは、エージェントと同じ`ui-indent`へそろえたため、1段1remから1.5remになる。
+- 利用枠は、提供元の区画を`ui-panel`と`ui-stack`、枠の行を`ui-row`と`ui-stack`（`meterRow`）、対象ごとのまとまりを`ui-stack`の`flush`にした。
+  見出しのある対象の行は`ui-rail`、次回リセットなどの値は`ui-meta`の`inline-items`、公式のリンクと再取得の行は`ui-band`の中の`ui-split`である。
+  見た目を意図して変えた点は次のとおりである。
+  - 区画の内側の余白は24px（狭い幅は左右8px）から、他の画面の区画と同じ16pxになった。
+  - 提供元の見出しの下の罫線をやめ、他の画面の区画と同じく見出しと行の間隔で区切る。
+  - 対象ごとの行の字下げは、行の外余白（8px）と線の内側の余白（12px）から、`ui-rail`の線と内側の余白（8px）になった。
+  - リセット権の上の罫線をやめた（直前の行の区切り線と二重になっていた）。
+  - 使用率の棒は、経過の文を棒の上の行として流れの中に置き、棒（`metric-bar`）とともに`metric-track`（`ui-stack`の`tight`）で積む。
+    移す前は、経過の文を棒に重ねて絶対位置で置き、その高さの分を棒の上の外余白（32px）で空けていた。
+    5時間の枠の棒は、左右の外余白の代わりに棒自身の長さ（左右32pxずつ短い）で短くする。
+  - 狭い幅（480px以下）で値の見出しと値を別の行に積む指定をやめ、`ui-meta`の`inline-items`の折り返しに任せた。
+  - 従量課金の使用額の吹き出しは、共有の吹き出しの部品へ移した。
+  - 使われていなかった`metric-evidence`・`monitor-permission-*`の指定を除いた。
+- エージェントのホストごとの取得失敗は、利用枠のファイルにあった`.agent-host-failure`の横並びの指定が`ui-notice`を上書きし、再取得が文のすぐ後ろに並んでいた。
+  指定を除き、他の画面の失敗の帯と同じく再取得を行末に置く。
+- エージェントの画面は文書全体がスクロールし、文書の側でスクロールバーの幅を取るのに、本文の領域（`main`）も同じ幅を取っていた。
+  320幅で区画の右の余白が左より15px広かったため、エージェントの画面の`main`では幅を取らない。

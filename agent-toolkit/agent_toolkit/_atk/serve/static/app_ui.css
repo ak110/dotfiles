@@ -120,6 +120,8 @@
   .ui-stack[data-density="tight"] { gap: var(--space-1); }
   /* 区画どうしのように大きく離して積む。 pyfltr: allow-comment */
   .ui-stack[data-density="loose"] { gap: var(--space-5); }
+  /* 自分の余白と罫線を持つ行（ui-row・list-row）を、間を空けずに積む。 pyfltr: allow-comment */
+  .ui-stack[data-density="flush"] { gap: 0; }
   /* 情報の横並び（ラベル・状態の印など）。幅が足りなければ折り返す。 pyfltr: allow-comment */
   .ui-cluster {
     display: flex;
@@ -152,6 +154,8 @@
   .ui-split > * { margin: 0; }
   .ui-split > :first-child { flex: 1 1 auto; min-inline-size: 0; }
   .ui-split > :last-child:not(:first-child) { flex: none; margin-inline-start: auto; }
+  /* 大きさの違う文字（見出しと補助の値など）を基線でそろえる。 pyfltr: allow-comment */
+  .ui-split[data-align="baseline"] { align-items: baseline; }
   .ui-cluster[data-density="compact"] { gap: var(--space-1); }
   /* 同じ幅の欄を折り返して並べる格子。欄の最小幅は--ui-grid-minで選ぶ。 pyfltr: allow-comment */
   .ui-grid {
@@ -514,7 +518,7 @@
   /* 区画の中の通知は、見出しと前後の内容から同じ間隔で離す。 pyfltr: allow-comment */
   .ui-panel > .ui-notice { margin-block: var(--space-2); }
   /* 区画の中の読み込み中・空の表示は、区画の余白に合わせて二重に字下げしない。 pyfltr: allow-comment */
-  :is(.ui-panel, .metric-section) :is(.empty-state, .loading-state) { padding: 0; }
+  .ui-panel :is(.empty-state, .loading-state) { padding: 0; }
   /* 端まで広げた区画の中で、文や操作を区画の余白の位置に置く。 pyfltr: allow-comment */
   .ui-inset { padding: var(--space-3); }
   /* 前の内容と罫線で区切る区画。 pyfltr: allow-comment */
@@ -773,6 +777,24 @@
       white-space: normal;
       content: attr(data-tooltip);
     }
+  }
+  /* 値に添える吹き出し。フォーカスできる値（tabindexを持つ要素）に付け、タップでも読めるようポインターの種類によらず開き、値の行頭にそろえる。 pyfltr: allow-comment */
+  [tabindex]:not(button, a)[data-tooltip] { inline-size: fit-content; }
+  [tabindex]:not(button, a)[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus)::after {
+    position: absolute;
+    z-index: var(--layer-tooltip);
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    inline-size: max-content;
+    max-inline-size: 16rem;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    color: var(--color-text);
+    background: var(--color-surface);
+    font-size: var(--font-size-secondary);
+    white-space: normal;
+    content: attr(data-tooltip);
   }
   @media (hover: none) {
     :is(button, a).browse-icon-action[data-tooltip] {
