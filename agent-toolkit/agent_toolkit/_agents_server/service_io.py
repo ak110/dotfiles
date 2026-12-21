@@ -108,9 +108,9 @@ class Resource:
 
     @property
     def local(self) -> bool:
-        return self.origin["generation"] == self.runtime.generation and self.origin.get("process") == self.runtime.target.get(
+        return self.origin.get("generation") == self.runtime.generation and self.origin.get(
             "process"
-        )
+        ) == self.runtime.target.get("process")
 
     def descriptor(self) -> dict[str, Any]:
         return {"identifier": self.identifier, "origin": dict(self.origin)}

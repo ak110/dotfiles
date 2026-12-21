@@ -6,7 +6,6 @@ import contextlib
 import dataclasses
 import logging
 import pathlib
-import uuid
 import weakref
 from collections.abc import AsyncGenerator, Callable
 from typing import Any, cast
@@ -16,26 +15,23 @@ import psutil
 from agent_toolkit._agents_server import (
     logging_config,
     resume_waits,
-    retained_results,
     service_io,
     service_move_pacing,
     service_rpc,
-    service_state,
     service_transport,
     service_turns,
-    shared_layout,
 )
-from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.service_claude_io import SdkResource
+from agent_toolkit._agents_server.service_acceptance import ServiceAcceptance
+from agent_toolkit._agents_server.service_adoption import ServiceAdoption
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
 from agent_toolkit._agents_server.service_generations import GenerationRegistry, service_types
 from agent_toolkit._agents_server.service_move_source import MoveSource
-from agent_toolkit._agents_server.service_projection import ProjectionHub, seed_from_previous
+from agent_toolkit._agents_server.service_projection import ProjectionHub
 from agent_toolkit._agents_server.service_registry import RegistryForwarder, restore_generation
 from agent_toolkit._agents_server.service_resource_reaper import ResourceReaper
 from agent_toolkit._agents_server.service_session_control import ServiceSessionControl, _caller_payload
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import agents_generation_index, file_lock, next_action, process_scan, session_registry
+from agent_toolkit._common import agents_generation_index, next_action, process_scan
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
@@ -45,13 +41,6 @@ _PUBLISHER_PROBE_SECONDS = 1.0
 # pyfltr: allow-comment 旧世代が受理済みの新turnの終了を待って受付を静止する上限。超えたら準備を取り消す。
 # 静止の待ちの間は後続の起動も待つため、通常の起動・接続の待ち時間を超えない値にする。  pyfltr: allow-comment
 _FREEZE_SECONDS = 20.0
-# 公開側が旧世代の準備の完了を待つ上限。静止の上限に、静止後の射影・登録の準備の時間を加えた値。  pyfltr: allow-comment
-_PREPARE_WAIT_SECONDS = 90.0
-
-# 初回の確定からの期限と、確定が届かなかった旧世代への再送間隔。
-# 確認ごとに世代索引のロックを取るため、退役を記録する旧世代とロックを取り合わない程度に間隔を空ける。
-_COMMIT_WAIT_SECONDS = 10.0
-_COMMIT_RETRY_SECONDS = 0.25
 
 
 @dataclasses.dataclass
@@ -64,7 +53,7 @@ class _Update:
     released: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
 
 
-class ServiceCoordinator(ServiceSessionControl):
+class ServiceCoordinator(ServiceAcceptance, ServiceSessionControl, ServiceAdoption):
     def __init__(
         self,
         target: dict,
@@ -108,121 +97,6 @@ class ServiceCoordinator(ServiceSessionControl):
         self.managers.foreign_sessions = self._foreign_sessions
         self.managers.owner_release = self._owner_release
         self.managers.terminal_release = self._release_unheld_terminal
-
-    def record_discovery(self) -> None:
-        self.registry.write_ready(cast("service_types.ReadyTarget", self.target))
-        self._discovery_written = True
-
-    def registration_lost(self) -> bool:
-        return self._discovery_written and self.registry.displaced(self.generation, self.target["process"])
-
-    async def publish(self) -> service_types.PublishedGeneration:
-        async with self._publish_lock:
-            with (self.directory / "publish.lock").open("a+", encoding="utf-8") as handle:
-                await run_file_operation(file_lock.acquire_lock, handle)
-                previous = None
-                token = uuid.uuid4().hex
-                try:
-                    current = await restore_generation(self.registry)
-
-                    entry = self.registry.generations().get(self.generation)
-                    if entry is not None:
-                        self.target["epoch"] = entry["epoch"]
-                    if (
-                        current is not None
-                        and current["epoch"] >= self.target["epoch"]
-                        and (current["generation"] != self.generation or current["process"] == self.target["process"])
-                    ):
-                        self._accepted = self._accepted or current.get("process") == self.target["process"]
-                        return current
-                    if (
-                        current is not None
-                        and current.get("ready")
-                        and service_transport.process_alive(current["process"])
-                        and current["generation"] != self.generation
-                    ):
-                        try:
-                            await seed_from_previous(
-                                self.projections, self.directory, current, self.target, token, timeout=_PREPARE_WAIT_SECONDS
-                            )
-                        except Exception as error:
-                            raise await self._deferred(current, token, error) from error
-                        previous = current
-                    accepted = self.registry.publish(
-                        self.generation,
-                        endpoint=self.target["endpoint"],
-                        process=self.target["process"],
-                        server_instance=self.target["server_instance"],
-                        root=pathlib.Path(self.target["root"]) if self.target.get("root") else None,
-                    )
-                    await self.projections.activate()
-                    self._accepted = self._accepted or accepted.get("process") == self.target["process"]
-                    return accepted
-                finally:
-                    try:
-                        if previous is not None:
-                            await self._commit(previous, token)
-                    finally:
-                        file_lock.release_lock(handle)
-
-    async def _deferred(self, previous: service_types.Peer, token: str, error: Exception) -> service_rpc.HandoverDeferred:
-        """準備が成立しなかった旧世代へ取消を送り、受付を移していないことと次の操作を示す。  pyfltr: allow-comment
-
-        公開前の準備では会話を移さないため、取消の成否によらず旧世代が受付と書き込みの所有を保つ。
-        取消を確認できない場合だけ、旧世代の静止が残り得ることを示す。
-        """
-        try:
-            outcome = await service_rpc.request(previous, "abort_update", {"token": token}, timeout=_COMMIT_WAIT_SECONDS)
-        except (OSError, EOFError, RuntimeError) as abort_error:
-            outcome = f"未確認（{type(abort_error).__name__}: {abort_error}）"
-        alive = service_transport.process_alive(previous["process"])
-        abort_acknowledged = isinstance(outcome, str) and outcome in {"aborted", "released"}
-        next_action = (
-            "現行の受付先をそのまま使う。受理済みの操作が終わった後に、接続し直すか更新の公開を再試行する"
-            if abort_acknowledged
-            else (
-                "旧世代のstderr.logと応答を確かめる。応答しなければ旧世代へSIGTERMを送り、終了を確かめてから接続し直す"
-                if alive
-                else "旧世代は終了している。接続し直して公開を再試行する"
-            )
-        )
-        return service_rpc.HandoverDeferred(
-            "旧世代の引継ぎ準備が成立しないため、新しい世代を受付先として公開しませんでした。"
-            f"旧世代: generation={previous['generation']} process={previous['process']} 生存={alive}。"
-            f"準備の取消: {outcome}。公開前のため会話は移しておらず、旧世代が受付と書き込みの所有を保ちます。"
-            f"原因: {type(error).__name__}: {error}。次の操作: {next_action}",
-            next_action=next_action,
-            abort_acknowledged_for=(previous["generation"], previous["process"]) if abort_acknowledged else None,
-        )
-
-    async def _commit(self, previous: service_types.PublishedGeneration, token: str) -> None:
-        """確定を再送し、応答を失った場合は今回の移転の確定記録で判断する。"""
-        arguments = {"token": token, "current": self._current()}
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + _COMMIT_WAIT_SECONDS
-        first_error: OSError | EOFError | None = None
-        try:
-            async with asyncio.timeout_at(deadline):
-                while True:
-                    try:
-                        await service_rpc.request(previous, "commit_update", arguments, timeout=deadline - loop.time())
-                        return
-                    except (OSError, EOFError) as error:
-                        first_error = first_error or error
-
-                    alive = service_transport.process_alive(previous["process"])
-                    if await run_file_operation(self.registry.handover_confirmed, self.target, previous):
-                        return
-                    if not alive:
-                        raise RuntimeError(
-                            "旧世代が終了し、会話移転の確定記録がありません。"
-                            "旧世代の会話は新世代へ移っていないことがあります: "
-                            f"generation={previous['generation']} process={previous['process']} "
-                            f"error={type(first_error).__name__}: {first_error}"
-                        ) from first_error
-                    await asyncio.sleep(_COMMIT_RETRY_SECONDS)
-        except TimeoutError as timeout:
-            raise first_error or timeout from None
 
     def bind_runtime(self, runtime: service_io.Runtime) -> service_io.Runtime:
         self._runtime = dataclasses.replace(
@@ -268,15 +142,6 @@ class ServiceCoordinator(ServiceSessionControl):
                     child.caller = dataclasses.replace(child.caller, host_process=dataclasses.asdict(identity))
                     child.manager._caller_context = child.caller
                 child.active -= 1
-
-    def _current(self) -> dict:
-        current = self.registry.current()
-        if current is not None and current["process"] == self.target["process"]:
-            self.target["epoch"] = current["epoch"]
-        return cast("dict", current or self.target)
-
-    def _superseded(self) -> bool:
-        return self._current()["epoch"] > self.target["epoch"]
 
     def _handover_holdings(self, *, working_only: bool = False) -> list[str]:
         conversations = [
@@ -457,75 +322,6 @@ class ServiceCoordinator(ServiceSessionControl):
         if self._has_held_replies(session):
             return False
         return session.turn_completed or self._ended.get(session.session_id) == (session.turn_seq, session.turn_id)
-
-    def _move_waiting(self, identifier: str) -> bool:
-        if (backoff := self._move_backoff.get(identifier)) is None:
-            return False
-        if backoff.parked:
-            found = self._conversation(identifier)
-            if found is not None and backoff.definite is not None:
-                session = found[1].manager.sessions[identifier]
-                if service_move_pacing.move_identity(session, self._current()) == backoff.definite[0]:
-                    if identifier not in self._pending_restores and identifier not in self._uncertain:
-                        return service_move_pacing.now() < backoff.probe_at
-                    return service_move_pacing.now() < backoff.next_at
-            self._move_backoff.pop(identifier, None)
-            return False
-        return service_move_pacing.now() < backoff.next_at
-
-    def _settle_move_task(self, identifier: str, task: asyncio.Task[dict]) -> None:
-        self._moving.pop(identifier, None)
-        if task.cancelled():
-            return
-        if (error := task.exception()) is None:
-            self._move_backoff.pop(identifier, None)
-            return
-        backoff = service_move_pacing.failed(self._move_backoff.get(identifier), error, service_move_pacing.now())
-        self._move_backoff[identifier] = backoff
-        if backoff.parked:
-            if backoff.stopped_now:
-                _LOG.warning(
-                    "未対応の会話状態の移譲を一時停止します: session_id=%s reason=unsupported_state_enum。"
-                    "同じ条件なら%.0f分後から再試行できます",
-                    identifier,
-                    service_move_pacing.PARK_SECONDS / 60,
-                )
-            return
-        _LOG.warning(
-            "会話の移譲に失敗したため再試行を遅らせます: session_id=%s failures=%d delay=%.1fs error_type=%s",
-            identifier,
-            backoff.failures,
-            backoff.delay,
-            type(error).__name__,
-        )
-
-    def _schedule_move(self, identifier: str, *, retry: bool = False) -> asyncio.Task[dict] | None:
-        task = self._moving.get(identifier)
-        if task is not None:
-            if not task.done():
-                return task
-            self._settle_move_task(identifier, task)
-        if self._move_waiting(identifier):
-            return None
-        found = self._conversation(identifier)
-        conversation = found[1] if found else None
-        if conversation is not None and not conversation.closing:
-            conversation.moving.add(identifier)
-
-        async def move_reserved() -> dict:
-            if conversation is None:
-                return {"moved": True}
-            if conversation.closing:
-                return {"moved": False}
-            try:
-                return await self._move(identifier, retry=retry)
-            finally:
-                if identifier not in self._uncertain and identifier not in self._pending_restores:
-                    conversation.moving.discard(identifier)
-
-        task = asyncio.create_task(move_reserved())
-        self._moving[identifier] = task
-        return task
 
     async def prepare(self, token: str, target: dict) -> dict:
         update = _Update(target)
@@ -751,231 +547,6 @@ class ServiceCoordinator(ServiceSessionControl):
                 )
                 await self.managers.close_conversation(key)
         return False
-
-    async def _reclaim_acceptance(self, current: dict) -> bool:
-        """同じ世代鍵の別の起動が上書きした受付を、その起動の終了後に取り戻し、取り戻せたかを返す。  pyfltr: allow-comment
-
-        受付の記録は世代鍵ごとに1件で、この常駐を生存と判定できなかった同じ世代鍵の起動は記録を上書きできる。
-        その起動が終了しても、受付の復元は別の世代の生存者だけを探すため、記録は終了したプロセスを指したまま残る。
-        この常駐は記録から外れたと判定して新しい接続と自動再開を止めるため、自分で受付記録を書き直して公開する。
-        上書きした起動が生きている間と、退役と記録された世代は取り戻さない。
-        一度も受付先にならなかった起動は、公開の手順（状態ファイルの書き出しを含む）を経ずに受付へ出さないよう対象にしない。
-
-        2026-12-09、同じ版の短命な起動に受付を奪われた常駐が、その起動の終了後も利用上限の解除待ちを再開しなかった。
-        """
-        process = current.get("process")
-        if (
-            not self._discovery_written
-            or not self._accepted
-            or self.retire_requested
-            or current.get("retired")
-            or agents_generation_index.generation_process_alive(process)
-        ):
-            return False
-        return await self._republish(process)
-
-    async def _reclaim_from_older(self, current: dict) -> bool:
-        """受付が旧版の世代へ戻されたとき、自分の世代を受付先へ戻し、戻せたかを返す。  pyfltr: allow-comment
-
-        上書きした起動の終了を受付の復元が検出すると、受付は生存する旧版の世代へ移り、自分の世代の記録は未公開に戻る。
-        上書きした起動が退役を記録していれば`retired`も付くが、この常駐の退役ではないため取り戻しを妨げない。
-        受付が自分より新しい版の世代にあるときは、正規の更新なので取り戻さない。
-
-        2026-12-10、受付が旧版の世代へ戻った後、同じ版の常駐が受付を取り戻さず、同じ版の起動が失敗し続けた。
-        """
-        if not self._discovery_written or not self._accepted or self.retire_requested:
-            return False
-        entry = (await run_file_operation(self.registry.generations)).get(self.generation)
-        if entry is None:
-            return False
-        process = entry.get("process")
-        if process in (None, self.target["process"]) or agents_generation_index.generation_process_alive(process):
-            return False
-        version = agents_generation_index.version_tuple
-        if version(current["version"]) >= version(entry["version"]):
-            return False
-        if not await run_file_operation(self.registry.clear_displaced_retirement, self.generation, self.target["process"]):
-            return False
-        return await self._republish(process)
-
-    async def _republish(self, displaced: object) -> bool:
-        try:
-            await run_file_operation(self.registry.write_ready, self.target)
-            accepted = await run_file_operation(
-                self.registry.publish,
-                self.generation,
-                endpoint=self.target["endpoint"],
-                process=self.target["process"],
-                server_instance=self.target.get("server_instance"),
-                root=pathlib.Path(self.target["root"]) if self.target.get("root") else None,
-            )
-        except ValueError as error:
-            # pyfltr: allow-comment 確認と書き込みの間に同じ世代鍵の別の起動が公開した。その起動が受付を持つ。
-            _LOG.warning("同じ世代の受付を取り戻せませんでした: generation=%s 理由=%s", self.generation, error)
-            return False
-        await self.projections.activate()
-        _LOG.warning(
-            "同じ世代の終了した起動が上書きした受付を取り戻しました: generation=%s 上書きした起動=%s",
-            self.generation,
-            displaced,
-        )
-        return accepted["generation"] == self.generation and accepted["process"] == self.target["process"]
-
-    async def _close_unmoved_client(self, identifier: str) -> bool:
-        """会話を離れた終了済みの会話のうち、移譲の印を付けたまま移していないSDK資源を元の世代で閉じる。  pyfltr: allow-comment
-
-        移譲の印を付けた資源は所有taskが切断せずに終わるため、移す前に保持期限の解放などで会話が離れると、
-        CLIを切断する主体が残らない。参照だけを捨てると、CLIは元の世代の子として残り、
-        元の世代も資源の回収を待って終了しない（2026-12-07、euryaleのsession bb448500のCLIが解放後も残った）。
-        所有が別の世代へ移った資源は移した先が使うため閉じない。戻り値は参照を捨ててよいか。
-        """
-        client = self._ended_sdk_clients.get(identifier)
-        if not isinstance(client, SdkResource) or not client.transferred:
-            return True
-        if (moving := self._moving.get(identifier)) is not None and not moving.done():
-            return False
-        resource = client.resource
-        try:
-            if not resource.local and not service_transport.process_alive(resource.origin.get("process")):
-                return True
-            if not await resource.operation(
-                "transfer", expected_owner=resource.runtime.owner, new_owner=resource.runtime.owner
-            ):
-                return True
-            await client.disconnect()
-        except KeyError:
-            return True
-        except (OSError, EOFError, RuntimeError, PermissionError) as error:
-            _LOG.warning(
-                "移していない終了済みの会話の資源を閉じられないため、次の巡回で再試行します: session=%s 資源=%s %s: %s",
-                identifier,
-                resource.identifier,
-                type(error).__name__,
-                error,
-            )
-            return False
-        _LOG.warning(
-            "移していないまま会話を離れた終了済みの委譲先のCLIを元の世代で閉じました: session=%s 資源=%s",
-            identifier,
-            resource.identifier,
-        )
-        return True
-
-    async def _retry_adoptions(self) -> None:
-        for identifier in tuple(self._pending_adoptions):
-            lock = self._locks.setdefault(identifier, asyncio.Lock())
-            if not lock.locked():
-                async with lock:
-                    await self._finish_adoption(identifier)
-
-    async def _reclaim_unadopted(self, packet: dict) -> bool:
-        assert self._runtime is not None
-        descriptor = packet["resource"]
-        resource = service_io.Resource.attach(self._runtime, descriptor)
-        if (snapshot := packet.get("session")) is not None and not service_transport.process_alive(resource.origin["process"]):
-            return bool(descriptor.get("closed")) or await self._ended_unadopted(snapshot)
-        if not descriptor.get("closed"):
-            try:
-                await resource.operation("release")
-            except KeyError, OSError, EOFError, RuntimeError:
-                # 前回の応答だけを失った場合、releaseは解放済みの資源を拒む。
-                # discardは未解放や所有者違いなら失敗し、解放済みか登録がなければ成功する。
-                _LOG.debug("未取り込み資源の解放結果を確認します: %s", resource.identifier, exc_info=True)
-            else:
-                descriptor["closed"] = True
-        try:
-            await resource.operation("discard")
-        except OSError, EOFError, RuntimeError:
-            if not descriptor.get("closed") or service_transport.process_alive(resource.origin["process"]):
-                _LOG.warning("未取り込み資源の回収を再試行します: %s", resource.identifier, exc_info=True)
-                return False
-        return True
-
-    async def _reclaim_superseded(self, packet: dict, session: Any) -> bool:
-        """取り込む前に別のCLIで次のturnが始まった会話の、旧世代に残る未取り込みのraw資源を閉じる。  pyfltr: allow-comment
-
-        取り込みが初期化の期限で失敗すると旧資源は保留のまま残り、その間の追送は新しいCLIで会話を再開する。
-        旧資源を閉じずに保留だけを外すと、旧CLIは解放済みの会話の子として元の世代に残り、
-        元の世代も資源の回収を待って終了しない（2026-12-08、euryaleのlane-13のClaude CLIが約5時間半残った）。
-        """
-        if await self._reclaim_unadopted(packet):
-            return True
-        _LOG.warning(
-            "置き換わった未取り込み資源を閉じられないため、次の巡回で再試行します: session=%s pid=%s cwd=%s 元の世代=%s",
-            session.session_id,
-            packet["resource"].get("pid"),
-            session.cwd,
-            packet["resource"]["origin"].get("generation"),
-        )
-        return False
-
-    async def _ended_unadopted(self, snapshot: dict) -> bool:
-        session = service_state.restore(snapshot)
-        if (
-            not session.terminal
-            or session.awaiting_auto_resume
-            or session.turn_start_ambiguous
-            or session.effort_resuming
-            or session.effort_resume_turn == session.turn_seq
-            or (session.executor_process is not None and session.executor_process.exists())
-        ):
-            return False
-        state_root = self.directory.parent.parent
-        resolution = await run_file_operation(session_registry.resolve, session.session_id, state_root=state_root)
-        if (
-            resolution.state in {session_registry.Resolution.RUNNING, session_registry.Resolution.UNREADABLE}
-            or resolution.resume_pending
-            or resolution.recorded_turn_seq not in {None, session.turn_seq}
-            or any(process.exists() for process in resolution.executor_processes)
-        ):
-            return False
-        if session.result_delivered or (not session.result_available and session.finalized_at is None):
-            return True
-        root, finalized = resolution.owner_root_session_id, session.finalized_at
-        if root is None or finalized is None:
-            return False
-        path = shared_layout.results_directory(root, state_root) / f"{session.session_id}.json"
-        return await run_file_operation(retained_results.result_state, path, (session.turn_seq, finalized)) == "consumed"
-
-    async def _finish_adoption(self, identifier: str) -> None:
-        """移譲で受け取ったsessionのraw資源を取り込み、状態を保存してから制御を受け付ける。
-
-        保存の失敗などで残った取り込み待ちは、本体が保持期限や会話の回収で解放された後も残る。
-        取り込み済みのraw資源は本体の解放が回収し、再開情報は会話のコンテキストに残るため、失うものはなく待ちを終える。
-        元のbrokerが終了していれば、実行と未受領結果が残っていないときだけ待ちを終える。  pyfltr: allow-comment
-        """
-        packet = self._pending_adoptions.get(identifier)
-        if packet is None:
-            return
-        found = self._conversation(identifier)
-        if found is None:
-            if packet["resource"] is not None and not await self._reclaim_unadopted(packet):
-                return
-            conversation = self.managers.conversations.get(packet["parent"])
-            if conversation is not None:
-                conversation.manager._service_paused.discard(identifier)
-            self._pending_adoptions.pop(identifier, None)
-            return
-        manager = found[1].manager
-        with self.managers._bound(found[1]):
-            session = manager.sessions[identifier]
-            backend: Any = manager._backend(session.engine)
-            client = self._client(backend, identifier)
-            if packet["resource"] is not None and (client is None or client.transferred):
-                await backend.adopt_session(session, packet["resource"], packet["auxiliary"])
-                if packet["writer_session_id"] is not None:
-                    backend._writer_session_ids[identifier] = packet["writer_session_id"]
-            elif (
-                packet["resource"] is not None
-                and getattr(getattr(client, "resource", None), "identifier", None) != packet["resource"]["identifier"]
-                and not await self._reclaim_superseded(packet, session)
-            ):
-                return
-
-            packet["resource"] = None
-            await manager.save_control_state()
-            manager._service_paused.discard(identifier)
-            self._pending_adoptions.pop(identifier, None)
 
 
 def _remaining_children() -> str:

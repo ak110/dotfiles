@@ -194,6 +194,9 @@ class ResourceBroker:
                     resource["moving"] = resource["closing"] = False
                     resource["condition"].notify_all()
 
+    def registered(self, resource_id: str) -> bool:
+        return resource_id in self._resources
+
     def owners(self) -> dict[str, str]:
         """移送中・解放中でない資源の制御所有世代を返す。  pyfltr: allow-comment"""
         return {

@@ -60,6 +60,7 @@ def _coordinator(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, cur
         sessions={session.session_id: session},
         _pending_resumes={},
         _active_sends={},
+        _resource_release_tasks={},
         _backends={"codex": backend},
         has_held_replies=Mock(return_value=False),
         save_control_state=AsyncMock(),
