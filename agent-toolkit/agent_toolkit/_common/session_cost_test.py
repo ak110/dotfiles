@@ -319,3 +319,11 @@ def test_agy_claude_effort_suffix_uses_standard_api_cost(model: str, expected: f
     cost = session_cost.estimate_family([session_cost.CostRecord("root", "agy", [entry])])
     assert cost["unknown_models"] == {}
     assert cost["estimated_usd"] == pytest.approx(expected)
+
+
+def test_sonnet_5_6_standard_api_cost() -> None:
+    usage = {"input_tokens": 100_000, "cache_read_input_tokens": 200_000, "output_tokens": 1000}
+    entry = _claude("response", "claude-sonnet-5-6", usage)
+    cost = session_cost.estimate_family([session_cost.CostRecord("root", "claude", [entry])])
+    assert cost["unknown_models"] == {}
+    assert cost["estimated_usd"] == pytest.approx(0.23)
