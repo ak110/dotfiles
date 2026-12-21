@@ -188,9 +188,10 @@ def test_guard_release_far_away_is_still_retried_within_the_regular_wait() -> No
 
 def test_guard_release_is_the_first_moment_the_guard_lets_go() -> None:
     week = claude_quota_guard.WEEK_SECONDS
-    window = {"used_percent": 61, "resets_at": NOW + week * 0.39, "duration_seconds": week, "observed_at": NOW}
+    window = {"used_percent": 70, "resets_at": NOW + week * 0.39, "duration_seconds": week, "observed_at": NOW}
     released = claude_quota_guard.released_at(window, now=NOW)
-    assert released is not None and NOW < released < window["resets_at"]
+    # 経過の割合（61%）が使用率（70%）に並ぶ時刻に解ける。  pyfltr: allow-comment
+    assert released == pytest.approx(NOW + week * 0.09, abs=1)
     reached = claude_quota_guard.released_at({**window, "used_percent": 100}, now=NOW)
     assert reached == pytest.approx(window["resets_at"], abs=1)
     assert claude_quota_guard.released_at({**window, "resets_at": None}, now=NOW) is None
@@ -221,7 +222,7 @@ def test_finishing_orchestrator_launch_requery_keeps_single_conversation(
         },
         contract="max",
     )
-    assert claude_quota_guard.status(enabled=True, now=now)["blocked"] is True
+    assert claude_quota_guard.status(enabled=True, payg_available=False, now=now)["blocked"] is True
 
     # ペース保護を外した起動がpendingのまま再照会されても、同じ要求の1会話だけを完了させる。  pyfltr: allow-comment
     created: dict[str, str] = {}

@@ -740,10 +740,10 @@ def codex_auto_reset_enabled_for(identity: str) -> bool:
 
 
 INITIAL_LIMIT_POLICIES = {
-    "claude": usage_allocation.LimitPolicy(engine="claude", wait="always", reserve_percent=10),
+    "claude": usage_allocation.LimitPolicy(engine="claude", wait="always", reserve_percent=None),
     "codex": usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=None),
 }
-"""判断がない時の上限の方針。Claudeは手動利用のため週枠を残し、Codexは枠を残さない。  pyfltr: allow-comment"""
+"""判断がない時の上限の方針。どちらも週枠を残さない（Claudeの`reserve_percent`は判定に使わない）。  pyfltr: allow-comment"""
 
 
 def limit_policy_in(snapshot: usage_allocation.Snapshot | None, engine: str) -> tuple[usage_allocation.LimitPolicy, str]:
@@ -766,12 +766,12 @@ def limit_policy(engine: str) -> usage_allocation.LimitPolicy:
     return limit_policy_with_origin(engine)[0]
 
 
-def claude_reserve_threshold() -> float | None:
-    """Claudeの週枠を取り置くなら新規起動を止める見込み使用率（%）を、取り置かないなら`None`を返す。  pyfltr: allow-comment"""
-    if temporary_settings().get("claude_weekly_reserve") == "off":
-        return None
-    reserve = limit_policy("claude").reserve_percent
-    return None if reserve is None else 100.0 - reserve
+def claude_weekly_guard_enabled() -> bool:
+    """Claudeの週次枠の保護が有効か。一時指定`claude_weekly_reserve off`の間だけ偽を返す。  pyfltr: allow-comment
+
+    期間配分の判断のClaudeの`reserve_percent`は見ない（保存済みの値も保護を入切しない）。
+    """
+    return temporary_settings().get("claude_weekly_reserve") != "off"
 
 
 def codex_reserve_margin() -> str | None:

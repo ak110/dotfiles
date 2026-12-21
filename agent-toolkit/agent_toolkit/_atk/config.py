@@ -25,7 +25,7 @@ from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.config_resolution import (
-    claude_reserve_threshold,
+    claude_weekly_guard_enabled,
     codex_auto_reset_enabled,
     codex_reserve_margin,
     connection_order,
@@ -79,7 +79,7 @@ __all__ = [
     "_config_env_name",
     "_config_file_path",
     "atomic_write",
-    "claude_reserve_threshold",
+    "claude_weekly_guard_enabled",
     "codex_auto_reset_enabled",
     "codex_reserve_margin",
     "config_environment_variable_names",

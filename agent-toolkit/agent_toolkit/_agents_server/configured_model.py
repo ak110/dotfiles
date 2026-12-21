@@ -1,15 +1,26 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import logging
 import shutil
+import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve, engine_types
+from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, config_settings
+from agent_toolkit._atk import (
+    antigravity_usage,
+    candidate_exclusions,
+    claude_connection,
+    codex_connection,
+    config,
+    config_resolution,
+    config_settings,
+    payg_launch,
+)
 from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates, usage_forecast
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
@@ -104,7 +115,11 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
             engine == "claude" and recorded[candidate] == candidate_exclusions.LEGACY_CLAUDE_RATE_LIMIT_REASON
         ):
             continue
-        if engine != session.engine and not await run_file_operation(_engine_pass1_available, engine, model_type):
+        if engine != session.engine and not await run_file_operation(
+            functools.partial(_engine_pass1_available, model=candidate[1], new_work=session_new_work(session)),
+            engine,
+            model_type,
+        ):
             continue
         error_result: ChangedModelError = {
             "message": "利用上限で拒否され、工程設定のモデルが変更されているため、前任の記録を後任へ引き継ぐ",
@@ -121,20 +136,17 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
 
 
 def claude_quota_block(
-    *, model_type: str = "delegate", refresh: Callable[[], bool] | None = None, finishing: bool = False
+    *, new_work: bool, model_type: str = "delegate", refresh: Callable[[], bool] | None = None
 ) -> tuple[usage_forecast.MatchedWindow, usage_forecast.ForecastResult, claude_quota_guard.GuardDecision] | None:
     """サブスクリプションの週次枠で起動を止める根拠を返す。止めなければNone。  pyfltr: allow-comment
 
     古い観測を取り直すのは起動時だけ。
-
-    上限到達ではいつも止める。次回リセットより前に尽きる見込みの時は、5時間の枠のある契約ではなく、
-    尽きた後に続ける手段もなく、着手済みの作業を仕上げる起動でもない時だけ止める。サブスクリプションの週次枠は取り置かない。
-    `finishing`・`manager_start_lifecycle.FINISHING_LAUNCH`・`claude_quota_override`のどれかが、
-    着手済みの作業を仕上げる起動を表す。
+    上限到達ではいつも止める。使用率が前回のリセットからの経過の割合を超えている間（尽きる見込み）は、
+    process-loopの新しい作業（`new_work`）で、Claudeの従量課金の接続（週予算の残りがあるもの）がない時だけ止める
+    （`claude_quota_guard.blocks_new_work`。表示も同じ関数を使う）。
+    一時指定`claude_weekly_reserve off`の間は止めない。
     """
-    from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE, FINISHING_LAUNCH
-
-    if config.claude_reserve_threshold() is None:
+    if not config.claude_weekly_guard_enabled():
         return None
     window, prediction = claude_quota_guard.observed()
     if refresh is not None and claude_quota_guard.stale(window) and refresh():
@@ -142,40 +154,26 @@ def claude_quota_block(
     decision = claude_quota_guard.evaluate(prediction, window=window)
     if window is None or not decision.blocked:
         return None
-    if decision.reason == "pace":
-        finishing = finishing or FINISHING_LAUNCH.get() or bool((CLAUDE_QUOTA_OVERRIDE.get() or "").strip())
-        five_hour = claude_quota_guard.has_five_hour_window()
-        if finishing or five_hour or continuation_available(model_type):
-            _LOG.info(
-                "claude_quota_pace_pass 尽きる見込みでも起動を止めない used=%s finishing=%s five_hour=%s forecast=%s",
-                window.get("used_percent"),
-                finishing,
-                five_hour,
-                prediction.kind,
-            )
-            return None
+    if decision.reason == "pace" and (
+        not new_work
+        or not claude_quota_guard.blocks_new_work(decision, payg_available=payg_launch.available("claude", model_type))
+    ):
+        _LOG.info(
+            "claude_quota_pace_pass 尽きる見込みでも起動を止めない used=%s new_work=%s forecast=%s",
+            window.get("used_percent"),
+            new_work,
+            prediction.kind,
+        )
+        return None
     return window, prediction, decision
 
 
-def continuation_available(model_type: str) -> bool:
-    """Claudeのサブスクリプションの週次枠が尽きた後も、工程`model_type`を続ける手段があるか。  pyfltr: allow-comment
-
-    手段は、同じエンジンの従量課金（週予算の残り）かAPIクレジットの接続と、工程の候補にある他のエンジンである。
-    """
-    role = engine_types.claude_connection_role(model_type)
-    connections = claude_connection.candidates(role, cli=role == "cli", payg_mode="all").connections
-    if any(connection.kind in claude_connection.API_KINDS for connection in connections):
-        return True
-    if model_type == "cli":
-        return False
-    try:
-        candidates = config.parse_unresolved_model_candidates(model_type)
-    except OSError, ValueError:
-        return False
-    return any(candidate[0] != "claude" and _engine_pass1_available(candidate[0], model_type) for candidate in candidates)
+def session_new_work(session: SessionState) -> bool:
+    """最初の応答より前のsessionを、起動の時に決めたprocess-loopの新しい作業として扱うか。  pyfltr: allow-comment"""
+    return session.claude_quota_new_work and not session.has_started_work
 
 
-def _engine_pass1_available(engine: str, model_type: str) -> bool:
+def _engine_pass1_available(engine: str, model_type: str, *, model: str | None = None, new_work: bool = False) -> bool:
     if engine == "codex":
         margin = config.codex_reserve_margin()
         reserve = None if margin is None else codex_reserve.observed(margin_percent=margin)
@@ -200,9 +198,16 @@ def _engine_pass1_available(engine: str, model_type: str) -> bool:
             return False
         if choices[0].kind == "credits":
             return True
-        return claude_quota_block(model_type=model_type) is None
+        return claude_quota_block(new_work=new_work, model_type=model_type) is None
     if engine == "agy":
-        return shutil.which("agy") is not None
+        # 起動前の検査（`manager_start.check_antigravity_quota`）と同じく、  # pyfltr: allow-comment
+        # 残量0%のサブスクリプションは特典がなければ数えない。  # pyfltr: allow-comment
+        if shutil.which("agy") is None:
+            return False
+        if config_resolution.agy_payment(model) != "subscription":
+            return True
+        exhausted = antigravity_usage.antigravity_exhausted_until(model, now=time.time())
+        return exhausted is None or config_resolution.agy_credits_ready(model)
     return True
 
 
@@ -228,6 +233,6 @@ def has_other_pass1_candidate(session: SessionState) -> bool:
             or (engine == "codex" and candidate_exclusions.codex_quota_exclusion(recorded[candidate]))
         ):
             continue
-        if _engine_pass1_available(engine, model_type):
+        if _engine_pass1_available(engine, model_type, model=candidate[1], new_work=session_new_work(session)):
             return True
     return False

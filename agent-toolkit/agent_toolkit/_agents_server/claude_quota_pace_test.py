@@ -1,188 +1,240 @@
-"""Claude週次枠の保護の判定（取り置かず、続ける手段がない時だけ新しい作業を後回しにする）。  pyfltr: allow-comment"""
+"""Claude週次枠のペース保護の判定。  pyfltr: allow-comment
+
+Claudeの従量課金の週予算がなく、使用率が前回のリセットからの経過の割合を超えている間、
+process-loopの新しい作業だけをClaudeで始めない。週の利用枠は取り置かない。
+"""
 
 from __future__ import annotations
 
-import datetime
-import zoneinfo
+import json
 
 import pytest
 
-from agent_toolkit._agents_server import backends, configured_model, manager_start, manager_start_lifecycle
+from agent_toolkit._agents_server import backends, configured_model, managed_interrupt, manager_start, manager_start_lifecycle
 from agent_toolkit._agents_server.claude_quota_guard_test import _record_claude_weekly
-from agent_toolkit._atk import claude_connection
+from agent_toolkit._atk import antigravity_usage, claude_connection, config_resolution
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._common import claude_quota_guard, usage_forecast
+from agent_toolkit._atk.loop import cli, orchestrator_identity, state_file
+from agent_toolkit._common import claude_quota_guard, session_registry
+from agent_toolkit._testing import limit_policies
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
+_HOUR = 3600
+_WEEK = 7 * 24 * _HOUR
+_START = 2_000_000_000
+_RESET = _START + _WEEK
+_SUPERVISOR = "supervisor-session"
+_ORCHESTRATOR = "orchestrator-session"
+_LANE = "lane-session"
+_INTERACTIVE = "interactive-session"
+
+
+def _observe(monkeypatch: pytest.MonkeyPatch, hours: float, percent: float) -> int:
+    """週の開始から`hours`時間の時点で、使用率`percent`を観測する。  pyfltr: allow-comment"""
+    now = int(_START + hours * _HOUR)
+    _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=_RESET - now, now=now)
+    return now
+
+
+def _publish(session_id: str, launcher: str) -> None:
+    session_registry.publish(
+        session_id,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd="/work",
+        turn_seq=1,
+        launcher_session_id=launcher,
+        owner_root_session_id=launcher,
+    )
+
 
 @pytest.fixture(autouse=True)
-def _contract_without_five_hour_window(monkeypatch: pytest.MonkeyPatch) -> None:
-    """記録した観測に5時間枠があっても、週次のペース保護を確かめるため5時間枠の無い契約として扱う。  pyfltr: allow-comment"""
-    monkeypatch.setattr(claude_quota_guard, "has_five_hour_window", lambda **_kwargs: False)
+def _process_loop() -> None:
+    """スーパーバイザーが起動したオーケストレーターと、オーケストレーターが起動したレーン担当がいる。  pyfltr: allow-comment"""
+    directory = orchestrator_identity.supervisor_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": _SUPERVISOR}), encoding="utf-8")
+    _publish(_ORCHESTRATOR, _SUPERVISOR)
+    _publish(_LANE, _ORCHESTRATOR)
 
 
-_JST = zoneinfo.ZoneInfo("Asia/Tokyo")
-
-
-def _at(text: str) -> float:
-    return datetime.datetime.fromisoformat(text).replace(tzinfo=_JST).timestamp()
-
-
-def _observe(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    now: str,
-    used: float,
-    resets: str,
-    exhausted: str | None,
-    contract: str = "max",
-    five_hour: bool = False,
-) -> None:
-    current = _at(now)
-    window = {"used_percent": used, "resets_at": _at(resets), "observed_at": current, "contract": contract}
-    prediction = (
-        usage_forecast.LimitTime("exhausted", at=_at(exhausted))
-        if exhausted is not None
-        else usage_forecast.Sufficient(percent=95)
-    )
-    monkeypatch.setattr(claude_quota_guard, "observed", lambda **_kwargs: (window, prediction))
-    monkeypatch.setattr(claude_quota_guard, "has_five_hour_window", lambda **_kwargs: five_hour)
-    monkeypatch.setattr(claude_quota_guard.time, "time", lambda: current)
-
-
-def _means(monkeypatch: pytest.MonkeyPatch, *, payg: bool, other_engine: bool) -> None:
-    connections = (claude_connection.Connection("subscription"),) + (
-        (claude_connection.Connection("payg", "payg.env"),) if payg else ()
-    )
-    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(connections))
-    candidates = [("claude", "opus[1m]", "medium")] + ([("codex", "gpt-5.5", "medium")] if other_engine else [])
-    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
-    monkeypatch.setattr(configured_model, "_engine_pass1_available", lambda engine, _model_type: engine == "codex")
-
-
-# 2026-12-16 15:09の観測（使用率65%、到達見込み12-18 19:53、次回リセット12-20 02:00）。  pyfltr: allow-comment
-def _observe_reported(monkeypatch: pytest.MonkeyPatch, *, five_hour: bool = False) -> None:
-    _observe(
-        monkeypatch,
-        now="2026-12-16T15:09:00",
-        used=65.0,
-        resets="2026-12-20T02:00:00",
-        exhausted="2026-12-18T19:53:00",
-        five_hour=five_hour,
-    )
-
-
-@pytest.mark.parametrize(("payg", "other_engine"), [(True, False), (False, True)])
-def test_exhausting_before_reset_does_not_block_while_another_means_remains(monkeypatch, payg, other_engine) -> None:
-    _observe_reported(monkeypatch)
-    _means(monkeypatch, payg=payg, other_engine=other_engine)
-    assert configured_model.claude_quota_block(model_type="execute") is None
-
-
-def test_without_means_new_work_waits_and_finishing_launches_continue(monkeypatch) -> None:
-    _observe_reported(monkeypatch)
-    _means(monkeypatch, payg=False, other_engine=False)
-    block = configured_model.claude_quota_block(model_type="execute")
-    assert block is not None and block[2].reason == "pace"
-    # オーケストレーター・監査役・公開担当・実行レビューを役割名で区別せず、仕上げる起動の印だけで通す。  pyfltr: allow-comment
-    assert configured_model.claude_quota_block(model_type="orchestrate", finishing=True) is None
-    with manager_start_lifecycle.FINISHING_LAUNCH.set(True):
-        assert configured_model.claude_quota_block(model_type="review_fast") is None
-    with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set("公開担当の子の実行レビュー"):
-        assert configured_model.claude_quota_block(model_type="review") is None
-
-
-@pytest.mark.parametrize(("payg", "other_engine"), [(True, True), (False, False)])
-def test_exhausting_after_reset_never_blocks(monkeypatch, payg, other_engine) -> None:
-    _observe(monkeypatch, now="2026-12-19T20:00:00", used=70.0, resets="2026-12-20T02:00:00", exhausted=None)
-    _means(monkeypatch, payg=payg, other_engine=other_engine)
-    assert configured_model.claude_quota_block(model_type="execute") is None
-    _observe(monkeypatch, now="2026-12-19T20:00:00", used=70.0, resets="2026-12-20T02:00:00", exhausted="2026-12-20T03:00:00")
-    assert configured_model.claude_quota_block(model_type="execute") is None
-
-
-def test_five_hour_contract_does_not_reserve_the_weekly_window(monkeypatch) -> None:
-    _observe(
-        monkeypatch,
-        now="2026-12-18T02:00:00",
-        used=40.0,
-        resets="2026-12-20T02:00:00",
-        exhausted="2026-12-19T02:00:00",
-        contract="team",
-    )
-    _means(monkeypatch, payg=True, other_engine=False)
-    assert configured_model.claude_quota_block(model_type="execute") is None
-
-
-def test_reached_blocks_even_finishing_launches(monkeypatch) -> None:
-    _observe(monkeypatch, now="2026-12-18T02:00:00", used=100.0, resets="2026-12-20T02:00:00", exhausted=None)
+@pytest.fixture(name="claude_only")
+def _claude_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        claude_quota_guard,
-        "observed",
-        lambda **_kwargs: (
-            {"used_percent": 100.0, "resets_at": _at("2026-12-20T02:00:00"), "observed_at": _at("2026-12-18T02:00:00")},
-            usage_forecast.LimitTime("reached", at=_at("2026-12-18T02:00:00")),
-        ),
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
     )
-    _means(monkeypatch, payg=True, other_engine=True)
-    block = configured_model.claude_quota_block(model_type="execute", finishing=True)
+
+
+def test_process_loop_is_found_by_tracing_the_launchers() -> None:
+    assert managed_interrupt.under_supervisor(_ORCHESTRATOR)
+    assert managed_interrupt.under_supervisor(_LANE)
+    # オーケストレーターの起動（起動元がスーパーバイザー自身）と対話からの起動は含めない。  pyfltr: allow-comment
+    assert not managed_interrupt.under_supervisor(_SUPERVISOR)
+    assert not managed_interrupt.under_supervisor(_INTERACTIVE)
+    assert not managed_interrupt.under_supervisor(None)
+
+
+def test_new_work_is_decided_from_the_launcher_and_finishing_marks() -> None:
+    assert manager_start.quota_new_work(_LANE)
+    assert not manager_start.quota_new_work(_INTERACTIVE)
+    with manager_start_lifecycle.FINISHING_LAUNCH.set(True):
+        assert not manager_start.quota_new_work(_LANE)
+    with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set("着手済みの差分の実行レビュー"):
+        assert not manager_start.quota_new_work(_LANE)
+    # 最初の応答より前の切り替えは、起動の時に決めた区分を渡す。  pyfltr: allow-comment
+    with manager_start_lifecycle.FINISHING_LAUNCH.set(True), manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(True):
+        assert manager_start.quota_new_work(_INTERACTIVE)
+
+
+@pytest.mark.parametrize(
+    ("hours", "percent", "blocked"),
+    [
+        # 週の30%経過で使用率31%は経過の割合を超え、40%経過で使用率39%は超えない。  pyfltr: allow-comment
+        (0.3 * 168, 31.0, True),
+        (0.4 * 168, 39.0, False),
+        # リセット直後（週の1%まで）は見込みで止めない。  pyfltr: allow-comment
+        (1.0, 5.0, False),
+    ],
+)
+def test_pace_compares_the_usage_with_the_elapsed_share_of_the_week(monkeypatch, hours, percent, blocked) -> None:
+    _observe(monkeypatch, hours, percent)
+    block = configured_model.claude_quota_block(new_work=True, model_type="execute")
+    assert (block is not None and block[2].reason == "pace") is blocked
+    assert configured_model.claude_quota_block(new_work=False, model_type="execute") is None
+
+
+def test_usage_that_drops_below_the_elapsed_share_starts_new_work_again(monkeypatch) -> None:
+    """消費が止まれば、設定を変えなくても経過の割合が使用率に並んだ時点で新しい作業を再び始める。  pyfltr: allow-comment"""
+    now = _observe(monkeypatch, 0.3 * 168, 40.0)
+    assert configured_model.claude_quota_block(new_work=True, model_type="execute") is not None
+    window, _prediction = claude_quota_guard.observed(now=now)
+    assert window is not None
+    released = claude_quota_guard.released_at(window, now=now)
+    # リセットの時刻は分の単位で記録される。  pyfltr: allow-comment
+    assert released is not None and abs(released - (_START + 0.4 * _WEEK)) <= 60
+    _observe(monkeypatch, 0.4 * 168 + 0.1, 40.0)
+    assert configured_model.claude_quota_block(new_work=True, model_type="execute") is None
+
+
+@pytest.mark.parametrize(("budget", "blocked"), [("50", False), ("0", True)])
+def test_payg_weekly_budget_lets_the_subscription_run_out_first(monkeypatch, budget, blocked) -> None:
+    """従量課金の週予算が残る環境では、使用率65%・週の経過51%でも新しい作業を止めない。  pyfltr: allow-comment"""
+    atk_config.save_mutable_settings(
+        {"claude_payg_env": "ANTHROPIC_API_KEY=payg-test", "claude_payg_weekly_budget_usd": budget}
+    )
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+    _observe(monkeypatch, 0.51 * 168, 65.0)
+    assert (configured_model.claude_quota_block(new_work=True, model_type="execute") is not None) is blocked
+
+
+def test_reached_blocks_every_launch(monkeypatch) -> None:
+    _observe(monkeypatch, 100.0, 100.0)
+    block = configured_model.claude_quota_block(new_work=False, model_type="execute")
     assert block is not None and block[2].reason == "reached"
 
 
+def test_temporary_release_lets_urgent_work_start(monkeypatch) -> None:
+    _observe(monkeypatch, 0.3 * 168, 60.0)
+    monkeypatch.setattr(config_resolution, "temporary_settings", lambda *_a, **_kw: {"claude_weekly_reserve": "off"})
+    assert configured_model.claude_quota_block(new_work=True, model_type="execute") is None
+
+
 def test_start_refusal_tells_new_work_to_wait_and_finishing_work_to_pass_the_reason(monkeypatch) -> None:
-    # 週の30%経過で使用率60%は、直近の速度でリセットより前に尽きる。  pyfltr: allow-comment
-    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
-    _means(monkeypatch, payg=False, other_engine=False)
+    _observe(monkeypatch, 0.3 * 168, 60.0)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により") as caught:
-        manager_start.check_claude_quota("execute")
+        manager_start.check_claude_quota("execute", new_work=True)
     next_action = caught.value.next_action or ""
     assert "claude_quota_override" in next_action and "新しい作業" in next_action
-    assert "claude_weekly_reserve" not in next_action
-    with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set("着手済みの差分の実行レビュー"):
-        manager_start.check_claude_quota("execute")
+    manager_start.check_claude_quota("execute", new_work=False)
+
+
+def _condition(monkeypatch: pytest.MonkeyPatch, condition: str) -> list[tuple[str, str, str]]:
+    """変更前の判定が「続ける手段」や例外に数えた条件を作り、工程の候補を返す。  pyfltr: allow-comment"""
+    candidates = [("claude", "opus[1m]", "medium")]
+    if condition == "credits-without-balance":
+        atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test"})
+        monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+        monkeypatch.setattr(
+            manager_start.api_credits,
+            "order",
+            lambda connections, key, **_kw: sorted(connections, key=lambda connection: key(connection) == "credits"),
+        )
+    elif condition in {"agy-0", "agy-100"}:
+        candidates.append(("agy", "gemini-3-pro", "high"))
+        monkeypatch.setattr(configured_model.shutil, "which", lambda name: f"/usr/bin/{name}")
+        exhausted = condition == "agy-0"
+        monkeypatch.setattr(antigravity_usage, "antigravity_exhausted_until", lambda *_a, **_kw: _RESET if exhausted else None)
+        monkeypatch.setattr(config_resolution, "agy_credits_ready", lambda _model: False)
+    elif condition == "reserve-null":
+        limit_policies.use(monkeypatch, "claude", reserve_percent=None)
+    # 5時間の枠は`_record_claude_weekly`がいつも記録する。  pyfltr: allow-comment
+    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    return candidates
+
+
+_CONDITIONS = ["credits-without-balance", "agy-0", "agy-100", "five-hour", "reserve-null"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("launcher", ["parent-session", None])
-async def test_new_work_from_a_running_session_waits_without_means(tmp_path, monkeypatch, launcher) -> None:
-    """起動元の会話の有無では通さない。  pyfltr: allow-comment
+@pytest.mark.parametrize("condition", _CONDITIONS)
+async def test_process_loop_new_work_does_not_use_the_subscription_over_the_pace(tmp_path, monkeypatch, condition) -> None:
+    """process-loopの新しい作業は、どの条件でもサブスクリプションで起動しない。  pyfltr: allow-comment
 
-    新しい作業もオーケストレーターや対話のメインから起動されるためである。
+    変更前は、どの条件でも続ける手段や例外があるとして起動していた。
     """
     from agent_toolkit._agents_server import session_errors
-    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+    from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 
-    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
-    _means(monkeypatch, payg=False, other_engine=False)
-    async with _manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(manager, "launcher_session_id", lambda: launcher)
-        with pytest.raises(session_errors.ActionableRuntimeError, match="Claudeの週の利用枠の保護"):
-            await manager.start("execute", "新しいWIの実装", str(tmp_path))
-        assert not backend.start_calls
+    _observe(monkeypatch, 0.3 * 168, 60.0)
+    candidates = _condition(monkeypatch, condition)
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        agy_backend = FakeBackend(manager.sessions, "agy", "reply_started")
+        _install_backend(manager, "agy", agy_backend)
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: _ORCHESTRATOR)
+        if condition == "agy-100":
+            result = await manager.start("execute", "新しいWIの実装", str(tmp_path))
+            assert result["engine"] == "agy"
+        else:
+            with pytest.raises(session_errors.ActionableRuntimeError):
+                await manager.start("execute", "新しいWIの実装", str(tmp_path))
+        assert not claude_backend.start_calls
+        assert any(candidate[0] == "claude" for candidate in candidates)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("model_type", "reason"),
-    [
-        # 公開担当の子のPR投稿前レビュー（2026-12-17、events/13762.md）。  pyfltr: allow-comment
-        ("review_fast", "公開担当が統合済みの変更を届けるためのPR投稿前レビュー"),
-        ("execute", "選定済みのリリースを届ける公開担当"),
-        ("review", "着手済みの差分の実行レビュー"),
-        ("chores", "期間配分の見直し"),
-    ],
-)
-async def test_finishing_launches_with_a_reason_start_without_means(tmp_path, monkeypatch, model_type, reason) -> None:
+@pytest.mark.parametrize("condition", _CONDITIONS)
+@pytest.mark.parametrize("launcher", [_INTERACTIVE, _LANE])
+async def test_finishing_and_interactive_launches_keep_using_claude(tmp_path, monkeypatch, condition, launcher) -> None:
     from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
 
-    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
-    _means(monkeypatch, payg=False, other_engine=False)
-    async with _manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(manager, "launcher_session_id", lambda: "publication-session")
-        with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set(reason):
-            await manager.start(model_type, "作業", str(tmp_path))
-        assert backend.start_calls
+    _observe(monkeypatch, 0.3 * 168, 60.0)
+    _condition(monkeypatch, condition)
+    # 対話からの起動はそのまま、process-loopのレーンは仕上げの理由を渡して起動する。  pyfltr: allow-comment
+    override = "着手済みの差分の実行レビュー" if launcher == _LANE else None
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: launcher)
+        with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set(override):
+            result = await manager.start("execute", "作業", str(tmp_path))
+        assert result["engine"] == "claude"
+        assert claude_backend.start_calls
+        session = manager.sessions[result["session_id"]]
+        assert session.claude_quota_new_work is False
+
+
+@pytest.mark.asyncio
+async def test_the_start_records_the_new_work_on_the_session(tmp_path, monkeypatch, claude_only) -> None:
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    _observe(monkeypatch, 0.3 * 168, 20.0)
+    async with _manager_with_fake("claude") as (manager, _backend):
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: _ORCHESTRATOR)
+        result = await manager.start("execute", "新しいWIの実装", str(tmp_path))
+        session = manager.sessions[result["session_id"]]
+        assert session.claude_quota_new_work is True
+        assert configured_model.session_new_work(session)
+        session.agent_message = "最初の応答"
+        assert not configured_model.session_new_work(session)
 
 
 @pytest.mark.parametrize("kind", ["orchestrator", "audit"])
@@ -197,52 +249,63 @@ def test_supervisor_launches_pass_the_finishing_reason(tmp_path, kind) -> None:
     assert arguments["claude_quota_override"] == FINISHING_REASON
 
 
-def test_successor_and_unstarted_switch_count_as_finishing(monkeypatch) -> None:
-    _observe_reported(monkeypatch)
-    _means(monkeypatch, payg=False, other_engine=False)
-    # 後任と未開始の候補の切り替えは、この印を立てて起動する。  pyfltr: allow-comment
-    with manager_start_lifecycle.FINISHING_LAUNCH.set(True):
-        assert configured_model.claude_quota_block(model_type="orchestrate") is None
+@pytest.mark.parametrize("exhausted", [False, True], ids=["agy-100", "agy-0"])
+def test_agy_counts_as_another_candidate_only_with_quota_left(monkeypatch, exhausted) -> None:
+    """利用上限の後の引き継ぎ先選びは、起動前の検査と同じ残量の判定でagyを数える。  pyfltr: allow-comment"""
+    monkeypatch.setattr(configured_model.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(config_resolution, "agy_payment", lambda _model=None: "subscription")
+    monkeypatch.setattr(config_resolution, "agy_credits_ready", lambda _model: False)
+    monkeypatch.setattr(antigravity_usage, "antigravity_exhausted_until", lambda *_a, **_kw: _RESET if exhausted else None)
+    assert configured_model._engine_pass1_available("agy", "execute", model="gemini-3-pro") is not exhausted  # noqa: SLF001
+    monkeypatch.setattr(config_resolution, "agy_credits_ready", lambda _model: True)
+    assert configured_model._engine_pass1_available("agy", "execute", model="gemini-3-pro")  # noqa: SLF001
 
 
-@pytest.mark.parametrize(("budget", "available"), [("50", True), ("0", False)])
-def test_payg_counts_only_while_the_weekly_budget_remains(monkeypatch, budget, available) -> None:
+@pytest.mark.parametrize(
+    ("percent", "stopped"),
+    [(25.0, False), (45.0, True), (100.0, True)],
+)
+def test_status_lines_follow_the_same_judgement(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], percent, stopped
+) -> None:
+    """「停止中」の表示は起動の判定と一致する。  pyfltr: allow-comment
+
+    対象は`atk wi process-loop status`・`atk config usage`・`atk serve`の表示である。
+    """
+    from agent_toolkit._atk.serve import process_loop_status
+    from agent_toolkit._testing.config_support import _main
+
+    now = _observe(monkeypatch, 0.3 * 168, percent)
+    blocked = configured_model.claude_quota_block(new_work=True, model_type="execute") is not None
+    assert blocked is stopped
+    line = cli.claude_guard_line(now)
+    assert ("新規起動を停止中" in line) is stopped
+    assert isinstance(process_loop_status.claude_guard_state(now), str) is stopped
+    assert _main(tmp_path, "config", "usage") == 0
+    guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護:"))
+    assert ("現在停止中" in guard_line) is stopped
+    if stopped and percent < 100:
+        assert "理由 使用率が前回のリセットからの経過の割合を超えている" in line and "解除見込み" in line
+        assert "着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" in line
+    assert "不明" in cli.claude_guard_line(now + 3600)
+
+
+@pytest.mark.parametrize(("budget", "stopped"), [("50", False), ("0", True)])
+def test_status_does_not_show_a_stop_while_the_payg_budget_remains(monkeypatch, budget, stopped) -> None:
     atk_config.save_mutable_settings(
         {"claude_payg_env": "ANTHROPIC_API_KEY=payg-test", "claude_payg_weekly_budget_usd": budget}
     )
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
-    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "opus[1m]", "medium")])
-    assert configured_model.continuation_available("execute") is available
+    now = _observe(monkeypatch, 0.51 * 168, 65.0)
+    assert ("新規起動を停止中" in cli.claude_guard_line(now)) is stopped
 
 
-@pytest.mark.parametrize("codex_permitted", [True, False])
-def test_other_engine_counts_even_if_the_decision_lists_only_claude(monkeypatch, codex_permitted) -> None:
-    """判断がオーケストレーターの候補をClaudeだけにしても、補われた既定のCodexを続ける手段に数える。  pyfltr: allow-comment
+def test_usage_screen_forecast_uses_the_weekly_average(monkeypatch: pytest.MonkeyPatch) -> None:
+    """利用枠の画面へ渡す枠に、直近の速度の見込み（`forecast`）を添えない。  pyfltr: allow-comment"""
+    from agent_toolkit._atk import config_usage
+    from agent_toolkit._common import usage_observation
 
-    Codexを許可していなければ補わず、続ける手段にも数えない。
-    """
-    from agent_toolkit._atk import config_resolution
-
-    monkeypatch.setattr(
-        config_resolution,
-        "usable_user_candidates",
-        lambda _stage, value, _kind: ",".join(
-            raw for raw in value.split(",") if codex_permitted or not raw.startswith("codex:")
-        ),
-    )
-
-    monkeypatch.setattr(
-        claude_connection,
-        "candidates",
-        lambda *_a, **_kw: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
-    )
-    monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: "claude:opus[1m]/medium")
-    monkeypatch.setattr(configured_model, "_engine_pass1_available", lambda engine, _model_type: engine == "codex")
-    assert configured_model.continuation_available("orchestrate") is codex_permitted
-
-
-def test_contract_with_five_hour_window_never_paces_weekly(monkeypatch) -> None:
-    """5時間枠のある契約では、続ける手段がなくても週次のペースで新しい作業を止めない。  pyfltr: allow-comment"""
-    _observe_reported(monkeypatch, five_hour=True)
-    _means(monkeypatch, payg=False, other_engine=False)
-    assert configured_model.claude_quota_block(model_type="execute") is None
+    _observe(monkeypatch, 0.3 * 168, 60.0)
+    snapshot = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
+    (window,) = [item for item in snapshot["windows"] if item["engine"] == "claude" and item["window_id"] == "weekly_all"]
+    assert "forecast" not in window

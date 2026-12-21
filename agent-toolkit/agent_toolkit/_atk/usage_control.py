@@ -4,7 +4,6 @@ import contextlib
 import dataclasses
 import hashlib
 import json
-import math
 import os
 import subprocess
 import tempfile
@@ -678,7 +677,6 @@ def _commit_shared(
 class _DemandForecast(usage_demand.Demand):
     manual_estimate_with_buffer_usd: NotRequired[float | None]
     payg_covers_history: NotRequired[bool]
-    suggested_reserve_percent: NotRequired[int | None]
 
 
 class WalletView(TypedDict):
@@ -724,10 +722,6 @@ def _demand(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> DemandView:
                 )
             )
     forecast.setdefault("payg_covers_history", False)
-    manual = forecast["manual_window_percent"]
-    forecast["suggested_reserve_percent"] = (
-        None if forecast["payg_covers_history"] else max(10, min(100, math.ceil(manual or 0)))
-    )
     return {"claude": forecast, "wallets": wallets, "windows": _windows()}
 
 

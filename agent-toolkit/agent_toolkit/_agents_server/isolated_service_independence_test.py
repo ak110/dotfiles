@@ -273,7 +273,7 @@ def test_non_isolated_or_same_owner_scopes_still_switch_to_newer_version(
     assert current is not None and current["generation"] == gen_b
 
 
-def test_copied_usage_observations_db_drives_recent_pace_in_isolated_storage(
+def test_copied_usage_observations_db_drives_the_guard_in_isolated_storage(
     tmp_path: pathlib.Path,
 ) -> None:
     source_root = tmp_path / "real-storage"
@@ -288,7 +288,7 @@ def test_copied_usage_observations_db_drives_recent_pace_in_isolated_storage(
                     engine="claude",
                     account="acct-1",
                     window_id="seven_day",
-                    used_percent=30.0,
+                    used_percent=24.0,
                     resets_at=resets_at,
                     observed_at=now - 4 * 3600.0,
                     contract="max",
@@ -304,7 +304,7 @@ def test_copied_usage_observations_db_drives_recent_pace_in_isolated_storage(
                     engine="claude",
                     account="acct-1",
                     window_id="seven_day",
-                    used_percent=31.0,
+                    used_percent=25.0,
                     resets_at=resets_at,
                     observed_at=now - 60.0,
                     contract="max",

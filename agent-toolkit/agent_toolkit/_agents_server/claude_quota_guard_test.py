@@ -51,13 +51,13 @@ def _record_claude_weekly(
 
 
 def test_claude_weekly_quota_guard_allows_credits_and_safe_or_unobserved_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager_start.check_claude_quota("execute")
+    manager_start.check_claude_quota("execute", new_work=True)
     _record_claude_weekly(monkeypatch, percent=20.0, remaining_seconds=2 * 86400)
-    manager_start.check_claude_quota("execute")
+    manager_start.check_claude_quota("execute", new_work=True)
 
     _record_claude_weekly(monkeypatch, percent=95.0, remaining_seconds=4 * 86400)
     atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=credits-test\n"})
-    manager_start.check_claude_quota("execute")
+    manager_start.check_claude_quota("execute", new_work=True)
 
 
 def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,21 +79,21 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
         first = runtime_environment.CallerContext(os.environ.copy(), tmp_path)
         other = runtime_environment.CallerContext(os.environ.copy(), tmp_path)
         with runtime_environment.bind(first):
-            manager_start.check_claude_quota("execute")
+            manager_start.check_claude_quota("execute", new_work=True)
             source = api_credits.credit_source(credit_reference)
             assert source is not None
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):
             assert not api_credits.shortage_active("claude")
             with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
-                manager_start.check_claude_quota("execute")
+                manager_start.check_claude_quota("execute", new_work=True)
             now += api_credits.CREDIT_SHORTAGE_TTL_SECONDS
-            manager_start.check_claude_quota("execute")
+            manager_start.check_claude_quota("execute", new_work=True)
         atk_config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=updated-credits-test\n"})
         with runtime_environment.bind(first):
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):
-            manager_start.check_claude_quota("execute")
+            manager_start.check_claude_quota("execute", new_work=True)
     finally:
         api_credits.clear()
 
@@ -115,7 +115,7 @@ def test_claude_guard_after_failed_refresh_judges_without_refetching(monkeypatch
     monkeypatch.setattr(manager_start, "_fetch_claude_quota", failing)
     for _ in range(2):
         with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
-            manager_start.check_claude_quota("execute")
+            manager_start.check_claude_quota("execute", new_work=True)
     assert calls == ["delegate"]
 
 
@@ -135,15 +135,15 @@ def test_claude_guard_judges_the_refreshed_observation(
     monkeypatch.setattr(manager_start, "_fetch_claude_quota", fetch)
     if blocked:
         with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
-            manager_start.check_claude_quota("execute")
+            manager_start.check_claude_quota("execute", new_work=True)
     else:
-        manager_start.check_claude_quota("execute")
+        manager_start.check_claude_quota("execute", new_work=True)
     assert calls == ["delegate"]
 
 
 def test_claude_five_hour_forecast_over_limit_does_not_block_with_weekly_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=20, remaining_seconds=2 * 86400, five_hour_percent=95)
-    manager_start.check_claude_quota("execute")
+    manager_start.check_claude_quota("execute", new_work=True)
 
 
 def _exhausted_weekly_for_account(monkeypatch: pytest.MonkeyPatch, account_key: str = "key-a") -> None:
@@ -175,23 +175,21 @@ def test_retired_guard_values_do_not_turn_off_the_initial_reserve(
         for key, value in _RETIRED_GUARD.items():
             monkeypatch.setenv(atk_config_settings.config_env_name(key), value)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
-        manager_start.check_claude_quota("execute")
+        manager_start.check_claude_quota("execute", new_work=True)
 
 
-@pytest.mark.parametrize(("reserve", "blocked"), [(None, False), (10, True)])
-def test_limit_policy_controls_the_guard(monkeypatch: pytest.MonkeyPatch, reserve: int | None, blocked: bool) -> None:
+@pytest.mark.parametrize("reserve", [None, 10])
+def test_limit_policy_reserve_does_not_switch_the_guard(monkeypatch: pytest.MonkeyPatch, reserve: int | None) -> None:
+    """期間配分の判断のClaudeの`reserve_percent`は、保存済みの値を含めて保護を入切しない。  pyfltr: allow-comment"""
     _exhausted_weekly_for_account(monkeypatch)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
-    if blocked:
-        with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
-            manager_start.check_claude_quota("execute")
-    else:
-        manager_start.check_claude_quota("execute")
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
+        manager_start.check_claude_quota("execute", new_work=False)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("row", [True, False])
-async def test_start_follows_the_limit_policy_for_the_guard(tmp_path, monkeypatch, row):
+@pytest.mark.parametrize("reserve", [None, 10])
+async def test_start_stops_at_the_limit_whatever_the_limit_policy_reserves(tmp_path, monkeypatch, reserve):
     from agent_toolkit._agents_server import session_errors
     from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
 
@@ -199,17 +197,12 @@ async def test_start_follows_the_limit_policy_for_the_guard(tmp_path, monkeypatc
         atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
     )
     _exhausted_weekly_for_account(monkeypatch)
-    if row:
-        limit_policies.use(monkeypatch, "claude", reserve_percent=None)
+    limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
 
     async with _manager_with_fake("claude") as (manager, claude_backend):
-        if row:
-            result = await manager.start("execute", "作業", str(tmp_path))
-            assert result["engine"] == "claude"
-        else:
-            with pytest.raises(session_errors.ActionableRuntimeError, match="Claudeの週の利用枠の保護"):
-                await manager.start("execute", "作業", str(tmp_path))
-    assert bool(claude_backend.start_calls) is row
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claudeの週の利用枠の保護"):
+            await manager.start("execute", "作業", str(tmp_path))
+    assert not claude_backend.start_calls
 
 
 @pytest.mark.asyncio
@@ -450,18 +443,15 @@ async def test_claude_limit_uses_allowed_payg_regardless_of_codex(
     assert held and session.claude_connection == "payg"
 
 
-@pytest.mark.parametrize(("reserve", "retired", "stopped"), [(None, False, False), (10, True, True), (10, False, True)])
-def test_process_loop_status_follows_the_limit_policy_for_the_guard(
-    monkeypatch: pytest.MonkeyPatch, reserve: int | None, retired: bool, stopped: bool
+@pytest.mark.parametrize(("reserve", "retired"), [(None, False), (10, True), (10, False)])
+def test_process_loop_status_stops_at_the_limit_whatever_the_limit_policy_reserves(
+    monkeypatch: pytest.MonkeyPatch, reserve: int | None, retired: bool
 ) -> None:
     _exhausted_weekly_for_account(monkeypatch)
     _retired_values(row=retired, saved=retired)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     shown = process_loop_status.claude_guard_state(2_000_000_010)
-    assert (isinstance(shown, str) and "週の利用枠の保護" in shown) is stopped
-    if not stopped:
-        assert shown is False
-    # 保護を外していても、上限へ達した枠は効率の点検を早める。  pyfltr: allow-comment
+    assert isinstance(shown, str) and "週の利用枠の保護（理由 上限到達）" in shown
     assert process_loop_status.claude_quota_pressed(2_000_000_010)
 
 
@@ -488,10 +478,10 @@ def test_early_week_boundary_does_not_block_and_config_usage_is_consistent(
 
     now = 2_000_000_000
     _record_claude_weekly(monkeypatch, percent=14.0, remaining_seconds=round((1 - elapsed) * 7 * 86400), now=now)
-    status = claude_quota_guard.status(enabled=True, now=now)
+    status = claude_quota_guard.status(enabled=True, payg_available=False, now=now)
     assert status["blocked"] is False
     assert "リセットまでもつ見込み" in status["forecast"]
-    manager_start.check_claude_quota("execute")
+    manager_start.check_claude_quota("execute", new_work=True)
 
     assert _main(tmp_path, "config", "usage") == 0
     out = capsys.readouterr().out
@@ -688,9 +678,3 @@ def test_limit_reached_reset_reads_only_reached_windows(
 
 def test_limit_reached_reset_without_an_observation_is_unknown() -> None:
     assert claude_quota_guard.limit_reached_reset(now=2_000_000_000) is None
-
-
-def test_has_five_hour_window_reads_the_observed_contract(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert not claude_quota_guard.has_five_hour_window(now=2_000_000_000)
-    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=3 * 86400)
-    assert claude_quota_guard.has_five_hour_window(now=2_000_000_000)
