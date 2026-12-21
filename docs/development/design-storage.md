@@ -7,6 +7,7 @@
 一時ファイルの配置、個別領域の作成および回収に実行時に適用する規範は、[`agent-toolkit:run-commands/references/managed-temp.md`](../../agent-toolkit/skills/run-commands/references/managed-temp.md)が定める。
 
 エージェントの一時領域は一時rootの直下の実体だけで管理し、所有の検証なしに一時root配下への包含判定だけで回収する。
+包含判定はroot自身、root外、リンクとリンクを経由する経路を拒否する（`managed_temp/paths.py`の`contained_target`）。
 一時rootは`atk`とエージェントだけが作る場所であり、ユーザーのディレクトリを巻き込まないためである（2026年10月2日のユーザーの判断を一時root全体へ適用）。
 領域ごとに登録簿とmarkerで所有を証明していた旧構造では、状態root直下の約2.9万件のうち約2.7万件がcleanupロック、約2千件が登録簿で、作成ごとに状態が増え続けていた。
 公開の`atk managed-temp`は、各セッションとエージェントが独自コマンドの使い方を毎回学び直す費用を除くため削除した（2026年10月25日、ユーザーの発話）。
@@ -115,7 +116,7 @@ private-notesのGit操作と分岐回復に実行時に適用する規範は、[
 MQ層が冗長性を証明した分岐だけを`reset --keep @{u}`で、作業ツリーとindexがcleanな分岐を`rebase @{u}`で回復し、木が一致する分岐は`reset --soft @{u}`で揃える。
 `reset --keep`はstage済みの差分を未stageへ戻すため、木が一致する場合には使わない。
 rebaseはローカルcommitを保持したままpullとpushの回復手順をそろえられ、未コミット変更がない条件ではユーザーの作業を上書きしないため採用する。
-共有設定だけは競合時に載せ直すcommitが変えたキーをupstreamへ適用して続ける。
+共有設定だけは競合時に載せ直すcommitが変えたキーをupstreamへ適用して続け、同じキーを双方が別の値へ変えていた時はupstreamの値を残す（理由は`config_shared_merge.py`のdocstring）。
 同期先へ届かない間に積んだ共有設定のcommitは、JSONの隣り合う行を変えただけでも行単位で競合し、その間はrebaseの途中で止まって共有設定を読めなくなるためである。
 
 WIを変える共有の関数は、ロックの取得後かつ変更の前にrebase中かを確かめる。

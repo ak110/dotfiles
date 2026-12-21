@@ -189,7 +189,7 @@
   重複は、ファイル先頭の`atk-auto`要素の`path`属性と同じ値の`atk-auto`要素をCodexの全体指示ファイル（`$CODEX_HOME/AGENTS.md`、未設定なら`~/.codex/AGENTS.md`）が持つものを除いて防ぐ。
   ファイル名を列挙しないのでホストごとのファイルが増えても追随を要さない。
   委譲元が委譲プロンプトで規範の所在を渡す案は事前に列挙できる場合にしか成り立たず観測でも追送まで欠落に気付けず、パスだけを列挙して読ませる案は取得と読了の確認を各委譲先へ委ねるため採らない。
-  Codexのメインとネイティブのサブエージェントへは`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」で同じ集合を届ける。
+  Codexのメインとネイティブのサブエージェントへ届ける規範は別に決めており、`design-hosts.md`「ルールの配置と配送」の対応表に従う（`myprojects.md`は届けず、`*.local.md`は`agent-toolkit:host-codex`の読み込み指示で届ける）。
   Antigravityは読込元（`~/.gemini/GEMINI.md`）へこの規則が当てはまらないため起動・再開の指示で届ける（`design-hosts.md`「ルールの配置と配送」）。
 - 知識境界: 委譲先として従う規範は`agent-toolkit:delegate/references/subagent.md`と役割文書が持ち、本節は委譲先がそれらを適用できる状態を起動時に作る手段だけを扱う。
   必須の契約が欠けたままの起動を成功として扱わず、重複配送と記録先の二重付与は別の欠陥として扱う。
@@ -198,8 +198,7 @@
 
 ### ツールの数と`start`への統合
 
-- 公開ツール: `start`・`send_message`・`kill`・`list`・`show`・`stop`の6つとし、終了の観測と結果本文の配送は`atk agents wait`が担う。
-  公開MCPツールの`wait`は2026-09-14の`7a17eaaf5`で登録から外し、結果の待機をCLIへ一本化した。
+- 結果の待機: 終了の観測と結果本文の配送はMCPの公開ツールに置かず、`atk agents wait`へ一本化した（2026-09-14の`7a17eaaf5`で公開MCPツールの`wait`を外し、自動再開をmanagerへ集めた）。
 - `start`への統合: 統合前の`start`・`start_custom`・`start_explore`・`start_write`・`start_shell`は同じ非同期の開始で、違いは入力・起動区分・モデル・labelだけだった。
   このため`mode`で選ぶ1つの`start`へまとめた（2026-10-01のユーザーの指示）。
   継続・中断・破棄・一覧・詳細は開始と異なる操作なので統合しない。

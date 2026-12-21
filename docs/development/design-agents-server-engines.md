@@ -67,7 +67,8 @@
 ### 温存
 
 権利を使うと期間がその時点から始め直しになり、直後に全体リセットが来ても使った権利は戻らない（OpenAIヘルプ「How resets work in Codex」）。
-このため期間配分の見直し担当が使うか温存するかをその場で判断し、前提は`agent-toolkit/skills/delegate/roles/allocation-review.subagent.md`の手順4に置いて、式や閾値は置かない。
+このため期間配分の見直し担当が使うか温存するかをその場で判断し、式や閾値は置かない。
+判断の前提は`agent-toolkit/skills/delegate/roles/allocation-review.subagent.md`「手順」のうち、Codexリセット権の上限行使か温存（`reset_hold`）を選ぶ段に置く。
 状況ごとの判断を式で固定すると、前提を1つ落としただけで判断を誤るためである。
 
 - 温存は、判断全体の有効性（観測の版の一致と次回見直し時刻）と切り離し、最後に保存した判断から読む。

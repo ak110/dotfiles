@@ -103,7 +103,7 @@ atk serve
 起動方法の指定がなければ`uvx --from pyfltr2 pyfltr`を使う。
 
 警告や遮断が表示された場合は、本文が示す次の操作に従う。
-ホストごとのフックの対応範囲は[フックの設計資料](https://github.com/ak110/dotfiles/blob/master/docs/development/design.md)を参照。
+ホストごとのフックの対応範囲は[フックのホスト対応](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md#フックのホスト対応)の対応表を参照。
 
 Claude Codeで応答が終わって入力待ちになったときは、すべてのOSで端末ベルを鳴らす（設定はない）。
 

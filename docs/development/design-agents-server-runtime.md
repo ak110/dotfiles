@@ -530,7 +530,7 @@ Codexがthreadの購読者を判別する公開手段か、MCPプロセスへ起
 このため`start()`と終了済みsessionの再開の直前に`uv --version`と`uvx --version`を実行し、失敗したら子を起動しない。
 MCP設定の`command`を絶対パスにする案は、`uv`の配置がホストとOSで異なり全エンドユーザーに共通の設定にできないため採らない。
 PATHからshimを外す案は作業ディレクトリのツール解決を失わせ、agents_serverが`cwd`を自動でtrustする案は任意の`cwd`のtrustの判断を担うことになるため採らない。
-trustはworktreeの環境を準備する担当が起動前に済ませる（`agent-toolkit/skills/implement/SKILL.md`の手順3と対象リポジトリの開発スキル）。
+trustはworktreeの環境を準備する担当が起動前に済ませる（dotfilesでは`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」、他のリポジトリではそのリポジトリの開発スキルの準備手順）。
 
 ### 無人セッションの権限設定
 

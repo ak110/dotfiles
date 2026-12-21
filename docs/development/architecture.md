@@ -17,7 +17,7 @@
 ### Gitの対応バージョンの下限
 
 agent-toolkitのGit呼び出しはGit 2.34.1以上に対応し、Git 2.34.1が受理しない引数（`git worktree list -z`など）を使わない。
-CIでの確認の方針は[必須checkとCIの実処理所有権](design-release.md#必須checkとciの実処理所有権)、ローカルでの確認手順は[開発コマンド](development.md#開発コマンド)にある。
+最低対応バージョンのGitでCIがテストする方針と、ローカルで同じテストを実行する手順は[開発コマンド](development.md#開発コマンド)にある。
 
 ### `bin/`を変えるときの確認
 

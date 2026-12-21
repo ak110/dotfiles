@@ -146,7 +146,8 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 - Claudeの委譲先が実際に動いた根拠は、診断ログの`engine`で確かめる。
   工程別のモデル設定でCodexが選ばれることがあるため、`start`時の`explore`の成功ログは別のbackendの動作を含みうる。
 - プロセス起動が「委譲先の作業ディレクトリでプラグインの起動コマンドが失敗した」で拒否されたら、主な原因は委譲先の作業ディレクトリで`uv`や`uvx`を実行できないことである。
-  例外情報の`cwd`と標準エラーを確かめ、miseの設定が未信頼なら隔離worktreeの準備手順（`agent-toolkit/skills/implement/SKILL.md`の手順3と対象リポジトリの開発スキル）に従って`mise trust`などを行う。
+  例外情報の`cwd`と標準エラーを確かめ、miseの設定が未信頼なら隔離worktreeの準備手順に従って`mise trust`などを行う。
+  準備手順は、dotfilesでは`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」、他のリポジトリではそのリポジトリの開発スキルにある。
   それより前に起動した委譲先の接続エラーは、`mcp-needs-auth-cache.json`と接続ログから該当を探す。
 - 起動直後の利用上限で次の候補へ切り替えた起動は、`excluded_candidates`に元の候補と`usageLimitExceeded`（Claudeは`429:<利用枠の種類>`）が載る。
   作業を始めたセッションは切り替えずに引き継ぎの失敗で返る。

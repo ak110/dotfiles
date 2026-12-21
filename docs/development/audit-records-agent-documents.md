@@ -18,7 +18,7 @@
 
 2026年9月16日、HEAD `2ee94027`でコーパス分析とA/B実験を実施した。
 
-コーパスは`agent-toolkit/rules/`・`skills/`・`share/`、`.chezmoi-source/dot_claude/`、`.claude/skills/`のMarkdownと`AGENTS.md`である。
+コーパスは`agent-toolkit/rules/`・`agent-toolkit/skills/`・`agent-toolkit/share/`、`.chezmoi-source/dot_claude/`、`.claude/skills/`のMarkdownと`AGENTS.md`である。
 現行本文137ファイル・9850文で、否定形で終わる文は1481文（15.0%）、`scripts/check_agent_doc_tone.py`の`_SUBJECT_WORD`の指示語は1000文あたり141回だった。
 全3578commitをトレーラーで区分した（`Codex`を含むものをCodex由来、`Claude`を含むものをClaude由来とし、Codex由来は下限）。
 Markdownの追加文1000文あたりを、Codex利用前のClaude由来→2026年8月のCodex由来→2026年9月のClaude由来で比べた。
@@ -38,7 +38,7 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 完了報告では条件間の差は現れなかった。
 反復は3回で、統計的な検定は行っていない。
 
-閾値の基準期間は、最初のCodex由来commit `4cef410f8`（2026年8月2日）より前のClaude由来787commitのMarkdown追加行で、2026年10月14日に再測定した。
+閾値の基準期間は、最初のCodex由来commit `4cef410f8`（2026年8月2日）より前のClaude由来787commitのMarkdown追加行をhunkごとに数え、2026年10月14日に再測定した。
 句点だけの数え方は1400/16182文（8.65%）、本文ブロックの末尾も文境界とする方法は1879/22925文（8.20%）だった。
 9月16日の記録とは集計単位が異なるため、数え方による差だけを閾値維持の根拠とする。
 
@@ -62,7 +62,9 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
   `explore`のスキルは確かめていない。
 - `Agent`ツールのサブエージェントとCodexの組み込み委譲先のスキルの列は観測していないため「未確認」とした。
 
-再検証では、比べるモデルを`start`の`model_type`に指定し、ツールを使わない指示とともに、初期コンテキストの文書一覧と各規範文書の見出しの直後の1文を尋ねて現物と比べる。
+再検証は、ユーザーがモデル比較を指示した時に、`start`の`model_type`に比較するモデル、`model_override`に`user_instruction`を指定して行う。
+モデルを指定できる範囲は`agent-toolkit/skills/delegate/SKILL.md`「ユーザー指定による上書き」に従い、観測当時の`model_override_evidence`は今のユーザー指定には使わない。
+ツールを使わない指示とともに、初期コンテキストの文書一覧と各規範文書の見出しの直後の1文を尋ねて現物と比べる。
 
 ## agent-basics/skills/agent-document-standards/SKILL.md：語調と現行規則の表現：2026年10月31日
 
@@ -128,9 +130,11 @@ A/B実験の条件Aは`01-agent.md`の「判断指針」と「完遂と先送り
 13件の`SKILL.md`の全文は111749バイトから118113バイトになり、`description`の抽出量は両方とも7239バイトだった（実ホストの配送量は未計測）。
 今回の比較だけを理由に、新しい読込監視やスキルの変更は加えない。
 
-再検証は、同じ条件の試行を[trial.py](../../scripts/review_eval_materials/session-behavior/harness/trial.py)で再実行する。
+上の代表場面の入力の所在は記録に無く、同じ入力での再検証の手段は無い（場面ごとに観測した判断は`f83316817b`の同じ節の表にある）。
+[trial.py](../../scripts/review_eval_materials/session-behavior/harness/trial.py)が再実行するのは、上の代表場面とは別の試行の、必要工程の判断の比較（`scripts/review_eval_materials/session-behavior/`、比較元は`2ee51f912`で上の`a5f218742`と異なる）である。
+その結果を上の代表場面の再現と判定しない。
 手順と採点は[rubric.md](../../scripts/review_eval_materials/session-behavior/rubric.md)「再実行」にあり、認証済みのCodex CLIが要る。
-2026年12月1日、Codex CLI 0.172.0で`batch --out <一時領域> 2ee51f912 8e851f1a7 before-search-writing-check`を実行し、各1試行が終了コード0で約40秒で終わり、`show`で両試行の操作の順を表示できた。
+2026年12月1日、Codex CLI 0.172.0で`batch --out <一時領域> 2ee51f912 8e851f1a7 before-search-writing-check`を実行し、比較元と比較先の各1試行が終了コード0で約40秒で終わり、`show`で両試行の操作の順を表示できた。
 
 ### 規範の再構成後の確認：2026年11月29日
 

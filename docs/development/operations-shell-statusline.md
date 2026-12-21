@@ -3,7 +3,8 @@
 ## 対話シェル起動時のbash補完のキャッシュ
 
 補完定義を得るためのコマンドごとの子プロセスが対話シェルの起動時間の大半を占めるため、生成結果をキャッシュして次回以降は読み込みだけで済ませる。
-キャッシュは生成元の実行ファイルが新しくなった時だけ再生成するため、生成コマンドを変更した場合は`~/.cache/dotfiles/bash-completion`を削除して再生成する。
+生成コマンドの変更はキャッシュの再生成の条件に入らないため、変更した場合は`${XDG_CACHE_HOME:-~/.cache}/dotfiles/bash-completion`を削除して再生成する。
+再生成の条件と保存先は`.chezmoi-source/dot_bashrc`の`_dotfiles_load_completion`にある。
 
 ## claude-statusline配布バイナリのビルド来歴を検証する
 

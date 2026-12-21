@@ -80,7 +80,7 @@ WI `20261207-162015-001.md`で、`orchestrate`・`execute`を使う役割と起�
 費用は`atk run-script wi-stage-costs`の総トークンとcacheを除くトークンで比べた。
 
 - `copilot-review-audit`（`execute`のまま）: 判定済みのPR 76〜80のCopilot指摘8件とDependabotアラート5件を、返信と判定の記録を除き分類だけの依頼で3候補に渡した。
-  `execute`（`claude:opus[1m]/medium`）、`review`（`claude:sonnet[1m]/medium`）、`chores`（`claude:sonnet[1m]/low`）の判定は13件すべてで一致した。
+  `execute`（`claude:opus[1m]/medium`）、`review`（`claude:sonnet[1m]/medium`）、`chores`（`claude:sonnet[1m]/low`）の判定は13件すべてで一致した（PR77・78の本文の指摘はインラインと同じ指摘として数えた）。
   総トークン（cacheを除く分）は669,002（66,375）、528,434（65,079）、477,864（53,570）、所要は104秒、87秒、82秒だった。
   Codexの候補は週の利用枠の保護（使用率95%）で起動できなかった。
   未判定の指摘とアラートが0件で、変更後の役割文書での実監査を確かめられないため維持した。

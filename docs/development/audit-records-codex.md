@@ -14,7 +14,7 @@
 
 WI原本の2026年10月22日の観測（Codex CLI 0.163.0）では、起動直後の`ALL_TOOLS`へstdio MCPがまだ登録されず、20秒後の別の`exec`ではagents_serverの6ツールとpyfltrが現れた。
 2026年10月20日の比較記録では`tools.mcp__agents_server__start`の呼び出しが成功している。
-同日の`functions.exec`でも`ALL_TOOLS`から同じ6ツールの名前と公開説明を取得した。
+2026年10月22日の`functions.exec`でも`ALL_TOOLS`から同じ6ツールの名前と公開説明を取得した。
 
 再検証は同じ設定のCodex CLIで、起動直後と20秒後の別の`exec`から`text(ALL_TOOLS.map(x => x.name).filter(n => n.startsWith("mcp__")))`を実行する。
 引数は該当要素の`description`のexec tool declarationから読み、同じ`exec`から`tools.mcp__agents_server__list({})`を呼ぶ。
