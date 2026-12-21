@@ -115,6 +115,21 @@ def test_delete_keeps_cli_while_a_delegate_may_continue(
     assert _alive(service_child)
 
 
+def test_delete_keeps_the_service_cli_of_a_running_delegate_registered_elsewhere(
+    tmp_path: pathlib.Path, worktree: pathlib.Path, service_child: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    identity, owner = ProcessIdentity.of(service_child), session_registry.owner_process()
+    assert identity is not None and owner is not None
+    _publish("ended-session", session_registry.PublicationState.RESULT_COMPLETED, worktree, _exited())
+    _publish("elsewhere-session", session_registry.PublicationState.PENDING_RUNNING, tmp_path, owner, identity)
+
+    code, result, _stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    reason = result["retained"][0]["reason"]
+    assert code == 1 and "elsewhere-session" in reason, reason
+    assert worktree.is_dir() and _alive(service_child)
+
+
 def test_delete_stops_cli_whose_service_is_gone(
     worktree: pathlib.Path, executor: subprocess.Popen[bytes], capsys: pytest.CaptureFixture[str]
 ) -> None:

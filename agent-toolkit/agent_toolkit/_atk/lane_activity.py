@@ -248,6 +248,7 @@ def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate
 
     作業ツリーを指す登録が、解放済み（`released_reason`あり）か完了・失敗（`status`が`completed`か`failed`）だけのときに限る。
     実行中・保留・再開予約の登録や、自動で再開しうる中断の登録があれば何も返さず、実行中のturnを持つ委譲先を止めない。
+    別の場所を登録した担当でも、終了を確かめられない担当の実行プロセスを含むCLIは返さない。
     解放済みの登録は索引に作業ツリーを持たず、残るCLIも登録の`processes`に載らない場合がある
     （取り込みに失敗した旧CLIを新しいCLIが置き換えた場合）ため、プロセスの親と作業ディレクトリで照合する。
     """
@@ -288,7 +289,29 @@ def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate
         except psutil.Error:
             continue
         leftovers.append(LeftoverDelegate(process, parent.pid, tuple(ended), members))
-    return leftovers
+    if not leftovers:
+        return []
+    active = _active_executor_pids(state_root)
+    return [item for item in leftovers if not item.members & active]
+
+
+def _active_executor_pids(state_root: pathlib.Path) -> set[int]:
+    """完了・失敗と確かめられない、解放していない担当の実行プロセスを返す。  pyfltr: allow-comment"""
+    pids: set[int] = set()
+    for name, entry in registry_index.entries(state_root).items():
+        if entry.released:
+            continue
+        resolution = session_registry.resolve(name, state_root=state_root)
+        info = resolution.resume_info
+        if (
+            resolution.state is session_registry.Resolution.TERMINAL
+            and not resolution.resume_pending
+            and info is not None
+            and info.status in _ENDED
+        ):
+            continue
+        pids.update(process.pid for process in resolution.executor_processes if process.exists())
+    return pids
 
 
 def _holder_pid(reason: str) -> int | None:

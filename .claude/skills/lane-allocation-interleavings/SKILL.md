@@ -1,5 +1,5 @@
 ---
-verified-digest: 2f637fc3adb408664360500e589e3175850e16b997cde3b40a4e0c894f41d7ae
+verified-digest: a8c3b41046436ac2ebb230d04435a106b888dd9c1c6dc3ce20c325416fd15d04
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -238,6 +238,8 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 同日、終了済みの担当だけが使った作業ツリーに残るCLIを、`--discard`を付けない回収でも止める変更をした（WI 20261219-091739-001）。
 Linuxで全16シナリオを再実行し、違反はなかった。
 残ったCLIを持つ構成はシナリオになく、`lane_leftover_test.py`で確かめる。
+同日、別の場所を登録した実行中の担当の実行プロセスを、止める対象から外した（同じWIの実行レビューの指摘）。
+Linuxで全16シナリオを再実行し、違反はなかった。
 
 ## 検査が働く証拠
 
