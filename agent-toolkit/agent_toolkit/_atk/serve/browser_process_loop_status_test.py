@@ -57,7 +57,13 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await refresh_boundary()
         await page.clock.fast_forward(11_000)
         await expect(orchestrator).to_have_text("停止")
-        for updated, expected in (("待機中", "待機中"), (None, "待機中"), ("起動待ち 12:30", "起動待ち 12:30")):
+        for updated, expected in (
+            ("待機中", "待機中"),
+            (None, "待機中"),
+            ("起動待ち 12:30", "起動待ち 12:30"),
+            ("解除待ち 2026-12-21 21:00", "解除待ち 2026-12-21 21:00"),
+            ("解除待ち", "解除待ち"),
+        ):
             display = updated
             now += 1800
             await refresh_boundary()
