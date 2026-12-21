@@ -1,5 +1,5 @@
 ---
-verified-digest: 96110d681b7965da46d5f2619305c405f15390ff89870537e9c13d9f51c9afd9
+verified-digest: 0222ec942e879e4ac5253ba5c362a0a89e66993c0e4b4b2c3020af0f2162f515
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -229,6 +229,9 @@ Linuxで11シナリオ（52秒）が通った。
 2026年12月20日、計画の最終化から廃止済みの検査の作業場所を選ぶ処理を除いた。
 共有状態の操作順に変更はなく、Linuxで割当など13件と公開担当など3件が通り、7変異を検出した。
 計画の最終化をレーンで実行することは`lane_integration_plan_test.py`で確かめる。
+2026年12月21日、統合の事前確認（`--check-only`）が、必須検査の名前を候補の作業ツリーで取得して示す変更をした（WI 20261221-110607-001）。
+事前確認は所有登録・統合先・branchを変えず、共有状態の操作順に変更はない。
+Linuxで全16シナリオを再実行し、違反はなかった。
 
 ## 検査が働く証拠
 
