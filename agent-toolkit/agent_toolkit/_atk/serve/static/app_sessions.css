@@ -340,20 +340,8 @@
   color: var(--color-primary);
   border-block-end-color: currentColor;
 }
-.process-loop-status-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-}
 /* pyfltr: allow-comment 場所の切り替えを待つ間は、前の場所の内容を隠して読む位置を保つ。文は高さを取らず、読む位置によらず先頭に見せる。 */
 #process-loop-app[aria-busy="true"] > [role="tabpanel"] { visibility: hidden; }
-#process-loop-switching {
-  position: sticky;
-  inset-block-start: var(--space-3);
-  block-size: 0;
-  margin-block: 0;
-}
 #process-loop-status dl { margin-block: 0; }
 #process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
 #process-loop-status-summary {
