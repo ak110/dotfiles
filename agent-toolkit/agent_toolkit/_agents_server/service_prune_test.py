@@ -303,15 +303,35 @@ def test_old_generation_in_use_is_kept(
         process.wait()
 
 
+def _change_result(result: pathlib.Path, change: str) -> None:
+    """`publish_result`で公開した結果（turn 1）の原本を、印を残したまま変える。  pyfltr: allow-comment"""
+    (marker,) = session_layout.published_markers_directory(result.parent, result.stem).glob("1-*")
+    dedicated = result.with_suffix(f".{marker.name}.json")
+    contents = {
+        "collected": None,
+        "other-turn-plain": {"status": "completed", "turn_seq": 2, "finalized_at": "v", "agent_message": "次"},
+        "broken-plain": "{",
+        "plain-missing-end": {"status": "completed", "turn_seq": 1},
+        "dedicated-missing-end": {"status": "completed", "turn_seq": 1},
+        "dedicated-mismatch": {"status": "completed", "turn_seq": 1, "finalized_at": "u", "agent_message": "別"},
+    }
+    content = contents[change]
+    target = dedicated if change.startswith("dedicated-") else result
+    if target is dedicated or content is None:
+        result.unlink()
+    if content is not None:
+        target.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+
+
 @pytest.mark.timeout(60)
 @pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルをLinuxで確かめる")
-@pytest.mark.parametrize("collected", [False, True], ids=["readable", "collected"])
+@pytest.mark.parametrize("change", ["readable", "collected", "other-turn-plain"])
 def test_published_result_stays_readable_after_stop(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, collected: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
     """ファイルへ公開した結果だけを持つ旧世代は止め、未取り出しの結果は停止後もファイルから読める。  pyfltr: allow-comment
 
-    公開の印があり原本を回収済みの結果も、残す理由にしない。
+    公開の印があり原本を回収済みの結果と、通常名の原本が終了識別の揃った別のturnの結果も、残す理由にしない。
     """
     directory = _area(tmp_path)
     process = _spawn(_IGNORE_TERM)
@@ -323,14 +343,14 @@ def test_published_result_stays_readable_after_stop(
         retained_results.publish_result(
             result, {"status": "completed", "turn_seq": 1, "finalized_at": "t", "agent_message": "済"}
         )
-        if collected:
-            result.unlink()
+        if change != "readable":
+            _change_result(result, change)
 
         report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
 
         assert process.wait() == -9
         assert report.forced == [f"1.0.0（pid {process.pid}）"]
-        assert collected or json.loads(result.read_text(encoding="utf-8"))["agent_message"] == "済"
+        assert change != "readable" or json.loads(result.read_text(encoding="utf-8"))["agent_message"] == "済"
     finally:
         process.kill()
         process.wait()
@@ -434,13 +454,16 @@ def _registry_file(state_root: pathlib.Path, name: str) -> pathlib.Path:
 
 @pytest.mark.timeout(60)
 @pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルと読取拒否のアクセス権をLinuxで確かめる")
-@pytest.mark.parametrize("damage", ["broken", "denied", "broken-result"])
+@pytest.mark.parametrize(
+    "damage", ["broken", "denied", "broken-plain", "plain-missing-end", "dedicated-missing-end", "dedicated-mismatch"]
+)
 def test_unverifiable_registry_or_result_keeps_old_generation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, damage: str
 ) -> None:
     """登録簿の記録が壊れているか読めない時と、公開後に結果の原本だけが壊れた時は、旧世代を止めない。  pyfltr: allow-comment
 
     どちらも未使用を確かめられない。
+    原本の破損には、通常名と終了別の原本の終了識別の欠落と、終了別の原本の識別が印と違う場合を含む。
     登録簿の索引は読めない記録を所有の起動単位なしとし、どの世代の担当か分からないため、残す理由にする。
     """
     if damage == "denied" and os.geteuid() == 0:
@@ -463,7 +486,7 @@ def test_unverifiable_registry_or_result_keeps_old_generation(
             retained_results.publish_result(
                 result, {"status": "completed", "turn_seq": 1, "finalized_at": "t", "agent_message": "済"}
             )
-            result.write_text("{", encoding="utf-8")
+            _change_result(result, damage)
             expected = f"ファイルの結果を読めない（{session_id}）"
 
         report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])

@@ -261,6 +261,7 @@ class _NamespaceRemoved(Exception):
 
 
 _NAMESPACE_RETRIES = 3
+"""起動の試行の回数の上限。初回を含む。  pyfltr: allow-comment"""
 
 
 def ensure_service(
