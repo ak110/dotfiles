@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import json
 import os
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -17,6 +19,7 @@ from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._atk import config
+from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import runtime_environment, session_activity, state_paths
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
@@ -333,3 +336,121 @@ async def test_physical_conversation_reads_handoff_start_status(service: _Servic
     denied = await stranger("start_status", request_id=request_id)
     assert not denied.is_error
     assert denied.structured_content == {"request_id": request_id, "request_status": "not_found"}
+
+
+_SUPERVISOR = "supervisor"
+
+
+def _delegate_caller(service: _Service, conversation: str) -> runtime_environment.CallerContext:
+    """スーパーバイザーが起動した委譲先（オーケストレーターやレーン担当）のMCP接続の環境。  pyfltr: allow-comment"""
+    caller = _cli_caller(service, conversation, _SUPERVISOR)
+    environment = dict(caller.environment)
+    del environment["AGENT_TOOLKIT_STATUS_HOST_SESSION"]
+    return dataclasses.replace(caller, environment={**environment, "AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
+
+
+def _supervisor_caller(service: _Service) -> runtime_environment.CallerContext:
+    """atkの入口がスーパーバイザーの会話IDで実行し直した後の環境。  pyfltr: allow-comment"""
+    environment = {
+        "CLAUDE_CODE_SESSION_ID": _SUPERVISOR,
+        "HOME": str(service.tmp_path),
+        "USERPROFILE": str(service.tmp_path),
+    }
+    return runtime_environment.CallerContext(environment, service.tmp_path)
+
+
+def _record_orchestrators(service: _Service, *identifiers: str) -> None:
+    directory = orchestrator_identity.supervisor_directory(service.directory.parent.parent)
+    directory.mkdir(parents=True, exist_ok=True)
+    state_value = {
+        "supervisor_id": _SUPERVISOR,
+        "orchestrator": identifiers[-1],
+        "orchestrators": [{"session_id": identifier} for identifier in identifiers],
+    }
+    (directory / "state.json").write_text(json.dumps(state_value), encoding="utf-8")
+
+
+async def _settle(service: _Service, session_id: str) -> None:
+    for conversation in service.service.managers.conversations.values():
+        if (session := conversation.manager.sessions.get(session_id)) is not None:
+            with runtime_environment.bind(conversation.caller):
+                _complete(session)
+                await session.drain_registration()
+
+
+async def _start_settled(call: Call, service: _Service, name: str, **arguments: Any) -> str:
+    record = service.tmp_path / f"handoff-{name}.md"
+    record.write_text("検証済みの成果と残る作業", encoding="utf-8")
+    fresh = {"mode": "explore", "prompt": f"{name}\n引き継ぎ記録先: {record}", "cwd": str(service.tmp_path)}
+    started = await call("start", **(arguments or fresh))
+    assert not started.is_error, started.content
+    assert started.structured_content is not None
+    session_id = started.structured_content["session_id"]
+    await _settle(service, session_id)
+    return session_id
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restarted", [False, True], ids=["same-service", "restarted"])
+@pytest.mark.parametrize("sender", ["mcp", "cli"])
+@pytest.mark.parametrize("launcher", ["mcp", "cli"])
+@pytest.mark.parametrize("origin", ["mcp", "cli"])
+async def test_orchestrator_owns_handoff_from_mcp_and_cli(
+    service: _Service, origin: str, launcher: str, sender: str, restarted: bool
+) -> None:
+    """前任の起動・引き継ぎの起動・追送の経路の全ての組で、同じ所有者として扱う。  pyfltr: allow-comment"""
+    _record_orchestrators(service, "orchestrator")
+    routes = {
+        "mcp": _join_cli(service, _delegate_caller(service, "orchestrator")),
+        "cli": _join_cli(service, _supervisor_caller(service)),
+    }
+    lane, lane_backend = _join_cli(service, _delegate_caller(service, "lane"))
+    predecessor = await _start_settled(routes[origin][0], service, "前任")
+    if restarted:
+        service.restart()
+    handoff = {"handoff_from": predecessor, "handoff_record_only": True}
+    refused = await lane("start", **handoff)
+    assert refused.is_error and _REJECTED in str(refused.content)
+    successor = await _start_settled(routes[launcher][0], service, "後任", **handoff)
+
+    call = routes[sender][0]
+    request = {"request_id": f"handoff-{predecessor}"}
+    status = (await call("start_status", **request)).structured_content
+    assert status is not None and (status["request_status"], status["session_id"]) == ("started", successor)
+    assert (await lane("start_status", **request)).structured_content == {**request, "request_status": "not_found"}
+
+    denied = await call("send_message", session_id=predecessor, prompt="前任への指示")
+    assert denied.is_error and f"前任 {predecessor} への追送は未配送です" in str(denied.content)
+    denied = await lane("send_message", session_id=successor, prompt="所有者でない会話の指示")
+    assert denied.is_error and "引き継ぎ起動が確定していないため、追送は未配送です" in str(denied.content)
+    backends = [routes["mcp"][1], routes["cli"][1], lane_backend]
+    assert not any(backend.resume_calls or backend.send_calls for backend in backends)
+
+    sent = await call("send_message", session_id=successor, prompt="新しい指示")
+    assert not sent.is_error, sent.content
+    assert sum(len(backend.resume_calls) + backend.send_calls for backend in backends) == 1
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_next_orchestrator_inherits_previous_launches(service: _Service) -> None:
+    _record_orchestrators(service, "previous")
+    previous, _ = _join_cli(service, _delegate_caller(service, "previous"))
+    supervisor, _ = _join_cli(service, _supervisor_caller(service))
+    handed_off = await _start_settled(previous, service, "引き継ぎ済み")
+    successor = await _start_settled(previous, service, "後任", handoff_from=handed_off, handoff_record_only=True)
+    waiting = await _start_settled(previous, service, "未引き継ぎ")
+    supervised = await _start_settled(supervisor, service, "CLIで起動")
+
+    _record_orchestrators(service, "previous", "current")
+    current, delivered = _join_cli(service, _delegate_caller(service, "current"))
+    sent = await current("send_message", session_id=successor, prompt="新しい指示")
+    assert not sent.is_error, sent.content
+    assert delivered.resume_calls == [successor]
+    denied = await current("send_message", session_id=handed_off, prompt="前任への指示")
+    assert denied.is_error and f"前任 {handed_off} への追送は未配送です" in str(denied.content)
+    await _start_settled(current, service, "交代後の後任", handoff_from=waiting, handoff_record_only=True)
+
+    retired = await previous("start", handoff_from=supervised, handoff_record_only=True)
+    assert retired.is_error and _REJECTED in str(retired.content)

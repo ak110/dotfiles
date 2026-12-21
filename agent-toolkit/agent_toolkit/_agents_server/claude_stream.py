@@ -192,6 +192,7 @@ class ClaudeStream(ClaudeTurns):
         result_contract_recovery_consumed: bool = False,
         existing_session: SessionState | None = None,
         adopted_client: SdkResource | None = None,
+        confirmed_connection: str | None = None,
         credit_source: api_credits.CreditSource | None = None,
         payg: PaygBinding | None = None,
         prepared_reloader: ClaudePluginReloader | None = None,
@@ -254,6 +255,8 @@ class ClaudeStream(ClaudeTurns):
                 context_deliveries=deliveries,
             )
             session.claude_connection = connection_kind
+            if adopted_client is None:
+                session.confirmed_connection = confirmed_connection
             session.claude_api_env_file = api_env_file
             session.claude_credit_source = credit_source
             # 新しい会話のsessionは最初の問い合わせの後のinitで作られ、結果はその後に届く。  pyfltr: allow-comment

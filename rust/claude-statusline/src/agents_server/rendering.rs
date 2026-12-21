@@ -215,12 +215,21 @@ pub(super) fn display_name(session: &Session, depth: usize) -> String {
     } else {
         ""
     };
+    let connection = match session.connection.as_deref() {
+        Some("subscription") => "",
+        Some("credits") => ":credits",
+        Some("payg") => ":payg",
+        _ => ":unknown",
+    };
     let base = match session.model.as_deref().filter(|value| !value.is_empty()) {
         Some(model) => match session.effort.as_deref().filter(|value| !value.is_empty()) {
-            Some(effort) => format!("{name} ({}:{model}/{effort}{speed})", session.engine),
-            None => format!("{name} ({}:{model}{speed})", session.engine),
+            Some(effort) => format!(
+                "{name} ({}:{model}/{effort}{speed}{connection})",
+                session.engine
+            ),
+            None => format!("{name} ({}:{model}{speed}{connection})", session.engine),
         },
-        None => format!("{name} ({}{speed})", session.engine),
+        None => format!("{name} ({}{speed}{connection})", session.engine),
     };
     if depth == 0 {
         base

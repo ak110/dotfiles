@@ -19,7 +19,7 @@ from agent_toolkit._agents_server import (
     result_projection,
     retained_results,
     shared_layout,
-    status_file,
+    status_descendants,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import EXPIRED_KILL_NEXT_ACTION, EXPIRED_SESSION_NEXT_ACTION, SESSION_ID_NEXT_ACTION
@@ -235,7 +235,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         if info is None or not (resolution.state is session_registry.Resolution.RUNNING or resolution.inferred_terminal):
             return
         writer_alive = await run_file_operation(
-            status_file.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
+            status_descendants.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
         )
         if writer_alive:
             return
@@ -281,13 +281,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             state=session_registry.PublicationState.from_status(status, result_available=True),
             engine=info.engine,
             fast_mode=info.fast_mode,
-            codex_model_provider=info.codex_model_provider,
-            codex_subscription_provider=info.codex_subscription_provider,
-            codex_state_provider=info.codex_state_provider,
-            claude_api_env_file=info.claude_api_env_file,
-            gemini_connection=info.gemini_connection,
-            claude_connection=info.claude_connection,
-            claude_role=info.claude_role,
+            **info.connection_fields(),
             cwd=info.cwd,
             model=info.model,
             effort=info.effort,
@@ -515,13 +509,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             effort=info.effort,
             engine=info.engine,
             fast_mode=info.fast_mode,
-            codex_model_provider=info.codex_model_provider,
-            codex_subscription_provider=info.codex_subscription_provider,
-            codex_state_provider=info.codex_state_provider,
-            claude_api_env_file=info.claude_api_env_file,
-            gemini_connection=info.gemini_connection,
-            claude_connection=info.claude_connection,
-            claude_role=info.claude_role,
+            **info.connection_fields(),
             model_type=info.model_type,
             model_override_record=info.model_override_record,
             launch_kind=info.launch_kind,

@@ -12,7 +12,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_toolkit._agents_server import retained_results, session_listing, shared_layout, shared_roots, state
+from agent_toolkit._agents_server import (
+    retained_results,
+    session_listing,
+    shared_layout,
+    shared_roots,
+    state,
+    status_descendants,
+)
 from agent_toolkit._agents_server import status_file as subject
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
@@ -305,8 +312,8 @@ def test_live_writer_at_recorded_root_avoids_listing_other_roots(
     def unexpected_listing(*_args: object) -> list[str]:
         pytest.fail("有効な書込主体を確認した後に全rootを列挙した")
 
-    monkeypatch.setattr(subject, "list_root_session_ids", unexpected_listing)
-    assert subject.live_writer_holds_session("recovery-target", tmp_path, recorded_root="z-recorded")
+    monkeypatch.setattr(status_descendants, "list_root_session_ids", unexpected_listing)
+    assert status_descendants.live_writer_holds_session("recovery-target", tmp_path, recorded_root="z-recorded")
 
 
 @pytest.mark.parametrize("recorded_root", [None, "missing", "stale", "../other", "sessions"])
@@ -314,7 +321,7 @@ def test_missed_recorded_root_still_finds_a_different_live_writer(tmp_path: path
     now = datetime.datetime.now(datetime.UTC)
     _write_status_owner(tmp_path, "stale", heartbeat=now - datetime.timedelta(days=1))
     _write_status_owner(tmp_path, "transferred", heartbeat=now)
-    assert subject.live_writer_holds_session("recovery-target", tmp_path, recorded_root=recorded_root)
+    assert status_descendants.live_writer_holds_session("recovery-target", tmp_path, recorded_root=recorded_root)
 
 
 @pytest.mark.parametrize("recorded_root", ["stale", "sessions", "../other"])
@@ -323,11 +330,11 @@ def test_expired_or_reserved_root_cannot_supply_a_positive_lookup(tmp_path: path
     _write_status_owner(tmp_path, "stale", heartbeat=now - datetime.timedelta(days=1))
     _write_status_owner(tmp_path, "sessions", heartbeat=now)
     _write_status_owner(tmp_path, "../other", heartbeat=now)
-    assert not subject.live_writer_holds_session("recovery-target", tmp_path, recorded_root=recorded_root)
+    assert not status_descendants.live_writer_holds_session("recovery-target", tmp_path, recorded_root=recorded_root)
 
 
 def test_recorded_root_is_rechecked_after_a_miss(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    list_roots = subject.list_root_session_ids
+    list_roots = status_descendants.list_root_session_ids
     now = datetime.datetime.now(datetime.UTC)
     _write_status_owner(tmp_path, "original", heartbeat=now, session_id="other")
 
@@ -335,8 +342,8 @@ def test_recorded_root_is_rechecked_after_a_miss(monkeypatch: pytest.MonkeyPatch
         _write_status_owner(tmp_path, "original", heartbeat=now)
         return list_roots(state_root)
 
-    monkeypatch.setattr(subject, "list_root_session_ids", publish_before_full_listing)
-    assert subject.live_writer_holds_session("recovery-target", tmp_path, recorded_root="original")
+    monkeypatch.setattr(status_descendants, "list_root_session_ids", publish_before_full_listing)
+    assert status_descendants.live_writer_holds_session("recovery-target", tmp_path, recorded_root="original")
 
 
 def test_projection_skips_rewriting_unchanged_content_until_heartbeat_is_due(

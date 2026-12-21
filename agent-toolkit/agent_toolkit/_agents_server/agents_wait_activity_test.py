@@ -10,7 +10,15 @@ from typing import TYPE_CHECKING
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, result_types, state, status_file, turn_state, wait_status, wait_targets
+from agent_toolkit._agents_server import (
+    agents_wait,
+    result_types,
+    state,
+    status_rows,
+    turn_state,
+    wait_status,
+    wait_targets,
+)
 from agent_toolkit._common import display_time, session_registry
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
@@ -316,7 +324,7 @@ def _usage_limited(
         "limit_type": "five_hour",
         "resets_at": "2026-12-12T05:00:00+00:00",
     }
-    return status_file._serialize_session(session)
+    return status_rows._serialize_session(session)
 
 
 def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(

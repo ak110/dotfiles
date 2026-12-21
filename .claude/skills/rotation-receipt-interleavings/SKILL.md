@@ -1,5 +1,5 @@
 ---
-verified-digest: ffb26c75916b284377e4949d1bb45f9fd0ea78c99694d92c9f21756a3dfc4168
+verified-digest: c5b47c3f9e5de6789e93b8f2373beaa8228752c8263027a50825db101d397625
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -88,9 +88,19 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。
 起動判定と所有の順序を保ち、診断の内容は`agent-toolkit/agent_toolkit/_agents_server/service_start_dispatch_test.py::test_sync_caller_scope_logs_only_fixed_metadata`で検証した。
 
+2026年12月21日、引き継ぎの所有の照合で、スーパーバイザーと歴代のオーケストレーターを同じ所有者とみなす変更（`StartRequests.same_owner`）の後に、モデルと変異2件、引き継ぎと待機の実操作の試験を実行した。
+モデルの9件と、実操作を含む関連の試験206件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
+モデルの所有者は会話1つで表すため、この同一視はモデルの外である。
+MCPとCLIの全ての組、サービスの再起動、オーケストレーターの交代、担当からの拒否は`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
+
+同日、接続の種別を登録簿へ残す変更（`session_registry.publish`の`confirmed_connection`）の後にも、モデル、引き継ぎと待機の実操作の試験、変異2件を実行し、67件の成功と変異の検出を確かめた。
+保存する項目を1つ足すだけで、所有と予約の順序は変わらない。
+
 2026年12月21日、引き継ぎ済みの前任への追送の拒否文と、`start_status`の`started`の応答の表示項目を変えた後に再検証した。
 到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
 後任の予約と所有の順序は変わらず、文面と応答はモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`_agents_server/service_start_requests_test.py`が直接確かめる。
+
+同日、上の2つの変更を同じ系統へ合わせた後に、モデルの試験9件、引き継ぎ・待機・起動要求の実操作の試験81件、変異2件の検出が成功した。
 
 ## 検査が働く証拠
 

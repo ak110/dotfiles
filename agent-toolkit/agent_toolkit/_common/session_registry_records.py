@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, Protocol, TypedDict
 
 from agent_toolkit._common import reclaim_records
 from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
@@ -50,6 +50,36 @@ INTERRUPTION_MESSAGES: dict[str, str] = {
 
 INTERRUPTED_TURNS_LIMIT = 16
 """登録簿が保持する中断turnの履歴の件数。新しい順に保ち、超えた古い要素は参照ごと失う。"""
+
+
+ConnectionLabel = Literal["subscription", "credits", "payg", "unknown"]
+
+
+CONFIRMED_CONNECTIONS: tuple[ConnectionLabel, ...] = ("subscription", "credits", "payg")
+
+
+class ConnectionRecord(Protocol):
+    @property
+    def engine(self) -> str: ...
+    @property
+    def gemini_connection(self) -> str | None: ...
+    @property
+    def claude_connection(self) -> str | None: ...
+    @property
+    def confirmed_connection(self) -> str | None: ...
+
+
+def connection_label(record: ConnectionRecord) -> ConnectionLabel:
+    """課金の接続の種別。確かめた記録がなければ`unknown`とする。  pyfltr: allow-comment
+
+    agyは、サブスクリプションの時だけ接続を記録せずに起動する。
+    """
+    recorded = record.confirmed_connection
+    if record.engine == "agy":
+        recorded = record.gemini_connection or "subscription"
+    elif record.engine == "claude" and record.claude_connection != "inherit":
+        recorded = record.claude_connection
+    return next((kind for kind in CONFIRMED_CONNECTIONS if kind == recorded), "unknown")
 
 
 def interruption_error(reason: InterruptionReason) -> dict[str, str]:
@@ -165,9 +195,23 @@ class ResumeInfo:
     claude_api_env_file: str | None = None
     gemini_connection: str | None = None
     claude_connection: str | None = None
+    confirmed_connection: str | None = None
     claude_role: str | None = None
     result_contract_recovery_consumed: bool = False
     startup_profile: StartupProfile | None = None
+
+    def connection_fields(self) -> dict[str, Any]:
+        """記録から同じ接続の状態を作り直すための項目。  pyfltr: allow-comment"""
+        return {
+            "codex_model_provider": self.codex_model_provider,
+            "codex_subscription_provider": self.codex_subscription_provider,
+            "codex_state_provider": self.codex_state_provider,
+            "claude_api_env_file": self.claude_api_env_file,
+            "gemini_connection": self.gemini_connection,
+            "claude_connection": self.claude_connection,
+            "confirmed_connection": self.confirmed_connection,
+            "claude_role": self.claude_role,
+        }
 
 
 @dataclasses.dataclass(frozen=True)
@@ -473,6 +517,9 @@ def parse_resume_info(payload: dict[str, Any]) -> ResumeInfo | None:
         if payload.get("claude_connection") in {"api", "credits", "payg", "subscription", "inherit"}
         else "api"
         if payload.get("claude_api_env_file")
+        else None,
+        confirmed_connection=payload.get("confirmed_connection")
+        if payload.get("confirmed_connection") in CONFIRMED_CONNECTIONS
         else None,
         claude_role=payload.get("claude_role")
         if payload.get("claude_role") in {"orchestrator", "delegate"}

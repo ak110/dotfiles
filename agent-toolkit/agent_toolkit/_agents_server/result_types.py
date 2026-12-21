@@ -84,6 +84,7 @@ class RetainedSession(TypedDict):
     effort: str | None
     launch_preference: NotRequired[dict[str, object]]
     fast_mode: NotRequired[bool]
+    connection: NotRequired[session_registry.ConnectionLabel]
     model_type: str | None
     launch_kind: LaunchKind
     prompt: str
@@ -135,6 +136,7 @@ class Registration(TypedDict):
     claude_api_env_file: str | None
     gemini_connection: str | None
     claude_connection: str | None
+    confirmed_connection: str | None
     claude_role: str | None
     model_type: str | None
     model_override_record: str | None

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import uuid
 from collections.abc import Iterable, Mapping
-from typing import Literal
+from typing import Any, Literal
 
 from agent_toolkit._common import claude_settings_sources, env_values, host_homes, runtime_environment, state_paths
 
@@ -131,6 +131,12 @@ def read_api_env_file(path: str) -> dict[str, str]:
     return env_values.read(path)
 
 
+def _parent_values(parent: str | None) -> dict[str, Any]:
+    from_file = parent is not None and not parent.lstrip().startswith("{")
+    value = json.loads(pathlib.Path(parent).read_text(encoding="utf-8") if from_file and parent is not None else parent or "{}")
+    return value if isinstance(value, dict) else {}
+
+
 def merge_settings(
     parent: str | None,
     env: dict[str, str],
@@ -147,11 +153,9 @@ def merge_settings(
 ) -> str:
     from_file = parent is not None and not parent.lstrip().startswith("{")
     try:
-        raw = pathlib.Path(parent).read_text(encoding="utf-8") if from_file and parent is not None else parent or "{}"
-        value = json.loads(raw)
-    except OSError, ValueError, UnicodeError:
-        value = {}
-    settings = value if isinstance(value, dict) else {}
+        settings = _parent_values(parent)
+    except OSError, ValueError:
+        settings = {}
     if startup_overrides is not None:
         for key, override in startup_overrides.items():
             current = settings.get(key)
@@ -264,6 +268,18 @@ def subscription_available(
         return False
     oauth = data.get("claudeAiOauth") if isinstance(data, dict) else None
     return isinstance(oauth, dict) and bool(oauth.get("accessToken") or oauth.get("refreshToken"))
+
+
+def inherited_subscription(env: Mapping[str, str], *, cwd: str | pathlib.Path, parent: str | None) -> bool:
+    """認証を引き継ぐ起動がサブスクリプションになると確かめられるか。設定を読めなければ偽を返す。  pyfltr: allow-comment"""
+    try:
+        settings = _parent_values(parent)
+        inherited = settings.get("env")
+        variables = {*env, *(inherited if isinstance(inherited, dict) else ()), *claude_settings_sources.environment_keys(cwd)}
+        helper = "apiKeyHelper" in settings or "apiKeyHelper" in claude_settings_sources.setting_keys(cwd)
+    except OSError, ValueError:
+        return False
+    return not helper and AUTH_ENV.isdisjoint(variables) and subscription_available(env)
 
 
 def clean_environment(

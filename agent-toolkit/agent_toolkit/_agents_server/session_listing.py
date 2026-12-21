@@ -59,6 +59,7 @@ class RegistryRow(ListingRow):
     engine: str
     model: str | None
     effort: str | None
+    connection: session_registry.ConnectionLabel
     model_type: str | None
     launch_kind: task_documents.LaunchKind
     started_at: NotRequired[str]
@@ -319,6 +320,7 @@ def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
                     "effort": info.effort,
                     "launch_kind": info.launch_kind,
                     "fast_mode": info.fast_mode,
+                    "connection": session_registry.connection_label(info),
                 }
             )
             root["elapsed"] = _elapsed(info.started_at, now)
@@ -350,13 +352,16 @@ def session_name(session: Mapping[str, Any]) -> str:
     model = session.get("model") or ""
     effort = session.get("effort") or ""
     speed = "@fast" if engine == "codex" and session.get("fast_mode") is True else ""
+    connection = session.get("connection")
+    # 項目を持たない旧形式と未知の値は、サブスクリプションと見分けられるようにする。  pyfltr: allow-comment
+    payment = "" if connection == "subscription" else f":{connection if connection in ('credits', 'payg') else 'unknown'}"
     if model:
         detail = f"{engine}:{model}" if engine else str(model)
         if effort:
             detail += f"/{effort}"
-        detail += speed
+        detail += speed + (payment if engine else "")
     elif engine:
-        detail = f"{engine}{speed}"
+        detail = f"{engine}{speed}{payment}"
     else:
         detail = str(session.get("model_type") or "")
     return f"{label} ({detail})" if detail else str(label)
@@ -578,6 +583,7 @@ def _registry_row(
         "engine": info.engine,
         "model": info.model,
         "effort": info.effort,
+        "connection": session_registry.connection_label(info),
         "model_type": info.model_type,
         "launch_kind": info.launch_kind,
         **{key: value for key, value in info.launch_info.as_kwargs().items() if value is not None},
