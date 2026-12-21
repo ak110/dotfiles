@@ -6740,7 +6740,7 @@
     "試験が起動する検証を、実行枠1つの構成で動かす。 pyfltr 3.30.0以降は、環境変数の指定がなければ枠が2つあり、保持者1件の間にもう1件が待たずに実行枠を取る。 実行枠の待ちと区間の直列を確かめる試験は、一時の保存先で保持者1件の後ろに後続が並ぶ構成を前提にする。 外側のpytest自身の枠の取得は、試験より前の`pytest_configure`で済んでいるため、この指定の影響を受けない。": 1,
     "起動PIDは公開APIを持たないため、標準ライブラリの内部属性から読む。": 1,
     "起動と再開の事前確認を通常は省き、実コマンドの所要時間とスレッド切替を各テストの時間制約へ持ち込まない。 事前確認そのものを確かめるテストは`_use_real_plugin_preflight`で実装へ戻す。": 1,
-    "起動時に登録する共通fixture。自動の差し替えは元のディレクトリ境界だけへ適用する。 package collectorが収集順で再生成されても、fixtureの登録を失わないようにする。 上流pytestの修正採用後の撤去条件はdocs/development/design-packages-test-isolation.mdに記す。": 1
+    "起動時に登録する共通fixture。自動の差し替えは元のディレクトリ境界だけへ適用する。 package collectorが収集順で再生成されても、fixtureの登録を失わないようにする。 上流pytestの修正採用後の撤去条件はdocs/development/design-packages.md「テストの実行環境の隔離」に記す。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/pytest_plugin_cpu_test.py": {
     "制御入力は倍率1の境界値。外側のpytestの設定を合成itemへ持ち込まない。": 1,

@@ -11,7 +11,7 @@
 `_common/session_parents.py`と`_common/session_activity.py`は、前述のセッション登録簿を読み取り、保存されている委譲元情報やプロセス識別情報を参照してアクティビティを判定する。
 MCPサーバーの`SessionState`やセッション登録簿自体の更新は、これら両モジュールの担当外である。
 
-レーンの登録は、同じ`state_dir`配下の`lanes/<リポジトリ・統合先の識別子>/`に割当ごとに配置し、持ち主の会話に依らない（[design-storage-shared-resources.md](design-storage-shared-resources.md)）。
+レーンの登録は、同じ`state_dir`配下の`lanes/<リポジトリ・統合先の識別子>/`に割当ごとに配置し、持ち主の会話に依らない（[design-storage.md](design-storage.md#レーン資源の終了時回収)）。
 `_atk/lane.py`が作成、同じ割当識別子での再利用、回収を管理する。
 回収結果は期限付きのmanaged-tempへ置き、登録の置き場所には残さない。
 レーン管理側は、`_common/session_registry.py`の`resolve`による解決結果（実行中かどうかとcwd）を通じてセッション登録簿を読み取るのみにとどめ、状態の更新や終了登録はMCPサーバー側が担う。
