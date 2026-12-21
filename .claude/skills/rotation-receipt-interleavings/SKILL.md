@@ -1,5 +1,5 @@
 ---
-verified-digest: 9f73f0f21754a4224d902197660e34cc0235ce67e7acd02a3c66e152b42667e0
+verified-digest: f2ebe780f16f41f76acfd5978bec48a28731b316b77151354c6e426cbfe967ff
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -106,11 +106,17 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
 後任の予約と所有の順序は変わらず、文面と応答はモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`_agents_server/service_start_requests_test.py`が直接確かめる。
 
+2026年12月21日、管理サービス層が配送前に断った`send_message`の拒否へ配送区分を付ける変更（WI 20261221-111922-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
+拒否の文面と判定の順序は変えず、区分の付与はモデルの外で、`_agents_server/service_send_delivery_class_test.py`と`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
 2026年12月21日、`agents_wait.py`の待機記録の行を説明するdocstringと、`retained_results.py`の警告の文面（WI 20261221-122638-001）だけを変えた後に再検証した（WI 20261221-122835-001）。
 上の変更と合わせた後、Linuxで到達状態は7,788、有界モデルと引き継ぎ・待機の試験51件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
 
 同日、上の3つの変更（所有の照合の同一視、接続の種別の記録、追送の拒否文と`start_status`の表示）を同じ系統へ合わせた後に、モデルの試験9件、引き継ぎ・待機・起動要求の実操作の試験81件、変異2件の検出が成功した。
 さらに`develop`の上の変更（WI 20261221-103611-001・20261218-161811-001・20261221-122835-001）と合わせた後にも、モデルと実操作の試験、変異2件の検出が成功した。
+
+同日、lane-20261218-153034-003（配送区分）へ`develop`（a74d45f825）を取り込んだ後に、上の3コマンドを再実行した。
+到達状態7788で性質の違反はなく、試験68件が成功した。
 
 ## 検査が働く証拠
 

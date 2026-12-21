@@ -16,6 +16,7 @@ from agent_toolkit._atk.loop.supervisor_records import KeptInstruction, PendingI
 from agent_toolkit._atk.wi import uwi_answers
 from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted, uwi_watch
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.requirement_units import without_fenced_blocks
 from agent_toolkit._common.session_state import read_state
 
@@ -170,7 +171,7 @@ class Inbox(Audits):
         try:
             view = message_box.claim(self.box, st.supervisor_id, now=now, held=held)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
-            print(f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {error}", flush=True)
+            print(f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {redact_secrets(str(error))}", flush=True)
             return False
         if view is None:
             return False
@@ -327,7 +328,7 @@ def _capture_improvements(session: object, result: str | None = None, notices: s
     try:
         intake_status.capture_unsorted(str(session), found)
     except (OSError, ValueError, filelock.Timeout) as error:
-        print(f"改善点を受付へ保存できない: {type(error).__name__}: {error}", flush=True)
+        print(f"改善点を受付へ保存できない: {type(error).__name__}: {redact_secrets(str(error))}", flush=True)
         return len({line for line, _ in found})
     return 0
 

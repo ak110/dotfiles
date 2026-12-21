@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 from agent_toolkit._atk.loop import children
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.loop.supervisor_records import LaunchArguments
@@ -81,8 +82,9 @@ def _known_state(value: object) -> TypeGuard[State]:
 def _parse(rid: str, value: dict[str, Any]) -> Launch:
     state = value.get("request_status")
     if not _known_state(state):
-        raise ValueError(f"起動の記録の状態を読めない: {value}")
+        raise ValueError(f"起動の記録の状態を読めない: {redact_secrets(str(value))}")
     session = value.get("session_id") if state == "started" else None
     detail = "; ".join(str(item) for item in value.get("diagnostics", ())) or str(value.get("next_action", ""))
+    detail = redact_secrets(detail)
     failure = value.get("start_failure") if state == "failed" else None
     return Launch(state, rid, str(session) if session else None, detail, failure if isinstance(failure, dict) else None)

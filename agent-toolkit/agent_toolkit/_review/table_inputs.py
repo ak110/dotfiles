@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from agent_toolkit._common import delivery_class as _delivery_class
 from agent_toolkit._common.next_action import ActionableError as _ActionableError
 from agent_toolkit._plan import locations as _plan_locations
 from agent_toolkit._review.review_table_format import (
@@ -114,16 +115,23 @@ def require_recheck_responses(path: Path, round_value: int | None) -> None:
     latest, row_ids = selection
     missing = [_row_position(row_id) for row_id in row_ids if _response_column(rows[row_id - 1]) is None]
     if missing:
+        # pyfltr: allow-comment 表へ応答を記録すれば同じ内容を送れるため、追送の拒否は送り直せる区分にする。
         if round_value is None:
-            raise _ActionableError(
-                f"再レビューは未配送: {path} のラウンド{latest}に未応答の指摘が{len(missing)}件ある: {'、'.join(missing)}",
-                next_action=(
-                    "判断待ちの行は判断権限のある担当へ上げ、全行に応答を記録してから"
-                    f"`instruction: 再レビューせよ`と`round: {next_round}`で送り直す。"
-                    "質問への回答など再レビューの依頼でない本文は、1行目を`再レビューの依頼ではない`にする"
+            raise _delivery_class.mark(
+                _ActionableError(
+                    f"再レビューは未配送: {path} のラウンド{latest}に未応答の指摘が{len(missing)}件ある: {'、'.join(missing)}",
+                    next_action=(
+                        "判断待ちの行は判断権限のある担当へ上げ、全行に応答を記録してから"
+                        f"`instruction: 再レビューせよ`と`round: {next_round}`で送り直す。"
+                        "質問への回答など再レビューの依頼でない本文は、1行目を`再レビューの依頼ではない`にする"
+                    ),
                 ),
+                _delivery_class.RESENDABLE,
             )
-        raise _ActionableError(
-            f"再レビューは未配送: {path} のラウンド{latest}に未応答の指摘がある: {'、'.join(missing)}",
-            next_action="`atk review-table respond`で対象行へ応答を記録してから、同じ再レビューを送り直す",
+        raise _delivery_class.mark(
+            _ActionableError(
+                f"再レビューは未配送: {path} のラウンド{latest}に未応答の指摘がある: {'、'.join(missing)}",
+                next_action="`atk review-table respond`で対象行へ応答を記録してから、同じ再レビューを送り直す",
+            ),
+            _delivery_class.RESENDABLE,
         )

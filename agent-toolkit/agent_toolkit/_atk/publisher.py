@@ -77,6 +77,17 @@ def get_publisher(repo: str) -> Publisher | None:
     return _read(_path(settings, repo))
 
 
+def registered() -> list[Publisher]:
+    """共有の公開担当の記録を、記録のファイル名の順に返す。共有先がなければ空。  pyfltr: allow-comment"""
+    settings = config_settings.shared_settings_path()
+    if not settings:
+        return []
+    directory = settings.with_name("atk-repository-publishers")
+    if directory.is_symlink():
+        raise ValueError(Check.DATA.explain(f"公開担当にシンボリックリンクは使えない: {directory}"))
+    return [owner for path in sorted(directory.glob("*.json")) if (owner := _read(path)) is not None]
+
+
 def _candidate(notes: Path, tracked: str, head: str, owner: Publisher) -> str:
     # 同時に登録した別の場所が先に送信した場合に、負けた候補をローカルの履歴にも残さない。  # pyfltr: allow-comment
     with tempfile.TemporaryDirectory() as directory:

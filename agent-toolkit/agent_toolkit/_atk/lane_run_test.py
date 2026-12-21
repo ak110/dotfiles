@@ -406,6 +406,12 @@ def _refuse_integrated(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
     _finish_by_exec(lane)
 
 
+def _refuse_elsewhere(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    """公開担当が別の場所のリポジトリでは、統合の直前で止まる前に断る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(lane_run.git_remote, "resolve_repo_identifier", lambda _path: "github.com/example/app")
+    monkeypatch.setattr(lane_run.publisher_gate, "can_publish", lambda repo: repo != "github.com/example/app")
+
+
 @pytest.mark.parametrize(
     ("prepare", "reason"),
     [
@@ -415,6 +421,7 @@ def _refuse_integrated(lane: _Lane, _monkeypatch: pytest.MonkeyPatch) -> None:
         (_refuse_mixed, "merge_branchを持つ項目と持たない項目が混ざる"),
         (_refuse_quota, "週次枠 次の操作: 待つ"),
         (_refuse_integrated, "統合済み"),
+        (_refuse_elsewhere, "atk lane handoffで公開担当へ渡す"),
     ],
 )
 def test_refuses_to_start(lane: _Lane, monkeypatch: pytest.MonkeyPatch, prepare: Any, reason: str) -> None:

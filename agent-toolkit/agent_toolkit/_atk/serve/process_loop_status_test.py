@@ -324,6 +324,7 @@ def test_status_counts_only_unstarted_ready_regular_wis(
         ({"state": "processing", "ready": False, "filename": "20261207-010000-002.md"}, "processing", True),
         ({"state": "processing", "ready": False, "filename": "20261207-010000-002.md"}, "hold", False),
         ({"state": "processing", "ready": False, "filename": "20261207-010000-003.md"}, "inbox", False),
+        ({"state": "processing", "ready": False, "filename": "20261207-010000-003.md", "elsewhere": True}, "inbox", True),
     ],
 )
 def test_backlog_counts_only_work_that_was_available_before_the_window(
@@ -414,3 +415,31 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, expected, line):
         assert label.startswith("起動待ち") and label.removeprefix("起動待ち ").strip() in loop_cli.orchestrator_line(
             waiting, turn
         )
+
+
+@pytest.mark.parametrize(
+    ("host", "kind", "process_loop", "expected"),
+    [
+        ("here", "delegate", False, False),
+        ("far", "delegate", False, True),
+        ("far", "conversation", False, True),
+        ("far", "delegate", True, True),
+        ("far", "process_loop", True, True),
+        ("far", "conversation", True, False),
+    ],
+)
+def test_held_elsewhere_tells_the_work_of_another_place(
+    monkeypatch: pytest.MonkeyPatch, host: str, kind: str, process_loop: bool, expected: bool
+) -> None:
+    """積み残しには別の場所のprocess-loopの処理中を数え、上限と要対応からは別の場所の処理中を全部除く。
+
+    pyfltr: allow-comment
+    """
+    from agent_toolkit._atk import place
+    from agent_toolkit._atk.wi import lease
+
+    monkeypatch.setattr(place, "current", lambda: place.Place("here"))
+    acquired = datetime.datetime(2026, 12, 21, tzinfo=datetime.UTC)
+    owner = lease.Owner("a" * 16, host, lease.Kind(kind), "session", None, acquired)
+    assert lease.held_elsewhere({lease.KEY: owner.to_frontmatter()}, process_loop=process_loop) is expected
+    assert not lease.held_elsewhere({})

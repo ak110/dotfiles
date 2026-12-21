@@ -120,7 +120,10 @@ def _destination(work: pathlib.Path, args: argparse.Namespace, ref: str, trackin
     destination = f"refs/heads/{args.destination}"
     if destination == ref:
         raise ValueError(
-            Check.MISTAKE.explain("--destinationは統合先と異なるbranchを指定する。同じbranchへ送る時は--destinationを省く")
+            Check.MISTAKE.explain(
+                "--destinationは統合先と異なるbranchを指定する。"
+                "同じbranchへ送る時は--destination・--destination-head・--destination-absentを省き、--baseだけを渡す"
+            )
         )
     expected = None if args.destination_absent else args.destination_head
     if expected is not None and not _OID.fullmatch(expected):
@@ -280,21 +283,26 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--destination",
         type=_branch_name,
         help="同じリポジトリで統合先と異なる送信先の短縮名またはrefs/heads/から始まる完全名。"
-        "省くと--branchへ送る。指定時は--destination-headか--destination-absentで送信直前に観測した状態を渡す",
+        "指定時は--destination-headか--destination-absentで送信直前に観測した状態を渡す。"
+        "統合先と同じbranchへ送る時は--destination・--destination-head・--destination-absentを3つとも省き、"
+        "--baseだけを渡す（--branchへ送る）",
     )
     observed = parser.add_mutually_exclusive_group()
     observed.add_argument(
-        "--destination-head", help="git ls-remoteで観測した既存の送信先の先端の完全OID（--baseにも同じ値を渡す）"
+        "--destination-head",
+        help="--destinationの指定時だけ渡す、git ls-remoteで観測した既存の送信先の先端の完全OID（--baseにも同じ値を渡す）",
     )
     observed.add_argument(
         "--destination-absent",
         action="store_true",
-        help="git ls-remoteで送信先が無いと確かめた時に指定する（--baseには統合先の取得済み追跡refの先端を渡す）",
+        help="--destinationの指定時だけ、git ls-remoteで送信先が無いと確かめた時に指定する"
+        "（--baseには統合先の取得済み追跡refの先端を渡す）",
     )
     parser.add_argument(
         "--base",
         required=True,
-        help="取得済み公開先の追跡refが示す基点の完全OID。--destinationでは既存の送信先の先端か、新規なら統合先の追跡refの先端",
+        help="取得済み公開先の追跡refが示す基点の完全OID。統合先と同じbranchへ送る時は、観測の代わりにこれだけを渡す。"
+        "--destinationでは既存の送信先の先端か、新規なら統合先の追跡refの先端",
     )
     parser.add_argument("--candidate", required=True, help="固定する公開候補の完全OID")
 
@@ -304,7 +312,13 @@ def parse_arguments(parser: argparse.ArgumentParser, argv: Sequence[str] | None)
     if args.destination is not None and args.destination_head is None and not args.destination_absent:
         parser.error(Check.MISTAKE.explain("--destinationには--destination-headか--destination-absentを指定する"))
     if args.destination is None and (args.destination_head is not None or args.destination_absent):
-        parser.error(Check.MISTAKE.explain("--destination-head・--destination-absentは--destinationと指定する"))
+        parser.error(
+            Check.MISTAKE.explain(
+                "--destination-head・--destination-absentは統合先と異なるbranchを--destinationで指定する時だけ渡す。"
+                "統合先と同じbranchへ送る時は--destination・--destination-head・--destination-absentを3つとも省き、"
+                "観測の代わりに--baseへ統合先の取得済み追跡refの先端の完全OIDを渡す"
+            )
+        )
     return args
 
 

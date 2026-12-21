@@ -794,6 +794,56 @@ def whole_contract_reference(
     return auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
 
 
+def _in_managed_temp(path: pathlib.Path) -> bool:
+    try:
+        root = _managed_temp.temp_root_path()
+    except _managed_temp.ManagedTempError, ActionableError, OSError:
+        return False
+
+    def normalized(target: pathlib.Path) -> pathlib.PurePath:
+        return pathlib.PurePath(os.path.normcase(os.path.realpath(target)))
+
+    return normalized(path).is_relative_to(normalized(root))
+
+
+def _rotating_launcher(launcher_session_id: str | None) -> bool:
+    """委譲元がsession登録簿にある担当（交代で会話が終わり得る）かを返す。  pyfltr: allow-comment"""
+    if launcher_session_id is None:
+        return False
+    try:
+        state = session_registry.resolve(launcher_session_id).state
+    except ValueError, OSError:
+        return False
+    return state not in {session_registry.Resolution.MISSING, session_registry.Resolution.UNREADABLE}
+
+
+def whole_contract_lifetime_warning(
+    *,
+    whole_contract_path: str | None = None,
+    launcher_session_id: str | None = None,
+) -> str | None:
+    """委譲元の交代後に委譲先が全体作業契約を読めなくなるおそれを、起動の応答で委譲元へ知らせる文を返す。
+
+    managed-tempの掃引は、終わった会話の領域を委譲先が待機中の間に回収する。
+    交代する委譲元が一時領域の契約を渡した場合と、受領した契約が既に回収で消えた場合に返す。
+    pyfltr: allow-comment
+    """
+    inherited = _inherited_whole_contract(launcher_session_id) if whole_contract_path is None else None
+    if inherited is not None and not inherited.is_file():
+        return (
+            f"委譲元が受領した全体作業契約が見つからないため、参照を渡さずに起動した: {inherited}。"
+            "一時領域の回収で消えた可能性がある。一時領域の外にある全体作業契約を`whole_contract_path`で渡す"
+        )
+    path = _resolve_whole_contract(whole_contract_path, launcher_session_id)
+    if path is None or not _rotating_launcher(launcher_session_id) or not _in_managed_temp(path):
+        return None
+    return (
+        f"全体作業契約が一時領域にある: {path}。"
+        "委譲元が交代して会話が終わると一時領域ごと回収され、委譲先と孫は原本を読めなくなる。"
+        "交代の前に一時領域の外の長く残る場所へ置き直し、以後の`start`は`whole_contract_path`でそのパスを渡す"
+    )
+
+
 def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(

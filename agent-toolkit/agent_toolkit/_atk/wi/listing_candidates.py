@@ -13,10 +13,12 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
+from agent_toolkit._atk.wi import lease_owner as _lease_owner
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi.constants import (
     WI_PROCESSABLE_STATES,
+    WI_STATE_PROCESSING,
     WI_STATES,
     WI_TYPE_UWI,
     is_confirm_plan,
@@ -96,7 +98,13 @@ class RepositorySnapshot:
 
     @property
     def lane_limit(self) -> int:
-        return _plan_selection.lane_bound(len(self.candidates))
+        """この場所のレーンの上限。別の場所が持つ処理中は、その場所のレーンが扱うため数えない。  pyfltr: allow-comment"""
+        return _plan_selection.lane_bound(
+            sum(
+                not (state == WI_STATE_PROCESSING and _lease_owner.held_elsewhere((parse_frontmatter(text) or ({}, ""))[0]))
+                for _path, _repo, text, state, _kind in self.candidates
+            )
+        )
 
     def candidate_records(self) -> list[CandidateRecord]:
         now = datetime.datetime.now(datetime.UTC)

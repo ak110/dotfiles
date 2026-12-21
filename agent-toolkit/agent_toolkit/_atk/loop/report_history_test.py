@@ -52,10 +52,16 @@ def test_broken_periodic_record_does_not_silence_a_job(tmp_path: pathlib.Path, j
     (tmp_path / periodic.FILE).write_text("{", encoding="utf-8")
     assert periodic.read_observed(tmp_path) is None
     now = job.interval + supervisor_records.DELIVERY_DEADLINE_SECONDS + 1
-    assert job in [item.job for item in periodic.due_jobs(periodic.read(tmp_path), {}, 0, [], now) if item.standalone]
+    assert job in [
+        item.job
+        for item in periodic.due_jobs(periodic.read(tmp_path), {}, 0, [], now, publishing=lambda: True)
+        if item.standalone
+    ]
     periodic.record(tmp_path, "current", [job.key], now)
     assert periodic.read_observed(tmp_path) == {job.key: now}
-    assert job not in [item.job for item in periodic.due_jobs(periodic.read(tmp_path), {}, 0, [], now + 1)]
+    assert job not in [
+        item.job for item in periodic.due_jobs(periodic.read(tmp_path), {}, 0, [], now + 1, publishing=lambda: True)
+    ]
 
 
 def test_report_format_warnings_do_not_prevent_recording(

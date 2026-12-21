@@ -1,8 +1,10 @@
 import hashlib
 import json
+import os
+import pathlib
 import subprocess
 
-from agent_toolkit._common import private_notes
+from agent_toolkit._common import delegated_session, private_notes
 from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.wi import provisional
@@ -29,7 +31,12 @@ def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool =
         version = plugin_roots.installed_plugin_version(plugin_resources.plugin_root(), "agent-toolkit")
         if not version:
             raise ValueError("配布版が不明")
-        items = provisional.current(root, str(payload.get("cwd") or ""))
+        excluded = delegated_session.provisional_exclusions(os.environ)
+        items = {
+            key: policy
+            for key, policy in provisional.current(root, str(payload.get("cwd") or "")).items()
+            if pathlib.PurePosixPath(key).name not in excluded
+        }
         after = {key: _digest((str(root), policy, version)) for key, policy in items.items()}
         if before == after and not suspended and not (start and items):
             return ""

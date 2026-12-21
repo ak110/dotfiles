@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import dataclasses
+import enum
 import json
 import pathlib
 import time
@@ -25,24 +26,44 @@ INTERVAL_SECONDS = 1800.0
 """定期の仕事の既定の間隔。  pyfltr: allow-comment"""
 
 
+class Scope(enum.Enum):
+    """process-loopが2か所以上で動く時に、定期の仕事を行う場所。仕事を足す時に必ず決める。  pyfltr: allow-comment"""
+
+    PLACE = "place"
+    """場所ごとの状態（その場所の稼働版・レーン・観測元・キューの見え方）を扱い、どの場所でも行う。  pyfltr: allow-comment"""
+    REPOSITORY = "repository"
+    """どの場所でも動き、リポジトリごとの処置は、そのリポジトリの公開担当（`publication_scope.responsible`）だけが行う。
+
+    pyfltr: allow-comment
+    """
+    PUBLISHING = "publishing"
+    """全体で1回でよく、公開担当の場所（`publication_scope.publishing_place`）だけが行う。  pyfltr: allow-comment"""
+    PUBLISHING_OR_PRESSED = "publishing_or_pressed"
+    """公開担当の場所は全体について行い、ほかの場所はClaudeの週の利用枠が尽きる見込みの間だけ、その利用枠の使い方について行う。
+
+    pyfltr: allow-comment
+    """
+
+
 @dataclasses.dataclass(frozen=True)
 class Job:
     key: str
+    scope: Scope
     interval: float = INTERVAL_SECONDS
     command: bool = True
     """スーパーバイザーがコマンドで進め、判断が要る時だけオーケストレーターへ渡す仕事。  pyfltr: allow-comment"""
 
 
 JOBS: tuple[Job, ...] = (
-    Job("dotfiles-update"),
-    Job("alerts"),
-    Job("publication"),
-    Job("queue"),
-    Job("report"),
-    Job("operations", 3 * 3600),
-    Job("glatasks", 12 * 3600),
-    Job("followup", 24 * 3600),
-    Job("efficiency", 24 * 3600, command=False),
+    Job("dotfiles-update", Scope.PLACE),
+    Job("alerts", Scope.REPOSITORY),
+    Job("publication", Scope.REPOSITORY),
+    Job("queue", Scope.PLACE),
+    Job("report", Scope.PLACE),
+    Job("operations", Scope.PLACE, 3 * 3600),
+    Job("glatasks", Scope.PUBLISHING, 12 * 3600),
+    Job("followup", Scope.REPOSITORY, 24 * 3600),
+    Job("efficiency", Scope.PUBLISHING_OR_PRESSED, 24 * 3600, command=False),
 )
 KEYS = tuple(job.key for job in JOBS)
 EFFICIENCY_JOB = "efficiency"
@@ -86,6 +107,7 @@ def due_jobs(
     now: float,
     *,
     pressed: Callable[[], bool] = lambda: False,
+    publishing: Callable[[], bool],
 ) -> list[Due]:
     """期日を過ぎた定期の仕事と、単独でも起こす時刻。
 
@@ -97,19 +119,34 @@ def due_jobs(
     単独では配送から間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
     単独で起こすのは、期日から`DELIVERY_DEADLINE_SECONDS`の間に他の契機の伝言がなかった時だけにする。
     `pressed`が真の間は、効率の点検の間隔を`PRESSED_EFFICIENCY_SECONDS`にする（結果で期日が変わりうる時だけ呼ぶ）。
+    `publishing`は公開担当の場所か（`publication_scope.publishing_place`）を返し、偽なら`Scope.PUBLISHING`の仕事を期日にせず、
+    `Scope.PUBLISHING_OR_PRESSED`の仕事は`pressed`が真の間だけ`PRESSED_EFFICIENCY_SECONDS`の間隔で期日にする（要る時だけ呼ぶ）。
     pyfltr: allow-comment
     """
     flights = list(in_flight)
     first = origin if origin is not None else now
     due = []
+    here: list[bool] = []
+
+    def publishing_here() -> bool:
+        if not here:
+            here.append(publishing())
+        return here[0]
+
     for job in JOBS:
+        if job.scope is Scope.PUBLISHING and not publishing_here():
+            continue
         last = done.get(job.key)
         if any(job.key in flight and flight[job.key] == last for flight in flights):
             continue
         delivered = sent.get(job.key)
         since = last if last is not None else (first if delivered is None else None)
         interval = job.interval
-        if job.key == EFFICIENCY_JOB and since is not None and PRESSED_EFFICIENCY_SECONDS <= now - since < interval:
+        if job.scope is Scope.PUBLISHING_OR_PRESSED and not publishing_here():
+            if since is not None and now - since < PRESSED_EFFICIENCY_SECONDS or not pressed():
+                continue
+            interval = PRESSED_EFFICIENCY_SECONDS
+        elif job.key == EFFICIENCY_JOB and since is not None and PRESSED_EFFICIENCY_SECONDS <= now - since < interval:
             interval = PRESSED_EFFICIENCY_SECONDS if pressed() else interval
         if since is not None and now - since < interval:
             continue

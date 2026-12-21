@@ -56,6 +56,7 @@ from agent_toolkit._atk.wi.lease_owner import check_expired_owner as check_expir
 from agent_toolkit._atk.wi.lease_owner import current_leases as current_leases
 from agent_toolkit._atk.wi.lease_owner import guard as guard
 from agent_toolkit._atk.wi.lease_owner import held as held
+from agent_toolkit._atk.wi.lease_owner import held_elsewhere as held_elsewhere
 from agent_toolkit._atk.wi.lease_owner import holder_of as holder_of
 from agent_toolkit._atk.wi.lease_owner import holder_sessions as holder_sessions
 from agent_toolkit._atk.wi.lease_owner import host_name as host_name

@@ -6,7 +6,7 @@ import pathlib
 import re
 import shlex
 
-from agent_toolkit._atk import config_repositories, config_settings
+from agent_toolkit._atk import config_repositories, config_settings, publisher
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.loop import publication_scope
 from agent_toolkit._atk.wi import alerts as _alerts
@@ -62,6 +62,9 @@ def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now:
                 failed = True
         if not checked:
             _outcome.report_success("巡回対象はありません")
+        if not publication_scope.publishing_place():
+            _outcome.report_success("公開投稿と単価表の照合: 対象外（公開担当の場所が行う）")
+            return int(failed)
         if not public_post_alerts.check(private_notes, now):
             failed = True
         prices = _model_price_alerts.check_and_submit(private_notes, now=now)
@@ -72,7 +75,9 @@ def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now:
         return int(failed)
     local_path = _wi_repo.resolve_local_worktree(args.target_repo)
     repo_id = _wi_repo.resolve_repo_id(None, cwd=local_path)
-    return _check_repository(private_notes, now, args.forge, repo_id, local_path, _wi_branches.registry().get(repo_id))
+    return _check_repository(
+        private_notes, now, args.forge, repo_id, local_path, _wi_branches.registry().get(repo_id), grouped=False
+    )
 
 
 def _check_repository(
@@ -83,18 +88,23 @@ def _check_repository(
     local_path: pathlib.Path,
     settings: config_repositories.BranchSettings | None,
     *,
-    grouped: bool = False,
+    grouped: bool,
 ) -> int:
     next_action = (
         "診断に示した対象・ブランチ設定と`gh auth status`（GitLabは`glab auth status`）を確認し、"
         f"`atk wi check-alerts --target-repo {shlex.quote(str(local_path))} --forge {forge}`を再実行してください"
     )
 
+    if not publication_scope.responsible(repo_id):
+        # CI失敗の起票とIssue・PRの取り込みは、  # pyfltr: allow-comment
+        # 場所の間で1回でよいので、そのリポジトリの公開担当だけが行う。  # pyfltr: allow-comment
+        _outcome.report_success(
+            f"CI失敗監視とIssue・PRの取込: 対象={repo_id} 対象外（公開担当は{publisher.get_publisher(repo_id)}）"
+        )
+        return 0
     branches: tuple[str | None, ...] = (None,) if settings is None else settings.branches
     submitted = 0
     failures: list[str] = []
-    if grouped and not publication_scope.responsible(repo_id):
-        branches = ()
     for branch in branches:
         result = _alerts.check_and_submit_alerts(
             private_notes,

@@ -559,6 +559,9 @@ class AgentsOperations:
 
         return process_loop_status.claude_quota_pressed(now)
 
+    def publishing_place(self) -> bool:
+        return publication_scope.publishing_place()
+
     def recover_distribution(self, attempted: set[str]) -> Any:
         from agent_toolkit._atk.loop import dotfiles_update  # noqa: PLC0415
         from agent_toolkit._common import storage_locations  # noqa: PLC0415

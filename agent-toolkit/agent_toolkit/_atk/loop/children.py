@@ -23,6 +23,7 @@ from typing import Any
 
 from agent_toolkit._atk import orchestrator
 from agent_toolkit._common import plugin_environment, process_tree, service_distribution
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -103,13 +104,16 @@ def json_output(result: subprocess.CompletedProcess[str]) -> Any:
 
 
 def tail(result: subprocess.CompletedProcess[str], limit: int = 600) -> str:
-    return f"終了{result.returncode}: " + (result.stderr.strip() or result.stdout.strip())[-limit:]
+    """終了コードと、秘匿値を伏せた出力の末尾。  pyfltr: allow-comment"""
+    return f"終了{result.returncode}: " + diagnostic_excerpt(result.stderr.strip() or result.stdout.strip(), tail_chars=limit)
 
 
 def outcome(result: subprocess.CompletedProcess[str], limit: int = 300) -> tuple[bool, str]:
-    """終了コードと、atkが書く`成功:`・`失敗:`の行（なければ出力の末尾）を返す。  pyfltr: allow-comment"""
+    """終了コードと、atkが書く`成功:`・`失敗:`の行（なければ出力の末尾）を秘匿値を伏せて返す。  pyfltr: allow-comment"""
     lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.startswith(("成功:", "失敗:"))]
-    detail = " / ".join(lines)[:limit] or (result.stderr or result.stdout).strip()[-limit:]
+    detail = diagnostic_excerpt(" / ".join(lines), prefix_chars=limit) or diagnostic_excerpt(
+        (result.stderr or result.stdout).strip(), tail_chars=limit
+    )
     return result.returncode == 0, detail
 
 

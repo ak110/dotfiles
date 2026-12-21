@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import pathlib
+import typing
 
 import pytest
 
+from agent_toolkit._atk import lane_publication, lane_publish
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_publication_support import _check_publication as _check_publication
@@ -144,6 +146,26 @@ def test_destination_options_require_observed_state(flow: _Flow) -> None:
     for args in (("--destination", "feature"), ("--destination-absent",)):
         code, _, error = _check_publication(flow, base, base, *args)
         assert code == 2 and "--destination" in error
+
+
+@pytest.mark.parametrize(("main", "own"), [(lane_publication.main, []), (lane_publish.main, ["--record", "publication.json"])])
+def test_same_branch_guidance_in_rejection_and_help(
+    main: typing.Callable[[list[str]], int], own: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """同じbranchへ送る時に--destination系を省き--baseだけを渡すと、拒否とヘルプから分かる。  pyfltr: allow-comment"""
+    oid = "0" * 40
+    required = ["--work-dir", ".", "--repository", "github.com/test/repo", "--branch", "main", "--base", oid]
+    required += ["--candidate", oid, *own]
+    guidance = "統合先と同じbranchへ送る時は--destination・--destination-head・--destination-absentを3つとも省き"
+    for extra in (["--destination-head", oid], ["--destination-absent"]):
+        with pytest.raises(SystemExit) as ended:
+            main([*required, *extra])
+        assert ended.value.code == 2
+        assert guidance in capsys.readouterr().err.replace("\n", "")
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    shown = "".join(capsys.readouterr().out.split())
+    assert guidance in shown and "--baseだけを渡す" in shown
 
 
 def test_remote_ref_head_distinguishes_absence_from_failure(tmp_path: pathlib.Path) -> None:

@@ -75,6 +75,12 @@ def _default_run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subproce
     )
 
 
+def _failure_output(completed: subprocess.CompletedProcess[str], fallback: str, *, last_line: bool = False) -> str:
+    """失敗した子の標準エラー（なければ標準出力）を、秘匿値を伏せて理由に使う形にする。  pyfltr: allow-comment"""
+    detail = diagnostic_excerpt((completed.stderr or completed.stdout).strip(), tail_lines=1 if last_line else None)
+    return detail or fallback
+
+
 def _github_repo_slug(repo: pathlib.Path, run: CommandRunner) -> str | None:
     completed = run(["git", "remote", "get-url", "origin"], repo, _COMMAND_TIMEOUT)
     if completed.returncode != 0:
@@ -122,8 +128,7 @@ def _select_develop_candidate(repo: pathlib.Path, slug: str, upstream: str, run:
         _COMMAND_TIMEOUT,
     )
     if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout).strip() or f"終了コード{completed.returncode}"
-        return None, f"CI runを照会できない: {detail}"
+        return None, f"CI runを照会できない: {_failure_output(completed, f'終了コード{completed.returncode}')}"
     try:
         runs = json.loads(completed.stdout)
     except ValueError as error:
@@ -249,8 +254,7 @@ def select_candidate(
     """追跡系統の検収済み公開候補の完全OIDを選び、現行配布物より新しいかを返す。  pyfltr: allow-comment"""
     up = run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"], repo, _COMMAND_TIMEOUT)
     if up.returncode != 0:
-        detail = (up.stderr or up.stdout).strip() or "upstream未設定"
-        return CandidateResult("error", reason=f"追跡refを確認できない: {detail}")
+        return CandidateResult("error", reason=f"追跡refを確認できない: {_failure_output(up, 'upstream未設定')}")
     upstream = up.stdout.strip()
     remote_name, _, branch = upstream.partition("/")
     if not remote_name or not branch:
@@ -258,7 +262,7 @@ def select_candidate(
     if fetch:
         fetched = run(["git", "fetch", remote_name, branch], repo, _COMMAND_TIMEOUT)
         if fetched.returncode != 0:
-            detail = (fetched.stderr or fetched.stdout).strip() or f"終了コード{fetched.returncode}"
+            detail = _failure_output(fetched, f"終了コード{fetched.returncode}")
             return CandidateResult("error", branch=branch, reason=f"git fetchに失敗: {detail}")
 
     if branch == "develop":

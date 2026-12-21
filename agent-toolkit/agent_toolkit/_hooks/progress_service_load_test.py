@@ -475,6 +475,9 @@ class _Orchestrator:
     def quota_pressed(self, now: float) -> bool:
         return False
 
+    def publishing_place(self) -> bool:
+        return True
+
     def start_command(self, ident: str, key: str, since: float) -> None:
         pass
 

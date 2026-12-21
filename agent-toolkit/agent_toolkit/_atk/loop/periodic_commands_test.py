@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk import config_settings, git_sync_lock
+from agent_toolkit._atk import config_settings, git_sync_lock, place
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
 from agent_toolkit._atk.loop import (
@@ -26,6 +26,7 @@ from agent_toolkit._atk.loop import (
     dotfiles_update,
     periodic,
     periodic_commands,
+    publication_scope,
     report_history,
     snapshot,
     state_file,
@@ -458,8 +459,13 @@ def _adopted(_context: periodic_commands.Context, _worktree: pathlib.Path, monke
     monkeypatch.setattr(snapshot, "history", lambda *_args: ({}, {"new.md": SINCE + 10}))
 
 
-def _taken(_context: periodic_commands.Context, _worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    holder = types.SimpleNamespace(acquired=datetime.datetime.fromtimestamp(SINCE + 10, datetime.UTC))
+def _taken(
+    _context: periodic_commands.Context, _worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, host: str | None = None
+) -> None:
+    holder = types.SimpleNamespace(
+        acquired=datetime.datetime.fromtimestamp(SINCE + 10, datetime.UTC),
+        place=place.Place(host) if host else place.current(),
+    )
     monkeypatch.setattr(lease, "statuses", lambda *_args, **_kwargs: {"new.md": (holder, None)})
 
 
@@ -484,6 +490,43 @@ def test_report_is_handed_over_after_a_change(
     result = periodic_commands.execute("report", context)
     assert result.handoff and kind in result.text
     assert "checked_at" not in report_history.read(context.directory)[0]
+
+
+def _elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    """この場所が、公開担当の場所でも、リポジトリの公開担当でもない状態。  pyfltr: allow-comment"""
+    monkeypatch.setattr(publication_scope, "publishing_place", lambda: False)
+    monkeypatch.setattr(publication_scope, "responsible", lambda _repo: False)
+
+
+@pytest.mark.parametrize(("host", "handoff"), [("far-away-host", False), (None, True)], ids=["other-place", "here"])
+def test_another_place_reports_only_its_own_starts_and_stops(
+    context: periodic_commands.Context, reported: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str | None, handoff: bool
+) -> None:
+    """採用と公開は公開担当の場所だけが数え、着手と停止はその場所の分だけを数える。  pyfltr: allow-comment"""
+    _elsewhere(monkeypatch)
+    _adopted(context, reported, monkeypatch)
+    _pushed(context, reported, monkeypatch)
+    _taken(context, reported, monkeypatch, host=host)
+    result = periodic_commands.execute("report", context)
+    assert result.handoff is handoff and ("着手" in result.text) is handoff
+
+
+def test_another_place_does_not_hand_over_the_shortfall(
+    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """3時間の採用と積み残しは全部の場所の合計なので、処理量の未達は公開担当の場所だけが伝える。  pyfltr: allow-comment"""
+    _QUEUE_CASES["処理量の不足"](queue)
+    _elsewhere(monkeypatch)
+    assert not queue.run(context).handoff
+
+
+def test_another_place_leaves_unpublished_commits_to_the_publisher(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git(worktree, "commit", "--allow-empty", "-m", "second")
+    _publication(atk)
+    _elsewhere(monkeypatch)
+    assert not periodic_commands.execute("publication", context).handoff
 
 
 def test_report_is_handed_over_without_a_previous_one(context: periodic_commands.Context) -> None:
@@ -561,6 +604,15 @@ def test_followup_files_the_unchecked_items_once_without_a_handoff(
     assert f"target_repo: {REPO}" in text and "- two\n" in text and "- one\n" not in text
     assert not periodic_commands.execute("followup", context).handoff
     assert _filed(context.notes) == [text], "同じ表題のAWIが終わるまで重ねて起票しない"
+
+
+def test_another_place_does_not_file_the_followup_of_a_repository_it_does_not_publish(
+    context: periodic_commands.Context, ledger: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _followup_record(ledger, {"one": {"result": "適用済み"}})
+    _elsewhere(monkeypatch)
+    assert not periodic_commands.execute("followup", context).handoff
+    assert not _filed(context.notes)
 
 
 @pytest.mark.parametrize(

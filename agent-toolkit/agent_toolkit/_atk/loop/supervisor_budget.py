@@ -8,6 +8,7 @@ from collections.abc import Callable
 from agent_toolkit._atk import claude_connection, config_resolution, config_stage_models
 from agent_toolkit._atk.loop.supervisor_records import Operations, State
 from agent_toolkit._common import payg_spending
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 NOTICE = "オーケストレーターはClaudeの週予算で停止中、設定で解除できる"
 
@@ -55,7 +56,7 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
         try:
             change = proposal()
         except (OSError, ValueError, sqlite3.Error) as error:
-            print(f"Claudeの週予算を確認できない。次の点検で再試行する: {error}", flush=True)
+            print(f"Claudeの週予算を確認できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
             return
         if change is not None:
             if wait is None:
@@ -71,7 +72,7 @@ def reconcile(state: State, ops: Operations, save: Callable[[], None], now: floa
                 try:
                     wait["uwi"] = ops.open_failure(str(wait["proposal"]), NOTICE, context={"weekly_budget": wait})
                 except (Exception, SystemExit) as error:  # noqa: BLE001
-                    print(f"週予算の承認依頼を保存できない。次の点検で再試行する: {error}", flush=True)
+                    print(f"週予算の承認依頼を保存できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
                     return
                 save()
             return

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from mcp.types import CallToolRequestParams, CallToolResult
+from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import mcp_tools, service_transport, state
 from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -20,7 +20,7 @@ from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._atk import config
 from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._common import runtime_environment, session_activity, state_paths
+from agent_toolkit._common import delivery_class, runtime_environment, session_activity, state_paths
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
 _REJECTED = "前任を起動した会話と一致せず"
@@ -235,6 +235,10 @@ def _join_cli(service: _Service, caller: runtime_environment.CallerContext) -> t
     return call, backend
 
 
+def _text(result: CallToolResult) -> str:
+    return "\n".join(item.text for item in result.content if isinstance(item, TextContent))
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_physical_conversation_of_owner_sends_to_handoff_successor(service: _Service) -> None:
@@ -256,6 +260,7 @@ async def test_physical_conversation_of_owner_sends_to_handoff_successor(service
     stranger, refused = _join_cli(service, _cli_caller(service, "stranger", "stranger"))
     denied = await stranger("send_message", session_id=successor, prompt="新しい指示")
     assert denied.is_error and "引き継ぎ起動が確定していないため、追送は未配送です" in str(denied.content)
+    assert delivery_class.parse(_text(denied)) == delivery_class.RESENDABLE
     assert not refused.resume_calls and refused.send_calls == 0
     assert delivered.resume_calls == [successor]
 
@@ -274,6 +279,7 @@ async def test_transferred_predecessor_rejects_send_after_handoff(service: _Serv
 
     denied = await second("send_message", session_id=predecessor, prompt="前任への指示")
     assert denied.is_error and f"前任 {predecessor} への追送は未配送です" in str(denied.content)
+    assert delivery_class.parse(_text(denied)) == delivery_class.REJECTED
     assert service.backends["first"].send_calls == 0
 
 
@@ -297,6 +303,7 @@ async def test_released_successor_is_named_without_its_launch_status(service: _S
     denied = await owner("send_message", session_id=predecessor, prompt="前任への指示")
     text = str(denied.content)
     assert denied.is_error and "未配送" in text and successor in text
+    assert delivery_class.parse(_text(denied)) == delivery_class.REJECTED
     assert "`show`" in text and "`send_message`" in text and "start_status" not in text
     status = (await owner("start_status", request_id=f"handoff-{predecessor}")).structured_content
     assert status is not None and (status["request_status"], status["session_id"]) == ("started", successor)
