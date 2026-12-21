@@ -11,6 +11,16 @@
 - 候補一覧は`atk wi process-loop candidates --pull`で取得し、通信失敗を候補0件と誤認しない。
   個別確認は`atk wi list --jsonl --state=processable --selection-candidates --target-repo=<絶対パス> --target-branch=auto --pull`を使う。
   語句検索は`atk wi grep --state=processable <語>`を使う。
+- 別の場所のprocess-loopが同じ所を変えていれば、そちらのレーンに任せる。
+  通常のAWIを新しく割り当てる前に、処理中のWIの表題と所有者を`atk wi list --state=processing --target-repo=<作業ツリー> --skip-pull --no-jsonl`で読む。
+  候補と同じ機能・画面・ファイルを変えるWIの`owner`が別の場所の`process_loop`か`delegate`で、自分の場所に重なるレーンがなければ、今回は割り当てない。
+  `judgment selection`の判断は`別の場所に任せる: <場所>`で始める（`後回し`で始めると全部の場所で後回しになる印`when_idle`が付く）。
+  相手の場所が稼働中と`atk wi process-loop status`で確かめられない時（停止・応答なし）と、処理中の一覧を読めない時は、任せずに割り当てる。
+  待たせるより、後で競合を直す方が損失が小さいためである。
+  `conversation`・`user`が持つWIと、`cooldown_until`のある観測待ちのWIは重なりに数えない。
+  マージ用AWI、回答済みのUWI、処理の妨げになる不具合、最古の着手できるWI、処理中のWIを先行に持つWIは任せない。
+- 任せたWIは、次に仕分ける時に〔済〕も含めて割り当ての対象に戻し、重なりにかかわらず割り当てる。
+  見送りを1回に限るのは、重なりを理由に待たせ続けると、多くと重なるWIほど順番が来ないためである。
 - 選定結果は`atk wi process-loop judgment selection --file <JSON>`でまとめて記録し、外部条件待ちの再確認設定には`atk wi edit <WI> --recheck`を使う。
 - 改善受付の未処置分は`atk run-script improvement-intake -- list --undecided`で確認する。
   処置は`atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
