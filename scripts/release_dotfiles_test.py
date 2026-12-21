@@ -679,7 +679,7 @@ def test_scheduled_candidate_records_exit_and_ci(repo, tmp_path, monkeypatch, av
     assert row["done"]
     (tmp_path / "scheduled-releases.json").write_text(json.dumps({stamp: row}), encoding="utf-8")
     line = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
-    audit = Mock(directory=tmp_path)
+    audit = Mock(directory=tmp_path, state=supervisor_records.State("sup"))
     supervisor_audit.Audits._audit_arguments(audit)  # noqa: SLF001
     assert line == (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8")
     if available:
@@ -818,5 +818,5 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     assert ops.start.call_count == 4 and not (second / "candidate.json").exists()
     text = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
     assert "abababababababababababababababababababab" in text and "ci-link" in text and "未処理" not in text
-    supervisor_audit.Audits._audit_arguments(Mock(directory=tmp_path))  # noqa: SLF001
+    supervisor_audit.Audits._audit_arguments(Mock(directory=tmp_path, state=supervisor_records.State("sup")))  # noqa: SLF001
     assert (tmp_path / supervisor_audit.AUDIT_DIRECTORY / "releases.txt").read_text(encoding="utf-8") == text
