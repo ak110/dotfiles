@@ -48,6 +48,7 @@ UACの管理者承認モードのWindowsで、昇格したプロセスから`upd
 
 `update-dotfiles`自体は昇格した実行を拒否しない。
 GitHub ActionsのWindows runnerは昇格したtokenで初回導入と旧コミットからの更新を検証し、SSHからの更新も昇格したtokenで動くためである。
+状態ディレクトリは継承するACLで作るため、昇格した実行が書いたファイルも同じユーザーの非昇格のプロセスが読める。
 SSHの昇格したtoken（High Mandatory Level）ではRedirectionGuardが有効になり、非昇格のユーザーが作ったjunctionをたどれず`WinError 448`になった（別の作業の調査）。
 修復の工程はjunctionをたどらないため影響を受けないが、ほかの工程は昇格した実行で同じ形の失敗を起こしうる。
 

@@ -66,6 +66,7 @@ _JAPANESE_CHAR_PATTERN = re.compile("[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u4
 _ENGLISH_WORD_PATTERN = re.compile(r"[A-Za-z]+")
 
 
+# 英単語1語だけの記述は、識別子やコマンド名の単独提示と区別できないため警告しない。  pyfltr: allow-comment
 _MIN_ENGLISH_WORD_COUNT = 2
 
 
