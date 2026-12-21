@@ -435,7 +435,7 @@ async def test_every_running_place_is_listed_and_read_by_choice(
         return process_loop_remote.payload(op, args, directory=remote)
 
     # この試験は場所の選び分けを確かめるため、手元の区分とレーン数は求めない。  pyfltr: allow-comment
-    monkeypatch.setattr(process_loop_status, "repositories", lambda _operations, _now: None)
+    monkeypatch.setattr(process_loop_status, "_repositories", lambda _operations, _now: (None, None))
     context = _context(tmp_path / "local", remote_hosts=["idle", "busy"])
     peer = _Peer(running=True, answer=answer)
     context.state.clients.update(typing.cast(typing.Any, {"idle": _Peer(), "busy": peer}))

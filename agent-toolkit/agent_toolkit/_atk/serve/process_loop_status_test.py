@@ -7,6 +7,7 @@ import os
 import pathlib
 import subprocess
 import types
+from types import SimpleNamespace
 
 import pytest
 
@@ -192,9 +193,9 @@ def test_summaries_are_recomputed_when_the_lanes_or_wis_change(tmp_path: pathlib
     head.write_text("first\n", encoding="utf-8")
     calls: list[float] = []
 
-    def compute(now: float) -> list[status.Repository]:
+    def compute(now: float) -> tuple[list[status.Repository], float | None]:
         calls.append(now)
-        return [{"name": "repo", "summary": str(len(calls))}]
+        return [{"name": "repo", "summary": str(len(calls))}], None
 
     cache = status._Cached(compute, 120, lambda: status._inputs(notes))  # noqa: SLF001
     cache.get(1000)
@@ -215,6 +216,50 @@ def test_summaries_are_recomputed_when_the_lanes_or_wis_change(tmp_path: pathlib
     assert calls == [1000, 1020, 1030, 1040]
     cache.get(1040 + 120)
     assert calls[-1] == 1160
+
+
+def test_summaries_are_recomputed_when_a_cooldown_passes_or_a_worker_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """冷却期限を過ぎた区分と、担当の終了・再開を、ファイルの変更がなくても期限の前に反映する。  pyfltr: allow-comment
+
+    変更前は期限（120秒）の間、冷却が明けた未割当も担当の停止も前の値のままで、同じ時点のCLIと一致しなかった。
+    """
+    workers = ["running"]
+    monkeypatch.setattr(status, "_lane_states", lambda: tuple(workers))
+    calls: list[float] = []
+
+    def compute(now: float) -> tuple[list[status.Repository], float | None]:
+        calls.append(now)
+        return [{"name": "repo", "summary": str(len(calls))}], 1010.0 if now < 1010 else None
+
+    cache = status._Cached(compute, 120, status._lane_states)  # noqa: SLF001
+    cache.get(1000)
+    cache.get(1009)
+    assert calls == [1000]
+    cache.get(1010)
+    cache.get(1015)
+    assert calls == [1000, 1010]
+    workers[0] = "stopped"
+    cache.get(1020)
+    assert calls == [1000, 1010, 1020]
+
+
+def test_next_cooldown_is_the_earliest_future_cooldown_of_an_inbox_awi() -> None:
+    """区分を変える時刻は、未着手のAWIの未来の冷却期限のうち最も早いもの。UWIと処理中は数えない。  pyfltr: allow-comment"""
+
+    def entry(state: str, kind: str, until: str) -> SimpleNamespace:
+        return SimpleNamespace(state=state, metadata={"type": kind, "cooldown_until": until})
+
+    now = datetime.datetime(2026, 12, 22, 3, 0, tzinfo=datetime.UTC).timestamp()
+    rows = [
+        entry("inbox", "awi", "2026-12-22T03:30:00+00:00"),
+        entry("inbox", "awi", "2026-12-22T03:10:00+00:00"),
+        entry("inbox", "awi", "2026-12-22T02:00:00+00:00"),
+        entry("inbox", "uwi", "2026-12-22T03:05:00+00:00"),
+        entry("processing", "awi", "2026-12-22T03:01:00+00:00"),
+    ]
+    expected = datetime.datetime(2026, 12, 22, 3, 10, tzinfo=datetime.UTC).timestamp()
+    assert status._next_cooldown(rows, now) == expected  # noqa: SLF001
+    assert status._next_cooldown(rows[2:], now) is None  # noqa: SLF001
 
 
 def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(

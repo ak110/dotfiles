@@ -308,6 +308,14 @@ def repositories(operations: wi_operations.Operations, now: float) -> list[Repos
 
     pyfltr: allow-comment
     """
+    return _repositories(operations, now)[0]
+
+
+def _repositories(operations: wi_operations.Operations, now: float) -> tuple[list[Repository] | None, float | None]:
+    """区分とレーン数と、時刻だけで区分が次に変わりうる時刻（未来の冷却期限の最も早いもの。なければNone）。
+
+    pyfltr: allow-comment
+    """
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
     from agent_toolkit._atk.loop import snapshot as loop_snapshot  # noqa: PLC0415
 
@@ -323,10 +331,27 @@ def repositories(operations: wi_operations.Operations, now: float) -> list[Repos
     except OSError, ValueError, KeyError, TypeError:
         # 区分を求められない時も、画面のほかの部分（稼働・採用件数）は出す。  pyfltr: allow-comment
         logger.warning("process_loop_repositories_unavailable", exc_info=True)
-        return None
+        return None, None
     if queue is None or queue["repositories"] is None:
-        return None
-    return [{"name": row["name"], "summary": row["summary"]} for row in queue["repositories"]]
+        return None, None
+    rows: list[Repository] = [{"name": row["name"], "summary": row["summary"]} for row in queue["repositories"]]
+    return rows, _next_cooldown(entries, now)
+
+
+def _next_cooldown(entries: Iterable[Any], now: float) -> float | None:
+    """未着手のAWIの冷却期限のうち、`now`より後で最も早いもの。期限を過ぎると区分（未割当など）が変わる。
+
+    pyfltr: allow-comment
+    """
+    times = []
+    for entry in entries:
+        metadata = entry.metadata
+        if entry.state != "inbox" or "cooldown_until" not in metadata:
+            continue
+        until = wi_readiness.applicable_cooldown_until(metadata.get("type"), metadata["cooldown_until"])
+        if until is not None and until.timestamp() > now:
+            times.append(until.timestamp())
+    return min(times, default=None)
 
 
 _SUMMARY_SECONDS = 120
@@ -334,7 +359,8 @@ _SUMMARY_SECONDS = 120
 
 入力の変化で求め直す分が増えるため、60秒から延ばして1日の計算の回数を前と同じ程度に保つ。
 2026-12-22のeuryaleで、1回の計算は約5.5秒（負荷の高い時）、private-notesのcommitは24時間で715件（367分に分布）だった。
-期限で求め直して反映するのは、時刻で変わる区分と担当の稼働の変化だけである。
+時刻で変わる冷却期限と、担当の稼働の変化は、期限を待たずに求め直す（`_Cached`）。
+この間隔は、旧形式の依存の再確認の時刻など、それ以外の時刻による変化を拾う上限である。
 """
 
 
@@ -359,7 +385,18 @@ def _inputs(notes: pathlib.Path) -> tuple[object, ...]:
         lanes.append((directory, stamp(base)))
         lanes.extend((str(base / name), stamp(base / name)) for name in sorted(files))
     git_dir = notes / ".git"
-    return stamp(git_dir / "index"), stamp(git_dir / "logs" / "HEAD"), stamp(notes), tuple(lanes)
+    return stamp(git_dir / "index"), stamp(git_dir / "logs" / "HEAD"), stamp(notes), tuple(lanes), _lane_states()
+
+
+def _lane_states() -> tuple[object, ...]:
+    """各レーンの担当の状態（`lane_presence.state`）。担当の終了・再開で使用中の内訳が変わる。
+
+    レーンの要約は、3レーンで約0.17秒（2026-12-22、euryale）で、区分の計算より十分に軽い。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+
+    rows, unknown = lane_presence.resources()
+    return unknown, tuple(sorted((str(row.get("record_path")), lane_presence.state(row)) for row in rows))
 
 
 class _Cached:
@@ -367,11 +404,15 @@ class _Cached:
 
     求めるにはWIとレーンの登録を全部読むため、画面の取得ごとには求めない。
     割当・回収の直後も同じ場所のCLIと一致させるため、入力が変われば期限の前でも求め直す。
-    期限は、時刻で変わる区分（観測待ちの期限など）を反映するために残す。
+    冷却期限を過ぎると区分が変わるため、`compute`が返す次の冷却期限を過ぎた値は使わない。
+    担当の稼働の変化は`inputs`に含める（`_lane_states`）。
     """
 
     def __init__(
-        self, compute: Callable[[float], list[Repository] | None], seconds: float, inputs: Callable[[], object]
+        self,
+        compute: Callable[[float], tuple[list[Repository] | None, float | None]],
+        seconds: float,
+        inputs: Callable[[], object],
     ) -> None:
         self._compute = compute
         self._seconds = seconds
@@ -380,12 +421,14 @@ class _Cached:
         self._at: float | None = None
         self._key: object = None
         self._value: list[Repository] | None = None
+        self._changes_at: float | None = None
 
     def get(self, now: float) -> list[Repository] | None:
         with self._lock:
             key = self._inputs()
-            if self._at is None or key != self._key or not 0 <= now - self._at < self._seconds:
-                self._value = self._compute(now)
+            expired = self._at is None or not 0 <= now - self._at < self._seconds
+            if expired or key != self._key or (self._changes_at is not None and now >= self._changes_at):
+                self._value, self._changes_at = self._compute(now)
                 self._at = now
                 self._key = key
             return self._value
@@ -591,7 +634,7 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
     """
     store = loop_observations.register(app, context, runner.root)
     local = Samples(lambda now, _previous: throughput(operations, now))
-    summaries = _Cached(lambda now: repositories(operations, now), _SUMMARY_SECONDS, lambda: _inputs(operations.private_notes))
+    summaries = _Cached(lambda now: _repositories(operations, now), _SUMMARY_SECONDS, lambda: _inputs(operations.private_notes))
 
     async def sample(host: str) -> _HostStatus:
         now = clock()
