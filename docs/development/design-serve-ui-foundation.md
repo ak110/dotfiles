@@ -1,0 +1,133 @@
+# 画面の部品と機械検査の設計記録
+
+[設計記録の索引](design.md)
+
+`atk serve`の画面で、間隔・整列・処理中と失敗の表示を画面ごとに書かず、共通の部品に持たせるための記録である。
+作成と検収の手順は[画面の作成と検収](design-serve-ui-acceptance.md)と`.claude/skills/develop-dotfiles/references/browser.md`「画面の作成と検収」にある。
+本書は同じ作業の工程2（WI 20261221-011709-002.md）で作り、工程3（WI 20261221-011709-003.md）で全画面を移す。
+
+## 作り直した理由
+
+2026年12月20日の「ファイル名をコピー」は、共通関数`attachScrollEdges`が作る「先頭へ」「末尾へ」の群（`span.scroll-edges`）の外に置かれた。
+外側の容器には間隔の規則がなく、実測でコピー→先頭へが0px、先頭へ→末尾へが4pxだった。
+当時のCSSにはmargin 176か所・padding 142か所・gap 108か所があり、操作群の容器は9種類以上、JSによる`style`の直接操作は12か所あった。
+間隔を群の境界ごとに画面の側で決められる構造が残る限り、規範を足しても同じ型の不具合が続くと判断した。
+
+## 基盤の選定
+
+2026年12月21日に候補を比べ、標準のHTML・CSS・JSに自前の小さな配置部品と機械検査を足す案を採用した。
+試作と実測は委譲元のセッションの一時領域（`ui-foundation.md`と試作一式）で行い、要点を下に残す。
+
+| 候補 | 判定 | 理由 |
+| --- | --- | --- |
+| 標準のHTML・CSS・JS＋自前の部品と検査 | 採用 | ビルドも依存も要らない。入れ子の操作群を`display: contents`で1つの群に畳めるため、群の境界で間隔がずれない。既存のトークンと試験の選択子をそのまま使え、画面ごとに段階的に移せる |
+| Web Awesome 3（無料版） | 次点 | 部品は揃うが、試作のダイアログ1つで88ファイル・gzip約100KB（当時のstatic全体の約6割）を読み込んだ。Shadow DOMの部品と既存のCSS・テーマの並存、2〜6週ごとの版とCSS partの改名への追従が重い。入れ子に既定のクラスを付けると間隔が8px・16pxにずれた |
+| Tailwind CSS v4 | 却下 | 本番ではビルド工程が要る。JSで組み立てたクラスはCSSに生成されず黙って崩れた（試作で間隔0px）。間隔の数値を使う箇所ごとに選ぶ判断も残る |
+| UnoCSS runtime | 却下 | Tailwindと同じく間隔の数値を箇所ごとに選ぶ判断が残り、本番の利用例が見当たらなかった |
+| Pico CSS・Shoelace | 却下 | 保守が終わっている（Shoelaceの後継はWeb Awesome） |
+| Material Web | 却下 | 保守モード（2024年6月の宣言） |
+| petite-vue・Preact＋htm | 却下 | 更新が止まっているか、既存の命令的なDOM構築の全面的な書き換えになる |
+| Lit・Alpine.js | 保留 | 部品を作る基盤やリアクティブ層で、間隔・整列の問題は解かない。状態を持つ部品が要ったときに改めて比べる |
+| Open Props | 却下 | 中身はトークンだけで、既存の`--space-*`などと役割が重なる |
+
+試作の実測（Chromium）では、採用案で操作群が1280幅・320幅とも8px等間隔になり、320×640の保存失敗のダイアログは文が枠の幅で折り返してスクロールなしで読めた。
+試作で次の2つの不具合が見つかり、どちらも部品の側で防ぐ。
+
+- 全要素の`margin: 0`のリセットはダイアログの中央寄せ（`margin: auto`）を消す。
+  部品の`ui-dialog`が`margin: auto`を持つ。
+- 処理中にボタンを`disabled`にするとフォーカスが`body`へ落ちる。
+  処理中は`aria-disabled`で受け付けを止める規約にした。
+
+未確認の範囲: 試作の実測はPlaywright同梱のChromiumだけで行い、Firefox・WebKit・Windowsの実ブラウザーとスクリーンリーダーの読み上げは試していない。
+
+## 層の構成
+
+全てのCSSを`@layer reset, tokens, legacy, primitives, components, screens`のどれかに入れる（宣言は`static/app.css`の先頭）。
+後の層ほど優先され、詳細度は同じ層の中でだけ比べられる。
+
+| 層 | 置くもの | 間隔（margin・padding・gap） |
+| --- | --- | --- |
+| `reset` | 部品で`hidden`属性を常に有効にする規則など | 書ける |
+| `tokens` | `:root`の色・余白・文字のトークン | 書ける |
+| `legacy` | 部品へ移していない画面の既存の指定（`static/app*.css`の従来の本文） | 許可リストにある既存の指定だけ |
+| `primitives` | 配置部品（`static/app_ui.css`） | 書ける |
+| `components` | 状態や見た目を持つ部品（`static/app_ui.css`） | 書ける |
+| `screens` | 画面に固有の指定（色の意味、表示の切替など） | 書けない |
+
+`legacy`は要求の5層にない移行用の層で、部品の層より下に置いた。
+従来のCSSを層の外に残すと、層の外の規則は全ての層に勝つため、部品の指定が従来の要素向けの規則（`button`の余白など）に負ける。
+従来のCSSを1つの層に包めば、従来の規則どうしの優先順は変わらず、部品のクラスを付けた要素だけで部品の指定が勝つ。
+工程3で全画面を移し終えたら`legacy`を空にして宣言から除く。
+
+## 部品の一覧と使い方
+
+画面の側は、要素の役割に合う部品のクラスを付け、並べる順序だけを書く。
+合う部品がなければ画面の側で間隔を補わず、`static/app_ui.css`の部品を足すか広げる。
+
+| 部品 | 役割 | 使い方 |
+| --- | --- | --- |
+| `ui-stack` | 縦の積み重ね。子の間隔を`--space-3`でそろえ、子の外側の余白を消す | 区画や本文の段落の並び。詰めるときは`data-density="compact"`（`--space-2`） |
+| `ui-cluster` | ラベルや状態の印の横並び。折り返す | 操作を含まない情報の並び |
+| `ui-actions` | 操作群。子の間隔を`--space-2`でそろえ、折り返す。子の`ui-actions`は`display: contents`で外側の群に畳む | 同じ対象への操作をまとめる。右寄せは`data-align="end"`。共通関数が操作を足すときも、この群の中へ入れ子の`ui-actions`として足す |
+| `ui-split` | 読む内容と操作の組。最初の子が残りの幅を使い、最後の子を行末へ寄せる | 失敗の理由と再取得のボタン、見出しと操作など |
+| `ui-notice` | 通知。`data-tone`（`error`・`warning`・`success`）で色を決め、文は枠の幅いっぱいに折り返す | 文は`span.ui-notice-text`（改行を保つ）。閉じる操作は`button.ui-notice-dismiss`を文の前に置き、右上へ回り込ませる |
+| `ui-notice[data-pinned]` | スクロールする領域の上端に留める通知。領域より高い時だけ通知の中をスクロールし、高さ30rem以下の画面では流れの中に置く | ダイアログ本文の操作結果 |
+| `ui-dialog` | ネイティブの`<dialog>`を使うダイアログ。`ui-dialog-header`・`ui-dialog-body`・`ui-dialog-footer`の3段で、本文だけをスクロールする | `showModal()`で開く。Escapeで閉じると開いた操作へフォーカスが戻る |
+
+処理中の操作は`common.js`の`setBusy(button, busy)`で表す。
+`aria-busy`と`aria-disabled`を付け外しし、`disabled`は使わないため、押した操作にフォーカスが残る。
+`ui-actions`・`ui-split`の中のボタンは、処理中に文言の色を透明にして同じ位置に回転の印を重ね、外寸と位置を変えない。
+クリックの処理は`aria-disabled="true"`の間の操作を無視する。
+文言を「再取得中」などに差し替えると幅が変わるため、処理中であることを文で伝えるときは操作の外の状態表示（`role="status"`）に書く。
+
+例（WI詳細の見出しの操作群）:
+
+```html
+<div id="detail-scroll-actions" class="ui-actions" data-align="end">
+  <button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー">…</button>
+  <!-- attachScrollEdgesが「先頭へ」「末尾へ」を<span class="ui-actions">で足す -->
+</div>
+```
+
+## 機械検査
+
+`agent-toolkit/agent_toolkit/_testing/serve_layout_guard.py`が静的資産の全件を読み、次を違反として数える。
+試験は`agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_test.py`で、通常の`pytest`とpyfltrの試験で動く。
+
+- 層`reset`・`tokens`・`primitives`・`components`の外（`legacy`・`screens`・層の外）でのmargin・padding・gap。
+- IDセレクターを含む規則での配置（margin・padding・gap・position・inset・display・grid・flex・整列・順序・寸法）。
+  全ての層で数える。
+- JSでの`style`の直接操作（`.style`、`setAttribute("style")`、文字列の`style=`）と、HTMLの`style`属性。
+
+部品へ移していない画面の既存の違反は`agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_allowlist.txt`に1行ずつ列挙する（工程2の時点でCSS 543行、styleの直接操作12行の計555行）。
+試験は実際の違反と許可リストの完全な一致を求めるため、新しい違反も、解消した後に残った行も失敗になる。
+許可リストへ行を足して試験を通すことはせず、解消した行は`uv run --frozen python -m agent_toolkit._testing.serve_layout_guard --shrink`で消す（この操作は行を足さない）。
+部品の`static/app_ui.css`と、移した要素（`_MIGRATED`に列挙）は許可リストにも載せられない。
+
+実ブラウザーの試験では、同モジュールの`ACTION_GAPS_SCRIPT`で表示中の操作群ごとに、入れ子を畳んだ操作の並びと隣どうしの間隔を測る。
+操作群を変えた画面の試験は、この結果で間隔が全て等しいことを確かめる。
+
+## 移行済みの要素
+
+| 要素 | 移した内容 | 試験 |
+| --- | --- | --- |
+| WI詳細の見出しの操作群（コピー・先頭へ・末尾へ） | `#detail-scroll-actions`を`ui-actions`にし、`attachScrollEdges`は呼び出し元が`ui-actions`のとき入れ子の`ui-actions`で足す。IDセレクターでの配置を除いた | `browser_wi_copy_test.py`の`test_detail_header_actions_are_one_evenly_spaced_group`（1280×800・320×640で8px・8px。1280×800では閉じる操作までも8px） |
+| WIのダイアログの通知（詳細・登録・削除の`*-alert`・`*-status`） | `.dialog-message`を`ui-notice[data-pinned]`にし、閉じる操作を回り込ませた。文の高さの上限（`30svh`）を除いた | `browser_wi_detail_failures_test.py`の`test_save_failure_notice_wraps_at_body_width_without_scroll` |
+| 設定のホストごとの取得失敗と再取得 | 失敗の行を`ui-split`、全体を`ui-notice`と`ui-stack`にした。再取得中も行とボタンを残し、`setBusy`で処理中を示す | `browser_settings_hosts_test.py`の`test_host_retry_keeps_focus_and_size_while_reading`（320・1280幅で外寸・位置・フォーカスが変わらず、二重に送らない） |
+
+部品そのものの約束（入れ子の等間隔、処理中の外寸とフォーカス、ダイアログの中央寄せと通知の折り返し、Escape後のフォーカス）は`browser_ui_components_test.py`が配信するCSSだけで確かめる。
+
+移行前の実測は次のとおり。
+
+- WI詳細の操作群は、1280×800と320×640のどちらでもコピー→先頭へ0px、先頭へ→末尾へ4pxだった。
+- 320×640の保存失敗の通知は、文の幅が153px（通知の幅は231px）、文の高さが`30svh`の上限の192pxで、中をスクロールしないと読めなかった。
+  改善受付181fbaa1の「192px」は、この高さの上限にあたる。
+- 設定の再取得は、押すと失敗の行が読み込み中の間だけ消え、押したボタンからフォーカスが外れていた。
+  再取得の後に続く自動の読み直しでも同じことが起きた。
+
+## 残す指定と工程3への引き継ぎ
+
+- WI詳細の見出しの格子（`#screen-wi #detail-dialog .dialog-header`）と狭い幅で操作群を2段目へ送る指定は、見出しの部品化と合わせて工程3で移す。
+- 設定の失敗表示の外側の余白（`#settings-content .settings-host-failures`の`margin-block`）は、設定の区画全体を`ui-stack`へ移すときに除く。
+- `ui-dialog`はまだどの画面も使っていない。
+  工程3でWI・計画・process-loopのダイアログを移すときに使う。
