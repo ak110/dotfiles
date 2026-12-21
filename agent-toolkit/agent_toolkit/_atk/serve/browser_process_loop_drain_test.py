@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import pathlib
@@ -82,16 +83,24 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await button.scroll_into_view_if_needed()
         await _shot(page, "section-320")
 
-        for width, height, scheme in ((320, 640, "light"), (1280, 800, "dark")):
+        for width, height, scheme in ((320, 640, "light"), (320, 480, "dark"), (1280, 800, "dark")):
             await page.set_viewport_size({"width": width, "height": height})
             await page.emulate_media(color_scheme=typing.cast(typing.Any, scheme))
             await button.focus()
             await button.press("Enter")
             await expect(dialog).to_be_visible()
+            await expect(page.locator("#process-loop-drain-heading")).to_be_in_viewport(ratio=1)
+            await expect(page.locator("#process-loop-drain-close")).to_be_in_viewport(ratio=1)
             await expect(page.locator("#process-loop-drain-target")).to_have_text(place)
             await expect(page.locator("#process-loop-drain-target")).to_be_in_viewport(ratio=1)
             await expect(page.locator("#process-loop-drain-publisher")).to_contain_text("2件のリポジトリの公開担当")
-            await expect(page.locator("#process-loop-drain-cancel")).to_be_focused()
+            for item in [*_REPOS, "担当を変更"]:
+                await expect(page.locator("#process-loop-drain-publisher")).to_contain_text(item)
+            if height == 480:
+                await expect(page.locator("#process-loop-drain-close")).to_be_focused()
+                await submit.scroll_into_view_if_needed()
+            else:
+                await expect(page.locator("#process-loop-drain-cancel")).to_be_focused()
             await expect(submit).to_be_in_viewport(ratio=1)
             overflow = await dialog.evaluate(_OVERFLOW)
             assert not overflow
@@ -103,9 +112,25 @@ async def test_drain_is_confirmed_shown_and_resumed(
         assert cli.calls == [], "確認を閉じただけでは送らない"
 
         cli.error = "失敗: 別の保存がprocess-loopのサービスを操作している"
+        release = asyncio.Event()
+
+        async def hold(route: playwright.async_api.Route) -> None:
+            await release.wait()
+            await route.continue_()
+
+        await page.route("**/api/process-loop/drain", hold, times=1)
         await button.click()
-        await submit.click()
+        try:
+            await submit.click()
+            await expect(button).to_have_attribute("aria-busy", "true")
+            await expect(page.locator("#process-loop-drain-cancel")).to_be_disabled()
+            await expect(page.locator("#process-loop-drain-close")).to_be_disabled()
+            await page.keyboard.press("Escape")
+            await expect(dialog).to_be_visible()
+        finally:
+            release.set()
         await expect(page.locator("#process-loop-drain-alert")).to_contain_text("別の保存が")
+        await expect(page.locator("#process-loop-drain-cancel")).to_be_enabled()
         await expect(submit).to_be_in_viewport(ratio=1)
         await _shot(page, "failed-1280")
         cli.error = ""

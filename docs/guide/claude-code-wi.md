@@ -390,7 +390,7 @@ atk wi glatasks update --list-id 10 --task-id 101 --status completed --append-no
 稼働中の担当への依頼などは`atk wi process-loop tell`で伝える。
 修正が必要なら、作業の重複を避けてその場で進めるか、調査結果を担当やAWIに引き継ぐ。
 
-端末でセッションを開かずに、`atk serve`のprocess-loop画面の「介入」からも起動できる。
+端末でセッションを開かずに、`atk serve`のprocess-loop画面の「介入・停止」からも起動できる。
 対象リポジトリを選んで依頼文を入れ「起動」を押すと、`atk run-skill --target-repo <作業ツリー> --args <依頼文> agent-toolkit:intervene`が起動する。
 起動するホストは、画面が表示している場所（`atk serve`のホストか`remote_hosts`の接続先）である。
 選べるのは、そのホストで`process_loop`が有効で作業ツリーのパスを持つ登録である（`atk config repos set <リポジトリ> --process-loop --path <作業ツリー>`）。

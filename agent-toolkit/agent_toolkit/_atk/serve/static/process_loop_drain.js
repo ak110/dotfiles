@@ -36,10 +36,16 @@ function setResult(message, tone) {
   result.replaceChildren(...textWithIdentifiers(message));
 }
 
-async function send(host, action, pressed) {
+function setSending(busy) {
+  sending = busy;
+  setBusy(button, busy);
+  setBusy(submit, busy);
+  for (const element of closeButtons) element.disabled = busy;
+}
+
+async function send(host, action) {
   if (sending) return null;
-  sending = true;
-  setBusy(pressed, true);
+  setSending(true);
   try {
     const response = await fetch(`${BASE_PATH}/api/process-loop/drain`, {
       method: "POST",
@@ -51,8 +57,7 @@ async function send(host, action, pressed) {
   } catch (error) {
     return {error: error.message};
   } finally {
-    sending = false;
-    setBusy(pressed, false);
+    setSending(false);
   }
 }
 
@@ -65,7 +70,7 @@ button.addEventListener("click", async () => {
   setResult("");
   if (status.drain) {
     const {label, host} = place;
-    const outcome = await send(host, "resume", button);
+    const outcome = await send(host, "resume");
     if (outcome === null) return;
     if (outcome.error) setResult(`${label}の受け付けを再開できませんでした: ${outcome.error}`, "error");
     else setResult(`${label}の受け付けを再開しました。`, "success");
@@ -74,17 +79,22 @@ button.addEventListener("click", async () => {
   }
   confirmed = place;
   target.replaceChildren(...textWithIdentifiers(place.label));
-  const count = (status.publishes ?? []).length;
-  publisher.hidden = !count;
-  publisher.textContent = `この場所は${count}件のリポジトリの公開担当です。止まった後は、ほかの場所の成果が取り込まれません。担当は atk config repos set の --publisher で移します。`;
+  const repos = status.publishes ?? [];
+  publisher.hidden = !repos.length;
+  publisher.replaceChildren(...textWithIdentifiers(
+    `この場所は${repos.length}件のリポジトリの公開担当です（${repos.join("、")}）。停止後はほかの場所の成果を取り込めません。設定の publisher で「担当を変更」できます。`
+  ));
   alertText.hidden = true;
-  openDialog(dialog, button, closeButtons[1]);
+  openDialog(dialog, button, closeButtons[0]);
+  dialog.scrollTop = 0;
+  target.closest(".ui-dialog-body").scrollTop = 0;
+  if (dialog.scrollHeight <= dialog.clientHeight) closeButtons[1].focus();
 });
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
   const asked = confirmed;
-  const outcome = await send(asked.host, "drain", submit);
+  const outcome = await send(asked.host, "drain");
   if (outcome === null) return;
   if (outcome.error) {
     const message = `${asked.label}を終了待ちにできませんでした: ${outcome.error}`;
@@ -101,7 +111,7 @@ form.addEventListener("submit", async event => {
 for (const element of closeButtons) element.addEventListener("click", () => closeDialog(dialog));
 dialog.addEventListener("cancel", event => {
   event.preventDefault();
-  closeDialog(dialog);
+  if (!sending) closeDialog(dialog);
 });
 
 document.addEventListener("atk-loop-place", ({detail}) => {
