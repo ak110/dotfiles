@@ -1,5 +1,6 @@
 import functools
 import pathlib
+import random
 import sys
 import tempfile
 from collections.abc import Callable, Iterable
@@ -130,14 +131,27 @@ def make_filename_completer(
     return complete
 
 
-def max_existing_seq(private_notes: pathlib.Path, timestamp_prefix: str) -> int:
-    """同一タイムスタンププレフィックスを持つファイルの最大連番を、年月配置全体から返す。
+def _first_seq() -> int:
+    """その秒の最初の連番を、1回に複数を追加しても3桁に収まる範囲から乱数で選ぶ。
 
-    例えば`{prefix}-001.md`と`{prefix}-003.md`が存在する場合は3を返す。
-    非連続連番でも新規生成側で既存ファイルへ衝突しないよう最大値を基準にする。
+    連番は手元のクローンだけを見て決まり、常に1から始めると、同じ秒に追加した別のホストと必ず同名になる。
+    同名は後のrebaseで競合になり、解消するまで、そのホストは更新を保存できない。
+
+    pyfltr: allow-comment
+    """
+    return random.randint(1, 900)
+
+
+def next_seq(private_notes: pathlib.Path, timestamp_prefix: str) -> int:
+    """同一タイムスタンププレフィックスの次の連番を、年月配置全体から決める。
+
+    `{prefix}-001.md`と`{prefix}-003.md`が存在する場合は4を返す。
+    非連続連番でも既存ファイルへ衝突しないよう最大値を基準にする。
     inboxだけを対象にすると、同一秒に採番したエントリが状態遷移した後の再投入で
     連番が再発行され、`adopted`・`rejected`等の既存エントリと同名衝突を起こすため、
     年月配置全体を走査対象にする。
+
+    pyfltr: allow-comment
     """
     max_seq = 0
     for name in existing_entry_filenames(private_notes):
@@ -148,4 +162,4 @@ def max_existing_seq(private_notes: pathlib.Path, timestamp_prefix: str) -> int:
         except ValueError:
             continue
         max_seq = max(max_seq, seq)
-    return max_seq
+    return max_seq + 1 if max_seq else _first_seq()
