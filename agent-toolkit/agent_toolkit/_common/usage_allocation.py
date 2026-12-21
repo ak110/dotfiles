@@ -117,9 +117,9 @@ class LimitPolicy(_Record):
     reserve_percent: Annotated[int, pydantic.Field(ge=0, le=100)] | None = pydantic.Field(
         default=None,
         description=(
-            "ユーザーの手動利用のために、委譲のサブスクリプション利用で使い残す週枠の割合（%）。"
+            "ユーザーの手動利用のために、委譲のサブスクリプション利用で使い残す週の利用枠の割合（%）。"
             "Codexは週の経過に合わせて減らし、使用率が100から引いた値に届いたら委譲の新規起動を止める。"
-            "Claudeは値によらず週枠を取り置かず、nullでなければ、続ける手段がない時に次回リセット前に尽きる見込みの新しい作業を後回しにする。"
+            "Claudeは値によらず週の利用枠を取り置かず、nullでなければ、続ける手段がない時に次回リセット前に尽きる見込みの新しい作業を後回しにする。"
             "nullは保護せず枯渇まで使う。Codexの自動リセットを許可したアカウントでは取り置かない。"
         ),
     )
@@ -149,7 +149,7 @@ class Decision(_Record):
     reserve_reason: Identifier | None = None
     limits: tuple[LimitPolicy, ...] = pydantic.Field(
         default=(),
-        description="製品ごとの上限での待機と週枠の取り置き。製品は1つにつき1件で、省略した製品は初回方針を使う。",
+        description="製品ごとの上限での待機と週の利用枠の取り置き。製品は1つにつき1件で、省略した製品は初回方針を使う。",
     )
 
     @pydantic.field_validator("limits")

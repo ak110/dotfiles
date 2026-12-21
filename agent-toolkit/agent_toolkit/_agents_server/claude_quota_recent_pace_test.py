@@ -81,7 +81,7 @@ def test_recent_consumption_that_exhausts_the_week_still_blocks(monkeypatch: pyt
     decision = _decision(now)
     assert decision.blocked
     assert decision.reason == "pace"
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
         manager_start.check_claude_quota("execute")
     # 消費が止まれば、遅くとも直近の区間が過ぎた時点で解ける（二分探索の精度は1秒）。  pyfltr: allow-comment
     window, _prediction = claude_quota_guard.observed(now=now)
@@ -111,7 +111,7 @@ def test_launches_pass_until_a_fast_observation_arrives(monkeypatch: pytest.Monk
     later = _observe(monkeypatch, 19.6 + 0.5, 40.0)
     assert later > now
     assert _decision(later).reason == "pace"
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
         manager_start.check_claude_quota("execute")
 
 

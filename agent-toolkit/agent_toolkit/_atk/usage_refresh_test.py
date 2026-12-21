@@ -729,4 +729,4 @@ def test_fable_limited_right_is_reobserved_inside_the_shared_weekly_window(monke
         config_usage._window_display_name(config_usage.normalized_window(window))
         for window in usage_observation.latest_windows("claude", "team-premium")
     }
-    assert "週 · Fable（全体の週次枠の内数）" in names
+    assert "週 · Fable（全体の週の利用枠の内数）" in names

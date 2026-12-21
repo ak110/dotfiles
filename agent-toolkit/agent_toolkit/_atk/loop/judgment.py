@@ -91,7 +91,7 @@ def lanes() -> frozenset[str] | None:
 
 def require_current(directory: pathlib.Path, session_id: str | None) -> None:
     if state_file.current(directory, session_id) is None:
-        raise ValueError(Check.OWNER.explain("判断の記録は現在のオーケストレーターの会話から行う"))
+        raise ValueError(Check.OWNER.explain("判断の記録は現在のオーケストレーターのセッションから行う"))
 
 
 def _current_record(directory: pathlib.Path, session_id: str | None) -> Judgment:

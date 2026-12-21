@@ -79,7 +79,7 @@ def test_candidate_stops_at_first_failed_gate(
     monkeypatch.setattr(ci_candidate, "main", ci)
     code = lane_candidate.main(["--target-branch", "release-test", base])
     if failure == "format":
-        with pytest.raises(ValueError, match="作業項目のファイル名") as rejected:
+        with pytest.raises(ValueError, match="WIのファイル名") as rejected:
             verify_publication_candidate(repo, head, "release-test")
         detail = capsys.readouterr().err
         assert code == 1 and head[:12] in detail and str(rejected.value) in detail

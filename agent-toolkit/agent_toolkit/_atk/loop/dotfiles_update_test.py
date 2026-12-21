@@ -226,14 +226,10 @@ def _failed_update(tmp_path: pathlib.Path) -> dotfiles_update.UpdateResult:
             )
         return _completed(argv, stdout={"--abbrev-ref": "origin/master", "--verify": "a" * 40}.get(argv[2], ""))
 
-    return dotfiles_update.apply_update(
-        tmp_path, attempted=set(), run=run, command="fixture-update", version_probe=_mismatch
-    )
+    return dotfiles_update.apply_update(tmp_path, attempted=set(), run=run, command="fixture-update", version_probe=_mismatch)
 
 
-def test_a_failed_update_hands_over_the_redacted_output(
-    hosts, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_failed_update_hands_over_the_redacted_output(hosts, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """定期の仕事と起動失敗時の自動更新のどちらでも、失敗の理由を再実行せずに読める。  pyfltr: allow-comment"""
     result = _failed_update(tmp_path)
     assert result.status == "failed" and result.reason.count("古い行") < 30

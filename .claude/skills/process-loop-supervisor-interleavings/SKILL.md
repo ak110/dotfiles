@@ -1,5 +1,5 @@
 ---
-verified-digest: 3446e21c0f9fc5cbdb04919214fe90a9230ada3e6300569107d2ec4dddf09623
+verified-digest: bd98d252d5afe423f62f7a19ebb2f26fd77f08c723a40c9517750243354e7522
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -141,6 +141,11 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月21日、交代の理由へ失敗したセッションのエラーの抜粋を加え、通知の文面を直した（WI 20261221-122835-001・20261221-122638-001）。
+理由の文字列と文面だけの変更で、交代の条件と状態遷移は変わらない。
+Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
+抜粋の内容と伏せ字は`runner_test.py`が直接確かめる。
 
 2026年12月19日、成否の分からないまま見限ったオーケストレーターの起動の照会を、見限ってから1時間を過ぎた後は10分ごとに1件ずつ順に行う形へ減らした（`supervisor_handoff.py`・`supervisor_records.py`、WI 20261219-225633-001）。
 1時間の後に照会をやめる案は採らない。

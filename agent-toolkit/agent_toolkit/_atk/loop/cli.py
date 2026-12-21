@@ -187,7 +187,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     if isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
     if state.get("supervisor_id"):
-        print(f"スーパーバイザーの会話ID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
+        print(f"スーパーバイザーのセッションID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
     try:
         stopped = json.loads((directory / "stopped.json").read_text(encoding="utf-8"))
         if isinstance(resume := stopped.get("resume_at"), (int, float)):
@@ -272,17 +272,20 @@ def orchestrator_line(state: dict[str, Any], status: str | None) -> str:
     if phase == "動作中":
         return f"オーケストレーター: {name}、動作中（turnを実行中）"
     if phase == "起動待ち":
-        return f"オーケストレーター: 動いていない（{'。'.join(waits)}）。直前の会話: {name}"
+        return f"オーケストレーター: 動いていない（{'。'.join(waits)}）。直前のセッション: {name}"
     if phase == "待機中" and status is not None:
         return f"オーケストレーター: {name}、turnの区切りで待機中（届いた伝言で再開する）"
     if phase is None:
-        return f"オーケストレーター: {name}、会話の状態を照会できない"
+        return f"オーケストレーター: {name}、セッションの状態を照会できない"
     if status is None:
         return (
-            f"オーケストレーター: 動いていない（会話はagents_serverの登録に無い。"
-            f"スーパーバイザーが次の起こしで再開を試み、再開できなければ交代する）。直前の会話: {name}"
+            f"オーケストレーター: 動いていない（セッションはagents_serverの登録に無い。"
+            f"スーパーバイザーが次の起こしで再開を試み、再開できなければ交代する）。直前のセッション: {name}"
         )
-    return f"オーケストレーター: 動いていない（会話の状態: {status}。後任の起動の見込みは記録から示せない）。直前の会話: {name}"
+    return (
+        f"オーケストレーター: 動いていない（セッションの状態: {status}。後任の起動の見込みは記録から示せない）。"
+        f"直前のセッション: {name}"
+    )
 
 
 def build_handoff_parser(parser: argparse.ArgumentParser) -> None:
@@ -302,8 +305,9 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     current = _own_session()
     if state_file.current(directory, current) is None:
         outcome.report_failure(
-            "交代を求められるのは今のオーケストレーターの会話だけ",
-            next_action="オーケストレーターの会話から実行する。今のオーケストレーターはatk wi process-loop statusで確かめる",
+            "交代を求められるのは今のオーケストレーターのセッションだけ",
+            next_action="オーケストレーターのセッションから実行する。"
+            "今のオーケストレーターはatk wi process-loop statusで確かめる",
             check=Check.OWNER,
         )
         return USAGE_ERROR
@@ -326,7 +330,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
 
 def build_exec_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "argv", nargs=argparse.REMAINDER, metavar="ATK_ARGS", help="スーパーバイザーの会話IDで実行するatkの引数（--の後）"
+        "argv", nargs=argparse.REMAINDER, metavar="ATK_ARGS", help="スーパーバイザーのセッションIDで実行するatkの引数（--の後）"
     )
 
 
@@ -343,8 +347,9 @@ def cmd_exec(args: argparse.Namespace) -> int:
         return USAGE_ERROR
     if argv[:2] == ["wi", "process-loop"] or (exit_code := orchestrator_identity.rerun_as_supervisor(argv)) is None:
         outcome.report_failure(
-            "スーパーバイザーの会話IDで実行できるのは今のオーケストレーターの会話からのatkの操作だけ",
-            next_action="オーケストレーターの会話から実行する。今のオーケストレーターはatk wi process-loop statusで確かめる",
+            "スーパーバイザーのセッションIDで実行できるのは今のオーケストレーターのセッションからのatkの操作だけ",
+            next_action="オーケストレーターのセッションから実行する。"
+            "今のオーケストレーターはatk wi process-loop statusで確かめる",
             check=Check.OWNER,
         )
         return USAGE_ERROR
@@ -533,7 +538,7 @@ def build_candidates_parser(parser: argparse.ArgumentParser) -> None:
         "--all",
         action="store_true",
         dest="show_all",
-        help="全件を表題付きで出す（省略時は、会話で最初の表では一部の表題を、2回目からは変わらない候補を省く）",
+        help="全件を表題付きで出す（省略時は、セッションで最初の表では一部の表題を、2回目からは変わらない候補を省く）",
     )
 
 

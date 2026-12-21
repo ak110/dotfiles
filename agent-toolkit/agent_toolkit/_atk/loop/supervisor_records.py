@@ -431,10 +431,10 @@ AUDIT_LABEL = "監査役"
 AUDIT_DIRECTORY = "audit"
 AUDIT_LAST = "last.md"
 AUDIT_LINE_FINDINGS = (
-    "監査役（スーパーバイザーが1時間ごとに起動する独立した会話）の伝言。"
+    "監査役（スーパーバイザーが1時間ごとに起動する独立したセッション）の伝言。"
     "各項目を処置するか、処置しない理由をturnの出力に残す（次の監査役が確かめる）。"
 )
-AUDIT_LINE_QUIET = "監査役（スーパーバイザーが1時間ごとに起動する独立した会話）の結果。伝言は無い。"
+AUDIT_LINE_QUIET = "監査役（スーパーバイザーが1時間ごとに起動する独立したセッション）の結果。伝言は無い。"
 """process-loop画面は`伝言は無い。`の有無で、監査の伝言の有無を見分ける（`static/process_loop.js`）。  pyfltr: allow-comment"""
 AUDIT_URGENT = "【重要】"
 """監査役の返却がこの印を持てば、すぐに起こす。持たない伝言は急がない項目として扱う。  pyfltr: allow-comment"""

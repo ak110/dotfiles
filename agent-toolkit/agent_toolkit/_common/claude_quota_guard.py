@@ -13,7 +13,7 @@ from agent_toolkit._common import display_time, file_lock, state_paths, usage_fo
 from agent_toolkit._common.atomic_file import atomic_write
 
 # 週次枠の保護で止めたときの除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
-REASON_PREFIX = "Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
+REASON_PREFIX = "Claudeの週の利用枠の保護により新規Claudeサブスク委譲を抑制した"
 
 STALE_SECONDS = usage_observation.FRESH_SECONDS
 RECENT_SECONDS = 3 * 3600.0
