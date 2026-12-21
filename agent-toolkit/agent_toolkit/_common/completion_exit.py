@@ -9,6 +9,7 @@ from typing import Literal
 
 from agent_toolkit._common import host_homes, session_record_paths, transcript
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.send_to_user import COMPLETION_KIND, normalize_completion_message
 
 LAUNCH_ENV = "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID"
@@ -52,9 +53,7 @@ def read_state(path: pathlib.Path) -> dict:
 
 
 def write_state(path: pathlib.Path, state: dict) -> None:
-    pending = path.with_suffix(".pending.txt")
-    pending.write_text(json.dumps(state), encoding="utf-8")
-    pending.replace(path)
+    atomic_write(path, json.dumps(state))
 
 
 def _receipt_path(session: str, identifier: object, root: pathlib.Path | None) -> pathlib.Path | None:

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import filelock
 from agent_toolkit._atk.wi.constants import WI_STATES
-from agent_toolkit._common import private_notes, process_tree, wi_layout
+from agent_toolkit._common import atomic_file, private_notes, process_tree, wi_layout
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
 
@@ -131,9 +131,7 @@ def report(failures: list[tuple[str, str]], state: pathlib.Path, root: pathlib.P
                     current[key]["saved"] = result.returncode == 0
                 finally:
                     body.unlink(missing_ok=True)
-            temporary = state.with_suffix(".new")
-            temporary.write_text(json.dumps(current, ensure_ascii=False), encoding="utf-8")
-            temporary.replace(state)
+            atomic_file.atomic_write(state, json.dumps(current, ensure_ascii=False))
     except process_tree.ReclaimError:
         raise
     except OSError, ValueError, RuntimeError, subprocess.SubprocessError, filelock.Timeout:

@@ -63,6 +63,8 @@ def _write_records(path: pathlib.Path, records: list[dict[str, Any]], *, now: fl
     kept = kept[-_MAX_RECORDS:]
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps({"records": kept}, ensure_ascii=False, indent=2) + "\n"
+    # atomic_writeは使わない。CIが素のpython3で起動する  pyfltr: allow-comment
+    # check_plugin_version.pyも本モジュールをimportするため。  pyfltr: allow-comment
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:

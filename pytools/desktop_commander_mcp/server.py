@@ -311,6 +311,7 @@ def _write_secret_file(path, text):
 
 
 def _save_store(data):
+    # 上流由来のコードとの差分を小さく保つため、agent_toolkitのatomic_writeへ寄せない。  pyfltr: allow-comment
     tmp = STORE_FILE + ".tmp"
     _write_secret_file(tmp, json.dumps(data))
     os.replace(tmp, STORE_FILE)

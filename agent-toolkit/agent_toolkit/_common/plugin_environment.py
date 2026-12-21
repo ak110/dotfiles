@@ -23,6 +23,7 @@ lazy import shutil
 lazy import sysconfig
 
 from agent_toolkit._common import inherited_venv, storage_locations
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.native_launch import launch_tool_command as launch_tool_command
 from agent_toolkit._common.native_launch import launch_uv_arguments as launch_uv_arguments
 from agent_toolkit._common.native_launch import launch_uv_cache as launch_uv_cache
@@ -206,16 +207,10 @@ def register_source(root: Path, target: Path, environment: Mapping[str, str], *,
         raise ValueError(f"準備から登録までに依存の固定内容が変わった: {root}")
     if roots.get(root) != digest:
         roots[root] = digest
-        path = target / ".agent-toolkit-registered-roots.json"
-        temporary = path.with_suffix(f".tmp-{os.getpid()}")
-        try:
-            temporary.write_text(
-                json.dumps({str(path): value for path, value in roots.items()}, ensure_ascii=False, sort_keys=True),
-                encoding="utf-8",
-            )
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        atomic_write(
+            target / ".agent-toolkit-registered-roots.json",
+            json.dumps({str(path): value for path, value in roots.items()}, ensure_ascii=False, sort_keys=True),
+        )
 
 
 def launch_environment(root: Path, environment: Mapping[str, str], *, selected: Path | None = None) -> dict[str, str]:
@@ -321,9 +316,7 @@ def _unlock_file(stream: BinaryIO) -> None:
 def publish_prepared_environment(root: Path, environment: Mapping[str, str], *, selected: Path | None = None) -> Path:
     """最終パスの同期完了をready markerの原子的配置で公開する。"""
     target = project_environment(root, environment) if selected is None else selected
-    temporary = target / f"{_READY_FILE}.tmp-{os.getpid()}"
-    temporary.write_text("ready\n", encoding="utf-8")
-    temporary.replace(target / _READY_FILE)
+    atomic_write(target / _READY_FILE, "ready\n")
     record_source(root, target)
     return target
 
@@ -358,9 +351,7 @@ def _record_source(root: Path, target: Path) -> None:
     if not isinstance(manifest, dict):
         raise ValueError(f"plugin manifestがobjectではありません: {root}")
     sources[str(root.resolve())] = manifest.get("version")
-    temporary = path.with_suffix(f".tmp-{os.getpid()}")
-    temporary.write_text(json.dumps(sources, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    temporary.replace(path)
+    atomic_write(path, json.dumps(sources, ensure_ascii=False, sort_keys=True))
 
 
 def launch_command(root: Path, target: Path) -> list[str]:

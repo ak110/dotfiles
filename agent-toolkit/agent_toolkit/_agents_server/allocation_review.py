@@ -14,7 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import plugin_root, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import delegated_session, runtime_environment, storage_locations
+from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
 lazy from agent_toolkit._atk import config_resolution, usage_control
 lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
@@ -123,16 +123,11 @@ def _checked() -> tuple[str, float, bool] | None:
 def _record_checked(choice: tuple[str, float, bool] | None) -> None:
     if choice is None:
         return
-    path = _checked_path()
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    account, window_end, held = choice
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        account, window_end, held = choice
-        temporary.write_text(json.dumps({"account": account, "window_end": window_end, "held": held}), encoding="utf-8")
-        temporary.replace(path)
+        atomic_file.atomic_write(_checked_path(), json.dumps({"account": account, "window_end": window_end, "held": held}))
     except OSError as error:
         _LOG.warning("リセット権の判断の確認を記録できません: %s", type(error).__name__)
-        temporary.unlink(missing_ok=True)
 
 
 def _finish(process: str, reason: str) -> None:

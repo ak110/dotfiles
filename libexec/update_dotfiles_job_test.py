@@ -258,7 +258,13 @@ def test_worker_drops_a_distribution_pythonpath_before_post_apply(project: tuple
     """会話のシェルに残った配布物の`PYTHONPATH`を、post-applyへ渡さない。他の要素は保つ。  pyfltr: allow-comment"""
     root, environment = project
     package = root / "agent-toolkit/agent_toolkit"
-    for name in ("__init__.py", "_common/__init__.py", "_common/inherited_venv.py", "_common/private_directory.py"):
+    for name in (
+        "__init__.py",
+        "_common/__init__.py",
+        "_common/atomic_file.py",
+        "_common/inherited_venv.py",
+        "_common/private_directory.py",
+    ):
         shutil.copy2(_ROOT / "agent-toolkit/agent_toolkit" / name, package / name)
     distribution = root.parent / "plugin-input" / "agent-toolkit"
     (distribution / "agent_toolkit").mkdir(parents=True)

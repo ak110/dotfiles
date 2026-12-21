@@ -1,12 +1,11 @@
 import hashlib
 import json
 import re
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import atomic_file, state_paths
 
 # 保存の形式か保存する内容を決める処理を変える時に上げ、前の版の保存を使わずに取り直す。  # pyfltr: allow-comment
 # session_ci_failure_evidenceの`_artifact_prefix`の対応を変える時も上げる。  # pyfltr: allow-comment
@@ -105,10 +104,6 @@ class JobCache:
             data = json.dumps({"version": _VERSION, "key": path.stem, "result": result}).encode()
             if len(data) > _MAX_BYTES:
                 return
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=path.parent, delete_on_close=False) as stream:
-                stream.write(data)
-                stream.close()
-                Path(stream.name).replace(path)
+            atomic_file.atomic_write(path, data)
         except OSError, ValueError:
             return

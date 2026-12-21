@@ -408,6 +408,7 @@ def _atomic_write(
                 extra=log_format.SHOW,
             )
         return False
+    # atomic_writeへ寄せない。権限・置換直前の処理・tag付きの案内・成否の戻り値を持たないため。  pyfltr: allow-comment
     tmp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(

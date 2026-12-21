@@ -27,14 +27,13 @@ import pathlib
 import re
 import socket
 import subprocess
-import tempfile
 import time
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
 import psutil
 
-from agent_toolkit._common import display_time, file_lock
+from agent_toolkit._common import atomic_file, display_time, file_lock
 from agent_toolkit._git import command
 
 RECORD_NAME = "update-dotfiles-index-lock.json"
@@ -292,23 +291,7 @@ def write_record(directory: pathlib.Path, index: pathlib.Path, identity: os.stat
         "lock_dev": identity.st_dev,
         "lock_ino": identity.st_ino,
     }
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", prefix="update-dotfiles-lockrecord-", suffix=".tmp", dir=directory, delete=False
-    ) as temporary:
-        temporary_path = pathlib.Path(temporary.name)
-        try:
-            json.dump(payload, temporary)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        except BaseException:
-            temporary.close()
-            temporary_path.unlink(missing_ok=True)
-            raise
-    try:
-        os.replace(temporary_path, directory / RECORD_NAME)
-    except BaseException:
-        temporary_path.unlink(missing_ok=True)
-        raise
+    atomic_file.atomic_write(directory / RECORD_NAME, json.dumps(payload), fsync=True)
 
 
 def _remove_record(directory: pathlib.Path, dev: int, ino: int) -> None:
