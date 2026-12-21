@@ -88,6 +88,12 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。
 起動判定と所有の順序を保ち、診断の内容は`agent-toolkit/agent_toolkit/_agents_server/service_start_dispatch_test.py::test_sync_caller_scope_logs_only_fixed_metadata`で検証した。
 
+2026年12月21日、0件の判定の診断で状態ファイルの不在と解釈の失敗を分けて示す変更（WI 20261221-103611-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
+待機の判定と終了コードは変わらず、表示の違いはモデルの外で`_agents_server/wait_origins_test.py`が直接確かめる。
+同日、自動再開が引き取った結果の印へ引き取った主体を書く変更（WI 20261218-161811-001）の後にも、上の3コマンドと変異2件を実行し、同じ結果だった。
+印は案内と回収の順序を変えず、主体の区別はモデルの外で`_agents_server/manager_recovery_test.py`が直接確かめる。
+
 ## 検査が働く証拠
 
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
