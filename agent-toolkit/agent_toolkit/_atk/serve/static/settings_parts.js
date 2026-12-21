@@ -62,7 +62,7 @@ export function createSettingsHostRow(host, caption) {
   wrapper.dataset.host = host;
   const label = element("label", caption);
   label.title = caption;
-  const value = element("div", "", "settings-host-value");
+  const value = element("div", "", "settings-host-value ui-cluster");
   wrapper.append(label, value);
   return {wrapper, label, value};
 }

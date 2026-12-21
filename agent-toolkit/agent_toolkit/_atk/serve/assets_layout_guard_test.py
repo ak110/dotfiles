@@ -10,7 +10,7 @@ from agent_toolkit._testing import serve_layout_guard
 
 # pyfltr: allow-comment 画面のファイルで部品へ移し終えていない間隔の行数（実行レビュー01725d27の指摘2への対応の途中）。
 # pyfltr: allow-comment 増やさず、0になったら項目を除く。
-_PENDING_SCREEN_SPACING = {"app_settings.css": 42, "app_monitoring.css": 43}
+_PENDING_SCREEN_SPACING = {"app_monitoring.css": 43}
 
 
 def test_static_assets_have_no_layout_outside_components() -> None:

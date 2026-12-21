@@ -16,14 +16,14 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       [key, item.temporary, item.read_only, item.effective])]);
     const active = document.activeElement;
     if (block && (block.dataset.signature === signature || (block.contains(active) && active.matches("input, select, textarea")))) return;
-    const replacement = element("details", "", "settings-row");
+    const replacement = element("details", "", "settings-row ui-disclosure-row");
     replacement.dataset.temporaryHost = host;
     replacement.dataset.signature = signature;
     replacement.open = block?.open ?? false;
     let {values} = hostData.temporary;
     const deadline = hostData.temporary.until;
     const reserveKey = "claude_weekly_reserve";
-    const count = element("span", "", "settings-current-values");
+    const count = element("span", "", "settings-current-values ui-disclosure-row-line");
     const showCount = () => {
       const size = Object.keys(values).length;
       count.textContent = size ? `${size}件` : "なし";
@@ -32,7 +32,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     const summary = element("summary");
     summary.append(element("strong", hostLabel(host), "settings-row-label"), count);
     replacement.append(summary);
-    const body = element("div", "", "settings-row-body");
+    const body = element("div", "", "settings-row-body ui-disclosure-row-body");
     // pyfltr: allow-comment この値はkeyの一覧に無く、期限も下の入力欄と別なので、値と期限を1行で示す。
     // pyfltr: allow-comment 解除の後は見せずに場所だけ残し、後続のホストの行を押し上げない。
     const shownRelease = block?.querySelector(".settings-temporary-release")?.textContent;
@@ -55,7 +55,8 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     output.textContent = previous?.textContent ?? "";
     if (previous?.classList.contains("settings-long-result")) output.classList.add("settings-long-result");
     if (keys.length) {
-      const form = element("form", "", "settings-temporary-form");
+      const form = element("form", "", "settings-temporary-form ui-stack");
+      form.dataset.density = "compact";
       form.addEventListener("input", () => {
         if (output.getAttribute("role") === "status") output.textContent = "";
       });
@@ -80,11 +81,11 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         const key = keyField.value;
         if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, "解除しました。");
       }, "button-secondary");
-      const keyWrapper = element("div", "", "settings-field");
+      const keyWrapper = element("div", "", "settings-field ui-field ui-field-inline");
       const keyLabel = element("label", "key");
       keyLabel.htmlFor = keyField.id;
       keyWrapper.append(keyLabel, keyField);
-      const valueWrapper = element("div", "", "settings-field");
+      const valueWrapper = element("div", "", "settings-field ui-field ui-field-inline");
       let valueField;
       const showRemove = () => remove.classList.toggle("settings-reserved", !Object.hasOwn(values, keyField.value));
       const renderValue = () => {
@@ -98,7 +99,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       };
       renderValue();
       keyField.addEventListener("change", renderValue);
-      const untilWrapper = element("div", "", "settings-field");
+      const untilWrapper = element("div", "", "settings-field ui-field ui-field-inline");
       const until = control();
       until.type = "datetime-local";
       until.step = "1";
@@ -128,7 +129,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       // pyfltr: allow-comment 見せない間も場所は残し、保存や全解除の後に後続のホストの行を押し出さない。
       const clear = button("一時指定を全解除", () => {
         if (Object.keys(values).length) void actions.run(host, {action: "temporary-clear"}, output);
-      }, "button-secondary settings-form-start");
+      }, "button-secondary settings-form-start form-actions-start");
       const showClear = () => clear.classList.toggle("settings-reserved", !Object.keys(values).length);
       showClear();
       const removal = element("div", "", "form-actions settings-form-actions");

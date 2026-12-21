@@ -161,6 +161,7 @@
     gap: var(--space-3);
   }
   .ui-grid > * { min-inline-size: 0; margin: 0; }
+  .ui-grid[data-density="loose"] { gap: var(--space-4); }
   /* 記号の無い一覧。ui-stackと組み合わせて項目を積む。 pyfltr: allow-comment */
   .ui-list { margin: 0; padding: 0; list-style: none; }
   /* 一覧の1行。上下の余白と、行の中の項目（格子・横並び）の間隔を持つ。 pyfltr: allow-comment */
@@ -186,6 +187,30 @@
   @media (width <= 48rem) {
     .ui-split[data-narrow-start] > :last-child { margin-inline-start: 0; }
   }
+  /* 開閉する一覧の行。見出しの行（summary）と開いた中身（ui-disclosure-row-body）の余白を持ち、 pyfltr: allow-comment
+     中身は見出しの開閉の印の後ろから字下げする。狭い幅で見出しの2行目に回る値（ui-disclosure-row-line）も同じだけ字下げする。 */
+  .ui-disclosure-row > summary { gap: var(--space-3); padding: var(--space-row) var(--space-2); }
+  .ui-disclosure-row-body { gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-3) var(--space-5); }
+  .ui-disclosure-row-body :is(p, ul) { margin: 0; }
+  @media (width <= 48rem) {
+    .ui-disclosure-row > summary { row-gap: var(--space-1); }
+    .ui-disclosure-row > summary > .ui-disclosure-row-line { padding-inline-start: var(--space-5); }
+    .ui-disclosure-row-body { padding-inline-start: var(--space-2); }
+  }
+  /* ラベルの列と値の列の格子。列の幅は使う側が決める。 pyfltr: allow-comment */
+  .ui-field-grid { display: grid; gap: var(--space-2) var(--space-3); align-items: baseline; }
+  /* 区画の中で小見出しを持つまとまり。前の内容から離し、小見出しを中身に付ける。 pyfltr: allow-comment */
+  .ui-subsection { margin-block-start: var(--space-4); }
+  .ui-subsection > :is(h3, h4, h5) { margin-block: 0 var(--space-2); }
+  /* 枠を持たない入力のまとまり（fieldset）。見出し（legend）を中身に付ける。 pyfltr: allow-comment */
+  .ui-fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+  .ui-fieldset > legend { margin-block-end: var(--space-2); padding: 0; }
+  /* 広い幅では見出しを左の列に置き、中身を右に並べる。 pyfltr: allow-comment */
+  @media (width > 48rem) {
+    .ui-fieldset[data-inline-legend] > legend { float: inline-start; margin: 0 var(--space-3) 0 0; }
+  }
+  /* 前のまとまりから離して続けるまとまり。 pyfltr: allow-comment */
+  .ui-fieldset[data-separated] { margin-block-start: var(--space-3); }
   /* 開閉の欄。開いた中身を見出しと後ろの内容から離す。 pyfltr: allow-comment */
   .ui-disclosure > :not(summary) { margin-block: var(--space-2); }
   /* 入れ子の項目を示す行頭の線。 pyfltr: allow-comment */
@@ -246,6 +271,13 @@
   }
   /* 文の無い通知は枠も出さない。 pyfltr: allow-comment */
   .ui-notice:empty { display: none; }
+  /* 画面の見出しの下に全幅で出す通知の帯。 pyfltr: allow-comment */
+  .ui-notice[data-band] {
+    flex: none;
+    margin: 0;
+    border-inline: 0;
+    border-radius: 0;
+  }
   .ui-notice[data-tone="error"] { color: var(--color-danger); background: var(--color-danger-quiet); }
   .ui-notice[data-tone="warning"] { color: var(--color-warning); background: var(--color-warning-quiet); }
   .ui-notice[data-tone="success"] { color: var(--color-success); background: var(--color-success-quiet); }
@@ -472,6 +504,15 @@
     background: var(--color-surface);
   }
   .ui-panel[data-flush] { padding: 0; }
+  /* 画面の主な区画。本文の列と同じ余白を内側に取り、狭い幅では通常の区画と同じ余白にする。 pyfltr: allow-comment */
+  .ui-panel[data-size="page"] { padding: var(--page-gutter); }
+  @media (width <= 48rem) {
+    .ui-panel[data-size="page"] { padding: var(--space-3); }
+  }
+  /* 区画の見出しの行。下の内容から離す。 pyfltr: allow-comment */
+  .ui-panel-head { margin-block-end: var(--space-2); }
+  /* 区画の中の通知は、見出しと前後の内容から同じ間隔で離す。 pyfltr: allow-comment */
+  .ui-panel > .ui-notice { margin-block: var(--space-2); }
   /* 区画の中の読み込み中・空の表示は、区画の余白に合わせて二重に字下げしない。 pyfltr: allow-comment */
   :is(.ui-panel, .metric-section) :is(.empty-state, .loading-state) { padding: 0; }
   /* 端まで広げた区画の中で、文や操作を区画の余白の位置に置く。 pyfltr: allow-comment */
@@ -487,6 +528,15 @@
     display: grid;
     gap: var(--space-1);
     min-inline-size: 0;
+  }
+  /* 広い幅ではラベルを左、欄と補足を右の列に置く組（ui-fieldに重ねる）。 pyfltr: allow-comment */
+  @media (width > 48rem) {
+    .ui-field-inline {
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: baseline;
+      column-gap: var(--space-3);
+    }
+    .ui-field-inline > :not(label) { grid-column: 2; justify-self: end; }
   }
   .ui-field > * { margin: 0; }
 

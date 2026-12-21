@@ -342,6 +342,9 @@ button.is-pending:not(:has(> .app-icon))::before {
 .secondary-text { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+/* pyfltr: allow-comment フォームの末尾の操作は入力から離し、行頭に置く補足や操作（form-actions-start）は後ろの操作を行末へ寄せる。 */
+form > .form-actions { margin-block-start: var(--space-2); }
+.form-actions > .form-actions-start { margin-inline-end: auto; }
 
 /* 画面の上端に出す読み込み失敗の帯。文と再取得の操作をui-splitで並べる。 pyfltr: allow-comment */
 .update-status:not([hidden]) {

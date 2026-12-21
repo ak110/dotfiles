@@ -1,11 +1,10 @@
 /* 設定の画面。項目の行・ホストごとの値・保存の操作は、画面に固有の部品として層componentsに置く。 pyfltr: allow-comment
    画面の側（screens）に置く指定はない。共通の操作群（form-actions）の右寄せと間隔は従来のまま使う。 */
 @layer components {
+/* 区画の見出しの行（ui-splitのui-panel-head）。 pyfltr: allow-comment */
 .settings-section-heading {
-  display: flex;
   align-items: baseline;
   justify-content: flex-end;
-  gap: var(--space-2);
 }
 .settings-guide {
   display: inline-grid;
@@ -15,43 +14,30 @@
   border-radius: 50%;
 }
 
-.settings-page-toolbar { margin-block-end: var(--space-3); }
-.settings-search {
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  gap: var(--space-1);
-  min-inline-size: 0;
-}
+/* 検索の欄（ui-field）。 pyfltr: allow-comment */
+.settings-search { align-items: start; }
 .settings-search input { inline-size: min(100%, 20rem); }
 @media (width <= 48rem) {
-  .settings-page-toolbar { column-gap: var(--space-3); }
-  .settings-search { flex-basis: 100%; }
   .settings-search input { inline-size: 100%; }
-  .settings-content > section { padding: var(--space-3); }
 }
+/* 保存の結果の帯（ui-noticeのdata-band）。 pyfltr: allow-comment */
 .settings-status {
   box-sizing: border-box;
-  flex: none;
-  margin: 0;
-  border-inline: 0;
-  border-radius: 0;
   background: var(--color-primary-quiet);
 }
 .settings-status:empty,
 .settings-content [role="alert"]:empty {
   display: none;
 }
+/* 索引と項目の2列（ui-grid）。 pyfltr: allow-comment */
 .settings-layout {
-  display: grid;
-  gap: var(--space-4);
   grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
 }
+/* 分類の切替（ui-cluster）。 pyfltr: allow-comment */
 .settings-group-links {
-  display: flex;
-  flex-wrap: wrap;
   align-content: start;
-  gap: var(--space-1);
+  align-items: stretch;
 }
 .settings-nav > :is(label, select) { display: none; }
 @media (width <= 48rem) {
@@ -67,37 +53,14 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-.settings-content > section {
-  padding: var(--page-gutter);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-medium);
-  background: var(--color-surface);
-}
-.settings-content > section > h3 { margin-block-end: var(--space-1); }
+/* 分類ごとの区画（ui-panelのdata-size="page"）。 pyfltr: allow-comment */
 .settings-content > section > a {
   font-size: var(--font-size-secondary);
 }
-.permission-caption, .permission-actions { margin-block: var(--space-2); }
-.permission-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-.settings-field:not([hidden]) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  gap: var(--space-1);
-  margin-block: var(--space-2);
-}
-@media (width > 48rem) {
-  .settings-content .settings-field:not([hidden]) {
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: var(--space-3);
-  }
-  .settings-content .settings-field > :not(label) { grid-column: 2; justify-self: end; }
+/* 入力の欄（ui-fieldとui-field-inline）。 pyfltr: allow-comment */
+.settings-field:not([hidden]) { justify-items: start; }
+@media (width <= 48rem) {
+  .settings-field:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
 }
 .settings-screen :is(input, select, textarea) {
   font: inherit;
@@ -125,10 +88,9 @@
   .settings-group-links { flex-direction: column; }
 }
 
+/* 検索と分類の索引（ui-stack）。 pyfltr: allow-comment */
 .settings-screen .settings-index {
-  display: grid;
   align-content: start;
-  gap: var(--space-3);
   min-inline-size: 0;
 }
 .settings-screen .settings-search {
@@ -145,17 +107,15 @@
 }
 .settings-screen .settings-group-links button { text-align: start; }
 
-.settings-content > section > h3 { margin-block-end: var(--space-2); }
 .settings-content details.settings-row {
   border-block-start: 1px solid var(--color-border);
 }
 .settings-content details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
+/* 開閉する項目の行（ui-disclosure-row）。 pyfltr: allow-comment */
 .settings-content details.settings-row > summary {
   display: flex;
   align-items: baseline;
-  gap: var(--space-3);
   min-inline-size: 0;
-  padding: var(--space-row) var(--space-2);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -189,20 +149,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-@media (width > 48rem) {
-  .settings-content details[data-repository] > summary > .settings-current-values {
-    flex: none;
-    margin-inline-start: auto;
-  }
-}
-.settings-content .settings-account-badge {
-  flex: none;
-  white-space: nowrap;
-}
 .settings-content .settings-repository-url {
   overflow-wrap: anywhere;
 }
-.settings-content details[open] > summary > .settings-account-badge { display: none; }
 .settings-content .settings-draft-state[hidden] { display: block; visibility: hidden; }
 .settings-content .settings-draft-state {
   flex: none;
@@ -211,42 +160,28 @@
   border-radius: 50%;
   background: var(--color-warning);
 }
-.settings-content .settings-row-body {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-3) var(--space-5);
-}
-.settings-content .settings-row-body p { margin: 0; }
+.settings-content .settings-row-body { display: grid; }
 .settings-content .settings-setting-details:empty { display: none; }
-.settings-content .settings-setting-details { display: grid; gap: var(--space-1); }
-.settings-content .settings-protected-names { margin: 0; }
 
-.settings-content .settings-host-rows {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-3);
-  align-items: baseline;
-}
+/* ホストごとの値のラベルと欄（ui-field-grid）。 pyfltr: allow-comment */
+.settings-content .settings-host-rows { grid-template-columns: max-content minmax(0, 1fr); }
 .settings-content .settings-host-row { display: contents; }
 .settings-content .settings-host-row > label {
   grid-column: 1;
   font-weight: var(--weight-label);
 }
 .settings-content .settings-host-row > :not(label) { grid-column: 2; }
+/* 1つのホストの値の欄と補足（ui-cluster）。 pyfltr: allow-comment */
 .settings-content .settings-host-value {
-  display: flex;
-  flex-wrap: wrap;
   justify-content: flex-start;
   align-items: baseline;
-  gap: var(--space-2);
   min-inline-size: 0;
 }
 .settings-content .settings-host-value input:is([inputmode="numeric"], [inputmode="decimal"]) {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-.settings-content .account-settings { margin-block-start: var(--space-4); }
-.settings-content .account-settings > h4 { margin-block: 0 var(--space-2); }
+/* アカウントごとの設定（ui-subsection）。 pyfltr: allow-comment */
 .settings-content .account-settings:has([data-search-excluded]) { display: none; }
 .settings-content .settings-host-error { color: var(--color-warning); }
 /* pyfltr: allow-comment 工程別モデルの値は取得するまで長さが分からないため、短い値でも複数行の入力欄と同じ場所を取る。 */
@@ -269,11 +204,9 @@
 .settings-content .settings-temporary-form .settings-row-note:empty::before { content: attr(data-notice); }
 .settings-content .settings-row-result[role="alert"] { color: var(--color-warning); }
 .settings-content .settings-row-result { scroll-margin-block: var(--space-1); }
-.settings-content .settings-item-form > .form-actions {
-  align-items: baseline;
-  margin-block-start: var(--space-2);
-}
-.settings-content .settings-form-start { margin-inline-end: auto; }
+.settings-content .settings-item-form > .form-actions { align-items: baseline; }
+/* 全解除は保存の行の下の行頭に、内容の幅で置く。 pyfltr: allow-comment */
+.settings-content .settings-temporary-form > .form-actions-start { justify-self: start; }
 
 @media (width <= 48rem) {
   .settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
@@ -286,14 +219,12 @@
     inset-block-start: 0;
     align-self: start;
   }
-  .settings-screen .settings-nav { position: static; }
+  .settings-screen .settings-nav { position: static; align-self: stretch; }
 }
-/* 区画の中の通知（取得失敗・提供元の警告）は、見出しと設定の行から同じ間隔で離す。 pyfltr: allow-comment */
-.settings-group > .ui-notice { margin-block: var(--space-2); }
+/* 区画の中の通知（取得失敗・提供元の警告）は、部品（ui-panel）が見出しと設定の行から同じ間隔で離す。 pyfltr: allow-comment */
 @media (width <= 48rem) {
   .settings-content details.settings-row > summary {
     flex-wrap: wrap;
-    row-gap: var(--space-1);
     white-space: normal;
   }
   .settings-content .settings-row-label {
@@ -304,18 +235,9 @@
     box-sizing: border-box;
     flex: 1 0 100%;
     order: 3;
-    padding-inline-start: var(--space-5);
     overflow-wrap: anywhere;
     text-align: start;
   }
-  .settings-content .settings-account-badge {
-    box-sizing: border-box;
-    flex: 1 0 100%;
-    order: 4;
-    padding-inline-start: var(--space-5);
-    white-space: normal;
-  }
-  .settings-content .settings-row-body { padding-inline-start: var(--space-2); }
 }
 
 /* pyfltr: allow-comment 設定画面の入力欄は、全ての節でラベルの列の幅と入力欄の幅を1つの規則にそろえる。 */
@@ -327,9 +249,7 @@
 .settings-content .settings-section-heading {
   justify-content: space-between;
   align-items: center;
-  margin-block-end: var(--space-2);
 }
-.settings-content .settings-section-heading > h3 { margin: 0; }
 .settings-content .settings-host-rows { grid-template-columns: var(--settings-label-width) minmax(0, 1fr); }
 /* pyfltr: allow-comment ホスト名などの識別子は途中で折り返さない。ラベルの列に収まらない長さは省略し、全文はtitleで示す。 */
 .settings-content .settings-host-row > label {
@@ -350,7 +270,6 @@
   white-space: nowrap;
   vertical-align: top;
 }
-.settings-content .settings-field:not([hidden]) { margin-block: 0; }
 .settings-content .settings-field > :not(label) { justify-self: start; }
 .settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea) {
   inline-size: min(100%, var(--settings-control-width));
@@ -360,30 +279,15 @@
     grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
   }
 }
+/* リポジトリの入力の並び（ui-stack）と、共有の値・ホストごとの値のまとまり（ui-fieldset）。 pyfltr: allow-comment */
 .settings-content :is(.settings-repository-fields, .settings-repository-host-fields, .settings-add-repository, .settings-temporary-form) {
   display: grid;
-  gap: var(--space-2);
-}
-.settings-content :is(.settings-repository-shared, .settings-repository-host) {
-  min-inline-size: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 .settings-content :is(.settings-repository-shared, .settings-repository-hosts, .settings-repository-host) > legend {
-  margin-block-end: var(--space-2);
-  padding: 0;
   font-weight: var(--weight-label);
 }
 .settings-content [data-repository] .settings-host-rows { display: block; }
-.settings-content .settings-repository-hosts {
-  display: grid;
-  gap: var(--space-3);
-  min-inline-size: 0;
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  border: 0;
-}
+.settings-content .settings-repository-hosts { display: grid; }
 .settings-content .settings-repository-host > legend { font-weight: normal; color: var(--color-secondary-text); }
 .settings-content :is(.setting-description, .settings-setting-details, .settings-row-note) {
   inline-size: var(--settings-row-width);
@@ -394,7 +298,6 @@
     float: inline-start;
     inline-size: min(25%, var(--settings-label-width));
     line-height: var(--control-height);
-    margin: 0 var(--space-3) 0 0;
   }
   .settings-content .settings-repository-host-fields {
     grid-template-columns: minmax(0, 1fr) max-content;
@@ -414,14 +317,12 @@
   inline-size: var(--settings-row-width);
   flex-wrap: nowrap;
   align-items: center;
-  margin-block-start: var(--space-2);
 }
 .settings-content .settings-form-actions > button { flex: none; }
 .settings-content .settings-reserved { visibility: hidden; }
 .settings-content .settings-item-result {
   flex: 0 1 auto;
   min-inline-size: 0;
-  margin: 0;
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
   text-align: end;

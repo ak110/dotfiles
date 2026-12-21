@@ -101,14 +101,14 @@ export function createSettingsView({content, navigation, actions}) {
     if (glatasksCard) return;
     const section = sections.get("automation");
     if (!section) return;
-    const card = element("details", "", "settings-row");
+    const card = element("details", "", "settings-row ui-disclosure-row");
     card.id = "settings-glatasks-oauth";
     card.dataset.search = "glatasks oauth 連携 認証 トークン glatasks_url glatasks_list_name";
     const summary = element("summary");
     const label = element("span", "GLATasks OAuth連携", "settings-row-label");
-    const summaryValue = element("span", "確認中…", "settings-current-values");
+    const summaryValue = element("span", "確認中…", "settings-current-values ui-disclosure-row-line");
     summary.append(label, summaryValue);
-    const body = element("div", "", "settings-row-body");
+    const body = element("div", "", "settings-row-body ui-disclosure-row-body");
     const statusText = element("p", "連携状態を確認中…", "secondary-text");
     statusText.id = "settings-glatasks-status";
     const message = element("p", "", "ui-notice");
@@ -224,10 +224,11 @@ export function createSettingsView({content, navigation, actions}) {
   function ensureSections() {
     if (sections.size) return;
     for (const [id, title, url] of GROUPS) {
-      const target = element("section", "", "settings-group");
+      const target = element("section", "", "settings-group ui-panel");
+      target.dataset.size = "page";
       target.id = `settings-group-${id}`;
       target.dataset.settingsGroup = id;
-      const header = element("header", "", "settings-section-heading");
+      const header = element("header", "", "settings-section-heading ui-split ui-panel-head");
       const heading = element("h3", title, "section-heading");
       heading.id = `settings-group-${id}-heading`;
       target.setAttribute("aria-labelledby", heading.id);
@@ -476,21 +477,21 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function newRecord(key, title, searchText) {
-    const block = element("details", "", "settings-row");
+    const block = element("details", "", "settings-row ui-disclosure-row");
     const summary = element("summary");
     const name = element("strong", title, "settings-row-label");
-    const current = element("span", "", "settings-current-values");
+    const current = element("span", "", "settings-current-values ui-disclosure-row-line");
     const unsaved = element("span", "", "settings-draft-state");
     unsaved.setAttribute("role", "img");
     unsaved.setAttribute("aria-label", "未保存");
     unsaved.title = "未保存";
     unsaved.hidden = true;
     summary.append(name, current, unsaved);
-    const body = element("div", "", "settings-row-body");
+    const body = element("div", "", "settings-row-body ui-disclosure-row-body");
     const description = element("p", "", "secondary-text setting-description");
     description.id = `settings-description-${nextFieldId()}`;
     summary.setAttribute("aria-describedby", description.id);
-    const rows = element("div", "", "settings-host-rows");
+    const rows = element("div", "", "settings-host-rows ui-field-grid");
     const form = element("form", "", "settings-item-form");
     const outcome = element("p", "", "settings-item-result");
     outcome.setAttribute("role", "status");
@@ -507,7 +508,7 @@ export function createSettingsView({content, navigation, actions}) {
     body.append(description, defaultValue, form, peerNotes);
     block.append(summary, body);
     const record = {key, block, summary, current, unsaved, description, defaultValue, peerNotes, rows, form, footer, outcome, submit,
-      details: element("div", "", "settings-setting-details secondary-text"), hostRows: new Map(), searchText};
+      details: element("div", "", "settings-setting-details ui-field secondary-text"), hostRows: new Map(), searchText};
     body.append(record.details);
     record.collect = () => [...record.hostRows.values()];
     form.addEventListener("submit", event => {
@@ -637,7 +638,7 @@ export function createSettingsView({content, navigation, actions}) {
         record.block.dataset.setting = key;
         record.block.dataset.search = record.searchText;
         record.description.textContent = item.description;
-        record.group = element("div", "", "account-settings");
+        record.group = element("div", "", "account-settings ui-subsection");
         record.group.append(element("h4", name, "section-heading"), record.block);
         sections.get("usage").append(record.group);
         accounts.set(id, record);
@@ -773,12 +774,12 @@ export function createSettingsView({content, navigation, actions}) {
     for (const key of keys) {
       let block = pathRecords.get(key);
       if (!block) {
-        block = element("details", "", "settings-row");
+        block = element("details", "", "settings-row ui-disclosure-row");
         block.dataset.path = key;
         block.dataset.search = key;
         const summary = element("summary");
-        summary.append(element("strong", key, "settings-row-label"), element("span", "", "settings-current-values"));
-        block.append(summary, element("div", "", "settings-row-body"));
+        summary.append(element("strong", key, "settings-row-label"), element("span", "", "settings-current-values ui-disclosure-row-line"));
+        block.append(summary, element("div", "", "settings-row-body ui-disclosure-row-body"));
         pathRecords.set(key, block);
         group.append(block);
       }

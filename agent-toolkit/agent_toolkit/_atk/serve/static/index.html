@@ -616,13 +616,13 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <p id="settings-status" class="settings-status ui-notice" role="status"></p>
+    <p id="settings-status" class="settings-status ui-notice" data-band role="status"></p>
     <main id="settings-app" tabindex="-1" aria-labelledby="settings-heading">
       <div class="ui-page">
         <h2 id="settings-heading" class="visually-hidden">設定</h2>
-        <div class="settings-layout">
-          <div class="settings-index">
-            <search class="settings-search">
+        <div class="settings-layout ui-grid" data-density="loose">
+          <div class="settings-index ui-stack">
+            <search class="settings-search ui-field">
               <label for="settings-search" class="visually-hidden">設定を検索</label>
               <input id="settings-search" name="setting" type="search" placeholder="検索">
               <button id="settings-search-clear" class="button-text" type="button" hidden>検索をクリア</button>
@@ -630,7 +630,7 @@
             <nav id="settings-nav" class="settings-nav" aria-label="設定の分類" hidden>
               <label for="settings-group-picker">分類</label>
               <select id="settings-group-picker" class="settings-group-picker"></select>
-              <div id="settings-group-links" class="settings-group-links"></div>
+              <div id="settings-group-links" class="settings-group-links ui-cluster" data-density="compact"></div>
             </nav>
           </div>
           <section class="settings-work" aria-labelledby="settings-items-heading">
