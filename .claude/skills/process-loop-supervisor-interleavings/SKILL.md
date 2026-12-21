@@ -1,5 +1,5 @@
 ---
-verified-digest: b50bb12f4f720e8638af4fbbb9c0e77a8dd62c98d74358760481270bf0b33673
+verified-digest: 3a48e785520a6ac626026a0ada336595949b0ff94f9bebe9660a3aa509c82420
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -142,6 +142,9 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月22日、監査役の`_execution_exhausted`は起動の判定を`_atk/launch_admission_port`へ登録された取得元から受け取る（WI 20261221-185703-001、層の順序の是正）。
+判定の結果と使い方は変わらず状態遷移も変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は同じレーンの直前の全範囲（23件）の結果を使った。
 
 2026年12月21日、点検の例外、起動と監査役の照会の失敗、失敗の続く理由、定期の仕事のコマンドを起動できない理由を、journal・状態・UWIの題名へ出す前に秘匿値を伏せるようにした（WI 20261221-111923-001）。
 変えたのは出力と保存する文字列だけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。

@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from agent_toolkit._atk import launch_admission_port
 from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
@@ -44,8 +45,7 @@ def _execution_exhausted(now: float) -> bool:
     起動が試す順と候補ごとの可否は、起動と同じ判定（`launch_admission.evaluate`）の結果をそのまま使う。
     """
     del now
-    # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
-    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+    launch_admission = launch_admission_port.admissions()
 
     try:
         admissions = launch_admission.evaluate("execute")

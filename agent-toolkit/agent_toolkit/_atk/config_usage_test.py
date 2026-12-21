@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import launch_admission
 from agent_toolkit._atk import (
     antigravity_usage,
     claude_connection,
@@ -18,6 +17,7 @@ from agent_toolkit._atk import (
     config,
     config_resolution,
     config_usage,
+    launch_admission_port,
     payg_launch,
     usage_refresh,
 )
@@ -544,6 +544,7 @@ def test_usage_output_follows_codex_reserve_settings(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_MARGIN_PERCENT", "20")
     line = reserve_line()
     # 止めるかは設定値から組み立てず、起動の判定（`launch_admission`）の結果を工程ごとの行に出す。  pyfltr: allow-comment
+    launch_admission: Any = launch_admission_port.admissions()
     assert "設定=無効" in line and "止め" not in line
     assert codex_reserve.REASON_PREFIX not in (launch_admission.judge(("codex", "", ""), "execute", new_work=True).reason or "")
     limit_policies.commit(usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=20))

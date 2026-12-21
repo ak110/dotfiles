@@ -5,7 +5,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import config_resolution, config_settings, config_stage_models
+from agent_toolkit._atk import config_resolution, config_settings, config_stage_models, launch_admission_port
 from agent_toolkit._common import (
     claude_usage_limit,
     codex_fast_mode,
@@ -124,8 +124,7 @@ def _candidate_text(candidate: tuple[str, str, str]) -> str:
 
 def _with_admissions(row: ResolvedStage) -> ResolvedStage:
     """起動の判定（`launch_admission.evaluate`）の結果を加える。表示の側で起動の条件を計算しない。  pyfltr: allow-comment"""
-    # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
-    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+    launch_admission = launch_admission_port.admissions()
 
     try:
         admissions = launch_admission.evaluate(row["stage"])

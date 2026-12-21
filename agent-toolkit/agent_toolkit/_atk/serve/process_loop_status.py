@@ -16,7 +16,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
 lazy import quart
 
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config, launch_admission_port
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
@@ -186,8 +186,7 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
     止めるかは起動の判定（`launch_admission.claude_new_work_block`）の結果をそのまま使う。
     `explain_release`は、解除見込みの前提と、オーケストレーターが仕上げの起動を続ける方法を文へ加える。
     """
-    # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
-    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+    launch_admission = launch_admission_port.admissions()
 
     if not config.claude_weekly_guard_enabled():
         return False

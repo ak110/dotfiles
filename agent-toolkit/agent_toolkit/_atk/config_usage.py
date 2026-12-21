@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_peers
+from agent_toolkit._atk import config_resolution, config_settings, help_text, launch_admission_port, payg_peers
 from agent_toolkit._atk.config_usage_view import MODEL_ORDER_POLICY as MODEL_ORDER_POLICY
 from agent_toolkit._atk.config_usage_view import USAGE_METADATA_FIELDS as USAGE_METADATA_FIELDS
 from agent_toolkit._atk.config_usage_view import USAGE_WINDOW_FIELDS as USAGE_WINDOW_FIELDS
@@ -419,8 +419,7 @@ def dispatch(
         margin_percent=str(codex_policy.reserve_percent or 0),
         account=codex_account,
     )
-    # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
-    from agent_toolkit._agents_server import launch_admission  # noqa: PLC0415
+    launch_admission = launch_admission_port.admissions()
 
     claude_guard = claude_quota_guard.status(
         enabled=config_resolution.claude_weekly_guard_enabled(),

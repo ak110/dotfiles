@@ -8,10 +8,11 @@ from __future__ import annotations
 import datetime
 import pathlib
 import re
+import typing
 
 import pytest
 
-from agent_toolkit._atk import payg_launch
+from agent_toolkit._atk import launch_admission_port, payg_launch
 from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
@@ -416,7 +417,9 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
 @pytest.mark.parametrize("claude_blocked,payg,expected", [(False, False, False), (True, False, True), (True, True, False)])
 def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_blocked, payg, expected):
     """起動の順と可否は`launch_admission.evaluate`をそのまま使う。従量課金の巡もその結果に含む。  pyfltr: allow-comment"""
-    from agent_toolkit._agents_server import backends, launch_admission
+    # 判定の層（`_agents_server`）は前の層の試験からimportできないため、登録された判定から型を取る。  pyfltr: allow-comment
+    launch_admission: typing.Any = launch_admission_port.admissions()
+    backends = launch_admission.backends
 
     def evaluate(_model_type, **_kwargs):
         blocked = backends.StartCandidateUnavailable("利用上限")

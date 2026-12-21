@@ -36,7 +36,6 @@ from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._common import private_notes as wi_private_notes
-lazy from agent_toolkit._atk.loop import lane_presence
 
 
 class OverdueJob(TypedDict):
@@ -203,6 +202,9 @@ def scan_queue(
 
     `lane_rows`（`lane_presence.resources`の結果）を渡すと、対象ごとのレーン数も求める。  pyfltr: allow-comment
     """
+    # lane_presenceはこのモジュールを読み込むため、使う時に読み込んで循環を避ける。  pyfltr: allow-comment
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+
     if entries is None:
         return None
     now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
@@ -449,6 +451,9 @@ def collect(
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
     entries = scan_entries(resolved_notes, cache_path=cache_path)
+    # lane_presenceはこのモジュールを読み込むため、使う時に読み込んで循環を避ける。  pyfltr: allow-comment
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+
     queue = scan_queue(resolved_notes, resolved_now, entries, lane_rows=lane_presence.resources()[0])
     changes = history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)

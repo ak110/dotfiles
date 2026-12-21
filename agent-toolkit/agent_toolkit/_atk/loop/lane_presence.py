@@ -16,7 +16,6 @@ from typing import Any
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._atk.wi import deferred_merge
 from agent_toolkit._common import private_notes, session_registry
-lazy from agent_toolkit._atk import lane_create, lane_records
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 
 RUNNING = "担当が動作中"
@@ -85,6 +84,9 @@ def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
 
     pyfltr: allow-comment
     """
+    # lane_createはWIのCLIを通じてこのモジュールの呼び出し元へ戻るため、使う時に読み込む。  pyfltr: allow-comment
+    from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
+
     by_path = {str(row.get("record_path")): row for row in rows}
     return Usage(
         tuple(
