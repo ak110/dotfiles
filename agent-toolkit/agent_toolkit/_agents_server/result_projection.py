@@ -295,7 +295,7 @@ def elapsed_seconds(value: str | None) -> int | None:
     return max(0, int((datetime.datetime.now(datetime.UTC) - timestamp).total_seconds()))
 
 
-API_ERROR_USAGE_LIMIT_KEYS = ("limit_type", "resets_at", "connection_failures", "payg_reason")
+API_ERROR_USAGE_LIMIT_KEYS = ("limit_type", "resets_at", "connection_failures", "payg_reason", "payg_check_at")
 
 
 API_ERROR_PUBLIC_KEYS = ("type", "http_status", "elapsed_seconds", "retry_at", *API_ERROR_USAGE_LIMIT_KEYS)
@@ -309,6 +309,7 @@ class ApiError(TypedDict):
     resets_at: NotRequired[object]
     connection_failures: NotRequired[object]
     payg_reason: NotRequired[object]
+    payg_check_at: NotRequired[object]
     retry_at: NotRequired[object]
 
 

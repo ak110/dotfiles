@@ -82,13 +82,19 @@ async def _classified_send[T](call: Awaitable[T]) -> T:
         delivery_class.annotate(error)
         raise
     except Exception as error:
+        classification = delivery_class.classify(error)
         raise delivery_class.annotate(
-            ActionableError(
-                str(error) or type(error).__name__,
-                next_action=(
-                    "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
-                    "未配送と確かめられた場合だけ`send_message`を再送する"
+            delivery_class.mark(
+                ActionableError(
+                    str(error) or type(error).__name__,
+                    next_action=(
+                        "本文は未配送。拒否の理由が示す条件を解消してから、同じ内容で`send_message`を再実行する"
+                        if classification == delivery_class.RESENDABLE
+                        else "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
+                        "未配送と確かめられた場合だけ`send_message`を再送する"
+                    ),
                 ),
+                classification,
             )
         ) from error
 

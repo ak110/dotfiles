@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import datetime
 import logging
 import time
 from collections.abc import Iterable
@@ -13,14 +14,22 @@ from agent_toolkit._agents_server import (
     api_credits,
     child_environment,
     configured_model,
+    engine_types,
     result_contract,
     state_publication,
     turn_state,
 )
 from agent_toolkit._agents_server.result_projection import nonempty_error
 from agent_toolkit._agents_server.state import SessionState, local_now
-from agent_toolkit._atk import claude_connection, config_usage
-from agent_toolkit._common import claude_usage_limit, connection_limit, quota_failure, usage_observation, usage_settings
+from agent_toolkit._atk import claude_connection, config_resolution, config_usage
+from agent_toolkit._common import (
+    claude_usage_limit,
+    connection_limit,
+    payg_spending,
+    quota_failure,
+    usage_observation,
+    usage_settings,
+)
 
 # Claude CodeのBashツールが背景実行へ許す実行時間の上限（ミリ秒を秒へ換算）。Claude Code 2.1.291の
 # Bashツールの入力スキーマは背景実行の`timeout`を「default 1800000, max 7200000」と説明し、上限に達した
@@ -61,6 +70,14 @@ OVERLOAD_ERROR_INFO = "serverOverloaded"
 USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 
 
+PAYG_CHECK_SECONDS = 300.0
+"""利用上限の解除待ちの間に、従量課金で再開できるかを確かめる間隔。  pyfltr: allow-comment"""
+
+
+PAYG_FAILED_CHECK_SECONDS = 1800.0
+"""従量課金の接続そのものが拒否された後の間隔。残高不足などの間に起動と失敗を繰り返さない長さにする。  pyfltr: allow-comment"""
+
+
 @dataclasses.dataclass(frozen=True)
 class HeldTurn:
     """追送が拒否された場合に戻す保留結果。待機対象は現在の集合を維持し、観測済みの完了を取り消さない。"""
@@ -73,8 +90,10 @@ class HeldTurn:
 
     @classmethod
     def capture(cls, session: SessionState) -> HeldTurn | None:
-        if not is_observation_preserving_reply(session):
-            return None
+        return cls.of(session) if is_observation_preserving_reply(session) else None
+
+    @classmethod
+    def of(cls, session: SessionState) -> HeldTurn:
         assert session.hold is not None
         return cls(
             session.hold,
@@ -406,10 +425,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     if current in claude_connection.API_KINDS and prior.get("waits") and "subscription" in order:
         retry_at = session.claude_subscription_retry_at
         limit = claude_usage_limit.UsageLimitState("rejected", prior["limitType"], int(retry_at) if retry_at else None)
-        session.usage_limit = limit
-        session.claude_connection = "subscription"
-        session.claude_api_env_file = None
-        session.claude_subscription_retry_at = None
+        _return_to_subscription_wait(session, limit)
     elif (
         auth_error
         or not choices.connections
@@ -429,18 +445,121 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     if credit_error and limit is None:
         limit = claude_usage_limit.UsageLimitState("rejected", "api_credits", None)
     assert limit is not None
-    error: dict[str, Any] = (
-        dict(original_error)
-        if isinstance(original_error, dict)
-        else {"message": str(original_error or "Claude usage limit reached")}
-    )
-    resets_at = limit.resets_at_iso()
-    error["usageLimit"] = {"type": limit.limit_type, "resetsAt": resets_at}
-    result = {**result, "error": error}
-    session.hold_result(turn_state.UsageLimitWait(result, asyncio.get_running_loop().time() + limit.delay_seconds(time.time())))
+    hold = _usage_limit_hold(result, limit)
+    session.hold_result(hold)
     session.advance_usage_limit_retry()
-    _record_usage_limit_error(session, limit, error, payg_reason=payg_reason)
+    _record_usage_limit_error(session, limit, hold.result["error"], payg_reason=payg_reason)
+    schedule_payg_check(session)
+    return True
+
+
+def _return_to_subscription_wait(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> None:
+    session.usage_limit = limit
+    session.claude_connection = "subscription"
+    session.claude_api_env_file = None
+    session.claude_subscription_retry_at = None
+
+
+def _usage_limit_hold(result: dict[str, Any], limit: claude_usage_limit.UsageLimitState) -> turn_state.UsageLimitWait:
+    original = result.get("error")
+    error: dict[str, Any] = (
+        dict(original) if isinstance(original, dict) else {"message": str(original or "Claude usage limit reached")}
+    )
+    error["usageLimit"] = {"type": limit.limit_type, "resetsAt": limit.resets_at_iso()}
+    resume_at = asyncio.get_running_loop().time() + limit.delay_seconds(time.time())
+    return turn_state.UsageLimitWait({**result, "error": error}, resume_at)
+
+
+def schedule_payg_check(session: SessionState) -> None:
+    """次に従量課金の可否を確かめる時刻を決め、状態の読者へ示す。確かめない待ちでは予定を消す。  pyfltr: allow-comment"""
+    error = session.api_error or {}
+    error.pop("payg_check_at", None)
+    session.claude_payg_check_at = None
+    if _waits_for_subscription(session):
+        delay = PAYG_FAILED_CHECK_SECONDS if "payg" in session.claude_connection_failures else PAYG_CHECK_SECONDS
+        session.claude_payg_check_at = asyncio.get_running_loop().time() + delay
+        error["payg_check_at"] = datetime.datetime.fromtimestamp(time.time() + delay).astimezone().isoformat(timespec="seconds")
     state_publication.notify_touch_listeners(session)
+
+
+def _waits_for_subscription(session: SessionState) -> bool:
+    return (
+        session.engine == "claude"
+        and not session.interrupt_requested
+        and isinstance(session.hold, turn_state.UsageLimitWait)
+        and session.claude_connection == "subscription"
+        and session.claude_connection_failure_details.get("subscription", {}).get("waits") is True
+    )
+
+
+def payg_check_due(session: SessionState) -> bool:
+    """解除予定より前に、従量課金で再開できるかを確かめる時刻かを返す。  pyfltr: allow-comment
+
+    世代の移譲で予定を失った待機は、移譲先の最初の点検で確かめる。
+    """
+    if not _waits_for_subscription(session):
+        return False
+    due = session.claude_payg_check_at
+    return due is None or asyncio.get_running_loop().time() >= due
+
+
+def usable_payg(session: SessionState) -> claude_connection.Connection | None:
+    """解除待ちの会話を続けられる従量課金の接続を返す。設定・週予算・見込み額のどれかが許さなければNoneを返す。
+
+    従量課金なしで起動できる別の候補がある委譲先は、失敗時の選択と同じく従量課金へ移さない。  pyfltr: allow-comment
+    """
+    if connection_limit.current() is not None:
+        return None
+    role = session.claude_role or _default_role(session)
+    if role == "delegate" and configured_model.has_other_pass1_candidate(session):
+        return None
+    choices = claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
+    selected = next((choice for choice in choices.connections if choice.kind == "payg"), None)
+    if selected is None or not config_resolution.payg_turn_fits(
+        "claude", model=session.model, role=engine_types.claude_connection_role(session.model_type)
+    ):
+        return None
+    return selected
+
+
+def begin_payg_retry(session: SessionState, selected: claude_connection.Connection) -> None:
+    """解除待ちの会話を、選んだ従量課金の接続での再開へ回す。  pyfltr: allow-comment"""
+    assert isinstance(session.hold, turn_state.UsageLimitWait)
+    result = session.hold.result
+    limit = session.usage_limit
+    now = time.time()
+    session.claude_subscription_retry_at = (
+        now + limit.delay_seconds(now)
+        if limit is not None and limit.is_wait_target
+        else now + max(0.0, session.hold.resume_at - asyncio.get_running_loop().time())
+    )
+    session.claude_connection_failures.pop("payg", None)
+    session.claude_connection_failure_details.pop("payg", None)
+    session.claude_connection = selected.kind
+    session.claude_api_env_file = selected.api_env_file
+    session.claude_payg_check_at = None
+    session.hold_result(turn_state.ClaudeConnectionWait(result))
+    _LOG.info("claude_payg_retry session_id=%s turn=%s", session.session_id, session.turn_seq)
+    state_publication.notify_touch_listeners(session)
+
+
+def hold_after_payg_refusal(session: SessionState, turn: HeldTurn, refusal: payg_spending.Refused) -> bool:
+    """従量課金の週予算で再開を拒否された会話を、サブスクリプションの解除待ちへ戻す。  pyfltr: allow-comment
+
+    拒否は送信の前に確定しており、接続の失敗ではないため、`claude_connection_failures`へは記録しない。
+    サブスクリプションの解除を待っていなかった会話は戻さず、偽を返す。
+    """
+    prior = session.claude_connection_failure_details.get("subscription", {})
+    if session.interrupt_requested or session.claude_connection != "payg" or prior.get("waits") is not True:
+        return False
+    retry_at = session.claude_subscription_retry_at
+    limit = claude_usage_limit.UsageLimitState("rejected", prior.get("limitType"), int(retry_at) if retry_at else None)
+    _return_to_subscription_wait(session, limit)
+    held = dataclasses.replace(turn, hold=_usage_limit_hold(turn.hold.result, limit))
+    held.restore(session)
+    session.advance_usage_limit_retry()
+    _record_usage_limit_error(session, limit, held.hold.result["error"], payg_reason=str(refusal))
+    schedule_payg_check(session)
     return True
 
 

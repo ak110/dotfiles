@@ -236,9 +236,11 @@ def _payg_sessions(
     start_ts: float,
     state_root: pathlib.Path | None,
     recorded_ids: set[str],
-) -> dict[str, bool]:
+) -> tuple[dict[str, bool], bool]:
+    """従量課金のsessionと、登録簿の対象を全て読めたかを返す。  pyfltr: allow-comment"""
     directory = session_registry.registry_directory(state_root)
     sessions = {}
+    readable = True
     for path in directory.glob("*.json"):
         session_id = path.stem
         try:
@@ -250,11 +252,13 @@ def _payg_sessions(
         try:
             resolution = session_registry.resolve(session_id, state_root=state_root)
         except OSError, ValueError:
+            readable = False
             continue
+        readable = readable and resolution.state is not session_registry.Resolution.UNREADABLE
         info = resolution.resume_info
         if info is not None and _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
             sessions[session_id] = previously_selected
-    return sessions
+    return sessions, readable
 
 
 _FileKey = tuple[int, int] | pathlib.Path
@@ -328,6 +332,10 @@ class _RecordLedgers(NamedTuple):
     legacy: session_cost.ChargeLedger | None
     """週次の明細を分けられない記録（`weekly.unseparated`）だけが持つ、旧方式の推定の明細。  pyfltr: allow-comment"""
     complete: bool
+    itemized: session_cost.ChargeLedger | None
+    """累計額（`cost-state`）を持つ記録だけが持つ、応答ごとの明細。  pyfltr: allow-comment"""
+    readable: bool
+    """壊れた行や使用量を読めない応答がなく、累計か明細で今の全額を出せるか。  pyfltr: allow-comment"""
 
 
 def _record_ledgers(
@@ -359,13 +367,16 @@ def _record_ledgers(
         entries, complete = _read_record(path)
         if not entries:
             return None
-        weekly = session_cost.weekly_record_ledger(session_cost.CostRecord(str(path), engine, entries), start, end)
+        record = session_cost.CostRecord(str(path), engine, entries)
+        weekly = session_cost.weekly_record_ledger(record, start, end)
+        itemized = session_cost.weekly_record_ledger(record, start, end, itemize_untimed=True) if weekly.unseparated else None
         legacy = session_cost_records.legacy_payg_ledger(engine, path, entries) if weekly.unseparated else None
         current = [entry for entry in entries if _possibly_current(entry, start, end)]
         valid = all(_valid_usage(engine, entry) for entry in current)
         if engine == "gemini":
             valid = _gemini_usage_models(current) is not None
-        return _RecordLedgers(weekly, legacy, complete and valid and not weekly.unseparated)
+        readable = complete and valid
+        return _RecordLedgers(weekly, legacy, readable and not weekly.unseparated, itemized, readable)
 
     values = derived_index.refreshed(
         index, derived_index.code_version(__name__), listed, derive, _encode_ledgers, _decode_ledgers
@@ -435,12 +446,20 @@ def _encode_ledgers(ledgers: _RecordLedgers) -> list[Any]:
         _encode_ledger(ledgers.weekly),
         None if ledgers.legacy is None else _encode_ledger(ledgers.legacy),
         ledgers.complete,
+        None if ledgers.itemized is None else _encode_ledger(ledgers.itemized),
+        ledgers.readable,
     ]
 
 
 def _decode_ledgers(fields: list[Any]) -> _RecordLedgers:
-    weekly, legacy, complete = fields
-    return _RecordLedgers(_decode_ledger(weekly), None if legacy is None else _decode_ledger(legacy), complete)
+    weekly, legacy, complete, itemized, readable = fields
+    return _RecordLedgers(
+        _decode_ledger(weekly),
+        None if legacy is None else _decode_ledger(legacy),
+        complete,
+        None if itemized is None else _decode_ledger(itemized),
+        readable,
+    )
 
 
 def _weekly_group_amount(weekly: list[session_cost.ChargeLedger], legacy: list[session_cost.ChargeLedger]) -> float:
@@ -486,9 +505,34 @@ def _outside_windows(ledger: session_cost.ChargeLedger, windows: tuple[Window, .
     )
 
 
+class Tracked(NamedTuple):
+    """1つのsessionで、財布が実績として別に数えている期間と、その今週の合計額。  pyfltr: allow-comment"""
+
+    windows: tuple[Window, ...] = ()
+    posted_usd: float = 0.0
+
+
+class SessionSpend(NamedTuple):
+    """記録を共有するsessionの組の、財布の実績と重ならない使用額と、全ての記録を読めたか。  pyfltr: allow-comment"""
+
+    sessions: tuple[str, ...]
+    usd: float
+    readable: bool
+
+
 @dataclasses.dataclass
 class _Measurement:
     complete: bool = False
+
+
+@dataclasses.dataclass
+class UntrackedSpend:
+    """財布の実績と重ねずに数えた使用額の内訳。  pyfltr: allow-comment"""
+
+    tracked: Mapping[str, Tracked]
+    groups: list[SessionSpend] = dataclasses.field(default_factory=list)
+    complete: bool = False
+    """登録簿を全て読めて、対象の全sessionの記録を読めたか。  pyfltr: allow-comment"""
 
 
 def weekly_payg_spend_usd(
@@ -499,13 +543,12 @@ def weekly_payg_spend_usd(
     claude_home: pathlib.Path | None = None,
     codex_home: pathlib.Path | None = None,
     state_root: pathlib.Path | None = None,
-    excluded_windows: Mapping[str, tuple[Window, ...]] | None = None,
+    untracked: UntrackedSpend | None = None,
     measurement: _Measurement | None = None,
 ) -> float:
     """今週の従量課金の推定使用額を返す。
 
-    `excluded_windows`はsessionごとの期間（終わりのNoneは継続中）で、その期間内の明細を除く。
-    仮計上と精算で別に数えるturnを、確定額へ重ねて数えないためである。
+    返す額は、財布が別に数えるturnも含む全額である。`untracked`を渡すと、財布の実績と重ならない額をsessionの組ごとに記す。
     pyfltr: allow-comment
     """
     if engine not in ENGINES or (engine == "codex" and not codex_payg_provider):
@@ -518,7 +561,7 @@ def weekly_payg_spend_usd(
     locations: dict[str, list[pathlib.Path]] = {}
     for session_id, path in session_record_paths.payg_record_paths(engine, claude_home=claude_home, codex_home=codex_home):
         locations.setdefault(session_id, []).append(path)
-    session_ids = _payg_sessions(
+    session_ids, registry_readable = _payg_sessions(
         engine=engine,
         codex_payg_provider=codex_payg_provider,
         start_ts=start_ts,
@@ -545,12 +588,32 @@ def weekly_payg_spend_usd(
         legacy = _legacy_files(
             files, eligible, locator, engine, start_ts, {key for key, ledger in ledgers.items() if ledger.weekly.unseparated}
         )
-        windows = tuple(window for session_id in sessions for window in (excluded_windows or {}).get(session_id, ()))
-        amounts.append(
-            _weekly_group_amount(
-                [_outside_windows(ledger.weekly, windows) for ledger in ledgers.values() if not ledger.weekly.unseparated],
-                [ledger for key in legacy if (ledger := ledgers[key].legacy) is not None],
+        amount = _weekly_group_amount(
+            [ledger.weekly for ledger in ledgers.values() if not ledger.weekly.unseparated],
+            [ledger for key in legacy if (ledger := ledgers[key].legacy) is not None],
+        )
+        amounts.append(amount)
+        if untracked is not None:
+            tracked = [untracked.tracked.get(session_id, Tracked()) for session_id in sessions]
+            windows = tuple(window for item in tracked for window in item.windows)
+            # 累計はturnごとに分けられないため、実績の合計を引く。  pyfltr: allow-comment
+            # 実績だけに含まれる額（サブエージェント）を引きすぎないよう、期間の外の明細を下回らせない。  pyfltr: allow-comment
+            outside = _weekly_group_amount(
+                [_outside_windows(ledger.itemized or ledger.weekly, windows) for ledger in ledgers.values()], []
             )
+            rest = amount - math.fsum(item.posted_usd for item in tracked) if windows else amount
+            untracked.groups.append(
+                SessionSpend(
+                    tuple(sorted(sessions)),
+                    max(0.0, rest, outside),
+                    len(ledgers) == len(keys) and all(ledger.readable for ledger in ledgers.values()),
+                )
+            )
+    if untracked is not None:
+        untracked.complete = (
+            registry_readable
+            and session_ids.keys() == files.by_session.keys()
+            and all(group.readable for group in untracked.groups)
         )
     return math.fsum(amounts)
 

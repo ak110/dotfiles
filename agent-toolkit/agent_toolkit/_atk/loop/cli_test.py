@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import subprocess
 
 import pytest
 
@@ -160,6 +161,22 @@ def test_orchestrator_line_tells_whether_it_runs_and_when_the_next_launch_is(
         assert "動いていない" not in line
 
 
+def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """利用上限の解除待ちを、turnの実行中と区別して示す。  pyfltr: allow-comment"""
+    error = {
+        "type": "usage_limit",
+        "limit_type": "seven_day",
+        "resets_at": "2026-12-21T14:00:00+09:00",
+        "payg_check_at": "2026-12-18T15:05:00+09:00",
+    }
+    value = {"status": "running", "api_error": error}
+    reply = subprocess.CompletedProcess([], 0, json.dumps(value), "")
+    monkeypatch.setattr(cli.children, "atk", lambda *_args, **_kwargs: reply)
+    line = cli.orchestrator_line(_ORCHESTRATOR, *cli._session_status("orch-1"))
+    assert all(part in line for part in ("解除待ち（seven_day", "12-21 14:00", "12-18 15:05", "従量課金")), line
+    assert "turnを実行中" not in line
+
+
 def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -168,7 +185,7 @@ def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     monkeypatch.setattr(state_file, "read_heartbeat", lambda _directory: {"pid": 1})
     monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, "usage_limit_until": 1_800_000_000.0})
     monkeypatch.setattr(service, "status_line", lambda: None)
-    monkeypatch.setattr(cli, "_session_status", lambda session_id: "failed" if session_id == "orch-1" else None)
+    monkeypatch.setattr(cli, "_session_status", lambda session_id: ("failed" if session_id == "orch-1" else None, None))
     cli.print_status()
     (line,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("オーケストレーター:")]
     assert line.startswith("オーケストレーター: 動いていない（利用上限の解除待ち（")
