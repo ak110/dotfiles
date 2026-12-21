@@ -31,8 +31,8 @@ async def switch(manager: ManagerStart, session: SessionState) -> bool:
     session.unstarted_switch_attempted = True
     excluded = {**session.unstarted_switch_excluded, candidate: engine_availability.usage_limit_reason(session)}
     try:
-        # 受け付けた起動のやり直しのため、着手済みの作業を仕上げる起動に数える。  pyfltr: allow-comment
-        with manager_start_lifecycle.FINISHING_LAUNCH.set(True):
+        # 最初の応答より前のやり直しのため、Claudeの週次枠の保護は起動の時に決めた区分で判定する。  pyfltr: allow-comment
+        with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(session.claude_quota_new_work):
             response = await manager._start_with_admission(
                 session.model_type,
                 request.prompt,

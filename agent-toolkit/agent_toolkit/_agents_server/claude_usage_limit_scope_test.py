@@ -69,23 +69,27 @@ async def test_retry_same_claude_before_wait(monkeypatch, tmp_path, kind):
 
 @pytest.mark.usefixtures("subscription_only_backend")
 @pytest.mark.parametrize(
-    ("guard", "percent", "override", "other", "budget", "expected"),
+    ("process_loop", "reserve", "percent", "override", "other", "budget", "expected"),
     [
-        # 会話の途中の接続の切り替えは着手済みの作業を仕上げる。  pyfltr: allow-comment
-        # 尽きる見込みでもサブスクリプションへ移る。  pyfltr: allow-comment
-        ("true", 55.6, None, False, "50", "subscription"),
-        ("true", 55.6, None, True, "50", "subscription"),
-        ("true", 55.6, None, False, "0", "subscription"),
-        ("true", 55.5, None, False, "50", "subscription"),
-        ("true", 55.4, None, False, "50", "subscription"),
-        ("false", 55.6, None, False, "50", "subscription"),
-        ("true", 55.6, "着手済みのレビュー", False, "50", "subscription"),
+        # 対話からの作業と、着手済みの作業を仕上げる起動は、  pyfltr: allow-comment
+        # 使用率が経過の割合を超えてもサブスクリプションへ移る。  pyfltr: allow-comment
+        (False, 10, 55.6, None, False, "0", "subscription"),
+        (True, 10, 55.6, "着手済みのレビュー", False, "0", "subscription"),
+        # process-loopの新しい作業は、最初の応答より前のクレジットの失敗の後も  pyfltr: allow-comment
+        # サブスクリプションへ移らない。  pyfltr: allow-comment
+        # 工程にほかのエンジンがあることも、期間配分の`reserve_percent`がnullであることも、例外にしない。  pyfltr: allow-comment
+        (True, 10, 55.6, None, False, "0", None),
+        (True, 10, 55.6, None, True, "0", None),
+        (True, None, 55.6, None, False, "0", None),
+        # 従量課金の週予算が残る間と、使用率が経過の割合（50%）以下の間は止めない。  pyfltr: allow-comment
+        (True, 10, 55.6, None, False, "50", "subscription"),
+        (True, 10, 49.9, None, False, "0", "subscription"),
     ],
 )
 def test_credit_shortage_respects_subscription_guard(
-    tmp_path, monkeypatch, guard, percent, override, other, budget, expected
+    tmp_path, monkeypatch, process_loop, reserve, percent, override, other, budget, expected
 ) -> None:
-    from agent_toolkit._agents_server import manager_start
+    from agent_toolkit._agents_server import managed_interrupt, manager_start
     from agent_toolkit._atk import config, usage_refresh
     from agent_toolkit._common import usage_settings
     from agent_toolkit._testing import limit_policies
@@ -98,9 +102,10 @@ def test_credit_shortage_respects_subscription_guard(
         }
     )
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
-    limit_policies.use(monkeypatch, "claude", reserve_percent=10 if guard == "true" else None)
+    monkeypatch.setattr(managed_interrupt, "under_supervisor", lambda _caller: process_loop)
+    limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:sonnet/high" + (",codex:gpt-6-sol/high" if other else ""))
-    # 週の半分の経過では、週の90%経過より前に100%へ達するペース（55.6%）で保護が働く。  # pyfltr: allow-comment
+    # 週の半分の経過では、使用率が50%を超えると次回リセットより前に尽きる見込みになる。  # pyfltr: allow-comment
     now = 2_000_000_000
     monkeypatch.setattr(time, "time", lambda: now)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max"})
@@ -109,8 +114,10 @@ def test_credit_shortage_respects_subscription_guard(
     session = state.SessionState("credits", str(tmp_path), model_type="execute", engine="claude", claude_connection="credits")
     result = {"status": "failed", "error": {"message": samples.CREDIT_SHORTAGE_MESSAGE, "apiErrorStatus": 400}}
     with manager_start.CLAUDE_QUOTA_OVERRIDE.set(override):
-        manager_start.check_claude_quota("execute")
-        assert resume_waits.begin_usage_limit_wait(session, result) is (expected is not None)
+        session.claude_quota_new_work = manager_start.quota_new_work("caller-session")
+        # 残高のあるクレジットが先頭なら、起動は止めない。  pyfltr: allow-comment
+        manager_start.check_claude_quota("execute", new_work=session.claude_quota_new_work)
+    assert resume_waits.begin_usage_limit_wait(session, result) is (expected is not None)
     assert session.claude_connection == (expected or "credits")
     assert session.claude_api_resume_pending is (expected is not None)
     assert set(session.claude_connection_failures) == {"credits"}

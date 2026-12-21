@@ -2,14 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import config_resolution, config_settings, config_stage_models
 from agent_toolkit._common import (
-    claude_quota_guard,
     claude_usage_limit,
     codex_fast_mode,
     display_time,
@@ -509,18 +506,13 @@ def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, list
     return view
 
 
-def _display_window(window: DisplayWindow, now: float) -> dict[str, Any]:
-    """画面へ渡す枠。Claudeの全体週次枠には、保護と同じ直近の消費速度の見込みを`forecast`で添える。  pyfltr: allow-comment
+def _display_window(window: DisplayWindow) -> dict[str, Any]:
+    """画面へ渡す枠。  pyfltr: allow-comment
 
-    画面はこの値があれば使い、無い枠（他の枠と、値を渡さない旧版の端末）は窓の開始からの平均で計算する。
+    見込みは画面が窓の開始からの平均で計算し、保護の判定（`usage_forecast.forecast`）と一致する。
     """
     fields: Mapping[str, Any] = window
-    result: dict[str, Any] = {key: fields[key] for key in USAGE_WINDOW_FIELDS if key in fields}
-    if window.get("engine") == "claude" and window.get("window_id") == "weekly_all" and window.get("scope") == "all":
-        prediction = claude_quota_guard.recent_forecast(window, claude_quota_guard.weekly_history(window, now), now)
-        if prediction.kind in {"exhausted", "sufficient"}:
-            result["forecast"] = asdict(prediction)
-    return result
+    return {key: fields[key] for key in USAGE_WINDOW_FIELDS if key in fields}
 
 
 def usage_display_snapshot(observed: usage_observation.Snapshot, state: dict[str, Any]) -> UsageDisplay:
@@ -528,10 +520,9 @@ def usage_display_snapshot(observed: usage_observation.Snapshot, state: dict[str
     # agyは画面が`/api/usage/antigravity`で直接取得して表示するため、観測を重ねない。  # pyfltr: allow-comment
     observed_windows = [window for window in profile_windows(observed) if window["engine"] in USAGE_METADATA_FIELDS]
     windows = display_windows(observed_windows, observed.get("history"))
-    now = time.time()
     claude_account = profiles["claude"].get("account")
     result: UsageDisplay = {
-        "windows": [_display_window(window, now) for window in windows],
+        "windows": [_display_window(window) for window in windows],
         "metadata": {
             engine: {key: profiles[engine][key] for key in fields if key in profiles[engine]}
             for engine, fields in USAGE_METADATA_FIELDS.items()

@@ -22,6 +22,7 @@ from agent_toolkit._agents_server import (
     launch_models,
     launch_prompts,
     launch_requests,
+    managed_interrupt,
     manager_start_lifecycle,
     manager_types,
     plugin_root,
@@ -161,9 +162,27 @@ def _clear_started_candidate(
     unavailable_candidates.clear_unavailable_candidate(model_type, launch_kind, candidate, now=now)
 
 
-def check_claude_subscription_quota(model_type: str) -> None:
+def quota_new_work(launcher: str | None) -> bool:
+    """この起動がprocess-loopの新しい作業か。  pyfltr: allow-comment
+
+    起動元をたどるとスーパーバイザーに着き、仕上げの起動でない時に真を返す。
+
+    仕上げの起動は、後任と`claude_quota_override`を渡した起動（`FINISHING_LAUNCH`・`CLAUDE_QUOTA_OVERRIDE`）である。
+    `CLAUDE_QUOTA_NEW_WORK`の指定があればそれを使う。
+    """
+    specified = manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.get()
+    if specified is not None:
+        return specified
+    if manager_start_lifecycle.FINISHING_LAUNCH.get() or (CLAUDE_QUOTA_OVERRIDE.get() or "").strip():
+        return False
+    return managed_interrupt.under_supervisor(launcher)
+
+
+def check_claude_subscription_quota(model_type: str, *, new_work: bool) -> None:
     role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
-    block = configured_model.claude_quota_block(model_type=model_type, refresh=lambda: _refresh_claude_quota(role))
+    block = configured_model.claude_quota_block(
+        new_work=new_work, model_type=model_type, refresh=lambda: _refresh_claude_quota(role)
+    )
     if block is None:
         return
     window, prediction, decision = block
@@ -178,17 +197,18 @@ def check_claude_subscription_quota(model_type: str) -> None:
         next_action=(
             "上限に達しているため、別エンジン候補かリセット後へ回す。"
             if decision.reason == "reached"
-            else "続ける手段（従量課金の週予算、工程の候補にある他のエンジン）がないため、新しい作業の起動を後回しにした。"
+            else "使用率が前回のリセットからの経過の割合を超え、Claudeの従量課金の週予算もないため、"
+            "process-loopの新しい作業のClaudeでの起動を後回しにした。工程の次の候補（Codex・agy）があればそちらで起動する。"
             "着手済みの作業を仕上げる起動（止めると使った枠と時間が無駄になる起動）なら、ユーザーに尋ねずに"
-            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。新しい作業はリセット後へ回すか、'
-            "外す方がよいと判断すれば`agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従って次回リセットまで保護を外す。"
+            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。新しい作業は経過の割合が使用率に並ぶまで待つか、'
+            "急ぎの不良なら`agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従って次回リセットまで保護を外す。"
         ),
         scope="launch_engine",
         retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),
     )
 
 
-def check_claude_quota(model_type: str) -> None:
+def check_claude_quota(model_type: str, *, new_work: bool) -> None:
     if _config_resolution.PAYG_MODE.get() == "only":
         return
     role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
@@ -203,7 +223,7 @@ def check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    check_claude_subscription_quota(model_type)
+    check_claude_subscription_quota(model_type, new_work=new_work)
 
 
 def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
@@ -514,6 +534,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
             parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
+            # 起動の時に決めて会話に残し、最初の応答より前の切り替えでも同じ判定を使う。  pyfltr: allow-comment
+            new_work = await run_file_operation(lambda: quota_new_work(self.launcher_session_id()))
         type Passes = list[tuple[_config_resolution.PaygMode | Literal["recorded"], list[ModelCandidate]]]
         passes: Passes
         if connection_limit.current() is not None or model_type == "cli":
@@ -631,7 +653,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     try:
                         subscription_exhausted = False
                         if engine == "claude":
-                            await run_file_operation(check_claude_quota, model_type)
+                            await run_file_operation(functools.partial(check_claude_quota, model_type, new_work=new_work))
                         elif engine == "codex":
                             await codex_weekly_reserve.check_start(model_type)
                         elif engine == "agy":
@@ -767,6 +789,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                     }
                     session.preferred_codex_quota = preferred_codex_quota if launch_reason == "usage_limit" else None
                     session.explicit_role_model = explicit_role_model
+                    session.claude_quota_new_work = new_work
                     session.task_role = startup_document.name if startup_document is not None else task_role
                     session.start_request = StartRequest(
                         prompt, startup_document, dict(startup_inputs) if startup_inputs else None

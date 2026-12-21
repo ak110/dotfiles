@@ -24,7 +24,6 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import ResumePrompt
 from agent_toolkit._atk import config, config_env, config_resolution, usage_refresh
 from agent_toolkit._common import session_registry
-from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeClaudeClient,
@@ -225,7 +224,7 @@ async def test_usage_limit_api_migration_and_cold_resume(
     configure_claude_payg(monkeypatch, "# 接続\nexport ANTHROPIC_AUTH_TOKEN='dummy-secret'\nCUSTOM_API_NAME=\"one=two\"\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     # 利用上限の通知は常に観測へ記録され、週次枠の保護が新規起動を止める。移行の確認には使わない。 pyfltr: allow-comment
-    limit_policies.use(monkeypatch, "claude", reserve_percent=None)
+    monkeypatch.setattr(config, "claude_weekly_guard_enabled", lambda: False)
     options_seen: list[Any] = []
     settings_seen: list[str] = []
     clients: list[FakeClaudeClient] = []

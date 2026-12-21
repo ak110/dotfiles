@@ -4,7 +4,6 @@ import dataclasses
 import json
 import math
 import pathlib
-import sqlite3
 import time
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
@@ -16,13 +15,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 REASON_PREFIX = "Claudeの週の利用枠の保護により新規Claudeサブスク委譲を抑制した"
 
 STALE_SECONDS = usage_observation.FRESH_SECONDS
-RECENT_SECONDS = 3 * 3600.0
-"""直近の消費速度を測る最短の区間。  pyfltr: allow-comment
-
-週の開始からの平均は、週の前半の多い消費を長く引きずり、消費が止まった後も停止を続けるため、停止の判定はこの区間の速度で行う。
-"""
 type Reading = tuple[usage_forecast.MatchedWindow | None, usage_forecast.ForecastResult]
-type Point = tuple[float, float]
 
 
 def _number(value: Any) -> float | None:
@@ -55,10 +48,11 @@ class GuardDecision:
 
 
 def evaluate(prediction: usage_forecast.ForecastResult, *, window: Mapping[str, Any] | None) -> GuardDecision:
-    """週次枠の上限到達と、次回リセットより前に尽きる見込みを判定する。  pyfltr: allow-comment
+    """週次枠の上限到達と、尽きる見込み（使用率が前回のリセットからの経過の割合を超えている）を判定する。  pyfltr: allow-comment
 
-    サブスクリプションの週次枠は取り置かず、閾値も週の経過による解除も持たない。
-    尽きる見込みで止めるかは、続ける手段と起動の種類を見る呼び出し側（`configured_model.claude_quota_block`）が決める。
+    見込みは前回のリセットからの平均の消費速度（`usage_forecast.forecast`）で求める。
+    次回リセットより前に尽きる見込みは、使用率が経過の割合を超えていることと同じである。
+    尽きる見込みで止めるかは`blocks_new_work`が決める。
     """
     used = _number(window.get("used_percent")) if window is not None else None
     reset = _number(window.get("resets_at")) if window is not None else None
@@ -68,6 +62,17 @@ def evaluate(prediction: usage_forecast.ForecastResult, *, window: Mapping[str, 
     if reset is not None and exhausted_at is not None and exhausted_at < reset:
         return GuardDecision(True, "pace", used, exhausted_at, reset)
     return GuardDecision(False, None, used, exhausted_at, reset)
+
+
+def blocks_new_work(decision: GuardDecision, *, payg_available: bool) -> bool:
+    """process-loopの新しい作業のClaudeでの起動を止めるか。表示と起動の判定で共有する。  pyfltr: allow-comment
+
+    上限到達ではいつも止める。尽きる見込みでは、Claudeの従量課金の接続（週予算の残りがあるもの）がない時だけ止める。
+    従量課金の週予算がある環境では、サブスクリプションの週次枠を先に使い切り、ペースの配分は週予算で行うためである。
+    """
+    if decision.reason == "reached":
+        return True
+    return decision.reason == "pace" and not payg_available
 
 
 def format_forecast(prediction: usage_forecast.ForecastResult, decision: GuardDecision, *, enabled: bool = True) -> str:
@@ -103,80 +108,20 @@ def _sampled_at(window: Mapping[str, Any]) -> float | None:
     return sampled if sampled is not None else _number(window.get("observed_at"))
 
 
-def weekly_history(window: Mapping[str, Any], now: float) -> list[Point]:
-    """同じ週次窓の観測（観測時刻、使用率）。読めなければ空。  pyfltr: allow-comment
-
-    観測は起動の判定などで取り直した時だけ増えるため、間が空いても基準を失わないよう窓の開始から読む。
-    """
-    account = window.get("account")
-    resets_at = _number(window.get("resets_at"))
-    if not isinstance(account, str) or not account or resets_at is None:
-        return []
-    try:
-        rows = usage_observation.claude_weekly_history(account, observed_since=min(now, resets_at) - WEEK_SECONDS)
-    except OSError, ValueError, sqlite3.Error:
-        return []
-    points = []
-    for row in rows:
-        row_reset = _number(row.get("resets_at"))
-        used = _number(row.get("used_percent"))
-        sampled = _sampled_at(row)
-        if row_reset is None or used is None or sampled is None or not usage_forecast.same_window(row_reset, resets_at):
-            continue
-        points.append((sampled, used))
-    return points
-
-
-def recent_forecast(window: Mapping[str, Any], history: list[Point], now: float) -> usage_forecast.ForecastResult:
-    """直近の消費速度による見込み。  pyfltr: allow-comment
-
-    `RECENT_SECONDS`以上前の最も新しい観測を基準に速度を求める。
-    基準がなければ週の開始からの平均の見込み（`usage_forecast.forecast`）を使う。
-    """
-    base = usage_forecast.forecast(window, now=now)
-    used = _number(window.get("used_percent"))
-    sampled = _sampled_at(window)
-    resets_at = _number(window.get("resets_at"))
-    if base.kind not in {"exhausted", "sufficient"} or used is None or sampled is None or resets_at is None:
-        return base
-    baselines = [point for point in history if point[0] <= sampled - RECENT_SECONDS]
-    if not baselines:
-        return base
-    then, before = max(baselines)
-    rate = max(0.0, (used - before) / (sampled - then))
-    if rate <= 0:
-        return usage_forecast.Sufficient(percent=round(used))
-    limit = sampled + (100.0 - used) / rate
-    if limit < resets_at:
-        return usage_forecast.LimitTime("exhausted", at=limit)
-    return usage_forecast.Sufficient(percent=round(used + rate * (resets_at - sampled)))
-
-
 def released_at(window: Mapping[str, Any], *, now: float) -> float | None:
-    """使用率が今のまま増えないときに、尽きる見込みが次回リセットより後へ移る時刻。  pyfltr: allow-comment
+    """使用率が今のまま増えないときに、経過の割合が使用率に並んで尽きる見込みが消える時刻。  pyfltr: allow-comment
 
-    リセットの時刻を観測できなければNone。
-
-    時間が進むほど直近の消費速度による見込みは遅れるため、判定そのものを時刻で二分探索する。
+    リセットの時刻か使用率を観測できなければNone。
     """
     resets_at = _number(window.get("resets_at"))
-    if resets_at is None or resets_at <= now:
-        return None
-    history = weekly_history(window, now)
     used = _number(window.get("used_percent"))
-    sampled = _sampled_at(window)
-    if used is not None and sampled is not None:
-        history.append((sampled, used))
-
-    def blocked(at: float) -> bool:
-        prediction = recent_forecast({**window, "observed_at": at, "usage_observed_at": at}, history, at)
-        return evaluate(prediction, window=window).blocked
-
-    low, high = now, resets_at
-    while high - low > 1.0:
-        middle = (low + high) / 2
-        low, high = (middle, high) if blocked(middle) else (low, middle)
-    return high
+    if resets_at is None or resets_at <= now or used is None:
+        return None
+    duration = _number(window.get("duration_seconds"))
+    if duration is None or duration <= 0:
+        fallback = usage_forecast.window_duration_seconds(window.get("window_id"))
+        duration = WEEK_SECONDS if fallback is None else float(fallback)
+    return max(now, min(resets_at, resets_at - duration + duration * min(used, 100.0) / 100.0))
 
 
 def _observed_windows(current: float) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
@@ -197,16 +142,7 @@ def _weekly_reading(snapshot: Mapping[str, Any], profile: Mapping[str, Any], cur
     window = usage_forecast.claude_weekly_window(snapshot, profile)
     if window is None:
         return None, usage_forecast.NoProjection("missing")
-    return window, recent_forecast(window, weekly_history(window, current), current)
-
-
-def has_five_hour_window(*, now: float | None = None) -> bool:
-    """観測したClaudeの契約に5時間の全体の枠があるか。  pyfltr: allow-comment
-
-    5時間の枠が消費の速さを抑える契約では、週次のペース保護で新しい作業を止めず、週次枠を先に使い切る。
-    """
-    current = time.time() if now is None else now
-    return usage_forecast.claude_five_hour_window(*_observed_windows(current)) is not None
+    return window, usage_forecast.forecast(window, now=current)
 
 
 def observed(*, now: float | None = None) -> Reading:
@@ -256,7 +192,10 @@ class QuotaBlock(TypedDict):
     cause: str
 
 
-def status(*, enabled: bool, now: float | None = None, include_release_estimate: bool = False) -> GuardStatus:
+def status(
+    *, enabled: bool, payg_available: bool, now: float | None = None, include_release_estimate: bool = False
+) -> GuardStatus:
+    """週次枠の見込みと、process-loopの新しい作業を止めているか（`blocks_new_work`）を返す。  pyfltr: allow-comment"""
     if include_release_estimate and now is None:
         now = time.time()
     window, prediction = observed(now=now)
@@ -270,16 +209,9 @@ def status(*, enabled: bool, now: float | None = None, include_release_estimate:
         "projected_percent": prediction.percent if prediction.kind == "sufficient" else None,
         "used_percent": used_percent,
         "resets_at": resets_at,
-        "blocked": enabled and decision.blocked,
+        "blocked": enabled and blocks_new_work(decision, payg_available=payg_available),
     }
-    if (
-        include_release_estimate
-        and enabled
-        and decision.blocked
-        and now is not None
-        and window is not None
-        and not stale(window, now=now)
-    ):
+    if include_release_estimate and result["blocked"] and now is not None and window is not None and not stale(window, now=now):
         result["release_estimate"] = format_release_estimate(released_at(window, now=now), explain=True)
     return result
 

@@ -43,7 +43,7 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
 - 実認証のClaude Code委譲を起動して実環境と同じ週次ペース保護の判定にする場合は、隔離先の管理サービスを起動する前に観測DBを写す。
   実環境の`usage-observations.sqlite3`（`~/.local/state/agent-toolkit/usage-observations.sqlite3`など）を`<R>/state/agent-toolkit/usage-observations.sqlite3`へ複製する。
   複製は元DBへ書き込まずWALも取り込めるSQLiteのbackup APIで行う。
-  複製しないと隔離先のDBに直近3時間の観測履歴が無いため、週平均へのフォールバックで実環境と異なるペース保護が掛かり得る。
+  複製しないと隔離先のDBに使用率の観測が無いため、実環境と異なるペース保護の判定になり得る（観測が無ければ止めない）。
 
 ```bash
 mkdir -p <R>/state/agent-toolkit

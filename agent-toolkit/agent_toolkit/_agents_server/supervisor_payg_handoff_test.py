@@ -55,7 +55,7 @@ async def test_payg_orchestrator_start_shares_running_turn(
     monkeypatch.setattr(payg_launch, "available", lambda engine, _role: engine == "claude")
     monkeypatch.setattr(config_resolution, "allocation_kinds", lambda _engine: ("payg",))
     monkeypatch.setattr(config_resolution, "prefer_metered", lambda *_: False)
-    monkeypatch.setattr(manager_start, "check_claude_quota", lambda _role: None)
+    monkeypatch.setattr(manager_start, "check_claude_quota", lambda _role, **_kwargs: None)
     ops = FakeOps(tmp_path)
     controller = supervisor.Supervisor(tmp_path / "supervisor", ops)
     controller.state.rejected_engines = {"claude": NOW + 3600}

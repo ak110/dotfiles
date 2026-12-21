@@ -73,6 +73,11 @@ FINISHING_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("FINISHI
 
 Claude週次枠が次回リセットより前に尽きる見込みでも、この起動は止めない（`configured_model.claude_quota_block`）。
 """
+CLAUDE_QUOTA_NEW_WORK: contextvars.ContextVar[bool | None] = contextvars.ContextVar("CLAUDE_QUOTA_NEW_WORK", default=None)
+"""この起動をprocess-loopの新しい作業として扱うかを、起動元から決めずに指定する。  pyfltr: allow-comment
+
+最初の応答より前の候補の切り替えが、起動の時に決めて会話に残した値（`SessionState.claude_quota_new_work`）を渡す。
+"""
 PAYG_ONLY_ENGINES: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("PAYG_ONLY_ENGINES", default=frozenset())
 """この起動で、サブスクリプションとAPIクレジットを試さず、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
 

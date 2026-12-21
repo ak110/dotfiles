@@ -782,7 +782,8 @@ async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex
 
         monkeypatch.setattr(codex_weekly_reserve, "check_start", codex_limited)
 
-    def claude_unavailable(_model_type):
+    def claude_unavailable(_model_type, *, new_work):
+        del new_work
         raise backends.StartCandidateUnavailable(claude_reason, scope="launch_engine")
 
     monkeypatch.setattr(server_manager_start, "check_claude_quota", claude_unavailable)

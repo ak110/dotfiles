@@ -136,12 +136,12 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 
 `agents_server`が定期起動する`allocation-review`および`allocation-reset-check`が許可枠内で候補順と並行数を調整する。
 この2役の起動と返却を確認するときだけ`agent-toolkit:delegate/references/allocation.md`を読む。
-5時間枠のある契約ではサブスクリプションの週の利用枠を残さず、5時間枠を使い切る並行数で委譲し、週の利用枠が尽きて従量課金だけになってから従量課金の週予算に対してペースを配分する。
-5時間枠のない契約ではClaudeの枠を手動利用・オーケストレーター・重要工程に残し、ほかの工程ではClaudeの候補を後ろへ並べる。
+Claudeの従量課金の週予算がある場所では、サブスクリプションの週次枠を残さず先に使い切り、ペースの配分は従量課金の週予算に対して行う。
+ない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、使用率が週の経過の割合を超えない並行数で委譲し、それ以外の工程ではClaudeの候補を後ろへ並べる。
 ただし`chores`と`chores_fast`のSonnetとHaikuは後ろへ回さず、`chores`の先頭にSonnetを置く。
 
 着手済み作業の仕上げは`claude_quota_override`で完遂させる。
-5時間枠なし契約でペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除し、終了後に`clear`で戻す。
+ペース保護が依頼を止めている時は`atk config temporary set claude_weekly_reserve off --until <次回リセット>`で一時解除し、終了後に`clear`で戻す。
 
 agyはモデル系統別に判断し、Gemini Modelsの枠は日本語の執筆に残す。
 ほかの用途では別の系統を先に並べる。

@@ -390,7 +390,7 @@ def _assert_stops_only_subscription(line: str) -> None:
 
 
 def _assert_claude_does_not_reserve(line: str) -> None:
-    assert "取り置かない" in line and "従量課金の週予算" in line and "他のエンジン" in line and "後回し" in line
+    assert "取り置かない" in line and "従量課金の週予算" in line and "process-loopの新しい作業" in line
 
 
 def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
@@ -407,8 +407,8 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
         return released
 
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
-    monkeypatch.setattr(config_resolution, "claude_reserve_threshold", lambda: 90.0)
-    monkeypatch.setattr(process_loop_status.config, "claude_reserve_threshold", lambda: 90.0)
+    monkeypatch.setattr(config_usage.payg_launch, "available", lambda *_args: False)
+    monkeypatch.setattr(process_loop_status.payg_launch, "available", lambda *_args: False)
     monkeypatch.setattr(claude_quota_guard, "observed", lambda **kwargs: (window, prediction))
     monkeypatch.setattr(claude_quota_guard, "released_at", release)
 
@@ -430,7 +430,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     guard = json.loads(capsys.readouterr().out)["claude_weekly_quota_guard"]
-    assert guard == claude_quota_guard.status(enabled=True, now=now)
+    assert guard == claude_quota_guard.status(enabled=True, payg_available=False, now=now)
     assert "解除見込み" not in guard["forecast"] and "見込みに使った消費速度が続く場合" not in guard["forecast"]
     assert len(calls) == 2
     status_usage = process_loop_status.claude_guard_state(now)
@@ -497,18 +497,15 @@ def test_usage_output_includes_claude_quota_guard(
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
     assert "現在停止中" in guard_line
 
+    # 期間配分の判断の`reserve_percent`がnullでも、保護は切れない。  pyfltr: allow-comment
     limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
-    assert "無効" in guard_line and "現在停止中" not in guard_line
-    assert (
-        "（期間配分の方針が保護を使わないため、尽きる見込みでも止めない）" in guard_line
-        and "新規起動を止める" not in guard_line
-    )
+    assert "設定=有効" in guard_line and "現在停止中" in guard_line
     assert (
         "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
-        "手動利用の取り置き=取り置かない、尽きる見込みの保護=無効（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）"
+        "手動利用の取り置き=取り置かない、尽きる見込みの保護=有効（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）"
         in lines
     )
 
@@ -858,7 +855,7 @@ def test_claude_reserve_temporary_setting_is_limited_to_the_observed_account(tmp
     assert _main(tmp_path, *args) == 2
     until = "1970-01-01T00:03:20+00:00"
     assert _main(tmp_path, *args, "--until", until) == 0
-    assert config_resolution.claude_reserve_threshold() is None
+    assert config_resolution.claude_weekly_guard_enabled() is False
     assert _main(tmp_path, "config", "usage") == 0
     assert f"尽きる見込みの保護=無効（一時指定、{until}まで）" in capsys.readouterr().out
     monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
@@ -870,10 +867,10 @@ def test_claude_reserve_temporary_setting_is_limited_to_the_observed_account(tmp
     assert report["allocation"]["limits"]
     assert report["claude_weekly_quota_guard"]["enabled"] is False
     usage_settings.record_metadata("claude", {"account": "two", "contract": "max"})
-    assert config_resolution.claude_reserve_threshold() == 90
+    assert config_resolution.claude_weekly_guard_enabled() is True
     usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
     monkeypatch.setattr(time, "time", lambda: 200.0)
-    assert config_resolution.claude_reserve_threshold() == 90
+    assert config_resolution.claude_weekly_guard_enabled() is True
 
 
 _RESERVE = "claude_weekly_reserve"
@@ -904,7 +901,7 @@ def test_claude_reserve_release_keeps_other_temporary_settings(tmp_path, capsys,
 
     released = {"values": values | {_RESERVE: "off"}, "until": until, "claude_weekly_reserve_until": _RESERVE_UNTIL}
     assert _shown_temporary(tmp_path, capsys) == {"temporary": released, "effective": released["values"]}
-    assert config_resolution.claude_reserve_threshold() is None
+    assert config_resolution.claude_weekly_guard_enabled() is False
     assert f"尽きる見込みの保護=無効（一時指定、{_RESERVE_UNTIL}まで）" in config_usage.limit_policy_line("claude")
 
     changed = "2096-01-01T00:00:00+09:00"
@@ -926,7 +923,7 @@ def test_claude_reserve_release_keeps_other_temporary_settings(tmp_path, capsys,
     restored = {"values": values or None, "until": until, "claude_weekly_reserve_until": None}
     assert _shown_temporary(tmp_path, capsys) == {"temporary": restored, "effective": values}
     assert usage_settings.claude_reserve_release(usage_settings.read_settings()) is None
-    assert config_resolution.claude_reserve_threshold() == 90
+    assert config_resolution.claude_weekly_guard_enabled() is True
 
 
 def test_claude_reserve_and_other_deadlines_expire_separately(tmp_path, monkeypatch, capsys):
@@ -958,7 +955,7 @@ def test_release_saved_with_a_shared_deadline_stays_until_that_deadline(tmp_path
     state = usage_settings.read_settings()
     state.update(values={_RESERVE: "off", _BUDGET: "5"}, until=_RESERVE_UNTIL, reserve_account="one")
     usage_settings.settings_path().write_text(json.dumps(state), encoding="utf-8")
-    assert config_resolution.claude_reserve_threshold() is None
+    assert config_resolution.claude_weekly_guard_enabled() is False
 
     assert _main(tmp_path, "config", "temporary", "set", _BUDGET, "6") == 0
 
@@ -967,7 +964,7 @@ def test_release_saved_with_a_shared_deadline_stays_until_that_deadline(tmp_path
         "until": None,
         "claude_weekly_reserve_until": _RESERVE_UNTIL,
     }
-    assert config_resolution.claude_reserve_threshold() is None
+    assert config_resolution.claude_weekly_guard_enabled() is False
 
 
 def test_release_ends_when_a_shared_deadline_version_clears_it(tmp_path, capsys):
@@ -979,7 +976,7 @@ def test_release_ends_when_a_shared_deadline_version_clears_it(tmp_path, capsys)
         state.pop(name, None)
     usage_settings.settings_path().write_text(json.dumps(state), encoding="utf-8")
 
-    assert config_resolution.claude_reserve_threshold() == 90
+    assert config_resolution.claude_weekly_guard_enabled() is True
     assert _shown_temporary(tmp_path, capsys)["temporary"]["claude_weekly_reserve_until"] is None
 
 

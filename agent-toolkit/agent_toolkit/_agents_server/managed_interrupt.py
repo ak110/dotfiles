@@ -155,6 +155,18 @@ def _supervisor() -> str | None:
     return found if isinstance(found, str) and found else None
 
 
+def under_supervisor(caller: str | None) -> bool:
+    """会話`caller`から起動元をたどると、process-loopのスーパーバイザーに着くか。  pyfltr: allow-comment
+
+    スーパーバイザー自身（オーケストレーターの起動）は含めない。
+    Claudeの週次枠の保護が、process-loopの新しい作業を見分けるのにも使う。
+    """
+    if not session_launchers.valid_launcher(caller):
+        return False
+    supervisor = _supervisor()
+    return supervisor is not None and _managed(str(caller), supervisor)
+
+
 def covers(arguments: Mapping[str, Any]) -> bool:
     """`kill`の引数が、対話の会話ならこの経路で中断できる会話を指しているか。  pyfltr: allow-comment"""
     session_id = arguments.get("session_id")

@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_peers
+from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_launch, payg_peers
 from agent_toolkit._atk.config_usage_view import _OTHER_CANDIDATES as _OTHER_CANDIDATES
 from agent_toolkit._atk.config_usage_view import MODEL_ORDER_POLICY as MODEL_ORDER_POLICY
 from agent_toolkit._atk.config_usage_view import USAGE_METADATA_FIELDS as USAGE_METADATA_FIELDS
@@ -229,11 +229,7 @@ def _quota_report(observed: usage_observation.Snapshot, raw_windows: list[Stored
         basis = f"、前回の使用率の観測={_display_weekday_time(sampled)}{age}" if used is not None and stale else ""
         observation = f"、枠の観測={_display_weekday_time(observed_at)}" if not basis or sampled != observed_at else ""
         reset_label = "前回のリセット予定" if expired else "次回リセット"
-        if window["engine"] == "claude" and window["window_id"] == "weekly_all" and window["scope"] == "all":
-            # 保護の判定と同じ直近の消費速度で見込みを出し、保護の行と一致させる。  # pyfltr: allow-comment
-            prediction = claude_quota_guard.recent_forecast(window, claude_quota_guard.weekly_history(window, now), now)
-        else:
-            prediction = usage_forecast.forecast(window, now=now)
+        prediction = usage_forecast.forecast(window, now=now)
         forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
             f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_display_weekday_time(resets)}"
@@ -296,8 +292,8 @@ def limit_policy_line(engine: str) -> str:
         elif origin == "decision":
             source = "期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先"
     if engine == "claude":
-        # Claudeは週枠を取り置かず、方針は尽きる見込みの保護の有無だけを決める。  pyfltr: allow-comment
-        guarded = reserve != "取り置かない"
+        # Claudeは週枠を取り置かず、方針の`reserve_percent`も見ない。保護を外すのは一時指定だけ。  pyfltr: allow-comment
+        guarded = config_resolution.claude_weekly_guard_enabled()
         reserve = f"取り置かない、尽きる見込みの保護={'有効' if guarded else '無効'}"
     wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
     return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
@@ -427,7 +423,9 @@ def dispatch(
         account=codex_account,
     )
     claude_guard = claude_quota_guard.status(
-        enabled=config_resolution.claude_reserve_threshold() is not None, include_release_estimate=not args.json
+        enabled=config_resolution.claude_weekly_guard_enabled(),
+        payg_available=payg_launch.available("claude", "execute"),
+        include_release_estimate=not args.json,
     )
     if not args.json:
         for line in stage_model_lines():
@@ -496,13 +494,11 @@ def dispatch(
         print(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、見込み={forecast}"
             + (
-                "（週の利用枠は取り置かない。直近の消費速度で次回リセットより前に100%へ達する見込みのときだけ、"
-                "従量課金の週予算も工程の候補にある他のエンジンもなければ、着手済みの作業を仕上げる起動を除く新しい起動を後回しにする"
+                "（週の利用枠は取り置かない。Claudeの従量課金の週予算がなく、使用率が前回のリセットからの経過の割合を超えている間、"
+                "process-loopの新しい作業をClaudeで始めない。着手済みの作業の仕上げと対話から頼んだ作業は止めない"
                 f"。{stop_text}）"
                 if claude_guard["enabled"]
                 else "（一時指定でペース保護を解除中）"
-                if temporary_settings().get("claude_weekly_reserve") == "off"
-                else "（期間配分の方針が保護を使わないため、尽きる見込みでも止めない）"
             )
         )
         for failure in failures:
