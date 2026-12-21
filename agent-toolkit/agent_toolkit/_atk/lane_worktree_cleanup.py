@@ -18,6 +18,7 @@ from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_ret
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
+from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
 
@@ -384,8 +385,8 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
         manifest = path / "plugin.json"
         if manifest.is_symlink() or not manifest.is_file() or not (worktree / ".claude-plugin" / "marketplace.json").is_file():
             return False
-        metadata = json.loads(manifest.read_text(encoding="utf-8"))
-        recognized = isinstance(metadata, dict) and metadata.get("name") == path.name.removesuffix("-agy")
+        metadata = plugin_manifest.read(path, relative=pathlib.PurePath("plugin.json"))
+        recognized = metadata.get("name") == path.name.removesuffix("-agy")
     else:
         return False
     if not recognized:

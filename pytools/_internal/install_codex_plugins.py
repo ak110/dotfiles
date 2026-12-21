@@ -10,7 +10,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import commit_hook_environment, dotfiles_mode, host_homes, private_directory
+from agent_toolkit._common import commit_hook_environment, dotfiles_mode, host_homes, plugin_manifest, private_directory
 
 from pytools._internal import (
     codex_hook_trust,
@@ -139,8 +139,8 @@ def _target(root: Path, expected_name: str = "agent-toolkit") -> tuple[str, str,
             return None
         plugin_root = (root / source["path"]).resolve()
         plugin_root.relative_to(root.resolve())
-        plugin = json.loads((plugin_root / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
-        if not isinstance(plugin, dict):
+        plugin = plugin_manifest.load(plugin_root, relative=Path(".codex-plugin/plugin.json"))
+        if plugin is None:
             return None
         plugin_name = plugin["name"]
         version = plugin["version"]

@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._common import plugin_environment
+from agent_toolkit._common import plugin_environment, plugin_manifest
 
 from pytools._internal import common, post_apply_outcome
 
@@ -100,7 +100,7 @@ def _split_skills(result: dict[Path, tuple[bytes, int]], target: Path) -> None:
 def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[bytes, int]]:
     source = root / plugin_name
     target = (root / plugin_directory(plugin_name)).resolve()
-    manifest = json.loads((source / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    summary = {key: plugin_manifest.required_text(source, key) for key in ("name", "version", "description")}
     result: dict[Path, tuple[bytes, int]] = {}
     directories = _SOURCE_DIRECTORIES if plugin_name == "agent-toolkit" else ("skills",)
     for directory in directories:
@@ -115,7 +115,7 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
     for name in ("README.md", "LICENSE"):
         result[Path(name)] = ((source / name).read_bytes(), 0o644)
     _split_skills(result, target)
-    result[Path("plugin.json")] = (_json({key: manifest[key] for key in ("name", "version", "description")}), 0o644)
+    result[Path("plugin.json")] = (_json(summary), 0o644)
     result[Path(".claude-plugin/plugin.json")] = ((source / ".claude-plugin/plugin.json").read_bytes(), 0o644)
     if plugin_name == "agent-basics":
         result[PROJECTION_MANIFEST] = projection_manifest(target.name, result)

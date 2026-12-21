@@ -1,9 +1,9 @@
 import argparse
-import json
 import pathlib
 import sys
 
 from agent_toolkit._atk import config as _config_cmd
+from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common import state_paths as _state_paths
 
 
@@ -14,25 +14,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-# 配布形式ごとの正規manifest。Codex配布物はroot直下の`plugin.json`を持たず、
-# Claude Code配布物とソース配置はすべてを持つため、実在する最初のmanifestを使う。
-_MANIFEST_CANDIDATES = (
-    pathlib.Path(".codex-plugin/plugin.json"),
-    pathlib.Path(".claude-plugin/plugin.json"),
-    pathlib.Path("plugin.json"),
-)
-
 
 def _plugin_version(plugin_root: pathlib.Path) -> str | None:
-    for relative in _MANIFEST_CANDIDATES:
-        try:
-            manifest = json.loads((plugin_root / relative).read_text(encoding="utf-8"))
-        except OSError, ValueError:
-            continue
-        version = manifest.get("version") if isinstance(manifest, dict) else None
-        if isinstance(version, str) and version:
-            return version
-    return None
+    return plugin_manifest.text(plugin_manifest.load(plugin_root), "version")
 
 
 def dispatch(args: argparse.Namespace) -> None:

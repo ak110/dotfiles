@@ -8,11 +8,10 @@ plugin rootを解決して本文へ絶対パスを載せる。
 
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 
-from agent_toolkit._common import delegated_session
+from agent_toolkit._common import delegated_session, plugin_manifest
 from agent_toolkit._common.plugin_roots import PluginRootError
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -26,8 +25,7 @@ def plugin_root() -> pathlib.Path:
     try:
         if not value or not root.is_absolute() or not (root / "skills").is_dir():
             raise ValueError("絶対パスまたはskillsが不正")
-        manifest = json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-        if not isinstance(manifest, dict) or manifest.get("name") != "agent-toolkit":
+        if plugin_manifest.text(plugin_manifest.read(root), "name") != "agent-toolkit":
             raise ValueError("pluginの識別が不正")
     except (OSError, UnicodeError, ValueError) as error:
         raise PluginRootError(

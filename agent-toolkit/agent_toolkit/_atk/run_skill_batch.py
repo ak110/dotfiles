@@ -25,6 +25,7 @@ lazy from collections.abc import Callable
 lazy import filelock
 lazy import psutil
 
+from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import (
     config,
@@ -287,7 +288,7 @@ def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
 
 
 def _plugin_repository() -> str:
-    return json.loads((PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["repository"]
+    return plugin_manifest.required_text(PLUGIN_ROOT, "repository")
 
 
 class _FailureDiagnostics(TypedDict, total=False):

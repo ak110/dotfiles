@@ -9,11 +9,10 @@ Claude Codeの`Read`は、応答の`file.content`が現在の全文と一致し�
 
 from __future__ import annotations
 
-import json
 import pathlib
 lazy from collections.abc import Callable, Iterator, Mapping
 
-lazy from agent_toolkit._common import shell_cwd
+lazy from agent_toolkit._common import plugin_manifest, shell_cwd
 lazy from agent_toolkit._common.shell_file_reads import invocation_read_paths, sed_read_range
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 
@@ -96,11 +95,5 @@ def skill_entry(path: pathlib.Path) -> tuple[str, str] | None:
         skill, root = parts[-3], path.parents[3]
     else:
         return None
-    for manifest in (root / ".claude-plugin/plugin.json", root / ".codex-plugin/plugin.json", root / "plugin.json"):
-        try:
-            name = json.loads(manifest.read_text(encoding="utf-8")).get("name")
-        except OSError, ValueError, AttributeError:
-            continue
-        if isinstance(name, str) and name:
-            return name, skill
-    return None
+    name = plugin_manifest.text(plugin_manifest.load(root), "name")
+    return None if name is None else (name, skill)

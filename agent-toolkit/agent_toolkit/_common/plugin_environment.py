@@ -28,7 +28,7 @@ from agent_toolkit._common.native_launch import launch_tool_command as launch_to
 from agent_toolkit._common.native_launch import launch_uv_arguments as launch_uv_arguments
 from agent_toolkit._common.native_launch import launch_uv_cache as launch_uv_cache
 from agent_toolkit._common.native_launch import native_launcher as native_launcher
-lazy from agent_toolkit._common import shell_tokens, windows_powershell
+lazy from agent_toolkit._common import plugin_manifest, shell_tokens, windows_powershell
 
 RUNTIME_DATA_ENV = "AGENT_TOOLKIT_RUNTIME_DATA"
 RUNTIME_ENVIRONMENT_ENV = inherited_venv.PLUGIN_RUNTIME_ENVIRONMENT_KEY
@@ -344,12 +344,7 @@ def _record_source(root: Path, target: Path) -> None:
         sources = {}
     if not isinstance(sources, dict):
         raise ValueError(f"バージョン対応がobjectではありません: {path}")
-    try:
-        manifest = json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        manifest = {}
-    if not isinstance(manifest, dict):
-        raise ValueError(f"plugin manifestがobjectではありません: {root}")
+    manifest = plugin_manifest.read_if_present(root) or {}
     sources[str(root.resolve())] = manifest.get("version")
     atomic_write(path, json.dumps(sources, ensure_ascii=False, sort_keys=True))
 
