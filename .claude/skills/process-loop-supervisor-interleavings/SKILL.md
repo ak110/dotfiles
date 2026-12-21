@@ -1,5 +1,5 @@
 ---
-verified-digest: 9e6ced84936c829e1ee599aa47f7505ead8337e05fc455be931d8f63ff609c64
+verified-digest: 55911be8a014a650b7880a423ff575a6aad9eef3c3de270485785ddc95f0b794
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -182,6 +182,8 @@ Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの
 2026年12月22日、同じ節で`judgment.json`の一時的な読み取りの失敗と壊れた内容を分け、壊れた時は別名への退避を先に案内するようにした（WI 20261221-114543-001）。
 変えたのは契約の本文だけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 2つの場合の案内と記録を変えないことは`supervisor_messages_test.py`が直接確かめる。
+同じ日に、読めなかった時の案内から「壊れていない」という断定を外し、前任へ残す処理のdocstringから撤去した統合の許可を外した（WI 20261221-114543-001）。
+文言だけの変更で、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 
 2026年12月19日、成否の分からないまま見限ったオーケストレーターの起動の照会を、見限ってから1時間を過ぎた後は10分ごとに1件ずつ順に行う形へ減らした（`supervisor_handoff.py`・`supervisor_records.py`、WI 20261219-225633-001）。
 1時間の後に照会をやめる案は採らない。
