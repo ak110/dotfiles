@@ -63,6 +63,7 @@ MODEL_PRICES = {
     "gpt-5.6-terra": _openai(2, 0.20, 12, source="https://developers.openai.com/api/docs/models/gpt-5.6-terra"),
     "gpt-5.6-luna": _openai(0.20, 0.02, 1.20, source="https://developers.openai.com/api/docs/models/gpt-5.6-luna"),
     **{name: _claude(8, 0.20, 40) for name in ("claude-fable-5-2", "claude-mythos-5-2")},
+    "claude-opus-5-6": _claude(4, 0.20, 20),
     "claude-sonnet-5-6": _claude(2, 0.10, 10),
     "claude-fable-5-1": _claude(10, 0.25, 50),
     "claude-mythos-5-1": _claude(10, 0.25, 50),
