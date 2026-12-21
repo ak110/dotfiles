@@ -30,7 +30,7 @@ ROOT_DESCRIPTION = (
     "一括のwi show（本文）、run-script session-review-evidenceの--user-events、review-audit pendingは短い結果も保存する。"
     "agents waitの標準出力は直接表示する。引数の誤りは標準エラーに出し、終了コード2を返す。\n\n"
     "エージェント環境の判定と保存の詳細: "
-    "https://github.com/ak110/dotfiles/blob/master/docs/development/design-cli-auto-save.md"
+    "https://github.com/ak110/dotfiles/blob/master/docs/development/design-cli.md#長い出力の自動保存"
 )
 ROOT_EPILOG = (
     "引数やオプションは `atk <サブコマンド> --help` で確認する。\n"
@@ -717,6 +717,12 @@ _MCP_ONLY_AGENTS_OPERATIONS = (
 
 
 class GuidedSubcommandParser(argparse.ArgumentParser):
+    """受理しない引数を拒否する時に、そのサブコマンドが受理する形式を示す。  pyfltr: allow-comment
+
+    argparseの標準ではサブパーサーが解釈できない引数をトップレベルの`parse_args`が報告し、
+    トップレベルのusageだけが出て、拒否したサブコマンドが受理するオプションが出力に入らない。
+    """
+
     @typing.override
     def _check_value(self, action: argparse.Action, value: Any) -> None:
         if action.dest == "agents_subcommand" and value == "send_message":

@@ -13,7 +13,7 @@
 未達の判定には、観測できる証拠による機械判定を選んだ（2026年11月15日の確認回答）。
 `/goal`の評価は中身を調整できないLLM判定で、次の問題を起こしていた。
 
-- 目的文の字義解釈による正当な終了の拒否（2026年10月30〜31日、11月5日、11月6日。[design-cli-run-skill.md](design-cli-run-skill.md)）
+- 目的文の字義解釈による正当な終了の拒否（2026年10月30〜31日、11月5日、11月6日。[design-cli.md](design-cli.md#atk-run-skill)）
 - バックグラウンドタスクの通知待ちを未完了と読む継続の反復（2026年9月30日に5回。[design-hooks-stop-notices.md](design-hooks-stop-notices.md)「未配送通知」）
 - 権限拒否で進めない状態での評価と無進捗ターンの往復（2026年9月17日。`busy_loop_guard.py`の導入理由）
 

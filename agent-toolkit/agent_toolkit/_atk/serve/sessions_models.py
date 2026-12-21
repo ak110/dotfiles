@@ -67,7 +67,9 @@ STDERR_EXCERPT_MAX_CHARS = _atk_serve_remote.STDERR_EXCERPT_MAX_CHARS
 
 # リモートヘルパーの操作ごとの上限秒。常駐接続のRPCと単発SSHで同じ値を使う。
 # `list`は全記録を走査し、常駐ヘルパーの最初の要求と単発SSHでは所要時間が記録量に比例する。
-# 値の根拠（初回走査の観測値）は`docs/development/design-serve-session-list.md`の「一覧と識別」にある。
+# 300秒は、2026-10-07に走査対象約3,600件・約6GBのホストで、走査を1回読みへ改める前の単発`list`が  pyfltr: allow-comment
+# 負荷平均1前後で28.7秒、7前後で56.6秒かかった観測に、低性能のホストと記録の増加を見込んだ値とする。  pyfltr: allow-comment
+# 上限を外すと、応答しないヘルパーで取得が終わらない。  pyfltr: allow-comment
 # `read`は記録1件の読み取りで、記録量に比例しない。
 OPERATION_TIMEOUT_SEC = {
     "list": 300.0,
@@ -85,6 +87,9 @@ OPERATION_TIMEOUT_SEC = {
 }
 
 
+# 全件を走査する操作は、RPCの期限を超えても単発SSHへ切り替えない。  pyfltr: allow-comment
+# 単発SSHは同じ走査を索引のないプロセスで最初からやり直すためRPCより先に終わらず、  pyfltr: allow-comment
+# 打ち切られずに走査を続ける常駐ヘルパーとCPUを奪い合う。  pyfltr: allow-comment
 _NO_FALLBACK_ON_RPC_TIMEOUT = frozenset({"list", "search"})
 
 
