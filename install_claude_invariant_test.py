@@ -66,7 +66,15 @@ def test_daemon_restart_guide_preserves_native_exit(tmp_path: pathlib.Path, exit
         strict + "codex app-server daemon restart 2>&1 | ForEach-Object { \"$_\" }\n'REACHED'\n",
         encoding="utf-8-sig",
     )
-    old = subprocess.run([*shell, str(old_runner)], capture_output=True, text=True, check=False, timeout=30)
+    old = subprocess.run(
+        [*shell, str(old_runner)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=30,
+    )
     assert old.returncode != 0
     assert "NativeCommandError" in old.stderr
     assert "REACHED" not in old.stdout
@@ -79,6 +87,8 @@ def test_daemon_restart_guide_preserves_native_exit(tmp_path: pathlib.Path, exit
         [*shell, str(runner)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
         timeout=30,
     )

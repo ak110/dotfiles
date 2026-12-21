@@ -69,6 +69,7 @@ _SCREEN_BROWSER_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
 )
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
+WHOLE_TREE_ENV = "DOTFILES_PYFLTR_WHOLE_TREE"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -828,7 +829,18 @@ def _run_whole_tree_linters(root: pathlib.Path, executable: str, config: Config)
     変更ファイルに絞ると、変更していないファイルとの重複や呼び出し元の型の不整合をpush後のCIで初めて見つけるため、全体へかける。
     pyfltr: allow-comment
     """
-    return _run_pyfltr(root, executable, [name for name in config.commands if name not in _WHOLE_TREE_LINTERS], [])
+    excluded = [name for name in config.commands if name not in _WHOLE_TREE_LINTERS]
+    if os.name == "nt" and pathlib.Path(executable).is_file():
+        entry = pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py")
+        return _run_pyfltr(
+            root,
+            str(entry),
+            excluded,
+            [],
+            env={**os.environ, WHOLE_TREE_ENV: "1"},
+            prefix=[sys.executable],
+        )
+    return _run_pyfltr(root, executable, excluded, [])
 
 
 def _run_tests(

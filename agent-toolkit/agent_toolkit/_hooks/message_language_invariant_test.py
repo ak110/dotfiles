@@ -104,7 +104,7 @@ def _collect_notice_texts(trees: dict[pathlib.Path, ast.Module] | None = None) -
         shared.update(_module_constants(tree, shared))
     texts: list[tuple[str, str]] = []
     for path, tree in trees.items():
-        relative = path.relative_to(_HOOK_SOURCE_ROOT.parent)
+        relative = path.relative_to(_HOOK_SOURCE_ROOT.parent).as_posix()
         constants = collections.ChainMap(_module_constants(tree, shared), shared)
         for node in tree.body:
             if (

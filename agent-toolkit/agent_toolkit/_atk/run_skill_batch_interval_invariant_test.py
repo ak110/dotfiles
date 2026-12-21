@@ -2,6 +2,7 @@
 
 import io
 import json
+import pathlib
 import sys
 
 import pytest
@@ -25,5 +26,5 @@ def test_goal_separates_child_completion_from_launcher_verification(mode, skill_
         scoped.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload)))
         assert hook.main(["rules_context"]) == 0
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert "report-to-user/SKILL.md" in context
+    assert str(pathlib.Path("report-to-user/SKILL.md")) in context
     assert ("review-session/references/batch.md" in context) is (mode == "batch")

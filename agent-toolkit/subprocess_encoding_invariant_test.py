@@ -1,6 +1,7 @@
 import ast
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -70,10 +71,17 @@ def test_text_subprocesses_use_utf8_with_replacement() -> None:
 
 def test_git_text_output_replaces_invalid_utf8(tmp_path: Path, monkeypatch) -> None:
     """UTF-8として不正なbyteを置換文字へ変換する。"""
-    git = tmp_path / "git"
-    git.write_bytes(b"#!/bin/sh\nprintf '\\377'\n")
-    git.chmod(0o755)
-    monkeypatch.setenv("PATH", os.fspath(tmp_path))
+    if os.name == "nt":
+        monkeypatch.setattr(
+            git_command,
+            "command_line",
+            lambda _args: [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xff')"],
+        )
+    else:
+        git = tmp_path / "git"
+        git.write_bytes(b"#!/bin/sh\nprintf '\\377'\n")
+        git.chmod(0o755)
+        monkeypatch.setenv("PATH", os.fspath(tmp_path))
 
     result = git_command.run(["ignored"], tmp_path, capture_output=True, text=True)
 

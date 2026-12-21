@@ -117,7 +117,8 @@ def serve_repository() -> typing.Iterator[str]:
 
 
 def installer_runners() -> list[object]:
-    params: list[object] = [pytest.param("sh", id="sh")]
+    sh_marks = [pytest.mark.skip(reason="POSIX shインストーラーはPOSIX環境で検証する")] if os.name == "nt" else []
+    params: list[object] = [pytest.param("sh", id="sh", marks=sh_marks)]
     if shutil.which("pwsh"):
         params.append(pytest.param("ps1", id="ps1"))
     else:

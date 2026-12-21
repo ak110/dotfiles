@@ -2,6 +2,7 @@
 
 import contextlib
 import functools
+import os
 import pathlib
 import sys
 from collections.abc import Callable, Generator
@@ -9,7 +10,7 @@ from collections.abc import Callable, Generator
 import pyfltr.cli.main
 import pyfltr_precommit
 from pyfltr.command import core_, execution_slot, executor, stage_runner
-from pyfltr.config.model import command_setting
+from pyfltr.config.model import DEFAULT_CONFIG, command_setting
 
 _SCOPED_CHECKS = frozenset(
     {
@@ -102,8 +103,16 @@ def _split_stages(
     return results
 
 
+def _enable_whole_tree_mode() -> None:
+    DEFAULT_CONFIG["ty-pass-filenames"] = False
+    DEFAULT_CONFIG["arid-pass-filenames"] = False
+    DEFAULT_CONFIG["arid-args"] = []
+
+
 if __name__ == "__main__":
     sys.argv[0] = "pyfltr"
+    if os.environ.get(pyfltr_precommit.WHOLE_TREE_ENV) == "1":
+        _enable_whole_tree_mode()
     # ディレクトリ・全体指定や広い型検査は従来のpyfltrをそのまま使う。  # pyfltr: allow-comment
     files = sys.argv[1 + len(pyfltr_precommit.FAST_ARGUMENTS) :]
     if (

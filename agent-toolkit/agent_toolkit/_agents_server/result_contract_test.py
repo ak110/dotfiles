@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import pathlib
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -79,7 +80,7 @@ def _reader_fit_session(tmp_path: pathlib.Path) -> tuple[state.SessionState, str
             "種別": "エンドユーザー向け文書",
             "読者像": "画面設計を読む開発者",
             "修正範囲": "新規の全文",
-            "比較資料": f'[{{"比較元本文": "新規", "今回差分": "全文", "現行本文": "{target}"}}]',
+            "比較資料": json.dumps([{"比較元本文": "新規", "今回差分": "全文", "現行本文": str(target)}], ensure_ascii=False),
         },
     )
     return state.SessionState("reader-fit", str(tmp_path), prompt=prompt, launch_kind=kind), str(target)
