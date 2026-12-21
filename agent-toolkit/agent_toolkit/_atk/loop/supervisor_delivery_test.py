@@ -693,6 +693,26 @@ def test_the_efficiency_check_comes_early_while_the_weekly_quota_is_pressed(
     assert [_periodic_keys(text) for _, text in ops.sent] == ([["efficiency"]] if pressed else [])
 
 
+@pytest.mark.parametrize("pressed", [False, True])
+def test_another_place_checks_efficiency_only_while_its_weekly_quota_is_pressed(
+    tmp_path: pathlib.Path, ops: FakeOps, pressed: bool
+) -> None:
+    """公開担当でない場所は、その場所の週の利用枠が尽きる見込みの間だけ効率の点検を行い、それ以外は起こさない。
+
+    pyfltr: allow-comment
+    """
+    supervisor, orchestrator = _started(tmp_path, ops)
+    periodic.record(tmp_path / "supervisor", orchestrator, ["efficiency"], at=NOW)
+    ops.publishing = False
+    ops.pressed = pressed
+    early = NOW + periodic.PRESSED_EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    supervisor.step(early, "gen-1")
+    assert [_periodic_keys(text) for _, text in ops.sent] == ([["efficiency"]] if pressed else [])
+    if not pressed:
+        supervisor.step(NOW + 2 * _EFFICIENCY_SECONDS + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+        assert not [text for _, text in ops.sent if "efficiency" in _periodic_keys(text)]
+
+
 @pytest.mark.parametrize("mark", ["accepted", "not_delivered"])
 def test_restart_ignores_a_receipt_for_another_attempt(tmp_path, ops, monkeypatch, mark):
     supervisor, orchestrator = _started(tmp_path, ops)

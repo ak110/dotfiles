@@ -93,6 +93,7 @@ class Audits(FailureStreaks):
             (attempt["periodic"] for attempt in st.wake_attempts.values()),
             now,
             pressed=lambda: self.ops.quota_pressed(now),
+            publishing=self.ops.publishing_place,
         )
         return [item for item in due if not item.job.command]
 

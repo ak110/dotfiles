@@ -47,7 +47,11 @@ class Commands:
         waiting = {item["periodic"] for item in st.pending if "periodic" in item}
         done = self._periodic_done()
         merge_due = merge_wait.overdue(st.merge_wait, now) is not None and not (self.directory / "stop.json").exists()
-        due = [item.job.key for item in periodic.due_jobs(done, {}, st.periodic_origin, (), now) if item.job.command]
+        due = [
+            item.job.key
+            for item in periodic.due_jobs(done, {}, st.periodic_origin, (), now, publishing=self.ops.publishing_place)
+            if item.job.command
+        ]
         if merge_due and "queue" not in due:
             due.append("queue")
         for key in due:

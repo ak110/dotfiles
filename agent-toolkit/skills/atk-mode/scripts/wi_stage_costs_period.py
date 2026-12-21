@@ -60,6 +60,39 @@ def _wake_costs(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _outside(session_id: str, sessions: dict[str, _Session], anchors: set[str]) -> bool:
+    """起動元をたどって、スーパーバイザーの配下でない会話（process-loopの外の対話など）に着くか。
+
+    登録のない起動元に着けば外とする。起動元の記録がない登録に着いた時は、起点が分からないので外としない。
+    pyfltr: allow-comment
+    """
+    seen: set[str] = set()
+    current: str | None = session_id
+    while current is not None and current not in seen:
+        if current in anchors:
+            return False
+        seen.add(current)
+        item = sessions.get(current)
+        if item is None:
+            return True
+        current = item.launcher
+    return False
+
+
+def _outside_run(session_id: str, sessions: dict[str, _Session], anchors: set[str], runs: RunCosts) -> bool:
+    """`lane-run`の工程の会話は登録を持たないため、同じ所有登録を`--record`で渡した`shell`の担当の起点で決める。
+
+    pyfltr: allow-comment
+    """
+    record = runs.record_of(session_id)
+    shells = [
+        item.session_id
+        for item in sessions.values()
+        if record and item.role == _LANE_RUN_ROLE and any(record in prompt for prompt in item.prompts)
+    ]
+    return bool(shells) and all(_outside(shell, sessions, anchors) for shell in shells)
+
+
 def period_price(
     sessions: dict[str, _Session],
     homes: _RecordSources,
@@ -78,9 +111,17 @@ def period_price(
     children = _children(sessions)
     lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}
     runs = RunCosts(lane_runs, since, until)
+    anchors = orchestrators | supervisor_ids
     launchers = {item.launcher for item in sessions.values() if item.role in (_LANE_ROLE, _LANE_RUN_ROLE)} - {None}
-    roots = orchestrators | {sid for sid in launchers if sid and sid not in supervisor_ids and sid not in lanes}
-    pending = [*sorted(lanes | roots), *runs.sessions()]
+    # `exec`や`lane-run`を起動した会話のうち、スーパーバイザーの配下だけをオーケストレーターに数える。  pyfltr: allow-comment
+    # process-loopの外の対話が起動した分は、合計に入れずに別に示す。  pyfltr: allow-comment
+    roots = orchestrators | {
+        sid
+        for sid in launchers
+        if sid and sid not in supervisor_ids and sid not in lanes and not _outside(sid, sessions, anchors)
+    }
+    outside_roots = {sid for sid in launchers if sid and sid not in supervisor_ids and sid not in lanes} - roots
+    pending = [*sorted(lanes | roots | outside_roots), *runs.sessions()]
     for supervisor in supervisor_ids:
         pending.extend(item.session_id for item in children.get(supervisor, []))
     visited: set[str] = set()
@@ -96,6 +137,9 @@ def period_price(
         lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
     )
     targets: dict[str, datetime.datetime | None] = {}
+    outside_usd = 0.0
+    outside_counted: set[tuple[Any, ...]] = set()
+    outside_sessions: set[str] = set()
     while pending:
         sid = pending.pop()
         if sid in visited:
@@ -112,6 +156,15 @@ def period_price(
         item = sessions.get(sid)
         in_run = sid in runs
         usage = _cached(cache, sid, homes)
+        if _outside_run(sid, sessions, anchors, runs) if in_run else _outside(sid, sessions, anchors):
+            for response, _nested, _uses in usage.responses:
+                at, identity = response.moment, response.identity
+                key = identity if identity[0] == "response" else (sid, *identity)
+                if at is not None and since <= at < until and key not in outside_counted and response.usd is not None:
+                    outside_counted.add(key)
+                    outside_usd += response.usd
+                    outside_sessions.add(sid)
+            continue
         role = "オーケストレーター" if sid in roots else (item.role if item else None) or "不明"
         shares = method_shares(sid, sessions, merge_shares, runs)
         if not usage.responses and (started is None or started >= since):
@@ -185,7 +238,10 @@ def period_price(
     known = sum(roles.values())
     complete = bool(counted) and not missing and not pruned
     return {
-        "scope": "開始以上終了未満の全レーン・起動元・配下の応答（未統合・却下・再試行も含む）。同期間の割当済みAWIの採用。",
+        "scope": (
+            "開始以上終了未満の、スーパーバイザーの配下の全レーン・起動元・配下の応答（未統合・却下・再試行も含む）。"
+            "同期間の割当済みAWIの採用。process-loopの外の会話が起動した分はoutside_usdに分ける。"
+        ),
         "pricing": model_pricing.PRICE_TABLE_ID,
         "adopted": len(accepted) if has_wi_data else None,
         "unassigned_adoptions": sorted(uncertain),
@@ -204,6 +260,8 @@ def period_price(
         "lane_runs": runs.report(),
         "orchestrator_wakes": _wake_costs(wakes),
         "lane_conversations": conversations,
+        "outside_usd": outside_usd,
+        "outside_sessions": sorted(outside_sessions),
     }
 
 
@@ -246,12 +304,135 @@ def _all_adopted(api_cost: dict[str, Any]) -> int | None:
     return None if api_cost["adopted"] is None else api_cost["adopted"] + len(api_cost["unassigned_adoptions"])
 
 
+def place_summary(
+    api_cost: dict[str, Any],
+    by_account: dict[str, dict[str, float]],
+    host: str,
+    since: datetime.datetime,
+    until: datetime.datetime,
+) -> dict[str, Any]:
+    """別の場所の集計へ`--remote`で渡す、この場所の費用・利用枠の消費・採用。  pyfltr: allow-comment"""
+    spent: dict[str, float] = collections.defaultdict(float)
+    for model, stats in api_cost["by_model"].items():
+        if bucket := _quota_bucket_for_model(str(model)):
+            spent[bucket] += stats.get("known_usd", 0.0)
+    return {
+        "kind": PLACE_KIND,
+        "host": host,
+        "since": since.isoformat(),
+        "until": until.isoformat(),
+        "known_usd": api_cost["known_usd"],
+        "outside_usd": api_cost.get("outside_usd", 0.0),
+        "usd_by_quota": dict(spent),
+        "weekly_quota_percent_by_account": by_account,
+        "adopted_wis": None
+        if api_cost["adopted"] is None
+        else sorted({*api_cost["adopted_wis"], *api_cost["unassigned_adoptions"]}),
+    }
+
+
+PLACE_KIND = "wi-stage-costs-place"
+QUOTA_HEADER = (
+    f"| 週枠 | 期間の消費 | ドル | 週{WEEKLY_TARGET}件を続けられる1件あたりドル | 採用1件あたりドル | 実績÷続けられる額 |"
+)
+
+
+def _combined_quota(places: list[dict[str, Any]]) -> tuple[dict[str, float], dict[str, float], dict[str, float | None]]:
+    """場所ごとの費用と利用枠の消費を、週枠ごとに足す。
+
+    同じアカウントを使う場所どうしは、ドルを足し、消費の割合は1つ分（大きい方）として数える。
+    アカウントを記録していない消費は、場所ごとに別のアカウントとして数える。
+    返す値は、週枠ごとのドル、消費の割合、目標の件数を1週間続けられる1件あたりの額（消費が分からない分があれば None）。
+    pyfltr: allow-comment
+    """
+    groups: dict[tuple[str, str], list[float]] = {}
+    for place in places:
+        accounts = place["weekly_quota_percent_by_account"]
+        for bucket, usd in place["usd_by_quota"].items():
+            used = accounts.get(bucket) or {}
+            named = sorted(account for account in used if account not in ("", "None"))
+            key = (bucket, "|".join(named) if named else f"{place['host']}:不明")
+            group = groups.setdefault(key, [0.0, 0.0])
+            group[0] += usd
+            group[1] = max(group[1], sum(used.values()))
+    spent: dict[str, float] = collections.defaultdict(float)
+    used_by_bucket: dict[str, float] = collections.defaultdict(float)
+    limits: dict[str, float | None] = {}
+    for (bucket, _account), (usd, used) in groups.items():
+        spent[bucket] += usd
+        used_by_bucket[bucket] += used
+        limit = usd / used * 100 / WEEKLY_TARGET if used else None
+        limits[bucket] = (
+            None if limit is None or bucket in limits and limits[bucket] is None else (limits.get(bucket) or 0.0) + limit
+        )
+    return dict(spent), dict(used_by_bucket), limits
+
+
+def _places_lines(api_cost: dict[str, Any], places: list[dict[str, Any]], excluded: dict[str, str]) -> list[str]:
+    """全部の場所を合わせた週枠別の表と、場所ごとの行。受け取れない場所があれば、採用1件あたりと倍率を不明にする。
+
+    pyfltr: allow-comment
+    """
+    spent, used_by_bucket, limits = _combined_quota(places)
+    names: set[str] = set()
+    for place in places:
+        if place["adopted_wis"] is None:
+            names = set()
+            break
+        names.update(place["adopted_wis"])
+    adopted = len(names) if names or all(place["adopted_wis"] is not None for place in places) else None
+    if adopted is None:
+        adopted = _all_adopted(api_cost)
+    complete = not excluded
+    total = sum(place["known_usd"] for place in places)
+
+    def row(name: str, used: str, usd: float, limit: float | None) -> str:
+        actual = usd / adopted if adopted and complete else None
+        cells = [
+            used,
+            f"{usd:.2f}",
+            "不明" if limit is None else f"{limit:.2f}",
+            "不明" if actual is None else f"{actual:.2f}",
+            f"{actual / limit:.1f}倍" if actual is not None and limit else "不明",
+        ]
+        return f"| {name} | {' | '.join(cells)} |"
+
+    known_limits = [value for value in limits.values() if value is not None]
+    lines = [
+        f"合計（API換算、{len(places)}か所）: {total:.2f}ドル、採用: {'不明' if adopted is None else adopted}件"
+        + ("" if complete else f"（受け取れない場所{len(excluded)}か所の分を含まない。採用1件あたりと倍率は不明）"),
+        "",
+        "| 場所 | ドル | process-loopの外の会話の分（合計外） |",
+        "| --- | ---: | ---: |",
+        *(f"| {place['host']} | {place['known_usd']:.2f} | {place.get('outside_usd', 0.0):.2f} |" for place in places),
+        *(f"| {host} | 受け取れない（{reason}） | 不明 |" for host, reason in excluded.items()),
+        f"| 合計 | {total:.2f} |  |",
+        "",
+        QUOTA_HEADER,
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        *(
+            row(bucket, f"{used_by_bucket[bucket]:.1f}%" if used_by_bucket[bucket] else "不明", usd, limits.get(bucket))
+            for bucket, usd in sorted(spent.items(), key=lambda item: -item[1])
+        ),
+        row("合計", "", sum(spent.values()), sum(known_limits) or None),
+    ]
+    return lines
+
+
 def cost_table(
-    api_cost: dict[str, Any], weekly_used: dict[str, float], since: datetime.datetime, until: datetime.datetime
+    api_cost: dict[str, Any],
+    weekly_used: dict[str, float],
+    since: datetime.datetime,
+    until: datetime.datetime,
+    *,
+    places: list[dict[str, Any]] | None = None,
+    excluded: dict[str, str] | None = None,
 ) -> str:
     """週枠別・進め方別・役割別・使い道別・契機別の費用を、費用の大きい順の表にする。  pyfltr: allow-comment
 
     JSONの全体は数百KBになり、一部の値だけを読んで他の役割の費用を見落とせるため、全役割を1画面に収める。
+    `places`（この場所を先頭に、`--remote`で受け取った場所の`place_summary`）を渡すと、週枠別の表を全部の場所の合計にし、
+    場所ごとの行を足す。進め方別以降の表はこの場所の分である。
     """
     known = api_cost["known_usd"]
     adopted = _all_adopted(api_cost)
@@ -271,12 +452,23 @@ def cost_table(
     if api_cost["missing_sessions"] or api_cost["pruned"]:
         pruned = "、保持期間を過ぎたオーケストレーターの世代を含まない" if api_cost["pruned"] else ""
         lines.append(f"欠測: 費用を読めない会話{len(api_cost['missing_sessions'])}件{pruned}。合計と割合は読めた分だけを示す")
-    lines += [
-        "",
-        f"| 週枠 | 期間の消費 | ドル | 週{WEEKLY_TARGET}件を続けられる1件あたりドル | 採用1件あたりドル | 実績÷続けられる額 |",
-        "| --- | ---: | ---: | ---: | ---: | ---: |",
-        *_quota_rows(api_cost, weekly_used),
-    ]
+    if outside := api_cost.get("outside_usd"):
+        sessions = len(api_cost["outside_sessions"])
+        lines.append(f"process-loopの外の会話が起動した分（合計に含めない）: {outside:.2f}ドル（会話{sessions}件）")
+    if places is not None:
+        lines += [
+            "",
+            *_places_lines(api_cost, places, excluded or {}),
+            "",
+            f"以下の表は、この場所（{places[0]['host']}）の分である。",
+        ]
+    else:
+        lines += [
+            "",
+            QUOTA_HEADER,
+            "| --- | ---: | ---: | ---: | ---: | ---: |",
+            *_quota_rows(api_cost, weekly_used),
+        ]
     lines += ["", *method_table(api_cost["methods"], known, WEEKLY_TARGET)]
     lines += ["", "| 役割 | ドル | 割合 | 採用1件あたりドル |", "| --- | ---: | ---: | ---: |"]
     for role, usd in sorted(api_cost["known_usd_by_role"].items(), key=lambda item: -item[1]):
@@ -340,7 +532,21 @@ def weekly_quota_percent_used(
     until: datetime.datetime,
     warnings: list[str],
 ) -> dict[str, float]:
-    """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット別に集計する。
+    """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット別に集計する（アカウントを足す）。
+
+    pyfltr: allow-comment
+    """
+    by_account = weekly_quota_percent_by_account(state_dir, since, until, warnings)
+    return {bucket: round(sum(values.values()), 3) for bucket, values in by_account.items()}
+
+
+def weekly_quota_percent_by_account(
+    state_dir: pathlib.Path | None,
+    since: datetime.datetime,
+    until: datetime.datetime,
+    warnings: list[str],
+) -> dict[str, dict[str, float]]:
+    """`usage-observations.sqlite3`から期間内の週枠消費量（%）をバケット・アカウント別に集計する。
 
     同じアカウントの同じ枠を別の識別子で読んだ値は、重ねて数えないよう大きい方を使う。
     リセット時刻が変わらない間の値の低下は読み取りの揺れとして扱い、消費に数えない。
@@ -400,10 +606,10 @@ def weekly_quota_percent_used(
                 peak = max(peak, used)
             prev_reset = reset_val
         by_account[(bucket, account)] = max(by_account.get((bucket, account), 0.0), consumed)
-    totals: dict[str, float] = collections.defaultdict(float)
-    for (bucket, _account), consumed in by_account.items():
-        totals[bucket] += consumed
-    return {bucket: round(consumed, 3) for bucket, consumed in totals.items()}
+    totals: dict[str, dict[str, float]] = collections.defaultdict(dict)
+    for (bucket, account), consumed in by_account.items():
+        totals[bucket][account] = consumed
+    return {bucket: dict(values) for bucket, values in totals.items()}
 
 
 def quota_efficiency(

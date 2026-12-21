@@ -1,5 +1,5 @@
 ---
-verified-digest: 9018490722a8c75ab075346ab24588c004af5db7d9dbf5a1f294840881951641
+verified-digest: 0227a9a13c94dd9c78f3b525e9d35b99e31e32226c1814362fa33164b475e783
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -246,6 +246,10 @@ Linuxで全16シナリオ（104.80秒）と7つの変異を実行し、違反は
 同日、`check-lane-publication`・`publish-candidate`の拒否文言とヘルプへ、統合先と同じbranchへ送る時の指定を足した（`lane_publication.py`、WI 20261221-142637-001）。
 受理する引数の組と照合は変えていない。
 Linuxで全16シナリオ（74.42秒）を再実行し、違反はなかった。
+同日、公開担当の記録を全部読む`publisher.registered`を足した（WI 20261221-132149-002）。
+読み取りだけで、登録・排他・Gitの状態の順序は変えていない。
+Linuxで全16シナリオを再実行し、違反はなかった（83秒）。
+同日、上の3件を同じレーン（lane-20261218-153034-003）で合成した後に、Linuxで全16シナリオを再実行し、違反はなかった（80.97秒）。
 
 ## 検査が働く証拠
 
