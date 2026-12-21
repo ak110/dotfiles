@@ -23,6 +23,7 @@ class _Gateway(http.server.ThreadingHTTPServer):
         self.sessions: dict[str, list[str]] = {}
         self.initialize_params: list[dict[str, object]] = []
         self.accepts_initialize = True
+        self.conflict_on_get = False
         self._issued = 0
         self._lock = threading.Lock()
 
@@ -48,10 +49,18 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
         del format, args
 
     def do_GET(self) -> None:
+        if self.headers.get("Mcp-Session-Id") in self.gateway.sessions and self.gateway.conflict_on_get:
+            self._reply(409, {"error": "Only one SSE stream is allowed per session"})
+            return
         self._known_session_only()
 
     def do_DELETE(self) -> None:
-        self._known_session_only()
+        session = self.headers.get("Mcp-Session-Id")
+        if session in self.gateway.sessions:
+            del self.gateway.sessions[session]
+            self._reply(200, None)
+        else:
+            self._reply(404, "Session not found")
 
     def do_POST(self) -> None:
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -60,7 +69,11 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
             if not self.gateway.accepts_initialize:
                 self._reply(500, {"error": "spawn failed"})
                 return
-            self._reply(200, {"id": message["id"], "result": {}}, self.gateway.open_session(message["params"]))
+            self._reply(
+                200,
+                {"id": message["id"], "result": {"serverInfo": {"name": "dc"}}},
+                self.gateway.open_session(message["params"]),
+            )
         elif session not in self.gateway.sessions:
             self._reply(404, {"error": {"code": -32001, "message": "Session not found"}})
         elif message["method"] == "unknown":
@@ -198,3 +211,31 @@ def test_original_not_found_is_returned_when_renewal_fails(gateway: _Gateway, cl
     assert json.loads(body)["error"]["message"] == "Session not found"
     gateway.accepts_initialize = True
     assert client.call(session)[0] == 200
+
+
+def test_multiple_clients_share_one_upstream_session_and_survive_single_delete(gateway: _Gateway, client: _Client) -> None:
+    first = client.open()
+    status, second, body = client.send("POST", None, {"id": 9, "method": "initialize", "params": {}})
+    assert status == 200 and second is not None and second != first
+    assert json.loads(body)["result"] == {"serverInfo": {"name": "dc"}}
+    assert len(gateway.sessions) == 1
+
+    assert client.send("POST", first, {"method": "notifications/initialized"})[0] == 202
+    assert client.send("POST", second, {"method": "notifications/initialized"})[0] == 202
+    assert client.call(first)[0] == 200
+    assert client.call(second)[0] == 200
+    assert list(gateway.sessions.values()) == [["notifications/initialized", "tools/call", "tools/call"]]
+
+    assert client.send("DELETE", first)[0] == 200
+    assert len(gateway.sessions) == 1
+    assert client.call(second)[0] == 200
+
+    gateway.restart()
+    assert client.call(second)[0] == 200
+    assert len(gateway.sessions) == 1
+
+
+def test_conflicting_get_stream_returns_method_not_allowed(gateway: _Gateway, client: _Client) -> None:
+    session = client.open()
+    gateway.conflict_on_get = True
+    assert client.send("GET", session)[0] == 405

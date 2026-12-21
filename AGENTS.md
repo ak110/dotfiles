@@ -40,6 +40,13 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 | `develop` と `master` のリリース運用、周期に沿った判定と実施 | `release-dotfiles` |
 | PRのマージと、その後のブランチ同期・CI・必要なリリースの検収 | `merge-pr` |
 
+## 外部MCP経由の作業
+
+Desktop Commanderなどの外部MCP経由で`atk`を実行するときは、`AI_AGENT=1`と会話ごとに固定した`CLAUDE_CODE_SESSION_ID`を環境変数へ設定する。
+会話識別子を固定することで、エージェント判定とWIの着手所有者を同じ会話内で一貫させる。
+外部MCPの呼び出しは約60秒で時間切れになるため、`start_process`の`timeout_ms`は30000以下にする。
+`pyfltr`や`pytest`などの長い検証コマンドは出力と終了コードをファイルへ書き出し、完了を短い間隔で確認する（詳細は`docs/guide/desktop-commander-mcp.md`を参照）。
+
 ## 重要経路
 
 ユーザーが常に動くことを期待する流れ（process-loop、update-dotfiles、WIの投入と同期、別環境へのWIの移送、委譲、hook）は、一覧`scripts/golden_paths.json`に持ち主のファイルと経路の試験を載せている。

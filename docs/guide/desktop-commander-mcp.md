@@ -58,6 +58,7 @@ Disable-ScheduledTask -TaskName McpAuthProxy
 
 - Tailscale Funnelで外部へ公開するのは8020だけである。
   8010はこのPCの外から接続できない。
+- `McpAuthProxy`は複数のクライアント接続からの初期化要求を1つの上流セッションへ集約し、同じ`desktop-commander`プロセスを共有する。
 - supergatewayとdesktop-commanderは、miseが`~/.config/mise/mise.lock`の版で導入する。
   起動のたびに最新版を取らず、版の更新はmiseの公開待ちを経て`update-dotfiles`で入る。
 - 設定と秘密情報は`~/.config/mcp-auth-proxy`に置き、リポジトリには入れない。
@@ -90,3 +91,10 @@ Select-String -Path libexec/update_bootstrap.ps1 -Pattern Invoke-UpdateMcpStop
 3. 移し先で「初回の準備」の手順を行う。
    `~/.config/mcp-auth-proxy`を移し元から複製すると、登録済みのAIクライアントとトークンを引き継げる。
    移し元のTailscale Funnelの公開は止める。
+
+## AIエージェントからdotfilesを操作する
+
+Desktop Commander経由で`atk`を実行するときは、シェルで`AI_AGENT=1`と会話ごとに固定した`CLAUDE_CODE_SESSION_ID`を設定する。
+この2つを設定しないと人間による直接実行と判定され、WIの着手所有者も呼び出しごとに分断される。
+外部AIクライアントのMCP呼び出しは約60秒で時間切れになるため、`start_process`の`timeout_ms`は30000以下を指定する。
+`pyfltr`や`pytest`などの長い処理は標準出力・標準エラーと終了コードを管理対象の一時ファイルへ書き出し、完了を短いコマンドで確認する。

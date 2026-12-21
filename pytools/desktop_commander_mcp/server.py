@@ -1,7 +1,7 @@
 # 出所: https://github.com/kuraneko1/gemini-desktop-commander-mcp の proxy/server.py
 # （commit c47a6a8496ab16252b587a8db16ce51964c2d896）。
-# dotfilesでの変更は、承認画面のCSPからform-actionを外したことと、上流への中継で失われたセッションを
-# 作り直す（_sessions.py）ことの2つで、該当箇所にコメントを付けた。
+# dotfilesでの変更は、承認画面のCSPからform-actionを外したことと、複数接続を1つの上流セッションへ集約し
+# 失われたセッションを作り直す（_sessions.py）ことの2つで、該当箇所にコメントを付けた。  pyfltr: allow-comment
 # 許諾表示（MIT License）:
 #
 # MIT License
