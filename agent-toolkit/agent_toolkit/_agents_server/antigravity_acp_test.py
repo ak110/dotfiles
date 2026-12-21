@@ -155,6 +155,30 @@ async def test_prompt_answers_permission_request_with_allow_option(
 
 
 @pytest.mark.asyncio
+async def test_prompt_cancels_permission_request_after_cancel() -> None:
+    """`session/cancel`の送信後に届いた承認要求は、許可の選択肢があっても`cancelled`で答える。  pyfltr: allow-comment"""
+    options = [{"optionId": "once", "kind": "allow_once", "name": "Allow"}]
+    process = _FakeAcpProcess("default", None, offered_modes=_WITHOUT_AUTO, permission_options=options)
+    write = process.write
+
+    def write_without_cancel_reply(data: bytes) -> None:
+        message = json.loads(data)
+        if message.get("method") == "session/cancel":
+            process.requests.append((message["method"], message["params"]))
+            return
+        write(data)
+
+    process.write = write_without_cancel_reply  # type: ignore[method-assign]
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    await acp.open(".", None, "規範", None, None)
+    await acp.cancel()
+    messages = [message async for message in acp.prompt("作業")]
+    assert messages[-1]["result"] == {"stopReason": "end_turn"}
+    assert ("session/cancel", {"sessionId": "conv-1"}) in process.requests
+    assert process.replies == [{"jsonrpc": "2.0", "id": "perm-1", "result": {"outcome": {"outcome": "cancelled"}}}]
+
+
+@pytest.mark.asyncio
 async def test_open_distinguishes_model_rejection_from_mode_rejection() -> None:
     process = _FakeAcpProcess("default", _AUTO_MODE_REJECTION, rejected_config="model")
     with pytest.raises(antigravity_acp.AcpRequestError) as raised:

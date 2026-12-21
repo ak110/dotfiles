@@ -17,6 +17,7 @@ _INVALID_PARAMS = -32602
 _GEMINI_API_KEY_AUTH = "gemini-api-key"
 _GOOGLE_LOGIN_AUTH = "oauth-personal"
 _ALLOW_KINDS = ("allow_once", "allow_always")
+_CANCELLED = {"outcome": {"outcome": "cancelled"}}
 
 
 def _offered_values(option: dict[str, Any]) -> set[str]:
@@ -41,7 +42,7 @@ def _permission_outcome(params: object) -> dict[str, Any]:
         for option in options if isinstance(options, list) else ():
             if isinstance(option, dict) and option.get("kind") == kind and isinstance(option.get("optionId"), str):
                 return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
-    return {"outcome": {"outcome": "cancelled"}}
+    return _CANCELLED
 
 
 class AcpRequestError(DelegateBackendError):
@@ -92,7 +93,10 @@ class AcpSession:
                 continue
             if "method" in message:
                 if "id" in message and message["method"] == "session/request_permission":
-                    await self._send({"id": message["id"], "result": _permission_outcome(message.get("params"))})
+                    # pyfltr: allow-comment ACPは`session/cancel`の送信後に届いた承認要求へ`cancelled`で答えるよう定める。
+                    # pyfltr: allow-comment https://agentclientprotocol.com/protocol/prompt-turn （Cancellation）
+                    outcome = _CANCELLED if self._cancel_sent else _permission_outcome(message.get("params"))
+                    await self._send({"id": message["id"], "result": outcome})
                 elif "id" in message:
                     await self._send({"id": message["id"], "error": {"code": -32601, "message": "Unsupported client method"}})
                 elif message.get("method") == "session/update":
