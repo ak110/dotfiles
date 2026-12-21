@@ -832,6 +832,35 @@ def test_queue_counts_for_the_next_delivery(context: periodic_commands.Context, 
     assert queue.run(context).queue_counts == {"要対応": 2, "観測期限": 1, "未割当通常": 7, "未割当マージ用": 4, "積み残し": 6}
 
 
+def test_queue_wakes_on_two_consecutive_allocation_review_failures_before_stop(
+    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._atk import usage_control
+
+    monkeypatch.setattr(
+        usage_control,
+        "projection",
+        lambda *_a, **_k: {"automatic_review": {"failures": 1, "stopped": False}},
+    )
+    monkeypatch.setattr(usage_control, "review_notice", lambda **_k: "1回失敗")
+    assert not queue.run(context).handoff
+
+    monkeypatch.setattr(
+        usage_control,
+        "projection",
+        lambda *_a, **_k: {"automatic_review": {"failures": 2, "stopped": False}},
+    )
+    monkeypatch.setattr(
+        usage_control,
+        "review_notice",
+        lambda **_k: "期間配分の見直しが2回続けて失敗している。各回の理由: 続行できない区分: inaccessible_input",
+    )
+    second = queue.run(context)
+    assert second.handoff
+    assert "- 期間配分の見直しが続けて失敗している" in second.text
+    assert "inaccessible_input" in second.text
+
+
 @pytest.mark.parametrize("running,ready", [(True, True), (False, True), (False, False)])
 def test_presence_after_sync(context, queue, monkeypatch, tmp_path, capsys, running, ready):
     import argparse

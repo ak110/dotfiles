@@ -21,6 +21,7 @@ from agent_toolkit._atk import (
     config_stage_models,
     managed_temp,
     payg_remote,
+    usage_refresh,
 )
 from agent_toolkit._common import (
     antigravity_cli,
@@ -31,6 +32,7 @@ from agent_toolkit._common import (
     payg_budget,
     payg_spending,
     payg_wallet,
+    private_notes,
     unavailable_candidates,
     usage_demand,
     usage_forecast,
@@ -41,6 +43,8 @@ from agent_toolkit._common import (
 from agent_toolkit._common import usage_allocation as allocation
 from agent_toolkit._common import usage_permissions as permissions
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._atk.serve import entry_index
+lazy from agent_toolkit._atk.wi import constants as wi_constants
 
 _REPUTATION = Path(__file__).resolve().parents[2] / "skills/delegate/references/model-reputation.md"
 _CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
@@ -819,6 +823,33 @@ def save_claim(*, work_revision: str | None, reset_check: bool) -> dict[str, str
         return {"materials": materials.name, "submission": submission.name}
 
 
+def _active_wis() -> list[dict[str, str | None]] | None:
+    try:
+        notes = private_notes.default_private_notes()
+        if not notes.is_dir():
+            return []
+        entries, _ = entry_index.EntryIndex(notes).scan((wi_constants.WI_STATE_PROCESSING,))
+    except OSError, ValueError:
+        return None
+    return [
+        {
+            "filename": entry.path.name,
+            "target_repo": str(repo) if isinstance(repo := entry.metadata.get("target_repo"), str) and repo else None,
+            "type": entry.kind,
+            "summary": next((line.strip() for line in entry.body.splitlines() if line.strip()), "")[:200],
+        }
+        for entry in sorted(entries, key=lambda item: item.path.name)
+    ]
+
+
+def refresh_review_inputs() -> None:
+    """再試行の前に利用枠の観測とモデル一覧を再取得する。片側の失敗でも取得できた入力は保つ。  pyfltr: allow-comment"""
+    if not usage_refresh.refresh_disabled():
+        for action in (lambda: usage_refresh.ensure_fresh(force=True), config_stage_models.refresh_model_catalogs):
+            with contextlib.suppress(OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                action()
+
+
 class Claimed(TypedDict):
     claim: dict[str, Any]
     snapshot: ReviewSnapshot
@@ -827,6 +858,7 @@ class Claimed(TypedDict):
     model_observations: list[dict[str, Any]]
     gemini_payg_models: list[str]
     codex_global_resets: Mapping[str, Any] | None
+    active_wis: list[dict[str, str | None]] | None
     submission_schema: dict[str, Any]
     next_action: str
 
@@ -915,8 +947,9 @@ def review(
             "codex_global_resets": (
                 codex_global_resets.read() if any(row.codex_auto_reset for row in snapshot.permissions) else None
             ),
+            "active_wis": _active_wis(),
             "submission_schema": Submission.model_json_schema(),
-            "next_action": "delegateの「利用枠の配分」で、進行中のWI・予定と需要を照合し、"
+            "next_action": "delegateの「利用枠の配分」で、active_wis（進行中のWI）・予定とdemand（需要）を照合し、"
             "精度・手戻り・費用・失効・締切から工程別に選び、資源上限内の並行数をconcurrencyに記す。"
             "demand.shared_decisionsにある製品は代表のlimitを使い、工程別候補はこの環境で選ぶ。"
             "model_observationsで接続別の不受理を除き、catalogs（通常は製品名、APIは製品名:接続）で版とeffortを確かめる。未取得なら"
