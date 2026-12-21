@@ -1,6 +1,6 @@
 /* 層の順序。後の層ほど優先する。間隔・整列はprimitivesとcomponentsの部品が持ち、screensでは書かない。 pyfltr: allow-comment
-   legacyは部品へ移していない画面の指定で、部品より優先度を下げて並存させる。 */
-@layer reset, tokens, base, legacy, primitives, components, screens;
+   vendorは外から取り込む見た目（構文の色分け・図の描画）で、部品と画面の指定より優先度を下げる。 */
+@layer reset, tokens, base, vendor, primitives, components, screens;
 
 @layer tokens {
 :root {
@@ -100,8 +100,8 @@
 }
 
 
-/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
-@layer legacy {
+/* 全画面で共有する部品（ボタンの種類・状態の印・見出し・本文の列・空と読み込み中の表示・ヘッダーとナビ）。 pyfltr: allow-comment */
+@layer components {
 .button-primary {
   font-weight: var(--weight-label);
   border-color: var(--color-primary);
@@ -189,12 +189,6 @@ button.choice-button[aria-current="page"] {
 }
 .page-heading { font-size: var(--font-size-page); }
 .section-heading { font-size: var(--font-size-heading); }
-.workspace {
-  box-sizing: border-box;
-  max-inline-size: var(--workspace-width);
-  margin-inline: auto;
-  padding: var(--space-6) var(--page-gutter);
-}
 .reading-column {
   box-sizing: border-box;
   inline-size: 100%;
@@ -202,7 +196,6 @@ button.choice-button[aria-current="page"] {
   margin-inline: auto;
   padding-inline: var(--page-gutter);
 }
-.page-identity { display: grid; gap: var(--space-2); margin-inline-end: auto; }
 .empty-state,
 .loading-state {
   box-sizing: border-box;
@@ -345,18 +338,6 @@ button.is-pending:not(:has(> .app-icon))::before {
 [data-editor] [role="alert"] {
   scroll-margin-block: 1px;
 }
-
-.page-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--space-2);
-}
-.page-toolbar {
-  margin-block-end: var(--space-4);
-}
-.page-toolbar > .page-heading { margin-inline-end: auto; }
 
 .secondary-text { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 

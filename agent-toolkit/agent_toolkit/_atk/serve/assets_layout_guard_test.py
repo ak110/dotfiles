@@ -1,91 +1,29 @@
 """画面の間隔・配置を部品に持たせる規約を、静的資産の全件で検査する。  pyfltr: allow-comment
 
-部品へ移した画面は例外なしで検査し、移していない画面の既存の指定は許可リストで固定する。
+例外を許す一覧は持たず、全ての画面を例外なしで検査する。
 """
-
-import pathlib
 
 import pytest
 
 from agent_toolkit._atk.serve import shell_routes
 from agent_toolkit._testing import serve_layout_guard
 
-# 部品へ移した要素と画面のファイル。許可リストにも残してはならない。 pyfltr: allow-comment
-_MIGRATED = (
-    "detail-scroll-actions",
-    "dialog-message",
-    "settings-host-failures p",
-    "settings-host-failures button",
-    "\tapp_wi_list.css\t",
-    "\twi_feedback.js\t",
-    "\twi_reference.js\t",
-    "\twi_detail.js\t",
-    "#screen-wi",
-    "#screen-plans",
-    "\tplans.js\t",
-    "\tplans_preview.js\t",
-    "detail-toolbar",
-    "pane-search",
-    "update-status",
-    "\tapp_plans.css\t",
-    "#screen-sessions",
-    "\tsessions.js\t",
-    "\tsessions_detail.js\t",
-    ".session-",
-    ".subagent",
-    ".event",
-    ".reading-tools",
-    ".pane-item",
-    ".browse-icon-action",
-    "scroll-edges",
-    "#screen-process-loop",
-    "#process-loop",
-    "#report-",
-    "\tprocess_loop.js\t",
-    "\tapp_process_loop.css\t",
-    "process-loop-",
-    ".markdown-body",
-    ".uwi-",
-    "\tapp_markdown.css\t",
-    "\tapp_wi_dialogs.css\t",
-    "#agents",
-    "#screen-agents",
-    "\tagents.js\t",
-    "\tapp_agents.css\t",
-    ".agent-row",
-    ".agent-list",
-    ".agent-action",
-    "#settings",
-    "\tapp_settings.css\t",
-    "\tsettings_view.js\t",
-    ".settings-",
-    ".permission-",
-    "#usage",
-    "#screen-usage",
-    "\tusage.js\t",
-    "\tusage_display.js\t",
-    "\tapp_monitoring.css\t",
-    ".metric-",
-    ".monitor-",
-)
+
+def test_static_assets_have_no_layout_outside_components() -> None:
+    found = sorted(serve_layout_guard.violations().elements())
+    assert not found, "部品の外に間隔・配置・styleの直接操作がある。部品を使うか部品を広げて解消する:\n" + "\n".join(found)
 
 
-def test_static_assets_have_no_layout_outside_components_except_allowlist() -> None:
-    actual = serve_layout_guard.violations()
-    allowed = serve_layout_guard.read_allowlist()
-    added = sorted((actual - allowed).elements())
-    resolved = sorted((allowed - actual).elements())
-    assert not added, "部品の外に間隔・配置・styleの直接操作が増えた。部品を使うか部品を広げて解消する:\n" + "\n".join(added)
-    assert not resolved, (
-        "許可リストに解消済みの行が残っている。`python -m agent_toolkit._testing.serve_layout_guard --shrink`で消す:\n"
-        + "\n".join(resolved)
-    )
+def test_static_assets_use_only_declared_layers() -> None:
+    """宣言にない層は宣言済みの全ての層より優先され、層の順序と違う結果になる。 pyfltr: allow-comment
 
-
-def test_components_and_migrated_parts_have_no_allowlisted_layout() -> None:
-    rows = list(serve_layout_guard.read_allowlist().elements())
-    assert not [row for row in rows if row.split("\t")[1] == "app_ui.css"]
-    assert not [row for row in rows if any(name in row for name in _MIGRATED)]
+    層`vendor`は外から取り込む見た目だけが使う。静的資産ではMermaidの図のstyle要素を包む`plans_preview.js`に限る。
+    """
+    declared, used = serve_layout_guard.declared_layers(), serve_layout_guard.used_layers()
+    assert declared == ("reset", "tokens", "base", "vendor", "primitives", "components", "screens")
+    assert set(used) <= set(declared), sorted(set(used) - set(declared))
+    assert used.get("vendor", set()) <= {"plans_preview.js"}
+    assert "@layer vendor {" in shell_routes.served_css()
 
 
 @pytest.mark.parametrize(
@@ -129,19 +67,6 @@ def test_css_guard_reports_spacing_outside_components_and_id_placement(css: str,
 )
 def test_script_guard_reports_direct_style(name: str, line: str, found: bool) -> None:
     assert bool(serve_layout_guard._script_violations(name, line)) is found  # noqa: SLF001
-
-
-def test_shrink_removes_only_resolved_rows(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    static = tmp_path / "static"
-    static.mkdir()
-    (static / "a.css").write_text(".a { gap: 1px; } .b { gap: 1px; }", encoding="utf-8")
-    allowlist = tmp_path / "allow.txt"
-    allowlist.write_text(
-        "# 見出し\ncss\ta.css\t(なし)\t.a\tspacing:gap\ncss\ta.css\t(なし)\t.gone\tspacing:gap\n", encoding="utf-8"
-    )
-    monkeypatch.setattr(serve_layout_guard, "STATIC", static)
-    serve_layout_guard.shrink_allowlist(allowlist)
-    assert allowlist.read_text(encoding="utf-8") == "# 見出し\ncss\ta.css\t(なし)\t.a\tspacing:gap\n"
 
 
 def test_served_css_has_no_rule_outside_layers() -> None:

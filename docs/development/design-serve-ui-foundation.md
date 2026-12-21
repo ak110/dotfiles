@@ -42,7 +42,7 @@
 
 ## 層の構成
 
-全てのCSSを`@layer reset, tokens, base, legacy, primitives, components, screens`のどれかに入れる（宣言は`static/app.css`の先頭）。
+全てのCSSを`@layer reset, tokens, base, vendor, primitives, components, screens`のどれかに入れる（宣言は`static/app.css`の先頭）。
 後の層ほど優先され、詳細度は同じ層の中でだけ比べられる。
 
 | 層 | 置くもの | 間隔（margin・padding・gap） |
@@ -50,29 +50,27 @@
 | `reset` | 部品で`hidden`属性を常に有効にする規則など | 書ける |
 | `tokens` | `:root`の色・余白・文字のトークン | 書ける |
 | `base` | 要素の既定（`body`・`button`・入力欄・チェックボックスなど）。部品と画面の指定より優先度を下げる | 書ける |
-| `legacy` | 部品へ移していない画面の既存の指定（`static/app*.css`の従来の本文） | 許可リストにある既存の指定だけ |
+| `vendor` | 外から取り込む見た目（pygmentsのコードの色付け、Mermaidの図のstyle要素）。静的資産の画面の指定には使わない | 検査の対象外（静的資産の外で生成する） |
 | `primitives` | 配置部品（`static/app_ui.css`） | 書ける |
-| `components` | 状態や見た目を持つ部品（`static/app_ui.css`） | 書ける |
+| `components` | 状態や見た目を持つ部品（`static/app_ui.css`）、全画面で共有する部品（`static/app.css`のボタンの種類・見出し・ヘッダーとナビなど）、画面に固有の部品（`static/app_<画面>.css`） | 書ける |
 | `screens` | 画面に固有の指定（色の意味、表示の切替など） | 書けない |
 
-`legacy`は要求の5層にない移行用の層で、部品の層より下に置いた。
+工程2では、部品へ移していない画面の従来の指定を移行用の層`legacy`（`base`と`primitives`の間）に包んだ。
 従来のCSSを層の外に残すと、層の外の規則は全ての層に勝つため、部品の指定が従来の要素向けの規則（`button`の余白など）に負ける。
-従来のCSSを1つの層に包めば、従来の規則どうしの優先順は変わらず、部品のクラスを付けた要素だけで部品の指定が勝つ。
-工程3で全画面を移し終えたら`legacy`を空にして宣言から除く。
+工程3で全画面を移し終えたため、`legacy`を宣言から除いた（下記「工程3の移行の記録」の「最終工程」）。
 
-Python側で生成するCSSと、描画の後に図へ埋め込まれるCSSも`legacy`へ入れる。
-層の外の規則は全ての層に勝つため、1つでも残ると層化の前の優先順が崩れる。
+Python側で生成するCSSと、描画の後に図へ埋め込まれるCSSは`vendor`へ入れる。
+層の外の規則は全ての層に勝つため、1つでも残ると層の優先順が崩れる。
 
-- コードの色付け（pygments）の規則は、`shell_routes.served_css()`が`/static/app.css`の末尾で`@layer legacy`に包む。
+- コードの色付け（pygments）の規則は、`shell_routes.served_css()`が`/static/app.css`の末尾で`@layer vendor`に包む。
   層化の直後はこれが層の外に残り、`pre { line-height: 125% }`が`/sessions`の発話の`pre`の行の高さを30.6pxから22.5pxへ縮めた（UI/UXレビューで発見）。
-- Mermaidが図のSVGに埋め込むstyle要素は、`plans_preview.js`の`placeDiagramStylesInLayer`が描画の直後に`@layer legacy`で包む。
+- Mermaidが図のSVGに埋め込むstyle要素は、`plans_preview.js`の`placeDiagramStylesInLayer`が描画の直後に`@layer vendor`で包む。
 - 2026年12月21日に洗い出した範囲では、ほかに層の外のCSSを出す経路はない。
   `index.html`にstyle要素はなく、`static/*.js`はstyle要素の生成・規則の挿入・構築したスタイルシートを使わない。
   画面に出すMarkdownの描画（`wi_presentation.MARKDOWN`、計画の`rendering.py`）は生のHTMLを通さない（`html: False`）。
 
-`legacy`を空にするときは、この2つをコードの表示・図の部品として移す先の層を決める。
-2つとも、層化の前は画面の従来の指定の後に置かれた層の外の規則だった。
-同じ`legacy`の末尾に入れると、従来の指定との詳細度と出現順の比べ方が層化の前と同じになる。
+`vendor`は`legacy`のあった位置（`base`の後、`primitives`の前）に置いた。
+2つとも層化の前は画面の指定より優先度の低い位置にあり、部品と画面の指定がこれらに勝つ順序を保つ。
 
 ## 部品の一覧と使い方
 
@@ -81,8 +79,9 @@ Python側で生成するCSSと、描画の後に図へ埋め込まれるCSSも`l
 
 | 部品 | 役割 | 使い方 |
 | --- | --- | --- |
-| `ui-stack` | 縦の積み重ね。子の間隔を`--space-3`でそろえ、子の外側の余白を消す | 区画や本文の段落の並び。詰めるときは`data-density="compact"`（`--space-2`） |
-| `ui-cluster` | ラベルや状態の印の横並び。折り返す | 操作を含まない情報の並び |
+| `ui-stack` | 縦の積み重ね。子の間隔を`--space-3`でそろえ、子の外側の余白を消す | 区画や本文の段落の並び。詰めるときは`data-density="compact"`（`--space-2`）、帯の中の行のようにさらに詰めるときは`tight`（`--space-1`）、区画どうしを離すときは`loose`（`--space-5`） |
+| `ui-cluster` | ラベルや状態の印の横並び。折り返す | 操作を含まない情報の並び。同じ行の項目の間を広げ折り返した行の間を詰めるときは`data-density="loose"`、全て詰めるときは`compact` |
+| `ui-pinned-status` | 待つ間の状況の文。高さを取らず、読む位置によらず表示域の先頭近くに見せる | process-loopの場所の切り替え中の文 |
 | `ui-actions` | 操作群。子の間隔を`--space-2`でそろえ、折り返す。子の`ui-actions`は`display: contents`で外側の群に畳む | 同じ対象への操作をまとめる。右寄せは`data-align="end"`。共通関数が操作を足すときも、この群の中へ入れ子の`ui-actions`として足す |
 | `ui-split` | 読む内容と操作の組。最初の子が残りの幅を使い、最後の子を行末へ寄せる | 失敗の理由と再取得のボタン、見出しと操作など |
 | `ui-notice` | 通知。`data-tone`（`error`・`warning`・`success`）で色を決め、文は枠の幅いっぱいに折り返す | 文は`span.ui-notice-text`（改行を保つ）。閉じる操作は`button.ui-notice-dismiss`を文の前に置き、右上へ回り込ませる |
@@ -122,12 +121,11 @@ Python側で生成するCSSと、描画の後に図へ埋め込まれるCSSも`l
 `agent-toolkit/agent_toolkit/_testing/serve_layout_guard.py`が静的資産の全件を読み、次を違反として数える。
 試験は`agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_test.py`で、通常の`pytest`とpyfltrの試験で動く。
 
-- 層`reset`・`tokens`・`primitives`・`components`の外（`legacy`・`screens`・層の外）でのmargin・padding・gap。
+- 層`reset`・`tokens`・`base`・`primitives`・`components`の外（`screens`・層の外）でのmargin・padding・gap。
 - IDセレクターを含む規則での配置（margin・padding・gap・position・inset・display・grid・flex・整列・順序・寸法）。
   全ての層で数える。
 - JSでの`style`の直接操作（`.style`、`setAttribute("style")`、文字列の`style=`）と、HTMLの`style`属性。
 - JSで層の外へ規則を足しうる書き方（style要素の生成と文字列、`insertRule`、`adoptedStyleSheets`、`new CSSStyleSheet`）。
-  許可リストに該当の行はないため、使うと失敗する。
 
 同じ試験の`test_served_css_has_no_rule_outside_layers`は、pygmentsを含めて配信するCSSの全体に、層の外の規則が無いことを確かめる。
 実行時に足される規則（Mermaidの図など）は、`browser_plans_test.py`の`test_same_mtime_rewrites_refresh_plan_preview`が図を描いた後に確かめる。
@@ -149,10 +147,14 @@ Playwrightで`/static/app.css`の応答だけを旧版の連結に差し替え�
 1280幅・390幅とも、全プロパティーで差がなかった。
 層の外にpygmentsを残した版では、上の行の高さの差を検出した。
 
-部品へ移していない画面の既存の違反は`agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_allowlist.txt`に1行ずつ列挙する（工程2の時点でCSS 543行、styleの直接操作12行の計555行）。
-試験は実際の違反と許可リストの完全な一致を求めるため、新しい違反も、解消した後に残った行も失敗になる。
-許可リストへ行を足して試験を通すことはせず、解消した行は`uv run --frozen python -m agent_toolkit._testing.serve_layout_guard --shrink`で消す（この操作は行を足さない）。
-部品の`static/app_ui.css`と、移した要素（`_MIGRATED`に列挙）は許可リストにも載せられない。
+違反を例外として許す一覧は持たず、試験は違反が1件もないことを求める。
+違反は部品を使うか部品を広げて解消する。
+`uv run --frozen python -m agent_toolkit._testing.serve_layout_guard`で違反を1行ずつ表示できる。
+工程2から工程3の途中までは、部品へ移していない画面の既存の違反を許可リスト（`assets_layout_guard_allowlist.txt`、工程2の時点で555行）で固定し、画面を移すたびに縮めた。
+全画面を移して0行になったため、許可リストと縮める操作（`--shrink`）を除いた。
+
+同じ試験の`test_static_assets_use_only_declared_layers`は、静的資産が`app.css`の宣言にある層だけを使い、`vendor`を`plans_preview.js`（Mermaidの図）だけが使うことを確かめる。
+宣言にない層の名前を使うと、その層は宣言済みの全ての層より優先され、層の順序と違う結果になる。
 
 実ブラウザーの試験では、同モジュールの`ACTION_GAPS_SCRIPT`で表示中の操作群ごとに、入れ子を畳んだ操作の並びと隣どうしの間隔を測る。
 操作群を変えた画面の試験は、この結果で間隔が全て等しいことを確かめる。
@@ -176,6 +178,9 @@ Playwrightで`/static/app.css`の応答だけを旧版の連結に差し替え�
   再取得の後に続く自動の読み直しでも同じことが起きた。
 
 ## 残す指定と工程3への引き継ぎ
+
+工程2の時点で次の指定を工程3へ引き継いだ。
+工程3で全て移し終えた（下記「工程3の移行の記録」）。
 
 - WI詳細の見出しの格子（`#screen-wi #detail-dialog .dialog-header`）と狭い幅で操作群を2段目へ送る指定は、見出しの部品化と合わせて工程3で移す。
 - 設定の失敗表示の外側の余白（`#settings-content .settings-host-failures`の`margin-block`）は、設定の区画全体を`ui-stack`へ移すときに除く。
@@ -320,3 +325,22 @@ Playwrightで`/static/app.css`の応答だけを旧版の連結に差し替え�
   今は経過が30%未満なら行頭、70%を超えれば行末、それ以外は中央に揃え、棒の幅からはみ出さない。
   CSSの`attr()`の型の指定はSafariが対応していない（2026年12月の検索で確認）ため使わない。
 - 再取得の失敗の帯が再取得の操作を持つ間に見出しの再取得を隠す処理は、`style`ではなく`data-concealed`の属性で表す。
+
+### process-loopの場所の選択（上流との統合）
+
+- 工程3の途中で、上流の変更（WI 20261221-091842-001）が状況の帯の場所の切替をドロップダウンにし、稼働状況と同じ行（`ui-cluster`の`data-density="loose"`）へ置いた。
+  切り替えの応答を待つ間の文は`ui-pinned-status`で本文の先頭近くに出し、前の場所の区画を隠す（`.process-loop-body[aria-busy="true"]`）。
+- 統合では上流の画面構成と挙動を保ち、こちらの部品の形で表した。
+  上流が詰めた行の間（場所と稼働状況の行とタブの行の間の4px）は、`ui-stack`に足した`data-density="tight"`で持つ。
+  上流が状況の帯へ`--loop-space`を`style`で書く行を追従させていたが、こちらで介入の欄の高さの上限をアンカー配置へ移したため除いた。
+
+### 最終工程
+
+- `app.css`の層`legacy`に残っていた全画面の共有の指定を、同じ順序のまま`app.css`の層`components`へ移した。
+  対象はボタンの種類、状態の印、見出し、本文の列、空と読み込み中の表示と回転の印、2ペイン、ヘッダーとナビ、本文へ移動、`form-actions`、`secondary-text`、読み込み失敗の帯である。
+- どの画面も使っていない規則（`.workspace`、`.page-toolbar`、`.page-identity`）を除いた。
+- 層`legacy`を宣言から除き、pygmentsとMermaidの包み先を同じ位置の層`vendor`にした。
+- 許可リストが0行になったため、許可リストと縮める操作を除き、試験は違反が無いことを求める形にした（上記「機械検査」）。
+- 移す前後で、全画面（WI・WIの詳細・新規追加・処理対象WI一覧と選択・process-loopの概要と指示と記録と介入・エージェント・セッションと選択・設定の6状態・利用枠）の1280×800と320×640の全要素について、余白・寸法・表示・文字・色を比べ、差は0件だった。
+  移した規則は`components`のうち最初に読まれる`app.css`にあり、同じ詳細度では後の部品と画面の指定が勝つ。
+  詳細度の高い共有の規則（`button.button-text`など）が後の部品に勝つ組み合わせは、上の比較の範囲では現れなかった。
