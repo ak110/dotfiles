@@ -171,10 +171,18 @@ class Handoffs(Wakes):
         try:
             reason = judgment.lane_reason(self.directory)
             line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}"
-        except ValueError:
+        except OSError as error:
             line = (
-                "- `judgment.json`を読めなかった。この場所のレーンと利用枠から段取りを決め直し、"
-                "`judgment lane-reason`で書き直す。"
+                f"- `judgment.json`を一時的に読めなかった（{error}）。記録は壊れていないため移さず、次の交代で読み直す。"
+                "今の段取りが要る時は、この場所のレーンと利用枠から決め直す"
+                "（`judgment lane-reason`で書くと前任の段取りは置き換わる）。"
+            )
+        except ValueError:
+            path = self.directory / "judgment.json"
+            line = (
+                f"- `judgment.json`の内容が壊れていて読めない。`judgment lane-reason`（`--clear`を含む）も拒否されるため、"
+                f"先に`{path}`を同じディレクトリの別名へ移して元の記録を残し、"
+                "この場所のレーンと利用枠から段取りを決め直して`judgment lane-reason`で書き直す。"
             )
         if line is not None:
             text += (

@@ -499,11 +499,36 @@ def test_lane_reason_recovers_after_read_error(
     supervisor.step(NOW + 700, "gen-2")
     second = supervisor.state.orchestrator
     assert second not in (None, first)
-    assert "`judgment.json`を読めなかった" in ops.contracts[-1]
+    assert "`judgment.json`を一時的に読めなかった" in ops.contracts[-1]
+    assert "別名へ移して" not in ops.contracts[-1]
     ops.status[second] = "failed"
     supervisor.step(NOW + 1400, "gen-2")
     assert supervisor.state.orchestrator not in (None, first, second)
     assert "公開は検収後" in ops.contracts[-1]
+
+
+def test_broken_lane_reason_record_is_kept_and_the_contract_asks_to_move_it_aside(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
+) -> None:
+    """壊れた記録は書き換えでも拒否されるため、後任へ退避を先に案内し、記録を変えない。  pyfltr: allow-comment"""
+    supervisor, first = started()
+    directory = tmp_path / "supervisor"
+    monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
+    path = directory / "judgment.json"
+    path.write_text("{broken", encoding="utf-8")
+    with pytest.raises(ValueError, match="読み取れない"):
+        judgment_module.update_lane_reason(directory, first, "")
+    ops.status[first] = "failed"
+    supervisor.step(NOW + 700, "gen-2")
+    assert supervisor.state.orchestrator not in (None, first)
+    contract = ops.contracts[-1]
+    assert "`judgment.json`の内容が壊れていて読めない" in contract
+    assert f"`{path}`を同じディレクトリの別名へ移して" in contract
+    assert path.read_text(encoding="utf-8") == "{broken"
+    path.rename(directory / "judgment.json.broken")
+    judgment_module.update_lane_reason(directory, supervisor.state.orchestrator, "退避の後に書き直した段取り")
+    reason = judgment_module.lane_reason(directory)
+    assert reason is not None and reason["text"] == "退避の後に書き直した段取り"
 
 
 @pytest.mark.parametrize("path", ["turn_end", "in_turn"])

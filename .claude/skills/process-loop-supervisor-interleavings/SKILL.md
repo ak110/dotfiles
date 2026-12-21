@@ -1,5 +1,5 @@
 ---
-verified-digest: 99e0e1eaac1f67471b2fd6af33e7e8a16cdd4d98c8be893297d85f071ddde2b3
+verified-digest: 9e6ced84936c829e1ee599aa47f7505ead8337e05fc455be931d8f63ff609c64
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -167,7 +167,7 @@ Linuxで`short`の点検回数の一致（5513回・5383回）と、登録済み
 依頼の保存と配達は`message_box_test.py`で直接確かめる。
 上の3件を`develop`で合成した後に、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめた。
 
-次の2件は、上の3件の合成より後に同じレーン（lane-02）で加えた変更で、上の合成の対象に含まれない。
+次の3件は、上の3件の合成より後に同じレーン（lane-02）で加えた変更で、上の合成の対象に含まれない。
 
 2026年12月21日、統合を待つレーンの集約の候補を起こす伝言へ添える処理を撤去し、相の見出しに`引き渡し完了`を加えた（WI 20261221-163854-001）。
 撤去したのは`supervisor_wakes.py`の呼び出し、`supervisor_lines.integration_line`、`Operations.integration_queue`である。
@@ -178,6 +178,10 @@ Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの
 2026年12月21日、`supervisor_handoff.py`が後任の作業契約へ書く「有効なオーケストレーターの判断」の節を、`judgment lane-reason`の段取りを載せる「この場所の段取り」の節へ置き換えた（WI 20261221-114543-001）。
 変えたのは契約の本文だけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 段取りが交代を越えて1件だけ載ることは`supervisor_messages_test.py`が直接確かめる。
+
+2026年12月22日、同じ節で`judgment.json`の一時的な読み取りの失敗と壊れた内容を分け、壊れた時は別名への退避を先に案内するようにした（WI 20261221-114543-001）。
+変えたのは契約の本文だけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
+2つの場合の案内と記録を変えないことは`supervisor_messages_test.py`が直接確かめる。
 
 2026年12月19日、成否の分からないまま見限ったオーケストレーターの起動の照会を、見限ってから1時間を過ぎた後は10分ごとに1件ずつ順に行う形へ減らした（`supervisor_handoff.py`・`supervisor_records.py`、WI 20261219-225633-001）。
 1時間の後に照会をやめる案は採らない。
