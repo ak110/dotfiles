@@ -305,15 +305,12 @@ async def test_unused_gemini_payg_is_hidden_per_host(screen_harness: _ScreenHarn
             await expect(rows).not_to_contain_text("使用量か単価を読めない")
 
 
-@pytest.mark.parametrize(
-    ("width", "subscription_engines", "payg_engines"), [(1440, 2, 1), (390, 2, 1), (1440, 1, 1), (1440, 2, 3)]
-)
+@pytest.mark.parametrize(("width", "payg_engines"), [(1440, 1), (899, 1), (390, 1), (1440, 3)])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_more(
     screen_harness: _ScreenHarness,
     monkeypatch: pytest.MonkeyPatch,
     width: int,
-    subscription_engines: int,
     payg_engines: int,
 ) -> None:
     now = time.time()
@@ -330,20 +327,20 @@ async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_m
         )
     ]
     usage_settings.record_metadata("codex", {"account": "fixture-codex", "contract": "promax", "reset_available_count": 0})
-    if subscription_engines >= 2:
-        usage_settings.record_metadata("claude", {"account": "fixture-claude", "contract": "team"})
-        windows.append(
-            usage_observation.QuotaWindow(
-                "claude",
-                "fixture-claude",
-                "weekly_all",
-                50,
-                now + 3.5 * 86400,
-                now,
-                contract="team",
-                duration_seconds=7 * 86400,
-            )
+    # 上の利用枠は観測の有無によらずClaudeとCodexの2枠を出す。 pyfltr: allow-comment
+    usage_settings.record_metadata("claude", {"account": "fixture-claude", "contract": "team"})
+    windows.append(
+        usage_observation.QuotaWindow(
+            "claude",
+            "fixture-claude",
+            "weekly_all",
+            50,
+            now + 3.5 * 86400,
+            now,
+            contract="team",
+            duration_seconds=7 * 86400,
         )
+    )
     usage_observation.observe(windows, setting_signature="fixture", active_seconds=0)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
     end = (datetime.datetime.fromtimestamp(now, datetime.UTC) + datetime.timedelta(days=3.5)).isoformat()
@@ -378,7 +375,7 @@ async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_m
     await page.goto(screen_harness.base_url + "/usage")
     sub_cards = page.locator("#usage-content > .metric-section:not([hidden])")
     payg_cards = page.locator("#usage-payg > .metric-columns > .metric-section:not([hidden])")
-    await expect(sub_cards).to_have_count(subscription_engines)
+    await expect(sub_cards).to_have_count(2)
     await expect(payg_cards).to_have_count(payg_engines)
     await expect(payg_cards.first.locator(".metric-reading")).to_have_text("USD 0 / 20")
 
@@ -396,7 +393,7 @@ async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_m
     )
     assert abs(boxes["payg"][0]["left"] - boxes["sub"][0]["left"]) <= 1.0, boxes
     assert abs(boxes["payg"][0]["width"] - boxes["sub"][0]["width"]) <= 1.0, boxes
-    if width == 1440 and subscription_engines == 2:
+    if width == 1440:
         assert boxes["payg"][0]["width"] < 750, boxes
     if payg_engines == 3 and width == 1440:
         assert abs(boxes["payg"][1]["left"] - boxes["sub"][1]["left"]) <= 1.0, boxes
