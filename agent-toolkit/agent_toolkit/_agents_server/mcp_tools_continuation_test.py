@@ -98,7 +98,7 @@ async def test_send_message_tool_returns_previous_result(
         _complete(session, message=body)
         manager.sessions[session.session_id] = session
 
-        response = await mcp_tools.send_message(session.session_id, "実装開始")
+        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ")
 
         assert _without_root(response) == {
             "delivery": "reply_started",
@@ -119,7 +119,7 @@ async def test_send_message_path_option_refers_only_long_previous_result_body(
         _complete(session, message=body)
         manager.sessions[session.session_id] = session
 
-        response = await mcp_tools.send_message(session.session_id, "実装開始", previous_result_body="path")
+        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ", previous_result_body="path")
 
     previous = response["previous_result"]
     assert previous["status"] == "completed"
@@ -148,7 +148,7 @@ async def test_send_message_path_option_keeps_body_when_saving_fails(
         _complete(session, message=body)
         manager.sessions[session.session_id] = session
 
-        response = await mcp_tools.send_message(session.session_id, "実装開始", previous_result_body="path")
+        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ", previous_result_body="path")
 
     assert response["previous_result"] == {"status": "completed", "agent_message": body}
 
