@@ -11,16 +11,23 @@ import json
 import os
 import pathlib
 import re
-import subprocess
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import cli, intake_status, orchestrator_identity, publication_scope, runner, supervisor_records
+from agent_toolkit._atk.loop import (
+    cli,
+    intake_status,
+    orchestrator_identity,
+    orchestrator_status,
+    publication_scope,
+    runner,
+    supervisor_records,
+)
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._common import delegated_session, service_load
+from agent_toolkit._common import delegated_session, service_load, status_reader
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing.message_box_support import clone
 
@@ -177,13 +184,14 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     seen: dict[str, tuple[int, str]] = {}
 
     def first_turn(orchestrator_id: str) -> None:
-        def show(args: Sequence[str], *, session_id: str | None, timeout: float) -> subprocess.CompletedProcess[str]:
-            assert list(args) == ["agents", "show", orchestrator_id]
-            assert session_id is None and timeout > 0
-            return subprocess.CompletedProcess(args, 0, json.dumps({"status": "running"}), "")
+        def load_root(owner: str) -> status_reader.SessionSnapshot:
+            assert owner
+            snapshot = status_reader.SessionSnapshot()
+            snapshot.sessions[orchestrator_id] = {"status": "running"}
+            return snapshot
 
         with monkeypatch.context() as patch:
-            patch.setattr(cli.children, "atk", show)
+            patch.setattr(orchestrator_status.status_reader, "load_root", load_root)
             seen["status"] = _atk(["wi", "process-loop", "status"], capsys)
         seen["second_run"] = _atk(["wi", "process-loop", "run"], capsys)
         seen["stop"] = _atk(["wi", "process-loop", "stop"], capsys)
