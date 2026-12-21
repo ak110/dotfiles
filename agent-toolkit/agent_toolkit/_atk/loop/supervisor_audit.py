@@ -9,13 +9,14 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import candidate_exclusions, config, config_resolution, payg_launch
-from agent_toolkit._atk.loop import periodic, scheduled_release, supervisor_limits, supervisor_payg
+from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_limits, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_INTERVAL_SECONDS,
     AUDIT_LABEL,
     AUDIT_LAST,
     AUDIT_NOTHING,
+    AUDIT_REQUESTS_SAVED,
     AUDIT_ROLE,
     AUDIT_TIMEOUT_SECONDS,
     FINISHING_REASON,
@@ -67,6 +68,7 @@ class Audits(FailureStreaks):
     directory: pathlib.Path
     ops: Operations
     state: State
+    box: pathlib.Path | None
     _orchestrator_seen: tuple[str, SessionInfo] | None = None
     """この点検で照会したオーケストレーターと結果。点検の始めに消し、同じ点検の照会を1回にする。  pyfltr: allow-comment"""
 
@@ -256,6 +258,7 @@ class Audits(FailureStreaks):
         """監査役の返却を次の監査役へ残し、伝言があればオーケストレーターへ渡す項目にする。  pyfltr: allow-comment
 
         次の監査役が前回の指摘の処置を確かめられるよう、直近の返却だけを`audit/last.md`へ上書きで残す。
+        別の場所のオーケストレーターへの依頼は共有の受付へ保存し、その伝言のIDを返却の後に添える。
         """
         st = self.state
         st.audit_ended = True
@@ -286,6 +289,8 @@ class Audits(FailureStreaks):
         st.audit_failure_count = 0
         st.audit_last_failure_at = None
         st.audit_last_failure_reason = None
+        if saved := audit_requests.deliver(self.box, text):
+            text = "\n".join([text.rstrip(), "", AUDIT_REQUESTS_SAVED, *saved, ""])
         atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
         # 結果はオーケストレーターの会話に残し、process-loop画面の会話の表示に時系列で出す。  # pyfltr: allow-comment
         # 監査のための別の記録は溜めない。  # pyfltr: allow-comment

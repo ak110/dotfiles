@@ -32,7 +32,7 @@ import time
 
 lazy from agent_toolkit._agents_server import shared_roots, shared_sweep
 lazy from agent_toolkit._atk.agents_exit_session import sweep_function_hook_files
-lazy from agent_toolkit._atk.managed_temp import creation, resources, sweep
+lazy from agent_toolkit._atk.managed_temp import creation, finished_sessions, resources, sweep
 lazy from agent_toolkit._common import interval_gate, registry_index, session_activity, state_paths
 lazy from agent_toolkit._common.session_state import (  # noqa: E402
     STALE_STATE_MAX_AGE_SECONDS,
@@ -76,7 +76,7 @@ def main(payload_text: str) -> int:
             shared_sweep.sweep_stale_shared_state(keep_root_session_id=keep_root_session_id)
         with contextlib.suppress(OSError):
             sweep_function_hook_files(keep_session_id=session_id, clear=discarded)
-        sweep_stale_states(keep_session_id=session_id)
+        sweep_stale_states(keep_session_id=session_id, protected_sessions=finished_sessions.protected_state_sessions)
         with contextlib.suppress(OSError):
             session_activity.sweep_exited_records()
         sweep_nested_launch_caches(max_age_seconds=STALE_STATE_MAX_AGE_SECONDS, now=time.time())
