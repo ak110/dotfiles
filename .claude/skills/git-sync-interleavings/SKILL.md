@@ -1,5 +1,5 @@
 ---
-verified-digest: 234d2b225cb6782b8ba2327791ca60cb63e5fafc3e2dd5266a112a66d62980bb
+verified-digest: a5837b76ba9443c3dea364ef9792c9e360fee6d016df120996eb3aa36991c0f3
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -166,6 +166,10 @@ Gitリポジトリと送り先は試験の一時領域に限った。
 
 2026年12月20日（circe、Linux）、レーンの割り当てと同時にWIを着手する変更（WI 20261220-011947-001）の作業ツリーで、上の6シナリオと定期同期の2シナリオ、操作の終了時の性質、push再試行の有界検査、伝言の6シナリオを実行し、どれも違反は無かった。
 `transition_entries`へ、担当が引き継ぐ前に割り当てをやめた差し戻しを表す引数（`unassigned`）を足した変更で、commitの件名と、レーンの登録に返却を残すかだけが変わり、同期の順序は変えていない。
+
+2026年12月22日（euryale、Linux）、`git_sync.py`と`message_box.py`のdocstringが指す設計記録の名前だけを変えた（WI 20261221-185705-001）。
+その後に、Git同期の全シナリオ9件（1,519秒）、伝言の6シナリオ、背景・一括の同期とpush再試行の試験30件を再実行し、違反はなかった。
+終了待ちと合わせた後は、docstringを除く構文木の一致を確かめ、伝言の全6シナリオと変異5件の検出を再確認した。
 
 ## 既知の反例
 

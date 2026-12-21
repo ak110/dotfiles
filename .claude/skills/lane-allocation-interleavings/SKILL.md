@@ -97,7 +97,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 ## 性質と害
 
-性質は、`docs/development/design-lane-allocation.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
+性質は、`docs/development/design-lanes.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
 代表AWI（20261207-114819-001.md、20261207-014301-001.md）の完成条件も根拠にした。
 
 | 性質 | 破れたときの害 | シナリオ |

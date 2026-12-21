@@ -459,7 +459,7 @@ def push_with_retry(
     拒否の文言では上流の前進を判定しない。標準のGitは並行するpushとの競合を`failed to update ref`などでも返すためである。
     `advanced`はremoteを取り直して上流の前進を返し、`integrate`は上流を取り込んで送り直しが要るかを返す。
     `delivered`は取り直した上流が手元のHEADを含むかを返し、送り直しを使い切った後の拒否でも確かめる。
-    一時的な拒否の理由の採否と見直した文面の母集団は`docs/development/design-wi-queue.md`に記す。
+    一時的な拒否の理由の採否と見直した文面の母集団は`docs/development/design-wi.md`「pushの拒否」に記す。
     回数と期限はすべての経路で共有し、回復しなければ最初のpushの例外を送出する。  pyfltr: allow-comment
     """
     try:

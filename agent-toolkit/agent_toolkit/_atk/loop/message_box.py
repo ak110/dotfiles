@@ -8,7 +8,7 @@ private-notesのリモートはfast-forwardのpushだけを受け付けるので
 取り消しと置き換えは対象と同じ扱いになり、宛先（`to`）も対象から引き継ぐ。
 1回限りの伝言の取り消しと置き換えは、対象を受け取ったスーパーバイザーがあればそこへ届く。
 ファイル名は送り手のホストと時刻、印を書いたスーパーバイザーで分かれるので、別々の主体の書き込みはGitで衝突しない。
-設計は`docs/development/design-process-loop-llm-orchestrator.md`の「/interveneからオーケストレーターへの伝え方」にある。
+設計は`docs/development/design-process-loop.md`の「/interveneからの伝言」にある。
 """
 
 from __future__ import annotations

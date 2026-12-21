@@ -1,6 +1,6 @@
 """レーンの通常AWI1件の下調べから統合までか、マージ用AWIの取り込みから統合までを順に進める。  pyfltr: allow-comment
 
-工程の順序とモデルの根拠は`docs/development/design-process-loop-llm-orchestrator.md`「1件を進めるコマンド」にある。
+工程の順序とモデルの根拠は`docs/development/design-process-loop.md`「1件を進めるコマンド」にある。
 """
 
 from __future__ import annotations

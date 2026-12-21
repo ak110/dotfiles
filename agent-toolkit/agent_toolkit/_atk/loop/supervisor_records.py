@@ -414,7 +414,7 @@ DELIVERY_DEADLINE_SECONDS = 540
 到着から10分以内に届けるため、取り込みと点検の間隔（各30秒）の分だけ10分より短くする。
 監査役は600秒を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
 10分は、変更前の24時間の知らせを再生し、起こす費用の減りが小さくなる長さから選んだ
-（`docs/development/design-process-loop-llm-orchestrator.md`「急ぐ知らせとまとめる知らせ」）。
+（`docs/development/design-process-loop.md`「起こし方」）。
 """
 HANDOFF_RETRY_SECONDS = 600
 """後任の起動が成立せず前任へ配送を戻した交代を、前任のturnの区切りで試し直すまでの間隔。  pyfltr: allow-comment

@@ -225,7 +225,7 @@ atk config repos list
 
 WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`target_branch`で指定する（登録後は`atk wi edit`で変更可）。
 `list`・`show --all`・`grep`は`--target-branch <系統>`や作業ツリー追従の`--target-branch=auto`で限定できる。
-`process-loop`は登録パスの作業ツリーを切り替えずに系統ごとに処理し（詳細は[巡回の所有の設計](../development/design-process-loop-ownership.md)）、手動の`/agent-toolkit:atk-mode process-wi`は処理したい系統を追跡する作業ツリーで起動する。
+`process-loop`は登録パスの作業ツリーを切り替えずに系統ごとに処理し（詳細は[系統の設計](../development/design-process-loop.md#系統)）、手動の`/agent-toolkit:atk-mode process-wi`は処理したい系統を追跡する作業ツリーで起動する。
 
 ## process-loop
 

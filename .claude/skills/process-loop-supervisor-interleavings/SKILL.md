@@ -1,5 +1,5 @@
 ---
-verified-digest: 6de1c92c7d1815b170db8dd700cdf70349b07bd07b428ddd3c9ee30aa6afd958
+verified-digest: 4359a1109797095be420df0824ffd46ae92e42aa40021586ba0210ff444ed457
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -124,7 +124,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 ## 性質と害
 
-性質は`docs/development/design-process-loop-llm-orchestrator.md`の「構成」と、2026年12月9日・10日・11日の障害から導いた。
+性質は`docs/development/design-process-loop.md`と、2026年12月9日・10日・11日の障害から導いた。
 
 | 性質 | 破れたときの害 |
 | --- | --- |
@@ -156,6 +156,9 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 ## 範囲と結果
 
+2026年12月22日、終了待ちへ設計記録の移設を合わせた。
+変更はdocstringのみで、それを除いた構文木が同じため、Linuxで通常範囲39件と変異9件の検出を確かめ、拡張の8件は直前の全範囲の結果を使った。
+
 2026年12月22日、終了待ちと別の場所の監査による見送りを合わせた。
 Linuxで全範囲47件が成功し、変異9件を検出した。
 既存の点検回数は見送りを加えた直後と一致し、終了待ちは従量課金なし・ありの順に`short`が5668・5668回、`failures`が39912・38727回、`deep`が67219・66305回だった。
@@ -176,6 +179,12 @@ Linuxで全範囲（29件）を2つに分けて実行し、違反はなかった
 
 加えた時に、終了待ちの前に始めた定期コマンドの結果が消えると、終了待ちの間にやり直す欠陥を見つけて直した（`supervisor_commands._collect_command`）。
 残る仕事の集め方（`drain_remains.py`）、CLI、レーンと着手の拒否、伝言の受け取り、起動し直しは列挙に含めず、`drain_test.py`と`supervisor_drain_test.py`で直接確かめる。
+
+2026年12月22日、`supervisor_payg.py`のdocstringへ、除外期限が過ぎた時に休止する理由を加えた（WI 20261221-185705-001）。
+docstringを除いた構文木が変更前と同じことと、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
+
+2026年12月22日、`supervisor.py`と`supervisor_records.py`のdocstringが指す設計記録の名前だけを変えた（WI 20261221-185705-001）。
+docstringを除いた構文木が変更前と同じことと、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 
 2026年12月22日、監査役の`_execution_exhausted`は起動の判定を`_atk/launch_admission_port`へ登録された取得元から受け取る（WI 20261221-185703-001、層の順序の是正）。
 判定の結果と使い方は変わらず状態遷移も変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は同じレーンの直前の全範囲（23件）の結果を使った。
