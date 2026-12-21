@@ -52,6 +52,8 @@ stdio転送のEOFと、会話を制御するserviceの終了は別々の停止�
   成否は2つの`server_instance`を比べて確かめる。
   会話の所有元は登録簿`state_dir/agents-server/sessions/<session_id>.json`にある。
   受付世代は`state_dir/services/agents-server/generations.json`の`current`が指す項目にある。
+  Windowsの受付世代は、`agents-server`の代わりに`agents-server-standard`（非昇格）か`agents-server-elevated`（昇格）の下にある。
+  登録簿に`released_reason`があれば所有を手放し終えているため、比べない。
   一致すれば移譲済みで、違えばまだ別の世代が所有している。
   未送信と確かめた失敗は6回で止め、文言が「未対応の会話状態の移譲」に変わる。
 - 「閉じ終えた生I/Oの参照を外して移譲を続けます」: 所有の記録に従って会話を移すか手放す処理へ進んだ。
