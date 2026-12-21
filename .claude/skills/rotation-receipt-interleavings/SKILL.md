@@ -1,5 +1,5 @@
 ---
-verified-digest: b68e32a60f84b4cee278da562f83d2b6e431eabf661ad452a6b51b6e2b63686e
+verified-digest: a2ed7960bf49b3a2688cd9eb0c39d5ef87d02755ea9a8eafc0bfe5e46df20a1a
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -97,6 +97,10 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 2026年12月21日、引き継ぎ済みの前任への追送の拒否文と、`start_status`の`started`の応答の表示項目を変えた後に再検証した。
 到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
 後任の予約と所有の順序は変わらず、文面と応答はモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`_agents_server/service_start_requests_test.py`が直接確かめる。
+
+2026年12月21日、管理サービス層が配送前に断った`send_message`の拒否へ配送区分を付ける変更（WI 20261221-111922-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
+拒否の文面と判定の順序は変えず、区分の付与はモデルの外で、`_agents_server/service_send_delivery_class_test.py`と`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 

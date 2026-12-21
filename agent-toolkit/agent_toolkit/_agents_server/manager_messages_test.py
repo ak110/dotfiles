@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import launch_requests, plugin_root, result_pr
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import review_table
-from agent_toolkit._common import codex_models, session_registry, task_documents
+from agent_toolkit._common import codex_models, delivery_class, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository, review_bodies
 from agent_toolkit._testing.agents_server_support import (
@@ -666,6 +666,12 @@ async def test_rereview_delivery_waits_for_previous_findings(
                 expected = "未応答"
             with pytest.raises(ActionableError, match=expected) as error:
                 await manager.send_message(session.session_id, instruction="再レビューせよ", extra_params={"round": "3"})
+            if expected != "同名の作業中のCI対応レビュー指摘管理表":
+                # pyfltr: allow-comment 未応答の指摘は表を整えれば同じ内容を送れる。解決できない対象HEADは入力の不備。
+                resendable = expected == "未応答"
+                assert delivery_class.classify(error.value) == (
+                    delivery_class.RESENDABLE if resendable else delivery_class.REJECTED
+                )
             if not invalid_oid:
                 assert str(table) in error.value.message
                 if case == "ci-dual":
@@ -709,6 +715,7 @@ async def test_freeform_review_respects_unanswered_rows(tmp_path, text, has_tabl
         if rejected:
             with pytest.raises(ActionableError, match="未応答の指摘が1件") as error:
                 await manager.send_message(session.session_id, prompt=text)
+            assert delivery_class.classify(error.value) == delivery_class.RESENDABLE
             assert "row-id 1" in error.value.reason
             assert "round: 3" in error.value.next_action
             assert backend.send_calls == 0

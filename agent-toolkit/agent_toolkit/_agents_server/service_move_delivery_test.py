@@ -45,9 +45,6 @@ async def test_failed_move_on_owner_reports_undelivered_input_and_next_action(
     assert result.is_error
     text = result.content[0].text
     assert "未配送" in text and "次の操作" in text
-    if waiting:
-        assert "移譲可能な終了境界" in text
-        assert delivery_class.parse(text) == delivery_class.RESENDABLE
-    else:
-        assert "状態の保存先へ書けない" in text
-        assert delivery_class.parse(text) != delivery_class.RESENDABLE
+    # pyfltr: allow-comment 移譲の待機も失敗も本文を担当へ渡す前の拒否のため、同じ入力を送り直せる。
+    assert delivery_class.parse(text) == delivery_class.RESENDABLE
+    assert ("移譲可能な終了境界" if waiting else "状態の保存先へ書けない") in text

@@ -56,9 +56,11 @@ def scope_mismatch(caller_directory: pathlib.Path, owner_directory: pathlib.Path
 def unsent_call(tool: str, error: RequestNotSentError) -> ActionableError:
     prefix = {"send_message": "追送は未配送です: ", "kill": "停止は未実行です: ", "stop": "破棄は未実行です: "}.get(tool, "")
     reason = f"{prefix}{error}"
-    return ActionableError(
+    unsent = ActionableError(
         reason, next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ操作を実行する"
     )
+    # pyfltr: allow-comment CLIはこの拒否文をそのまま出すため、区分の行もここで載せる。
+    return delivery_class.annotate(delivery_class.mark(unsent, delivery_class.RESENDABLE)) if tool == "send_message" else unsent
 
 
 def _result(response: service_wire.RpcReply) -> Any:
