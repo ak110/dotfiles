@@ -157,13 +157,9 @@ def input_contract_body(task_document: pathlib.Path) -> str:
     declaration = read_declaration_unchecked(task_document, text)
     if isinstance(declaration, str):
         raise ValueError(declaration)
-    continuation = continuation_owner(task_document, declaration)
-    if continuation is not None:
-        lines = [continuation_contract_notice(*continuation, task_document.parent)]
-    else:
-        lines = [INPUT_CONTRACT_NOTICE]
-        if declaration.launch_kind == "delegate":
-            lines.append(WHOLE_CONTRACT_PREPARATION)
+    lines = [INPUT_CONTRACT_NOTICE]
+    if declaration.launch_kind == "delegate":
+        lines.append(WHOLE_CONTRACT_PREPARATION)
     lines.append("")
     conditional = [
         ("条件付きの必須入力名（" + "、".join(f"`{name}`が`{value}`" for name, value in entry.when) + "の時）", entry.inputs)
@@ -190,8 +186,7 @@ def input_contract_body(task_document: pathlib.Path) -> str:
         lines.extend((f"  - `{item.instruction}`", f"    - 必須: {required}", f"    - 任意: {optional}"))
     if not declaration.continuations:
         lines.append("  - この役割自身への定型の継続指示はない。")
-        if continuation is None:
-            lines.append("  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。")
+        lines.append("  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。")
     start, end = "<!-- caller-input:start -->", "<!-- caller-input:end -->"
     counts = text.splitlines().count(start), text.splitlines().count(end)
     if counts == (0, 0):
@@ -205,48 +200,6 @@ def input_contract_body(task_document: pathlib.Path) -> str:
             if definitions:
                 return "\n".join([*lines, "", definitions])
     raise ValueError(f"{task_document}: 呼出側の入力定義を「入力」節の一意な caller-input 境界内に置く")
-
-
-def continuation_owner(task_document: pathlib.Path, declaration: TaskDocumentDeclaration) -> tuple[str, str] | None:
-    """他の役割の継続（入力の宣言が一致するもの）で読まれる役割なら、継続を受ける役割名と指示を返す。pyfltr: allow-comment
-
-    統合の指示で読む`lane-integration.subagent.md`のように`start`で起動しない役割へ通常起動の案内を生成すると、
-    委譲元が`start`を呼ぶと読み取り、継続の契約と矛盾するため、継続の案内へ切り替える。
-    """
-    if not declaration.required:
-        return None
-    wanted = (frozenset(declaration.required), frozenset(declaration.optional))
-    owners: list[tuple[str, str]] = []
-    for other in sorted(task_document.parent.glob(f"*{TASK_DOCUMENT_SUFFIX}")):
-        if other == task_document:
-            continue
-        owner = read_declaration_unchecked(other, other.read_text(encoding="utf-8"))
-        if isinstance(owner, str):
-            continue
-        owners.extend(
-            (other.name.removesuffix(TASK_DOCUMENT_SUFFIX), item.instruction)
-            for item in owner.continuations
-            if (frozenset(item.required), frozenset(item.optional)) == wanted
-        )
-    if len(owners) > 1:
-        raise ValueError(f"{task_document}: 入力が一致する継続が複数ある: {owners}")
-    return owners[0] if owners else None
-
-
-def continuation_contract_notice(owner: str, instruction: str, directory: pathlib.Path) -> str:
-    restart = (
-        f"同じthreadを続けられない時は`agent-toolkit:{ROLE_DOCUMENT_DIRECTORY.removeprefix('skills/')}/{owner}.parent.md`"
-        f"「入力」で`{owner}`の担当を新しく起動する。"
-        if (directory / f"{owner}.parent.md").is_file()
-        else ""
-    )
-    return (
-        f"この担当は`start`で起動せず、起動中の`{owner}`の担当の同じthreadへ"
-        f"`send_message`の`instruction: {instruction}`で入力を送る。\n"
-        f"入力の定義はこの契約と`{owner}`の役割文書の継続`{instruction}`の宣言が所有し、形式の確認は`send_message`に任せる。\n"
-        "委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、以下の入力だけを`extra_params`に渡す。"
-        + (f"\n{restart}" if restart else "")
-    )
 
 
 LaunchKind = typing.Literal["delegate", "explore", "shell", "write"]

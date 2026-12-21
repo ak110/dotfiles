@@ -95,7 +95,7 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 統合できない場所では`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」の手順1・2で`integration_ready`を報告し、自分で`atk lane handoff`を実行して`引き渡し完了`で終える。
 次の統合手順は行わない。
 実行レビュー収束後に`atk lane integrate --check-only`を通して`integration_ready`を報告する。
-返事を待たずに`atk lane integrate --reviewed-head <実行レビュー済みHEAD>`で統合し、対象AWIの状態を確定させる（入力は`agent-toolkit:process-wi/references/integration.md`「統合の入力」）。
+返事を待たずに`atk lane integrate --reviewed-head <実行レビュー済みHEAD>`で統合し、対象AWIの状態を確定させる（入力は`agent-toolkit:process-wi/references/integration.md`「統合の入力と実行」）。
 単回の`process-wi`で複数のレーンを動かす時も同じ手順とする。
 ユーザーの要求を外す時、完成条件を変える時、自分で決められない時は`blocked`で報告して返事を待つ。
 

@@ -68,7 +68,7 @@ startup_documents:
 | `実装担当`・`レビュー修正担当`・`CI修正担当`が作業を始める前 | `agent-toolkit:process-wi/SKILL.md` |
 | レビュー指摘やCI失敗の修正を始める前 | `agent-toolkit:exec-review/references/fix.md` |
 | 複数計画等で`review_contract`を生成する前 | `agent-toolkit:exec-review/references/conditions.md` |
-| 統合入力を確定する時 | `agent-toolkit:delegate/roles/lane-integration.subagent.md` |
+| 統合入力を確定する時 | `agent-toolkit:process-wi/references/integration.md` |
 
 ## レーンの相の報告
 

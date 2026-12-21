@@ -42,48 +42,21 @@
 - `延期adopt`: 統合前に`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の再開記録を保存する。
 - `途中成果を送って処理を続ける`: `WI:`付きcommitを含む統合ごとに`partial_continue: true`を付ける。
 
-## 統合の入力
+## 統合の入力と実行
 
-レーン担当は統合の前に、次節の入力を自分で決めて`agent-toolkit:delegate/roles/lane-integration.subagent.md`の手順で統合する（オーケストレーターから入力を受け取らない）。
-レーン担当とは別の担当へ統合を任せる時だけ、委譲元が次節の起動契約を使う。
-
-## 統合を担う担当の起動契約
-
-```text
-起動対象: lane-integration.subagent.md
-```
-
-### 入力
-
-<!-- input-contract:lane-integration:start -->
-<!-- 生成元: skills/delegate/roles/lane-integration.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
-役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
-`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
-
-- 必須入力名: `統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`
-- 任意入力名: `完成条件証拠`、`プロジェクト固有の公開後の操作の順序`
-
-- 定型の継続指示（`send_message`）:
-  - この役割自身への定型の継続指示はない。
-  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。
-
-<!-- input-contract:lane-integration:end -->
+レーン担当は統合の前に、次の入力を自分で決めて統合する（オーケストレーターから入力を受け取らず、統合を別の担当へ任せない）。
 
 - `統合区分`: `マージあり`または`マージなし`などの統合種別。
 - `実行レビュー済みHEAD`: 実行レビューが合格した40桁commit OID。
 - `計画ファイル名一覧`: 対象計画の保存名一覧（計画なしの場合は空または規定表記）。
-- `AWI終了区分`: 対象AWIごとの終了遷移区分。
-- `書込担当一覧`: レーン内で書込を行った担当セッションの一覧。
+- `AWI終了区分`: 対象AWIごとの終了遷移区分（前節）。
+- `書込担当一覧`: レーン内で書込を行った担当セッションの一覧（起動時に受けた一覧に、起動後に加わった担当を足す）。
 - `完成条件証拠`: 完成条件判定の証拠パス（任意）。
 - `プロジェクト固有の公開後の操作の順序`: 公開後操作の順序指定（任意）。
 
-<!-- return-contract:lane-integration:start -->
-<!-- 生成元: skills/delegate/roles/lane-integration.subagent.md「出力」。手動編集しない。 -->
-### 統合の返却契約
+`マージあり`では完成条件達成と必要な変更範囲の検証（`verification_records`の同一tree再利用可）を確認して`atk lane integrate`を実行し、`所有登録`が`phase: finalized`になったことを確かめる。
+
+### 統合の報告
 
 統合の結果は`atk lane report --record <所有登録> --file <報告のJSON>`の`integrated`（`--schema`準拠、`integrated_head`は統合先先端、`head`はレーン先端）で保存する。
 `outcome.agent_docs`にはマージありの時だけ統合先worktreeでの`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`のJSON配列を入れ、最終応答には次の形式だけを返す。
@@ -94,4 +67,3 @@
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
-<!-- return-contract:lane-integration:end -->

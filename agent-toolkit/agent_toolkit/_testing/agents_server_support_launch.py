@@ -85,14 +85,6 @@ def _observed_input_lines(task_name: str, root: pathlib.Path, *, rereview: bool 
             "統合先branch: develop",
             handoff,
         ]
-    if task_name == "lane-integration.subagent.md":
-        return [
-            "統合区分: マージあり",
-            "実行レビュー済みHEAD: 0123abc",
-            '計画ファイル名一覧: ["plan.md"]',
-            "AWI終了区分: 20260101-000000-001.md=adopt",
-            '書込担当一覧: ["root-session", "lane-session"]',
-        ]
     if task_name == "publication.subagent.md":
         return [
             "bump種別: bump不要",
