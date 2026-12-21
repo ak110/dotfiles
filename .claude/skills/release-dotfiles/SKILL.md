@@ -49,9 +49,10 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 
 | 段 | 決める人 | 何を見て決めるか | 結果を書く先 | 今の状態の見方 |
 | --- | --- | --- | --- | --- |
-| `master`へのリリース | 公開担当のオーケストレーター | 便の締切、CIの成功 | リリースPR、`scheduled-releases.json` | `atk wi process-loop status --local`の「記録:」のディレクトリにある`scheduled-releases.json` |
-| 自分のホストへの反映 | 各ホストの定期の更新 | CIが成功したcommit、稼働中の版 | 配布物と稼働中のサービス | `atk serve versions` |
-| ほかのホストへの反映 | 公開担当 | 各ホストの前回の更新のログ | 公開の記録 | ホストごとに`atk serve versions`と`update-dotfiles logs` |
+| 定時便の`master`へのリリース | 公開担当の場所のスーパーバイザーが締切後に起動する公開担当 | 便の締切、`develop`のpush CIの成功 | リリースPR、`scheduled-releases.json` | `atk wi process-loop status --local`の「記録:」のディレクトリにある`scheduled-releases.json`、`gh pr list --base master --state all` |
+| 緊急便の`master`へのリリース | オーケストレーターが起動する公開担当 | 進行に支障が出る不具合の修正、`develop`のpush CIの成功 | リリースPR | `gh pr list --base master --state all` |
+| `develop`を追跡するホストへの反映 | 各場所のprocess-loopの定期の仕事`dotfiles-update`と、公開担当（接続元以外のホストは多くても3時間に1回） | `develop`の公開OIDとそのCIの成功、各ホストの前回の更新のログ | 配布物と稼働中のサービス | ホストごとに`atk serve versions --published <公開OID> --published-branch develop`と`update-dotfiles logs` |
+| `master`を追跡するホストへの反映 | 公開担当（手順の工程7） | マージ後の`master`の公開OID | 配布物と稼働中のサービス | ホストごとに`atk serve versions --published <公開OID> --published-branch master` |
 
 ## 前提: statuslineのバージョン
 
