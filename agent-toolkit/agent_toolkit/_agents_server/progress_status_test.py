@@ -369,6 +369,50 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     assert observed["agents_server"]["published"].partition("/")[0] == version
 
 
+def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys):
+    """CIの途中でまだ当てていない公開（`origin/develop`だけが先に進んだ状態）を不一致にしない。  pyfltr: allow-comment
+
+    変更前は手元の`origin/develop`の先端と比べ、自動更新が更新しない間も要対応に出していた。
+    """
+    repo_id = "github.com/ak110/dotfiles"
+    checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch="develop")
+    _setup_notes(tmp_path)
+    for relative, text in (
+        ("libexec/update_dotfiles.py", ""),
+        ("agent-toolkit/.claude-plugin/plugin.json", '{"version":"1.2.3"}'),
+        ("agent-toolkit/agent_toolkit/__init__.py", ""),
+    ):
+        path = checkout / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    applied = git_repository.commit_all(checkout, "applied")
+    (checkout / "next.txt").write_text("next", encoding="utf-8")
+    pending = git_repository.commit_all(checkout, "pending")
+    git_repository.run_git(checkout, "update-ref", "refs/remotes/origin/develop", pending)
+    git_repository.run_git(checkout, "branch", "--set-upstream-to=origin/develop", "develop")
+    git_repository.run_git(checkout, "reset", "-q", "--hard", applied)
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
+    )
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: applied)
+    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
+
+    with pytest.raises(SystemExit) as result:
+        atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
+
+    assert result.value.code == 0
+    payload = json.loads(capsys.readouterr().out)
+    observed = {item["service"]: item for item in payload["repositories"][0]["versions"]}
+    assert observed["atk serve"]["status"] == "match"
+    assert observed["atk serve"]["published"] == applied
+    assert not any(
+        item["kind"] == "published_version_mismatch" and item.get("service") == "atk serve" for item in payload["attention"]
+    )
+
+
 @pytest.mark.parametrize("source", ("normal", "legacy", "alias", "unavailable"))
 def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path, source):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)

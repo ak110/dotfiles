@@ -345,7 +345,10 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
         repository = scope.repository
         if repository.common_dir != checkout / ".git":
             continue
-        published, branch = versions.latest_publication(checkout, local_only=True)
+        # 比べる先は、自動更新が最後に当てた版（配布元の作業ツリーのHEAD）とする。  pyfltr: allow-comment
+        # 手元の`origin/develop`の先端と比べると、CIの途中でまだ当てていない公開を要対応に出す。  pyfltr: allow-comment
+        _tracking, branch = versions.latest_publication(checkout, local_only=True)
+        published = _head(checkout)
         serve_revision = None
         try:
             config = serve_config.resolve_config(read_only=True)
@@ -653,7 +656,7 @@ _LABELS = {
     "handoff_pending": "完了返却・引き継ぎ待ち",
     "lane_stalled": "レーン停滞",
     "publication_pending": "公開・反映待ち",
-    "published_version_mismatch": "公開中と稼働中のバージョンが不一致",
+    "published_version_mismatch": "自動更新が当てた版と稼働中のバージョンが不一致",
     "cpu_saturated": "CPUの負荷が高い",
     "verification_saturated": "検証枠が飽和",
     "released_delegate_leftover": "解放後も残る委譲先のCLI",
