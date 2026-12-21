@@ -226,7 +226,7 @@ class _Timing(TypedDict):
 
 
 class ExecutionConditions(TypedDict):
-    version: Literal[8]
+    version: Literal[9]
     python: dict[str, str]
     environment: dict[str, str]
 
@@ -518,10 +518,12 @@ def execution_conditions(environment: dict[str, str] | None = None) -> Execution
     strip_distribution_pythonpath(environment)
     # 起動層の復元情報とvenvは子にも渡らない。値を比べないのは`_VOLATILE_ENVIRONMENT_NAMES`だけとする。
     # 比較方法の変更で記録の項目の意味が変わったため、versionを上げて旧記録を形式違いとして扱う。
+    # CLIで所有者を替えた時だけ付く元の会話IDは、検証結果に関わらない。  pyfltr: allow-comment
+    environment.pop(delegated_session.RERUN_CALLER, None)
     for name in _VOLATILE_ENVIRONMENT_NAMES & environment.keys():
         environment[name] = ""
     return {
-        "version": 8,
+        "version": 9,
         "python": {
             key: hashlib.sha256(value.encode("utf-8")).hexdigest()
             for key, value in {

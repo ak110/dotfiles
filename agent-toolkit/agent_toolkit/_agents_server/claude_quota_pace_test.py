@@ -378,3 +378,14 @@ def test_cli_rerun_keeps_owner_but_paces_the_orchestrator(monkeypatch) -> None:
         assert not manager_start.quota_new_work(owner)
         assert direct_launch_quota.blocked_reason("claude", "execute", env=env)
         assert not direct_launch_quota.blocked_reason("claude", "execute", env=env, finishing=True)
+
+
+def test_rerun_caller_does_not_follow_delegates_or_change_verification() -> None:
+    from agent_toolkit._atk import run_command
+    from agent_toolkit._common import mcp_environment
+
+    for caller in (_ORCHESTRATOR, "successor"):
+        env = {"AGENT_TOOLKIT_ORCHESTRATOR_RERUN_CALLER": caller}
+        assert run_command.execution_conditions(env) == run_command.execution_conditions({})
+        mcp_environment.strip_conversation_context(env)
+        assert not env

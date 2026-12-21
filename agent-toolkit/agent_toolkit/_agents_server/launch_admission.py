@@ -29,11 +29,11 @@ from agent_toolkit._atk import claude_usage_refresh as _claude_usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import launch_refresh as _launch_refresh
-from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import (
     antigravity_cli,
     claude_quota_guard,
     connection_limit,
+    delegated_session,
     runtime_environment,
     unavailable_candidates,
 )
@@ -89,7 +89,7 @@ def new_work(caller: str | None, *, finishing: bool, env: Mapping[str, str] | No
     """
     environment = runtime_environment.environment() if env is None else env
     return not finishing and managed_interrupt.launched_by_supervisor(
-        caller, rerun_caller=environment.get(orchestrator_identity.RERUN_CALLER)
+        caller, rerun_caller=environment.get(delegated_session.RERUN_CALLER)
     )
 
 
