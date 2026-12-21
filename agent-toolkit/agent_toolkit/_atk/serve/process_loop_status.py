@@ -182,6 +182,7 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
     """Claudeの週次枠の保護が働いていれば理由と解除見込みの文、いなければ偽、観測が古ければNone。  pyfltr: allow-comment
 
     尽きる見込みの時は、続ける手段がない環境の新しい作業だけを後回しにする（判定は`configured_model.claude_quota_block`）。
+    `explain_release`は、解除見込みの前提と、仕上げの起動を続ける方法を文へ加える。
     """
     if config.claude_reserve_threshold() is None:
         return False
@@ -196,7 +197,11 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
             claude_quota_guard.released_at(window, now=now), explain=explain_release
         )
         until = f"、{estimate}" if estimate else ""
-        return f"週次枠の保護（理由 次回リセットより前に尽きる見込み。続ける手段がなければ新しい作業を後回しにする{until}）"
+        finishing = "。着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" if explain_release else ""
+        return (
+            "週次枠の保護（理由 次回リセットより前に尽きる見込み。"
+            f"続ける手段がなければ新しい作業を後回しにする{until}）{finishing}"
+        )
     return None if prediction.kind in {"missing", "expired"} else False
 
 

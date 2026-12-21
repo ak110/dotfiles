@@ -254,6 +254,7 @@ def _advance_one(
             "mode": "task",
             "subagent_md_path": "publication",
             "whole_contract_path": str(directory / "contract.md"),
+            "claude_quota_override": "統合済みの変更を定時便で公開する起動",
             "label": f"定時公開-{row['slot'][:10]}-{row['slot'][11:13]}",
             "extra_params": {
                 "bump種別": "工程1の候補から判定",

@@ -26,7 +26,7 @@
 
 <!-- input-contract:publication:end -->
 
-状態領域`process-loop/publications/`配下の`pending.md`を`引き継ぎ記録先`として渡し、主作業ツリーを`cwd`にして1件ずつ直列に起動する（完了検収後に`completed.md`へ改名する）。
+状態領域`process-loop/publications/`配下の`pending.md`を`引き継ぎ記録先`として渡し、主作業ツリーを`cwd`にして1件ずつ直列に起動する。
 
 `延期adopt`には、統合報告の`outcome.deferred`をJSON配列のまま渡す（例: `[{"awi":"<WIファイル名>","commit":"<実装の完全OID>"}]`）。
 先に済ませる公開工程がある場合は`引き継ぎ記録先`に順序と対象を記す。
@@ -39,6 +39,7 @@
 ## 直接実行
 
 メインが直接公開する場合も同じ認可確認・`publish-candidate`または`publish-changes`手順・延期adopt判定を適用し、公開状態の4項目とCI通過を検収する。
+公開記録は`agent-toolkit:delegate/roles/publication.subagent.md`「公開記録の完了」に従って改名する。
 
 <!-- return-contract:publication:start -->
 <!-- 生成元: skills/delegate/roles/publication.subagent.md「出力」。手動編集しない。 -->
