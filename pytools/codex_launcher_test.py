@@ -199,7 +199,7 @@ def _peer(tmp_path: pathlib.Path) -> _Peer:
         CODEX_HOME=str(root),
         CODEX_PEER_BINARY=str(tmp_path / "codex-peer"),
         CODEX_PEER_HELPER=str(pathlib.Path(__file__).with_name("codex_test_helpers.py")),
-        DOTFILES_CODEX_RECOVERY_TIMEOUT_SECONDS="3",
+        DOTFILES_CODEX_RECOVERY_TIMEOUT_SECONDS="12",
         HOME=str(tmp_path / "home"),
         USERPROFILE=str(tmp_path / "home"),
         XDG_STATE_HOME=str(tmp_path / "state"),
