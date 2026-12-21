@@ -40,7 +40,8 @@
    統合へ進む前に、実行レビュー済みのHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を常に実行する。
    出力の`project_verification_checks`は、統合時の検証が今の差分で選ぶ検査の名前（まだ実行していない）である。
    名前は`scripts/pyfltr_precommit.py --integration <統合先の完全OID> --list-checks`が、実行時と同じ選択処理から出す。
-   `project_verification`が空なら実行する統合時の検証はない。
+   `target_contained`が`false`（実行レビュー済みのHEADが統合先の今のHEADを含まない）の時は、`project_verification`が空でも統合時の検証が不要とは限らないため、`next_action`に従って統合先を取り込んだ候補で再検査する。
+   `target_contained`が`true`で`project_verification`が空なら、実行する統合時の検証はない。
    空でなければ、そのargvを実行レビュー済みのHEADの作業ツリーで実行し、成功を`integration_ready`の報告へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
    統合時の検証も、`--run-verification`を付けたときだけCLIが統合時に再実行する。
    実行レビューの後に候補が変わる（統合先が進んで統合のときにmergeが入る）と、CLIは新HEADの検証を求めて止まる。
@@ -61,8 +62,9 @@
 
 ### 合成直後の短い検査
 
-統合先をレーンへ取り込んだ直後（統合のときのmergeか、競合を解いた後）の統合時の検証の前に、次を実行する。
+レーン担当が統合先をレーンへ手動で取り込んだ直後（mergeの後か、競合を解いた後）、統合時の検証の前に次を実行する。
 失敗したら統合時の検証を始めずに直す。
+`atk lane integrate`が統合のときに自分で統合先をmergeする場合は、同じ呼び出しのまま検証へ進むためこの検査を挟めず、合成で初めて失敗しうる検査は手順1の`--run-verification`の選択で扱う。
 
 ```sh
 uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>
