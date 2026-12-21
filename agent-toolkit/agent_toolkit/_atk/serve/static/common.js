@@ -219,7 +219,8 @@ function renderUpdateStatus() {
     else focusScreenContent(screen);
   }
   updateStatus.hidden = failures.length === 0 && !retrying;
-  updateStatus.classList.toggle("notice-warning", !retrying);
+  if (retrying) delete updateStatus.dataset.tone;
+  else updateStatus.dataset.tone = "warning";
   const status = updateStatus.querySelector("[role=status]");
   status.classList.toggle("visually-hidden", retrying);
   const message = retrying ? "再取得しています。" :

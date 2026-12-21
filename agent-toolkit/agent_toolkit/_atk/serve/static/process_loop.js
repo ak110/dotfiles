@@ -302,7 +302,8 @@ function directivesUnavailable() {
 
 function setDirectivesResult(text, kind) {
   directivesResult.hidden = !text;
-  directivesResult.className = kind ? `notice notice-${kind}` : "notice";
+  if (kind) directivesResult.dataset.tone = kind;
+  else delete directivesResult.dataset.tone;
   directivesResult.setAttribute("role", kind === "error" ? "alert" : "status");
   directivesResult.textContent = text;
 }

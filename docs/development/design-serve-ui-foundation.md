@@ -42,13 +42,14 @@
 
 ## 層の構成
 
-全てのCSSを`@layer reset, tokens, legacy, primitives, components, screens`のどれかに入れる（宣言は`static/app.css`の先頭）。
+全てのCSSを`@layer reset, tokens, base, legacy, primitives, components, screens`のどれかに入れる（宣言は`static/app.css`の先頭）。
 後の層ほど優先され、詳細度は同じ層の中でだけ比べられる。
 
 | 層 | 置くもの | 間隔（margin・padding・gap） |
 | --- | --- | --- |
 | `reset` | 部品で`hidden`属性を常に有効にする規則など | 書ける |
 | `tokens` | `:root`の色・余白・文字のトークン | 書ける |
+| `base` | 要素の既定（`body`・`button`・入力欄・チェックボックスなど）。部品と画面の指定より優先度を下げる | 書ける |
 | `legacy` | 部品へ移していない画面の既存の指定（`static/app*.css`の従来の本文） | 許可リストにある既存の指定だけ |
 | `primitives` | 配置部品（`static/app_ui.css`） | 書ける |
 | `components` | 状態や見た目を持つ部品（`static/app_ui.css`） | 書ける |
@@ -86,7 +87,20 @@ Python側で生成するCSSと、描画の後に図へ埋め込まれるCSSも`l
 | `ui-split` | 読む内容と操作の組。最初の子が残りの幅を使い、最後の子を行末へ寄せる | 失敗の理由と再取得のボタン、見出しと操作など |
 | `ui-notice` | 通知。`data-tone`（`error`・`warning`・`success`）で色を決め、文は枠の幅いっぱいに折り返す | 文は`span.ui-notice-text`（改行を保つ）。閉じる操作は`button.ui-notice-dismiss`を文の前に置き、右上へ回り込ませる |
 | `ui-notice[data-pinned]` | スクロールする領域の上端に留める通知。領域より高い時だけ通知の中をスクロールし、高さ30rem以下の画面では流れの中に置く | ダイアログ本文の操作結果 |
-| `ui-dialog` | ネイティブの`<dialog>`を使うダイアログ。`ui-dialog-header`・`ui-dialog-body`・`ui-dialog-footer`の3段で、本文だけをスクロールする | `showModal()`で開く。Escapeで閉じると開いた操作へフォーカスが戻る |
+| `ui-dialog` | ネイティブの`<dialog>`を使うダイアログ。`ui-dialog-header`・`ui-dialog-body`・`ui-dialog-footer`の3段で、本文だけをスクロールする。幅は`data-size`（既定42rem、`wide`、`reading`）。高さ30rem以下の画面では全体を1つのスクロール領域にする | `showModal()`で開く。Escapeで閉じると開いた操作へフォーカスが戻る。閉じる操作は`ui-dialog-close`。操作欄の子は`data-start`（行頭に留める）・`data-end`（行末へ寄せる）で分ける |
+| `ui-page` | 画面の本文の列。幅の上限・左右の余白・上下の余白を持つ | 作業の画面は`data-width="task"` |
+| `ui-panel` | 枠で囲んだ区画 | 表を端まで広げるときは`data-flush`、その中で文や操作を区画の余白に置くときは`ui-inset` |
+| `ui-divided` | 前の内容と罫線で区切る区画 | ダイアログの中の編集・回答の欄 |
+| `ui-field` | 入力欄とラベル・補足・誤りの文の縦の組 | 条件の欄、登録の欄 |
+| `ui-grid` | 同じ幅の欄を折り返して並べる格子 | 欄の最小幅は`--ui-grid-min` |
+| `ui-list` | 記号の無い一覧 | `ui-stack`と組み合わせる |
+| `ui-segmented` | ラジオボタンの組を1つの枠にまとめた切替 | WIの表示モード |
+| `ui-search` | アイコンを先頭に重ねた検索欄 | `<search class="ui-search">`の中にアイコンと入力欄 |
+| `ui-table` | 行と列の表。先頭の列と表の上の帯（`ui-table-bar`）を同じ字下げにそろえる | 見出しは`ui-table-head`、行は`ui-table-row`。狭い幅で段に組む表は`data-stack-narrow` |
+| `ui-meta` | 見出しと値の組（`dl`） | 項目ごとに縦に積むときは`data-layout="items"`、1行に並べて詰めるときは`inline-items`。背景で囲むときは`ui-box` |
+| `ui-tile` | 枠で囲んだ1件分の行 | 添付のファイル |
+| `ui-summary` | 開閉の見出しを文字の操作として見せる | 狭い幅の「その他の操作」 |
+| `ui-toast` | 画面の右下の操作の通知 | スクロール領域（縦のflex）の最後の子に置く。文は`ui-toast-message`、閉じる操作は`ui-toast-close` |
 
 処理中の操作は`common.js`の`setBusy(button, busy)`で表す。
 `aria-busy`と`aria-disabled`を付け外しし、`disabled`は使わないため、押した操作にフォーカスが残る。
@@ -167,3 +181,54 @@ Playwrightで`/static/app.css`の応答だけを旧版の連結に差し替え�
 - 設定の失敗表示の外側の余白（`#settings-content .settings-host-failures`の`margin-block`）は、設定の区画全体を`ui-stack`へ移すときに除く。
 - `ui-dialog`はまだどの画面も使っていない。
   工程3でWI・計画・process-loopのダイアログを移すときに使う。
+
+## 工程3: 画面と動的表示の棚卸し
+
+2026年12月21日の`index.html`と`static/*.js`から、移す対象を画面ごとに洗い出した。
+各画面に共通の見出し（`app-header`・`app-nav`・本文へ移動）と、読み込み失敗の帯（`#update-status`、`common.js`の`renderUpdateStatus`が画面の見出しの後か開いているダイアログの先頭へ移す）がある。
+
+| 画面 | 本文の区画 | ダイアログ・重ねる欄 | JSが作る表示 |
+| --- | --- | --- | --- |
+| WI（`screen-wi`） | 操作の行（同期・新規追加・通知の有効化）、条件（表示モードの切替・検索・条件検索の格子・条件をクリア）、除外の警告、一覧の表（件数の帯・見出し・行・ページ送り・空の状態） | 詳細（見出しの操作群、メタデータ、本文、編集・コメント・採用と却下の欄、回答の欄、その他の操作）、新規追加、削除の確認、参照のWI（`wi_reference.js`が作り、重ねて開く） | 一覧の行と状態のラベル（`wi_list_render.js`）、添付の行（`wi_attachments.js`）、操作の通知（右下）、ダイアログ内の通知（`wi_feedback.js`）、返信の会話（サーバーが描く`uwi-*`） |
+| 処理対象WI一覧（`screen-plans`） | 左の一覧（検索・本文の検索中・ファイルの行）、右の本文（見出し・コピーと先頭へ末尾へ・審査の表・図と図の元） | なし | ファイルの行（`plans.js`）、本文・審査の表・図（`plans_preview.js`） |
+| process-loop（`screen-process-loop`） | 状況の要約、介入の欄（開閉）、概要・指示・記録のタブ | 介入の欄（本文に重ねる`process-loop-overlay`） | 状況の行・指示の一覧（`process_loop.js`）、介入の対象と結果（`process_loop_intervene.js`）、記録の発話（`session_event.js`） |
+| エージェント（`screen-agents`） | ホストごとの区画、エージェントの木（入れ子の行・状態・指標・操作の詳細） | なし | 行と木の字下げ（`agents.js`） |
+| セッション（`screen-sessions`） | 左の一覧（検索・木・行）、右の本文（見出し・記録内検索・表示の切替・先頭へ末尾へ・発話） | 参照のWI | 一覧の行と木（`sessions.js`）、発話・目次（`sessions_detail.js`・`session_event.js`） |
+| 設定（`screen-settings`） | 検索、区画の切替、項目の行（開閉・ホストごとの値・入力・保存の結果・取得失敗と再取得） | 一時指定の欄 | 項目と入力（`settings_view.js`・`settings_parts.js`）、リポジトリ（`settings_repositories.js`）、一時指定（`settings_overrides.js`） |
+| 利用枠（`screen-usage`） | 見出しと再取得、提供元ごとの区画（利用枠の行・進み具合の棒・目盛り・経過の印・根拠）、従量課金の区画 | なし | 行と棒（`usage.js`・`usage_display.js`）、従量課金（`usage_payg.js`） |
+
+## 工程3の移行の記録
+
+画面ごとに、操作群・通知・処理中・ダイアログを部品へ移し、画面のCSSは層`screens`へ移して間隔とIDセレクターでの配置を除く。
+移行の前後は、合成データで起動した画面の全要素の`getComputedStyle`（余白・間隔・表示・寸法）を比べ、意図した差だけであることを確かめた。
+
+### 共通の要素の既定
+
+`body`・`button`・入力欄・チェックボックスの既定を層`base`へ移した。
+`base`は`legacy`より下にあるため、画面の従来の上書きはそのまま勝ち、比較で差は出なかった。
+旧来の通知の`notice`・`notice-*`は`ui-notice`と`data-tone`へまとめ、文の無い通知は枠も出さない（`ui-notice:empty`）。
+読み込み失敗の帯は`ui-notice`と`ui-split`で組み、エージェントの画面だけ幅を狭めていた個別の指定（IDセレクター）を除いて全画面で同じ帯にした。
+
+### WI
+
+- 画面のCSS（`app_wi_list.css`・`app_wi_dialogs.css`）から`#screen-wi`を外し、層`screens`へ移した。
+  間隔は`ui-page`・`ui-stack`・`ui-panel`・`ui-segmented`・`ui-search`・`ui-grid`・`ui-field`・`ui-table`・`ui-actions`・`ui-inset`が持つ。
+- ダイアログ（詳細・新規追加・削除・参照）を`ui-dialog`へ移した。
+  中の`form`・`article`は`display: contents`で、見出し・本文・操作がダイアログの格子の行（名前付きの行`header`・`body`・`footer`）に入る。
+  帯（`#update-status`）が先頭へ差し込まれても行`banner`へ入り、本文の高さは確定したままになる。
+- 詳細の操作欄は、「その他の操作」（`data-start`）と、編集・保存・採用の群（`data-end`）に分けた。
+  移す前は欄の間隔が16pxで、群の中の8pxと違っていた。
+  今は全て8pxである。
+- 操作の通知（右下）は`ui-toast`にし、スクロール領域の末尾に`position: sticky`で置く。
+  通知の高さの分だけ末尾の行を通知の上へスクロールできるため、JSで余白を測って`style`へ書く処理を除いた。
+  末尾までスクロールした状態で消すと位置が戻される問題は、消す間だけ場所を残す`data-vacated`で防ぐ（`keepOperationNoticeSpace`）。
+- 参照のWIを重ねて開く位置は、JSで親の枠の寸法を`style`へ書く処理をやめ、CSSのアンカー配置（`anchor-name`・`position-anchor`・`anchor()`）で親の枠に合わせた。
+  ずらす量（1rem）と、ずらした後が読める大きさを下回るときにずらさない条件は、`clamp()`で同じ境界を表した。
+  アンカー配置に対応しないブラウザーでは、参照は画面の中央に開く。
+- 一覧から除外したファイルの警告は、一覧の枠の上辺に接していたため、枠の外の`ui-notice`にした。
+- UI/UXレビューの所見2件を直した。
+  - 保存失敗などの通知を閉じた後は、閉じる操作へ移る前に操作していた要素（入力欄・保存ボタン）へフォーカスを戻す。
+    戻せないときだけ本文の領域へ置く。
+  - 本文を下へ送ると、上端に留めた通知の上の余白（本文の上の余白）から下へ送った内容が透け、通知が見出しに接するように映った。
+    留めた通知の上側を本文の背景色の影で覆う。
+- Markdownの本文と返信の会話（`markdown-body`・`uwi-*`）の指定は計画・セッション・process-loopの本文の容器にも当たり、その画面の上書きと優先順が絡むため、それらの画面と合わせて移す（`app_wi_dialogs.css`の層`legacy`に残した）。

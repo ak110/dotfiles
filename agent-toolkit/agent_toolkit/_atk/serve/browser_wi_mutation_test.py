@@ -105,7 +105,7 @@ async def test_low_height_saved_notice_and_controls_are_reachable(
                 page, browser_harness.root / f"{operation}-320x480-notice-end.png"
             )
         else:
-            assert await page.locator("#detail-shell").evaluate("e => getComputedStyle(e).display") == "grid"
+            assert await page.locator("#detail-dialog").evaluate("e => getComputedStyle(e).display") == "grid"
             assert await page.locator("#detail-alert").evaluate("e => getComputedStyle(e).position") == "sticky"
         await page.locator("#detail-dialog").evaluate("e => { e.scrollTop = 0; }")
         await page.screenshot(path=str(browser_harness.root / f"{operation}-{width}x{height}.png"))

@@ -367,7 +367,7 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
     texts = await element_boxes(page.locator("#process-loop-status-summary, #process-loop-transcript > :first-child"))
     # pyfltr: allow-comment 重ねた欄の最初の要素は、文字なら文字の始まり、注意書きの枠なら枠の左端を本文にそろえる。
     first = page.locator("#process-loop-intervene-form > :not([hidden])").first
-    framed = await first.evaluate("element => element.classList.contains('notice')")
+    framed = await first.evaluate("element => element.classList.contains('ui-notice')")
     overlay = next(iter((await element_boxes(first)).values()))
     texts["介入の欄の最初の要素"] = {**overlay, "contentLeft": overlay["left"] if framed else overlay["contentLeft"]}
     assert_aligned(texts, context=f"process-loopの本文の左端（幅{width}）", check_width=False, edge="contentLeft")

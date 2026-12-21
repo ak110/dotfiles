@@ -143,7 +143,7 @@ export function refreshRepositoryDisplays() {
 
 function renderEntry(entry) {
   const item = document.createElement('li');
-  item.className = 'entry-row list-row';
+  item.className = 'entry-row list-row ui-table-row';
   item.dataset.terminal = String(TERMINAL_STATES.has(entry.state));
   item.setAttribute('role', 'row');
   if (wiState.detailPendingKeys.has(entryKey(entry))) item.setAttribute('aria-busy', 'true');
@@ -161,7 +161,8 @@ function renderEntry(entry) {
   const filename = appendCell(item, 'filename-cell');
   button.textContent = entry.filename;
   filename.append(button);
-  const status = appendCell(item, 'status-cell');
+  const status = appendCell(item, 'status-cell ui-cluster');
+  status.dataset.density = 'compact';
   const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
   const targetRepo = appendCell(item, 'target-repo-cell');
   renderRepositoryCell(targetRepo, entry);

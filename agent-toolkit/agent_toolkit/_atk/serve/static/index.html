@@ -10,10 +10,10 @@
 </head>
 <body data-screen="__INITIAL_SCREEN__">
   __ICON_SPRITE__
-  <div id="update-status" class="update-status notice notice-warning" hidden>
-    <span role="status"></span> <button type="button">再取得</button>
+  <div id="update-status" class="update-status ui-notice" data-tone="warning" hidden>
+    <div class="ui-split"><span role="status"></span><button type="button">再取得</button></div>
   </div>
-  <section id="screen-wi" class="screen" __WI_HIDDEN__>
+  <section id="screen-wi" class="screen wi-screen" __WI_HIDDEN__>
   <header class="app-header">
     <a id="wi-skip-content" class="skip-content" href="#wi-workspace">本文へ移動</a>
     <div class="header-title">
@@ -32,33 +32,33 @@
   </header>
 
   <div class="wi-screen-scroll">
-  <main class="workspace app-layout" id="wi-workspace" tabindex="-1" aria-labelledby="entry-heading">
-    <div id="wi-page-toolbar" class="page-toolbar wi-page-toolbar">
+  <main class="app-layout ui-page ui-stack" data-width="task" id="wi-workspace" tabindex="-1" aria-labelledby="entry-heading">
+    <div id="wi-page-toolbar" class="ui-actions wi-page-toolbar" data-align="end">
       <h2 id="entry-heading" class="visually-hidden">ワークアイテム一覧</h2>
       <button id="notification-button" class="button-secondary" type="button" hidden>通知を有効化</button>
       <button id="push-subscribe-button" class="button-secondary" type="button" hidden>閉じていても通知する</button>
       <button id="push-unsubscribe-button" class="button-secondary" type="button" hidden>Web Pushを解除</button>
-      <button id="refresh-button" class="button-secondary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg><span data-button-label>今すぐ同期</span></button>
+      <button id="refresh-button" class="button-secondary wi-refresh" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-refresh-cw"></use></svg><span data-button-label>今すぐ同期</span></button>
       <button id="create-button" class="button-primary" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-plus"></use></svg>新規追加</button>
     </div>
-    <aside class="filters card" aria-label="フィルター条件">
-      <div class="wi-query-bar">
-        <fieldset class="wi-display-mode">
+    <aside class="filters ui-panel" aria-label="フィルター条件">
+      <div class="wi-query-bar ui-stack" data-density="compact">
+        <div class="wi-query-row ui-cluster">
+        <fieldset class="wi-display-mode ui-segmented">
           <legend class="visually-hidden">表示モード</legend>
           <label><input id="wi-mode-normal" type="radio" name="wi-display-mode" value="normal" checked>通常表示</label>
           <label><input id="wi-mode-search" type="radio" name="wi-display-mode" value="search" aria-controls="wi-filter-options">条件検索</label>
           <label><input id="wi-mode-waiting" type="radio" name="wi-display-mode" value="waiting">判断待ち</label>
         </fieldset>
-        <div class="wi-query-input">
-          <search class="wi-query-search">
-            <label for="search-input" class="visually-hidden">ワークアイテムを検索</label>
-            <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
-            <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・sourceを検索">
-          </search>
+        <search class="wi-query-search ui-search">
+          <label for="search-input" class="visually-hidden">ワークアイテムを検索</label>
+          <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+          <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・sourceを検索">
+        </search>
         </div>
         <div id="wi-filter-options" hidden>
-          <div class="filter-grid">
-            <div class="filter-field">
+          <div class="filter-grid ui-grid">
+            <div class="filter-field ui-field">
               <label for="state-filter">state</label>
               <select id="state-filter">
                 <option value="active">active</option>
@@ -71,7 +71,7 @@
                 <option value="rejected">rejected</option>
               </select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label for="period-filter">期間</label>
               <select id="period-filter">
                 <option value="2w">直近2週間</option>
@@ -80,11 +80,11 @@
                 <option value="all" selected>全期間</option>
               </select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label for="target-filter">target_repo</label>
               <select id="target-filter"><option value="">all</option></select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label for="kind-filter">type</label>
               <select id="kind-filter">
                 <option value="all">all</option>
@@ -92,7 +92,7 @@
                 <option value="uwi">uwi</option>
               </select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label for="answer-filter">answered</label>
               <select id="answer-filter">
                 <option value="all">all</option>
@@ -100,7 +100,7 @@
                 <option value="yes">yes</option>
               </select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label for="source-filter">source</label>
               <select id="source-filter" title="human: sourceが無い項目（画面から作った項目など）、agent: sourceがある項目（エージェントが起票した項目）、implement・add-awi-by-user: その投入元の項目">
                 <option value="all">all</option>
@@ -110,7 +110,7 @@
                 <option value="add-awi-by-user">add-awi-by-user</option>
               </select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label for="merge-pending-filter">merge_branch</label>
               <select id="merge-pending-filter" title="implementで実装を終え、取り込みを待つマージ用AWI（merge_branchあり）だけに限定する">
                 <option value="all">all</option>
@@ -118,7 +118,7 @@
                 <option value="no">no</option>
               </select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label for="cooldown-filter">cooldown</label>
               <select id="cooldown-filter" title="再処理の抑制期限（cooldown）が未来の未着手AWIだけ、またはそれ以外だけに限定する">
                 <option value="all">all</option>
@@ -126,7 +126,7 @@
                 <option value="no">no</option>
               </select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label for="when-idle-filter">後回し</label>
               <select id="when-idle-filter">
                 <option value="all">すべて</option>
@@ -134,43 +134,43 @@
                 <option value="no">通常のみ</option>
               </select>
             </div>
-            <div class="filter-field">
+            <div class="filter-field ui-field">
               <label id="target-branch-filter-label" for="target-branch-filter" hidden>target_branch</label>
               <select id="target-branch-filter" hidden><option value="">all</option></select>
             </div>
           </div>
         </div>
-        <button id="clear-filters-button" class="button-text" type="button" hidden>条件をクリア</button>
+        <button id="clear-filters-button" class="button-text wi-clear-filters" type="button" hidden>条件をクリア</button>
       </div>
     </aside>
-    <section class="entry-pane card">
+    <!-- 外枠は改行を保持する表示（pre-wrap）のため、タグの間へ空白を入れると余分な行になる。 -->
+    <div id="list-warning-box" class="list-warning ui-notice" data-tone="warning" role="alert" hidden><details id="list-warning-details"><summary id="list-warning-summary"></summary><div id="list-warning" hidden></div></details></div>
+    <section class="entry-pane ui-panel ui-table" data-flush data-stack-narrow>
       <div id="result-status" class="visually-hidden" role="status"></div>
-      <!-- 外枠は改行を保持する表示（pre-wrap）のため、タグの間へ空白を入れると余分な行になる。 -->
-      <div id="list-warning-box" class="list-warning notice notice-warning" role="alert" hidden><details id="list-warning-details"><summary id="list-warning-summary"></summary><div id="list-warning" hidden></div></details></div>
-      <div class="entry-columns">
-        <div class="list-context">
+      <div class="entry-columns ui-table-bar">
+        <div class="list-context ui-cluster">
           <div>
             <div id="wi-effective-conditions" class="secondary-text" role="status" hidden></div>
-            <div id="wi-state-counts" class="secondary-text" hidden></div>
+            <div id="wi-state-counts" class="secondary-text wi-state-counts" hidden></div>
           </div>
-          <span id="loading-indicator" class="inline-loading" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
+          <span id="loading-indicator" class="inline-loading loading-indicator" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
         </div>
       </div>
       <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
         <div class="wi-entry-table" role="table" aria-label="ワークアイテム一覧">
-          <div class="wi-entry-head" role="row">
+          <div class="wi-entry-head ui-table-head" role="row">
             <span role="columnheader">filename</span><span role="columnheader">labels</span><span role="columnheader">type</span>
             <span role="columnheader">target_repo</span><span role="columnheader">title</span><span class="visually-hidden" role="columnheader">操作</span>
           </div>
-          <ul id="entry-list" class="entry-list" role="rowgroup"></ul>
+          <ul id="entry-list" class="entry-list ui-list" role="rowgroup"></ul>
         </div>
       </div>
-      <nav id="pagination" class="pagination" aria-label="一覧ページ">
+      <nav id="pagination" class="pagination ui-actions ui-inset" data-align="center" aria-label="一覧ページ">
         <button id="previous-page-button" class="button-secondary" type="button" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
         <span id="pagination-status" class="pagination-status" role="status">1 / 1ページ</span>
         <button id="next-page-button" class="button-secondary" type="button" disabled><span>次のページ</span><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
       </nav>
-      <div id="empty-state" class="empty-state" hidden>
+      <div id="empty-state" class="empty-state wi-empty-state" hidden>
         <p id="empty-state-message"></p>
         <button id="empty-clear-button" class="button-secondary" type="button" hidden>条件をクリア</button>
         <button id="empty-all-states-button" class="button-secondary" type="button" hidden>すべての状態を表示</button>
@@ -182,64 +182,64 @@
   </main>
 
   <!-- ダイアログ内は確定操作と［×］だけを置く。変更した一時入力は閉じる前に破棄を確認する。 -->
-  <dialog id="detail-dialog" class="dialog-shell detail-dialog" aria-labelledby="detail-heading">
-    <article id="detail-shell" class="dialog-frame">
-      <header class="dialog-header">
+  <dialog id="detail-dialog" class="ui-dialog detail-dialog" data-size="reading" aria-labelledby="detail-heading">
+    <article id="detail-shell" class="dialog-frame wi-dialog-frame">
+      <header class="dialog-header ui-dialog-header">
         <h2 id="detail-heading" class="page-heading"><span id="detail-filename" class="detail-filename"></span> <span id="detail-state" class="status-chip state-badge"></span></h2>
         <div id="detail-scroll-actions" class="ui-actions" data-align="end"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button></div>
-        <button id="detail-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        <button id="detail-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
-      <div id="detail-dialog-body" class="dialog-body" tabindex="0">
+      <div id="detail-dialog-body" class="dialog-body ui-dialog-body" tabindex="0">
         <div id="detail-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
         <div id="detail-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <template id="detail-view-template">
-          <section id="detail-view" hidden>
-            <dl id="detail-metadata" class="metadata detail-metadata"></dl>
+          <section id="detail-view" class="ui-stack" hidden>
+            <dl id="detail-metadata" class="metadata detail-metadata ui-meta ui-box" data-layout="items"></dl>
             <div class="detail-body">
               <div id="detail-content" class="entry-content markdown-body"></div>
             </div>
           </section>
         </template>
-        <section id="edit-panel" class="edit-panel" hidden>
+        <section id="edit-panel" class="edit-panel ui-stack ui-divided" data-density="compact" hidden>
           <h3>ファイル全体を編集</h3>
           <label for="edit-content">ファイル全体（メタデータを含む）</label>
-          <textarea id="edit-content" aria-describedby="edit-content-error" required></textarea>
+          <textarea id="edit-content" class="edit-content" aria-describedby="edit-content-error" required></textarea>
           <p id="edit-content-error" class="inline-error" hidden></p>
-          <button id="reload-edit-button" class="button-secondary" type="button" hidden>最新の内容を読み込む</button>
-          <div id="edit-attachments" class="attachment-field">
-            <ul id="edit-attachment-list" class="attachment-list" aria-label="添付" hidden></ul>
+          <button id="reload-edit-button" class="button-secondary reload-edit" type="button" hidden>最新の内容を読み込む</button>
+          <div id="edit-attachments" class="attachment-field ui-stack" data-density="compact">
+            <ul id="edit-attachment-list" class="attachment-list ui-list ui-stack" data-density="compact" aria-label="添付" hidden></ul>
             <input id="edit-attachment-input" type="file" multiple hidden>
             <button id="edit-attachment-button" class="button-secondary" type="button">ファイルを選ぶ</button>
           </div>
           <p id="edit-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
         </section>
-        <section id="user-comment-panel" class="user-comment-panel" hidden>
+        <section id="user-comment-panel" class="user-comment-panel ui-stack ui-divided" data-density="compact" hidden>
           <label for="user-comment-input">ユーザーコメント</label>
           <p id="user-comment-input-hint" class="field-hint">空にして保存すると、ユーザーコメント節を削除する。</p>
           <textarea id="user-comment-input" aria-describedby="user-comment-input-hint user-comment-input-error"></textarea>
           <p id="user-comment-input-error" class="inline-error" hidden></p>
-          <div class="user-comment-actions">
+          <div class="user-comment-actions ui-actions" data-align="end">
             <button id="cancel-detail-comment-button" class="button-secondary" type="button">キャンセル</button>
             <button id="save-user-comment-button" class="button-primary" type="button" hidden>コメントを保存</button>
           </div>
         </section>
-        <section id="decision-panel" class="decision-panel" hidden>
+        <section id="decision-panel" class="decision-panel ui-stack ui-divided" data-density="compact" hidden>
           <h3 id="decision-heading">採用</h3>
           <label for="decision-note">メモ（任意）</label>
           <textarea id="decision-note"></textarea>
         </section>
       </div>
-      <footer id="detail-footer" class="dialog-footer detail-footer form-actions">
-        <section id="answer-panel" class="answer-panel detail-footer-answer" aria-label="質問への回答" hidden>
+      <footer id="detail-footer" class="dialog-footer ui-dialog-footer detail-footer">
+        <section id="answer-panel" class="answer-panel detail-footer-answer ui-stack" data-density="compact" aria-label="質問への回答" hidden>
           <p id="waiting-progress" class="secondary-text" role="status" hidden></p>
-          <div id="answer-choices" class="answer-choices" role="group" aria-label="回答候補" hidden></div>
+          <div id="answer-choices" class="answer-choices ui-actions" role="group" aria-label="回答候補" hidden></div>
           <p id="confirm-report-hint" class="field-hint" hidden>返信への返事を待っているため確認できません。</p>
-          <div id="answer-row" class="answer-row">
-            <label id="answer-input-label" for="answer-input" class="visually-hidden">質問への回答</label>
+          <label id="answer-input-label" for="answer-input" class="visually-hidden">質問への回答</label>
+          <div id="answer-row" class="answer-row ui-split">
             <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-clear-hint answer-input-error" required></textarea>
             <button id="save-answer-button" class="button-primary" type="button">回答を保存</button>
           </div>
-          <div class="answer-choices">
+          <div class="answer-choices ui-actions">
             <button id="save-next-answer-button" class="button-primary" type="button" hidden>保存して次へ</button>
             <button id="confirm-report-button" class="button-primary" type="button" aria-describedby="confirm-report-hint" hidden>確認した</button>
             <button id="confirm-report-next-button" class="button-primary" type="button" aria-describedby="confirm-report-hint" hidden>確認して次へ</button>
@@ -248,9 +248,9 @@
           <p id="answer-clear-hint" class="field-hint" hidden>空にして保存すると未回答に戻ります。</p>
           <p id="answer-input-error" class="inline-error" hidden></p>
         </section>
-        <details id="detail-more" class="detail-more">
-          <summary>その他の操作</summary>
-          <div class="detail-more-actions">
+        <details id="detail-more" class="detail-more" data-start>
+          <summary class="ui-summary">その他の操作</summary>
+          <div class="detail-more-actions ui-actions">
             <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
             <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
             <button id="when-idle-button" class="button-secondary" type="button" hidden>後回しにする</button>
@@ -260,7 +260,8 @@
             <button id="delete-button" class="button-danger" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-trash"></use></svg>削除</button>
           </div>
         </details>
-        <div class="detail-footer-right">
+        <div class="detail-footer-end ui-actions" data-end>
+        <div class="detail-footer-right ui-actions">
           <button id="cancel-detail-edit-button" class="button-secondary" type="button" hidden>キャンセル</button>
           <button id="edit-button" class="button-secondary" type="button">編集</button>
           <button id="save-entry-button" class="button-primary" type="button" hidden>保存</button>
@@ -268,109 +269,109 @@
           <button id="confirm-adopt-button" class="button-primary" type="button" hidden>採用を確定</button>
           <button id="confirm-reject-button" class="button-danger" type="button" hidden>却下を確定</button>
         </div>
-        <div class="detail-footer-left">
+        <div class="detail-footer-left ui-actions">
           <button id="adopt-button" class="button-secondary" type="button" hidden>採用</button>
+        </div>
         </div>
       </footer>
     </article>
   </dialog>
 
-  <dialog id="create-dialog" class="dialog-shell create-dialog" aria-labelledby="create-dialog-heading">
-    <form id="create-form" class="dialog-frame" novalidate>
-      <header class="dialog-header">
+  <dialog id="create-dialog" class="ui-dialog create-dialog" data-size="wide" aria-labelledby="create-dialog-heading">
+    <form id="create-form" class="dialog-frame wi-dialog-frame" novalidate>
+      <header class="dialog-header ui-dialog-header">
         <h2 id="create-dialog-heading" class="page-heading">新規追加</h2>
-        <button id="create-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        <button id="create-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
-      <div class="dialog-body" tabindex="0">
+      <div class="dialog-body ui-dialog-body" tabindex="0">
         <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
         <div id="create-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
-        <div class="dialog-form-fields">
-          <div class="dialog-field"><label for="create-kind">種別</label>
+        <div class="dialog-form-fields ui-stack">
+          <div class="dialog-field ui-field"><label for="create-kind">種別</label>
           <select id="create-kind" name="type">
             <option value="awi">AWI</option>
             <option value="uwi">UWI</option>
             <option value="batch">一括登録（show形式）</option>
           </select></div>
-          <div class="dialog-field"><label id="create-content-label" for="create-content">本文</label>
-          <textarea id="create-content" name="message" aria-describedby="create-content-error" required></textarea>
+          <div class="dialog-field ui-field"><label id="create-content-label" for="create-content">本文</label>
+          <textarea id="create-content" class="create-content" name="message" aria-describedby="create-content-error" required></textarea>
           <p id="create-content-error" class="inline-error" hidden></p>
-          <div id="create-attachments" class="attachment-field">
-            <ul id="create-attachment-list" class="attachment-list" aria-label="添付" hidden></ul>
+          <div id="create-attachments" class="attachment-field ui-stack" data-density="compact">
+            <ul id="create-attachment-list" class="attachment-list ui-list ui-stack" data-density="compact" aria-label="添付" hidden></ul>
             <input id="create-attachment-input" type="file" multiple hidden>
             <button id="create-attachment-button" class="button-secondary" type="button">ファイルを選ぶ</button>
           </div>
           <p id="create-attachment-error" class="inline-error attachment-error" role="alert" hidden></p>
           </div>
-          <div id="create-repo-fields" class="dialog-field">
+          <div id="create-repo-fields" class="dialog-field ui-field">
             <label for="create-target">対象リポジトリ</label>
             <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">選択してください</option></select>
             <p id="create-target-error" class="inline-error" hidden></p>
           </div>
-          <div id="create-branch-fields" class="dialog-field" hidden>
+          <div id="create-branch-fields" class="dialog-field ui-field" hidden>
             <label for="create-branch">系統</label>
             <select id="create-branch" name="target_branch"></select>
           </div>
-          <div id="awi-fields" class="dialog-field">
+          <div id="awi-fields" class="dialog-field ui-field">
             <label class="display-option" for="create-confirm-plan">
               <input id="create-confirm-plan" name="confirm_plan" type="checkbox">
               方針を確認してから進める
             </label>
           </div>
-          <div id="uwi-fields" class="dialog-form-fields" hidden>
-            <div class="dialog-field"><label for="create-scope">確認範囲（任意）</label>
+          <div id="uwi-fields" class="dialog-form-fields ui-stack" hidden>
+            <div class="dialog-field ui-field"><label for="create-scope">確認範囲（任意）</label>
             <input id="create-scope" name="scope"></div>
-            <div class="dialog-field"><label for="create-question-type">回答形式</label>
+            <div class="dialog-field ui-field"><label for="create-question-type">回答形式</label>
             <select id="create-question-type" name="question_type">
               <option value="yes-no">はい／いいえ</option>
               <option value="post-approval">事後承認</option>
               <option value="choice">選択式</option>
             </select></div>
-            <div id="choice-fields" class="dialog-field" hidden>
+            <div id="choice-fields" class="dialog-field ui-field" hidden>
               <label for="create-choices">選択肢（1行1件）</label>
-              <textarea id="create-choices" name="choices" aria-describedby="create-choices-error"></textarea>
+              <textarea id="create-choices" class="create-choices" name="choices" aria-describedby="create-choices-error"></textarea>
               <p id="create-choices-error" class="inline-error" hidden></p>
             </div>
           </div>
         </div>
       </div>
-      <footer class="dialog-footer form-actions">
+      <footer class="dialog-footer ui-dialog-footer">
         <button id="create-cancel-button" class="button-secondary" type="button">キャンセル</button>
         <button id="create-submit-button" class="button-primary" type="submit">追加</button>
       </footer>
     </form>
   </dialog>
 
-  <dialog id="delete-dialog" class="dialog-shell" aria-labelledby="delete-dialog-heading">
-    <form id="delete-form" class="dialog-frame">
-      <header class="dialog-header">
+  <dialog id="delete-dialog" class="ui-dialog" aria-labelledby="delete-dialog-heading">
+    <form id="delete-form" class="dialog-frame wi-dialog-frame">
+      <header class="dialog-header ui-dialog-header">
         <h2 id="delete-dialog-heading" class="page-heading">削除の確認</h2>
-        <button id="delete-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        <button id="delete-close-button" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
-      <div class="dialog-body" tabindex="0">
+      <div class="dialog-body ui-dialog-body" tabindex="0">
         <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
         <div id="delete-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
-        <dl class="metadata">
+        <dl class="metadata ui-meta">
           <dt>filename</dt><dd id="delete-target"></dd>
           <dt>state</dt><dd><span id="delete-state" class="state-badge"></span></dd>
           <dt>target_repo</dt><dd id="delete-target-repo"></dd>
           <dt>title</dt><dd id="delete-summary"></dd>
         </dl>
-        <label id="force-delete-row" class="force-confirmation" hidden>
-          <input id="force-delete-confirmation" type="checkbox" aria-describedby="delete-error">
-          処理中の項目を強制的に削除する
+        <label id="force-delete-row" class="force-confirmation ui-notice" data-tone="warning" hidden>
+          <span class="ui-cluster"><input id="force-delete-confirmation" type="checkbox" aria-describedby="delete-error">処理中の項目を強制的に削除する</span>
         </label>
         <p id="delete-error" class="inline-error" hidden></p>
       </div>
-      <footer class="dialog-footer form-actions">
+      <footer class="dialog-footer ui-dialog-footer">
         <button id="delete-cancel-button" class="button-secondary" type="button">キャンセル</button>
         <button id="delete-submit-button" class="button-danger-confirm" type="submit">削除する</button>
       </footer>
     </form>
   </dialog>
 
-  <div id="operation-notice" class="operation-notice" role="status" tabindex="-1" hidden>
-    <span id="operation-notice-message" class="operation-notice-message"></span>
-    <button id="operation-notice-close-button" class="operation-notice-close" type="button" aria-label="操作通知を閉じる"></button>
+  <div id="operation-notice" class="operation-notice ui-toast" role="status" tabindex="-1" hidden>
+    <span id="operation-notice-message" class="operation-notice-message ui-toast-message"></span>
+    <button id="operation-notice-close-button" class="operation-notice-close ui-toast-close" type="button" aria-label="操作通知を閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
   </div>
   </div>
   </section>
@@ -401,8 +402,8 @@
           <span id="search-status" class="secondary-text" role="status"></span>
         </div>
         <div id="plans-selection-status" role="status" hidden></div>
-        <div id="root-warnings" class="notice notice-error" role="alert" hidden></div>
-        <div id="plans-list-error" class="notice notice-error" role="alert" hidden></div>
+        <div id="root-warnings" class="ui-notice" data-tone="error" role="alert" hidden></div>
+        <div id="plans-list-error" class="ui-notice" data-tone="error" role="alert" hidden></div>
         <div id="plans-list-loading" class="loading-state" role="progressbar" aria-label="処理対象WI一覧を読み込み中"></div>
         <div id="plans-empty" class="empty-state" hidden><p>処理対象WI一覧がありません。</p><button id="plans-clear-filter" class="button-secondary" type="button">検索をクリア</button></div>
         <div id="files"></div>
@@ -454,7 +455,7 @@
       <details id="process-loop-intervene">
         <summary>介入</summary>
         <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
-          <p id="process-loop-intervene-reason" class="notice notice-warning" role="status" hidden></p>
+          <p id="process-loop-intervene-reason" class="ui-notice" data-tone="warning" role="status" hidden></p>
           <div id="process-loop-intervene-fields">
             <label id="process-loop-intervene-repo-label" for="process-loop-intervene-repo" hidden>対象リポジトリ（「起動」だけで使う）</label>
             <select id="process-loop-intervene-repo" name="path" hidden></select>
@@ -463,7 +464,7 @@
             <div class="process-loop-intervene-option"><input id="process-loop-tell-keep" name="keep" type="checkbox"><label for="process-loop-tell-keep">解除まで続けて守る指示にする（伝言だけ）</label></div>
             <p id="process-loop-tell-destination" class="secondary-text" hidden></p>
             <p id="process-loop-intervene-modes" class="secondary-text" hidden>「起動」は介入の会話が記録を調べてから伝えます。「伝言を送る」は会話を起動せず、依頼文をそのまま届けます。</p>
-            <p id="process-loop-intervene-result" class="notice" role="status" hidden></p>
+            <p id="process-loop-intervene-result" class="ui-notice" role="status" hidden></p>
             <div class="form-actions"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>
           </div>
         </form>
@@ -487,7 +488,7 @@
       </section>
       <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column">
         <p id="process-loop-directives-state" role="status">取得中…</p>
-        <p id="process-loop-directives-result" class="notice" role="status" tabindex="-1" hidden></p>
+        <p id="process-loop-directives-result" class="ui-notice" role="status" tabindex="-1" hidden></p>
         <div id="process-loop-directives-body" hidden>
           <section class="process-loop-directive-group" aria-labelledby="process-loop-kept-heading">
             <h3 id="process-loop-kept-heading">解除まで続けて守る指示</h3>
@@ -552,8 +553,8 @@
           </div>
         </div>
         <p id="sessions-selection-status" class="secondary-text" role="status" tabindex="-1"></p>
-        <div id="warnings" class="notice notice-warning" role="alert" hidden></div>
-        <div id="sessions-list-error" class="notice notice-error" role="alert" hidden></div>
+        <div id="warnings" class="ui-notice" data-tone="warning" role="alert" hidden></div>
+        <div id="sessions-list-error" class="ui-notice" data-tone="error" role="alert" hidden></div>
         <div id="sessions-list-loading" class="loading-state" role="progressbar" aria-label="セッション一覧を読み込み中"></div>
         <p id="sessions-search-status" role="status" hidden></p>
         <button id="sessions-restart-search" class="button-secondary" type="button" hidden>検索を再開</button>
@@ -612,7 +613,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <p id="settings-status" class="notice" role="status"></p>
+    <p id="settings-status" class="ui-notice" role="status"></p>
     <main id="settings-app" tabindex="-1" aria-labelledby="settings-heading">
       <div class="workspace">
         <h2 id="settings-heading" class="visually-hidden">設定</h2>

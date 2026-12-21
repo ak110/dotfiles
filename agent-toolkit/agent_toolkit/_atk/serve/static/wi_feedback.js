@@ -80,9 +80,20 @@ export function setTextMessage(id, message, {inputMode = '', filenames = []} = {
   close.className = 'ui-notice-dismiss';
   close.setAttribute('aria-label', '操作通知を閉じる');
   close.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg>';
+  // 閉じた後は、閉じる操作へ移る前に操作していた要素（入力欄や保存ボタン）へ戻す。 pyfltr: allow-comment
+  // 戻せない時は通知を出した時点の操作へ、それも無い時だけ本文の領域へ置く。 pyfltr: allow-comment
+  const dialog = element.closest?.('dialog');
+  const inside = node => Boolean(node && node !== document.body && typeof node.focus === 'function' &&
+    dialog?.contains?.(node) && !element.contains?.(node));
+  const origin = inside(document.activeElement) ? document.activeElement : null;
+  let previous = null;
+  close.addEventListener('focus', event => { previous = inside(event.relatedTarget) ? event.relatedTarget : null; });
   close.addEventListener('click', () => {
     element.hidden = true;
-    element.closest('.dialog-body').focus({preventScroll: true});
+    const usable = node => node?.isConnected && !node.closest?.('[hidden]') && !node.disabled && node.getClientRects?.().length;
+    const target = [previous, origin].find(usable);
+    if (target) target.focus({preventScroll: true});
+    else element.closest('.dialog-body').focus({preventScroll: true});
   });
   // 閉じる操作を先に置き、通知の右上へ回り込ませる。文は閉じる操作の下で枠の幅いっぱいに折り返す。 pyfltr: allow-comment
   element.replaceChildren(close, output);
@@ -142,7 +153,12 @@ export function showToast(message, isError = false, filenames = []) {
   const output = byId('operation-notice-message');
   setOperationReferenceText(output, message, filenames);
   notice.dataset.error = String(isError);
+  if (isError) notice.dataset.tone = 'error';
+  else delete notice.dataset.tone;
   notice.setAttribute('role', isError ? 'alert' : 'status');
+  delete notice.dataset.vacated;
+  notice.inert = false;
+  notice.removeAttribute('aria-hidden');
   notice.hidden = false;
   output.scrollTop = 0;
   if (!isError && !output.querySelector('a')) wiState.noticeTimer = setTimeout(() => { notice.hidden = true; }, 6000);
@@ -157,29 +173,38 @@ export function closeOperationNotice() {
   wiState.noticeOrigin = null;
 }
 
-// 狭い幅で右下の通知が覆う操作を通知の上へスクロールできるよう、表示中は末尾へ通知の高さ分の余白を足す。 pyfltr: allow-comment
-// 消えた時は、外すとスクロール位置が戻される分だけ残し、上へスクロールした分を詰める。 pyfltr: allow-comment
-export function observeOperationNoticeClearance() {
+// 操作通知（ui-toast）はスクロール領域の末尾に場所を取る。末尾までスクロールした状態で消すと場所がなくなり、 pyfltr: allow-comment
+// スクロール位置が戻される。戻される間は表示を隠して場所だけを残し（data-vacated）、上へスクロールした時に外す。 pyfltr: allow-comment
+export function keepOperationNoticeSpace() {
   const notice = byId('operation-notice');
   const scrollArea = notice.closest('.wi-screen-scroll');
-  if (!scrollArea) return;
-  let clearance = 0;
-  const update = () => {
-    const visible = notice.hidden ? 0 :
-      Math.max(0, Math.ceil(scrollArea.getBoundingClientRect().bottom - notice.getBoundingClientRect().top));
-    const kept = scrollArea.scrollTop > 0 ?
-      Math.max(0, Math.ceil(scrollArea.scrollTop + scrollArea.clientHeight - (scrollArea.scrollHeight - clearance))) : 0;
-    const next = Math.max(visible, kept);
-    if (next !== clearance) {
-      clearance = next;
-      scrollArea.style.setProperty('--operation-notice-clearance', `${clearance}px`);
-    }
-    scrollArea.style.setProperty('--operation-notice-scroll-padding', `${visible}px`);
+  const main = scrollArea?.querySelector(':scope > main');
+  if (!main) return;
+  // 消す瞬間に測るとレイアウトが確定してスクロール位置が戻されるため、表示中の状態で先に測っておく。 pyfltr: allow-comment
+  let overlapsEnd = false;
+  const measure = () => {
+    overlapsEnd = !notice.hidden && scrollArea.scrollTop + scrollArea.clientHeight >
+      main.getBoundingClientRect().bottom - scrollArea.getBoundingClientRect().top + scrollArea.scrollTop + 1;
   };
-  new ResizeObserver(update).observe(notice);
-  // pyfltr: allow-comment 下余白を変えても一覧の外寸は変わらない。内容の高さを監視すると通知中に同じ一覧の寸法が再び変わる。
-  new ResizeObserver(update).observe(scrollArea, {box: 'border-box'});
-  scrollArea.addEventListener('scroll', () => { if (clearance > 0 && notice.hidden) update(); }, {passive: true});
+  const release = () => {
+    delete notice.dataset.vacated;
+    notice.inert = false;
+    notice.removeAttribute('aria-hidden');
+  };
+  new MutationObserver(() => {
+    if (!notice.hidden) return measure();
+    if ('vacated' in notice.dataset || !overlapsEnd) return release();
+    notice.dataset.vacated = '';
+    notice.inert = true;
+    notice.setAttribute('aria-hidden', 'true');
+    notice.hidden = false;
+  }).observe(notice, {attributes: true, attributeFilter: ['hidden']});
+  new ResizeObserver(measure).observe(scrollArea);
+  new ResizeObserver(measure).observe(main);
+  scrollArea.addEventListener('scroll', () => {
+    measure();
+    if ('vacated' in notice.dataset && !overlapsEnd) notice.hidden = true;
+  }, {passive: true});
 }
 
 function topmostDialog() {

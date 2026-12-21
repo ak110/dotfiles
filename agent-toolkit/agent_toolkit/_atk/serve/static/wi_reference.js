@@ -131,7 +131,8 @@ async function openReferencedWi(filename, origin) {
   const parent = origin.closest('dialog');
   const parentFilename = parent?.querySelector('.detail-filename')?.textContent;
   const dialog = document.createElement('dialog');
-  dialog.className = 'dialog-shell detail-dialog wi-reference-dialog';
+  dialog.className = 'ui-dialog detail-dialog wi-reference-dialog';
+  dialog.dataset.size = 'reading';
   const title = document.createElement('h2');
   title.id = `wi-reference-title-${childDialogs.length + 1}`;
   const titleFilename = document.createElement('span');
@@ -143,17 +144,23 @@ async function openReferencedWi(filename, origin) {
   title.className = "page-heading";
   dialog.setAttribute('aria-labelledby', title.id);
   const header = document.createElement('header');
-  header.className = 'dialog-header';
+  header.className = 'dialog-header ui-dialog-header';
   const close = document.createElement('button');
   close.type = 'button';
-  close.className = 'dialog-close';
+  close.className = 'dialog-close ui-dialog-close';
   close.autofocus = true;
   close.setAttribute('aria-label', '閉じる');
-  close.textContent = '×';
+  const closeIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const closeShape = document.createElementNS(closeIcon.namespaceURI, 'use');
+  closeIcon.classList.add('app-icon');
+  closeIcon.setAttribute('aria-hidden', 'true');
+  closeShape.setAttribute('href', '#icon-x');
+  closeIcon.append(closeShape);
+  close.append(closeIcon);
   close.addEventListener('click', closeReferencedWi);
   header.append(title, close);
   const body = document.createElement('div');
-  body.className = 'dialog-body';
+  body.className = 'dialog-body ui-dialog-body';
   body.tabIndex = 0;
   const loading = document.createElement('span');
   loading.className = 'inline-loading';
@@ -170,10 +177,10 @@ async function openReferencedWi(filename, origin) {
   // pyfltr: allow-comment 読み込みを終えるまで押せなくし、場所だけを残して読み込みの前後で本文の高さを変えない。
   open.inert = true;
   const footer = document.createElement('footer');
-  footer.className = 'dialog-footer form-actions';
+  footer.className = 'dialog-footer ui-dialog-footer';
   footer.append(open);
   const frame = document.createElement('article');
-  frame.className = 'dialog-frame';
+  frame.className = 'dialog-frame wi-dialog-frame';
   frame.append(header, body, footer);
   dialog.append(frame);
   const screen = document.body.dataset.screen;
@@ -203,14 +210,8 @@ async function openReferencedWi(filename, origin) {
     }
     layer.append(dialog);
   }
-  const bounds = parent?.getBoundingClientRect();
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const narrow = window.matchMedia('(width <= 48rem)').matches;
-  const shift = bounds && !narrow && bounds.width - rem >= 32 * rem && bounds.height - rem >= 20 * rem ? rem : 0;
-  if (bounds) Object.assign(dialog.style, {
-    left: `${bounds.left + shift}px`, top: `${bounds.top + shift}px`,
-    width: `${bounds.width - shift}px`, height: `${bounds.height - shift}px`,
-  });
+  // 重ねて開いた参照は、CSSが深さで親の枠（アンカー）を選び、同じ範囲から少しずらして置く。 pyfltr: allow-comment
+  if (parent) dialog.dataset.depth = String(Math.min(6, Number(parent.dataset.depth ?? 0) + 1));
   childDialogs.push(dialog);
   dialog.showModal();
   async function read() {
@@ -225,6 +226,8 @@ async function openReferencedWi(filename, origin) {
         parts.set(part.id, part);
         part.removeAttribute('id');
       }
+      // pyfltr: allow-comment 参照の枠は狭いため、メタデータは見出しと値を1行に並べて詰める。
+      parts.get('detail-metadata').dataset.layout = 'inline-items';
       parts.set('detail-filename', titleFilename);
       parts.set('detail-state', titleState);
       renderDetailView(entry, id => parts.get(id));

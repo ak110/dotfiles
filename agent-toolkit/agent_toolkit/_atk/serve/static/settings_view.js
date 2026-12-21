@@ -82,7 +82,8 @@ export function createSettingsView({content, navigation, actions}) {
   function setGlatasksMessage(text, kind) {
     if (!glatasksCard) return;
     glatasksCard.message.hidden = !text;
-    glatasksCard.message.className = kind ? `notice notice-${kind}` : "notice";
+    if (kind) glatasksCard.message.dataset.tone = kind;
+    else delete glatasksCard.message.dataset.tone;
     glatasksCard.message.setAttribute("role", kind === "error" ? "alert" : "status");
     glatasksCard.message.textContent = text;
   }
@@ -109,7 +110,7 @@ export function createSettingsView({content, navigation, actions}) {
     const body = element("div", "", "settings-row-body");
     const statusText = element("p", "連携状態を確認中…", "secondary-text");
     statusText.id = "settings-glatasks-status";
-    const message = element("p", "", "notice");
+    const message = element("p", "", "ui-notice");
     message.id = "settings-glatasks-message";
     message.setAttribute("role", "status");
     message.hidden = true;
@@ -696,7 +697,8 @@ export function createSettingsView({content, navigation, actions}) {
     const heading = group.querySelector(".settings-section-heading");
     for (const host of [...state.names].reverse()) {
       for (const warning of data(host)?.provider_warnings ?? []) {
-        const line = element("p", `${hostLabel(host)}: ${warning.message}`, "notice notice-warning");
+        const line = element("p", `${hostLabel(host)}: ${warning.message}`, "ui-notice");
+        line.dataset.tone = "warning";
         line.dataset.providerWarning = host;
         heading.after(line);
       }

@@ -14,7 +14,7 @@ import sys
 
 STATIC = pathlib.Path(__file__).parents[1] / "_atk" / "serve" / "static"
 ALLOWLIST = pathlib.Path(__file__).parents[1] / "_atk" / "serve" / "assets_layout_guard_allowlist.txt"
-SPACING_LAYERS = frozenset({"reset", "tokens", "primitives", "components"})
+SPACING_LAYERS = frozenset({"reset", "tokens", "base", "primitives", "components"})
 _COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _SPACING = re.compile(r"(?:margin|padding|gap|row-gap|column-gap)(?:-[a-z-]+)?")
 _PLACEMENT = re.compile(

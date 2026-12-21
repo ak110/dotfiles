@@ -81,7 +81,8 @@ function showResult(message, level, action = null) {
   resultText.replaceChildren(...textWithIdentifiers(message));
   const kept = action !== null && action.parentNode === result && resultText.parentNode === result;
   if (!kept) result.replaceChildren(resultText, ...(action ? [" ", action] : []));
-  for (const name of ["success", "warning", "error"]) result.classList.toggle(`notice-${name}`, level === name);
+  if (["success", "warning", "error"].includes(level)) result.dataset.tone = level;
+  else delete result.dataset.tone;
   result.hidden = false;
 }
 

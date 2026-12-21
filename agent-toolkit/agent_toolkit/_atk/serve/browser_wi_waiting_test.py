@@ -114,7 +114,8 @@ async def test_dismiss_answer_notice_keeps_next_input(browser_harness: _BrowserH
         else:
             await close.press("Enter")
         await expect(notice).to_be_hidden()
-        await expect(detail.locator("#detail-dialog-body")).to_be_focused()
+        # pyfltr: allow-comment 閉じた後は、閉じる操作へ移る前に書いていた回答欄へ戻る。
+        await expect(field).to_be_focused()
         await expect(detail.locator("#detail-filename")).to_have_text(questions[index].name)
         await expect(field).to_have_value(draft)
         assert saved.read_text(encoding="utf-8").endswith(f"{answers[index - 1]}\n")

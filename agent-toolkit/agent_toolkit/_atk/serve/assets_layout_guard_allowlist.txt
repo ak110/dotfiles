@@ -1,7 +1,6 @@
 # 部品へ移していない画面の、間隔・配置・styleの直接操作の一覧。項目はタブで区切る。
 # css: ファイル・層・場所（条件と選択子）・種類と属性。style: ファイル・該当するJSの行、またはstyle属性を持つHTMLの行。
 # 画面を部品へ移したら該当の行を消す。新しい行を足して検査を通すことはしない。
-css	app.css	legacy	#screen-agents > .update-status:not([hidden])	id-placement:align-self,id-placement:inline-size,id-placement:margin-block-start,spacing:margin-block-start
 css	app.css	legacy	.app-header	spacing:gap,spacing:padding
 css	app.css	legacy	.app-nav	spacing:gap
 css	app.css	legacy	.app-nav a	spacing:gap,spacing:padding
@@ -25,7 +24,6 @@ css	app.css	legacy	.metric-row > .metric-details	spacing:gap
 css	app.css	legacy	.metric-row h4, .metric-row p	spacing:margin-block
 css	app.css	legacy	.metric-section	spacing:padding
 css	app.css	legacy	.metric-track	spacing:margin-block
-css	app.css	legacy	.notice	spacing:padding
 css	app.css	legacy	.page-heading, .section-heading	spacing:margin
 css	app.css	legacy	.page-identity	spacing:gap,spacing:margin-inline-end
 css	app.css	legacy	.page-toolbar	spacing:gap,spacing:margin-block-end
@@ -37,13 +35,9 @@ css	app.css	legacy	.scroll-edges	spacing:gap
 css	app.css	legacy	.settings-work > .section-heading	spacing:margin-block-end
 css	app.css	legacy	.skip-content	spacing:padding
 css	app.css	legacy	.status-chip	spacing:padding-inline
-css	app.css	legacy	.update-status button	spacing:margin-inline-start
-css	app.css	legacy	.update-status:not([hidden])	spacing:gap,spacing:margin
 css	app.css	legacy	.workspace	spacing:margin-inline,spacing:padding
 css	app.css	legacy	:is(#agents-hosts, .metric-section) :is(.empty-state, .loading-state)	id-placement:padding,spacing:padding
 css	app.css	legacy	:is(.inline-loading, .loading-state, button.is-pending)::before	spacing:margin-inline-end
-css	app.css	legacy	:where(button:has(> .app-icon))	spacing:gap
-css	app.css	legacy	:where(input[type="checkbox"], input[type="radio"])	spacing:margin
 css	app.css	legacy	@media (hover: hover) :is(button, a)[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus-visible)::after	spacing:padding
 css	app.css	legacy	@media (hover: none) :is(button, a).browse-icon-action[data-tooltip]	spacing:gap,spacing:padding-inline
 css	app.css	legacy	@media (width < 40rem) .metric-section	spacing:padding-inline
@@ -51,8 +45,6 @@ css	app.css	legacy	@media (width <= 48rem) .app-nav	spacing:padding
 css	app.css	legacy	@media (width <= 48rem) .app-nav:has(.app-nav-picker)	spacing:padding
 css	app.css	legacy	@media (width <= 60rem) .app-header	spacing:gap,spacing:padding-block
 css	app.css	legacy	@media (width <= 60rem) .app-nav a	spacing:padding-inline
-css	app.css	legacy	body	spacing:margin
-css	app.css	legacy	button, :where(input:not([type="checkbox"], [type="radio"]), select, textarea)	spacing:padding
 css	app.css	legacy	button.is-pending:has(> .app-icon)::before	spacing:margin
 css	app.css	legacy	button.is-pending:not(:has(> .app-icon))::before	spacing:margin
 css	app_markdown.css	legacy	#screen-plans	id-placement:margin,id-placement:max-width,id-placement:padding,spacing:margin,spacing:padding
@@ -391,17 +383,6 @@ css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-r
 css	app_settings.css	legacy	@media (width > 48rem) #settings-content details[data-repository] > summary > .settings-current-values	id-placement:flex,id-placement:margin-inline-start,spacing:margin-inline-start
 css	app_settings.css	legacy	@media (width >= 62rem) #settings-app #settings-nav	id-placement:position
 css	app_settings.css	legacy	@media (width >= 62rem) #settings-app .settings-index	id-placement:align-self,id-placement:inset-block-start,id-placement:position
-css	app_wi_dialogs.css	legacy	#screen-wi #detail-close-button	id-placement:margin-inline-start,spacing:margin-inline-start
-css	app_wi_dialogs.css	legacy	#screen-wi #detail-dialog .dialog-header	id-placement:display,id-placement:grid-template-columns
-css	app_wi_dialogs.css	legacy	#screen-wi .attachment-field:not([hidden])	id-placement:display,id-placement:gap,id-placement:margin-block-start,spacing:gap,spacing:margin-block-start
-css	app_wi_dialogs.css	legacy	#screen-wi .attachment-label	id-placement:display,id-placement:flex,id-placement:min-inline-size
-css	app_wi_dialogs.css	legacy	#screen-wi .attachment-list:not([hidden])	id-placement:display,id-placement:gap,id-placement:margin,id-placement:padding,spacing:gap,spacing:margin,spacing:padding
-css	app_wi_dialogs.css	legacy	#screen-wi .attachment-preview	id-placement:block-size,id-placement:flex,id-placement:inline-size
-css	app_wi_dialogs.css	legacy	#screen-wi .attachment-row	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:padding,spacing:gap,spacing:padding
-css	app_wi_dialogs.css	legacy	#screen-wi .detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer	id-placement:display
-css	app_wi_dialogs.css	legacy	#screen-wi .detail-footer-right	id-placement:margin-inline-start,spacing:margin-inline-start
-css	app_wi_dialogs.css	legacy	#screen-wi .user-comment-actions	id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:justify-content,spacing:gap
-css	app_wi_dialogs.css	legacy	#screen-wi :is(.attachment-field > button, #reload-edit-button)	id-placement:justify-self
 css	app_wi_dialogs.css	legacy	.markdown-body :not(pre) > code	spacing:padding
 css	app_wi_dialogs.css	legacy	.markdown-body > :first-child	spacing:margin-top
 css	app_wi_dialogs.css	legacy	.markdown-body > :last-child	spacing:margin-bottom
@@ -415,135 +396,6 @@ css	app_wi_dialogs.css	legacy	.uwi-post-header	spacing:gap,spacing:margin
 css	app_wi_dialogs.css	legacy	.uwi-post-question-text	spacing:margin
 css	app_wi_dialogs.css	legacy	.uwi-post-reason, .uwi-post-verification > p:first-child	spacing:margin
 css	app_wi_dialogs.css	legacy	.uwi-thread	spacing:gap,spacing:margin,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) #answer-input	id-placement:flex,id-placement:max-height,id-placement:min-height,id-placement:min-width
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) #create-choices	id-placement:min-height
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) #create-content	id-placement:min-height
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) #edit-content	id-placement:min-height
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) #save-answer-button	id-placement:flex
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .answer-choices	id-placement:display,id-placement:flex-wrap,id-placement:gap,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .answer-row	id-placement:align-items,id-placement:display,id-placement:gap,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-body	id-placement:margin-top,spacing:margin-top
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-header h2	id-placement:min-width
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-footer	id-placement:gap,id-placement:justify-content,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-footer-answer	id-placement:flex,id-placement:margin-top,id-placement:padding-top,spacing:margin-top,spacing:padding-top
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-metadata	id-placement:gap,id-placement:grid-template-columns,id-placement:padding,spacing:gap,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-metadata .metadata-item	id-placement:display,id-placement:gap,id-placement:min-width,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-more	id-placement:margin-inline-end,id-placement:min-inline-size,spacing:margin-inline-end
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-more > summary	id-placement:display
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-more-actions	id-placement:display,id-placement:flex-wrap,id-placement:gap,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-more[data-answering="true"] > summary	id-placement:display
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .detail-title-row	id-placement:display,id-placement:flex-wrap,id-placement:gap,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .dialog-body	id-placement:min-height,id-placement:padding,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .dialog-close	id-placement:display,id-placement:flex,id-placement:height,id-placement:margin-inline-start,id-placement:padding,id-placement:place-items,id-placement:width,spacing:margin-inline-start,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .dialog-footer	id-placement:padding,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .dialog-frame	id-placement:display,id-placement:grid-template-rows,id-placement:margin,id-placement:max-height,spacing:margin
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .dialog-header	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:justify-content,id-placement:padding,spacing:gap,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .edit-panel, :is(#screen-wi, .wi-reference-layer) .answer-panel, :is(#screen-wi, .wi-reference-layer) .user-comment-panel, :is(#screen-wi, .wi-reference-layer) .decision-panel	id-placement:margin-top,id-placement:padding-top,spacing:margin-top,spacing:padding-top
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .entry-content	id-placement:max-inline-size
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .field-hint	id-placement:margin,spacing:margin
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .force-confirmation	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:margin-top,id-placement:padding,spacing:gap,spacing:margin-top,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .force-confirmation input	id-placement:width
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .inline-error	id-placement:margin,spacing:margin
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .metadata	id-placement:display,id-placement:gap,id-placement:grid-template-columns,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .metadata dd	id-placement:margin,spacing:margin
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .operation-notice	id-placement:align-items,id-placement:bottom,id-placement:display,id-placement:gap,id-placement:max-width,id-placement:padding,id-placement:position,id-placement:right,spacing:gap,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .operation-notice-close	id-placement:display,id-placement:flex,id-placement:height,id-placement:margin,id-placement:margin-inline-start,id-placement:min-height,id-placement:min-width,id-placement:padding,id-placement:place-items,id-placement:width,spacing:margin,spacing:margin-inline-start,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .operation-notice-message	id-placement:flex,id-placement:max-height,id-placement:min-width
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .detail-body	id-placement:margin-top,spacing:margin-top
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .detail-metadata	id-placement:gap,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .dialog-body	id-placement:padding,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .dialog-frame	id-placement:height,id-placement:max-height
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .metadata-item	id-placement:display,id-placement:flex-wrap,id-placement:gap,spacing:gap
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) .wi-reference-dialog .metadata-item > *	id-placement:max-inline-size,id-placement:min-inline-size
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) > dialog.wi-reference-dialog:not([style])	id-placement:inset,id-placement:margin,id-placement:max-height,spacing:margin
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) > dialog.wi-reference-dialog:not([style]) .dialog-frame	id-placement:height,id-placement:max-height
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) dialog.create-dialog	id-placement:width
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) dialog.detail-dialog	id-placement:width
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) dialog.dialog-shell	id-placement:max-height,id-placement:padding,id-placement:width,spacing:padding
-css	app_wi_dialogs.css	legacy	:is(#screen-wi, .wi-reference-layer) dialog.wi-reference-dialog	id-placement:inset,id-placement:margin,id-placement:max-height,id-placement:max-width,id-placement:position,spacing:margin
-css	app_wi_dialogs.css	legacy	@media (height <= 30rem) :is(#screen-wi, .wi-reference-layer) .detail-dialog > .dialog-frame	id-placement:display,id-placement:max-height
-css	app_wi_dialogs.css	legacy	@media (width <= 27rem) #screen-wi .attachment-preview + .attachment-label	id-placement:grid-area
-css	app_wi_dialogs.css	legacy	@media (width <= 27rem) #screen-wi .attachment-row:has(.attachment-preview)	id-placement:display,id-placement:grid-template-columns
-css	app_wi_dialogs.css	legacy	@media (width <= 48rem) #screen-wi #detail-dialog .dialog-header	id-placement:grid-template-columns
-css	app_wi_dialogs.css	legacy	@media (width <= 48rem) :is(#screen-wi, .wi-reference-layer) .detail-dialog .dialog-header > .ui-actions	id-placement:grid-column,id-placement:grid-row,id-placement:justify-self
-css	app_wi_dialogs.css	legacy	@media (width <= 48rem) :is(#screen-wi, .wi-reference-layer) .detail-footer	id-placement:gap,spacing:gap
-css	app_wi_dialogs.css	legacy	@media (width <= 48rem) :is(#screen-wi, .wi-reference-layer) .dialog-footer button	id-placement:width
-css	app_wi_dialogs.css	legacy	@media (width <= 48rem) :is(#screen-wi, .wi-reference-layer) .dialog-frame	id-placement:max-height
-css	app_wi_dialogs.css	legacy	@media (width <= 48rem) :is(#screen-wi, .wi-reference-layer) .dialog-header, :is(#screen-wi, .wi-reference-layer) .dialog-body, :is(#screen-wi, .wi-reference-layer) .dialog-footer	id-placement:padding-inline,spacing:padding-inline
-css	app_wi_dialogs.css	legacy	@media (width <= 48rem) :is(#screen-wi, .wi-reference-layer) dialog.dialog-shell	id-placement:max-height,id-placement:width
-css	app_wi_dialogs.css	legacy	@media (width <= 700px) :is(#screen-wi, .wi-reference-layer) .detail-more > summary	id-placement:display,id-placement:padding,spacing:padding
-css	app_wi_dialogs.css	legacy	@media (width <= 700px) :is(#screen-wi, .wi-reference-layer) .detail-more[open]	id-placement:flex-basis
-css	app_wi_dialogs.css	legacy	@media (width >= 64rem) :is(#screen-wi, .wi-reference-layer) .detail-metadata	id-placement:grid-template-columns
-css	app_wi_list.css	legacy	#screen-wi	id-placement:margin,spacing:margin
-css	app_wi_list.css	legacy	#screen-wi #clear-filters-button	id-placement:grid-column,id-placement:justify-self
-css	app_wi_list.css	legacy	#screen-wi #loading-indicator	id-placement:align-items,id-placement:display,id-placement:flex,id-placement:min-block-size
-css	app_wi_list.css	legacy	#screen-wi #loading-indicator[hidden]	id-placement:display
-css	app_wi_list.css	legacy	#screen-wi #wi-filter-options	id-placement:grid-column
-css	app_wi_list.css	legacy	#screen-wi .app-layout	id-placement:display,id-placement:flex-direction,id-placement:gap,id-placement:max-inline-size,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .card	id-placement:min-inline-size
-css	app_wi_list.css	legacy	#screen-wi .dialog-field:not([hidden])	id-placement:display,id-placement:gap,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .dialog-form-fields	id-placement:gap,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .dialog-form-fields, #screen-wi .edit-panel, #screen-wi .answer-panel, #screen-wi .user-comment-panel, #screen-wi .decision-panel	id-placement:display,id-placement:gap,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .entry-columns	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:inset-block-start,id-placement:justify-content,id-placement:padding,id-placement:padding-inline-start,id-placement:position,spacing:gap,spacing:padding,spacing:padding-inline-start
-css	app_wi_list.css	legacy	#screen-wi .entry-copy	id-placement:align-items,id-placement:display,id-placement:inline-size,id-placement:justify-content,id-placement:padding,spacing:padding
-css	app_wi_list.css	legacy	#screen-wi .entry-copy [data-copy-done], #screen-wi .entry-copy[data-copied="true"] [data-copy-ready]	id-placement:display
-css	app_wi_list.css	legacy	#screen-wi .entry-copy[data-copied="true"] [data-copy-done]	id-placement:display
-css	app_wi_list.css	legacy	#screen-wi .entry-list	id-placement:margin,id-placement:padding,spacing:margin,spacing:padding
-css	app_wi_list.css	legacy	#screen-wi .entry-pane	id-placement:position
-css	app_wi_list.css	legacy	#screen-wi .entry-pane:has(#empty-state:not([hidden]), #entry-list[aria-busy="true"]:empty) .pagination	id-placement:display
-css	app_wi_list.css	legacy	#screen-wi .entry-row	id-placement:padding-block,id-placement:position,spacing:padding-block
-css	app_wi_list.css	legacy	#screen-wi .entry-select::after	id-placement:inset,id-placement:position
-css	app_wi_list.css	legacy	#screen-wi .filter-field	id-placement:display,id-placement:gap,id-placement:min-inline-size,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .filter-field:has(select[hidden])	id-placement:display
-css	app_wi_list.css	legacy	#screen-wi .filter-grid	id-placement:display,id-placement:gap,id-placement:grid-template-columns,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .filters	id-placement:padding,spacing:padding
-css	app_wi_list.css	legacy	#screen-wi .list-context	id-placement:align-items,id-placement:display,id-placement:flex,id-placement:gap,id-placement:min-inline-size,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .list-context:has(#loading-indicator:not([hidden])) #wi-state-counts[hidden]	id-placement:display
-css	app_wi_list.css	legacy	#screen-wi .list-warning	id-placement:margin-block-start,spacing:margin-block-start
-css	app_wi_list.css	legacy	#screen-wi .loading-state::before, #screen-plans .loading-state::before	id-placement:display,id-placement:height,id-placement:margin-right,id-placement:width,spacing:margin-right
-css	app_wi_list.css	legacy	#screen-wi .pagination	id-placement:align-items,id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:justify-content,id-placement:padding,spacing:gap,spacing:padding
-css	app_wi_list.css	legacy	#screen-wi .pagination-status	id-placement:min-width
-css	app_wi_list.css	legacy	#screen-wi .status-cell	id-placement:align-items,id-placement:display,id-placement:gap,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .summary-cell	id-placement:min-inline-size
-css	app_wi_list.css	legacy	#screen-wi .wi-display-mode	id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:margin,id-placement:padding,spacing:gap,spacing:margin,spacing:padding
-css	app_wi_list.css	legacy	#screen-wi .wi-display-mode input	id-placement:position
-css	app_wi_list.css	legacy	#screen-wi .wi-display-mode label	id-placement:display,id-placement:min-block-size,id-placement:padding-inline,id-placement:place-items,id-placement:position,spacing:padding-inline
-css	app_wi_list.css	legacy	#screen-wi .wi-entry-head	id-placement:padding-block,spacing:padding-block
-css	app_wi_list.css	legacy	#screen-wi .wi-entry-table	id-placement:display,id-placement:grid-template-columns
-css	app_wi_list.css	legacy	#screen-wi .wi-page-toolbar	id-placement:grid-column,id-placement:margin,spacing:margin
-css	app_wi_list.css	legacy	#screen-wi .wi-query-bar	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:grid-template-columns,id-placement:position,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .wi-query-input	id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:min-inline-size,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi .wi-query-input > :not([hidden])	id-placement:flex,id-placement:min-inline-size
-css	app_wi_list.css	legacy	#screen-wi .wi-query-search	id-placement:position
-css	app_wi_list.css	legacy	#screen-wi .wi-query-search .app-icon	id-placement:inset-block-start,id-placement:inset-inline-start,id-placement:position
-css	app_wi_list.css	legacy	#screen-wi .wi-query-search input	id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_wi_list.css	legacy	#screen-wi .wi-screen-scroll	id-placement:flex,id-placement:min-block-size,id-placement:padding-block-end,spacing:padding-block-end
-css	app_wi_list.css	legacy	#screen-wi :is(#refresh-button, #create-button, .pagination button)	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:justify-content,spacing:gap
-css	app_wi_list.css	legacy	#screen-wi :is(.detail-title-row, .dialog-footer)	id-placement:align-items
-css	app_wi_list.css	legacy	#screen-wi :is(.summary-cell a, .entry-copy)	id-placement:position
-css	app_wi_list.css	legacy	#screen-wi :is(.wi-entry-head, .entry-list, .entry-row)	id-placement:align-items,id-placement:display,id-placement:grid-column,id-placement:grid-template-columns
-css	app_wi_list.css	legacy	#screen-wi :is(.wi-entry-head, .entry-row) > :first-child	id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_wi_list.css	legacy	#screen-wi :is(.wi-entry-head, .entry-row) > span:not(.row-copy-cell)	id-placement:padding-inline-end,spacing:padding-inline-end
-css	app_wi_list.css	legacy	#screen-wi :is(input:not([type="checkbox"], [type="radio"]), select, textarea)	id-placement:width
-css	app_wi_list.css	legacy	#screen-wi [hidden]	id-placement:display
-css	app_wi_list.css	legacy	.visually-hidden	spacing:margin
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-columns	id-placement:flex-wrap
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-row	id-placement:grid-template-areas,id-placement:grid-template-columns,id-placement:padding-inline-start,id-placement:row-gap,spacing:padding-inline-start,spacing:row-gap
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-row > *	id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-row > .entry-kind	id-placement:grid-area
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-row > .filename-cell	id-placement:grid-area
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-row > .row-copy-cell	id-placement:grid-area
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-row > .status-cell	id-placement:flex-wrap,id-placement:grid-area
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-row > .summary-cell	id-placement:grid-area
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .entry-row > .target-repo-cell	id-placement:grid-area,id-placement:min-inline-size
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .status-cell > .status-chip	id-placement:max-inline-size
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi .wi-entry-head	id-placement:block-size,id-placement:inline-size,id-placement:position
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi :is(.pagination button, #refresh-button) > span	id-placement:position
-css	app_wi_list.css	legacy	@media (width <= 38rem) #screen-wi :is(.wi-entry-table, .entry-list)	id-placement:display
-css	app_wi_list.css	legacy	@media (width <= 48rem) #screen-wi .app-layout	id-placement:padding-block,spacing:padding-block
-css	app_wi_list.css	legacy	@media (width <= 48rem) #screen-wi .wi-display-mode	id-placement:flex,id-placement:grid-column
-css	app_wi_list.css	legacy	@media (width <= 48rem) #screen-wi .wi-display-mode label	id-placement:flex,id-placement:padding-inline,spacing:padding-inline
-css	app_wi_list.css	legacy	@media (width <= 48rem) #screen-wi .wi-query-bar	id-placement:gap,id-placement:grid-template-columns,spacing:gap
 style	agents.js	row.style.setProperty("--agent-depth", depth);
 style	process_loop.js	if (scroller.clientHeight) statusSummary.parentElement.style.setProperty("--loop-space", `${scroller.clientHeight}px`);
 style	sessions.js	row.style.setProperty("--session-depth", String(level - 1));
@@ -552,7 +404,3 @@ style	sessions_detail.js	new ResizeObserver(() => detailEl.style.setProperty("--
 style	usage.js	refreshButton.style.visibility = failed && !data.refreshing ? "hidden" : "";
 style	usage_display.js	bar.style.setProperty("--metric-marker-position", `${Math.round(1000 * elapsed) / 10}%`);
 style	usage_display.js	tick.style.insetInlineStart = `${100 * index / segments}%`;
-style	wi_detail.js	image.style.maxWidth = '100%';
-style	wi_feedback.js	scrollArea.style.setProperty('--operation-notice-clearance', `${clearance}px`);
-style	wi_feedback.js	scrollArea.style.setProperty('--operation-notice-scroll-padding', `${visible}px`);
-style	wi_reference.js	if (bounds) Object.assign(dialog.style, {

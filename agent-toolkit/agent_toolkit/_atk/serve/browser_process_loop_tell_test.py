@@ -147,12 +147,12 @@ async def test_the_reach_warning_stays_after_checking_the_delivery(
         result = page.locator("#process-loop-intervene-result")
         warning = "serveのホストのスーパーバイザーにしか届きません"
         await expect(result).to_contain_text(warning)
-        await expect(result).to_have_class("notice notice-warning")
+        await expect(result).to_have_attribute("data-tone", "warning")
         box.mark = message_box.Mark(message_box.DELIVERED, "supervisor-1", host="browser-test", at=1_796_562_000)
         await result.get_by_role("button", name="配達を確認").click()
         await expect(result).to_contain_text("配達の印あり")
         await expect(result).to_contain_text(warning)
-        await expect(result).to_have_class("notice notice-warning")
+        await expect(result).to_have_attribute("data-tone", "warning")
 
 
 @pytest.mark.parametrize("sent_keep", [False, True])

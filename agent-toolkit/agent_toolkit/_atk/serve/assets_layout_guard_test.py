@@ -10,8 +10,19 @@ import pytest
 from agent_toolkit._atk.serve import shell_routes
 from agent_toolkit._testing import serve_layout_guard
 
-# 部品へ移した要素。許可リストにも残してはならない。 pyfltr: allow-comment
-_MIGRATED = ("detail-scroll-actions", "dialog-message", "settings-host-failures p", "settings-host-failures button")
+# 部品へ移した要素と画面のファイル。許可リストにも残してはならない。 pyfltr: allow-comment
+_MIGRATED = (
+    "detail-scroll-actions",
+    "dialog-message",
+    "settings-host-failures p",
+    "settings-host-failures button",
+    "\tapp_wi_list.css\t",
+    "\twi_feedback.js\t",
+    "\twi_reference.js\t",
+    "\twi_detail.js\t",
+    "#screen-wi",
+    "update-status",
+)
 
 
 def test_static_assets_have_no_layout_outside_components_except_allowlist() -> None:
