@@ -36,17 +36,30 @@ def reads_separated_repositories(version: str) -> bool:
     return version_tuple(version) >= REPOSITORY_READER_MINIMUM
 
 
+_REOPEN_LIMIT = 20
+
+
 @contextlib.contextmanager
 def _index_lock(directory: pathlib.Path) -> Generator[pathlib.Path]:
-    directory.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
     # 索引の記録を読む側が、名前空間の違う管理サービスの生存を印で判定できるようにする。  # pyfltr: allow-comment
     service_alive.register(directory)
-    with (directory / "generations.lock").open("a+", encoding="utf-8") as handle:
-        file_lock.acquire_lock(handle)
+    lock = directory / "generations.lock"
+    for _attempt in range(_REOPEN_LIMIT):
+        directory.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
         try:
-            yield directory / "generations.json"
-        finally:
-            file_lock.release_lock(handle)
+            handle = lock.open("a+", encoding="utf-8")
+        except FileNotFoundError:
+            # pyfltr: allow-comment 使い終わった隔離領域の削除（service_prune）と重なった時は、作り直した領域で取り直す。
+            continue
+        with handle:
+            file_lock.acquire_lock(handle)
+            try:
+                if file_lock.still_at(handle, lock):
+                    yield directory / "generations.json"
+                    return
+            finally:
+                file_lock.release_lock(handle)
+    raise OSError(f"世代索引のロックを取るたびに管理領域が置き換わりました: {directory}")
 
 
 class _InitialIndex(TypedDict):

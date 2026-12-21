@@ -1,5 +1,5 @@
 ---
-verified-digest: c4a70f5d1457407d4a744e2999e40bff60f7e3832a6d1b37156e91dee11a21f8
+verified-digest: d4338325a297523c34e64cdca6751f989b53f7214b9d9566517901dd6c9999ae
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -101,6 +101,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
     `attach`と受信の本体、終了を待つ間の実時間は代用する。
   - 接続先が接続を閉じず、残る出来事もなければ、ホストの入力終了で転送プロセスを終える。
   - 範囲は、旧世代1つ、新世代1つ、別の処理による起動ロックの保持1回、転送プロセス1つである。
+  - 管理領域は削除されない（起動ロックの取得後の`file_lock.still_at`は常に真とする）。
+    使い終わった隔離領域の削除と、予約・ロックの取り直しの順序は`service_prune_test.py`の単体の試験が確かめる。
 
 ## 性質と害
 

@@ -249,6 +249,13 @@ def _isolated_distribution_owner(caller: runtime_environment.CallerContext, root
     return owner
 
 
+class _NamespaceRemoved(Exception):
+    """予約の後に管理領域が削除された（service_pruneの使い終わった隔離領域の削除）。  pyfltr: allow-comment"""
+
+
+_NAMESPACE_RETRIES = 3
+
+
 def ensure_service(
     caller: runtime_environment.CallerContext,
     root: pathlib.Path,
@@ -259,7 +266,23 @@ def ensure_service(
     """起動を世代ごとに合流し、MCPの通常導入経路だけでreadyへ到達させる。
 
     呼出元の環境が`DEFER_PUBLISH_ENV`を指定していれば、readyの世代を受付先として公開せずに返す。
+    予約の後に管理領域が削除されたら、作り直した領域で予約からやり直す。  pyfltr: allow-comment
     """
+    for _attempt in range(_NAMESPACE_RETRIES):
+        try:
+            return _ensure_service_once(caller, root, python=python, unavailable_process=unavailable_process)
+        except _NamespaceRemoved:
+            continue
+    raise RuntimeError("管理サービスの起動中に管理領域が繰り返し削除されました。もう一度接続してください")
+
+
+def _ensure_service_once(
+    caller: runtime_environment.CallerContext,
+    root: pathlib.Path,
+    *,
+    python: pathlib.Path | None,
+    unavailable_process: str | None,
+) -> service_types.GenerationTarget:
     publish = caller.environment.get(DEFER_PUBLISH_ENV) != "1"
     caller = service_transport.plugin_caller(caller, root)
     for_update = (
@@ -310,9 +333,16 @@ def ensure_service(
     generation = target["generation"]
     if for_update and generation != requested:
         raise ValueError(f"指定版とは別の世代が受付中のため起動確認できません: requested={requested} current={generation}")
-    with (directory / "startup.lock").open("a+", encoding="utf-8") as handle:
+    startup_lock = directory / "startup.lock"
+    try:
+        opened = startup_lock.open("a+", encoding="utf-8")
+    except FileNotFoundError as error:
+        raise _NamespaceRemoved from error
+    with opened as handle:
         file_lock.acquire_lock(handle)
         try:
+            if not file_lock.still_at(handle, startup_lock):
+                raise _NamespaceRemoved
             deadline = time.monotonic() + service_forward_link.PROBE_SECONDS
             denials = _ReadyDenials()
             while True:

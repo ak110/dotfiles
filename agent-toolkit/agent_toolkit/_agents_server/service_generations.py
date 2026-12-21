@@ -306,12 +306,17 @@ class GenerationRegistry:
         世代と順序（epoch）の記録は消さない。消すと、同じ版の旧内容の保持コピーからの接続が旧世代を新しい順序で予約し直し、
         受付先を旧コードへ戻せる。
         受付先と、受付先の復元が次の起動のために未公開へ戻した世代は対象にしない。
+        公開されずに終わった予約（`process`のない世代）は、受付記録のプロセスが終了していれば、その受付記録と負荷記録を消す。
+        世代索引は書き換えない（使い終わった隔離領域の削除は、索引が最近書かれた領域を起動の途中とみなして残す）。
         """
         removed = 0
-        with self._locked() as data:
+        with self._locked(write=False) as data:
             entries = data["generations"]
             for name, entry in entries.items():
                 process = entry.get("process")
+                if not process and name != data["current"]:
+                    removed += self._forget_unpublished(name)
+                    continue
                 if (
                     name == data["current"]
                     or not entry.get("ready")
@@ -331,6 +336,20 @@ class GenerationRegistry:
                     found = True
                 removed += found
         return removed
+
+    def _forget_unpublished(self, name: str) -> bool:
+        receipt = self.directory / f"{name}.json"
+        try:
+            ready_process = _ready_process(receipt)
+        except OSError, ValueError, KeyError, TypeError:
+            return False
+        if ready_process is None or agents_generation_index.generation_process_alive(ready_process):
+            return False
+        with contextlib.suppress(OSError):
+            receipt.unlink()
+        with contextlib.suppress(OSError):
+            (self.directory / (name + service_load.FILE_SUFFIX)).unlink()
+        return True
 
     def _has_live_successor(self, generation: str, process: str | None) -> bool:
         ready_process = _ready_process(self.directory / f"{generation}.json")
