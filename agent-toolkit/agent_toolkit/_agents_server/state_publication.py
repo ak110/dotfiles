@@ -221,6 +221,7 @@ def _registration_parameters(self: SessionState) -> result_types.Registration | 
         "claude_api_env_file": self.claude_api_env_file,
         "gemini_connection": self.gemini_connection,
         "claude_connection": self.claude_connection,
+        "confirmed_connection": self.confirmed_connection,
         "claude_role": self.claude_role,
         "model_type": self.model_type,
         "model_override_record": self.model_override_record,

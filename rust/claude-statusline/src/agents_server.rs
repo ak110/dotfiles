@@ -37,6 +37,7 @@ struct Session {
     model: Option<String>,
     effort: Option<String>,
     fast_mode: Option<bool>,
+    connection: Option<String>,
     launch_kind: String,
     status: String,
     progress: String,

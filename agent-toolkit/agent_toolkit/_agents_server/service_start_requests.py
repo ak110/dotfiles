@@ -25,6 +25,7 @@ from agent_toolkit._agents_server.session_errors import (
     start_not_created_evidence,
 )
 from agent_toolkit._agents_server.shared_roots import valid_session_id
+from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import agents_server_tools, file_lock, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -166,7 +167,18 @@ class StartRequests:
 
     async def _owned_record_any(self, owners: Collection[str], path: pathlib.Path) -> service_types.StartRecord | None:
         record = await run_file_operation(_read, path)
-        return record if record is not None and record["owner"] in owners else None
+        if record is None:
+            return None
+        for owner in owners:
+            if await self.same_owner(record["owner"], owner):
+                return record
+        return None
+
+    async def same_owner(self, recorded: str | None, caller: str) -> bool:
+        return recorded is not None and await run_file_operation(self._same_owner, recorded, caller)
+
+    def _same_owner(self, recorded: str, caller: str) -> bool:
+        return recorded == caller or recorded in orchestrator_identity.owner_conversations(caller, self._state_root)
 
     async def update_handoff(self, predecessor: str, record: service_types.StartRecord) -> None:
         await run_file_operation(atomic_write, self.directory / self.handoff_id(predecessor), json.dumps(record))
@@ -366,7 +378,7 @@ class StartRequests:
                 existing = _read(path)
                 attempt = 1
                 if existing is not None:
-                    if existing["owner"] != owner:
+                    if not self._same_owner(existing["owner"], owner):
                         raise ActionableError(
                             Check.OWNER.explain("この要求IDは利用できません"), next_action="自身で生成した要求IDを指定する"
                         )

@@ -35,7 +35,6 @@ def resume_finished_analysis(manifest: dict[str, Any], path: pathlib.Path) -> in
         if not add.has_committed_run_report(
             session_review.resolve_report_notes(manifest.get("report_notes")),
             run_id=manifest["run_id"],
-            scope=manifest.get("report_scope", session_review.LEGACY_BATCH_SCOPE),
         ):
             return None
         if log_path := manifest.get("log_path"):

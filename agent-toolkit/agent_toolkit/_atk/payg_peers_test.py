@@ -87,7 +87,7 @@ def test_budget_mismatch_uses_the_smallest_limit_on_every_host(monkeypatch: pyte
         shared = payg_peers.shared_status(payg_budget.check_payg_budget(engine, own, account="team"), ("peer",))
         decisions.append((shared.allowed, shared.budget_usd, shared.used_usd))
         assert dict(shared.budget_settings) == {"": own, "peer": f"{peer:g}"}
-        assert any("設定不一致" in line for line in config_usage.payg_share_lines(shared))
+        assert config_usage.payg_share_lines(shared) == ["アカウントteam: peerの使用額を合算"]
 
     assert decisions == [(False, 10.0, 12.0), (False, 10.0, 12.0)]
 

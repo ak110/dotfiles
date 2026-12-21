@@ -15,16 +15,19 @@ from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.process_identity import ProcessIdentity, ProcessPayload, recorded_processes
 from agent_toolkit._common.session_registry_records import (
+    CONFIRMED_CONNECTIONS,
     OWNER_PROCESSES_EXITED,
     OWNER_SERVER_STOPPED,
     RELEASE_REASONS,
     SESSION_ID_PATTERN,
+    ConnectionLabel,
     InterruptedTurn,
     InterruptionReason,
     LaunchInfo,
     ReleaseReason,
     ResumeInfo,
     SessionResolution,
+    connection_label,
     interrupted_turns_payload,
     interruption_error,
     optional_model_override_record,
@@ -50,10 +53,12 @@ from agent_toolkit._common.session_registry_state import (
 from agent_toolkit._common.startup_features import StartupProfile
 
 __all__ = [
+    "ConnectionLabel",
     "OWNER_PROCESSES_EXITED",
     "OWNER_SERVER_STOPPED",
     "ResumeInfo",
     "RunningOwnership",
+    "connection_label",
     "interruption_error",
     "payload_server_instances",
     "running_ownership",
@@ -142,6 +147,7 @@ def publish(
     claude_api_env_file: str | None = None,
     gemini_connection: str | None = None,
     claude_connection: str | None = None,
+    confirmed_connection: str | None = None,
     claude_role: str | None = None,
     model_type: str | None = None,
     model_override_record: str | None = None,
@@ -219,6 +225,8 @@ def publish(
     if engine == "claude" and claude_connection:
         payload["claude_connection"] = claude_connection
         payload["claude_role"] = claude_role
+    if engine in ("claude", "codex") and confirmed_connection in CONFIRMED_CONNECTIONS:
+        payload["confirmed_connection"] = confirmed_connection
     path = registry_directory(state_root) / f"{session_id}.json"
     with registry_lock(session_id, state_root=state_root):
         prior = _read_payload(path)

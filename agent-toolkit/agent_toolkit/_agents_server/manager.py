@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     retained_results,
     state,
+    status_descendants,
     status_file,
 )
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
@@ -223,7 +224,7 @@ class AgentsServerManager(manager_send.ManagerSend):
             or resolution.live_executors
             or info is None
             or await run_file_operation(
-                status_file.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
+                status_descendants.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
             )
         ):
             return None

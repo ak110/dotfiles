@@ -39,6 +39,7 @@ class SessionState:
     claude_credit_source: api_credits.CreditSource | None = dataclasses.field(default=None, repr=False)
     gemini_connection: str | None = None
     claude_connection: str | None = None
+    confirmed_connection: str | None = None
     claude_role: str | None = None
     claude_connection_diagnostics: tuple[str, ...] = ()
     claude_mcp_diagnostics: tuple[str, ...] = ()

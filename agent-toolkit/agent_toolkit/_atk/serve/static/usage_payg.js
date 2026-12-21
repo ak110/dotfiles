@@ -99,10 +99,6 @@ function limitOf(budget) {
   return budget.unlimited === true || !Number.isFinite(budget.budget_usd) ? Infinity : budget.budget_usd;
 }
 
-function settingText(budget) {
-  return budget.unlimited === true ? "無制限" : budgetText(String(budget.budget_usd));
-}
-
 // pyfltr: allow-comment 予算判定と同じく、使用額は全端末の合計、上限は全端末の設定値の最小値で示す。
 function sharedBudget(members) {
   const used = members.reduce((total, member) => total + (member.budget.own_used_usd ?? member.budget.used_usd), 0);
@@ -189,11 +185,6 @@ function accountRows(engine, members) {
       hostRow(rowId(), group.map(member => member.host), undefined, missing, account);
     for (const member of valued) {
       if (member.budget.reason) row.append(note(hostLabel(member.host) + ": " + member.budget.reason));
-    }
-    const limits = valued.map(member => limitOf(member.budget));
-    if (new Set(limits).size > 1) {
-      const values = valued.map(member => `${hostLabel(member.host)} ${settingText(member.budget)}`).join("、");
-      row.append(note(`設定不一致: 端末ごとの週予算が異なります（${values}）。最小の週予算で判定します。`));
     }
     const names = items => items.map(member => hostLabel(member.host)).join("・");
     const stale = valued.filter(item => item.staleAt !== undefined);

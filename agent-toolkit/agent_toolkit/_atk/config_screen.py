@@ -36,6 +36,9 @@ lazy from agent_toolkit._git import remote as git_remote
 
 def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str], shared_sync: bool) -> str:
     default = _config_settings.MUTABLE_KEY_DEFAULTS[key]
+    if key in _config_settings.PAYG_BUDGET_KEYS:
+        budget = _config_settings.payg_account_budget(key, local=local, shared=shared)[1]
+        return local.get(key, default) if budget is None else budget
     stored = (
         shared.get(key, local.get(key, default))
         if shared_sync and key in _config_settings.SHARED_SETTING_KEYS
@@ -73,6 +76,11 @@ def _payg_display(engine: str) -> payg_budget.BudgetSnapshot:
     return {**display, **payg_budget.display_fields(status, key_configured=key_configured)}
 
 
+class _AccountRow(TypedDict):
+    key: str
+    saved: bool
+
+
 class _Setting(TypedDict):
     effective: str | None
     error: NotRequired[str]
@@ -93,7 +101,12 @@ class _Setting(TypedDict):
     temporary: bool
     host_reason: str | None
     account_setting: NotRequired[bool]
+    account_row: NotRequired[_AccountRow]
     stage: NotRequired[config_usage.StageView]
+
+
+class _AccountRowFields(TypedDict, total=False):
+    account_row: _AccountRow
 
 
 class _Temporary(TypedDict):
@@ -173,6 +186,7 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
             "temporary": temporary_key_available(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
             **({"account_setting": True} if key in _config_settings.ACCOUNT_SETTING_ENGINE else {}),
+            **_account_row(key, local, shared),
         }
     for row in config_usage.stage_models_view():
         settings[f"{row['stage']}_models"]["stage"] = row
@@ -222,6 +236,12 @@ def settings_snapshot(home: pathlib.Path) -> SettingsSnapshot:
         "codex_account": current_account("codex"),
         "usage_display": config_usage.usage_display_snapshot(usage, state),
     }
+
+
+def _account_row(key: str, local: dict[str, str], shared: dict[str, str]) -> _AccountRowFields:
+    """週予算を置くアカウントの行を示す。画面はこの印のある端末だけを、同じ行ごとに1つの欄へまとめる。  pyfltr: allow-comment"""
+    row, budget = _config_settings.payg_account_budget(key, local=local, shared=shared)
+    return {"account_row": {"key": row, "saved": budget is not None}} if row else {}
 
 
 def operation_text(payload: dict[str, Any], name: str, *, optional: bool = False) -> str | None:

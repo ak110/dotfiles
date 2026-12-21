@@ -63,10 +63,9 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.description.classList.add("settings-repository-url");
     record.current.remove();
     const reorder = element("div", "", "form-actions");
-    const orderNote = element("span", "このブラウザーに保存", "secondary-text settings-form-start form-actions-start");
     record.up = button("上へ", () => move(repo, -1), "button-secondary");
     record.down = button("下へ", () => move(repo, 1), "button-secondary");
-    reorder.append(orderNote, record.up, record.down);
+    reorder.append(record.up, record.down);
     record.description.after(reorder);
     const common = element("fieldset", "", "settings-repository-shared ui-fieldset");
     // pyfltr: allow-comment `atk config repos --help`と同じ区分で、pathとprocess_loop以外は「共有設定」、pathとprocess_loopは「端末ごと」の見出しの下に置く。
@@ -92,37 +91,42 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       shared.inputs.push(input);
     }
     const field = element("div", "", "settings-field ui-field ui-field-inline");
-    const destination = control();
+    const destination = control([]);
     const label = element("label", "publisher");
     label.htmlFor = destination.id;
-    record.publisher = element("span", "", "secondary-text");
-    record.publisher.id = `publisher-${nextFieldId()}`;
-    destination.setAttribute("aria-describedby", record.publisher.id);
     const outcome = element("p", "", "settings-row-result");
     const change = button("担当を変更", async () => {
-      const publisher = destination.value.trim();
-      if (!publisher) {
-        destination.focus();
-        return;
-      }
-      const target = publisher === "here" ? data("").publisher_here ?? hostLabel("") : publisher;
+      const target = destination.value;
       if (!window.confirm(`${repo} の公開担当を ${target} に変更しますか？`)) return;
-      change.disabled = true;
+      // pyfltr: allow-comment 名前の末尾のOSは、送り先の指定（ユーザー@ホスト）に含めない。
+      const publisher = target === data("").publisher_here ? "here" : target.replace(/ \([^()]*\)$/, "");
+      saving = true;
+      showChange();
       try {
-        const payload = {action: "repo", operation: "publisher", repo, publisher, user_instruction: true};
-        if (await actions.run("", payload, outcome)) destination.value = "";
+        await actions.run("", {action: "repo", operation: "publisher", repo, publisher, user_instruction: true}, outcome);
       } finally {
-        change.disabled = false;
+        saving = false;
+        showChange();
+        if (document.activeElement === document.body) destination.focus();
       }
     }, "button-secondary");
-    const controls = element("div", "", "form-actions");
-    destination.addEventListener("keydown", event => {
-      if (event.key === "Enter" && !event.isComposing) {
-        event.preventDefault();
-        change.click();
+    let saving = false;
+    const showChange = () => { change.disabled = saving || destination.value === destination.dataset.initialValue; };
+    destination.addEventListener("change", showChange);
+    record.showPublishers = () => {
+      const saved = data("").publishers?.[repo] ?? "";
+      const selected = destination.value !== destination.dataset.initialValue ? destination.value : saved;
+      const places = getState().names.filter(ready).map(host => data(host).publisher_here).filter(Boolean);
+      const choices = [...new Set([saved, ...places])];
+      if (JSON.stringify([...destination.options].map(option => option.value)) !== JSON.stringify(choices)) {
+        destination.replaceChildren(...choices.map(name => new Option(name || "未設定", name)));
       }
-    });
-    controls.append(record.publisher, change);
+      setValue(destination, saved);
+      if (choices.includes(selected)) destination.value = selected;
+      showChange();
+    };
+    const controls = element("div", "", "form-actions");
+    controls.append(change);
     field.append(label, destination);
     shared.element.append(field, controls, outcome);
     common.append(shared.element);
@@ -225,8 +229,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         record = newRepositoryRecord(repo);
         repositories.set(repo, record);
       }
-      const here = data("").publisher_here ?? hostLabel("");
-      record.publisher.textContent = `現在の担当: ${data("").publishers?.[repo] ?? "未設定"}。here（${here}）または ユーザー@ホスト を入力してください。`;
+      record.showPublishers();
       record.up.disabled = position === 0;
       record.down.disabled = position === ordered.length - 1;
       const values = repositoryValues(attributes);

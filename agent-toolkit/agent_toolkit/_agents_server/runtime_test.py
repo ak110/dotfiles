@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import manager, retained_results, status_file
+from agent_toolkit._agents_server import manager, retained_results, status_file, status_results
 from agent_toolkit._agents_server.shared_roots import StatusFileIdentity
 from agent_toolkit._atk import config
 from agent_toolkit._common import session_registry, unavailable_candidates
@@ -68,7 +68,7 @@ async def test_blocking_waits_do_not_stall_event_loop(
                 monkeypatch.setattr(retained_results, "_oldest_owned", blocking)
                 await writer.take_result_async("child", collector="test")
             elif operation == "notices":
-                monkeypatch.setattr(status_file, "read_notices", blocking)
+                monkeypatch.setattr(status_results, "read_notices", blocking)
                 await writer.take_notices_async("child")
             elif operation == "candidates":
                 monkeypatch.setattr(

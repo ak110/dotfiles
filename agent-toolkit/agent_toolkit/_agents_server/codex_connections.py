@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     codex_resume_state,
     codex_types,
     configured_model,
+    connection_kind,
     resume_waits,
     shared_roots,
     turn_state,
@@ -109,6 +110,7 @@ class CodexConnectionsMixin:
             except BaseException:
                 session.codex_model_provider = original
                 raise
+            await connection_kind.confirm_codex(session)
             _LOG.info("Codex接続先を確定しました: session_id=%s provider=%s", session.session_id, candidate)
             return None
         return rejection or "未試行の接続先がない"
@@ -419,4 +421,5 @@ class CodexConnectionsMixin:
         _LOG.info("Codex接続先を使用順の先頭へ移しました: session_id=%s provider=%s", session.session_id, selection.primary)
         session.codex_model_provider = selection.primary
         session.codex_subscription_provider = selection.primary if selection.subscription else None
+        await connection_kind.confirm_codex(session)
         return selection

@@ -368,6 +368,7 @@ def backlog(
 
     数えるのは、今も選定候補（inboxで着手可能）で窓の開始時点もinboxだったものと、
     process-loopのレーンに割り当てて処理中で窓の開始時点にinboxか処理中だったものである。
+    レーンは全部の場所の分を数える（別の場所のprocess-loopが処理中の行は`elsewhere`が真）。
     窓の開始時点の状態で、窓の中の保留の解除と押さえの解放を除き、本文への追記やコメントでは除かない。
     窓の中で投入されたもの、依存先が窓の中で変わったもの（回答・採用など）、冷却期限が窓の中で明けたものも除く。
     `changes`は`_history(touched=True)`、`start_states`は`_window_start_states`の結果を受け取る。
@@ -384,7 +385,11 @@ def backlog(
             continue
         initial = start_states.get(name)
         waiting = row["state"] == "inbox" and row["ready"] is True and initial == "inbox"
-        in_lane = row["state"] == "processing" and name in lane_wis and initial in {"inbox", "processing"}
+        in_lane = (
+            row["state"] == "processing"
+            and (name in lane_wis or row.get("elsewhere") is True)
+            and initial in {"inbox", "processing"}
+        )
         if not (waiting or in_lane):
             continue
         dependencies = row.get("depends_on")
@@ -529,15 +534,6 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             "actions": {"スーパーバイザーの停止": not running},
         }
 
-    async def publishers(_host: str) -> dict[str, list[str]]:
-        import asyncio  # noqa: PLC0415
-
-        from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
-
-        rows = await asyncio.to_thread(publisher_status.notices, operations.publisher_inbox)
-        return {"publisher_notices": rows}
-
-    store.register("loop-publishers", publishers, 60, watched_only=True)
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)
 
     @app.get("/api/process-loop/status")
@@ -553,7 +549,6 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         return json_no_store(
             {
                 **entry.value,
-                **(store.get("loop-publishers").value or {}),
                 "stale": lost or entry.error is not None or store.get("loop-host").error is not None,
                 "places": [dataclasses.asdict(item) for item in places],
             }

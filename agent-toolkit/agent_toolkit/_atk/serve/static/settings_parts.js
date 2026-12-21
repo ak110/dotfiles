@@ -57,6 +57,20 @@ export function joinList(text) {
   return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
 }
 
+// pyfltr: allow-comment 値の右端をそろえるため、未保存にならない行にも未保存の印の幅を置く。
+export function createRowSummary(title) {
+  const summary = element("summary");
+  const label = element("strong", title, "settings-row-label");
+  const current = element("span", "", "settings-current-values ui-disclosure-row-line");
+  const unsaved = element("span", "", "settings-draft-state");
+  unsaved.setAttribute("role", "img");
+  unsaved.setAttribute("aria-label", "未保存");
+  unsaved.title = "未保存";
+  unsaved.hidden = true;
+  summary.append(label, current, unsaved);
+  return {summary, label, current, unsaved};
+}
+
 export function createSettingsHostRow(host, caption) {
   const wrapper = element("div", "", "settings-host-row");
   wrapper.dataset.host = host;

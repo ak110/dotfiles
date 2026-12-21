@@ -1,18 +1,20 @@
 import datetime
 import json
+import os
 import pathlib
 import sys
 
 import pytest
 
 from agent_toolkit._agents_server import progress_evidence, progress_findings
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_records, place
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi import lease, listing
 from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
 from agent_toolkit._atk.wi.listing import RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 
@@ -49,7 +51,19 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
     past = (now - datetime.timedelta(days=1)).isoformat()
     cooling, scheduled, due = (f"20261210-00000{n}-001.md" for n in (1, 2, 3))
     for name, deadline in ((cooling, None), (scheduled, future), (due, past)):
-        owner = lease.Owner("abcd" * 4, "other-host", lease.Kind.DELEGATE, name, None, now - datetime.timedelta(days=2))
+        # 別の場所の処理中はその場所が示すため、生きている会話（この試験のプロセス）が持つ、  pyfltr: allow-comment
+        # この場所の所有にする。  pyfltr: allow-comment
+        here = place.current()
+        owner = lease.Owner(
+            "abcd" * 4,
+            here.host,
+            lease.Kind.CONVERSATION,
+            name,
+            ProcessIdentity.of(os.getpid()),
+            now - datetime.timedelta(days=2),
+            here.user,
+            here.system,
+        )
         metadata = {"type": "awi", "state": "processing", "target_repo": repo, lease.KEY: owner.to_frontmatter()}
         body = "# WI\n"
         if deadline is None:

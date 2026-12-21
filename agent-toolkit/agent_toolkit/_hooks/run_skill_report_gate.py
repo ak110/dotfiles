@@ -1,8 +1,7 @@
 """`atk run-skill`が起動したセッションの報告保存Stopフック。  pyfltr: allow-comment
 
 環境変数`AGENT_TOOLKIT_RUN_SKILL_ID`と起動入力（`AGENT_TOOLKIT_SESSION_START_INPUT`のskill）を持つ最上位のセッションを対象とする。
-対象セッションで、起動入力のskillとargumentsから求めた起動単位の報告用UWIが、
-起動元の検収と同じ基準（`has_synced_run_report`）で保存されていなければ、
+対象セッションで、この実行の報告用UWIが、起動元の検収と同じ基準（`has_synced_run_report`）で保存されていなければ、
 未保存の確認と今回の成果がそろえば続行を求め、それ以外は警告する。起動元が未保存を失敗として扱う。
 
 判定順序は以下のとおり。
@@ -31,7 +30,6 @@ lazy from agent_toolkit._common import completion_exit, review_batch_observation
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import mcp_environment as _mcp_environment
 lazy from agent_toolkit._common import private_notes as _private_notes
-lazy from agent_toolkit._common import skill_modes as _skill_modes
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._hooks import plugin_resources
 lazy from agent_toolkit._hooks.agent_id import is_main_agent_context
@@ -65,14 +63,14 @@ RUN_ID_ENV = "AGENT_TOOLKIT_RUN_SKILL_ID"
 _notice = formatter(_HOOK_ID)
 
 
-def _run_target(environ: dict[str, str] | os._Environ[str]) -> tuple[str, str] | None:
+def _run_target(environ: dict[str, str] | os._Environ[str]) -> str | None:
     run_id = environ.get(RUN_ID_ENV)
     try:
         startup = json.loads(environ.get(_mcp_environment.SESSION_START_INPUT_ENV) or "")
     except ValueError:
         startup = None
     if not isinstance(startup, dict):
-        return (run_id, "") if run_id and run_skill_state.is_isolated_id(run_id) else None
+        return run_id if run_id and run_skill_state.is_isolated_id(run_id) else None
     if not run_id:
         identifier = startup.get("run_id")
         if not isinstance(identifier, str) or not run_skill_state.is_isolated_id(identifier):
@@ -80,18 +78,15 @@ def _run_target(environ: dict[str, str] | os._Environ[str]) -> tuple[str, str] |
         run_id = identifier
     skill = startup.get("skill")
     if not isinstance(skill, str) or not skill:
-        return (run_id, "") if run_skill_state.is_isolated_id(run_id) else None
-    arguments = startup.get("arguments")
-    return run_id, _skill_modes.invocation_scope(skill, arguments if isinstance(arguments, str) else None)
+        return run_id if run_skill_state.is_isolated_id(run_id) else None
+    return run_id
 
 
-def report_sync(
-    target: tuple[str, str], *, local_only: bool = False, notes: pathlib.Path | None = None
-) -> tuple[RunReportGap | None, str]:
+def report_sync(run_id: str, *, local_only: bool = False, notes: pathlib.Path | None = None) -> tuple[RunReportGap | None, str]:
     if notes is None:
         notes = run_skill_isolation.report_destination(_private_notes.default_private_notes())
     names: list[str] = []
-    gap = _wi_add.check_run_report_sync(notes, run_id=target[0], scope=target[1], synced_names=names, local_only=local_only)
+    gap = _wi_add.check_run_report_sync(notes, run_id=run_id, synced_names=names, local_only=local_only)
     return gap, names[0] if names else ""
 
 
@@ -101,10 +96,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
     session_id, payload = resolved
 
-    target = _run_target(os.environ)
-    if target is None:
+    run_id = _run_target(os.environ)
+    if run_id is None:
         return "approve", ""
-    run_id, scope = target
     if not is_main_agent_context(payload) or _delegated_session.is_delegated(os.environ):
         append_stop_log(session_id, "approve_run_skill_delegated_session", {})
         return "approve", ""
@@ -125,7 +119,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     confirmed_unsynced = False
     name = ""
     try:
-        gap, name = report_sync(target, notes=notes)
+        gap, name = report_sync(run_id, notes=notes)
         saved = gap is None
         confirmed_unsynced = gap is not None and gap.confirmed_unsynced
     except (OSError, subprocess.SubprocessError, ValueError) as error:
@@ -138,7 +132,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     append_stop_log(
         session_id,
         "warn_run_skill_report_unsaved",
-        {**checked, "scope": scope, "report_check": "unsaved" if confirmed_unsynced else "unknown"},
+        {**checked, "report_check": "unsaved" if confirmed_unsynced else "unknown"},
     )
     reason = _notice(
         skill_report_unsaved(playbook=str(completion_playbook_path())),

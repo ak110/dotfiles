@@ -23,7 +23,7 @@ from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_ST
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations as _plan_locations
-lazy from agent_toolkit._atk import lane_merge_groups, publisher_gate
+lazy from agent_toolkit._atk import lane_integration_checks, lane_merge_groups, publisher_gate
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -326,9 +326,13 @@ def _check_input(
         "wis": sorted(row["name"] for row in manifest["wis"]),
         "adoptions": sorted(adoptions),
         "project_verification": project,
+        "project_verification_checks": lane_integration_checks.describe(
+            worktree, target_head, reviewed, project, skip=getattr(args, "omit_check_names", False)
+        ),
         "publication_commit_format": publication,
         "next_action": (
-            "入力検査に合格した。project_verificationの各argvを承認するHEADの作業ツリーで実行し、成功を統合準備の報告へ含める"
+            "入力検査に合格した。この合格はproject_verificationの検査の合格を含まない。"
+            "project_verificationの各argvを承認するHEADの作業ツリーで実行し、成功を統合準備の報告へ含める"
             if contained
             else "入力検査に合格したが、承認するHEADが統合先の現在HEADを含まない。統合先をmergeした候補で再検査する"
         ),
@@ -778,6 +782,10 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                     if args.no_merge
                     else _lane_integration_steps.project_verification(worktree, state["new_base"], state["new_head"])
                 )
+                if not args.no_merge and (
+                    scope := _lane_integration_steps.empty_range(worktree, state["new_base"], state["new_head"])
+                ):
+                    state[_lane_integration_steps.EMPTY_RANGE_KEY] = scope
                 skipped = []
                 if state.get("reviewed_in_target"):
                     # 統合済みの成果は統合した側で検証済みで、現在HEADは次の作業を含むため再検証しない。  pyfltr: allow-comment

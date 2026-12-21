@@ -21,6 +21,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     PendingItem,
     State,
 )
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 AGENTS_HINT = "atk agents listで管理サービス（agents_server）が応答するかを確かめる"
 """失敗が続いた時に確認手順の既定。journalと伝言に出す。  pyfltr: allow-comment"""
@@ -74,7 +75,9 @@ class FailureStreaks:
         `reason`は同じ失敗が続くかの照合に使う。内部の識別子なら`show_reason`を偽にし、伝言とUWIの題名に出さない。
         `hint`は確認手順で、journalと伝言に出す。
         `stale_after`は失敗の呼び出しの間隔の上限で、これを過ぎた記録は止んだとみなす（`alive`）。
+        `reason`と`detail`は例外文や子の出力を含みうるため、状態・journal・UWIの題名へ渡す前に秘匿値を伏せる。
         """
+        reason, detail = redact_secrets(reason), redact_secrets(detail)
         streaks = self.state.failure_streaks
         streak: FailureStreak | None = streaks.get(key)
         shown: FailureDisplay = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
@@ -114,7 +117,7 @@ class FailureStreaks:
                     try:
                         updated = recover(set(self.state.distribution_update_attempted))
                     except (Exception, SystemExit) as error:  # noqa: BLE001
-                        print(f"起動失敗時の配布物更新を確認できない: {error}", flush=True)
+                        print(f"起動失敗時の配布物更新を確認できない: {redact_secrets(str(error))}", flush=True)
                         updated = None
                     if updated is not None:
                         streak["distribution_checked"] = True
@@ -150,7 +153,7 @@ class FailureStreaks:
                 try:
                     streak["uwi"] = self.ops.open_failure(str(streak["proposal"]), str(streak["title"]), context=context)
                 except (Exception, SystemExit) as error:  # noqa: BLE001
-                    print(f"失敗のUWIを保存できない。次の点検で再試行する: {error}", flush=True)
+                    print(f"失敗のUWIを保存できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
                     return
             else:
                 self._queue_message(ident, {"note": f"{title}。{hint}。現在も続いていれば対処する。"}, None)
@@ -173,7 +176,7 @@ class FailureStreaks:
             try:
                 self.ops.close_failure(proposal, name)
             except (Exception, SystemExit) as error:  # noqa: BLE001
-                print(f"復旧した操作のUWIを終了できない。次の点検で再試行する: {error}", flush=True)
+                print(f"復旧した操作のUWIを終了できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
                 continue
             del self.state.recovered_failures[proposal]
             self._save()

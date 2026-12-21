@@ -178,3 +178,18 @@ def test_inherited_drops_a_distribution_pythonpath_from_the_caller(tmp_path: pat
     caller = {"PATH": os.defpath, "PYTHONPATH": os.pathsep.join([str(distribution), str(tmp_path / "lib")])}
     assert child_environment.inherited(caller)["PYTHONPATH"] == str(tmp_path / "lib")
     assert "PYTHONPATH" not in child_environment.inherited({"PATH": os.defpath, "PYTHONPATH": str(distribution)})
+
+
+def test_provisional_exclusion_comes_only_from_its_own_launch_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    """先行適用から除くWIは起動本文の行から導き、親の値を孫へ渡さない。  pyfltr: allow-comment"""
+    prompt = "洗い出しを頼む\n先行適用から除くWI: 2026/12/20261221-132149-003.md 20261220-000000-001.md\n"
+    expected = {delegated_session.PROVISIONAL_EXCLUDE_ENV: "20261221-132149-003.md 20261220-000000-001.md"}
+    assert delegated_session.launch_environment(prompt) == expected
+    assert delegated_session.launch_environment("- `先行適用から除くWI: 20261221-132149-003.md`の行を置く\n") == {}
+    assert delegated_session.launch_environment("先行適用から除くWI: 不正な名前.md\n") == {}
+    monkeypatch.setenv(delegated_session.PROVISIONAL_EXCLUDE_ENV, "20261221-132149-003.md")
+    assert delegated_session.PROVISIONAL_EXCLUDE_ENV not in child_environment.inherited()
+    assert delegated_session.PROVISIONAL_EXCLUDE_ENV not in cli_turn._child_env(None, "")
+    env = cli_turn._child_env(None, prompt)
+    assert env[delegated_session.PROVISIONAL_EXCLUDE_ENV] == expected[delegated_session.PROVISIONAL_EXCLUDE_ENV]
+    assert delegated_session.provisional_exclusions(env) == frozenset({"20261221-132149-003.md", "20261220-000000-001.md"})

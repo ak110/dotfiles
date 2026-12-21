@@ -205,7 +205,7 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
     if reason:
         await expect(section).not_to_contain_text(reason)
         await expect(section.locator(".payg-host-row")).to_have_count(1)
-        await expect(section).to_contain_text("設定不一致")
+        await expect(section).not_to_contain_text("設定不一致")
         await expect(section.locator(".metric-track")).to_have_count(1)
         await expect(section).to_contain_text("次回リセット")
     else:

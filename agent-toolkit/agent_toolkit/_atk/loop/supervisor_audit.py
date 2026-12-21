@@ -9,13 +9,14 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk import candidate_exclusions, config, config_resolution, payg_launch
-from agent_toolkit._atk.loop import periodic, scheduled_release, supervisor_limits, supervisor_payg
+from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_limits, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_INTERVAL_SECONDS,
     AUDIT_LABEL,
     AUDIT_LAST,
     AUDIT_NOTHING,
+    AUDIT_REQUESTS_SAVED,
     AUDIT_ROLE,
     AUDIT_TIMEOUT_SECONDS,
     FINISHING_REASON,
@@ -28,6 +29,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 from agent_toolkit._atk.loop.supervisor_streaks import FailureStreaks
 from agent_toolkit._common import quota_failure, unavailable_candidates
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
 AUDIT_QUERY = "audit_query"
 AUDIT_QUERY_LABEL = "監査役の起動照会"
@@ -67,6 +69,7 @@ class Audits(FailureStreaks):
     directory: pathlib.Path
     ops: Operations
     state: State
+    box: pathlib.Path | None
     _orchestrator_seen: tuple[str, SessionInfo] | None = None
     """この点検で照会したオーケストレーターと結果。点検の始めに消し、同じ点検の照会を1回にする。  pyfltr: allow-comment"""
 
@@ -92,6 +95,7 @@ class Audits(FailureStreaks):
             (attempt["periodic"] for attempt in st.wake_attempts.values()),
             now,
             pressed=lambda: self.ops.quota_pressed(now),
+            publishing=self.ops.publishing_place,
         )
         return [item for item in due if not item.job.command]
 
@@ -160,7 +164,10 @@ class Audits(FailureStreaks):
             payg = supervisor_payg.usable(st, now, AUDIT_MODEL_TYPE)
             launch = self.ops.start(key, self._audit_arguments(payg))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            print(f"監査役の起動（{key}）を受け付けさせられない: {error}。次の点検で同じ起動を照会し直す", flush=True)
+            print(
+                f"監査役の起動（{key}）を受け付けさせられない: {redact_secrets(str(error))}。次の点検で同じ起動を照会し直す",
+                flush=True,
+            )
             self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
             return
         self._failure_ended(AUDIT_QUERY)
@@ -174,7 +181,7 @@ class Audits(FailureStreaks):
             if launch.state != "failed":
                 st.audit_abandoned[key] = now
             self._record_audit_failure(now, f"{launch.state}: {launch.detail}" if launch.detail else launch.state)
-            print(f"監査役を起動できない（{launch.state}）: {launch.detail}。次の間隔で起動し直す", flush=True)
+            print(f"監査役を起動できない（{launch.state}）: {redact_secrets(launch.detail)}。次の間隔で起動し直す", flush=True)
         st.audit_attempt += 1
         st.audit_launching = False
         self._save()
@@ -207,7 +214,10 @@ class Audits(FailureStreaks):
                 # 記録が無い鍵の照会は新しい起動になり、現れた会話は破棄するため従量課金を使わない。  # pyfltr: allow-comment
                 launch = self.ops.start(key, self._audit_arguments())
             except (OSError, ValueError, subprocess.SubprocessError) as error:
-                print(f"見限った監査役の起動（{key}）を照会できない: {error}。次の点検で照会し直す", flush=True)
+                print(
+                    f"見限った監査役の起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
+                    flush=True,
+                )
                 self._failure_continues(
                     now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error), show_reason=False
                 )
@@ -249,13 +259,14 @@ class Audits(FailureStreaks):
         st = self.state
         st.audit_failure_count += 1
         st.audit_last_failure_at = now
-        compact = " ".join(reason.split())
-        st.audit_last_failure_reason = compact[:200] if compact else "理由不明"
+        compact = diagnostic_excerpt(reason, collapse_whitespace=True, prefix_chars=200).strip()
+        st.audit_last_failure_reason = compact or "理由不明"
 
     def _receive_audit(self, seq: int, row: Mapping[str, Any], now: float) -> None:
         """監査役の返却を次の監査役へ残し、伝言があればオーケストレーターへ渡す項目にする。  pyfltr: allow-comment
 
         次の監査役が前回の指摘の処置を確かめられるよう、直近の返却だけを`audit/last.md`へ上書きで残す。
+        別の場所のオーケストレーターへの依頼は共有の受付へ保存し、その伝言のIDを返却の後に添える。
         """
         st = self.state
         st.audit_ended = True
@@ -286,6 +297,8 @@ class Audits(FailureStreaks):
         st.audit_failure_count = 0
         st.audit_last_failure_at = None
         st.audit_last_failure_reason = None
+        if saved := audit_requests.deliver(self.box, text):
+            text = "\n".join([text.rstrip(), "", AUDIT_REQUESTS_SAVED, *saved, ""])
         atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
         # 結果はオーケストレーターの会話に残し、process-loop画面の会話の表示に時系列で出す。  # pyfltr: allow-comment
         # 監査のための別の記録は溜めない。  # pyfltr: allow-comment

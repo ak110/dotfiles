@@ -18,48 +18,27 @@ fn idle_rendering_uses_activity_timestamp_not_launch_age() {
     }
 }
 
+/// 速度と接続の種別の表示を、Pythonの一覧と同じ見本で確かめる。  pyfltr: allow-comment
 #[test]
-fn speed_suffix_follows_codex_state_and_preserves_legacy_rows() {
-    for (engine, fast, effort, expected) in [
-        (
-            "codex",
-            Some(true),
-            Some("medium"),
-            "label (codex:model/medium@fast)",
-        ),
-        ("codex", Some(true), None, "label (codex:model@fast)"),
-        (
-            "codex",
-            Some(false),
-            Some("medium"),
-            "label (codex:model/medium)",
-        ),
-        ("codex", None, Some("medium"), "label (codex:model/medium)"),
-        (
-            "claude",
-            Some(true),
-            Some("medium"),
-            "label (claude:model/medium)",
-        ),
-        (
-            "agy",
-            Some(true),
-            Some("medium"),
-            "label (agy:model/medium)",
-        ),
-    ] {
+fn session_names_follow_shared_examples() {
+    let contract: Value = serde_json::from_str(STATE_CONTRACT).unwrap();
+    for example in contract["session_names"].as_array().unwrap() {
         let mut row = session(
-            "speed",
-            engine,
-            Value::String("model".into()),
+            "name",
+            example[0].as_str().unwrap(),
+            example[1].clone(),
             ("execute", "delegate"),
             ("", "label"),
             "2025-12-31T23:59:30+00:00",
         );
-        row["effort"] = serde_json::json!(effort);
-        if let Some(enabled) = fast {
-            row["fast_mode"] = serde_json::json!(enabled);
+        row["effort"] = example[2].clone();
+        for (key, value) in [("fast_mode", &example[3]), ("connection", &example[4])] {
+            row.as_object_mut().unwrap().remove(key);
+            if !value.is_null() {
+                row[key] = value.clone();
+            }
         }
+        let expected = example[5].as_str().unwrap();
         let parsed = parse_session(&row).unwrap();
         assert_eq!(display_name(&parsed, 0), expected);
         let file = state_file("root.json", Value::Null, serde_json::json!([row]));

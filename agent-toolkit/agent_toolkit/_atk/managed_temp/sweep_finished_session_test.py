@@ -11,12 +11,21 @@ from types import SimpleNamespace
 import pytest
 
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._atk.managed_temp import finished_sessions, resources, sweep
-from agent_toolkit._atk.managed_temp.sweep_test_support import _NOW, _age
+from agent_toolkit._atk.managed_temp import finished_sessions, paths, resources, sweep
+from agent_toolkit._atk.managed_temp.sweep_test_support import _NOW, _age, _first_sweep_done
 from agent_toolkit._atk.managed_temp.sweep_test_support import _default_free_ratio as _default_free_ratio
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import lease as wi_lease
-from agent_toolkit._common import process_identity, registry_index, session_registry
+from agent_toolkit._common import (
+    delegated_session,
+    message_format,
+    process_identity,
+    registry_index,
+    session_registry,
+    session_review_storage,
+    session_state,
+    state_paths,
+)
 from agent_toolkit._testing import managed_temp_support
 from agent_toolkit._testing.git_repository import init_repository, run_git
 
@@ -159,3 +168,190 @@ def test_finished_session_keeps_registered_worktree_and_reclaims_siblings(tmp_pa
 
     assert area / "work" in deleted and area / "bundle.git" in deleted
     assert (worktree / "dirty").is_file()
+
+
+def _register_contract(session_id: str, state: str, contract: pathlib.Path) -> None:
+    notice = message_format.auto_message(
+        f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{contract / 'work-contract.md'}\n本文",
+        source="agents-server",
+        kind=delegated_session.OWN_CONTRACT_KIND,
+    )
+    _register(session_id, state=state)
+    path = session_registry.registry_directory() / f"{session_id}.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**record, "prompt": f"依頼\n\n{notice}"}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("pressure", [False, True], ids=["daily", "pressure"])
+def test_automated_sessions_and_auxiliary_areas_reclaim_after_one_hour(
+    dead_token: str, monkeypatch: pytest.MonkeyPatch, pressure: bool
+) -> None:
+    if pressure:
+        _first_sweep_done()
+        monkeypatch.setattr(sweep, "_disk_usage", lambda _root: SimpleNamespace(total=1000, free=20))
+
+    manual = _session("manual-two-hours", owner=dead_token)
+    marked = _session("auto-marked", owner=dead_token)
+    (marked / paths.AUTOMATED_SESSION_MARKER).write_text("", encoding="utf-8")
+    delegated_done = _session("auto-registry", owner=sweep.owner_token())
+    _register("auto-registry", state="terminal")
+    recent_auto = _session("auto-recent", owner=dead_token)
+    (recent_auto / paths.AUTOMATED_SESSION_MARKER).write_text("", encoding="utf-8")
+
+    runs_dir = state_paths.state_dir() / "run-skill" / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    run_done = _session("run-skill-done", owner=dead_token)
+    (runs_dir / ("a" * 32 + ".json")).write_text(
+        json.dumps({"session_id": "run-skill-done", "status": "completed"}), encoding="utf-8"
+    )
+    run_paused = _session("run-skill-paused", owner=dead_token)
+    (runs_dir / ("b" * 32 + ".json")).write_text(
+        json.dumps({"session_id": "run-skill-paused", "status": "interrupted"}), encoding="utf-8"
+    )
+
+    supervisor_dir = state_paths.state_dir() / "process-loop" / "supervisor"
+    supervisor_dir.mkdir(parents=True, exist_ok=True)
+    orchestrator = _session("idle-orchestrator", owner=dead_token)
+    _register("idle-orchestrator", state="released")
+    (supervisor_dir / "state.json").write_text(
+        json.dumps({"supervisor_id": "sup-1", "orchestrator": "idle-orchestrator"}), encoding="utf-8"
+    )
+
+    contract_done, contract_active, contract_unregistered = (
+        managed_temp.create_managed_temp("work-contract") for _ in range(3)
+    )
+    for contract in (contract_done, contract_active, contract_unregistered):
+        (contract / "work-contract.md").write_text("契約", encoding="utf-8")
+    _register_contract("finished-worker", "terminal", contract_done)
+    _register_contract("running-worker", "running", contract_active)
+
+    batch_done = managed_temp.create_managed_temp("review-batch")
+    (batch_done / "conversation.md").write_text("done", encoding="utf-8")
+    batch_failed = managed_temp.create_managed_temp("review-batch")
+    (batch_failed / "conversation.md").write_text("retry", encoding="utf-8")
+    review_runs = session_review_storage.directory() / "runs"
+    review_runs.mkdir(parents=True, exist_ok=True)
+    (review_runs / ("c" * 32 + ".json")).write_text(
+        json.dumps({"status": "completed", "prepared": [{"work_dir": str(batch_done)}]}), encoding="utf-8"
+    )
+    (review_runs / ("d" * 32 + ".json")).write_text(
+        json.dumps({"status": "failed", "prepared": [{"work_dir": str(batch_failed)}]}), encoding="utf-8"
+    )
+
+    two_hours = 2 / 24
+    for target in (
+        manual,
+        marked,
+        delegated_done,
+        run_done,
+        run_paused,
+        orchestrator,
+        contract_done,
+        contract_active,
+        contract_unregistered,
+        batch_done,
+        batch_failed,
+    ):
+        _age(target, two_hours)
+    _age(recent_auto, 0.5 / 24)
+
+    result = managed_temp.sweep_managed_temp(now=_NOW, force=not pressure)
+    assert not result.failed
+    deleted = set(result.deleted)
+
+    assert {marked, delegated_done, run_done, contract_done, batch_done} <= deleted
+    for kept in (manual, recent_auto, run_paused, orchestrator, contract_active, contract_unregistered, batch_failed):
+        assert kept not in deleted and kept.is_dir()
+
+
+def _refer(source: str, target: pathlib.Path) -> None:
+    """前任の領域にある記録を、後任が読む入力から参照する。  pyfltr: allow-comment"""
+    text = f"引き継ぎ記録: {target}\n続きはこの記録から始める"
+    if source == "lane-report":
+        path = state_paths.state_dir() / "lanes" / "repo" / "reports" / "lane-1-blocked.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"blocker": {"detail": text}}, ensure_ascii=False), encoding="utf-8")
+    elif source == "released-followup":
+        # 解放の書き手を通し、依頼と追送の本文が入れ子の欄へ移った記録にする。  # pyfltr: allow-comment
+        _session("living-parent", owner=sweep.owner_token())
+        _register("successor", state="terminal", launcher="living-parent")
+        path = session_registry.registry_directory() / "successor.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(
+            json.dumps({**record, "prompt": "依頼", "followup_prompts": [text]}, ensure_ascii=False), encoding="utf-8"
+        )
+        assert session_registry.release("successor", reason="retention_expired")
+        assert "followup_prompts" not in json.loads(path.read_text(encoding="utf-8"))
+    elif source == "running-request":
+        _register("successor", state="running")
+        path = session_registry.registry_directory() / "successor.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**record, "prompt": text}, ensure_ascii=False), encoding="utf-8")
+    else:
+        _lease("successor")
+        notes = pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"])
+        with (notes / "2026" / "10" / "20261025-000000-001.md").open("a", encoding="utf-8") as entry:
+            entry.write(text)
+
+
+@pytest.mark.parametrize("source", ["lane-report", "running-request", "released-followup", "processing-wi"])
+def test_records_referenced_by_the_successor_survive_early_reclaim(dead_token: str, source: str) -> None:
+    handoff, evidence, unrelated = (_session(name, owner=dead_token) for name in ("previous", "older", "unrelated"))
+    for area in (handoff, evidence, unrelated):
+        (area / paths.AUTOMATED_SESSION_MARKER).write_text("", encoding="utf-8")
+    record = handoff / "handoff-lane.md"
+    record.write_text(f"証拠の置き場（`$D`）: `{evidence}`\n", encoding="utf-8")
+    _refer(source, record)
+    for area in (handoff, evidence, unrelated):
+        _age(area, 2)
+
+    deleted = _sweep()
+
+    assert unrelated in deleted
+    assert handoff not in deleted and evidence not in deleted
+
+
+def test_unreadable_reference_stops_early_reclaim(dead_token: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    area = _session("unknown-references", owner=dead_token)
+    (area / paths.AUTOMATED_SESSION_MARKER).write_text("", encoding="utf-8")
+    _age(area, 2)
+
+    def fail(*_args: object) -> set[pathlib.Path]:
+        raise OSError("読めない")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(finished_sessions, "_referenced_areas", fail)
+        assert area not in _sweep()
+    assert area in _sweep()
+
+
+def test_hook_state_keeps_wi_owner_and_child_of_living_session(dead_token: str) -> None:
+    _session("ended-parent", owner=dead_token)
+    _session("living-parent", owner=sweep.owner_token())
+    _register("owner", state="terminal", launcher="ended-parent")
+    _register("child", state="terminal", launcher="living-parent")
+    _register("done", state="terminal", launcher="ended-parent")
+    _lease("owner")
+    for name in ("owner", "child", "done"):
+        session_state.update_state(name, session_state.set_automated_session)
+        _age(session_state.state_path(name), 2)
+
+    removed = session_state.sweep_stale_states(
+        now=_NOW.timestamp(), protected_sessions=finished_sessions.protected_state_sessions
+    )
+
+    assert removed == 1
+    assert not session_state.state_path("done").exists()
+
+
+def test_hook_state_automated_flag_marks_session_for_one_hour_reclaim(dead_token: str) -> None:
+    area = _session("state-marked", owner=dead_token)
+    (session_state.state_path("state-marked").parent.parent / "session-activity").mkdir(parents=True, exist_ok=True)
+    identity = process_identity.ProcessIdentity(999999, 1.0, "dead")
+    (state_paths.state_dir() / "session-activity" / "state-marked.json").write_text(
+        json.dumps({"root_process": identity.payload()}), encoding="utf-8"
+    )
+    session_state.update_state("state-marked", session_state.set_automated_session)
+    _age(area, 2 / 24)
+
+    assert area in _sweep()
