@@ -359,7 +359,8 @@ def _automatic(snapshot: allocation.Snapshot) -> AutomaticReview:
         "started_at": review.started_at,
         "retry_after": review.retry_after,
         "failures": review.failures,
-        "failure_reason": review.failure_reason,
+        # 旧版は理由の原文を保存していた。通知と`atk config usage`・画面の全てがこの値を使う。  pyfltr: allow-comment
+        "failure_reason": allocation.failure_excerpt(review.failure_reason) if review.failure_reason else None,
         "stopped": bool(review.stopped_on),
     }
 

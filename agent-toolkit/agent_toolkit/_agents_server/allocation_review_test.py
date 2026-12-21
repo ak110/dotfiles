@@ -460,6 +460,30 @@ def test_notice_tells_each_failure_before_and_after_the_stop(tmp_path, monkeypat
     assert startup and startup in notice
 
 
+@pytest.mark.usefixtures("_isolate_platformdirs")
+def test_a_reason_saved_by_an_older_version_is_redacted_everywhere(monkeypatch):
+    """旧版は理由の原文だけを保存し、各回の理由の表を持たない。  pyfltr: allow-comment"""
+    store, _now = _fail_reviews(monkeypatch, [("理由", None)] * 3)
+    raw = "見直しのstart要求が拒否された:\n api_key=hidden-value " + "x" * 3000
+    with usage_observation.allocation_database(store._root, write=True) as db:  # noqa: SLF001
+        assert db is not None
+        db.execute("DELETE FROM review_failures")
+        old = store._automatic(db).model_copy(update={"failure_reason": raw})  # noqa: SLF001
+        store._save_automatic(db, old)  # noqa: SLF001
+    shown = usage_control.projection()["automatic_review"]["failure_reason"]
+    for text in (_queue_notice(), usage_control.review_notice(), shown):
+        assert text and "start要求が拒否された" in text
+        assert "hidden-value" not in text and "x" * 200 not in text
+    assert shown is not None and len(shown) <= 200
+
+
+@pytest.mark.usefixtures("_isolate_platformdirs")
+def test_the_saved_reason_is_redacted(monkeypatch):
+    store, _now = _fail_reviews(monkeypatch, [("拒否: api_key=hidden-value " + "x" * 3000, None)])
+    saved = store.automatic_review().failure_reason
+    assert saved and "拒否" in saved and "hidden-value" not in saved and len(saved) <= 200
+
+
 @pytest.mark.parametrize("resolution", ["入力の変化", "判断の保存"])
 @pytest.mark.usefixtures("_isolate_platformdirs")
 def test_notice_disappears_when_the_stop_is_resolved(tmp_path, monkeypatch, resolution):

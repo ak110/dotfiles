@@ -217,6 +217,11 @@ class Claim(_Record):
         return now < self.expires_at and (basis is None or self.basis is None or basis == self.basis)
 
 
+def failure_excerpt(reason: str) -> str:
+    """見直しの失敗の理由を、通知と画面に出せる形（秘匿値を伏せた200字まで）にする。  pyfltr: allow-comment"""
+    return diagnostic_redaction.diagnostic_excerpt(reason, prefix_chars=_FAILURE_REASON_CHARS, collapse_whitespace=True)
+
+
 class AutomaticReview(_Record):
     started_at: float | None = None
     retry_after: float | None = None
@@ -359,11 +364,11 @@ class Store:
         at: float,
         session_id: str | None = None,
     ) -> AutomaticReview:
-        finished = review.finished(_read(db, self._environment).snapshot, inputs, reason, at)
+        safe = failure_excerpt(reason)
+        finished = review.finished(_read(db, self._environment).snapshot, inputs, safe, at)
         self._save_automatic(db, finished)
         db.execute(_FAILURES_TABLE)
         if finished.failures > review.failures:
-            safe = diagnostic_redaction.diagnostic_excerpt(reason, prefix_chars=_FAILURE_REASON_CHARS, collapse_whitespace=True)
             db.execute("INSERT INTO review_failures VALUES (?, ?, ?, ?)", (self._environment, at, safe, session_id))
         kept = _FAILURES_KEPT if finished.failures else 0
         db.execute(
