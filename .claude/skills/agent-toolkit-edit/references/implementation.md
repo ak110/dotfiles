@@ -41,7 +41,7 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 - 標準ライブラリの遮蔽バグを防ぐため、モジュール名は接頭辞を除いて組み込み名や標準ライブラリ名に重ねず役割が分かる名前を付ける。
 - テストの配置は`.claude/skills/develop-dotfiles/SKILL.md`「テスト配置」に従う。
 - agent-toolkitの中でGitを起動するときは`agent_toolkit._git.command.run`を使う（`text=True`で渡した文字列の`input`も、UTF-8のバイト列として子プロセスへ渡る）。
-- 保存済みの計画とAWIを読む共通の解析（見出し・表・計画メタ情報・原因分析の行頭語）は`agent-toolkit/agent_toolkit/_plan/structure/`にある。
+- 保存済みの計画とAWIを読む共通の解析（見出し・表・計画メタ情報・原因分析の行頭語）と、`atk wi add`が原因分析の`再発:`の行を確かめる検査は`agent-toolkit/agent_toolkit/_plan/structure/`にある。
   現行の計画の成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`が定める。
   解析の追加では、見出しの親子、コードブロック、段落と表の構文境界をテスト入力へ加える。
 
