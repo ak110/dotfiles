@@ -1,5 +1,5 @@
 ---
-verified-digest: 701794b06f9d32f6e5a55adf5c7d8e9ebadb52be07e15cf549d8862f770ce1d1
+verified-digest: 9018490722a8c75ab075346ab24588c004af5db7d9dbf5a1f294840881951641
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -243,6 +243,9 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 同日、`--run-verification`の出力へ検査ごとの終了コードと、差分が空の時の表示を足した（`lane_integration.py`・`lane_integration_steps.py`、WI 20261221-141439-001）。
 差分が空かの判定は作業ツリーの読み取りだけで、登録・排他・Gitの状態を書く経路は変えていない。
 Linuxで全16シナリオ（104.80秒）と7つの変異を実行し、違反はなく変異も検出された。
+同日、`check-lane-publication`・`publish-candidate`の拒否文言とヘルプへ、統合先と同じbranchへ送る時の指定を足した（`lane_publication.py`、WI 20261221-142637-001）。
+受理する引数の組と照合は変えていない。
+Linuxで全16シナリオ（74.42秒）を再実行し、違反はなかった。
 
 ## 検査が働く証拠
 

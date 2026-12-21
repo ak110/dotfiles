@@ -20,6 +20,7 @@ writes_worktree: false
 
 `cwd`のブランチや追跡設定を変えず、`agent-toolkit:publish-changes`に従い採番・`atk run-script publish-candidate`でのpush・CI監視・公開後操作を進める。
 `回収するレーン`は各所有登録を`--lane-record`に渡す。
+統合先と同じbranchへ送る時は`--destination`系を付けず`--base`だけを渡す。
 使い方が変わるときは`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」でガイドと案内を検収する。
 CI失敗のコード修正は行わず、即時通知と`CI修正待ち`返却で委譲元へ戻す。
 ユーザーの操作待ちで止まったら、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」に従い、`external_wait`の理由に`ユーザー操作依頼:`欄を含めて返す。

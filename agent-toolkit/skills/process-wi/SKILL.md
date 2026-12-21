@@ -65,7 +65,7 @@ dotfilesでは`docs/development/design-release-branches.md`「定時便の開始
 それ以外のリリースは締切の伝言ごとに未反映分とCI成功を確かめ、プロジェクトの公開規範で決める。
 進行を妨げる不具合の修正が未リリースなら緊急便を判定する。
 
-公開前に`atk run-script check-lane-publication`で未処置WI・未統合差分がないことを確かめる。
+公開前に`atk run-script check-lane-publication`で未処置WI・未統合差分がないことを確かめる（統合先と同じbranchへ送る時は`--destination`系を付けず`--base`だけを渡す）。
 担当を移す時は元の場所で公開を終える。
 単回でも全件処置・最終化済みで未統合差分がなく、集約などで使い終えたレーンの統合報告と検証結果をレーン外へ引き継ぐ。
 `publication`の`回収するレーン`（直接公開は`publish-candidate`の`--lane-record`）に渡して送信後に回収し、残りは理由解消と公開検収の後に`atk lane delete --record <所有登録>`で回収する。
