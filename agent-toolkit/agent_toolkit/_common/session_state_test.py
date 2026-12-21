@@ -18,11 +18,13 @@ import pytest
 
 from agent_toolkit._common import session_state
 from agent_toolkit._common.session_state import (  # noqa: E402
+    AUTOMATED_STATE_MAX_AGE_SECONDS,
     STALE_STATE_MAX_AGE_SECONDS,
     clear_session_state,
     delete_state,
     inherit_state_from_transcript,
     read_state,
+    set_automated_session,
     state_path,
     sweep_stale_states,
     update_state,
@@ -387,6 +389,43 @@ class TestSweepStaleStates:
 
         monkeypatch.setattr(session_state.session_activity, "living_root_session_ids", list_living)
         assert sweep_stale_states() == 0
+
+    def test_manual_two_day_state_does_not_list_living_and_automated_reclaims_after_one_day(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        two_days = AUTOMATED_STATE_MAX_AGE_SECONDS * 2
+        update_state("manual", lambda state: {**state, "manual_flag": True})
+        self._age(state_path("manual"), two_days)
+
+        def fail_if_listed(**_kwargs: object) -> frozenset[str]:
+            pytest.fail("手動状態だけなのに生存する会話を列挙した")
+
+        monkeypatch.setattr(session_state.session_activity, "living_root_session_ids", fail_if_listed)
+        assert sweep_stale_states() == 0
+        assert read_state("manual") == {"manual_flag": True}
+
+        for sid in ("auto-done", "auto-live", "auto-orch", "auto-run-paused", "auto-fresh"):
+            update_state(sid, set_automated_session)
+        for sid in ("auto-done", "auto-live", "auto-orch", "auto-run-paused"):
+            self._age(state_path(sid), AUTOMATED_STATE_MAX_AGE_SECONDS + 60)
+
+        state_root = state_path("unused").parent.parent
+        supervisor_dir = state_root / "process-loop" / "supervisor"
+        supervisor_dir.mkdir(parents=True, exist_ok=True)
+        (supervisor_dir / "state.json").write_text(json.dumps({"orchestrator": "auto-orch"}), encoding="utf-8")
+        runs_dir = state_root / "run-skill" / "runs"
+        runs_dir.mkdir(parents=True, exist_ok=True)
+        (runs_dir / ("f" * 32 + ".json")).write_text(
+            json.dumps({"session_id": "auto-run-paused", "status": "interrupted"}), encoding="utf-8"
+        )
+
+        monkeypatch.setattr(
+            session_state.session_activity, "living_root_session_ids", lambda **_kwargs: frozenset({"auto-live"})
+        )
+        assert sweep_stale_states() == 1
+        assert not state_path("auto-done").exists()
+        for kept in ("manual", "auto-live", "auto-orch", "auto-run-paused", "auto-fresh"):
+            assert state_path(kept).is_file()
 
     @staticmethod
     def _age(path: pathlib.Path, seconds: float) -> None:

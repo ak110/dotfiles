@@ -24,6 +24,11 @@ FINISHED_SESSION_MAX_AGE_SECONDS = 24 * 60 * 60
 pyfltr: allow-comment
 """
 
+AUTOMATED_SESSION_MAX_AGE_SECONDS = 60 * 60
+"""終了を確かめた自動起動の会話・作業契約・振り返り準備の領域を、最終更新から回収するまでの秒数。  pyfltr: allow-comment"""
+
+AUTOMATED_SESSION_MARKER = ".automated-session"
+
 LEGACY_MARKER_NAME = ".agent-toolkit-managed-temp.json"
 """領域の内側へ書かれていた管理情報のファイル名。旧形式を使うプロセスとの混在期間の判定にだけ読む。"""
 
