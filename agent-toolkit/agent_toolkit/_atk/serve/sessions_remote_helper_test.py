@@ -4,6 +4,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import threading
@@ -455,7 +456,10 @@ async def test_entries_from_an_old_remote_helper_are_not_excluded(tmp_path: path
 
 
 def test_remote_helper_is_started_with_observation_dependencies() -> None:
-    argv = _atk_serve_remote.remote_command_argv(sessions.REMOTE_BOOTSTRAP, "serve", [], python="3.15.2", offline=True)
+    (command_line,) = _atk_serve_remote.remote_command_argv(
+        sessions.REMOTE_BOOTSTRAP, "serve", [], python="3.15.2", offline=True
+    )
+    argv = shlex.split(command_line, posix=False)
 
     with_values = [argv[index + 1] for index, value in enumerate(argv) if value == "--with"]
     assert with_values == [

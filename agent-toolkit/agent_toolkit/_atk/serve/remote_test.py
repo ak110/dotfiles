@@ -149,6 +149,9 @@ class _RemoteHost:
         return returncode, stdout, (trace + stderr).replace(b"\n", self.newline)
 
     def _run(self, command: list[str]) -> tuple[int, bytes, bytes]:
+        import shlex  # noqa: PLC0415
+
+        command = shlex.split(" ".join(command), posix=False)
         if command[command.index("uv") + 1] == "python":
             self.listings += 1
             entries = [{"implementation": "cpython", "version": version} for version in self.installed]

@@ -221,3 +221,51 @@ def test_publisher_status(
         assert command not in text
     else:
         assert f"publisher {owner} {label}" in text and "取り込み待ち 2件" in text and command in text
+
+
+def test_publisher_status_groups_repositories_by_owner_and_state(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_toolkit._atk import config_settings, publisher, publisher_gate  # noqa: PLC0415
+    from agent_toolkit._atk.loop import publisher_status, snapshot  # noqa: PLC0415
+    from agent_toolkit._testing import wi_entry_files  # noqa: PLC0415
+
+    owner_unknown = publisher.Publisher("scorpionfish04", "shimoyama", "Linux")
+    owner_stopped = publisher.Publisher("circe", "eco", "Linux")
+    owner_running = publisher.Publisher("euryale", "aki", "Linux")
+    repos = {
+        "10.230.22.47/aiinfra/ansible": owner_unknown,
+        "github.com/ak110/dotfiles": owner_unknown,
+        "github.com/ak110/pyfltr": owner_unknown,
+        "github.com/ak110/glatasks": owner_stopped,
+        "github.com/ak110/smpr": owner_running,
+    }
+    states = {
+        owner_unknown: "unknown",
+        owner_stopped: "stopped",
+        owner_running: "running",
+    }
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {name: {} for name in repos})
+    monkeypatch.setattr(publisher, "get_publisher", lambda name: repos[name])
+    monkeypatch.setattr(publisher_gate, "publisher_state", lambda owner: states[owner])
+    for index, target in enumerate(("github.com/ak110/dotfiles", "github.com/ak110/dotfiles", "github.com/ak110/glatasks")):
+        wi_entry_files.entry_path(tmp_path, f"20261221-120000-00{index + 1}.md").write_text(
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: {target}\nmerge_branch: feat/x\n---\n\n# Changes\n",
+            encoding="utf-8",
+        )
+
+    notices = publisher_status.notices(lambda: snapshot.scan_entries(tmp_path))
+
+    assert len(notices) == 2
+    grouped, single = notices
+    assert f"publisher {owner_unknown} 応答なし（稼働は不明）（3件）" in grouped
+    assert "10.230.22.47/aiinfra/ansible（取り込み待ち 0件）" in grouped
+    assert "github.com/ak110/dotfiles（取り込み待ち 2件）" in grouped
+    assert "github.com/ak110/pyfltr（取り込み待ち 0件）" in grouped
+    for name in ("10.230.22.47/aiinfra/ansible", "github.com/ak110/dotfiles", "github.com/ak110/pyfltr"):
+        assert f"atk config repos set {name} --publisher here" in grouped
+    assert single.startswith("github.com/ak110/glatasks: ")
+    assert f"publisher {owner_stopped} 停止、取り込み待ち 1件。" in single
+    assert "atk config repos set github.com/ak110/glatasks --publisher here" in single
+    assert all("smpr" not in line for line in notices)
