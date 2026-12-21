@@ -94,6 +94,9 @@ PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_credits_provider"})
 
 PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
 PAYG_ACCOUNT_KEYS = frozenset(payg_budget.account_setting_key(engine) for engine in payg_budget.ENGINES)
+# 従量課金のアカウント名ごとに週予算を持つ`account_settings`の行のengineと、対象のengine。  pyfltr: allow-comment
+PAYG_ROW_ENGINES = {f"{engine}-payg": engine for engine in payg_budget.ENGINES}
+_BUDGET_ENGINES = {payg_budget.budget_setting_key(engine): engine for engine in payg_budget.ENGINES}
 
 SHARED_SETTINGS_FILENAME = "atk-config.json"
 SHARED_SETTINGS_MIGRATION_MESSAGE = "chore: migrate shared agent settings"
@@ -149,7 +152,7 @@ MUTABLE_KEY_DEFAULTS = {
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
     "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
-    "gemini_payg_weekly_budget_usd": "端末の請求先ごとに従量課金の上限を決めるため",
+    **dict.fromkeys(PAYG_BUDGET_KEYS, "アカウント名の無い端末の値を、別のアカウントの端末へ及ぼさないため"),
     "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
     "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
@@ -172,8 +175,6 @@ HOST_SETTING_REASONS = {
     env_values.PROTECTED_VALUES: "秘匿値を共有のリポジトリへ複製しないため",
     "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
     "codex_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
-    "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
-    "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "claude_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
     "codex_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
 }
@@ -449,7 +450,7 @@ _SETTING_DESCRIPTIONS = {
     "gemini_credits_api_key": env_values.GEMINI_NOTICE,
     "gemini_payg_api_key": "agyの従量課金用キー",
     "gemini_payg_weekly_budget_usd": "Geminiの従量課金APIの週次上限（USD）",
-    "gemini_payg_account": "同じ請求先の端末で同じ名前を指定すると、合計使用額を週次上限の最小値と比べます。",
+    "gemini_payg_account": "同じ請求先の端末で同じ名前にすると、週次上限を1つの値で共有し、合計使用額をその上限と比べます。",
     "execute_model": "実装を担当するモデル候補",
     "review_model": "通常のレビューを担当するモデル候補",
     "review_fast_model": "一括置換後レビューを担当するモデル候補",
@@ -462,15 +463,15 @@ _SETTING_DESCRIPTIONS = {
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD）",
     "claude_payg_account": (
-        "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
+        "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、週次上限を1つの値で共有し、使用額の合計で判定する"
     ),
     "codex_payg_account": (
-        "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
+        "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、週次上限を1つの値で共有し、使用額の合計で判定する"
     ),
     "codex_auto_reset": (
         "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか（trueの間は週次枠の取り置きで止めない）"
     ),
-    "account_settings": "アカウントごとの設定の表（Codexの自動リセット）",
+    "account_settings": "アカウントごとの設定の表（Codexの自動リセットと従量課金の週次上限）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
     "session_review_auto_start": "会話の終わりに振り返りの候補を自動で処理するか",
@@ -546,7 +547,7 @@ def setting_format(key: str) -> str:
         "ops_sources": "名前name、起票先repo、読み取り専用の引数配列argvを持つJSONオブジェクトの配列",
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
-        "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
+        "account_settings": "<engine>:<アカウント識別子>か<engine>-payg:<従量課金のアカウント名>をキーとする、設定キーと値の表",
         "progress_report_minutes": "0以上の整数（分）",
         "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
         "serve_host": "空でないホスト名またはIPアドレス",
@@ -608,6 +609,16 @@ def account_identifier(engine: str, raw: object) -> str | None:
     return f"{engine}:{raw}"
 
 
+def _account_row_keys(engine: str, identifier: str) -> tuple[str, ...] | None:
+    """行に置けるキーを返す。行のキーとして使えない名前は`None`にする。  pyfltr: allow-comment"""
+    if payg_engine := PAYG_ROW_ENGINES.get(engine):
+        valid = bool(identifier) and payg_budget.parse_account(identifier) == identifier
+        return (payg_budget.budget_setting_key(payg_engine),) if valid else None
+    if engine not in ACCOUNT_SETTING_KEYS or account_identifier(engine, identifier) is None:
+        return None
+    return ACCOUNT_SETTING_KEYS[engine]
+
+
 def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[str, dict[str, str]]:
     """`account_settings`の値を検査し、行のキーごとの設定値の表として返す。  pyfltr: allow-comment
 
@@ -624,21 +635,23 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
     parsed: dict[str, dict[str, str]] = {}
     for account, row in table.items():
         engine, separator, identifier = account.partition(":")
-        if keep_unknown and engine not in ACCOUNT_SETTING_KEYS and separator and isinstance(row, dict):
+        if keep_unknown and engine not in ACCOUNT_SETTING_KEYS | PAYG_ROW_ENGINES and separator and isinstance(row, dict):
             parsed[account] = dict(row)
             continue
-        if engine not in ACCOUNT_SETTING_KEYS or not separator or account_identifier(engine, identifier) is None:
-            raise ValueError(Check.MISTAKE.explain(f"アカウントの行のキーが不正である: {account}（codex:<識別子>で指定する）"))
+        if (keys := _account_row_keys(engine, identifier)) is None:
+            raise ValueError(
+                Check.MISTAKE.explain(
+                    f"アカウントの行のキーが不正である: {account}（codex:<識別子>か<engine>-payg:<アカウント名>で指定する）"
+                )
+            )
         if not isinstance(row, dict):
             raise ValueError(Check.MISTAKE.explain(f"{account}の行はJSONオブジェクトで指定する"))
         for key, setting in row.items():
-            if keep_unknown and key not in ACCOUNT_SETTING_ENGINE:
-                continue
-            if key not in ACCOUNT_SETTING_KEYS[engine]:
+            if key not in keys:
+                if keep_unknown:
+                    continue
                 raise ValueError(
-                    Check.MISTAKE.explain(
-                        f"{account}の行に置けないキーである: {key}（{', '.join(ACCOUNT_SETTING_KEYS[engine])}だけを置ける）"
-                    )
+                    Check.MISTAKE.explain(f"{account}の行に置けないキーである: {key}（{', '.join(keys)}だけを置ける）")
                 )
             if not isinstance(setting, str):
                 raise ValueError(Check.MISTAKE.explain(f"{account}の{key}は文字列で指定する"))
@@ -646,6 +659,30 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
         if row:
             parsed[account] = dict(row)
     return parsed
+
+
+def payg_budget_row(key: str, *, local: Mapping[str, str]) -> str | None:
+    """この端末の従量課金のアカウント名から、週予算を置く`account_settings`の行のキーを返す。  pyfltr: allow-comment
+
+    アカウント名が空の端末と、週予算でないキーは`None`にし、端末の保存値を使わせる。
+    アカウント名は一時指定できないため、環境変数と端末の保存値だけを見る。
+    """
+    engine = _BUDGET_ENGINES.get(key)
+    if engine is None:
+        return None
+    account_key = payg_budget.account_setting_key(engine)
+    name = payg_budget.parse_account(
+        runtime_environment.environment().get(config_env_name(account_key), "") or local.get(account_key, "")
+    )
+    return f"{engine}-payg:{name}" if name else None
+
+
+def payg_account_budget(
+    key: str, *, local: Mapping[str, str], shared: Mapping[str, str] | None = None
+) -> tuple[str | None, str | None]:
+    """週予算を置く行のキーと、その行に保存された値を返す。  pyfltr: allow-comment"""
+    row = payg_budget_row(key, local=local)
+    return row, account_row(row, local=local, shared=shared).get(key) if row else None
 
 
 def parse_private_terms(value: str) -> tuple[str, ...]:
@@ -914,6 +951,7 @@ def raw_mutable_setting(
 
     `account`は`account_identifier`の形の行のキーで、アカウントごとに値を持てるキーだけが表を引く。
     アカウントごとに値を持てるキーはホストの保存値を読まず、行に値がなければ初期値を返す。
+    従量課金の週予算は、アカウント名のある端末ではその名前の行を端末の保存値より先に使う。
     """
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
@@ -926,6 +964,8 @@ def raw_mutable_setting(
         local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:
         return json.dumps(_merged_repositories(local.get(key, "{}")), ensure_ascii=False)
+    if key in PAYG_BUDGET_KEYS and (budget := payg_account_budget(key, local=local, shared=shared)[1]) is not None:
+        return budget
     if key in SHARED_SETTING_KEYS:
         # 端末側に残る共有キーは共有設定へ移すまでの値で、共有に値があれば共有の値で動く。  pyfltr: allow-comment
         if shared is None:

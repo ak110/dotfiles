@@ -37,6 +37,8 @@
    マーカーなしの補助試験は通常のpytestとして別に渡す。
    CLIはmanifestの`verification`の空の配列も受け付けるが、`--run-verification`で統合先のmergeが要るときは空だと止まる。
    統合許可を求める前に、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を常に実行する。
+   出力の`project_verification_checks`は、統合時の検証が今の差分で選ぶ検査の名前（まだ実行していない）である。
+   名前は`scripts/pyfltr_precommit.py --integration <統合先の完全OID> --list-checks`が、実行時と同じ選択処理から出す。
    `project_verification`が空なら実行する統合時の検証はない。
    空でなければ、そのargvを承認を求めるHEADの作業ツリーで実行し、成功を`integration_ready`の報告へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
    統合時の検証も、`--run-verification`を付けたときだけCLIが統合時に再実行する。

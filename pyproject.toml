@@ -116,6 +116,10 @@ verification = [
     "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--verification-manages-slot", "--integration",
 ]
 
+[tool.agent-toolkit.lane-integration-checks]
+# atk lane integrate --check-onlyが末尾に統合先OIDを渡し、上のverificationが選ぶ検査の名前を、実行せずに取得する。
+list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--list-checks", "--integration"]
+
 [tool.agent-toolkit.lane-run]
 # lane-runは{target_branch}を登録済みの統合先ブランチ名に置き換え、末尾に分岐点のOIDを渡す。
 verification = ["uv", "run", "--frozen", "python", "scripts/lane_candidate.py", "--target-branch", "{target_branch}"]

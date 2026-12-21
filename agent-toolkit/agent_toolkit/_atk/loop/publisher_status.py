@@ -1,4 +1,4 @@
-"""公開担当を移すか決めるための、CLIと画面に共通の案内。  pyfltr: allow-comment"""
+"""公開担当を移すか決めるための、CLIの案内。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 

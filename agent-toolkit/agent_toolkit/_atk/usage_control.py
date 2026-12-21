@@ -496,7 +496,7 @@ def _basis(
     gemini = [
         credits_available(config.get("gemini_credits_api_key", ""), snapshot),
         bool(config.get("gemini_payg_api_key")),
-        config.get("gemini_payg_weekly_budget_usd"),
+        config_settings.raw_mutable_setting("gemini_payg_weekly_budget_usd", local=_sources(), shared={}),
         config.get("gemini_payg_account"),
     ]
     return _digest(
