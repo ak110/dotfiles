@@ -256,13 +256,14 @@ async def test_publisher_guidance_is_left_to_the_cli(
         assert "publisher_notices" not in status
 
 
-@pytest.mark.parametrize("width", (1280, 320))
+@pytest.mark.parametrize(("width", "height"), ((1280, 800), (320, 640), (320, 200)))
 @pytest.mark.asyncio(loop_scope="session")
 async def test_status_shows_the_divisions_and_lanes_of_each_target(
     browser: playwright.async_api.Browser,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     width: int,
+    height: int,
 ) -> None:
     """稼働状況は、対象ごとの区分とレーン数の行をサーバーの結果のまま出し、狭い幅でもはみ出さない。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
@@ -271,7 +272,7 @@ async def test_status_shows_the_divisions_and_lanes_of_each_target(
     rows = [{"name": f"{name}-{i}", "summary": summary} for i in range(8)]
     monkeypatch.setattr(process_loop_status, "_repositories", lambda _operations, _now: (rows, None))
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.set_viewport_size({"width": width, "height": 640 if width == 320 else 800})
+        await page.set_viewport_size({"width": width, "height": height})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
         last = _summary_value(status, rows[-1]["name"])
@@ -279,8 +280,15 @@ async def test_status_shows_the_divisions_and_lanes_of_each_target(
         await expect(last).to_have_text(summary)
         await last.scroll_into_view_if_needed()
         await expect(last).to_be_in_viewport(ratio=0.99)
-        await expect(status.locator("#process-loop-intervene > summary")).to_be_in_viewport(ratio=1)
-        await expect(page.locator(".process-loop-body")).to_be_in_viewport()
-        assert await page.locator(".process-loop-body").evaluate("el => el.clientHeight") > 0
+        body = page.locator(".process-loop-body")
+        await body.scroll_into_view_if_needed()
+        await expect(body).to_be_in_viewport()
+        assert await body.evaluate("el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
+        await status.locator("#process-loop-intervene > summary").click()
+        submit = status.locator("#process-loop-tell-submit")
+        await expect(submit).to_be_enabled()
+        await submit.focus()
+        await submit.scroll_into_view_if_needed()
+        await expect(submit).to_be_in_viewport(ratio=0.99)
         overflow = await page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
         assert overflow <= 0
