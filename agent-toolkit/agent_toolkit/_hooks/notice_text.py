@@ -217,6 +217,10 @@ USER_OUTPUT_MAIN_ONLY = NoticeText(
     "メイン専用ツールのため実行していない。表示・圧縮・反映の成功として扱わない。",
     "結果本文を委譲元へ最終応答で返してください。",
 )
+SUBAGENT_KILL_MAIN_ONLY = NoticeText(
+    "サブエージェントからの`atk agents kill`のため実行していない。対話の会話の権限で、他の担当の作業を止めるおそれがある。",
+    "中断が要る理由と対象の会話IDを、最終応答でメインの会話へ返してください。",
+)
 USER_OUTPUT_CONFLICTING_BODY = NoticeText(
     "`message`と`body_ref`は同時に指定できない。",
     "いずれか一方を指定してください。",
