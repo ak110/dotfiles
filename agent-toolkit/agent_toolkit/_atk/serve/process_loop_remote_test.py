@@ -299,8 +299,13 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
     result = process_loop_remote.query_running(["busy", "idle", "down", "failed"], runner)
 
     here = (str(place.current()), place.current().system)
-    nothing = (None, None, None)
-    assert result == {"busy": (True, *here), "idle": (False, *here), "down": nothing, "failed": nothing}
+    nothing = process_loop_remote.Answer()
+    assert result == {
+        "busy": process_loop_remote.Answer(True, *here),
+        "idle": process_loop_remote.Answer(False, *here),
+        "down": nothing,
+        "failed": nothing,
+    }
     assert {(op, tuple(argv)) for _, op, argv in asked} == {(process_loop_remote.RUNNING, ())}
 
 
@@ -517,3 +522,21 @@ async def test_every_running_place_is_listed_and_read_by_choice(
         store.request("loop-host")
         await _until(lambda: store.loop_hosts == ("",))
         assert await shown("?place=busy") == here
+
+
+@pytest.mark.parametrize(
+    ("extra", "status"),
+    [
+        ({"audit_launching": True}, "running"),
+        ({"audit_succeeded_at": 123}, "success"),
+        ({"audit_last_failure_at": 123}, "failed"),
+    ],
+)
+def test_remote_audit_reports_elapsed_on_its_own_clock(tmp_path, monkeypatch, extra, status):
+    directory = _supervisor(tmp_path, running=True)
+    (directory / "state.json").write_text(
+        json.dumps({"audit_started_at": 100, "audit_places": {"a@host[Linux]": ""}, **extra}), encoding="utf-8"
+    )
+    monkeypatch.setattr(process_loop_remote.time, "time", lambda: 130)
+    payload = process_loop_remote.payload(process_loop_remote.RUNNING, {}, directory)
+    assert payload["audit"] == {"age": 30, "status": status, "places": ["a@host[Linux]"]}

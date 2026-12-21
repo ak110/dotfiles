@@ -4,7 +4,8 @@ model_type: review
 required_inputs:
 - スーパーバイザーの記録
 - 前回の監査結果
-optional_inputs: []
+optional_inputs:
+- 点検する場所
 writes_worktree: false
 ---
 
@@ -17,6 +18,9 @@ writes_worktree: false
 <!-- caller-input:start -->
 - `スーパーバイザーの記録`: `<atkの状態ディレクトリ>/process-loop/supervisor/`の絶対パス。
 - `前回の監査結果`: 前回監査返却ファイルの絶対パスか`なし`。
+- `点検する場所`: `ユーザー@ホスト[OS]`をキー、SSHの接続先を値とするJSON。
+  値が空の場所はこの場所。
+  入力がなければこの場所だけを点検する。
 <!-- caller-input:end -->
 
 ## `atk`の呼び方
@@ -58,7 +62,12 @@ writes_worktree: false
 
 ### 場所ごとの照合
 
-実績は`atk wi process-loop status --local`でマージ用AWIを除いて数え、効率点検後や週の利用枠の保護中は用途別・役割別のコストを確かめる。
+この場所で手順1を行い、ほかの場所では指定の接続先にSSHで接続して、読み取りだけを行う。
+別の場所で読むのは`atk wi process-loop status --json`・`atk wi process-loop snapshot --json`・`atk lane delete --list --summary`だけとし、発話は読まない。
+場所ごとに処理量、レーンの滞留と起こしの途絶を調べ、結果を`処理量と前進`に書く。
+statusかsnapshotを読めなかった場所は`点検できた場所`に含めず、理由を`点検できなかった範囲`に書く。
+
+この場所の実績は`atk wi process-loop status --local`でマージ用AWIを除いて数え、効率点検後や週の利用枠の保護中は用途別・役割別のコストを確かめる。
 `atk wi process-loop tell --status <伝言ID>`で配達と取り下げを区別する。
 照会できなければ未確認として理由を記す。
 継続指示は`--to`の指定先だけ（省略時は全稼働先）で配達の印を調べ、1回限りの指示は共有履歴で最初の印を調べる。
@@ -74,6 +83,7 @@ writes_worktree: false
 
 ```text
 状態: completed
+点検できた場所: <点検できた場所のキーを入力どおりに半角コンマで区切る。なければ「なし」>
 点検した範囲: <前回の監査の時刻から今までなど、読んだ記録の期間>
 オーケストレーターへの伝言:
 - <10分待つと枠・成果・時間を失う項目だけ`【重要】`。事項、所在、求める処置。前回からの持ち越しはそう明記する>

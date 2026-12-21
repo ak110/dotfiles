@@ -209,6 +209,13 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "remote-audit-ignored",
+        "別の場所の監査を見落とした",
+        ("test_remote_audit_retry",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "launch-query-uncaught",
         "性質1: 点検が想定外の例外を出した",
     ),

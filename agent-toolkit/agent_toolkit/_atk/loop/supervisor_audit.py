@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._atk import launch_admission_port
-from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_payg
+from agent_toolkit._atk import launch_admission_port, place
+from agent_toolkit._atk.loop import audit_requests, periodic, place_status, scheduled_release, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_INTERVAL_SECONDS,
@@ -26,7 +27,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     State,
 )
 from agent_toolkit._atk.loop.supervisor_streaks import FailureStreaks
-from agent_toolkit._common import quota_failure
+from agent_toolkit._common import claude_quota_guard, quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
 
@@ -51,6 +52,24 @@ def _execution_exhausted(now: float) -> bool:
         admissions = launch_admission.evaluate("execute")
         # 従量課金の巡も起動と同じ順で判定に含まれる。  pyfltr: allow-comment
         return bool(admissions) and launch_admission.next_candidate(admissions) is None
+    except OSError, ValueError, RuntimeError:
+        return False
+
+
+def local_key() -> str:
+    here = place.current()
+    return f"{here}[{here.system}]"
+
+
+def _paced(now: float) -> bool:
+    try:
+        window, prediction = claude_quota_guard.observed(now=now)
+        return (
+            window is not None
+            and not claude_quota_guard.stale(window, now=now)
+            and claude_quota_guard.evaluate(prediction, window=window).reason == "pace"
+            and launch_admission_port.admissions().claude_new_work_block() is not None
+        )
     except OSError, ValueError, RuntimeError:
         return False
 
@@ -90,6 +109,41 @@ class Audits(FailureStreaks):
             publishing=self.ops.publishing_place,
         )
         return [item for item in due if not item.job.command]
+
+    def _plan_audit(self, now: float) -> bool:
+        st = self.state
+        if now < st.audit_retry_at:
+            return False
+        local = local_key()
+        places = {local: ""}
+        try:
+            remotes = self.ops.audit_remotes()
+        except OSError, ValueError, RuntimeError, subprocess.SubprocessError:
+            remotes = []
+        for remote in remotes:
+            if remote.state != place_status.RUNNING or not remote.system:
+                continue
+            key = f"{remote.name}[{remote.system}]"
+            if key == local:
+                continue
+            places[key] = remote.host
+            audit = remote.audit or {}
+            age = audit.get("age")
+            if (
+                audit.get("status") in ("running", "success")
+                and isinstance(age, (int, float))
+                and 0 <= age < AUDIT_INTERVAL_SECONDS
+                and isinstance(audit.get("places"), list)
+                and local in audit["places"]
+            ):
+                st.audit_deferred_to = key
+                st.audit_retry_at = now + min(600, AUDIT_INTERVAL_SECONDS - age)
+                self._save()
+                return False
+        st.audit_deferred_to = None
+        st.audit_retry_at = 0
+        st.audit_places = places
+        return True
 
     def _audit(self, now: float) -> None:
         """監査役を原則1時間ごとに独立した会話で起動し、turnの終了か打ち切りで破棄する。
@@ -144,8 +198,10 @@ class Audits(FailureStreaks):
                 and st.last_periodic_at is not None
                 and st.last_periodic_at >= since
                 and (st.last_decision_at is None or st.last_decision_at < since)
-                and _execution_exhausted(now)
+                and (_execution_exhausted(now) or _paced(now))
             ):
+                return
+            if not self._plan_audit(now):
                 return
             st.audit_started_at = now
             st.audit_launching = True
@@ -172,6 +228,7 @@ class Audits(FailureStreaks):
         else:
             if launch.state != "failed":
                 st.audit_abandoned[key] = now
+                st.audit_abandoned_places[key] = st.audit_places
             self._record_audit_failure(now, f"{launch.state}: {launch.detail}" if launch.detail else launch.state)
             print(f"監査役を起動できない（{launch.state}）: {redact_secrets(launch.detail)}。次の間隔で起動し直す", flush=True)
         st.audit_attempt += 1
@@ -204,7 +261,7 @@ class Audits(FailureStreaks):
         for key, since in st.audit_abandoned.items():
             try:
                 # 記録が無い鍵の照会は新しい起動になり、現れた会話は破棄するため従量課金を使わない。  # pyfltr: allow-comment
-                launch = self.ops.start(key, self._audit_arguments())
+                launch = self.ops.start(key, self._audit_arguments(places=st.audit_abandoned_places.get(key, {})))
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(
                     f"見限った監査役の起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",
@@ -222,9 +279,10 @@ class Audits(FailureStreaks):
             elif launch.state != "failed" and now - since < AUDIT_TIMEOUT_SECONDS:
                 kept[key] = since
         st.audit_abandoned = kept
+        st.audit_abandoned_places = {key: v for key, v in st.audit_abandoned_places.items() if key in kept}
         self._save()
 
-    def _audit_arguments(self, payg: list[str] | None = None) -> AuditArguments:
+    def _audit_arguments(self, payg: list[str] | None = None, *, places: dict[str, str] | None = None) -> AuditArguments:
         """監査役の起動引数。`payg`は利用上限で外れ、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
         directory = self.directory / AUDIT_DIRECTORY
         directory.mkdir(exist_ok=True)
@@ -241,6 +299,9 @@ class Audits(FailureStreaks):
                 "前回の監査結果": str(last) if last.is_file() else "なし",
             },
         }
+        targets = self.state.audit_places if places is None else places
+        if targets:
+            arguments["extra_params"]["点検する場所"] = json.dumps(targets, ensure_ascii=False, sort_keys=True)
         if history := scheduled_release.history(self.directory):
             atomic_write(directory / "releases.txt", "\n".join(history))
         if payg:
@@ -285,6 +346,10 @@ class Audits(FailureStreaks):
                 flush=True,
             )
             return
+        checked = next(
+            (line.partition(":")[2].strip().split(",") for line in text.splitlines() if line.startswith("点検できた場所:")), []
+        )
+        st.audit_places = {key: host for key, host in st.audit_places.items() if key in {name.strip() for name in checked}}
         st.audit_succeeded_at = now
         st.audit_failure_count = 0
         st.audit_last_failure_at = None
