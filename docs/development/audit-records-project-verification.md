@@ -5,12 +5,9 @@
 ## .claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日
 
 pyfltr 3.20.0の`pytest-fast-targets`へ`*_invariant_test.py`を指定した。
-指定した時点では横断テストをpytestのマーカー`repo_invariant`でも識別しており、マーカーでの収集と専用ファイルだけの収集は、ファイル名を除いた各nodeの多重集合が一致し、両側とも130件だった。
-クラス内の字下げされたマーカー1件も比較で検出して分離した。
-その後、fastがマーカーを選択に使わないため、マーカーを撤去してファイル名だけで識別する形にした。
-撤去後の確認では、fastのpytestが受け取ったファイルは33件で、`git ls-files`が返す`*_invariant_test.py`の33件と一致した。
+fastはpytestのマーカーを選択に使わないため、横断テストはファイル名だけで識別する。
+確認時、fastのpytestが受け取ったファイルは33件で、`git ls-files`が返す`*_invariant_test.py`の33件と一致した。
 
-現在、commitではpytestを実行しない。
 横断テストの収集範囲はrootで次を実行して確かめる。
 
 ```sh
@@ -34,14 +31,10 @@ Python 3.15、CIと同じimageのdigest `sha256:b13645f08610527422a741872c2457ee
 基準commit `a151f22a2a3447cfc4925e2a708d279138de46f4`のarchiveへ、`uv.lock`のzstandard依存2行から`python_full_version < '3.14'`のmarkerだけを除いた入力を作成した。
 両入力を同じcontainerの`poppler-utils libarchive13 zstd`導入後に`UV_FROZEN=1 UV_PYTHON=3.15 uv sync --all-groups --all-extras`へ渡した。
 marker保持側は終了0、除去側はzstandard 0.25.0のビルドに到達して`FileNotFoundError: No such file or directory: 'cc'`で終了1となった。
-現行commit `3c7276065cc081b9759f2702b7d149d3aaa06c7c`のlockにはzstandardが含まれないため、故障対照は基点コミットの入力として保持する。
-同じ現行commitのarchiveも上記と同じ操作へ渡し、135パッケージの依存導入と終了0を確認した。
+lockだけの変更でもCIのimageでネイティブビルドが必要になりうることが、依存更新の後にCIと同じimageで依存導入を確かめる（`make update`の`ci-deps-check`）根拠である。
 
-再検証では同じ基点コミットのarchiveから上記2入力を作成し、同じimage・ネイティブパッケージ・Pythonのバージョン・uvの同期引数を使う。
+再検証では同じ基点コミットのarchiveから上記2入力を作成し、同じimage・ネイティブパッケージ・Pythonのバージョン・uvの同期引数を使う（後のcommitのlockはzstandardを含まないため、基点コミットの入力を使う）。
 実行結果は基点コミットの正常導入とlock変更によるビルド失敗を区別して読む。
-`ci_workflow_test.py::test_update_checks_container_dependencies_after_lock_updates`で依存更新の手順を確かめる。
-`update`から`$(MAKE) ci-deps-check`を除いたMakefileでは、同じテストが失敗することを確かめる。
-`make -n update`では両lockの更新後に`ci-deps-check`の`docker run`が出力された。
 
 ## develop-dotfiles：Git動作テストの状態準備：2026年10月9日
 
@@ -54,12 +47,11 @@ marker保持側は終了0、除去側はzstandard 0.25.0のビルドに到達し
 | 通常履歴 | 全件終了0 | 全件終了0 |
 | HEADを浅い境界とする深さ1相当 | 全件終了0 | optionの上記順に128・128・128・1 |
 
+HEADを浅い境界とする履歴では`HEAD~1`の入力が失敗するため、修正commitでは試験自身が必要な2commitを作るようにした。
+`isolate_development_state`は設定と環境を隔離するがcommitを作らないため、その成功だけから履歴の準備の成立へ読み替えない。
+CI run `37887505483`の失敗と`37889681072`の成功はリポジトリ外の確認記録に由来し、CIは再照会していない。
 再検証は一時repoに2commitを作成し、通常履歴と同じHEADを浅い境界とするrepoで上記8入力をそれぞれ実行する。
 対象repoを明示し、入力・履歴条件・終了コード・両出力を保存する。
-修正後のテストは`init_repository`と`commit_all`で必要な2commitを用意し、必須repo引数を`git -C`へ渡す`run_git`で検証する。
-`_testing/isolation.py:isolate_development_state`は設定と環境を隔離するが、cwdの変更やcommit生成は行わない。
-この違いを設定隔離の成功だけから履歴準備の成立へ読み替えない。
-CI run `37887505483`の失敗と`37889681072`の成功はリポジトリ外の確認記録に由来し、本記録の作成時にCIは再照会していない。
 
 ## agent-basics/skills/ui-ux-standards/references/web-ui.md：Web画面の実装と検収：2026年12月13日
 

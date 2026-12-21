@@ -416,6 +416,12 @@ def _clear_pending_start_observation(session_id: str, actor: str, tool_input: di
 
 
 def _record_child_session_cwds(session_id: str, structured: dict, tool_input: dict, owner_agent_id: str) -> None:
+    """成功した`show`の応答から、対象と稼働中の子のcwdを回復する。  pyfltr: allow-comment
+
+    回復は、永続session登録簿の`launcher_session_id`が呼出会話と、記録の`launcher_agent_id`が呼出主体と一致する時だけ行う。
+    `root_session_id`や変更できる`owner_agent_id`だけでは所有の根拠にせず、所有不明・他者・応答ID不一致・空や相対のcwdでは
+    回復せずに遮断を保つ。
+    """
     remote_session_id = tool_input.get("session_id")
     if not isinstance(remote_session_id, str) or structured.get("session_id") != remote_session_id:
         return

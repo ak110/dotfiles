@@ -228,6 +228,8 @@ class CodexConnectionsMixin:
             resume_params = typing.cast(codex_types.ResumeParams, startup_features.codex_thread_config(dict(resume_params)))
         resume_params = {**resume_params, **await run_file_operation(codex_instruction_fields, session.launch_kind)}
         if owner_session_id is not None and writer_session_id is not None:
+            # `thread/resume`の送信前に`hosts`索引を公開する。子MCPが起動時に直接の親を確定でき、  pyfltr: allow-comment
+            # その親が起動した孫を復旧候補へ戻せるようにするためである。  pyfltr: allow-comment
             await run_file_operation(shared_roots.write_host_alias, owner_session_id, writer_session_id, session.session_id)
         resume_response = await self._request_thread_resume(client, resume_params, decision=decision)
         resumed_thread = resume_response.get("thread")
@@ -295,7 +297,10 @@ class CodexConnectionsMixin:
     async def _request_thread_resume(
         self: CodexManager, client: Any, params: codex_types.ResumeParams, *, decision: codex_fast_mode.FastTier | None = None
     ) -> dict[str, Any]:
-        """unsubscribe後の閉鎖と再開が競合した場合だけ、閉鎖通知を待って再送する。"""
+        """unsubscribe後の閉鎖と再開が競合した場合だけ、閉鎖通知を待って再送する。  pyfltr: allow-comment
+
+        待つ前に届いた閉鎖通知も保持し、固定秒数の待機へ置き換えない。
+        """
         if "baseInstructions" not in params:
             params = {**params, **await run_file_operation(codex_instruction_fields)}
 

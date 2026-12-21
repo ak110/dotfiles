@@ -327,7 +327,6 @@ class _Route:
     def absent(self, interrupted: list[wait_summary.InterruptedTarget]) -> int:
         awaiting = [dict(row) for row in continuation_wait.continuation_notices(self.recipient, set(), self.state_root)]
         if awaiting:
-            continuation_wait.add_integration_queue_actions(awaiting, self.recipient, self.state_root)
             print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in awaiting), flush=True)
         message = f"待機対象の登録が0件で、保持中のsessionも0件です: owner={self.writer}"
         message += "; 判定値: " + wait_origins.absent_diagnostics(
@@ -766,7 +765,6 @@ class _Route:
                 self._add_first_review_reply_actions(rows, [writers[item.root].path for item in fresh])
                 reminders = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
                 everything = [*rows, *map(dict, reminders)]
-                continuation_wait.add_integration_queue_actions(everything, self.recipient, self.state_root)
                 for item, row in zip(fresh, everything[: len(rows)], strict=True):
                     writer = writers[item.root]
                     delivered.append(

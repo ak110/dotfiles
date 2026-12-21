@@ -93,6 +93,8 @@
 
 確認に回すユーザー固有の値は、前節の2026年10月9日の項にある。
 新たに具体化した外部仕様は「着手前の方針の事前確認」に従う。
+process-loopのClaudeのオーケストレーターも`AskUserQuestion`を使える。
+端末のフォーカスで質問の自動継続が延びる件は、ユーザーが離席時のペインの状態に気を付けて対処し、質問を拒否してUWIへ固定するhookは置かない（2026年11月10日のユーザー回答）。
 
 ### 人間由来の要求と認可
 
@@ -226,3 +228,8 @@ Claude Codeの対話では材料を`send_to_user`で届け、方針の事前確�
 新規目的の確認条件は`agent-toolkit/skills/intake-request/SKILL.md`「依頼の種類と確認」にある。
 追加の発話の処置は`agent-toolkit/skills/add-awi-by-user/SKILL.md`「指摘の分類と処置」で扱う。
 実装中の方針変更は`agent-toolkit/skills/confirm-with-user/SKILL.md`「要件と技術判断を分ける」で区別し、未決の要件と認可を確認する。
+
+### 確認の規範の集約
+
+確認の規範は1つのスキル（`agent-toolkit:confirm-with-user`）へ集め、認識合わせの手順も同じスキルが持つ（2026年10月6日のユーザーの要望と確認回答）。
+独立したスキル`realign-with-user`は廃止し、手動起動がなくなることも同じ回答で了承済みである。

@@ -58,7 +58,33 @@ def test_run_requests_retire_of_old_generation_in_isolated_area(
     lines = [record.getMessage() for record in caplog.records]
     assert len(lines) == 1
     assert f"隔離領域（配布元 {log_format.home_short(source.resolve())}）" in lines[0]
-    assert "残置1件" in lines[0] and "会話1件" in lines[0]
+    # pyfltr: allow-comment 旧世代のプロセスはこの試験自身のため、止めずに残す。
+    assert "残置1件" in lines[0] and "片付けを実行しているプロセス自身" in lines[0]
+
+
+def test_run_reports_removed_isolated_areas_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """使い終わった隔離領域の削除は、領域ごとではなく件数の1行で示し、削除した領域を作り直さない。  pyfltr: allow-comment"""
+    base = tmp_path / "services" / "agents-server"
+    base.mkdir(parents=True)
+    areas = [base.with_name(f"{base.name}-isolated-{name * 64}") for name in "ab"]
+    for directory in areas:
+        registry = GenerationRegistry(directory)
+        registry.reserve("old", tmp_path / "gone", "1.0.0")
+        registry.publish("old", endpoint="old", process=_DEAD)
+        os.utime(directory / "generations.json", (1.0, 1.0))
+    monkeypatch.setattr(dotfiles_mode, "is_minimal", lambda: False)
+    monkeypatch.setattr(windows_security, "is_elevated_above_user_processes", lambda: False)
+    monkeypatch.setattr(service_distribution, "normal_namespace", lambda _caller: base)
+    monkeypatch.setattr(service_prune, "_service_processes", list)
+
+    with caplog.at_level(logging.INFO, logger=prune_agents_generations.__name__):
+        outcome = prune_agents_generations.run()
+
+    assert outcome.failure is None and outcome.changed
+    assert [record.getMessage().strip() for record in caplog.records] == ["agents_server: 使い終わった隔離領域2件を削除"]
+    assert not any(directory.exists() for directory in areas)
 
 
 def test_run_continues_other_areas_after_one_area_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

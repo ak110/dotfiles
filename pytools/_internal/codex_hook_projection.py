@@ -45,7 +45,9 @@ def local_codex_hook_manifest(content: str, launcher: Path | None = None) -> str
                         "agent-toolkit/hooks/hooks.jsonのcommandを確認し、"
                         "scripts/sync_codex_plugin_manifests.pyを再実行してください"
                     )
-                # local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。
+                # pyfltr: allow-comment local用はWindowsのCodexが使うシェルを公開文書で確かめられず、
+                # pyfltr: allow-comment PowerShell 5.1では` || `が構文エラーになり全hookが常に失敗するため、
+                # pyfltr: allow-comment 末尾の変換を付けない。
                 subcommand = command.removesuffix(HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1]
                 if launcher is None:
                     hook["command"] = f"atk-hook {subcommand}"
@@ -86,8 +88,9 @@ CODEX_SESSION_END_COMMAND = _hook_command("session_end_cleanup")
 CODEX_RULES_CONTEXT_COMMAND = _hook_command("rules_context")
 CODEX_SESSION_START_COMMAND = _hook_command("rules_context", persist_environment=True)
 
-# CodexのSessionEndは同期実行のため上限が短い。投影時に明示して超過を避ける。
+# pyfltr: allow-comment CodexのSessionEndとInterruptは既定の時間切れが1秒のため、上限の3秒を明示する。
 CODEX_SESSION_END_TIMEOUT_SECONDS = 3
+CODEX_INTERRUPT_TIMEOUT_SECONDS = 3
 
 
 class CodexHookProjection(NamedTuple):
@@ -173,7 +176,16 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
 # InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。
 CODEX_ONLY_HOOKS: dict[str, list[dict[str, Any]]] = {
     "Interrupt": [
-        {"hooks": [{"type": "command", "command": _codex_hook_command("session_activity"), **CODEX_HOOK_FAILURE_POLICY}]}
+        {
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": _codex_hook_command("session_activity"),
+                    "timeout": CODEX_INTERRUPT_TIMEOUT_SECONDS,
+                    **CODEX_HOOK_FAILURE_POLICY,
+                }
+            ]
+        }
     ],
 }
 # Codex 0.147.0が発火するhookイベント。handlerを持たないイベントは生成しない。

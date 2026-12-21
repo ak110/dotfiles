@@ -98,7 +98,7 @@ async def test_send_message_tool_returns_previous_result(
         _complete(session, message=body)
         manager.sessions[session.session_id] = session
 
-        response = await mcp_tools.send_message(session.session_id, "実装開始")
+        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ")
 
         assert _without_root(response) == {
             "delivery": "reply_started",
@@ -119,7 +119,7 @@ async def test_send_message_path_option_refers_only_long_previous_result_body(
         _complete(session, message=body)
         manager.sessions[session.session_id] = session
 
-        response = await mcp_tools.send_message(session.session_id, "実装開始", previous_result_body="path")
+        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ", previous_result_body="path")
 
     previous = response["previous_result"]
     assert previous["status"] == "completed"
@@ -148,7 +148,7 @@ async def test_send_message_path_option_keeps_body_when_saving_fails(
         _complete(session, message=body)
         manager.sessions[session.session_id] = session
 
-        response = await mcp_tools.send_message(session.session_id, "実装開始", previous_result_body="path")
+        response = await mcp_tools.send_message(session.session_id, "追加の確認を進めよ", previous_result_body="path")
 
     assert response["previous_result"] == {"status": "completed", "agent_message": body}
 
@@ -715,20 +715,8 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
 @pytest.mark.parametrize(
     ("role", "instruction", "params"),
     [
-        ("exec", "実装開始", {}),
-        ("exec", "実装なし", {}),
         ("exec", "レビュー指摘の対応をせよ", {"レビュー指摘管理表": "@table"}),
         ("exec", "レビュー指摘の対応をせよ", {"レビュー指摘管理表": "@tables"}),
-        (
-            "exec",
-            "統合開始",
-            {
-                "統合区分": "マージなし",
-                "実行レビュー済みHEAD": "なし",
-                "計画ファイル名一覧": "[]",
-                "AWI終了区分": "adopt",
-            },
-        ),
         ("add-wi", "保存開始", {"要求識別子": "request-1"}),
     ],
 )
@@ -758,21 +746,6 @@ async def test_declared_role_continuations_keep_required_inputs(
         if role == "exec":
             initial_writers = _observed_input_params("exec.subagent.md", tmp_path)["書込担当一覧"]
             assert f"書込担当一覧: {initial_writers}" in backend.prompts[-1]
-
-            writers = json.dumps([*json.loads(initial_writers), started["session_id"]])
-            if instruction == "統合開始":
-                params = {**params, "書込担当一覧": writers}
-                count = len(backend.prompts)
-                with pytest.raises(ToolError, match="書込担当一覧"):
-                    await mcp_tools.mcp.call_tool(
-                        "send_message",
-                        {
-                            "session_id": started["session_id"],
-                            "instruction": instruction,
-                            "extra_params": {key: value for key, value in params.items() if key != "書込担当一覧"},
-                        },
-                    )
-                assert len(backend.prompts) == count
         await mcp_tools.mcp.call_tool(
             "send_message",
             {
@@ -868,8 +841,12 @@ async def test_launch_plugin_root_outlives_server_generation_until_expiry(
         expiry = datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=managed_temp.PLUGIN_ROOT_MAX_AGE_SECONDS)
         assert not managed_temp.sweep_managed_temp(now=expiry - datetime.timedelta(hours=1)).deleted
         _complete(session, message="完了")
-        response = await mcp_tools.send_message(session.session_id, instruction="統合許可", supplement="承認HEAD: " + "a" * 40)
+        table = tmp_path / "review.tsv"
+        table.write_text("", encoding="utf-8")
+        response = await mcp_tools.send_message(
+            session.session_id, instruction="レビュー指摘の対応をせよ", extra_params={"レビュー指摘管理表": str(table)}
+        )
         assert response["delivery"] in ("reply_started", "steered")
-        assert delivery_payload(backend.prompts[-1]).startswith("統合許可")
+        assert delivery_payload(backend.prompts[-1]).startswith("レビュー指摘の対応をせよ")
 
         assert launch_root.parent in managed_temp.sweep_managed_temp(now=expiry + datetime.timedelta(days=1)).deleted

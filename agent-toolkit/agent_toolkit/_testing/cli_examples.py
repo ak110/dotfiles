@@ -1,3 +1,8 @@
+"""公開ヘルプ・スキル・利用ガイドの完全な実行例を実物から抽出し、実際のparserで受理されるかを確かめる。  pyfltr: allow-comment
+
+引数の定義は各`build_parser`だけが持つ。文法を写した別のschemaや実行時の監視は、同期する先を増やすため使わない。
+"""
+
 from __future__ import annotations
 
 import argparse

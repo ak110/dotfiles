@@ -3,7 +3,7 @@
 警告を送信結果の本文に入れると、モデルはツール結果の中身をデータとして読み、指示として扱いにくい。
 MCPの`send_to_user`が預け、PostToolUseのhookが結果の外の添付として届ける。
 会話内modの`tool.call`への登録はCode Modeの結果待ちを無効にするため使わない。
-根拠は`docs/development/design-hooks-send-to-user.md`にある。 pyfltr: allow-comment
+根拠は`docs/development/design-hooks.md`「ユーザーへの本文送達」にある。 pyfltr: allow-comment
 """
 
 from agent_toolkit._common import session_state

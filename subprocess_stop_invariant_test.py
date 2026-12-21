@@ -10,8 +10,12 @@ from scripts.verification_scan_rules import scan_files
 _ALLOWED: dict[tuple[str, str], str] = {
     (
         "agent-toolkit/agent_toolkit/_agents_server/service_forward.py",
-        "ensure_service",
+        "_ensure_service_once",
     ): "準備失敗時だけ、生成前に作った所有Jobを共通WindowsJob APIで全所属回収する。一般Popenの単独停止ではない",
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/service_prune.py",
+        "_signal",
+    ): "子ではない旧世代の管理サービスを、世代索引のロックの内側でPIDと起動時刻を確かめて止める（子を持つ世代は止めない）",
     (
         "agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py",
         "stop_discovery",

@@ -26,7 +26,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "\n対象と出力: originへpushし、CI成功後に結果とmerge_branchを記録して全件を1回のcommitでinboxへ戻す。"
             "ブランチ名、完全OIDと各WI名をJSONで返す。"
             "\n前提: 未完分の変更をレビュー前に外し、未完のWIは--unfinishedで指定する。未完分は結果と枝を付けずに戻す。"
-            "\n復元・後始末: CI待ちでは同じ引数で再実行する。成功後は作業を終えてatk lane deleteで回収する。"
+            "\n復元・後始末: CI待ちでは同じ引数で再実行する。成功後は担当が作業を終え、委譲元がatk lane deleteで回収する。"
         ),
         "epilog": "実行例:\n\n  atk lane handoff --record <登録> --reviewed-head <完全OID> --result <結果のファイル>",
     },
@@ -249,7 +249,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop snapshot": {
         "summary": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する",
-        "description": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターのセッションを読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: このホストでのスーパーバイザーの稼働とホスト名・最終起こし経過時間・未達積残（配送保留を除く）・確証待ちの配送と項目、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数）・新規件数・交代回数、次のリリースに入る採用済みAWI（origin/developだけに対応commitがあるもの）のファイル名と表題、キューのマージ用・hold・cooldown・未回答UWI件数、リポジトリと系統ごとのWIの区分（未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ち・後回し）の件数とレーン数（「使用中N/上限M（担当が動作中・担当停止・回収待ち）」。使用中は`atk lane create`が空き番号を探す時に使用中とする割当、上限は作成と同じ値）、このスーパーバイザーの稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・plan_ready・integration_ready・integrated）の時刻と隣り合う段階の所要・統合準備から統合（未統合なら現在）までの待ち・統合準備・統合許可・統合時検証とその失敗・実行レビューの回数（記録にない値は「未記録」）、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターのセッションを読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: このホストでのスーパーバイザーの稼働とホスト名・最終起こし経過時間・未達積残（配送保留を除く）・確証待ちの配送と項目、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数）・新規件数・交代回数、次のリリースに入る採用済みAWI（origin/developだけに対応commitがあるもの）のファイル名と表題、キューのマージ用・hold・cooldown・未回答UWI件数、リポジトリと系統ごとのWIの区分（未割当・再開・一括着手可・先行の処理待ち・レーンに割り当て済み・他のセッションが処理中・公開担当の取り込み待ち・後回し）の件数とレーン数（「使用中N/上限M（担当が動作中・担当停止・回収待ち）」。使用中は`atk lane create`が空き番号を探す時に使用中とする割当、上限は作成と同じ値）、このスーパーバイザーの稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・plan_ready・integration_ready・integrated）の時刻と隣り合う段階の所要・統合準備から統合（未統合なら現在）までの待ち・統合準備・統合時検証とその失敗・実行レビューの回数（記録にない値は「未記録」）、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop snapshot\n  atk wi process-loop snapshot --json",
     },
     "atk wi process-loop candidates": {
@@ -279,14 +279,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi process-loop exec -- agents start --arguments-file <起動引数の絶対パス>\n  atk wi process-loop exec -- lane create --repo <リポジトリ> --base-branch develop --lane lane-01 --selection-file <選定YAML>",
     },
     "atk wi process-loop judgment": {
-        "summary": "画面の概要に点検報告を残す、または判断を記録・取消する",
-        "description": "現在のオーケストレーターが、レーンを増やさない理由と、交代の後も有効な判断を記録する。reportでは画面の概要に点検報告を記録する。通知UWIは作らない。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、交代の後も有効な判断を交代の理由によらず後任へ渡す。\n利用場面: オーケストレーターがレーンを増やさないと決めたとき、稼働中のレーンへの指示を改めたか複数のレーンに交代の後も有効な判断を決めたとき（directive）、選定の候補を割り当てなかったとき（selection）。\n対象と出力: reportは同じセッション・点検秒で置き換え、直近20件を残す（--clear不可）。次のリリースのWI一覧を自動で添え、点検報告の実施時刻も記録する。`lane-reason`と`directive`は、process-loopの状態ディレクトリの`judgment.json`の指定した欄へ300文字以内の本文で書く。`lane-reason`は記録を置き換え、記録時点のレーン一覧も残す。`directive`は置き換えずに1件を足して`dir-<番号>`のIDを示し（10件まで）、`--replace <ID>`を併せると記録中の1件を外して新しいIDの判断を足す処理を1回の書き込みで行い（件数は変わらないため10件でも使える。現行のIDと本文は`process-loop status`の`記録:`が示すディレクトリの`judgment.json`にある）、スーパーバイザーが後任を起動するときに作業契約`contract.md`の「有効なオーケストレーターの判断」の節へ載せる。`selection`は、WIのファイル名をキー、60文字以内で改行のない判断を値とするJSONオブジェクトを`--file`で受け取り、複数件を1回で`selection.json`へ記録する（空の値はその1件を消す）。最後に出した`atk wi process-loop candidates`の表にないWIが1件でもあれば、何も記録しない。判断は次の表に載り、後任の作業契約には載せない。\n前提: 現在のオーケストレーターのセッションから実行する。他のセッションからは失敗し、記録を変えない。\n復元・後始末: `lane-reason`は`--clear`で記録を取り消す。`directive`は`--clear --id <ID>`で1件を外す。`selection`は、取り消すWIの値を空にした`--file`で消す。`--replace`が失敗したときは記録を変えない。",
-        "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '着手できる未割当が5件なので、稼働中のレーンへ加えた'\n"
+        "summary": "画面の概要に点検報告を残す、または段取りと選定の判断を記録・取消する",
+        "description": "現在のオーケストレーターが、その場所の段取りと、割り当てなかったWIごとの判断を記録する。reportでは画面の概要に点検報告を記録する。通知UWIは作らない。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、その場所の段取りを交代の理由によらず後任へ渡す。\n利用場面: その場所だけの段取り（レーンを増やさない理由、枠待ち、起動の順番など）を決めたとき（lane-reason）、選定の候補を割り当てなかったとき（selection）。1件のWIに結び付く判断はそのWIへ追記し、複数のWIやレーンに及ぶ指示はAWIの先行適用へ書く。\n対象と出力: reportは同じセッション・点検秒で置き換え、直近20件を残す（--clear不可）。次のリリースのWI一覧を自動で添え、点検報告の実施時刻も記録する。`lane-reason`は、process-loopの状態ディレクトリの`judgment.json`へ300文字以内の本文で1件だけ書き、書くたびに置き換え、記録時点のレーン一覧も残す。スーパーバイザーが後任を起動するときに作業契約`contract.md`の「この場所の段取り」の節へ載せ、process-loop画面の「指示」タブにも出す。`selection`は、WIのファイル名をキー、60文字以内で改行のない判断を値とするJSONオブジェクトを`--file`で受け取り、複数件を1回で`selection.json`へ記録する（空の値はその1件を消す）。最後に出した`atk wi process-loop candidates`の表にないWIが1件でもあれば、何も記録しない。判断は次の表に載り、後任の作業契約には載せない。\n前提: 現在のオーケストレーターのセッションから実行する。他のセッションからは失敗し、記録を変えない。\n復元・後始末: `lane-reason`は`--clear`で記録を取り消す。`selection`は、取り消すWIの値を空にした`--file`で消す。",
+        "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text 'Claudeの週の利用枠が経過の割合を超えたため、レーンを増やさない（外す条件: 使用率が経過の割合以下）'\n"
         "  atk wi process-loop judgment report --checked-at 2026-12-11T13:00:00+09:00 --file report.md\n"
         "  atk wi process-loop judgment lane-reason --clear\n"
-        "  atk wi process-loop judgment directive --text 'lane-13: 起動指示の候補CIの条件を取り消す（外す条件: lane-13の統合）'\n"
-        "  atk wi process-loop judgment directive --text 'lane-13: 候補CIだけを待つ（外す条件: lane-13の統合）' --replace dir-3\n"
-        "  atk wi process-loop judgment directive --clear --id dir-3\n"
         "  atk wi process-loop judgment selection --file selection.json",
     },
     "atk wi process-loop periodic-done": {

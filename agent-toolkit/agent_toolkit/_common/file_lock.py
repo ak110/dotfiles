@@ -133,6 +133,18 @@ def release_lock(fh: IO) -> None:
     _release_lock_impl(fh)
 
 
+def still_at(fh: IO, path: Path) -> bool:
+    """開いたロックファイルが、今も`path`にあるかを返す。  pyfltr: allow-comment
+
+    ディレクトリごと消された後に取ったロックは、同じパスを開く他のプロセスと排他にならない。
+    取得後に偽なら、ロックを解放して開き直す。
+    """
+    try:
+        return os.path.samestat(os.fstat(fh.fileno()), os.stat(path))
+    except FileNotFoundError:
+        return False
+
+
 def acquire_with_deadline(
     attempt: Callable[[], None],
     *,

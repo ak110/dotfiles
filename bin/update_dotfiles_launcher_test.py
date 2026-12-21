@@ -118,8 +118,9 @@ def _make_path(tmp_path: pathlib.Path, *, with_uv: bool) -> pathlib.Path:
 
 @pytest.fixture(name="real_uv")
 def _real_uv(host_environ: Callable[[], dict[str, str]], monkeypatch: pytest.MonkeyPatch) -> str:
-    # pyfltr: allow-comment CIのプロジェクト用の凍結指定を、試験が作る単独スクリプトへ渡さない。
-    monkeypatch.delenv("UV_FROZEN", raising=False)
+    # pyfltr: allow-comment 呼び出し元の凍結指定を継承しても、ランチャーが単独スクリプトを起動できることを確かめる。
+    monkeypatch.setenv("UV_FROZEN", "1")
+    monkeypatch.setenv("UV_LOCKED", "1")
     environment = host_environ()
     native_path = os.pathsep.join(part for part in environment["PATH"].split(os.pathsep) if pathlib.Path(part).name != "shims")
     uv = shutil.which("uv", path=native_path)
@@ -423,6 +424,10 @@ def test_logs_public_launcher_reads_saved_log_without_writing_state(
 def test_launcher_replacement_preserves_update_exit(tmp_path: pathlib.Path, version: str, run_exit: int, real_uv: str) -> None:
     environment = dict(os.environ)
     environment.pop("CODEX_THREAD_ID", None)
+    if version != "current":
+        # pyfltr: allow-comment 旧版のランチャーは凍結指定を外せないため、継承の確認は今の版だけで行う。
+        environment.pop("UV_FROZEN", None)
+        environment.pop("UV_LOCKED", None)
     home = tmp_path / "home"
     native_uv = home / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")
     native_uv.parent.mkdir(parents=True)

@@ -99,6 +99,8 @@ def _build_options(
     受信側がbypass系であり送信側が権限モードを申告していない場合にそのメッセージを保留する。
     委譲元は起動直後にメッセージを送るため、bypass系で起動したセッションは保留のまま
     初期化を完了できない。この保留動作は起動区分によらず同じである。
+    2026-09-15の計測では`bypassPermissions`の起動が6回中6回とも初期化の時間切れで終わり、権限モードだけを変えると完了した。
+    `crossSessionInbound`で受信を拒否する案は、追加設定ファイルとユーザー設定のどちらで与えても解消しなかった。
     """
     from claude_agent_sdk import ClaudeAgentOptions
 

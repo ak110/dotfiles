@@ -403,8 +403,12 @@ def test_history_file_cwd_matrix(
         record["cwd"] = str(repo) if saved_cwd == "absolute" else ""
     history = tmp_path / "履歴.json"
     history.write_text(json.dumps(record), encoding="utf-8")
-    instruction = "実装開始" if mode == "nonci-other" else "再レビューせよ"
-    params = {} if mode == "nonci-other" else {"round": "3"}
+    instruction = "レビュー指摘の対応をせよ" if mode == "nonci-other" else "再レビューせよ"
+    findings = tmp_path / "指摘.exec-review.tsv"
+    if mode == "nonci-other":
+        review_table.init(findings)
+        capsys.readouterr()
+    params = {"レビュー指摘管理表": str(findings)} if mode == "nonci-other" else {"round": "3"}
     request = {
         "kind": "continuation",
         "history_file": str(history),
@@ -419,7 +423,7 @@ def test_history_file_cwd_matrix(
         assert "対象のGit作業ツリー" in failure["next_action"]
         return
 
-    expected = instruction if mode == "nonci-other" else "再レビューせよ\nround: 3"
+    expected = f"{instruction}\nレビュー指摘管理表: {findings}" if mode == "nonci-other" else "再レビューせよ\nround: 3"
     success = (0, {"kind": "continuation", "prompt": expected})
     assert _generate(tmp_path, capsys, request) == success
     if mode in {"ci", "nonci-plan"}:

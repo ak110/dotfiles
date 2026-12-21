@@ -1,4 +1,9 @@
-"""engineの可用性を理由に除外した起動候補の記録（`unavailable-candidates.json`）の読み書き。"""
+"""engineの可用性を理由に除外した起動候補の記録（`unavailable-candidates.json`）の読み書き。  pyfltr: allow-comment
+
+記録は起動の種類（`launch_kind`）ごとに分け、種類をまたいで共有しない。
+利用上限による除外は記録を介さず、起動時は候補ループが、起動後は`wait`がその場で次の候補へ進めるため、
+共有しても起動の往復は減らない（2026-12-01、commit 00ac5c81e4）。
+"""
 
 from __future__ import annotations
 

@@ -49,6 +49,7 @@ lazy from agent_toolkit._atk import publisher_gate
 
 _MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi" / "references" / "lane-run"
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
+"""`lane-runs/`の工程の記録を残す秒数。レーンの回収後もコストを数えるため、回収とは別に期限で消す。  pyfltr: allow-comment"""
 _READ_TOOLS = "Bash,Read"
 _WRITE_TOOLS = "Bash,Read,Edit,Write"
 _BUDGETS = {"read": 1, "work": 8, "repair": 5, "review": 3, "fix": 5, "check": 3}

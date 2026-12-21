@@ -72,7 +72,6 @@ def test_status_and_periodic_queue_share_actual_unassigned_merge_waits(
 
     monkeypatch.setattr(periodic_commands, "_atk", query)
     monkeypatch.setattr(snapshot, "shortfall_lines", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(snapshot, "recovery_lines", lambda _directory: [])
     result = periodic_commands.execute("queue", periodic_commands.Context(directory, "test", now - 3600, now - 900, notes))
     assert result.handoff and not result.urgent and expected in result.text
     if failed_query is None:

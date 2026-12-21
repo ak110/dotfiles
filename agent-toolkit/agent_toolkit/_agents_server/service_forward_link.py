@@ -379,6 +379,18 @@ class Forwarder:
         self.output(request_failure(identifier, method, error, sent=sent))
 
     def _dispatch(self, message: dict) -> None:
+        """ホストのメッセージを、準備中はローカルの交換へ、準備後は管理サービスへ渡す。  pyfltr: allow-comment
+
+        準備中の`server/discover`を準備完了まで保留しないのは、起動待ちがホストの待機期限を超えると、
+        旧方式で初期化した後に新方式の応答が届き、同じ接続の`tools/list`と`tools/call`が`-32602`で失敗するためである
+        （20261130-173301-001と同じ型。2026-12-07の対照では、保留する版で管理サービスを新規に起動すると、
+        ホストは約3秒で待機を打ち切って旧方式へ移った）。
+        `-32601`で旧方式へ退避させて増えるのは1往復（数ミリ秒）だけで、稼働済みの条件では起動から初回のツール取得まで
+        旧方式0.56〜0.74秒、新方式0.60〜0.73秒（各2回）と差がなかった。
+        同じ日にClaude Code 2.1.337の通常起動を記録した6回は、すべて旧方式で始まった。
+        準備中に新方式で応答するか保留する変更は、準備に時間がかかる起動で退避後に新方式の応答が届かないことと、
+        `server/discover`を送らない従来ホストで初期化とツール取得が保たれることを示してから行う。
+        """
         method = message.get("method")
         params = message.get("params")
         if method == "tools/call" and isinstance(params, dict) and params.get("name") == "send_message":

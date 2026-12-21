@@ -184,6 +184,7 @@ async def test_expired_multi_turn_session_resumes_and_agents_wait_observes_resul
         _install_backend(manager, engine, backend)
         writer.activate()
         session = state.SessionState("saved-session", str(tmp_path), engine=engine, turn_seq=4)
+        session.result_contract_recovery_consumed = True
         _complete(session, message="期限切れ結果")
         session.retention_deadline = asyncio.get_running_loop().time() - 1
         manager.sessions[session.session_id] = session
@@ -210,6 +211,7 @@ async def test_expired_multi_turn_session_resumes_and_agents_wait_observes_resul
         assert not wait_task.done()
 
         resumed = manager.sessions[session.session_id]
+        assert not resumed.result_contract_recovery_consumed
         _complete(resumed, message="再開結果")
         writer.flush()
 

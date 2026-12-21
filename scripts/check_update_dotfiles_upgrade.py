@@ -117,6 +117,11 @@ def _git_value(repo: pathlib.Path, *arguments: str, runner: Runner = subprocess.
 
 
 def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner = subprocess.run) -> str:
+    """更新元にする旧版の公開commitを、公開履歴の第一親から選ぶ。
+
+    第一親だけをたどるのは、配布されなかった統合前のcommitを旧版の候補から除くためである。
+    pyfltr: allow-comment
+    """
     timestamp = int(_git_value(repo, "show", "-s", "--format=%ct", current_oid, runner=runner))
     cutoff = timestamp - (_AGE_HOURS * 60 * 60)
     try:
@@ -130,6 +135,12 @@ def resolve_old_commit(repo: pathlib.Path, current_oid: str, *, runner: Runner =
 
 
 def windows_old_commit(repo: pathlib.Path, event: str, branch: str) -> str:
+    """Windowsの検証で更新元にする旧版の公開commitを選ぶ。
+
+    作業ブランチのpushでは、現在のcommitの祖先にある公開版から選ぶ。
+    分岐後の公開を取り込んでいない作業ブランチでも検証できるようにするためである。
+    pyfltr: allow-comment
+    """
     current = _git_value(repo, "rev-parse", "HEAD")
     published = "refs/remotes/origin/master"
     if event == "push" and branch not in {"develop", "master"} and not branch.startswith(("release/", "ci-candidate/")):

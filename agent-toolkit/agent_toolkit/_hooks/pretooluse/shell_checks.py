@@ -134,7 +134,12 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
 
 
 def _check_bash_unquoted_heredoc_substitution(command: str) -> tuple[str, bool] | None:
-    """本文のバッククォート置換は遮断し、それ以外のコマンド置換は警告する。 pyfltr: allow-comment"""
+    """本文のバッククォート置換は遮断し、それ以外のコマンド置換は警告する。
+
+    Markdownのコード表記は本文の文字列のつもりで書くことが多く、警告では同じ呼び出しでの誤実行を防げないため遮断する。
+
+    pyfltr: allow-comment
+    """
     found = heredoc_command_substitutions(command)
     if not found:
         return None

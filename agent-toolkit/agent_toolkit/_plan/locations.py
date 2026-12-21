@@ -25,6 +25,7 @@ NEW_PLANS_DIRECTORY: Literal["plans"] = "plans"
 WI_PROCESSING_LISTS_DIRECTORY: Literal["wi-processing-lists"] = "wi-processing-lists"
 type PlanDirectory = Literal["plans", "wi-processing-lists"]
 CREATION_DIRECTORY: PlanDirectory = NEW_PLANS_DIRECTORY
+"""新規の一覧の保存先。両方の保存先を読める版が各ホストへ届いてから`wi-processing-lists`へ切り替える。  pyfltr: allow-comment"""
 PLAN_DIRECTORIES: tuple[PlanDirectory, ...] = (NEW_PLANS_DIRECTORY, WI_PROCESSING_LISTS_DIRECTORY)
 
 _UNRESOLVED_PRIVATE_NOTES_DIRNAME = ".plans-viewer-private-notes-unresolved"

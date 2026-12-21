@@ -343,7 +343,7 @@ _REPEATABLE_KEYS = {"id", "session", "status", "body", "next_action"}
 
 失敗の診断・同じ回収の通知・保存できなかった改善点があれば繰り返しとみなさない。
 """
-PHASE_HEADINGS = frozenset({"計画作成完了", "計画なし準備完了", "計画検査完了", "統合準備完了", "統合完了"})
+PHASE_HEADINGS = frozenset({"引き渡し完了", "統合完了"})
 """レーン担当が相の報告の後にturnを終える時の見出し（役割文書`exec`の「レーンの相の報告」）。  pyfltr: allow-comment"""
 REPORTED_LIMIT = 50
 """取り込み済みの報告ファイルのパスを覚える件数。溢れた報告を指す終了は、全文を添えてすぐに起こす。  pyfltr: allow-comment"""

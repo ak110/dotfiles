@@ -24,8 +24,8 @@ if TYPE_CHECKING:
 
 KEPT_HEADING = "## 有効なユーザーの指示"
 """続けて守る指示（`tell --keep`）をスーパーバイザーが書く契約の節。オーケストレーターは書き換えない。  pyfltr: allow-comment"""
-DIRECTIVE_HEADING = "## 有効なオーケストレーターの判断"
-"""前任までのオーケストレーターが`judgment directive`で残した判断をスーパーバイザーが書く契約の節。  pyfltr: allow-comment"""
+LANE_REASON_HEADING = "## この場所の段取り"
+"""前任のオーケストレーターが`judgment lane-reason`で残した段取りをスーパーバイザーが書く契約の節。  pyfltr: allow-comment"""
 
 
 _RELEASE_RETRY_SECONDS = 60.0
@@ -328,13 +328,6 @@ class Operations(Protocol):
     def read_service_load(self) -> service_load.Snapshot | None: ...
     def registered_lanes(self) -> set[str] | None:
         """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
-
-    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
-        """スーパーバイザーが所有するレーンのうち、同じ取り込み先で統合を待つレーンが2本以上ある組。
-
-        各組は（リポジトリ、統合先branch、統合準備を報告した順のレーン識別子）。  pyfltr: allow-comment
-        """
-        ...
 
     def quota_pressed(self, now: float) -> bool:
         """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""

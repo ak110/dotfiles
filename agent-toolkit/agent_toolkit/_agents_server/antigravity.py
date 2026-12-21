@@ -232,8 +232,11 @@ class AntigravityManager(CliTurnManager):
     ) -> engine_types.CliReply:
         """実行中のturnへの追送は取り消さずに預かり、それ以外は保留した待機結果を引き継いで同じ会話へ配送する。
 
-        ACPには実行中のturnへ指示を足す手段がなく、2本目の`session/prompt`は先行turnを置き換えるため、
-        預かった追送は先行turnの終了後に受付順で1つの次のturnとして渡す。  pyfltr: allow-comment
+        ACPには実行中のturnへ指示を足す手段がなく（agy 1.5.30の`initialize`の能力にも無い）、
+        2本目の`session/prompt`は先行turnを置き換えるため、
+        預かった追送は先行turnの終了後に受付順で1つの次のturnとして渡す。
+        追送のたびに`session/cancel`で先行turnを取り消していた間は、オーケストレーターの追送ごとに
+        レーン担当の計画・実装が途中で失われた（WI 20261214-040635-005）。  pyfltr: allow-comment
         """
         validate_prompt(prompt)
         async with session.turn_control_lock:

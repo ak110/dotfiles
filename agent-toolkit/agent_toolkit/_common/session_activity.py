@@ -116,8 +116,12 @@ def launched_by_agent_tool(chain: Iterable[Ancestor], launcher_pid: str | None) 
 
     `chain`は自プロセスから祖先への並び。
     直に連なる同じエンジンは同じ会話のプロセス（Codexの対話の`app-server`など）として1つに数える。
+    Codexの対話の会話は子の`codex app-server`の下でhookを動かし、`codex exec`は単一のプロセスで動かす
+    （2026-12-10、Codex 0.175.0で観測）。
     共有の`app-server`の下では祖先が会話の起動元を表さないため外さない。
-    `tmux`を経た会話は祖先の並びがサーバーで終わるため対象外になる（`docs/development/design-session-review-startup.md`）。
+    `tmux`を経た会話は祖先の並びがサーバーで終わり、ユーザーが同じサーバーで開いた会話と区別できないため対象外になる。
+    環境変数の印はエージェントが先に起動した`tmux`サーバーの環境を通じてユーザーの会話へ漏れるため（`tmux 3.2a`で観測）、
+    `launcher_pid`も祖先に実在するPIDとだけ照合する。
     """
     own: str | None = None
     previous: str | None = None
@@ -528,6 +532,12 @@ def _scan(
     root: pathlib.Path,
     processes: Sequence[HostProcess] | None,
 ) -> _Scan:
+    """活動中の会話と、判定できない会話（活動候補）を集める。  pyfltr: allow-comment
+
+    読めない活動記録は、応答待ちと誤って判定しないよう活動候補に含める。
+    除く会話の子孫は親子関係の解決（`session_parents`）で決め、process-loopの共通環境変数などの識別印だけで
+    別のループの会話まで除かないようにする。
+    """
     general_reasons: list[str] = []
     records: dict[str, dict[str, Any]] = {}
     unresolved: set[str] = set()

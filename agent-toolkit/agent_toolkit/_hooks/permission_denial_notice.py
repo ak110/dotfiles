@@ -18,6 +18,7 @@ lazy from agent_toolkit._hooks import stop_session
 lazy from agent_toolkit._hooks.notice_render import permission_denial
 
 _STATE_KEY = "pending_permission_denials"
+"""未案内の権限拒否。拒否した操作の入力や診断本文は残さず、操作の承認にも使わない。  pyfltr: allow-comment"""
 _SOURCE = "permission_denial_notice"
 _CANCELLED_REVIEW = "another call in this response was changed after auto mode reviewed it"
 # 審査が成立しなかった呼び出しについて、ホストが同じ呼び出しの1回の出し直しを認める応答。  # pyfltr: allow-comment

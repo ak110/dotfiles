@@ -15,6 +15,9 @@ from pytools._internal import common, post_apply_outcome
 PLUGIN_DIRECTORY = "agent-toolkit-agy"
 PLUGIN_NAMES = ("agent-toolkit", "agent-basics")
 
+# Antigravityはスキル本文を24,000バイトまでしか読み込まない。  pyfltr: allow-comment
+# 超えるSKILL.mdは本文を`references/`へ分ける。  pyfltr: allow-comment
+# バイト数はトークン数の目安であり、上限内の取得を保証しない。  pyfltr: allow-comment
 RULE_FILE_BYTES = 24_000
 # 更新時に必ず表示する案内。更新元コミットからの更新検証（scripts/check_update_dotfiles_upgrade.py）も同じ文言だけを許容する。
 UPDATED_NOTICE = "Antigravityのプラグインを更新しました。新しいagyセッションから反映されます。"

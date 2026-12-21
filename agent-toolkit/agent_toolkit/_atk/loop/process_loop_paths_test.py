@@ -84,9 +84,6 @@ class _Agents:
     def registered_lanes(self) -> set[str] | None:
         return set()
 
-    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
-        return []
-
     def quota_pressed(self, now: float) -> bool:
         return False
 

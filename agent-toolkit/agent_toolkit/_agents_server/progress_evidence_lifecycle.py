@@ -207,7 +207,7 @@ def terminal_handoff(owner: str, session: str, info: ResumeInfo, now: float) -> 
     if info.status != "completed" or stamp is None or now - stamp < 1800.0 or not responses:
         return None
     first = responses[-1][1].split("\n", 1)[0]
-    if first not in {"実装完了", "統合準備完了"}:
+    if first not in {"実装完了", "統合準備完了", "引き渡し完了"}:
         return None
     if retained_results.read_retained_result(owner, session, expected_turn_seq=info.turn_seq) is not None:
         return "完了返却が未回収"

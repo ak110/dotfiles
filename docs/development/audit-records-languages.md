@@ -58,10 +58,8 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 
 ## agent-basics/skills/coding-standards/references/python.md：静的解析の誤検出と抑制：2026年10月20日
 
-- 観測日: 既存調査記録を2026年10月20日に確認した。
-  元の観測日は未確認。
-  同記録はLinuxで`sys.platform`による`msvcrt`と`fcntl`の分岐importを抑止なしで解析し、`msvcrt`だけに診断1件が出たと報告している。
-  今回の文書追随では同じ解析を再実行していない
+- 観測日: 既存調査記録を2026年10月20日に確認した（元の観測日は未確認、同じ解析は再実行していない）。
+  同記録はLinuxで`sys.platform`による`msvcrt`と`fcntl`の分岐importを抑止なしで解析し、`msvcrt`だけに診断1件が出たと報告している
 - 観測したバージョン: pylint 4.1.3、astroid 4.3.4
 - 再検証手段: 同じ分岐importを一時Pythonファイルへ保存し、`uv run --frozen pylint --disable=all --enable=import-error <絶対パス>`で解析する。
   Windowsでは`fcntl`側の診断を対照取得する。
@@ -69,11 +67,9 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 
 ## agent-basics/skills/coding-standards/references/python.md：テストコード（pytest）：2026年10月20日
 
-- 観測日: 既存調査記録を2026年10月20日に確認した。
-  元の観測日は未確認。
+- 観測日: 既存調査記録を2026年10月20日に確認した（元の観測日は未確認、Windows上では再現していない）。
   同記録はpyfltrのWindows CI実行39222530624で`Popen.pid`と子の自己申告PIDの不一致を観測したと報告している。
-  修正commit `60161d7`後の実行39227766095は成功とされる。
-  今回の文書追随ではWindows上で再現していない
+  修正commit `60161d7`後の実行39227766095は成功とされる
 - 観測したバージョン: uvが作成したWindows runnerの仮想環境。
   観測したPythonの正確なバージョンは未確認。
   Python公式`Doc/library/venv.rst`の3.7.2の変更記録はredirectorの仕様の根拠であり、観測したバージョンとは区別する
@@ -122,11 +118,10 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 
 Claude Codeの[公式環境変数資料](https://code.claude.com/docs/en/env-vars)と[settings資料](https://code.claude.com/docs/en/settings)を参照する。
 settingsのenvは変数を削除できず、空の値はBash・MCPサーバー・hookへ継承される。
-SDK 0.2.168の起動環境はos.environへoptions.envを重ねるため、agents_serverの起動時に隔離対象を取り除く。
-2026年10月21日の観測では、設定に接続変数がない環境でも、委譲先のBashへ26変数が空の値で渡った。
+Claude Agent SDK 0.2.168の起動環境はos.environへoptions.envを重ねる。
+2026年10月21日の観測（リポジトリ外の作業記録）では、設定に接続変数がない環境でも、委譲先のBashへ26変数が空の値で渡った。
+認証を伴う実機の再測定は行っていない。
 再検証はAPI環境ファイルを設定し、user・project・local設定のenvへ同じキーを持つ場合と持たない場合で、新規・再開した子の変数名と空値の件数だけを比較する。
-SDK・process-loop・可用性確認の起動環境と合成settingsを合わせた結果は、claude_connection_test.pyとruntime_isolation_test.pyの回帰検証で確認する。
-本記録の過去の実機観測はリポジトリ外の作業記録に記された結果であり、今回の原稿作成担当による認証を伴う実機再測定は未実施である。
 
 ## agent-basics/skills/formal-verification/references/build-check.md：操作列と独立モデルの例：2026年12月6日
 

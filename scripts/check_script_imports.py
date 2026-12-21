@@ -92,7 +92,7 @@ _AGENT_TOOLKIT_ROOT_MODULES = frozenset(
 class _ImportBoundary:
     """`importers`から`internals`への静的importを、`allowed_edges`の既存の辺を除いて失敗にする境界。
 
-    境界の選び方と解消順は`docs/development/design-packages-layout.md`「境界をまたぐ依存の検査と段階計画」が示す。
+    境界の選び方と解消順は`docs/development/design-packages.md`「境界をまたぐ依存の検査と段階計画」が示す。
     pyfltr: allow-comment
     """
 

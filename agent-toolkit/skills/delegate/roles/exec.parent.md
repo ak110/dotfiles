@@ -24,25 +24,16 @@
 - 任意入力名: `レビュー参考意見`、`CI記録`、`環境構築`、`先行調査記録`、`対象WI`、`実装範囲`
 
 - 定型の継続指示（`send_message`）:
-  - `実装開始`
-    - 必須: なし
-    - 任意: なし
-  - `実装なし`
-    - 必須: なし
-    - 任意: なし
   - `レビュー指摘の対応をせよ`
     - 必須: `レビュー指摘管理表`
     - 任意: `レビュー参考意見`
-  - `統合許可`
-    - 必須: なし
-    - 任意: なし
-  - `統合開始`
-    - 必須: `統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`
-    - 任意: `プロジェクト固有の公開後の操作の順序`、`完成条件証拠`
 
 <!-- input-contract:exec:end -->
 
-`atk lane create`で用意した専用worktreeを`cwd`とし、`subagent_md_path: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、private-notesのWI/計画更新はレーン担当が行う）。
+`書込担当一覧`は起動時に必ず渡す。
+統合の入力（`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、起動後に加わった書込担当を含む`書込担当一覧`、任意の`完成条件証拠`・`プロジェクト固有の公開後の操作の順序`）はレーン担当が統合の時に自分で決めるため、委譲元は統合の前に追送しない。
+
+`atk lane create`で用意した専用worktreeを`cwd`とし、`subagent_md_path: "exec"`で起動する（対象リポジトリのpushは委譲元が担い、`atk lane handoff`の一時ブランチのpushとprivate-notesのWI/計画更新はレーン担当が行う）。
 
 ## 起動
 
@@ -50,7 +41,7 @@
 
 ## 読込表
 
-- 相報告（`plan_ready`・`integration_ready`・`integrated`・`blocked`）の検収と統合指示の前は、`agent-toolkit:process-wi/SKILL.md`「レーンの統合」を読む。
+- 相報告（`integrated`・`blocked`）と終了の返却（`統合完了`・`引き渡し完了`）を検収する前は、`agent-toolkit:process-wi/SKILL.md`「レーンの統合」を読む。
   統合契約の詳細は`agent-toolkit:process-wi/references/integration.md`を参照する。
 - レビュー修正や局所修正を検収する前は、`agent-toolkit:exec-review/references/fix.md`と`agent-toolkit:exec-review/references/conditions.md`を読む。
 

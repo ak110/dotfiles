@@ -164,7 +164,7 @@ def publish(
     start_observation: str | None = None,
     preserve_server_instance: bool = False,
     owner_root_session_id: str | None = None,
-    result_contract_recovery_consumed: bool = False,
+    result_contract_recovery_consumed: bool | None = None,
     state_root: pathlib.Path | None = None,
     expected: SessionResolution | None = None,
 ) -> None:
@@ -253,7 +253,9 @@ def publish(
 
         if model_override_record is None and (record := optional_model_override_record(prior)) is not None:
             payload["model_override_record"] = record
-        if result_contract_recovery_consumed or prior.get("result_contract_recovery_consumed") is True:
+        if result_contract_recovery_consumed or (
+            result_contract_recovery_consumed is None and prior.get("result_contract_recovery_consumed") is True
+        ):
             payload["result_contract_recovery_consumed"] = True
         owner_root = owner_root_session_id if owner_root_session_id is not None else recorded_owner_root(prior)
         if owner_root is not None:
@@ -393,6 +395,13 @@ def resolve(
     load_payload: Callable[[pathlib.Path], object] | None = None,
     include_recorded_at: bool = False,
 ) -> SessionResolution:
+    """再起動をまたぐsessionの状態を登録簿だけから解決する。  pyfltr: allow-comment
+
+    statusline向けの状態ファイルは書き込み主体を特定できる処理でしか作られないため、入力にしない。
+    終了の記録がない`running`は別プロセスが実行中の可能性を否定できないため、記録した全プロセスの消失を確かめた時だけ中断と解決し、
+    プロセスの識別を持たない旧記録は実行中とする。
+    `MISSING`・`RELEASED`は所有側の解放のほか7日の掃引でも生じ、終了結果の有無とは独立するため、呼び出し側は結果の有無を結果ファイルで判定する。
+    """
     validate_session_id(session_id)
     path = registry_directory(state_root) / f"{session_id}.json"
     try:

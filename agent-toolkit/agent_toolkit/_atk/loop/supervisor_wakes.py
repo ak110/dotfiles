@@ -12,7 +12,6 @@ from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
-    integration_line,
     item_line,
     periodic_line,
     read_body,
@@ -219,8 +218,6 @@ class Wakes(Inbox):
                 lines.append(periodic_line(job, done))
         tokens_over = context_policy.orchestrator_boundary_due(info.tokens, info.engine)
         load_seen = self._load_notice(lines) if lines or loud else None
-        if lines or loud:
-            lines += [integration_line(*group) for group in self.ops.integration_queue()]
         token_notice = (
             (bool(lines) or loud)
             and tokens_over
@@ -426,7 +423,10 @@ class Wakes(Inbox):
         elif attempt["periodic"] or any("periodic" in item for item in accepted):
             st.last_periodic_at = max(st.last_periodic_at or now, now)
         if attempt["session"] == st.orchestrator:
-            received = [{"id": item["id"], **({"body": body} if (body := item.get("body")) else {})} for item in accepted]
+            received = [
+                {"id": item["id"], **({"body": body} if (body := item.get("body")) else {"inline": item_line(item)})}
+                for item in accepted
+            ]
             st.turn_items = [*st.turn_items, *received] if in_turn else received
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         for key in attempt["periodic"]:

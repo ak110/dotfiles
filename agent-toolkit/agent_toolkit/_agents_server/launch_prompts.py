@@ -218,6 +218,10 @@ LIGHTWEIGHT_LAUNCH_KINDS = frozenset({"explore", "shell", "write"})
 
 
 def python_runtime_instructions() -> str:
+    """プロジェクト文書を省くCodex・Claudeの軽量起動へ、実在するPythonの起動部分を渡す。  pyfltr: allow-comment
+
+    固定の`python`やLinuxの名前を使える前提を置かない。alias・パッケージ・wrapperの新設は、ホストの永続状態と管理対象を増やすため採らない。
+    """
     executable = str(pathlib.Path(sys.executable).absolute())
     if not pathlib.Path(executable).is_file():
         raise RuntimeError(f"Pythonの実行ファイルが存在しません: {executable}")
@@ -240,6 +244,11 @@ def cli_runtime_instructions(plugin_root: pathlib.Path) -> str:
 
 
 _READING_BYTES = 24_000
+"""Codexの1回の取得で全文が届く区間の目安（改行込み）。既定の出力上限に余裕を持たせた値。  pyfltr: allow-comment
+
+1行でこれを超える資料と、版を確かめられない配布物には区間を示さず、通常の取得手順に任せる。
+全文の一律配送や役割ごとの固定行番号は、不要な読込と版のずれを生むため採らない。
+"""
 
 
 def _reading_ends(path: pathlib.Path) -> list[int]:
@@ -261,6 +270,7 @@ def _reading_ends(path: pathlib.Path) -> list[int]:
 
 @functools.lru_cache(maxsize=8)
 def _reading_ranges(root: pathlib.Path, _version: str) -> str:
+    """実体のパスと版の組で直近8件だけを覚え、起動ごとの本文走査と世代交代による記憶の増加を避ける。  pyfltr: allow-comment"""
     entries = []
     for path in sorted((root / "skills").glob("*/SKILL.md")):
         ends = _reading_ends(path)

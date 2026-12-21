@@ -5,7 +5,7 @@ dotfiles環境でのCodex固有の操作（モデル別ランチャー、daemon�
 `atk serve`では接続を「設定」で登録し、工程別のモデル候補と出所は`atk config usage`で確認する。
 
 dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`AGENTS.md`、スキルリンク、プラグインをまとめて設定する。
-単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)）。
+単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[Codexへの配布](../development/design-agents-server-engines.md#codexへの配布)）。
 
 要望を登録するだけなら `$atk-mode add-awi-by-user` を使う。
 すぐ実装が必要な場合や、特定の操作を除外したい場合は[作業の頼み方](claude-code-workflows.md#対話型)を参照する。
@@ -30,7 +30,7 @@ dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`A
 管理daemonの再起動後に進行中の仕事を自動復旧したい場合は、`dotfiles-codex`、`sol`・`astra`・`terra`、`codex-medium`・`codex-xhigh`から対話を開始する。
 
 - 対話の自動復旧: 同じ端末・セッション・作業ディレクトリで再開する（通常終了・Ctrl+C・完了済み仕事は再実行しない。権限方針を保持し、再起動前の承認応答は転用しないため、新しい承認・認証は画面に従って操作する）
-- 非対話と委譲先: `atk run-skill`の非対話Codexと`agents_server`の委譲先も再起動後に継続し、親へ結果を返す（仕組みは[Codexの実行基盤の設計](../development/design-hosts-codex-runtime.md)。明示した`--remote`や`--no-daemon`はその指定に従う）
+- 非対話と委譲先: `atk run-skill`の非対話Codexと`agents_server`の委譲先も再起動後に継続し、親へ結果を返す（仕組みは[Codexの実行基盤の設計](../development/design-agents-server-engines.md#codexの起動管理とdaemon復旧)。明示した`--remote`や`--no-daemon`はその指定に従う）
 - 失敗時の対処とアーカイブ: 自動復旧に失敗した場合は診断を確認し、`codex doctor`で状態を調べてから`codex resume`で元のセッションを開く。
   終了済みの委譲先を手動で開くときは`codex unarchive <thread ID>`の後に`codex resume <thread ID>`を実行する
 - WindowsのPATH反映: 公式CLIを導入した後は新しい端末を開いて更新されたPATHを使う
@@ -45,7 +45,7 @@ Codex向けプラグインは`update-dotfiles`または`chezmoi apply`で更新�
 - Codexのセッション内からの更新: 独立したjobへ分離して実行されるため、daemon再起動でセッションが終了しても更新は継続する。
   再開した同じセッションでは`update-dotfiles job`、別端末・別のセッションからは`update-dotfiles job <UUID>`で出力と終了状態を確認する（再実行はしない）
 - 延期・失敗時: `update-dotfiles logs`で原因と次の操作（Codex終了後の再実行など）を確認する
-- キャッシュ回収の注意: 通常整理は使用中・使用見込みのあるキャッシュを保持する（[通常整理の候補選定と参照判定](../development/design-hosts-plugin-lifecycle.md#codexの通常整理)）。
+- キャッシュ回収の注意: 通常整理は使用中・使用見込みのあるキャッシュを保持する（[通常整理の候補選定と参照判定](../development/design-hosts.md#通常整理)）。
   再開したセッションが回収済みキャッシュを指す場合は新しいセッションで続ける
 
 ### daemonの再起動
@@ -70,12 +70,13 @@ codex-daemon-restart
   - Linux: ソケット接続を`/proc/net/unix`で数え、相手プロセスを`ss`で示す
   - Windows: 稼働中のCodexからdaemon接続し得る起動形（引数なし対話・`resume`・`app-server proxy`など）を接続とみなす（`exec`・`--no-daemon`・`app-server --stdio`・`unix:`以外の`--remote`は除外。未接続を数えて延期する場合がある）
 - 共通の制約: リモート操作が有効なdaemon（`--remote-control`または`~/.codex/app-server-daemon/settings.json`の設定）では遠隔接続を数えられないため延期する。
-  `daemon version`や`thread/loaded/list`は無接続確認に使えない（詳細は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)）
+  `daemon version`や`thread/loaded/list`は疎通とロード済みスレッドを示すだけで、無接続確認に使えない
 
 #### 手動で再起動・起動し直す場合
 
 無接続と`codex app-server daemon version`での稼働を確かめてから実行する。
 Bashでは`codex app-server daemon restart`、Windows PowerShell 5.1（`ssh-unelevated`経由を含む）では次を実行する。
+PowerShell 5.1は正常な進行通知も標準エラーへ出すため、`$ErrorActionPreference = 'Stop'`のまま呼ぶと停止通知を例外として扱い、起動を待たずに終わることがある。
 
 ```powershell
 $previousErrorAction = $ErrorActionPreference
@@ -101,7 +102,35 @@ try {
 3. そのセッションを終了し、新しいセッションを開始する（SessionStartフックは開始時に動くため）
 4. 新しいセッションで「起動時に`atk-mode`の起動を求める通知を受け取ったか確認して」と尋ねる
 
-フックの判定内容とClaude Codeとの差は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)を参照。
+フックの判定内容とClaude Codeとの差は次の[フックのホスト対応](#フックのホスト対応)を参照。
+
+## フックのホスト対応
+
+agent-toolkitが配るフックごとの処理と、Claude Code・Codexでの対応状況を示す。
+識別子はイベント名と処理名の組で示し、`plugin`はagent-toolkitプラグインの配布分、`個人設定`はdotfilesが`~/.claude/settings.json`へ配る分を指す。
+Codex欄の「対応」「部分対応」「非対応」は、2026年9月にCodex 0.154.0の実機検証で作った。
+その後に足した行と記述を、どの版で確かめたかは記録にない。
+Codexでの登録は`agent-toolkit/hooks/hooks.codex.json`、Claude Codeでの登録は`agent-toolkit/hooks/hooks.json`にある。
+
+| フック識別子 | 処理概要 | Claude対応状況 | Codex対応状況 |
+| --- | --- | --- | --- |
+| plugin `PreToolUse/pretooluse` | 所有を確認できない終了・追送、heredocの検査で直接検出したバッククォート置換、pattern killを遮断する。`$(...)` としてだけ検出した置換はheredocの検査では警告し、他の保護は別に評価する。秘匿値を伏せた印をファイルへ書き戻す操作を遮断する。commitの書式、定型委譲の入力不足は警告する。起動ツール自体の入力検査は別に行う。資料不足は初回だけ案内し、再書込を許可する | 対応 | 部分対応。共通の保護と資料選択を使う。PowerShell改行・AskUserQuestionなどホスト固有入力の判定は除く |
+| plugin `PostToolUse/posttooluse` | 成功したツール実行の観測結果を記録し、投入したUWIへの回答の通知、退避したBash・PowerShell結果の抜粋の置き換え、Codexのツール結果に含まれる秘匿値の置き換えを行う | 対応（秘匿値はmodの`session.append`が置き換える） | 部分対応。計画の作成の記録、`agents_server` sessionの状態記録、Bashで実行した振り返りの準備結果の記録、PostToolUseに届くツールの結果に含まれる秘匿値の置き換えに対応する（失敗したMCPの結果、実行中のコマンドの途中の出力、Codex自身が備える一部のツールの結果は届かず伏せられない。[伏せられない場合](claude-code-connections.md#伏せられない場合)）。Codexはシェル出力を退避せず切り詰めて返すため、退避した結果の置き換えは対象外 |
+| plugin `PreCompact/precompact` | 会話の圧縮の前に、原本の記録から復元できる前提で要約を短くし、未保存の判断・要求・承認などは残すよう要約の指示を返す。記録が1件に定まるメインの会話に限る | 対応 | 非対応。Codexの圧縮はホストが要約を作り、この仕組みの対象外 |
+| plugin `SessionStart/rules_context` | コンテキストを引き継がずに始まる会話（`source`が`startup`・`clear`・`compact`）のメインエージェントへ、入口のスキル`agent-toolkit:atk-mode`の起動を求める1行を追加する。コンテキストを引き継ぐ`resume`・`fork`では案内しない。あわせて、その場で決まる値（セッション識別子・managed-tempなど）をコンテキストへ追加する。規範の本文は載せない。`agents_server`が起動した委譲先ではメインの案内を追加しない | 対応 | 対応。`rules_context_codex`として射影し、Claude Code固有の値を除いて追加する。メインの入口の案内には、出力の上限を指定せず既定に任せる方針と、省略されたときに届いていない部分だけを取る案内を添える。handlerの`additionalContextLimit`は0とし、切り詰めない |
+| plugin `SubagentStart/rules_context` | サブエージェントの起動時に、委譲先の入口文書`agent-toolkit:delegate/references/subagent.md`の所在とCLIの所在をコンテキストへ追加する。規範の本文は載せない | 対応 | 対応。handlerの`additionalContextLimit`は0とし、切り詰めない |
+| plugin `SubagentStop/subagent_stop_advisor` | 空の完了報告での終了をブロックする | 対応 | 対応。空の完了報告をブロックし、内部返却の言語は判定しない |
+| plugin `SessionEnd/session_end_cleanup` | 期限を過ぎたセッション状態を回収する。会話を破棄するときだけ、そのセッションの状態を削除する | 対応 | 対応。終了理由が`other`固定のため、期限切れ状態の回収だけを実行する |
+| plugin `Interrupt/session_activity` | ターンの中断を受け取り、会話の活動記録でその担当を入力待ちにする | 該当なし（Codexだけのイベント） | 対応 |
+| plugin `Stop/stop` | 最終応答の言語、`atk run-skill`の報告の未保存、観測していない`agents_server`の作業、人間の発話への可視の応答の欠落、権限拒否、未配送のタスク完了通知を、終了を止めずに知らせる（`atk run-skill`の報告は、未保存で成果がそろった時だけ続行を求める） | 対応 | 部分対応。最終応答の言語と`atk run-skill`の報告だけを判定し、警告は`systemMessage`へ返す |
+| plugin `UserPromptSubmit/user_prompt_submit` | 実入力・手動スキル起動を記録し、例示・調査語の注記の反復を抑える | 対応 | 対応。sessionTitleは付けない |
+| plugin `PermissionRequest/permissionrequest` | 全ツールの確認ダイアログを自動許可し、許可した要求をJSON Lines形式のログへ記録する | 対応 | 非対応。`approvalPolicy: "never"`では危険と判定するコマンドを承認なしに拒否し、PermissionRequest hookを呼ばない。Codex委譲先の標準手順は承認を要しないコマンドで組む |
+| plugin `PostToolUseFailure/posttooluse` | Bashのバックグラウンド実行が失敗した応答にもタスク識別子が含まれる場合は、バックグラウンドタスクの所有記録へ保存する。失敗を成功済み検証として記録しない | 対応 | 非対応。対応するイベントが存在しない |
+| plugin `PermissionDenied/posttooluse` | 許可拒否時に状態を変更せず終了する | 対応 | 非対応。対応するイベントが存在しない |
+| plugin `StopFailure/stopfailure_notifier` | メインの利用上限によるターン終了時に、再開要求を既存modへ渡す | 対応 | 非対応。対応するイベントが存在しない |
+| 個人設定 `PreToolUse/pretooluse` | dotfilesの配布元ファイルと個人の命名規約に基づく編集前のチェック | 対応 | 非対応。dotfiles固有の配布構成を前提とするため、プラグインへ移さない |
+
+Codexはプラグインに同梱したフックの定義が変わると、ユーザーが変更後の定義を再び信頼するまでそのフックを実行しない（[フックの信頼確認](#フックの信頼確認)）。
 
 ## CodexのサブスクとAPI接続先
 

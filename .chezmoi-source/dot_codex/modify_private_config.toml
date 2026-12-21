@@ -14,7 +14,7 @@
 {{- /* 完了した作業詳細を折りたたみ、回答を読みやすくする。 */ -}}
 {{- $config = setValueAtPath "tui.collapse_turn_details" true $config -}}
 {{- /* 頻繁な自動圧縮による待ち時間と進行の阻害を避けるため、コンテキスト長と自動圧縮の境界を固定する。
-       目的はdocs/development/concepts-codex-context.md、値を変える前に観測する条件はdocs/development/design-hooks-compaction-resume.mdの「Codexのコンテキスト長設定」に記録している。 */ -}}
+       目的はdocs/development/concepts-codex-context.md、値を変える前に観測する条件はdocs/development/design-hooks.mdの「Codexのコンテキスト長設定」に記録している。 */ -}}
 {{- $config = setValueAtPath "model_context_window" 1000000 $config -}}
 {{- $config = setValueAtPath "model_auto_compact_token_limit" 265000 $config -}}
 {{- /* 権限判定と実行範囲はCodexの自動レビュー経路へ委ねる。 */ -}}
@@ -24,7 +24,7 @@
 {{- $config = deleteValueAtPath "model_reasoning_summary" $config -}}
 {{- $config = deleteValueAtPath "hide_agent_reasoning" $config -}}
 {{- /* 実験的なコンテキスト管理は、保存の成否と独立に要約なしで文脈を破棄できるため無効にし、通常の会話圧縮を使う。
-       工程ごとのeffort指定は利用する。理由と適用範囲はdocs/development/operations.md「Codexの実験的コンテキスト管理」にある。 */ -}}
+       工程ごとのeffort指定は利用する。理由と適用範囲はdocs/development/operations-codex.md「Codexの実験的コンテキスト管理」にある。 */ -}}
 {{- $config = setValueAtPath "features.context_management.experimental_mode" false $config -}}
 {{- $config = setValueAtPath "features.reasoning_effort_override" true $config -}}
 {{- /* process-wiの並列レーンを制約しないためのスレッド上限。 */ -}}

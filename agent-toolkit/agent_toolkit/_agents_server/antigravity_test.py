@@ -45,7 +45,7 @@ for line in sys.stdin:
     match message["method"]:
         case "initialize":
             assert params["protocolVersion"] == 1
-            emit(id=message["id"], result={{"protocolVersion": 1}})
+            emit(id=message["id"], result={{"protocolVersion": 1, "agentCapabilities": {{"loadSession": True}}}})
         case "session/new":
             system = params["_meta"]["antigravity"]["systemPrompt"]["append"]
             emit(id=message["id"], result={{"sessionId": conversation}})

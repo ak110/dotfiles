@@ -38,6 +38,7 @@ NAMESPACE_ENVIRONMENT_VARIABLES = (
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
     "XDG_CACHE_HOME",
+    # XDG環境変数を変えても呼び出し元が選んだmiseの配置先と信頼設定を保つため、公開名でも引き継ぐ。  pyfltr: allow-comment
     "MISE_STATE_DIR",
     "MISE_CACHE_DIR",
     "MISE_DATA_DIR",
@@ -768,7 +769,12 @@ def environment_variable_names(setting_names: Iterable[str]) -> tuple[str, ...]:
 
 
 def runtime_environment_variable_names(parent_environment: Mapping[str, str]) -> tuple[str, ...]:
-    """実行時の親環境から継承名を返す。値はCodexの環境配送に委ねる。"""
+    """実行時の親環境から継承名を返す。値はCodexの環境配送に委ねる。  pyfltr: allow-comment
+
+    Codex CLIはstdio MCPへ、既定の許可リスト、`env_vars`のうち親に値があるもの、`env`の明示値だけを渡す。
+    名前にTOKENやKEYを含むだけでは認証の変数を除かない。外側の静的なMCP境界で既に欠けた変数は、
+    親プロセスや認証ファイルを読み直して内側から補わない。
+    """
     return tuple(name for name in parent_environment if name.casefold() not in _NON_INHERITABLE_NAMES)
 
 
@@ -844,6 +850,8 @@ def shared_service_environment(environment: Mapping[str, str], *, retained: Iter
     起動者のログイン・端末・作業中のプロジェクトに固有で、より長く生きるサービスでは古くなる名前を除き、
     それ以外（OS・ロケール・プロキシ・証明書など）は起動者の値をそのまま渡す。
     `retained`はサービスの起動自体が使う名前で、除外の対象でも残す。
+    許可した名前だけを渡す案は採らない。2026-12-04、Windowsで子が`PROCESSOR_ARCHITECTURE`を持たず
+    別の共有依存環境を探して起動に失敗し、ロケール・プロキシ・証明書などの通常の名前も同じ理由で落ちていた。
     """
     kept = {name.casefold() for name in retained}
     return commit_hook_environment.without_unrunnable_session_hooks(
@@ -862,6 +870,20 @@ def shared_service_environment(environment: Mapping[str, str], *, retained: Iter
 
 
 def strip_conversation_context(environment: MutableMapping[str, str]) -> None:
+    """委譲先CLIや最上位の自動起動へ、起動元の会話・端末・プロセスのcontextを継承させない。  pyfltr: allow-comment
+
+    2026-10-16の調査（一次記録はリポジトリ外）で、Claude Code 2.1.301のstdio MCP起動は
+    自身の環境と`CLAUDE_CODE_SESSION_ID`を渡し、
+    Claude Agent SDK 0.2.165は`os.environ`から`CLAUDECODE`だけを除いて`options.env`を上書きで合成していた。
+    クラウド実行の委譲先ではremote変数の継承と識別子の重複を観測した（`CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2`
+    単独の切り分けはしていない）。2026-10-18の2.1.302は実MCPへ環境を明示した観測で、ホスト自身のstdio環境の注入は
+    再観測していない。再検証は専用の状態ディレクトリで`CLAUDE_CODE_SESSION_ID`（任意のUUID）・`CLAUDE_CODE_REMOTE`
+    （`true`）・`CLAUDE_CODE_REMOTE_SESSION_ID`（`cse_`始まり）・`CLAUDE_CODE_POST_FOR_SESSION_INGRESS_V2`（`true`）を与え、
+    実MCPへClaudeの`start`を2件並行に送り、起動応答の識別子が互いと親で異なることと、`show`・`atk agents wait`の
+    回収件数・終了コードを、除去前の実装（重複して回収1件）と比べる。偽のclientでの再現は`manager_identity_test.py`の
+    `test_parallel_claude_delegates_get_distinct_session_ids`にあり、環境除去の単体の再検証は`mcp_environment_test.py`と
+    `_atk/orchestrator_test.py`で行う。
+    """
     for name in tuple(environment):
         if name.casefold() in _NON_INHERITABLE_NAMES:
             del environment[name]

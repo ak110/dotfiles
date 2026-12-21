@@ -44,6 +44,7 @@ def state_path(session_id: str, kind: RequestKind) -> pathlib.Path:
     if kind not in {"ui-request", "ui-response"}:
         raise ValueError("リクエスト種別が不正")
 
+    # 終了目印など過去の会話のファイルをmodのポーリングの列挙から外すため、固定64個へ分ける。  pyfltr: allow-comment
     shard = f"{sum(map(ord, session_id)) % 64:02x}"
     return host_homes.claude_config_dir() / "agent-toolkit-function-hooks" / "ui-requests" / shard / f"{kind}-{session_id}.txt"
 

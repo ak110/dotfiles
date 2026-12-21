@@ -83,12 +83,14 @@ Claudeの週予算に上限がある場合、委譲先の起動と追送では�
 - 実行中の切替: 委譲先は`subscription`の利用上限、`credits`の残高不足、`payg`の不受理で同じセッションのまま次の接続へ移る。
   Claudeの週次・5時間の上限では、同じClaudeの許可済みの別接続がなければ解除まで待つ。
   Codexは[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)の待機方針に従う
-- 明示したモデルへの切替は[新しいセッションへの引き継ぎ](../development/design-agents-runtime-handoff-resume.md)を使う。
+- 明示したモデルへの切替は[新しいセッションへの引き継ぎ](../development/design-agents-server-runtime.md#引き継ぎ起動とcodexの再開)を使う。
   期間配分の更新だけでは実行中のセッションを中断しない
 - `credits`残高不足の扱い: 観測から1時間は、新しい委譲先で`credits`を優先順の最後へ回す
 - 継続中のセッションの保持: 継続・再開するセッションは原則として選んだ接続を使い続ける（認証削除や予算到達で外れた種別は先頭の使える接続へ移る）。
   利用上限で移ったClaude委譲先は解除予定時刻後の最初の継続で`subscription`へ戻るが、Codexのセッションは移った接続を使い続け新しいセッションだけ先頭から評価する
-- オーケストレーターの切替: Claudeは起動・再開時に見積りで判定し（[接続切替の設計](../development/design-agents-runtime-connections.md#api失敗過負荷利用上限の待機)）、Codexは起動時に先頭の接続を選んで途中では切り替えない
+- オーケストレーターの切替: Claudeは起動・再開のたびに、[役割ごとの接続順](#役割ごとの接続順)の見込み（次の区切りまでに利用上限に達するか、既に達したか）で接続を選び直す。
+  利用状況の観測が古いか無い時と、サブスクリプションと従量課金のアカウントの一致を確かめられない時は、見込みを不明として扱い、`payg`を先に選ばない（判定は`agent-toolkit/agent_toolkit/_atk/orchestrator.py`の`_claude_cli_reason`）。
+  Codexは起動時に先頭の接続を選んで途中では切り替えない
 - 環境変数と一時指定: `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`は保存値より優先する。
   特定ホストだけ変えるときは`atk config temporary`か環境変数を使う（共有設定ファイルの場所は`atk config show`の標準エラーで確認）
 
@@ -222,13 +224,13 @@ atk config temporary show
 
 ## 委譲先のモデルを指定して切り替える
 
-作業を依頼しているエージェントへ委譲先と切替先モデルを指示すると、前任終了後に記録を要約せず新しいセッションへ引き継ぐ（行番号やWIの指定は不要。詳細は[引き継ぎの設計](../development/design-agents-runtime-handoff-resume.md)）。
+作業を依頼しているエージェントへ委譲先と切替先モデルを指示すると、前任終了後に記録を要約せず新しいセッションへ引き継ぐ（行番号やWIの指定は不要。詳細は[引き継ぎの設計](../development/design-agents-server-runtime.md#引き継ぎ起動とcodexの再開)）。
 Claude・Codex・Antigravity・OpenCodeの相互切替に対応する。
 
 ## 同時に動かす委譲先の上限
 
 `agents_server`は、マシン全体で作業中の委譲先数（役割・エンジン・起動ディレクトリを合算。process-loopのオーケストレーターは除外）が上限に達すると、新規起動と停止中委譲先への追送を空きが出るまで待機させる。
-既定は論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`により係数（例: `3x`）、絶対値（例: `12`）、`off`（無制限）で変更できる（詳細は[起動契約の設計](../development/design-agents-server-start.md#同時に動かす委譲先の上限)）。
+既定は論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`により係数（例: `3x`）、絶対値（例: `12`）、`off`（無制限）で変更できる（詳細は[起動契約の設計](../development/design-agents-server.md#同時に動かす委譲先の上限)）。
 `agents_concurrency`は端末ごとの設定である。
 既定値へ戻すには、戻したい端末で`atk config set agents_concurrency --clear`を実行するか、`atk serve`の「設定」→「環境」の`agents_concurrency`で、その端末の名前の行の「既定値に戻す」を押す。
 どちらも保存値を消すだけで、環境変数`AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY`が優先している間は実効値が変わらないため、解除してから`atk config get agents_concurrency`で確かめる（[既定値と固定](claude-code-settings.md#atk-config)）。

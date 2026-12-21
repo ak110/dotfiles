@@ -722,7 +722,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
                         turn_seq=resume_state.turn_seq,
                         fast_mode=resume_state.fast_mode,
                         request_prompt=resume_state.prompt,
-                        result_contract_recovery_consumed=resume_state.result_contract_recovery_consumed,
+                        result_contract_recovery_consumed=supersede_interruption
+                        and resume_state.result_contract_recovery_consumed,
                         **provider_args,
                     )
             finally:
@@ -734,7 +735,9 @@ class ManagerResume(manager_registry.ManagerRegistry):
             session_registry.LaunchInfo.of(resume_state).apply_to(session)
             session.model_output_observed = model_output_observed
             session.startup_profile = resume_state.startup_profile
-            session.result_contract_recovery_consumed = resume_state.result_contract_recovery_consumed
+            session.result_contract_recovery_consumed = (
+                supersede_interruption and resume_state.result_contract_recovery_consumed
+            )
             session.context_deliveries = prompt.deliveries
             if session.status == "starting":
                 session.status = "running"

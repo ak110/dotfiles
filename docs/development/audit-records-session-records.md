@@ -2,11 +2,6 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/query-session-records/SKILL.md：集計値の典拠：2026年9月3日
-
-本節の記述は2026年9月3日に`agent-toolkit/skills/atk-mode/scripts/session_review_evidence.py`の`_latest_claude_usages`と`_stats_summary_data`を読んで確認した。
-再検証は同じ2つの関数を読む。
-
 ## agent-toolkit/skills/query-session-records/SKILL.md：スキル起動の判定：2026年9月10日
 
 2026年9月10日に確認した。
@@ -51,6 +46,4 @@ user役レコードの`text`の先頭が前置きであることも確認する�
 既存調査はClaude Code 2.1.301のリポジトリ外のセッション記録に、同じtool_use IDを持つ`assistant`と`api-request-blob`があると報告した。
 写しは`message`に会話と同じ形のcontentを持ち、timestampとuuidを持たない。
 公開仕様での形式の保証は未確認である。
-今回の検証は、報告された構造を最小化した検体へツール呼び出し・失敗結果・完了通知の写しを追加し、通常抽出・呼出照会・警告・統計・ユーザー発話の結果が追加前と一致することを確かめる。
-生の行のdetail・grepは写しも表示する。
-再検証は`session_evidence_record_boundary_test.py`の`test_request_copies_do_not_create_conversation_events`を実行する。
+再検証は新しいClaude Codeの記録で、同じtool_use IDを持つ`assistant`と`api-request-blob`の組を探し、写しがtimestampとuuidを持たないことを確かめる。

@@ -21,6 +21,8 @@ description: >
 - 内部だけで使うヘルパーは`pytools/_internal/`に置く。
 - 開発とCIの工程（prek、Makefile、pyfltr、CI）から起動するスクリプトは`scripts/`に置く。
 - 他のプログラムから呼ばれ、`pytools`の外でエンドユーザーの環境（LinuxとWindows）で動く実行ファイル（`bin/`のランチャー、chezmoiの後処理、systemd unit、フック定義から起動するスクリプトなど）は`libexec/`に置き、両OSで動くように書く。
+- ユーザーがPATHから直接起動するコマンドは`bin/`に置く。
+  置き場所に迷ったら、エンドユーザーの環境で実行されるかで`scripts/`か`bin/`・`libexec/`かを決め、他のプログラムから起動されるなら`libexec/`にする。
 - `scripts/`と`libexec/`のPythonスクリプトは`[project.scripts]`に登録せず、PEP 723の単独実行スクリプトか、プロジェクト環境で直接起動するスクリプトとして書く。
   導入先でのModuleNotFoundErrorを防ぐため、`pytools`からのリポジトリ内importは配布wheelに含まれる`pytools`と`agent_toolkit`だけに限定し、同梱されない`scripts/`と`libexec/`には依存させない。
 - 単純なコマンドラッパーは`scripts/new_bin_cmd.py <name> <command...>`で`bin/<name>`と`bin/<name>.cmd`の対を生成する。

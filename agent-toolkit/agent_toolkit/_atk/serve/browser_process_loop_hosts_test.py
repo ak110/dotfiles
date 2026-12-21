@@ -393,6 +393,8 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
         state["kept"] = [{"id": "msg-1-x-1", "text": f"{name}の指示", "at": 1}]
         (directory / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    reason = {"lane_reason": {"text": "aki@euryaleの段取り", "at": 1, "lanes": []}}
+    (hosts["aki@euryale"][0] / "judgment.json").write_text(json.dumps(reason), encoding="utf-8")
     box = FakeBox()
     box.install(monkeypatch)
     running = [RunningPlace("aki@euryale", "aki@euryale"), RunningPlace("stheno", "ms@STHENO")]
@@ -424,6 +426,10 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
             await expect(page.locator("#process-loop-report")).to_have_text(f"{name}の報告")
             await page.locator("#process-loop-directives-button").click()
             await expect(page.locator("#process-loop-kept-list")).to_contain_text(f"{name}の指示")
+            if name == "aki@euryale":
+                await expect(page.locator("#process-loop-lane-reason-list")).to_contain_text(f"{name}の段取り")
+            else:
+                await expect(page.locator("#process-loop-lane-reason-empty")).to_have_text("記録されている段取りはありません。")
             await page.locator("#process-loop-log-button").click()
             await expect(page.locator("#process-loop-transcript > .event")).to_have_count(len(hosts[name][1]))
             await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts[name][1][-1])
@@ -481,7 +487,7 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
             await expect(page.locator("#update-status")).to_contain_text("sthenoへ切り替えられません。")
             await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: aki@euryale")
             await expect(page.locator("#process-loop-tell-submit")).to_be_enabled()
-            await expect(page.locator("#process-loop-directives-button")).to_have_text("指示 (1)")
+            await expect(page.locator("#process-loop-directives-button")).to_have_text("指示 (2)")
             await shows("aki@euryale", "動作中")
         finally:
             release.set()

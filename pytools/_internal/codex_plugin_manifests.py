@@ -20,6 +20,7 @@ from pytools._internal import common, local_plugin_release
 from pytools._internal.codex_hook_projection import CODEX_EVENTS as CODEX_EVENTS
 from pytools._internal.codex_hook_projection import CODEX_HOOK_ALLOWLIST as CODEX_HOOK_ALLOWLIST
 from pytools._internal.codex_hook_projection import CODEX_HOOK_FAILURE_POLICY as CODEX_HOOK_FAILURE_POLICY
+from pytools._internal.codex_hook_projection import CODEX_INTERRUPT_TIMEOUT_SECONDS as CODEX_INTERRUPT_TIMEOUT_SECONDS
 from pytools._internal.codex_hook_projection import CODEX_ONLY_HOOKS as CODEX_ONLY_HOOKS
 from pytools._internal.codex_hook_projection import CODEX_POST_TOOL_USE_COMMAND as CODEX_POST_TOOL_USE_COMMAND
 from pytools._internal.codex_hook_projection import CODEX_PRE_TOOL_USE_COMMAND as CODEX_PRE_TOOL_USE_COMMAND

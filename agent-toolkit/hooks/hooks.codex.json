@@ -99,6 +99,7 @@
           {
             "type": "command",
             "command": "cd / && uv run --cache-dir \"${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/launch-uv-cache\" --no-config --no-project --python 3.15 python \"${PLUGIN_ROOT}/scripts/launch.py\" agent_toolkit/hook.py session_activity || exit 1",
+            "timeout": 3,
             "onFailure": "continue"
           }
         ]

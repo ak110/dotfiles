@@ -112,7 +112,7 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
     elif operation[0] == "process-loop-reports":
         assert payload == {"reports": []}
     elif operation[0] == "process-loop-directives":
-        assert payload == {"kept": [], "directives": []}
+        assert payload == {"kept": [], "lane_reason_state": "none"}
     elif operation[0] == "process-loop-transcript":
         assert payload == {"events": [], "before": None, "running": False}
     else:

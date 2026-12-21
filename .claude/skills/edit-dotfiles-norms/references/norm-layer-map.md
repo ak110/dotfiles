@@ -17,7 +17,7 @@
 | dotfilesのプロジェクト規範 | `AGENTS.md`、`.claude/skills/`（本スキルなど） | 本リポジトリを編集するエージェントだけ | 常時（`AGENTS.md`）、スキル起動時、本文が書く読む時機 | 本リポジトリ固有の構成、開発・公開手順、記録の所在 | 配布先でも必要な規範（agent-basics・agent-toolkitへ置く） |
 
 設計記録（`docs/development/design*.md`）とcommit本文は経緯と理由の記録、`docs/development/concepts*.md`はユーザーが決めた目的・要件・選好・認可の記録であり、どちらも実行時に従う規定を置く層には数えない。
-配布形式と配布先の対応は`.claude/skills/dotfiles-repo-layout/SKILL.md`、agent-basicsとagent-toolkitの境界の理由は`docs/development/design-agent-basics.md`を参照する。
+配布形式と配布先の対応は`.claude/skills/dotfiles-repo-layout/SKILL.md`、agent-basicsとagent-toolkitの境界の理由は`docs/development/design-hosts.md`「品質基準と作業運用のプラグイン分離」を参照する。
 
 ## 選定の例
 

@@ -12,16 +12,11 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
 TEXT_LIMIT = 300
-DIRECTIVE_LIMIT = 10
-
-
-class Directive(TypedDict):
-    id: str
-    text: str
-    at: float
 
 
 class LaneReason(TypedDict):
+    """その場所だけの段取り。後任の作業契約と、process-loop画面の「指示」タブに出す。  pyfltr: allow-comment"""
+
     text: str
     at: float
     lanes: list[str]
@@ -29,20 +24,30 @@ class LaneReason(TypedDict):
 
 class Judgment(TypedDict, total=False):
     lane_reason: LaneReason
-    directives: list[Directive]
-    directive_seq: Any
 
 
 def read_judgment(path: pathlib.Path) -> Judgment | None:
     try:
+        return _load(path)
+    except OSError:
+        return None
+
+
+def _load(path: pathlib.Path) -> Judgment | None:
+    """記録の内容。ファイルがなければ空、内容が壊れていればNone、読み取りが失敗すればOSErrorを送出する。  pyfltr: allow-comment
+
+    読み取りの失敗は時間をおけば直りうるが、壊れた内容は書き換えの前の読込で拒否され続けるため、呼び出し元が案内を分ける。
+    """
+    try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
-    except OSError, ValueError:
+    except ValueError:
         return None
     if not isinstance(value, dict):
         return None
-    value.pop("action", None)
+    for retired in ("action", "directives", "directive_seq"):
+        value.pop(retired, None)
     return value if _valid(value) else None
 
 
@@ -56,14 +61,7 @@ def _valid(value: dict[str, Any]) -> TypeGuard[Judgment]:
             return False
         if not isinstance(item.get("lanes"), list) or any(not isinstance(lane, str) for lane in item["lanes"]):
             return False
-    directives = value.get("directives", [])
-    return isinstance(directives, list) and not any(
-        not isinstance(row, dict)
-        or not isinstance(row.get("id"), str)
-        or not isinstance(row.get("text"), str)
-        or type(row.get("at")) not in (int, float)
-        for row in directives
-    )
+    return True
 
 
 def lane_wis() -> dict[str, frozenset[str]] | None:
@@ -107,68 +105,12 @@ def _check_length(text: str) -> None:
         raise ValueError(Check.MISTAKE.explain(f"判断の本文は{TEXT_LIMIT}文字以内で指定する"))
 
 
-def directives(directory: pathlib.Path) -> list[Directive] | None:
-    """後任へ渡す、交代の後も有効なオーケストレーターの判断を記録順に返す。読めなければNone。  pyfltr: allow-comment"""
-    record = read_judgment(directory / "judgment.json")
-    return None if record is None else list(record.get("directives", []))
-
-
-def add_directive(directory: pathlib.Path, session_id: str | None, text: str) -> str:
-    """交代の後も有効な判断を記録し、取り消しに使うIDを返す。  pyfltr: allow-comment
-
-    交代の理由によらず後任が読めるよう、スーパーバイザーが後任の作業契約へ載せる。件数の上限で契約の肥大化を防ぐ。
-    pyfltr: allow-comment
-    """
-    record = _current_record(directory, session_id)
-    _check_length(text)
-    rows = list(record.get("directives", []))
-    if len(rows) >= DIRECTIVE_LIMIT:
-        raise ValueError(
-            Check.MISTAKE.explain(
-                f"判断は{DIRECTIVE_LIMIT}件までで、同じ事項の判断を改めるなら--replace <ID>で置き換え、"
-                "当てはまらない判断は--clear --idで外してから記録する"
-            )
-        )
-    sequence = int(record.get("directive_seq", 0)) + 1
-    ident = f"dir-{sequence}"
-    rows.append({"id": ident, "text": text, "at": time.time()})
-    record["directives"] = rows
-    record["directive_seq"] = sequence
-    atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
-    return ident
-
-
-def replace_directive(directory: pathlib.Path, session_id: str | None, ident: str, text: str) -> tuple[str, str]:
-    """記録中の判断identを新しい判断へ1回の書き込みで置き換え、新しいIDと置き換えた本文を返す。  pyfltr: allow-comment
-
-    件数は変わらないため上限の検査を当てない。検査が1つでも失敗すれば書き込まず、元の記録を残す。
-    pyfltr: allow-comment
-    """
-    record = _current_record(directory, session_id)
-    _check_length(text)
-    rows = list(record.get("directives", []))
-    replaced = next((row for row in rows if row["id"] == ident), None)
-    if replaced is None:
-        raise ValueError(Check.MISTAKE.explain(f"記録中の判断に{ident}が無い"))
-    sequence = int(record.get("directive_seq", 0)) + 1
-    new_ident = f"dir-{sequence}"
-    kept = [row for row in rows if row["id"] != ident]
-    kept.append({"id": new_ident, "text": text, "at": time.time()})
-    record["directives"] = kept
-    record["directive_seq"] = sequence
-    atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
-    return new_ident, str(replaced.get("text", ""))
-
-
-def release_directive(directory: pathlib.Path, session_id: str | None, ident: str) -> str:
-    record = _current_record(directory, session_id)
-    rows = list(record.get("directives", []))
-    kept = [row for row in rows if row["id"] != ident]
-    if len(kept) == len(rows):
-        raise ValueError(Check.MISTAKE.explain(f"記録中の判断に{ident}が無い"))
-    record["directives"] = kept
-    atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
-    return next(str(row.get("text", "")) for row in rows if row["id"] == ident)
+def lane_reason(directory: pathlib.Path) -> LaneReason | None:
+    """その場所の段取り。記録がなければNone、読み取りの失敗はOSError、内容が壊れていればValueError。  pyfltr: allow-comment"""
+    record = _load(directory / "judgment.json")
+    if record is None:
+        raise ValueError("段取りの記録が壊れている")
+    return record.get("lane_reason")
 
 
 def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: str) -> None:

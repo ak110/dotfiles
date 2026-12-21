@@ -10,7 +10,6 @@ from typing import Any, TypedDict
 
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.loop import (
-    judgment,
     merge_wait,
     periodic,
     publication_scope,
@@ -544,14 +543,6 @@ def merge_wait_line(queue: QueueSummary | None, state: Mapping[str, Any] | None,
     if observed and entries is not None:
         previous = merge_wait.advance(previous, {"at": now, "entries": entries})
     return merge_wait.line(merge_wait.summarize(entries, previous, now))
-
-
-def recovery_lines(directory: pathlib.Path) -> list[str]:
-    """有効な臨時回復の判断の行。判断を読めなければその旨の行。  pyfltr: allow-comment"""
-    directives = judgment.directives(directory)
-    if directives is None:
-        return ["  - 臨時回復の判断は未取得。作業契約とWIで確かめる。"]
-    return [f"  - {row['text']}。利用枠の実測と配分を見直す。" for row in directives if row["text"].startswith("臨時回復:")]
 
 
 def regular_adoptions(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> int | None:

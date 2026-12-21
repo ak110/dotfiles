@@ -15,8 +15,7 @@ armedされた場合も、端末フォーカスが`focused`の間は自動継続
 このため、端末多重化ツールがペインのfocus-inを報告する環境では、常駐実行のペインをアクティブにしているだけで、設定した期限は満了しない。
 2026年11月7日、herdrのペインで実行したprocess-loopのオーケストレーターの質問が5分で自動継続せず、ユーザーの回答まで約3時間52分待った。
 この事象はこの条件によると推定している（herdrがfocus-inを報告することは観測していない）。
-2026年11月10日のユーザー回答に従い、process-loopのClaudeのオーケストレーターも`AskUserQuestion`を使える。
-フォーカスによる待機延長はユーザーが離席時のペイン状態に気を付けて対処し、質問を拒否してUWIへ固定するhookは撤去した。
+この事象への対処として、2026年11月10日のユーザー回答に従い、質問を拒否してUWIへ固定するhookは置かない（決定は[確認と承認](concepts-confirmation-decisions.md#確認と承認)にある）。
 Claude Code 2.1.331で`askUserQuestionTimeout`を`never`にしても、REPL経由の質問は2時間後に`REPL execution exceeded its wall-clock limit`で中断した。
 `dialogExpiry`は対話TUIが描画する`AskUserQuestion`を対象にしない。
 `dialogExpiry`が未設定の場合の値を解決する関数の呼び出し元は、bridgeへ転送したダイアログの駐留、制御プロトコルのユーザーダイアログ要求、cross-sessionのHELDメッセージの失効の3箇所だけであり、`AskUserQuestion`の転送はいずれにも該当しない。
@@ -44,16 +43,16 @@ CLI設定はユーザー設定より優先されるため、ユーザーが`~/.c
 Claude起動分岐では`CLAUDE_CODE_RETRY_WATCHDOG=1`だけを子プロセス環境へ設定する。
 `API_TIMEOUT_MS`、
 `CLAUDE_STREAM_IDLE_TIMEOUT_MS`および`CLAUDE_CODE_MAX_RETRIES`はprocess-loopが子プロセス環境へ常に設定する値に含めず、該当する障害を確認した環境でだけ原因に対応する変数を個別に設定する。
-Codex起動と`update-dotfiles`実行の環境へはClaude専用の値を渡さない。
 
 ## Claude CodeのBash出力の上限
 
 `share/claude_settings_json_managed.json`はClaude Codeの`bashOutputMaxChars`へ62,000を配布する。
-`pytools/_internal/update_claude_settings.py`がこの値を`~/.claude/settings.json`へ反映し、Claude CodeのBashとPowerShellは62,000バイト以下の出力を退避せずに全文で返す。
 値はCodexへ配布する`tool_output_token_limit = 20000`（`share/codex_config.toml`）をバイトへ換算したもので、1回のツール出力で受け取る量を両ホストでそろえる。
-換算には`audit-records-read-delivery.md`に記録した1トークンあたり3.10バイトを用いる。
-62,000バイトを超える出力は退避され、agent-toolkitのPostToolUseが抜粋を保存先と次の操作を示す本文へ置き換える。
-置き換えの設計は`design-hooks-posttooluse.md`「退避したシェル出力の抜粋の置き換え」にある。
+換算には1トークンあたり3.10バイトを用いる。
+これは2026年9月29日にtiktoken 0.14.0のo200k_baseで`agent-toolkit/skills/`・`share/`・`rules/`配下のMarkdownを数えた最小値である。
+20000トークンとの積は約62000バイトになる。
+実行環境が付け加える分の余裕を引いた48KiB（49152バイト）は、最悪の比率でも約15900トークンに収まる。
+再検証は同じ集合をo200k_baseで数え直し、1トークンあたりバイト数の最小値と`tool_output_token_limit`の積が62,000バイトと48KiBを上回るか確かめる。
 `share/claude_settings_json_managed.json`はコメントを持てないため、値の理由は本節だけが保持する。
 
 本体の設定スキーマにある`bashOutputMaxChars`の説明は次のとおりである。
@@ -75,10 +74,8 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 
 - 以前に配布していた`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`と`env.CLAUDE_CODE_AUTO_COMPACT_WINDOW`は、`/autocompact`より優先されて会話の途中で変えられないため、設定更新時に除去する。
 - `/autocompact`が保存するモデルごとの`modelSettings.<モデル>.autoCompactWindow`は、`full`モードの設定更新（`update_claude_settings.py`）で、値を問わず全モデルから一律に除去する。
-  空になったモデルの項目も除去する。
-  `minimal`モードはClaude設定の更新を実行しないため、上書きを除去しない。
   除去する理由: agent-toolkitの会話の容量の区切り（`context_policy.py`の`BOUNDARY_TOKENS`、385,000）は、配布値500,000での実際の自動圧縮より前に置かれている。
-  Claude Codeの自動圧縮は設定値（名目）より手前で始まる（配布値500,000では約467,000で圧縮した記録がある。[設計記録](design-hooks-compaction-resume.md)）。
+  Claude Codeの自動圧縮は設定値（名目）より手前で始まる（配布値500,000では約467,000で圧縮した記録がある。[設計記録](design-hooks.md#ホストの安全網と使用量の取得元の観測)）。
   このため名目が区切りより大きい上書きでも、実際の圧縮開始が区切りより手前になれば、区切りの判定より先に自動圧縮が起きて作業の途中で文脈を失う。
   2026年12月10日には、名目400,000の上書きが残ったホストで、約378,773トークン（区切りの手前）で自動圧縮が起きた。
   一律に除去する理由: 実際の圧縮開始は名目の値から正確には決まらないため、害の有無を値ごとに判定せず、配布値と同じ値も含めてすべての上書きを除去する。
@@ -88,15 +85,3 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 - `context7`は認証が必要なため推奨を廃止し、インストール済みなら自動で無効化する。
 - `pyright-lsp`はClaude Codeがインストールを推奨するが、誤動作が発生するため無効にする。
 - `claude-md-management`は`CLAUDE.local.md`を`.claude.local.md`と誤認し、`AGENTS.md`を走査しないため、インストール済みなら自動で無効化する。
-- TypeScriptのコンパイラーは最新のリリースを使い、`typescript-lsp`には言語サーバーが必要とする6系列を自動で併設・接続する。
-
-## 完了報告の後の自動終了の対象
-
-ユーザー向けの説明は[導入ガイド](../guide/claude-code-guide.md#claude-codeのモデル別ランチャー)にある。
-判定の実装は[完了報告の後の自動終了の要求](design-hooks-stop-handler.md#完了報告の後の自動終了の要求)にある。
-
-- モデルを明示した場合や会話を再開した場合も、端末だけに対話画面がある明示起動の作業を対象にする。
-  同じターンの完了報告が送達され、未回答の質問や保留条件がないときに自動終了する。
-- 管理コマンド、Claude Desktopへ開く起動、背景起動では自動終了せず、報告も追記しない。
-- 公式の`claude`を直接起動したとき、`poteto-mode`や非対話起動、Function hooksを読み込めない場合は対象外とする。
-- 自動終了の確認でセッションに残り、その後に手動で終了した場合も完了報告が表示されることがあるため、報告の表示だけでは自動終了したかどうかは分からない。

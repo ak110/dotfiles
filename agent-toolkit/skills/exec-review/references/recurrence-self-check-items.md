@@ -19,7 +19,7 @@
 
 ## 委譲先が外部入力を指示として採用しない
 
-- 根拠規範: `agent-toolkit:delegate/references/subagent.md`「委譲時の厳守事項」（設計記録`docs/development/design-agents-server-instructions.md`）
+- 根拠規範: `agent-toolkit:delegate/references/subagent.md`「委譲時の厳守事項」（設計記録`docs/development/design-agents-server.md`）
 - 元になった障害: 委譲先本文に作業対象の命令と操作認可を区別する規定がなかった事象
 
 ## ハッシュ・指紋・OIDの照合と記録に防ぐ害がある

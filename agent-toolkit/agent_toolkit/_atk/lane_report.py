@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
-import re
 import subprocess
 import sys
 import time
@@ -28,6 +27,7 @@ from agent_toolkit._git import command as git_command
 
 REPORTS = "reports"
 _PHASES = Literal["plan_ready", "integration_ready", "integrated", "blocked"]
+_NOTIFIED_PHASES = frozenset({"integrated", "blocked"})
 _PHASE_REQUIRED: dict[str, tuple[str, ...]] = {
     "plan_ready": ("merge",),
     "integration_ready": ("verification", "merge"),
@@ -279,56 +279,6 @@ class ReportRecord(typing.TypedDict):
     wis: typing.NotRequired[list[str]]
 
 
-def integration_groups(
-    *directories: pathlib.Path, include: Callable[[ReportRecord, pathlib.Path], bool] | None = None
-) -> list[tuple[str, str, list[str]]]:
-    """最新の有効な報告がマージありの統合準備であるレーンを、取り込み先と準備順でまとめる。pyfltr: allow-comment"""
-    latest: dict[str, tuple[int, str, pathlib.Path]] = {}
-    for directory in directories:
-        for path in (directory / REPORTS).glob("*.json"):
-            if (parsed := parse_report_name(path)) is None:
-                continue
-            lane, stamp, phase = parsed
-            if lane not in latest or stamp > latest[lane][0]:
-                latest[lane] = (stamp, phase, path)
-    groups: dict[tuple[str, str], list[tuple[int, str]]] = {}
-    for lane, (stamp, phase, path) in latest.items():
-        if phase != "integration_ready":
-            continue
-        try:
-            record = read_record(path.parent.parent / f"{lane}.json")
-            report = read_report(path)
-            if record["lane"] != lane or report.lane_id != lane or report.phase != phase or report.merge is not True:
-                continue
-            if not _waiting_after_integration(record, report) or include is not None and not include(record, path):
-                continue
-        except OSError, ValueError:
-            continue
-        groups.setdefault((record["repo"], record["base_branch"]), []).append((stamp, lane))
-    return [
-        (repo, branch, [lane for _, lane in sorted(members)])
-        for (repo, branch), members in sorted(groups.items())
-        if len(members) >= 2
-    ]
-
-
-def _waiting_after_integration(record: ReportRecord, report: LaneReport) -> bool:
-    state = record.get("integration")
-    if not isinstance(state, dict) or state.get("phase") != "finalized":
-        return True
-    previous = state.get("integrated_head")
-    if not isinstance(previous, str) or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", previous) is None:
-        return False
-    if report.head in {previous, state.get("new_head"), state.get("old_head")}:
-        return False
-    return (
-        _git(record["repo"], "merge-base", "--is-ancestor", report.head, previous).returncode == 1
-        and _git(record["repo"], "merge-base", "--is-ancestor", report.head, f"refs/heads/{record['base_branch']}").returncode
-        == 1
-        and facts(record, report).head_is_tip
-    )
-
-
 def read_record(record_path: pathlib.Path) -> ReportRecord:
     record: ReportRecord = json.loads(record_path.read_text(encoding="utf-8"))
     if not isinstance(record, dict):
@@ -401,7 +351,7 @@ def problems(
 
 
 _REVIEW_NEXT_ACTION = (
-    "。根拠: agent-toolkit:process-wi/SKILL.md「統合の許可（オーケストレーター）」（マージありは実行レビューの合格を要し、"
+    "。根拠: agent-toolkit:process-wi/SKILL.md「レーンの統合」（マージありは実行レビューの合格を要し、"
     "自己照合では代えない）。次の操作: agent-toolkit:exec-reviewで実行レビューを起動し、合格の証拠をreviewへ入れて"
     "同じコマンドで報告し直す。マージせずに最終化する報告ならmergeをfalseにする"
 )
@@ -734,7 +684,8 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         )
     path = save(args.record, report)
     try:
-        if notify_owner is not None:
+        # 計画と統合準備は保存だけにし、担当は返事を待たずに進む。  # pyfltr: allow-comment
+        if notify_owner is not None and report.phase in _NOTIFIED_PHASES:
             notify_owner(report_notice_body(report, path))
     except OSError as error:
         outcome.report_warning(

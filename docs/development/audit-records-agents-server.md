@@ -40,22 +40,18 @@ haikuの会話に`sleep 901`と`sleep 902`をバックグラウンド実行さ�
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex.py：孫sessionの待機表明と自動再開：2026年10月1日
 
-2026年10月1日、codex-cli 0.159.3とClaude Code 2.1.286を同じホストで使い、変更後の作業ツリーで`agents_server_live_test.py::test_live_grandchild_wait_resumes_same_session`を実行した。
+2026年10月1日、codex-cli 0.159.3とClaude Code 2.1.286を同じホストで使い、`agents_server_live_test.py::test_live_grandchild_wait_resumes_same_session`を実行した。
 委譲先は`agents_server`の起動ツールで`sleep 5`を実行する孫sessionを起動し、回収前に`待機中: <孫のsession_id>`を出力してターンを終える指示を受けた。
 Codexの委譲先（`codex:sol/medium`）とClaudeの委譲先（`claude:sonnet[1m]/medium`）のいずれも、待機表明の結果は呼び出し元へ配送されず、孫の終了後に同じsessionが手動の指示なしに再開した。
 再開したターンは`atk agents wait`で孫の結果を回収し、呼び出し元は`AUTO_RESUME_COMPLETED`と`turn_seq`2の完了結果を受け取った。
 2件とも成功し、所要時間は141秒だった。
-変更前のCodex backendは、同じ待機表明を`completed`の結果として公開し、孫の識別子を`error.unobservedSessions`へ記録していた（同日の対照観測）。
 再検証は`make test-agents-live`と同じpytest引数（`-m live_agents`）を指定して同じテストを実行する。
-実機テスト共通のfixtureが呼び出し元の会話IDを外し、実行ごとの専用状態領域を指定する。
-会話IDの変更だけでは状態領域は変わらない。
 
 ## agent-toolkit/agent_toolkit/_agents_server/codex_resume_state.py：会話状態の生成先：2026年10月23日
 
 Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provider`、providerを持たない`turn_context`、`response_item`のreasoning内`encrypted_content`を観測した。
 対象はリポジトリ外のセッション記録である。
 値を再掲せず、フィールドの所在と型を確認した。
-互換性検体はこの形を架空のIDと暗号文へ置換している。
 再確認時は観測対象のバージョンでの実会話で生成したrolloutの`session_meta`と不透明状態を持つ応答のキーを読み、接続先選択と生成先の記録を分けて照合する。
 元障害の別ホストの原記録を再現したという証拠には用いない。
 
@@ -64,15 +60,8 @@ Codex担当がCLI 0.164.0の同日rolloutで、先頭`session_meta.model_provide
 codex-cli 0.163.0の`codex app-server generate-json-schema --out <保存先>`でschemaを生成した。
 生成された`v2/ThreadStartParams.json`と`v2/ThreadResumeParams.json`は、どちらも`baseInstructions`と`developerInstructions`を受理する。
 ベース指示の差替えと既存のdeveloper指示の配送を併用できる。
+外部モデルによる回答内容の実測は含まない。
 再検証はCodexのバージョンを`codex --version`で確認し、同じ公開コマンドが生成する両schemaで行う。
-ベース指示は`design-agents-server-instructions.md`、起動本文の硬い制約は`agent-toolkit/skills/delegate/references/subagent.md`「硬い制約」を基準に、別々に確認する。
-各起動区分での本文の配送は`launch_prompts_test.py`で確かめ、schemaの2フィールドの確認と区別する。
-
-Claude Agent SDK 0.2.170を使った`claude_test.py`では、通常委譲の`system_prompt`が
-独自ベース本文・委譲先規範・自動再開通知・CLI情報を含む文字列であることと、軽量区分の設定の保持を確認した。
-`codex_test.py`では全起動区分の開始・通常再開・復元再開に同じベース本文が入ることを確認した。
-これらと`launch_prompts_test.py`、`dot_codex_config_test.py`の合計247件は成功した。
-この観測は公開リクエストとSDK引数の構築を検証するもので、外部モデルによる回答内容の実測は含まない。
 
 ## agent-toolkit/agent_toolkit/_agents_server/state.py：session初期化の待機上限：2026年9月11日
 

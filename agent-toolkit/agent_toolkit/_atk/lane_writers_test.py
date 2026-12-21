@@ -53,7 +53,7 @@ def test_integrate_does_not_count_non_writers_or_caller_chain(
         _running("lane-caller", worktree)
     elif case == "two-level":
         _caller(monkeypatch, claude="caller")
-        _running("caller", repo, role="lane-integration", launcher="middle")
+        _running("caller", repo, role="exec", launcher="middle")
         _running("middle", worktree, role="exec", launcher="top")
         _running("top", repo)
     else:

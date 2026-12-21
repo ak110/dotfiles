@@ -69,11 +69,11 @@ def test_unexpected_error_returns_to_the_saved_state(
     ops.status[orchestrator] = "completed"
     ops.end("worker-a")
 
-    def broken() -> list[tuple[str, str, list[str]]]:
+    def broken() -> None:
         raise KeyError("壊れた記録")
 
     with monkeypatch.context() as patch:
-        patch.setattr(ops, "integration_queue", broken)
+        patch.setattr(ops, "read_service_load", broken)
         assert supervisor.step(NOW + 10, "gen-1") == "continue"
         assert "壊れた記録" in capsys.readouterr().err
         (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")

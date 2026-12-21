@@ -211,6 +211,8 @@ class ConversationRecovery:
         if method == "initialize":
             self.initialize = copy.deepcopy(params)
         identifier = message.get("id")
+        # Codexは会話とは別にタイトル生成などの一時的なthreadを作るため、それらと同じcwdの別会話を  pyfltr: allow-comment
+        # 再開の対象と取り違えないよう、実際の開始・再開の応答のIDで会話を選ぶ。  pyfltr: allow-comment
         if (
             method in {"thread/start", "thread/resume"}
             and not params.get("ephemeral")

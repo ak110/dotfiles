@@ -50,6 +50,7 @@ export function register(on: On, session: { delegated: boolean }): void {
     const sessionId = await $.session.id();
     const configured = await $.env.get("CLAUDE_CONFIG_DIR");
     const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));
+    // 要求はプロンプトIDごとのファイルにし、このターンの分だけを消費する。旧ターンの要求が遅れて届いても新しいターンで消費しない。 pyfltr: allow-comment
     const promptId = await identity?.promptId;
     const ratePath = promptId === undefined ? undefined : exitStatePath(sessionId, configured, home, "rate-limit", promptId);
     const serverPath = promptId === undefined ? undefined : exitStatePath(sessionId, configured, home, "server-error", promptId);

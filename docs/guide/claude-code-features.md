@@ -17,12 +17,12 @@ Modsは、Claude Codeの画面やツール呼び出しを拡張するプラグ�
 
 ### 常時有効な仕組み
 
-セッション開始時とセッションの圧縮の後には、フックが入口スキル`atk-mode`の起動を求める1行を通知し、エージェントが規範を読み直せるようにする（配置と配送は[入口のスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)・[規範の配送の設計](../development/design-hosts-rules-delivery.md)、スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照）。
+セッション開始時とセッションの圧縮の後には、フックが入口スキル`atk-mode`の起動を求める1行を通知し、エージェントが規範を読み直せるようにする（配置と配送は[入口のスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)・[規範の配送の設計](../development/design-hosts.md#ルールの配置と配送)、スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照）。
 
 - 途中報告と完了の見分け方: 作業途中の報告は会話内Modが表示し、最後の回答はClaude Codeの通常テキストで表示される。
   完了は末尾の`以上で、このセッションの作業は全て終わった。`で見分けられる。
   会話内の表示を担う`send_to_user`の本文検査が誤検出したときの扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/references/presentation.md#claude-codeの本文送信と再送)を参照
-- フック仕様とCodex対応: 各フックの判定条件は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)、Codexでの信頼操作は[フックの信頼確認](codex-guide.md#フックの信頼確認)を参照
+- フック仕様とCodex対応: 各フックの処理とホストごとの対応状況は[フックのホスト対応](codex-guide.md#フックのホスト対応)、Codexでの信頼操作は[フックの信頼確認](codex-guide.md#フックの信頼確認)を参照
 
 ### 手動で起動する主なスキル
 
@@ -40,7 +40,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 #### 週次分析と外部情報の調査
 
 週次ジョブ（`meta`・`research`・`architecture`）は、Claude週間上限リセットの12時間後に始まる1週間ごとに1回、`atk serve`常駐か`atk weekly install`で登録したOSスケジューラから起動する。
-未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する（詳細は[週枠による週次の起動](../development/design-session-review-startup.md#週枠による週次の起動)）。
+未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する。
 
 - 自動起動の切替（ホスト別設定。同じキューの複数ホストでは1台だけ残して止める）:
   - `weekly_meta_auto_start`: 初期値`true`（`session_review_auto_start`が`false`でも停止）

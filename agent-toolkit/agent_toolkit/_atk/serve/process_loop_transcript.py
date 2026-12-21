@@ -229,12 +229,19 @@ def register(
                 else await read_thread.run(process_loop_remote.payload, op, {}, root)
             )
             kept = result["kept"]
-            directives = result["directives"]
-            if not isinstance(kept, list) or (directives is not None and not isinstance(directives, list)):
+            if not isinstance(kept, list):
                 raise ValueError("指示の形式が不正")
         except Exception:  # noqa: BLE001
             return json_no_store({"host": host, "state": "unavailable"})
-        return json_no_store({"host": host, "state": "ok", "kept": kept, "directives": directives})
+        # pyfltr: allow-comment 段取りを返さない旧版の遠隔ヘルパーは、続けて守る指示だけを示し段取りは読めないと示す。
+        reason = result.get("lane_reason")
+        if result.get("lane_reason_state") == "ok" and isinstance(reason, dict):
+            lane_reason = {"lane_reason_state": "ok", "lane_reason": {"text": reason.get("text"), "at": reason.get("at")}}
+        elif result.get("lane_reason_state") == "none":
+            lane_reason = {"lane_reason_state": "none"}
+        else:
+            lane_reason = {"lane_reason_state": "unavailable"}
+        return json_no_store({"host": host, "state": "ok", "kept": kept, **lane_reason})
 
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:

@@ -30,7 +30,7 @@ ROOT_DESCRIPTION = (
     "一括のwi show（本文）、run-script session-review-evidenceの--user-events、review-audit pendingは短い結果も保存する。"
     "agents waitの標準出力は直接表示する。引数の誤りは標準エラーに出し、終了コード2を返す。\n\n"
     "エージェント環境の判定と保存の詳細: "
-    "https://github.com/ak110/dotfiles/blob/master/docs/development/design-cli-auto-save.md"
+    "https://github.com/ak110/dotfiles/blob/master/docs/development/design-cli.md#長い出力の自動保存"
 )
 ROOT_EPILOG = (
     "引数やオプションは `atk <サブコマンド> --help` で確認する。\n"
@@ -53,8 +53,8 @@ ROOT_EPILOG += """
     atk lane create … で作る。process-wiのレーン準備は
     agent-toolkit:process-wi を参照。レーン担当や通常の委譲元というだけでは作成役にならない。
   レーンを公開担当へ渡す: atk lane handoff --help
-  レーンを統合する: atk lane integrate --help。process-loopではオーケストレーターの統合許可と
-    承認HEADを受けたレーン担当が実行する。オーケストレーター・通常の委譲元は担当に代わって統合しない。
+  レーンを統合する: atk lane integrate --help。実行レビューを収束させたレーン担当が、許可を待たずに
+    実行する。オーケストレーター・通常の委譲元は担当に代わって統合しない。
 
 役割の定義: agent-toolkit:process-loop、agent-toolkit:delegate/roles/exec.subagent.md、
 通常の委譲は agent-toolkit:delegate。MCPはホストに登録されたツールと入力スキーマを調べる。
@@ -277,9 +277,7 @@ HELP: dict[str, dict[str, str]] = {
             "人向けの通常出力は1件1行のJSON。エージェント環境では次の操作と終了・通知の要約を先に表示する。\n"
             "表示しきれない本文は、終了行のagent_message_pathまたは通知本文ファイルから読む。\n"
             "後続へ渡すのは本文のパス。案内した結果は待ち行列から除かれるため追加の回収は不要。\n"
-            "出力を失った場合はwait-journal/journal.jsonlの末尾のrowにあるagent_message_pathを読む。\n"
-            "出力形式と回収の詳細:\n"
-            "https://github.com/ak110/dotfiles/blob/master/docs/development/design-agents-runtime-results.md"
+            "出力を失った場合はwait-journal/journal.jsonlの末尾のrowにあるagent_message_pathを読む。"
         ),
         "epilog": "実行例:\n\n  atk agents wait\n  atk agents wait --root-session-id <起動応答のroot_session_id>",
     },
@@ -481,8 +479,8 @@ HELP["atk lane integrate"]["description"] += (
     "[tool.agent-toolkit.lane-integration-checks]のlist（argv配列。末尾に同じ統合先の完全OIDを付けて実行し、"
     "標準出力の検査名のJSON配列を読む）から取得する。未設定か取得の失敗ではchecksがnullになり、reasonに理由を示すが、合否は変えない。"
     "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。"
-    "統合許可の後にレーンが統合先を取り込み、承認HEADからの差が取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）"
-    "だけなら、レビューと許可を取り直さずに取り込み後のHEADを--reviewed-headへ渡す。"
+    "実行レビューの後にレーンが統合先を取り込み、承認HEADからの差が取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）"
+    "だけなら、レビューを取り直さずに取り込み後のHEADを--reviewed-headへ渡す。"
 )
 HELP["atk wi add"]["description"] += (
     "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへその時刻の根拠"
@@ -719,6 +717,12 @@ _MCP_ONLY_AGENTS_OPERATIONS = (
 
 
 class GuidedSubcommandParser(argparse.ArgumentParser):
+    """受理しない引数を拒否する時に、そのサブコマンドが受理する形式を示す。  pyfltr: allow-comment
+
+    argparseの標準ではサブパーサーが解釈できない引数をトップレベルの`parse_args`が報告し、
+    トップレベルのusageだけが出て、拒否したサブコマンドが受理するオプションが出力に入らない。
+    """
+
     @typing.override
     def _check_value(self, action: argparse.Action, value: Any) -> None:
         if action.dest == "agents_subcommand" and value == "send_message":

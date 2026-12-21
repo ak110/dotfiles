@@ -385,6 +385,10 @@ class ManagerBase:
         return session_id == self._launcher_codex_thread_id
 
     def launcher_record_context(self) -> manager_types.LauncherRecord:
+        """`start`が委譲先へ付ける委譲元の記録（`kind="launcher-record"`）を作る。  pyfltr: allow-comment
+
+        使う側は明示された出所や取得済みの`record`・`line`を優先し、この記録も元の発話と一致するかを確かめる。
+        """
         launcher = self.launcher_session_id()
         if launcher is None:
             return {"status": "unresolved"}

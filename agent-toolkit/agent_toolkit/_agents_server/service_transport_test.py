@@ -556,11 +556,18 @@ async def _prune_unrecorded(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPa
     assert service_prune._unrecorded_processes(tmp_path) == []
 
 
-async def _prune(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service_prune, "_unrecorded_processes", lambda _directory, _candidates=None: [])
+async def _prune_alive(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del tmp_path, monkeypatch
+    service_prune._alive({"generation": "G", "endpoint": "G", "process": _REUSED})  # noqa: SLF001
+
+
+async def _prune_signal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del monkeypatch
     _registry_with_reused(tmp_path)
-    report = service_prune.prune(tmp_path, wait_seconds=0)
-    assert not report.stopped
+    target: Any = {"generation": "G", "endpoint": "G", "process": _REUSED}
+    report = service_prune.PruneReport()
+    reason = service_prune._signal(tmp_path, target, victim=None, report=report)  # noqa: SLF001
+    assert isinstance(reason, str) and "確かめられない" in reason
 
 
 async def _conversation_generation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -676,7 +683,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_io.CodexResource._close": _close,
     "service_owner_lookup.process_ended": _owner_process_ended,
     "runtime_version._observe": _runtime_version,
-    "service_forward.ensure_service": _ensure_service,
+    "service_forward._ensure_service_once": _ensure_service,
     "service_forward._record_service_launch.identity": _record_service_launch,
     "service_forward.publish_service": _publish_service,
     "service_forward.update_can_use_shared_acceptance": _update_can_use_shared_acceptance,
@@ -684,7 +691,8 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_generations.GenerationRegistry.forget_exited": _forget_exited,
     "service_prune._targets": _prune_targets,
     "service_prune._unrecorded_processes": _prune_unrecorded,
-    "service_prune.prune": _prune,
+    "service_prune._alive": _prune_alive,
+    "service_prune._signal": _prune_signal,
     "tool_commands._conversation_generation": _conversation_generation,
 }
 

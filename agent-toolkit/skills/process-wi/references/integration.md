@@ -14,10 +14,11 @@
 1. レーン担当は未完のWIの変更を外し、レーンの残り全件を一緒に検証し、実行レビューを収束させる。
    `atk lane report`の`integration_ready`に対象HEAD、検証・レビューの結果、完了分の`wis`を記す。
    担当側で取り込むため`merge: true`とし、`summary`の冒頭に「公開担当へ引き渡し」と未完のWI名（なければ「なし」）を書く。
-   統合の事前検査と許可待ちはせず、通常の`統合準備完了`と報告パスを返して終える。
-2. オーケストレーターは引き渡し報告の全件と割当、HEADと証拠を照合し、統合を許可せずに`atk lane handoff --help`に従って一時ブランチを1本だけ送り、CI成功を確かめる。
-   中断したら同じ入力で再開する。
-3. 完了分に同じ`merge_branch`と完全OID・結果が付き、未完分には付かず、全件が一括で`inbox`へ戻ったことを確かめてレーンを回収する。
+   統合の事前検査はしない。
+2. 同じレーン担当が続けて`atk lane handoff --help`に従い、一時ブランチを1本だけ送ってCIの成功を確かめる。
+   pushの拒否と一時ブランチのCIの失敗は自分で直し、変えた分の実行レビューを受けてやり直す（中断したら同じ入力で再開する）。
+   成功したら`引き渡し完了`と報告パスを返して終える。
+3. オーケストレーターは`引き渡し完了`を受けたら、完了分に同じ`merge_branch`と完全OID・結果が付き、未完分には付かず、全件が一括で`inbox`へ戻ったことを確かめてレーンを回収する。
 
 ## 手順
 
@@ -41,43 +42,24 @@
 - `延期adopt`: 統合前に`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」の再開記録を保存する。
 - `途中成果を送って処理を続ける`: `WI:`付きcommitを含む統合ごとに`partial_continue: true`を付ける。
 
-## 統合を担うレーン担当の起動契約
+## 統合の入力と実行
 
-```text
-起動対象: lane-integration.subagent.md
-```
-
-### 入力
-
-<!-- input-contract:lane-integration:start -->
-<!-- 生成元: skills/delegate/roles/lane-integration.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-この担当は`start`で起動せず、起動中の`exec`の担当の同じthreadへ`send_message`の`instruction: 統合開始`で入力を送る。
-入力の定義はこの契約と`exec`の役割文書の継続`統合開始`の宣言が所有し、形式の確認は`send_message`に任せる。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、以下の入力だけを`extra_params`に渡す。
-同じthreadを続けられない時は`agent-toolkit:delegate/roles/exec.parent.md`「入力」で`exec`の担当を新しく起動する。
-
-- 必須入力名: `統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`
-- 任意入力名: `完成条件証拠`、`プロジェクト固有の公開後の操作の順序`
-
-- 定型の継続指示（`send_message`）:
-  - この役割自身への定型の継続指示はない。
-
-<!-- input-contract:lane-integration:end -->
+レーン担当は統合の前に、次の入力を自分で決めて統合する（オーケストレーターから入力を受け取らず、統合を別の担当へ任せない）。
 
 - `統合区分`: `マージあり`または`マージなし`などの統合種別。
 - `実行レビュー済みHEAD`: 実行レビューが合格した40桁commit OID。
 - `計画ファイル名一覧`: 対象計画の保存名一覧（計画なしの場合は空または規定表記）。
-- `AWI終了区分`: 対象AWIごとの終了遷移区分。
-- `書込担当一覧`: レーン内で書込を行った担当セッションの一覧。
+- `AWI終了区分`: 対象AWIごとの終了遷移区分（前節）。
+- `書込担当一覧`: レーン内で書込を行った担当セッションの一覧（起動時に受けた一覧に、起動後に加わった担当を足す）。
 - `完成条件証拠`: 完成条件判定の証拠パス（任意）。
 - `プロジェクト固有の公開後の操作の順序`: 公開後操作の順序指定（任意）。
 
-<!-- return-contract:lane-integration:start -->
-<!-- 生成元: skills/delegate/roles/lane-integration.subagent.md「出力」。手動編集しない。 -->
-### 統合の返却契約
+`マージあり`では完成条件達成と必要な変更範囲の検証（`verification_records`の同一tree再利用可）を確認して`atk lane integrate`を実行し、`所有登録`が`phase: finalized`になったことを確かめる。
+
+### 統合の報告
 
 統合の結果は`atk lane report --record <所有登録> --file <報告のJSON>`の`integrated`（`--schema`準拠、`integrated_head`は統合先先端、`head`はレーン先端）で保存する。
-`outcome.agent_docs`には代表・単一マージありのみ統合先worktreeでの`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`のJSON配列を入れ、最終応答には次の形式だけを返す。
+`outcome.agent_docs`にはマージありの時だけ統合先worktreeでの`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`のJSON配列を入れ、最終応答には次の形式だけを返す。
 
 ```text
 統合完了
@@ -85,4 +67,3 @@
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
-<!-- return-contract:lane-integration:end -->

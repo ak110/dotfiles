@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import pathlib
 import re
@@ -30,28 +29,6 @@ _ATK_MODE_RETIRED_SKILLS = (
 )
 
 
-_FIXED_AUDIT_PATH_DIGESTS = {
-    pathlib.Path(
-        "docs/development/audit-opus55-hosts-2026-11-15.json"
-    ): "60d8eda599b255619a7c1237515ad5877d7efff03a5b8ccd43da313ec46c1563",
-    pathlib.Path(
-        "docs/development/audit-opus55-hosts-2026-11-15-notifications.json"
-    ): "1ca1078b1bd2d06f6766056491bc008fc0babe811ff93c0227b530b276b05600",
-    pathlib.Path(
-        "docs/development/audit-sol-2026-11-14.json"
-    ): "5c097f8e8af332499fc6c33ee13c1c10adcaa8101ba15446a1c47a402b35cab8",
-}
-
-
-_FROZEN_AUDIT_RECORDS = frozenset(
-    pathlib.Path(f"docs/development/audit-sol-2026-11-29{suffix}") for suffix in (".json", "-proposals.json", "-trials.md")
-)
-
-
-def _is_historical_record(source: pathlib.Path) -> bool:
-    return source in _FIXED_AUDIT_PATH_DIGESTS
-
-
 def _names_entry_work(root: pathlib.Path, reference: str, source: pathlib.Path) -> bool:
     if source.suffix == ".md" or reference.removeprefix(f"{_PLUGIN_PREFIX}:") not in skill_modes.ENTRY_WORKS:
         return False
@@ -67,17 +44,10 @@ def _names_retired_skill(reference: str, skills: tuple[str, ...]) -> bool:
     )
 
 
-_DESIGN_HOSTS_AUTHORIZATION = pathlib.Path("docs/development/design-hosts-authorization.md")
-
-
 _SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_records.py")
 
 
 _ALLOWED_UNRESOLVED_REFERENCES = {
-    (
-        f"{_PLUGIN_PREFIX}/skills/process-wi/references/orchestration.md",
-        pathlib.Path("docs/development/audit-records-norm-review-2026-11-early.md"),
-    ),
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS),
     (
         f"{_PLUGIN_PREFIX}:process-wi-all-repos",
@@ -104,7 +74,6 @@ _ALLOWED_UNRESOLVED_REFERENCES = {
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/operation_skills.py",
         pathlib.Path("scripts/review_eval_materials/session-behavior/rubric.md"),
     ),
-    (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION),
 }
 
 
@@ -137,8 +106,6 @@ def _unresolved_references(root: pathlib.Path, sources: list[pathlib.Path]) -> l
     unresolved: list[tuple[str, pathlib.Path]] = []
     for reference, source in _collect_references(root, sources):
         if _reference_exists(root, reference):
-            continue
-        if _is_historical_record(source) and _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
             continue
         key = (reference, source)
         if key in allowed:
@@ -221,16 +188,6 @@ def test_moved_root_resource_names_its_replacement(tmp_path: pathlib.Path) -> No
     diagnostic = _reference_diagnostic(tmp_path, source, reference)
     assert diagnostic.startswith(f"{source}:3: 廃止した参照 {reference}。")
     assert "work-contract/references/continuing-work.md「会話の少量取得」へ置き換える" in diagnostic
-
-
-def test_frozen_audit_records_are_skipped_but_current_documents_fail(tmp_path: pathlib.Path) -> None:
-    reference = f"{_PLUGIN_PREFIX}/skills/sample/removed.md"
-    sources = [*sorted(_FROZEN_AUDIT_RECORDS), pathlib.Path("docs/development/current.md")]
-    for source in sources:
-        (tmp_path / source).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / source).write_text(f'{{"参照": "{reference}"}}\n', encoding="utf-8")
-
-    assert _unresolved_references(tmp_path, sources) == [(reference, sources[-1])]
 
 
 def test_existing_references_resolve(tmp_path: pathlib.Path) -> None:
@@ -341,25 +298,14 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
         if _is_test_code(relative):
             # テストは架空の配置を作るため、本文のパスは検査せず、説明（docstring）の参照だけを検査する。
             content = _docstrings(content)
-        if relative in _FROZEN_AUDIT_RECORDS:
-            continue
-        is_fixed_audit = relative in _FIXED_AUDIT_PATH_DIGESTS
-        if not is_fixed_audit and _PLUGIN_PREFIX not in content:
+        if _PLUGIN_PREFIX not in content:
             continue
         references.extend((match.group(), relative) for match in _SKILL_INVOCATION_PATTERN.finditer(content))
         paths = [match.group().rstrip("/") for match in _SKILL_PATH_PATTERN.finditer(content)]
         paths.extend(match.group() for match in _PYTHON_PATH_PATTERN.finditer(content))
-        if is_fixed_audit:
-            record = json.loads(content)
-            commit = record.get("target_commit") or record["対象版"]
-            snapshot = "\n".join([commit, *sorted(set(paths))])
-            assert hashlib.sha256(snapshot.encode()).hexdigest() == _FIXED_AUDIT_PATH_DIGESTS[relative], (
-                f"{relative}: 対象版または参照パスの集合が変わったため、対象版 {commit} のGitツリーと照合してください"
-            )
-        else:
-            references.extend((path, relative) for path in paths)
-            for match in _QUALIFIED_RESOURCE_PATTERN.finditer(content):
-                resource = match[1]
-                prefix = _PLUGIN_PREFIX if resource.startswith("/") else f"{_PLUGIN_PREFIX}/skills"
-                references.append((f"{prefix}/{resource.lstrip('/')}", relative))
+        references.extend((path, relative) for path in paths)
+        for match in _QUALIFIED_RESOURCE_PATTERN.finditer(content):
+            resource = match[1]
+            prefix = _PLUGIN_PREFIX if resource.startswith("/") else f"{_PLUGIN_PREFIX}/skills"
+            references.append((f"{prefix}/{resource.lstrip('/')}", relative))
     return references

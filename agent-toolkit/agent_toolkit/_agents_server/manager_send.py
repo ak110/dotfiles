@@ -39,7 +39,7 @@ from agent_toolkit._agents_server.state import (
     SessionResumeState,
     SessionState,
 )
-from agent_toolkit._agents_server.state_resume import TicketOutcome
+from agent_toolkit._agents_server.state_resume import NEW_INSTRUCTION, TicketOutcome
 from agent_toolkit._common import (
     delivery_class,
     display_time,
@@ -508,7 +508,8 @@ class ManagerSend(manager_start.ManagerStart):
             try:
                 await launch_requests.reject_stale_role_reply(session)
                 delivery_records.mark_issued()
-                result = await self._send_with_resources(session, prompt, delivery_id=delivery_id)
+                with NEW_INSTRUCTION.set((session.session_id, session.turn_seq + 1)):
+                    result = await self._send_with_resources(session, prompt, delivery_id=delivery_id)
             except SessionOwnerGoneError:
                 async with resume_lock:
                     if self.sessions.get(session_id) is not session:

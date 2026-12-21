@@ -14,7 +14,6 @@ from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import periodic, publication_scope, snapshot, supervisor_records
-from agent_toolkit._atk.loop.runner import AgentsOperations
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._testing.process_loop_snapshot_support import (
@@ -182,9 +181,7 @@ def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, mon
     assert "公開担当の取り込み待ち: マージ用 1件（最古 20261207-140000-001.md）" in snapshot.format_text(data)
 
 
-def test_integration_queue_and_snapshot_use_the_same_lane_owner(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_snapshot_lists_only_the_lanes_of_its_own_supervisor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     supervisor = setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
@@ -208,9 +205,6 @@ def test_integration_queue_and_snapshot_use_the_same_lane_owner(
         (lanes / f"{name}.json").write_text(json.dumps(candidate), encoding="utf-8")
         (reports / f"{name}-{now * 1_000_000_000}-integration_ready.json").write_text(ready(name), encoding="utf-8")
 
-    operations = AgentsOperations(supervisor)
-    operations.supervisor_id = "sup-session-1"
-    assert operations.integration_queue() == [("/tmp/dotfiles", "develop", ["lane-01", "lane-05"])]
     rows = snapshot.collect(supervisor, notes, now=now)["lanes"]
     assert rows is not None
     assert {row["lane"] for row in rows} == {"lane-01", "lane-05"}

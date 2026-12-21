@@ -466,12 +466,12 @@ def test_startup_inputs_named_by_documents_are_declared() -> None:
         ("メインが準備済みの資源記録と統合先のworktreeを初回の起動時に渡す。", "入力名（バッククォート）で書いていない"),
         ("メインが`統合先worktree`を初回の起動時に渡す。", "`統合先worktree`はexecの入力宣言に無い"),
         ("メインが`担当種別`を初回の起動時に渡す。", None),
-        ("`レーン開始時刻`は`agent-toolkit:delegate/roles/lane-integration.subagent.md`の起動時に受け取った値を使う。", None),
+        ("`レーン開始時刻`は`agent-toolkit:delegate/roles/publication.subagent.md`の起動時に受け取った値を使う。", None),
         ("`選定結果`は条件が成立した時に読む。", None),
     ],
 )
 def test_startup_input_check_reports_undeclared_and_unnamed_values(line: str, expected: str | None) -> None:
-    declarations = {"exec": frozenset({"担当種別"}), "lane-integration": frozenset({"レーン開始時刻"})}
+    declarations = {"exec": frozenset({"担当種別"}), "publication": frozenset({"レーン開始時刻"})}
     errors = startup_input_errors("exec", {"probe.md": line}, declarations)
     if expected is None:
         assert not errors

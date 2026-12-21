@@ -2,13 +2,6 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/coding-standards/references/dependencies.md：公開待機設定：2026年9月16日
-
-2026年9月16日、公開直後の新バージョンを待つ目安1日の典拠を確認した。
-`.chezmoi-source/dot_config/uv/uv.toml`は`exclude-newer = "1 day"`を持ち、同ファイルのコメントが公開後24時間未満のパッケージを除外する目的を示す。
-再検証は同ファイルから`exclude-newer`の値を取得する。
-この設定値が変わったときに再検証する。
-
 ## agent-basics/skills/coding-standards/references/dependencies.md：pnpm：2026年9月16日
 
 2026年9月16日、pnpm 11.25.0とnpm 11.19.0で検証した。
@@ -44,7 +37,6 @@ PyYAML 6.0.3のビルドは成功しており、ビルド発生だけを失敗�
 > fix: 3.15用wheelのあるpydantic-coreへ依存を更新し、CIの3.15でソースビルドが走らないようにする
 
 同commitではpydantic-core 2.50.0にcp315 wheelがある。
-この過去のCIの観測は入力WIに由来し、本レーンのローカル成功とは区別する。
 
 [uvのビルド失敗の公式説明](https://docs.astral.sh/uv/reference/troubleshooting/build-failures/#why-does-uv-build-a-package)では、導入環境に合うwheelがなければsdistをビルドする。
 [CIキャッシュの説明](https://docs.astral.sh/uv/concepts/cache/#caching-in-continuous-integration)では、ソースからビルドしたwheelもキャッシュする。

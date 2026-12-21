@@ -309,9 +309,6 @@ def _queue(context: Context) -> CommandResult:
         report.outputs.append(f"3時間の非マージ採用 {shown}。積み残しが不明のため達否保留。")
         state = state_file.read(context.directory)
         report.outputs.append(merge_wait.previous_line(None if state is None else state.get("merge_wait"), context.now))
-        if directives := snapshot.recovery_lines(context.directory):
-            report.reasons.append("臨時回復の判断か未取得がある")
-            report.outputs += directives
         report.outputs.append("WIキューの参考値（ローカル確定記録）: " + json.dumps(local_reference, ensure_ascii=False))
         return dataclasses.replace(report.result(), queue_counts=counts)
     entries = snapshot.scan_entries(context.notes)
@@ -338,11 +335,9 @@ def _queue(context: Context) -> CommandResult:
     )
     if counts.get("処理量") is not None:
         counts["観測時刻"] = int(context.now)
-    directives = snapshot.recovery_lines(context.directory)
-    for label, lines in (("処理量の不足か未取得", shortfall), ("臨時回復の判断か未取得", directives)):
-        if lines:
-            report.reasons.append(f"{label}がある")
-            report.outputs += lines
+    if shortfall:
+        report.reasons.append("処理量の不足か未取得がある")
+        report.outputs += shortfall
     startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
     if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
         _review_audits(context, report)

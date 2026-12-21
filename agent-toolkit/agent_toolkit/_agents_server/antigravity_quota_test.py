@@ -53,7 +53,7 @@ for line in sys.stdin:
     message = json.loads(line)
     match message["method"]:
         case "initialize":
-            emit(id=message["id"], result={{"protocolVersion": 1}})
+            emit(id=message["id"], result={{"protocolVersion": 1, "agentCapabilities": {{"loadSession": True}}}})
         case "session/new":
             emit(id=message["id"], result={{"sessionId": "conv-1"}})
         case "session/set_config_option":

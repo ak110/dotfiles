@@ -308,7 +308,9 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         patch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)
         patch.setattr(service_forward, "_launch_service", launch)
         patch.setattr(
-            service_forward, "file_lock", SimpleNamespace(acquire_lock=acquire_lock, release_lock=lambda _handle: None)
+            service_forward,
+            "file_lock",
+            SimpleNamespace(acquire_lock=acquire_lock, release_lock=lambda _handle: None, still_at=lambda _handle, _path: True),
         )
         patch.setattr(service_transport, "plugin_caller", lambda caller, _root: caller)
         patch.setattr(service_transport, "namespace", lambda _caller: directory)

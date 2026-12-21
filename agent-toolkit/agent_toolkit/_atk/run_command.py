@@ -45,6 +45,12 @@ _GIT_STATE_TIMEOUT_SECONDS = 30.0
 # （`AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND`、`AGENT_TOOLKIT_DELEGATED_SESSION`など）は  pyfltr: allow-comment
 # 値が動作を変えるため、ここへ入れず値を比較する。  pyfltr: allow-comment
 # cwdは記録の`cwd`で別に比較する。名前で扱うのはここに挙げた既知の変数だけとし、未知の変数は値を比較する。
+# 値を比べていた間は、同じHEAD・argv・cwdの成功が再開のたびに再利用されず、  pyfltr: allow-comment
+# 全体検証を繰り返した（2026年11月の観測）。  pyfltr: allow-comment
+# 環境値の平文を別の管理表へ保存する案は採らない。  pyfltr: allow-comment
+# 接頭辞による一括除外は、意味を確かめていない変数を比較から除くため採らない。  pyfltr: allow-comment
+# 結果に影響する変数だけを許す一覧は、プロジェクト固有の未知の入力が比較から落ちるため採らない。  pyfltr: allow-comment
+# 一覧を変えたら実行条件の`version`を上げ、旧形式の記録を再利用の対象から外す。  pyfltr: allow-comment
 _VOLATILE_ENVIRONMENT_NAMES = frozenset(
     {
         "_",
@@ -314,6 +320,7 @@ def execute(
 ) -> tuple[CommandRecord, int, str | None]:
     """コマンドを実行して記録を返す。  pyfltr: allow-comment
 
+    公開の`atk run-command`は撤去したが、`atk lane integrate`が統合の各段を記録して再開するために使う。
     `descendant_slot`は、子孫（pyfltrなど）が共有の実行枠を取る検証を示す。
     外側は枠を取らず、枠を子孫以外が埋めている区間を待ちとして`timeout`の計時から除き、`slot_waits`へ残す。
     `slot_wait_timeout`は検証が外側で枠を取るときの待ちの上限（秒）で、`None`なら上限なく待つ。
