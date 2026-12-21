@@ -167,8 +167,8 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
     ) -> set[str]:
         """追送・照会先の引き継ぎ記録を所有しうる会話。物理の親、その会話の委譲元、移譲先の所有者の3つ。  pyfltr: allow-comment
 
-        process-loopのオーケストレーターは、MCPでは委譲元（スーパーバイザー）の会話で起動し、
-        CLIでは自身の会話から追送・照会するため、引き継ぎ記録の`owner`と物理の親が一致しない。
+        process-loopのオーケストレーターは、MCPでは自身の会話、CLIではスーパーバイザーの会話として起動・追送・照会する。
+        この2つと歴代のオーケストレーターを同じ所有者とみなす照合は、`StartRequests.same_owner`が行う。
         2026-12-14に、この経路の追送が「引き継ぎ起動が確定していない」で拒否され、4レーンが約3.5時間止まった。
         """
         owners = {parent}
@@ -621,13 +621,17 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
     ) -> None:
         current = await run_file_operation(ownership.lookup, predecessor, state_root)
         if current is not None:
-            allowed = parent == current.owner or await self.start_requests.succeeds(current.owner, parent)
+            allowed = await self.start_requests.same_owner(current.owner, parent) or await self.start_requests.succeeds(
+                current.owner, parent
+            )
         elif predecessor in started_children:
             allowed = True
         else:
             record = session_registry.registry_directory(state_root) / f"{predecessor}.json"
             recorded = await run_file_operation(session_launchers.read_launcher, record)
-            allowed = recorded == launcher or await self.start_requests.succeeds(recorded, launcher)
+            allowed = await self.start_requests.same_owner(recorded, launcher) or await self.start_requests.succeeds(
+                recorded, launcher
+            )
         if not allowed:
             raise ActionableError(
                 Check.OWNER.explain(

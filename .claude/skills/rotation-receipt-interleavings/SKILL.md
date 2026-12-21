@@ -1,5 +1,5 @@
 ---
-verified-digest: 06b31d2c362f18f806922b30dea763ba93fedbe28dabba82f79ef2f68d3abf2a
+verified-digest: b964400842b9e48621f60cea50b2ada56df7bea9a097fb724b995877136ebcde
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -87,6 +87,11 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 2026年12月19日、起動前の拒否で出す診断を固定項目に絞る変更の後に再検証した。
 到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。
 起動判定と所有の順序を保ち、診断の内容は`agent-toolkit/agent_toolkit/_agents_server/service_start_dispatch_test.py::test_sync_caller_scope_logs_only_fixed_metadata`で検証した。
+
+2026年12月21日、引き継ぎの所有の照合で、スーパーバイザーと歴代のオーケストレーターを同じ所有者とみなす変更（`StartRequests.same_owner`）の後に、モデルと変異2件、引き継ぎと待機の実操作の試験を実行した。
+モデルの9件と、実操作を含む関連の試験206件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
+モデルの所有者は会話1つで表すため、この同一視はモデルの外である。
+MCPとCLIの全ての組、サービスの再起動、オーケストレーターの交代、担当からの拒否は`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 
