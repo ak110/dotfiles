@@ -626,11 +626,8 @@ export function createSettingsView({content, navigation, actions}) {
         fillSettingRow(row, key);
       } else refreshRowValues(row, key);
       const caption = row.element.querySelector("label");
-      caption.title = label;
-      if (names.length > 1) {
-        // pyfltr: allow-comment 端末名の途中で折り返さないよう、名前ごとに1つの要素にする。
-        caption.replaceChildren(...names.map((name, i) => element("span", i < names.length - 1 ? name + "・" : name)));
-      } else caption.textContent = label;
+      caption.textContent = caption.title = label;
+      caption.toggleAttribute("data-hosts", names.length > 1);
       place(record.rows, row.element, index);
     }
     // pyfltr: allow-comment 後から届いた端末と1つの欄にまとまった時、入力中の値とフォーカスをまとめた欄へ移す。

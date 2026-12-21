@@ -124,11 +124,8 @@ async def test_shared_budget_field_shows_every_host_name(
     await _open_setting(item)
     field = item.get_by_label("・".join(["browser-test", *names]), exact=True)
     await playwright.async_api.expect(field).to_have_value("5")
-    clipped = await field.evaluate(
-        """input => [input.labels[0], ...input.labels[0].children].filter(part =>
-            part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== "inline").length"""
-    )
-    assert clipped == 0
+    clipped = await field.evaluate("input => { const [label] = input.labels; return label.scrollWidth - label.clientWidth; }")
+    assert clipped <= 1
     assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     await _screenshot(page, f"budget-names-{width}")
 
