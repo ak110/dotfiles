@@ -112,6 +112,7 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 
 非同期の`start_submit`で`pending`は処理中だが、`unknown`は照会を繰り返しても成否が確定するとは限らない。
 起動を依頼した会話で、同じ要求IDを`start_status`に渡す。
+`started`は起動の成立だけを示し、担当の今の状態は含まないため、返った`session_id`を`show`で確かめる。
 過去の受付を調べるときは、状態ディレクトリの`services/agents-server/start-requests/<要求ID>`と`agents-server.log`を照合する。
 全候補・全試行で初期化待ちを取り消し、所有タスクを回収したかを確かめる。
 一覧にないことや時間切れだけでは未作成とせず、`unknown`のままなら別IDで起動しない。

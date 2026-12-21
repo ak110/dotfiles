@@ -64,6 +64,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    2. `git worktree list --porcelain`で`branch refs/heads/develop`を持つ統合先worktreeを探す。
       統合先が1件なら `git fetch origin develop` で取得した `origin/develop` の完全OIDを記録する。
       起動時に取り込みの許可の条件（取り込んでよい上流のOIDと、含めてよい統合を載せた統合先HEADのOID）を受けたときは、記録したOIDが上流のOIDと一致し、統合先HEADが指定のOIDと一致することを確かめ、違えば取り込みと`develop`の公開を止めて返す。
+      常駐が起動した定時便では、ここで`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の照合をし、通ったOIDを受けた条件として扱う。
       リリースのPRなら、取り込みの前にそのOIDでstatuslineの版を照合する（`release-dotfiles`の工程2の照合の2回目）。
       `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<照合するOID> uv run --frozen python scripts/check_statusline_version.py`を実行し、終了0のときだけ取り込みへ進む。
       照合するOIDは記録したOIDとし、含めてよい統合を載せた統合先HEADのOIDを受けたときはそのOIDとする。

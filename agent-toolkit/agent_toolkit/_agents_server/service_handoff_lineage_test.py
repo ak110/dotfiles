@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -271,6 +272,33 @@ async def test_transferred_predecessor_rejects_send_after_handoff(service: _Serv
     denied = await second("send_message", session_id=predecessor, prompt="前任への指示")
     assert denied.is_error and f"前任 {predecessor} への追送は未配送です" in str(denied.content)
     assert service.backends["first"].send_calls == 0
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_released_successor_is_named_without_its_launch_status(service: _Service) -> None:
+    """終わって解放された後任を、追送の拒否と起動の照会のどちらも動いているように示さない。  pyfltr: allow-comment"""
+    owner = service.join("owner")
+    predecessor = await _start(owner, service, "owner", "前任")
+    started = await owner("start", handoff_from=predecessor, handoff_record_only=True)
+    assert not started.is_error and started.structured_content is not None, started.content
+    successor = started.structured_content["session_id"]
+    session = service.manager("owner").sessions[successor]
+    with runtime_environment.bind(service.caller("owner")):
+        _complete(session)
+        await session.drain_registration()
+    session.retention_deadline = asyncio.get_running_loop().time() - 1
+    assert not (await owner("list")).is_error
+    assert successor in service.manager("owner").expired_sessions
+
+    denied = await owner("send_message", session_id=predecessor, prompt="前任への指示")
+    text = str(denied.content)
+    assert denied.is_error and "未配送" in text and successor in text
+    assert "`show`" in text and "`send_message`" in text and "start_status" not in text
+    status = (await owner("start_status", request_id=f"handoff-{predecessor}")).structured_content
+    assert status is not None and (status["request_status"], status["session_id"]) == ("started", successor)
+    assert "status" not in status and "`show`" in status["next_action"]
+    assert service.backends["owner"].send_calls == 0
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_activity, lane_publish, wait_ci_forge
+from agent_toolkit._atk import lane_activity, lane_publish, lane_records, wait_ci_forge
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -46,6 +46,7 @@ class _Site:
     bare: pathlib.Path
     ci: list[tuple[str, str | None]] = dataclasses.field(default_factory=lambda: [("completed", "success")])
     ci_down: bool = False
+    branch_ci: dict[str, list[tuple[str, str | None]] | None] = dataclasses.field(default_factory=dict)
     queries: int = 0
     pushes: list[list[str]] = dataclasses.field(default_factory=list)
 
@@ -71,11 +72,15 @@ class _Site:
             return {"truncated": False, "tree": [{"type": "blob", "path": ".github/workflows/ci.yaml"}]}
         if "check-suites" in target:
             return [{"total_count": 0, "check_suites": []}]
+        branch = command[command.index("--branch") + 1] if "--branch" in command else ""
+        ci = self.branch_ci.get(branch, self.ci)
+        if ci is None:
+            raise RunListError("gh: 接続できない")
         sent = self.published() == self.candidate
         runs = [
             {"databaseId": number, "name": f"ci-{number}", "workflowName": f"ci-{number}", "event": "push", "url": ""}
             | {"status": status, "conclusion": conclusion, "headSha": self.candidate, "createdAt": "2026-12-18T00:00:00Z"}
-            for number, (status, conclusion) in enumerate(self.ci, 1)
+            for number, (status, conclusion) in enumerate(ci, 1)
         ]
         return (runs if sent else []) if command[:3] == ["gh", "run", "list"] else [{"total_count": 0, "jobs": []}]
 
@@ -237,26 +242,113 @@ def test_publication_without_ci_and_foreign_record(site: _Site) -> None:
     assert code == 1 and not out and "別の公開" in err
 
 
-def test_publication_removes_only_complete_groups(site: _Site, monkeypatch: pytest.MonkeyPatch) -> None:
-    registered = lane_publish.lane_run_merge._shared_branches
-    monkeypatch.setattr(lane_publish.lane_run_merge, "_shared_branches", lambda *args: registered(*args) | {"registered"})
+def _record_wi(site: _Site, number: int, state: str, branch: str, body: str) -> str:
     directory = site.flow.notes / "2026" / "12"
     directory.mkdir(parents=True, exist_ok=True)
-    branches = ["ready", "pending", "rejected", "changed", "develop", "registered", "release/next"]
-    for index, branch in enumerate(branches):
-        git_repository.run_git(site.flow.repo, "push", "origin", f"{site.base}:refs/heads/{branch}")
-        for num in range(3):
-            state = {"pending": "inbox", "rejected": "rejected"}.get(branch, "adopted") if num == 2 else "adopted"
-            head = site.candidate if branch == "changed" else site.base
-            (directory / f"20261201-12000{index}-00{num + 1}.md").write_text(
-                f"---\ntarget_repo: {_REPOSITORY}\ntype: awi\nstate: {state}\n"
-                f"merge_branch: {branch}\n---\n\n# test\n\n{head}\n",
-                encoding="utf-8",
-            )
+    name = f"20261201-120000-{number:03}.md"
+    (directory / name).write_text(
+        f"---\ntarget_repo: {_REPOSITORY}\ntype: awi\nstate: {state}\nmerge_branch: {branch}\n---\n\n# test\n\n{body}\n",
+        encoding="utf-8",
+    )
+    return name
+
+
+def _push(site: _Site, head: str, *branches: str) -> None:
+    git_repository.run_git(site.flow.repo, "push", "--quiet", "origin", *(f"{head}:refs/heads/{name}" for name in branches))
+
+
+def _remaining(site: _Site) -> set[str]:
+    listed = git_repository.git_output(site.bare, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
+    return set(listed.splitlines()) - {"main"}
+
+
+def _commit(site: _Site, parent: str, tree: str, message: str) -> str:
+    return git_repository.git_output(site.flow.repo, "commit-tree", f"{tree}^{{tree}}", "-p", parent, "-m", message)
+
+
+@pytest.mark.cpu_limit(5.0, reason="実Gitの公開先へ、WIの状態と先端の組ごとの一時branchを置いて回収を確かめる。")
+def test_publication_removes_settled_contained_branches_and_explains_the_rest(
+    site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registered = lane_publish.lane_run_merge._shared_branches
+    monkeypatch.setattr(lane_publish.lane_run_merge, "_shared_branches", lambda *args: registered(*args) | {"registered"})
+    # 同じ変更を別のcommitで取り込んだ枝と、候補に入っていない変更を持つ枝。  pyfltr: allow-comment
+    rebased = _commit(site, site.base, site.candidate, "取り込み前の同じ変更")
+    (site.flow.repo / "unpublished").write_text("候補にない変更\n", encoding="utf-8")
+    git_repository.run_git(site.flow.repo, "add", "unpublished")
+    tree = git_repository.git_output(site.flow.repo, "write-tree")
+    git_repository.run_git(site.flow.repo, "rm", "--quiet", "-f", "unpublished")
+    unmerged = git_repository.git_output(site.flow.repo, "commit-tree", tree, "-p", site.base, "-m", "未統合")
+    merged = git_repository.git_output(
+        *(site.flow.repo, "commit-tree", f"{site.candidate}^{{tree}}", "-p", site.base, "-p", rebased, "-m", "merge")
+    )
+    cases = {
+        "ready": (site.base, ["adopted"] * 3, site.base, None),
+        "rejected": (site.base, ["adopted", "rejected"], site.base, None),
+        "short": (site.base, ["adopted"], site.base[:10], None),
+        "rebased": (rebased, ["adopted"], rebased, None),
+        "pending": (site.base, ["adopted", "processing"], site.base, "（processing）"),
+        "changed": (site.candidate, ["adopted"], site.base, "WIの記録と違い"),
+        "unmerged": (unmerged, ["rejected"], unmerged, "未統合"),
+        "merged": (merged, ["adopted"], merged, "未統合"),
+    }
+    number = 0
+    for branch, (head, states, body, _) in cases.items():
+        _push(site, head, branch)
+        for state in states:
+            number += 1
+            _record_wi(site, number, state, branch, body)
+    for branch in (shared := ["develop", "registered", "release/next"]):
+        _push(site, site.base, branch)
+        number += 1
+        _record_wi(site, number, "adopted", branch, site.base)
+    _push(site, site.base, "handoff/lane", "topic")
+
     code, _, err = site.publish()
+
     assert code == 0, err
-    assert "changed" in err and "rejected" in err
-    assert set(
-        git_repository.git_output(site.bare, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads").splitlines()
-    ) == {"main", *branches[1:]}
+    kept = {branch: reason for branch, (*_, reason) in cases.items() if reason} | {"handoff/lane": "対応するWIがない"}
+    assert _remaining(site) == {*kept, *shared, "topic"}, err
+    assert err.count("一時branchを") == 1 and f"一時branchを{len(kept)}件残した" in err
+    rows = {line[2:].partition(": ")[0]: line for line in err.splitlines() if line.startswith("- ")}
+    assert rows.keys() == kept.keys()
+    assert all(reason in rows[branch] for branch, reason in kept.items()), err
     assert sum(":refs/heads/ready" in args for args in site.pushes) == 1
+
+
+@pytest.mark.cpu_limit(4.0, reason="実Gitの公開先へ、CIの状態ごとの候補CIの枝を置いて回収を確かめる。")
+def test_publication_removes_ci_branches_only_after_their_ci_ended(site: _Site) -> None:
+    done, running, absent, unknown, ahead = (
+        f"ci-candidate/{name}" for name in ("done", "running", "absent", "unknown", "ahead")
+    )
+    site.branch_ci = {
+        done: [("completed", "failure")],
+        running: [("completed", "success"), ("in_progress", None)],
+        absent: [],
+        unknown: None,
+    }
+    _push(site, site.base, done, running, absent, unknown)
+    _push(site, _commit(site, site.candidate, site.base, "検証中の候補"), ahead)
+
+    code, _, err = site.publish()
+
+    assert code == 0 and _remaining(site) == {running, absent, unknown, ahead}, err
+    for branch, reason in {running: "使用中", absent: "判定不能", unknown: "判定不能", ahead: "未統合"}.items():
+        assert f"- {branch}: {reason}" in err
+
+
+@pytest.mark.cpu_limit(4.0, reason="実Gitの公開先で、照合の後に進んだ一時branchを残すことを確かめる。")
+def test_publication_keeps_a_branch_moved_after_the_check(site: _Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    _push(site, site.base, "ready")
+    _record_wi(site, 1, "adopted", "ready", site.base)
+    contains = lane_records.is_ancestor
+
+    def move(tree: pathlib.Path, ancestor: str, descendant: str) -> bool:
+        if site.published() == site.candidate:
+            git_repository.run_git(site.bare, "update-ref", "refs/heads/ready", site.candidate)
+        return contains(tree, ancestor, descendant)
+
+    monkeypatch.setattr(lane_records, "is_ancestor", move)
+    code, _, err = site.publish()
+    assert code == 0 and _remaining(site) == {"ready"}, err
+    assert "- ready: 判定不能（照合か削除の失敗" in err

@@ -1,5 +1,5 @@
 ---
-verified-digest: 7323ca048583ecda593df9da649f251c4a1e56edb61f857693da556ebc59529e
+verified-digest: b68e32a60f84b4cee278da562f83d2b6e431eabf661ad452a6b51b6e2b63686e
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -93,6 +93,10 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 待機の判定と終了コードは変わらず、表示の違いはモデルの外で`_agents_server/wait_origins_test.py`が直接確かめる。
 同日、自動再開が引き取った結果の印へ引き取った主体を書く変更（WI 20261218-161811-001）の後にも、上の3コマンドと変異2件を実行し、同じ結果だった。
 印は案内と回収の順序を変えず、主体の区別はモデルの外で`_agents_server/manager_recovery_test.py`が直接確かめる。
+
+2026年12月21日、引き継ぎ済みの前任への追送の拒否文と、`start_status`の`started`の応答の表示項目を変えた後に再検証した。
+到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
+後任の予約と所有の順序は変わらず、文面と応答はモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`_agents_server/service_start_requests_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 

@@ -39,7 +39,7 @@ if typing.TYPE_CHECKING:
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes, session_review, skill_modes
-from agent_toolkit._testing import git_repository, wi_bodies
+from agent_toolkit._testing import git_repository
 
 _REPO = "github.com/test/package"
 _FULL_TEXT = "合成の投稿本文。この文は記録へ残してはならない長い本文の一部である。" * 10
@@ -142,21 +142,12 @@ def _flow(monkeypatch, tmp_path):
         lines = [f"- {name}: {value['status']} {value['count']}件 {value['reason']}" for name, value in sources.items()]
         posts = [item for source in collected["sources"] if source["source"].startswith("x:") for item in source["items"]]
         lines += [f"- {post['url']}（{post['created_at']}）: {post['text'][:20]}" for post in posts]
-        lines += ["- Claude Code 2.3.0: " + ("採用候補（hook）" if state.proposals else "見送り（既存WI）")]
+        lines += ["- Claude Code 2.3.0: " + ("採用（hook）" if state.proposals else "見送り（既存WI）")]
         body = "## 読んだ情報源\n\n" + "\n".join(lines) + "\n- web:hacker-news: read\n"
-        if state.proposals:
-            message = wi_bodies.question_message(
-                "外部情報の調査の提案を採用しますか？",
-                ("推奨の提案を全て採用", "自由記入に書いた提案IDだけ採用", "全て見送る"),
-                title="外部情報の調査の提案",
-                reason="[出所: なし] 改修の優先順位は利用方針によって変わる。",
-                verification="不要（採否を決める判断で、環境の状態を確かめずに答えられる）",
-                body=f"{body}\n提案:\n\n- P1: Claude Code 2.3.0のhookを使う\n",
-            )
-            question_type = "choice"
-        else:
-            message = f"---\nrun_skill_report: true\n---\n\n# 報告: 外部情報の調査\n\n{body}\n提案は0件。\n"
-            question_type = "post-approval"
+        proposals = (
+            "採用した提案:\n\n- P1: Claude Code 2.3.0のhookを使う（AWIを登録した）\n" if state.proposals else "提案は0件。\n"
+        )
+        message = f"---\nrun_skill_report: true\n---\n\n# 報告: 外部情報の調査\n\n{body}\n{proposals}"
 
         def save() -> None:
             add.add_entries(
@@ -166,7 +157,7 @@ def _flow(monkeypatch, tmp_path):
                 source="run-skill",
                 entry_type="uwi",
                 scope=session_review.RESEARCH_SCOPE,
-                question_type=question_type,
+                question_type="post-approval",
                 now=datetime.datetime.now(datetime.UTC),
                 storage=sync.Storage(local_only=True),
             )
@@ -220,8 +211,8 @@ def _entries() -> list[tuple[dict[str, object], str]]:
 
 
 @pytest.mark.parametrize("x_key", [False, True])
-@pytest.mark.parametrize(("proposals", "question_type"), [(True, "choice"), (False, "post-approval")])
-def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkeypatch, x_key, proposals, question_type):
+@pytest.mark.parametrize("proposals", [True, False])
+def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkeypatch, x_key, proposals):
     if x_key:
         config.save_mutable_settings({"weekly_research_x_env": f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}"})
     flow.proposals = proposals
@@ -233,10 +224,10 @@ def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkey
     entries = _entries()
     assert len(entries) == 1
     data, body = entries[0]
-    assert data["question_type"] == question_type
+    assert data["question_type"] == "post-approval"
     assert data["weekly_slot"] == "research@2026-11-22"
     assert "changelog:claude-code: read 1件" in body
-    assert "Claude Code 2.3.0: " + ("採用候補（hook）" if proposals else "見送り（既存WI）") in body
+    assert "Claude Code 2.3.0: " + ("採用（hook）" if proposals else "見送り（既存WI）") in body
     if x_key:
         assert "x:account:poteto: read 1件" in body
         assert "https://x.com/poteto/status/1001" in body
