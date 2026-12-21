@@ -5,7 +5,8 @@ update-dotfilesの後処理から呼ぶ。まず各世代に終了を求め、�
 残す理由にしない（2026-12-21のユーザーの指示。旧版や応じない世代が何日も残り、手で止めるまで資源を使い続けた）。
 残すのは、現行の受付、子プロセスか外部からの接続を持つ世代、登録簿に実行中か自動再開を待つ担当（`terminal`が偽）を持つ世代、
 ファイルに公開していない結果を持つ世代と、これらを確かめられない世代である。
-停止の直前に同じPIDと起動時刻であることと受付先でないことを世代索引の排他の内側で確かめ、退役の印を付けてから送るため、
+SIGTERMとSIGKILLのそれぞれの直前に、同じPIDと起動時刻であること、受付先でないこと、上の残す条件に当たらないことを
+世代索引の排他の内側で確かめ、退役の印を付けてから照合した同じプロセスへ送るため、
 停止までの間に受付の予約・公開・復元が対象を受付先へ戻すことはない。
 """
 
@@ -24,7 +25,7 @@ from typing import NotRequired, ReadOnly, cast
 
 lazy import psutil
 
-from agent_toolkit._agents_server import service_owner_lookup, service_rpc, service_transport, service_types
+from agent_toolkit._agents_server import retained_results, service_owner_lookup, service_rpc, service_transport, service_types
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import (
     agents_generation_index,
@@ -46,6 +47,13 @@ _ISOLATED_QUIET_SECONDS = 600.0
 索引が直近に書かれた領域は消さない。
 """
 _START_REQUEST_KEEP_SECONDS = 86400.0
+_MOVE_WHILE_LOCKED = os.name != "nt"
+"""ロックを持ったまま隔離領域を移す。Windowsは開いたファイルを含むディレクトリを移せない。  pyfltr: allow-comment"""
+_REPORTED_CONNECTIONS = os.name == "nt"
+"""外部からの接続を、世代の終了要求への応答（「MCP接続」）で確かめる。  pyfltr: allow-comment
+
+Windowsは名前付きパイプの接続を外から数えられない。
+"""
 _REMOVING = ".removing-"
 
 
@@ -185,12 +193,15 @@ class _Records:
         """世代を残す理由を返す。  pyfltr: allow-comment
 
         PIDが同じ起動単位も同じ世代とみなす（PIDの再利用では残す側に倒れる）。
+        読めない記録は、どの世代の担当かを確かめられないため残す理由にする。
         """
 
         def ours(instance: str | None) -> bool:
             return instance is not None and (instance in instances or _instance_pid(instance) == pid)
 
         for session_id, entry in self.entries.items():
+            if not entry.readable and not entry.server_instances:
+                return f"登録簿の記録を読めない（{session_id}）"
             if not any(ours(instance) for instance in entry.server_instances):
                 continue
             path = session_registry.registry_directory(self.state_root) / f"{session_id}.json"
@@ -198,29 +209,35 @@ class _Records:
                 payload = json.loads(path.read_bytes())
             except FileNotFoundError:
                 continue
-            if not isinstance(payload, dict) or not ours(session_registry.recorded_server_instance(payload)):
+            if not isinstance(payload, dict):
+                return f"登録簿の記録を読めない（{session_id}）"
+            if not ours(session_registry.recorded_server_instance(payload)):
                 continue
             if payload.get("terminal") is not True:
                 return f"実行中か自動再開を待つ担当（{session_id}）"
             resolution = session_registry.resolve_payload(session_id, payload)
             if resolution.state is session_registry.Resolution.RELEASED:
                 continue
-            turn_seq = payload.get("turn_seq")
-            if not self._published(session_id, turn_seq):
+            state = self._result_state(session_id, payload.get("turn_seq"))
+            if state == "unreadable":
+                return f"ファイルの結果を読めない（{session_id}）"
+            if state == "unpublished":
                 return f"ファイルに公開していない結果（{session_id}）"
         return None
 
-    def _published(self, session_id: str, turn_seq: object) -> bool:
-        """結果をファイルへ公開した（または受け渡して破棄した）印があるかを返す。  pyfltr: allow-comment"""
+    def _result_state(self, session_id: str, turn_seq: object) -> str:
+        """結果をファイルへ公開して読めるか、回収済み（または受け渡して破棄した）かを返す。  pyfltr: allow-comment"""
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
-            return False
-        for root in self.roots:
-            markers = session_layout.published_markers_directory(
-                session_layout.results_directory(root, self.state_root), session_id
+            return "unpublished"
+        states = {
+            retained_results.turn_result_state(
+                session_layout.results_directory(root, self.state_root) / f"{session_id}.json", turn_seq
             )
-            if next(markers.glob(f"{turn_seq}-*"), None) is not None:
-                return True
-        return False
+            for root in self.roots
+        }
+        if "unreadable" in states:
+            return "unreadable"
+        return "published" if states & {"published", "consumed"} else "unpublished"
 
 
 def _connections(process: psutil.Process) -> int:
@@ -229,18 +246,16 @@ def _connections(process: psutil.Process) -> int:
     return sum(count - 1 for count in counts.values())
 
 
-def _process_hold(target: _PruneTarget, reported_connections: bool | None) -> str | None:
+def _process_hold(process: psutil.Process, reported_connections: bool | None) -> str | None:
     """プロセスの所有者・子プロセス・接続から、止めてはいけない理由を返す。  pyfltr: allow-comment"""
-    pid = _pid(target["process"])
-    if pid == os.getpid():
+    if process.pid == os.getpid():
         return "片付けを実行しているプロセス自身"
     try:
-        process = psutil.Process(pid)
         if process.username() != psutil.Process().username():
             return "別のOSユーザーのプロセス"
         if children := process.children(recursive=True):
             return f"子プロセス{len(children)}件"
-        if os.name == "nt":
+        if _REPORTED_CONNECTIONS:
             if reported_connections is None:
                 return "接続の有無を確かめられない"
             return "MCP接続あり" if reported_connections else None
@@ -266,42 +281,74 @@ def _instances(directory: pathlib.Path, target: _PruneTarget, entry: service_typ
     return instances
 
 
+def _hold_reason(
+    directory: pathlib.Path,
+    target: _PruneTarget,
+    process: psutil.Process,
+    entry: service_types.GenerationEntry | None,
+    reported_connections: bool | None,
+) -> str | None:
+    """プロセスと登録簿から、世代を止めてはいけない理由を返す。シグナルごとに直前で呼ぶ。  pyfltr: allow-comment"""
+    if (reason := _process_hold(process, reported_connections)) is not None:
+        return reason
+    try:
+        return _Records(directory.parent.parent).hold(_instances(directory, target, entry), process.pid)
+    except (OSError, ValueError) as error:
+        return f"登録簿を読めない: {type(error).__name__}"
+
+
+def _reported_connections(target: _PruneTarget) -> bool | None:
+    """世代へ終了要求を送り直し、応答のMCP接続の有無を返す。応答が無ければNoneを返す。  pyfltr: allow-comment"""
+    held = _request_shutdown(target)
+    return any(item.startswith("MCP接続") for item in held) if isinstance(held, list) else None
+
+
 def _signal(
     directory: pathlib.Path,
     target: _PruneTarget,
-    reported_connections: bool | None,
     *,
-    kill: bool,
+    victim: psutil.Process | None,
     report: PruneReport,
-) -> str | None:
-    """受付の予約・公開と排他して対象を確かめ直し、シグナルを送る。  pyfltr: allow-comment
+) -> psutil.Process | str | None:
+    """受付の予約・公開と排他して対象と使用の有無を確かめ直し、シグナルを送る。  pyfltr: allow-comment
 
-    残す理由か、送った・終了済みならNoneを返す。
-
-    SIGKILLの前には使用の判定をやり直さない。SIGTERMを受けた世代は子プロセスの片付けの途中でありえるためである。
+    送ったプロセスか、残す理由か、終了済みならNoneを返す。
+    `victim`を渡すとSIGKILL、渡さなければSIGTERMを送る。SIGKILLは、SIGTERMで照合した同じプロセスの対象へ送り、
+    psutilが送る直前に起動時刻を照らすため、間にPIDが再利用されても別のプロセスへ届かない。
+    両方のシグナルの直前に、子プロセス・接続・登録簿の判定をやり直す。
     """
     process = target["process"]
+    kill = victim is not None
+    # pyfltr: allow-comment Windowsの接続は世代の応答でしか分からず、応答は世代索引のロックを要するため、ロックの前に尋ねる。
+    reported = _reported_connections(target) if _REPORTED_CONNECTIONS else None
     with agents_generation_index.locked_index(directory, write=False) as data:
         try:
             if service_transport.process_identity(_pid(process)) != process:
                 return None
-        except FileNotFoundError, ProcessLookupError:
+            if victim is None:
+                victim = psutil.Process(_pid(process))
+                # pyfltr: allow-comment 対象を作るまでの再利用を除くため作った後にも照合する。
+                # pyfltr: allow-comment 照合から送信までの再利用は、psutilが対象の起動時刻で見分ける。
+                if service_transport.process_identity(_pid(process)) != process:
+                    return None
+            if not victim.is_running():
+                return None
+        except psutil.NoSuchProcess, FileNotFoundError, ProcessLookupError:
             return None
-        except OSError as error:
+        except (OSError, psutil.Error) as error:
             return f"プロセスを確かめられない: {type(error).__name__}"
         current = data["generations"].get(data["current"]) if data.get("current") else None
         if current is not None and current.get("process") == process:
             return "受付先へ戻った"
-        if not kill and (hold := _process_hold(target, reported_connections)) is not None:
-            return hold
         entry = data["generations"].get(target["generation"])
-        if entry is not None and entry.get("process") == process:
+        if (hold := _hold_reason(directory, target, victim, entry, reported)) is not None:
+            return hold
+        if entry is not None and entry.get("process") == process and not entry.get("retired"):
             # pyfltr: allow-comment 終了までの間に受付の復元（restore）が選ばないよう、退役の印を付ける。
             entry["retired"] = True
             agents_generation_index.save_locked_index(directory, data)
             report.index_stamp = _stamp((directory / "generations.json").stat())
         try:
-            victim = psutil.Process(_pid(process))
             if kill:
                 victim.kill()
             else:
@@ -310,7 +357,7 @@ def _signal(
             return None
         except psutil.Error as error:
             return f"シグナルを送れない: {type(error).__name__}"
-    return None
+    return victim
 
 
 def _alive(target: _PruneTarget) -> bool:
@@ -350,36 +397,37 @@ def prune(
     remaining = _wait_exit(waiting, wait_seconds)
     report.stopped.extend(_label(target) for target in waiting if target not in remaining)
     undecided.extend((target, False) for target in remaining)
-    records: _Records | None = None
-    records_error: str | None = None
-    if undecided:
-        try:
-            records = _Records(directory.parent.parent)
-        except (OSError, ValueError) as error:
-            records_error = f"登録簿を読めない: {type(error).__name__}"
-    signalled: list[_PruneTarget] = []
+    signalled: dict[str, psutil.Process] = {}
     for target, reported in undecided:
-        reason = records_error or _process_hold(target, reported)
-        if reason is None and records is not None:
-            try:
-                reason = records.hold(_instances(directory, target, entries.get(target["generation"])), _pid(target["process"]))
-            except (OSError, ValueError) as error:
-                reason = f"登録簿を読めない: {type(error).__name__}"
+        # pyfltr: allow-comment 初回の判定は残す理由を早く示すためのもので、送る直前に`_signal`が判定をやり直す。
+        try:
+            reason = _hold_reason(
+                directory, target, psutil.Process(_pid(target["process"])), entries.get(target["generation"]), reported
+            )
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.Error as error:
+            reason = f"プロセスを確かめられない: {type(error).__name__}"
         if reason is None:
-            reason = _signal(directory, target, reported, kill=False, report=report)
-        if reason is None:
-            signalled.append(target)
-        else:
+            outcome = _signal(directory, target, victim=None, report=report)
+            if isinstance(outcome, str):
+                reason = outcome
+            elif outcome is not None:
+                signalled[target["process"]] = outcome
+        if reason is not None:
             report.kept.append((_label(target), reason))
+    sent = [target for target, _reported in undecided if target["process"] in signalled]
     killed = []
-    for target in _wait_exit(signalled, signal_wait_seconds):
-        if (reason := _signal(directory, target, None, kill=True, report=report)) is None:
+    for target in _wait_exit(sent, signal_wait_seconds):
+        outcome = _signal(directory, target, victim=signalled[target["process"]], report=report)
+        if isinstance(outcome, str):
+            report.kept.append((_label(target), f"SIGTERMの後に{outcome}"))
+        elif outcome is not None:
             killed.append(target)
-        else:
-            report.kept.append((_label(target), reason))
     survivors = _wait_exit(killed, signal_wait_seconds)
     report.kept.extend((_label(target), "SIGKILLの後も終了しない") for target in survivors)
-    forced = [_label(target) for target in signalled if target not in survivors and (target in killed or not _alive(target))]
+    kept = {label for label, _reason in report.kept}
+    forced = [_label(target) for target in sent if _label(target) not in kept and not _alive(target)]
     report.stopped.extend(forced)
     report.forced.extend(forced)
     report.forgotten = registry.forget_exited()
@@ -466,6 +514,8 @@ def remove_unused(directory: pathlib.Path, candidates: list[tuple[int, list[str]
     起動・公開・世代索引のロックを取って確かめ直し、ロックを持ったまま領域を別名へ移してから消す。
     移した後に取ったロックは、`file_lock.still_at`で領域の削除を見分けた起動側が、作り直した領域で取り直す。
     Windowsは開いたファイルを含むディレクトリを移せないため、ロックを閉じてから移し、移せなければ残す。
+    閉じてから移すまでに書かれた予約は領域とともに消えるが、起動側は起動ロックを取った領域の索引に予約が無いことを見分け、
+    予約からやり直す（`service_forward._ensure_service_once`）。
     """
     if (reason := _unused_reason(directory, candidates, own_stamp)) is not None:
         return reason
@@ -483,9 +533,9 @@ def remove_unused(directory: pathlib.Path, candidates: list[tuple[int, list[str]
         if (reason := _unused_reason(directory, [], own_stamp)) is not None:
             return reason
         tombstone = directory.with_name(f".{directory.name}{_REMOVING}{secrets.token_hex(4)}")
-        if os.name != "nt":
+        if _MOVE_WHILE_LOCKED:
             directory.rename(tombstone)
-    if os.name == "nt":
+    if not _MOVE_WHILE_LOCKED:
         try:
             directory.rename(tombstone)
         except OSError as error:

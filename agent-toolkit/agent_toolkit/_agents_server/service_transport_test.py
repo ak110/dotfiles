@@ -566,8 +566,8 @@ async def _prune_signal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch)
     _registry_with_reused(tmp_path)
     target: Any = {"generation": "G", "endpoint": "G", "process": _REUSED}
     report = service_prune.PruneReport()
-    reason = service_prune._signal(tmp_path, target, None, kill=True, report=report)  # noqa: SLF001
-    assert reason is not None and "確かめられない" in reason
+    reason = service_prune._signal(tmp_path, target, victim=None, report=report)  # noqa: SLF001
+    assert isinstance(reason, str) and "確かめられない" in reason
 
 
 async def _conversation_generation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

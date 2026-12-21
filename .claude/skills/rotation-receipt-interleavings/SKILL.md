@@ -1,5 +1,5 @@
 ---
-verified-digest: b0a898a6dd13df4a5a5c1d6cca4eaf358efb7d97c31912370b5798739885222c
+verified-digest: 13066383e4da9e5c91cc4ef1415ac070900ff03cb6a3604ec5a1f207be6e7708
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -117,6 +117,11 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 
 同日、lane-20261218-153034-003（配送区分）へ`develop`（a74d45f825）を取り込んだ後に、上の3コマンドを再実行した。
 到達状態7788で性質の違反はなく、試験68件が成功した。
+
+2026年12月22日、旧世代の片付け（`service_prune`）が結果の原本を読めるかを調べる`retained_results.turn_result_state`を加えた後に、上の3コマンドを実行した（WI 20261221-180604-001）。
+到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎの試験35件、待機の試験24件が成功した。
+追加は読み取りだけの判定で案内と回収の順序を変えず、モデルの外で`_agents_server/service_prune_test.py`が直接確かめる。
+検査の実行枠が混んでいたため、変異2件は実行していない。
 
 ## 検査が働く証拠
 

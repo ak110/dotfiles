@@ -252,7 +252,12 @@ def _isolated_distribution_owner(caller: runtime_environment.CallerContext, root
 
 
 class _NamespaceRemoved(Exception):
-    """予約の後に管理領域が削除された（service_pruneの使い終わった隔離領域の削除）。  pyfltr: allow-comment"""
+    """予約か受付の読み取りの後に管理領域が削除された（service_pruneの使い終わった隔離領域の削除）。  pyfltr: allow-comment
+
+    起動ロックが元の場所に無いか、起動ロックを取った領域の世代索引に使う世代の予約が無い時に送出する。
+    予約が無いのは、領域の削除のほか、読み取った受付が退役して同じ配布元の新しい世代に整理された時（`retire`）にも起きる。
+    どちらも予約か受付の読み取りからやり直す。
+    """
 
 
 _NAMESPACE_RETRIES = 3
@@ -268,7 +273,7 @@ def ensure_service(
     """起動を世代ごとに合流し、MCPの通常導入経路だけでreadyへ到達させる。
 
     呼出元の環境が`DEFER_PUBLISH_ENV`を指定していれば、readyの世代を受付先として公開せずに返す。
-    予約の後に管理領域が削除されたら、作り直した領域で予約からやり直す。  pyfltr: allow-comment
+    予約か受付の読み取りの後に管理領域が削除されたら、作り直した領域で予約からやり直す。  pyfltr: allow-comment
     """
     for _attempt in range(_NAMESPACE_RETRIES):
         try:
@@ -344,6 +349,11 @@ def _ensure_service_once(
         file_lock.acquire_lock(handle)
         try:
             if not file_lock.still_at(handle, startup_lock):
+                raise _NamespaceRemoved
+            # pyfltr: allow-comment 予約か受付の読み取りの後に領域が消されて作り直されると、
+            # pyfltr: allow-comment 起動ロックは新しい領域で取れても予約が無い。
+            # pyfltr: allow-comment 起動ロックを持つ間は領域を消されないため、ここで予約を確かめれば公開まで予約が残る。
+            if generation not in registry.generations():
                 raise _NamespaceRemoved
             deadline = time.monotonic() + service_forward_link.PROBE_SECONDS
             denials = _ReadyDenials()

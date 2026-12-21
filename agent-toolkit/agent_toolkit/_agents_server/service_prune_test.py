@@ -1,6 +1,8 @@
+import contextlib
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import threading
@@ -303,8 +305,14 @@ def test_old_generation_in_use_is_kept(
 
 @pytest.mark.timeout(60)
 @pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルをLinuxで確かめる")
-def test_published_result_stays_readable_after_stop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """ファイルへ公開した結果だけを持つ旧世代は止め、未取り出しの結果は停止後もファイルから読める。  pyfltr: allow-comment"""
+@pytest.mark.parametrize("collected", [False, True], ids=["readable", "collected"])
+def test_published_result_stays_readable_after_stop(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, collected: bool
+) -> None:
+    """ファイルへ公開した結果だけを持つ旧世代は止め、未取り出しの結果は停止後もファイルから読める。  pyfltr: allow-comment
+
+    公開の印があり原本を回収済みの結果も、残す理由にしない。
+    """
     directory = _area(tmp_path)
     process = _spawn(_IGNORE_TERM)
     try:
@@ -315,12 +323,14 @@ def test_published_result_stays_readable_after_stop(tmp_path: pathlib.Path, monk
         retained_results.publish_result(
             result, {"status": "completed", "turn_seq": 1, "finalized_at": "t", "agent_message": "済"}
         )
+        if collected:
+            result.unlink()
 
         report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
 
         assert process.wait() == -9
         assert report.forced == [f"1.0.0（pid {process.pid}）"]
-        assert json.loads(result.read_text(encoding="utf-8"))["agent_message"] == "済"
+        assert collected or json.loads(result.read_text(encoding="utf-8"))["agent_message"] == "済"
     finally:
         process.kill()
         process.wait()
@@ -414,3 +424,205 @@ def test_index_lock_taken_across_area_removal_is_retaken_in_recreated_area(
     assert removed == [None]
     assert entry["epoch"] == 1
     assert GenerationRegistry(directory).generations()["new"]["epoch"] == 1
+
+
+def _registry_file(state_root: pathlib.Path, name: str) -> pathlib.Path:
+    directory = session_registry.registry_directory(state_root)
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / name
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルと読取拒否のアクセス権をLinuxで確かめる")
+@pytest.mark.parametrize("damage", ["broken", "denied", "broken-result"])
+def test_unverifiable_registry_or_result_keeps_old_generation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    """登録簿の記録が壊れているか読めない時と、公開後に結果の原本だけが壊れた時は、旧世代を止めない。  pyfltr: allow-comment
+
+    どちらも未使用を確かめられない。
+    登録簿の索引は読めない記録を所有の起動単位なしとし、どの世代の担当か分からないため、残す理由にする。
+    """
+    if damage == "denied" and os.geteuid() == 0:
+        pytest.skip("rootはアクセス権に関係なく読める")
+    directory = _area(tmp_path)
+    process = _spawn(_IGNORE_TERM)
+    try:
+        _identity, instance = _old_generation(directory, process)
+        if damage == "broken":
+            _registry_file(tmp_path, "broken.json").write_text("{", encoding="utf-8")
+            expected = "登録簿の記録を読めない（broken）"
+        elif damage == "denied":
+            session_id = _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.PENDING_RUNNING)
+            _registry_file(tmp_path, f"{session_id}.json").chmod(0)
+            expected = f"登録簿の記録を読めない（{session_id}）"
+        else:
+            session_id = _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.RESULT_COMPLETED)
+            result = session_layout.results_directory("root-session", tmp_path) / f"{session_id}.json"
+            result.parent.mkdir(parents=True)
+            retained_results.publish_result(
+                result, {"status": "completed", "turn_seq": 1, "finalized_at": "t", "agent_message": "済"}
+            )
+            result.write_text("{", encoding="utf-8")
+            expected = f"ファイルの結果を読めない（{session_id}）"
+
+        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])
+
+        assert process.poll() is None
+        assert not report.stopped
+        assert report.kept == [(f"1.0.0（pid {process.pid}）", expected)]
+        assert not GenerationRegistry(directory).generations()["old"].get("retired")
+    finally:
+        for path in session_registry.registry_directory(tmp_path).glob("*.json"):
+            path.chmod(0o600)
+        process.kill()
+        process.wait()
+
+
+def _in_use_target(name: str) -> str:
+    """SIGTERMを無視し、抽象名前空間のunixソケットで接続を受け付け、SIGUSR1で子プロセスを作る旧世代。  pyfltr: allow-comment"""
+    return (
+        "import signal, socket, subprocess, sys, threading, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "server = socket.socket(socket.AF_UNIX); server.bind('\\0' + sys.argv[1]); server.listen()\n"
+        "kept = []\n"
+        "def serve():\n"
+        "    while True:\n"
+        "        connection, _ = server.accept(); kept.append(connection); connection.sendall(b'x')\n"
+        "threading.Thread(target=serve, daemon=True).start()\n"
+        "signal.signal(signal.SIGUSR1, lambda *_: kept.append("
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])))\n"
+        "print('ready', flush=True)\n"
+        "while True: time.sleep(1)\n"
+    )
+
+
+def _spawn_with(code: str, *args: str) -> subprocess.Popen[str]:
+    process = subprocess.Popen([sys.executable, "-c", code, *args], stdout=subprocess.PIPE, text=True)  # noqa: S603
+    assert process.stdout is not None and process.stdout.readline() == "ready\n"
+    process.stdout.close()
+    threading.Thread(target=process.wait, daemon=True).start()
+    return process
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナル・子プロセス・unixソケットの接続をLinuxで確かめる")
+@pytest.mark.parametrize("stage", ["before-term", "before-kill"])
+@pytest.mark.parametrize("use", ["record", "connection", "child"])
+def test_use_appearing_after_previous_check_stops_the_next_signal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, use: str
+) -> None:
+    """初回の判定の後かSIGTERMの後に、実行中の記録・接続・子プロセスが現れたら、次のシグナルを送らない。  pyfltr: allow-comment
+
+    使用の判定は初回・SIGTERMの直前・SIGKILLの直前に行う。現れる時点を、送る直前の判定の直前に置く。
+    """
+    directory = _area(tmp_path)
+    name = f"agent-toolkit-prune-test-{os.getpid()}-{stage}-{use}"
+    process = _spawn_with(_in_use_target(name), name)
+    clients: list[Any] = []
+    try:
+        _identity, instance = _old_generation(directory, process)
+        original = service_prune._hold_reason  # noqa: SLF001
+        calls = []
+        appear_at = 2 if stage == "before-term" else 3
+
+        def hold_reason(*args: Any) -> str | None:
+            calls.append(1)
+            if len(calls) == appear_at:
+                if use == "record":
+                    _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.PENDING_RUNNING)
+                elif use == "connection":
+                    import socket
+
+                    client = socket.socket(socket.AF_UNIX)
+                    client.connect("\0" + name)
+                    assert client.recv(1) == b"x"
+                    clients.append(client)
+                else:
+                    os.kill(process.pid, signal.SIGUSR1)
+                    deadline = time.monotonic() + 10
+                    while not psutil.Process(process.pid).children() and time.monotonic() < deadline:
+                        time.sleep(0.05)
+            return original(*args)
+
+        monkeypatch.setattr(service_prune, "_hold_reason", hold_reason)
+
+        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])
+
+        assert len(calls) == appear_at
+        assert process.poll() is None
+        assert not report.stopped and not report.forced
+        expected = {"record": "実行中か自動再開を待つ担当", "connection": "外部からの接続1件", "child": "子プロセス1件"}[use]
+        prefix = "SIGTERMの後に" if stage == "before-kill" else ""
+        assert len(report.kept) == 1 and report.kept[0][1].startswith(prefix + expected)
+    finally:
+        for client in clients:
+            client.close()
+        with contextlib.suppress(psutil.NoSuchProcess):
+            for child in psutil.Process(process.pid).children(recursive=True):
+                child.kill()
+        process.kill()
+        process.wait()
+
+
+_RECORD_TERM = (
+    "import signal, sys, time\n"
+    "signal.signal(signal.SIGTERM, lambda *_: open(sys.argv[1], 'w').close())\n"
+    "print('ready', flush=True)\n"
+    "while True: time.sleep(1)\n"
+)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルをLinuxで確かめる")
+@pytest.mark.parametrize("reused", ["before-check", "after-check"])
+def test_reused_pid_receives_no_signal(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reused: str) -> None:
+    """照合の前後でPIDが別のプロセスに再利用されたら、シグナルを送らず、受付も変えない。  pyfltr: allow-comment
+
+    - before-check: 初回の判定の後、シグナルの前の照合で、PIDの起動時刻が別のプロセスを示す。
+    - after-check: 照合の後、送る直前にPIDが別のプロセスへ移る。psutilが送る直前に対象の起動時刻を照らす。
+    PIDの再利用は起こせないため、前者は起動時刻の読み取り、後者はpsutilの対象が記録した起動時刻を変えて模擬する。
+    """
+    directory = _area(tmp_path)
+    marker = tmp_path / "terminated"
+    process = _spawn_with(_RECORD_TERM, str(marker))
+    try:
+        identity, _instance = _old_generation(directory, process)
+        if reused == "before-check":
+            original_identity = service_transport.process_identity
+            original_hold = service_prune._hold_reason  # noqa: SLF001
+            after_first: list[int] = []
+
+            def hold_reason(*args: Any) -> str | None:
+                after_first.append(1)
+                return original_hold(*args)
+
+            def process_identity(pid: int) -> str:
+                if pid == process.pid and after_first:
+                    return f"{pid}:reused"
+                return original_identity(pid)
+
+            monkeypatch.setattr(service_prune, "_hold_reason", hold_reason)
+            monkeypatch.setattr(service_transport, "process_identity", process_identity)
+        else:
+            original_terminate = psutil.Process.terminate
+
+            def terminate(self: psutil.Process) -> None:
+                identity: Any = self
+                pid, started = identity._ident  # noqa: SLF001
+                identity._ident = (pid, started - 1.0)  # noqa: SLF001
+                original_terminate(self)
+
+            monkeypatch.setattr(psutil.Process, "terminate", terminate)
+
+        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])
+
+        time.sleep(0.2)
+        assert process.poll() is None and not marker.exists()
+        assert not report.forced
+        current = GenerationRegistry(directory).current()
+        assert current is not None and current["generation"] == "current" and not current.get("retired")
+        assert GenerationRegistry(directory).generations()["old"]["process"] == identity
+    finally:
+        process.kill()
+        process.wait()

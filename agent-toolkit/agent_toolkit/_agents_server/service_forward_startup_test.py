@@ -462,3 +462,95 @@ def test_ensure_service_does_not_kill_candidate_when_publication_is_uncertain(
         service_forward.ensure_service(caller, tmp_path)
     assert not killed
     assert (registry.current() is not None) == accepted
+
+
+_REMOVAL_ORDERS = ("current-removed-recreated", "removed-while-waiting-for-startup-lock", "windows-reserved-after-release")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの起動処理を代用し、Windowsの順序はロックを閉じてから移す分岐で再現する")
+@pytest.mark.parametrize("order", _REMOVAL_ORDERS)
+def test_startup_after_area_removal_publishes_a_valid_reservation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str
+) -> None:
+    """予約か受付の読み取りの後に隔離領域が消されても、起動ロックを取った領域の予約で起動・公開する。  pyfltr: allow-comment
+
+    - current-removed-recreated: 受付を読んだ後、起動ロックを開く前に領域が消され、別の処理が作り直す。
+      起動ロックは作り直した領域で取れるが予約が無いため、予約からやり直す。
+    - removed-while-waiting-for-startup-lock: 起動ロックを開いて待つ間に領域が消される。
+    - windows-reserved-after-release: Windowsの削除がロックを閉じてから領域を移すまでの間に予約が書かれる。
+    """
+    from agent_toolkit._agents_server import service_prune
+    from agent_toolkit._common import file_lock
+
+    directory = tmp_path / "services" / "agents-server"
+    monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
+    monkeypatch.setattr(service_forward, "code_identity", lambda _root, _directory: ("G1", "1.0.0"))
+    # pyfltr: allow-comment 削除の条件のうち、索引が最近書かれたことだけを外し、ロックと稼働の判定は実際の処理で行う。
+    monkeypatch.setattr(service_prune, "_ISOLATED_QUIET_SECONDS", -1.0)
+    record, _pings = _launched_service(directory, monkeypatch, slow_first_ping=False)
+    removed: list[str | None] = []
+    unavailable = None
+
+    if order == "current-removed-recreated":
+        unavailable = "999999999:1"
+        registry = GenerationRegistry(directory)
+        registry.reserve("G1", tmp_path, "1.0.0")
+        (directory / "G1.json").write_text(json.dumps({**record, "process": unavailable}), encoding="utf-8")
+        registry.publish("G1", endpoint="G1", process=unavailable)
+        (directory / "G1.json").unlink()
+        original_current = GenerationRegistry.current
+
+        def current(self: GenerationRegistry) -> Any:
+            value = original_current(self)
+            if not removed:
+                removed.append(service_prune.remove_unused(directory, []))
+                GenerationRegistry(directory).generations()
+            return value
+
+        monkeypatch.setattr(GenerationRegistry, "current", current)
+    elif order == "removed-while-waiting-for-startup-lock":
+        original_acquire = file_lock.acquire_lock
+
+        def acquire(handle: Any, **kwargs: Any) -> None:
+            if not removed and pathlib.Path(handle.name).name == "startup.lock" and kwargs.get("blocking", True):
+                removed.append(service_prune.remove_unused(directory, []))
+            original_acquire(handle, **kwargs)
+
+        monkeypatch.setattr(file_lock, "acquire_lock", acquire)
+    else:
+        monkeypatch.setattr(service_prune, "_MOVE_WHILE_LOCKED", False)
+        GenerationRegistry(directory).generations()
+        original_reserve = GenerationRegistry.reserve
+        original_rename = pathlib.Path.rename
+
+        def reserve(self: GenerationRegistry, *args: Any, **kwargs: Any) -> Any:
+            if removed:
+                return original_reserve(self, *args, **kwargs)
+            reserved: list[Any] = []
+
+            def rename(path: pathlib.Path, destination: Any) -> Any:
+                if path == directory and not reserved:
+                    reserved.append(original_reserve(self, *args, **kwargs))
+                return original_rename(path, destination)
+
+            monkeypatch.setattr(pathlib.Path, "rename", rename)
+            removed.append(service_prune.remove_unused(directory, []))
+            monkeypatch.setattr(pathlib.Path, "rename", original_rename)
+            return reserved[0]
+
+        monkeypatch.setattr(GenerationRegistry, "reserve", reserve)
+
+    def request_sync(target: dict[str, Any], operation: str, _arguments: dict, **_kwargs: Any) -> dict[str, Any]:
+        assert operation == "publish"
+        # pyfltr: allow-comment 管理サービスの公開と同じく、起動した世代の予約（entries[generation]）を必要とする。
+        return dict(GenerationRegistry(directory).publish(target["generation"], endpoint="G1", process=target["process"]))
+
+    monkeypatch.setattr(service_rpc, "request_sync", request_sync)
+    caller = runtime_environment.CallerContext({}, tmp_path)
+
+    published = service_forward.ensure_service(caller, tmp_path, unavailable_process=unavailable)
+
+    assert removed == [None]
+    assert published["generation"] == "G1" and published["process"] == record["process"]
+    accepted = GenerationRegistry(directory).current()
+    assert accepted is not None and accepted["process"] == record["process"]

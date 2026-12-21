@@ -306,6 +306,29 @@ def result_state(path: pathlib.Path, end: ResultEnd, *, inspect_only: bool = Fal
     return "consumed" if published else "unpublished"
 
 
+def turn_result_state(path: pathlib.Path, turn_seq: int) -> result_types.ResultState:
+    """終了時刻を知らない側が、そのturnの結果を公開したか・回収済みか・読めるかを返す。  pyfltr: allow-comment
+
+    公開の印のある終了ごとに`result_state`の読取だけの判定を使う。印のある原本が読めなければ`unreadable`を返す。
+    """
+    states: list[result_types.ResultState] = []
+    markers = published_markers_directory(path.parent, path.stem)
+    for marker in markers.glob(f"{turn_seq}-*"):
+        try:
+            payload = _read(path.with_suffix(f".{marker.name}.json")) or _read(path)
+        except _UnreadableResult:
+            return "unreadable"
+        end = result_end(payload) if payload is not None else None
+        if end is not None and _suffix(end) == marker.name:
+            states.append(result_state(path, end, inspect_only=True))
+        else:
+            # pyfltr: allow-comment 印に合う原本が無い。印の名前が終了ごとに一意なため、原本の回収後と同じに扱う。
+            states.append("consumed")
+    if "unreadable" in states:
+        return "unreadable"
+    return "published" if "published" in states else "consumed" if states else "unpublished"
+
+
 def _owned(payload: dict[str, Any], owner: str) -> bool:
     recorded = payload.get("owner_status_file")
     return recorded == owner or (recorded is None and owner == "root.json")
