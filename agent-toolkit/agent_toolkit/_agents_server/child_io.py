@@ -1,26 +1,71 @@
 """このプロセスが起動した子の数と、終了した子の読み書きの回数を数える。
 
 Linuxは、親が子を回収した時に子の生涯の累積（子が回収した子孫を含む）を親の`/proc/self/io`へ加える。
-回収の後では区別できないため、生存中の子の累積を控え、終わった時に最後の値をコマンド名ごとに渡す。
+回収の後では区別できないため、生存中の子の累積を控え、終わった時に最後の値をコマンド名と起動した関数ごとに渡す。
 最後の標本から終了までの分と、標本の間に起動して終わった子の分は含まない。  pyfltr: allow-comment
 """
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 import os
 import pathlib
 import sys
 from collections.abc import Generator
+from types import FrameType
 
 _SPAWN_EVENTS = frozenset({"subprocess.Popen", "os.fork", "os.forkpty", "os.posix_spawn", "os.spawn", "os.system"})
+PACKAGE = "agent_toolkit"
+_LAUNCH_HELPERS = frozenset({PACKAGE + "._common.process_tree"})
+"""起動を代行するだけの部品。内訳には、これを呼んだ処理を示す。  pyfltr: allow-comment"""
 _spawns = [0]
+# 起動の監査イベントはpidを持たないため、引数で子と対応付けるまで、起動した関数とともに控える。  pyfltr: allow-comment
+_launches: collections.deque[tuple[list[bytes], str]] = collections.deque(maxlen=64)
+_started_sites: collections.deque[str] = collections.deque(maxlen=4096)
 _installed = [False]
 
 
-def _count_spawn(event: str, _arguments: tuple[object, ...]) -> None:
+def frame_site(frame: FrameType | None, *, skip: frozenset[str] = frozenset()) -> str:
+    """最も内側の`agent_toolkit`の関数を`<モジュール>:<修飾名>`で返す。無ければ最も内側の関数を返す。  pyfltr: allow-comment"""
+    innermost = frame
+    while frame is not None:
+        module = frame.f_globals.get("__name__", "")
+        if (module == PACKAGE or module.startswith(PACKAGE + ".")) and module not in skip:
+            return f"{module.removeprefix(PACKAGE + '.')}:{frame.f_code.co_qualname}"
+        frame = frame.f_back
+    if innermost is None:
+        return "unknown"
+    return f"{innermost.f_globals.get('__name__', '?')}:{innermost.f_code.co_qualname}"
+
+
+def _argv(value: object) -> list[bytes]:
+    if not isinstance(value, list | tuple):
+        return []
+    return [os.fsencode(item) for item in value if isinstance(item, str | bytes | os.PathLike)]
+
+
+def _count_spawn(event: str, arguments: tuple[object, ...]) -> None:
     if event in _SPAWN_EVENTS:
+        site = frame_site(sys._getframe(1), skip=_LAUNCH_HELPERS)  # pylint: disable=protected-access
+        _launches.append((_argv(arguments[1]) if event == "subprocess.Popen" else [], site))
+        _started_sites.append(site)
         _spawns[0] += 1
+
+
+def take_started_sites() -> list[str]:
+    return [_started_sites.popleft() for _ in range(len(_started_sites))]
+
+
+def _launch_site(cmdline: bytes) -> str:
+    # shebangの起動ではカーネルがインタープリターを先頭へ足すため、末尾の一致で対応付ける。  pyfltr: allow-comment
+    argv = cmdline.rstrip(b"\0").split(b"\0")
+    for launch in list(_launches):
+        rest = launch[0][1:]
+        if launch[0] and (argv == launch[0] or (rest and argv[-len(rest) :] == rest)):
+            _launches.remove(launch)
+            return launch[1]
+    return ""
 
 
 def children_started() -> int:
@@ -40,7 +85,11 @@ class _Child:
     name: str
     read: int
     write: int
+    site: str = ""
     settled: bool = False
+
+    def label(self) -> str:
+        return f"{self.name}<{self.site or 'unknown'}>"
 
 
 def _read_once(path: pathlib.Path) -> bytes:
@@ -86,7 +135,8 @@ class ChildSampler:
                     # 起動の直後はexecの前の名前なので、次の標本でもう一度読んで確定する。  pyfltr: allow-comment
                     child.settled = bool(child.name)
                     child.name = (self._proc / pid / "comm").read_text(encoding="utf-8", errors="replace").strip()
+                    child.site = child.site or _launch_site((self._proc / pid / "cmdline").read_bytes())
             except OSError, KeyError:
                 del self._children[pid]
                 if child.name:
-                    yield child.name, child.read, child.write
+                    yield child.label(), child.read, child.write

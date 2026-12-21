@@ -9,7 +9,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator
-from types import FrameType
 from typing import Any, Literal
 
 from agent_toolkit._agents_server import child_io
@@ -45,10 +44,17 @@ class Totals:
         values.site_cpu_ns = _top(values.site_cpu_ns)
         values.site_read_bytes = _top(values.site_read_bytes)
         values.site_read_count = _top(values.site_read_count)
+        values.child_starts = _top(values.child_starts)
         values.child_read_count = _top(values.child_read_count)
         values.child_write_count = _top(values.child_write_count)
         values.origins = _top(values.origins)
         return values
+
+    def started_children(self, sites: list[str]) -> None:
+        with self._lock:
+            starts = self._values.child_starts
+            for site in sites:
+                starts[site] = starts.get(site, 0) + 1
 
     def ended_child(self, name: str, read_count: int, write_count: int) -> None:
         with self._lock:
@@ -154,7 +160,7 @@ def counted_call[T](totals: Totals, kind: str, function: Callable[..., T], *argu
                 None if before is None or after is None else (after[0] - before[0], after[1] - before[1], after[2] - before[2])
             )
             name = getattr(function, "__qualname__", type(function).__qualname__)
-            totals.call(kind, f"{function.__module__.removeprefix(_PACKAGE + '.')}:{name}", end - cpu, delta)
+            totals.call(kind, f"{function.__module__.removeprefix(child_io.PACKAGE + '.')}:{name}", end - cpu, delta)
 
 
 def per_call_counter() -> Callable[..., Any] | None:
@@ -190,7 +196,6 @@ def measure(name: Operation) -> Generator[None]:
 # 区間記録の大きさの上限（`service_load`の16KiB）に9区間が収まるよう、関数別は上位だけを残す。  pyfltr: allow-comment
 SITE_LIMIT = 8
 SAMPLE_INTERVAL_SECONDS = 1.0
-_PACKAGE = "agent_toolkit"
 _NUMBERED = re.compile(r"[_-]?\d+$")
 PER_CALL_THREAD_PREFIX = "agents-server-peer"
 
@@ -198,19 +203,6 @@ PER_CALL_THREAD_PREFIX = "agents-server-peer"
 def thread_kind(name: str) -> str:
     """`asyncio_3`や`Thread-2`の番号を除き、同じ種類のスレッドをまとめる。  pyfltr: allow-comment"""
     return "main" if name == "MainThread" else _NUMBERED.sub("", name) or name
-
-
-def frame_site(frame: FrameType | None) -> str:
-    """最も内側の`agent_toolkit`の関数を`<モジュール>:<修飾名>`で返す。無ければ最も内側の関数を返す。  pyfltr: allow-comment"""
-    innermost = frame
-    while frame is not None:
-        module = frame.f_globals.get("__name__", "")
-        if module == _PACKAGE or module.startswith(_PACKAGE + "."):
-            return f"{module.removeprefix(_PACKAGE + '.')}:{frame.f_code.co_qualname}"
-        frame = frame.f_back
-    if innermost is None:
-        return "unknown"
-    return f"{innermost.f_globals.get('__name__', '?')}:{innermost.f_code.co_qualname}"
 
 
 class ThreadSampler:
@@ -259,7 +251,7 @@ class ThreadSampler:
                 current_read[ident] = io_now
                 if (prev_io := self._previous_read.get(ident)) is not None:
                     delta_read = max(0, io_now[0] - prev_io[0]), max(0, io_now[1] - prev_io[1])
-            self._totals.sample(thread_kind(name), frame_site(frame), cpu - before, delta_read)
+            self._totals.sample(thread_kind(name), child_io.frame_site(frame), cpu - before, delta_read)
         self._previous = current
         self._previous_read = current_read
 
@@ -269,6 +261,7 @@ class ThreadSampler:
             if self._children is not None:
                 for ended in self._children.poll():
                     self._totals.ended_child(*ended)
+                self._totals.started_children(child_io.take_started_sites())
 
     def __enter__(self) -> ThreadSampler:
         if hasattr(time, "pthread_getcpuclockid"):

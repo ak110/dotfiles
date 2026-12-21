@@ -83,7 +83,6 @@ _IN_USE_DIRECTORY = ".in_use"
 """
 
 
-@load_breakdown.measure("fingerprint")
 def _link_or_copy(source: str, destination: str) -> None:
     # 世代と切替先は書き換えずに丸ごと差し替えるため、内容を複製せずに実体を共有する。  pyfltr: allow-comment
     try:
@@ -92,6 +91,7 @@ def _link_or_copy(source: str, destination: str) -> None:
         shutil.copy2(source, destination)
 
 
+@load_breakdown.measure("fingerprint")
 def _tree_fingerprint(source: Path) -> str:
     """複製の対象になる木の構成と各項目の大きさ・更新時刻から、内容の変化を判定する指紋を作る。  pyfltr: allow-comment
 
