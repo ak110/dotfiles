@@ -209,9 +209,14 @@ def _summary(item: PendingItem, text: str) -> str:
 
     summary = "、".join(change(key) for key in ("処理量", "積み残し", "要対応", "観測期限", "未割当通常", "未割当マージ用"))
     action = {1: "未達、改善の処置を判断する", 0: "未達なし", None: "達否不明、取得状況を確認する"}[counts.get("未達")]
+    attention = (
+        "要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。"
+        if (counts.get("要対応") or 0) > 0 or (counts.get("観測期限") or 0) > 0
+        else ""
+    )
     return (
         f"\n  要約（前回配送比）: {_capacity(item)}{summary}。\n"
-        f"  全文を読む: 3時間の処理量は{action}。対象ごとの根拠は要約に含まない。"
+        f"  全文を読む: 3時間の処理量は{action}。{attention}対象ごとの根拠は要約に含まない。"
     )
 
 
