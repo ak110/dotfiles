@@ -26,6 +26,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._common import (
     antigravity_cli,
     delegated_session,
+    display_time,
     effort,
     model_catalog,
     payg_budget,
@@ -363,14 +364,40 @@ def _automatic(snapshot: allocation.Snapshot) -> AutomaticReview:
     }
 
 
-def review_notice() -> str | None:
+def review_notice(*, before_stop: bool = False) -> str | None:
+    """期間配分の見直しの連続失敗と、各回の理由を伝える文面を返す。  pyfltr: allow-comment
+
+    `before_stop`では、3回で止まる前の失敗も伝える。
+    """
     try:
         store = local_store()
-        if store.automatic_review().stopped_on and _automatic(store.snapshot())["stopped"]:
-            return "期間配分の見直しが3回続けて失敗して止まっている。原因を調べて直すAWIを起こす"
+        if not store.automatic_review().failures:
+            return None
+        review = _automatic(store.snapshot())
+        count = review["failures"]
+        if not count or not (review["stopped"] or before_stop):
+            return None
+        rows = store.review_failures()[-count:]
     except ValueError, OSError:
         return None
-    return None
+    if review["stopped"]:
+        head = f"期間配分の見直しが{count}回続けて失敗して止まっている。原因を調べて直すAWIを起こす"
+        resume = "見直しの入力（許可・利用枠の観測・モデル・設定）が変わるか、判断の保存か確認期限の更新があれば再開する"
+    else:
+        head = f"期間配分の見直しが{count}回続けて失敗している。3回で止まる前に原因を確かめる"
+        after = review["retry_after"]
+        resume = (
+            f"次は{display_time.format_display_time(after)}以降に再試行する"
+            if after is not None
+            else "実行中の見直しか次の委譲で再試行する"
+        )
+    causes = "、".join(
+        f"{display_time.format_display_time(row.at)}「{row.reason}」"
+        + (f"（会話 {row.session_id}）" if row.session_id else "（会話の記録なし）")
+        for row in rows
+    )
+    logs = "。会話はatk agents logs <会話ID>で読む" if any(row.session_id for row in rows) else ""
+    return f"{head}。各回の理由: {causes or review['failure_reason'] or '記録なし'}{logs}。{resume}"
 
 
 def _pacing(*, redact: bool) -> list[PaceView]:

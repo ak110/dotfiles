@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 import pydantic
 
-from agent_toolkit._common import usage_observation, usage_permissions
+from agent_toolkit._common import diagnostic_redaction, usage_observation, usage_permissions
 
 type Identifier = Annotated[str, pydantic.StringConstraints(min_length=1, strip_whitespace=True)]
 type Amount = Annotated[pydantic.FiniteFloat, pydantic.Field(ge=0)]
@@ -250,6 +250,12 @@ class AutomaticReview(_Record):
         )
 
 
+class ReviewFailure(_Record):
+    at: float
+    reason: str
+    session_id: str | None = None
+
+
 class _State(_Record):
     snapshot: Snapshot = Snapshot()
     claim: Claim | None = None
@@ -259,6 +265,17 @@ _TABLE = """CREATE TABLE IF NOT EXISTS allocation_state (
     environment TEXT PRIMARY KEY NOT NULL,
     state TEXT NOT NULL
 )"""
+
+
+# 欄を足すと旧版が`automatic_review`を読めなくなるため、各回の理由は別の表に残す。  pyfltr: allow-comment
+_FAILURES_TABLE = """CREATE TABLE IF NOT EXISTS review_failures (
+    environment TEXT NOT NULL,
+    at REAL NOT NULL,
+    reason TEXT NOT NULL,
+    session_id TEXT
+)"""
+_FAILURES_KEPT = 3
+_FAILURE_REASON_CHARS = 200
 
 
 def _without_retired_reset_plan(raw: str) -> str:
@@ -333,6 +350,39 @@ class Store:
     def _save_automatic(self, db: sqlite3.Connection, review: AutomaticReview) -> None:
         db.execute("INSERT OR REPLACE INTO automatic_review VALUES (?, ?)", (self._environment, review.model_dump_json()))
 
+    def _finish(
+        self,
+        db: sqlite3.Connection,
+        review: AutomaticReview,
+        inputs: str,
+        reason: str,
+        at: float,
+        session_id: str | None = None,
+    ) -> AutomaticReview:
+        finished = review.finished(_read(db, self._environment).snapshot, inputs, reason, at)
+        self._save_automatic(db, finished)
+        db.execute(_FAILURES_TABLE)
+        if finished.failures > review.failures:
+            safe = diagnostic_redaction.diagnostic_excerpt(reason, prefix_chars=_FAILURE_REASON_CHARS, collapse_whitespace=True)
+            db.execute("INSERT INTO review_failures VALUES (?, ?, ?, ?)", (self._environment, at, safe, session_id))
+        kept = _FAILURES_KEPT if finished.failures else 0
+        db.execute(
+            "DELETE FROM review_failures WHERE environment=? AND rowid NOT IN"
+            " (SELECT rowid FROM review_failures WHERE environment=? ORDER BY rowid DESC LIMIT ?)",
+            (self._environment, self._environment, kept),
+        )
+        return finished
+
+    def review_failures(self) -> tuple[ReviewFailure, ...]:
+        """直近の見直しの失敗を古い順に返す。  pyfltr: allow-comment"""
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='review_failures'").fetchone():
+                return ()
+            rows = db.execute(
+                "SELECT at, reason, session_id FROM review_failures WHERE environment=? ORDER BY rowid", (self._environment,)
+            ).fetchall()
+        return tuple(ReviewFailure(at=at, reason=reason, session_id=session_id) for at, reason, session_id in rows)
+
     def begin_review(self, inputs: str, process: str, alive: Callable[[str], bool], expected: Snapshot) -> bool:
         with usage_observation.allocation_database(self._root, write=True) as db:
             assert db is not None
@@ -343,10 +393,9 @@ class Store:
             if review.process:
                 if alive(review.process):
                     return False
-                review = review.finished(
-                    state.snapshot, inputs, "判断を保存する前に管理サービスが終了", review.started_at or self._now()
+                review = self._finish(
+                    db, review, inputs, "判断を保存する前に管理サービスが終了", review.started_at or self._now()
                 )
-                self._save_automatic(db, review)
             now = self._now()
             review = review.resolved(state.snapshot, inputs)
             if (
@@ -371,12 +420,12 @@ class Store:
             )
             return True
 
-    def finish_review(self, process: str, inputs: str, reason: str) -> None:
+    def finish_review(self, process: str, inputs: str, reason: str, session_id: str | None = None) -> None:
         with usage_observation.allocation_database(self._root, write=True) as db:
             assert db is not None
             review = self._automatic(db)
             if review.process == process:
-                self._save_automatic(db, review.finished(_read(db, self._environment).snapshot, inputs, reason, self._now()))
+                self._finish(db, review, inputs, reason, self._now(), session_id)
 
     def record_inputs(
         self,

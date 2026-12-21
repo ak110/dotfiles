@@ -31,6 +31,6 @@ NOTICES = {
 
 def periodic_notice(key: str) -> tuple[str, str]:
     title, action = NOTICES[key]
-    if key == "queue" and (notice := usage_control.review_notice()):
+    if key == "queue" and (notice := usage_control.review_notice(before_stop=True)):
         action += "。" + notice
     return title, action
