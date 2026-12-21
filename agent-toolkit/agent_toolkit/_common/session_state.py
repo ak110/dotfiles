@@ -10,6 +10,7 @@
 ロックは削除せず、書き込みは同一ディレクトリの一時ファイル経由`os.replace`で反映する。
 ロックと状態を一時ディレクトリでなく状態ディレクトリへ置くのは、TMPDIRが異なるプロセスも同じ排他を使い、
 再起動で保存先が変わって起動済みの委譲先への追送を拒否しないためである。
+キーはsnake_caseで新設し、既存のキー名は配布をまたいで動く会話が読む契約として改名しない（改名する時は旧キーの引き継ぎを持たせる）。
 
 状態の共有・置き場所・回収の設計理由は`docs/development/design-hooks.md`「セッション状態の共有」にある。pyfltr: allow-comment
 """
@@ -276,6 +277,11 @@ def read_state(session_id: str, *, state_root: pathlib.Path | None = None) -> di
 
 
 def inherit_state_from_transcript(session_id: str, transcript_path: str) -> bool:
+    """現行の状態がない時に、transcriptから一意に決まる前身の状態を継承する。  pyfltr: allow-comment
+
+    時間のかかるtranscriptの走査と継承候補の準備はロックの外で行い、ロックを短く保つ。
+    保存は同じロックの下で現行の状態がまだないことを確かめ直してからにし、並行したhookによる二重の継承を防ぐ。
+    """
     if not isinstance(session_id, str) or not session_id or not isinstance(transcript_path, str) or not transcript_path:
         return False
     target = state_path(session_id)

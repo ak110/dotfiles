@@ -297,7 +297,10 @@ class CodexConnectionsMixin:
     async def _request_thread_resume(
         self: CodexManager, client: Any, params: codex_types.ResumeParams, *, decision: codex_fast_mode.FastTier | None = None
     ) -> dict[str, Any]:
-        """unsubscribe後の閉鎖と再開が競合した場合だけ、閉鎖通知を待って再送する。"""
+        """unsubscribe後の閉鎖と再開が競合した場合だけ、閉鎖通知を待って再送する。  pyfltr: allow-comment
+
+        待つ前に届いた閉鎖通知も保持し、固定秒数の待機へ置き換えない。
+        """
         if "baseInstructions" not in params:
             params = {**params, **await run_file_operation(codex_instruction_fields)}
 

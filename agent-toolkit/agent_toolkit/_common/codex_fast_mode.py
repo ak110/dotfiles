@@ -1,4 +1,8 @@
-"""期間配分の判断がないときに、契約・接続・提供期間からCodexの速度を判定する。  pyfltr: allow-comment"""
+"""期間配分の判断がないときに、契約・接続・提供期間からCodexの速度を判定する。  pyfltr: allow-comment
+
+通常速度でもCodexへ`default`を明示して送り、`config.toml`のfast設定を継承させない。
+値を省略すると、判定した速度と実際の速度が一致しないためである。
+"""
 
 from __future__ import annotations
 

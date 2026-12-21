@@ -212,6 +212,11 @@ def _engine_pass1_available(engine: str, model_type: str, *, model: str | None =
 
 
 def has_other_pass1_candidate(session: SessionState) -> bool:
+    """別engineが1巡目で起動できるかを返す。  pyfltr: allow-comment
+
+    Claudeの`credits`が失敗して次が`payg`だけ残る時と、Codexがサブスクリプションから代替接続へ移る時に呼び、
+    使えれば`payg`や代替へ移らない。最初から次が`payg`の場合は呼ばない。
+    """
     model_type = session.model_type
     if model_type is None or model_type == "cli":
         return False

@@ -493,7 +493,6 @@ modの会話状態と`$.ui.place`で置いた行は、会話の終了・`/clear`
 ### `atk agents wait`の観測の判定
 
 待機の出力追跡は分解済みの実行トークンから起動を判定し、引数へ引用されたコマンドの文字列を実行の根拠に含めない。
-  WindowsのPowerShellで実行した`atk agents wait`もPostToolUseが観測の試みとして記録し、`pending_observation`を解く。
 
 ## 圧縮後の要約と入口の案内
 

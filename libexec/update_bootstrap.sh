@@ -7,6 +7,7 @@ root=${BASH_SOURCE[0]%/*}
 # shellcheck disable=SC1091 # 検査は各ファイルを個別の入力として起動する。
 source "$root/uv_output.sh"
 export UPDATE_DOTFILES_BOOTSTRAP_FAILURES=''
+# bashだけでは孫まで安全に回収できないため、coreutilsの`timeout --kill-after`を前提にし、無ければ上限なしで更新を始めない。  pyfltr: allow-comment
 if ! command -v timeout >/dev/null; then
     printf '%s\n' 'timeoutが見つからないため更新を開始できません。coreutilsを導入して再実行してください。' >&2
     exit 127

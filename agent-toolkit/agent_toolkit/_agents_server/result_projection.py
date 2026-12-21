@@ -241,6 +241,10 @@ def has_context_handoff(message: object) -> bool:
 
 
 def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[str, tuple[str, ...]]]:
+    """結果に添える受領時の案内を返す。  pyfltr: allow-comment
+
+    結果を返す処理はどれも`with_result_next_action`からこの判定を共有し、新しい状態やホスト別の判定は加えない。
+    """
     guidance: list[tuple[str, tuple[str, ...]]] = []
     if is_finalized_wait_statement(result):
         guidance.append((guidance_variant("finalized_wait"), ()))
@@ -283,6 +287,7 @@ def progress_excerpt(text: str) -> str:
 
 
 _ACTION_DETAIL_LIMIT = 200
+"""statuslineは表示幅で再度切り詰めるが、`show`の応答には停滞の切り分けに足りる長さを残す。  pyfltr: allow-comment"""
 
 
 def action_detail(payload: Any, exclude: tuple[str, ...] = ()) -> str:

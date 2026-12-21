@@ -55,7 +55,7 @@
 
 一般の更新・削除は[READMEの更新と削除](../../agent-toolkit/README.md#更新と削除)を参照（dotfiles環境では`update-dotfiles`か`chezmoi apply`で更新できる）。
 
-- 更新の自動反映: `agents_server`のClaude委譲先は、進行中turn終了後の次の入力からプラグインと設定の更新を自動反映する（ユーザーが直接起動したセッションは対象外。失敗時は診断ログを確認。設計は[プラグイン再読込の設計](../development/design-agents-server-runtime.md#claude委譲先のプラグイン再読込)）
+- 更新の自動反映: `agents_server`のClaude委譲先は、進行中turn終了後の次の入力からプラグインと設定の更新を自動反映する（ユーザーが直接起動したセッションは対象外。失敗時は診断ログを確認。設計は[Claude委譲先のプラグイン再読込](../development/design-agents-server-runtime.md#claude委譲先のプラグイン再読込)）
 - Codexからの更新: Codexのセッションから実行する`update-dotfiles`は独立jobとして動く（結果確認とdaemon再起動は[プラグイン更新の反映](codex-guide.md#プラグイン更新の反映)）
 
 ### 更新後に委譲先が残る場合

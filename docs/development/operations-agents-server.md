@@ -11,6 +11,8 @@
    API失敗の公開診断にはエラー種別・HTTPステータス・経過時間が、初期化診断には受信メッセージの種別と失敗箇所がある。
    Claudeの接続候補は`claude_connection_attempt`・`claude_connection_selected`・`claude_connection_failed`で確かめる。
    API切替は`claude_api_switch`、MCP再接続の成否は`claude_mcp_recovered`・`claude_mcp_recovery_failed`で確かめる。
+   委譲先が初期化へ届かない時は、管理サービスでの初期化の受信・取消・応答・未完了を`connection_id`と`request_id`の組で追跡する。
+   Codexの開始・再開では、スキルを配信しないためのplugins設定とPostToolUse hookの設定も確かめる。
 3. 停止の契機を特定するため、中断（`interrupted`）では`diagnostics.next_action`が示す行範囲を`sed -n '<開始行>,<終了行>p' -- <絶対パス>`で読み、受信シグナル、標準入力の切断、終了ステータスの有無を確かめる。
    親側が終了を始めた直接の理由は親側の記録にしか残らないため、`parent_connection_log.path`の親CLI接続ログと、終了イベント（`exited`・`signal_received`・`process_exited`）の時刻（`at`）を比べる。
    `parent_connection_log`が`path`でなく`reason`を返す起動では親の接続ログを特定できないので、別の方法で親側の記録を探す。
@@ -152,4 +154,3 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 ## 担当を持つ管理サービスを止める
 
 実行中のturnか自動再開待ちの担当を持つ管理サービスを止めるには、担当の終了を待つか、その担当を起動した会話からMCPの`kill`で中断してからSIGTERMを送る。
-  作業を保持しない世代は、手順の途中で止まった接続や応答のない接続が残っても、処理中の要求を10秒待った後に終了する。
