@@ -264,7 +264,7 @@ class _Run:
         for wi in self.wis:
             parsed = frontmatter.parse_frontmatter(lane_integration_steps.local_wi_text(wi))
             if parsed is None:
-                raise _Refused(f"作業項目を読めない: {wi}")
+                raise _Refused(f"WIを読めない: {wi}")
             if frontmatter.has_merge_branch(parsed[0]):
                 merging.append(wi)
         if merging and len(merging) < len(self.wis):
@@ -272,7 +272,7 @@ class _Run:
         if merging:
             self.check_merge_startable()
         elif len(self.wis) != 1:
-            raise _Refused(Check.MISTAKE.explain(f"割当の作業項目が1件でない（{len(self.wis)}件）"))
+            raise _Refused(Check.MISTAKE.explain(f"割当のWIが1件でない（{len(self.wis)}件）"))
         elif self.data["model"] is None:
             raise _Refused(Check.MISTAKE.explain("通常AWIには--modelが要る"))
         else:
@@ -719,7 +719,7 @@ class _Run:
             else:
                 if state:
                     reviewed.append("--restart-review")
-                self.atk(target, *command, *reviewed, "--check-only")
+                self.atk(target, *command, *reviewed, "--check-only", "--omit-check-names")
             try:
                 if self.data["merge"]:
                     lane_merge_groups.require_complete(

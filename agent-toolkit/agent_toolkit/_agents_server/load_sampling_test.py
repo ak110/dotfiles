@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_toolkit._agents_server import load_breakdown, retained_results, shared_roots, status_file
+from agent_toolkit._agents_server import load_breakdown, retained_results, shared_roots, status_descendants, status_file
 from agent_toolkit._common import service_load as schema
 
 if TYPE_CHECKING:
@@ -123,7 +123,7 @@ def test_unchanged_results_directory_is_not_listed_again(tmp_path: pathlib.Path,
         return original(*args, **kwargs)
 
     monkeypatch.setattr(retained_results, "expose_legacy_slots", counted)
-    monkeypatch.setattr(status_file, "_DESCENDANT_RESCAN_SECONDS", 0.0)
+    monkeypatch.setattr(status_descendants, "_DESCENDANT_RESCAN_SECONDS", 0.0)
     writer._expose_legacy_slots({"a"})
     writer._expose_legacy_slots({"a"})
     writer._expose_legacy_slots()
@@ -164,8 +164,8 @@ def test_directory_changed_just_before_scan_is_listed_again_after_interval(
     for step in range(3):
         writer._expose_legacy_slots({"a"})
         assert len(calls) == min(step + 1, 2), step
-        clock["monotonic"] += status_file._DESCENDANT_RESCAN_SECONDS + 0.05
-        clock["wall"] += int((status_file._DESCENDANT_RESCAN_SECONDS + 0.05) * 1_000_000_000)
+        clock["monotonic"] += status_descendants._DESCENDANT_RESCAN_SECONDS + 0.05
+        clock["wall"] += int((status_descendants._DESCENDANT_RESCAN_SECONDS + 0.05) * 1_000_000_000)
 
 
 def test_deferred_session_is_listed_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -179,7 +179,7 @@ def test_deferred_session_is_listed_again(tmp_path: pathlib.Path, monkeypatch: p
         return next(results)
 
     monkeypatch.setattr(retained_results, "expose_legacy_slots", deferred)
-    monkeypatch.setattr(status_file, "_DESCENDANT_RESCAN_SECONDS", 0.0)
+    monkeypatch.setattr(status_descendants, "_DESCENDANT_RESCAN_SECONDS", 0.0)
     writer._expose_legacy_slots()
     writer._expose_legacy_slots()
     writer._expose_legacy_slots()

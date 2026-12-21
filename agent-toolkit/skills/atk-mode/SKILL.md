@@ -2,7 +2,7 @@
 name: atk-mode
 argument-hint: "[依頼|add-awi-by-user|implement|process-user-comments|process-wi|process-loop|intervene|review-session|export-session] [入力]"
 description: >
-  agent-toolkitの共通規範と作業別の手順を示す。作業の前と会話の圧縮後に起動する。
+  agent-toolkitの共通規範と作業別の手順を示す。作業の前とセッションの圧縮後に起動する。
   品質原則、ユーザーの方針、用語、場面ごとに使うスキルを示す。`/atk-mode <作業> [入力]`で作業を名指しできる。
 ---
 
@@ -126,7 +126,7 @@ Git管理外で新規発見した有効な秘匿値だけを値を伏せて所�
 ## 用語
 
 - **WI・AWI・UWI**: WIはキュー管理する作業単位、AWIはエージェント処理項目、UWIはユーザー回答・承認・操作待ち項目を指す（draft-wi、manage-wi）。
-- **完成条件**: 作業項目や計画が満たすべき外から観測可能な結果（draft-wi）。
+- **完成条件**: WIや計画が満たすべき外から観測可能な結果（draft-wi）。
 - **作業契約**: 長い作業や圧縮後に見返すmanaged-temp直下の簡潔な現在状態記録であり、メインの記録を「全体作業契約」と呼ぶ（work-contract）。
 - **managed-temp**: セッション専用の一時領域（run-commands）。
 - **処理対象WI一覧（計画）**: 複数WIや複雑な作業で対象WIと方針を整理する任意の計画文書（write-plan）。
@@ -143,10 +143,10 @@ Git管理外で新規発見した有効な秘匿値だけを値を伏せて所�
 - **セッション記録**: Claude Code・Codex等のセッション記録ファイル（query-session-records）。
 - **hook通知**: hookが`atk-auto`タグで届ける機械通知。
 
-## 会話の容量と作業の区切り
+## セッションの容量と作業の区切り
 
 PostToolUseの容量通知を受けた時は実行中の操作を終えた区切りで処置する。
-Codexの対話メイン・委譲先・組み込みの子は、process-loopのオーケストレーターを除き、自動圧縮後も同じ会話で続ける。
+Codexの対話メイン・委譲先・組み込みの子は、process-loopのオーケストレーターを除き、自動圧縮後も同じセッションで続ける。
 Claude Codeの対話メインは操作の区切りで明示圧縮する。
 Claude Codeの委譲先は`agent-toolkit:delegate/references/subagent.md`「返却と終了」で引き継ぎ、`process-loop`オーケストレーターは`atk wi process-loop handoff`で交代する。
 
@@ -159,15 +159,15 @@ Claude Codeの委譲先は`agent-toolkit:delegate/references/subagent.md`「返�
 
 | 手段 | 変わるもの | 効く時の目安 |
 | --- | --- | --- |
-| その場の操作、設定の変更 | 操作した対象、設定が決める動作 | 操作はすぐ。工程別モデルなどの起動設定は次に始める会話や担当からで、稼働中の担当は変わらない |
+| その場の操作、設定の変更 | 操作した対象、設定が決める動作 | 操作はすぐ。工程別モデルなどの起動設定は次に始めるセッションや担当からで、稼働中の担当は変わらない |
 | process-loopへの伝言 | オーケストレーターの判断だけ | 次に動いた時（数分） |
-| AWIの先行適用（`agent-toolkit:draft-wi/references/awi-specification.md`「先行適用」） | 会話の判断だけ。コードの動作は変わらない | private-notesを同期する環境で、保存後の操作から |
-| マージ用AWI（この会話で実装） | コードと規範 | 取り込み・CI・公開・各ホストの更新の後（数時間から1日） |
+| AWIの先行適用（`agent-toolkit:draft-wi/references/awi-specification.md`「先行適用」） | セッションの判断だけ。コードの動作は変わらない | private-notesを同期する環境で、保存後の操作から |
+| マージ用AWI（このセッションで実装） | コードと規範 | 取り込み・CI・公開・各ホストの更新の後（数時間から1日） |
 | 通常のAWI | コードと規範 | さらに着手の順番を待つ（1日以上かかることもある） |
 
-規範とフックの変更は更新後に始めた会話から効き、private-notesを同期しない環境へはリリースで届ける。
-process-loopに任せると他の作業と統合・CI・リリースをまとめられて安く、マージ用AWIも取り込みを待つため、この会話で実装しても反映が早まるとは限らない。
-費用・負荷の削減や所要時間の短縮を図る対策は、削減量と、作業を妨げないこと（圧縮やレビューの往復が増えないかなど）を今ある記録で確かめてから出し、反映後の測定は変更しなければ生じない値に限る。
+規範とフックの変更は更新後に始めたセッションから効き、private-notesを同期しない環境へはリリースで届ける。
+process-loopに任せると他の作業と統合・CI・リリースをまとめられて安く、マージ用AWIも取り込みを待つため、このセッションで実装しても反映が早まるとは限らない。
+コスト・負荷の削減や所要時間の短縮を図る対策は、削減量と、作業を妨げないこと（圧縮やレビューの往復が増えないかなど）を今ある記録で確かめてから出し、反映後の測定は変更しなければ生じない値に限る。
 副作用を理由に対策の適用先を一部に限る前に、その必要性を記録で確かめる。
 
 対話メインは登録・伝言・実装・公開を自律的に組み合わせて要望を完遂する。
@@ -175,13 +175,13 @@ process-loopに任せると他の作業と統合・CI・リリースをまとめ
 `/atk-mode <作業> [入力]`指定時は`agent-toolkit:<作業>`を起動する。
 
 - add-awi-by-user: 変更要望や不具合指摘をAWIとして起票する。
-- implement: この会話で結果が要る変更を隔離worktreeで実装・検証・レビューし、公開またはマージ用AWI化する。
+- implement: このセッションで結果が要る変更を隔離worktreeで実装・検証・レビューし、公開またはマージ用AWI化する。
 - process-user-comments: AWIのユーザーコメントを整理して本文へ統合する。
 - process-wi: 対象リポジトリのWIを選定から公開まで自律処理する。
 - process-loop: `atk wi process-loop run`のオーケストレーターとして選定・検収・公開を継続判断する。
 - intervene: `process-loop`の状態確認・伝言・停止レーン引き取りを行う。
 - review-session: セッション記録から原因と再発防止策を導く。
-- export-session: 会話をMarkdownへ書き出す。
+- export-session: セッションをMarkdownへ書き出す。
 
 内部工程では必要に応じて次のスキル（`user-invocable: false`）を使う。
 

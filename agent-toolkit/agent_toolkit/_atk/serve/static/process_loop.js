@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, setUpdateError, textWithIdentifiers} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
@@ -33,7 +33,12 @@ let pageReads = new AbortController();
 let refreshing = false;
 // pyfltr: allow-comment ユーザーが選んだ場所（serveの動く場所は空文字列）。未選択のnullと、選んだ場所が止まった後は、サーバーが選ぶ場所を見せる。
 let selectedPlace = null;
+// pyfltr: allow-comment 切り替えの応答を待つ間だけ、失敗した時に戻す選択（selectedPlaceの前の値）を持つ。
+let switching = null;
+const placeSelect = document.getElementById("process-loop-place");
+const switchingNotice = document.getElementById("process-loop-switching");
 let placesKey = null;
+let announcedKey = null;
 // pyfltr: allow-comment 一覧に出している場所の名前。一覧が無い時（2か所未満）は空で、文は一覧の無い時の呼び方のままにする。
 let placeNames = new Map();
 // 最新の発話へ追従しているか。状況欄や通知の表示で発話の欄の高さが変わっても、ユーザーが上へ戻すまで追従を保つ。  // pyfltr: allow-comment
@@ -61,6 +66,7 @@ const judgmentEmpty = document.getElementById("process-loop-judgment-empty");
 const judgmentList = document.getElementById("process-loop-judgment-list");
 const statusAtText = document.getElementById("process-loop-status-at");
 const UNKNOWN = "未確認";
+const READING = "取得中…";
 const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
 let lastOrchestrator = null;
 let statusHost = null;
@@ -68,6 +74,8 @@ let statusPending = false;
 let statusChanged = false;
 let statusAt = null;
 let sampleTime = null;
+let sampleUnavailable = false;
+let lastStatus = null;
 
 function statusPairs(rows) {
   return rows.map(([label, value]) => {
@@ -89,49 +97,72 @@ function placeName(place) {
   return place.host || place.place || SERVE_HOST;
 }
 
-// pyfltr: allow-comment 動いている場所が2つ以上の時だけ一覧を出し、押した場所の内容へ切り替える。
+// pyfltr: allow-comment 動いている場所が2つ以上の時だけ選択を出し、選んだ場所の内容へ切り替える。
 // pyfltr: allow-comment 「介入」の欄は、表示中の場所を起動先と1回限りの伝言の宛先に使う。
-function showPlaces(places, host) {
+function showPlaces(places, host, switched) {
+  // pyfltr: allow-comment 開いている選択肢を閉じないよう、選択肢は中身が変わった時だけ作り直す。
+  const listKey = JSON.stringify(places);
+  if (listKey !== placesKey) {
+    placesKey = listKey;
+    const listed = places.length < 2 ? [] : places;
+    placeNames = new Map(listed.map(place => [place.host, placeName(place)]));
+    placeSelect.hidden = !listed.length;
+    placeSelect.replaceChildren(...listed.map(place => new Option(`${placeName(place)}${place.answered ? "" : "（応答なし）"}`, place.host)));
+  }
+  placeSelect.value = host;
   const key = JSON.stringify([places, host]);
-  if (key === placesKey) return;
-  placesKey = key;
-  const group = document.getElementById("process-loop-places");
-  const focused = group.contains(document.activeElement) ? document.activeElement.dataset.host : null;
-  const listed = places.length < 2 ? [] : places;
-  placeNames = new Map(listed.map(place => [place.host, placeName(place)]));
-  group.hidden = !listed.length;
-  group.replaceChildren(...listed.map(place => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "button-secondary";
-    button.dataset.host = place.host;
-    button.textContent = `${placeName(place)}${place.answered ? "" : "（応答なし）"}`;
-    button.setAttribute("aria-pressed", String(place.host === host));
-    button.addEventListener("click", () => selectPlace(place.host));
-    return button;
-  }));
-  if (focused !== null) [...group.children].find(button => button.dataset.host === focused)?.focus();
+  if (key === announcedKey && !switched) return;
+  announcedKey = key;
   const shown = places.find(place => place.host === host) ?? null;
-  document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: shown && {host, address: shown.place, name: placeNames.get(host) ?? null}}));
+  announcePlace(shown && {host, address: shown.place, name: placeNames.get(host) ?? null});
 }
 
+let announcedPlace = null;
+function announcePlace(place) {
+  announcedPlace = place;
+  document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: place}));
+}
+
+// pyfltr: allow-comment 選択の表示は選んだ瞬間に替わるため、応答を受けるまで前の場所の内容と介入の宛先を隠す。
 function selectPlace(host) {
-  if (host === (selectedPlace ?? wantedHost) && (statusPending || host === wantedHost)) return;
-  // pyfltr: allow-comment 押下表示は状況の応答を受けた時に、発話と介入の宛先と一緒に切り替える。
+  setUpdateError(SCREEN, "place");
+  if (!placeNames.has(host)) return;
+  switching ??= {selection: selectedPlace};
   selectedPlace = host;
+  placeSelect.value = host;
   if (statusPending) statusChanged = true;
-  else void refreshStatus();
+  if (host === wantedHost) {
+    restorePlace();
+    return;
+  }
+  statusAtText.hidden = true;
+  statusSummary.replaceChildren(...statusPairs([["スーパーバイザー", READING], ["オーケストレーター", READING]]));
+  switchingNotice.textContent = `${placeNames.get(host)}の内容を読み込んでいます。`;
+  scroller.setAttribute("aria-busy", "true");
+  showDirectivesCount();
+  document.dispatchEvent(new CustomEvent("atk-loop-place", {detail: {switching: true}}));
+  if (!statusPending) void refreshStatus();
+}
+placeSelect.addEventListener("change", () => selectPlace(placeSelect.value));
+
+function endSwitching() {
+  switching = null;
+  switchingNotice.textContent = "";
+  scroller.removeAttribute("aria-busy");
+  showDirectivesCount();
 }
 
-const publisherNotices = document.createElement("div");
-overview.prepend(publisherNotices);
+// pyfltr: allow-comment 切り替えをやめ、隠していた内容を選択の表示とともに元の場所のものへ戻す。
+function restorePlace() {
+  endSwitching();
+  placeSelect.value = wantedHost;
+  if (lastStatus) displayStatus(lastStatus);
+  showSampleTime(sampleUnavailable);
+  announcePlace(announcedPlace);
+}
 
 function displayStatus(data) {
-  publisherNotices.replaceChildren(...(data.publisher_notices ?? []).map(text => {
-    const message = document.createElement("p");
-    message.textContent = text;
-    return message;
-  }));
+  lastStatus = data;
   const state = stopped => stopped == null ? UNKNOWN : stopped ? "停止" : "稼働中";
   if (statusHost !== data.host) {
     lastOrchestrator = null;
@@ -145,6 +176,7 @@ function displayStatus(data) {
 }
 
 function showSampleTime(unavailable) {
+  sampleUnavailable = unavailable;
   const stale = sampleTime !== null && Date.now() - sampleTime >= 30 * 60_000;
   statusAtText.hidden = !unavailable && !stale;
   if (statusAtText.hidden) return;
@@ -158,6 +190,7 @@ let reports = [];
 let directivesHost = null;
 let directivesRequest = null;
 let lastDirectivesKey = null;
+let directivesCount = 0;
 let activeTab = "overview";
 const tabTops = {overview: 0, directives: 0, log: 0};
 const tabDefs = [
@@ -300,6 +333,10 @@ function directivesUnavailable() {
   directivesState.textContent = lastDirectivesKey ? "最新の指示を取得できません。前回取得した内容です。" : "指示を取得できません。";
 }
 
+function showDirectivesCount() {
+  directivesButton.textContent = directivesCount && !switching ? `指示 (${directivesCount})` : "指示";
+}
+
 function setDirectivesResult(text, kind) {
   directivesResult.hidden = !text;
   directivesResult.className = kind ? `notice notice-${kind}` : "notice";
@@ -374,8 +411,8 @@ function renderDirectives(kept, directives) {
     judgmentEmpty.textContent = "記録されている判断はありません。";
     judgmentList.replaceChildren(...directives.map(row => renderDirectiveRow(row, {releasable: false})));
   }
-  const total = kept.length + (Array.isArray(directives) ? directives.length : 0);
-  directivesButton.textContent = total > 0 ? `指示 (${total})` : "指示";
+  directivesCount = kept.length + (Array.isArray(directives) ? directives.length : 0);
+  showDirectivesCount();
 }
 
 async function refreshDirectives(host) {
@@ -388,7 +425,8 @@ async function refreshDirectives(host) {
     directivesBody.hidden = true;
     directivesState.hidden = false;
     directivesState.textContent = "取得中…";
-    directivesButton.textContent = "指示";
+    directivesCount = 0;
+    showDirectivesCount();
   } else if (directivesRequest && !directivesRequest.signal.aborted) return;
   const request = new AbortController();
   directivesRequest = request;
@@ -427,7 +465,12 @@ async function refreshStatus() {
       return;
     }
     if (selectedPlace !== null && selectedPlace !== (data.host ?? "")) selectedPlace = null;
-    showPlaces(data.places ?? [], data.host ?? "");
+    const switched = switching !== null;
+    if (switched) {
+      endSwitching();
+      statusAt = null;
+    }
+    showPlaces(data.places ?? [], data.host ?? "", switched);
     const key = JSON.stringify(data);
     if (key !== statusAt) {
       displayStatus(data);
@@ -445,6 +488,13 @@ async function refreshStatus() {
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
     if (requested !== selectedPlace) return;
+    if (switching) {
+      selectedPlace = switching.selection;
+      const name = placeNames.get(requested);
+      restorePlace();
+      setUpdateError(SCREEN, "place", `${name}へ切り替えられません。${error.message}`, () => selectPlace(requested));
+      return;
+    }
     showSampleTime(true);
     // pyfltr: allow-comment 場所の一覧が残る間は、選択表示と違う場所の発話を採らない。
     if (!placeNames.size) wantedHost = null;
@@ -691,7 +741,7 @@ scroller.addEventListener("scroll", trackTail, {passive: true});
 scroller.addEventListener("scroll", loadOlderNearTop, {passive: true});
 // 状況欄が後から伸びて発話の欄が縮んだ時なども、追従中なら最新の発話を画面の最下部に保つ。  // pyfltr: allow-comment
 const tailKeeper = new ResizeObserver(() => {
-  if (scroller.clientHeight) statusSummary.parentElement.style.setProperty("--loop-space", `${scroller.clientHeight}px`);
+  if (scroller.clientHeight) document.getElementById("process-loop-status").style.setProperty("--loop-space", `${scroller.clientHeight}px`);
   if (followingTail && document.body.dataset.screen === SCREEN) followTail();
 });
 tailKeeper.observe(scroller);
@@ -719,7 +769,7 @@ document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind === "loop-log") void refresh();
   if (detail.kind === "loop-reports") void refreshReports(wantedHost);
   if (detail.kind === "loop-directives") void refreshDirectives(wantedHost);
-  if (detail.kind === "loop-status" || detail.kind === "loop-publishers") {
+  if (detail.kind === "loop-status") {
     if (statusPending) statusChanged = true;
     else void refreshStatus();
   }

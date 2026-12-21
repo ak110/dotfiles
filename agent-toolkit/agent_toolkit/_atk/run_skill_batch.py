@@ -425,8 +425,8 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
                 research_sources.commit_positions(completed)
             session_review.launch_result()
             outcome.report_success(
-                f"{definition.title}の最新の週枠（{completed}）は"
-                "結果のUWIが保存済みのため実行しなかった。次の週枠が始まってから実行してください"
+                f"{definition.title}の最新の回（{completed}）は"
+                "結果のUWIが保存済みのため実行しなかった。次の回が始まってから実行してください"
             )
             return 0
         work_dir = (
@@ -915,6 +915,9 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 manifest = writer.select([target for target in targets if target["key"] not in omitted], target_repo)
                 if not any(not target.get("review_batch") for target in manifest["targets"]):
                     writer.resolve()
+                    for _, prepared in prepared_items:
+                        with contextlib.suppress(managed_temp.ManagedTempError, OSError):
+                            managed_temp.cleanup_managed_temp(prepared["work_dir"])
                     continue
 
                 target_repo, cwd = _report_target(manifest["targets"])

@@ -216,28 +216,35 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(report).to_contain_text("Windowsでの検証")
 
 
-@pytest.mark.parametrize(("state", "label"), [("stopped", "停止"), ("unknown", "応答なし")])
+@pytest.mark.parametrize("width", (1280, 390, 320))
 @pytest.mark.asyncio(loop_scope="session")
-async def test_publisher_notice(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state: str, label: str
+async def test_publisher_guidance_is_left_to_the_cli(
+    browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
 ) -> None:
+    """担当の場所が止まっていても、画面には出さず、CLIの案内だけが示す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import config_settings, publisher, publisher_gate  # noqa: PLC0415
+    from agent_toolkit._atk.loop import publisher_status, snapshot  # noqa: PLC0415
 
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     repo = "github.com/example/project"
     owner = publisher.Publisher("peer", "dev", "Linux")
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {}})
     monkeypatch.setattr(publisher, "get_publisher", lambda _repo: owner)
-    monkeypatch.setattr(publisher_gate, "publisher_state", lambda _owner: state)
+    monkeypatch.setattr(publisher_gate, "publisher_state", lambda _owner: "stopped")
     wi_entry_files.entry_path(tmp_path, "20261201-120000-001.md").write_text(
         f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\nmerge_branch: example\n---\n\n# Changes\n", encoding="utf-8"
     )
+    (guidance,) = publisher_status.notices(lambda: snapshot.scan_entries(tmp_path))
+    assert f"publisher {owner} 停止" in guidance and "取り込み待ち 1件" in guidance
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.set_viewport_size({"width": width, "height": 900})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await playwright.async_api.expect(page.locator("#process-loop-status")).to_contain_text("稼働中")
         overview = page.locator("#process-loop-overview")
-        for width in (1280, 390):
-            await page.set_viewport_size({"width": width, "height": 900})
-            for text in (f"publisher {owner} {label}", "取り込み待ち 1件", f"atk config repos set {repo} --publisher here"):
-                await playwright.async_api.expect(overview).to_contain_text(text)
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.screenshot(path=pathlib.Path(directory) / f"publisher-{state}-{width}.png")
+        await playwright.async_api.expect(overview).to_contain_text("まだ報告はありません。")
+        assert "publisher" not in await page.locator("#process-loop-app").inner_text()
+        status = await (await page.request.get(f"http://127.0.0.1:{port}/api/process-loop/status")).json()
+        assert "publisher_notices" not in status

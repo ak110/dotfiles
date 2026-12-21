@@ -327,7 +327,7 @@ def skip_missing_end(session_id: str, payload: Mapping[str, object], writer: str
             "終了時刻の無い終了結果は公開できないため、このsessionの公開だけを見送り、他の保存を続けます。"
             "次の操作: 結果が要る委譲元は、このsession_idへagents_serverのsend_messageで続きを指示し、"
             "新しいturnの結果を受け取る。"
-            "終了時刻が付かない原因は不具合なので、この行を添えて作業項目へ記録する",
+            "終了時刻が付かない原因は不具合なので、この行を添えてWIへ記録する",
             session_id,
             writer,
             payload.get("status"),

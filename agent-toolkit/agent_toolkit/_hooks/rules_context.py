@@ -171,6 +171,17 @@ def _without_screen() -> bool:
     return bool(os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID")) or os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli"
 
 
+def _is_automated_session_start(*, delegated: bool) -> bool:
+    return (
+        delegated
+        or delegated_session.is_delegated(os.environ)
+        or bool(os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID"))
+        or bool(os.environ.get(mcp_environment.SESSION_START_INPUT_ENV))
+        or os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1"
+        or session_activity.started_by_agent_tool("SessionStart")
+    )
+
+
 _CONTEXT_LOSING_SOURCES = frozenset({"startup", "clear", "compact"})
 """会話のコンテキストを引き継がずに始まるSessionStartの`source`。`resume`と`fork`はコンテキストを引き継ぐため含めない。"""
 
@@ -266,14 +277,14 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
     if resolved is None:
         arguments = ["run-script", "session-review-evidence", "--", *source, "--user-events"]
         return (
-            f"会話が圧縮された。起動部分へ`{shlex.join(arguments)}`を続けて実行し、"
+            f"セッションが圧縮された。起動部分へ`{shlex.join(arguments)}`を続けて実行し、"
             f"{purpose}作業契約と取得したユーザー発話の原文を読んでください。{exact}{scope}"
         )
     command = shlex.join(
         ["run-script", "session-review-prepare", "--", "--transcript", resolved, "--conversation-only", "--conversation-digest"]
     )
     return (
-        f"会話が圧縮された。起動部分へ`{command}`を続けて実行し、"
+        f"セッションが圧縮された。起動部分へ`{command}`を続けて実行し、"
         f"{purpose}作業契約と、出力のconversation_pathが示す要約ファイルを読んでください。"
         "ユーザー発話の返答の印を先に見て、残っている応答とその原文を確かめてください。"
         f"上限超過時はコマンドが示す上限で再実行してください。{exact}{scope}"
@@ -307,12 +318,19 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         source = payload.get("source")
         if not isinstance(source, str):
             raise ValueError(Check.MISTAKE.explain("sourceは文字列である必要がある"))
+        automated = _is_automated_session_start(delegated=delegated)
         session_temp = None
         if isinstance(session_id, str) and session_id:
             with contextlib.suppress(managed_temp.ManagedTempError, OSError):
                 session_temp = managed_temp.resolve_session_temp(session_id)
                 if (owner := session_activity.host_process()) is not None:
                     atomic_file.atomic_write(session_temp / managed_temp.OWNER_FILE, managed_temp.owner_token(owner.identity))
+                if automated:
+                    marker = session_temp / managed_temp.AUTOMATED_SESSION_MARKER
+                    if not marker.exists():
+                        atomic_file.atomic_write(marker, "")
+            if automated:
+                update_state(session_id, session_state.set_automated_session)
         if source in _CONTEXT_LOSING_SOURCES and isinstance(session_id, str) and session_id:
             forget_subject_notices(session_id, subject)
         launch = (

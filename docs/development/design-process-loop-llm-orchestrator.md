@@ -83,6 +83,8 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
 ### 1. オーケストレーターの起動・生存確認・利用上限
 
 - **起動と異常時の交代**: 失敗・消失したオーケストレーターは後任を新しく起動する（1時間に3回で打ち切り、30分休止してから再試行する）。
+  失敗した時は、交代の理由と停止の上限の記録へ、`atk agents show`の`error`の抜粋を伏せて載せる。
+  1回だけ起きる失敗は再実行で再現できないため、次の担当が記録だけで理由を読めるようにする（2026年12月21日の交代では状態の値しか残らなかった）。
   休止中も担当の終了と伝言は取り込み、停止要求に従う。
   停止要求はモデルのturn実行中を除くどの状態でも受理する。
   オーケストレーターの状態を照会できない場合、初回は停止せず、照会の失敗が続く2回目の点検から停止要求に従う。
@@ -98,7 +100,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
   未配送が確定し即時再試行できる失敗だけを数え、15分続けば交代、途中で届くか前任が動き出せば数え直す。
   配送未確定なら経過時間で成否を決めず、起こしから900秒以上で宛先が実行中でなければ交代する。
 - **利用上限・残高不足の扱い**: 利用上限や残高不足は同じ候補で後任を起こしても再発するため、失敗回数へ数えない。
-  判定源は`agents_server`が失敗時に作る構造化判定（`_common/quota_failure.py`）で、未回収なら`atk agents show`の`quota_failure`欄、回収後は待機記録から読む（照会で判定がなければ待機記録を取り込み直す）。
+  判定源は`agents_server`が失敗時に作る構造化判定（`_common/quota_failure.py`）で、未回収なら`atk agents show`の`quota_failure`欄、回収後は登録簿に残る`error`か待機記録から読む（照会で判定がなければ待機記録を取り込み直す）。
   Claudeの週次・5時間の拒否は別接続がなければ待つ。
   後任の起動でも失敗時の構造化判定を使う。
   現在の設定で再判定しない。
@@ -148,6 +150,7 @@ atk wi process-loop run（スーパーバイザー、前景の常駐プロセス
   結果の項目は急がない知らせとし、CI失敗の登録だけは空きレーンによらず直ちに起こす。
   実施の時刻は動かし始めた時刻とし、30分の仕事の期日をそろえて1回の起こしにまとめる。
   更新しても稼働版が一致しない公開候補は覚えておき、更新とサービスの再起動を繰り返さない。
+  `update-dotfiles`が失敗した時は、標準エラーと標準出力の末尾を伏せて理由に載せる（最後の1行は次の操作の案内でありうるため、1行に絞らない）。
   効率の点検は判断そのものなのでオーケストレーターが実施して`periodic-done`で記録し、期日に他の契機がなければ`DELIVERY_DEADLINE_SECONDS`の後に単独で起こす。
 - **2か所以上で動く時の定期の仕事**: 各仕事は行う場所（`periodic.Scope`）を必ず持ち、仕事を足す時に決める。
   場所ごとの状態を扱う仕事（dotfilesの更新、キューの再判定、点検報告、ログの点検）はどの場所でも行う。
@@ -496,6 +499,10 @@ agents_serverの返却契約の検査に最終応答の点検を足す案は、�
   状態はレーンの登録・WIの所有・Gitにあるので、会話を引き継ぐ必要がない。
 - 担当・レーン・WIの所有はオーケストレーターでなくスーパーバイザーの会話IDに置く。
   オーケストレーターの会話から呼んだ`atk`は、入口（`_atk/loop/orchestrator_identity.py`）で呼出元が今のオーケストレーターと分かるとスーパーバイザーの会話IDで実行し直す（`atk wi process-loop`自身を除く）。
+  オーケストレーターのMCPの呼び出しはこの入口を通らず、担当の起動元と引き継ぎ記録の`owner`にオーケストレーター自身の会話IDが残る。
+  agents_serverは、引き継ぎの起動・起動結果の照会・追送の所有を照合する時に、スーパーバイザーと歴代のオーケストレーターを同じ所有者とみなす（同モジュールの`owner_conversations`）。
+  この扱いを受ける呼出元はスーパーバイザーと今のオーケストレーターだけで、担当と交代した前のオーケストレーターは自分の会話だけで照合する。
+  記録の値を書き換えないのは、登録簿の起動元を通知の宛先と状態の表示も読むためである。
   以前は`atk wi process-loop exec -- <atkの引数>`を付ける規約だったが、付け忘れで所有が交代とともに失われるため入口で解決し、`exec`は互換の入口として残す。
   オーケストレーターは交代しても所有が動かないので、`transfer_ownership`による引き取りは要らない。
   担当のturn終了はスーパーバイザーの待機に出て、スーパーバイザーが今のオーケストレーターへ送る。
@@ -573,7 +580,7 @@ agents_serverの返却契約の検査に最終応答の点検を足す案は、�
   取り消し済みのIDと存在しないIDは`tell`が拒否する。
   エージェントの取り消しには理由（`--note`）を必須とし、知らせに載せる。
   理由のない定型の知らせは、規範へ反映したので残す指定を外しただけの取り消しも「ユーザーが取り消した」と伝え、反映済みの手順まで撤去させた（2026年12月16日の是正）。
-- `tell`は委譲先（担当・オーケストレーター自身）の環境からの実行を拒む。
+- `tell`は委譲先（担当・オーケストレーター自身）の環境からの実行を拒む（配達の印を読むだけの`--status`を除く）。
   例外は、今のオーケストレーターが行う理由付きの取り消しだけである。
   同じユーザーの悪意あるプロセスは脅威モデルに含めない（AGENTS.md）。
 - 旧方式のレーン操作の要求（`lane`・`selection`・`capacity-cap`・`set-priority`）は撤去し、すべて`tell`の本文でオーケストレーターに頼む。
@@ -686,6 +693,14 @@ private-notesはWIの共有に全ホストが使っており、新しい接続�
   スーパーバイザーは返却の本文を`audit-<連番>`の項目として次の起こしで渡す。
   返却が`オーケストレーターへの伝言: なし`の行を持てば、それだけでは起こさず、他の契機の起こしに添える。
   監査役の`tell`を使わないのは、`tell`が委譲先からの実行を拒むためで、返却を渡す経路なら拒否を緩めずに済む。
+- 別の場所のオーケストレーターが処置する滞留は、返却の`別の場所への依頼`の欄に書く。
+  スーパーバイザー（`audit_requests.py`）が、宛先付きの伝言（送り手の注記）として共有の受付へ保存する。
+  保存した伝言のIDは`audit/last.md`の末尾と、オーケストレーターへ渡す返却に添え、次の監査役が配達の印を確かめる。
+  監査の回ごとに増えないよう、同じ場所の監査役が同じ宛先へ出した同じ事項の名前の伝言が受付にあれば保存しない（取り消したものは数えない）。
+  監査役は処置を確かめるまで毎回同じ名前で返すので、`audit/last.md`が上書きされてもIDが次の監査役へ引き継がれる。
+  配達の印を監査役が読めるよう、`tell --status`の照会だけは委譲先からも実行できる。
+  2026年12月21日、circeの監査役が見つけたeuryaleの公開待ちの滞留が、この経路が無いために届かなかった。
+  マージ用AWIへ追記する案は、宛先が取り込みを始めないと読まれないため採らない。
 - モデルは役割文書の工程（`review`）の設定を使い、監査のための設定は足さない。
   `chores`（低いeffort）ではオーケストレーターの判断を追認しやすく、`review`は推論の強度を上げつつ先頭候補が異系統のモデルになるため、2026年12月7日に変えた（起動は1時間に最大1回で費用の増加は小さい）。
 - 状態は`state.json`の`audit_session`・`audit_attempt`・`audit_started_at`・`audit_launching`・`audit_ended`にあり、`atk wi process-loop status`の`監査役:`の行に出る。
@@ -961,21 +976,91 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
 合否はLLMの発話でなく下の事実で決めるので、手で実行しても判定の確かさは変わらない。
 
 準備と起動は次のとおりにする。
+検証する作業ツリーのルートで、`R`に新しい一時領域の絶対パスを入れ、1つのシェルで順に実行する。
 
-- 作業ツリーの`agent-toolkit/scripts/atk`で`atk wi process-loop run --launched-code`として起動する（agents_serverと担当も作業ツリーの配布物で動く）。
-  `--launched-code`がないと、スーパーバイザーは作業ツリーの隣の`.local-plugin-marketplace`の公開中の配布物へ移る。
-- `XDG_STATE_HOME`・`XDG_CONFIG_HOME`・`AGENT_TOOLKIT_PRIVATE_NOTES`を一時領域へ向ける。
-  `HOME`と各エンジンの設定ディレクトリは認証のため隔離しない。
-- 対象は一時領域のGitリポジトリと、そのpush先のbareリポジトリとし、`atk config repos add`で登録する。
-  実案件のリポジトリ、公開、常時の駆動（systemdのunitなど）を使わない。
-- キューへ互いに独立した小さなAWIを2件置き、起動直後に`atk wi process-loop tell`でレーンを同時に1本までと伝える。
-- `atk wi process-loop run --launched-code`を前景で起動し、2件目の選定を観測するか60分たったら`atk wi process-loop stop`で止める。
+1. 保存先を隔離する。
+   `AGENT_TOOLKIT_STORAGE_ROOT`で保存先をまとめて付け替え、キューの場所を`AGENT_TOOLKIT_PRIVATE_NOTES`で示す。
+   `XDG_STATE_HOME`などを個別に変えると、一部だけの付け替えとして`atk`が拒否し、miseの信頼の記録も参照できなくなる。
+   `HOME`と各エンジンの設定ディレクトリは、認証のため隔離しない。
+   エージェントの会話から実行する時は、その会話の印も外す。
+
+   ```bash
+   unset AGENT_TOOLKIT_DELEGATED_SESSION AGENT_TOOLKIT_OWNER_SESSION AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND \
+     AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE AGENT_TOOLKIT_RUNTIME_DATA
+   export AGENT_TOOLKIT_STORAGE_ROOT="$R/state" AGENT_TOOLKIT_PRIVATE_NOTES="$R/notes"
+   ATK="$PWD/agent-toolkit/scripts/atk"
+   mkdir -p "$R/bares/team" "$R/state"
+   git init -q "$R/notes"
+   ```
+
+   以降の`atk`は、この環境のまま`"$ATK"`で実行する。
+   下の合格条件にある状態領域は`$R/state/state/agent-toolkit`である。
+
+2. 対象リポジトリと、そのpush先のbareリポジトリを作る。
+   `atk`はURLの形のoriginだけを受け付けるため、実在しないホストのoriginを付け、対象リポジトリの`core.sshCommand`で通信をbareへ向ける。
+   実案件のリポジトリ、公開、常時の駆動（systemdのunitなど）を使わない。
+
+   ```bash
+   cat > "$R/ssh-to-bare" <<'EOF'
+   #!/bin/sh
+   # Gitが最後の引数で渡すコマンドを、手元のbareリポジトリの置き場所で実行する
+   for command; do :; done
+   cd "$(dirname "$0")/bares" && exec sh -c "$command"
+   EOF
+   chmod +x "$R/ssh-to-bare"
+   git init -q --bare -b main "$R/bares/team/alpha.git"
+   git init -q -b main "$R/alpha"
+   git -C "$R/alpha" config core.sshCommand "$R/ssh-to-bare"
+   git -C "$R/alpha" remote add origin git@sandbox.invalid:team/alpha.git
+   printf '# alpha\n' > "$R/alpha/README.md"
+   git -C "$R/alpha" add README.md
+   git -C "$R/alpha" commit -q -m "chore: 初期化"
+   git -C "$R/alpha" push -q -u origin main
+   "$ATK" config repos add "$R/alpha" --edit allow --process-loop --path "$R/alpha" --platforms linux
+   ```
+
+   登録の出力に`sandbox.invalid/team/alpha`が出ることを確かめる。
+
+3. キューへ、互いに独立した小さなAWIを2件置く。
+
+   ```bash
+   for name in one two; do
+     printf '%s\n' '---' 'kind: feature' '---' "# $name.txtを加える" '' '## 反映内容と反映先' '' \
+       "- リポジトリの直下に、内容が\`$name\`の1行だけの\`$name.txt\`を加える。" '' '## 完成条件' '' \
+       "- \`$name.txt\`の内容が\`$name\`の1行である。" > "$R/$name.md"
+     "$ATK" wi add --body-file="$R/$name.md" --target-repo="$R/alpha" --source=agent
+   done
+   "$ATK" wi list --state=processable --selection-candidates --configured-repos
+   ```
+
+   2件が`$R/notes`にあり、`git -C "$R/alpha" ls-remote origin`がmainを返すことを確かめる。
+4. 定期の仕事のうち、実環境の`~/dotfiles`を更新する`dotfiles-update`を止める。
+   `HOME`を隔離しないため、止めないと、起動の約30分後に新しい公開候補を実環境へ反映する。
+   実施時刻を1日先として記録し、試走の間に期日が来ないようにする。
+
+   ```bash
+   mkdir -p "$R/state/state/agent-toolkit/process-loop/supervisor"
+   printf '{"dotfiles-update": {"at": %s}}\n' "$(($(date +%s) + 86400))" \
+     > "$R/state/state/agent-toolkit/process-loop/supervisor/periodic.json"
+   ```
+
+   `"$ATK" wi process-loop status`の`記録:`の行が、このディレクトリを示すことを確かめる。
+
+5. `"$ATK" wi process-loop run --launched-code`を前景で起動する。
+   agents_serverと担当も作業ツリーの配布物で動く。
+   `--launched-code`がないと、スーパーバイザーは作業ツリーの隣の`.local-plugin-marketplace`の公開中の配布物へ移る。
+   起動直後に、手順1の環境を設定した別のシェルから`"$ATK" wi process-loop tell`で、レーンを同時に1本までと伝える。
+6. 2件目の選定を観測するか60分たったら、同じ別のシェルから`"$ATK" wi process-loop stop`で止める。
+   管理サービスは、一時領域を消す前に`.claude/skills/verify/SKILL.md`「後始末」の隔離した保存先の手順で止める。
+   その手順の`<R>`には、この節の`$R`ではなく`$AGENT_TOOLKIT_STORAGE_ROOT`の値（`$R/state`）を入れる。
 
 次のすべてを1回の実行の記録で対応付けられれば合格とする。
 
 1. スーパーバイザーの状態（状態領域の`process-loop/supervisor/state.json`）の`orchestrator`にオーケストレーターの会話IDがあり、オーケストレーターがスーパーバイザーの起動で動いた。
 2. 1件目のWIのレーンが`atk lane delete --list --session-id <スーパーバイザーの会話ID>`にあり、そのWIの所有がスーパーバイザーの会話IDである。
-3. 担当の登録（状態領域の`agents-server/sessions/<担当の会話ID>.json`）の`launcher_session_id`がスーパーバイザーの会話IDであり、オーケストレーターが起動した担当の所有がスーパーバイザーにある。
+3. 担当の登録（状態領域の`agents-server/sessions/<担当の会話ID>.json`）の`launcher_session_id`が、起動の経路と合う。
+   `atk agents start`ならスーパーバイザーの会話ID、MCPならその時のオーケストレーターの会話IDである。
+   どちらの担当へもオーケストレーターが追送できる。
 4. 担当のturn終了が待機記録に連番Nの行（`recipient`がスーパーバイザーの会話ID）として出て、オーケストレーターの発話記録（`atk agents logs <オーケストレーター>`）のスーパーバイザーの伝言に`[end-N]`が1回だけある。
    同じ`[end-N]`が再び届いたときにオーケストレーターが処理を重ねていない。
 5. その伝言の後のオーケストレーターのturnで2件目が選定され、1件目と同じWIのレーンが2本目に作られていない（二重選定0件）。

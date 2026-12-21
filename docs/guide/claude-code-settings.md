@@ -16,13 +16,13 @@
 | `showClearContextOnPlanAccept` | `false` | plan mode承認時のコンテキストクリア案内を非表示 |
 | `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` | `"1"` | Bash呼び出しごとに作業ディレクトリをプロジェクトへ戻す |
 | `env.CLAUDE_CODE_NO_FLICKER` | `"1"` | 画面のちらつきを抑制 |
-| `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` | `"1"` | 新規ターミナル会話でCode Modeを有効化（`claude_code_mode`が`false`なら`"0"`） |
+| `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` | `"1"` | 新規ターミナルのセッションでCode Modeを有効化（`claude_code_mode`が`false`なら`"0"`） |
 | `env.PLAYWRIGHT_MCP_OUTPUT_DIR` | `~/.cache/playwright-mcp`の絶対パス | 作業リポジトリへの`.playwright-mcp/`残留を防止 |
 | `permissions` | [管理設定の例](https://github.com/ak110/dotfiles/blob/master/share/claude_settings_json_managed.json) | 許可・拒否するツールやパターンを指定 |
 | `autoCompactWindow` | 配布値（共通定義から生成） | 作業区切りでの圧縮ができなかったときの安全網 |
 
-- 圧縮の費用: Claude Codeのメイン会話の圧縮は、agent-toolkitが要約を作らずに元の会話の記録を参照する形へ置き換える。
-  要約の料金と待ちはなく、復元で読み直す分の費用だけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
+- 圧縮のコスト: Claude Codeのメインのセッションの圧縮は、agent-toolkitが要約を作らずに元のセッションの記録を参照する形へ置き換える。
+  要約の料金と待ちはなく、復元で読み直す分のコストだけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
 - 上書きに注意する配布値: `full`モードの`update-dotfiles`はClaude設定の更新でトップレベルの`autoCompactWindow`と`feedbackDrafts`を毎回配布値で上書きする。
   同じ更新で、`/autocompact <値>`が保存したモデルごとの境界（`modelSettings.<モデル>.autoCompactWindow`）も消し、全モデルの境界を配布値へ戻す（`/autocompact auto`で保存した値も消す。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
   このため`/autocompact`による変更は、次に`full`モードの`update-dotfiles`を実行するまでの一時的な変更である。
@@ -43,11 +43,11 @@ Code Modeは、Claude Code 2.1.323以降のネイティブ実行ファイルと�
 
 有効・無効は共有設定`claude_code_mode`（例: `atk config set claude_code_mode false`）で切り替え、次の起動から反映される。
 
-- `opus`・`sonnet`・`fable`などのラッパー: 起動のたびに設定値を渡すため、どのホストで変えても次の起動から反映される（Code Modeで始めた会話は`claude_code_mode`が`true`の間にラッパーの`--resume`で再開する）
+- `opus`・`sonnet`・`fable`などのラッパー: 起動のたびに設定値を渡すため、どのホストで変えても次の起動から反映される（Code Modeで始めたセッションは`claude_code_mode`が`true`の間にラッパーの`--resume`で再開する）
 - 素の`claude`: `~/.claude/settings.json`の`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`に従う。
   同ホストで変えたときは即時書き換わり次の起動から、別ホストで変えたときは初回起動時に書き換わりその次の起動から反映される
 - 対象外と制限: Agent SDK、`-p`、VSCodeパネルは対象外。
-  Remote Control・Chrome連携・computer useとは併用できず、Desktopやcloudへの会話移動もできない（再開もCode Mode有効なターミナルで行う）
+  Remote Control・Chrome連携・computer useとは併用できず、Desktopやcloudへのセッションの移動もできない（再開もCode Mode有効なターミナルで行う）
 
 ### `/plugin`コマンド
 
@@ -63,9 +63,9 @@ Code Modeは、Claude Code 2.1.323以降のネイティブ実行ファイルと�
 Modsを使うにはCLIが2.1.287以降であることを`claude --version`で確認する。
 読み込み状況の確認と個別停止は`/plugin`のInstalledタブから行う（`disableAllHooks: true`は設定hookやstatuslineも止めるため個別停止を優先する。読み込み条件は[公式の読み込み条件](https://code.claude.com/docs/en/plugins/mods/overview#turn-mods-on-or-off)）。
 
-- 対話パネル（`/atk`）: agent-toolkitのModを読み込んだメインのターミナル会話で`/atk`を実行すると、担当の選択、指示の追送、effortの相対変更（次ターンから適用）、会話と子孫の推定費用確認を行える（「閉じる」またはEscで閉じる）
-- 再読み込みと再接続: Modを読み込んだ会話では、更新後に`apply_runtime_changes`で再読み込みを予約でき、MCP接続失敗時もClaudeが自分で再接続を予約できる（Modなしでは`/reload-plugins`・`/mcp`を使う）
-- 再起動をまたぐ待機: Mod有効のメイン会話で単独バックグラウンド処理として`atk agents wait`を実行していた場合、手動の`/restart`や`/update`の後も同じ会話で待機を続ける。
+- 対話パネル（`/atk`）: agent-toolkitのModを読み込んだメインのターミナルのセッションで`/atk`を実行すると、担当の選択、指示の追送、effortの相対変更（次ターンから適用）、セッションと子孫の推定費用確認を行える（「閉じる」またはEscで閉じる）
+- 再読み込みと再接続: Modを読み込んだセッションでは、更新後に`apply_runtime_changes`で再読み込みを予約でき、MCP接続失敗時もClaudeが自分で再接続を予約できる（Modなしでは`/reload-plugins`・`/mcp`を使う）
+- 再起動をまたぐ待機: Mod有効のメインのセッションで単独バックグラウンド処理として`atk agents wait`を実行していた場合、手動の`/restart`や`/update`の後も同じセッションで待機を続ける。
   条件は[背景完了と自動再開の設計](../development/design-agents-server-background-resume.md#再起動をまたぐ待機)を参照（他のバックグラウンド処理やREPL実行中は本体が再起動を拒否する場合がある）
 
 ### 組織でModsを利用する設定
@@ -83,7 +83,7 @@ Claude Code 2.1.324以降でリモートmarketplaceを使う場合は次の3点�
 - ローカルmarketplace配布: 管理設定の絶対パスと各端末の配置を合わせ、marketplaceからプラグインを相対パスで列挙する。
   そのディレクトリと上位ディレクトリは管理者だけが書き込めるようにする（`strictKnownMarketplaces`は導入制限用で組織Mod区分には使わない。digest指定の例は2.1.322で確認）
 - 組み込みガードを使わない組織: `{"prependPlugins": []}`で組み込みガード全体を外すと全Modのhookが省略されずに動く（特定hookだけの有効化には使えない）
-- 反映確認: server-managed settingsは反映まで時間がかかる場合があるため、新しい会話の`/plugin`または`claude --debug`（`tier prepend`）で確認する（個別組織での実配信は未確認）
+- 反映確認: server-managed settingsは反映まで時間がかかる場合があるため、新しいセッションの`/plugin`または`claude --debug`（`tier prepend`）で確認する（個別組織での実配信は未確認）
 
 ## VSCode設定（任意）
 
@@ -104,7 +104,8 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
   環境変数（`AGENT_TOOLKIT_CONFIG_<キーの大文字>`）か一時指定が優先している間は「既定値に従う」と出さず、実効値と優先元を示す。
   固定を外すには、「設定」で対象のキーの項目を開き、外したい端末の名前の行（全端末で共有する設定は「共通」の行）で「既定値に戻す」を押す。
   CLIでは、その端末で`atk config set <キー> --clear`を実行する（アカウントごとの設定と、表を持つ`repositories`・`account_settings`は対象外）。
-  どちらもその行の保存値を消すだけで、環境変数か一時指定が優先していれば実効値は変わらない。
+  従量課金アカウント名のある端末の週次上限（`*_payg_weekly_budget_usd`）では、`0`の保存も`--clear`も同じ名前の全端末の値を`0`にする。
+  週次上限のこの場合を除き、どちらもその行の保存値を消すだけで、環境変数か一時指定が優先していれば実効値は変わらない。
   画面は保存できれば優先元があっても保存の結果を示し、優先元は行の「実効値」の注記で示す。
   CLI（`--clear`と既定値と同じ値の`set`）は保存値を消したうえで、優先元が残っていれば出力にその優先元を示す。
   終了コードは、優先元の値をCLIが既定値の表記（画面の「既定値:」の表記）と照合した結果で決まる。
@@ -125,10 +126,11 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
 
 | 保存先 | 対象の設定 |
 | --- | --- |
-| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程。エージェントによる変更には該当工程の指示が必要）、アカウント別設定、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
-| 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`・`protected_values`）、`codex_payg_provider`、従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
+| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程。エージェントによる変更には該当工程の指示が必要）、アカウント別設定（従量課金のアカウント名を付けた端末の週次上限を含む）、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
+| 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`・`protected_values`）、`codex_payg_provider`、従量課金のアカウント名（`claude_payg_account`・`codex_payg_account`・`gemini_payg_account`）、アカウント名がない端末の従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
 
-- 従量課金の週予算変更: ブラウザーでは`atk serve`の「設定」→「利用枠」から端末行へ米ドルで入力して保存する（一時指定が有効な間は一時指定が優先。資格情報と課金設定は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
+- 従量課金の週予算変更: ブラウザーでは`atk serve`の「設定」→「利用枠」から端末の行へ米ドルで入力して保存する。
+  同じ従量課金アカウント名で同じprivate-notesを使う端末は1つの行にまとまり、保存した値を全端末で使う（一時指定か環境変数で上書きした端末があれば、どの端末も上書きした値と保存した値の小さい方で判定する。資格情報と接続先は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
 - 別端末でのリポジトリ関連付け: 共有済みのリポジトリはcloneを1コマンドで関連付けられる（`origin`が異なる場合は関連付けない。新規端末で巡回するときは`--process-loop`を追加）
 
 ```bash

@@ -289,9 +289,11 @@ def _with_repeat_note(body: str, values: Sequence[object]) -> str:
     if count < 2:
         return body
     if values and values[-1] == _TREATED:
-        return f"{body}\n同じ会話でこの原因の警告は{count}回目で、前回の警告の後に処置したが、同じ原因の操作が再び起きた。"
+        return (
+            f"{body}\n同じセッションでこの原因の警告は{count}回目で、前回の警告の後に処置したが、同じ原因の操作が再び起きた。"
+        )
     return (
-        f"{body}\n同じ会話でこの原因の警告は{count}回目で、前回の警告の後も同じ原因の操作が続いている（処置を確認できない）。"
+        f"{body}\n同じセッションでこの原因の警告は{count}回目で、前回の警告の後も同じ原因の操作が続いている（処置を確認できない）。"
         "次の操作より先に、下の対処を行ってください。"
     )
 

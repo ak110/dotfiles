@@ -436,9 +436,6 @@ def payg_share_lines(budget: payg_budget.PaygBudgetStatus) -> list[str]:
     lines = []
     if budget.shared_hosts:
         lines.append(f"{prefix}: {'・'.join(budget.shared_hosts)}の使用額を合算")
-    if budget.budget_settings:
-        values = "、".join(f"{host or 'この端末'}={setting}" for host, setting in budget.budget_settings)
-        lines.append(f"{prefix}: 設定不一致（{values}）。最小の上限で判定")
     for host, fetched_at in budget.stale_hosts:
         at = display_time.format_display_time(fetched_at)
         lines.append(f"{prefix}: {host}は確認不能（最終取得 {at}）。最後に取得した使用額で合算")

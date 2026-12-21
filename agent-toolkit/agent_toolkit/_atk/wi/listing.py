@@ -356,6 +356,7 @@ def _validate_named_staleness_options(args: argparse.Namespace) -> None:
                 "configured_repos",
                 "snapshot_output",
                 "new_since",
+                "created_since",
                 "count",
                 "summary_only",
                 "jsonl",
@@ -415,11 +416,13 @@ def _print_named_staleness(args: argparse.Namespace, private_notes: pathlib.Path
         print(json.dumps({"filename": name, "staleness": _staleness(text, worktree, now, base=base)}, ensure_ascii=False))
 
 
-def _filter_closed_range(
+def _filter_dates(
     selected: list[_wi_entries.EntryRecord],
+    created_since: datetime.date | None,
     since: datetime.datetime | None,
     until: datetime.datetime | None,
 ) -> list[_wi_entries.EntryRecord]:
+    selected = [entry for entry in selected if _wi_filters.submitted_matches(entry[0].name, created_since)]
     if since is None and until is None:
         return selected
     return [entry for entry in selected if _wi_filters.closed_matches(entry[2], entry[3], entry[4], since, until)]
@@ -436,6 +439,7 @@ def refresh(private_notes: pathlib.Path, *, skip_pull: bool, force_pull: bool) -
 
 
 def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+    created_since = getattr(args, "created_since", None)
     since = getattr(args, "closed_since", None)
     until = getattr(args, "closed_until", None)
     ranged = since is not None or until is not None
@@ -447,6 +451,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         or args.summary_only
         or getattr(args, "no_jsonl", False)
         or getattr(args, "new_since", None) is not None
+        or getattr(args, "created_since", None) is not None
         or args.source
         or set(args.status) != {"processable"}
         or set(args.type) != {"all"}
@@ -557,7 +562,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                     or _wi_filters.merge_branch_matches(_wi_filters.merge_branch_of_text(entry[4], entry[2]), args.merge_branch)
                 )
             ]
-            selected = _filter_closed_range(selected, since, until)
+            selected = _filter_dates(selected, created_since, since, until)
             total += len(selected)
             if args.count:
                 continue
@@ -614,7 +619,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _print_candidates((RepositorySnapshot(repository, tuple(selected), readiness, private_notes),))
         return
 
-    selected = _filter_closed_range(selected, since, until)
+    selected = _filter_dates(selected, created_since, since, until)
     if args.count:
         print(len(selected))
         return

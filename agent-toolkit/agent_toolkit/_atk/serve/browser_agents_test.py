@@ -203,7 +203,7 @@ async def test_agent_launch_reason_is_not_listed(
         await expect(page.get_by_text("利用上限の解除待ち 1件", exact=True)).to_have_count(0)
         scroll, client = await page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
         assert scroll <= client
-        record_link = root.get_by_role("link", name="child-unavailable (claude)", exact=True)
+        record_link = root.get_by_role("link", name="child-unavailable (claude:unknown)", exact=True)
         for width in (360, 768, 1200):
             await page.set_viewport_size({"width": width, "height": 650})
             await record_link.click(trial=True)

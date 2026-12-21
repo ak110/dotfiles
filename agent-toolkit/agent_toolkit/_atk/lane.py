@@ -78,23 +78,23 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         metavar="WI",
         help=(
             "選定YAMLを使わない時（process-loop）に割り当てるWIのファイル名。反復指定する。再実行では割当の全件を渡す。"
-            "既存の割当を全て含めて増やすか、他会話リースWI等を外して縮小すると、統合準備中・最終化済みのレーンでも"
-            "branchを動かさずに割当だけを更新する（同一ホスト他会話リースWIを外す場合は稼働がないことを確認して--forceを付ける）。"
+            "既存の割当を全て含めて増やすか、他のセッションがリース中のWI等を外して縮小すると、統合準備中・最終化済みのレーンでも"
+            "branchを動かさずに割当だけを更新する（同一ホストの他のセッションがリース中のWIを外す場合は稼働がないことを確認して--forceを付ける）。"
         ),
     )
     create_parser.add_argument(
         "--force",
         action="store_true",
         help=(
-            "同一ホストの他会話がリース中のWIを--wiの縮小で割当から外す時に指定する。"
-            "作業ツリーに稼働中の担当・プロセスがない場合に限り許可する（統合途中や新--wiに他会話リースが残る場合は拒否）。"
+            "同一ホストの他のセッションがリース中のWIを--wiの縮小で割当から外す時に指定する。"
+            "作業ツリーに稼働中の担当・プロセスがない場合に限り許可する（統合途中や新--wiに他のセッションのリースが残る場合は拒否）。"
         ),
     )
     create_parser.add_argument(
         "--reason",
         metavar="TEXT",
         default=None,
-        help="--forceを指定する任意の理由（他会話リースWIを割当から外す経緯など）。",
+        help="--forceを指定する任意の理由（他のセッションがリース中のWIを割当から外す経緯など）。",
     )
     create_parser.add_argument("--branch", help="専用branch名。省略すると統合先branchと割当識別子から決める。")
     create_parser.add_argument(
@@ -113,7 +113,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help="固有手順・timeoutの無いhook・統合の最終化操作の正の上限秒数。省略すると600秒。",
     )
     create_parser.add_argument(
-        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+        "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
     list_parser = help_text.add_command(children, "list", **help_text.HELP["atk lane list"])
     list_parser.add_argument(
@@ -131,7 +131,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
     delete_parser.add_argument(
-        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+        "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
     delete_parser.add_argument(
         "--lane", help="回収する1つの割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全ての割当の登録を判定して回収する。"
@@ -183,7 +183,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "--laneか--recordで指定した割当を不要と確定した時に、未統合のcommit、未commit・未追跡の変更、"
-            "生成物を退避せずに捨てて回収する。割当のWIを別の会話がリース中の時、稼働中の担当、主・統合先のworktree、"
+            "生成物を退避せずに捨てて回収する。割当のWIを別のセッションがリース中の時、稼働中の担当、主・統合先のworktree、"
             "upstreamを設定したbranch、ロックは保持する。"
             "同じworktreeかbranchを別の登録が指す時は、指定した登録だけを外してworktreeと共有のbranchを残す。"
             "成果を引き継ぐ場合は使わず、同じ割当識別子でatk lane createを実行する。"
@@ -195,7 +195,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "--laneか--recordで指定した割当について、コマンドの誤検出や破損登録などで回収が停止した時に、"
             "うっかり対策（未処置WI・稼働プロセス誤検出・作業ツリーbranch不一致・他登録の読取エラー・破損登録）を警告へ降格して回収・登録解放する。"
-            "主・呼出元・統合先のworktree、共有・upstream付きbranch、同一ホスト他会話のリース中（foreign_leases）の保護は維持する。"
+            "主・呼出元・統合先のworktree、共有・upstream付きbranch、同一ホストの他のセッションがリース中（foreign_leases）の保護は維持する。"
             "未統合の成果を捨てる場合は--discardも併用する。"
         ),
     )
@@ -208,7 +208,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     for subname in ("recover", "suspend"):
         recover_parser = help_text.add_command(children, subname, **help_text.HELP[f"atk lane {subname}"])
         recover_parser.add_argument(
-            "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+            "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
         )
         recover_parser.add_argument(
             "--lane",
@@ -312,11 +312,13 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "統合と同じ判定で入力（manifest、WI集合、承認HEAD、WI: trailer）だけを確かめ、"
             "所有登録・統合先・レーンのbranchを変えない。統合準備の報告の前に使う。"
-            "合格するとリポジトリの検証のargvをproject_verificationで返す（--run-verificationの無い統合では担当が先に実行する）。"
+            "合格するとリポジトリの検証のargvをproject_verification、その検査名の内訳をproject_verification_checksで返す（--run-verificationの無い統合では担当が先に実行する）。"
         ),
     )
+    # `atk lane run`だけが使う。検査を続けて実行し、名前を読む担当がいない。  # pyfltr: allow-comment
+    integrate_parser.add_argument("--omit-check-names", action="store_true", help=argparse.SUPPRESS)
     integrate_parser.add_argument(
-        "--session-id", help="操作する会話。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+        "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
     )
     integrate_parser.add_argument(
         "--amend-finalization", action="store_true", help="全計画・WIの集合を変えずに、未完了の最終化操作のargvを補完する。"
@@ -345,7 +347,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "コマンドの不具合や誤判定時に、うっかり対策のチェック（--reviewed-head不一致、WI: trailer欠落、"
             "input_digest不一致、選定原本の事前検査、稼働担当検出、merge後の未検証停止）を警告へ降格して続行する。"
             "--run-verificationを併用した場合もリポジトリの必須検査は実行し、失敗すれば統合を止める。"
-            "未commit変更・レーン側の未追跡ファイル・統合の差分と衝突する統合先の未追跡ファイル・Git中断状態・統合先HEAD前進・ff不可・他会話のリース保護は維持する。"
+            "未commit変更・レーン側の未追跡ファイル・統合の差分と衝突する統合先の未追跡ファイル・Git中断状態・統合先HEAD前進・ff不可・他のセッションのリース保護は維持する。"
         ),
     )
     integrate_parser.add_argument(

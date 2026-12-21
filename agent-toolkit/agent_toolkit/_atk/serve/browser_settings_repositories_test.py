@@ -397,7 +397,7 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
         await page.locator('[data-group="repos"]').click()
     last = page.locator(f'[data-repository="{repos[-1]}"]')
     await _open_setting(last)
-    await expect(last).to_contain_text("このブラウザーに保存")
+    await expect(last).not_to_contain_text("このブラウザーに保存")
     await expect(last.get_by_role("button", name="dを下へ", exact=True)).to_be_disabled()
     move = last.get_by_role("button", name="dを上へ", exact=True)
     await move.focus()
@@ -446,24 +446,57 @@ async def test_change_publisher(
 
     repo = "github.com/example/long-name"
     _seed_shared_repository(tmp_path, monkeypatch, repo)
-    monkeypatch.setattr(publisher, "here", lambda: publisher.Publisher("browser-test", "dev", "Linux"))
+    here = publisher.Publisher("browser-test", "dev", "Linux")
+    peer = publisher.Publisher("peer-a", "dev", "Windows")
+    requested = []
+
+    def destination(value: str) -> publisher.Publisher:
+        requested.append(value)
+        return {"here": here, "dev@peer-a": peer}[value]
+
+    monkeypatch.setattr(publisher, "here", lambda: here)
+    monkeypatch.setattr(publisher, "_destination", destination)
+    # pyfltr: allow-comment 今の担当は、設定を取得できる場所のどれでもない場所にする。
+    old = publisher.Publisher("retired", "dev", "Linux")
+    settings = config_settings.shared_settings_path()
+    assert settings is not None
+    publisher._save(settings, repo, old, initial=False)
+    remotes = _remotes(tmp_path, monkeypatch, ("peer-a",))
+    remotes.local["publisher_here"] = str(peer)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     item = await _open_repository(page, screen_harness.base_url, repo)
-    await item.get_by_label("publisher", exact=True).fill("here")
-    hint = item.get_by_text("ユーザー@ホスト")
-    await playwright.async_api.expect(hint).to_be_visible()
-    assert await hint.evaluate("node => node.getBoundingClientRect().right <= window.innerWidth")
-    await _screenshot(page, f"publisher-typing-{width}")
+    expect = playwright.async_api.expect
+    places = item.get_by_label("publisher", exact=True)
+    change = item.get_by_role("button", name="担当を変更")
+    await expect(places).to_have_value(str(old))
+    await expect(places.locator("option")).to_have_text([str(old), str(here), str(peer)])
+    await expect(change).to_be_disabled()
     messages = []
 
     async def confirm(dialog: playwright.async_api.Dialog) -> None:
         messages.append(dialog.message)
         await dialog.accept()
 
-    page.once("dialog", confirm)
-    await item.get_by_role("button", name="担当を変更").press("Enter")
-    await playwright.async_api.expect(item).to_contain_text(f"現在の担当: {publisher.here()}")
-    assert str(publisher.here()) in messages[0]
-    assert publisher.get_publisher(repo) == publisher.here()
+    page.on("dialog", confirm)
+    for target in (peer, here):
+        await places.focus()
+        # pyfltr: allow-comment キーボードだけで選んで変更できることを確かめる。
+        await page.keyboard.type(str(target))
+        await expect(places).to_have_value(str(target))
+        await expect(change).to_be_enabled()
+        await _screenshot(page, f"publisher-selected-{target.host}-{width}")
+        await page.keyboard.press("Tab")
+        await expect(change).to_be_focused()
+        await page.keyboard.press("Enter")
+        await expect(item).to_contain_text("保存しました。")
+        await expect(change).to_be_disabled()
+        await expect(places).to_have_value(str(target))
+        await expect(places).to_be_focused()
+        assert str(target) in messages[-1]
+        assert publisher.get_publisher(repo) == target
+        assert await places.evaluate("node => node.getBoundingClientRect().right <= window.innerWidth")
+    assert requested == ["dev@peer-a", "here"]
+    await expect(places.locator("option")).to_have_text([str(here), str(peer)])
     await _screenshot(page, f"publisher-{width}")

@@ -3,7 +3,7 @@
 [設計記録の索引](design.md)から参照する、人向けの一覧表示の記録である。
 
 人が端末で`atk agents list`を使う目的は、session IDを選ぶことと、各委譲先の進行を読むことである。
-人向けの一覧はrootごとのツリーの各session IDの右側へ、statusLineと同じ構成（ラベルと`engine:model/effort`、直近の行動または進捗、経過時間と状態）の状況を並べる。
+人向けの一覧はrootごとのツリーの各session IDの右側へ、statusLineと同じ構成（ラベルと`engine:model/effort`・接続の種別、直近の行動または進捗、経過時間と状態）の状況を並べる。
 実行中sessionの利用上限の解除待ちとAPI再試行は、statusLineと同じく通常の進捗より優先して区別する。
 端末が狭い場合もsession IDは省略せず、右側の説明から短くする。
 親子の接続は、statusLineと同じく状態ファイルの`host_session_id`を親IDとして使う。

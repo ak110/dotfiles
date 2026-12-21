@@ -692,6 +692,13 @@ def mutable_setting_source(
         return "一時指定"
     if key in config_settings.ACCOUNT_SETTING_ENGINE:
         return "アカウントの設定"
+    if key in config_settings.PAYG_BUDGET_KEYS and (
+        config_settings.payg_account_budget(
+            key, local=config_settings.local_setting_strings(local), shared=config_settings.local_setting_strings(shared)
+        )[1]
+        is not None
+    ):
+        return "アカウントの設定"
     if key in config_settings.SHARED_SETTING_KEYS and key in shared:
         return "共有"
     if key in local:

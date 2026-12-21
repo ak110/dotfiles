@@ -526,6 +526,9 @@ def test_target_advanced_during_verification_is_merged_in_the_same_run(lane: _La
         encoding="utf-8",
     )
     policy = f"[tool.agent-toolkit.lane-integration]\nverification = {json.dumps([sys.executable, str(script)])}\n"
+    listed = lane.root / "listed"
+    lister = [sys.executable, "-c", f"import pathlib; pathlib.Path({str(listed)!r}).touch(); print('[]')"]
+    policy += f"[tool.agent-toolkit.lane-integration-checks]\nlist = {json.dumps(lister)}\n"
     (repo / "pyproject.toml").write_text(policy, encoding="utf-8")
     git_repository.commit_all(repo, "検証中に他レーンの統合が入る")
     pending.touch()
@@ -533,6 +536,7 @@ def test_target_advanced_during_verification_is_merged_in_the_same_run(lane: _La
     code, out = lane.run()
     assert code == 0, out
     assert not pending.exists()
+    assert not listed.exists(), "使わない検査名の一覧は取得しない"
     assert _report(out).phase == "integrated"
     assert out.count("報告: ") == 1
     assert (repo / "other.txt").is_file() and (repo / "src" / "first.py").is_file()

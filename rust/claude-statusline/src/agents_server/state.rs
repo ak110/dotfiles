@@ -239,6 +239,11 @@ pub(super) fn parse_session(value: &Value) -> Option<Session> {
         model,
         effort,
         fast_mode: object.get("fast_mode").and_then(Value::as_bool),
+        // 更新前から動く`agents_server`が書く行も表示するため、任意項目とする。  pyfltr: allow-comment
+        connection: object
+            .get("connection")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         launch_kind: required_string(object, "launch_kind")?,
         status: required_string(object, "status")?,
         progress: required_string(object, "progress")?,

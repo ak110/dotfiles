@@ -36,7 +36,7 @@ def result_saved(definition: weekly_work.WeeklyWork, slot: str, args: argparse.N
 def finish(args: argparse.Namespace, slot: str) -> None:
     if run_id := getattr(args, "run_id", None):
         run_skill_state.mark_completed(run_id)
-    outcome.report_success(f"週枠 {slot} の結果UWIを確認した")
+    outcome.report_success(f"{slot} の回の結果UWIを確認した")
 
 
 def resume(
@@ -54,8 +54,8 @@ def resume(
             raise ValueError
     except ValueError:
         outcome.report_failure(
-            "元の実行の週枠が未記録か不正",
-            next_action="保存記録とログを確認する。現在の週枠を新規実行するには--resumeを外す",
+            "元の実行の回が未記録か不正",
+            next_action="保存記録とログを確認する。現在の回を新規実行するには--resumeを外す",
             check=Check.MISTAKE,
         )
         return 2

@@ -1,3 +1,8 @@
+// 画面を開いたままの端末でも、更新した通知の処理をすぐに使う。  // pyfltr: allow-comment
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
 self.addEventListener('push', event => {
   let payload;
   try {

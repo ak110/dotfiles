@@ -192,7 +192,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         "--start-processing",
         action="store_true",
         help=(
-            "AWIを保存と同時に着手（processing）し、所有を呼出元の会話にする。"
+            "AWIを保存と同時に着手（processing）し、所有を呼出元のセッションにする。"
             "本文を仕上げてから処理へ回す新規のAWIを押さえる時に使い、作業を続けないなら`atk wi return-to-inbox`で戻す。"
             "UWI・--batch・--holdとは併用できない。"
         ),

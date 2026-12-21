@@ -317,9 +317,10 @@ class Supervisor(Commands, Handoffs):
             info = self._judged(now, info)
             if info.quota is not None:
                 return self._quota_failed(now, distribution, info.quota)
-            return self._begin_handoff(
-                now, distribution, f"オーケストレーターが止まった（状態: {info.status or '不明'}）", failure=True, info=info
-            )
+            reason = f"オーケストレーターが止まった（状態: {info.status or '不明'}）"
+            if info.error:
+                reason += f"。エラー: {info.error}"
+            return self._begin_handoff(now, distribution, reason, failure=True, info=info)
         if (suspended := st.handoff_suspended) is not None and self._handoff_retry_due(now):
             return self._begin_handoff(
                 now, distribution, suspended["reason"], note=suspended.get("note"), kind=suspended.get("kind", "")
@@ -341,8 +342,8 @@ class Supervisor(Commands, Handoffs):
     def _judged(self, now: float, info: SessionInfo) -> SessionInfo:
         """失敗したオーケストレーターの照会へ、利用上限・残高不足・認証の失敗の判定を補う。  pyfltr: allow-comment
 
-        結果が未回収なら照会（状態ファイルの行）が判定を持つ。rootの待機が回収した後は照会に残らず、回収した待機が
-        待機記録の行へ判定を記録している。この点検の取り込みの後に回収された場合に備え、照会で失敗を見たら取り込み直す。
+        照会（結果が未回収なら状態ファイル、回収の後は登録簿の行）が判定を持つ。登録簿にエラーが残らない時は、回収した待機が
+        待機記録の行へ記録した判定を使う。この点検の取り込みの後に回収された場合に備え、照会で判定がなければ取り込み直す。
         """
         st = self.state
         assert st.orchestrator is not None

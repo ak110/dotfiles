@@ -189,7 +189,6 @@ css	app_sessions.css	legacy	#process-loop-intervene	id-placement:margin-inline-s
 css	app_sessions.css	legacy	#process-loop-intervene-form :is(p, label)	id-placement:margin,spacing:margin
 css	app_sessions.css	legacy	#process-loop-intervene-form, #process-loop-intervene-fields:not([hidden])	id-placement:display,id-placement:gap,spacing:gap
 css	app_sessions.css	legacy	#process-loop-overview	id-placement:padding-block,spacing:padding-block
-css	app_sessions.css	legacy	#process-loop-places:not([hidden])	id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:margin-block-end,spacing:gap,spacing:margin-block-end
 css	app_sessions.css	legacy	#process-loop-status	id-placement:display,id-placement:flex-shrink,id-placement:padding-block,id-placement:position,spacing:padding-block
 css	app_sessions.css	legacy	#process-loop-status #process-loop-intervene > summary	id-placement:inline-size
 css	app_sessions.css	legacy	#process-loop-status .process-loop-overlay	id-placement:inset-block-start,id-placement:inset-inline,id-placement:margin,id-placement:max-block-size,id-placement:padding,id-placement:position,spacing:margin,spacing:padding
@@ -545,7 +544,7 @@ css	app_wi_list.css	legacy	@media (width <= 48rem) #screen-wi .wi-display-mode	i
 css	app_wi_list.css	legacy	@media (width <= 48rem) #screen-wi .wi-display-mode label	id-placement:flex,id-placement:padding-inline,spacing:padding-inline
 css	app_wi_list.css	legacy	@media (width <= 48rem) #screen-wi .wi-query-bar	id-placement:gap,id-placement:grid-template-columns,spacing:gap
 style	agents.js	row.style.setProperty("--agent-depth", depth);
-style	process_loop.js	if (scroller.clientHeight) statusSummary.parentElement.style.setProperty("--loop-space", `${scroller.clientHeight}px`);
+style	process_loop.js	if (scroller.clientHeight) document.getElementById("process-loop-status").style.setProperty("--loop-space", `${scroller.clientHeight}px`);
 style	sessions.js	row.style.setProperty("--session-depth", String(level - 1));
 style	sessions_detail.js	item.style.paddingInlineStart = `calc(var(--space-3) + ${Math.max(0, depth - 1)} * var(--space-4))`;
 style	sessions_detail.js	new ResizeObserver(() => detailEl.style.setProperty("--reading-height", `${controls.offsetHeight}px`)).observe(controls);

@@ -34,7 +34,7 @@ from agent_toolkit._common.file_lock import acquire_lock as _acquire_lock
 from agent_toolkit._common.file_lock import release_lock as _release_lock
 from agent_toolkit._common.json_lines import split_joined_line, split_lines
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._common import session_activity
+lazy from agent_toolkit._common import registry_index, session_activity, session_registry
 
 _FILENAME_PREFIX = "claude-agent-toolkit-"
 _FILENAME_SUFFIX = ".json"
@@ -44,6 +44,9 @@ _WARN_NOTICE_COUNTS_KEY = "warn_notice_counts"
 _TRANSCRIPT_SESSION_ID_KEYS = ("sessionId", "session_id")
 _SCAN_CURSOR_SUFFIX = ".inherit-scan.json"
 _SCAN_ANCHOR_BYTES = 128
+
+AUTOMATED_SESSION_KEY = "automated_session"
+AUTOMATED_STATE_MAX_AGE_SECONDS = 24 * 60 * 60
 
 STALE_STATE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
 """状態ファイルを回収するまでの経過時間。
@@ -75,44 +78,157 @@ def _locked_state(path: pathlib.Path) -> Generator[None]:
             _release_lock(lock_file)
 
 
+def _read_optional_json_dict(path: pathlib.Path) -> dict | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"状態記録がJSON objectではない: {path}")
+    return value
+
+
+def automated_session_records(state_root: pathlib.Path | None = None) -> tuple[set[str] | None, set[str]]:
+    """自動再開のため早期回収から保護する会話IDと、完了済みrun-skillの会話IDを返す。  pyfltr: allow-comment"""
+    root = state_paths.state_dir() if state_root is None else state_root
+    protected: set[str] = set()
+    completed_run_skill: set[str] = set()
+    try:
+        supervisor = _read_optional_json_dict(root / "process-loop" / "supervisor" / "state.json")
+        if supervisor is not None:
+            for key in ("orchestrator", "supervisor_id"):
+                if isinstance(value := supervisor.get(key), str) and value:
+                    protected.add(value)
+        runs_dir = root / "run-skill" / "runs"
+        if runs_dir.is_dir():
+            for run_path in runs_dir.glob("*.json"):
+                run = _read_optional_json_dict(run_path)
+                if run is not None and isinstance(sid := run.get("session_id"), str) and sid:
+                    if run.get("status") == "completed":
+                        completed_run_skill.add(sid)
+                    else:
+                        protected.add(sid)
+    except OSError, ValueError:
+        return None, set()
+    return protected, completed_run_skill - protected
+
+
+def session_id_from_state_filename(name: str) -> str | None:
+    if not name.startswith(_FILENAME_PREFIX):
+        return None
+    if name.endswith(_SCAN_CURSOR_SUFFIX):
+        return name.removesuffix(_SCAN_CURSOR_SUFFIX).removeprefix(_FILENAME_PREFIX) or None
+    if name.endswith(_FILENAME_SUFFIX):
+        return name.removesuffix(_FILENAME_SUFFIX).removeprefix(_FILENAME_PREFIX) or None
+    return None
+
+
+def listed_state_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
+    directory = state_path("unused", state_root=state_root).parent
+    if not directory.is_dir():
+        return set()
+    try:
+        return {
+            sid
+            for entry in os.scandir(directory)
+            if not entry.name.endswith(_SCAN_CURSOR_SUFFIX) and (sid := session_id_from_state_filename(entry.name)) is not None
+        }
+    except OSError:
+        return set()
+
+
+def _automated_expired_states(
+    candidates: list[pathlib.Path], *, state_root: pathlib.Path, protected_sessions: Callable[[], set[str]] | None
+) -> list[tuple[pathlib.Path, str]]:
+    protected_ids, completed_run_skill = automated_session_records(state_root)
+    if protected_ids is None:
+        return []
+    try:
+        entries = registry_index.entries(state_root)
+        pending_ids = registry_index.pending_session_ids(state_root)
+        if protected_sessions is not None:
+            protected_ids |= protected_sessions()
+    except OSError, ValueError:
+        return []
+    finished = {session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED}
+    expired: list[tuple[pathlib.Path, str]] = []
+    for path in candidates:
+        sid = session_id_from_state_filename(path.name)
+        if sid is None or sid in protected_ids or sid in pending_ids:
+            continue
+        in_registry = sid in entries
+        is_automated = (
+            in_registry
+            or sid in completed_run_skill
+            or read_state(sid, state_root=state_root).get(AUTOMATED_SESSION_KEY) is True
+        )
+        if not is_automated:
+            continue
+        if in_registry and session_registry.resolve(sid, state_root=state_root).state not in finished:
+            continue
+        expired.append((path, sid))
+    return expired
+
+
 def sweep_stale_states(
     *,
     keep_session_id: str | None = None,
     now: float | None = None,
     max_age_seconds: float = STALE_STATE_MAX_AGE_SECONDS,
+    automated_max_age_seconds: float = AUTOMATED_STATE_MAX_AGE_SECONDS,
+    protected_sessions: Callable[[], set[str]] | None = None,
 ) -> int:
-    """期限を過ぎた状態ファイルを回収し、削除した件数を返す。
+    """期限を過ぎた状態ファイルを回収し、削除した件数を返す。  pyfltr: allow-comment
 
     `keep_session_id`を渡すと、指定したセッションの状態を
     期限にかかわらず回収対象から除く。セッション終了イベントを契機に呼ぶ場合、
     そのセッションは`--continue`・`--resume`・`/resume`で戻れる一方、
     更新時刻は最後の記録時点のままとなり、長く記録がないだけで削除されうるため。
 
-    更新時刻が期限を超えた場合に削除する。
+    自動起動セッションの状態は`automated_max_age_seconds`（既定1日）、
+    それ以外の通常の状態は`max_age_seconds`（既定14日）を超えた場合に削除する。
+    `protected_sessions`は、この層から読めない保護対象（WIの所有者など）を返す。
+    `OSError`か`ValueError`なら、保護対象が分からないため自動起動の状態を回収しない。
     固定1個の共有ロックは保持する。
 
     個別の削除失敗は無視して走査を継続する。
     """
     directory = state_path("unused").parent
-    threshold = (time.time() if now is None else now) - max_age_seconds
-    kept_state_name = state_path(keep_session_id).name if keep_session_id else None
-    stale = [
-        path
-        for path in directory.glob(f"{_FILENAME_PREFIX}*{_FILENAME_SUFFIX}")
-        if path.name != kept_state_name and _is_stale(path, threshold)
-    ]
-    if not stale:
+    reference_now = time.time() if now is None else now
+    threshold = reference_now - max_age_seconds
+    automated_threshold = reference_now - min(max_age_seconds, automated_max_age_seconds)
+    kept_names: set[str] = set()
+    if keep_session_id:
+        kept_target = state_path(keep_session_id)
+        kept_names = {kept_target.name, _scan_cursor_path(kept_target).name}
+    stale: list[pathlib.Path] = []
+    early_candidates: list[pathlib.Path] = []
+    for path in directory.glob(f"{_FILENAME_PREFIX}*{_FILENAME_SUFFIX}"):
+        if path.name in kept_names:
+            continue
+        if _is_stale(path, threshold):
+            stale.append(path)
+        elif automated_threshold > threshold and _is_stale(path, automated_threshold):
+            early_candidates.append(path)
+    automated_stale = (
+        _automated_expired_states(early_candidates, state_root=directory.parent, protected_sessions=protected_sessions)
+        if early_candidates
+        else []
+    )
+    if not stale and not automated_stale:
         return 0
     # 相談が開いたまま入力待ちを続けても、自動振り返りの抑止を期限で失わない。
     # 生存する会話の全件確認は、期限切れの候補がある場合だけ行う。
+    living = session_activity.living_root_session_ids()
     consultations = {
-        state_path(session_id).name
-        for session_id in session_activity.living_root_session_ids()
-        if read_state(session_id).get("add_awi_skill_invoked") is True
+        state_path(session_id).name for session_id in living if read_state(session_id).get("add_awi_skill_invoked") is True
     }
     removed = 0
     for path in stale:
         if path.name not in consultations and _collect_stale_state(path, threshold):
+            removed += 1
+    for path, session_id in automated_stale:
+        if session_id not in living and path.name not in consultations and _collect_stale_state(path, automated_threshold):
             removed += 1
     return removed
 
@@ -324,6 +440,13 @@ PROCESS_WI_STATE_KEY = "process_wi_skill_invoked"
 """
 
 PROCESS_WI_STARTED_AT_KEY = "process_wi_started_at"
+
+
+def set_automated_session(state: dict) -> dict | None:
+    if state.get(AUTOMATED_SESSION_KEY) is True:
+        return None
+    state[AUTOMATED_SESSION_KEY] = True
+    return state
 
 
 def set_process_wi_invoked(state: dict) -> dict | None:

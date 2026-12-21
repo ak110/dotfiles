@@ -109,7 +109,7 @@ def build_goal(skill: str, skill_args: str | None) -> str:
     return f"このセッションが担当するスキル`{scope}`の工程を完遂する（起動元が終了後に行う検収と確定は含まない）。{start}"
 
 
-RESUME_GUIDE_LEAD = "報告用UWIには、この会話を対話で再開する手順として"
+RESUME_GUIDE_LEAD = "報告用UWIには、このセッションを対話で再開する手順として"
 _CONVERSATION_ENVS = {"codex": "CODEX_THREAD_ID", "agy": "ANTIGRAVITY_CONVERSATION_ID"}
 """起動前に会話の識別子が決まらないエンジンで、セッション自身がシェルから識別子を読む環境変数。  pyfltr: allow-comment"""
 
@@ -139,7 +139,10 @@ def resume_guide(
     else:
         name = _CONVERSATION_ENVS.get(engine, "CODEX_THREAD_ID")
         resume = "agy --conversation" if engine == "agy" else "codex resume"
-        how = f"再開コマンド`cd {directory} && {resume} <会話ID>`（`<会話ID>`はシェルで読んだ環境変数`{name}`の値に置き換える）"
+        how = (
+            f"再開コマンド`cd {directory} && {resume} <セッションID>`"
+            f"（`<セッションID>`はシェルで読んだ環境変数`{name}`の値に置き換える）"
+        )
     return f"{RESUME_GUIDE_LEAD}、実行したホスト`{host}`、作業ディレクトリ`{work_dir}`、{how}を書く。"
 
 
@@ -168,7 +171,7 @@ def run_locked(
             _outcome.report_success(f"既に完了した実行: {record.input.run_id}（ログ: {record.log_path}）")
             return 0
         if resume_cli and record.session_id is None:
-            _outcome.report_failure("元の会話IDが未記録", next_action=f"ログ{record.log_path}で起動の成否を確認する")
+            _outcome.report_failure("元のセッションIDが未記録", next_action=f"ログ{record.log_path}で起動の成否を確認する")
             return 2
         if record.executor is not None:
             failure = recorded_process.stop_recorded_executor(record.executor)

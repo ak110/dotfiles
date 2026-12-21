@@ -186,7 +186,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
     context = _context(tmp_path, remote_hosts=["busy"])
     context.state.clients["busy"] = typing.cast(typing.Any, _Peer(running=True, answer=answer))
     app = quart.Quart(__name__)
-    process_loop_status.register(app, typing.cast(typing.Any, types.SimpleNamespace(publisher_inbox=list)), context)
+    process_loop_status.register(app, typing.cast(typing.Any, types.SimpleNamespace()), context)
 
     await app.startup()
     try:
@@ -432,7 +432,7 @@ async def test_every_running_place_is_listed_and_read_by_choice(
     peer = _Peer(running=True, answer=answer)
     context.state.clients.update(typing.cast(typing.Any, {"idle": _Peer(), "busy": peer}))
     client = _transcript_app(context, local)
-    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace(publisher_inbox=list)), context)
+    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace()), context)
 
     async def shown(query: str) -> tuple[typing.Any, ...]:
         status, reports, directives, log = [

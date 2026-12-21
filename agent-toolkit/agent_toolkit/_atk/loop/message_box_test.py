@@ -13,7 +13,7 @@ import re
 import pytest
 
 from agent_toolkit._atk import config, place
-from agent_toolkit._atk.loop import message_box, runner, supervisor_inbox, supervisor_lines, tell_cli
+from agent_toolkit._atk.loop import message_box, runner, supervisor_inbox, supervisor_lines, supervisor_records, tell_cli
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._atk.serve import process_loop_remote
@@ -395,3 +395,77 @@ def test_a_delivery_mark_behind_a_withdrawal_counts_only_for_kept_instructions(k
     marks = [message_box.Mark(message_box.WITHDRAWN, "s1"), message_box.Mark(message_box.DELIVERED, "s2")]
     messages = {"1-a-1": {"text": "x", "keep": keep}, "2-a-1": {"release": "msg-1-a-1"}}
     assert message_box.View(messages, {"1-a-1": marks}).reached_before("2-a-1") is reached
+
+
+def _audit(host: Host, body: str, at: float) -> str:
+    """監査役の返却を受け取り、次の監査役へ残した記録を返す。  pyfltr: allow-comment"""
+    assert host.supervisor is not None
+    host.ops.end("worker")
+    host.deliver(at - 1)
+    host.deliver(at)
+    auditor = host.supervisor.state.audit_session
+    assert auditor is not None
+    host.ops.end(auditor)
+    pathlib.Path(host.ops.entries[-1]["row"]["agent_message_path"]).write_text(body, encoding="utf-8")
+    host.deliver(at + 60)
+    return (host.directory / supervisor_records.AUDIT_DIRECTORY / supervisor_records.AUDIT_LAST).read_text(encoding="utf-8")
+
+
+def test_an_audit_request_reaches_the_orchestrator_of_another_place_once(hosts) -> None:
+    circe, euryale = hosts("eco@circe", "aki@euryale")
+    circe.start()
+    euryale.start()
+    request = "aki@euryale: 20261221-082251-001.md — 91分残る。公開担当を起動する"
+    body = f"状態: completed\nオーケストレーターへの伝言: なし\n別の場所への依頼:\n- {request}\n処理量と前進: 3件\n"
+    interval = supervisor_records.AUDIT_INTERVAL_SECONDS
+
+    first = _audit(circe, body, NOW + interval)
+    [ident] = re.findall(r"msg-\S+", first)
+    delivered = euryale.deliver(NOW + interval + 120)
+    assert delivered is not None and "公開担当を起動する" in delivered and supervisor_lines.NOTE_HEADING in delivered
+    assert "監査役（eco@circe）の依頼" in delivered
+    assert "結果: 配達の印あり" in circe.tell("--status", ident, "--wait", "30")[1]
+
+    again = _audit(circe, body, NOW + 3 * interval)
+    assert ident in again and "重ねて保存していない" in again
+    assert len(message_box.read_messages(circe.notes)) == 1
+
+
+def test_a_delegated_auditor_reads_the_mark_but_cannot_send(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
+    circe, euryale = hosts("eco@circe", "aki@euryale")
+    circe.start()
+    euryale.start()
+    body = "状態: completed\n別の場所への依頼:\n- aki@euryale: lane-05 — 担当を起動する\n"
+    interval = supervisor_records.AUDIT_INTERVAL_SECONDS
+    [ident] = re.findall(r"msg-\S+", _audit(circe, body, NOW + interval))
+    euryale.deliver(NOW + interval + 120)
+
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+
+    assert "結果: 配達の印あり" in circe.tell("--status", ident, "--wait", "30")[1]
+    assert circe.tell("止める", "--to", "aki@euryale")[0] == 2
+    assert circe.tell("--release", ident, "--note", "取り消す")[0] == 2
+    assert len(message_box.read_messages(circe.notes)) == 1
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("", None),
+        ("別の場所への依頼: なし\n", None),
+        ("別の場所への依頼:\n- eco@circe: lane-02 — 止める\n", "この場所のオーケストレーターへは返却がそのまま届く"),
+        ("別の場所への依頼:\n- euryaleの公開担当を起動する\n", "読めない"),
+    ],
+)
+def test_an_audit_without_a_request_for_another_place_saves_no_message(hosts, field: str, expected: str | None) -> None:
+    [circe] = hosts("eco@circe")
+    circe.start()
+    body = f"状態: completed\nオーケストレーターへの伝言: なし\n{field}処理量と前進: 3件\n"
+
+    last = _audit(circe, body, NOW + supervisor_records.AUDIT_INTERVAL_SECONDS)
+
+    assert not message_box.read_messages(circe.notes)
+    if expected is None:
+        assert last == body
+    else:
+        assert expected in last

@@ -70,8 +70,8 @@ def message_violations(
         if match := _WORK_ITEM_FILENAME_PATTERN.search(_WI_TRAILER_PATTERN.sub("", message)):
             violations.append(
                 Diagnostic(
-                    f"コミットメッセージに作業項目のファイル名（`{match.group()}`）が含まれている。",
-                    "公開するコミットへ作業項目のファイル名を書かないでください。メッセージから作業項目"
+                    f"コミットメッセージにWIのファイル名（`{match.group()}`）が含まれている。",
+                    "公開するコミットへWIのファイル名を書かないでください。メッセージからWI"
                     "のファイル名を含む行を除いてください。",
                 )
             )

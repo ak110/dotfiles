@@ -206,10 +206,10 @@ def test_invalid_session_id_warning_keeps_event_output_contract(subcommand: str,
     output = json.loads(result.stdout) if result.stdout.strip() else {}
     assert validate_hook_output(event_name, output) == []
     if event_name == "PermissionDenied":
-        assert "会話IDが不正" not in result.stdout
+        assert "セッションIDが不正" not in result.stdout
     else:
         assert output["hookSpecificOutput"]["hookEventName"] == event_name
-        assert "会話IDが不正" in output["hookSpecificOutput"]["additionalContext"]
+        assert "セッションIDが不正" in output["hookSpecificOutput"]["additionalContext"]
 
 
 @pytest.mark.parametrize("session_id", ["bad id/..", "valid-id\n"])

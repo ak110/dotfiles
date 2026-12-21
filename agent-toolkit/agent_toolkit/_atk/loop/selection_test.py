@@ -109,7 +109,7 @@ def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: 
     monkeypatch.setattr(publisher_gate, "can_publish", lambda repo: False)
     filtered = run("candidates", "--all")
     assert " マージ用 " not in filtered and " 再開 " in _line(filtered, own)
-    assert f"割り当て済み1件、他の会話が処理中1件（{others}）" in table
+    assert f"割り当て済み1件、他のセッションが処理中1件（{others}）" in table
 
 
 def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:

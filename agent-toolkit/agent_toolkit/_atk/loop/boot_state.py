@@ -80,11 +80,11 @@ def _lane_line(record: Mapping[str, Any], path: pathlib.Path, callers: frozenset
         rest = [name for name in allocation["lane_wis"] if name not in done]
         wis = f"残り{len(rest)}件（{'、'.join(rest) or 'なし'}）、処置済み{len(done)}件"
         state, _ = lane_records.lane_wi_ownership(dict(record), callers)
-        ownership = {"owned": "", "unleased": "。リースなし", "foreign": "。他の会話のリースを含む"}[state]
+        ownership = {"owned": "", "unleased": "。リースなし", "foreign": "。他のセッションのリースを含む"}[state]
         sessions = lane_records.delegate_sessions(allocation["lane_wis"])
         ownership += "。委譲先: " + ("、".join(sessions) or "なし")
         if missing := sorted(set(sessions) - visible):
-            ownership += f"。担当一覧にない{'、'.join(missing)}は`atk agents send-message`で同じ会話を続けられる"
+            ownership += f"。担当一覧にない{'、'.join(missing)}は`atk agents send-message`で同じセッションを続けられる"
     except Exception as error:  # noqa: BLE001  # 割当を読めない登録も、あることは示す
         wis, ownership = f"読めない（{redact_secrets(str(error))}）", ""
     reports = [entry for entry in lane_timeline.report_entries(path, lane) if entry[0] <= now]

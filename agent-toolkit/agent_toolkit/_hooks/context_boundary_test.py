@@ -161,6 +161,7 @@ def test_claude_child_is_told_once_to_hand_off_from_its_own_usage(tmp_path: Path
     _append(record, child(context_policy.BOUNDARY_TOKENS + 1))
     notice = boundary_notice(_SESSION, payload, environ)
     assert notice is not None and "context_handoff" in notice and "process-loop" not in notice
+    assert f"{context_policy.HANDOFF_MIN_RESPONSES}応答を超えて" in notice
     assert boundary_notice(_SESSION, payload, environ) is None
     _append(record, {**child(1), "type": "system", "subtype": "compact_boundary"}, child(context_policy.BOUNDARY_TOKENS + 2))
     assert boundary_notice(_SESSION, payload, environ)

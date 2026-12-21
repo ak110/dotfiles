@@ -36,6 +36,7 @@ class FakeOps:
         self.status: dict[str, str | None] = {}
         self.tokens: dict[str, float] = {}
         self.quota: dict[str, quota_failure.Failure] = {}
+        self.errors: dict[str, str] = {}
         """照会で利用上限・残高不足の失敗と判定される会話と、その判定（`supervisor_records.quota`の値）。
 
         pyfltr: allow-comment
@@ -125,6 +126,7 @@ class FakeOps:
             session_id in self.held,
             *self.connections.get(session_id, (None, None)),
             session_id in self.unauthenticated,
+            self.errors.get(session_id, ""),
         )
 
     def send(self, session_id: str, text: str) -> str | None:

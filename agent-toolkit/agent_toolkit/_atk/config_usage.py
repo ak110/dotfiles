@@ -182,7 +182,7 @@ def _window_display_name(window: StoredWindow) -> str:
     elif kind in ("session", "weekly_all"):
         target = "全体"
     elif kind == "weekly_scoped":
-        target = f"{_scope_label(scope)}（全体の週次枠の内数）"
+        target = f"{_scope_label(scope)}（全体の週の利用枠の内数）"
     return " · ".join(filter(None, (period, target)))
 
 
@@ -286,7 +286,7 @@ _WAIT_TEXT = {"never": "待たない", "five-hour": "5時間枠の上限だけ�
 
 def limit_policy_line(engine: str) -> str:
     policy, origin = config_resolution.limit_policy_with_origin(engine)
-    reserve = "取り置かない" if policy.reserve_percent is None else f"週枠の{policy.reserve_percent}%"
+    reserve = "取り置かない" if policy.reserve_percent is None else f"週の利用枠の{policy.reserve_percent}%"
     source = "期間配分の判断" if origin == "decision" else "初回方針"
     if engine == "claude":
         state = read_settings()
@@ -496,7 +496,7 @@ def dispatch(
         print(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、見込み={forecast}"
             + (
-                "（週次枠は取り置かない。直近の消費速度で次回リセットより前に100%へ達する見込みのときだけ、"
+                "（週の利用枠は取り置かない。直近の消費速度で次回リセットより前に100%へ達する見込みのときだけ、"
                 "従量課金の週予算も工程の候補にある他のエンジンもなければ、着手済みの作業を仕上げる起動を除く新しい起動を後回しにする"
                 f"。{stop_text}）"
                 if claude_guard["enabled"]

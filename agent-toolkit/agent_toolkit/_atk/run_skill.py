@@ -114,7 +114,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "完全一致する時はモードに使い、残りを自由記述として保持する。"
         ),
     )
-    parser.add_argument("--resume", metavar="RUN_ID", help="保存した実行識別子の会話を、元の入力・報告先と残時間で再開する。")
+    parser.add_argument(
+        "--resume", metavar="RUN_ID", help="保存した実行識別子のセッションを、元の入力・報告先と残時間で再開する。"
+    )
     parser.add_argument(
         "--isolated-private-notes",
         metavar="PATH",

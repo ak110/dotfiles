@@ -36,7 +36,7 @@ def test_claude_guide_resumes_the_session_id_in_the_work_directory(opus: bool, c
 def test_engines_without_a_known_id_read_it_from_the_environment(engine: str, variable: str, resume: str) -> None:
     guide = run_skill_execution.resume_guide(engine, None, _WORK, host="host-a", os_name="posix")
 
-    assert f"再開コマンド`cd '/work/my repo' && {resume} <会話ID>`" in guide
+    assert f"再開コマンド`cd '/work/my repo' && {resume} <セッションID>`" in guide
     assert f"環境変数`{variable}`の値に置き換える" in guide
     assert "ホスト`host-a`" in guide
 
@@ -65,4 +65,4 @@ def test_launched_goal_carries_the_guide_for_the_launched_session(
     if engine == "claude":
         assert f"--resume {argv[argv.index('--session-id') + 1]}`" in goal
     else:
-        assert "codex resume <会話ID>" in goal and "CODEX_THREAD_ID" in goal
+        assert "codex resume <セッションID>" in goal and "CODEX_THREAD_ID" in goal

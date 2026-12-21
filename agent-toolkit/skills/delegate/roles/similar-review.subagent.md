@@ -27,7 +27,7 @@ startup_documents:
 - 見つけた同種誤りは同じ作業で直し、独立前提が要る箇所は影響と修正方針を渡し、担当範囲外は事象・原因・修正方針を依頼元へ返す（横断追従手順があるリポジトリ間変更ではそれを使い、分担時も依頼側が結果を回収して採否を決める）。
 <!-- bugfix:similar-scope:end -->
 
-Git管理下は`git grep -E`、WIは`atk wi grep`、会話履歴は`session-review-evidence`で走査し、検索式と保存出力からの正確な件数を記録する。
+Git管理下は`git grep -E`、WIは`atk wi grep`、セッションの履歴は`session-review-evidence`で走査し、検索式と保存出力からの正確な件数を記録する。
 
 ## 出力
 

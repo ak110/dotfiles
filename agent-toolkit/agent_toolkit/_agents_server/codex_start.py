@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     codex_providers,
     codex_resume_state,
     codex_types,
+    connection_kind,
     session_identity,
     shared_roots,
 )
@@ -227,6 +228,7 @@ class CodexStartMixin:
             codex_state_provider=thread_response.get("modelProvider") or (selection.primary if selection else None),
             codex_attempted_provider_ids=attempted,
         )
+        await connection_kind.confirm_codex(session, client.request)
         self.sessions[session_id] = session
         await session.attach_executor_async(_client_pid(client))
         initialize_turn(session)
@@ -472,6 +474,7 @@ class CodexStartMixin:
         initialize_turn(session)
         try:
             client, writer_session_id = await self._resume_thread_reconnecting(session, client, handoff_prompt)
+            await connection_kind.confirm_codex(session, client.request)
             if writer_session_id is not None:
                 self._writer_session_ids[session.session_id] = writer_session_id
 
