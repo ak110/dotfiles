@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import antigravity_usage, config, config_resolution, config_usage, usage_refresh
+from agent_toolkit._atk import antigravity_usage, config, config_resolution, config_usage, payg_launch, usage_refresh
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import (
@@ -407,8 +407,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
         return released
 
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
-    monkeypatch.setattr(config_usage.payg_launch, "available", lambda *_args: False)
-    monkeypatch.setattr(process_loop_status.payg_launch, "available", lambda *_args: False)
+    monkeypatch.setattr(payg_launch, "available", lambda *_args: False)
     monkeypatch.setattr(claude_quota_guard, "observed", lambda **kwargs: (window, prediction))
     monkeypatch.setattr(claude_quota_guard, "released_at", release)
 

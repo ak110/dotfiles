@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_launch, payg_peers
+from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_peers
 from agent_toolkit._atk.config_usage_view import _OTHER_CANDIDATES as _OTHER_CANDIDATES
 from agent_toolkit._atk.config_usage_view import MODEL_ORDER_POLICY as MODEL_ORDER_POLICY
 from agent_toolkit._atk.config_usage_view import USAGE_METADATA_FIELDS as USAGE_METADATA_FIELDS
@@ -422,6 +422,9 @@ def dispatch(
         margin_percent=str(codex_policy.reserve_percent or 0),
         account=codex_account,
     )
+    # payg_launchはcodex_connection経由でconfigを読み、先頭でimportすると循環する。  pyfltr: allow-comment
+    from agent_toolkit._atk import payg_launch  # noqa: PLC0415
+
     claude_guard = claude_quota_guard.status(
         enabled=config_resolution.claude_weekly_guard_enabled(),
         payg_available=payg_launch.available("claude", "execute"),
