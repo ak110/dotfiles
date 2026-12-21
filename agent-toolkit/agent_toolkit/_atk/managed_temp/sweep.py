@@ -592,13 +592,26 @@ def _reclaim_space(
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
     registered_sessions = functools.cache(_finished.registered_sessions)
+    finished_sessions = _finished.FinishedSessions(recorded_sessions)
+    automated_cutoff_ns = max(cutoff_ns, now_ns - paths.AUTOMATED_SESSION_MAX_AGE_SECONDS * _NANOSECONDS_PER_SECOND)
     retained: dict[pathlib.Path, tuple[int, str]] = {}
 
     def candidate(child: pathlib.Path) -> _PressureCandidate | None:
         metadata = child.lstat()
-        if _protected(child, metadata, protected_sessions):
+        if paths.is_link(metadata) or child in protected_sessions or plugin_root_in_use(child):
             return None
         directory = stat.S_ISDIR(metadata.st_mode)
+        automated_early = False
+        by_registry = False
+        if (
+            directory
+            and not caches_only
+            and not (after_daily_sweep and child.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-"))
+            and child.name.startswith((f"{creation.SESSION_TEMP_PREFIX}-", "work-contract-", "review-batch-"))
+        ):
+            automated_early, by_registry = finished_sessions.automated_reclaimable(child, temp_root)
+        if has_live_owner(child, own_owner=not by_registry):
+            return None
         with (
             permissions.directory(child, expected=metadata)
             if directory and _DESCRIPTOR_WALK
@@ -625,7 +638,7 @@ def _reclaim_space(
                 if not session or caches_only:
                     return None
                 scope = _ReclaimScope.WORKTREE_CONTENTS
-            elif not caches_only and latest < cutoff_ns:
+            elif not caches_only and (latest < cutoff_ns or (automated_early and latest < automated_cutoff_ns)):
                 scope = _ReclaimScope.EXPIRED
             elif (
                 directory
@@ -908,6 +921,7 @@ def _daily_sweep(
     finished_sessions = _finished.FinishedSessions(recorded_sessions)
     plugin_root_cutoff_ns = max(cutoff_ns, now_ns - paths.PLUGIN_ROOT_MAX_AGE_SECONDS * _NANOSECONDS_PER_SECOND)
     finished_cutoff_ns = max(cutoff_ns, now_ns - paths.FINISHED_SESSION_MAX_AGE_SECONDS * _NANOSECONDS_PER_SECOND)
+    automated_cutoff_ns = max(cutoff_ns, now_ns - paths.AUTOMATED_SESSION_MAX_AGE_SECONDS * _NANOSECONDS_PER_SECOND)
 
     for child in _sweep_entries(temp_root, state_root):
         try:
@@ -937,11 +951,21 @@ def _daily_sweep(
                 )
             child_cutoff_ns = plugin_root_cutoff_ns if child.name.startswith(PLUGIN_ROOT_PREFIX) else cutoff_ns
             own_owner = True
-            if session and (latest < finished_cutoff_ns or has_git):
-                # 終了を確かめた会話の領域は、7日を待たず最終更新から1日で回収する。  # pyfltr: allow-comment
-                early, by_registry = finished_sessions.reclaimable(child)
-                if early:
-                    child_cutoff_ns, own_owner = finished_cutoff_ns, not by_registry
+            if session and (latest < automated_cutoff_ns or has_git):
+                # 終了を確かめた会話の領域は、手動起動は1日、自動起動は1時間で回収する。  # pyfltr: allow-comment
+                window, by_registry = finished_sessions.reclaim_window(child)
+                if window is not None:
+                    early_cutoff_ns = (
+                        automated_cutoff_ns if window == paths.AUTOMATED_SESSION_MAX_AGE_SECONDS else finished_cutoff_ns
+                    )
+                    child_cutoff_ns, own_owner = early_cutoff_ns, not by_registry
+            elif (
+                stat.S_ISDIR(metadata.st_mode)
+                and child.name.startswith(("work-contract-", "review-batch-"))
+                and latest < automated_cutoff_ns
+                and finished_sessions.automated_reclaimable(child, temp_root)[0]
+            ):
+                child_cutoff_ns = automated_cutoff_ns
             if _examine(
                 state_root,
                 child,
