@@ -260,6 +260,58 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
     assert targets(tests) == changed_tests
 
 
+@pytest.mark.parametrize("case", ["marked", "marked-again", "main-failed-first", "advanced"])
+def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "src/a_test.py").write_text("def test():\n    pass\n", encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    marked = "import pytest\n@pytest.mark.browser\ndef test_screen():\n    pass\n"
+    for name in ("one_test.py", "two_test.py"):
+        (repo / "src" / name).write_text(marked, encoding="utf-8")
+    first = commit_all(repo, "H1")
+    if case == "advanced":
+        (repo / "src/a_test.py").write_text("def test():\n    assert True\n", encoding="utf-8")
+        commit_all(repo, "H2")
+    lint = [{"kind": "header", "commands": ["ruff-format"], "run_id": "LINT"}, {"kind": "summary", "exit": 0}]
+    main_code = 1 if case == "main-failed-first" else 0
+    main = [
+        {"kind": "header", "commands": ["pytest"], "run_id": "MAIN"},
+        {"kind": "summary", "exit": main_code, "completion": "completed"},
+    ]
+    lines = [
+        pyfltr_precommit._INPUTS_LINE + pyfltr_precommit._inputs_identity(),
+        *([pyfltr_precommit._LINT_REUSED_LINE] if case == "marked-again" else [*lint, *main]),
+        pyfltr_precommit._MARKED_STAGE_LINE,
+        {"kind": "header", "commands": ["pytest"], "run_id": "MARKED"},
+        {"kind": "diagnostic", "command": "pytest", "file": "src/two_test.py", "messages": [{"line": 1, "msg": "x"}]},
+        {"kind": "command", "command": "pytest", "status": "failed", "rc": 1},
+        {"kind": "summary", "exit": 1, "completion": "completed"},
+    ]
+    stdout = tmp_path / "stdout.bin"
+    stdout.write_text("\n".join(line if isinstance(line, str) else json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    record = tmp_path / "record.json"
+    record.write_text(json.dumps({"git_head": first, "stdout_path": str(stdout)}), encoding="utf-8")
+    monkeypatch.setenv(pyfltr_precommit._PREVIOUS_RECORD_ENV, str(record))
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", list)
+    monkeypatch.setattr(
+        pyfltr_precommit, "_collected_files", lambda _root, paths, options: set(paths) if options else {repo / "src/a_test.py"}
+    )
+    launched = _record_pyfltr(monkeypatch, pytest_code=0, whole=[])
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
+
+    targets = [{pathlib.Path(path).name for path in argv if path.startswith(str(repo))} for argv in launched]
+    if case.startswith("marked"):
+        assert targets == [{"two_test.py"}]
+    else:
+        # 前回の本体が失敗していた出力は絞る根拠にせず、HEADが進めばlintと印付きの試験の全件を実行する。  pyfltr: allow-comment
+        assert len(targets) >= 2 and targets[-1] == {"one_test.py", "two_test.py"}
+
+
 @pytest.mark.parametrize("changed", ["static", "other"])
 def test_integration_runs_node_screen_tests_when_screen_scripts_change(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed: str
