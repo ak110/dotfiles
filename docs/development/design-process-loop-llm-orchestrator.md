@@ -1021,19 +1021,19 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
 
    登録の出力に`sandbox.invalid/team/alpha`が出ることを確かめる。
 
-3. キューへ、互いに独立した小さなAWIを2件置く。
+3. 互いに独立した小さなAWIの原稿を2件作り、まず1件目だけをキューへ置く（2件目は手順5で1件目のレーン担当の起動を観測した後に投入する）。
 
    ```bash
    for name in one two; do
      printf '%s\n' '---' 'kind: feature' '---' "# $name.txtを加える" '' '## 反映内容と反映先' '' \
        "- リポジトリの直下に、内容が\`$name\`の1行だけの\`$name.txt\`を加える。" '' '## 完成条件' '' \
        "- \`$name.txt\`の内容が\`$name\`の1行である。" > "$R/$name.md"
-     "$ATK" wi add --body-file="$R/$name.md" --target-repo="$R/alpha" --source=agent
    done
+   "$ATK" wi add --body-file="$R/one.md" --target-repo="$R/alpha" --source=agent
    "$ATK" wi list --state=processable --selection-candidates --configured-repos
    ```
 
-   2件が`$R/notes`にあり、`git -C "$R/alpha" ls-remote origin`がmainを返すことを確かめる。
+   1件目が`$R/notes`にあり、`git -C "$R/alpha" ls-remote origin`がmainを返すことを確かめる。
 4. 定期の仕事のうち、実環境の`~/dotfiles`を更新する`dotfiles-update`を止める。
    `HOME`を隔離しないため、止めないと、起動の約30分後に新しい公開候補を実環境へ反映する。
    実施時刻を1日先として記録し、試走の間に期日が来ないようにする。
@@ -1049,7 +1049,9 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
 5. `"$ATK" wi process-loop run --launched-code`を前景で起動する。
    agents_serverと担当も作業ツリーの配布物で動く。
    `--launched-code`がないと、スーパーバイザーは作業ツリーの隣の`.local-plugin-marketplace`の公開中の配布物へ移る。
-   起動直後に、手順1の環境を設定した別のシェルから`"$ATK" wi process-loop tell`で、レーンを同時に1本までと伝える。
+   起動直後に手順1の環境を設定した別のシェルから`"$ATK" wi process-loop tell`で、レーンは同時に1本までとし1本のレーンに1件だけ割り当てると伝える。
+   1件目のレーン担当の起動を観測したら、同じ別のシェルから`"$ATK" wi add --body-file="$R/two.md" --target-repo="$R/alpha" --source=agent`で2件目を投入する。
+   レーンが生きている間（担当の起動から`integrated`の報告まで）に`"$ATK" lane delete --list --session-id <スーパーバイザーの会話ID>`も記録する。
 6. 2件目の選定を観測するか60分たったら、同じ別のシェルから`"$ATK" wi process-loop stop`で止める。
    管理サービスは、一時領域を消す前に`.claude/skills/verify/SKILL.md`「後始末」の隔離した保存先の手順で止める。
    その手順の`<R>`には、この節の`$R`ではなく`$AGENT_TOOLKIT_STORAGE_ROOT`の値（`$R/state`）を入れる。
@@ -1057,11 +1059,12 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
 次のすべてを1回の実行の記録で対応付けられれば合格とする。
 
 1. スーパーバイザーの状態（状態領域の`process-loop/supervisor/state.json`）の`orchestrator`にオーケストレーターの会話IDがあり、オーケストレーターがスーパーバイザーの起動で動いた。
-2. 1件目のWIのレーンが`atk lane delete --list --session-id <スーパーバイザーの会話ID>`にあり、そのWIの所有がスーパーバイザーの会話IDである。
+2. レーンが生きている間に記録した`atk lane delete --list --session-id <スーパーバイザーの会話ID>`に1件目のWIのレーンがある。
+   `$R/notes`（private-notes）のcommit履歴で、そのWIの所有がレーン作成直後はスーパーバイザーの会話ID、担当の着手後は担当の会話ID（`kind: delegate`）である。
 3. 担当の登録（状態領域の`agents-server/sessions/<担当の会話ID>.json`）の`launcher_session_id`が、起動の経路と合う。
    `atk agents start`ならスーパーバイザーの会話ID、MCPならその時のオーケストレーターの会話IDである。
    どちらの担当へもオーケストレーターが追送できる。
-4. 担当のturn終了が待機記録に連番Nの行（`recipient`がスーパーバイザーの会話ID）として出て、オーケストレーターの発話記録（`atk agents logs <オーケストレーター>`）のスーパーバイザーの伝言に`[end-N]`が1回だけある。
+4. 担当のturn終了が待機記録に連番Nの行（`recipient`がスーパーバイザーの会話ID）として出て、オーケストレーターの発話記録（`atk agents logs <オーケストレーター> --verbose`）のスーパーバイザーの伝言に`[end-N]`が1回だけある。
    同じ`[end-N]`が再び届いたときにオーケストレーターが処理を重ねていない。
 5. その伝言の後のオーケストレーターのturnで2件目が選定され、1件目と同じWIのレーンが2本目に作られていない（二重選定0件）。
 6. レーンのブランチ先端と担当の報告（`atk lane report`）が一致する。
