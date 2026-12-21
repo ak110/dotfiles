@@ -351,7 +351,7 @@ def problems(
 
 
 _REVIEW_NEXT_ACTION = (
-    "。根拠: agent-toolkit:process-wi/SKILL.md「統合の許可（オーケストレーター）」（マージありは実行レビューの合格を要し、"
+    "。根拠: agent-toolkit:process-wi/SKILL.md「レーンの統合」（マージありは実行レビューの合格を要し、"
     "自己照合では代えない）。次の操作: agent-toolkit:exec-reviewで実行レビューを起動し、合格の証拠をreviewへ入れて"
     "同じコマンドで報告し直す。マージせずに最終化する報告ならmergeをfalseにする"
 )

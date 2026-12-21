@@ -367,7 +367,7 @@ def test_schema_and_save_agree_on_review_by_merge(
         assert code == 1 and saved == []
         assert ("reviewが無い" if review is _ABSENT else "reviewがnull（phaseがintegration_readyでmergeがtrue") in output
         # マージありは実行レビューへ戻る根拠と次の操作を示し、マージなしの書き漏らしには示さない。  pyfltr: allow-comment
-        guided = "「統合の許可（オーケストレーター）」" in output and "agent-toolkit:exec-reviewで実行レビューを起動" in output
+        guided = "「レーンの統合」" in output and "agent-toolkit:exec-reviewで実行レビューを起動" in output
         assert guided is merge
         return
     assert code == 0, output
