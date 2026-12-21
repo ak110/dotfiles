@@ -39,6 +39,7 @@ _MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
 # atk lane integrateが、失敗後に直した候補の再実行で前回の実行記録（record.json）を渡す環境変数。  pyfltr: allow-comment
 _PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 _INPUTS_LINE = "統合の検証: 入力の同定値 "
+_LINT_REUSED_LINE = "統合の検証: 前回のlintを使う: "
 # 変わると全試験の前提が変わるため、再実行を絞らずに全体を実行するファイル。  pyfltr: allow-comment
 _TEST_PREMISE_NAMES = frozenset({"pyproject.toml", "uv.lock", "conftest.py", ".python-version"})
 _TEST_PREMISE_PATHS = frozenset(
@@ -520,12 +521,16 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
     ):
         # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
-        if lint := _run_pyfltr(root, executable, [*excluded, "pytest", *_WHOLE_TREE_LINTERS], lint_paths):
-            return lint
-        if whole := _run_whole_tree_linters(root, executable, config):
-            return whole
+        same_head = narrowed is not None and _previous_head() == _head(root)
+        if same_head:
+            print(f"{_LINT_REUSED_LINE}前回と同じHEADのため、前回に成功した検査は実行しない", flush=True)
+        else:
+            if lint := _run_pyfltr(root, executable, [*excluded, "pytest", *_WHOLE_TREE_LINTERS], lint_paths):
+                return lint
+            if whole := _run_whole_tree_linters(root, executable, config):
+                return whole
         others = [name for name in config.commands if name != "pytest"]
-        patterns = config.values.get("pytest-always-targets", [])
+        patterns = [] if same_head else config.values.get("pytest-always-targets", [])
         targets = changed_tests if narrowed is None else narrowed
         if code := _run_tests(root, executable, others, targets, patterns, label=label):
             return code
@@ -605,7 +610,7 @@ def _narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> 
 
     前回（H1）がlintを通りpytestの試験の失敗だけで終わり、失敗ファイルを取り出せ、HEADの外の入力が同じで、
     H1からHEADまでに試験の前提ファイルが変わっていないときだけ、前回の失敗ファイルとH1から変わった試験を返す。
-    常時対象の試験は呼び出し側が加える。
+    HEADがH1から進んでいれば、常時対象の試験は呼び出し側が加える。
     pyfltr: allow-comment
     """
     if not previous:
@@ -624,8 +629,8 @@ def _narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> 
     ancestor = git_command.run(
         ["merge-base", "--is-ancestor", head, "HEAD"], root, capture_output=True, timeout=_QUERY_TIMEOUT_SECONDS
     )
-    if ancestor.returncode != 0 or _head(root) == head:
-        return _full_run(label, f"前回のHEAD（{head}）が今のHEADの真の祖先でない")
+    if ancestor.returncode != 0:
+        return _full_run(label, f"前回のHEAD（{head}）が今のHEADの祖先でない")
     names = [
         os.fsdecode(name)
         for name in git_command.run(
@@ -646,9 +651,13 @@ def _narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> 
     targets = sorted({*failed, *changed})
     print(
         f"{label}: 前回の失敗した実行（{previous}、pyfltrのrun_id {detail}）から再実行を絞る: "
-        f"前回の失敗{len(failed)}件と前回から変わった試験{len(changed)}件の計{len(targets)}ファイルと常時対象の試験を実行する"
+        f"前回の失敗{len(failed)}件と前回から変わった試験{len(changed)}件の計{len(targets)}ファイルを実行する"
     )
     return targets
+
+
+def _previous_head() -> str:
+    return json.loads(pathlib.Path(os.environ[_PREVIOUS_RECORD_ENV]).read_text(encoding="utf-8"))["git_head"]
 
 
 def _full_run(label: str, reason: str) -> None:
@@ -697,8 +706,9 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
         elif runs and item.get("kind") == "summary":
             runs[-1]["summary"] = item
     lints, pytest_run = runs[:-1], runs[-1] if runs else None
+    reused = any(line.startswith(_LINT_REUSED_LINE) for line in lines)
     if (
-        not lints
+        not (lints or reused)
         or pytest_run is None
         or any("pytest" in lint["header"].get("commands", []) for lint in lints)
         or pytest_run["header"].get("commands") != ["pytest"]

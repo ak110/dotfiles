@@ -1,5 +1,5 @@
 ---
-verified-digest: 584963abf82cc16d193ee137a846779785f67ec25d4580154b40f4105aa30b10
+verified-digest: d16be9ce5f5a727e5719202f9616e410b094087b4709ebe09e5de6d718b700d6
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -232,6 +232,9 @@ Linuxで11シナリオ（52秒）が通った。
 2026年12月21日、統合先と取り込み元の系統の取得済み追跡refに含まれるcommitを、統合前と公開前の照合から外した（WI 20261218-120916-001）。
 Linuxで全16シナリオを再実行し、違反はなかった。
 公開済みの系統を複数持つ構成はシナリオになく、`lane_integration_published_test.py`で確かめる。
+同日、受領記録へ所要時間・引数のダイジェスト・失敗した試験の欄を足し、必須検査の再実行へ同じHEADの前回の失敗記録も渡すようにした（WI 20261218-153100-001、WI 20261220-132600-001）。
+Linuxで全16シナリオを再実行し、違反はなかった。
+再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
 
 ## 検査が働く証拠
 

@@ -12,6 +12,7 @@ from agent_toolkit._common import session_launchers, task_documents
 
 LANE_INPUT = "レーン識別子"
 EXEC_ROLE = "exec.subagent.md"
+_STEP_DIGEST = re.compile(r"-[0-9a-f]{8}$")
 _PERMIT_LINE = re.compile(r"(?:^|: ?)統合許可(?:$|[。、\s])")
 
 
@@ -55,8 +56,15 @@ def _reported_blocker_kind(path: pathlib.Path, record_path: pathlib.Path, lane: 
 
 
 class VerificationRun(TypedDict):
+    """統合時検証の1回の実行。`at`は終了時刻とし、記録に無い値はNoneとする。  pyfltr: allow-comment"""
+
+    step: str
+    argv_digest: str | None
+    started_at: float | None
+    elapsed: float | None
     at: float
     failed: bool
+    reused: bool
 
 
 class Stage(TypedDict):
@@ -75,11 +83,22 @@ class Timeline(TypedDict):
     integration_permits: int | None
     verification_runs: int | None
     verification_failures: list[float] | None
+    verification_steps: list[VerificationRun] | None
     review_count: int | None
 
 
+def _measured(payload: dict[str, Any]) -> tuple[float | None, float | None]:
+    timing = payload.get("timing")
+    if not isinstance(timing, dict):
+        return None, None
+    elapsed = timing.get("elapsed")
+    valid = isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and elapsed >= 0
+    return stamp_of(timing.get("started_at")), float(elapsed) if valid else None
+
+
 def _verification_runs(record: dict[str, Any]) -> list[VerificationRun] | None:
-    # 時刻は実行ごとにコピーした`record.json`の更新時刻（実行の終了後に書かれる）とする。  # pyfltr: allow-comment
+    # 終了時刻は計測した開始時刻と所要時間から求める。  # pyfltr: allow-comment
+    # 計測のない旧い記録と、前の成功を使い回した記録は`record.json`の更新時刻とする。  # pyfltr: allow-comment
     try:
         directory = lane_records.integration_directory(record)
     except KeyError, TypeError:
@@ -96,7 +115,20 @@ def _verification_runs(record: dict[str, Any]) -> list[VerificationRun] | None:
         if not isinstance(payload, dict):
             return None
         failed = payload.get("child_exit_code") != 0 or payload.get("timed_out") is True
-        runs.append({"at": stamp, "failed": failed})
+        started, elapsed = _measured(payload)
+        reused = payload.get("reused_from") is not None
+        digest = payload.get("argv_digest")
+        runs.append(
+            {
+                "step": _STEP_DIGEST.sub("", path.parent.parent.name),
+                "argv_digest": digest if isinstance(digest, str) else None,
+                "started_at": started,
+                "elapsed": elapsed,
+                "at": stamp if reused or started is None or elapsed is None else started + elapsed,
+                "failed": failed,
+                "reused": reused,
+            }
+        )
     return sorted(runs, key=lambda item: item["at"])
 
 
@@ -244,5 +276,6 @@ def collect(
         "integration_permits": None if permits is None else permits.get(lane),
         "verification_runs": None if runs is None else len(runs),
         "verification_failures": None if runs is None else [run["at"] for run in runs if run["failed"]],
+        "verification_steps": runs,
         "review_count": None if review_sessions is None else _review_count(lane, entries, review_sessions),
     }
