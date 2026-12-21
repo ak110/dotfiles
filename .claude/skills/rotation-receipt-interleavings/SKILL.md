@@ -1,5 +1,5 @@
 ---
-verified-digest: 45a1fb9e53e5e3ed22602dfe395c3411ab16f7b6dfd5fd341535ded01227a7f8
+verified-digest: 9c8fb56f77bbc79bb4bfaf16f8854dce0f0ad31855dfbba468c87530b485f5e4
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -91,6 +91,8 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 2026年12月21日、0件の判定の診断で状態ファイルの不在と解釈の失敗を分けて示す変更（WI 20261221-103611-001）の後に、上の3コマンドと変異2件を実行した。
 到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
 待機の判定と終了コードは変わらず、表示の違いはモデルの外で`_agents_server/wait_origins_test.py`が直接確かめる。
+同日、自動再開が引き取った結果の印へ引き取った主体を書く変更（WI 20261218-161811-001）の後にも、上の3コマンドと変異2件を実行し、同じ結果だった。
+印は案内と回収の順序を変えず、主体の区別はモデルの外で`_agents_server/manager_recovery_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 

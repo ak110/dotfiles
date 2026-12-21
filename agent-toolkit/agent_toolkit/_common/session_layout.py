@@ -88,6 +88,10 @@ def results_directory(root_session_id: str, state_root: pathlib.Path | None = No
     return status_directory(root_session_id, state_root) / "results"
 
 
+AUTO_RESUME_COLLECTOR = "auto-resume"
+"""自動再開が引き取った結果の印に書く本文。委譲元が回収した結果の印は空のままにする。  pyfltr: allow-comment"""
+
+
 def published_markers_directory(results: pathlib.Path, session_id: str) -> pathlib.Path:
     """結果を公開した終了ごとの印（`<turn番号>-<終了時刻のSHA-256>`）を置く、sessionごとのディレクトリを返す。
 

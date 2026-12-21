@@ -53,7 +53,14 @@ from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
 from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
 from agent_toolkit._atk import codex_connection
-from agent_toolkit._common import connection_limit, registry_index, session_registry, startup_features, task_documents
+from agent_toolkit._common import (
+    connection_limit,
+    registry_index,
+    session_layout,
+    session_registry,
+    startup_features,
+    task_documents,
+)
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.delivery_class import RESENDABLE
 from agent_toolkit._common.next_action import ActionableError
@@ -645,7 +652,9 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 provider_args["handoff_prompt"] = resume_state.prompt
             if supersede_interruption and self._is_registry_resume_state(resume_state):
                 try:
-                    taken = await self._take_stopped_result(session_id, resume_state, collector="auto-resume")
+                    taken = await self._take_stopped_result(
+                        session_id, resume_state, collector=session_layout.AUTO_RESUME_COLLECTOR
+                    )
                 except retained_results.ResultBeingCollected as busy:
                     if self._status_writer is not None and session_id in self._recovery_targets:
                         self._status_writer.show_recovery_wait(resume_state)

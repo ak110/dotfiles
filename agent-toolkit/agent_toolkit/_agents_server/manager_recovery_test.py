@@ -18,6 +18,7 @@ import pytest
 from agent_toolkit._agents_server import (
     agents_wait,
     launch_requests,
+    manager_resume,
     mcp_tools,
     notify,
     retained_results,
@@ -280,6 +281,42 @@ async def test_recovery_overlapping_collection_tells_the_parent_it_will_not_resu
             while not any("delegation_recovery_skipped" in record.getMessage() for record in recovery_log.records):
                 await owner.wait()
         assert not backend.resume_calls
+
+
+@pytest.mark.asyncio
+async def test_resume_stopped_after_taking_the_result_is_continued_by_the_next_manager(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    async with _mcp_owner(monkeypatch, tmp_path, "old-root", "parent", "claude"):
+        started = await mcp_tools.start(str(tmp_path), mode="explore", prompt="中断した作業", model_type="chores_fast")
+    identifier = started["session_id"]
+    original = shared_layout.results_directory("old-root", tmp_path) / f"{identifier}.json"
+    waiting = asyncio.Event()
+
+    async def wait_for_capacity(*_args: Any, **_kwargs: Any) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    async def run_until_stopped() -> None:
+        async with _mcp_owner(monkeypatch, tmp_path, "second-root", "parent", "claude", ready_for_requests=True):
+            pytest.fail("再開の空き待ちを終えずに起動した")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manager_resume.admission, "acquire", wait_for_capacity)
+        stopped = asyncio.create_task(run_until_stopped())
+        async with asyncio.timeout(20):
+            await waiting.wait()
+        assert not original.exists()
+        stopped.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stopped
+
+    async with _mcp_owner(monkeypatch, tmp_path, "third-root", "parent", "claude", ready_for_requests=True) as (_, backend):
+        async with asyncio.timeout(20):
+            while not backend.resume_calls:
+                await asyncio.sleep(0.05)
+    assert backend.resume_calls == [identifier]
 
 
 @pytest.mark.asyncio

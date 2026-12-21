@@ -49,7 +49,10 @@ stdio転送のEOFと、会話を制御するserviceの終了は別々の停止�
 - 「失敗が続く会話の移譲を一時停止します」: 同じ移譲先で12回続けて失敗した。
   以後は15分間隔で試し、移譲先が変われば直ちに試す。
   この後の失敗は記録しないため、警告が止まっても移譲の成功を意味しない。
-  成否は、登録簿（状態ディレクトリの`agents-server/sessions/<session_id>.json`）の`server_instance`が変わったかで確かめる。
+  成否は2つの`server_instance`を比べて確かめる。
+  会話の所有元は登録簿`state_dir/agents-server/sessions/<session_id>.json`にある。
+  受付世代は`state_dir/services/agents-server/generations.json`の`current`が指す項目にある。
+  一致すれば移譲済みで、違えばまだ別の世代が所有している。
   未送信と確かめた失敗は6回で止め、文言が「未対応の会話状態の移譲」に変わる。
 - 「閉じ終えた生I/Oの参照を外して移譲を続けます」: 所有の記録に従って会話を移すか手放す処理へ進んだ。
 - `delegation_recovery_skipped ... reason=result_collected`: 所有元の停止で中断した会話の結果を委譲元が回収済みのため、自動再開を見送った。
