@@ -835,7 +835,8 @@ def test_capacity_uses_unrecovered_registrations(tmp_path, monkeypatch, complete
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(names)), tmp_path)
     monkeypatch.setattr(RepositorySnapshot, "lane_limit", 4)
     records = [
-        {"record_path": f"{name}.json", "record": {"common_dir": str(repo.common_dir), "wis": [name]}} for name in names[:lanes]
+        {"record_path": str(tmp_path / f"{name}.json"), "record": {"common_dir": str(repo.common_dir), "wis": [name]}}
+        for name in names[:lanes]
     ]
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
     assigned = progress_evidence.Assignments(complete=complete, uncertain={repo.key} if uncertain else set())
@@ -856,7 +857,9 @@ def test_registered_lane_counts_only_for_its_upstream(tmp_path, monkeypatch, bra
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=(name,)), tmp_path)
     active = {"common_dir": str(repo.common_dir), "wis": [name], "base_branch": "worktree-develop"}
     recovered = dict(active, base_branch="master", recovery={"phase": "done"})
-    records = [{"record_path": f"{index}.json", "record": record} for index, record in enumerate((active, recovered))]
+    records = [
+        {"record_path": str(tmp_path / f"{index}.json"), "record": record} for index, record in enumerate((active, recovered))
+    ]
     monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": records, "errors": []})
     monkeypatch.setattr(progress_status.lane_records, "registered_branch", lambda _, base: base.removeprefix("worktree-"))
     observed = progress_findings.inspect_scope(scope, progress_evidence.Assignments(complete=False), 0, lambda *_: {})
