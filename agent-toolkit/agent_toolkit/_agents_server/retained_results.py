@@ -35,6 +35,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._common.session_layout import AUTO_RESUME_COLLECTOR
 
 type ResultEnd = tuple[int, str]
 
@@ -457,6 +458,9 @@ async def take_for_response(
                 _warn_unreadable(message)
             if (end := result_end(entry[1])) is not None:
                 mark_published(path, end)
+                if collector == AUTO_RESUME_COLLECTOR:
+                    # 再開の前に止まれば委譲元へ届かないため、委譲元の回収と区別する。  pyfltr: allow-comment
+                    _published(path, end).write_text(AUTO_RESUME_COLLECTOR, encoding="utf-8")
             return entry[0], project_retained_result(entry[1], state_root)
 
         try:

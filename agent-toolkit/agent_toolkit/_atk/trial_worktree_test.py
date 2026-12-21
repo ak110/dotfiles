@@ -1,4 +1,6 @@
+import argparse
 import errno
+import json
 import os
 import pathlib
 import subprocess
@@ -546,3 +548,64 @@ def test_trial_recovery_ignores_only_claude_bash_tool_prefix(repo, scan_processe
         assert not result.removed
         assert expected in result.reason
         assert trial.path.is_dir()
+
+
+_PREPARE = "import pathlib,sys; (pathlib.Path(sys.argv[1])/'made.ignored').write_text(sys.argv[2]); sys.exit(int(sys.argv[3]))"
+
+
+def _create_with_cli(repo: pathlib.Path, *options: str) -> int:
+    parser = argparse.ArgumentParser()
+    trial_worktree.build_parser(parser)
+    arguments = ["create", str(_target()), "--repo", str(repo), "--owner-pid", str(os.getpid()), *options]
+    return trial_worktree.dispatch(parser.parse_args(arguments))
+
+
+def _commands_file(tmp_path: pathlib.Path, exit_code: int) -> str:
+    file = tmp_path / "commands.json"
+    argv = [sys.executable, "-c", _PREPARE, "{worktree}", "{lane}", str(exit_code)]
+    file.write_text(json.dumps({"create": ["unused"], "prepare": argv}), encoding="utf-8")
+    return str(file)
+
+
+def test_create_runs_the_lane_prepare_procedure_and_finish_removes_its_output(repo, tmp_path, capsys):
+    assert _create_with_cli(repo, "--commands-file", _commands_file(tmp_path, 0)) == 0
+    output, error = capsys.readouterr()
+    created = json.loads(output)
+    assert (_target() / "made.ignored").read_text() == created["id"]
+    assert created["prepare"]["child_exit_code"] == 0 and not error
+    assert trial_worktree.finish(created["id"], discard=False, consumed=False, expected_path=None).removed
+
+
+def test_failed_prepare_keeps_the_trial_for_discard(repo, tmp_path, capsys):
+    assert _create_with_cli(repo, "--commands-file", _commands_file(tmp_path, 3)) == 1
+    output, error = capsys.readouterr()
+    assert not output and "prepare手順が終了3" in error
+    trial_id = (_target() / "made.ignored").read_text()
+    assert f"finish {trial_id} --discard" in error
+    assert trial_worktree.finish(trial_id, discard=True, consumed=False, expected_path=None).removed
+
+
+@pytest.mark.parametrize(
+    ("file", "content", "reason"),
+    [
+        (None, "", None),
+        (
+            ".claude/settings.json",
+            json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [{"type": "command", "command": "true"}]}]}}),
+            "WorktreeCreate hook",
+        ),
+        ("scripts/lane-commands.json", "{}", "scripts/lane-commands.json"),
+    ],
+)
+def test_create_reports_preparation_only_when_the_project_defines_one(repo, capsys, file, content, reason):
+    if file is not None:
+        (repo / file).parent.mkdir()
+        (repo / file).write_text(content, encoding="utf-8")
+        git_repository.commit_all(repo, "準備を定める")
+    assert _create_with_cli(repo) == 0
+    output, error = capsys.readouterr()
+    assert set(json.loads(output)) == {"id", "path", "ref"}
+    if reason is None:
+        assert not error
+    else:
+        assert reason in error and "--commands-file" in error

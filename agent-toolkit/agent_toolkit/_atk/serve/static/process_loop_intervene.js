@@ -29,14 +29,17 @@ let prepared = false;
 // pyfltr: allow-comment 結果の欄が示している伝言（ID、送信時に分かった届く範囲、確かめるボタン）。
 // pyfltr: allow-comment 照会の応答はこれと一致する時だけ反映し、後から送った伝言や起動の結果を古い応答で上書きしない。
 let shown = null;
-// pyfltr: allow-comment 画面が表示している場所（`host`は接続の値、`address`は伝言の宛先、`name`は場所の一覧での名前）。
+// pyfltr: allow-comment 画面が表示している場所（`host`は接続の値、`address`は伝言の宛先、`name`は場所の選択肢での名前）。
 // pyfltr: allow-comment 一覧が無い時（1か所だけ）は`name`がnull、動いている場所が無ければ全体がnull。どちらも送り先を選ぶ余地が無いため、宛先を付けず示さない。
 let place = null;
+// pyfltr: allow-comment 場所の切り替えの応答を待つ間は、宛先が決まらないため起動と1か所宛ての伝言を止める。
+// pyfltr: allow-comment 続けて守る指示は全部の場所へ届き、選んだ場所に依らないため止めない。
+let switching = false;
 
 function showDestination() {
-  destination.hidden = !details.open || !place?.name;
+  destination.hidden = !details.open || !(switching || place?.name);
   destination.replaceChildren(...(destination.hidden ? [] : textWithIdentifiers(
-    `伝言の送り先: ${keep.checked ? "動いている全部の場所と、後から動かし始めた場所" : place.name}`
+    `伝言の送り先: ${keep.checked ? "動いている全部の場所と、後から動かし始めた場所" : switching ? "取得中…" : place.name}`
   )));
 }
 
@@ -69,8 +72,8 @@ function setReason(message) {
 
 function setSending(value) {
   sending = value;
-  submit.disabled = value || !launchable;
-  tellSubmit.disabled = value;
+  submit.disabled = value || !launchable || switching;
+  tellSubmit.disabled = value || (switching && !keep.checked);
 }
 
 // pyfltr: allow-comment levelはsuccess・warning・errorのどれか。
@@ -89,6 +92,7 @@ function showResult(message, level, action = null) {
 async function loadTargets() {
   const current = ++loading;
   if (!prepared) setReason("起動するホストと対象リポジトリを確認しています…");
+  if (switching) return;
   let data;
   try {
     const query = place ? `?${new URLSearchParams({place: place.host})}` : "";
@@ -296,11 +300,16 @@ document.addEventListener("focusin", event => {
   if (details.open && !pressedInside && !details.contains(event.target)) details.open = false;
 });
 form.addEventListener("submit", send);
-keep.addEventListener("change", showDestination);
-document.addEventListener("atk-loop-place", ({detail}) => {
-  place = detail;
+keep.addEventListener("change", () => {
+  setSending(sending);
   showDestination();
-  if (prepared && launchHost === (place?.host ?? null)) return;
+});
+document.addEventListener("atk-loop-place", ({detail}) => {
+  switching = Boolean(detail?.switching);
+  if (!switching) place = detail;
+  setSending(sending);
+  showDestination();
+  if (!switching && prepared && launchHost === (place?.host ?? null)) return;
   // pyfltr: allow-comment 前の場所の候補で起動させないよう、読み直すまで起動の欄を閉じる。
   prepared = false;
   void loadTargets();

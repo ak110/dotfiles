@@ -17,9 +17,9 @@ import sys
 from collections.abc import Sequence
 from typing import Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import lane_deferred, lane_records
+from agent_toolkit._atk import config_repositories, lane_deferred, lane_records
 from agent_toolkit._atk.outcome import report_failure
-from agent_toolkit._atk.wi import entries, partial_record
+from agent_toolkit._atk.wi import branches, entries, partial_record
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -64,9 +64,12 @@ def _settlement(work: pathlib.Path, commits: frozenset[str], state: str, text: s
     return None
 
 
-def trailer_wis(work: pathlib.Path, base: str, head: str) -> list[TrailerWi]:
-    """`base`から`head`までのcommitのtrailerが示すWIと、その処置を名前順に返す。  pyfltr: allow-comment"""
-    traced = lane_deferred.wi_commits(work, base, head)
+def trailer_wis(work: pathlib.Path, base: str, head: str, published: Sequence[str] = ()) -> list[TrailerWi]:
+    """`base`から`head`までのcommitのtrailerが示すWIと、その処置を名前順に返す。
+
+    `published`（`published_heads`の結果）に含まれるcommitは、新たに送る作業ではないため数えない。  pyfltr: allow-comment
+    """
+    traced = lane_deferred.wi_commits(work, base, head, published)
     notes = locations.private_notes_root()
     found = entries.read_named_entries(notes, [(wi, wi) for wi in traced], target_repo=None)[0] if notes.is_dir() else []
     texts = {path.name: (state, text) for path, _, text, state, _ in found}
@@ -152,6 +155,32 @@ def published_head(work: pathlib.Path, branch: str) -> str | None:
     return (result.stdout.decode("utf-8").strip() or None) if result.returncode == 0 else None
 
 
+def _published_line(work: pathlib.Path, branch: str, settings: config_repositories.BranchSettings | None) -> str:
+    if settings is not None and branch in settings.branches:
+        return branch
+    result = git_command.run(
+        ["config", "--get-regexp", rf"^branch\.{re.escape(branch)}\.(remote|merge)$"], work, capture_output=True, check=False
+    )
+    upstream = dict(line.rsplit(" ", 1) for line in result.stdout.decode("utf-8").splitlines() if " " in line)
+    values = {key.rpartition(".")[2]: value for key, value in upstream.items()}
+    merge = values.get("merge", "")
+    if values.get("remote") != "origin" or not merge.startswith("refs/heads/"):
+        return branch
+    return merge.removeprefix("refs/heads/")
+
+
+def published_heads(work: pathlib.Path, branch: str) -> tuple[str, ...]:
+    """統合先の系統と、その取り込み元の系統（登録の`merge_from`）の、取得済み追跡refの先端を返す。
+
+    登録した系統でない統合先（ローカルの統合branch）の系統は、`origin`のupstreamから決める。
+    どちらの系統の追跡refも無ければ空になり、呼び出し側は公開済みのcommitを区別しない。  pyfltr: allow-comment
+    """
+    settings = branches.registry().get(git_remote.resolve_repo_identifier(str(work)) or "")
+    line = _published_line(work, branch, settings)
+    source = settings.merge_from.get(line) if settings is not None else None
+    return tuple(head for name in (line, source) if name is not None and (head := published_head(work, name)) is not None)
+
+
 class PublicationWi(TypedDict):
     name: str
     settlement: Settlement | None
@@ -197,7 +226,9 @@ def check(args: argparse.Namespace) -> Publication:
     if args.base == args.candidate or not lane_records.is_ancestor(work, args.base, args.candidate):
         raise ValueError(Check.AUTHORITY.explain("候補は公開先の基点から進んだ統合結果ではない"))
 
-    wis = trailer_wis(work, args.base, args.candidate)
+    # 別の送信先へは、統合先で公開済みのcommitも新たに送るため除かない。  pyfltr: allow-comment
+    published = published_heads(work, args.branch) if args.destination is None else ()
+    wis = trailer_wis(work, args.base, args.candidate, published)
     if unsettled := [wi for wi in wis if wi.settlement is None]:
         raise ActionableError(
             Check.MISTAKE.explain(
@@ -211,7 +242,9 @@ def check(args: argparse.Namespace) -> Publication:
                 f"全て済んだら同じコマンドを再実行する\n\n{partial_record.body(args.candidate)}"
             ),
         )
-    outgoing = lane_records.git(work, "rev-list", "--no-merges", f"{args.base}..{args.candidate}").splitlines()
+    outgoing = lane_records.git(
+        work, "rev-list", "--no-merges", f"{args.base}..{args.candidate}", *(f"^{head}" for head in published)
+    ).splitlines()
     if tips() != observed_tips or (args.destination is not None and _observe(work, sent_ref) != observed):
         raise ValueError(Check.AUTHORITY.explain("照合中に公開先・候補・追跡refの先端が変わった"))
     return {

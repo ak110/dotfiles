@@ -1,5 +1,5 @@
 ---
-verified-digest: 7c5aee2c54a679e6f2b292563e4f4fb07c62394fa0f523644358fbb88d9a305b
+verified-digest: d62471aaab17e62f3cae21f7f5007f52535b74c6cd2510b3c7db9ec768685398
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -18,6 +18,9 @@ verifies:
   - agent-toolkit/agent_toolkit/_agents_server/service_generations.py
   - agent-toolkit/agent_toolkit/_common/agents_generation_index.py
   - agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_acceptance.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_adoption.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_session_move.py
   - agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ---
 
@@ -127,6 +130,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 その印の判定と、名前空間の違う記録への`ensure_service`の扱いは、`service_acceptance_namespace_test.py`の単体の試験が確かめる。
 
 ## 結果
+
+2026年12月21日、閉じ終えた生I/Oを持つ会話の移譲と再試行の一時停止を変え、`service_coordinator.py`から受付の公開・取り込み・移譲の予定を別ファイルへ分けた後に、Linuxで53件を実行して違反はなかった（WI 20261218-161811-002）。
+性質とモデルは変えていない。
 
 2026年12月19日、実行する会話がない旧世代の退役条件を変更した。
 Linuxで53件が成功し、再接続・拒否・転送先切替の変異3件を検出した。

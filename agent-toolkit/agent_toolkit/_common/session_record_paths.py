@@ -35,13 +35,25 @@ def codex_rollouts(codex_home: pathlib.Path) -> Iterable[pathlib.Path]:
     return (path for paths in (sessions.glob(f"*/*/*/{name}"), archive.glob(name)) for path in paths if path.is_file())
 
 
+SUBAGENT_DIRECTORY = "subagents"
+
+
+def is_subagent_record(path: pathlib.Path) -> bool:
+    return path.parent.name == SUBAGENT_DIRECTORY
+
+
 def payg_record_paths(
     engine: str, *, claude_home: pathlib.Path | None = None, codex_home: pathlib.Path | None = None
 ) -> Iterable[tuple[str, pathlib.Path]]:
     if engine == "claude":
         projects = (claude_home if claude_home is not None else host_homes.claude_config_dir()) / "projects"
-        patterns = ("*/*.jsonl", "*/*/subagents/agent-*.jsonl")
-        return ((path.stem, path) for pattern in patterns for path in projects.glob(pattern))
+        # 登録簿にあるのは親の会話だけなので、サブエージェントの記録は親の会話IDで返す。  pyfltr: allow-comment
+        patterns = ("*/*.jsonl", f"*/*/{SUBAGENT_DIRECTORY}/*.jsonl")
+        return (
+            (path.parent.parent.name if is_subagent_record(path) else path.stem, path)
+            for pattern in patterns
+            for path in projects.glob(pattern)
+        )
     if engine == "codex":
         paths = codex_rollouts(codex_home if codex_home is not None else host_homes.codex_home())
         return ((codex_session_id(path), path) for path in paths)
@@ -138,14 +150,18 @@ def find_claude_records(session_id: str, *, claude_home: pathlib.Path | None = N
     return tuple(path for path in sorted(claude_projects.glob(f"*/*/subagents/{session_id}{RECORD_SUFFIX}")) if path.is_file())
 
 
-def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | None) -> SessionRecord | None:
-    """AntigravityとOpenCodeの記録を`find_session_record`と同じ順で探す。識別子の検査は呼出側が済ませている。"""
+def antigravity_record(session_id: str) -> pathlib.Path | None:
     logs = (
         storage_locations.process_home() / ".gemini" / "antigravity-cli" / "brain" / session_id / ".system_generated" / "logs"
     )
-    for name in ("transcript_full.jsonl", "transcript.jsonl"):
-        if (logs / name).is_file():
-            return SessionRecord("agy", (logs / name,))
+    paths = (logs / name for name in ("transcript_full.jsonl", "transcript.jsonl"))
+    return next((path for path in paths if path.is_file()), None)
+
+
+def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | None) -> SessionRecord | None:
+    """AntigravityとOpenCodeの記録を`find_session_record`と同じ順で探す。識別子の検査は呼出側が済ませている。"""
+    if (record := antigravity_record(session_id)) is not None:
+        return SessionRecord("agy", (record,))
     for engine in ("agy", "opencode"):
         paths = tuple(
             path

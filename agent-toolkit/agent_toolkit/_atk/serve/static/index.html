@@ -442,9 +442,11 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <section id="process-loop-status" class="reading-column process-loop-status ui-stack" data-density="compact" aria-label="process-loopの状況" tabindex="0">
-      <div id="process-loop-places" class="process-loop-places ui-actions" role="group" aria-label="表示する場所" hidden></div>
-      <dl id="process-loop-status-summary" class="process-loop-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+    <section id="process-loop-status" class="reading-column process-loop-status ui-stack" data-density="tight" aria-label="process-loopの状況" tabindex="0">
+      <div class="ui-cluster" data-density="loose">
+        <select id="process-loop-place" aria-label="表示する場所" hidden></select>
+        <dl id="process-loop-status-summary" class="process-loop-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+      </div>
       <div class="process-loop-status-tools ui-actions">
       <div class="process-loop-tabs" role="tablist" aria-label="表示の切り替え">
         <button id="process-loop-overview-button" role="tab" type="button" aria-selected="true" aria-controls="process-loop-overview">概要</button>
@@ -473,6 +475,7 @@
     </section>
     <main id="process-loop-app" class="process-loop-body" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
+      <p id="process-loop-switching" class="reading-column ui-pinned-status" role="status"></p>
       <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="reading-column process-loop-panel ui-stack">
         <div id="process-loop-history" class="ui-actions">
           <span>点検報告</span>

@@ -253,14 +253,19 @@ def test_connection_order_uses_remaining_estimate(monkeypatch, tmp_path, other, 
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     amounts = {None: 0, "running": 10, "too": room + 1, "fits": room}
     monkeypatch.setattr(spending, "estimate_usd", lambda engine, model, role: amounts[model])
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **kw: other)
+
+    def spend(_engine, *, untracked=None, **_kwargs):
+        if untracked is None:
+            return other + (posted if running is not None else 0)
+        untracked.groups.append(payg_budget.SessionSpend(("other",), other, True))
+        return other
+
+    running = None
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", spend)
     running = config_resolution.open_payg_turn(
         "claude", launch="running", turn="1", model="running", role="delegate", session_id="s"
     )
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
-    monkeypatch.setattr(
-        payg_budget, "weekly_payg_spend_usd", lambda engine, **kw: other if kw.get("excluded_windows") else other + posted
-    )
     monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {running.receipt.week: posted})
     assert "payg" in config_module.connection_order("claude", "delegate")
     with pytest.raises(payg_spending.Refused):

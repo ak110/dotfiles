@@ -473,6 +473,40 @@ def test_appendix_items_continue_the_body_numbers() -> None:
     assert [len(units) for units in review_contract.origin_units(original)] == [1, 1]
 
 
+_SPLIT_CONDITIONS = "## 完成条件\n\n### 1. 警告\n\n1. 出ない。\n2. 残る。\n\n### 2. 番号\n\n1. 受理する。\n"
+
+
+def test_conditions_restarted_under_subheadings_are_numbered_in_document_order() -> None:
+    reflection = "## 反映内容と反映先\n\n1. 直す。\n\n"
+    original = _APPENDIX_HEADER + reflection + _SPLIT_CONDITIONS
+    expected = [(1, "1. 出ない。"), (2, "2. 残る。"), (3, "1. 受理する。")]
+
+    assert review_contract.completion_conditions(original) == expected
+    assert review_contract.required_counts(original) == (3, 1)
+
+    appendix = "\n## 追記: 足す\n\n### 完成条件（追加）\n\n{}. 記録する。\n"
+    assert review_contract.completion_conditions(original + appendix.format(4))[-1] == (4, "4. 記録する。")
+    with pytest.raises(ValueError, match="完成条件に同じ表示番号がある: 3"):
+        review_contract.completion_conditions(original + appendix.format(3))
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("### 1. 警告\n\n1. 出ない。\n\n### 2. 番号\n\n2. 受理する。\n", [1, 2]),
+        ("### 1. 警告\n\n1. 出ない。\n\n補足。\n\n1. 残る。\n\n### 2. 番号\n\n1. 受理する。\n", None),
+        ("1. 出ない。\n\n補足。\n\n1. 残る。\n", None),
+    ],
+)
+def test_condition_numbers_repeated_in_one_section_are_still_rejected(body: str, expected: list[int] | None) -> None:
+    original = "## 完成条件\n\n" + body
+    if expected is None:
+        with pytest.raises(ValueError, match="完成条件に同じ表示番号がある: 1"):
+            review_contract.completion_conditions(original)
+    else:
+        assert [number for number, _item in review_contract.completion_conditions(original)] == expected
+
+
 def test_body_without_appendix_keeps_the_appearance_order() -> None:
     original = (
         _APPENDIX_HEADER + "## 反映内容と反映先\n\n- 先に置いた箇条。\n2. 番号付きの項目。\n\n## 完成条件\n\n1. 受理する。\n"

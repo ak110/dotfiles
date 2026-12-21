@@ -18,6 +18,16 @@ _SUMMARY_OUTCOME_HELP = "採用・不採用ならoutcomeにメモの先頭行を
 _CLOSED_TIME_HELP = "日時はISO 8601拡張形式で、Tで区切り、時差はZか±hh:mmを指定する（秒と小数6桁までは省略可）。"
 
 
+def _add_closed_range_args(parser: argparse.ArgumentParser, verb: str) -> None:
+    for option, bound in (("--closed-since", "以降"), ("--closed-until", "より前")):
+        parser.add_argument(
+            option,
+            type=_wi_filters.parse_closed_timestamp,
+            metavar="DATETIME",
+            help=f"採用・不採用の時刻が指定した日時{bound}の項目を{verb}する。" + _CLOSED_TIME_HELP,
+        )
+
+
 def _add_mq_read_parsers(sub: Any) -> None:
     wait = _atk_help.add_command(sub, "wait", allow_abbrev=False, **_atk_help.HELP["atk wi wait"])
     wait.add_argument("--uwi", action="append", default=[], metavar="FILENAME", help="回答を待つUWIの正式名。反復可。")
@@ -74,17 +84,12 @@ def _add_mq_read_parsers(sub: Any) -> None:
         help="UWIの回答状況で限定する。省略時は全ての回答状況を含める。`yes`・`no`指定時はAWIを除外する。",
     )
     list_.add_argument(
-        "--closed-since",
-        type=_wi_filters.parse_closed_timestamp,
-        metavar="DATETIME",
-        help="採用・不採用の時刻が指定した日時以降の項目を表示する。" + _CLOSED_TIME_HELP,
+        "--created-since",
+        type=datetime.date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="ファイル名の投入日が指定日以後のWIだけを表示する。投入日を持たない旧名は含めない。",
     )
-    list_.add_argument(
-        "--closed-until",
-        type=_wi_filters.parse_closed_timestamp,
-        metavar="DATETIME",
-        help="採用・不採用の時刻が指定した日時より前の項目を表示する。" + _CLOSED_TIME_HELP,
-    )
+    _add_closed_range_args(list_, "表示")
     _arguments.add_source_arg(list_, multiple=True)
     _add_target_branch_filter_arg(list_)
     list_.add_argument(
@@ -300,7 +305,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         default=None,
         help=(
             "frontmatterの状態で検索範囲を限定する（カンマ区切りまたは反復で複数指定可）。"
-            "省略時はactiveを対象とする。`list`と同じ選択肢と省略時の値を使う。"
+            "期間指定なしで省略した時はactive、期間指定時に省略した時は採用・不採用の両方を対象とする。`list`と同じ選択肢を使う。"
         ),
     )
     grep.add_argument(
@@ -317,6 +322,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
         metavar="YYYY-MM-DD",
         help="ファイル名の投入日が指定日以後のWIだけを検索する。投入日を持たない旧名は含めない。",
     )
+    _add_closed_range_args(grep, "検索")
     _add_target_branch_filter_arg(grep)
     _arguments.add_target_repo_arg(grep, allow_all=True)
     _add_mq_read_sync_args(grep)

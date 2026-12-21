@@ -7,6 +7,7 @@ agents_serverの状態はオーケストレーターを起こすきっかけで�
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import subprocess
 import time
@@ -16,6 +17,7 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 _RETRY_SECONDS = 30.0
+_WAIT = ("agents", "wait")
 UNKNOWN = "unknown session"
 ABSENT = 10
 """`atk agents wait`が待機対象を0件と判定した時の終了コード（`WaitExit.ABSENT`）。  pyfltr: allow-comment"""
@@ -53,6 +55,8 @@ class Waiter:
                 self.not_before = time.time() + _RETRY_SECONDS
             if self.process.returncode == ABSENT:
                 self._report_absent()
+            elif self.process.returncode < 0:
+                self._report_crash(self.process.returncode)
         self.process = None
         if wanted and time.time() >= self.not_before:
             self._start(session_id)
@@ -66,7 +70,7 @@ class Waiter:
             self._retry_after_launch_failure("待機用ログを用意", error)
             return
         with stream:
-            argv = children.argv(["agents", "wait"])
+            argv = children.argv(_WAIT)
             env = children.environment(session_id, status_host=self.status_host)
             try:
                 self.process = subprocess.Popen(
@@ -101,6 +105,10 @@ class Waiter:
         print(
             f"atk agents waitの子が待機対象を0件と判定した（書込主体の指定 {self.status_host or 'なし'}）: {line}", flush=True
         )
+
+    def _report_crash(self, returncode: int) -> None:
+        with contextlib.suppress(OSError):
+            children.report_crash(_WAIT, returncode, self.log.read_text(encoding="utf-8", errors="replace"))
 
     def close(self) -> None:
         if self.process is not None and self.process.poll() is None:

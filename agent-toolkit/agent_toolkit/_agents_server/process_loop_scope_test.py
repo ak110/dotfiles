@@ -20,7 +20,13 @@ from mcp.types import CallToolResult
 from agent_toolkit._agents_server import delivery_records, manager, mcp_tools, service, service_transport, service_wire
 from agent_toolkit._atk.loop import children, runner, supervisor, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids
-from agent_toolkit._common import delegated_session, runtime_environment, service_distribution, session_registry
+from agent_toolkit._common import (
+    delegated_session,
+    payg_spending,
+    runtime_environment,
+    service_distribution,
+    session_registry,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 
@@ -206,7 +212,7 @@ def test_wake_checks_the_existing_receipt_without_sending_again(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation", "session_environment")
-@pytest.mark.parametrize("mode", ["claim_busy", "accepted", "lost_acceptance", "write_failed", "unreadable"])
+@pytest.mark.parametrize("mode", ["claim_busy", "budget", "accepted", "lost_acceptance", "write_failed", "unreadable"])
 async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
@@ -215,6 +221,7 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
         monkeypatch.setattr(mcp_tools, "_MANAGER", service_manager)
         session = manager.SessionState("8e1c6f0a-2b3d-4c5e-9f70-1a2b3c4d5e6f", str(tmp_path), engine="claude")
         sid = session.session_id
+        deliver = backend.send_message
         fake = FakeOps(tmp_path)
         directory = tmp_path / "supervisor"
         checked = supervisor.Supervisor(directory, fake)
@@ -236,6 +243,14 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
             _complete(session)
             service_manager.expired_sessions[sid] = manager.SessionResumeState.from_session(session)
             monkeypatch.setattr(session_registry, "claim_resume", lambda *_args, **_kwargs: False)
+        elif mode == "budget":
+            _complete(session)
+            service_manager.sessions[sid] = session
+
+            async def refuse(*_args: object, **_kwargs: object) -> None:
+                raise payg_spending.Refused("実績・未計上の見込み・今回の見込みの合計が週予算を超える")
+
+            monkeypatch.setattr(backend, "send_message", refuse)
         else:
             session.status = "running"
             service_manager.sessions[sid] = session
@@ -260,7 +275,7 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
                 response = subprocess.CompletedProcess(args, 0, json.dumps(result.result(timeout=5)), "")
             except ActionableError as error:
                 response = subprocess.CompletedProcess(args, 1, error.message, "")
-            if len(requests) == 1 and mode != "accepted":
+            if len(requests) == 1 and mode not in ("accepted", "budget"):
                 raise subprocess.TimeoutExpired(args, 180)
             return response
 
@@ -286,6 +301,10 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
                 service_manager.expired_sessions.pop(sid)
                 session.status = "running"
                 service_manager.sessions[sid] = session
+            elif mode == "budget":
+                assert records.known(sid, ident) == "not_delivered" and not backend.send_calls
+                assert not checked.state.held_wake_items() and not checked.state.wake_release_required
+                monkeypatch.setattr(backend, "send_message", deliver)
             elif mode == "write_failed":
                 assert records.known(sid, ident) == "reserved" and backend.send_calls == 1
             else:
@@ -298,7 +317,7 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
             await asyncio.to_thread(again.step, NOW + 20, "gen-1")
         assert bool(again.state.held_wake_items()) == (mode == "unreadable")
         assert backend.send_calls == 1
-        if mode == "claim_busy":
+        if mode in ("claim_busy", "budget"):
             assert len(requests) == 2 and _ids(requests[1]["prompt"]) == ["end-1"]
             assert requests[1]["delivery_id"] != ident
         else:

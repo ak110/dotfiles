@@ -100,14 +100,6 @@ ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
     "`## 原因分析`を書く前に、この文脈で`agent-basics:bugfix`の起動を確認できない。",
     "`agent-basics:bugfix`を起動し、その手順で原因と類似見直しの範囲を確かめてから原因分析を書いてください。",
 )
-DRAFT_WI_NOT_READ = NoticeText(
-    "この文脈で`agent-toolkit:draft-wi`の起動を確認できないまま、`atk wi add`でAWIを保存しようとしている。",
-    "保存の前に`agent-toolkit:draft-wi`を起動し、「直接起草と独立した検収の選択」で起草者と検収者を決めてください。"
-    "ユーザーから起票を頼まれた場合は`add-awi-by-user`を使ってください。"
-    "保存を終えていたら、保存したAWIを同節の条件で判定し、当たれば独立した担当の検収に出して、"
-    "指摘を`atk wi edit`で反映してください"
-    "（別の担当が起草し委譲元が検収した原稿には重ねない）。",
-)
 CORRECTION_CLASSIFICATION_MISSING = NoticeText(
     "直近のユーザー発話への応答に、有効な`分類:`の行を確認できない。",
     "`agent-toolkit:atk-mode`「発話を受けた最初の応答」に従い、発話の理解に`分類:`の行を添えてください。",
@@ -216,6 +208,11 @@ _UWI_ANSWERED_NOTICE = "{found}`agent-toolkit:manage-wi/SKILL.md`「回答後の
 USER_OUTPUT_MAIN_ONLY = NoticeText(
     "メイン専用ツールのため実行していない。表示・圧縮・反映の成功として扱わない。",
     "結果本文を委譲元へ最終応答で返してください。",
+)
+SUBAGENT_KILL_MAIN_ONLY = NoticeText(
+    "サブエージェントからの`atk agents kill`で、対象が`process-loop`の会話か、対象を読み取れないため実行していない。",
+    "自分が起動した会話なら、`--arguments`に会話IDを直接書いて再実行してください。"
+    "`process-loop`の会話の中断が要るなら、理由と会話IDを最終応答でメインの会話へ返してください。",
 )
 USER_OUTPUT_CONFLICTING_BODY = NoticeText(
     "`message`と`body_ref`は同時に指定できない。",
@@ -387,7 +384,9 @@ ASSEMBLY: dict[str, str] = {
     "。確認できない項目は足りない認可・入力・環境と再開条件を示し、確認した見送りと分けてください。",
     "COMPLETION_ENDING_BODY": "最後の回答の作業完了報告の末尾に固定文「{ending}」が無い。",
     "COMPLETION_ENDING_FIX": "作業が全て終わっていれば、次の完了報告から末尾にこの固定文を置いてください。"
-    "残工程や回答待ちがある報告なら、固定文は置かずに残工程と再開の条件を示してください。",
+    "残工程があれば、依頼と認可の範囲で今処理できるものを先に処理してから、報告し直してください。"
+    "残工程と再開の条件だけを示して止めてよいのは、外部の処理・ユーザーの回答・時刻を待つか、認可が足りず、"
+    "この会話では処理できない残工程だけの時です。その報告には固定文を置かないでください。",
     "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
     "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
     "COMPLETION_UNDERSTANDING_BODY": "作業契約の完遂事項に未解決の認識確認が{count}件残っている（例: {first}）。",

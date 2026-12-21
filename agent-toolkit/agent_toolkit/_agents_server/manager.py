@@ -117,8 +117,10 @@ class AgentsServerManager(manager_send.ManagerSend):
         return response
 
     async def _kill_result_response_async(
-        self, session: SessionState, *, kill_requested: bool, stop: bool
+        self, session: SessionState, *, kill_requested: bool, stop: bool, collect: bool = True
     ) -> manager_types.Kill:
+        if not collect:
+            return {"status": cast(manager_types.ResultStatus, session.status), "kill_requested": kill_requested}
         notices = await self._read_notices(session.session_id)
         response: dict[str, Any] = await self._result_response_async(session, include_progress=False)
         if "agent_message" in response and session.finalized_at is not None:
@@ -257,7 +259,20 @@ class AgentsServerManager(manager_send.ManagerSend):
                 return dict(await self._force_kill(session_id, timeout, stop))
         return dict(await self._kill_with_interrupt(session_id, timeout, stop))
 
-    async def _kill_with_interrupt(self, session_id: str, timeout: float, stop: bool) -> manager_types.Kill:
+    async def interrupt_uncollected(self, session_id: str, timeout: float) -> dict[str, Any]:
+        """実行中のturnを中断し、状態だけを返す。結果と通知は、起動した親の待機が受け取れるよう残す。  pyfltr: allow-comment"""
+        session = self.sessions.get(session_id)
+        if session is None:
+            raise ActionableError(
+                "再開の受付中か終了済みのため、中断は未実行です", next_action="`atk agents show <session_id>`で状態を確かめる"
+            )
+        if session.terminal:
+            return {"status": session.status, "kill_requested": False}
+        return dict(await self._kill_with_interrupt(session_id, timeout, False, collect=False))
+
+    async def _kill_with_interrupt(
+        self, session_id: str, timeout: float, stop: bool, *, collect: bool = True
+    ) -> manager_types.Kill:
         await self._drain_diagnostics()
         await self._settle_recovery_before_kill(session_id, timeout if timeout > 0 else DEFAULT_SEND_MESSAGE_TIMEOUT)
         observed_session = self.sessions.get(session_id)
@@ -317,7 +332,7 @@ class AgentsServerManager(manager_send.ManagerSend):
                 ) from exc
             if interrupt_requested:
                 await session.drain_registration()
-                return await self._kill_result_response_async(session, kill_requested=True, stop=stop)
+                return await self._kill_result_response_async(session, kill_requested=True, stop=stop, collect=collect)
         else:
             expired_response = await self._expired_kill_response(session_id)
             if expired_response is not None:
@@ -329,7 +344,7 @@ class AgentsServerManager(manager_send.ManagerSend):
             started_terminal = session.terminal
             requested_before_call = session.interrupt_requested
         if started_terminal:
-            return await self._kill_result_response_async(session, kill_requested=False, stop=stop)
+            return await self._kill_result_response_async(session, kill_requested=False, stop=stop, collect=collect)
 
         requested = requested_before_call
         backend = self._backend(session.engine)
@@ -369,7 +384,7 @@ class AgentsServerManager(manager_send.ManagerSend):
                         ) from exc
                     if session.terminal:
                         await session.drain_registration()
-                        return await self._kill_result_response_async(session, kill_requested=False, stop=stop)
+                        return await self._kill_result_response_async(session, kill_requested=False, stop=stop, collect=collect)
                 session.interrupt_requested = True
                 session.touch()
                 try:
@@ -405,7 +420,7 @@ class AgentsServerManager(manager_send.ManagerSend):
 
         if not requested:
             await session.drain_registration()
-            return await self._kill_result_response_async(session, kill_requested=False, stop=stop)
+            return await self._kill_result_response_async(session, kill_requested=False, stop=stop, collect=collect)
         if timeout > 0:
             assert deadline is not None
             try:
@@ -423,7 +438,7 @@ class AgentsServerManager(manager_send.ManagerSend):
                     ),
                 ) from exc
         await session.drain_registration()
-        return await self._kill_result_response_async(session, kill_requested=True, stop=stop)
+        return await self._kill_result_response_async(session, kill_requested=True, stop=stop, collect=collect)
 
     async def close(self) -> None:
         task = self._close_task

@@ -26,10 +26,10 @@ def _report(reports: pathlib.Path, offset: int, phase: str, review: str | None =
     (reports / f"{LANE}-{(NOW - offset) * 1_000_000_000}-{phase}.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
-def _verification(record: dict[str, object], key: str, run: str, offset: int, exit_code: int) -> None:
+def _verification(record: dict[str, object], key: str, run: str, offset: int, exit_code: int, **measured: object) -> None:
     path = lane_records.integration_directory(record) / key / run / "record.json"
     path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({"child_exit_code": exit_code, "timed_out": False}), encoding="utf-8")
+    path.write_text(json.dumps({"child_exit_code": exit_code, "timed_out": False, **measured}), encoding="utf-8")
     os.utime(path, (NOW - offset, NOW - offset))
 
 
@@ -116,6 +116,34 @@ def test_timeline_reports_stage_times_waits_and_counts(tmp_path: pathlib.Path, m
     assert timeline["verification_runs"] == 3
     assert timeline["verification_failures"] == [NOW - 7_000]
     assert timeline["review_count"] == 2
+
+
+def test_verification_steps_use_measured_time_and_fall_back_to_file_time(tmp_path: pathlib.Path) -> None:
+    record: dict[str, object] = {"lane": LANE, "record_path": str(tmp_path / f"{LANE}.json")}
+    started = datetime.datetime.fromtimestamp(NOW - 5_000, datetime.UTC).isoformat()
+    timing = {"started_at": started, "finished_at": None, "elapsed": 296.5}
+    measured = {"timing": timing, "argv_digest": "sha256-json-v1:x"}
+    _verification(record, "verification-0-0123abcd", "atk-command-1", 9_000, 0)
+    _verification(record, "verification-project-0-0123abcd", "atk-command-2", 100, 1, **measured)
+    _verification(record, "verification-1-0123abcd", "atk-command-3", 50, 0, reused_from="/tmp/record.json", **measured)
+
+    timeline = lane_timeline.collect(record, tmp_path / f"{LANE}.json", NOW, None)
+
+    common = {"argv_digest": "sha256-json-v1:x", "started_at": NOW - 5_000, "elapsed": 296.5}
+    assert timeline["verification_steps"] == [
+        {
+            "step": "verification-0",
+            "argv_digest": None,
+            "started_at": None,
+            "elapsed": None,
+            "at": NOW - 9_000,
+            "failed": False,
+            "reused": False,
+        },
+        {"step": "verification-project-0", **common, "at": NOW - 4_703.5, "failed": True, "reused": False},
+        {"step": "verification-1", **common, "at": NOW - 50, "failed": False, "reused": True},
+    ]
+    assert timeline["verification_failures"] == [NOW - 4_703.5]
 
 
 @pytest.mark.parametrize(

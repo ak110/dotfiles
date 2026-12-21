@@ -68,6 +68,7 @@ lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_SEND_TOOLS,
     _AGENTS_SERVER_TOOL_NAMES,
     _check_agents_server_continuation_target,
+    _check_subagent_kill,
     _check_task_stop,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
@@ -247,6 +248,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         return check_task_document_launch(tool_name, tool_input)
     if tool_name in ATK_SHELL_TOOLS:
         command = tool_input.get("command")
+        if isinstance(command, str) and (block := _check_subagent_kill(payload, command)):
+            return Decision(block=block)
         shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()
         if shell.block is not None:
             return shell

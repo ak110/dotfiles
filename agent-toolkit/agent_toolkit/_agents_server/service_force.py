@@ -11,13 +11,14 @@ import weakref
 from collections.abc import AsyncGenerator, Awaitable
 from typing import TYPE_CHECKING, Any
 
-from mcp.types import CallToolRequestParams, CallToolResult
+from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import mcp_tools, service_rpc, service_types
+from agent_toolkit._agents_server import delegation_ownership as ownership
+from agent_toolkit._agents_server import mcp_tools, service_rpc, service_turns, service_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import reclaim_records, registry_index, session_launchers, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.next_action import ActionableError, with_next_action
 from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
@@ -226,8 +227,14 @@ def _force_target(name: str, arguments: dict[str, Any]) -> str | None:
     return identifier
 
 
+def _tool_error(message: str) -> dict[str, Any]:
+    result = CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
+    return result.model_dump(by_alias=True, exclude_none=True)
+
+
 class ServiceForceControl:
     if TYPE_CHECKING:
+        gate: service_turns.TurnGate
         directory: pathlib.Path
         generation: str
         managers: ServiceManagers
@@ -284,6 +291,31 @@ class ServiceForceControl:
             Check.OWNER.explain(f"下位session {identifier} の所有または停止を確認できません"),
             next_action="管理サービスの登録簿を照会し、所有を確認してから再試行する",
         )
+
+    async def interrupt_managed(self, identifier: str, timeout: float) -> dict[str, Any]:
+        """介入した対話の会話の求めで、所有中の会話の実行中のturnを中断する（`managed_interrupt`）。  pyfltr: allow-comment
+
+        呼出元の会話は作らず、所有する会話の文脈のまま中断する。
+        """
+        try:
+            async with ownership.operation_lock(self.directory.parent.parent, identifier, blocking=False):
+                conversation = next(
+                    (item for item in self.managers.conversations.values() if identifier in item.manager.sessions), None
+                )
+                if conversation is None:
+                    raise ActionableError(
+                        Check.OWNER.explain("この管理サービスは対象の会話を保持していないため、中断は未実行です"),
+                        next_action="`atk agents show <session_id>`で状態を確かめる",
+                    )
+                async with self.gate.admit(new_turn=False, session_id=identifier), self.managers.handoff_scope(conversation):
+                    value = await conversation.manager.interrupt_uncollected(identifier, timeout)
+        except ActionableError as error:
+            return _tool_error(error.message)
+        except (service_turns.MoveRequired, BlockingIOError, PermissionError) as error:
+            message = f"移譲中か先行の操作の処理中のため、中断は未実行です: {type(error).__name__}: {error}"
+            return _tool_error(with_next_action(message, "数秒後に`atk agents show`で状態を確かめて送り直す"))
+        text = json.dumps(value, ensure_ascii=False)
+        return CallToolResult(content=[TextContent(type="text", text=text)]).model_dump(by_alias=True, exclude_none=True)
 
     async def _stop_descendant(self, launcher: str, child: str, timeout: float) -> None:
         owner = await self._owner(child)

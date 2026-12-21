@@ -64,7 +64,7 @@ async def test_move_admission_observes_finished_failure_before_the_next_tick(
 
 @pytest.mark.parametrize("mode", ["uncertain", "typed-target-change", "typed-same-target", "generic-recovers"])
 @pytest.mark.asyncio
-async def test_ten_minutes_of_failed_moves_respect_delays_and_only_park_known_unsent_moves(
+async def test_failed_moves_respect_delays_and_park_until_the_condition_changes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, mode: str
 ) -> None:
     coordinator, session, _backend = _coordinator(tmp_path, monkeypatch, current=False)
@@ -115,11 +115,19 @@ async def test_ten_minutes_of_failed_moves_respect_delays_and_only_park_known_un
         assert not terminal
         return
     if mode == "uncertain":
-        assert attempts == [*expected, *range(201, 601, 61)]
-        assert not terminal
+        assert attempts == [*expected, *range(201, 507, 61)]
+        parked = [record for record in caplog.records if "失敗が続く会話の移譲を一時停止" in record.message]
+        assert len(parked) == 1 and "reason=EOFError" in parked[0].message
         assert coordinator._pending_restores[identifier] is pending
         assert identifier in coordinator._uncertain
         assert coordinator.owns("parent", identifier)
+        for _time in range(601, 3 * 3600):
+            await coordinator.tick()
+            if (task := coordinator._moving.get(identifier)) is not None:
+                with pytest.raises(EOFError):
+                    await task
+        assert len(attempts) < 25
+        assert sum("再試行を遅らせます" in record.message for record in caplog.records) < 12
         return
     assert attempts == expected
     assert len(terminal) == 1
@@ -176,3 +184,23 @@ async def test_only_confirmed_local_failure_gains_unsent_evidence(
     assert request.await_count == int(mode == "sent")
     failure = coordinator._moving[identifier].exception()
     assert isinstance(failure, service_move_pacing.UnsentMoveFailure) == (mode == "local")
+
+
+@pytest.mark.parametrize(
+    ("error", "traced"), [(KeyError("synthetic resource"), True), (ActionableError("拒否", next_action="照会"), False)]
+)
+@pytest.mark.asyncio
+async def test_only_an_unexpected_move_failure_records_where_it_was_raised(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+    traced: bool,
+) -> None:
+    coordinator, session, _backend = _coordinator(tmp_path, monkeypatch, current=False)
+    monkeypatch.setattr(coordinator, "_move", AsyncMock(side_effect=error))
+    with pytest.raises(type(error)):
+        await coordinator.move(session.session_id)
+    coordinator._settle_move_task(session.session_id, coordinator._moving[session.session_id])
+    record = next(record for record in caplog.records if "再試行を遅らせます" in record.message)
+    assert bool(record.exc_info) == traced

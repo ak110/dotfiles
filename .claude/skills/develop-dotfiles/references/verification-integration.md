@@ -15,6 +15,7 @@
 本節と`.claude/skills/develop-dotfiles/references/verification-publishing.md`の公開前の手順は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
 - 統合先の前進や周辺変化による不整合を見逃さないため、統合時の検証は統合準備・統合時のいずれも同一HEADの過去成功を再利用せず毎回判定する。
+  例外は失敗で終わった実行の直後の再実行だけで、同じHEADでその実行が成功させた検査を省く（本書「失敗後に直した候補の再実行」）。
   試験の選定条件と例外、失敗後に対象を絞る条件と全体へ戻る条件、所要の観測は本書「統合時の検証の実装と観測」に従う。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   失敗した版を他のレーンへ取り込まず、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」に従う。
@@ -122,27 +123,37 @@ manifestの`verification_timeout`はレーン固有と既定の検証の両方�
 
 ### 失敗後に直した候補の再実行
 
-`atk lane integrate --restart-review --run-verification`で再開した統合は、同じ段（`verification-project-<n>`）の前回の実行が次をすべて満たすときだけ、前回の`record.json`を渡す。
+`atk lane integrate --run-verification`の再実行（`--restart-review`の有無を問わない）は、同じ段（`verification-project-<n>`）の前回の実行が次をすべて満たすときだけ、前回の`record.json`を渡す。
 渡す経路は環境変数`AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD`で、渡した記録は結果の`narrowed_from`に残る。
 
 - argv（末尾の統合先の完全OIDを含む）が同じで、非0で終わり、時間切れ・シグナル・記録の保存の失敗がない。
-- 前回のHEAD（H1）が今のHEAD（H2）の真の祖先である。
+- 前回のHEAD（H1）が今のHEAD（H2）と同じか、その祖先である。
   同じ修正を別の親の上へ合成し直した候補は祖先にならず、初回と同じ範囲で実行する。
 - 実行条件（Pythonと環境変数）が、受け渡しの環境変数を除いて同じである。
 
 `scripts/pyfltr_precommit.py`は受けた記録の標準出力（pyfltrのJSONL）とGitの差分から次を確かめる。
-すべて満たせばpytestを「前回の失敗ファイル、H1からH2までに変わった`*_test.py`（画面のスクリプトが変わればNodeの画面試験を含む）、常時対象」に絞り、参照した記録、pyfltrのrun_id、ファイル数を出力する。
 
-- lintの実行が成功し、pytestの実行が`completion: completed`で、試験の失敗（`rc: 1`）だけで終わり、失敗したファイルを取り出せる。
+- lintの実行が成功したか、「前回のlintを使う」の行でlintを省いた（絞った回も次の前回にできる）。
+- 最後のpytestの実行が`completion: completed`で、試験の失敗（`rc: 1`）だけで終わり、失敗したファイルを取り出せる。
 - 失敗の件数がaddoptsの`--maxfail`（dotfilesは5）に達していない（達していれば打ち切りで実行されなかった試験がある）。
 - H1からH2までに試験の前提ファイルが変わっていない。
   対象は`pyproject.toml`・`uv.lock`・`conftest.py`・`.python-version`と、`agent-toolkit/agent_toolkit/_testing/`の`pytest_plugin.py`・`browser_evidence.py`である。
 - 前回の出力の「統合の検証: 入力の同定値」の行（pyfltrの全体設定の所在と内容、pyfltrとPythonのバージョンのハッシュ）が今と一致する。
 
 1つでも欠ければ理由を出力し、初回と同じ範囲で実行する。
-lintと印付きの試験は絞らない（前回はpytestで止まり、印付きの段へ進んでいないため）。
+すべて満たす時に実行する範囲は次のとおりで、参照した記録、pyfltrのrun_id、ファイル数を出力する。
+
+落ちた段は、前回の出力に「印付きの試験の段へ進む」の行があれば印付きの試験の段、なければpytestの段（変わった試験と常時対象を実行する段）とみなす。
+
+| 前回が落ちた段 | H1とH2が同じ | H2が進んだ |
+| --- | --- | --- |
+| pytestの段 | 前回の失敗ファイルと、印付きの試験の全件 | lintの全体、前回の失敗ファイル・H1から変わった`*_test.py`（画面のスクリプトが変わればNodeの画面試験を含む）・常時対象、印付きの試験の全件 |
+| 印付きの試験の段 | 印付きの試験のうち前回の失敗ファイルだけ | 同上 |
+
 絞った実行が失敗すれば統合先を進めず、次の再開ではその実行を前回として同じ規則を当てる。
-同じHEADの成功を再利用しない規則は変えない。
+必須検査が成功した記録では、CLIは起動を省かない（HEADの外の入力が変わったかを判断できるのは検証コマンドだけである）。
+失敗の文言には、同じHEADの前の回と失敗した試験が違えば不安定な試験の疑いと試験IDを、時間切れなら止めた時に実行中だった試験を出す。
+試験を特定できなければ、残っていたプロセスの名前とCPU時間を出す。
 統合時の検証を`atk lane integrate`の前に`verify-command`で自分で実行するときは、前回の失敗した実行の`record_path`を同じ環境変数で渡すと、スクリプトの側の上の条件で同じように絞る。
 
 所要の比較（2026年12月8日、euryale、`-n 2`）の代表入力は、統合先`cbff920195`から226ファイルが変わった合成候補で、H1`5e3349804`が試験1ファイルの失敗、H2`27be03474`がその修正である。

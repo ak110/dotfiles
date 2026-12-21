@@ -1,5 +1,5 @@
 ---
-verified-digest: b292461c844111f95f446871a508e38fcc6b424be1efa34647c34eac9ab9273f
+verified-digest: c879a555bedc0c2b74db6e0427c6ee57aa5ff4bc7816d4fdb48b7ca5bbe67995
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -9,6 +9,9 @@ description: >
   全ての順序で書き込み所有者の二重化、受理済みのturnの消失、静止の解除漏れが起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_acceptance.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_adoption.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_session_move.py
   - agent-toolkit/agent_toolkit/_agents_server/service_turns.py
   - agent-toolkit/agent_toolkit/_agents_server/service_update_interleaving_test.py
 ---
@@ -94,6 +97,9 @@ WI 20261129-171031-001の完成条件も根拠にした。
 実際の期限は準備ごとの時計で必ず到来する。
 
 ## シナリオと結果
+
+2026年12月21日、閉じ終えた生I/Oを持つ会話の移譲と再試行の一時停止を変え、`service_coordinator.py`から受付の公開・取り込み・移譲の予定を別ファイルへ分けた後に、Linuxで21件を実行して違反はなかった（WI 20261218-161811-002）。
+性質とモデルは変えていない。
 
 2026年12月19日、旧世代の退役と会話の解放を変更した後にLinuxで21件を実行した。
 更新順序と同世代の公開境界が合格し、`freeze-without-waiting`と`observe-ignores-preparing`の変異を検出した。

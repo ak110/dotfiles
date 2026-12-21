@@ -298,7 +298,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents start-status": {
         "summary": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する",
-        "description": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する。\n\n目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n利用場面: `atk agents start-submit`で受け付けた起動か、`handoff_from`の引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n対象と出力: 引数のJSONオブジェクト（request_idだけ）をMCPツール`start_status`へそのまま渡し、request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 起動を受け付けさせた会話と同じ呼出元の会話で実行する。\n復元・後始末: 読み取りだけで、記録を変えない。",
+        "description": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する。\n\n目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n利用場面: `atk agents start-submit`で受け付けた起動か、`handoff_from`の引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n対象と出力: 引数のJSONオブジェクト（request_idだけ）をMCPツール`start_status`へそのまま渡し、request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを標準出力へ書く。担当の今の状態（status）は返さないため、`atk agents show`で確かめる。結果がエラーなら終了コード1を返す。\n前提: 起動を受け付けさせた会話と同じ呼出元の会話で実行する。\n復元・後始末: 読み取りだけで、記録を変えない。",
         "epilog": '実行例:\n\n  atk agents start-status --arguments=\'{"request_id": "<UUID v4>"}\'',
     },
     "atk agents send-message": {
@@ -387,8 +387,8 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk trial-worktree create": {
         "summary": "試行用worktreeを作成して所有者と処分条件を登録する",
-        "description": "試行用worktreeを作成して所有者と処分条件を登録する。\n\n目的: Gitの共通ディレクトリ、作成先、初期OID、専用ref、所有者を、worktreeの作成前に登録する。\n利用場面: レビュー対象HEADや測定用の基点を、元のworktreeを変えずに取り出すとき。\n対象と出力: --branchを指定すると専用ローカルブランチrefs/heads/atk-trial/<id>を作り、省略するとdetachedで作る。--discardを指定すると、finishを経ずに残った場合も試行内の変更を捨てて回収してよいと登録する。id・path・refをJSONで返す。\n前提: 作成先はmanaged-temp内の未存在のパスで、親ディレクトリが存在すること。別のworktreeや既存の試行と重ねない。\n復元・後始末: 使い終えたらfinishで回収する。作成の途中で中断した場合も、登録から作成した範囲だけを再試行で回収する。",
-        "epilog": "実行例:\n\n  atk trial-worktree create <managed-temp内の絶対パス> --repo <元のworktree> --base <完全OID>\n  atk trial-worktree create <managed-temp内の絶対パス> --branch --hold\n  atk trial-worktree create <managed-temp内の絶対パス> --base <完全OID> --discard",
+        "description": "試行用worktreeを作成して所有者と処分条件を登録する。\n\n目的: Gitの共通ディレクトリ、作成先、初期OID、専用ref、所有者を、worktreeの作成前に登録する。\n利用場面: レビュー対象HEADや測定用の基点を、元のworktreeを変えずに取り出すとき。\n対象と出力: --branchを指定すると専用ローカルブランチrefs/heads/atk-trial/<id>を作り、省略するとdetachedで作る。--discardを指定すると、finishを経ずに残った場合も試行内の変更を捨てて回収してよいと登録する。id・path・refをJSONで返す。--commands-fileを指定すると、atk lane createと同じprepare手順を元のworktreeで実行し、{worktree}へ作成先を渡して、出力の保存先をprepareに加える。失敗すると試行を残して終了1を返す。準備を持つプロジェクトで実行しなかった時は、標準エラーで知らせる。\n前提: 作成先はmanaged-temp内の未存在のパスで、親ディレクトリが存在すること。別のworktreeや既存の試行と重ねない。\n復元・後始末: 使い終えたらfinishで回収する。作成の途中で中断した場合も、登録から作成した範囲だけを再試行で回収する。",
+        "epilog": "実行例:\n\n  atk trial-worktree create <managed-temp内の絶対パス> --repo <元のworktree> --base <完全OID>\n  atk trial-worktree create <managed-temp内の絶対パス> --branch --hold\n  atk trial-worktree create <managed-temp内の絶対パス> --base <完全OID> --discard\n  atk trial-worktree create <managed-temp内の絶対パス> --commands-file <手順ファイルの絶対パス>",
     },
     "atk trial-worktree finish": {
         "summary": "試行用worktreeの使用を終え、処分条件を満たせば回収する",
@@ -451,7 +451,8 @@ HELP["atk lane integrate"]["description"] += (
     "\n途中成果の記録: 行に`partial_continue: true`を宣言したWIと、未公開のcommitを残して`return-to-inbox`・`hold`で戻すWIの本文へ、"
     "統合した承認HEADを`## 途中成果の統合記録`として追記する。check-lane-publicationがこの記録で途中成果の公開を受け付ける。"
     "\n範囲のWI: 統合範囲の`WI:` trailerが示すinbox・holdのWIを、この統合で処置せず、公開前の照合の条件も満たさなければ、"
-    "統合先を変えずに拒否する。"
+    "統合先を変えずに拒否する。統合先の系統（ローカルの統合branchはoriginのupstream）と、その取り込み元（登録のmerge_from）の"
+    "取得済み追跡refに含まれる公開済みのcommitは、この照合から外す。"
     "\n選定への記録: "
     "選定にはこの集合だけを統合済みと記録し、レーンの全WIが統合済みになったときだけレーンも統合済みとする。"
     "Git統合後と選定の記録後は変更できない。"
@@ -464,9 +465,10 @@ HELP["atk lane integrate"]["description"] += (
     "成功を統合準備の報告へ含める。実行しなかった統合は結果のverification-skippedに理由を残す。"
     "argvは依頼やmanifestの書き方に依らないため、レビューの検証記録の照合など統合の前に必ず通す検査をここへ置く。"
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、なければCLIが取る。"
-    "--run-verificationを付けた--restart-reviewで、前の統合で同じ段が同じargvのまま失敗し（時間切れ・シグナルを除く）、そのHEADが今のHEADの真の祖先で実行条件が同じなら、"
+    "--run-verificationを付けた再実行で、前の回に同じ段が同じargvのまま失敗し（時間切れ・シグナルを除く）、そのHEADが今のHEADかその祖先で実行条件が同じなら、"
     "環境変数AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORDで前回の実行記録を渡し、結果のnarrowed_fromに残す。"
-    "検証コマンドはこれを使って前回の失敗と差分に関わる試験へ範囲を限定できる。"
+    "検証コマンドはこれを使って、同じHEADなら前回に失敗した検査だけ、進んだHEADなら前回の失敗と差分に関わる試験へ範囲を限定できる。"
+    "失敗の文言は、同じHEADの前の回と失敗した試験が違えば不安定な試験の疑いとその試験を、時間切れなら止めた時に実行中だった試験を示す。"
     "\n事前の検査: 統合準備の報告の前に、用意したmanifestと承認を求めるHEADで--check-onlyを付けて実行する。"
     "manifestの形とWI集合、採否のargv（atk wi adopt・rejectの引数を実行時と同じ解析と検証にかける）、"
     "--reviewed-headとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"

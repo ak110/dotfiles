@@ -1,4 +1,4 @@
-"""終了した会話の移譲試行の間隔と、未送信と確認できた失敗の記録。  pyfltr: allow-comment"""
+"""終了した会話の移譲試行の間隔と、連続した失敗の一時停止。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ if TYPE_CHECKING:
 
     from agent_toolkit._agents_server.service_state import UnsupportedStateEnum
 
-_STOP_AFTER = 6
+# 未送信と確かめた失敗は条件が変わるまで直らない。それ以外は移譲先の切替の遅れなどで直るため、長く試す。  pyfltr: allow-comment
+_STOP_AFTER_UNSENT = 6
+_STOP_AFTER = 12
 PARK_SECONDS = 900.0
 
 
@@ -39,12 +41,16 @@ class UnsentMoveFailure(Exception):
 class MoveBackoff(NamedTuple):
     failures: int
     next_at: float
-    definite: tuple[MoveIdentity, type[enum.Enum]] | None
+    condition: tuple[MoveIdentity, type[enum.Enum] | None] | None
     consecutive: int
 
     @property
+    def _limit(self) -> int:
+        return _STOP_AFTER if self.condition is None or self.condition[1] is None else _STOP_AFTER_UNSENT
+
+    @property
     def parked(self) -> bool:
-        return self.consecutive >= _STOP_AFTER
+        return self.condition is not None and self.consecutive >= self._limit
 
     @property
     def probe_at(self) -> float:
@@ -52,7 +58,7 @@ class MoveBackoff(NamedTuple):
 
     @property
     def stopped_now(self) -> bool:
-        return self.consecutive == _STOP_AFTER
+        return self.parked and self.consecutive == self._limit
 
     @property
     def delay(self) -> float:
@@ -67,11 +73,15 @@ def now() -> float:
     return asyncio.get_running_loop().time()
 
 
-def failed(previous: MoveBackoff | None, error: BaseException, now: float) -> MoveBackoff:
+def failed(previous: MoveBackoff | None, error: BaseException, now: float, identity: MoveIdentity | None) -> MoveBackoff:
+    """失敗の種類によらず、同じturnと移譲先で連続した失敗を数える。  pyfltr: allow-comment"""
     failures = 1 if previous is None else previous.failures + 1
     delay = delay_for(failures)
-    if not isinstance(error, UnsentMoveFailure):
+    if isinstance(error, UnsentMoveFailure):
+        condition = error.identity, error.original.enum_type
+    elif identity is not None:
+        condition = identity, None
+    else:
         return MoveBackoff(failures, now + delay, None, 0)
-    definite = error.identity, error.original.enum_type
-    count = 1 if previous is None or previous.definite != definite else previous.consecutive + 1
-    return MoveBackoff(failures, now + delay, definite, count)
+    count = 1 if previous is None or previous.condition != condition else previous.consecutive + 1
+    return MoveBackoff(failures, now + delay, condition, count)

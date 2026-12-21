@@ -1,5 +1,5 @@
 ---
-verified-digest: 3446e21c0f9fc5cbdb04919214fe90a9230ada3e6300569107d2ec4dddf09623
+verified-digest: 52033e60b7e248ce676b675a106a88dba738ee39c7a2557838bd501b6ef3d40d
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -141,6 +141,10 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月21日、`supervisor_handoff.py`が後任の起動の依頼に載せる引き継ぎを、長い時だけ冒頭と省いた節の見出しにした（WI 20261218-153034-001）。
+変えたのは依頼の本文の組み立てだけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
+長い引き継ぎから処理済みの伝言・未回収の担当・有効な指示へたどれることは`supervisor_handoff_continuity_test.py`が直接確かめる。
 
 2026年12月19日、成否の分からないまま見限ったオーケストレーターの起動の照会を、見限ってから1時間を過ぎた後は10分ごとに1件ずつ順に行う形へ減らした（`supervisor_handoff.py`・`supervisor_records.py`、WI 20261219-225633-001）。
 1時間の後に照会をやめる案は採らない。

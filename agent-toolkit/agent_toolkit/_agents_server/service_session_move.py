@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import pathlib
 import weakref
 from abc import abstractmethod
@@ -8,7 +9,16 @@ from typing import TYPE_CHECKING, Any
 
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import api_credits, retained_results, service_rpc, service_state, service_turns, shared_layout
+from agent_toolkit._agents_server import (
+    api_credits,
+    retained_results,
+    service_io,
+    service_move_pacing,
+    service_rpc,
+    service_state,
+    service_turns,
+    shared_layout,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_move_pacing import UnsentMoveFailure, move_identity
 from agent_toolkit._agents_server.service_move_source import MoveSource
@@ -19,6 +29,9 @@ from agent_toolkit._common.rejection import Check
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
     from agent_toolkit._agents_server.service_io import Runtime
+
+_LOG = logging.getLogger("agent-toolkit.agents-server.service")
+_EXPECTED_MOVE_FAILURES = (ActionableError, OSError, EOFError, RuntimeError, service_move_pacing.UnsentMoveFailure)
 
 
 def _caller_payload(caller: runtime_environment.CallerContext) -> dict:
@@ -62,6 +75,7 @@ class ServiceSessionMove:
         _uncertain: dict[str, str]
         _pending_restores: dict[str, MoveSource]
         _pending_adoptions: dict[str, dict]
+        _move_backoff: dict[str, service_move_pacing.MoveBackoff]
 
         @abstractmethod
         def _current(self) -> dict: ...
@@ -69,10 +83,85 @@ class ServiceSessionMove:
         def _conversation(self, identifier: str) -> tuple[str, Conversation] | None: ...
         def _ended_turn(self, session: Any) -> bool: ...
         def _superseded(self) -> bool: ...
-        def _schedule_move(self, identifier: str) -> asyncio.Task[dict] | None: ...
         @abstractmethod
         def _client(self, backend: Any, identifier: str) -> Any: ...
         async def _finish_adoption(self, identifier: str) -> None: ...
+
+    def _move_waiting(self, identifier: str) -> bool:
+        if (backoff := self._move_backoff.get(identifier)) is None:
+            return False
+        if backoff.parked:
+            found = self._conversation(identifier)
+            if found is not None and backoff.condition is not None:
+                session = found[1].manager.sessions[identifier]
+                if service_move_pacing.move_identity(session, self._current()) == backoff.condition[0]:
+                    return service_move_pacing.now() < backoff.probe_at
+            self._move_backoff.pop(identifier, None)
+            return False
+        return service_move_pacing.now() < backoff.next_at
+
+    def _settle_move_task(self, identifier: str, task: asyncio.Task[dict]) -> None:
+        self._moving.pop(identifier, None)
+        if task.cancelled():
+            return
+        if (error := task.exception()) is None:
+            self._move_backoff.pop(identifier, None)
+            return
+        found = self._conversation(identifier)
+        identity = (
+            None if found is None else service_move_pacing.move_identity(found[1].manager.sessions[identifier], self._current())
+        )
+        backoff = service_move_pacing.failed(self._move_backoff.get(identifier), error, service_move_pacing.now(), identity)
+        self._move_backoff[identifier] = backoff
+        if backoff.parked:
+            if backoff.stopped_now:
+                unsent = isinstance(error, service_move_pacing.UnsentMoveFailure)
+                _LOG.warning(
+                    "%s移譲を一時停止します: session_id=%s failures=%d reason=%s。同じ条件なら%.0f分後から再試行できます",
+                    "未対応の会話状態の" if unsent else "失敗が続く会話の",
+                    identifier,
+                    backoff.failures,
+                    "unsupported_state_enum" if unsent else type(error).__name__,
+                    service_move_pacing.PARK_SECONDS / 60,
+                )
+            return
+        _LOG.warning(
+            "会話の移譲に失敗したため再試行を遅らせます: session_id=%s failures=%d delay=%.1fs error_type=%s",
+            identifier,
+            backoff.failures,
+            backoff.delay,
+            type(error).__name__,
+            # 想定した失敗以外は、発生箇所がなければ原因を特定できない。  pyfltr: allow-comment
+            exc_info=None if isinstance(error, _EXPECTED_MOVE_FAILURES) else error,
+        )
+
+    def _schedule_move(self, identifier: str, *, retry: bool = False) -> asyncio.Task[dict] | None:
+        task = self._moving.get(identifier)
+        if task is not None:
+            if not task.done():
+                return task
+            self._settle_move_task(identifier, task)
+        if self._move_waiting(identifier):
+            return None
+        found = self._conversation(identifier)
+        conversation = found[1] if found else None
+        if conversation is not None and not conversation.closing:
+            conversation.moving.add(identifier)
+
+        async def move_reserved() -> dict:
+            if conversation is None:
+                return {"moved": True}
+            if conversation.closing:
+                return {"moved": False}
+            try:
+                return await self._move(identifier, retry=retry)
+            finally:
+                if identifier not in self._uncertain and identifier not in self._pending_restores:
+                    conversation.moving.discard(identifier)
+
+        task = asyncio.create_task(move_reserved())
+        self._moving[identifier] = task
+        return task
 
     @staticmethod
     def _unresolved_move() -> ActionableError:
@@ -225,7 +314,6 @@ class ServiceSessionMove:
             and not found[1].active
             and not found[1].closing
             and self._pending_restores.get(identifier) is source
-            and identifier not in self._uncertain
             and identifier not in self._incoming
             and identifier not in self._pending_adoptions
             and identifier not in manager._pending_resumes
@@ -316,8 +404,7 @@ class ServiceSessionMove:
             )
             if alive is not False or self._current().get("process") == target.get("process"):
                 raise
-            await self._check_restore_owner(manager, source)
-            return await self._return_ownership(manager, source, target)
+            return await self._settle_unaccepted(manager, source, target)
         abort_replied = False
         if status.get("prepared") is True and status.get("owned") is False:
             source.abort_requested = True
@@ -328,15 +415,43 @@ class ServiceSessionMove:
             return await self._finish_move(manager, source)
         if not no_reservation or not source.abort_requested or status.get("owned") is not False:
             raise RuntimeError("移譲先で引き取りも予約も確認できません")
+        return await self._settle_unaccepted(manager, source, target)
+
+    async def _settle_unaccepted(self, manager: Any, source: MoveSource, target: dict) -> dict:
+        """移譲先が引き取らないと確定した会話を、所有の記録に従って手放すか旧側へ戻す。  pyfltr: allow-comment"""
+        identifier = source.session.session_id
+        self._drop_closed_resource(source)
         if await self._can_forget_failed_move(manager, source):
             source.reservation = None
             source.forget(manager)
             manager._service_paused.discard(identifier)
+            self._uncertain.pop(identifier, None)
             self._pending_restores.pop(identifier, None)
             self._ended.pop(identifier, None)
             self._ended_sdk_clients.pop(identifier, None)
             return {"moved": True}
+        if identifier in self._uncertain:
+            await self._check_restore_owner(manager, source)
         return await self._return_ownership(manager, source, target)
+
+    def _drop_closed_resource(self, source: MoveSource) -> None:
+        """この世代のbrokerが閉じ終えた生I/Oの参照を外す。  pyfltr: allow-comment
+
+        brokerは閉じ終えた資源だけを登録から消すため、登録がなければ止める実行も戻す所有もない。
+        参照を残すと所有を戻す操作が`KeyError`で失敗し続け、会話を移すことも手放すこともできない
+        （2026-12-18、終了した会話の移譲が約1分ごとに3時間以上失敗した）。
+        別の世代が元の資源は、登録の有無をこの世代では判定できないため対象にしない。
+        """
+        runtime = self._runtime
+        if runtime is None or source.descriptor is None:
+            return
+        resource = service_io.Resource.attach(runtime, source.descriptor)
+        if not resource.local or runtime.broker.registered(resource.identifier):
+            return
+        identifier = source.session.session_id
+        _LOG.warning("閉じ終えた生I/Oの参照を外して移譲を続けます: session_id=%s resource=%s", identifier, resource.identifier)
+        source.release_references()
+        self._ended_sdk_clients.pop(identifier, None)
 
     async def _return_ownership(self, manager: Any, source: MoveSource, target: dict) -> dict:
         if source.client is not None:
@@ -381,6 +496,7 @@ class ServiceSessionMove:
 
     async def _restore_source(self, manager: Any, source: MoveSource) -> None:
         identifier = source.session.session_id
+        self._drop_closed_resource(source)
         if source.session.engine == "codex":
             manager._service_paused.add(identifier)
         try:

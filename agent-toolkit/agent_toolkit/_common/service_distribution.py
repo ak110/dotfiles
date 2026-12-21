@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import stat
 import time
 
@@ -25,6 +26,7 @@ class AcceptanceOutsideNamespace(RuntimeError):
 
 
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
+NAMESPACE_NAME = re.compile(r"agents-server(?:-(?:standard|elevated))?(?:-isolated-[0-9a-f]{64})?")
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 DISTRIBUTION_SCOPE_PREFIX = "distribution:"
 # pyfltr: allow-comment 管理サービスが委譲先のために作る配布物のコピーは、hookとMCPの設定をコピーの場所へ書き換えるため

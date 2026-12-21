@@ -242,6 +242,22 @@ class ChargeLedger:
     covered: set[_ChargeIdentity] = dataclasses.field(default_factory=set)
     snapshot: tuple[datetime.datetime | None, float] | None = None
     unseparated: bool = False
+    covered_until: datetime.datetime | None = None
+    """`snapshot`の累計が、同じ会話のサブエージェントの応答をどこまで含むか。  pyfltr: allow-comment"""
+
+
+def _covered_until(entries: list[dict[str, Any]], snapshot: _Snapshot) -> datetime.datetime | None:
+    """累計が確実に含む時刻を返す。時刻のない累計では、その前の行の最後の時刻を使う。  pyfltr: allow-comment
+
+    累計の後の応答を含むと見なすと使用額を少なく見積もるため、時刻が確かな範囲だけを含むとする。
+    2026-12-21、この端末でサブエージェントを使った59会話では、この時刻より後の子の応答は0件だった。
+    """
+    if snapshot.timestamp is not None:
+        return snapshot.timestamp
+    return max(
+        (stamp for entry in entries[: snapshot.line] if (stamp := _timestamp(entry.get("timestamp"))) is not None),
+        default=None,
+    )
 
 
 def _weekly_charge_identity(
@@ -299,6 +315,7 @@ def weekly_record_ledger(
                 ledger.unseparated = True
             elif snapshot.timestamp < end:
                 ledger.snapshot = (snapshot.timestamp, snapshot.amount)
+                ledger.covered_until = snapshot.timestamp
 
     samples = (
         _other_usages(record.entries, "agy")
@@ -352,6 +369,7 @@ def estimate_record(
         result.reported_usd = snapshot.amount
         if ledger is not None and snapshot.amount:
             ledger.snapshot = (snapshot.timestamp, snapshot.amount)
+            ledger.covered_until = _covered_until(record.entries, snapshot)
     samples = (
         _claude_usages(record.entries)
         if record.engine == "claude"

@@ -48,8 +48,8 @@ from agent_toolkit._agents_server.mcp_transport_test import (
 from agent_toolkit._agents_server.mcp_transport_test import (
     _launcher_runtime as _launcher_runtime,
 )
+from agent_toolkit._agents_server.service_acceptance import ServiceAcceptance
 from agent_toolkit._agents_server.service_context import ServiceManagers
-from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._common import (
@@ -512,13 +512,13 @@ async def test_stdio_resumes_claude_conversation_after_collection(tmp_path, laun
                 assert f"MCP send_messageを標準入力で受信: connection_id={connection}" in stderr
                 assert "再開する" not in stderr
 
-                current = ServiceCoordinator._current
+                current = ServiceAcceptance._current
                 with monkeypatch.context() as failure:
 
                     def refuse(_self):
                         raise OSError("受付世代を取得できない")
 
-                    failure.setattr(ServiceCoordinator, "_current", refuse)
+                    failure.setattr(ServiceAcceptance, "_current", refuse)
                     rejected = await client.call_tool("list", {})
                 assert rejected.is_error
                 assert any(
@@ -526,7 +526,7 @@ async def test_stdio_resumes_claude_conversation_after_collection(tmp_path, laun
                     for item in rejected.content
                     if item.type == "text"
                 )
-                assert ServiceCoordinator._current is current
+                assert ServiceAcceptance._current is current
                 await client.send_ping()
                 shown = await client.call_tool("show", {"session_id": identifier})
                 assert not shown.is_error

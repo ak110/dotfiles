@@ -59,6 +59,7 @@ from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import (
     codex_models,
     delegated_session,
+    delivery_class,
     runtime_environment,
     session_registry,
     task_documents,
@@ -547,7 +548,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
         phase_input = (
             f"`model_type`へ現行の工程名`{current}`を渡す" if current is not None else "役割の現行工程が確定したら引き継ぐ"
         )
-        raise ActionableError(
+        error = ActionableError(
             Check.MISTAKE.explain(f"{reason}ため、追送は配送していない: {session.session_id}"),
             next_action=(
                 f"工程と候補を確認し、`start`の`handoff_from`へ`{session.session_id}`を、"
@@ -560,6 +561,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
                 + "後任へ未配送の指示を渡す"
             ),
         )
+        raise delivery_class.mark(error, delivery_class.REJECTED)
 
 
 def _configured_role_contains(session: SessionState | SessionResumeState, phase: str) -> bool:

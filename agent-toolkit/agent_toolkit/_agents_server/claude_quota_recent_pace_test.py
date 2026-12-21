@@ -63,8 +63,10 @@ def test_process_loop_status_shows_the_reason_and_release(monkeypatch: pytest.Mo
     now = _observe(monkeypatch, 20.1, 45.0)
     line = cli.claude_guard_line(now)
     assert "新規起動を停止中" in line and "理由 次回リセットより前に尽きる見込み" in line and "解除見込み" in line
+    assert "着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" in line
     assert "不明" in cli.claude_guard_line(now + 3600)
-    assert "理由 上限到達" in cli.claude_guard_line(_observe(monkeypatch, 21.0, 100.0))
+    reached = cli.claude_guard_line(_observe(monkeypatch, 21.0, 100.0))
+    assert "理由 上限到達" in reached and "claude_quota_override" not in reached
 
 
 def test_process_loop_status_just_after_the_reset_does_not_ask_for_a_refresh(monkeypatch: pytest.MonkeyPatch) -> None:

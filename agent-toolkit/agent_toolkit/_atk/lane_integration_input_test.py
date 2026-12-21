@@ -123,8 +123,8 @@ def test_processed_wis_accepts_deferred_processing_and_finished_wis(
         "unreadable",
     ],
 )
-def test_previous_failure_is_handed_only_for_test_failure_of_ancestor_candidate(tmp_path: pathlib.Path, case: str) -> None:
-    """前回の同じ段が同じargvの試験の失敗で終わり、そのHEADが今のHEADの真の祖先の時だけ渡す。  pyfltr: allow-comment"""
+def test_previous_failure_is_handed_only_for_same_or_ancestor_candidate(tmp_path: pathlib.Path, case: str) -> None:
+    """前回の同じ段が同じargvの試験の失敗で終わり、そのHEADが今のHEADかその祖先の時だけ渡す。  pyfltr: allow-comment"""
     repo = git_repository.init_repository(tmp_path / "repo", files={"a.txt": "1\n"}, commit_message="基点")
     first = git_repository.git_output(repo, "rev-parse", "HEAD")
     (repo / "a.txt").write_text("2\n", encoding="utf-8")
@@ -143,7 +143,7 @@ def test_previous_failure_is_handed_only_for_test_failure_of_ancestor_candidate(
     previous.write_text("{" if case == "unreadable" else json.dumps(observed), encoding="utf-8")
     record = {"previous_integration": {"results": {"verification-project-0": {"record_path": str(previous)}}}}
 
-    handed = lane_integration_steps._previous_failure(record, "verification-project-0", argv, repo)  # noqa: SLF001
+    handed = lane_integration_steps._previous_failure(record, {}, "verification-project-0", argv, repo)  # noqa: SLF001
 
-    assert handed == (str(previous) if case == "narrowed" else None)
-    assert lane_integration_steps._previous_failure(record, "verification-project-1", argv, repo) is None  # noqa: SLF001
+    assert handed == (str(previous) if case in {"narrowed", "same-head"} else None)
+    assert lane_integration_steps._previous_failure(record, {}, "verification-project-1", argv, repo) is None  # noqa: SLF001

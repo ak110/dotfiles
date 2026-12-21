@@ -227,6 +227,17 @@ def _overlapping_mondays(week: datetime.date) -> tuple[datetime.date, datetime.d
 
 def _totals(db: sqlite3.Connection, key: str, week: datetime.date, *, standalone: bool = False) -> tuple[int, int]:
     posted = unposted = 0
+    for _, posted_part, legacy, unposted_part in _entry_amounts(db, key, week, standalone=standalone):
+        unposted += unposted_part + (legacy if standalone else 0)
+        # pyfltr: allow-comment 明細不足の旧週は全額見込むが、共有先の確定額の下限には残さない。
+        posted += posted_part + (0 if standalone else legacy)
+    return posted, unposted
+
+
+def _entry_amounts(
+    db: sqlite3.Connection, key: str, week: datetime.date, *, standalone: bool = False
+) -> Generator[tuple[str, int, int, int]]:
+    """要求ごとの、今週の実績・週を分けられない旧週の実績・未計上の見込みを返す。  pyfltr: allow-comment"""
     earlier, later = _overlapping_mondays(week)
     for row in db.execute(
         """SELECT state FROM wallet_entry WHERE wallet=? AND active=1
@@ -237,15 +248,12 @@ def _totals(db: sqlite3.Connection, key: str, week: datetime.date, *, standalone
         entry = _Entry.model_validate_json(row[0])
         if standalone and entry.mirrored:
             continue
-        unposted += entry.unposted
-        posted += sum(charge.amount for charge in entry.charges if charge.week == week)
-        # pyfltr: allow-comment 明細不足の旧週は全額見込むが、共有先の確定額の下限には残さない。
-        legacy = sum(charge.amount for charge in entry.charges if charge.week in (earlier, later))
-        if standalone:
-            unposted += legacy
-        else:
-            posted += legacy
-    return posted, unposted
+        yield (
+            entry.receipt.request.key,
+            sum(charge.amount for charge in entry.charges if charge.week == week),
+            sum(charge.amount for charge in entry.charges if charge.week in (earlier, later)),
+            entry.unposted,
+        )
 
 
 def _fits(db: sqlite3.Connection, key: str, policy: Policy, *, additional: int, margin: int, observed: int = 0) -> bool:
@@ -324,8 +332,11 @@ class Ledger:
             )
             return True
 
-    def record_policy(self, topology: Topology, policy: Policy) -> bool:
-        """供給側から、予約が追跡する費用を除いた確定額と上限を受け取る。pyfltr: allow-comment"""
+    def record_policy(self, topology: Topology, policy: Policy, *, measured: bool = False) -> bool:
+        """供給側から、予約が追跡する費用を除いた確定額と上限を受け取る。pyfltr: allow-comment
+
+        確定額は週内で下げない。`measured`は、供給側が欠けのない実測で置き換えてよいと確かめた時だけ指定する。
+        """
         policy = Policy.model_validate(policy)
         if policy.week.weekday() != 6:
             return False
@@ -341,7 +352,7 @@ class Ledger:
                 if prior.generation == topology.generation and old == policy:
                     return True
                 if policy.revision <= old.revision or (
-                    policy.other_confirmed is not None and floor is not None and policy.other_confirmed < floor
+                    not measured and policy.other_confirmed is not None and floor is not None and policy.other_confirmed < floor
                 ):
                     return False
             _save_policy(
@@ -376,6 +387,19 @@ class Ledger:
             if self._owner(db, topology) is None:
                 return 0, 0
             return _totals(db, _key(topology.wallet), week, standalone=standalone)
+
+    def posted(self, topology: Topology, week: datetime.date) -> dict[str, int]:
+        """`totals`が実績に数える額を、要求ごとに返す。  pyfltr: allow-comment"""
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_authority'").fetchone():
+                return {}
+            if self._owner(db, topology) is None:
+                return {}
+            return {
+                request: amount + legacy
+                for request, amount, legacy, _ in _entry_amounts(db, _key(topology.wallet), week)
+                if amount + legacy
+            }
 
     def legacy_finished(self, topology: Topology, week: datetime.date) -> frozenset[Receipt]:
         with usage_observation.allocation_database(self._root, write=False) as db:

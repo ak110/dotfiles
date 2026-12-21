@@ -65,7 +65,7 @@ class Memo:
     def __init__(self) -> None:
         self._payloads: dict[pathlib.Path, tuple[tuple[int, int, int], Any]] = {}
         self._children: tuple[tuple[Any, ...], list[delegation_ownership.Transfer]] | None = None
-        self.counts: dict[str, int | None] | None = None
+        self.counts: dict[str, int | str] | None = None
         """最後の`target_origins`が対象を決めるのに読んだ件数。0件の判定の診断へ判定に使った値を渡す。  pyfltr: allow-comment"""
 
     def load_registry(self, path: pathlib.Path) -> Any:
@@ -133,7 +133,7 @@ def target_origins(
     待機の周回ごとに呼ぶ側は、同じ`memo`を渡して変わっていない記録の読み直しを省く。  pyfltr: allow-comment
     """
     memo = Memo() if memo is None else memo
-    listed = wait_status.read_sessions(own_status_path)
+    listed, unread = wait_status.load_sessions(own_status_path)
     invalid = [session["session_id"] for session in listed or () if not shared_layout.valid_session_id(session["session_id"])]
     if invalid:
         return {}, {}, (f"session_idの形式が不正です: {invalid[0]}", WaitExit.INVALID_SESSION_ID, _BROKEN_STATE_NEXT_ACTION)
@@ -201,7 +201,7 @@ def target_origins(
             if interrupted is not None and interrupted_sessions is not None:
                 interrupted_sessions.append(interrupted)
     memo.counts = {
-        "status_sessions": None if listed is None else len(listed_ids),
+        "status_sessions": len(listed_ids) if unread is None else unread,
         "results": len(result_ids),
         "registered": len(registered_ids),
         "registered_only": len(registered_only),
@@ -257,7 +257,7 @@ def absent_diagnostics(
     recipient_session_id: str | None,
     state_root: pathlib.Path | None,
     scope: str | None,
-    counts: Mapping[str, int | None] | None,
+    counts: Mapping[str, int | str] | None,
 ) -> str:
     """待機対象が0件と判定した時の判定値を1行にする。
 
@@ -270,8 +270,7 @@ def absent_diagnostics(
     def count(name: str) -> str:
         if counts is None:
             return "未取得"
-        value = counts.get(name)
-        return "読めない" if value is None else str(value)
+        return str(counts[name])
 
     result_directory = shared_layout.results_directory(root_session_id, state_root)
     others: dict[str, int] = {}

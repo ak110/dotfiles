@@ -1,7 +1,7 @@
 /* process-loopの画面。状況の帯・介入の欄・概要と指示の区画は部品として間隔を持ち、画面の側（screens）は表示の切替と色だけを書く。 pyfltr: allow-comment
    記録（ログ）の発話は、セッションの画面と共有する発話の部品（app_sessions.css）で描く。 */
 @layer components {
-/* 状況の帯。場所の切替・要点・タブと介入を縦に積み、本文との境に罫線を引く。 pyfltr: allow-comment */
+/* 状況の帯。場所の選択と要点の行・タブと介入の行を縦に積み、本文との境に罫線を引く。 pyfltr: allow-comment */
 .process-loop-status {
   padding-block: var(--space-1) var(--space-2);
   border-block-end: 1px solid var(--color-border);
@@ -90,14 +90,8 @@
   border-block-end-color: currentColor;
   color: var(--color-primary);
 }
-.process-loop-places button { overflow-wrap: anywhere; }
-.process-loop-places button[aria-pressed="true"] {
-  border-color: currentColor;
-  color: var(--color-primary);
-  background: var(--color-primary-quiet);
-  /* pyfltr: allow-comment 下のタブと同じ太さの下線で、色を除いても表示中の場所を見分けられるようにする。影で引き、押しても高さを変えない。 */
-  box-shadow: inset 0 calc(-1 * var(--tab-indicator-width)) currentColor;
-}
+/* pyfltr: allow-comment 場所の切り替えを待つ間は、前の場所の内容を隠して読む位置を保つ。 */
+.process-loop-body[aria-busy="true"] > [role="tabpanel"] { visibility: hidden; }
 .process-loop-summary dt { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 .process-loop-summary dd { font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }
 @media (width <= 60rem) {
