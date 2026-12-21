@@ -347,8 +347,10 @@ def test_lightweight_launch_kinds_match_hook_copy() -> None:
     assert delegated_session.LIGHTWEIGHT_LAUNCH_KINDS == launch_prompts.LIGHTWEIGHT_LAUNCH_KINDS
 
 
-def test_explore_prohibition_excludes_own_work_contract() -> None:
-    exception = "起動の通知が示す自分の作業契約の1ファイルの記入・更新はこの禁止に含まない"
+def test_explore_prohibition_excludes_own_work_contract_and_named_record() -> None:
+    exception = (
+        "起動の通知が示す自分の作業契約の1ファイルと、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない"
+    )
     launch_prompts._playbook_lines.cache_clear()
     delivered = launch_prompts.launch_prompt("explore")
     capabilities = launch_prompts.EXPLORE_CAPABILITIES
