@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import json
 import os
 import pathlib
@@ -10,7 +11,13 @@ import pytest
 
 from agent_toolkit._atk.loop import message_box
 from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, retained, wi_operations
-from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
+from agent_toolkit._atk.serve.browser_process_loop_test import (
+    _app,
+    _assert_status_is_compact,
+    _status_layout,
+    _summary_value,
+    _write_orchestrators,
+)
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
@@ -372,9 +379,10 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
 async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """2か所で動いていれば両方を並べ、押した場所の状況・報告・指示・発話へ替わり、1回限りの伝言はその場所へ送る。
+    """2か所で動いていれば両方から選べ、選んだ場所の状況・報告・指示・発話へ替わり、1回限りの伝言はその場所へ送る。
 
-    続けて守る指示は宛先を付けず、1か所に減れば一覧を隠して残る場所を見せる。  pyfltr: allow-comment
+    応答を待つ間は前の場所の内容と宛先を示さず、失敗すれば選択と内容を前の場所へ戻す。
+    続けて守る指示は宛先を付けず、1か所に減れば選択を隠して残る場所を見せる。  pyfltr: allow-comment
     """
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {"aki@euryale": _host_records(tmp_path, "host-a", 7, 2), "stheno": _host_records(tmp_path, "host-b", 1, 3)}
@@ -406,11 +414,11 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
     async with _serve(app, browser) as (_context, page, port):
         await page.set_viewport_size({"width": width, "height": 800})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        places = page.get_by_role("group", name="表示する場所")
-        await expect(places.get_by_role("button")).to_have_text(["aki@euryale", "stheno"])
+        places = page.get_by_role("combobox", name="表示する場所")
+        await expect(places.locator("option")).to_have_text(["aki@euryale", "stheno"])
 
         async def shows(name: str, orchestrator: str) -> None:
-            await expect(places.get_by_role("button", name=name)).to_have_attribute("aria-pressed", "true")
+            await expect(places).to_have_value(name)
             await expect(_summary_value(page.locator("#process-loop-status"), "オーケストレーター")).to_have_text(orchestrator)
             await page.locator("#process-loop-overview-button").click()
             await expect(page.locator("#process-loop-report")).to_have_text(f"{name}の報告")
@@ -421,34 +429,78 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
             await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts[name][1][-1])
 
         await shows("aki@euryale", "動作中")
-        # pyfltr: allow-comment 表示中の場所は、色だけでなく下線の有無でも見分けられる。
-        marks = await places.get_by_role("button").evaluate_all("nodes => nodes.map(n => getComputedStyle(n).boxShadow)")
-        assert marks[0] != "none" and marks[1] == "none"
         release = asyncio.Event()
 
         async def fail_switch(route: playwright.async_api.Route) -> None:
             await release.wait()
             await route.fulfill(status=503)
 
-        target = places.get_by_role("button", name="stheno")
+        status = page.locator("#process-loop-status")
         status_url = "**/api/process-loop/status?place=stheno"
+        await page.locator("#process-loop-directives-button").click()
         await page.route(status_url, fail_switch)
         try:
             async with page.expect_request(status_url):
-                await target.press("Enter")
-            await expect(target).to_be_focused()
-            await shows("aki@euryale", "動作中")
+                await places.press("ArrowDown")
+            await expect(places).to_be_focused()
+            await expect(places).to_have_value("stheno")
+            await expect(_summary_value(status, "スーパーバイザー")).to_have_text("取得中…")
+            await expect(_summary_value(status, "オーケストレーター")).to_have_text("取得中…")
+            await expect(page.locator("#process-loop-switching")).to_have_text("sthenoの内容を読み込んでいます。")
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory) / f"process-loop-place-reading-{width}.png")
+            tabs = {
+                "overview": "#process-loop-report",
+                "directives": "#process-loop-kept-list",
+                "log": "#process-loop-transcript",
+            }
+            for tab, content in tabs.items():
+                await page.locator(f"#process-loop-{tab}-button").click()
+                await expect(page.locator(content)).to_be_hidden()
+            await expect(page.locator("#process-loop-directives-button")).to_have_text("指示")
             await page.locator("#process-loop-intervene > summary").click()
-            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: aki@euryale")
+            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: 取得中…")
+            tell = page.locator("#process-loop-tell-submit")
+            await expect(tell).to_be_disabled()
+            keep = page.locator("#process-loop-tell-keep")
+            await keep.check()
+            await expect(page.locator("#process-loop-tell-destination")).to_have_text(
+                "伝言の送り先: 動いている全部の場所と、後から動かし始めた場所"
+            )
+            await page.locator("#process-loop-intervene-text").fill("切り替えを待つ間の全部の場所の指示")
+            await tell.click()
+            await expect(page.locator("#process-loop-intervene-result")).to_contain_text("msg-1-browser-1")
+            await expect(keep).not_to_be_checked()
+            await expect(tell).to_be_disabled()
+            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: 取得中…")
+            await expect(page.locator("#process-loop-intervene-submit")).to_be_hidden()
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory) / f"process-loop-place-switching-{width}.png")
             release.set()
-            await expect(page.locator("#process-loop-status-at")).to_contain_text("前回集計")
-            await expect(target).to_have_attribute("aria-pressed", "false")
-            await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(hosts["aki@euryale"][1][-1])
+            await expect(places).to_have_value("aki@euryale")
+            await expect(page.locator("#update-status")).to_contain_text("sthenoへ切り替えられません。")
+            await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: aki@euryale")
+            await expect(page.locator("#process-loop-tell-submit")).to_be_enabled()
+            await expect(page.locator("#process-loop-directives-button")).to_have_text("指示 (1)")
+            await shows("aki@euryale", "動作中")
         finally:
             release.set()
             await page.unroute(status_url, fail_switch)
-        await target.press("Enter")
-        await expect(target).to_be_focused()
+        # pyfltr: allow-comment 応答を待つ間に元の場所へ戻せば、後から届く応答によらず元の内容を見せる。
+        started, held = asyncio.Event(), asyncio.Event()
+        await page.route(status_url, functools.partial(_hold_route, started=started, release=held))
+        try:
+            await places.select_option("stheno")
+            await started.wait()
+            await places.select_option("aki@euryale")
+            await shows("aki@euryale", "動作中")
+            async with page.expect_response(status_url):
+                held.set()
+        finally:
+            held.set()
+            await page.unroute(status_url)
+        await shows("aki@euryale", "動作中")
+        await places.select_option("stheno")
         await shows("stheno", "待機中")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-{width}.png")
@@ -465,8 +517,8 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         await expect(destination).to_have_text("伝言の送り先: 動いている全部の場所と、後から動かし始めた場所")
         await page.locator("#process-loop-intervene-text").fill("全部の場所の指示")
         await page.locator("#process-loop-tell-submit").click()
-        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("msg-2-browser-1")
-        assert [record.get("to") for record in box.posted] == ["ms@STHENO", None]
+        await expect(page.locator("#process-loop-intervene-result")).to_contain_text("msg-3-browser-1")
+        assert [record.get("to") for record in box.posted] == [None, "ms@STHENO", None]
 
         running.pop()
         store.request("loop-host")
@@ -475,10 +527,10 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_the_reading_notice_names_the_place_as_its_button_does(
+async def test_the_reading_notice_names_the_place_as_its_option_does(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """serveの動く場所を選んだ直後の読み込みの文と送り先は、一覧のボタンと同じ名前を出す。  pyfltr: allow-comment"""
+    """serveの動く場所を選んだ直後の読み込みの文と送り先は、選択肢と同じ名前を出す。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     directory, texts = _host_records(tmp_path, "host-a", 7, 2)
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
@@ -504,11 +556,12 @@ async def test_the_reading_notice_names_the_place_as_its_button_does(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-log-button").click()
         transcript = page.locator("#process-loop-transcript")
-        await page.get_by_role("button", name="ms@stheno").click()
+        places = page.get_by_role("combobox", name="表示する場所")
+        await places.select_option("ms@stheno")
         await expect(transcript.locator(".event").last).to_contain_text(texts[-1])
         await page.route("**/api/process-loop/transcript?*", hold)
         try:
-            await page.get_by_role("button", name="eco@circe").click()
+            await places.select_option("eco@circe")
             await expect(transcript).to_have_text("eco@circeの発話を読み込んでいます。")
             await page.locator("#process-loop-intervene > summary").click()
             await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: eco@circe")
@@ -516,12 +569,54 @@ async def test_the_reading_notice_names_the_place_as_its_button_does(
             release.set()
 
 
+@pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_the_place_choice_shares_the_row_of_the_status(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    """場所の選択は稼働状況と同じ行に収まり、欄は場所の数によらず2段で済む。  pyfltr: allow-comment
+
+    狭い幅では切らずに折り返す。
+    """
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    directory, texts = _host_records(tmp_path, "host-a", 7, 2)
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    places = (RunningPlace("aki@euryale", "aki@euryale"), RunningPlace("stheno", "ms@STHENO", answered=False))[:count]
+
+    async def running_places(_context: object, _local_running: bool, _previous: object = ()) -> tuple[RunningPlace, ...]:
+        return places
+
+    async def read(_context: object, _host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.STATUS:
+            actions = {"スーパーバイザーの停止": False}
+            return {"status": {"at": args["at"], "orchestrator_status": "待機中", "actions": actions}}
+        return process_loop_remote.payload(op, args, directory=directory)
+
+    monkeypatch.setattr(process_loop_remote, "running_places", running_places)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await playwright.async_api.expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
+        layouts = {}
+        for width in (320, 390, 1280):
+            await page.set_viewport_size({"width": width, "height": 800})
+            layouts[width] = await _status_layout(page)
+            if directory_name := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory_name) / f"process-loop-{count}-places-{width}.png")
+        for layout in layouts.values():
+            assert (layout["place"] is not None) == (count > 1), layout
+            _assert_status_is_compact(layout)
+        wide = layouts[1280]
+        row = [box for box in (wide["place"], *wide["items"]) if box]
+        assert max(box["top"] for box in row) < min(box["bottom"] for box in row), wide
+
+
 @pytest.mark.parametrize("hosts", [(), ("",), ("euryale",)], ids=["none", "serve", "remote"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_fewer_than_two_places_keep_the_message_form_without_places(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hosts: tuple[str, ...]
 ) -> None:
-    """0か所と1か所では場所の一覧も送り先も出さず、宛先の無い伝言を送り、配達はホスト名だけで示す。  pyfltr: allow-comment"""
+    """0か所と1か所では場所の選択も送り先も出さず、宛先の無い伝言を送り、配達はホスト名だけで示す。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=hosts == ("",))
     directory, _texts = _host_records(tmp_path, "host-a", 7, 2)
     box = FakeBox()
@@ -545,7 +640,7 @@ async def test_fewer_than_two_places_keep_the_message_form_without_places(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         state = "稼働中" if hosts else "停止"
         await expect(_summary_value(page.locator("#process-loop-status"), "スーパーバイザー")).to_have_text(state)
-        await expect(page.get_by_role("group", name="表示する場所")).to_have_count(0)
+        await expect(page.get_by_role("combobox", name="表示する場所")).to_have_count(0)
         await page.locator("#process-loop-intervene > summary").click()
         destination = page.locator("#process-loop-tell-destination")
         result = page.locator("#process-loop-intervene-result")

@@ -74,7 +74,8 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         # pyfltr: allow-comment -- 組み込みの子も自分で圧縮を予約できないため、委譲先と同じく後任へ渡す。
         return (
             f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
-            "残る作業をこのセッションで終えられなければ、書き込みと自分が起動した処理を終えてから、"
+            f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
+            "このセッションで終えられる場合も、書き込みと自分が起動した処理を終えてから、"
             "完了した工程、確定した判断、残る工程を返却に書き、"
             "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください。"
             "委譲元が後任を起動します。"
@@ -83,7 +84,8 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
         # pyfltr: allow-comment -- 軽量起動の委譲先はスキルを読まないため、処置の要点を通知に含める。
         return (
             f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
-            "残る作業をこのセッションで終えられなければ、再開情報を引き継ぎ記録先（無ければ返却）へ書き、"
+            f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
+            "このセッションで終えられる場合も、再開情報を引き継ぎ記録先（無ければ返却）へ書き、"
             "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください"
             "（agent-toolkit:atk-mode/SKILL.md「セッションの容量と作業の区切り」）。"
         )

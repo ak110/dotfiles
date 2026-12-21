@@ -84,6 +84,22 @@ def parse_closed_timestamp(value: str) -> datetime.datetime:
     return parsed
 
 
+_DATED_FILENAME = re.compile(r"(\d{8})-\d{6}-\d{3}\.md")
+
+
+def submitted_matches(name: str, since: datetime.date | None) -> bool:
+    """ファイル名の投入日が指定日以後か返す。投入日を持たない旧名は、指定がある時は含めない。  pyfltr: allow-comment"""
+    if since is None:
+        return True
+    match = _DATED_FILENAME.fullmatch(name)
+    if match is None:
+        return False
+    try:
+        return datetime.date.fromisoformat(match[1]) >= since
+    except ValueError:
+        return False
+
+
 def closed_matches(
     text: str,
     state: str,

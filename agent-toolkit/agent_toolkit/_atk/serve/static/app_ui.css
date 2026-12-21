@@ -20,6 +20,8 @@
     align-items: center;
     gap: var(--space-2);
   }
+  /* 折り返した行の間は詰め、同じ行の項目の間を広げる。 pyfltr: allow-comment */
+  .ui-cluster[data-density="loose"] { gap: var(--space-1) var(--space-4); }
   /* 操作群。入れ子の操作群は外側の群へ畳み、群の中の全ての操作を同じ間隔で並べる。 pyfltr: allow-comment */
   .ui-actions {
     display: flex;
@@ -64,6 +66,14 @@
     animation: ui-spin 0.8s linear infinite;
   }
   @keyframes ui-spin { to { rotate: 1turn; } }
+
+  /* 待つ間の状況の文。高さを取らず、読む位置によらず表示域の先頭近くに見せる。 pyfltr: allow-comment */
+  .ui-pinned-status {
+    position: sticky;
+    inset-block-start: var(--space-3);
+    block-size: 0;
+    margin-block: 0;
+  }
 
   /* 通知。文は枠の幅いっぱいに折り返し、閉じる操作は右上へ回り込ませる。 pyfltr: allow-comment */
   .ui-notice {
