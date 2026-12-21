@@ -577,6 +577,11 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             observations.request("local-settings", invalidate=True)
             observations.request("budget")
             observations.request("local-usage", invalidate=True)
+        if payload.get("key") in config_settings.PAYG_BUDGET_KEYS:
+            # 同じアカウント名の端末は1つの値を共有するため、保存した端末以外の値も読み直す。 pyfltr: allow-comment
+            for name in await read_thread.run(_remote_hosts):
+                observations.request("settings", name, invalidate=True)
+                observations.request("usage", name, invalidate=True)
         if not host and payload.get("key") == "remote_hosts":
             await observations.replace_hosts(await read_thread.run(_remote_hosts))
         key = payload.get("key")

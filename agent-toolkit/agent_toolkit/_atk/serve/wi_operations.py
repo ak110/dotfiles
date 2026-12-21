@@ -298,10 +298,6 @@ class Operations:
             result, key=lambda item: (item.get("when_idle") is not True, str(item["filename"])), reverse=True
         ), warnings
 
-    def publisher_inbox(self) -> list[entry_index.IndexedEntry] | None:
-        entries, warnings = self._entry_index.scan(("inbox",))
-        return None if warnings else entries
-
     def process_loop_queue(self) -> tuple[list[QueueRow], list[dict[str, str]]]:
         entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
         resolver_cache: dict[str, str | None] = {}

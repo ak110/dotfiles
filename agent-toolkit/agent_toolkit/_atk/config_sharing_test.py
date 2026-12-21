@@ -103,7 +103,7 @@ def test_every_mutable_key_has_one_storage() -> None:
     assert sum(len(group) for group in groups) == len(keys)
     assert all(config_settings.HOST_SETTING_REASONS.values())
     assert {"claude_code_mode"} <= config_settings.SHARED_SETTING_KEYS
-    # 接続先・資格情報・従量課金の予算は、ホストごとにアカウントと契約が異なるためホストの設定に置く。 pyfltr: allow-comment
+    # 接続先・資格情報・アカウント名の無い端末の予算は、ホストごとに契約が異なるためホストの設定に置く。 pyfltr: allow-comment
     assert {
         "claude_credits_env",
         "claude_payg_env",

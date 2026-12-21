@@ -217,6 +217,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* pyfltr: allow-comment 複数のホストをまとめた欄は、値が及ぶ全部の名前を出すため、名前の区切りで折り返す。 */
+#settings-content .settings-host-row > label:has(> span) { white-space: normal; }
+#settings-content .settings-host-row > label > span {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
 #settings-content .settings-field:not([hidden]) { margin-block: 0; }
 #settings-content .settings-field > :not(label) { justify-self: start; }
 #settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea) {

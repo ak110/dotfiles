@@ -1,0 +1,198 @@
+"""従量課金のアカウント名でまとめる週予算の欄と、設定の行の値の位置を実ブラウザーで検証する。  pyfltr: allow-comment"""
+
+import asyncio
+import json
+import pathlib
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._atk import config_screen, config_settings
+from agent_toolkit._atk.serve.browser_settings_repositories_test import _seed_shared_repository
+from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401
+    _FakeRemotes,
+    _open_setting,
+    _screenshot,
+    isolate_observation_refresh,
+)
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
+    _screen_harness_fixture,
+    _ScreenHarness,
+)
+from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+
+pytestmark = [pytest.mark.browser]
+
+_KEY = "claude_payg_weekly_budget_usd"
+_ROW = "claude-payg:team"
+
+
+class _SharedRemotes(_FakeRemotes):
+    """peer-aは共有先と名前が自端末と同じ、peer-bは名前なし、oldは旧版、outsideは共有先が違う端末。  pyfltr: allow-comment"""
+
+    def snapshot(self, host: str, **_kwargs: object):
+        data, warning = super().snapshot(host)
+        data["shared_identity"] = "elsewhere" if host == "outside" else "notes"
+        item = data["settings"][_KEY]
+        item.pop("account_row", None)
+        if host in ("peer-a", "outside"):
+            saved = config_settings.account_row(_ROW).get(_KEY) if host == "peer-a" else None
+            item["account_row"] = {"key": _ROW, "saved": saved is not None}
+            if saved is not None:
+                item.update(saved=saved, effective=saved, source="アカウントの設定")
+        return data, warning
+
+
+async def _open_usage(page: playwright.async_api.Page, base_url: str, width: int) -> playwright.async_api.Locator:
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(base_url + "/settings?group=usage")
+    item = page.locator(f'[data-setting="{_KEY}"]')
+    await playwright.async_api.expect(item).to_be_visible()
+    return item
+
+
+@pytest.mark.parametrize("width", (1280, 390, 320))
+@pytest.mark.cpu_limit(
+    1.5, reason="5ホストの値を持つ欄を1回保存し、まとめた端末とまとめない端末の両方を実ブラウザーで確かめる。"
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_hosts_of_one_account_share_one_budget_field(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    names = ["peer-a", "peer-b", "old", "outside"]
+    config_settings.save_config({"remote_hosts": json.dumps(names), "claude_payg_account": "team", _KEY: "unlimited"})
+    monkeypatch.setattr(config_screen, "_shared_settings_identity", lambda _path: "notes")
+    _seed_shared_repository(tmp_path, monkeypatch, "github.com/example/project")
+    remotes = _SharedRemotes(
+        config_screen.settings_snapshot(tmp_path),
+        {"peer-a": {_KEY: "1600"}, "peer-b": {_KEY: "30"}, "old": {_KEY: "20"}, "outside": {_KEY: "40"}},
+    )
+    remotes.install(monkeypatch)
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
+    item = await _open_usage(page, screen_harness.base_url, width)
+    summary = item.locator(".settings-current-values")
+    # pyfltr: allow-comment 行が無い間は、判定に使っている最小値を1つの値として示す。
+    await expect(summary).to_contain_text("browser-test・peer-a: 1600")
+    await _open_setting(item)
+    shared = item.get_by_label("browser-test・peer-a", exact=True)
+    await expect(shared).to_have_value("1600")
+    rows = item.locator("[data-host]")
+    assert await rows.evaluate_all("rows => rows.map(row => row.dataset.host)") == ["", "peer-b", "old", "outside"]
+    await _screenshot(page, f"budget-before-{width}")
+    await shared.fill("50")
+    await item.get_by_role("button", name="保存", exact=True).click()
+    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect(shared).to_have_value("50")
+    await expect(item).to_contain_text("由来: アカウントの設定")
+    assert config_settings.account_row(_ROW) == {_KEY: "50"}
+    assert config_settings.load_config()[_KEY] == "unlimited"
+    for host, value in (("peer-b", "30"), ("old", "20"), ("outside", "40")):
+        await expect(item.get_by_label(host, exact=True)).to_have_value(value)
+    assert remotes.updates == []
+    await _screenshot(page, f"budget-after-{width}")
+    await item.locator(":scope > summary").click()
+    await expect(summary).to_contain_text("browser-test・peer-a: 50")
+    await page.reload()
+    await expect(summary).to_contain_text("browser-test・peer-a: 50")
+
+
+class _OneAccountRemotes(_FakeRemotes):
+    """全端末が同じ共有先と同じアカウント名を持つ。  pyfltr: allow-comment"""
+
+    def snapshot(self, host: str, **_kwargs: object):
+        data, warning = super().snapshot(host)
+        data["shared_identity"] = "notes"
+        data["settings"][_KEY]["account_row"] = {"key": _ROW, "saved": False}
+        return data, warning
+
+
+@pytest.mark.parametrize("width", (1280, 390, 320))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_shared_budget_field_shows_every_host_name(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    names = ["developer@workstation-euryale", "administrator@very-long-windows-workstation-stheno"]
+    config_settings.save_config({"remote_hosts": json.dumps(names), "claude_payg_account": "team", _KEY: "5"})
+    monkeypatch.setattr(config_screen, "_shared_settings_identity", lambda _path: "notes")
+    _seed_shared_repository(tmp_path, monkeypatch, "github.com/example/project")
+    _OneAccountRemotes(config_screen.settings_snapshot(tmp_path), {name: {_KEY: "30"} for name in names}).install(monkeypatch)
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    item = await _open_usage(page, screen_harness.base_url, width)
+    await _open_setting(item)
+    field = item.get_by_label("・".join(["browser-test", *names]), exact=True)
+    await playwright.async_api.expect(field).to_have_value("5")
+    clipped = await field.evaluate(
+        """input => [input.labels[0], ...input.labels[0].children].filter(part =>
+            part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== "inline").length"""
+    )
+    assert clipped == 0
+    assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    await _screenshot(page, f"budget-names-{width}")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_draft_moves_into_the_shared_field_when_a_host_arrives_later(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_settings.save_config({"remote_hosts": json.dumps(["peer-a", "peer-b"]), _KEY: "5"})
+    monkeypatch.setattr(config_screen, "_shared_settings_identity", lambda _path: "notes")
+    _seed_shared_repository(tmp_path, monkeypatch, "github.com/example/project")
+    remotes = _OneAccountRemotes(config_screen.settings_snapshot(tmp_path), {"peer-a": {_KEY: "1600"}, "peer-b": {_KEY: "30"}})
+    remotes.install(monkeypatch)
+    page = screen_harness.page
+    arrived = asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        await arrived.wait()
+        await route.continue_()
+
+    await page.route(lambda url: "/api/settings" in url and "peer-a" in url, hold)
+    expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
+    item = await _open_usage(page, screen_harness.base_url, 1280)
+    await _open_setting(item)
+    single = item.get_by_label("peer-b", exact=True)
+    await expect(single).to_have_value("30")
+    await single.fill("90")
+
+    arrived.set()
+
+    shared = item.get_by_label("peer-a・peer-b", exact=True)
+    await expect(shared).to_have_value("90")
+    await expect(shared).to_be_focused()
+    await expect(item.get_by_role("button", name="保存", exact=True)).to_be_enabled()
+
+
+@pytest.mark.parametrize("width", (1280, 390, 320))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_closed_rows_align_their_values_in_every_category(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    await expect(page.locator("#settings-glatasks-oauth .settings-current-values")).to_have_text("未設定")
+    checked = 0
+    for group in ("connections", "usage", "models", "automation", "serve", "other", "temporary"):
+        if width < 600:
+            await page.locator("#settings-group-picker").select_option(group)
+        else:
+            await page.locator(f'[data-group="{group}"]').click()
+        # pyfltr: allow-comment 値の欄の右端（折り返す幅では左端も）を、同じ分類の全ての行で比べる。
+        edges = await page.locator("#settings-content .settings-row:visible > summary > .settings-current-values").evaluate_all(
+            """values => values.filter(value => value.textContent).map(value => {
+                const summary = value.parentElement.getBoundingClientRect();
+                const marker = value.parentElement.querySelector(".settings-draft-state").getBoundingClientRect();
+                return [Math.round(summary.right - marker.right), Math.round(marker.width), innerWidth > 600
+                    ? Math.round(summary.right - value.getBoundingClientRect().right)
+                    : Math.round(value.getBoundingClientRect().left - summary.left)];
+            })"""
+        )
+        checked += len(edges)
+        assert len({tuple(edge) for edge in edges}) == 1, (group, edges)
+    assert checked > 20

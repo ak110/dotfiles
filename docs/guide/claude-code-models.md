@@ -128,7 +128,7 @@ agyのClaude系（`claude-opus-5-5`・`claude-sonnet-5-5`）は、Claude・Codex
 残高が尽きる直前の約10分間は、同時に1担当までの利用で残高を超えることがあり、超過分は次の入金から差し引かれる。
 
 従量課金は別のキーを`gemini_payg_api_key`に登録し、`gemini_payg_weekly_budget_usd`で週予算を指定する（既定は0、無制限は`unlimited`）。
-同じ請求先の複数端末では`gemini_payg_account`に同じ名前を設定して使用額を合算する。
+同じ請求先の複数端末では`gemini_payg_account`に同じ名前を設定し、使用額を合算して1つの週予算と比べる。
 特典と前払い分は週予算に含めない。
 旧 `gemini_api_key` は次にatkが設定を読むときに特典用の `gemini_credits_api_key` へ移る。
 すでに特典用の値があればそれを保ち、旧キーだけを削除する。
@@ -232,8 +232,8 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 | キー | 内容 |
 | --- | --- |
 | `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントではCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権を1回自動で使う（エージェントが温存を選んだ週の期間を除く。在庫が0・未取得でもONを保存できる） |
-| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
-| `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または設定画面から変更する |
+| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定。同じ従量課金アカウント名の端末は1つの値を共有する |
+| `account_settings` | アカウント別設定を持つ共有表。直接書かず、設定画面か`atk config set`（Codexのリセット権の自動使用は`--account`付き、同じ従量課金アカウント名の週次上限は`--account`なし）で変更する |
 | `claude_code_mode` | 初期値`true`。対話Claude CodeでCode Modeを有効にするか（仕事環境で無効にする場合は`false`） |
 
 #### アカウント別設定の変更方法
