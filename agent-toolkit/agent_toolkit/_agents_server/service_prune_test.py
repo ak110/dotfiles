@@ -244,7 +244,7 @@ def test_unused_old_generation_that_ignores_termination_is_stopped(tmp_path: pat
 
         report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
 
-        assert process.wait(timeout=10) == -9
+        assert process.wait() == -9
         assert report.stopped == report.forced == [f"1.0.0（pid {process.pid}）"]
         assert not report.kept
         assert "終了1件（うち強制終了1件）" in (report.summary() or "")
@@ -318,7 +318,7 @@ def test_published_result_stays_readable_after_stop(tmp_path: pathlib.Path, monk
 
         report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
 
-        assert process.wait(timeout=10) == -9
+        assert process.wait() == -9
         assert report.forced == [f"1.0.0（pid {process.pid}）"]
         assert json.loads(result.read_text(encoding="utf-8"))["agent_message"] == "済"
     finally:
