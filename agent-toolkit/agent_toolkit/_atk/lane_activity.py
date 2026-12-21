@@ -6,7 +6,7 @@ import os
 import pathlib
 import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 
 lazy import psutil
 
@@ -216,6 +216,7 @@ def process_activity(worktree: pathlib.Path) -> str | None:
 
 
 _SERVICE_SCRIPT = ("_agents_server", "service.py")
+_ENDED = frozenset({"completed", "failed"})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -230,7 +231,7 @@ class LeftoverDelegate:
         return (
             f"pid={self.process.pid}は終了済みの委譲先{sessions}だけが使った作業ツリーに残った"
             f"管理サービス（pid={self.service_pid}）の子のCLIで、所有が別の管理サービスへ移っていればagents_serverのstopでは止まらない。"
-            "成果を確かめてから`atk lane delete`に`--discard`を付けて再実行すると、このCLIを止めて回収する"
+            "`atk lane delete`はこのCLIを止めてから回収する"
         )
 
 
@@ -245,8 +246,8 @@ def _is_service(process: psutil.Process) -> bool:
 def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate]:
     """終了済みの委譲先だけが使った作業ツリーで、管理サービスの子として残るCLIを返す。  pyfltr: allow-comment
 
-    作業ツリーを指す登録が、解放済み（`released_reason`あり）か完了（`status: completed`）だけのときに限る。
-    実行中・保留・再開予約の登録や、完了以外の終了の登録があれば何も返さず、実行中のturnを持つ委譲先を止めない。
+    作業ツリーを指す登録が、解放済み（`released_reason`あり）か完了・失敗（`status`が`completed`か`failed`）だけのときに限る。
+    実行中・保留・再開予約の登録や、自動で再開しうる中断の登録があれば何も返さず、実行中のturnを持つ委譲先を止めない。
     解放済みの登録は索引に作業ツリーを持たず、残るCLIも登録の`processes`に載らない場合がある
     （取り込みに失敗した旧CLIを新しいCLIが置き換えた場合）ため、プロセスの親と作業ディレクトリで照合する。
     """
@@ -267,7 +268,7 @@ def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate
             return []
         resolution = session_registry.resolve(name, state_root=state_root)
         info = resolution.resume_info
-        if resolution.state is not session_registry.Resolution.TERMINAL or info is None or info.status != "completed":
+        if resolution.state is not session_registry.Resolution.TERMINAL or info is None or info.status not in _ENDED:
             return []
         ended.append(name)
     username = psutil.Process().username()
@@ -295,10 +296,54 @@ def _holder_pid(reason: str) -> int | None:
     return int(tail) if separator and tail.isdigit() else None
 
 
-def _stop_leftovers(leftovers: list[LeftoverDelegate]) -> str | None:
+def _orphaned_executors(
+    session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path
+) -> list[psutil.Process]:
+    """所有する管理サービスが消えた、完了・失敗の担当に残るCLIを、登録の同一性で照合して返す。  pyfltr: allow-comment
+
+    所有者がいないため、解放を要求しても応答が来ない。未回収の結果か再開の予定が残る担当は返さない。
+    """
+    info, owner = resolution.resume_info, resolution.owner_process
+    if (
+        info is None
+        or info.status not in _ENDED
+        or resolution.resume_pending
+        or owner is None
+        or owner.exists()
+        or session_id in registry_index.pending_session_ids(state_root)
+    ):
+        return []
+    found: list[psutil.Process] = []
+    for identity in resolution.executor_processes:
+        try:
+            process = psutil.Process(identity.pid)
+            if identity.matches(process):
+                found.append(process)
+        except psutil.Error:
+            continue
+    return found
+
+
+def _holder_session(pid: int, state_root: pathlib.Path) -> str | None:
+    """資源を使うプロセスか、その祖先を実行プロセスに持つ、解放していない担当を返す。  pyfltr: allow-comment"""
+    try:
+        process = psutil.Process(pid)
+        family = {pid, *(parent.pid for parent in process.parents())}
+    except psutil.Error:
+        return None
+    for name, entry in sorted(registry_index.entries(state_root).items()):
+        if entry.released or not entry.readable:
+            continue
+        resolution = session_registry.resolve(name, state_root=state_root)
+        if any(executor.pid in family and executor.exists() for executor in resolution.executor_processes):
+            return name
+    return None
+
+
+def _stop_leftovers(processes: Iterable[psutil.Process]) -> str | None:
     unresolved: list[str] = []
-    for leftover in leftovers:
-        result = process_tree.stop_tree(leftover.process)
+    for leftover in processes:
+        result = process_tree.stop_tree(leftover)
         unresolved.extend(result.describe_residual(process) for process in result.residual)
         unresolved.extend(result.unresolved)
     if unresolved:
@@ -424,9 +469,11 @@ def worktree_activity(
 ) -> str | None:
     """作業ツリーを使う担当とプロセスから、回収を止める理由を返す。  pyfltr: allow-comment
 
-    `stop_released_delegates`（`lane delete --discard`）では、終了済みの委譲先だけが使った作業ツリーに
-    管理サービスの子として残るCLI（`released_delegate_leftovers`）を止めてから判定し直す。
+    `stop_released_delegates`（`lane delete`）では、終了済みの委譲先だけが使った作業ツリーに残るCLIを止めてから判定し直す。
+    対象は、管理サービスの子として残るもの（`released_delegate_leftovers`）と、
+    管理サービスが消えて親を失ったもの（`_orphaned_executors`）とする。
     指定がなければ、そのCLIが保持の理由のときに、止める操作を理由へ添える。
+    他のプロセスが理由のときは、そのプロセスを持つ担当が分かれば識別子を添える。
     """
     state_root = state_paths.state_dir()
     directory = session_launchers.registry_directory(state_root)
@@ -469,6 +516,10 @@ def worktree_activity(
                 if (owner is not None and owner.exists()) or any(proc.exists() for proc in resolution.executor_processes):
                     return f"担当の解放を確認できない: session_id={path.stem}。{instruction}"
                 continue
+            if stop_released_delegates and (orphans := _orphaned_executors(path.stem, resolution, state_root)):
+                if reason := _stop_leftovers(orphans):
+                    return f"session_id={path.stem}: {reason}"
+                continue
             if deadline is None:
                 deadline = time.monotonic() + (min(get_wait_timeout("main"), _RELEASE_WAIT_SECONDS) if wait_release else 0)
             reason = session_release.request_release(
@@ -480,17 +531,16 @@ def worktree_activity(
 
     if inspection is None:
         activity = session_activity(worktree)
-        if (
-            activity is None
-            and (activity := process_activity(worktree))
-            and (leftovers := released_delegate_leftovers(worktree))
-        ):
-            if stop_released_delegates:
-                activity = _stop_leftovers(leftovers) or session_activity(worktree) or process_activity(worktree)
-            elif (holder := _holder_pid(activity)) is not None and (
-                found := next((item for item in leftovers if holder in item.members), None)
-            ):
-                activity = f"{activity}。{found.describe()}"
+        if activity is None and (activity := process_activity(worktree)):
+            leftovers = released_delegate_leftovers(worktree)
+            if leftovers and stop_released_delegates:
+                stopped = _stop_leftovers(item.process for item in leftovers)
+                activity = stopped or session_activity(worktree) or process_activity(worktree)
+            if activity and (holder := _holder_pid(activity)) is not None:
+                if found := next((item for item in leftovers if holder in item.members), None):
+                    activity = f"{activity}。{found.describe()}"
+                elif session_id := _holder_session(holder, state_root):
+                    activity = f"{activity}（担当 session_id={session_id}）"
     else:
         running = running_sessions(worktree, inspection=inspection)
         activity = (

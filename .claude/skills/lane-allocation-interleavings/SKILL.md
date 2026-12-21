@@ -1,5 +1,5 @@
 ---
-verified-digest: d16be9ce5f5a727e5719202f9616e410b094087b4709ebe09e5de6d718b700d6
+verified-digest: 2f637fc3adb408664360500e589e3175850e16b997cde3b40a4e0c894f41d7ae
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -235,6 +235,9 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 同日、受領記録へ所要時間・引数のダイジェスト・失敗した試験の欄を足し、必須検査の再実行へ同じHEADの前回の失敗記録も渡すようにした（WI 20261218-153100-001、WI 20261220-132600-001）。
 Linuxで全16シナリオを再実行し、違反はなかった。
 再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
+同日、終了済みの担当だけが使った作業ツリーに残るCLIを、`--discard`を付けない回収でも止める変更をした（WI 20261219-091739-001）。
+Linuxで全16シナリオを再実行し、違反はなかった。
+残ったCLIを持つ構成はシナリオになく、`lane_leftover_test.py`で確かめる。
 
 ## 検査が働く証拠
 
