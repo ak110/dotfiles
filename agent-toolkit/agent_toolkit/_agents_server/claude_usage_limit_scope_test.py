@@ -102,7 +102,7 @@ def test_credit_shortage_respects_subscription_guard(
         }
     )
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
-    monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda _caller: process_loop)
+    monkeypatch.setattr(managed_interrupt, "launched_by_supervisor", lambda _caller, **_kwargs: process_loop)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:sonnet/high" + (",codex:gpt-6-sol/high" if other else ""))
     # 週の半分の経過では、使用率が50%を超えると次回リセットより前に尽きる見込みになる。  # pyfltr: allow-comment

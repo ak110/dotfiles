@@ -18,6 +18,9 @@ from typing import Any
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import delegated_session, state_paths
 
+RERUN_CALLER = "AGENT_TOOLKIT_ORCHESTRATOR_RERUN_CALLER"
+"""所有者を替えて実行し直す前の呼出元。週の利用枠の判定に使う。  pyfltr: allow-comment"""
+
 WORK_DIRECTORY = "work"
 """オーケストレーターの作業ディレクトリの名前。スーパーバイザーが自分の記録の下に作る。  pyfltr: allow-comment"""
 
@@ -66,13 +69,16 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     """
     if list(argv[:2]) == ["wi", "process-loop"]:
         return None
-    state = state_file.current(supervisor_directory(), own_session())
-    if (supervisor := supervisor_of(state)) is None:
+    caller = own_session()
+    state = state_file.current(supervisor_directory(), caller)
+    if not caller or (supervisor := supervisor_of(state)) is None:
         return None
     # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かったときだけ読み込む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import children  # noqa: PLC0415
 
-    return subprocess.run(children.argv(list(argv)), env=environment(supervisor), check=False).returncode
+    env = environment(supervisor)
+    env[RERUN_CALLER] = caller
+    return subprocess.run(children.argv(list(argv)), env=env, check=False).returncode
 
 
 def environment(supervisor: str) -> dict[str, str]:

@@ -350,3 +350,31 @@ def test_usage_screen_forecast_uses_the_weekly_average(monkeypatch: pytest.Monke
     snapshot = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
     (window,) = [item for item in snapshot["windows"] if item["engine"] == "claude" and item["window_id"] == "weekly_all"]
     assert "forecast" not in window
+
+
+def test_cli_rerun_keeps_owner_but_paces_the_orchestrator(monkeypatch) -> None:
+    """CLIの所有者は同じでも、元の呼出元がオーケストレーターの要求だけを止める。  pyfltr: allow-comment"""
+    from unittest.mock import patch
+
+    from agent_toolkit._agents_server import direct_launch_quota, tool_commands
+    from agent_toolkit._common import runtime_environment
+
+    _observe(monkeypatch, 0.3 * 168, 60.0)
+    state = {"supervisor_id": _SUPERVISOR, "orchestrator": _ORCHESTRATOR}
+    (orchestrator_identity.supervisor_directory() / state_file.NAME).write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _ORCHESTRATOR)
+    with patch.object(orchestrator_identity.subprocess, "run") as run:
+        run.return_value.returncode = 0
+        assert orchestrator_identity.rerun_as_supervisor(["agents", "start"]) == 0
+    env = run.call_args.kwargs["env"]
+    owner = env["CLAUDE_CODE_SESSION_ID"]
+    assert owner == _SUPERVISOR
+    with runtime_environment.bind(tool_commands._caller(env)):
+        assert manager_start.quota_new_work(owner)
+        assert not manager_start.quota_new_work(_LANE)
+        with manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.set("仕上げ"):
+            assert not manager_start.quota_new_work(owner)
+    with runtime_environment.bind(tool_commands._caller(orchestrator_identity.environment(owner))):
+        assert not manager_start.quota_new_work(owner)
+        assert direct_launch_quota.blocked_reason("claude", "execute", env=env)
+        assert not direct_launch_quota.blocked_reason("claude", "execute", env=env, finishing=True)

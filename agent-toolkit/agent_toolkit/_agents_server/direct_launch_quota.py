@@ -32,7 +32,7 @@ def blocked_reason(
             launch_admission.check(
                 (engine, "", ""),
                 model_type,
-                new_work=launch_admission.new_work(caller, finishing=finishing),
+                new_work=launch_admission.new_work(caller, finishing=finishing, env=environment),
                 entry="direct",
                 env=environment,
             )
