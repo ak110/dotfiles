@@ -56,6 +56,11 @@ cwdと`launch_kind`だけでは統合先をcwdとする`delegate`の担当が書
 公開すると決めた後は、`atk run-script publish-candidate`（`_atk/lane_publish.py`）が照合、push、レーンの早期回収、CIの待機を順に進め、終わった時か止まった時に結果を1回だけ返す。
 判定は`lane_publication.check`、`lane_cleanup.cleanup`、`wait_ci`が持ち、コマンドはつなぐだけである。
 pushは候補の完全OIDを、照合した先端から宛先が変わっていない時だけ送る。
+CIの後に、公開先の一時branch（WIの`merge_branch`が示すもの、`ci-candidate/*`、`handoff/*`）を判定し、役目を終えたものだけを先端の照合付きで消す。
+消すのは、対応するWIの採用・不採用が全件確定し、記録した先端が候補に入ったものである（rebaseして取り込んだ同じ変更を含む）。
+`ci-candidate/*`はWIがなくても、先端が候補に入り、そのCIが終わっていれば消す。
+CIの再利用（[CIの実処理所有権](design-release-ci-ownership.md)）はcommitに付いたrunを読むため、branchを消しても続けられる。
+残したbranchは、使用中・未統合・判定不能の理由を1回の警告にまとめる。
 済んだ工程は`--record`のファイルへ残すため、同じコマンドを動かし直すと、送信と回収を繰り返さずに続く。
 照合を通った候補は、送信前に止まっている間に統合先が進んでも、照合し直さずに送れる。
 工程の間ごとにオーケストレーターを起こすと、そのたびに会話全体を読み直す費用がかかるため、途中の結果は渡さない。

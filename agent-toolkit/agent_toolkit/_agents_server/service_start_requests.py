@@ -33,6 +33,7 @@ from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
+_SHOW_STARTED = "この応答は起動の成立だけを示す。今の状態は、`show`に`session_id`を指定して確かめる"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
 _HANDOFF_ABANDONED = "起動の処理が打ち切られた（後任のsessionは作られていない）"
@@ -97,6 +98,13 @@ def handoff_completed_error(predecessor: str, successor: str) -> ActionableError
     )
 
 
+def handoff_successor(record: service_types.StartRecord) -> str | None:
+    """引き継ぎが確定した記録が示す後任のIDを返す。未確定ならNone。  pyfltr: allow-comment"""
+    result = record.get("result")
+    successor = result.get("session_id") if record.get("state") == "started" and isinstance(result, dict) else None
+    return successor if isinstance(successor, str) else None
+
+
 class StartRequests:
     def __init__(self, directory: pathlib.Path, process: str) -> None:
         self.directory = directory / "start-requests"
@@ -122,9 +130,7 @@ class StartRequests:
         if created and (waiter := self.reserving.get(predecessor)) is not None and not waiter.done():
             waiter.set_result(None)
         if not created:
-            result = record.get("result")
-            successor = result.get("session_id") if record.get("state") == "started" and isinstance(result, dict) else None
-            if isinstance(successor, str):
+            if (successor := handoff_successor(record)) is not None:
                 raise handoff_completed_error(predecessor, successor)
             request_id = self.handoff_id(predecessor, record.get("attempt", 1))
             raise ActionableError(
@@ -153,11 +159,7 @@ class StartRequests:
             record = _read(self.directory / self.handoff_id(predecessor))
         except OSError, ValueError:
             return None
-        if not isinstance(record, dict) or record.get("state") != "started":
-            return None
-        result = record.get("result")
-        successor = result.get("session_id") if isinstance(result, dict) else None
-        return successor if isinstance(successor, str) else None
+        return handoff_successor(record) if isinstance(record, dict) else None
 
     async def _owned_record(self, owner: str, path: pathlib.Path) -> service_types.StartRecord | None:
         return await self._owned_record_any({owner}, path)
@@ -507,6 +509,11 @@ def _response(request_id: str, record: service_types.StartRecord | _PastFailure 
             state = "unknown"
         value.update(request_status=state, cwd=record["cwd"])
         value.update(record.get("result", {}))
+        if record["state"] == "started":
+            # 保存した`status`は起動した時の値で、照会した時の状態ではない。  pyfltr: allow-comment
+            value.pop("status", None)
+            saved = value.get("next_action")
+            value["next_action"] = f"{_SHOW_STARTED}。{saved}" if saved else _SHOW_STARTED
         if record.get("candidate") is not None and state in {"pending", "unknown"}:
             value["handoff_candidate"] = record.get("candidate")
         if record["state"] == "failed":
@@ -556,6 +563,7 @@ def register_start_request_tools(mcp: AgentsServerMCP) -> None:
         description=(
             "同じ会話の起動結果を照会する。request_statusはnot_found、pending、started、failed、unknownのいずれか。"
             "startedならstartと同じsession_idとroot_session_id（ある場合）を終了待機へ渡す。"
+            "担当の今の状態は返さないため、showで確かめる。"
             "新規起動はfailedの診断を解消してから新しいIDで再試行できる。pendingやunknownの間は再発行しない。"
         ),
         annotations=ToolAnnotations(read_only_hint=True),

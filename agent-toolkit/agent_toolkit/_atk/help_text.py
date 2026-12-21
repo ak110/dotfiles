@@ -298,7 +298,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents start-status": {
         "summary": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する",
-        "description": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する。\n\n目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n利用場面: `atk agents start-submit`で受け付けた起動か、`handoff_from`の引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n対象と出力: 引数のJSONオブジェクト（request_idだけ）をMCPツール`start_status`へそのまま渡し、request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 起動を受け付けさせた会話と同じ呼出元の会話で実行する。\n復元・後始末: 読み取りだけで、記録を変えない。",
+        "description": "MCPツールstart_statusと同じ操作で、要求IDの起動結果を照会する。\n\n目的: 受け付けた起動と引き継ぎの成否を、起動の応答を失った後も同じ記録から確かめられるようにする。\n利用場面: `atk agents start-submit`で受け付けた起動か、`handoff_from`の引き継ぎ（要求ID `handoff-<前任のsession_id>`）の結果を確かめるとき。\n対象と出力: 引数のJSONオブジェクト（request_idだけ）をMCPツール`start_status`へそのまま渡し、request_status（not_found、pending、started、failed、unknown）と、startedならsession_idを標準出力へ書く。担当の今の状態（status）は返さないため、`atk agents show`で確かめる。結果がエラーなら終了コード1を返す。\n前提: 起動を受け付けさせた会話と同じ呼出元の会話で実行する。\n復元・後始末: 読み取りだけで、記録を変えない。",
         "epilog": '実行例:\n\n  atk agents start-status --arguments=\'{"request_id": "<UUID v4>"}\'',
     },
     "atk agents send-message": {

@@ -242,6 +242,10 @@ def _advance_one(
     base.mkdir(exist_ok=True)
     guide = repo / ".claude/skills/release-dotfiles/scheduled.md"
     task = f"定時便。開始時に{guide}に従う。締切 {row['cutoff']}。記録先 {base}"
+    task += (
+        "。developへの取り込みの許可: 取り込みの直前に取得したorigin/developと、"
+        "同書「developへの取り込みの許可」の照合を通った統合先HEAD（完全OIDを--accepted-headへ渡す）。範囲外なら止めて返す"
+    )
     if source := row.get("source"):
         task += f"。工程1の確定済みの根拠 {source} を引き継ぐ。今回もcandidate --receiptで試行を確認する"
     if previous := row.get("previous"):

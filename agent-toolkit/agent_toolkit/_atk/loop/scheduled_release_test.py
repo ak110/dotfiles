@@ -46,6 +46,7 @@ def test_publication_retries_after_busy_and_failure(tmp_path: Path, monkeypatch:
     assert ops.start.call_args.args[1]["claude_quota_override"]
     assert "判定中" in schedule.history(tmp_path)[0]
     args = ops.start.call_args.args[1]["extra_params"]
+    assert "developへの取り込みの許可" in (task := args["プロジェクト固有の公開後の操作"]) and "--accepted-head" in task
     receipt = Path(args["引き継ぎ記録先"]).with_name("candidate.json")
     cutoff = schedule._iso(schedule.process_loop_release.release_cutoff(1797779137)[0])
     receipt.write_text(json.dumps({"cutoff": cutoff, "candidate": None, "exit": 1, "reason": "公開済み"}), encoding="utf-8")

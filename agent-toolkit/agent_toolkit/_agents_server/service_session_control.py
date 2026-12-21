@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     result_projection,
     service_owner_lookup,
     service_rpc,
+    service_start_requests,
     service_transport,
     service_turns,
     service_types,
@@ -328,6 +329,11 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             if (current is None or current.status not in {"starting", "running"}) and (
                 outgoing := await self._read_owned_handoff(owners, identifier)
             ) is not None:
+                if (successor := service_start_requests.handoff_successor(outgoing)) is not None:
+                    raise ActionableError(
+                        Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。後任 {successor} へ引き継ぎ済みです"),
+                        next_action=f"`show`に後任 {successor} を指定して状態を確かめ、続けるなら後任へ`send_message`を送る",
+                    )
                 request_id = self.start_requests.handoff_id(identifier, outgoing.get("attempt", 1))
                 raise ActionableError(
                     Check.OWNER.explain(f"前任 {identifier} への追送は未配送です。start_statusのrequest_id: {request_id}"),
