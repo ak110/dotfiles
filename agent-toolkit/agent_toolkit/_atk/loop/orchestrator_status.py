@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from agent_toolkit._atk.loop import supervisor_payg
-from agent_toolkit._common import display_time, quota_failure
+from agent_toolkit._common import display_time, quota_failure, status_reader
 
 UNREACHABLE = "照会できない"
 
@@ -41,6 +41,26 @@ def launch_waits(state: dict[str, Any]) -> list[str]:
         reason = dist.get("reason") or "理由不明"
         waits.append(f"起動失敗時の配布物更新（{dist.get('status')}）: {reason}")
     return waits
+
+
+def session_state(state: Mapping[str, Any]) -> tuple[str | None, Mapping[str, Any] | None]:
+    """記録上のオーケストレーターの会話の状態と記録の行。CLIと画面が同じ取得元から読む。  pyfltr: allow-comment
+
+    取得元はスーパーバイザーをrootとする会話の状態の記録（`status_reader.load_root`）である。
+    読めない時は`UNREACHABLE`、記録に無い会話と会話の記録がない時はNoneを状態として返す。
+    """
+    owner, session = state.get("supervisor_id"), state.get("orchestrator")
+    if not isinstance(session, str) or not session:
+        return None, None
+    if not isinstance(owner, str) or not owner:
+        return UNREACHABLE, None
+    snapshot = status_reader.load_root(owner)
+    if snapshot.failures:
+        return UNREACHABLE, None
+    entry = snapshot.sessions.get(session)
+    if entry is None:
+        return None, None
+    return str(entry.get("status") or ""), entry
 
 
 def usage_wait_resets(value: Mapping[str, Any]) -> tuple[bool, str | None]:

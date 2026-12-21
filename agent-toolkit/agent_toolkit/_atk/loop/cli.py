@@ -16,7 +16,6 @@ from typing import Any
 
 from agent_toolkit._atk import outcome, place
 from agent_toolkit._atk.loop import (
-    children,
     intake_status,
     judgment,
     orchestrator_identity,
@@ -27,7 +26,6 @@ from agent_toolkit._atk.loop import (
     runner,
     selection,
     service,
-    sessions,
     snapshot,
     state_file,
     supervisor_records,
@@ -183,7 +181,8 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(line)
     state = state_file.read(directory) or {}
     if state.get("orchestrator") or state.get("pending_handoff"):
-        status, usage_wait = _session_status(state["orchestrator"]) if state.get("orchestrator") else (None, None)
+        status, entry = orchestrator_status.session_state(state)
+        usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
         print(orchestrator_line(state, status, usage_wait))
     if isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
@@ -245,24 +244,6 @@ def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
         parts.extend([f"失敗 {failures}件", f"最後の理由: {reason}", f"次の試行 {next_try}"])
     parts.append(f"結果 {last}")
     return f"監査役: {running}（{'、'.join(parts)}）"
-
-
-def _session_status(session_id: str) -> tuple[str | None, str | None]:
-    """`atk agents show`の会話の状態と、利用上限の解除待ちの説明を返す。agents_serverが知らない会話の状態はNone。
-
-    pyfltr: allow-comment
-    """
-    try:
-        result = children.atk(["agents", "show", session_id], session_id=None, timeout=60)
-    except OSError, subprocess.SubprocessError:
-        return orchestrator_status.UNREACHABLE, None
-    if result.returncode != 0:
-        return None if sessions.UNKNOWN in result.stdout + result.stderr else orchestrator_status.UNREACHABLE, None
-    try:
-        value = children.json_output(result)
-    except ValueError:
-        return orchestrator_status.UNREACHABLE, None
-    return str(value.get("status") or ""), orchestrator_status.usage_wait(value)
 
 
 def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str | None = None) -> str:

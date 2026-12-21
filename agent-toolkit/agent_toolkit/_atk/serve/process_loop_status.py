@@ -25,7 +25,7 @@ from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
-from agent_toolkit._common import claude_quota_guard, display_time, status_reader
+from agent_toolkit._common import claude_quota_guard, display_time
 from agent_toolkit._common.wi_layout import DATED_NAME, entry_path
 from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.serve import loop_observations
@@ -239,19 +239,12 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
     if not running:
         return "停止"
     waits = orchestrator_status.launch_waits(state)
-    owner, session = state.get("supervisor_id"), state.get("orchestrator")
-    status = None
+    status: str | None = None
     usage_waiting = False
     usage_resets: str | None = None
-    if not waits and session is not None:
-        if not isinstance(owner, str) or not isinstance(session, str):
-            return None
-        snapshot = status_reader.load_root(owner)
-        if snapshot.failures:
-            return None
-        if session in snapshot.sessions:
-            entry = snapshot.sessions[session]
-            status = entry.get("status") or ""
+    if not waits:
+        status, entry = orchestrator_status.session_state(state)
+        if entry is not None:
             usage_waiting, usage_resets = orchestrator_status.usage_wait_resets(entry)
     label = orchestrator_status.classify(waits, status, usage_waiting=usage_waiting)
     if label == "解除待ち":

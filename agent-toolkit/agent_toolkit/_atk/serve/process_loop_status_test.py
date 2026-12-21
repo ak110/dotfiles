@@ -414,9 +414,11 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected
     state = {"supervisor_id": "owner", "orchestrator": "current"}
     entry = {"status": turn, **({"api_error": api_error} if api_error is not None else {})}
     snapshot = SimpleNamespace(failures=turn == "照会できない", sessions={} if turn is None else {"current": entry})
-    monkeypatch.setattr(status.status_reader, "load_root", lambda _: snapshot)
-    cli_wait = orchestrator_status.usage_wait(entry) if turn is not None else None
-    cli_line = loop_cli.orchestrator_line(state, turn, cli_wait)
+    # CLIと画面は同じ取得元（`orchestrator_status.session_state`）から会話の状態を読む。  pyfltr: allow-comment
+    monkeypatch.setattr(orchestrator_status.status_reader, "load_root", lambda _: snapshot)
+    cli_status, cli_entry = orchestrator_status.session_state(state)
+    cli_wait = None if cli_entry is None else orchestrator_status.usage_wait(cli_entry)
+    cli_line = loop_cli.orchestrator_line(state, cli_status, cli_wait)
     assert line in cli_line
     expected_display = (
         f"解除待ち {display_time.format_display_iso(api_error['resets_at'])}"
