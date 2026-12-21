@@ -90,7 +90,7 @@ def test_read_runner_retries_disconnected_ssh_with_connection_options(monkeypatc
     async def fake_ssh(argv, timeout):
         calls.append(timeout)
         assert argv[:10] == ["ssh", *remote.SSH_SESSION_OPTIONS, host]
-        request = re.search("atk-remote-helper-started ([0-9a-f]+)", argv[-3])
+        request = re.search("atk-remote-helper-started ([0-9a-f]+)", argv[-1])
         assert request is not None
         start = f"atk-remote-helper-started {request[1]}\n".encode()
         finish = f"atk-remote-helper-finished {request[1]} 0\n".encode()
@@ -278,7 +278,7 @@ async def test_shared_ssh_result_classification_does_not_retry_a_write(
 
     async def fail(argv, timeout):
         calls.append(timeout)
-        request = re.search("atk-remote-helper-started ([0-9a-f]+)", argv[-2])
+        request = re.search("atk-remote-helper-started ([0-9a-f]+)", argv[-1])
         assert request is not None
         started = f"atk-remote-helper-started {request[1]}\n".encode()
         finished = f"atk-remote-helper-finished {request[1]} {reported_rc}\n".encode()
