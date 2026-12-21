@@ -118,9 +118,14 @@ def test_checks_all_modules_and_propagates_status(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("FUNCTION_HOOKS_TYPES", raising=False)
     monkeypatch.setattr("sys.argv", ["check", *(["--types", str(definition)] if explicit else [])])
+    monkeypatch.setenv("NPM_CONFIG_MINIMUM_RELEASE_AGE", "1440")
+    monkeypatch.setenv("npm_config_minimum_release_age", "1440")
+    monkeypatch.setenv("npm_config_min_release_age", "1")
     settings: list[pathlib.Path] = []
 
-    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def run(command: list[str], *, env: dict[str, str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert not {key for key in env if key.upper() == "NPM_CONFIG_MINIMUM_RELEASE_AGE"}
+        assert env["npm_config_min_release_age"] == "1"
         assert pathlib.Path(command[0]).name in {"npx", "npx.cmd"}
         assert command[1:5] == ["--yes", "-p", "typescript@5.9.3", "tsc"]
         setting = pathlib.Path(command[6])

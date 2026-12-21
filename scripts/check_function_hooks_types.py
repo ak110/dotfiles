@@ -144,6 +144,15 @@ def worktree_definitions(root: pathlib.Path) -> list[pathlib.Path]:
     return definitions
 
 
+def _npx_environment() -> dict[str, str]:
+    """npxへ渡す環境として、pnpmの公開待機のキーを表記によらず除いた現在の環境を返す。  pyfltr: allow-comment
+
+    pyfltrは検査の環境へこのキーを渡すが、npmはこのキーを知らず警告する。
+    npmの公開待機は~/.npmrcのmin-release-ageが担い、依存のない固定版の取得はこのキーの有無で変わらない。
+    """
+    return {key: value for key, value in os.environ.items() if key.upper() != "NPM_CONFIG_MINIMUM_RELEASE_AGE"}
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
@@ -234,6 +243,7 @@ def main() -> int:
                 "false",
             ],
             timeout=120,
+            env=_npx_environment(),
         )
         if result is None:
             print(

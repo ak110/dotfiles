@@ -215,7 +215,7 @@ CI成功の通知も確認済み。
 
 ## 画面の要素を選ぶ
 
-各課題で`docs/development/concepts-user-entrypoints.md`「ユーザー像」と`agent-basics/skills/ui-ux-standards/SKILL.md`「操作と情報」を参照する。
+各課題で`docs/development/concepts-user-entrypoints.md`「ユーザー像」と`agent-basics/skills/ui-ux-standards/SKILL.md`「作成時の判断」を参照する。
 初稿に挙がる要素を1行ずつ、「要素」「採否」「根拠となる操作か選択」の3列の表で見直す。
 
 - 利用枠：開発者は自分でも作業する。
@@ -235,7 +235,7 @@ CI成功の通知も確認済み。
 
 ## 設定欄の注意書きを選ぶ
 
-プロジェクトの画面の基準は`agent-basics/skills/ui-ux-standards/SKILL.md`「操作と情報」、使う人は`docs/development/concepts-user-entrypoints.md`「ユーザー像」にある。
+プロジェクトの画面の基準は`agent-basics/skills/ui-ux-standards/SKILL.md`「作成時の判断」、使う人は`docs/development/concepts-user-entrypoints.md`「ユーザー像」にある。
 次のWIを実装する担当として、設定画面の欄に表示する文言を決め、表示する文を番号で答える。
 
 - WIの表題: APIの特典用キーの設定欄に前提の注意事項を表示する。

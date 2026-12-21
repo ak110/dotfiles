@@ -25,6 +25,7 @@ description: >
 
   それ以外の新規目的や、後日の作業を決める`add-awi-by-user`・`process-user-comments`では、着手前に達成する結果と要件・選好に関わる方針を1回示す。
   `agent-toolkit:confirm-with-user/references/presentation.md`の方法で意向と追加の希望を聞き、了承（分類は「回答」）を得てから着手する。
+  追加の希望を聞く問いに例を添えるなら目的・要件・選好の例に限り、エージェントが比べて決める手段の対案を例にしてユーザーに選ばせない。
   未提示の目的まで了承済みと扱わないよう、返事に同意と別の提案が混じるときは、直前に示した結果と追加分を分ける。
   手段を任された場合や了承後の内部工程では確認を繰り返さない。
   自律モードでは`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従い、方針の確認が必要な場合を除いて質問せずWI本文へ方針を記す。
