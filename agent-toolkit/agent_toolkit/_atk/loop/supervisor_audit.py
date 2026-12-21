@@ -7,7 +7,6 @@ import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._atk import payg_launch
 from agent_toolkit._atk.loop import audit_requests, periodic, scheduled_release, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
@@ -42,7 +41,7 @@ pyfltr: allow-comment
 def _execution_exhausted(now: float) -> bool:
     """新規レーンの候補がすべて今は起動できず、従量課金でも始められないと確かめたときだけ真を返す。  pyfltr: allow-comment
 
-    候補ごとの可否は起動の判定（`launch_admission.evaluate`）の結果をそのまま使う。
+    起動が試す順と候補ごとの可否は、起動と同じ判定（`launch_admission.evaluate`）の結果をそのまま使う。
     """
     del now
     # 起動の判定はagents_serverの側にあり、先頭でimportすると設定の読込と循環する。  pyfltr: allow-comment
@@ -50,9 +49,8 @@ def _execution_exhausted(now: float) -> bool:
 
     try:
         admissions = launch_admission.evaluate("execute")
-        if not admissions or any(item.blocked is None for item in admissions):
-            return False
-        return not any(payg_launch.available(engine, "execute") for engine in {item.candidate[0] for item in admissions})
+        # 従量課金の巡も起動と同じ順で判定に含まれる。  pyfltr: allow-comment
+        return bool(admissions) and launch_admission.next_candidate(admissions) is None
     except OSError, ValueError, RuntimeError:
         return False
 

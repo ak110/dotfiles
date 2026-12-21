@@ -34,6 +34,8 @@ _RESET = _START + _WEEK
 _SUPERVISOR = "supervisor-session"
 _ORCHESTRATOR = "orchestrator-session"
 _LANE = "lane-session"
+_AUDIT = "audit-session"
+_RELEASE = "release-session"
 _INTERACTIVE = "interactive-session"
 
 
@@ -44,12 +46,13 @@ def _observe(monkeypatch: pytest.MonkeyPatch, hours: float, percent: float) -> i
     return now
 
 
-def _publish(session_id: str, launcher: str) -> None:
+def _publish(session_id: str, launcher: str, model_type: str = "execute") -> None:
     session_registry.publish(
         session_id,
         state=session_registry.PublicationState.PENDING_RUNNING,
         engine="claude",
         cwd="/work",
+        model_type=model_type,
         turn_seq=1,
         launcher_session_id=launcher,
         owner_root_session_id=launcher,
@@ -58,11 +61,13 @@ def _publish(session_id: str, launcher: str) -> None:
 
 @pytest.fixture(autouse=True)
 def _process_loop() -> None:
-    """スーパーバイザーが起動したオーケストレーターと、オーケストレーターが起動したレーン担当がいる。  pyfltr: allow-comment"""
+    """スーパーバイザーが起動した3つの担当と、オーケストレーターが起動したレーン担当。  pyfltr: allow-comment"""
     directory = orchestrator_identity.supervisor_directory()
     directory.mkdir(parents=True, exist_ok=True)
     (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": _SUPERVISOR}), encoding="utf-8")
-    _publish(_ORCHESTRATOR, _SUPERVISOR)
+    _publish(_ORCHESTRATOR, _SUPERVISOR, "orchestrate")
+    _publish(_AUDIT, _SUPERVISOR, "review")
+    _publish(_RELEASE, _SUPERVISOR)
     _publish(_LANE, _ORCHESTRATOR)
 
 
@@ -73,10 +78,38 @@ def _claude_only(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def test_orchestrator_is_found_from_the_supervisor_record() -> None:
+    """登録に`model_type`がなくても、スーパーバイザーの記録の今と歴代のオーケストレーターは見分ける。  pyfltr: allow-comment"""
+    _publish("current-orchestrator", _SUPERVISOR, "")
+    _publish("earlier-orchestrator", _SUPERVISOR, "")
+    state = {
+        "supervisor_id": _SUPERVISOR,
+        "orchestrator": "current-orchestrator",
+        "orchestrators": [{"session_id": "earlier-orchestrator"}],
+    }
+    (orchestrator_identity.supervisor_directory() / state_file.NAME).write_text(json.dumps(state), encoding="utf-8")
+    assert managed_interrupt.launched_by_supervisor("current-orchestrator")
+    assert managed_interrupt.launched_by_supervisor("earlier-orchestrator")
+    assert not managed_interrupt.launched_by_supervisor(_AUDIT)
+
+
+@pytest.mark.parametrize(("caller", "new_work"), [(_ORCHESTRATOR, True), (_AUDIT, False), (_RELEASE, False), (_LANE, False)])
+def test_direct_launch_paces_only_what_the_orchestrator_starts(monkeypatch, caller, new_work) -> None:
+    """直接起動の入口も、オーケストレーターが始める起動だけを新しい作業として止める。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server import direct_launch_quota
+
+    _observe(monkeypatch, 0.3 * 168, 60.0)
+    reason = direct_launch_quota.blocked_reason("claude", "execute", env={"CLAUDE_CODE_SESSION_ID": caller})
+    assert (reason is not None) is new_work
+
+
 def test_orchestrator_is_found_from_the_direct_launcher() -> None:
     assert managed_interrupt.launched_by_supervisor(_ORCHESTRATOR)
     # レーンの担当（起動元がオーケストレーター）、スーパーバイザー自身、対話からの起動は含めない。  pyfltr: allow-comment
     assert not managed_interrupt.launched_by_supervisor(_LANE)
+    # 監査役と定時便の公開担当も含めない。変更前はスーパーバイザーの直下をすべて含めていた。  pyfltr: allow-comment
+    assert not managed_interrupt.launched_by_supervisor(_AUDIT)
+    assert not managed_interrupt.launched_by_supervisor(_RELEASE)
     assert not managed_interrupt.launched_by_supervisor(_SUPERVISOR)
     assert not managed_interrupt.launched_by_supervisor(_INTERACTIVE)
     assert not managed_interrupt.launched_by_supervisor(None)
@@ -213,7 +246,7 @@ async def test_process_loop_new_work_does_not_use_the_subscription_over_the_pace
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("condition", _CONDITIONS)
-@pytest.mark.parametrize("launcher", [_INTERACTIVE, _LANE])
+@pytest.mark.parametrize("launcher", [_INTERACTIVE, _LANE, _AUDIT, _RELEASE])
 async def test_finishing_and_interactive_launches_keep_using_claude(tmp_path, monkeypatch, condition, launcher) -> None:
     from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
 

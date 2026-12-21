@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex, codex_auto_reset, codex_weekly_reserve
+from agent_toolkit._agents_server import backends, codex, codex_auto_reset, codex_weekly_reserve, launch_admission
 from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
@@ -142,12 +142,12 @@ async def test_reserve_threshold_stops_only_accounts_without_auto_reset(monkeypa
     _record(99.0)
     if auto_reset:
         await codex_weekly_reserve.check_start("execute")
-        await codex_weekly_reserve.check_reply(subscription=True)
+        await launch_admission.check_reply(subscription=True)
     else:
         with pytest.raises(backends.StartCandidateUnavailable, match="閾値=95%"):
             await codex_weekly_reserve.check_start("execute")
         with pytest.raises(ActionableError, match="新しいturnを開始していない"):
-            await codex_weekly_reserve.check_reply(subscription=True)
+            await launch_admission.check_reply(subscription=True)
 
 
 @pytest.mark.parametrize(("credits", "consumed"), [(1, 1), (0, 0)])

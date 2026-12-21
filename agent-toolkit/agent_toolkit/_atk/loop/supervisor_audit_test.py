@@ -415,16 +415,18 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
 
 @pytest.mark.parametrize("claude_blocked,payg,expected", [(False, False, False), (True, False, True), (True, True, False)])
 def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_blocked, payg, expected):
-    """候補ごとの可否は起動の判定（`launch_admission.evaluate`）をそのまま使う。  pyfltr: allow-comment"""
+    """起動の順と可否は`launch_admission.evaluate`をそのまま使う。従量課金の巡もその結果に含む。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server import backends, launch_admission
 
     def evaluate(_model_type, **_kwargs):
         blocked = backends.StartCandidateUnavailable("利用上限")
-        return [
+        rows = [
             launch_admission.Admission(("claude", "opus", "medium"), blocked if claude_blocked else None),
             launch_admission.Admission(("codex", "gpt", "medium"), blocked),
         ]
+        if payg:
+            rows.insert(0, launch_admission.Admission(("claude", "opus", "medium"), None, payment="only"))
+        return rows
 
     monkeypatch.setattr(launch_admission, "evaluate", evaluate)
-    monkeypatch.setattr(payg_launch, "available", lambda *_: payg)
     assert supervisor_audit._execution_exhausted(NOW) is expected  # noqa: SLF001

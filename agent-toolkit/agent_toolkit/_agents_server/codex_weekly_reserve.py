@@ -6,8 +6,6 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, launch_refresh, usage_refresh
 from agent_toolkit._atk.usage_limit_policy import should_wait
 from agent_toolkit._common import codex_models, codex_reserve, connection_limit, usage_settings
-from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import usage_control
 
 NEXT_ACTION = (
@@ -108,6 +106,15 @@ def _subscription_block() -> StartCandidateUnavailable | None:
     return None
 
 
+def block_reset() -> float | None:
+    """`_subscription_block`が止める根拠の窓のリセット時刻。不明ならNone。表示の見直しの時刻。  pyfltr: allow-comment"""
+    _, reserve = _observed()
+    if reserve is not None and reserve.reached:
+        return reserve.resets_at
+    limit = blocking_limit()
+    return None if limit is None else limit.resets_at
+
+
 def start_block(model_type: str | None, *, direct: bool = False) -> StartCandidateUnavailable | None:
     """手元の観測だけで、Codexの候補の起動を止める理由を返す。止めなければNone。観測は取り直さない。  pyfltr: allow-comment
 
@@ -129,7 +136,7 @@ def reply_block(*, subscription: bool) -> str | None:
     return reserve.describe() if reserve is not None and reserve.reached else None
 
 
-async def _refresh_stale(*, reserve_only: bool = False) -> None:
+async def refresh_stale(*, reserve_only: bool = False) -> None:
     """起動・追送の判定の前に、古い観測だけを取り直す。上限未満の古い上限の観測は取り直さない。  pyfltr: allow-comment
 
     取り置きの観測は古ければ取り直す。上限到達の観測は古ければ取り直す（リセット予定より早い不定期のリセットを起動の前に反映するため）。
@@ -148,19 +155,7 @@ async def _refresh_stale(*, reserve_only: bool = False) -> None:
 async def check_start(model_type: str | None, *, direct: bool = False) -> None:
     if not await run_file_operation(_subscription_applies, model_type, direct=direct):
         return
-    await _refresh_stale()
+    await refresh_stale()
     blocked = await run_file_operation(_subscription_block)
     if blocked is not None:
         raise blocked
-
-
-async def check_reply(*, subscription: bool) -> None:
-    if not subscription:
-        return
-    await _refresh_stale(reserve_only=True)
-    reason = await run_file_operation(reply_block, subscription=subscription)
-    if reason is not None:
-        raise ActionableError(
-            Check.AUTHORITY.explain(reason + "。新しいturnを開始していない（実行中のturnは止めない）"),
-            next_action=NEXT_ACTION,
-        )

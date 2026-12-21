@@ -601,7 +601,7 @@ async def test_explicit_codex_connection_never_changes_to_another_provider(monke
 async def test_competing_subscription_quota_does_not_gate_exact_api_connection(monkeypatch, kind):
     quota = Mock(return_value=(True, SimpleNamespace(reached=True, describe=lambda: "サブスクリプション週次枠")))
     monkeypatch.setattr(codex_weekly_reserve, "_observed", quota)
-    monkeypatch.setattr(codex_weekly_reserve, "_refresh_stale", AsyncMock())
+    monkeypatch.setattr(codex_weekly_reserve, "refresh_stale", AsyncMock())
     monkeypatch.setenv(connection_limit.ENV, f"codex:{kind}")
     if kind == "subscription":
         with pytest.raises(codex_weekly_reserve.StartCandidateUnavailable, match="週次枠"):

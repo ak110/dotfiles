@@ -168,6 +168,55 @@ def test_repositories_are_unknown_when_the_queue_cannot_be_read(
     assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["repositories"] is None
 
 
+def test_repositories_are_unknown_when_a_repository_setting_cannot_be_read(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """対象の設定を読めない時も、区分を未取得にして画面のほかの部分は出す。  pyfltr: allow-comment
+
+    変更前は、`path`も`process_loop`もない対象の設定で例外が画面の取得まで届き、`/api/process-loop/status`が503を返した。
+    """
+    from agent_toolkit._atk import config_settings  # noqa: PLC0415
+
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {"github.com/example/project": {}})
+    assert status.repositories(status.wi_operations.Operations(tmp_path), 18000) is None
+
+
+def test_summaries_are_recomputed_when_the_lanes_or_wis_change(tmp_path: pathlib.Path) -> None:
+    """区分とレーン数は、レーンの登録かWIが変われば期限の前でも求め直し、変わらなければ再利用する。  pyfltr: allow-comment
+
+    変更前は60秒間、割当・回収の後も前の値を返し、同じ場所のCLIと一致しなかった。
+    """
+    notes = tmp_path / "notes"
+    (notes / ".git" / "logs").mkdir(parents=True)
+    head = notes / ".git" / "logs" / "HEAD"
+    head.write_text("first\n", encoding="utf-8")
+    calls: list[float] = []
+
+    def compute(now: float) -> list[status.Repository]:
+        calls.append(now)
+        return [{"name": "repo", "summary": str(len(calls))}]
+
+    cache = status._Cached(compute, 120, lambda: status._inputs(notes))  # noqa: SLF001
+    cache.get(1000)
+    cache.get(1010)
+    assert calls == [1000]
+    # WIの割当（private-notesのcommit）  pyfltr: allow-comment
+    with head.open("a", encoding="utf-8") as stream:
+        stream.write("assigned\n")
+    assert cache.get(1020) == [{"name": "repo", "summary": "2"}]
+    # レーンの回収（登録の削除）  pyfltr: allow-comment
+    record = lane_records.lanes_root() / "repo" / "develop" / "lane-01.json"
+    record.parent.mkdir(parents=True)
+    record.write_text("{}", encoding="utf-8")
+    cache.get(1030)
+    record.unlink()
+    cache.get(1040)
+    cache.get(1050)
+    assert calls == [1000, 1020, 1030, 1040]
+    cache.get(1040 + 120)
+    assert calls[-1] == 1160
+
+
 def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(
     tmp_path: pathlib.Path, tmp_path_factory: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
 ) -> None:

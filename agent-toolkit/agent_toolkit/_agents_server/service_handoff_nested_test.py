@@ -187,7 +187,7 @@ async def test_public_service_preserves_scoped_launches_across_nested_conversati
     async def no_probe(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr(codex_weekly_reserve, "_refresh_stale", no_probe)
+    monkeypatch.setattr(codex_weekly_reserve, "refresh_stale", no_probe)
     monkeypatch.setattr(launch_requests, "check_plugin_commands", no_probe)
     limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     target = {
