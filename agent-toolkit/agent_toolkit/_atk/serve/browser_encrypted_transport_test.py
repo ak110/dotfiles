@@ -397,3 +397,70 @@ async def test_shutdown_returns_an_encrypted_service_unavailable(
                 assert "停止処理中".encode() not in recorder.data
             finally:
                 await context.close()
+
+
+# Chromiumは購読の更新を知らせないため、Service Workerへ同じ名前のイベントを渡す。旧い購読は渡さない。 pyfltr: allow-comment
+# 購読はPushサービスとの部分だけを代用し、公開鍵を渡されたかを記録する。 pyfltr: allow-comment
+_CHANGE_SUBSCRIPTION = f"""async () => {{
+  const keys = [];
+  PushManager.prototype.subscribe = async options => {{
+    keys.push(Boolean(options.applicationServerKey));
+    return {{endpoint: {json.dumps(_ENDPOINT)}, toJSON: () => ({_SUBSCRIPTION})}};
+  }};
+  const event = new ExtendableEvent('pushsubscriptionchange');
+  let handled;
+  event.waitUntil = promise => {{ handled = promise; }};
+  self.dispatchEvent(event);
+  await handled;
+  return keys;
+}}"""
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(1.0, reason="実ブラウザーでService Workerへ購読の更新を渡し、サーバーへの登録を確かめる。")
+@pytest.mark.parametrize("encrypted", [False, True])
+async def test_changed_subscription_is_registered_without_screen(
+    push_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, encrypted: bool
+) -> None:
+    _isolate_screen_server(tmp_path, monkeypatch)
+    _write_entries(tmp_path)
+    app, recorder = _app(tmp_path, encrypted=encrypted)
+    worker_script = _TRANSPORT_WORKER if encrypted else _PUSH_WORKER
+    check = """async endpoint => {
+      const response = await fetch('/api/web-push', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({endpoint, check: true})
+      });
+      return (await response.json()).subscribed;
+    }"""
+    with _held_port() as (held, port):
+        base = f"http://127.0.0.1:{port}"
+        async with _running(app, held, port):
+            context = await push_browser.new_context()
+            try:
+                await context.grant_permissions(["notifications"], origin=base)
+                page = await context.new_page()
+                await _observe_screen_requests(page)
+                await page.goto(base + "/")
+                if encrypted:
+                    await _wait_controlled_by(page, worker_script)
+                await _wait_wi_initial_load(page)
+                await _wait_async_condition(
+                    page,
+                    """async script => (await navigator.serviceWorker.getRegistrations()).some(
+                      registration => new URL(registration.active?.scriptURL ?? '').pathname === script)""",
+                    arg=worker_script,
+                )
+                assert await page.evaluate(check, _ENDPOINT) is False
+                [worker] = [item for item in context.service_workers if item.url == base + worker_script]
+
+                assert await worker.evaluate(_CHANGE_SUBSCRIPTION) == [True]
+
+                assert await page.evaluate(check, _ENDPOINT) is True
+            finally:
+                await context.close()
+    if encrypted:
+        plain = [request for request in recorder.requests if request[1].startswith("/api/")]
+        assert plain == [], f"暗号化されずに届いた要求: {plain}"
+    else:
+        assert ("GET", "/api/web-push?") in recorder.requests
+        assert ("POST", "/api/web-push?") in recorder.requests

@@ -18,6 +18,32 @@ self.addEventListener('push', event => {
   ));
 });
 
+// 購読の更新・失効を知らせるブラウザーでは、画面を開かなくても新しい宛先をatk serveへ登録する。  // pyfltr: allow-comment
+// 知らせないブラウザーと登録に失敗した時は、今までどおりWI画面で購読し直す。  // pyfltr: allow-comment
+self.addEventListener('pushsubscriptionchange', event => {
+  event.waitUntil(registerChangedSubscription(event));
+});
+
+async function registerChangedSubscription(event) {
+  // 暗号化した通信では、Service Worker自身の要求も暗号化して送る（平文の要求はサーバーが拒否する）。  // pyfltr: allow-comment
+  const send = self.pytilpackTransport ? self.pytilpackTransport.fetch.bind(self.pytilpackTransport) : fetch;
+  const route = new URL('api/web-push', self.registration.scope);
+  let subscription = event.newSubscription;
+  if (!subscription) {
+    let options = event.oldSubscription?.options;
+    if (!options?.applicationServerKey) {
+      const response = await send(route, {cache: 'no-store'});
+      options = {userVisibleOnly: true, applicationServerKey: (await response.json()).public_key};
+    }
+    subscription = await self.registration.pushManager.subscribe(options);
+  }
+  await send(route, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(subscription.toJSON())
+  });
+}
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const scope = new URL(self.registration.scope);
