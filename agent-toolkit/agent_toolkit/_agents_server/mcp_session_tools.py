@@ -128,6 +128,12 @@ def register_session_tools(
     _manager: Callable[[], AgentsServerManager],
     service_managers: Callable[[], ServiceManagers | None],
 ) -> tuple[_SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool, _SessionTool]:
+    """sessionを操作するツールを登録する。
+
+    応答の項目は`mode`や状態で変わり、列挙すると保守の負担が大きいため、
+    `outputSchema`で項目を列挙しない。  pyfltr: allow-comment
+    """
+
     @mcp.tool(
         name="start",
         title="委譲sessionの開始",

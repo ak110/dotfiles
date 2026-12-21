@@ -110,7 +110,6 @@ _RETIRED_TERMS = (
             term=term,
             replacement=replacement,
             allowed=(
-                _AllowedLocation("docs/development/audit-sol-2026-11-29*.json"),
                 # 評価用に固定した改名前の文書の写し（当時の版の本文を保つ）  # pyfltr: allow-comment
                 _AllowedLocation(
                     "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/"
@@ -252,13 +251,6 @@ _RETIRED_TERMS = (
                 "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
                 "ing-standards/before/references/writing.md.txt",
                 line_exact=(f"  反応が無いことを理解の証拠とせず、{_AMBIGUOUS_USER_TERM}が確かめていない特性を事実としない"),
-            ),
-            _AllowedLocation(
-                "docs/development/audit-sol-2026-11-29-proposals.json",
-                line_exact=(
-                    '    "現物": "「到達できない環境の結果を得るためだけの確認は依頼しない」'
-                    f'「{_AMBIGUOUS_USER_TERM}専用のために残る操作だけを理由付きの依頼として保存する」",'
-                ),
             ),
             _AllowedLocation(
                 "docs/development/concepts-confirmation-decisions.md",

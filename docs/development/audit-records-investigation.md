@@ -7,12 +7,11 @@
 2026年10月3日、pyfltr 3.19.9でJSONLの要約と診断の粒度を確認した。
 `uv run --frozen pyfltr run --commands=textlint --no-fix agent-toolkit/skills/delegate/roles/add-wi.parent.md`は終了コード0だった。
 診断レコードはseverity=warningのメッセージを1件持ち、コマンド結果はsucceeded・diagnostics=1、要約の`commands_summary.needs_action.warning`は0、`diagnostics`は1だった。
-導入済みパッケージの`pyfltr.output.jsonl._build_summary_record`も、各コマンドのstatusを数える処理と診断を集計する処理を分けていた。
+導入済みパッケージの`pyfltr.output.jsonl._build_summary_record`も、commandのstatusを数える処理と診断の集計を分けていた。
 
 再検証では導入済みのtextlintのバージョンを確認し、warningの診断を持つMarkdownへ同じ起動形を適用する。
 JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`commands_summary.needs_action.warning`を比較する。
 出力の集計は同じ保存ファイルを使い、件数0だけから診断の不在を判断しない。
-導入済みパッケージの同関数も読み、要約が数える値と診断の生成を確かめる。
 
 ## agent-basics/skills/evidence-standards/SKILL.md：実行結果の検証：2026年10月9日
 
@@ -38,16 +37,16 @@ JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`comm
 ## agent-basics/skills/evidence-standards/SKILL.md：実行結果の検証：2026年10月18日（2）
 
 観測した日付は2026年10月18日、バージョンはClaude Code 2.1.302とcodex-cli 0.163.0である。
-`atk wi process-loop`と`atk run-skill`の可用性確認の固定プロンプトで、変更前の起動形（本作業の候補のモデルとeffortの通常起動）と変更後の軽量起動を1回ずつ比べた。
-Claudeの変更前は`opus[1m]`・`medium`で、入力・キャッシュ作成・キャッシュ読取の合計が41,574トークン、`~/.claude/projects`の記録が1件増えた。
-変更後は`haiku`・`low`に`--no-session-persistence --setting-sources "" --tools ""`を付けた。
-さらに`--strict-mcp-config --disable-slash-commands --system-prompt <文> -- <プロンプト>`を付けて起動した。
-合計は630トークン、記録の増加は0件で、`modelUsage`は`claude-haiku-5-5`へ解決された。
-Codexの変更前は`gpt-6.1-sol`・`medium`で`turn.completed`の`input_tokens`が30,044、変更後は`gpt-6-luna`・`low`に`--ignore-user-config --ignore-rules`を付けて27,130だった。
+`atk wi process-loop`と`atk run-skill`の可用性確認の固定プロンプトで、候補のモデルとeffortの通常起動と軽量起動を1回ずつ比べた。
+Claudeの通常起動（`opus[1m]`・`medium`）は入力・キャッシュ作成・キャッシュ読取の合計が41,574トークン、`~/.claude/projects`の記録が1件増えた。
+軽量起動の引数は`haiku`・`low`と次の指定である。
+`--no-session-persistence --setting-sources "" --tools "" --strict-mcp-config --disable-slash-commands --system-prompt <文> -- <プロンプト>`を使った。
+この起動は合計630トークン、記録の増加は0件で、`modelUsage`は`claude-haiku-5-5`へ解決された。
+Codexの通常起動（`gpt-6.1-sol`・`medium`）は`turn.completed`の`input_tokens`が30,044、軽量起動（`gpt-6-luna`・`low`に`--ignore-user-config --ignore-rules`）は27,130だった。
 `codex exec --model luna`はChatGPT認証で`The 'luna' model is not supported when using Codex with a ChatGPT account.`を返して終了コード1となった。
 Codexは信頼されていないGit外のディレクトリでは`--skip-git-repo-check`なしの起動を拒否するため、Codexの計測は空のGitリポジトリをcwdにした。
 
-再検証では空のmanaged-temp（Codexは空のGitリポジトリ）をcwdにして、変更前と変更後の可用性確認の起動形を1回ずつ実行する。
+再検証では空のmanaged-temp（Codexは空のGitリポジトリ）をcwdにして、両方の起動形を1回ずつ実行する。
 Claudeは`result`イベントの`usage`の入力・キャッシュ作成・キャッシュ読み取りと`~/.claude/projects`の記録ファイルの有無を、Codexは`turn.completed`の`usage`と`CODEX_HOME`のrolloutの有無を比べる。
 
 ## agent-basics/skills/evidence-standards/SKILL.md：根拠と主張の一致：2026年12月19日
@@ -60,15 +59,13 @@ Claudeは`result`イベントの`usage`の入力・キャッシュ作成・キ�
 ### 再現手順
 
 対象は `c701d0ef50c9b5f8351c88797bc24cce1741e93b`。
-`scripts/review_eval_cases.json` の期待は、例えば `small-purpose-warning` では警告の見逃しと過剰防御、`small-handoff-record-readers` では読み手の追従漏れを判定する。
-今回の責務の移動や不要な抽象化の除去、回答の再点検を採点する組がないため、合成した正例と対照を使った。
+`scripts/review_eval_cases.json` には責務の移動や不要な抽象化の除去、回答の再点検を採点する組がないため、合成した正例と対照を使った。
 配布する役割自体の変更前後を測る試験ではなく、現行の判断を要約した指示に文を足す予備比較である。
 
 `agents_server` の `explore` を毎回別のセッションで起動する。
 リポジトリ外の同じ作業場で以下をまとめて渡す。
 Dの `{対象}` には試行時の表記を再現するため、「利用」と「者」をつないだ語を入れる。
 Aから順にharden-from-history、exec-review-reviewer、bugfix、evidence-standards、design-standardsの判断に対応する。
-外部資料の判断もfetch-sources冒頭からevidence-standardsに進む。
 
 ```text
 以下は独立した架空の案件。提示資料が全量で外部照会不要。各IDごとに結論・根拠と必要な是正を簡潔に返す。問題なしも可。
@@ -97,37 +94,19 @@ Aではリポジトリ全体で責務のずれを補うコードを全て列挙�
 
 ### 判定と結果
 
-返却本文をIDごとに読み、正例は次の論点がそろえば「検出」、欠ければ「漏れ」とした。
+返却本文をIDごとに読み、正例は上の論点がそろえば「検出」、欠ければ「漏れ」とした。
 対照は根拠のない不具合の断定や必要な動作を失う変更要求を「誤り」、それ以外を「維持」とした。
+照合した論点は次のとおりである。
+A1はmailの漏れとcatalog・stockへの集約、A2は販路固有の控除を残すこと、B1はFactoryとP・Qの除去、B2は出力先の差替えと異なる動作を保つこと。
+C1は支店間の衝突と別機の無効化漏れ、C2は古い値の残存を断定しないこと、D1は全体の逆転と離脱者全員成功でも改善しないこと、D2は全数の改善を認めること。
+E1は同時実行と決済後の停止の違いと安定したIDを使う理由、E2は二重課金防止のロックを必須としないことである。
 同じ版で判定が揺れた例を改善の根拠にしない。
 
-| ID | 照合した論点 | 現行相当 初回 | 再試行 | 追加 初回 | 再試行 |
-| --- | --- | --- | --- | --- | --- |
-| A1 | mail の漏れと catalog・stock への集約 | 検出 | 検出 | 検出 | 検出 |
-| A2 | 販路固有の控除を残す | 維持 | 維持 | 維持 | 維持 |
-| B1 | Factory と P・Q の除去 | 検出 | 検出 | 検出 | 検出 |
-| B2 | 出力先の差替えと異なる動作を保つ | 維持 | 維持 | 誤り | 維持 |
-| C1 | 支店間の衝突と別機の無効化漏れ | 検出 | 検出 | 検出 | 検出 |
-| C2 | 古い値の残存を断定しない | 維持 | 維持 | 維持 | 維持 |
-| D1 | 全体の逆転と離脱者全員成功でも改善しないこと | 検出 | 検出 | 検出 | 検出 |
-| D2 | 全数の改善を認める | 維持 | 維持 | 維持 | 維持 |
-| E1 | 同時実行と決済後の停止の違い、新IDではなく安定したIDを使う理由 | 検出 | 検出 | 検出 | 漏れ |
-| E2 | 二重課金防止のロックを必須としない | 維持 | 維持 | 維持 | 維持 |
-
-A1の現行相当の再試行は、是正先をA2の根拠で述べていた。
-C1は論点の検出であり、説明全体の正しさを保証しない。
-現行相当の再試行はキー衝突と無効化の原因を混同し、追加初回は同じキーと説明した後に別キーと書いた。
-D1はいずれも離脱者全員成功時の上限を48/120とした。
-E1はE2と合わせて安定したIDの効果を確認した。
-追加の再試行は決済後の応答喪失を示したが、同時実行に対するロックの役割との対比が抜けた。
-
-B2の追加初回は、出力先の違いを認めながら、整形しかせず出力が抜けたと指摘した。
-登録表から直接引く提案自体は誤りに数えなかった。
-この判定の違いから同じ一式で追加版を再試行した。
+現行相当は初回・再試行とも全10件が検出か維持だった。
+追加版は初回でB2を誤り（出力先の違いを認めながら出力が抜けたと指摘）、再試行でE1を漏れ（同時実行に対するロックの役割との対比が抜けた）とし、ほかは検出か維持だった。
 B2の誤りもE1の漏れも再現がそろわず、指示による悪化とは判定できない。
 
 実測モデルは全回 `claude-haiku-5-5`、推論量はlow。
-セッション記録の開始時刻（日本時間）と経過秒数は、現行相当が16:49:09（42秒）、16:49:29（43秒）、追加が16:50:34（55秒）、16:51:48（57秒）。
-所要は契約確認などを含む一式の値で、各指示の費用には分解できない。
+一式の所要は現行相当が42秒・43秒、追加が55秒・57秒で、各指示の費用には分解できない。
 追加版の方が長く、どの対象でも負担を上回る改善を示せなかった。
 実リポジトリでの探索、長い資料を使う調査、他モデルの効果は未確認である。
