@@ -245,7 +245,11 @@ def _released_handoff(args: argparse.Namespace, work: pathlib.Path, branch: str,
         return f"未統合（先端を公開していない）。{hint}"
     notes = locations.private_notes_root()
     # 現在の一覧から消えたWIや、一部だけが処置済みの組を見落とさないようにする。  # pyfltr: allow-comment
-    history = lane_records.git(notes, "log", "--format=", "--name-only", f"-Smerge_branch: {branch}", "--", "20*/*/*.md")
+    # 枝名に入る先端の作成より前には引き渡せない。ホスト間の時刻差に1日の余裕を取る。  # pyfltr: allow-comment
+    since = int(lane_records.git(work, "show", "-s", "--format=%ct", head)) - 86400
+    history = lane_records.git(
+        notes, "log", f"--since=@{since}", "--format=", "--name-only", f"-Smerge_branch: {branch}", "--", "20*/*/*.md"
+    )
     names = {pathlib.Path(path).name for path in history.splitlines() if path}
     if not names:
         return f"{missing}。{hint}"
