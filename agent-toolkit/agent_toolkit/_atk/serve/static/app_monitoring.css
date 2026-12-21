@@ -2,6 +2,21 @@
    ここには使用率の棒の形と、文字の大きさ・色だけを置く。 */
 @layer components {
 .metric-columns { --ui-grid-min: 27rem; }
+/* 従量課金の枠は、上の利用枠と従量課金の枠の多い方の数で列をそろえる。 pyfltr: allow-comment */
+.usage-workspace:has(#usage-content > .metric-section:not([hidden]) ~ .metric-section:not([hidden])) { --usage-columns: 2; }
+.usage-workspace:has(#usage-content > .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden])) {
+  --usage-columns: 3;
+}
+.usage-workspace:has(
+  #usage-content > .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden])
+) {
+  --usage-columns: 4;
+}
+.usage-payg > .metric-columns:has(> .metric-section:not([hidden]) ~ .metric-section:not([hidden])) { --payg-columns: 2; }
+.usage-payg > .metric-columns:has(> .metric-section:not([hidden]) ~ .metric-section:not([hidden]) ~ .metric-section:not([hidden])) {
+  --payg-columns: 3;
+}
+.usage-payg > .metric-columns { --ui-grid-columns: max(var(--usage-columns, 1), var(--payg-columns, 1)); }
 .metric-row h4 { font-size: var(--font-size-base); font-weight: var(--weight-label); }
 .metric-value {
   color: var(--color-text);

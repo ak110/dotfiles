@@ -165,7 +165,17 @@
     gap: var(--space-3);
   }
   .ui-grid > * { min-inline-size: 0; margin: 0; }
-  .ui-grid[data-density="loose"] { gap: var(--space-4); }
+  .ui-grid[data-density="loose"] { --ui-grid-gap: var(--space-4); gap: var(--space-4); }
+  /* 別の格子と列をそろえる。--ui-grid-columnsに相手の欄の数を入れると、欄が少なくても相手と同じ列数・幅で並べる。 pyfltr: allow-comment
+     相手より欄が多い時は、その欄の数を入れれば通常のui-gridと同じに折り返す。 */
+  .ui-grid[data-align-columns] {
+    --ui-grid-column-floor: calc(
+      (100% - (var(--ui-grid-columns, 1) - 1) * var(--ui-grid-gap, var(--space-3))) / var(--ui-grid-columns, 1) - 1px
+    );
+    grid-template-columns: repeat(
+      auto-fill, minmax(max(min(100%, var(--ui-grid-min, 12rem)), var(--ui-grid-column-floor)), 1fr)
+    );
+  }
   /* 記号の無い一覧。ui-stackと組み合わせて項目を積む。 pyfltr: allow-comment */
   .ui-list { margin: 0; padding: 0; list-style: none; }
   /* 一覧の1行。上下の余白と、行の中の項目（格子・横並び）の間隔を持つ。 pyfltr: allow-comment */
