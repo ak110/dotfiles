@@ -273,8 +273,8 @@ def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str
     orchestrator = state.get("orchestrator")
     name = f"{orchestrator}（第{state.get('generation', '?')}世代）" if orchestrator else "なし"
     waits = orchestrator_status.launch_waits(state)
-    phase = orchestrator_status.classify(waits, status)
-    if phase == "動作中" and usage_wait is not None:
+    phase = orchestrator_status.classify(waits, status, usage_waiting=usage_wait is not None)
+    if phase == "解除待ち" and usage_wait is not None:
         return f"オーケストレーター: {name}、{usage_wait}"
     if phase == "動作中":
         return f"オーケストレーター: {name}、動作中（turnを実行中）"

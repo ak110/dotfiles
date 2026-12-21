@@ -230,6 +230,8 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
     waits = orchestrator_status.launch_waits(state)
     owner, session = state.get("supervisor_id"), state.get("orchestrator")
     status = None
+    usage_waiting = False
+    usage_resets: str | None = None
     if not waits and session is not None:
         if not isinstance(owner, str) or not isinstance(session, str):
             return None
@@ -237,8 +239,12 @@ def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> 
         if snapshot.failures:
             return None
         if session in snapshot.sessions:
-            status = snapshot.sessions[session].get("status") or ""
-    label = orchestrator_status.classify(waits, status)
+            entry = snapshot.sessions[session]
+            status = entry.get("status") or ""
+            usage_waiting, usage_resets = orchestrator_status.usage_wait_resets(entry)
+    label = orchestrator_status.classify(waits, status, usage_waiting=usage_waiting)
+    if label == "解除待ち":
+        return f"{label} {usage_resets}" if usage_resets else label
     if waits:
         for key in ("failure_pause_until", "launch_wait_until", "usage_limit_until"):
             if isinstance(until := state.get(key), (int, float)):
