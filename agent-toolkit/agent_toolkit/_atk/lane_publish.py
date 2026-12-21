@@ -10,17 +10,25 @@ import argparse
 import contextlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 from collections.abc import Sequence
 from typing import Any
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_cleanup, lane_publication, lane_records, lane_run_merge
+from agent_toolkit._atk import (
+    lane_cleanup,
+    lane_publication,
+    lane_records,
+    lane_run_merge,
+    wait_ci_forge,
+    wait_ci_records,
+)
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.outcome import report_failure, report_warning
 from agent_toolkit._atk.wi import entries, frontmatter
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATES
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_STATES
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -30,6 +38,12 @@ _ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 _RERUN = "同じコマンドを再実行する（済んだ工程は繰り返さない）"
 # Claude Codeの背景実行の上限（7200秒）より先に、待機の結果を返す。  pyfltr: allow-comment
 _CI_TIMEOUT = 6600.0
+_CI_QUERY_TIMEOUT = 60.0
+_CI_PREFIX = "ci-candidate/"
+"""CIだけを動かす一時branchの接頭辞。WIを持たないものもあるため、CIの終了で使い終わりを判定する。  pyfltr: allow-comment"""
+_TEMPORARY_PREFIXES = (_CI_PREFIX, "handoff/")
+_SETTLED_STATES = frozenset({WI_STATE_ADOPTED, WI_STATE_REJECTED})
+_RECORDED_OID = re.compile(r"(?<![0-9a-f])[0-9a-f]{10,40}(?![0-9a-f])")
 
 
 class _Stopped(Exception):
@@ -181,8 +195,59 @@ class _Publication:
             raise _Stopped("ci")
 
 
+def _records_head(body: str, head: str) -> bool:
+    return any(head.startswith(oid) for oid in _RECORDED_OID.findall(body))
+
+
+def _contains(work: pathlib.Path, branch: str, head: str, candidate: str) -> bool:
+    """候補が、一時branchの先端か、その全てのcommitと同じ変更を含むかを返す。  pyfltr: allow-comment
+
+    mergeのcommitは同じ変更があるかを`git cherry`が比べないため、含まれないものとして扱う。
+    """
+    if git_command.run(["cat-file", "-e", f"{head}^{{commit}}"], work, capture_output=True, check=False).returncode:
+        lane_records.git(work, "fetch", "--no-tags", "origin", f"refs/heads/{branch}")
+    if lane_records.is_ancestor(work, head, candidate):
+        return True
+    if lane_records.git(work, "rev-list", "--merges", "--max-count=1", f"{candidate}..{head}"):
+        return False
+    return not any(line.startswith("+") for line in lane_records.git(work, "cherry", candidate, head).splitlines())
+
+
+def _ci_in_use(args: argparse.Namespace, work: pathlib.Path, branch: str, head: str) -> str | None:
+    """CIの一時branchを、待っている作業が使っていないと確かめられない理由を返す。  pyfltr: allow-comment"""
+    try:
+        forge, repository = wait_ci_forge._resolve_forge(args.forge, args.repository, work)
+        runs = wait_ci_forge._default_run_list_fn(forge, repository, f"refs/heads/{branch}", _CI_QUERY_TIMEOUT)(head)
+    except (*_ERRORS, wait_ci_records.RunListError) as error:
+        return f"判定不能（CIの状態を照会できない: {error}）"
+    if not runs:
+        return "判定不能（先端のCIの記録がない）"
+    if any(run["status"] != "completed" for run in runs):
+        return "使用中（CIが未完了）"
+    return None
+
+
+def _retention_reason(
+    args: argparse.Namespace, work: pathlib.Path, branch: str, head: str, group: list[tuple[str, str, str]]
+) -> str | None:
+    """一時branchを残す理由を返す。消してよければNone。  pyfltr: allow-comment"""
+    ci_branch = branch.startswith(_CI_PREFIX)
+    if not group and not ci_branch:
+        return "判定不能（対応するWIがない。引き渡しの途中の場合がある）"
+    if unsettled := [f"{name}（{state}）" for name, state, _ in group if state not in _SETTLED_STATES]:
+        return f"使用中（処置を終えていないWI: {'、'.join(unsettled)}）"
+    if not all(_records_head(body, head) for _, _, body in group):
+        return f"判定不能（先端{head[:12]}がWIの記録と違い、別の作業が使っている場合がある）"
+    if not _contains(work, branch, head, args.candidate):
+        return "未統合（公開した候補に入っていないcommitがある）"
+    return _ci_in_use(args, work, branch, head) if ci_branch else None
+
+
 def _remove_published_branches(publication: _Publication) -> None:
-    """送信済みの候補が含む一時branchだけを、先端の照合付きで削除する。  pyfltr: allow-comment"""
+    """役目を終えた一時branchを先端の照合付きで削除し、残すものは理由をまとめて警告する。  pyfltr: allow-comment
+
+    一時branchは、WIの`merge_branch`が示すものと、`_TEMPORARY_PREFIXES`で始まるものに限る。
+    """
     args, work = publication.args, publication.work
     if args.destination and args.destination != args.branch:
         return
@@ -192,8 +257,8 @@ def _remove_published_branches(publication: _Publication) -> None:
     heads = {ref.removeprefix("refs/heads/"): oid for oid, ref in (line.split("\t") for line in listed.splitlines())}
     if heads.get(args.branch) != args.candidate:
         return
-    groups: dict[str, list[tuple[str, str]]] = {}
-    for _, _, text, state, _ in entries.iter_entries(
+    groups: dict[str, list[tuple[str, str, str]]] = {name: [] for name in heads if name.startswith(_TEMPORARY_PREFIXES)}
+    for path, _, text, state, _ in entries.iter_entries(
         locations.private_notes_root(),
         WI_STATES,
         args.repository,
@@ -204,23 +269,26 @@ def _remove_published_branches(publication: _Publication) -> None:
         data, body = frontmatter.parse_frontmatter(text) or ({}, "")
         branch = str(data.get("merge_branch", "")).strip()
         if branch in heads:
-            groups.setdefault(branch, []).append((state, body))
-    for branch, group in groups.items():
-        head = heads[branch]
+            groups.setdefault(branch, []).append((path.name, state, body))
+    retained: list[str] = []
+    for branch, group in sorted(groups.items()):
         if branch in shared or branch.startswith("release/"):
             continue
-        if not all(state == WI_STATE_ADOPTED and head in body for state, body in group):
-            report_warning(f"一時branchを残した: {branch}", next_action="組の全件の採用と記録した先端を確認してください")
-            continue
+        head = heads[branch]
         ref = f"refs/heads/{branch}"
         try:
-            lane_records.git(work, "merge-base", "--is-ancestor", head, args.candidate)
-            lane_records.git(work, "push", "--no-follow-tags", f"--force-with-lease={ref}:{head}", "origin", f":{ref}")
+            if (reason := _retention_reason(args, work, branch, head, group)) is None:
+                lane_records.git(work, "push", "--no-follow-tags", f"--force-with-lease={ref}:{head}", "origin", f":{ref}")
         except _ERRORS as error:
-            report_warning(
-                f"一時branchを残した: {branch}: {error}",
-                next_action="公開先への取り込みを確認してください。次の公開で再試行します",
-            )
+            reason = f"判定不能（照合か削除の失敗: {error}）"
+        if reason is not None:
+            retained.append(f"- {branch}: {reason}")
+    if retained:
+        report_warning(
+            f"一時branchを{len(retained)}件残した:\n" + "\n".join(retained),
+            next_action="「使用中」と「未統合」は操作が要らない（次の公開で自動で判定し直す）。"
+            "「判定不能」が続くものだけ、理由の示すWIかCIを確かめる",
+        )
 
 
 def _run(publication: _Publication) -> str | None:
@@ -244,7 +312,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="atk run-script publish-candidate",
         description="公開すると決めた候補を、公開前の照合（check-lane-publicationと同じ）、push、"
         "レーンの早期回収、CIの待機の順に進め、終わった時か止まった時に結果のJSONを標準出力へ1行だけ返す。"
-        "全件採用され候補に入った一時branchは公開後に先端を照合して削除する。済んだ工程は--recordへ残し、同じ引数で再実行すると続きから進む。"
+        "WIの採用・不採用が確定し候補に入った一時branchと、候補に入りCIを終えたci-candidate/*は、公開後に先端を照合して削除し、"
+        "残した一時branchは理由を警告に示す。済んだ工程は--recordへ残し、同じ引数で再実行すると続きから進む。"
         "終了0は全工程の完了、1は途中の停止で、止まった工程は`stopped_at`（check・baseline・push・ci）、"
         "wait-ciの終了コードは`ci_exit`、回収できなかったレーンの理由は`lanes`に示す。",
     )
