@@ -32,6 +32,9 @@ KILL_WAIT_SECONDS = 270
 """`atk agents kill`でagents_serverに担当の終了を待たせる上限（`timeout`の引数で渡す）。  pyfltr: allow-comment"""
 KILL_SECONDS = KILL_WAIT_SECONDS + 30
 """`atk agents kill`の子の上限。agents_serverが待つ上限より長くし、応答を受け取る前に打ち切らない。  pyfltr: allow-comment"""
+_CRASH_HEADER = "Fatal Python error: "
+_CRASH_LIMIT = 2000
+"""落ちたPythonの関数と行はfaulthandlerの出力の先頭にあるため、先頭からこの長さを残す。  pyfltr: allow-comment"""
 _service_scope: str | None = None
 
 
@@ -54,7 +57,8 @@ def environment(session_id: str | None, *, status_host: str | None = None) -> di
 
 
 def argv(args: Sequence[str]) -> list[str]:
-    return [sys.executable, "-m", "agent_toolkit.atk", *args]
+    # 子がシグナルで落ちた時、落ちた位置を標準エラーへ残す。  pyfltr: allow-comment
+    return [sys.executable, "-X", "faulthandler", "-m", "agent_toolkit.atk", *args]
 
 
 def atk(
@@ -65,7 +69,7 @@ def atk(
     cwd: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """atkを子で呼ぶ。上限（timeout）は必須にする。  pyfltr: allow-comment"""
-    return process_tree.run_with_timeout(
+    result = process_tree.run_with_timeout(
         argv(args),
         cwd=cwd,
         env=environment(session_id),
@@ -77,6 +81,17 @@ def atk(
         timeout=timeout,
         check=False,
     )
+    report_crash(args, result.returncode, result.stderr)
+    return result
+
+
+def report_crash(args: Sequence[str], returncode: int, output: str) -> None:
+    """子がシグナルで落ちた時、終了コードと落ちた位置をjournald（標準出力）へ残す。  pyfltr: allow-comment"""
+    _, header, frames = output.partition(_CRASH_HEADER)
+    if returncode < 0 and header:
+        # 引数の本文には依頼文が入りうるため、操作の名前だけを出す。  pyfltr: allow-comment
+        name = " ".join(args[:2])
+        print(f"ERROR process-loop: 子のatk {name}が終了{returncode}で落ちた: {(header + frames)[:_CRASH_LIMIT]}", flush=True)
 
 
 def json_output(result: subprocess.CompletedProcess[str]) -> Any:

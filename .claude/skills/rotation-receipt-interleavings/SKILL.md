@@ -1,5 +1,5 @@
 ---
-verified-digest: 06b31d2c362f18f806922b30dea763ba93fedbe28dabba82f79ef2f68d3abf2a
+verified-digest: 45a1fb9e53e5e3ed22602dfe395c3411ab16f7b6dfd5fd341535ded01227a7f8
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -87,6 +87,10 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 2026年12月19日、起動前の拒否で出す診断を固定項目に絞る変更の後に再検証した。
 到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。
 起動判定と所有の順序を保ち、診断の内容は`agent-toolkit/agent_toolkit/_agents_server/service_start_dispatch_test.py::test_sync_caller_scope_logs_only_fixed_metadata`で検証した。
+
+2026年12月21日、0件の判定の診断で状態ファイルの不在と解釈の失敗を分けて示す変更（WI 20261221-103611-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
+待機の判定と終了コードは変わらず、表示の違いはモデルの外で`_agents_server/wait_origins_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 
