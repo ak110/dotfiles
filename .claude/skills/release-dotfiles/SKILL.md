@@ -19,6 +19,7 @@ CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採
 process-loop（`atk wi process-loop run`）では、緊急便はオーケストレーターが公開担当を起動する。
 公開担当に統合先へのリリースの取り込みとそのpushを途中の許可制にせず、許可の条件を起動時の入力で渡す。
 条件は、取り込んでよい上流（`merge-pr`工程5で照合する`origin/develop`）と、同じpushへ含めてよい未pushの統合があればそれを載せた統合先HEADの完全OID（`atk lane merge-release`の`--accepted-head`）である。
+常駐が起動する定時便ではOIDを起動時に固定せず、`.claude/skills/release-dotfiles/scheduled.md`「developへの取り込みの許可」の照合を通ったOIDを使う。
 公開担当はこの条件の範囲なら往復せずに取り込んでpushし、外れたら（統合先が指定外のcommitを持つ、上流が進んだなど）止めて返す。
 先端の競合は`merge-pr`のpush直前の再取得と強制しないpushが防ぐため、途中の許可は要らない。
 branchの設計と便の時刻の根拠は`docs/development/design-release-branches.md`にある。
