@@ -43,6 +43,10 @@ def test_review_uses_last_delivered_target_even_if_next_round_omits_it(tmp_path)
     assert _reason(tmp_path, new, inputs=inputs, followups=followups) is None
     assert _reason(tmp_path, old, inputs=inputs, followups=followups) is not None
     assert _reason(tmp_path, old, inputs=inputs, followups=followups[1:]) is None
+    latest = "c" * 40
+    changed = (followups[0], f"再レビューせよ\nround: 3\n対象HEAD: {latest}")
+    assert _reason(tmp_path, old.replace(_HEAD, latest), inputs=inputs, followups=changed) is None
+    assert _reason(tmp_path, new, inputs=inputs, followups=changed) is not None
 
 
 def test_original_document_head_is_checked_when_present(tmp_path) -> None:

@@ -1,5 +1,5 @@
 ---
-verified-digest: f3abdd5952b6d24d7012597573b3294fcbeec781cf3fcf2e20eeaa3b42f3293a
+verified-digest: 584963abf82cc16d193ee137a846779785f67ec25d4580154b40f4105aa30b10
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -229,6 +229,9 @@ Linuxで11シナリオ（52秒）が通った。
 2026年12月20日、計画の最終化から廃止済みの検査の作業場所を選ぶ処理を除いた。
 共有状態の操作順に変更はなく、Linuxで割当など13件と公開担当など3件が通り、7変異を検出した。
 計画の最終化をレーンで実行することは`lane_integration_plan_test.py`で確かめる。
+2026年12月21日、統合先と取り込み元の系統の取得済み追跡refに含まれるcommitを、統合前と公開前の照合から外した（WI 20261218-120916-001）。
+Linuxで全16シナリオを再実行し、違反はなかった。
+公開済みの系統を複数持つ構成はシナリオになく、`lane_integration_published_test.py`で確かめる。
 
 ## 検査が働く証拠
 
