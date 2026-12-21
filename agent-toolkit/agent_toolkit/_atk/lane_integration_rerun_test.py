@@ -121,3 +121,48 @@ def test_failed_tests_are_read_from_pytest_vitest_and_pyfltr(tmp_path: pathlib.P
         "c_test.py::test_c",
         "web/b.test.ts > 一覧 > 並べ替える",
     ]
+
+
+def test_summary_shows_exit_code_of_each_verification_on_failure_and_success(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """統合の出力だけで、検査ごとの終了コードを統合自体の終了コードと分けて読める。  pyfltr: allow-comment"""
+    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selection, monkeypatch, repo)
+    calls = tmp_path / "calls"
+    source = "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.write_text(p.read_text() + 'x' if p.exists() else 'x'); "
+    source += "raise SystemExit(3 if p.read_text() == 'x' else 0)"
+    head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", source, str(calls)])
+    args = (*_integration_args(record, repo, _write_empty_finalization_manifest(tmp_path), head), "--run-verification")
+
+    code, failed, stderr = _invoke(capsys, *args)
+    assert code == 2 and failed["verification_summary"] == ["verification-0: rc=0", "verification-project-0: rc=3"], stderr
+
+    code, passed, stderr = _invoke(capsys, *args)
+    assert code == 0 and passed["phase"] == "finalized", stderr
+    assert passed["verification_summary"][-1] == "verification-project-0: rc=0"
+    assert not any("対象が空" in line for line in passed["verification_summary"])
+
+
+def test_summary_tells_empty_range_apart_from_project_verification_that_ran(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """統合先が候補を含み差分が空なら、差分は検査なしと示し、起動した検査の終了コードは別の行に示す。  pyfltr: allow-comment"""
+    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selection, monkeypatch, repo)
+    calls = tmp_path / "calls"
+    source = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])"
+    head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", source, str(calls)])
+    git_repository.git_output(repo, "merge", "--ff-only", head)
+    args = (*_integration_args(record, repo, _write_empty_finalization_manifest(tmp_path), head), "--run-verification")
+
+    code, state, stderr = _invoke(capsys, *args)
+
+    assert code == 0 and state["phase"] == "finalized", stderr
+    assert calls.read_text(encoding="utf-8") == head
+    assert state["verification_summary"] == [
+        f"差分（{head}..{head}）: 対象が空で検査なし。差分によらない検査は各行のrcで示す",
+        "verification-0: rc=0",
+        "verification-project-0: rc=0",
+    ]
+    assert "verification-skipped" not in state["results"]

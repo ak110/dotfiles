@@ -190,7 +190,7 @@ def _expand_finalization_values(record: dict[str, typing.Any], values: dict[str,
 class IntegrationStepError(ValueError):
     def __init__(self, message: str, state: dict[str, typing.Any], record_path: str, step: str) -> None:
         super().__init__(message)
-        keys = ("phase", "completed", "old_head", "new_head", "target_head", "integrated_head")
+        keys = ("phase", "completed", "old_head", "new_head", "target_head", "integrated_head", EMPTY_RANGE_KEY)
         self.result = {key: state[key] for key in keys if key in state}
         result_keys = (
             "record_path",
@@ -209,6 +209,39 @@ class IntegrationStepError(ValueError):
                 for name, observation in state["results"].items()
             },
         )
+
+
+EMPTY_RANGE_KEY = "verification_empty_range"
+_VERIFICATION_KEY = re.compile(r"verification(?:-project)?-[0-9]+")
+
+
+def empty_range(cwd: pathlib.Path, base: str, candidate: str) -> str | None:
+    """統合先が候補の変更を全て含み差分が空なら、その範囲を`<基点>..<候補>`で返す。  pyfltr: allow-comment"""
+    trees = {_lane_records.git(cwd, "rev-parse", f"{commit}^{{tree}}") for commit in (base, candidate)}
+    return f"{base}..{candidate}" if len(trees) == 1 else None
+
+
+def verification_summary(state: typing.Mapping[str, typing.Any]) -> list[str]:
+    """統合時の検査ごとの終了コードを、統合コマンド自体の終了コードと分けて1行ずつ返す。  pyfltr: allow-comment"""
+    lines = []
+    if scope := state.get(EMPTY_RANGE_KEY):
+        lines.append(f"差分（{scope}）: 対象が空で検査なし。差分によらない検査は各行のrcで示す")
+    for key, observed in (state.get("results") or {}).items():
+        if _VERIFICATION_KEY.fullmatch(key) is None or not isinstance(observed, dict):
+            continue
+        code = observed.get("child_exit_code")
+        notes = [
+            note
+            for condition, note in (
+                (observed.get("timed_out"), "時間切れ"),
+                (observed.get("signal"), f"signal {observed.get('signal')}"),
+                (observed.get("reused_from"), f"成功記録を再利用: {observed.get('reused_from')}"),
+            )
+            if condition
+        ]
+        detail = f"（{'、'.join(notes)}）" if notes else ""
+        lines.append(f"{key}: rc={code if isinstance(code, int) else '不明'}{detail}")
+    return lines
 
 
 def _range_input_files(state: dict[str, typing.Any], step: str) -> tuple[pathlib.Path, ...]:

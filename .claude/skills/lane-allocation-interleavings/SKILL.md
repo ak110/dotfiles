@@ -1,5 +1,5 @@
 ---
-verified-digest: 290329ec9692f1093b4fd8ea799f2adf80cd19529f2f1c1d0518aaf72195e235
+verified-digest: 701794b06f9d32f6e5a55adf5c7d8e9ebadb52be07e15cf549d8862f770ce1d1
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -240,6 +240,9 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 残ったCLIを持つ構成はシナリオになく、`lane_leftover_test.py`で確かめる。
 同日、別の場所を登録した実行中の担当の実行プロセスを、止める対象から外した（同じWIの実行レビューの指摘）。
 Linuxで全16シナリオを再実行し、違反はなかった。
+同日、`--run-verification`の出力へ検査ごとの終了コードと、差分が空の時の表示を足した（`lane_integration.py`・`lane_integration_steps.py`、WI 20261221-141439-001）。
+差分が空かの判定は作業ツリーの読み取りだけで、登録・排他・Gitの状態を書く経路は変えていない。
+Linuxで全16シナリオ（104.80秒）と7つの変異を実行し、違反はなく変異も検出された。
 
 ## 検査が働く証拠
 

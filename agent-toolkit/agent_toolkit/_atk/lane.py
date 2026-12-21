@@ -5,6 +5,7 @@ import json
 import pathlib
 import subprocess
 import time
+import typing
 from collections.abc import Callable
 
 lazy import psutil
@@ -21,7 +22,7 @@ from agent_toolkit._atk.lane_activity import process_activity as _process_activi
 from agent_toolkit._atk.lane_activity import session_activity as _session_activity
 from agent_toolkit._atk.lane_activity import worktree_activity as _worktree_activity
 from agent_toolkit._atk.lane_create import prepare as _prepare
-from agent_toolkit._atk.lane_integration_steps import RESUME_WITHOUT_RESTART_REVIEW, IntegrationStepError
+from agent_toolkit._atk.lane_integration_steps import RESUME_WITHOUT_RESTART_REVIEW, IntegrationStepError, verification_summary
 from agent_toolkit._atk.lane_integration_steps import atk_script as _atk_script
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
@@ -363,6 +364,12 @@ def _without_execution_conditions(value: object) -> object:
     return value
 
 
+def _with_verification_summary(result: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """検査ごとの終了コードの行を、統合の結果の先頭に置く。  pyfltr: allow-comment"""
+    lines = verification_summary(result)
+    return {"verification_summary": lines, **result} if lines else result
+
+
 def _print_result(result: object) -> None:
     print(json.dumps(_without_execution_conditions(result), ensure_ascii=False))
 
@@ -449,7 +456,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
                     base = _lane_records.git(repo, "symbolic-ref", "HEAD")
                     result["orphans"] = _lane_cleanup.cleanup_orphans(repo, base, caller)
                     _lane_records.save(pathlib.Path(result["result_path"]), result)
-        shown = result
+        shown = _with_verification_summary(result) if args.lane_subcommand == "integrate" else result
         if args.lane_subcommand == "create" and is_agent_environment():
             keys = ("lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
             shown = {key: result[key] for key in keys}
@@ -506,7 +513,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, managed_temp.ManagedTempError) as error:
         if isinstance(error, IntegrationStepError):
-            _print_result(error.result)
+            _print_result(_with_verification_summary(error.result))
         next_action = "入力と登録、残った資源を確認して同じ操作を再実行してください"
         if isinstance(error, ActionableError):
             next_action = error.next_action

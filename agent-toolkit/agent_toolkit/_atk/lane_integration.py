@@ -778,6 +778,10 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                     if args.no_merge
                     else _lane_integration_steps.project_verification(worktree, state["new_base"], state["new_head"])
                 )
+                if not args.no_merge and (
+                    scope := _lane_integration_steps.empty_range(worktree, state["new_base"], state["new_head"])
+                ):
+                    state[_lane_integration_steps.EMPTY_RANGE_KEY] = scope
                 skipped = []
                 if state.get("reviewed_in_target"):
                     # 統合済みの成果は統合した側で検証済みで、現在HEADは次の作業を含むため再検証しない。  pyfltr: allow-comment
