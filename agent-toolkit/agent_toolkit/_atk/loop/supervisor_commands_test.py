@@ -433,3 +433,15 @@ def test_merge_notice_batched_at_normal_deadline_still_requires_a_delivery_id(
     assert "取り込み待ちの判断:" in text and "従来の定期通知" in text
     assert loaded.state.last_wake_at == at
     assert not loaded.state.wake_attempts and not loaded.state.pending and not ops.stopped
+
+
+def test_one_lost_command_recovers_after_restart(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    supervisor.step(_DUE, "gen-1")
+    ops.results["queue"] = CommandState.LOST
+    restarted = sv.Supervisor(tmp_path / "supervisor", ops)
+    restarted.step(_DUE + 30, "gen-1")
+    ops.results["queue"] = CommandResult(False, "再試行成功")
+    restarted.step(_DUE + 60, "gen-1")
+    assert len(_started_keys(ops, "queue")) == 2
+    assert "queue" in _done(tmp_path) and not restarted.state.pending

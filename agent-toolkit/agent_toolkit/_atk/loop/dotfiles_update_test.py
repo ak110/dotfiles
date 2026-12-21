@@ -23,7 +23,7 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step  # noqa: F401
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import layout
-from agent_toolkit._common import storage_locations
+from agent_toolkit._common import loop_cgroup, process_tree, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_snapshot_support import git
 
@@ -36,6 +36,27 @@ def _completed(argv: list[str], returncode: int = 0, stdout: str = "", stderr: s
 
 def _mismatch(*_args: object) -> dotfiles_update._VersionResult:  # noqa: SLF001
     return dotfiles_update._VersionResult("mismatch", 0, "不一致")  # noqa: SLF001
+
+
+def test_only_the_updater_leaves_the_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        if "stdout" in options:
+            options["stdout"].write(b"updated")
+            options["stderr"].write(b"warning")
+        return _completed(argv)
+
+    monkeypatch.setattr(loop_cgroup, "in_service", lambda _: True)
+    monkeypatch.setattr(process_tree, "run_with_timeout", run)
+    command = ["update-dotfiles", "--published-head", "a" * 40]
+    result = dotfiles_update._default_run(command, tmp_path, 10)  # noqa: SLF001
+    assert (result.stdout, result.stderr) == ("updated", "warning")
+    dotfiles_update._default_run(["git", "status"], tmp_path, 10)  # noqa: SLF001
+    monkeypatch.setattr(loop_cgroup, "in_service", lambda _: False)
+    dotfiles_update._default_run(command, tmp_path, 10)  # noqa: SLF001
+    assert calls == [[*loop_cgroup.SCOPE, *command], ["git", "status"], command]
 
 
 def test_select_develop_candidate_skips_unverified_first_attempt(tmp_path: pathlib.Path) -> None:

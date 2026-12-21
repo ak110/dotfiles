@@ -32,10 +32,13 @@ def _request_handoff(tmp_path: pathlib.Path, orchestrator: str) -> None:
 
 def test_items_after_a_handoff_request_go_to_the_successor_with_the_last_turn_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.state.pending.extend(
+        [{"id": "msg-1", "note": "確認依頼", "queued_at": NOW}, {"id": "audit-1", "audit": "監査指摘", "queued_at": NOW}]
+    )
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 10, "gen-1")
-    assert [(session, _ids(text)) for session, text in ops.sent] == [(orchestrator, ["end-1"])]
+    assert [(session, _ids(text)) for session, text in ops.sent] == [(orchestrator, ["msg-1", "end-1", "audit-1"])]
 
     ops.status[orchestrator] = "running"
     _request_handoff(tmp_path, orchestrator)
@@ -51,7 +54,9 @@ def test_items_after_a_handoff_request_go_to_the_successor_with_the_last_turn_id
     supervisor.step(NOW + sv.DELIVERY_DEADLINE_SECONDS + 160, "gen-1")
     session, text = ops.sent[-1]
     assert session == successor and "end-2" in _ids(text), "求めた後に溜まった伝言は後任の最初の起こしに載る"
-    assert "前任の最後のturnへ届けた伝言: [end-1]" in text, "前任の最後のturnへ届けたIDを後任へ渡す"
+    assert "[end-1]" in text
+    assert "確認依頼" in text and "監査指摘" in text
+    assert not {"msg-1", "audit-1", "end-1"}.intersection(_ids(text))
 
 
 def test_a_failing_successor_launch_returns_delivery_to_the_requesting_predecessor(

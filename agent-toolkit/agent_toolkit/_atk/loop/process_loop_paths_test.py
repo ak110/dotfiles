@@ -107,6 +107,8 @@ class _Agents:
 
 
 class _Waiter:
+    process = None
+
     def __init__(self, log: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
         self.log = log
         self.status_host = status_host

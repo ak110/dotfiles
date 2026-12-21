@@ -164,7 +164,7 @@ def publish(
     start_observation: str | None = None,
     preserve_server_instance: bool = False,
     owner_root_session_id: str | None = None,
-    result_contract_recovery_consumed: bool = False,
+    result_contract_recovery_consumed: bool | None = None,
     state_root: pathlib.Path | None = None,
     expected: SessionResolution | None = None,
 ) -> None:
@@ -253,7 +253,9 @@ def publish(
 
         if model_override_record is None and (record := optional_model_override_record(prior)) is not None:
             payload["model_override_record"] = record
-        if result_contract_recovery_consumed or prior.get("result_contract_recovery_consumed") is True:
+        if result_contract_recovery_consumed or (
+            result_contract_recovery_consumed is None and prior.get("result_contract_recovery_consumed") is True
+        ):
             payload["result_contract_recovery_consumed"] = True
         owner_root = owner_root_session_id if owner_root_session_id is not None else recorded_owner_root(prior)
         if owner_root is not None:

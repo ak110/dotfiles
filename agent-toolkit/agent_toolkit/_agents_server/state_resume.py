@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import datetime
 from collections.abc import Callable, Coroutine, Mapping
@@ -322,7 +323,12 @@ def terminal_result_payload(session: SessionState | SessionResumeState) -> resul
     return result
 
 
+NEW_INSTRUCTION: contextvars.ContextVar[tuple[str, int] | None] = contextvars.ContextVar("new_instruction", default=None)
+
+
 def initialize_turn(session: SessionState, *, reset_progress: bool = True, preserve_waits: bool = False) -> None:
+    if NEW_INSTRUCTION.get() == (session.session_id, session.turn_seq):
+        session.result_contract_recovery_consumed = False
     session.turn_id = ""
     session.status = "running"
     session.plan = []

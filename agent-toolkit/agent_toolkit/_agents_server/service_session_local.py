@@ -41,6 +41,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     StartRequests,
     handoff_completed_error,
     handoff_failure_diagnostics,
+    handoff_successor,
     note_start_result,
     pre_start_failure,
 )
@@ -176,7 +177,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
         if target_manager is None and (conversation := self.managers.conversations.get(parent)) is not None:
             target_manager = conversation.manager
         if target_manager is not None:
-            if (launcher := await run_file_operation(target_manager.launcher_session_id)) is not None:
+            if isinstance(launcher := await run_file_operation(target_manager.launcher_session_id), str) and launcher:
                 owners.add(launcher)
         elif environment is not None and (identity := shared_roots.resolve_status_file_identity(environment)) is not None:
             if identity.host_session_id is not None:
@@ -186,6 +187,106 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
         if (transfer := await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)) is not None:
             owners.add(transfer.owner)
         return owners
+
+    async def _read_owned_handoff(self, owners: set[str], predecessor: str) -> service_types.StartRecord | None:
+        return await self.start_requests.read_owned_handoff(owners, predecessor)
+
+    async def _has_handoff_owner_access(
+        self, state_root: pathlib.Path, predecessor: str, parent: str, launcher: str, started_children: set[str]
+    ) -> bool:
+        current = await run_file_operation(ownership.lookup, predecessor, state_root)
+        if current is not None:
+            return await self.start_requests.same_owner(current.owner, parent) or await self.start_requests.succeeds(
+                current.owner, parent
+            )
+        if predecessor in started_children:
+            return True
+        record = session_registry.registry_directory(state_root) / f"{predecessor}.json"
+        recorded = await run_file_operation(session_launchers.read_launcher, record)
+        return await self.start_requests.same_owner(recorded, launcher) or await self.start_requests.succeeds(
+            recorded, launcher
+        )
+
+    async def _resolve_send_handoff_state(
+        self,
+        parent: str,
+        origin: Conversation,
+        manager: AgentsServerManager,
+        identifier: str,
+        *,
+        owner_verified: bool,
+    ) -> tuple[str | None, str | None]:
+        """追送対象の交代記録から`(確定した後任session_id, 未確定のhandoff_request_id)`を返す。  pyfltr: allow-comment"""
+        if (successor := origin.handoff_successors.get(identifier)) is not None:
+            return successor, None
+        if not session_launchers.valid_launcher(identifier):
+            return None, None
+        state_root = self.directory.parent.parent
+        raw_launcher = manager.launcher_session_id()
+        launcher = raw_launcher if isinstance(raw_launcher, str) and raw_launcher else parent
+        authorized = owner_verified or await self._has_handoff_owner_access(
+            state_root, identifier, parent, launcher, origin.started_children
+        )
+        if (
+            authorized
+            and (registered := await run_file_operation(session_registry.handoff_successor, identifier, state_root=state_root))
+            is not None
+        ):
+            return registered, None
+        owners = await self._handoff_owners(parent, identifier, manager=manager)
+        outgoing = await self._read_owned_handoff(owners, identifier)
+        if outgoing is None:
+            return None, None
+        if (recorded := handoff_successor(outgoing)) is not None:
+            return recorded, None
+        return None, StartRequests.handoff_id(identifier, outgoing.get("attempt", 1))
+
+    async def _undelivered_send_error(
+        self,
+        parent: str,
+        origin: Conversation,
+        manager: AgentsServerManager,
+        identifier: str,
+        *,
+        owner_verified: bool,
+        failure_reason: str,
+        fallback_next_action: str,
+    ) -> ActionableError:
+        try:
+            successor, request_id = await self._resolve_send_handoff_state(
+                parent, origin, manager, identifier, owner_verified=owner_verified
+            )
+        except OSError, KeyError, TypeError, ValueError:
+            successor, request_id = None, None
+        if successor is not None:
+            return delivery_class.mark(
+                ActionableError(
+                    Check.OWNER.explain(
+                        f"前任 {identifier} への追送は未配送です。後任 {successor} へ引き継ぎ済みです（{failure_reason}）"
+                    ),
+                    next_action=(
+                        f"`show`に後任 {successor} を指定して状態を確かめ、続けるなら後任 {successor} へ`send_message`を送る"
+                    ),
+                ),
+                delivery_class.REJECTED,
+            )
+        if request_id is not None:
+            return delivery_class.mark(
+                ActionableError(
+                    Check.OWNER.explain(
+                        f"前任 {identifier} への追送は未配送です。start_statusのrequest_id: {request_id}（{failure_reason}）"
+                    ),
+                    next_action=(
+                        f"`start_status`に request_id={request_id} を指定し、`show`に {identifier} を指定して"
+                        "後任の有無を確かめる。後任が確定していれば後任へ`send_message`を送る"
+                    ),
+                ),
+                delivery_class.REJECTED,
+            )
+        return delivery_class.mark(
+            ActionableError(Check.OWNER.explain(failure_reason), next_action=fallback_next_action),
+            delivery_class.RESENDABLE,
+        )
 
     async def _call_local(
         self,
@@ -334,6 +435,26 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                     try:
                         moved = await service_rpc.request(owner, "move", {"session_id": identifier})
                     except (RuntimeError, OSError, EOFError, TimeoutError) as error:
+                        if params.name == "send_message":
+                            raise (
+                                await self._undelivered_send_error(
+                                    parent,
+                                    origin,
+                                    manager,
+                                    identifier,
+                                    owner_verified=True,
+                                    failure_reason=(
+                                        f"session {identifier}の所有世代からの移譲を確認できず、追送は未配送です: "
+                                        f"owner_generation={owner['generation']}; error={type(error).__name__}: {error}"
+                                    ),
+                                    fallback_next_action=(
+                                        f"`show`に {identifier} を指定して状態・所有世代と引き継ぎの有無"
+                                        "（`handoff_successor`・`handoff_request_id`）または`list`を確認し、"
+                                        "後任が確定していれば後任へ`send_message`を送り、"
+                                        "交代していなければ所有世代での失敗の原因を解消してから送り直す"
+                                    ),
+                                )
+                            ) from error
                         raise delivery_class.mark(
                             ActionableError(
                                 Check.OWNER.explain(
@@ -348,6 +469,21 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                             delivery_class.RESENDABLE,
                         ) from error
                     if not moved.get("moved"):
+                        if params.name == "send_message":
+                            raise await self._undelivered_send_error(
+                                parent,
+                                origin,
+                                manager,
+                                identifier,
+                                owner_verified=True,
+                                failure_reason="移譲可能な終了境界を待っているか移譲対象外のため、追送は未配送です",
+                                fallback_next_action=(
+                                    f"`show`に {identifier} を指定して状態と引き継ぎの有無"
+                                    "（`handoff_successor`・`handoff_request_id`）または`list`を確認し、"
+                                    "後任が確定していれば後任へ`send_message`を送り、"
+                                    "交代しておらず実行中なら現在の処理の終了後に同じ入力を送る"
+                                ),
+                            )
                         raise delivery_class.mark(
                             ActionableError(
                                 Check.OWNER.explain("移譲可能な終了境界を待っています。新しい入力は未配送です"),
@@ -400,6 +536,32 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         raise handoff_completed_error(predecessor, existing)
                 if isinstance(identifier, str):
                     if identifier in self._pending_restores or identifier in self._uncertain:
+                        if params.name == "send_message":
+                            local_owned = (
+                                identifier in manager.sessions
+                                or (
+                                    isinstance(expired := getattr(manager, "expired_sessions", None), Mapping)
+                                    and identifier in expired
+                                )
+                                or (
+                                    isinstance(stopped := getattr(manager, "stopped_sessions", None), Mapping)
+                                    and identifier in stopped
+                                )
+                            )
+                            raise await self._undelivered_send_error(
+                                parent,
+                                origin,
+                                manager,
+                                identifier,
+                                owner_verified=local_owned,
+                                failure_reason=f"session {identifier}の所有を確認できず、追送は未配送です",
+                                fallback_next_action=(
+                                    f"`show`に {identifier} を指定して状態・所有世代と引き継ぎの有無"
+                                    "（`handoff_successor`・`handoff_request_id`）を確認し、"
+                                    "後任が確定していれば後任へ`send_message`を送り、"
+                                    "交代していなければ管理サービスの登録簿で所有世代を確認して通信の復旧後に再照会する"
+                                ),
+                            )
                         raise delivery_class.mark(
                             ActionableError(
                                 Check.OWNER.explain(f"session {identifier}の所有を確認できず、要求は未配送です"),
@@ -634,18 +796,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
         self, state_root: pathlib.Path, predecessor: str, parent: str, launcher: str, started_children: set[str]
     ) -> None:
         current = await run_file_operation(ownership.lookup, predecessor, state_root)
-        if current is not None:
-            allowed = await self.start_requests.same_owner(current.owner, parent) or await self.start_requests.succeeds(
-                current.owner, parent
-            )
-        elif predecessor in started_children:
-            allowed = True
-        else:
-            record = session_registry.registry_directory(state_root) / f"{predecessor}.json"
-            recorded = await run_file_operation(session_launchers.read_launcher, record)
-            allowed = await self.start_requests.same_owner(recorded, launcher) or await self.start_requests.succeeds(
-                recorded, launcher
-            )
+        allowed = await self._has_handoff_owner_access(state_root, predecessor, parent, launcher, started_children)
         if not allowed:
             raise ActionableError(
                 Check.OWNER.explain(

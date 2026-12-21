@@ -8,6 +8,7 @@ from collections.abc import Container
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import intake_status, periodic, publication_scope
+from agent_toolkit._atk.loop.orchestrator_identity import WORK_DIRECTORY
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import (
     clock,
@@ -31,7 +32,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     WakeResult,
     deliverable,
 )
-from agent_toolkit._atk.wi import process_loop_release
+from agent_toolkit._atk.wi import process_loop_release, provisional
 from agent_toolkit._common import context_policy, progress_service_load
 
 WAKE_RECEIPT = "wake_receipt"
@@ -70,6 +71,17 @@ def _can_wait(item: PendingItem, now: float, reported: Container[str]) -> bool:
 
 class Wakes(Inbox):
     """起こしの組み立て・送信・受理の照会。`Supervisor`が継承する。  pyfltr: allow-comment"""
+
+    _accepted_policies: tuple[str, str] | None = None
+
+    def _with_policies(self, text: str, attempt: WakeAttempt) -> str:
+        if self.box is None:
+            return text
+        policies = provisional.orchestrator_notice(self.box, str(self.directory / WORK_DIRECTORY))
+        if policies is None or self._accepted_policies == (attempt["session"], policies):
+            return text
+        attempt["policies"] = policies
+        return f"{text}\n\n## AWIの先行適用（前の一覧を置き換える）\n{policies or 'なし'}"
 
     if TYPE_CHECKING:
 
@@ -307,6 +319,7 @@ class Wakes(Inbox):
         return any(item.get("merge_wait") and item["id"] in ids for item in self.state.pending)
 
     def _steer(self, text: str, attempt: WakeAttempt, *, merge_only: bool = False) -> Outcome:
+        text = self._with_policies(text, attempt)
         now = attempt["at"]
         if self._includes_merge_wait(attempt):
             attempt["merge_wait_in_turn"] = "only" if merge_only else "mixed"
@@ -337,6 +350,7 @@ class Wakes(Inbox):
         return ident
 
     def _send_wake(self, text: str, attempt: WakeAttempt, distribution: str, info: SessionInfo) -> Outcome:
+        text = self._with_policies(text, attempt)
         st = self.state
         now = attempt["at"]
         ident = self._register_wake(attempt, text)
@@ -390,6 +404,8 @@ class Wakes(Inbox):
     def _accept_wake(self, attempt: WakeAttempt, *, in_turn: bool = False, record_wake_time: bool = True) -> None:
         """配送の確定を反映する。`in_turn`はturnの途中の送信で、それ以外の起こしは新しいturnを始める。  pyfltr: allow-comment"""
         st = self.state
+        if "policies" in attempt:
+            self._accepted_policies = (attempt["session"], attempt["policies"])
         now = attempt["at"]
         delivered = set(attempt["items"])
         accepted = [item for item in st.pending if item["id"] in delivered]
@@ -407,7 +423,10 @@ class Wakes(Inbox):
         elif attempt["periodic"] or any("periodic" in item for item in accepted):
             st.last_periodic_at = max(st.last_periodic_at or now, now)
         if attempt["session"] == st.orchestrator:
-            received = [{"id": item["id"], **({"body": body} if (body := item.get("body")) else {})} for item in accepted]
+            received = [
+                {"id": item["id"], **({"body": body} if (body := item.get("body")) else {"inline": item_line(item)})}
+                for item in accepted
+            ]
             st.turn_items = [*st.turn_items, *received] if in_turn else received
         st.pending = [item for item in st.pending if item["id"] not in delivered]
         for key in attempt["periodic"]:

@@ -244,9 +244,13 @@ class AgentsOperations:
         if _is_orchestrator(submission):
             # boot_stateはsnapshotを通じてrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
             from agent_toolkit._atk.loop import boot_state  # noqa: PLC0415
+            from agent_toolkit._atk.wi import provisional  # noqa: PLC0415
 
-            state = boot_state.text(self.directory, _private_notes.default_private_notes(), self.supervisor_id, now=time.time())
+            notes = _private_notes.default_private_notes()
+            state = boot_state.text(self.directory, notes, self.supervisor_id, now=time.time())
             submission["prompt"] = f"{submission['prompt']}\n{state}"
+            if policies := provisional.orchestrator_notice(notes, submission["cwd"]):
+                submission["prompt"] += f"\n\n## AWIの先行適用（全件）\n{policies}"
         return submission
 
     def _ensure_service(self) -> None:
@@ -643,6 +647,9 @@ class _Loop:
                 signal.signal(getattr(signal, name), self._signal)
         current = generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
+        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+
+        migrated = False
         last_release = -60.0
         last_check = 0.0
         last_generation = time.monotonic()
@@ -662,6 +669,15 @@ class _Loop:
                         return 0, None
                 if now - last_release >= 60:
                     last_release = now
+                    if not migrated:
+                        owned = {os.getpid()}
+                        for waiter in (self.waiter, self.host_waiter):
+                            if waiter.process is not None and waiter.process.poll() is None:
+                                owned.add(waiter.process.pid)
+                        try:
+                            migrated = service.migrate(owned)
+                        except OSError, ValueError, RuntimeError:
+                            _report_failure("process-loopのunitを更新できないため、次の点検で再試行する")
                     try:
                         scheduled_release.advance(self.directory, self.ops, self.ops.supervisor_id, time.time())
                     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

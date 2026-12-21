@@ -11,6 +11,20 @@ import pytest
 from agent_toolkit._common import usage_observation as subject
 
 
+def _install_step_counter(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    counter = [0]
+    database = subject._database  # noqa: SLF001
+
+    @contextmanager
+    def measured(*args: Any, **kwargs: Any):
+        with database(*args, **kwargs) as db:
+            db.set_progress_handler(lambda: counter.__setitem__(0, counter[0] + 1) or 0, 1)
+            yield db
+
+    monkeypatch.setattr(subject, "_database", measured)
+    return counter
+
+
 def test_read_codex_quota_uses_only_scoped_latest(tmp_path, monkeypatch):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 900.0)
@@ -71,23 +85,9 @@ def test_observe_work_does_not_scan_dense_history(tmp_path, monkeypatch, count):
     )
     for stamp, used, active in ((19997, 90, 1), (19998, 91, 2), (19999, 92, 3)):
         subject.observe([replace(base, observed_at=stamp, used_percent=used)], setting_signature="s", active_seconds=active)
-    steps = 0
-    database = subject._database
-
-    def progress():
-        nonlocal steps
-        steps += 1
-        return 0
-
-    @contextmanager
-    def measured(*args, **kwargs):
-        with database(*args, **kwargs) as db:
-            db.set_progress_handler(progress, 1)
-            yield db
-
-    monkeypatch.setattr(subject, "_database", measured)
+    counter = _install_step_counter(monkeypatch)
     subject.observe([replace(base, observed_at=20000, used_percent=93)], setting_signature="s", active_seconds=4)
-    assert steps < 3000
+    assert counter[0] < 3000
     assert len(subject.snapshot(include_history=True)["history"]) == min(10000, max(count, 3) + 1)
 
 
@@ -253,3 +253,80 @@ def test_reads_during_first_creation_see_no_database(tmp_path, monkeypatch):
     assert seen == [None, None, []]
     assert subject.read_credit_shortage("claude") == 100.0
     assert not (tmp_path / "usage-observations.sqlite3.migrating").exists()
+
+
+def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypatch):
+    """履歴一覧を要求しない`snapshot()`は全履歴を走査せず、最新の窓と直近の活動率を保つ。  pyfltr: allow-comment"""
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    now = 50_000.0
+    monkeypatch.setattr(subject.time, "time", lambda: now)
+    claude = subject.QuotaWindow("claude", "a", "seven_day", 30, now + 9000, now - 10 * 86400, contract="max")
+    subject.observe(
+        [replace(claude, observed_at=now - 10 * 86400 + i) for i in range(3000)],
+        setting_signature="s",
+        active_seconds=0,
+    )
+    codex_window = subject.QuotaWindow("codex", "a", "weekly", 40, now + 9000, now - 1800, contract="pro")
+    subject.observe([codex_window], setting_signature="s", active_seconds=0)
+    subject.observe([replace(codex_window, observed_at=now - 900, used_percent=42)], setting_signature="s", active_seconds=90)
+    subject.observe([replace(codex_window, observed_at=now, used_percent=44)], setting_signature="s", active_seconds=180)
+
+    counter = _install_step_counter(monkeypatch)
+    snap = subject.snapshot(now=now, include_history=False)
+    assert "history" not in snap
+    assert counter[0] < 3000
+    assert snap["activity_ratio"] == pytest.approx(0.1)
+    assert {w["engine"] for w in snap["current_windows"]} == {"claude", "codex"}
+
+
+def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_path, monkeypatch):
+    """別接続の排他ロック中は解除を待って読み取り、ロック以外のDB異常は待機せず即座に伝える。  pyfltr: allow-comment"""
+    import sqlite3
+    import threading
+    import time
+    from contextlib import closing
+
+    from agent_toolkit._common import payg_wallet
+
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    now = 10_000.0
+    monkeypatch.setattr(subject.time, "time", lambda: now)
+    window = subject.QuotaWindow("claude", "acct", "seven_day", 25.0, now + 3600, now, contract="max")
+    subject.observe([window], setting_signature="s", active_seconds=0)
+    ledger = payg_wallet.Ledger(tmp_path, "host1")
+    topo = payg_wallet.Topology(
+        wallet=payg_wallet.Wallet(environment="host1", engine="claude", account="acct"),
+        generation=1,
+        members=("host1",),
+    )
+    assert ledger.register(topo, approved=True)
+
+    db_path = tmp_path / "usage-observations.sqlite3"
+    locked = threading.Event()
+
+    def lock_briefly() -> None:
+        with closing(sqlite3.connect(db_path, timeout=0.0, isolation_level=None)) as lock_db:
+            lock_db.execute("BEGIN EXCLUSIVE")
+            locked.set()
+            time.sleep(0.25)
+            lock_db.execute("COMMIT")
+
+    worker = threading.Thread(target=lock_briefly)
+    worker.start()
+    locked.wait()
+    try:
+        assert subject.snapshot(now=now)["current_windows"][0]["used_percent"] == 25.0
+        assert subject.latest_windows("claude", "acct")[0]["used_percent"] == 25.0
+        assert ledger.register(topo, approved=True)
+    finally:
+        worker.join()
+
+    # 競合以外のエラー（表欠落など）は再試行で待たずにそのまま伝える。  pyfltr: allow-comment
+    conn = sqlite3.connect(db_path)
+    conn.execute("DROP TABLE latest")
+    conn.commit()
+    conn.close()
+    started = time.monotonic()
+    with pytest.raises(ValueError, match="no such table: latest"):
+        subject.snapshot(now=now)
+    assert time.monotonic() - started < 2.0

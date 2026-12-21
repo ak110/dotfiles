@@ -10,6 +10,10 @@ from scripts.verification_scan_rules import scan_files
 _ALLOWED: dict[tuple[str, str], str] = {
     (
         "agent-toolkit/agent_toolkit/_agents_server/service_forward.py",
+        "_scope_command",
+    ): "標準ライブラリだけの起動経路でsystemd-run --scopeと直ちに終了するtrueだけを実行し、時間切れは直接の子を回収する",
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/service_forward.py",
         "_ensure_service_once",
     ): "準備失敗時だけ、生成前に作った所有Jobを共通WindowsJob APIで全所属回収する。一般Popenの単独停止ではない",
     (

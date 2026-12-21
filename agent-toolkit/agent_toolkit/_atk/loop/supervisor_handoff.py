@@ -464,7 +464,10 @@ class Handoffs(Wakes):
         st.rotation_notice = dict(pending)
         if st.turn_items:
             st.rotation_notice["delivered"] = "、".join(
-                f"[{item['id']}]" + (f"（本文: {item['body']}）" if item.get("body") else "") for item in st.turn_items
+                item["inline"].removeprefix("- ").replace("\n", "\n    ")
+                if "inline" in item
+                else f"[{item['id']}]" + (f"（本文: {item['body']}）" if item.get("body") else "")
+                for item in st.turn_items
             )
         st.turn_items = []
         st.pending_handoff = None

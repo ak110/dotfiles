@@ -22,6 +22,11 @@ from agent_toolkit._testing.service_stand_in import write_service_stand_in
 # 中継の監視と受信の内部状態を、公開のstdio経路を起動せずに確かめる。
 
 
+@pytest.fixture(autouse=True)
+def _outside_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service_forward.loop_cgroup, "in_service", lambda pid: False)
+
+
 def test_service_launch_inherits_job_when_breakaway_is_denied(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     detached = windows_job.HIDDEN_DETACHED_CREATIONFLAGS | windows_job.CREATE_SUSPENDED
     calls: list[int] = []
@@ -462,6 +467,27 @@ def test_ensure_service_does_not_kill_candidate_when_publication_is_uncertain(
         service_forward.ensure_service(caller, tmp_path)
     assert not killed
     assert (registry.current() is not None) == accepted
+
+
+def test_scope_required_only_in_loop_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    marker = tmp_path / "failure"
+    command = ["python", "launch.py"]
+    monkeypatch.setattr(service_forward.loop_cgroup, "in_service", lambda pid: False)
+    with (tmp_path / "stderr").open("wb") as stream:
+        assert service_forward._scope_command(command, marker, stream) == command
+        monkeypatch.setattr(service_forward.loop_cgroup, "in_service", lambda pid: True)
+
+        def failed(*args: Any, **kwargs: Any) -> None:
+            raise FileNotFoundError
+
+        monkeypatch.setattr(service_forward.subprocess, "run", failed)
+        with pytest.raises(RuntimeError, match="分離できない"):
+            service_forward._scope_command(command, marker, stream)
+        assert "分離できない" in marker.read_text(encoding="utf-8")
+        monkeypatch.setattr(service_forward.subprocess, "run", lambda *args, **kwargs: None)
+        scoped = service_forward._scope_command(command, marker, stream)
+        assert scoped[:4] == ["systemd-run", "--user", "--scope", "--collect"]
+        assert scoped[-2:] == command and not marker.exists()
 
 
 _REMOVAL_ORDERS = ("current-removed-recreated", "removed-while-waiting-for-startup-lock", "windows-reserved-after-release")

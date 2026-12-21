@@ -451,3 +451,16 @@ def test_shared_sweep_failure_preserves_original_and_guides_operator(
     assert f"次の操作: {kind}の使用状況と書込権限を確認" in caplog.text
     assert "使用中なら保持する" in caplog.text
     assert "解消できない場合はこのログを添えて管理者へ報告する" in caplog.text
+
+
+def test_registry_keeps_retry_until_explicit_reset(tmp_path: pathlib.Path) -> None:
+    for seq, consumed in enumerate([True, None, False], 1):
+        session_registry.publish(
+            "child",
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            turn_seq=seq,
+            state_root=tmp_path,
+            result_contract_recovery_consumed=consumed,
+        )
+        info = session_registry.resolve("child", state_root=tmp_path).resume_info
+        assert info and info.result_contract_recovery_consumed is (seq < 3)

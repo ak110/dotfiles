@@ -127,3 +127,97 @@ def test_body_construction_input_defect_is_rejected(arguments: dict[str, Any]) -
     with pytest.raises(ActionableError) as raised:
         continuation_prompt("起動の指示", (), **arguments)
     assert delivery_class.classify(raised.value) == delivery_class.REJECTED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path_kind", ["move-exception", "move-declined", "local-uncertain"])
+@pytest.mark.parametrize(
+    "handoff_state",
+    ["registry-successor", "start-request-successor", "start-request-pending", "unknown-successor"],
+)
+async def test_undelivered_send_message_reports_confirmed_successor_or_verification_steps(
+    path_kind: str,
+    handoff_state: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """未配送の追送は確定した後任IDを案内し、不明なら推測せず確認方法を示す。  pyfltr: allow-comment"""
+    import json
+
+    from agent_toolkit._agents_server.service_start_requests import StartRequests
+    from agent_toolkit._common import session_registry
+
+    coordinator, session, _backend = _coordinator(tmp_path, monkeypatch)
+    predecessor = "21c4c7bd-1111-4111-8111-111111111111"
+    successor = "99999999-2222-4222-8222-222222222222"
+    session.session_id = predecessor
+    conversation = coordinator.managers.conversations["parent"]
+    manager = conversation.manager
+    manager.sessions = {predecessor: session}
+    manager.launcher_session_id = lambda: "parent"
+    coordinator.directory = tmp_path / "services" / "agents-server"
+    coordinator.start_requests = StartRequests(coordinator.directory, "1:owner")
+
+    @contextlib.asynccontextmanager
+    async def scope(_params: CallToolRequestParams, **_kwargs: Any):
+        yield manager
+
+    monkeypatch.setattr(coordinator.managers, "scope", scope)
+    conversation.started_children.add(predecessor)
+
+    if handoff_state == "registry-successor":
+        monkeypatch.setattr(
+            session_registry,
+            "handoff_successor",
+            lambda session_id, **_kw: successor if session_id == predecessor else None,
+        )
+    else:
+        monkeypatch.setattr(session_registry, "handoff_successor", lambda *_a, **_kw: None)
+
+    if handoff_state in {"start-request-successor", "start-request-pending"}:
+        coordinator.start_requests.directory.mkdir(parents=True, exist_ok=True)
+        record: dict[str, Any] = {
+            "owner": "parent",
+            "digest": "handoff",
+            "process": "1:owner",
+            "state": "started" if handoff_state == "start-request-successor" else "pending",
+            "cwd": str(tmp_path),
+            "attempt": 1,
+        }
+        if handoff_state == "start-request-successor":
+            record["result"] = {"session_id": successor, "cwd": str(tmp_path), "model_type": "execute"}
+        else:
+            monkeypatch.setattr("agent_toolkit._agents_server.service_start_requests.process_alive", lambda _p: True)
+        (coordinator.start_requests.directory / f"handoff-{predecessor}").write_text(json.dumps(record), encoding="utf-8")
+
+    if path_kind in {"move-exception", "move-declined"}:
+        manager.sessions.clear()
+        owner_target = {"generation": "G1", "epoch": 1, "process": "1:old", "server_instance": "G1"}
+        monkeypatch.setattr(coordinator, "_owner", AsyncMock(return_value=owner_target))
+        monkeypatch.setattr(coordinator, "_owns", AsyncMock(return_value=True))
+        monkeypatch.setattr(service_rpc, "forward_tool_call", AsyncMock(return_value={"move_required": True}))
+        if path_kind == "move-exception":
+            monkeypatch.setattr(service_rpc, "request", AsyncMock(side_effect=ConnectionRefusedError("G1 vanished")))
+        else:
+            monkeypatch.setattr(service_rpc, "request", AsyncMock(return_value={"moved": False}))
+    else:
+        coordinator._uncertain[predecessor] = "移譲結果を照合中"
+
+    text = await _call(coordinator, tmp_path, "send_message", {"session_id": predecessor, "prompt": "続ける"})
+    assert "未配送" in text
+
+    if handoff_state in {"registry-successor", "start-request-successor"}:
+        assert successor in text
+        assert f"後任 {successor}" in text
+        assert delivery_class.parse(text) == delivery_class.REJECTED
+    elif handoff_state == "start-request-pending":
+        assert successor not in text
+        assert f"handoff-{predecessor}" in text
+        assert "start_status" in text
+        assert delivery_class.parse(text) == delivery_class.REJECTED
+    else:
+        assert successor not in text
+        assert "後任 " not in text
+        assert "show" in text
+        assert "handoff_successor" in text
+        assert delivery_class.parse(text) == delivery_class.RESENDABLE

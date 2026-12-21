@@ -32,7 +32,15 @@ from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common import display_time, released_leftovers, session_activity, session_state, wi_layout
+from agent_toolkit._common import (
+    display_time,
+    loop_cgroup,
+    released_leftovers,
+    session_activity,
+    session_state,
+    state_paths,
+    wi_layout,
+)
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
@@ -567,6 +575,10 @@ def collect(
     selection_files: tuple[pathlib.Path, ...] = (),
 ) -> Report:
     report = Report()
+    if (state_paths.state_dir() / "services" / "agents-server" / loop_cgroup.SCOPE_FAILURE).is_file():
+        report.issue(
+            "scope_failed", description="systemd-run --user --scope -- true でユーザーのsystemdへの接続を確認してください"
+        )
     checked_at = datetime.datetime.fromtimestamp(now, datetime.UTC)
     report.freshness.update(checked_at=checked_at.astimezone().isoformat(), wi_queue="unavailable")
     phase = "status_snapshot"
@@ -652,6 +664,7 @@ def collect(
 
 
 _LABELS = {
+    "scope_failed": "agents_serverをprocess-loopのサービスから分離できません。",
     "repository_unassigned": "対象の担当なし",
     "lane_capacity_idle": "追加で配分できるレーンあり",
     "lane_underfilled": "レーンのWIが少なく着手可能なWIが待っている",

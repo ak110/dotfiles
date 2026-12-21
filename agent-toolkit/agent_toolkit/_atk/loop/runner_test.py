@@ -720,6 +720,8 @@ def _run_loop(
     supervisor = _FakeSupervisor(actions)
 
     class Waiter:
+        process = None
+
         def __init__(self, path: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
             del path, status_host, retry_absent
 
