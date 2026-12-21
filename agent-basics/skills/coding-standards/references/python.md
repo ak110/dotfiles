@@ -37,7 +37,8 @@ Pythonのコード・テスト・CLIと静的解析抑制において、言語�
 - Windowsでも実行・解析されるコードでは、OS固有モジュール（`fcntl`・`pwd`・`pty`・`msvcrt`・`winreg`）、venv `python.exe`ランチャーによる親子PID差、拡張子・`.cmd`起動を事前に考慮する。
   `platformdirs`では二重ディレクトリを防ぐため`appauthor=False`を指定する。
 - uvとPEP 723スクリプトでは、独立スクリプトは`uv run --no-project --script <path>`（`.python-version`優先回避には`--python <ver>`、キャッシュウォームアップには実行時の絶対パス）を使う。
-- プロジェクトの`uv run`には`--frozen`か`--locked`を付け、`uv run --script`ではlockfile不在エラー（exit 2）を防ぐため`uv lock --script <絶対パス>`作成済みのスクリプトだけに`--frozen`を付ける。
+- プロジェクトの`uv run`には`--frozen`か`--locked`を付け、`uv run --script`ではlockfile不在エラーを防ぐため`uv lock --script <絶対パス>`作成済みのスクリプトだけに`--frozen`を付ける。
+  uv 0.14以降は環境変数の`UV_FROZEN`・`UV_LOCKED`でも同じエラーになるため、それらを継承しうる場所からlockfileのない単独スクリプトを起動する時は`--no-frozen`を付けるか変数を外す。
 
 ### argparseとCLIエントリポイント
 

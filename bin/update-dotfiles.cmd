@@ -49,6 +49,9 @@ dir /b /a-d "%LOCALAPPDATA%\dotfiles\update-stopped\*" >nul 2>nul && powershell 
 exit /b %UPDATE_DOTFILES_EXIT%
 
 :start
+rem uv 0.14以降は、呼び出し元から継承したUV_FROZEN・UV_LOCKEDでlockfileのない単独スクリプトの起動を拒否する。
+set "UV_FROZEN="
+set "UV_LOCKED="
 set "UPDATE_DOTFILES_RESUMES_SERVICES=1"
 if "%~1"=="logs" goto normal
 if "%~1"=="job" goto job_route
