@@ -19,7 +19,7 @@ from agent_toolkit._agents_server import (
     result_projection,
     retained_results,
     shared_layout,
-    status_file,
+    status_descendants,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import EXPIRED_KILL_NEXT_ACTION, EXPIRED_SESSION_NEXT_ACTION, SESSION_ID_NEXT_ACTION
@@ -235,7 +235,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         if info is None or not (resolution.state is session_registry.Resolution.RUNNING or resolution.inferred_terminal):
             return
         writer_alive = await run_file_operation(
-            status_file.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
+            status_descendants.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
         )
         if writer_alive:
             return

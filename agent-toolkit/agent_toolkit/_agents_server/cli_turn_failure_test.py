@@ -14,8 +14,8 @@ from agent_toolkit._agents_server import (
     session_listing,
     shared_layout,
     state,
+    status_rows,
 )
-from agent_toolkit._agents_server import status_file as subject_status_file
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -73,11 +73,11 @@ async def test_failure_log_carries_the_message_when_stderr_is_empty(caplog: pyte
 
 def test_status_file_keeps_the_error_of_a_terminal_session() -> None:
     failed = state.SessionState(session_id="s", cwd="/", engine="agy", status="failed", error={"message": "TimeoutError"})
-    assert subject_status_file._serialize_retained_session(failed)["error"] == {"message": "TimeoutError"}  # noqa: SLF001
+    assert status_rows._serialize_retained_session(failed)["error"] == {"message": "TimeoutError"}  # noqa: SLF001
     running = state.SessionState(session_id="r", cwd="/", engine="agy", status="running", error={"message": "x"})
-    assert "error" not in subject_status_file._serialize_retained_session(running)  # noqa: SLF001
+    assert "error" not in status_rows._serialize_retained_session(running)  # noqa: SLF001
     completed = state.SessionState(session_id="c", cwd="/", engine="agy", status="completed")
-    assert "error" not in subject_status_file._serialize_retained_session(completed)  # noqa: SLF001
+    assert "error" not in status_rows._serialize_retained_session(completed)  # noqa: SLF001
 
 
 def test_retained_session_returns_the_error() -> None:

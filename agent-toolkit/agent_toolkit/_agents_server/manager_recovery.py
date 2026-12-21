@@ -5,7 +5,14 @@ import contextlib
 import logging
 import os
 
-from agent_toolkit._agents_server import manager_resume, notify, service_turns, shared_roots, status_file, wait_targets
+from agent_toolkit._agents_server import (
+    manager_resume,
+    notify,
+    service_turns,
+    shared_roots,
+    status_descendants,
+    wait_targets,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import recorded_process, registry_index, session_registry
 from agent_toolkit._common.next_action import ActionableError
@@ -157,7 +164,7 @@ class ManagerRecovery(manager_resume.ManagerResume):
         if resolution.state is session_registry.Resolution.RUNNING:
             self._clear_recovery_projection(identifier)
             writer_alive = await run_file_operation(
-                status_file.live_writer_holds_session,
+                status_descendants.live_writer_holds_session,
                 identifier,
                 self._state_root(),
                 recorded_root=resolution.owner_root_session_id,
@@ -179,7 +186,7 @@ class ManagerRecovery(manager_resume.ManagerResume):
                 ):
                     return
                 if await run_file_operation(
-                    status_file.live_writer_holds_session,
+                    status_descendants.live_writer_holds_session,
                     identifier,
                     self._state_root(),
                     recorded_root=current.owner_root_session_id,

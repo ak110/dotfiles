@@ -42,7 +42,7 @@ CLIはhubの応答を待たずに原本を回収でき、転送元は応答後�
 | 対象 | モジュール |
 | --- | --- |
 | ルートおよび書き込み主体の識別、索引管理（`aliases`・`hosts`） | `shared_roots.py` |
-| statuslineおよびCLI向け状態ファイルの出力 | `status_file.py` |
+| statuslineおよびCLI向け状態ファイルの出力 | `status_file.py`（行の組み立ては`status_rows.py`、終了結果と通知の保存・回収は`status_results.py`、同じrootの他の状態ファイルの読取は`status_descendants.py`） |
 | 一覧・リソース記録の共有読み取り、生存確認、セッションの重複排除 | `agent_toolkit/_common/status_reader.py` |
 
 子環境へ伝達するルートセッション識別子には、Managerが保持する`StatusFileWriter.root_session_id`を使用する。

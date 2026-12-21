@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import (
     shared_layout,
     shared_roots,
     state,
+    status_descendants,
     status_file,
     turn_state,
 )
@@ -371,7 +372,7 @@ class ProjectionHub:
             if writer is None:
                 writer = status_file.StatusFileWriter({}, identity, state_root=self.state_root, reuse_projection_rows=True)
                 if payload["operation"] != "seed" and await run_file_operation(
-                    status_file._held_by_other_live_writer,
+                    status_descendants._held_by_other_live_writer,
                     writer.path,
                 ):
                     raise ActionableError(

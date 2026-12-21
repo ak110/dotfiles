@@ -11,7 +11,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import result_types, retained_results, shared_layout, shared_roots, state
+from agent_toolkit._agents_server import result_types, retained_results, shared_layout, shared_roots, state, status_descendants
 from agent_toolkit._agents_server import status_file as subject
 from agent_toolkit._testing.agents_server_status_file_support import (
     _completed_with_retention_deadline,
@@ -255,13 +255,13 @@ async def test_live_child_check_reuses_unrelated_files(tmp_path, monkeypatch):
     monkeypatch.setattr(subject.time, "time_ns", lambda: stable)
     await writer.activate_async()
     loads = []
-    original = subject._load_status_file
+    original = status_descendants._load_status_file
 
     def observe(path):
         loads.append(path.name)
         return original(path)
 
-    monkeypatch.setattr(subject, "_load_status_file", observe)
+    monkeypatch.setattr(status_descendants, "_load_status_file", observe)
     try:
         for i in range(5):
             running.set_progress(f"進捗{i}")
