@@ -115,6 +115,9 @@ async def test_versioned_input_is_separate_from_server_copy(tmp_path: Path, inve
         assert (held / "skills/content.md").read_text(encoding="utf-8") == "初期内容"
         assert not (mirror / ".venv").exists()
         assert not mirror.is_symlink()
+        # 起動のたびに配布物を2回複製しないよう、切替先は世代の実体を共有する。  pyfltr: allow-comment
+        assert reloader.resource_root is not None
+        assert (mirror / "skills/content.md").samefile(reloader.resource_root / "skills/content.md")
         assert not reloader.matches(mirror / "skills/content.md")
     assert not area.exists()
 

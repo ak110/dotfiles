@@ -84,6 +84,14 @@ _IN_USE_DIRECTORY = ".in_use"
 
 
 @load_breakdown.measure("fingerprint")
+def _link_or_copy(source: str, destination: str) -> None:
+    # 世代と切替先は書き換えずに丸ごと差し替えるため、内容を複製せずに実体を共有する。  pyfltr: allow-comment
+    try:
+        os.link(source, destination)
+    except OSError:
+        shutil.copy2(source, destination)
+
+
 def _tree_fingerprint(source: Path) -> str:
     """複製の対象になる木の構成と各項目の大きさ・更新時刻から、内容の変化を判定する指紋を作る。  pyfltr: allow-comment
 
@@ -742,7 +750,7 @@ class ClaudePluginReloader:
         previous = self._area / "previous"
         try:
             candidate = private_directory.make_temporary(self._area, "mirror-")
-            shutil.copytree(generation, candidate, dirs_exist_ok=True, symlinks=True)
+            shutil.copytree(generation, candidate, dirs_exist_ok=True, symlinks=True, copy_function=_link_or_copy)
             if self._mirror.exists():
                 os.replace(self._mirror, previous)
             try:

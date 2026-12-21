@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import psutil
 
-from agent_toolkit._agents_server import load_breakdown
+from agent_toolkit._agents_server import child_io, load_breakdown
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import service_load
 from agent_toolkit._common.atomic_file import atomic_write
@@ -93,27 +93,6 @@ class _LinuxThreadIO:
 
 _thread_io = _LinuxThreadIO()
 
-_SPAWN_EVENTS = frozenset({"subprocess.Popen", "os.fork", "os.forkpty", "os.posix_spawn", "os.spawn", "os.system"})
-_spawns = [0]
-_spawn_counter_installed = [False]
-
-
-def _count_spawn(event: str, _arguments: tuple[object, ...]) -> None:
-    if event in _SPAWN_EVENTS:
-        _spawns[0] += 1
-
-
-def _children_started() -> int:
-    """このプロセスが起動した子の累積数。初回の呼び出しで数え始め、以後の起動を数える。
-
-    短命の子は監視の巡回の間に起動・回収されて生存中の子にも回収した子のCPU（tick単位）にも現れないため、
-    起動の監査イベントで数える。  pyfltr: allow-comment
-    """
-    if not _spawn_counter_installed[0]:
-        sys.addaudithook(_count_spawn)
-        _spawn_counter_installed[0] = True
-    return _spawns[0]
-
 
 def read_counters() -> Counters:
     try:
@@ -124,7 +103,7 @@ def read_counters() -> Counters:
         return Counters(cpu)
     if sys.platform == "linux":
         try:
-            started = _children_started()
+            started = child_io.children_started()
             own, whole, alive = _thread_io()
             children = os.times()
         except OSError, ValueError, KeyError:

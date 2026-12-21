@@ -12,6 +12,7 @@ from collections.abc import Callable, Generator
 from types import FrameType
 from typing import Any, Literal
 
+from agent_toolkit._agents_server import child_io
 from agent_toolkit._common.service_load import Breakdown
 
 type Operation = Literal[
@@ -44,17 +45,29 @@ class Totals:
         values.site_cpu_ns = _top(values.site_cpu_ns)
         values.site_read_bytes = _top(values.site_read_bytes)
         values.site_read_count = _top(values.site_read_count)
+        values.child_read_count = _top(values.child_read_count)
+        values.child_write_count = _top(values.child_write_count)
         values.origins = _top(values.origins)
         return values
 
-    def call(self, kind: str, site: str, cpu_ns: int, read: tuple[int, int] | None) -> None:
+    def ended_child(self, name: str, read_count: int, write_count: int) -> None:
+        with self._lock:
+            for values, count in (
+                (self._values.child_read_count, read_count),
+                (self._values.child_write_count, write_count),
+            ):
+                values[name] = values.get(name, 0) + count
+
+    def call(self, kind: str, site: str, cpu_ns: int, transfer: tuple[int, int, int] | None) -> None:
         with self._lock:
             values = self._values
             values.thread_cpu_ns[kind] = values.thread_cpu_ns.get(kind, 0) + cpu_ns
             values.site_cpu_ns[site] = values.site_cpu_ns.get(site, 0) + cpu_ns
-            if read is not None:
-                values.thread_read_bytes[kind] = values.thread_read_bytes.get(kind, 0) + read[0]
-                values.thread_read_count[kind] = values.thread_read_count.get(kind, 0) + read[1]
+            if transfer is not None:
+                for counts, value in zip(
+                    (values.thread_read_bytes, values.thread_read_count, values.thread_write_count), transfer, strict=True
+                ):
+                    counts[kind] = counts.get(kind, 0) + value
 
     def origin(self, name: str) -> None:
         with self._lock:
@@ -116,28 +129,30 @@ def _task_read(native_id: int | None) -> tuple[int, int] | None:
     return int(values[b"rchar"]), int(values[b"syscr"])
 
 
-def _thread_read() -> tuple[int, int] | None:
+def _thread_transfer() -> tuple[int, int, int] | None:
     try:
         raw = pathlib.Path("/proc/thread-self/io").read_bytes()
     except OSError:
         return None
     values = dict(line.split(b": ", 1) for line in raw.splitlines() if b": " in line)
-    return int(values[b"rchar"]), int(values[b"syscr"])
+    return int(values[b"rchar"]), int(values[b"syscr"]), int(values[b"syscw"])
 
 
 def counted_call[T](totals: Totals, kind: str, function: Callable[..., T], *arguments: Any) -> T:
-    """接続ごとのスレッドで呼び、そのCPUと読み取りを呼出しごとに足す。
+    """接続ごとのスレッドで呼び、そのCPUと読み書きを呼出しごとに足す。
 
     接続ごとのスレッドは接続の終了とともに終わり、1秒ごとの標本にも`/proc/self/task`の差にも最後の分が残らないため、
     呼出しの前後の差で数える。標本は同じスレッドを数えない（`PER_CALL_THREAD_PREFIX`）。  pyfltr: allow-comment
     """
-    cpu, read = _cpu(), _thread_read()
+    cpu, before = _cpu(), _thread_transfer()
     try:
         return function(*arguments)
     finally:
-        end, read_end = _cpu(), _thread_read()
+        end, after = _cpu(), _thread_transfer()
         if cpu is not None and end is not None and end >= cpu:
-            delta = None if read is None or read_end is None else (read_end[0] - read[0], read_end[1] - read[1])
+            delta = (
+                None if before is None or after is None else (after[0] - before[0], after[1] - before[1], after[2] - before[2])
+            )
             name = getattr(function, "__qualname__", type(function).__qualname__)
             totals.call(kind, f"{function.__module__.removeprefix(_PACKAGE + '.')}:{name}", end - cpu, delta)
 
@@ -210,6 +225,7 @@ class ThreadSampler:
         self._interval = interval
         self._previous: dict[int, int] = {}
         self._previous_read: dict[int, tuple[int, int]] = {}
+        self._children = child_io.ChildSampler() if sys.platform == "linux" else None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -250,6 +266,9 @@ class ThreadSampler:
     def _run(self) -> None:
         while not self._stop.wait(self._interval):
             self.sample_once()
+            if self._children is not None:
+                for ended in self._children.poll():
+                    self._totals.ended_child(*ended)
 
     def __enter__(self) -> ThreadSampler:
         if hasattr(time, "pthread_getcpuclockid"):

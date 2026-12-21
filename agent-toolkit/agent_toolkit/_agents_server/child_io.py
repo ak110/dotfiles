@@ -1,0 +1,92 @@
+"""このプロセスが起動した子の数と、終了した子の読み書きの回数を数える。
+
+Linuxは、親が子を回収した時に子の生涯の累積（子が回収した子孫を含む）を親の`/proc/self/io`へ加える。
+回収の後では区別できないため、生存中の子の累積を控え、終わった時に最後の値をコマンド名ごとに渡す。
+最後の標本から終了までの分と、標本の間に起動して終わった子の分は含まない。  pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import pathlib
+import sys
+from collections.abc import Generator
+
+_SPAWN_EVENTS = frozenset({"subprocess.Popen", "os.fork", "os.forkpty", "os.posix_spawn", "os.spawn", "os.system"})
+_spawns = [0]
+_installed = [False]
+
+
+def _count_spawn(event: str, _arguments: tuple[object, ...]) -> None:
+    if event in _SPAWN_EVENTS:
+        _spawns[0] += 1
+
+
+def children_started() -> int:
+    """このプロセスが起動した子の累積数。初回の呼び出しで数え始め、以後の起動を数える。
+
+    短命の子は監視の巡回の間に起動・回収されて生存中の子にも回収した子のCPU（tick単位）にも現れないため、
+    起動の監査イベントで数える。  pyfltr: allow-comment
+    """
+    if not _installed[0]:
+        sys.addaudithook(_count_spawn)
+        _installed[0] = True
+    return _spawns[0]
+
+
+@dataclasses.dataclass
+class _Child:
+    name: str
+    read: int
+    write: int
+    settled: bool = False
+
+
+def _read_once(path: pathlib.Path) -> bytes:
+    # procfsの小さい記録は1回で全て返る。終端を確かめる2回目の読みを毎秒足さない。  pyfltr: allow-comment
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        return os.read(descriptor, 4096)
+    finally:
+        os.close(descriptor)
+
+
+def _counts(raw: bytes) -> tuple[int, int]:
+    values = dict(line.split(b": ", 1) for line in raw.splitlines() if b": " in line)
+    return int(values[b"syscr"]), int(values[b"syscw"])
+
+
+class ChildSampler:
+    """子の列挙は起動があった時だけ行い、普段は子ごとに`io`を1回読むだけにする。  pyfltr: allow-comment"""
+
+    def __init__(self, proc: pathlib.Path = pathlib.Path("/proc")) -> None:
+        self._proc = proc
+        self._children: dict[str, _Child] = {}
+        self._started = -1
+
+    def _discover(self) -> None:
+        for path in (self._proc / "self/task").glob("*/children"):
+            try:
+                pids = path.read_bytes().split()
+            except OSError:
+                continue
+            for pid in pids:
+                self._children.setdefault(pid.decode(), _Child("", 0, 0))
+
+    def poll(self) -> Generator[tuple[str, int, int]]:
+        started = children_started()
+        if started != self._started:
+            self._started = started
+            self._discover()
+        for pid, child in list(self._children.items()):
+            try:
+                child.read, child.write = _counts(_read_once(self._proc / pid / "io"))
+                if not child.settled:
+                    # 起動の直後はexecの前の名前なので、次の標本でもう一度読んで確定する。  pyfltr: allow-comment
+                    child.settled = bool(child.name)
+                    child.name = (self._proc / pid / "comm").read_text(encoding="utf-8", errors="replace").strip()
+            except OSError, KeyError:
+                del self._children[pid]
+                if child.name:
+                    yield child.name, child.read, child.write
