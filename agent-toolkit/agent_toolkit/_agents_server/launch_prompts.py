@@ -306,6 +306,29 @@ def _reading_notice(toolkit: pathlib.Path, basics: pathlib.Path) -> str:
     return "\n".join(lines)
 
 
+def _project_skills_notice(project: str) -> str:
+    found: dict[str, pathlib.Path] = {}
+    start = pathlib.Path(project)
+    root = next((path for path in (start, *start.parents) if (path / ".git").exists()), start)
+    for directory in (start, *start.parents):
+        try:
+            for path in sorted((directory / ".claude/skills").glob("*/SKILL.md")):
+                found.setdefault(path.parent.name, path)
+        except OSError as exc:
+            _LOG.warning("プロジェクトのスキルを列挙できません: %s: %s", directory, exc)
+        if directory == root:
+            break
+    if not found:
+        return ""
+    return "\n".join(
+        [
+            "プロジェクトのスキルは次のSKILL.mdにある。依頼が名指ししたか作業が該当するスキルは、"
+            "プラグインのrootではなくこの絶対パスから読んで従う。",
+            *(f"{name}: {path}" for name, path in sorted(found.items())),
+        ]
+    )
+
+
 def plugin_resource_instructions(
     toolkit_root: pathlib.Path, host: str, project: str, *, starting: bool = False, launch_kind: LaunchKind = "delegate"
 ) -> str:
@@ -317,6 +340,9 @@ def plugin_resource_instructions(
     completion = "\n\n" + CODEX_COMPLETION_GUIDANCE if starting and host == "codex" else ""
     if starting and host == "codex" and launch_kind == "delegate":
         completion += "\n\n" + _reading_notice(toolkit_root, basics_root)
+    # CodexとAntigravityは`.claude/skills/`を自動で読まない。ClaudeとOpenCodeは自分で見つける。  pyfltr: allow-comment
+    if starting and host in {"codex", "agy"} and launch_kind == "delegate" and (skills := _project_skills_notice(project)):
+        completion += "\n\n" + skills
     resources = _normative(
         toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root, host) + "\n"
         "`agent-basics:`で始まる品質資料はagent-basicsのroot、"
