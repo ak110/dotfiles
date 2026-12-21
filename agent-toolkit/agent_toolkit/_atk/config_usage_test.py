@@ -407,7 +407,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
         return released
 
     monkeypatch.setattr(config_usage.time, "time", lambda: now)
-    monkeypatch.setattr(payg_launch, "available", lambda *_args: False)
+    monkeypatch.setattr(payg_launch, "available", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(claude_quota_guard, "observed", lambda **kwargs: (window, prediction))
     monkeypatch.setattr(claude_quota_guard, "released_at", release)
 

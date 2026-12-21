@@ -427,7 +427,7 @@ def dispatch(
 
     claude_guard = claude_quota_guard.status(
         enabled=config_resolution.claude_weekly_guard_enabled(),
-        payg_available=payg_launch.available("claude", "execute"),
+        payg_available=payg_launch.available("claude", "execute", include_reservations=False),
         include_release_estimate=not args.json,
     )
     if not args.json:

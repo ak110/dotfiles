@@ -192,7 +192,7 @@ def claude_guard_state(now: float, *, explain_release: bool = False) -> str | bo
     if window is None or claude_quota_guard.stale(window, now=now):
         return None
     decision = claude_quota_guard.evaluate(prediction, window=window)
-    payg = decision.reason == "pace" and payg_launch.available("claude", "execute")
+    payg = decision.reason == "pace" and payg_launch.available("claude", "execute", include_reservations=False)
     if not claude_quota_guard.blocks_new_work(decision, payg_available=payg):
         return None if prediction.kind in {"missing", "expired"} else False
     if decision.reason == "reached":
