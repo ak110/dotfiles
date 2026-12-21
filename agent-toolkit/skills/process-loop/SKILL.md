@@ -34,8 +34,10 @@ process-loopが2か所以上で動く時も、3時間60件と週900件は全部�
    レーン担当の終了時とキューの再判定時は、`agent-toolkit:process-loop/references/judgments.md`「レーンの進め方」に従い、登録済みのレーンに残るWIも配分の対象にする。
    終了済み担当を`handoff_from`へ渡す場面だけ`atk agents list --include-terminated`を付ける。
 2. 着手候補と配分を決めたら`atk wi process-loop judgment selection --file <JSON>`で記録する。
-   先行理由がある時は`atk wi process-loop judgment lane-reason --text <理由>`（解消時は`atk wi process-loop judgment lane-reason --clear`）で画面へ反映する。
-3. 継続して守る運用指示は`atk wi process-loop judgment directive --text <判断>`に対象・決定内容・解除条件だけを簡潔に残す。
+   その場所だけの段取り（レーンを増やさない理由、枠待ち、起動の順番など）は`atk wi process-loop judgment lane-reason --text <段取り>`で1件にまとめて書き（解消時は`--clear`）、後任の作業契約と画面へ渡す。
+3. 交代の後も残したい判断は、どの場所のオーケストレーターにも届くよう、及ぶ範囲で書き分ける。
+   1件のWIに結び付く残り・期限・注意はそのWIへ追記し、待つ条件をWIに付ける。
+   複数のWIやレーンに及ぶ指示は、外す条件になるWIの先行適用へ書き、そのWIがなければ指示を規範にするAWIを作ってその先行適用へ書く（1つのWIに1件なので、足す時は同じ指示へまとめる）。
 
 ### 交代とturnの返却
 
@@ -43,7 +45,6 @@ process-loopが2か所以上で動く時も、3時間60件と週900件は全部�
 伝言ごとに処置結果か残工程・担当・再開条件を残して処理済みにし、長い伝言は差分だけで決めず全文を読む。
 継続指示で「要約」と明示された本文は逐語引用として扱わない。
 判断は本文の条件に従い、解除は別記された条件の成立を確かめてから行う。
-規範にする是正はAWIの先行適用へ書き、判断記録への二重管理を避ける。
 
 - レーン担当や公開担当の起動・追送には`atk agents start --arguments-file <JSON>`や`atk agents send-message --arguments-file <JSON>`を使う。
   JSONはクォート付きヒアドキュメントで作成し、レーン起動には`atk run-script lane-run -- --record <所有登録>`も使える。

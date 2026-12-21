@@ -383,33 +383,19 @@ def cmd_stop() -> int:
 def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "field",
-        choices=("lane-reason", "directive", "report", "selection"),
-        help="レーンを増やさない理由、交代の後も有効な判断（directive）、画面への点検報告（report）、"
-        "割り当てなかったWIごとの判断（selection）",
+        choices=("lane-reason", "report", "selection"),
+        help="その場所の段取り（lane-reason）、画面への点検報告（report）、割り当てなかったWIごとの判断（selection）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
-    value.add_argument(
-        "--text",
-        help="lane-reasonかdirectiveの短い本文。directiveは記録を足し、取り消しに使うIDを示す。--replaceと併せると既存の判断を置き換える",
-    )
+    value.add_argument("--text", help="lane-reasonの短い本文。記録を置き換える")
     parser.add_argument("--checked-at", help="reportの点検時刻（時差付きISO 8601）。再試行は同じ時刻を使う")
     value.add_argument("--file", type=pathlib.Path, help="reportのMarkdown本文（UTF-8、8000文字以内）か、selectionのJSON")
-    value.add_argument("--clear", action="store_true", help="記録を取り消す。directiveは--idで指した1件を外す")
-    parser.add_argument("--id", dest="directive_id", help="--clearで外すdirectiveのID（dir-<番号>）")
-    parser.add_argument(
-        "--replace",
-        dest="replace_id",
-        metavar="ID",
-        help=(
-            "--textのdirectiveで、記録中の判断ID（dir-<番号>）を新しい判断へ1回の書き込みで置き換える。"
-            "件数の上限に達していても使え、失敗した時は元の記録を変えない。新しいIDを示す"
-        ),
-    )
+    value.add_argument("--clear", action="store_true", help="lane-reasonの記録を取り消す")
 
 
 def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> int:
     if args.field == "report":
-        if not args.file or not args.checked_at or args.directive_id is not None or args.replace_id is not None:
+        if not args.file or not args.checked_at:
             raise ValueError(Check.MISTAKE.explain("reportは--checked-atと--fileだけを指定する"))
         checked = datetime.datetime.fromisoformat(args.checked_at)
         if checked.tzinfo is None or not 0 < checked.timestamp() <= time.time():
@@ -446,7 +432,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
             )
         return 0
     if args.field == "selection":
-        if not args.file or args.checked_at is not None or args.directive_id is not None or args.replace_id is not None:
+        if not args.file or args.checked_at is not None:
             outcome.report_failure(
                 "selectionは--fileだけを指定する",
                 next_action="--file <JSON>だけを渡して再実行する。記録を取り消すWIは、JSONの値を空にする",
@@ -472,37 +458,9 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
     text = "" if args.clear else args.text.strip()
     if not text and not args.clear:
         raise ValueError(Check.MISTAKE.explain("判断の本文を指定するか、--clearで記録を取り消す"))
-    if args.replace_id is not None and (args.field != "directive" or args.clear):
-        raise ValueError(Check.MISTAKE.explain("--replaceはdirectiveの--textと併せて使う"))
-    if args.field != "directive":
-        if args.directive_id is not None:
-            raise ValueError(Check.MISTAKE.explain("--idはdirectiveの取り消しだけに使う"))
-        judgment.update_lane_reason(runner.root(), _own_session(), text)
-        outcome.report_success("判断の記録を更新した")
-        return 0
-    if args.clear:
-        if not args.directive_id:
-            raise ValueError(Check.MISTAKE.explain("外すdirectiveを--id <ID>で指定する"))
-        released = judgment.release_directive(runner.root(), _own_session(), args.directive_id)
-        outcome.report_success(f"判断{args.directive_id}を外した（{_summary(released)}）。次の後任の契約から消える")
-        return 0
-    if args.replace_id is not None:
-        if args.directive_id is not None:
-            raise ValueError(Check.MISTAKE.explain("--idは--clearで外す時だけに使い、置き換える判断は--replace <ID>で指す"))
-        ident, replaced = judgment.replace_directive(runner.root(), _own_session(), args.replace_id, text)
-        outcome.report_success(
-            f"判断{args.replace_id}（{_summary(replaced)}）を判断{ident}（{_summary(text)}）に置き換えた。"
-            "交代の後の後任の契約には新しい判断が載る"
-        )
-        return 0
-    ident = judgment.add_directive(runner.root(), _own_session(), text)
-    outcome.report_success(f"判断{ident}を記録した（{_summary(text)}）。交代の後の後任の契約に載る")
+    judgment.update_lane_reason(runner.root(), _own_session(), text)
+    outcome.report_success("段取りの記録を更新した。交代の後の後任の契約に載る" if text else "段取りの記録を取り消した")
     return 0
-
-
-def _summary(text: str, limit: int = 80) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
 def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:

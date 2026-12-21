@@ -381,25 +381,68 @@ async def test_running_timeout_preserves_history_until_confirmed_stop(tmp_path: 
 
 
 @pytest.mark.asyncio
-async def test_directives_endpoint_returns_local_kept_and_judgment_directives(tmp_path: pathlib.Path) -> None:
+async def test_directives_endpoint_returns_local_kept_and_lane_reason(tmp_path: pathlib.Path) -> None:
+    """続けて守る指示と、その場所の段取りの1件を返す。旧版の`directives`は返さない。  pyfltr: allow-comment"""
     local = _supervisor(tmp_path / "local", running=True)
     state_path = local / "state.json"
     state_data = json.loads(state_path.read_text(encoding="utf-8"))
     state_data["kept"] = [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}]
     state_path.write_text(json.dumps(state_data), encoding="utf-8")
-    (local / "judgment.json").write_text(
-        json.dumps({"directives": [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}]}),
+    judgment_path = local / "judgment.json"
+    judgment_path.write_text(
+        json.dumps(
+            {
+                "lane_reason": {"text": "Codexの枠待ち", "at": 1700000200.0, "lanes": []},
+                "directives": [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}],
+            }
+        ),
         encoding="utf-8",
     )
     client = _transcript_app(_context(tmp_path, remote_hosts=[]), local)
     async with serving(client.app):
-        response = await client.get("/api/process-loop/directives")
-        assert response.status_code == 200
-        body = await response.get_json()
-        assert body["state"] == "ok"
-        assert body["host"] is None
-        assert body["kept"] == [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}]
-        assert body["directives"] == [{"id": "dir-1", "text": "判断メモ", "at": 1700000100.0}]
+        body = await (await client.get("/api/process-loop/directives")).get_json()
+        assert body == {
+            "host": None,
+            "state": "ok",
+            "kept": [{"id": "msg-1", "text": "優先して進める", "at": 1700000000.0}],
+            "lane_reason_state": "ok",
+            "lane_reason": {"text": "Codexの枠待ち", "at": 1700000200.0},
+        }
+        judgment_path.write_text("{}", encoding="utf-8")
+        body = await (await client.get("/api/process-loop/directives")).get_json()
+        assert body["lane_reason_state"] == "none" and "lane_reason" not in body
+        judgment_path.write_text("{broken", encoding="utf-8")
+        body = await (await client.get("/api/process-loop/directives")).get_json()
+        assert body["state"] == "ok" and body["kept"] and body["lane_reason_state"] == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """段取りを返さない旧版のホストでも続けて守る指示は示し、段取りは読めないと示す。  pyfltr: allow-comment"""
+    local = _supervisor(tmp_path / "local", running=False)
+    remote = _supervisor(tmp_path / "remote", running=True)
+    monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.DIRECTIVES:
+            return {"kept": [{"id": "msg-1", "text": "遠隔の指示", "at": 1}], "directives": []}
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
+        return process_loop_remote.payload(op, args, directory=remote)
+
+    context = _context(tmp_path / "local", remote_hosts=["busy"])
+    context.state.clients.update(typing.cast(typing.Any, {"busy": _Peer(running=True, answer=answer)}))
+    client = _transcript_app(context, local)
+    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace()), context)
+    async with serving(client.app):
+        store = retained.for_app(client.app)
+        await _until(lambda: store.get("loop-directives", "busy").value is not None)
+        body = await (await client.get("/api/process-loop/directives?place=busy")).get_json()
+        assert body["host"] == "busy" and body["state"] == "ok"
+        assert [row["text"] for row in body["kept"]] == ["遠隔の指示"]
+        assert body["lane_reason_state"] == "unavailable"
 
 
 @pytest.mark.asyncio

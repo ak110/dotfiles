@@ -24,8 +24,8 @@ if TYPE_CHECKING:
 
 KEPT_HEADING = "## 有効なユーザーの指示"
 """続けて守る指示（`tell --keep`）をスーパーバイザーが書く契約の節。オーケストレーターは書き換えない。  pyfltr: allow-comment"""
-DIRECTIVE_HEADING = "## 有効なオーケストレーターの判断"
-"""前任までのオーケストレーターが`judgment directive`で残した判断をスーパーバイザーが書く契約の節。  pyfltr: allow-comment"""
+LANE_REASON_HEADING = "## この場所の段取り"
+"""前任のオーケストレーターが`judgment lane-reason`で残した段取りをスーパーバイザーが書く契約の節。  pyfltr: allow-comment"""
 
 
 _RELEASE_RETRY_SECONDS = 60.0

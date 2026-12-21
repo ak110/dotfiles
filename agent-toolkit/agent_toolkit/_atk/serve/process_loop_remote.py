@@ -165,8 +165,13 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
     if op == DIRECTIVES:
         state = state_file.read(root)
         kept = list(state.get("kept", [])) if isinstance(state, dict) and isinstance(state.get("kept"), list) else []
-        directives = loop_judgment.directives(root)
-        return {"kept": kept, "directives": directives}
+        try:
+            reason = loop_judgment.lane_reason(root)
+        except ValueError:
+            return {"kept": kept, "lane_reason_state": "unavailable"}
+        if reason is None:
+            return {"kept": kept, "lane_reason_state": "none"}
+        return {"kept": kept, "lane_reason_state": "ok", "lane_reason": {"text": reason["text"], "at": reason["at"]}}
     if op == RUNNING:
         return {"running": state_file.is_running(root), "place": str(here := place.current()), "system": here.system}
     if op == STATUS:

@@ -325,12 +325,13 @@ def test_releasing_an_undelivered_replacement_releases_the_replaced_kept_item(
     assert tell("--release", original)[0] == tell_cli.USAGE_ERROR
 
 
-def test_orchestrator_directive_reaches_every_successor_until_cleared(
+def test_lane_reason_reaches_every_successor_until_cleared(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
 ) -> None:
-    """オーケストレーターが残した判断は、理由の違う交代を続けても後任の契約に残り、外すと消える。  pyfltr: allow-comment"""
+    """段取りは理由の違う交代を続けても後任の契約に1件だけ残り、書き直すと置き換わり、消すと消える。  pyfltr: allow-comment"""
     directory = tmp_path / "supervisor"
     monkeypatch.setattr(runner, "root", lambda: directory)
+    monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset({"lane-01"}))
     supervisor, first = started()
     parser = argparse.ArgumentParser(exit_on_error=False)
     cli.build_judgment_parser(parser)
@@ -340,87 +341,52 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
         assert cli.cmd_judgment(parser.parse_args(list(argv))) == 0
         return capsys.readouterr().out
 
-    out = judgment(first, "directive", "--text", "lane-13へ: 起動指示の候補のCI全体の条件を取り消す（16:27のユーザーの指摘）")
-    found = re.search(r"判断(dir-\d+)を記録した", out)
-    assert found, out
-    ident = found.group(1)
-    # ユーザーへの報告に番号だけを写さないよう、応答にも中身を添える（2026-12-08、dir-28だけの報告）。  # pyfltr: allow-comment
-    assert "候補のCI全体の条件を取り消す" in out
+    judgment(first, "lane-reason", "--text", "Codexの枠待ち。lane-01の統合後にレーンを足す")
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
-        judgment("someone-else", "directive", "--text", "他の会話からは記録しない")
+        judgment("someone-else", "lane-reason", "--text", "他の会話からは記録しない")
 
     base = NOW + sv.DISTRIBUTION_MIN_AGE_SECONDS
     _, _, fourth = _rotate_three_times(supervisor, ops, directory, first, base)
     assert len(ops.contracts) >= 4
-    assert all(f"[{ident}]" in contract and "候補のCI全体の条件を取り消す" in contract for contract in ops.contracts[-3:])
+    for contract in ops.contracts[-3:]:
+        assert sv.LANE_REASON_HEADING in contract and "Codexの枠待ち" in contract
 
-    released = judgment(fourth, "directive", "--clear", "--id", ident)
-    assert ident in released and "候補のCI全体の条件を取り消す" in released
-    ops.status[fourth] = "failed"
-    supervisor.step(base + 1400, "gen-2")
-    assert supervisor.state.orchestrator not in (None, fourth)
-    assert ident not in ops.contracts[-1]
-    with pytest.raises(ValueError, match=ident):
-        judgment(supervisor.state.orchestrator, "directive", "--clear", "--id", ident)
+    judgment(fourth, "lane-reason", "--text", "起動はlane-02を先にする")
+    (directory / "handoff.json").write_text(json.dumps({"session_id": fourth}), encoding="utf-8")
+    ops.status[fourth] = "completed"
+    supervisor.step(base + 720, "gen-2")
+    fifth = supervisor.state.orchestrator
+    assert fifth not in (None, fourth)
+    contract = ops.contracts[-1]
+    assert contract.count(sv.LANE_REASON_HEADING) == 1 and "起動はlane-02を先にする" in contract
+    assert "Codexの枠待ち" not in contract
+
+    assert fifth is not None
+    judgment(fifth, "lane-reason", "--clear")
+    (directory / "handoff.json").write_text(json.dumps({"session_id": fifth}), encoding="utf-8")
+    ops.status[fifth] = "completed"
+    supervisor.step(base + 730, "gen-2")
+    assert supervisor.state.orchestrator not in (None, fifth)
+    assert sv.LANE_REASON_HEADING not in ops.contracts[-1]
 
 
-def test_a_full_directive_record_is_updated_by_replacing_one_directive(
-    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
+def test_retired_directives_are_not_read_and_vanish_on_the_next_write(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
-    """上限まで埋まっていても既存の判断を1件置き換えられ、後任には新しい判断と他の判断が渡る。  pyfltr: allow-comment
-
-    2026-12-11に満杯の記録で判断の追加が2回拒まれ、改めた指示を後任へ渡せなかった。失敗した置換と、対象を指さない
-    追加は記録を変えない。
-    pyfltr: allow-comment
-    """
-    directory = tmp_path / "supervisor"
-    monkeypatch.setattr(runner, "root", lambda: directory)
+    """旧版が残した`directives`は後任の契約に載せず、次に段取りを書いた時に記録から消える。  pyfltr: allow-comment"""
     supervisor, first = started()
-    parser = argparse.ArgumentParser(exit_on_error=False)
-    cli.build_judgment_parser(parser)
-
-    def judgment(session: str, *argv: str) -> str:
-        monkeypatch.setattr(tell_cli.orchestrator_identity, "own_session", lambda: session)
-        assert cli.cmd_judgment(parser.parse_args(list(argv))) == 0
-        return capsys.readouterr().out
-
-    idents = []
-    for number in range(judgment_module.DIRECTIVE_LIMIT):
-        out = judgment(first, "directive", "--text", f"判断{number:02d}: lane-{number:02d}の条件")
-        found = re.search(r"判断(dir-\d+)を記録した", out)
-        assert found, out
-        idents.append(found.group(1))
+    directory = tmp_path / "supervisor"
     path = directory / "judgment.json"
-    before = path.read_bytes()
-
-    with pytest.raises(ValueError, match="--replace"):
-        judgment(first, "directive", "--text", "上限を超える判断は対象を指さないので拒む")
-    with pytest.raises(ValueError, match="dir-999"):
-        judgment(first, "directive", "--text", "無い対象は置き換えない", "--replace", "dir-999")
-    with pytest.raises(ValueError, match="文字以内"):
-        judgment(first, "directive", "--text", "長" * (judgment_module.TEXT_LIMIT + 1), "--replace", idents[3])
-    with pytest.raises(ValueError, match="現在のオーケストレーター"):
-        judgment("someone-else", "directive", "--text", "現職以外は置き換えない", "--replace", idents[3])
-    with pytest.raises(ValueError, match="--replace"):
-        judgment(first, "directive", "--clear", "--replace", idents[3])
-    assert path.read_bytes() == before
-
-    out = judgment(first, "directive", "--text", "判断03改: lane-03は候補のCIだけを待つ（新しい証拠）", "--replace", idents[3])
-    found = re.search(r"を判断(dir-\d+)（.*に置き換えた", out)
-    assert found, out
-    replacement = found.group(1)
-    assert replacement not in idents and idents[3] in out and "lane-03の条件" in out and "新しい証拠" in out
-    rows = judgment_module.directives(directory)
-    assert rows is not None and len(rows) == judgment_module.DIRECTIVE_LIMIT
-    assert [row["id"] for row in rows] == [*idents[:3], *idents[4:], replacement]
-
+    path.write_text(
+        json.dumps({"directives": [{"id": "dir-1", "text": "旧版の判断", "at": NOW}], "directive_seq": 1}), encoding="utf-8"
+    )
+    monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
+    judgment_module.update_lane_reason(directory, first, "枠待ち")
+    assert set(json.loads(path.read_text(encoding="utf-8"))) == {"lane_reason"}
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
     assert supervisor.state.orchestrator not in (None, first)
-    contract = ops.contracts[-1]
-    assert f"[{replacement}]" in contract and "新しい証拠" in contract
-    assert f"[{idents[3]}]" not in contract and "lane-03の条件" not in contract
-    assert all(f"[{ident}]" in contract for index, ident in enumerate(idents) if index != 3)
+    assert "旧版の判断" not in ops.contracts[-1] and "枠待ち" in ops.contracts[-1]
 
 
 def _intake() -> list[dict[str, object]]:
@@ -505,32 +471,39 @@ def test_only_improvements_that_could_not_be_saved_are_handed_over(tmp_path: pat
     assert path.read_text(encoding="utf-8") == "{broken", "読めない受付を書き換えない"
 
 
-def test_directive_recovers_after_read_error(
+def test_lane_reason_recovers_after_read_error(
     tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
 ) -> None:
+    """読めない間は段取りを書き換えず、後任の契約に読めなかったと示し、次に読めれば元の段取りを渡す。  pyfltr: allow-comment"""
     supervisor, first = started()
     directory = tmp_path / "supervisor"
-    ident = judgment_module.add_directive(directory, first, "公開は検収後")
+    monkeypatch.setattr(judgment_module, "lanes", lambda: frozenset())
+    judgment_module.update_lane_reason(directory, first, "公開は検収後")
     path = directory / "judgment.json"
     original = path.read_bytes()
     read = pathlib.Path.read_text
-    failed = False
+    failures = 0
 
     def transient(file: pathlib.Path, *args, **kwargs) -> str:
-        nonlocal failed
-        if file == path and not failed:
-            failed = True
+        nonlocal failures
+        if file == path and failures < 2:
+            failures += 1
             raise OSError("一時的な読み取りエラー")
         return read(file, *args, **kwargs)
 
     monkeypatch.setattr(pathlib.Path, "read_text", transient)
     with pytest.raises(ValueError, match="読み取れない"):
-        judgment_module.add_directive(directory, first, "原本を置き換えない")
+        judgment_module.update_lane_reason(directory, first, "原本を置き換えない")
     assert path.read_bytes() == original
     ops.status[first] = "failed"
     supervisor.step(NOW + 700, "gen-2")
-    assert supervisor.state.orchestrator not in (None, first)
-    assert f"[{ident}]" in ops.contracts[-1] and "公開は検収後" in ops.contracts[-1]
+    second = supervisor.state.orchestrator
+    assert second not in (None, first)
+    assert "`judgment.json`を読めなかった" in ops.contracts[-1]
+    ops.status[second] = "failed"
+    supervisor.step(NOW + 1400, "gen-2")
+    assert supervisor.state.orchestrator not in (None, first, second)
+    assert "公開は検収後" in ops.contracts[-1]
 
 
 @pytest.mark.parametrize("path", ["turn_end", "in_turn"])

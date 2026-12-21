@@ -117,7 +117,7 @@ def _successor_prompt(tmp_path: pathlib.Path, ops: FakeOps, text: str) -> tuple[
     supervisor.step(NOW + 10, "gen-1")
     note = tmp_path / "note.md"
     note.write_text(text, encoding="utf-8")
-    judgment.add_directive(tmp_path / "supervisor", orchestrator, "lane-01は統合しない")
+    judgment.update_lane_reason(tmp_path / "supervisor", orchestrator, "lane-01は統合しない")
     (tmp_path / "supervisor" / "handoff.json").write_text(
         json.dumps({"session_id": orchestrator, "note": str(note)}), encoding="utf-8"
     )
@@ -127,7 +127,7 @@ def _successor_prompt(tmp_path: pathlib.Path, ops: FakeOps, text: str) -> tuple[
     return supervisor, ops.arguments[-1]["prompt"]
 
 
-def test_a_long_handoff_keeps_the_ways_to_reach_ids_workers_and_directives(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_a_long_handoff_keeps_the_ways_to_reach_ids_workers_and_lane_reason(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     sections = {"処理済みの伝言": "notice-80", "未回収の担当": "worker-b", "有効な指示": "公開しない"}
     text = "# 引き継ぎ\n\n" + "経過の説明。\n" * 3000 + "".join(f"\n## {name}\n\n{body}\n" for name, body in sections.items())
     supervisor, prompt = _successor_prompt(tmp_path, ops, text)

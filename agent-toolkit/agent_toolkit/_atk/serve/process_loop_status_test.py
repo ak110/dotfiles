@@ -64,15 +64,16 @@ def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch:
     assert (tmp_path / "state.json").read_text(encoding="utf-8") == original
 
 
-def test_judgment_cli_rejects_the_removed_action_field() -> None:
-    """ユーザーへの連絡はUWIだけで行うため、打ち手（action）の記録はCLIが受け付けない。  pyfltr: allow-comment"""
+def test_judgment_cli_rejects_the_removed_fields() -> None:
+    """打ち手（action）と、場所ごとに残す判断（directive）の記録はCLIが受け付けない。  pyfltr: allow-comment"""
     parser = argparse.ArgumentParser(exit_on_error=False)
     loop_cli.build_judgment_parser(parser)
     with pytest.raises(argparse.ArgumentError, match="invalid choice: 'action'"):
         parser.parse_args(["action", "--text", "x"])
     assert "action" not in parser.format_help()
     assert parser.parse_args(["lane-reason", "--clear"]).field == "lane-reason"
-    assert parser.parse_args(["directive", "--text", "x"]).field == "directive"
+    with pytest.raises(argparse.ArgumentError, match="invalid choice: 'directive'"):
+        parser.parse_args(["directive", "--text", "x"])
 
 
 def test_judgment_lanes_reads_registrations_without_owner() -> None:

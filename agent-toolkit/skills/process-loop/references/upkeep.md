@@ -16,7 +16,7 @@
 - process-loopが2か所以上で動く時、公開担当の場所は、別の場所で同じ`--since`・`--until`を`period --summary`で集計したJSONを`--remote`に渡し、全部の場所の合計と全体の採用で判定する。
   受け取れない場所は`--exclude <場所> <理由>`で示し、採用1件あたりと倍率を不明のまま扱う。
   公開担当でない場所へは、その場所のClaudeの週の利用枠が尽きる見込みの時だけ届くので、その利用枠の使い方だけを点検する。
-- 期限切れの運用指示は`atk wi process-loop judgment directive --clear --id <ID>`（伝言解除は`atk wi process-loop tell --release <ID> --note <理由>`）で整理する。
+- 外す条件が成立した続けて守る指示は`atk wi process-loop tell --release <ID> --note <理由>`で外し、当てはまらなくなった段取りは`atk wi process-loop judgment lane-reason`で書き直すか`--clear`で消す。
   整理と確認の完了後に`atk wi process-loop periodic-done efficiency`（つないだ場合は`--wi <WIファイル名>`付き）を実行する。
 
 ## 画面への点検報告

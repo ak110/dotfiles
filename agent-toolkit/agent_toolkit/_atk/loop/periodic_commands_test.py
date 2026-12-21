@@ -241,13 +241,11 @@ class _Queue:
         self.readable = True
         self.queue: dict[str, Any] = {"ready_inbox": 1, "unassigned": {"回答済みUWI": {"count": 0}}}
         self.shortfall: list[str] = []
-        self.recovery: list[str] = []
         self.reports = 0
         self.atk = atk
         monkeypatch.setattr(snapshot, "scan_entries", lambda _notes: self.entries if self.readable else None)
         monkeypatch.setattr(snapshot, "scan_queue", lambda *_args, **_kwargs: self.queue)
         monkeypatch.setattr(snapshot, "shortfall_lines", lambda *_args, **_kwargs: self.shortfall)
-        monkeypatch.setattr(snapshot, "recovery_lines", lambda _directory: self.recovery)
         monkeypatch.setattr(snapshot, "queue_lines", lambda *_args: ["未割当の内訳"])
 
     def run(self, context: periodic_commands.Context, *, reconcile: int = 0) -> Any:
@@ -290,7 +288,6 @@ _QUEUE_CASES: dict[str, Callable[[_Queue], None]] = {
     "期限を迎えた項目": lambda queue: queue.entries.append(_entry("due.md", cooldown_until=_iso(SINCE + 60))),
     "根拠のない冷却期限": lambda queue: queue.entries.append(_entry("cool.md", cooldown_until=_iso(NOW + 60))),
     "処理量の不足": lambda queue: queue.shortfall.append("  - 処理量: 3時間で10件"),
-    "臨時回復": lambda queue: queue.recovery.append("  - 臨時回復"),
     "読めない": lambda queue: setattr(queue, "readable", False),
     "CopilotとDependabot": lambda queue: (queue.queue.update(ready_inbox=0), setattr(queue, "reports", 2))[0],
 }

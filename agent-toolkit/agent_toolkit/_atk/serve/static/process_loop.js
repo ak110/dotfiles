@@ -62,8 +62,8 @@ const directivesResult = document.getElementById("process-loop-directives-result
 const directivesBody = document.getElementById("process-loop-directives-body");
 const keptEmpty = document.getElementById("process-loop-kept-empty");
 const keptList = document.getElementById("process-loop-kept-list");
-const judgmentEmpty = document.getElementById("process-loop-judgment-empty");
-const judgmentList = document.getElementById("process-loop-judgment-list");
+const laneReasonEmpty = document.getElementById("process-loop-lane-reason-empty");
+const laneReasonList = document.getElementById("process-loop-lane-reason-list");
 const statusAtText = document.getElementById("process-loop-status-at");
 const UNKNOWN = "未確認";
 const READING = "取得中…";
@@ -377,7 +377,7 @@ function renderDirectiveRow(row, {releasable}) {
   item.dataset.density = "compact";
   const header = document.createElement("div");
   header.className = "process-loop-directive-meta ui-actions";
-  header.append(identifierElement(row.id ?? ""));
+  if (row.id) header.append(identifierElement(row.id));
   if (typeof row.at === "number") {
     const time = document.createElement("span");
     time.className = "secondary-text";
@@ -401,20 +401,17 @@ function renderDirectiveRow(row, {releasable}) {
   return item;
 }
 
-function renderDirectives(kept, directives) {
+function renderDirectives(kept, laneReasonState, laneReason) {
   directivesBody.hidden = false;
   keptEmpty.hidden = kept.length > 0;
   keptList.replaceChildren(...kept.map(row => renderDirectiveRow(row, {releasable: true})));
-  if (directives === null) {
-    judgmentEmpty.hidden = false;
-    judgmentEmpty.textContent = "判断記録を読み取れません。";
-    judgmentList.replaceChildren();
-  } else {
-    judgmentEmpty.hidden = directives.length > 0;
-    judgmentEmpty.textContent = "記録されている判断はありません。";
-    judgmentList.replaceChildren(...directives.map(row => renderDirectiveRow(row, {releasable: false})));
-  }
-  directivesCount = kept.length + (Array.isArray(directives) ? directives.length : 0);
+  const recorded = laneReasonState === "ok" && laneReason !== null && typeof laneReason === "object";
+  laneReasonEmpty.hidden = recorded;
+  laneReasonEmpty.textContent = laneReasonState === "none"
+    ? "記録されている段取りはありません。"
+    : "段取りを読み取れません。このホストのatkが古い場合は、更新すると表示されます。";
+  laneReasonList.replaceChildren(...(recorded ? [renderDirectiveRow(laneReason, {releasable: false})] : []));
+  directivesCount = kept.length + (recorded ? 1 : 0);
   showDirectivesCount();
 }
 
@@ -443,10 +440,10 @@ async function refreshDirectives(host) {
     }
     directivesState.hidden = true;
     directivesState.textContent = "";
-    const key = JSON.stringify({kept: data.kept, directives: data.directives});
+    const key = JSON.stringify({kept: data.kept, laneReasonState: data.lane_reason_state, laneReason: data.lane_reason});
     if (key === lastDirectivesKey) return;
     lastDirectivesKey = key;
-    renderDirectives(data.kept, Array.isArray(data.directives) ? data.directives : null);
+    renderDirectives(data.kept, data.lane_reason_state, data.lane_reason ?? null);
   } catch {
     if (!request.signal.aborted) directivesUnavailable();
   } finally {

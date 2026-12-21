@@ -24,6 +24,8 @@
 - 選定結果は`atk wi process-loop judgment selection --file <JSON>`でまとめて記録し、外部条件待ちの再確認設定には`atk wi edit <WI> --recheck`を使う。
 - 改善受付の未処置分は`atk run-script improvement-intake -- list --undecided`で確認する。
   処置は`atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
+  ペース保護を理由に保留にせず、オーケストレーターが既存のWIとの重複を確かめてAWIにする。
+  保留（`--status waiting`）にする時は、見直しの時機を失わないよう`--review-at`か`--review-event`を付ける。
 
 ## レーンの進め方
 
@@ -39,6 +41,7 @@
   `confirm_plan: true`で方針未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」で合意を確かめる。
   常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」の案を見せない洗い出しが届かないため、`lane-run`を使わず`exec`へ渡す。
   結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
+- 集約の代表が統合を報告したら、公開候補を検査する前に他のレーンの最終化を許可し、公開候補の検査を1回で済ませる。
 - Claudeの週次枠のペース保護が働く間も、後回しにするのは新しい作業だけとし、着手済みの作業の仕上げは解除を待たずに起動する。
   取り込み待ちのマージ用AWI、統合待ちのレーン、公開は仕上げに当たる。
   起動には`claude_quota_override="<理由>"`（`lane-run`では`--quota-override <理由>`）を付ける。
@@ -54,7 +57,7 @@
 
 - キューの再判定が届くたびに、`atk config usage`で利用枠の残りと工程別の候補を前回の割り当て時と比べる。
   交代直後などで前回値が分からなければ、現在の枠と候補で見直す。
-  前回値がない、枠が戻った、候補のエンジンが変わった、のいずれかなら同じturnで`lane_reason`の枠の都合を消すか書き直す。
+  前回値がない、枠が戻った、候補のエンジンが変わった、のいずれかなら同じturnで`lane_reason`のうち枠の都合の部分だけを消すか書き直し、残りの段取りは保つ。
   枠のために見送ったWIと「順番待ち」の全件を、〔済〕も含めて割り当ての対象に戻し、空いたレーンへ割り当てる。
   利用枠の残りや回復だけを待つWIも「順番待ち」とし、枠の都合はWIごとに書かず`lane_reason`に一度だけ書く。
 - `agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の登録の区分3に当たる不具合だけは、判断を「後回し」で始める。

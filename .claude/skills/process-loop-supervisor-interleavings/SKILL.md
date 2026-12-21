@@ -1,5 +1,5 @@
 ---
-verified-digest: 63d0753de45aaaf03ff2a1b9545488a507d8af53f063d313cc2cf01ffb356591
+verified-digest: b32b10760aa1aa3f41fb0713ec4064bed47f94524ce4c378b3cdb9244c2eb25a
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -156,6 +156,10 @@ Linuxで全範囲（23件、852秒）を実行し、違反はなかった。
 Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
 抜粋の内容と伏せ字は`runner_test.py`が直接確かめる。
 同日、lane-20261218-153034-003へ`develop`（a74d45f825）を取り込んだ後に、Linuxで全範囲（23件、781.68秒）を再実行し、違反はなかった。
+
+2026年12月21日、`supervisor_handoff.py`が後任の作業契約へ書く「有効なオーケストレーターの判断」の節を、`judgment lane-reason`の段取りを載せる「この場所の段取り」の節へ置き換えた（WI 20261221-114543-001）。
+変えたのは契約の本文だけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
+段取りが交代を越えて1件だけ載ることは`supervisor_messages_test.py`が直接確かめる。
 
 2026年12月21日、`supervisor_handoff.py`が後任の起動の依頼に載せる引き継ぎを、長い時だけ冒頭と省いた節の見出しにした（WI 20261218-153034-001）。
 変えたのは依頼の本文の組み立てだけで状態遷移は変わらないため、Linuxで`short`の点検回数の一致（5513回・5383回）と登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
