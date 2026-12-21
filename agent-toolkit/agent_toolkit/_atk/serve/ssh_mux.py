@@ -16,6 +16,8 @@ pyfltr: allow-comment
   共有の接続が閉じたときのOpenSSHの文言（`Shared connection to <host> closed.`）で終える。
 
 チャネルが1つもない状態が`idle_timeout`秒続くと接続を閉じる。常駐のチャネルがある間は保つ。
+多重化サーバーの本体はsshのコマンド行ではなく標準入力の1行目でbase64として渡し、cmd.exeの1行の上限と記号の制約を避ける。
+接続先から接続元への出力に流量の制御はなく、受け取った出力は呼び出し側が読むまで接続元のメモリーに置く。
 """
 
 import asyncio

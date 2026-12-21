@@ -28,7 +28,11 @@ GITHUB_JOB_LIST = ".jobs[] | [.databaseId, .name, .conclusion] | @tsv"
 def glab_environment(
     repository: str | remote.RemoteLocation, *, prefer_environment: bool = False, inferred_host: bool = False
 ) -> dict[str, str]:
-    """glabの子環境へ、待機では明示指定、通知では公開環境指定を優先して反映する。"""
+    """glabの子環境へ、待機では明示指定、通知では公開環境指定を優先して反映する。  pyfltr: allow-comment
+
+    ホストの解決はglabの公開の優先順（ホスト設定、`GL_HOST`などの環境変数、明示のHTTP(S) URL）に任せる。
+    リポジトリ指定からHTTP APIのauthorityを独自に組み立てると、ホスト別のendpointの指定を失う。
+    """
     return _glab_environment_and_unset(repository, prefer_environment=prefer_environment, inferred_host=inferred_host)[0]
 
 
