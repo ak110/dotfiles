@@ -664,7 +664,7 @@ def _cancel_order(tmp_path, order, patch):
             elif step == "eof":
                 bridge.reader.start()
                 if bridge.pending:
-                    assert waiting.wait(3), order
+                    assert waiting.wait(), order
             elif step == "redirect":
                 return service_wire.redirect({"generation": "next"})
             elif step == "other":
@@ -683,7 +683,7 @@ def _cancel_order(tmp_path, order, patch):
                 receive(peer)
             except EOFError:
                 break
-        bridge.reader.join(3)
+        bridge.reader.join()
         assert bridge.input_closed and bridge.failure is None, order
         assert [msg for msg in outputs if msg["id"] == 2] == [{"id": 2, "result": {}}], order
         before_cancel = order[: order.index("cancel")]

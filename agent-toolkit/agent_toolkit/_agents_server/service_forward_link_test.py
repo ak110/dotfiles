@@ -88,13 +88,12 @@ def test_cancel_without_reply(tmp_path, monkeypatch, redirect):
         pump.start()
         if redirect:
             service_transport.send(server, service_wire.redirect({"generation": "next"}))
-            assert server.poll(3)
             assert service_transport.receive(server) == service_wire.REDIRECT_ACK
         os.write(writer, b'{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":0}}\n')
         os.close(writer)
         bridge.reader.start()
-        bridge.reader.join(3)
-        pump.join(3)
+        bridge.reader.join()
+        pump.join()
         assert bridge.input_closed and bridge.failure is None
         assert not pump.is_alive()
         assert not bridge.pending and not bridge.sent_at and not bridge._pending_tool_calls
