@@ -2,8 +2,10 @@ import os
 import pathlib
 import subprocess
 import sys
+from collections.abc import Callable
 from typing import Any
 
+import _pyfltr_precommit_static
 import pyfltr_precommit
 import pytest
 from _pyfltr_precommit_test_support import _REAL_NETWORK_ISOLATION_PREFIX as _REAL_NETWORK_ISOLATION_PREFIX
@@ -532,9 +534,9 @@ def test_claude_plugin_validate_targets_include_hooks_dts_and_script_resolves_ma
     assert log.read_text(encoding="utf-8").splitlines() == ["plugin validate --strict agent-toolkit/.claude-plugin/plugin.json"]
 
 
-@pytest.mark.parametrize("build", ["_static_environment", "_integration_test_environment"])
+@pytest.mark.parametrize("build", [_pyfltr_precommit_static.static_environment, pyfltr_precommit._integration_test_environment])
 def test_child_environments_drop_a_distribution_pythonpath(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, build: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, build: Callable[[], dict[str, str]]
 ) -> None:
     """会話のシェルに残った配布物の`PYTHONPATH`で、検査とpytestが配布物の`agent_toolkit`を読まない。  pyfltr: allow-comment"""
     distribution = tmp_path / "plugin-input" / "agent-toolkit"
@@ -546,7 +548,7 @@ def test_child_environments_drop_a_distribution_pythonpath(
     (inside / "agent_toolkit/__init__.py").write_text("", encoding="utf-8")
     monkeypatch.chdir(worktree)
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(distribution), str(tmp_path / "other"), str(inside)]))
-    environment = getattr(pyfltr_precommit, build)()
+    environment = build()
     assert environment["PYTHONPATH"] == os.pathsep.join([str(tmp_path / "other"), str(inside)])
 
 
