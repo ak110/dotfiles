@@ -253,6 +253,24 @@ def _record_wi(site: _Site, number: int, state: str, branch: str, body: str) -> 
     return name
 
 
+@pytest.mark.parametrize(
+    "suffix", ["", "（反映内容1）", "（注）別名.md", "(注)", "（注）.md", "（注", "（注）（別）", "別名（注）"]
+)
+def test_publication_checks_only_a_single_trailing_annotation(site: _Site, suffix: str) -> None:
+    wi = _record_wi(site, 911, "adopted", "topic", "")
+    repo = site.flow.repo
+    git_repository.run_git(repo, "commit", "--allow-empty", "-m", f"test: 注記の照合\n\nWI: {wi}\nWI: {wi}{suffix}")
+    site.candidate = git_repository.git_output(repo, "rev-parse", "HEAD")
+    code, result, err = site.publish()
+    if suffix in ("", "（反映内容1）"):
+        assert code == 0 and result["pushed"], err
+        assert result["wis"].count({"name": wi, "settlement": "adopted"}) == 1
+        assert ("規範外" in err) == bool(suffix)
+    else:
+        assert code == 1 and result["stopped_at"] == "check" and not site.pushes, err
+        assert wi + suffix in err
+
+
 def _push(site: _Site, head: str, *branches: str) -> None:
     git_repository.run_git(site.flow.repo, "push", "--quiet", "origin", *(f"{head}:refs/heads/{name}" for name in branches))
 
