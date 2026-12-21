@@ -619,15 +619,17 @@ class Spending:
         )
         return unposted / MICRO_USD
 
-    def with_reservations(self, status: payg_budget.PaygBudgetStatus) -> payg_budget.PaygBudgetStatus:
+    def with_reservations(self, status: payg_budget.PaygBudgetStatus, *, refresh: bool = True) -> payg_budget.PaygBudgetStatus:
         """未確定の仮計上を含めて、上限に達したかを判定し直す。 pyfltr: allow-comment"""
-        self.settle()
+        if refresh:
+            self.settle()
         if status.requires_shared_authority:
             return dataclasses.replace(status, allowed=status.allowed and status.wallet_protocol)
         if not status.allowed or status.unlimited or status.budget_usd is None:
             return status
         wallet = topology(status.engine, status.account, self._host)
-        self._refresh_charges(wallet, self._clock())
+        if refresh:
+            self._refresh_charges(wallet, self._clock())
         ledger = self._ledger()
         week = status.week_start.date()
         posted, unposted = ledger.totals(wallet, week)

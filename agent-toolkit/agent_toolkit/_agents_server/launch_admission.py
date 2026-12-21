@@ -303,6 +303,7 @@ async def check_reply(*, subscription: bool) -> None:
         )
 
 
+@_config_resolution.budget_preview()
 def claude_new_work_block(model_type: str = "execute") -> backends.StartCandidateUnavailable | None:
     """表示用。process-loopの新しい作業をClaudeで始める時に、利用枠の保護が止める理由。  pyfltr: allow-comment
 
@@ -373,6 +374,7 @@ def quota_recorded(excluded: Mapping[ModelCandidate, str], candidates: list[Mode
     }
 
 
+@_config_resolution.budget_preview()
 def evaluate(model_type: str, *, launch_kind: LaunchKind = "delegate") -> list[Admission]:
     """表示用。新しい作業を`launch_kind`で始める時の候補ごとの可否を、起動が試す順に返す。  pyfltr: allow-comment
 
