@@ -38,7 +38,8 @@ Pythonのコード・テスト・CLIと静的解析抑制において、言語�
   `platformdirs`では二重ディレクトリを防ぐため`appauthor=False`を指定する。
 - uvとPEP 723スクリプトでは、独立スクリプトは`uv run --no-project --script <path>`（`.python-version`優先回避には`--python <ver>`、キャッシュウォームアップには実行時の絶対パス）を使う。
 - プロジェクトの`uv run`には`--frozen`か`--locked`を付け、`uv run --script`ではlockfile不在エラーを防ぐため`uv lock --script <絶対パス>`作成済みのスクリプトだけに`--frozen`を付ける。
-  uv 0.14以降は環境変数の`UV_FROZEN`・`UV_LOCKED`でも同じエラーになるため、それらを継承しうる場所からlockfileのない単独スクリプトを起動する時は`--no-frozen`を付けるか変数を外す。
+  uv 0.14以降は環境変数の`UV_FROZEN`・`UV_LOCKED`でも同じエラーになる。
+  それらを継承しうる場所からlockfileのない単独スクリプトを起動する時は、`--no-frozen --no-locked`を両方付けるか両方の変数を外す（`--no-frozen`は`UV_LOCKED`を打ち消さない）。
 
 ### argparseとCLIエントリポイント
 
