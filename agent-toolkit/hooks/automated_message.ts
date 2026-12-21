@@ -49,15 +49,15 @@ export const compactionRequestNotices = {
 export function uiRequestCleanupNotice({ error }: { error: string }): string {
   const characters = Array.from(error);
   const diagnostic = characters.length > 400 ? characters.slice(0, 400).join("") + "（残りは省略）" : error;
-  return "会話内の一時要求を回収できませんでした。通常の要求処理は続行します。保存先の権限と診断を確認してください。" +
+  return "セッション内の一時要求を回収できませんでした。通常の要求処理は続行します。保存先の権限と診断を確認してください。" +
     `\n診断: ${diagnostic}`;
 }
 
-const secretRetry = "\n次の操作: 1分後に自動で作り直す。続く時は`atk config get protected_env_names`の診断を確かめ、会話を開始し直してください。";
+const secretRetry = "\n次の操作: 1分後に自動で作り直す。続く時は`atk config get protected_env_names`の診断を確かめ、セッションを開始し直してください。";
 
 export const secretNotices = {
   unavailable: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
-    `APIキーなどを伏せる仕組みが、この会話で働いていない。ツールの結果は元のまま会話に入る。原因: ${cause}${secretRetry}`),
+    `APIキーなどを伏せる仕組みが、このセッションで働いていない。ツールの結果は元のままセッションに入る。原因: ${cause}${secretRetry}`),
   stale: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
     `APIキーなどを伏せる一覧を更新できなかった。前に作れた一覧で伏せ続けるが、その後に足した値は伏せられない。原因: ${cause}${secretRetry}`),
   partial: ({ cause }: { cause: string }) => automatedMessage("redact-secrets", "warn",
@@ -69,15 +69,15 @@ export const compactionNotices = {
   noTerminal: () => automatedMessage("compact-conversation", "warn",
     "対話画面が無いため圧縮と自動再開を取り消した。圧縮だけが必要ならcompact_conversationを引数なしで再予約してください。"),
   failed: ({ cause }: { cause: string }) => automatedMessage("compact-conversation", "warn",
-    "会話圧縮の予約実行に失敗した。予約状態は解除済み。通常の作業を続けてください。" + COMPACT_RETRY + `原因: ${cause}`),
+    "セッションの圧縮の予約実行に失敗した。予約状態は解除済み。通常の作業を続けてください。" + COMPACT_RETRY + `原因: ${cause}`),
   resumeFailed: ({ cause }: { cause: string }) => automatedMessage("compact-conversation", "warn",
-    `会話の圧縮は完了したが、自動再開に失敗した。作業を続ける時は次の入力で再開を指示してください。原因: ${cause}`),
+    `セッションの圧縮は完了したが、自動再開に失敗した。作業を続ける時は次の入力で再開を指示してください。原因: ${cause}`),
   resumed: () => automatedMessage("compact-conversation", "notice",
-    "会話の圧縮が完了した。作業契約と圧縮前の記録から残る工程を復元し、作業を続けてください。"),
+    "セッションの圧縮が完了した。作業契約と圧縮前の記録から残る工程を復元し、作業を続けてください。"),
   // 直後の復元通知が読み取り先を示すため、ここでは再掲しない。 pyfltr: allow-comment
   restoreContext: () => automatedMessage("compact-conversation", "notice",
-    "会話が圧縮され、圧縮前のやり取りと要約は現在のコンテキストにない。" +
-    "直後の復元通知が示す作業契約と会話の要約を読み、作業状態を復元してください。" +
+    "セッションが圧縮され、圧縮前のやり取りと要約は現在のコンテキストにない。" +
+    "直後の復元通知が示す作業契約とセッションの要約を読み、作業状態を復元してください。" +
     "同じ通知が示すスキルと手順書も、作業を再開する前に読み直してください。"),
 };
 
@@ -98,11 +98,11 @@ function runtimeChangeBody(results: RuntimeResults): string {
 
 export const runtimeNotices = {
   changeUncertain: (results: RuntimeResults) => "反映結果を次のターンが受理したか確認できない。反映操作を繰り返す前に、次の記録で対象の状態を確認してください。" + handoffRecovery + "\n" + runtimeChangeBody(results),
-  restartUncertain: (recordPath: string) => "再起動後の続行要求を受理したか確認できない。再実行する前に、会話と再開記録で続行済みか確認してください。" + handoffRecovery + "\n再開記録: " + JSON.stringify(recordPath),
+  restartUncertain: (recordPath: string) => "再起動後の続行要求を受理したか確認できない。再実行する前に、セッションと再開記録で続行済みか確認してください。" + handoffRecovery + "\n再開記録: " + JSON.stringify(recordPath),
   restartRecordNotUpdated: (recordPath: string) => "\n再開記録を更新できなかった。再実行する前に現在の記録を確認してください: " + JSON.stringify(recordPath),
   changed: ({ results }: { results: RuntimeResults }) => automatedMessage("runtime-changes", "notice", runtimeChangeBody(results)),
   restarted: ({ waits, recordPath }: { waits: readonly { id: string; command: string }[]; recordPath: string }) => {
-    const guidance = "再起動後の会話を再開した。保持した作業記録と委譲先の状態を確認し、引数なしのatk agents waitを背景で発行し直して結果を回収してください。" +
+    const guidance = "再起動後のセッションを再開した。保持した作業記録と委譲先の状態を確認し、引数なしのatk agents waitを背景で発行し直して結果を回収してください。" +
       "未完了の工程から続けてください。";
     const full = guidance + "\n停止済み待機の識別: " + JSON.stringify(waits).replaceAll("<", "\\u003c");
     return automatedMessage("runtime-restart", "notice", fitsNotice(full) ? full : guidance +

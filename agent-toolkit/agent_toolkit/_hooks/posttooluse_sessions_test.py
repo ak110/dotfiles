@@ -212,7 +212,7 @@ class TestAgentsServerSessionState(_TestAgentsServerSessionStateSupport):
     [
         ({}, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, "context_handoff"),
         ({"agent_id": "a1"}, {}, "context_handoff"),
-        ({}, {}, "会話の容量と作業の区切り"),
+        ({}, {}, "セッションの容量と作業の区切り"),
     ],
 )
 def test_context_boundary_reaches_delegates_and_children(

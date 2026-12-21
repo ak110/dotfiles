@@ -76,7 +76,7 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
     except OSError as error:
         return Finding(warning=f"委譲先の共有状態を読めないため、同じ作業ツリーで稼働中の委譲先を確かめていません: {error}")
     unreadable_warning = (
-        "委譲先の共有状態の一部を読めないため、その会話が同じ作業ツリーで稼働中の委譲先かを確かめていません: "
+        "委譲先の共有状態の一部を読めないため、そのセッションが同じ作業ツリーで稼働中の委譲先かを確かめていません: "
         + ", ".join(sorted(unreadable))
         if unreadable
         else None
@@ -85,7 +85,7 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
         return Finding(warning=unreadable_warning)
     if own is None:
         return Finding(
-            warning="commitする会話を識別できないため、同じ作業ツリーで稼働中の委譲先が自分の委譲先かを確かめていません: "
+            warning="commitするセッションを識別できないため、同じ作業ツリーで稼働中の委譲先が自分の委譲先かを確かめていません: "
             + ", ".join(session for session, _label in candidates)
         )
     chains = {session: _chain(session, directory) for session, _label in candidates}
@@ -93,7 +93,7 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
     if blocking or (directory / f"{own}.json").exists() or any(own in chain for chain in chains.values()):
         return Finding(blocking=blocking, warning=unreadable_warning)
     return Finding(
-        warning=f"commitする会話（{own}）を共有状態の親子関係へ対応付けられないため、"
-        "同じ作業ツリーで稼働中の次の会話が自分の委譲先かを確かめていません: "
+        warning=f"commitするセッション（{own}）を共有状態の親子関係へ対応付けられないため、"
+        "同じ作業ツリーで稼働中の次のセッションが自分の委譲先かを確かめていません: "
         + ", ".join(session for session, _label in candidates)
     )

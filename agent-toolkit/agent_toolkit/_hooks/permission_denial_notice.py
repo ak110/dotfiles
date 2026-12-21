@@ -5,6 +5,7 @@
 """
 
 import json
+import re
 import time
 from typing import Literal
 
@@ -19,7 +20,15 @@ lazy from agent_toolkit._hooks.notice_render import permission_denial
 _STATE_KEY = "pending_permission_denials"
 _SOURCE = "permission_denial_notice"
 _CANCELLED_REVIEW = "another call in this response was changed after auto mode reviewed it"
+# 審査が成立しなかった呼び出しについて、ホストが同じ呼び出しの1回の出し直しを認める応答。  # pyfltr: allow-comment
+_REISSUE_REQUEST = re.compile(
+    r"This is not a judgement against (\S+)\. Repeat the identical \1 call once "
+    r"|The server-side auto mode classifier gave no verdict \(error\).*You may try the action again once, as-is\.",
+    re.DOTALL,
+)
 _warn = notice.formatter(_SOURCE)
+
+type _Retry = Literal["cancelled", "reissue"]
 
 
 def _eligible(payload: dict, session_id: str) -> bool:
@@ -59,7 +68,8 @@ def record(payload: dict, session_id: str, tool_name: object) -> None:
     session_state.update_state(session_id, append)
 
 
-def _cancelled_result(payload: dict, entry: dict) -> bool:
+def _retry_request(payload: dict, entry: dict) -> _Retry | None:
+    """失敗した呼び出しの結果の本文から、ホストが求める出し直しの種類を返す。通常の拒否は`None`。  pyfltr: allow-comment"""
     path = payload.get("transcript_path")
     use_id = entry.get("tool_use_id")
     if (
@@ -68,7 +78,7 @@ def _cancelled_result(payload: dict, entry: dict) -> bool:
         or not isinstance(use_id, str)
         or not use_id
     ):
-        return False
+        return None
     prefix = f"The server-side auto mode classifier gave no verdict for {entry.get('tool')}: {_CANCELLED_REVIEW}"
     try:
         key = use_id.encode()
@@ -84,17 +94,17 @@ def _cancelled_result(payload: dict, entry: dict) -> bool:
                 if not isinstance(block, dict):
                     continue
                 if block.get("type") == "tool_use" and block.get("id") == use_id:
-                    return False
+                    return None
                 if block.get("type") == "tool_result" and block.get("tool_use_id") == use_id:
-                    return (
-                        row.get("type") == "user"
-                        and block.get("is_error") is True
-                        and isinstance(content := block.get("content"), str)
-                        and content.startswith(prefix)
-                    )
+                    content = block.get("content")
+                    if row.get("type") != "user" or block.get("is_error") is not True or not isinstance(content, str):
+                        return None
+                    if content.startswith(prefix):
+                        return "cancelled"
+                    return "reissue" if _REISSUE_REQUEST.match(content) else None
     except OSError, ValueError, RecursionError:
-        return False
-    return False
+        return None
+    return None
 
 
 def next_notice(payload: dict, session_id: str) -> str:
@@ -121,11 +131,11 @@ def next_notice(payload: dict, session_id: str) -> str:
     pending = session_state.read_state(session_id).get(_STATE_KEY)
     if not isinstance(pending, list) or not any(map(applies, pending)) or not session_state.update_state(session_id, claim):
         return ""
-    review_cancelled = claimed.get("review_cancelled") is True or _cancelled_result(payload, claimed)
+    retry = "cancelled" if claimed.get("review_cancelled") is True else _retry_request(payload, claimed)
     tool = claimed.get("tool")
     denied_tool = tool if isinstance(tool, str) else ""
     return _warn(
-        permission_denial(main_agent=is_main_agent_context(payload), review_cancelled=review_cancelled, tool_name=denied_tool),
+        permission_denial(main_agent=is_main_agent_context(payload), retry=retry, tool_name=denied_tool),
         tag="warn",
         removable_cause=False,
     )

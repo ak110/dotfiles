@@ -1,5 +1,5 @@
 ---
-verified-digest: b68e32a60f84b4cee278da562f83d2b6e431eabf661ad452a6b51b6e2b63686e
+verified-digest: eb3651277b96f87a8b65a9f58be257d93c5bc478ef2efdf280a9c2194361165b
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -97,6 +97,9 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 2026年12月21日、引き継ぎ済みの前任への追送の拒否文と、`start_status`の`started`の応答の表示項目を変えた後に再検証した。
 到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
 後任の予約と所有の順序は変わらず、文面と応答はモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`_agents_server/service_start_requests_test.py`が直接確かめる。
+
+2026年12月21日、`agents_wait.py`の待機記録の行を説明するdocstringと、`retained_results.py`の警告の文面（WI 20261221-122638-001）だけを変えた後に再検証した（WI 20261221-122835-001）。
+上の変更と合わせた後、Linuxで到達状態は7,788、有界モデルと引き継ぎ・待機の試験51件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
 
 ## 検査が働く証拠
 

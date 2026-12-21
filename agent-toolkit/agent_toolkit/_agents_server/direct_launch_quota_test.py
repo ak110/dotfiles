@@ -38,7 +38,7 @@ def test_claude_block_uses_the_agents_server_judgement(monkeypatch: pytest.Monke
     reason = direct_launch_quota.blocked_reason("claude", env={})
 
     assert reason is not None
-    assert "Claude週次枠の保護により" in reason
+    assert "Claudeの週の利用枠の保護により" in reason
     assert "次の操作:" in reason
     assert "claude_quota_override" not in reason
 
@@ -55,7 +55,7 @@ def test_claude_direct_launch_blocks_even_when_credits_lead_delegation_order(mon
     manager_start.check_claude_quota("delegate")
     reason = direct_launch_quota.blocked_reason("claude", env={})
     assert reason is not None
-    assert "Claude週次枠の保護により" in reason
+    assert "Claudeの週の利用枠の保護により" in reason
     assert direct_launch_quota.blocked_reason("claude", env={"ANTHROPIC_API_KEY": "direct-api-key"}) is None
 
 
@@ -103,7 +103,7 @@ def test_codex_direct_launch_blocks_when_credits_lead_and_allows_api_key_login(m
     monkeypatch.setattr(codex_connection, "_login_status", lambda *_args, **_kwargs: "Logged in using ChatGPT")
     reason = direct_launch_quota.blocked_reason("codex", env={})
     assert reason is not None
-    assert "Codexの週次枠" in reason
+    assert "Codexの週の利用枠" in reason
 
     monkeypatch.setattr(codex_connection, "_login_status", lambda *_args, **_kwargs: "Logged in using an API key")
     assert direct_launch_quota.blocked_reason("codex", env={}) is None
@@ -121,7 +121,7 @@ def test_codex_direct_launch_blocks_when_login_status_fails_or_times_out(
     monkeypatch.setattr(codex_connection.subprocess, "run", fail_run)
     reason = direct_launch_quota.blocked_reason("codex", env={})
     assert reason is not None
-    assert "Codexの週次枠" in reason
+    assert "Codexの週の利用枠" in reason
 
 
 def test_unknown_engine_is_rejected() -> None:

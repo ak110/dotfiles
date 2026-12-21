@@ -88,6 +88,7 @@ _CAUTION_PATTERNS = {
     "物差し": (r"物差し", _NAMING),
     "見立て": (r"見立て", _NAMING),
     "札": (r"札", _NAMING),
+    "執筆モデル": (r"執筆モデル", _NAMING),
     "受け口": (r"受け口", _METAPHORICAL),
     "トークンを出す口": (r"トークンを出す口", _METAPHORICAL),
     "拾う": (r"拾(?:う|わない|わず|います|いました|いません|い、|える|えば|った|って)", _METAPHORICAL),
@@ -123,7 +124,7 @@ _CAUTION_PATTERNS = {
 _CAUTION_MESSAGES = {
     _NAMING: (
         "`agent-basics:writing-standards/references/naming.md`「名前の出所」に従い、"
-        "分野で通じる名称（ツール、保存先、基準、仮説、バッジなど）に直す"
+        "画面・設定の名前か、分野で通じる名称（ツール、保存先、基準、仮説、バッジなど）に直す"
     ),
     _VERSION: "ソフトウェア・配布物・ファイルのバージョンを指す場合は「バージョン」と書く。文書の改訂を指す用法は残す",
     _CONTRAST: (

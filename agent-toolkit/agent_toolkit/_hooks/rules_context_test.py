@@ -55,7 +55,7 @@ def test_session_start_delivers_current_conversation_identity(
         if source != "compact":
             assert output.count(f"--transcript {shlex.quote(transcript)}") == 1
         else:
-            assert "この会話の原文が必要な場合" not in output
+            assert "このセッションの原文が必要な場合" not in output
         other = "conversation-b" if session == "conversation-a" else "conversation-a"
         assert str(tmp_path / (other + ".jsonl")) not in output
         assert not any(line.startswith(("この会話のセッションID:", "この会話のtranscript:")) for line in output.splitlines())

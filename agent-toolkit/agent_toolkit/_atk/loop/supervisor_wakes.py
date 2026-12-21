@@ -158,7 +158,7 @@ class Wakes(Inbox):
                 "配送の成否を確定できない",
                 attempts,
                 notify_user=False,
-                hint="当該の宛先と配送IDの受理か、確定未配送の記録を次の点検で確認する。時刻や会話状態だけで新しい配送IDを発行しない",
+                hint="当該の宛先と配送IDの受理か、確定未配送の記録を次の点検で確認する。時刻やセッションの状態だけで新しい配送IDを発行しない",
             )
         else:
             self._failure_ended(WAKE_RECEIPT)
@@ -231,7 +231,7 @@ class Wakes(Inbox):
             and not any(attempt["session"] == st.orchestrator for attempt in st.wake_attempts.values())
         )
         if probe:
-            lines.append("- 確認: 解放された会話が送信で再開できるかを確かめるために起こした。新しい契機は無い。")
+            lines.append("- 確認: 解放されたセッションが送信で再開できるかを確かめるために起こした。新しい契機は無い。")
         if not lines and not loud:
             return "continue"
         if rotation is not None:

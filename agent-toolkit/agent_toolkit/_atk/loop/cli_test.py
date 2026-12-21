@@ -137,7 +137,7 @@ _ORCHESTRATOR = {"orchestrator": "orch-1", "generation": 344}
                 "claude",
                 "に起動を試す",
                 "他の候補と従量課金を5分ごとに再確認",
-                "直前の会話: orch-1",
+                "直前のセッション: orch-1",
             ],
         ),
         (
@@ -145,11 +145,11 @@ _ORCHESTRATOR = {"orchestrator": "orch-1", "generation": 344}
             "completed",
             ["動いていない", "交代の途中（理由: コンテキスト上限）"],
         ),
-        (_ORCHESTRATOR, "failed", ["動いていない（会話の状態: failed。後任の起動の見込みは記録から示せない）"]),
+        (_ORCHESTRATOR, "failed", ["動いていない（セッションの状態: failed。後任の起動の見込みは記録から示せない）"]),
         (_ORCHESTRATOR, "running", ["orch-1（第344世代）、動作中"]),
         (_ORCHESTRATOR, "completed", ["orch-1（第344世代）、turnの区切りで待機中"]),
-        (_ORCHESTRATOR, None, ["動いていない", "登録に無い", "直前の会話: orch-1"]),
-        (_ORCHESTRATOR, "照会できない", ["会話の状態を照会できない"]),
+        (_ORCHESTRATOR, None, ["動いていない", "登録に無い", "直前のセッション: orch-1"]),
+        (_ORCHESTRATOR, "照会できない", ["セッションの状態を照会できない"]),
     ],
     ids=["ended-with-usage-wait", "handoff", "ended-without-wait", "running", "idle", "released", "unreachable"],
 )

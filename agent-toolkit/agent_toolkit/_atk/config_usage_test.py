@@ -566,9 +566,9 @@ def test_usage_output_follows_codex_reserve_settings(
 @pytest.mark.parametrize(
     ("contract", "session_active", "expected_labels"),
     [
-        ("team", True, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable（全体の週次枠の内数）"]),
-        ("team", False, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable（全体の週次枠の内数）"]),
-        ("max", None, ["Claude · 週 · 全体", "Claude · 週 · Fable（全体の週次枠の内数）"]),
+        ("team", True, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable（全体の週の利用枠の内数）"]),
+        ("team", False, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable（全体の週の利用枠の内数）"]),
+        ("max", None, ["Claude · 週 · 全体", "Claude · 週 · Fable（全体の週の利用枠の内数）"]),
     ],
     ids=["team_session_active", "team_weekly_active", "max"],
 )
