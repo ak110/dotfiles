@@ -73,7 +73,9 @@ class PluginSource(TypedDict):
 
 
 class _StopLog(TypedDict):
-    status: Literal["実行識別子なし", "実行記録を読めない", "セッション識別子なし", "ログなし", "読取不能", "取得済み"]
+    status: Literal[
+        "モデル未起動", "実行識別子なし", "実行記録を読めない", "セッション識別子なし", "ログなし", "読取不能", "取得済み"
+    ]
     error: NotRequired[str]
     session_id: NotRequired[str]
     tail: NotRequired[list[str]]
@@ -195,9 +197,12 @@ def _stop_log(run_id: Any) -> _StopLog:
     if not isinstance(run_id, str) or not run_id:
         return {"status": "実行識別子なし"}
     try:
-        session_id = run_skill_state.load(run_id).session_id
+        record = run_skill_state.load_if_present(run_id)
     except (OSError, ValueError) as error:
         return {"status": "実行記録を読めない", "error": str(error)}
+    if record is None:
+        return {"status": "モデル未起動"}
+    session_id = record.session_id
     if not session_id:
         return {"status": "セッション識別子なし"}
     path = session_record_paths.stop_log_path(session_id)
