@@ -23,6 +23,7 @@
 - 通常のAWIを複数まとめるときは、`atk agents start --arguments-file <JSON>`でレーン担当（`exec`）を起動する。
   `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
   `confirm_plan: true`で方針未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」で合意を確かめる。
+  常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」の案を見せない洗い出しが届かないため、`lane-run`を使わず`exec`へ渡す。
   結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
 - Claudeの週次枠のペース保護が働く間も、後回しにするのは新しい作業だけとし、着手済みの作業の仕上げは解除を待たずに起動する。
   取り込み待ちのマージ用AWI、統合待ちのレーン、公開は仕上げに当たる。
