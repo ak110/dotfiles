@@ -3,8 +3,6 @@
 リポジトリの構成はソースから読み、本書には構成から読めない対象環境の決定と、構成を変える時の確認だけを置く。
 
 - [ホスト別配布とOpenCode](architecture-distribution.md)
-- [agents_serverとCodexへの配布](architecture-agents-codex.md)
-- [Antigravityへの配布](architecture-antigravity.md)
 
 ## 対象環境とスクリプトの配置
 

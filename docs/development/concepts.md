@@ -16,7 +16,7 @@
 本文書は判断・品質・文書・確認の決定を、運用と実行環境の決定は分冊が持つ。
 箇条書きは決定の要旨で、本文は各見出しのリンク先にある。
 
-主題を補う記録: [承認の範囲](concepts-approval.md)、[確認の提示と経緯](concepts-confirmation-format.md)、[規範文書の知識と手順](concepts-document-knowledge.md)、[品質基準の独立提供](concepts-quality-ownership.md)、[委譲中の介入と出力言語](concepts-delegation.md)、[WIの完成条件と本文](concepts-wi-content.md)。
+主題を補う記録: [承認の範囲](concepts-approval.md)、[確認の提示と経緯](concepts-confirmation-format.md)、[規範文書の知識と手順](concepts-document-knowledge.md)、[品質基準の独立提供](concepts-quality-ownership.md)、[委譲の進め方・介入・出力言語](concepts-delegation.md)、[WIの完成条件と本文](concepts-wi-content.md)。
 
 ## [完遂と縮退の禁止](concepts-completion.md#完遂と縮退の禁止)
 

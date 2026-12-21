@@ -185,7 +185,7 @@ Linuxで`claude --version`は2.1.346。
 | 2.1.346 | 同名の組み込みコマンドのメニュー選択、移動後のAGENTS.md、forkの失敗表示、背景MCPの大きい結果の保存を変更 | `agent-toolkit:atk-mode/references/agent-documents.md`と`host-claude-code`を維持。メニューとSkillの解決を同一視せず、必要な文書と保存結果を読み、担当の結果を確認する |
 
 バージョン照会以外は静的な比較で、各版の起動、Windows、クラウド、Desktop、管理設定、hookの実発火や対話は未観測。
-履歴から外部資料や破壊的な操作に関する組み込み指示の本文の差は確定できず、`design-agents-server-instructions.md`の委譲先の指示は変更していない。
+履歴から外部資料や破壊的な操作に関する組み込み指示の本文の差は確定できず、`design-agents-server.md`「規範配送」の委譲先の指示は変更していない。
 
 ### 2026年12月12日: Codex 0.177.3とGPT-6.3 Astra
 
@@ -236,5 +236,5 @@ Linuxの`codex --version`は`codex-cli 0.179.0`。
 | 0.179.0: sandbox外の再試行に別の承認を求め、リンク経由でも読み取り専用を維持 | 12月12日の許可の点検と同様、`host-codex`が区別する第三者への作用の認可はホストの権限を広げない。リンクで拒否を迂回しない |
 | 0.179.0: HTTPの一時的な起動失敗後に後続ターンでMCPツールが復帰 | `host-codex`の再照会はstdioの登録待ちである。`agents_server`の委譲で必要なツールが今使えるかを調べる手順は、HTTPの障害が永続することを前提にしない |
 
-両版のリリース記述からは外部資料や破壊的操作を扱う組み込み指示の変更を確認できず、`design-agents-server-instructions.md`が説明するベース指示（`launch_prompts.base_instructions`）との比較は不要と判断した。
+両版のリリース記述からは外部資料や破壊的操作を扱う組み込み指示の変更を確認できず、`design-agents-server.md`「規範配送」が説明するベース指示（`launch_prompts.base_instructions`）との比較は不要と判断した。
 実機で確認したのは版だけで、モデルの起動、再開・分岐、権限変更、MCPの復帰は試していない。

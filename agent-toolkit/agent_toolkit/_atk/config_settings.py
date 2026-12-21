@@ -138,7 +138,7 @@ MUTABLE_KEY_DEFAULTS = {
     "glatasks_url": "",
     "glatasks_list_name": "",
     "private_terms": "[]",
-    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server-start.md  pyfltr: allow-comment
+    # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server.md  pyfltr: allow-comment
     "agents_concurrency": "1.5x",
     "progress_report_minutes": "0",
     "ops_sources": "[]",

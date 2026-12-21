@@ -839,7 +839,7 @@ Playwrightのheadless Chromium（1280×900）で各7回測った中央値は次�
 必要な連絡を失うより、知らせすぎる方の害が小さいためである。
 後任の起動で外したengine（`rejected_engines`）は、残高不足や週次枠の保護も含むため根拠にしない。
 
-正常な停止要求や起動の休止そのものは通知の理由にならない（[内部仕様](internals-agents-server-state-process-loop.md)の`failure_streaks`）。
+正常な停止要求や起動の休止そのものは通知の理由にならない（`failure_streaks`）。
 管理サービスの停止のように1つの原因で複数の操作が失敗するため、通知済みの失敗が続く間は他の操作の失敗をjournalにだけ書き、止んでも続いていれば通知する。
 新規の未回答UWIは`atk serve`が自動で通知する。
 オーケストレーターからは送らない。

@@ -49,7 +49,7 @@ description: >
 | --- | --- |
 | `agents_server`の実装と、共有状態の読み書き、保存先、更新主体、利用関係を変更・調査する | `agent-toolkit/agent_toolkit/agents_server_mcp.py`と`agent-toolkit/agent_toolkit/_agents_server/`。statuslineは`rust/claude-statusline/src/agents_server.rs`と`rust/claude-statusline/src/agents_server/` |
 | セッション状態ファイルと内部フラグを設計・変更・調査する | `agent-toolkit/agent_toolkit/_common/session_state.py`と、フラグを読み書きする`agent-toolkit/agent_toolkit/_hooks/`の各モジュール |
-| `agents_server`が起動した委譲先が動かない事象（起動失敗、初期化未到達、無応答、結果の欠落）を調べる | `docs/development/internals-agents-server-investigation.md`の手順 |
+| `agents_server`が起動した委譲先が動かない事象（起動失敗、初期化未到達、無応答、結果の欠落）を調べる | `docs/development/operations-agents-server.md`の手順 |
 | 環境変数を新設・変更する、既存の環境変数の名前、用途、参照主体を確かめる | `agent-toolkit/agent_toolkit/`を変数名で検索する。private-notesの解決は`_common/private_notes.py`、委譲先の印と委譲元の識別子は`_common/delegated_session.py` |
 
 ## ファイル構成と参照方向

@@ -11,7 +11,7 @@ import sys
 from collections.abc import Sequence
 
 # 非対話の公開コマンドはhookから繰り返し起動される。対話端末の復旧だけが使う依存は、
-# 実行体へ引き渡すまで読み込まない（docs/development/design-hosts-codex-runtime.md「Codexの起動管理とdaemon復旧」）。
+# 実行体へ引き渡すまで読み込まない。  pyfltr: allow-comment
 lazy import asyncio
 
 lazy import psutil
@@ -124,6 +124,10 @@ def uses_startup_features(arguments: Sequence[str]) -> bool:
 
 
 def _with_cwd(arguments: Sequence[str], cwd: str) -> list[str]:
+    """`-C`・`--cd`のない対話起動へ起動したディレクトリを補う。  pyfltr: allow-comment
+
+    `--remote`で接続したTUIは自身のcwdを送らず、管理daemonのcwdで会話を始めるため、通常起動と同じ作業ルートを保つ。
+    """
 
     options = arguments[: arguments.index("--")] if "--" in arguments else arguments
     if any(token in {"-C", "--cd"} or token.startswith(("-C", "--cd=")) for token in options):

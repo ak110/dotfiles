@@ -21,7 +21,7 @@ agent-toolkitはローカルではdotfilesと一緒に使う。
 | Claude DesktopのCowork | プラグインを追加する。hook・local MCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
 | Claude Codeクラウド | 専用セットアップと環境変数を設定する。[クラウドの手順](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照 |
 | Agent Plugins対応ホスト | `plugin.json`を含むパッケージルートを指定し、ホストが対応するスキル・MCPを利用する |
-| Antigravity CLI | dotfilesの更新処理が自動で登録する（生成物の構成は[Antigravityの構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-antigravity.md)を参照） |
+| Antigravity CLI | dotfilesの更新処理が自動で登録する |
 
 ホストごとの配布方法を選んだ理由は[配布の構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-distribution.md)を参照。
 プラグインの追加だけでdotfilesの全設定が有効になるわけではない。

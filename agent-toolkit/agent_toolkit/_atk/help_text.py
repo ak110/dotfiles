@@ -275,9 +275,7 @@ HELP: dict[str, dict[str, str]] = {
             "人向けの通常出力は1件1行のJSON。エージェント環境では次の操作と終了・通知の要約を先に表示する。\n"
             "表示しきれない本文は、終了行のagent_message_pathまたは通知本文ファイルから読む。\n"
             "後続へ渡すのは本文のパス。案内した結果は待ち行列から除かれるため追加の回収は不要。\n"
-            "出力を失った場合はwait-journal/journal.jsonlの末尾のrowにあるagent_message_pathを読む。\n"
-            "出力形式と回収の詳細:\n"
-            "https://github.com/ak110/dotfiles/blob/master/docs/development/design-agents-runtime-results.md"
+            "出力を失った場合はwait-journal/journal.jsonlの末尾のrowにあるagent_message_pathを読む。"
         ),
         "epilog": "実行例:\n\n  atk agents wait\n  atk agents wait --root-session-id <起動応答のroot_session_id>",
     },

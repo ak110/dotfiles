@@ -2,7 +2,7 @@
 
 [設計記録の索引](design.md)
 
-Codexの起動管理と更新jobは[design-hosts-codex-runtime.md](design-hosts-codex-runtime.md)にある。
+Codexの起動管理と更新jobは[design-agents-server-engines.md](design-agents-server-engines.md#codexの起動管理とdaemon復旧)にある。
 
 ## 品質基準と作業運用のプラグイン分離
 

@@ -5,7 +5,7 @@ dotfiles環境でのCodex固有の操作（モデル別ランチャー、daemon�
 `atk serve`では接続を「設定」で登録し、工程別のモデル候補と出所は`atk config usage`で確認する。
 
 dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`AGENTS.md`、スキルリンク、プラグインをまとめて設定する。
-単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)）。
+単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[Codexへの配布](../development/design-agents-server-engines.md#codexへの配布)）。
 
 要望を登録するだけなら `$atk-mode add-awi-by-user` を使う。
 すぐ実装が必要な場合や、特定の操作を除外したい場合は[作業の頼み方](claude-code-workflows.md#対話型)を参照する。
@@ -30,7 +30,7 @@ dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`A
 管理daemonの再起動後に進行中の仕事を自動復旧したい場合は、`dotfiles-codex`、`sol`・`astra`・`terra`、`codex-medium`・`codex-xhigh`から対話を開始する。
 
 - 対話の自動復旧: 同じ端末・セッション・作業ディレクトリで再開する（通常終了・Ctrl+C・完了済み仕事は再実行しない。権限方針を保持し、再起動前の承認応答は転用しないため、新しい承認・認証は画面に従って操作する）
-- 非対話と委譲先: `atk run-skill`の非対話Codexと`agents_server`の委譲先も再起動後に継続し、親へ結果を返す（仕組みは[Codexの実行基盤の設計](../development/design-hosts-codex-runtime.md)。明示した`--remote`や`--no-daemon`はその指定に従う）
+- 非対話と委譲先: `atk run-skill`の非対話Codexと`agents_server`の委譲先も再起動後に継続し、親へ結果を返す（仕組みは[Codexの実行基盤の設計](../development/design-agents-server-engines.md#codexの起動管理とdaemon復旧)。明示した`--remote`や`--no-daemon`はその指定に従う）
 - 失敗時の対処とアーカイブ: 自動復旧に失敗した場合は診断を確認し、`codex doctor`で状態を調べてから`codex resume`で元のセッションを開く。
   終了済みの委譲先を手動で開くときは`codex unarchive <thread ID>`の後に`codex resume <thread ID>`を実行する
 - WindowsのPATH反映: 公式CLIを導入した後は新しい端末を開いて更新されたPATHを使う

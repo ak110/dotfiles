@@ -4991,7 +4991,6 @@
     "記録先の無いClaude入力を待ちへ追加せず、準備不能な再試行を防ぐ。": 1
   },
   "agent-toolkit/agent_toolkit/_common/session_state.py": {
-    "Claude Code agent-toolkit: hook間で共有するセッション状態ファイルのアクセスヘルパー。 並列ツール呼び出しで複数のhookプロセスが同一の状態ファイルへ同時書き込みする 仕様に対応するため、状態は排他ロック付き`update_state`経由で書き込む。 `read_state` → 操作 → 直接 `write_state` する従来パターンは廃止する （先発プロセスの追加キーが後発プロセスの書き込みで消失する事象を防ぐ）。 ロック取得・解放は`file_lock.py`（POSIX: `fcntl.flock`、Windows: `msvcrt.locking`）へ委譲する。 状態ディレクトリの固定1個のロックで、短いJSONの更新と回収を直列化する。 ロックは削除せず、書き込みは同一ディレクトリの一時ファイル経由`os.replace`で反映する。 dotfilesでの開発用パス規則は`docs/development/internals-session-state-common.md`の 「状態ファイルの設計」節に記載がある。": 1,
     "Function hooksへ命名に必要な通常状態を渡し、更新を既存の排他制御で保存する。": 1,
     "セッション状態を排他ロック下で読み取り・変更・書き込みする。 `mutator`は現在の状態辞書を受け取り、書き込むべき新しい辞書を返す。 変更不要時は`None`を返すと書き込みをスキップする。 実際に書き込みを実施した場合は`True`、それ以外は`False`を返す。 並列ツール呼び出しで同一セッションのhookが同時起動する場合に備え、 ロックファイル経由でOS別排他ロックを取得する（POSIX: `fcntl.flock(LOCK_EX)`、 Windows: `msvcrt.locking(LK_LOCK, 1)`）。 書き込みは同一ディレクトリの一時ファイルへ出力後、`os.replace`でアトミックに反映する。 `session_id`が無効、書き込みに失敗した場合はベストエフォートで例外を抑制する。": 1,
     "ロック取得後に状態ファイルを読み込む。不在・破損時は空辞書を返す。": 1,
@@ -10912,7 +10911,6 @@
   },
   "pytools/codex_launcher.py": {
     "WindowsのCRT execvは空白を含むargvと子の終了状態を保持しない。": 1,
-    "実行体へ引き渡すまで読み込まない（docs/development/design-hosts-codex-runtime.md「Codexの起動管理とdaemon復旧」）。": 1,
     "通常Codexの端末を保持し、管理daemon交代後も同じ会話の仕事を続行する。": 1,
     "選択済みの公式実行体で対話の自動復旧を行う。": 1,
     "非対話の公開コマンドはhookから繰り返し起動される。対話端末の復旧だけが使う依存は、": 1

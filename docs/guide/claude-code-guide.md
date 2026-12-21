@@ -55,7 +55,7 @@
 
 一般の更新・削除は[READMEの更新と削除](../../agent-toolkit/README.md#更新と削除)を参照（dotfiles環境では`update-dotfiles`か`chezmoi apply`で更新できる）。
 
-- 更新の自動反映: `agents_server`のClaude委譲先は、進行中turn終了後の次の入力からプラグインと設定の更新を自動反映する（ユーザーが直接起動したセッションは対象外。失敗時は診断ログを確認。設計は[プラグイン再読込の設計](../development/design-agents-server-plugin-reload.md)）
+- 更新の自動反映: `agents_server`のClaude委譲先は、進行中turn終了後の次の入力からプラグインと設定の更新を自動反映する（ユーザーが直接起動したセッションは対象外。失敗時は診断ログを確認。設計は[プラグイン再読込の設計](../development/design-agents-server-runtime.md#claude委譲先のプラグイン再読込)）
 - Codexからの更新: Codexのセッションから実行する`update-dotfiles`は独立jobとして動く（結果確認とdaemon再起動は[プラグイン更新の反映](codex-guide.md#プラグイン更新の反映)）
 
 ### 更新後に委譲先が残る場合
@@ -64,7 +64,7 @@
 委譲先が一覧に残る場合は、`atk agents show <session-id>`で状態を確認する。
 所有元だけが終了しても、委譲先CLIは動いていることがある。
 `atk agents kill`は生きている委譲先CLIを停止するため、状態の確認には使わない。
-両者の終了を調べるときは、[セッション登録簿](../development/internals-agents-server-state-sessions.md)の`processes`（先頭は所有元、以降は委譲先CLI）のPIDと起動時刻をOSのプロセス一覧と照合する。
+両者の終了を調べるときは、[セッション登録簿](../development/operations-agents-server.md#記録の所在)の`processes`（先頭は所有元、以降は委譲先CLI）のPIDと起動時刻をOSのプロセス一覧と照合する。
 一致するプロセスが残る場合や記録が足りない場合は、両者が終了したとは判断しない。
 
 委譲先を起動したルートセッションで`atk agents wait`を実行し、対象の`session_id`の終了結果を受け取る。
@@ -82,7 +82,7 @@ Linuxでは、エラーに示された所有元のPID・起動時刻と実行コ
   作業を指定するなら`/agent-toolkit:atk-mode <作業>`（Codexは`$atk-mode <作業>`）または同名の直接スキルで起動する。
   `atk run-skill agent-toolkit:review-session --args batch`も継続利用できる。
   スキルディレクトリを手作業で複製した環境では、古い`wi-standards`と`user-confirmation-and-report`を削除し、再独立した5スキルを複製し直す
-- 共有管理サービスへの初回移行: 接続単位管理からの初回移行時のみ、起動中のセッションは終了まで旧接続を使い次の通常起動から共有サービスへ切り替わる（導入後の通常更新では進行中turn終了後の次入力から新サービスが処理。理由は[寿命と初回移行の境界](../development/design-agents-server-service.md#寿命と初回移行の境界)）
+- 共有管理サービスへの初回移行: 接続単位管理からの初回移行時のみ、起動中のセッションは終了まで旧接続を使い次の通常起動から共有サービスへ切り替わる（導入後の通常更新では進行中turn終了後の次入力から新サービスが処理。理由は[寿命と自動終了](../development/design-agents-server.md#寿命と自動終了)）
 - 旧MCP定義`codex`の除去: 過去のUser scope定義`codex`（`codex mcp-server`）は自動除去されるが、残った場合は内容を確認してから次で削除する
 
 ```bash

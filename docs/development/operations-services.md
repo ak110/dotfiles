@@ -99,7 +99,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 「会話の移譲に失敗」の会話ごとに警告の時刻、次の試行までの実際の間隔、記録された`delay`を比べる。
 切断の転送を省略した記録は別に数える。
 
-1. [登録簿](internals-agents-server-state-sessions.md)の`server_instance`を同じ管理領域の世代索引と照合する。
+1. [登録簿](operations-agents-server.md#記録の所在)の`server_instance`を同じ管理領域の世代索引と照合する。
    該当世代のプロセスをPIDと起動時刻で特定し、現行受付、所有する会話とturn、再開予約、子CLI、結果の回収状況を記録する。
    索引にないことや警告が途切れたことだけでは、終了とみなさない。
 2. 世代索引の`version`と`root`から、その起動時の配布物を特定する。

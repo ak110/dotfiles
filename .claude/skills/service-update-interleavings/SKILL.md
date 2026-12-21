@@ -78,7 +78,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv ru
 
 ## 性質と害
 
-性質は、`ServiceCoordinator`の準備・静止・監視・取消のdocstringと、`docs/development/design-agents-server-service.md`の世代交代の節から導いた。
+性質は、`ServiceCoordinator`の準備・静止・監視・取消のdocstringと、`docs/development/design-agents-server.md`「更新準備・静止・確定」から導いた。
 WI 20261129-171031-001の完成条件も根拠にした。
 文面は、実装を担当していない別の担当が契約と照らしてレビューし、指摘に沿って性質1の公開時点の判定と性質3の前提を加えた。
 
