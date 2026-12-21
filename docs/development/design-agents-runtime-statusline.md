@@ -6,6 +6,15 @@
 
 各行の左端は`label (engine:model/effort)`を表示し、Codexの最新turnがfast modeならmodel/effortの後ろへ`@fast`を付ける。
 effortがなければmodelの後ろへ付ける。
+括弧の最後には、課金の接続の種別を`:payg`・`:credits`の形で付ける（`(claude:opus[1m]/medium:payg)`、`(codex:astra/medium@fast:payg)`）。
+サブスクリプションでは省略し、確かめられない時は`:unknown`とする。
+種別は状態ファイルの`connection`から読む。
+項目を持たない行は、更新前から動く`agents_server`が書いたもので、サブスクリプションと見分けられるように`:unknown`とする。
+種別の元は、Claudeとagyでは接続の記録で、ホストの認証を引き継ぐClaudeとCodexでは接続が決まった時に確かめた結果（`confirmed_connection`）である。
+引き継ぎのClaudeは、API接続の環境変数と`apiKeyHelper`がどこにもなく、サブスクリプションの資格情報がある時だけサブスクリプションとみなす。
+表示のたびに確かめないのは、後の設定変更で過去の会話の種別の表示まで変わることと、確認で`claude`や設定の読込が動くことを避けるためである。
+1行目（利用者自身の会話）には種別を出さない。
+Claude CodeがstatusLineへ渡すJSONに接続の種別はなく、サブスクリプションだけに付く`rate_limits`も最初の応答までは無いため、無いことからクレジットや従量課金を判別できない。
 項目を持たない旧形式と他engineの表示は保持し、`label`が空の場合は起動区分を使う。
 右端は経過時間、コンテキスト使用量、状態の順に` · `で区切り、labelを重ねて表示しない。
 使用量の更新は活動時刻を進めない。

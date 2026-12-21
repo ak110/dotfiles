@@ -1,5 +1,5 @@
 ---
-verified-digest: b964400842b9e48621f60cea50b2ada56df7bea9a097fb724b995877136ebcde
+verified-digest: 6b3ae905632aa3341c62c932234ff9981a61b1c578afe4075346fc7c4bfb76fd
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -92,6 +92,9 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 モデルの9件と、実操作を含む関連の試験206件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
 モデルの所有者は会話1つで表すため、この同一視はモデルの外である。
 MCPとCLIの全ての組、サービスの再起動、オーケストレーターの交代、担当からの拒否は`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
+
+同日、接続の種別を登録簿へ残す変更（`session_registry.publish`の`confirmed_connection`）の後にも、モデル、引き継ぎと待機の実操作の試験、変異2件を実行し、67件の成功と変異の検出を確かめた。
+保存する項目を1つ足すだけで、所有と予約の順序は変わらない。
 
 ## 検査が働く証拠
 

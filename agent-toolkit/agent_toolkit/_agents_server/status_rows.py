@@ -15,7 +15,7 @@ from agent_toolkit._agents_server.state import (
     SessionState,
     fast_mode_fields,
 )
-from agent_toolkit._common import display_time, quota_failure
+from agent_toolkit._common import display_time, quota_failure, session_registry
 
 
 def _serialize_session(session: SessionState | SessionResumeState) -> result_types.SessionRow:
@@ -51,6 +51,7 @@ def _serialize_retained_session(session: SessionState | SessionResumeState) -> r
         "effort": session.effort,
         **({"launch_preference": session.launch_preference} if session.launch_preference is not None else {}),
         **fast_mode_fields(session.engine, session.fast_mode),
+        "connection": session_registry.connection_label(session),
         "model_type": session.model_type,
         "launch_kind": session.launch_kind,
         "prompt": session.prompt,

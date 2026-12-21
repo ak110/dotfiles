@@ -186,6 +186,7 @@ class SessionResumeState:
     claude_api_env_file: str | None = None
     gemini_connection: str | None = None
     claude_connection: str | None = None
+    confirmed_connection: str | None = None
     claude_role: str | None = None
     model_type: str | None = None
     model_override_record: str | None = None
@@ -252,6 +253,7 @@ class SessionResumeState:
             claude_api_env_file=session.claude_api_env_file,
             gemini_connection=session.gemini_connection,
             claude_connection=session.claude_connection,
+            confirmed_connection=session.confirmed_connection,
             claude_role=session.claude_role,
             status=session.status,
             agent_message=session.agent_message,

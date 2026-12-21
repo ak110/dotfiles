@@ -32,6 +32,9 @@ from agent_toolkit._agents_server import (
     session_errors,
     session_identity,
 )
+from agent_toolkit._agents_server import (
+    connection_kind as connection_kind_records,
+)
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, ChildCompletionPrompt, _CommandChannel
 from agent_toolkit._agents_server.claude_diagnostics import (
@@ -445,6 +448,11 @@ class ClaudeServerManager(ClaudeStream):
             if isinstance(prompt, str)
             else handoff_prompt,
         )
+        confirmed_connection = (
+            await connection_kind_records.inherited_claude(child_environment.inherited(), cwd)
+            if connection_kind == "inherit" and adopted_client is None
+            else None
+        )
         loop = asyncio.get_running_loop()
         if credit_path and credit_source != await run_file_operation(api_credits.credit_source, credit_path):
             credit_source = None
@@ -502,6 +510,7 @@ class ClaudeServerManager(ClaudeStream):
                     else handoff_prompt,
                     result_contract_recovery_consumed=result_contract_recovery_consumed,
                     adopted_client=adopted_client,
+                    confirmed_connection=confirmed_connection,
                     credit_source=credit_source,
                     payg=payg,
                     prepared_reloader=prepared_reloader,
