@@ -5,6 +5,8 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run
 
 
@@ -30,22 +32,87 @@ def test_main_only_mcp_tools_enforce_actor(tmp_path: pathlib.Path, tool: str, ac
     assert output["hookSpecificOutput"]["permissionDecision"] == ("allow" if actor == "main" else "deny")
 
 
-@pytest.mark.parametrize("actor", ["main", "subagent", "delegate"])
-@pytest.mark.parametrize("command", ["atk agents kill --arguments-file /x.json", "atk agents show x", "echo atk agents kill"])
-def test_subagent_of_an_interactive_conversation_cannot_interrupt(tmp_path: pathlib.Path, actor: str, command: str) -> None:
-    """対話の会話の中断の権限を、環境変数で区別できないサブエージェントへ広げない。  pyfltr: allow-comment"""
-    env = _plan_file_state_env(tmp_path)
-    env["AGENT_TOOLKIT_DELEGATED_SESSION"] = "1" if actor == "delegate" else ""
-    env["AGENT_TOOLKIT_OWNER_SESSION"] = ""
+_CONVERSATION = "8a2f6c1e-9d5b-4b2e-8f5e-1f0c7a9b3d10"
+
+
+@pytest.fixture(name="kill_env")
+def _kill_env(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """スーパーバイザーの配下の会話`worker`と、サブエージェントが起動した会話`own-child`がある状態。  pyfltr: allow-comment"""
+    env = _plan_file_state_env(tmp_path, tmp_path / "home")
+    env |= {name: str(tmp_path / "home" / "state") for name in ("XDG_STATE_HOME", "LOCALAPPDATA")}
+    env |= {"AGENT_TOOLKIT_DELEGATED_SESSION": "", "AGENT_TOOLKIT_OWNER_SESSION": ""}
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    directory = orchestrator_identity.supervisor_directory()
+    directory.mkdir(parents=True)
+    (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "supervisor"}), encoding="utf-8")
+    for child, parent in (("orchestrator", "supervisor"), ("worker", "orchestrator"), ("own-child", _CONVERSATION)):
+        session_registry.publish(
+            child,
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            cwd="/work",
+            turn_seq=1,
+            launcher_session_id=parent,
+            owner_root_session_id=parent,
+        )
+    for name, target in (("managed", "worker"), ("own", "own-child")):
+        (tmp_path / f"{name}.json").write_text(json.dumps({"session_id": target}), encoding="utf-8")
+    return env
+
+
+def _denied(tmp_path: pathlib.Path, env: dict[str, str], command: str, **payload: str) -> bool:
     result = _run(
         {
             "tool_name": "Bash",
             "tool_input": {"command": command},
-            "session_id": "subagent-kill",
+            "session_id": _CONVERSATION,
             "cwd": str(tmp_path),
-            **({"agent_id": "nested-agent"} if actor != "main" else {}),
+            **payload,
         },
         env_overrides=env,
     )
-    denied = result.returncode == 2 or '"deny"' in result.stdout
-    assert denied is (actor == "subagent" and command.startswith("atk agents kill")), result.stdout + result.stderr
+    return result.returncode == 2 or '"deny"' in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        ("""atk agents kill --arguments '{"session_id": "worker"}'""", True),
+        ("""atk agents kill --arguments='{"session_id": "orchestrator"}'""", True),
+        ("atk agents kill --arguments-file {root}/managed.json", True),
+        ("atk agents kill --arguments-file {root}/missing.json", True),
+        ("""atk agents kill --arguments "{{\\"session_id\\": \\"$ID\\"}}\"""", True),
+        ("""atk agents kill --arguments '{"session_id": "own-child"}'""", False),
+        ("""atk agents kill --arguments '{"session_id": "own-child", "stop": true}'""", False),
+        ("atk agents kill --arguments-file {root}/own.json", False),
+        ("atk agents kill --schema", False),
+        ("atk agents show worker", False),
+        ("echo atk agents kill", False),
+    ],
+)
+def test_subagent_cannot_interrupt_the_process_loop(
+    tmp_path: pathlib.Path, kill_env: dict[str, str], command: str, blocked: bool
+) -> None:
+    """サブエージェントへは、対話の会話の中断の権限だけを渡さず、配下でない会話の操作は止めない。  pyfltr: allow-comment"""
+    command = command.replace("{root}", tmp_path.as_posix()).replace("{{", "{").replace("}}", "}")
+    assert _denied(tmp_path, kill_env, command, agent_id="nested-agent") is blocked
+
+
+@pytest.mark.parametrize("actor", ["main", "delegate"])
+def test_main_and_delegates_are_left_to_the_service(tmp_path: pathlib.Path, kill_env: dict[str, str], actor: str) -> None:
+    if actor == "delegate":
+        kill_env["AGENT_TOOLKIT_DELEGATED_SESSION"] = "1"
+    payload = {"agent_id": "nested-agent"} if actor == "delegate" else {}
+    assert not _denied(tmp_path, kill_env, """atk agents kill --arguments '{"session_id": "worker"}'""", **payload)
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["interactive", "subagent"])
+def test_antigravity_subagent_is_told_apart_by_the_input_history(
+    tmp_path: pathlib.Path, kill_env: dict[str, str], listed: bool
+) -> None:
+    history = tmp_path / "home" / ".gemini" / "antigravity-cli" / "history.jsonl"
+    history.parent.mkdir(parents=True)
+    history.write_text(json.dumps({"conversationId": _CONVERSATION if listed else "parent"}) + "\n", encoding="utf-8")
+    command = """atk agents kill --arguments '{"session_id": "worker"}'"""
+    assert _denied(tmp_path, kill_env, command, runtime="agy") is not listed

@@ -19,11 +19,13 @@ from agent_toolkit._agents_server import service_owner_lookup, service_types
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._common import (
     delegated_session,
+    json_lines,
     runtime_environment,
     service_distribution,
     session_launchers,
     session_record_paths,
     session_registry,
+    storage_locations,
 )
 
 OPERATION = "interrupt_managed"
@@ -33,15 +35,19 @@ _CODEX_INTERACTIVE_SOURCES = frozenset({"cli", "vscode"})
 def interactive_caller(environment: Mapping[str, str]) -> bool:
     """人が操作する対話の会話からの呼び出しか。確かめられない呼び出しは偽を返す。  pyfltr: allow-comment
 
-    同じ会話の中のClaude Codeのサブエージェントは環境変数で区別できないため、PreToolUseのhookが止める。
+    同じ会話の中のサブエージェントは環境変数で区別できないため、PreToolUseのhookが止める。
     """
     if delegated_session.is_delegated(environment) or environment.get("AGENT_TOOLKIT_RUN_SKILL_ID"):
         return False
-    claude, codex = environment.get("CLAUDE_CODE_SESSION_ID"), environment.get("CODEX_THREAD_ID")
-    caller = claude or codex
-    if not caller or (claude and codex) or environment.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli":
+    present = [(name, value) for name in delegated_session.CURRENT_CONVERSATION_ENVS if (value := environment.get(name))]
+    if len(present) != 1:
         return False
-    if codex and not _interactive_codex(codex):
+    ((name, caller),) = present
+    if name == "CLAUDE_CODE_SESSION_ID" and environment.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli":
+        return False
+    if name == "CODEX_THREAD_ID" and not _interactive_codex(caller):
+        return False
+    if name == "ANTIGRAVITY_CONVERSATION_ID" and not interactive_antigravity(caller):
         return False
     return session_registry.resolve(caller).state is session_registry.Resolution.MISSING
 
@@ -58,6 +64,28 @@ def _interactive_codex(thread_id: str) -> bool:
     metadata = first.get("payload") if isinstance(first, dict) else None
     source = metadata.get("source") if isinstance(metadata, dict) else None
     return isinstance(source, str) and source in _CODEX_INTERACTIVE_SOURCES
+
+
+def interactive_antigravity(conversation_id: str) -> bool:
+    """人が入力した会話か。画面のない実行とサブエージェントの会話は、入力の履歴に載らない。  pyfltr: allow-comment
+
+    2026-12-21にeuryaleとcirceで、対話の会話45件だけが載り、委譲先の会話366件とサブエージェントの会話は0件だった。
+    """
+    path = storage_locations.process_home() / ".gemini" / "antigravity-cli" / "history.jsonl"
+    try:
+        lines = json_lines.split_lines(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeError:
+        return False
+    for line in lines:
+        if conversation_id not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("conversationId") == conversation_id:
+            return True
+    return False
 
 
 def _managed(session_id: str, supervisor: str) -> bool:
@@ -84,22 +112,30 @@ def _owner(session_id: str, caller: runtime_environment.CallerContext) -> servic
     return None
 
 
+def _supervisor() -> str | None:
+    found = (state_file.read(orchestrator_identity.supervisor_directory()) or {}).get("supervisor_id")
+    return found if isinstance(found, str) and found else None
+
+
+def covers(arguments: Mapping[str, Any]) -> bool:
+    """`kill`の引数が、対話の会話ならこの経路で中断できる会話を指しているか。  pyfltr: allow-comment"""
+    session_id = arguments.get("session_id")
+    if not session_launchers.valid_launcher(session_id) or arguments.get("stop") or arguments.get("force"):
+        return False
+    supervisor = _supervisor()
+    return supervisor is not None and _managed(str(session_id), supervisor)
+
+
 def target(arguments: Mapping[str, Any], environment: Mapping[str, str]) -> service_types.ReadyTarget | None:
     """`kill`をこの経路で渡す所有側の管理サービスを返す。対象外なら`None`を返し、呼び出し側は通常の経路を使う。
 
     `stop`（資源の破棄）と`force`（強制停止）は広げない。
     pyfltr: allow-comment
     """
-    session_id = arguments.get("session_id")
-    if not session_launchers.valid_launcher(session_id) or arguments.get("stop") or arguments.get("force"):
-        return None
-    supervisor = (state_file.read(orchestrator_identity.supervisor_directory()) or {}).get("supervisor_id")
     if (
-        not isinstance(supervisor, str)
-        or not supervisor
-        or delegated_session.current_conversation_session_id(environment) == supervisor
+        delegated_session.current_conversation_session_id(environment) == _supervisor()
+        or not covers(arguments)
         or not interactive_caller(environment)
-        or not _managed(str(session_id), supervisor)
     ):
         return None
-    return _owner(str(session_id), runtime_environment.CallerContext(dict(environment), pathlib.Path.cwd()))
+    return _owner(str(arguments["session_id"]), runtime_environment.CallerContext(dict(environment), pathlib.Path.cwd()))

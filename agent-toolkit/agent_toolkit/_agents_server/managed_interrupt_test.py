@@ -106,6 +106,16 @@ async def _served(environment: None, tmp_path: pathlib.Path) -> AsyncGenerator[t
         await serving
 
 
+def _as_antigravity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, listed: str) -> None:
+    """呼出元をAntigravityの会話にし、入力の履歴に会話`listed`だけを載せる。  pyfltr: allow-comment"""
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", _CALLER)
+    history = tmp_path / "home" / ".gemini" / "antigravity-cli" / "history.jsonl"
+    history.parent.mkdir(parents=True)
+    rows = [{"display": "/clear", "type": "slash_command"}, {"display": _CALLER}, {"display": "x", "conversationId": listed}]
+    history.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
 def _kill(session_id: str, **extra: Any) -> int | str | None:
     with pytest.raises(SystemExit) as ended:
         atk.main(["agents", "kill", "--arguments", json.dumps({"session_id": session_id, "timeout": 5, **extra})])
@@ -115,15 +125,20 @@ def _kill(session_id: str, **extra: Any) -> int | str | None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target", [_ORCHESTRATOR, _WORKER])
 @pytest.mark.parametrize("scope", ["normal", "isolated"])
+@pytest.mark.parametrize("host", ["claude", "antigravity"])
 async def test_an_interactive_conversation_interrupts_a_managed_turn(
     served: tuple[dict[str, Conversation], list[str]],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
     target: str,
     scope: str,
+    host: str,
 ) -> None:
     """観測した2つの拒否（別の管理領域・別の会話の書込主体）が、環境変数の差し替えなしで起きない。  pyfltr: allow-comment"""
     conversations, interrupted = served
+    if host == "antigravity":
+        _as_antigravity(tmp_path, monkeypatch, _CALLER)
     monkeypatch.setattr(service_distribution, "isolated_scope", lambda *_: "distribution:x" if scope == "isolated" else None)
     caller = tool_commands._caller(dict(os.environ))
     assert ("isolated" in service_transport.namespace(caller).name) == (scope == "isolated")
@@ -168,6 +183,32 @@ async def test_other_callers_and_stronger_operations_are_refused(
     for name, value in changes.items():
         monkeypatch.setenv(name, value)
     assert await asyncio.to_thread(_kill, _ORCHESTRATOR, **arguments) == 1
+    assert not interrupted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("listed", "marks"),
+    [
+        pytest.param("another", {}, id="print-or-subagent"),
+        pytest.param(_CALLER, {"AGENT_TOOLKIT_OWNER_SESSION": "parent"}, id="delegate"),
+        pytest.param(_CALLER, {"AGENT_TOOLKIT_RUN_SKILL_ID": "run"}, id="run-skill"),
+        pytest.param(_CALLER, {"CLAUDE_CODE_SESSION_ID": "outer"}, id="inside-claude"),
+    ],
+)
+async def test_antigravity_callers_without_a_person_are_refused(
+    served: tuple[dict[str, Conversation], list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    listed: str,
+    marks: dict[str, str],
+) -> None:
+    _conversations, interrupted = served
+    monkeypatch.setattr(service_distribution, "isolated_scope", lambda *_: "distribution:x")
+    _as_antigravity(tmp_path, monkeypatch, listed)
+    for name, value in marks.items():
+        monkeypatch.setenv(name, value)
+    assert await asyncio.to_thread(_kill, _ORCHESTRATOR) == 1
     assert not interrupted
 
 

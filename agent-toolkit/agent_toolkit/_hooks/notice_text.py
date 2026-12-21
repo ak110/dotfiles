@@ -218,8 +218,9 @@ USER_OUTPUT_MAIN_ONLY = NoticeText(
     "結果本文を委譲元へ最終応答で返してください。",
 )
 SUBAGENT_KILL_MAIN_ONLY = NoticeText(
-    "サブエージェントからの`atk agents kill`のため実行していない。対話の会話の権限で、他の担当の作業を止めるおそれがある。",
-    "中断が要る理由と対象の会話IDを、最終応答でメインの会話へ返してください。",
+    "サブエージェントからの`atk agents kill`で、対象が`process-loop`の会話か、対象を読み取れないため実行していない。",
+    "自分が起動した会話なら、`--arguments`に会話IDを直接書いて再実行してください。"
+    "`process-loop`の会話の中断が要るなら、理由と会話IDを最終応答でメインの会話へ返してください。",
 )
 USER_OUTPUT_CONFLICTING_BODY = NoticeText(
     "`message`と`body_ref`は同時に指定できない。",
