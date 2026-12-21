@@ -5,7 +5,6 @@ import dataclasses
 import json
 import logging
 import os
-import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
@@ -56,7 +55,7 @@ def _begin(process: str) -> bool:
     if not usage_control.review_due():
         return False
     review = store.automatic_review()
-    now = time.time() if not hasattr(store, "_clock") else store._clock()  # noqa: SLF001
+    now = store.now()
     if review.failures > 0 and not review.stopped_on and (review.retry_after is None or now >= review.retry_after):
         usage_control.refresh_review_inputs()
         if not usage_control.review_due():
