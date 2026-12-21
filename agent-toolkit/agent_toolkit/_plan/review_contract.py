@@ -109,9 +109,24 @@ def _section_items(lines: list[str], *, legacy_reflection: bool = False) -> list
     return paragraphs + items
 
 
+def _continued_over_headings(lines: list[str], items: list[tuple[int | None, str]]) -> list[tuple[int | None, str]]:
+    """小見出しごとに番号を振り直した項目を、文書順の通し番号にそろえる。  pyfltr: allow-comment
+
+    同じ小見出しの中で番号が重なる項目は変えず、呼び出し元の重なりの検査に渡す。  pyfltr: allow-comment
+    """
+    sections = [body for _name, body in _h3_section_bodies(lines)]
+    lead = lines[: len(lines) - sum(len(body) + 1 for body in sections)]
+    numbers = [[number for number, _item in _section_items(part) if number is not None] for part in (lead, *sections)]
+    everything = [number for part in numbers for number in part]
+    if len(set(everything)) == len(everything) or any(len(set(part)) != len(part) for part in numbers):
+        return items
+    return [(index, item) for index, (_number, item) in enumerate(items, 1)]
+
+
 def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | None]]:
     """本文の節と追記の決めたH3の項目を、番号と出所（追記の項目なら追記の表示名、本文ならNone）とともに返す。
 
+    完成条件を小見出しで分けて番号を振り直した本文は、文書順の通し番号で扱う。  pyfltr: allow-comment
     番号付きリストの表示番号を先に確保し、無番号の項目へ残る最小の番号を文書順に割り当てる。  pyfltr: allow-comment
     追記に項目があれば、番号の重なりと欠けを拒否する。  pyfltr: allow-comment
     """
@@ -122,12 +137,11 @@ def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | No
         for body in sections.get(heading, [])
         for number, item in _section_items(body)
     ]
-    body: list[tuple[int | None, str, str | None]] = [
-        (number, item, None)
-        for number, item in _section_items(
-            last_h2_section_lines(original, heading) or [], legacy_reflection=heading == _REFLECTION_HEADING and not appendix
-        )
-    ]
+    lines = last_h2_section_lines(original, heading) or []
+    body_items = _section_items(lines, legacy_reflection=heading == _REFLECTION_HEADING and not appendix)
+    if heading == _CONDITION_HEADING:
+        body_items = _continued_over_headings(lines, body_items)
+    body: list[tuple[int | None, str, str | None]] = [(number, item, None) for number, item in body_items]
     entries = body + appendix
     reserved = [number for number, _item, _label in entries if number is not None]
     if len(set(reserved)) != len(reserved):

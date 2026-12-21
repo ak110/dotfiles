@@ -1,5 +1,4 @@
 import argparse
-import datetime
 import json
 import pathlib
 import re
@@ -10,6 +9,8 @@ from agent_toolkit._atk import output_file
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import filters as _wi_filters
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._atk.wi.sections import SummaryRecord, summary_record
 from agent_toolkit._common import next_action as _next_action
@@ -60,6 +61,7 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     `atk wi list --summary-only`の項目に一致行数`match_count`と状態`state`を加え、
     1件1行のJSON Linesを書く。
     3つの形式は行の列挙と同じ走査で項目を選び、項目の選択と行単位の一致判定を形式ごとに分けない。
+    `--closed-since`・`--closed-until`は`list`と同じ判定で、状態の省略時は採用・不採用、同期の省略も同じにする。
     `--type`・`--state`・`--answered`・`--source`・`--target-repo`は
     `list`サブコマンドと同じ選択肢と、省略時に使う値を採用する。パターンはPythonの正規表現（`re`モジュール）
     として解釈し、`--fixed-strings`指定時は全文字を文字そのものとして扱う。`--ignore-case`指定時は大文字小文字を無視する。
@@ -70,7 +72,10 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     パターンが不正な正規表現の場合は`args.subparser.error()`でexit 2とする（既存の`edit`・
     `show`と同じ引数検証エラー時の扱いであり、こちらは意図的に共通後処理をスキップする）。
     """
-    background_sync.prepare_read(private_notes, skip=args.skip_pull, force=getattr(args, "pull", False))
+    closed_since, closed_until = getattr(args, "closed_since", None), getattr(args, "closed_until", None)
+    ranged = closed_since is not None or closed_until is not None
+    force_pull = getattr(args, "pull", False)
+    background_sync.prepare_read(private_notes, skip=args.skip_pull or (ranged and not force_pull), force=force_pull)
     filter_repo: str | None = None
     if args.target_repo is not None:
         filter_repo = resolve_repo_id(args.target_repo)
@@ -92,7 +97,7 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
     matched_lines = 0
     for path, entry_repo, text, state, entry_type in _wi_entries.select_entries(
         private_notes,
-        status=args.status or "active",
+        status=args.status or ((WI_STATE_ADOPTED, WI_STATE_REJECTED) if ranged else "active"),
         target_repo=filter_repo,
         entry_type=args.type or "all",
         answered=args.answered or "all",
@@ -102,17 +107,10 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         indexed=True,
         submitted_since=getattr(args, "since", None),
     ):
-        since = getattr(args, "since", None)
-        if since is not None:
-            match = re.fullmatch(r"(\d{8})-\d{6}-\d{3}\.md", path.name)
-            if match is None:
-                continue
-            try:
-                submitted = datetime.date.fromisoformat(match[1])
-            except ValueError:
-                continue
-            if submitted < since:
-                continue
+        if not _wi_filters.submitted_matches(path.name, getattr(args, "since", None)):
+            continue
+        if ranged and not _wi_filters.closed_matches(text, state, entry_type, closed_since, closed_until):
+            continue
         match_count = 0
         for line_no, line in enumerate(text.splitlines(), start=1):
             if any(pattern.search(line) for pattern in compiled):

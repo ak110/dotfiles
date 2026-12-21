@@ -312,12 +312,14 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         return
     if args.command == "wi" and args.wi_subcommand == "list" and args.snapshot_output and args.new_since:
         args.subparser.error("--snapshot-outputと--new-sinceは併用できません。開始時集合は初回だけ保存する。")
-    if args.command == "wi" and args.wi_subcommand == "list":
+    if args.command == "wi" and args.wi_subcommand in {"list", "grep"}:
         since = getattr(args, "closed_since", None)
         until = getattr(args, "closed_until", None)
         if since is not None and until is not None and since >= until:
             args.subparser.error("--closed-untilは--closed-sinceより後の日時を指定してください。")
-        if (since is not None or until is not None) and (args.selection_candidates or args.staleness_for):
+        if (since is not None or until is not None) and (
+            getattr(args, "selection_candidates", False) or getattr(args, "staleness_for", None)
+        ):
             args.subparser.error("--closed-since・--closed-untilは--selection-candidates・--staleness-forと併用できません。")
     if args.command == "wi" and args.wi_subcommand == "grep":
         if args.pattern is not None and args.regexp is not None:

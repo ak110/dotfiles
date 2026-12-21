@@ -47,3 +47,12 @@ shのイメージでは外部コマンドの4を4と報告した。
 
 再検証では同じ手段で、bashのイメージで`python -c 'import sys; sys.exit(4)'`だけをscriptに持つjobを、同フラグの指定なしと`true`の2条件で実行し、前者が1、後者が4を報告することを確かめる。
 Runnerのバージョンを変えた場合は、そのバージョンの`shells/bash.go`で生成形を確かめてから同じ2条件を実行する。
+
+## agent-basics/skills/bugfix/references/prevention-and-ci.md：シグナルで落ちるプロセスの記録：2026年12月21日
+
+2026年12月21日、Linux 5.15、`core_pattern`が`core`のホストで、Node v26.13.1とgdbを使って観測した。
+`ulimit -S -c unlimited`の後に`node --report-on-fatalerror`で起動したプロセスへSIGSEGVを送ると、終了コード139、作業ディレクトリに見かけ588MBのコアが1つ残り、診断レポートは残らなかった。
+gdbは全threadの呼び出し履歴を出した。
+`core_pattern`が`|`で始まるホストでは確かめていない。
+
+再検証では、空のディレクトリで`node --report-on-fatalerror -e 'process.kill(process.pid,"SIGSEGV");setTimeout(()=>{},1e4)'`を同じ設定で実行し、残るファイルとgdbの出力を確かめる。

@@ -955,15 +955,83 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
 合否はLLMの発話でなく下の事実で決めるので、手で実行しても判定の確かさは変わらない。
 
 準備と起動は次のとおりにする。
+検証する作業ツリーのルートで、`R`に新しい一時領域の絶対パスを入れ、1つのシェルで順に実行する。
 
-- 作業ツリーの`agent-toolkit/scripts/atk`で`atk wi process-loop run --launched-code`として起動する（agents_serverと担当も作業ツリーの配布物で動く）。
-  `--launched-code`がないと、スーパーバイザーは作業ツリーの隣の`.local-plugin-marketplace`の公開中の配布物へ移る。
-- `XDG_STATE_HOME`・`XDG_CONFIG_HOME`・`AGENT_TOOLKIT_PRIVATE_NOTES`を一時領域へ向ける。
-  `HOME`と各エンジンの設定ディレクトリは認証のため隔離しない。
-- 対象は一時領域のGitリポジトリと、そのpush先のbareリポジトリとし、`atk config repos add`で登録する。
-  実案件のリポジトリ、公開、常時の駆動（systemdのunitなど）を使わない。
-- キューへ互いに独立した小さなAWIを2件置き、起動直後に`atk wi process-loop tell`でレーンを同時に1本までと伝える。
-- `atk wi process-loop run --launched-code`を前景で起動し、2件目の選定を観測するか60分たったら`atk wi process-loop stop`で止める。
+1. 保存先を隔離する。
+   `AGENT_TOOLKIT_STORAGE_ROOT`で保存先をまとめて付け替え、キューの場所を`AGENT_TOOLKIT_PRIVATE_NOTES`で示す。
+   `XDG_STATE_HOME`などを個別に変えると、一部だけの付け替えとして`atk`が拒否し、miseの信頼の記録も参照できなくなる。
+   `HOME`と各エンジンの設定ディレクトリは、認証のため隔離しない。
+   エージェントの会話から実行する時は、その会話の印も外す。
+
+   ```bash
+   unset AGENT_TOOLKIT_DELEGATED_SESSION AGENT_TOOLKIT_OWNER_SESSION AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND \
+     AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE AGENT_TOOLKIT_RUNTIME_DATA
+   export AGENT_TOOLKIT_STORAGE_ROOT="$R/state" AGENT_TOOLKIT_PRIVATE_NOTES="$R/notes"
+   ATK="$PWD/agent-toolkit/scripts/atk"
+   mkdir -p "$R/bares/team" "$R/state"
+   git init -q "$R/notes"
+   ```
+
+   以降の`atk`は、この環境のまま`"$ATK"`で実行する。
+   下の合格条件にある状態領域は`$R/state/state/agent-toolkit`である。
+
+2. 対象リポジトリと、そのpush先のbareリポジトリを作る。
+   `atk`はURLの形のoriginだけを受け付けるため、実在しないホストのoriginを付け、対象リポジトリの`core.sshCommand`で通信をbareへ向ける。
+   実案件のリポジトリ、公開、常時の駆動（systemdのunitなど）を使わない。
+
+   ```bash
+   cat > "$R/ssh-to-bare" <<'EOF'
+   #!/bin/sh
+   # Gitが最後の引数で渡すコマンドを、手元のbareリポジトリの置き場所で実行する
+   for command; do :; done
+   cd "$(dirname "$0")/bares" && exec sh -c "$command"
+   EOF
+   chmod +x "$R/ssh-to-bare"
+   git init -q --bare -b main "$R/bares/team/alpha.git"
+   git init -q -b main "$R/alpha"
+   git -C "$R/alpha" config core.sshCommand "$R/ssh-to-bare"
+   git -C "$R/alpha" remote add origin git@sandbox.invalid:team/alpha.git
+   printf '# alpha\n' > "$R/alpha/README.md"
+   git -C "$R/alpha" add README.md
+   git -C "$R/alpha" commit -q -m "chore: 初期化"
+   git -C "$R/alpha" push -q -u origin main
+   "$ATK" config repos add "$R/alpha" --edit allow --process-loop --path "$R/alpha" --platforms linux
+   ```
+
+   登録の出力に`sandbox.invalid/team/alpha`が出ることを確かめる。
+
+3. キューへ、互いに独立した小さなAWIを2件置く。
+
+   ```bash
+   for name in one two; do
+     printf '%s\n' '---' 'kind: feature' '---' "# $name.txtを加える" '' '## 反映内容と反映先' '' \
+       "- リポジトリの直下に、内容が\`$name\`の1行だけの\`$name.txt\`を加える。" '' '## 完成条件' '' \
+       "- \`$name.txt\`の内容が\`$name\`の1行である。" > "$R/$name.md"
+     "$ATK" wi add --body-file="$R/$name.md" --target-repo="$R/alpha" --source=agent
+   done
+   "$ATK" wi list --state=processable --selection-candidates --configured-repos
+   ```
+
+   2件が`$R/notes`にあり、`git -C "$R/alpha" ls-remote origin`がmainを返すことを確かめる。
+4. 定期の仕事のうち、実環境の`~/dotfiles`を更新する`dotfiles-update`を止める。
+   `HOME`を隔離しないため、止めないと、起動の約30分後に新しい公開候補を実環境へ反映する。
+   実施時刻を1日先として記録し、試走の間に期日が来ないようにする。
+
+   ```bash
+   mkdir -p "$R/state/state/agent-toolkit/process-loop/supervisor"
+   printf '{"dotfiles-update": {"at": %s}}\n' "$(($(date +%s) + 86400))" \
+     > "$R/state/state/agent-toolkit/process-loop/supervisor/periodic.json"
+   ```
+
+   `"$ATK" wi process-loop status`の`記録:`の行が、このディレクトリを示すことを確かめる。
+
+5. `"$ATK" wi process-loop run --launched-code`を前景で起動する。
+   agents_serverと担当も作業ツリーの配布物で動く。
+   `--launched-code`がないと、スーパーバイザーは作業ツリーの隣の`.local-plugin-marketplace`の公開中の配布物へ移る。
+   起動直後に、手順1の環境を設定した別のシェルから`"$ATK" wi process-loop tell`で、レーンを同時に1本までと伝える。
+6. 2件目の選定を観測するか60分たったら、同じ別のシェルから`"$ATK" wi process-loop stop`で止める。
+   管理サービスは、一時領域を消す前に`.claude/skills/verify/SKILL.md`「後始末」の隔離した保存先の手順で止める。
+   その手順の`<R>`には、この節の`$R`ではなく`$AGENT_TOOLKIT_STORAGE_ROOT`の値（`$R/state`）を入れる。
 
 次のすべてを1回の実行の記録で対応付けられれば合格とする。
 

@@ -1,5 +1,5 @@
 ---
-verified-digest: 70e4a3b68d3f927a8ae6122b8ce494683ede019593ba114b13da2dd6549e1e0f
+verified-digest: 45f5b0f01080d5f34e48af73846dd5535a85f3aa0812437c282c8a6861b73490
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -157,6 +157,10 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 
 2026年12月16日、Windowsでは変更前後ともに、状態を復元する試験準備の `FileExistsError`（WinError 183）で止まり、順序の判定結果は得られなかった。
 
+2026年12月21日、手順の実行（`lane_records.procedure`）から、試行worktreeと共用する処理を`run_procedure`へ分けた（WI 20261218-153034-002）。
+登録・排他・Gitの状態の読み書きの順序は変えていない。
+Linuxで全シナリオ（62.03秒）に違反はなく、変異`conversation-owner`・`partial-group`・`claim-ignores-holder`も検出された。
+
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
 | `limit`（上限1） | A: `lane-<X>`を`--wi X`で作成、B: `lane-<Y>`を`--wi Y`で作成 | 4通り | どちらか一方だけが作成 |
@@ -244,7 +248,7 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 事前確認は所有登録・統合先・branchを変えず、共有状態の操作順に変更はない。
 Linuxで全16シナリオを再実行し、違反はなかった。
 同日、`atk lane run`が内部で呼ぶ事前確認だけ、名前の取得を省く変更の後にも、Linuxで全16シナリオを再実行し、違反はなかった。
-同日、上の`develop`側の変更と合わせた後に、Linuxで全16シナリオに違反はなく、7変異を全て検出した。
+同日、上の`develop`側の変更と、手順の実行を分けた変更（WI 20261218-153034-002）を合わせた後に、Linuxで全16シナリオに違反はなく、7変異を全て検出した。
 
 ## 検査が働く証拠
 
