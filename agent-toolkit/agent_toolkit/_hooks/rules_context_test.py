@@ -340,7 +340,7 @@ def test_stopped_only_until_observation_changes(monkeypatch):
     def check(stopped):
         for message in (
             rules_context.compose_session_start("startup", delegated=False, host="codex"),
-            supervisor_lines.periodic_line(periodic.Job("queue"), None),
+            supervisor_lines.periodic_line(periodic.Job("queue", periodic.Scope.PLACE), None),
         ):
             assert message and "allocation claim" not in message
             assert ("直すAWIを起こす" in message) is stopped
