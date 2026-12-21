@@ -26,6 +26,7 @@ from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common import storage_locations
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values, redact_secrets
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.json_lines import split_lines
@@ -304,10 +305,8 @@ def _process_create_time() -> float | None:
 
 def _write_launch_record(path: pathlib.Path, instance: ServerInstance) -> None:
     payload = json.dumps({"server_instance": instance.instance_id, "diagnostics_path": str(instance.path)}) + "\n"
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        temporary.write_text(payload, encoding="utf-8")
-        os.replace(temporary, path)
+        atomic_write(path, payload)
     except OSError as exc:
         logging.getLogger("agent-toolkit.agents-server").warning(
             _warning_text(

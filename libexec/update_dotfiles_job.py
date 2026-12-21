@@ -25,7 +25,7 @@ _ROOT = pathlib.Path(__file__).resolve().parent.parent
 if __name__ == "__main__":
     sys.path.insert(0, str(_ROOT / "agent-toolkit"))
 
-from agent_toolkit._common import inherited_venv, private_directory  # noqa: E402
+from agent_toolkit._common import atomic_file, inherited_venv, private_directory  # noqa: E402
 from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob  # noqa: E402
 from update_stopped_services import resume as resume_stopped_services  # noqa: E402
 
@@ -87,9 +87,7 @@ def _job_path(identifier: str) -> pathlib.Path:
 
 
 def _write_json(path: pathlib.Path, value: JobInput | JobResult) -> None:
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_file.atomic_write(path, json.dumps(value, ensure_ascii=False) + "\n")
 
 
 def _read_published_json(path: pathlib.Path) -> JobResult:

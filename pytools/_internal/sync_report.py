@@ -14,12 +14,11 @@
 import contextlib
 import datetime
 import json
-import os
 import pathlib
-import tempfile
 from typing import Literal, TypedDict
 
 import platformdirs
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 SCHEMA = 1
@@ -66,25 +65,8 @@ def _write(payload: dict[str, object]) -> None:
 
     読み手が途中状態のJSONを受け取らないよう、同じディレクトリへ書いてから置き換える。
     """
-    temporary_path: pathlib.Path | None = None
-    try:
-        REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=REPORT_PATH.parent,
-            prefix=f"{REPORT_PATH.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
-            temporary_path = pathlib.Path(handle.name)
-        os.replace(temporary_path, REPORT_PATH)
-    except OSError:
-        if temporary_path is not None:
-            with contextlib.suppress(OSError):
-                temporary_path.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        atomic_write(REPORT_PATH, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
 def write_start(run_id: str, started_at: str) -> None:

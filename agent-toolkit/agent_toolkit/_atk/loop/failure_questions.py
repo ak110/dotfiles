@@ -1,7 +1,6 @@
 """担当の不在中に続いた失敗だけを、ワークアイテムの回答待ちに載せる。  pyfltr: allow-comment"""
 
 import datetime
-import json
 import pathlib
 import socket
 from collections.abc import Mapping
@@ -10,11 +9,11 @@ from typing import Any
 from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._common import plugin_manifest
 
 
 def _repository() -> str:
-    manifest = children.PLUGIN_ROOT / ".claude-plugin/plugin.json"
-    return json.loads(manifest.read_text(encoding="utf-8"))["repository"]
+    return plugin_manifest.required_text(children.PLUGIN_ROOT, "repository")
 
 
 def _action_lines(context: Mapping[str, Any] | None) -> str:

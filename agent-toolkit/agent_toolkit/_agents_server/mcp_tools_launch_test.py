@@ -350,7 +350,7 @@ async def test_start_routes_each_mode_to_launch_kind_model_and_label(
             shown[mode] = await manager.show_session(response["session_id"])
 
         assert requested == [
-            launch_requests._TASK_MODEL_TYPES[task_document.name],
+            "execute",
             "chores",
             "chores_fast",
             "write",

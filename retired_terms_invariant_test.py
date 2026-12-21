@@ -52,20 +52,14 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
     "証拠行": (_AllowedLocation("agent-toolkit/skills/delegate/roles/exec-review.subagent.md", "`証拠行`"),),
     "計画レビュー": (
         # 旧形式の計画と付属の旧レビュー表を読む互換の実装とそのテスト
-        _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/*.py"),
         _AllowedLocation("agent-toolkit/agent_toolkit/_atk/review_table_cli.py"),
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/bundle_kinds.py"),
         _AllowedLocation("*_test.py"),
     ),
-    "統合後検証": (
-        # 旧形式の計画を読む構造定数と、その互換を確かめるテスト、旧形式の基準文書
-        _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/constants.py"),
-        _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/references_test.py"),
-    ),
     "基準コミット": (
         # 旧形式の計画の別名を読む互換の実装とそのテスト
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/parsing.py"),
-        _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/markdown_test.py"),
+        _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/parsing_test.py"),
     ),
     "起動種別": (
         # `mode:`へ改める前の宣言行を読む互換の実装とそのテスト
@@ -155,8 +149,6 @@ _RETIRED_TERMS = (
         term="近接検証",
         replacement="変更範囲の検証",
         allowed=(
-            # 旧形式の計画を読むための構造定数（`PLAN_LEGACY_*`）
-            _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/constants.py"),
             # 既存計画の旧名を読み取り互換として受理することを説明する文
             _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-format.md", "読み取り互換"),
             # 旧形式の計画を読む互換のテスト
@@ -286,11 +278,8 @@ _RETIRED_TERMS = (
         term="利用者",
         replacement="ユーザー、エンドユーザー、dotfilesユーザーなど対象を添えた呼称、消費主体、実行中のOSアカウントまたは呼び出し元",
         allowed=(
-            _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/constants.py"),
-            _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/materials.py", "利用者"),
             # 旧形式の計画を作成する試験入力と、その読み取り互換を確かめるテスト
             _AllowedLocation("agent-toolkit/agent_toolkit/_testing/plan_fixture.py", "利用者合意"),
-            _AllowedLocation("agent-toolkit/agent_toolkit/_testing/plan_structure_support.py", "利用者合意"),
             _AllowedLocation("*_test.py", "利用者合意"),
             _AllowedLocation("*_test.py", "利用者指示"),
             _AllowedLocation("*_test.py", "利用者と入口"),
@@ -931,7 +920,6 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
     _init_repo(
         tmp_path,
         {
-            "agent-toolkit/agent_toolkit/_plan/structure/constants.py": 'LEGACY = ("近接検証",)\n',
             "agent-toolkit/skills/write-plan/references/plan-format.md": ("旧名「近接検証」の表は読み取り互換で受理する。\n"),
             "agent-toolkit/agent_toolkit/_plan/structure/parsing_test.py": 'LEGACY = "近接検証"\n',
         },

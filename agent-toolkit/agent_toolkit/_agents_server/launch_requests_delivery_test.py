@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-import logging
 import pathlib
 import re
 from typing import Any
@@ -16,7 +15,12 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
-from agent_toolkit._testing.agents_server_support import _actionable_message, _manager_with_fake, _observed_input_lines
+from agent_toolkit._testing.agents_server_support import (
+    _actionable_message,
+    _manager_with_fake,
+    _observed_input_lines,
+    _role_document_text,
+)
 from agent_toolkit._testing.helpers import delivery_payload
 from agent_toolkit._testing.launch_requests_support import TaskManager
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
@@ -104,34 +108,6 @@ async def test_start_keeps_given_handoff_path_and_rejects_other_missing_inputs(
 
 
 @pytest.mark.asyncio
-async def test_start_warns_and_continues_without_required_input_marker(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """必須入力名を取得できない`<役割名>.subagent.md`は警告してbackendを起動する。"""
-    task_document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
-    (tmp_path / ".claude-plugin").mkdir(parents=True)
-    (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    task_document.parent.mkdir(parents=True)
-    task_document.write_text("# タスク\n\n## 入力\n\n- 対象\n", encoding="utf-8")
-
-    async def fake_start(*_args: object, **_kwargs: object) -> dict[str, Any]:
-        return {"session_id": "session", "status": "running", "label": "担当"}
-
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=fake_start))
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
-
-    with caplog.at_level(logging.WARNING, logger="agent-toolkit.agents-server.mcp"):
-        response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={})
-
-    handoff = pathlib.Path(response.pop("handoff_record_path"))
-    assert handoff.is_absolute()
-    assert response == {"session_id": "session", "status": "running", "label": "担当"}
-    assert "必須入力を確認できません" in caplog.text
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ("codex", "claude"))
 async def test_every_delivery_path_wraps_body_with_sender_label(
     engine: str,
@@ -191,7 +167,6 @@ async def test_delivery_body_keeps_label_shaped_content_verbatim(
 
 
 _STARTED = {"session_id": "session", "status": "running", "label": "担当"}
-_REQUIRED_TARGET = "## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n"
 
 
 def _plugin_task_document(plugin_root: pathlib.Path, text: str, *, plugin: str = "agent-toolkit") -> pathlib.Path:
@@ -207,7 +182,6 @@ def _plugin_task_document(plugin_root: pathlib.Path, text: str, *, plugin: str =
 def _start_manager(monkeypatch: pytest.MonkeyPatch, task_document: pathlib.Path) -> TaskManager:
     manager = TaskManager(start=AsyncMock(return_value=dict(_STARTED)))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
     return manager
 
 
@@ -216,7 +190,7 @@ async def test_start_validates_required_input_for_task_document_from_other_plugi
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task_document = _plugin_task_document(tmp_path / "plugin", "````text\n## 入力\n````\n\n" + _REQUIRED_TARGET)
+    task_document = _plugin_task_document(tmp_path / "plugin", _role_document_text(("対象",), body="````text\n## 入力\n````\n"))
     _start_manager(monkeypatch, task_document)
 
     with pytest.raises(ValueError) as exc_info:
@@ -237,8 +211,9 @@ async def test_start_expands_plugin_root_variable_in_task_document(
     plugin_root = tmp_path / "plugin root"
     task_document = _plugin_task_document(
         plugin_root,
-        _REQUIRED_TARGET.replace("必須入力名: 対象\n", "必須入力名: 対象\n任意入力名: 補足\n")
-        + "手順: `${CLAUDE_PLUGIN_ROOT}/skills/sample/SKILL.md`を読む。\n",
+        _role_document_text(
+            ("対象",), optional=("補足",), body="手順: `${CLAUDE_PLUGIN_ROOT}/skills/sample/SKILL.md`を読む。\n"
+        ),
     )
     manager = _start_manager(monkeypatch, task_document)
 

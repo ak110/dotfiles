@@ -17,6 +17,7 @@ _BOOTSTRAP_MODULES = tuple(
     for name in (
         "__init__.py",
         "_common/__init__.py",
+        "_common/atomic_file.py",
         "_common/dotfiles_mode.py",
         "_common/storage_locations.py",
         "_common/next_action.py",

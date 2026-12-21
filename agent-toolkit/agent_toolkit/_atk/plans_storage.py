@@ -52,6 +52,7 @@ def copy_working_bundle(
                     output.write(content)
                     output.flush()
                     os.fsync(output.fileno())
+            # 既存の保存を上書きしないよう、置換するatomic_writeではなくos.linkで置く。  pyfltr: allow-comment
             try:
                 os.link(temporary, destination)
             except FileExistsError:

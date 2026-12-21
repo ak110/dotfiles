@@ -9,7 +9,6 @@ from typing import Never
 
 import agent_toolkit_bump as bump
 import pytest
-from agent_toolkit._plan import structure as _plan_format
 from agent_toolkit._testing.git_repository import git_output, init_repository
 
 from pytools._internal import antigravity_plugin, codex_plugin_manifests
@@ -598,18 +597,7 @@ class TestResolveBaseVersion:
         assert "採番の基準バージョンを確定できなかった" in capsys.readouterr().err
 
 
-class TestBumpManifestPathsSsot:
-    """`_plan_format.BUMP_MANIFEST_PATHS`とのSSOT整合性検証。"""
-
-    def test_bump_target_paths_match_plan_format_ssot(self) -> None:
-        """`--plugin`省略時に更新するmanifestの集合が`_plan_format.BUMP_MANIFEST_PATHS`と一致する。"""
-        target = bump.plugin_targets()[bump.DEFAULT_PLUGIN]
-        bump_paths = {
-            target.manifest.relative_to(bump._REPO_ROOT).as_posix(),  # noqa: SLF001
-            bump._MARKETPLACE_MANIFEST.relative_to(bump._REPO_ROOT).as_posix(),  # noqa: SLF001
-        }
-        assert bump_paths == set(_plan_format.BUMP_MANIFEST_PATHS)
-
+class TestPluginTargets:
     def test_every_marketplace_plugin_has_its_manifest(self) -> None:
         targets = bump.plugin_targets()
         assert {"agent-basics", "agent-toolkit"} <= set(targets)

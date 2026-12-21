@@ -4,7 +4,6 @@ import pathlib
 import re
 
 import pytest
-from agent_toolkit._agents_server import launch_prompts
 from agent_toolkit._common import task_documents
 from agent_toolkit._testing.delegation_contract_support import (
     _INPUT_BULLET_PATTERN,
@@ -78,21 +77,23 @@ def test_distributed_roles_have_model_types() -> None:
     _assert_role_models_registered(pathlib.Path(__file__).resolve().parent)
 
 
-@pytest.mark.parametrize("rename", [False, True])
-def test_unregistered_added_or_renamed_role_reports_filename(tmp_path: pathlib.Path, rename: bool) -> None:
-    """登録済みの集合は確認に合格し、文書だけの追加・改名は不足する名前を示して失敗する。"""
+@pytest.mark.parametrize(
+    "undeclared",
+    [
+        "# 宣言の無い役割\n",
+        "---\nmode: explore\nrequired_inputs: []\nwrites_worktree: false\n---\n# 宣言の無い役割\n",
+    ],
+)
+def test_role_without_model_type_reports_filename(tmp_path: pathlib.Path, undeclared: str) -> None:
     roles = task_documents.role_document_directory(tmp_path)
     roles.mkdir(parents=True)
-    registered_name = next(iter(launch_prompts.TASK_MODEL_TYPES))
-    registered = roles / registered_name
-    registered.write_text("# 登録済みの役割\n", encoding="utf-8")
+    (roles / "declared-role.subagent.md").write_text(
+        "---\nmode: explore\nmodel_type: chores_fast\nrequired_inputs: []\nwrites_worktree: false\n---\n# 宣言済みの役割\n",
+        encoding="utf-8",
+    )
     _assert_role_models_registered(tmp_path)
-    missing = roles / "unregistered-role.subagent.md"
-    if rename:
-        registered.rename(missing)
-    else:
-        missing.write_text("# 未登録の役割\n", encoding="utf-8")
-    with pytest.raises(AssertionError, match=r"未登録の役割文書: unregistered-role\.subagent\.md"):
+    (roles / "undeclared-role.subagent.md").write_text(undeclared, encoding="utf-8")
+    with pytest.raises(AssertionError, match=r"モデル種別を宣言していない役割文書: undeclared-role\.subagent\.md"):
         _assert_role_models_registered(tmp_path)
 
 

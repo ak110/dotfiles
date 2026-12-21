@@ -8,7 +8,7 @@ from pathlib import Path
 from agent_toolkit._agents_server import role_runtime
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root as release_stable_plugin_root
-from agent_toolkit._common import plugin_environment, plugin_root_leases, service_distribution
+from agent_toolkit._common import plugin_environment, plugin_manifest, plugin_root_leases, service_distribution
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.plugin-root")
 
@@ -40,12 +40,8 @@ def _plugin_root_is_versioned(plugin_root: Path) -> bool:
     Codexホストの配布物rootは`<cache>/agent-toolkit/<バージョン>/`であり、プラグインの更新で
     そのバージョンのディレクトリが除去される。バージョンは配布物の内側の`plugin.json`から取得する。
     """
-    manifest = plugin_root / ".claude-plugin" / "plugin.json"
-    try:
-        version = json.loads(manifest.read_text(encoding="utf-8")).get("version")
-    except OSError, UnicodeDecodeError, json.JSONDecodeError, AttributeError:
-        return False
-    if not isinstance(version, str) or not version:
+    version = plugin_manifest.text(plugin_manifest.load(plugin_root), "version")
+    if version is None:
         return False
     return any(parent.name == version for parent in (plugin_root, *plugin_root.parents))
 
@@ -106,7 +102,7 @@ def _resolve_shared_root(root: Path) -> Path:
             if isinstance(record, dict) and record.get("root_name") == root.name:
                 plugin_root_leases.register_plugin_root_use(root.parent)
                 return root
-    version = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    version = plugin_manifest.required_text(root, "version")
     identity = {
         "source": str(root.resolve()),
         "version": version,

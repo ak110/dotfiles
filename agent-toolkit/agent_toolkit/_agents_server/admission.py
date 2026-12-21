@@ -38,7 +38,7 @@ import psutil
 
 from agent_toolkit._agents_server import manager_types, shared_layout
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import file_lock, status_reader
+from agent_toolkit._common import atomic_file, file_lock, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 
 CONFIG_KEY = "agents_concurrency"
@@ -216,9 +216,7 @@ class Admission:
 
 
 def _atomic_write(path: pathlib.Path, payload: manager_types.WaitingTicket | manager_types.AdmittedTicket) -> None:
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporary, path)
+    atomic_file.atomic_write(path, json.dumps(payload, ensure_ascii=False))
 
 
 @contextlib.contextmanager

@@ -30,7 +30,27 @@ def _start_tool() -> Any:
     return tool
 
 
-def _write_declared_task_document(tmp_path: pathlib.Path, input_block: str) -> pathlib.Path:
+def _role_document_text(
+    required: tuple[str, ...],
+    *,
+    optional: tuple[str, ...] = (),
+    mode: str = "delegate",
+    model_type: str = "execute",
+    writes_worktree: bool = True,
+    body: str = "# 担当\n\n## 出力\n\n結果を返す。\n",
+) -> str:
+    lines = ["---", f"mode: {mode}", f"model_type: {model_type}", f"required_inputs: {json.dumps(list(required))}"]
+    if optional:
+        lines.append(f"optional_inputs: {json.dumps(list(optional))}")
+    lines.extend([f"writes_worktree: {str(writes_worktree).lower()}", "---"])
+    return "\n".join(lines) + "\n" + body
+
+
+def _write_declared_task_document(
+    tmp_path: pathlib.Path,
+    required: tuple[str, ...] = ("対象",),
+    **declaration: Any,
+) -> pathlib.Path:
     """agent-toolkitの役割文書の置き場所と同じ構造の一時の`<役割名>.subagent.md`を作成し、その絶対パスを返す。"""
     plugin_root = tmp_path / "plugin"
     manifest = plugin_root / ".claude-plugin" / "plugin.json"
@@ -38,9 +58,7 @@ def _write_declared_task_document(tmp_path: pathlib.Path, input_block: str) -> p
     manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
     task_document = task_documents.role_document_directory(plugin_root) / "declared.subagent.md"
     task_document.parent.mkdir(parents=True)
-    if "作業ツリーへの書込: " not in input_block:
-        input_block += "\n作業ツリーへの書込: あり"
-    task_document.write_text(f"# 担当\n\n## 入力\n\n```text\n{input_block}\n```\n\n## 出力\n\n結果を返す。\n", encoding="utf-8")
+    task_document.write_text(_role_document_text(required, **declaration), encoding="utf-8")
     return task_document
 
 

@@ -5,7 +5,6 @@ import pathlib
 import re
 import subprocess
 import sys
-import tempfile
 import typing
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
@@ -29,6 +28,7 @@ from agent_toolkit._atk.wi.repo import (
     resolve_repo_id,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
@@ -310,22 +310,7 @@ def resolve_active_targets(
 
 def atomic_write_text(path: pathlib.Path, content: str) -> None:
     """同一ディレクトリの一時ファイルから置換してUTF-8本文を原子的に保存する。"""
-    encoded = _frontmatter.normalize_newlines(content).encode("utf-8")
-    temporary_path: pathlib.Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            delete=False,
-        ) as temporary:
-            temporary.write(encoded)
-            temporary.flush()
-            temporary_path = pathlib.Path(temporary.name)
-        temporary_path.replace(path)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+    atomic_write(path, _frontmatter.normalize_newlines(content))
 
 
 def _git_head(private_notes: pathlib.Path) -> str:

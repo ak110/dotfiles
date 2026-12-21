@@ -13,7 +13,7 @@ import subprocess
 from collections.abc import Generator, Iterable
 from typing import Any
 
-from agent_toolkit._common import process_tree, runtime_environment, storage_locations
+from agent_toolkit._common import plugin_manifest, process_tree, runtime_environment, storage_locations
 lazy from agent_toolkit._common import service_distribution
 
 _VERSION_COMPONENT = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?\Z")
@@ -23,23 +23,16 @@ class PluginRootError(ValueError):
     pass
 
 
-def installed_plugin_version(root: pathlib.Path, name: str, *, host: str = "claude") -> str | None:
-    manifest = root / ("plugin.json" if host == "agy" else ".claude-plugin/plugin.json")
-    try:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict) or data.get("name") != name:
-        return None
-    version = data.get("version")
-    return version if isinstance(version, str) and version else None
+def installed_plugin_version(root: pathlib.Path, name: str) -> str | None:
+    manifest = plugin_manifest.load(root)
+    return plugin_manifest.text(manifest, "version") if plugin_manifest.text(manifest, "name") == name else None
 
 
 def agent_basics_runtime_notice(root: pathlib.Path, host: str) -> str:
     root_line = f"agent-basics plugin root: {root}"
     if _VERSION_COMPONENT.fullmatch(root.name):
         return root_line
-    version = installed_plugin_version(root, "agent-basics", host=host)
+    version = installed_plugin_version(root, "agent-basics")
     if version is None or not _VERSION_COMPONENT.fullmatch(version):
         return root_line
     return f"{root_line}\nagent-basics plugin version: {version}"
@@ -276,32 +269,24 @@ def _native_plugin_root(name: str, host: str, data: Any) -> pathlib.Path:
     if not root.is_absolute():
         raise PluginRootError(f"{host}の{name}資料rootが絶対パスでない: {root}。{action}")
     try:
-        manifest = root / ("plugin.json" if host == "agy" else ".claude-plugin/plugin.json")
-        if json.loads(manifest.read_text(encoding="utf-8")).get("name") != name or not (root / "skills").is_dir():
+        if plugin_manifest.text(plugin_manifest.read(root), "name") != name or not (root / "skills").is_dir():
             raise ValueError("manifestの論理名またはskillsが不正")
-    except (OSError, UnicodeError, ValueError, AttributeError) as error:
+    except (OSError, ValueError) as error:
         raise PluginRootError(f"{host}の{name}資料rootの実体が不正: {root}: {error}。{action}") from error
     return root.resolve()
 
 
 def sibling_plugin_root(name: str, toolkit_root: pathlib.Path) -> pathlib.Path | None:
     """開発時と公式agy生成時の同階層rootで、manifestの論理名と指定名が一致するか確かめる。"""
-    native = toolkit_root / "plugin.json"
     agy = (
         toolkit_root.name == "agent-toolkit-agy"
-        and native.is_file()
-        and json.loads(native.read_text(encoding="utf-8")).get("name") == "agent-toolkit"
+        and plugin_manifest.text(plugin_manifest.read_if_present(toolkit_root), "name") == "agent-toolkit"
     )
     suffix = name + "-agy" if agy else name
     sibling = toolkit_root.parent / suffix
     if not sibling.is_dir():
         sibling = service_distribution.source_root(toolkit_root).parent / suffix
-    manifest = sibling / ".claude-plugin/plugin.json"
-    if (
-        manifest.is_file()
-        and (sibling / "skills").is_dir()
-        and json.loads(manifest.read_text(encoding="utf-8")).get("name") == name
-    ):
+    if (sibling / "skills").is_dir() and plugin_manifest.text(plugin_manifest.read_if_present(sibling), "name") == name:
         return sibling.resolve()
     if agy:
         raise PluginRootError(f"Antigravityの正式な{name}生成rootが無いか論理名が異なる: {sibling}。" + _native_recovery("agy"))

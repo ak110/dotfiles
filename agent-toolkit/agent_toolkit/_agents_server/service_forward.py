@@ -30,6 +30,7 @@ from agent_toolkit._common import (
     file_lock,
     mcp_environment,
     plugin_environment,
+    plugin_manifest,
     plugin_root_leases,
     runtime_environment,
     service_alive,
@@ -88,7 +89,7 @@ _RECENT_NS = 2_000_000_000
 
 
 def plugin_version(root: pathlib.Path) -> str:
-    return json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    return plugin_manifest.required_text(root, "version")
 
 
 def code_identity(root: pathlib.Path, directory: pathlib.Path) -> tuple[str, str]:

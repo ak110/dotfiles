@@ -16,7 +16,6 @@ import functools
 import os
 import pathlib
 import re
-import secrets
 import shutil
 import stat
 import subprocess
@@ -45,6 +44,7 @@ from agent_toolkit._atk.managed_temp.ownership import owner_token as owner_token
 from agent_toolkit._atk.managed_temp.removal import PLUGIN_ROOT_PREFIX, plugin_root_in_use, remove_tree
 from agent_toolkit._atk.managed_temp.sweep_lock import persistent_lock_path, sweep_access
 from agent_toolkit._common import (
+    atomic_file,
     plugin_root_leases,
     private_directory,
     registry_index,
@@ -137,14 +137,9 @@ def _sweep_due(
 def _save_sweep_time(state_root: pathlib.Path, now_ns: int, *, record_name: str = _RECORD_NAME) -> None:
     """掃引を終えた時刻を置き換える。書けない場合は次回の起動が掃引するだけなので、失敗を報告しない。"""
     record = state_root / record_name
-    temporary = record.with_name(f".last-sweep-{secrets.token_hex(8)}.tmp")
-    try:
+    with contextlib.suppress(OSError):
         record.parent.mkdir(mode=private_directory.MODE, exist_ok=True)
-        temporary.write_text(f"{now_ns}\n", encoding="ascii")
-        os.replace(temporary, record)
-    except OSError:
-        with contextlib.suppress(OSError):
-            temporary.unlink(missing_ok=True)
+        atomic_file.atomic_write(record, f"{now_ns}\n")
 
 
 def _disk_usage(path: pathlib.Path) -> typing.Any:

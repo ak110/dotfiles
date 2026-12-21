@@ -3,23 +3,17 @@
 from __future__ import annotations
 
 import dataclasses
-import json
 import pathlib
 import re
 from collections.abc import Callable
 
-from agent_toolkit._common import task_documents
+from agent_toolkit._common import plugin_manifest, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.plugin_roots import PluginRootError
 
 
 def manifest_version(root: pathlib.Path) -> str | None:
-    try:
-        data = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    except OSError, UnicodeError, ValueError:
-        return None
-    version = data.get("version") if isinstance(data, dict) else None
-    return version if isinstance(version, str) and version else None
+    return plugin_manifest.text(plugin_manifest.load(root), "version")
 
 
 @dataclasses.dataclass(frozen=True)

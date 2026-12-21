@@ -24,7 +24,14 @@ from agent_toolkit._agents_server import load_breakdown, plugin_root
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import host_homes, private_directory, process_tree, service_distribution, watch_observer
+from agent_toolkit._common import (
+    host_homes,
+    plugin_manifest,
+    private_directory,
+    process_tree,
+    service_distribution,
+    watch_observer,
+)
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
@@ -462,7 +469,7 @@ class ClaudePluginReloader:
         explicit_root = None
         for index, item in enumerate(self.options.get("plugins", [])):
             root = Path(item["path"])
-            manifest = json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+            manifest = plugin_manifest.read(root)
             if manifest.get("name") == "agent-toolkit":
                 if self._toolkit_index is not None:
                     raise PluginReloadError("明示toolkitが複数ある。SDK options.pluginsを確認する")
@@ -849,11 +856,12 @@ class ClaudePluginReloader:
         expected: dict[Path, tuple[str, str | None]] = {}
         for item in self.options.get("plugins", []):
             root = Path(item["path"]).resolve()
-            manifest_path = root / ".claude-plugin/plugin.json"
             try:
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest = plugin_manifest.read(root)
             except FileNotFoundError as error:
                 raise PluginReloadError(f"明示プラグインのmanifestがない: {root}。SDK options.pluginsを確認する") from error
+            except plugin_manifest.PluginManifestError as error:
+                raise PluginReloadError(f"プラグインのmanifestが不正: {root}。nameとversionを確認する") from error
             name, version = manifest.get("name"), manifest.get("version")
             if not isinstance(name, str) or not name or version is not None and not isinstance(version, str):
                 raise PluginReloadError(f"プラグインのmanifestが不正: {root}。nameとversionを確認する")

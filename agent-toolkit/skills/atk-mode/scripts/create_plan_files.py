@@ -203,6 +203,7 @@ def _finalize_candidate(
             temporary_paths.append(_write_temporary(directory, stem, suffix, content))
 
         for (path, content, _suffix), temporary_path in zip(targets, temporary_paths, strict=True):
+            # 既存の計画を上書きしないよう、置換するatomic_writeではなくos.linkで置く。  pyfltr: allow-comment
             try:
                 os.link(temporary_path, path)
             except FileExistsError as error:

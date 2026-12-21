@@ -9,7 +9,6 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -17,7 +16,7 @@ if not __package__:
     # `install.sh`・`install.ps1`はファイルのパスで起動するため、配布物のルートを加える。  # pyfltr: allow-comment
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from agent_toolkit._common import storage_locations  # noqa: E402
+from agent_toolkit._common import atomic_file, storage_locations  # noqa: E402
 
 Mode = Literal["full", "minimal"]
 MODES = ("full", "minimal")
@@ -61,18 +60,9 @@ def select(value: str | None = None) -> Mode:
             settings.pop("dotfiles_mode", None)
         else:
             settings["dotfiles_mode"] = value
-        path = configuration_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-                temporary = Path(stream.name)
-                json.dump(settings, stream, ensure_ascii=False, indent=2, sort_keys=True)
-                stream.write("\n")
-            os.replace(temporary, path)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        atomic_file.atomic_write(
+            configuration_path(), json.dumps(settings, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        )
     mode = value if value is not None else resolve()
     os.environ[MODE_ENV] = mode
     return mode

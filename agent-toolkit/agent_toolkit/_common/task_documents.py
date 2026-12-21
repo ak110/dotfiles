@@ -20,6 +20,7 @@ from collections.abc import Collection, Mapping
 import markdown_it
 import yaml
 
+from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common.markdown_headings import h2_section_bodies, top_level_atx_headings
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -379,11 +380,7 @@ class TaskDocumentDeclaration:
 
 
 def is_agent_toolkit_plugin_root(root: pathlib.Path) -> bool:
-    try:
-        manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    except OSError, UnicodeError, json.JSONDecodeError:
-        return False
-    return isinstance(manifest, dict) and manifest.get("name") == "agent-toolkit"
+    return plugin_manifest.text(plugin_manifest.load(root), "name") == "agent-toolkit"
 
 
 def is_agent_toolkit_task_document(path: pathlib.Path) -> bool:

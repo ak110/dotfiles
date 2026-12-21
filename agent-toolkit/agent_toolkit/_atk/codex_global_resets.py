@@ -11,14 +11,13 @@ from __future__ import annotations
 import http.client
 import json
 import logging
-import os
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import usage_observation
+from agent_toolkit._common import atomic_file, usage_observation
 
 _LOG = logging.getLogger(__name__)
 
@@ -100,15 +99,10 @@ def _cached(now: float) -> tuple[bool, dict[str, Any] | None]:
 
 
 def _save(now: float, value: dict[str, Any] | None) -> None:
-    path = _cache_path()
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(json.dumps({"fetched_at": now, "value": value}, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(path)
+        atomic_file.atomic_write(_cache_path(), json.dumps({"fetched_at": now, "value": value}, ensure_ascii=False))
     except OSError as error:
         _LOG.warning("Codexの全体リセットの予測を保存できない: %s", type(error).__name__)
-        temporary.unlink(missing_ok=True)
 
 
 def read(*, now: float | None = None) -> dict[str, Any] | None:
