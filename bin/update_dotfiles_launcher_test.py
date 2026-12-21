@@ -424,6 +424,10 @@ def test_logs_public_launcher_reads_saved_log_without_writing_state(
 def test_launcher_replacement_preserves_update_exit(tmp_path: pathlib.Path, version: str, run_exit: int, real_uv: str) -> None:
     environment = dict(os.environ)
     environment.pop("CODEX_THREAD_ID", None)
+    if version != "current":
+        # pyfltr: allow-comment 旧版のランチャーは凍結指定を外せないため、継承の確認は今の版だけで行う。
+        environment.pop("UV_FROZEN", None)
+        environment.pop("UV_LOCKED", None)
     home = tmp_path / "home"
     native_uv = home / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")
     native_uv.parent.mkdir(parents=True)
