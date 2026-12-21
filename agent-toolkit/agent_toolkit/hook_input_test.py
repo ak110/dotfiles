@@ -192,7 +192,7 @@ class TestStandardInputAndPayloadDump:
         assert result.returncode == 0
         assert not result.stderr
         assert output["session_id"] == ""
-        assert "会話IDが不正" in output["hookSpecificOutput"]["additionalContext"]
+        assert "セッションIDが不正" in output["hookSpecificOutput"]["additionalContext"]
 
     def test_module_import_error_uses_utf8_stderr(self, tmp_path: pathlib.Path) -> None:
         entrypoint = self._copy_entrypoint(tmp_path)

@@ -21,7 +21,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, TypedDict
 
-from agent_toolkit._common import model_pricing, payg_budget, payg_wallet, session_registry, state_paths, usage_observation
+from agent_toolkit._common import delivery_class as delivery_classes
+from agent_toolkit._common import (
+    model_pricing,
+    payg_budget,
+    payg_ledgers,
+    payg_wallet,
+    session_registry,
+    state_paths,
+    usage_observation,
+)
 from agent_toolkit._common.rejection import Check
 
 MICRO_USD = 1_000_000
@@ -59,13 +68,24 @@ CREATE TABLE IF NOT EXISTS payg_turn(
     outcome TEXT,
     actual INTEGER
 );
+CREATE TABLE IF NOT EXISTS payg_confirmed(
+    engine TEXT NOT NULL,
+    account TEXT NOT NULL,
+    week TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    measured_at INTEGER NOT NULL,
+    PRIMARY KEY(engine, account, week, session_id)
+);
 CREATE INDEX IF NOT EXISTS payg_turn_launch ON payg_turn(engine, launch, turn);
 CREATE INDEX IF NOT EXISTS payg_turn_history ON payg_turn(engine, model, role, actual);
 """
 
 
 class Refused(ValueError):
-    """従量課金の新しいturnを開始しない判定。 pyfltr: allow-comment"""
+    """従量課金の新しいturnを開始しない判定。本文を渡す前に確定するため、追送では未配送になる。 pyfltr: allow-comment"""
+
+    delivery_class = delivery_classes.RESENDABLE
 
 
 @dataclasses.dataclass(frozen=True)
@@ -178,35 +198,99 @@ class Spending:
             return None
         return max([priced, *(sample / MICRO_USD for sample in samples)])
 
-    def _windows(
-        self, db: sqlite3.Connection, engine: str, account: str, week: datetime.datetime
-    ) -> dict[str, tuple[payg_budget.Window, ...]]:
-        windows: dict[str, list[payg_budget.Window]] = {}
-        starts = _session_starts(db)
-        for session_id, started_at, ended_at, settled_until, actual in db.execute(
-            "SELECT session_id, started_at, ended_at, settled_until, actual FROM payg_turn WHERE engine=? AND account=?"
-            " AND session_id IS NOT NULL AND (outcome IS NULL OR outcome IN ('finished', 'failed'))"
-            " AND (ended_at IS NULL OR ended_at>=?)",
-            (engine, account, week.timestamp() - LATE_RESPONSE_SECONDS),
-        ):
-            # 精算に使った区切りまでを確定額から外す。精算前は終了後の応答を待つ区切りまで外す。  pyfltr: allow-comment
-            # 区切りを残す前の版で精算した行は、その版と同じく終了の記録までを外す。  pyfltr: allow-comment
-            end = (
-                settled_until
-                if settled_until is not None
-                else None
-                if ended_at is None
-                else ended_at
-                if actual is not None
-                else _settlement_end(starts, session_id, started_at, ended_at)
-            )
-            windows.setdefault(session_id, []).append(
-                (
-                    datetime.datetime.fromtimestamp(started_at, datetime.UTC),
-                    None if end is None else datetime.datetime.fromtimestamp(end, datetime.UTC),
+    def _tracked(
+        self, wallet_topology: payg_wallet.Topology, week: datetime.datetime, reported: dict[str, float]
+    ) -> dict[str, payg_budget.Tracked]:
+        """実績を財布へ計上したturnの期間と額を、sessionごとに返す。  pyfltr: allow-comment
+
+        計上していないturnは含めない。その使用額は確定額の側に残り、どこにも数えない時間が生じない。
+        `reported`は、実行中のturnの実績をこの判定で計上した時刻である。
+        """
+        posted = self._ledger().posted(wallet_topology, week.date())
+        windows: dict[str, list[payg_ledgers.Window]] = {}
+        amounts: dict[str, int] = {}
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            assert db is not None
+            rows = db.execute(
+                "SELECT request, session_id, started_at, COALESCE(settled_until, ended_at), actual FROM payg_turn"
+                " WHERE engine=? AND account=? AND session_id IS NOT NULL",
+                (wallet_topology.wallet.engine, wallet_topology.wallet.account),
+            ).fetchall()
+        for request, session_id, started_at, end, actual in rows:
+            if request not in posted:
+                continue
+            amounts[session_id] = amounts.get(session_id, 0) + posted[request]
+            until = reported.get(request) if actual is None else end
+            if until is not None:
+                windows.setdefault(session_id, []).append(
+                    (
+                        datetime.datetime.fromtimestamp(started_at, datetime.UTC),
+                        datetime.datetime.fromtimestamp(until, datetime.UTC),
+                    )
                 )
+        return {
+            session_id: payg_budget.Tracked(tuple(items), amounts[session_id] / MICRO_USD)
+            for session_id, items in windows.items()
+        }
+
+    def _confirmed(
+        self, wallet_topology: payg_wallet.Topology, week: datetime.datetime, provider: str, now: datetime.datetime
+    ) -> tuple[int, int]:
+        """財布の実績と重ならない今週の使用額（確定額）と、その版を返す。  pyfltr: allow-comment
+
+        額はsessionごとに残し、下げるのは、残した額より後に測り始めた実測で、そのsessionの全ての記録を読めた時だけにする。
+        登録簿や記録を読めないsession、週の途中で別の接続へ移って対象から外れたsessionは、残した額を保つ。
+        """
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+        measured_at = time.time_ns()
+        reported = self._refresh_charges(wallet_topology, now)
+        spend = payg_budget.UntrackedSpend(self._tracked(wallet_topology, week, reported))
+        payg_budget.weekly_payg_spend_usd(
+            wallet_topology.wallet.engine,
+            codex_payg_provider=provider,
+            now=now,
+            state_root=self._state_root,
+            untracked=spend,
+            **self._homes,
+        )
+        engine, account = wallet_topology.wallet.engine, wallet_topology.wallet.account
+        previous = self._ledger().current_policy(wallet_topology, week.date())
+        key = (engine, account, week.date().isoformat())
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+            db.execute("DELETE FROM payg_confirmed WHERE week<?", ((week - datetime.timedelta(days=7)).date().isoformat(),))
+            kept = {
+                session_id: (amount, measured)
+                for session_id, amount, measured in db.execute(
+                    "SELECT session_id, amount, measured_at FROM payg_confirmed WHERE engine=? AND account=? AND week=?", key
+                )
+            }
+            # 内訳を残す前の版の確定額は、全てを読めた実測で置き換えるまで、空の会話IDの行で下限にする。  pyfltr: allow-comment
+            floor = kept.pop("", None)
+            if floor is None:
+                old = previous.other_confirmed if previous is not None else None
+                floor = (0 if old is None else old, 0)
+            if spend.complete:
+                floor = (0, measured_at)
+            rows = {"": floor}
+            for group in spend.groups:
+                known = [kept.pop(session_id) for session_id in group.sessions if session_id in kept]
+                amount = _micro(group.usd)
+                stamp = max([measured_at, *(measured for _, measured in known)])
+                if not group.readable or any(measured > measured_at for _, measured in known):
+                    amount = max(amount, sum(value for value, _ in known))
+                rows |= {session_id: (0, stamp) for session_id in group.sessions}
+                rows[group.sessions[0]] = (amount, stamp)
+            db.executemany(
+                "INSERT OR REPLACE INTO payg_confirmed VALUES (?, ?, ?, ?, ?, ?)",
+                [(*key, session_id, amount, measured) for session_id, (amount, measured) in rows.items()],
             )
-        return {session_id: tuple(items) for session_id, items in windows.items()}
+            confirmed = sum(amount for name, (amount, _) in rows.items() if name) + sum(amount for amount, _ in kept.values())
+            # 版は書き込みの順に決め、先に求めた額が後から求めた額を上書きしないようにする。  pyfltr: allow-comment
+            return max(confirmed, floor[0]), time.time_ns()
 
     def open(
         self,
@@ -254,12 +338,10 @@ class Spending:
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
-            windows = self._windows(db, engine, status.account, week)
             latest = db.execute(
                 "SELECT request, attempt FROM payg_turn WHERE engine=? AND launch=? AND turn=? ORDER BY attempt DESC LIMIT 1",
                 (engine, launch, turn),
             ).fetchone()
-        self._refresh_charges(wallet_topology, now)
         attempt = 1
         if latest is not None:
             active = {receipt.request.key for receipt in ledger.unsettled(wallet_topology) or ()}
@@ -276,28 +358,19 @@ class Spending:
             remote = reserve_shared(status, request)
             receipt = ledger.mirror(wallet_topology, remote)
         else:
-            own = payg_budget.weekly_payg_spend_usd(
-                engine,
-                codex_payg_provider=codex_payg_provider,
-                now=now,
-                state_root=self._state_root,
-                excluded_windows=windows,
-                **self._homes,
-            )
+            own, revision = self._confirmed(wallet_topology, week, codex_payg_provider, now)
             peers = status.used_usd - (status.used_usd if status.own_used_usd is None else status.own_used_usd)
-            previous = ledger.current_policy(wallet_topology, week.date())
-            confirmed = _micro(own + max(0.0, peers))
-            if previous is not None and previous.other_confirmed is not None:
-                confirmed = max(confirmed, previous.other_confirmed)
+            confirmed = own + _micro(max(0.0, peers))
             ledger.record_policy(
                 wallet_topology,
                 payg_wallet.Policy(
                     week=week.date(),
-                    revision=time.time_ns(),
+                    revision=revision,
                     budget=None if status.unlimited or status.budget_usd is None else _micro(status.budget_usd),
                     other_confirmed=confirmed,
                     valid_until=now.timestamp() + POLICY_SECONDS,
                 ),
+                measured=True,
             )
             policy = ledger.current_policy(wallet_topology, week.date())
             if policy is None or now.timestamp() >= policy.valid_until:
@@ -354,6 +427,20 @@ class Spending:
             f"今回の見込み${estimate:.2f}、反映遅れの余裕${status.margin_usd:.2f}、{reserved}週予算{budget}）"
         )
 
+    def fits(self, status: payg_budget.PaygBudgetStatus, model: str | None, role: str) -> bool:
+        """仮計上せずに、新しいturnの見込み額が今の週予算に収まるかを返す。確定の判定は`open`が行う。 pyfltr: allow-comment"""
+        status = self.with_reservations(status)
+        if not status.allowed:
+            return False
+        if status.unlimited or status.budget_usd is None:
+            return True
+        estimate = self.estimate_usd(status.engine, model, role)
+        reserve = self.estimate_usd("claude", None, "orchestrate") if status.engine == "claude" and role == "delegate" else 0.0
+        if estimate is None or reserve is None:
+            return False
+        needed = _micro(status.used_usd) + _micro(status.reserved_usd) + _micro(status.margin_usd)
+        return needed + _micro(estimate) + _micro(reserve) <= _micro(status.budget_usd)
+
     def bind(self, turn: Turn, session_id: str) -> None:
         """起動後に分かったsession IDを結び付け、そのturnの明細を確定額から外す。 pyfltr: allow-comment"""
         with self._write() as db:
@@ -371,17 +458,20 @@ class Spending:
                 (self._clock().timestamp(), outcome, session_id, turn.request),
             )
 
-    def _refresh_charges(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> None:
+    def _refresh_charges(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> dict[str, float]:
+        """実行中のturnの実績を計上し、計上できたturnの、実績に含めた終わりの時刻を返す。  pyfltr: allow-comment"""
+        reported: dict[str, float] = {}
         ledger = self._ledger()
         receipts = ledger.legacy_finished(wallet_topology, payg_budget.week_start_jst(now).date())
         active = ledger.unsettled(wallet_topology) or frozenset()
         if not (receipts or active):
-            return
+            return reported
         wallet = wallet_topology.wallet
         with usage_observation.allocation_database(self._root, write=False) as db:
             assert db is not None
             if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
-                return
+                return reported
+            starts = _session_starts(db)
             query = (
                 "SELECT session_id, started_at, COALESCE(settled_until, ended_at), actual FROM payg_turn WHERE request=?"
                 if _has_settled_until(db)
@@ -394,7 +484,8 @@ class Spending:
             if receipt in active:
                 if ended_at is not None or started_at >= now.timestamp():
                     continue
-                ended_at = now.timestamp()
+                following = _following_start(starts, session_id, started_at)
+                ended_at = now.timestamp() if following is None else min(following, now.timestamp())
             elif ended_at is None or actual is None:
                 continue
             started = datetime.datetime.fromtimestamp(started_at, datetime.UTC)
@@ -403,7 +494,9 @@ class Spending:
                 items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
                 if actual is None or sum(item.amount for item in items) >= actual:
                     phase = "running" if receipt in active else "finished"
-                    ledger.report(wallet_topology, receipt, payg_wallet.Report(phase=phase, charges=items))
+                    if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase=phase, charges=items)):
+                        reported[receipt.request.key] = ended_at
+        return reported
 
     def _completion(self, session_id: str, engine: str, turn: str, started_at: float) -> float | None:
         try:
@@ -443,7 +536,10 @@ class Spending:
         for request, engine, account, session_id, started_at, ended_at, outcome, turn in pending:
             recovered = ended_at is None
             if recovered:
-                ended_at = self._completion(session_id, engine, turn, started_at)
+                # 同じ会話の次のturnが始まっていれば、終了を記録できなかったturnも終わっている。  pyfltr: allow-comment
+                ended_at = self._completion(session_id, engine, turn, started_at) or _following_start(
+                    starts, session_id, started_at
+                )
                 if ended_at is None:
                     continue
             wallet_topology = topology(engine, account, self._host)
@@ -511,22 +607,10 @@ class Spending:
         self.settle()
         local = topology(status.engine, status.account, self._host)
         now = self._clock()
-        self._refresh_charges(local, now)
-        with self._write() as db:
-            assert db is not None
-            self._execute_schema(db)
-            windows = self._windows(db, status.engine, status.account, status.week_start)
-        other = payg_budget.weekly_payg_spend_usd(
-            status.engine,
-            codex_payg_provider=provider,
-            now=now,
-            state_root=self._state_root,
-            excluded_windows=windows,
-            **self._homes,
-        )
+        other, _ = self._confirmed(local, status.week_start, provider, now)
         ledger = self._ledger()
         posted, unposted = ledger.totals(local, status.week_start.date(), standalone=True)
-        confirmed = _micro(other) + posted
+        confirmed = other + posted
         return max(_micro(status.used_usd), confirmed), confirmed, unposted, ledger.reports(local, requests)
 
     def reserved_usd(self, engine: str, account: str) -> float:
@@ -575,9 +659,13 @@ def _session_starts(db: sqlite3.Connection) -> dict[str, list[float]]:
     return starts
 
 
+def _following_start(starts: dict[str, list[float]], session_id: str | None, started_at: float) -> float | None:
+    return next((start for start in starts.get(session_id or "", ()) if start > started_at), None)
+
+
 def _settlement_end(starts: dict[str, list[float]], session_id: str | None, started_at: float, ended_at: float) -> float:
     """turnの実績に数える応答の終わり。同じ会話の次のturnの開始か、終了の記録から待つ時間の後。 pyfltr: allow-comment"""
-    following = next((start for start in starts.get(session_id or "", ()) if start > started_at), None)
+    following = _following_start(starts, session_id, started_at)
     if following is not None:
         return max(ended_at, following)
     return ended_at + LATE_RESPONSE_SECONDS

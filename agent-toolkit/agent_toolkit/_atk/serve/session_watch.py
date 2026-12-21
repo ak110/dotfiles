@@ -7,7 +7,6 @@ watchdogは監視の開始時に遅延importする。
 発話を持たない記録（Codexを起動しただけで入力しなかった記録など）は、選んでも本文がほぼ空になるためである。
 """
 
-import contextlib
 import dataclasses
 import json
 import logging
@@ -19,6 +18,7 @@ import typing
 
 from agent_toolkit._atk.serve import session_delegations
 from agent_toolkit._atk.session_record_format import CODEX_ROLLOUT_PREFIX, RECORD_SUFFIX, as_text
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text
 lazy from agent_toolkit._common import watch_observer
 
@@ -339,14 +339,9 @@ class RecordSummaryIndex:
             self._dirty = False
             self._saved_at = time.monotonic()
         content = json.dumps({"version": self._CACHE_VERSION, "records": records}, ensure_ascii=False, separators=(",", ":"))
-        temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(content, encoding="utf-8")
-            temporary.replace(path)
+            atomic_write(path, content)
         except OSError as error:
-            with contextlib.suppress(OSError):
-                temporary.unlink()
             if not self._save_warned:
                 logger.warning(
                     "セッション一覧の索引を保存できません。次回の起動でも全件を読み直します。"

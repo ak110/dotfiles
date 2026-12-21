@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import service, service_transport, service_types
+from agent_toolkit._agents_server.service_acceptance import ServiceAcceptance
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment
@@ -31,7 +32,7 @@ async def test_main_loop_survives_transient_registry_read_failure(
     caller = runtime_environment.CallerContext(dict(os.environ), tmp_path)
     directory = service_transport.namespace(caller)
     GenerationRegistry(directory).reserve("old", tmp_path / "old", "1.0.0")
-    current = ServiceCoordinator._current
+    current = ServiceAcceptance._current
     failures: list[str] = []
 
     def flaky(self: ServiceCoordinator) -> dict:
@@ -40,7 +41,7 @@ async def test_main_loop_survives_transient_registry_read_failure(
             raise OSError("受付世代を一時的に読めない")
         return current(self)
 
-    monkeypatch.setattr(ServiceCoordinator, "_current", flaky)
+    monkeypatch.setattr(ServiceAcceptance, "_current", flaky)
     stop = asyncio.Event()
     serving = asyncio.create_task(service.run(directory, "old", stop=stop))
     try:
@@ -173,7 +174,7 @@ async def test_retiring_generation_redirects_after_transient_target_read_failure
 
     pyfltr: allow-comment
     """
-    current, can_retire = ServiceCoordinator._current, ServiceCoordinator.can_retire
+    current, can_retire = ServiceAcceptance._current, ServiceCoordinator.can_retire
     retiring: list[bool] = []
     failures: list[str] = []
 
@@ -190,7 +191,7 @@ async def test_retiring_generation_redirects_after_transient_target_read_failure
         return current(self)
 
     monkeypatch.setattr(ServiceCoordinator, "can_retire", observed_can_retire)
-    monkeypatch.setattr(ServiceCoordinator, "_current", flaky)
+    monkeypatch.setattr(ServiceAcceptance, "_current", flaky)
     events, disconnected = await _retire_with_forwarders(tmp_path, monkeypatch, ["forwarder"])
     assert (failures, events, disconnected) == (["old"], {"forwarder": ["redirect:new", "closed"]}, ["forwarder"])
 

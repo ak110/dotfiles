@@ -14,7 +14,14 @@ from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import run_skill_progress, run_skill_state
-from agent_toolkit._common import diagnostic_process, display_time, host_homes, session_record_paths, session_review
+from agent_toolkit._common import (
+    diagnostic_process,
+    display_time,
+    host_homes,
+    plugin_manifest,
+    session_record_paths,
+    session_review,
+)
 from agent_toolkit._common.diagnostic_redaction import (
     ByteDiagnosticLine,
     diagnostic_excerpt,
@@ -56,7 +63,7 @@ def _portable_values(value: Any) -> Any:
 
 
 def plugin_version(root: pathlib.Path) -> str:
-    return json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+    return plugin_manifest.required_text(root, "version")
 
 
 class PluginSource(TypedDict):

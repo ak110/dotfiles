@@ -162,8 +162,8 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     inventory = args.release is not None and state_file.current(runner.root(), orchestrator_identity.own_session()) is not None
     if delegated_session.is_delegated(os.environ) and not inventory:
         outcome.report_failure(
-            "オーケストレーターへ伝えられるのはユーザーが起動した会話だけ",
-            next_action="ユーザーに/interveneの会話から伝えてもらう",
+            "オーケストレーターへ伝えられるのはユーザーが起動したセッションだけ",
+            next_action="ユーザーに/interveneのセッションから伝えてもらう",
             check=Check.AUTHORITY,
         )
         return USAGE_ERROR
@@ -315,7 +315,7 @@ def _status_lines(ident: str, seen: message_box.Observation) -> list[str]:
         at = display_time.format_display_time(mark.at) if mark.at is not None else "時刻不明"
         who = f"{mark.where}のスーパーバイザー{mark.owner}"
         if mark.kind == message_box.DELIVERED:
-            lines.append(f"状態: 配達の印あり（{who}、{at}）。その会話のオーケストレーターのturnの区切りで届く")
+            lines.append(f"状態: 配達の印あり（{who}、{at}）。そのセッションのオーケストレーターのturnの区切りで届く")
         else:
             lines.append(f"状態: 取り下げ（{who}、{at}）。配達されない")
     if seen.everywhere and seen.outcome is message_box.Outcome.DELIVERED:

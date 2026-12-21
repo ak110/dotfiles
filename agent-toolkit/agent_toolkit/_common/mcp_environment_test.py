@@ -1,15 +1,14 @@
 import pytest
 
-from agent_toolkit._common import mcp_environment, proxy_environment
+from agent_toolkit._common import mcp_environment
 
 
-def test_environment_names_preserve_supplied_names_and_proxy_identity() -> None:
+def test_environment_names_preserve_supplied_names() -> None:
     setting_names = ("AGENT_TOOLKIT_CONFIG_BASE_ENGINE", "http_proxy", "AGENT_TOOLKIT_CONFIG_NEW_SETTING")
     names = mcp_environment.environment_variable_names(setting_names)
     assert set(setting_names) <= set(names)
     assert names.count("http_proxy") == 1
     assert names.index("AGENT_TOOLKIT_CONFIG_BASE_ENGINE") < names.index("AGENT_TOOLKIT_CONFIG_NEW_SETTING")
-    assert proxy_environment.PROXY_ENVIRONMENT_VARIABLES is mcp_environment.PROXY_ENVIRONMENT_VARIABLES
     assert {"AGENT_TOOLKIT_RUNTIME_DATA", "UV_PROJECT_ENVIRONMENT"} <= set(names)
     assert not {"CLAUDE_PLUGIN_DATA", "PLUGIN_DATA"} & set(names)
 

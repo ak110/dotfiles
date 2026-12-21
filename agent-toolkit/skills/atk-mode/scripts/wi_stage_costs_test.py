@@ -473,6 +473,15 @@ def test_period_uses_scheduler_id_kept_by_supervisor_and_warns_about_pruned_gene
     assert after["modes"]["scheduler"] == before["modes"]["scheduler"]
     assert not any("常駐スケジューラーの記録" in warning for warning in after["warnings"])
     assert any("保持期間" in warning for warning in after["warnings"])
+    supervisor.write_text(json.dumps({**value, "legacy_scheduler_id": None}), encoding="utf-8")
+    unused = _run(homes, capsys, *period)
+    assert not any("常駐スケジューラーの記録" in warning for warning in unused["warnings"])
+    supervisor.unlink()
+    unknown = _run(homes, capsys, *period)
+    assert any("常駐スケジューラーの記録" in warning for warning in unknown["warnings"])
+    supervisor.write_text(
+        json.dumps({**value, "legacy_scheduler_id": SCHEDULER, "orchestrators_pruned_until": pruned_until}), encoding="utf-8"
+    )
     later = _run(homes, capsys, "period", "--since", "2026-12-06T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
     assert not any("保持期間" in warning for warning in later["warnings"])
 

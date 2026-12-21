@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import subprocess
 from typing import Any
@@ -46,6 +47,9 @@ def _case(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[path
     return directory, notes
 
 
+_LONG_RECORD = "# develop公開 pub9\n" + "- 途中の経過\n" * 120 + "- 残: sthenoの反映\n"
+
+
 def _parts(text: str) -> dict[str, str]:
     """見出しの名前（括弧の前）ごとの本文。  pyfltr: allow-comment"""
     sections = [part.partition("\n\n") for part in text.split("\n### ")[1:]]
@@ -55,7 +59,7 @@ def _parts(text: str) -> dict[str, str]:
 def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: tuple[pathlib.Path, pathlib.Path]) -> None:
     directory, notes = case
     publications = directory.parent / "publications"
-    for name, body in (("short", "developへ送信済み"), ("long", "長" * boot_state.PENDING_LIMIT_BYTES)):
+    for name, body in (("short", "developへ送信済み"), ("long", _LONG_RECORD)):
         (publications / name).mkdir(parents=True)
         (publications / name / "pending.md").write_text(body, encoding="utf-8")
 
@@ -66,13 +70,25 @@ def test_the_boot_state_covers_lanes_workers_and_unfinished_publications(case: t
     lanes = parts["レーン"]
     assert "残り2件（20261207-100200-001.md、20261207-100300-001.md）、処置済み0件" in lanes
     assert "integration_ready" in lanes and "統合の段階: finalized" in lanes
-    assert "他の会話のリースを含む" in lanes
+    assert "他のセッションのリースを含む" in lanes
     assert "lane-03" not in lanes, "回収を終えた登録は載せない"
     assert "- lane-01の担当: worker-1（claude/opus/medium、completed、結果は未回収）" in parts["担当"]
     assert "- 名前なし: worker-2（running）" in parts["担当"]
     pending = parts["完了していない公開"]
     assert "> developへ送信済み" in pending
-    assert f"{publications / 'long' / 'pending.md'}（長いため全文は載せていない）" in pending and "長長" not in pending
+    assert f"{publications / 'long' / 'pending.md'}（122行。扱う時に開く）" in pending and "途中の経過" not in pending
+    assert "> develop公開 pub9" in pending and "> 末尾: 残: sthenoの反映" in pending
+
+
+def test_accumulated_publications_stay_small_and_newest_first(tmp_path: pathlib.Path) -> None:
+    for index in range(41):
+        path = tmp_path / "publications" / f"dotfiles-{index:02}" / "pending.md"
+        path.parent.mkdir(parents=True)
+        path.write_text(_LONG_RECORD, encoding="utf-8")
+        os.utime(path, (index, index))
+    rows = list(boot_state.publications(tmp_path))
+    assert len(rows) == 41 and "dotfiles-40" in rows[0] and "dotfiles-00" in rows[-1]
+    assert max(map(len, rows)) < len(str(tmp_path)) + 400
 
 
 def test_new_orchestrator_gets_review_condition_counts_without_evidence(

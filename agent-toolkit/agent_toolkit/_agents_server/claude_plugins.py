@@ -24,7 +24,14 @@ from agent_toolkit._agents_server import load_breakdown, plugin_root
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import host_homes, private_directory, process_tree, service_distribution, watch_observer
+from agent_toolkit._common import (
+    host_homes,
+    plugin_manifest,
+    private_directory,
+    process_tree,
+    service_distribution,
+    watch_observer,
+)
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
@@ -81,6 +88,14 @@ _IN_USE_DIRECTORY = ".in_use"
 入力の内容ではないため変更通知から外す。外さないと、再読み込みの一覧取得そのものが次の再読み込みを起こし、
 一覧取得の所要の周期で再読み込みを繰り返す。
 """
+
+
+def _link_or_copy(source: str, destination: str) -> None:
+    # 世代と切替先は書き換えずに丸ごと差し替えるため、内容を複製せずに実体を共有する。  pyfltr: allow-comment
+    try:
+        os.link(source, destination)
+    except OSError:
+        shutil.copy2(source, destination)
 
 
 @load_breakdown.measure("fingerprint")
@@ -462,7 +477,7 @@ class ClaudePluginReloader:
         explicit_root = None
         for index, item in enumerate(self.options.get("plugins", [])):
             root = Path(item["path"])
-            manifest = json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+            manifest = plugin_manifest.read(root)
             if manifest.get("name") == "agent-toolkit":
                 if self._toolkit_index is not None:
                     raise PluginReloadError("明示toolkitが複数ある。SDK options.pluginsを確認する")
@@ -742,7 +757,7 @@ class ClaudePluginReloader:
         previous = self._area / "previous"
         try:
             candidate = private_directory.make_temporary(self._area, "mirror-")
-            shutil.copytree(generation, candidate, dirs_exist_ok=True, symlinks=True)
+            shutil.copytree(generation, candidate, dirs_exist_ok=True, symlinks=True, copy_function=_link_or_copy)
             if self._mirror.exists():
                 os.replace(self._mirror, previous)
             try:
@@ -849,11 +864,12 @@ class ClaudePluginReloader:
         expected: dict[Path, tuple[str, str | None]] = {}
         for item in self.options.get("plugins", []):
             root = Path(item["path"]).resolve()
-            manifest_path = root / ".claude-plugin/plugin.json"
             try:
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest = plugin_manifest.read(root)
             except FileNotFoundError as error:
                 raise PluginReloadError(f"明示プラグインのmanifestがない: {root}。SDK options.pluginsを確認する") from error
+            except plugin_manifest.PluginManifestError as error:
+                raise PluginReloadError(f"プラグインのmanifestが不正: {root}。nameとversionを確認する") from error
             name, version = manifest.get("name"), manifest.get("version")
             if not isinstance(name, str) or not name or version is not None and not isinstance(version, str):
                 raise PluginReloadError(f"プラグインのmanifestが不正: {root}。nameとversionを確認する")

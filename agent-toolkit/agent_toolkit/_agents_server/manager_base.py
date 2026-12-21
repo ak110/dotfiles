@@ -34,6 +34,7 @@ from agent_toolkit._agents_server.state import (
 )
 from agent_toolkit._agents_server.state_publication import add_lifecycle_listener, add_terminal_listener, add_touch_listener
 from agent_toolkit._common import (
+    record_tail,
     recorded_process,
     runtime_environment,
     runtime_identity,
@@ -430,13 +431,12 @@ class ManagerBase:
         if context["status"] != "resolved":
             return None
         engine = context["record_engine"]
-        latest: str | None = None
         try:
-            with pathlib.Path(context["record_path"]).open(encoding="utf-8") as record:
-                for line in record:
-                    entry = json.loads(line)
-                    if isinstance(entry, dict) and (model := runtime_identity.observed_model(entry, engine)):
-                        latest = model
+            # 数百MBになる記録を、起動のたびに全て読まない。最新のモデルは末尾の近くにある。  pyfltr: allow-comment
+            for line in record_tail.lines_from_end(pathlib.Path(context["record_path"])):
+                entry = json.loads(line)
+                if isinstance(entry, dict) and (model := runtime_identity.observed_model(entry, engine)):
+                    return engine, model
         except OSError, UnicodeError, json.JSONDecodeError:
             _LOG.warning(
                 "助言依頼用の委譲元モデルを解決できないため、この起動では助言依頼の通知を省きます: session_id=%s。"
@@ -445,8 +445,7 @@ class ManagerBase:
                 context["record_path"],
                 exc_info=True,
             )
-            return None
-        return (engine, latest) if latest else None
+        return None
 
     def _carry_over_unavailable_candidate(self, session: SessionState) -> None:
         """可用性を理由に終了した候補を、同じ起動条件の次回へ引き継ぐ。

@@ -150,11 +150,11 @@ def _missing_trailers(
 
     統合範囲にtrailerを持つ`commands: []`の行のWIは、報告の受理と同じ延期WIの条件でも照合する。
     処置済みWIに無く、最新の再開記録が反映後の観測だけを残すものでもないWIは、部分統合の後も処理を続けるWIとして延期とは別の理由で拒否する。
-    割当に依らず、範囲のtrailerが示すinbox・holdのWIは、公開前の照合と同じ判定で処置済みとならず、
+    割当に依らず、範囲の未公開のcommitのtrailerが示すinbox・holdのWIは、公開前の照合と同じ判定で処置済みとならず、
     この統合でも処置しないなら拒否する。  pyfltr: allow-comment
     """
     assigned = set(_lane_records.allocation(record)["lane_wis"])
-    published = lane_publication.published_head(worktree, record["base_branch"])
+    published = lane_publication.published_heads(worktree, record["base_branch"])
     required = adoptions | lane_deferred.integrating_deferred_wis(
         manifest, assigned, worktree, target_head, reviewed, published
     )
@@ -189,7 +189,7 @@ def _missing_trailers(
     settled = {row["name"] for row in manifest["wis"] if _lane_integration_steps.settles_wi(row)}
     if idle := [
         wi
-        for wi in lane_publication.trailer_wis(worktree, target_head, reviewed)
+        for wi in lane_publication.trailer_wis(worktree, target_head, reviewed, published)
         if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None and wi.name not in settled
     ]:
         raise ValueError(
@@ -212,8 +212,9 @@ def _record_partial_results(record: dict[str, typing.Any], state: dict[str, typi
     if not any(row.get("partial_continue") is True or _lane_integration_steps.returns_wi(row) for row in rows):
         return
     head = state["old_head"]
-    base = lane_publication.published_head(target, record["base_branch"]) or record["initial_head"]
-    traced = {wi.name: wi for wi in lane_publication.trailer_wis(target, base, head)}
+    published = lane_publication.published_heads(target, record["base_branch"])
+    base = published[0] if published else record["initial_head"]
+    traced = {wi.name for wi in lane_publication.trailer_wis(target, base, head, published)}
     for row in rows:
         name = row["name"]
         if row.get("partial_continue") is not True and not (_lane_integration_steps.returns_wi(row) and name in traced):

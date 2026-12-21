@@ -18,6 +18,7 @@ from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_ret
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import paths as temp_paths
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
+from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import worktrees as git_worktrees
 
@@ -384,8 +385,8 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
         manifest = path / "plugin.json"
         if manifest.is_symlink() or not manifest.is_file() or not (worktree / ".claude-plugin" / "marketplace.json").is_file():
             return False
-        metadata = json.loads(manifest.read_text(encoding="utf-8"))
-        recognized = isinstance(metadata, dict) and metadata.get("name") == path.name.removesuffix("-agy")
+        metadata = plugin_manifest.read(path, relative=pathlib.PurePath("plugin.json"))
+        recognized = metadata.get("name") == path.name.removesuffix("-agy")
     else:
         return False
     if not recognized:
@@ -678,7 +679,7 @@ def eligibility(
     割当のWIが処理中（リースを持つprocessing）の間は保持し、不要の明示（discard）はリースを持つ会話だけが行える。
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
     同じworktreeかbranchを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
-    不要の明示では、終了済みの委譲先だけが使った作業ツリーに管理サービスの子として残るCLIを止めてから利用を判定する。
+    終了済みの委譲先だけが使った作業ツリーに残るCLIは、止めてから利用を判定する。
     branchのcommitは、統合先から辿れるか、引き渡したリモートの先端と一致するときだけ回収する（`lane_retirement.prove`）。
     早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
     通常の回収では割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
@@ -743,7 +744,7 @@ def eligibility(
             activity = _lane_activity.worktree_activity(
                 worktree,
                 wait_release=wait_release,
-                stop_released_delegates=not read_only and (discard or force),
+                stop_released_delegates=not read_only,
                 read_only=read_only,
             )
         except _lane_records.record_errors() as error:

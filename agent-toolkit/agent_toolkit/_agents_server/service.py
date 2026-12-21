@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
     host_observation,
     load_breakdown,
     logging_config,
+    managed_interrupt,
     mcp_tools,
     mcp_transport,
     plugin_root,
@@ -352,6 +353,8 @@ async def _rpc(
         elif operation == "force_owned" and isinstance(arguments, dict):
             await coordinator.force_owned(arguments["launcher"], arguments["session_id"], arguments["timeout"])
             result = None
+        elif operation == managed_interrupt.OPERATION and isinstance(arguments, dict):
+            result = await coordinator.interrupt_managed(arguments["session_id"], arguments["timeout"])
         elif operation == "request_retire":
             result = coordinator.request_retire()
         elif operation == "resource_held" and isinstance(arguments, dict):

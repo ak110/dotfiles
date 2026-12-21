@@ -109,7 +109,7 @@ def test_git_commit_with_work_item_filename_warns_in_public_hook(
 
     assert "deny" not in result.stdout
     reason = _additional_context(result)
-    assert re.search(r"公開するコミットへ作業項目のファイル名を書かないでください", reason)
+    assert re.search(r"公開するコミットへWIのファイル名を書かないでください", reason)
     assert "ファイル名を含む行を除いてください" in reason
 
 
@@ -151,7 +151,7 @@ def test_commit_wrapper_message_file_is_relative_to_the_commit_target(tmp_path: 
     (target / "-C").write_text("本文\n\n対応: 20261020-151224-001.md\n", encoding="utf-8")
     command = f"atk run-script commit-with-timeout -- -C {shlex.quote(str(target))} --timeout 3 -- -F -C -m 追記"
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
-    assert "作業項目のファイル名" in _hook_text(result)
+    assert "WIのファイル名" in _hook_text(result)
 
 
 @pytest.mark.parametrize(("trailer", "warned"), [("WI: 20261020-151224-001.md", False), ("対応: 20261020-151224-001.md", True)])
@@ -159,7 +159,7 @@ def test_wi_trailer_line_is_not_a_work_item_filename_violation(tmp_path: pathlib
     message = f"feat: 変更\n\n本文\n\n{trailer}\n"
     command = f"git commit -m {shlex.quote(message)}"
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
-    assert ("作業項目のファイル名" in _hook_text(result)) is warned
+    assert ("WIのファイル名" in _hook_text(result)) is warned
 
 
 _CO_AUTHOR = "Co-Authored-By: テスト用モデル <noreply@example.com>"

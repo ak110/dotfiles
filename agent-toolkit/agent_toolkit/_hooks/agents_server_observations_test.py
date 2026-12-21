@@ -308,10 +308,11 @@ def test_predecessor_list_records_root_alias_or_warns(
         ("start", {"mode": "explore", "prompt": "調べる", "cwd": "/tmp/x"}, "chores_fast"),
         ("start", {"mode": "explore", "prompt": "調べる", "cwd": "/tmp/x", "model_type": "review"}, "review"),
         ("start", {"mode": "delegate", "prompt": "調べる", "cwd": "/tmp/x", "model_type": "execute"}, "execute"),
+        ("start", {"subagent_md_path": "exec", "cwd": "/tmp/x"}, "execute"),
         (
             "start",
             {"subagent_md_path": f"/plugin/{task_documents.ROLE_DOCUMENT_DIRECTORY}/exec.subagent.md", "cwd": "/tmp/x"},
-            "execute",
+            None,
         ),
         ("start", {"model_type": "review"}, "review"),
         ("start", {"mode": "unknown", "prompt": "調べる"}, None),

@@ -3,7 +3,6 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
-import os
 import pathlib
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -11,7 +10,15 @@ from typing import cast
 
 import pytest
 
-from agent_toolkit._common import model_pricing, payg_budget, payg_spending, session_registry, state_paths, usage_observation
+from agent_toolkit._common import (
+    model_pricing,
+    payg_budget,
+    payg_spending,
+    payg_wallet,
+    session_registry,
+    state_paths,
+    usage_observation,
+)
 
 _SUNDAY = datetime.datetime(2026, 12, 6, tzinfo=payg_budget.JST)
 _NOW = _SUNDAY + datetime.timedelta(days=2, hours=10)
@@ -268,71 +275,6 @@ def test_session_charges_split_by_week_and_exclude_outside_window(
     )
     assert charges == {_SUNDAY.date(): unit, (_SUNDAY + datetime.timedelta(days=7)).date(): unit}
     assert payg_budget.session_charges_usd("claude", "missing", saturday, sunday) is None
-
-
-def test_tracked_turn_windows_are_excluded_from_confirmed_spend(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    state = tmp_path / "state"
-    project = tmp_path / "claude" / "projects" / "work"
-    project.mkdir(parents=True)
-    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
-    moments = [_NOW - datetime.timedelta(hours=2), _NOW - datetime.timedelta(hours=1)]
-    entries = [
-        {
-            "type": "assistant",
-            "timestamp": moment.isoformat(),
-            "message": {"id": f"m{index}", "model": "claude-opus-5-5", "usage": {"input_tokens": 1_000_000}},
-        }
-        for index, moment in enumerate(moments)
-    ]
-    path = project / "tracked.jsonl"
-    path.write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
-    os.utime(path, (_NOW.timestamp(), _NOW.timestamp()))
-    session_registry.publish(
-        "tracked",
-        state=session_registry.PublicationState.PENDING_RUNNING,
-        engine="claude",
-        cwd=str(tmp_path),
-        state_root=state,
-        claude_connection="payg",
-    )
-    unit = model_pricing.response_price("claude-opus-5-5", {"input_tokens": 1_000_000})
-    assert unit is not None
-    whole = payg_budget.weekly_payg_spend_usd("claude", now=_NOW, state_root=state)
-    window = {"tracked": ((moments[1] - datetime.timedelta(minutes=1), None),)}
-    outside = payg_budget.weekly_payg_spend_usd("claude", now=_NOW, state_root=state, excluded_windows=window)
-    assert (whole, outside) == pytest.approx((2 * unit, unit))
-
-
-def test_lower_confirmed_observation_does_not_block_the_rest_of_the_week(
-    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
-    _open(spending, "ten", "with-peer", peers=80.0)
-    clock.now = _NOW + datetime.timedelta(minutes=5)
-    _open(spending, "ten", "peer-missing", peers=0.0)
-    with pytest.raises(payg_spending.Refused):
-        _open(spending, "ten", "still-counted", peers=0.0)
-
-
-def test_bound_session_is_excluded_from_confirmed_spend(
-    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
-    seen: list[object] = []
-
-    def spend(*_args: object, excluded_windows: object = None, **_kwargs: object) -> float:
-        seen.append(excluded_windows)
-        return 0.0
-
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", spend)
-    turn = _open(spending, "ten", payg_spending.launch_id())
-    spending.bind(turn, "bound-session")
-    _open(spending, "ten", "next")
-    assert seen[0] == {}
-    assert list(cast(dict, seen[1])) == ["bound-session"]
 
 
 @pytest.mark.parametrize(("other", "posted", "room"), [(80, 10, 10), (0, 85, 15), (80, 3, 10)])
@@ -647,21 +589,6 @@ def test_failed_turns_before_output_are_not_estimate_samples(
     assert spending.reserved_usd("claude", "shared") == 0.0
 
 
-def test_turns_settled_before_the_boundary_column_keep_their_window(
-    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """区切りの列を足す前の版で精算した行は、確定額から外す期間を終了の記録までに保つ。 pyfltr: allow-comment"""
-    turn = _settled_turn(spending, clock, monkeypatch)
-    with usage_observation.allocation_database(spending._root, write=True) as db:
-        assert db is not None
-        db.execute("UPDATE payg_turn SET actual=0, settled_until=NULL WHERE request=?", (turn.request,))
-        (ended_at,) = db.execute("SELECT ended_at FROM payg_turn").fetchone()
-        windows = spending._windows(db, "claude", "shared", payg_budget.week_start_jst(clock.now))
-    assert windows == {
-        "s": ((turn.started_at.astimezone(datetime.UTC), datetime.datetime.fromtimestamp(ended_at, datetime.UTC)),)
-    }
-
-
 def test_delegate_leaves_room_for_recent_orchestrator_on_a_different_model(spending, clock, monkeypatch):
     actuals = iter((2.0, 6.0, 4.0))
     monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_SUNDAY.date(): next(actuals)})
@@ -675,3 +602,233 @@ def test_delegate_leaves_room_for_recent_orchestrator_on_a_different_model(spend
     turn = _open(spending, "claude-sonnet-5-5", "worker")
     assert turn.receipt.request.margin == 6_000_000
     assert spending.reserved_usd("claude", "shared") == turn.receipt.request.estimate / payg_spending.MICRO_USD
+
+
+def _publish(tmp_path: pathlib.Path, session_id: str, connection: str = "payg") -> pathlib.Path:
+    state = tmp_path / "state"
+    session_registry.publish(
+        session_id,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd=str(tmp_path),
+        state_root=state,
+        claude_connection=connection,
+    )
+    return session_registry.registry_directory(state) / f"{session_id}.json"
+
+
+def _confirmed(spending: payg_spending.Spending, clock: _Clock) -> float:
+    wallet = payg_spending.topology("claude", "shared", "host-a")
+    return spending._confirmed(wallet, payg_budget.week_start_jst(clock.now), "", clock.now)[0] / payg_spending.MICRO_USD
+
+
+def _judged(spending: payg_spending.Spending, clock: _Clock) -> float:
+    """判定に使う合計（確定額と実績）。  pyfltr: allow-comment"""
+    wallet = payg_spending.topology("claude", "shared", "host-a")
+    confirmed = _confirmed(spending, clock)
+    return confirmed + spending._ledger().totals(wallet, _SUNDAY.date())[0] / payg_spending.MICRO_USD
+
+
+def _usage(tmp_path: pathlib.Path, clock: _Clock) -> float:
+    return payg_budget.weekly_payg_spend_usd("claude", now=clock.now, state_root=tmp_path / "state")
+
+
+@pytest.mark.parametrize("cumulative", [False, True], ids=["itemized", "cost-state"])
+@pytest.mark.parametrize("late_bind", [False, True], ids=["bound", "late-bind"])
+def test_settled_turns_are_counted_once(
+    tmp_path: pathlib.Path,
+    spending: payg_spending.Spending,
+    clock: _Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    cumulative: bool,
+    late_bind: bool,
+) -> None:
+    """精算済みのturnを持つ週で、判定の合計がusageの推定使用額と一致する。  pyfltr: allow-comment
+
+    時刻のない累計額だけを持つ会話でも、会話IDを結び付ける前に観測した額も、実績と重ねない。
+    """
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    untracked = clock.now - datetime.timedelta(minutes=30)
+    turn = spending.open(
+        _status(budget=1000.0), launch="l", turn="1", model="ten", role="delegate", session_id=None if late_bind else "s"
+    )
+    _publish(tmp_path, "s")
+    moments = [untracked, clock.now + datetime.timedelta(seconds=5)]
+    _write_claude_record(tmp_path, "s", moments, untimed_cost=2 * _unit() if cumulative else None)
+    clock.now += datetime.timedelta(minutes=1)
+    _confirmed(spending, clock)
+    if late_bind:
+        spending.bind(turn, "s")
+    assert _judged(spending, clock) == pytest.approx(_usage(tmp_path, clock)), "実行中"
+    spending.end(turn, "finished")
+    spending.settle()
+    assert _judged(spending, clock) == pytest.approx(_usage(tmp_path, clock)) == pytest.approx(2 * _unit())
+
+
+@pytest.mark.parametrize("cumulative", ["none", "untimed", "timed"])
+def test_subagent_responses_are_counted_once_in_usage_and_in_the_judgement(
+    tmp_path: pathlib.Path,
+    spending: payg_spending.Spending,
+    clock: _Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    cumulative: str,
+) -> None:
+    """サブエージェントを使った会話でも、判定の合計がusageの推定使用額と一致する。  pyfltr: allow-comment
+
+    `cost-state`の累計はサブエージェント分を含むため、累計より前の子の応答は重ねず、後の応答は足す。
+    """
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    turn = spending.open(_status(budget=1000.0), launch="l", turn="1", model="ten", role="delegate", session_id="s")
+    _publish(tmp_path, "s")
+    before = clock.now - datetime.timedelta(minutes=30)
+    inside, later = (clock.now + datetime.timedelta(seconds=offset) for offset in (5, 20))
+    parent = _write_claude_record(tmp_path, "s", [before, inside], untimed_cost=4 * _unit() if cumulative != "none" else None)
+    if cumulative == "timed":
+        *entries, last = parent.read_text(encoding="utf-8").splitlines()
+        stamped = {**json.loads(last), "timestamp": inside.isoformat()}
+        parent.write_text("\n".join([*entries, json.dumps(stamped)]), encoding="utf-8")
+    (parent.parent / "s" / "subagents").mkdir(parents=True)
+    _write_claude_record(tmp_path, "agent-1", [before, inside], name="s/subagents/agent-1")
+    clock.now += datetime.timedelta(minutes=1)
+    assert _usage(tmp_path, clock) == pytest.approx(4 * _unit()), "親2件と子2件を1回ずつ数える"
+    if cumulative != "timed":
+        # 時刻のある累計からはturnの分を分けられず、実績を計上しないまま確定額で数える。  pyfltr: allow-comment
+        spending.end(turn, "finished")
+        spending.settle()
+    assert _judged(spending, clock) == pytest.approx(4 * _unit())
+    _write_claude_record(tmp_path, "agent-1", [before, inside, later], name="s/subagents/agent-1")
+    assert _usage(tmp_path, clock) == pytest.approx(5 * _unit()), "累計より後の子の応答は足す"
+
+
+def test_uncounted_part_of_a_turn_stays_confirmed(
+    tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """実績へ未計上の分と、実績だけに含まれるサブエージェント分で、確定額を引きすぎない。  pyfltr: allow-comment"""
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    _publish(tmp_path, "s")
+    before = clock.now - datetime.timedelta(minutes=30)
+    turn = spending.open(_status(budget=1000.0), launch="l", turn="1", model="ten", role="delegate", session_id="s")
+    inside = clock.now + datetime.timedelta(seconds=5)
+    parent = _write_claude_record(tmp_path, "s", [before, inside])
+    clock.now += datetime.timedelta(minutes=1)
+    with monkeypatch.context() as patch:
+        patch.setattr(payg_budget, "session_charges_usd", lambda *_a, **_kw: None)
+        assert _judged(spending, clock) == pytest.approx(2 * _unit()), "実績を読めない間は確定額に残す"
+    (parent.parent / "s" / "subagents").mkdir(parents=True)
+    _write_claude_record(tmp_path, "agent-1", [inside, inside, inside], name="s/subagents/agent-1")
+    spending.end(turn, "finished")
+    spending.settle()
+    assert _judged(spending, clock) == pytest.approx(5 * _unit()), "仮計上していない1件と、turnの親1件・子3件"
+
+
+@pytest.mark.parametrize("loss", ["registry", "record", "broken-line", "connection"])
+def test_confirmed_spend_is_kept_when_a_session_becomes_unreadable(
+    tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, loss: str
+) -> None:
+    entry = _publish(tmp_path, "s")
+    _publish(tmp_path, "other")
+    record = _write_claude_record(tmp_path, "s", [clock.now, clock.now])
+    (record.parent / "s" / "subagents").mkdir(parents=True)
+    _write_claude_record(tmp_path, "agent-1", [clock.now], name="s/subagents/agent-1")
+    _write_claude_record(tmp_path, "other", [clock.now])
+    assert _confirmed(spending, clock) == pytest.approx(4 * _unit())
+    match loss:
+        case "registry":
+            entry.write_text("{", encoding="utf-8")
+        case "record":
+            record.unlink()
+        case "broken-line":
+            record.write_text(record.read_text(encoding="utf-8").splitlines()[0] + "\n{", encoding="utf-8")
+        case "connection":
+            _publish(tmp_path, "s", "subscription")
+    clock.now += datetime.timedelta(minutes=1)
+    assert _confirmed(spending, clock) == pytest.approx(4 * _unit())
+
+
+@pytest.mark.parametrize("readable", [False, True])
+def test_confirmed_spend_of_an_older_version_is_replaced_only_by_a_complete_measurement(
+    tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, readable: bool
+) -> None:
+    wallet = payg_spending.topology("claude", "shared", "host-a")
+    assert spending._ledger().register(wallet, approved=True)
+    old = payg_wallet.Policy(
+        week=_SUNDAY.date(), revision=1, budget=None, other_confirmed=90 * payg_spending.MICRO_USD, valid_until=0.0
+    )
+    assert spending._ledger().record_policy(wallet, old)
+    _publish(tmp_path, "s")
+    broken = _publish(tmp_path, "broken")
+    _write_claude_record(tmp_path, "s", [clock.now])
+    _write_claude_record(tmp_path, "broken", [clock.now])
+    if not readable:
+        broken.write_text("{", encoding="utf-8")
+    expected = 2 * _unit() if readable else 90.0
+    assert _confirmed(spending, clock) == pytest.approx(expected)
+    assert _confirmed(spending, clock) == pytest.approx(expected)
+
+
+def test_an_earlier_measurement_does_not_lower_a_later_one(
+    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """先に測り始めた低い値が後から書かれても、後で測った値を下げない。次の実測では下げられる。  pyfltr: allow-comment"""
+    amounts = [20.0, 5.0]
+
+    def spend(*_args: object, untracked: payg_budget.UntrackedSpend, **_kwargs: object) -> float:
+        if len(amounts) == 2:
+            later = amounts.pop(0)
+            nested.append(later)
+            assert _confirmed(spending, clock) == later
+            amount = amounts[0]
+        else:
+            amount = nested[0]
+        untracked.groups.append(payg_budget.SessionSpend(("s",), amount, True))
+        untracked.complete = True
+        return amount
+
+    nested: list[float] = []
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", spend)
+    assert _confirmed(spending, clock) == 20.0
+    nested[0] = 5.0
+    assert _confirmed(spending, clock) == 5.0
+
+
+def test_confirmed_spend_starts_again_in_the_next_week(
+    tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock
+) -> None:
+    _publish(tmp_path, "s")
+    _write_claude_record(tmp_path, "s", [clock.now])
+    assert _confirmed(spending, clock) == pytest.approx(_unit())
+    clock.now += datetime.timedelta(days=7)
+    assert _confirmed(spending, clock) == 0.0
+
+
+def test_turn_without_a_recorded_end_stops_at_the_next_turn(
+    tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    _publish(tmp_path, "s")
+    moments: list[datetime.datetime] = []
+    for name in ("1", "2"):
+        spending.open(_status(budget=1000.0), launch="s", turn=name, model="ten", role="delegate", session_id="s")
+        moments.append(clock.now + datetime.timedelta(seconds=5))
+        _write_claude_record(tmp_path, "s", moments)
+        clock.now += datetime.timedelta(minutes=1)
+        assert _judged(spending, clock) == pytest.approx(len(moments) * _unit())
+    spending.settle()
+    assert _judged(spending, clock) == pytest.approx(2 * _unit())
+    assert spending.reserved_usd("claude", "shared") == pytest.approx(10.0 - _unit()), "次のturnが始まった方は精算する"
+
+
+def test_start_is_allowed_while_the_shown_room_covers_the_estimate(
+    tmp_path: pathlib.Path, spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    _publish(tmp_path, "s")
+    turn = spending.open(_status(budget=1000.0), launch="s", turn="1", model="ten", role="delegate", session_id="s")
+    _write_claude_record(tmp_path, "s", [clock.now + datetime.timedelta(seconds=5)], untimed_cost=_unit())
+    clock.now += datetime.timedelta(minutes=1)
+    spending.end(turn, "finished")
+    used = _usage(tmp_path, clock)
+    status = dataclasses.replace(_status(budget=used + 10.0), used_usd=used)
+    assert spending.fits(status, "ten", "delegate")
+    _open(spending, "ten", "fits", budget=used + 10.0)
+    assert not spending.fits(status, "ten", "delegate")

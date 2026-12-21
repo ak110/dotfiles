@@ -11,10 +11,12 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     host_observation,
+    managed_interrupt,
     service_forward_delivery,
     service_rpc,
     service_transport,
     shared_roots,
+    state,
 )
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_types import GenerationEntry
@@ -76,6 +78,8 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
             reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None
             arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
             send_delivery_id = arguments["delivery_id"]
+    if tool == "kill" and (owner := managed_interrupt.target(arguments, environment)) is not None:
+        return _interrupt_managed(owner, arguments)
     caller = _caller(environment)
     registry = GenerationRegistry(service_transport.namespace(caller))
     try:
@@ -130,12 +134,36 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
             next_action="同じ操作を直ちに再発行せず、`atk agents list`と`atk agents show <session_id>`で状態を確かめる",
         )
         return 1
-    for item in result.get("content", []):
-        if item.get("type") == "text":
-            print(item["text"])
+    _print_result(result)
     conversation = delegated_session.current_conversation_session_id(environment)
     if tool == "send_message" and not result.get("isError") and conversation:
         send_delivery_ids.release(conversation, "cli", arguments)
+    return 1 if result.get("isError") else 0
+
+
+def _print_result(result: Mapping[str, Any]) -> None:
+    for item in result.get("content", []):
+        if item.get("type") == "text":
+            print(item["text"])
+
+
+def _interrupt_managed(owner: Mapping[str, Any], arguments: Mapping[str, Any]) -> int:
+    payload = {
+        "session_id": arguments["session_id"],
+        "timeout": arguments.get("timeout", state.DEFAULT_KILL_TIMEOUT),
+    }
+    try:
+        result = service_rpc.request_sync(owner, managed_interrupt.OPERATION, payload, timeout=_response_timeout(arguments))
+    except service_rpc.RequestNotSentError as error:
+        print(service_rpc.unsent_call("kill", error).message)
+        return 1
+    except (OSError, EOFError, RuntimeError, TimeoutError) as error:
+        report_failure(
+            f"中断の成否を確定できません: {type(error).__name__}: {error}",
+            next_action="同じ操作を直ちに再発行せず、`atk agents show <session_id>`で状態を確かめる",
+        )
+        return 1
+    _print_result(result)
     return 1 if result.get("isError") else 0
 
 

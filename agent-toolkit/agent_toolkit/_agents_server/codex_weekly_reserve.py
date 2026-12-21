@@ -11,7 +11,7 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import usage_control
 
 NEXT_ACTION = (
-    "Codexの委譲は週次枠のリセット後に再開する。急ぎの作業はClaudeなど別エンジンの候補で起動する。"
+    "Codexの委譲は週の利用枠のリセット後に再開する。急ぎの作業はClaudeなど別エンジンの候補で起動する。"
     "ユーザーのChatGPT・Codexの利用には影響しない。"
 )
 

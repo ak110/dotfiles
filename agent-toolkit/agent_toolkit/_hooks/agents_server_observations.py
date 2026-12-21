@@ -304,10 +304,7 @@ def _agents_server_model_type(tool_input: dict, operation: str) -> str | None:
 
             path = task_documents.role_document_directory(launch_prompts.PLUGIN_ROOT) / name
         declaration = task_documents.read_declaration(path)
-        if isinstance(declaration, task_documents.TaskDocumentDeclaration) and declaration.model_type is not None:
-            return declaration.model_type
-
-        return launch_prompts.TASK_MODEL_TYPES.get(path.name)
+        return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
     if mode is None:
         return None
     return _agents_server_tool_names.START_MODE_MODEL_TYPES.get(mode)
@@ -720,6 +717,8 @@ def observe_tool(
         tool_name = tool_name.rsplit("__", 1)[0] + "__start"
         tool_input = {"cwd": structured.get("cwd"), "model_type": structured.get("model_type")}
         payload = {**payload, "tool_input": tool_input}
+        # 応答は今の状態を持たない。起動の成立を、終了を観測するまでの実行中として登録する。  pyfltr: allow-comment
+        structured = {**structured, "status": "running"}
     # agents_serverの応答が`root_session_id`を持てば、操作名によらずここで1回だけ別名索引へ記録する。
     # 後続の待機対象の登録より前に置き、再起動後の最初の操作が`send_message`でも、
     # 登録と`atk agents wait`が同じルートを使えるようにする。

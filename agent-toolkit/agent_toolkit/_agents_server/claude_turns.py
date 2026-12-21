@@ -50,6 +50,30 @@ _RESOURCE_BLOCK = re.compile(
     flags=re.DOTALL,
 )
 
+_AUTO_MODE_UNCHECKED_MARK = "[auto_mode_unchecked]"
+
+
+def _only_unchecked_actions(message: Any) -> bool:
+    """最終の返却があり、失敗の理由がauto modeの未確認だけの結果か返す。
+
+    Claude Codeは、auto modeが確認できず実行しなかった操作があると、最終の返却を持つ結果でも`is_error`を真にし、
+    印で終わる定型文を`errors`へ入れる。根拠は`docs/development/audit-records-delegation-waiting.md`の次の節にある。
+    「agent-toolkit/agent_toolkit/_agents_server/claude_turns.py：未確認の操作がある結果：2026年12月21日」
+
+    pyfltr: allow-comment
+    """
+    result = getattr(message, "result", None)
+    errors = getattr(message, "errors", None)
+    return (
+        isinstance(result, str)
+        and bool(result.strip())
+        and isinstance(errors, list)
+        and bool(errors)
+        and all(isinstance(item, str) and item.rstrip().endswith(_AUTO_MODE_UNCHECKED_MARK) for item in errors)
+        and getattr(message, "api_error_status", None) is None
+        and getattr(message, "terminal_reason", None) in {None, "completed"}
+    )
+
 
 class ClaudeTurns(ClaudeRuntime):
     @staticmethod
@@ -358,6 +382,12 @@ class ClaudeTurns(ClaudeRuntime):
                 "type": result_projection.CLAUDE_REFUSAL_ERROR,
                 "message": "Claudeが依頼を拒否した（stop_reason=refusal）",
                 "stopReason": "refusal",
+            }
+        elif status == "failed" and _only_unchecked_actions(message):
+            status = "completed"
+            error = {
+                "type": result_projection.CLAUDE_UNCHECKED_ERROR,
+                "message": "; ".join(str(item) for item in cast(list[Any], errors)),
             }
         elif status == "completed" and not agent_message.strip():
             status = "failed"

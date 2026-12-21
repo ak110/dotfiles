@@ -20,7 +20,7 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk.loop import runner, supervisor_records
+from agent_toolkit._atk.loop import runner, supervisor_handoff, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._common import (
     agents_generation_index,
@@ -895,6 +895,36 @@ def test_info_reads_the_connection_of_an_ended_conversation(
     shown = subprocess.CompletedProcess([], 0, json.dumps({"status": status, "engine": "claude"}), "")
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: shown)
     assert runner.AgentsOperations(tmp_path).info("orchestrator").connection == expected
+
+
+@pytest.mark.parametrize("status_code", [None, 401], ids=["error", "authentication"])
+def test_a_failed_orchestrator_hands_over_the_redacted_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status_code: int | None
+) -> None:
+    """照会のエラー本文が、後任の起動の依頼と停止の上限の記録へ伏せて届く。  pyfltr: allow-comment"""
+    # 切り詰めの境目に値が掛かっても、伏せる前の断片を残さない。  # pyfltr: allow-comment
+    error: dict[str, Any] = {"message": "合成した失敗\npassword=fake-first " + "x" * 540 + " token=" + "fake-second" * 20}
+    if status_code is not None:
+        error["apiErrorStatus"] = status_code
+    shown = subprocess.CompletedProcess([], 0, json.dumps({"status": "failed", "engine": "claude", "error": error}), "")
+    monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: shown)
+    info = runner.AgentsOperations(tmp_path / "operations").info("orchestrator")
+    assert info.authentication_failed is (status_code is not None)
+
+    ops = FakeOps(tmp_path)
+    supervisor, first = _started(tmp_path, ops)
+    current: str | None = first
+    for index in range(1, supervisor_handoff.FAILURE_LIMIT + 1):
+        assert current is not None
+        ops.status[current], ops.errors[current] = "failed", info.error
+        supervisor.step(NOW + index * 10, "gen-1")
+        current = supervisor.state.orchestrator
+    prompts = [arguments["prompt"] for arguments in ops.arguments[1:]]
+    stopped = (supervisor.directory / "stopped.json").read_text(encoding="utf-8")
+    assert len(prompts) == supervisor_handoff.FAILURE_LIMIT - 1
+    for text in (*prompts, stopped):
+        assert "状態: failed）。エラー: 合成した失敗" in text
+        assert "fake-first" not in text and "fake-second" not in text
 
 
 def test_periodic_command_result_reaches_a_restarted_supervisor(tmp_path: pathlib.Path) -> None:

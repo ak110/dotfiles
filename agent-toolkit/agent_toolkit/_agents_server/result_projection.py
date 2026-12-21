@@ -9,8 +9,9 @@ from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import logging_config, turn_state
-from agent_toolkit._common import runtime_inserted, session_registry
+from agent_toolkit._common import delivery_class, runtime_inserted, session_registry
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
 from agent_toolkit._common.session_layout import valid_session_id
 from agent_toolkit._common.session_state import read_state
@@ -24,6 +25,13 @@ _CONTEXT_HANDOFF_ACTION = (
     "返却の再開情報と残る工程を渡す。完了した単位はそのまま受領する"
 )
 RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから`send_message`を再送する"
+
+
+def resend_after_wait(message: str) -> ActionableError:
+    """本文を渡す前に、実行中のturnの状態で拒否する例外。未配送の区分を付ける。  pyfltr: allow-comment"""
+    return delivery_class.mark(ActionableError(message, next_action=RESEND_AFTER_WAIT_NEXT_ACTION), delivery_class.RESENDABLE)
+
+
 CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR = "claude_child_completion_delivery"
 """turnが中断中または未終了のため継続要求を受け付けない場合の次の操作。MCP層と各backendが共有する。"""
 CLAUDE_REFUSAL_ERROR = "claude_refusal"
@@ -31,6 +39,12 @@ CLAUDE_REFUSAL_ERROR = "claude_refusal"
 CLAUDE_REFUSAL_NEXT_ACTION = (
     "委譲先のClaudeが依頼を拒否した。同じ依頼をそのまま再送しても結果は変わりにくいため、"
     "`agent_message`で拒否の内容を確かめ、依頼の範囲や表現を見直して出し直すか、作業を巻き取る"
+)
+CLAUDE_UNCHECKED_ERROR = "auto_mode_unchecked"
+"""返却は届いたが、auto modeが確認できず実行されなかった呼び出しがあるturnの注記の区分。  pyfltr: allow-comment"""
+CLAUDE_UNCHECKED_NEXT_ACTION = (
+    "auto modeが確認できず実行されなかったツール呼び出しがある（ツール名は`error.message`）。"
+    "担当が出し直して実行できたかは示されないため、返却の本文と操作の対象の状態を確かめる"
 )
 
 
@@ -243,6 +257,9 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
         )
     elif result.get("status") == "completed" and isinstance(label, str) and re.fullmatch(r"lane-[0-9]+-exec", label):
         guidance.append((_LANE_RECEIPT_ACTION, (_LANE_RECEIPT_DOCUMENT,)))
+    error = result.get("error")
+    if result.get("status") == "completed" and isinstance(error, dict) and error.get("type") == CLAUDE_UNCHECKED_ERROR:
+        guidance.append((CLAUDE_UNCHECKED_NEXT_ACTION, ()))
     message = result.get("agent_message")
     if result.get("status") == "completed" and has_context_handoff(message):
         guidance.append((_CONTEXT_HANDOFF_ACTION, ()))
@@ -295,7 +312,7 @@ def elapsed_seconds(value: str | None) -> int | None:
     return max(0, int((datetime.datetime.now(datetime.UTC) - timestamp).total_seconds()))
 
 
-API_ERROR_USAGE_LIMIT_KEYS = ("limit_type", "resets_at", "connection_failures", "payg_reason")
+API_ERROR_USAGE_LIMIT_KEYS = ("limit_type", "resets_at", "connection_failures", "payg_reason", "payg_check_at")
 
 
 API_ERROR_PUBLIC_KEYS = ("type", "http_status", "elapsed_seconds", "retry_at", *API_ERROR_USAGE_LIMIT_KEYS)
@@ -309,6 +326,7 @@ class ApiError(TypedDict):
     resets_at: NotRequired[object]
     connection_failures: NotRequired[object]
     payg_reason: NotRequired[object]
+    payg_check_at: NotRequired[object]
     retry_at: NotRequired[object]
 
 
@@ -460,6 +478,17 @@ def terminal_error_field(status: str | None, error: Any) -> ErrorField:
     if status not in turn_state.TERMINAL_STATUSES or not nonempty_error(error):
         return {}
     return {"error": refresh_error_diagnostics(redact_diagnostic_values(error))}
+
+
+def recorded_error_field(status: str | None, recorded: str | None) -> ErrorField:
+    """結果の回収と解放の後に残る登録簿の`terminal_error`から、`atk agents show`の`error`を作る。  pyfltr: allow-comment"""
+    if recorded is None:
+        return {}
+    try:
+        error = json.loads(recorded)
+    except ValueError:
+        error = {"message": recorded}
+    return terminal_error_field(status, error)
 
 
 def public_notice(payload: Mapping[str, str], *, include_identity: bool = False) -> dict[str, str]:

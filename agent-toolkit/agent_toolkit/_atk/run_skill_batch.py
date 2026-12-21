@@ -25,6 +25,7 @@ lazy from collections.abc import Callable
 lazy import filelock
 lazy import psutil
 
+from agent_toolkit._common import plugin_manifest
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import (
     config,
@@ -287,7 +288,7 @@ def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
 
 
 def _plugin_repository() -> str:
-    return json.loads((PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["repository"]
+    return plugin_manifest.required_text(PLUGIN_ROOT, "repository")
 
 
 class _FailureDiagnostics(TypedDict, total=False):
@@ -424,8 +425,8 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
                 research_sources.commit_positions(completed)
             session_review.launch_result()
             outcome.report_success(
-                f"{definition.title}の最新の週枠（{completed}）は"
-                "結果のUWIが保存済みのため実行しなかった。次の週枠が始まってから実行してください"
+                f"{definition.title}の最新の回（{completed}）は"
+                "結果のUWIが保存済みのため実行しなかった。次の回が始まってから実行してください"
             )
             return 0
         work_dir = (

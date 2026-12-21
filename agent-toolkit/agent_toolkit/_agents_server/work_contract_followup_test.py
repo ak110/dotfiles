@@ -17,6 +17,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools, subagent_contract
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.agents_server_support import _role_document_text
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -34,10 +35,9 @@ def _start_inputs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode:
         return {"prompt": "Aを実装・検収する", "model_type": "chores"}
     document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     document.parent.mkdir(parents=True)
-    document.write_text("# 担当\n\n## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n", encoding="utf-8")
+    document.write_text(_role_document_text(("対象",)), encoding="utf-8")
     monkeypatch.setattr(launch_requests, "resolve_task_document_path", lambda *_args: document)
     monkeypatch.setattr(launch_requests, "_is_agent_toolkit_task_document", lambda *_args: True)
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, document.name, "execute")
     return {"subagent_md_path": str(document), "extra_params": {"対象": "A全体"}}
 
 
@@ -69,13 +69,10 @@ async def test_public_start_delivers_whole_contract_reference(
     if mode == "task":
         document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
         document.parent.mkdir(parents=True)
-        names = "対象,引き継ぎ記録先" if handoff_input is not None else "対象"
-        document.write_text(
-            f"# 担当\n\n## 入力\n\n```text\n必須入力名: {names}\n作業ツリーへの書込: あり\n```\n", encoding="utf-8"
-        )
+        names = ("対象", "引き継ぎ記録先") if handoff_input is not None else ("対象",)
+        document.write_text(_role_document_text(names), encoding="utf-8")
         monkeypatch.setattr(launch_requests, "resolve_task_document_path", lambda *_args: document)
         monkeypatch.setattr(launch_requests, "_is_agent_toolkit_task_document", lambda *_args: True)
-        monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, document.name, "execute")
         inputs = {"subagent_md_path": str(document), "extra_params": {"対象": "A全体"}}
         if handoff_input in {"新規", "継続"}:
             inputs["extra_params"]["引き継ぎ記録先"] = f"{own}（{handoff_input}）"

@@ -157,7 +157,7 @@ def test_process_counter_units(monkeypatch, platform, expected):
     io = SimpleNamespace(read_count=2, write_count=3, read_bytes=4, write_bytes=5, read_chars=6, write_chars=7)
     monkeypatch.setattr(service_load.psutil, "Process", lambda: SimpleNamespace(io_counters=lambda: io))
     monkeypatch.setattr(service_load, "_thread_io", lambda: ((2, 3, 6, 7), (12, 13, 16, 27), 1))
-    monkeypatch.setattr(service_load, "_children_started", lambda: 4)
+    monkeypatch.setattr(service_load.child_io, "children_started", lambda: 4)
     monkeypatch.setattr(service_load.os, "times", lambda: SimpleNamespace(children_user=0.5, children_system=0.25))
     assert service_load.read_counters() == expected
 

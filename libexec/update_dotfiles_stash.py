@@ -8,16 +8,14 @@ import argparse
 import dataclasses
 import datetime
 import json
-import os
 import pathlib
 import sys
-import tempfile
 
 if __name__ == "__main__":
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "agent-toolkit"))
 
 from agent_toolkit._atk import outcome, worktree_stash  # noqa: E402
-from agent_toolkit._common import file_lock, private_notes  # noqa: E402
+from agent_toolkit._common import atomic_file, file_lock, private_notes  # noqa: E402
 from agent_toolkit._git import command as git_command  # noqa: E402
 
 RETENTION = datetime.timedelta(days=7)
@@ -87,9 +85,9 @@ def _load_notices(path: pathlib.Path) -> dict[str, datetime.datetime]:
 
 
 def _save_notices(path: pathlib.Path, notices: dict[str, datetime.datetime]) -> None:
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-        json.dump({key: value.isoformat() for key, value in notices.items()}, stream, ensure_ascii=False, indent=2)
-    os.replace(stream.name, path)
+    atomic_file.atomic_write(
+        path, json.dumps({key: value.isoformat() for key, value in notices.items()}, ensure_ascii=False, indent=2)
+    )
 
 
 def _notice(kept: list[Backup], first_notice: datetime.datetime | None) -> str:

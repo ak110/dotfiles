@@ -24,6 +24,7 @@ from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _manager_with_fake,
     _recording_candidates,
+    _role_document_text,
     _write_declared_task_document,
     install_backend,
 )
@@ -52,7 +53,7 @@ def _declare_startup_document(document: pathlib.Path, reference: str) -> None:
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_public_start_native_recovery_uses_an_available_generator(tmp_path, monkeypatch, host, case, entry_available):
     """native資料の公開start失敗で、検出した生成元の公開コマンドだけを案内する。"""
-    document = _write_declared_task_document(tmp_path, "対象: 必須")
+    document = _write_declared_task_document(tmp_path)
     if case == "sibling":
         original_root = task_documents.document_plugin_root(document)
         native = tmp_path / "agent-toolkit-agy"
@@ -60,7 +61,6 @@ async def test_public_start_native_recovery_uses_an_available_generator(tmp_path
         document = task_documents.role_document_directory(native) / document.name
         (native / "plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
     _declare_startup_document(document, "agent-basics:sample/references/required.md")
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, document.name, "execute")
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setattr(pathlib.Path, "home", lambda: home)
@@ -109,9 +109,8 @@ async def test_public_start_native_recovery_uses_an_available_generator(tmp_path
 
 @pytest.mark.asyncio
 async def test_public_task_start_delivers_the_actual_child_host_and_project_materials(tmp_path, monkeypatch):
-    document = _write_declared_task_document(tmp_path, "対象: 必須")
+    document = _write_declared_task_document(tmp_path)
     _declare_startup_document(document, "agent-basics:sample/references/required.md")
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, document.name, "execute")
     toolkit = task_documents.document_plugin_root(document)
     project_a, project_b = tmp_path / "project-a", tmp_path / "project-b"
     project_a.mkdir()
@@ -300,9 +299,7 @@ def test_imported_server_keeps_role_documents_after_distribution_removal(
     task = task_documents.role_document_directory(source) / "declared.subagent.md"
     task.parent.mkdir(parents=True)
     task.write_text(
-        "# 担当\n\n## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n\n"
-        "${CLAUDE_PLUGIN_ROOT}/skills/sample/SKILL.md\n",
-        encoding="utf-8",
+        _role_document_text(("対象",), body="# 担当\n\n${CLAUDE_PLUGIN_ROOT}/skills/sample/SKILL.md\n"), encoding="utf-8"
     )
     skill = source / "skills" / "sample" / "SKILL.md"
     skill.parent.mkdir(parents=True)
@@ -325,7 +322,6 @@ def test_imported_server_keeps_role_documents_after_distribution_removal(
     retained = load("plugin_root")
     monkeypatch.setattr(server_package, "plugin_root", retained)
     requests = load("launch_requests")
-    monkeypatch.setitem(requests._TASK_MODEL_TYPES, task.name, "execute")
     stable = retained.SERVER_PLUGIN_ROOT
     if placement == "checkout":
         assert stable == source

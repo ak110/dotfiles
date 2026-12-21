@@ -827,6 +827,10 @@ def integration_receipt(state: dict[str, typing.Any]) -> dict[str, typing.Any]:
     }
 
 
+# 受領記録へ後から足した欄。旧版が保存した受領記録には無い。  pyfltr: allow-comment
+RECEIPT_MEASUREMENTS = ("timing", "argv_digest", "failed_tests", "running")
+
+
 def command_receipt(observed: Mapping[str, object]) -> dict[str, typing.Any]:
     return {
         key: observed[key]
@@ -842,6 +846,7 @@ def command_receipt(observed: Mapping[str, object]) -> dict[str, typing.Any]:
             "reused_from",
             "narrowed_from",
             "wi_transition",
+            *RECEIPT_MEASUREMENTS,
         )
         if key in observed
     }
@@ -869,20 +874,24 @@ def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
     return value
 
 
-def procedure(record: dict[str, typing.Any], phase: str) -> None:
-    argv = record["commands"].get(phase)
-    if argv is None:
-        return
-    fields = {name: record[name] for name in ("repo", "worktree", "branch", "lane")}
+def run_procedure(argv: list[str], fields: Mapping[str, str], timeout: float) -> tuple[dict[str, typing.Any], int, str | None]:
+    """手順のargvの差込欄を埋め、元の作業ツリーで実行する。  pyfltr: allow-comment"""
     expanded = []
     for argument in argv:
         for name, value in fields.items():
             argument = argument.replace("{" + name + "}", value)
         expanded.append(argument)
-    observed, code, failure = run_command.execute(
-        expanded, pathlib.Path(record["repo"]), record["procedure_timeout"], capture_inputs=False
-    )
-    record.setdefault("procedure_results", {})[phase] = command_receipt(observed)
+    observed, code, failure = run_command.execute(expanded, pathlib.Path(fields["repo"]), timeout, capture_inputs=False)
+    return command_receipt(observed), code, failure
+
+
+def procedure(record: dict[str, typing.Any], phase: str) -> None:
+    argv = record["commands"].get(phase)
+    if argv is None:
+        return
+    fields = {name: record[name] for name in ("repo", "worktree", "branch", "lane")}
+    observed, code, failure = run_procedure(argv, fields, record["procedure_timeout"])
+    record.setdefault("procedure_results", {})[phase] = observed
     save(pathlib.Path(record["record_path"]), record)
     if code:
         raise ValueError(f"{phase}手順が終了{code}: {failure or observed['record_path']}。手順を直して同じ操作を再実行する")

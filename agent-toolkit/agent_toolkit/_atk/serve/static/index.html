@@ -186,12 +186,12 @@
     <article id="detail-shell" class="dialog-frame">
       <header class="dialog-header">
         <h2 id="detail-heading" class="page-heading"><span id="detail-filename" class="detail-filename"></span> <span id="detail-state" class="status-chip state-badge"></span></h2>
-        <div id="detail-scroll-actions"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button></div>
+        <div id="detail-scroll-actions" class="ui-actions" data-align="end"><button id="detail-copy" class="button-secondary browse-icon-action" type="button" aria-label="ファイル名をコピー" data-tooltip="ファイル名をコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button></div>
         <button id="detail-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div id="detail-dialog-body" class="dialog-body" tabindex="0">
-        <div id="detail-alert" class="dialog-message error-message notice notice-error" role="alert" hidden></div>
-        <div id="detail-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
+        <div id="detail-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="detail-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <template id="detail-view-template">
           <section id="detail-view" hidden>
             <dl id="detail-metadata" class="metadata detail-metadata"></dl>
@@ -282,8 +282,8 @@
         <button id="create-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body" tabindex="0">
-        <div id="create-alert" class="dialog-message error-message notice notice-error" role="alert" hidden></div>
-        <div id="create-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
+        <div id="create-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="create-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <div class="dialog-form-fields">
           <div class="dialog-field"><label for="create-kind">種別</label>
           <select id="create-kind" name="type">
@@ -347,8 +347,8 @@
         <button id="delete-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
       <div class="dialog-body" tabindex="0">
-        <div id="delete-alert" class="dialog-message error-message notice notice-error" role="alert" hidden></div>
-        <div id="delete-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
+        <div id="delete-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></div>
+        <div id="delete-status" class="ui-notice" data-tone="success" data-pinned role="status" hidden></div>
         <dl class="metadata">
           <dt>filename</dt><dd id="delete-target"></dd>
           <dt>state</dt><dd><span id="delete-state" class="state-badge"></span></dd>
@@ -442,8 +442,10 @@
     </nav>
     </header>
     <section id="process-loop-status" class="reading-column" aria-label="process-loopの状況" tabindex="0">
-      <div id="process-loop-places" role="group" aria-label="表示する場所" hidden></div>
-      <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+      <div class="ui-cluster" data-density="loose">
+        <select id="process-loop-place" aria-label="表示する場所" hidden></select>
+        <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+      </div>
       <div class="process-loop-status-tools">
       <div role="tablist" aria-label="表示の切り替え">
         <button id="process-loop-overview-button" role="tab" type="button" aria-selected="true" aria-controls="process-loop-overview">概要</button>
@@ -472,6 +474,7 @@
     </section>
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
+      <p id="process-loop-switching" class="reading-column ui-pinned-status" role="status"></p>
       <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="reading-column">
         <div id="process-loop-history">
           <span>点検報告</span>

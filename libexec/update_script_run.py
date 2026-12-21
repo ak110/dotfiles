@@ -44,6 +44,7 @@ def _event(line: bytes) -> _UvOutput:
 def _forward(event: _UvOutput) -> None:
     if (log := event.log) is not None:
         try:
+            # agent_toolkitをimportしない単体スクリプトのため、共有のatomic_writeを使わない。  pyfltr: allow-comment
             log.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=log.parent, delete_on_close=False) as output:
                 output.write(event.raw)

@@ -198,17 +198,21 @@ def _session_records(sessions: list[object]) -> TypeGuard[list[SessionRecord]]:
     return all(isinstance(session, dict) and isinstance(session.get("session_id"), str) for session in sessions)
 
 
-def read_sessions(path: pathlib.Path) -> list[SessionRecord] | None:
+def load_sessions(path: pathlib.Path) -> tuple[list[SessionRecord] | None, str | None]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError:
-        return None
+    except FileNotFoundError:
+        return None, "不在"
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return None, f"読めない({type(exc).__name__})"
     sessions = value.get("sessions") if isinstance(value, dict) and value.get("version") == 1 else None
-    if not isinstance(sessions, list):
-        return None
-    if not _session_records(sessions):
-        return None
-    return sessions
+    if not isinstance(sessions, list) or not _session_records(sessions):
+        return None, "読めない(形式が不正)"
+    return sessions, None
+
+
+def read_sessions(path: pathlib.Path) -> list[SessionRecord] | None:
+    return load_sessions(path)[0]
 
 
 class RunningResponse(TypedDict):

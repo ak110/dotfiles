@@ -178,7 +178,7 @@ def test_weekly_run_record_is_completed_only_after_the_original_slot_report(engi
 
     monkeypatch.setenv("FAKE_REPORT_WEEKLY", "true")
     code, out, error = _run(["--resume", run_id], capsys)
-    assert code == 0 and f"週枠 {slot}" in out, error
+    assert code == 0 and f"{slot} の回" in out, error
     assert run_skill_state.load(run_id).status == "completed"
     assert weekly_schedule.saved_slot(slot) is not None
     assert len(_records(engine_env, "session")) == 2

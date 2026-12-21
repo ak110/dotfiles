@@ -4,7 +4,6 @@
 特定ホストでのみsystemd user serviceユニットをべき等に配置・有効化する。
 """
 
-import json
 import logging
 import pathlib
 import shlex
@@ -14,7 +13,7 @@ import time
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions as serve_versions
-from agent_toolkit._common import plugin_environment
+from agent_toolkit._common import plugin_environment, plugin_manifest
 
 from pytools._internal import common, host_roles, log_format, post_apply_outcome, systemd_user_unit
 
@@ -142,8 +141,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         raise OSError(f"{launcher} の書き込みに失敗")
     launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-    plugin_manifest = dotfiles / "agent-toolkit" / ".claude-plugin" / "plugin.json"
-    plugin_version = json.loads(plugin_manifest.read_text(encoding="utf-8"))["version"]
+    plugin_version = plugin_manifest.required_text(dotfiles / "agent-toolkit", "version")
 
     unit_content = f"{_UNIT_CONTENT}# agent-toolkit version: {plugin_version}\n"
     # unitやランチャーに出ない差分があるため、稼働中のコミットOIDとHEADを比べる。  # pyfltr: allow-comment

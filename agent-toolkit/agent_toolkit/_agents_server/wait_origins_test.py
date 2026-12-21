@@ -116,3 +116,33 @@ def test_absent_diagnostics_report_the_values_used_by_the_decision_not_a_later_r
     line = next(row for row in capsys.readouterr().err.splitlines() if "判定値:" in row)
     assert "status_sessions=0 results=0 registered=0 transferred=0" in line
     assert f"判定後に読んだ補足: other_writer_results={_HOST_WRITER}:1" in line
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [(None, "不在"), ("{", "読めない(JSONDecodeError)"), ('{"version": 2, "sessions": []}', "読めない(形式が不正)")],
+    ids=["absent", "broken", "other-format"],
+)
+def test_decision_counts_tell_an_absent_status_file_from_a_broken_one(
+    tmp_path: pathlib.Path, content: str | None, expected: str
+) -> None:
+    status = shared_layout.status_directory(_ROOT, tmp_path)
+    status.mkdir(parents=True)
+    path = status / "root.json"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    memo = wait_origins.Memo()
+
+    wait_origins.target_origins(
+        path,
+        shared_layout.results_directory(_ROOT, tmp_path),
+        _ROOT,
+        "root.json",
+        tmp_path,
+        recipient_session_id=_ROOT,
+        memo=memo,
+    )
+
+    assert memo.counts is not None
+    line = wait_origins.absent_diagnostics(_ROOT, "root.json", _ROOT, tmp_path, "normal", memo.counts)
+    assert f"status_sessions={expected} results=0" in line

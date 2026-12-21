@@ -74,7 +74,7 @@ export function register(on: On, session: { delegated: boolean }): void {
     const stopped: { id: string; command: string }[] = [];
     const home = (await $.env.get("HOME")) || (await $.env.get("USERPROFILE"));
     const path = exitStatePath(await $.session.id(), await $.env.get("CLAUDE_CONFIG_DIR"), home, "restart");
-    if (!path) return { text: "再開予約の保存先を解決できないため再起動していない。会話IDとHOMEまたはUSERPROFILEの取得可否を、この診断とともにプラグイン管理者へ報告せよ。" };
+    if (!path) return { text: "再開予約の保存先を解決できないため再起動していない。セッションIDとHOMEまたはUSERPROFILEの取得可否を、この診断とともにプラグイン管理者へ報告せよ。" };
     try {
       for (const wait of Object.values(waits)) {
         if (wait.replExpiresAt !== undefined) continue;
@@ -112,7 +112,7 @@ export function register(on: On, session: { delegated: boolean }): void {
       } catch (error) {
         const existing = recorded ? `\n再開記録: ${JSON.stringify(path)}` : "";
         const diagnostic = await settleRestart("submitting");
-        return { text: `再起動コマンドの成否を確認できない。会話の状態を確認してから次の操作を選んでください。\n診断: ${String(error)}${existing}${diagnostic}` };
+        return { text: `再起動コマンドの成否を確認できない。セッションの状態を確認してから次の操作を選んでください。\n診断: ${String(error)}${existing}${diagnostic}` };
       }
       if ((result.exitCode !== undefined && result.exitCode !== 0) || /can't (?:restart|update)/i.test(result.text ?? "")) {
         const diagnostic = await settleRestart("resumed");

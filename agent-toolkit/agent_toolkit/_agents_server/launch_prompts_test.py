@@ -347,8 +347,10 @@ def test_lightweight_launch_kinds_match_hook_copy() -> None:
     assert delegated_session.LIGHTWEIGHT_LAUNCH_KINDS == launch_prompts.LIGHTWEIGHT_LAUNCH_KINDS
 
 
-def test_explore_prohibition_excludes_own_work_contract() -> None:
-    exception = "起動の通知が示す自分の作業契約の1ファイルの記入・更新はこの禁止に含まない"
+def test_explore_prohibition_excludes_own_work_contract_and_named_record() -> None:
+    exception = (
+        "起動の通知が示す自分の作業契約の1ファイルと、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない"
+    )
     launch_prompts._playbook_lines.cache_clear()
     delivered = launch_prompts.launch_prompt("explore")
     capabilities = launch_prompts.EXPLORE_CAPABILITIES
@@ -477,3 +479,39 @@ def test_delegate_notification_rejects_malformed_native_notice_without_affecting
         launch_prompts.launch_prompt("delegate")
     for kind in ("explore", "shell", "write"):
         assert "atk agents notify" not in launch_prompts.launch_prompt(kind)
+
+
+def _project_skill(directory: pathlib.Path, name: str) -> pathlib.Path:
+    path = directory / ".claude/skills" / name / "SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("---\nname: x\n---\n", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("host", "launch_kind", "listed"),
+    [("codex", "delegate", True), ("agy", "delegate", True), ("codex", "explore", False), ("claude", "delegate", False)],
+)
+def test_project_skill_paths_reach_engines_that_do_not_discover_them(
+    tmp_path: pathlib.Path, host: str, launch_kind: LaunchKind, listed: bool
+) -> None:
+    outside = _project_skill(tmp_path, "outside")
+    repository = tmp_path / "repo"
+    (repository / ".git").mkdir(parents=True)
+    review = _project_skill(repository, "code-review")
+    shadowed = _project_skill(repository, "verify")
+    cwd = repository / "sub"
+    nearer = _project_skill(cwd, "verify")
+
+    text = launch_prompts.plugin_resource_instructions(_SERVER_ROOT, host, str(cwd), starting=True, launch_kind=launch_kind)
+
+    lines = text.splitlines()
+    assert (f"code-review: {review}" in lines) is listed
+    assert (f"verify: {nearer}" in lines) is listed
+    assert str(shadowed) not in text
+    assert str(outside) not in text
+
+
+def test_project_without_skills_adds_no_notice(tmp_path: pathlib.Path) -> None:
+    text = launch_prompts.plugin_resource_instructions(_SERVER_ROOT, "codex", str(tmp_path), starting=True)
+    assert "プロジェクトのスキル" not in text

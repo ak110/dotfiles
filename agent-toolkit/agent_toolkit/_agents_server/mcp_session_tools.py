@@ -71,7 +71,7 @@ _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 
 _QUOTA_DESCRIPTION = (
     "起動中の会話の外から、着手済みの作業を仕上げる起動をするときに理由を渡す。"
-    "Claude週次枠が次回リセットより前に尽きる見込みで、続ける手段がない環境でも、この起動は後回しにしない。新しい作業には使わない。"
+    "Claudeの週の利用枠が次回リセットより前に尽きる見込みで、続ける手段がない環境でも、この起動は後回しにしない。新しい作業には使わない。"
 )
 
 
@@ -82,13 +82,19 @@ async def _classified_send[T](call: Awaitable[T]) -> T:
         delivery_class.annotate(error)
         raise
     except Exception as error:
+        classification = delivery_class.classify(error)
         raise delivery_class.annotate(
-            ActionableError(
-                str(error) or type(error).__name__,
-                next_action=(
-                    "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
-                    "未配送と確かめられた場合だけ`send_message`を再送する"
+            delivery_class.mark(
+                ActionableError(
+                    str(error) or type(error).__name__,
+                    next_action=(
+                        "本文は未配送。拒否の理由が示す条件を解消してから、同じ内容で`send_message`を再実行する"
+                        if classification == delivery_class.RESENDABLE
+                        else "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
+                        "未配送と確かめられた場合だけ`send_message`を再送する"
+                    ),
                 ),
+                classification,
             )
         ) from error
 

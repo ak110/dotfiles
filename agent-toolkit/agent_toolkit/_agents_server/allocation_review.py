@@ -14,7 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import plugin_root, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import delegated_session, runtime_environment, storage_locations
+from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
 lazy from agent_toolkit._atk import config_resolution, usage_control
 lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
@@ -123,21 +123,16 @@ def _checked() -> tuple[str, float, bool] | None:
 def _record_checked(choice: tuple[str, float, bool] | None) -> None:
     if choice is None:
         return
-    path = _checked_path()
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    account, window_end, held = choice
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        account, window_end, held = choice
-        temporary.write_text(json.dumps({"account": account, "window_end": window_end, "held": held}), encoding="utf-8")
-        temporary.replace(path)
+        atomic_file.atomic_write(_checked_path(), json.dumps({"account": account, "window_end": window_end, "held": held}))
     except OSError as error:
         _LOG.warning("リセット権の判断の確認を記録できません: %s", type(error).__name__)
-        temporary.unlink(missing_ok=True)
 
 
-def _finish(process: str, reason: str) -> None:
+def _finish(process: str, reason: str, session_id: str | None) -> None:
     store = usage_control.local_store()
-    store.finish_review(process, usage_control.review_inputs(store.snapshot()), reason)
+    store.finish_review(process, usage_control.review_inputs(store.snapshot()), reason, session_id)
 
 
 async def _review(process: str, dispatch: Dispatch) -> None:
@@ -150,10 +145,11 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         if not await asyncio.to_thread(_begin, process):
             return
         reason = "見直し中に管理サービスが停止"
+        session_id = None
         try:
             before = await asyncio.to_thread(_revision)
             result = await _run(dispatch)
-            reason = result.reason
+            reason, session_id = result.reason, result.session_id
             reviewed = await asyncio.to_thread(_revision)
             if reviewed > before:
                 await result.discard(dispatch)
@@ -163,7 +159,7 @@ async def _review(process: str, dispatch: Dispatch) -> None:
         except Exception as error:  # noqa: BLE001 -- 元の委譲の成否から切り離し、機密を含み得る例外の本文は保存しない
             reason = f"見直しの起動または終了確認に失敗（{type(error).__name__}）"
         finally:
-            await asyncio.to_thread(_finish, process, reason)
+            await asyncio.to_thread(_finish, process, reason, session_id)
     except Exception:  # noqa: BLE001 -- 配分の記録障害を委譲の処理に伝播させない
         _LOG.exception("期間配分の見直しの状態を記録できません")
 

@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
-import json
 import math
 import pathlib
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from time import monotonic
 from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 
@@ -15,11 +14,10 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import (
     derived_index,
     model_pricing,
+    payg_ledgers,
     session_cost,
-    session_cost_records,
     session_record_paths,
     session_registry,
-    state_paths,
 )
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
@@ -204,28 +202,8 @@ def _is_payg_record(info: session_registry.ResumeInfo, *, engine: str, codex_pay
     return bool(codex_payg_provider) and info.codex_model_provider == codex_payg_provider
 
 
-def _read_record(path: pathlib.Path) -> tuple[list[dict[str, Any]], bool]:
-    complete = True
-    entries: list[dict[str, Any]] = []
-    try:
-        with path.open(encoding="utf-8") as handle:
-            for line in handle:
-                try:
-                    item = json.loads(line)
-                except json.JSONDecodeError:
-                    complete = False
-                    continue
-                if isinstance(item, dict):
-                    entries.append(item)
-                else:
-                    complete = False
-    except OSError, UnicodeError:
-        return [], False
-    return entries, complete
-
-
 def _session_record_entries(path: pathlib.Path, *, strict: bool) -> list[dict[str, Any]]:
-    entries, complete = _read_record(path)
+    entries, complete = payg_ledgers.read_record(path)
     return entries if complete or not strict else []
 
 
@@ -236,9 +214,11 @@ def _payg_sessions(
     start_ts: float,
     state_root: pathlib.Path | None,
     recorded_ids: set[str],
-) -> dict[str, bool]:
+) -> tuple[dict[str, bool], bool]:
+    """従量課金のsessionと、登録簿の対象を全て読めたかを返す。  pyfltr: allow-comment"""
     directory = session_registry.registry_directory(state_root)
     sessions = {}
+    readable = True
     for path in directory.glob("*.json"):
         session_id = path.stem
         try:
@@ -250,245 +230,43 @@ def _payg_sessions(
         try:
             resolution = session_registry.resolve(session_id, state_root=state_root)
         except OSError, ValueError:
+            readable = False
             continue
+        readable = readable and resolution.state is not session_registry.Resolution.UNREADABLE
         info = resolution.resume_info
         if info is not None and _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
             sessions[session_id] = previously_selected
-    return sessions
+    return sessions, readable
 
 
-_FileKey = tuple[int, int] | pathlib.Path
+class Tracked(NamedTuple):
+    """1つのsessionで、財布が実績として別に数えている期間と、その今週の合計額。  pyfltr: allow-comment"""
+
+    windows: tuple[payg_ledgers.Window, ...] = ()
+    posted_usd: float = 0.0
 
 
-@dataclasses.dataclass
-class _PaygFiles:
-    paths: dict[_FileKey, pathlib.Path] = dataclasses.field(default_factory=dict)
-    aliases: dict[pathlib.Path, _FileKey] = dataclasses.field(default_factory=dict)
-    mtimes: dict[_FileKey, float] = dataclasses.field(default_factory=dict)
-    by_session: dict[str, set[_FileKey]] = dataclasses.field(default_factory=dict)
-    sessions: dict[_FileKey, set[str]] = dataclasses.field(default_factory=dict)
+class SessionSpend(NamedTuple):
+    """記録を共有するsessionの組の、財布の実績と重ならない使用額と、全ての記録を読めたか。  pyfltr: allow-comment"""
 
-    def add(self, session_id: str, path: pathlib.Path) -> None:
-        try:
-            resolved = path.resolve()
-            condition = resolved.stat()
-        except OSError:
-            return
-        key: _FileKey = (condition.st_dev, condition.st_ino) if condition.st_ino else resolved
-        self.paths[key] = min(resolved, self.paths.get(key, resolved))
-        self.aliases[resolved] = key
-        self.mtimes[key] = max(condition.st_mtime, self.mtimes.get(key, condition.st_mtime))
-        self.by_session.setdefault(session_id, set()).add(key)
-        self.sessions.setdefault(key, set()).add(session_id)
-
-    def groups(self) -> Iterator[tuple[set[str], set[_FileKey]]]:
-        remaining = set(self.by_session)
-        while remaining:
-            first = remaining.pop()
-            sources = {first}
-            pending = [first]
-            keys: set[_FileKey] = set()
-            while pending:
-                for key in self.by_session[pending.pop()] - keys:
-                    keys.add(key)
-                    connected = self.sessions[key] & remaining
-                    sources.update(connected)
-                    remaining.difference_update(connected)
-                    pending.extend(connected)
-            yield sources, keys
-
-
-def _legacy_files(
-    files: _PaygFiles,
-    sessions: set[str],
-    locator: session_record_paths.RecordLocator,
-    engine: str,
-    start_ts: float,
-    unknown: set[_FileKey],
-) -> set[_FileKey]:
-    legacy: set[_FileKey] = set()
-    if not unknown:
-        return legacy
-    for session_id in sessions:
-        found = locator.find(session_id)
-        if found is None or found.engine != engine:
-            continue
-        for path in found.paths:
-            try:
-                key = files.aliases.get(path.resolve())
-            except OSError:
-                continue
-            if key is not None and key in unknown and files.mtimes[key] >= start_ts:
-                legacy.add(key)
-    return legacy
-
-
-class _RecordLedgers(NamedTuple):
-    weekly: session_cost.ChargeLedger
-    legacy: session_cost.ChargeLedger | None
-    """週次の明細を分けられない記録（`weekly.unseparated`）だけが持つ、旧方式の推定の明細。  pyfltr: allow-comment"""
-    complete: bool
-
-
-def _record_ledgers(
-    engine: str,
-    paths: dict[_FileKey, pathlib.Path],
-    start: datetime.datetime,
-    end: datetime.datetime,
-    state_root: pathlib.Path | None,
-) -> dict[_FileKey, _RecordLedgers]:
-    """記録ごとの週次の明細を、変わらない記録は解析し直さずに返す。
-
-    週の判定は記録の中身の時刻で行い、ファイルの更新時刻を使わない（移動・複製した記録の週内の課金を数えない誤りを防ぐ）。
-    明細は記録の内容と週の範囲だけで決まるため、エンジンと週の開始ごとの索引へ保存し、別のプロセスの集計も再利用する。
-    pyfltr: allow-comment
-    """
-    directory = (state_paths.state_dir() if state_root is None else state_root) / "payg-budget"
-    index = directory / f"{engine}-{int(start.timestamp())}.json"
-    for previous in directory.glob(f"{engine}-*.json"):
-        if previous != index:
-            previous.unlink(missing_ok=True)
-    listed = []
-    for path in dict.fromkeys(paths.values()):
-        try:
-            listed.append((str(path), path, derived_index.identity(path.stat())))
-        except OSError:
-            continue
-
-    def derive(_key: str, path: pathlib.Path) -> _RecordLedgers | None:
-        entries, complete = _read_record(path)
-        if not entries:
-            return None
-        weekly = session_cost.weekly_record_ledger(session_cost.CostRecord(str(path), engine, entries), start, end)
-        legacy = session_cost_records.legacy_payg_ledger(engine, path, entries) if weekly.unseparated else None
-        current = [entry for entry in entries if _possibly_current(entry, start, end)]
-        valid = all(_valid_usage(engine, entry) for entry in current)
-        if engine == "gemini":
-            valid = _gemini_usage_models(current) is not None
-        return _RecordLedgers(weekly, legacy, complete and valid and not weekly.unseparated)
-
-    values = derived_index.refreshed(
-        index, derived_index.code_version(__name__), listed, derive, _encode_ledgers, _decode_ledgers
-    )
-    return {key: values[str(path)] for key, path in paths.items() if str(path) in values}
-
-
-def _encode_value(value: object) -> object:
-    if isinstance(value, datetime.datetime):
-        return {"d": value.isoformat()}
-    if isinstance(value, tuple):
-        return {"t": [_encode_value(item) for item in value]}
-    return value
-
-
-def _decode_value(value: object) -> object:
-    if isinstance(value, dict):
-        if "d" in value:
-            return datetime.datetime.fromisoformat(value["d"])
-        return tuple(_decode_value(item) for item in value["t"])
-    return value
-
-
-def _encode_ledger(ledger: session_cost.ChargeLedger) -> list[Any]:
-    return [
-        [[_encode_value(key), _encode_value(moment), amount] for key, (moment, amount) in ledger.charges.items()],
-        [_encode_value(key) for key in ledger.covered],
-        _encode_value(ledger.snapshot),
-        ledger.unseparated,
-    ]
-
-
-def _decode_identity(value: object) -> tuple[object, ...]:
-    decoded = _decode_value(value)
-    if not isinstance(decoded, tuple):
-        raise ValueError(f"明細の識別子が組ではない: {value!r}")
-    return decoded
-
-
-def _moment(value: object) -> datetime.datetime | None:
-    if value is not None and not isinstance(value, datetime.datetime):
-        raise ValueError(f"明細の時刻が日時ではない: {value!r}")
-    return value
-
-
-def _decode_snapshot(value: object) -> tuple[datetime.datetime | None, float] | None:
-    if value is None:
-        return None
-    moment, amount = _decode_identity(value)
-    if not isinstance(amount, int | float):
-        raise ValueError(f"明細の金額が数ではない: {value!r}")
-    return _moment(moment), float(amount)
-
-
-def _decode_ledger(fields: list[Any]) -> session_cost.ChargeLedger:
-    charges, covered, snapshot, unseparated = fields
-    return session_cost.ChargeLedger(
-        {_decode_identity(key): (_moment(_decode_value(when)), float(value)) for key, when, value in charges},
-        {_decode_identity(key) for key in covered},
-        _decode_snapshot(snapshot),
-        bool(unseparated),
-    )
-
-
-def _encode_ledgers(ledgers: _RecordLedgers) -> list[Any]:
-    return [
-        _encode_ledger(ledgers.weekly),
-        None if ledgers.legacy is None else _encode_ledger(ledgers.legacy),
-        ledgers.complete,
-    ]
-
-
-def _decode_ledgers(fields: list[Any]) -> _RecordLedgers:
-    weekly, legacy, complete = fields
-    return _RecordLedgers(_decode_ledger(weekly), None if legacy is None else _decode_ledger(legacy), complete)
-
-
-def _weekly_group_amount(weekly: list[session_cost.ChargeLedger], legacy: list[session_cost.ChargeLedger]) -> float:
-    selected = {ledger.snapshot for ledger in legacy if ledger.snapshot is not None}
-    if not selected:
-        newest = max(
-            (ledger.snapshot for ledger in weekly if ledger.snapshot is not None and ledger.snapshot[0] is not None),
-            key=lambda snapshot: (snapshot[0] or datetime.datetime.min.replace(tzinfo=datetime.UTC), snapshot[1]),
-            default=None,
-        )
-        if newest is not None:
-            selected.add(newest)
-
-    covered = {key for ledger in [*legacy, *weekly] if ledger.snapshot in selected for key in ledger.covered}
-    legacy_charges: dict[tuple[object, ...], float] = {}
-    for ledger in legacy:
-        for key, (_, amount) in ledger.charges.items():
-            legacy_charges[key] = max(legacy_charges.get(key, amount), amount)
-    weekly_charges: dict[tuple[object, ...], tuple[datetime.datetime, float]] = {}
-    for ledger in weekly:
-        for key, (moment, amount) in ledger.charges.items():
-            if moment is not None and (key not in weekly_charges or (moment, amount) > weekly_charges[key]):
-                weekly_charges[key] = (moment, amount)
-    individual = {key: amount for key, (_, amount) in weekly_charges.items()} | legacy_charges
-    return math.fsum(
-        [*(amount for _, amount in selected), *(amount for key, amount in individual.items() if key not in covered)]
-    )
-
-
-type Window = tuple[datetime.datetime, datetime.datetime | None]
-
-
-def _outside_windows(ledger: session_cost.ChargeLedger, windows: tuple[Window, ...]) -> session_cost.ChargeLedger:
-    if not windows:
-        return ledger
-    return dataclasses.replace(
-        ledger,
-        charges={
-            key: (moment, amount)
-            for key, (moment, amount) in ledger.charges.items()
-            if moment is None or not any(start <= moment and (end is None or moment < end) for start, end in windows)
-        },
-    )
+    sessions: tuple[str, ...]
+    usd: float
+    readable: bool
 
 
 @dataclasses.dataclass
 class _Measurement:
     complete: bool = False
+
+
+@dataclasses.dataclass
+class UntrackedSpend:
+    """財布の実績と重ねずに数えた使用額の内訳。  pyfltr: allow-comment"""
+
+    tracked: Mapping[str, Tracked]
+    groups: list[SessionSpend] = dataclasses.field(default_factory=list)
+    complete: bool = False
+    """登録簿を全て読めて、対象の全sessionの記録を読めたか。  pyfltr: allow-comment"""
 
 
 def weekly_payg_spend_usd(
@@ -499,13 +277,12 @@ def weekly_payg_spend_usd(
     claude_home: pathlib.Path | None = None,
     codex_home: pathlib.Path | None = None,
     state_root: pathlib.Path | None = None,
-    excluded_windows: Mapping[str, tuple[Window, ...]] | None = None,
+    untracked: UntrackedSpend | None = None,
     measurement: _Measurement | None = None,
 ) -> float:
     """今週の従量課金の推定使用額を返す。
 
-    `excluded_windows`はsessionごとの期間（終わりのNoneは継続中）で、その期間内の明細を除く。
-    仮計上と精算で別に数えるturnを、確定額へ重ねて数えないためである。
+    返す額は、財布が別に数えるturnも含む全額である。`untracked`を渡すと、財布の実績と重ならない額をsessionの組ごとに記す。
     pyfltr: allow-comment
     """
     if engine not in ENGINES or (engine == "codex" and not codex_payg_provider):
@@ -518,7 +295,7 @@ def weekly_payg_spend_usd(
     locations: dict[str, list[pathlib.Path]] = {}
     for session_id, path in session_record_paths.payg_record_paths(engine, claude_home=claude_home, codex_home=codex_home):
         locations.setdefault(session_id, []).append(path)
-    session_ids = _payg_sessions(
+    session_ids, registry_readable = _payg_sessions(
         engine=engine,
         codex_payg_provider=codex_payg_provider,
         start_ts=start_ts,
@@ -526,14 +303,15 @@ def weekly_payg_spend_usd(
         recorded_ids=set(locations),
     )
     locator = session_record_paths.RecordLocator(claude_home=claude_home, codex_home=codex_home, state_root=state_root)
-    files = _PaygFiles()
+    files = payg_ledgers.PaygFiles()
     for session_id in session_ids:
         for path in locations.get(session_id, ()):
             files.add(session_id, path)
-    recorded = _record_ledgers(engine, files.paths, start, end, state_root)
+    recorded = payg_ledgers.record_ledgers(engine, files.paths, start, end, state_root)
+    located = files.located()
     if measurement is not None:
         measurement.complete = (
-            session_ids.keys() == files.by_session.keys()
+            session_ids.keys() == located
             and len(recorded) == len(files.paths)
             and all(item.complete for item in recorded.values())
             and any(item.weekly.charges or item.weekly.snapshot is not None for item in recorded.values())
@@ -542,70 +320,40 @@ def weekly_payg_spend_usd(
     for sessions, keys in files.groups():
         ledgers = {key: recorded[key] for key in keys if key in recorded}
         eligible = {session_id for session_id in sessions if session_ids[session_id]}
-        legacy = _legacy_files(
+        legacy = payg_ledgers.legacy_files(
             files, eligible, locator, engine, start_ts, {key for key, ledger in ledgers.items() if ledger.weekly.unseparated}
         )
-        windows = tuple(window for session_id in sessions for window in (excluded_windows or {}).get(session_id, ()))
-        amounts.append(
-            _weekly_group_amount(
-                [_outside_windows(ledger.weekly, windows) for ledger in ledgers.values() if not ledger.weekly.unseparated],
-                [ledger for key in legacy if (ledger := ledgers[key].legacy) is not None],
+        own = {key: ledger for key, ledger in ledgers.items() if key not in files.nested}
+        nested = [ledger.weekly for key, ledger in ledgers.items() if key in files.nested]
+        amount = payg_ledgers.weekly_group_amount(
+            [ledger.weekly for ledger in own.values() if not ledger.weekly.unseparated],
+            [ledger for key in legacy if (ledger := ledgers[key].legacy) is not None],
+            nested,
+        )
+        amounts.append(amount)
+        if untracked is not None:
+            tracked = [untracked.tracked.get(session_id, Tracked()) for session_id in sessions]
+            windows = tuple(window for item in tracked for window in item.windows)
+            # 累計はturnごとに分けられないため、実績の合計を引く。  pyfltr: allow-comment
+            # 累計と明細の差で引きすぎないよう、期間の外の明細を下回らせない。  pyfltr: allow-comment
+            outside = payg_ledgers.weekly_group_amount(
+                [payg_ledgers.outside_windows(ledger.itemized or ledger.weekly, windows) for ledger in own.values()],
+                [],
+                [payg_ledgers.outside_windows(ledger, windows) for ledger in nested],
             )
+            rest = amount - math.fsum(item.posted_usd for item in tracked) if windows else amount
+            untracked.groups.append(
+                SessionSpend(
+                    tuple(sorted(sessions)),
+                    max(0.0, rest, outside),
+                    sessions <= located and len(ledgers) == len(keys) and all(ledger.readable for ledger in ledgers.values()),
+                )
+            )
+    if untracked is not None:
+        untracked.complete = (
+            registry_readable and session_ids.keys() == located and all(group.readable for group in untracked.groups)
         )
     return math.fsum(amounts)
-
-
-def _possibly_current(entry: dict[str, Any], start: datetime.datetime, end: datetime.datetime) -> bool:
-    try:
-        moment = datetime.datetime.fromisoformat(entry.get("timestamp", ""))
-    except TypeError, ValueError:
-        return True
-    return moment.tzinfo is None or start <= moment < end
-
-
-def _valid_usage(engine: str, entry: dict[str, Any]) -> bool:
-    if engine == "claude" and entry.get("type") == "assistant":
-        message = entry.get("message")
-        usage = message.get("usage") if isinstance(message, dict) else None
-        keys = model_pricing.TOKEN_COMPONENTS
-    elif engine == "codex" and entry.get("type") == "event_msg":
-        payload = entry.get("payload")
-        if not isinstance(payload, dict) or payload.get("type") != "token_count":
-            return True
-        info = payload.get("info")
-        if not isinstance(info, dict):
-            return True
-        usage = info.get("last_token_usage") or info.get("total_token_usage")
-        keys = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
-    else:
-        return True
-    return (
-        isinstance(usage, dict)
-        and any(key in usage for key in keys)
-        and all(type(usage[key]) is int and usage[key] >= 0 for key in keys if key in usage)
-    )
-
-
-def _codex_measured_zero(entry: dict[str, Any]) -> datetime.datetime | None:
-    payload = entry.get("payload")
-    if entry.get("type") != "event_msg" or not isinstance(payload, dict) or payload.get("type") != "token_count":
-        return None
-    info = payload.get("info")
-    usage = info.get("last_token_usage") if isinstance(info, dict) else None
-    if (
-        not isinstance(usage, dict)
-        or not {"input_tokens", "output_tokens"} <= usage.keys()
-        or any(type(n) is not int or n != 0 for n in usage.values())
-    ):
-        return None
-    stamp = entry.get("timestamp")
-    if not isinstance(stamp, str):
-        return None
-    try:
-        moment = datetime.datetime.fromisoformat(stamp)
-    except ValueError:
-        return None
-    return moment if moment.tzinfo is not None else None
 
 
 def session_charges_usd(
@@ -632,7 +380,11 @@ def session_charges_usd(
                 for parent in parents
                 for path in (
                     parent,
-                    *sorted((parent.parent / parent.stem / "subagents").glob(f"*{session_record_paths.RECORD_SUFFIX}")),
+                    *sorted(
+                        (parent.parent / parent.stem / session_record_paths.SUBAGENT_DIRECTORY).glob(
+                            f"*{session_record_paths.RECORD_SUFFIX}"
+                        )
+                    ),
                 )
             )
         elif engine == "gemini":
@@ -646,9 +398,9 @@ def session_charges_usd(
     if not paths:
         return None
     records = [(path, _session_record_entries(path, strict=True)) for path in paths]
-    if any(not entries or not all(_valid_usage(engine, entry) for entry in entries) for _, entries in records):
+    if any(not entries or not all(payg_ledgers.valid_usage(engine, entry) for entry in entries) for _, entries in records):
         return None
-    if engine == "gemini" and not all(_gemini_usage_models(entries) for _, entries in records):
+    if engine == "gemini" and not all(payg_ledgers.gemini_usage_models(entries) for _, entries in records):
         return None
     charges: dict[tuple[object, ...], tuple[datetime.datetime, float]] = {}
     week = week_start_jst(start)
@@ -668,7 +420,7 @@ def session_charges_usd(
     if not charges and engine == "codex":
         for _, entries in records:
             for entry in entries:
-                if (moment := _codex_measured_zero(entry)) is not None and start <= moment < end:
+                if (moment := payg_ledgers.codex_measured_zero(entry)) is not None and start <= moment < end:
                     return {week_start_jst(moment).date(): 0.0}
     if not charges:
         # Claudeは全ての応答が時刻と単価を持つと確かめた上で、期間内の応答が無いことを0件の明細で返す。  pyfltr: allow-comment
@@ -756,34 +508,6 @@ UNREADABLE_GEMINI_RESPONSE = "agyの記録に、使用量か単価を読めな�
 NO_GEMINI_RECORD = "agyの記録から単価のあるモデルの使用量を確認できません。"
 
 
-def _gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
-    """応答のモデルを返す。応答が無ければ空、使用量・時刻・単価を読めない応答があればNoneを返す。 pyfltr: allow-comment"""
-    models: set[str] = set()
-    for entry in entries:
-        body = entry.get("step_update", entry)
-        if not isinstance(body, dict) or body.get("type", body.get("step_type")) not in ("agent_response", "PLANNER_RESPONSE"):
-            continue
-        model = body.get("model")
-        usage = body.get("usage", body)
-        if (
-            not isinstance(model, str)
-            or not model.startswith("gemini-")
-            or model not in model_pricing.MODEL_PRICES
-            or not isinstance(usage, dict)
-            or not all(type(usage.get(key)) is int and usage[key] >= 0 for key in ("input_tokens", "output_tokens"))
-            or type(usage.get("cache_read_tokens", 0)) is not int
-            or usage.get("cache_read_tokens", 0) < 0
-            or not isinstance(entry.get("timestamp"), str)
-        ):
-            return None
-        try:
-            datetime.datetime.fromisoformat(entry["timestamp"])
-        except ValueError:
-            return None
-        models.add(model)
-    return models
-
-
 _gemini_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
 
 
@@ -824,7 +548,7 @@ def gemini_models() -> tuple[frozenset[str], str]:
     try:
         for session_id, path in session_record_paths.payg_record_paths("gemini"):
             models = _read_unless_unchanged(
-                path, lambda path=path: _gemini_usage_models(_session_record_entries(path, strict=True))
+                path, lambda path=path: payg_ledgers.gemini_usage_models(_session_record_entries(path, strict=True))
             )
             if models is None:
                 unreadable = True

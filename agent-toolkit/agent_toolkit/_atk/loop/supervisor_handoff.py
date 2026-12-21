@@ -58,12 +58,43 @@ STOPS_LABEL = "オーケストレーター"
 
 BOOT_PROMPT = "`agent-toolkit:process-loop`スキルを読み、その手順に従ってオーケストレーターとして動く。"
 HANDOFF_HEADING = "## 前任からの引き継ぎ"
+HANDOFF_FULL_BYTES = 8192
+HANDOFF_EXCERPT_BYTES = 4096
+"""引き継ぎの全文を載せる上限と、超えた時に載せる冒頭の大きさ。  pyfltr: allow-comment
+
+2026年12月21日の記録49件（euryale 45件、circe 4件）は43件が8,192バイト以下で、最大は214,929バイトだった。
+数KBの記録を切ると、残りを開く1応答の費用が省いた分を上回る。
+"""
+_HANDOFF_HEADINGS_SHOWN = 40
 
 CONTRACT = """# process-loopのオーケストレーターの作業契約
 
 目的: WIの処理を選定から公開まで進め、ユーザーへ届く有益な完了と新しい知見を増やし、コストと無益な残存情報を減らす。
-制約: ユーザーの時間・費用・計算資源。状態はレーンの登録・WIのリース・Gitに置き、会話に持たない。
+制約: ユーザーの時間・費用・計算資源。状態はレーンの登録・WIのリース・Gitに置き、セッションに持たない。
 """
+
+
+def _handoff_text(note: str, text: str) -> tuple[str, str]:
+    """起動の依頼に載せる案内と引き継ぎの本文。長い記録は冒頭と、省いた節の見出しと行番号にする。  pyfltr: allow-comment"""
+    if len(text.strip().encode()) <= HANDOFF_FULL_BYTES:
+        return f"次は`{note}`の全文なので、開き直さない。", text.strip()
+    lines = text.splitlines()
+    kept, size = 0, 0
+    while size + len(lines[kept].encode()) + 1 <= HANDOFF_EXCERPT_BYTES:
+        size += len(lines[kept].encode()) + 1
+        kept += 1
+    headings = [
+        f"- {number}行目: {line[:120]}" for number, line in enumerate(lines, 1) if number > kept and line.startswith("#")
+    ]
+    omitted = headings[:_HANDOFF_HEADINGS_SHOWN]
+    if rest := len(headings) - len(omitted):
+        omitted.append(f"- ほか見出し{rest}件")
+    guide = (
+        f"`{note}`は長いため、冒頭の{kept}行だけを載せた。最初の判断の前に、{kept + 1}行目から、"
+        "処理済みの伝言・未回収の担当・有効な指示と、これから扱う仕事の節を読む。"
+    )
+    index = "省いた節:\n" + "\n".join(omitted) if omitted else f"省いた部分に見出しはない。{kept + 1}行目から読む。"
+    return guide, "\n".join([*lines[:kept], "", index])
 
 
 class Handoffs(Wakes):
@@ -152,7 +183,7 @@ class Handoffs(Wakes):
         return contract
 
     def _boot_prompt(self) -> str:
-        """起動の依頼。交代では、前任の引き継ぎの全文を載せて開き直しをなくす。  pyfltr: allow-comment
+        """起動の依頼。交代では、前任の引き継ぎを載せて開き直しを減らす。  pyfltr: allow-comment
 
         起動時点の状態は、受け付けさせる時に`Operations.start`の実装が足す（`boot_state.py`）。
         """
@@ -163,8 +194,7 @@ class Handoffs(Wakes):
         body = "引き継ぎの記録はない。起動時点の状態と元の記録から続ける。"
         if note:
             try:
-                text = pathlib.Path(note).read_text(encoding="utf-8", errors="replace").strip()
-                body = f"次は`{note}`の全文なので、開き直さない。"
+                body, text = _handoff_text(note, pathlib.Path(note).read_text(encoding="utf-8", errors="replace"))
             except OSError as error:
                 text = f"引き継ぎの記録を読めなかった（{error}）。"
                 body = ""

@@ -35,6 +35,7 @@ dotfiles導入はCodex向けに次を配置する。
 chezmoiの`symlink_`はWindowsで特権不足により失敗するため、`chezmoi apply`後処理（`pytools.post_apply`）の専用ステップがリンクを生成する（Linux/macOSはシンボリックリンク、Windowsはディレクトリジャンクション）。
 Codexはプロジェクト直下の`.claude/rules/`と`.claude/skills/`を自動では読まない。
 プロジェクト専用スキルは`.agents/skills -> .claude/skills`のシンボリックリンクで共有する。
+リンクのないプロジェクトでも名指しされたスキルを読めるように、`agents_server`はCodexとAntigravityの通常の委譲の最初の入力に、作業ディレクトリからGitのルートまでの`.claude/skills/*/SKILL.md`の名前と絶対パスを載せる。
 
 プロジェクト規範は`AGENTS.md`を実体ファイルとし、`CLAUDE.md`は置かない（コピー欠落やシンボリックリンク非対応環境での障害を避けるため）。
 Claude Codeは`CLAUDE.md`・`.claude/CLAUDE.md`・`CLAUDE.local.md`のいずれかがあると`AGENTS.md`を読まない。

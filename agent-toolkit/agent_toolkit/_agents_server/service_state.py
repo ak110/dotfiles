@@ -21,6 +21,7 @@ _NON_WIRE_FIELDS = {
     "_effort_resume",
     "_overload_retry",
     "_usage_limit_retry",
+    "claude_payg_check_at",
     "start_request",
     "unstarted_switch_excluded",
     "context_deliveries",

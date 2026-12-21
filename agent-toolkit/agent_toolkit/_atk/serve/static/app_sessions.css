@@ -1,4 +1,5 @@
-
+/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
+@layer legacy {
 /* セッション画面の2ペイン表示。左ペインで記録を選び、右ペインへ発話を時系列に表示する。 */
 
 :root {
@@ -324,7 +325,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-block-start: var(--space-2);
+  margin-block-start: var(--space-1);
 }
 #process-loop-intervene { margin-inline-start: auto; }
 #process-loop-status [role="tablist"] { display: flex; }
@@ -339,20 +340,8 @@
   color: var(--color-primary);
   border-block-end-color: currentColor;
 }
-#process-loop-places:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-block-end: var(--space-1);
-}
-#process-loop-places button { overflow-wrap: anywhere; }
-#process-loop-places button[aria-pressed="true"] {
-  border-color: currentColor;
-  background: var(--color-primary-quiet);
-  color: var(--color-primary);
-  /* pyfltr: allow-comment 下のタブと同じ太さの下線で、色を除いても表示中の場所を見分けられるようにする。影で引き、押しても高さを変えない。 */
-  box-shadow: inset 0 calc(-1 * var(--tab-indicator-width)) currentColor;
-}
+/* pyfltr: allow-comment 場所の切り替えを待つ間は、前の場所の内容を隠して読む位置を保つ。文は高さを取らず、読む位置によらず先頭に見せる。 */
+#process-loop-app[aria-busy="true"] > [role="tabpanel"] { visibility: hidden; }
 #process-loop-status dl { margin-block: 0; }
 #process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
 #process-loop-status-summary {
@@ -771,4 +760,5 @@ body[data-screen="agents"] {
 #screen-sessions .session-omitted {
   margin-block: var(--space-2);
   text-align: center;
+}
 }

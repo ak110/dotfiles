@@ -12,6 +12,7 @@ from agent_toolkit._atk import (
     lane_integration_input,
     lane_integration_steps,
     lane_plan_selection,
+    lane_records,
     plans_save_evidence,
     plans_storage,
 )
@@ -372,6 +373,12 @@ def test_amended_plan_saves_other_name_only_with_proven_rejection(
     assert "作業先直下" in pathlib.Path(failed_command["stderr_path"]).read_text(encoding="utf-8")
     if not old_stderr_available:
         pathlib.Path(failed_command["stderr_path"]).unlink()
+    if form == "tilde":  # 計測の欄を持たない旧版の受領記録からも再開できる。  # pyfltr: allow-comment
+        owner = pathlib.Path(record["record_path"])
+        saved = json.loads(owner.read_text(encoding="utf-8"))
+        for name in lane_records.RECEIPT_MEASUREMENTS:
+            saved["integration"]["results"][key].pop(name, None)
+        owner.write_text(json.dumps(saved), encoding="utf-8")
 
     body["plans"][0]["commands"] = [new]
     manifest.write_text(json.dumps(body), encoding="utf-8")

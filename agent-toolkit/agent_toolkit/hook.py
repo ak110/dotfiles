@@ -117,7 +117,7 @@ def main(argv: list[str]) -> int:
         raw_session_id = payload.get("session_id")
 
         if raw_session_id not in (None, "") and _session_launchers.valid_launcher(raw_session_id) is None:
-            input_warning = f"hook入力の会話IDが不正なため、会話IDの無い入力として扱う: {repr(raw_session_id)[:80]}"
+            input_warning = f"hook入力のセッションIDが不正なため、セッションIDの無い入力として扱う: {repr(raw_session_id)[:80]}"
             payload["session_id"] = ""
             payload_text = json.dumps(payload, ensure_ascii=False)
     if isinstance(payload, dict) and isinstance(payload.get("session_id"), str):
@@ -315,9 +315,9 @@ def _invoke_module(
                 tag="warn",
                 removable_cause=False,
                 fix=recover_from_failure(
-                    component="ホストが渡す会話ID",
+                    component="ホストが渡すセッションID",
                     evidence="hook入力の診断",
-                    first_step="この入力は会話IDなしとして処理済みなので、ホストが渡す識別情報を確認する",
+                    first_step="この入力はセッションIDなしとして処理済みなので、ホストが渡す識別情報を確認する",
                     retry="元の操作を再発行せず、修復は次のhook入力で確かめる",
                 ),
             )

@@ -5,7 +5,8 @@
 ## セッション登録と再開・解放
 
 以下の所有MCPサーバーは、共有サービス内で会話を制御するManagerを指す。
-`service_coordinator.py`は新turnの受付予約を回収し、実turn終了と保存後に全`SessionState`、補助圧縮状態、raw資源参照を現行世代へ移す。
+`service_coordinator.py`は新turnの受付予約を回収し、受付の公開は`service_acceptance.py`、移譲先での取り込みは`service_adoption.py`、移譲の予定と実行は`service_session_move.py`が担う。
+実turn終了と保存後に全`SessionState`、補助圧縮状態、raw資源参照を現行世代へ移す。
 実行中turnの解釈・制御は旧世代が継続し、登録操作の物理保存は`service_registry.py`が現行writerへ転送する。
 移譲後は新世代だけが解釈・保存・次入力を所有し、旧世代は生I/Oとイベントを提供する。
 raw資源の生成元は受付先の変更で書き換えない。

@@ -2,7 +2,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config, config_settings
-from agent_toolkit._common import env_values, mcp_environment, proxy_environment
+from agent_toolkit._common import env_values, mcp_environment
 
 
 def test_mcp_setting_names_follow_public_config_keys(
@@ -33,7 +33,6 @@ def test_mcp_setting_names_follow_public_config_keys(
         key = name.removeprefix("AGENT_TOOLKIT_CONFIG_").lower()
         assert key in keys or key in config_settings.MODEL_DEFAULTS
     assert not {"AGENT_TOOLKIT_CONFIG_STATE_DIR", "AGENT_TOOLKIT_CONFIG_PRIVATE_NOTES"} & set(names)
-    assert proxy_environment.PROXY_ENVIRONMENT_VARIABLES is mcp_environment.PROXY_ENVIRONMENT_VARIABLES
 
 
 def test_environment_names_do_not_capture_values(monkeypatch: pytest.MonkeyPatch) -> None:

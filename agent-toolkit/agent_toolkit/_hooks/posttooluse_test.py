@@ -5,7 +5,14 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import agents_wait, result_projection, shared_layout, wait_targets
+from agent_toolkit._agents_server import (
+    agents_wait,
+    result_projection,
+    service_start_requests,
+    service_types,
+    shared_layout,
+    wait_targets,
+)
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.session_state import read_state, update_state
@@ -75,6 +82,42 @@ def test_pending_start_does_not_register_session_and_progress_ends_the_streak(ca
     assert "が続いた" not in observe(request, {"request_status": "started", "session_id": "child", "status": "running"})
     assert "が続いた" not in observe(request, {"request_status": "pending"})
     assert "起動結果を待機中」が続いた" in observe(request, {"request_status": "pending"})
+
+
+@pytest.mark.parametrize("tool", ["start_submit", "start_status"])
+@pytest.mark.parametrize("request_id", ["01a253c4-0f6e-4c1a-9d2b-3e4f5a6b7c8d", "handoff-previous-session"])
+def test_started_response_without_status_registers_the_child(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, tool: str, request_id: str
+) -> None:
+    """非同期の起動が返す実際の応答で、子の終了観測・cwd・待機対象を登録する。  pyfltr: allow-comment"""
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
+    for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CODEX_THREAD_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    identity: service_types.StartIdentity = {
+        "owner": "root-session",
+        "digest": "digest",
+        "process": "process",
+        "cwd": str(tmp_path),
+    }
+    record = service_types.started(identity, {"session_id": "remote-session", "status": "running"})
+    response = service_start_requests._response(request_id, record).structured_content
+    assert response is not None and "status" not in response
+    payload = {
+        "hook_event_name": "PostToolUse",
+        "session_id": "root-session",
+        "cwd": str(tmp_path),
+        "tool_name": f"mcp__plugin_agent-toolkit_agents_server__{tool}",
+        "tool_input": {"request_id": request_id},
+        "tool_response": {"structuredContent": response},
+    }
+
+    assert _POSTTOOLUSE_MODULE.main(json.dumps(payload)) == 0
+
+    state = read_state("root-session")
+    assert state["agents_server_sessions"]["remote-session"]["pending_observation"] is True
+    assert state["agents_server_cwd_by_session"]["remote-session"] == str(tmp_path)
+    assert wait_targets.read_wait_targets("root-session", "root.json", tmp_path) == ({"remote-session"}, None)
 
 
 def test_list_response_writes_conversation_root_alias(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

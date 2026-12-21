@@ -8,7 +8,8 @@ import pathlib
 import shlex
 import stat
 import subprocess
-import tempfile
+
+from agent_toolkit._common.atomic_file import atomic_write
 
 from pytools._internal.common import format_cli_error, process_scope
 
@@ -223,12 +224,4 @@ def _uv_candidate(target: pathlib.Path, nodes: list[_Node]) -> tuple[dict[str, s
 
 
 def _save(path: pathlib.Path, content: bytes) -> None:
-    temporary: pathlib.Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}-", delete=False) as stream:
-            temporary = pathlib.Path(stream.name)
-            stream.write(content)
-        temporary.replace(path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    atomic_write(path, content)

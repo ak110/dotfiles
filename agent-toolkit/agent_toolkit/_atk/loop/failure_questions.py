@@ -1,20 +1,20 @@
 """担当の不在中に続いた失敗だけを、ワークアイテムの回答待ちに載せる。  pyfltr: allow-comment"""
 
 import datetime
-import json
 import pathlib
 import socket
+import textwrap
 from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._atk.loop import children
 from agent_toolkit._atk.wi import add, add_drafts, frontmatter, layout, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.mutations import transitions
+from agent_toolkit._common import plugin_manifest
 
 
 def _repository() -> str:
-    manifest = children.PLUGIN_ROOT / ".claude-plugin/plugin.json"
-    return json.loads(manifest.read_text(encoding="utf-8"))["repository"]
+    return plugin_manifest.required_text(children.PLUGIN_ROOT, "repository")
 
 
 def _action_lines(context: Mapping[str, Any] | None) -> str:
@@ -40,7 +40,7 @@ def _action_lines(context: Mapping[str, Any] | None) -> str:
     update = ctx.get("update") if isinstance(ctx.get("update"), Mapping) else None
     if update is not None:
         status = update.get("status")
-        reason = str(update.get("reason") or "理由不明")
+        reason, _, output = str(update.get("reason") or "理由不明").partition("\n")
         if status == "failed":
             lines.append(f"配布物の自動更新に失敗しました（{reason}）。必要に応じて`update-dotfiles`を手動で実行してください。")
         elif status in {"no_candidate", "up_to_date"}:
@@ -48,6 +48,9 @@ def _action_lines(context: Mapping[str, Any] | None) -> str:
                 f"取り込める新しい配布物の候補がありません（{reason}）。"
                 "上流の修正を待っているか、必要なら`update-dotfiles`の実行とログを確認してください。"
             )
+        if output:
+            # 出力の見出しや記号を質問の書式として解釈させない。  # pyfltr: allow-comment
+            lines.append("\n" + textwrap.indent(output, "    ") + "\n")
     return "\n".join(lines)
 
 

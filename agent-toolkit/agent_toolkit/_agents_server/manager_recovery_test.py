@@ -18,6 +18,7 @@ import pytest
 from agent_toolkit._agents_server import (
     agents_wait,
     launch_requests,
+    manager_resume,
     mcp_tools,
     notify,
     retained_results,
@@ -230,8 +231,10 @@ async def test_parent_retries_recovery_after_result_collection_lock(
             assert writer is not None
             (row,) = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
             assert (row["session_id"], row["status"], row["turn_seq"]) == (identifier, "interrupted", 1)
-            # 先行CLIが原本を受領してからロックを離す。親のCLIを巡回のやり直しに頼らせない。
-            original.unlink()
+        # 先行CLIが受領せずに終われば、残った中断結果を引き取って再開する。  pyfltr: allow-comment
+        async with asyncio.timeout(20):
+            while not backend.resume_calls:
+                await asyncio.sleep(0.05)
         capsys.readouterr()
         code = await asyncio.to_thread(
             agents_wait.wait_for_result,
@@ -243,6 +246,77 @@ async def test_parent_retries_recovery_after_result_collection_lock(
         assert (result["session_id"], result["status"], result["agent_message"]) == (identifier, "completed", "復旧後の成果")
         assert (await owner.wait())["status"] == "expired"
         assert backend.resume_calls == [identifier]
+
+
+@pytest.mark.asyncio
+async def test_recovery_overlapping_collection_tells_the_parent_it_will_not_resume(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, recovery_log: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    recovery_log.set_level(logging.INFO, logger="agent-toolkit.agents-server.mcp")
+    async with _mcp_owner(monkeypatch, tmp_path, "old-root", "parent", "claude"):
+        started = await mcp_tools.start(str(tmp_path), mode="explore", prompt="中断した作業", model_type="chores_fast")
+    identifier = started["session_id"]
+    directory = shared_layout.results_directory("old-root", tmp_path)
+    original = directory / f"{identifier}.json"
+    interrupted = json.loads(original.read_text(encoding="utf-8"))
+    # 回収した委譲元が受け取る結果に、続けるための操作がある。  pyfltr: allow-comment
+    assert "not resumed automatically" in interrupted["error"]["message"]
+    assert "send_message" in interrupted["error"]["message"]
+    async with contextlib.AsyncExitStack() as owners:
+        with retained_results._locked(directory / f".{identifier}.claim.lock"):
+            owner, backend = await owners.enter_async_context(
+                _mcp_owner(monkeypatch, tmp_path, "new-root", "parent", "claude", ready_for_requests=True)
+            )
+            assert (await owner.wait())["status"] == "running"
+            writer = owner._status_writer
+            assert writer is not None
+            (row,) = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
+            assert "自動で再開しない" in row["last_action"] and "send_message" in row["last_action"]
+            end = retained_results.result_end(interrupted)
+            assert end is not None
+            retained_results.mark_published(original, end)
+            original.unlink()
+        async with asyncio.timeout(20):
+            while not any("delegation_recovery_skipped" in record.getMessage() for record in recovery_log.records):
+                await owner.wait()
+        assert not backend.resume_calls
+
+
+@pytest.mark.asyncio
+async def test_resume_stopped_after_taking_the_result_is_continued_by_the_next_manager(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    async with _mcp_owner(monkeypatch, tmp_path, "old-root", "parent", "claude"):
+        started = await mcp_tools.start(str(tmp_path), mode="explore", prompt="中断した作業", model_type="chores_fast")
+    identifier = started["session_id"]
+    original = shared_layout.results_directory("old-root", tmp_path) / f"{identifier}.json"
+    waiting = asyncio.Event()
+
+    async def wait_for_capacity(*_args: Any, **_kwargs: Any) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    async def run_until_stopped() -> None:
+        async with _mcp_owner(monkeypatch, tmp_path, "second-root", "parent", "claude", ready_for_requests=True):
+            pytest.fail("再開の空き待ちを終えずに起動した")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manager_resume.admission, "acquire", wait_for_capacity)
+        stopped = asyncio.create_task(run_until_stopped())
+        async with asyncio.timeout(20):
+            await waiting.wait()
+        assert not original.exists()
+        stopped.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stopped
+
+    async with _mcp_owner(monkeypatch, tmp_path, "third-root", "parent", "claude", ready_for_requests=True) as (_, backend):
+        async with asyncio.timeout(20):
+            while not backend.resume_calls:
+                await asyncio.sleep(0.05)
+    assert backend.resume_calls == [identifier]
 
 
 @pytest.mark.asyncio
@@ -660,6 +734,43 @@ async def test_child_with_removed_cwd_is_reported_once_and_not_recovered_by_late
     assert str(worktree) in json.dumps(delivered, ensure_ascii=False)
     assert [code for code, _notices in waits[1:]] == [10, 10], waits
     assert identifier not in registry_index.pending_session_ids(tmp_path)
+
+
+@pytest.mark.parametrize("collected", [True, False])
+@pytest.mark.asyncio
+async def test_interrupted_child_is_not_resumed_after_its_result_was_collected(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    recovery_log: pytest.LogCaptureFixture,
+    collected: bool,
+) -> None:
+    """委譲元が中断の結果を回収した子は、後のManagerで再開せず、理由をログへ残す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    recovery_log.set_level(logging.INFO, logger="agent-toolkit.agents-server.mcp")
+    _use_real_plugin_preflight(monkeypatch)
+    async with _mcp_owner(monkeypatch, tmp_path, "original-root", "parent", "codex"):
+        started = await mcp_tools.start(str(tmp_path), mode="explore", prompt="中断される作業", model_type="chores_fast")
+    identifier = started["session_id"]
+    assert session_registry.resolve(identifier, state_root=tmp_path).interruption == session_registry.OWNER_SERVER_STOPPED
+    if collected:
+        code = await asyncio.to_thread(
+            agents_wait.wait_for_result,
+            environment={"AGENT_TOOLKIT_OWNER_SESSION": "original-root", "CODEX_THREAD_ID": "parent"},
+            state_root=tmp_path,
+            root_session_id="original-root",
+        )
+        rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        assert (code, [row["status"] for row in rows if row.get("session_id") == identifier]) == (0, ["interrupted"])
+    resumed: list[str] = []
+    for root in ("second-root", "third-root"):
+        async with _mcp_owner(monkeypatch, tmp_path, root, "parent", "codex", ready_for_requests=True) as (_, backend):
+            pass
+        resumed.extend(backend.resume_calls)
+    assert resumed == ([] if collected else [identifier])
+    skipped = [record.getMessage() for record in recovery_log.records if "delegation_recovery_skipped" in record.getMessage()]
+    assert len(skipped) == int(collected)
+    assert not collected or identifier in skipped[0]
 
 
 _COLD_RECOVERY_SOURCE = """\

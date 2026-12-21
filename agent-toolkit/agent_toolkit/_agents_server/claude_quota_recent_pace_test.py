@@ -63,8 +63,10 @@ def test_process_loop_status_shows_the_reason_and_release(monkeypatch: pytest.Mo
     now = _observe(monkeypatch, 20.1, 45.0)
     line = cli.claude_guard_line(now)
     assert "新規起動を停止中" in line and "理由 次回リセットより前に尽きる見込み" in line and "解除見込み" in line
+    assert "着手済みの作業の仕上げは`claude_quota_override`を付けて起動できる" in line
     assert "不明" in cli.claude_guard_line(now + 3600)
-    assert "理由 上限到達" in cli.claude_guard_line(_observe(monkeypatch, 21.0, 100.0))
+    reached = cli.claude_guard_line(_observe(monkeypatch, 21.0, 100.0))
+    assert "理由 上限到達" in reached and "claude_quota_override" not in reached
 
 
 def test_process_loop_status_just_after_the_reset_does_not_ask_for_a_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,7 +83,7 @@ def test_recent_consumption_that_exhausts_the_week_still_blocks(monkeypatch: pyt
     decision = _decision(now)
     assert decision.blocked
     assert decision.reason == "pace"
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
         manager_start.check_claude_quota("execute")
     # 消費が止まれば、遅くとも直近の区間が過ぎた時点で解ける（二分探索の精度は1秒）。  pyfltr: allow-comment
     window, _prediction = claude_quota_guard.observed(now=now)
@@ -111,7 +113,7 @@ def test_launches_pass_until_a_fast_observation_arrives(monkeypatch: pytest.Monk
     later = _observe(monkeypatch, 19.6 + 0.5, 40.0)
     assert later > now
     assert _decision(later).reason == "pace"
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
         manager_start.check_claude_quota("execute")
 
 

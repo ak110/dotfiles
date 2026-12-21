@@ -125,6 +125,7 @@ def _restore(*, home_dir: pathlib.Path | None, shm_root: pathlib.Path) -> tuple[
         )
         return changed, False
 
+    # atomic_writeへ寄せない。複数ファイルを揃えて置換し、Codexの起動を検知したら延期するため。  pyfltr: allow-comment
     temporary_paths = _copy_to_temporary_files(restore_pairs)
     try:
         running = codex_processes.running_codex_processes()

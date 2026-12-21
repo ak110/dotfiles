@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import subprocess
 
 import pytest
 
 from agent_toolkit._atk import config, place
 from agent_toolkit._atk.loop import cli, runner, service, state_file
 from agent_toolkit._atk.serve import process_loop_remote, process_loop_status
+from agent_toolkit._common import display_time
 
 _START = "atk wi process-loop runで起動する"
 
@@ -135,7 +137,7 @@ _ORCHESTRATOR = {"orchestrator": "orch-1", "generation": 344}
                 "claude",
                 "に起動を試す",
                 "他の候補と従量課金を5分ごとに再確認",
-                "直前の会話: orch-1",
+                "直前のセッション: orch-1",
             ],
         ),
         (
@@ -143,11 +145,11 @@ _ORCHESTRATOR = {"orchestrator": "orch-1", "generation": 344}
             "completed",
             ["動いていない", "交代の途中（理由: コンテキスト上限）"],
         ),
-        (_ORCHESTRATOR, "failed", ["動いていない（会話の状態: failed。後任の起動の見込みは記録から示せない）"]),
+        (_ORCHESTRATOR, "failed", ["動いていない（セッションの状態: failed。後任の起動の見込みは記録から示せない）"]),
         (_ORCHESTRATOR, "running", ["orch-1（第344世代）、動作中"]),
         (_ORCHESTRATOR, "completed", ["orch-1（第344世代）、turnの区切りで待機中"]),
-        (_ORCHESTRATOR, None, ["動いていない", "登録に無い", "直前の会話: orch-1"]),
-        (_ORCHESTRATOR, "照会できない", ["会話の状態を照会できない"]),
+        (_ORCHESTRATOR, None, ["動いていない", "登録に無い", "直前のセッション: orch-1"]),
+        (_ORCHESTRATOR, "照会できない", ["セッションの状態を照会できない"]),
     ],
     ids=["ended-with-usage-wait", "handoff", "ended-without-wait", "running", "idle", "released", "unreachable"],
 )
@@ -160,6 +162,23 @@ def test_orchestrator_line_tells_whether_it_runs_and_when_the_next_launch_is(
         assert "動いていない" not in line
 
 
+def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """利用上限の解除待ちを、turnの実行中と区別して示す。  pyfltr: allow-comment"""
+    error = {
+        "type": "usage_limit",
+        "limit_type": "seven_day",
+        "resets_at": "2026-12-21T14:00:00+09:00",
+        "payg_check_at": "2026-12-18T15:05:00+09:00",
+    }
+    value = {"status": "running", "api_error": error}
+    reply = subprocess.CompletedProcess([], 0, json.dumps(value), "")
+    monkeypatch.setattr(cli.children, "atk", lambda *_args, **_kwargs: reply)
+    line = cli.orchestrator_line(_ORCHESTRATOR, *cli._session_status("orch-1"))
+    resets_at, check_at = (display_time.format_display_iso(error[key]) for key in ("resets_at", "payg_check_at"))
+    assert f"解除待ち（seven_day、解除予定 {resets_at}、{check_at}に従量課金" in line
+    assert "turnを実行中" not in line
+
+
 def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -168,7 +187,7 @@ def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     monkeypatch.setattr(state_file, "read_heartbeat", lambda _directory: {"pid": 1})
     monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, "usage_limit_until": 1_800_000_000.0})
     monkeypatch.setattr(service, "status_line", lambda: None)
-    monkeypatch.setattr(cli, "_session_status", lambda session_id: "failed" if session_id == "orch-1" else None)
+    monkeypatch.setattr(cli, "_session_status", lambda session_id: ("failed" if session_id == "orch-1" else None, None))
     cli.print_status()
     (line,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("オーケストレーター:")]
     assert line.startswith("オーケストレーター: 動いていない（利用上限の解除待ち（")

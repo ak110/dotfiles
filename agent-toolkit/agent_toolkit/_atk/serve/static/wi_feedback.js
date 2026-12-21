@@ -73,16 +73,19 @@ export function setTextMessage(id, message, {inputMode = '', filenames = []} = {
     return;
   }
   const output = document.createElement('span');
+  output.className = 'ui-notice-text';
   setOperationReferenceText(output, message, filenames);
   const close = document.createElement('button');
   close.type = 'button';
-  close.className = 'operation-notice-close';
+  close.className = 'ui-notice-dismiss';
   close.setAttribute('aria-label', '操作通知を閉じる');
+  close.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg>';
   close.addEventListener('click', () => {
     element.hidden = true;
     element.closest('.dialog-body').focus({preventScroll: true});
   });
-  element.replaceChildren(output, close);
+  // 閉じる操作を先に置き、通知の右上へ回り込ませる。文は閉じる操作の下で枠の幅いっぱいに折り返す。 pyfltr: allow-comment
+  element.replaceChildren(close, output);
 }
 
 export function clearDetailInputFailure(mode) {

@@ -8,7 +8,16 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import admission, manager_resume, mcp_tools
+from agent_toolkit._agents_server import (
+    admission,
+    antigravity,
+    claude,
+    claude_channels,
+    codex,
+    manager_resume,
+    mcp_tools,
+    opencode,
+)
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import delivery_class, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
@@ -187,3 +196,55 @@ async def test_backend_exception_is_undetermined(monkeypatch: pytest.MonkeyPatch
         monkeypatch.setattr(backend, "send_message", broken)
         message = await _rejection(session_id=session.session_id, prompt="続行")
     assert delivery_class.parse(message) == delivery_class.UNDETERMINED
+
+
+@pytest.mark.asyncio
+async def test_missing_working_directory_is_resendable(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    async with agents_server_support._manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        session = server_manager.SessionState("4b5c6d7e-8f90-4a1b-8c2d-3e4f5a6b7c8d", str(tmp_path / "gone"), engine="claude")
+        agents_server_support._complete(session)
+        manager.sessions[session.session_id] = session
+        message = await _rejection(session_id=session.session_id, prompt="続行")
+    assert "作業ディレクトリが存在しない" in message
+    assert delivery_class.parse(message) == delivery_class.RESENDABLE
+    assert backend.send_calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"turn_id": "turn-1", "interrupt_requested": True}, "is being interrupted"),
+        ({"turn_id": None}, "has no turn_id"),
+        ({"turn_id": "turn-1"}, "unavailable for steering"),
+    ],
+)
+async def test_codex_rejections_before_sending_are_resendable(
+    tmp_path: pathlib.Path, changes: dict[str, Any], reason: str
+) -> None:
+    session = server_manager.SessionState("thread-1", str(tmp_path), engine="codex", status="running", **changes)
+    async with codex.AppServerManager({session.session_id: session}) as backend:
+        with pytest.raises(Exception, match=reason) as raised:
+            await backend.send_message(session, "続行")
+    assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
+
+
+@pytest.mark.asyncio
+async def test_claude_rejection_while_interrupting_is_resendable(tmp_path: pathlib.Path) -> None:
+    session = server_manager.SessionState(
+        "claude-1", str(tmp_path), engine="claude", status="running", interrupt_requested=True
+    )
+    backend = claude.ClaudeServerManager({session.session_id: session})
+    backend._channels[session.session_id] = claude_channels._CommandChannel()  # type: ignore[assignment]
+    with pytest.raises(ActionableError, match="is being interrupted") as raised:
+        await backend.send_message(session, "続行")
+    assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", [antigravity.AntigravityManager, opencode.OpenCodeManager])
+async def test_unfinished_turns_of_other_engines_are_resendable(backend: Any) -> None:
+    with pytest.raises(ActionableError) as raised:
+        await backend.prepare_active_reply(backend.__new__(backend), None)
+    assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE

@@ -1,4 +1,5 @@
-
+/* 部品へ移していない画面の指定。画面を部品へ移したら、その画面の指定をここから除く。 pyfltr: allow-comment */
+@layer legacy {
 
 
 #screen-plans {
@@ -185,4 +186,5 @@
 .markdown-body input[type="checkbox"] {
   margin-right: 0.5rem;
   accent-color: var(--color-primary); /* blue-800 */
+}
 }

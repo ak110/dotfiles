@@ -41,8 +41,8 @@ COMPLETION_SENT = NoticeText(
     "重複表示を防ぐため同じ内容は再送せず、残る終了操作だけを進めてください。",
 )
 COMPLETION_NO_SESSION = NoticeText(
-    "完了報告の会話を特定できない。",
-    "この会話の送達ツールを読み直してください。",
+    "完了報告のセッションを特定できない。",
+    "このセッションの送達ツールを読み直してください。",
 )
 COMPLETION_DELEGATION_UNAVAILABLE = NoticeText(
     "委譲結果の回収状況を確認できない。",
@@ -100,14 +100,6 @@ ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
     "`## 原因分析`を書く前に、この文脈で`agent-basics:bugfix`の起動を確認できない。",
     "`agent-basics:bugfix`を起動し、その手順で原因と類似見直しの範囲を確かめてから原因分析を書いてください。",
 )
-DRAFT_WI_NOT_READ = NoticeText(
-    "この文脈で`agent-toolkit:draft-wi`の起動を確認できないまま、`atk wi add`でAWIを保存しようとしている。",
-    "保存の前に`agent-toolkit:draft-wi`を起動し、「直接起草と独立した検収の選択」で起草者と検収者を決めてください。"
-    "ユーザーから起票を頼まれた場合は`add-awi-by-user`を使ってください。"
-    "保存を終えていたら、保存したAWIを同節の条件で判定し、当たれば独立した担当の検収に出して、"
-    "指摘を`atk wi edit`で反映してください"
-    "（別の担当が起草し委譲元が検収した原稿には重ねない）。",
-)
 CORRECTION_CLASSIFICATION_MISSING = NoticeText(
     "直近のユーザー発話への応答に、有効な`分類:`の行を確認できない。",
     "`agent-toolkit:atk-mode`「発話を受けた最初の応答」に従い、発話の理解に`分類:`の行を添えてください。",
@@ -164,7 +156,7 @@ CLOCK_TIME_MISMATCH = NoticeText(
     "時計の値を取得し直し、観測時点を確認してください。",
 )
 REPORT_DELIVERY_CONTINUED_AFTER_TEXT = NoticeText(
-    "送達指定のある会話で、通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いています。",
+    "送達指定のあるセッションで、通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いています。",
     "途中の報告は `send_to_user` で送ってからツールを呼び、通常の本文はターンの最後の回答だけにしてください。",
 )
 SCOPE_DELIVERY_UNCONFIRMED = NoticeText(
@@ -173,12 +165,12 @@ SCOPE_DELIVERY_UNCONFIRMED = NoticeText(
     "確定した範囲は続け、判断が要る部分だけを確認してください。",
 )
 SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI = NoticeText(
-    SCOPE_DELIVERY_UNCONFIRMED.body + "この会話には回答待ちとして記録されたUWIがあります。",
+    SCOPE_DELIVERY_UNCONFIRMED.body + "このセッションには回答待ちとして記録されたUWIがあります。",
     "既存のUWIの回答状況と対象範囲を確認し、重複質問を防ぐため同じ質問は送り直さないでください。"
     "未回答の判断に依存する変更だけを保留し、確定した範囲は続けてください。",
 )
 REPORT_DELIVERY_SHARED_WITH_TOOL = NoticeText(
-    "送達指定のある会話で、ツール呼び出しと同じ応答に通常本文があります。",
+    "送達指定のあるセッションで、ツール呼び出しと同じ応答に通常本文があります。",
     "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、最後の回答は通常のテキストで書いてください。",
 )
 TASK_STOP_OWNER_UNCONFIRMED = NoticeText(
@@ -203,7 +195,7 @@ SHELL_BLOCK_NOT_EXECUTED_NOTICE = (
 _UPSTREAM_NOTICE_BODY = "上り通知: {visible}。 `atk agents wait` で受け取って対応してください。"
 _UPSTREAM_NOTICE_OMITTED_BODY = "、ほか{omitted}担当"
 HOOK_OUTPUT_OVER_LIMIT_BODY = "hookの出力上限を超過。"
-HOOK_OUTPUT_NO_SESSION_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "会話IDが無いため詳細を保存できなかった。"
+HOOK_OUTPUT_NO_SESSION_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "セッションIDが無いため詳細を保存できなかった。"
 HOOK_OUTPUT_PATH_TOO_LONG_NOTICE = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細の保存先パスが長すぎるため参照を返せなかった。"
 _HOOK_OUTPUT_SAVE_FAILED_BODY = HOOK_OUTPUT_OVER_LIMIT_BODY + "詳細を保存できなかった（{error_type}）。"
 
@@ -216,6 +208,11 @@ _UWI_ANSWERED_NOTICE = "{found}`agent-toolkit:manage-wi/SKILL.md`「回答後の
 USER_OUTPUT_MAIN_ONLY = NoticeText(
     "メイン専用ツールのため実行していない。表示・圧縮・反映の成功として扱わない。",
     "結果本文を委譲元へ最終応答で返してください。",
+)
+SUBAGENT_KILL_MAIN_ONLY = NoticeText(
+    "サブエージェントからの`atk agents kill`で、対象が`process-loop`の会話か、対象を読み取れないため実行していない。",
+    "自分が起動した会話なら、`--arguments`に会話IDを直接書いて再実行してください。"
+    "`process-loop`の会話の中断が要るなら、理由と会話IDを最終応答でメインの会話へ返してください。",
 )
 USER_OUTPUT_CONFLICTING_BODY = NoticeText(
     "`message`と`body_ref`は同時に指定できない。",
@@ -319,8 +316,8 @@ DELEGATED_COMPACT_NOTICE = "作業を再開する前に次を読み直してく�
 ENTRY_START_NOTICE = "作業を始める前に、スキル`agent-toolkit:atk-mode`を起動してください。"
 ENTRY_COMPACT_NOTICE = (
     "作業を再開する前にスキル`agent-toolkit:atk-mode`を起動し直してください。"
-    "起動は、作業契約と会話の要約の取得結果が届いた後の、次の操作で行ってください"
-    "（`Claude Code`では、圧縮の直後の最初の操作で起動すると、スキルなどの一覧が会話へ2回入る）。"
+    "起動は、作業契約とセッションの要約の取得結果が届いた後の、次の操作で行ってください"
+    "（`Claude Code`では、圧縮の直後の最初の操作で起動すると、スキルなどの一覧がセッションへ2回入る）。"
     "進めていた作業のスキルは、次に行う操作・判断の条件に該当した時に起動し直してください。"
 )
 CODEX_ENTRY_READ_NOTICE = (
@@ -346,7 +343,7 @@ QUESTIONS_WITH_TOOL = NoticeText(
     "最後の回答は通常のテキストで書き、重複表示を防ぐため送った本文を繰り返さないでください。",
 )
 AFTER_CONTEXT_COMPACTION = NoticeText(
-    "会話が圧縮された。作業契約と会話の要約で、作業の目的と現行の依頼を復元してください。"
+    "セッションが圧縮された。作業契約とセッションの要約で、作業の目的と現行の依頼を復元してください。"
     "再開時に案内された資料を読み、ほかの資料は次に行う操作・判断の条件に該当した時に読んでください。"
     "要約には以前の操作の正確な値（コマンド、出力、エラー文、識別子、数値）が残らないため、"
     "それに依拠する前と見当たらないと答える前に、"
@@ -387,7 +384,9 @@ ASSEMBLY: dict[str, str] = {
     "。確認できない項目は足りない認可・入力・環境と再開条件を示し、確認した見送りと分けてください。",
     "COMPLETION_ENDING_BODY": "最後の回答の作業完了報告の末尾に固定文「{ending}」が無い。",
     "COMPLETION_ENDING_FIX": "作業が全て終わっていれば、次の完了報告から末尾にこの固定文を置いてください。"
-    "残工程や回答待ちがある報告なら、固定文は置かずに残工程と再開の条件を示してください。",
+    "残工程があれば、依頼と認可の範囲で今処理できるものを先に処理してから、報告し直してください。"
+    "残工程と再開の条件だけを示して止めてよいのは、外部の処理・ユーザーの回答・時刻を待つか、認可が足りず、"
+    "この会話では処理できない残工程だけの時です。その報告には固定文を置かないでください。",
     "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
     "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
     "COMPLETION_UNDERSTANDING_BODY": "作業契約の完遂事項に未解決の認識確認が{count}件残っている（例: {first}）。",
@@ -566,7 +565,7 @@ ASSEMBLY: dict[str, str] = {
     "した続きの行だけにしてください。受理する入力名: {accepted}。"
     "今回の起動結果を確認し、二重稼働を防ぐため同じ作業を重複起動しないでください。"
     "次回の入力から宣言外の行を除いてください。",
-    "RECOVER_UTTERANCE_RECORD_EVIDENCE": "会話の原文と記録の診断",
+    "RECOVER_UTTERANCE_RECORD_EVIDENCE": "セッションの原文と記録の診断",
     "RECOVER_UTTERANCE_RECORD_FIRST_STEP": "原文から現在の要求を確認して保持する",
     "RECOVER_UTTERANCE_RECORD_RETRY": "重複記録を防ぐため発話を再送せず、欠けた記録だけを回復する",
     "UTTERANCE_RECORD_FAILED_BODY": "今回のユーザー発話を、作業終了時の確認に使う記録へ残せなかった: {error}",
@@ -595,7 +594,7 @@ ASSEMBLY: dict[str, str] = {
     # 実行の停止と進捗の報告  # pyfltr: allow-comment
     "INTAKE_EDIT_TARGET_BODY": "作業は `add-awi-by-user` です。編集対象: {path!r}。",
     # 出力の上限、回答通知と報告  # pyfltr: allow-comment
-    "USER_OUTPUT_INVALID_REFERENCE_FIX": "同じ会話の拒否通知にある`body_ref`を指定してください。",
+    "USER_OUTPUT_INVALID_REFERENCE_FIX": "同じセッションの拒否通知にある`body_ref`を指定してください。",
     # Gitとファイルの編集  # pyfltr: allow-comment
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION": "`amend/reword`の`fixup`を作らず`autosquash`を中止してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION_2": "`{flag}`を外し、`git commit -m '{value}! {oid}'` で作り直してください。",
@@ -636,9 +635,9 @@ ASSEMBLY: dict[str, str] = {
     "DELEGATED_COMPACTION_PART": "目的を見返すための自身の作業契約`{contract}`（現在の依頼）",
     "DELEGATED_COMPACTION_PART_2": "上位の目的と現行の制約を見失わないための全体作業契約`{whole_contract}`",
     "DELEGATED_COMPACTION_PART_3": "自身の引き継ぎ記録`{handoff}`",
-    "CLAUDE_CONVERSATION_SOURCE_BODY": "会話の原文の所在を入力から取得できない。`CLAUDE_CODE_SESSION_ID`を確認し、"
+    "CLAUDE_CONVERSATION_SOURCE_BODY": "セッションの原文の所在を入力から取得できない。`CLAUDE_CODE_SESSION_ID`を確認し、"
     "`atk run-script session-review-evidence -- --claude-session-id <確認したID> --user-events`で取得してください。",
-    "CLAUDE_CONVERSATION_SOURCE_BODY_2": "この会話の原文が必要な場合は`{command}`で取得してください。",
+    "CLAUDE_CONVERSATION_SOURCE_BODY_2": "このセッションの原文が必要な場合は`{command}`で取得してください。",
     "BATCH_ANALYSIS_RECORD_BODY": "`batch`の分析記録: `{path}`。記録が無ければ "
     "`atk run-script session-review-state -- prepare-analysis` を実行してください。",
     "NO_MISSING_BATCH_ANALYSIS_ITEMS": "なし",
@@ -652,8 +651,8 @@ ASSEMBLY: dict[str, str] = {
     "CLAUDE_CODE_MODE_SYNCED_BODY": '共有設定`claude_code_mode`に合わせて`{path}`の`env.{variable}`を`"{value}"`へ書き換えた'
     "。素の`claude`では次の起動から反映される。",
     "CODEX_NOTICE_REFERENCE_FIX": "保存した通知を取得し、必要な対処を行ってください。",
-    "CODEX_NOTICE_UNAVAILABLE_REASONS": "会話IDが無いため保存できなかった。",
-    "CODEX_NOTICE_UNAVAILABLE_REASONS_2": "hook入力の会話ID",
+    "CODEX_NOTICE_UNAVAILABLE_REASONS": "セッションIDが無いため保存できなかった。",
+    "CODEX_NOTICE_UNAVAILABLE_REASONS_2": "hook入力のセッションID",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_3": "保存先のパスが通知枠を超えた。",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_4": "短いパスに収まる配置",
     "CODEX_NOTICE_UNAVAILABLE_REASONS_5": "通知の一時保存に失敗した（{error_type}）。",
@@ -692,6 +691,11 @@ ASSEMBLY: dict[str, str] = {
     "PERMISSION_DENIAL_CANCELLED_BODY_WITH_TOOL": "前の`{tool_name}`の呼び出しは、同じ応答の別のツール入力が変わったため、"
     "ホストが判定を取り消した（この呼び出しへの拒否ではない）。",
     "PERMISSION_DENIAL_CANCELLED_GUIDANCE": " ホストの案内に従い、取り消された呼び出しを単独の応答で1回だけ出し直してください。"
+    "この呼び出しが出し直しの場合と、既に出し直した場合は追加の操作は不要です。",
+    "PERMISSION_DENIAL_REISSUE_BODY": "前の`{tool_name}`の呼び出しは、審査が成立しなかったため実行されず、"
+    "ホストは1回の出し直しを認めている（この呼び出しへの拒否ではない）。",
+    "PERMISSION_DENIAL_REISSUE_GUIDANCE": " ホストの案内に従い、同じ呼び出しを変えずに1回だけ出し直してください。"
+    "それも実行されなければ、通常の拒否として扱ってください。"
     "この呼び出しが出し直しの場合と、既に出し直した場合は追加の操作は不要です。",
 }
 

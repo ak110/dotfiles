@@ -16,7 +16,6 @@ import concurrent.futures
 import contextlib
 import contextvars
 import dataclasses
-import os
 import pathlib
 import re
 import subprocess
@@ -24,6 +23,7 @@ import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import Any, Literal
 
+from agent_toolkit._common import atomic_file
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._git import forge_cli as _forge_cli
 
@@ -102,10 +102,7 @@ def _fetch_one(diagnostics: _Diagnostics, job_id: int, path: pathlib.Path, timeo
         return path.read_bytes()
     command = _forge_cli.failure_log_commands("github", diagnostics.repository, str(job_id), job=True)[0]
     body = diagnostics.fetch(command, timeout)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
-    partial.write_bytes(body)
-    partial.replace(path)
+    atomic_file.atomic_write(path, body)
     return body
 
 

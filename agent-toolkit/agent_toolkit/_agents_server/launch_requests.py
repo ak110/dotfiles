@@ -16,7 +16,6 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     codex_spawn_diagnostics,
-    launch_prompts,
     manager_types,
     model_override,
     shared_roots,
@@ -60,6 +59,7 @@ from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import (
     codex_models,
     delegated_session,
+    delivery_class,
     runtime_environment,
     session_registry,
     task_documents,
@@ -92,8 +92,6 @@ ON_TASK_DOCUMENT_RESOLVED: contextvars.ContextVar[Callable[[pathlib.Path], None]
 )
 
 _REQUIRED_INPUT_NAME_PATTERN = task_documents.INPUT_NAME_PATTERN
-
-_TASK_MODEL_TYPES = launch_prompts.TASK_MODEL_TYPES
 
 _TASK_DOCUMENT_SUFFIX = task_documents.TASK_DOCUMENT_SUFFIX
 LEGACY_PUBLICATION_ROLE = "session-termination"
@@ -550,7 +548,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
         phase_input = (
             f"`model_type`へ現行の工程名`{current}`を渡す" if current is not None else "役割の現行工程が確定したら引き継ぐ"
         )
-        raise ActionableError(
+        error = ActionableError(
             Check.MISTAKE.explain(f"{reason}ため、追送は配送していない: {session.session_id}"),
             next_action=(
                 f"工程と候補を確認し、`start`の`handoff_from`へ`{session.session_id}`を、"
@@ -563,6 +561,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
                 + "後任へ未配送の指示を渡す"
             ),
         )
+        raise delivery_class.mark(error, delivery_class.REJECTED)
 
 
 def _configured_role_contains(session: SessionState | SessionResumeState, phase: str) -> bool:
@@ -852,16 +851,14 @@ def task_document_request(
     declaration = plugin_root.SERVER_RUNTIME_CODE.check_role(
         "役割宣言の検査", task_document, lambda: _task_document_declaration(task_document, document_text)
     )
-    model_type = declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
-    # 移行前の文書と保存済みsessionだけは、移行前の役割設定で継続できるようにする。
-    if model_type is None:
-        model_type = _TASK_MODEL_TYPES.get(task_document.name)
-    if model_type is None:
+    if isinstance(declaration, str) or declaration.model_type is None:
+        reason = f": {declaration}" if isinstance(declaration, str) else ""
         raise ActionableError(
-            Check.MISTAKE.explain(f"subagent task has no model_type declaration: {task_document.name}"),
+            Check.MISTAKE.explain(f"subagent task has no model_type declaration: {task_document.name}{reason}"),
             next_action="役割文書のfrontmatterへmodel_typeを宣言して同じstartを再発行する",
         )
-    launch_kind: LaunchKind = declaration.launch_kind if not isinstance(declaration, str) else "delegate"
+    model_type = declaration.model_type
+    launch_kind: LaunchKind = declaration.launch_kind
 
     whole_contract = (
         whole_contract_reference(whole_contract_path=whole_contract_path, launcher_session_id=launcher_session_id)
@@ -869,16 +866,13 @@ def task_document_request(
         else None
     )
     handoff_path: pathlib.Path | None = None
-    if isinstance(declaration, str):
-        _LOG.warning("%s", declaration)
-    else:
-        if _HANDOFF_INPUT_NAME in declaration.required and _HANDOFF_INPUT_NAME not in extra_params:
-            handoff_path = _default_handoff_path(launcher_session_id)
-            if handoff_path is not None:
-                extra_params = {**extra_params, _HANDOFF_INPUT_NAME: f"{handoff_path}（新規）"}
-        extra_params = prepare_lane_owner_inputs(task_document, extra_params)
-        check_declared_inputs(task_document, declaration, extra_params)
-        _check_add_wi_destinations(task_document, extra_params)
+    if _HANDOFF_INPUT_NAME in declaration.required and _HANDOFF_INPUT_NAME not in extra_params:
+        handoff_path = _default_handoff_path(launcher_session_id)
+        if handoff_path is not None:
+            extra_params = {**extra_params, _HANDOFF_INPUT_NAME: f"{handoff_path}（新規）"}
+    extra_params = prepare_lane_owner_inputs(task_document, extra_params)
+    check_declared_inputs(task_document, declaration, extra_params)
+    _check_add_wi_destinations(task_document, extra_params)
 
     if launch_kind == "delegate" and _HANDOFF_INPUT_NAME not in extra_params:
         handoff_path = _default_handoff_path(launcher_session_id)

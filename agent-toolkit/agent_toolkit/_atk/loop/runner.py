@@ -276,7 +276,7 @@ class AgentsOperations:
             except (OSError, subprocess.SubprocessError) as error:
                 ok, detail = False, str(error)
             if not ok:
-                _report_failure(f"会話{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
+                _report_failure(f"セッション{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
 
     def release_predecessor(self, session_id: str) -> bool:
         record = session_registry.resolve(session_id)
@@ -326,6 +326,7 @@ class AgentsOperations:
             str(value["engine"]) if isinstance(value.get("engine"), str) else None,
             None if value.get("status") in ("running", "pending", "starting") else _connection(session_id),
             supervisor_records.authentication_failed(value),
+            supervisor_records.error_excerpt(value) if value.get("status") == "failed" else "",
         )
 
     def _report_usage_wait(self, session_id: str, value: Mapping[str, Any]) -> None:
@@ -448,6 +449,12 @@ class AgentsOperations:
             and self.wake_status(session_id, delivery_id) == supervisor_records.WakeResult.RETRY
         ):
             return sv.SEND_FAILED
+        if delivery not in supervisor_records.DELIVERED and isinstance(value, dict):
+            detail = json.dumps(
+                {key: value[key] for key in ("delivery", "delivery_evidence", "error") if value.get(key) is not None},
+                ensure_ascii=False,
+            )
+            _report_failure(f"伝言の配送が成立していない: {redact_secrets(detail)[:500]}")
         return delivery if isinstance(delivery, str) and delivery else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:

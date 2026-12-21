@@ -1,366 +1,104 @@
-import pathlib
-
 import pytest
 
-from agent_toolkit._plan import structure as _plan_format
-from agent_toolkit._plan.structure import markdown as plan_markdown
-from agent_toolkit._plan.structure import materials as plan_materials
-from agent_toolkit._plan.structure import sections as plan_sections
+from agent_toolkit._plan.structure import constants as plan_constants
+from agent_toolkit._plan.structure import parsing as plan_parsing
 from agent_toolkit._testing import plan_fixture as _plan_fixture
-from agent_toolkit._testing.plan_structure_support import (
-    _HUMAN_DETAIL_CONTENT,
-    _HUMAN_MAIN_CONTENT,
-    _HUMAN_PARTIAL_ROW,
-    _VALID_CONTENT,
-    _VALID_DETAIL_CONTENT,
-    _VALID_MAIN_CONTENT,
-    _origin_check,
-    _wi_source,
-    _write_wi,
-)
 
 pytestmark = pytest.mark.windows
 
-
-def test_human_readable_main_accepts_satisfied_action() -> None:
-    source = _HUMAN_PARTIAL_ROW
-    replacement = (
-        "| 入力の境界を追加確認する | 人間由来のWI (20260817-223603-001.md) | 充足済み | "
-        "対象実装と要求を突合して充足を確認した。 |"
-    )
-    content = _HUMAN_MAIN_CONTENT.replace(
-        source,
-        replacement,
-        1,
-    )
-    _work_type, errors = plan_sections.check_plan_main_structure(content)
-    assert not errors, errors
+_TOOLKIT_PREFIX = "agent-" + "toolkit"
 
 
 @pytest.mark.parametrize(
-    ("origin", "root", "expected_error"),
+    ("line", "expected"),
     [
-        ("計画レビュー第0ラウンド", "-", "`由来`は"),
-        ("計画レビュー第1ラウンド", "{path}のround 2", "計画レビュー由来"),
-        ("計画レビュー第1ラウンド", "rel/review.tsvのround 1", "計画レビュー由来"),
-        ("計画レビュー第1ラウンド", "{path}.txtのround 1", "計画レビュー由来"),
+        (f"- ベースコミット: `{'a' * 7}`（`git rev-parse --short=7 HEAD`で実測）", "a" * 7),
+        (f"- ベースコミット: `{'a' * 40}`（実測値）。", "a" * 40),
+        (f"  - ベースコミット: `{'a' * 40}`", "a" * 40),
+        (f"- 基準コミット:  `{'a' * 40}`", "a" * 40),
     ],
 )
-def test_human_readable_action_rejects_invalid_review_origin_or_root(
-    tmp_path: pathlib.Path, origin: str, root: str, expected_error: str
-) -> None:
-    review_path = tmp_path / "review.tsv"
-    review_path.write_text("1\tplan-review\t指摘\n", encoding="utf-8")
-    content = _HUMAN_MAIN_CONTENT.replace(
-        _HUMAN_PARTIAL_ROW,
-        f"| 入力の境界を追加確認する | {origin} | 採用 | {root.format(path=review_path.as_posix())} |",
-        1,
-    )
-    errors = plan_sections.check_plan_main_structure(content)[1]
-    assert any(expected_error in error for error in errors), errors
-
-
-def test_human_readable_action_rejects_independent_exclusion_table() -> None:
-    content = _HUMAN_MAIN_CONTENT.replace(
-        f"\n## {_plan_format.PLAN_H2_AGENT_JUDGMENT}\n",
-        f"\n### 合意済みの除外・保持\n\n対象外の類似箇所は維持する。\n\n## {_plan_format.PLAN_H2_AGENT_JUDGMENT}\n",
-        1,
-    )
-    errors = plan_sections.check_plan_main_structure(content)[1]
-    assert any("直下にH3を置かない" in error for error in errors), errors
-
-
-def test_legacy_wi_origins_reports_only_legacy_names() -> None:
-    assert not plan_sections.legacy_wi_origins(_HUMAN_MAIN_CONTENT)
-    assert plan_sections.legacy_wi_origins(_plan_fixture.legacy_wi_names(_HUMAN_MAIN_CONTENT)) == (
-        _plan_format.PLAN_HUMAN_WI_ORIGIN,
-    )
-
-
-@pytest.mark.parametrize(
-    ("mutation", "expected"),
-    [
-        ("関連WI", "ファイル名が不正"),
-        (
-            "| 対象外の類似するが対象外の記述は変更しない |",
-            "`## 実施内容`へ素材・要求・履歴・実装単位の合成IDを記載しない",
-        ),
-    ],
-)
-def test_human_readable_main_rejects_internal_identifiers(mutation: str, expected: str) -> None:
-    if mutation == "関連WI":
-        content = _HUMAN_MAIN_CONTENT.replace("20260817-223603-001.md", "P-001.md", 1)
-    else:
-        content = _HUMAN_MAIN_CONTENT.replace(
-            _plan_fixture.PROPOSAL_ACTION_ROW,
-            "| P-001 | エージェント提案 | 対象外 | 当初目的と公開契約への影響が無いため。 |",
-            1,
-        )
-    errors = plan_sections.check_plan_main_structure(content)[1]
-    assert any(expected in error for error in errors), errors
-
-
-def test_optional_exclusion_section_may_be_absent() -> None:
-    start = _VALID_CONTENT.index("### 合意済みの除外・保持")
-    end = _VALID_CONTENT.index("## 提示素材")
-    content = _VALID_CONTENT[:start] + _VALID_CONTENT[end:]
-
-    content = content.replace(
-        _plan_fixture.TWO_FILE_ACTION_ROW,
-        "| 診断件数を2件から1件へ減らす | 採用 | 指示どおり | R-P-001-001, R-P-002-001 |",
-    )
-    assert not plan_sections.check_plan_structure(content)
-
-
-@pytest.mark.parametrize("empty_column", range(len(_plan_format.PLAN_HISTORY_TABLE_HEADER)))
-def test_history_review_rows_reject_empty_columns(empty_column: int) -> None:
-    cells = ["R1-conformance", "レビュー指摘", "主要な指摘。", "1件を採用した。", "`## 実施内容`"]
-    cells[empty_column] = ""
-    review_row = f"| {' | '.join(cells)} |\n"
-    content = _VALID_CONTENT.replace(
-        f"{_plan_fixture.HISTORY_USER_ROW}\n",
-        review_row,
-        1,
-    )
-    errors = plan_sections.check_plan_structure(content)
-    assert any("表に空cellがある" in error for error in errors), errors
-
-
-def test_permanence_section_accepts_prose_instead_of_table() -> None:
-    content = _VALID_CONTENT.replace(
-        _plan_fixture.PERMANENCE_TABLE,
-        "提示素材と調査結果を確認し、本計画固有でない知見は無かった。",
-        1,
-    )
-    content = content.replace(
-        _plan_fixture.REFACTORING_TABLE,
-        "変更対象とその参照元を確認し、本計画の変更が是正を必要にする箇所は無かった。",
-        1,
-    )
-    assert not plan_sections.check_plan_structure(content), plan_sections.check_plan_structure(content)
-
-
-@pytest.mark.parametrize(
-    "table",
-    [
-        "| 項目 | 内容 |\n| --- | --- |\n| 母集団 | 全体。 |",
-        "| 項目 | 内容 |\n| - | - |\n| 母集団 | 全体。 |",
-        "| 項目 | 内容 |\n|:-:|:-:|\n| 母集団 | 全体。 |",
-        "項目 | 内容\n--- | ---\n母集団 | 全体。",
-    ],
-)
-def test_extract_tables_accepts_gfm_notations(table: str) -> None:
-    lines: list[tuple[int, str]] = list(enumerate(table.splitlines(), start=1))
-    assert plan_markdown.extract_tables(lines) == [
-        plan_markdown.MarkdownTable(
-            1,
-            ("項目", "内容"),
-            (("母集団", "全体。"),),
-            (3,),
-            (table.splitlines()[2],),
-        )
-    ]
-
-
-def test_structured_material_ids_preserve_full_namespace() -> None:
-    content = _VALID_CONTENT.replace("P-001", "P-alpha_1-x")
-    content = content.replace("P-alpha_1-x, P-002", "P-002, P-alpha_1-x")
-    first = (
-        "| R-P-alpha_1-x-001 | P-002, P-alpha_1-x | 診断件数を2件から1件へ減らす。 | "
-        "採用 | 診断件数の更新 | 非該当 | 指示と合意を反映するため。 |"
-    )
-    rejected = (
-        "| R-P-alpha_1-x-002 | P-alpha_1-x | 対象外の検査を追加しない。 | 不採用 | 非該当 | "
-        "対象外の検査 | 実装上不要であるため。 |"
-    )
-    second = "| R-P-002-001 | P-002 | 公開契約を維持する。 | 採用 | 公開APIの維持 | 非該当 | 利用者合意を反映するため。 |"
-    content = content.replace(f"{first}\n{rejected}\n{second}", f"{second}\n{first}\n{rejected}", 1)
-    materials, errors = plan_materials.parse_plan_materials(content)
+def test_metadata_reads_base_commit_with_legacy_notations(line: str, expected: str) -> None:
+    content = f"## 背景\n\n### 計画メタ情報\n\n{line}\n"
+    metadata, errors = plan_parsing.parse_plan_metadata(content)
     assert not errors
-    assert materials is not None
-    assert materials.material_ids == frozenset({"P-alpha_1-x", "P-002"})
-    assert materials.requirement_ids == frozenset({"R-P-alpha_1-x-001", "R-P-alpha_1-x-002", "R-P-002-001"})
-    assert materials.adopted_requirement_ids == frozenset({"R-P-alpha_1-x-001", "R-P-002-001"})
+    assert metadata is not None
+    assert metadata.base_commit_candidates == (expected,)
 
 
-def test_requirement_coverage_accepts_content_where_every_adopted_requirement_is_referenced() -> None:
-    errors = plan_sections.check_plan_structure(_VALID_CONTENT)
-    assert not any("採用要求を被覆しない" in error for error in errors), errors
+def test_metadata_falls_back_to_legacy_placement() -> None:
+    """正規配置が無い既存計画は旧配置を読み取り互換で解析する。"""
+    content = f"## 背景\n\n### 計画メタ情報\n\n- ベースコミット: `{'a' * 40}`\n"
+    metadata, errors = plan_parsing.parse_plan_metadata(content)
+    assert not errors
+    assert metadata is not None
+    assert metadata.parent == "背景"
+    assert metadata.base_commit_candidates == ("a" * 40,)
 
 
-def test_requirement_coverage_rejects_adopted_requirement_referenced_by_neither_action_nor_exclusion() -> None:
-    content = _VALID_CONTENT.replace("P-002, R-P-002-001", "P-001, R-P-001-002")
-    errors = plan_sections.check_plan_structure(content)
-    assert any("採用要求を被覆しない: R-P-002-001" in error for error in errors), errors
-
-
-@pytest.mark.parametrize(
-    ("old", "new", "message"),
-    [
-        (
-            "| P-002 | 利用者合意 | 非該当 | 本セッション | 全文 |",
-            "| P-002 | 利用者合意 | queue.md | 本セッション | 全文 |",
-            "キューIDは非該当にする",
-        ),
-        (
-            "| P-001 | フィードバック | 20260817-223603-001.md | 値なし | 本文全文 |",
-            "| P-001 | フィードバック | 非該当 | 値なし | 本文全文 |",
-            "フィードバック素材のキューIDが不正である",
-        ),
-        (
-            "| P-001 | フィードバック | 20260817-223603-001.md | 値なし | 本文全文 |",
-            "| P-001 | フィードバック | feedback.md | 値なし | 本文全文 |",
-            "フィードバック素材のキューIDが不正である",
-        ),
-        (
-            "| P-001 | フィードバック | 20260817-223603-001.md | 値なし | 本文全文 |",
-            "| P-001 | フィードバック | 20260817-223603-001.md | 値なし | 要約 |",
-            "引用範囲は本文全文にする",
-        ),
-        (
-            "| P-002 | 利用者合意 | 非該当 | 本セッション | 全文 |",
-            "| P-002 | 利用者合意 | 非該当 | AskUserQuestion | 全文 |",
-            "回答全文にする",
-        ),
-        (
-            "R-P-002-001 | P-002 |",
-            "R-P-002-000 | P-002 |",
-            "末尾連番が001から欠番なく続かない",
-        ),
-        (
-            "R-P-002-001 | P-002 |",
-            "R-P-999-001 | P-002 |",
-            "素材表に無い",
-        ),
-        (
-            "R-P-001-001 | P-001, P-002 |",
-            "R-P-001-001 | P-002, P-001 |",
-            "素材参照はID昇順で並べる",
-        ),
-        (
-            "R-P-001-001 | P-001, P-002 |",
-            "R-P-001-001 | P-001, P-001 |",
-            "素材参照が重複している",
-        ),
-        (
-            "R-P-001-001 | P-001, P-002 |",
-            "R-P-001-001 | P-001/P-002 |",
-            "素材参照は`P-001, P-002`形式で記載する",
-        ),
-        (
-            "R-P-001-001 | P-001, P-002 | 診断件数を2件から1件へ減らす。 | 採用 | 診断件数の更新 | 非該当 |",
-            "R-P-001-001 | P-001, P-002 | 診断件数を2件から1件へ減らす。 | 保留 | 診断件数の更新 | 非該当 |",
-            "採否は採用または不採用にする",
-        ),
-        (
-            "R-P-001-001 | P-001, P-002 | 診断件数を2件から1件へ減らす。 | 採用 | 診断件数の更新 | 非該当 |",
-            "R-P-001-001 | P-001, P-002 | 診断件数を2件から1件へ減らす。 | 採用 | 非該当 | 非該当 |",
-            "採用範囲または除外範囲が不正である",
-        ),
-    ],
-)
-def test_structured_material_contract_rejects_invalid_combinations(old: str, new: str, message: str) -> None:
-    materials, errors = plan_materials.parse_plan_materials(_VALID_CONTENT.replace(old, new, 1))
-    assert materials is not None
-    assert any(message in error for error in errors), errors
-
-
-@pytest.mark.parametrize(
-    ("old", "new", "fix"),
-    [
-        (
-            "| P-001 | フィードバック | 20260817-223603-001.md | 値なし | 本文全文 |",
-            "| P-001 | フィードバック | feedback.md | 値なし | 本文全文 |",
-            "`YYYYMMDD-HHMMSS-NNN.md`形式にする",
-        ),
-        ("R-P-002-001 | P-002 |", "R-P-002-000 | P-002 |", "連番を001から振り直す"),
-        ("R-P-002-001 | P-002 |", "R-P-999-001 | P-002 |", "素材表に在る素材IDへ直すか、素材を追加する"),
-        (
-            "R-P-001-001 | P-001, P-002 | 診断件数を2件から1件へ減らす。 | 採用 | 診断件数の更新 | 非該当 |",
-            "R-P-001-001 | P-001, P-002 | 診断件数を2件から1件へ減らす。 | 採用 | 非該当 | 非該当 |",
-            "採用行は`採用範囲`を記載し、`除外範囲`を`非該当`にする",
-        ),
-    ],
-)
-def test_structured_material_errors_state_how_to_fix(old: str, new: str, fix: str) -> None:
-    _materials, errors = plan_materials.parse_plan_materials(_VALID_CONTENT.replace(old, new, 1))
-    assert any(fix in error for error in errors), errors
-
-
-def test_main_structure_requires_judgment_for_canonical_headings() -> None:
-    content = _VALID_MAIN_CONTENT.replace("## 変更履歴", "## 変更履歴（計画時）", 1).replace(
-        "## 進捗ログ", "## 進捗ログ（実行時）", 1
+def test_metadata_rejects_conflicting_values() -> None:
+    """同じ項目に異なる値を持つ計画は競合として拒否する。"""
+    content = _plan_fixture.single_file_plan().replace(
+        "- 作業種別: 通常変更\n",
+        "- 作業種別: 通常変更\n- 作業種別: バグ対応\n",
     )
-    _work_type, errors = plan_sections.check_plan_main_structure(content)
-    assert any(f"`## {_plan_format.PLAN_H2_AGENT_JUDGMENT}`が無い" in error for error in errors), errors
-
-
-@pytest.mark.parametrize("review_id", ["C-002", "H-005", "R1-planreview", "R2-planconformance", "R1-plan", "R5-review"])
-def test_legacy_two_file_main_accepts_legacy_review_ids_and_tracks(review_id: str) -> None:
-    """旧二ファイル計画に残るレビューIDと系統名を読み取り互換で受理する。"""
-    content = _VALID_MAIN_CONTENT.replace(
-        _plan_fixture.HISTORY_USER_ROW,
-        f"| {review_id} | レビュー指摘 | 主要な指摘。 | 1件を採用した。 | `## 実施内容` |",
-        1,
-    )
-    _work_type, errors = plan_sections.check_plan_main_structure(content)
-    assert not any("レビュー指摘行の`ID`" in error for error in errors), errors
+    metadata, errors = plan_parsing.parse_plan_metadata(content)
+    assert metadata is None
+    assert any("競合する値" in error for error in errors)
 
 
 @pytest.mark.parametrize(
-    ("old", "new", "message"),
+    "content",
     [
-        ("| U-001 | 診断件数を更新する | なし | 1 |", "| unit-1 | 診断件数を更新する | なし | 1 |", "U-[0-9]{3}"),
-        (
-            "| U-001 | 診断件数を更新する | なし | 1 |",
-            "| U-002 | 診断件数を更新する | なし | 1 |",
-            "U-001`から欠番なく",
-        ),
-        ("| U-001 | 診断件数を更新する | なし | 1 |", "| U-001 | 診断件数を更新する | U-999 | 1 |", "実装単位表に無い"),
-        ("| U-001 | 診断件数を更新する | なし | 1 |", "| U-001 | 診断件数を更新する | なし | 2 |", "1から欠番なく"),
+        f"## 実装契約\n\n### 計画メタ情報\n\n- ベースコミット: `{'a' * 40}`\n\n"
+        f"### 計画メタ情報\n\n- ベースコミット: `{'b' * 40}`\n",
+        f"## 背景\n\n### 計画メタ情報\n\n- ベースコミット: `{'a' * 40}`\n\n"
+        f"## 実装契約\n\n### 計画メタ情報\n\n- ベースコミット: `{'b' * 40}`\n",
     ],
 )
-def test_detail_structure_rejects_invalid_implementation_unit_contract(old: str, new: str, message: str) -> None:
-    errors = plan_sections.check_plan_detail_structure(_VALID_DETAIL_CONTENT.replace(old, new), "通常変更")
-    assert any(message in error for error in errors), errors
+def test_metadata_rejects_ambiguous_placement(content: str) -> None:
+    metadata, errors = plan_parsing.parse_plan_metadata(content)
+    assert metadata is None
+    assert errors
 
 
-@pytest.mark.parametrize("content", [_HUMAN_DETAIL_CONTENT, _VALID_DETAIL_CONTENT], ids=["human-detail", "valid-detail"])
-def test_detail_structure_reads_legacy_verification_column(content: str) -> None:
-    legacy = content.replace("変更範囲の検証", "近接検証", 1)
-
-    errors = plan_sections.check_plan_detail_structure(legacy, "通常変更")
-
-    assert not errors, errors
-
-
-def test_main_structure_rejects_missing_verification_table() -> None:
-    content = _VALID_MAIN_CONTENT.replace(
-        _plan_fixture.VERIFICATION_TABLE,
-        "",
+def test_metadata_prefers_canonical_placement() -> None:
+    content = _plan_fixture.single_file_plan().replace(
+        f"### {_plan_fixture.IMPLEMENTATION_H3}",
+        f"### 計画メタ情報\n\n- ベースコミット: `{'b' * 40}`\n\n### ファイル群別の変更説明",
     )
-    _work_type, errors = plan_sections.check_plan_main_structure(content)
-    assert any(f"`## {_plan_format.PLAN_H2_VERIFICATION}`は" in error for error in errors), errors
+    metadata, errors = plan_parsing.parse_plan_metadata(content)
+    assert not errors
+    assert metadata is not None
+    assert metadata.parent == plan_constants.PLAN_H2_OVERVIEW
+    assert metadata.values["ベースコミット"] == _plan_fixture.BASE_COMMIT
 
 
-def test_detail_structure_requires_bug_section_for_bug_work_type() -> None:
-    errors = plan_sections.check_plan_detail_structure(_VALID_DETAIL_CONTENT, "バグ対応")
-    assert any(f"固定H2`## {_plan_format.PLAN_H2_BUG}`は1件必要" in error for error in errors), errors
+def test_agent_document_target_paths() -> None:
+    assert plan_parsing.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/SKILL.md")
+    assert plan_parsing.is_agent_doc_target_file("agent-toolkit/agents/example.md")
+    assert plan_parsing.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/roles/exec.subagent.md")
+    assert not plan_parsing.is_agent_doc_target_file("agent-toolkit/share/plan-review.parent.md")
+    assert plan_parsing.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/references/review-fix.md")
+    assert not plan_parsing.is_agent_doc_target_file("pytools/example.py")
 
 
+@pytest.mark.parametrize("layer", (_TOOLKIT_PREFIX, "project/.claude", ".claude"))
 @pytest.mark.parametrize(
-    "body",
-    [
-        _wi_source(source=False),
-        _wi_source(source=True),
-        _wi_source(source=True, trailing_user_comment=True),
-        _wi_source(source=True, answer=True),
-    ],
+    "kind_path",
+    ("rules/example.md", "skills/example/SKILL.md", "skills/example/references/detail.md", "agents/example.md"),
 )
-def test_origin_check_accepts_human_origin(tmp_path: pathlib.Path, body: str) -> None:
-    """`source`の有無から由来を推測せず、各WI本文を構文の契約で受理する。"""
-    _write_wi(tmp_path, body)
-    errors, notices, skips = _origin_check(tmp_path)
-    assert not errors, errors
-    assert not notices, notices
-    assert not skips, skips
+def test_agent_document_target_covers_every_layer_and_kind(layer: str, kind_path: str) -> None:
+    """ルール・SKILL.md・references・サブエージェント定義を、配布物と任意プロジェクトの両層で判定する。
+
+    ある種類を片方の層へだけ加えると、レーン統合の`agent_rule_changes`に他方の層の同じ種類が含まれなくなる。
+    配布物は常時の規範を持たず、規範をスキルの役割文書（`roles/`）などへ置くため、配布物の層ではその所在で判定する。
+    """
+    if layer == _TOOLKIT_PREFIX and kind_path.startswith("rules/"):
+        kind_path = f"skills/example/roles/{kind_path.removeprefix('rules/')}"
+    assert plan_parsing.is_agent_doc_target_file(f"{layer}/{kind_path}")
+
+
+@pytest.mark.parametrize("path", ("AGENTS.md", "CLAUDE.md", "project/AGENTS.md", "project/CLAUDE.md"))
+def test_agent_document_target_includes_project_instruction_files(path: str) -> None:
+    assert plan_parsing.is_agent_doc_target_file(path)

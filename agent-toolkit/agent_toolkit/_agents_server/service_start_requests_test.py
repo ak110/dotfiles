@@ -271,7 +271,9 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
         entered.set()
         await release.wait()
         if started:
-            return CallToolResult(content=[], structured_content={"session_id": "child", "root_session_id": "root"})
+            return CallToolResult(
+                content=[], structured_content={"session_id": "child", "status": "running", "root_session_id": "root"}
+            )
         return service_start_requests.pre_start_failure(ValueError("起動しませんでした"), stage="caller_scope")
 
     request_id = str(uuid.uuid4())
@@ -316,6 +318,7 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
             assert result["request_status"] == "started"
             assert result["session_id"] == "child"
             assert result["root_session_id"] == "root"
+            assert "status" not in result and "`show`" in result["next_action"]
         else:
             assert result["request_status"] == "failed"
             assert "stage=caller_scope" in result["diagnostics"][0]

@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import delegated_session, task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.agents_server_support import _role_document_text
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -70,11 +71,10 @@ def test_normal_task_gets_one_record_path(
     cwd = tmp_path / "project"
     cwd.mkdir()
     monkeypatch.chdir(cwd)
-    names = "対象,引き継ぎ記録先" if handoff_input is not None else "対象"
-    document.write_text(f"# 担当\n\n## 入力\n\n```text\n必須入力名: {names}\n作業ツリーへの書込: あり\n```\n", encoding="utf-8")
+    names = ("対象", "引き継ぎ記録先") if handoff_input is not None else ("対象",)
+    document.write_text(_role_document_text(names), encoding="utf-8")
     monkeypatch.setattr(launch_requests, "resolve_task_document_path", lambda *_args: document)
     monkeypatch.setattr(launch_requests, "_is_agent_toolkit_task_document", lambda *_args: True)
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, document.name, "execute")
     handoff = tmp_path / "handoff.md"
     monkeypatch.setattr(launch_requests, "_default_handoff_path", lambda _launcher=None: handoff)
     params = {"対象": "A全体"}
@@ -167,12 +167,9 @@ async def test_lightweight_task_does_not_deliver_contract_materials(
     """軽量な役割指定taskは全体契約の確認と専用記録・資料の配送を経由しない。"""
     document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     document.parent.mkdir(parents=True)
-    document.write_text(
-        f"# 担当\n\n## 入力\n\n```text\n必須入力名: 対象\nmode: {kind}\n作業ツリーへの書込: あり\n```\n", encoding="utf-8"
-    )
+    document.write_text(_role_document_text(("対象",), mode=kind), encoding="utf-8")
     monkeypatch.setattr(launch_requests, "resolve_task_document_path", lambda *_args: document)
     monkeypatch.setattr(launch_requests, "_is_agent_toolkit_task_document", lambda *_args: True)
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, document.name, "execute")
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", ("whole-session",))
     monkeypatch.setattr(launch_requests._managed_temp, "find_session_temp", lambda *_args, **_kwargs: tmp_path)
     result = {"session_id": "child", "status": "running", "label": "軽量"}

@@ -35,6 +35,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_until, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._common.session_layout import AUTO_RESUME_COLLECTOR
 
 type ResultEnd = tuple[int, str]
 
@@ -326,7 +327,7 @@ def skip_missing_end(session_id: str, payload: Mapping[str, object], writer: str
             "終了時刻の無い終了結果は公開できないため、このsessionの公開だけを見送り、他の保存を続けます。"
             "次の操作: 結果が要る委譲元は、このsession_idへagents_serverのsend_messageで続きを指示し、"
             "新しいturnの結果を受け取る。"
-            "終了時刻が付かない原因は不具合なので、この行を添えて作業項目へ記録する",
+            "終了時刻が付かない原因は不具合なので、この行を添えてWIへ記録する",
             session_id,
             writer,
             payload.get("status"),
@@ -457,6 +458,9 @@ async def take_for_response(
                 _warn_unreadable(message)
             if (end := result_end(entry[1])) is not None:
                 mark_published(path, end)
+                if collector == AUTO_RESUME_COLLECTOR:
+                    # 再開の前に止まれば委譲元へ届かないため、委譲元の回収と区別する。  pyfltr: allow-comment
+                    _published(path, end).write_text(AUTO_RESUME_COLLECTOR, encoding="utf-8")
             return entry[0], project_retained_result(entry[1], state_root)
 
         try:

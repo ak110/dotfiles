@@ -38,7 +38,7 @@ from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.session_errors import KILL_NOT_DELIVERED_NEXT_ACTION
 from agent_toolkit._agents_server.state import SessionState, begin_reply, initialize_turn
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_usage_limit
+from agent_toolkit._common import codex_usage_limit, delivery_class
 from agent_toolkit._common.next_action import ActionableError
 
 if typing.TYPE_CHECKING:
@@ -98,16 +98,14 @@ class CodexRepliesMixin:
                 }
                 return result
             if session.interrupt_requested:
-                raise ActionableError(
-                    "the active Codex turn is being interrupted", next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION
-                )
+                raise result_projection.resend_after_wait("the active Codex turn is being interrupted")
             if not session.turn_id:
-                raise ActionableError(
-                    "the active Codex turn has no turn_id", next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION
-                )
+                raise result_projection.resend_after_wait("the active Codex turn has no turn_id")
             client = self._owned_client(session)
             if client is None:
-                raise AppServerError("Codex App Server client is unavailable for steering")
+                raise delivery_class.mark(
+                    AppServerError("Codex App Server client is unavailable for steering"), delivery_class.RESENDABLE
+                )
             expected_turn_id = session.turn_id
             try:
                 response = await client.request(

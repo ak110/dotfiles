@@ -17,7 +17,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from pyfltr.command import execution_slot
 
-from agent_toolkit._atk import managed_temp, outcome, verification_inputs, verification_pyfltr
+from agent_toolkit._atk import managed_temp, outcome, verification_failures, verification_inputs, verification_pyfltr
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._atk.verification_inputs import verification_input_attributes
 from agent_toolkit._common import delegated_session, process_tree, short_pytest, slot_wait_notice
@@ -254,6 +254,7 @@ class CommandRecord(_Identity):
     verification_inputs: NotRequired[verification_inputs.Attributes | None]
     verification_inputs_failure: NotRequired[str]
     pyfltr_run: NotRequired[dict[str, str]]
+    running: NotRequired[verification_failures.Running]
 
 
 def _metadata(
@@ -756,6 +757,7 @@ def _execute(
     signal_number: int | None = None
     wrapper_exit_code = _EXIT_WRAPPER_FAILURE
     failure: str | None = None
+    running: verification_failures.Running | None = None
     try:
         stdout_path = (directory / "stdout.bin").resolve()
         stderr_path = (directory / "stderr.bin").resolve()
@@ -783,6 +785,7 @@ def _execute(
                         _wait_processing(process, timeout, on_descendant_wait)
                 except subprocess.TimeoutExpired:
                     timed_out = True
+                    running = verification_failures.save_running(process.pid, stdout_path)
                     if is_human_terminal():
                         print(
                             f"時間上限に到達し、子と子孫を停止中: {pathlib.Path(argv[0]).name}、記録先: {directory}",
@@ -793,6 +796,8 @@ def _execute(
                     if residual:
                         failure = "子孫プロセスを回収できない: " + "; ".join(residual)
                 except BaseException as error:
+                    with contextlib.suppress(OSError):
+                        verification_failures.save_running(process.pid, stdout_path)
                     reclaim_error = process_tree.stop_owned_process(process, context="lane command exception")
                     if reclaim_error is not None:
                         raise reclaim_error from error
@@ -845,6 +850,8 @@ def _execute(
         metadata["verification_inputs_failure"] = inputs_failure
     metadata["wrapper_exit_code"] = wrapper_exit_code
     metadata["failure"] = failure
+    if running is not None:
+        metadata["running"] = running
     if pyfltr_evidence is not None:
         metadata["pyfltr_run"] = pyfltr_evidence
     if directory is not None:

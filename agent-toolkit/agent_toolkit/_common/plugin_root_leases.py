@@ -14,7 +14,7 @@ from pathlib import Path
 
 lazy import psutil
 
-from agent_toolkit._common import file_lock, private_directory, state_paths
+from agent_toolkit._common import atomic_file, file_lock, private_directory, state_paths
 lazy from agent_toolkit._common import process_identity
 
 SHARED_PLUGIN_ROOT_PREFIX = "agents-server-plugin-root-shared"
@@ -162,10 +162,7 @@ def register_plugin_root_use(area: Path) -> None:
         }
     except psutil.Error as error:
         raise OSError(f"配布物を使うプロセスのidentityを取得できない: {error}") from error
-    destination = _directory() / f"{_key(area)}-{process.pid}.json"
-    temporary = destination.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record), encoding="utf-8")
-    temporary.replace(destination)
+    atomic_file.atomic_write(_directory() / f"{_key(area)}-{process.pid}.json", json.dumps(record))
 
 
 def retain_from_previous_versions(area: Path) -> None:
