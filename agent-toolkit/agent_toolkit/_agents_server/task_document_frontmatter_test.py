@@ -172,7 +172,7 @@ def test_unreadable_frontmatter_does_not_fall_back_to_legacy(tmp_path: Path, tex
         launch_requests.task_document_request(str(path), {"対象": "x"})
 
 
-def test_legacy_role_configuration_and_continuation_stay_readable(tmp_path: Path) -> None:
+def test_legacy_role_rejects_launch_and_keeps_saved_continuation_readable(tmp_path: Path) -> None:
     path = _document(tmp_path, "refine-prompt", _settings())
     path.write_text(
         "# 旧版の単発評価\n\n## 入力\n\n```text\n必須入力名: 対象プロンプト,シナリオ\n"
@@ -180,11 +180,10 @@ def test_legacy_role_configuration_and_continuation_stay_readable(tmp_path: Path
         '継続入力: {"instruction":"追加確認","required":["対象"]}\n```\n',
         encoding="utf-8",
     )
-    model, prompt, mode, handoff = launch_requests.task_document_request(
-        str(path), {"対象プロンプト": "評価対象", "シナリオ": "単発評価"}
-    )
-    assert (model, mode, handoff) == ("chores", "explore", None)
+    with pytest.raises(ActionableError, match="no model_type declaration: refine-prompt.subagent.md"):
+        launch_requests.task_document_request(str(path), {"対象プロンプト": "評価対象", "シナリオ": "単発評価"})
+    saved_prompt = task_documents.task_prompt_header(path)
     assert (
-        launch_requests.continuation_prompt(prompt, (), instruction="追加確認", extra_params={"対象": "追加"})
+        launch_requests.continuation_prompt(saved_prompt, (), instruction="追加確認", extra_params={"対象": "追加"})
         == "追加確認\n対象: 追加"
     )

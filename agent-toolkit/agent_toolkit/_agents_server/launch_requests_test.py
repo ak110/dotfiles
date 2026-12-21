@@ -23,6 +23,7 @@ from agent_toolkit._testing.agents_server_support import (
     _manager_with_fake,
     _observed_input_params,
     _recording_candidates,
+    _role_document_text,
     _write_declared_task_document,
 )
 from agent_toolkit._testing.launch_requests_support import TaskManager, _prepare_exec_review_plan
@@ -42,21 +43,16 @@ async def test_public_start_distinguishes_loaded_code_from_updated_role(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, updated: bool, form: str
 ) -> None:
     """起動時版を固定し、資源更新後の検査失敗と本来の入力不備を公開startから区別する。"""
-    document = _write_declared_task_document(tmp_path, "必須入力名: 対象")
+    document = _write_declared_task_document(tmp_path, model_type="chores")
     root = task_documents.document_plugin_root(document)
     manifest = root / ".claude-plugin/plugin.json"
     manifest.write_text('{"name":"agent-toolkit","version":"2.1.0"}', encoding="utf-8")
     runtime = RuntimeCode.capture(root)
     monkeypatch.setattr(plugin_roots, "SERVER_RUNTIME_CODE", runtime)
     monkeypatch.setattr(launch_requests.plugin_root, "SERVER_PLUGIN_ROOT", root)
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, document.name, "chores")
     if updated:
         manifest.write_text('{"name":"agent-toolkit","version":"2.2.0"}', encoding="utf-8")
-        document.write_text(
-            "---\nmode: delegate\nmodel_type: chores\nrequired_inputs:\n- 対象\n"
-            "optional_inputs:\n- 新入力\nwrites_worktree: true\n---\n" + document.read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
+        document.write_text(_role_document_text(("対象",), optional=("新入力",), model_type="chores"), encoding="utf-8")
 
     def unsupported(*args: Any, **kwargs: Any) -> Any:
         raise ActionableError("更新された構文を受理できない", next_action="元の構文を確認する")
@@ -105,10 +101,7 @@ async def test_start_rejects_prompt_missing_required_input(
     (tmp_path / ".claude-plugin").mkdir(parents=True)
     (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
     task_document.parent.mkdir(parents=True)
-    task_document.write_text(
-        "# タスク\n\n## 入力\n\n```text\n必須入力名: 対象,目的\n作業ツリーへの書込: あり\n```\n",
-        encoding="utf-8",
-    )
+    task_document.write_text(_role_document_text(("対象", "目的")), encoding="utf-8")
     called = False
 
     async def fake_start(*_args: object, **_kwargs: object) -> dict[str, Any]:
@@ -117,7 +110,6 @@ async def test_start_rejects_prompt_missing_required_input(
         return {"session_id": "session", "status": "running", "label": "担当"}
 
     monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=fake_start))
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
 
     with pytest.raises(ValueError, match=rf"目的.*{re.escape(str(task_document))}"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
@@ -360,7 +352,7 @@ async def test_start_reports_missing_model_type_declaration_as_defect(
 def test_role_request_front_loads_all_inputs_before_references(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, declared_handoff: bool, role_body: str, role_name: str
 ) -> None:
-    document = _write_declared_task_document(tmp_path, "必須入力名: 対象")
+    document = _write_declared_task_document(tmp_path)
     document.write_text(
         "---\n# 入力宣言のコメント\nmode: delegate\nmodel_type: chores\nwrites_worktree: false\n"
         + ("required_inputs: [対象, 引き継ぎ記録先]\n" if declared_handoff else "required_inputs: [対象]\n")

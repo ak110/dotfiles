@@ -1,6 +1,5 @@
 import pathlib
 
-from agent_toolkit._agents_server import launch_prompts
 from agent_toolkit._common import model_tiers, task_documents
 
 
@@ -17,9 +16,7 @@ def advice_request_eligible(
         return False
     if startup_document is not None:
         declaration = task_documents.read_declaration(startup_document)
-        role_type = (
-            declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
-        ) or launch_prompts.TASK_MODEL_TYPES.get(startup_document.name)
+        role_type = declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
         if role_type in {"review", "review_fast"}:
             return False
     return parent[0] != engine or model_tiers.is_higher_model(parent[1], model)

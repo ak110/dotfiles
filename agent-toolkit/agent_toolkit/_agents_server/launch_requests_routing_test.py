@@ -13,7 +13,6 @@ import pytest
 from agent_toolkit._agents_server import cli_turn, launch_requests, launch_requests_materials, mcp_tools
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
@@ -122,38 +121,29 @@ async def test_standard_review_task_documents_launch_with_declared_kinds(
         assert shown["model_type"] == model_type
 
 
+@pytest.mark.parametrize(
+    "document_text",
+    [
+        "# 担当\n\n## 入力\n\n```text\n必須入力名: 対象\nmode: explore\n作業ツリーへの書込: あり\n```\n",
+        "# 担当\n\n## 入力\n\n- 対象\n",
+    ],
+    ids=["body-declaration", "no-declaration"],
+)
 @pytest.mark.asyncio
-async def test_start_without_launch_kind_uses_delegate(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """`mode:`行の無い`<役割名>.subagent.md`は通常委譲で起動し、不正な値は宣言を読めない扱いで通常委譲とする。"""
-    monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", ("caller-session",))
-    session_area = _managed_temp.resolve_session_temp("caller-session")
-    (session_area / "work-contract.md").write_text("目的: 宣言に応じた`mode`を確かめる\n", encoding="utf-8")
+async def test_start_rejects_role_without_model_type_declaration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, document_text: str
+) -> None:
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    task_document = _write_declared_task_document(tmp_path, "必須入力名: 対象\n任意入力名: 補足")
-    monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
+    task_document = _write_declared_task_document(tmp_path)
+    task_document.write_text(document_text, encoding="utf-8")
 
-    await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値", "補足": "値"})
-    task_document.write_text(
-        task_document.read_text(encoding="utf-8").replace("任意入力名: 補足", "mode: batch"), encoding="utf-8"
-    )
-    await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値", "未宣言": "値"})
-
-    assert [call.kwargs["launch_kind"] for call in manager.start.await_args_list] == ["delegate", "delegate"]
-
-
-@pytest.mark.asyncio
-async def test_start_reads_legacy_launch_kind_line(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """`mode:`へ改める前の宣言行を持つ旧形式の`<役割名>.subagent.md`も同じ値で読む。"""
-    manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    current = _write_declared_task_document(tmp_path / "current", "必須入力名: 対象\nmode: explore")
-    legacy = _write_declared_task_document(tmp_path / "legacy", "必須入力名: 対象\n起動種別: explore")
-    for task_document in (current, legacy):
-        monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "chores_fast")
+    with pytest.raises(ActionableError) as rejected:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
 
-    assert [call.kwargs["launch_kind"] for call in manager.start.await_args_list] == ["explore", "explore"]
+    assert "subagent task has no model_type declaration: declared.subagent.md" in rejected.value.message
+    assert "frontmatterへmodel_typeを宣言" in rejected.value.message
+    manager.start.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

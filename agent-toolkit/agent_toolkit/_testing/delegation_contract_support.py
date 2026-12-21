@@ -5,7 +5,6 @@ import dataclasses
 import pathlib
 import re
 
-from agent_toolkit._agents_server import launch_prompts
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._testing.normative_contract import (
@@ -439,17 +438,13 @@ def _format_contract_error(error: str) -> str:
 
 
 def _assert_role_models_registered(plugin_root: pathlib.Path) -> None:
-    """現行の宣言と役割文書の旧形式との読取互換から、役割のモデル種別へ到達できることを確かめる。"""
     missing = []
     for path in task_documents.role_documents(plugin_root):
-        text = path.read_text(encoding="utf-8")
-        declaration = task_documents.read_declaration_unchecked(path, text)
+        declaration = task_documents.read_declaration_unchecked(path)
         if isinstance(declaration, task_documents.TaskDocumentDeclaration) and declaration.model_type is not None:
             continue
-        if not text.startswith("---") and path.name in launch_prompts.TASK_MODEL_TYPES:
-            continue
         missing.append(path.name)
-    assert not missing, f"モデル種別が未登録の役割文書: {', '.join(missing)}"
+    assert not missing, f"モデル種別を宣言していない役割文書: {', '.join(missing)}"
 
 
 def _declaration(task_document: pathlib.Path) -> task_documents.TaskDocumentDeclaration:

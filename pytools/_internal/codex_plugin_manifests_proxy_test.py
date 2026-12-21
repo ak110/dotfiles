@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import codex_rpc
 from agent_toolkit._atk import config as toolkit_config
-from agent_toolkit._common import mcp_environment, process_tree, proxy_environment
+from agent_toolkit._common import mcp_environment, process_tree
 from agent_toolkit._testing import isolation
 
 from pytools._internal import codex_plugin_manifests as subject
@@ -129,7 +129,7 @@ async def test_proxy_contract_is_shared_with_codex_backend(manifest_root: Path, 
     1.5,
     reason="実Codexから起動・再開したMCP子からproxyへのHTTPリクエストと環境の配送を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.576秒。",
 )
-async def test_codex_stdio_inherits_proxy_environment(
+async def test_codex_stdio_inherits_proxy_variables(
     manifest_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proxy_endpoint: tuple[str, list[str]], index: int
 ) -> None:
     """実Codexの起動・再開で保存先と公開overrideを保持し、専用proxyへHTTPリクエストが届く。
@@ -147,11 +147,11 @@ async def test_codex_stdio_inherits_proxy_environment(
         "no_proxy": "localhost,127.0.0.1",
         "GLOBAL_AGENT_HTTP_PROXY": proxy_url,
     }
-    for name in proxy_environment.PROXY_ENVIRONMENT_VARIABLES:
+    for name in mcp_environment.PROXY_ENVIRONMENT_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     for name, value in inherited.items():
         monkeypatch.setenv(name, value)
-    expected_env = {name: os.environ[name] for name in proxy_environment.PROXY_ENVIRONMENT_VARIABLES if name in os.environ}
+    expected_env = {name: os.environ[name] for name in mcp_environment.PROXY_ENVIRONMENT_VARIABLES if name in os.environ}
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
@@ -191,7 +191,7 @@ async def test_codex_stdio_inherits_proxy_environment(
         "from pathlib import Path\n"
         "response = urllib.request.urlopen('http://proxy-probe.invalid/resource', timeout=5).read().decode()\n"
         "Path(os.environ['OBS_PATH']).write_text(json.dumps({'env': {name: os.environ[name] for name in "
-        f"{list(proxy_environment.PROXY_ENVIRONMENT_VARIABLES)!r} if name in os.environ}}, "
+        f"{list(mcp_environment.PROXY_ENVIRONMENT_VARIABLES)!r} if name in os.environ}}, "
         f"'namespace': {{name: os.environ.get(name) for name in {observed_names!r}}}, "
         "'response': response}), encoding='utf-8')\n",
         encoding="utf-8",

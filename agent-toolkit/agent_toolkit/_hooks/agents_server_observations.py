@@ -304,10 +304,7 @@ def _agents_server_model_type(tool_input: dict, operation: str) -> str | None:
 
             path = task_documents.role_document_directory(launch_prompts.PLUGIN_ROOT) / name
         declaration = task_documents.read_declaration(path)
-        if isinstance(declaration, task_documents.TaskDocumentDeclaration) and declaration.model_type is not None:
-            return declaration.model_type
-
-        return launch_prompts.TASK_MODEL_TYPES.get(path.name)
+        return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
     if mode is None:
         return None
     return _agents_server_tool_names.START_MODE_MODEL_TYPES.get(mode)

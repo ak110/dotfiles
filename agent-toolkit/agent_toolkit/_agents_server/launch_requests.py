@@ -16,7 +16,6 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     codex_spawn_diagnostics,
-    launch_prompts,
     manager_types,
     model_override,
     shared_roots,
@@ -92,8 +91,6 @@ ON_TASK_DOCUMENT_RESOLVED: contextvars.ContextVar[Callable[[pathlib.Path], None]
 )
 
 _REQUIRED_INPUT_NAME_PATTERN = task_documents.INPUT_NAME_PATTERN
-
-_TASK_MODEL_TYPES = launch_prompts.TASK_MODEL_TYPES
 
 _TASK_DOCUMENT_SUFFIX = task_documents.TASK_DOCUMENT_SUFFIX
 LEGACY_PUBLICATION_ROLE = "session-termination"
@@ -852,16 +849,14 @@ def task_document_request(
     declaration = plugin_root.SERVER_RUNTIME_CODE.check_role(
         "役割宣言の検査", task_document, lambda: _task_document_declaration(task_document, document_text)
     )
-    model_type = declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
-    # 移行前の文書と保存済みsessionだけは、移行前の役割設定で継続できるようにする。
-    if model_type is None:
-        model_type = _TASK_MODEL_TYPES.get(task_document.name)
-    if model_type is None:
+    if isinstance(declaration, str) or declaration.model_type is None:
+        reason = f": {declaration}" if isinstance(declaration, str) else ""
         raise ActionableError(
-            Check.MISTAKE.explain(f"subagent task has no model_type declaration: {task_document.name}"),
+            Check.MISTAKE.explain(f"subagent task has no model_type declaration: {task_document.name}{reason}"),
             next_action="役割文書のfrontmatterへmodel_typeを宣言して同じstartを再発行する",
         )
-    launch_kind: LaunchKind = declaration.launch_kind if not isinstance(declaration, str) else "delegate"
+    model_type = declaration.model_type
+    launch_kind: LaunchKind = declaration.launch_kind
 
     whole_contract = (
         whole_contract_reference(whole_contract_path=whole_contract_path, launcher_session_id=launcher_session_id)
@@ -869,16 +864,13 @@ def task_document_request(
         else None
     )
     handoff_path: pathlib.Path | None = None
-    if isinstance(declaration, str):
-        _LOG.warning("%s", declaration)
-    else:
-        if _HANDOFF_INPUT_NAME in declaration.required and _HANDOFF_INPUT_NAME not in extra_params:
-            handoff_path = _default_handoff_path(launcher_session_id)
-            if handoff_path is not None:
-                extra_params = {**extra_params, _HANDOFF_INPUT_NAME: f"{handoff_path}（新規）"}
-        extra_params = prepare_lane_owner_inputs(task_document, extra_params)
-        check_declared_inputs(task_document, declaration, extra_params)
-        _check_add_wi_destinations(task_document, extra_params)
+    if _HANDOFF_INPUT_NAME in declaration.required and _HANDOFF_INPUT_NAME not in extra_params:
+        handoff_path = _default_handoff_path(launcher_session_id)
+        if handoff_path is not None:
+            extra_params = {**extra_params, _HANDOFF_INPUT_NAME: f"{handoff_path}（新規）"}
+    extra_params = prepare_lane_owner_inputs(task_document, extra_params)
+    check_declared_inputs(task_document, declaration, extra_params)
+    _check_add_wi_destinations(task_document, extra_params)
 
     if launch_kind == "delegate" and _HANDOFF_INPUT_NAME not in extra_params:
         handoff_path = _default_handoff_path(launcher_session_id)

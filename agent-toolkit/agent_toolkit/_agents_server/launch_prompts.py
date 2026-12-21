@@ -18,24 +18,6 @@ from agent_toolkit._common import delegated_session, message_format, plugin_envi
 # ベース指示の公開入力契約と再検証はdocs/development/audit-records.mdの
 # 「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日」にある。
 
-TASK_MODEL_TYPES = {
-    "add-wi.subagent.md": "execute",
-    "bulk-replace-review.subagent.md": "review_fast",
-    "copilot-review-audit.subagent.md": "execute",
-    "defect-investigation.subagent.md": "execute",
-    "exec-review.subagent.md": "review",
-    "exec.subagent.md": "execute",
-    "external-write-review.subagent.md": "review_fast",
-    "lane-integration.subagent.md": "execute",
-    "pick-wi-explain.subagent.md": "chores_fast",
-    "reader-fit-review.subagent.md": "review",
-    "refine-prompt.subagent.md": "chores",
-    "session-termination.subagent.md": "execute",
-    "ui-ux-review.subagent.md": "review",
-    "wi-draft-review.subagent.md": "review",
-}
-"""frontmatterを持たない形式の役割文書だけに使う工程の読取互換。新しい役割は追加しない。"""
-
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
