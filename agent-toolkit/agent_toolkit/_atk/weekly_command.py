@@ -30,6 +30,9 @@ UNIT_NAME = "atk-weekly"
 TASK_NAME = "agent-toolkit-weekly"
 CALENDAR = "*-*-* *:00/15:00"
 _RESET_REFRESH_INTERVAL = 6 * 60 * 60
+# pyfltr: allow-comment OSのスケジューラが1回の確認を打ち切るまでの時間。systemdのoneshotは既定で時間切れが無いため、
+# pyfltr: allow-comment タスクスケジューラと同じ値を両方へ明示する。
+RUN_LIMIT_HOURS = 12
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
@@ -147,6 +150,7 @@ def systemd_units(atk: pathlib.Path, path_value: str) -> dict[str, str]:
             "Description=agent-toolkit weekly works\n\n"
             "[Service]\n"
             "Type=oneshot\n"
+            f"TimeoutStartSec={RUN_LIMIT_HOURS}h\n"
             f'Environment="PATH={_systemd_escape(path_value)}"\n'
             f"ExecStart={quoted} weekly run\n"
         ),
@@ -171,7 +175,8 @@ def windows_register_script(atk: pathlib.Path) -> str:
         f"$action = New-ScheduledTaskAction -Execute {_powershell_quote(str(atk))} -Argument 'weekly run'\n"
         "$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) "
         "-RepetitionInterval (New-TimeSpan -Minutes 15)\n"
-        "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 12)\n"
+        "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable "
+        f"-ExecutionTimeLimit (New-TimeSpan -Hours {RUN_LIMIT_HOURS})\n"
         f"Register-ScheduledTask -TaskName {_powershell_quote(TASK_NAME)} -Action $action -Trigger $trigger "
         "-Settings $settings -Force | Out-Null\n"
     )
