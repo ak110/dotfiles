@@ -8,7 +8,7 @@ from agent_toolkit._atk.wi import background_sync, entries, lease, snapshot
 from agent_toolkit._atk.wi.layout import entry_path
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.atk_support import _setup_notes
+from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 
 _REPO = "github.com/example/foo"
 _SINCE = "--closed-since=2026-12-14T00:00:00+09:00"
@@ -192,3 +192,30 @@ def test_invalid_date_syntax_or_empty_duplicate_is_not_a_closure(tmp_path, capsy
     for flag, expected in (("--count", "0"), ("--summary-only", ""), ("--jsonl", "")):
         output, _ = _list(tmp_path, capsys, flag, _SINCE, _UNTIL)
         assert output.strip() == expected
+
+
+@pytest.mark.parametrize("range_args", [[_SINCE, _UNTIL], [_SINCE], [_UNTIL], [_SINCE, _UNTIL, "--state=adopted"]])
+def test_grep_selects_the_same_closed_entries_as_list(tmp_path, capsys, closed_notes, range_args):
+    listed = _rows(_list(tmp_path, capsys, "--summary-only", *range_args)[0])
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "grep", "見本", f"--target-repo={_REPO}", "--summary-only", *range_args], home=tmp_path)
+    stdout, stderr = capsys.readouterr()
+    assert result.value.code == 0, stderr
+    assert listed and _rows(stdout) == listed
+
+
+def test_grep_rejects_an_empty_closed_range(tmp_path, capsys, closed_notes):
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "grep", "見本", _SINCE, _UNTIL.replace("12-15", "12-14")], home=tmp_path)
+    assert result.value.code == 2
+    assert "--closed-until" in capsys.readouterr().err
+
+
+def test_list_created_since_uses_the_submission_date_in_the_name(tmp_path, capsys):
+    notes = _setup_notes(tmp_path)
+    for name in ("20261213-235959-001.md", "20261214-000000-001.md", "20261220-120000-001.md", "legacy.md"):
+        _write_awi_file(notes, name, target_repo=_REPO, body="見本")
+    stdout, _ = _list(tmp_path, capsys, "--skip-pull", "--summary-only", "--created-since=2026-12-14")
+    assert _rows(stdout) == {"20261214-000000-001.md", "20261220-120000-001.md"}
+    _, stderr = _list(tmp_path, capsys, "--created-since=2026-02-30", expected_code=2)
+    assert "--created-since" in stderr

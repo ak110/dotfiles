@@ -1,5 +1,5 @@
 ---
-verified-digest: 290329ec9692f1093b4fd8ea799f2adf80cd19529f2f1c1d0518aaf72195e235
+verified-digest: 8090696c5d3771aa2fb0f9c0c61eaeb7b18c21185d1e90c6bd1c34f5ab3fb8d9
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -156,6 +156,10 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 追加した照合は既存の`target_locked`の中で統合先のfast-forwardの直前に読むだけで、登録・排他・Gitの状態を書く経路を変えない。
 
 2026年12月16日、Windowsでは変更前後ともに、状態を復元する試験準備の `FileExistsError`（WinError 183）で止まり、順序の判定結果は得られなかった。
+
+2026年12月21日、手順の実行（`lane_records.procedure`）から、試行worktreeと共用する処理を`run_procedure`へ分けた（WI 20261218-153034-002）。
+登録・排他・Gitの状態の読み書きの順序は変えていない。
+Linuxで全シナリオ（62.03秒）に違反はなく、変異`conversation-owner`・`partial-group`・`claim-ignores-holder`も検出された。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

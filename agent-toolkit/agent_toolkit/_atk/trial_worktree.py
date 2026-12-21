@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import time
+import typing
 import uuid
 
 import psutil
@@ -21,12 +22,14 @@ import psutil
 from agent_toolkit._atk.managed_temp import paths, sweep_lock
 from agent_toolkit._atk.managed_temp import trial_registry as registry
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import atomic_file, process_identity, session_activity
+from agent_toolkit._common import atomic_file, process_identity, session_activity, worktree_hooks
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command, worktrees
-lazy from agent_toolkit._atk import help_text, lane_activity, lane_records
+lazy from agent_toolkit._atk import help_text, lane_activity, lane_records, outcome
 
 _PROOF = "atk-trial-owner"
+_PREPARE_TIMEOUT = 600
+_COMMANDS_FILE = "scripts/lane-commands.json"
 _GIT_OPERATIONS = (
     "index.lock",
     "HEAD.lock",
@@ -337,6 +340,36 @@ def create(
         _git(repo, "worktree", "add", "--lock", "--reason", _creation_lock(trial), *detached, "--", str(path), revision)
         _complete_creation(file, record, repo, _admin(record))
         return trial
+
+
+def _prepare(repo: pathlib.Path, trial: registry.Trial, argv: list[str]) -> dict[str, typing.Any]:
+    """レーンと同じ`prepare`手順を試行worktreeに実行する。失敗しても試行は残す。  pyfltr: allow-comment"""
+    fields = {
+        "repo": str(repo),
+        "worktree": str(trial.path),
+        "branch": (trial.ref or "").removeprefix("refs/heads/"),
+        "lane": trial.id,
+    }
+    observed, code, failure = lane_records.run_procedure(argv, fields, _PREPARE_TIMEOUT)
+    if code:
+        raise ValueError(
+            f"prepare手順が終了{code}: {failure or observed['record_path']}。試行{trial.id}は{trial.path}に残した。"
+            f"次の操作: 手順を直し、`atk trial-worktree finish {trial.id} --discard`で回収してから作り直す"
+        )
+    return observed
+
+
+def _unprepared(repo: pathlib.Path, trial: registry.Trial) -> str | None:
+    """プロジェクトが作成後の準備を持つのに実行していない時、その根拠を返す。  pyfltr: allow-comment"""
+    reasons = []
+    try:
+        if worktree_hooks.configured(repo):
+            reasons.append("WorktreeCreate hookの設定がある")
+    except (OSError, ValueError) as error:
+        reasons.append(f"WorktreeCreate hookの設定を読めない（{error}）")
+    if (trial.path / _COMMANDS_FILE).is_file():
+        reasons.append(f"{_COMMANDS_FILE}がある")
+    return "、".join(reasons) or None
 
 
 def _fail_walk(error: OSError) -> None:
@@ -843,6 +876,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     start.add_argument(
         "--discard", action="store_true", help="試行内の変更・未追跡ファイル・合成コミットを、finishが無くても捨ててよい。"
     )
+    start.add_argument(
+        "--commands-file",
+        type=pathlib.Path,
+        help="atk lane createと同じ手順ファイルの絶対パス。作成後にprepare手順だけを実行する。",
+    )
     start.add_argument("--owner-pid", type=int, help="所有プロセスのPID。省略すると祖先の対話CLI本体。")
     end = help_text.add_command(children, "finish", **help_text.HELP["atk trial-worktree finish"])
     end.add_argument("trial_id", metavar="ID_OR_PATH", help="createが返した32桁の16進id、または登録済みの作成先パス。")
@@ -866,7 +904,8 @@ def _default_owner(owner_pid: int | None) -> process_identity.ProcessIdentity:
 def dispatch(args: argparse.Namespace) -> int:
     try:
         if args.trial_worktree_subcommand == "create":
-            repo = args.repo if args.repo is not None else pathlib.Path.cwd()
+            repo = (args.repo if args.repo is not None else pathlib.Path.cwd()).resolve()
+            argv = lane_records.commands(args.commands_file).get("prepare")
             trial = create(
                 repo,
                 args.path,
@@ -876,7 +915,16 @@ def dispatch(args: argparse.Namespace) -> int:
                 owner=_default_owner(args.owner_pid),
                 discard=args.discard,
             )
-            print(json.dumps({"id": trial.id, "path": str(trial.path), "ref": trial.ref}, ensure_ascii=False))
+            created: dict[str, typing.Any] = {"id": trial.id, "path": str(trial.path), "ref": trial.ref}
+            if argv:
+                created["prepare"] = _prepare(repo, trial, argv)
+            print(json.dumps(created, ensure_ascii=False))
+            if not argv and (reason := _unprepared(repo, trial)):
+                outcome.report_warning(
+                    f"プロジェクトの作成後の準備は実行していない: {reason}",
+                    next_action="準備のコマンド（WorktreeCreate hookが呼ぶスクリプトなど）を試行worktreeへ実行するか、"
+                    "finishで回収してから、prepare手順を持つ手順ファイルを--commands-fileに指定して作り直す",
+                )
             return 0
         result = finish(args.trial_id, discard=args.discard, consumed=args.consumed, expected_path=args.expected_path)
         print(json.dumps({"path": str(result.path), "removed": result.removed, "reason": result.reason}, ensure_ascii=False))
