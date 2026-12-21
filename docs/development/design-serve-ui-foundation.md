@@ -263,3 +263,25 @@ Playwrightで`/static/app.css`の応答だけを旧版の連結に差し替え�
 - 記録の補足は、狭い幅では1項目1行で積み、行頭に区切りの「·」を出さない（移す前は、折り返した行の先頭に「·」が表示されていた）。
 - 選んだ記録が見つからないときの知らせ（一覧側と本文側）は、文だけの段落から`ui-notice`（`data-tone="warning"`）にした。
 - `attachScrollEdges`は呼び出し元が全て`ui-actions`になったため、旧来の`scroll-edges`の群を作る分岐を除いた。
+
+### process-loop
+
+- 画面のCSSを新しい`app_process_loop.css`へ分け、状況の帯・介入の欄・概要と指示の区画を層`components`の部品にした（`#process-loop-*`のIDでの配置を除いた）。
+  記録（ログ）の発話はセッションの画面の発話の部品で描く。
+- 状況の帯は`ui-stack`（詰めた間隔）、場所の切替・タブと介入・点検報告の見出しと前後の操作・指示の見出しと解除は`ui-actions`にした。
+  移す前は、場所の切替の間が4px、場所の切替と要点の間が4pxで、他の操作の間の8pxと違っていた。
+- 介入の欄の高さの上限（発話欄の高さと60vhの小さい方）は、JSで発話欄の高さを`style`へ書く処理をやめ、CSSのアンカー配置（`anchor-size()`）で発話欄の高さを参照する。
+  欄は状況の帯の幅に合わせ、発話欄の上端から重ねる。
+  アンカー配置に対応しないブラウザーでは、状況の帯の下に高さ60vhまでで開く。
+- 介入の欄の入力の組・操作は`ui-stack`・`ui-cluster`・`ui-actions`にし、旧来の`form-actions`を使わない。
+- 指示の一覧は`ui-list`・`ui-panel`・`ui-stack`にした。
+  2つの群の間は、新しく足した`ui-stack[data-density="loose"]`（`--space-5`）で離す。
+- 概要と指示の区画は同じ上下の余白（`process-loop-panel`）にそろえた。
+  移す前は指示の区画にだけ余白がなく、見出しの既定の余白で離れていた。
+
+### Markdownの本文とUWIの会話
+
+- `markdown-body`と`uwi-*`の指定（`app_wi_dialogs.css`と`app_markdown.css`の層`legacy`）を、従来の順序のまま`app_markdown.css`の層`components`へ移した。
+  WI・計画・セッション・process-loopの本文の容器が全て部品へ移ったため、画面の上書きとの優先順は移す前と変わらない（計画・WIの詳細の比較で差0件）。
+- 層`components`へ移したことで、本文の容器の中にある発話のリンク（`event-link`）に本文のリンクの色と下線が勝つようになった。
+  発話の部品の側の選択子を`.event .event-link`にして、移す前の色に戻した。

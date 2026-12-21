@@ -38,6 +38,16 @@ _MIGRATED = (
     ".pane-item",
     ".browse-icon-action",
     "scroll-edges",
+    "#screen-process-loop",
+    "#process-loop",
+    "#report-",
+    "\tprocess_loop.js\t",
+    "\tapp_process_loop.css\t",
+    "process-loop-",
+    ".markdown-body",
+    ".uwi-",
+    "\tapp_markdown.css\t",
+    "\tapp_wi_dialogs.css\t",
 )
 
 

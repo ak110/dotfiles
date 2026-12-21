@@ -336,9 +336,10 @@ async function releaseKeptDirective(id, button) {
 
 function renderDirectiveRow(row, {releasable}) {
   const item = document.createElement("li");
-  item.className = "process-loop-directive-item";
+  item.className = "process-loop-directive-item ui-panel ui-stack";
+  item.dataset.density = "compact";
   const header = document.createElement("div");
-  header.className = "process-loop-directive-meta";
+  header.className = "process-loop-directive-meta ui-actions";
   header.append(identifierElement(row.id ?? ""));
   if (typeof row.at === "number") {
     const time = document.createElement("span");
@@ -350,6 +351,7 @@ function renderDirectiveRow(row, {releasable}) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button-secondary process-loop-directive-release";
+    button.dataset.end = "";
     button.textContent = "解除";
     button.setAttribute("aria-label", `解除: ${row.id}`);
     button.addEventListener("click", () => void releaseKeptDirective(row.id, button));
@@ -692,7 +694,6 @@ scroller.addEventListener("scroll", trackTail, {passive: true});
 scroller.addEventListener("scroll", loadOlderNearTop, {passive: true});
 // 状況欄が後から伸びて発話の欄が縮んだ時なども、追従中なら最新の発話を画面の最下部に保つ。  // pyfltr: allow-comment
 const tailKeeper = new ResizeObserver(() => {
-  if (scroller.clientHeight) statusSummary.parentElement.style.setProperty("--loop-space", `${scroller.clientHeight}px`);
   if (followingTail && document.body.dataset.screen === SCREEN) followTail();
 });
 tailKeeper.observe(scroller);

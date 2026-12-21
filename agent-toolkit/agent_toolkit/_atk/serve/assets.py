@@ -55,6 +55,7 @@ STYLES = {
         "app_markdown.css",
         "app_plans.css",
         "app_sessions.css",
+        "app_process_loop.css",
         "app_monitoring.css",
         "app_settings.css",
     )

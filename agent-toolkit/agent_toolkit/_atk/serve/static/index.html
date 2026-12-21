@@ -428,7 +428,7 @@
     </div>
   </section>
 
-  <section id="screen-process-loop" class="screen" __PROCESS_LOOP_HIDDEN__>
+  <section id="screen-process-loop" class="screen process-loop-screen" __PROCESS_LOOP_HIDDEN__>
     <header class="app-header">
     <a id="process-loop-skip-content" class="skip-content" href="#process-loop-app">本文へ移動</a>
       <div class="header-title"><h1 class="visually-hidden">process-loop</h1></div>
@@ -442,43 +442,43 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <section id="process-loop-status" class="reading-column" aria-label="process-loopの状況" tabindex="0">
-      <div id="process-loop-places" role="group" aria-label="表示する場所" hidden></div>
-      <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
-      <div class="process-loop-status-tools">
-      <div role="tablist" aria-label="表示の切り替え">
+    <section id="process-loop-status" class="reading-column process-loop-status ui-stack" data-density="compact" aria-label="process-loopの状況" tabindex="0">
+      <div id="process-loop-places" class="process-loop-places ui-actions" role="group" aria-label="表示する場所" hidden></div>
+      <dl id="process-loop-status-summary" class="process-loop-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+      <div class="process-loop-status-tools ui-actions">
+      <div class="process-loop-tabs" role="tablist" aria-label="表示の切り替え">
         <button id="process-loop-overview-button" role="tab" type="button" aria-selected="true" aria-controls="process-loop-overview">概要</button>
         <button id="process-loop-directives-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-directives" tabindex="-1">指示</button>
         <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
       </div>
-      <span id="process-loop-status-at" hidden class="secondary-text"></span>
-      <details id="process-loop-intervene">
+      <span id="process-loop-status-at" hidden class="process-loop-status-at secondary-text"></span>
+      <details id="process-loop-intervene" class="process-loop-intervene" data-end>
         <summary>介入</summary>
-        <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
+        <form id="process-loop-intervene-form" class="process-loop-overlay ui-stack" data-density="compact" novalidate>
           <p id="process-loop-intervene-reason" class="ui-notice" data-tone="warning" role="status" hidden></p>
-          <div id="process-loop-intervene-fields">
+          <div id="process-loop-intervene-fields" class="ui-stack" data-density="compact">
             <label id="process-loop-intervene-repo-label" for="process-loop-intervene-repo" hidden>対象リポジトリ（「起動」だけで使う）</label>
             <select id="process-loop-intervene-repo" name="path" hidden></select>
             <label for="process-loop-intervene-text">依頼文</label>
             <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea>
-            <div class="process-loop-intervene-option"><input id="process-loop-tell-keep" name="keep" type="checkbox"><label for="process-loop-tell-keep">解除まで続けて守る指示にする（伝言だけ）</label></div>
+            <div class="process-loop-intervene-option ui-cluster" data-density="compact"><input id="process-loop-tell-keep" name="keep" type="checkbox"><label for="process-loop-tell-keep">解除まで続けて守る指示にする（伝言だけ）</label></div>
             <p id="process-loop-tell-destination" class="secondary-text" hidden></p>
             <p id="process-loop-intervene-modes" class="secondary-text" hidden>「起動」は介入の会話が記録を調べてから伝えます。「伝言を送る」は会話を起動せず、依頼文をそのまま届けます。</p>
             <p id="process-loop-intervene-result" class="ui-notice" role="status" hidden></p>
-            <div class="form-actions"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>
+            <div class="ui-actions" data-align="end"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>
           </div>
         </form>
       </details>
       </div>
     </section>
-    <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
+    <main id="process-loop-app" class="process-loop-body" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
-      <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="reading-column">
-        <div id="process-loop-history">
+      <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="reading-column process-loop-panel ui-stack">
+        <div id="process-loop-history" class="ui-actions">
           <span>点検報告</span>
-          <span id="report-time"></span>
-          <div id="report-navigation" hidden>
-            <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告">&lt;</button>
+          <span id="report-time" class="process-loop-report-time"></span>
+          <div id="report-navigation" class="ui-actions" hidden>
+            <button type="button" id="report-previous" class="button-secondary" data-end aria-label="前の報告">&lt;</button>
             <button type="button" id="report-next" class="button-secondary" aria-label="次の報告">&gt;</button>
             <button type="button" id="report-latest" class="button-secondary">最新</button>
           </div>
@@ -486,19 +486,19 @@
         <p id="process-loop-report-state" role="status">取得中…</p>
         <article id="process-loop-report" class="markdown-body"></article>
       </section>
-      <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column">
+      <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column process-loop-panel ui-stack">
         <p id="process-loop-directives-state" role="status">取得中…</p>
         <p id="process-loop-directives-result" class="ui-notice" role="status" tabindex="-1" hidden></p>
-        <div id="process-loop-directives-body" hidden>
-          <section class="process-loop-directive-group" aria-labelledby="process-loop-kept-heading">
+        <div id="process-loop-directives-body" class="ui-stack" data-density="loose" hidden>
+          <section class="process-loop-directive-group ui-stack" data-density="compact" aria-labelledby="process-loop-kept-heading">
             <h3 id="process-loop-kept-heading">解除まで続けて守る指示</h3>
             <p id="process-loop-kept-empty" class="secondary-text" hidden>登録されている指示はありません。</p>
-            <ul id="process-loop-kept-list" class="process-loop-directive-list"></ul>
+            <ul id="process-loop-kept-list" class="process-loop-directive-list ui-list ui-stack"></ul>
           </section>
-          <section class="process-loop-directive-group" aria-labelledby="process-loop-judgment-heading">
+          <section class="process-loop-directive-group ui-stack" data-density="compact" aria-labelledby="process-loop-judgment-heading">
             <h3 id="process-loop-judgment-heading">オーケストレーターが記録した判断</h3>
             <p id="process-loop-judgment-empty" class="secondary-text" hidden>記録されている判断はありません。</p>
-            <ul id="process-loop-judgment-list" class="process-loop-directive-list"></ul>
+            <ul id="process-loop-judgment-list" class="process-loop-directive-list ui-list ui-stack"></ul>
           </section>
         </div>
       </section>

@@ -40,23 +40,6 @@ css	app.css	legacy	@media (width <= 60rem) .app-header	spacing:gap,spacing:paddi
 css	app.css	legacy	@media (width <= 60rem) .app-nav a	spacing:padding-inline
 css	app.css	legacy	button.is-pending:has(> .app-icon)::before	spacing:margin
 css	app.css	legacy	button.is-pending:not(:has(> .app-icon))::before	spacing:margin
-css	app_markdown.css	legacy	.markdown-body blockquote	spacing:margin,spacing:padding
-css	app_markdown.css	legacy	.markdown-body blockquote > p:last-child	spacing:margin-bottom
-css	app_markdown.css	legacy	.markdown-body code	spacing:padding
-css	app_markdown.css	legacy	.markdown-body h1	spacing:padding-bottom
-css	app_markdown.css	legacy	.markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4, .markdown-body h5, .markdown-body h6	spacing:margin-bottom,spacing:margin-top
-css	app_markdown.css	legacy	.markdown-body h2	spacing:padding-bottom
-css	app_markdown.css	legacy	.markdown-body hr	spacing:margin
-css	app_markdown.css	legacy	.markdown-body input[type="checkbox"]	spacing:margin-right
-css	app_markdown.css	legacy	.markdown-body li	spacing:margin-bottom
-css	app_markdown.css	legacy	.markdown-body li > ul, .markdown-body li > ol	spacing:margin-bottom,spacing:margin-top
-css	app_markdown.css	legacy	.markdown-body p	spacing:margin-bottom,spacing:margin-top
-css	app_markdown.css	legacy	.markdown-body pre	spacing:margin-bottom,spacing:margin-top,spacing:padding
-css	app_markdown.css	legacy	.markdown-body pre code	spacing:padding
-css	app_markdown.css	legacy	.markdown-body table	spacing:margin-bottom,spacing:margin-top
-css	app_markdown.css	legacy	.markdown-body td	spacing:padding
-css	app_markdown.css	legacy	.markdown-body th	spacing:padding
-css	app_markdown.css	legacy	.markdown-body ul, .markdown-body ol	spacing:margin-bottom,spacing:margin-top,spacing:padding-left
 css	app_monitoring.css	legacy	#agents-app .agent-caption	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:min-inline-size,spacing:gap
 css	app_monitoring.css	legacy	#agents-app .agent-name	id-placement:min-inline-size
 css	app_monitoring.css	legacy	#usage-loading	id-placement:position
@@ -92,12 +75,6 @@ css	app_monitoring.css	legacy	.monitor-overview	spacing:margin-block,spacing:pad
 css	app_monitoring.css	legacy	.monitor-overview p	spacing:margin-block
 css	app_monitoring.css	legacy	.monitor-permission-suggestion p	spacing:margin-block
 css	app_monitoring.css	legacy	.monitor-toolbar, .monitor-list-heading, .agent-host-failure:not([hidden])	spacing:gap
-css	app_monitoring.css	legacy	.process-loop-directive-group + .process-loop-directive-group	spacing:margin-block-start
-css	app_monitoring.css	legacy	.process-loop-directive-item	spacing:padding
-css	app_monitoring.css	legacy	.process-loop-directive-list	spacing:gap,spacing:margin,spacing:padding
-css	app_monitoring.css	legacy	.process-loop-directive-meta	spacing:gap,spacing:margin-block-end
-css	app_monitoring.css	legacy	.process-loop-directive-release	spacing:margin-inline-start
-css	app_monitoring.css	legacy	.process-loop-directive-text	spacing:margin
 css	app_monitoring.css	legacy	.usage-host-notices > p	spacing:margin-block
 css	app_monitoring.css	legacy	.usage-official-links	spacing:gap,spacing:margin-inline-end
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details	spacing:row-gap
@@ -116,22 +93,6 @@ css	app_sessions.css	legacy	#agents-hosts	id-placement:display,id-placement:gap,
 css	app_sessions.css	legacy	#agents-hosts .agent-host-failure	id-placement:margin-block-end,spacing:margin-block-end
 css	app_sessions.css	legacy	#agents-hosts .agent-host-heading	id-placement:margin-block-end,spacing:margin-block-end
 css	app_sessions.css	legacy	#agents-hosts > section	id-placement:min-inline-size,id-placement:padding,spacing:padding
-css	app_sessions.css	legacy	#process-loop-history, #report-navigation:not([hidden])	id-placement:align-items,id-placement:display,id-placement:flex-wrap,id-placement:gap,spacing:gap
-css	app_sessions.css	legacy	#process-loop-intervene	id-placement:margin-inline-start,spacing:margin-inline-start
-css	app_sessions.css	legacy	#process-loop-intervene-form :is(p, label)	id-placement:margin,spacing:margin
-css	app_sessions.css	legacy	#process-loop-intervene-form, #process-loop-intervene-fields:not([hidden])	id-placement:display,id-placement:gap,spacing:gap
-css	app_sessions.css	legacy	#process-loop-overview	id-placement:padding-block,spacing:padding-block
-css	app_sessions.css	legacy	#process-loop-places:not([hidden])	id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:margin-block-end,spacing:gap,spacing:margin-block-end
-css	app_sessions.css	legacy	#process-loop-status	id-placement:display,id-placement:flex-shrink,id-placement:padding-block,id-placement:position,spacing:padding-block
-css	app_sessions.css	legacy	#process-loop-status #process-loop-intervene > summary	id-placement:inline-size
-css	app_sessions.css	legacy	#process-loop-status .process-loop-overlay	id-placement:inset-block-start,id-placement:inset-inline,id-placement:margin,id-placement:max-block-size,id-placement:padding,id-placement:position,spacing:margin,spacing:padding
-css	app_sessions.css	legacy	#process-loop-status .process-loop-status-tools	id-placement:align-items,id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:margin-block-start,spacing:gap,spacing:margin-block-start
-css	app_sessions.css	legacy	#process-loop-status [role="tablist"]	id-placement:display
-css	app_sessions.css	legacy	#process-loop-status dd	id-placement:margin,spacing:margin
-css	app_sessions.css	legacy	#process-loop-status dl	id-placement:margin-block,spacing:margin-block
-css	app_sessions.css	legacy	#process-loop-status-summary	id-placement:display,id-placement:flex-wrap,id-placement:gap,spacing:gap
-css	app_sessions.css	legacy	#process-loop-status-summary > div	id-placement:align-items,id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:max-inline-size,id-placement:min-inline-size,spacing:gap
-css	app_sessions.css	legacy	#report-navigation	id-placement:margin-inline-start,spacing:margin-inline-start
 css	app_sessions.css	legacy	#settings-app :is(input, select, textarea)	id-placement:max-inline-size
 css	app_sessions.css	legacy	#settings-content > section	id-placement:padding,spacing:padding
 css	app_sessions.css	legacy	#settings-content > section > h3	id-placement:margin-block-end,spacing:margin-block-end
@@ -142,7 +103,6 @@ css	app_sessions.css	legacy	#settings-status	id-placement:flex,id-placement:marg
 css	app_sessions.css	legacy	#settings-status:empty, #settings-content [role="alert"]:empty	id-placement:display
 css	app_sessions.css	legacy	.permission-actions	spacing:gap
 css	app_sessions.css	legacy	.permission-caption, .permission-actions	spacing:margin-block
-css	app_sessions.css	legacy	.process-loop-intervene-option	spacing:gap
 css	app_sessions.css	legacy	.settings-field:not([hidden])	spacing:gap,spacing:margin-block
 css	app_sessions.css	legacy	.settings-layout	spacing:gap
 css	app_sessions.css	legacy	.settings-page-toolbar	spacing:margin-block-end
@@ -154,14 +114,11 @@ css	app_sessions.css	legacy	@container agents (inline-size < 42rem) #agents-app 
 css	app_sessions.css	legacy	@container agents (inline-size < 42rem) #agents-app .agent-row:not(:has(> .agent-status)) > .agent-metrics	id-placement:grid-column
 css	app_sessions.css	legacy	@container agents (inline-size >= 42rem) #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http))	id-placement:display,id-placement:grid-auto-columns,id-placement:grid-auto-flow
 css	app_sessions.css	legacy	@container agents (inline-size >= 42rem) #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http)) > :empty	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 30rem) #process-loop-status #process-loop-intervene > summary	id-placement:margin-block-start,id-placement:padding-block-start,spacing:margin-block-start,spacing:padding-block-start
-css	app_sessions.css	legacy	@media (width <= 30rem) #process-loop-status .process-loop-status-tools	id-placement:gap,spacing:gap
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-content > section	id-placement:padding,spacing:padding
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-group-links	id-placement:display
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-group-picker	id-placement:inline-size
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-nav > :is(label, select)	id-placement:display
 css	app_sessions.css	legacy	@media (width <= 48rem) .settings-page-toolbar	spacing:column-gap
-css	app_sessions.css	legacy	@media (width <= 60rem) #process-loop-status-at	id-placement:order
 css	app_sessions.css	legacy	@media (width > 48rem) #settings-content .settings-field > :not(label)	id-placement:grid-column,id-placement:justify-self
 css	app_sessions.css	legacy	@media (width > 48rem) #settings-content .settings-field:not([hidden])	id-placement:align-items,id-placement:column-gap,id-placement:grid-template-columns,spacing:column-gap
 css	app_sessions.css	legacy	@media (width >= 62rem) #settings-group-links	id-placement:flex-direction
@@ -240,21 +197,7 @@ css	app_settings.css	legacy	@media (width > 48rem) #settings-content .settings-r
 css	app_settings.css	legacy	@media (width > 48rem) #settings-content details[data-repository] > summary > .settings-current-values	id-placement:flex,id-placement:margin-inline-start,spacing:margin-inline-start
 css	app_settings.css	legacy	@media (width >= 62rem) #settings-app #settings-nav	id-placement:position
 css	app_settings.css	legacy	@media (width >= 62rem) #settings-app .settings-index	id-placement:align-self,id-placement:inset-block-start,id-placement:position
-css	app_wi_dialogs.css	legacy	.markdown-body :not(pre) > code	spacing:padding
-css	app_wi_dialogs.css	legacy	.markdown-body > :first-child	spacing:margin-top
-css	app_wi_dialogs.css	legacy	.markdown-body > :last-child	spacing:margin-bottom
-css	app_wi_dialogs.css	legacy	.markdown-body blockquote	spacing:margin-inline,spacing:padding-left
-css	app_wi_dialogs.css	legacy	.markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4, .markdown-body ul, .markdown-body ol, .markdown-body pre, .markdown-body blockquote, .markdown-body table	spacing:margin-block
-css	app_wi_dialogs.css	legacy	.markdown-body pre code	spacing:padding
-css	app_wi_dialogs.css	legacy	.markdown-body th, .markdown-body td	spacing:padding
-css	app_wi_dialogs.css	legacy	.uwi-post	spacing:padding
-css	app_wi_dialogs.css	legacy	.uwi-post-choices	spacing:gap,spacing:margin,spacing:padding-left
-css	app_wi_dialogs.css	legacy	.uwi-post-header	spacing:gap,spacing:margin
-css	app_wi_dialogs.css	legacy	.uwi-post-question-text	spacing:margin
-css	app_wi_dialogs.css	legacy	.uwi-post-reason, .uwi-post-verification > p:first-child	spacing:margin
-css	app_wi_dialogs.css	legacy	.uwi-thread	spacing:gap,spacing:margin,spacing:padding
 style	agents.js	row.style.setProperty("--agent-depth", depth);
-style	process_loop.js	if (scroller.clientHeight) statusSummary.parentElement.style.setProperty("--loop-space", `${scroller.clientHeight}px`);
 style	usage.js	refreshButton.style.visibility = failed && !data.refreshing ? "hidden" : "";
 style	usage_display.js	bar.style.setProperty("--metric-marker-position", `${Math.round(1000 * elapsed) / 10}%`);
 style	usage_display.js	tick.style.insetInlineStart = `${100 * index / segments}%`;
