@@ -7,6 +7,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk.serve import shell_routes
 from agent_toolkit._testing import serve_layout_guard
 
 # 部品へ移した要素。許可リストにも残してはならない。 pyfltr: allow-comment
@@ -63,6 +64,11 @@ def test_css_guard_reports_spacing_outside_components_and_id_placement(css: str,
         ("x.js", "const style = getComputedStyle(row);", False),
         ("x.html", '<div style="gap: 1px"></div>', True),
         ("x.html", '<div class="ui-actions"></div>', False),
+        ("x.js", "const style = document.createElement('style');", True),
+        ("x.js", "sheet.insertRule('.a { color: red; }');", True),
+        ("x.js", "document.adoptedStyleSheets = [sheet];", True),
+        ("x.js", "panel.innerHTML = '<style>.a { color: red; }</style>';", True),
+        ("x.js", "for (const style of node.querySelectorAll('style')) style.textContent = text;", False),
     ],
 )
 def test_script_guard_reports_direct_style(name: str, line: str, found: bool) -> None:
@@ -80,3 +86,21 @@ def test_shrink_removes_only_resolved_rows(tmp_path: pathlib.Path, monkeypatch: 
     monkeypatch.setattr(serve_layout_guard, "STATIC", static)
     serve_layout_guard.shrink_allowlist(allowlist)
     assert allowlist.read_text(encoding="utf-8") == "# 見出し\ncss\ta.css\t(なし)\t.a\tspacing:gap\n"
+
+
+def test_served_css_has_no_rule_outside_layers() -> None:
+    """層の外の規則は全ての層に勝ち層の順序と違う結果になるため、配信するCSSを全て層に入れる。 pyfltr: allow-comment"""
+    assert serve_layout_guard.unlayered_rules(shell_routes.served_css()) == []
+
+
+@pytest.mark.parametrize(
+    ("css", "expected"),
+    [
+        ("@layer a, b; @layer a { pre { line-height: 1; } } @layer b { @media (width <= 1px) { .x {} } }", []),
+        ("@layer a { .x {} } pre { line-height: 125%; }", ["pre"]),
+        ("@media (width <= 1px) { .x {} }", ["@media (width <= 1px)"]),
+        ('@import url("a.css"); @layer a { .x {} }', ['@import url("a.css")']),
+    ],
+)
+def test_unlayered_rules_reports_top_level_rules_outside_layers(css: str, expected: list[str]) -> None:
+    assert serve_layout_guard.unlayered_rules(css) == expected

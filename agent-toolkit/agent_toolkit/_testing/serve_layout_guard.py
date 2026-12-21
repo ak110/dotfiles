@@ -26,6 +26,13 @@ _ID = re.compile(r"#[A-Za-z_][\w-]*")
 _DECLARATION = re.compile(r"([a-z-]+)\s*:")
 _JS_STYLE = re.compile(r"\.style\b(?!Sheets)|setAttribute\(\s*[\"']style[\"']|\bstyle\s*=\s*\\?[\"']")
 _HTML_STYLE = re.compile(r"\sstyle\s*=")
+# 層の外へ規則を足しうる書き方（style要素、規則の挿入、構築したスタイルシート）。 pyfltr: allow-comment
+_STYLESHEET = re.compile(r"<style\b|createElement\(\s*[\"']style[\"']|\binsertRule\b|adoptedStyleSheets|new\s+CSSStyleSheet")
+
+# 実ブラウザーで、文書の全てのスタイルシート（style要素を含む）の最上位で層の外にある規則を返す。 pyfltr: allow-comment
+UNLAYERED_RULES_SCRIPT = """() => [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
+  .filter(rule => !(rule instanceof CSSLayerBlockRule || rule instanceof CSSLayerStatementRule))
+  .map(rule => rule.cssText.slice(0, 120))"""
 
 
 # 引数の要素の中で表示中の操作群（`ui-actions`）ごとに、入れ子の群を畳んだ操作の並びと間隔を測る。 pyfltr: allow-comment
@@ -82,7 +89,32 @@ def _css_violations(name: str, text: str) -> list[tuple[str, ...]]:
 def _script_violations(name: str, text: str) -> list[tuple[str, ...]]:
     """JSでstyleを直接操作する行と、HTMLのstyle属性を返す。 pyfltr: allow-comment"""
     pattern = _HTML_STYLE if name.endswith(".html") else _JS_STYLE
-    return [("style", name, " ".join(line.split())) for line in text.splitlines() if pattern.search(line)]
+    found = [("style", name, " ".join(line.split())) for line in text.splitlines() if pattern.search(line)]
+    return found + [("stylesheet", name, " ".join(line.split())) for line in text.splitlines() if _STYLESHEET.search(line)]
+
+
+def unlayered_rules(css: str) -> list[str]:
+    """CSSの最上位で層（`@layer`の区画）に入っていない規則の前置き（選択子かat規則）を返す。 pyfltr: allow-comment"""
+    found: list[str] = []
+    depth = 0
+    prelude = ""
+    for token in re.finditer(r"[{}]|[^{}]+", _COMMENT.sub("", css)):
+        part = token.group(0)
+        if part == "{":
+            head = " ".join(prelude.split(";")[-1].split())
+            if depth == 0 and not re.fullmatch(r"@layer\s+[\w-]+", head):
+                found.append(head)
+            depth += 1
+            prelude = ""
+        elif part == "}":
+            depth -= 1
+            prelude = ""
+        else:
+            prelude = part
+            if depth == 0:
+                statements = [" ".join(item.split()) for item in part.split(";")[:-1]]
+                found += [item for item in statements if item and not item.startswith("@layer ")]
+    return found
 
 
 def violations(static: pathlib.Path | None = None) -> collections.Counter[str]:

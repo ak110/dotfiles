@@ -59,6 +59,20 @@
 従来のCSSを1つの層に包めば、従来の規則どうしの優先順は変わらず、部品のクラスを付けた要素だけで部品の指定が勝つ。
 工程3で全画面を移し終えたら`legacy`を空にして宣言から除く。
 
+Python側で生成するCSSと、描画の後に図へ埋め込まれるCSSも`legacy`へ入れる。
+層の外の規則は全ての層に勝つため、1つでも残ると層化の前の優先順が崩れる。
+
+- コードの色付け（pygments）の規則は、`shell_routes.served_css()`が`/static/app.css`の末尾で`@layer legacy`に包む。
+  層化の直後はこれが層の外に残り、`pre { line-height: 125% }`が`/sessions`の発話の`pre`の行の高さを30.6pxから22.5pxへ縮めた（UI/UXレビューで発見）。
+- Mermaidが図のSVGに埋め込むstyle要素は、`plans_preview.js`の`placeDiagramStylesInLayer`が描画の直後に`@layer legacy`で包む。
+- 2026年12月21日に洗い出した範囲では、ほかに層の外のCSSを出す経路はない。
+  `index.html`にstyle要素はなく、`static/*.js`はstyle要素の生成・規則の挿入・構築したスタイルシートを使わない。
+  画面に出すMarkdownの描画（`wi_presentation.MARKDOWN`、計画の`rendering.py`）は生のHTMLを通さない（`html: False`）。
+
+`legacy`を空にするときは、この2つをコードの表示・図の部品として移す先の層を決める。
+2つとも、層化の前は画面の従来の指定の後に置かれた層の外の規則だった。
+同じ`legacy`の末尾に入れると、従来の指定との詳細度と出現順の比べ方が層化の前と同じになる。
+
 ## 部品の一覧と使い方
 
 画面の側は、要素の役割に合う部品のクラスを付け、並べる順序だけを書く。
@@ -98,6 +112,28 @@
 - IDセレクターを含む規則での配置（margin・padding・gap・position・inset・display・grid・flex・整列・順序・寸法）。
   全ての層で数える。
 - JSでの`style`の直接操作（`.style`、`setAttribute("style")`、文字列の`style=`）と、HTMLの`style`属性。
+- JSで層の外へ規則を足しうる書き方（style要素の生成と文字列、`insertRule`、`adoptedStyleSheets`、`new CSSStyleSheet`）。
+  許可リストに該当の行はないため、使うと失敗する。
+
+同じ試験の`test_served_css_has_no_rule_outside_layers`は、pygmentsを含めて配信するCSSの全体に、層の外の規則が無いことを確かめる。
+実行時に足される規則（Mermaidの図など）は、`browser_plans_test.py`の`test_same_mtime_rewrites_refresh_plan_preview`が図を描いた後に確かめる。
+文書の全てのスタイルシートの最上位の規則が層に入っていることを`UNLAYERED_RULES_SCRIPT`で調べる。
+
+UI/UXレビューは、層化の前の版とcomputed styleを比べる常設の試験も提案した。
+常設はせず、見た目を変えない変更の検収で一時的に比べる手段にとどめた。
+理由は次のとおりである。
+
+- 原因の型（層の外の規則）は、上の静的検査と実行時の検査で直接止められる。
+- 常設すると、旧版のCSSを履歴から組み立てる仕組みと、画面と状態ごとの基準値を持ち続ける必要がある。
+  工程3では見た目を意図して変えるため、移行のたびに基準値の更新が要り、差の多くが意図した差になる。
+
+一時的な比較の方法は次のとおりである。
+`.claude/skills/develop-dotfiles/references/browser.md`「手動検証の公開操作」の`fixture`の形式で起動する。
+Playwrightで`/static/app.css`の応答だけを旧版の連結に差し替える（`git show <基点>:…/static/<各CSS>`と`plans.read_pygments_css()`）。
+同じ画面の表示中の全要素について、`getComputedStyle`の全プロパティーと外寸を比べる。
+工程2の修正では、`/sessions`で会話を選んで発話を表示した状態と、`/process-loop`で記録を開いた状態を比べた（process-loopは`browser_process_loop_test.py`の合成記録にコードブロックを足した）。
+1280幅・390幅とも、全プロパティーで差がなかった。
+層の外にpygmentsを残した版では、上の行の高さの差を検出した。
 
 部品へ移していない画面の既存の違反は`agent-toolkit/agent_toolkit/_atk/serve/assets_layout_guard_allowlist.txt`に1行ずつ列挙する（工程2の時点でCSS 543行、styleの直接操作12行の計555行）。
 試験は実際の違反と許可リストの完全な一致を求めるため、新しい違反も、解消した後に残った行も失敗になる。

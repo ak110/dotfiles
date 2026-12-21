@@ -155,6 +155,7 @@ export function createPlanPreview({
       try {
         await (api.run({nodes: [node]}));
         disableMermaidNavigation(node);
+        placeDiagramStylesInLayer(node);
         if (generation !== previewGeneration) return;
       } catch (_) {
         if (generation !== previewGeneration) return;
@@ -162,6 +163,11 @@ export function createPlanPreview({
         showDiagramError(node.closest("figure"), "Mermaid図を描画できませんでした");
       }
     }
+  }
+
+  // Mermaidが図に埋め込むstyle要素は層の外にあると全ての層に勝つため、画面の従来の指定と同じ層へ入れる。 pyfltr: allow-comment
+  function placeDiagramStylesInLayer(node) {
+    for (const style of node.querySelectorAll("style")) style.textContent = `@layer legacy {\n${style.textContent}\n}`;
   }
 
   function disableMermaidNavigation(node) {

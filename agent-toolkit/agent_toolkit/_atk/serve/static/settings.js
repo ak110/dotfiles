@@ -7,6 +7,7 @@ const content = document.getElementById("settings-content");
 const navigation = document.getElementById("settings-nav");
 const search = document.getElementById("settings-search");
 let hasUnsaved = false;
+const PENDING_REASON = "設定を取得中です。少し待ってから再取得してください。";
 const LEGACY_REASON = "SSH先のatkが旧バージョンのため取得できません。SSH先のatkを更新してください。";
 
 
@@ -80,7 +81,13 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
   const read = (async () => {
     try {
       const data = host ? await readRemote(host, retry) : await readLocal(background, preload);
-      if (!entries.has(host) || !data) return;
+      if (!entries.has(host)) return;
+      if (!data) {
+        // 取得待ちで戻ったら、失敗から読み直していた処理中の表示を解き、もう一度押せる行に戻す。 pyfltr: allow-comment
+        const current = entries.get(host);
+        if (current.retrying) entries.set(host, {...current, state: "error", retrying: false, reason: PENDING_REASON});
+        return;
+      }
       entries.set(host, {state: "ready", data});
       if (!host) {
         if (background && entry.data && JSON.stringify(entry.data.repositories) !== JSON.stringify(data.repositories)) {

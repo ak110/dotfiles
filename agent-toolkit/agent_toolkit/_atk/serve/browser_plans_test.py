@@ -36,6 +36,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _wait_read_retry,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+from agent_toolkit._testing.serve_layout_guard import UNLAYERED_RULES_SCRIPT
 
 pytestmark = [
     pytest.mark.browser,
@@ -286,6 +287,9 @@ async def test_same_mtime_rewrites_refresh_plan_preview(screen_harness: _ScreenH
     await harness.page.locator("#preview h1", has_text="更新2").wait_for()
     assert await harness.page.locator("#preview h1").all_inner_texts() == ["更新2"]
     await playwright.async_api.expect(harness.page.locator("#preview .diagram-mermaid svg")).to_contain_text("更新2")
+    # 配信するCSS・コードの色付け・Mermaidが図に埋め込む規則のどれも、層の外に残らない。 pyfltr: allow-comment
+    assert await harness.page.locator("#preview .diagram-mermaid svg style").count() > 0
+    assert await harness.page.evaluate(UNLAYERED_RULES_SCRIPT) == []
     current_image = harness.page.locator("#preview .diagram-svg img")
     await current_image.wait_for(state="visible")
     assert await current_image.evaluate("(image) => image.complete && image.naturalWidth > 0")

@@ -279,10 +279,28 @@ async def test_one_retry_per_failed_host(
         else:
             await route.continue_()
 
+    reads: set[playwright.async_api.Request] = set()
+    local_reads: list[str] = []
+
+    def started(request: playwright.async_api.Request) -> None:
+        if re.search(r"/api/settings(?:\?|$)", request.url):
+            reads.add(request)
+            if "host=" not in request.url:
+                local_reads.append(request.url)
+
+    page.on("request", started)
+    page.on("requestfinished", lambda request: reads.discard(request))
+    page.on("requestfailed", lambda request: reads.discard(request))
     await page.route(re.compile(r"/api/settings(?:\?|$)"), respond)
     await page.goto(screen_harness.base_url + "/settings")
     if not initial:
         await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
+        # 起動時の先読みに続く読み直しの途中で壊すと、resyncが進行中の読み込みに合流して失敗を観測しない。 pyfltr: allow-comment
+        for _ in range(200):
+            if len(local_reads) >= 2 and not reads:
+                break
+            await asyncio.sleep(0.05)
+        assert len(local_reads) >= 2 and not reads, (local_reads, reads)
         broken.update(failed)
         await page.evaluate("""() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}))""")
     retry = page.get_by_role("button", name=re.compile(r"^(?:.+の設定を)?再取得$"))
@@ -354,3 +372,41 @@ async def test_host_retry_keeps_focus_and_size_while_reading(
             await expect(line).to_have_count(0)
         assert state["retries"] == retries + 1
     await expect(page.locator("#settings-content section:not([hidden]) .settings-section-heading h3")).to_be_focused()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_host_retry_answered_pending_can_be_pressed_again(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """再取得が取得待ちで戻っても処理中のまま残らず、理由を示してもう一度押せる。 pyfltr: allow-comment"""
+    _remotes(tmp_path, monkeypatch, ("alpha",))
+    await screen_harness.prepare_values()
+    screen_harness.observations.app.config["PLANS_CONTEXT"].remote_hosts[:] = ["alpha"]
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    retries: list[str] = []
+
+    async def respond(route: playwright.async_api.Route) -> None:
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)
+        if query.get("host") != ["alpha"]:
+            await route.continue_()
+            return
+        if query.get("retry") == ["1"]:
+            retries.append(route.request.url)
+        # 再取得を受けた後は、自動の読み直しにも取得待ちを返す（サーバーが取得を続けている状態）。 pyfltr: allow-comment
+        if retries:
+            await route.fulfill(json={"settings_state": "pending", "hosts": ["alpha"], "automatic_errors": {}})
+        else:
+            await route.fulfill(status=400, json={"error": "Failed to fetch"})
+
+    await page.route(re.compile(r"/api/settings(?:\?|$)"), respond)
+    await page.goto(screen_harness.base_url + "/settings")
+    line = page.locator('[data-failed-host="alpha"]')
+    retry = line.get_by_role("button", name="alphaの設定を再取得")
+    await expect(retry).to_be_visible()
+    for count in (1, 2):
+        await retry.click()
+        await expect(line).to_contain_text("設定を取得中です")
+        await expect(retry).not_to_have_attribute("aria-busy", "true")
+        await expect(retry).not_to_have_attribute("aria-disabled", "true")
+        assert len(retries) == count
