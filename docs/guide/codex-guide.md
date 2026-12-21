@@ -114,7 +114,7 @@ Codexの委譲先は既定ではAPIクレジット、サブスクリプション
 - 従量課金API（`payg`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_payg_provider`へ登録する（APIキーでCodexへログインしている場合は`openai`を指定する）
 
 クレジットを使わない場合は、`codex_credits_provider`の登録を解除する。
-従量課金は週予算で許可する（[同じ従量課金アカウント名の端末](claude-code-connection-examples.md#複数端末で同じ従量課金アカウントを合算する)では、1台で保存した値をほかの端末でも使う）。
+従量課金は週予算で許可する（[同じ従量課金アカウント名の端末](claude-code-connection-examples.md#複数端末で同じ従量課金アカウントを合算する)では、1台で保存した値を、同じprivate-notesを使うほかの端末でも使う）。
 次は週20 USDまで許可する例である（禁止するなら`0`）。
 
 ```toml

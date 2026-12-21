@@ -53,7 +53,7 @@ provider IDと認証情報は端末ごとに契約が異なるため、private-n
 - Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上のとき、`payg`を優先する
 
 従量課金は、該当製品の週次上限が正の数値または`unlimited`の端末だけで使う。
-同じ従量課金アカウント名の端末では、1台で保存した上限をほかの端末でも使う。
+同じ従量課金アカウント名で同じprivate-notesを使う端末では、1台で保存した上限をほかの端末でも使う。
 今週（日曜0:00 JST起点）の推定使用額が上限に達すると新規起動とフォールバックを抑止する。
 Claudeの週予算に上限がある場合、委譲先の起動と追送では、オーケストレーターが配分を見直すための1回分の見込み額を残す。
 ほかの接続も利用上限に達し、設定・許可済みのClaude従量課金で残額を確認でき、正の有限な週予算にオーケストレーターのどの候補も収まらない場合は、`atk wi process-loop status`と`logs`に週予算不足と解除方法を表示する。
@@ -211,6 +211,9 @@ atk config temporary set claude_payg_weekly_budget_usd unlimited
 atk config temporary set codex_payg_weekly_budget_usd unlimited
 atk config temporary show
 ```
+
+同じ従量課金アカウント名の端末があると、最小の値で判定するため、1台の一時指定だけでは上限が上がらない。
+同じ名前の全端末で指定するか、設定画面でアカウントの週予算を変える。
 
 上限で待つか従量課金へ移るかは期間配分の上限の方針が決める（以前の`claude_usage_limit_wait`・`codex_usage_limit_wait`の一時指定は廃止し、終了コード2で拒否する）。
 `atk config temporary clear`で解除すると通常設定へ戻る。

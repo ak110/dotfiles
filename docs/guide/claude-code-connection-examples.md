@@ -17,12 +17,13 @@
 process-loopはオーケストレーターの自動選択でCodexを最後に試す。
 例えば、`orchestrate_model`がClaude→Codex→agyなら、Claude→agy→Codexの順になる。
 
+従量課金アカウント名のある端末で次の例の週予算を保存すると、同じprivate-notesを使う同じ名前の全端末の値が変わる。
+その端末だけを変える時は、先に`atk config set claude_payg_account ''`（Codexは`codex_payg_account`）で名前を外す。
+
 ### サブスクリプションだけを使う環境
 
 対象アカウントにログインし、クレジットの接続は解除する。
 従量課金予算も`0`にする。
-従量課金アカウント名のある端末では、同じ名前の全端末の予算が`0`になる。
-この端末だけで止める時は、先に`atk config set claude_payg_account ''`（Codexは`codex_payg_account`）で名前を外す。
 
 ```bash
 atk config set claude_credits_env ''

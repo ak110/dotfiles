@@ -130,7 +130,7 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
 | 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`・`protected_values`）、`codex_payg_provider`、従量課金のアカウント名（`claude_payg_account`・`codex_payg_account`・`gemini_payg_account`）、アカウント名がない端末の従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
 
 - 従量課金の週予算変更: ブラウザーでは`atk serve`の「設定」→「利用枠」から端末の行へ米ドルで入力して保存する。
-  同じ従量課金アカウント名で同じprivate-notesを使う端末は1つの行にまとまり、保存した値を全端末で使う（一時指定か環境変数で上書きした端末では、その値が優先。資格情報と接続先は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
+  同じ従量課金アカウント名で同じprivate-notesを使う端末は1つの行にまとまり、保存した値を全端末で使う（一時指定か環境変数で上書きした端末があれば、どの端末も上書きした値と保存した値の小さい方で判定する。資格情報と接続先は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
 - 別端末でのリポジトリ関連付け: 共有済みのリポジトリはcloneを1コマンドで関連付けられる（`origin`が異なる場合は関連付けない。新規端末で巡回するときは`--process-loop`を追加）
 
 ```bash
