@@ -122,7 +122,7 @@ def test_public_meta_cli_selects_report_target_before_running(monkeypatch, tmp_p
         for index in range(2, 4):
             path = notes / inserted.strftime(f"%Y/%m/%Y%m%d-%H%M%S-{index:03d}.md")
             path.write_text(
-                f"---\ntype: uwi\nrun_skill_report: true\nscope: {session_review.LEGACY_BATCH_SCOPE}\n"
+                "---\ntype: uwi\nrun_skill_report: true\nscope: agent-toolkit:session-review-batch\n"
                 "target_repo: github.com/test/other\n---\n",
                 encoding="utf-8",
             )

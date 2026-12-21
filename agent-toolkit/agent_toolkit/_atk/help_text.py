@@ -505,7 +505,7 @@ HELP["atk wi add"]["description"] += (
     "`--question-type report`は回答を求めない通知で、ユーザーが確認して採用するまでinboxに残る。返信されると処理の候補になる。"
     "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存するとき、"
     "本文にrun_skill_reportがなければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
-    "`source: run-skill`のUWIでscopeを省くと、起動入力から補う。scopeの明示値は優先するため、省略を勧める。"
+    "`source: run-skill`のUWIのscopeは起動入力から書くので、指定しなくてよい。"
     "\n保存と同時の着手: --start-processingはAWIをprocessingへ保存し、呼出元のセッションの所有を書く。"
     "作業を続けないなら`atk wi return-to-inbox`で戻す。"
     "--holdはユーザーの保留で、エージェント環境では--user-instructionがなければ拒否する。"

@@ -5,9 +5,8 @@
 ## 由来と承認
 
 - **人間由来とエージェント由来の分離**: ユーザー発話・逐語引用・`## ユーザーコメント`・UWI回答で裏付けられる範囲だけを人間由来とし、起草者が補った手段や前提と混同しない。
-- **`source`と`scope`**: `source`には起動中の作業またはスキル名（振り返りは`session-review`、`atk run-skill`のUWIは`run-skill`、その他は`agent`）を入れる。
-  `atk run-skill`のUWIでは、個別手順で`--scope`を指定するときは起動入力の`accepted_scopes`の先頭を使う。
-  省略すると`atk wi add`が同じ起動単位を補う。
+- **`source`と`scope`**: `source`には起動中の作業またはスキル名（振り返りは`session-review`、`atk run-skill`のUWIは`run-skill`、その他は`agent`）を入れ、`atk run-skill`から保存するUWIでは`--scope`を省く。
+  起動単位（スキル名と、あればモード名）は、`atk wi add`が起動入力から書く。
 
 ### 承認
 

@@ -205,7 +205,7 @@ def test_unsynced_report_failure_names_stage_and_stop_decisions(tmp_path, monkey
             assert "?? unrelated.txt" in git_repository.run_git(notes, "status", "--short").stdout
         if saved.startswith("push-rejected"):
             assert git_repository.run_git(notes, "ls-remote", "origin", "refs/heads/*").stdout == remote_before_recovery[0]
-        assert add.has_committed_run_report(notes, run_id=record["run_id"], scope=session_review.BATCH_SCOPE)
+        assert add.has_committed_run_report(notes, run_id=record["run_id"])
         return
     body = run_skill_batch_test._failure_awis(notes)[0].read_text(encoding="utf-8")
     details = json.loads("\n".join(line[4:] for line in body.splitlines() if line.startswith("    ")))

@@ -83,7 +83,6 @@ class _BatchFields(TypedDict):
     prepared: NotRequired[list[dict[str, Any]]]
     started_at: NotRequired[str]
     target_repo: NotRequired[str]
-    report_scope: NotRequired[str]
     report_notes: NotRequired[str]
     hostname: NotRequired[str]
     launcher: NotRequired[Mapping[str, object] | None]

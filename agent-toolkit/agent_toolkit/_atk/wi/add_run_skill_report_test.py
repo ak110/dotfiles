@@ -103,7 +103,7 @@ def test_unmarked_report_is_found_by_launcher_check(notes, monkeypatch, capsys):
 
     assert len(names) == 1 and list(_saved(notes)) == names
     assert _saved(notes)[names[0]]["run_skill_run_id"] == _RUN_ID
-    assert add.check_run_report_sync(notes, run_id=_RUN_ID, scope=_SCOPE, local_only=True) is None
+    assert add.check_run_report_sync(notes, run_id=_RUN_ID, local_only=True) is None
     add.print_entry_details(saved_details[names[0]])
     assert "run_skill_report: 本文に無いため、run-skillの実行中の報告として自動で付けた" in capsys.readouterr().out
 
@@ -114,7 +114,7 @@ def test_unmarked_batch_report_passes_save_guard(notes, monkeypatch, tmp_path, w
     steps: list[tuple[str, str]] = []
     writer = types.SimpleNamespace(record_report_step=lambda step, details: steps.append((step, details["status"])))
     batch = types.SimpleNamespace(report_notes=str(notes), run_id="batch-run")
-    monkeypatch.setattr(add, "_active_report_batch", lambda _scope: (writer, batch))
+    monkeypatch.setattr(add, "_active_batch", lambda: (writer, batch))
     destination = None
     if wrong_destination:
         destination = git_repository.init_repository(tmp_path / "other-notes")

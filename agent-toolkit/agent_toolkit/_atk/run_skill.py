@@ -578,7 +578,7 @@ def _wait_session(
                         raise ValueError(Check.DATA.explain("観測用run-skillの実行記録が起動時の指定と一致しない"))
                     run_skill_isolation.validate_queue(isolated_private_notes)
                     notes = isolated_private_notes
-                saved = _wi_add.has_committed_run_report(notes, run_id=run_id, scope=scope)
+                saved = _wi_add.has_committed_run_report(notes, run_id=run_id)
             except (OSError, subprocess.SubprocessError, ValueError) as error:
                 saved = False
                 _log_line(log, f"報告の保存確認に失敗した: {error}")

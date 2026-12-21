@@ -67,9 +67,8 @@ def _notes():
     return path
 
 
-@pytest.mark.parametrize("legacy", [False, True])
 @_REAL_REPORT_CPU
-def test_recovers_finished_analysis_with_saved_report_scope(tmp_path, monkeypatch, legacy):
+def test_recovers_finished_analysis_with_saved_report(tmp_path, monkeypatch):
     notes = _notes()
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
     git_repository.run_git(notes, "remote", "add", "origin", str(origin))
@@ -80,7 +79,6 @@ def test_recovers_finished_analysis_with_saved_report_scope(tmp_path, monkeypatc
     prepared = run_skill_batch._prepare(target)  # noqa: SLF001
     assert prepared is not None
     run_id = "b" * 32
-    scope = session_review.LEGACY_BATCH_SCOPE if legacy else session_review.BATCH_SCOPE
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", run_id)
     names = add.add_entries(
         notes,
@@ -91,7 +89,6 @@ def test_recovers_finished_analysis_with_saved_report_scope(tmp_path, monkeypatc
         source="run-skill",
         now=datetime.datetime.now(datetime.UTC),
         entry_type="uwi",
-        scope=scope,
         question_type="post-approval",
     )
     assert uwi.answer_uwi(notes, filename=names[0], answer=uwi.POST_APPROVAL_CHOICES[0], storage=sync.Storage(local_only=True))
@@ -106,8 +103,6 @@ def test_recovers_finished_analysis_with_saved_report_scope(tmp_path, monkeypatc
         "failure_key": "interrupted",
         "error": "中断",
     }
-    if not legacy:
-        value["report_scope"] = scope
     session_review.write(path, value)
 
     def unexpected(args):
