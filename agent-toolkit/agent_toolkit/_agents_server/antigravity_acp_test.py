@@ -55,7 +55,7 @@ class _FakeAcpProcess:
         self.requests.append((method, params))
         response: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"], "result": {}}
         if method == "initialize":
-            response["result"] = {"protocolVersion": 1}
+            response["result"] = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}
         elif method in {"session/new", "session/load"}:
             choices = [{"value": value, "name": value} for value in self._offered_modes]
             options = [{"id": "mode", "type": "select", "currentValue": self._current_mode, "options": choices}]
@@ -179,6 +179,17 @@ async def test_prompt_cancels_permission_request_after_cancel() -> None:
 
 
 @pytest.mark.asyncio
+async def test_open_does_not_load_without_load_session_capability() -> None:
+    """`loadSession`を示さないAgentへ`session/load`を送らない。  pyfltr: allow-comment"""
+    process = _FakeAcpProcess("auto", None)
+    _offer_auth_methods(process, [], load_session=False)
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    with pytest.raises(session_errors.DelegateBackendError, match="loadSession"):
+        await acp.open(".", "conv-1", "規範", None, None)
+    assert [method for method, _params in process.requests] == ["initialize"]
+
+
+@pytest.mark.asyncio
 async def test_open_distinguishes_model_rejection_from_mode_rejection() -> None:
     process = _FakeAcpProcess("default", _AUTO_MODE_REJECTION, rejected_config="model")
     with pytest.raises(antigravity_acp.AcpRequestError) as raised:
@@ -188,7 +199,7 @@ async def test_open_distinguishes_model_rejection_from_mode_rejection() -> None:
     assert not isinstance(raised.value, antigravity_acp.AutoModeRejected)
 
 
-def _offer_auth_methods(process: _FakeAcpProcess, methods: list[str]) -> None:
+def _offer_auth_methods(process: _FakeAcpProcess, methods: list[str], *, load_session: bool = True) -> None:
     """偽のACPの`initialize`に、指定した認証方式を示させる。  pyfltr: allow-comment"""
     write = process.write
 
@@ -198,7 +209,11 @@ def _offer_auth_methods(process: _FakeAcpProcess, methods: list[str]) -> None:
             write(data)
             return
         process.requests.append(("initialize", message["params"]))
-        result = {"protocolVersion": 1, "authMethods": [{"id": method} for method in methods]}
+        result = {
+            "protocolVersion": 1,
+            "agentCapabilities": {"loadSession": load_session},
+            "authMethods": [{"id": method} for method in methods],
+        }
         process.stdout.feed_data((json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n").encode())
 
     process.write = write_with_methods  # type: ignore[method-assign]

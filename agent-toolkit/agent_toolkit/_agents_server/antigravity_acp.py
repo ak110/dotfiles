@@ -141,6 +141,10 @@ class AcpSession:
             session = await self._request("session/new", options)
             identifier = session.get("sessionId")
         else:
+            # pyfltr: allow-comment ACPは`loadSession`を示さないAgentへの`session/load`を禁じる（session-setupの節）。
+            capabilities = server.get("agentCapabilities")
+            if not isinstance(capabilities, dict) or capabilities.get("loadSession") is not True:
+                raise DelegateBackendError("Antigravity ACP does not offer loadSession to continue the conversation")
             options["sessionId"] = existing
             session = await self._request("session/load", options)
             identifier = session.get("sessionId", existing)
