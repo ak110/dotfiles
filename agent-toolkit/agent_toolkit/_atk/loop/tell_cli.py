@@ -160,7 +160,8 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
     取り消しと置き換えも受付を通し、未配達の対象は取り下げの印で配達させず、配達済みなら定型の知らせを送る。
     """
     inventory = args.release is not None and state_file.current(runner.root(), orchestrator_identity.own_session()) is not None
-    if delegated_session.is_delegated(os.environ) and not inventory:
+    # 配達の照会は何も届けないため、監査役などの委譲先にも許す。  # pyfltr: allow-comment
+    if delegated_session.is_delegated(os.environ) and args.status is None and not inventory:
         outcome.report_failure(
             "オーケストレーターへ伝えられるのはユーザーが起動した会話だけ",
             next_action="ユーザーに/interveneの会話から伝えてもらう",

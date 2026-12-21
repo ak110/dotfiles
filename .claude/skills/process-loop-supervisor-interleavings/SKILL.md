@@ -1,14 +1,15 @@
 ---
-verified-digest: 3446e21c0f9fc5cbdb04919214fe90a9230ada3e6300569107d2ec4dddf09623
+verified-digest: 7322ff7491cbcaef1379a7a5880c3ce686841a3fc9494e679edf3d625c42659d
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_commands.py`・`supervisor_inbox.py`・
-  `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
+  `supervisor_audit.py`・`audit_requests.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_limits.py`・`supervisor_budget.py`・
   `supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
   監査役の扱いと、定期の仕事の順序・期日・コマンドの実行と結果の受け渡し・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
+  - agent-toolkit/agent_toolkit/_atk/loop/audit_requests.py
   - agent-toolkit/agent_toolkit/_atk/loop/merge_wait.py
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
@@ -141,6 +142,11 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月21日、監査役の返却にある別の場所への依頼を、共有の受付へ保存する処理を加えた（`supervisor_audit.py`・`audit_requests.py`、WI 20261221-111612-001）。
+網羅モデルは共有の受付を渡さず、依頼の欄がある返却も出さないため、状態遷移は変わらない。
+Linuxで`short`の点検回数の一致（5513回・5383回）と、登録済みの変異5件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
+依頼の保存と配達は`message_box_test.py`で直接確かめる。
 
 2026年12月19日、成否の分からないまま見限ったオーケストレーターの起動の照会を、見限ってから1時間を過ぎた後は10分ごとに1件ずつ順に行う形へ減らした（`supervisor_handoff.py`・`supervisor_records.py`、WI 20261219-225633-001）。
 1時間の後に照会をやめる案は採らない。
