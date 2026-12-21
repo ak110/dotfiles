@@ -187,7 +187,7 @@ release branch（`release/<名前>`）の作成、`master`へのリリースPR�
 ### rulesetの更新手順
 
 `master`のbranch rulesetは`master-release-pr`という固定名の1件だけを使い、bypass主体を空にし、PR経由の更新、会話threadの解決、最新の`master`を含む必須check、削除禁止およびforce push禁止を設定する。
-必須checkの名前は共通CIのjob表示名と一致させる（現在の一覧は`gh api repos/ak110/dotfiles/rulesets/21524717`で読む）。
+必須checkの名前は、`Dependency Review`と`statusline-version`を除き、共通CIのjob表示名と一致させる（現在の一覧は`gh api repos/ak110/dotfiles/rulesets/21524717`で読む）。
 
 1. ruleset一覧には個別ref条件が含まれないため、同名候補の完全なIDを取得した後に個別GETで対象repository、branch rulesetおよび`refs/heads/master`を確認する。
    候補が0件なら作成し、1件なら完全IDへPUTし、複数件・取得失敗・対象不一致なら設定を変えない。
