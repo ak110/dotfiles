@@ -502,7 +502,7 @@
           </section>
         </div>
       </section>
-      <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="reading-column markdown-body" aria-busy="true"></article>
+      <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="reading-column markdown-body event-log" aria-busy="true"></article>
     </main>
   </section>
 
@@ -529,7 +529,7 @@
     </main>
   </section>
 
-  <section id="screen-sessions" class="screen" __SESSIONS_HIDDEN__>
+  <section id="screen-sessions" class="screen sessions-screen" __SESSIONS_HIDDEN__>
     <header class="app-header">
     <a id="sessions-skip-content" class="skip-content" href="#sessions-app">本文へ移動</a>
       <div class="header-title"><h1 class="visually-hidden">セッション</h1></div>
@@ -552,7 +552,7 @@
             <span id="sessions-filter-scope" role="tooltip">発話・作業ディレクトリ・ホスト・識別子・パス・ラベル</span>
           </div>
         </div>
-        <p id="sessions-selection-status" class="secondary-text" role="status" tabindex="-1"></p>
+        <p id="sessions-selection-status" class="sessions-selection-status ui-notice" data-tone="warning" role="status" tabindex="-1"></p>
         <div id="warnings" class="ui-notice" data-tone="warning" role="alert" hidden></div>
         <div id="sessions-list-error" class="ui-notice" data-tone="error" role="alert" hidden></div>
         <div id="sessions-list-loading" class="loading-state" role="progressbar" aria-label="セッション一覧を読み込み中"></div>
@@ -564,37 +564,37 @@
       </aside>
       <main class="browse-detail" aria-labelledby="detail-title">
         <div class="reading-column browse-masthead ui-masthead">
-          <div class="session-heading">
+          <div class="session-heading ui-stack" data-density="compact">
             <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
-            <p id="session-record-meta" class="session-detail-meta secondary-text" hidden><span id="session-origin"></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
+            <p id="session-record-meta" class="session-detail-meta secondary-text" hidden><span id="session-origin" class="session-origin"></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
           </div>
           <div class="detail-toolbar ui-actions" role="group" aria-label="記録の操作">
             <button id="sessions-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="sessions-sidebar">セッション一覧へ</button>
           </div>
         </div>
         <div id="session-reading" class="reading-column reading-toolbar" hidden>
-          <div class="reading-tools">
-            <div class="reading-search" role="group" aria-label="検索と一致箇所">
+          <div class="reading-tools ui-split">
+            <div class="reading-search ui-actions" role="group" aria-label="検索と一致箇所">
               <label for="session-search" class="visually-hidden">記録内検索</label>
               <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
               <span class="reading-matches">
-                <output id="session-search-count" aria-live="polite"></output>
+                <output id="session-search-count" class="session-search-count" aria-live="polite"></output>
                 <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
                 <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
               </span>
             </div>
-            <div class="reading-navigation" role="group" aria-labelledby="session-user-navigation-label">
+            <div class="reading-navigation ui-actions" role="group" aria-labelledby="session-user-navigation-label">
               <span id="session-user-navigation-label" class="visually-hidden">ユーザー発話</span>
               <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
               <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
             </div>
-            <div class="reading-options">
-              <label class="reading-filter"><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
+            <div class="reading-options ui-actions">
+              <label class="reading-filter display-option"><input id="session-conversation" type="checkbox">会話だけ表示</label>
             </div>
           </div>
         </div>
-        <p id="session-detail-selection-status" class="reading-column" role="status" tabindex="-1"></p>
-        <article id="detail" class="reading-column markdown-body"></article>
+        <div class="reading-column"><p id="session-detail-selection-status" class="ui-notice" data-tone="warning" role="status" tabindex="-1"></p></div>
+        <article id="detail" class="reading-column markdown-body event-log"></article>
       </main>
     </div>
   </section>

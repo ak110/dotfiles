@@ -203,14 +203,6 @@ button.choice-button[aria-current="page"] {
   padding-inline: var(--page-gutter);
 }
 .page-identity { display: grid; gap: var(--space-2); margin-inline-end: auto; }
-.display-option {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--control-height);
-  gap: var(--space-2);
-  color: var(--color-secondary-text);
-  cursor: pointer;
-}
 .empty-state,
 .loading-state {
   box-sizing: border-box;
@@ -298,36 +290,6 @@ button.is-pending:not(:has(> .app-icon))::before {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-[data-tooltip] { position: relative; }
-@media (hover: hover) {
-  :is(button, a)[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus-visible)::after {
-    position: absolute;
-    z-index: var(--layer-tooltip);
-    inset-block-start: 100%;
-    inset-inline-end: 0;
-    inline-size: max-content;
-    max-inline-size: 16rem;
-    padding: var(--space-1) var(--space-2);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
-    font-size: var(--font-size-secondary);
-    white-space: normal;
-    content: attr(data-tooltip);
-  }
-}
-@media (hover: none) {
-  :is(button, a).browse-icon-action[data-tooltip] {
-    display: inline-flex;
-    inline-size: auto;
-    gap: var(--space-1);
-    padding-inline: var(--space-2);
-  }
-  .browse-icon-action[data-tooltip]::after {
-    content: attr(data-tooltip);
-  }
-}
 .app-nav {
   display: flex;
   text-autospace: no-autospace;
@@ -400,8 +362,6 @@ button.is-pending:not(:has(> .app-icon))::before {
 .secondary-text { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-
-.scroll-edges { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
 
 /* 画面の上端に出す読み込み失敗の帯。文と再取得の操作をui-splitで並べる。 pyfltr: allow-comment */
 .update-status:not([hidden]) {

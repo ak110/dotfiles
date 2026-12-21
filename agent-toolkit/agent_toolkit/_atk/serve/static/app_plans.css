@@ -81,8 +81,6 @@
   text-align: end;
   background: var(--color-surface);
 }
-.browse-workspace .pane-item:focus-visible { outline-offset: -3px; }
-.browse-workspace .pane-item-meta > :last-child { flex: none; }
 .plans-screen .review-preview,
 .plans-screen .browse-detail:has(.review-preview) > .browse-masthead {
   max-inline-size: var(--workspace-width);
@@ -112,74 +110,5 @@
 @media (width <= 48rem) {
   .plan-heading { flex-basis: 100%; }
   .plan-source-identity:not(:empty) { display: block; overflow-wrap: anywhere; }
-}
-}
-
-/* セッションの画面が上書きする一覧の行とアイコンの操作。セッションの画面と合わせて部品へ移す。 pyfltr: allow-comment */
-@layer legacy {
-/* セッション画面の項目はbutton要素のため、全体のbutton規則の角丸・枠・背景をここで打ち消す。 */
-.pane-item {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: none;
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 0;
-  border-bottom: 1px solid var(--color-border);
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  text-decoration: none;
-  cursor: pointer;
-}
-.pane-item:hover,
-.pane-item[aria-current="true"] {
-  background: var(--color-primary-quiet);
-}
-.pane-item[aria-current="true"] {
-  box-shadow: var(--shadow-selection);
-  border-color: var(--color-primary);
-}
-.pane-item-title {
-  font-size: var(--font-size-base);
-  font-weight: var(--weight-label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pane-item-meta {
-  margin-top: var(--space-1);
-  font-size: var(--font-size-small);
-  color: var(--color-secondary-text);
-  display: flex;
-  gap: var(--space-3);
-}
-.pane-item-meta > span {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.browse-icon-action {
-  display: inline-grid;
-  place-items: center;
-  inline-size: var(--control-height);
-  min-block-size: var(--control-height);
-  padding: 0;
-}
-.browse-icon-action .app-icon { inline-size: 1.125rem; block-size: 1.125rem; }
-@media (hover: none) {
-  .browse-workspace .browse-icon-action:is(.event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button) {
-    display: inline-grid;
-    inline-size: var(--control-height);
-    padding: 0;
-  }
-  .browse-workspace .browse-icon-action:is(.event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button)::after {
-    content: none;
-  }
 }
 }

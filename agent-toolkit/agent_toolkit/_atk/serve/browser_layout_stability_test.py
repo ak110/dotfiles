@@ -612,7 +612,7 @@ async def test_session_edges_do_not_move(screen_harness: _ScreenHarness) -> None
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await page.locator("#detail .event").first.wait_for(state="visible")
-    buttons = page.locator("#session-reading .scroll-edges button")
+    buttons = page.locator("#session-reading .reading-options .ui-actions button")
     expect = playwright.async_api.expect
     await expect(buttons).to_have_count(2)
     for button in await buttons.all():

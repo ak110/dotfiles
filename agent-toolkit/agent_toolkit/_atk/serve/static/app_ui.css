@@ -572,3 +572,112 @@
     background: transparent;
   }
 }
+
+
+@layer components {
+  /* 2ペインの一覧の1件。題名と補足（ホスト・日時）の2段で、選択中は左端の帯と背景で示す。 pyfltr: allow-comment
+     項目はbutton要素のこともあるため、要素の既定の角丸・枠・背景を打ち消す。 */
+  .pane-item {
+    display: block;
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: none;
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 0;
+    border-block-end: 1px solid var(--color-border);
+    border-radius: 0;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .pane-item:hover,
+  .pane-item[aria-current="true"] { background: var(--color-primary-quiet); }
+  .pane-item[aria-current="true"] {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-selection);
+  }
+  .pane-item:focus-visible { outline-offset: -3px; }
+  .pane-item-title {
+    overflow: hidden;
+    font-size: var(--font-size-base);
+    font-weight: var(--weight-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pane-item-meta {
+    display: flex;
+    gap: var(--space-3);
+    margin-block-start: var(--space-1);
+    color: var(--color-secondary-text);
+    font-size: var(--font-size-small);
+  }
+  .pane-item-meta > span {
+    min-inline-size: 0;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pane-item-meta > :last-child { flex: none; }
+
+  /* アイコンだけの操作。名前は吹き出し（data-tooltip）で示し、ポインターの無い端末では名前を並べて出す。 pyfltr: allow-comment */
+  .browse-icon-action {
+    display: inline-grid;
+    place-items: center;
+    inline-size: var(--control-height);
+    min-block-size: var(--control-height);
+    padding: 0;
+  }
+  .browse-icon-action .app-icon { inline-size: 1.125rem; block-size: 1.125rem; }
+  [data-tooltip] { position: relative; }
+  @media (hover: hover) {
+    :is(button, a)[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus-visible)::after {
+      position: absolute;
+      z-index: var(--layer-tooltip);
+      inset-block-start: 100%;
+      inset-inline-end: 0;
+      inline-size: max-content;
+      max-inline-size: 16rem;
+      padding: var(--space-1) var(--space-2);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-small);
+      color: var(--color-text);
+      background: var(--color-surface);
+      font-size: var(--font-size-secondary);
+      white-space: normal;
+      content: attr(data-tooltip);
+    }
+  }
+  @media (hover: none) {
+    :is(button, a).browse-icon-action[data-tooltip] {
+      display: inline-flex;
+      inline-size: auto;
+      gap: var(--space-1);
+      padding-inline: var(--space-2);
+    }
+    .browse-icon-action[data-tooltip]::after { content: attr(data-tooltip); }
+    /* 一覧の行と読む操作の帯・先頭へ末尾へは並ぶ数が多いため、名前を並べずアイコンのまま置く。 pyfltr: allow-comment */
+    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .ui-actions > .ui-actions > button) {
+      display: inline-grid;
+      inline-size: var(--control-height);
+      padding: 0;
+    }
+    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .ui-actions > .ui-actions > button)::after {
+      content: none;
+    }
+  }
+
+  /* チェックボックスとその名前の組。 pyfltr: allow-comment */
+  .display-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--control-height);
+    color: var(--color-secondary-text);
+    cursor: pointer;
+  }
+}

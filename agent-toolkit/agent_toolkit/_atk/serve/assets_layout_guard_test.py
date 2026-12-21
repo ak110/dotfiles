@@ -27,6 +27,17 @@ _MIGRATED = (
     "detail-toolbar",
     "pane-search",
     "update-status",
+    "\tapp_plans.css\t",
+    "#screen-sessions",
+    "\tsessions.js\t",
+    "\tsessions_detail.js\t",
+    ".session-",
+    ".subagent",
+    ".event",
+    ".reading-tools",
+    ".pane-item",
+    ".browse-icon-action",
+    "scroll-edges",
 )
 
 

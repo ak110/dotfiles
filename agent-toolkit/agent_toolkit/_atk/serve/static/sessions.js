@@ -105,7 +105,6 @@ function renderSessions() {
     row.setAttribute("aria-level", String(level));
     const compact = !childCount || !(expandedKeys.has(key) || queryText);
     row.dataset.compact = String(compact);
-    row.style.setProperty("--session-depth", String(level - 1));
     let item = row.querySelector(".session-item");
     if (!item) {
       item = document.createElement("button");

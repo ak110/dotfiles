@@ -7,7 +7,6 @@ css	app.css	legacy	.app-nav a	spacing:gap,spacing:padding
 css	app.css	legacy	.app-nav a[data-nav-group="作業"] + a, .app-nav a[data-nav-group="記録"] + a[data-nav-group="稼働状況"]	spacing:margin-inline-start
 css	app.css	legacy	.app-nav a[data-nav-group="管理"]	spacing:margin-inline-start
 css	app.css	legacy	.button-icon	spacing:padding
-css	app.css	legacy	.display-option	spacing:gap
 css	app.css	legacy	.empty-state, .loading-state	spacing:padding
 css	app.css	legacy	.form-actions	spacing:gap
 css	app.css	legacy	.metric-columns	spacing:gap
@@ -28,15 +27,12 @@ css	app.css	legacy	.page-toolbar	spacing:gap,spacing:margin-block-end
 css	app.css	legacy	.page-toolbar > .page-heading	spacing:margin-inline-end
 css	app.css	legacy	.reading-column	spacing:margin-inline,spacing:padding-inline
 css	app.css	legacy	.reading-column > :is(.empty-state, .loading-state)	spacing:padding-inline
-css	app.css	legacy	.scroll-edges	spacing:gap
 css	app.css	legacy	.settings-work > .section-heading	spacing:margin-block-end
 css	app.css	legacy	.skip-content	spacing:padding
 css	app.css	legacy	.status-chip	spacing:padding-inline
 css	app.css	legacy	.workspace	spacing:margin-inline,spacing:padding
 css	app.css	legacy	:is(#agents-hosts, .metric-section) :is(.empty-state, .loading-state)	id-placement:padding,spacing:padding
 css	app.css	legacy	:is(.inline-loading, .loading-state, button.is-pending)::before	spacing:margin-inline-end
-css	app.css	legacy	@media (hover: hover) :is(button, a)[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus-visible)::after	spacing:padding
-css	app.css	legacy	@media (hover: none) :is(button, a).browse-icon-action[data-tooltip]	spacing:gap,spacing:padding-inline
 css	app.css	legacy	@media (width < 40rem) .metric-section	spacing:padding-inline
 css	app.css	legacy	@media (width <= 48rem) .app-nav	spacing:padding
 css	app.css	legacy	@media (width <= 48rem) .app-nav:has(.app-nav-picker)	spacing:padding
@@ -106,10 +102,6 @@ css	app_monitoring.css	legacy	.usage-host-notices > p	spacing:margin-block
 css	app_monitoring.css	legacy	.usage-official-links	spacing:gap,spacing:margin-inline-end
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details	spacing:row-gap
 css	app_monitoring.css	legacy	@media (width <= 480px) .metric-row > .metric-details > div + div > dt	spacing:margin-block-start
-css	app_plans.css	legacy	.browse-icon-action	spacing:padding
-css	app_plans.css	legacy	.pane-item	spacing:margin,spacing:padding
-css	app_plans.css	legacy	.pane-item-meta	spacing:gap,spacing:margin-top
-css	app_plans.css	legacy	@media (hover: none) .browse-workspace .browse-icon-action:is(.event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button)	spacing:padding
 css	app_sessions.css	legacy	#agents-app	id-placement:inline-size,id-placement:margin-inline,spacing:margin-inline
 css	app_sessions.css	legacy	#agents-app .agent-identity	id-placement:display,id-placement:grid-area,id-placement:min-inline-size,id-placement:padding-inline-start,spacing:padding-inline-start
 css	app_sessions.css	legacy	#agents-app .agent-list	id-placement:margin,id-placement:padding,spacing:margin,spacing:padding
@@ -139,49 +131,7 @@ css	app_sessions.css	legacy	#process-loop-status dd	id-placement:margin,spacing:
 css	app_sessions.css	legacy	#process-loop-status dl	id-placement:margin-block,spacing:margin-block
 css	app_sessions.css	legacy	#process-loop-status-summary	id-placement:display,id-placement:flex-wrap,id-placement:gap,spacing:gap
 css	app_sessions.css	legacy	#process-loop-status-summary > div	id-placement:align-items,id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:max-inline-size,id-placement:min-inline-size,spacing:gap
-css	app_sessions.css	legacy	#process-loop-transcript	id-placement:padding-block,spacing:padding-block
 css	app_sessions.css	legacy	#report-navigation	id-placement:margin-inline-start,spacing:margin-inline-start
-css	app_sessions.css	legacy	#screen-sessions	id-placement:margin,id-placement:padding,spacing:margin,spacing:padding
-css	app_sessions.css	legacy	#screen-sessions #detail	id-placement:flex,id-placement:padding-block,spacing:padding-block
-css	app_sessions.css	legacy	#screen-sessions #sessions-app	id-placement:flex,id-placement:min-height
-css	app_sessions.css	legacy	#screen-sessions .detail-back	id-placement:margin-block-end,spacing:margin-block-end
-css	app_sessions.css	legacy	#screen-sessions .reading-search:has(output:not(:empty)) input[type="search"]	id-placement:min-inline-size
-css	app_sessions.css	legacy	#screen-sessions .reading-toolbar	id-placement:inset-block-start,id-placement:position
-css	app_sessions.css	legacy	#screen-sessions .reading-toolbar input[type="search"]	id-placement:min-inline-size
-css	app_sessions.css	legacy	#screen-sessions .reading-toolbar[hidden]	id-placement:display
-css	app_sessions.css	legacy	#screen-sessions .reading-tools > .reading-search	id-placement:flex,id-placement:min-inline-size
-css	app_sessions.css	legacy	#screen-sessions .reading-tools > .reading-search:has(output:not(:empty))	id-placement:flex-basis
-css	app_sessions.css	legacy	#screen-sessions .session-host	id-placement:display,id-placement:min-inline-size
-css	app_sessions.css	legacy	#screen-sessions .session-host > :first-child	id-placement:min-inline-size
-css	app_sessions.css	legacy	#screen-sessions .session-host > :last-child	id-placement:flex
-css	app_sessions.css	legacy	#screen-sessions .session-omitted	id-placement:margin-block,spacing:margin-block
-css	app_sessions.css	legacy	#screen-sessions .session-tree-leaf	id-placement:flex
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row	id-placement:align-items,id-placement:display,id-placement:padding-inline-start,spacing:padding-inline-start
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row .session-item	id-placement:flex,id-placement:min-width
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row > .session-cwd	id-placement:grid-column,id-placement:padding,spacing:padding
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row:has(> .session-cwd)	id-placement:display,id-placement:grid-template-columns
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row:has(> .session-cwd) > .session-item	id-placement:grid-column
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row:has(> .session-cwd) > :is(.session-tree-toggle, .session-tree-leaf)	id-placement:grid-column,id-placement:grid-row,id-placement:inline-size
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row[data-compact="true"] .session-open-action	id-placement:display
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row[data-compact="true"] > .session-cwd	id-placement:block-size,id-placement:padding,spacing:padding
-css	app_sessions.css	legacy	#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item	id-placement:min-block-size,id-placement:padding-block-start,spacing:padding-block-start
-css	app_sessions.css	legacy	#screen-sessions .session-tree-toggle	id-placement:flex,id-placement:padding,spacing:padding
-css	app_sessions.css	legacy	#screen-sessions .subagent-item	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:padding,id-placement:width,spacing:gap,spacing:padding
-css	app_sessions.css	legacy	#screen-sessions .subagent-item .subagent-type	id-placement:flex
-css	app_sessions.css	legacy	#screen-sessions .subagent-reference-row	id-placement:align-items,id-placement:display
-css	app_sessions.css	legacy	#screen-sessions .subagent-reference-row > .subagent-description	id-placement:min-inline-size,id-placement:padding-inline-end,spacing:padding-inline-end
-css	app_sessions.css	legacy	#screen-sessions .subagent-reference-row > .subagent-item	id-placement:inline-size
-css	app_sessions.css	legacy	#screen-sessions .subagents	id-placement:margin-block-end,spacing:margin-block-end
-css	app_sessions.css	legacy	#screen-sessions .subagents > summary	id-placement:align-content,id-placement:margin,id-placement:min-block-size,spacing:margin
-css	app_sessions.css	legacy	#screen-sessions main	id-placement:display,id-placement:flex-direction,id-placement:min-inline-size
-css	app_sessions.css	legacy	#screen-sessions main > :is(.session-identity, .reading-toolbar)	id-placement:flex
-css	app_sessions.css	legacy	#session-detail-selection-status:empty	id-placement:margin,spacing:margin
-css	app_sessions.css	legacy	#session-origin	id-placement:display
-css	app_sessions.css	legacy	#session-record-meta	id-placement:gap,id-placement:margin-block,spacing:gap,spacing:margin-block
-css	app_sessions.css	legacy	#session-record-meta > span:empty, #sessions-selection-status:empty	id-placement:display
-css	app_sessions.css	legacy	#session-record-meta > span:not(:empty, #session-origin) ~ span:not(:empty)::before	id-placement:margin-inline-end,spacing:margin-inline-end
-css	app_sessions.css	legacy	#session-record-meta[hidden]	id-placement:display
-css	app_sessions.css	legacy	#sessions-selection-status	id-placement:padding-inline,spacing:padding-inline
 css	app_sessions.css	legacy	#settings-app :is(input, select, textarea)	id-placement:max-inline-size
 css	app_sessions.css	legacy	#settings-content > section	id-placement:padding,spacing:padding
 css	app_sessions.css	legacy	#settings-content > section > h3	id-placement:margin-block-end,spacing:margin-block-end
@@ -190,69 +140,28 @@ css	app_sessions.css	legacy	#settings-nav > :is(label, select)	id-placement:disp
 css	app_sessions.css	legacy	#settings-nav[hidden] + .settings-work	id-placement:grid-column
 css	app_sessions.css	legacy	#settings-status	id-placement:flex,id-placement:margin,spacing:margin
 css	app_sessions.css	legacy	#settings-status:empty, #settings-content [role="alert"]:empty	id-placement:display
-css	app_sessions.css	legacy	.markdown-body.event-markdown	spacing:padding
 css	app_sessions.css	legacy	.permission-actions	spacing:gap
 css	app_sessions.css	legacy	.permission-caption, .permission-actions	spacing:margin-block
 css	app_sessions.css	legacy	.process-loop-intervene-option	spacing:gap
-css	app_sessions.css	legacy	.reading-filter	spacing:gap
-css	app_sessions.css	legacy	.reading-matches	spacing:gap
-css	app_sessions.css	legacy	.reading-navigation	spacing:gap
-css	app_sessions.css	legacy	.reading-search, .reading-navigation, .session-detail-meta	spacing:gap
-css	app_sessions.css	legacy	.reading-tools	spacing:padding-block
-css	app_sessions.css	legacy	.reading-tools, .reading-options	spacing:gap
-css	app_sessions.css	legacy	.session-heading > h2	spacing:margin-block
 css	app_sessions.css	legacy	.settings-field:not([hidden])	spacing:gap,spacing:margin-block
 css	app_sessions.css	legacy	.settings-layout	spacing:gap
 css	app_sessions.css	legacy	.settings-page-toolbar	spacing:margin-block-end
 css	app_sessions.css	legacy	.settings-search	spacing:gap
 css	app_sessions.css	legacy	.settings-section-heading	spacing:gap
 css	app_sessions.css	legacy	.settings-work, #settings-content	id-placement:min-inline-size
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event .event-time	id-placement:flex
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event > .event-date	id-placement:display
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event > pre	id-placement:margin,id-placement:padding,spacing:margin,spacing:padding
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event > summary	id-placement:align-items,id-placement:block-size,id-placement:display,id-placement:flex-wrap,id-placement:gap,id-placement:padding,spacing:gap,spacing:padding
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event > summary .event-kind	id-placement:flex
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event > summary :is(.event-name, .event-input-summary)	id-placement:min-inline-size
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event > summary :is(.event-name, .event-input-summary):has(a)	id-placement:flex-shrink,id-placement:max-inline-size
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event > summary::before	id-placement:flex
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event-link	id-placement:flex,id-placement:margin-inline-start,spacing:margin-inline-start
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event-link-caption	id-placement:display
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .event-time-short	id-placement:display
-css	app_sessions.css	legacy	:is(#screen-sessions, #screen-process-loop) .kind-tool_call > summary .event-name	id-placement:flex,id-placement:max-inline-size
 css	app_sessions.css	legacy	@container agents (inline-size < 42rem) #agents-app .agent-metrics	id-placement:justify-content
 css	app_sessions.css	legacy	@container agents (inline-size < 42rem) #agents-app .agent-row	id-placement:grid-template-areas,id-placement:grid-template-columns
 css	app_sessions.css	legacy	@container agents (inline-size < 42rem) #agents-app .agent-row:not(:has(> .agent-status)) > .agent-metrics	id-placement:grid-column
 css	app_sessions.css	legacy	@container agents (inline-size >= 42rem) #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http))	id-placement:display,id-placement:grid-auto-columns,id-placement:grid-auto-flow
 css	app_sessions.css	legacy	@container agents (inline-size >= 42rem) #agents-app .agent-metrics:not(:has(> .agent-reset, > .agent-http)) > :empty	id-placement:display
-css	app_sessions.css	legacy	@media (hover: none), (pointer: coarse) :is(#screen-sessions, #screen-process-loop) .event-link-caption	id-placement:display
-css	app_sessions.css	legacy	@media (hover: none), (pointer: coarse) :is(#screen-sessions, #screen-process-loop) .event-link.browse-icon-action	id-placement:align-items,id-placement:display,id-placement:gap,id-placement:inline-size,id-placement:padding-inline,spacing:gap,spacing:padding-inline
 css	app_sessions.css	legacy	@media (width <= 30rem) #process-loop-status #process-loop-intervene > summary	id-placement:margin-block-start,id-placement:padding-block-start,spacing:margin-block-start,spacing:padding-block-start
 css	app_sessions.css	legacy	@media (width <= 30rem) #process-loop-status .process-loop-status-tools	id-placement:gap,spacing:gap
-css	app_sessions.css	legacy	@media (width <= 30rem) #process-loop-transcript .event-audit > summary .event-kind	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 360px) :is(#screen-sessions, #screen-process-loop) .event > summary .event-link-caption	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 360px) :is(#screen-sessions, #screen-process-loop) .event > summary .report-recipient	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 360px) :is(#screen-sessions, #screen-process-loop) .kind-tool_call > summary:has(.event-input-summary a)	id-placement:column-gap,spacing:column-gap
-css	app_sessions.css	legacy	@media (width <= 360px) :is(#screen-sessions, #screen-process-loop) .kind-user_report > summary .event-kind	id-placement:flex,id-placement:min-inline-size
-css	app_sessions.css	legacy	@media (width <= 480px) :is(#screen-sessions, #screen-process-loop) .event > .event-date	id-placement:display,id-placement:margin,id-placement:padding,spacing:margin,spacing:padding
-css	app_sessions.css	legacy	@media (width <= 480px) :is(#screen-sessions, #screen-process-loop) .event > summary .event-reference-text	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 480px) :is(#screen-sessions, #screen-process-loop) .event > summary .event-time-short	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 480px) :is(#screen-sessions, #screen-process-loop) .event > summary .event-time:has(.event-time-short) > :first-child	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 480px) :is(#screen-sessions, #screen-process-loop) .event > summary :is(.event-name, .event-input-summary):has(a)	id-placement:flex,id-placement:min-inline-size
-css	app_sessions.css	legacy	@media (width <= 480px) :is(#screen-sessions, #screen-process-loop) .event > summary a[data-wi-reference-name]	id-placement:align-items,id-placement:display,id-placement:min-block-size
-css	app_sessions.css	legacy	@media (width <= 480px) :is(#screen-sessions, #screen-process-loop) .event > summary a[data-wi-reference-name]::after	id-placement:display,id-placement:padding,spacing:padding
-css	app_sessions.css	legacy	@media (width <= 480px) :is(#screen-sessions, #screen-process-loop) .kind-tool_call > summary:has(.event-input-summary a) > .event-name:not(:has(a))	id-placement:flex-shrink
-css	app_sessions.css	legacy	@media (width <= 48rem) #screen-sessions .session-heading	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 48rem) #screen-sessions .session-heading > h2	id-placement:flex
-css	app_sessions.css	legacy	@media (width <= 48rem) #session-origin:not(:empty)	id-placement:display
-css	app_sessions.css	legacy	@media (width <= 48rem) #session-record-meta	id-placement:flex-basis,id-placement:min-block-size,id-placement:order
-css	app_sessions.css	legacy	@media (width <= 48rem) #session-record-meta > #session-origin:not(:empty) ~ span:not(:empty)::before	id-placement:margin-inline-end,spacing:margin-inline-end
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-content > section	id-placement:padding,spacing:padding
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-group-links	id-placement:display
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-group-picker	id-placement:inline-size
 css	app_sessions.css	legacy	@media (width <= 48rem) #settings-nav > :is(label, select)	id-placement:display
 css	app_sessions.css	legacy	@media (width <= 48rem) .settings-page-toolbar	spacing:column-gap
 css	app_sessions.css	legacy	@media (width <= 60rem) #process-loop-status-at	id-placement:order
-css	app_sessions.css	legacy	@media (width > 48rem) #sessions-selection-status	id-placement:display
 css	app_sessions.css	legacy	@media (width > 48rem) #settings-content .settings-field > :not(label)	id-placement:grid-column,id-placement:justify-self
 css	app_sessions.css	legacy	@media (width > 48rem) #settings-content .settings-field:not([hidden])	id-placement:align-items,id-placement:column-gap,id-placement:grid-template-columns,spacing:column-gap
 css	app_sessions.css	legacy	@media (width >= 62rem) #settings-group-links	id-placement:flex-direction
@@ -346,9 +255,6 @@ css	app_wi_dialogs.css	legacy	.uwi-post-reason, .uwi-post-verification > p:first
 css	app_wi_dialogs.css	legacy	.uwi-thread	spacing:gap,spacing:margin,spacing:padding
 style	agents.js	row.style.setProperty("--agent-depth", depth);
 style	process_loop.js	if (scroller.clientHeight) statusSummary.parentElement.style.setProperty("--loop-space", `${scroller.clientHeight}px`);
-style	sessions.js	row.style.setProperty("--session-depth", String(level - 1));
-style	sessions_detail.js	item.style.paddingInlineStart = `calc(var(--space-3) + ${Math.max(0, depth - 1)} * var(--space-4))`;
-style	sessions_detail.js	new ResizeObserver(() => detailEl.style.setProperty("--reading-height", `${controls.offsetHeight}px`)).observe(controls);
 style	usage.js	refreshButton.style.visibility = failed && !data.refreshing ? "hidden" : "";
 style	usage_display.js	bar.style.setProperty("--metric-marker-position", `${Math.round(1000 * elapsed) / 10}%`);
 style	usage_display.js	tick.style.insetInlineStart = `${100 * index / segments}%`;
