@@ -37,7 +37,7 @@ from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.status_resources import WI_QUEUE_LOCAL_LOCK_DEFERRED
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import lease, process_loop_alerts, uwi_scan
+from agent_toolkit._atk.wi import lease, listing_candidates, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
@@ -275,8 +275,10 @@ def _queue(context: Context) -> CommandResult:
         repositories = observed.get("repositories", [])
         for row in repositories:
             suffix = f":{row['target']}" if len(repositories) > 1 else ""
-            for label, field in (("登録", "live_lanes"), ("上限", "lane_limit"), ("未割当", "waiting")):
-                counts[label + suffix] = row.get(field)
+            lanes = row.get("lanes") or {}
+            counts["使用中" + suffix] = lanes.get("used")
+            counts["上限" + suffix] = lanes.get("limit")
+            counts["未割当" + suffix] = (row.get("divisions") or {}).get(listing_candidates.UNASSIGNED)
         freshness = observed.get("freshness") or {}
         if freshness.get("wi_queue") == WI_QUEUE_LOCAL_LOCK_DEFERRED:
             local_reference = {
@@ -341,7 +343,8 @@ def _queue(context: Context) -> CommandResult:
         if lines:
             report.reasons.append(f"{label}がある")
             report.outputs += lines
-    if not queue["ready_inbox"]:
+    startable = (listing_candidates.UNASSIGNED, listing_candidates.TOGETHER)
+    if not any(row["divisions"][name] for row in queue["repositories"] or [] for name in startable):
         _review_audits(context, report)
     observed = queue.get("merge_wait_entries") if not (status.returncode or remote.returncode) else None
     if report.reasons:

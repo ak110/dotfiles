@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane, lane_claims, lane_records
+from agent_toolkit._atk import config, config_repositories, lane, lane_claims, lane_records
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
@@ -283,6 +283,20 @@ def test_claim_rechecks_wait_after_sync(notes: pathlib.Path, monkeypatch: pytest
     claims = lane_claims.claim([_FIRST], frozenset({"parent"}))
     assert claims.not_started == ((_FIRST, "dependency-unmet-external"),)
     assert _states(notes, _FIRST) == ["inbox"]
+
+
+def test_claim_refuses_wi_of_unregistered_branch(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """未登録の系統を指すWIは、選定候補の表と同じ理由（branch-unregistered）で着手しない。  pyfltr: allow-comment"""
+    path = write_awi(notes, _FIRST)
+    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\ntarget_branch: removed\n"))
+    write_awi(notes, _SECOND)
+    git_repository.commit_all(notes, "WI")
+    settings = config_repositories.BranchSettings(branches=("main",), default_branch="main", merge_from={})
+    monkeypatch.setattr(config, "repository_branch_settings", lambda: {"github.com/example/repo": settings})
+    claims = lane_claims.claim([_FIRST, _SECOND], frozenset({"parent"}))
+    assert claims.started == (_SECOND,)
+    assert claims.not_started == ((_FIRST, "branch-unregistered"),)
+    assert _states(notes, _FIRST, _SECOND) == ["inbox", "processing"]
 
 
 def _group(notes: pathlib.Path, name: str, *, state: str, observing: bool = False) -> None:

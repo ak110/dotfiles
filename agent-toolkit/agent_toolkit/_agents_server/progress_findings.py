@@ -10,10 +10,13 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     import pathlib
     from collections.abc import Callable, Sequence
+    from typing import Any
 
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle
+    from agent_toolkit._atk.loop.lane_presence import Usage
     from agent_toolkit._atk.wi.formatters import NewWorkItem
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
+    from agent_toolkit._atk.wi.listing_candidates import Divisions
 
 SELF_CHECK_INTERVAL_SECONDS = 30 * 60
 WAIT_SECONDS = 15 * 60
@@ -329,6 +332,8 @@ class ScopeEvidence:
     registered_wis: tuple[frozenset[str], ...] = ()
     scheduled_observations: frozenset[str] = frozenset()
     observation_deadlines: tuple[tuple[str, str], ...] = ()
+    divisions: Divisions | None = None
+    usage: Usage | None = None
 
 
 def elsewhere(scope: RepositorySnapshot) -> frozenset[str]:
@@ -382,9 +387,13 @@ def inspect_scope(
     assigned: progress_evidence.Assignments,
     now: float,
     processing_times: Callable[[pathlib.Path, float, str], dict[str, float] | None],
+    lane_rows: list[dict[str, Any]] | None = None,
 ) -> ScopeEvidence:
+    """`lane_rows`は`lane_presence.resources`の結果で、対象をまたいで使い回す。省略時はその場で読む。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server import progress_evidence_lifecycle
-    from agent_toolkit._atk.wi import constants, listing
+    from agent_toolkit._atk import lane_create, lane_records
+    from agent_toolkit._atk.loop import lane_presence, runner, selection
+    from agent_toolkit._atk.wi import constants, listing, listing_candidates
 
     key = scope.repository.key
     selected = frozenset(name for target, name in assigned.observation_only if target == key)
@@ -393,20 +402,12 @@ def inspect_scope(
     reflections = progress_evidence_lifecycle.read_reflections(scope, observations, now)
     others = elsewhere(scope)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates) - others
-    from agent_toolkit._atk import lane_records
-
     registered = tuple(
-        frozenset(lane_records.allocation(record)["lane_wis"])
-        for entry in lane_records.list_resources()["records"]
-        if (record := entry["record"]).get("common_dir") == str(scope.repository.common_dir)
-        and not lane_records.recovered(record)
-        and (
-            scope.repository.branch is None
-            or lane_records.registered_branch(scope.repository.worktree, record["base_branch"]) == scope.repository.branch
-        )
+        frozenset(lane_records.allocation(record)["lane_wis"]) for _path, record in lane_create.slot_records(scope.repository)
     )
-    inbox = {path.name for path, _, _, state, _ in scope.candidates if state == constants.WI_STATE_INBOX}
-    unassigned = (ready & inbox).difference(*registered)
+    divisions = selection.observer(runner.root()).divisions(scope)
+    unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(*registered)
+    usage = lane_presence.usage(scope, lane_presence.resources()[0] if lane_rows is None else lane_rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
     assignment = assignment_status(
         processable_count=len(ready),
@@ -433,7 +434,7 @@ def inspect_scope(
             ),
         )
     available = ()
-    if unassigned and len(registered) < scope.lane_limit:
+    if unassigned and len(usage.states) < usage.limit:
         available = new_lane_wis(tuple(sorted(unassigned)), running=bool(registered))
     return ScopeEvidence(
         observations,
@@ -447,6 +448,8 @@ def inspect_scope(
         registered,
         scheduled_observations,
         deadline_problems,
+        divisions,
+        usage,
     )
 
 
@@ -525,8 +528,8 @@ def collect_progress_findings(
     old_integrated_rows: list[tuple[str, str, str]] = []
     observation_owner_rows: list[tuple[str, str]] = []
     late_start_rows: list[tuple[float, str, str]] = []
-    unassigned_rows: list[tuple[str, str, int, int, bool]] = []
-    unassigned_target_rows: list[tuple[str, int, str]] = []
+    unassigned_rows: list[tuple[str, str, Usage | None, bool]] = []
+    unassigned_target_rows: list[tuple[str, Divisions | None, str]] = []
     handoff_rows: list[tuple[str, str, str]] = []
     lane_issue_rows: list[tuple[str, str, str]] = []
     stalled_rows: list[tuple[float, str, str, str, float, float]] = []
@@ -672,14 +675,14 @@ def collect_progress_findings(
         if unassigned:
             remarks.add("担当のいないWI")
             for wi in unassigned:
-                unassigned_rows.append((key, wi, len(observed.registered_wis), scope.lane_limit, wi in observed.available_wis))
+                unassigned_rows.append((key, wi, observed.usage, wi in observed.available_wis))
             if observed.available_wis:
                 verify_capacity = True
         assignment = observed.assignment
         if assignment == "action":
-            unassigned_target_rows.append((key, len(ready), min(ready)))
+            unassigned_target_rows.append((key, observed.divisions, min(ready)))
         elif assignment == "unknown":
-            unconfirmed_rows.append((key, f"対象の稼働担当未確認（処理可能{len(ready)}件）"))
+            unconfirmed_rows.append((key, f"対象の稼働担当未確認（{observed.divisions.text() if observed.divisions else ''}）"))
     priority_rows, unreadable_selections = priority_publications(progress, assigned)
     for item in priority_rows:
         if item["stage"] in {"ci_failed", "awaiting_reflection", "unknown", "ready"}:
@@ -732,14 +735,17 @@ def collect_progress_findings(
     register(
         "unassigned",
         tuple(
-            f"{target} {wi}（稼働{live}/{limit}・"
-            f"{'配分可能' if avail else '上限を使用中' if live >= limit else '追加配分は未確定'}）"
-            for target, wi, live, limit, avail in sorted(unassigned_rows)
+            f"{target} {wi}（レーン {'未確認' if usage is None else usage.text()}・"
+            f"{'配分可能' if avail else '上限を使用中' if usage is not None and usage.full else '追加配分は未確定'}）"
+            for target, wi, usage, avail in sorted(unassigned_rows, key=lambda row: row[:2])
         ),
     )
     register(
         "unassigned_target",
-        tuple(f"{target}（処理可能{count}件、例 {sample}）" for target, count, sample in sorted(unassigned_target_rows)),
+        tuple(
+            f"{target}（{divisions.text() if divisions else ''}、例 {sample}）"
+            for target, divisions, sample in sorted(unassigned_target_rows, key=lambda row: row[0])
+        ),
     )
     register("handoff", tuple(f"{target} {wi}（{reason}）" for target, wi, reason in sorted(handoff_rows)))
     register("lane_issue", tuple(f"{target} {subject}: {issue}" for target, subject, issue in sorted(lane_issue_rows)))

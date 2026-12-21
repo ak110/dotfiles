@@ -15,7 +15,7 @@ from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.wi import attachments, history_view
+from agent_toolkit._atk.wi import attachments, history_view, listing_candidates
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
@@ -192,15 +192,18 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("sourceのall・human・agentは否定できません")
 
 
-def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int]:
-    counts = {"ready": 0, "processing": 0, "cooldown": 0, "dependency": 0}
+def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int | str]:
+    """区分（`RepositorySnapshot.divisions`）は行に付いた結果を数えるだけにし、表示の形も`Divisions.text`にそろえる。
+
+    pyfltr: allow-comment
+    """
+    counts = {"processing": 0, "cooldown": 0, "dependency": 0}
+    divisions = listing_candidates.Divisions(
+        {str(row["filename"]): division for row in rows if (division := row.get("division")) is not None}
+    )
     for row in rows:
         if row["kind"] == "uwi" and row.get("answered") is not True:
             continue
-        if row.get("when_idle") is True:
-            counts["when_idle"] = counts.get("when_idle", 0) + 1
-        if row.get("candidate"):
-            counts["ready"] += 1
         if row["state"] == "processing":
             counts["processing"] += 1
         elif row["state"] == "inbox" and row["kind"] == "awi":
@@ -208,7 +211,7 @@ def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int]:
                 counts["cooldown"] += 1
             elif row.get("blocked_reason") == "dependency-unmet-external":
                 counts["dependency"] += 1
-    return counts
+    return {**counts, "divisions": divisions.text()}
 
 
 class _Attachment(typing.TypedDict):

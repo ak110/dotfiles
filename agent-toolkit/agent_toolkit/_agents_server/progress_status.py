@@ -27,9 +27,10 @@ from agent_toolkit._atk import git_sync_lock, lane_records, status_resources
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import RepoLockTimeoutError
+from agent_toolkit._atk.loop import lane_presence, selection
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
-from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, snapshot, waits
+from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, listing_candidates, snapshot, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._common import display_time, released_leftovers, session_activity, session_state, wi_layout
 from agent_toolkit._common.next_action import ActionableError
@@ -73,26 +74,26 @@ def _repository(
             "repo": repo.repo_id,
             "branch": repo.branch,
             "counts": {state: states[state] for state in ("inbox", "processing", "hold")},
-            "processable": len(observed.ready),
+            "divisions": None if observed.divisions is None else observed.divisions.counts(),
             "cooldown": blockers["cooldown-until"],
             "waiting_dependency": sum(count for reason, count in blockers.items() if reason.startswith("dependency-")),
-            "live_lanes": len(observed.registered_wis),
-            "lane_limit": scope.lane_limit,
+            "lanes": None if observed.usage is None else observed.usage.as_json(),
             "lane_wis": list(sizes),
-            "waiting": len(observed.unassigned),
+            "line": None
+            if observed.divisions is None or observed.usage is None
+            else selection.repository_line(scope, observed.divisions, observed.usage.text()),
         }
     )
     if report.freshness.get("wi_queue") == status_resources.WI_QUEUE_LOCAL_LOCK_DEFERRED:
-        report.repositories[-1]["local_ready_inbox"] = sorted(
-            path.name
-            for path, _, _, state, _ in scope.candidates
-            if state == constants.WI_STATE_INBOX and path.name in observed.ready
+        report.repositories[-1]["local_ready_inbox"] = (
+            [] if observed.divisions is None else observed.divisions.names(listing_candidates.UNASSIGNED)
         )
         return
     if (
         sizes
         and observed.unassigned
-        and len(observed.registered_wis) >= scope.lane_limit
+        and observed.usage is not None
+        and len(observed.usage.states) >= observed.usage.limit
         and sum(sizes) < _UNDERFILLED_MEAN * len(sizes)
     ):
         report.issue("lane_underfilled", key, lane_wis=list(sizes), waiting=len(observed.unassigned))
@@ -102,7 +103,10 @@ def _repository(
         report.unknown("assignment", "対象の稼働担当を確認できない", key)
     if observed.available_wis:
         report.issue(
-            "lane_capacity_idle", key, available=scope.lane_limit - len(observed.registered_wis), wis=observed.available_wis
+            "lane_capacity_idle",
+            key,
+            available=0 if observed.usage is None else observed.usage.limit - len(observed.usage.states),
+            wis=observed.available_wis,
         )
     for wi, (reflected, waiting, available_since) in sorted(observed.reflections.items()):
         result = progress_findings.observation_status(
@@ -612,11 +616,14 @@ def collect(
         report.unknown("priority_publication", f"先行群の選定原本を確認する: {path}")
     processing_times = cache(progress_history.processing_times)
     owners = listing.OwnerView(checked_at)
+    lane_rows, lanes_unknown = lane_presence.resources() if progress.repositories else ([], False)
+    if lanes_unknown:
+        report.unknown("lanes", "レーンまたは割当の一部を照合できない")
     for scope in progress.repositories:
         if scope.problem:
             report.unknown("wi_queue", scope.problem, scope.repository.key)
             continue
-        observed = progress_findings.inspect_scope(scope, assigned, now, processing_times)
+        observed = progress_findings.inspect_scope(scope, assigned, now, processing_times, lane_rows)
         _repository(report, scope, observed, assigned, now, owners)
     _registered_overrun_lanes(report, progress.registered, assigned)
     active_commands = progress_evidence_lifecycle.worktree_activity(assigned)
@@ -708,12 +715,9 @@ def format_text(report: Report) -> str:
             )
     lines.append("リポジトリ・系統:")
     for row in report.repositories:
-        live = row["live_lanes"] if row["live_lanes"] is not None else "未確認"
-        line = f"- {row['target']}: 処理可能{row['processable']}件、稼働{live}/{row['lane_limit']}レーン"
+        line = f"- {row['line'] or row['target'] + ': 区分とレーン数は未確認'}"
         if row["lane_wis"]:
             line += f"（通常のレーンのWI {'・'.join(map(str, row['lane_wis']))}件）"
-        if row["waiting"]:
-            line += f"、未割当{row['waiting']}件"
         lines.append(line)
     lines.append(
         f"レーン{len(report.lanes)}件、委譲{len(report.sessions)}件。確認: "

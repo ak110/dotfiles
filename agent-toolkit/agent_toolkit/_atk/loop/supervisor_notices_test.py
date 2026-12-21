@@ -410,7 +410,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         "未割当マージ用": 2,
     }
     previous: dict[str, int | None] = dict.fromkeys(counts, 3)
-    capacity = {"登録": 4, "上限": 6, "未割当": 40}
+    capacity = {"使用中": 4, "上限": 6, "未割当": 40}
     item: supervisor_records.PendingItem = {
         "id": "test",
         "body": str(body),
@@ -428,7 +428,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
     body.write_text(text + "x", encoding="utf-8")
     large = supervisor_lines.item_line(item)
     if key == "queue":
-        assert "登録4、上限6、未割当40" in small and large.count("登録4、上限6、未割当40") == 2
+        assert "使用中4、上限6、未割当40" in small and large.count("使用中4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
     if key in {"queue", "merge_wait"}:
         for label, value in counts.items():

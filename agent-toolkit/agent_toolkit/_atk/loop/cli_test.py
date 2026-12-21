@@ -207,7 +207,7 @@ def test_publisher_status(
     _status(tmp_path, monkeypatch, running=True, answers={})
     repo = "github.com/example/project"
     owner = publisher.Publisher("peer", "dev", "Linux")
-    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {}})
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {repo: {"process_loop": False}})
     monkeypatch.setattr(publisher, "get_publisher", lambda _repo: owner)
     monkeypatch.setattr(publisher_gate, "publisher_state", lambda _owner: state)
     for index, kind in enumerate(("inbox", "inbox", "adopted")):
