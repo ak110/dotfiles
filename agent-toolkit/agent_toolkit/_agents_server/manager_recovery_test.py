@@ -662,6 +662,43 @@ async def test_child_with_removed_cwd_is_reported_once_and_not_recovered_by_late
     assert identifier not in registry_index.pending_session_ids(tmp_path)
 
 
+@pytest.mark.parametrize("collected", [True, False])
+@pytest.mark.asyncio
+async def test_interrupted_child_is_not_resumed_after_its_result_was_collected(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    recovery_log: pytest.LogCaptureFixture,
+    collected: bool,
+) -> None:
+    """委譲元が中断の結果を回収した子は、後のManagerで再開せず、理由をログへ残す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    recovery_log.set_level(logging.INFO, logger="agent-toolkit.agents-server.mcp")
+    _use_real_plugin_preflight(monkeypatch)
+    async with _mcp_owner(monkeypatch, tmp_path, "original-root", "parent", "codex"):
+        started = await mcp_tools.start(str(tmp_path), mode="explore", prompt="中断される作業", model_type="chores_fast")
+    identifier = started["session_id"]
+    assert session_registry.resolve(identifier, state_root=tmp_path).interruption == session_registry.OWNER_SERVER_STOPPED
+    if collected:
+        code = await asyncio.to_thread(
+            agents_wait.wait_for_result,
+            environment={"AGENT_TOOLKIT_OWNER_SESSION": "original-root", "CODEX_THREAD_ID": "parent"},
+            state_root=tmp_path,
+            root_session_id="original-root",
+        )
+        rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        assert (code, [row["status"] for row in rows if row.get("session_id") == identifier]) == (0, ["interrupted"])
+    resumed: list[str] = []
+    for root in ("second-root", "third-root"):
+        async with _mcp_owner(monkeypatch, tmp_path, root, "parent", "codex", ready_for_requests=True) as (_, backend):
+            pass
+        resumed.extend(backend.resume_calls)
+    assert resumed == ([] if collected else [identifier])
+    skipped = [record.getMessage() for record in recovery_log.records if "delegation_recovery_skipped" in record.getMessage()]
+    assert len(skipped) == int(collected)
+    assert not collected or identifier in skipped[0]
+
+
 _COLD_RECOVERY_SOURCE = """\
 import asyncio
 import json

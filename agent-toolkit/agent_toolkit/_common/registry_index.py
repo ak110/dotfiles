@@ -113,15 +113,29 @@ def result_collected(session_id: str, turn_seq: int, *, state_root: pathlib.Path
     状態ディレクトリを走査できない場合は`OSError`を送出する。
     """
     state_root = _state_paths.state_dir() if state_root is None else state_root
-    if session_id in pending_session_ids(state_root):
-        return False
+    return session_id not in pending_session_ids(state_root) and _result_consumed(session_id, turn_seq, state_root)
+
+
+def interrupted_result_collected(session_id: str, turn_seq: int, *, state_root: pathlib.Path | None = None) -> bool:
+    """所有者の喪失で中断したturnの結果が、公開した後に回収されたと観測できるときだけ真を返す。  pyfltr: allow-comment
+
+    この中断は再開の候補として保留の対象に残るため、`result_collected`では回収を判定できない。
+    """
+    return _result_consumed(session_id, turn_seq, _state_paths.state_dir() if state_root is None else state_root)
+
+
+def _result_consumed(session_id: str, turn_seq: int, state_root: pathlib.Path) -> bool:
     prefix = f"{turn_seq}-"
+    published = False
     for root in session_layout.list_root_session_ids(state_root, strict=True):
-        markers = session_layout.published_markers_directory(session_layout.results_directory(root, state_root), session_id)
+        results = session_layout.results_directory(root, state_root)
+        with contextlib.suppress(FileNotFoundError), os.scandir(results) as listed:
+            if any(session_layout.result_session_id(pathlib.Path(item.name)) == session_id for item in listed):
+                return False
+        markers = session_layout.published_markers_directory(results, session_id)
         with contextlib.suppress(FileNotFoundError), os.scandir(markers) as listed:
-            if any(item.name.startswith(prefix) for item in listed):
-                return True
-    return False
+            published = published or any(item.name.startswith(prefix) for item in listed)
+    return published
 
 
 def recorded_server_instances(state_root: pathlib.Path | None = None) -> set[str]:
