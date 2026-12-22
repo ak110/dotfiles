@@ -18,7 +18,16 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools, runner, runner_client, runner_wait, session_errors, state, steward
+from agent_toolkit._agents_server import (
+    admission,
+    mcp_tools,
+    runner,
+    runner_client,
+    runner_wait,
+    session_errors,
+    state,
+    steward,
+)
 from agent_toolkit._common import agents_db, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
@@ -354,3 +363,58 @@ async def test_unanswered_send_is_kept_once(tmp_path: pathlib.Path, monkeypatch:
         assert [row["kind"] for row in agents_db.open_requests(connection, "a2-busy")] == ["start", "send"]
     with pytest.raises(ActionableError, match="unknown session"):
         await runner_client.send("a2-none", "続けて", timeout=0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True])
+async def test_start_stopped_while_waiting_for_admission_is_not_restarted(
+    caller: pathlib.Path, place: _Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
+) -> None:
+    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
+    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(1, 0, 0))
+    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        legacy = _Legacy()
+        task = asyncio.create_task(_start(manager, caller, legacy))
+        await _until(lambda: list(admission.admission_directory(None).glob("*.json")))
+        (row,) = agents_db.rows()
+        assert (await mcp_tools.kill(row["session_id"], stop=stop))["status"] == "interrupted"
+        with pytest.raises(ActionableError, match="中断された"):
+            await task
+    assert legacy.calls == 0 and place.prompts == [] and agents_db.rows() == []
+
+
+@pytest.mark.asyncio
+async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
+    caller: pathlib.Path, place: _Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    place.takes = False
+    monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.3)
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        legacy = _Legacy()
+        task = asyncio.create_task(_start(manager, caller, legacy))
+        await _until(agents_db.rows)
+        (row,) = agents_db.rows()
+        assert (await mcp_tools.kill(row["session_id"]))["status"] == "interrupted"
+        with pytest.raises(ActionableError, match="中断された"):
+            await task
+    assert legacy.calls == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "saved"),
+    [
+        ("GITHUB_TOKEN", "dummy", False),
+        ("PGPASSWORD", "dummy", False),
+        ("MYSQL_PWD", "dummy", False),
+        ("GITHUB_PAT", "dummy", False),
+        ("STRIPE_KEY", "dummy", False),
+        ("DATABASE_URL", "postgres://u:dummy@h/db", False),
+        ("PWD", "/work", True),
+        ("SSH_AUTH_SOCK", "/run/agent.sock", True),
+        ("HTTPS_PROXY", "http://proxy.example:8080", True),
+    ],
+)
+def test_credentials_are_never_kept_for_the_runner(tmp_path: pathlib.Path, name: str, value: str, saved: bool) -> None:
+    payload = runner_client._caller_payload(runtime_environment.CallerContext({"PATH": "/bin", name: value}, tmp_path))
+    assert (payload is not None) is saved

@@ -64,8 +64,11 @@ _CONTINUE = (
 )
 
 
+_LOST_START = "起動の途中で担当のプロセスが止まり、依頼が始まったかを確かめられないため、送り直していない"
+
+
 def marker(message_id: int) -> str:
-    """追送がエンジンの会話の記録に入ったかを、後から見分ける印。  pyfltr: allow-comment"""
+    """追送がエンジンの会話の記録に入ったかを、後から見分ける印。JSONの中でも同じ文字列のまま残る。  pyfltr: allow-comment"""
     return f"<!-- atk m{message_id} -->"
 
 
@@ -394,9 +397,8 @@ class Runner:
             if request["taken_by"] is None or request["kind"] not in {"start", "send"}:
                 continue
             if request["kind"] == "start":
-                if self.conv_id is None:
-                    message = "起動の途中で担当のプロセスが止まり、依頼が始まったかを確かめられないため、送り直していない"
-                    self._close({request["id"]: {"error": {"type": "RunnerFailed", "message": message}}})
+                if self.conv_id is None or not self._recorded():
+                    self._close({request["id"]: {"error": {"type": "RunnerFailed", "message": _LOST_START}}})
                     return
                 row = json.loads(self.agent["row"])
                 agents_db.answer(
@@ -409,23 +411,27 @@ class Runner:
                         "cwd": self.agent["cwd"],
                     },
                 )
-            elif self._recorded(request["id"]):
+            elif self._recorded(f"atk m{request['id']} "):
                 agents_db.answer(self.connection, request["id"], {"delivery": "reply_started", "label": ""})
             else:
                 # 会話の記録に入っていない追送だけを送り直す。その入力が続きの指示も兼ねる。  # pyfltr: allow-comment
                 continuing = False
         if continuing and self.conv_id is not None:
+            if not self._recorded():
+                self.fail(_LOST_START)
+                return
             self._restore()
             await self.manager.send_message(self.conv_id, _CONTINUE)
             self.save(force=True)
 
-    def _recorded(self, message_id: int) -> bool:
+    def _recorded(self, needle: str = "") -> bool:
+        """会話の記録に、`needle`を含む入力があるかを返す。省くと、入力が1つでもあるかを返す。  pyfltr: allow-comment"""
         assert self.conv_id is not None
         record = record_paths.find_session_record(self.conv_id)
         if record is None or not record.paths:
-            raise RuntimeError(f"会話の記録を読めないため、追送を送り直していない: {self.conv_id}")
-        # JSONの中でも同じ文字列のまま残る部分だけで探す。  # pyfltr: allow-comment
-        needle = f"atk m{message_id} "
+            if not needle:
+                return False
+            raise RuntimeError(f"会話の記録を読めないため、依頼を送り直していない: {self.conv_id}")
         with record.paths[0].open(encoding="utf-8") as stream:
             return any(needle in line and '"type":"user"' in line.replace(" ", "") for line in stream)
 
@@ -488,29 +494,36 @@ def run(agent_id: str) -> int:
     with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect() as connection:
         if handle is None:
             return 0
-        previous = agents_db.agent(connection, agent_id)
-        run_id = uuid.uuid4().hex
-        agent = agents_db.begin_run(connection, agent_id, run_id)
+        agent = agents_db.agent(connection, agent_id)
         if agent is None:
             return 0
-        assert previous is not None
+        run_id = uuid.uuid4().hex
         runner: Runner | None = None
         try:
-            if residual := stop_leftovers(previous["run_id"]):
+            # 残りが止まったと確かめるまで前の印を保ち、次のrunnerも同じ残りを調べられるようにする。  # pyfltr: allow-comment
+            if residual := stop_leftovers(agent["run_id"]):
                 raise RuntimeError(f"前のプロセスが止まったことを確かめられない: {'、'.join(residual)}")
+            agent = agents_db.begin_run(connection, agent_id, run_id)
+            if agent is None:
+                return 0
             runner = Runner(connection, agent, run_id)
             asyncio.run(runner.run())
+            agents_db.end_run(connection, agent_id)
         except Exception as error:  # noqa: BLE001 -- 失敗を記録し、常駐が間隔を空けて起動し直す
             _LOG.exception("runner_failed agent=%s", agent_id)
-            _record_failure(connection, agent_id, runner or Runner(connection, agent, run_id), error)
+            _record_failure(connection, agent_id, runner, error)
             return 1
         return 0
 
 
-def _record_failure(connection: sqlite3.Connection, agent_id: str, runner: Runner, error: Exception) -> None:
-    failures = (agents_db.agent(connection, agent_id) or runner.agent)["fail_count"] + 1
+def _record_failure(connection: sqlite3.Connection, agent_id: str, runner: Runner | None, error: Exception) -> None:
+    agent = agents_db.agent(connection, agent_id)
+    assert agent is not None
+    failures = agent["fail_count"] + 1
     if failures >= MAX_FAILURES:
-        runner.fail(f"担当のプロセスが続けて{failures}回失敗した: {type(error).__name__}: {error}")
+        (runner or Runner(connection, agent, agent["run_id"])).fail(
+            f"担当のプロセスが続けて{failures}回失敗した: {type(error).__name__}: {error}"
+        )
         return
     agents_db.update(connection, agent_id, fail_count=failures, retry_at=time.time() + min(10 * 2 ** (failures - 1), 300))
 

@@ -330,7 +330,11 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
     match _MUTANT:
         case "resend-taken":
             interleaving_mutants.replace(
-                monkeypatch, runner.Runner, "_recorded", _MUTANT, lambda _original: lambda _self, _message: False
+                monkeypatch,
+                runner.Runner,
+                "_recorded",
+                _MUTANT,
+                lambda original: lambda self, needle="": not needle and original(self),
             )
         case "drop-late-send":
             interleaving_mutants.replace(

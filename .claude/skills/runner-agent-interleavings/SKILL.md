@@ -1,5 +1,5 @@
 ---
-verified-digest: 60b62b99c9a64a966905b74837bc1cfca17e602b38e0af7790d5e629ff743f96
+verified-digest: 6aaaefd7582b1c7ba87fdcf67382f5575ee5de956be299854f63e7b5d72b46ab
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -28,7 +28,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 変数がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は4,390組（最初の依頼だけが20、追送が1,646、中断・`stop`付きの中断・破棄が各488、待機の3つが各420）で、約340秒かかる。
+全範囲は5,514組（最初の依頼だけが22、追送が1,970、中断・`stop`付きの中断・破棄が各668、待機の3つが各506）で、約380秒かかる。
 
 ## 範囲と前提
 
@@ -37,11 +37,15 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
-  実際のエンジンが記録へ書く前に止まる場合は、起動の途中（会話IDの保存前）と同じに扱う。
+  実際のエンジンが記録へ書く前に止まる場合は表せない。
+  この時、追送は送り直し、起動は失敗を返す（`runner_test.py`が確かめる）。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
   ディスクへの同期は検査では省くため、電源断は扱わない。
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
-  実際に止める処理、常駐（`steward.py`）の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
+  残りを確かめ直す順序は`runner_test.py`が扱う。
+- 引き受ける者のない起動の取り下げ（`agents_db.withdraw`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である。
+  どちらも1回のトランザクションで`run_id`と`state`を確かめる。
+- 常駐（`steward.py`）の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
 
 ## 性質と害
 

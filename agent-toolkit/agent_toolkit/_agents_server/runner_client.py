@@ -23,6 +23,8 @@ from agent_toolkit._common import (
     claude_connection,
     delegated_session,
     delivery_class,
+    diagnostic_redaction,
+    env_values,
     mcp_environment,
     runtime_environment,
     startup_features,
@@ -40,6 +42,8 @@ MODES = frozenset({"explore", "shell"})
 ENGINE = "claude"
 NEW_STARTS = "new_starts"
 """新しい起動をどちらの側で始めるかの内部の設定。`legacy`なら今の側で始める。  pyfltr: allow-comment"""
+_CREDENTIAL_WORDS = frozenset({"auth", "authorization", "cookie", "cookies", "credential", "credentials", "jwt", "pass", "pat"})
+_PLAIN_NAMES = frozenset({"PWD", "OLDPWD", "SSH_AUTH_SOCK"})
 POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
@@ -58,10 +62,7 @@ def _caller_payload(caller: runtime_environment.CallerContext) -> dict[str, Any]
     # 会話ごとの印は渡さず、残りに資格情報があれば、保存せずに渡せる今の側で動かす。  # pyfltr: allow-comment
     mcp_environment.strip_conversation_context(environment)
     keys = claude_connection.api_environment_keys(claude_settings.isolation_env_files())
-    if any(
-        value and (name in keys or f"_{name.casefold()}".endswith(mcp_environment.CREDENTIAL_SUFFIXES))
-        for name, value in environment.items()
-    ):
+    if any(value and (name in keys or _is_credential(name, value)) for name, value in environment.items()):
         return None
     settings = caller.parent_settings
     if settings and settings.lstrip().startswith("{") and ('"env"' in settings or "apiKeyHelper" in settings):
@@ -69,6 +70,20 @@ def _caller_payload(caller: runtime_environment.CallerContext) -> dict[str, Any]
     if settings and not settings.lstrip().startswith("{") and not pathlib.Path(settings).is_absolute():
         settings = str(caller.cwd / settings)
     return {"environment": environment, "cwd": str(caller.cwd), "parent_settings": settings}
+
+
+def _is_credential(name: str, value: str) -> bool:
+    """名前か値の形から資格情報かを返す。誤って当たっても、保存せずに今の側で動くだけである。  pyfltr: allow-comment"""
+    lowered = name.casefold()
+    return (
+        name not in _PLAIN_NAMES
+        and (
+            f"_{lowered}".endswith(mcp_environment.CREDENTIAL_SUFFIXES)
+            or env_values.secret(name)
+            or lowered.endswith(("passwd", "pwd", "passphrase"))
+            or not _CREDENTIAL_WORDS.isdisjoint(lowered.split("_"))
+        )
+    ) or diagnostic_redaction.redact_secrets(value) != value
 
 
 async def _first_engine(manager: AgentsServerManager, model_type: str, launch_kind: state.LaunchKind) -> str | None:
@@ -167,6 +182,8 @@ async def start(
         except TimeoutError:
             if await asyncio.to_thread(_withdraw, agent_id):
                 _LOG.warning("runner_not_started agent=%s", agent_id)
+                if await asyncio.to_thread(_stop_requested, agent_id):
+                    raise _interrupted(agent_id) from None
                 if parent is not None:
                     raise refuse_child() from None
                 return await legacy()
@@ -177,6 +194,9 @@ async def start(
         await asyncio.shield(_cancel_start(creation, agent_id))
         raise
     if (error := response.get("error")) is not None:
+        # 止めるよう頼まれた依頼を、今の側で始め直さない。  # pyfltr: allow-comment
+        if await asyncio.to_thread(_stop_requested, agent_id):
+            raise _interrupted(agent_id)
         if parent is None and error.get("not_created"):
             # Claudeの候補が1つも始まらなかった。残りの候補は今の側で試す。  # pyfltr: allow-comment
             return await legacy()
@@ -222,6 +242,18 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
             return message_id
         known = agents_db.agent(connection, agent_id) is not None
     raise delivery_class.mark(_closed(agent_id) if known else unknown(agent_id), delivery_class.REJECTED)
+
+
+def _stop_requested(agent_id: str) -> bool:
+    with agents_db.connect() as connection:
+        return agents_db.stop_requested(connection, agent_id)
+
+
+def _interrupted(agent_id: str) -> ActionableError:
+    return ActionableError(
+        f"起動の途中で中断された: {agent_id}",
+        next_action="中断を頼んでいない場合だけ、同じ依頼で新しい担当を起動する",
+    )
 
 
 def _closed(agent_id: str) -> ActionableError:

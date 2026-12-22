@@ -32,6 +32,7 @@ type State = Literal["starting", "active", "done", "closed"]
 type Kind = Literal["start", "send", "interrupt", "close", "result", "notice"]
 
 REQUESTS: tuple[Kind, ...] = ("start", "send", "interrupt", "close")
+STOPS: tuple[Kind, ...] = ("interrupt", "close")
 REPORTS: tuple[Kind, ...] = ("result", "notice")
 RETENTION = datetime.timedelta(days=30)
 OPEN_STATES: tuple[State, ...] = ("starting", "active")
@@ -239,11 +240,28 @@ def post(
 
 
 def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None:
-    """破棄と同じトランザクションで残りの依頼に断りを返し、受け取る相手のない依頼を残さない。  pyfltr: allow-comment"""
+    """破棄と同じトランザクションで残りの依頼に返答し、受け取る相手のない依頼を残さない。  pyfltr: allow-comment
+
+    中断と破棄は、担当が止まって目的を果たしたので、成功として返す。
+    """
     refusal = json.dumps({"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}, ensure_ascii=False)
+    stopped = json.dumps({"status": "interrupted", "kill_requested": True})
     connection.executemany(
         "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
-        [(refusal, now(), request["id"]) for request in open_requests(connection, agent_id)],
+        [
+            (stopped if request["kind"] in STOPS else refusal, now(), request["id"])
+            for request in open_requests(connection, agent_id)
+        ],
+    )
+
+
+def stop_requested(connection: sqlite3.Connection, agent_id: str) -> bool:
+    """中断か破棄を頼まれたことがあるかを返す。破棄の後は依頼を足せないため、答えは変わらない。  pyfltr: allow-comment"""
+    return (
+        connection.execute(
+            "SELECT 1 FROM messages WHERE agent_id=? AND kind IN ('interrupt','close') LIMIT 1", (agent_id,)
+        ).fetchone()
+        is not None
     )
 
 
@@ -263,6 +281,12 @@ def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str) -> sql
             return None
         connection.execute("UPDATE agents SET run_id=?, retry_at=NULL, updated_at=? WHERE id=?", (run_id, now(), agent_id))
         return selected
+
+
+def end_run(connection: sqlite3.Connection, agent_id: str) -> None:
+    """最後まで進んだ実行の印を消し、次のrunnerに残りのプロセスを止めさせない。  pyfltr: allow-comment"""
+    with transaction(connection):
+        connection.execute("UPDATE agents SET run_id=NULL WHERE id=?", (agent_id,))
 
 
 def withdraw(connection: sqlite3.Connection, agent_id: str) -> bool:
