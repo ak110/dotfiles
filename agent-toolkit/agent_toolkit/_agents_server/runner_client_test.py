@@ -29,6 +29,7 @@ from agent_toolkit._agents_server import (
     runner_wait,
     state,
     steward,
+    turn_state,
 )
 from agent_toolkit._common import agents_db, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
@@ -614,3 +615,54 @@ async def test_send_never_asks_for_the_handoff_the_agent_refuses(
         with pytest.raises(ActionableError) as refused:
             await mcp_tools.send_message(agent_id, "まだ続けて")
     assert refused.value.next_action is not None and "handoff_from" not in refused.value.next_action
+
+
+@pytest.mark.asyncio
+async def test_send_answered_by_the_time_limit_is_reported_when_it_fails_later(
+    caller: pathlib.Path,
+    place: _Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    place.release.set()
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+        await _ended(agent_id)
+        monkeypatch.setattr(runner.RunnerManager, "send_message", AsyncMock(side_effect=RuntimeError("起動できない")))
+        place.takes = False
+        assert (await mcp_tools.send_message(agent_id, "追加の本文", timeout=0.1))["delivery"] == "reply_queued"
+        place.takes = True
+        place.ensure()
+        for thread in place.threads:
+            await asyncio.to_thread(thread.join)
+        code, out = await asyncio.to_thread(_wait, capsys)
+        assert code == 0 and "起動できない" in out and "追加の本文" in out, out
+
+
+@pytest.mark.asyncio
+async def test_send_while_waiting_for_a_child_does_not_report_the_waiting_reply(
+    caller: pathlib.Path, place: _Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = {
+        "status": "completed",
+        "agent_message": "待機中: a2-child",
+        "error": {turn_state.HELD_RESULT_FINALIZED_KEY: True},
+    }
+    send = runner.RunnerManager.send_message
+    previous = [waiting, {"status": "completed", "agent_message": "渡す間に終わった返答"}]
+
+    async def deliver(self: runner.RunnerManager, session_id: str, prompt: str) -> Any:
+        return {**await send(self, session_id, prompt), "previous_result": previous.pop(0)}
+
+    monkeypatch.setattr(runner.RunnerManager, "send_message", deliver)
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+        for body in ("途中の追加", "次の追加"):
+            await mcp_tools.send_message(agent_id, body)
+        place.release.set()
+        await _ended(agent_id)
+        with agents_db.connect() as connection:
+            reports = agents_db.pending_reports(connection, [agent_id])
+    messages = [json.loads(report["body"])["agent_message"] for report in reports]
+    assert "待機中: a2-child" not in messages and "渡す間に終わった返答" in messages, messages

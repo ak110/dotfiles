@@ -305,6 +305,11 @@ def _raised(error: Mapping[str, Any]) -> Exception:
     return raised
 
 
+def _acknowledge(message_id: int, response: Mapping[str, Any]) -> bool:
+    with agents_db.connect() as connection:
+        return agents_db.acknowledge(connection, message_id, response)
+
+
 def _read_response(message_id: int) -> dict[str, Any] | None:
     with agents_db.connect() as connection:
         value = agents_db.message(connection, message_id)["response"]
@@ -343,13 +348,16 @@ async def send(agent_id: str, prompt: str | None, *, timeout: float, delivery_id
     try:
         response = await _response(message_id, timeout)
     except TimeoutError:
-        # 追送は残っているので失われない。担当が受け取れるようになった時に届く。  # pyfltr: allow-comment
-        return {
+        # 追送は残っているので失われない。後で配送できなければ、DBに残すこの答えを見て通知が作られる。  # pyfltr: allow-comment
+        queued: dict[str, Any] = {
             "delivery": "reply_queued",
             "next_action": (
                 "追送は保存済みで、担当が受け取れる時に届く。同じ本文を送り直さず、`atk agents wait`で結果を受け取る"
             ),
         }
+        if await asyncio.to_thread(_acknowledge, message_id, queued):
+            return queued
+        response = await _response(message_id)
     if (error := response.get("error")) is not None and "message" in error:
         raise _raised(error)
     return response

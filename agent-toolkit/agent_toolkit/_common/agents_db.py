@@ -5,7 +5,8 @@
 PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
 
 `agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
-ほかの主体は`messages`へ1行を足すだけで、状態を見て分岐しないため、終わりと追送が重なっても依頼を失わない。
+例外は、引き受けのない起動の取り下げ（`withdraw`）と、追送の時に常駐を待たせる`retry_at`（`post`）である。
+ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
 トランザクションの中ではファイル・Git・ネットワーク・子プロセスを使わない。
 """
 
@@ -346,12 +347,14 @@ def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[st
         _answer(connection, {message_id: response})
 
 
-def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
-    """担当へ渡す前の依頼に、受け付けた旨だけを返す。依頼は未処理のまま残る。  pyfltr: allow-comment"""
+def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
+    """未処理の依頼に、受け付けた旨だけを返す。既に返答があれば、書かずに偽を返す。  pyfltr: allow-comment"""
     with transaction(connection):
-        connection.execute(
-            "UPDATE messages SET response=? WHERE id=? AND consumed_at IS NULL",
-            (json.dumps(response, ensure_ascii=False), message_id),
+        return bool(
+            connection.execute(
+                "UPDATE messages SET response=? WHERE id=? AND consumed_at IS NULL",
+                (json.dumps(response, ensure_ascii=False), message_id),
+            ).rowcount
         )
 
 
@@ -359,7 +362,26 @@ def start_request(connection: sqlite3.Connection, agent_id: str) -> int:
     return connection.execute("SELECT id FROM messages WHERE agent_id=? AND kind='start'", (agent_id,)).fetchone()["id"]
 
 
+DELIVERED = frozenset({"steered", "reply_started"})
+
+
+def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
+    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment"""
+    request = message(connection, message_id)
+    if request["kind"] != "send" or request["response"] is None or response.get("delivery") in DELIVERED:
+        return
+    error = response.get("error") or {}
+    reason = error.get("message") or error or response.get("delivery")
+    text = (
+        f"受け付けたと答えた追送を配送できなかった。理由: {reason}\n"
+        f"必要なら同じ本文を`send_message`で送り直す。本文: {json.loads(request['body'])['prompt']}"
+    )
+    _insert(connection, request["agent_id"], "notice", {"sent_at": now(), "body": text})
+
+
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
+    for message_id, response in answers.items():
+        _report_undelivered(connection, message_id, response)
     connection.executemany(
         "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
         [(json.dumps(response, ensure_ascii=False), now(), message_id) for message_id, response in answers.items()],
