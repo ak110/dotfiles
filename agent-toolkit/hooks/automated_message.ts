@@ -118,8 +118,8 @@ export const runtimeNotices = {
 
 export function sendRouteNotice({ tool, listed }: { tool: string; listed: boolean }): string {
   return automatedMessage(listed ? "send-to-user-contract" : "send-to-user-search", "notice",
-    "ツール呼び出しが続く本文は `send_to_user`。質問と承認は `AskUserQuestion`、他の最後の回答は通常のテキスト。送達後は新しい結果とユーザーにしてもらう操作。" +
-    (listed ? `REPL: \`await tools['${tool}']({message})\`。` : `検索対象: \`${tool}\`。`) +
+    "ツール呼び出しが続く本文は `send_to_user`。質問と承認は本文で聞かず `AskUserQuestion`。最後の回答は通常のテキスト。送達後は新しい結果とユーザーに頼む操作。" +
+    (listed ? `REPL: \`await tools['${tool}']({message})\`（文字列を返す）。` : `検索対象: \`${tool}\`。`) +
     "長い報告前は `send_to_user_preflight`。検索は `searchTools`。");
 }
 
