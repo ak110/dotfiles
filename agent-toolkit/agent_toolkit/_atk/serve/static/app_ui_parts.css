@@ -156,6 +156,8 @@
   @media (width <= 48rem) {
     .ui-panel[data-size="page"] { padding: var(--space-3); }
   }
+  /* 区画の見出し。続く行から離す。 pyfltr: allow-comment */
+  .ui-panel-title { padding-block-end: var(--space-row); }
   /* 区画の中の通知は、見出しと前後の内容から同じ間隔で離す。 pyfltr: allow-comment */
   .ui-panel > .ui-notice { margin-block: var(--space-2); }
   /* 区画の中の読み込み中・空の表示は、区画の余白に合わせて二重に字下げしない。 pyfltr: allow-comment */

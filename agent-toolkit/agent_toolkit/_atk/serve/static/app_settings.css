@@ -114,7 +114,10 @@
 .settings-content details.settings-row {
   border-block-start: 1px solid var(--color-border);
 }
-.settings-content .settings-section-heading + .settings-row { border-block-start: 0; }
+/* pyfltr: allow-comment 検索で一部の行を隠した時も、見えている最初の行だけは罫線を引かない。 */
+.settings-content details.settings-row:not([hidden], [data-search-excluded]):not(.settings-row:not([hidden], [data-search-excluded]) ~ *) {
+  border-block-start: 0;
+}
 .settings-content details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
 /* 開閉する項目の行（ui-disclosure-row）。 pyfltr: allow-comment */
 .settings-content details.settings-row > summary {

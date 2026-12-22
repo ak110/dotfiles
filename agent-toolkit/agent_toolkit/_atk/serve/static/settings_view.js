@@ -230,7 +230,7 @@ export function createSettingsView({content, navigation, actions}) {
       target.id = `settings-group-${id}`;
       target.dataset.settingsGroup = id;
       const header = element("header", "", "settings-section-heading");
-      const heading = element("h3", title, "section-heading");
+      const heading = element("h3", title, "section-heading ui-panel-title");
       heading.id = `settings-group-${id}-heading`;
       target.setAttribute("aria-labelledby", heading.id);
       const link = element("a", "", "settings-guide ui-corner");

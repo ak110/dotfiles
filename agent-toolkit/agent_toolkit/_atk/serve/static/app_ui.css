@@ -221,7 +221,8 @@
   .ui-disclosure-row-body :is(p, ul) { margin: 0; }
   @media (width <= 48rem) {
     .ui-disclosure-row > summary { row-gap: var(--space-1); }
-    .ui-disclosure-row > summary > .ui-disclosure-row-line { padding-inline-start: var(--space-5); }
+    /* 開閉の印の幅（文字の大きさの半分）と、印の後ろの間隔の分だけ字下げする。 pyfltr: allow-comment */
+    .ui-disclosure-row > summary > .ui-disclosure-row-line { padding-inline-start: calc(var(--space-3) + 0.5 * var(--font-size-base)); }
     .ui-disclosure-row-body { padding-inline-start: var(--space-2); }
   }
   /* ラベルの列と値の列の格子。列の幅は使う側が決める。 pyfltr: allow-comment */
@@ -433,7 +434,8 @@
   @media (width <= 38rem) {
     .ui-dialog-header[data-stack-narrow] {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto var(--control-height);
+      /* 閉じるの列は、アイコンの左の余白を除いた幅にし、幅320でも日付の付いたファイル名を1行に収める。 pyfltr: allow-comment */
+      grid-template-columns: minmax(0, 1fr) auto calc(var(--control-height) - var(--space-3));
       /* 状態を読み込む間も2段目の場所を取り、読み込みの前後で本文を動かさない。 pyfltr: allow-comment */
       grid-template-rows: auto minmax(1.75rem, auto);
       gap: 0;
@@ -443,7 +445,7 @@
     .ui-dialog-header[data-stack-narrow] > .page-heading > :first-child { grid-area: 1 / 1 / auto / 3; align-self: center; font-size: var(--font-size-body); }
     .ui-dialog-header[data-stack-narrow] > .page-heading > :last-child { grid-area: 2 / 1; place-self: center start; }
     .ui-dialog-header[data-stack-narrow] > .ui-actions { grid-area: 2 / 2 / auto / 4; margin-inline-end: calc(-1 * var(--space-row)); }
-    .ui-dialog-header[data-stack-narrow] > .ui-dialog-close { grid-area: 1 / 3; }
+    .ui-dialog-header[data-stack-narrow] > .ui-dialog-close { grid-area: 1 / 3; justify-self: end; }
   }
   /* 低い画面では折り返す操作欄が本文を押し潰すため、ダイアログ全体を1つのスクロール領域にする。 pyfltr: allow-comment */
   @media (height <= 30rem) {
