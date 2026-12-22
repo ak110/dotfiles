@@ -224,12 +224,23 @@ def same_window(first: float, second: float) -> bool:
     return abs(first - second) <= SAME_WINDOW_SECONDS
 
 
-def window_mark(resets_at: float | None) -> int | None:
+def reset_mark(resets_at: float) -> int:
     """解除予定を`same_window`の幅で丸めた値。並べて比べられない、版やダイジェストの材料に使う。  pyfltr: allow-comment
 
     丸めの境目をまたぐ揺れだけは別の値になる。窓の切り替わりは幅より大きくずれるため、必ず別の値になる。
     """
-    return None if resets_at is None else round(resets_at / SAME_WINDOW_SECONDS)
+    return round(resets_at / SAME_WINDOW_SECONDS)
+
+
+def window_mark(resets_at: float | None, used_percent: float | None, *, rejected: bool | None) -> int | str | None:
+    """窓の切り替わりだけで変わる値。  pyfltr: allow-comment
+
+    未使用の窓の解除予定は「観測時刻＋窓の長さ」で、切り替わらなくても観測のたびに先へ動くため、解除予定を使わない。
+    使い始めと、使用中の窓から未使用の窓への切り替わりでは変わる。
+    """
+    if resets_at is None:
+        return None
+    return "unused" if used_percent == 0 and not rejected else reset_mark(resets_at)
 
 
 def codex_weekly_window(

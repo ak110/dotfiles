@@ -376,6 +376,35 @@ def test_only_changed_limits_displace_the_claim_and_the_decision(
         assert store.snapshot().current is not None
 
 
+@pytest.mark.parametrize("phase", range(0, 600, 100))
+def test_unused_window_moving_forward_keeps_the_claim_and_the_decision(tmp_path: Path, phase: int) -> None:
+    """未使用の窓の解除予定は観測のたびに先へ動くが、使い始めるまでは窓の切り替わりに数えない。  pyfltr: allow-comment"""
+    clock = _Clock()
+    store = allocation.Store(tmp_path, "test", clock=clock)
+    _seed(store)
+
+    def observe(used: float, resets_at: float) -> None:
+        clock.now += 1
+        store.record_observation(
+            _window(clock.now, used_percent=used, resets_at=resets_at), commit_guard=lambda: nullcontext(True)
+        )
+
+    first = 600_000.0 + phase
+    observe(0, first)
+    claim = store.claim(ttl=20)
+    assert claim
+    observe(0, first + 309)
+    assert store.commit(claim, _DECISION)
+    observe(0, first + 618)
+    assert store.snapshot().current is not None
+    observe(1, first + 620)
+    assert store.snapshot().current is None
+    claim = store.claim(ttl=20)
+    assert claim
+    observe(0, first + 900)
+    assert not store.commit(claim, _DECISION), "使用中から未使用への切り替わりは窓の交代である"
+
+
 def test_changed_work_displaces_the_claim(tmp_path: Path) -> None:
     store = allocation.Store(tmp_path, "test", clock=_Clock())
     claim = store.claim(ttl=20)

@@ -259,7 +259,7 @@ def review_basis(
     if snapshot.cutover:
         boundaries.append(snapshot.cutover.temporary_until)
     now = time.time()
-    elapsed = [usage_forecast.window_mark(stamp) for stamp in boundaries if stamp is not None and stamp <= now]
+    elapsed = [usage_forecast.reset_mark(stamp) for stamp in boundaries if stamp is not None and stamp <= now]
     reputation = _REPUTATION.read_text(encoding="utf-8")
     config = config_settings.load_config()
     gemini = [
@@ -269,7 +269,13 @@ def review_basis(
         config.get("gemini_payg_account"),
     ]
     limits = [
-        [row["window_id"], row["scope"], row["rejected"], row["contract"], usage_forecast.window_mark(row["resets_at"])]
+        [
+            row["window_id"],
+            row["scope"],
+            row["rejected"],
+            row["contract"],
+            usage_forecast.window_mark(row["resets_at"], row["used_percent"], rejected=row["rejected"]),
+        ]
         for row in windows
     ]
     accounts = [snapshot.revisions.permission, snapshot.work_revision, [row.limits() for row in snapshot.observations]]

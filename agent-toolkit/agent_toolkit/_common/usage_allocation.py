@@ -91,8 +91,10 @@ class Observation(_Record):
             "windows": {"__all__": {"observed_at", "used_percent", "resets_at", *windows}},
         }
         values = self.model_dump(mode="json", exclude=exclude)
-        # 同じ窓でも観測ごとに揺れる解除予定は、窓の切り替わりだけが差になる値へ丸める。  pyfltr: allow-comment
-        values["resets"] = [usage_forecast.window_mark(window.resets_at) for window in self.windows or ()]
+        values["resets"] = [
+            usage_forecast.window_mark(window.resets_at, window.used_percent, rejected=window.rejected)
+            for window in self.windows or ()
+        ]
         return values
 
 

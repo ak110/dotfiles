@@ -845,6 +845,14 @@ def test_review_is_saved_while_usage_moves_and_refused_when_limits_change(tmp_pa
     latest["value"] = window(used_percent=90)
     assert usage_control.projection()["current"] and not usage_control.review_due()
 
+    latest["value"] = window(used_percent=0)
+    claim = usage_control.review("claim", None)["claim"]
+    assert claim
+    latest["value"] = window(used_percent=0, resets_at=window()["resets_at"] + 900)
+    assert commit()["current"]
+    latest["value"] = window(used_percent=0, resets_at=window()["resets_at"] + 1800)
+    assert usage_control.projection()["current"] and not usage_control.review_due()
+
     latest["value"] = window(rejected=True)
     assert usage_control.review_due()
     claim = usage_control.review("claim", None)["claim"]
