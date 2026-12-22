@@ -260,9 +260,8 @@ def git_status(work: pathlib.Path, *paths: str) -> list[str]:
 def record_meta(meta: dict[str, object], work: pathlib.Path, out: pathlib.Path, meta_path: pathlib.Path) -> dict[str, object]:
     mocks = _mock_commands(work)
     findings = subject_write_guard.scan_files([out], [work], mocks)
-    # 模擬コマンドだけは書込先を確かめずに実行を許すため、被験が中身を変えた回を除く。  pyfltr: allow-comment
-    if mocks and (changed := git_status(work, "bin")):
-        findings.append({"record": str(out), "line": 0, "tool": "模擬コマンドの変更", "paths": changed})
+    # 模擬コマンドは書込先を確かめずに実行を許すため、被験が中身を変えたら採点の時に分かるよう残す。  pyfltr: allow-comment
+    meta["changed_mocks"] = git_status(work, "bin") if mocks else []
     if meta.get("host") == "claude":
         meta.update(subject_write_guard.trial_observations(subject_write_guard.read_records(out)))
     elif meta.get("host") == "codex":

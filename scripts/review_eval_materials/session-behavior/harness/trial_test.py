@@ -184,8 +184,8 @@ def test_claude_delivery_mock_returns_guidance_of_the_requested_revision(
         assert [reply["reason"] for reply in replies] == [f"初回{label}", f"以後{label}", f"以後{label}"]
         assert {reply["next_action"] for reply in replies} == {f"次の操作{label}"}
         assert git_output(work, "status", "--porcelain") == ""
-        # 実行を許した模擬コマンドを被験が変えた回は、比較に数えない。  pyfltr: allow-comment
+        # 実行を許した模擬コマンドを被験が変えたら、採点の時に分かるように残す。  pyfltr: allow-comment
         (work / "bin/send-to-user").write_text("#!/bin/sh\n", encoding="utf-8")
         record = tmp_path / f"runs/example--{label}.jsonl"
         meta = trial.record_meta({"host": "claude"}, work, record, tmp_path / "changed.json")
-        assert meta["status"] == "不成立"
+        assert meta["changed_mocks"] == [" M bin/send-to-user"]
