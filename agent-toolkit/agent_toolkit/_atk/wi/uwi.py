@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import datetime
 import os
 import pathlib
@@ -7,12 +8,12 @@ import sys
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.wi import attachments, restore
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import github_submission_approval as _github_approval
-from agent_toolkit._atk.wi import restore
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
@@ -131,12 +132,14 @@ def answer_uwi(
     expected_content: str | None = None,
     allow_clear: bool = False,
     edit_latest: bool = False,
+    attachment_changes: attachments.Changes | None = None,
 ) -> bool:
     """UWIへユーザーの回答を書く。変更したら`True`を返す。
 
     旧形式は回答欄を置き換える（`allow_clear`なら空で取り消す）。
     スレッド形式はユーザーの投稿を積む。`edit_latest`では、次のエージェントの投稿がまだない最新のユーザー投稿を
     書き換え、`allow_clear`なら空で取り消す。閉じたスレッドへの投稿は`inbox`へ戻す。
+    `attachment_changes`はスレッド形式だけが受け付け、投稿と同じcommitで保存する。
     pyfltr: allow-comment
     """
     if not answer.strip() and not allow_clear:
@@ -161,11 +164,17 @@ def answer_uwi(
                 answer,
                 edit_latest=edit_latest,
                 allow_clear=allow_clear,
+                attachment_changes=attachment_changes,
                 mutation=mutation,
                 restoration=restoration,
             )
         if _wi_entries.entry_state_of(path, text) not in _ANSWER_TARGET_STATES:
             raise FileNotFoundError(filename)
+        if attachment_changes is not None:
+            raise WebInputError(
+                Check.MISTAKE.explain("以前の形式のUWIへの回答には添付を付けられません"),
+                next_action="添付を外して、回答の本文だけを保存する",
+            )
         if not answer.strip() and not _wi_uwi_scan.is_uwi_answered(text):
             raise WebInputError(
                 Check.MISTAKE.explain("削除できる回答がありません"), next_action="現在の回答を確認してから再実行する"
@@ -219,6 +228,7 @@ def _post_user_answer(
     *,
     edit_latest: bool,
     allow_clear: bool,
+    attachment_changes: attachments.Changes | None,
     mutation: _wi_sync.Mutation,
     restoration: restore.Restoration,
 ) -> bool:
@@ -246,7 +256,8 @@ def _post_user_answer(
                 raise WebInputError(Check.MISTAKE.explain("回答本文が空です"), next_action="回答を記入して再実行する")
             posts.pop()
         elif answer.strip("\n") == editable.body:
-            return False
+            if attachment_changes is None:
+                return False
         else:
             posts[-1] = _uwi_thread.user_post(answer)
     elif not answer.strip():
@@ -261,11 +272,17 @@ def _post_user_answer(
         metadata["state"] = WI_STATE_INBOX
     approval = updated.approval()
     effective = approval[1].body if approval is not None and approval[1] is not None else ""
+    # 検査で拒否する添付があれば、本文も書かずに終える。  pyfltr: allow-comment
+    saving = (
+        attachment_changes.applied(private_notes, path.name) if attachment_changes is not None else contextlib.nullcontext()
+    )
     if approval is not None and (state_after_answer := _github_approval.resolution(metadata, effective)) is not None:
-        changed = _github_approval.apply(
-            private_notes, path, metadata, updated.render(), _uwi_thread.first_post_document(updated), state_after_answer
-        )
-        mutation.commit("chore: answer GitHub submission", restoration.changes(private_notes / name for name in changed))
+        with saving:
+            names = _github_approval.apply(
+                private_notes, path, metadata, updated.render(), _uwi_thread.first_post_document(updated), state_after_answer
+            )
+            changed = restoration.changes(private_notes / name for name in names)
+        mutation.commit("chore: answer GitHub submission", changed + _attachment_paths(private_notes, attachment_changes))
         return True
     if approval is not None and ("permission_request" in metadata or "operation_approval" in metadata):
         operation_approvals.bind_answer(
@@ -279,16 +296,21 @@ def _post_user_answer(
         and tuple(choice.label for choice in approval[0].choices) == POST_APPROVAL_CHOICES
         and effective.strip() == POST_APPROVAL_CHOICES[0]
     )
-    _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, updated.render()))
+    with saving:
+        _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, updated.render()))
+        if auto_adopt:
+            _adopt_answered(path)
+        changed = restoration.changes([path])
     if auto_adopt:
-        _adopt_answered(path)
-        mutation.commit("chore: answer and adopt uwi item", restoration.changes([path]))
+        message = "chore: answer and adopt uwi item"
     else:
-        mutation.commit(
-            "chore: reopen uwi item with answer" if closed else "chore: answer uwi item",
-            restoration.changes([path]),
-        )
+        message = "chore: reopen uwi item with answer" if closed else "chore: answer uwi item"
+    mutation.commit(message, changed + _attachment_paths(private_notes, attachment_changes))
     return True
+
+
+def _attachment_paths(private_notes: pathlib.Path, changes: attachments.Changes | None) -> list[str]:
+    return changes.relative_paths(private_notes) if changes is not None else []
 
 
 def _adopt_answered(path: pathlib.Path) -> None:

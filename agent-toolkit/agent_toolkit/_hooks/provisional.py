@@ -51,8 +51,7 @@ def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool =
         }
         path = managed_temp.resolve_session_temp(session) / f"wi-policy-{_digest(data)[:16]}.json"
         atomic_file.atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2))
-        skill = plugin_resources.plugin_root() / "skills" / "work-contract" / "SKILL.md"
-        body = notice_render.provisional_changes(path=str(path), skill=str(skill), full=full)
+        body = notice_render.provisional_changes(path=str(path), full=full)
     except OSError, ValueError, RuntimeError, subprocess.SubprocessError, managed_temp.ManagedTempError:
         if suspended and not start:
             return ""

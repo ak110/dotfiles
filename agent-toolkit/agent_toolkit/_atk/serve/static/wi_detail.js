@@ -25,7 +25,7 @@ import {
   REFERENCE, attachmentUrl, createAttachmentInput
 } from "./wi_attachments.js";
 import {
-  BASE_PATH, setUpdateError, setDisplayedReadError
+  BASE_PATH, markUnedited, setUpdateError, setDisplayedReadError
 } from "./common.js";
 
 import {closeWiReferences, configureWiReferences, entryPageUrl, linkWiReferences, wiLink} from "./wi_reference.js";
@@ -38,6 +38,21 @@ configureWiReferences(renderDetailView, entry => {
 export const editAttachments = createAttachmentInput({
   prefix: 'edit', dropZone: byId('detail-dialog'), refusal: () => byId('edit-panel').hidden ? null : ''
 });
+
+export const answerAttachments = createAttachmentInput({
+  prefix: 'answer', contentId: 'answer-input', dropZone: byId('detail-dialog'),
+  refusal: () => byId('answer-panel').hidden || wiState.currentEntry?.thread !== true ? null : '',
+  owned: editingPostAttachments
+});
+
+// 書き換え中の投稿だけが参照する添付の名前を返す。エージェントやほかの投稿の添付は含めない。 pyfltr: allow-comment
+function editingPostAttachments(entry) {
+  if (!wiState.editingPostId) return new Set();
+  const names = posts => posts.flatMap(post =>
+    [...`${post.body ?? ''}\n${post.verification ?? ''}`.matchAll(REFERENCE)].map(match => match[1]));
+  const others = new Set(names(entry.posts.filter(post => post.id !== wiState.editingPostId)));
+  return new Set(names(entry.posts.filter(post => post.id === wiState.editingPostId)).filter(name => !others.has(name)));
+}
 
 function updateCurrentRowSelection() {
   document.querySelectorAll('.entry-select').forEach(button => {
@@ -207,6 +222,22 @@ function showPreviousAnswerControl(content, entry) {
   header.append(button);
 }
 
+// 直せるのは、エージェントの次の投稿がまだない最後の投稿だけ。 pyfltr: allow-comment
+function showAnswerEditControl(content, entry) {
+  if (entry.thread !== true || entry.answer_editable !== true) return;
+  const header = Array.from(content.querySelectorAll('.uwi-thread > .uwi-post')).at(-1)?.querySelector('.uwi-post-header');
+  if (!header) return;
+  const button = document.createElement('button');
+  button.id = 'edit-answer-button';
+  button.hidden = true;
+  button.type = 'button';
+  button.className = 'button-secondary';
+  button.textContent = '編集';
+  button.setAttribute('aria-label', `この${answerWord(entry)}を編集`);
+  button.addEventListener('click', enterAnswerEdit);
+  header.append(button);
+}
+
 function renderDetailView(entry, part) {
   part('detail-filename').textContent = entry.filename;
   const status = part('detail-state');
@@ -233,6 +264,7 @@ function renderDetailView(entry, part) {
   renderAttachmentReferences(content, entry);
   linkWiReferences(content, entry);
   showPreviousAnswerControl(content, entry);
+  if (part === byId) showAnswerEditControl(content, entry);
   renderMetadata(entry, part('detail-metadata'));
 }
 
@@ -253,24 +285,30 @@ export function setDetailMode(mode) {
   // スレッド形式のUWIは閉じた後も返信でき、返信するとinboxへ戻る。 pyfltr: allow-comment
   const answering = !mutating && answerableEntry(wiState.currentEntry);
   const thread = wiState.currentEntry?.thread === true;
+  const editingAnswer = answering && wiState.editingPostId !== '';
   // pyfltr: allow-comment 回答を求めない報告は確認の操作を出し、確認で採用済みへ移す。スレッド形式の報告には返信もできる。
   const report = wiState.currentEntry?.report === true;
   const word = answerWord(wiState.currentEntry);
   byId('answer-panel').hidden = !answering;
   byId('answer-panel').setAttribute('aria-label', report ? '報告の確認' : word === '返信' ? '返信' : '質問への回答');
   byId('answer-row').hidden = report && !thread;
-  byId('answer-input').placeholder = previousAnswer(wiState.currentEntry) ? `新しい${word}を入力` : `${word}を入力`;
+  const posted = previousAnswer(wiState.currentEntry) !== null || wiState.currentEntry?.answer_editable === true;
+  byId('answer-input').placeholder = posted && !editingAnswer ? `新しい${word}を入力` : `${word}を入力`;
   byId('save-answer-button').textContent = `${word}を保存`;
   const answered = wiState.currentEntry?.answered === true;
   byId('answer-input').required = !answered && !report;
-  byId('answer-clear-hint').hidden = thread ? wiState.currentEntry?.answer_editable !== true : !answered;
+  byId('answer-clear-hint').hidden = thread ? !editingAnswer : !answered;
   byId('answer-clear-hint').textContent = thread
-    ? `エージェントの次の投稿までは、この${word}を書き換えるか、空にして保存して取り消せます。`
+    ? `最後の${word}を書き換えています。空にして保存すると取り消せます。`
     : '空にして保存すると未回答に戻ります。';
+  byId('answer-attachment-button').hidden = !thread;
+  byId('cancel-answer-edit-button').hidden = !editingAnswer;
+  const editAnswer = byId('edit-answer-button');
+  if (editAnswer) editAnswer.hidden = !answering || editingAnswer;
   const waiting = wiState.displayMode === 'waiting' && answering;
   // スレッド形式の報告は判断待ちでも返信を保存できる。 pyfltr: allow-comment
   const replyableReport = report && thread;
-  byId('save-answer-button').hidden = waiting;
+  byId('save-answer-button').hidden = waiting || (report && !thread);
   byId('save-next-answer-button').hidden = !waiting || (report && !replyableReport);
   byId('confirm-report-button').hidden = !answering || waiting || !report || !mutable;
   byId('confirm-report-next-button').hidden = !waiting || !report || !mutable;
@@ -367,10 +405,14 @@ export function waitingAnswerSavable() {
   const entry = wiState.currentEntry;
   if (!entry || wiState.waitingSavedFilename === entry.filename || !MUTABLE_STATES.has(entry.state)) return false;
   if (entry.report === true) {
-    return entry.thread === true && answerInputChanged() &&
-      (byId('answer-input').value.trim() !== '' || entry.answer_editable === true);
+    return entry.thread === true && answerInputChanged() && answerFilled();
   }
-  return entry.answered === false || entry.answered === true && answerInputChanged();
+  return entry.answered === false || entry.answered === true && answerInputChanged() && (entry.thread !== true || answerFilled());
+}
+
+// 会話形式で保存する中身があるか。書き換え中の空の保存は、投稿の取り消しとして扱う。 pyfltr: allow-comment
+function answerFilled() {
+  return byId('answer-input').value.trim() !== '' || answerAttachments.hasPending() || wiState.editingPostId !== '';
 }
 
 function renderAnswerChoices(entry) {
@@ -423,15 +465,24 @@ export function focusLatestPost() {
 
 export function displayEntry(entry) {
   // 同じ項目の再表示（外部変更の反映など）では、入力途中の回答を保持する。
-  const keepTypedAnswer = entryKey(wiState.currentEntry) === entryKey(entry) && answerInputChanged();
+  const sameEntry = entryKey(wiState.currentEntry) === entryKey(entry);
+  const changed = sameEntry && answerInputChanged();
+  const saved = changed && answerSavedIn(entry);
+  const keepTypedAnswer = changed && !saved;
+  // 書き換え中の投稿が最後でなくなれば、残した入力は新しい投稿になる。 pyfltr: allow-comment
+  if (!sameEntry || saved || entry.answer_editable !== true || entry.posts?.at(-1)?.id !== wiState.editingPostId) {
+    wiState.editingPostId = '';
+  }
   wiState.currentEntry = entry;
   if (!byId('detail-view')) {
     const template = byId('detail-view-template');
     template.after(template.content.cloneNode(true));
   }
   if (wiState.waitingSavedFilename !== entry.filename) wiState.waitingSavedFilename = '';
-  byId('answer-input').dataset.initialValue = entry.answer || '';
-  if (!keepTypedAnswer) byId('answer-input').value = entry.answer || '';
+  if (keepTypedAnswer) {
+    byId('answer-input').dataset.initialValue = openingAnswer(entry);
+    answerAttachments.refresh(entry);
+  } else resetAnswerInput();
   wiState.detailRefreshRequired = false;
   byId('decision-note').value = '';
   setTextMessage('detail-alert', '');
@@ -555,6 +606,8 @@ export function closeDetailDialog({updateUrl = true, force = false} = {}) {
   closeDeleteDialog({restoreFocus: false});
   closeDialog(detailDialog, {restoreFocus: false});
   wiState.currentEntry = null;
+  wiState.editingPostId = '';
+  answerAttachments.reset();
   wiState.unconfirmedDetailSave = null;
   wiState.waitingSavedFilename = '';
   wiState.detailOriginKey = '';
@@ -683,7 +736,7 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
   }
   // 編集・採否のモードと、閲覧中に入力途中の回答がある場合は、入力を保持して保存を止める。
   // 入力が最新内容の回答と同じなら保存済みである（commitだけ失敗した保存の再表示など）ため、保護せずに表示を更新する。
-  const unsavedAnswer = answerInputChanged() && byId('answer-input').value !== (resolvedEntry.answer || '');
+  const unsavedAnswer = answerInputChanged() && !answerSavedIn(resolvedEntry);
   if (mode !== 'view' || unsavedAnswer) {
     wiState.currentEntry = {...wiState.currentEntry, state: resolvedEntry.state};
     wiState.detailOriginKey = entryKey(wiState.currentEntry);
@@ -759,9 +812,51 @@ export async function reloadEditFromLatest() {
 // 編集・コメント・採否のモードでは回答欄を隠すが、入力途中の回答は保持しているため、表示状態ではなく回答できる項目かで判定する。
 export function answerInputChanged() {
   const answerable = answerableEntry(wiState.currentEntry);
-  return answerable && byId('answer-input').value !== (wiState.currentEntry.answer || '');
+  return answerable && (byId('answer-input').value !== openingAnswer(wiState.currentEntry) || answerAttachments.changed());
 }
 
+// 会話形式の回答欄は新しい投稿のために空で開き、書き換え中だけ直す投稿の文を入れる。 pyfltr: allow-comment
+function openingAnswer(entry) {
+  return entry.thread === true && !wiState.editingPostId ? '' : entry.answer || '';
+}
+
+function resetAnswerInput() {
+  byId('answer-input').value = openingAnswer(wiState.currentEntry);
+  markUnedited(byId('answer-input'));
+  setFieldError(byId('answer-input'), byId('answer-input-error'), '');
+  answerAttachments.reset(wiState.currentEntry);
+}
+
+// 入力が`entry`に保存済みかを返す。会話形式では、`base`になかった同じ文の自分の投稿があれば保存済みとみなす。 pyfltr: allow-comment
+// 応答を失った保存の後に入力を残すと、同じ文を2回投稿させるため。 pyfltr: allow-comment
+export function answerSavedIn(entry, base = wiState.currentEntry) {
+  const answer = byId('answer-input').value.trim();
+  if (entry.thread !== true) return (entry.answer || '') === answer;
+  const posts = entry.posts ?? [];
+  const editing = wiState.editingPostId;
+  if (!answer) return editing !== '' && !posts.some(post => post.id === editing) && !answerAttachments.hasPending();
+  const known = new Set((base.posts ?? []).map(post => post.id).filter(id => id !== editing));
+  return posts.some(post => post.author === 'user' && post.kind === 'answer' && !known.has(post.id) &&
+    post.body.trim() === answer) && answerAttachments.savedIn(entry);
+}
+
+function enterAnswerEdit() {
+  const entry = wiState.currentEntry;
+  if (!entry || entry.answer_editable !== true || wiState.detailRefreshRequired || wiState.detailMutationPending) return;
+  if (answerInputChanged() && !window.confirm(`入力した${answerWord(entry)}を破棄しますか？`)) return;
+  wiState.editingPostId = entry.posts.at(-1).id;
+  resetAnswerInput();
+  setDetailMode('view');
+  byId('answer-input').focus();
+}
+
+function cancelAnswerEdit() {
+  if (answerInputChanged() && !window.confirm('入力した変更を破棄しますか？')) return;
+  wiState.editingPostId = '';
+  resetAnswerInput();
+  setDetailMode('view');
+  byId('edit-answer-button')?.focus();
+}
 
 export function enterUserComment() {
   if (!wiState.currentEntry || wiState.currentEntry.user_comment_editable !== true) return;
@@ -802,5 +897,6 @@ byId('cancel-decision-button').addEventListener('click', () => {
   if (action === 'reject') byId('detail-more').open = true;
   byId(`${action}-button`).focus();
 });
+byId('cancel-answer-edit-button').addEventListener('click', cancelAnswerEdit);
 byId('cancel-detail-edit-button').addEventListener('click', cancelDetailEdit);
 byId('cancel-detail-comment-button').addEventListener('click', cancelDetailEdit);

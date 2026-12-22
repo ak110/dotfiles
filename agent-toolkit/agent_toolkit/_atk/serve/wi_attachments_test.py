@@ -6,7 +6,7 @@ import quart
 
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, state
-from agent_toolkit._atk.wi import attachments
+from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.serve_support import _write_detail_entry
 from agent_toolkit._testing.wi_entry_files import write_awi
@@ -211,3 +211,63 @@ async def test_only_attachment_routes_accept_an_item_sized_body(tmp_path: pathli
         assert response.status_code == 400
         assert "添付名に使用できない名前" in (await response.get_json())["error"]
     assert (await client.post("/api/entries/batch", json={"text": "x" * (17 * _MIB)})).status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_answer_posts_and_edits_keep_attachments_in_the_same_commit(tmp_path: pathlib.Path) -> None:
+    notes, app, _content = _repository(tmp_path)
+    entry = notes / "2026" / "12" / _NAME
+    header = "---\nstate: inbox\ntype: uwi\ntarget_repo: github.com/example/repo\nquestion_type: report\n---\n"
+    entry.write_text(header + uwi_thread.new_report_thread("# 報告: 並び順\n\n本文").render(), encoding="utf-8")
+    git.commit_all(notes, "UWI")
+    client = app.test_client()
+
+    async def answer(text: str, **fields: object) -> quart.Response:
+        payload = {"filename": _NAME, "answer": text, "expected_content": entry.read_text(encoding="utf-8"), **fields}
+        return await client.post("/api/entries/answer", json=payload)
+
+    def bodies() -> list[str]:
+        posts = uwi_thread.parse(uwi_thread.body_of(entry.read_text(encoding="utf-8"))).posts
+        return [post.body for post in posts if post.is_user]
+
+    def names() -> list[str]:
+        return [path.name for path in attachments.paths(notes, _NAME)]
+
+    first = await answer("1件目 attachment:a.txt", edit_latest=False, attachments=[_item("a.txt", b"a")])
+    assert first.status_code == 200, await first.get_data()
+    assert (await answer("2件目 attachment:b.txt", edit_latest=False, attachments=[_item("b.txt", b"b")])).status_code == 200
+    assert bodies() == ["1件目 attachment:a.txt", "2件目 attachment:b.txt"]
+    assert names() == ["a.txt", "b.txt", "old.txt"]
+    assert git.git_output(notes, "status", "--porcelain") == ""
+
+    # 拒否した添付があれば、投稿も書かない。  pyfltr: allow-comment
+    before = _snapshot(notes)
+    assert (await answer("3件目", edit_latest=False, attachments=[_item("a.txt", b"x")])).status_code == 400
+    assert (await answer("3件目", edit_latest="no")).status_code == 400
+    assert _snapshot(notes) == before
+
+    # 文が同じでも、添付の変更は保存する。  pyfltr: allow-comment
+    assert (await answer("2件目 attachment:b.txt", edit_latest=True, attachments=[_item("c.txt", b"c")])).status_code == 200
+    assert names() == ["a.txt", "b.txt", "c.txt", "old.txt"]
+    # `edit_latest`を省いた要求は、最後の投稿を書き換える。  pyfltr: allow-comment
+    assert (await answer("", removed_attachments=["b.txt", "c.txt"])).status_code == 200
+    assert bodies() == ["1件目 attachment:a.txt"]
+    assert names() == ["a.txt", "old.txt"]
+    assert git.git_output(notes, "status", "--porcelain") == ""
+
+
+@pytest.mark.asyncio
+async def test_old_format_answer_rejects_attachments_without_writing(tmp_path: pathlib.Path) -> None:
+    notes, app, _content = _repository(tmp_path)
+    entry = notes / "2026" / "12" / _NAME
+    header = "---\nstate: inbox\ntype: uwi\ntarget_repo: github.com/example/repo\n---\n"
+    marker = "<!-- ユーザーはこの行以降に回答を追記する -->"
+    entry.write_text(f"{header}\n## 質問\n\n問い\n\n## 回答\n\n{marker}\n", encoding="utf-8")
+    git.commit_all(notes, "UWI")
+    before = _snapshot(notes)
+    response = await app.test_client().post(
+        "/api/entries/answer", json={"filename": _NAME, "answer": "はい", "attachments": [_item("a.txt", b"a")]}
+    )
+    assert response.status_code == 400
+    assert "以前の形式" in (await response.get_json())["error"]
+    assert _snapshot(notes) == before
