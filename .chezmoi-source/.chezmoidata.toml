@@ -18,7 +18,8 @@ desktop_commander_mcp = ["stheno"]
 # 接続の規範の配布先は下の`[ssh_rule]`が別に定める。
 ssh_peers = ["stheno", "euryale"]
 
-# 私用ホストへのssh接続の規範（`~/.claude/rules/ssh-peer-hosts.local.md`）の配布。
+# 私用ホストへのssh接続の規範（`~/.claude/rules/ssh-peer-hosts.local.md`と、
+# そこが指す`~/.claude/skills/operate-ak110-projects/references/ssh-peer-hosts.local.md`）の配布。
 # `sources`の各ホストへ、`targets`から自分を除いた全ての接続先の接続方法を配る。
 # 公開後の反映の認可（`host_roles.ssh_peers`）とは別の定義で、ここへ足しても認可は広がらない。
 [ssh_rule]

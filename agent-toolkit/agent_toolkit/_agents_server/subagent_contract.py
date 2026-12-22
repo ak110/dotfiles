@@ -117,9 +117,14 @@ async def prepare_launch(prompt: str, request: str | pathlib.Path, warnings: lis
         _LOG.warning("委譲先の起動前に作業契約を用意できない", exc_info=True)
         warnings.append({"scope": "work-contract", "message": f"委譲先の作業契約を用意できない（{error}）。"})
         return delegated_session.split_own_contract_notice(prompt)[0]
-    notice = auto_message(
-        f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{path}\n"
+    reading = (
         "依頼文が読取範囲を限っていても、着手前にこの記録と、記録が参照する起動依頼（`startup-request.md`）を読んでください。\n"
+        if isinstance(request, pathlib.Path)
+        else "この記録と、記録が参照する起動依頼（`startup-request.md`）は、起動の本文と同じ内容です。"
+        "着手前には読まず、会話の圧縮後と再開時に、依頼文が読取範囲を限っていても読んでください。\n"
+    )
+    notice = auto_message(
+        f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{path}\n{reading}"
         "短い単発なら転記不要です。長期化・依頼変更時は案内文を目的に置き換え、3区分を整えます。反映済みの差分は転記しません。"
         "成果物の編集先が限定されていても、この通知が示す1ファイルに限り更新できます。実行環境が書き込みを拒否した場合は書き込まないでください。",
         source="agents-server",

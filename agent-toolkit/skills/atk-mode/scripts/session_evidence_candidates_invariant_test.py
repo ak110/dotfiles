@@ -6,6 +6,7 @@ import re
 import session_evidence_candidates as evidence_candidates
 import session_review_evidence as evidence
 from agent_toolkit._common import task_documents
+from agent_toolkit._testing.task_document_contract import role_body_with_output
 
 
 def test_subagent_outputs_have_recognized_first_lines() -> None:
@@ -18,7 +19,7 @@ def test_subagent_outputs_have_recognized_first_lines() -> None:
     for path in sorted(documents):
         if path.name in exceptions:
             continue
-        body = path.read_text(encoding="utf-8")
+        body = role_body_with_output(path)
         output = body.split("\n## 出力\n", 1)[1].split("\n## ", 1)[0]
         match = re.search(r"```text\n([^\n]+)", output)
         if match is None:
