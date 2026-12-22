@@ -28,6 +28,7 @@ from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 from agent_toolkit._common import codex_models, inherited_venv
 from agent_toolkit._testing import (
     git_repository,
+    helpers,
     isolation,
     review_bodies,
     review_table_support,
@@ -530,8 +531,8 @@ sweep._reclaim_space = slow_reclaim
         assert not done.exists(), "CLIが掃引完了後に戻った"
     finally:
         deadline = time.monotonic() + 20
-        while not log.exists() and time.monotonic() < deadline:
+        while (report := helpers.read_published(log)) is None and time.monotonic() < deadline:
             time.sleep(0.05)
     assert done.exists() and active.is_dir() and not idle.exists()
-    report = log.read_text(encoding="utf-8")
+    assert report is not None, "自動掃引の診断が記録されなかった"
     assert "idle-old" in report and "自動掃引後も空きが不足" in report

@@ -8,7 +8,7 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob, start_owned_process
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import helpers, late_descendant
 
 
 @pytest.mark.windows
@@ -64,11 +64,11 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
             late_descendant.assert_released(tmp_path)
             release.touch()
             deadline = time.monotonic() + 10
-            while not outside.exists():
+            while (published := helpers.read_published(outside)) is None:
                 if time.monotonic() >= deadline:
                     raise TimeoutError("明示離脱したコマンドが完了しませんでした")
                 time.sleep(0.01)
-            assert outside.read_text(encoding="utf-8") == "outside"
+            assert published == "outside"
         finally:
             release.touch()
             # Popen.__exit__が待つ前に、失敗時もJobの全所属を停止する。

@@ -270,12 +270,17 @@ answer = os.environ["OUTCOME"]
 with subprocess.Popen(["cmd.exe", "/d", "/c", sys.argv[1]], stdin=source, stdout=screen, stderr=screen) as cmd:
     try:
         deadline = time.monotonic() + 20
-        while not pid_file.exists():
+        while True:
+            try:
+                published = pid_file.read_text()
+                break
+            except (FileNotFoundError, PermissionError):
+                pass
             if time.monotonic() >= deadline or cmd.poll() is not None:
                 raise RuntimeError(("bootstrap", cmd.poll()))
             time.sleep(0.05)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        check_console(os.getpid(), cmd.pid, int(pid_file.read_text()))
+        check_console(os.getpid(), cmd.pid, int(published))
         if not kernel.GenerateConsoleCtrlEvent(0, 0):
             raise c.WinError()
         buffer = c.create_unicode_buffer(4096)
