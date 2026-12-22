@@ -59,7 +59,7 @@ def _deliveries(*routes: _Route) -> list[int]:
 async def test_same_owner_reaches_the_running_session_once(service: _Service, launcher: str, sender: str) -> None:
     """CLIが起動した担当と前任が起動した担当へ、後任のMCPとCLIから届き、無関係な担当は断る。  pyfltr: allow-comment
 
-    2026-12-22、実行中のCodexの担当2名への利用者の回答の追送が、別の会話のmanagerが持つために
+    2026-12-22、実行中のCodexの担当2名へのユーザーの回答の追送が、別の会話のmanagerが持つために
     `turn_unobserved`で断られ、古い前提のまま作業が続いた。
     """
     _record_orchestrators(service, "previous")
@@ -76,7 +76,7 @@ async def test_same_owner_reaches_the_running_session_once(service: _Service, la
     assert denied.is_error and delivery_class.parse(_text(denied)) != delivery_class.UNDETERMINED
     assert _deliveries(*routes.values(), lane) == [0, 0, 0, 0]
 
-    sent = await routes[sender][0]("send_message", session_id=session_id, prompt="利用者の回答")
+    sent = await routes[sender][0]("send_message", session_id=session_id, prompt="ユーザーの回答")
     assert not sent.is_error, sent.content
     assert _deliveries(routes[launcher]) == [1]
     assert sum(_deliveries(*routes.values(), lane)) == 1
@@ -98,7 +98,7 @@ async def test_send_after_the_turn_ends_resumes_once(service: _Service) -> None:
     cli = _join_cli(service, _supervisor_caller(service))
     current = _join_cli(service, _delegate_caller(service, "current"))
     session_id = await _start_settled(cli[0], service, "終了した担当")
-    sent = await current[0]("send_message", session_id=session_id, prompt="利用者の回答")
+    sent = await current[0]("send_message", session_id=session_id, prompt="ユーザーの回答")
     assert not sent.is_error, sent.content
     await _settle(service, session_id)
     assert sum(_deliveries(cli, current)) == 1
