@@ -147,7 +147,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 2026年12月22日、待機記録の作り直し、受理を確かめている伝言の取り消しと置き換え、状態を読めない時の扱い、引き継ぎの読み取りを変えた（WI 20261222-101825-001）。
 代用（`_World`）の待機記録は番号が戻らず、伝言の受付と状態の読み取りの失敗も起こさないため、変更はモデルが列挙しない分岐に閉じる。
 Linuxで`short`の点検回数の一致（7162回・7032回）と登録済みの変異6件の検出を確かめ、`wide`と`deep`は直前の全範囲の結果を使った。
-各変更は`supervisor_recovery_test.py`・`supervisor_messages_test.py`・`supervisor_handoff_continuity_test.py`が直接確かめる。
+各変更は`supervisor_recovery_test.py`・`supervisor_journal_sweep_test.py`・`supervisor_messages_test.py`・`supervisor_handoff_continuity_test.py`が直接確かめる。
 
 2026年12月22日、別の場所の監査による見送りを加えた（WI 20261221-114543-002）。
 Linuxで全範囲23件が成功した。
