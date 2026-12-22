@@ -82,6 +82,7 @@ class AppServerManager(
 
     START_FAILURE_EXCLUDES_CANDIDATE: typing.ClassVar[bool] = False
     """起動の例外は候補を変えても結果が変わらないため、次の候補へ進まずに委譲元へ返す。"""
+    ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = True
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = True
     """`turn/interrupt`はturnの識別子を要するため、中断の要求はturnの開始を待ってから送る。"""
     ORPHAN_TAKEOVER: typing.ClassVar[bool] = True

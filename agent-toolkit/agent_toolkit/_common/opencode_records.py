@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sqlite3
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,28 @@ from agent_toolkit._common import storage_locations
 from agent_toolkit._common.session_family import _CollectedRecord, _Record, _UnresolvedRecord
 
 
-def database_path() -> Path:
-    return storage_locations.user_directory("XDG_DATA_HOME", ".local/share", os.environ) / "opencode" / "opencode.db"
+def database_path(environment: Mapping[str, str] = os.environ) -> Path:
+    return storage_locations.user_directory("XDG_DATA_HOME", ".local/share", environment) / "opencode" / "opencode.db"
+
+
+def has_user_text(session_id: str, needle: str, environment: Mapping[str, str]) -> bool | None:
+    """会話に、`needle`を含むユーザーの入力があるかを返す。記録を読めない時はNoneを返す。  pyfltr: allow-comment"""
+    path = database_path(environment).resolve()
+    if not path.is_file():
+        return None
+    try:
+        with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=20.0)) as connection:
+            return (
+                connection.execute(
+                    "SELECT 1 FROM part JOIN message ON message.id = part.message_id"
+                    " WHERE message.session_id = ? AND json_extract(message.data, '$.role') = 'user'"
+                    " AND instr(json_extract(part.data, '$.text'), ?) > 0 LIMIT 1",
+                    (session_id, needle),
+                ).fetchone()
+                is not None
+            )
+    except sqlite3.Error:
+        return None
 
 
 def _object(value: str, source: str) -> dict[str, Any]:

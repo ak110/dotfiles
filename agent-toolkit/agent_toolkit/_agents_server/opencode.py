@@ -7,7 +7,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import context_usage, engine_availability, launch_prompts, session_errors
 from agent_toolkit._agents_server import plugin_root as plugin_roots
-from agent_toolkit._agents_server.cli_turn import CliTurnManager, finalize_turn
+from agent_toolkit._agents_server.cli_turn import CliTurnManager, finalize_turn, hold_for_children
 from agent_toolkit._agents_server.result_projection import action_detail
 from agent_toolkit._agents_server.state import LaunchKind, SessionState
 from agent_toolkit._common import host_homes, message_format
@@ -125,3 +125,4 @@ class OpenCodeManager(CliTurnManager):
                 f"OpenCode CLI returned no successful assistant output: exit={returncode}, stderr={stderr}"
             )
         finalize_turn(session, {"status": "completed", "agent_message": session.agent_message, "error": None})
+        hold_for_children(session)
