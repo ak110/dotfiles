@@ -11,6 +11,7 @@ from collections.abc import Generator, Iterable, Iterator
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import entries, sync
+from agent_toolkit._atk.wi.constants import HISTORY_NAME as HISTORY_NAME
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import contains_secret
@@ -22,7 +23,6 @@ _RETIRED_COUNTER = "cumulative-bytes"
 """旧版が全WIの合計を書くファイル。旧版が動くホストのために残し、読み書きしない。  pyfltr: allow-comment"""
 
 
-HISTORY_NAME = "history.md"
 HISTORY_MARKER = re.compile(
     r"^<!-- atk:history:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}) -->\r?\n", re.MULTILINE
 )

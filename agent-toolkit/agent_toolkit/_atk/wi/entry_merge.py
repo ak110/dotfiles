@@ -19,8 +19,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._atk.wi import frontmatter
-from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES, WI_TYPE_AWI, normalized_wi_type
-lazy from agent_toolkit._atk.wi.attachments import HISTORY_NAME
+from agent_toolkit._atk.wi.constants import HISTORY_NAME, WI_ACTIVE_STATES, WI_TYPE_AWI, normalized_wi_type
 
 _ENTRY = re.compile(r"\d{4}/\d{2}/[^/]+\.md")
 _MISSING = object()
