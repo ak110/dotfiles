@@ -33,6 +33,7 @@ from agent_toolkit._atk import (
     lane_run_merge,
 )
 from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi.constants import PERIODIC_FOLLOWUP_SOURCE
 from agent_toolkit._common import (
     atomic_file,
     delegated_session,
@@ -265,12 +266,14 @@ class _Run:
             raise _Refused(Check.MISTAKE.explain("統合済み" + (f"。報告は{outcome['report']}" if outcome else "")))
         self.wis = allocated["lane_wis"]
         merging = []
+        followup = False
         for wi in self.wis:
             parsed = frontmatter.parse_frontmatter(lane_integration_steps.local_wi_text(wi))
             if parsed is None:
                 raise _Refused(f"WIを読めない: {wi}")
             if frontmatter.has_merge_branch(parsed[0]):
                 merging.append(wi)
+            followup = followup or parsed[0].get("source") == PERIODIC_FOLLOWUP_SOURCE
         if merging and len(merging) < len(self.wis):
             raise _Refused(Check.MISTAKE.explain(f"merge_branchを持つ項目と持たない項目が混ざる: {', '.join(merging)}"))
         if merging:
@@ -279,6 +282,12 @@ class _Run:
             raise _Refused(Check.MISTAKE.explain(f"割当のWIが1件でない（{len(self.wis)}件）"))
         elif self.data["model"] is None:
             raise _Refused(Check.MISTAKE.explain("通常AWIには--modelが要る"))
+        elif followup and not self.resumed:
+            raise _Refused(
+                Check.MISTAKE.explain(
+                    "定期追従のAWIは、作業ツリーの外の確認記録へ判定を保存するため、lane-runでは完了できない。execで担当を起動する"
+                )
+            )
         else:
             self.data["wi"] = self.wis[0]
             if not self.resumed:

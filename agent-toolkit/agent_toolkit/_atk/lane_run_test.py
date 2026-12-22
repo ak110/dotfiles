@@ -398,6 +398,12 @@ def _refuse_mixed(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lane_integration_steps, "local_wi_text", lambda name: merged if name == lane.wi else original(name))
 
 
+def _refuse_followup(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
+    text = lane_integration_steps.local_wi_text(lane.wi)
+    followup = re.sub("(?m)^source: .*$", "source: periodic-followup", text, count=1)
+    monkeypatch.setattr(lane_integration_steps, "local_wi_text", lambda _name: followup)
+
+
 def _refuse_quota(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_BLOCKED_REASON, lambda _engine, **_kwargs: "週次枠\n次の操作: 待つ")
 
@@ -419,6 +425,7 @@ def _refuse_elsewhere(_lane_value: _Lane, monkeypatch: pytest.MonkeyPatch) -> No
         (_refuse_second, "1件でない（2件）"),
         (_refuse_merge, "--modelを受け付けない"),
         (_refuse_mixed, "merge_branchを持つ項目と持たない項目が混ざる"),
+        (_refuse_followup, "execで担当を起動する"),
         (_refuse_quota, "週次枠 次の操作: 待つ"),
         (_refuse_integrated, "統合済み"),
         (_refuse_elsewhere, "atk lane handoffで公開担当へ渡す"),

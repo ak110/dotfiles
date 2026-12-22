@@ -42,6 +42,10 @@
   ほかの場所では始める前に断るので、`exec`で起動し、レーン担当がレビューの後に自分で`atk lane handoff`で渡す。
   `confirm_plan: true`で方針未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/SKILL.md`「レーン担当の工程」で合意を確かめる。
   常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」の案を見せない洗い出しが届かないため、`lane-run`を使わず`exec`へ渡す。
+  定期追従のAWI（`source: periodic-followup`）も`lane-run`を使わず`exec`へ渡す。
+  完成条件が求める確認記録の保存先が、`lane-run`の実装担当には変更できない作業ツリーの外（private-notes）にあるためである。
+  起動の`固有指示`に、`followup-procedure.md`に従い、作業の前に確認記録を読み、全項目の判定を`atk run-script followup-record`で保存して同期するまでが担当の範囲だと書く。
+  担当が確認記録を扱えない構成では、読み取った記録を起動時に渡し、返った判定の保存をオーケストレーターが行う。
   結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
 - Claudeの週次枠のペース保護が働く間も、後回しにするのは新しい作業だけとし、着手済みの作業の仕上げは解除を待たずに起動する。
   取り込み待ちのマージ用AWI、統合待ちのレーン、公開は仕上げに当たる。

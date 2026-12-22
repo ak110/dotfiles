@@ -452,7 +452,8 @@ def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
     branch_line = "" if branch is None else f"target_branch: {branch}\n"
     listed = "\n".join(f"- {ident}" for ident in ids)
     return (
-        f"---\ntarget_repo: {repo}\n{branch_line}source: periodic-followup\nkind: feature\n---\n\n# {FOLLOWUP_TITLE}\n\n"
+        f"---\ntarget_repo: {repo}\n{branch_line}source: {wi_constants.PERIODIC_FOLLOWUP_SOURCE}\n"
+        f"kind: feature\n---\n\n# {FOLLOWUP_TITLE}\n\n"
         "追従AWIの届かないこのプロジェクトにも、追従一覧の改善を漏れなく反映する。\n\n"
         "## 反映内容と反映先\n\n"
         "`~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`に従い、次の項目の適用の要否を判定し、"
@@ -544,7 +545,7 @@ def _followup(context: Context) -> CommandResult:
                 context.notes,
                 messages=[_followup_message(repo, branch, unchecked)],
                 target_repo=repo,
-                source="periodic-followup",
+                source=wi_constants.PERIODIC_FOLLOWUP_SOURCE,
                 now=context.at,
             )
     return report.result()

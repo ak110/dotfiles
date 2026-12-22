@@ -24,6 +24,8 @@ from agent_toolkit._common.wi_layout import (
 
 WI_WHEN_IDLE_KEY = "when_idle"
 
+PERIODIC_FOLLOWUP_SOURCE = "periodic-followup"
+
 
 def is_when_idle(data: typing.Mapping[str, object]) -> bool:
     return data.get(WI_WHEN_IDLE_KEY) is True
