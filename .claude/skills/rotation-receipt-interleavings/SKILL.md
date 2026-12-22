@@ -1,5 +1,5 @@
 ---
-verified-digest: 4f271b74e97236eb3ea063ffd02f2fe4f8d86efc8eb84d8bec57f4e59ecf068e
+verified-digest: 7943cb6bcf437d4f50352db927ba5acad8800bbb0c69cccd6ac9f09154be6d64
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -87,6 +87,8 @@ Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal
 2026年12月22日、待機の周回でrunnerの担当（IDが`a2-`で始まる）の結果をDBから受け取る変更（WI 20261222-195143-060）の後に上の3コマンドを実行し、性質の違反はなく、実操作の試験も成功した。
 runnerの担当は状態ファイルと案内の記録を使わず、移譲の対象にもならないため、このモデルの外である。
 受け取りは`_common/agents_db_test.py`が直接確かめる。
+同日、登録簿の解決（`session_registry.resolve`）がrunnerの担当のIDをDBから解決する変更の後に、上の3コマンドの70件と変異2件の検出が成功し、到達状態7788で性質の違反はなかった。
+runnerの担当を途中で止める順序は、モデルの外で`_agents_server/runner_interleaving_test.py`が確かめる。
 
 2026年12月19日、起動前の拒否で出す診断を固定項目に絞る変更の後に再検証した。
 到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。

@@ -172,6 +172,8 @@ class Runner:
         self.tasks: dict[int, asyncio.Task[None]] = {}
         self.gone = asyncio.Event()
         self.closing = False
+        self.answers: dict[int, dict[str, Any]] = {}
+        """中断と破棄の返答。担当の状態と同じ書き込みで確定するまで預かる。  pyfltr: allow-comment"""
         self.returned_turn: int | None = None
         """中断した側へ結果を返したturn。起動した側へ同じ結果を届け直さない。  pyfltr: allow-comment"""
         self._dirty = True
@@ -220,7 +222,16 @@ class Runner:
             row=self.row(session),
             result=None if self.returned_turn == session.turn_seq else payload,
             state="closed" if self.closing else "done",
+            answers=self._take_answers(),
         )
+
+    def _take_answers(self) -> dict[int, dict[str, Any]]:
+        answers, self.answers = self.answers, {}
+        return answers
+
+    def _close(self, answers: agents_db.Answers) -> None:
+        self.closing = True
+        agents_db.update(self.connection, self.agent_id, state="closed", answers=answers)
 
     def fail(self, message: str) -> None:
         row = json.loads(self.agent["row"])
@@ -231,9 +242,15 @@ class Runner:
             "label": row.get("label", ""),
             "error": {"message": message},
         }
-        for request in agents_db.open_requests(self.connection, self.agent_id):
-            agents_db.answer(self.connection, request["id"], {"error": {"type": "RunnerFailed", "message": message}})
-        agents_db.finish_turn(self.connection, self.agent_id, turn_seq=row["turn_seq"], row=row, result=payload)
+        refusal = {"error": {"type": "RunnerFailed", "message": message}}
+        agents_db.finish_turn(
+            self.connection,
+            self.agent_id,
+            turn_seq=row["turn_seq"],
+            row=row,
+            result=payload,
+            answers={request["id"]: refusal for request in agents_db.open_requests(self.connection, self.agent_id)},
+        )
 
     async def _start(self, message_id: int, launch: Mapping[str, Any]) -> None:
         agents_db.take(self.connection, message_id, self.run_id)
@@ -254,9 +271,7 @@ class Runner:
                 )
         except Exception as error:  # noqa: BLE001 -- 失敗は起動した側へ返す
             _LOG.warning("runner_start_failed agent=%s error=%s", self.agent_id, type(error).__name__)
-            agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
-            agents_db.update(self.connection, self.agent_id, state="closed")
-            self.closing = True
+            self._close({message_id: {"error": error_payload(error)}})
             return
         finally:
             admission.CALLER_GONE.reset(token)
@@ -269,13 +284,9 @@ class Runner:
             and (reason := self.manager._unavailable_reason(session)) is not None
         ):
             # どの候補も始まらなかった時は、起動した側が残りの候補を試せるよう失敗として返す。  # pyfltr: allow-comment
-            agents_db.answer(
-                self.connection, message_id, {"error": {"type": "Unavailable", "message": reason, "not_created": True}}
-            )
             await self.manager.close()
             self.manager.sessions.clear()
-            agents_db.update(self.connection, self.agent_id, state="closed")
-            self.closing = True
+            self._close({message_id: {"error": {"type": "Unavailable", "message": reason, "not_created": True}}})
             return
         self.save(force=True)
         agents_db.answer(
@@ -293,9 +304,11 @@ class Runner:
         try:
             response = await self.manager.send_message(self.conv_id, f"{body['prompt']}\n{marker(message_id)}")
         except Exception as error:  # noqa: BLE001 -- 失敗は送った側へ返す
-            agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
+            refusal = {message_id: {"error": error_payload(error)}}
             if self.session is None:
-                agents_db.update(self.connection, self.agent_id, state="done")
+                agents_db.update(self.connection, self.agent_id, state="done", answers=refusal)
+            else:
+                agents_db.answer(self.connection, message_id, refusal[message_id])
             return
         self.save(force=True)
         response.pop("previous_result", None)
@@ -306,7 +319,7 @@ class Runner:
         if session is None or session.result_available:
             row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
             self.closing |= close
-            agents_db.answer(self.connection, message_id, {"status": row["status"], "kill_requested": False})
+            self.answers[message_id] = {"status": row["status"], "kill_requested": False}
             return
         turn = session.turn_seq
         self.returned_turn = turn
@@ -317,7 +330,7 @@ class Runner:
             agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
             return
         self.closing |= close
-        agents_db.answer(self.connection, message_id, dict(response))
+        self.answers[message_id] = dict(response)
 
     def _restore(self) -> None:
         """前のrunnerが終えた会話を、同じ設定で続けられる状態へ戻す。  pyfltr: allow-comment"""
@@ -361,12 +374,12 @@ class Runner:
             row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in {"interrupt", "close"}
         ]
         if stops and continuing:
-            # 止める依頼が来ている担当は、会話を起こさずに中断で終える。  # pyfltr: allow-comment
+            # 止める依頼が残る担当は、会話を起こさずに中断で終える。  # pyfltr: allow-comment
             row = json.loads(self.agent["row"])
             row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
             for request in stops:
                 self.closing |= request["kind"] == "close" or bool(json.loads(request["body"]).get("stop"))
-                agents_db.answer(self.connection, request["id"], {"status": "interrupted", "kill_requested": True})
+                self.answers[request["id"]] = {"status": "interrupted", "kill_requested": True}
             agents_db.finish_turn(
                 self.connection,
                 self.agent_id,
@@ -374,6 +387,7 @@ class Runner:
                 row=row,
                 result=None,
                 state="closed" if self.closing else "done",
+                answers=self._take_answers(),
             )
             continuing = False
         for request in agents_db.open_requests(self.connection, self.agent_id):
@@ -382,9 +396,7 @@ class Runner:
             if request["kind"] == "start":
                 if self.conv_id is None:
                     message = "起動の途中で担当のプロセスが止まり、依頼が始まったかを確かめられないため、送り直していない"
-                    agents_db.answer(self.connection, request["id"], {"error": {"type": "RunnerFailed", "message": message}})
-                    agents_db.update(self.connection, self.agent_id, state="closed")
-                    self.closing = True
+                    self._close({request["id"]: {"error": {"type": "RunnerFailed", "message": message}}})
                     return
                 row = json.loads(self.agent["row"])
                 agents_db.answer(
@@ -453,7 +465,8 @@ class Runner:
         session = self.session
         if session is not None and not session.result_available:
             return False
-        if agents_db.open_requests(self.connection, self.agent_id):
+        waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
+        if waiting and not self.closing:
             if session is not None:
                 self.finish(session)
             return False
@@ -462,7 +475,9 @@ class Runner:
             await self.manager.close()
             self.finish(session)
         elif self.closing:
-            agents_db.update(self.connection, self.agent_id, state="closed")
+            self._close(self._take_answers())
+        elif self.answers:
+            agents_db.update(self.connection, self.agent_id, state="done", answers=self._take_answers())
         return True
 
     def _unanswered(self, message_id: int) -> bool:

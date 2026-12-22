@@ -40,9 +40,7 @@ def targets(root: str, writer: str, recipient: str | None, state_root: Any = Non
         return [
             row["id"]
             for row in _owned(connection, root, writer, recipient)
-            if row["state"] in agents_db.OPEN_STATES
-            or agents_db.pending_reports(connection, [row["id"]])
-            or any(request["kind"] == "send" for request in agents_db.open_requests(connection, row["id"]))
+            if agents_db.working(connection, row) or agents_db.pending_reports(connection, [row["id"]])
         ]
 
 

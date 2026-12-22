@@ -15,7 +15,15 @@ import sys
 import time
 
 from agent_toolkit._agents_server import logging_config
-from agent_toolkit._common import agents_db, loop_cgroup, mcp_environment, plugin_root_leases, windows_job
+from agent_toolkit._common import (
+    agents_db,
+    loop_cgroup,
+    mcp_environment,
+    plugin_root_leases,
+    runtime_environment,
+    storage_locations,
+    windows_job,
+)
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.steward")
 
@@ -28,8 +36,14 @@ RESPAWN_SECONDS = 30.0
 
 
 def _environment() -> dict[str, str]:
+    # 管理サービスは自分の環境でなく呼出元の環境で保存先を決めるため、同じDBを見る値を渡す。  # pyfltr: allow-comment
+    caller = runtime_environment.environment()
+    environment = {
+        name: value for name, value in os.environ.items() if name not in storage_locations.RESOLUTION_ENVIRONMENT_NAMES
+    }
+    environment |= {name: caller[name] for name in storage_locations.RESOLUTION_ENVIRONMENT_NAMES if name in caller}
     environment = mcp_environment.shared_service_environment(
-        os.environ, retained=("AGENT_TOOLKIT_STORAGE_ROOT", "AGENT_TOOLKIT_RUNTIME_DATA")
+        environment, retained=(*storage_locations.RESOLUTION_ENVIRONMENT_NAMES, "AGENT_TOOLKIT_RUNTIME_DATA")
     )
     for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
         environment.pop(name, None)

@@ -11,7 +11,7 @@ from agent_toolkit._common.delegated_session import RECORD_NAME
 from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._common import registry_index, session_registry, state_paths
+lazy from agent_toolkit._common import agents_db, registry_index, session_registry, state_paths
 
 _LONG_CONTRACT_CHARACTERS = 4_000
 _WRITE_CHECK_KEY = "work_contract_checked_mtime_ns"
@@ -124,7 +124,8 @@ def owned_delegations(session_id: str) -> set[str]:
     physical = set(registry_index.delegation_children(state_root=state_root).get(session_id, []))
     outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
     incoming = {grant.session_id for grant in delegation_ownership.children(session_id)}
-    return (physical - outgoing) | incoming
+    runner = {agent.agent_id for agent in agents_db.launched(state_root) if agent.launcher == session_id}
+    return (physical - outgoing) | incoming | runner
 
 
 def notice(session_id: str) -> tuple[str, str] | None:

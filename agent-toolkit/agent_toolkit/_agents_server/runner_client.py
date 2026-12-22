@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import pathlib
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -33,12 +34,16 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
     from agent_toolkit._agents_server.manager_base import ManagerBase
 
+_LOG = logging.getLogger("agent-toolkit.agents-server.runner")
+
 MODES = frozenset({"explore", "shell"})
 ENGINE = "claude"
 NEW_STARTS = "new_starts"
 """新しい起動をどちらの側で始めるかの内部の設定。`legacy`なら今の側で始める。  pyfltr: allow-comment"""
 POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
+TAKE_SECONDS = 60.0
+"""runnerが起動を引き受けるまで待つ時間。過ぎれば取り下げて今の側で始める。  pyfltr: allow-comment"""
 _CHILD_NEXT_ACTION = (
     "この担当が起動できる子は、Claudeで動く`mode=explore`と`mode=shell`だけである。"
     "ほかの作業は自分で行うか、必要な担当と理由を結果に書いて起動した側へ返す"
@@ -154,7 +159,16 @@ async def start(
         row=row,
     )
     try:
-        response = await _response(message_id)
+        try:
+            response = await _response(message_id, TAKE_SECONDS)
+        except TimeoutError:
+            if await asyncio.to_thread(_withdraw, agent_id):
+                _LOG.warning("runner_not_started agent=%s", agent_id)
+                if parent is not None:
+                    raise refuse_child() from None
+                return await legacy()
+            # runnerが引き受けた後は、同時に動く数の空きを待つ間も含めて返答を待つ。  # pyfltr: allow-comment
+            response = await _response(message_id)
     except asyncio.CancelledError:
         # 応答を待たなくなった起動だけを取り消す。出し直した同じ依頼と2重に動かさない。  # pyfltr: allow-comment
         await asyncio.shield(asyncio.to_thread(_post, agent_id, "close", {}))
@@ -187,11 +201,25 @@ def _create(**values: Any) -> int:
         return agents_db.create(connection, **values)
 
 
+def _withdraw(agent_id: str) -> bool:
+    with agents_db.connect() as connection:
+        return agents_db.withdraw(connection, agent_id)
+
+
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
     with agents_db.connect() as connection:
-        if agents_db.agent(connection, agent_id) is None:
-            raise delivery_class.mark(unknown(agent_id), delivery_class.REJECTED)
-        return agents_db.post(connection, agent_id, kind, body, dedup_key=dedup_key)
+        message_id = agents_db.post(connection, agent_id, kind, body, dedup_key=dedup_key)
+        if message_id is not None:
+            return message_id
+        known = agents_db.agent(connection, agent_id) is not None
+    raise delivery_class.mark(_closed(agent_id) if known else unknown(agent_id), delivery_class.REJECTED)
+
+
+def _closed(agent_id: str) -> ActionableError:
+    return ActionableError(
+        Check.MISTAKE.explain(f"session is stopped: {agent_id}"),
+        next_action="破棄した担当は続けられない。必要な内容を書いて新しい担当を起動する",
+    )
 
 
 def unknown(agent_id: str) -> ActionableError:

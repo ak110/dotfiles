@@ -33,6 +33,7 @@ class ActivitySummary(TypedDict):
 
 
 class ListingRow(TypedDict):
+    conversation_id: NotRequired[ReadOnly[str | None]]
     label: NotRequired[ReadOnly[str]]
     model: NotRequired[ReadOnly[str | None]]
     effort: NotRequired[ReadOnly[str | None]]
@@ -81,6 +82,7 @@ class RetainedRow(ListingRow, result_projection.Activity):
 
 class ChildRow(TypedDict):
     id: str
+    record_id: NotRequired[str]
     engine: object
     depth: int
     name: str
@@ -307,6 +309,8 @@ def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
                     "retry_count": details.retry_count,
                 }
             )
+            if isinstance(conversation := session.get("conversation_id"), str):
+                children[-1]["record_id"] = conversation
         root: RootDetails = {**session_activity.root_activity(root_id)}
         started_at = root.pop("started_at", None)
         if started_at is not None:

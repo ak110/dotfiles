@@ -18,7 +18,7 @@ import pathlib
 import sqlite3
 import uuid
 from collections.abc import Generator, Iterable, Mapping
-from typing import Any, BinaryIO, Literal
+from typing import Any, BinaryIO, Literal, NamedTuple
 
 from agent_toolkit._common import file_lock, state_paths
 
@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS agents(
 );
 CREATE INDEX IF NOT EXISTS agents_owner ON agents(owner_root, owner_writer);
 CREATE INDEX IF NOT EXISTS agents_state ON agents(state);
+CREATE INDEX IF NOT EXISTS agents_conversation ON agents(conv_id);
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   agent_id TEXT NOT NULL REFERENCES agents(id),
@@ -220,15 +221,29 @@ def post(
     body: Mapping[str, Any],
     *,
     dedup_key: str | None = None,
-) -> int:
-    """依頼を1行足す。同じ`dedup_key`があれば足さず、先の依頼の番号を返す。  pyfltr: allow-comment"""
+) -> int | None:
+    """依頼を1行足す。同じ`dedup_key`があれば足さず、先の依頼の番号を返す。  pyfltr: allow-comment
+
+    破棄した担当か、ない担当なら、足さずにNoneを返す。
+    """
     with transaction(connection):
+        selected = agent(connection, agent_id)
+        if selected is None or selected["state"] == "closed":
+            return None
         if dedup_key is not None:
             previous = connection.execute("SELECT id FROM messages WHERE dedup_key=?", (dedup_key,)).fetchone()
             if previous is not None:
                 return previous["id"]
-        turn = connection.execute("SELECT json_extract(row, '$.turn_seq') AS turn FROM agents WHERE id=?", (agent_id,))
-        return _insert(connection, agent_id, kind, body, turn_seq=turn.fetchone()["turn"], dedup_key=dedup_key)
+        return _insert(connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key)
+
+
+def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None:
+    """破棄と同じトランザクションで残りの依頼に断りを返し、受け取る相手のない依頼を残さない。  pyfltr: allow-comment"""
+    refusal = json.dumps({"error": {"type": "Closed", "message": f"担当は破棄された: {agent_id}"}}, ensure_ascii=False)
+    connection.executemany(
+        "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
+        [(refusal, now(), request["id"]) for request in open_requests(connection, agent_id)],
+    )
 
 
 def message(connection: sqlite3.Connection, message_id: int) -> sqlite3.Row:
@@ -249,6 +264,18 @@ def begin_run(connection: sqlite3.Connection, agent_id: str, run_id: str) -> sql
         return selected
 
 
+def withdraw(connection: sqlite3.Connection, agent_id: str) -> bool:
+    """どのrunnerも引き受けていない起動を取り下げる。引き受けた後なら何もせず偽を返す。  pyfltr: allow-comment"""
+    with transaction(connection):
+        withdrawn = connection.execute(
+            "UPDATE agents SET state='closed', updated_at=? WHERE id=? AND run_id IS NULL AND state='starting'",
+            (now(), agent_id),
+        ).rowcount
+        if withdrawn:
+            _refuse_open_requests(connection, agent_id)
+        return bool(withdrawn)
+
+
 def has_work(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
     return selected["state"] in OPEN_STATES or bool(open_requests(connection, selected["id"]))
 
@@ -267,15 +294,27 @@ def take(connection: sqlite3.Connection, message_id: int, run_id: str) -> None:
         connection.execute("UPDATE messages SET taken_by=? WHERE id=?", (run_id, message_id))
 
 
+type Answers = Mapping[int, Mapping[str, Any]]
+"""依頼の番号ごとの返答。  pyfltr: allow-comment"""
+
+
 def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
     with transaction(connection):
-        connection.execute(
-            "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
-            (json.dumps(response, ensure_ascii=False), now(), message_id),
-        )
+        _answer(connection, {message_id: response})
 
 
-def update(connection: sqlite3.Connection, agent_id: str, **columns: Any) -> None:
+def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
+    connection.executemany(
+        "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
+        [(json.dumps(response, ensure_ascii=False), now(), message_id) for message_id, response in answers.items()],
+    )
+
+
+def update(connection: sqlite3.Connection, agent_id: str, *, answers: Answers | None = None, **columns: Any) -> None:
+    """状態と、その状態を前提にする返答を1回で確定する。  pyfltr: allow-comment
+
+    別々に書くと、間で止まった時に返答と違う状態が残る。
+    """
     allowed = {"state", "conv_id", "resume", "row", "engine_pid", "engine_start", "retry_at", "fail_count"}
     if unknown := columns.keys() - allowed:
         raise ValueError(f"agentsにない列: {sorted(unknown)}")
@@ -289,6 +328,9 @@ def update(connection: sqlite3.Connection, agent_id: str, **columns: Any) -> Non
             f"UPDATE agents SET {assignments}, updated_at=? WHERE id=?",  # noqa: S608 -- 列名は上の一覧に限る
             (*values.values(), now(), agent_id),
         )
+        _answer(connection, answers or {})
+        if columns.get("state") == "closed":
+            _refuse_open_requests(connection, agent_id)
 
 
 def finish_turn(
@@ -299,8 +341,9 @@ def finish_turn(
     row: Mapping[str, Any],
     result: Mapping[str, Any] | None,
     state: State = "done",
+    answers: Answers | None = None,
 ) -> None:
-    """turnの終わりと結果を1回で確定する。同じturnの結果は1行しか作らない。  pyfltr: allow-comment
+    """turnの終わりと結果と返答を1回で確定する。同じturnの結果は1行しか作らない。  pyfltr: allow-comment
 
     `result`がNoneの時は、中断した側へ既に返した結果として、起動した側へ改めて届けない。
     """
@@ -322,6 +365,9 @@ def finish_turn(
                     now(),
                 ),
             )
+        _answer(connection, answers or {})
+        if state == "closed":
+            _refuse_open_requests(connection, agent_id)
 
 
 def owned(connection: sqlite3.Connection, owner_root: str, owner_writer: str | None = None) -> list[sqlite3.Row]:
@@ -342,7 +388,7 @@ def public_row(connection: sqlite3.Connection, selected: sqlite3.Row) -> dict[st
     row.update(
         session_id=selected["id"],
         owner_status_file=selected["owner_writer"],
-        host_session_id=selected["launcher"],
+        host_session_id=selected["parent_id"],
         conversation_id=selected["conv_id"],
         result_available=any(report["kind"] == "result" for report in pending_reports(connection, [selected["id"]])),
     )
@@ -377,6 +423,42 @@ def read(agent_id: str, state_root: pathlib.Path | None = None) -> dict[str, Any
     with connect(state_root) as connection:
         selected = agent(connection, agent_id)
         return None if selected is None else public_row(connection, selected)
+
+
+def working(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
+    """終わっていないか、終わった後の追送を受け取る前の担当かを返す。  pyfltr: allow-comment"""
+    return selected["state"] in OPEN_STATES or any(
+        request["kind"] == "send" for request in open_requests(connection, selected["id"])
+    )
+
+
+class Launched(NamedTuple):
+    """起動した会話から見た担当。  pyfltr: allow-comment"""
+
+    agent_id: str
+    conversation_id: str | None
+    launcher: str | None
+    cwd: str
+    label: str
+    working: bool
+
+
+def launched(state_root: pathlib.Path | None = None) -> list[Launched]:
+    """登録簿の代わりに、担当と起動した会話の対応を返す。  pyfltr: allow-comment"""
+    if not exists(state_root):
+        return []
+    with connect(state_root) as connection:
+        return [
+            Launched(
+                row["id"],
+                row["conv_id"],
+                row["launcher"],
+                row["cwd"],
+                json.loads(row["row"]).get("label") or "",
+                working(connection, row),
+            )
+            for row in connection.execute("SELECT * FROM agents ORDER BY created_at").fetchall()
+        ]
 
 
 def pending_reports(connection: sqlite3.Connection, agent_ids: Iterable[str]) -> list[sqlite3.Row]:
