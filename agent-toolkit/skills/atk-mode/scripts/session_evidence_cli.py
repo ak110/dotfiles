@@ -101,12 +101,16 @@ def _codex_transcript(thread_id: str, codex_home: str | None) -> Path:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description=(
-            "transcriptから振り返り用の時系列証拠を抽出・照会する。--statsは経過時間、トークン消費、"
-            "ツール別・呼び出し別・サブエージェント別・Codexスレッド別の集計を返す。"
-            "メイン記録・補助記録ともセッション全体を対象とする。"
-            "stats-toolの合計秒は並列実行分を含むため壁時計時間とは一致しない。"
-        )
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="会話の記録から、発話・ツール呼び出し・集計を取り出す。結果はJSON Linesで返す。\n"
+        "記録は--claude-session-id・--codex-thread-id・--transcriptのどれか1つで指す（委譲元の記録は--delegation-record）。",
+        epilog="よく使う照会:\n"
+        "  ユーザーの発話: atk run-script session-review-evidence -- --claude-session-id <ID> --user-events\n"
+        "  語句の検索: atk run-script session-review-evidence -- --claude-session-id <ID> --grep '<正規表現>'\n"
+        "  1件の全文: atk run-script session-review-evidence -- --claude-session-id <ID> --detail <記録>:<行番号>\n"
+        "  複数の会話を横断: atk run-script session-review-evidence -- --catalog-claude-project <記録のディレクトリ> "
+        "--since <時刻> --observation-boundary <時刻> --user-events\n"
+        "  件数と時間の集計: atk run-script session-review-evidence -- --claude-session-id <ID> --stats --summary-only",
     )
     parser.add_argument("--allow-partial-records", action="store_true", help="破損行を欠測として保持して正常行を読む。")
     parser.add_argument("--failure-fixed-string", help="失敗したツール結果の固定文字列。--tool-callsと併用する。")
@@ -122,233 +126,158 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "transcript_path",
         nargs="?",
-        help="transcriptの絶対パス。読み込み失敗時はエラーイベントを出力して終了コード2を返す。"
-        "`--transcript`・`--claude-session-id`・`--codex-thread-id`・`--opencode-session-id`・カタログ走査とは併用しない。",
+        help="記録の絶対パス（--transcriptと同じ）",
     )
     parser.add_argument(
         "--transcript",
         metavar="PATH",
-        help="位置引数と同じ単一transcriptの絶対パス。"
-        "位置引数・セッション識別子・Codex thread ID・カタログ走査とは併用しない。",
+        help="記録の絶対パス",
     )
     parser.add_argument(
         "--claude-session-id",
         metavar="SESSION_ID",
-        help="Claude Codeのセッション識別子（`CLAUDE_CODE_SESSION_ID`の値など）から、`projects`配下の親transcriptを"
-        "解決して抽出を開始する。一致する親セッションの記録が1件でない場合はエラーイベントを出力して終了コード2を返す。",
+        help="Claude CodeのセッションID",
     )
     parser.add_argument(
         "--codex-thread-id",
         metavar="THREAD_ID",
-        help="Codex thread IDから親transcriptの記録ファイルを解決して抽出を開始する。"
-        "保存先は`--codex-home`、空でない`CODEX_HOME`、`~/.codex`の順に解決し、"
-        "`sessions`配下と`archived_sessions`直下で完全suffix一致するrolloutが1件でない場合はエラーイベントを出力して終了コード2を返す。",
+        help="CodexのスレッドID",
     )
     parser.add_argument(
         "--opencode-session-id",
         metavar="SESSION_ID",
-        help="OpenCodeのses_で始まるセッションIDから、SQLiteのsession・message・partを読取専用で取得する。",
+        help="OpenCodeのセッションID（ses_で始まる）",
     )
     parser.add_argument(
         "--opencode-db",
         metavar="PATH",
-        help="OpenCodeのSQLite記録。--opencode-session-idと併用する。省略時はXDG_DATA_HOMEか~/.local/shareのopencode/opencode.db。",
+        help="OpenCodeの記録のDB。省略時は標準の場所",
     )
     parser.add_argument(
         "--codex-home",
         metavar="DIR",
-        help="Codexの記録の保存先。`--codex-thread-id`か`--delegation-record`と併用する。",
+        help="Codexの記録の保存先。省略時はCODEX_HOMEか~/.codex",
     )
     parser.add_argument(
         "--delegation-record",
         choices=("parent", "root"),
-        help="委譲先自身の環境と既存の親子対応から記録を解決する。parentは直接の委譲元の操作照会、"
-        "rootは最上位の会話の--user-eventsに使う。解決不能時は終了コード2で明示指定による再実行を案内する。",
+        help="委譲先の環境から、直接の委譲元（parent）か最上位の会話（root）の記録を引く",
     )
     catalog_group = parser.add_mutually_exclusive_group()
     catalog_group.add_argument(
         "--catalog-claude-project",
         metavar="DIR",
-        help="指定したClaude projectディレクトリ内だけを走査し、比較用の親セッションカタログを返す。"
-        "`--since`と`--observation-boundary`が必須。",
+        help="このディレクトリのClaude Codeの会話を横断する。--sinceと--observation-boundaryが必須",
     )
     catalog_group.add_argument(
         "--catalog-codex-history",
         metavar="DIR",
-        help="指定したCodex履歴ディレクトリ内だけを走査し、比較用の親セッションカタログを返す。"
-        "`--since`と`--observation-boundary`が必須。",
+        help="このディレクトリのCodexの会話を横断する。--sinceと--observation-boundaryが必須",
     )
     parser.add_argument("--after", metavar="PATH", help="前回のscope JSON。bundleの分析範囲を処理済み位置より後へ限定する。")
     parser.add_argument(
         "--observation-boundary",
         metavar="TIMESTAMP",
-        help="ISO 8601の時刻を観測境界とし、メイン記録のうちその時刻より後の`timestamp`を持つレコードを"
-        "全モードの対象外にする。委譲先の記録へは適用しない。`--detail`の行番号は元ファイルの行番号を維持する。"
-        "解析できない値はエラーイベントを出力して終了コード2を返す。" + _LOCAL_TIME_NOTE,
+        help="この時刻より後の記録を対象から外す（ISO 8601。時差を省くとローカル時刻）",
     )
     parser.add_argument(
         "--grep",
         metavar="REGEX",
-        help="エントリ内の全本文（hook通知を含む。管理用フィールドと"
-        "本スクリプト自身の実行記録は除く）を正規表現で検索し、"
-        "キー名とtypeなどの管理用フィールドの値は検索しない。会話圧縮は--statsのstats-compactionから得る。"
-        "委譲先の一致も含み、record-provenanceの記録由来から区別できる。"
-        "カタログと併用すると、sinceより後でobservation-boundary以前の一致を記録別に返す。"
-        "summary-onlyは記録別件数と合計を残し、時刻不明の一致はundated_match_countへ分ける。"
-        "一致行と一致エントリ数を照会する。各一致行は元記録行の時刻`timestamp`（無ければnull）を持つ。" + _HOOK_RECORD_NOTE,
+        help="本文（hookの通知と委譲先を含む）を正規表現で探す。何も出力しなかったhookは記録に残らないので、0件でも動かなかったとは言えない",
     )
     parser.add_argument(
         "--detail",
         action="append",
         default=None,
         metavar="RECORD:LINE",
-        help="指定した<記録>:<行番号>（数値だけならメイン記録）のエントリの詳細（tool_useの入力全体・tool_result本文。"
-        "本文が退避されている場合はツール実行結果側の本文）を照会する。ユーザーとアシスタントの発話本文は切り詰めずに返す。"
-        "Codexの管理用・未知のイベントは種類と元位置を示す。全フィールドは元記録を参照する。"
-        "複数指定ではオプションを繰り返す。"
-        "各イベントは元記録行の時刻`timestamp`（無ければnull）を持つ。"
-        "出力量の上限で本文を省略したエントリのイベントには`omitted`を付ける。",
+        help="指定した記録と行の全文を返す（行番号だけならメインの記録。反復可）",
     )
     parser.add_argument(
         "--fixed-string",
         action="append",
         default=None,
         metavar="TEXT",
-        help="大小文字を区別する固定文字列ごとに、既存`--grep`と同じ論理entryの一致件数と全locatorだけを返す。"
-        "本文は返さず、0件も文字列ごとに明示する。複数指定ではオプションを繰り返す。"
-        "キー名とtypeなどの管理用フィールドの値は検索しない。会話圧縮は--statsのstats-compactionから得る。"
-        "委譲先の一致も含み、record-provenanceの記録由来から区別できる。" + _HOOK_RECORD_NOTE,
+        help="固定の文字列ごとに、一致した件数と位置だけを返す（反復可）",
     )
     parser.add_argument(
         "--stats",
         action="store_true",
-        help="経過時間、トークン消費、ツール別・呼び出し別・サブエージェント別・Codexスレッド別の集計を照会する。"
-        "コンパクションの発生位置と回数は`stats-compaction`と`stats-compaction-total`が返し、"
-        "圧縮で終わる区間ごとのツール出力とエージェント向け文書の表示のバイト数、表示の多いエージェント向け文書は`stats-compaction-usage`が返す。"
-        "`elapsed_seconds`は記録の最初と最後の差であり、turnの完了を持つ記録では最初のturnの開始から"
-        "最後のturnの完了までの`turn_elapsed_seconds`、完了時刻の`last_turn_completed_at`、"
-        "完了後に続く記録の`after_last_turn_seconds`を併せて返す。",
+        help="経過時間・トークン・ツール・委譲先・圧縮の集計を返す",
     )
     parser.add_argument(
         "--summary-only",
         action="store_true",
-        help="`--grep`・`--fixed-string`・`--context-at`・`--tool-calls`・`--bundle`・`--stats`と併用し、"
-        "`--delivery-reposts`とも併用でき、件数・判定・保存先だけを返す。"
-        "statsは総量・親・サブエージェント・threadの要約を全フィールド・既存順で返す。診断と由来を保持する。",
+        help="件数・判定・保存先だけを返す",
     )
     parser.add_argument(
         "--delivery-reposts",
         action="store_true",
-        help="Claude Codeの非sidechainの送達成功後、次のユーザー入力までの通常本文を内容比較の候補とする。"
-        "候補の送達・応答の記録位置を--detailで照合する。終了の「…」は対象外。確認済みの再掲は自動集計しない。"
-        "比較用に、4-gramの一致と成功後の長文を従来の条件で別に集計する。"
-        "--sinceより後・--observation-boundary以前の送達を選び、ローカル時刻の送達日別と全期間の件数・割合を返す。"
-        "期間指定時の時刻不明の送達は除く。--summary-onlyでは集計だけを返す。"
-        "--catalog-claude-projectとも併用できる。",
+        help="send_to_userで届けた本文を、応答でも書き直した疑いのある箇所を返す",
     )
     parser.add_argument(
         "--hook-notices",
         action="store_true",
-        help="hook実行の記録（追加コンテキスト・システムメッセージ・遮断エラー・実行成功）に"
-        "格納された通知本文だけを集計し、hook識別子・発動元・タグ・種別ごとの件数と"
-        "重複を除いた通知件数を照会する。Claude Code形式の記録と、Codexの由来付きhook追加コンテキスト・遮断結果を含む。"
-        + _HOOK_RECORD_NOTE,
+        help="hookの通知を種類ごとに数える。何も出力しなかったhookは記録に残らない",
     )
     parser.add_argument(
         "--context-at",
         metavar="RECORD:LINE",
-        help="指定した<記録>:<行番号>（数値だけならメイン記録）の時点で、`--phrase`の各文字列がその記録のコンテキストにあったかを"
-        "判定する。母集団は指定した記録の指定行より前の行だけとし、親セッションや他の委譲先の記録は含めない。"
-        "判定はphraseごとの`context-verdict`（`present`・`dropped-by-compaction`・`absent`）と、"
-        "一致ごとの`context-match`（行、時刻、本文、コンテキストへ入る方法を表す`channel`、有効な圧縮境界より前か）で返す。"
-        "記録が不明、行番号が範囲外、`--phrase`が無いか空の場合はエラーイベントを出力して終了コード2を返す。",
+        help="この記録と行の時点で、--phraseの語が会話に入っていたかを返す（present・dropped-by-compaction・absent）",
     )
     parser.add_argument(
         "--phrase",
         action="append",
         default=None,
-        help="`--context-at`で判定する固定文字列。繰り返し指定できる。一致は本文の1行ごとの部分文字列で判定するため、"
-        "事象時点の条文の1行の範囲から選ぶ（原文の折り返しをまたぐ文字列は一致しない）。"
-        "先頭がハイフンの文字列は`--phrase=<文字列>`の形で渡す。",
+        help="--context-atで調べる固定の文字列。1行に収まる範囲で選ぶ（反復可）",
     )
     parser.add_argument(
         "--user-events",
         action="store_true",
-        help="メイン記録にある人間の発話と確認回答を、観測境界まで全文で照会する。"
-        "`--since`を指定した場合はその時刻より後だけを、省略した場合は記録の最初からを対象とする。"
-        "スキル展開、実行環境の生成本文およびClaude Codeの中断の定型文は除く。"
-        "カタログと併用すると親セッションを横断する。"
-        "検索は元記録行の時刻で期間を判定し、時刻なし入力はuser-event-undatedで示す。"
-        "要約は走査した親と一致イベントの件数を返し、0件も明示する。件数上限は設けない。",
+        help="人が入力した発話と確認への回答を全文で返す",
     )
-    parser.add_argument(
-        "--user-match-fixed", metavar="TEXT", help="`--user-events`の人間が入力した値を固定文字列の部分一致で検索する。"
-    )
-    parser.add_argument("--user-match-regex", metavar="REGEX", help="`--user-events`の人間が入力した値を正規表現で検索する。")
+    parser.add_argument("--user-match-fixed", metavar="TEXT", help="--user-eventsを固定の文字列で絞る")
+    parser.add_argument("--user-match-regex", metavar="REGEX", help="--user-eventsを正規表現で絞る")
     parser.add_argument(
         "--with-preceding-assistant",
         action="store_true",
-        help="`--user-events`の各一致へ同じ記録の直前のアシスタント発話を全文・位置・時刻付きで添える。"
-        "該当発話が無い場合はnull。単一記録とカタログで共通して使える。",
+        help="--user-eventsの各件に、直前のアシスタントの発話を添える",
     )
     parser.add_argument(
         "--user-events-file",
         metavar="PATH",
-        help="保存済みの--user-events出力の絶対パス。--user-event-atと組で使い、元記録の指定・照会モードとは併用しない。",
+        help="保存済みの--user-eventsの出力。--user-event-atと組で使う",
     )
     parser.add_argument(
         "--user-event-at",
         metavar="RECORD:LINE",
-        help="保存済み出力のrecord欄とline欄の値の組。末尾のコロンで区切り、record内のコロンは保持する。"
-        "一致する全イベントを入力順・全文で返す。lineは元記録の正の整数位置を指す。出力の物理行番号とは別の値である。",
+        help="保存済みの出力から取り出す、recordとlineの値の組",
     )
     parser.add_argument(
         "--since",
         metavar="TIMESTAMP",
-        help="`--user-events`・`--delivery-reposts`・`--tool-calls`またはカタログ走査の開始境界をISO 8601の時刻で指定する。"
-        "カタログ走査では必須、それ以外では省略すると記録の最初からを対象とする。"
-        "`--tool-calls`では時刻不明の呼び出しを除き、要約のmissing_timestampsに件数を示す。" + _LOCAL_TIME_NOTE,
+        help="この時刻より後だけを対象にする（ISO 8601。時差を省くとローカル時刻）",
     )
     parser.add_argument(
         "--tool-calls",
         action="store_true",
-        help="メイン記録と全ての委譲先の記録（Claude Code形式とCodex形式）のツール呼び出しを、1件ずつ`tool-call`イベント"
-        "（`record`・`line`・`timestamp`・`tool`・`call_id`・切り詰めない代表入力`text`・結果の記録行`result_line`）で"
-        "時刻順に返し、末尾の`tool-call-summary`で件数、ツール名ごとと記録ごとの件数を返す。"
-        "`by_role`は役割文書がある記録を`document:<役割名>`、無い記録を`record:<role>`へまとめ、"
-        "各内訳の`count`・`by_tool`・起動入力の`by_mode`を同じ照会で返す。"
-        "`record-provenance`は`tool-call`が参照する記録とその起動元の記録について、親の由来・起動mode・役割文書を示し、"
-        "未取得の値はnullとなる。"
-        "`record`と`line`、または`record`と`result_line`を`--detail <記録>:<行番号>`へ渡すと入力と結果の全文を得られる。"
-        "本スクリプト自身の呼び出しも含める。カタログ走査と併用すると、窓の中の親セッションごとに、"
-        "走査rootの外の委譲先を含む記録から`timestamp`が`--since`より後で`--observation-boundary`以前の呼び出しを"
-        "`session_id`付きで返し、要約へ親セッションごとの件数と被覆範囲を加える。",
+        help="ツールの呼び出しを、委譲先の分も含めて時刻順に返す。結果の全文は、返った記録と行を--detailへ渡して読む",
     )
     parser.add_argument(
         "--tool",
         action="append",
         default=None,
         metavar="NAME",
-        help="`--tool-calls`で返す呼び出しを、記録上のツール名と完全一致するものに限る。"
-        "繰り返し指定するといずれかに一致した呼び出しを返す。",
+        help="--tool-callsをツール名で絞る（完全一致。反復可）",
     )
     parser.add_argument(
         "--input-regex",
         metavar="REGEX",
-        help="`--tool-calls`で返す呼び出しを、代表入力の文字列全体へ`re.search`で一致するものに限る。"
-        "行ごとには適用しないため、`^`は代表入力の先頭だけに一致し、ヒアドキュメントの本文などコマンドの途中に"
-        "埋め込まれた同じ文字列を除ける。`--tool`と併用すると両方に一致した呼び出しを返す。",
+        help="--tool-callsを、入力の全体への正規表現で絞る（^は入力の先頭だけに一致する）",
     )
     parser.add_argument(
         "--bundle",
         metavar="DIR",
-        help="通常表示、警告、`--stats`および`--hook-notices`の走査と、問題候補と会話の流れ"
-        "（全収集記録の発話、ツール呼び出しと成功・失敗の結果）の抽出を"
-        "1回の記録読み込みで行い、走査ごとの全量を指定したディレクトリ配下のファイルへ書く。"
-        "標準出力へは、走査ごとのファイルの絶対パスとイベント件数、通常表示のイベント種別ごとの件数、"
-        "問題候補の特定に用いるイベントの位置と本文の冒頭、および警告の種別ごとの件数を返す。"
-        "集計と通知の走査の全量は保存先のファイルから読む。"
-        "指定するディレクトリは実在していることを要する。他の照会オプションとは併用しない。",
+        help=("集計・通知・問題の候補・会話の流れをまとめて、この実在するディレクトリへ保存する。ほかの照会とは併用できない"),
     )
     return parser
 

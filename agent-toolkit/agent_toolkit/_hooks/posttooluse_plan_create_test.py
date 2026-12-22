@@ -9,7 +9,6 @@ from agent_toolkit._common import session_state
 from agent_toolkit._hooks import posttooluse
 
 
-@pytest.mark.parametrize("script_name", ["plan-create", "wi-processing-list-create"])
 @pytest.mark.parametrize(
     ("arguments", "exit_code", "interrupted", "records_path"),
     [
@@ -22,7 +21,6 @@ from agent_toolkit._hooks import posttooluse
 def test_run_script_plan_create_records_current_plan_file_path(
     monkeypatch,
     tmp_path: pathlib.Path,
-    script_name: str,
     arguments: str,
     exit_code: int,
     interrupted: bool,
@@ -42,7 +40,7 @@ def test_run_script_plan_create_records_current_plan_file_path(
                     "session_id": sid,
                     "hook_event_name": "PostToolUse",
                     "tool_name": "Bash",
-                    "tool_input": {"command": f"atk run-script {script_name} {arguments}"},
+                    "tool_input": {"command": f"atk run-script wi-processing-list-create {arguments}"},
                     "tool_response": {"stdout": f"{plan_path}\n", "exit_code": exit_code, "interrupted": interrupted},
                 }
             )

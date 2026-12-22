@@ -222,13 +222,15 @@ def test_new_lane_requires_explicit_commands_tracked_at_base(
     args = (capsys, monkeypatch, "lane-test-session", repo, selected)
     code, _, stderr = _create_in(*args)
     assert code == 2 and "scripts/lane-commands.json" in stderr and "--commands-file" in stderr
+    suggested = shlex.split(stderr.partition("再実行する: ")[2].splitlines()[0])
+    assert suggested[:3] == ["atk", "lane", "create"] and suggested[-2:] == ["--commands-file", str(procedure)]
     code, listed, stderr = _invoke(capsys, "delete", "--list", "--repo", str(repo))
     assert code == 0 and not listed["records"] and not listed["orphan_candidates"], stderr
     assert not _fixed(repo, "lane-01").exists()
 
     alternate = tmp_path / "alternate.json"
     alternate.write_text(json.dumps({"prepare": [sys.executable, "-c", "pass"]}), encoding="utf-8")
-    code, created, stderr = _create_in(*args, "--commands-file", str(alternate))
+    code, created, stderr = _invoke(capsys, *suggested[2:-1], str(alternate))
     assert code == 0 and created["ready"] and not created["reused"], stderr
     code, resumed, stderr = _create_in(*args)
     assert code == 0 and resumed["reused"] and resumed["commands"] == created["commands"], stderr

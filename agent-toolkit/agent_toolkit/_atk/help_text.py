@@ -83,8 +83,26 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config allocation": {
         "summary": "期間配分を読み取り、見直しの所有を取得し、判断を保存する（内部用）",
-        "description": "利用枠の期間配分を扱う（内部用）。\n\n目的: snapshotは読み取りのみ。claimは見直しの所有を取り、利用許可の初回記録がなければ作る。commitは判断を保存する。\n利用場面: エージェントが期間配分を確認、更新するとき。\n対象と出力: 配分の状態や操作の結果をJSONで返す。\n前提: commitにはclaimで取得した所有情報と判断を指定する。\n復元・後始末: 保存した判断は次の見直しで更新する。",
-        "epilog": "実行例:\n\n  atk config allocation snapshot\n  atk config allocation claim\n  atk config allocation commit --decision-file decision.json",
+        "description": (
+            "利用枠の期間配分を扱う（内部用）。\n"
+            "\n"
+            "目的: 工程ごとのモデルの候補と並行数の判断を保存する。\n"
+            "利用場面: 役割allocation-reviewが配分を見直すとき。"
+            "\n"
+            "対象と出力: snapshotは現状を読むだけ、claimは見直しの所有を取り、commitは判断を保存する。"
+            "snapshotとclaimは、値を書き換えれば保存できる原稿（decision_draft）と、選べる候補（candidate_choices）も返す。"
+            "\n"
+            "前提: commitには、claimで得た所有情報と判断の組が要る。"
+            "\n"
+            "復元・後始末: 保存した判断は次の見直しで更新する。"
+        ),
+        "epilog": (
+            "実行例:\n"
+            "\n"
+            "  atk config allocation snapshot\n"
+            "  atk config allocation claim --save-claim\n"
+            "  atk config allocation commit --decision-file <submissionの絶対パス>"
+        ),
     },
     "atk config temporary": {
         "summary": "通常設定に重ねる一時指定を操作する",
@@ -190,7 +208,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報、`serve_port`など）は`config.json`へ保存する。従量課金の週次予算は、アカウント名（`claude_payg_account`など）のある端末では同じ名前の端末で共有する1つの値として、ない端末では`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n工程別モデル:\n  orchestrate_models、execute_models、review_models、review_fast_models、chores_models、chores_fast_models、write_models。\n  実装はexecute_models、日本語の書き直しはwrite_modelsを使う。全工程の候補順を共有する。執筆とホスト別の一時指定は単独の候補でもよく、それ以外はclaudeとcodexを各1つ以上含める。執筆の指定候補がすべて使えないときは依頼元が書く。許可と予算は変えない。試す順にASCIIカンマで区切る。\n  claude・codex・agyは <engine>:<model>[/<effort>]、OpenCodeは opencode:<provider>/<model>[@<effort>]（orchestrate_modelsでは不可）。省略時はmedium。非対応なら列全体を保存せず使える値を示す。確認できなければ警告して保存する。\n  設定: atk config set execute_models claude:sonnet/low,codex:astra/medium\n  確認: atk config get execute_models（現在の候補は atk config usage）\n  解除: atk config set execute_models --clear\n  単数形のキーと旧atk config engine-orderは終了2で移行先を案内する。\n\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週の利用枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週の利用枠を取り置かない（従量課金の週予算の残りがなく、使用率が週の経過の割合を超えている間は、process-loopの新しい作業をClaudeで始めない。今止めているかは`atk config usage`で確かめる）。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週の利用枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する（期間配分の見直しが温存を選んだ週の期間は使わない）。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。従量課金アカウント名のある端末の週次予算では、0の指定も`--clear`も共有の値を0にし、同じ名前の全端末に及ぶ。\n復元・後始末: 週次予算のその場合を除き、`--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報、`serve_port`など）は`config.json`へ保存する。従量課金の週次予算は、アカウント名（`claude_payg_account`など）のある端末では同じ名前の端末で共有する1つの値として、ない端末では`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n工程別モデル:\n  orchestrate_models、execute_models、review_models、review_fast_models、chores_models、chores_fast_models、write_models。\n  実装はexecute_models、日本語の書き直しはwrite_modelsを使う。全工程の候補順を共有する。執筆とホスト別の一時指定は単独の候補でもよく、それ以外はclaudeとcodexを各1つ以上含める。執筆の指定候補がすべて使えないときは依頼元が書く。許可と予算は変えない。試す順にASCIIカンマで区切る。\n  claude・codex・agyは <engine>:<model>[/<effort>]、OpenCodeは opencode:<provider>/<model>[@<effort>]（orchestrate_modelsでは不可）。省略時はmedium。非対応なら列全体を保存せず使える値を示す。確認できなければ警告して保存する。\n  設定: atk config set execute_models claude:sonnet/low,codex:astra/medium\n  確認: atk config get execute_models（現在の候補は atk config usage）\n  解除: atk config set execute_models --clear\n  単数形のキーは終了2で移行先を案内する。\n\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週の利用枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週の利用枠を取り置かない（従量課金の週予算の残りがなく、使用率が週の経過の割合を超えている間は、process-loopの新しい作業をClaudeで始めない。今止めているかは`atk config usage`で確かめる）。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週の利用枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する（期間配分の見直しが温存を選んだ週の期間は使わない）。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。従量課金アカウント名のある端末の週次予算では、0の指定も`--clear`も共有の値を0にし、同じ名前の全端末に及ぶ。\n復元・後始末: 週次予算のその場合を除き、`--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "gemini_credits_api_key: "
         + env_values.GEMINI_NOTICE
         + "\n\n実行例:\n\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n  atk config set agents_concurrency --clear\n\n"
@@ -231,11 +249,6 @@ HELP: dict[str, dict[str, str]] = {
         "summary": "リポジトリの登録内容を一覧表示する",
         "description": "リポジトリの登録内容を一覧表示する。\n\n目的: edit・path・process_loop・platformsと、系統を登録したrepositoryのbranches・default_branch・merge_fromを確認する。\n利用場面: 編集や設定変更の前に扱いを確認するとき。\n対象と出力: 人の端末では編集可否・巡回対象・検証OSと登録属性を表示する。公開担当がある場合は端末とJSONの両方にpublisherを表示する。--json、エージェント環境、標準出力が端末でない場合は従来のJSON mapを返す。\n前提: 登録がなければその旨を表示する（JSONでは空のmap）。\n復元・後始末: 一覧表示だけなら不要。",
         "epilog": "実行例:\n\n  atk config repos list",
-    },
-    "atk config engine-order": {
-        "summary": "撤去した工程別モデルのエンジン順の操作に、移行先を案内する",
-        "description": "撤去した工程別モデルのエンジン順の操作に、移行先を案内する。\n\n目的: 旧版の`atk config engine-order`を使ったユーザーへ、工程ごとに候補を上書きする方法を示す。\n利用場面: 旧版の手順や記憶で`engine-order`を実行したとき。\n対象と出力: 引数によらず設定を変えずに終了コード2で終わり、標準エラーへ移行先（`atk config set execute_models <候補列>`などと`atk serve`の設定画面）を示す。\n前提: なし。\n復元・後始末: 状態を残さない。",
-        "epilog": "実行例:\n\n  atk config engine-order",
     },
     "atk wait-background": {
         "summary": "バックグラウンド実行の終了か期限まで待つ",
@@ -422,93 +435,6 @@ HELP["atk agents"]["description"] += (
     "CLIはwaitで自分が起動した子と所有を引き取った子の待機・回収、notifyで委譲元への通知、"
     "listで一覧、showで詳細、logsで記録を表示する。"
 )
-HELP["atk lane integrate"]["description"] += (
-    "\n検証の再利用: manifestの任意のverification_recordsへ保存済み実行記録JSONの絶対パス配列を渡す。"
-    "同じcleanなHEAD・argv・cwd・Pythonと環境の実行条件で終了0となり、両出力が保存されている成功だけ再利用する。"
-    "範囲検証が候補外から読むファイルや内側で呼ぶ実行ファイルは、任意のverification_input_filesへ絶対パスの配列で渡す。"
-    "入力の変化と同定不能時は範囲検証を再実行する。"
-    "条件差・欠損・未完了・失敗した検証は実行する。--restart-reviewは最新統合先へ追随し検証して統合する。"
-    "\n並行する統合: merge・検証・最終化は同じレーンの操作だけを排他し、統合先HEADの一致の確認とfast-forwardだけを"
-    "同じ統合先への全レーンで直列にする。統合先が準備の時点から進んでいた場合は統合先を変えず、"
-    "同じ入力に--restart-reviewを付けて現在HEADで再開する。"
-    "その実行がGit統合の後の最終化で止まったら、--restart-reviewを外して同じmanifest・--reviewed-headで再開する。"
-    "\n作業ツリーの検査: レーン側の作業ツリーは検証を実行する場所なので、未commitの変更と未追跡ファイルを全て拒否する。"
-    "統合先の作業ツリーは、追跡済み・ステージ済みの変更、サブモジュールの変更、Gitの中断状態とロックを拒否する。"
-    "統合先の未追跡ファイルは、統合先HEADから進める先のcommitまでの差分のパスと同じか、その祖先・子孫に当たる時だけ、"
-    "統合先を変える前にパスを示して拒否し、それ以外は残したまま統合する（--no-mergeは差分を進めないので未追跡ファイルで拒否しない）。"
-    "これらの拒否は--forceでも外さない。atk lane merge-releaseは統合先の未追跡ファイルを全て拒否する。"
-    "\n競合の解消: mergeが競合で止まったら両側の要求を保って解消しmerge commitを作成する。"
-    "新しい解消差分を影響するWIへ記録し、レビュー後に現在HEADと--restart-reviewで再開する。"
-    "\n担当集合: 初回と再開の両方で、メインが保持する現在の合意済み書込担当一覧の実session ID全要素を"
-    "--writer-sessionへ1件ずつ反復指定する。--session-idは割当のWIのリースと照合する操作するセッションを指す。"
-    "担当の追加・交代後は合意済み一覧を更新し、再開にも更新後の全要素を渡す。"
-    "\n処置済みWI: manifestの任意のprocessed_wisへ、今回の統合で処置したWI名をwisの中から重複なく渡す。"
-    "未着手のWIと部分統合後も処理を続けるWIは入れず、処置がなければ空配列とする。省略するとwisの全件を処置済みとする。"
-    "前回までの統合で処置済みのWIは入れず、wisにcommands: []で並べる。"
-    "\n途中成果の記録: 行に`partial_continue: true`を宣言したWIと、未公開のcommitを残して`return-to-inbox`・`hold`で戻すWIの本文へ、"
-    "統合した承認HEADを`## 途中成果の統合記録`として追記する。check-lane-publicationがこの記録で途中成果の公開を受け付ける。"
-    "\n範囲のWI: 統合範囲の`WI:` trailerが示すinbox・holdのWIを、この統合で処置せず、公開前の照合の条件も満たさなければ、"
-    "統合先を変えずに拒否する。統合先の系統（ローカルの統合branchはoriginのupstream）と、その取り込み元（登録のmerge_from）の"
-    "取得済み追跡refに含まれる公開済みのcommitは、この照合から外す。"
-    "\n選定への記録: "
-    "選定にはこの集合だけを統合済みと記録し、レーンの全WIが統合済みになったときだけレーンも統合済みとする。"
-    "Git統合後と選定の記録後は変更できない。"
-    "\n選定への追加: 受理済みの入力で同じ統合を再開するときは、同じレーンへ後から割り当てられたWIをmanifestへ足さず、"
-    "受理時のWIだけを処置して追加分は次の割当に残す。--restart-reviewと新しい統合では現在の割当と照合する。"
-    "\nリポジトリの検証: 統合先か候補のcommitのpyproject.tomlが[tool.agent-toolkit.lane-integration]のverification（argv配列）を持てば、"
-    "--run-verificationを付けたGit統合を伴う統合でCLIが末尾に統合先の完全OIDを付けて候補のworktreeで実行し、"
-    "manifestの検証が成功してもこれが失敗すれば統合先を進めない。"
-    "--run-verificationを付けない統合（既定）では実行せず、担当が--check-onlyのproject_verificationのargvを承認HEADの作業ツリーで先に実行し、"
-    "成功を統合準備の報告へ含める。実行しなかった統合は結果のverification-skippedに理由を残す。"
-    "argvは依頼やmanifestの書き方に依らないため、レビューの検証記録の照合など統合の前に必ず通す検査をここへ置く。"
-    "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、なければCLIが取る。"
-    "--run-verificationを付けた再実行で、前の回に同じ段が同じargvのまま失敗し（時間切れ・シグナルを除く）、そのHEADが今のHEADかその祖先で実行条件が同じなら、"
-    "環境変数AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORDで前回の実行記録を渡し、結果のnarrowed_fromに残す。"
-    "検証コマンドはこれを使って、同じHEADなら前回に失敗した検査だけ、進んだHEADなら前回の失敗と差分に関わる試験へ範囲を限定できる。"
-    "失敗の文言は、同じHEADの前の回と失敗した試験が違えば不安定な試験の疑いとその試験を、時間切れなら止めた時に実行中だった試験を示す。"
-    "\n事前の検査: 統合準備の報告の前に、用意したmanifestと承認を求めるHEADで--check-onlyを付けて実行する。"
-    "本実行に付ける指定（--run-verificationなど）は同じものを付け、同じ条件で確かめる。"
-    "manifestの形とWI集合、採否のargv（atk wi adopt・rejectの引数を実行時と同じ解析と検証にかける）、"
-    "--reviewed-headとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"
-    "何も書かずに結果をJSONで返す（不合格は統合時と同じ理由で終了2）。稼働中の担当の検査は統合の時点で行う。"
-    "承認HEADが統合先の現在HEADを含めば、リポジトリの検証のargvをproject_verificationで返すので、"
-    "承認HEADの作業ツリーで実行して成功を報告へ含める。含まなければ統合先をmergeした候補で再検査する。"
-    "各argvが実行する検査の名前は、実行せずにproject_verification_checksで示す。名前は、pyproject.tomlの"
-    "[tool.agent-toolkit.lane-integration-checks]のlist（argv配列。末尾に同じ統合先の完全OIDを付けて実行し、"
-    "標準出力の検査名のJSON配列を読む）から取得する。未設定か取得の失敗ではchecksがnullになり、reasonに理由を示すが、合否は変えない。"
-    "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。" + REVIEWED_HEAD_RULE
-)
-HELP["atk wi add"]["description"] += (
-    "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへその時刻の根拠"
-    "を指定し、初回保存から期限と根拠を持たせる。複数の--body-fileへ同じ期限と根拠を保存する。"
-    "空・不正日時・タイムゾーンなし、根拠なし、UWI・--batchとの併用は拒否する。"
-    "冷却期限は決まった時刻まで待つときにだけ使い、既知の時刻は--cooldown-untilと根拠の--cooldown-reason、"
-    "時刻の分からない外部の出来事は--recheckで付ける。作業で解ける条件は"
-    "担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
-    "\n原稿: エージェントが通常のAWIを投入するときは、H1の表題と、H2の「## 反映内容と反映先」に具体的な内容を書く。"
-    "事前確認の--dry-runにも本投入と同じ--sourceを指定する。"
-    "\nfrontmatter: AWIとUWIのtypeは--type（省略時はawi）と同値なら受理する。"
-    "UWIのscope・question_typeも引数と同値なら受理し、不一致は保存前に拒否する。"
-    "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
-    "--batchによる移行・復元では原文を保持する。"
-    "\n質問のUWI: `--question-file`のJSONで問い（question）、選択肢（choices: labelとdescriptionを2件以上）、"
-    "尋ねる理由（reason）、確かめ方（verification）、背景の文章（body、省略可）を1つの入力として渡す。"
-    "sourceのある質問は、reasonの先頭に`[出所: なし]`か`[出所: ユーザー要件: <出典と変更点>]`を、"
-    "verificationに環境ごとにそのまま実行できる確認コマンドと各選択肢に当たる出力、または`不要（<理由>）`を必須とする。"
-    "表題は問いの文になる。UWIは投稿の並び（スレッド）として保存し、続きはユーザーの回答と`atk wi reply`で積む。"
-    "作業完了報告は`--question-type post-approval`と`--body-file`で表題（H1）を`# 報告:`で始め、固定の問いと固定の2択を付けて"
-    "inboxへ回答待ちとして保存する。報告には尋ねる理由と確かめ方を求めない。"
-    "`--question-type report`は回答を求めない通知で、ユーザーが確認して採用するまでinboxに残る。返信されると処理の候補になる。"
-    "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存するとき、"
-    "本文にrun_skill_reportがなければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
-    "`source: run-skill`のUWIのscopeは起動入力から書くので、指定しなくてよい。"
-    "\n保存と同時の着手: --start-processingはAWIをprocessingへ保存し、呼出元のセッションの所有を書く。"
-    "作業を続けないなら`atk wi return-to-inbox`で戻す。"
-    "--holdはユーザーの保留で、エージェント環境では--user-instructionがなければ拒否する。"
-    "UWI・--batch・--process-wi-timingとの併用は拒否する。"
-    "\n単回実行の対象: --process-wi-timingはprocess-wiの単回実行で、AWIを実行の対象へ加える（this-run）か"
-    "キューに残す（next-run）かを指定する。常駐のprocess-loopには対象の区切りがないため指定せず投入し、指定は警告して無視する。"
-)
 HELP["atk worktree-stash save"]["description"] += (
     "\nGC保護: 作成した退避はworktreeとラベルごとの共有refでも保護し、その成立後に今回の共有stashだけを取り除く。"
     "共有保護に失敗した場合は共有stashを保持する。"
@@ -521,10 +447,6 @@ HELP["atk worktree-stash"]["description"] += (
     "\nGC保護と回収: saveは退避を共有refでも保護する。"
     "復元後のdropは固有refと対応する共有保護を回収する。update-dotfilesはpull前に旧update-dotfiles退避を保護し、"
     "今回の退避だけ復元成功後に回収する。"
-)
-HELP["atk wi add"]["description"] += (
-    "\ntarget_repo: cwdのoriginと同値のURL、未登録のURLおよびローカルパスを受理する。"
-    "cwdのorigin以外の登録remoteのURLは警告付きで受理する。"
 )
 
 HELP["atk wi verify-merge"]["description"] += (
@@ -581,17 +503,6 @@ HELP["atk wi show"]["description"] += (
     "   任意の節や引用位置の記録を省いた本文も、書かれた内容から着手できる。\n"
     "4. キューの原文の変化への追加の対策（原文のスナップショット、ハッシュや差分の比較、変化時の処理の遮断やUWI化）は設けず、既存の取得機能を使う。\n"
     "   検収のための一時的な原本の保存は、この対策と別に扱い、使ってよい。\n"
-)
-HELP["atk wi add"]["description"] += (
-    "\n\nAWIの根拠を測定するとき:\n"
-    "測定の後に、対象リポジトリの作業ツリーを測定前の状態へ必ず戻す。\n"
-    "\n"
-    "1. 環境変数、コマンドライン引数、別名の一時設定ファイルなど、Gitの追跡対象を変えない手段を優先する。\n"
-    "2. 追跡対象を一時的に変えるときは、測定の前に`git status --porcelain=v1`の出力と変更するファイルの内容を退避する。\n"
-    "   変更するファイルか、測定で書き換わりうるパスに既存の差分があるときは、`atk trial-worktree create`で作った検証用worktreeの中で測定し、測定後に`atk trial-worktree finish`で回収する。\n"
-    "3. 元の作業ツリーで測定したときは、変えたファイルを退避した内容で戻す。\n"
-    "   `git -c submodule.recurse=false checkout`と`git clean`は、測定前に差分がなかったパスだけに実行し、初期化済みのサブモジュールのHEAD、ブランチ、作業内容を保つ。\n"
-    "4. 測定後の`git status`が退避した測定前の状態と合わないときは、後続へ進まず、差分の内容と退避先のパスをユーザーへ報告する。\n"
 )
 
 HELP["atk config list"] = HELP["atk config show"]

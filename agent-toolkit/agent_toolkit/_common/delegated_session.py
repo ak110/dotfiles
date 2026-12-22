@@ -39,6 +39,7 @@ CALLER_PLUGIN_ROOT_ENV = "AGENT_TOOLKIT_CALLER_PLUGIN_ROOT"
 """
 
 RECORD_NAME = "work-contract.md"
+STARTUP_REQUEST_NAME = "startup-request.md"
 
 FINAL_RESPONSE_NOTICE = (
     "agents_serverの委譲元が受け取るのは最後の応答の本文だけである。"
@@ -173,24 +174,29 @@ WHOLE_CONTRACT_KIND = "work-contract-reference"
 WHOLE_CONTRACT_LINE_PREFIX = "全体作業契約: "
 WHOLE_CONTRACT_DIGEST_PREFIX = "本文識別子: "
 OWN_CONTRACT_KIND = "own-work-contract"
-OWN_CONTRACT_LINE_PREFIX = "自身の作業契約: "
+OWN_REQUEST_LINE_PREFIX = "自身の起動依頼: "
+_LEGACY_CONTRACT_LINE_PREFIX = "自身の作業契約: "
 
 
-def prompt_own_contract_path(prompt: str, root: pathlib.Path) -> pathlib.Path | None:
+def prompt_own_request_path(prompt: str, root: pathlib.Path) -> pathlib.Path | None:
+    """担当の起動依頼のパスを返す。作業契約を案内した旧版の通知では、隣の起動依頼を返す。  pyfltr: allow-comment"""
     _, notice = split_own_contract_notice(prompt)
     if not notice:
         return None
     _, _, remainder = notice.partition("\n")
     line = remainder.partition("\n")[0]
-    if not line.startswith(OWN_CONTRACT_LINE_PREFIX):
-        return None
-    path = pathlib.Path(line.removeprefix(OWN_CONTRACT_LINE_PREFIX))
-    if path.name != RECORD_NAME or not path.parent.name.startswith("work-contract-"):
+    for prefix, name in ((OWN_REQUEST_LINE_PREFIX, STARTUP_REQUEST_NAME), (_LEGACY_CONTRACT_LINE_PREFIX, RECORD_NAME)):
+        path = pathlib.Path(line.removeprefix(prefix))
+        if line.startswith(prefix) and path.name == name and path.parent.name.startswith("work-contract-"):
+            break
+    else:
         return None
     try:
-        return path if path.parent.parent == root and path.resolve() == root.resolve() / path.parent.name / path.name else None
+        if path.parent.parent != root or path.resolve() != root.resolve() / path.parent.name / path.name:
+            return None
     except OSError, RuntimeError:
         return None
+    return path.with_name(STARTUP_REQUEST_NAME)
 
 
 def split_own_contract_notice(prompt: str) -> tuple[str, str]:

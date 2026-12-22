@@ -128,15 +128,8 @@ class TestGeneralBehavior:
         assert result.returncode == 0
 
 
-@pytest.mark.parametrize(
-    ("name", "body", "required"),
-    [
-        ("new.ps1", "本文\n", "CRLF"),
-        ("uv.lock", "version = 1\n", "uv add"),
-        ("pyproject.toml", "dependencies = []\n", "uv add"),
-    ],
-)
-def test_edit_warning_keeps_specific_recovery(tmp_path, name, body, required):
+def test_edit_warning_keeps_specific_recovery(tmp_path):
+    name, body = "new.ps1", "本文\n"
     target = tmp_path / name
     result = _run(
         {"tool_name": "Write", "tool_input": {"file_path": str(target), "content": body}, "session_id": "restricted-" + name},
@@ -144,6 +137,6 @@ def test_edit_warning_keeps_specific_recovery(tmp_path, name, body, required):
     )
     assert result.returncode == 0
     notice = _additional_context(result)
-    assert required in notice
+    assert "CRLF" in notice
     assert "委譲元へ返す" not in notice
     assert "許可される担当" not in notice

@@ -8,7 +8,7 @@ import hashlib
 import os
 import pathlib
 import re
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from typing import Any, Literal
 
 from agent_toolkit._atk import lane_records, lane_report
@@ -114,6 +114,15 @@ def observed_deferred_wis(
         if known.returncode == 0 and lane_records.is_ancestor(tree, commit, reviewed):
             result[path.name] = (state, commit)
     return result
+
+
+def observation_only_wis(names: Iterable[str]) -> set[str]:
+    """最新の観測再開記録が、反映後の観測だけを残すWIの名前を返す。  pyfltr: allow-comment"""
+    notes = locations.private_notes_root()
+    if not notes.is_dir():
+        return set()
+    found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
+    return {path.name for path, _repo, text, state, _kind in found if disposition(state, text) == "observation"}
 
 
 @dataclasses.dataclass(frozen=True)

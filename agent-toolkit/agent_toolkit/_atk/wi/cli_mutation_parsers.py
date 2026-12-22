@@ -17,15 +17,10 @@ lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 
 _WAITS_REFERENCE = "待ちと押さえの手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。"
-_REASON_HELP = (
-    "既知の時刻（利用枠の回復時刻、公開の予定日など）を期限にする時の、その時刻の根拠と出所を1行で記録する。"
-    "--cooldown-untilと一緒に必須で、frontmatterのcooldown_reasonへ保存し`atk wi list`に期限と並べて表示する。"
-)
+_REASON_HELP = "--cooldown-untilの時刻の根拠と出所（1行）。"
 _RECHECK_HELP = (
-    "時刻の分からない外部の出来事（上流の版の公開など）を待つ時に、ツールが24時間後の期限と待ち直した回数"
-    "（cooldown_recheck）を書く。期限を過ぎると通常の候補に戻り、オーケストレーターが本文の`## 再確認の手順`で条件を確かめ、"
-    "成り立たなければ同じ指定で待ち直す。先行WIへの依存もある項目は、その観測の結果を待つとみなし、先行が終わるまで候補に戻さない。"
-    "本文に`## 再確認の手順`が無ければ拒否する。--cooldown-untilとは併用できない。"
+    "時刻の分からない外部の出来事を待つ。24時間ごとに候補へ戻り、本文の`## 再確認の手順`（必須）で確かめ直す。"
+    "--cooldown-untilとは併用できない。"
 )
 
 
@@ -48,61 +43,36 @@ def _add_wi_add_parser(sub: Any) -> None:
         metavar="PATH",
         action="append",
         default=None,
-        help=(
-            "本文を記載したファイルのパス。複数回指定すると複数件を投入する。"
-            "引用符・改行を含む長文をシェルのエスケープを介さずに渡す場合に使う。"
-        ),
+        help=("本文のファイル。複数回指定すると複数件を投入する。"),
     )
     placement = add.add_mutually_exclusive_group()
     placement.add_argument(
         "--batch",
         action="store_true",
         help=(
-            "`atk wi show --all`の出力形式で複数エントリを一括登録する。"
-            "移行・復元用途であり、frontmatter・本文を原文保持で取り込み"
-            "（target_commitの再取得・UWI見出しの再生成はしない）、"
-            "ファイル名は取り込み先と衝突しない限り元名を維持する。"
-            "対象リポジトリは各エントリのfrontmatterのtarget_repoだけを用いる。"
-            "--type・--scope・--question-type・--question-file・--depends-on・"
-            "--cooldown-until・--cooldown-reason・--target-repo・--sourceとは併用できない。"
-            "show形式は可逆な直列化ではないため、本文が完全なshow形式エントリの引用を含む場合に"
-            "エントリ境界を誤って分割し得る点と、元ファイル末尾の改行の有無・連続空行・"
-            "構造見出し（`# awi`・`# uwi`・`## target_repo: ...`）と同形の末尾行を"
-            "復元できない点は限界として許容する。"
-            "見出しに` attachments=<件数>`を持つエントリは、本文の後の添付一覧（showが付けた本文外の情報）を件数の分だけ除き、"
-            "件数と行が合わなければ取り込まない。"
-            "改行はCRLF・単独CRを含む入力もLFへ正規化して保存する。"
+            "`atk wi show --all`の出力をまとめて取り込む（移行・復元用）。"
+            "本文とfrontmatterを保ち、対象リポジトリは各項目のfrontmatterから決める。"
         ),
     )
     placement.add_argument(
         "--draft-base",
         nargs=2,
         metavar=("BRANCH", "OID"),
-        help=(
-            "宛先worktreeに実在するrefs/heads/<ブランチ>か / を含まないローカルブランチ名、"
-            "または取得済みの宛先ref（origin/<系統>かrefs/remotes/...）と、調査で固定した完全OID。"
-            "宛先と異なるブランチや取得済みの宛先refでは、その先端か祖先のOIDを指定する。refは書き換えない。"
-            "共通祖先から取得済みの宛先refまでに変わったパスと原稿ごとの本文が挙げるリポジトリ相対パス"
-            "（ファイルはそのパス、ディレクトリは直下の`SKILL.md`だけ、`<名前空間>:<スキル>/...`は`<名前空間>/skills/<スキル>/...`）が"
-            "重ならなければ受け付ける。"
-            "--dry-runでは系統・先端との食い違いを警告にして冒頭の抽出と原稿の検証を続け、保存時に同じ照合で拒否する。"
-        ),
+        help=("原稿の調査に使ったブランチと完全OID。その後に本文が挙げるパスが変わっていれば拒否する（--dry-runでは警告）。"),
     )
     add.add_argument(
         "--batch-source-file",
         metavar="PATH",
         action="append",
-        help="--batch専用。独立に保存した完全なshow形式の元原稿を指定し、対象名と本文を保存前に照合する。複数指定可。",
+        help="--batch用。照合する元原稿（複数指定可）。",
     )
     add.add_argument(
         "--batch-same",
         metavar="NAME",
         action="append",
         help=(
-            "--batch専用。入力の見出しのファイル名NAMEを、同名の既存項目と同じ項目として取り込まない。複数指定可。"
-            "同名の既存項目は、保存内容が一致すれば省き、対象・種類・作成元のいずれかが違えば別の項目として再採番する。"
-            "3属性が一致し内容が違う時だけ判別できないため、これか--batch-distinctで解消するまで取り込みを拒む。"
-            "判別できない衝突以外の名前への指定はエラーにする。"
+            "--batch用。同名の既存項目と同じものとして取り込まない名前（複数指定可）。"
+            "同じ項目かを判別できずに拒否された時だけ使う。"
         ),
     )
     add.add_argument(
@@ -110,51 +80,39 @@ def _add_wi_add_parser(sub: Any) -> None:
         metavar="NAME",
         action="append",
         help=(
-            "--batch専用。入力の見出しのファイル名NAMEを、同名の既存項目と別の項目として再採番して取り込み、"
-            "同じ入力内のdepends_onを新しい名前へ書き換える。複数指定可。"
-            "--batch-sameと同じく、対象・種類・作成元が一致し内容が違う衝突の名前だけに指定できる。"
+            "--batch用。同名の既存項目と別のものとして番号を付け直す名前（複数指定可）。"
+            "同じ項目かを判別できずに拒否された時だけ使う。"
         ),
     )
     add.add_argument(
         "--force",
         action="store_true",
-        help="宛先と同じ系統の--draft-baseの照合（祖先でない、参照パスとの重なり、参照パスの欠落）だけを警告にして基点のまま保存する。",
+        help="--draft-baseの照合の拒否を警告にして保存する。",
     )
     add.add_argument(
         "--dry-run",
         action="store_true",
-        help=(
-            "本文と引数の検証だけにとどめ、private-notes、remoteおよび対象リポジトリのいずれも変更せずに終了する。"
-            "原稿ごとの冒頭抜粋を標準出力とmanaged-tempへ出し、AWIでは先送りの候補を標準出力へ示す。"
-            "--opening-outputが無い時の冒頭抜粋は「出力保存先:」と同じディレクトリに置き、"
-            "単一原稿ではdraft-opening.md、複数原稿では--body-fileの入力順に1から数えたdraft-opening-<番号>.mdとする。"
-            "その実行の標準出力と標準エラーの警告・次の操作（複数原稿でも1ファイル）をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
-            "検証が成立しない場合と、冒頭・出力の保存に失敗した場合は終了コード1で終わる。--batchとは併用できない。"
-        ),
+        help=("保存せずに検証し、冒頭の抜粋と出力の保存先を示す。--batchとは併用できない。"),
     )
     add.add_argument(
         "--type",
         choices=_wi_constants.WI_TYPES,
         default=None,
-        help="投入する種別。省略時はawiとして投入する。uwiを指定すると確認事項として投入する。",
+        help="種別。省略時はawi。uwiはユーザーへの質問・報告。",
     )
     add.add_argument(
         "--scope",
         metavar="NAME",
         default=None,
-        help="UWIの適用範囲を表す識別子。`--type=uwi`でのみ指定できる。",
+        help="UWIの適用範囲を表す名前。",
     )
     add.add_argument(
         "--question-type",
         metavar="{" + ",".join(_wi_constants.NEW_QUESTION_TYPES) + "}",
         default=None,
         help=(
-            "UWIの回答形式。`--type=uwi`でのみ指定できる。"
-            "質問は`--question-file`で渡し、回答形式は既定で`choice`とする。"
-            "実施済みの作業の報告への事後承認は`post-approval`とし、"
-            "`# 報告: `で始まる--body-fileの本文に固定の問いと固定二択を付ける。"
-            "回答を求めない通知は`report`とし、ユーザーが確認して採用するまでinboxに残す。"
-            "選択肢に無い回答は自由記入で受ける。"
+            "UWIの形式。質問は--question-fileで渡す（省略時はchoice）。"
+            "post-approvalは完了報告（承認の2択が付く）、reportは回答を求めない通知で、どちらも--body-fileで渡す。"
         ),
     )
     add.add_argument(
@@ -163,12 +121,10 @@ def _add_wi_add_parser(sub: Any) -> None:
         action="append",
         default=None,
         help=(
-            "質問のUWIを、AskUserQuestionの1問と同じ形のJSONファイルで渡す。複数回指定すると複数件を投入する。"
-            '形は{"question": "問い（1文）", "choices": [{"label": "短い名前", "description": "選んだ結果"}, ...], '
-            '"reason": "[出所: なし] 尋ねる理由", "verification": "確かめ方か不要（理由）", "body": "背景の文章（省略可）"}。'
-            "選択肢は2つ以上必須で、自由記入の回答は常に受ける。sourceのある質問はreasonの出所の印とverificationを必須とする。"
-            "frontmatter（追加のfrontmatterの値）とquestion_type（choiceかpost-approval）も書ける。post-approvalではchoicesを省く（固定の二択が付く）。"
-            "--type=uwiで指定し、--body-fileとは併用できない。"
+            "質問のUWIのJSON（形は下の例）。choicesは2つ以上。"
+            "reasonは「[出所: なし]」か「[出所: ユーザー要件: <出典と変更点>]」で始め、"
+            "verificationには実行できる確認コマンドか「不要（理由）」を書く。"
+            "複数回指定できる。"
         ),
     )
     add.add_argument(
@@ -176,36 +132,25 @@ def _add_wi_add_parser(sub: Any) -> None:
         metavar="FILENAME",
         action="append",
         default=None,
-        help="AWIが処理完了を待つキュー項目。--type=awiでのみ指定でき、複数回指定できる。",
+        help="先に終わるのを待つ項目（AWIだけ。複数指定可）。",
     )
     add.add_argument(
         "--cooldown-until",
         metavar="DATETIME",
         default=None,
-        help=(
-            "通常AWIの初回保存へ冷却期限を設定する。タイムゾーン付きISO 8601日時を指定し、"
-            "複数の--body-fileへ共通適用する。空文字列・UWI・--batchとの併用は拒否する。"
-            "本文frontmatterのcooldown_untilでは指定できない。--cooldown-reasonとの併用が必須。" + _WAITS_REFERENCE
-        ),
+        help=("この日時（時差付きISO 8601）まで着手させない。--cooldown-reasonと組で使い、時刻が決まっている待ちだけに使う。"),
     )
     add.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
     add.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
     add.add_argument(
         "--start-processing",
         action="store_true",
-        help=(
-            "AWIを保存と同時に着手（processing）し、所有を呼出元のセッションにする。"
-            "本文を仕上げてから処理へ回す新規のAWIを押さえる時に使い、作業を続けないなら`atk wi return-to-inbox`で戻す。"
-            "UWI・--batch・--holdとは併用できない。"
-        ),
+        help=("保存と同時に着手し、所有を自分のセッションにする。続けないなら`atk wi return-to-inbox`で戻す。"),
     )
     add.add_argument(
         "--hold",
         action="store_true",
-        help=(
-            "AWIをinboxでなくholdへ保存し、ユーザーが解くまで自動処理の対象に入れない。"
-            "エージェント環境では--user-instructionが無ければ拒否する。UWI・--batch・--process-wi-timingとは併用できない。"
-        ),
+        help=("holdへ保存し、ユーザーが解くまで着手させない。エージェントは--user-instructionも要る。"),
     )
     _add_user_instruction_arg(add, "保留")
     add.add_argument(
@@ -213,64 +158,39 @@ def _add_wi_add_parser(sub: Any) -> None:
         "--detail",
         dest="detailed",
         action="store_true",
-        help=(
-            "AWIへ詳細化済みの印（frontmatterのdetailed: true）を付ける。"
-            "計画を作る時点でadd-awi-by-userと同じ水準へ詳細化した本文を新規に保存する場合に使い、"
-            "選定後の詳細化の対象から外す。UWI・--batch・--confirm-planとは併用できない。"
-        ),
+        help=("詳細化を終えた印を付ける。"),
     )
     add.add_argument(
         "--confirm-plan",
         dest="confirm_plan",
         action="store_true",
-        help=(
-            "AWIへ方針確認の印（frontmatterのconfirm_plan: true）を付ける。"
-            "process-loopやprocess-wiが詳細化と実装の前に方針案をUWIスレッドで提示し、"
-            "ユーザーの合意を得てから進める。UWI・--batch・--detailedとは併用できない。"
-        ),
+        help=("実装の前に方針をユーザーに確かめる印を付ける。"),
     )
     add.add_argument(
         "--source",
         metavar="NAME",
         default=None,
         help=(
-            "投入元の識別子をfrontmatterのsourceへ記録する。"
-            "エージェント環境の通常追加では、起動中の作業かスキルの名前（プラグイン接頭辞なし）が必須。"
-            "例: --source=add-awi-by-user、該当が無ければ--source=agent。"
-            "atk run-skillの実行の報告にするUWIでは省略する（run-skillとして保存する）。"
-            "エージェント環境で未指定かhumanの場合は、警告してagentとして保存する。人間の直接投入ではsourceを省略する。"
-            "本文先頭のfrontmatterに source がある場合は本オプションより優先する。"
+            "投入元の作業かスキルの名前（例: add-awi-by-user）。"
+            "エージェントは必ず付け、当てはまるものがなければagentとする。"
+            "人が投入する時とrun-skillの報告では省く。"
         ),
     )
     add.add_argument(
         "--process-wi-timing",
         choices=("this-run", "next-run"),
-        help=(
-            "process-wiの単回実行で、AWIを実行の対象へ加える（this-run）か、"
-            "キューに残す（next-run）かの指定。単回実行で省略するとnext-runとして通知する。"
-            "常駐のprocess-loopには対象の区切りが無いため指定せず投入する（指定は警告して無視する）。"
-        ),
+        help=("process-wiの単回実行だけで使う。今の実行で扱う（this-run）か、キューに残す（next-run）か。"),
     )
     _arguments.add_target_repo_arg(
         add,
-        help_extra=(
-            "通常は対象リポジトリのディレクトリ（worktree）のパスを指定し、URLはローカルにcloneが無い時だけ使う。"
-            "ローカルパス指定時は指定worktree、正規化リモートURL指定時は"
-            "ローカルHEADを持たないリポジトリ識別子として解決する。"
-            "実行元worktreeのorigin以外の登録リモートだけに一致するURLは警告付きで受理する。"
-            "frontmatterにtarget_repoが明示されていない場合のfallback値として扱う。"
-        ),
+        help_extra=("通常は対象の作業ツリーのパスを渡し、URLはローカルにcloneが無い時だけ使う。"),
         resolved_by_consumer=True,
     )
     add.add_argument(
         "--target-branch",
         metavar="BRANCH",
         default=None,
-        help=(
-            "宛先の系統（repository登録のbranchesの名前）。系統を登録したrepository宛てで省略するとdefault_branchの系統で保存する。"
-            "登録に無い名前と、系統を登録していないrepository宛ての指定は保存前に拒否する。"
-            "本文先頭のfrontmatterに target_branch がある場合は本オプションより優先する。"
-        ),
+        help=("宛先の系統（登録済みのブランチ名）。省略時は登録のdefault_branch。"),
     )
     add.set_defaults(subparser=add)
     _add_opening_output_arg(add)
@@ -440,52 +360,34 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         metavar="FILENAME",
         nargs="?",
         default=None,
-        help=(
-            "編集対象のファイル名（inbox・processing・holdいずれも対象）。"
-            "--body-fileとともに指定すると非対話で編集する。"
-            "省略時はinbox配下で最終追加のファイル（ファイル名順で最大）を$EDITORで編集する。"
-        ),
+        help=("編集するファイル名。省略すると、inboxで最も新しい項目を$EDITORで開く。"),
     ).completer = _editable_filename_completer  # type: ignore[attr-defined]
     edit.add_argument(
         "--draft-base",
         nargs=2,
         metavar=("BRANCH", "OID"),
-        help="AWIを調べ直した宛先ブランチと完全OID。投入時と同じ基点で照合し、target_commitに記録する。",
+        help="調べ直したブランチと完全OID。投入時と同じ照合をして記録する。",
     )
-    edit.add_argument("--force", action="store_true", help="--draft-baseの拒否を警告に変えて指定した基点を記録する。")
+    edit.add_argument("--force", action="store_true", help="--draft-baseの照合の拒否を警告にして保存する。")
     edit.add_argument(
         "--body-file",
         metavar="PATH",
         default=None,
-        help=(
-            "UTF-8ファイルの内容を本文として読み込む。"
-            "先頭frontmatterで明示したメタデータだけを更新し、未指定メタデータを保持する。"
-            'マージ指定を解除するには、原稿の先頭を---だけの行で始め、merge_branch: ""を書いた後、'
-            "---だけの行でメタデータを閉じる。以降に保存する本文を書く。"
-            "AWIの本文を置き換え、マージ指定と関連する検証指定を除く。"
-            "対象リポジトリのGitブランチやコミットは変更しない。"
-            "解除は--dry-runで事前確認できる。"
-            "エージェントはsourceを空にできない。書式例: source: add-awi-by-user。"
-        ),
+        help=('置き換える本文か、--appendで足す本文のファイル。マージ指定を解くには、frontmatterにmerge_branch: ""を書く。'),
     )
     edit.add_argument(
         "--append",
         action="store_true",
-        help=(
-            "--body-fileの本文を追記する。AWIでは「## 経緯: 試行」の節は添付（history.md）に保存し、"
-            "要件を足す「## 追記: <主題>」と「## 経緯」の節は本文に残す。観測の再開記録はatk wi record-observationで保存する。"
-            "旧形式のUWIは回答欄の前の経過節（## 経過）へ追記し、スレッド形式のUWIではエージェントの返事の投稿になる。"
-        ),
+        help=("--body-fileの内容を追記する。"),
     )
     edit.add_argument(
         "--cooldown-until",
         metavar="DATETIME",
         default=None,
         help=(
-            "inbox・processing・holdのAWIへ既知の時刻の冷却期限をタイムゾーン付きISO 8601日時で設定する。"
-            "期限の設定には--cooldown-reasonが必須。空文字列で期限・根拠・再確認の回数を解除する。UWIでは空文字列による解除だけを受け付ける。"
-            "processingのAWIへの既知の期限はeditとreturn-to-inboxを合わせて2回まで。3回目は保存せずに拒否する。"
-            + _WAITS_REFERENCE
+            "AWIをこの日時（時差付きISO 8601）まで着手させない。"
+            "--cooldown-reasonと組で使う。空文字列で解除する。"
+            "処理中のAWIに付けられるのは2回まで。"
         ),
     )
     edit.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
@@ -495,11 +397,8 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         metavar="PATH",
         default=None,
         help=(
-            "整理に使ったユーザーコメントの本文を保存したUTF-8ファイルを受け取る。"
-            "保存済みの`## ユーザーコメント`がこの内容と一致し、その全行が--body-fileの本文の"
-            "`## ユーザー発言の逐語引用`に連続して含まれる時だけ、コメント節を削除して保存する。エージェント環境でも使える。"
-            "満たさない時は保存しない。比較では改行の種類、コメントの前後の空行、本文側の行頭の引用記号（`>`と空白1つ）だけを無視する。"
-            "--body-fileとの併用が必須で、--appendとは併用できない。"
+            "「## ユーザーコメント」を本文の「## ユーザー発言の逐語引用」へ移した後に、元のコメントのファイルを渡して節を消す。"
+            "内容が一致しなければ保存しない。"
         ),
     )
     edit.add_argument(
@@ -507,22 +406,12 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         "--detailed",
         dest="detail",
         action="store_true",
-        help=(
-            "計画を作る時点で詳細化したAWIの本文を保存し、詳細化済みの印（frontmatterのdetailed: true）を付ける。"
-            "--body-fileとの併用が必須で、--append・--cooldown-untilとは併用できない。UWIには指定できない。"
-        ),
+        help=("詳細化した本文を保存し、詳細化を終えた印を付ける。"),
     )
     edit.add_argument(
         "--dry-run",
         action="store_true",
-        help=(
-            "FILENAMEと--body-fileによる本文置換または追記（--append）を保存と同じ検証にかけ、保存せずに結果を返す。"
-            "private-notesとremoteを変えず、更新同期（pull）もしない。"
-            "追記では手元の現在の本文に保存と同じ位置で挿入し、追記原稿と挿入される追記本文を標準出力に示す。"
-            "本文置換では冒頭抜粋を標準出力とmanaged-tempへ出し、--opening-outputが無い時は「出力保存先:」と同じディレクトリのdraft-opening.mdに置く。"
-            "その実行の標準出力と標準エラーの警告・次の操作をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
-            "保存に失敗した場合は非0で終了する。--cooldown-untilとは併用できない。"
-        ),
+        help=("保存せずに、置き換えか追記を検証して結果を示す。"),
     )
     _arguments.add_target_repo_arg(edit, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")
     edit.set_defaults(subparser=edit)

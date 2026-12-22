@@ -5861,21 +5861,6 @@
     "ホストの背景機能と期限、出力接続警告とSessionStartの待機案内を同じ組合せで確かめる。": 1,
     "起動設定を継承する委譲先にもメインと同じ案内を届け、案内した前景上限の内側でCLIが先に返ることを確かめる。": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/task_document_launch.py": {
-    "Claude Codeのサブエージェント起動ツール名（旧名`Task`を含む）。": 1,
-    "`agents_server`の起動ツールの完全修飾名。": 1,
-    "`start`のうち、本文を自由に書くmode。": 1,
-    "パスの直後で文書の手順を指す句。文書を読む指示に続けて「その手順」「それ」で手順を指す形を含める。": 1,
-    "文書の絶対パスの直後に続き、その文書の手順の実行を求める述語。読解・引用・比較の述語は含めない。": 1,
-    "文書の絶対パス以外を内容とするインラインコードの置き換え。コード中の命令例を実行の命令と区別する。": 1,
-    "直前にあると、続く命令を引用した文として扱う開き括弧と引用符。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/task_document_launch_test.py": {
-    "`<役割名>.subagent.md`を指さない自由本文の起動は遮断しない。": 1,
-    "agent-toolkit/agent_toolkit/_hooks/pretooluse/task_document_launch.py のテスト。 資料配送を対象外の境界へ差し替え、配布物の`<役割名>.subagent.md`を指す委譲プロンプトの終了コードと通知を検証する。": 1,
-    "定型行から表記を変えた引用外の実行命令も、宣言外の指示を伴う役割起動として遮断する。 定型行との完全一致だけで判定すると、パスの後の空白、言い回し、同じ行の続きを持つ命令が遮断の判定を経ずに委譲先へ届く。": 1,
-    "実行命令の例を引用した入力を、実際の役割起動と区別する。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/warning_context.py": {
     "Codexのデフォルト約2,500トークンに対し、byte単位まで分割される入力と標識の余裕を見込む。": 1,
     "PreToolUseの警告一覧を一つのadditionalContextへ整形する。": 1,

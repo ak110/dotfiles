@@ -503,3 +503,63 @@ def test_merge_group_member_outside_lane_is_rejected_by_check_only_and_integrate
     rc, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert rc == 2 and expected in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before[0]
+
+
+def _without_manifest(record: dict[str, Any], repo: pathlib.Path, *head: str) -> tuple[str, ...]:
+    target = ("--target-worktree", str(repo), "--target-branch", "main")
+    return ("integrate", "--record", record["record_path"], *target, *head)
+
+
+def test_omitted_manifest_adopts_the_allocation_and_resumes_with_the_saved_input(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree, _manifest = _prepare(tmp_path, monkeypatch, capsys)
+    before = (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(record.get("integration")))
+    _commit(worktree, "対応付けの無い実装")
+
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo), "--check-only")
+
+    assert rc == 2 and "WI: trailerが無い" in stderr
+    git_repository.git_output(worktree, "commit", "--amend", "-m", f"実装\n\nWI: {_WI}")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    rc, result, stderr = _invoke(capsys, *_without_manifest(record, repo), "--check-only")
+    assert rc == 0 and result["adoptions"] == [_WI], stderr
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo))
+    assert rc == 2 and "--reviewed-head" in stderr
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo, "--reviewed-head", head), "--amend-finalization")
+    assert rc == 2 and "--manifest" in stderr
+    _unchanged(repo, record, before)
+
+    run = lane_integration_steps.integration_command
+    finalized: list[list[str]] = []
+
+    def finalization(*args: Any, **kwargs: Any) -> None:
+        if not args[2].startswith("wis:"):
+            run(*args, **kwargs)
+            return
+        finalized.append(args[3])
+        if len(finalized) == 1:
+            raise ValueError("最初の記録の失敗")
+
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_steps, "project_verification", lambda *_: [])
+    integrate = _without_manifest(record, repo, "--reviewed-head", head)
+    rc, _, stderr = _invoke(capsys, *integrate)
+    assert rc != 0 and "最初の記録の失敗" in stderr
+    rc, result, stderr = _invoke(capsys, *integrate)
+    assert rc == 0 and result["phase"] == "finalized", stderr
+    assert finalized[0][:4] == ["atk", "wi", "adopt", _WI] and finalized[1] == finalized[0]
+    assert f"--note=実行レビューを通した変更を{head[:7]}" in finalized[0][4]
+
+
+def test_omitted_manifest_is_rejected_while_only_observation_remains(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree, _manifest = _prepare(tmp_path, monkeypatch, capsys)
+    _commit(worktree, f"実装\n\nWI: {_WI}")
+    entry = wi_entry_files.entry_path(tmp_path / "notes", _WI, state="processing")
+    entry.write_text(wi_entry_files.with_observation(entry.read_text(encoding="utf-8")), encoding="utf-8")
+
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo), "--check-only")
+
+    assert rc == 2 and "反映後の観測だけを残すWIがある" in stderr

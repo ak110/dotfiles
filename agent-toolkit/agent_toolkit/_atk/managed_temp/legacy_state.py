@@ -12,11 +12,13 @@ import typing
 
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._atk.managed_temp.removal import remove_tree
+from agent_toolkit._atk.managed_temp.removal import remove_directory, remove_tree
 from agent_toolkit._common import file_lock
 
 _OLD_SCHEDULE_NAME = ".sweep/schedule"
 _LEGACY_REGISTRY_SUFFIX = ".json"
+_UNUSED_STATE_NAMES = ("wi-policies-v1", "wi-policies-v2", "wi-submit")
+"""今の版が読まない状態。先行適用の照合の旧世代のキャッシュと、撤去した`atk wi submit`の台帳。  pyfltr: allow-comment"""
 _LEGACY_CLEANUP_LOCK_SUFFIX = ".json.cleanup.lock"
 
 
@@ -102,6 +104,8 @@ def sweep_legacy_state(state_root: pathlib.Path) -> None:
         (state_root.parent / ".managed-temp-sweep-gate"),
     ):
         name.unlink(missing_ok=True)
+    for unused in _UNUSED_STATE_NAMES:
+        remove_directory(state_root.parent / unused)
     with os.scandir(state_root) as entries:
         names = sorted(entry.name for entry in entries if entry.is_file(follow_symlinks=False))
     consuming = {name.partition(".consuming-")[0] for name in names if ".consuming-" in name}

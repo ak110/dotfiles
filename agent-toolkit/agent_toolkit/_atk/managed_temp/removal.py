@@ -90,12 +90,12 @@ def remove_tree(path: pathlib.Path) -> None:
         with plugin_root_leases.plugin_root_lock(area, blocking=False):
             if plugin_root_leases.plugin_root_in_use(area):
                 raise ManagedTempError(Check.OWNER.explain(f"使用中または使用状態を確認できない配布物のため回収しない: {area}"))
-            _remove_tree(path)
+            remove_directory(path)
         return
-    _remove_tree(path)
+    remove_directory(path)
 
 
-def _remove_tree(path: pathlib.Path) -> None:
+def remove_directory(path: pathlib.Path) -> None:
     """使用登録との排他が必要な対象は、呼び出し側がロックを保持する。"""
     try:
         metadata = path.lstat()

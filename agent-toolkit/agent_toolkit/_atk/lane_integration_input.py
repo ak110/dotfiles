@@ -134,6 +134,39 @@ def check_initial_plan_paths(manifest: dict[str, typing.Any], *, reused: typing.
                 )
 
 
+def _default_manifest(record: dict[str, typing.Any], reviewed: str) -> dict[str, typing.Any]:
+    """`--manifest`を省いた統合の入力を返す。割当のうち前回までに処置していない全件を採用する。
+
+    Git統合後の再開は受理した入力と同じ内容だけを受け付けるため、同じ承認HEADで保存した入力があればそれを使う。
+    観測だけを残すWIの採用は観測の約束を失わせ、途中成果は処置の選び方が一意に決まらないため、書いた入力を求める。
+    pyfltr: allow-comment
+    """
+    saved = record.get("integration") or {}
+    if saved.get("phase") in {"git-integrated", "finalized"} and saved["input"]["reviewed_head"] == reviewed:
+        manifest = saved["input"]["manifest"]
+        if manifest.get("verification"):
+            raise ValueError(Check.MISTAKE.explain("前回の統合の入力に検証の指定がある。同じ入力を--manifestで渡して再開する"))
+        return dict(manifest)
+    allocation = _lane_records.allocation(record)
+    names = [name for name in allocation["lane_wis"] if name not in set(allocation["processed_wis"])]
+    if waiting := sorted(lane_deferred.observation_only_wis(names)):
+        raise ValueError(
+            Check.MISTAKE.explain(
+                f"反映後の観測だけを残すWIがある: {', '.join(waiting)}。"
+                "そのWIをcommands: []とし、processed_wisへ入れない入力を--manifestで渡す"
+            )
+        )
+    note = "--note=実行レビューを通した変更を{{integrated_head_short}}で統合した"
+    return {
+        "plans": [],
+        "wis": [
+            {"name": name, "commands": [["atk", "wi", "adopt", name, note]] if name in names else []}
+            for name in allocation["lane_wis"]
+        ],
+        "processed_wis": names,
+    }
+
+
 MISSING_MERGE_VERIFICATION = "merge後の検証argvがmanifestに無い: verificationへ指定する"
 
 
@@ -152,7 +185,9 @@ def integration_input(
 
     pyfltr: allow-comment
     """
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    manifest = (
+        _default_manifest(record, reviewed) if args.manifest is None else json.loads(args.manifest.read_text(encoding="utf-8"))
+    )
     if not isinstance(manifest, dict):
         raise ValueError(Check.MISTAKE.explain("manifestはwisを持つobjectで指定する"))
     manifest.setdefault("plans", [])
