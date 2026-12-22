@@ -92,9 +92,10 @@ async def test_conditional_document_follows_launch_input(
 async def test_lightweight_role_receives_only_its_declared_documents(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    params = {"判定規則": "固定文字列の一致", "母集団": "agent-toolkit/skills配下の.md", "判定基準": "同じ誤りの再発"}
-    prompt = await _delivered(monkeypatch, tmp_path, "similar-review", params)
-    declared = set(_declared_documents("similar-review"))
+    draft = tmp_path / "question.json"
+    draft.write_text("{}", encoding="utf-8")
+    prompt = await _delivered(monkeypatch, tmp_path, "uwi-question-review", {"質問原稿": str(draft), "根拠の所在": "依頼本文"})
+    declared = set(_declared_documents("uwi-question-review"))
     assert declared
     _assert_only_declared_bodies(prompt, declared)
 

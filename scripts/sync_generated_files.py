@@ -25,13 +25,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 QUALITY_TARGETS = (
     ("agent-toolkit/skills/delegate/references/subagent.md", "result", "結果の返却", 2),
     ("agent-toolkit/skills/atk-mode/SKILL.md", "principles", "9つの原則", 2),
-    ("agent-toolkit/skills/delegate/roles/similar-review.subagent.md", "similar-scope", "同じ仕組みの他の箇所", 2),
 )
 QUALITY_SKILL = "agent-basics/skills/quality-principles/SKILL.md"
 QUALITY_SOURCES = {
     "result": QUALITY_SKILL,
     "principles": QUALITY_SKILL,
-    "similar-scope": "agent-basics/skills/bugfix/SKILL.md",
 }
 GENERATORS = (
     "scripts/sync_codex_plugin_manifests.py",
@@ -40,7 +38,6 @@ GENERATORS = (
     "scripts/sync_antigravity_plugin.py",
 )
 RETURN_TARGETS = (
-    ("similar-review", "skills/delegate/roles/similar-review.parent.md", "類似見直し担当の返却契約", 2),
     ("exec", "skills/delegate/roles/exec.parent.md", "レーン担当の返却契約", 2),
     ("exec-review", "skills/delegate/roles/exec-review.parent.md", "実行レビューの返却契約", 2),
     ("reader-fit-review", "skills/delegate/roles/reader-fit-review.parent.md", "読者別探索の返却契約", 2),

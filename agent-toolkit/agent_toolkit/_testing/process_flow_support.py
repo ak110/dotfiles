@@ -204,7 +204,7 @@ def _review(flow: _Flow, record: dict[str, Any], wi: str) -> pathlib.Path:
     location = flow.tmp / "location.txt"
     location.write_text(f"src/{_stem(flow, wi)}.py", encoding="utf-8")
     issue = flow.tmp / "issue.txt"
-    issue.write_text("値の名前が要求と合わない\n類似見直し完了件数: 0\n検収: 名前を確かめる", encoding="utf-8")
+    issue.write_text("値の名前が要求と合わない\n検収: 名前を確かめる", encoding="utf-8")
     flow.ok(
         "review-table",
         "add",
@@ -222,7 +222,7 @@ def _review(flow: _Flow, record: dict[str, Any], wi: str) -> pathlib.Path:
     assert row_id is not None, shown
     response = flow.tmp / "response.txt"
     response.write_text(
-        "名前を要求どおりに直した\n違反を確認した規定: 完成条件の名前\n類似見直し完了件数: 0\n"
+        "名前を要求どおりに直した\n違反を確認した規定: 完成条件の名前\n"
         "採用する修正範囲: 値の名前\n採用しない修正方針: なし\n検収結果: 名前を確かめた",
         encoding="utf-8",
     )
