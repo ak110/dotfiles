@@ -481,9 +481,9 @@ def test_update_recovers_index_after_sigterm(tmp_path: pathlib.Path) -> None:
     _git(local, "add", "untracked.txt")
 
 
-def _distribution(tmp_path: pathlib.Path) -> pathlib.Path:
-    """読まれたら失敗する`agent_toolkit`を持つ、会話のシェルに残った配布物の代わり。  pyfltr: allow-comment"""
-    root = tmp_path / "plugin-input" / "agent-toolkit"
+def _distribution(tmp_path: pathlib.Path, folder: str = "plugin-input") -> pathlib.Path:
+    """読まれたら失敗する`agent_toolkit`を持つ、呼出元に残った配布物の代わり。  pyfltr: allow-comment"""
+    root = tmp_path / folder / "agent-toolkit"
     (root / "agent_toolkit").mkdir(parents=True)
     (root / "agent_toolkit/__init__.py").write_text("raise ImportError('配布物のagent_toolkitを読んだ')\n", encoding="utf-8")
     return root
@@ -494,6 +494,19 @@ def test_child_env_drops_a_distribution_pythonpath(tmp_path: pathlib.Path, monke
     inside = update_dotfiles_runtime.DOTFILES_ROOT / "agent-toolkit"
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(_distribution(tmp_path)), str(other), str(inside)]))
     assert update_dotfiles_runtime.child_env()["PYTHONPATH"] == os.pathsep.join([str(other), str(inside)])
+
+
+def test_child_env_drops_a_published_release_inside_the_checkout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """公開版の置き場は作業ツリーの中にあるが、更新の子には作業ツリーの版だけを読ませる。  pyfltr: allow-comment
+
+    2026-12-22、process-loopの旧版が起動した更新で、新しい`pytools`と旧版の`PruneReport`が組み合わさり
+    「agents_server 旧世代の片付け」が`AttributeError`で失敗した。
+    """
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(_distribution(tmp_path, ".local-plugin-marketplace/releases/0123")))
+    assert "PYTHONPATH" not in update_dotfiles_runtime.child_env()
 
 
 def test_codex_snapshot_through_child_env_ignores_a_distribution_pythonpath(

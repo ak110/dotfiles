@@ -35,7 +35,7 @@ from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
-from agent_toolkit._common import state_paths, storage_locations
+from agent_toolkit._common import inherited_venv, state_paths, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.atk_support import _write_awi_file
@@ -701,13 +701,17 @@ def test_followup_hands_over_when_listed_siblings_have_no_readable_checkout(
 
 
 def test_main_writes_the_result_for_the_supervisor(
-    context: periodic_commands.Context, atk: _Atk, tmp_path: pathlib.Path
+    context: periodic_commands.Context, atk: _Atk, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """結果を書き、起動のために足した`PYTHONPATH`を子（`update-dotfiles`など）へ渡さない。  pyfltr: allow-comment"""
+    monkeypatch.setenv("PYTHONPATH", "/release/agent-toolkit")
+    monkeypatch.setenv(inherited_venv.LAUNCH_RESTORE_KEY, json.dumps({"PYTHONPATH": [None, "/release/agent-toolkit"]}))
     atk.reply("ops check", [])
     path = tmp_path / "result.json"
     arguments = ["operations", "--directory", str(context.directory), "--supervisor-id", "sup", "--since", "1.5"]
     assert periodic_commands.main([*arguments, "--result", str(path)]) == 0
     assert json.loads(path.read_text(encoding="utf-8"))["handoff"] is False
+    assert "PYTHONPATH" not in os.environ
 
 
 def test_contended_queue_reads_the_committed_candidates_then_syncs(

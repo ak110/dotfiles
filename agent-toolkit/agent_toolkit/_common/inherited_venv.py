@@ -60,7 +60,9 @@ def strip_distribution_pythonpath(env: MutableMapping[str, str], *, keep_under: 
 
     起動層が記録した値は`restore_launch_environment`が戻すが、呼出元のシェルへ手で入った値は記録に無く、
     委譲先の会話と検証の子へ引き継がれる。`atk`と委譲先の起動部分は自分で根を解決するため、この値を要しない。
-    `keep_under`の内側（検証する作業ツリー自身）の要素は残す。  pyfltr: allow-comment
+    `keep_under`の内側（検証する作業ツリー自身）の要素は残す。
+    隠しディレクトリの下にある公開版の置き場や別の作業ツリーは、中にあっても別の版なので外す
+    （2026-12-22、残った旧版の`PYTHONPATH`でpost-applyの新旧のコードが混ざった）。  pyfltr: allow-comment
     """
     value = env.get("PYTHONPATH")
     if value is None:
@@ -76,7 +78,10 @@ def _foreign_agent_toolkit(entry: str, keep_under: pathlib.Path | None) -> bool:
     path = pathlib.Path(entry)
     if not entry or not (path / "agent_toolkit" / "__init__.py").is_file():
         return False
-    return keep_under is None or not path.resolve().is_relative_to(keep_under.resolve())
+    if keep_under is None:
+        return True
+    resolved, root = path.resolve(), keep_under.resolve()
+    return not resolved.is_relative_to(root) or any(part.startswith(".") for part in resolved.relative_to(root).parts)
 
 
 def record_launch_changes(env: MutableMapping[str, str], caller: MutableMapping[str, str]) -> None:
