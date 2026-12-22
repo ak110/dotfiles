@@ -275,11 +275,18 @@ def _powershell_script(name: str, arguments: list[str]) -> str:
 
 
 def _shell_script(name: str, arguments: list[str]) -> str:
-    """シェルのコマンド行に書かれた本文を返す。本文がなければ空にする。  pyfltr: allow-comment"""
+    """シェルのコマンド行に書かれた本文を返す。本文がなければ空にする。  pyfltr: allow-comment
+
+    本文の後ろの引数は含めない。プログラムが`sh -c 'exec git "$@"' sh commit`の形で作るcommitと区別するためである。
+    """
     if name in {"powershell", "pwsh"}:
         return _powershell_script(name, arguments)
-    pattern = r"/[ck].*" if name == "cmd" else r"-\w*c"
-    return " ".join(arguments) if any(re.fullmatch(pattern, item, re.IGNORECASE) for item in arguments) else ""
+    if name == "cmd":
+        return " ".join(arguments) if any(re.fullmatch(r"/[ck].*", item, re.IGNORECASE) for item in arguments) else ""
+    for index, item in enumerate(arguments):
+        if re.fullmatch(r"-\w*c", item):
+            return next((word for word in arguments[index + 1 :] if not word.startswith("-")), "")
+    return ""
 
 
 def _commit_written_in_shell_command() -> bool:

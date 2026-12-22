@@ -123,9 +123,11 @@ def _encoded(script: str) -> str:
         ("cmd.exe", ["/c", "uv run pytest"], False),
         ("pwsh.exe", [], False),
         ("python.exe", ["-c", "commit"], False),
+        ("bash.exe", ["-c", "-l", "cd $d; git commit -m x"], True),
+        ("sh.exe", ["-c", '. "$1"; shift; exec git "$@"', "sh", "session.env", "commit"], False),
     ],
 )
-def test_windows_shell_commit_is_told_from_a_program_commit(
+def test_shell_commit_is_told_from_a_program_commit(
     monkeypatch: pytest.MonkeyPatch, name: str, arguments: list[str], written: bool
 ) -> None:
     chain = [("sh.exe", []), ("git.exe", ["commit"]), (name, arguments), ("node.exe", [])]
