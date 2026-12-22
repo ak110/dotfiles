@@ -391,9 +391,20 @@ class _BrowserOperations(wi_operations.Operations):
         self.batch_calls.append(text)
         return super().add_batch(text)
 
-    def answer_uwi(self, filename: str, answer: str, expected_content: str | None = None, state: str | None = None) -> bool:
+    def answer_uwi(
+        self,
+        filename: str,
+        answer: str,
+        expected_content: str | None = None,
+        state: str | None = None,
+        *,
+        edit_latest: bool = True,
+        attachment_changes: attachments.Changes | None = None,
+    ) -> bool:
         self.answer_calls += 1
-        return super().answer_uwi(filename, answer, expected_content, state)
+        return super().answer_uwi(
+            filename, answer, expected_content, state, edit_latest=edit_latest, attachment_changes=attachment_changes
+        )
 
     def arm_edit_delay(self) -> None:
         self.delay_edit = True
