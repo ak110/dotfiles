@@ -24,6 +24,7 @@ skills: []
 2. `agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従い、週の利用枠の残量・従量課金の週予算・`active_wis`から`limits`・`concurrency`と工程別の`candidates`順を決める。
    - `active_wis`・予定と`demand`を照合し、精度・手戻り・費用・失効・締切から工程別に選び、資源の上限内の並行数を`concurrency`に記す。
      `pacing`を見て両製品の`limits`を決め、別の仕事の先行や回復待ちとの得失を`reason`に記す。
+   - 上限に届いた作業を待たせるか、別の接続か別の候補で続けるかは、解除までの時間、従量課金の週予算とほかの枠の残り、引き継ぎで失う文脈、急ぎの度合いから、`limits`の`wait`と`continue_with`で製品ごとに決める。
    - `demand.shared_decisions`にある製品は代表の`limit`を使い、工程別の候補はこの環境で選ぶ。
    - `model_observations`で接続別の不受理を除き、`catalogs`（通常は製品名、APIは`製品名:接続`）で版とeffortを確かめる。
    - agyのGemini系は`connection_refs`の範囲で、枠切れや並列化の価値と、付与から1年で失効する特典の使い残しを比べる。

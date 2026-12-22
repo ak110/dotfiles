@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import typing
 
-from agent_toolkit._agents_server import engine_availability, manager_start_lifecycle, state
+from agent_toolkit._agents_server import configured_model, engine_availability, manager_start_lifecycle, state
 from agent_toolkit._agents_server.state import SessionState
 
 if typing.TYPE_CHECKING:
@@ -13,7 +13,7 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 
 def configured_model_changed(session: SessionState) -> bool:
-    return isinstance(session.error, dict) and session.error.get("configuredModelChanged") is True
+    return configured_model.is_handoff_error(session.error)
 
 
 async def switch(manager: ManagerStart, session: SessionState) -> bool:

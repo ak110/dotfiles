@@ -210,6 +210,7 @@ def test_subscription_login_without_environment_token(
 def test_probe_settings_are_reclaimed_on_interrupt(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     api = tmp_path / "api.env"
     api.write_text("ANTHROPIC_API_KEY=key\nCUSTOM_CONNECTION=selected\n", encoding="utf-8")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setattr(
         connection, "candidates", lambda *_args, **_kwargs: connection.Candidates((connection.Connection("payg", str(api)),))
     )

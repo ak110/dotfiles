@@ -73,7 +73,8 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 ### 利用上限の待機
 
 利用上限の解除を待つ会話は、`api_error`の`limit_type`・`resets_at`と、従量課金での再開を次に確かめる時刻`payg_check_at`、接続別の失敗理由`connection_failures`・`payg_reason`を見る。
-待つかどうかの方針は`atk config usage --json`の`allocation.limits`で、対象の`engine`の`wait`と`origin`を確かめる。
+待つか、どこで続けるかの方針は`atk config usage --json`の`allocation.limits`で、対象の`engine`の`wait`・`continue_with`・`origin`を確かめる。
+別の候補へ引き継いだ会話は、`error`の`configuredModelChanged`と`usageLimit`を持つ失敗で終わる。
 待機の設計は[design-agents-server-runtime.md](design-agents-server-runtime.md)にある。
 
 ### 区間負荷の空出力

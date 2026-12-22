@@ -443,7 +443,7 @@ def test_read_only_help_distinguishes_non_failure_exit_codes(
         assert re.search(r"^ +3 +.*同じコマンドを再発行する", help_text, re.MULTILINE)
         assert "2以外の失敗" not in help_text
         assert "running行のnext_actionに従い" in help_text
-        assert "利用上限で保留中の担当は同じセッションの解除を待つ" in " ".join(help_text.split())
+        assert "解除を待つか別の候補へ引き継ぐかを選ぶ" in " ".join(help_text.split())
         assert "保留中でない担当は開始からの経過を見込みと比べ" in " ".join(help_text.split())
 
 

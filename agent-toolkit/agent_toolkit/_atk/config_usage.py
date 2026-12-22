@@ -283,7 +283,13 @@ def limit_policy_line(engine: str) -> str:
         # Claudeは週枠を取り置かず、方針の`reserve_percent`も見ない。保護を外すのは一時指定だけ。  pyfltr: allow-comment
         guarded = config_resolution.claude_weekly_guard_enabled()
         reserve = f"取り置かない、尽きる見込みの保護={'有効' if guarded else '無効'}"
-    wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
+    wait = _WAIT_TEXT[policy.wait]
+    if engine == "claude" and policy.wait == "always":
+        wait = "週次・5時間は別接続がなければ待つ" if origin == "initial" else "週次・5時間は別接続へ移らずに待つ"
+    elif policy.wait != "always" and (engine == "claude" or policy.continue_with is not None):
+        after = {"connection": "別の接続", "candidate": "別の候補"}
+        first = policy.continue_with or ("connection" if engine == "claude" else "candidate")
+        wait += f"（待たない上限では{after.pop(first)}、{after.popitem()[1]}の順に続ける）"
     return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
 
 

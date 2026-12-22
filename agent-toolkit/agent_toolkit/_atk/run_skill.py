@@ -515,9 +515,7 @@ def _wait_session(
                     with lock:
                         limit = output.usage_limit
                     if isinstance(limit, _claude_usage_limit.UsageLimitState) and limit.status == "rejected":
-                        wait_or_switch = allow_connection_switch or usage_limit_policy.should_wait(
-                            orchestrator, limit.limit_type
-                        )
+                        continues = allow_connection_switch or bool(usage_limit_policy.routes(orchestrator, limit.limit_type))
                         residual = _stop_executor(process, executor)
                         if residual:
                             raise ActionableError(
@@ -525,7 +523,7 @@ def _wait_session(
                                 next_action="記録したPID世代の旧CLIの終了を確認して同じ実行を再開する",
                             ) from None
                         returncode = process.returncode or 1
-                        if not wait_or_switch:
+                        if not continues:
                             output.paused_for_usage_limit = limit
                         break
         except subprocess.TimeoutExpired:
@@ -563,7 +561,7 @@ def _wait_session(
             if (
                 output.usage_limit is not None
                 and not allow_connection_switch
-                and not usage_limit_policy.should_wait(orchestrator, output.usage_limit.limit_type)
+                and "wait" not in usage_limit_policy.routes(orchestrator, output.usage_limit.limit_type)
             ):
                 output.usage_limit = None
             if output.usage_limit is not None:

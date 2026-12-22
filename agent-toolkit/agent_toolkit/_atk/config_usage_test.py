@@ -501,7 +501,7 @@ def test_usage_output_includes_claude_quota_guard(
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
     assert "設定=有効" in guard_line and "現在停止中" in guard_line
     assert (
-        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
+        "Claude 上限の方針: 上限での待機=週次・5時間は別接続へ移らずに待つ、"
         "手動利用の取り置き=取り置かない、尽きる見込みの保護=有効（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）"
         in lines
     )

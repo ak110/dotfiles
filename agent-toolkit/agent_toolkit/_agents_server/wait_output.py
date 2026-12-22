@@ -47,10 +47,10 @@ def usage_limit_hold(engine: object, limit_type: object, resets_at: object) -> s
     return f"{label}の利用上限（{window}、{until}）"
 
 
-USAGE_LIMIT_WAIT = "同じセッションで解除を待つため、`atk agents wait`を再実行する"
+USAGE_LIMIT_WAIT = "同じセッションで解除を待つなら、`atk agents wait`を再実行する"
 USAGE_LIMIT_HANDOFF = (
-    "途中成果の破棄と二重消費を防ぐため、`kill`や別の手段での起動はユーザーが切替を明示した場合に限り、"
-    "未指定時は同じセッションで解除を待つ"
+    "解除までの時間、従量課金とほかの枠の残り、引き継ぎで失う文脈、急ぎの度合いから別の候補で続ける方がよければ、"
+    "同じ作業を二重に動かさないよう`kill`で止めてから`start`の`handoff_from`で引き継ぐ。" + HANDOFF_MODEL_INPUTS
 )
 
 

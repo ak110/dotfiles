@@ -64,6 +64,7 @@ class PaceView(usage_pacing.Pace):
 class LimitView(TypedDict):
     engine: Literal["claude", "codex"]
     wait: Literal["never", "five-hour", "always"]
+    continue_with: NotRequired[Literal["connection", "candidate"]]
     reserve_percent: int | None
     origin: str
     auto_reset_disables_reserve: NotRequired[bool]
@@ -134,6 +135,8 @@ def _limit_view(snapshot: allocation.Snapshot, engine: str) -> LimitView:
         "reserve_percent": policy.reserve_percent,
         "origin": origin,
     }
+    if policy.continue_with is not None:
+        view["continue_with"] = policy.continue_with
     if engine == "codex":
         reserving = policy.reserve_percent is not None
         view["auto_reset_disables_reserve"] = reserving and config_resolution.codex_auto_reset_enabled()
@@ -537,7 +540,7 @@ def review(
             ),
             "active_wis": usage_materials.active_wi_rows(),
             "submission_schema": Submission.model_json_schema(),
-            "next_action": "役割文書`allocation-review`の手順2・3で決め、Claudeの待機はalwaysとする。"
+            "next_action": "役割文書`allocation-review`の手順2・3で決める。"
             "nullのcatalogsとmodel_observationsが不受理とした接続は候補にしない。次の見直しは30分以内に指定し、"
             "claimとdecisionをJSONにしてatk config allocation commit --decision-file <ファイル>で保存する",
         }
