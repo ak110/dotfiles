@@ -41,20 +41,14 @@
 .plans-screen .browse-detail {
   overflow: auto;
   box-sizing: border-box;
-  scrollbar-gutter: stable both-edges;
-  background: var(--color-surface);
 }
 .browse-masthead { overflow-wrap: anywhere; }
 .browse-masthead > h2 { flex: 1 1 14ch; }
 .browse-masthead > h2,
 .plan-heading > h2 {
   min-inline-size: 0;
-  font-size: var(--font-size-base);
-}
-.plan-heading > h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--font-size-heading);
+  line-height: var(--line-height-compact);
 }
 @media (height >= 34rem) {
   .plans-screen .browse-masthead {
@@ -81,10 +75,6 @@
   text-align: end;
   background: var(--color-surface);
 }
-.plans-screen .review-preview,
-.plans-screen .browse-detail:has(.review-preview) > .browse-masthead {
-  max-inline-size: var(--workspace-width);
-}
 .plans-screen .browse-detail:has(.review-preview),
 .plans-screen .review-preview {
   display: flex;
@@ -102,10 +92,13 @@
   .browse-workspace.two-pane { grid-template-columns: minmax(0, 1fr); }
   .browse-workspace[data-view="list"] > .browse-detail,
   .browse-workspace[data-view="detail"] > .pane-sidebar { display: none; }
-  .browse-workspace > .pane-sidebar { border-inline-end: 0; }
   .browse-masthead > h2 { flex-basis: 100%; }
+  .browse-masthead h2 { font-size: var(--font-size-body); }
 }
 .plan-heading { flex: 1 1 14ch; min-inline-size: 0; }
+.plan-metadata a { white-space: nowrap; }
+.plan-metadata { font-size: var(--font-size-secondary); }
+.plan-metadata dt { color: var(--color-secondary-text); font-weight: normal; }
 .plan-source-identity { display: none; }
 @media (width <= 48rem) {
   .plan-heading { flex-basis: 100%; }

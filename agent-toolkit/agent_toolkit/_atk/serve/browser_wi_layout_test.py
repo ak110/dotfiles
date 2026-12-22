@@ -114,7 +114,7 @@ async def test_responsive_layout_dialog_scroll_and_markdown(browser_harness: _Br
         metadata_columns = await dialog.locator("#detail-metadata").evaluate(
             "element => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length"
         )
-        assert metadata_columns == (1 if width < 1024 else 2)
+        assert metadata_columns == (1 if width <= 608 else 2)
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         close_button = dialog.get_by_role("button", name="閉じる")
         close_box = await close_button.bounding_box()

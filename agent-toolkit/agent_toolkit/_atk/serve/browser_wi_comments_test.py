@@ -45,17 +45,21 @@ async def test_user_comment_keeps_item_heading_and_save_by_input(browser_harness
     await expect(detail.get_by_role("heading", name=title, exact=True)).to_be_visible()
     await expect(detail.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
     await expect(detail.get_by_role("heading", name="本来の節", exact=True)).to_be_in_viewport()
-    content = await detail.locator("#detail-content").bounding_box()
-    state_metadata = await detail.locator("#detail-metadata").bounding_box()
-    assert content is not None and state_metadata is not None
-    assert content["x"] + content["width"] == pytest.approx(state_metadata["x"] + state_metadata["width"], abs=1)
+    # pyfltr: allow-comment メタデータの箱は、文字の左右の端を本文とそろえる。
+    edges = await detail.evaluate(
+        """dialog => ["#detail-content", "#detail-metadata"].map(selector => {
+          const node = dialog.querySelector(selector), box = node.getBoundingClientRect(), style = getComputedStyle(node);
+          return [box.left + parseFloat(style.paddingLeft), box.right - parseFloat(style.paddingRight)];
+        })"""
+    )
+    assert edges[0] == pytest.approx(edges[1], abs=1)
     more = detail.locator("#detail-more")
     if width == 390:
         await more.locator("summary").click()
     await detail.get_by_role("button", name="ユーザーコメント", exact=True).click()
     comment = detail.get_by_role("textbox", name="ユーザーコメント")
     save = detail.get_by_role("button", name="コメントを保存")
-    await expect(heading).to_be_in_viewport()
+    await expect(heading.locator("#detail-filename")).to_be_in_viewport()
     await expect(comment).to_be_focused()
     await expect(save).to_be_in_viewport()
     input_box = await comment.bounding_box()

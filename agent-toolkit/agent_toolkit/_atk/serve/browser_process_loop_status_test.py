@@ -192,16 +192,15 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
                     "pairs => pairs.map(pair => pair.getBoundingClientRect().top)"
                 )
                 assert pair_tops[0] == pair_tops[1]
-            await expect(status.locator("details")).to_have_count(1)
-            await expect(status.locator("summary")).to_have_text("介入・停止")
+            await expect(page.get_by_role("tab", name="介入・停止")).to_be_visible()
             excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"
             assert not re.search(excluded, await status.text_content() or "")
             await previous.press("Shift+Tab")
-            intervention = page.locator("#process-loop-intervene > summary")
-            await expect(intervention).to_be_focused()
-            await intervention.press("Enter")
+            await expect(overview).to_be_focused()
+            await overview.press("ArrowLeft")
+            await expect(page.locator("#process-loop-intervene-button")).to_be_focused()
             await expect(page.locator("#process-loop-intervene-form")).to_be_visible()
-            await intervention.press("Shift+Tab")
+            await page.keyboard.press("ArrowRight")
             await expect(overview).to_be_focused()
             await expect(page.locator("#process-loop-intervene-form")).to_be_hidden()
         await expect(newer).to_be_disabled()
@@ -322,22 +321,6 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         header = table.get_by_role("columnheader", name="未着手")
         await table.get_by_role("row").last.scroll_into_view_if_needed()
         await expect(header).to_be_in_viewport()
-        intervene = page.locator(".process-loop-intervene > summary")
-        await intervene.click()
-        # 留めた見出しが、本文に重ねて開く介入の欄の上に出ない。  pyfltr: allow-comment
-        assert (
-            await page.locator(".process-loop-overlay").evaluate(
-                """overlay => {
-                    const {x, y, width, height} = overlay.getBoundingClientRect();
-                    const steps = Array.from({length: 19}, (_, index) => (index + 1) / 20);
-                    const at = (across, down) => document.elementFromPoint(x + width * across, y + height * down);
-                    const hits = steps.flatMap(down => steps.map(across => at(across, down)));
-                    return hits.filter(node => !overlay.contains(node)).length;
-                }"""
-            )
-            == 0
-        )
-        await intervene.click()
         rows = None
         await page.clock.fast_forward(31_000)
         await expect(page.locator("#process-loop-repositories-state")).to_contain_text("前回取得した内容です")
@@ -390,8 +373,8 @@ async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_b
         await body.scroll_into_view_if_needed()
         await expect(body).to_be_in_viewport()
         assert await body.evaluate("el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)")
-        await status.locator("#process-loop-intervene > summary").click()
-        submit = status.locator("#process-loop-tell-submit")
+        await page.locator("#process-loop-intervene-button").click()
+        submit = page.locator("#process-loop-tell-submit")
         await expect(submit).to_be_enabled()
         await submit.focus()
         await submit.scroll_into_view_if_needed()

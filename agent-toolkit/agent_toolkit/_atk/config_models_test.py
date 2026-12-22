@@ -1,185 +1,256 @@
+"""工程別モデルの設定を、公開の操作と試験専用の初回候補で確かめる。  pyfltr: allow-comment
+
+候補の並びと出所は`atk config snapshot`（設定画面が読む値）、起動に渡る候補は`orchestrator.resolve_specs`で観測する。
+製品の初回候補を読むのは`test_product_initial_candidates`だけで、ほかは`config`のfixtureが渡す固定の値を使う。
+"""
+
 from __future__ import annotations
 
-import functools
+import io
+import json
+import types
 import typing
 
 import pytest
 
-from agent_toolkit._atk import config as config_module
-from agent_toolkit._atk import config_resolution, config_screen, config_stage_models
-from agent_toolkit._common import codex_models, usage_allocation, usage_settings
+from agent_toolkit._atk import config_settings, orchestrator
+from agent_toolkit._common import codex_models, effort
 from agent_toolkit._testing.config_support import (
-    _DEFAULTS,
     _config_file,
     _isolate_platformdirs,
-    _isolate_serve_environment_fixture,
     _main,
+    _saved,
     _write_config,
+    observe_stopping_subscriptions,
 )
 
-__all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
+__all__ = ["_isolate_platformdirs"]
 
-_STAGES = ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write"]
-
-
-def _cutover(**models: str) -> usage_allocation.Snapshot:
-    return usage_allocation.Snapshot(
-        cutover=usage_allocation.Cutover(
-            source_revision="synthetic",
-            generation=1,
-            members=("local",),
-            initial_models=typing.cast("tuple[tuple[usage_allocation.Stage, str], ...]", tuple(models.items())),
-        )
-    )
+_STAGES = ["orchestrate", "execute", "review", "review_fast", "chores", "chores_fast", "write"]
+_INITIAL = "claude:opus/high,codex:sol/low,agy:one/low,agy:two/low"
+_BOTH = "claude:haiku/low,codex:luna/medium"
 
 
-@pytest.mark.parametrize("stage", _STAGES)
-def test_cold_start_puts_codex_first_except_orchestration(stage):
-    candidates, origin = config_resolution.stage_model_candidates(stage)
-    assert origin == "initial"
-    first = candidates.split(",", 1)[0]
-    if stage == "orchestrate":
-        assert first.startswith("claude:")
-    elif stage == "chores":
-        assert first == "claude:sonnet[1m]/low", candidates
-    elif stage != "write":
-        assert first.startswith("codex:luna/" if stage.endswith("_fast") else "codex:astra/"), candidates
+class _Result(typing.NamedTuple):
+    code: int
+    out: str
+    err: str
 
 
-def test_get_keeps_an_empty_line_at_either_end(tmp_path, capsys):
-    value = "claude:haiku,codex:luna"
-    _write_config(tmp_path, {"write_models": value})
-    assert _main(tmp_path, "config", "get", "write_models", "execute_models") == 0
-    assert capsys.readouterr().out == f"{value}\n\n"
-    assert _main(tmp_path, "config", "get", "execute_models", "write_models") == 0
-    assert capsys.readouterr().out == f"\n{value}\n"
+class _Config:
+    def __init__(self, tmp_path, monkeypatch, capsys) -> None:
+        self._tmp_path, self._monkeypatch, self._capsys = tmp_path, monkeypatch, capsys
+
+    def __call__(self, *arguments: str) -> _Result:
+        self._capsys.readouterr()
+        code = _main(self._tmp_path, "config", *arguments)
+        return _Result(code, *self._capsys.readouterr())
+
+    def screen(self, **operation: str) -> _Result:
+        """設定画面と同じ操作を、`atk config update`の標準入力から渡す。  pyfltr: allow-comment"""
+        stdin = types.SimpleNamespace(buffer=io.BytesIO(json.dumps(operation).encode()))
+        with self._monkeypatch.context() as patch:
+            patch.setattr("sys.stdin", stdin)
+            return self("update")
+
+    def candidates(self, stage: str) -> tuple[str, str]:
+        """工程の現在の候補列と出所を返す。  pyfltr: allow-comment"""
+        row = json.loads(self("snapshot", "--read-only").out)["settings"][f"{stage}_models"]["stage"]
+        return row["candidates"], row["origin"]
+
+    def migrate(self) -> None:
+        """期間配分の最初の見直しを始め、その時の保存値を移行の記録に残す。  pyfltr: allow-comment"""
+        assert self("allocation", "claim").code == 0
 
 
-def test_unset_stage_uses_initial_candidates_without_writing(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(
-        codex_models,
-        "list_models",
-        lambda: [{"model": "gpt-6.3-astra", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}],
-    )
-    assert _main(tmp_path, "config", "get", "write_model") == 0
-    shown = capsys.readouterr()
-    assert shown.out == _DEFAULTS["write_model"] + "\n"
-    assert not shown.err
-    assert config_module.resolve_model_candidates("write") == [
-        ("agy", "gemini-4-neon", "medium"),
-        ("agy", "gemini-4-hydrogen", "medium"),
-        ("claude", "opus[1m]", "medium"),
-        ("codex", "gpt-6.3-astra", "medium"),
-    ]
-    assert config_resolution.stage_model_candidates("write") == (_DEFAULTS["write_model"], "initial")
+@pytest.fixture(name="config")
+def _config_fixture(tmp_path, monkeypatch, capsys) -> _Config:
+    for stage in _STAGES:
+        monkeypatch.setitem(config_settings.MODEL_DEFAULTS, f"{stage}_model", _INITIAL)
+    monkeypatch.setattr(effort, "fetch_agy_models", lambda key="": {"one": ["low", "high"], "two": ["low"]})
+    return _Config(tmp_path, monkeypatch, capsys)
+
+
+def _launch(model_type: str) -> list[tuple[str, str, str]]:
+    return orchestrator.resolve_specs(rerun_action="再実行する", raise_error=True, model_type=model_type)
+
+
+def _codex_model(name: str, *levels: str) -> dict[str, typing.Any]:
+    return {"model": name, "supportedReasoningEfforts": [{"reasoningEffort": level} for level in levels]}
+
+
+def test_product_initial_candidates(tmp_path, capsys):
+    """利用ガイドの「候補の決まり方と確認」の表にある、設定がない時の候補を保つ。  pyfltr: allow-comment"""
+    documented = {
+        "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
+        "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium,agy:claude-opus-5-5/medium",
+        "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/medium",
+        "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium,agy:claude-sonnet-5-5/low",
+        "chores_model": "claude:sonnet[1m]/low,codex:astra/medium,agy:gemini-4-neon/medium,agy:claude-sonnet-5-5/low",
+        "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low,agy:claude-sonnet-5-5/low",
+        "write_model": "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium,codex:astra/medium",
+    }
+    assert _main(tmp_path, "config", "get", *documented) == 0
+    assert dict(zip(documented, capsys.readouterr().out.splitlines(), strict=True)) == documented
+
+
+def test_unset_stage_uses_initial_candidates_without_writing(tmp_path, config):
+    assert config("get", "write_model") == (0, _INITIAL + "\n", "")
+    assert config.candidates("write") == (_INITIAL, "initial")
+    resolved = [("claude", "opus", "high"), ("codex", "gpt-6-sol", "low"), ("agy", "one", "low"), ("agy", "two", "low")]
+    assert _launch("write") == resolved
     assert not _config_file(tmp_path).exists()
 
 
-def test_config_list_no_longer_shows_stage_models_as_settings(tmp_path, capsys):
-    assert _main(tmp_path, "config", "list") == 0
-    keys = [line.split(" ", 1)[0] for line in capsys.readouterr().out.splitlines()]
-    assert not [key for key in keys if key in _DEFAULTS]
+def test_get_keeps_an_empty_line_at_either_end(config):
+    assert config("set", "write_models", _BOTH).code == 0
+    assert config("get", "write_models", "execute_models").out == f"{_BOTH}\n\n"
+    assert config("get", "execute_models", "write_models").out == f"\n{_BOTH}\n"
 
 
 @pytest.mark.parametrize("stage", _STAGES)
-def test_set_and_temporary_reject_stage_models_with_migration_guidance(tmp_path, capsys, stage):
+def test_retired_stage_keys_are_rejected_with_migration_guidance(tmp_path, config, stage):
     key = f"{stage}_model"
-    for arguments in (
-        ("config", "set", key, "claude:opus/high"),
-        ("config", "set", key, "--clear"),
-        ("config", "temporary", "set", key, "claude:opus/high"),
-    ):
-        assert _main(tmp_path, *arguments) == 2
-        captured = capsys.readouterr()
-        assert f"{key}s" in captured.err
-        assert "atk config usage" in captured.err
-        assert "成功:" not in captured.out
+    listed = [line.split(" ", 1)[0] for line in config("list").out.splitlines()]
+    assert f"{key}s" in listed and key not in listed
+    for arguments in (("set", key, _BOTH), ("set", key, "--clear"), ("temporary", "set", key, _BOTH)):
+        result = config(*arguments)
+        assert result.code == 2 and f"{key}s" in result.err and "atk config usage" in result.err
+        assert "成功:" not in result.out
     assert not _config_file(tmp_path).exists()
-
-
-@pytest.mark.parametrize("stage", _STAGES)
-def test_environment_is_the_explicit_candidate_for_that_launch(tmp_path, monkeypatch, capsys, stage):
-    key = f"{stage}_model"
-    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: _cutover(**{stage: "codex:gpt-6-sol/high"}))
-    # 移行の記録の値を先頭に置き、欠けた既定の系列だけを末尾に補う。  pyfltr: allow-comment
-    recorded = config_resolution.with_default_families(stage, "codex:gpt-6-sol/high")
-    assert config_resolution.stage_model_candidates(stage) == (recorded, "initial")
-    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "claude:sonnet/low")
-    assert _main(tmp_path, "config", "get", key) == 0
-    assert capsys.readouterr().out == "claude:sonnet/low\n"
-    assert config_resolution.stage_model_candidates(stage) == ("claude:sonnet/low", "explicit")
-    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "")
-    assert config_resolution.stage_model_candidates(stage) == (recorded, "initial")
+    assert config.candidates(stage) == (_INITIAL, "initial")
 
 
 @pytest.mark.parametrize("arguments", [[], ["show"], ["codex-primary"], ["unknown"]])
-def test_engine_order_is_retired_with_guidance_and_never_writes(tmp_path, capsys, arguments):
+def test_engine_order_is_retired_with_guidance_and_never_writes(tmp_path, config, arguments):
     path = _write_config(tmp_path, {"claude_code_mode": "false"})
     before = path.read_bytes()
-    assert _main(tmp_path, "config", "engine-order", *arguments) == 2
-    captured = capsys.readouterr()
-    assert not captured.out
-    assert "engine-order" in captured.err and "atk config usage" in captured.err
+    result = config("engine-order", *arguments)
+    assert result.code == 2 and not result.out
+    assert "engine-order" in result.err and "atk config usage" in result.err
     assert path.read_bytes() == before
 
 
-def test_legacy_value_is_read_until_cutover_and_then_only_the_recorded_value(tmp_path, monkeypatch):
-    _write_config(tmp_path, {"execute_model": "claude:opus/high,codex:sol/low"})
-    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: None)
-    complete = functools.partial(config_resolution.with_default_families, "execute")
-    assert config_resolution.stage_model_candidates("execute") == (complete("claude:opus/high,codex:sol/low"), "initial")
-    recorded = _cutover(execute="codex:sol/high")
-    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: recorded)
-    _write_config(tmp_path, {"execute_model": "claude:sonnet/low"})
-    assert config_resolution.stage_model_candidates("execute") == (complete("codex:sol/high"), "initial")
-    # 移行の記録に無い工程は保存値を読み直さず、初回候補の既定値を使う。  pyfltr: allow-comment
-    _write_config(tmp_path, {"review_model": "claude:sonnet/low"})
-    assert config_resolution.stage_model_candidates("review") == (_DEFAULTS["review_model"], "initial")
+@pytest.mark.parametrize("stage", _STAGES)
+def test_environment_then_temporary_then_saved_then_initial(tmp_path, monkeypatch, config, stage):
+    key = f"{stage}_models"
+    saved = f"agy:two/low,agy:one/high,{_BOTH}"
+    assert config("set", key, saved).code == 0
+    # この環境はClaudeとCodexの利用条件を確認できないため、保存値のうちagyの候補だけを指定順に使う。  pyfltr: allow-comment
+    assert config.candidates(stage) == ("agy:two/low,agy:one/high", "user")
+    assert config("temporary", "set", key, "claude:haiku").code == 0
+    assert config.candidates(stage) == ("claude:haiku", "temporary")
+    with monkeypatch.context() as launch:
+        launch.setenv(f"AGENT_TOOLKIT_CONFIG_{stage.upper()}_MODEL", "agy:four")
+        assert config.candidates(stage) == ("agy:four", "explicit")
+        launch.setenv(f"AGENT_TOOLKIT_CONFIG_{stage.upper()}_MODEL", "")
+        assert config.candidates(stage) == ("claude:haiku", "temporary")
+    assert config("temporary", "clear", key).code == 0
+    assert config("get", key).out == saved + "\n"
+    assert config("set", key, "--clear").code == 0
+    assert key not in _saved(tmp_path)
+    assert config.candidates(stage) == (_INITIAL, "initial")
 
 
-def test_unreadable_legacy_value_falls_back_to_the_default(tmp_path, monkeypatch):
+@pytest.mark.parametrize("stage", _STAGES)
+@pytest.mark.parametrize(("single", "missing"), [("claude:haiku", "codex"), ("codex:luna", "claude")])
+def test_only_writing_accepts_a_single_engine_and_keeps_it_when_unusable(tmp_path, config, stage, single, missing):
+    key = f"{stage}_models"
+    if stage == "write":
+        assert config("set", key, single).code == 0
+        assert config.candidates(stage) == (single, "user")
+        return
+    for result in (config("set", key, single), config.screen(action="set", key=key, value=single)):
+        assert result.code == 2 and missing in result.err
+    assert not _config_file(tmp_path).exists()
+    assert config("set", key, _BOTH).code == 0
+    assert config.candidates(stage) == (_INITIAL, "initial"), "使える候補がない保存値は初回候補に戻る"
+
+
+def test_legacy_value_is_read_until_migration_and_then_only_the_recorded_value(tmp_path, monkeypatch, config):
+    recorded = ("agy:two/high,agy:one/low", "initial")
+    _write_config(tmp_path, {"execute_model": "agy:two/high"})
+    assert config.candidates("execute") == recorded
+    with monkeypatch.context() as older:
+        # reviewがまだ無かった版で移行した記録を作る。  pyfltr: allow-comment
+        older.delitem(config_settings.MODEL_DEFAULTS, "review_model")
+        config.migrate()
+    path = _write_config(tmp_path, dict.fromkeys(("execute_model", "chores_model", "review_model"), "agy:one/high"))
+    before = path.read_bytes()
+    assert config.candidates("execute") == recorded
+    for stage in ("chores", "review"):
+        assert config.candidates(stage) == (_INITIAL, "initial")
+    config.migrate()
+    assert config.candidates("execute") == recorded
+    assert path.read_bytes() == before
+
+
+def test_unreadable_legacy_value_falls_back_to_the_initial_candidates(tmp_path, config):
     _write_config(tmp_path, {"chores_model": "codex:a/b/c"})
-    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: None)
-    assert config_resolution.stage_model_candidates("chores") == (_DEFAULTS["chores_model"], "initial")
+    assert config.candidates("chores") == (_INITIAL, "initial")
 
 
+@pytest.mark.parametrize("migrated", [False, True])
 @pytest.mark.parametrize(
-    "value",
-    ["codex:", "other:model", "codex:a/b/c", "claude:model/", "claude:a,", "claude:a，codex:b", "opencode:local/a@"],
+    ("legacy", "permitted", "added"),
+    [
+        ("agy:two/high", True, "claude:opus/high,codex:sol/low,agy:one/low"),
+        ("agy:two/high", False, "agy:one/low"),
+        ("codex:gpt-6-sol/high,claude:opus[1m]/low", True, "agy:one/low,agy:two/low"),
+    ],
 )
-def test_invalid_environment_candidates_are_rejected(tmp_path, capsys, monkeypatch, value):
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", value)
-    assert _main(tmp_path, "config", "get", "review_model") == 2
-    assert "AGENT_TOOLKIT_CONFIG_REVIEW_MODEL" in capsys.readouterr().err
-    with pytest.raises(ValueError, match="受理可能書式"):
-        config_module.resolve_model_candidates("review")
+def test_missing_permitted_families_follow_the_legacy_order(tmp_path, config, migrated, legacy, permitted, added):
+    if permitted:
+        observe_stopping_subscriptions()
+    _write_config(tmp_path, {"execute_model": legacy})
+    if migrated:
+        config.migrate()
+    assert config.candidates("execute") == (f"{legacy},{added}", "initial")
 
 
 @pytest.mark.parametrize(
-    ("value", "model", "effort"),
+    "value", ["codex:", "other:model", "codex:a/b/c", "claude:model/", "claude:a,", "claude:a，codex:b", "opencode:local/a@"]
+)
+def test_invalid_candidates_are_rejected_with_their_source(tmp_path, monkeypatch, config, value):
+    result = config("set", "review_models", value)
+    assert result.code == 2 and "受理可能書式" in result.err and "review_models" in result.err
+    assert not _config_file(tmp_path).exists()
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", value)
+    result = config("get", "review_model")
+    assert result.code == 2 and "AGENT_TOOLKIT_CONFIG_REVIEW_MODEL" in result.err
+    with pytest.raises(ValueError, match="受理可能書式"):
+        _launch("review")
+
+
+def test_orchestrate_rejects_opencode(monkeypatch, config):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", "opencode:local/model")
+    result = config("get", "orchestrate_model")
+    assert result.code == 2 and "受理可能書式" in result.err
+
+
+@pytest.mark.parametrize("name", ["unknown", "codex:", "nosuch:model", "codex:a/b/c"])
+def test_unknown_model_types_are_rejected_at_launch(name):
+    with pytest.raises(ValueError, match="unknown model_type"):
+        _launch(name)
+
+
+@pytest.mark.parametrize(
+    ("value", "model", "variant"),
     [
         ("local/org/medium", "local/org/medium", "medium"),
         ("local/Qwen/model/high", "local/Qwen/model/high", "medium"),
         ("local/Qwen/model@thinking", "local/Qwen/model", "thinking"),
     ],
 )
-def test_opencode_paths_preserve_namespace_and_variant(monkeypatch, value, model, effort):
-    candidate = f"opencode:{value}"
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", candidate)
-    assert config_module.resolve_model_candidates("execute") == [("opencode", model, effort)]
-    assert config_module.resolve_model_candidates(candidate) == [("opencode", model, effort)]
-
-
-def test_orchestrate_rejects_opencode_from_environment(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", "opencode:local/model")
-    assert _main(tmp_path, "config", "get", "orchestrate_model") == 2
-    assert "受理可能書式" in capsys.readouterr().err
+def test_opencode_paths_preserve_namespace_and_variant(monkeypatch, value, model, variant):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", f"opencode:{value}")
+    assert _launch("execute") == _launch(f"opencode:{value}") == [("opencode", model, variant)]
 
 
 def test_direct_candidates_preserve_order_and_bypass_saved_settings(tmp_path):
-    path = _write_config(tmp_path, {"base_engine": "broken", "execute_model": "broken"})
+    path = _write_config(tmp_path, {"base_engine": "broken", "execute_model": "broken", "execute_models": "broken"})
     before = path.read_bytes()
-    assert config_module.resolve_model_candidates("claude:sonnet/high,claude:sonnet/low,codex:gpt-6-sol") == [
+    assert _launch("claude:sonnet/high,claude:sonnet/low,codex:gpt-6-sol") == [
         ("claude", "sonnet", "high"),
         ("claude", "sonnet", "low"),
         ("codex", "gpt-6-sol", "medium"),
@@ -187,143 +258,82 @@ def test_direct_candidates_preserve_order_and_bypass_saved_settings(tmp_path):
     assert path.read_bytes() == before
 
 
-def test_execute_uses_medium_by_default_but_keeps_explicit_candidates(monkeypatch):
-    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: None)
-    parse = config_module.parse_unresolved_model_candidates
-    assert parse("execute") == [
-        ("codex", "astra", "medium"),
-        ("claude", "opus[1m]", "medium"),
-        ("agy", "gemini-4-neon", "medium"),
-        ("agy", "claude-opus-5-5", "medium"),
-    ]
-    assert parse("codex:sol/low") == [("codex", "sol", "low")]
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:sol/low")
-    assert parse("execute") == [("codex", "sol", "low")]
-
-
 def test_family_candidates_track_the_latest_catalog_entry(monkeypatch):
-    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: _cutover(execute="codex:astra/high"))
-    # 系列名の解決だけを見るため、既定の系列を補わない。  pyfltr: allow-comment
-    monkeypatch.setattr(config_resolution, "usable_user_candidates", lambda *_: "")
-    monkeypatch.setattr(
-        codex_models,
-        "list_models",
-        lambda: [
-            {"model": "gpt-6.2-astra", "supportedReasoningEfforts": [{"reasoningEffort": "high"}]},
-            {"model": "gpt-6.3-astra", "supportedReasoningEfforts": [{"reasoningEffort": "high"}]},
-        ],
-    )
-    assert config_module.resolve_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
-    with pytest.raises(ValueError):
-        config_module.resolve_model_candidates("codex:astra/max")
-
-
-@pytest.mark.parametrize("name", ["unknown", "codex:", "nosuch:model", "codex:a/b/c"])
-def test_unknown_or_retired_model_types_are_rejected(name):
-    with pytest.raises(ValueError, match="unknown model_type"):
-        config_module.resolve_model_candidates(name)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:sol/high")
+    catalog = [_codex_model("gpt-6.10-sol", "high"), _codex_model("gpt-6.9-sol", "high", "max")]
+    monkeypatch.setattr(codex_models, "list_models", lambda: catalog)
+    assert _launch("execute") == [("codex", "gpt-6.10-sol", "high")]
+    with pytest.raises(ValueError, match="gpt-6.10-sol"):
+        _launch("codex:sol/max")
 
 
 @pytest.mark.parametrize("stage", _STAGES)
-def test_shared_stage_override_and_precedence(tmp_path, monkeypatch, capsys, stage):
+def test_rejected_effort_keeps_saved_and_temporary_values(tmp_path, config, stage):
     key = f"{stage}_models"
-    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"one": ["high"], "two": ["low"]})
-    previous = config_resolution.stage_model_candidates(stage)
-    if stage == "write":
-        assert _main(tmp_path, "config", "set", key, "agy:one/high") == 0
-        with monkeypatch.context() as exhausted:
-            exhausted.setattr(config_resolution, "usable_user_candidates", lambda *_: "")
-            assert config_resolution.stage_model_candidates(stage) == ("agy:one/high", "user")
-    for single, missing in (("claude:haiku", "codex"), ("codex:luna", "claude")):
-        if stage == "write":
-            assert _main(tmp_path, "config", "set", key, single) == 0
-            assert config_screen.saved_setting_value(key) == single
-            continue
-        assert _main(tmp_path, "config", "set", key, single) == 2
-        assert missing in capsys.readouterr().err
-        with pytest.raises(ValueError, match=missing):
-            config_screen.update_settings({"action": "set", "key": key, "value": single})
-    both = "claude:haiku/low,codex:luna/medium"
-    assert _main(tmp_path, "config", "set", key, f"agy:one/high,agy:two/low,{both}") == 0
-    assert config_module.resolve_model_candidates(stage)[:2] == [("agy", "one", "high"), ("agy", "two", "low")]
-    both = f"agy:two/low,{both}"
-    assert _main(tmp_path, "config", "set", key, both) == 0
-    assert config_resolution.stage_model_candidates(stage) == ("agy:two/low", "user")
-    assert _main(tmp_path, "config", "temporary", "set", key, "claude:haiku") == 0
-    assert config_resolution.stage_model_candidates(stage) == ("claude:haiku", "temporary")
-    with monkeypatch.context() as env:
-        env.setenv(f"AGENT_TOOLKIT_CONFIG_{stage.upper()}_MODEL", "agy:four")
-        assert config_resolution.stage_model_candidates(stage) == ("agy:four", "explicit")
-    assert _main(tmp_path, "config", "temporary", "clear", key) == 0
-    capsys.readouterr()
-    assert _main(tmp_path, "config", "get", key) == 0
-    assert capsys.readouterr().out == both + "\n"
-    assert _main(tmp_path, "config", "set", key, "--clear") == 0
-    assert config_resolution.stage_model_candidates(stage) == previous
+    bad = "claude:haiku[1m]/ultra"
+    assert config("set", key, _BOTH).code == 0
+    assert config("temporary", "set", key, _BOTH, "--until", "2099-01-01T00:00:00Z").code == 0
+    before = _saved(tmp_path), config("temporary", "show", "--json")
+    assert "2099-01-01T00:00:00Z" in before[1].out
+    rejected = [config("set", key, f"{_BOTH},{bad}"), config("temporary", "set", key, bad)]
+    screen_actions = ("set", "temporary", "temporary-value")
+    rejected += [config.screen(action=action, key=key, value=f"{bad},codex:luna/medium") for action in screen_actions]
+    for result in rejected:
+        assert result.code == 2 and key in result.err and bad in result.err and "low, medium, high" in result.err
+    assert (_saved(tmp_path), config("temporary", "show", "--json")) == before
 
 
-@pytest.mark.parametrize("stage", _STAGES)
-def test_rejected_effort_keeps_stage_and_temporary_deadline(tmp_path, capsys, stage):
-    key = f"{stage}_models"
-    valid = "claude:haiku/low,codex:luna/medium"
-    bad = "claude:haiku[1m]/ultra,codex:luna/medium"
-    assert _main(tmp_path, "config", "set", key, valid) == 0
-    assert _main(tmp_path, "config", "set", key, f"{valid},{bad}") == 2
-    error = capsys.readouterr().err
-    assert key in error and bad.split(",")[0] in error and "low, medium, high" in error
-    assert config_screen.saved_setting_value(key) == valid
-    assert _main(tmp_path, "config", "temporary", "set", key, valid, "--until", "2099-01-01T00:00:00Z") == 0
-    before = usage_settings.read_settings()
-    for action in ("set", "temporary", "temporary-value"):
-        with pytest.raises(ValueError, match="非対応"):
-            config_screen.update_settings({"action": action, "key": key, "value": bad})
-    assert usage_settings.read_settings() == before
-    assert _main(tmp_path, "config", "temporary", "clear", key) == 0
-    assert config_screen.saved_setting_value(key) == valid
+@pytest.mark.parametrize("setting", ["codex_credits_provider", "codex_payg_provider", "gemini_credits_api_key"])
+@pytest.mark.parametrize("known", [True, False])
+def test_effort_is_checked_across_configured_connections(monkeypatch, config, setting, known):
+    """追加の接続の一覧も合わせて判定し、どこかの接続で推論強度の情報が欠ければ拒否しない。  pyfltr: allow-comment"""
+    engine = "codex" if setting.startswith("codex") else "agy"
+    extra = ["ultra"] if known else None
+    monkeypatch.setattr(effort, "fetch_agy_models", lambda key="": {"chosen": extra if key else ["low"]})
+    own = _codex_model("chosen", *extra) if extra else {"model": "chosen"}
+    monkeypatch.setattr(codex_models, "list_models", lambda: [_codex_model("chosen", "low")])
+    monkeypatch.setattr(codex_models, "list_models_at", lambda _command, **_: [own])
+    assert config("set", "codex_payg_weekly_budget_usd", "unlimited").code == 0
+    assert config("set", setting, "fixture").code == 0
+    others = "claude:haiku" if engine == "codex" else "claude:haiku,codex:chosen/low"
+    omitted = config("set", "execute_models", f"{others},{engine}:chosen")
+    if not known:
+        assert omitted.code == 0 and "未確認" in omitted.err
+        return
+    assert omitted.code == 2 and "medium" in omitted.err and "low, ultra" in omitted.err
+    accepted = config("set", "execute_models", f"{others},{engine}:chosen/ultra")
+    assert accepted.code == 0 and "未確認" not in accepted.err
 
 
-@pytest.mark.parametrize("engine", ["codex", "agy"])
-def test_levels_across_connections(tmp_path, monkeypatch, capsys, engine):
+def test_known_catalog_precedes_fetch_and_unknown_effort_is_only_a_warning(monkeypatch, config):
+    failed = []
+
+    def unavailable():
+        failed.append("subscription")
+        raise OSError("secret detail")
+
+    monkeypatch.setattr(codex_models, "list_models", unavailable)
+    monkeypatch.setattr(codex_models, "list_models_at", lambda _command, **_: [_codex_model("chosen", "low")])
     key = "execute_models"
-    catalogs = {"subscription": {"chosen": ["low"]}, "credits": {"chosen": ["ultra"]}, "payg": {"other": None}}
-    monkeypatch.setattr(config_stage_models, "reference", lambda *_: "configured")
-    monkeypatch.setattr(config_stage_models, "connection_catalog", lambda _, kind, *, fetch: catalogs[kind])
-    prefix = "claude:haiku/low," + ("codex:luna/medium," if engine == "agy" else "")
-    value = f"{prefix}{engine}:chosen/ultra"
-    assert _main(tmp_path, "config", "set", key, value) == 0
-    assert _main(tmp_path, "config", "set", key, f"{prefix}{engine}:chosen") == 2
-    assert "low, ultra" in capsys.readouterr().err
-    catalogs["payg"]["chosen"] = None
-    assert _main(tmp_path, "config", "set", key, f"{prefix}{engine}:chosen") == 0
-    assert "未確認" in capsys.readouterr().err
+    assert config("set", "codex_credits_provider", "fixture").code == 0
+    for _ in range(2):
+        result = config("set", key, "claude:haiku,codex:chosen/low")
+        assert result.code == 0 and "未確認" not in result.err
+    assert len(failed) == 1, "取得済みの一覧で判定できれば、別の接続の一覧を取りに行かない"
+    value = "claude:future/high,codex:chosen/high"
+    result = config("set", key, value)
+    assert result.code == 0 and "secret detail" not in result.err
+    assert all(f"{candidate} はeffort high が未確認" in result.err for candidate in value.split(","))
+    assert config("get", key).out == value + "\n"
 
 
-def test_unknown_effort_is_not_a_rejection_and_cache_precedes_fetch(tmp_path, monkeypatch, capsys):
-    calls = []
-
-    def catalog(_engine, kind, *, fetch):
-        calls.append((kind, fetch))
-        if fetch:
-            raise OSError("secret detail")
-        return {"chosen": ["low"]} if kind == "payg" else None
-
-    monkeypatch.setattr(config_stage_models, "reference", lambda *_: "configured")
-    monkeypatch.setattr(config_stage_models, "connection_catalog", catalog)
+def test_family_and_custom_variant_use_advertised_values(monkeypatch, config):
     key = "execute_models"
-    assert _main(tmp_path, "config", "set", key, "codex:chosen/low,claude:haiku/low") == 0
-    assert not any(fetch for _, fetch in calls)
-    assert _main(tmp_path, "config", "set", key, "codex:chosen/high,claude:future/high") == 0
-    error = capsys.readouterr().err
-    assert "未確認" in error and "secret detail" not in error
-    assert config_screen.saved_setting_value(key) == "codex:chosen/high,claude:future/high"
-
-
-def test_family_and_custom_variant_use_advertised_values(tmp_path, monkeypatch, capsys):
-    key = "execute_models"
-    assert _main(tmp_path, "config", "set", key, "codex:luna/ultra,claude:haiku") == 2
-    assert "xhigh" in capsys.readouterr().err
-    monkeypatch.setattr(config_stage_models.effort, "opencode_variants", lambda _model: ("custom",))
-    assert _main(tmp_path, "config", "set", key, "claude:haiku,codex:luna,opencode:p/m@custom") == 0
-    assert _main(tmp_path, "config", "set", key, "claude:haiku,codex:luna,opencode:p/m") == 2
-    assert "custom" in capsys.readouterr().err
-    assert config_screen.saved_setting_value(key) == "claude:haiku,codex:luna,opencode:p/m@custom"
+    result = config("set", key, "claude:haiku,codex:luna/ultra")
+    assert result.code == 2 and "low, medium, xhigh" in result.err
+    monkeypatch.setattr(effort, "opencode_variants", lambda _model: ("custom",))
+    value = "claude:haiku,codex:luna,opencode:p/m@custom"
+    assert config("set", key, value).code == 0
+    result = config("set", key, "claude:haiku,codex:luna,opencode:p/m")
+    assert result.code == 2 and "custom" in result.err
+    assert config("get", key).out == value + "\n"

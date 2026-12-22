@@ -64,14 +64,13 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
         _assert_status_is_compact(narrow)
 
         intervene = page.locator("#process-loop-intervene")
-        await intervene.locator("summary").click()
-        await expect(page.locator("#process-loop-status-details")).to_have_count(0)
+        await page.locator("#process-loop-intervene-button").click()
         repository = page.locator("#process-loop-intervene-repo")
         await expect(repository.locator("option")).to_have_text(["アルファ", "zeta"])
         await expect(repository).to_have_value(str(second))
         await expect(page.locator("#process-loop-intervene-reason")).to_be_hidden()
         assert (await _status_layout(page))["status"]["height"] == narrow["status"]["height"], (
-            "介入を開くと状況欄の高さが変わった"
+            "介入のタブを開くと状況欄の高さが変わった"
         )
         await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
         await repository.select_option(str(first))
@@ -85,9 +84,9 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
             ["run-skill", "--target-repo", str(first), "--args", "レーン2を止めて", "agent-toolkit:intervene"]
         ]
 
-        # pyfltr: allow-comment 1280px幅でも、開いた介入の欄は状況欄の高さを変えずに発話の上へ重なる。
+        # pyfltr: allow-comment 1280px幅でも、状況欄は低いままにする。
         await page.set_viewport_size({"width": 1280, "height": 800})
-        await expect(intervene).to_have_attribute("open", "")
+        await expect(intervene).to_be_visible()
         wide = await _status_layout(page)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-1280x800.png")
@@ -113,7 +112,7 @@ async def test_launch_from_the_screen_goes_to_the_launch_guard_without_a_real_pr
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-intervene summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         await page.locator("#process-loop-intervene-repo").select_option(str(first))
         await page.locator("#process-loop-intervene-text").fill("レーン1を止めて")
         await page.locator("#process-loop-intervene-submit").click()
@@ -156,7 +155,7 @@ async def test_intervene_is_disabled_with_the_reason(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": 390, "height": 844})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-intervene > summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         await expect(page.locator("#process-loop-intervene-reason")).to_contain_text(reason)
         # pyfltr: allow-comment 起動できない間は、空の選択肢や押せない「起動」と、出していない操作の説明を並べない。
         await expect(page.locator("#process-loop-intervene-reason")).not_to_contain_text("「伝言を送る」")
@@ -217,18 +216,18 @@ async def test_prepared_targets_stay_while_the_intervene_reopens(
         async with page.expect_response(lambda response: "/api/process-loop/intervene" in response.url):
             await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.route("**/api/process-loop/intervene*", held.handle)
-        intervene = page.locator("#process-loop-intervene")
+        opener = page.locator("#process-loop-intervene-button")
         repository = page.locator("#process-loop-intervene-repo")
         reason = page.locator("#process-loop-intervene-reason")
-        await intervene.locator("summary").click()
+        await opener.click()
         # pyfltr: allow-comment 開いた時の読み直しが届かない間も、準備済みの候補を出し、確認中の文を出さない。
         await held.wait()
         await expect(repository.locator("option")).to_have_text(["アルファ", "zeta"])
         await expect(reason).to_be_hidden()
         await page.locator("#process-loop-intervene-text").fill("レーン1を止めて")
         await repository.select_option(str(first))
-        await intervene.locator("summary").click()
-        await intervene.locator("summary").click()
+        await page.locator("#process-loop-overview-button").click()
+        await opener.click()
         await expect(repository).to_be_visible()
         await expect(reason).to_be_hidden()
         await expect(repository).to_have_value(str(first))
@@ -259,7 +258,7 @@ async def test_message_is_sent_before_the_targets_are_prepared(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.route("**/api/process-loop/intervene*", held.handle)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-intervene > summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         await expect(page.locator("#process-loop-intervene-repo")).to_be_hidden()
         await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
         await page.locator("#process-loop-tell-submit").click()
@@ -291,7 +290,7 @@ async def test_failed_target_prefetch_shows_only_inside_the_intervene(
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
         await expect(status).not_to_contain_text("対象リポジトリを取得できません")
         await expect(status).not_to_contain_text("stheno")
-        await page.locator("#process-loop-intervene > summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         await expect(page.locator("#process-loop-intervene-reason")).to_contain_text(
             "対象リポジトリを取得できません: ssh: connect to host stheno"
         )
@@ -299,7 +298,6 @@ async def test_failed_target_prefetch_shows_only_inside_the_intervene(
         await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
         await page.locator("#process-loop-tell-submit").click()
         await expect(page.locator("#process-loop-intervene-result")).to_contain_text("伝言msg-1-browser-1を送りました")
-        await page.locator("#process-loop-intervene > summary").click()
         await expect(status).not_to_contain_text("対象リポジトリを取得できません")
     assert [record["text"] for record in box.posted] == ["レーン2を止めて"]
 
@@ -309,10 +307,10 @@ def _unreachable() -> list[dict[str, str]]:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_intervene_stays_open_while_its_label_text_or_padding_is_pressed(
+async def test_draft_stays_while_another_tab_is_read(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """欄の中のラベル・説明文・余白を押しても閉じず、外の操作部品を押すかTabで外へ出ると閉じる。  pyfltr: allow-comment"""
+    """書きかけの依頼文は、ログを読みに行って戻っても残る。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _steady_status(monkeypatch)
     repos, _first, _second = _repos(tmp_path)
@@ -320,22 +318,10 @@ async def test_intervene_stays_open_while_its_label_text_or_padding_is_pressed(
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        intervene = page.locator("#process-loop-intervene")
         text = page.locator("#process-loop-intervene-text")
-        await intervene.locator("summary").click()
-        await expect(page.locator("#process-loop-intervene-modes")).to_be_visible()
+        await page.get_by_role("tab", name="介入・停止").click()
         await text.fill("レーン2を止めて")
-        await page.locator("label[for='process-loop-intervene-text']").click()
-        await expect(intervene).to_have_attribute("open", "")
-        await expect(text).to_be_focused()
-        await page.locator("#process-loop-intervene-modes").click()
-        await expect(intervene).to_have_attribute("open", "")
-        await page.locator("#process-loop-intervene-form").click(position={"x": 2, "y": 2})
-        await expect(intervene).to_have_attribute("open", "")
+        await page.get_by_role("tab", name="ログ").click()
+        await expect(text).to_be_hidden()
+        await page.get_by_role("tab", name="介入・停止").click()
         await expect(text).to_have_value("レーン2を止めて")
-        await page.locator("#process-loop-log-button").click()
-        await expect(intervene).not_to_have_attribute("open", "")
-        await intervene.locator("summary").click()
-        await page.locator("#process-loop-drain-button").focus()
-        await page.keyboard.press("Tab")
-        await expect(intervene).not_to_have_attribute("open", "")

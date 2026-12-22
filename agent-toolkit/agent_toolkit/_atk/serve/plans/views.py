@@ -11,7 +11,6 @@ import hashlib
 import html as html_lib
 import pathlib
 import socket
-import threading
 import typing
 
 import markdown_it
@@ -23,7 +22,7 @@ import watchdog.observers
 import watchdog.observers.api
 
 from agent_toolkit._atk.serve import read_thread
-from agent_toolkit._atk.serve.plans.local_scan import PlansEventHandler, scan_files, search_files
+from agent_toolkit._atk.serve.plans.local_scan import LocalScans, PlansEventHandler, scan_files, search_files
 from agent_toolkit._atk.serve.plans.remote import (
     RemoteSearchCoordinator,
     RemoteSearchSuperseded,
@@ -79,6 +78,7 @@ class PlansContext:
     renderer: markdown_it.MarkdownIt
     markdown_cache: MarkdownCache
     state: BroadcastState
+    local_scans: LocalScans = dataclasses.field(default_factory=LocalScans)
 
 
 def create_context(
@@ -140,10 +140,20 @@ def create_context(
     )
 
 
-def _scan_local_root(spec: RootSpec, host: str, stop: threading.Event | None = None) -> tuple[list[FileEntry], str | None]:
+def _scan_local_root(context: PlansContext, spec: RootSpec) -> tuple[list[FileEntry], str | None]:
     if spec.warning is not None:
         return [], spec.warning
-    return scan_files(spec.path, host, spec.source_id, migrate_legacy_ctime=spec.migrate_legacy_ctime, stop=stop)
+    return context.local_scans.get(
+        spec.path,
+        lambda on_unreadable: scan_files(
+            spec.path,
+            context.hostname,
+            spec.source_id,
+            migrate_legacy_ctime=spec.migrate_legacy_ctime,
+            stop=context.state.stop_requested,
+            on_unreadable=on_unreadable,
+        ),
+    )
 
 
 async def create_context_async(**kwargs: typing.Any) -> PlansContext:
@@ -172,9 +182,7 @@ def _oldest_host_per_file(entries: list[FileEntry]) -> list[FileEntry]:
 async def all_entries(context: PlansContext) -> list[FileEntry]:
     """ローカルとリモートの一覧を、同期で重複した分を1件へ絞ってから作成日時の降順で返す。"""
 
-    local_results = await asyncio.gather(
-        *(read_thread.run(_scan_local_root, spec, context.hostname, context.state.stop_requested) for spec in context.roots)
-    )
+    local_results = await asyncio.gather(*(read_thread.run(_scan_local_root, context, spec) for spec in context.roots))
     local_entries = [entry for entries, _ in local_results for entry in entries]
     local_status = {
         spec.source_id: root_status(warning) for spec, (_, warning) in zip(context.roots, local_results, strict=True)
@@ -380,11 +388,11 @@ async def plan_links_html(context: PlansContext, host: str, source_id: str, rel:
     parts: list[str] = []
     for plan_rel, label in existing:
         if plan_rel == rel:
-            parts.append(html_lib.escape(label))
+            parts.append(f'<span aria-current="page">{html_lib.escape(label)}</span>')
             continue
         escaped = html_lib.escape(plan_rel, quote=True)
         parts.append(f'<a href="#" data-plan-path="{escaped}">{html_lib.escape(label)}</a>')
-    return f'<nav class="detail-link">{" | ".join(parts)}</nav>\n'
+    return f'<nav class="detail-link ui-tabs" data-wrap>{"".join(parts)}</nav>\n'
 
 
 async def _plan_exists(context: PlansContext, host: str, source_id: str, plan_rel: str) -> bool:
@@ -464,12 +472,12 @@ def _awi_plan_html(text: str, body_html: str) -> str:
         or "なし"
     )
     fields = "".join(
-        f"<dt>{html_lib.escape(name)}</dt><dd>{html_lib.escape(value)}</dd>"
+        f"<div><dt>{html_lib.escape(name)}</dt><dd>{html_lib.escape(value)}</dd></div>"
         for name, value in metadata.values.items()
         if name != "関連WI"
     )
-    fields += f"<dt>関連WI</dt><dd>{related}</dd>"
-    return f"<dl>{fields}</dl>{body_html}"
+    fields += f"<div><dt>関連WI</dt><dd>{related}</dd></div>"
+    return f'<dl class="plan-metadata ui-meta ui-box" data-layout="items">{fields}</dl>{body_html}'
 
 
 async def render_file_html(context: PlansContext, host: str, source_id: str, rel: str) -> str:
@@ -513,12 +521,17 @@ def _start_local_observer(context: PlansContext) -> watchdog.observers.api.BaseO
 
     def schedule(observer: watchdog.observers.api.BaseObserver) -> None:
         for spec in specs:
-            observer.schedule(PlansEventHandler(spec.path, context.state, spec.source_id), str(spec.path), recursive=True)
+            handler = PlansEventHandler(spec.path, context.state, spec.source_id, context.local_scans)
+            observer.schedule(handler, str(spec.path), recursive=True)
 
-    return _watch_observer.start_observer(
-        schedule,
-        on_fallback=lambda error: logger.warning("%s", _watch_observer.fallback_message(error, restart="`atk serve`")),
-    )
+    # ポーリング監視は変更の通知が数秒遅れるため、走査の結果を使い回さない。  pyfltr: allow-comment
+    polling: list[OSError] = []
+    observer = _watch_observer.start_observer(schedule, on_fallback=polling.append)
+    if polling:
+        logger.warning("%s", _watch_observer.fallback_message(polling[0], restart="`atk serve`"))
+    else:
+        context.local_scans.watch(spec.path for spec in specs)
+    return observer
 
 
 async def start_local_watchers_async(context: PlansContext) -> None:
@@ -530,6 +543,7 @@ async def start_local_watchers_async(context: PlansContext) -> None:
 
 async def stop_local_watchers_async(context: PlansContext) -> None:
     context.state.loop = None
+    context.local_scans.watch(())
     observer = context.state.local_observer
     if observer is None:
         return
@@ -557,6 +571,7 @@ def _stop_local_observer(observer: watchdog.observers.api.BaseObserver) -> None:
 
 def stop_local_watchers(context: PlansContext) -> None:
     context.state.loop = None
+    context.local_scans.watch(())
     observer = context.state.local_observer
     if observer is None:
         return

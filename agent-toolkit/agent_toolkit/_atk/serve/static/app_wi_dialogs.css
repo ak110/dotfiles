@@ -4,6 +4,8 @@
 .wi-dialog-frame { display: contents; }
 /* pyfltr: allow-comment 参照のWIは読み込みの前後で枠の位置と大きさを変えないよう、最初から最大の高さで開く。 */
 dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-3)); }
+/* pyfltr: allow-comment 判断待ちを続けて見る間は、内容の長さで「前へ」「次へ」を動かさないよう、いつも最大の高さで開く。 */
+dialog.detail-dialog:has(.waiting-navigation:not([hidden])) { block-size: calc(100svh - 2 * var(--space-3)); }
 /* pyfltr: allow-comment 重ねて開く参照は親の枠（アンカー）と同じ範囲に置き、左上を1remずらして重なりを見せる。
    ずらした後の枠が読める大きさ（幅32rem・高さ20rem）を下回る時と狭い画面では、ずらさない。
    ずらす幅は`top`と`left`の両方で使うため、縦横を問わず有効な`anchor-size()`で求める（`top`に`anchor(left)`を使うと指定全体が無効になる）。 */
@@ -24,21 +26,23 @@ dialog.wi-reference-dialog[data-depth] {
   block-size: auto;
 }
 @media (width <= 48rem) {
-  dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-2)); }
+  dialog:is(.wi-reference-dialog, .detail-dialog:has(.waiting-navigation:not([hidden]))) { block-size: calc(100svh - 2 * var(--space-2)); }
   dialog.wi-reference-dialog[data-depth] { --wi-reference-shift: 0px; }
 }
 .wi-reference-dialog .ui-dialog-footer > [inert] { visibility: hidden; }
-.detail-dialog .ui-dialog-header h2 {
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-base);
-  overflow-wrap: anywhere;
-}
-.detail-filename { font-weight: normal; }
+.detail-dialog .ui-dialog-header h2 { font-variant-numeric: tabular-nums; }
+.detail-dialog .ui-dialog-header h2 > * { font-weight: normal; }
 .detail-dialog:has(.user-comment-panel:not([hidden])) .detail-footer { display: none; }
 .detail-more { min-inline-size: 0; }
 .detail-more > summary { display: none; }
 .detail-more[data-answering="true"] > summary { display: list-item; }
+.detail-footer { align-items: center; }
 .detail-footer-answer { flex: 1 0 100%; }
+/* pyfltr: allow-comment 選択肢と選んだファイルは、入力と送信の行の上に置く。 */
+@media (width > 48rem) {
+  .detail-footer-answer > [role="group"] { order: -2; }
+  .detail-footer-answer > .answer-attachment-list { order: -1; }
+}
 .answer-row > textarea {
   display: block;
   min-block-size: auto;
@@ -46,20 +50,16 @@ dialog.wi-reference-dialog[data-depth] {
   field-sizing: content;
   resize: vertical;
 }
-.detail-metadata dt { overflow-wrap: anywhere; }
+.detail-metadata { font-size: var(--font-size-secondary); }
+.detail-metadata dt { color: var(--color-secondary-text); font-weight: normal; overflow-wrap: anywhere; }
 .detail-metadata dd { white-space: pre-wrap; }
-@media (width >= 64rem) {
-  .detail-metadata[data-layout="items"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 .entry-content { max-inline-size: var(--reading-width); overflow-wrap: anywhere; }
-.entry-content :is(h1, h2) { font-size: var(--font-size-heading); }
-.entry-content :is(h3, h4, h5, h6) { font-size: var(--font-size-body); }
 .edit-content { min-block-size: clamp(14rem, 38svh, 30rem); }
 .create-content { min-block-size: clamp(9rem, 28svh, 20rem); }
 .create-choices { min-block-size: clamp(6rem, 16svh, 11rem); }
 .inline-error { color: var(--color-danger); font-size: var(--font-size-secondary); }
 :is(.wi-screen, .wi-reference-layer) [aria-invalid="true"] { border-color: var(--color-danger); }
-.attachment-field > button, .reload-edit { align-self: flex-end; }
+.reload-edit { align-self: flex-end; }
 .attachment-preview {
   flex: none;
   inline-size: 5rem;
@@ -96,11 +96,6 @@ dialog[data-dropping] .ui-dialog-body {
   overscroll-behavior: contain;
 }
 .detail-dialog::backdrop { overflow: hidden; }
-@media (width <= 48rem) {
-  .detail-dialog .ui-dialog-header { flex-wrap: wrap; }
-  .detail-dialog .ui-dialog-header > h2 { flex-basis: 0; font-size: var(--font-size-heading); }
-  .detail-dialog .ui-dialog-header > .ui-actions { flex-basis: 100%; order: 1; }
-}
 @media (width <= 700px) {
   .detail-more > summary { display: list-item; }
   .detail-more[open] { flex-basis: 100%; }
