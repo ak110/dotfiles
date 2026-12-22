@@ -353,7 +353,7 @@ def _assign_filenames(
     reserved = {key(name) for name in existing}
     assignments = {entry.original_name: entry.original_name for entry in entries if key(entry.original_name) not in reserved}
     reserved |= {key(name) for name in assignments}
-    counter = _wi_filenames.max_existing_seq(private_notes, timestamp) + 1
+    counter = _wi_filenames.next_seq(private_notes, timestamp)
     for entry in entries:
         if entry.original_name in assignments:
             continue

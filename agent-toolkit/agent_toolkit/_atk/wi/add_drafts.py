@@ -216,7 +216,7 @@ def prepare(
     if timestamp is None:
         names.update((draft.position, "保存時に決まる") for draft in remaining)
     else:
-        counter = filenames.max_existing_seq(private_notes, timestamp) + 1
+        counter = filenames.next_seq(private_notes, timestamp)
         for draft in remaining:
             names[draft.position] = f"{timestamp}-{counter:03d}.md"
             counter += 1
