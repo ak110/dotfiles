@@ -65,15 +65,30 @@ async def test_plan_copy_feedback_preserves_toolbar_positions(
         button = page.locator(selector)
         await button.click()
         if failure:
-            await playwright.async_api.expect(page.locator("#preview .copy-error")).to_contain_text("コピーに失敗")
+            await playwright.async_api.expect(page.locator("#plan-copy-alert")).to_contain_text(
+                f"{label}をコピーできません。ブラウザーのクリップボード権限"
+            )
         else:
-            await playwright.async_api.expect(page.locator("#plan-copy-status")).to_have_text(f"{label}をコピーしました")
+            await playwright.async_api.expect(page.locator("#plan-copy-status")).to_have_text(f"{label}をコピーしました。")
         after = await buttons.evaluate_all("elements => elements.map(element => element.getBoundingClientRect().toJSON())")
         assert [rect for rect, before in zip(after, used_buttons, strict=True) if before["width"]] == [
             rect for rect in used_buttons if rect["width"]
         ]
         assert await button.evaluate("element => element.scrollWidth <= element.clientWidth")
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])
+async def test_copy_failure_is_visible_after_reading_on(screen_harness: _ScreenHarness, width: int, height: int) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.set_viewport_size({"width": width, "height": height})
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await page.locator("#preview p").last.scroll_into_view_if_needed()
+    await page.evaluate("() => { navigator.clipboard.writeText = async () => { throw new Error('拒否'); }; }")
+    await page.locator("#copy-btn").click()
+    await playwright.async_api.expect(page.locator("#plan-copy-alert")).to_be_in_viewport(ratio=1)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -508,13 +523,12 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
         await playwright.async_api.expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
         await playwright.async_api.expect(notice.get_by_role("button")).to_have_count(1)
         return
-    alert = page.locator("#preview [role=alert]" if failure != "svg" else "#preview .diagram-error")
-    await playwright.async_api.expect(alert).to_contain_text("plan.md")
-    await playwright.async_api.expect(alert).to_contain_text("browser-test")
-    await playwright.async_api.expect(alert).to_contain_text(str(harness.root))
-    await playwright.async_api.expect(alert).to_contain_text("ブラウザー" if failure != "body" else "計画ファイルの本文")
-    if failure == "clipboard":
-        await playwright.async_api.expect(alert).to_contain_text("書込拒否")
+    if failure == "svg":
+        alert = page.locator("#preview .diagram-error")
+        for part in ("plan.md", "browser-test", str(harness.root), "ブラウザー"):
+            await playwright.async_api.expect(alert).to_contain_text(part)
+    else:
+        await playwright.async_api.expect(page.locator("#plan-copy-alert")).to_contain_text("クリップボード権限")
         await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
         await playwright.async_api.expect(
             page.locator("#preview").get_by_text("コピーの失敗の検証", exact=True)

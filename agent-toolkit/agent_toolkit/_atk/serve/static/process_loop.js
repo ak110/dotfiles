@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, setDisplayedReadError, setUpdateError, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, setBusy, setDisplayedReadError, setUpdateError, textWithIdentifiers} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
@@ -230,8 +230,22 @@ function showTab(name) {
   if (name === "log" && followingTail) followTail();
   if (name === "log") loadOlderNearTop();
 }
+// pyfltr: allow-comment 選んだタブをURLに残し、再読込と別の画面からの復帰で同じタブを開く。
+function chooseTab(name) {
+  showTab(name);
+  const url = new URL(location.href);
+  if (name === "overview") url.searchParams.delete("tab");
+  else url.searchParams.set("tab", name);
+  history.replaceState(history.state, "", url);
+}
+
+function restoreTabFromUrl() {
+  if (document.body.dataset.screen !== SCREEN) return;
+  const name = new URLSearchParams(location.search).get("tab");
+  showTab(tabDefs.some(tab => tab.name === name) ? name : "overview");
+}
 for (const tab of tabDefs) {
-  tab.button.addEventListener("click", () => showTab(tab.name));
+  tab.button.addEventListener("click", () => chooseTab(tab.name));
   tab.button.addEventListener("keydown", event => {
     if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -240,7 +254,7 @@ for (const tab of tabDefs) {
       : event.key === "End" ? tabDefs.length - 1
       : (index + (event.key === "ArrowRight" ? 1 : tabDefs.length - 1)) % tabDefs.length;
     const next = tabDefs[nextIndex];
-    showTab(next.name);
+    chooseTab(next.name);
     next.button.focus();
   });
 }
@@ -320,7 +334,6 @@ async function refreshReports(host) {
       schedule.className = "ui-disclosure";
       const title = document.createElement("summary");
       title.className = "secondary-text";
-      title.dataset.marker = "end";
       title.textContent = "定時便の処理状況";
       schedule.append(title);
       reportState.before(schedule);
@@ -367,7 +380,7 @@ function setDirectivesResult(text, kind) {
 
 async function releaseKeptDirective(id, button) {
   if (button.getAttribute("aria-disabled") === "true") return;
-  button.setAttribute("aria-disabled", "true");
+  setBusy(button, true);
   setDirectivesResult("", "");
   try {
     const response = await fetch(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
@@ -377,16 +390,19 @@ async function releaseKeptDirective(id, button) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       setDirectivesResult(data.error ?? `解除の伝言を送れません（HTTP ${response.status}）。`, "error");
-      button.removeAttribute("aria-disabled");
+      setBusy(button, false);
       button.focus();
       return;
     }
     setDirectivesResult(`指示 ${id} の解除を送信しました（伝言ID: ${data.id}）。スーパーバイザーへ届くと一覧から外れます。`, "success");
+    // pyfltr: allow-comment 届いて一覧から外れるまで行は残るため、二重に送らせない。
+    setBusy(button, false);
+    button.setAttribute("aria-disabled", "true");
     directivesResult.focus();
     void refreshDirectives(wantedHost);
   } catch {
     setDirectivesResult("解除の伝言を送信できませんでした。", "error");
-    button.removeAttribute("aria-disabled");
+    setBusy(button, false);
     button.focus();
   }
 }
@@ -674,6 +690,9 @@ const AUDIT_QUIET = "伝言は無い。";
 // 項目の本文が箇条書きを持つことがあるため、件数は数えない。  // pyfltr: allow-comment
 const ITEM = /^- /m;
 
+// 介入の伝言のうち、ユーザーの指示の本文。伝言は箇条書きの1項目で、後ろに決まった注記の行が続く。指示が持つ箇条書きは本文に残す。  // pyfltr: allow-comment
+const USER_INSTRUCTION = /^- \[msg-[^\]]+\] ユーザーの指示（[^）]*）: ([\s\S]*?)(?=\n {2}- (?:受領時の操作: |続けて守る指示。|送り手の注記|\[msg-)|\n- \[|\n<\/|$(?![\s\S]))/gm;
+
 function renderEvents(events) {
   const fragment = document.createDocumentFragment();
   for (const event of events) {
@@ -700,6 +719,15 @@ function renderEvents(events) {
       }
       preview.textContent = state;
       preview.title = state;
+    }
+    // pyfltr: allow-comment ユーザーの指示は、伝言をまとめて届けた自動挿入の行に埋もれないよう、ユーザーの発話として直前に見せる。
+    if (event.kind === "injected") {
+      for (const [, text] of (event.text ?? "").matchAll(USER_INSTRUCTION)) {
+        fragment.append(renderSessionEvent({kind: "user", text, timestamp: event.timestamp}, rendered++, {
+          formatTime: formatDisplayTime,
+          scope: transcript,
+        }));
+      }
     }
     fragment.append(block);
   }
@@ -912,4 +940,8 @@ document.addEventListener("atk-observation", ({detail}) => {
     else void refreshStatus();
   }
 });
-registerScreen(SCREEN, {init: update});
+window.addEventListener("popstate", restoreTabFromUrl);
+registerScreen(SCREEN, {init: () => {
+  restoreTabFromUrl();
+  update();
+}});

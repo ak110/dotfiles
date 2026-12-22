@@ -98,9 +98,6 @@
   outline: 1px solid currentColor;
   outline-offset: -1px;
 }
-.wi-screen .entry-copy [data-copy-done],
-.wi-screen .entry-copy[data-copied="true"] [data-copy-ready] { display: none; }
-.wi-screen .entry-copy[data-copied="true"] [data-copy-done] { display: block; }
 
 @media (width <= 38rem) {
   /* pyfltr: allow-comment 狭幅では行を段に組み、横スクロールせずに全ての列を読めるようにする。 */

@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {SERVE_HOST, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setBusy, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
 
 const hosts = document.getElementById("agents-hosts");
@@ -105,7 +105,10 @@ function agentRow(agent, depth) {
   const identity = document.createElement("div");
   identity.className = "agent-identity ui-indent";
   const target = agent.record ? document.createElement("a") : document.createElement("span");
-  if (agent.record) target.href = BASE_PATH + "/sessions?" + new URLSearchParams(agent.record);
+  if (agent.record) {
+    target.href = BASE_PATH + "/sessions?" + new URLSearchParams(agent.record);
+    target.dataset.screenLink = "";
+  }
   target.className = "agent-name";
   const name = agent.name || agent.engine || "エージェント";
   // pyfltr: allow-comment 「label (engine:model/effort)」の括弧の中は識別子なので、ハイフンなどの途中で折らない。
@@ -235,7 +238,7 @@ function watchHost(content, host, heading, signal) {
   let lastSuccess;
   const failure = document.createElement("div");
   failure.className = "agent-host-failure ui-notice";
-  failure.dataset.tone = "error";
+  failure.dataset.tone = "warning";
   failure.hidden = true;
   const line = document.createElement("div");
   line.className = "ui-split";
@@ -253,6 +256,7 @@ function watchHost(content, host, heading, signal) {
     clearTimeout(timer);
     if (pending) return;
     pending = true;
+    if (!failure.hidden) setBusy(button, true);
     const params = new URLSearchParams({terminated: "0"});
     if (host !== null) params.set("host", host);
     try {
@@ -287,6 +291,7 @@ function watchHost(content, host, heading, signal) {
       }
     } finally {
       pending = false;
+      setBusy(button, false);
       if (!failed && !signal.aborted) {
         const foreground = document.body.dataset.screen === "agents" && !document.hidden;
         timer = setTimeout(refresh, foreground ? 2000 : 30_000);

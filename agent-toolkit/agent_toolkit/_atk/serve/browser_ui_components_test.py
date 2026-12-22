@@ -70,7 +70,7 @@ async def test_busy_button_keeps_size_position_and_focus(browser: playwright.asy
     )
     await playwright.async_api.expect(retry).to_be_focused()
     assert await retry.bounding_box() == before
-    assert await retry.evaluate("button => getComputedStyle(button, '::after').content") == '""'
+    assert await retry.evaluate("button => getComputedStyle(button, '::before').content") == '""'
 
 
 @pytest.mark.parametrize(("width", "height"), [(1280, 800), (320, 640)])

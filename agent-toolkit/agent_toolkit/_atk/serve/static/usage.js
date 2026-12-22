@@ -1,4 +1,4 @@
-import {orderedHosts, textWithIdentifiers, recordUpdateSuccess, recentlyObserved, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {orderedHosts, textWithIdentifiers, recordUpdateSuccess, recentlyObserved, runUpdateRetry, setBusy, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, meterRow, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {renderPayg, usePaygSnapshot, updateRemotePaygHosts} from "./usage_payg.js";
@@ -398,9 +398,7 @@ function retryFromNotice() {
 
 function renderRefreshButton() {
   const busy = pending || Boolean(data?.refreshing);
-  refreshButton.setAttribute("aria-disabled", String(busy));
-  refreshButton.setAttribute("aria-busy", String(busy));
-  refreshButton.classList.toggle("is-pending", busy);
+  setBusy(refreshButton, busy);
 }
 
 function refreshProviders() {

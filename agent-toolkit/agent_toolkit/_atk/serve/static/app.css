@@ -225,7 +225,7 @@ button.choice-button[aria-current="page"] {
 /* pyfltr: allow-comment 本文の列や枠の中の空状態は、外側の余白に合わせて二重に字下げしない。 */
 .reading-column > :is(.empty-state, .loading-state) { padding-inline: 0; }
 .inline-loading { color: var(--color-primary); font-size: var(--font-size-secondary); }
-:is(.inline-loading, .loading-state, button.is-pending)::before {
+:is(.inline-loading, .loading-state, button[aria-busy="true"])::before {
   display: inline-block;
   inline-size: 0.8em;
   block-size: 0.8em;
@@ -237,19 +237,20 @@ button.choice-button[aria-current="page"] {
   content: "";
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.inline-loading, .loading-state, button.is-pending)::before { animation: none; }
+  :is(.inline-loading, .loading-state, button[aria-busy="true"])::before { animation: none; }
 }
 /* pyfltr: allow-comment 処理中のボタンは寸法を変えない。アイコンを持つボタンはアイコンの位置に、文字だけのボタンは文言に重ねてスピナーを出す。 */
 /* pyfltr: allow-comment 文言は透明にするだけで残し、ボタンの幅と支援技術が読む名前を保つ。 */
-button.is-pending > .app-icon { display: none; }
-button.is-pending:has(> .app-icon)::before {
+button[aria-busy="true"] { opacity: 1; cursor: progress; }
+button[aria-busy="true"] > .app-icon { display: none; }
+button[aria-busy="true"]:has(> .app-icon)::before {
   box-sizing: border-box;
   inline-size: 1.125rem;
   block-size: 1.125rem;
   margin: 0;
 }
-button.is-pending:not(:has(> .app-icon)) { position: relative; -webkit-text-fill-color: transparent; }
-button.is-pending:not(:has(> .app-icon))::before {
+button[aria-busy="true"]:not(:has(> .app-icon)) { position: relative; -webkit-text-fill-color: transparent; }
+button[aria-busy="true"]:not(:has(> .app-icon))::before {
   position: absolute;
   inset: 0;
   margin: auto;
