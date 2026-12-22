@@ -18,6 +18,8 @@
   --color-on-primary: #ffffff;
   --color-normal: var(--color-surface);
   --color-normal-hover: #edf3f3;
+  --color-button: color-mix(in srgb, var(--color-text) 7%, transparent);
+  --color-button-hover: color-mix(in srgb, var(--color-text) 12%, transparent);
   --color-danger: #a82225;
   --color-danger-fill: #a82225;
   --color-on-danger: #ffffff;
@@ -38,8 +40,7 @@
   --space-6: 2.5rem;
   --space-7: 3rem;
   --page-gutter: clamp(var(--space-3), 3vw, var(--space-7));
-  --workspace-width: 86rem;
-  --task-workspace-width: min(var(--workspace-width), 72rem);
+  --workspace-width: 76rem;
   --reading-width: 52rem;
   --radius-tight: 0.25rem;
   --radius-small: 0.375rem;
@@ -52,9 +53,11 @@
   --layer-header: 10;
   --layer-notice: 30;
   --control-height: 2.75rem;
+  --field-height: 2.5rem;
   --font-size-icon: 1.5rem;
   --line-height-icon: 1;
   --line-height-compact: 1.35;
+  --weight-button: 500;
   --weight-label: 600;
   --weight-heading: 700;
   --weight-strong: 700;
@@ -97,26 +100,37 @@
     --color-warning-quiet: #44351f;
   }
 }
+/* 指で押す端末では、ボタンと入力欄をアイコンのボタンと同じ高さにする。 pyfltr: allow-comment */
+@media (any-pointer: coarse) {
+  :root { --field-height: var(--control-height); }
+}
 }
 
 
 /* 全画面で共有する部品（ボタンの種類・状態の印・見出し・本文の列・空と読み込み中の表示・ヘッダーとナビ）。 pyfltr: allow-comment */
 @layer components {
+/* ボタンは枠を持たず塗りで示す。枠は入力欄だけに使い、押す場所と書く場所を見分けられるようにする。 pyfltr: allow-comment */
 .button-primary {
-  font-weight: var(--weight-label);
+  font-weight: var(--weight-button);
   border-color: var(--color-primary);
   color: var(--color-on-primary);
   background: var(--color-primary);
 }
 .button-primary:hover { background: var(--color-primary-hover); }
-.button-secondary { background: var(--color-normal); }
+.button-secondary {
+  border-color: transparent;
+  background: var(--color-button);
+  font-weight: var(--weight-button);
+}
+.button-secondary:hover { background: var(--color-button-hover); }
 button.button-text { color: var(--color-primary); }
 .button-text { border-color: transparent; background: transparent; }
 
 .button-danger {
-  border-color: var(--color-danger);
+  border-color: transparent;
   color: var(--color-danger);
-  background: var(--color-surface);
+  background: transparent;
+  font-weight: var(--weight-button);
 }
 .button-danger:hover { background: var(--color-danger-quiet); }
 .button-danger-confirm {
@@ -128,13 +142,11 @@ button.button-text { color: var(--color-primary); }
 button.choice-button {
   text-align: start;
   border-color: transparent;
-  border-inline-start: 2px solid transparent;
   color: var(--color-secondary-text);
   background: transparent;
 }
 button.choice-button:hover { background: var(--color-normal-hover); }
 button.choice-button[aria-current="page"] {
-  border-inline-start-color: var(--color-primary);
   color: var(--color-primary);
   background: var(--color-primary-quiet);
   font-weight: var(--weight-label);
@@ -150,7 +162,7 @@ button.choice-button[aria-current="page"] {
 .status-chip {
   display: inline-block;
   max-inline-size: 100%;
-  padding-inline: var(--space-2);
+  padding: 0.125rem var(--space-2);
   overflow: hidden;
   border-radius: var(--radius-small);
   color: var(--color-secondary-text);
@@ -160,16 +172,20 @@ button.choice-button[aria-current="page"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.status-chip[data-state="inbox"],
+/* 注意の色は、ユーザーが答えるものか止まっているものだけに使う。塗りつぶしはユーザーの回答を待つものだけに使う。 pyfltr: allow-comment */
+.status-chip[data-state="processing"],
 .status-chip[data-state="running"],
 .status-chip[data-cooldown="true"] {
   color: var(--color-primary);
   background: var(--color-primary-quiet);
 }
-.status-chip[data-state="processing"],
 .status-chip[data-state="warning"] {
   color: var(--color-warning);
   background: var(--color-warning-quiet);
+}
+.status-chip.unanswered-badge {
+  color: var(--color-surface);
+  background: var(--color-warning);
 }
 .status-chip[data-state="adopted"],
 .status-chip[data-state="success"] {
@@ -237,11 +253,6 @@ button.is-pending:not(:has(> .app-icon))::before {
 }
 .two-pane { display: grid; grid-template-columns: var(--two-pane-sidebar-width) minmax(0, 1fr); }
 
-@media (any-pointer: coarse) {
-  button, .button-icon { min-block-size: 2.75rem; }
-  .button-icon { inline-size: 2.75rem; }
-}
-
 .app-header {
   position: sticky;
   flex: 0 0 auto;
@@ -251,7 +262,8 @@ button.is-pending:not(:has(> .app-icon))::before {
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--page-gutter);
+  /* pyfltr: allow-comment ナビの文字を本文の列（ui-page）と同じ左端から始める。 */
+  padding: var(--space-2) max(var(--page-gutter), calc((100% - var(--workspace-width)) / 2));
   border-block-end: 1px solid var(--color-border);
   background: var(--color-surface);
 }
@@ -288,15 +300,15 @@ button.is-pending:not(:has(> .app-icon))::before {
   gap: var(--space-1);
   align-items: center;
   flex-wrap: wrap;
+  margin-inline: calc(-1 * var(--space-row));
 }
 .app-nav a {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-block-size: var(--control-height);
+  min-block-size: var(--field-height);
   box-sizing: border-box;
-  padding: var(--space-1) var(--space-row);
-  border-block-end: 2px solid transparent;
+  padding: 0 var(--space-row);
   border-radius: var(--radius-small);
   color: var(--color-secondary-text);
   text-decoration: none;
@@ -312,6 +324,7 @@ button.is-pending:not(:has(> .app-icon))::before {
   .app-nav {
     flex-wrap: nowrap;
     overflow-x: auto;
+    margin-inline: 0;
     padding: var(--space-1);
   }
   .app-nav a { flex: none; }
@@ -322,8 +335,8 @@ button.is-pending:not(:has(> .app-icon))::before {
 .app-nav a:hover { background: var(--color-normal-hover); }
 .app-nav a[aria-current="page"] {
   color: var(--color-primary);
-  border-block-end-color: var(--color-primary);
   background: var(--color-primary-quiet);
+  font-weight: var(--weight-label);
 }
 
 @media (width <= 60rem) {

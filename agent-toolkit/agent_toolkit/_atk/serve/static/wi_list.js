@@ -179,7 +179,15 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       counts.hidden = !['unstarted', 'waiting', 'processing'].every(key => Number.isInteger(stats?.[key]));
       if (!counts.hidden) {
         // pyfltr: allow-comment 検索中であることは表示モードと検索欄で分かるため前置きを付けず、入力で行の長さと折り返しを変えない。
-        counts.textContent = `未着手 ${stats.unstarted}件、待ち ${stats.waiting}件、処理中 ${stats.processing}件`;
+        counts.replaceChildren(...[
+          ['未着手', stats.unstarted], ['待ち', stats.waiting], ['処理中', stats.processing]
+        ].map(([name, value]) => {
+          const item = document.createElement('span');
+          const number = document.createElement('b');
+          number.textContent = String(value);
+          item.append(`${name} `, number);
+          return item;
+        }));
       }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) {

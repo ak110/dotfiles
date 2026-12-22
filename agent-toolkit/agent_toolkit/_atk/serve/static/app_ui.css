@@ -37,9 +37,9 @@
   button,
   :where(input:not([type="checkbox"], [type="radio"]), select, textarea) {
     box-sizing: border-box;
-    min-block-size: var(--control-height);
+    min-block-size: var(--field-height);
     max-inline-size: 100%;
-    padding: var(--space-2) var(--space-row);
+    padding: 0 var(--space-row);
     border: 1px solid var(--color-control-border);
     border-radius: var(--radius-small);
     color: var(--color-text);
@@ -50,7 +50,7 @@
   :where(select, button) { cursor: pointer; }
   /* pyfltr: allow-comment アイコンと文字を並べるボタンは、全画面で同じ間隔で並べる。 */
   :where(button:has(> .app-icon)) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); }
-  textarea { resize: vertical; }
+  textarea { padding-block: var(--space-2); resize: vertical; }
   :where(input, textarea)::placeholder {
     color: var(--color-secondary-text);
     opacity: 1;
@@ -131,6 +131,9 @@
   }
   /* 折り返した行の間は詰め、同じ行の項目の間を広げる。 pyfltr: allow-comment */
   .ui-cluster[data-density="loose"] { gap: var(--space-1) var(--space-4); }
+  @media (width <= 48rem) {
+    .ui-cluster[data-density="loose"] { column-gap: var(--space-row); }
+  }
   /* 操作群。入れ子の操作群は外側の群へ畳み、群の中の全ての操作を同じ間隔で並べる。 pyfltr: allow-comment */
   .ui-actions {
     display: flex;
@@ -167,6 +170,10 @@
     gap: var(--space-3);
   }
   .ui-grid > * { min-inline-size: 0; margin: 0; }
+  /* 狭い幅でも、短い値の欄を2列以上に並べる。 pyfltr: allow-comment */
+  @media (width <= 38rem) {
+    .ui-grid[data-narrow="dense"] { --ui-grid-min: 7.5rem; gap: var(--space-2) var(--space-row); }
+  }
   .ui-grid[data-density="loose"] { --ui-grid-gap: var(--space-4); gap: var(--space-4); }
   /* 別の格子と列をそろえる。--ui-grid-columnsに相手の欄の数を入れると、欄が少なくても相手と同じ列数・幅で並べる。 pyfltr: allow-comment
      相手より欄が多い時は、その欄の数を入れれば通常のui-gridと同じに折り返す。 */
@@ -182,6 +189,10 @@
   .ui-list { margin: 0; padding: 0; list-style: none; }
   /* 一覧の1行。上下の余白と、行の中の項目（格子・横並び）の間隔を持つ。 pyfltr: allow-comment */
   .ui-row { padding-block: var(--space-row); gap: var(--space-1) var(--space-2); }
+  /* 罫線を引かずに詰めて積む行。同じ行の項目の間は広げる。 pyfltr: allow-comment */
+  .ui-row[data-density="tight"] { padding-block: var(--space-2); gap: var(--space-1) var(--space-4); }
+  /* 色の面で知らせる行は、文字が面の端に付かないよう、面を区画の余白まで広げる。 pyfltr: allow-comment */
+  .ui-row[data-attention] { margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3); }
   /* 区切りの記号「·」で並べる情報。空の項目と、data-unseparatedの項目の後ろには記号を出さない。狭い幅では1項目1行で積む。 pyfltr: allow-comment */
   .ui-separated {
     display: flex;
@@ -206,7 +217,7 @@
   /* 開閉する一覧の行。見出しの行（summary）と開いた中身（ui-disclosure-row-body）の余白を持ち、 pyfltr: allow-comment
      中身は見出しの開閉の印の後ろから字下げする。狭い幅で見出しの2行目に回る値（ui-disclosure-row-line）も同じだけ字下げする。 */
   .ui-disclosure-row > summary { gap: var(--space-3); padding: var(--space-row) var(--space-2); }
-  .ui-disclosure-row-body { gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-3) var(--space-5); }
+  .ui-disclosure-row-body { gap: var(--space-row); padding: var(--space-row) var(--space-2) var(--space-4) var(--space-5); }
   .ui-disclosure-row-body :is(p, ul) { margin: 0; }
   @media (width <= 48rem) {
     .ui-disclosure-row > summary { row-gap: var(--space-1); }
@@ -229,8 +240,20 @@
   .ui-fieldset[data-separated] { margin-block-start: var(--space-3); }
   /* 開閉の欄。開いた中身を見出しと後ろの内容から離す。 pyfltr: allow-comment */
   .ui-disclosure > :not(summary) { margin-block: var(--space-2); }
-  /* 入れ子の項目を示す行頭の線。 pyfltr: allow-comment */
-  .ui-rail { padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--color-border); }
+  /* 開閉の印を文の後ろに置く見出し。文の左端を前の行とそろえる時に使う。 pyfltr: allow-comment */
+  .ui-disclosure > summary[data-marker="end"] { list-style: none; }
+  .ui-disclosure > summary[data-marker="end"]::-webkit-details-marker { display: none; }
+  .ui-disclosure > summary[data-marker="end"]::after {
+    display: inline-block;
+    margin-inline-start: var(--space-1);
+    border-block: 0.25rem solid transparent;
+    border-inline-start: 0.375rem solid var(--color-secondary-text);
+    vertical-align: middle;
+    content: "";
+  }
+  .ui-disclosure[open] > summary[data-marker="end"]::after { transform: rotate(90deg); }
+  /* 見出しの下の項目の字下げ。 pyfltr: allow-comment */
+  .ui-nested { padding-inline-start: var(--space-3); }
 }
 
 @layer components {
@@ -360,10 +383,15 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-row) var(--space-4);
     border-block-end: 1px solid var(--color-border);
   }
   .ui-dialog-header > :first-child { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
+  .ui-dialog-header > .page-heading { font-size: var(--font-size-heading); }
+  /* 見出しの行のアイコンの操作は塗らずに詰めて並べ、右端のアイコンを本文の右端にそろえる。 pyfltr: allow-comment */
+  .ui-dialog-header > .ui-actions { gap: 0; }
+  .ui-dialog-header > .ui-actions .button-secondary:not(:hover) { background: transparent; }
+  .ui-dialog-header > .ui-dialog-close { margin-inline-end: calc(-1 * var(--space-row)); }
   .ui-dialog-body {
     display: flex;
     flex-direction: column;
@@ -378,7 +406,7 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-row) var(--space-4);
     border-block-start: 1px solid var(--color-border);
     background: var(--color-background);
   }
@@ -401,515 +429,23 @@
     dialog.ui-dialog:is(*, [data-size]) { inline-size: calc(100% - 2 * var(--space-2)); max-block-size: calc(100svh - 2 * var(--space-2)); }
     :is(.ui-dialog-header, .ui-dialog-body, .ui-dialog-footer) { padding-inline: var(--space-3); }
   }
+  /* 狭い幅では、見出しの名前と閉じる操作を1段目、状態とほかの操作を2段目に置く。見出しの1つ目の子が名前、2つ目の子が状態。 pyfltr: allow-comment */
+  @media (width <= 38rem) {
+    .ui-dialog-header[data-stack-narrow] {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto var(--control-height);
+      gap: 0;
+      padding-block: var(--space-1);
+    }
+    .ui-dialog-header[data-stack-narrow] > .page-heading { display: contents; }
+    .ui-dialog-header[data-stack-narrow] > .page-heading > :first-child { grid-area: 1 / 1 / auto / 3; align-self: center; font-size: var(--font-size-base); }
+    .ui-dialog-header[data-stack-narrow] > .page-heading > :last-child { grid-area: 2 / 1; place-self: center start; }
+    .ui-dialog-header[data-stack-narrow] > .ui-actions { grid-area: 2 / 2 / auto / 4; margin-inline-end: calc(-1 * var(--space-row)); }
+    .ui-dialog-header[data-stack-narrow] > .ui-dialog-close { grid-area: 1 / 3; }
+  }
   /* 低い画面では折り返す操作欄が本文を押し潰すため、ダイアログ全体を1つのスクロール領域にする。 pyfltr: allow-comment */
   @media (height <= 30rem) {
     dialog.ui-dialog[open] { display: block; overflow-y: auto; scrollbar-gutter: stable; scroll-padding-block: var(--space-2); }
     dialog.ui-dialog .ui-dialog-body { overflow-y: visible; }
   }
-}
-
-
-@layer components {
-  /* 画面の本文の列。幅の上限と左右の余白を持ち、中央に置く。作業の画面はdata-width="task"で幅を狭める。 pyfltr: allow-comment */
-  .ui-page {
-    box-sizing: border-box;
-    inline-size: 100%;
-    max-inline-size: var(--workspace-width);
-    margin-inline: auto;
-    padding: var(--space-6) var(--page-gutter);
-  }
-  .ui-page[data-width="task"] { max-inline-size: var(--task-workspace-width); }
-  @media (width <= 48rem) {
-    .ui-page { padding-block: var(--space-3); }
-  }
-
-  /* 2ペインの左の一覧。検索の帯（ui-sidebar-bar）を上端に留め、読み込み中と空の表示は一覧の幅に合わせて詰める。 pyfltr: allow-comment */
-  .ui-sidebar {
-    overflow: auto;
-    border-inline-end: 1px solid var(--color-border);
-    background: var(--color-background);
-  }
-  .ui-sidebar > :is(.loading-state, .empty-state) { padding: var(--space-3); }
-  /* 入力欄の文字の始まりを一覧の行の文字の始まりにそろえるため、左の余白は行の余白から入力欄の内側の余白を引く。 pyfltr: allow-comment */
-  .ui-sidebar-bar {
-    position: sticky;
-    z-index: var(--layer-raised);
-    inset-block-start: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-2);
-    padding-block: var(--space-row);
-    padding-inline: calc(var(--space-4) - var(--space-row)) var(--space-4);
-    border-block-end: 1px solid var(--color-border);
-    background: var(--color-background);
-  }
-  .ui-sidebar-bar > * { margin: 0; }
-  /* 高さの低いウィンドウでは検索欄の下に一覧を隠したまま固定しない。 pyfltr: allow-comment */
-  @media (height <= 24rem) {
-    .ui-sidebar-bar { position: static; }
-  }
-  /* 一覧や本文の上に置く1行の帯（選択の状態など）。 pyfltr: allow-comment */
-  .ui-bar {
-    padding: var(--space-row) var(--space-3);
-    border-block-end: 1px solid var(--color-border);
-  }
-  /* 行（ui-bar）の項目の外へ出した続きの文。行と同じ行末の余白を取る。 pyfltr: allow-comment */
-  .ui-bar-tail { padding-inline-end: var(--space-3); }
-  /* 本文の上の見出しと操作の組。見出しが残りの幅を使い、操作を行末へ寄せる。狭い幅では操作を見出しの下の行頭に置く。 pyfltr: allow-comment */
-  .ui-masthead {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    padding-block: var(--space-3) var(--space-2);
-  }
-  .ui-masthead > * { margin: 0; }
-  .ui-masthead > :last-child:not(:first-child) { margin-inline-start: auto; }
-  @media (width <= 48rem) {
-    .ui-masthead > :last-child:not(:first-child) { margin-inline-start: 0; }
-  }
-  /* 長い文書の本文。見出しの帯との間と末尾に余白を取る。 pyfltr: allow-comment */
-  .ui-document { padding-block: var(--space-4) var(--space-6); }
-  /* 帯の下に続く区画。上下に同じ余白を取る。 pyfltr: allow-comment */
-  .ui-section { padding-block: var(--space-3); }
-  /* 画面の見出しの下に続く状況の帯。行を詰めて積み、本文との境に罫線を引く。 pyfltr: allow-comment */
-  .ui-band {
-    padding-block: var(--space-1) var(--space-2);
-    border-block-end: 1px solid var(--color-border);
-  }
-  /* 最後の行にタブ（ui-tabs）を置く帯。選択中のタブの下線を帯の下端に重ね、罫線は引かない。 pyfltr: allow-comment
-     タブと並べた操作は、狭い幅で下の段へ折り返しても文字を帯の下端から離す。 */
-  .ui-band[data-tabs] { padding-block: var(--space-2) 0; border-block-end: 0; }
-  .ui-band[data-tabs] > :last-child > :not(.ui-tabs) { padding-block-end: var(--space-2); }
-  /* 下線で選択中を示すタブ（role="tablist"）。左端のタブの文字を本文の左端にそろえる。 pyfltr: allow-comment */
-  .ui-tabs { display: flex; gap: var(--space-4); }
-  .ui-tabs > [role="tab"] {
-    padding-inline: 0;
-    border: 0;
-    border-block-end: var(--tab-indicator-width) solid transparent;
-    border-radius: 0;
-    color: var(--color-secondary-text);
-    background: transparent;
-  }
-  .ui-tabs > [role="tab"][aria-selected="true"] { border-block-end-color: currentColor; color: var(--color-primary); }
-  /* 本文の上に重ねて開く欄。中身は本文の列と同じ左端から始める。 pyfltr: allow-comment */
-  .ui-overlay {
-    margin: 0;
-    padding: var(--space-2) var(--page-gutter);
-    overflow: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
-    background: var(--color-surface);
-    box-shadow: var(--shadow-overlay);
-  }
-  /* pyfltr: allow-comment 狭い画面で文字を縮めた開閉の見出しを、前の要素との余白の分だけ上へ押せる範囲を広げる。同じ幅の負の外余白で行の高さは変えない。 */
-  @media (width <= 30rem) {
-    .ui-reach-up {
-      margin-block-start: calc(-1 * var(--space-1));
-      padding-block-start: var(--space-1);
-    }
-  }
-  /* 検索欄の対象を示す吹き出し。欄にポインターかフォーカスがある間だけ出す。 pyfltr: allow-comment */
-  .browse-search-field { position: relative; }
-  .browse-search-field > [role="tooltip"] {
-    position: absolute;
-    z-index: var(--layer-raised);
-    inset-block-start: 100%;
-    inset-inline-start: var(--space-2);
-    display: none;
-    padding: var(--space-1) var(--space-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
-    background: var(--color-surface);
-    font-size: var(--font-size-secondary);
-  }
-  .browse-search-field:not([data-dismissed]):is(:hover, :focus-within) > [role="tooltip"] { display: block; }
-
-  /* 枠で囲んだ区画。中身を余白つきで置く。表や一覧を端まで広げるときはdata-flushで余白を外す。 pyfltr: allow-comment */
-  .ui-panel {
-    min-inline-size: 0;
-    padding: var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-medium);
-    background: var(--color-surface);
-  }
-  .ui-panel[data-flush] { padding: 0; }
-  /* 画面の主な区画。本文の列と同じ余白を内側に取り、狭い幅では通常の区画と同じ余白にする。 pyfltr: allow-comment */
-  .ui-panel[data-size="page"] { padding: var(--page-gutter); }
-  @media (width <= 48rem) {
-    .ui-panel[data-size="page"] { padding: var(--space-3); }
-  }
-  /* 区画の見出しの行。下の内容から離す。 pyfltr: allow-comment */
-  .ui-panel-head { margin-block-end: var(--space-2); }
-  /* 区画の中の通知は、見出しと前後の内容から同じ間隔で離す。 pyfltr: allow-comment */
-  .ui-panel > .ui-notice { margin-block: var(--space-2); }
-  /* 区画の中の読み込み中・空の表示は、区画の余白に合わせて二重に字下げしない。 pyfltr: allow-comment */
-  .ui-panel :is(.empty-state, .loading-state) { padding: 0; }
-  /* 端まで広げた区画の中で、文や操作を区画の余白の位置に置く。 pyfltr: allow-comment */
-  .ui-inset { padding: var(--space-3); }
-  /* 前の内容と罫線で区切る区画。 pyfltr: allow-comment */
-  .ui-divided {
-    padding-block-start: var(--space-3);
-    border-block-start: 1px solid var(--color-border);
-  }
-
-  /* 入力欄とそのラベル・補足・誤りの文を縦に積む。 pyfltr: allow-comment */
-  .ui-field {
-    display: grid;
-    gap: var(--space-1);
-    min-inline-size: 0;
-  }
-  /* 広い幅ではラベルを左、欄と補足を右の列に置く組（ui-fieldに重ねる）。 pyfltr: allow-comment */
-  @media (width > 48rem) {
-    .ui-field-inline {
-      grid-template-columns: max-content minmax(0, 1fr);
-      align-items: baseline;
-      column-gap: var(--space-3);
-    }
-    .ui-field-inline > :not(label) { grid-column: 2; justify-self: end; }
-  }
-  .ui-field > * { margin: 0; }
-
-  /* 選択肢を1つの枠にまとめた切替（ラジオボタンの組）。 pyfltr: allow-comment */
-  .ui-segmented {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    margin: 0;
-    padding: var(--space-1);
-    border: 1px solid var(--color-border);
-    border-radius: calc(var(--radius-small) + var(--space-1));
-    background: var(--color-background);
-  }
-  .ui-segmented label {
-    position: relative;
-    display: grid;
-    place-items: center;
-    min-block-size: var(--control-height);
-    padding-inline: var(--space-row);
-    border-block-end: 2px solid transparent;
-    border-radius: var(--radius-small);
-    cursor: pointer;
-  }
-  .ui-segmented label:hover { background: var(--color-normal-hover); }
-  .ui-segmented label:has(:checked) {
-    border-block-end-color: var(--color-primary);
-    color: var(--color-primary);
-    background: var(--color-primary-quiet);
-    font-weight: var(--weight-label);
-  }
-  .ui-segmented label:has(:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
-  .ui-segmented input { position: absolute; opacity: 0; }
-  @media (width <= 48rem) {
-    .ui-segmented label { flex: 1 1 auto; padding-inline: var(--space-2); }
-  }
-
-  /* 虫眼鏡のアイコンを先頭に重ねた検索欄。 pyfltr: allow-comment */
-  .ui-search { position: relative; display: block; min-inline-size: 0; }
-  .ui-search > .app-icon {
-    position: absolute;
-    inset-block-start: calc((var(--control-height) - 1.125rem) / 2);
-    inset-inline-start: var(--space-row);
-    color: var(--color-secondary-text);
-    pointer-events: none;
-  }
-  .ui-search > input { inline-size: 100%; padding-inline-start: var(--space-6); }
-
-  /* 行と列の表。先頭の列と表の上の帯を同じ字下げにそろえる。行の左端の帯（--ui-table-rail）の分も字下げに含める。 pyfltr: allow-comment */
-  .ui-table {
-    --ui-table-gutter: var(--space-3);
-    --ui-table-rail: 2px;
-    --ui-table-indent: calc(var(--ui-table-gutter) + var(--ui-table-rail));
-  }
-  .ui-table-bar {
-    padding: var(--space-2) var(--space-3);
-    padding-inline-start: var(--ui-table-indent);
-    border-block-end: 1px solid var(--color-border);
-  }
-  :is(.ui-table-head, .ui-table-row) { margin: 0; padding-block: var(--space-2); }
-  :is(.ui-table-head, .ui-table-row) > :not(:last-child) { padding-inline-end: var(--space-2); }
-  :is(.ui-table-head, .ui-table-row) > :first-child { padding-inline-start: var(--ui-table-indent); }
-  /* 狭い幅で1行を段に組む表は、行の側で字下げし、段の間を詰める。 pyfltr: allow-comment */
-  @media (width <= 38rem) {
-    .ui-table { --ui-table-gutter: var(--space-2); }
-    .ui-table[data-stack-narrow] .ui-table-row { row-gap: var(--space-1); padding-inline-start: var(--ui-table-indent); }
-    .ui-table[data-stack-narrow] .ui-table-row > * { padding-inline-start: 0; }
-  }
-
-  /* 全部の行が1つの格子の列を共有する表（table）。列の幅は使う側がgrid-template-columnsで決める。先頭の列は行頭、値は行末にそろえる。 pyfltr: allow-comment
-     見出しは上端に留める。留めた見出しが上に重ねる欄（ui-overlay）を覆わず、読み上げ用の文字が領域の外へはみ出さないよう、重なり順と位置の基準を表の中に閉じる。 */
-  .ui-grid-table {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    font-variant-numeric: tabular-nums;
-    line-height: var(--line-height-compact);
-  }
-  .ui-grid-table > :is(thead, tbody),
-  .ui-grid-table > :is(thead, tbody) > tr {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-  }
-  .ui-grid-table > :is(thead, tbody) > tr {
-    align-items: baseline;
-    padding-block: var(--space-2);
-    border-block-end: 1px solid var(--color-border);
-  }
-  .ui-grid-table > tbody > tr:last-child { border-block-end: 0; }
-  .ui-grid-table > thead { position: sticky; inset-block-start: 0; z-index: var(--layer-raised); background: var(--color-surface); }
-  .ui-grid-table :is(th, td) { padding: 0; font-weight: normal; text-align: end; }
-  .ui-grid-table th:first-child { text-align: start; }
-  .ui-grid-table > thead th { color: var(--color-secondary-text); font-size: var(--font-size-secondary); white-space: nowrap; }
-  /* 複数の列にまたがり、値と補足を列にそろえて並べる欄（data-group）。前の列から離し、行頭にそろえる。 pyfltr: allow-comment */
-  .ui-grid-table [data-group] {
-    display: grid;
-    grid-template-columns: subgrid;
-    align-items: baseline;
-    padding-inline-start: var(--space-5);
-    text-align: start;
-  }
-  .ui-grid-table [data-group] > :nth-child(2) { padding-inline-start: var(--space-4); }
-  /* 狭い幅では欄をほどいて、値を行の列に、補足を行の2段目に置けるようにする。 pyfltr: allow-comment */
-  @media (width <= 42rem) {
-    .ui-grid-table { column-gap: var(--space-2); }
-    .ui-grid-table > :is(thead, tbody) > tr { row-gap: var(--space-1); }
-    .ui-grid-table [data-group] { display: contents; text-align: end; }
-    .ui-grid-table > thead [data-group] { display: block; padding-inline-start: 0; }
-    .ui-grid-table [data-group] > :nth-child(2) { padding-inline-start: 0; }
-  }
-
-  /* 項目の見出しと値の組（dl）。data-layout="items"は項目ごとに見出しと値を縦に積み、項目の間を広く取る。 pyfltr: allow-comment */
-  .ui-meta {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: var(--space-1) var(--space-3);
-    margin: 0;
-  }
-  .ui-meta dt { font-weight: var(--weight-strong); }
-  .ui-meta dd { margin: 0; overflow-wrap: anywhere; }
-  .ui-meta[data-layout="items"] { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-  .ui-meta[data-layout="items"] > div { display: grid; gap: var(--space-1); min-inline-size: 0; }
-  .ui-meta[data-layout="inline-items"] { grid-template-columns: minmax(0, 1fr); gap: var(--space-1) var(--space-3); }
-  .ui-meta[data-layout="inline-items"] > div { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); min-inline-size: 0; }
-  .ui-meta[data-layout="inline-items"] > div > * { min-inline-size: 0; max-inline-size: 100%; }
-  /* 項目を1行に並べ、幅が足りなければ折り返す。見出しと値は基線でそろえる。 pyfltr: allow-comment */
-  .ui-meta[data-layout="row"] { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
-  .ui-meta[data-layout="row"] > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1); min-inline-size: 0; max-inline-size: 100%; }
-  /* 背景で囲んだ補足の箱（メタデータなど）。 pyfltr: allow-comment */
-  .ui-box {
-    padding: var(--space-3);
-    border-radius: var(--radius-small);
-    background: var(--color-background);
-  }
-
-  /* 枠で囲んだ1件分の行（添付のファイルなど）。 pyfltr: allow-comment */
-  .ui-tile {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
-  }
-
-  /* 開閉の見出しをボタンと同じ大きさの文字の操作として見せる。 pyfltr: allow-comment */
-  summary.ui-summary {
-    display: list-item;
-    min-block-size: var(--control-height);
-    box-sizing: border-box;
-    padding: var(--space-2) var(--space-row);
-    color: var(--color-primary);
-    cursor: pointer;
-  }
-
-  /* 操作の結果を画面の右下に出す通知。スクロール領域（縦のflex）の最後の子に置くと、 pyfltr: allow-comment
-     領域の下端に留まり、通知の高さの分だけ末尾の内容を通知より上へスクロールできる。 */
-  .ui-toast {
-    position: sticky;
-    z-index: var(--layer-notice);
-    inset-block-end: var(--space-4);
-    display: flex;
-    align-self: flex-end;
-    align-items: flex-start;
-    gap: var(--space-2);
-    box-sizing: border-box;
-    max-inline-size: min(28rem, 100% - 2 * var(--space-4));
-    margin: auto var(--space-4) var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
-    box-shadow: var(--shadow-overlay);
-    color: var(--color-text);
-    background: var(--color-surface);
-  }
-  /* 消した後も場所だけを残している間。 pyfltr: allow-comment */
-  .ui-toast[data-vacated] { visibility: hidden; }
-  .ui-toast[data-tone="error"] { color: var(--color-on-danger); background: var(--color-danger-fill); }
-  .ui-toast[data-tone="error"] :focus-visible { outline-color: var(--color-on-danger); }
-  .ui-toast-message {
-    flex: 1;
-    min-inline-size: 0;
-    max-block-size: 30svh;
-    overflow-y: auto;
-    overflow-wrap: anywhere;
-  }
-  .ui-toast-close {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    inline-size: var(--control-height);
-    block-size: var(--control-height);
-    margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) 0;
-    padding: 0;
-    border-color: transparent;
-    color: inherit;
-    background: transparent;
-  }
-}
-
-
-@layer components {
-  /* 2ペインの一覧の1件。題名と補足（ホスト・日時）の2段で、選択中は左端の帯と背景で示す。 pyfltr: allow-comment
-     項目はbutton要素のこともあるため、要素の既定の角丸・枠・背景を打ち消す。 */
-  .pane-item {
-    display: block;
-    box-sizing: border-box;
-    inline-size: 100%;
-    max-inline-size: none;
-    margin: 0;
-    padding: var(--space-3) var(--space-4);
-    border: 0;
-    border-block-end: 1px solid var(--color-border);
-    border-radius: 0;
-    color: inherit;
-    background: transparent;
-    font: inherit;
-    text-align: start;
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .pane-item:hover,
-  .pane-item[aria-current="true"] { background: var(--color-primary-quiet); }
-  .pane-item[aria-current="true"] {
-    border-color: var(--color-primary);
-    box-shadow: var(--shadow-selection);
-  }
-  .pane-item:focus-visible { outline-offset: -3px; }
-  .pane-item-title {
-    overflow: hidden;
-    font-size: var(--font-size-base);
-    font-weight: var(--weight-label);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .pane-item-meta {
-    display: flex;
-    gap: var(--space-3);
-    margin-block-start: var(--space-1);
-    color: var(--color-secondary-text);
-    font-size: var(--font-size-small);
-  }
-  .pane-item-meta > span {
-    min-inline-size: 0;
-    overflow: hidden;
-    font-variant-numeric: tabular-nums;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .pane-item-meta > :last-child { flex: none; }
-
-  /* アイコンだけの操作。名前は吹き出し（data-tooltip）で示し、ポインターの無い端末では名前を並べて出す。 pyfltr: allow-comment */
-  .browse-icon-action {
-    display: inline-grid;
-    place-items: center;
-    inline-size: var(--control-height);
-    min-block-size: var(--control-height);
-    padding: 0;
-  }
-  .browse-icon-action .app-icon { inline-size: 1.125rem; block-size: 1.125rem; }
-  [data-tooltip] { position: relative; }
-  @media (hover: hover) {
-    :is(button, a)[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus-visible)::after {
-      position: absolute;
-      z-index: var(--layer-tooltip);
-      inset-block-start: 100%;
-      inset-inline-end: 0;
-      inline-size: max-content;
-      max-inline-size: 16rem;
-      padding: var(--space-1) var(--space-2);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-small);
-      color: var(--color-text);
-      background: var(--color-surface);
-      font-size: var(--font-size-secondary);
-      white-space: normal;
-      content: attr(data-tooltip);
-    }
-  }
-  /* 値に添える吹き出し。フォーカスできる値（tabindexを持つ要素）に付け、タップでも読めるようポインターの種類によらず開き、値の行頭にそろえる。 pyfltr: allow-comment */
-  [tabindex]:not(button, a)[data-tooltip] { inline-size: fit-content; }
-  [tabindex]:not(button, a)[data-tooltip]:not([data-tooltip-dismissed]):is(:hover, :focus)::after {
-    position: absolute;
-    z-index: var(--layer-tooltip);
-    inset-block-start: 100%;
-    inset-inline-start: 0;
-    inline-size: max-content;
-    max-inline-size: 16rem;
-    padding: var(--space-1) var(--space-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
-    color: var(--color-text);
-    background: var(--color-surface);
-    font-size: var(--font-size-secondary);
-    white-space: normal;
-    content: attr(data-tooltip);
-  }
-  @media (hover: none) {
-    :is(button, a).browse-icon-action[data-tooltip] {
-      display: inline-flex;
-      inline-size: auto;
-      gap: var(--space-1);
-      padding-inline: var(--space-2);
-    }
-    .browse-icon-action[data-tooltip]::after { content: attr(data-tooltip); }
-    /* 一覧の行と読む操作の帯・先頭へ末尾へは並ぶ数が多いため、名前を並べずアイコンのまま置く。 pyfltr: allow-comment */
-    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .ui-actions > .ui-actions > button) {
-      display: inline-grid;
-      inline-size: var(--control-height);
-      padding: 0;
-    }
-    .browse-workspace .browse-icon-action:is(.session-tree-toggle, .reading-tools button, .ui-actions > .ui-actions > button)::after {
-      content: none;
-    }
-  }
-
-  /* チェックボックスとその名前の組。 pyfltr: allow-comment */
-  .display-option {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-block-size: var(--control-height);
-    color: var(--color-secondary-text);
-    cursor: pointer;
-  }
-}
-
-/* 木の深さの字下げ。自身か祖先のdata-depth（5以上は5）だけ行頭を空け、幅の20%で頭打ちにする。 pyfltr: allow-comment
-   行の余白（ui-barなど）より後に置き、行頭の余白をこの部品が決める。data-insetの行は行の余白（--space-3）の後ろから字下げする。 */
-@layer components {
-  :where([data-depth="0"]) { --ui-depth: 0; }
-  :where([data-depth="1"]) { --ui-depth: 1; }
-  :where([data-depth="2"]) { --ui-depth: 2; }
-  :where([data-depth="3"]) { --ui-depth: 3; }
-  :where([data-depth="4"]) { --ui-depth: 4; }
-  :where([data-depth]:not([data-depth="0"], [data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"])) { --ui-depth: 5; }
-  .ui-indent { padding-inline-start: calc(var(--ui-indent-base, 0px) + min(calc(var(--ui-depth, 0) * var(--space-4)), 20%)); }
-  .ui-indent[data-inset] { --ui-indent-base: var(--space-3); }
-  /* pyfltr: allow-comment 題をリンクとして項目の外（直前）に置く一覧の行の題。項目（pane-item）と同じ字下げで始める。
-     data-joinedの題は項目の上余白を引き継ぎ、続く項目を上余白なしで題に付ける。 */
-  .pane-item-head { padding: var(--space-row) var(--space-4) 0; }
-  .pane-item-head[data-joined] { padding-block-start: var(--space-3); }
-  .pane-item-head[data-joined] + .pane-item { padding-block-start: 0; }
 }
