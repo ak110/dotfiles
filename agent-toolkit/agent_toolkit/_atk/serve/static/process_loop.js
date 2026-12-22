@@ -175,12 +175,10 @@ function displayStatus(data) {
     statusHost = data.host;
   }
   lastOrchestrator = data.orchestrator_status ?? lastOrchestrator;
-  // 区分とレーン数はサーバーの判定の結果（atk statusと同じ行）をそのまま出し、ここでは数えない。  // pyfltr: allow-comment
   statusSummary.replaceChildren(...statusPairs([
     ["スーパーバイザー", state(data.actions[SUPERVISOR_STOPPED])],
     ["オーケストレーター", lastOrchestrator ?? UNKNOWN],
     ...(data.drain ? [["終了待ち", drainText(data.drain)]] : []),
-    ...(data.repositories ?? []).map(row => [row.name, row.summary]),
   ]));
   document.dispatchEvent(new CustomEvent("atk-loop-status", {detail: {
     host: data.host ?? "",

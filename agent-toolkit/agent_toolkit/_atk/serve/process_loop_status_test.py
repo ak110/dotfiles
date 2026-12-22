@@ -7,7 +7,6 @@ import os
 import pathlib
 import subprocess
 import types
-from types import SimpleNamespace
 
 import pytest
 
@@ -136,16 +135,7 @@ def test_collect_returns_only_the_items_the_remote_screen_reads(
 
     monkeypatch.setattr(children, "atk", unexpected)
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
-    assert set(observations) == {
-        "at",
-        "repositories",
-        "windows",
-        "orchestrator_status",
-        "actions",
-        "drain",
-        "publishes",
-    }
-    assert observations["repositories"] == [], "巡回の対象を登録していなければ対象ごとの行はない"
+    assert set(observations) == {"at", "windows", "orchestrator_status", "actions", "drain", "publishes"}
     assert observations["windows"] == [{"adopted_regular": None}], "未commitのWIは採用の履歴を読めない"
     assert set(observations["actions"]) == {"スーパーバイザーの停止"}
 
@@ -173,103 +163,18 @@ def test_repositories_are_unknown_when_the_queue_cannot_be_read(
     def unreadable(_self: object) -> None:
         raise OSError("読めない")
 
-    monkeypatch.setattr(status, "_history", lambda *_a, **_kw: ({}, {}, frozenset()))
     monkeypatch.setattr(status.wi_operations.Operations, "scan_entries", unreadable)
-    assert status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)["repositories"] is None
+    assert status.repositories(status.wi_operations.Operations(tmp_path), 18000) is None
 
 
 def test_repositories_are_unknown_when_a_repository_setting_cannot_be_read(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """対象の設定を読めない時も、区分を未取得にして画面のほかの部分は出す。  pyfltr: allow-comment
-
-    変更前は、`path`も`process_loop`もない対象の設定で例外が画面の取得まで届き、`/api/process-loop/status`が503を返した。
-    """
+    """対象の設定を読めない時も、区分を未取得にしてほかの値は出す。  pyfltr: allow-comment"""
     from agent_toolkit._atk import config_settings  # noqa: PLC0415
 
     monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: {"github.com/example/project": {}})
     assert status.repositories(status.wi_operations.Operations(tmp_path), 18000) is None
-
-
-def test_summaries_are_recomputed_when_the_lanes_or_wis_change(tmp_path: pathlib.Path) -> None:
-    """区分とレーン数は、レーンの登録かWIが変われば期限の前でも求め直し、変わらなければ再利用する。  pyfltr: allow-comment
-
-    変更前は60秒間、割当・回収の後も前の値を返し、同じ場所のCLIと一致しなかった。
-    """
-    notes = tmp_path / "notes"
-    (notes / ".git" / "logs").mkdir(parents=True)
-    head = notes / ".git" / "logs" / "HEAD"
-    head.write_text("first\n", encoding="utf-8")
-    calls: list[float] = []
-
-    def compute(now: float) -> tuple[list[status.Repository], float | None]:
-        calls.append(now)
-        return [{"name": "repo", "summary": str(len(calls))}], None
-
-    cache = status._Cached(compute, 120, lambda: status._inputs(notes))  # noqa: SLF001
-    cache.get(1000)
-    cache.get(1010)
-    assert calls == [1000]
-    # WIの割当（private-notesのcommit）  pyfltr: allow-comment
-    with head.open("a", encoding="utf-8") as stream:
-        stream.write("assigned\n")
-    assert cache.get(1020) == [{"name": "repo", "summary": "2"}]
-    # レーンの回収（登録の削除）  pyfltr: allow-comment
-    record = lane_records.lanes_root() / "repo" / "develop" / "lane-01.json"
-    record.parent.mkdir(parents=True)
-    record.write_text("{}", encoding="utf-8")
-    cache.get(1030)
-    record.unlink()
-    cache.get(1040)
-    cache.get(1050)
-    assert calls == [1000, 1020, 1030, 1040]
-    cache.get(1040 + 120)
-    assert calls[-1] == 1160
-
-
-def test_summaries_are_recomputed_when_a_cooldown_passes_or_a_worker_changes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """冷却期限を過ぎた区分と、担当の終了・再開を、ファイルの変更がなくても期限の前に反映する。  pyfltr: allow-comment
-
-    変更前は期限（120秒）の間、冷却が明けた未割当も担当の停止も前の値のままで、同じ時点のCLIと一致しなかった。
-    """
-    workers = ["running"]
-    monkeypatch.setattr(status, "_lane_states", lambda: tuple(workers))
-    calls: list[float] = []
-
-    def compute(now: float) -> tuple[list[status.Repository], float | None]:
-        calls.append(now)
-        return [{"name": "repo", "summary": str(len(calls))}], 1010.0 if now < 1010 else None
-
-    cache = status._Cached(compute, 120, status._lane_states)  # noqa: SLF001
-    cache.get(1000)
-    cache.get(1009)
-    assert calls == [1000]
-    cache.get(1010)
-    cache.get(1015)
-    assert calls == [1000, 1010]
-    workers[0] = "stopped"
-    cache.get(1020)
-    assert calls == [1000, 1010, 1020]
-
-
-def test_next_cooldown_tracks_inbox_and_processing_awis() -> None:
-    """区分を変える時刻は、未着手と処理中のAWIの未来の冷却期限のうち最も早いもの。  pyfltr: allow-comment"""
-
-    def entry(state: str, kind: str, until: str) -> SimpleNamespace:
-        return SimpleNamespace(state=state, metadata={"type": kind, "cooldown_until": until})
-
-    now = datetime.datetime(2026, 12, 22, 3, 0, tzinfo=datetime.UTC).timestamp()
-    rows = [
-        entry("inbox", "awi", "2026-12-22T03:30:00+00:00"),
-        entry("inbox", "awi", "2026-12-22T03:10:00+00:00"),
-        entry("inbox", "awi", "2026-12-22T02:00:00+00:00"),
-        entry("inbox", "uwi", "2026-12-22T03:05:00+00:00"),
-        entry("processing", "awi", "2026-12-22T03:01:00+00:00"),
-    ]
-    expected = datetime.datetime(2026, 12, 22, 3, 10, tzinfo=datetime.UTC).timestamp()
-    assert status._next_cooldown(rows, now) == now + 60  # noqa: SLF001
-    assert status._next_cooldown(rows, now + 60) == expected  # noqa: SLF001
-    assert status._next_cooldown(rows[2:], now + 60) is None  # noqa: SLF001
 
 
 def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_them(
