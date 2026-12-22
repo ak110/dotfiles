@@ -1,5 +1,5 @@
 ---
-verified-digest: 869d62a9a26edaed942985de1d11e9fa792c7f78f4c3486526414ce553dc3f2f
+verified-digest: 9c9bd29a681bb2e49e6ac60c5587b70587db862fe145d8b93ebbee78d4333a57
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -153,6 +153,9 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 旧接続が応答しないときの受信の終了と次の要求は、別に`service_forward_link_test.py`と`service_forward_redirect_test.py`でパイプを使って確かめる。
 
 ## 結果
+
+2026年12月22日、移していない終了済みの会話の資源を閉じられない時に、元の世代の登録の有無を確かめるよう変えた後に、Linuxで網羅検査54件と接続・切替の試験14件を実行して違反はなかった（WI 20261222-142745-705）。
+性質とモデルは変えていない。
 
 2026年12月22日、commit `654380c699`のWIに基づく性質9を加え、Linuxで網羅検査54件と接続・切替の試験14件が成功した。
 `ignore-cancel`、`receive-ignores-redirect`、`denied-as-absent`、`no-recovery-launch`の4変異を検出した。

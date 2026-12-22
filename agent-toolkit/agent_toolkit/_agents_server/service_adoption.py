@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import pathlib
 import weakref
@@ -42,6 +43,8 @@ class ServiceAdoption:
         CLIを切断する主体が残らない。参照だけを捨てると、CLIは元の世代の子として残り、
         元の世代も資源の回収を待って終了しない（2026-12-07、euryaleのsession bb448500のCLIが解放後も残った）。
         所有が別の世代へ移った資源は移した先が使うため閉じない。戻り値は参照を捨ててよいか。
+        登録の無い資源は、別のプロセスの元の世代ではRPCの失敗として返り、例外の型からは区別できない。
+        失敗した時は、登録が無いか解放済みの時だけ成功するdiscardで、閉じ終えたかを確かめる。
         """
         client = self._ended_sdk_clients.get(identifier)
         if not isinstance(client, SdkResource) or not client.transferred:
@@ -57,9 +60,10 @@ class ServiceAdoption:
             ):
                 return True
             await client.disconnect()
-        except KeyError:
-            return True
-        except (OSError, EOFError, RuntimeError, PermissionError) as error:
+        except (KeyError, OSError, EOFError, RuntimeError) as error:
+            with contextlib.suppress(OSError, EOFError, RuntimeError):
+                await resource.operation("discard")
+                return True
             _LOG.warning(
                 "移していない終了済みの会話の資源を閉じられないため、次の巡回で再試行します: session=%s 資源=%s %s: %s",
                 identifier,
