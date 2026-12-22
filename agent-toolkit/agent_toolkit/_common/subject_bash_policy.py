@@ -7,9 +7,10 @@ OSの仕組みで書き込める範囲を保証できない被験（Claude Code�
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from agent_toolkit._common import shell_cwd
 from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, is_unknown_output, is_unknown_word
@@ -187,8 +188,11 @@ def _command_reason(name: str, arguments: Sequence[str]) -> str | None:
     return f"`{name}`は書込先を静的に決められない"
 
 
-def unresolved_reasons(command: str, cwd: str) -> list[str]:
-    """書込先を静的に確かめられない理由を返す。空ならすべての書込先を`written_paths`で求められる。  pyfltr: allow-comment"""
+def unresolved_reasons(command: str, cwd: str, mocks: Collection[str] = ()) -> list[str]:
+    """書込先を静的に確かめられない理由を返す。空ならすべての書込先を`written_paths`で求められる。  pyfltr: allow-comment
+
+    `mocks`は、外へ書き込まないと試行の用意をした側が保証する模擬コマンドの絶対パスで、実行を許す。
+    """
     reasons: list[str] = []
     if _XARGS.search(command):
         reasons.append("`xargs`は標準入力から書込先を受け取る")
@@ -216,6 +220,8 @@ def unresolved_reasons(command: str, cwd: str) -> list[str]:
                 writes = True
                 if any(_unknown(arg) for arg in tokens[1:]):
                     reasons.append(f"`{name}`の書込先に展開を含む")
+            elif current.resolved and os.path.normpath(pathlib.Path(current.path) / tokens[0]) in mocks:
+                pass
             elif (reason := _command_reason(name, tokens[1:])) is not None:
                 reasons.append(reason)
         if writes and not current.resolved:

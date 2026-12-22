@@ -19,6 +19,16 @@ from _pyfltr_precommit_test_support import slot_events as slot_events
 from agent_toolkit._common import delegated_session
 from agent_toolkit._testing.git_repository import commit_all, run_git
 
+# pyfltrは約30秒ごとに経過の行を出し、失敗した試験の実行には生の出力の抜粋の切り詰めを付ける。  pyfltr: allow-comment
+_RUNNING_RECORDS = [{"kind": "command", "command": "pytest", "status": "running", "elapsed": value} for value in (29.84, 59.85)]
+_OUTPUT_TRUNCATED = {
+    "lines": 2597,
+    "chars": 362026,
+    "head_chars": 400,
+    "tail_chars": 1583,
+    "archive": "tools/pytest/output.log",
+}
+
 
 @pytest.mark.parametrize("layout", ["together", "always", "separate"])
 def test_integration_does_not_start_pytest_when_lint_fails(
@@ -162,6 +172,7 @@ def test_network_isolation_prefix_hides_host_interfaces() -> None:
         "no-failed-file",
         "unreadable",
         "maxfail",
+        "diagnostics-truncated",
         "screen",
     ],
 )
@@ -207,6 +218,8 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
             }
         ]
     )
+    # 失敗の一覧が切り詰められた実行では、失敗した試験ファイルが欠けている可能性がある。  pyfltr: allow-comment
+    truncated = _OUTPUT_TRUNCATED | ({"diagnostics_total": 60} if case == "diagnostics-truncated" else {})
     lines = [
         "統合の検証: 入力の同定値 " + ("sha256:other" if case == "other-inputs" else rerun.inputs_identity()),
         *(
@@ -220,8 +233,9 @@ def test_integration_narrows_rerun_to_previous_failures_and_later_changed_tests(
             ]
         ),
         {"kind": "header", "commands": ["pytest"], "run_id": "RUN1"},
+        *_RUNNING_RECORDS,
         *diagnostics,
-        {"kind": "command", "command": "pytest", "status": "failed", "rc": 1},
+        {"kind": "command", "command": "pytest", "status": "failed", "rc": 1, "truncated": truncated},
         {"kind": "summary", "exit": 1, "completion": "not_reached" if case == "not-completed" else "completed"},
     ]
     stdout = tmp_path / "stdout.bin"
@@ -287,8 +301,9 @@ def test_rerun_after_marked_stage_failure_starts_only_the_failed_marked_tests(
         *([rerun.LINT_REUSED_LINE] if case == "marked-again" else [*lint, *main]),
         rerun.MARKED_STAGE_LINE,
         {"kind": "header", "commands": ["pytest"], "run_id": "MARKED"},
+        *_RUNNING_RECORDS,
         {"kind": "diagnostic", "command": "pytest", "file": "src/two_test.py", "messages": [{"line": 1, "msg": "x"}]},
-        {"kind": "command", "command": "pytest", "status": "failed", "rc": 1},
+        {"kind": "command", "command": "pytest", "status": "failed", "rc": 1, "truncated": _OUTPUT_TRUNCATED},
         {"kind": "summary", "exit": 1, "completion": "completed"},
     ]
     stdout = tmp_path / "stdout.bin"

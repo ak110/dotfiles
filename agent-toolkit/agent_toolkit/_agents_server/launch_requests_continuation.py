@@ -25,6 +25,7 @@ lazy from agent_toolkit._review import table_inputs
 _SUPPLEMENT_BOUNDARY = "\n\n## 補足\n\n"
 _REVIEW_FREEFORM_WORDS = re.compile(r"再レビュー|再判定|再確認|(?<![A-Za-z])round(?![A-Za-z])", re.IGNORECASE)
 _NOT_REREVIEW = "再レビューの依頼ではない"
+_INSTRUCTION_LABEL = "instruction:"
 
 
 def named_followup_body(prompt: str) -> str:
@@ -96,7 +97,9 @@ def continuation_prompt(
     lines = text.strip().splitlines()
     first = lines[0].strip().removesuffix("。") if lines else ""
     continuations = declaration.continuations if isinstance(declaration, task_documents.TaskDocumentDeclaration) else ()
-    contract = next((item for item in continuations if item.instruction == first), None)
+    # 引数名を付けて本文に書いた定型指示も同じ検査へ通し、返却検査が新しい入力を読めるようにする。  pyfltr: allow-comment
+    declared = first.removeprefix(_INSTRUCTION_LABEL).strip() if prompt is not None else first
+    contract = next((item for item in continuations if item.instruction == declared), None)
     if contract is None:
         if instruction is not None:
             raise ActionableError(
@@ -147,22 +150,25 @@ def continuation_prompt(
         {"instruction": contract.instruction, "extra_params": {name: f"<{name}>" for name in contract.required}},
         ensure_ascii=False,
     )
+    optional = sorted(set(contract.accepted) - set(contract.required))
+    guidance = f"。任意で渡せる項目: {', '.join(optional) or 'なし'}。説明文は同じ呼び出しのsupplementに入れる"
     try:
         if instruction is not None and len(lines) != 1:
             raise ValueError(Check.MISTAKE.explain(f"instructionに説明行が混在しています: {instruction}"))
         params = dict(extra_params or {}) if instruction is not None else task_documents.parse_named_inputs(lines[1:])
     except ValueError as error:
-        raise ActionableError(Check.MISTAKE.explain(str(error)), next_action="最小の再実行形: " + minimal_form) from error
+        raise ActionableError(
+            Check.MISTAKE.explain(str(error)), next_action="最小の再実行形: " + minimal_form + guidance
+        ) from error
     missing = [name for name in contract.required if not params.get(name)]
     undeclared = [name for name in params if name not in contract.accepted]
     minimal = {name: params.get(name, f"<{name}>") for name in contract.required}
     if missing or undeclared:
-        optional = sorted(set(contract.accepted) - set(contract.required))
         raise ActionableError(
             Check.MISTAKE.explain(f"継続入力の違反: 必須欠落={missing}; 宣言外の項目・行={undeclared}"),
             next_action="最小の再実行形: "
             + json.dumps({"instruction": contract.instruction, "extra_params": minimal}, ensure_ascii=False)
-            + f"。任意で渡せる項目: {', '.join(optional) or 'なし'}",
+            + guidance,
         )
     for name in contract.path_lists:
         if name not in params:

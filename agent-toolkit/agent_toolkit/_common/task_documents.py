@@ -11,6 +11,7 @@
 """
 
 import dataclasses
+import functools
 import json
 import pathlib
 import re
@@ -461,7 +462,12 @@ def read_declaration_unchecked(
     )
 
 
+@functools.lru_cache(maxsize=64)
 def _frontmatter_declaration(task_document: pathlib.Path, document_text: str) -> TaskDocumentDeclaration | str:
+    """同じ本文の解析は1回だけ行う。
+
+    常駐の管理サービスは、担当の待ちを確かめるたびに同じ役割の宣言を読む。  pyfltr: allow-comment
+    """
     try:
         lines = document_text.splitlines()
         end = lines.index("---", 1)
