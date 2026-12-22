@@ -305,3 +305,22 @@ class TestBashAtkOutputLoss:
         assert result.returncode == 0
         assert "パイプ" in context and ("リダイレクト" in context) is redirected
         assert context.count("次回の呼び出しでは") == 1
+
+    @pytest.mark.parametrize(
+        ("command", "warned"),
+        [
+            ("atk wi list --state=all | grep 20261222", False),
+            ("atk wi list --help | head -40", False),
+            ("atk wi list 2>&1 | tail", False),
+            ("atk wi list |& cat", False),
+            ("atk agents wait | tail", True),
+            ("atk agents wait &", True),
+            ("atk wi list > saved.txt", True),
+            ("atk wi list 2>/dev/null | grep x", True),
+        ],
+    )
+    @pytest.mark.parametrize("fields", [{}, {"turn_id": "codex-turn"}], ids=["claude-code", "codex"])
+    def test_claude_code_pipe_keeps_the_full_output(self, command, warned, fields):
+        """全文が届くClaude Codeのパイプでは警告せず、結果を失う接続と他のホストでは警告する。  pyfltr: allow-comment"""
+        result = _run({"tool_name": "Bash", "tool_input": {"command": command}, **fields}, env_overrides={"CLAUDECODE": "1"})
+        assert ("直接受領できない" in _additional_context(result)) is (warned or bool(fields))

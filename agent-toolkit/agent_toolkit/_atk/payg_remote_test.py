@@ -319,7 +319,7 @@ def test_retry_checks_current_capacity(network, lost, change):
 
 @pytest.fixture
 def review_stores(network, tmp_path, monkeypatch):
-    from agent_toolkit._atk import usage_control
+    from agent_toolkit._atk import usage_control, usage_materials
     from agent_toolkit._common import usage_allocation as allocation
     from agent_toolkit._common import usage_permissions as permissions
 
@@ -333,10 +333,10 @@ def review_stores(network, tmp_path, monkeypatch):
     for store in stores.values():
         assert store.record_inputs(store.snapshot().revisions, permissions=(row,), observations=())
     monkeypatch.setattr(usage_control, "local_store", lambda: stores[network.current.get()])
-    monkeypatch.setattr(usage_control, "synchronize", lambda store: store.snapshot())
-    monkeypatch.setattr(usage_control, "_basis", lambda *_: network.current.get())
-    monkeypatch.setattr(usage_control, "_model_inputs", lambda _: ({}, []))
-    monkeypatch.setattr(usage_control, "_demand", lambda _: {})
+    monkeypatch.setattr(usage_materials, "synchronize", lambda store: store.snapshot())
+    monkeypatch.setattr(usage_materials, "review_basis", lambda *_: network.current.get())
+    monkeypatch.setattr(usage_materials, "model_inputs", lambda _: ({}, []))
+    monkeypatch.setattr(usage_materials, "demand_view", lambda _: {})
     monkeypatch.setattr(usage_control, "projection", lambda _: {})
     monkeypatch.setattr(config_resolution, "current_account", lambda _: "claude:user")
     return stores

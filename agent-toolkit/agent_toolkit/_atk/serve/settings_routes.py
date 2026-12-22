@@ -584,7 +584,15 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                 observations.request("usage", name, invalidate=True)
         if not host and payload.get("key") == "remote_hosts":
             await observations.replace_hosts(await read_thread.run(_remote_hosts))
-        key = payload.get("key")
+        key, value = payload.get("key"), payload.get("value")
+        if (
+            payload.get("action") == "set"
+            and isinstance(key, str)
+            and isinstance(value, str)
+            and (public := env_values.public(key, value)) != value
+        ):
+            # 画面が読み直す前に示す値にも、秘匿値を残さない。 pyfltr: allow-comment
+            return json_no_store({"saved": True, "public_value": public})
         if key in usage_settings.STAGE_MODEL_KEYS:
             prefix = f"{outcome.WARNING_PREFIX}{key} の "
             notes = [line for text in warnings for line in text.splitlines() if line.startswith(prefix)]

@@ -11,14 +11,13 @@ from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import git_invocation, shell_cwd
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
-lazy from agent_toolkit._common.shell_tokens import is_atk_command, strip_redirections
+lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import commit_format
-lazy from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText
+lazy from agent_toolkit._hooks.notice import NoticeText
 lazy from agent_toolkit._hooks.notice_render import (
     git_autosquash_ambiguous,
     git_commit_guidance,
-    git_multiple_revisions,
 )
 lazy from agent_toolkit._hooks.notice_text import GIT_STASH_SHARED
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
@@ -376,59 +375,3 @@ _GIT_GREP_PATTERN_OPTIONS: frozenset[str] = frozenset({"-e", "--regexp"})
 
 
 _GIT_GREP_PATTERN_FILE_OPTIONS: frozenset[str] = frozenset({"-f", "--file"})
-
-
-_GIT_REV_PARSE_VALUED_OPTIONS = frozenset({"--default", "--prefix", "--git-path", "--resolve-git-dir", "-n"})
-
-
-"""`man git-rev-parse`の値を別引数で取るオプション（git 2.43.0）。"""
-
-
-def _rev_parse_short_revisions(arguments: Sequence[str]) -> list[str] | None:
-    has_short = False
-    if arguments and arguments[0] in {"--sq-quote", "--parseopt"}:
-        return None
-    revisions: list[str] = []
-    skip_value = False
-    for token in strip_redirections(arguments):
-        if skip_value:
-            skip_value = False
-            continue
-        if token == "--":
-            break
-        if token in _GIT_REV_PARSE_VALUED_OPTIONS:
-            skip_value = True
-            continue
-        if token in {"--short", "--verify"} or token.startswith("--short="):
-            has_short = True
-            continue
-        if token.startswith("-"):
-            continue
-        if has_short and ".." not in token:
-            revisions.append(token)
-    return revisions if has_short else None
-
-
-def _warn_git_rev_parse_short_multiple(command: str) -> str | None:
-    """単一revision検証へ複数revisionを渡す読取へ警告する。
-
-    同コマンドは1回に1つのrevisionだけを受理し、複数を渡すと`fatal: Needed a single revision`で失敗する。
-    条文で定めた後も同じ失敗が反復したため、実行の直前に判定する。
-    個別の取得で結果を復元できるため、警告とする。
-    """
-    for invocation in extract_bash_invocations(command):
-        if not invocation.arguments_known:
-            continue
-        segment = invocation.segment
-        subcommand = git_subcommand_tokens(segment)
-        if subcommand is None or subcommand[0] != "rev-parse":
-            continue
-        revisions = _rev_parse_short_revisions(subcommand[1])
-        if revisions is not None and len(revisions) >= 2:
-            return _llm_notice(
-                git_multiple_revisions(revisions=revisions),
-                tag=_WARN_TAG,
-                subject=command,
-                removable_cause=True,
-            )
-    return None

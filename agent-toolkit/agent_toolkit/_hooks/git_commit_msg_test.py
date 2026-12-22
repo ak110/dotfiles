@@ -1,8 +1,11 @@
+import base64
+import json
 import os
 import pathlib
 import shlex
 import subprocess
 import sys
+from unittest.mock import Mock
 
 import pytest
 
@@ -35,7 +38,12 @@ def _repo_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pa
     monkeypatch.setenv(commit_hook_environment.HOOKS_ENV, str(hooks))
     monkeypatch.setenv("PYTHONPATH", str(package))
     monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'color.ui'='never' " + commit_hook_environment.config_parameter(hooks))
+    _register(monkeypatch, checkout, "allow")
     return checkout
+
+
+def _register(monkeypatch: pytest.MonkeyPatch, repository: pathlib.Path, edit: str) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({str(repository.resolve()): {"edit": edit}}))
 
 
 def _git(repo: pathlib.Path, *arguments: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -72,6 +80,60 @@ def test_warns_about_same_git_body_in_every_input(repo: pathlib.Path, kind: str)
     assert result.returncode == 0, result.stderr
     assert not result.stderr
     assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _GOOD
+
+
+@pytest.mark.parametrize("edit", ["allow", "deny"])
+def test_pre_commit_checks_the_repository_that_the_command_text_does_not_name(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, edit: str
+) -> None:
+    """文字列から行き先を読めないcommitも実際の作業ツリーで止め、プログラムが作るcommitは止めない。  pyfltr: allow-comment"""
+    _register(monkeypatch, repo, edit)
+    before = _git(repo, "rev-parse", "HEAD").stdout
+    result = subprocess.run(
+        ["sh", "-c", 'W=$PWD; cd "$W"; git commit --allow-empty -m 試験; exit $?'],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=20,
+    )
+    denied = edit == "deny"
+    assert (result.returncode != 0) is denied, result.stderr
+    assert ("直接編集できない" in result.stderr) is denied
+    assert (_git(repo, "rev-parse", "HEAD").stdout == before) is denied
+    assert _git(repo, "commit", "--allow-empty", "-m", _GOOD).returncode == 0
+
+
+def _encoded(script: str) -> str:
+    return base64.b64encode(script.encode("utf-16-le")).decode()
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "written"),
+    [
+        ("pwsh.exe", ["-NoProfile", "-Command", "cd $d; git commit -m x"], True),
+        ("powershell.exe", ["-ExecutionPolicy", "Bypass", "-c", "cd $d; git commit -m x"], True),
+        ("powershell.exe", ["-NoProfile", "cd $d; git commit -m x"], True),
+        ("pwsh.exe", ["-NonInteractive", "-EncodedCommand", _encoded("cd $d; git commit -m x")], True),
+        ("cmd.exe", ["/d", "/s", "/c", "cd %D% && git commit -m x"], True),
+        ("pwsh.exe", ["-NoProfile", "-File", "commit.ps1"], False),
+        ("pwsh.exe", ["commit.ps1"], False),
+        ("pwsh.exe", ["-EncodedCommand", _encoded("uv run pytest")], False),
+        ("cmd.exe", ["/c", "uv run pytest"], False),
+        ("pwsh.exe", [], False),
+        ("python.exe", ["-c", "commit"], False),
+        ("bash.exe", ["-c", "-l", "cd $d; git commit -m x"], True),
+        ("sh.exe", ["-c", '. "$1"; shift; exec git "$@"', "sh", "session.env", "commit"], False),
+    ],
+)
+def test_shell_commit_is_told_from_a_program_commit(
+    monkeypatch: pytest.MonkeyPatch, name: str, arguments: list[str], written: bool
+) -> None:
+    chain = [("sh.exe", []), ("git.exe", ["commit"]), (name, arguments), ("node.exe", [])]
+    parents = [Mock(**{"name.return_value": item, "cmdline.return_value": [item, *args]}) for item, args in chain]
+    monkeypatch.setattr(git_commit_msg.process_scan, "ancestors_of", lambda process: iter(parents))
+    assert git_commit_msg._commit_written_in_shell_command() is written
 
 
 @pytest.mark.parametrize("kind", ["message", "file", "stdin"])

@@ -573,9 +573,9 @@ def agy_credits_ready(model: str | None) -> bool:
     """Gemini系の候補が特典の経路で起動できるかを返す。キーの登録が特典の利用許可を兼ねる。  pyfltr: allow-comment"""
     if not model or not model.startswith("gemini-"):
         return False
-    from agent_toolkit._atk import usage_control
+    from agent_toolkit._atk import usage_materials
 
-    return usage_control.credits_available(resolve_mutable_setting("gemini_credits_api_key"))
+    return usage_materials.credits_available(resolve_mutable_setting("gemini_credits_api_key"))
 
 
 def agy_payments(model: str | None) -> tuple[str, ...]:

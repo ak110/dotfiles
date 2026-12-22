@@ -30,7 +30,7 @@ async def test_archived_entries_from_synced_repository(tmp_path: pathlib.Path) -
     root = tmp_path / "client"
     client = serve_app.create_app(root, config.ServeConfig("127.0.0.1", 28766), state.ServeState(root)).test_client()
     other = "20250101-123456-002.md"
-    missing = dataclasses.replace(record, path=f"2025/01/{other}", metadata={**metadata, "state": "rejected"})
+    missing = dataclasses.replace(record, blob="0" * 40, path=f"2025/01/{other}", metadata={**metadata, "state": "rejected"})
     wi_archive.ledger_path(root, "202501").write_bytes(wi_archive.encode({name: record, other: missing}))
 
     operations = wi_operations.Operations(root)

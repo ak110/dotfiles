@@ -236,7 +236,7 @@ def test_queued_notifications_warn_without_discarding_answer(
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     else:
         monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-    _replace_checks(monkeypatch, {"user_response_advisor": ("notify_user", "ユーザー宛て通知")})
+    _replace_checks(monkeypatch, {"response_language_advisor": ("notify_user", "ユーザー宛て通知")})
     _background_tasks._PENDING_ASYNC_WORK_CACHE.clear()
     _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()
     output_file = str(tmp_path / "tasks" / "b6n4gipz5.output")

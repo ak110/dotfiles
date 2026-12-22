@@ -62,4 +62,17 @@
 {{-     $config = deleteValueAtPath "shell_environment_policy.set.GIT_CONFIG_PARAMETERS" $config -}}
 {{-   end -}}
 {{- end -}}
+{{- /* Codexが動かすコマンドが、途中で終了143になるのを防ぐ。
+       Codexはコマンドのシェルに、起動したスレッドが終わるとSIGTERMを受け取る設定（PR_SET_PDEATHSIG）を付ける。
+       スレッドはCodexが動き続けていても終わるため、BASH_ENVのファイルが設定を外してから同じコマンドを動かす。
+       コマンドは2件目から~/.bash_profileを読まないので、そこには置けない。
+       コマンドの中で動くbashが繰り返さないよう、ファイルはBASH_ENVを消す。
+       https://github.com/openai/codex/issues/46702 が直ったら、ファイルと合わせて外す。 */ -}}
+{{- if and (eq .chezmoi.os "linux") (not (dig "shell_environment_policy" "set" "BASH_ENV" "" $config)) -}}
+{{-   $config = setValueAtPath "shell_environment_policy.set.BASH_ENV" (joinPath .chezmoi.homeDir ".codex/clear_parent_death_signal.bash") $config -}}
+{{-   $includes := dig "shell_environment_policy" "include_only" (list) $config -}}
+{{-   if $includes -}}
+{{-     $config = setValueAtPath "shell_environment_policy.include_only" (uniq (append $includes "BASH_ENV")) $config -}}
+{{-   end -}}
+{{- end -}}
 {{ toToml $config }}

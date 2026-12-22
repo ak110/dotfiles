@@ -10,7 +10,7 @@ import pathlib
 import re
 import shlex
 
-lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, extract_bash_invocations
+lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice_text import BACKUP_COPY_OUTSIDE_TEMP
@@ -48,7 +48,10 @@ def _destination(tokens: tuple[str, ...]) -> str | None:
 
 
 def _is_backup_outside_temp(path: str) -> bool:
-    name = path.rstrip("/").rsplit("/", 1)[-1].replace(STATIC_UNKNOWN, "")
+    if is_unknown_word(path):
+        # 変数の値が一時領域を指すかを読めないため、案内どおりの操作まで警告しない。  # pyfltr: allow-comment
+        return False
+    name = path.rstrip("/").rsplit("/", 1)[-1]
     if not _BACKUP_NAME.search(name):
         return False
     return "managed-temp" not in re.split(r"[/\\]", path)
@@ -56,7 +59,7 @@ def _is_backup_outside_temp(path: str) -> bool:
 
 def _local_backup_copy(command: str) -> bool:
     for invocation in extract_bash_invocations(command):
-        tokens = invocation.static_tokens
+        tokens = invocation.variable_tokens
         if not tokens or pathlib.PurePosixPath(tokens[0]).name not in _COPY_COMMANDS:
             continue
         if (destination := _destination(tokens)) is not None and _is_backup_outside_temp(destination):

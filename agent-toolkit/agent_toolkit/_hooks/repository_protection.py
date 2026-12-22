@@ -14,74 +14,10 @@ from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.notice import NoticeText, block_formatter
 from agent_toolkit._hooks.pretooluse.shell_checks_git import _GLOBAL_OPTIONS_WITH_VALUE, git_subcommand_tokens
 lazy from agent_toolkit._atk import config_repositories, config_settings, managed_temp
-lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
 lazy from agent_toolkit._hooks.notice_render import repository_edit_restriction
-lazy from agent_toolkit._hooks.notice_text import (
-    COMMIT_REPOSITORY_UNRESOLVED,
-    COMMIT_TARGET_FROM_ENV_UNRESOLVED,
-    GIT_WORKTREE_UNCONFIRMED,
-    REPOSITORY_AUTHORIZATION_UNAVAILABLE,
-)
+lazy from agent_toolkit._hooks.notice_text import REPOSITORY_AUTHORIZATION_UNAVAILABLE
 
 _block = block_formatter("repository-protection")
-
-
-def _unresolved_commit(expression: str | None, *, initialized_in_command: bool) -> str:
-    details = []
-    if expression:
-        if "$(" in expression:
-            shown = "'$(…)'"
-        elif "`" in expression:
-            shown = "'`…`'"
-        else:
-            redacted = redact_secrets(expression)
-            shown = repr(redacted[:160])
-            if len(redacted) > 160:
-                shown += "…"
-        if any(mark in expression for mark in ("$", "`", "~", "*", "?", "[", "{")) or is_unknown_word(expression):
-            details.append(f"解決できなかった語: {shown}。変数やチルダ、グロブ、コマンド置換は展開しません。")
-        elif not pathlib.Path(expression).is_absolute():
-            details.append(f"解決できなかった語: {shown}。相対指定を解決する実行位置が不明です。")
-    if initialized_in_command:
-        details.append("`git init`が完了した後、実在する作業ツリーを絶対パスで指定し、別の呼び出しでcommitしてください。")
-    return _block(COMMIT_REPOSITORY_UNRESOLVED, details="\n".join(details), check=Check.AUTHORITY)
-
-
-def _commit_target_options(options: tuple[str, ...]) -> dict[str, str]:
-    paths = {}
-    arguments = iter(options)
-    for token in arguments:
-        option, separator, value = token.partition("=")
-        if token in _GLOBAL_OPTIONS_WITH_VALUE:
-            value = next(arguments, "")
-        elif not separator:
-            continue
-        if option in ("-C", "--git-dir", "--work-tree") and value:
-            paths[option] = value
-    return paths
-
-
-def _commit_target_option(options: tuple[str, ...]) -> str | None:
-    paths = _commit_target_options(options)
-    return paths.get("--work-tree") or paths.get("-C") or paths.get("--git-dir")
-
-
-def _unconfirmed_commit_details(options: tuple[str, ...], *, initialized_in_command: bool) -> str:
-    details = []
-    for option, value in _commit_target_options(options).items():
-        target = pathlib.Path(value)
-        if not target.is_absolute():
-            continue
-        if not target.exists():
-            reason = "対象のパスが実在しません。"
-        elif option in ("-C", "--work-tree") and target.is_dir() and config_repositories.git_storage(target) is None:
-            reason = "対象がGit作業ツリーの外にあります。"
-        else:
-            continue
-        details.append(f"指定した対象: {option} {redact_secrets(value)!r}。{reason}")
-    if details and initialized_in_command:
-        details.append("`git init`が完了した後、別の呼び出しでcommitしてください。")
-    return "\n".join(details)
 
 
 def path_restriction(
@@ -89,7 +25,6 @@ def path_restriction(
     *,
     git_options: tuple[str, ...] = (),
     git_commit: bool = False,
-    require_repository: bool = False,
 ) -> NoticeText | None:
     original = pathlib.Path(path).expanduser().absolute()
 
@@ -97,7 +32,6 @@ def path_restriction(
     candidates.extend(parent.parent for parent in original.parents if parent.is_symlink())
     exempt_roots = (private_notes.default_private_notes().resolve(), managed_temp.temp_root_path().resolve())
     repositories = None
-    found = False
     for candidate in dict.fromkeys(candidates):
         if not git_options and not git_commit and any(candidate.is_relative_to(root) for root in exempt_roots):
             continue
@@ -107,7 +41,6 @@ def path_restriction(
         storage = config_repositories.git_storage(parent, git_options=git_options)
         if storage is None:
             continue
-        found = True
         if (git_options or git_commit) and any(_isolated_within(storage, root) for root in exempt_roots):
             continue
         location = config_repositories.location_of(storage)
@@ -118,8 +51,6 @@ def path_restriction(
         if edit == "allow":
             continue
         return repository_edit_restriction(repo_id=location.repo_id, edit=edit)
-    if require_repository and not found:
-        return GIT_WORKTREE_UNCONFIRMED
     return None
 
 
@@ -165,18 +96,17 @@ def _fixed_git_base(options: tuple[str, ...]) -> pathlib.Path | None:
 
 
 def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
-    paths: list[tuple[str, tuple[str, ...], bool, bool]] = []
+    paths: list[tuple[str, tuple[str, ...]]] = []
     if tool_name == "NotebookEdit":
         path = tool_input_value.get("notebook_path")
         if isinstance(path, str) and path:
-            paths.append((str(pathlib.Path(cwd) / path), (), False, False))
+            paths.append((str(pathlib.Path(cwd) / path), ()))
     elif tool_name in ATK_SHELL_TOOLS:
         command = tool_input_value.get("command")
         if not isinstance(command, str):
             return None
         repository_variables = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}
         modified_scopes: set[tuple[object, ...]] = set()
-        initialized_scopes: set[tuple[object, ...]] = set()
         for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd, effects=True):
             tokens = invocation.segment.tokens
 
@@ -188,54 +118,38 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
             ):
                 modified_scopes.add(invocation.cwd_scope)
             parsed = git_subcommand_tokens(invocation.segment)
-            if parsed is None:
+            if parsed is None or parsed[0] != "commit":
                 continue
-            if parsed[0] == "init":
-                initialized_scopes.add(invocation.cwd_scope)
-            if parsed[0] != "commit":
-                continue
+            # 行き先を読めないcommitは止めず、実際の作業ツリーが分かるcommitのhookで判定する。 pyfltr: allow-comment
             if any(value.partition("=")[0] in repository_variables for value in invocation.environment_assignments) or any(
                 invocation.cwd_scope[: len(scope)] == scope for scope in modified_scopes
             ):
-                return _block(COMMIT_TARGET_FROM_ENV_UNRESOLVED, check=Check.AUTHORITY)
+                continue
             base = pathlib.Path(current.path)
             prefix = tokens[: len(tokens) - len(parsed[1]) - 1]
-            initialized = any(invocation.cwd_scope[: len(scope)] == scope for scope in initialized_scopes)
-            unknown_index = next(
-                (index for index, token in enumerate(prefix) if is_unknown_word(token) or "$" in token or "`" in token), None
-            )
-            if unknown_index is not None:
-                expression = dict(invocation.unknown_word_sources).get(unknown_index, prefix[unknown_index])
-                return _unresolved_commit(expression, initialized_in_command=initialized)
+            if any(is_unknown_word(token) or "$" in token or "`" in token for token in prefix):
+                continue
             options = git_invocation.git_global_options(invocation.segment) or ()
             if not current.resolved:
                 fixed_base = _fixed_git_base(options)
                 if fixed_base is None:
-                    expression = _commit_target_option(options) or current.unresolved_expression
-                    return _unresolved_commit(expression, initialized_in_command=initialized)
+                    continue
                 base = fixed_base
-            paths.append((str(base), options, not current.resolved, initialized))
+            paths.append((str(base), options))
     else:
         operations = tool_input.parse_operations(tool_name, tool_input_value, cwd)
         if operations is None:
             return None
         for operation in operations:
-            paths.extend((path, (), False, False) for path in (operation.path, operation.source_path) if path)
+            paths.extend((path, ()) for path in (operation.path, operation.source_path) if path)
     try:
-        for path, options, require_repository, initialized in dict.fromkeys(paths):
+        for path, options in dict.fromkeys(paths):
             restriction = path_restriction(
                 path,
                 git_options=options,
                 git_commit=tool_name in ATK_SHELL_TOOLS,
-                require_repository=require_repository,
             )
             if restriction:
-                if restriction is GIT_WORKTREE_UNCONFIRMED:
-                    return _block(
-                        restriction,
-                        details=_unconfirmed_commit_details(options, initialized_in_command=initialized),
-                        check=Check.AUTHORITY,
-                    )
                 return _block(restriction, check=Check.AUTHORITY)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return _block(REPOSITORY_AUTHORIZATION_UNAVAILABLE, details=str(error), check=Check.AUTHORITY)

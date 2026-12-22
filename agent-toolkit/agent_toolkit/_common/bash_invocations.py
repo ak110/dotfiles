@@ -64,7 +64,6 @@ class BashInvocation:
     variable_outputs: tuple[_OutputTarget, _OutputTarget] = (1, 2)
     standalone_assignments: tuple[str, ...] = ()
     assignments_definite: bool = True
-    unknown_word_sources: tuple[tuple[int, str], ...] = ()
     outputs_without_pipes: tuple[_OutputTarget, _OutputTarget] = (1, 2)
 
     @property
@@ -730,13 +729,6 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
                     static_tokens=tuple(word.static_value for word in words[-len(segment.tokens) :]),
                     variable_tokens=tuple(word.variable_value for word in words[-len(segment.tokens) :]),
                     environment_assignments=assignments,
-                    unknown_word_sources=tuple(
-                        (index, word.unknown_word_source)
-                        for index, word in enumerate(words[-len(segment.tokens) :])
-                        if word.unknown_word_source
-                    )
-                    if not known
-                    else (),
                 )
             )
     elif _INCLUDE_UNKNOWN_EXECUTIONS.get():
