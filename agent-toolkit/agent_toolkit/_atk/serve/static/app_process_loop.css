@@ -2,7 +2,7 @@
    記録（ログ）の発話は、セッションの画面と共有する発話の部品（app_sessions.css）で描く。 */
 @layer components {
 /* 状況の帯（ui-band）。場所の選択と要点（ui-metaの1行）の行・タブと介入の行を縦に積む。 pyfltr: allow-comment */
-.process-loop-tabs { display: flex; }
+.process-loop-tabs { display: flex; gap: var(--space-4); }
 .process-loop-intervene > summary {
   inline-size: fit-content;
   color: var(--color-secondary-text);
@@ -27,6 +27,66 @@
     inset-inline-end: anchor(--process-loop-status end);
     max-block-size: min(60vh, anchor-size(--process-loop-body height));
   }
+}
+/* pyfltr: allow-comment リポジトリごとの件数の表。見出しと全部の行が、1つの格子の列（名前・件数3つ・レーンの数・レーンの内訳）を共有する。 */
+.process-loop-repositories:not([hidden]) {
+  display: grid;
+  grid-template-columns: fit-content(20rem) repeat(3, 4.5rem) auto minmax(11rem, 1fr);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-compact);
+}
+.process-loop-repositories > :is(thead, tbody),
+.process-loop-repositories > :is(thead, tbody) > tr {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.process-loop-repositories > :is(thead, tbody) > tr {
+  align-items: baseline;
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+}
+.process-loop-repositories > tbody > tr:last-child { border-block-end: 0; }
+.process-loop-repositories :is(th, td) { padding: 0; font-weight: normal; text-align: end; }
+.process-loop-repositories :is(th:first-child, .process-loop-repository-lanes) { text-align: start; }
+.process-loop-repositories > thead th {
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
+  white-space: nowrap;
+}
+.process-loop-repositories > tbody th { overflow-wrap: anywhere; }
+.process-loop-repositories > tbody th > * { display: inline; }
+.process-loop-repositories .process-loop-repository-lanes {
+  display: grid;
+  grid-column: 5 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding-inline-start: var(--space-5);
+}
+.process-loop-lane-usage, .process-loop-lane-states > * { white-space: nowrap; }
+.process-loop-lane-usage[data-idle] { color: var(--color-secondary-text); }
+.process-loop-lane-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding-inline-start: var(--space-4);
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
+}
+.process-loop-lane-states:empty { display: none; }
+.process-loop-lane-states > [data-state="stopped"] { color: var(--color-warning); font-weight: var(--weight-label); }
+/* pyfltr: allow-comment 行が多くても列の意味が分かるよう、見出しを上端に留める。 */
+.process-loop-repositories > thead { position: sticky; inset-block-start: 0; z-index: var(--layer-raised); background: var(--color-surface); }
+/* pyfltr: allow-comment 狭い画面でも列は同じにし、レーンの内訳を行の2段目へ送る。長い名前は、細い列で何行にも折り返さないよう1段使う。 */
+@media (width <= 42rem) {
+  .process-loop-repositories:not([hidden]) { grid-template-columns: minmax(0, 1fr) repeat(4, auto); column-gap: var(--space-2); }
+  .process-loop-repositories > :is(thead, tbody) > tr { row-gap: var(--space-1); }
+  .process-loop-repositories .process-loop-repository-lanes { display: contents; }
+  .process-loop-repositories > thead .process-loop-repository-lanes { display: block; padding: 0; text-align: end; }
+  .process-loop-lane-usage { text-align: end; }
+  .process-loop-repositories th[data-long] { grid-column: 1 / -1; }
+  .process-loop-repositories th[data-long] + td { grid-column-start: 2; }
+  .process-loop-lane-states { grid-column: 1 / -1; justify-content: flex-end; padding: 0; }
 }
 /* pyfltr: allow-comment 狭い画面の介入はタッチで押すため、見出しを帯の上余白の幅まで上へ押せるようにする（ui-reach-up）。
    下は次の行の要素に、帯の上余白より上は前の要素に覆われて押せないため、広げるのは帯の上余白の幅までとする。 */
@@ -59,11 +119,16 @@
   position: relative;
   z-index: var(--layer-raised);
   flex-shrink: 0;
+  border-block-end: 0;
 }
+/* pyfltr: allow-comment 選択中のタブの下線を、帯の下端に重ねる。 */
+.process-loop-screen .process-loop-status { padding-block: var(--space-2) 0; }
+.process-loop-status-tools { align-items: baseline; }
 .process-loop-tabs > [role="tab"] {
   border: 0;
   border-block-end: var(--tab-indicator-width) solid transparent;
   border-radius: 0;
+  padding-inline: 0;
   color: var(--color-secondary-text);
   background: transparent;
 }

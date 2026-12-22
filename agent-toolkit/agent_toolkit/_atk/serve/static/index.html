@@ -473,6 +473,7 @@
       <div class="process-loop-status-tools ui-actions">
       <div class="process-loop-tabs" role="tablist" aria-label="表示の切り替え">
         <button id="process-loop-overview-button" role="tab" type="button" aria-selected="true" aria-controls="process-loop-overview">概要</button>
+        <button id="process-loop-repositories-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-repositories-panel" tabindex="-1">リポジトリ</button>
         <button id="process-loop-directives-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-directives" tabindex="-1">指示</button>
         <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
       </div>
@@ -515,6 +516,14 @@
         </div>
         <p id="process-loop-report-state" role="status">取得中…</p>
         <article id="process-loop-report" class="markdown-body"></article>
+      </section>
+      <section hidden id="process-loop-repositories-panel" role="tabpanel" aria-labelledby="process-loop-repositories-button" class="reading-column process-loop-panel ui-section ui-stack">
+        <p id="process-loop-repositories-state" role="status">取得中…</p>
+        <table id="process-loop-repositories" class="process-loop-repositories" role="table" hidden>
+          <caption class="visually-hidden">リポジトリごとのWIの件数とレーン数</caption>
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes">レーン</th></tr></thead>
+          <tbody id="process-loop-repositories-body" role="rowgroup"></tbody>
+        </table>
       </section>
       <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column process-loop-panel ui-section ui-stack">
         <p id="process-loop-directives-state" role="status">取得中…</p>

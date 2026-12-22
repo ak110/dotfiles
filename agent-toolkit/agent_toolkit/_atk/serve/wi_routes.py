@@ -15,7 +15,7 @@ from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.wi import attachments, history_view, listing_candidates
+from agent_toolkit._atk.wi import attachments, history_view
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
@@ -194,26 +194,6 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("sourceのall・human・agentは否定できません")
 
 
-def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int]:
-    """終わっていないWIを、処理中・未着手（今すぐ始められる）・待ちのどれか1つにだけ数える。
-
-    ユーザーの対応を待つ未回答のUWIと、ユーザーが止めた保留は数えない。
-    待ちの判定は行の`blocked`と、先行と一緒に始められる`startable_together`、公開担当だけが扱える区分に合わせる。
-
-    pyfltr: allow-comment
-    """
-    counts = {"unstarted": 0, "waiting": 0, "processing": 0}
-    for row in rows:
-        if row["kind"] == "uwi" and row.get("answered") is not True:
-            continue
-        if row["state"] == "processing":
-            counts["processing"] += 1
-        elif row["state"] == "inbox" and row["kind"] in {"awi", "uwi"}:
-            waiting = (row["blocked"] and not row["startable_together"]) or row["division"] == listing_candidates.PUBLISHER_WAIT
-            counts["waiting" if waiting else "unstarted"] += 1
-    return counts
-
-
 class _Attachment(typing.TypedDict):
     name: str
     image: bool
@@ -304,7 +284,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
                     "page_count": page_count,
                     "total_count": total_count,
                 },
-                **({} if filters.get("view") == "waiting" else {"state_counts": state_counts(result)}),
+                **({} if filters.get("view") == "waiting" else {"state_counts": _wi_operations.state_counts(result)}),
             )
         return quart.jsonify(entries=result, warnings=warnings)
 
