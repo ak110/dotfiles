@@ -105,6 +105,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`_recover_matching_tree_divergence`、`_recover_redundant_divergence`、`ensure_not_rebasing`。
   - `git_sync.py`のrebaseを担う`_rebase_onto_upstream`と`continue_shared_settings_rebase`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`_redundant_terminal_divergence`。
+  - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/background_sync.py`の`run`、同期専用refまたは一時領域への受信、排他中の統合、確定したOIDの送信。
 - 項目はWIのファイルで、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
   その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
@@ -149,15 +150,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | --- | --- | --- |
 | `worker-external` | A@x項目1、W@x、C@z項目2 | AとCは更新各1回、Wは裏の同期を1回起動 |
 | `worker-conflict` | A@x項目1、W@x、B@y項目1 | AとBは更新各1回、Wは裏の同期を1回起動 |
-| `same-second-add` | A@xの新しいWI、W@x、B@yの同じ秒の新しいWI | AとBは追加各1回、Wは裏の同期を1回起動 |
-
-`same-second-add`は、製品の`filenames.next_seq`で名前を決め、最初の連番を選ぶ乱数だけを、AとBで重ならない固定値へ差し替える（2026年12月22日、前日にcirceとeuryaleのWIが同名になった不具合の修正で追加した）。
-乱数が重なった場合の競合は列挙しない。
-同日、euryale（Linux、負荷平均が最大で約50）で全ての660通りを1063秒で実行し、違反は無かった。
-続けて残りの同期の8シナリオ、伝言の6シナリオ、push再試行と裏の同期などの直接試験45件も実行し、どれも違反は無かった。
 
 2026年12月2日は、裏の同期が通信失敗時に排他を解放して待ち、Gitの通信を再試行する変更を加えた。
-circe（Linux）で上の6シナリオを完走し、それぞれ403・17・395・199・38・587通りの順序を調べた。
+circe（Linux）で、この時点までの6シナリオを完走し、それぞれ403・17・395・199・38・587通りの順序を調べた。
 `separate-clones`の既知の反例だけが残り、他の性質は成立した。
 通信失敗そのものはこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
 
@@ -172,8 +167,19 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて背景・一括の同期26件、Git同期と共有の受付の全シナリオ9件、受付待ちとpush再試行の直接試験19件が成功した。
 Gitリポジトリと送り先は試験の一時領域に限った。
 
-2026年12月20日（circe、Linux）、レーンの割り当てと同時にWIを着手する変更（WI 20261220-011947-001）の作業ツリーで、上の6シナリオと定期同期の2シナリオ、操作の終了時の性質、push再試行の有界検査、伝言の6シナリオを実行し、どれも違反は無かった。
+2026年12月20日（circe、Linux）、レーンの割り当てと同時にWIを着手する変更（WI 20261220-011947-001）の作業ツリーで、上と同じ6シナリオと定期同期の2シナリオ、操作の終了時の性質、push再試行の有界検査、伝言の6シナリオを実行し、どれも違反は無かった。
 `transition_entries`へ、担当が引き継ぐ前に割り当てをやめた差し戻しを表す引数（`unassigned`）を足した変更で、commitの件名と、レーンの登録に返却を残すかだけが変わり、同期の順序は変えていない。
+
+2026年12月22日、2つのホストが同じ秒に新しいWIを追加するシナリオを加えた（前日にcirceとeuryaleのWIが同名になった不具合の修正）。
+
+| シナリオ（テストのID） | 主体 | 各主体の操作の上限 |
+| --- | --- | --- |
+| `same-second-add` | A@xの新しいWI、W@x、B@yの同じ秒の新しいWI | AとBは追加各1回、Wは裏の同期を1回起動 |
+
+`same-second-add`は、製品の`filenames.next_seq`で名前を決め、最初の連番を選ぶ乱数だけを、AとBで重ならない固定値へ差し替える。
+乱数が重なった場合の競合は列挙しない。
+同日、euryale（Linux、負荷平均が最大で約50）で全ての660通りを1063秒で実行し、違反は無かった。
+続けて残りの同期の8シナリオ、伝言の6シナリオ、push再試行と裏の同期などの直接試験45件も実行し、どれも違反は無かった。
 
 ## 既知の反例
 
