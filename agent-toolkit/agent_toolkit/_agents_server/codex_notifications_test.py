@@ -712,6 +712,27 @@ async def test_archive_finishes_before_immediate_reply(
 
 
 @pytest.mark.asyncio
+async def test_close_right_after_the_turn_keeps_the_archive_request(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = FakeCodexClient()
+    request = client.request
+    archived: list[str] = []
+
+    async def scripted(method: str, params: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        if method == "thread/archive":
+            await asyncio.sleep(0.05)
+            archived.append(method)
+        return await request(method, params, **kwargs)
+
+    monkeypatch.setattr(client, "request", scripted)
+    async with subject.AppServerManager() as backend:
+        monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
+        await backend._handle_notification(_completed_turn(await backend.start("親の作業", str(tmp_path))))
+    assert archived == ["thread/archive"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("guard", ["result-contract", "interrupted-child"])
 async def test_archive_not_requested_when_result_or_child_is_unobserved(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, guard: str

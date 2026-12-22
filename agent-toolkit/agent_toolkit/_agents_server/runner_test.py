@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, record_paths, runner
-from agent_toolkit._common import agents_db
+from agent_toolkit._agents_server import claude, runner
+from agent_toolkit._common import agents_db, session_record_paths
 from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
@@ -93,8 +93,7 @@ def test_start_lost_before_its_input_was_recorded_is_reported(
     """依頼が会話に入ったと確かめられない起動を、続きの指示だけで進めない。  pyfltr: allow-comment"""
     path = tmp_path / "record.jsonl"
     path.write_text('{"type": "system"}\n', encoding="utf-8")
-    found = type("Record", (), {"paths": [path]})() if record == "empty" else None
-    monkeypatch.setattr(record_paths, "find_session_record", lambda _conversation: found)
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (path,) if record == "empty" else ())
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     message_id = _create(tmp_path, state="active", conv_id="conversation", run_id="R1")
     with agents_db.connect() as connection:

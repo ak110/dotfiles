@@ -62,7 +62,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 
 応答の`delivery`:
 - `steered`: 実行中turnの配送キューへ入れた。既読は示さず、単一の長いコマンドの実行中はturnの区切りまで届かない。
-- `queued`: 実行中turnを中断せずに預かった（Antigravity）。
+- `queued`: 実行中turnを中断せずに預かった（Antigravity。IDが`a2-`で始まる担当ではOpenCodeも）。
   そのturnの終了（中断を含む）の後、預かった順に1つの次のturnとして渡す。
 - `reply_started`: 新しいturnを開始した。
 - `reply_handoff_required`・`reply_failed`・`reply_ambiguous`・`reply_duplicate`: 応答の`next_action`に従う。
@@ -74,7 +74,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 配送が未確定（`reply_ambiguous`や応答の喪失）なら、未配送と確定するまで再送せず、
 応答の`delivery_id`で`show`を照会する手順を`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」で確かめる。
 Antigravityでは実行中turnを中断せず`queued`で預かる。実行中turnを止めたいときは`kill`で中断する。
-OpenCodeでは実行中turnへ配送しないため、`atk agents wait`で終了を観測してから送る。
+OpenCodeでは、IDが`a2-`で始まる担当を除き、実行中turnへ配送しないため、`atk agents wait`で終了を観測してから送る。
 """
 
 

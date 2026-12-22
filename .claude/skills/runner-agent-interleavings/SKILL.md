@@ -1,15 +1,16 @@
 ---
-verified-digest: 5277eb6ca7022cdb41c08370bc198934275367c324b32115c1299041677a574e
+verified-digest: 8c25464a6e64a11189ddffe6bfdf982d68ca6a08f420c66b8961a785180f2c65
 name: runner-agent-interleavings
 user-invocable: false
 description: >
   runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`）、
-  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序を変える時と、
+  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_common/agents_db.py
   - agent-toolkit/agent_toolkit/_agents_server/runner.py
+  - agent-toolkit/agent_toolkit/_agents_server/conversation_inputs.py
   - agent-toolkit/agent_toolkit/_agents_server/runner_wait.py
   - agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py
 ---
@@ -28,17 +29,19 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 変数がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は5,514組（最初の依頼だけが22、追送が1,970、中断・`stop`付きの中断・破棄が各668、待機の3つが各506）で、約380秒かかる。
+全範囲は7,740組（最初の依頼だけが22、2種の追送が各2,098、中断・`stop`付きの中断・破棄が各668、待機の3つが各506）で、約510秒かかる。
 
 ## 範囲と前提
 
-- 場面は、最初の依頼だけ、追送、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の8つである。
+- 場面は、最初の依頼だけ、追送、実行中に渡せないエンジンへの追送、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の9つである。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
   実際のエンジンが記録へ書く前に止まる場合は表せない。
   この時、追送は送り直し、起動は失敗を返す（`runner_test.py`が確かめる）。
+  会話の記録もClaudeの形だけである。
+  ほかのエンジンの照合は`conversation_inputs_test.py`が扱い、この検査の成功は根拠にならない。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
   ディスクへの同期は検査では省くため、電源断は扱わない。
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
@@ -46,7 +49,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 - 引き受ける者のない起動の取り下げ（`agents_db.withdraw`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である。
   `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
-- 常駐（`steward.py`）の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
+- 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
 
 ## 性質と害
 
@@ -70,6 +73,8 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   期待する失敗は性質4である。
 - `leave-open-on-close`: 破棄の時に、残りの依頼へ断りを返さない。
   期待する失敗は性質2である。
+- `drop-previous-result`: 次のturnを始める前に、終わったturnの結果を残さない。
+  期待する失敗は性質3である。
 - `consume-before-print`: 待機が、出力の前に受け取りの印を付ける。
   期待する失敗は性質6である。
 

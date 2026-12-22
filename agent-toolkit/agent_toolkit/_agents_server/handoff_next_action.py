@@ -8,10 +8,14 @@ from typing import Any
 from agent_toolkit._agents_server import codex_resume_state
 from agent_toolkit._agents_server.state import SessionResumeState
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
-from agent_toolkit._common import session_launchers, session_registry, task_documents
+from agent_toolkit._common import agents_db, session_launchers, session_registry, task_documents
 lazy from agent_toolkit._agents_server import session_handoff
 
 FINISH_DRAFT = "指定された執筆候補が使えません。依頼元が自分で下書きを仕上げ、内容を確認してください。"
+RESTART_AGENT = (
+    "枠の解除を待てるなら同じ担当へ`send_message`で続ける。待てなければ`model_type`に別の候補を指定し、"
+    "同じ依頼で新しく起動する（調査とコマンドの担当は`handoff_from`で交代できない）。"
+)
 _REVIEW_ROLE = "exec-review"
 _REVIEW_HANDOFF_INPUTS = (
     "前任は実行レビューの担当のため、同じ起動の`prompt`へ今の`round`・`対象HEAD`（完全OID）・`前回確認版`を書く"
@@ -123,6 +127,8 @@ def result_next_action(result: Mapping[str, Any], *, state_root: pathlib.Path | 
         return None
     if (existing := successor_next_action(session_id, state_root)) is not None:
         return existing
+    if agents_db.is_agent_id(session_id):
+        return RESTART_AGENT
     if unavailable and _writing_exhausted(result):
         return FINISH_DRAFT
     identifier = json.dumps(session_id, ensure_ascii=False)

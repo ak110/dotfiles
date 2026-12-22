@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Iterable
 
-from agent_toolkit._common import host_homes, storage_locations
+from agent_toolkit._common import agents_db, host_homes, storage_locations
 from agent_toolkit._common import session_layout as shared_layout
 
 RECORD_SUFFIX = ".jsonl"
@@ -163,10 +163,12 @@ def _find_agy_or_opencode_record(session_id: str, state_root: pathlib.Path | Non
     if (record := antigravity_record(session_id)) is not None:
         return SessionRecord("agy", (record,))
     for engine in ("agy", "opencode"):
-        paths = tuple(
-            path
+        candidates = [
+            shared_layout.session_log_path(root_session_id, session_id, state_root, engine=engine)
             for root_session_id in shared_layout.list_root_session_ids(state_root)
-            if (path := shared_layout.session_log_path(root_session_id, session_id, state_root, engine=engine)).is_file()
+        ]
+        paths = tuple(
+            path for path in (*candidates, agents_db.event_log_path(session_id, engine, state_root)) if path.is_file()
         )
         if paths:
             return SessionRecord(engine, paths)

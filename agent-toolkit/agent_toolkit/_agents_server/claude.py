@@ -98,6 +98,7 @@ class ClaudeServerManager(ClaudeStream):
 
     """起動状態や帰属が未確定の一般例外は返す。確認済みの起動前不成立だけを専用型で次候補へ渡す。"""
 
+    ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = True
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = False
 
     """中断の要求にturnの識別子を使わない。"""

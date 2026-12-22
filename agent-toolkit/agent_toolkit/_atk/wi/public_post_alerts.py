@@ -1,9 +1,10 @@
+import contextlib
 import datetime
 import hashlib
 import json
 import re
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -12,23 +13,76 @@ from agent_toolkit._atk.wi import add, alerts, entries, github_submission, model
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_STATES, WI_TYPE_UWI
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.public_terms import Content, find_matches
 
 _REPOS = ("dotfiles", "pyfltr", "pytilpack", "GLATasks", "lc", "gv", ".github")
 _GUIDE = "https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment"
+_DIAGNOSTIC_CHARS = 1000
+_REVIEWS_QUERY = """query($owner: String!, $name: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 100, after: $endCursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        reviews(first: 100) { pageInfo { hasNextPage } nodes { fullDatabaseId body author { login } } }
+      }
+    }
+  }
+}"""
 type Row = dict[str, Any]
+
+
+@contextlib.contextmanager
+def _fetching(source: str) -> Generator[None]:
+    try:
+        yield
+    except Exception as error:
+        error.add_note(f"取得先: {source}")
+        raise
+
+
+def _rows(endpoint: str) -> list[Row]:
+    with _fetching(endpoint):
+        return list(github_submission._github_rows(endpoint))
+
+
+def _review_pages(repo: str) -> list[Any]:
+    owner, name = repo.split("/")
+    command = ["gh", "api", "graphql", "--hostname", "github.com", "--paginate", "--slurp"]
+    command += ["-f", f"query={_REVIEWS_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"]
+    return alerts.run_alert_json_command(
+        command, timeout=alerts.GH_SUBPROCESS_TIMEOUT, operation="gh api graphql（PRのレビュー）"
+    )
+
+
+def _reviews(repo: str) -> list[tuple[str, Row]]:
+    """全PRのレビューを返す。PRごとに取得すると要求が数百回になり、GitHubの一時的な失敗に毎回当たる。  pyfltr: allow-comment"""
+    found: list[tuple[str, Row]] = []
+    with _fetching(f"graphql repository({repo}).pullRequests.reviews"):
+        pulls = [pull for page in _review_pages(repo) for pull in page["data"]["repository"]["pullRequests"]["nodes"]]
+        for pull in pulls:
+            prefix = f"pulls/{int(pull['number'])}/reviews"
+            if pull["reviews"]["pageInfo"]["hasNextPage"]:
+                rows = _rows(f"repos/{repo}/{prefix}?per_page=100")
+            else:
+                rows = [
+                    {"id": row["fullDatabaseId"], "body": row["body"], "user": row["author"]}
+                    for row in pull["reviews"]["nodes"]
+                ]
+            found.extend((f"{prefix}/{int(row['id'])}", row) for row in rows)
+    return found
 
 
 def _posts(repo: str) -> Iterator[tuple[str, Row]]:
     root = f"repos/{repo}"
-    for issue in github_submission._github_rows(f"{root}/issues?state=all&per_page=100"):
-        number = int(issue["number"])
-        yield f"issues/{number}", issue
-        if "pull_request" in issue:
-            for review in github_submission._github_rows(f"{root}/pulls/{number}/reviews?per_page=100"):
-                yield f"pulls/{number}/reviews/{int(review['id'])}", review
+    issues = _rows(f"{root}/issues?state=all&per_page=100")
+    for issue in issues:
+        yield f"issues/{int(issue['number'])}", issue
+    if any("pull_request" in issue for issue in issues):
+        yield from _reviews(repo)
     for kind in ("issues/comments", "pulls/comments", "releases"):
-        for row in github_submission._github_rows(f"{root}/{kind}?per_page=100"):
+        for row in _rows(f"{root}/{kind}?per_page=100"):
             if not row.get("draft"):
                 yield f"{kind}/{int(row['id'])}", row
 
@@ -98,6 +152,13 @@ def _redact(text: str, terms: tuple[str, ...]) -> str:
     return "".join(result)
 
 
+def _diagnosis(error: Exception, terms: tuple[str, ...]) -> str:
+    """応答の抜粋を含み得るため、型を問わず、伏せてから切り詰める。  pyfltr: allow-comment"""
+    text = " ".join(f"{' '.join(getattr(error, '__notes__', ()))} {type(error).__name__}: {error}".split())
+    safe = _redact(redact_secrets(text), terms)
+    return safe if len(safe) <= _DIAGNOSTIC_CHARS else f"{safe[:_DIAGNOSTIC_CHARS]}…"
+
+
 def check(private_notes: Path, now: datetime.datetime) -> bool:
     terms = config_settings.saved_private_terms()
     if not terms:
@@ -146,9 +207,11 @@ def check(private_notes: Path, now: datetime.datetime) -> bool:
             current = scan(repo, terms, previous, notify)
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(path, json.dumps(current))
-        except alerts.AlertCollectError, OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError:
+        except Exception as error:  # noqa: BLE001 -- 想定外の例外も伏せて示し、ほかのリポジトリを照合する
             success = False
             outcome.report_failure(
-                f"{repo}の公開投稿を照合できません", next_action="認証と保存先を確認してください。次回に再照合します。"
+                f"{repo}の公開投稿を照合できません: {_diagnosis(error, terms)}",
+                next_action="GitHubの一時的な失敗（HTTP 5xx・接続の失敗・タイムアウト）なら操作は不要です。次回に再照合します。"
+                "ほかの失敗が続く場合は、`gh auth status`、表示した取得先、保存先の書き込み権限を確かめてください。",
             )
     return success

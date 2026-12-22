@@ -20,8 +20,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import record_paths, runner, runner_wait, state, steward, wait_output
-from agent_toolkit._common import agents_db
+from agent_toolkit._agents_server import claude, conversation_inputs, runner, runner_wait, state, steward, wait_output
+from agent_toolkit._common import agents_db, session_record_paths
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
@@ -29,7 +29,7 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "") == "all"
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
-    ("resend-taken", "drop-late-send", "leave-open-on-close", "consume-before-print"),
+    ("resend-taken", "drop-late-send", "leave-open-on-close", "consume-before-print", "drop-previous-result"),
 )
 _AGENT = "a2-model"
 _MAX_RUNS = 8
@@ -50,6 +50,8 @@ class _World:
     arrives: int
     kill_at: int | None
     executed: Counter[str] = dataclasses.field(default_factory=Counter)
+    finished: list[str] = dataclasses.field(default_factory=list)
+    """終わったturnの返答。続きの指示で作り直した返答は、前の返答を兼ねるので、そこで空に戻す。  pyfltr: allow-comment"""
     boundary: int = 0
     dead: bool = False
     arrived: bool = False
@@ -78,6 +80,7 @@ class _World:
             self.wait(self.operation)
             return
         kind, body = {
+            "send-held": ("send", {"prompt": _TOKENS[1]}),
             "send": ("send", {"prompt": _TOKENS[1]}),
             "interrupt": ("interrupt", {"timeout": 1.0}),
             "stop": ("interrupt", {"timeout": 1.0, "stop": True}),
@@ -105,6 +108,8 @@ class _World:
 
     def deliver(self, prompt: str) -> None:
         self.alive()
+        if runner._CONTINUE in prompt:
+            self.finished.clear()
         self.executed.update(token for token in _TOKENS if token in prompt)
         with self.record.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"type": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n")
@@ -161,7 +166,9 @@ class _Engine(FakeBackend):
             session.touch()
             await self._notify()
         if session.status == "running" and not self.world.dead:
-            _complete(session, message="、".join(sorted(self.world.executed)))
+            message = "、".join(sorted(self.world.executed))
+            _complete(session, message=message)
+            self.world.finished.append(message)
             await self._notify()
 
     async def _notify(self) -> None:
@@ -294,6 +301,8 @@ def _violations(world: _World) -> list[str]:
         shown = results[-1]["agent_message"] if results else ""
         if missing := [token for token in world.executed if token not in shown]:
             found.append(f"性質3: 実行した依頼の結果が届かない {missing}")
+        if lost := Counter(world.finished) - Counter(result["agent_message"] for result in results):
+            found.append(f"性質3: 次のturnの前に終わったturnの結果が届かない {sorted(lost)}")
     if agent["state"] not in {"done", "closed"}:
         found.append(f"性質4: runnerなしで{agent['state']}のまま残った")
     if world.operation in {"stop", "close"} and world.posted is not None and agent["state"] != "closed":
@@ -316,9 +325,7 @@ def _simulated(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -
         return self._backends.setdefault(engine, _Engine(self.sessions, self._condition, _world))  # ty: ignore[no-matching-overload]
 
     monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
-    monkeypatch.setattr(
-        record_paths, "find_session_record", lambda _conversation: type("Record", (), {"paths": [_record_path()]})()
-    )
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation: (_record_path(),))
     _apply_mutant(monkeypatch)
 
 
@@ -332,10 +339,12 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         case "resend-taken":
             interleaving_mutants.replace(
                 monkeypatch,
-                runner.Runner,
-                "_recorded",
+                conversation_inputs,
+                "recorded",
                 _MUTANT,
-                lambda original: lambda self, needle="": not needle and original(self),
+                lambda original: (
+                    lambda engine, conversation, message: _is_start(message) and original(engine, conversation, message)
+                ),
             )
         case "drop-late-send":
             interleaving_mutants.replace(
@@ -349,8 +358,18 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             interleaving_mutants.replace(
                 monkeypatch, agents_db, "_refuse_open_requests", _MUTANT, lambda _original: lambda *_args: None
             )
+        case "drop-previous-result":
+            interleaving_mutants.replace(monkeypatch, runner.Runner, "_settle", _MUTANT, lambda _original: lambda _self: None)
+            interleaving_mutants.replace(
+                monkeypatch, agents_db, "add_result", _MUTANT, lambda _original: lambda *_arguments: None
+            )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)
+
+
+def _is_start(message_id: int) -> bool:
+    with agents_db.connect() as connection:
+        return agents_db.message(connection, message_id)["kind"] == "start"
 
 
 def _consume_first(original: Any) -> Any:
@@ -378,9 +397,18 @@ def _clear() -> None:
 @pytest.mark.usefixtures("simulated")
 @pytest.mark.parametrize(
     "operation",
-    [pytest.param(name, marks=HEAVY_SCENARIO_MARKS) for name in ("none", "send", "interrupt", "stop", "close", *_WAITS)],
+    [
+        pytest.param(name, marks=HEAVY_SCENARIO_MARKS)
+        for name in ("none", "send", "send-held", "interrupt", "stop", "close", *_WAITS)
+    ],
 )
-def test_every_kill_and_arrival_keeps_requests_and_results(tmp_path: pathlib.Path, operation: str) -> None:
+def test_every_kill_and_arrival_keeps_requests_and_results(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    if operation == "send-held":
+        # 実行中のturnへ追送を足せないエンジン（AntigravityとOpenCode）の扱いにする。  # pyfltr: allow-comment
+        monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
+
     def explore(arrives: int, kill_at: int | None) -> int:
         world = _World(tmp_path / "record.jsonl", operation, arrives, kill_at)
         world.record.unlink(missing_ok=True)

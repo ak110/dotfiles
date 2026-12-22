@@ -136,7 +136,8 @@ def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
     owner_step = next(step for step in owner["steps"] if step.get("id") == "owner")
     scope_step = next(step for step in owner["steps"] if step.get("id") == "scope")
     assert owner_step["env"]["BEFORE_SHA"] == scope_step["env"]["BEFORE_SHA"] == "${{ github.event.before }}"
-    assert owner["outputs"]["compare_base"] == "${{ steps.scope.outputs.compare_base }}"
+    assert owner["outputs"]["compare_base"] == "${{ steps.scope.outputs.compare_base || steps.owner.outputs.lint_base }}"
+    assert owner["outputs"]["lint"] == "${{ steps.owner.outputs.lint }}"
 
     steps = workflow["jobs"]["python-lint"]["steps"]
     lint = next(step for step in steps if step.get("id") == "pyfltr")
@@ -438,7 +439,57 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
     output = _owner_input(tmp_path, monkeypatch, sha)
     monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
     ci_owner.main()
-    lines = output.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == f"owns={str(candidate != 'success').lower()}"
-    if candidate == "success":
-        assert "統合候補のCI https://example.org/actions/runs/31" in lines[1]
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    reused = candidate in {"success", "different-base"}
+    assert values["owns"] == str(not reused).lower()
+    # 候補の後のpushで比較元が変わった時は、比較元に依存する検査だけをやり直す。  pyfltr: allow-comment
+    assert values["lint"] == str(candidate != "success").lower()
+    assert values["lint_base"] == (base if candidate == "different-base" else "")
+    if reused:
+        assert "統合候補のCI https://example.org/actions/runs/31" in values["reason"]
+
+
+def test_develop_prefers_the_candidate_run_with_the_same_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    bases = {1: "d" * 40, 2: "c" * 40}
+    runs = [
+        (
+            {"id": number, "run_attempt": 1, "run_started_at": ""},
+            [{"name": "python-lint-other (3.15)", "steps": _lint_steps(base)}],
+        )
+        for number, base in bases.items()
+    ]
+    monkeypatch.setattr(ci_owner, "_successful_runs", lambda *_args: runs)
+    monkeypatch.setattr(ci_owner, "_has_required_checks", lambda *_args, **_kwargs: True)
+    assert ci_owner._reusable_candidate_run("example/dotfiles", "a" * 40, "c" * 40) == (runs[1][0], True)
+    assert ci_owner._reusable_candidate_run("example/dotfiles", "a" * 40, "e" * 40) == (runs[0][0], False)
+
+
+def test_develop_reuses_the_second_lane_after_a_late_push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """先の統合が、後の候補のCIの開始より遅れてpushされる順序を、実際のGitの履歴で確かめる。  pyfltr: allow-comment"""
+    repository = init_repository(tmp_path / "repository")
+    oids = []
+    for name in ("base", "first lane", "second lane"):
+        (repository / "tracked").write_text(name, encoding="utf-8")
+        commit_all(repository, name)
+        oids.append(run_git(repository, "rev-parse", "HEAD").stdout.strip())
+    base, first, second = oids
+    run_git(repository, "update-ref", "refs/remotes/origin/develop", base)
+    monkeypatch.chdir(repository)
+    monkeypatch.setenv("BEFORE_SHA", "0" * 40)
+    recorded = ci_owner.ci_scope.compare_base("push", second, "refs/heads/ci-candidate/aaaaaaaaaaaa")
+    assert recorded == base
+    run = {"id": 1, "run_attempt": 1, "run_started_at": "", "html_url": "https://example.org/actions/runs/1"}
+    jobs = [{"name": "python-lint-other (3.15)", "steps": _lint_steps(recorded)}]
+    monkeypatch.setattr(ci_owner, "_successful_runs", lambda *_args: [(run, jobs)])
+    monkeypatch.setattr(ci_owner, "_has_required_checks", lambda *_args, **_kwargs: True)
+    output = _owner_input(tmp_path, monkeypatch, second)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
+    monkeypatch.setenv("BEFORE_SHA", first)
+    ci_owner.main()
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    assert (values["owns"], values["lint"], values["lint_base"]) == ("false", "true", first)
+
+
+def _lint_steps(base: str) -> list[dict[str, str]]:
+    names = ("Python 3.15 pytest以外の検査", "性能回帰の旧版対照と基点比較", f"共通CI比較元: {base} (attempt 1)")
+    return [{"name": name, "conclusion": "success"} for name in names]

@@ -10,12 +10,12 @@ import asyncio
 import json
 import logging
 import pathlib
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from agent_toolkit._agents_server import launch_models, manager_types, result_projection, state, steward, tool_names
-from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
+from agent_toolkit._agents_server import launch_requests, manager_types, result_projection, state, steward, tool_names
 from agent_toolkit._atk import claude_connection as claude_settings
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import (
@@ -39,7 +39,6 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 
 MODES = frozenset({"explore", "shell"})
-ENGINE = "claude"
 NEW_STARTS = "new_starts"
 """新しい起動をどちらの側で始めるかの内部の設定。`legacy`なら今の側で始める。  pyfltr: allow-comment"""
 _CREDENTIAL_WORDS = frozenset({"auth", "authorization", "cookie", "cookies", "credential", "credentials", "jwt", "pass", "pat"})
@@ -48,32 +47,39 @@ POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
 """runnerが起動を引き受けるまで待つ時間。過ぎれば取り下げて今の側で始める。  pyfltr: allow-comment"""
+DIRECT_SECONDS = 10.0
+"""起動した側が始めたrunnerを、常駐が待つ時間。過ぎても引き受けられていなければ、常駐が始める。  pyfltr: allow-comment"""
 _CHILD_NEXT_ACTION = (
-    "この担当が起動できる子は、Claudeで動く`mode=explore`と`mode=shell`だけである。"
+    "この担当が起動できる子は、`mode=explore`と`mode=shell`だけである。"
     "ほかの作業は自分で行うか、必要な担当と理由を結果に書いて起動した側へ返す"
 )
 
 
-def _caller_payload(caller: runtime_environment.CallerContext) -> dict[str, Any] | None:
-    """runnerが後から同じ条件で動かせる呼出元の情報を返す。保存できない認証を使う会話ではNoneを返す。  pyfltr: allow-comment"""
+def _caller_payload(caller: runtime_environment.CallerContext) -> tuple[dict[str, Any], dict[str, str]] | None:
+    """DBへ残す呼出元の情報と、残さずrunnerへ直接渡す資格情報を返す。  pyfltr: allow-comment
+
+    エンジンの認証を環境変数で渡す会話では、落ちた後の再開で別の認証に替わるため、Noneを返す。
+    """
     environment = dict(caller.environment)
     for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
         environment.pop(name, None)
-    # 会話ごとの印は渡さず、残りに資格情報があれば、保存せずに渡せる今の側で動かす。  # pyfltr: allow-comment
     mcp_environment.strip_conversation_context(environment)
     keys = claude_connection.api_environment_keys(claude_settings.isolation_env_files())
-    if any(value and (name in keys or _is_credential(name, value)) for name, value in environment.items()):
+    if any(environment.get(name) for name in keys):
         return None
+    withheld = {name: value for name, value in environment.items() if value and _is_credential(name, value)}
     settings = caller.parent_settings
     if settings and settings.lstrip().startswith("{") and ('"env"' in settings or "apiKeyHelper" in settings):
         return None
     if settings and not settings.lstrip().startswith("{") and not pathlib.Path(settings).is_absolute():
         settings = str(caller.cwd / settings)
-    return {"environment": environment, "cwd": str(caller.cwd), "parent_settings": settings}
+    kept = {name: value for name, value in environment.items() if name not in withheld}
+    payload = {"environment": kept, "cwd": str(caller.cwd), "parent_settings": settings, "withheld": sorted(withheld)}
+    return payload, withheld
 
 
 def _is_credential(name: str, value: str) -> bool:
-    """名前か値の形から資格情報かを返す。誤って当たっても、保存せずに今の側で動くだけである。  pyfltr: allow-comment"""
+    """名前か値の形から資格情報かを返す。誤って当たっても、DBに残らないだけである。  pyfltr: allow-comment"""
     lowered = name.casefold()
     return (
         name not in _PLAIN_NAMES
@@ -86,16 +92,12 @@ def _is_credential(name: str, value: str) -> bool:
     ) or diagnostic_redaction.redact_secrets(value) != value
 
 
-async def _first_engine(manager: AgentsServerManager, model_type: str, launch_kind: state.LaunchKind) -> str | None:
-    models = launch_models.LaunchModels(model_type, model_type not in _atk_config.MODEL_TYPES)
+def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
+    """始まるまでの一覧に出すengineとして、候補の先頭を返す。実際のengineはrunnerが決める。  pyfltr: allow-comment"""
     try:
-        candidates, excluded, _preferred = await manager._resolve_start_candidates(
-            model_type, models=models, launch_kind=launch_kind, excluded_candidates=None
-        )
-    except ValueError, RuntimeError:
-        # 候補の誤りは、今の側の起動が案内付きで返す。  # pyfltr: allow-comment
-        return None
-    return next((candidate[0] for candidate in candidates if candidate not in excluded), None)
+        return _atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)[0][0]
+    except ValueError as error:
+        raise ActionableError(Check.MISTAKE.explain(str(error)), next_action=launch_requests.MODEL_TYPE_NEXT_ACTION) from error
 
 
 async def start(
@@ -118,23 +120,18 @@ async def start(
         return await legacy()
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
     launch_kind = cast(state.LaunchKind, mode)
-    engine = await _first_engine(manager, resolved, launch_kind)
-    payload = None if caller is None else await asyncio.to_thread(_caller_payload, caller)
-    if engine != ENGINE or payload is None or manager._status_writer is None:
+    prepared = None if caller is None else await asyncio.to_thread(_caller_payload, caller)
+    if prepared is None or manager._status_writer is None:
         if parent is not None:
             raise refuse_child()
         return await legacy()
-    others = [
-        [list(candidate), CALLER_EXCLUDED_REASON]
-        for candidate in _atk_config.parse_unresolved_model_candidates(resolved)
-        if candidate[0] != ENGINE
-    ]
+    payload, withheld = prepared
+    engine = await asyncio.to_thread(_first_engine, resolved, launch_kind)
     launch = {
         "mode": mode,
         "prompt": prompt,
         "label": label,
         "model_type": resolved,
-        "excluded_candidates": others,
         "startup_profile": startup_features.effective(launch_kind),
         "model_override_record": state.MODEL_OVERRIDE_RECORD.get(),
     }
@@ -145,7 +142,7 @@ async def start(
         "turn_seq": 1,
         "finalized_at": None,
         "status": "starting",
-        "engine": ENGINE,
+        "engine": engine,
         "model": None,
         "effort": None,
         "model_type": resolved,
@@ -163,6 +160,7 @@ async def start(
     creation = asyncio.ensure_future(
         asyncio.to_thread(
             _create,
+            withheld,
             agent_id=agent_id,
             owner_root=writer.root_session_id,
             owner_writer=writer.path.name,
@@ -197,9 +195,6 @@ async def start(
         # 止めるよう頼まれた依頼を、今の側で始め直さない。  # pyfltr: allow-comment
         if await asyncio.to_thread(_stop_requested, agent_id):
             raise _interrupted(agent_id)
-        if parent is None and error.get("not_created"):
-            # Claudeの候補が1つも始まらなかった。残りの候補は今の側で試す。  # pyfltr: allow-comment
-            return await legacy()
         raise _raised(error)
     return cast(manager_types.Started, response)
 
@@ -225,9 +220,25 @@ def _starts_legacy() -> bool:
         return agents_db.setting(connection, NEW_STARTS) == "legacy"
 
 
-def _create(**values: Any) -> int:
+def _create(withheld: Mapping[str, str], **values: Any) -> int:
     with agents_db.connect() as connection:
-        return agents_db.create(connection, **values)
+        message_id = agents_db.create(connection, **values, steward_after=_steward_after(withheld))
+    _spawn_runner(values["agent_id"], values["plugin_root"], withheld)
+    return message_id
+
+
+def _steward_after(withheld: Mapping[str, str]) -> float | None:
+    return time.time() + DIRECT_SECONDS if withheld else None
+
+
+def _spawn_runner(agent_id: str, plugin_root: str, withheld: Mapping[str, str]) -> None:
+    """DBに残せない値があれば、runnerを直接始めて渡す。失敗しても、待った後に常駐が値なしで始める。  pyfltr: allow-comment"""
+    if not withheld:
+        return
+    try:
+        steward.spawn("runner", agent_id, plugin_root=pathlib.Path(plugin_root), withheld=withheld)
+    except Exception as error:  # noqa: BLE001 -- 依頼は保存済みで、失敗を返すと、受け取る相手のない担当が動く
+        _LOG.warning("runner_not_spawned agent=%s error=%s", agent_id, error)
 
 
 def _withdraw(agent_id: str) -> bool:
@@ -237,11 +248,25 @@ def _withdraw(agent_id: str) -> bool:
 
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
     with agents_db.connect() as connection:
-        message_id = agents_db.post(connection, agent_id, kind, body, dedup_key=dedup_key)
-        if message_id is not None:
-            return message_id
-        known = agents_db.agent(connection, agent_id) is not None
+        agent = agents_db.agent(connection, agent_id)
+        withheld = _resupplied(agent) if agent is not None and kind == "send" else {}
+        message_id = agents_db.post(
+            connection, agent_id, kind, body, dedup_key=dedup_key, steward_after=_steward_after(withheld)
+        )
+    if message_id is not None and agent is not None:
+        _spawn_runner(agent_id, agent["plugin_root"], withheld)
+        return message_id
+    known = agent is not None
     raise delivery_class.mark(_closed(agent_id) if known else unknown(agent_id), delivery_class.REJECTED)
+
+
+def _resupplied(agent: sqlite3.Row) -> dict[str, str]:
+    """終わった担当へ追送する時に、起動の時に残さなかった資格情報を、送る側の環境から渡し直す。  pyfltr: allow-comment"""
+    if agent["state"] != "done":
+        return {}
+    environment = runtime_environment.environment()
+    names = json.loads(agent["caller"]).get("withheld", ())
+    return {name: environment[name] for name in names if environment.get(name)}
 
 
 def _stop_requested(agent_id: str) -> bool:
@@ -278,6 +303,11 @@ def _raised(error: Mapping[str, Any]) -> Exception:
     if classification := error.get("delivery_class"):
         delivery_class.mark(raised, classification)
     return raised
+
+
+def _acknowledge(message_id: int, response: Mapping[str, Any]) -> bool:
+    with agents_db.connect() as connection:
+        return agents_db.acknowledge(connection, message_id, response)
 
 
 def _read_response(message_id: int) -> dict[str, Any] | None:
@@ -318,13 +348,16 @@ async def send(agent_id: str, prompt: str | None, *, timeout: float, delivery_id
     try:
         response = await _response(message_id, timeout)
     except TimeoutError:
-        # 追送は残っているので失われない。担当が受け取れるようになった時に届く。  # pyfltr: allow-comment
-        return {
+        # 追送は残っているので失われない。後で配送できなければ、DBに残すこの答えを見て通知が作られる。  # pyfltr: allow-comment
+        queued: dict[str, Any] = {
             "delivery": "reply_queued",
             "next_action": (
                 "追送は保存済みで、担当が受け取れる時に届く。同じ本文を送り直さず、`atk agents wait`で結果を受け取る"
             ),
         }
+        if await asyncio.to_thread(_acknowledge, message_id, queued):
+            return queued
+        response = await _response(message_id)
     if (error := response.get("error")) is not None and "message" in error:
         raise _raised(error)
     return response
@@ -418,11 +451,16 @@ def _public(row: Mapping[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
 
 def listed(manager: ManagerBase, include_terminated: bool) -> list[Any]:
     writer = manager._status_writer
-    if writer is None:
-        return []
+    parent = runtime_environment.environment().get(agents_db.AGENT_ENV)
+    if parent is not None:
+        rows = agents_db.rows(parent_id=parent)
+    elif writer is not None:
+        rows = agents_db.rows(writer.root_session_id, owner_writer=writer.path.name)
+    else:
+        rows = []
     return [
         _public(row, _LIST_FIELDS)
-        for row in agents_db.rows(writer.root_session_id, owner_writer=writer.path.name)
+        for row in rows
         if include_terminated or row["status"] in {"starting", "running"} or row["result_available"]
     ]
 

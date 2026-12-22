@@ -78,12 +78,14 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
     comparison_evidence_steps = 0
     for job_name in common_jobs:
         job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
-        assert "needs.common-ci-owner.outputs.owns == 'false'" in str(job["name"])
+        # 比較元に依存する検査だけは、候補の結果を再利用する時も動かすことがある。  pyfltr: allow-comment
+        owns = _OWNS.replace("outputs.owns", "outputs.lint") if job_name == "python-lint" else _OWNS
+        assert owns.replace("'true'", "'false'") in str(job["name"])
         steps = workflow_steps(job)
         if job_name.endswith("-result"):
             continue
         marker, *real = steps
-        assert marker["if"] == "needs.common-ci-owner.outputs.owns == 'false'"
+        assert marker["if"] == owns.replace("'true'", "'false'")
         assert workflow_mapping(marker["env"])["OWNER_REASON"] == "${{ needs.common-ci-owner.outputs.reason }}"
         if job_name in {"rust-lint", "browser-e2e-shards"}:
             assert job["if"] == "${{ !cancelled() }}"
@@ -92,17 +94,17 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
             assert "if" not in job
             for index, step in enumerate(real):
                 action = str(step.get("uses", ""))
-                expected = _JUNIT_UPLOAD if "upload-artifact@" in action else _OWNS
+                expected = _JUNIT_UPLOAD if "upload-artifact@" in action else owns
                 command = str(step.get("run", ""))
                 if "scripts/ci_annotations.py" in command:
                     # 失敗の注釈は、所有条件で実行した直前の検査が失敗した時だけ出す。  pyfltr: allow-comment
                     checked = real[index - 1]
-                    assert checked.get("if") == _OWNS, checked
+                    assert checked.get("if") == owns, checked
                     junit = " && steps.pytest.outputs.junit != ''" if " junit " in command else ""
                     expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
                 elif step.get("id") == "perf":
                     # 性能回帰の対照は、先行するlintの失敗後も実行して結果を残す。  pyfltr: allow-comment
-                    expected = "${{ !cancelled() && " + _OWNS + " }}"
+                    expected = "${{ !cancelled() && " + owns + " }}"
                 elif "steps.perf.outputs.record" in str(workflow_mapping(step.get("with", {})).get("path", "")):
                     # 測定記録の保存は、所有条件で実行した対照が記録先を出した時だけ行う。  pyfltr: allow-comment
                     expected = "${{ !cancelled() && steps.perf.outputs.record != '' }}"
@@ -112,7 +114,7 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                         "共通CI比較元: ${{ needs.common-ci-owner.outputs.compare_base }} (attempt ${{ github.run_attempt }})"
                     )
                     assert step["run"] == ":" and not action
-                    expected = _OWNS + " && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')"
+                    expected = owns + " && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')"
                     comparison_evidence_steps += 1
                 elif job_name in {"pytest-root", "pytest-toolkit"}:
                     if step.get("id") == "impact-history":

@@ -7,12 +7,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import pathlib
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 
 from agent_toolkit._agents_server import logging_config
 from agent_toolkit._common import (
@@ -45,13 +47,19 @@ def _environment() -> dict[str, str]:
     environment = mcp_environment.shared_service_environment(
         environment, retained=(*storage_locations.RESOLUTION_ENVIRONMENT_NAMES, "AGENT_TOOLKIT_RUNTIME_DATA")
     )
-    for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
+    for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV, agents_db.WITHHELD_ENV):
         environment.pop(name, None)
     return environment
 
 
-def spawn(module: str, *arguments: str, plugin_root: pathlib.Path | None = None) -> subprocess.Popen[bytes]:
+def spawn(
+    module: str,
+    *arguments: str,
+    plugin_root: pathlib.Path | None = None,
+    withheld: Mapping[str, str] | None = None,
+) -> subprocess.Popen[bytes]:
     """起動した側の終了・端末・サービスの停止に巻き込まれないプロセスを始める。  pyfltr: allow-comment"""
+    extra = {agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {}
     own_root = pathlib.Path(__file__).resolve().parents[2]
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else own_root
     command = [sys.executable, "-m", f"agent_toolkit._agents_server.{module}", *arguments]
@@ -64,7 +72,7 @@ def spawn(module: str, *arguments: str, plugin_root: pathlib.Path | None = None)
             command,
             windows=os.name == "nt",
             cwd=agents_db.directory(),
-            env={**_environment(), "PYTHONPATH": str(root)},
+            env={**_environment(), **extra, "PYTHONPATH": str(root)},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=stderr,
