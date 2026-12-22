@@ -209,6 +209,9 @@ class ThreadSampler:
     """各スレッドのCPU時間の増分を、その時点のスタックの関数へ割り当てる。
 
     増分は前回の標本からの1秒間に使った分で、標本の時点の関数へまとめて寄せる統計的な推定である。
+    標本はGILを取れた時にだけ採れるため、GILを放す関数（`EpollSelector.select`、待機中の`_worker`）へ偏る。
+    2026-12-22の重なる区間で、主スレッドの`select`の割合は、外から採った標本の28%に対してこの標本では約7割だった。
+    この2つが大きい時の内訳は、`profiling.sampling attach`のように対象の外から採った標本で調べる。
     `pthread_getcpuclockid`の無い環境（Windows）では何もしない。  pyfltr: allow-comment
     """
 
