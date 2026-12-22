@@ -199,7 +199,7 @@ class Wakes(Inbox):
         ):
             rotation = None
         cutoff, slot = process_loop_release.release_cutoff(now)
-        cutoff_due = st.last_wake_at < cutoff <= now and not any(
+        cutoff_due = (st.cutoff_delivered or 0.0) < cutoff <= now and not any(
             attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values()
         )
         if cutoff_due:
@@ -414,6 +414,8 @@ class Wakes(Inbox):
             if item.get("periodic") == "queue" or item.get("merge_wait"):
                 key = "merge_wait" if item.get("merge_wait") else "queue"
                 st.delivered_queue[key] = item.get("queue_counts") or {}
+        if attempt["cutoff"] is not None:
+            st.cutoff_delivered = max(st.cutoff_delivered or 0.0, attempt["cutoff"])
         if (
             attempt["cutoff"] is not None
             or "publication" in attempt["periodic"]

@@ -63,6 +63,70 @@ def test_each_release_cutoff_wakes_the_orchestrator_just_after_it_passes(
     assert expected in ops.sent[0][1]
 
 
+def _rotate(supervisor: sv.Supervisor, now: float, ops: FakeOps) -> str:
+    previous = supervisor.state.orchestrator
+    assert previous is not None
+    ops.status[previous] = "completed"
+    (supervisor.directory / "handoff.json").write_text(json.dumps({"session_id": previous}), encoding="utf-8")
+    supervisor.step(now, "gen-1")
+    successor = supervisor.state.orchestrator
+    assert successor not in (None, previous)
+    return str(successor)
+
+
+@pytest.mark.parametrize("lost_delivery", [False, True])
+def test_a_release_cutoff_survives_a_rotation_until_its_delivery_is_confirmed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, lost_delivery: bool
+) -> None:
+    """締切の後に、伝言より先に後任が立っても、伝言の配送が打ち切られても、後任へ1回届く。  pyfltr: allow-comment"""
+    monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
+    cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
+    line = f"の締切（{supervisor_lines.clock(cutoff)}）を過ぎた"
+    ops = FakeOps(tmp_path)
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(cutoff - 60, "gen-1")
+    first = supervisor.state.orchestrator
+    assert first is not None
+    if lost_delivery:
+        ops.status[first] = "completed"
+        ops.replies = ["timeout"]
+        supervisor.step(cutoff + 1, "gen-1")
+        assert len(supervisor.state.wake_attempts) == 1 and not ops.sent
+    successor = _rotate(supervisor, cutoff + 10, ops)
+
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    ops.status[successor] = "completed"
+    supervisor.step(cutoff + 20, "gen-1")
+    assert [session for session, text in ops.sent if line in text] == [successor]
+
+    latest = _rotate(supervisor, cutoff + 30, ops)
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    ops.status[latest] = "completed"
+    ops.end("worker-a", status="failed")
+    supervisor.step(cutoff + 40, "gen-1")
+    assert ops.sent[-1][0] == latest
+    assert [session for session, text in ops.sent if line in text] == [successor], "配送を確定した締切は重ねて届けない"
+
+
+@pytest.mark.parametrize(("woken_after", "delivered"), [(True, False), (False, True)])
+def test_a_state_without_the_delivered_cutoff_uses_the_last_wake(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, woken_after: bool, delivered: bool
+) -> None:
+    monkeypatch.setattr(publication_scope, "release_due_here", lambda: True)
+    cutoff = time.mktime((2026, 12, 9, 11, 0, 0, 0, 0, -1))
+    ops = FakeOps(tmp_path)
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(cutoff - 60, "gen-1")
+    path = supervisor.directory / "state.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["cutoff_delivered"]
+    saved["last_wake_at"] = cutoff + 1 if woken_after else cutoff - 1
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    ops.status[saved["orchestrator"]] = "completed"
+    sv.Supervisor(tmp_path / "supervisor", ops).step(cutoff + 5, "gen-1")
+    assert any("を過ぎた" in text for _, text in ops.sent) == delivered
+
+
 def _report(tmp_path: pathlib.Path, name: str, summary: str = "計画") -> pathlib.Path:
     path = tmp_path / "lanes" / lane_report.REPORTS / f"{name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)

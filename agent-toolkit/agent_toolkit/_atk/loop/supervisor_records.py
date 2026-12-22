@@ -533,6 +533,12 @@ class State:
     ingested: int = 0
     pending: list[PendingItem] = dataclasses.field(default_factory=list)
     last_wake_at: float = 0.0
+    cutoff_delivered: float | None = None
+    """配送が確定したリリースの便の締切のうち最新のもの。これより後の締切だけを伝言に載せる。  pyfltr: allow-comment
+
+    起こした時刻で代用すると、後任の起動や配送の打ち切りで、届いていない締切まで届け済みになる。
+    最初のオーケストレーターの起動では、その時刻を起点にする。
+    """
     last_decision_at: float | None = None
     last_periodic_at: float | None = None
     delivered_queue: dict[str, dict[str, int | None]] = dataclasses.field(default_factory=dict)
@@ -705,6 +711,8 @@ def load(directory: pathlib.Path) -> State:
     if isinstance(raw.get("abandoned"), list):
         # 時刻を持たない以前の形式。見限ってから長く過ぎた鍵として扱う。  # pyfltr: allow-comment
         state.abandoned = dict.fromkeys(raw["abandoned"], 0.0)
+    if "cutoff_delivered" not in raw and state.last_wake_at:
+        state.cutoff_delivered = state.last_wake_at
     legacy_unconfirmed = raw.get("wake_unconfirmed") or state.send_failed_since is not None
     if "wake_attempts" not in raw and legacy_unconfirmed and state.orchestrator:
         state.wake_release_required = True
