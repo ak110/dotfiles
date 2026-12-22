@@ -99,23 +99,10 @@ def _released(session_id: str, resolution: session_registry.SessionResolution, s
 def _resume_state(session_id: str, info: session_registry.ResumeInfo) -> SessionResumeState:
     return SessionResumeState(
         session_id=session_id,
-        cwd=info.cwd,
-        model=info.model,
-        effort=info.effort,
-        engine=info.engine,
-        fast_mode=info.fast_mode,
-        **info.connection_fields(),
-        model_type=info.model_type,
-        model_override_record=info.model_override_record,
-        launch_kind=info.launch_kind,
-        startup_profile=info.startup_profile,
-        **info.launch_info.as_kwargs(),
-        started_at=info.started_at,
-        updated_at=info.session_updated_at,
+        **info.resume_fields(),
         turn_seq=info.turn_seq,
         status=info.status,
         result_delivered=True,
-        result_contract_recovery_consumed=info.result_contract_recovery_consumed,
     )
 
 
