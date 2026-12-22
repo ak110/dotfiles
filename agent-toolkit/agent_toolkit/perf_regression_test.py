@@ -36,6 +36,11 @@ _SPAWN_BUDGETS = {
 _LINUX_ONLY_BUDGETS = frozenset({"atk_wi_hold"})
 """Linuxの実測で決めた予算。Windowsはcommitのhookの起動形が異なるため、規模の判定と記録だけを行う。"""
 
+_UNCHANGED_BUDGETS = {"serve_idle": ("readiness", "markdown", "plan_scan")}
+"""何も変わらない間は1回も行わない計算。件数の規模の判定は、件数によらず毎回行う計算を通すため別に確かめる。
+
+pyfltr: allow-comment"""
+
 
 @pytest.mark.windows
 @pytest.mark.timeout(240)
@@ -47,6 +52,8 @@ def test_entry_work_matches_its_scale(entry: work_entries.Entry, tmp_path: pathl
     work_entries.record(entry.name, "candidate", series)
     verdict = entry.judge(work_entries.counts_only(series))
     assert verdict.ok, f"{entry.name}: {verdict.detail}"
+    repeated = {key: value for key in _UNCHANGED_BUDGETS.get(entry.name, ()) if (value := series[max(series)][key])}
+    assert not repeated, f"{entry.name}: 何も変わらないのに計算し直した: {repeated}"
     if entry.name in _SPAWN_BUDGETS and (sys.platform != "win32" or entry.name not in _LINUX_ONLY_BUDGETS):
         spawn, processes = _SPAWN_BUDGETS[entry.name]
         largest = series[max(series)]

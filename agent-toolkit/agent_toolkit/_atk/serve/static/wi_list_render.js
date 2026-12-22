@@ -172,6 +172,7 @@ function renderEntry(entry) {
     button.title = entry.target_repo;
   }
   const summaryCell = appendCell(item, 'summary-cell text-clip');
+  summaryCell.dataset.line = '';
   summaryCell.textContent = summary;
   if (summary) summaryCell.title = summary;
   for (const cell of [filename, kind, status, targetRepo, summaryCell]) cell.setAttribute('role', 'cell');

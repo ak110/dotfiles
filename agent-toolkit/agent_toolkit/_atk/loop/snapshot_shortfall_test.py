@@ -17,6 +17,7 @@ from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import periodic, periodic_commands, snapshot
 from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import private_notes, state_paths
 from agent_toolkit._testing.process_loop_snapshot_support import git, init_notes, setup_supervisor_and_lanes, write_wi
 
@@ -254,6 +255,12 @@ def test_shortfall_prefers_the_latest_integrated_lane(tmp_path: pathlib.Path, mo
     assert "統合時検証 未記録" in lines[-1], "記録の無い統合時検証を0回にしない"
 
 
+def _owned(kind: str) -> str:
+    acquired = datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC)
+    owner = lease.Owner("a" * 16, "elsewhere", lease.Kind(kind), "session", None, acquired)
+    return f"{lease.KEY}: {json.dumps(owner.to_frontmatter())}"
+
+
 def test_status_snapshot_and_queue_message_share_the_supply_adjusted_target(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -272,8 +279,8 @@ def test_status_snapshot_and_queue_message_share_the_supply_adjusted_target(
     expired = datetime.datetime.fromtimestamp(now - 3600, tz=datetime.UTC).isoformat()
     items = {
         "20261207-010000-001.md": f"{awi}\nstate: inbox",
-        "20261207-010000-002.md": f"{awi}\nstate: processing",
-        "20261207-010000-003.md": f"{awi}\nstate: processing",
+        "20261207-010000-002.md": f"{awi}\nstate: processing\n{_owned('process_loop')}",
+        "20261207-010000-003.md": f"{awi}\nstate: processing\n{_owned('conversation')}",
         "20261207-010000-004.md": f"{awi}\nstate: inbox\ndepends_on:\n- 20261207-010000-009.md",
         "20261207-010000-005.md": f"{awi}\nstate: inbox\ncooldown_until: '{expired}'",
         "20261207-010000-006.md": f"{awi}\nstate: inbox\nmerge_branch: feat/x",
@@ -296,7 +303,6 @@ def test_status_snapshot_and_queue_message_share_the_supply_adjusted_target(
     git(notes, "add", ".")
     stamps = {"GIT_AUTHOR_DATE": f"@{now - 900}", "GIT_COMMITTER_DATE": f"@{now - 900}"}
     git(notes, "commit", "-m", "chore: add new item", env=stamps)
-    monkeypatch.setattr(loop_judgment, "lane_wis", lambda: {"lane": frozenset({"20261207-010000-002.md"})})
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
     monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
     sup_dir = tmp_path / "missing-sup"

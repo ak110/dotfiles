@@ -4,7 +4,7 @@
 
 `atk serve`の画面で繰り返し指摘された不統一・操作のしにくさ・見た目の不良を、共通の部品と機械検査、作成時の判断と検収の手順で防ぐための記録である。
 現行の手順は`agent-basics:ui-ux-standards`「作成時の判断」「完了前の実描画確認」と`.claude/skills/develop-dotfiles/references/browser.md`「画面の作成と検収」にある。
-部品の使い方は`static/app_ui.css`の各部品の直前のコメント、層の順序は`static/app.css`の先頭、機械検査の規則は`_testing/serve_layout_guard.py`にある。
+部品の使い方は`static/app_ui.css`・`static/app_ui_parts.css`の各部品の直前のコメント、層の順序は`static/app.css`の先頭、機械検査の規則は`_testing/serve_layout_guard.py`にある。
 工程1はこの基準（WI 20261221-011709-001.md）、工程2は画面基盤（WI 20261221-011709-002.md）、工程3は全画面の移行（WI 20261221-011709-003.md）を指す。
 
 ## 作り直した理由

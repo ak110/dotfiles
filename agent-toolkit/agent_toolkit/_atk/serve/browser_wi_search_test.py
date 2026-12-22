@@ -458,6 +458,17 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+async def _tab_to_filters(page: playwright.async_api.Page) -> None:
+    """検索欄から、同じ行の操作を順に通って条件の欄へ進む。  pyfltr: allow-comment"""
+    toolbar = page.locator("#wi-page-toolbar button")
+    for index in range(await toolbar.count()):
+        if await toolbar.nth(index).is_visible():
+            await page.keyboard.press("Tab")
+            await playwright.async_api.expect(toolbar.nth(index)).to_be_focused()
+    await page.keyboard.press("Tab")
+    await playwright.async_api.expect(page.locator("#state-filter")).to_be_focused()
+
+
 @pytest.mark.parametrize(("width", "height"), [(1366, 900), (390, 844), (320, 450)])
 @pytest.mark.parametrize("source", ["toolbar", "empty"])
 @pytest.mark.asyncio(loop_scope="session")
@@ -487,8 +498,7 @@ async def test_clear_search_preserves_keyboard_position(
     else:
         await playwright.async_api.expect(button).to_be_hidden()
         await playwright.async_api.expect(search).to_be_focused()
-        await page.keyboard.press("Tab")
-        await playwright.async_api.expect(page.locator("#state-filter")).to_be_focused()
+        await _tab_to_filters(page)
 
 
 @pytest.mark.parametrize(("width", "height", "filters_open"), [(1366, 900, False), (390, 844, True), (320, 450, False)])
@@ -542,8 +552,7 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await playwright.async_api.expect(error).to_be_hidden()
     await playwright.async_api.expect(button).to_be_hidden()
     await playwright.async_api.expect(search).to_be_focused()
-    await page.keyboard.press("Tab")
-    await playwright.async_api.expect(page.locator("#state-filter")).to_be_focused()
+    await _tab_to_filters(page)
 
 
 @pytest.mark.parametrize("fail", [False, True])

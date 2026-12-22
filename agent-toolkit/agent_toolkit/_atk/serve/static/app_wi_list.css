@@ -23,14 +23,10 @@
   font-size: var(--font-size-secondary);
 }
 .wi-screen .list-warning { white-space: pre-wrap; }
-.wi-query-row > .ui-segmented { flex: none; }
-.wi-query-row > .ui-search { flex: 1 1 13rem; }
-.wi-clear-filters { align-self: flex-end; white-space: nowrap; }
+.wi-clear-filters { place-self: end start; white-space: nowrap; }
+.filter-field > label { color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
 .wi-screen .filter-field:has(select[hidden]) { display: none; }
-.wi-screen .entry-pane {
-  --wi-terminal-row-background: color-mix(in srgb, var(--color-surface) 84%, var(--color-secondary-text));
-  position: relative;
-}
+.wi-screen .entry-pane { position: relative; }
 .wi-screen .entry-columns {
   position: sticky;
   z-index: var(--layer-raised);
@@ -53,7 +49,7 @@
   visibility: hidden;
 }
 .wi-screen .list-context:has(.loading-indicator:not([hidden])) .wi-state-counts[hidden] {
-  display: block !important;
+  display: flex !important;
   visibility: hidden;
 }
 .wi-screen .wi-table-scroll { overflow-x: auto; }
@@ -74,11 +70,13 @@
   border-block-end: 1px solid var(--color-border);
 }
 .wi-screen .entry-row { position: relative; }
+/* 回答を待つUWIは、行の地の色で示す。色は罫線の外の余白まで広げる。 pyfltr: allow-comment */
 .wi-screen .entry-row:has(.entry-select[data-unanswered-uwi="true"]) {
-  box-shadow: inset var(--ui-table-rail) 0 var(--color-warning);
+  box-shadow: calc(-1 * var(--ui-table-gutter)) 0 var(--color-warning-quiet), var(--ui-table-gutter) 0 var(--color-warning-quiet);
+  background: var(--color-warning-quiet);
 }
-.wi-screen .entry-select { color: var(--color-text); font-size: var(--font-size-body); text-decoration: none; }
-.wi-screen .entry-row[data-terminal="true"] { background: var(--wi-terminal-row-background); }
+.wi-screen .entry-select { color: var(--color-text); font-size: var(--font-size-base); font-variant-numeric: tabular-nums; text-decoration: none; }
+.wi-screen :is(.entry-kind, .target-repo-cell, .entry-copy) { color: var(--color-secondary-text); }
 .wi-screen .entry-row[data-terminal="true"],
 .wi-screen .entry-row[data-terminal="true"] .entry-select { color: var(--color-secondary-text); }
 .wi-screen .entry-row[data-terminal="true"] .state-badge {
@@ -104,9 +102,6 @@
 .wi-screen .entry-copy[data-copied="true"] [data-copy-ready] { display: none; }
 .wi-screen .entry-copy[data-copied="true"] [data-copy-done] { display: block; }
 
-@media (width <= 48rem) {
-  .wi-query-row > .ui-segmented { flex: 1 1 100%; }
-}
 @media (width <= 38rem) {
   /* pyfltr: allow-comment 狭幅では行を段に組み、横スクロールせずに全ての列を読めるようにする。 */
   .wi-screen .entry-columns { flex-wrap: wrap; }
@@ -127,7 +122,16 @@
   .wi-screen .entry-row > .filename-cell { flex: 1 1 calc(100% - var(--control-height)); white-space: normal; overflow-wrap: anywhere; }
   .wi-screen .entry-row > .status-cell { flex-wrap: wrap; white-space: normal; }
   .wi-screen .entry-row > .target-repo-cell { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
-  .wi-screen .entry-row > .summary-cell { flex: 1 1 100%; overflow-wrap: anywhere; white-space: normal; }
+  .wi-screen .entry-row > :is(.entry-kind, .target-repo-cell) { font-size: var(--font-size-secondary); }
+  .wi-screen .entry-row > .summary-cell {
+    display: -webkit-box;
+    flex: 1 1 100%;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: var(--line-height-compact);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
   .wi-screen .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
   .wi-screen :is(.pagination button, .wi-refresh) > span {
     position: absolute;
@@ -143,5 +147,7 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; word-break: keep-all; }
+.wi-screen .entry-pane:has(.wi-empty-state:not([hidden])) .wi-entry-head { display: none; }
+.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; }
+.wi-screen .wi-state-counts b { color: var(--color-text); font-weight: var(--weight-label); }
 }

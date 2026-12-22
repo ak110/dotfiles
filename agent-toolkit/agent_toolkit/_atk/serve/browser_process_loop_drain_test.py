@@ -70,7 +70,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": 320, "height": 640})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        opener = page.locator("#process-loop-intervene > summary")
+        opener = page.locator("#process-loop-intervene-button")
         section = page.locator("#process-loop-drain")
         button = page.locator("#process-loop-drain-button")
         dialog = page.locator("#process-loop-drain-dialog")
@@ -196,7 +196,7 @@ async def test_shutdown_does_not_claim_the_request_failed(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": 320, "height": 640})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-intervene > summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         button = page.locator("#process-loop-drain-button")
         submit = page.locator("#process-loop-drain-submit")
         alert = page.locator("#process-loop-drain-alert")
@@ -248,7 +248,7 @@ async def test_confirmed_place_that_stopped_is_not_replaced_by_another(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-place").select_option("far")
-        await page.locator("#process-loop-intervene > summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         await expect(page.locator("#process-loop-drain-place")).to_have_text("far")
         await page.locator("#process-loop-drain-button").click()
         await expect(page.locator("#process-loop-drain-target")).to_have_text("far")

@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import types
+import typing
 
 import pytest
 
@@ -437,7 +438,7 @@ def _gemini_records(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, rec
         "payg_record_paths",
         lambda _engine: [(name, tmp_path / f"{name}.jsonl") for name in records],
     )
-    monkeypatch.setattr(payg_budget, "_session_record_entries", lambda path, strict: records[path.stem])
+    monkeypatch.setattr(payg_budget.payg_ledgers, "read_record", lambda path: (records[path.stem], True))
     monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda: tmp_path / "registry")
 
 
@@ -473,23 +474,29 @@ def test_gemini_models_rereads_only_changed_files(
     registry = tmp_path / "registry"
     registry.mkdir()
     entry = registry / "unrecorded.json"
-    entry.write_text("{}", encoding="utf-8")
+    released = {
+        "version": 3,
+        "session_id": "unrecorded",
+        "released_reason": sorted(session_registry.RELEASE_REASONS)[0],
+        "updated_at": "2026-12-14T01:00:00+00:00",
+    }
+    entry.write_text(json.dumps(released), encoding="utf-8")
     record.write_text(json.dumps(_RESPONSE) + "\n", encoding="utf-8")
     monkeypatch.setattr(payg_budget.session_record_paths, "payg_record_paths", lambda _engine: [("priced", record)])
     monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda _root=None: registry)
-    monkeypatch.setattr(payg_budget, "_gemini_files", {})
+    monkeypatch.setattr(payg_budget, "_unchanged_files", {})
     read: list[str] = []
-    entries, resolve = payg_budget._session_record_entries, payg_budget.session_registry.resolve
+    read_record, resolve = payg_budget.payg_ledgers.read_record, payg_budget.session_registry.resolve
 
-    def counting_entries(path: pathlib.Path, *, strict: bool) -> list[dict]:
+    def counting_record(path: pathlib.Path) -> tuple[list[dict], bool]:
         read.append(path.stem)
-        return entries(path, strict=strict)
+        return read_record(path)
 
-    def counting_resolve(session_id: str) -> object:
+    def counting_resolve(session_id: str, **kwargs: typing.Any) -> object:
         read.append(session_id)
-        return resolve(session_id)
+        return resolve(session_id, **kwargs)
 
-    monkeypatch.setattr(payg_budget, "_session_record_entries", counting_entries)
+    monkeypatch.setattr(payg_budget.payg_ledgers, "read_record", counting_record)
     monkeypatch.setattr(payg_budget.session_registry, "resolve", counting_resolve)
 
     assert payg_budget.gemini_models() == payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
@@ -497,9 +504,53 @@ def test_gemini_models_rereads_only_changed_files(
 
     with record.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({**_RESPONSE, "usage": {}}) + "\n")
-    entry.write_text('{"changed": true}', encoding="utf-8")
+    entry.write_text(json.dumps({**released, "turn_seq": 2}), encoding="utf-8")
     assert payg_budget.gemini_models()[1] == "agyの記録に、使用量か単価を読めない応答があります。"
     assert read == ["priced", "unrecorded"] * 2
+
+
+@pytest.mark.parametrize("kind", ("registration", "record"))
+def test_a_file_that_failed_to_open_once_is_read_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, agents_server_isolation: object, kind: str
+) -> None:
+    """一時的な失敗が残ると、変わらないファイルの使用額が少なく出続ける。  pyfltr: allow-comment"""
+    del agents_server_isolation
+    path = tmp_path / "ended.json"
+    released = {
+        "version": 3,
+        "session_id": "ended",
+        "released_reason": sorted(session_registry.RELEASE_REASONS)[0],
+        "updated_at": "2026-12-14T01:00:00+00:00",
+    }
+    path.write_text(json.dumps(released if kind == "registration" else _RESPONSE) + "\n", encoding="utf-8")
+    monkeypatch.setattr(payg_budget.session_record_paths, "payg_record_paths", lambda _engine: [("ended", path)])
+    monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda _root=None: tmp_path)
+    monkeypatch.setattr(payg_budget, "_unchanged_files", {})
+    opened: list[pathlib.Path] = []
+    real_open = pathlib.Path.open
+
+    def failing_once(self: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        if self == path:
+            opened.append(self)
+            if len(opened) == 1:
+                raise OSError(24, "Too many open files")
+        return real_open(self, *args, **kwargs)
+
+    def read_text(self: pathlib.Path, **_: typing.Any) -> str:
+        with self.open(encoding="utf-8") as handle:
+            return handle.read()
+
+    monkeypatch.setattr(pathlib.Path, "open", failing_once)
+    monkeypatch.setattr(pathlib.Path, "read_text", read_text)
+    if kind == "registration":
+        read = [payg_budget._registration(path, None).readable for _ in range(3)]
+        assert read == [False, True, True]
+    else:
+        read_models = [
+            payg_budget._read_unless_unchanged(path, lambda: payg_budget._gemini_record_models(path)) for _ in range(3)
+        ]
+        assert read_models == [set(), {"gemini-4-neon"}, {"gemini-4-neon"}]
+    assert len(opened) == 2
 
 
 def test_a_payg_session_that_ended_without_usage_is_noticed(
@@ -513,11 +564,11 @@ def test_a_payg_session_that_ended_without_usage_is_noticed(
     entry.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(payg_budget.session_record_paths, "payg_record_paths", lambda _engine: [("priced", record)])
     monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda _root=None: entry.parent)
-    monkeypatch.setattr(payg_budget, "_gemini_files", {})
-    info = types.SimpleNamespace(engine="agy", gemini_connection="payg")
+    monkeypatch.setattr(payg_budget, "_unchanged_files", {})
+    info = types.SimpleNamespace(engine="agy", gemini_connection="payg", claude_connection=None, codex_model_provider=None)
     phase = session_registry.Phase.RUNNING
     monkeypatch.setattr(
-        payg_budget.session_registry, "resolve", lambda _session: types.SimpleNamespace(resume_info=info, phase=phase)
+        payg_budget.session_registry, "resolve", lambda _session, **_: types.SimpleNamespace(resume_info=info, phase=phase)
     )
     assert payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
 

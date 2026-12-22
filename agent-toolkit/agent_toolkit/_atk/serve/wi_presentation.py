@@ -154,6 +154,12 @@ class ListEntry(_OwnedEntry):
     waiting_for_answer: bool
 
 
+class NotificationEntry(_Entry):
+    """新しいUWIと投稿の通知が見る項目。着手できるかの計算を含まない。  pyfltr: allow-comment"""
+
+    notice_path: typing.NotRequired[str]
+
+
 class QueueRow(typing.TypedDict):
     filename: str
     kind: str
@@ -163,8 +169,10 @@ class QueueRow(typing.TypedDict):
     depends_on: object
     cooldown_until: object
     answered: bool | None
-    elsewhere: typing.NotRequired[bool]
-    """別の場所のprocess-loopが処理中。積み残しに、その場所のレーンの分として数える。  pyfltr: allow-comment"""
+    in_process_loop: bool
+    """どこかの場所のprocess-loopかその委譲先が処理中。  pyfltr: allow-comment"""
+    observation_only: bool
+    """反映後の観測だけが残る。  pyfltr: allow-comment"""
 
 
 class Detail(_OwnedEntry):

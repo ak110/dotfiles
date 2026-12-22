@@ -1,10 +1,11 @@
 /* 設定の画面。項目の行・ホストごとの値・保存の操作は、画面に固有の部品として層componentsに置く。 pyfltr: allow-comment
    画面の側（screens）に置く指定はない。共通の操作群（form-actions）の右寄せと間隔は従来のまま使う。 */
 @layer components {
-/* 区画の見出しの行（ui-splitのui-panel-head）。 pyfltr: allow-comment */
-.settings-section-heading {
-  align-items: baseline;
-  justify-content: flex-end;
+/* 分類ごとの区画。見出しは分類の一覧と同じ言葉なので、検索で複数の分類を並べる時だけ見せる。 pyfltr: allow-comment */
+.settings-group { position: relative; }
+.settings-content:not([data-searching="true"]) .settings-section-heading > h3 {
+  position: absolute;
+  clip-path: inset(50%);
 }
 .settings-guide {
   display: inline-grid;
@@ -39,10 +40,13 @@
   align-content: start;
   align-items: stretch;
 }
-.settings-nav > :is(label, select) { display: none; }
+.settings-nav > :is(select, .settings-guide) { display: none; }
 @media (width <= 48rem) {
-  .settings-nav > :is(label, select) { display: block; }
-  .settings-group-picker { inline-size: 100%; }
+  /* 狭い幅では、分類の選択の横にその分類のガイドを置く。 pyfltr: allow-comment */
+  .settings-nav:not([hidden]) { display: flex; align-items: center; }
+  .settings-nav > .settings-group-picker { display: block; flex: 1; min-inline-size: 0; }
+  .settings-nav > .settings-guide { display: inline-grid; flex: none; }
+  .settings-content:not([data-searching="true"]) .settings-section-heading > .settings-guide { display: none; }
   .settings-group-links { display: none; }
 }
 .settings-nav[hidden] + .settings-work {
@@ -78,7 +82,7 @@
 }
 @media (width >= 62rem) {
   .settings-layout {
-    grid-template-columns: minmax(11rem, 0.23fr) minmax(0, 1fr);
+    grid-template-columns: 13rem minmax(0, 1fr);
   }
   .settings-nav {
     position: sticky;
@@ -110,6 +114,10 @@
 .settings-content details.settings-row {
   border-block-start: 1px solid var(--color-border);
 }
+/* pyfltr: allow-comment 検索で一部の行を隠した時も、見えている最初の行だけは罫線を引かない。 */
+.settings-content details.settings-row:not([hidden], [data-search-excluded]):not(.settings-row:not([hidden], [data-search-excluded]) ~ *) {
+  border-block-start: 0;
+}
 .settings-content details.settings-row:is([hidden], [data-search-excluded]) { display: none; }
 /* 開閉する項目の行（ui-disclosure-row）。 pyfltr: allow-comment */
 .settings-content details.settings-row > summary {
@@ -128,15 +136,21 @@
 .settings-content details.settings-row[open] > summary::before { transform: rotate(90deg); }
 .settings-content details.settings-row > summary::-webkit-details-marker { display: none; }
 .settings-content details.settings-row > summary:hover,
-.settings-content details.settings-row[open] > summary { background: var(--color-normal-hover); }
+.settings-content details.settings-row[open] > summary {
+  border-radius: var(--radius-small);
+  background: var(--color-background);
+}
 .settings-content .settings-row-label {
   flex: 0 1 auto;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: var(--weight-label);
+  font-weight: normal;
 }
+.settings-content details.settings-row[open] .settings-row-label { font-weight: var(--weight-label); }
+/* pyfltr: allow-comment 未保存の印は項目名の後ろに置き、値の右端を開いた時の入力欄の右端とそろえる。 */
 .settings-content .settings-current-values {
+  order: 1;
   flex: 1 1 0;
   min-inline-size: 0;
   white-space: pre-line;
@@ -192,7 +206,7 @@
 .settings-content :is(.settings-host-value, .settings-field) > .inline-loading {
   display: inline-block;
   font-size: inherit;
-  line-height: var(--control-height);
+  line-height: var(--field-height);
 }
 .settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 .settings-content .settings-row-note[hidden] { display: none; }
@@ -235,6 +249,8 @@
     box-sizing: border-box;
     flex: 1 0 100%;
     order: 3;
+    color: var(--color-secondary-text);
+    font-size: var(--font-size-secondary);
     overflow-wrap: anywhere;
     text-align: start;
   }
@@ -243,12 +259,9 @@
 /* pyfltr: allow-comment 設定画面の入力欄は、全ての節でラベルの列の幅と入力欄の幅を1つの規則にそろえる。 */
 .settings-content {
   --settings-label-width: 12rem;
-  --settings-control-width: 38rem;
-  --settings-row-width: min(100%, calc(var(--settings-label-width) + var(--space-3) + var(--settings-control-width)));
-}
-.settings-content .settings-section-heading {
-  justify-content: space-between;
-  align-items: center;
+  /* pyfltr: allow-comment 入力欄の右端を、閉じた行の値の右端とそろえる。 */
+  --settings-control-width: 100%;
+  --settings-row-width: 100%;
 }
 .settings-content .settings-host-rows { grid-template-columns: var(--settings-label-width) minmax(0, 1fr); }
 /* pyfltr: allow-comment ホスト名などの識別子は途中で折り返さない。ラベルの列に収まらない長さは省略し、全文はtitleで示す。 */
@@ -272,7 +285,7 @@
 }
 .settings-content .settings-field > :not(label) { justify-self: start; }
 .settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea) {
-  inline-size: min(100%, var(--settings-control-width));
+  inline-size: var(--settings-control-width);
 }
 @media (width > 48rem) {
   .settings-content .settings-field:not([hidden]) {
@@ -337,7 +350,7 @@
     text-align: start;
   }
   .settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
-  .settings-content .form-actions.settings-form-actions { inline-size: min(100%, var(--settings-control-width)); }
+  .settings-content .form-actions.settings-form-actions { inline-size: var(--settings-control-width); }
   /* pyfltr: allow-comment 狭い幅は保存とは別の操作を保存の下の行に分け、その出入りで保存ボタンを動かさない。 */
   .settings-content .form-actions.settings-form-actions:has(> .settings-form-start) {
     display: grid;

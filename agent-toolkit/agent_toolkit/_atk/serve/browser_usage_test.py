@@ -305,7 +305,7 @@ async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
     expect = playwright.async_api.expect
     for slot, value, deadline in [("第1枠", "20%", reset), ("第2枠", "75%", reset + datetime.timedelta(days=1))]:
         row = page.locator("#usage-content .metric-row").filter(has=page.get_by_text(f"{label} · {slot}", exact=True))
-        await expect(row.get_by_text(f"使用率 {value}", exact=True)).to_be_visible()
+        await expect(row.get_by_text(value, exact=True)).to_be_visible()
         await expect(row.get_by_text(deadline.date().isoformat(), exact=False)).to_be_visible()
     other = page.locator(".metric-quota-group").filter(has=page.get_by_role("heading", name="別枠", exact=True))
     await expect(other.locator("h5")).to_have_text(label)
@@ -527,7 +527,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(card).to_be_visible()
     await expect(headings).to_have_text(["Claude", "Antigravity"])
     await expect(card.locator(".metric-row h5")).to_have_text("週")
-    await expect(card.locator(".metric-percent")).to_have_text("使用率 60%")
+    await expect(card.locator(".metric-percent")).to_have_text("60%")
     await expect(card.get_by_text("観測残量 40%")).to_have_count(0)
     await expect(card.get_by_text(re.compile(r"\d{4}-\d\d-\d\d\(.\) \d\d:\d\d")).filter(visible=True)).to_have_count(1)
     await expect(card.get_by_text("JST")).to_have_count(0)
@@ -541,14 +541,14 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
         await expect(page.get_by_role("progressbar", name="Antigravityを再取得中")).to_be_visible()
         await expect(card).not_to_contain_text("前回")
         await expect(provider_heading).to_be_visible()
-        await expect(card.get_by_text("使用率 60%", exact=True)).to_be_visible()
+        await expect(card.get_by_text("60%", exact=True)).to_be_visible()
     finally:
         release.set()
     await expect(page.get_by_role("progressbar", name="Antigravityを再取得中")).to_be_hidden()
     await expect(card.locator("summary")).to_have_count(0)
     await expect(card).not_to_contain_text("前回")
     await expect(card).not_to_contain_text("観測")
-    await expect(card.get_by_text("使用率 60%", exact=True)).to_be_visible()
+    await expect(card.get_by_text("60%", exact=True)).to_be_visible()
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
     await expect(page.locator("#update-status")).to_be_hidden()
 

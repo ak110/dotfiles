@@ -138,6 +138,7 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
   if (typeof event.html === "string") {
     const formatted = document.createElement("div");
     formatted.className = "markdown-body event-markdown";
+    formatted.dataset.density = "document";
     formatted.innerHTML = event.html;
     block.append(formatted);
     decorateWiReferences(formatted);

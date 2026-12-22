@@ -71,7 +71,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   const ratio = limited ? budget.used_usd / limit : NaN;
   const ceiling = Number.isFinite(limit) && limit > 0 ?
     (unknown ? "USD " : "") + (limit < 0.5 ? "1未満" : Math.round(limit)) : budget.unlimited === true ? "無制限" : "無効";
-  row.append(rowHead(heading, limited ? `使用率 ${percent.format(ratio)}` : ""));
+  row.append(rowHead(heading, limited ? percent.format(ratio) : ""));
   const tiny = budget.used_usd < 0.5 && (budget.used_usd > 0 || budget.usage_state === "positive");
   const oldZero = budget.used_usd === 0 && (timing.old || !recentlyObserved(timing.observed * 1000));
   const spend = unknown ? "不明" : tiny ? "USD 1未満" : oldZero ? "最終取得時 USD 0" : formatUsd(budget.used_usd, {whole: true});
