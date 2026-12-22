@@ -133,6 +133,12 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ("atk config show", False),
         ("atk config set session_review_auto_start false", False),
         ('atk config update <<\'JSON\'\n{"action":"temporary-clear"}\nJSON', True),
+        ('atk config update <<\'JSON\'\n{"action":"temporary-clear","key":"review_models"}\nJSON', True),
+        *(
+            (f'atk config update <<\'JSON\'\n{{"action":"{action}","key":"{key}","value":"x"}}\nJSON', protected)
+            for action in ("clear", "temporary", "temporary-value", "temporary-remove")
+            for key, protected in (("review_models", False), ("claude_payg_weekly_budget_usd", True))
+        ),
         ('atk config update <<\'JSON\'\n{"action":"set","key":"review_models","value":"claude:opus/medium"}\nJSON', False),
         ('atk config update <<\'JSON\'\n{"action":"set","key":"session_review_auto_start","value":"false"}\nJSON', False),
         ("atk config update < request.json", True),

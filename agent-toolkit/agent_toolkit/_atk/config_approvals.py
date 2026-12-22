@@ -143,6 +143,8 @@ def protects_update(operation: object) -> bool:
     if action in ("repo", "array-add", "array-remove"):
         return False
     key = operation.get("key")
+    if action in ("clear", "temporary", "temporary-value", "temporary-remove") and key in usage_settings.STAGE_MODEL_KEYS:
+        return False
     return action != "set" or not isinstance(key, str) or key in PROTECTED_POLICY_KEYS
 
 

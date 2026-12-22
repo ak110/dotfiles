@@ -35,7 +35,6 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 
 共通設定と一時指定は、エージェントも利用枠の使い方に合わせて確認なしで変える。
 ただし執筆（`write_models`）は、基本はユーザーが選んだ値のまま使う。
-private-notesがない場合は、`atk serve`の設定画面で対象のキーを検索し、自分で値を入力して保存する。
 
 Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<provider>/<model>[@<effort>]` と書く。
 推論強度（effort）を省くと `medium` を使う。
