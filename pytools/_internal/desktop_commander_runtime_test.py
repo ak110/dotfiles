@@ -1,4 +1,7 @@
+import os
 import pathlib
+import shutil
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -59,3 +62,59 @@ def test_verify_rejects_non_executable_python(tmp_path: pathlib.Path) -> None:
     (tmp_path / "pythonw.exe").touch()
     with pytest.raises(OSError):
         runtime._verify(tmp_path, ())
+
+
+def _npm_install(root: pathlib.Path, package: str) -> pathlib.Path:
+    """miseと同じく、入口をリンクで置き、依存をリンク先の隣に置く。  pyfltr: allow-comment"""
+    modules = root / "node_modules"
+    isolated = modules / f".mise/{package}@1/node_modules"
+    for name, source in (
+        (package, '#!/usr/bin/env node\nimport "dependency";\nthrow new Error("started");\n'),
+        ("dependency", "export {};\n"),
+    ):
+        (isolated / name).mkdir(parents=True)
+        (isolated / name / "package.json").write_text('{"type": "module", "main": "index.js"}', encoding="utf-8")
+        (isolated / name / "index.js").write_text(source, encoding="utf-8")
+    link = modules / package
+    if os.name == "nt":
+        command = ["cmd", "/d", "/c", "mklink", "/J", str(link), str(isolated / package)]
+        subprocess.run(command, check=True, capture_output=True, timeout=10)
+    else:
+        link.symlink_to(isolated / package, target_is_directory=True)
+    return link / "index.js"
+
+
+def test_prepare_requires_resolvable_dependencies(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    base = tmp_path / "python"
+    monkeypatch.setattr(runtime.sys, "base_prefix", str(base))
+    (base / "Lib").mkdir(parents=True)
+    (base / "Lib/os.py").touch()
+    (base / "pythonw.exe").touch()
+    node = tmp_path / "node.exe"
+    node.touch()
+    command = ["node", "-p", "process.execPath"]
+    installed = pathlib.Path(
+        subprocess.run(command, check=True, capture_output=True, encoding="utf-8", timeout=10).stdout.strip()
+    )
+    execute = runtime._run
+
+    def run(_directory: pathlib.Path, executable: str, *arguments: str) -> None:
+        # 100MBを超えるNodeは複製せず、導入済みの実体で入口を確かめる。  pyfltr: allow-comment
+        if executable == "node.exe":
+            execute(installed.parent, installed.name, *arguments)
+
+    monkeypatch.setattr(runtime, "_run", run)
+    gateway = _npm_install(tmp_path / "gateway", "gateway")
+    commander = _npm_install(tmp_path / "commander", "commander")
+
+    launch = runtime.prepare(node, gateway, commander)
+
+    assert runtime.prepare(node, gateway, commander) == launch
+    shutil.rmtree(launch[3].parent.parent / "dependency")
+    with pytest.raises(OSError, match="ERR_MODULE_NOT_FOUND"):
+        runtime.prepare(node, gateway, commander)
+    broken = _npm_install(tmp_path / "broken", "commander")
+    shutil.rmtree(broken.resolve().parent.parent / "dependency")
+    with pytest.raises(OSError, match="ERR_MODULE_NOT_FOUND"):
+        runtime.prepare(node, gateway, broken)

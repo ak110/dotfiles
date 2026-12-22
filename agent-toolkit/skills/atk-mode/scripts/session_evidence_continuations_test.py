@@ -226,6 +226,9 @@ def test_only_the_final_wait_statement_counts() -> None:
     assert continuations.return_state("待機中: task-1", role) == "wait"
     assert continuations.return_state("途中経過\n待機中: task-1", role) == "wait"
     assert continuations.return_state("状態: completed\n待機中: task-1", role) == "completed"
+    assert continuations.return_state("結果をまとめます。\n\n状態: completed\n\n結果: 済", role) == "completed"
+    assert continuations.return_state("引用:\n> 状態: completed\n結果: 途中", role) == "no_success_line"
+    assert continuations.return_state("引用:\n```\n状態: completed\n```\n結果: 途中", role) == "no_success_line"
     assert continuations.return_state("待機中: task-1\n途中経過", role) == "no_success_line"
 
 
