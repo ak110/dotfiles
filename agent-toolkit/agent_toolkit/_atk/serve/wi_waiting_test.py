@@ -71,7 +71,9 @@ async def test_waiting_answer_api_keeps_dependent_awi_held(tmp_path: pathlib.Pat
         json={"filename": "held.md", "state": "hold", "answer": "この方針で進める", "expected_content": content},
     )
     assert response.status_code == 200
-    assert await response.get_json() == {"changed": True, "state": "hold"}
+    payload = await response.get_json()
+    assert (payload["changed"], payload["state"]) == (True, "hold")
+    assert payload["entry"] == (await (await client.get("/api/entries/held.md")).get_json())["entry"]
     assert path.read_text(encoding="utf-8").endswith(uwi.ANSWER_MARKER + "\nこの方針で進める\n")
     remaining = await (await client.get("/api/entries?view=waiting&page=1")).get_json()
     assert [(item["filename"], item["answered"]) for item in remaining["entries"]] == [("held.md", True)]
@@ -79,8 +81,8 @@ async def test_waiting_answer_api_keeps_dependent_awi_held(tmp_path: pathlib.Pat
     assert dependent.read_text(encoding="utf-8") == before
 
 
-def test_waiting_controls_preserve_search_and_advance_after_success_only() -> None:
-    """選択は未送信、失敗・二重クリックは同じ入力を保ち、保存成功だけ次項目へ進む。"""
+def test_waiting_controls_preserve_search_and_move_only_by_next() -> None:
+    """選択は未送信、失敗・二重クリックは同じ入力を保ち、保存しても移らず、「次へ」だけが隣へ移る。  pyfltr: allow-comment"""
     result = _run_node_ui("""
 bindEvents();
 elements['search-input'].value = '検索入力';
@@ -104,39 +106,51 @@ fetchHandler = async (url, options) => {
   if (options.method === 'POST') {
     await new Promise(resolve => { release = resolve; });
     return {ok: !fail, status: fail ? 409 : 200, json: async () => fail
-      ? {error: '保存失敗', code: 'lock_conflict'} : {changed: true, state: 'hold'}};
+      ? {error: '保存失敗', code: 'lock_conflict'} : {changed: true, state: 'hold',
+        entry: {...first, content: '保存後', answered: true, answer: 'はい'}}};
   }
   if (url.endsWith('/z.md')) return {ok: true, json: async () => ({entry: last})};
-  return {ok: true, json: async () => ({entries: [last], warnings: [],
-    pagination: {page: 1, page_size: 100, page_count: 1, total_count: 1}})};
+  return {ok: true, json: async () => ({entries: [first, last], warnings: [],
+    pagination: {page: 1, page_size: 100, page_count: 1, total_count: 2}})};
 };
-const saving = saveAnswer({next: true});
+const saving = saveAnswer();
 await Promise.resolve(); await Promise.resolve();
-await saveAnswer({next: true});
+await saveAnswer();
 release(); await saving;
 const failed = {filename: currentEntry.filename, input: elements['answer-input'].value,
   posts: fetchCalls.filter(call => call.options.method === 'POST').length};
 fail = false;
-const success = saveAnswer({next: true});
+const success = saveAnswer();
 await Promise.resolve(); await Promise.resolve();
 release(); await success;
-const advanced = {filename: currentEntry.filename, input: elements['answer-input'].value,
-  progress: elements['waiting-progress'].textContent};
-await skipWaitingAnswer();
+const shown = () => ({filename: currentEntry.filename, input: elements['answer-input'].value,
+  open: elements['detail-dialog'].open, progress: elements['waiting-progress'].textContent,
+  disabled: ['waiting-previous-button', 'waiting-next-button'].map(id => elements[id].disabled)});
+const saved = shown();
+await moveWaiting(1);
+const moved = shown();
 setDisplayMode('search');
-process.stdout.write(JSON.stringify({query, selected, failed, advanced,
-  closed: !elements['detail-dialog'].open, search: buildQuery().toString(),
+process.stdout.write(JSON.stringify({query, selected, failed, saved, moved,
+  search: buildQuery().toString(),
   bodies: fetchCalls.filter(call => call.options.method === 'POST').map(call => JSON.parse(call.options.body))}));
 """)
     assert result["query"] == "view=waiting&page=1"
     assert result["selected"] == {"value": "はい", "calls": 0}
     assert result["failed"] == {"filename": "a.md", "input": "はい", "posts": 1}
-    assert result["advanced"] == {
+    assert result["saved"] == {
+        "filename": "a.md",
+        "input": "はい",
+        "open": True,
+        "progress": "判断待ち 1 / 2件",
+        "disabled": [True, False],
+    }
+    assert result["moved"] == {
         "filename": "z.md",
         "input": "",
-        "progress": "判断待ち一覧 1 / 1件（次へは未回答の質問と未確認の報告・返事のみ）",
+        "open": True,
+        "progress": "判断待ち 2 / 2件",
+        "disabled": [False, True],
     }
-    assert result["closed"] is True
     assert "q=%E6%A4%9C%E7%B4%A2%E5%85%A5%E5%8A%9B" in result["search"]
     assert "status=hold" in result["search"]
     assert "target_repo=example%2Fsearch" in result["search"]
@@ -146,58 +160,51 @@ process.stdout.write(JSON.stringify({query, selected, failed, advanced,
     ]
 
 
-def test_report_detail_confirms_with_adopt_and_advances_in_waiting() -> None:
+def test_report_detail_confirms_with_adopt_and_stays_open_in_waiting() -> None:
     result = _run_node_ui("""
 bindEvents();
 const report = {kind: 'uwi', state: 'hold', filename: 'a.md', answered: null, report: true,
   content: '原文a', frontmatter_entries: [], question_type: 'report', answer: ''};
 const next = {kind: 'uwi', state: 'inbox', filename: 'z.md', answered: false, report: false,
   content: '原文z', frontmatter_entries: [], question_type: 'yes-no', answer: ''};
-const controls = () => Object.fromEntries(['answer-row', 'save-answer-button', 'save-next-answer-button',
-  'confirm-report-button', 'confirm-report-next-button', 'adopt-button']
-  .map(id => [id, elements[id].hidden]));
+const controls = () => Object.fromEntries(['answer-row', 'save-answer-button', 'confirm-report-button',
+  'waiting-navigation', 'adopt-button'].map(id => [id, elements[id].hidden]));
 displayEntry(report);
 openDetailDialog(null);
 const normal = {...controls(), label: elements['answer-panel'].getAttribute('aria-label')};
+let confirmed = false;
 fetchHandler = async (url, options) => {
-  if (options.method === 'POST') return {ok: true, json: async () => ({changed: true})};
+  if (options.method === 'POST') {
+    confirmed = true;
+    return {ok: true, json: async () => ({changed: true})};
+  }
   if (url.endsWith('/z.md')) return {ok: true, json: async () => ({entry: next})};
+  if (url.endsWith('/a.md')) {
+    return {ok: true, json: async () => ({entry: confirmed ? {...report, state: 'adopted', content: '採用後'} : report})};
+  }
   return {ok: true, json: async () => ({entries: [next], warnings: [],
     pagination: {page: 1, page_size: 100, page_count: 1, total_count: 1}})};
 };
 setDisplayMode('waiting');
 entries = [report, next];
 pagination.total_count = 2;
-displayEntry(report);
-openDetailDialog(null);
-const waiting = {...controls(), skip: elements['skip-answer-button'].textContent};
-await confirmReport({next: true});
+await selectEntry(report);
+const waiting = controls();
+await confirmReport();
 const posts = fetchCalls.filter(call => call.options.method === 'POST')
   .map(call => ({url: call.url, body: JSON.parse(call.options.body)}));
-const advanced = {filename: currentEntry.filename, skip: elements['skip-answer-button'].textContent,
-  answerRow: elements['answer-row'].hidden};
-process.stdout.write(JSON.stringify({normal, waiting, posts, advanced}));
+const stayed = {filename: currentEntry.filename, state: currentEntry.state, open: elements['detail-dialog'].open,
+  confirm: elements['confirm-report-button'].hidden, next: elements['waiting-next-button'].disabled};
+await moveWaiting(1);
+const moved = {filename: currentEntry.filename, answerRow: elements['answer-row'].hidden};
+process.stdout.write(JSON.stringify({normal, waiting, posts, stayed, moved}));
 """)
-    assert result["normal"] == {
-        "answer-row": True,
-        "save-answer-button": True,
-        "save-next-answer-button": True,
-        "confirm-report-button": False,
-        "confirm-report-next-button": True,
-        "adopt-button": True,
-        "label": "報告の確認",
-    }
-    assert result["waiting"] == {
-        "answer-row": True,
-        "save-answer-button": True,
-        "save-next-answer-button": True,
-        "confirm-report-button": True,
-        "confirm-report-next-button": False,
-        "adopt-button": True,
-        "skip": "確認せず次へ",
-    }
+    controls = {"answer-row": True, "save-answer-button": True, "confirm-report-button": False, "adopt-button": True}
+    assert result["normal"] == {**controls, "waiting-navigation": True, "label": "報告の確認"}
+    assert result["waiting"] == {**controls, "waiting-navigation": False}
     assert result["posts"] == [{"url": "/atk/api/entries/adopt", "body": {"filenames": ["a.md"], "state": "hold"}}]
-    assert result["advanced"] == {"filename": "z.md", "skip": "保存せず次へ", "answerRow": False}
+    assert result["stayed"] == {"filename": "a.md", "state": "adopted", "open": True, "confirm": True, "next": False}
+    assert result["moved"] == {"filename": "z.md", "answerRow": False}
 
 
 @pytest.mark.parametrize("code", ["edit_conflict", "sync_incomplete"])
@@ -206,36 +213,46 @@ def test_waiting_failure_preserves_input_and_current_item(code: str) -> None:
     result = _run_node_ui(
         """
 setDisplayMode('waiting');
+const moveButtonsEnabled = () => !elements['waiting-next-button'].disabled;
+entries = [{filename: 'a.md'}, {filename: 'z.md'}];
 displayEntry({kind: 'uwi', state: 'processing', filename: 'a.md', important: false, answered: false,
   content: '原文', frontmatter_entries: [], question_type: 'free-form', answer: ''});
 openDetailDialog(null);
+detailOriginKey = 'a.md';
 elements['answer-input'].value = '入力中';
 fetchHandler = async (url, options) => {
   if (options.method === 'POST') {
     return {ok: false, status: 409, json: async () => ({error: '保存失敗', code: CODE})};
   }
   if (url.endsWith('/a.md')) {
-    return {ok: true, json: async () => ({entry: {...currentEntry, content: '外部からの更新'}})};
+    return {ok: true, json: async () => ({entry: CODE === 'sync_incomplete'
+      ? {...currentEntry, content: '保存後', answered: true, answer: '入力中'}
+      : {...currentEntry, content: '外部からの更新'}})};
   }
-  throw new Error('次の項目と一覧は取得しない');
+  if (url.includes('/api/entries?')) {
+    return {ok: true, json: async () => ({entries, warnings: [],
+      pagination: {page: 1, page_size: 100, page_count: 1, total_count: 2}})};
+  }
+  throw new Error('隣の項目は取得しない');
 };
-await saveAnswer({next: true});
+await saveAnswer();
 process.stdout.write(JSON.stringify({filename: currentEntry.filename, input: elements['answer-input'].value,
-  open: elements['detail-dialog'].open, disabled: elements['save-next-answer-button'].disabled,
-  skip: elements['skip-answer-button'].disabled, requests: fetchCalls.map(call => call.url.split('/').at(-1))}));
+  open: elements['detail-dialog'].open, disabled: elements['save-answer-button'].disabled,
+  movable: moveButtonsEnabled(), details: fetchCalls.filter(call => call.url.endsWith('.md')).length}));
 """.replace("CODE", repr(code))
     )
     assert result == {
         "filename": "a.md",
         "input": "入力中",
         "open": True,
-        "disabled": True,
-        "skip": False,
-        "requests": ["answer", "a.md"] if code == "edit_conflict" else ["answer"],
+        # commitだけ失敗した回答は保存済みなので、続けて直せる。  pyfltr: allow-comment
+        "disabled": code == "edit_conflict",
+        "movable": True,
+        "details": 1,
     }
 
 
-def test_waiting_next_ignores_stale_list_and_changed_candidates() -> None:
+def test_waiting_next_ignores_stale_list_and_missing_neighbor() -> None:
     result = _run_node_ui("""
 setDisplayMode('waiting');
 const entry = name => ({kind: 'uwi', state: 'inbox', filename: name, important: false, answered: false,
@@ -248,30 +265,29 @@ currentPage = 2;
 const stale = loadEntries();
 currentPage = 1;
 fetchHandler = async url => {
-  if (url.endsWith('/b.md')) return {ok: true, json: async () => ({entry: {...entry('b.md'), answered: true}})};
-  if (url.endsWith('/c.md')) return {ok: false, status: 404, json: async () => ({error: '消失'})};
-  if (url.endsWith('/d.md')) return {ok: true, json: async () => ({entry: {...entry('d.md'), state: 'adopted'}})};
-  if (url.endsWith('/z.md')) return {ok: true, json: async () => ({entry: entry('z.md')})};
-  return {ok: true, json: async () => ({entries: ['a.md', 'b.md', 'c.md', 'd.md', 'z.md'].map(entry),
-    warnings: [], pagination: {page: 1, page_size: 100, page_count: 1, total_count: 5}})};
+  if (url.endsWith('/b.md')) return {ok: false, status: 404, json: async () => ({error: '消失'})};
+  if (url.endsWith('/c.md')) return {ok: true, json: async () => ({entry: {...entry('c.md'), answered: true}})};
+  return {ok: true, json: async () => ({entries: ['a.md', 'b.md', 'c.md', 'z.md'].map(entry),
+    warnings: [], pagination: {page: 1, page_size: 100, page_count: 1, total_count: 4}})};
 };
-await skipWaitingAnswer();
+await moveWaiting(1);
 oldList({ok: true, json: async () => ({entries: [first], warnings: [],
   pagination: {page: 1, page_size: 100, page_count: 1, total_count: 1}})});
 await stale;
 process.stdout.write(JSON.stringify({filename: currentEntry.filename, keys: entries.map(item => item.filename),
   pending: userListOperationPending || listRequestPending}));
 """)
-    assert result == {"filename": "z.md", "keys": ["a.md", "b.md", "c.md", "d.md", "z.md"], "pending": False}
+    assert result == {"filename": "c.md", "keys": ["a.md", "b.md", "c.md", "z.md"], "pending": False}
 
 
 @pytest.mark.parametrize("change", ["answered", "moved"])
-def test_waiting_external_change_keeps_typed_answer_and_allows_skip(change: str) -> None:
+def test_waiting_external_change_keeps_typed_answer_and_allows_move(change: str) -> None:
     result = _run_node_ui(
         """
 setDisplayMode('waiting');
 const first = {kind: 'uwi', state: 'hold', filename: 'a.md', important: false, answered: false,
   content: '原文', frontmatter_entries: [], question_type: 'free-form', answer: ''};
+entries = [first, {...first, filename: 'z.md'}];
 fetchHandler = async () => ({ok: true, json: async () => ({entry: first})});
 await selectEntry(first);
 elements['answer-input'].value = '編集中';
@@ -280,21 +296,22 @@ fetchHandler = async () => ({ok: true, json: async () => ({entry: {...first, con
 await reloadOpenDetailFromExternalChange();
 process.stdout.write(JSON.stringify({filename: currentEntry.filename, input: elements['answer-input'].value,
   open: elements['detail-dialog'].open, hidden: elements['answer-panel'].hidden,
-  disabled: elements['save-next-answer-button'].disabled, skip: elements['skip-answer-button'].disabled}));
+  disabled: elements['save-answer-button'].disabled, next: elements['waiting-next-button'].disabled}));
 """.replace("CHANGE", repr(change))
     )
-    assert result == {"filename": "a.md", "input": "編集中", "open": True, "hidden": False, "disabled": True, "skip": False}
+    assert result == {"filename": "a.md", "input": "編集中", "open": True, "hidden": False, "disabled": True, "next": False}
 
 
 @pytest.mark.parametrize("mode", ["waiting", "normal", "search"])
 @pytest.mark.parametrize("typed", ["", "編集中"])
-def test_external_deletion_keeps_waiting_detail_until_explicit_skip(mode: str, typed: str) -> None:
+def test_external_deletion_keeps_waiting_detail_until_explicit_move(mode: str, typed: str) -> None:
     result = _run_node_ui(
         """
 setDisplayMode(MODE);
 const first = {kind: 'uwi', state: 'hold', filename: 'a.md', important: false, answered: false,
   content: '質問の原文', frontmatter_entries: [], question_type: 'free-form', answer: ''};
 const next = {...first, filename: 'z.md', content: '次の質問'};
+entries = [first, next];
 fetchHandler = async () => ({ok: true, json: async () => ({entry: first})});
 await selectEntry(first);
 elements['answer-input'].value = TYPED;
@@ -302,22 +319,22 @@ fetchHandler = async () => ({ok: false, status: 404, json: async () => ({error: 
 await reloadOpenDetailFromExternalChange();
 const before = {filename: currentEntry?.filename || null, content: currentEntry?.content || null,
   input: elements['answer-input'].value, open: elements['detail-dialog'].open,
-  saveDisabled: elements['save-next-answer-button'].disabled, skipDisabled: elements['skip-answer-button'].disabled};
-const beforeSkipRequests = fetchCalls.length;
+  saveDisabled: elements['save-answer-button'].disabled, nextDisabled: elements['waiting-next-button'].disabled};
+const beforeMoveRequests = fetchCalls.length;
 if (MODE === 'waiting') {
-  await saveAnswer({next: true});
+  await saveAnswer();
   fetchHandler = async url => ({ok: true, json: async () => url.endsWith('/z.md')
     ? {entry: next} : {entries: [next], warnings: [],
       pagination: {page: 1, page_size: 100, page_count: 1, total_count: 1}}});
-  await skipWaitingAnswer();
+  await moveWaiting(1);
 }
-process.stdout.write(JSON.stringify({before, beforeSkipRequests,
+process.stdout.write(JSON.stringify({before, beforeMoveRequests,
   mutations: fetchCalls.filter(call => call.options.method === 'POST' || call.options.method === 'PUT').length,
   after: {filename: currentEntry?.filename || null, input: elements['answer-input'].value,
     open: elements['detail-dialog'].open}}));
 """.replace("MODE", repr(mode)).replace("TYPED", repr(typed))
     )
-    assert result["beforeSkipRequests"] == 2
+    assert result["beforeMoveRequests"] == 2
     assert result["mutations"] == 0
     if mode == "waiting":
         assert result["before"] == {
@@ -326,7 +343,7 @@ process.stdout.write(JSON.stringify({before, beforeSkipRequests,
             "input": typed,
             "open": True,
             "saveDisabled": True,
-            "skipDisabled": False,
+            "nextDisabled": False,
         }
         assert result["after"] == {"filename": "z.md", "input": "", "open": True}
     else:
@@ -391,7 +408,7 @@ async def test_unconfirmed_replies_stay_waiting_until_user_confirms(
     assert await waiting() == []
 
 
-def test_waiting_advances_to_closed_reply_and_confirms_it() -> None:
+def test_waiting_moves_to_closed_reply_and_confirms_it() -> None:
     result = _run_node_ui("""
 bindEvents();
 const reply = {kind: 'uwi', state: 'adopted', filename: 'b.md', answered: true, report: false, unconfirmed_reply: true,
@@ -399,9 +416,12 @@ const reply = {kind: 'uwi', state: 'adopted', filename: 'b.md', answered: true, 
   content: '原文b', frontmatter_entries: [], question_type: 'choice', choices: [], answer: null, answer_editable: false};
 const first = {...reply, state: 'inbox', filename: 'a.md', content: '原文a'};
 fetchHandler = async (url, options) => {
-  if (options.method === 'POST') return {ok: true, json: async () => ({changed: true})};
-  if (url.endsWith('/b.md')) return {ok: true, json: async () => ({entry: reply})};
-  return {ok: true, json: async () => ({entries: [{...first, unconfirmed_reply: undefined}, reply], warnings: [],
+  if (options.method === 'POST') {
+    Object.assign(reply, {unconfirmed_reply: false, content: '確認後の原文b'});
+    return {ok: true, json: async () => ({changed: true})};
+  }
+  if (url.includes('/b.md')) return {ok: true, json: async () => ({entry: {...reply}})};
+  return {ok: true, json: async () => ({entries: [first, {...reply}], warnings: [],
     pagination: {page: 1, page_size: 100, page_count: 1, total_count: 2}})};
 };
 setDisplayMode('waiting');
@@ -409,17 +429,18 @@ entries = [first, reply];
 pagination.total_count = 2;
 displayEntry(first);
 openDetailDialog(null);
-const before = {confirm: elements['confirm-report-next-button'].hidden, skip: elements['skip-answer-button'].textContent};
-await confirmReport({next: true});
-const advanced = {filename: currentEntry.filename, confirm: elements['confirm-report-next-button'].hidden};
+await moveWaiting(1);
+const moved = {filename: currentEntry.filename, confirm: elements['confirm-report-button'].hidden};
+await confirmReport();
+const confirmed = {open: elements['detail-dialog'].open, unconfirmed: currentEntry.unconfirmed_reply};
 const post = fetchCalls.find(call => call.options.method === 'POST');
-process.stdout.write(JSON.stringify({before, advanced, url: post.url, body: JSON.parse(post.options.body)}));
+process.stdout.write(JSON.stringify({moved, confirmed, url: post.url, body: JSON.parse(post.options.body)}));
 """)
     assert result == {
-        "before": {"confirm": False, "skip": "確認せず次へ"},
-        "advanced": {"filename": "b.md", "confirm": False},
+        "moved": {"filename": "b.md", "confirm": False},
+        "confirmed": {"open": True, "unconfirmed": False},
         "url": "/atk/api/entries/confirm-reply",
-        "body": {"filename": "a.md", "expected_content": "原文a"},
+        "body": {"filename": "b.md", "expected_content": "原文b"},
     }
 
 
@@ -441,5 +462,8 @@ async def test_closing_without_reply_keeps_only_free_text_posts_waiting(
         answer_dispositions='{"1-q.md": {"reason": "答えはAWIの本文に書いた"}}',
     )
     app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
-    payload = await (await app.test_client().get("/api/entries?view=waiting")).get_json()
+    client = app.test_client()
+    payload = await (await client.get("/api/entries?view=waiting")).get_json()
     assert [entry["filename"] for entry in payload["entries"]] == waiting
+    detail = (await (await client.get("/api/entries/1-q.md")).get_json())["entry"]
+    assert "答えはAWIの本文に書いた" in detail["body_html"]

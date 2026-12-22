@@ -36,7 +36,7 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 自分で設定画面から保存するときに承認は要らない。
 手元のエージェントに共通設定や一時指定の変更を頼むときは、変更する工程を指定する。
 対話中のClaude Codeでは確認に答え、Codexや委譲した担当ではエージェントが出す承認のUWIに答える。
-`atk serve`の「ワークアイテム」で「判断待ち」から承認のUWIを開き、回答を保存する。
+`atk serve`の「ワークアイテム」で「判断待ち」から承認のUWIを開き、回答を送信する。
 private-notesがない場合は、`atk serve`の設定画面で対象のキーを検索し、自分で値を入力して保存する。
 
 Claude・Codex・agyは `<engine>:<model>[/<effort>]`、OpenCodeは `opencode:<provider>/<model>[@<effort>]` と書く。

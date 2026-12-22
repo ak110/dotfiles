@@ -8,7 +8,8 @@
 - **質問UWI**: `atk wi add --type=uwi --question-file <JSON絶対パス> --source=<source>`で1問1件のJSON（`question`・2択以上の`choices`・`[出所: ...]`付きの`reason`・`verification`・任意の`body`）を渡す。
 - **スレッドでの往復**: 追加確認は`atk wi reply <UWI> --question-file`、連絡は`atk wi reply <UWI> --body-file`を使う。
   完了時は`atk wi adopt <UWI> --reply "<一言>" --answer-dispositions <JSON>`で閉じる。
-  ユーザーの質問への答えは`atk wi reply`で返し、閉じる時機は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
+  ユーザーの質問への答えは、残る判断がなければ閉じる時の`--reply`で、続きがあれば`atk wi reply`で返す。
+  詳細は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
 
 ## 載せる情報
 
@@ -66,6 +67,7 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 
 - `質問原稿`: 保存予定の質問JSONの絶対パス。
 - `根拠の所在`: 前提となる操作・制約・認可の参照箇所。
+  承認を求める質問では、承認を求める条文かユーザーの指示の所在と、その計画で実際に誰に何が起きるかを含める。
   人間由来のAWIの一部を見送るときは、求められた成果と内部手段を分ける。
   成果を保ったまま内部手順・規範の整理や検証規模だけを変えるなら、質問せずにQCDで決めて報告する。
 
@@ -77,12 +79,12 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 
 ```text
 判定: ask_user
-理由: <ユーザーにしかできない決定・操作、外部仕様の認識合わせ、または明示された一案の方針確認が必要な理由と根拠>
+理由: <ユーザーにしかできない決定・操作、外部仕様の認識合わせ、または明示された一案の方針確認が必要な理由と根拠。承認が要る操作では、実際に起きることと、承認を求める条文かユーザーの指示>
 ```
 
 ```text
 判定: agent_decides
-理由: <起草者が判断する事項と根拠>
+理由: <起草者が判断する事項と根拠。根拠から分からないことがあれば、起草者が操作の前に確かめる事項>
 ```
 
 ```text
@@ -100,6 +102,7 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 - `ask_user`: 質問JSONの`frontmatter`に`"question_review": {"session": "<判定担当のsession_id>"}`を書いて保存する。
   判定と理由は`atk`が担当のセッションの記録から取り込むため、自分では書かない。
 - `agent_decides`: 保存せず、理由に沿って自分で決める。
+  確かめる事項が書かれていれば操作の前に確かめ、承認が要る操作に当たると分かれば、根拠を足して判定し直す。
 - `rewrite`: 理由が示す箇所を直し、同じ担当へ`send_message`で直した原稿の判定を頼む。
 
 `question_review`は判定した原稿にだけ書く。

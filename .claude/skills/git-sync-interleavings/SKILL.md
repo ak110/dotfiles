@@ -1,5 +1,5 @@
 ---
-verified-digest: f4efebaf72ecaf73dba107cd774cb1014461fba6eef30321cef10188543f3b51
+verified-digest: 172eb0ddc7075a9db70c5b37e0247b8e5325a7d88fa6ba1ff0fe2d466a78e81c
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -338,3 +338,5 @@ Linuxで上のシナリオを再実行し、違反はなかった。
   同日、公開済みの`develop`（bcfe09e2dd）を取り込んだ後は、増えた変更が`message_box.py`だけで同期の順序を変えないため、伝言の6シナリオだけを再実行し、違反はなかった。
   同日、返事なしで閉じたUWIにも印を付ける変更（`wi/mutations/transitions.py`）の後に、網羅検査と補助試験の38件（1,571秒、4プロセス）を再実行し、違反はなかった。
   同日、`develop`（e862429de4）と合わせた後に、Linuxで網羅検査の10件（1,776秒）、伝言の6シナリオ、補助試験を再実行し、違反はなかった。
+  同日、未確認の返事を持つUWIを退避しないことの試験を`archive_writer_test.py`へ足した。
+  同期の処理は変えていないため、退避・裏の同期・一括操作・復元の補助試験だけを再実行し、成功した。

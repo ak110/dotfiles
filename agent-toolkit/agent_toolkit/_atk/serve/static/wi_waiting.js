@@ -1,6 +1,9 @@
-// 判断待ちUWIの連続確認と次の項目への移動。
+// 判断待ちの一覧の並びで、開いている詳細から前後の項目へ移る。 pyfltr: allow-comment
 import {
-  MUTABLE_STATES, byId, wiState
+  setBusy
+} from "./common.js";
+import {
+  byId, wiState
 } from "./wi_state.js";
 import {
   applyPagination, beginUserListOperation, endUserListOperation
@@ -12,97 +15,102 @@ import {
   buildQuery, renderEntries
 } from "./wi_list_render.js";
 import {
-  answerInputChanged, answerWord, closeDetailDialog, displayEntry, focusLatestPost, syncDetailMutationAvailability
+  answerInputChanged, displayEntry, focusLatestPost, syncDetailMutationAvailability
 } from "./wi_detail.js";
 
-// 未確認の返事は、閉じたUWIでも確認の対象になる。 pyfltr: allow-comment
-function unsettled(entry) {
-  return entry.unconfirmed_reply === true ||
-    (entry.answered === false || entry.report === true) && MUTABLE_STATES.has(entry.state);
-}
-
-export function renderWaitingProgress() {
-  const progress = byId('waiting-progress');
-  progress.hidden = wiState.displayMode !== 'waiting' || !wiState.currentEntry;
-  if (progress.hidden) return;
-  const index = wiState.entries.findIndex(entry => entry.filename === wiState.currentEntry.filename);
-  const position = index < 0 ? null : (wiState.currentPage - 1) * wiState.pagination.page_size + index + 1;
-  progress.textContent = position === null
+export function renderWaitingNavigation() {
+  const navigation = byId('waiting-navigation');
+  const entry = wiState.currentEntry;
+  navigation.hidden = wiState.displayMode !== 'waiting' || !entry;
+  if (navigation.hidden) return;
+  const index = wiState.entries.findIndex(item => item.filename === entry.filename);
+  byId('waiting-progress').textContent = index < 0
     ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
-    : `判断待ち一覧 ${position} / ${wiState.pagination.total_count}件（次へは未回答の質問と未確認の報告・返事のみ）`;
+    : `判断待ち ${(wiState.currentPage - 1) * wiState.pagination.page_size + index + 1} / ${wiState.pagination.total_count}件`;
+  // 移動を待つ間、押したボタンは受け付けだけを止め、フォーカスを残す。 pyfltr: allow-comment
+  const waitingFor = button => wiState.waitingMovePending && button.getAttribute('aria-busy') !== 'true';
+  // 一覧はファイル名の昇順なので、一覧から外れた項目でも前後を名前の比較で決められる。 pyfltr: allow-comment
+  const [previous, next] = [byId('waiting-previous-button'), byId('waiting-next-button')];
+  previous.disabled = waitingFor(previous) ||
+    !(wiState.currentPage > 1 || wiState.entries.some(item => item.filename < entry.filename));
+  next.disabled = waitingFor(next) ||
+    !(wiState.currentPage < wiState.pagination.page_count || wiState.entries.some(item => item.filename > entry.filename));
 }
 
-export async function advanceWaiting(after, sessionGeneration, savedMessage = '') {
-  const listOperation = beginUserListOperation();
-  const stillCurrent = () => wiState.displayMode === 'waiting' && byId('detail-dialog').open &&
-    sessionGeneration === wiState.detailSessionGeneration && wiState.currentEntry?.filename === after.filename;
-  try {
-    for (let page = 1; ; page += 1) {
-      const payload = await api(`/api/entries?${buildQuery(page).toString()}`);
-      if (!stillCurrent()) return;
-      const candidates = payload.entries;
-      for (let index = 0; index < candidates.length; index += 1) {
-        const candidate = candidates[index];
-        const follows = candidate.filename > after.filename;
-        if (candidate.filename === after.filename || !unsettled(candidate) || !follows) continue;
-        let detail;
-        try {
-          detail = (await api(`/api/entries/${encodeURIComponent(candidate.filename)}`)).entry;
-        } catch (error) {
-          if (error.status === 404) continue;
-          throw error;
-        }
-        if (!stillCurrent()) return;
-        if (detail.kind !== 'uwi' || !unsettled(detail)) continue;
-        wiState.entries = candidates;
-        applyPagination(payload);
-        renderEntries(payload.warnings || []);
-        wiState.detailSessionGeneration += 1;
-        wiState.detailRequestGeneration += 1;
-        wiState.detailOriginKey = detail.filename;
-        wiState.waitingSavedFilename = '';
-        displayEntry(detail);
-        byId('detail-dialog-body').scrollTop = 0;
-        if (!focusLatestPost()) byId('detail-dialog-body').focus();
-        if (savedMessage) deliverOperationMessage(savedMessage);
-        return;
-      }
-      if (page >= (payload.pagination?.page_count || 1)) {
-        wiState.entries = candidates;
-        applyPagination(payload);
-        closeDetailDialog({force: true});
-        renderEntries(payload.warnings || []);
-        if (document.activeElement === document.body) {
-          (document.querySelector('.entry-select') ?? byId('wi-mode-waiting')).focus();
-        }
-        deliverOperationMessage(`${savedMessage}この順番での連続確認は終了しました。判断待ちは${wiState.pagination.total_count}件です。`);
-        return;
-      }
+// 指定した方向の項目を近い順に返す。`payload`は、その項目を含むページの一覧の応答。 pyfltr: allow-comment
+async function waitingNeighbors(filename, direction) {
+  const found = [];
+  let payload;
+  for (let page = 1; ; page += 1) {
+    payload = await api(`/api/entries?${buildQuery(page).toString()}`);
+    for (const entry of payload.entries) {
+      if (direction > 0 ? entry.filename > filename : entry.filename < filename) found.push({entry, payload});
     }
-  } catch (error) {
-    if (stillCurrent()) {
-      const retry = byId('skip-answer-button').textContent;
-      deliverOperationFailure(error, {
-        prefix: `${savedMessage}次の項目を取得できませんでした。入力を保持しています。「${retry}」で再試行してください。 `
-      });
-    }
-  } finally {
-    endUserListOperation(listOperation);
+    const passed = direction > 0 ? found.length > 0 : payload.entries.some(entry => entry.filename >= filename);
+    if (passed || page >= (payload.pagination?.page_count || 1)) break;
   }
+  return {found: direction > 0 ? found : found.reverse(), payload};
 }
 
-export async function skipWaitingAnswer() {
-  if (!wiState.currentEntry || wiState.displayMode !== 'waiting' || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
-  if (answerInputChanged() && !window.confirm(`入力した${answerWord(wiState.currentEntry)}を保存せずに次へ進みますか？`)) return;
-  wiState.waitingAdvancePending = true;
+function applyWaitingList(payload) {
+  wiState.entries = payload.entries;
+  applyPagination(payload);
+}
+
+export async function moveWaiting(direction) {
+  const origin = wiState.currentEntry;
+  if (!origin || wiState.displayMode !== 'waiting' || wiState.waitingMovePending || wiState.detailMutationPending) return;
+  if (answerInputChanged() && !window.confirm('変更した入力を破棄しますか？')) return;
+  const sessionGeneration = wiState.detailSessionGeneration;
+  const button = byId(direction > 0 ? 'waiting-next-button' : 'waiting-previous-button');
+  const stillCurrent = () => wiState.displayMode === 'waiting' && byId('detail-dialog').open &&
+    sessionGeneration === wiState.detailSessionGeneration && wiState.currentEntry?.filename === origin.filename;
+  const listOperation = beginUserListOperation();
+  setBusy(button, true);
+  wiState.waitingMovePending = true;
   wiState.detailMutationPending = true;
   syncDetailMutationAvailability();
+  let failure = null;
+  let exhausted = false;
   try {
-    await advanceWaiting({...wiState.currentEntry}, wiState.detailSessionGeneration);
+    const {found, payload: lastPayload} = await waitingNeighbors(origin.filename, direction);
+    for (const {entry, payload} of found) {
+      let detail;
+      try {
+        detail = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;
+      } catch (error) {
+        if (error.status === 404) continue;
+        throw error;
+      }
+      if (!stillCurrent()) return;
+      applyWaitingList(payload);
+      renderEntries(payload.warnings || []);
+      wiState.detailSessionGeneration += 1;
+      wiState.detailRequestGeneration += 1;
+      wiState.detailOriginKey = detail.filename;
+      displayEntry(detail);
+      byId('detail-dialog-body').scrollTop = 0;
+      if (!focusLatestPost()) byId('detail-dialog-body').focus();
+      return;
+    }
+    if (!stillCurrent()) return;
+    applyWaitingList(lastPayload);
+    renderEntries(lastPayload.warnings || []);
+    exhausted = true;
+  } catch (error) {
+    failure = error;
   } finally {
-    wiState.waitingAdvancePending = false;
+    setBusy(button, false);
+    wiState.waitingMovePending = false;
     wiState.detailMutationPending = false;
     wiState.detailReloadDeferred = false;
     syncDetailMutationAvailability();
+    endUserListOperation(listOperation);
   }
+  if (!stillCurrent()) return;
+  if (exhausted) deliverOperationMessage(`判断待ちの${direction > 0 ? '後ろ' : '前'}に項目はありません。`);
+  else if (failure) {
+    deliverOperationFailure(failure, {prefix: `${button.textContent.trim()}移れませんでした。入力は残っています。 `});
+  }
+  if (document.activeElement === document.body) (button.disabled ? byId('detail-dialog-body') : button).focus();
 }
