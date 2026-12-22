@@ -16,6 +16,7 @@ from typing import Literal
 
 from agent_toolkit._agents_server import shared_layout, shared_roots
 from agent_toolkit._atk import outcome
+from agent_toolkit._common import agents_db
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message
 from agent_toolkit._common.next_action import report_failure
@@ -36,6 +37,13 @@ def send_notification(
             next_action="空でない本文を`--body`か`--body-file`で渡して再実行してください",
         )
         return 5
+
+    if agent_id := (os.environ if environment is None else environment).get(agents_db.AGENT_ENV):
+        delivery = auto_message(body, source="agents-notify", kind="delivery", attributes={"from": f"delegate:{agent_id}"})
+        with agents_db.connect(state_root) as connection:
+            agents_db.post(connection, agent_id, "notice", {"sent_at": agents_db.now(), "body": delivery})
+        outcome.report_success("委譲元へ通知を1件保存した")
+        return 0
 
     identity = shared_roots.resolve_status_file_identity(os.environ if environment is None else environment)
     if identity is None or identity.host_session_id is None:
