@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-import os
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -113,41 +112,16 @@ def assignment_status(*, processable_count: int | None, assigned: bool | None) -
     return "unknown" if assigned is None else "action"
 
 
-def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: float, revision: str | None = None) -> bool:
+def current_restart(body: str, at: float) -> bool:
+    """再実装へ戻した記録より後に、その作業を始めたかを返す。記録の時刻が無ければ確かめられない。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server.progress_history import checked, read_timestamp
     from agent_toolkit._atk.wi import observation_record
-    from agent_toolkit._git import command as git
 
-    modes = observation_record.latest_lines(body)
-    if not modes or not path.is_relative_to(notes):
+    value = observation_record.read(body)
+    if value is None or value.observing:
         return False
-    mode = next((i for i, line in enumerate(modes) if line.strip()), None)
-    if mode is None or modes[mode].strip() != "- 再開区分: 再実装へ戻す":
-        return False
-    row = observation_record.records(body)[-1].body_start + mode
-    result = git.run(
-        [
-            "blame",
-            "--line-porcelain",
-            "-L",
-            f"{row + 1},{row + 1}",
-            *([revision] if revision else []),
-            "--",
-            str(path.relative_to(notes)),
-        ],
-        cwd=notes,
-        capture_output=True,
-        text=True,
-        timeout=2.0,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
-        recover_stale_lock=False,
-    )
-    if result.returncode:
-        return False
-    fields = result.stdout.splitlines()
-    if not fields or not fields[0].split() or not fields[0].split()[0].strip("0"):
-        return False
-    boundary = next((line.removeprefix("committer-time ") for line in fields if line.startswith("committer-time ")), "")
-    return boundary.isascii() and boundary.isdigit() and len(boundary) < 12 and at >= int(boundary)
+    recorded = checked(lambda: read_timestamp(value.recorded_at, at), None)
+    return recorded is not None
 
 
 type TransferStatus = Literal[
@@ -369,19 +343,14 @@ def observation_deadlines(
     for path, _, text, state, _kind in scope.entries:
         if state != constants.WI_STATE_PROCESSING or path.name not in observations or path.name in others:
             continue
-        lines = observation_record.latest_lines(text) or ()
-        if next((line.rstrip() for line in lines if line.strip()), "") != constants.OBSERVATION_ONLY_RESUME_LINE:
+        value = observation_record.read(text)
+        if value is None or not value.observing:
             continue
-        value = progress_history.evidence_field(lines, "確認期限")
-        deadline = progress_history.checked(partial(progress_history.read_timestamp, value, now, future=True), None)
+        deadline = progress_history.checked(partial(progress_history.read_timestamp, value.deadline, now, future=True), None)
         if deadline is not None and now < deadline:
             scheduled.add(path.name)
         else:
-            reason = (
-                "expired"
-                if deadline is not None
-                else ("invalid" if any(line.startswith("- 確認期限:") for line in lines) else "missing")
-            )
+            reason = "expired" if deadline is not None else ("invalid" if value.deadline is not None else "missing")
             problems.append((path.name, reason))
     return frozenset(scheduled), tuple(sorted(problems))
 
@@ -594,7 +563,7 @@ def collect_progress_findings(
                     overrun_rows.append((-elapsed, key, wi, detail))
         old_marks = {wi for target, wi in assigned.integrated_marks if target == key}
         current = {
-            entry[0].name: (entry[0], entry[2])
+            entry[0].name: entry[2]
             for entry in scope.entries
             if entry[0].name in old_marks and entry[3] in constants.WI_PROCESSABLE_STATES and entry[4] == constants.WI_TYPE_AWI
         }
@@ -602,25 +571,19 @@ def collect_progress_findings(
             scope, assigned, frozenset(entry[0].name for entry in scope.entries)
         ):
             unpushed_rows.append((key, wi))
-        for wi, (path, body) in sorted(current.items()):
+        for wi, body in sorted(current.items()):
             identity = (key, wi)
             owner = assigned.for_wi(key, wi)
             event = assigned.started.get(identity)
             reflected, waiting, _ = records.get(wi, (None, None, None))
-            resume = observation_record.latest_lines(body) or ()
-            mode = next((line.rstrip() for line in resume if line.strip()), "")
+            value = observation_record.read(body)
             if waiting is True or scope.readiness.blocked_reasons.get(wi):
                 status = "待機中"
-            elif (
-                owner is True
-                and event
-                and event[1]
-                and current_restart(scope.private_notes, path, body, event[0], scope.revision)
-            ):
+            elif owner is True and event and event[1] and current_restart(body, event[0]):
                 status = "実再開を確認"
             elif wi in observations and reflected is True:
                 status = "反映後の観測・採否が残る"
-            elif wi in ready and mode == "- 再開区分: 再実装へ戻す":
+            elif wi in ready and value is not None and not value.observing:
                 status = "再実装が残る"
             elif wi in ready and owner is False:
                 status = "処理可能・担当なし"

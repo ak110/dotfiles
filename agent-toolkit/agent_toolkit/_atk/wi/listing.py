@@ -30,7 +30,6 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
-    OBSERVATION_ONLY_RESUME_LINE,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_PROCESSABLE_STATES,
@@ -714,9 +713,8 @@ def recorded_observation_wis(snapshot: RepositorySnapshot, *, selected: frozense
     for path, _repo, text, state, kind in snapshot.entries:
         if state != WI_STATE_PROCESSING or kind != WI_TYPE_AWI:
             continue
-        lines = _wi_observation.latest_lines(text)
-        mode = next((line.rstrip() for line in lines or () if line.strip()), "")
-        if mode == OBSERVATION_ONLY_RESUME_LINE or (lines is None and path.name in selected):
+        value = _wi_observation.read(text)
+        if value.observing if value is not None else path.name in selected:
             names.append(path.name)
     return tuple(sorted(names))
 

@@ -81,9 +81,6 @@ def _notes_snapshot(notes: pathlib.Path) -> tuple[dict[str, bytes], str, str]:
     return files, head, status
 
 
-_OBSERVATION_RECORD = "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: 計画なし\n"
-
-
 _SINGLE_SHOW_TEXT = (
     "## target_repo: github.com/example/foo\n"
     "### keep.md [inbox]\n---\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n取り込む本文  \n"

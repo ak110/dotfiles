@@ -89,7 +89,7 @@ def test_integrated_report_requires_resume_record_of_deferred_wi(flow: _Flow, st
     head = integrated["integrated_head"]
     owner = pathlib.Path(lane["record_path"])
     if stale == "reimplement":
-        _observation_resume(flow, deferred, fixed, mode="再実装へ戻す")
+        _observation_resume(flow, deferred, fixed, resume="reimplement")
     else:
         _observation_resume(flow, deferred, "a" * 40)
     payload = {
@@ -113,7 +113,7 @@ def test_integrated_report_requires_resume_record_of_deferred_wi(flow: _Flow, st
     for extra in ((), ("--force", "--reason", "手動統合の対照")):
         code, out, err = flow.atk("lane", "report", "--record", str(owner), "--file", str(source), *extra)
         assert code == 1 and not out, (out, err)
-        assert deferred in err and "atk wi edit" in err and "反映後の観測だけが残る" in err, err
+        assert deferred in err and "atk wi record-observation" in err and "反映後の観測だけが残る" in err, err
         assert not reports.is_dir() or not list(reports.glob("*.json"))
     _observation_resume(flow, deferred, fixed)
     _integrated_report(flow, owner, lane["lane"], head, deferred, fixed)
@@ -161,7 +161,7 @@ def test_publication_reads_latest_resume_record_of_deferred_wi(flow: _Flow, stat
     if state == "inbox":
         flow.ok("wi", "return-to-inbox", deferred, "--target-repo", str(flow.repo))
     assert _published(flow, base, head) == {deferred: "observation", regular: "adopted"}
-    _observation_resume(flow, deferred, implemented, mode="再実装へ戻す")
+    _observation_resume(flow, deferred, implemented, resume="reimplement")
     code, out, err = _check_publication(flow, base, head)
     assert code == 1 and not out and f"- {deferred}（状態 {state}）: {implemented}" in err, err
 
@@ -282,26 +282,20 @@ def test_partial_integration_rejects_continuing_wi_commit_apart_from_deferred(fl
     assert _state(flow, continuing) == "processing"
 
 
-@pytest.mark.parametrize("commits", [0, 2], ids=["no-commit-line", "two-commit-lines"])
 @pytest.mark.cpu_limit(
     3.0,
-    reason="実装commitの行が不正な延期の再開記録を処置済みWIの外に置き、延期の不一致として記録の内容を示すかを正規CLIで確かめる。",
+    reason="実装commitの無い延期の再開記録を処置済みWIの外に置き、延期の不一致として記録の内容を示すかを正規CLIで確かめる。",
 )
-def test_malformed_observation_record_is_reported_as_deferred_mismatch(flow: _Flow, commits: int) -> None:
+def test_malformed_observation_record_is_reported_as_deferred_mismatch(flow: _Flow) -> None:
     deferred, lane, manifest, _ = _deferred_lane(flow)
     fixed = _add_trailer(lane, deferred)
-    draft = flow.tmp / "malformed-resume.md"
-    draft.write_text(
-        "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
-        + "".join(f"- 実装commit: {fixed}\n" for _ in range(commits))
-        + "- 確認期限: 2099-01-01T00:00:00+09:00\n",
-        encoding="utf-8",
-    )
-    flow.ok("wi", "edit", deferred, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
+    path = wi_entry_files.entry_path(flow.notes, deferred)
+    path.write_text(wi_entry_files.with_observation(path.read_text(encoding="utf-8")), encoding="utf-8")
+    git_repository.commit_all(flow.notes, "実装commitの無い記録")
     flow.ok("wi", "commit")
     code, _, err = _integrate(flow, lane, fixed, manifest, "--check-only")
     assert code == 2 and deferred in err and lane_deferred.DEFERRED_PROBLEMS_REASON in err, err
-    assert "再開区分「- 再開区分: 反映後の観測だけが残る」" in err, err
+    assert "再開区分「反映後の観測だけが残る」" in err, err
     assert lane_deferred.CONTINUING_PROBLEMS_REASON not in err, err
 
 

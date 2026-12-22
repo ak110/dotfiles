@@ -8,7 +8,7 @@
   `agent-toolkit:process-loop/SKILL.md`「選定」に従い、空きレーンへ配分して`judgment selection`を更新する。
   未仕分けの改善点が伝言にあれば`agent-toolkit:process-loop/references/judgments.md`「選定」に従いまとめて処置する。
   `lane_underfilled`や`lane_capacity_idle`の指摘がある時は、`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」で合流か新規起動を決める。
-- `processing`のまま観測を待つ延期adoptのWI（`## 反映後の観測の再開記録`の最新が`反映後の観測だけが残る`もの。確認期限超過や期限未記録を含む）は、前回と同数でも放置を防ぐため項目ごとに確認する。
+- `processing`のまま観測を待つ延期adoptのWI（frontmatterの`observation`の`resume`が`observe`のもの。確認期限超過や期限未記録を含む）は、前回と同数でも放置を防ぐため項目ごとに確認する。
   `agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」に従い、観測担当の割当・待ち条件と確認期限の再記録・`inbox`への差し戻し・採用完了のいずれかを同じturnで決める。
 - `atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`・`observation_deadline`）は同じturnで項目ごとに処置する。
   自担当の`processing_long`は進捗を確かめて継続か停止を決め、`recheck_repeated`は待ちの継続か取り下げを決める。

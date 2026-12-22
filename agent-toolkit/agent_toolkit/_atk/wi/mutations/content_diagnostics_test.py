@@ -7,6 +7,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._atk.wi import uwi
 from agent_toolkit._atk.wi import web_input as _wi_web_input
+from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
@@ -318,16 +319,20 @@ def test_appended_observation_record_resumes_observation_and_keeps_legacy_metada
     monkeypatch.setenv("CLAUDECODE", "1")
     details = tmp_path / "observation.md"
 
-    assert not _awaiting_observation("awi", "inbox", path.read_text(encoding="utf-8"))
-    for resume, awaiting in (("反映後の観測だけが残る", True), ("再実装へ戻す", False)):
-        details.write_text(
-            f"## 反映後の観測の再開記録\n\n- 再開区分: {resume}\n- 残る完成条件: 配備先で新しい挙動を確認する\n",
-            encoding="utf-8",
-        )
+    def awaiting(text: str) -> bool:
+        parsed = parse_frontmatter(text)
+        assert parsed is not None
+        return _awaiting_observation("awi", "inbox", parsed[0])
+
+    assert not awaiting(path.read_text(encoding="utf-8"))
+    details.write_text("配備先で新しい挙動を確認する\n", encoding="utf-8")
+    times = ["--earliest", "unknown", "--deadline", "2099-01-01T00:00+09:00"]
+    observing = ["--resume", "observe", "--commit", "a" * 40, "--plan", "計画なし", *times]
+    for options, expected in ((observing, True), (["--resume", "reimplement"], False)):
         with pytest.raises(SystemExit) as result:
-            atk.main(["wi", "edit", path.name, "--append", "--body-file", str(details)], home=tmp_path)
+            atk.main(["wi", "record-observation", path.name, "--remaining-file", str(details), *options], home=tmp_path)
         assert result.value.code == 0
         saved = path.read_text(encoding="utf-8")
-        assert _awaiting_observation("awi", "inbox", saved) is awaiting
+        assert awaiting(saved) is expected
         assert "旧記録" in saved and saved.endswith("## ユーザーコメント\n\nユーザーの記入\n")
     assert "effect_check: pending" in saved

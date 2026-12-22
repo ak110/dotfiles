@@ -23,6 +23,7 @@ from pytools._internal.cli import enable_completion
 logger = logging.getLogger(__name__)
 
 _IGNORE_SUFFIXES = {".db", ".txt", ".htm", ".html", ".pdf", ".bat"}
+_IMAGE_SUFFIXES = {".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
 _TYPE_SUFFIXES = {"jpeg": ".jpg", "png": ".png", "webp": ".webp"}
 _WILDCARD_CHARS = ("*", "?", "[")
 
@@ -310,12 +311,12 @@ def _convert_one(
     remove_failed: bool,
     log_root: pathlib.Path | None = None,
 ) -> tuple[ConvertEvent | None, bool]:
-    """1ファイル分の変換処理。
+    """1ファイル分の変換処理。  pyfltr: allow-comment
 
     Returns:
         `(event, ok)`のタプル。`ok`は処理成功（warning含む）を示す。
         - 変換成功時: `(None, True)`、寛容モードフォールバック時は`(warning_event, True)`
-        - 非画像と判定されてスキップした場合: `(None, False)`
+        - 非画像と判定されてスキップした場合: `(None, False)`、拡張子が画像のものなら`(warning_event, False)`
         - 画像認識後の変換失敗時: `(error_event, False)`
     """
     try:
@@ -328,7 +329,15 @@ def _convert_one(
         try:
             img, used_fallback = open_image_with_exif(path)
         except PIL.UnidentifiedImageError:
-            return None, False
+            if path.suffix.lower() not in _IMAGE_SUFFIXES:
+                return None, False
+            message = (
+                "画像として読めないため変換していない。"
+                "原本を保持します。"
+                "ファイルを開いて破損を確認し、壊れていれば再取得してください。"
+            )
+            tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
+            return (path, "warning", message), False
         with contextlib.ExitStack() as images:
             images.enter_context(img)
             normalized = _normalize_mode(img, output_type)

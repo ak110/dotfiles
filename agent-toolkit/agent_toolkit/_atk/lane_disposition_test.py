@@ -10,12 +10,10 @@ import pytest
 
 from agent_toolkit._atk import lane_deferred, lane_integration_steps, lane_publication
 from agent_toolkit._atk.wi import partial_record
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 _OID = "a" * 40
-_OBSERVED = (
-    "# 件名\n\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
-    f"- 実装commit: {_OID}\n- 観測できる最も早い時刻: 2026-12-23T00:00:00+09:00\n"
-)
+_OBSERVED = with_observation("# 件名\n", commit=_OID, earliest="2026-12-23T00:00:00+09:00")
 _PARTIAL = "# 件名\n\n" + partial_record.body(_OID)
 
 
@@ -33,7 +31,7 @@ _PARTIAL = "# 件名\n\n" + partial_record.body(_OID)
         ("processing", "# 件名\n", None, True, None),
         ("processing", _OBSERVED + "\n" + partial_record.body(_OID), None, True, "partial"),
         ("processing", _OBSERVED + "\n" + partial_record.body(_OID), None, False, "observation"),
-        ("processing", _PARTIAL + _OBSERVED.removeprefix("# 件名\n"), None, True, "observation"),
+        ("processing", with_observation(_PARTIAL, commit=_OID), None, True, "observation"),
     ],
 )
 def test_disposition_is_decided_in_one_place(

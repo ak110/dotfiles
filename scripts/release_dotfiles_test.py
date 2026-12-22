@@ -710,7 +710,7 @@ def test_timeout_and_progress(tmp_path, monkeypatch, uncertain):
 
     replies = [CompletedProcess([], 1, "", ""), listing([{"session_id": "busy", "label": "公開", "status": "running"}])]
     monkeypatch.setattr(schedule.children, "atk", lambda *a, **kw: replies.pop(0) if replies else listing([]))
-    monkeypatch.setattr(schedule.session_registry, "resolve", lambda session: Mock(resume_info=None))
+    monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda session: Mock(resume_info=None))
     ops = Mock()
     ops.start.side_effect = [
         supervisor_records.Launch(uncertain),

@@ -150,7 +150,7 @@ def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     else:
         other = git_repository.git_output(repo, "commit-tree", f"{site.base}^{{tree}}", "-p", site.base, "-m", "他者の送信")
         git_repository.run_git(repo, "push", "--quiet", str(site.bare), f"{other}:refs/heads/main")
-        # 新しいGitは、originと同じ場所へのURLでの送信でも追跡refを動かす。  # pyfltr: allow-comment
+        # git 2.56は、URLを指定したpushでも同じURLのremoteの追跡refを更新する。  pyfltr: allow-comment
         git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", site.base)
     before = site.published()
     code, result, err = site.publish()
@@ -402,8 +402,12 @@ def test_released_handoff_requires_the_whole_observation_group(site: _Site, case
     branch = f"handoff/lane-03-{head}"
     _push(site, head, branch)
     notes = site.flow.notes
-    body = f"## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 実装commit: {head}\n\n先端: {head}\nCI: 成功"
+    body = f"先端: {head}\nCI: 成功"
     paths = [notes / "2026" / "12" / _record_wi(site, n, "processing", branch, body) for n in (301, 302)]
+    for path in paths:
+        value = f"observation:\n  resume: observe\n  commit: {head}\n---\n\n"
+        text = path.read_text(encoding="utf-8").replace("---\n\n", value, 1)
+        path.write_text(text, encoding="utf-8")
     git_repository.run_git(notes, "add", "2026/12")
     git_repository.run_git(notes, "commit", "-m", "引き渡し")
     for path in paths:

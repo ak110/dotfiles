@@ -15,8 +15,8 @@ from agent_toolkit._atk.loop import children, judgment, snapshot
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi import lease
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
 from agent_toolkit._testing import process_loop_snapshot_support
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
@@ -108,15 +108,21 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     git("add", ".")
     git("commit", "-m", "chore: add wi item")
     example = item.with_name("20261206-174600-003.md")
-    example.write_text(f"# 記述例\n\n```md\n{OBSERVATION_ONLY_RESUME_LINE}\n```\n", encoding="utf-8")
+    example.write_text("# 記述例\n\n```md\nobservation:\n  resume: observe\n```\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-m", "chore: add wi item")
-    item.write_text(f"# WI\n\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n", encoding="utf-8")
+    converted = item.with_name("20261206-174600-004.md")
+    converted.write_text("# 旧形式の再開記録から変換する項目\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "chore: add wi item")
+    converted.write_text(with_observation(converted.read_text(encoding="utf-8")), encoding="utf-8")
+    git("commit", "-am", "chore: store observation values (1)")
+    item.write_text(with_observation("# WI\n", recorded_at="2026-12-06T17:50:00+09:00"), encoding="utf-8")
     git("commit", "-am", "chore: append wi item")
     item.write_text("---\ntype: awi\nstate: adopted\n---\n# 採用\n", encoding="utf-8")
     git("commit", "-am", f"chore: process {name} (adopted)")
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
-    assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at}, frozenset())  # noqa: SLF001
+    assert status._history(tmp_path, at) == ({name: at, example.name: at, converted.name: at}, {name: at}, frozenset())  # noqa: SLF001
     assert status._history(tmp_path, at, observations=True) == ({}, {name: at}, frozenset())  # noqa: SLF001
 
 
@@ -414,21 +420,23 @@ def test_backlog_is_the_same_at_every_place(tmp_path: pathlib.Path, monkeypatch:
     now = 1_796_640_000
     process_loop_snapshot_support.configure_repository(tmp_path, monkeypatch)
     notes = tmp_path / "private-notes"
-    waiting = f"\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n"
-    for name, host, kind, body in [
-        ("20261207-010000-101.md", "circe", "delegate", ""),
-        ("20261207-010000-102.md", "euryale", "process_loop", ""),
-        ("20261207-010000-103.md", "euryale", "process_loop", waiting),
-        ("20261207-010000-104.md", "circe", "delegate", waiting),
-        ("20261207-010000-105.md", "euryale", "conversation", ""),
-        ("20261207-010000-106.md", "euryale", "delegate", ""),
+    for name, host, kind, waiting in [
+        ("20261207-010000-101.md", "circe", "delegate", False),
+        ("20261207-010000-102.md", "euryale", "process_loop", False),
+        ("20261207-010000-103.md", "euryale", "process_loop", True),
+        ("20261207-010000-104.md", "circe", "delegate", True),
+        ("20261207-010000-105.md", "euryale", "conversation", False),
+        ("20261207-010000-106.md", "euryale", "delegate", False),
     ]:
+        item = notes / "2026" / "12" / name
         process_loop_snapshot_support.write_wi(
-            notes / "2026" / "12" / name,
+            item,
             frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: processing\n"
             f"{lease.KEY}: {json.dumps(_owner(host, kind))}",
-            body=f"# 仕事\n{body}",
+            body="# 仕事\n",
         )
+        if waiting:
+            item.write_text(with_observation(item.read_text(encoding="utf-8")), encoding="utf-8")
     stamp = f"@{now - 6 * 3600}"
     process_loop_snapshot_support.git(notes, "init", "-b", "main")
     process_loop_snapshot_support.git(notes, "add", ".")

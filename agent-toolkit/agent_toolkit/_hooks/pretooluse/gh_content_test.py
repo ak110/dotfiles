@@ -36,6 +36,15 @@ def test_gh_posts(args: str, refused: bool, tmp_path: Path, monkeypatch: pytest.
         assert decision.block and ("qz" in decision.block or "架空" in decision.block)
 
 
+@pytest.mark.parametrize("encoding", ["cp932", "utf-16"])
+def test_body_file_in_other_encodings_is_checked(encoding: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "body.md").write_bytes("概要\nホストはQz\n".encode(encoding))
+    monkeypatch.setattr(gh_content, "saved_private_terms", lambda: ("qz",))
+    monkeypatch.setattr(gh_content, "default_repo", lambda _cwd: "")
+    reason, _ = gh_content.check_posts("gh issue create -t ok --body-file body.md", str(tmp_path))
+    assert reason.startswith("body.md:2:")
+
+
 def test_missing_terms(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(gh_content, "saved_private_terms", tuple)
     decision = dispatch._decide_bash_tool({"cwd": str(tmp_path)}, {"command": "gh issue create -t abc"}, "", is_codex=True)

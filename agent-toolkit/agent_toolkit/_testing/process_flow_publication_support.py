@@ -88,16 +88,12 @@ def _publication_lane(flow: _Flow, first: str, *other: str) -> dict[str, Any]:
     )
 
 
-def _observation_resume(
-    flow: _Flow, wi: str, commit: str, *, mode: str = "反映後の観測だけが残る", earliest: str = "不明"
-) -> None:
+def _observation_resume(flow: _Flow, wi: str, commit: str, *, resume: str = "observe", earliest: str = "unknown") -> None:
     draft = flow.tmp / "resume.md"
-    draft.write_text(
-        f"## 反映後の観測の再開記録\n\n- 再開区分: {mode}\n- 実装commit: {commit}\n- 確認期限: 2099-01-01T00:00:00+09:00\n"
-        f"- 観測できる最も早い時刻: {earliest}\n",
-        encoding="utf-8",
-    )
-    flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
+    draft.write_text("反映の後に確かめる条件", encoding="utf-8")
+    times = ["--earliest", earliest, "--deadline", "2099-01-01T00:00:00+09:00"] if resume == "observe" else []
+    values = ["--resume", resume, "--commit", commit, "--remaining-file", str(draft), "--plan", "計画なし", *times]
+    flow.ok("wi", "record-observation", wi, *values, "--target-repo", str(flow.repo))
     flow.ok("wi", "commit")
 
 

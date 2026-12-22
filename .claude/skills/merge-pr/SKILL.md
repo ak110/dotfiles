@@ -29,13 +29,13 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       成功の後、`headRefOid`が保持した値と一致したまま`mergeStateStatus=CLEAN`になるまで上限回数付きで待つ。
    5. 保持した`headRefOid`に対応するatk-launcherと（statuslineに差分があれば）statusLineのリリースが公開済みであることを確かめる。
       `uv run --frozen python scripts/release_dotfiles.py release-assets --head <保持したheadRefOid>`が終了0であれば公開済みである。
-      `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、なければ`update-dotfiles`の失敗にするためである。
+      理由は`release-dotfiles`の工程4にある。
       非0ならマージせずに停止し、`release-dotfiles`の工程4の対処に従う。
    6. 照会の途中でheadが変わったら直ちに停止する。
       待機の上限、照会の失敗、対象の不一致、チェックの失敗、リリースの未公開、headの変更、`CLEAN`以外の状態のどれかでも、マージせずに停止する。
 3. 必須チェックを待つのと並行して、レビュー本文と行ごとのコメントを取得し、各指摘の妥当性をコードとエージェント向け文書に照らして判定する。
    妥当な指摘は`develop`への通常の変更として直して次の便に載せるか、先送りしてよい条件に当たるものだけをAWIとして登録する。
-   未検収修正の混入を防ぐためrelease branchへは直接修正を積まず、`develop`へ統合してCIを経た次の便へ載せる。
+   release branchへ直接修正を積まない（理由は`release-dotfiles`の工程4）。
    妥当でない指摘は登録せず、判断の根拠を報告に残す。
    すべての指摘の処置を終えてからマージへ進む。
    マージを止めるべき指摘（このPRの配布物に重大な不具合がある）なら、マージせずに停止し、修正を`develop`へ統合してから次の便か緊急便で作り直す。

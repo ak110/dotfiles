@@ -166,7 +166,7 @@ def test_handed_off_lane_is_removed_whatever_the_publisher_does(
         _claim(data, body)
         if progress == "observing":
             data.pop("merge_branch")
-            return f"{body.rstrip()}\n\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 実装commit: {head}\n"
+            data["observation"] = {"resume": "observe", "commit": head}
         return body
 
     _edit_elsewhere(flow, wi, edit)

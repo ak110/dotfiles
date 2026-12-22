@@ -517,6 +517,23 @@ def validate_question(
     return question
 
 
+SOURCE_MARK_NEXT_ACTION = (
+    "`agent-toolkit:confirm-with-user`の「確認要否の判定」で根拠を確かめる。確定した事実と採用済みWIを調べ、"
+    "既決なら適用し、技術案の了承や担当が補った完成条件は自分で見直す。"
+    "ユーザーの目的・外部仕様・選好・認可を変えるなら「[出所: ユーザー要件: 出典と変更点]」、"
+    "過去の判断によらない問いなら「[出所: なし]」を理由の先頭に付ける。書けなければUWIにせず判断と結果を報告する"
+)
+
+
+def verification_next_action(omitted: str) -> str:
+    """確かめ方の書き方の案内。省く時の書式だけが、JSONの項目と旧形式の行で違う。  pyfltr: allow-comment"""
+    return (
+        "確かめ方には、ユーザーが環境の状態を確かめて答える問いなら、環境ごとにそのまま貼り付けて実行できるコマンドと"
+        f"各選択肢に当たる出力を、状態を確かめずに答えられる問い（選好・判断・認可）なら`{omitted}`と書く"
+        "（基準は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）"
+    )
+
+
 def require_grounds_fields(reason: str | None, verification: str | None) -> None:
     """尋ねる理由（出所の印付き）と確かめ方がある質問だけを保存させる。
 
@@ -527,21 +544,12 @@ def require_grounds_fields(reason: str | None, verification: str | None) -> None
     if not reason or _SOURCE_MARK.fullmatch(reason.strip()) is None:
         raise WebInputError(
             Check.MISTAKE.explain("尋ねる理由（reason）に出所の印と説明が必要です"),
-            next_action=(
-                "agent-toolkit:confirm-with-userの「確認要否の判定」で根拠を確かめる。確定した事実と採用済みWIを調べ、"
-                "既決なら適用し、技術案の了承や担当が補った完成条件は自分で見直す。"
-                "ユーザーの目的・外部仕様・選好・認可を変えるなら「[出所: ユーザー要件: 出典と変更点]」、"
-                "過去の判断によらない問いなら「[出所: なし]」を理由の先頭に付ける。書けなければUWIにせず判断と結果を報告する"
-            ),
+            next_action=SOURCE_MARK_NEXT_ACTION,
         )
     if not verification or not verification.strip():
         raise WebInputError(
             Check.MISTAKE.explain("確かめ方（verification）が必要です"),
-            next_action=(
-                "ユーザーが環境の状態を確かめて答える問いなら、環境ごとにそのまま貼り付けて実行できるコマンドと各選択肢に当たる出力を、"
-                "状態を確かめずに答えられる問い（選好・判断・認可）なら`不要（<理由>）`と書く"
-                "（基準は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）"
-            ),
+            next_action=verification_next_action("不要（<理由>）"),
         )
 
 

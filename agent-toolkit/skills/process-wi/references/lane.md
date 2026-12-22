@@ -31,7 +31,8 @@
    `inbox`のままなら`atk wi list`で待ち（冷却期限、未回答のUWI、別リポジトリの先行）を確かめる。
    待ちがあれば着手せず、割り当てに残して理由を委譲元へ伝える。
 2. 方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）は、方針の合意まで詳細化・分割・実装に進まない。
-   未詳細化のWIは現物を調べ、`wi-draft-review`の独立検収を通して`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
+   未詳細化のWIは現物を調べ、`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
+   保存前の独立検収（`wi-draft-review`）は、`agent-toolkit:draft-wi/SKILL.md`「直接起草と独立した検収の選択」に当たる時に通す。
 3. `plan_ready`を報告し、返事を待たずに進む（実装のない計画は統合へ進む）。
 
 ## 実装
@@ -45,12 +46,19 @@
 - 検証はプロジェクトの開発手順のコマンドで行い、対象外のOSでは静的な確認だけにして試験の合否はCIで判定する。
   出力はmanaged-tempへ保存する。
   画面の変更は`127.0.0.1`で配信した実描画とキーボード操作でも確かめる。
-- 検証結果には、実行したコマンド・終了コード・対象HEADの完全OID・ログの絶対パスを書く。
-  実施していない項目は`未検証`、出力が欠けた項目は`判定不能`と理由を書く。
-  不具合を直した時は、再発防止策も書く。
+- 検証結果は、本書「検証結果の書き方」に従って書く。
 - commitは論理単位で作り、`git diff --cached`で担当外の差分がないことを確かめる。
   本文はConventional Commitsで書き（規範の判断を変える改訂は`fix`）、末尾に`WI: <ファイル名>`（WIごとに1行）と`Co-Authored-By:`を置く。
   hookは`--no-verify`で迂回せず、退避に`git stash`を使わない。
+
+### 検証結果の書き方
+
+<!-- verify-changes:verification-result:start -->
+<!-- 生成元: agent-toolkit/skills/verify-changes/SKILL.md「検証結果の書き方」。手動編集しない。 -->
+実行したコマンド・終了コード・対象HEADの完全OID（未commitなら差分の保存先）・ログの絶対パスを書く。
+実施していない項目は`未検証`、出力が欠けた項目は`判定不能`と理由を書く。
+不具合を直した時は、再発防止策も書く。
+<!-- verify-changes:verification-result:end -->
 
 ## 実行レビュー
 
@@ -66,16 +74,17 @@ atk agents wait
 不具合を直した時は、不具合ごとの`残る経路`の行があることも確かめる。
 判定行は、全て`達成`か正当な区分（`agent-toolkit:exec-review/references/review-record.md`「条件別判定の区分」）であることを確かめる。
 `任意の判断材料`の動作確認は、ユーザーに操作も認可も求めず、未確認としてWIの`## 処理結果`に書いて先へ進む（`atk wi edit <WI> --append --body-file <追記>`）。
-`未解決の指摘数: 0`になるまで次を繰り返す。
+未解決の指摘がなくなるまで次を繰り返す。
 
 1. 原要求の未達と通常の利用での実害を採用し、根拠のない追加の要求は理由を残して不採用にする。
-   `atk review-table show <表> --round <N>`の`row-id`ごとに、修正の前に採否を記録する。
-   採否のファイルは`採否: <採用|不採用|移管>`を1行とし、理由を別の行に書く。
+   採否は、修正の前に本書「採否と応答の記録」に従って記録する。
 2. 直して検証し、commitする。
    push前の自分のcommitだけは`git commit --amend`でまとめてよい。
-   同じ論点の指摘が2回出たら、部分的な修正を重ねずに方式を見直す。
    直した不具合と同じ困りごとが別の経路に残る指摘は、`agent-toolkit:exec-review/references/fix.md`「残る経路の指摘への対応」に従う。
-3. 応答を記録し、同じ担当に再レビューを頼む。
+3. 応答を記録する。
+   返却の`再レビュー:`が「要」なら、示された範囲の再レビューを同じ担当に頼む。
+   「不要」なら頼まず、直して検証した時点でその指摘を解消とし、直した後のHEADを`--reviewed-head`へ渡す。
+   直しが返却の示した前提を変えた時は、変えた前提を同じ担当に伝えて要否を尋ねる。
 
 ```sh
 atk review-table respond <表> --row-id=<N> --decision-file=<採否のファイル>
@@ -84,9 +93,18 @@ atk review-table respond <表> --row-id=<N> --no-response-reason-file=<不採用
 atk agents send-message --arguments '{"session_id":"<レビュー担当>","instruction":"再レビューせよ","extra_params":{"round":"<今回の回数>","対象HEAD":"<完全OID>"}}'
 ```
 
-- 応答には`採用する修正範囲:`、`検収結果: <修正後の短縮OID> <コマンドと結果>`を書く。
-- 不採用・移管の理由には`根拠の所在:`と`判断主体:`、移管ではさらに`移管先: <WI>`を書く。
-- 統合先を取り込んだだけなら再レビューしない。
+統合先を取り込んだだけなら再レビューしない。
+
+### 採否と応答の記録
+
+<!-- references:review-response:start -->
+<!-- 生成元: agent-toolkit/skills/exec-review/references/fix.md「採否と応答の記録」。手動編集しない。 -->
+`atk review-table show <表> --round <N>`の`row-id`ごとに、修正の前に採否を記録する。
+採否のファイルは`採否: <採用|不採用|移管>`を1行とし、理由を別の行に書く。
+採用した指摘の応答には`採用する修正範囲:`と`検収結果: <修正後の短縮OID> <コマンドと結果>`を書く。
+不採用・移管の理由には`根拠の所在:`と`判断主体:`、移管ではさらに`移管先: <WI>`を書く。
+同じ論点の指摘が2回出たら、部分的な修正を重ねずに方式を見直す。
+<!-- references:review-response:end -->
 
 ## 統合
 

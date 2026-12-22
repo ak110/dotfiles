@@ -65,7 +65,8 @@ done
         if stage == "push":
             script = script.with_name("pre-push")
         else:
-            wait = 'test "$1" = prepared || exit 0\n' + wait
+            # git 2.56は、更新するrefがないfetchでもこのhookを空の入力で呼ぶ。  pyfltr: allow-comment
+            wait = 'test "$1" = prepared && test -n "$(cat)" || exit 0\n' + wait
         script.parent.mkdir(exist_ok=True)
         script.write_text("#!/bin/sh\n" + wait, encoding="utf-8", newline="\n")
     else:

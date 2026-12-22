@@ -12,13 +12,12 @@ from collections.abc import Callable, Iterable
 
 from agent_toolkit._atk import lane_records, lane_run, place
 from agent_toolkit._atk.loop import children, drain, periodic_commands, scheduled_release, snapshot, state_file
-from agent_toolkit._atk.loop.supervisor_records import Remains
+from agent_toolkit._atk.loop.supervisor_records import ACTIVE_STATUSES, Remains
 from agent_toolkit._atk.wi import lease_owner
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 
 _LIST_SECONDS = 60
-_ACTIVE = frozenset({"running", "pending", "starting"})
 _INTEGRATING = frozenset({"prepared", "merging", "verified", "git-integrated"})
 
 
@@ -92,7 +91,7 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
         if result.returncode != 0:
             raise ValueError(children.tail(result, 200))
         rows = [row for row in children.json_output(result)["sessions"] if row["session_id"] not in residents]
-        active = [row for row in rows if row.get("status") in _ACTIVE]
+        active = [row for row in rows if row.get("status") in ACTIVE_STATUSES]
         workers.append(len(active))
         if active:
             working.append("動いている担当: " + "、".join(str(row.get("label") or row["session_id"]) for row in active))

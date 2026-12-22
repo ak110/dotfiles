@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from agent_toolkit._atk.loop import supervisor_payg
+from agent_toolkit._atk.loop import supervisor_payg, supervisor_records
 from agent_toolkit._common import display_time, quota_failure, status_reader
 
 UNREACHABLE = "照会できない"
@@ -95,7 +95,7 @@ type Phase = Literal["起動待ち", "解除待ち", "動作中", "待機中", "
 def classify(waits: list[str], status: str | None, *, usage_waiting: bool = False) -> Phase | None:
     if waits:
         return "起動待ち"
-    if status in ("running", "pending", "starting"):
+    if status in supervisor_records.ACTIVE_STATUSES:
         return "解除待ち" if usage_waiting else "動作中"
     if status is None or status == "completed":
         return "待機中"

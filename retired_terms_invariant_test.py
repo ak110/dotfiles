@@ -802,33 +802,20 @@ _UTTERANCE_CATEGORIES = ("是正", "要望", "質問", "提案", "承認", "回�
 def _opening_utterance_categories(text: str) -> tuple[str, ...]:
     _, _, after = text.partition("### 発話を受けた最初の応答\n")
     section, _, _ = after.partition("\n## ")
-    declaration = next(line for line in section.splitlines() if re.search(r"`分類:` ?と、", line))
-    return tuple(re.split(r"`分類:` ?と、", declaration, maxsplit=1)[1].split("のうち", 1)[0].split("・"))
+    declared, _, _ = section.partition("\n\n提案・質問・是正のうち")
+    items = re.findall(r"^- ([^:\n]+):", declared, flags=re.MULTILINE)
+    return tuple(category for item in items for category in item.split("・"))
 
 
-def _interpretation_utterance_categories(text: str) -> tuple[str, ...]:
-    _, _, after = text.partition("## 分類ごとの応じ方\n")
-    section, _, _ = after.partition("\n## ")
-    return tuple(line.removeprefix("### ") for line in section.splitlines() if line.startswith("### "))
-
-
-def test_current_utterance_categories_agree() -> None:
-    skills = _ROOT / "agent-toolkit" / "skills"
-    opening = _opening_utterance_categories((skills / "atk-mode" / "SKILL.md").read_text(encoding="utf-8"))
-    interpretation = _interpretation_utterance_categories(
-        (skills / "interpret-user-input" / "SKILL.md").read_text(encoding="utf-8")
-    )
-    assert opening == interpretation == _UTTERANCE_CATEGORIES
+def test_current_utterance_categories_are_defined_once() -> None:
+    opening = (_ROOT / "agent-toolkit" / "skills" / "atk-mode" / "SKILL.md").read_text(encoding="utf-8")
+    assert sorted(_opening_utterance_categories(opening)) == sorted(_UTTERANCE_CATEGORIES)
 
 
 def test_retired_utterance_category_is_distinguished_from_an_ordinary_request() -> None:
-    text = (
-        "### 発話を受けた最初の応答\n"
-        "`分類:` と、是正・要望・質問・提案・承認・回答・補足のうち選ぶ。\n"
-        "別の担当への依頼はそのまま記す。\n"
-    )
-    assert _opening_utterance_categories(text) == _UTTERANCE_CATEGORIES
-    assert _opening_utterance_categories(text.replace("・要望・", "・依頼・")) != _UTTERANCE_CATEGORIES
+    text = "### 発話を受けた最初の応答\n\n- 要望: 変更。\n  別の担当への依頼はそのまま記す。\n- 承認・回答: 決定。\n"
+    assert _opening_utterance_categories(text) == ("要望", "承認", "回答")
+    assert _opening_utterance_categories(text.replace("- 要望:", "- 依頼:")) == ("依頼", "承認", "回答")
 
 
 def test_reader_documents_do_not_use_end_user_term() -> None:

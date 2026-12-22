@@ -180,30 +180,19 @@ def reject_appendix_headings(message: str) -> None:
     )
 
 
-def reject_observation_resume_heading(message: str) -> None:
+def reject_appended_observation(message: str, filename: str) -> None:
+    """値にならない再開記録を本文だけに残さないよう、書き込みの操作へ案内する。  pyfltr: allow-comment"""
     heading = _constants.OBSERVATION_RESUME_HEADING
-    if heading not in message:
-        return
-    for section in _observation_record.sections(message):
-        if section.heading != heading and section.heading.startswith(heading):
-            raise WebInputError(
-                Check.MISTAKE.explain(f"見出し「## {section.heading}」が観測の再開記録の所定の見出しと一致しない"),
-                next_action=f"補足を外して見出しを`## {heading}`に直し、同じ操作で保存し直す",
-            )
-
-
-def reject_appended_reflection(message: str) -> None:
-    now = datetime.datetime.now(datetime.UTC).timestamp()
-    if not (problems := _observation_record.appended_reflection_problems(message, now)):
-        return
-    field = _observation_record.REFLECTION_FIELD
-    raise WebInputError(
-        Check.MISTAKE.explain(f"追記を拒否した: 再開記録の`{field}`の書式が誤っている: {'、'.join(problems)}"),
-        next_action=(
-            f"`- {field}: {_observation_record.REFLECTION_FORMAT}`の形に直して追記し直す"
-            "（`agent-toolkit:delegate/roles/publication.subagent.md`「延期adoptの終了」）"
-        ),
-    )
+    if heading in message and any(section.heading.startswith(heading) for section in _observation_record.sections(message)):
+        raise WebInputError(
+            Check.MISTAKE.explain("再開記録は本文の追記では保存しない。判定は値だけを読む"),
+            next_action=(
+                f"`atk wi record-observation {filename} --commit <完全OID> --remaining-file <残る条件のファイル> "
+                "--earliest <時差付きISO 8601かunknown> "
+                "--deadline <時差付きISO 8601> --plan <ファイル名か計画なし>`で保存する。"
+                "同じ原稿のほかの節は、再開記録の節を外して追記する"
+            ),
+        )
 
 
 def reject_misplaced_policy(
@@ -456,8 +445,6 @@ def _validate_add_entries(
         try:
             frontmatter, body = parse_entry_message(message, entry_type=entry_type)
             validate_priority(frontmatter, entry_type)
-            if entry_type == WI_TYPE_AWI:
-                reject_observation_resume_heading(body)
         except WebInputError as error:
             raise WebInputError(
                 Check.MISTAKE.explain(f"{input_name}: {error.reason}"), next_action=error.next_action

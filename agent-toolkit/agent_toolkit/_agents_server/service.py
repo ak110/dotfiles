@@ -281,7 +281,7 @@ async def serve_peer(
             mcp = mcp_tools.mcp
             server = Server(
                 "agents_server",
-                instructions=mcp._agents_instructions,
+                instructions=mcp_tools.instructions_for(caller.environment),
                 lifespan=lambda _server: mcp_tools._mcp_lifespan(mcp),
                 on_list_tools=mcp._list_registered_tools,
                 on_call_tool=call_tool,

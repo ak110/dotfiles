@@ -9,6 +9,7 @@ import pathlib
 import typing
 
 from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge
+from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
@@ -74,7 +75,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
             or lane_records.git(tree, "rev-parse", "HEAD") != head
             or lane_records.git(tree, "status", "--porcelain")
         ):
-            raise ValueError("登録のレーンの作業ツリーをcleanにし、レビュー済みの先端を指定する")
+            raise ValueError(f"登録のレーンの作業ツリーをcleanにし、レビュー済みの先端を指定する。{REVIEWED_HEAD_RULE}")
         current = lane_records.allocation(record)
         names = set(current["lane_wis"]) - set(current["processed_wis"])
         unfinished = set(args.unfinished)

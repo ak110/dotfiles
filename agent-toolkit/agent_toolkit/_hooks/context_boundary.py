@@ -87,7 +87,7 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
             f"残る作業に{context_policy.HANDOFF_MIN_RESPONSES}応答を超えてかかる見込みなら、"
             "このセッションで終えられる場合も、再開情報を引き継ぎ記録先（無ければ返却）へ書き、"
             "未完の単位を`続行できない区分: context_handoff`で返してターンを終えてください"
-            "（agent-toolkit:atk-mode/SKILL.md「セッションの容量と作業の区切り」）。"
+            "（agent-toolkit:delegate/references/subagent.md「返却と終了」）。"
         )
     return (
         f"現在のセッションは約{tokens:,}トークンです。進行中の操作を終えた区切りで、"

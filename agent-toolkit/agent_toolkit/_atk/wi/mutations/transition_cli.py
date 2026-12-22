@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
 from agent_toolkit._atk.wi.mutations.transitions import Cooldown, apply_bulk_transition, transition_entries
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import user_utterance
 from agent_toolkit._common.rejection import Check
 
 
@@ -121,9 +122,10 @@ def _bulk_transition(
     return filenames
 
 
-def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> None:
+def _report_user_fields(private_notes: pathlib.Path, filenames: list[str], *, starting: bool = False) -> None:
     if not is_agent_environment():
         return
+    found = False
     for filename in filenames:
         path = _wi_entries.entry_path(private_notes, filename)
         text = path.read_text(encoding="utf-8")
@@ -132,12 +134,15 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> No
         field = _wi_show.user_field_location(text, kind)
         if field is not None:
             section, line = field
+            found = True
             if section == _wi_show.THREAD_USER_FIELD:
                 command = shlex.join(["atk", "wi", "show", filename, "--section", "回答"])
                 print(f"記入欄: {filename} {section} あり 開始行: {line}（保存本文上の1始まり） 読取: {command}")
                 continue
             command = shlex.join(["atk", "wi", "show", filename, "--section", section])
             print(f"記入欄: {filename} ## {section} あり 開始行: {line}（保存本文上の1始まり） 読取: {command}")
+    if found and starting:
+        print(f"受領時の操作: {user_utterance.CORRECTION_GUIDANCE}")
 
 
 def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
@@ -217,7 +222,7 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
         if filenames:
             _lease.remember(private_notes, filenames, lease.id)
             _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames)
+            _report_user_fields(private_notes, filenames, starting=True)
         return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "start-processing")
 
@@ -238,7 +243,7 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
     )
     _lease.remember(private_notes, filenames, lease.id)
     _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
-    _report_user_fields(private_notes, filenames)
+    _report_user_fields(private_notes, filenames, starting=True)
 
 
 def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:

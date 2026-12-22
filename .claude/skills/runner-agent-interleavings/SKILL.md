@@ -35,6 +35,8 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 - 場面は、最初の依頼だけ、追送、実行中に渡せないエンジンへの追送、交代、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の10個である。
   動作中の担当の交代は断られるため、交代の場面は、担当が終わってから受け付けられるまで頼み直す。
+  この場面は、起動したのと同じ会話が頼む交代だけを扱う。
+  結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
@@ -59,14 +61,14 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 | --- | --- |
 | 性質1: 同じ依頼を2回実行しない | コマンドや書き込みが2回行われる |
 | 性質2: どの依頼にも返答があり、受け付けたと返した依頼は実行されている | 送った側が待ち続けるか、行われていない作業を済んだと扱う |
-| 性質3: 実行した依頼の結果は、会話とturnごとに1つだけ届く（止める依頼と、始まらずに断った起動を除く） | 成果が届かないか、同じ結果へ2回処置する |
+| 性質3: 実行した依頼の結果は、会話とturnごとに1つだけ届く（止める依頼がある実行と、起動か交代が失敗を返した実行を除く） | 成果が届かないか、同じ結果へ2回処置する |
 | 性質4: runnerを起動し直せば必ず仕事がなくなり、破棄した担当は残らない | 担当が止まったまま残るか、止めたはずの担当が動き出す |
 | 性質5: runnerが例外で終わらない | 担当が失敗として終わる |
 | 性質6: 待機は結果を失わず、2回出すのは出力の直後に止まった時だけとする。終わった担当は待機の対象に残らない | 結果が届かないか、`atk agents wait`が終わらない |
 
 ## 検査が働く証拠
 
-毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
+変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 変異は、変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
 
 - `resend-taken`: 会話の記録を見ずに、送った後の追送を送り直す。
@@ -84,14 +86,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 ## 追従
 
-対象を変えたら、上の全範囲と次を実行する。
-
-```bash
-uv run --frozen python scripts/run_interleaving_mutants.py \
-  resend-taken drop-late-send leave-open-on-close drop-previous-result forget-conversation consume-before-print
-```
-
-失敗したら、反例の「届く位置」と「止める位置」をコードの書き込みの順に置き換え、実際に起こる順序かを確かめる。
-起こらない順序なら検査の前提を直し、起こる順序なら`agent-basics:bugfix`で直す。
+対象を変えたら、上の全範囲を実行する。
+反例の扱いと、記録の更新・対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+反例は、「届く位置」と「止める位置」をコードの書き込みの順に置き換えて読む。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。
-成功を確かめた後に、`uv run --frozen pyfltr verification-sync --update .claude/skills/runner-agent-interleavings/SKILL.md`で記録を進める。

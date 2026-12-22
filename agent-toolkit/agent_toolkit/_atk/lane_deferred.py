@@ -14,7 +14,6 @@ from typing import Any, Literal
 from agent_toolkit._atk import lane_records, lane_report
 from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter, lease, observation_record, partial_record, sync, waits
 from agent_toolkit._atk.wi.constants import (
-    OBSERVATION_ONLY_RESUME_LINE,
     WI_MERGE_KEYS,
     WI_STATE_ADOPTED,
     WI_STATE_PROCESSING,
@@ -149,11 +148,8 @@ def _integrated_merge_branch(commit: str, branch: str, tree: pathlib.Path, conte
 
 
 def _observation_wait(text: str) -> datetime.datetime | None:
-    prefix = "- 観測できる最も早い時刻: "
-    values = [
-        line.removeprefix(prefix).strip() for line in observation_record.latest_lines(text) or [] if line.startswith(prefix)
-    ]
-    return applicable_cooldown_until(WI_TYPE_AWI, values[0]) if len(values) == 1 else None
+    value = observation_record.read(text)
+    return applicable_cooldown_until(WI_TYPE_AWI, value.earliest) if value is not None else None
 
 
 def _metadata_update(
@@ -458,22 +454,21 @@ def reported_deferred_problems(record: lane_report.ReportRecord, report: lane_re
 
 DEFERRED_PROBLEMS_REASON = "延期と報告したWIが、統合前と同じ延期WIの条件を満たさない"
 DEFERRED_PROBLEMS_NEXT_ACTION = (
-    "process-wiの「反映後の観測と効果記録」の書式で、再開区分を「反映後の観測だけが残る」、"
-    "実装commitを報告の`outcome.deferred`のcommitとした`## 反映後の観測の再開記録`の原稿を作り、"
-    "`atk wi edit <AWI> --append --body-file <原稿>`で保存してから、同じ報告を同じコマンドで出し直す"
+    "`atk wi record-observation <AWI>`で、実装commitを報告の`outcome.deferred`のcommitとした再開記録を保存してから、"
+    "同じ報告を同じコマンドで出し直す"
 )
 
 
 def _deferred_mismatch(name: str, entry: tuple[str, str | None, str, str], repository: str | None, expected: str) -> str:
     """延期WIの条件（`deferred_commit`）を満たさないWIの、対象・状態・最新の観測再開記録の要約を返す。  pyfltr: allow-comment"""
     repo, kind, state, text = entry
-    lines = observation_record.latest_lines(text) or []
-    mode = next((line.strip() for line in lines if line.strip()), "なし")
-    oids = [line.removeprefix("- 実装commit: ").strip() for line in lines if line.startswith("- 実装commit: ")]
+    value = observation_record.read(text)
+    labels = observation_record.RESUME_LABELS
+    mode = labels[value.resume] if value is not None else "なし"
     return (
         f"{name}: 対象repo {repo}（期待 {repository}）、種別 {kind}、状態 {state}、"
-        f"最新の観測再開記録の再開区分「{mode}」（期待「{OBSERVATION_ONLY_RESUME_LINE}」）、"
-        f"実装commit {', '.join(oids) or 'なし'}（期待 {expected}）"
+        f"再開記録の再開区分「{mode}」（期待「{labels[observation_record.RESUME_OBSERVE]}」）、"
+        f"実装commit {(value.commit if value is not None else None) or 'なし'}（期待 {expected}）"
     )
 
 
@@ -496,7 +491,7 @@ def integrating_deferred_problems(
     原本の無いWIは延期WIと確定できないため照合しない。
     `processed`（当回の処置済みWI）に無く、最新の観測再開記録の再開区分が反映後の観測だけを残さないWIは、
     部分統合の後も処理を続けるWIとして延期の不一致と分けて返す。
-    再開区分が反映後の観測だけを残す記録は、実装commitの行の数が不正でも延期の不一致として記録の内容を返す。
+    再開区分が反映後の観測だけを残す記録は、実装commitが無くても延期の不一致として記録の内容を返す。
     公開前の照合は処置を終えていないWIのcommitの送信を拒否するため、どちらも統合前に止める。  pyfltr: allow-comment
     """
     rows = {row["name"]: row for row in manifest["wis"] if row["name"] in assigned and not row["commands"]}
@@ -535,8 +530,7 @@ CONTINUING_PROBLEMS_REASON = (
 )
 CONTINUING_PROBLEMS_NEXT_ACTION = (
     "当回で採否を決めるWIなら、manifestの行へ採否のcommandsを書いてprocessed_wisへ入れる。"
-    "延期adoptなら、process-wiの「反映後の観測と効果記録」の書式で再開区分を「反映後の観測だけが残る」とした"
-    "`## 反映後の観測の再開記録`を保存する。"
+    "延期adoptなら、`atk wi record-observation <AWI>`で反映後の観測だけが残る再開記録を保存する。"
     "途中成果を送って処理を続けるなら、manifestの行に`partial_continue: true`（`commands: []`・`processed_wis`外）を宣言する。"
     "それ以外で処理を続けるなら、そのWIのcommitを承認HEADの統合範囲から外して再レビューし、新しいHEADで実行レビューをやり直す。"
     "いずれも同じlane integrateを再実行する"
