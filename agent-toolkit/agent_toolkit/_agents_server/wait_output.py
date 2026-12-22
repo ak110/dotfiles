@@ -10,7 +10,6 @@ from typing import Any
 from agent_toolkit._agents_server import (
     handoff_next_action,
     result_projection,
-    session_handoff,
     state,
     wait_body_observation,
     wait_summary,
@@ -173,7 +172,7 @@ def with_result_next_action(result: dict[str, Any], state_root: pathlib.Path | N
     ):
         result = result_projection.append_result_next_action(
             result,
-            session_handoff.result_next_action(result, state_root=state_root) or _FAILED_RESULT_NEXT_ACTION,
+            handoff_next_action.result_next_action(result, state_root=state_root) or _FAILED_RESULT_NEXT_ACTION,
         )
     elif status == "interrupted":
         result = result_projection.append_result_next_action(result, _INTERRUPTED_RESULT_NEXT_ACTION)

@@ -13,7 +13,6 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     backends,
-    handoff_next_action,
     lane_naming,
     plugin_root,
     record_paths,
@@ -26,8 +25,6 @@ from agent_toolkit._atk.managed_temp.creation import find_session_temp
 from agent_toolkit._common import delegated_session, plugin_environment, process_tree, runtime_environment
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
-
-result_next_action = handoff_next_action.result_next_action
 
 _HANDOFF_HEADING = "## 前任からの引き継ぎ"
 _FULL_HANDOFF_NOTICE = (

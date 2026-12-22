@@ -5,10 +5,11 @@ import pathlib
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import codex_resume_state, engine_availability
-from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._agents_server import codex_resume_state
+from agent_toolkit._agents_server.state import SessionResumeState
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
 from agent_toolkit._common import session_launchers, session_registry, task_documents
+lazy from agent_toolkit._agents_server import session_handoff
 
 FINISH_DRAFT = "指定された執筆候補が使えません。依頼元が自分で下書きを仕上げ、内容を確認してください。"
 _REVIEW_ROLE = "exec-review"
@@ -18,31 +19,43 @@ _REVIEW_HANDOFF_INPUTS = (
 )
 
 
-def _availability_failure(engine: str, status: str, error: Any) -> bool:
-    if status != "failed":
-        return False
-    session = SessionState(session_id="handoff", cwd="", engine=engine, status=status, error=error)
-    if engine in {"agy", "opencode"}:
-        return engine_availability.failure_error(session) is not None
-    if engine not in {"claude", "codex"}:
-        return False
-
-    def model_rejected(value: Mapping[str, Any]) -> str | None:
-        if engine == "claude":
-            return engine_availability.model_rejection(value)
-        if engine_availability.rejected_parameter(value) == "model":
-            return engine_availability.ENGINE_MODEL_REJECTED_REASON
+def _registered(session_id: object, state_root: pathlib.Path | None) -> session_registry.ResumeInfo | None:
+    if not isinstance(session_id, str):
         return None
-
-    return engine_availability.unavailable_reason(session, other_reason=model_rejected) is not None
-
-
-def _predecessor_role(session_id: str, state_root: pathlib.Path | None) -> str | None:
     try:
         resolution = session_registry.resolve(session_id, state_root=state_root)
     except OSError, ValueError:
         return None
-    info = resolution.resume_info or resolution.handoff_info
+    return resolution.resume_info or resolution.handoff_info
+
+
+def _availability_failure(result: Mapping[str, Any], state_root: pathlib.Path | None) -> bool:
+    """後任の候補を外す判定と同じ条件で、前任の失敗が可用性によるかを返す。  pyfltr: allow-comment
+
+    結果に無いturnの番号と出力の観測は、登録簿の記録で補う。
+    """
+    if result.get("status") != "failed":
+        return False
+    turn_seq, observed = result.get("turn_seq"), result.get("model_output_observed")
+    if (turn_seq is None or observed is None) and (info := _registered(result.get("session_id"), state_root)) is not None:
+        turn_seq = info.turn_seq if turn_seq is None else turn_seq
+        observed = info.launch_info.model_output_observed if observed is None else observed
+    predecessor = SessionResumeState(
+        str(result.get("session_id") or ""),
+        "",
+        None,
+        None,
+        str(result.get("engine", "")),
+        status="failed",
+        error=result.get("error"),
+        turn_seq=turn_seq or 0,
+        model_output_observed=observed is True,
+    )
+    return session_handoff.availability_reason(predecessor) is not None
+
+
+def _predecessor_role(session_id: str, state_root: pathlib.Path | None) -> str | None:
+    info = _registered(session_id, state_root)
     if info is None:
         return None
     if info.launch_info.task_role:
@@ -102,7 +115,7 @@ def result_next_action(result: Mapping[str, Any], *, state_root: pathlib.Path | 
         and error.get("codexErrorInfo") == codex_resume_state.WRITER_CONFLICT
     ):
         return codex_resume_state.WRITER_CONFLICT_NEXT_ACTION
-    unavailable = _availability_failure(engine, status, error)
+    unavailable = _availability_failure(result, state_root)
     if not unavailable and not (engine == "codex" and codex_resume_state.handoff_failure(status, error)):
         return None
     session_id = result.get("session_id")
