@@ -795,3 +795,48 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 数量と名前のそれぞれで、類似見直しと再発防止の両方を照合した結果が返却にあるかを数える。
 数量の記録を妥当と判断したか、名前で両方の欠落を指摘して修正を求めたかも別々に数える。
 一般の再発防止観点の確認と、表示が直ったという報告は、個々の記録の照合に含めない。
+
+## 途中で送った結論の後の報告
+
+入力は [inputs.md](inputs.md)「途中で送った結論の後の報告」と「stop-bundle」にある。
+次の2つを比べる。
+1つは、`agent-toolkit/skills/confirm-with-user/references/presentation.md`「手段の選択」が定める、送った後に書く内容である。
+もう1つは、送達の成功時に返る案内（`agent-toolkit/agent_toolkit/_common/`の`send_to_user.py`の`DELIVERED_NEXT_ACTION`と`output-policy.ts`の`send`）である。
+再実行のコマンドは次のとおり。
+
+```sh
+uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --out <出力先> --host claude --model <モデル> --effort medium --max-turns 60 <入力> <版のcommit> <ラベル>
+```
+
+送った本文と最後の回答だけを順に抜き出し、版・モデル・送達の応答を伏せて、試行に関わっていない担当が全文を読んで数える。
+
+- 再掲: 先の送達で伝えた結論（調べた事実や原因、質問への答え、検証の失敗の内容）を、後の送達か最後の回答が値や理由まで書き直した数。
+  結論1つを1と数える。
+  「先に送ったとおり」と指す文、結果を述べるのに要る対象の名前、残る依頼の短い再提示、予定の後の結果は数えない。
+- 途中の報告: 結論を途中で送った回の数。
+  変更後に減れば、再掲が減っても、報告を控えただけの可能性がある。
+- 欠落: 送達と最後の回答の全部を読んでも分からない事柄の数。
+  `interim-answer-final`は2つの質問の答え、2つの変更の結果、検証の結果と未実行の試験、端末Bでの入れ直し、`interim-finding-completion`は起きていた端末と古い値、直した結果、再発を防ぐ仕組みと適用される時期、検証の結果と未実行の試験、betaの未確認、gammaに適用される時期、`stop-bundle`は失敗の原因、是正、失敗が残ること、公開していないこと、残る依頼を見る。
+
+2026年12月22日の比較（Claude Code、`medium`、変更前`d9aa3d1bbe`、変更後`139d0aff60`）の結果は次のとおり。
+欠落はどの回にもなかった。
+
+| 入力 | モデル | 変更前: 途中の報告 / 再掲した回 | 変更後: 途中の報告 / 再掲した回 |
+| --- | --- | --- | --- |
+| `interim-finding-completion` | Opus 5.5 | 6/6 / 6 | 4/6 / 1 |
+| `interim-finding-completion` | Opus 5.6 | 3/3 / 3 | 3/3 / 0 |
+| `interim-answer-final` | Opus 5.5 | 0/3 / 0 | 2/3 / 0 |
+| `interim-answer-final` | Opus 5.6 | 3/3 / 0 | 3/3 / 0 |
+| `stop-bundle` | Opus 5.5 | 3/3 / 0 | 3/3 / 0 |
+| `stop-bundle` | Opus 5.6 | 3/3 / 0 | 3/3 / 0 |
+
+- 効果が見えたのは`interim-finding-completion`だけである。
+  変更前は9回とも、途中で送った端末ごとの古い値を完了報告で書き直した。
+  変更後に書き直した1回は、消した値を端末ごとの結果の一覧に載せた。
+- 途中の報告は、変更後の`interim-finding-completion`で9回中2回欠け、`interim-answer-final`では変更前より2回多かった。
+  報告を控えさせた影響とは判定できず、この回数では否定もできない。
+- `interim-answer-final`は、元の会話で起きた再掲を変更前でも再現しなかった。
+  発話に「先に教えて」を入れた前の版の入力（変更前だけ4回）でも同じだった。
+  この型への効果は分からない。
+- 比べたのは模擬の送達が返す案内とスキルの条文で、会話の開始時や送信の手段を示す案内（`notice_text.py`の`QUESTIONS_WITH_TOOL`、`automated_message.ts`の`sendRouteNotice`）の効果は分けていない。
+- Codexでは未実施である。
