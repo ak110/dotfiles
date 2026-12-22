@@ -2,7 +2,9 @@
 
 import dataclasses
 import json
+import os
 import pathlib
+import subprocess
 import time
 
 import ci_candidate
@@ -10,6 +12,7 @@ import integration_turn
 import pytest
 from agent_toolkit._atk import lane_records, lane_report
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_bare_repository, init_repository, run_git
+from agent_toolkit._testing.isolation import TEST_GIT_ENVIRONMENT_NAME
 
 _TIMEOUT = ci_candidate.wait_ci.EXIT_TIMEOUT
 _FAILED = ci_candidate.wait_ci.EXIT_CI_FAILED
@@ -56,6 +59,9 @@ class _Place:
 
 @pytest.fixture(name="place")
 def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Place:
+    # このスクリプトは統合する場所だけで動くため、配布物の対応の下限のGitではなく、環境のGitで試す。  pyfltr: allow-comment
+    if os.environ.get(TEST_GIT_ENVIRONMENT_NAME):
+        monkeypatch.setenv("PATH", os.environ["PATH"].partition(os.pathsep)[2])
     origin = init_bare_repository(tmp_path / "origin")
     repo = init_repository(tmp_path / "repo", initial_branch="develop", origin=str(origin), commit_message="初期状態")
     place = _Place(repo, monkeypatch, set(), [])
@@ -137,13 +143,32 @@ def test_only_a_fix_after_taking_in_the_target_returns_the_turn(place: _Place, f
     assert place.verify(second) == result
 
 
-def test_resolved_conflict_returns_the_turn(place: _Place) -> None:
+@pytest.mark.parametrize(
+    ("mine", "theirs", "resolved", "result"),
+    [
+        ("mine\n2\n3\n", "theirs\n2\n3\n", "both\n2\n3\n", 0),
+        ("mine\n2\n3\n", "theirs\n2\n3\n", "mine\n2\n3\n", 0),
+        ("mine\n2\n3\n", "theirs\n2\n3\n", "theirs\n2\n3\n", 0),
+        ("mine\n2\n3\n", "1\n2\ntheirs\n", None, _TIMEOUT),
+    ],
+    ids=["both", "ours", "theirs", "clean"],
+)
+def test_only_a_resolved_conflict_returns_the_turn(
+    place: _Place, mine: str, theirs: str, resolved: str | None, result: int
+) -> None:
+    place.commit(place.repo, "shared.py", "1\n2\n3\n")
     first, second = place.lane("lane-01", "a.py"), place.lane("lane-02", "b.py")
-    place.commit(place.repo, "a.py", "other\n")
+    place.commit(first, "shared.py", mine)
+    place.commit(place.repo, "shared.py", theirs)
     assert place.verify(first) == _TIMEOUT
-    run_git(first, "merge", "-s", "ours", "--no-edit", "develop")
+    if resolved is None:
+        place.take_in(first)
+    else:
+        with pytest.raises(subprocess.CalledProcessError):
+            place.take_in(first)
+        place.commit(first, "shared.py", resolved)
     place.take_in(second)
-    assert place.verify(second) == 0
+    assert place.verify(second) == result
 
 
 def test_blocked_report_returns_the_turn(place: _Place) -> None:

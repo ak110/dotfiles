@@ -34,8 +34,9 @@ class _World:
         self.order: tuple[str, ...] = ()
         self.lanes = {}
         for name in _NAMES:
+            (root / name).mkdir()
             record = root / f"{name}.json"
-            record.write_text(json.dumps({"lane_started_at": "t", "worktree": name}), encoding="utf-8")
+            record.write_text(json.dumps({"lane_started_at": "t", "worktree": str(root / name)}), encoding="utf-8")
             self.lanes[name] = integration_turn.Lane(record, root / "repo", "main", "t")
         self.state: dict[str, list[dict[str, Any]]] = {}
         monkeypatch.setattr(integration_turn, "_state", lambda _lane: contextlib.nullcontext(self.state))
@@ -43,7 +44,7 @@ class _World:
             integration_turn.lane_records, "is_ancestor", lambda _tree, head, _target: self.statuses[head] == "integrated"
         )
         monkeypatch.setattr(integration_turn, "_blocked_after", lambda path, _joined: path.stem in self.blocked)
-        monkeypatch.setattr(integration_turn, "_fixed_after", lambda worktree, _head: str(worktree) in self.fixed)
+        monkeypatch.setattr(integration_turn, "_fixed_after", lambda worktree, _head: worktree.name in self.fixed)
         monkeypatch.setattr(integration_turn, "recorded_processes", lambda _ticket: ())
         monkeypatch.setattr(
             integration_turn.lane_workers, "is_working", lambda lane: self.statuses[lane.record_path.stem] in _ACTIVE
