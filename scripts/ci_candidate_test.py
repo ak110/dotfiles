@@ -326,15 +326,27 @@ def test_required_reasons_match_each_condition(paths: list[str] | str, expected:
 @pytest.mark.parametrize(
     "paths",
     [
-        [f"src/m{index}.py" for index in range(199)],
-        ["scripts/ci_notes.md", "scripts/pyfltr_precommit.py", "docs/github.md"],
-        ["agent-toolkit/agent_toolkit/_testing/scenarios.py", "share/settings.posix.json", "bin/atk"],
-        ["pytools/media_remote/_window_api.py", "agent-toolkit/agent_toolkit/session_review_window_test.py"],
+        [f"src/m{index}.md" for index in range(199)],
+        ["scripts/ci_notes.md", "docs/github.md"],
+        ["share/settings.posix.json", "bin/atk"],
         [".chezmoi-source/dot_claude/rules/run_notes.md", ".chezmoi-source/dot_config/update.toml"],
     ],
 )
 def test_required_reasons_are_empty_outside_the_conditions(paths: list[str]) -> None:
     assert ci_candidate.required_reasons(paths) == []
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["scripts/pyfltr_precommit.py", "agent-toolkit/agent_toolkit/_testing/scenarios.py"],
+        ["pytools/media_remote/_window_api.py", "agent-toolkit/agent_toolkit/session_review_window_test.py"],
+        [f"src/m{index}.py" for index in range(200)],
+    ],
+)
+def test_locally_checkable_python_needs_ci_only_for_integration(paths: list[str]) -> None:
+    assert ci_candidate.ci_only_reasons(paths) == []
+    assert any("Python" in reason for reason in ci_candidate.required_reasons(paths))
 
 
 def test_required_only_skips_push_when_no_condition_matches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
