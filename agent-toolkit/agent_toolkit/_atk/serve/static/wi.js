@@ -4,10 +4,11 @@ import {
   isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, refreshKnownEntries, syncNotificationButton
 } from "./wi_list.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, connectEvents, diagnostic, notifyDelayMs, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
+  SERVE_HOST, WI_ROOT, beginOperation, bindSearchScopeTooltip, connectEvents, diagnostic, notifyDelayMs, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
 } from "./common.js";
+import {bindCopyButton} from "./copy_button.js";
 import {
-  api, closeDialog, closeOperationNotice, deliverOperationMessage, keepOperationNoticeSpace, runPending, setGlobalError
+  api, closeOperationNotice, keepOperationNoticeSpace, runPending, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -137,10 +138,10 @@ async function reloadFromExternalChangeOnce(timing = {}) {
   await (reloadOpenDetailFromExternalChange({timing}));
 }
 
-function attachDialogCloseHandlers(dialogId, closeButtonId, close, cancel = close) {
+function attachDialogCloseHandlers(dialogId, closeButtonId, close) {
   const dialog = byId(dialogId);
   byId(closeButtonId).addEventListener('click', close);
-  dialog.querySelector('[id$="-cancel-button"]')?.addEventListener('click', cancel);
+  dialog.querySelector('[id$="-cancel-button"]')?.addEventListener('click', close);
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     close();
@@ -184,14 +185,11 @@ function bindEvents() {
   keepOperationNoticeSpace();
   byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
   byId('previous-page-button').addEventListener('click', () => { void movePage(-1); });
-  byId("detail-copy").addEventListener("click", async () => {
-    const filename = byId("detail-filename").textContent;
-    try {
-      await navigator.clipboard.writeText(filename);
-      deliverOperationMessage(filename + "をコピーしました。");
-    } catch {
-      deliverOperationMessage("ファイル名をコピーできません。ブラウザーのクリップボード権限を確認して再度コピーしてください。", true);
-    }
+  bindSearchScopeTooltip(byId('search-input'));
+  const detailFilename = () => byId('detail-filename').textContent;
+  bindCopyButton(byId('detail-copy'), {
+    key: 'detail', label: detailFilename, read: detailFilename, status: byId('detail-announcement'),
+    fail: message => setTextMessage('detail-alert', message)
   });
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });
   byId('refresh-button').addEventListener('click', synchronizeAndLoad);
@@ -283,9 +281,7 @@ function bindEvents() {
   byId('create-form').addEventListener('submit', createEntry);
   byId('delete-form').addEventListener('submit', deleteEntry);
   attachDialogCloseHandlers('detail-dialog', 'detail-close-button', closeDetailDialog);
-  attachDialogCloseHandlers(
-    'create-dialog', 'create-close-button', closeCreateDialog, () => closeDialog(byId('create-dialog'))
-  );
+  attachDialogCloseHandlers('create-dialog', 'create-close-button', closeCreateDialog);
   attachDialogCloseHandlers('delete-dialog', 'delete-close-button', closeDeleteDialog);
 }
 

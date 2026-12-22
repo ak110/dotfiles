@@ -90,12 +90,15 @@ export function createSettingsView({content, navigation, actions}) {
     glatasksCard.message.textContent = text;
   }
 
-  function setGlatasksBusy(busy) {
-    glatasksBusy = busy;
+  // pyfltr: allow-comment 押したボタンは無効にせず処理中の印を出し、フォーカスを保つ。ほかのボタンだけを無効にする。
+  function setGlatasksBusy(pressed) {
+    glatasksBusy = pressed !== null;
     if (!glatasksCard) return;
-    glatasksCard.connectButton.disabled = busy || glatasksCard.connectDisabled;
-    glatasksCard.disconnectButton.disabled = busy;
-    glatasksCard.retryButton.disabled = busy;
+    const {connectButton, disconnectButton, retryButton, connectDisabled} = glatasksCard;
+    for (const control of [connectButton, disconnectButton, retryButton]) {
+      setBusy(control, control === pressed);
+      control.disabled = glatasksBusy ? control !== pressed : control === connectButton && connectDisabled;
+    }
   }
 
   function ensureGlatasksCard() {
@@ -117,7 +120,7 @@ export function createSettingsView({content, navigation, actions}) {
     const actionsRow = element("div", "", "form-actions");
     const connectButton = button("GLATasksと連携", async () => {
       if (glatasksBusy) return;
-      setGlatasksBusy(true);
+      setGlatasksBusy(connectButton);
       setGlatasksMessage("", "");
       try {
         const response = await fetch(`${BASE_PATH}/api/glatasks/oauth/start`, {
@@ -128,19 +131,19 @@ export function createSettingsView({content, navigation, actions}) {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.authorize_url) {
           setGlatasksMessage(payload.error ?? `認可を開始できません（HTTP ${response.status}）。`, "error");
-          setGlatasksBusy(false);
+          setGlatasksBusy(null);
           return;
         }
         window.location.assign(payload.authorize_url);
       } catch {
         setGlatasksMessage("認可の開始に失敗しました。", "error");
-        setGlatasksBusy(false);
+        setGlatasksBusy(null);
       }
     }, "button-primary");
     connectButton.disabled = true;
     const disconnectButton = button("連携を解除", async () => {
       if (glatasksBusy) return;
-      setGlatasksBusy(true);
+      setGlatasksBusy(disconnectButton);
       setGlatasksMessage("", "");
       try {
         const response = await fetch(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"});
@@ -153,12 +156,19 @@ export function createSettingsView({content, navigation, actions}) {
       } catch {
         setGlatasksMessage("連携の解除に失敗しました。", "error");
       } finally {
-        setGlatasksBusy(false);
+        setGlatasksBusy(null);
         void refreshGlatasksStatus();
       }
     }, "button-secondary");
     disconnectButton.hidden = true;
-    const retryButton = button("再確認", () => void refreshGlatasksStatus(), "button-secondary");
+    const retryButton = button("再取得", async () => {
+      if (glatasksBusy) return;
+      setGlatasksBusy(retryButton);
+      await refreshGlatasksStatus();
+      setGlatasksBusy(null);
+      // pyfltr: allow-comment 隠れたボタンは、次の描画までフォーカスを持ったままに見える。
+      if (retryButton.hidden && [document.body, retryButton].includes(document.activeElement)) summary.focus();
+    }, "button-secondary");
     retryButton.hidden = true;
     actionsRow.append(connectButton, disconnectButton, retryButton);
     body.append(statusText, message, actionsRow);
@@ -218,6 +228,10 @@ export function createSettingsView({content, navigation, actions}) {
   function chooseGroup(id) {
     activeGroup = id;
     showGroup();
+    // pyfltr: allow-comment 選んだ分類をURLに残し、再読込と別の画面からの復帰で同じ分類を開く。
+    const url = new URL(location.href);
+    url.searchParams.set("group", activeGroup);
+    history.replaceState(history.state, "", url);
     content.closest("main").scrollTop = 0;
   }
 
@@ -769,7 +783,7 @@ export function createSettingsView({content, navigation, actions}) {
     line.dataset.failedHost = host;
     const retry = button("再取得", () => {
       if (retry.getAttribute("aria-disabled") !== "true") actions.retryHost(host);
-    }, "button-text");
+    }, "button-secondary");
     retry.setAttribute("aria-label", `${hostLabel(host)}の設定を再取得`);
     line.append(element("span"), retry);
     failureLines.set(host, line);
@@ -910,6 +924,8 @@ export function createSettingsView({content, navigation, actions}) {
   return {
     render, showGroup, allRows,
     records: () => [...items.values(), ...accounts.values(), ...repositories.values()],
-    setActiveGroup(id) { activeGroup = id; },
+    setActiveGroup(id) {
+      if (GROUPS.some(([group]) => group === id)) activeGroup = id;
+    },
   };
 }

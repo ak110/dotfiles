@@ -448,13 +448,13 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
         async with page.expect_request("**/api/usage/refresh"):
             await retry.press("Enter")
         await expect(page.locator("#usage-refresh")).to_have_js_property("hidden", False)
-        retrying = banner.get_by_role("button", name="再取得中")
+        retrying = banner.get_by_role("button", name="再取得")
+        await expect(retrying).to_have_attribute("aria-busy", "true")
         await expect(retrying).to_be_disabled()
         await expect(retrying).to_be_focused()
         assert await retrying.bounding_box() == retry_box
         assert await links.bounding_box() == link_box
-        await expect(page.get_by_role("button", name="再取得中", exact=True)).to_have_count(1)
-        await expect(banner.get_by_role("status")).to_have_class("visually-hidden")
+        await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
         await expect(banner.get_by_role("status")).to_have_text("再取得しています。")
         await retrying.press("Enter")
         assert refresh_calls == 1

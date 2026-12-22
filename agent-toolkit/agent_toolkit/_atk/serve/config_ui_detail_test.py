@@ -315,7 +315,7 @@ const during = {
   submitAriaDisabled: saveButton.getAttribute('aria-disabled'),
   closeDisabled: elements['detail-close-button'].disabled,
   label: saveButton.textContent,
-  spinner: saveButton.classList.contains('is-pending'),
+  spinner: saveButton.getAttribute('aria-busy') === 'true',
   busy: elements['detail-shell'].attributes['aria-busy']
 };
 const second = await runPending('save', {
@@ -345,7 +345,7 @@ process.stdout.write(JSON.stringify({
     submitDisabled: elements['save-entry-button'].disabled,
     submitAriaDisabled: saveButton.getAttribute('aria-disabled'),
     label: saveButton.textContent,
-    spinner: saveButton.classList.contains('is-pending'),
+    spinner: saveButton.getAttribute('aria-busy') === 'true',
     busy: elements['detail-shell'].attributes['aria-busy']
   }
 }));

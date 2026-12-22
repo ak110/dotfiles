@@ -1,4 +1,6 @@
 import {readFailure} from "./common.js";
+import {bindCopyButton} from "./copy_button.js";
+import {openScreenTarget} from "./shell.js";
 import {BASE_PATH, recoverRead, setDisplayedReadError, setUpdateError} from "./common.js";
 
 const DATED = String.raw`\d{8}-\d{6}-\d{3,}\.md`;
@@ -159,7 +161,15 @@ async function openReferencedWi(filename, origin) {
   closeIcon.append(closeShape);
   close.append(closeIcon);
   close.addEventListener('click', closeReferencedWi);
-  header.append(title, close);
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'button-secondary browse-icon-action';
+  copy.setAttribute('aria-label', 'ファイル名をコピー');
+  copy.dataset.tooltip = 'ファイル名をコピー';
+  const actions = document.createElement('div');
+  actions.className = 'ui-actions';
+  actions.append(copy);
+  header.append(title, actions, close);
   const body = document.createElement('div');
   body.className = 'dialog-body ui-dialog-body';
   body.tabIndex = 0;
@@ -170,7 +180,18 @@ async function openReferencedWi(filename, origin) {
   loadingLabel.className = 'visually-hidden';
   loadingLabel.textContent = '読み込み中';
   loading.append(loadingLabel);
-  body.append(loading);
+  const copyStatus = document.createElement('p');
+  copyStatus.className = 'visually-hidden';
+  copyStatus.setAttribute('role', 'status');
+  const copyFailure = document.createElement('p');
+  copyFailure.className = 'ui-notice';
+  copyFailure.dataset.tone = 'error';
+  copyFailure.dataset.pinned = '';
+  copyFailure.setAttribute('role', 'alert');
+  copyFailure.hidden = true;
+  const content = document.createElement('div');
+  content.append(loading);
+  body.append(copyStatus, copyFailure, content);
   const open = document.createElement('button');
   open.type = 'button';
   open.textContent = 'このWIを開く';
@@ -186,6 +207,13 @@ async function openReferencedWi(filename, origin) {
   dialog.append(frame);
   const screen = document.body.dataset.screen;
   const key = `reference:${++referenceSequence}`;
+  bindCopyButton(copy, {
+    key, label: () => filename, read: () => filename, status: copyStatus,
+    fail: message => {
+      copyFailure.hidden = !message;
+      copyFailure.textContent = message;
+    }
+  });
   dialog.addEventListener('close', () => {
     setUpdateError(screen, key);
     const index = childDialogs.indexOf(dialog);
@@ -232,17 +260,17 @@ async function openReferencedWi(filename, origin) {
       parts.set('detail-filename', titleFilename);
       parts.set('detail-state', titleState);
       renderDetailView(entry, id => parts.get(id));
-      body.replaceChildren(view);
+      content.replaceChildren(view);
       open.inert = false;
       open.addEventListener('click', () => {
         if (document.body.dataset.screen === 'wi') openMainDetail(entry);
-        else location.assign(entryPageUrl({filename}));
+        else openScreenTarget(entryPageUrl({filename}));
       });
     } catch (error) {
       if (!dialog.open || document.body.dataset.screen !== screen) return;
       if (readFailure(error.status) !== "temporary") {
         setUpdateError(screen, key);
-        body.textContent = error.status === 404 ? 'WIが見つかりません。' : error.message;
+        content.textContent = error.status === 404 ? 'WIが見つかりません。' : error.message;
       } else {
         setDisplayedReadError(screen, key, 'WIの参照を取得できません。', read);
       }

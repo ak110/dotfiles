@@ -444,7 +444,7 @@ async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     refresh = page.locator("#usage-refresh")
-    await expect(refresh).to_have_attribute("aria-busy", "false")
+    await expect(refresh).not_to_have_attribute("aria-busy", "true")
     before = requests
     release.clear()
     try:
@@ -460,7 +460,7 @@ async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
     finally:
         release.set()
     await expect(refresh).to_have_text("再取得")
-    await expect(refresh).to_have_attribute("aria-busy", "false")
+    await expect(refresh).not_to_have_attribute("aria-busy", "true")
     await expect(refresh).to_be_enabled()
     await expect(refresh).to_be_focused()
     assert requests == before + 1

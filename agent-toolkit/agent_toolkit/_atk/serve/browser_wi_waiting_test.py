@@ -140,7 +140,7 @@ async def test_waiting_view_has_no_repository_select_and_shows_short_names(
     await expect(page.locator("#screen-wi select:visible")).to_have_count(0)
     await expect(page.locator("#wi-effective-conditions")).not_to_contain_text("target_repo")
     await expect(page.locator("#wi-state-counts")).to_be_hidden()
-    copy = page.locator(f'.entry-copy[data-key="{filename}"]')
+    copy = page.locator(f'.entry-copy[data-copy-key="entry:{filename}"]')
     await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
     await copy.click()
     assert (await page.evaluate("navigator.clipboard.readText()")) == filename

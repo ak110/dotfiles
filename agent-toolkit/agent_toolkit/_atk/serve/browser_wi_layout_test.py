@@ -341,7 +341,8 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
     await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
 
-    assert (await page.evaluate("navigator.clipboard.readText()")) == await copy_button.get_attribute("data-key")
+    copied = await page.evaluate("navigator.clipboard.readText()")
+    assert await copy_button.get_attribute("data-copy-key") == f"entry:{copied}"
     if long_error:
         await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
         assert await message.evaluate("e => e.scrollTop === 0")

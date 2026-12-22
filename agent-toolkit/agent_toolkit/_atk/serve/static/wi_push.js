@@ -1,4 +1,4 @@
-import {BASE_PATH, ENCRYPTED_TRANSPORT} from "./common.js";
+import {BASE_PATH, ENCRYPTED_TRANSPORT, setBusy} from "./common.js";
 import {api, setGlobalError} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
@@ -68,6 +68,7 @@ async function changeSubscription(remove) {
   const pressedFocused = document.activeElement === pressed;
   busy = true;
   buttons.forEach(button => { button.setAttribute('aria-disabled', 'true'); });
+  setBusy(pressed, true);
   try {
     if (remove) {
       const subscription = await registration.pushManager.getSubscription();
@@ -96,7 +97,7 @@ async function changeSubscription(remove) {
     } catch {
       setGlobalError('Web Pushの購読状態を取得できませんでした。' + subscriptionRetry);
     }
-    buttons.forEach(button => { button.removeAttribute('aria-disabled'); });
+    buttons.forEach(button => { setBusy(button, false); });
     busy = false;
     const counterpart = buttons[remove ? 0 : 1];
     if (pressedFocused && pressed.hidden && !counterpart.hidden) counterpart.focus();
