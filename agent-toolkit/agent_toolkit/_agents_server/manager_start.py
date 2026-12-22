@@ -175,6 +175,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
         task_role: str | None = None,
+        replaces: str | None = None,
     ) -> manager_types.Started:
         observation = session_launchers.START_OBSERVATION.get()
         if observation is not None:
@@ -194,41 +195,43 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                 with confirm_before_creation("start_inputs"):
                     validate_prompt(prompt)
                     validate_cwd(cwd)
-                with confirm_before_creation("launch_admission"):
-                    ticket = await admission.acquire(
-                        await run_file_operation(self.launcher_session_id),
-                        state_root=self._state_root(),
-                        model_type=model_type,
-                    )
-            creation = _CreationProgress()
-            try:
-                retry_after_override = True
-                while True:
-                    response = await self._start_admitted(
-                        model_type,
-                        prompt,
-                        cwd,
-                        launch_kind=launch_kind,
-                        label=label,
-                        excluded_candidates=excluded_candidates,
-                        last_candidate=last_candidate,
-                        startup_document=startup_document,
-                        startup_inputs=startup_inputs,
-                        explicit_role_model=explicit_role_model,
-                        task_role=task_role,
-                        retry_after_override=retry_after_override,
-                        creation=creation,
-                    )
-                    if response is not None:
-                        break
-                    retry_after_override = False
-            except Exception as error:
-                # 委譲先を作りうる段階の前に抜けた例外へ、作成前の失敗の印を付ける。  pyfltr: allow-comment
-                if not creation.possible and start_not_created_evidence(error) is None:
-                    mark_start_not_created(error, "candidate_preparation")
-                raise
-            finally:
-                ticket.release()
+            async with self._lane_worker(prompt, cwd, launch_kind, replaces=replaces):
+                async with _confirm_prelaunch_failure():
+                    with confirm_before_creation("launch_admission"):
+                        ticket = await admission.acquire(
+                            await run_file_operation(self.launcher_session_id),
+                            state_root=self._state_root(),
+                            model_type=model_type,
+                        )
+                creation = _CreationProgress()
+                try:
+                    retry_after_override = True
+                    while True:
+                        response = await self._start_admitted(
+                            model_type,
+                            prompt,
+                            cwd,
+                            launch_kind=launch_kind,
+                            label=label,
+                            excluded_candidates=excluded_candidates,
+                            last_candidate=last_candidate,
+                            startup_document=startup_document,
+                            startup_inputs=startup_inputs,
+                            explicit_role_model=explicit_role_model,
+                            task_role=task_role,
+                            retry_after_override=retry_after_override,
+                            creation=creation,
+                        )
+                        if response is not None:
+                            break
+                        retry_after_override = False
+                except Exception as error:
+                    # 委譲先を作りうる段階の前に抜けた例外へ、作成前の失敗の印を付ける。  pyfltr: allow-comment
+                    if not creation.possible and start_not_created_evidence(error) is None:
+                        mark_start_not_created(error, "candidate_preparation")
+                    raise
+                finally:
+                    ticket.release()
             if fields := ticket.response_fields():
                 response["admission_wait_seconds"] = fields["admission_wait_seconds"]
                 response["admission_limit"] = fields["admission_limit"]

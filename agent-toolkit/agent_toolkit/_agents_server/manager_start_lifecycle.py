@@ -34,15 +34,18 @@ from agent_toolkit._agents_server.session_errors import (
     SessionInitializationTimeoutError,
     StartInputError,
     attach_start_failure,
+    confirm_before_creation,
     mark_start_not_created,
 )
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
-from agent_toolkit._atk import candidate_exclusions
+from agent_toolkit._atk import candidate_exclusions, lane_workers
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._common import (
     codex_models,
     connection_limit,
+    session_launchers,
+    session_registry,
     startup_features,
     task_documents,
     unavailable_candidates,
@@ -285,8 +288,37 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
         task_role: str | None = None,
+        replaces: str | None = None,
     ) -> manager_types.Started:
         raise NotImplementedError
+
+    @contextlib.asynccontextmanager
+    async def _lane_worker(
+        self, prompt: str, cwd: str, launch_kind: LaunchKind, *, replaces: str | None = None, resumed: bool = False
+    ) -> AsyncGenerator[None]:
+        """レーン担当の起動か再開なら、登録簿へ載るまで同じレーンの別の担当を止める。  pyfltr: allow-comment
+
+        `replaces`は、終了を確かめた交代元か、再開する本人とする。
+        """
+        scopes = contextlib.ExitStack()
+
+        def reserve() -> None:
+            launcher = self.launcher_session_id()
+            if resumed and replaces is not None:
+                held = self.sessions.get(replaces)
+                record = session_registry.registry_directory(self._state_root()) / f"{replaces}.json"
+                launcher = held.launcher_session_id if held is not None else session_launchers.read_launcher(record)
+            lane = lane_workers.lane_of(lane_workers.Launch(prompt, cwd, launch_kind, launcher))
+            if lane is not None:
+                scopes.enter_context(lane_workers.reserve(lane, excluded=() if replaces is None else (replaces,)))
+
+        try:
+            async with _confirm_prelaunch_failure():
+                with confirm_before_creation("lane_worker"):
+                    await run_file_operation(reserve)
+            yield
+        finally:
+            await run_file_operation(scopes.close)
 
     async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: manager_types.Launch) -> bool:
         try:
@@ -465,6 +497,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
                 last_candidate=last_candidate,
                 explicit_role_model=model_type is not None or launch_requests.role_model_was_explicit(predecessor),
                 task_role=predecessor.task_role,
+                replaces=predecessor.session_id,
             )
         response: manager_types.HandoffStarted = {**started, "cwd": cwd}
         if warnings:

@@ -31,6 +31,7 @@ from agent_toolkit._atk import (
     lane_records,
     lane_report,
     lane_run_merge,
+    lane_workers,
 )
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._common import (
@@ -144,6 +145,16 @@ def _exclusive(directory: pathlib.Path) -> Generator[int]:
             yield stream.fileno()
         finally:
             file_lock.release_lock(stream)
+
+
+@contextlib.contextmanager
+def _sole_worker(record_path: pathlib.Path, registration: dict[str, typing.Any]) -> Generator[None]:
+    with contextlib.ExitStack() as scopes:
+        try:
+            scopes.enter_context(lane_workers.reserve(lane_workers.Lane(record_path, registration), lane_run_owner=True))
+        except lane_workers.LaneWorkerConflict as error:
+            raise _Refused(error.message) from error
+        yield
 
 
 def is_running(record_path: pathlib.Path, registration: dict[str, typing.Any]) -> bool:
@@ -856,7 +867,7 @@ def _start(args: argparse.Namespace, blocked_reason: Callable[[bool], str | None
     registration = dict(lane_report.read_record(record_path))
     directory = _run_directory(record_path, registration)
     directory.mkdir(parents=True, exist_ok=True)
-    with _exclusive(directory) as lock:
+    with _exclusive(directory) as lock, _sole_worker(record_path, registration):
         _sweep(directory)
         run = _Run(record_path, registration, directory, args, lock, blocked_reason)
         run.check_startable()
