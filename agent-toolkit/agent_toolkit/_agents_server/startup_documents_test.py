@@ -75,17 +75,19 @@ async def test_role_launch_delivers_contract_and_declared_document(
     _assert_only_declared_bodies(prompt, declared)
 
 
-@pytest.mark.parametrize(("kind", "delivered"), [("レーン担当", True), ("CI修正担当", False)])
+@pytest.mark.parametrize("kind", ["レーン担当", "CI修正担当"])
 @pytest.mark.asyncio
 async def test_conditional_document_follows_launch_input(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, kind: str, delivered: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, kind: str
 ) -> None:
     params = _observed_input_params("exec.subagent.md", tmp_path) | {"担当種別": kind}
     prompt = await _delivered(monkeypatch, tmp_path, "exec", params)
     conditional = {path for path, document in _declared_documents("exec").items() if document.when}
     assert conditional
-    for path in conditional:
-        assert (_body(path) in prompt) is delivered
+    delivered = {path: _body(path) in prompt for path in conditional}
+    declared = _declared_documents("exec")
+    assert delivered == {path: declared[path].applies(params) for path in conditional}
+    assert set(delivered.values()) == {True, False}
 
 
 @pytest.mark.asyncio

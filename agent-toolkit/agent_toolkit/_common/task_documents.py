@@ -304,6 +304,15 @@ def parse_startup_documents(values: object, accepted: frozenset[str]) -> tuple[S
     return tuple(documents)
 
 
+_ROLE_SKILL = re.compile(r"(?:agent-toolkit|agent-basics):[a-z0-9-]+")
+
+
+def parse_role_skills(values: object) -> tuple[str, ...]:
+    if not isinstance(values, list) or any(not isinstance(name, str) or not _ROLE_SKILL.fullmatch(name) for name in values):
+        raise ValueError(f"skillsは`agent-toolkit`か`agent-basics`のスキルの完全名の配列で指定する: {values!r}")
+    return tuple(values)
+
+
 @dataclasses.dataclass(frozen=True)
 class TaskDocumentDeclaration:
     required: tuple[str, ...]
@@ -316,6 +325,11 @@ class TaskDocumentDeclaration:
     result_heads: tuple[str, ...] = ()
     required_when: tuple[ConditionalInputs, ...] = ()
     startup_documents: tuple[StartupDocument, ...] = ()
+    skills: tuple[str, ...] | None = None
+    """起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキル。宣言がなければ`None`とし、一覧を絞らない。
+
+    pyfltr: allow-comment
+    """
 
     @property
     def accepted(self) -> frozenset[str]:
@@ -495,6 +509,7 @@ def _frontmatter_declaration(task_document: pathlib.Path, document_text: str) ->
             required=required,
             optional=optional,
             startup_documents=startup,
+            skills=parse_role_skills(values["skills"]) if "skills" in values else None,
             launch_kind=mode,
             writes_worktree=writes,
             model_type=values["model_type"],

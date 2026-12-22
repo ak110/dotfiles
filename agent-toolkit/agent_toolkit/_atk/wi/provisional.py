@@ -19,11 +19,12 @@ FORMAT_GUIDANCE = f"""最初のH2の`## 反映内容と反映先`の末尾に次
 本文全体を`atk wi edit <ファイル名> --body-file <原稿>`（新規は`atk wi add`）で保存し直す。追記では置けない
 {_MARKER}
 
-- 対象: <target_repoかagent-toolkit>
+- 対象: <target_repoかagent-toolkitかprocess-loop>
 - 根拠: <1行>
 - 指示: <1行>
 - 解除: <1行>"""
 _COMMON = "agent-toolkit"
+_ORCHESTRATOR = "process-loop"
 _PATH = re.compile(r"\d{4}/\d{2}/" + wi_layout.DATED_NAME.pattern)
 
 
@@ -119,7 +120,7 @@ def _selected(body: str, repo: str) -> Policy | None:
     if len(fields) != len(labels) or lines[index + 1].strip() or any(s.strip() for s in lines[index + 6 :]):
         return None
     values = [s.removeprefix(k).strip() for s, k in zip(fields, labels, strict=True) if s.startswith(k)]
-    if len(values) != len(labels) or not all(values) or values[0] not in ("target_repo", _COMMON):
+    if len(values) != len(labels) or not all(values) or values[0] not in ("target_repo", _COMMON, _ORCHESTRATOR):
         return None
     scope, basis, rule, release = values
     return Policy(repo if scope == "target_repo" else scope, basis, rule, release)
@@ -141,7 +142,7 @@ def _index(root: pathlib.Path) -> dict[str, Policy]:
     # 作業中や保存失敗の本文を読まない。保存とpullのどちらも同じcommitを版に使う。 pyfltr: allow-comment
     head = _git(root, "rev-parse", "--verify", "HEAD").strip()
     key = hashlib.sha256(str(root).encode()).hexdigest()
-    cache = state_paths.state_dir() / "wi-policies-v2" / f"{key}.json"
+    cache = state_paths.state_dir() / "wi-policies-v3" / f"{key}.json"
     items: dict[str, Policy] = {}
     try:
         previous, records = json.loads(cache.read_text(encoding="utf-8"))
@@ -175,20 +176,21 @@ def _index(root: pathlib.Path) -> dict[str, Policy]:
     return items
 
 
-def current(root: pathlib.Path, cwd: str) -> dict[str, Policy]:
+def current(root: pathlib.Path, cwd: str, *, orchestrator: bool = False) -> dict[str, Policy]:
     items = _index(root)
+    shared = (_COMMON, _ORCHESTRATOR) if orchestrator else (_COMMON,)
     target = None
-    if cwd and any(item.target != _COMMON for item in items.values()):
+    if cwd and any(item.target not in (_COMMON, _ORCHESTRATOR) for item in items.values()):
         url = remote.origin_url(cwd, timeout=1)
         if url:
             with contextlib.suppress(ValueError):
                 target = remote.normalize_remote_url(url)
-    return {path: item for path, item in items.items() if item.target in (_COMMON, target)}
+    return {path: item for path, item in items.items() if item.target in (*shared, target)}
 
 
 def orchestrator_notice(root: pathlib.Path, cwd: str) -> str | None:
     try:
-        policies = current(root, cwd)
+        policies = current(root, cwd, orchestrator=True)
     except OSError, ValueError, RuntimeError, subprocess.SubprocessError:
         return None
     rows = [f"- {key}（{item.target}）: {item.rule}" for key, item in sorted(policies.items())]

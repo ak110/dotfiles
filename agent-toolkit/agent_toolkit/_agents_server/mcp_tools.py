@@ -292,10 +292,18 @@ async def _manager_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
         _SELECTED_MANAGER.reset(token)
 
 
+# 委譲先の起動時の文脈を減らすため、担当には使う操作だけを示す。  pyfltr: allow-comment
+_DELEGATED_INSTRUCTIONS = (
+    "委譲は`atk agents start`・`atk agents send-message`・`atk agents wait`で行う。"
+    "起動した担当は、`wait`で終了を受け取るか`kill`で止めてからターンを終える。"
+)
+
 mcp = AgentsServerMCP(
     "agents_server",
     instructions=schema_text(
-        "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
+        _DELEGATED_INSTRUCTIONS
+        if _UI_DELEGATED
+        else "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
         "担当交代は、終了した前任のIDを`start(handoff_from=前任ID)`へ渡す。前任の作業場・依頼・進捗から後任を起動する。\n"
         "新規起動は`start`の`mode`で`<役割名>.subagent.md`の定型作業（task）、自由本文の委譲（delegate）、"
         "読み取り専用の調査（explore）、確定済みの書込（write）、コマンド実行（shell）を選ぶ。"

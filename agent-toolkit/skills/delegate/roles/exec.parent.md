@@ -46,7 +46,7 @@
 - レビュー修正や局所修正を検収する前は、`agent-toolkit:exec-review/references/fix.md`と`agent-toolkit:exec-review/references/conditions.md`を読む。
 
 <!-- return-contract:exec:start -->
-<!-- 生成元: skills/delegate/roles/exec.subagent.md「出力」。手動編集しない。 -->
+<!-- 生成元: skills/delegate/references/exec-worker.md「出力」。手動編集しない。 -->
 ## レーン担当の返却契約
 
 `実装担当`と`CI修正担当`は、すべてのcommitと変更範囲の検証を終えたら次の形式だけを返す。

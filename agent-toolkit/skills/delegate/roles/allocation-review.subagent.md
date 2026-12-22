@@ -3,6 +3,7 @@ mode: delegate
 model_type: review_fast
 required_inputs: []
 writes_worktree: false
+skills: []
 ---
 
 # 期間配分の見直し

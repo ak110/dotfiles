@@ -20,6 +20,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 ## 返却形式の設計
 
 - 役割固有の返却形式の定義元は、`roles/<役割名>.subagent.md`の`## 出力`である。
+  一部の担当種別だけが使う形式は、`startup_documents`で条件付きに届ける資料の`## 出力`へ置き、`scripts/sync_generated_files.py`の`RETURN_SOURCES`に載せる（`exec`）。
 - 委譲元文脈への不要な手順混入を防ぐため、`## 出力`と`## 入力`の`caller-input`境界には返却形式と委譲元が決める入力だけを書く。
   担当が返却までに行う作業は手順の節へ置く（生成は担当の作業と読める文を拒否する）。
 - 完了、続行不能、通知、追加の報告の共通の返却契約と、省略できる行の扱いは、`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」が持つ。
@@ -94,7 +95,7 @@ continuations:
 ---
 ```
 
-必須のキーは`mode`、`model_type`、`required_inputs`、`writes_worktree`の4つであり、`optional_inputs`、`continuations`、`result_heads`を省くと空の配列として扱う。
+必須のキーは`mode`、`model_type`、`required_inputs`、`writes_worktree`の4つであり、`optional_inputs`、`continuations`、`result_heads`を省くと空の配列として扱う（`skills`だけは、省略と空の配列で意味が違う）。
 キー、値、入力名、継続の宣言の静的な整合は、配布するすべての役割文書を列挙するテストが保証する。
 起動時には設定を読み、起動方法と書き込み主体の判定に必要な`mode`、`writes_worktree`と、呼び出しの入力を検証し、正しく読めない設定があれば診断を出して終える。
 
@@ -106,6 +107,7 @@ continuations:
 | `optional_inputs` | 任意か条件付きで必要な入力名の配列 |
 | `writes_worktree` | 起動cwdの作業ツリーへ書く役割は`true`、書き込み先をその外へ限った役割は`false` |
 | `continuations` | 継続指示の配列 |
+| `skills` | 起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキルの完全名の配列。プロジェクト・ユーザー・ほかのプラグインのスキルは常に残る。省くと一覧を絞らない。Claude Codeの担当だけに効き、使わないツール（`_agents_server/claude_skills.py`の`UNUSED_TOOLS`）も外れる。外したスキルは`Skill`で起動できないので、担当が使う資料はファイルのパスで示す |
 | `result_heads` | 返却形式が共通の状態行（`状態:`）のほかに定める固定行の配列。agents_serverの返却検査は、状態行、この固定行、`待機中:`、区分と理由の2行のどれもない返却を形式違反として1回回復させる。`:`で終わる値は前方一致、それ以外は行全体の一致で受理する |
 
 必須入力の不足と未宣言の入力は起動前に拒否される。
