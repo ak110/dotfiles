@@ -44,5 +44,5 @@
 <問題のある箇所ごとのファイルと行、観点、問題点、修正案。0件なら全件で問題が無いこと>
 ```
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 <!-- return-contract:bulk-replace-review:end -->

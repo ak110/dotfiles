@@ -30,7 +30,7 @@ startup_documents:
 
 ## 出力
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従い、次のどちらかの形式のみを返す。
+起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に従い、次のどちらかの形式のみを返す。
 
 ```text
 判定: ask_user

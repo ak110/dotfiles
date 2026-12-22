@@ -44,7 +44,7 @@
 <!-- 生成元: skills/delegate/roles/reader-fit-review.subagent.md「出力」。手動編集しない。 -->
 ## 読者別探索の返却契約
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従い、以下の形式のみを返す。
+起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に従い、以下の形式のみを返す。
 「未解決の指摘数」は本文に列挙した指摘の項目数と同じ値とし（複数成果物にまたがる同一指摘は全箇所を示して1件と数え、範囲外の仕様変更提案等は「新しい要件」へ分けて数えない）、「対象別の判定と証拠」には全入力成果物を同じ絶対パスで1回ずつ記載する。
 
 ```text

@@ -68,7 +68,7 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 <!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.md「出力」。手動編集しない。 -->
 ### 質問の事前判定の返却契約
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従い、次のどちらかの形式のみを返す。
+起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に従い、次のどちらかの形式のみを返す。
 
 ```text
 判定: ask_user

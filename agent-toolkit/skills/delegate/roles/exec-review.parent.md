@@ -39,7 +39,7 @@
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->
 ## 実行レビューの返却契約
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に沿い、以下の規定行だけを返す。
+起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に沿い、以下の規定行だけを返す。
 長い返却は自分のmanaged-tempに同じ内容を保存し、読み戻して次の2行で渡せる。
 
 ```text

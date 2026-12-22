@@ -55,7 +55,7 @@ WI保存前に独立担当が原要求との一致・実現可能性・過剰制
 <!-- 生成元: skills/delegate/roles/wi-draft-review.subagent.md「出力」。手動編集しない。 -->
 ## 投入前レビューの返却契約
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に沿い、次の形式だけを返す。
+起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に沿い、次の形式だけを返す。
 複数原稿は`レビュー結果:`の下に要求ごとの`要求識別子:`と全項目を1回ずつ並べる。
 
 ```text

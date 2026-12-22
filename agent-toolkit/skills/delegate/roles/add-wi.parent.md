@@ -46,7 +46,7 @@
 <!-- 生成元: skills/delegate/roles/add-wi.subagent.md「出力」。手動編集しない。 -->
 ## WI投入担当の返却契約
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 各返却は入力された要求を重複なく1回ずつ載せ、省略時値と一致する行は省いてよく、続行できない区分と理由の2行は続行不能な要求にだけ置く。
 
 ### 起草の返却
