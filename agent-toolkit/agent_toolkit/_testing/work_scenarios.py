@@ -351,10 +351,9 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
 
     WIのrepositoryと、置いたファイルを返す。
     """
-    from agent_toolkit._atk.wi import constants  # noqa: PLC0415
     from agent_toolkit._common import session_registry  # noqa: PLC0415
+    from agent_toolkit._testing.wi_entry_files import with_observation  # noqa: PLC0415
 
-    record = f"## {constants.OBSERVATION_RESUME_HEADING}\n\n{constants.OBSERVATION_ONLY_RESUME_LINE}\n"
     home, notes = workdir / "home", workdir / "notes"
     stamp = time.time() - 3600
     placed: set[str] = set()
@@ -366,10 +365,12 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
     for index in range(size):
         session = f"00000000-0000-4000-9000-{index:012d}"
         kind = "uwi" if index % 2 else "awi"
+        text = (
+            f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: inbox\n---\n\n## 質問\n\n{index}\n\n## 回答\n\n"
+        )
         put(
             notes / "2026" / "10" / f"20261001-{index:06d}-001.md",
-            f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: inbox\n---\n\n## 質問\n\n{index}\n\n## 回答\n\n"
-            + ("" if index % 2 else record),
+            text if index % 2 else with_observation(text),
         )
         put(session_registry.registry_directory() / f"{session}.json", "{}\n")
         put(home / ".claude" / "plans" / f"plan-{index:04d}.md", f"# 計画 {index}\n")
