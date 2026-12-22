@@ -5,7 +5,7 @@
 ## 選定
 
 - 回答済みのUWI、取り込むだけのマージ用AWI、処理の妨げになる不具合、枠の消費を減らすWI、最古の着手できるWIの順に選ぶ。
-- 道具のWI（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）は、レーンに入れる前に同じ節の基準で見て、直す費用より損失が大きいものだけをレーンに入れる。
+- ツールのWI（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）は、レーンに入れる前に同じ節の基準で見て、直す費用より損失が大きいものだけをレーンに入れる。
   当たらないものは、理由を書いて`atk wi reject`で閉じる。
   実装を始めたものは続ける。
 - 印のないWIを先に割り当て、それでもレーンが空いているか、レーンの件数が1レーンの目安（8〜12件）に満たなければ、「後回し」のWIを足す。
@@ -30,7 +30,7 @@
 - 改善受付の未処置分は`atk run-script improvement-intake -- list --undecided`で確認する。
   処置は`atk run-script improvement-intake -- decide --id <受付ID> --status <区分> --reason <根拠>`で記録する。
   製品の改善点は、既存のWIとの重複を確かめてAWIにする。
-  道具の改善点は、道具のWIの基準に当たるものだけをAWIにし、ほかは`--status discarded`で閉じる。
+  ツールの改善点は、ツールのWIの基準に当たるものだけをAWIにし、ほかは`--status discarded`で閉じる。
   ペース保護を理由に保留にしない。
   保留（`--status waiting`）にする時は、見直しの時機を失わないよう`--review-at`か`--review-event`を付ける。
 
