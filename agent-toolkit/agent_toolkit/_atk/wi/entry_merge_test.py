@@ -89,6 +89,18 @@ def test_user_comments_on_both_sides_stop() -> None:
     assert entry_merge.merge(_PATH, _BASE, *pair) is None
 
 
+@pytest.mark.parametrize("confirm_first", [True, False])
+def test_reply_added_during_confirmation_stays_unconfirmed(confirm_first: bool) -> None:
+    base = _entry("state: processing\nunconfirmed_reply: 'true'", "\n# 質問\n\n前の返事\n", kind="uwi")
+    confirmed = _entry("state: processing", "\n# 質問\n\n前の返事\n", kind="uwi")
+    replied = base + "\n次の返事\n"
+    sides = (confirmed, replied) if confirm_first else (replied, confirmed)
+    assert entry_merge.merge(_PATH, base, *sides) == replied
+    # 投稿が増えていなければ、確認だけを残す。  pyfltr: allow-comment
+    held = base.replace("state: processing", "state: hold")
+    assert entry_merge.merge(_PATH, base, confirmed, held) == confirmed.replace("state: processing", "state: hold")
+
+
 def test_uwi_posts_stop_while_other_changes_are_merged() -> None:
     base, first, second = (
         _entry("state: inbox", body, kind="uwi") for body in ("\n問い\n", "\n問い\n\n回答\n", "\n問い\n\n返事\n")

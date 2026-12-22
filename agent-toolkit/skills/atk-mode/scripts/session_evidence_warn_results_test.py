@@ -7,7 +7,7 @@ import pytest
 import session_review_evidence as evidence
 from agent_toolkit._atk.wi.add_reports import print_draft_openings
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import execution_tool_use, hook_context, read_jsonl
+from agent_toolkit._testing.session_evidence_support import execution_tool_use, hook_context, print_warnings, read_jsonl
 from session_evidence_warn import warning_count_main
 
 
@@ -60,7 +60,7 @@ def test_query_modes_search_hook_notice_stored_under_attachment(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     warnings = read_jsonl(capsys)
     assert [event["line"] for event in warnings] == [1]
     assert notice in warnings[0]["text"]
@@ -86,7 +86,7 @@ def test_warn_mode_keeps_hook_notices_with_distinct_or_missing_tool_use_ids(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     warnings = read_jsonl(capsys)
     assert [event["line"] for event in warnings] == [1, 2, 3, 4]
@@ -111,7 +111,7 @@ def test_warn_mode_reports_matches_found_only_in_tool_use_result(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     events = read_jsonl(capsys)
     assert [event["text"] for event in events] == ["warning: 退避された警告", "警告: 標準エラー"]
@@ -147,7 +147,7 @@ def test_warn_mode_ignores_read_result_body_and_keeps_hook_notice(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert [event["text"] for event in read_jsonl(capsys)] == [notice]
 
@@ -170,41 +170,40 @@ def test_warn_mode_does_not_duplicate_tool_use_result_already_visible(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert [event["text"] for event in read_jsonl(capsys)] == ["warning: 同じ警告"]
 
 
 @pytest.mark.parametrize(
-    ("option", "pattern"),
-    [("--warn", None), ("--grep", "warning")],
+    "pattern",
+    [None, "warning"],
 )
 def test_query_modes_normalize_line_number_prefix_across_body_fields(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
-    option: str,
     pattern: str | None,
 ) -> None:
     transcript = _execution_result_transcript(tmp_path, "12\twarning: 同じ本文", "warning: 同じ本文")
 
-    arguments = [str(transcript), option]
-    if pattern is not None:
-        arguments.append(pattern)
-    assert evidence.main(arguments) == 0
+    if pattern is None:
+        print_warnings(evidence.main, transcript)
+    else:
+        assert evidence.main([str(transcript), "--grep", pattern]) == 0
 
     events = read_jsonl(capsys)
-    expected_text = "warning: 同じ本文" if option == "--warn" else "12\twarning: 同じ本文"
+    expected_text = "warning: 同じ本文" if pattern is None else "12\twarning: 同じ本文"
     expected_event: dict[str, object] = {
-        "kind": "warning" if option == "--warn" else "match",
+        "kind": "warning" if pattern is None else "match",
         "line": 2,
         "text": expected_text,
     }
-    if option == "--warn":
+    if pattern is None:
         expected_event["tool"] = "call-1"
     else:
         expected_event["timestamp"] = None
     assert events[0] == expected_event
-    if option == "--grep":
+    if pattern is not None:
         assert events[-1] == {"kind": "summary", "count": 1}
         assert len(events) == 2
     else:
@@ -212,26 +211,25 @@ def test_query_modes_normalize_line_number_prefix_across_body_fields(
 
 
 @pytest.mark.parametrize(
-    ("option", "pattern"),
-    [("--warn", None), ("--grep", "warning")],
+    "pattern",
+    [None, "warning"],
 )
 def test_query_modes_keep_numbered_and_unnumbered_lines_in_one_body_distinct(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
-    option: str,
     pattern: str | None,
 ) -> None:
     transcript = _execution_result_transcript(tmp_path, "12\twarning: 本文\nwarning: 本文")
 
-    arguments = [str(transcript), option]
-    if pattern is not None:
-        arguments.append(pattern)
-    assert evidence.main(arguments) == 0
+    if pattern is None:
+        print_warnings(evidence.main, transcript)
+    else:
+        assert evidence.main([str(transcript), "--grep", pattern]) == 0
 
     events = read_jsonl(capsys)
-    expected = ["warning: 本文"] if option == "--warn" else ["12\twarning: 本文", "warning: 本文"]
+    expected = ["warning: 本文"] if pattern is None else ["12\twarning: 本文", "warning: 本文"]
     assert [event["text"] for event in events if event["kind"] in {"warning", "match"}] == expected
-    if option == "--grep":
+    if pattern is not None:
         assert events[-1] == {"kind": "summary", "count": 1}
 
 
@@ -314,7 +312,7 @@ def test_replaced_persisted_output_is_read_from_saved_file(
     assert evidence.main([str(transcript), "--detail", "2"]) == 0
 
     assert read_jsonl(capsys)[0]["text"].startswith("先頭の行")
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert "tail-only-marker" in capsys.readouterr().out
 
 
@@ -324,10 +322,10 @@ def test_query_modes_with_distinct_results_can_be_combined(
 ) -> None:
     transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "依頼"}}])
 
-    assert evidence.main([str(transcript), "--warn", "--grep", "依頼"]) == 0
+    assert evidence.main([str(transcript), "--fixed-string", "依頼", "--grep", "依頼"]) == 0
 
     events = read_jsonl(capsys)
-    assert {event["kind"] for event in events} >= {"warning", "match", "summary"}
+    assert {event["kind"] for event in events} >= {"fixed-string-summary", "match", "summary"}
 
 
 def test_bundle_preserves_each_hook_warning_and_its_full_body(tmp_path, capsys):

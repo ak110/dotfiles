@@ -40,7 +40,7 @@ function blockedLabel(entry) {
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
-// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・バッジ）と同じ文字を同じ順で並べる。
+// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・バッジ）と同じ文字を同じ順で並べる。未確認の返事は行の地の色だけで示すため、言葉で補う。
 function updateEntryStateDisplay(entry, button, badge, title, repository) {
   const state = displayState(entry);
   const label = entryStateText(entry);
@@ -50,6 +50,7 @@ function updateEntryStateDisplay(entry, button, badge, title, repository) {
     'aria-label',
     [entry.filename, label, entry.merge_pending === true ? '取り込み待ち' : '', blockedLabel(entry), entry.target_branch,
       entry.priority, entry.plan ? 'plan' : '', unansweredQuestion(entry) ? 'unanswered' : '',
+      entry.unconfirmed_reply === true ? '未確認の返事' : '',
       KIND_LABELS[entry.kind] || KIND_LABELS.unknown, repository.textContent, title]
       .filter(Boolean).join('、')
   );
@@ -145,7 +146,8 @@ export function refreshRepositoryDisplays() {
 function renderEntry(entry) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row ui-table-row';
-  item.dataset.terminal = String(TERMINAL_STATES.has(entry.state));
+  // 未確認の返事がある行は、閉じたUWIでも読む対象なので、済んだ行の灰色にしない。 pyfltr: allow-comment
+  item.dataset.terminal = String(TERMINAL_STATES.has(entry.state) && entry.unconfirmed_reply !== true);
   item.setAttribute('role', 'row');
   if (wiState.detailPendingKeys.has(entryKey(entry))) item.setAttribute('aria-busy', 'true');
   const button = document.createElement('a');
@@ -155,6 +157,7 @@ function renderEntry(entry) {
   button.dataset.kind = entry.kind || 'unknown';
   const unanswered = unansweredQuestion(entry);
   button.dataset.unansweredUwi = String(unanswered);
+  button.dataset.unconfirmedReply = String(entry.unconfirmed_reply === true);
   button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
   const title = entryTitle(entry);
@@ -265,7 +268,7 @@ function renderEmptyState() {
   create.hidden = true;
   if (wiState.entries.length) return;
   if (wiState.displayMode === 'waiting') {
-    message.textContent = '判断待ちの質問と未確認の報告はありません。';
+    message.textContent = '判断待ちの質問と、未確認の報告・返事はありません。';
     return;
   }
   const query = buildQuery();

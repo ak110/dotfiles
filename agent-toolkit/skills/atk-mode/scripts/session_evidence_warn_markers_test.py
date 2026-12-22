@@ -9,7 +9,7 @@ import pathlib
 import pytest
 import session_review_evidence as evidence
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import hook_context, read_jsonl
+from agent_toolkit._testing.session_evidence_support import hook_context, print_warnings, read_jsonl
 from session_evidence_warn import warning_count_main
 
 
@@ -201,7 +201,7 @@ def test_warn_mode_ignores_identifier_only_management_values(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
@@ -247,7 +247,7 @@ def test_warn_mode_accepts_real_line_start_markers_only(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     expected_events = (
         [{"kind": "warning", "line": 3, "text": warning_line, "tool": "call-1"}]
@@ -295,7 +295,7 @@ def test_warn_mode_restricts_generic_markers_to_actual_line_start(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     expected = (
         [{"kind": "warning", "line": 2, "text": warning_line.lstrip(), "tool": "call-1"}]
@@ -329,7 +329,7 @@ def test_warn_mode_accepts_structured_warning_fields_and_grep_keeps_arbitrary_se
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert read_jsonl(capsys) == [{"kind": "warning", "line": 2, "text": "構造化された警告", "tool": "call-1"}]
 
     assert evidence.main([str(transcript), "--grep", "警告"]) == 0
@@ -366,7 +366,7 @@ def test_warn_mode_accepts_codex_custom_tool_call_output_structured_warning(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert read_jsonl(capsys) == [{"kind": "warning", "line": 2, "text": "Codex実行結果の警告"}]
 
     assert evidence.main([str(transcript), "--grep", "引数内の警告"]) == 0
@@ -396,7 +396,7 @@ def test_warn_mode_accepts_case_variants_of_structured_warning_fields(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "line": 1, "text": "構造化警告"}]
 
@@ -425,7 +425,7 @@ def test_warn_mode_keeps_ordinary_siblings_out_of_structured_warning_text(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [
         {"kind": "warning", "line": 1, "text": "構造化警告"},
@@ -452,7 +452,7 @@ def test_warn_mode_rejects_structured_markers_without_a_warning_body(
         [{"type": "user", "toolUseResult": marker, "message": {"role": "user", "content": []}}],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
 
@@ -548,10 +548,9 @@ def test_warn_mode_ignores_warning_markers_and_structured_json_in_inputs_but_gre
     grep_pattern: str,
     expected_text: str,
 ) -> None:
-    """入力の行頭マーカーと構造化警告を`--warn`へ昇格させず、`--grep`では検索する。"""
     transcript = _write_transcript(tmp_path, [entry])
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
     assert evidence.main([str(transcript), "--grep", grep_pattern]) == 0
@@ -599,7 +598,7 @@ def test_schema_definitions_are_not_runtime_warnings(
             },
         }
     transcript = _write_transcript(tmp_path, [entry])
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     events = read_jsonl(capsys)
     assert [event["text"] for event in events] == (["実際の警告"] if runtime else ["一致なし"])
     if runtime:

@@ -1,5 +1,5 @@
 ---
-verified-digest: 2775f31d6344dc95629beacd95712210fd60a0bd0d10e46da45bfae3ece20f12
+verified-digest: b3eefd824fc0f0a26aa87f6120ce385eeae39cc888255950daa29505ae3f752c
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -123,6 +123,7 @@ WI 20261129-171031-001の完成条件も根拠にした。
 実際の管理サービス間で会話が移る境界は `service_publication_deferral_test.py` のプロセス試験で確かめる。
 
 終了の判定の区分はモデルの外で、`service_adoption.py`は`turn_phase_test.py`、`service_session_move.py`は`service_session_move_test.py`が確かめる。
+閉じられない資源の登録が元の世代に残るかの判定もモデルの外で、`service_coordinator_unmoved_test.py`が確かめる。
 `service_session_move.py`の解放の区分（`RELEASED_PHASES`）は試験で確かめていない。
 
 ## 検査が働く証拠

@@ -26,7 +26,7 @@ def test_public_add_items_preserves_bodies_and_uses_one_locked_save_and_readback
     items = [
         {
             "location": "日本語の位置\n行2\t列",
-            "issue": '類似見直し完了件数: 3\n検収: 保存した表を読み直す\n区分: 新しい変更\n複数行\n"引用"と`記号`\t$(保持)',
+            "issue": '検収: 保存した表を読み直す\n区分: 新しい変更\n複数行\n"引用"と`記号`\t$(保持)',
             "level": "仕様",
         },
         {"location": "別の位置", "issue": "結合文字e\u0301を保持\n"},

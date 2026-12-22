@@ -1,5 +1,5 @@
 ---
-verified-digest: fdec208d05399313b698c9b5327a3fd21144fb0121fca990c4750f970ee56519
+verified-digest: 5f1336fcaf6e4df7761bf267d1223c19fa5845caf26864807ff1dcfaff7433a9
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -159,6 +159,7 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 
 - 接続先の配布物の選び方（`service_forward_distribution_test.py`）。
 - `start`の応答を待つ期限と、遅れた応答の扱い（`service_forward_start_wait_test.py`）。
+- 閉じられない資源の登録が元の世代に残るかの判定（`service_coordinator_unmoved_test.py`）。
 - 終了の判定の区分（`service_adoption.py`は`turn_phase_test.py`、`service_session_move.py`は`service_session_move_test.py`）。
   `service_session_move.py`の解放の区分（`RELEASED_PHASES`）は試験で確かめていない。
 

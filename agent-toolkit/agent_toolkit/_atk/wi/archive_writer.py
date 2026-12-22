@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from agent_toolkit._atk import git_sync
-from agent_toolkit._atk.wi import archive, background_sync, filters, sync, uwi_scan
+from agent_toolkit._atk.wi import archive, background_sync, filters, sync, uwi_scan, uwi_thread
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import EntryText
 from agent_toolkit._common import wi_archive, wi_layout
@@ -66,6 +66,9 @@ def _candidate(notes: Path, path: str, head: str, blob: str, history: _History) 
     kind = wi_layout.normalized_wi_type(metadata.get("type"))
     state = metadata.get("state")
     if not kind or state not in (WI_STATE_ADOPTED, WI_STATE_REJECTED) or not metadata.get("target_repo"):
+        return None
+    # 未確認の返事は判断待ちに出し続けるため、確認まで現物を残す。  pyfltr: allow-comment
+    if uwi_thread.has_unconfirmed_reply(metadata):
         return None
     closed = filters.closed_timestamp(text, state, kind)
     if closed is None:

@@ -265,9 +265,8 @@ def test_delivery_catalog_and_invalid_queries(tmp_path: Path, capsys: pytest.Cap
     assert summary["delivery_count"] == 2
     assert summary["candidate_count"] == 1
     assert summary["parent_record_count"] == 2
-    for extra in (["--stats"], ["--catalog-fields", "runtime"]):
-        assert evidence.main([*args, *extra]) == 2
-        assert any(json.loads(line)["kind"] == "error" for line in capsys.readouterr().out.splitlines())
+    assert evidence.main([*args, "--stats"]) == 2
+    assert any(json.loads(line)["kind"] == "error" for line in capsys.readouterr().out.splitlines())
     for bounds in (
         ["--since", "invalid"],
         ["--since", "2026-11-13T00:00:00Z", "--observation-boundary", "2026-11-12T00:00:00Z"],

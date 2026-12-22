@@ -277,29 +277,21 @@ def test_reported_improvements_keep_duplicate_sources_lines_and_full_bodies(
     child = support.assistant_text(repeated)
     child["timestamp"] = "2026-11-01T00:00:02Z"
     support.write_subagent(parent.with_suffix("") / "subagents", "agent-child", [child])
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
     assert (
         _run(
-            "session-review-evidence",
-            [str(parent), "--reported-improvements", "--observation-boundary", "2026-11-01T00:00:02Z"],
+            "session-review-evidence", [str(parent), "--bundle", str(bundle), "--observation-boundary", "2026-11-01T00:00:02Z"]
         )
         == 0
     )
-    events = support.read_jsonl(capsys, raw=True)
-    improvements = [event for event in events if event["kind"] == "reported-improvement"]
-    assert [event["text"] for event in improvements] == [repeated, long, repeated, repeated]
-    assert [event["record"] for event in improvements] == ["claude:parent"] * 3 + ["claude:parent/agent-child"]
-    assert [event["line"] for event in improvements] == [1, 1, 1, 1]
-    assert events[-1] == {"kind": "reported-improvement-summary", "count": 4}
-    bundle = tmp_path / "bundle"
-    bundle.mkdir()
-    assert _run("session-review-evidence", [str(parent), "--bundle", str(bundle)]) == 0
     capsys.readouterr()
     timeline = [json.loads(line) for line in (bundle / "timeline.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert next(
-        event["reported_improvements"]
+    assert [
+        (event["record"], event["line"], event["reported_improvements"])
         for event in timeline
-        if event.get("record") == "claude:parent" and event.get("line") == 1
-    ) == [repeated, long, repeated]
+        if "reported_improvements" in event
+    ] == [("claude:parent", 1, [repeated, long, repeated]), ("claude:parent/agent-child", 1, [repeated])]
 
 
 def test_reported_improvements_accept_list_items_and_keep_clipped_tail(
@@ -312,51 +304,14 @@ def test_reported_improvements_accept_list_items_and_keep_clipped_tail(
     support.write_jsonl(parent, [support.assistant_text("委譲した")])
     entry = support.assistant_text("状態: completed\n" + "結果の本文" * 2000 + f"\n{examples}\n{bullet}\n{numbered}")
     support.write_subagent(parent.with_suffix("") / "subagents", "agent-child", [entry])
-    assert _run("session-review-evidence", [str(parent), "--reported-improvements"]) == 0
-    events = support.read_jsonl(capsys, raw=True)
-    texts = [event["text"] for event in events if event["kind"] == "reported-improvement"]
-    assert texts == ["気付いた改善点: 箇条書きの報告", "気付いた改善点: 番号付きの報告"]
     bundle = tmp_path / "bundle"
     bundle.mkdir()
     assert _run("session-review-evidence", [str(parent), "--bundle", str(bundle)]) == 0
     capsys.readouterr()
     timeline = [json.loads(line) for line in (bundle / "timeline.jsonl").read_text(encoding="utf-8").splitlines()]
     event = next(item for item in timeline if item.get("record") == "claude:parent/agent-child" and item.get("line") == 1)
+    assert event["reported_improvements"] == ["気付いた改善点: 箇条書きの報告", "気付いた改善点: 番号付きの報告"]
     assert bullet in event["text"] and numbered in event["text"]
     assert "コード例" not in event["text"].split("…")[-1]
     candidates = [json.loads(line) for line in (bundle / "candidates.jsonl").read_text(encoding="utf-8").splitlines()]
     assert any(bullet in str(candidate.get("text", "")) for candidate in candidates)
-
-
-def test_reported_improvements_distinguish_zero_and_unreadable_records(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    transcript = tmp_path / "empty.jsonl"
-    support.write_jsonl(transcript, [support.assistant_text("正常な返却")])
-    assert _run("session-review-evidence", [str(transcript), "--reported-improvements"]) == 0
-    assert support.read_jsonl(capsys) == [{"kind": "reported-improvement-summary", "count": 0}]
-    assert _run("session-review-evidence", [str(tmp_path / "missing.jsonl"), "--reported-improvements"]) == 2
-    assert any(event["kind"] == "error" for event in support.read_jsonl(capsys))
-    missing_thread = "11111111-2222-4333-8444-555555555555"
-    support.write_jsonl(
-        transcript,
-        [
-            support.codex_tool_use_entry("2026-11-01T00:00:00Z", "missing", missing_thread),
-            support.codex_tool_result_entry("2026-11-01T00:00:01Z", "missing", missing_thread),
-        ],
-    )
-    assert _run("session-review-evidence", [str(transcript), "--reported-improvements"]) == 0
-    events = support.read_jsonl(capsys, raw=True)
-    assert {"kind": "reported-improvement-summary", "count": 0} in events
-    assert any(event["kind"] == "unresolved-record" and event["record"] == missing_thread for event in events)
-
-
-@pytest.mark.parametrize("other", [["--summary-only"], ["--bundle", "unused"], ["--catalog-claude-project", "unused"]])
-def test_reported_improvements_reject_incompatible_query_modes(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], other: list[str]
-) -> None:
-    """改善点の全量照会は、要約・bundle・カタログの既存の併用制約を守る。"""
-    transcript = tmp_path / "main.jsonl"
-    support.write_jsonl(transcript, [support.assistant_text("正常な返却")])
-    assert _run("session-review-evidence", [str(transcript), "--reported-improvements", *other]) == 2
-    assert any(event["kind"] == "error" for event in support.read_jsonl(capsys))

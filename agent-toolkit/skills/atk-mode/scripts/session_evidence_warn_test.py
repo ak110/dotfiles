@@ -6,7 +6,7 @@ import pathlib
 import pytest
 import session_review_evidence as evidence
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import hook_context, read_jsonl
+from agent_toolkit._testing.session_evidence_support import hook_context, print_warnings, read_jsonl
 
 
 def test_warn_excludes_hook_marker_in_command_output(
@@ -28,7 +28,7 @@ def test_warn_excludes_hook_marker_in_command_output(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
@@ -43,7 +43,7 @@ def test_warn_keeps_hook_marker_in_hook_record(
         [hook_context([notice])],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [
         {"kind": "warning", "line": 1, "text": notice, "source": "pretooluse", "full_text": "実行時の警告"}
@@ -67,7 +67,7 @@ def test_warn_keeps_xml_hook_marker_in_hook_record(
         [hook_context([notice], tool_use_id="call-xml-warn")],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [
         {"kind": "warning", "line": 1, "text": "実行時の警告", "source": "pretooluse", "full_text": "実行時の警告"}
@@ -89,7 +89,7 @@ def test_warn_keeps_command_output_warning(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "line": 1, "text": "warning: build failed"}]
 
@@ -137,7 +137,7 @@ def test_warn_excludes_quoted_warning_inside_code_fence_of_command_output(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert [event["text"] for event in read_jsonl(capsys)] == ["warning: 表示の後に出た実行時警告"]
 
@@ -157,7 +157,7 @@ def test_warn_excludes_absence_statement(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert [event["text"] for event in read_jsonl(capsys)] == ["警告: 3件", "warning: build failed"]
 
@@ -184,7 +184,7 @@ def test_warn_collects_codex_item_completed_command_output(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [
         {
@@ -214,7 +214,7 @@ def test_warn_excludes_hook_marker_in_codex_command_output(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
@@ -244,7 +244,7 @@ def test_warn_mode_reports_matching_entries_with_line_and_tool(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     events = read_jsonl(capsys)
     assert [event["kind"] for event in events] == ["warning"]
@@ -279,7 +279,7 @@ def test_warn_mode_excludes_plain_warning_lines_from_external_content_tools(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
@@ -314,7 +314,7 @@ def test_warn_mode_keeps_structured_warning_from_external_tool(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "line": 2, "text": "構造化された警告", "tool": "call-1"}]
 
@@ -338,7 +338,7 @@ def test_warn_mode_excludes_plain_warning_lines_from_codex_web_output(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
@@ -376,7 +376,7 @@ def test_warn_mode_excludes_plain_warning_lines_from_unmatched_results(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
@@ -387,6 +387,6 @@ def test_warn_mode_reports_absence_when_no_entry_matches(
 ) -> None:
     transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "依頼"}}])
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]

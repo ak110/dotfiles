@@ -70,8 +70,8 @@
   border-block-end: 1px solid var(--color-border);
 }
 .wi-screen .entry-row { position: relative; }
-/* 回答を待つUWIは、行の地の色で示す。色は罫線の外の余白まで広げる。 pyfltr: allow-comment */
-.wi-screen .entry-row:has(.entry-select[data-unanswered-uwi="true"]) {
+/* 回答を待つUWIと、未確認の返事がある行は、行の地の色で示す。色は罫線の外の余白まで広げる。 pyfltr: allow-comment */
+.wi-screen .entry-row:has(.entry-select:is([data-unanswered-uwi="true"], [data-unconfirmed-reply="true"])) {
   box-shadow: calc(-1 * var(--ui-table-gutter)) 0 var(--color-warning-quiet), var(--ui-table-gutter) 0 var(--color-warning-quiet);
   background: var(--color-warning-quiet);
 }

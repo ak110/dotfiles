@@ -820,7 +820,7 @@ def test_receipt_digest_attributes_expanded_bodies_registered_to_a_draft_and_cop
     )
     formatted_source = (
         "python3 - <<'PY'\nimport json, pathlib\n"
-        'items = [{"location": "file.py", "issue": f"要約: 対象{i}が欠ける\\n類似見直し完了件数: 3\\n'
+        'items = [{"location": "file.py", "issue": f"要約: 対象{i}が欠ける\\n'
         '検収: 修正後の版で該当箇所の契約を確かめる"} for i in (1, 2)]\n'
         'pathlib.Path("/scratch/items.json").write_text(json.dumps(items))\nPY\n'
         + add_command

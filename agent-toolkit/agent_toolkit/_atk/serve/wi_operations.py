@@ -55,6 +55,7 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
 from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
+from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
 from agent_toolkit._atk.wi.mutations.priority import set_priority
@@ -216,7 +217,7 @@ class Operations:
         waiting = filters.get("view") == "waiting"
         if waiting:
             filters = {key: value for key, value in filters.items() if key in {"view", "page", "target_repo"}}
-            filters.update(type="uwi", status="active", period="all")
+            filters.update(type="uwi", status="all", period="all")
         kind_filter = filters.get("type", "all")
         status_filter = filters.get("status", "all")
         answered_filter = filters.get("answered", "all")
@@ -253,6 +254,9 @@ class Operations:
 
         def matches(name: str, state: str, kind: str | None, metadata: JsonObject) -> bool:
             if state not in selected_states:
+                return False
+            # 閉じたUWIは、ユーザーが未確認の返事を持つものだけを判断待ちに出す。  pyfltr: allow-comment
+            if waiting and state not in wi_constants.WI_ACTIVE_STATES and not wi_uwi_thread.has_unconfirmed_reply(metadata):
                 return False
             if kind_filter not in ("all", kind):
                 return False
@@ -291,7 +295,8 @@ class Operations:
             )
 
         selected = [row for row in scanned if matches(row.path.name, row.state, row.kind, row.metadata)]
-        records = self._entry_index.archived_records(selected_states, scanned)
+        # 未確認の返事を持つUWIは退避しないため、判断待ちでは台帳を読まない。  pyfltr: allow-comment
+        records = {} if waiting else self._entry_index.archived_records(selected_states, scanned)
         selected.extend(
             self._entry_index.archived_entries(
                 {
@@ -321,7 +326,7 @@ class Operations:
             entry = _cached_entry(indexed)
             if filters.get("view") == "normal" and entry["awaiting_observation"] is True:
                 continue
-            # 判断待ちは回答を待つUWIと、ユーザーが確認するまで残す報告を出す。  pyfltr: allow-comment
+            # 判断待ちは回答を待つUWIと、ユーザーが確認するまで残す報告・返事を出す。  pyfltr: allow-comment
             if waiting and entry["answered"] is None and not entry["report"]:
                 continue
 
@@ -655,6 +660,11 @@ class Operations:
             allow_clear=True,
             edit_latest=edit_latest,
             attachment_changes=attachment_changes,
+        )
+
+    def confirm_reply(self, filename: str, expected_content: str) -> bool:
+        return uwi_mutations.confirm_reply(
+            self.private_notes, filename=filename, expected_content=expected_content, storage=self._storage
         )
 
     def transition(

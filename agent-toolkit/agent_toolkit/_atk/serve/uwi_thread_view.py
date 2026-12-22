@@ -75,6 +75,9 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
             parts.append("</ul>" if index == current else "</ul></details>")
         parts.append("</li>")
     parts.append("</ol>")
+    # 返事のないまま閉じたUWIでは、処理結果だけが答えになる。  pyfltr: allow-comment
+    if closed and thread.posts and not thread.posts[-1].is_agent and thread.tail.strip():
+        parts.append(render_markdown(thread.tail))
     return "".join(parts)
 
 

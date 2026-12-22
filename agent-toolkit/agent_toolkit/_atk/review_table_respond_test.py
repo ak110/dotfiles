@@ -24,7 +24,7 @@ def test_cell_files_preserve_issue_and_supply_responses(
 ) -> None:
     path = tmp_path / "review.tsv"
     location = "module.py:10 `handler`\n"
-    issue = '類似見直し完了件数: 3\n検収: 引用を確かめる\n"引用"と`backtick`を含む\n複数行の$本文\n'
+    issue = '検収: 引用を確かめる\n"引用"と`backtick`を含む\n複数行の$本文\n'
     response = f"  {review_bodies.response_body('修正で"引用"と`backtick`を保持する', acceptance='abc1234で引用を確認')}\n"
     reason = f"  {review_bodies.reason_body('$仕様の対象外')}\n"
     location_file = tmp_path / "location.txt"
