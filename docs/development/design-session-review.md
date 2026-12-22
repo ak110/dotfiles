@@ -398,19 +398,6 @@ stats --saved-plan "$p/11/1[5-7]-*_process-wi*.md" --saved-rollout "$r/11/1[5-7]
   正の対照は同じ3件・同じ完了点の9月30日の手順2回（98・102分）と現行の手順（61分）で、未完走の対照cur2は短縮の根拠から外した。
   通常巡回の180分目標は別に検収する。
 
-### WI処理の工程の比較
-
-統計の「WI処理の工程内操作」は、対応する呼び出しと応答の所要だけを集計するため、工程の全所要やWI単位の累計には使わない。
-取得済みの現状と健全な同種の記録があれば、既存の統計だけを作る。
-
-```text
-atk run-script session-review-prepare -- --phase-only --phase-conversation <現状のconversation.jsonl> --phase-reference <健全なconversation.jsonl>
-```
-
-引き継ぎ記録は`--phase-handoff`、正式な検証の実行記録は`--phase-run`、健全な同種のレーンの記録は`--phase-reference-handoff`で渡す。
-終了境界がない工程は経過を比べるが完了時間に含めず、外部待ちと判別できない操作と十分な基準のない工程は分けて見る。
-超過や形式の差し戻しが繰り返されていれば、元の記録で原因を確かめ、既存の改善AWIの起票へつなぐ。
-
 ## 指示欄とキャッシュの比較で使った観測
 
 指示欄の差から、指示欄別の原因、実請求、契約枠の消費は確定できないため、[報告 #62312](https://github.com/openai/codex/issues/62312)の診断表示とusageの差も区別する。

@@ -8,39 +8,7 @@ import session_evidence_extract as evidence_extract
 import session_review_evidence as evidence
 from agent_toolkit._agents_server import backends
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import read_jsonl
-
-
-@pytest.mark.parametrize("schema_locators", [["main:1"], ["main:2"], ["main:1", "main:2"]])
-def test_combined_locator_queries(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], schema_locators: list[str]
-) -> None:
-    transcript = _write_transcript(
-        tmp_path,
-        [{"type": "user", "message": {"role": "user", "content": text}} for text in ("最初の入力", "追加の入力")],
-    )
-    detail_args = ["--detail", "main:1", "--detail", "main:2"]
-    schema_args = [argument for locator in schema_locators for argument in ("--record-schema", locator)]
-    assert evidence.main([str(transcript), *detail_args]) == 0
-    details = read_jsonl(capsys)
-    assert evidence.main([str(transcript), *schema_args]) == 0
-    schemas = read_jsonl(capsys)
-    assert evidence.main([str(transcript), *detail_args, *schema_args]) == 0
-    combined = read_jsonl(capsys)
-    assert combined == [*details, *schemas]
-    assert {event["kind"] for event in combined} == {"detail", "record-schema"}
-
-
-def test_combined_locator_query_errors(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """片方の解決失敗を成功で隠さず、成功した側の結果も返す。"""
-    transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "依頼"}}])
-    assert evidence.main([str(transcript), "--detail", "main:1", "--record-schema", "main:999"]) == 2
-    events = read_jsonl(capsys, raw=True)
-    assert any(event["kind"] == "detail" for event in events)
-    errors = [event for event in events if event["kind"] == "error"]
-    assert errors and all(event.get("next_action") for event in errors)
-    assert evidence.main([str(transcript), "--detail", "main:1", "--record-schema", "main:1", "--stats"]) == 0
-    assert {event["kind"] for event in read_jsonl(capsys)} >= {"detail", "record-schema", "stats-total"}
+from agent_toolkit._testing.session_evidence_support import read_jsonl, timestamped_entry
 
 
 def test_send_to_user_message_is_assistant_event(tmp_path: pathlib.Path) -> None:
@@ -499,3 +467,28 @@ def test_query_uses_local_timestamp(tmp_path: pathlib.Path, capsys: pytest.Captu
     match = next(item for item in read_jsonl(capsys) if item["kind"] == "match")
     assert match["timestamp"] == "2026-12-12T20:46:12+09:00"
     assert stamp in match["text"]
+
+
+def test_without_observation_boundary_output_is_unchanged(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    transcript = _write_transcript(
+        tmp_path,
+        [
+            timestamped_entry("2026-09-01T00:00:01Z", "先行記録"),
+            timestamped_entry("2026-09-01T00:00:03Z", "後続記録"),
+        ],
+    )
+
+    assert evidence.main([str(transcript)]) == 0
+
+    assert [event["text"] for event in read_jsonl(capsys)] == ["先行記録", "後続記録"]
+
+
+def test_invalid_observation_boundary_returns_exit_code_two(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    transcript = _write_transcript(tmp_path, [timestamped_entry("2026-09-01T00:00:01Z", "記録")])
+
+    assert evidence.main([str(transcript), "--observation-boundary", "not-a-timestamp"]) == 2
+
+    assert read_jsonl(capsys) == [{"kind": "error", "text": "観測境界が不正: not-a-timestamp"}]

@@ -231,8 +231,6 @@ class _Prepared(TypedDict):
     host: NotRequired[str]
     session_id: NotRequired[str]
     generation: NotRequired[str]
-    lane_parent_session_id: NotRequired[str]
-    lane_parent_engine: NotRequired[str]
     bundle_scope_path: NotRequired[str]
     prepared_at: NotRequired[str]
 
@@ -282,8 +280,6 @@ def _prepare(target: session_review_storage.PendingTarget) -> _Prepared | None:
         session_review.write(pathlib.Path(prepared["scope_path"]), scope)
 
     prepared.update(host=target["host"], session_id=target["session_id"], generation=target["generation"])
-    if parent := target.get("lane_parent_session_id"):
-        prepared.update(lane_parent_session_id=parent, lane_parent_engine=target["host"])
     return prepared
 
 

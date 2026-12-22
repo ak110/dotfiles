@@ -8096,9 +8096,7 @@
     "指定した記録位置の時点で、各phraseがその記録のコンテキストにあったかを判定する。 コンテキストはエージェントごとに独立するため、母集団は指定した記録の指定行より前のレコードだけとする。 指定行より前で最後の圧縮境界（有効境界）の行自身とそれより後の一致は、圧縮後もコンテキストにある一致として扱う。 Codexは`compacted`レコードの`replacement_history`が圧縮後のコンテキストを保持し、 Claude Codeは境界の直後にルールファイルと起動済みスキル本文を再注入するため、 境界以後に現れた一致だけで圧縮後のコンテキストを判定できる。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_context_test.py": {
-    "Codexの`compacted`レコードが保持する本文は、圧縮後の事象行で`present`（`channel`は`compaction-retained`）となる。": 1,
-    "Codex形式の元JSONも入れ子と配列を射影し、値を出力しない。": 1,
-    "証拠抽出の`--record-schema`・`--context-at`照会（`session_evidence_context.py`）を、`session_review_evidence.py`の起動で検証する。": 1
+    "Codexの`compacted`レコードが保持する本文は、圧縮後の事象行で`present`（`channel`は`compaction-retained`）となる。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_delivery.py": {
     "送達日をUTCの日付へそろえ、送達ごとの候補件数を合算する。": 1
@@ -8352,8 +8350,7 @@
     "不在を表す語の後に続く、件数が0であることを示す注記。 `警告: なし(warning: 0)`のように、自動チェックの正常終了に件数の注記を添える形で書かれる。 注記を不在判定の対象外にすると、正常終了の本文が警告候補として上がる。 一致の条件を件数が0の場合へ限り、0でない件数が続く本文を除外しない。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_warn_markers_test.py": {
-    "Codexの実行結果出力を構造化警告として受理し、入力は`--grep`だけで検索する。": 1,
-    "入力の行頭マーカーと構造化警告を`--warn`へ昇格させず、`--grep`では検索する。": 1
+    "Codexの実行結果出力を構造化警告として受理し、入力は`--grep`だけで検索する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_warn_results_test.py": {
     "PostToolUseが退避した出力の`stdout`を通知へ置き換えた記録でも、保存先の内容を検索・詳細・警告の実体とする。 置き換え後の記録は元の出力を`persistedOutputPath`のファイルだけに持つ。記録の`stdout`だけを読むと、 保存先の末尾にだけある文字列が検索で見つからず、振り返りが出力の不在を誤って結論づける。 記録の形は、Claude Code 2.1.291でPostToolUseの`updatedToolOutput`が`stdout`を置き換えたときのtranscriptの `toolUseResult`（置き換えた`stdout`と元の`persistedOutputPath`・`persistedOutputSize`）から写した。": 1

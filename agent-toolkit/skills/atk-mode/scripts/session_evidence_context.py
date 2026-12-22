@@ -8,7 +8,6 @@ from session_evidence_detail import (
     _entry_timestamp,
     _matched_lines,
     _resolve_record_alias,
-    _resolve_record_locator,
 )
 from session_evidence_extract import (
     _RECORD_LOCATOR_NEXT_ACTION,
@@ -23,55 +22,6 @@ from session_evidence_stats import (
     _codex_call_hint,
     _compaction_event,
 )
-
-
-def _json_type(value: Any) -> str:
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "boolean"
-    if isinstance(value, str):
-        return "string"
-    if isinstance(value, (int, float)):
-        return "number"
-    if isinstance(value, list):
-        return "array"
-    return "object"
-
-
-def _schema_paths(value: Any, path: str, paths: dict[str, set[str]]) -> None:
-    paths.setdefault(path, set()).add(_json_type(value))
-    if isinstance(value, dict):
-        for key in sorted(value):
-            _schema_paths(value[key], f"{path}.{key}", paths)
-    elif isinstance(value, list):
-        for item in value:
-            _schema_paths(item, f"{path}[]", paths)
-
-
-def _record_schema_collection_events(
-    collected: list[_CollectedRecord], locators: list[str]
-) -> tuple[list[dict[str, Any]], int]:
-    events: list[dict[str, Any]] = []
-    for locator in locators:
-        selected, line, error_events = _resolve_record_locator(collected, locator, label="構造照会")
-        if error_events is not None:
-            return error_events, 2
-        assert selected is not None and line is not None
-        entry = next(record.raw_entry for record in selected.records if record.line == line)
-        paths: dict[str, set[str]] = {}
-        _schema_paths(entry, "$", paths)
-        events.extend(
-            {
-                "kind": "record-schema",
-                "record": selected.record_id,
-                "line": line,
-                "path": path,
-                "types": sorted(types),
-            }
-            for path, types in sorted(paths.items())
-        )
-    return events, 0
 
 
 def _context_at_events(collected: list[_CollectedRecord], locator: str, phrases: list[str]) -> tuple[list[dict[str, Any]], int]:
