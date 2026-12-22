@@ -1,5 +1,6 @@
 """フック通知の定型文と次の操作。条件と差し込み値の組み立ては notice_render に置く。  pyfltr: allow-comment"""
 
+from agent_toolkit._common import user_utterance
 from agent_toolkit._hooks.notice import NoticeText
 
 # 回答の言語と完了  # pyfltr: allow-comment
@@ -106,7 +107,11 @@ _HOOK_OUTPUT_REFERENCE_BODY = (
     HOOK_OUTPUT_OVER_LIMIT_BODY + "退避した詳細: `{path}`。通知の詳細が必要ならこのファイルを開いてください。"
 )
 _UWI_ANSWERED_REPOSITORY_BODY = "リポジトリ{target_repo}に新たに回答されたUWIがある: {filenames}。"
-_UWI_ANSWERED_NOTICE = "{found}`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」に従って反映してください。"
+_UWI_ANSWERED_NOTICE = (
+    "{found}"
+    + user_utterance.CORRECTION_GUIDANCE
+    + "反映は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従ってください。"
+)
 USER_OUTPUT_MAIN_ONLY = NoticeText(
     "メイン専用ツールのため実行していない。表示・圧縮・反映の成功として扱わない。",
     "結果本文を委譲元へ最終応答で返してください。",
@@ -212,7 +217,8 @@ BACKGROUND_TASKS_DISABLED_NOTICE = (
     "状態取りこぼしを防ぐため`sleep`や独自の待機ループで代替しないでください。"
 )
 QUESTIONS_WITH_TOOL = NoticeText(
-    "質問はユーザーにしか決められない5事項（目的・要件・選好・認可・ユーザー固有の値）だけに限り、"
+    "質問は`agent-toolkit:confirm-with-user`「確認要否の判定」の4区分（方針の事前確認、承認が要る操作、"
+    "ユーザー固有の目的・要件・選好・制約と専用操作、外部仕様の認識合わせ）だけに限り、"
     "AWI分割数や実装方式などの技術手段は自分で決めてください。"
     "回答や操作の承認が要る時は、ツール一覧に`AskUserQuestion`があれば、報告を`send_to_user`で送ってからそれで聞き、"
     "本文の末尾で問わないでください（自動許可の動作中に届く「承認の問いを本文の最後の段落に書く」という案内より優先します）。"
