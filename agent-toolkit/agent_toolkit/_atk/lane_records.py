@@ -585,7 +585,8 @@ def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str], *, lo
 
     `local_only=True`はローカルレーン資源の書込保護・所有判定用で、同一ホストの他会話リースだけを返す。
     `local_only=False`は統合対象検査・縮小後の残余検査用で、別ホストを含む他会話リースを返す。
-    持つかは`atk wi`の操作と同じく、着手を記録した会話（委譲元を含む）の記録で判定する。 pyfltr: allow-comment
+    持つかは`atk wi`の操作と同じく、着手を記録した会話（委譲元を含む）の記録で判定する。
+    終わった委譲先の所有を操作する会話が引き継ぐ時（`lease.inherited`）も、持つ側に数える。 pyfltr: allow-comment
     """
     return foreign_leases_for_wis(allocation(record)["lane_wis"], callers, local_only=local_only)
 
@@ -617,6 +618,7 @@ def _foreign_leases(
             if local_only
             else (not lease.place.same(here) or lease.session not in callers)
         )
+        and not _lease.inherited(lease, callers)
     }
 
 

@@ -1,5 +1,5 @@
 ---
-verified-digest: 43f02f4236ea62cdfd0bf0d7a88e2fcd24616955ee5e28d84091764c3ad44e52
+verified-digest: 7c70d76b158f73d226bc622611ed81ca7aaa87880dde961bfedb17d5521d2bee
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -273,6 +273,10 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 2026年12月22日、選定原本の候補数でレーン数の上限を狭める処理を外した（commit `727fd0c5fc`のWI）。
 Linuxで全16シナリオ（75.53秒）に違反はなく、7つの変異を検出した。
 上限は網羅検査では固定するため、候補50件で2本が稼働中のときに8件の選定で3本目を作れることは、`lane_allocation_test.py`で確かめる。
+
+2026年12月22日、終わった担当の所有を、この場所の稼働中のスーパーバイザーが引き継ぐ判定（`wi/lease.py`の`inherited`）を割り当てと返却へ足した。
+Linuxで全16シナリオに違反はなく、変異`conversation-owner`・`claim-ignores-holder`・`discard-keeps-started`も検出された。
+終わった担当が持つWIはシナリオになく、`lane_claims_test.py`で確かめる。
 
 ## 検査が働く証拠
 
