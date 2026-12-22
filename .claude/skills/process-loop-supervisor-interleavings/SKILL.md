@@ -1,5 +1,5 @@
 ---
-verified-digest: baafcefed0eef2182bd35321fc8b87db0ac4642f89765a53849563bdf07dd7b7
+verified-digest: 800c42769748cdb837750c75c8cbcdcea380c9389993c86dd2a25acbfada377f
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -173,6 +173,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   最小稼働時間、認証失敗の分類を含む（`supervisor_test.py`、`dotfiles_update_test.py`、`failure_questions_test.py`）。
 - 共有の受付を渡さず、依頼の欄がある返却は出さない（`message_box_test.py`、`supervisor_messages_test.py`。受付の順序は`git-sync-interleavings`「tellの共有の受付」）。
 - 担当の終了はレーンの報告を指さず、単独で起こさない終了の分岐に入らない（`supervisor_notices_test.py`）。
+- 結果の保留（`result_held`）は起こさない。
+  交代を求めた会話が保留を続けた時の起こしの再開を含む（`supervisor_handoff_continuity_test.py`）。
 - 代用は常に公開担当の場所を返す（`periodic_scope_test.py`、`supervisor_delivery_test.py`）。
 
 次もこの検査の外で、括弧内の試験が確かめる。

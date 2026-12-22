@@ -62,6 +62,7 @@ _ALLOWED = (
     ),
     ("agent-toolkit/agent_toolkit/_atk/plans_storage.py", '"%Y/%m/%d"', "計画の保存先ディレクトリの年・月"),
     ("agent-toolkit/agent_toolkit/_plan/locations.py", '"%Y/%m"', "計画の保存先ディレクトリの年・月との照合"),
+    ("agent-toolkit/agent_toolkit/_atk/wi/alerts.py", '"%Y-%m-%dT%H:%M:%SZ"', "外部APIの引数"),
     ("agent-toolkit/agent_toolkit/_atk/research_feed.py", '"%Y-%m-%dT%H:%M:%SZ"', "外部APIの引数"),
     ("agent-toolkit/agent_toolkit/_common/send_misdetection.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_hooks/stop_session.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
