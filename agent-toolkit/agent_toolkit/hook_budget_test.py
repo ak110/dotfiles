@@ -7,8 +7,6 @@ import sys
 import pytest
 
 from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._common import session_state
-from agent_toolkit._hooks import work_contract
 
 _HOOK = pathlib.Path(__file__).resolve().parent / "hook.py"
 # 2026-11-23のBash lsの実測はPreToolUse 230件、PostToolUse 231件
@@ -68,9 +66,7 @@ def _conversation(kind: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyP
     payload = {"session_id": _SESSION, "transcript_path": str(tmp_path / "none.jsonl"), "cwd": str(tmp_path)}
     if kind == "interactive":
         return payload, {}
-    # 登録簿の照会は最初のツール呼び出しの1回だけで、以後は記録した結果を使う。  pyfltr: allow-comment
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    session_state.update_state(_SESSION, lambda state: {**state, work_contract.DELEGATED_LAUNCH_KEY: {}})
     variables = {"AGENT_TOOLKIT_DELEGATED_SESSION": "1", "AGENT_TOOLKIT_OWNER_SESSION": "00000000-0000-4000-8000-000000000002"}
     if kind == "orchestrator":
         payload["cwd"] = str(orchestrator_identity.orchestrator_cwd())

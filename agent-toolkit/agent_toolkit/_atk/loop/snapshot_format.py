@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from agent_toolkit._atk.loop import (
+    drain,
     lane_timeline,
 )
 from agent_toolkit._atk.serve import process_loop_status
@@ -83,7 +84,8 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
 def _throughput_lines(data: Snapshot) -> list[str]:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
-    goal = process_loop_status.target_text(win3h["adopted_non_merge"], data.get("backlog_non_merge_3h"))
+    draining = data["supervisor"].get("drain") is not None
+    goal = process_loop_status.target_text(win3h["adopted_non_merge"], data.get("backlog_non_merge_3h"), draining=draining)
     w3_nm = _fmt_count(win3h["adopted_non_merge"], "件")
     w3_all = _fmt_count(win3h["adopted_total"], "件")
     w3_add = _fmt_count(win3h["added"], "件")
@@ -129,7 +131,8 @@ def _capacity_lines(data: Snapshot) -> list[str]:
 
 def summary_lines(data: Snapshot) -> list[str]:
     """処理量・キュー・資源の行。レーンの工程ごとの所要は含めない。  pyfltr: allow-comment"""
-    return [*_throughput_lines(data), *_capacity_lines(data)]
+    waiting = data["supervisor"].get("drain")
+    return [*([drain.line(waiting)] if waiting else []), *_throughput_lines(data), *_capacity_lines(data)]
 
 
 def format_text(data: Snapshot) -> str:
@@ -150,8 +153,10 @@ def format_text(data: Snapshot) -> str:
         delivered = sum(1 for item in overdue if item["delivered_unperformed"])
         pending_text += f"、定期の期限超過 {len(overdue)}件（最古 {_fmt_age(oldest)}、うち配送済み未実施 {delivered}件）"
 
+    waiting = sup.get("drain")
     lines = [
         f"スーパーバイザー: {status_label}（第{gen}世代、最終起こし {wake_age}、未達積残 {pending_text}）",
+        *([drain.line(waiting)] if waiting else []),
         *_throughput_lines(data),
     ]
     for row in sup.get("held_wakes", []):

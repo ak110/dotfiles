@@ -266,6 +266,27 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "drain-starts-audit",
+        "性質15: 終了待ちの間に新しい仕事を始めた",
+        ("test_draining_place_stops_exactly_when_the_work_is_done",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "drain-remains-ignored",
+        "性質16: 担当が残る間に止まった",
+        ("test_draining_place_stops_exactly_when_the_work_is_done",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "drain-never-stops",
+        "性質17: 残る仕事がなくなっても、サービスを無効にして止まらなかった",
+        ("test_draining_place_stops_exactly_when_the_work_is_done",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "command-result-dropped",
         "性質13: コマンドを重ねて動かした、渡すと決まった結果を失った、又は不要な結果を渡した",
     ),

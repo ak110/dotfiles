@@ -4,14 +4,16 @@ import contextlib
 import contextvars
 import io
 import json
+import os
 import pathlib
+import stat
 import sys
 import typing
 from collections.abc import Callable, Generator
 from typing import TextIO
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._common import next_action
+from agent_toolkit._common import delegated_session, next_action
 
 AUTO_SAVE_THRESHOLD_BYTES = 48 * 1024
 _PREVIEW_REASON_CHARS = 160
@@ -166,6 +168,20 @@ def _show_saved_failure(reason: str, action: str, remaining: int) -> None:
         sys.stderr.write(preview)
 
 
+def _streams_in_full(stream: TextIO) -> bool:
+    """Claude Codeのシェルでパイプへつないだ出力かを返す。  pyfltr: allow-comment
+
+    Claude Codeの直接の標準出力は通常ファイルで、パイプだけがFIFOになる。CodexとAntigravityでは直接の標準出力も
+    パイプのため、同じ方法では後段の有無を区別できない。
+    """
+    if not delegated_session.is_claude_shell(os.environ):
+        return False
+    try:
+        return stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode)
+    except OSError, ValueError:
+        return False
+
+
 @contextlib.contextmanager
 def auto_save(
     create_directory: Callable[[], pathlib.Path],
@@ -179,8 +195,12 @@ def auto_save(
 
     `direct_stdout`の呼び出しは標準出力を受け取らずに呼び出し元へ直接書き、標準エラーだけを扱う。
     出力が届いた後に状態を確定する処理（待機の案内の記録）が、届く前の停止で出力を失わないようにする。  pyfltr: allow-comment
+
+    Claude Codeでパイプへつないだ出力は、後段が全文を受け取れるよう保存先へ置き換えない。
     """
     stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
+    stdout_in_full, stderr_in_full = _streams_in_full(sys.stdout), _streams_in_full(sys.stderr)
+    force_stdout = force_stdout and not stdout_in_full
     saved: pathlib.Path | None = None
     stdout_stream: TextIO = stdout_buffer
     direct: _CountingStream | None = None
@@ -241,7 +261,9 @@ def auto_save(
             save_stderr = bool(stderr_text) and stdout_size + _utf8_size(stderr_text) > AUTO_SAVE_THRESHOLD_BYTES
         else:
             stdout_text = stdout_buffer.getvalue()
-            save_stdout, save_stderr = _streams_to_save(stdout_text, stderr_text)
+            save_stdout, save_stderr = _streams_to_save(
+                "" if stdout_in_full else stdout_text, "" if stderr_in_full else stderr_text
+            )
             stdout_size = _emit(stdout_text, create_directory, stderr=False, save=save_stdout, after_save=after_save)
 
         def report_failure(_path: pathlib.Path, remaining: int) -> None:

@@ -4,7 +4,7 @@ import json
 import time
 from pathlib import Path
 
-from agent_toolkit._atk import config_resolution, config_settings, usage_control
+from agent_toolkit._atk import config_resolution, config_settings, usage_control, usage_materials
 from agent_toolkit._common import antigravity_cli, model_catalog
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
@@ -26,7 +26,7 @@ def _candidate(stage: str, engine: str, model: str, effort: str = "medium") -> d
 
 def test_commit_checks_the_stage_before_saving(tmp_path: Path, monkeypatch, capsys):
     store = usage_control.local_store()
-    monkeypatch.setattr(usage_control, "_products", lambda _: _ACCOUNTS)
+    monkeypatch.setattr(usage_materials, "_products", lambda _: _ACCOUNTS)
     monkeypatch.setattr(config_resolution, "current_account", lambda product: f"{product}:{_ACCOUNTS[product]}")
     catalogs = {
         "codex": {_ASTRA: ["medium", "low"], "gpt-6-luna": ["medium"]},
@@ -129,7 +129,7 @@ def test_initial_candidates_keep_default_families(tmp_path: Path, monkeypatch):
     _write_config(tmp_path, {"review_model": previous})
     assert config_resolution.stage_model_candidates("review") == (completed, "initial")
     assert store.snapshot().cutover is None, "保存値と移行の記録は書き換えない"
-    synchronized = usage_control.synchronize(store)
+    synchronized = usage_materials.synchronize(store)
     assert synchronized.cutover is not None
     assert dict(synchronized.cutover.initial_models)["review"] == previous
     assert config_resolution.stage_model_candidates("review") == (completed, "initial")

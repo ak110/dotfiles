@@ -10,7 +10,7 @@ from agent_toolkit._common import message_format
 from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks import agents_server_session_advisor, notice, notice_text, output_budget, user_prompt_submit
 from agent_toolkit._hooks.message_format import llm_notice
-from agent_toolkit._hooks.notice_render import git_bash_path, powershell_line_endings, unquoted_heredoc
+from agent_toolkit._hooks.notice_render import git_bash_path, powershell_line_endings
 from agent_toolkit._hooks.pretooluse import dispatch, warning_context
 from agent_toolkit._testing.hook_input_contract import build_hook_input
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
@@ -125,7 +125,6 @@ def test_operational_values_are_not_trimmed_before_the_output_budget(
     cases = (
         (powershell_line_endings(tool_name="Write", field="content", path=first), (first, "書き込んでください。")),
         (git_bash_path(entries=(first, second)), (first, second)),
-        (unquoted_heredoc(substitutions=(first, second)), (first, second)),
     )
     for template, expected in cases:
         with message_format.record_generated() as generated:

@@ -231,6 +231,7 @@ def _has_process_kill_command(command: str) -> bool:
     )
 
 
+_LEADING_WORD_RE = re.compile(r"(until|while|do|then|else|elif|if|!|\{|\(|[A-Za-z_]\w*=\S*)(?:\s+|(?<=\())")
 _PGREP_VALUE_OPTIONS = frozenset(
     {
         "-d",
@@ -297,13 +298,95 @@ def _check_bash_self_matching_pgrep(command: str) -> str | None:
 
     Bashツールのコマンドはラッパーのシェルが引数として受け取るため、`pgrep -f`はそのシェルのコマンド行にも一致する。
     パターンがコマンド本文に一致する場合は、自身を囲むシェルを必ず検出する。
-    この結果で待機するループ（`until ! pgrep -f X`、`kill -0 $(pgrep -f X)`）は終わらず、
-    一覧の結果も自身を含んで誤る（2026年11月12日、待機ループが自身に一致して最長38分残った事例を複数観測した）。
+    この結果で待機するループ（`until ! pgrep -f X`、`kill -0 $(pgrep -f X)`）は終わらない
+    （2026年11月12日、待機ループが自身に一致して最長38分残った事例を複数観測した）。
+    一覧を見るだけなら自分の行が混じっても害がないため、ループの条件と`kill`の引数にある時だけ警告する。
     パターンを`[p]ytest`のように文字クラスで書けば自身に一致しないため、本文に一致しない場合は許可する。
     """
     if "pgrep" not in command:
         return None
-    for invocation in extract_bash_invocations(command):
+    for source in _loop_conditions_and_kill_arguments(command):
+        if notice := _self_matching_pgrep(source, command):
+            return notice
+    return None
+
+
+_COMMAND_PREFIX_RE = re.compile(
+    r"(?:(?:\S*/)?(?:sudo|doas)\s+(?:-[ugCDhpRT]\s+\S+\s+|-\S+\s+)*"
+    r"|(?:\S*/)?timeout\s+(?:-[ks]\s+\S+\s+|-\S+\s+)*\S+\s+"
+    r"|(?:\S*/)?(?:env|command|exec|nohup|time)\s+(?:-\S+\s+|[A-Za-z_]\w*=\S*\s+)*)"
+)
+_FOR_RE = re.compile(r"for\s+(\w+)\s+in\s+(.*)", re.DOTALL)
+_ASSIGNED_RE = re.compile(r"(?:(?:export|local|declare|readonly)\s+)?(\w+)=(.*)", re.DOTALL)
+_READ_RE = re.compile(r"read\s+(?:-\w+\s+)*(\w+)")
+_XARGS_KILL_RE = re.compile(r"xargs\s(?:.*[\s/])?kill(?:\s|$)", re.DOTALL)
+_SHELL_NAMES = frozenset({"bash", "dash", "ksh", "sh", "zsh"})
+
+
+def _nested_script(command: str) -> str | None:
+    """`bash -c`などへ渡した本文を返す。  pyfltr: allow-comment"""
+    try:
+        words = split_words(command)
+    except ValueError:
+        return None
+    if not words or pathlib.PurePosixPath(words[0]).name not in _SHELL_NAMES:
+        return None
+    for index, word in enumerate(words[1:-1], 1):
+        if re.fullmatch(r"-\w*c", word):
+            return words[index + 1]
+    return None
+
+
+def _loop_conditions_and_kill_arguments(command: str) -> list[str]:
+    """`until`・`while`の条件と、`kill`へ渡る値の出所を、制御語と前置きのコマンドを除いて返す。  pyfltr: allow-comment
+
+    `kill`の引数のほか、`xargs kill`へのパイプと、`for`・代入・`read`の変数を経た値を含む。
+    """
+    found: list[str] = []
+    variables: dict[str, list[str]] = {}
+    pipeline: list[str] = []
+    in_condition = False
+    position = 0
+    for segment in split_bash_segments(command):
+        start = command.find(segment, position)
+        if start >= 0:
+            if command[position:start].strip() != "|":
+                pipeline = []
+            position = start + len(segment)
+        rest = segment.strip()
+        if rest.startswith("(") and rest.endswith(")"):
+            found.extend(_loop_conditions_and_kill_arguments(rest[1:-1]))
+            continue
+        while (word := _LEADING_WORD_RE.match(rest)) is not None and "$(" not in word[0] and "`" not in word[0]:
+            if word[1] in {"until", "while"}:
+                in_condition = True
+            elif word[1] == "do":
+                in_condition = False
+            rest = rest[word.end() :]
+        if (prefix := _COMMAND_PREFIX_RE.match(rest)) is not None:
+            rest = rest[prefix.end() :]
+        if (script := _nested_script(rest)) is not None:
+            found.extend(_loop_conditions_and_kill_arguments(script))
+        if (loop := _FOR_RE.match(rest)) is not None:
+            variables[loop[1]] = [f"echo {loop[2]}"]
+        elif (assigned := _ASSIGNED_RE.match(rest)) is not None:
+            variables[assigned[1]] = [f"echo {assigned[2]}"]
+        elif (read := _READ_RE.match(rest)) is not None:
+            variables[read[1]] = list(pipeline)
+        if _XARGS_KILL_RE.match(rest):
+            found.extend(pipeline)
+        if pathlib.PurePosixPath(rest.partition(" ")[0]).name == "kill":
+            found.append(rest)
+            for name in re.findall(r"\$\{?(\w+)", rest):
+                found.extend(variables.get(name, ()))
+        elif in_condition:
+            found.append(rest)
+        pipeline.append(rest)
+    return found
+
+
+def _self_matching_pgrep(source: str, command: str) -> str | None:
+    for invocation in extract_bash_invocations(source):
         tokens = invocation.segment.tokens
         if not invocation.arguments_known or not tokens or pathlib.PurePosixPath(tokens[0]).name != "pgrep":
             continue

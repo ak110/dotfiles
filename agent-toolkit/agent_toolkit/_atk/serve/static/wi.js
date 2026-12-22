@@ -57,7 +57,7 @@ async function synchronizeAndLoad() {
       if (!isCurrentUserListOperation(operation)) return;
       await loadEntries({announce: true, timing});
       if (!isCurrentUserListOperation(operation)) return;
-      if (syncFailure) setGlobalError(`Git同期に失敗しました。 ${syncFailure.message}`);
+      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`);
     }));
   } finally {
     endUserListOperation(operation);

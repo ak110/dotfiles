@@ -168,6 +168,11 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-overview-{width}.png")
+            boxes = [await button.bounding_box() for button in (previous, newer, latest)]
+            assert len({box and box["y"] for box in boxes}) == 1, f"{width}pxで点検報告の操作が分かれる: {boxes}"
+            row = await page.locator("#process-loop-history").bounding_box()
+            assert row and boxes[-1]
+            assert abs(boxes[-1]["x"] + boxes[-1]["width"] - row["x"] - row["width"]) < 1, "操作が行末にない"
             status = page.locator("#process-loop-status")
             for label in ("スーパーバイザー", "オーケストレーター"):
                 await expect(_summary_value(status, label)).to_be_in_viewport(ratio=1)
@@ -183,7 +188,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
                 )
                 assert pair_tops[0] == pair_tops[1]
             await expect(status.locator("details")).to_have_count(1)
-            await expect(status.locator("summary")).to_have_text("介入")
+            await expect(status.locator("summary")).to_have_text("介入・停止")
             excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"
             assert not re.search(excluded, await status.text_content() or "")
             await previous.press("Shift+Tab")

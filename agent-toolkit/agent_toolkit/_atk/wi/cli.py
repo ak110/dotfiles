@@ -424,7 +424,7 @@ def dispatch(
             "dotfiles-candidate": lambda: _loop_cli.cmd_dotfiles_candidate(args),
             "handoff": lambda: _loop_cli.cmd_handoff(args),
             "exec": lambda: _loop_cli.cmd_exec(args),
-            "stop": _loop_cli.cmd_stop,
+            "stop": lambda: _loop_cli.cmd_stop(args),
         }
         try:
             return process_loop_dispatch[args.process_loop_subcommand]()

@@ -60,7 +60,7 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 4. `atk serve versions --published <そのホスト向け公開OID> --published-branch <developまたはmaster>` が、対象サービスのすべてで一致を返すことを確かめる。
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
    process-loopのオーケストレーター（スーパーバイザーが起こす常駐のオーケストレーター）自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の処理が止まるため）。
-   更新後のプラグインとMCPは、スーパーバイザーが配布物の更新で交代させた後任の会話で使う（[LLMオーケストレーターの設計記録](design-process-loop-llm-orchestrator.md)「交代」）。
+   更新後のプラグインとMCPは、スーパーバイザーが配布物の更新で交代させた後任の会話で使う（[process-loopの設計記録](design-process-loop.md#配布物の更新による交代)）。
    公開担当が反映後に`atk`で観測する時（延期adoptの残る完成条件など）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
    `~/dotfiles/bin/atk`（Windowsでは`~/dotfiles/bin/atk.cmd`）はcwdが同じリポジトリの別の作業ツリーならその作業ツリーへ転送するため、dotfilesの作業ツリーの外（ホームディレクトリなど）をcwdにして起動する。
    版の文字列は別の内容のcheckoutでも同じになりうるため、次をすべて観測の結果に残す。

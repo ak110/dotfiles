@@ -15,7 +15,7 @@ from agent_toolkit._agents_server import allocation_review, mcp_tools, service_t
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
-from agent_toolkit._atk import usage_control
+from agent_toolkit._atk import usage_control, usage_materials
 from agent_toolkit._atk.loop import periodic_notices
 from agent_toolkit._common import runtime_environment, usage_allocation, usage_observation
 from agent_toolkit._testing.config_support import _isolate_platformdirs
@@ -575,7 +575,7 @@ async def test_retry_refreshes_inputs_and_records_missing_input_detail(tmp_path,
     from mcp.types import CallToolResult
 
     refreshed = []
-    monkeypatch.setattr(usage_control, "refresh_review_inputs", lambda: refreshed.append(True))
+    monkeypatch.setattr(usage_materials, "refresh_review_inputs", lambda: refreshed.append(True))
     monkeypatch.setattr(service_transport, "process_alive", lambda _: False)
     now = [time.time()]
     store = usage_control.local_store()

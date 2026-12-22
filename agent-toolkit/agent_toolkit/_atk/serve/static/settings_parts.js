@@ -53,6 +53,38 @@ export function arrayText(saved) {
   }
 }
 
+// 保存に成功した値を、読み直す前の取得結果へ重ねる。保存値と違う実効値は、読み直しに任せる。 pyfltr: allow-comment
+// 秘匿値の設定はサーバーが伏せた値（publicValue）を重ね、送った値を画面へ残さない。  pyfltr: allow-comment
+export function withSaved(data, payload, publicValue) {
+  const {action, key} = payload;
+  const value = publicValue ?? payload.value;
+  if (action === "set") {
+    const item = data.settings[key];
+    const effective = item.effective === item.saved ? value : item.effective;
+    return {...data, settings: {...data.settings, [key]: {...item, saved: value, effective}}};
+  }
+  if (action === "account-setting") {
+    const usage = data.usage_display;
+    const items = usage.account_settings[payload.engine].map(item => item.key !== key ? item :
+      value === null ? {...item, value: data.settings[key]?.default, origin: "default"} : {...item, value, origin: "account"});
+    return {...data, usage_display: {...usage, account_settings: {...usage.account_settings, [payload.engine]: items}}};
+  }
+  if (action === "repo" && payload.operation === "set") {
+    const {action: _action, operation: _operation, repo, ...changes} = payload;
+    for (const name of ["platforms", "branches"]) if (name in changes) changes[name] = changes[name].split(",").filter(Boolean);
+    if ("merge_from" in changes) changes.merge_from = Object.fromEntries(changes.merge_from.split(",").filter(Boolean).map(pair => pair.split("=")));
+    return {...data, repositories: {...data.repositories, [repo]: {...data.repositories?.[repo], ...changes}}};
+  }
+  if (["temporary", "temporary-value", "temporary-remove", "temporary-clear"].includes(action)) {
+    const values = action === "temporary-clear" ? {} : {...data.temporary.values};
+    if (action === "temporary-remove") delete values[key];
+    else if (action !== "temporary-clear") values[key] = value;
+    const until = action === "temporary" ? payload.until : data.temporary.until;
+    return {...data, temporary: {...data.temporary, values, until: Object.keys(values).length ? until : null}};
+  }
+  return data;
+}
+
 export function joinList(text) {
   return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
 }

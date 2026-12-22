@@ -144,7 +144,8 @@ def test_old_claim_and_input_writer_do_not_cross_either_revision(tmp_path: Path,
     assert old is not None
     revoked = allocation.Permission(account=usage_permissions.Permissions(_ACCOUNT, subscription=False))
     permissions = (revoked,) if changed == "permission" else original.permissions
-    observations = (_observation(observed_at=_NOW + 1, used=20),) if changed == "observation" else original.observations
+    later = _observation(observed_at=_NOW + 1).model_copy(update={"contract": "other-plan"})
+    observations = (later,) if changed == "observation" else original.observations
     assert store.record_inputs(original.revisions, permissions=permissions, observations=observations)
     current = store.snapshot()
     expected = (
@@ -204,9 +205,8 @@ def test_current_decision_reuse_and_stale_decision_history(tmp_path: Path) -> No
     clock.now = due
     assert store.claim(ttl=10) is not None
 
-    assert store.record_inputs(
-        initial.revisions, permissions=initial.permissions, observations=(_observation(observed_at=due),)
-    )
+    later = _observation(observed_at=due).model_copy(update={"contract": "other-plan"})
+    assert store.record_inputs(initial.revisions, permissions=initial.permissions, observations=(later,))
     assert store.snapshot().current is None
     assert store.snapshot().last_decision == persisted.current
     updated = store.claim(ttl=10)
@@ -257,6 +257,34 @@ def test_new_tables_share_the_observation_database_without_replacing_the_old_rec
     _seed(store)
     assert usage_observation.latest_windows("codex", "test-account") == original
     assert [path.name for path in tmp_path.glob("*.sqlite3")] == ["usage-observations.sqlite3"]
+
+
+def test_usage_changes_keep_the_claim_and_limit_changes_displace_it(tmp_path: Path) -> None:
+    """見直しの間に使用率と支出が進んでも保存でき、上限への到達では保存できない。  pyfltr: allow-comment"""
+    clock = _Clock()
+    store = allocation.Store(tmp_path, "test", clock=clock)
+    _seed(store)
+    for direct in (True, False):
+        owner = store.claim(ttl=20)
+        assert owner
+        clock.now += 1
+        used = _observation(observed_at=clock.now, used=clock.now - _NOW, spent=clock.now)
+        if direct:
+            store.record_observation(used, commit_guard=lambda: nullcontext(True))
+        else:
+            assert store.record_inputs(store.snapshot().revisions, permissions=(_PERMISSION,), observations=(used,))
+        assert store.snapshot().revisions != owner.revisions
+        assert store.commit(owner, _DECISION)
+        assert store.snapshot().current
+        clock.now += 1
+        store.record_observation(_observation(observed_at=clock.now, used=50), commit_guard=lambda: nullcontext(True))
+    owner = store.claim(ttl=20)
+    assert owner
+    clock.now += 1
+    window = usage_observation.QuotaWindow("codex", "test-account", "short", 50, None, clock.now, rejected=True)
+    reached = _observation(observed_at=clock.now).model_copy(update={"windows": (window,)})
+    store.record_observation(reached, commit_guard=lambda: nullcontext(True))
+    assert not store.commit(owner, _DECISION)
 
 
 def test_repeated_read_refreshes_time_without_displacing_claim(tmp_path: Path) -> None:

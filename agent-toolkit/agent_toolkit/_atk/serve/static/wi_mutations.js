@@ -105,7 +105,7 @@ async function runDetailMutation(pendingKey, pendingOptions, request, successMes
     result = await (runPending(pendingKey, pendingOptions, () => request(operation.timing)));
   } catch (error) {
     wiState.detailMutationPending = false;
-    if (matchesSaved && error.status === undefined && isCurrentMutationDetail(filename, sessionGeneration)) {
+    if (matchesSaved && (error.status === undefined || error.outcomeUnknown) && isCurrentMutationDetail(filename, sessionGeneration)) {
       const unconfirmed = {filename, sessionGeneration, matchesSaved, onSuccess};
       wiState.unconfirmedDetailSave = unconfirmed;
       if (wiState.detailReloadDeferred) {

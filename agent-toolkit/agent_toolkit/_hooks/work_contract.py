@@ -10,16 +10,9 @@ import re
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.delegated_session import RECORD_NAME
 from agent_toolkit._common.session_state import read_state, update_state
-from agent_toolkit._hooks import notice as notice_module
-from agent_toolkit._hooks.notice import NoticeText, resolve_notice
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._common import markdown_headings, registry_index, session_registry, state_paths
-lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_notice
-
-DELEGATED_NOTICE_KEY = "whole_contract_notified"
-DELEGATED_LAUNCH_KEY = "whole_contract_launch"
-"""委譲先が起動時に受け取った全体作業契約の所在と本文識別子。登録簿の起動本文から1回だけ求めて保持する。"""
+lazy from agent_toolkit._common import registry_index, session_registry, state_paths
 
 _LONG_CONTRACT_CHARACTERS = 4_000
 _WRITE_CHECK_KEY = "work_contract_checked_mtime_ns"
@@ -91,7 +84,6 @@ def observe_input(session_id: str) -> tuple[str, str] | None:
         }
 
     update_state(session_id, count)
-    resolve_notice(session_id, "pretooluse", "main", subject="main")
     if path is None or updated is None:
         return None
     location = short_notice(path)
@@ -111,20 +103,11 @@ def observe_input(session_id: str) -> tuple[str, str] | None:
     )
 
 
-def reset_notice(session_id: str) -> None:
-    update_state(
-        session_id,
-        lambda state: {key: value for key, value in state.items() if key != DELEGATED_NOTICE_KEY},
-    )
-    resolve_notice(session_id, "pretooluse", "main", subject="main")
-
-
 @dataclasses.dataclass(frozen=True)
 class DelegatedLaunch:
     """委譲先の起動本文が渡した、全体作業契約と引き継ぎ記録の所在。"""
 
     whole_contract: pathlib.Path | None = None
-    whole_contract_sha256: str | None = None
     handoff: str | None = None
 
 
@@ -151,81 +134,10 @@ def _launch_of(resolution: session_registry.SessionResolution) -> DelegatedLaunc
     if info is None:
         return None
     prompt = info.launch_info.prompt
-    path = delegated_session.prompt_whole_contract_path(prompt)
     return DelegatedLaunch(
-        whole_contract=path,
-        whole_contract_sha256=delegated_session.prompt_whole_contract_digest(prompt) if path is not None else None,
+        whole_contract=delegated_session.prompt_whole_contract_path(prompt),
         handoff=delegated_session.prompt_handoff_path(prompt),
     )
-
-
-def _delegated_sections_digest(body: bytes) -> str | None:
-    try:
-        sections = markdown_headings.h2_section_bodies(body.decode("utf-8"))
-    except UnicodeError:
-        return None
-    relevant = []
-    for title in ("目的", "守る制約"):
-        matches = ["\n".join(lines).strip("\n") for heading, lines in sections if heading == title]
-        if len(matches) != 1:
-            return None
-        relevant.extend(matches)
-    return hashlib.sha256(json.dumps(relevant, ensure_ascii=False).encode("utf-8")).hexdigest()
-
-
-def _launched_contract(session_id: str) -> tuple[pathlib.Path, str, str | None] | None:
-    recorded = read_state(session_id).get(DELEGATED_LAUNCH_KEY)
-    if not isinstance(recorded, dict):
-        launch = delegated_launch(session_id)
-        if launch is None:
-            return None
-        recorded = (
-            {"path": str(launch.whole_contract), "sha256": launch.whole_contract_sha256}
-            if launch.whole_contract is not None and launch.whole_contract_sha256 is not None
-            else {}
-        )
-        if launch.whole_contract is not None and recorded:
-            try:
-                body = launch.whole_contract.read_bytes()
-            except OSError:
-                pass
-            else:
-                if hashlib.sha256(body).hexdigest() == launch.whole_contract_sha256 and (
-                    sections := _delegated_sections_digest(body)
-                ):
-                    recorded["sections_sha256"] = sections
-        update_state(session_id, lambda state: {DELEGATED_LAUNCH_KEY: recorded, **state})
-        recorded = read_state(session_id).get(DELEGATED_LAUNCH_KEY, recorded)
-    if not isinstance(recorded, dict):
-        return None
-    path, digest, sections = recorded.get("path"), recorded.get("sha256"), recorded.get("sections_sha256")
-    if not isinstance(path, str) or not isinstance(digest, str):
-        return None
-    return pathlib.Path(path), digest, sections if isinstance(sections, str) else None
-
-
-def delegated_notice(session_id: str, *, agent: str = "main") -> tuple[NoticeText, str | None] | None:
-    if not session_id or not delegated_session.is_delegated(os.environ):
-        return None
-    launched = _launched_contract(session_id)
-    if launched is None:
-        return None
-    path, delivered, delivered_sections = launched
-    try:
-        body = path.read_bytes()
-    except OSError:
-        return delegated_work_contract_notice(path=str(path), readable=False), None
-    current = hashlib.sha256(body).hexdigest()
-    if delivered_sections is not None and (current_sections := _delegated_sections_digest(body)) is not None:
-        current, delivered = current_sections, delivered_sections
-    notified = read_state(session_id).get(DELEGATED_NOTICE_KEY, {})
-    seen = notified.get(agent, []) if isinstance(notified, dict) else []
-    reference = seen[-1] if isinstance(seen, list) and seen else delivered
-    if current == reference:
-        return None
-    item = delegated_work_contract_notice(path=str(path), readable=True)
-    notice_module.stage_delivery(item.body, session_id, DELEGATED_NOTICE_KEY, agent, current, replace=True)
-    return item, current
 
 
 def write_error(session_id: str, tool_input: dict, *, writes: bool) -> str | None:

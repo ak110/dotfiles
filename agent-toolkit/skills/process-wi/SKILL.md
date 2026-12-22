@@ -40,6 +40,10 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 統合を待たせる理由がある時だけ、先にそのレーンへ伝える。
 統合の順番は、レーンどうしが`atk lane integrate`で1本ずつ通ることで決まり、統合先が先に進んだレーンは`--restart-review`で取り込み直す。
 
+オーケストレーターは、応答数や会話の大きさで区切る指示を委譲プロンプト（`固有指示`など）へ書かない。
+後任へ渡す条件は、担当が規範（`agent-toolkit:delegate/references/subagent.md`「返却と終了」）と容量の通知から判断する。
+委譲プロンプトへ写すと通知の前提が抜け、着手前の担当まで交代して、後任が資料とコードを読み直す。
+
 #### 監査担当のDependabot判定
 
 GitHubの単回選定前と常駐の監査通知時は`agent-toolkit:process-wi/references/review-audit.md`で監査を手配する。

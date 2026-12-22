@@ -164,6 +164,8 @@ BULK_SOURCE_STATES = {
 }
 """操作ごとの遷移元状態集合。`--all`の候補はこの集合に属する項目だけとする。
 
+`adopt`・`reject`が探索する状態もこの集合から導く。別々に列挙すると、状態の追加が片方にだけ反映されるためである。
+
 各値は、個別指定時の暗黙解決が探索する状態と`TRANSITION_EXPLICIT_STATES`が受理する状態の和集合のうち、一括で扱う状態である。
 `start-processing`の個別指定は`inbox`・`processing`を暗黙に探し、`hold`は明示の`state`でだけ受理する。
 `remove`と`start-processing`は呼出主体で値が変わるため、本表は非エージェント環境の値を持ち、

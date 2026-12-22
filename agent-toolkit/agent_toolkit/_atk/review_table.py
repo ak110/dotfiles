@@ -387,14 +387,17 @@ def respond(
             return rows
         final_issue = row[3]
         if corrected_decision is not None:
-            if not _is_repair_finding(row) or not decision or not (row[5].strip() or row[6].strip()):
+            _require_repair_finding(row, position)
+            unanswered = not (row[5].strip() or row[6].strip())
+            if (
+                decision
+                and unanswered
+                and corrected_decision.strip() != decision
+                and int(_normalized(row[0])) < _current_round(rows, row[1])
+            ):
                 raise _ActionableError(
-                    Check.MISTAKE.explain(f"{_row_position(position)}に訂正する採否と応答の組がない"),
-                    next_action=(
-                        "未応答の指摘は、採否だけを先に記録してください。検収後、応答だけを記録してください。"
-                        f"\n入力例: atk review-table respond <表の絶対パス> --row-id {position}"
-                        " --decision-file <採否本文の絶対パス>"
-                    ),
+                    Check.MISTAKE.explain(f"{_row_position(position)}は前のroundで採否を記録済みのため、採否を変更できない"),
+                    next_action="記録済みの採否に合う応答だけを、--decision-fileを付けずに記録する",
                 )
             decision = corrected_decision.strip()
             final_issue = issue_with_decision(row[3], decision)

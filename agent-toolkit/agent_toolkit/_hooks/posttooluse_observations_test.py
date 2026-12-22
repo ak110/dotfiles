@@ -49,7 +49,6 @@ class TestAgentsServerSessionState(_TestAgentsServerSessionStateSupport):
         assert result.returncode == 0
         state = _read_state(tmp_path, sid)
         assert state["agents_server_cwd_by_session"] == {"thread-child": str(tmp_path)}
-        assert "quoted-task-1" not in (state.get("background_task_ids") or [])
         assert state["agents_server_sessions"] == {"thread-child": record}
 
     @pytest.mark.parametrize("tool_name", ("send_message", "kill", "stop"))

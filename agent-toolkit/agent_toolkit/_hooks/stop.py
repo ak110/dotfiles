@@ -32,7 +32,6 @@ CHECK_MODULE_NAMES = (
     "response_language_advisor",
     "run_skill_report_gate",
     "agents_server_session_advisor",
-    "user_response_advisor",
     "permission_denial_notice",
     "queued_notification_advisor",
 )

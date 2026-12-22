@@ -392,7 +392,7 @@ async def test_shutdown_returns_an_encrypted_service_unavailable(
                 await entered.wait()
                 app.config["SERVE_STATE"].request_shutdown()
                 status, body = await response
-                assert status == 503 and "停止処理中" in body["error"]
+                assert status == 503 and body["code"] == "shutdown" and "停止処理中" in body["error"]
                 assert "transport: HTTP 503" not in str(await worker.evaluate("self.transportWarnings"))
                 assert "停止処理中".encode() not in recorder.data
             finally:

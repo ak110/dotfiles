@@ -379,7 +379,6 @@ def _cmd_edit(
         if message is not None or tmp_path is not None:
             _check_edited_awi(edited, path.name, previous=original)
             parsed_edited = _frontmatter.parse_frontmatter(edited)
-            entry_type = parsed_edited[0].get("type") if parsed_edited is not None else None
             if parsed_edited is not None:
                 metadata, body = parsed_edited
                 if is_uwi and not _uwi_scan.is_thread_text(original) and not _uwi_scan.is_uwi_answered(original):
@@ -387,9 +386,6 @@ def _cmd_edit(
                     _uwi_body.require_question_grounds(
                         question, source=metadata.get("source"), question_type=metadata.get("question_type"), metadata=metadata
                     )
-            _add_validation.warn_cause_analysis_format(
-                edited, original=original, entry_type=entry_type if isinstance(entry_type, str) else WI_TYPE_AWI
-            )
     except WebInputError as error:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)

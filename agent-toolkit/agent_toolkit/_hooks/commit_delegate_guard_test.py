@@ -6,6 +6,7 @@ import pytest
 
 from agent_toolkit._common import session_registry
 from agent_toolkit._hooks import commit_delegate_guard, git_commit_msg
+from agent_toolkit._testing import git_repository
 
 _OWN = "11111111-1111-4111-8111-111111111111"
 _CHILD = "22222222-2222-4222-8222-222222222222"
@@ -118,17 +119,32 @@ def test_warns_when_shared_state_is_unreadable(tmp_path: pathlib.Path, monkeypat
     assert finding.warning is not None and "共有状態を読めない" in finding.warning
 
 
-@pytest.mark.parametrize("blocked", [True, False])
+@pytest.mark.parametrize(
+    ("running", "unstaged", "blocked"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+    ids=["unstaged-change", "nothing-to-set-aside", "no-delegate"],
+)
 def test_pre_commit_stops_before_existing_hooks(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], blocked: bool
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    running: bool,
+    unstaged: bool,
+    blocked: bool,
 ) -> None:
-    """既存hook（prekの退避）へ転送する前に止め、止めない時は今までどおり転送する。  pyfltr: allow-comment"""
+    """未stageの変更を既存hook（prek）が退避する時だけ、転送の前に止める。  pyfltr: allow-comment"""
+    repository = git_repository.init_repository(tmp_path / "repo", files={"tracked.txt": "元の内容\n"}, commit_message="基点")
+    (repository / "staged.txt").write_text("commitする内容\n", encoding="utf-8")
+    git_repository.run_git(repository, "add", "staged.txt")
+    if unstaged:
+        (repository / "tracked.txt").write_text("未stageの変更\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_DIR", str(repository / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repository))
     forwarded: list[str] = []
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _OWN)
     monkeypatch.setattr(git_commit_msg, "has_agent_commit_context", lambda: True)
-    monkeypatch.setattr(git_commit_msg, "_git_text", lambda _original, *_arguments: f"{tmp_path}\n")
     monkeypatch.setattr(git_commit_msg, "_forward_existing", lambda name, *_args, **_kwargs: forwarded.append(name) or 0)
-    finding = commit_delegate_guard.Finding(blocking=((_CHILD, "lane-03-impl"),) if blocked else ())
+    finding = commit_delegate_guard.Finding(blocking=((_CHILD, "lane-03-impl"),) if running else ())
     monkeypatch.setattr(commit_delegate_guard, "inspect", lambda _worktree, _environment: finding)
     status = git_commit_msg.run_hook("pre-commit", [], tmp_path)
     assert (status, forwarded) == ((1, []) if blocked else (0, ["pre-commit"]))

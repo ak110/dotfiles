@@ -5,6 +5,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.serve import runtime
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -419,3 +420,33 @@ async def test_create_failure_is_visible_inside_open_dialog(browser_harness: _Br
     await playwright.async_api.expect(create_dialog.locator("#create-alert")).to_be_visible()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
     await page.unroute("**/api/entries", fail_create)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.usefixtures("registered_create_targets")
+async def test_create_interrupted_by_shutdown_does_not_claim_failure(browser_harness: _BrowserHarness) -> None:
+    """停止と重なった追加は、保存が終わった後でも失敗と言い切らず、確かめ方を示す。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(browser_harness.base_url + "/")
+
+    async def interrupt(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST":
+            assert (await route.fetch()).status == 201
+            await route.fulfill(status=503, content_type="application/json", body=runtime.SHUTDOWN_RESPONSE_BODY)
+        else:
+            await route.continue_()
+
+    await page.route("**/api/entries", interrupt)
+    await page.get_by_role("button", name="新規追加").click()
+    dialog = page.get_by_role("dialog", name="新規追加")
+    await dialog.locator("#create-content").fill("# 停止と重なった要望")
+    await dialog.locator("#create-target").select_option("github.com/example/repo")
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    alert = dialog.locator("#create-alert")
+    await expect(alert).to_contain_text("終わっている場合があります")
+    await expect(alert).to_contain_text("最新の内容を確かめ")
+    await expect(alert).not_to_contain_text("できませんでした")
+    await expect(dialog.locator("#create-content")).to_have_value("# 停止と重なった要望")
+    saved = [path for path in browser_harness.root.glob("20*/*/*.md") if "停止と重なった要望".encode() in path.read_bytes()]
+    assert len(saved) == 1

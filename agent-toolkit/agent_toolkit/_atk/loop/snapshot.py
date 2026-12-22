@@ -10,6 +10,7 @@ from typing import Any, TypedDict
 
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.loop import (
+    drain,
     merge_wait,
     periodic,
     publication_scope,
@@ -63,6 +64,8 @@ class SupervisorSummary(TypedDict):
     oldest_pending_age_seconds: int | None
     overdue_periodic: list[OverdueJob] | None
     periodic_in_flight: list[str] | None
+    drain: dict[str, Any] | None
+    """終了待ちの間だけ、残りの担当の数と待っている理由（`drain.view`）。  pyfltr: allow-comment"""
 
 
 class Window(TypedDict):
@@ -356,7 +359,9 @@ def _periodic_flights(state: Mapping[str, Any]) -> list[dict[str, float | None]]
     ]
 
 
-def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: float) -> list[OverdueJob]:
+def _overdue_periodic(
+    done: Mapping[str, float], state: Mapping[str, Any], now: float, *, draining: bool = False
+) -> list[OverdueJob]:
     """単独で起こす期限を過ぎた定期の仕事と、その期限からの経過秒。
 
     スーパーバイザーの配送と同じ`periodic.due_jobs`で判定し、未達の伝言が0件でも定期の起こしの遅れを監査が区別できるようにする。
@@ -372,6 +377,7 @@ def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: 
         now,
         pressed=lambda: process_loop_status.claude_quota_pressed(now),
         publishing=publication_scope.publishing_place,
+        draining=draining,
     )
     # 動かしているコマンドと、渡す項目になったコマンドの結果は、起動の遅れではない。  # pyfltr: allow-comment
     runs, pending = state.get("periodic_runs"), state.get("pending")
@@ -416,6 +422,7 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
     pending_times = [stamp for item in waiting if (stamp := _pending_item_timestamp(item)) is not None]
     oldest_pending = max(0, int(now - min(pending_times))) if pending_times else None
     done = periodic.read_observed(directory)
+    waiting_end = drain.view(directory, state)
     raw_wake = (state or {}).get("last_wake_at")
     last_wake = (
         float(raw_wake) if isinstance(raw_wake, (int, float)) and not isinstance(raw_wake, bool) and raw_wake > 0 else None
@@ -432,8 +439,11 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         "held_wakes": held,
         "oldest_pending_age_seconds": oldest_pending,
         # 状態か実施の記録を読めないときは期限超過を判定できずNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
-        "overdue_periodic": None if state is None or done is None else _overdue_periodic(done, state, now),
+        "overdue_periodic": None
+        if state is None or done is None
+        else _overdue_periodic(done, state, now, draining=waiting_end is not None),
         "periodic_in_flight": None if state is None or done is None else _periodic_in_flight(done, state),
+        "drain": waiting_end,
     }
 
 
@@ -476,7 +486,10 @@ def collect(
         "at": resolved_now,
         "target_non_merge_3h": process_loop_status.TARGET_REGULAR_3H,
         "backlog_non_merge_3h": None if queue is None else queue["backlog_regular"],
-        "verdict_non_merge_3h": process_loop_status.verdict(
+        # 終了待ちの場所は新しい仕事を始めないため、処理量の不足を不具合と判定しない。  # pyfltr: allow-comment
+        "verdict_non_merge_3h": None
+        if supervisor["drain"] is not None
+        else process_loop_status.verdict(
             windows["3h"]["adopted_non_merge"], None if queue is None else queue["backlog_regular"]
         ),
         "supervisor": supervisor,
@@ -564,8 +577,11 @@ def shortfall_lines(
     工程の行は`_timeline_lines`を使い、同じ入力の`snapshot`と同じ値を示す。
     `queue`は呼び出し元が同じ時刻に読んだ`scan_queue`の結果で、省くとここで読む。
     対象は直近に統合したレーン、なければ最長稼働中のレーンとする。
+    終了待ちの間は、新しい仕事を始めないため不足を示さず空を返す。
     目標を満たすときはレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
     """
+    if drain.read(directory) is not None:
+        return []
     target = process_loop_status.TARGET_REGULAR_3H
     actual = regular_adoptions(private_notes, now)
     if counts is not None:

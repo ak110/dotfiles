@@ -79,7 +79,7 @@ async def test_remote_supervisor_shows_status_without_host_name(
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
         status = page.locator("#process-loop-status")
         await expect(_summary_value(status, "スーパーバイザー")).to_have_text("稼働中")
-        await expect(status).not_to_contain_text("scorpionfish04")
+        await expect(page.locator("#process-loop-status-summary")).not_to_contain_text("scorpionfish04")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-remote-host-360x640.png")
 

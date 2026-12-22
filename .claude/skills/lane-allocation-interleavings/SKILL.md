@@ -1,5 +1,5 @@
 ---
-verified-digest: f2f55569b2e3740bc3687187e039cf1d84ff8ed396f8aa43ed427be4c4d72d2c
+verified-digest: 0b9a7126307c1c77bdb18724f37f4a834b3e28897d3d92e39a664879ca787b50
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -98,7 +98,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 ## 性質と害
 
-性質は、`docs/development/design-lane-allocation.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
+性質は、`docs/development/design-lanes.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
 代表AWI（20261207-114819-001.md、20261207-014301-001.md）の完成条件も根拠にした。
 
 | 性質 | 破れたときの害 | シナリオ |
@@ -158,6 +158,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 3通り | 再利用・commit・保持 2通り、回収の後にAが新しく作成 1通り |
 | `start-vs-elsewhere` | Aが`lane-<X>`を`--wi X --wi Y`で作成し、別の場所のCが、割り当ての登録を見ずにXへ着手 | 3通り | Cの着手が先で、AはXを外してYだけで作成 2通り、Aの着手が先でCは拒否 1通り |
 | `discard-vs-create` | Aが作った`lane-<X>`（X）を、Aが`--discard`で回収し、Bが`lane-<Y>`を`--wi X`で作成 | 9通り | Aの回収とBの作成 3通り、Aの回収だけでBは拒否 6通り（Xは`inbox`へ戻り、Bの再実行で作成できる） |
+
+検査の場所には終了待ちの記録がなく、終了待ちの間の拒否は通らない。
+拒否する組は`agent-toolkit/agent_toolkit/_atk/loop/drain_test.py`で直接確かめる。
 
 ## 検査が働く証拠
 

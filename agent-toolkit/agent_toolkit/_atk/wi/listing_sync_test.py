@@ -47,7 +47,7 @@ class TestReadSkipPull:
         git_calls = _run_read(monkeypatch, tmp_path, [*argv, "--skip-pull"], recent_sync=False)
 
         assert not any(c["cmd"][:2] in (["git", "fetch"], ["git", "merge"], ["git", "rebase"]) for c in git_calls)
-        assert "結果が古い可能性" not in capsys.readouterr().err
+        assert not capsys.readouterr().err
 
     @_READ_ARGV
     @pytest.mark.parametrize("agent_environment", [False, True])

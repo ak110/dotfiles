@@ -8,19 +8,16 @@ import sys
 lazy from collections.abc import Sequence
 
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._common import wait_schedule
+lazy from agent_toolkit._common import delegated_session, wait_schedule
 lazy from agent_toolkit._common.bash_invocations import (
     atk_advisory_tokens,
     extract_bash_effects,
-    extract_bash_invocations,
     heredoc_command_substitutions,
-    is_read_predicate,
 )
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice import mark_treated as _mark_treated
-lazy from agent_toolkit._hooks.notice_render import atk_output_loss, blocked_unquoted_heredoc, git_bash_path, unquoted_heredoc
-lazy from agent_toolkit._hooks.notice_text import SHELL_READ_DROPS_ERRORS
+lazy from agent_toolkit._hooks.notice_render import atk_output_loss, blocked_unquoted_heredoc, git_bash_path
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_container import (
     _warn_container_root_bind_mount,
@@ -34,7 +31,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     _git_commit_messages,
     _git_commit_warning,
     _git_subcommand_tokens,
-    _warn_git_rev_parse_short_multiple,
     git_commit_options,
     git_subcommand_tokens,
 )
@@ -61,17 +57,9 @@ __all__ = [
     "_git_commit_messages",
     "_git_subcommand_tokens",
     "_warn_container_root_bind_mount",
-    "_warn_git_rev_parse_short_multiple",
     "git_commit_options",
     "git_subcommand_tokens",
 ]
-
-
-def _check_read_predicate_stderr_discard(command: str) -> str | None:
-    for invocation in extract_bash_invocations(command):
-        if is_read_predicate(invocation.segment.tokens) and invocation.outputs[1] == "/dev/null":
-            return _llm_notice(SHELL_READ_DROPS_ERRORS, tag=_WARN_TAG, subject=command, removable_cause=True)
-    return None
 
 
 _ATK_PROCESS_LOOP_CONTROL_SUBCOMMANDS = frozenset({"status", "tell", "handoff", "stop"})
@@ -95,7 +83,7 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
     """atkの出力接続とwaitの背景化へ、結果を受領する手段を警告する。 pyfltr: allow-comment
 
     `atk`はエージェント環境で短い出力を直接表示し、長い出力を自ら保存して保存先を示す。
-    パイプかリダイレクトを介すと終了コードと警告を同じ呼び出しで観測できず、保存先の行が後段かファイルへ渡り、
+    リダイレクトか、`atk`が全文を流せないパイプを介すと、保存先の行が後段かファイルへ渡り、
     結果を得るまでに再読の呼び出しが増える。出力の接続先はファイル（`/dev/null`を含む）、別のファイル記述子、
     未確定のパスを区別せず、標準出力と標準エラーの最終的な接続先が呼び出し元から引き継いだ1と2から変わったかだけで判定する。
     常駐と追従の表示は保存の対象外のため、リダイレクトの判定から除く。
@@ -110,15 +98,19 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
         saw_atk = True
         is_wait = tokens[1:3] == ("agents", "wait")
         shell_background = is_wait and invocation.background
-        redirected = invocation.outputs_without_pipes != (1, 2) and not _is_atk_resident_display(tokens)
-        if not (shell_background or invocation.output_pipe or redirected):
+        claude_bash = is_claude and delegated_session.is_claude_shell(os.environ)
+        # Claude Codeのパイプには`atk`が全文を流すため、後段で絞り込んでも結果を失わない。  # pyfltr: allow-comment
+        full_pipe = claude_bash and not is_wait and invocation.output_pipe
+        output_pipe = invocation.output_pipe and not full_pipe
+        outputs = invocation.outputs_without_pipes
+        redirected = outputs not in ({(1, 2), (1, 1)} if full_pipe else {(1, 2)}) and not _is_atk_resident_display(tokens)
+        if not (shell_background or output_pipe or redirected):
             continue
-        claude_bash = is_claude and "CLAUDECODE" in os.environ
         return _llm_notice(
             atk_output_loss(
                 is_wait=is_wait,
                 shell_background=shell_background,
-                output_pipe=invocation.output_pipe,
+                output_pipe=output_pipe,
                 redirected=redirected,
                 host_background=claude_bash and not wait_schedule.background_tasks_disabled(),
                 claude_bash=claude_bash,
@@ -133,20 +125,18 @@ def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
     return None
 
 
-def _check_bash_unquoted_heredoc_substitution(command: str) -> tuple[str, bool] | None:
-    """本文のバッククォート置換は遮断し、それ以外のコマンド置換は警告する。
+def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:
+    """本文のバッククォート置換を遮断する。`$(…)`は展開を意図した使い方なので止めない。
 
     Markdownのコード表記は本文の文字列のつもりで書くことが多く、警告では同じ呼び出しでの誤実行を防げないため遮断する。
 
     pyfltr: allow-comment
     """
     found = heredoc_command_substitutions(command)
-    if not found:
+    if not any(text.startswith("`") for text in found):
         return None
-    if any(text.startswith("`") for text in found):
-        reason, details = blocked_unquoted_heredoc(substitutions=found)
-        return _block_notice(reason, details=details, check=Check.MISTAKE), True
-    return _llm_notice(unquoted_heredoc(substitutions=found), tag=_WARN_TAG, removable_cause=True), False
+    reason, details = blocked_unquoted_heredoc(substitutions=found)
+    return _block_notice(reason, details=details, check=Check.MISTAKE)
 
 
 _SHELL_ASSIGNMENT_PATTERN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)

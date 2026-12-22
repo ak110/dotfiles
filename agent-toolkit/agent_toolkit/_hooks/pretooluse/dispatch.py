@@ -17,21 +17,15 @@ lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, message_format, send_delivery_ids
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
-lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command, strip_redirections
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import (
-    background_task_outputs as _background_task_outputs,
-)
-lazy from agent_toolkit._hooks import (
-    bugfix_gate,
     delivered_repost_gate,
     permission_denial_notice,
     provisional,
     redacted_value_writes,
     repository_protection,
-    work_contract,
 )
 lazy from agent_toolkit._hooks import (
     tool_input as _hook_tool_input,
@@ -52,11 +46,9 @@ lazy from agent_toolkit._hooks.notice_render import (
     bash_completion_record_failed,
     review_receipt_materials,
     unread_output_evidence,
-    unread_review_materials,
     user_output_invalid_reference,
 )
 lazy from agent_toolkit._hooks.notice_text import (
-    BACKGROUND_OUTPUT_INCOMPLETE,
     SHELL_BLOCK_NOT_EXECUTED_NOTICE,
     USER_OUTPUT_CONFLICTING_BODY,
     USER_OUTPUT_MAIN_ONLY,
@@ -69,7 +61,6 @@ lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_TOOL_NAMES,
     _check_agents_server_continuation_target,
     _check_subagent_kill,
-    _check_task_stop,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
     _check_lockfiles,
@@ -83,11 +74,9 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _check_bash_process_kill_by_pattern,
     _check_bash_self_matching_pgrep,
     _check_bash_unquoted_heredoc_substitution,
-    _check_read_predicate_stderr_discard,
     _git_commit_messages,
     _git_commit_warning,
     _warn_container_root_bind_mount,
-    _warn_git_rev_parse_short_multiple,
     _warn_windows_drive_letter_path,
 )
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_backup import _warn_backup_copy_outside_temp
@@ -168,22 +157,8 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             pending_notices.extend(
                 _unread_material_notices(payload, tool_name, decision.updated_input or tool_input, session_id)
             )
-        if warning := bugfix_gate.verification_notice(payload, tool_name, tool_input, session_id):
-            pending_notices.append(warning)
         if policy := provisional.changes(session_id, actor, payload, "pretooluse"):
             pending_notices.append(policy)
-        contract_update = work_contract.delegated_notice(session_id, agent=actor)
-        if contract_update:
-            item, revision = contract_update
-            pending_notices.append(
-                _llm_notice(
-                    item,
-                    tag="warn",
-                    removable_cause=True,
-                    escalate_on_repeat=False,
-                    repeat_identity=revision,
-                )
-            )
         if (
             decision.block is None
             and not is_codex
@@ -202,21 +177,14 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
 
 
 def _unread_material_notices(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> list[str]:
-    found = []
-    if tool_name in ATK_SHELL_TOOLS:
-        from agent_toolkit._hooks.review_receipt import missing_before_response
+    if not is_send_to_user_tool(tool_name) or not isinstance(message := tool_input.get("message"), str):
+        return []
+    from agent_toolkit._hooks.persisted_output import unread_evidence
 
-        if missing := missing_before_response(payload, session_id, tool_input):
-            found.append(unread_review_materials(paths=missing))
-    if is_send_to_user_tool(tool_name) and isinstance(message := tool_input.get("message"), str):
-        from agent_toolkit._hooks.persisted_output import unread_evidence
-
-        if unread := unread_evidence(payload, session_id, message):
-            found.append(unread_output_evidence(path=unread))
-    notices = []
-    for item in found:
-        notices.append(_llm_notice(item, tag="warn", removable_cause=True, escalate_on_repeat=False))
-    return [text for text in notices if text]
+    if not (unread := unread_evidence(payload, session_id, message)):
+        return []
+    text = _llm_notice(unread_output_evidence(path=unread), tag="warn", removable_cause=True, escalate_on_repeat=False)
+    return [text] if text else []
 
 
 def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:
@@ -258,8 +226,6 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         if isinstance(command, str):
             return _decide_model_settings(payload, command, session_id, shell, is_codex=is_codex)
         return shell
-    if tool_name == "TaskStop":
-        return Decision(block=_check_task_stop(session_id, tool_input))
     cwd_raw = payload.get("cwd", "")
     cwd = cwd_raw if isinstance(cwd_raw, str) else ""
     if tool_name in _SEARCH_TOOL_NAMES or tool_name == "Read":
@@ -396,11 +362,8 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     if block := _check_bash_process_kill_by_pattern(command):
         return Decision(block=block)
     warnings: list[str] = []
-    if heredoc := _check_bash_unquoted_heredoc_substitution(command):
-        message, block = heredoc
-        if block:
-            return Decision(block=message, shell_context_in_block=True)
-        warnings.append(message)
+    if block := _check_bash_unquoted_heredoc_substitution(command):
+        return Decision(block=block, shell_context_in_block=True)
     if duplicate_subject := duplicate_autosquash_subject(command, cwd):
         notice, block = duplicate_subject
         if block:
@@ -423,8 +386,6 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         warnings.append(output_loss)
     for check in (
         _check_bash_self_matching_pgrep,
-        _check_read_predicate_stderr_discard,
-        _warn_git_rev_parse_short_multiple,
         _warn_container_root_bind_mount,
     ):
         if message := check(command):
@@ -436,18 +397,6 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     drive_letter_path_warning = _warn_windows_drive_letter_path(command, is_codex=is_codex)
     if drive_letter_path_warning is not None:
         warnings.append(drive_letter_path_warning)
-    transcript_path = payload.get("transcript_path")
-    if (
-        isinstance(transcript_path, str)
-        and transcript_path
-        and read_state(session_id).get("background_task_ids")
-        and _background_task_outputs.reads_pending_output(command, transcript_path, session_id)
-    ):
-        warnings.append(
-            _llm_notice(
-                BACKGROUND_OUTPUT_INCOMPLETE, tag=_WARN_TAG, removable_cause=True, subject=command, escalate_on_repeat=False
-            )
-        )
     if "gh" in command:
         refusal, notice = gh_content.check_posts(command, cwd)
         if refusal:

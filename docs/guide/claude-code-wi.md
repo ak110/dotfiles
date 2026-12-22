@@ -222,7 +222,7 @@ atk config repos list
 
 WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`target_branch`で指定する（登録後は`atk wi edit`で変更可）。
 `list`・`show --all`・`grep`は`--target-branch <系統>`や作業ツリー追従の`--target-branch=auto`で限定できる。
-`process-loop`は登録パスの作業ツリーを切り替えずに系統ごとに処理し（詳細は[巡回の所有の設計](../development/design-process-loop-ownership.md)）、手動の`/agent-toolkit:atk-mode process-wi`は処理したい系統を追跡する作業ツリーで起動する。
+`process-loop`は登録パスの作業ツリーを切り替えずに系統ごとに処理し（詳細は[系統の設計](../development/design-process-loop.md#系統)）、手動の`/agent-toolkit:atk-mode process-wi`は処理したい系統を追跡する作業ツリーで起動する。
 
 ## process-loop
 
@@ -387,7 +387,7 @@ atk wi glatasks update --list-id 10 --task-id 101 --status completed --append-no
 稼働中の担当への依頼などは`atk wi process-loop tell`で伝える。
 修正が必要なら、作業の重複を避けてその場で進めるか、調査結果を担当やAWIに引き継ぐ。
 
-端末でセッションを開かずに、`atk serve`のprocess-loop画面の「介入」からも起動できる。
+端末でセッションを開かずに、`atk serve`のprocess-loop画面の「介入・停止」からも起動できる。
 対象リポジトリを選んで依頼文を入れ「起動」を押すと、`atk run-skill --target-repo <作業ツリー> --args <依頼文> agent-toolkit:intervene`が起動する。
 起動するホストは、画面が表示している場所（`atk serve`のホストか`remote_hosts`の接続先）である。
 選べるのは、そのホストで`process_loop`が有効で作業ツリーのパスを持つ登録である（`atk config repos set <リポジトリ> --process-loop --path <作業ツリー>`）。
@@ -435,6 +435,18 @@ remoteとの通信が戻った後の同期（「配達を確認」や`atk wi com
 `atk wi process-loop stop`で停止する。
 オーケストレーターを区切りで止めてスーパーバイザーを終える（担当とWIの所有は残り、次の`run`で読み直して再開する）。
 
+着手中の仕事を仕上げてから止めるには、process-loop画面の「介入・停止」で「受け付けを止めて、終わったら停止」を押すか、その場所の端末で`atk wi process-loop stop --drain`を実行する。
+その場所だけが終了待ちになり、次のように動く。
+
+- 新しいWIを受け付けず、動いている担当が着手中のWIを仕上げる。未着手のWIと待ちのWIはinboxへ戻り、動いている別の場所が処理できる
+- 担当・受け渡し・pushの途中のものがなくなると止まる。サービスとして常駐している場所は`process_loop_service`も`false`になり、PCを再起動しても起動しない
+- 残りの担当の数と待っている理由は、画面の上部と`atk wi process-loop status`に出る
+- 止まるまでは、画面の「受け付けを再開」か`atk wi process-loop stop --resume`で通常の巡回に戻せる
+- 止まった後は、`atk wi process-loop run`か、`process_loop_service`を`true`で保存し直すと再開する
+
+公開担当の場所を止めると、ほかの場所の成果が取り込まれなくなる。先に担当を移すには`atk config repos set <リポジトリ> --publisher <ユーザー>@<ホスト>`を使う。
+終了待ちの間に`atk wi process-loop stop`を実行すると、仕上げを待たずに止まる。
+
 ### Linuxでサービスとして常駐させる
 
 Linuxではsystemdのユーザーサービス`atk-process-loop.service`として常駐させられる。
@@ -455,7 +467,7 @@ Windowsなどで前景起動したときのログは、起動元の端末で読�
 ## 同期のタイミングとローカル操作
 
 `atk wi add`などのローカル保存操作は、ローカルcommitが完了した時点で結果を返すため、別ホストへ届くまで時間差がある。
-一覧・表示・検索は既定でローカル状態を読み、古い可能性がある場合は最終取得時刻を標準エラーへ出す。
+一覧・表示・検索は既定でローカル状態を読み、前の受信から時間がたっていれば裏で受信する。
 
 - 最新の受信を待つ: `atk wi pull`または読み取りコマンドの`--pull`を使う
 - 送信を待つ: `atk wi commit`を使う（送る範囲は次の段落）

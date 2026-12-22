@@ -150,7 +150,7 @@ class Operations:
         plan_filter = filters.get("plan", "all")
         target_repo_filter = filters.get("target_repo")
         target_branch_filter = filters.get(wi_branches.KEY)
-        query_terms = [term for term in filters.get("q", "").casefold().split(" ") if term]
+        query_terms = filters.get("q", "").casefold().split()
         period_weeks = PERIOD_WEEKS.get(filters.get("period", "all"))
         created_after = datetime.datetime.now() - datetime.timedelta(weeks=period_weeks) if period_weeks is not None else None
         now = datetime.datetime.now(datetime.UTC)

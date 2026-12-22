@@ -8,7 +8,7 @@ ORCHESTRATOR_BOUNDARY_TOKENS = 280_000
 HANDOFF_MIN_RESPONSES = 25
 """通知を受けた委譲先が、残る作業を後任へ渡す応答数の目安。  pyfltr: allow-comment
 
-これ以下なら、後任が資料を読み直す費用の方が大きい。根拠は設計記録design-lane-allocation.md「レーン担当の会話を分ける条件」にある。
+これ以下なら、後任が資料を読み直す費用の方が大きい。根拠は設計記録design-lanes.md「レーン担当の会話を分ける条件」にある。
 """
 HOST_FALLBACK_TOKENS = 500_000
 ROTATION_CEILING_TOKENS = HOST_FALLBACK_TOKENS * 9 // 10

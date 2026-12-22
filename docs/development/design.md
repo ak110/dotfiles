@@ -10,18 +10,17 @@
 | 主題 | 対象と役割 | 記録本文 |
 | --- | --- | --- |
 | 品質基準と作業運用の分離 | agent-basicsの品質スキルとagent-toolkitの運用の分離の理由 | [design-hosts.md](design-hosts.md#品質基準と作業運用のプラグイン分離) |
-| WIキューと要求本文 | WIは依頼・確認を記録する項目。AWIはエージェントが処理する作業項目で、キューは項目の状態と順序を管理する。キューの状態・一覧・ユーザーコメント、AWI本文の起草の分担、一括取り込みと原文保持、原因分析節の保存前の確認を扱う | [WIキューと実行準備](design-wi-queue.md)、[キュー状態と一覧出力](design-wi-listing.md)、[WIの共通処理と一覧の限定条件](design-wi-common.md)、[ユーザーコメントと選択肢](design-wi-user-inputs.md)、[起草の責務分担と直接起草の選択](design-wi-drafting-responsibilities.md)、[既存AWI更新と調査の受領検収](design-wi-drafting-reception.md)、[一括取り込みと原文保持](design-wi-import.md)、[原因分析節と保存前の確認](design-wi-cause-validation.md) |
-| 継続処理の起動・隔離・制御 | process-loopは作業項目の処理を繰り返し起動する機構。worktreeは担当ごとのGit作業ツリー。オーケストレーターの選択、worktree隔離、停止、LLMのオーケストレーターとスーパーバイザーを扱う | [オーケストレーター選択](design-process-loop-orchestrator.md)、[process-loopのモジュール構成](design-process-loop-modules.md)、[登録全体のオーケストレーターと対象別所有](design-process-loop-ownership.md)、[process-loopのworktree隔離](design-process-loop-worktrees.md)、[中断要求と起動形の比較](design-process-loop-control.md)、[LLMのオーケストレーターへの作り直し](design-process-loop-llm-orchestrator.md) |
+| WIキューと要求本文 | WIは依頼・確認を記録する項目。AWIはエージェントが処理する作業項目で、キューは項目の状態と順序を管理する。保存と同期、状態と依存、一覧、一括取り込み、原因分析の節、起草の分担を扱う | [design-wi.md](design-wi.md) |
+| 継続処理の起動・隔離・制御 | process-loopは作業項目の処理を繰り返し起動する機構。オーケストレーター（LLM）とスーパーバイザーの分担、起こし方、交代、伝言、監査役、画面を扱う | [design-process-loop.md](design-process-loop.md) |
 | 委譲サーバーの構造・公開ツール・エンジン | agents_serverは別のエージェントへ作業を委譲するサーバー。管理サービスの構成と世代移譲、backend、公開ツール、識別子と所有、委譲先へ渡す指示、エンジン別の利用枠・起動・配布を扱う | [agents_serverの設計](design-agents-server.md)、[エンジン別の設計](design-agents-server-engines.md)、[製品・席種別の利用枠とリセット権の仕様](design-usage-vendor-rules.md) |
 | 委譲先の稼働状態・起動診断・通知 | 委譲先の状態ファイル、結果の回収と保留・自動再開、statusline、接続選択とAPI失敗・利用上限の待機、引き継ぎ起動、起動前確認、上り通知を扱う | [委譲先の実行時の状態と回復](design-agents-server-runtime.md) |
 | 現行の目的・要求と残工程 | 追加指示を現行の作業契約へ統合し、工程境界の再読と委譲先の記録を接続する | [design-work-contract.md](design-work-contract.md) |
 | 委譲の契約・起動・継続 | 委譲の共通契約、委譲プロンプトと役割文書、起動と分担、プロセス所有と即時通知、担当間の知識境界、継続と待機、多段工程の引き継ぎ記録を扱う | [design-delegation.md](design-delegation.md) |
-| 担当の責務と工程間の知識境界 | 作業の選定・計画・実装・レビューの担当間で、入力と結果を渡す境界。レーンは並行して作業する担当単位。AWI処理の工程と選定、工程別モデル設定、待機と停滞の観測、セッションの終了、工程名の体系を扱う | [委譲の設計](design-delegation.md)、[AWI処理の工程と選定](design-selection-workflow.md)、[選定の書き込み範囲と入力解決](design-selection-paths.md)、[上流投入とレーン工程](design-selection-upstream-lanes.md)、[レーンの継続と要求の由来](design-selection-origin.md)、[レーン配分の上限と単独稼働](design-lane-allocation.md)、[処理中の処理対象WIの追加](design-wi-addition.md)、[反映後の観測と再開](design-release.md#反映後の観測と再開)、[処理中の不良の扱い](design-workflow-remediation.md)、[工程別モデル設定と待機](design-workflow-models-waiting.md)、[レーン資源の統合操作](design-lane-integration.md)、[セッションの終了](design-workflow-termination.md) |
+| 担当の責務と工程間の知識境界 | 選定・実装・統合の担当間で、入力と結果を渡す境界。レーンは並行して作業する担当単位。選定、レーンの配分と統合、処理中の追加と不良、工程別モデル、待機と終了を扱う | [委譲の設計](design-delegation.md)、[選定とレーン](design-lanes.md)、[反映後の観測と再開](design-release.md#反映後の観測と再開) |
 | ホスト間の規範配置と適用境界 | Claude Code・Codexなどの実行ホストへ、エージェントの指示を配置して適用する仕組み。pluginの生成物と導入、認証情報の扱い、ユーザーとの認識合わせ、規範の集約先と参照方向を扱う | [design-hosts.md](design-hosts.md) |
-| 振り返り・知見集約 | review-sessionは作業終了時の振り返り。候補の抽出、完了報告との関係、採用済み対策の効果確認、AWIなどから得た知見の集約を扱う | [design-session-review.md](design-session-review.md)、[手動の週次費用指標](design-cost-metrics.md) |
-| 原因分析・レビュー監査 | 廃止した原因分析の表構成の経緯と、自動コードレビュー監査の判定済み記録を扱う | [design-analysis-audit.md](design-analysis-audit.md) |
-| 計画と実行レビューへの受け渡し | 作業項目から計画を作成し、実装結果が要件に沿うか確認する実行レビューへ渡す工程。review_contractとレビュー指摘管理表、レビュー修正の履歴統合、複数レーンの統合、処理対象WI一覧の構成を扱う | [計画と実行レビューの分担](design-planning-review.md)、[レビュー契約と指摘管理表](design-planning-review-contract.md)、[複数レーンの統合とバージョン更新](design-planning-integration.md)、[計画の作成要否と成果物基準](design-planning-criteria.md)、[レーンの計画確認](design-planning-lane-check.md)、[計画ファイルの領域構成と保存](design-planning-storage.md) |
-| 検収根拠とレビュー担当間の知識境界 | 完成条件を満たす証拠を保存し、実行レビューと画面の使いやすさを確認するレビューへ渡す仕組み。レビュー担当とレビューイーの知識境界、完成条件証拠と証拠検査を扱う | [直接利用側探索とレビューの知識境界](design-review-boundaries.md)、[レビューイーの採否判断](design-reviewee-decisions.md)、[ユーザビリティと完成条件の判定](design-review-acceptance.md) |
+| 振り返り・知見集約 | review-sessionは作業終了時の振り返り。候補の抽出、完了報告との関係、採用済み対策の効果確認、AWIなどから得た知見の集約、手動の費用指標を扱う | [design-session-review.md](design-session-review.md) |
+| 計画と実行レビューへの受け渡し | 処理対象WIの一覧の中身と保存、レビュー契約、複数レーンの統合を扱う | [design-planning.md](design-planning.md) |
+| レビューと検収 | 実行レビューとUI/UXレビュー、指摘管理表、完成条件の判定、レビューイーの判断、原因分析の形、自動コードレビューの監査を扱う | [design-review.md](design-review.md) |
 | フックの責務・通知・セッション状態 | hookはエージェントの操作前後などに自動で起動する処理。責務境界、遮断・警告の存廃判定、Stopフック、通知の整形、複数ホスト向けの配布、イベントごとの個別設計、進捗のセルフチェック通知、セッション状態の共有を扱う | [design-hooks.md](design-hooks.md) |
 | 一時成果物とキューリポジトリの回復 | managed-tempは一時成果物の管理領域。MQはWIキューの管理層で、項目を保存するGitリポジトリの分岐回復、配布物の保持実体の共有、レーン資源と試行用worktreeの回収を扱う | [一時成果物・保持実体・レーン資源とキューリポジトリの回復](design-storage.md) |
 | Windowsの昇格と状態の権限 | 同じユーザーの昇格したプロセスと非昇格のプロセスが共有する状態ディレクトリの作成と従来の実装が設定したACLの修復、昇格した`update-dotfiles`での管理サービスの扱い、sshから非昇格で実行する`ssh-unelevated`を扱う | [design-windows-permissions.md](design-windows-permissions.md) |

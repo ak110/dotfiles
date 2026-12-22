@@ -1,5 +1,5 @@
 ---
-verified-digest: 4d8d7ef6d1e4efc50e6a48416fd7f06ce8667b44ec152e391b9cf1eae5bd09c1
+verified-digest: fceeb3aa9c50929ca08ff429cf15f07363d72abf02452e0c498ee97bd7c57c92
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -72,7 +72,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   変数がなければすべて`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
 - 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
   改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」が定める。
-  全シナリオは約40分かかり、3つのプロセスへ分けて同時に起動すると約15分になる。
+  全シナリオは約40分かかり、3つのプロセスへ分けて同時に起動すると約15〜25分になる（ホストの負荷で変わる）。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
   ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
@@ -224,6 +224,8 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 | `replace-kept-two-supervisors`（同じく置き換え） | 108 | 124秒 |
 
 旧版の印と混在する順序、後から動かし始める場所は列挙せず、`message_box_test.py`の直接試験で確かめる。
+
+列挙する場所はどれも終了待ちでなく、終了待ちの場所の受け取りは`agent-toolkit/agent_toolkit/_atk/loop/supervisor_drain_test.py`で直接確かめる。
 
 ## pushの送り直しの有界検査
 

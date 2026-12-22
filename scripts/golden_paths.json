@@ -22,6 +22,7 @@
         "agent-toolkit/agent_toolkit/_atk/wi/cli_process_parsers.py"
       ],
       "tests": [
+        "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_drain_stops_the_run_after_the_work_and_the_next_run_starts_normally",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_new_distribution_restarts_the_supervisor_through_the_launcher"
       ],
