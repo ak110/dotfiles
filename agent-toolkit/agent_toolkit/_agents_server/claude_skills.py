@@ -23,17 +23,11 @@ _UNSAFE_NAME = re.compile(r"[(),\\\x00-\x1f\x7f-\x9f\ufeff\ud800-\udfff]|^[/ ]|[
 
 
 def role_skills(launch_prompt: str) -> tuple[str, ...] | None:
-    """起動本文の役割が宣言したスキルを返す。役割の起動でない時と、宣言を読めない時は`None`とする。  pyfltr: allow-comment
+    """起動本文の役割が宣言したスキルを返す。  pyfltr: allow-comment
 
     再開と交代でも同じ起動本文を渡すため、登録簿に別の欄を持たない。
-    起動時の配布物は回収されることがあるので、今のサーバーが持つ同名の役割文書を先に読む。
     """
-    original = task_documents.launched_task_document(launch_prompt)
-    if original is None:
-        return None
-    current = task_documents.find_role_document(plugin_roots.SERVER_PLUGIN_ROOT, original.name) or original
-    declaration = task_documents.read_declaration(current)
-    return declaration.skills if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
+    return task_documents.declared_role_skills(launch_prompt, plugin_roots.SERVER_PLUGIN_ROOT)
 
 
 def listed_skills(declared: tuple[str, ...], cwd: str) -> list[str] | None:

@@ -553,6 +553,18 @@ def launched_task_document(launch_prompt: str) -> pathlib.Path | None:
     return path if path.is_absolute() and path.name.endswith(TASK_DOCUMENT_SUFFIX) else None
 
 
+def declared_role_skills(launch_prompt: str, plugin_root: pathlib.Path) -> tuple[str, ...] | None:
+    """起動本文の役割が宣言したスキルを返す。役割の起動でない時と、宣言を読めない時は`None`とする。  pyfltr: allow-comment
+
+    起動時の配布物は回収されることがあるので、`plugin_root`にある同名の役割文書を先に読む。
+    """
+    original = launched_task_document(launch_prompt)
+    if original is None:
+        return None
+    declaration = read_declaration(find_role_document(plugin_root, original.name) or original)
+    return declaration.skills if isinstance(declaration, TaskDocumentDeclaration) else None
+
+
 def parse_named_inputs(lines: list[str]) -> dict[str, str]:
     params: dict[str, str] = {}
     current: str | None = None

@@ -8,14 +8,16 @@ import re
 from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
-from agent_toolkit._agents_server import claude_skills, logging_config, turn_state
-from agent_toolkit._common import delivery_class, runtime_inserted, session_registry
+from agent_toolkit._agents_server import logging_config, turn_state
+from agent_toolkit._common import delivery_class, runtime_inserted, session_registry, task_documents
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
 from agent_toolkit._common.session_layout import valid_session_id
 from agent_toolkit._common.session_state import read_state
 
+# 待機のコマンドも読むため、読み込むだけで配布物を保持する`plugin_root`は使わない。  pyfltr: allow-comment
+_PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _CLASSIFICATION_PREFIX = "続行できない区分:"
 CONTEXT_HANDOFF_CLASSIFICATION = "context_handoff"
 """委譲先が会話の容量の区切りで、再開情報を残して未完の単位を返した時の続行できない区分。  pyfltr: allow-comment"""
@@ -149,7 +151,7 @@ def keeps_own_procedure(recipient: str | None) -> bool:
         return False
     info = session_registry.resolve(recipient).resume_info
     launch = info.launch_info if info is not None else None
-    return launch is not None and claude_skills.role_skills(launch.prompt) is not None
+    return launch is not None and task_documents.declared_role_skills(launch.prompt, _PACKAGE_ROOT) is not None
 
 
 def concise_review_receipt(result: dict[str, Any], recipient: str | None) -> dict[str, Any]:
