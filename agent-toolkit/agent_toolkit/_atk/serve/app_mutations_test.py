@@ -312,7 +312,8 @@ async def test_answer_api_returns_saved_post_approval_state(
     active_response = await client.get("/api/entries?status=active")
 
     assert response.status_code == 200
-    assert await response.get_json() == {"changed": True, "state": saved_state}
+    payload = await response.get_json()
+    assert (payload["changed"], payload["state"], payload["entry"]["state"]) == (True, saved_state, saved_state)
     assert active_response.status_code == 200
     assert len((await active_response.get_json())["entries"]) == (0 if saved_state == "adopted" else 1)
     saved = inbox.read_text(encoding="utf-8")

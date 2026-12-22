@@ -225,7 +225,7 @@ process.stdout.write(JSON.stringify({putUrls, state: savedState, open: elements[
 
 
 def test_assets_clear_self_write_sse_alert_after_save_and_answer_success() -> None:
-    """保存・回答の応答前にSSEが届いても、送信中は警告せず、成功後は詳細を閉じる。
+    """送信中は警告せず、保存の後は閉じ、回答の後は開いたままにする。  pyfltr: allow-comment
 
     送信中の更新通知は操作自身の書込みを含むため、外部更新として警告すると成功した操作を失敗と誤認させる。
     """
@@ -299,13 +299,14 @@ async function runAnswer() {
   serverEntry = {...serverEntry, answered: true, content: '質問と回答', body_html: '<p>質問と回答</p>'};
   await reloadOpenDetailFromExternalChange();
   const during = elements['detail-alert'].textContent;
-  resolveMutation({ok: true, status: 200, statusText: 'OK', json: async () => ({ok: true})});
+  resolveMutation({ok: true, status: 200, statusText: 'OK', json: async () => ({ok: true, entry: serverEntry})});
   await answering;
   return {
     during,
     after: elements['detail-alert'].textContent,
     status: elements['detail-status'].textContent,
     toast: elements['toast'].textContent,
+    announcement: elements['detail-announcement'].textContent,
     open: elements['detail-dialog'].open,
     mode: currentDetailMode()
   };
@@ -329,8 +330,9 @@ process.stdout.write(JSON.stringify({saved, answered}));
             "during": "",
             "after": "",
             "status": "",
-            "toast": "question.mdへ回答しました。",
-            "open": False,
+            "toast": "entry.mdを保存しました。",
+            "announcement": "question.mdへ回答しました。",
+            "open": True,
             "mode": "view",
         },
     }
