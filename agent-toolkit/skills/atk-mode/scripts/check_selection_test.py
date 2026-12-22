@@ -11,7 +11,7 @@ import yaml
 from agent_toolkit._atk.wi.listing import selection_snapshot
 from agent_toolkit._plan import locations
 from agent_toolkit._plan.selection import lane_bound
-from agent_toolkit._testing import plan_fixture
+from agent_toolkit._testing import plan_fixture, wi_entry_files
 from agent_toolkit._testing.selection_check_support import _awi, _dispatch, _run, _write_selection
 from agent_toolkit._testing.selection_check_support import fixture_env as fixture_env
 
@@ -280,13 +280,10 @@ def test_generate_checks_latest_observation_record_before_saving(env, tmp_path, 
     name = "20261202-120000-001.md"
     _awi(notes, name, "`README.md`を変更する。")
     body = notes / "processing" / name
-    history = "\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: "
     if record != "missing":
         text = body.read_text(encoding="utf-8")
         plan = "plans/2026/12/02-1200_right.md" if record == "plan" else "計画なし"
-        text += history + plan + "\n"
-        if record == "reimplement":
-            text += "\n## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n- 計画: 計画なし\n"
+        text = wi_entry_files.with_observation(text, "reimplement" if record == "reimplement" else "observe", plan=plan)
         if record == "plan":
             saved_plan = notes / plan
             saved_plan.parent.mkdir(parents=True)

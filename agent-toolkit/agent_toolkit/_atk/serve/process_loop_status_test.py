@@ -14,7 +14,7 @@ from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import children, judgment
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
@@ -106,15 +106,21 @@ def test_history_uses_git_timestamps_and_observation_marker(tmp_path: pathlib.Pa
     git("add", ".")
     git("commit", "-m", "chore: add wi item")
     example = item.with_name("20261206-174600-003.md")
-    example.write_text(f"# 記述例\n\n```md\n{OBSERVATION_ONLY_RESUME_LINE}\n```\n", encoding="utf-8")
+    example.write_text("# 記述例\n\n```md\nobservation:\n  resume: observe\n```\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-m", "chore: add wi item")
-    item.write_text(f"# WI\n\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n", encoding="utf-8")
+    converted = item.with_name("20261206-174600-004.md")
+    converted.write_text("# 旧形式の再開記録から変換する項目\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "chore: add wi item")
+    converted.write_text(with_observation(converted.read_text(encoding="utf-8")), encoding="utf-8")
+    git("commit", "-am", "chore: store observation values (1)")
+    item.write_text(with_observation("# WI\n", recorded_at="2026-12-06T17:50:00+09:00"), encoding="utf-8")
     git("commit", "-am", "chore: append wi item")
     item.write_text("---\ntype: awi\nstate: adopted\n---\n# 採用\n", encoding="utf-8")
     git("commit", "-am", f"chore: process {name} (adopted)")
     at = int(git("show", "-s", "--format=%ct", "HEAD"))
-    assert status._history(tmp_path, at) == ({name: at, example.name: at}, {name: at}, frozenset())  # noqa: SLF001
+    assert status._history(tmp_path, at) == ({name: at, example.name: at, converted.name: at}, {name: at}, frozenset())  # noqa: SLF001
     assert status._history(tmp_path, at, observations=True) == ({}, {name: at}, frozenset())  # noqa: SLF001
 
 

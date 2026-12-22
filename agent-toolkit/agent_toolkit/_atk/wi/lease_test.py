@@ -10,9 +10,10 @@ from agent_toolkit import atk
 from agent_toolkit._atk import place
 from agent_toolkit._atk.wi import lease, user_comment
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._atk.wi.observation_record import Reflection
 from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
@@ -850,7 +851,7 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
     """
     import json
 
-    from agent_toolkit._testing import lane_support, wi_entry_files
+    from agent_toolkit._testing import lane_support
     from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
 
     repo, selected, record = lane_support._create(tmp_path, monkeypatch, capsys)  # noqa: SLF001
@@ -968,19 +969,21 @@ def test_the_acquired_place_survives_the_frontmatter() -> None:
 @pytest.mark.parametrize(
     ("extra", "waiting"),
     [
-        ("", True),
-        ("- 観測先への反映: 反映済み", False),
-        ("\n## 反映後の観測の再開記録\n- 再開区分: 再実装へ戻す", False),
+        ({}, True),
+        ({"reflection": Reflection("a" * 40, "2026-12-01T00:00:00+09:00", "反映済み")}, False),
+        ({"resume": "reimplement"}, False),
     ],
 )
-def test_released_observation_waits_until_trigger(tmp_path: pathlib.Path, extra: str, waiting: bool) -> None:
+def test_released_observation_waits_until_trigger(tmp_path: pathlib.Path, extra: dict[str, typing.Any], waiting: bool) -> None:
     from agent_toolkit._atk.wi.readiness import calculate_readiness
 
-    body = (
-        "\n# 要求\n\n## 反映後の観測の再開記録\n- 再開区分: 反映後の観測だけが残る\n"
-        "- 観測できる最も早い時刻: 不明\n- 確認期限: 2099-01-01T00:00:00+09:00\n" + extra + "\n"
+    _, host, _ = _clones(tmp_path, _ended(), body="\n# 要求\n")
+    path = next(host.glob(f"20*/*/{_NAME}"))
+    recorded = wi_entry_files.with_observation(
+        path.read_text(encoding="utf-8"), **{"deadline": "2099-01-01T00:00:00+09:00", **extra}
     )
-    _, host, _ = _clones(tmp_path, _ended(), body=body)
+    path.write_text(recorded, encoding="utf-8")
+    git_repository.commit_all(host, "再開記録")
     result = lease.reconcile(host, now=_NOW, observer=_local_observer())
     assert result and result.released
     ready = calculate_readiness(host, None, now=_NOW)

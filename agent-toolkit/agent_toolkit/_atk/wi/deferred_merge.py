@@ -4,7 +4,7 @@ import re
 from functools import partial
 
 from agent_toolkit._atk.wi import filters, observation_record
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_STATE_PROCESSING, WI_TYPE_AWI
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_AWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import refs as git_refs
@@ -13,17 +13,15 @@ _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 def observation_only(text: str) -> bool:
-    """最新の観測再開記録の再開区分が反映後の観測だけを残すかを返す。実装commitの行の数は問わない。  pyfltr: allow-comment"""
-    lines = observation_record.latest_lines(text) or []
-    return next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE
+    """再開記録の値が反映後の観測だけを残すかを返す。実装commitの有無は問わない。  pyfltr: allow-comment"""
+    value = observation_record.read(text)
+    return value is not None and value.observing
 
 
 def observed_commit(text: str) -> str | None:
-    """最新の観測再開記録が反映後の観測だけを残すとき、その実装commitを返す。  pyfltr: allow-comment"""
-    lines = observation_record.latest_lines(text) or []
-    prefix = "- 実装commit: "
-    oids = [line.removeprefix(prefix).strip() for line in lines if line.startswith(prefix)]
-    return oids[0] if observation_only(text) and len(oids) == 1 else None
+    """再開記録の値が反映後の観測だけを残すとき、その実装commitを返す。  pyfltr: allow-comment"""
+    value = observation_record.read(text)
+    return value.commit if value is not None and value.observing else None
 
 
 def _capture(tree: pathlib.Path, args: list[str], *, prefix: tuple[str, ...] = ()) -> str | None:

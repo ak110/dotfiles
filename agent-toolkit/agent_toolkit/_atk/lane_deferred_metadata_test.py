@@ -133,9 +133,7 @@ def test_finalize_observation_before_both_handoffs(
     head = git_repository.commit_all(work, f"延期成果\n\nWI: {_WI}")
     if not already_integrated:
         git_repository.run_git(work, "branch", _BRANCH, head)
-    wi_entry_files.append_observation_resume(notes, _WI, head)
-    with wi_path.open("a", encoding="utf-8") as output:
-        output.write(f"- 観測できる最も早い時刻: {_WAIT}\n")
+    wi_entry_files.append_observation_resume(notes, _WI, head, earliest=_WAIT)
     parsed_before = frontmatter.parse_frontmatter(wi_path.read_text(encoding="utf-8"))
     assert parsed_before is not None
     if interruption == "after-commit":
@@ -223,18 +221,17 @@ def test_finalize_observation_before_both_handoffs(
 
 
 @pytest.mark.parametrize(
-    ("time_lines", "existing", "expected"),
+    ("earliest", "existing", "expected"),
     [
-        ([f"- 観測できる最も早い時刻: {_WAIT}"], None, _WAIT),
-        ([f"- 観測できる最も早い時刻: {_WAIT}"], _LATE, _LATE),
-        (["- 観測できる最も早い時刻: 不明"], None, None),
-        (["- 観測できる最も早い時刻: 2000-01-01T00:00:00+00:00"], None, None),
-        (["- 観測できる最も早い時刻: 2096-01-01T00:00:00"], None, None),
-        ([f"- 観測できる最も早い時刻: {_WAIT}"] * 2, None, None),
+        (_WAIT, None, _WAIT),
+        (_WAIT, _LATE, _LATE),
+        (None, None, None),
+        ("2000-01-01T00:00:00+00:00", None, None),
+        ("2096-01-01T00:00:00", None, None),
     ],
 )
-def test_finalize_uses_latest_unambiguous_future_only(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, time_lines: list[str], existing: str | None, expected: str | None
+def test_finalize_uses_the_recorded_future_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, earliest: str | None, existing: str | None, expected: str | None
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="分岐点")
     head = git_repository.commit_all(repo, "実装")
@@ -247,12 +244,7 @@ def test_finalize_uses_latest_unambiguous_future_only(
         text = text.replace("cooldown_until: ", "cooldown_reason: 別の理由\ncooldown_until: ", 1)
     _test_owner(monkeypatch)
     path.write_text(_own(text), encoding="utf-8")
-    wi_entry_files.append_observation_resume(notes, _WI, head)
-    with path.open("a", encoding="utf-8") as output:
-        output.write(f"- 観測できる最も早い時刻: {_WAIT}\n")
-    wi_entry_files.append_observation_resume(notes, _WI, head)
-    with path.open("a", encoding="utf-8") as output:
-        output.write("\n".join(time_lines) + "\n")
+    wi_entry_files.append_observation_resume(notes, _WI, head, earliest=earliest)
     git_repository.init_repository(notes, initial_branch="main", commit_message="初回")
     metadata, receipts = _context(notes, head)
     now = datetime.datetime(2095, 12, 31, tzinfo=datetime.UTC)
@@ -298,8 +290,8 @@ def test_concurrent_notes_update_invalidates_old_observation(
         git_repository.run_git(repo, "branch", "fix/reassigned", head)
         competing.write_text(competing.read_text(encoding="utf-8").replace(_BRANCH, "fix/reassigned"), encoding="utf-8")
     else:
-        with competing.open("a", encoding="utf-8") as output:
-            output.write("\n## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n")
+        text = wi_entry_files.with_observation(competing.read_text(encoding="utf-8"), "reimplement")
+        competing.write_text(text, encoding="utf-8")
     new_head = git_repository.commit_all(other, "観測の前提が変化")
     commit = sync.Mutation.commit_guarded
 
@@ -343,8 +335,7 @@ def test_replay_old_finalization_only_with_original_owned_observation(
     work = pathlib.Path(record["worktree"])
     head = git_repository.commit_all(work, f"延期成果\n\nWI: {_WI}")
     git_repository.run_git(work, "branch", _BRANCH, head)
-    wi_entry_files.append_observation_resume(notes, _WI, head)
-    wi_path.write_text(wi_path.read_text(encoding="utf-8") + f"- 観測できる最も早い時刻: {_WAIT}\n", encoding="utf-8")
+    wi_entry_files.append_observation_resume(notes, _WI, head, earliest=_WAIT)
     git_repository.init_repository(notes, initial_branch="main", commit_message="初回")
     manifest = tmp_path / "integration.json"
     manifest.write_text(

@@ -18,6 +18,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path, _set_entry_state
 from agent_toolkit._testing.serve_support import _disable_wi_git
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 pytestmark = [
     pytest.mark.browser,
@@ -340,15 +341,13 @@ ServiceWorkerRegistration.prototype.showNotification = async (title, options) =>
     await observe_no_extra_notification()
 
     awi_path = _entry_path(harness.root, "new-awi.md")
-    observed_awi = (
-        "---\ntype: awi\nstate: inbox\ntarget_repo: new/repo\n---\n\n# 観測待ち\n\n"
-        "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: 計画なし\n"
-    )
+    ordinary_awi = "---\ntype: awi\nstate: inbox\ntarget_repo: new/repo\n---\n\n# 観測待ち\n\n"
+    observed_awi = with_observation(ordinary_awi)
     awi_path.write_text(observed_awi, encoding="utf-8")
     _entry_path(harness.root, "processing-observation.md").write_text(
         observed_awi.replace("state: inbox", "state: processing"), encoding="utf-8"
     )
-    _entry_path(harness.root, "ordinary-awi.md").write_text(observed_awi.split("##", maxsplit=1)[0], encoding="utf-8")
+    _entry_path(harness.root, "ordinary-awi.md").write_text(ordinary_awi, encoding="utf-8")
     _entry_path(harness.root, "new-answered.md").write_text(new_unanswered + "回答です。\n", encoding="utf-8")
     await publish_and_wait()
     await observe_no_extra_notification()
@@ -633,9 +632,7 @@ async def test_observation_awi_requires_condition_search(browser_harness: _Brows
     for state in ("inbox", "processing"):
         name = f"observation-{state}.md"
         _entry_path(browser_harness.root, name).write_text(
-            f"---\ntype: awi\nstate: {state}\n---\n\n# 観測\n\n"
-            "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: 計画なし\n",
-            encoding="utf-8",
+            with_observation(f"---\ntype: awi\nstate: {state}\n---\n\n# 観測\n"), encoding="utf-8"
         )
     await page.goto(browser_harness.base_url + "/")
     expect = playwright.async_api.expect

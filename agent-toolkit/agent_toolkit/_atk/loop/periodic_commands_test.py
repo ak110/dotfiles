@@ -40,6 +40,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.atk_support import _write_awi_file
 from agent_toolkit._testing.process_loop_snapshot_support import git, init_notes, write_wi
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 NOW = 1_797_552_000.0
 SINCE = NOW - periodic.INTERVAL_SECONDS
@@ -948,7 +949,7 @@ def test_presence_after_sync(context, queue, monkeypatch, tmp_path, capsys, runn
     monkeypatch.setattr(lane_presence, "resources", lambda: (rows, False))
     queue.entries = [
         _entry("ready.md"),
-        _entry("observe.md", text="## 反映後の観測の再開記録\n- 再開区分: 反映後の観測だけが残る"),
+        _entry("observe.md", text=with_observation("# 観測\n")),
     ]
 
     def scan(*args, actionable, **kwargs):

@@ -62,8 +62,8 @@ PROCESS_LOOP_GOAL_BODY = (
 
 OBSERVATION_RESUME_HEADING = "反映後の観測の再開記録"
 
-OBSERVATION_ONLY_RESUME_LINE = "- 再開区分: 反映後の観測だけが残る"
-"""再開記録のうち、反映後の観測だけが残ることを示す行。"""
+OBSERVATION_KEY = "observation"
+"""再開記録の値を置くfrontmatterのキー。  pyfltr: allow-comment"""
 
 PARTIAL_INTEGRATION_HEADING = "途中成果の統合記録"
 

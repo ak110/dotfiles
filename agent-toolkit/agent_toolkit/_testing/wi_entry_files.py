@@ -1,8 +1,10 @@
 import datetime
 import pathlib
 import re
+from typing import Any
 
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
+from agent_toolkit._atk.wi import frontmatter, observation_record, partial_record
+from agent_toolkit._atk.wi.constants import OBSERVATION_KEY
 
 FIXTURE_UNDATED_DATE = datetime.date(2026, 10, 1)
 HELD_LEASE = (
@@ -26,11 +28,18 @@ def entry_path(
     return directory / filename
 
 
-def append_observation_resume(private_notes: pathlib.Path, filename: str, commit: str) -> None:
+def with_observation(text: str, resume: str = observation_record.RESUME_OBSERVE, **fields: Any) -> str:
+    """再開記録の値と、値から作った表示を足した内容を返す。  pyfltr: allow-comment"""
+    data, body = frontmatter.parse_frontmatter(text) or ({}, text)
+    value = observation_record.Observation(resume, partials=partial_record.count(text), **fields)
+    stored = {**data, OBSERVATION_KEY: observation_record.to_metadata(value)}
+    return frontmatter.serialize_frontmatter(stored, f"{body.rstrip()}\n\n{observation_record.render(value)}")
+
+
+def append_observation_resume(private_notes: pathlib.Path, filename: str, commit: str, **fields: Any) -> None:
     """延期として統合する`processing`のWIへ、実装commitを指す反映後の観測だけの再開記録を追記する。  pyfltr: allow-comment"""
     path = entry_path(private_notes, filename, state="processing")
-    record = f"\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n- 実装commit: {commit}\n"
-    path.write_text(path.read_text(encoding="utf-8") + record, encoding="utf-8")
+    path.write_text(with_observation(path.read_text(encoding="utf-8"), commit=commit, **fields), encoding="utf-8")
 
 
 def write_uwi(

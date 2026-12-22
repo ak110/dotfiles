@@ -36,6 +36,10 @@ _FIELD_USES = {
         "leaseのjudgeとreconcile、listingとprogress_status",
         "processingの所有者を記録し、所有者が終わった項目を戻し、長い処理中を示す。手入力しない",
     ),
+    "observation": (
+        "readinessとlane_deferred・progress_findings",
+        "公開後の観測の再開区分・期限・反映の事実を、本文の書き方によらず判定する。手入力しない",
+    ),
     "operation_approval": ("operation_permissions", "対象操作への回答と承認状態を結び付ける。手入力しない"),
     "operation_approval_last_use": ("atk wi showで消費記録を読む", "承認を消費した実行を追跡する。手入力しない"),
     "permission_request": ("operation_permissions", "承認対象の操作を限定する。手入力しない"),
