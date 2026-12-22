@@ -5,9 +5,9 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import claude, claude_skills, launch_requests, session_handoff
+from agent_toolkit._agents_server import claude, claude_skills, launch_requests, result_projection, session_handoff, wait_output
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._common import host_homes, task_documents
+from agent_toolkit._common import host_homes, session_registry, task_documents
 from agent_toolkit._testing.agents_server_support import _observed_input_params
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -89,3 +89,27 @@ def test_declared_skills_exist_in_the_distribution() -> None:
         for name in declaration.skills or ():
             plugin, _, skill = name.partition(":")
             assert (root.parent / plugin / "skills" / skill / "SKILL.md").is_file(), name
+
+
+@pytest.mark.parametrize("label", ["lane-01-exec-review", "lane-01-reader-fit-review"])
+def test_receipt_asks_only_other_recipients_to_open_documents(tmp_path: pathlib.Path, label: str) -> None:
+    worker, orchestrator = "6e52e871-44ac-4011-a502-97e16b3a7b0b", "3f74bbd3-197f-4df8-85d1-a4b9c258d840"
+    for session_id, prompt in ((worker, _exec_prompt(tmp_path)), (orchestrator, "WIを処理せよ")):
+        session_registry.publish(
+            session_id,
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            cwd=str(tmp_path),
+            turn_seq=1,
+            launch_info=session_registry.LaunchInfo(prompt=prompt),
+        )
+    result = result_projection.with_result_next_action(
+        {"status": "completed", "agent_message": "指摘1件\n気付いた改善点: 記録する"}, label
+    )
+    shown = result_projection.concise_review_receipt(result, worker)
+    assert "read_requirements" not in shown
+    assert "採否を確定" in shown["next_action"]
+    for text in (shown["next_action"], wait_output.notice_next_action(label, worker)):
+        assert "agent-basics:" not in text
+        assert "受領" not in text
+    assert result_projection.concise_review_receipt(result, orchestrator) == result
+    assert "agent-basics:review-standards" in wait_output.notice_next_action(label, orchestrator)

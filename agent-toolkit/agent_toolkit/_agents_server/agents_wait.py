@@ -643,7 +643,7 @@ class _Route:
                 wait_status.add_session_label(response, status_paths, session_id)
                 response["notices"] = notices
                 _write_notice_body(response, body_writer, session_id, notices)
-                response["next_action"] = wait_output.notice_next_action(response.get("label"))
+                response["next_action"] = wait_output.notice_next_action(response.get("label"), self.recipient)
                 collected.append(_Collected(queue_root, notice_keys, response, None, fresh))
             elif (seconds := wait_status.unnotified_api_retry(retry_status.find(session_id), seen)) is not None:
                 first_at, retry_seconds = seconds

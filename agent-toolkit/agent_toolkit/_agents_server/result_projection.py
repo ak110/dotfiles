@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
-from agent_toolkit._agents_server import logging_config, turn_state
+from agent_toolkit._agents_server import claude_skills, logging_config, turn_state
 from agent_toolkit._common import delivery_class, runtime_inserted, session_registry
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.next_action import ActionableError
@@ -140,6 +140,18 @@ def result_guidance_presented(result: object) -> set[str]:
     return {RESULT_GUIDANCE_NAMES[line] for line in action.splitlines() if line in RESULT_GUIDANCE_NAMES}
 
 
+def keeps_own_procedure(recipient: str | None) -> bool:
+    """受け取る側が、使うスキルを宣言した役割の担当かを返す。  pyfltr: allow-comment
+
+    その役割は採否の決め方を自分の手順に持ち、一覧に無いスキルを起動できないため、資料を開かせる案内を渡さない。
+    """
+    if recipient is None or not valid_session_id(recipient):
+        return False
+    info = session_registry.resolve(recipient).resume_info
+    launch = info.launch_info if info is not None else None
+    return launch is not None and claude_skills.role_skills(launch.prompt) is not None
+
+
 def concise_review_receipt(result: dict[str, Any], recipient: str | None) -> dict[str, Any]:
     action = result.get("next_action")
     if (
@@ -154,6 +166,10 @@ def concise_review_receipt(result: dict[str, Any], recipient: str | None) -> dic
     actions = action.split("\n")
     if not RESULT_GUIDANCE_NAMES.keys() & set(actions):
         return result
+    if keeps_own_procedure(recipient):
+        short = [guidance_variant(name, short=True) if (name := RESULT_GUIDANCE_NAMES.get(line)) else line for line in actions]
+        kept = {key: value for key, value in result.items() if key != "read_requirements"}
+        return {**kept, "next_action": "\n".join(short)}
     state = read_state(recipient)
     requirements = result.get("read_requirements")
     review_documents = (
