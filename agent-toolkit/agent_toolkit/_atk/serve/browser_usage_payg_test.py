@@ -365,15 +365,15 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     exchange_requests = 0
     release = asyncio.Event()
 
-    issued: dict[str, Any] = {}
+    issued: list[dict[str, Any]] = []
 
     async def exchange(_host: str):
         nonlocal exchange_requests
         exchange_requests += 1
         if exchange_requests == 2:
             await release.wait()
-        issued.update(rate=rate, expires=time.monotonic() + 8)
-        return issued
+        issued.append({"rate": rate, "expires": time.monotonic() + 8})
+        return issued[-1]
 
     screen_harness.observations.register("rate", exchange, 1800)
     await screen_harness.prepare_values()
@@ -385,7 +385,7 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
         before = exchange_requests
         # 画面の時計だけを進めると取得し直しで期限が延びるため、サーバーの期限も過ぎたことにする。  pyfltr: allow-comment
-        issued["expires"] = time.monotonic()
+        issued[-1]["expires"] = time.monotonic()
         await page.clock.fast_forward(8_001)
         assert exchange_requests == before
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
