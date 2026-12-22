@@ -93,7 +93,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 
 2026年12月22日、`session_state.py`の状態ファイルの掃除が使う終了の判定を、登録簿の区分へまとめた（WI 20261222-114526-002）。
 承認の読み書きは変えていない。
-Linuxで全20シナリオ（31.61秒）に違反はなかった。
+Linuxで全20シナリオ（31.61秒）に違反はなく、変異`approval-state-ignored`を検出した。
+終了の判定はモデルの外で、`session_registry_phase_test.py`と`turn_phase_test.py`が確かめる。
+置き換えた各所が正しい区分を使うことは、既存の試験の成功と、置き換え前後の条件の読み比べだけで確かめた。
 
 ## 検査が働く証拠
 

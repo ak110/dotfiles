@@ -46,6 +46,7 @@ def disposition(
 
     統合の前は採否も途中成果の記録もまだ実行していないため、これから行う処置を`planned`で渡す。
     `recorded`は、途中成果の統合記録が示すcommitが調べる範囲を含むかを返す。範囲は統合と公開で違うため、呼び出し側が決める。
+    観測の再開記録と、範囲を含む途中成果の記録が両方ある時は、後に書いた方を今の処置とする。
     """
     if state == WI_STATE_ADOPTED:
         return WI_STATE_ADOPTED
@@ -53,11 +54,10 @@ def disposition(
         return WI_STATE_REJECTED
     if planned is not None:
         return planned
-    if deferred_merge.observation_only(text):
+    partial = recorded is not None and bool(heads := partial_record.heads(text)) and recorded(heads)
+    if deferred_merge.observation_only(text) and not (partial and partial_record.follows_observation(text)):
         return "observation"
-    if recorded is not None and (heads := partial_record.heads(text)) and recorded(heads):
-        return "partial"
-    return None
+    return "partial" if partial else None
 
 
 def declared_disposition(row: dict[str, Any]) -> Disposition | None:
@@ -77,7 +77,11 @@ def deferred_commit(
     repo, kind, state, text = entry
     if row["name"] not in assigned or row["commands"] or repo != repository or kind != "awi" or state != WI_STATE_PROCESSING:
         return None
-    return deferred_merge.observed_commit(text) if disposition(state, text) == "observation" else None
+    return (
+        deferred_merge.observed_commit(text)
+        if disposition(state, text, planned=declared_disposition(row)) == "observation"
+        else None
+    )
 
 
 def observed_deferred_wis(
@@ -440,6 +444,12 @@ def reported_deferred_problems(record: lane_report.ReportRecord, report: lane_re
         row = rows.get(item.awi)
         if row is None or item.awi not in assigned or row["commands"]:
             result.append(f"{item.awi}: レーンの割当で統合入力のmanifestの行が`commands: []`ではない")
+            continue
+        if declared_disposition(row) == "partial":
+            result.append(
+                f"{item.awi}: 統合入力のmanifestの行が途中成果（`partial_continue: true`）と宣言している。"
+                "報告の`outcome.deferred`から外す"
+            )
             continue
         if deferred_commit(row, assigned, entry, repository) != item.commit:
             result.append(_deferred_mismatch(item.awi, entry, repository, f"{item.commit}の1件"))

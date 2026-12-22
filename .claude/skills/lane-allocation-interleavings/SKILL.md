@@ -1,5 +1,5 @@
 ---
-verified-digest: bdc002f831a3cbe52019949c592b438c213f4b41d202be09adbf726bdd02bf64
+verified-digest: 4f1f5c2f35032cd6fa70dad501c8974a8a2c58d72d098f6f04b802418b84dfdb
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -175,6 +175,12 @@ Linuxで全シナリオ（16件、116秒）に違反はなく、変異`conversat
 Linuxで全16シナリオ（78.55秒）に違反はなく、7つの変異を検出した。
 どのシナリオも途中成果の宣言を通らないため、区分は`lane_disposition_test.py`で確かめる。
 同日、`develop`（c7d2bbb467）を取り込んだ後にも、Linuxで全16シナリオに違反はなかった。
+終了の判定はモデルの外で、`session_registry_phase_test.py`と`turn_phase_test.py`が確かめる。
+置き換えた各所が正しい区分を使うことは、既存の試験の成功と、置き換え前後の条件の読み比べだけで確かめた。
+
+2026年12月22日、観測の再開記録と途中成果の記録が両方あるWIは後に書いた方で扱い、途中成果と宣言したWIの延期の報告を受け付けないようにした（WI 20261222-114526-002）。
+Linuxで全16シナリオ（114.81秒）に違反はなく、7つの変異を検出した。
+この区分もシナリオの外で、`lane_disposition_test.py`が確かめる。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

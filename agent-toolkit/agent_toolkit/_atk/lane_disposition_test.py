@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import types
 from typing import Any
 
 import pytest
@@ -30,6 +31,9 @@ _PARTIAL = "# 件名\n\n" + partial_record.body(_OID)
         ("inbox", _PARTIAL, None, True, "partial"),
         ("inbox", _PARTIAL, None, False, None),
         ("processing", "# 件名\n", None, True, None),
+        ("processing", _OBSERVED + "\n" + partial_record.body(_OID), None, True, "partial"),
+        ("processing", _OBSERVED + "\n" + partial_record.body(_OID), None, False, "observation"),
+        ("processing", _PARTIAL + _OBSERVED.removeprefix("# 件名\n"), None, True, "observation"),
     ],
 )
 def test_disposition_is_decided_in_one_place(
@@ -74,7 +78,11 @@ def test_integration_steps_agree_on_a_declared_partial_result(
     monkeypatch.setattr(lane_deferred.git_command, "run", lambda *_a, **_kw: type("Result", (), {"returncode": 0})())
     monkeypatch.setattr(lane_deferred.lane_records, "is_ancestor", lambda _tree, _commit, head: head == "reviewed")
     monkeypatch.setattr(lane_deferred, "wi_commits", lambda *_a: {name: {_OID}})
-    monkeypatch.setattr(lane_deferred.lane_records, "git", lambda *_a: _OID)
+    monkeypatch.setattr(
+        lane_deferred.lane_records,
+        "git",
+        lambda _tree, *args: "" if args[0] == "rev-list" and "--ignore-missing" in args else _OID,
+    )
     deferred = not partial_continue
     assert set(lane_deferred.observed_deferred_wis(manifest, {name}, tmp_path, "reviewed")) == ({name} if deferred else set())
     assert lane_deferred.integrating_deferred_wis(manifest, {name}, tmp_path, "target", "reviewed", ()) == (
@@ -85,3 +93,18 @@ def test_integration_steps_agree_on_a_declared_partial_result(
     assert lane_publication._settlement(tmp_path, frozenset({_OID}), "processing", _OBSERVED, plan) == (
         "observation" if deferred else "partial"
     )
+    published = _OBSERVED if deferred else _OBSERVED + "\n" + partial_record.body(_OID)
+    assert lane_publication._settlement(tmp_path, frozenset({_OID}), "processing", published, None) == (
+        "observation" if deferred else "partial"
+    )
+    monkeypatch.setattr(
+        lane_deferred.entries,
+        "read_named_entries",
+        lambda *_a, **_kw: ([(tmp_path / name, "repo", published, *found[0][3:])], []),
+    )
+    record: Any = {"repo": str(tmp_path), "wis": [name], "integration": {"input": {"manifest": manifest}}}
+    outcome = types.SimpleNamespace(deferred=[types.SimpleNamespace(awi=name, commit=_OID)])
+    report: Any = types.SimpleNamespace(phase="integrated", outcome=outcome)
+    problems = lane_deferred.reported_deferred_problems(record, report)
+    assert len(problems) == (0 if deferred else 1)
+    assert deferred or "`outcome.deferred`から外す" in problems[0]

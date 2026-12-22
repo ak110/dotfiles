@@ -160,8 +160,10 @@ Linuxで68件を実行して違反はなかった。
 配布物の選び方は`service_forward_distribution_test.py`の単体の試験が確かめる。
 
 2026年12月22日、`service_adoption.py`・`service_session_move.py`の終了の判定を、登録簿とturnの区分へまとめた（WI 20261222-114526-002）。
-Linuxで68件を実行して違反はなかった。
+Linuxで68件を実行して違反はなく、変異`no-recovery-launch`・`denied-as-absent`・`receive-ignores-redirect`・`ignore-cancel`を検出した。
 性質とモデルは変えていない。
+終了の判定はモデルの外で、`session_registry_phase_test.py`と`turn_phase_test.py`が確かめる。
+置き換えた各所が正しい区分を使うことは、既存の試験の成功と、置き換え前後の条件の読み比べだけで確かめた。
 
 2026年12月22日、`start`の応答を最初の生存確認の失敗から210秒まで待つよう変えた（WI 20261222-105318-001）。
 Linuxで68件を実行して違反はなかった。
