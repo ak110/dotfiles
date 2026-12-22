@@ -150,6 +150,8 @@ def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     else:
         other = git_repository.git_output(repo, "commit-tree", f"{site.base}^{{tree}}", "-p", site.base, "-m", "他者の送信")
         git_repository.run_git(repo, "push", "--quiet", str(site.bare), f"{other}:refs/heads/main")
+        # 新しいGitは、originと同じ場所へのURLでの送信でも追跡refを動かす。  # pyfltr: allow-comment
+        git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", site.base)
     before = site.published()
     code, result, err = site.publish()
     assert (code, result["stopped_at"], result["pushed"]) == (1, stage, False), err
