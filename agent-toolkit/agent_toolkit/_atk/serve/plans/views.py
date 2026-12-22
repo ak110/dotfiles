@@ -145,12 +145,13 @@ def _scan_local_root(context: PlansContext, spec: RootSpec) -> tuple[list[FileEn
         return [], spec.warning
     return context.local_scans.get(
         spec.path,
-        lambda: scan_files(
+        lambda on_unreadable: scan_files(
             spec.path,
             context.hostname,
             spec.source_id,
             migrate_legacy_ctime=spec.migrate_legacy_ctime,
             stop=context.state.stop_requested,
+            on_unreadable=on_unreadable,
         ),
     )
 

@@ -55,18 +55,22 @@ class LocalScans:
             self._changes[root] += 1
 
     def get(
-        self, root: pathlib.Path, scan: typing.Callable[[], tuple[list[FileEntry], str | None]]
+        self,
+        root: pathlib.Path,
+        scan: typing.Callable[[typing.Callable[[], None]], tuple[list[FileEntry], str | None]],
     ) -> tuple[list[FileEntry], str | None]:
+        """`scan`には、配下のディレクトリを読めない時に呼ぶ関数を渡す。  pyfltr: allow-comment"""
+        unreadable = threading.Event()
         with self._lock:
             watched, changes, kept = self._watched.get(root), self._changes[root], self._results.get(root)
         # 監視は作り直した置き場所を追わないため、監視を始めた時と同じディレクトリかを確かめる。  pyfltr: allow-comment
         if watched is None or _directory_identity(root) != watched:
-            return scan()
+            return scan(unreadable.set)
         if kept is not None and kept[0] == changes:
             return kept[1], kept[2]
-        entries, warning = scan()
+        entries, warning = scan(unreadable.set)
         # 一部を読めなかった結果は、読めるようになっても変更の通知が来ないことがあるため使い回さない。  pyfltr: allow-comment
-        if warning is None:
+        if warning is None and not unreadable.is_set():
             with self._lock:
                 self._results[root] = (changes, entries, warning)
         return entries, warning
@@ -137,6 +141,7 @@ def scan_files(
     *,
     migrate_legacy_ctime: bool | None = None,
     stop: threading.Event | None = None,
+    on_unreadable: typing.Callable[[], None] | None = None,
 ) -> tuple[list[FileEntry], str | None]:
     items, warning = _viewer_files.scan_root(
         root,
@@ -144,6 +149,7 @@ def scan_files(
         source_id,
         migrate_legacy_ctime=migrate_legacy_ctime,
         check_stop=lambda: _atk_serve_remote.raise_if_stopping(stop),
+        on_unreadable=on_unreadable,
     )
     collected = [make_file_entry(host, {**item, "source_id": source_id}) for item in items]
     collected.sort(key=lambda entry: (entry.ctime_epoch, entry.path), reverse=True)

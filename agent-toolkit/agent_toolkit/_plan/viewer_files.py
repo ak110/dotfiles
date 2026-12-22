@@ -216,6 +216,7 @@ def scan_root(
     *,
     migrate_legacy_ctime: bool | None = None,
     check_stop: Callable[[], None] | None = None,
+    on_unreadable: Callable[[], None] | None = None,
 ) -> tuple[list[dict[str, typing.Any]], str | None]:
     """`root`を走査し、一覧の項目とroot単位の警告を返す。
 
@@ -223,6 +224,8 @@ def scan_root(
     初回観測時刻を保つ。rootの非ディレクトリ・権限不足は呼び出し元が他rootの処理を継続できるよう、
     警告本文として返す。rootの不在は通常の状態として空の一覧だけを返す。rootは自動作成しない。
     `check_stop`はファイル1件ごとに呼び、送出した例外で走査を打ち切る。打ち切った走査はインデックスを更新しない。
+    `on_unreadable`は、警告にせず一覧から除いた配下のディレクトリごとに呼ぶ。結果を使い回す呼び出し元が、欠けた一覧を見分ける。
+    pyfltr: allow-comment
     """
     warning = root_warning(root)
     if warning is not None:
@@ -236,7 +239,7 @@ def scan_root(
     resolved_root = root.resolve()
     current_only = source_id in (LEGACY_SOURCE_ID, WI_LISTS_WORKING_SOURCE_ID)
     try:
-        for path, is_symlink in _iter_files(root):
+        for path, is_symlink in _iter_files(root, on_unreadable):
             if check_stop is not None:
                 check_stop()
             try:
@@ -264,7 +267,7 @@ def scan_root(
     return [{**item, "ctime_epoch": resolved[item["path"]]} for item in scanned], warning
 
 
-def _iter_files(root: pathlib.Path) -> Iterator[tuple[pathlib.Path, bool]]:
+def _iter_files(root: pathlib.Path, on_unreadable: Callable[[], None] | None = None) -> Iterator[tuple[pathlib.Path, bool]]:
     pending = [root]
     while pending:
         directory = pending.pop()
@@ -275,6 +278,8 @@ def _iter_files(root: pathlib.Path) -> Iterator[tuple[pathlib.Path, bool]]:
             # 配下の読めないディレクトリは`Path.rglob`と同じく走査から除き、結果に含めない。
             if directory == root:
                 raise
+            if on_unreadable is not None:
+                on_unreadable()
             continue
         with iterator as entries:
             for entry in entries:

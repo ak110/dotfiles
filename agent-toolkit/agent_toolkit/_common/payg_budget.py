@@ -205,13 +205,15 @@ class _Registration(NamedTuple):
 def _registration(path: pathlib.Path, state_root: pathlib.Path | None) -> _Registration:
     """ファイルの中身だけで決まる値を返す。プロセスの生死で変わる終了の判定は含めない。  pyfltr: allow-comment"""
 
-    def read() -> _Registration:
+    def read() -> tuple[_Registration, bool]:
         resolution = session_registry.resolve(path.stem, state_root=state_root)
         readable = resolution.phase is not session_registry.Phase.UNREADABLE
         info = resolution.resume_info
         if info is None:
-            return _Registration(readable)
-        return _Registration(readable, info.engine, info.claude_connection, info.gemini_connection, info.codex_model_provider)
+            return _Registration(readable), readable
+        return _Registration(
+            readable, info.engine, info.claude_connection, info.gemini_connection, info.codex_model_provider
+        ), readable
 
     return _read_unless_unchanged(path, read)
 
@@ -542,8 +544,11 @@ NO_GEMINI_RECORD = "agyの記録から単価のあるモデルの使用量を確
 _unchanged_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
 
 
-def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], T]) -> T:
+def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], tuple[T, bool]]) -> T:
     """前回と同じファイルなら、読み取った結果を使い直す。
+
+    `read`は、値と、最後まで読めたかを返す。読めなかった結果を残すと、ファイルが変わらない限り誤った使用額が続くため、
+    次の照会で読み直す。
 
     `atk serve`の設定画面は30秒ごとに使用額と`gemini_models`を照会するため、変わらない全件の読み直しが常時の負荷になる。
     1つのファイルから読む値は、呼び出し元によらず1種類にする。
@@ -552,16 +557,24 @@ def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], T]) -> T:
     try:
         stamp = derived_index.identity(path.stat())
     except OSError:
-        return read()
+        return read()[0]
     kept = _unchanged_files.get(path)
-    if kept is None or kept[0] != stamp:
-        kept = _unchanged_files[path] = (stamp, read())
-    return kept[1]
+    if kept is not None and kept[0] == stamp:
+        return kept[1]
+    value, complete = read()
+    if complete:
+        _unchanged_files[path] = (stamp, value)
+    return value
 
 
 def _is_terminal(session_id: str) -> bool:
     """終了の推定はプロセスの生死で変わり、登録簿のファイルは変わらないため、毎回調べる。  pyfltr: allow-comment"""
     return session_registry.resolve(session_id).phase in session_registry.END_PHASES
+
+
+def _gemini_record_models(path: pathlib.Path) -> tuple[set[str] | None, bool]:
+    entries, complete = payg_ledgers.read_record(path)
+    return payg_ledgers.gemini_usage_models(entries if complete else []), complete
 
 
 def gemini_models() -> tuple[frozenset[str], str]:
@@ -574,9 +587,7 @@ def gemini_models() -> tuple[frozenset[str], str]:
     start = week_start_jst().timestamp()
     try:
         for session_id, path in session_record_paths.payg_record_paths("gemini"):
-            models = _read_unless_unchanged(
-                path, lambda path=path: payg_ledgers.gemini_usage_models(_session_record_entries(path, strict=True))
-            )
+            models = _read_unless_unchanged(path, lambda path=path: _gemini_record_models(path))
             if models is None:
                 unreadable = True
             elif models:

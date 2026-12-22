@@ -179,15 +179,47 @@ async def test_unchanged_plans_are_scanned_once_and_changes_are_listed(
         plans.stop_local_watchers(context)
 
 
+@pytest.mark.asyncio
+async def test_directory_that_failed_to_open_once_is_listed_next_time(
+    tmp_path: pathlib.Path, index_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """一時的に開けなかった月の計画が、次の変更まで一覧から消えたままにならない。  pyfltr: allow-comment"""
+    del index_path
+    month = tmp_path / "plans" / "2026" / "12"
+    month.mkdir(parents=True)
+    _plan(month, "01-1200_計画.md")
+    root = tmp_path / "plans"
+    context = plans.create_context(
+        roots=[plans.RootSpec(source_id="plans", path=root, portable_path=str(root))], hostname="local-host"
+    )
+    opened: list[pathlib.Path] = []
+    scandir = os.scandir
+
+    def failing_once(path: pathlib.Path) -> typing.Any:
+        opened.append(path)
+        if path == month and opened.count(month) == 1:
+            raise OSError(24, "Too many open files")
+        return scandir(path)
+
+    plans.start_local_watchers(context)
+    try:
+        monkeypatch.setattr(plan_viewer_files.os, "scandir", failing_once)
+        listed = [[entry.name for entry in plans_views._scan_local_root(context, context.roots[0])[0]] for _ in range(3)]
+    finally:
+        plans.stop_local_watchers(context)
+    assert listed == [[], ["01-1200_計画.md"], ["01-1200_計画.md"]]
+    assert opened.count(month) == 2
+
+
 def test_lost_events_discard_the_kept_scan(tmp_path: pathlib.Path) -> None:
     scans = plans_local_scan.LocalScans()
     scans.watch([tmp_path])
     results = iter([([], None), ([], None)])
-    kept = scans.get(tmp_path, lambda: next(results))
-    assert scans.get(tmp_path, lambda: next(results)) == kept
+    kept = scans.get(tmp_path, lambda _unreadable: next(results))
+    assert scans.get(tmp_path, lambda _unreadable: next(results)) == kept
     handler = plans_local_scan.PlansEventHandler(tmp_path, plans_roots.BroadcastState(), scans=scans)
     handler.dispatch(watchdog.events.EventsLostEvent(str(tmp_path), is_directory=True))
-    scans.get(tmp_path, lambda: next(results))
+    scans.get(tmp_path, lambda _unreadable: next(results))
     with pytest.raises(StopIteration):
         next(results)
 
