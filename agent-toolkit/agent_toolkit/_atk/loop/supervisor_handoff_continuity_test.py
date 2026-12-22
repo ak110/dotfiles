@@ -162,3 +162,20 @@ def test_an_ordinary_handoff_is_delivered_in_full(tmp_path: pathlib.Path, ops: F
 def test_a_long_handoff_without_headings_points_to_the_rest(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     _, prompt = _successor_prompt(tmp_path, ops, "a" * (supervisor_handoff.HANDOFF_FULL_BYTES + 1))
     assert "見出しはない。1行目から読む" in prompt and "a" * 100 not in prompt
+
+
+def test_children_of_retired_orchestrators_are_taken_over_until_it_succeeds(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    assert not ops.taken_over, "最初の世代には前任がない"
+    ops.status[orchestrator] = "completed"
+    _request_handoff(tmp_path, orchestrator)
+    ops.take_over_failures = ["管理サービスが応答しない"]
+    supervisor.step(NOW + 10, "gen-1")
+    assert supervisor.state.orchestrator != orchestrator and orchestrator in ops.stopped
+    supervisor.step(NOW + 40, "gen-1")
+    assert ops.taken_over == [orchestrator] and supervisor.state.children_from == orchestrator
+
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW + 70, "gen-1")
+    supervisor.step(NOW + 100, "gen-1")
+    assert ops.taken_over == [orchestrator, orchestrator], "起動し直した後も引き取り、済んだら繰り返さない"

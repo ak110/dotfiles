@@ -1,5 +1,5 @@
 ---
-verified-digest: 39724aa628ec59229cf6f57cf1747c6172a0d45e1e5d38a65a0ea1388f558856
+verified-digest: 3e98e0722a9e5a82ed1952419fdda5eebe4fda5bcec678305cd8f390dcf6c369
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -127,6 +127,10 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 2026年12月22日、登録簿の状態の判定を`SessionResolution.phase`の区分へまとめた（WI 20261222-114526-002）。
 受け入れる状態と操作の順序は変えていない。
 Linuxで上の3コマンドの68件が成功し、変異`per-recipient-journal`・`no-owner-check`を検出した。
+
+同日、process-loopの交代で退いた全世代の未回収の担当をスーパーバイザーへ移し、所有の照合を`StartRequests.same_owner`にそろえた（WI 20261222-111926-001）。
+Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
+複数の世代からの引き取りはモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`delegation_ownership_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 

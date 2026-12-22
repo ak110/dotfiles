@@ -98,6 +98,7 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk agents send-message",
         "atk agents kill",
         "atk agents stop",
+        "atk agents transfer-ownership",
         "atk wi wait",
         "atk worktree-stash save",
         "atk worktree-stash drop",

@@ -5,8 +5,9 @@ import pathlib
 from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import delegation_ownership as ownership
-from agent_toolkit._agents_server import shared_layout
+from agent_toolkit._agents_server import retained_results, shared_layout
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import registry_index, session_activity, session_launchers, session_registry, status_reader
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -14,6 +15,7 @@ from agent_toolkit._common.rejection import Check
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
     from agent_toolkit._agents_server.service_context import ServiceManagers
+    from agent_toolkit._agents_server.service_start_requests import StartRequests
 
 
 class _Received(TypedDict):
@@ -38,6 +40,7 @@ class ServiceHandoff:
     if TYPE_CHECKING:
         directory: pathlib.Path
         managers: ServiceManagers
+        start_requests: StartRequests
 
     async def _require_predecessor(self, previous: str) -> None:
         conversation = self.managers.conversations.get(previous)
@@ -85,7 +88,7 @@ class ServiceHandoff:
     async def _check_grandchild(self, successor: str, previous: str, manager: AgentsServerManager) -> None:
         logical = await run_file_operation(ownership.lookup, previous, self.directory.parent.parent)
         parent = logical.owner if logical is not None else await run_file_operation(self._physical_parent, previous)
-        if parent != successor:
+        if not await self.start_requests.same_owner(parent, successor):
             raise ActionableError(
                 Check.OWNER.explain(f"{previous} は呼出元の子ではありません"),
                 next_action="前任の会話からの引き取りなら predecessor_session_id を指定して再実行する",
@@ -103,6 +106,39 @@ class ServiceHandoff:
                 Check.OWNER.explain(f"中間の子 {previous} がturnを実行中です"),
                 next_action="中間の子のturn終了を待つか、認可済みならkillしてから再実行する",
             )
+
+    async def _predecessors(self, successor: str, predecessor: str) -> frozenset[str]:
+        """引き取り元の会話。process-loopの交代では、途中の世代が引き取らなかった分も含めて退いた全世代を返す。
+
+        pyfltr: allow-comment
+        """
+        root = self.directory.parent.parent
+        retired = await run_file_operation(orchestrator_identity.retired_orchestrators, successor, root)
+        if predecessor not in retired:
+            await self._require_predecessor(predecessor)
+            return frozenset({predecessor})
+        # 退いた世代の活動記録は保持期限で消える。退いたことはスーパーバイザーの記録で分かるため、  # pyfltr: allow-comment
+        # 稼働中の会話だけを除く。  # pyfltr: allow-comment
+        activity = await run_file_operation(session_activity.root_activity, predecessor, state_root=root)
+        conversation = self.managers.conversations.get(predecessor)
+        if activity["status"] == "稼働中" or (
+            conversation is not None and any(host.exists() for host in conversation.hosts.values())
+        ):
+            await self._require_predecessor(predecessor)
+        return retired
+
+    def _outstanding(self, identifier: str) -> bool:
+        """稼働中か、受け取られていない結果か通知が残る担当か。処置済みの担当を引き取り直さない。  pyfltr: allow-comment"""
+        root = self.directory.parent.parent
+        record = session_registry.resolve(identifier, state_root=root)
+        if record.phase in session_registry.ACTIVE_PHASES:
+            return True
+        transfer = ownership.lookup(identifier, root)
+        source = transfer.source_root if transfer is not None else record.owner_root_session_id
+        return source is not None and (
+            retained_results.read_retained_result(source, identifier, root) is not None
+            or any(shared_layout.notices_directory(source, root).glob(f"{identifier}.*.json"))
+        )
 
     async def _handoff_sessions(
         self,
@@ -124,15 +160,20 @@ class ServiceHandoff:
                 next_action="前任の会話ID、孫のsession_id、または前任と対象の両方を渡す",
             )
         root = self.directory.parent.parent
-        if predecessor is not None:
-            await self._require_predecessor(predecessor)
+        successor = await run_file_operation(orchestrator_identity.supervisor_for, successor, root)
+        predecessors = frozenset() if predecessor is None else await self._predecessors(successor, predecessor)
         if identifier is None:
-            assert predecessor is not None
             recorded = await run_file_operation(registry_index.delegation_children, state_root=root)
-            old = self.managers.conversations.get(predecessor)
-            local = set() if old is None else old.started_children - old.manager.stopped_sessions.keys()
-            assigned = await run_file_operation(ownership.children, predecessor, root)
-            targets = sorted(set(recorded.get(predecessor, ())) | local | {row.session_id for row in assigned})
+            found: set[str] = set()
+            for former in predecessors:
+                old = self.managers.conversations.get(former)
+                local = set() if old is None else old.started_children - old.manager.stopped_sessions.keys()
+                assigned = await run_file_operation(ownership.children, former, root)
+                found |= {*recorded.get(former, ()), *local, *(row.session_id for row in assigned)}
+            found -= predecessors
+            if await run_file_operation(orchestrator_identity.retired_orchestrators, successor, root):
+                found = {target for target in found if await run_file_operation(self._outstanding, target)}
+            targets = sorted(found)
         else:
             targets = [identifier]
         received: list[_Received] = []
@@ -159,7 +200,7 @@ class ServiceHandoff:
                         continue
                     if predecessor is None:
                         await self._check_grandchild(successor, previous, manager)
-                    elif previous != predecessor:
+                    elif previous not in predecessors:
                         skipped.append({"session_id": target, "reason": "別の会話へ移譲済み", "owner": previous})
                         continue
                     if inspect:

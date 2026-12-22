@@ -316,6 +316,11 @@ HELP: dict[str, dict[str, str]] = {
         "description": "MCPツールstopと同じ操作で終了済みsessionを破棄する。\n\n目的: agents_serverのMCPにつながらない間も、終了済みの委譲sessionを破棄できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`stop`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 破棄したsessionは継続できず、未受領の終了結果も破棄される。結果は先に`atk agents wait`で受け取る。",
         "epilog": '実行例:\n\n  atk agents stop --arguments=\'{"session_id": "<session_id>"}\'',
     },
+    "atk agents transfer-ownership": {
+        "summary": "MCPツールtransfer_ownershipと同じ操作で前任の担当を引き取る",
+        "description": "MCPツールtransfer_ownershipと同じ操作で前任の担当を引き取る。\n\n目的: 終了した前任が起動した担当の結果と通知を、後任の`atk agents wait`で受け取れるようにする。\n利用場面: 会話を交代した後、前任の担当が動作中か、結果が未回収で残るとき。process-loopの交代ではスーパーバイザーが自動で行う。\n対象と出力: 引数のJSONオブジェクトをMCPツール`transfer_ownership`へそのまま渡し、引き取った担当を標準出力へ書く。process-loopのオーケストレーターが前任のオーケストレーターを指定すると、退いた全世代の未回収の担当を引き取る。結果がエラーなら終了コード1を返す。\n前提: 前任の会話が終了していること。引数の定義は`--schema`で確かめる。\n復元・後始末: 担当の作業は止めない。同じ引数で再実行しても重複しない。",
+        "epilog": '実行例:\n\n  atk agents transfer-ownership --arguments=\'{"predecessor_session_id": "<前任のsession_id>"}\'',
+    },
     "atk agents notify": {
         "summary": "自分を起動した委譲元へ本文を1件送る",
         "description": "自分を起動した委譲元へ本文を1件送る。\n\n目的: 委譲先が自身のturnを終了せずに委譲元へ本文を1件届ける。委譲元の判断が要る事項を、委譲先の作業を止めずに早く届ける。\n利用場面: 想定外事象、エスカレーションまたは続行できない理由を完了報告より前に通知するとき。\n対象と出力: 環境変数から通知先と送信元を解決し、通知ファイルを1件作成する。\n前提: `AGENT_TOOLKIT_OWNER_SESSION`を保持する委譲先で実行し、本文を`--body`か`--body-file`で渡す。\n復元・後始末: 委譲先を起動した主体が`wait`の結果で受け取ると通知ファイルは削除される。非0で終了した場合は同じ事象を完了報告へ含める。",

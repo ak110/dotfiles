@@ -301,6 +301,18 @@ class AgentsOperations:
             return False
         return result.returncode == 0
 
+    def take_over_children(self, predecessor: str) -> str | None:
+        arguments = json.dumps({"predecessor_session_id": predecessor})
+        try:
+            self._ensure_service()
+            result = children.atk(
+                ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
+            )
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            return str(error)
+        ok, detail = children.outcome(result)
+        return None if ok else detail
+
     def info(self, session_id: str) -> sv.SessionInfo:
         try:
             result = children.atk(["agents", "show", session_id], session_id=self.supervisor_id, timeout=60)

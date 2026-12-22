@@ -454,6 +454,10 @@ class _Orchestrator:
     def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
         raise AssertionError("起こしの応答は失われない")
 
+    def take_over_children(self, predecessor: str) -> str | None:
+        del predecessor
+        return None
+
     def release_predecessor(self, session_id: str) -> bool:
         raise AssertionError(f"オーケストレーター{session_id}を交代しない")
 

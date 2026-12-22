@@ -73,6 +73,10 @@ class _Agents:
         self.stop(session_id)
         return True
 
+    def take_over_children(self, predecessor: str) -> str | None:
+        del predecessor
+        return None
+
     def journal(self) -> Iterable[Mapping[str, Any]]:
         # 待機記録の行はスーパーバイザーの待機が案内した宛先を持つ。  pyfltr: allow-comment
         # スーパーバイザーの会話IDは起動後に決まるため、読む時に補う。  pyfltr: allow-comment

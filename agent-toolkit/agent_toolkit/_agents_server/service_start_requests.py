@@ -183,8 +183,8 @@ class StartRequests:
                 return record
         return None
 
-    async def same_owner(self, recorded: str | None, caller: str) -> bool:
-        return recorded is not None and await run_file_operation(self._same_owner, recorded, caller)
+    async def same_owner(self, recorded: str | None, caller: str | None) -> bool:
+        return recorded is not None and caller is not None and await run_file_operation(self._same_owner, recorded, caller)
 
     def _same_owner(self, recorded: str, caller: str) -> bool:
         return recorded == caller or recorded in orchestrator_identity.owner_conversations(caller, self._state_root)

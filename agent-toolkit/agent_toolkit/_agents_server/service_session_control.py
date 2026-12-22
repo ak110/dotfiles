@@ -304,7 +304,9 @@ class ServiceSessionControl(ServiceLocalSessionControl):
         requesting, _environment, _native = self.managers.caller_identity(caller, params)
         transfer = await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)
         expected = parent if transfer is None else transfer.owner
-        if requesting != expected or (transfer is not None and parent != transfer.physical_parent):
+        if not await self.start_requests.same_owner(expected, requesting) or (
+            transfer is not None and parent != transfer.physical_parent
+        ):
             return {"move_required": True}
         return await self.owned_call(parent, caller, params, recover=True)
 
@@ -425,7 +427,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                     requesting, _environment, _native = self.managers.caller_identity(caller, params)
                     if (
                         owner.server_instance != self.target["server_instance"]
-                        or requesting != (parent if transfer is None else transfer.owner)
+                        or not await self.start_requests.same_owner(parent if transfer is None else transfer.owner, requesting)
                         or session is not conversation.manager.sessions.get(identifier)
                         or stopped is not None
                         and stopped is not conversation.manager.stopped_sessions.get(identifier)
@@ -456,7 +458,10 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                     conversation.manager._caller_context = conversation.caller
                 else:
                     requesting, _environment, _codex = self.managers.caller_identity(caller, params)
-                    if requesting != transfer.owner or parent != transfer.physical_parent:
+                    if (
+                        not await self.start_requests.same_owner(transfer.owner, requesting)
+                        or parent != transfer.physical_parent
+                    ):
                         raise delivery_class.mark(
                             ownership.transferred_error(identifier, transfer.owner), delivery_class.REJECTED
                         )
@@ -547,7 +552,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 transfer = await run_file_operation(ownership.lookup, identifier, root)
                 if transfer is not None:
                     authority, _environment, _native = self.managers.caller_identity(caller, params)
-                    if authority != transfer.owner:
+                    if not await self.start_requests.same_owner(transfer.owner, authority):
                         raise delivery_class.mark(
                             ownership.transferred_error(identifier, transfer.owner), delivery_class.REJECTED
                         )

@@ -1,5 +1,5 @@
 ---
-verified-digest: 20187c6de939a2e88d0b908bffd4c211a8d9c7be94b934c7c5ebcb564fb32fbe
+verified-digest: e55459b6d045a1c285d2ea12aae4ee6e94144d8ae0a882d5dcc3a093787ec13e
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -67,6 +67,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 定期の仕事のコマンド | 起動の成功と失敗。結果は、渡すものなし、渡す、実行中、結果を残さず消失 | `Operations.start_command`・`Operations.command_result` |
 | 別の場所の監査 | なし、この場所を点検中、照会不能 | `Operations.audit_remotes` |
 | 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
+| 前任が起動した担当の引き取り | 済み、失敗（次の点検で試し直す） | `Operations.take_over_children` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
   従量課金を使える場合と使えない場合を別に調べる。
@@ -143,6 +144,12 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月22日、前任のオーケストレーターが起動した担当を交代のたびに引き取り、失敗したら次の点検で試し直すようにした（WI 20261222-111926-001）。
+Linuxで全範囲を実行し、同じファイルの41件が成功した（2801秒。検証が重なり、ホストの負荷の平均は約14だった）。
+従量課金なし・ありの順に、点検回数は`short`が9448・9318回、`wide`が902777・889272回、`deep`が1041016・1033006回だった。
+引き取りの失敗の枝が増え、`short`で直前の約1.3倍になった。
+登録済みの変異6件を検出した。
 
 2026年12月22日、別の場所の監査による見送りを加えた（WI 20261221-114543-002）。
 Linuxで全範囲23件が成功した。

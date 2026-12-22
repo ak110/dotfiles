@@ -1,5 +1,6 @@
 import asyncio
 import concurrent.futures
+import dataclasses
 import json
 import os
 import threading
@@ -284,6 +285,82 @@ def test_successor_reclaims_children_only_from_an_ended_predecessor(tmp_path, mo
         assert await handoff("next", manager, predecessor="middle", identifier="left") == left
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("caller", ["supervisor", "third"])
+def test_orchestrator_rotation_takes_every_retired_generation_children_once(tmp_path, capsys, monkeypatch, caller):
+    """2026-12-22、2世代前が起動した担当の終了が、直前の世代だけの引き取りから漏れた。  pyfltr: allow-comment"""
+    directory = tmp_path / "process-loop" / "supervisor"
+    directory.mkdir(parents=True)
+    generations = [{"session_id": name} for name in ("first", "second", "third")]
+    (directory / "state.json").write_text(
+        json.dumps({"supervisor_id": "supervisor", "orchestrator": "third", "orchestrators": generations}), encoding="utf-8"
+    )
+    registry = session_registry.registry_directory(tmp_path)
+    registry.mkdir(parents=True)
+    launchers = {"ended": "first", "running": "first", "handled": "first", "recent": "second", "current": "third"}
+    for identifier, launcher in launchers.items():
+        payload = {
+            "version": 3,
+            "session_id": identifier,
+            "launcher_session_id": launcher,
+            "released_reason": "retention_expired",
+            "owner_root_session_id": "supervisor",
+            "updated_at": "2026-12-22T01:00:00Z",
+        }
+        (registry / f"{identifier}.json").write_text(json.dumps(payload), encoding="utf-8")
+    results = shared_layout.results_directory("supervisor", tmp_path)
+    results.mkdir(parents=True)
+    for identifier in ("ended", "recent", "current"):
+        result = {
+            "status": "completed",
+            "turn_seq": 1,
+            "finalized_at": "2026-12-22T01:37:30Z",
+            "agent_message": f"{identifier}の成果",
+            "owner_status_file": f"{launchers[identifier]}.json",
+        }
+        (results / f"{identifier}.json").write_text(json.dumps(result), encoding="utf-8")
+    original = session_registry.resolve
+
+    def resolve(identifier, **options):
+        record = original(identifier, **options)
+        return dataclasses.replace(record, state=session_registry.Resolution.RUNNING) if identifier == "running" else record
+
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+    monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "不明"})
+    controller = service_handoff.ServiceHandoff()
+    controller.directory = tmp_path / "agents-server" / "namespace"
+    controller.managers = service_context.ServiceManagers(state_root=tmp_path)
+    manager = Mock()
+    manager.status_owner.return_value = ("supervisor", "supervisor.json")
+
+    taken = asyncio.run(controller._handoff_sessions(caller, manager, predecessor="second", identifier=None))
+
+    assert {row["session_id"]: row["owner"] for row in taken["sessions"]} == dict.fromkeys(
+        ("ended", "recent", "running"), "supervisor"
+    )
+    assert ownership.lookup("handled", tmp_path) is None and ownership.lookup("current", tmp_path) is None
+    environment = {"CLAUDE_CODE_SESSION_ID": "supervisor"}
+    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert sorted(row["session_id"] for row in rows if row.get("status") == "completed") == ["ended", "recent"]
+    again = asyncio.run(controller._handoff_sessions(caller, manager, predecessor="second", identifier=None))
+    assert [row["session_id"] for row in again["sessions"]] == ["running"], "処置済みの担当は引き取り直さない"
+
+
+def test_retired_orchestrator_still_running_blocks_the_transfer(tmp_path, monkeypatch):
+    directory = tmp_path / "process-loop" / "supervisor"
+    directory.mkdir(parents=True)
+    generations = [{"session_id": name} for name in ("second", "third")]
+    (directory / "state.json").write_text(
+        json.dumps({"supervisor_id": "supervisor", "orchestrator": "third", "orchestrators": generations}), encoding="utf-8"
+    )
+    monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "稼働中"})
+    controller = service_handoff.ServiceHandoff()
+    controller.directory = tmp_path / "agents-server" / "namespace"
+    controller.managers = service_context.ServiceManagers(state_root=tmp_path)
+    with pytest.raises(ActionableError, match="稼働中"):
+        asyncio.run(controller._handoff_sessions("supervisor", Mock(), predecessor="second", identifier=None))
 
 
 def test_transfer_serializes_with_an_inflight_child_operation(tmp_path):
