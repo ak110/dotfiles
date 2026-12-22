@@ -116,13 +116,17 @@ def observed_deferred_wis(
     return result
 
 
-def observation_only_wis(names: Iterable[str]) -> set[str]:
-    """最新の観測再開記録が、反映後の観測だけを残すWIの名前を返す。  pyfltr: allow-comment"""
+def partly_integrated_wis(names: Iterable[str]) -> set[str]:
+    """反映後の観測だけを残すか、途中成果の統合記録を持つ、未終了のWIの名前を返す。  pyfltr: allow-comment"""
     notes = locations.private_notes_root()
     if not notes.is_dir():
         return set()
     found, _ = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)
-    return {path.name for path, _repo, text, state, _kind in found if disposition(state, text) == "observation"}
+    return {
+        path.name
+        for path, _repo, text, state, _kind in found
+        if disposition(state, text, recorded=lambda _heads: True) in {"observation", "partial"}
+    }
 
 
 @dataclasses.dataclass(frozen=True)

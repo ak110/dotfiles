@@ -62,7 +62,8 @@
 
 ## 実行レビュー
 
-先に、`WI:`の行の不足など、commitをやり直す誤りがないかを確かめる（ここでは`--reviewed-head`も`--manifest`も要らない）。
+先に、`WI:`の行の不足など、commitをやり直す誤りがないかを確かめる（ここでは`--reviewed-head`は要らない）。
+今回で採用しないWIがあれば、本書「統合」の入力を先に書き、`--manifest <統合の入力>`を足す（省くと全件の採用として調べ、実施していないWIにも`WI:`の行を求める）。
 
 ```sh
 atk lane integrate --record <所有登録> --check-only
@@ -127,9 +128,13 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
    atk lane integrate --record <所有登録> --reviewed-head <レビュー済みHEAD> --check-only
    ```
 
-   不採用・未完のWI、保存済みの計画、統合時の検証がある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
-   WIは割当の全件を並べ、`processed_wis`には今回処置したものだけを入れる（未完は`"commands":[]`にして入れない）。
-   不採用は`adopt`を`reject`に替え、計画は`"plans":[{"name":"<名前>","commands":[],"saved":"<絶対パス>"}]`を足す。
+   採用しないWIか、保存済みの計画がある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
+   WIは割当の全件を並べ、`processed_wis`には今回で採否を終えるものだけを入れる。
+
+   - 不採用: `adopt`を`reject`に替える。
+   - 手を付けていないWI、反映後の観測だけが残るWI: `"commands":[]`にし、`processed_wis`に入れない。
+   - 途中成果のcommitを統合して続けるWI: 同じ形に`"partial_continue":true`を足す。
+   - 保存済みの計画: `"plans":[{"name":"<名前>","commands":[],"saved":"<絶対パス>"}]`を足す。
 
    ```sh
    echo '{"wis":[{"name":"<WI>","commands":[["atk","wi","adopt","<WI>","--note=<採用の根拠>"]]}],"processed_wis":["<WI>"]}' > <統合の入力>

@@ -274,8 +274,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--manifest",
         type=pathlib.Path,
         help=(
-            "不採用・未完のWI、計画、統合後の検証がある時だけ渡す入力のJSON（絶対パス）。"
-            "省くと割当の未処置の全件を採用し、再開では保存した入力を使う。"
+            "不採用・未完・観測待ちのWIか計画がある時だけ渡す入力のJSON（絶対パス）。"
+            "省くと割当の未処置の全件を採用し、途中で止まった統合の再開では保存した入力を使う。"
             "wisには割当の全件を並べ、processed_wisには今回処置したものだけを入れる。"
             "ほかのキーは、plans、verification（argvの配列）、verification_records（再利用する成功記録）、verification_input_files、行ごとのno_mergeとpartial_continue。"
             "argvの{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}は確定値に、{{expand-file:<絶対パス>}}は展開したファイルのパスに替わる。"

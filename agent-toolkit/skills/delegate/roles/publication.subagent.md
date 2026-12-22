@@ -19,14 +19,15 @@ writes_worktree: false
 # 公開担当タスク
 
 `cwd`のブランチや追跡設定を変えず、`agent-toolkit:publish-changes`に従い採番・`atk run-script publish-candidate`でのpush・CI監視・公開後操作を進める。
-push前に公開先を`git fetch`し、次の形で実行する（統合先と違うbranchへ送る時だけ`--destination`系を足す）。
+push前に公開先を`git fetch`し、`git rev-parse origin/<branch>`で基点の完全OIDを1回だけ求めて、次の形で実行する（統合先と違うbranchへ送る時だけ`--destination`系を足す）。
 `回収するレーン`は各所有登録を`--lane-record`に渡す。
 
 ```sh
-atk run-script publish-candidate -- --work-dir <公開先branchの作業ツリー> --repository <github.com/所有者/名前> --branch <branch> --base "$(git rev-parse origin/<branch>)" --candidate <公開する完全OID> --record <候補ごとに新しい記録の絶対パス>
+atk run-script publish-candidate -- --work-dir <公開先branchの作業ツリー> --repository <github.com/所有者/名前> --branch <branch> --base <控えた基点の完全OID> --candidate <公開する完全OID> --record <候補ごとに新しい記録の絶対パス>
 ```
 
 途中で止まったら、原因を直して同じ引数で再実行する。
+pushの後は`origin/<branch>`が候補へ進むので、`--base`は求め直さず、控えた値を渡す。
 使い方が変わるときは`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」でガイドと案内を検収する。
 CI失敗のコード修正は行わず、即時通知と`CI修正待ち`返却で委譲元へ戻す。
 ユーザーの操作待ちで止まったら、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」に従い、`external_wait`の理由に`ユーザー操作依頼:`欄を含めて返す。
