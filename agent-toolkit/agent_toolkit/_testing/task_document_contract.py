@@ -3,12 +3,14 @@ import pathlib
 
 import yaml
 
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.task_documents import (
     INPUT_NAME_PATTERN,
     LAUNCH_KINDS,
     ContinuationDeclaration,
     TaskDocumentDeclaration,
     parse_required_inputs_when,
+    parse_role_skills,
     parse_startup_documents,
 )
 
@@ -35,6 +37,7 @@ def validate_frontmatter(task_document: pathlib.Path, document_text: str) -> Tas
             "continuations",
             "result_heads",
             "startup_documents",
+            "skills",
         }
         if set(values) - allowed_fields or required_fields - set(values):
             raise ValueError(
@@ -123,6 +126,22 @@ def validate_frontmatter(task_document: pathlib.Path, document_text: str) -> Tas
             result_heads=tuple(heads),
             required_when=required_when,
             startup_documents=startup,
+            skills=parse_role_skills(values["skills"]) if "skills" in values else None,
         )
     except (TypeError, ValueError, yaml.YAMLError) as error:
         return f"必須入力を確認できません: frontmatterが不正です: {task_document}: {error}"
+
+
+def role_body_with_output(path: pathlib.Path) -> str:
+    """`## 出力`を持つ本文を返す。役割文書になければ、条件付きで届ける資料から探す。  pyfltr: allow-comment"""
+    body = path.read_text(encoding="utf-8")
+    if "\n## 出力\n" in body:
+        return body
+    declaration = task_documents.read_declaration(path)
+    assert isinstance(declaration, task_documents.TaskDocumentDeclaration), declaration
+    skills = task_documents.document_plugin_root(path) / "skills"
+    for reference in dict.fromkeys(document.reference for document in declaration.startup_documents if document.when):
+        text = (skills / reference.partition(":")[2]).read_text(encoding="utf-8")
+        if "\n## 出力\n" in text:
+            return text
+    raise AssertionError(f"出力の節がない: {path}")

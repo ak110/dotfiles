@@ -121,7 +121,7 @@ def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float, box: pathlib.Pa
 def test_policy_replacement_follows_delivery(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch) -> None:
     supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     policies = {"example.md": provisional.Policy("agent-toolkit", "背景", "新しい方針", "条件")}
-    monkeypatch.setattr(provisional, "current", lambda *_: policies)
+    monkeypatch.setattr(provisional, "current", lambda *_, **__: policies)
     for index in range(3):
         if index == 2:
             policies.clear()

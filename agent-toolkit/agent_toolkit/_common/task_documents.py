@@ -304,6 +304,15 @@ def parse_startup_documents(values: object, accepted: frozenset[str]) -> tuple[S
     return tuple(documents)
 
 
+_ROLE_SKILL = re.compile(r"(?:agent-toolkit|agent-basics):[a-z0-9-]+")
+
+
+def parse_role_skills(values: object) -> tuple[str, ...]:
+    if not isinstance(values, list) or any(not isinstance(name, str) or not _ROLE_SKILL.fullmatch(name) for name in values):
+        raise ValueError(f"skillsは`agent-toolkit`か`agent-basics`のスキルの完全名の配列で指定する: {values!r}")
+    return tuple(values)
+
+
 @dataclasses.dataclass(frozen=True)
 class TaskDocumentDeclaration:
     required: tuple[str, ...]
@@ -316,6 +325,11 @@ class TaskDocumentDeclaration:
     result_heads: tuple[str, ...] = ()
     required_when: tuple[ConditionalInputs, ...] = ()
     startup_documents: tuple[StartupDocument, ...] = ()
+    skills: tuple[str, ...] | None = None
+    """起動時の一覧に残す`agent-toolkit`・`agent-basics`のスキル。宣言がなければ`None`とし、一覧を絞らない。
+
+    pyfltr: allow-comment
+    """
 
     @property
     def accepted(self) -> frozenset[str]:
@@ -495,6 +509,7 @@ def _frontmatter_declaration(task_document: pathlib.Path, document_text: str) ->
             required=required,
             optional=optional,
             startup_documents=startup,
+            skills=parse_role_skills(values["skills"]) if "skills" in values else None,
             launch_kind=mode,
             writes_worktree=writes,
             model_type=values["model_type"],
@@ -536,6 +551,18 @@ def launched_task_document(launch_prompt: str) -> pathlib.Path | None:
         return None
     path = pathlib.Path(first.removeprefix(_TASK_PROMPT_HEADER_PREFIX).removesuffix(_TASK_PROMPT_HEADER_SUFFIX))
     return path if path.is_absolute() and path.name.endswith(TASK_DOCUMENT_SUFFIX) else None
+
+
+def declared_role_skills(launch_prompt: str, plugin_root: pathlib.Path) -> tuple[str, ...] | None:
+    """起動本文の役割が宣言したスキルを返す。役割の起動でない時と、宣言を読めない時は`None`とする。  pyfltr: allow-comment
+
+    起動時の配布物は回収されることがあるので、`plugin_root`にある同名の役割文書を先に読む。
+    """
+    original = launched_task_document(launch_prompt)
+    if original is None:
+        return None
+    declaration = read_declaration(find_role_document(plugin_root, original.name) or original)
+    return declaration.skills if isinstance(declaration, TaskDocumentDeclaration) else None
 
 
 def parse_named_inputs(lines: list[str]) -> dict[str, str]:

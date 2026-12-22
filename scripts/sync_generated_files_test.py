@@ -412,7 +412,8 @@ def test_return_targets_cover_all_roles_and_declared_callers() -> None:
 def test_return_contract_sync_tracks_output_only(tmp_path, monkeypatch, role, relative, title, level) -> None:
     monkeypatch.setattr(subject, "RETURN_TARGETS", ((role, relative, title, level),))
     plugin = tmp_path / "agent-toolkit"
-    source = task_documents.role_document_directory(plugin) / f"{role}.subagent.md"
+    separate = subject.RETURN_SOURCES.get(role)
+    source = plugin / separate if separate else task_documents.role_document_directory(plugin) / f"{role}.subagent.md"
     target = plugin / relative
     source.parent.mkdir(parents=True)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -454,7 +455,7 @@ def test_return_contract_sync_tracks_output_only(tmp_path, monkeypatch, role, re
 
 
 def test_return_sync_invalid_boundary_does_not_write_any_target(tmp_path, monkeypatch) -> None:
-    targets = subject.RETURN_TARGETS[:2]
+    targets = [item for item in subject.RETURN_TARGETS if item[0] not in subject.RETURN_SOURCES][:2]
     monkeypatch.setattr(subject, "RETURN_TARGETS", targets)
     for role, relative, _title, _level in targets:
         source = task_documents.role_document_directory(tmp_path / "agent-toolkit") / f"{role}.subagent.md"
