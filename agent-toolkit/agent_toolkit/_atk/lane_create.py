@@ -19,6 +19,7 @@ from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.wi import deferred_merge, entries
 from agent_toolkit._common import worktree_hooks
 from agent_toolkit._common.rejection import Check
@@ -361,6 +362,9 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             if not _same_target(existing, repo, common, args.base_branch, bounded):
                 raise ValueError(Check.DATA.explain("既存レーンのrepoまたは統合先が入力と異なる。登録の入力で再実行する"))
             previous_wis = list(existing.get("wis", []))
+            allocated_before = set(previous_wis)
+            if existing.get("selection_file") and drain.refusing() is not None:
+                allocated_before |= set(_lane_records.allocation(existing)["lane_wis"])
             bypass_warnings: list[str] = []
             if _is_wi_shrink(existing, args):
                 wis_only = _validate_wi_shrink(existing, args, callers, force=force, reason=reason, warnings=bypass_warnings)
@@ -379,6 +383,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             # 再開した割当のWIは再び担当するため、前の回の返却を回収の根拠に残さない。  # pyfltr: allow-comment
             existing.pop(_lane_records.RETURNED_KEY, None)
             current = _lane_records.allocation(existing)
+            drain.require_assignable(set(current["lane_wis"]) - allocated_before)
             saved = existing
             with _lane_records.placement_locked(common, scope):
                 _require_current_merge_work(repo, args.base_branch, set(current["lane_wis"]) - set(previous_wis))
@@ -438,6 +443,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             return {**result, **claims.result(), "returned_wis": returned}
         if force:
             raise ValueError(Check.MISTAKE.explain("--forceは既存レーンの--wi縮小でのみ指定できる"))
+        drain.require_new_lane()
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
         procedure = "scripts/lane-commands.json"
         if args.commands_file is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", procedure):

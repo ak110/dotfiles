@@ -120,6 +120,25 @@ def test_repeated_launch_failures_back_off_then_stop_with_the_reason(tmp_path: P
     assert not list(tmp_path.glob("release-*")) and not list((tmp_path / "launch").iterdir())
 
 
+def test_draining_place_continues_only_a_release_whose_worker_started(tmp_path: Path, repo: Path) -> None:
+    del repo
+    ops = Mock(info=lambda _session: supervisor_records.SessionInfo("running"))
+    ops.start.return_value = supervisor_records.Launch("started", "first")
+    schedule.advance(tmp_path, ops, "owner", _NOW, draining=True)
+    assert not ops.start.called and schedule.active(tmp_path) == [], "終了待ちの間は新しい便を始めない"
+
+    schedule.advance(tmp_path, ops, "owner", _NOW)
+    (row,) = _rows(tmp_path)
+    assert schedule.active(tmp_path) == [row["slot"]]
+    ops.info = lambda _session: supervisor_records.SessionInfo("failed")
+    for offset in range(61, 600, 61):
+        schedule.advance(tmp_path, ops, "owner", _NOW + offset, draining=True)
+    assert ops.start.call_count > 1, "始まった便は、担当が落ちても後任が仕上げる"
+    ops.start.reset_mock()
+    schedule.advance(tmp_path, ops, "owner", _NOW + 6 * 3600, draining=True)
+    assert len(_rows(tmp_path)) == 1
+
+
 def test_quota_shortage_waits_for_the_release_without_counting(tmp_path: Path, repo: Path) -> None:
     del repo
     at = schedule._iso(_NOW + 4 * 3600)

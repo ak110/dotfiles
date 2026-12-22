@@ -689,9 +689,9 @@ _ROLE_NAME_ALLOWED = (
     _AllowedLocation("*_test.py", "統括の提案に「OK」"),
     _AllowedLocation("agent-toolkit/agent_toolkit/_atk/wi/constants.py", "このセッションが統括として担当する"),
     # 改称の経緯と、ユーザーの発話の逐語引用  # pyfltr: allow-comment
-    _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "と呼んでいた"),
-    _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "旧い語のまま残す"),
-    _AllowedLocation("docs/development/design-process-loop-llm-orchestrator.md", "仕組み化しちゃダメでしょ"),
+    _AllowedLocation("docs/development/design-process-loop.md", "と呼んでいた"),
+    _AllowedLocation("docs/development/design-process-loop.md", "旧い語のまま残す"),
+    _AllowedLocation("docs/development/concepts-process-loop.md", "仕組み化しちゃダメでしょ"),
     # 用語の処置の一覧の旧い語と新しい語の対  # pyfltr: allow-comment
     _AllowedLocation("docs/development/design-terminology.md", " → "),
 )
@@ -929,9 +929,9 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
             False,
         ),
         ("docs/development/concepts-planning.md", "終端工程を開始する。\n", True),
-        ("docs/development/design-review-acceptance.md", "過去の標識「証拠行」を読む。\n", True),
-        ("docs/development/design-review-acceptance.md", "証拠行を新たに記す。\n", True),
-        ("docs/development/design-review-acceptance.md", "振り返り担当を起動する。\n", True),
+        ("docs/development/design-review.md", "過去の標識「証拠行」を読む。\n", True),
+        ("docs/development/design-review.md", "証拠行を新たに記す。\n", True),
+        ("docs/development/design-review.md", "振り返り担当を起動する。\n", True),
         ("docs/development/design-session-review.md", "撤去した振り返り担当の経緯。\n", False),
         ("docs/development/design-session-review.md", "起草担当を追加する。\n", True),
         ("docs/development/design.md", "標識「証拠行」を読む。\n", True),

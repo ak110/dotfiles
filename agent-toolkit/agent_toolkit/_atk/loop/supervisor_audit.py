@@ -107,6 +107,7 @@ class Audits(FailureStreaks):
             now,
             pressed=lambda: self.ops.quota_pressed(now),
             publishing=self.ops.publishing_place,
+            draining=st.drain is not None,
         )
         return [item for item in due if not item.job.command]
 
@@ -176,6 +177,7 @@ class Audits(FailureStreaks):
         if not st.audit_launching:
             if (
                 st.orchestrator is None
+                or st.drain is not None
                 or st.usage_limit_until is not None
                 or st.launch_wait_until is not None
                 or st.periodic_origin is None
@@ -210,7 +212,8 @@ class Audits(FailureStreaks):
         try:
             # 引数は受付に記録が無い時だけ送るため、その時点の判定を渡す。  # pyfltr: allow-comment
             payg = supervisor_payg.usable(st, now, AUDIT_MODEL_TYPE)
-            launch = self.ops.start(key, self._audit_arguments(payg))
+            # 終了待ちに入る前の要求が受付に届いていなければ、起動せずに失敗とする。  # pyfltr: allow-comment
+            launch = self.ops.start(key, self._audit_arguments(payg)) if st.drain is None else self.ops.launch_status(key)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(
                 f"監査役の起動（{key}）を受け付けさせられない: {redact_secrets(str(error))}。次の点検で同じ起動を照会し直す",
@@ -261,7 +264,11 @@ class Audits(FailureStreaks):
         for key, since in st.audit_abandoned.items():
             try:
                 # 記録が無い鍵の照会は新しい起動になり、現れた会話は破棄するため従量課金を使わない。  # pyfltr: allow-comment
-                launch = self.ops.start(key, self._audit_arguments(places=st.audit_abandoned_places.get(key, {})))
+                launch = (
+                    self.ops.start(key, self._audit_arguments(places=st.audit_abandoned_places.get(key, {})))
+                    if st.drain is None
+                    else self.ops.launch_status(key)
+                )
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(
                     f"見限った監査役の起動（{key}）を照会できない: {redact_secrets(str(error))}。次の点検で照会し直す",

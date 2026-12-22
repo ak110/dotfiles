@@ -135,7 +135,24 @@ def _published(repo: pathlib.Path, slot: str) -> str | None:
     return None
 
 
-def advance(directory: pathlib.Path, ops: supervisor_records.Operations, supervisor_id: str, now: float) -> None:
+def _idle(row: dict[str, Any]) -> bool:
+    """担当が一度も始まっていないか、起動の再試行を止めた便。  pyfltr: allow-comment"""
+    return bool(row.get("stopped")) or not any(name in row for name in ("session", "since", "previous"))
+
+
+def active(directory: pathlib.Path) -> list[str]:
+    """担当が進めている途中の便。修正の取り込みを待つ便は、担当がいないため含めない。  pyfltr: allow-comment"""
+    return [
+        str(row["slot"])
+        for row in _read(directory / "scheduled-releases.json").values()
+        if not row.get("done") and not _idle(row) and ("session" in row or "wait_for" not in row)
+    ]
+
+
+def advance(
+    directory: pathlib.Path, ops: supervisor_records.Operations, supervisor_id: str, now: float, *, draining: bool = False
+) -> None:
+    """便を1つ進める。`draining`（終了待ち）の間は、担当が始まった便の続きだけを進める。  pyfltr: allow-comment"""
     for name, item in publication_scope.repositories().items():
         repo = pathlib.Path(item["path"])
         marker = repo / ".claude/skills/release-dotfiles/scheduled.md"
@@ -147,21 +164,20 @@ def advance(directory: pathlib.Path, ops: supervisor_records.Operations, supervi
     rows = _read(path)
     cutoff, slot = process_loop_release.release_cutoff(now)
     key = str(int(cutoff))
-    if key not in rows:
+    if key not in rows and not draining:
         rows[key] = {"slot": _iso(slot), "cutoff": _iso(cutoff), "status": "未処理", "attempt": 0}
         rows = {k: v for k, v in rows.items() if not v.get("done") or k in list(rows)[-10:]}
         atomic_write(path, json.dumps(rows, ensure_ascii=False))
     for stamp, row in rows.items():
         # 次の便は、より新しい候補を載せるので、担当が一度も始まらなかった古い便は起動し直さない。  # pyfltr: allow-comment
         # 起動が未確定の便と、担当が途中で止まった便（公開後の検収を含む）は続ける。  # pyfltr: allow-comment
-        idle = row.get("stopped") or not any(name in row for name in ("session", "since", "previous"))
-        if int(stamp) < int(cutoff) and not row.get("done") and idle:
+        if int(stamp) < int(cutoff) and not row.get("done") and _idle(row):
             _launch_ended(directory, supervisor_id, f"release-{stamp}-{row['attempt']}")
             row["done"] = True
             row["status"] = f"見送り（次の{_iso(slot)}便が新しい候補を扱う）。直前の状態: {row['status']}"
             atomic_write(path, json.dumps(rows, ensure_ascii=False))
     for stamp, row in sorted(rows.items(), key=lambda entry: entry[1].get("retry", 0)):
-        if row.get("done") or row.get("stopped") or now < row.get("retry", 0):
+        if row.get("done") or row.get("stopped") or now < row.get("retry", 0) or (draining and _idle(row)):
             continue
         row["retry"] = now + 60
         try:

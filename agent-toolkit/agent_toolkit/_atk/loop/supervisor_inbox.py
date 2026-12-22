@@ -190,7 +190,7 @@ class Inbox(Audits):
         self._box_polled_at = now
         held = frozenset(str(row["id"]) for row in st.kept)
         try:
-            view = message_box.claim(self.box, st.supervisor_id, now=now, held=held)
+            view = message_box.claim(self.box, st.supervisor_id, now=now, held=held, draining=st.drain is not None)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
             print(f"共有の受付の伝言を確かめられなかった（次の点検で確かめ直す）: {redact_secrets(str(error))}", flush=True)
             return False
