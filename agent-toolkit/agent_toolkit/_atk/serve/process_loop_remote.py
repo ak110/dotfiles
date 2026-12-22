@@ -33,7 +33,8 @@ STATUS = "process-loop-status"
 TRANSCRIPT = "process-loop-transcript"
 REPORTS = "process-loop-reports"
 DIRECTIVES = "process-loop-directives"
-OPS = frozenset({RUNNING, STATUS, TRANSCRIPT, REPORTS, DIRECTIVES})
+REPOSITORIES = "process-loop-repositories"
+OPS = frozenset({RUNNING, STATUS, TRANSCRIPT, REPORTS, DIRECTIVES, REPOSITORIES})
 _NONE = "-"
 _USAGE_ERROR = 2
 logger = logging.getLogger(__name__)
@@ -155,7 +156,7 @@ def cli_args(op: str, argv: Sequence[str]) -> dict[str, typing.Any]:
         return {"at": int(argv[0]), "previous": None if argv[1] == _NONE else int(argv[1])}
     if op == TRANSCRIPT and len(argv) == 2:
         return {"before": None if argv[0] == _NONE else argv[0], "limit": int(argv[1])}
-    if op in (RUNNING, REPORTS, DIRECTIVES) and not argv:
+    if op in (RUNNING, REPORTS, DIRECTIVES, REPOSITORIES) and not argv:
         return {}
     raise ValueError(f"{op}の引数が不正: {list(argv)}")
 
@@ -198,6 +199,9 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
         return result
     if op == STATUS:
         return {"status": _collect(float(args["at"]), args.get("previous"))}
+    if op == REPOSITORIES:
+        # 対象ごとの件数は、`--at`を付けない今の値の取得だけに付く。  pyfltr: allow-comment
+        return {"repositories": _collect(None, None)["repositories"]}
     if op == TRANSCRIPT:
         before = args.get("before")
         limit = int(args["limit"])
@@ -218,11 +222,13 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
     raise ValueError(f"process-loopの操作ではない: {op}")
 
 
-def _collect(at: float, previous: object) -> dict[str, typing.Any]:
+def _collect(at: float | None, previous: object) -> dict[str, typing.Any]:
     atk = shutil.which("atk")
     if atk is None:
         raise OSError("ヘルパーのホストのPATHにatkが無いため、process-loopの集計を読めない")
-    command = [atk, "wi", "process-loop", "status", "--json", "--at", str(at)]
+    command = [atk, "wi", "process-loop", "status", "--json"]
+    if at is not None:
+        command += ["--at", str(at)]
     if previous is not None:
         command += ["--previous", str(int(typing.cast(int, previous)))]
 

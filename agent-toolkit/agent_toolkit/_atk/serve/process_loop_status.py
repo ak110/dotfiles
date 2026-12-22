@@ -19,6 +19,7 @@ lazy import quart
 from agent_toolkit._atk import config, launch_admission_port
 from agent_toolkit._atk.loop import drain, orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
+from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
@@ -288,6 +289,13 @@ class _Actions(TypedDict):
 class Repository(TypedDict):
     name: str
     summary: str
+    repo: str
+    branch: str | None
+    short_name: str | None
+    counts: dict[str, int]
+    """`atk serve`のWI一覧と同じ`wi_operations.state_counts`の件数。  pyfltr: allow-comment"""
+    lanes: dict[str, Any] | None
+    """`lane_presence.Usage.as_json`。  pyfltr: allow-comment"""
 
 
 class Status(TypedDict):
@@ -306,10 +314,12 @@ class _HostStatus(Status):
 
 
 def repositories(operations: wi_operations.Operations, now: float) -> list[Repository] | None:
-    """対象ごとの区分とレーン数。`atk status`・`atk wi process-loop status`・`snapshot`と同じ`snapshot.scan_queue`の結果を出す。
+    """対象ごとの区分・レーン数と、WI一覧と同じ件数。
 
+    区分とレーン数は、`atk status`・`atk wi process-loop status`・`snapshot`と同じ`snapshot.scan_queue`の結果を出す。
     pyfltr: allow-comment
     """
+    from agent_toolkit._atk import config_settings  # noqa: PLC0415
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
     from agent_toolkit._atk.loop import snapshot as loop_snapshot  # noqa: PLC0415
 
@@ -322,13 +332,35 @@ def repositories(operations: wi_operations.Operations, now: float) -> list[Repos
             include_backlog=False,
             lane_rows=lane_presence.resources()[0],
         )
+        if queue is None or queue["repositories"] is None:
+            return None
+        targets = {item.key: item for item in config_settings.resolve_configured_repositories()}
+        names = operations.repository_short_names()
+        listed, _ = operations.entries_with_warnings({"view": "normal", "type": "all", "status": "active"})
+        return [
+            {
+                "name": row["name"],
+                "summary": row["summary"],
+                "repo": (target := targets[row["target"]]).repo_id,
+                "branch": target.branch,
+                "short_name": names.get(target.repo_id),
+                "counts": _state_counts(listed, target.repo_id, target.branch),
+                "lanes": row["lanes"],
+            }
+            for row in queue["repositories"]
+        ]
     except OSError, ValueError, KeyError, TypeError:
         # 区分を求められない時も、ほかの値（稼働・採用件数）は出す。  pyfltr: allow-comment
         logger.warning("process_loop_repositories_unavailable", exc_info=True)
         return None
-    if queue is None or queue["repositories"] is None:
-        return None
-    return [{"name": row["name"], "summary": row["summary"]} for row in queue["repositories"]]
+
+
+def _state_counts(rows: list[wi_operations.ListEntry], repo: str, branch: str | None) -> dict[str, int]:
+    """対象（リポジトリと系統）の行だけを、WI一覧の件数と同じ`state_counts`で数える。  pyfltr: allow-comment"""
+    matcher = wi_filters.TargetRepoMatcher(repo)
+    return wi_operations.state_counts(
+        [row for row in rows if matcher.matches(row["target_repo"]) and (branch is None or row.get(wi_branches.KEY) == branch)]
+    )
 
 
 def _queue(operations: wi_operations.Operations) -> list[wi_operations.QueueRow] | None:
@@ -557,6 +589,27 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
         }
 
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)
+
+    @app.get("/api/process-loop/repositories")
+    async def process_loop_repositories() -> quart.Response:
+        """「リポジトリ」タブを開いている間だけ画面が読む。全部のWIとレーンの登録を読むため、常時の集計（`sample`）に含めない。
+
+        pyfltr: allow-comment
+        """
+        host = process_loop_remote.select(loop_observations.places(store), quart.request.args.get("place"))
+        try:
+            rows = (
+                await read_thread.run(repositories, operations, clock())
+                if host is None
+                else (await process_loop_remote.read(context, host, process_loop_remote.REPOSITORIES, {}))["repositories"]
+            )
+            if rows is None or any("counts" not in row for row in rows):
+                raise ValueError("件数を読めない")
+        except Exception:  # noqa: BLE001
+            # 件数を返さない版の場所と、接続できない場所を、0件と区別する。  pyfltr: allow-comment
+            logger.warning("process_loop_repositories_unavailable host=%s", host, exc_info=True)
+            return json_no_store({"host": host, "state": "unavailable"})
+        return json_no_store({"host": host, "state": "ok", "repositories": rows})
 
     @app.get("/api/process-loop/status")
     async def process_loop_status() -> quart.Response:

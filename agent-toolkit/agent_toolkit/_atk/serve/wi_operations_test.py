@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
-from agent_toolkit._atk.serve import wi_operations, wi_routes
+from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, listing_candidates, readiness, sync, uwi_thread
 from agent_toolkit._atk.wi import mutations as wi_mutations
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -405,7 +405,7 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path, mon
             "merge.md",
             *([] if target else ["outside.md"]),
         }
-        assert wi_routes.state_counts(rows) == {
+        assert wi_operations.state_counts(rows) == {
             "unstarted": 4 if target else 5,
             "waiting": 3,
             "processing": 1,
