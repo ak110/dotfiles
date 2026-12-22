@@ -24,6 +24,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
   担当が返却までに行う作業は手順の節へ置く（生成は担当の作業と読める文を拒否する）。
 - 完了、続行不能、通知、追加の報告の共通の返却契約と、省略できる行の扱いは、`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」が持つ。
   同節は軽量の起動にも自動で届く。
+  開き直しの費用を防ぐため、`## 出力`からは「起動時に届いた「返却形式の受け渡し」」と指し、届かないホスト組み込みの委譲のために、届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読むと添える。
 
 ## agents_serverのfrontmatter
 
