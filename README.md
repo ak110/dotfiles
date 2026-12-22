@@ -16,8 +16,8 @@
 - サプライチェーン攻撃対策設定のグローバル適用（uv/npmの公開待機、`pinact`によるGitHub Actionsのコミットハッシュ固定）
 
 agent-toolkitは、Agent Plugins、Claude Code、Codexで共有できるコーディングエージェント向けツールキットである。
-単体導入にはClaude Code CLI、Codex CLI、uvを使用する。
-dotfiles配布では、`chezmoi apply`後の処理がこれらの導入と更新を担う。
+dotfilesでは、`chezmoi apply`後の処理がagent-toolkitと、使うClaude Code CLI・Codex CLI・uvの導入と更新を担う。
+Claude Codeのクラウドでは、`install-claude-cloud.sh`がagent-toolkitを用意する。
 概要と導入は[agent-toolkitのREADME](agent-toolkit/README.md)と[agent-basicsのREADME](agent-basics/README.md)、
 詳細な設定・操作は[agent-toolkit利用ガイド](docs/guide/claude-code-guide.md)、
 Codex固有の詳細は[Codex利用ガイド](docs/guide/codex-guide.md)を参照する。
@@ -31,7 +31,8 @@ Codex固有の詳細は[Codex利用ガイド](docs/guide/codex-guide.md)を参�
 
 Windows PowerShellでは、環境によって公式インストーラーが使用する`Get-FileHash`を解決できず、Codex CLIの導入に失敗する。
 
-agent-toolkitのGit呼び出しはGit 2.34.1以上に対応する。
+agent-toolkitはGit 2.47以上で使う。
+`install.sh`と`update-dotfiles`は、Ubuntu 22.04のGit 2.34.1でも動く。
 
 ### 例（Linux）
 
@@ -92,6 +93,10 @@ Windows x64のfullモードでシンボリックリンクを作る特権がな�
 私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
 組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
 更新は端末の権限やOS設定を変更しない。
+
+Linuxでは、Gitが2.47未満なら`update-dotfiles`が最後に知らせる。
+Ubuntuでは、示されたコマンドを1回実行する。
+Windowsでは、WinGetで入れたGitを`update-dotfiles`が更新し、管理者の確認の画面が出ることがある。
 
 モードはagent-toolkitの設定ファイルの`dotfiles_mode`へ保存され、次回以降の更新にも引き継がれる。
 設定だけを変更するには`atk config set dotfiles_mode minimal`を実行し、現在値は`atk config get dotfiles_mode`で確認できる。

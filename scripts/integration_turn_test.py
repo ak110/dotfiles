@@ -2,7 +2,6 @@
 
 import dataclasses
 import json
-import os
 import pathlib
 import subprocess
 import time
@@ -12,7 +11,6 @@ import integration_turn
 import pytest
 from agent_toolkit._atk import lane_records, lane_report
 from agent_toolkit._testing.git_repository import commit_all, git_output, init_bare_repository, init_repository, run_git
-from agent_toolkit._testing.isolation import TEST_GIT_ENVIRONMENT_NAME
 
 _TIMEOUT = ci_candidate.wait_ci.EXIT_TIMEOUT
 _FAILED = ci_candidate.wait_ci.EXIT_CI_FAILED
@@ -59,9 +57,6 @@ class _Place:
 
 @pytest.fixture(name="place")
 def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Place:
-    # このスクリプトは統合する場所だけで動くため、配布物の対応の下限のGitではなく、環境のGitで試す。  pyfltr: allow-comment
-    if os.environ.get(TEST_GIT_ENVIRONMENT_NAME):
-        monkeypatch.setenv("PATH", os.environ["PATH"].partition(os.pathsep)[2])
     origin = init_bare_repository(tmp_path / "origin")
     repo = init_repository(tmp_path / "repo", initial_branch="develop", origin=str(origin), commit_message="初期状態")
     place = _Place(repo, monkeypatch, set(), [])

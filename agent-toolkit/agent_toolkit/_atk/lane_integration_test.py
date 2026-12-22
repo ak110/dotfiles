@@ -294,8 +294,7 @@ def test_stash_header_does_not_hide_worktree_changes(tmp_path: pathlib.Path) -> 
     git_repository.commit_all(repo, "基点")
     git_repository.run_git(repo, "config", "status.showStash", "true")
     git_repository.run_git(repo, "update-ref", "--create-reflog", "refs/stash", "HEAD")
-    # Git 2.34.1 はstash件数をporcelain v2には出さない。  pyfltr: allow-comment
-    assert git_repository.git_output(repo, "status", "--porcelain=v2", "-z") in ("", "# stash 1\0")
+    assert git_repository.git_output(repo, "status", "--porcelain=v2", "-z") == "# stash 1\0"
     assert not lane_integration_input.has_worktree_changes(repo)
 
     path.write_text("未保存の変更", encoding="utf-8")
