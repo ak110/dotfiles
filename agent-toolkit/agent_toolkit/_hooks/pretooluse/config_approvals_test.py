@@ -287,8 +287,6 @@ def _observe_weekly_reset(*, observed: bool = True, remaining: int = 3 * 86400) 
                     scope="all",
                 )
             ],
-            setting_signature="",
-            active_seconds=0.0,
         )
     return reset
 

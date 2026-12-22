@@ -10,7 +10,6 @@ from agent_toolkit._agents_server import result_types
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.logging_config import redact_diagnostic_values
 from agent_toolkit._agents_server.state_resume import local_now
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import session_registry
 lazy from agent_toolkit._agents_server import state
 
@@ -76,7 +75,6 @@ async def attach_executor_async(self: SessionState, pid: int | None) -> None:
 
 def touch(self: SessionState) -> None:
     self.updated_at = local_now()
-    usage_refresh.track_session(self)
     message = (
         self.agent_message
         if self.result_available

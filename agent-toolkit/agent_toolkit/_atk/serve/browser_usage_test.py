@@ -49,8 +49,6 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
                 duration_seconds=7 * day,
             )
         ],
-        setting_signature="fixture",
-        active_seconds=0,
     )
     started = threading.Event()
     release = threading.Event()
@@ -137,13 +135,9 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
             window("claude", "fixture-claude", "weekly_all", 32, now + 4000, now - 120, contract="plan"),
             window("codex", "fixture-codex", "codex:primary", 10, now + 3000, now, contract="plan", duration_seconds=18000),
         ],
-        setting_signature="same-data",
-        active_seconds=0,
     )
     usage_observation.observe(
         [window("claude", "fixture-claude", "weekly_all", None, now + 4000, now, contract="plan")],
-        setting_signature="same-data",
-        active_seconds=0,
     )
     context = usage_settings.context_id()
     settings = {
