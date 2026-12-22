@@ -24,10 +24,36 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
     return FakeOps(tmp_path)
 
 
-def _request_handoff(tmp_path: pathlib.Path, orchestrator: str) -> None:
+def _request_handoff(tmp_path: pathlib.Path, orchestrator: str, at: float = NOW) -> None:
     (tmp_path / "supervisor" / "handoff.json").write_text(
-        json.dumps({"session_id": orchestrator, "note": "引き継ぎ"}), encoding="utf-8"
+        json.dumps({"session_id": orchestrator, "note": "引き継ぎ", "at": at}), encoding="utf-8"
     )
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_handoff_blocked_by_background_work_resumes_wakes(tmp_path: pathlib.Path, ops: FakeOps, held: bool) -> None:
+    """求めた会話にバックグラウンドの処理が残ると区切りが来ず、交代も起こしも止まり続ける。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "running"
+    if held:
+        ops.held.add(orchestrator)
+    _request_handoff(tmp_path, orchestrator, NOW + 10)
+    ops.end("worker-a", status="failed")
+    supervisor.step(NOW + supervisor_records.HANDOFF_STALL_SECONDS, "gen-1")
+    assert not ops.sent, "求めた直後は、区切りを待って後任へ届ける"
+
+    supervisor.step(NOW + 10 + supervisor_records.HANDOFF_STALL_SECONDS, "gen-1")
+    if not held:
+        assert not ops.sent, "モデルのturnが進む間は、区切りを待つ"
+        return
+    ((session, text),) = ops.sent
+    assert session == orchestrator and _ids(text) == ["end-1"]
+    assert "交代は未成立" in text and "バックグラウンドの処理" in text
+
+    ops.held.clear()
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 40 + supervisor_records.HANDOFF_STALL_SECONDS, "gen-1")
+    assert supervisor.state.orchestrator not in (None, orchestrator), "処理が終わった区切りで交代する"
 
 
 def test_items_after_a_handoff_request_go_to_the_successor_with_the_last_turn_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:

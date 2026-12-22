@@ -1,0 +1,91 @@
+import pathlib
+import subprocess
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk.wi import provisional
+from agent_toolkit._testing.atk_support import _make_subprocess_fake, _setup_notes, _write_awi_file
+
+_REPO = "github.com/example/foo"
+_POLICY = """### 先行適用
+
+- 対象: target_repo
+- 根拠: 誤報を防ぐ
+- 指示: 集計日を書く
+- 解除: 3.0.0
+"""
+_VALID = f"# 要求\n\n## 反映内容と反映先\n\n変更する。\n\n{_POLICY}"
+_PLAIN = "# 要求\n\n## 反映内容と反映先\n\n変更する。\n"
+_MISPLACED = f"{_PLAIN}\n## 追記: 指示\n\n{_POLICY}"
+
+
+@pytest.fixture(name="notes")
+def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    return notes
+
+
+def _run(tmp_path: pathlib.Path, draft: str, *args: str) -> int:
+    path = tmp_path / "draft.md"
+    path.write_text(draft, encoding="utf-8")
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", *args, "--body-file", str(path)], home=tmp_path)
+    assert isinstance(result.value.code, int)
+    return result.value.code
+
+
+@pytest.mark.parametrize("dry_run", [(), ("--dry-run",)], ids=["save", "dry-run"])
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        (_VALID, 0),
+        (_MISPLACED, 1),
+        (_VALID.replace("- 根拠", "- 理由"), 1),
+        (f"{_VALID}\n## 追記: 指示\n\n{_POLICY}", 1),
+        (f"{_PLAIN}\n```markdown\n{_POLICY}```\n", 0),
+        (_PLAIN + "\n" + "".join(f"> {line}\n" for line in _POLICY.splitlines()), 0),
+        (f"{_PLAIN}\n## ユーザー発言の逐語引用\n\n{_POLICY}", 0),
+    ],
+    ids=["valid", "appendix", "label", "second", "code", "quote", "quotation-section"],
+)
+@pytest.mark.usefixtures("notes")
+def test_add_rejects_undelivered_policy(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], body: str, code: int, dry_run: tuple[str, ...]
+) -> None:
+    assert _run(tmp_path, body, "add", "--type=awi", f"--target-repo={_REPO}", "--source=process-wi", *dry_run) == code
+    output = capsys.readouterr()
+    assert ("- 解除: <1行>" in output.out + output.err) == bool(code)
+
+
+def test_edit_and_append_reject_undelivered_policy(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_PLAIN, source="process-wi")
+    before = path.read_bytes()
+    assert _run(tmp_path, f"## 追記: 指示\n\n{_POLICY}", "edit", "entry.md", "--append") == 1
+    assert _run(tmp_path, _MISPLACED, "edit", "entry.md") == 1
+    assert path.read_bytes() == before
+    assert _run(tmp_path, _VALID, "edit", "entry.md") == 0
+    assert _run(tmp_path, _VALID + "\n続きの説明。\n", "edit", "entry.md") == 1
+    assert _run(tmp_path, "## 処理結果\n\n確かめた。\n", "edit", "entry.md", "--append") == 0
+
+
+def test_saved_misplaced_policy_does_not_block_other_changes(notes: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    path = _write_awi_file(notes, "entry.md", target_repo=_REPO, body=_MISPLACED, source="process-wi")
+    assert _run(tmp_path, "続きの記録。\n", "edit", "entry.md", "--append") == 0
+    assert _run(tmp_path, "続きの記録。\n", "edit", "entry.md", "--append") == 0
+    assert path.read_text(encoding="utf-8").count("続きの記録。") == 2
+    assert _run(tmp_path, _MISPLACED.replace("変更する", "直す"), "edit", "entry.md") == 0
+    assert _run(tmp_path, _MISPLACED.replace("集計日", "集計時刻"), "edit", "entry.md") == 1
+
+
+def test_ineligible_entries_are_checked_once_they_become_eligible() -> None:
+    human = {"source": "human"}
+    commented = f"{_MISPLACED}\n## ユーザーコメント\n\n直して。\n"
+    agent = {"source": "process-wi"}
+    assert not provisional.misplaced(human, _MISPLACED)
+    assert not provisional.misplaced(agent, commented)
+    assert provisional.misplaced({**human, "detailed": True}, _MISPLACED, (human, _MISPLACED))
+    assert provisional.misplaced(agent, _MISPLACED, (agent, commented))

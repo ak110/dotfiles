@@ -37,6 +37,7 @@ from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import provisional as _provisional
 from agent_toolkit._atk.wi import repo as _wi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
@@ -708,3 +709,15 @@ def cmd_add_batch(
         print(f"  {_SKIPPED_AS_DISTINCT_HINT}")
     for warning in warnings:
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION)
+    saved_names = dict(mapping)
+    for entry in entries:
+        # 移送を止めないため、保存済みの項目が持つ誤りは拒否せずに知らせる。  pyfltr: allow-comment
+        if (
+            entry.original_name in saved_names
+            and entry.frontmatter["type"] == WI_TYPE_AWI
+            and _provisional.misplaced(entry.frontmatter, entry.body)
+        ):
+            _outcome.report_warning(
+                f"{saved_names[entry.original_name]}の`### 先行適用`は、位置か書式が誤っているためどの担当にも配られない",
+                next_action=_provisional.FORMAT_GUIDANCE,
+            )

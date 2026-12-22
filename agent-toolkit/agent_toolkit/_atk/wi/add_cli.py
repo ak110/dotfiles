@@ -348,6 +348,7 @@ def _cmd_add(
                 cooldown_reason=getattr(args, "cooldown_reason", None),
                 agent_cli=is_agent_environment(),
                 recheck=recheck,
+                detailed=detailed,
                 draft_sources=sources,
                 now=now,
             )

@@ -430,6 +430,11 @@ HANDOFF_USAGE = "usage"
 
 `request`はオーケストレーターの求め、`distribution`は配布物の更新、`usage`は利用上限の解除待ちによる交代。
 """
+HANDOFF_STALL_SECONDS = 600
+"""交代を求めた会話が結果を保留したままでも、伝言を届けずに区切りを待つ秒数。  pyfltr: allow-comment
+
+    残るバックグラウンドの処理が終わらない間は区切りが来ず、待ち続けると交代も起こしも止まる（2026-12-22に約4時間）。
+"""
 IN_TURN_RETRY_SECONDS = 60
 """turnの途中か保留中に送れなかった時、同じ会話へ送り直すまでの間隔。  pyfltr: allow-comment
 

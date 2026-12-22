@@ -25,6 +25,8 @@ def _denied() -> str:
 
 def _process_listing(live: Path, scenario: str) -> list[types.SimpleNamespace]:
     own = {
+        "pid": 7,
+        "name": lambda: "worker",
         "username": subject.psutil.Process().username,
         "status": lambda: subject.psutil.STATUS_RUNNING,
         "cmdline": lambda: [str(live / "bin/python")],
@@ -77,13 +79,14 @@ def test_cleanup_retains_required_and_live_then_collects_released_environment(
 
     _register_released(old, legacy)
 
-    def no_legacy_processes(**_kwargs: Any) -> tuple[list[str], bool]:
-        return [], False
+    def no_legacy_processes(**_kwargs: Any) -> tuple[list[str], list[str]]:
+        return [], []
 
     monkeypatch.setattr(subject, "_process_references", no_legacy_processes)
     with environment_usage.lock(old), environment_usage.lock(old):
         results = subject.cleanup([current], environment, python_executable=Path(sys.executable))
         assert current.is_dir() and old.is_dir()
+        assert next(row for row in results if row["path"] == str(old))["status"] == "retained"
         assert not legacy.exists()
         assert next(row for row in results if row["path"] == str(current))["sources"] == {
             "first-root": "1.0.0",
@@ -104,13 +107,14 @@ def test_cleanup_preserves_preparation_and_legacy_process_references(
     for path in (preparing, legacy):
         path.mkdir(parents=True)
 
-    def legacy_reference(**_kwargs: Any) -> tuple[list[str], bool]:
-        return [os.path.normcase(str(legacy / "bin/python"))], False
+    def legacy_reference(**_kwargs: Any) -> tuple[list[str], list[str]]:
+        return [os.path.normcase(str(legacy / "bin/python"))], []
 
     monkeypatch.setattr(subject, "_process_references", legacy_reference)
     with plugin_environment.prepare_lock(preparing):
-        subject.cleanup([], environment, python_executable=Path(sys.executable))
+        results = subject.cleanup([], environment, python_executable=Path(sys.executable))
     assert preparing.is_dir() and legacy.is_dir()
+    assert {Path(row["path"]).name: row["status"] for row in results} == {"preparing": "deferred", "legacy": "retained"}
 
 
 def test_cleanup_retains_unknown_usage_and_continues_after_delete_failure(
@@ -125,15 +129,17 @@ def test_cleanup_retains_unknown_usage_and_continues_after_delete_failure(
 
     _register_released(blocked, removable)
 
-    def unknown() -> tuple[list[str], bool]:
-        return [], True
+    def unknown() -> tuple[list[str], list[str]]:
+        return [], ["PID 7（worker）: AccessDenied"]
 
     monkeypatch.setattr(subject, "_process_references", unknown)
-    subject.cleanup([], environment, python_executable=Path(sys.executable))
+    held = subject.cleanup([], environment, python_executable=Path(sys.executable))
     assert blocked.is_dir() and removable.is_dir()
+    assert {row["status"] for row in held} == {"deferred"}
+    assert all("PID 7（worker）" in row.get("reason", "") for row in held)
 
-    def known() -> tuple[list[str], bool]:
-        return [], False
+    def known() -> tuple[list[str], list[str]]:
+        return [], []
 
     remove = subject.shutil.rmtree
 
@@ -146,7 +152,7 @@ def test_cleanup_retains_unknown_usage_and_continues_after_delete_failure(
     monkeypatch.setattr(subject.shutil, "rmtree", deny_one)
     result = subject.cleanup([], environment, python_executable=Path(sys.executable))
     assert blocked.is_dir() and not removable.exists()
-    assert any(row["status"] == "deferred" and "削除拒否" in str(row["reason"]) for row in result)
+    assert any(row["status"] == "failed" and "削除拒否" in str(row["reason"]) for row in result)
     monkeypatch.setattr(subject.shutil, "rmtree", remove)
     subject.cleanup([], environment, python_executable=Path(sys.executable))
     assert not blocked.exists()
@@ -166,7 +172,7 @@ def test_cleanup_checks_registration_and_usage_at_removal(tmp_path: Path, monkey
     unknown.mkdir()
     with plugin_environment.prepare_lock(target):
         plugin_environment.register_source(root, target, environment, python_executable=executable)
-    monkeypatch.setattr(subject, "_process_references", lambda: ([], False))
+    monkeypatch.setattr(subject, "_process_references", lambda: ([], []))
     subject.cleanup([], environment, python_executable=executable)
     assert target.is_dir()
     lockfile.write_text("# updated lock", encoding="utf-8")

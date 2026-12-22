@@ -95,7 +95,7 @@ def test_warmup_pressure_keeps_weekend_contract(monkeypatch):
 def test_warmup_summarizes_cleanup_and_keeps_details_in_log(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("UPDATE_DOTFILES_RUN_ID", "update")
     monkeypatch.setenv(plugin_environment.RUNTIME_DATA_ENV, str(tmp_path))
-    monkeypatch.setattr(plugin_environment_cleanup, "_process_references", lambda: ([], False))
+    monkeypatch.setattr(plugin_environment_cleanup, "_process_references", lambda: ([], []))
     current, old, broken = (tmp_path / "environments" / name for name in ("current-key", "old-key", "broken-key"))
     for target in (current, old, broken):
         target.mkdir(parents=True)
@@ -113,7 +113,7 @@ def test_warmup_summarizes_cleanup_and_keeps_details_in_log(tmp_path, monkeypatc
         plugin_warmup.cleanup_prepared(plugin_warmup.PreparedTargets([["python", "--project", "root"]]), approved_commands=[])
     captured = capsys.readouterr()
     screen = captured.out + captured.err
-    assert "保持1件、削除1件、保留1件" in screen
+    assert "保持1件、削除1件、保留0件、失敗1件" in screen
     assert "update-dotfiles logs" not in screen
     saved = post_apply._UPDATE_LOG_PATH.read_text(encoding="utf-8")
     for detail in ("共有依存環境の登録・回収", "振り返りの回収", "一時資源の回収の予約"):

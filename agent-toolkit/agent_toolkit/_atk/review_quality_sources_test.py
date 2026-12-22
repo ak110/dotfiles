@@ -70,13 +70,34 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
             [
                 {"kind": "assistant", "phase": "commentary", "line": 55, "text": "処置は残っている。"},
                 {"kind": "assistant", "phase": "final", "line": 56, "text": "途中結果\u2029まだ解消していない。"},
-                {"kind": "assistant", "phase": "final", "line": 58, "text": "すべて完了しました。"},
+                {"kind": "assistant", "phase": "final", "line": 58, "text": "すべて完了しました。経過…[省略]"},
             ],
         ),
         (
             "conversation",
             [
-                {"kind": "tool-call", "line": 57, "tool": "AskUserQuestion", "call_id": "unanswered"},
+                {
+                    "kind": "utterance",
+                    "role": "assistant",
+                    "line": 58,
+                    "text": "すべて完了しました。" + "経過" * 3000 + "末尾の結論",
+                },
+                {
+                    "kind": "tool-call",
+                    "line": 57,
+                    "tool": "AskUserQuestion",
+                    "call_id": "unanswered",
+                    "text": json.dumps(
+                        {"questions": [{"question": "続けるか"}, {"question": "公開するか"}]}, ensure_ascii=False
+                    ),
+                },
+                {
+                    "kind": "tool-call",
+                    "line": 60,
+                    "tool": "AskUserQuestion",
+                    "call_id": "unknown-shape",
+                    "text": '{"prompt": "形の違う問い"}',
+                },
                 {"kind": "utterance", "role": "assistant", "line": 59, "text": "入力\u0085ブランチを指定してください。"},
             ],
         ),
@@ -96,7 +117,16 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
     }
     completions = [row for row in output["candidates"] if row["kind"] == "completion-review"]
     assert {(row["location"]["line"], row["mentions_unfinished"]) for row in completions} == {(56, True), (58, False)}
-    assert {row["location"]["line"] for row in output["candidates"] if row["kind"] == "question-sent"} == {57, 59}
+    completion_texts = {row["location"]["line"]: row["text"] for row in completions}
+    assert completion_texts[56] == "途中結果\u2029まだ解消していない。"
+    assert completion_texts[58].startswith("すべて完了しました。") and completion_texts[58].endswith("末尾の結論")
+    assert "中略" in completion_texts[58] and len(completion_texts[58]) < 4100
+    questions = {row["location"]["line"]: row["text"] for row in output["candidates"] if row["kind"] == "question-sent"}
+    assert questions == {
+        57: "続けるか\n\n公開するか",
+        59: "入力\u0085ブランチを指定してください。",
+        60: '{"prompt": "形の違う問い"}',
+    }
     assert {row["text"] for row in output["candidates"] if row["kind"] == "awi-comment"} == {
         "動かない。",
         "さらに別の指摘。",
