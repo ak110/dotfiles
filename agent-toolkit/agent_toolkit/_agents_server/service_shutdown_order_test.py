@@ -739,10 +739,10 @@ async def test_shutdown_request_cancels_stuck_preparation_and_ignores_unresponsi
             await asyncio.gather(holder, return_exceptions=True)
 
 
-# pyfltr: allow-comment 終了要求を受けた世代は接続口と転送プロセスとの接続を閉じた後も、gateファイルが消えるまで生存する。
+# pyfltr: allow-comment 終了する世代は接続口と転送プロセスとの接続を閉じた後も、世代別のgateファイルがある間は生存する。
 _GATED_SHUTDOWN = """
 import asyncio, os, pathlib
-_gate = pathlib.Path({gate!r})
+_gate = pathlib.Path({gate!r} + "-" + sys.argv[-1])
 _close = service.ProjectionHub.close
 async def _gated_close(self):
     if _gate.exists():
@@ -787,7 +787,7 @@ service_forward_link.Forwarder.attach = trace_attach
 if len(sys.argv) == 4:
     def exit_after_visible(identity):
         visible = _visible(identity)
-        if visible and identity == _refused_process and (_markers / "gate").exists():
+        if visible and identity == _refused_process and (_markers / "gate-G2").exists():
             (_markers / "visible").write_text(str(identity), encoding="utf-8")
             deadline = time.monotonic() + 15
             while not (_markers / "reaped").exists():
@@ -830,9 +830,11 @@ def test_forwarder_recovers_when_published_generation_closes(
     この順序で接続を拒否されて終了コード1になった。 pyfltr: allow-comment
     """
     state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=False)
-    gate = tmp_path / "gate"
+    gate = tmp_path / "gate-G1"
     refused = tmp_path / "refused"
-    source, _retained, processes = _launchable_source(tmp_path, monkeypatch, setup=_GATED_SHUTDOWN.format(gate=str(gate)))
+    source, _retained, processes = _launchable_source(
+        tmp_path, monkeypatch, setup=_GATED_SHUTDOWN.format(gate=str(tmp_path / "gate"))
+    )
     code = pathlib.Path(service.__file__).resolve().parents[2]
     replacement = None
     with service_lifetime.guard(state_root):
@@ -910,9 +912,9 @@ def test_forwarder_recovers_when_published_generation_closes(
 @pytest.mark.skipif(sys.platform != "linux", reason="公開後に接続口を閉じる順序をSIGTERMで再現する")
 def test_modern_forwarder_lists_after_second_generation_change(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=False)
-    gate = tmp_path / "gate"
+    gates = {name: tmp_path / f"gate-{name}" for name in ("G1", "G2")}
     trace = tmp_path / "attach.log"
-    source, _, processes = _launchable_source(tmp_path, monkeypatch, setup=_GATED_SHUTDOWN.format(gate=str(gate)))
+    source, _, processes = _launchable_source(tmp_path, monkeypatch, setup=_GATED_SHUTDOWN.format(gate=str(tmp_path / "gate")))
     code = pathlib.Path(service.__file__).resolve().parents[2]
     metadata = {
         PROTOCOL_VERSION_META_KEY: "2026-07-28",
@@ -958,27 +960,32 @@ def test_modern_forwarder_lists_after_second_generation_change(tmp_path: pathlib
                     pytest.fail(f"公開先のMCPのツール一覧を受け取る前に転送が終了した: {forwarder.poll()}")
 
                 list_lanes(1)
+                gates["G1"].touch()
                 monkeypatch.setattr(service_forward, "code_identity", lambda *_args: ("G2", "1.0.0"))
                 second = service_forward.ensure_service(caller, source)
                 assert first["process"] != second["process"] and first["epoch"] < second["epoch"]
                 await_condition(lambda: trace.is_file() and trace.read_text(encoding="utf-8").count("attached") == 2)
                 marker = service_alive.marker(directory, second["process"])
                 assert marker.is_file()
-                gate.touch()
+                # pyfltr: allow-comment 旧世代G1は接続口を閉じた後、終了処理の途中のまま最後まで生存する。
+                await_condition(lambda: (tmp_path / f"closed-{processes[0].pid}").is_file())
+                gates["G2"].touch()
                 processes[1].send_signal(signal.SIGTERM)
                 await_condition(lambda: (tmp_path / f"closed-{processes[1].pid}").is_file())
                 assert not marker.exists()
                 # pyfltr: allow-comment 接続拒否後に転送側がG2を可視と判定した直後、次の観測の前にG2を終了させる。
                 visible = tmp_path / "visible"
                 await_condition(lambda: visible.is_file() and visible.read_text(encoding="utf-8") == second["process"])
-                gate.unlink()
+                gates["G2"].unlink()
                 assert processes[1].wait(timeout=15) == 0
                 (tmp_path / "reaped").touch()
                 await_condition(lambda: trace.read_text(encoding="utf-8").count("attached") == 3)
                 list_lanes(2)
                 third = GenerationRegistry(directory).current()
                 assert third is not None and third["process"] not in {first["process"], second["process"]}
+                assert processes[0].poll() is None
                 stdin.close()
                 assert forwarder.wait(timeout=15) == 0
         finally:
-            gate.unlink(missing_ok=True)
+            for gate in gates.values():
+                gate.unlink(missing_ok=True)
