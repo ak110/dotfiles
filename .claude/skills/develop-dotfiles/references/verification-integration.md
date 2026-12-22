@@ -16,15 +16,16 @@
 
 - 統合先の前進や周辺変化による不整合を見逃さないため、統合時の検証は統合準備・統合時のいずれも同一HEADの過去成功を再利用せず毎回判定する。
   例外は失敗で終わった実行の直後の再実行だけで、同じHEADでその実行が成功させた検査を省く（本書「失敗後に直した候補の再実行」）。
-  試験の選定条件と例外、失敗後に対象を絞る条件と全体へ戻る条件、所要の観測は本書「統合時の検証の実装と観測」に従う。
+  試験の選定条件と例外、失敗後に対象を絞る条件と全体へ戻る条件は本書「統合時の検証の実装と観測」に従う。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   失敗した版を他のレーンへ取り込まず、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」に従う。
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
    レーン固有の検証は、統合時の検証も候補のCIも覆わない検証（受入の操作、候補のCIを通さない変更での画面試験など）とし、なければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
-   Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）の変更では、`--review-static`が成功した候補のCI全体を`scripts/ci_candidate.py`で通す。
+   `atk lane handoff`で公開担当へ渡すレーンは、手順2の`scripts/ci_candidate.py`と、統合時の検証（`--integration`）を実行しない。
+   CI全体は`atk lane handoff`が一時ブランチで通すため、`verification`にはレーン固有の検証だけを含める。
+   ほかのレーンは、実行レビューが収束した後に、候補のCI全体を手順2で通す。
    変更モジュールを使う試験はこのCIが実行するため、統合準備では手元で実行しない。
-   手順は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」の手順4にある。
    その結果を`verification`へ含める（統合時の検証`--integration`は候補HEADの成功記録が無いと不合格にする。ただし変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
    担当は統合の種類によらず、レーン固有の検証を統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含める（`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」）。
    統合の種類で変わるのは、その後のCLIの実行だけである。
@@ -47,17 +48,29 @@
    実行レビューの後に候補が変わる（統合先が進んで統合のときにmergeが入る）と、CLIは新HEADの検証を求めて止まる。
    `--run-verification`を付けると、CLIが統合のときに統合先と合成した候補でmanifestの`verification`と`project_verification`を再実行する。
    付けなければ、CLIの`next_action`に従う。
-   `--run-verification`の所要（本書「統合時の検証の実装と観測」の計測と手順2の例外を含む試験範囲）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を統合のときに直す再レビューと比べる。
+   `--run-verification`の所要（試験範囲は本書「統合時の検証の実装と観測」）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を統合のときに直す再レビューと比べる。
    生成物、設定、合成で初めて失敗しうる検査の対象を変えた候補では付け、変更範囲の検証が対象を覆った候補では付けず、選んだ理由を引き継ぎ記録へ残す。
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たるときは、比較に依らず`integration_ready`の前に次を済ませる。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
    その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。
-   `atk run-script lane-run`のレーンでは、この候補のCIと手順2を`scripts/lane_candidate.py`がまとめて実行する。
-2. 手順1で候補のCI全体を通さない候補は、`integration_ready`の報告の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
-   統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告し、当たった条件を統合準備の記録へ残す。
+   `atk run-script lane-run`のレーンでは、手順2と、その前の`--review-static`を`scripts/lane_candidate.py --integration`がまとめて実行する。
+2. 実行レビューが収束したら、`integration_ready`の報告の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行する。
+   このコマンドは、変更にCI全体が要るかを判定し、要るレーンを統合先ごとに1本ずつ通す。
+   - CI全体が要るのは、統合先からの変更に、Pythonファイル、役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）、`.github/`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかがある時か、変更が200件以上の時である。
+     当たらなければ、順番に並ばず終了0で返る。
+   - 終了2は、順番かCIの判定がまだ来ていないことを示す。
+     出力の`次の操作`に従い、同じ引数で再実行する。
+     順番が来た時に統合先が進んでいれば、取り込んで「合成直後の短い検査」と`--review-static`を通してから再実行する。
+   - 成功したら、順番を持ったまま、手順1の`--check-only`、報告、`atk lane integrate`まで続けて進める。
+     その間に、CI全体が要らない変更で統合先が進むことがある。
+     取り込んでから同じコマンドを再実行すると、変更ファイルが重ならない取り込みでは成功を引き継ぐ。
+   - 順番は、統合先へ入った時、CIが失敗した時、候補を直すcommitを足した時、`blocked`を報告した時、担当が終わった時に、次のレーンへ移る。
+     競合を手で解いた取り込みも、候補を直すcommitに数える。
+     手編集のない取り込みと、`.claude/skills/*/SKILL.md`だけの変更（`verified-digest`の更新など）では移らない。
+     直した時は、commitして実行レビューを受けてから、同じコマンドで並び直す。
    更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。
    手元の実環境汚染を防ぐため更新経路の修正は手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
-   当たらなければpushせずに終了0で返り、待つ間に統合先を候補へmergeし直したら新しいHEADで再実行する。
+   並んだ時刻、順番が来た時刻、離れた時刻と理由は、Git共通ディレクトリの`dotfiles-verification-records/integration-turns.json`に残る。
    根拠は`docs/development/design-release.md`「公開前の検証」にある。
 
 ### 合成直後の短い検査
@@ -115,14 +128,6 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 lintへ加える試験は、試験と、試験がimportする補助モジュール（`_testing/`配下、`*_support.py`、`*_test.py`、`conftest.py`）の1段から選び、本体から本体へはたどらない。
 各ファイルの参照は、import、子プロセスへ渡す文字列のコード片のimport、`-m`へ渡す点付きのモジュール名、ファイル名で起動する同じディレクトリのスクリプトである。
 保守不能な個別例外の増殖を防ぐため、選ぶ規則はimport構造から導くこの単一規則に保ち、事象ごとの手書き規則は足さない。
-次の3段落は、この規則でpytestの対象も選んでいた2026年12月8日の暫定化より前の観測である。
-2026年12月8日、直接importだけの選定はpush後のCIで初めて落ちた5系統（補助経由、文字列のコード片、画面試験の印、ファイル名で起動するスクリプトと`perf_controls`の印）を選ばなかった。
-今の規則は失敗を起こした4つの変更で5系統をすべて選び（試験ファイル48→103、94→188、50→88、42→68件）、Pythonファイルを変えた直近40件のcommit（マージを除く、`4b5b9febf`まで）で879→1566件だった。
-所要の増分はPythonファイルを変えたcommit1件あたり平均約1分と見込み、Pythonファイルを変えないcommitには当てはめない。
-この見込みは今の版での部分計測からの推定である（euryale、負荷平均17〜28で94件196秒、画面試験2件96秒、`perf_regression_controls_test.py` 291秒）。
-本体を含む推移的な閉包は全1350ファイルの大半（約950件）を選ぶため採らない。
-全体の所要の観測は、直接importする試験が107件以下の範囲で約36〜114秒（2026年12月5日）、マージ用AWI 27件の候補（pytestへ538ファイル）でeuryaleの負荷平均13〜15なら約919秒、20〜34なら約1626秒（2026年12月7日）だった。
-いずれもlintとpytestを並行させていた版の観測である（lintを先に実行する今の版の所要は未計測）。
 既定のpyfltrの検証は自身の上限（pytest 1500秒、他900秒）と試験ごとの60秒がハングを打ち切る。
 manifestの`verification_timeout`はレーン固有と既定の検証の両方に掛かるため、実行側に上限のない検証を含むときだけ両方の所要を覆う値で渡す。
 渡した場合も、子孫（pyfltr）が共有実行枠を待つ区間は上限に数えず、実行記録の`slot_waits`へ`kind: descendant`で残る。
@@ -161,11 +166,3 @@ manifestの`verification_timeout`はレーン固有と既定の検証の両方�
 失敗の文言には、同じHEADの前の回と失敗した試験が違えば不安定な試験の疑いと試験IDを、時間切れなら止めた時に実行中だった試験を出す。
 試験を特定できなければ、残っていたプロセスの名前とCPU時間を出す。
 統合時の検証を`atk lane integrate`の前に`verify-command`で自分で実行するときは、前回の失敗した実行の`record_path`を同じ環境変数で渡すと、スクリプトの側の上の条件で同じように絞る。
-
-所要の比較（2026年12月8日、euryale、`-n 2`）の代表入力は、統合先`cbff920195`から226ファイルが変わった合成候補で、H1`5e3349804`が試験1ファイルの失敗、H2`27be03474`がその修正である。
-H2で変更前の選定はpytestへ655ファイル（常時対象を除く）を渡す。
-初回の規則は変わった試験70と常時対象82の計151ファイルで157秒（負荷平均9〜16）、絞った再実行は前回の失敗とH1から変わった試験7と常時対象の計88ファイルで76秒（負荷平均15〜16）だった。
-この2つの所要は、各規則の対象を`git diff`で列挙して`pytest -n 2`へ直接渡した再現の値で、`scripts/pyfltr_precommit.py --integration`の経路（lintとpyfltrを含む）では測っていない。
-変更前の全選定は並行レーンの負荷を避けて同じ時点では測らず、同日の統合記録ではH2の全選定が717ファイル554秒（負荷平均19〜20）だった。
-H2で実際に落ちた2ファイルはimportで選ばれる変わっていない試験で、新しい規則ではpush後のCIが検出する。
-H2から次の修正`755f22305`は合成し直した候補で祖先にならず、全体へ戻る。

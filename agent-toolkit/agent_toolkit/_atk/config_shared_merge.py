@@ -1,4 +1,6 @@
-"""private-notesのrebaseで競合した共有設定（`atk-config.json`）をキー単位で合成する。
+"""private-notesのrebaseで競合したファイルのうち、内容の判断が要らないものを合成して続ける。
+
+WIのファイルと経緯は`wi/entry_merge.py`、共有設定（`atk-config.json`）は本モジュールがキー単位で合成する。
 
 共有先へ届かない間にcommitした共有設定は、復帰後の同期で共有先の上へ載せ直す。
 JSONの行単位の比較では、別々のキーの変更でも隣り合う行なら競合するため、
@@ -19,6 +21,7 @@ from typing import Any
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME as FILENAME
+from agent_toolkit._atk.wi import entry_merge, frontmatter
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git_command
 
@@ -116,6 +119,24 @@ def _conflicts(notes: pathlib.Path) -> list[str] | None:
     return None if result.returncode != 0 else [name for name in result.stdout.split("\0") if name]
 
 
+def _entry_stage(notes: pathlib.Path, number: int, name: str) -> str | None:
+    result = git_command.run(["show", f":{number}:{name}"], cwd=notes, check=False, capture_output=True)
+    return frontmatter.decode_entry_text(result.stdout) if result.returncode == 0 else None
+
+
+def _resolve_entry(notes: pathlib.Path, name: str) -> bool:
+    try:
+        base, upstream, local = (_entry_stage(notes, number, name) for number in (1, 2, 3))
+    except UnicodeDecodeError:
+        return False
+    merged = None if upstream is None or local is None else entry_merge.merge(name, base, upstream, local)
+    if merged is None:
+        return False
+    atomic_write(notes / name, merged)
+    git_command.run(["add", "--", name], cwd=notes, check=True, capture_output=True)
+    return True
+
+
 def _resolve(notes: pathlib.Path) -> bool:
     stages = [_stage(notes, number) for number in (1, 2, 3)]
     if any(stage is None for stage in stages):
@@ -135,14 +156,16 @@ def _resolve(notes: pathlib.Path) -> bool:
 
 
 def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], bool]) -> bool:
-    """rebaseの競合が共有設定だけなら合成して続け、rebaseを終えたかを返す。
+    """rebaseの競合を合成して続け、rebaseを終えたかを返す。
 
-    他のファイルも競合している場合は、共有設定だけを合成して止まる。
+    合成できない競合が残る場合は、合成できるファイルだけを解消して止まる。
     rebaseの途中でも共有設定を読めるようにし、残る競合は呼び出し元の手順で解消させる。  pyfltr: allow-comment
     """
     while rebasing(notes):
         conflicts = _conflicts(notes)
-        if not conflicts or FILENAME not in conflicts or not _resolve(notes) or len(conflicts) > 1:
+        if not conflicts:
+            return False
+        if not all([_resolve(notes) if name == FILENAME else _resolve_entry(notes, name) for name in conflicts]):
             return False
         try:
             git_command.run(

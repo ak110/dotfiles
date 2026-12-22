@@ -73,10 +73,6 @@ Claude Code 2.1.304以降の`cc-plugin-sec-default`有効環境では、未登�
 
 ### Stop/SubagentStopフック
 
-#### 遮断の条件と再帰呼び出し対策
-
-`agent-basics:agent-hook-design/SKILL.md`「遮断と警告の選択」に従い、報告体裁や未回収診断は通常の終了を妨げないよう警告で返し、委譲先の空返却は委譲元へ通知する。
-
 #### 入力
 
 `background_tasks`で全体完了と背景処理待ちの一時停止を区別し、Desktop以外では最終応答の記録済みを前提にしない。

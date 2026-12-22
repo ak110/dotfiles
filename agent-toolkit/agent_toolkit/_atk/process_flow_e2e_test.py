@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import sys
 import threading
 from typing import Any
@@ -412,6 +413,32 @@ def test_restart_review_drops_one_wi_from_multi_wi_candidate(flow: _Flow) -> Non
     assert (flow.repo / "src" / f"{_stem(flow, first)}.py").is_file()
     assert not (flow.repo / "src" / f"{_stem(flow, second)}.py").exists()
     assert _state(flow, first) == "adopted" and _state(flow, second) == "processing"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Gitのhookから統合のプロセスを強制終了する準備がPOSIXのシグナルを使う")
+@pytest.mark.cpu_limit(5.0, reason="統合先の更新の直後に別プロセスの統合を強制終了し、同じコマンドで採用まで再開する。")
+def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) -> None:
+    first, _, record, head = _one_lane(flow)
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+    pid = flow.tmp / "pid"
+    hook = flow.repo / ".git" / "hooks" / "post-merge"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(f"#!/bin/sh\nkill -9 $(cat '{pid}')\n", encoding="utf-8")
+    hook.chmod(0o755)
+    argv = ("lane", "integrate", "--record", record["record_path"], "--reviewed-head", head, "--manifest", str(manifest))
+    with subprocess.Popen(
+        lane_integration_steps.atk_script(*argv, "--run-verification"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    ) as process:
+        pid.write_text(str(process.pid), encoding="utf-8")
+        output, _ = process.communicate(timeout=60)
+    hook.unlink()
+    assert process.returncode == -9, output
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head
+    assert json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]["phase"] == "verified"
+
+    code, result, err = _integrate(flow, record, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", (result, err)
+    assert _state(flow, first) == "adopted"
 
 
 @pytest.mark.cpu_limit(2.0, reason="他レーンによる先行統合の後のマージなしの統合を公開CLIで通す。")

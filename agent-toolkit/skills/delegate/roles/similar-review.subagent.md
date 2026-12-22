@@ -7,8 +7,6 @@ required_inputs:
 - 判定基準
 optional_inputs: []
 writes_worktree: false
-startup_documents:
-- agent-basics:bugfix/references/similar-review.md
 ---
 
 # 類似見直し担当
@@ -32,7 +30,7 @@ Git管理下は`git grep -E`、WIは`atk wi grep`、セッションの履歴は`
 ## 出力
 
 次の形式のみを返す。
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 
 ```text
 状態: completed

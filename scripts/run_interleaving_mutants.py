@@ -157,6 +157,22 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "merge-takes-local",
+        "性質2（合成した時は両方の更新が残る）",
+        ("test_every_interleaving_keeps_sync_contract[merge]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "shared-attachment-total",
+        "性質1（操作の終了時）",
+        ("test_every_interleaving_keeps_sync_contract[attach-separate-clones]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "first-seq-always-one",
         "追加したWIは示した名前で残る",
         ("test_every_interleaving_keeps_sync_contract[same-second-add]",),
@@ -307,6 +323,24 @@ MUTANTS = (
         "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT",
         "approval-state-ignored",
         "性質1: 承認の回数を超えて許可した",
+    ),
+    Mutant(
+        "scripts/integration_turn_interleaving_test.py",
+        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
+        "dead-worker-keeps-turn",
+        "性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない",
+    ),
+    Mutant(
+        "scripts/integration_turn_interleaving_test.py",
+        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
+        "newcomer-goes-first",
+        "性質11:",
+    ),
+    Mutant(
+        "scripts/integration_turn_interleaving_test.py",
+        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
+        "fix-keeps-turn",
+        "性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない",
     ),
 )
 

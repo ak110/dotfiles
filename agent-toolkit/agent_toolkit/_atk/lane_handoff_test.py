@@ -1,12 +1,21 @@
 import json
 import pathlib
+from typing import Any
 
 import pytest
 
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.process_flow_support import _add_awi, _create_lane, _Flow, _generate
+from agent_toolkit._testing.process_flow_support import (
+    _add_awi,
+    _claim,
+    _create_lane,
+    _edit_elsewhere,
+    _Flow,
+    _generate,
+    _implement,
+)
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 
 pytestmark = [
@@ -98,3 +107,78 @@ def test_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch, incomplete: bool)
     assert flow.atk(*args)[0] == 0
     assert len(sent) == 1
     assert json.loads(flow.ok("lane", "delete", "--record", record["record_path"]))["removed"] == ["lane-01"]
+
+
+def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, dict[str, Any], pathlib.Path, str, list[str]]:
+    """CIに合格する1件のレーンと、その引き渡しの引数を返す。  pyfltr: allow-comment"""
+    wi = _add_awi(flow, "first")
+    selection, _ = _generate(flow, {wi: "lane-01"})
+    record = _create_lane(flow, selection, "lane-01")
+    bare = git_repository.init_bare_repository(flow.tmp / "lane-origin.git")
+    git = lane_records.git
+    monkeypatch.setattr(
+        lane_records, "git", lambda repo, *argv: git(repo, *(str(bare) if value == "origin" else value for value in argv))
+    )
+    git(flow.repo, "push", "--quiet", str(bare), "HEAD:refs/heads/main")
+    head = _implement(flow, record, wi)
+    report = flow.tmp / "result"
+    report.write_text("検証と実行レビューに合格した。", encoding="utf-8")
+    monkeypatch.setattr(merge_verification, "check", lambda _text, *, head: merge_verification.Verification(f"CI成功: {head}"))
+    args = ["lane", "handoff", "--record", record["record_path"], "--reviewed-head", head, "--result", str(report)]
+    return wi, record, bare, head, args
+
+
+def _delete(flow: _Flow, record: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    code, out, _ = flow.atk("lane", "delete", "--record", record["record_path"])
+    return code, json.loads(out)
+
+
+@pytest.mark.parametrize("progress", ["claimed", "observing", "adopted"])
+def test_handed_off_lane_is_removed_whatever_the_publisher_does(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, progress: str
+) -> None:
+    wi, record, bare, head, args = _ready_handoff(flow, monkeypatch)
+    flow.ok(*args)
+
+    def edit(data: dict[str, Any], body: str) -> str:
+        if progress == "adopted":
+            data["state"] = "adopted"
+            return body
+        _claim(data, body)
+        if progress == "observing":
+            data.pop("merge_branch")
+            return f"{body.rstrip()}\n\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 実装commit: {head}\n"
+        return body
+
+    _edit_elsewhere(flow, wi, edit)
+    if progress != "claimed":
+        git_repository.run_git(bare, "update-ref", "-d", f"refs/heads/handoff/lane-01-{head}")
+    draft = pathlib.Path(record["worktree"]) / "draft"
+    draft.write_text("未commit", encoding="utf-8")
+    code, result = _delete(flow, record)
+    assert code == 1 and "未commitまたは未追跡" in result["retained"][0]["reason"]
+    draft.unlink()
+    code, result = _delete(flow, record)
+    assert code == 0 and result["removed"] == ["lane-01"], result
+    assert "returned_wis" not in result
+
+
+def test_stopped_handoff_finishes_after_publisher_started(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi, record, _, _, args = _ready_handoff(flow, monkeypatch)
+    save = lane_records.save
+
+    def stopped(path: pathlib.Path, value: dict[str, Any]) -> None:
+        if "handoff" in value:
+            raise OSError("登録を保存できない")
+        save(path, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_records, "save", stopped)
+        assert flow.atk(*args)[0] != 0
+    _edit_elsewhere(flow, wi, _claim)
+    before = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
+    code, out, err = flow.atk(*args)
+    assert code == 0 and json.loads(out)["finished"] == [wi], err
+    assert git_repository.git_output(flow.notes, "rev-parse", "HEAD") == before
+    code, result = _delete(flow, record)
+    assert code == 0 and result["removed"] == ["lane-01"], result

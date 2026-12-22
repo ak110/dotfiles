@@ -38,10 +38,6 @@ Codexの`apply_patch`はmatcherでは`Edit`・`Write`の別名に一致し、入
 `PreToolUse`終了コード2の標準エラー出力はこの上限の対象外である。
 上限超過分は一時ファイルパスと先頭最大2,000文字のプレビューに置き換わり、モデルへ自動読取は促されない（Claude Code 2.1.332以降の遮断・失敗ログ短縮はこれとは別仕様である）。
 
-## UserPromptSubmit
-
-ターンの応答生成前に`hookSpecificOutput.additionalContext`（Claude Codeでは標準出力テキストも可）でユーザー発話の前にコンテキストを差し込む。
-
 ## Stop/SubagentStopの入力
 
 共通入力は`session_id`、`prompt_id`、`transcript_path`、`cwd`、`permission_mode`、`effort`、`hook_event_name`などである。

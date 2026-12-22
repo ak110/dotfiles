@@ -111,7 +111,7 @@ dev = [
 pytest-impact = ["testscope==0.4.2"]
 
 [tool.agent-toolkit.lane-integration]
-# atk lane integrateがこのargvの末尾に統合先OIDを渡す。試験の選定は.claude/skills/develop-dotfiles/references/verification-publishing.md「統合時の検証の実装と観測」。
+# atk lane integrateがこのargvの末尾に統合先OIDを渡す。試験の選定は.claude/skills/develop-dotfiles/references/verification-integration.md「統合時の検証の実装と観測」。
 verification = [
     "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--verification-manages-slot", "--integration",
 ]
@@ -122,7 +122,11 @@ list = ["uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--lis
 
 [tool.agent-toolkit.lane-run]
 # lane-runは{target_branch}を登録済みの統合先ブランチ名に置き換え、末尾に分岐点のOIDを渡す。
+# verificationはレビューの前、integration-verificationは統合先を取り込んだ後に実行する。
 verification = ["uv", "run", "--frozen", "python", "scripts/lane_candidate.py", "--target-branch", "{target_branch}"]
+integration-verification = [
+    "uv", "run", "--frozen", "python", "scripts/lane_candidate.py", "--target-branch", "{target_branch}", "--integration",
+]
 verification-retry-exit-code = 75
 
 [tool.agent-toolkit.pick-wi-check]

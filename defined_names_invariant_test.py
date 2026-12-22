@@ -104,6 +104,6 @@ def test_reports_missing_skill_and_absent_name(tmp_path: pathlib.Path) -> None:
 
 def test_reports_missing_glossary(tmp_path: pathlib.Path) -> None:
     (tmp_path / _ENTRY_PATH).parent.mkdir(parents=True)
-    (tmp_path / _ENTRY_PATH).write_text("# atk-mode\n\n## 場面とスキル\n", encoding="utf-8")
+    (tmp_path / _ENTRY_PATH).write_text("# atk-mode\n\n## 手段の選び方\n", encoding="utf-8")
 
     assert _find_violations(tmp_path) == [f"{_ENTRY_PATH}: 「{_GLOSSARY_HEADING}」に項目が無い"]

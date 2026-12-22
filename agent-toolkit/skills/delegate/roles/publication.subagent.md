@@ -78,5 +78,5 @@ CI記録: <既存のCI記録の所在>
 再開位置: agent-toolkit:process-wi/SKILL.md「CI修正」
 ```
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 `CI実行対象外`は`wait_ci.py`終了8の出力とローカル検証成功を記し、CI照会不能や前提不足は`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能の受渡し」で返す。
