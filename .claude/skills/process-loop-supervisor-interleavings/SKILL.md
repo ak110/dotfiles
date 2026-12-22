@@ -1,5 +1,5 @@
 ---
-verified-digest: e9540c1dfbe14e27b914b4b653b346a074021c0b737025d5822bba55513c3458
+verified-digest: e65340339bb11ef181220b3860722b2fa706ebc1cdc965cf7f8edc84f105d50f
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -155,6 +155,11 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
 
 ## 範囲と結果
+
+2026年12月22日、停止を求められた時に、結果を保留したオーケストレーターと上限の解除を待つオーケストレーターを止めてから終わるようにした（WI 20261222-114312-002）。
+Linuxで全範囲47件が成功し、変異9件を検出した。
+点検回数は従量課金なし・ありの順に、`short`が6046・5916回、`wide`が515026・503049回、`deep`が668891・663581回で、終了待ちは直前と同じだった。
+結果の保留は代用が起こさないため、`supervisor_delivery_test.py`の`test_stop_ends_an_orchestrator_that_keeps_resuming_its_turn`が直接確かめる。
 
 2026年12月22日、下の2つの変更（終了待ちと、WI 20261222-101825-001の待機記録・伝言・状態の読み取り）を合わせた。
 Linuxで通常範囲39件が成功した。

@@ -434,7 +434,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
         )
         return 0
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
-    message = "停止を求めた。スーパーバイザーはオーケストレーターのturnの区切りで止まる。担当とWIのリースはそのまま残る"
+    message = "停止を求めた。新しいレーンを始めず、オーケストレーターのturnの区切りで止まる。担当とWIのリースはそのまま残る"
     if service.supported() and service.unit_path().exists():
         message += "。サービスは有効のままなので、PCの再起動後に再び起動する"
         message += f"（止めたままにするなら設定{service.SETTING}をfalseにする）"
