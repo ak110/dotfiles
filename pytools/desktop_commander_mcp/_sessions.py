@@ -353,6 +353,9 @@ class UpstreamSessions:
     def _probe_alive_locked(self, upstream: str, headers: dict[str, str]) -> bool:
         try:
             connection, response = self._send("GET", b"", _ensure_session(headers, upstream), _PROBE_TIMEOUT)
+        except TimeoutError:
+            # 高負荷で応答が遅いだけのセッションを捨てない。消えていれば次のPOSTの404で作り直す。  pyfltr: allow-comment
+            return True
         except OSError, http.client.HTTPException:
             return False
         try:

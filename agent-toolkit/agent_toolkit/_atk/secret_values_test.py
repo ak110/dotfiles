@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._atk import secret_values
+from agent_toolkit._atk import config_settings, secret_values
 from agent_toolkit._common import storage_locations
 from agent_toolkit._testing.config_support import _config_file, _isolate_platformdirs, _main
 
@@ -255,6 +255,19 @@ def test_unreadable_source_keeps_the_rest_and_is_named(monkeypatch):
     if os.name != "nt" and os.geteuid() != 0:  # 権限を外しても、Windowsと管理者では読める。  # pyfltr: allow-comment
         assert catalog.problems == ("~/.config/gh/hosts.yml",)
     assert secret_values.redact("fx-corp-31", catalog) == secret_values.marker("MYCORP_API_KEY")
+
+
+@pytest.mark.parametrize("content", ["{broken,", "[]"])
+def test_broken_config_is_named_and_shared_settings_still_protect(tmp_path, monkeypatch, content):
+    config_settings.config_file_path().parent.mkdir(parents=True, exist_ok=True)
+    config_settings.config_file_path().write_text(content, encoding="utf-8")
+    shared = tmp_path / "shared.json"
+    shared.write_text(json.dumps({"protected_env_names": "MYCORP_PLAIN"}), encoding="utf-8")
+    monkeypatch.setattr(config_settings, "shared_settings_path", lambda: shared)
+    monkeypatch.setenv("MYCORP_PLAIN", "fx-corp-31")
+    catalog = secret_values.collect()
+    assert catalog.problems == ("atk config",)
+    assert secret_values.redact("fx-corp-31", catalog) == secret_values.marker("MYCORP_PLAIN")
 
 
 _EXPRESSIONS = "\n".join(

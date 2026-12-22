@@ -5,6 +5,7 @@
 ## 開発環境の容量レポート
 
 通常実行ではテキストで容量を表示し、`--report-dir`を指定するとローカルHTML（`report.html`）と増減履歴（`history.csv`）を保存する。
+読めないディレクトリがあれば、通常実行でもその場所をstderrへ表示し、終了コード1で終わる。
 
 ```bash
 dirsize --report-dir ./capacity-report --exclude ./private-data .

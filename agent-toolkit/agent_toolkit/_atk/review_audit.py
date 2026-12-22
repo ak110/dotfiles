@@ -90,11 +90,20 @@ def _validate_identifiers(identifiers: list[str]) -> None:
 def _read_records(path: Path) -> dict[str, dict[str, Any]]:
     try:
         records = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, json.JSONDecodeError:
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as error:
+        raise _unreadable_records(path, str(error)) from error
     if not isinstance(records, dict):
-        return {}
+        raise _unreadable_records(path, "JSONのobjectではない")
     return records
+
+
+def _unreadable_records(path: Path, reason: str) -> _next_action.ActionableError:
+    return _next_action.ActionableError(
+        f"判定済みの記録{path}を読めない: {reason}",
+        next_action="一時的な失敗なら再実行し、内容が壊れていれば別名へ移してから再実行する（移すと判定済みの対象が未判定へ戻る）",
+    )
 
 
 def _repository_records(records: dict[str, dict[str, Any]], repository: str) -> dict[str, Any]:

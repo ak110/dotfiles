@@ -7,6 +7,9 @@ import json
 import pathlib
 import queue
 import threading
+import time
+import types
+import urllib.parse
 
 import pytest
 
@@ -25,6 +28,7 @@ class _Gateway(http.server.ThreadingHTTPServer):
         self.initialize_params: list[dict[str, object]] = []
         self.accepts_initialize = True
         self.conflict_on_get = False
+        self.get_released: threading.Event | None = None
         self.streams: dict[object, queue.SimpleQueue[list[dict[str, object]]]] = {}
         self.cancelled: list[object] = []
         self.requests: list[dict[str, object]] = []
@@ -54,6 +58,9 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
         del format, args
 
     def do_GET(self) -> None:
+        if self.gateway.get_released is not None:
+            self.gateway.get_released.wait(10)
+            return
         if self.headers.get("Mcp-Session-Id") in self.gateway.sessions and self.gateway.conflict_on_get:
             self._reply(409, {"error": "Only one SSE stream is allowed per session"})
             return
@@ -131,7 +138,7 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
 
 class _Client:
     def __init__(self, port: int) -> None:
-        self._port = port
+        self.port = port
 
     def send(
         self, method: str, session: str | None, message: dict[str, object] | None = None, token: str = _TOKEN
@@ -139,7 +146,7 @@ class _Client:
         headers = {"Authorization": f"Bearer {token}", "MCP-Protocol-Version": "2025-11-25"}
         if session is not None:
             headers["Mcp-Session-Id"] = session
-        connection = http.client.HTTPConnection("127.0.0.1", self._port, timeout=10)
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         with contextlib.closing(connection):
             connection.request(method, "/mcp", body=json.dumps(message).encode() if message else None, headers=headers)
             response = connection.getresponse()
@@ -265,6 +272,19 @@ def test_multiple_clients_share_one_upstream_session_and_survive_single_delete(g
     assert len(gateway.sessions) == 1
 
 
+def test_slow_probe_keeps_the_shared_session(gateway: _Gateway, client: _Client, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = client.open()
+    monkeypatch.setattr(_sessions, "_PROBE_TIMEOUT", 0.1)
+    gateway.get_released = threading.Event()
+    try:
+        second = client.open()
+        assert client.send("DELETE", first)[0] == 200
+    finally:
+        gateway.get_released.set()
+    assert client.call(second)[0] == 200
+    assert len(gateway.initialize_params) == 1
+
+
 def test_restarted_proxy_keeps_the_upstream_session(
     gateway: _Gateway, client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -329,3 +349,52 @@ def test_conflicting_get_stream_returns_method_not_allowed(gateway: _Gateway, cl
     session = client.open()
     gateway.conflict_on_get = True
     assert client.send("GET", session)[0] == 405
+
+
+def test_owner_can_approve_while_others_keep_failing(
+    client: _Client, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    redirect = "https://client.example/callback"
+    (tmp_path / "owner_code").write_text("correct", encoding="utf-8")
+    (tmp_path / "cookie_secret").write_text("secret", encoding="utf-8")
+    (tmp_path / "store.json").write_text(
+        json.dumps(
+            {"clients": {"cli": {"secret": "s", "redirect_uris": [redirect]}}, "codes": {}, "access": {}, "refresh": {}}
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server, "OWNER_CODE_FILE", str(tmp_path / "owner_code"))
+    monkeypatch.setattr(server, "COOKIE_SECRET_FILE", str(tmp_path / "cookie_secret"))
+    monkeypatch.setattr(server, "_auth_fails", {})
+    clock = [1000.0]
+    monkeypatch.setattr(server, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: clock[0]))
+
+    def approve(code: str, forwarded: str) -> tuple[int, str | None]:
+        connection = http.client.HTTPConnection("127.0.0.1", client.port, timeout=10)
+        try:
+            form = urllib.parse.urlencode({"client_id": "cli", "redirect_uri": redirect, "owner_code": code})
+            connection.request(
+                "POST",
+                "/oauth/authorize",
+                form,
+                {"Content-Type": "application/x-www-form-urlencoded", "X-Forwarded-For": forwarded},
+            )
+            response = connection.getresponse()
+            response.read()
+            return response.status, response.getheader("Retry-After")
+        finally:
+            connection.close()
+
+    for number in range(server.AUTH_FAIL_MAX):
+        assert approve("wrong", f"198.51.100.{number}, 203.0.113.1") == (403, None)
+        assert approve("wrong", f"2001:db8::{number + 1}") == (403, None)
+        assert approve("wrong", "::ffff:198.51.100.200") == (403, None)
+    limit = str(server.AUTH_FAIL_WINDOW)
+    assert approve("correct", "203.0.113.1") == (429, limit)
+    assert approve("correct", "2001:db8::ffff") == (429, limit)
+    assert approve("correct", "198.51.100.200") == (429, limit)
+
+    assert approve("correct", "::ffff:192.0.2.1")[0] == 302
+
+    clock[0] += server.AUTH_FAIL_WINDOW + 1
+    assert approve("correct", "203.0.113.1")[0] == 302
