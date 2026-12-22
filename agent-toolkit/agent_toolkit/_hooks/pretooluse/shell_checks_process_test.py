@@ -153,7 +153,8 @@ class TestBashProcessKillByPattern:
             env={**os.environ, "LC_ALL": "C"},
             check=False,
         )
-        assert result.returncode == 129
+        # pyfltr: allow-comment -- `-h`の終了コードは、git 2.56から129ではなく0になった。
+        assert result.returncode in {0, 129}
         required: set[str] = set()
         for line in (result.stdout + result.stderr).splitlines():
             declaration = re.match(r"^\s+(-.*?)\s+<[^>]+>", line)
