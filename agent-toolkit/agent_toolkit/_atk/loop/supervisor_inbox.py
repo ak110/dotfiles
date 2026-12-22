@@ -268,6 +268,8 @@ class Inbox(Audits):
             # 旧版が保存した項目は、直接の対象だけを持つ。  # pyfltr: allow-comment
             revoked = {*item.get("revokes", ()), item.get("release"), item.get("replaces")}
             index = next((i for i, row in enumerate(st.kept) if row["id"] in revoked), len(st.kept))
+            conditions = (row.get("until") for row in st.kept if row["id"] in revoked)
+            replaced_until = next(filter(None, conditions), None)
             st.kept = [row for row in st.kept if row["id"] not in revoked]
             if (
                 item.get("keep")
@@ -278,7 +280,7 @@ class Inbox(Audits):
                 row: KeptInstruction = {"id": item["id"], "text": item["text"], "at": now}
                 if item.get("said_at") is not None:
                     row["said_at"] = item["said_at"]
-                if until := item.get("until"):
+                if until := item.get("until") or replaced_until:
                     row["until"] = until
                 st.kept.insert(index, row)
         if st.kept != before:

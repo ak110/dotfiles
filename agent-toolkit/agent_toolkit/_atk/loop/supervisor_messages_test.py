@@ -640,3 +640,30 @@ def test_a_changed_instruction_never_returns_whichever_receipt_settles_first(
     assert "途中の指示" not in "".join(text for _, text in ops.sent)
     assert ("やめる" if change == "release" else "消さない") in "".join(text for _, text in ops.sent)
     assert [row["text"] for row in supervisor.state.kept] == ([] if change == "release" else ["消さない"])
+
+
+def test_the_release_condition_survives_replacing_an_instruction_known_only_from_the_contract(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """受付に記録の無い指示の外す条件は、続けて置き換えても残る。  pyfltr: allow-comment"""
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
+    target = "msg-1-legacy-1"
+    supervisor.state.kept = [{"id": target, "text": "古い指示", "at": NOW, "until": "条件X"}]
+    for offset, text in enumerate(["1回目", "2回目"]):
+        request: message_box.Message = {"at": NOW, "replaces": target, "text": text}
+        target = f"msg-{message_box.post(notes, request, target=target, known=[target]).stem}"
+        ops.status[orchestrator] = "completed"
+        supervisor.step(NOW + 100 + offset * 700, "gen-1")
+    assert [(row["text"], row.get("until")) for row in supervisor.state.kept] == [("2回目", "条件X")]
+
+
+def test_a_replacement_saved_by_an_older_version_keeps_the_release_condition(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧版が保存した未配達の置き換えは、置き換える指示の外す条件を引き継ぐ。  pyfltr: allow-comment"""
+    supervisor, orchestrator, _ = boxed(tmp_path, ops, monkeypatch)
+    supervisor.state.kept = [{"id": "msg-a", "text": "古い指示", "at": NOW, "until": "条件X"}]
+    supervisor.state.pending.append({"id": "msg-b", "text": "新しい指示", "replaces": "msg-a", "keep": True})
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 100, "gen-1")
+    assert [(row["text"], row.get("until")) for row in supervisor.state.kept] == [("新しい指示", "条件X")]
