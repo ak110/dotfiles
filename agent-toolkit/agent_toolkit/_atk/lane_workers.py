@@ -153,7 +153,7 @@ def _conflict(lane: Lane, holder: str, action: str) -> LaneWorkerConflict:
 def reserve(lane: Lane, *, excluded: Collection[str] = (), lane_run_owner: bool = False) -> Generator[None]:
     """登録簿へ載るまでの起動・再開を予約する。抜けた時に自分の予約だけを消す。  pyfltr: allow-comment
 
-    `excluded`は、終了を確かめた交代元の担当か、再開する本人とする。
+    `excluded`は、終了を確かめた交代元の担当か、再開するsession自身とする。
     """
     path = _reservation(lane)
     token = uuid.uuid4().hex

@@ -298,7 +298,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
     ) -> AsyncGenerator[None]:
         """レーン担当の起動か再開なら、登録簿へ載るまで同じレーンの別の担当を止める。  pyfltr: allow-comment
 
-        `replaces`は、終了を確かめた交代元か、再開する本人とする。
+        `replaces`は、終了を確かめた交代元か、再開するsession自身とする。
         """
         scopes = contextlib.ExitStack()
         reserved = False
