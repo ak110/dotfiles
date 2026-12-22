@@ -38,6 +38,7 @@ description: >
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
 | `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
 | レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` の事例対応と評価の手順 |
+| 週次の指示の削減の試行（`review-session`の`ablation`）を行う | `.claude/skills/agent-toolkit-edit/references/ablation.md` |
 | 確認要否を定める条文を変える | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` の対象条文、課題と比較手順 |
 
 ## 内部仕様の索引

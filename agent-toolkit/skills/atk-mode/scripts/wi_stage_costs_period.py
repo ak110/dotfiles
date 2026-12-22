@@ -23,7 +23,7 @@ from wi_stage_costs_records import (
     _Usage,
     load_table_records,
 )
-from wi_stage_costs_use import USES
+from wi_stage_costs_use import USES, split_document
 
 WEEKLY_TARGET = 900
 """1週間に処理し続ける採用の目標（マージ用を含む）。週の枠で続けられる1件あたりの費用の分母。
@@ -132,6 +132,7 @@ def period_price(
     roles: dict[str, float] = collections.defaultdict(float)
     methods: dict[str, float] = collections.defaultdict(float)
     by_use: dict[str, dict[str, float]] = {use: collections.defaultdict(float) for use in USES}
+    by_document: dict[str, float] = collections.defaultdict(float)
     conversations = {}
     wakes: dict[str, dict[str, Any]] = collections.defaultdict(
         lambda: {"turns": set(), "responses": 0, "known_usd": 0.0, "context": 0, "tokens": collections.defaultdict(int)}
@@ -213,7 +214,10 @@ def period_price(
                     runs.add(sid, role, response.usd)
                 roles[role] += response.usd
                 for use, part in uses.items():
-                    by_use[use][usage.runtime or "不明"] += part
+                    kind, document = split_document(use)
+                    by_use[kind][usage.runtime or "不明"] += part
+                    if document is not None:
+                        by_document[document] += part
                 for method, part in shares.items():
                     methods[method] += response.usd * part
         if sid in lanes:
@@ -256,6 +260,7 @@ def period_price(
         "by_model": by_model,
         "known_usd_by_role": roles,
         "known_usd_by_use": by_use,
+        "known_usd_by_document": dict(sorted(by_document.items(), key=lambda item: -item[1])),
         "methods": method_costs(methods, processed, adopted, integrated_wis(lane_runs), has_wi_data, WEEKLY_TARGET),
         "lane_runs": runs.report(),
         "orchestrator_wakes": _wake_costs(wakes),

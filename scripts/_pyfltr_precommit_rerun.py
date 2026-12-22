@@ -177,16 +177,21 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
     if any(not run["summary"] or run["summary"].get("exit") != 0 for run in tests[:-1]):
         return None, "印付きの試験の段の前のpytestが成功していない"
     summary = pytest_run["summary"] or {}
-    command = next((item for item in pytest_run["commands"] if item.get("command") == "pytest"), None)
+    # 長い実行では、経過を示す`running`の行が終了の行より先に並ぶ。  pyfltr: allow-comment
+    command = next(
+        (item for item in pytest_run["commands"] if item.get("command") == "pytest" and item.get("status") != "running"), None
+    )
     if (
         summary.get("exit") in {None, 0}
         or summary.get("completion") != "completed"
         or command is None
         or command.get("status") != "failed"
         or command.get("rc") != 1
-        or command.get("truncated")
     ):
-        return None, "前回のpytestが試験の失敗だけで完了していない（時間切れ・収集の失敗・異常終了・出力の切り詰めを含む）"
+        return None, "前回のpytestが試験の失敗だけで完了していない（時間切れ・収集の失敗・異常終了を含む）"
+    # `truncated`は生の出力の抜粋にも付く。失敗の一覧を切り詰めた時だけ`diagnostics_total`を持つ。  pyfltr: allow-comment
+    if "diagnostics_total" in (command.get("truncated") or {}):
+        return None, "前回の失敗の一覧が切り詰められている"
     diagnostics = [item for item in pytest_run["diagnostics"] if item.get("command") == "pytest"]
     files = {item.get("file") for item in diagnostics}
     if not files or not all(isinstance(name, str) and name.endswith("_test.py") for name in files):
