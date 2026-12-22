@@ -18,14 +18,16 @@ from agent_toolkit._atk.wi import lease_owner as _lease_owner
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi.constants import (
+    WI_PRIORITIES,
     WI_PROCESSABLE_STATES,
     WI_STATE_PROCESSING,
     WI_STATES,
-    WI_TYPE_AWI,
     WI_TYPE_UWI,
+    Priority,
     is_confirm_plan,
     is_detailed,
-    is_when_idle,
+    priority_field,
+    priority_of,
 )
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_body_summary
@@ -118,7 +120,7 @@ class CandidateRecord(TypedDict):
     confirm_plan: bool
     depends_on: object
     has_merge_branch: bool
-    when_idle: NotRequired[bool]
+    priority: NotRequired[Priority]
     merge_branch: str | None
     summary: str
     body: str
@@ -225,7 +227,7 @@ class RepositorySnapshot:
                 "depends_on": metadata.get("depends_on", []),
                 "has_merge_branch": merge_branch is not None,
                 "merge_branch": merge_branch,
-                **({"when_idle": True} if kind == WI_TYPE_AWI and is_when_idle(metadata) else {}),
+                **priority_field(metadata, kind),
                 "summary": uwi_body_summary(text, sys.maxsize) if kind == WI_TYPE_UWI else body_summary(text, sys.maxsize),
                 "body": text,
                 "staleness": staleness(text, self.repository.worktree, now, base=base),
@@ -236,14 +238,14 @@ class RepositorySnapshot:
         ]
 
 
-def marked_when_idle(text: str, kind: str | None) -> bool:
-    return kind == WI_TYPE_AWI and is_when_idle((parse_frontmatter(text) or ({}, ""))[0])
+def text_priority(text: str, kind: str | None) -> Priority:
+    return priority_of((parse_frontmatter(text) or ({}, ""))[0], kind)
 
 
 def selection_candidates(
     entries: tuple[_wi_entries.EntryRecord, ...], readiness: ReadinessResult
 ) -> tuple[_wi_entries.EntryRecord, ...]:
-    """候補を古い順に並べ、後回しのWIは印のないWIの後ろに置く。  pyfltr: allow-comment"""
+    """候補を優先度の順に並べ、同じ優先度では古い順にする。  pyfltr: allow-comment"""
     names = {*readiness.ready, *readiness.internal_dependency_waits}
     unique: dict[tuple[str, str], _wi_entries.EntryRecord] = {}
     for entry in entries:
@@ -254,7 +256,10 @@ def selection_candidates(
             continue
         unique.setdefault((repo, path.name), entry)
     return tuple(
-        sorted(unique.values(), key=lambda entry: (marked_when_idle(entry[2], entry[4]), entry[0].name, entry[1] or ""))
+        sorted(
+            unique.values(),
+            key=lambda entry: (WI_PRIORITIES.index(text_priority(entry[2], entry[4])), entry[0].name, entry[1] or ""),
+        )
     )
 
 
@@ -386,7 +391,7 @@ def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
             else "選定の対象リポジトリがない"
         )
         print(f"{_outcome.INFO_PREFIX}{reason}", file=sys.stderr)
-    for record in sorted(records, key=lambda row: (row.get("when_idle", False), row["filename"])):
+    for record in sorted(records, key=lambda row: (WI_PRIORITIES.index(row.get("priority", "normal")), row["filename"])):
         public = {key: value for key, value in record.items() if key != "body"}
         print(json.dumps(public, ensure_ascii=False, separators=(",", ":")))
 

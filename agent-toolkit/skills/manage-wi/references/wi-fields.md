@@ -30,11 +30,15 @@ WIの待機手段・所有押さえ・主要frontmatterキーの動作を示す�
 基本属性（`target_repo`・`target_branch`・`type`・`kind`・`depends_on`・`cooldown_until`・`cooldown_reason`・`source`・`proposal_id`）はCLIまたは原稿frontmatterで指定する。
 UWI用の`question_type`・`choices`・`scope`およびマージAWI用の`merge_branch`・`merge_ci_workflow`・`merge_local_verification`も目的に応じて指定する。
 
-### 後回し
+### 優先度
 
-AWIに`when_idle: true`を付けると、候補の一覧で印のないWIの後ろに「後回し」と付けて並び、割り当ても後になる。
-着手の可否は変えないため、印のないWIが残っていても割り当てる。
-割り当てる条件は`agent-toolkit:process-wi/references/selection.md`「選定」に従う。
-依存の版を止めているAWIのように、修正版の公開へ早く気付くほどよいものには付けない。
-公開の確認は短時間で済むため、間隔を延ばした`--cooldown-until`にせず、`--recheck`で毎日確かめる。
-印を外すには`atk wi edit`の原稿で`when_idle: false`を指定する。
+AWIの`priority`は、割り当ての順を`high`・`normal`・`low`で決める（省略は`normal`）。
+割り当ての順は`agent-toolkit:process-loop/references/judgments.md`「選定」にある。
+登録する人が付け、理由が本文から分かるように書く。
+変える時は`atk wi edit`の原稿に`priority: <値>`を書く。
+
+- `high`: 着手が数時間遅れると、決まった期限を過ぎるか、ユーザーの作業が止まり続けるか、データが失われるもの。
+  公開・CI・process-loopの進みを妨げる不具合、改善、再発防止、費用や速度の対策は`normal`にする。
+- `low`: `agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の区分3に当たる不具合と、ユーザーが後でよいと指定したもの。
+  依存の版を止めているAWIのように、修正版の公開へ早く気付くほどよいものは`normal`にする。
+  公開の確認は短時間で済むため、間隔を延ばした`--cooldown-until`にせず、`--recheck`で毎日確かめる。

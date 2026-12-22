@@ -41,7 +41,7 @@ def _change(notes: pathlib.Path, name: str, old: str, new: str) -> None:
 
 @pytest.fixture(name="place")
 def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """未割当・一括着手可・レーンの2件・他の場所の処理中・取り込み待ち・後回しの印の未割当と、動作中・停止・統合済みのレーンを置く。
+    """未割当・一括着手可・レーンの2件・他の場所の処理中・取り込み待ち・lowの未割当と、動作中・停止・統合済みのレーンを置く。
 
     pyfltr: allow-comment
     """
@@ -55,7 +55,7 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     _change(notes, together, "type: awi\n", f"type: awi\ndepends_on: [{unassigned}]\n")
     _change(notes, elsewhere, "state: inbox\n", f"state: processing\n{HELD_LEASE}")
     _change(notes, merge, "type: awi\n", "type: awi\nmerge_branch: feat/done\n")
-    _change(notes, idle, "type: awi\n", "type: awi\nwhen_idle: true\n")
+    _change(notes, idle, "type: awi\n", "type: awi\npriority: low\n")
     _change(notes, done, "state: inbox\n", "state: adopted\n")
     git_repository.init_repository(notes, initial_branch="main")
     git_repository.commit_all(notes, "queue")

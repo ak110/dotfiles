@@ -17,14 +17,15 @@ import {
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
-  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability
+  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability,
+  syncPriorityButton
 } from "./wi_detail.js";
 import {
   changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, updateCreateBranchChoices,
   updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
-  confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail, toggleWhenIdle
+  changePriority, confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
 } from "./wi_mutations.js";
 import {
   skipWaitingAnswer
@@ -236,8 +237,9 @@ function bindEvents() {
   byId('source-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('merge-pending-filter').addEventListener('change', () => { void handleFilterChange(); });
   byId('cooldown-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('when-idle-filter').addEventListener('change', () => { void handleFilterChange(); });
-  byId('when-idle-button').addEventListener('click', () => { void toggleWhenIdle(); });
+  byId('priority-filter').addEventListener('change', () => { void handleFilterChange(); });
+  byId('priority-select').addEventListener('change', () => { syncPriorityButton(); syncDetailMutationAvailability(); });
+  byId('priority-button').addEventListener('click', () => { void changePriority(); });
   byId('search-input').addEventListener('compositionstart', () => {
     wiState.searchComposing = true;
     cancelSearchTimer();

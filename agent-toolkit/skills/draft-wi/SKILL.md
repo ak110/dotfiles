@@ -33,6 +33,7 @@ CLI引数の細目は`atk wi add --help`および`atk wi edit --help`を参照�
 ### 通常AWIの本文
 
 新機能要望のみなら`kind: feature`、不具合や逸脱を含むなら`kind: bug`をfrontmatterに付ける。
+`agent-toolkit:manage-wi/references/wi-fields.md`「優先度」の`high`の条件に当たれば、`priority: high`も付ける。
 成立性は`agent-toolkit:draft-wi/references/awi-specification.md`を参照する。
 由来は`agent-toolkit:draft-wi/references/wi-provenance.md`、質問UWIは`agent-toolkit:draft-wi/references/draft-uwi.md`を参照する。
 
@@ -107,16 +108,16 @@ H1と直下の第1文だけで、作業完了後に何がどう変わるかの�
 
 ユーザーの依頼、`source`が`implement`・`intervene`のもの、ユーザーが使う製品の不具合と改善点は、ツールのWIに含めない。
 
-登録する不具合の印は、次の登録の区分で最初に当たるもので決める。
-ユーザーの依頼と`kind: feature`は区分の対象外で、ユーザーが後回しを求めた時だけ印を付ける。
+登録する不具合の`priority`は、次の登録の区分で最初に当たるもので決める。
+ユーザーの依頼と`kind: feature`は区分の対象外で、ユーザーが後でよいと求めた時だけ`low`にする。
 `source`がないか、`human`・`add-awi-by-user`・`glatasks`・`process-user-comments`のもの、または`## ユーザー発言の逐語引用`がある項目はユーザーの依頼とする。
 プラグイン直下の`agent_toolkit/_common/quotation_heading.py`の`FORMER_QUOTATION_HEADING`が示す旧見出しも同様に扱う。
 
 1. 今の作業ツリーと系統で直せる（編集が許され、先送り条件に当たらない）なら、登録せず同じ実行の別のcommitで直す。
 2. 誰の操作も止めず、成果物・データ・コストに影響しないなら、登録しない。
-3. ユーザーの操作を増やさずに回避でき、成果やデータを失わず、検査や集計の結果も欠けないなら、`when_idle: true`で登録する。
-   依存の修正版を待つ項目の扱いは、`agent-toolkit:manage-wi/references/wi-fields.md`「後回し」で決める。
-4. それ以外は印を付けずに登録する。
+3. ユーザーの操作を増やさずに回避でき、成果やデータを失わず、検査や集計の結果も欠けないなら、`priority: low`で登録する。
+   依存の修正版を待つ項目の扱いは、`agent-toolkit:manage-wi/references/wi-fields.md`「優先度」で決める。
+4. それ以外は`priority`を省いて登録する。
 
 再取得できないおそれがある外部投稿は、投稿ごとに出典と取得済みの原文（数値や追記も含む）を対応付ける。
 原文はユーザーの指摘と区別して本文に残すか、`atk wi attach`で添付して本文に添付名を書く。

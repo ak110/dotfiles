@@ -813,7 +813,7 @@ def test_unresolved_target_branch_keeps_its_next_action(
     assert output.read_text(encoding="utf-8") == "元の保存先\n"
 
 
-def test_compact_selection_accepts_when_idle_awi_with_other_work(
+def test_compact_selection_accepts_low_awi_with_other_work(
     tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, notes = env
@@ -821,7 +821,7 @@ def test_compact_selection_accepts_when_idle_awi_with_other_work(
     for name in (minor, normal):
         _awi(notes, name, "選定対象", state="inbox")
     path = notes / "inbox" / minor
-    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\npriority: low\n"), encoding="utf-8")
     judgment, saved = (tmp_path / name for name in ("judgment.yaml", "selection.yaml"))
     argv = (str(judgment), "--generate", "--output", str(saved), "--work-dir", str(repo))
 

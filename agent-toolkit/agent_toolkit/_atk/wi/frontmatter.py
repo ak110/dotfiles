@@ -5,9 +5,10 @@ from agent_toolkit._atk.wi.constants import (
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
     WI_LEASE_KEY,
+    WI_LEGACY_LOW_KEY,
     WI_OWNER_KEY,
+    WI_PRIORITY_KEY,
     WI_STATE_PROCESSING,
-    WI_WHEN_IDLE_KEY,
 )
 from agent_toolkit._common import frontmatter
 from agent_toolkit._common.frontmatter import normalize_newlines
@@ -21,13 +22,16 @@ __all__ = [
     "write_entry_text",
 ]
 
-_TYPED_KEYS = frozenset({"queue_schedule", WI_WHEN_IDLE_KEY})
+_TYPED_KEYS = frozenset({"queue_schedule", WI_LEGACY_LOW_KEY})
 _RETIRED_KEYS = frozenset({"hold_record"})
 """撤去した付随の記録。保存のたびに除き、既存の項目からも消えるようにする。  pyfltr: allow-comment"""
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, typing.Any], str] | None:
-    return frontmatter.parse_frontmatter(text, typed_keys=_TYPED_KEYS)
+    parsed = frontmatter.parse_frontmatter(text, typed_keys=_TYPED_KEYS)
+    if parsed is not None and (legacy := parsed[0].pop(WI_LEGACY_LOW_KEY, None)) is not None:
+        parsed[0].setdefault(WI_PRIORITY_KEY, "low" if legacy is True else "normal")
+    return parsed
 
 
 def has_merge_branch(metadata: typing.Mapping[str, typing.Any]) -> bool:

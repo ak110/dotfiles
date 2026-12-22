@@ -415,7 +415,8 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
     assert all(labels) and len(required) == len(labels)
     visited = {"detail-close-button"}
     await page.locator("#detail-close-button").focus()
-    for _ in range(len(required) + 3):
+    # ボタンのほかに、本文などと優先度の選択欄にもフォーカスが止まる。  # pyfltr: allow-comment
+    for _ in range(len(required) + 4):
         await page.keyboard.press("Tab")
         focused = await page.evaluate("""() => {
           const element = document.activeElement;
