@@ -152,7 +152,7 @@ def test_batch_rejects_finish_without_report_and_resumes_prepared_scope(engine_e
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.parametrize("mode", ["architecture"])
+@pytest.mark.parametrize("mode", ["architecture", "ablation"])
 def test_weekly_run_record_is_completed_only_after_the_original_slot_report(engine_env, monkeypatch, capsys, mode):
     set_orchestrate_environment(monkeypatch, "claude:test-model/low")
     code, out, error = _run(["--work-dir", str(engine_env.repo), "--args", mode, "review-session"], capsys)

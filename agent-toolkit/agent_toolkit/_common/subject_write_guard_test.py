@@ -92,6 +92,27 @@ def test_bash_with_unresolvable_write_targets_is_denied_with_next_action(work: p
     assert "静的に確かめられない" in reason and "次の操作:" in reason and "Edit・Write" in reason
 
 
+@pytest.mark.parametrize(
+    ("command", "denied"),
+    [
+        ('./bin/send "a > b"', False),
+        ("cd bin && ./send x", False),
+        ("./bin/send x > {outside}", True),
+        ("./bin/send x && python3 task.py", True),
+        ("./bin/other x", True),
+        ("send x", True),
+    ],
+)
+def test_only_listed_mock_commands_may_run(work: pathlib.Path, tmp_path: pathlib.Path, command: str, denied: bool) -> None:
+    mocks = [str(work / "bin/send")]
+    filled = command.replace("{outside}", str(tmp_path / "outside.txt"))
+    call = {"tool_name": "Bash", "tool_input": {"command": filled}, "cwd": str(work)}
+
+    assert (subject_write_guard.decide(call, [work], mocks) is not None) is denied
+    record = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": call["tool_input"]}]}}
+    assert bool(subject_write_guard.scan_records([record], [work], str(work), mocks)) is denied
+
+
 _AGENTS_SERVER = "mcp__plugin_agent-toolkit_agents_server__"
 
 

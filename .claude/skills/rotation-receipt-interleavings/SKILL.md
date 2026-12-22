@@ -1,5 +1,5 @@
 ---
-verified-digest: 745c9e2f46169d08d6c8ea64ee6b19fee0d1156238b5cdb75ab59e3774f9d17c
+verified-digest: 58621d64346f96bd434a0bd45cf2f5fd6bff99083bd50baf6d592fb005a62bd9
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -50,6 +50,10 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
 
 到達状態は7788である。
+
+2026年12月22日、`service_context.py`の監視で、自動再開の待ちの前進を0.1秒ごとから1秒ごとの巡回へまとめる変更（WI 20261209-163007-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎと待機の試験59件と変異2件の検出も成功した。
+待ちを確かめる間隔はモデルの外で、`_agents_server/service_context_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 
