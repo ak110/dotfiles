@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import pathlib
 import shutil
 import sqlite3
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from agent_toolkit._agents_server import allocation_review, service_forward, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import (
     claude_quota_guard,
     runtime_environment,
@@ -124,18 +127,39 @@ def _install_fake_service(
     return alive_processes, launched_roots
 
 
-def test_isolated_storage_disables_auto_allocation_review_by_default() -> None:
-    assert allocation_review.auto_review_enabled({}) is True
-    assert allocation_review.auto_review_enabled({storage_locations.STORAGE_ROOT_ENV: "/tmp/iso"}) is False
-    assert (
-        allocation_review.auto_review_enabled(
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({storage_locations.STORAGE_ROOT_ENV: "isolated"}, []),
+        (
             {
-                storage_locations.STORAGE_ROOT_ENV: "/tmp/iso",
+                storage_locations.STORAGE_ROOT_ENV: "isolated",
                 storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV: "1",
-            }
-        )
-        is True
-    )
+            },
+            ["service"],
+        ),
+        ({}, ["service"]),
+    ],
+    ids=["isolated", "isolated-allowed", "not-isolated"],
+)
+async def test_auto_allocation_review_follows_the_caller_of_the_request(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, settings: dict[str, str], expected: list[str]
+) -> None:
+    """管理サービス自身の環境に隔離の指定がなくても、要求の呼出元が隔離していれば見直しを起動しない。  pyfltr: allow-comment"""
+    monkeypatch.delenv(storage_locations.STORAGE_ROOT_ENV, raising=False)
+    reviewed: list[str] = []
+
+    async def review(process: str, _dispatch: object) -> None:
+        reviewed.append(process)
+
+    monkeypatch.setattr(allocation_review, "_review", review)
+    starts = StartRequests(tmp_path, "service")
+    schedule = allocation_review.on_start(starts, Mock())
+    with runtime_environment.bind(runtime_environment.CallerContext(settings, tmp_path)):
+        schedule(None)
+    await asyncio.gather(*starts.tasks)
+    assert reviewed == expected
 
 
 @pytest.mark.parametrize(
