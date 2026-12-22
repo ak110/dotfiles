@@ -18,7 +18,7 @@ const outputPolicy = {
       "short": "結果と根拠を照合し、指摘の採否を確定してください。"
     },
     "lane_receipt": {
-      "full": "`agent-toolkit:process-wi/SKILL.md`「レーンの統合」を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。",
+      "full": "`agent-toolkit:process-wi/SKILL.md`「進行の観測」を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。",
       "short": "担当の結論を原要求・証拠・方針と照合してください。"
     },
     "wait_improvement": {

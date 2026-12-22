@@ -259,7 +259,10 @@ function bindEvents() {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.repeat) return;
     event.preventDefault();
     const save = byId('save-answer-button');
-    (save.hidden ? byId('save-next-answer-button') : save).click();
+    const button = save.hidden ? byId('save-next-answer-button') : save;
+    // 保存中は回答欄を無効にするため、フォーカスが外れないようボタンへ移す。 pyfltr: allow-comment
+    button.focus();
+    button.click();
   });
   byId('skip-answer-button').addEventListener('click', () => { void skipWaitingAnswer(); });
   byId('confirm-report-button').addEventListener('click', () => { void confirmReport(); });

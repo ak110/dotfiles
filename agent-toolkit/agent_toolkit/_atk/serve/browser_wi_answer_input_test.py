@@ -1,5 +1,6 @@
 """会話形式のUWIの回答欄で、添付、続けての投稿、直前の投稿の書き換え、Ctrl+Enterの保存を確かめる。  pyfltr: allow-comment"""
 
+import asyncio
 import os
 import pathlib
 
@@ -204,3 +205,46 @@ async def test_unsaved_attachment_asks_before_closing_and_lost_response_is_not_p
     await _expect(page.locator("#operation-notice-message")).to_contain_text("入力は保存済みです")
     assert _bodies(path) == ["attachment:a.txt"]
     assert _names(harness.root) == ["a.txt", "agent.txt"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_answer_controls_keep_alignment_focus_and_errors(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness.root, "1件目")
+    detail = await _open(harness)
+    answer = detail.locator("#answer-input")
+    edit = detail.get_by_role("button", name="この回答を編集")
+    layout = await page.evaluate("""() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const middle = rect => rect.top + rect.height / 2;
+      return {
+        rowGap: box('#answer-row').bottom - box('#answer-input').bottom,
+        offset: middle(box('#edit-answer-button')) - middle(box('.uwi-post-header:has(#edit-answer-button) .uwi-post-author')),
+        heights: [box('#edit-answer-button').height, box('#save-answer-button').height],
+      };
+    }""")
+    assert abs(layout["rowGap"]) < 0.5 and abs(layout["offset"]) < 1, layout
+    assert abs(layout["heights"][0] - layout["heights"][1]) < 0.5, layout
+
+    # 空の保存のエラーは、書き換えを始めた時に消える。  pyfltr: allow-comment
+    await answer.press("Control+Enter")
+    await _expect(detail.locator("#answer-input-error")).to_be_visible()
+    await _expect(answer).to_be_focused()
+    await edit.click()
+    await _expect(detail.locator("#answer-input-error")).to_be_hidden()
+    await _expect(answer).not_to_have_attribute("aria-invalid", "true")
+
+    release = asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/entries/answer", hold)
+    await answer.fill("直した")
+    await answer.press("Control+Enter")
+    await _expect(answer).to_be_disabled()
+    await _expect(detail.locator("#save-answer-button")).to_be_focused()
+    release.set()
+    await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
+    await page.unroute("**/api/entries/answer", hold)

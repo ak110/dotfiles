@@ -7,7 +7,6 @@
 | --- | --- |
 | 複数のWIをまとめる計画か、`confirm_plan: true` | `agent-toolkit:write-plan/SKILL.md` |
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
-| 常駐・定期の仕組みを足すか、仕組みの動く数・場所・主体を変える | `agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」 |
 | 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/references/conditions.md` |
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 公開インターフェースを新設した | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
@@ -26,6 +25,7 @@
 
 ## 実装
 
+- 常駐・定期の仕組みを足すか、仕組みの動く数・場所・主体を変える時は、実装の前に`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」を当てる。
 - 誤ると多くの呼び出し元に及ぶ判断は、実装の前に別の担当へ原要求と現物を渡し、案が誤りだと分かる入力を探させる。
   前のレビューで同じ判断を確かめていれば再利用する。
 - 不具合は`agent-basics:bugfix`で原因を確かめてから直す。
@@ -65,7 +65,7 @@ atk agents wait
 atk review-table respond <表> --row-id=<N> --decision-file=<採否のファイル>
 atk review-table respond <表> --row-id=<N> --response-file=<応答のファイル>
 atk review-table respond <表> --row-id=<N> --no-response-reason-file=<不採用・移管の理由のファイル>
-atk agents send-message --arguments '{"session_id":"<レビュー担当>","instruction":"再レビューせよ","extra_params":{"round":"2","対象HEAD":"<完全OID>"}}'
+atk agents send-message --arguments '{"session_id":"<レビュー担当>","instruction":"再レビューせよ","extra_params":{"round":"<今回の回数>","対象HEAD":"<完全OID>"}}'
 ```
 
 - 応答には`採用する修正範囲:`、`類似見直し完了件数: <整数>`、`検収結果: <修正後の短縮OID> <コマンドと結果>`を書く。
@@ -76,8 +76,10 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 ## 統合
 
 固有指示に従い、指示がなければ`atk config repos list`で公開担当を、`atk wi process-loop status`で稼働を確かめる。
-公開担当が設定済みで、この場所が担当でないか担当の停止を確かめられなければ「公開担当へ渡す」へ進む。
-応答がないことは停止の根拠にしない。
+次のどちらかなら「公開担当へ渡す」へ進み、ほかは統合する。
+
+- 常駐（process-loop）が起動したレーンで、公開担当が別の場所に設定されている。
+- 会話が起動したレーンで、公開担当が設定され、その常駐の停止を確かめられない（応答がないことは停止の根拠にしない）。
 
 1. 統合先を取り込んで検証し、統合の入力を作って事前に検査する。
    WIは割当の全件を並べ、`processed_wis`には今回処置したものだけを入れる。

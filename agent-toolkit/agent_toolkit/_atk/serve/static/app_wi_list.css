@@ -142,5 +142,5 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; }
+.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; word-break: keep-all; }
 }

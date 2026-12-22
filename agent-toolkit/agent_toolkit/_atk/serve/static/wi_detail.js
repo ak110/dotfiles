@@ -820,6 +820,7 @@ function openingAnswer(entry) {
 
 function resetAnswerInput() {
   byId('answer-input').value = openingAnswer(wiState.currentEntry);
+  setFieldError(byId('answer-input'), byId('answer-input-error'), '');
   answerAttachments.reset(wiState.currentEntry);
 }
 
