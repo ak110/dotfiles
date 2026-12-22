@@ -652,7 +652,11 @@ def suspend_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
 def summarize_resources(
     callers: frozenset[str], *, repo: pathlib.Path | None = None
 ) -> tuple[list[dict[str, typing.Any]], bool]:
-    """全所有登録を資源を変えずに読み取りだけで判定し、1割当1件の要約と判定不能の有無を返す。  pyfltr: allow-comment"""
+    """全所有登録を資源を変えずに読み取りだけで判定し、1割当1件の要約と判定不能の有無を返す。
+
+    登録の排他を取ると、その間の回収と差し戻しの記録が断られる。登録は置き換えで書かれ、排他なしでも途中の内容は読まない。
+    pyfltr: allow-comment
+    """
     listed = _lane_records.list_resources()
     target_repo = None if repo is None else repo.resolve()
     entries: list[dict[str, typing.Any]] = []
@@ -701,44 +705,47 @@ def summarize_resources(
             "record_path": str(path),
         }
         try:
-            with _lane_records.lane_locked(path, blocking=False):
-                record = json.loads(path.read_text(encoding="utf-8"))
-                if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
-                    raise ValueError(Check.OWNER.explain("所有登録に有効なlaneが無い"))
-                if path.stem != record["lane"]:
-                    raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
-                if _lane_records.repository_gone(record):
-                    entries.append({**base_entry, "delete_action": "removable"})
-                    continue
-                lookup = _lane_records.cleanup_repository(record)
-                state = _lane_records.resource_state(record, lookup=lookup)
-                data = lane_worktree_cleanup.eligibility(
-                    record,
-                    lookup,
-                    state,
-                    record_path=path,
-                    wait_release=False,
-                    callers=callers,
-                    read_only=True,
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
+                raise ValueError(Check.OWNER.explain("所有登録に有効なlaneが無い"))
+            if path.stem != record["lane"]:
+                raise ValueError(Check.MISTAKE.explain("登録のファイル名と割当識別子が異なる"))
+            if _lane_records.repository_gone(record):
+                entries.append({**base_entry, "delete_action": "removable"})
+                continue
+            lookup = _lane_records.cleanup_repository(record)
+            state = _lane_records.resource_state(record, lookup=lookup)
+            data = lane_worktree_cleanup.eligibility(
+                record,
+                lookup,
+                state,
+                record_path=path,
+                wait_release=False,
+                callers=callers,
+                read_only=True,
+            )
+            worker_running = (
+                data.reason is not None
+                and state.worktree_path
+                and (
+                    lane_run.is_running(path, record) or bool(_lane_activity.running_sessions(pathlib.Path(record["worktree"])))
                 )
-                worker_running = (
-                    data.reason is not None
-                    and state.worktree_path
-                    and (
-                        lane_run.is_running(path, record)
-                        or bool(_lane_activity.running_sessions(pathlib.Path(record["worktree"])))
-                    )
-                )
+            )
         except _lane_records.record_errors() as error:
+            if not path.exists():
+                continue
             has_indeterminate = True
             next_action = (
                 error.next_action
                 if isinstance(error, managed_temp.ManagedTempError)
-                else "ロックの解放やリポジトリ・登録の状態を確認してから再実行する"
+                else "リポジトリ・登録の状態を確認してから再実行する"
             )
             entries.append({**base_entry, "delete_action": "indeterminate", "reason": str(error), "next_action": next_action})
             continue
 
+        if not path.exists():
+            # 読む間に回収されたレーン。  # pyfltr: allow-comment
+            continue
         if is_recovered and state.absent:
             entries.append({**base_entry, "delete_action": "recovered_absent"})
         elif is_recovered and not state.absent and data.reason:

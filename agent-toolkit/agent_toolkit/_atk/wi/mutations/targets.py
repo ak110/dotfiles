@@ -266,16 +266,15 @@ class CommitEntriesResult:
 def commit_entries(private_notes: pathlib.Path, *, lock_timeout: float | None = None) -> CommitEntriesResult:
     with _wi_sync.repo_lock(private_notes, timeout=lock_timeout):
         has_remote = _atk_git_sync.has_remote(private_notes)
-        initial_pushed = _wi_sync.push_pending_commits(private_notes)
-        _wi_sync.pull(private_notes)
         status = _git_command.run(["status", "--porcelain"], private_notes, check=True, capture_output=True, text=True)
         changed = bool(status.stdout.strip())
-        final_pushed = (
+        # 未commitの変更が残ると取り込みは分岐を解消しないため、先にcommitする。  pyfltr: allow-comment
+        pushed = (
             _wi_sync.commit_and_push(private_notes, "chore: edit private notes externally", ["."])
             if changed
             else _wi_sync.push_pending_commits(private_notes)
         )
-        pushed = None if initial_pushed is None or final_pushed is None else initial_pushed + final_pushed
+        _wi_sync.pull(private_notes)
         return CommitEntriesResult(changed, has_remote, pushed)
 
 

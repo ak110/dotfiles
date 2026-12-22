@@ -30,7 +30,7 @@
 - 適用方法:
   - 要求ごとに増えるMap・キュー・リスナー・接続に件数か期限の上限を置き、非同期の要求処理の中のブロッキングI/Oを非同期の手段か別スレッドへ移す
   - 長時間接続は切断の検知、再接続時の取りこぼしの扱い、接続数の上限を確かめる
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/references/design-runtime.md`
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/design-standards/references/runtime-services.md`
 - 適用済みの見分け方: リクエストごとに増える資源に上限か回収があり、I/O待ちがイベントループを止めない。
   長時間接続があれば切断を検知し、再接続時の取りこぼしを扱い、接続数に上限がある
 

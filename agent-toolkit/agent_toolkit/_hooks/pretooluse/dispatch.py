@@ -336,18 +336,18 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
         )
     ):
         return dataclasses.replace(
-            shell, allow=True, context=f"UWI {approved}でユーザーが承認したモデル・接続設定の変更と一致したため通す。"
+            shell, allow=True, context=f"UWI {approved}でユーザーが承認した接続・課金の設定の変更と一致したため通す。"
         )
     guidance = config_approvals.pace_release_guidance(writes)
     if is_codex or delegated_session.is_delegated(os.environ):
         return Decision(
             block=Check.AUTHORITY.explain(
-                "モデル・接続設定または一時指定の変更には、ユーザーの承認が要ります。" + guidance + config_approvals.NEXT_ACTION
+                "接続・課金の設定または一時指定の変更には、ユーザーの承認が要ります。" + guidance + config_approvals.NEXT_ACTION
             )
         )
     return dataclasses.replace(
         shell,
-        ask="モデル・接続設定または一時指定の変更を許可しますか。"
+        ask="接続・課金の設定または一時指定の変更を許可しますか。"
         + guidance
         + f"（確認に答える人がいない実行では、エージェントは`atk config {config_approvals.SUBCOMMAND}`で承認のUWIを出す）",
     )

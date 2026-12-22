@@ -6,12 +6,12 @@ import os
 import pathlib
 import re
 import stat
-import uuid
 import zlib
 from collections.abc import Generator, Iterable, Iterator
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import entries, sync
+from agent_toolkit._atk.wi.constants import HISTORY_NAME as HISTORY_NAME
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import contains_secret
@@ -19,10 +19,10 @@ from agent_toolkit._common.rejection import Check
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _RESERVED = re.compile(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", re.IGNORECASE)
-_COUNTER = "cumulative-bytes"
+_RETIRED_COUNTER = "cumulative-bytes"
+"""旧版が全WIの合計を書くファイル。旧版が動くホストのために残し、読み書きしない。  pyfltr: allow-comment"""
 
 
-HISTORY_NAME = "history.md"
 HISTORY_MARKER = re.compile(
     r"^<!-- atk:history:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}) -->\r?\n", re.MULTILINE
 )
@@ -57,8 +57,8 @@ def _directory(private_notes: pathlib.Path, filename: str) -> pathlib.Path:
         raise ValueError(Check.MISTAKE.explain("WIのファイル名を指定する"))
     stem = filename[:-3]
     validate_name(stem)
-    if stem.casefold() == _COUNTER:
-        raise ValueError(Check.DATA.explain("添付の累計記録と同名のWIには添付できない"))
+    if stem.casefold() == _RETIRED_COUNTER:
+        raise ValueError(Check.DATA.explain("旧版の記録ファイルと同名のWIには添付できない"))
     root = private_notes / "attachments"
     _safe_stat(root, directory=True)
     folder = root / stem
@@ -69,7 +69,7 @@ def _directory(private_notes: pathlib.Path, filename: str) -> pathlib.Path:
 def paths(private_notes: pathlib.Path, filename: str) -> list[pathlib.Path]:
     if _safe_stat(private_notes / "attachments", directory=True) is None:
         return []
-    if not filename.endswith(".md") or not _valid_name(filename[:-3]) or filename[:-3].casefold() == _COUNTER:
+    if not filename.endswith(".md") or not _valid_name(filename[:-3]) or filename[:-3].casefold() == _RETIRED_COUNTER:
         return []
     folder = _directory(private_notes, filename)
     if not folder.exists():
@@ -101,16 +101,16 @@ def _limit(kind: str) -> int:
 
 
 SCREEN_LIMITS = {kind: _limit(kind) for kind in ("file", "item")}
-"""画面が選んだ時点で確かめる上限（バイト）。累計の上限は保存時にだけ確かめる。  pyfltr: allow-comment"""
+"""画面が選んだ時点で確かめる上限（バイト）。合計の上限は保存時にだけ確かめる。  pyfltr: allow-comment"""
 
 
-_LIMIT_LABELS = {"file": "1ファイル", "item": "1件のWIの合計", "total": "全WIの累計"}
+_LIMIT_LABELS = {"file": "1ファイル", "item": "1件のWIの合計", "total": "全WIの合計"}
 
 
 _LIMIT_ACTIONS = {
     "file": "{name}を小さくするか分割して添付し直す",
     "item": "{name}を小さくするか、ほかの添付を外す",
-    "total": "{name}を残りの容量に収まる大きさにするか、外す。累計は保存済みの添付を外しても減らない",
+    "total": "{name}を残りの容量に収まる大きさにするか、外す。使っていない添付を`atk wi detach`で外しても減る",
 }
 
 
@@ -188,11 +188,9 @@ def _contains_secret(data: bytes) -> bool:
     return False
 
 
-def _accumulated(counter: pathlib.Path) -> int:
-    previous = _read(counter, 128).decode("ascii") if _safe_stat(counter) is not None else None
-    if previous is not None and not re.fullmatch(r"[0-9]+ [0-9a-f]{32}\r?\n", previous):
-        raise ValueError(Check.MISTAKE.explain("添付の累計記録が不正です"))
-    return int(previous.split()[0]) if previous else 0
+def _stored(root: pathlib.Path) -> int:
+    """全WIの添付と経緯の今の大きさの合計。  pyfltr: allow-comment"""
+    return sum(item.stat().st_size for item in root.glob("*/*") if item.is_file())
 
 
 def _rejected(reason: str, *, next_action: str, check: Check = Check.MISTAKE) -> WebInputError:
@@ -217,9 +215,10 @@ class Changes:
         existing = {item.name: item for item in paths(private_notes, filename)}
         removed = [_removable(existing, name) for name in self.removed]
         kept = [item for item in existing.values() if item not in removed]
-        pending = _checked_additions(folder, kept, self.added)
+        stored = _stored(folder.parent) - sum(path.stat().st_size for path in removed)
+        pending = _checked_additions(folder, kept, self.added, stored=stored)
         self.paths = [*pending, *removed]
-        originals = {path: path.read_bytes() for path in (*removed, folder.parent / _COUNTER) if path.exists()}
+        originals = {path: path.read_bytes() for path in removed}
         try:
             for path in removed:
                 path.unlink()
@@ -228,8 +227,7 @@ class Changes:
             yield
         except BaseException:
             for path in pending:
-                if path not in originals:
-                    path.unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
             for path, data in originals.items():
                 atomic_write(path, data)
             raise
@@ -256,11 +254,10 @@ def _removable(existing: dict[str, pathlib.Path], name: str) -> pathlib.Path:
 
 
 def _checked_additions(
-    folder: pathlib.Path, existing: list[pathlib.Path], added: Iterable[tuple[str, bytes]]
+    folder: pathlib.Path, existing: list[pathlib.Path], added: Iterable[tuple[str, bytes]], *, stored: int
 ) -> dict[pathlib.Path, bytes]:
-    """名前・上限・秘匿値を確かめ、書き込む添付と累計記録の内容を返す。  pyfltr: allow-comment"""
-    counter = folder.parent / _COUNTER
-    accumulated = total = _accumulated(counter)
+    """名前・上限・秘匿値を確かめ、書き込む添付の内容を返す。  pyfltr: allow-comment"""
+    total = stored
     current = sum(item.stat().st_size for item in existing)
     names = {item.name.casefold() for item in existing}
     pending: dict[pathlib.Path, bytes] = {}
@@ -277,7 +274,7 @@ def _checked_additions(
         for kind, size in (("file", len(data)), ("item", current), ("total", total)):
             if size > _limit(kind):
                 raise _rejected(
-                    f"{name}を添付できない。現在の累計: {accumulated}バイト。{_limit_reason(kind, size, _limit(kind))}",
+                    f"{name}を添付できない。現在の全WIの合計: {stored}バイト。{_limit_reason(kind, size, _limit(kind))}",
                     next_action=_LIMIT_ACTIONS[kind].format(name=name),
                 )
         if _contains_secret(data):
@@ -287,9 +284,6 @@ def _checked_additions(
                 check=Check.SECRET,
             )
         pending[folder / name] = data
-    if pending:
-        # 同じ増分の別ホストの更新も、同一変更としてrebaseで省かず、競合として扱う。 pyfltr: allow-comment
-        pending[counter] = f"{total} {uuid.uuid4().hex}\n".encode()
     return pending
 
 
@@ -341,7 +335,7 @@ def write_histories(
     *,
     dry_run: bool = False,
 ) -> list[str]:
-    """呼出元の編集ロック内で本文・経緯・累計をそろえ、同じcommitへ渡すパスを返す。
+    """呼出元の編集ロック内で本文・経緯をそろえ、同じcommitへ渡すパスを返す。
 
     全件の容量を確かめてから書き、書き込み途中の失敗では元へ戻す。
     commitと送信の失敗は他のWIと同じく同期側で扱う。  pyfltr: allow-comment
@@ -369,11 +363,9 @@ def write_histories(
             if size > _limit(kind):
                 raise _limit_error(kind, size, _limit(kind))
     if records:
-        counter = private_notes / "attachments" / _COUNTER
-        total = _accumulated(counter) + growth
+        total = _stored(private_notes / "attachments") + growth
         if total > _limit("total"):
             raise _limit_error("total", total, _limit("total"))
-        pending[counter] = f"{total} {uuid.uuid4().hex}\n".encode()
     pending.update(bodies)
     if dry_run:
         return []

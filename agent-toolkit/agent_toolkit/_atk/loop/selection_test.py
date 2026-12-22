@@ -5,9 +5,11 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import output_file
+from agent_toolkit._atk import output_file, place
 from agent_toolkit._atk.loop import cli, judgment, publication_scope, runner, selection
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.layout import entry_path
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
@@ -117,6 +119,43 @@ def test_rows_tell_how_each_candidate_can_be_assigned(notes: pathlib.Path, run: 
         "未割当0件、再開1件、一括着手可1件、先行の処理待ち2件、レーンに割り当て済み1件、他のセッションが処理中1件、公開担当の取り込み待ち1件"
         in filtered
     )
+
+
+def test_ended_delegates_under_the_supervisor_are_resumed(
+    notes: pathlib.Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """この場所のスーパーバイザーが引き継ぐ、終わった担当のWIだけを再開に数える。  pyfltr: allow-comment"""
+    resolution = session_registry.Resolution
+    states = {
+        "ended": session_registry.SessionResolution(resolution.TERMINAL),
+        "expired": session_registry.SessionResolution(resolution.RELEASED, released_reason="retention_expired"),
+        "running": session_registry.SessionResolution(resolution.RUNNING),
+        "child-of-running": session_registry.SessionResolution(resolution.TERMINAL),
+        "far": session_registry.SessionResolution(resolution.TERMINAL),
+    }
+    launchers = dict.fromkeys(states, "sup") | {"child-of-running": "running"}
+    missing = session_registry.SessionResolution(resolution.MISSING)
+    monkeypatch.setattr(session_registry, "resolve", lambda session: states.get(session, missing))
+    monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", True))
+    here = place.current()
+    names = {session: _name(number) for number, session in enumerate(states, 1)}
+    for session, name in names.items():
+        _write_awi_file(notes, name)
+        owner = (
+            f"owner:\n  id: id-{session}\n  host: {'elsewhere' if session == 'far' else here.host}\n  user: {here.user}\n"
+            f"  system: {here.system}\n  kind: delegate\n  session: {session}\n  acquired: '2026-12-20T00:00:00+00:00'\n"
+        )
+        _change(notes, name, "state: inbox\n", f"state: processing\n{owner}")
+
+    table = run("candidates")
+
+    assert "再開2件、他のセッションが処理中3件" in table
+    assert _listed(table) == [names["ended"], names["expired"]]
+    assert all(" 再開 " in _line(table, names[session]) for session in ("ended", "expired"))
+
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", False))
+    assert "他のセッションが処理中5件" in run("candidates")
 
 
 def test_newer_settled_rows_are_grouped_by_judgment(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:

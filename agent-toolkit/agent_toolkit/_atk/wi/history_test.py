@@ -122,7 +122,6 @@ def test_append_archives_only_old_observation_and_charges_growth(
     saved = attachments.read_attachment(notes, item.name, "history.md")[0]
     assert "## 経緯\n前提" not in saved.decode() and "## 経緯: 試行" in saved.decode()
     assert saved.count(b"<!-- atk:history:") == 2 and "旧版" in saved.decode() and "失敗" in saved.decode()
-    assert int((notes / "attachments/cumulative-bytes").read_text().split()[0]) == len(saved)
 
 
 @pytest.mark.parametrize("heading", ["完成条件", "反映内容と反映先", "ユーザー発言の逐語引用"])

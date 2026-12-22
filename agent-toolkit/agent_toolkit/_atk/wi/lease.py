@@ -30,7 +30,7 @@ import enum
 import os
 import pathlib
 import subprocess
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Literal
 
 from agent_toolkit._atk import outcome as _outcome
@@ -126,7 +126,11 @@ def _registry_state(session_id: str) -> RegistryState:
 
 
 def _delegator_continues(session_id: str) -> bool | None:
-    """委譲先の起動元を登録の`launcher_session_id`でたどり、その会話を続けられる委譲元がこのホストで続いているかを返す。
+    return _successor(session_id)[0]
+
+
+def _successor(session_id: str) -> tuple[bool | None, str | None]:
+    """委譲先の起動元を登録の`launcher_session_id`でたどり、その会話を続けられる委譲元がこのホストで続いているかと、その会話を返す。
 
     実行中の起動元は続いているとする。終了済みか保持期限で解放された起動元は、それを続けられる更に上の起動元で決める。
     明示に停止された起動元は、その起動元が稼働中のスーパーバイザーへ届く場合だけ継続（停止中なら判定しない）とし、
@@ -141,16 +145,16 @@ def _delegator_continues(session_id: str) -> bool | None:
     for _ in range(_DELEGATOR_DEPTH):
         launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
         if launcher is None or launcher in seen:
-            return False if stopped_on_path else None
+            break
         seen.add(launcher)
         if launcher == supervisor:
-            return True if running else None
+            return (True if running else None), launcher
         try:
             phase = session_registry.resolve(launcher).phase
         except ValueError:
-            return False if stopped_on_path else None
+            break
         if phase in session_registry.ACTIVE_PHASES:
-            return not stopped_on_path
+            return not stopped_on_path, launcher
         if phase is session_registry.Phase.STOPPED:
             stopped_on_path = True
             current = launcher
@@ -158,13 +162,26 @@ def _delegator_continues(session_id: str) -> bool | None:
         if phase in {*session_registry.END_PHASES, session_registry.Phase.EXPIRED}:
             current = launcher
             continue
-        if phase is session_registry.Phase.MISSING:
-            if stopped_on_path:
-                return False
+        if phase is session_registry.Phase.MISSING and not stopped_on_path:
             identity = session_activity.recorded_root_process(launcher)
-            return None if identity is None else identity.exists()
-        return False if stopped_on_path else None
-    return False if stopped_on_path else None
+            return (None if identity is None else identity.exists()), launcher
+        break
+    return (False if stopped_on_path else None), None
+
+
+def inherited(holder: Holder, sessions: Collection[str]) -> bool:
+    """この場所の委譲先が終わったまま持つ所有を、`sessions`の会話が引き継ぐかを返す。
+
+    終わりは、登録の終端か保持期限の失効による解放とする。引き継ぐのは、起動元をたどって最初に続いている会話で、
+    途中に実行中の委譲先があればその委譲先が引き継ぐ。  pyfltr: allow-comment
+    """
+    delegated = holder.kind is Kind.DELEGATE if isinstance(holder, Owner) else holder.delegated
+    if not sessions or not delegated or holder.session is None or not holder.place.same(_place.current()):
+        return False
+    if _registry_state(holder.session) not in {"terminal", "released"}:
+        return False
+    continues, successor = _successor(holder.session)
+    return continues is True and successor in sessions
 
 
 def _released_delegate(session_id: str, observer: Observer) -> Verdict | None:

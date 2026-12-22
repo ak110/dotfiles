@@ -40,7 +40,7 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
 - サブパッケージの中では絶対importを使う。
   階層を検査する`scripts/check_script_imports.py`は相対importを解析しないため、相対importは検査から漏れる。
 - 標準ライブラリの遮蔽バグを防ぐため、モジュール名は接頭辞を除いて組み込み名や標準ライブラリ名に重ねず役割が分かる名前を付ける。
-- テストの配置は`.claude/skills/develop-dotfiles/SKILL.md`「テスト配置」に従う。
+- テストの配置は`.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」に従う。
 - agent-toolkitの中でGitを起動するときは`agent_toolkit._git.command.run`を使う（`text=True`で渡した文字列の`input`も、UTF-8のバイト列として子プロセスへ渡る）。
 - 保存済みの計画とAWIを読む共通の解析（見出し・表・計画メタ情報・原因分析の行頭語）と、`atk wi add`が原因分析の`再発:`の行を確かめる検査は`agent-toolkit/agent_toolkit/_plan/structure/`にある。
   現行の計画の成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`が定める。

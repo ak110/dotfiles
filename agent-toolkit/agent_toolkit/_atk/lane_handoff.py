@@ -46,6 +46,22 @@ def _publish(tree: pathlib.Path, ref: str, head: str, text: str) -> str:
     return verified.message
 
 
+def _completed(record: dict[str, typing.Any], notes: pathlib.Path) -> bool:
+    """記録の保存の前に止まった引き渡しが、WIの返却まで終えていたかを返す。
+
+    返却は全件を1つのcommitで行い、公開担当は後で`state`と`merge_branch`を変えるため、本文に残る先端だけで判定する。
+    pyfltr: allow-comment
+    """
+    pending = record["handoff_pending"]
+    paths = [entries.entry_path(notes, wi) for wi in pending["finished"]]
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
+        return all(_head_line(pending["head"]) in p.read_text(encoding="utf-8").splitlines() for p in paths)
+
+
+def _head_line(head: str) -> str:
+    return f"先端: {head}"
+
+
 def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
     path = lane_records.registered_path(args.record)
     with lane_records.lane_locked(path):
@@ -72,13 +88,17 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
             if record["handoff"] == result:
                 return result
             raise ValueError("このレーンは引き渡し済み。新しい割当で続ける")
+        notes = locations.private_notes_root()
+        if record.get("handoff_pending") == result and _completed(record, notes):
+            record["handoff"] = record.pop("handoff_pending")
+            lane_records.save(path, record)
+            return result
         lane_records.require_integrable_leases(record, callers)
         base = record["base_branch"]
         _verify_commits(tree, _published_base(tree, base), head, finished)
         report = args.result.read_text(encoding="utf-8").strip()
         if not report:
             raise ValueError("検証とレビューの結果を指定する")
-        notes = locations.private_notes_root()
         target = remote.resolve_repo_identifier(str(tree))
         if not target:
             raise ValueError("originから対象リポジトリを確定できない")
@@ -86,15 +106,6 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
             texts = {wi: p.read_text(encoding="utf-8") for wi, p in paths.items()}
         rows = {wi: frontmatter.parse_frontmatter(text) or ({}, "") for wi, text in texts.items()}
-        if record.get("handoff_pending") == result and all(
-            data.get("state") == "inbox"
-            and data.get("merge_branch") == (branch if wi in finished else None)
-            and (wi not in finished or head in body)
-            for wi, (data, body) in rows.items()
-        ):
-            record["handoff"] = record.pop("handoff_pending")
-            lane_records.save(path, record)
-            return result
         checks: dict[str, str] = {}
         for wi, (data, body) in rows.items():
             if (
@@ -119,7 +130,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         ci = "、".join(_publish(tree, ref, head, text) for text in checks.values())
         now = datetime.datetime.now().astimezone()
         timestamp = display_time.format_display_time_with_offset(now.replace(microsecond=0))
-        section = f"## 実装と検証の結果（{timestamp}）\n\n{report}\n\n先端: {head}\nCI: {ci}\n"
+        section = f"## 実装と検証の結果（{timestamp}）\n\n{report}\n\n{_head_line(head)}\nCI: {ci}\n"
 
         def unchanged() -> bool:
             return _remote_head(tree, ref) == head and all(
