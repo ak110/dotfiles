@@ -80,7 +80,7 @@ main() {
 
     echo "依存の準備: $RUNTIME_DATA"
     AGENT_TOOLKIT_RUNTIME_DATA="$RUNTIME_DATA" uv run --no-cache --no-config --no-project --python 3.15 python \
-        "$SRC_DIR/agent-toolkit/scripts/launch.py" agent_toolkit/agents_server_mcp.py --check-dependencies ||
+        "$SRC_DIR/agent-toolkit/scripts/launch.py" --prepare-if-missing agent_toolkit/agents_server_mcp.py --check-dependencies ||
         _fail "agents_serverの依存を準備できませんでした。Python 3.15とPythonパッケージ配布先へのネットワーク接続を確認してください。"
 
     echo "準備が完了しました。環境の「Environment variables」欄へ次の2行を保存してください。"
