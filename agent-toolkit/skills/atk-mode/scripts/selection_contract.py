@@ -54,8 +54,8 @@ def check_urgent_order(
             continue
         if candidate.get("ready") is not True or candidate.get("prerequisites"):
             continue
-        # 後回しのWIは印のないWIの後に選ぶため、登録の古い順に従わない。  # pyfltr: allow-comment
-        if candidate.get("when_idle") is True:
+        # highは先に、lowは後に選ぶため、登録の古い順に従わない。  # pyfltr: allow-comment
+        if candidate.get("priority") in ("high", "low"):
             continue
         if lane in last_regular_by_lane and name < last_regular_by_lane[lane]:
             errors.append(f"{name}: {lane}で着手可能な通常順のWIは古い順に置く（直前: {last_regular_by_lane[lane]}）")

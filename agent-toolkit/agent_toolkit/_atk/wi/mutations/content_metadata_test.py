@@ -453,24 +453,36 @@ def test_show_body_edit_keeps_or_invalidates_target_commit(
     assert saved[0].get("target_commit") == (None if change_repo else "a" * 40)
 
 
-@pytest.mark.parametrize(("literal", "expected"), [("true", True), ("false", False), ('"true"', None), ("1", None)])
-def test_edit_when_idle_accepts_only_boolean(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], literal: str, expected: bool | None
+@pytest.mark.parametrize(
+    ("stored", "requested", "expected"),
+    [
+        ("", "priority: high", "high"),
+        ("priority: high\n", "source: agent", "high"),
+        ("priority: high\n", "priority: normal", None),
+        ("when_idle: true\n", "source: agent", "low"),
+        ("priority: low\n", "when_idle: false", None),
+        ("", "priority: urgent", "error"),
+    ],
+)
+def test_edit_changes_or_keeps_the_priority(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], stored: str, requested: str, expected: str | None
 ) -> None:
     notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
     filename = "20261218-170000-001.md"
     path = _write_awi_file(notes, filename)
-    original = path.read_text(encoding="utf-8")
+    original = path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\n{stored}")
+    path.write_text(original, encoding="utf-8")
     git_repository.commit_all(notes, "original item")
-    message = f"---\nwhen_idle: {literal}\n---\n# 元の項目\n"
+    message = f"---\n{requested}\n---\n# 元の項目\n"
     args = [*_edit_body_args(tmp_path, filename, message), "--target-repo", "github.com/example/foo"]
-    for dry_run in (True, False):
-        with pytest.raises(SystemExit) as result:
-            atk.main([*args, *(["--dry-run"] if dry_run else [])], home=tmp_path)
-        assert result.value.code == (0 if expected is not None else 1), capsys.readouterr().err
-        if dry_run or expected is None:
-            assert path.read_text(encoding="utf-8") == original
-    if expected is not None:
-        parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
-        assert parsed is not None
-        assert parsed[0]["when_idle"] is expected
+    with pytest.raises(SystemExit) as result:
+        atk.main(args, home=tmp_path)
+    assert result.value.code == (1 if expected == "error" else 0), capsys.readouterr().err
+    saved = path.read_text(encoding="utf-8")
+    if expected == "error":
+        assert saved == original
+        return
+    assert "when_idle" not in saved
+    assert [line for line in saved.splitlines() if line.startswith("priority:")] == (
+        [] if expected is None else [f"priority: {expected}"]
+    )

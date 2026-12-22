@@ -210,15 +210,16 @@ async def test_api_repos_returns_target_repos(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_api_entries_exposes_when_idle_only_for_marked_awi(tmp_path: pathlib.Path) -> None:
+async def test_api_entries_exposes_only_changed_awi_priorities(tmp_path: pathlib.Path) -> None:
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     examples = {
         "plain.md": "type: awi",
         "false.md": "type: awi\nwhen_idle: false",
-        "text.md": 'type: awi\nwhen_idle: "true"',
-        "marked.md": "type: awi\nwhen_idle: true",
-        "question.md": "type: uwi\nwhen_idle: true",
+        "retired.md": "type: awi\npriority: urgent",
+        "legacy.md": "type: awi\nwhen_idle: true",
+        "high.md": "type: awi\npriority: high",
+        "question.md": "type: uwi\npriority: high",
     }
     for filename, metadata in examples.items():
         (inbox / filename).write_text(
@@ -231,11 +232,10 @@ async def test_api_entries_exposes_when_idle_only_for_marked_awi(tmp_path: pathl
     assert response.status_code == 200
     listing = await response.get_json()
     assert {row["filename"] for row in listing["entries"]} == set(examples)
-    assert {row["filename"]: row["when_idle"] for row in listing["entries"] if "when_idle" in row} == {"marked.md": True}
+    expected = {"legacy.md": "low", "high.md": "high"}
+    assert {row["filename"]: row["priority"] for row in listing["entries"] if "priority" in row} == expected
     for filename in examples:
         response = await client.get(f"/api/entries/inbox/{filename}")
         assert response.status_code == 200
         detail = (await response.get_json())["entry"]
-        assert {key: value for key, value in detail.items() if key == "when_idle"} == (
-            {"when_idle": True} if filename == "marked.md" else {}
-        )
+        assert detail.get("priority") == expected.get(filename)

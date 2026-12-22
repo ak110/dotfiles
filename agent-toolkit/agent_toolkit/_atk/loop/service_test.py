@@ -5,6 +5,7 @@ systemctl・loginctl・スーパーバイザーは偽物で置き換える。
 
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 import time
@@ -409,15 +410,28 @@ def test_in_service_reads_the_cgroup_of_the_process(tmp_path: pathlib.Path, monk
     assert not service.in_service(1 << 30)
 
 
-def test_old_unit_waits_for_every_generation(host: FakeHost, monkeypatch: pytest.MonkeyPatch) -> None:
+_OLD_UNITS = {
+    "killmode": service.UNIT_CONTENT.replace("TimeoutStopSec", "KillMode=process\nTimeoutStopSec"),
+    "before-syslog-identifier": service.UNIT_CONTENT.replace("TimeoutStopSec", "KillMode=process\nTimeoutStopSec").replace(
+        "SyslogIdentifier=atk-process-loop\n", ""
+    ),
+}
+
+
+@pytest.mark.parametrize("old", _OLD_UNITS.values(), ids=_OLD_UNITS)
+def test_old_unit_waits_for_every_generation(host: FakeHost, monkeypatch: pytest.MonkeyPatch, old: str) -> None:
+    """起動元の`uv run`と待機の子は残ってよく、旧世代が残る間だけ書き換えを待つ。  pyfltr: allow-comment"""
+    del host
     service.enable()
     path = service.unit_path()
-    old = service.UNIT_CONTENT.replace("TimeoutStopSec", "KillMode=process\nTimeoutStopSec")
     path.write_text(old, encoding="utf-8")
     monkeypatch.delenv(service.storage_locations.STORAGE_ROOT_ENV, raising=False)
     monkeypatch.setattr(service, "unit_path", lambda: path)
-    monkeypatch.setattr(service, "in_service", lambda pid: True)
-    members = {SERVICE_PID, 9999}
+    launched = {os.getpid(), os.getppid()}
+    monkeypatch.setattr(service, "in_service", launched.__contains__)
+    monkeypatch.setattr(service.loop_cgroup, "in_service", launched.__contains__)
+    waiter, previous_generation = 1 << 29, 1 << 30
+    members = {*launched, waiter, previous_generation}
     monkeypatch.setattr(service.loop_cgroup, "members", lambda group: members)
     calls = []
 
@@ -426,9 +440,18 @@ def test_old_unit_waits_for_every_generation(host: FakeHost, monkeypatch: pytest
         return subprocess.CompletedProcess(args, 0, "/app.slice/atk-process-loop.service", "")
 
     monkeypatch.setattr(service, "_systemctl", systemctl)
-    assert not service.migrate({SERVICE_PID})
+    assert not service.migrate({waiter})
     assert path.read_text(encoding="utf-8") == old
-    members.remove(9999)
-    assert service.migrate({SERVICE_PID})
+    members.remove(previous_generation)
+    assert service.migrate({waiter})
     assert path.read_text(encoding="utf-8") == service.UNIT_CONTENT
     assert calls == ["show", "show", "daemon-reload"]
+
+
+def test_saving_true_while_an_old_unit_runs_leaves_the_rewrite_to_the_supervisor(host: FakeHost) -> None:
+    service.enable()
+    old = _OLD_UNITS["before-syslog-identifier"]
+    service.unit_path().write_text(old, encoding="utf-8")
+    host.enabled = False
+    _apply("true")
+    assert host.enabled and service.unit_path().read_text(encoding="utf-8") == old

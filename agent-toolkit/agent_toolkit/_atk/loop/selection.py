@@ -17,7 +17,7 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk.loop import judgment, selection_idle, state_file
+from agent_toolkit._atk.loop import judgment, selection_low, state_file
 from agent_toolkit._atk.wi import filters, listing_candidates, sections, sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
@@ -27,7 +27,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 
 NAME = "selection.json"
-PENDING_MARKS = "selection-when-idle-*.pending.json"
+PENDING_MARKS = "selection-low-*.pending.json"
 _PREREQUISITES = re.compile("（[^（）]*）")
 TEXT_LIMIT = 60
 OLDEST_LIMIT = 10
@@ -39,7 +39,8 @@ OLDEST_LIMIT = 10
 TOGETHER = listing_candidates.TOGETHER
 """先行も未着手で、先行と1組で割り当てればすぐ始められるWIの区別。画面の一覧と同じ言葉にする。  pyfltr: allow-comment"""
 WAITING = listing_candidates.WAITING
-WHEN_IDLE = "後回し"
+LOW = "low"
+"""判断をこの語で始めると、WIの優先度も`low`にする。  pyfltr: allow-comment"""
 LEGEND = (
     "印: 〔新〕判断の記録がない、〔変〕判断の後に本文か区別（一括着手可、先行の処理待ちなど）が変わった、"
     "〔済〕判断の後に本文も区別も変わっていない"
@@ -102,10 +103,10 @@ def _write_mark(
     notes: pathlib.Path,
     base: str,
     token: str,
-    changes: tuple[selection_idle.Mark, ...],
+    changes: tuple[selection_low.Mark, ...],
     judged: dict[str, Judged],
 ) -> pathlib.Path:
-    path = directory / f"selection-when-idle-{token}.pending.json"
+    path = directory / f"selection-low-{token}.pending.json"
     names = {pathlib.PurePosixPath(item.path).name for item in changes}
     data = {
         "notes": str(notes.resolve()),
@@ -128,7 +129,7 @@ def _complete_mark(directory: pathlib.Path, names: set[str], updates: dict[str, 
     for name in names:
         raw = updates[name]
         if not isinstance(raw, dict):
-            raise ValueError(Check.MISTAKE.explain("後回しの判断が不正です"))
+            raise ValueError(Check.MISTAKE.explain("lowの判断が不正です"))
         value = Judged(**raw)
         existing = judged.get(name)
         if existing is not None and existing.at > value.at:
@@ -147,11 +148,11 @@ def _settle_marks(directory: pathlib.Path, notes: pathlib.Path) -> frozenset[str
         names: set[str] = set()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            changes = tuple(selection_idle.Mark(**item) for item in data["marks"])
+            changes = tuple(selection_low.Mark(**item) for item in data["marks"])
             names = {pathlib.PurePosixPath(mark.path).name for mark in changes}
             if data["notes"] == str(notes.resolve()):
                 with sync.repo_lock(notes, timeout=0):
-                    state, superseded = selection_idle.mark_status(notes, changes, base=data["base"], token=data["token"])
+                    state, superseded = selection_low.mark_status(notes, changes, base=data["base"], token=data["token"])
                     if state == "applied":
                         _complete_mark(directory, names, data["judged"], superseded)
                     if state in {"applied", "unchanged"}:
@@ -190,7 +191,7 @@ def judge(
     pending = _settle_marks(directory, private_notes) if private_notes is not None else frozenset()
     if pending.intersection(values):
         raise InvalidInput(
-            "前回の後回し設定はprivate-notesへの保存を確認中です",
+            "前回のlowの設定はprivate-notesへの保存を確認中です",
             next_action="private-notesの同期を確認し、atk wi process-loop candidatesで結果を確かめてから判断する",
         )
     record = read(directory)
@@ -212,11 +213,11 @@ def judge(
     judged = {name: row for name, row in record.judged.items() if name not in values}
     removed = sum(not text and name in record.judged for name, text in values.items())
     judged.update({name: Judged(text, now, record.seen[name], record.shown[name]) for name, text in values.items() if text})
-    requested = {name: record.revisions.get(name, "") for name, text in values.items() if text.startswith("後回し")}
+    requested = {name: record.revisions.get(name, "") for name, text in values.items() if text.startswith(LOW)}
     reasons: dict[str, str] = {}
     prepared: list[pathlib.Path] = []
     if requested and private_notes is not None:
-        reasons = selection_idle.mark(
+        reasons = selection_low.mark(
             private_notes,
             requested,
             require_current=lambda: judgment.require_current(directory, session_id),
@@ -268,8 +269,8 @@ def _row(
     path, _repo, text, state, kind = entry
     parsed = parse_frontmatter(text)
     labels = []
-    if listing_candidates.marked_when_idle(text, kind):
-        labels.append(WHEN_IDLE)
+    if (priority := listing_candidates.text_priority(text, kind)) != "normal":
+        labels.append(priority)
     if kind == WI_TYPE_UWI:
         labels.append("UWI")
     if filters.merge_branch(kind, parsed[0] if parsed is not None else {}) is not None:
@@ -285,11 +286,11 @@ def _row(
 
 
 def _unmarked(labels: str) -> str:
-    return labels.removeprefix(WHEN_IDLE).lstrip()
+    return labels.removeprefix("high").removeprefix(LOW).lstrip()
 
 
 def _same_distinction(judged: str | None, current: str) -> bool:
-    """先行の一部が終わった変化と後回しの印の変化は、判断を見直す理由にならないため除いて比べる。  pyfltr: allow-comment"""
+    """先行の一部が終わった変化と優先度の変化は、判断を見直す理由にならないため除いて比べる。  pyfltr: allow-comment"""
     return judged is None or _PREREQUISITES.sub("", _unmarked(judged)) == _PREREQUISITES.sub("", _unmarked(current))
 
 
@@ -360,7 +361,7 @@ def table(
     *,
     show_all: bool = False,
 ) -> str:
-    """対象ごとに区分の件数を示し、まだ割り当てていない区分の候補を古い順（後回しのWIは最後）に並べ、今のオーケストレーターが出した時は控えを書き直す。
+    """対象ごとに区分の件数を示し、まだ割り当てていない区分の候補を優先度と古い順に並べ、今のオーケストレーターが出した時は控えを書き直す。
 
     区分は`RepositorySnapshot.divisions`の結果をそのまま使い、表の側では数え直さない。
     判断は控えた本文へ結び付ける。記録の時点の本文へ結び付けると、読んでから記録するまでの追記を見落とす。
@@ -372,11 +373,11 @@ def table(
     record = read(directory)
     here = Observer(frozenset(assigned), (state_file.read(directory) or {}).get("supervisor_id"), True)
     digests = {path.name: _digest(text) for item in snapshots for path, _repo, text, _state, _kind in item.candidates}
-    revisions = {path.name: selection_idle.revision(text) for item in snapshots for path, _, text, _, _ in item.candidates}
+    revisions = {path.name: selection_low.revision(text) for item in snapshots for path, _, text, _, _ in item.candidates}
     shown: dict[str, str] = {}
     lines = [LEGEND]
     if pending:
-        lines.append("前回の後回し設定はprivate-notesへの保存を確認中。同期後に表を取り直す。")
+        lines.append("前回のlowの設定はprivate-notesへの保存を確認中。同期後に表を取り直す。")
     for snapshot in snapshots:
         divisions = here.divisions(snapshot)
         prerequisites = dict(snapshot.readiness.internal_prerequisites)

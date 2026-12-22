@@ -105,6 +105,8 @@ class QueueSummary(TypedDict):
     hold: int
     cooldown: int
     unanswered_uwi: int
+    high: dict[str, str]
+    """着手できる`priority: high`のAWIと、その区分。  pyfltr: allow-comment"""
 
 
 class VerificationQueue(TypedDict):
@@ -258,6 +260,7 @@ def scan_queue(
     elsewhere: list[str] = []
     hold_count = 0
     unanswered_uwi = 0
+    high: dict[str, str] = {}
     for row in entries:
         if row.state not in wi_constants.WI_ACTIVE_STATES:
             continue
@@ -265,6 +268,12 @@ def scan_queue(
         division = division_of.get(row.path.name)
         if division == listing_candidates.PUBLISHER_WAIT:
             elsewhere.append(row.path.name)
+        elif (
+            division is not None
+            and row.path.name in readiness.ready
+            and wi_constants.priority_of(row.metadata, row.kind) == "high"
+        ):
+            high[row.path.name] = division
         if row.kind == wi_constants.WI_TYPE_AWI:
             if row.state == "hold":
                 hold_count += 1
@@ -318,6 +327,7 @@ def scan_queue(
         "hold": hold_count,
         "cooldown": len(readiness.cooldown_pending),
         "unanswered_uwi": unanswered_uwi,
+        "high": high,
     }
 
 

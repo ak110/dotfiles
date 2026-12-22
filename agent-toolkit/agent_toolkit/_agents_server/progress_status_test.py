@@ -798,7 +798,7 @@ def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib
         child.wait()
 
 
-def test_status_counts_when_idle_awi_as_unassigned(
+def test_status_counts_low_awi_as_unassigned(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo_id = "example.test/team/queue"
@@ -808,7 +808,7 @@ def test_status_counts_when_idle_awi_as_unassigned(
     normal = _write_awi_file(notes, "20261218-172000-001.md", target_repo=repo_id)
     minor = _write_awi_file(notes, "20261218-172000-002.md", target_repo=repo_id)
     body = minor.read_text(encoding="utf-8")
-    minor.write_text(body.replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
+    minor.write_text(body.replace("type: awi\n", "type: awi\npriority: low\n"), encoding="utf-8")
     git_repository.commit_all(notes, "queue")
     monkeypatch.setenv(
         "AGENT_TOOLKIT_CONFIG_REPOSITORIES", json.dumps({repo_id: {"edit": "allow", "path": str(repo), "process_loop": True}})

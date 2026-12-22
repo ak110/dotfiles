@@ -22,13 +22,26 @@ from agent_toolkit._common.wi_layout import (
     normalized_wi_type as normalized_wi_type,
 )
 
-WI_WHEN_IDLE_KEY = "when_idle"
+WI_PRIORITY_KEY = "priority"
+WI_LEGACY_LOW_KEY = "when_idle"
+"""`priority: low`の旧い書き方。読み取り（`frontmatter.parse_frontmatter`）だけが`low`へ直す。  pyfltr: allow-comment"""
+type Priority = typing.Literal["high", "normal", "low"]
+WI_PRIORITIES: tuple[Priority, ...] = ("high", "normal", "low")
+"""着手の順。条件は`agent-toolkit:manage-wi/references/wi-fields.md`「優先度」にある。  pyfltr: allow-comment"""
 
 HISTORY_NAME = "history.md"
 
 
-def is_when_idle(data: typing.Mapping[str, object]) -> bool:
-    return data.get(WI_WHEN_IDLE_KEY) is True
+def priority_of(data: typing.Mapping[str, object], kind: str | None = WI_TYPE_AWI) -> Priority:
+    """終了済みの項目に残る廃止前の値（`urgent`など）は`normal`と読む。  pyfltr: allow-comment"""
+    value = data.get(WI_PRIORITY_KEY)
+    return next((item for item in WI_PRIORITIES if kind == WI_TYPE_AWI and item == value), "normal")
+
+
+def priority_field(data: typing.Mapping[str, object], kind: str | None) -> dict[str, Priority]:
+    """出力へ加える優先度。既定の`normal`は省く。  pyfltr: allow-comment"""
+    value = priority_of(data, kind)
+    return {} if value == "normal" else {WI_PRIORITY_KEY: value}
 
 
 PROCESS_WI_GOAL_BODY = "`agent-toolkit:process-wi`を完遂してください。"

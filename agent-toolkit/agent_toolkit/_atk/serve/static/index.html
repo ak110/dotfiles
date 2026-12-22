@@ -127,11 +127,12 @@
               </select>
             </div>
             <div class="filter-field ui-field">
-              <label for="when-idle-filter">後回し</label>
-              <select id="when-idle-filter">
-                <option value="all">すべて</option>
-                <option value="yes">後回しのみ</option>
-                <option value="no">通常のみ</option>
+              <label for="priority-filter">priority</label>
+              <select id="priority-filter">
+                <option value="all">all</option>
+                <option value="high">high</option>
+                <option value="normal">normal</option>
+                <option value="low">low</option>
               </select>
             </div>
             <div class="filter-field ui-field">
@@ -262,10 +263,18 @@
           <div class="detail-more-actions ui-actions">
             <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
             <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
-            <button id="when-idle-button" class="button-secondary" type="button" hidden>後回しにする</button>
             <button id="unhold-button" class="button-secondary" type="button" hidden>保留を解除</button>
             <button id="return-to-inbox-button" class="button-secondary" type="button" hidden>inboxへ戻す</button>
             <button id="reject-button" class="button-secondary" type="button" hidden>却下</button>
+            <div id="priority-setting" class="ui-actions" data-together hidden>
+              <label for="priority-select">priority</label>
+              <select id="priority-select">
+                <option value="high">high</option>
+                <option value="normal">normal</option>
+                <option value="low">low</option>
+              </select>
+              <button id="priority-button" class="button-secondary" type="button" aria-label="priorityを変更">変更</button>
+            </div>
             <button id="delete-button" class="button-danger" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-trash"></use></svg>削除</button>
           </div>
         </details>

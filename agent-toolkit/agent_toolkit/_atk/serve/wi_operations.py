@@ -54,7 +54,7 @@ from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
-from agent_toolkit._atk.wi.mutations.when_idle import set_when_idle
+from agent_toolkit._atk.wi.mutations.priority import set_priority
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as _git_remote
@@ -86,6 +86,14 @@ EDIT_CONFLICT_MESSAGE = "編集中に他プロセスが対象を変更しまし�
 
 _WINDOWS = os.name == "nt"
 """案内するコマンドをWindowsのコマンドライン規則で引用するか。"""
+
+
+def _display_order(item: _OwnedEntry) -> tuple[int, str]:
+    """新しい順の一覧で、終わっていないhighを先頭、lowを末尾に置く。  pyfltr: allow-comment"""
+    priority = item.get("priority")
+    if priority == "high" and item["state"] in wi_constants.WI_ACTIVE_STATES:
+        return 2, str(item["filename"])
+    return 0 if priority == "low" else 1, str(item["filename"])
 
 
 def _git_status_command(repository: pathlib.Path) -> str:
@@ -216,9 +224,10 @@ class Operations:
                 state, wi_filters.merge_branch(kind, metadata)
             ) != (merge_pending_filter == "yes"):
                 return False
-            idle_filter = filters.get("when_idle", "all")
-            marked = kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata)
-            if idle_filter != "all" and marked != (idle_filter == "yes"):
+            priority_filter = filters.get("priority", "all")
+            if priority_filter != "all" and (
+                kind != wi_constants.WI_TYPE_AWI or wi_constants.priority_of(metadata) != priority_filter
+            ):
                 return False
             cooldown_filter = filters.get("cooldown", "all")
             if cooldown_filter != "all" and _cooling_down(kind, state, metadata, now) != (cooldown_filter == "yes"):
@@ -316,9 +325,7 @@ class Operations:
             )
         if waiting:
             return sorted(result, key=lambda item: str(item["filename"])), warnings
-        return sorted(
-            result, key=lambda item: (item.get("when_idle") is not True, str(item["filename"])), reverse=True
-        ), warnings
+        return sorted(result, key=_display_order, reverse=True), warnings
 
     def _divisions(self, snapshot: tuple[wi_entries.EntryRecord, ...], branch_registry: wi_branches.Registry) -> dict[str, str]:
         """登録した対象ごとの区分。一覧の件数は区分を数えるだけにし、同じ条件をここで組み立てない。  pyfltr: allow-comment"""
@@ -499,8 +506,8 @@ class Operations:
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
 
-    def set_when_idle(self, state: str, filename: str, enabled: bool, expected_content: str) -> bool:
-        return set_when_idle(self.private_notes, state, filename, enabled, expected_content, storage=self._storage)
+    def set_priority(self, state: str, filename: str, priority: str, expected_content: str) -> bool:
+        return set_priority(self.private_notes, state, filename, priority, expected_content, storage=self._storage)
 
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         if state not in {wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_HOLD}:

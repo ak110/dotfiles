@@ -35,7 +35,7 @@ from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
-from agent_toolkit._common import inherited_venv, state_paths, storage_locations
+from agent_toolkit._common import inherited_venv, session_registry, state_paths, storage_locations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.atk_support import _write_awi_file
@@ -251,7 +251,7 @@ class _Queue:
         self.status: dict[str, Any] = {"attention": [], "unconfirmed": [], "repositories": []}
         self.entries: list[entry_index.IndexedEntry] = []
         self.readable = True
-        self.queue: dict[str, Any] = {"repositories": [_startable(1)], "unassigned": {"回答済みUWI": {"count": 0}}}
+        self.queue: dict[str, Any] = {"repositories": [_startable(1)], "unassigned": {"回答済みUWI": {"count": 0}}, "high": {}}
         self.shortfall: list[str] = []
         self.reports = 0
         self.atk = atk
@@ -872,6 +872,70 @@ def test_queue_wakes_on_two_consecutive_allocation_review_failures_before_stop(
     assert second.handoff
     assert "- 期間配分の見直しが続けて失敗している" in second.text
     assert "inaccessible_input" in second.text
+
+
+def _owner(kind: str, session: str = "worker", host: str | None = None) -> dict[str, str]:
+    here = place.current()
+    return {
+        "id": "a" * 32,
+        "host": host or here.host,
+        **({"user": here.user} if here.user else {}),
+        **({"system": here.system} if here.system else {}),
+        "kind": kind,
+        "session": session,
+        "acquired": _iso(SINCE),
+    }
+
+
+@pytest.mark.parametrize(
+    ("division", "metadata", "lane", "reported"),
+    [
+        (listing_candidates.UNASSIGNED, {}, None, True),
+        (listing_candidates.IN_LANE, {"state": "inbox"}, True, True),
+        (listing_candidates.RESUME, {"state": "processing", "owner": _owner("process_loop")}, None, True),
+        (listing_candidates.ELSEWHERE, {"state": "processing", "owner": _owner("delegate", "active")}, None, False),
+        (listing_candidates.ELSEWHERE, {"state": "processing", "owner": _owner("delegate", "ended")}, None, True),
+        (listing_candidates.ELSEWHERE, {"state": "processing", "owner": _owner("delegate", host="other")}, None, False),
+        (listing_candidates.ELSEWHERE, {"state": "processing", "owner": _owner("conversation")}, None, False),
+        (listing_candidates.IN_LANE, {"state": "processing", "owner": _owner("process_loop")}, True, False),
+        (listing_candidates.IN_LANE, {"state": "processing", "owner": _owner("process_loop")}, False, True),
+        (listing_candidates.IN_LANE, {"state": "processing", "owner": _owner("process_loop")}, None, False),
+    ],
+    ids=[
+        "unassigned",
+        "lane-not-started",
+        "no-worker",
+        "worker-active",
+        "worker-ended",
+        "other-place",
+        "conversation",
+        "lane-running",
+        "lane-stopped",
+        "lane-processed",
+    ],
+)
+def test_queue_reports_high_until_a_worker_runs(
+    context: periodic_commands.Context,
+    queue: _Queue,
+    monkeypatch: pytest.MonkeyPatch,
+    division: str,
+    metadata: dict[str, Any],
+    lane: bool | None,
+    reported: bool,
+) -> None:
+    """担当が動いていない間は再判定のたびに急ぎで知らせ、動いている項目と別の場所の項目は知らせない。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.loop import lane_presence
+
+    rows = [] if lane is None else [{"lane": "lane-01", "worker_running": lane, "remaining_wis": ["high.md"]}]
+    monkeypatch.setattr(lane_presence, "resources", lambda: (rows, False))
+    phases = {"active": session_registry.Phase.RUNNING, "ended": session_registry.Phase.MISSING}
+    monkeypatch.setattr(lane_presence.session_registry, "resolve", lambda session: types.SimpleNamespace(phase=phases[session]))
+    queue.entries = [_entry("high.md", **metadata)]
+    queue.queue["high"] = {"high.md": division}
+    for _ in range(2):
+        result = queue.run(context)
+        assert ("priority: highのWIが1件ある: high.md" in result.text) is reported
+        assert result.urgent is reported
 
 
 @pytest.mark.parametrize("running,ready", [(True, True), (False, True), (False, False)])

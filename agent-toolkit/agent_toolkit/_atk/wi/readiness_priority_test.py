@@ -1,6 +1,6 @@
-"""後回しの印が、着手の可否を変えないことを確かめる。
+"""優先度が、着手の可否を変えないことを確かめる。
 
-2026-12-21から22日に、印のない着手可能なWIが1件でも残る間は後回しのWIを始められず、レーンが空いていても止まり続けた。
+2026-12-21から22日に、lowでない着手可能なWIが1件でも残る間はlowのWIを始められず、レーンが空いていても止まり続けた。
 pyfltr: allow-comment
 """
 
@@ -28,8 +28,8 @@ def _readiness(notes: pathlib.Path, *, branch: str | None = None) -> readiness.R
 
 
 @pytest.mark.parametrize("other", ["same-branch", "other-branch", "answered-uwi"])
-def test_marked_awi_is_ready_while_other_work_remains(tmp_path: pathlib.Path, other: str) -> None:
-    _add_fields(write_awi(tmp_path, "minor.md"), "when_idle: true")
+def test_low_awi_is_ready_while_other_work_remains(tmp_path: pathlib.Path, other: str) -> None:
+    _add_fields(write_awi(tmp_path, "minor.md"), "priority: low")
     if other == "answered-uwi":
         write_uwi(tmp_path, "question.md", answer="続けてください")
     else:
@@ -41,11 +41,11 @@ def test_marked_awi_is_ready_while_other_work_remains(tmp_path: pathlib.Path, ot
     assert "minor.md" not in result.blocked_reasons
 
 
-def test_marked_awi_waits_only_for_its_own_conditions(tmp_path: pathlib.Path) -> None:
+def test_low_awi_waits_only_for_its_own_conditions(tmp_path: pathlib.Path) -> None:
     write_awi(tmp_path, "normal.md")
-    _add_fields(write_awi(tmp_path, "leaf.md"), "when_idle: true")
-    _add_fields(write_awi(tmp_path, "dependent.md", depends_on=("leaf.md",)), "when_idle: true")
-    _add_fields(write_awi(tmp_path, "cooling.md"), "when_idle: true\ncooldown_until: '2026-12-19T00:00:00+00:00'")
+    _add_fields(write_awi(tmp_path, "leaf.md"), "priority: low")
+    _add_fields(write_awi(tmp_path, "dependent.md", depends_on=("leaf.md",)), "priority: low")
+    _add_fields(write_awi(tmp_path, "cooling.md"), "priority: low\ncooldown_until: '2026-12-19T00:00:00+00:00'")
     result = _readiness(tmp_path)
     assert result.ready == ("leaf.md", "normal.md")
     assert result.blocked_reasons == {"cooling.md": "cooldown-until", "dependent.md": "dependency-unmet-internal"}
