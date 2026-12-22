@@ -186,6 +186,7 @@
   .ui-panel[data-plain] { border: 0; }
   /* 区画の中の文字を画面の左右の端とそろえるため、区画を余白の分だけ外へ広げる。 pyfltr: allow-comment */
   .ui-bleed { margin-inline: calc(-1 * var(--space-3)); }
+  .ui-bleed-end { margin-inline-end: calc(-1 * var(--space-3)); }
   @media (width <= 48rem) {
     .ui-bleed-narrow { margin-inline: calc(-1 * var(--space-3)); }
   }

@@ -41,8 +41,8 @@
 .event > summary:focus-visible { outline-offset: -2px; }
 .event > summary::after {
   flex: none;
-  border-block: 0.25rem solid transparent;
-  border-inline-start: 0.375rem solid var(--color-secondary-text);
+  border-block: var(--disclosure-mark-half-height) solid transparent;
+  border-inline-start: var(--disclosure-mark-width) solid var(--color-secondary-text);
   content: "";
 }
 .event[open] > summary::after { transform: rotate(90deg); }

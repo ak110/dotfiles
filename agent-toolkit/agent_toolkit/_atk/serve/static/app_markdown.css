@@ -308,7 +308,7 @@
   line-height: var(--line-height-compact);
   letter-spacing: normal;
 }
-.markdown-body[data-density="document"] h1 { font-size: var(--font-size-value); }
+.markdown-body[data-density="document"] h1 { font-size: var(--font-size-document-title); }
 .markdown-body[data-density="document"] h2 { font-size: var(--font-size-heading); }
 .markdown-body[data-density="document"] :is(ul, ol) { padding-inline-start: 1.25rem; }
 .markdown-body[data-density="document"] h2 + h3 { margin-block-start: 0; }
