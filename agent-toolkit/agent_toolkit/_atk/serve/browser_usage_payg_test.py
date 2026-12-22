@@ -4,6 +4,7 @@ import json
 import re
 import time
 from collections.abc import Callable
+from typing import Any
 
 import playwright.async_api
 import pytest
@@ -364,12 +365,15 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     exchange_requests = 0
     release = asyncio.Event()
 
+    issued: dict[str, Any] = {}
+
     async def exchange(_host: str):
         nonlocal exchange_requests
         exchange_requests += 1
         if exchange_requests == 2:
             await release.wait()
-        return {"rate": rate, "expires": time.monotonic() + 8}
+        issued.update(rate=rate, expires=time.monotonic() + 8)
+        return issued
 
     screen_harness.observations.register("rate", exchange, 1800)
     await screen_harness.prepare_values()
@@ -380,10 +384,15 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     try:
         await expect(section.locator(".metric-reading[data-tooltip]").first).to_have_attribute("data-tooltip", re.compile("約"))
         before = exchange_requests
+        # 画面の時計だけを進めると取得し直しで期限が延びるため、サーバーの期限も過ぎたことにする。  pyfltr: allow-comment
+        issued["expires"] = time.monotonic()
         await page.clock.fast_forward(8_001)
         assert exchange_requests == before
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await page.go_back()
+        # 観測の通知が期限の後に届いて画面が取得し直しても、期限の切れた換算を戻さない。  pyfltr: allow-comment
+        async with page.expect_response(re.compile("/api/usage$")):
+            await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
         await expect(section.locator(".metric-reading[data-tooltip]")).to_have_count(0)
         assert exchange_requests == before
         refresh = page.locator("#usage-refresh")
