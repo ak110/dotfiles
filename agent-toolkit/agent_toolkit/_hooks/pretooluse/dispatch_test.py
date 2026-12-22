@@ -28,9 +28,9 @@ from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run
             "claude-code",
             "パターン一致によるプロセス終了",
         ),
-        ("PowerShell", "atk config temporary clear", "codex", "モデル・接続設定"),
-        ("exec_command", "atk config temporary clear", "codex", "モデル・接続設定"),
-        ("functions.exec_command", "atk config temporary clear", "codex", "モデル・接続設定"),
+        ("PowerShell", "atk config temporary clear", "codex", "接続・課金の設定"),
+        ("exec_command", "atk config temporary clear", "codex", "接続・課金の設定"),
+        ("functions.exec_command", "atk config temporary clear", "codex", "接続・課金の設定"),
     ],
     ids=["bash", "powershell-classification", "exec_command", "functions.exec_command"],
 )
@@ -101,12 +101,16 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
 @pytest.mark.parametrize(
     ("command", "protected"),
     [
-        ("atk config temporary set orchestrate_model codex:sol/medium", True),
+        ("atk config temporary set orchestrate_models codex:sol/medium", False),
+        ("atk config temporary set --until 2099-01-01T00:00:00+09:00 review_models claude:opus/medium", False),
+        ("atk config temporary clear review_models", False),
+        ("atk config temporary set codex_payg_weekly_budget_usd 10", True),
+        ("atk config temporary clear codex_payg_weekly_budget_usd", True),
         ("atk config temporary set claude_code_mode false", True),
         ("atk config temporary clear", True),
         ("atk config set review_model codex:sol", False),
-        ("atk config set write_models agy:gemini-4-neon/medium", True),
-        ("atk config set execute_models --clear", True),
+        ("atk config set write_models agy:gemini-4-neon/medium", False),
+        ("atk config set execute_models --clear", False),
         ("atk config allocation", False),
         ("atk config set claude_payg_weekly_budget_usd 10", True),
         ("atk config set claude_subscription_permitted false", False),
@@ -129,6 +133,7 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ("atk config show", False),
         ("atk config set session_review_auto_start false", False),
         ('atk config update <<\'JSON\'\n{"action":"temporary-clear"}\nJSON', True),
+        ('atk config update <<\'JSON\'\n{"action":"set","key":"review_models","value":"claude:opus/medium"}\nJSON', False),
         ('atk config update <<\'JSON\'\n{"action":"set","key":"session_review_auto_start","value":"false"}\nJSON', False),
         ("atk config update < request.json", True),
         ("cat request.json | atk config update", True),
@@ -146,18 +151,27 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
     actual = specific.get("permissionDecision")
     assert actual == (("deny" if is_codex else "ask") if protected else None)
     if actual == "ask":
-        assert "モデル・接続設定" in specific["permissionDecisionReason"]
+        assert "接続・課金の設定" in specific["permissionDecisionReason"]
     if protected:
         assert "atk config approval-request" in specific["permissionDecisionReason"]
 
 
-def test_delegated_writer_setting_requires_approval():
-    command = "atk config set write_models agy:gemini-4-neon/medium"
+@pytest.mark.parametrize(
+    ("command", "protected"),
+    [
+        ("atk config set write_models agy:gemini-4-neon/medium", False),
+        ("atk config temporary set review_models claude:opus/medium", False),
+        ("atk config set claude_payg_weekly_budget_usd 10", True),
+        ("atk config temporary clear", True),
+    ],
+)
+def test_delegated_session_needs_approval_only_for_connection_settings(command, protected):
     payload = {"tool_name": "Bash", "tool_input": {"command": command}}
     result = _run(payload, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"})
-    specific = json.loads(result.stdout)["hookSpecificOutput"]
-    assert specific["permissionDecision"] == "deny"
-    assert "atk config approval-request" in specific["permissionDecisionReason"]
+    specific = json.loads(result.stdout)["hookSpecificOutput"] if result.stdout else {}
+    assert specific.get("permissionDecision") == ("deny" if protected else None)
+    if protected:
+        assert "atk config approval-request" in specific["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize(("is_codex", "approve", "writes"), [(False, True, True), (False, False, False), (True, True, False)])
