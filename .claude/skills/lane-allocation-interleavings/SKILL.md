@@ -1,5 +1,5 @@
 ---
-verified-digest: f137234d5c7b7d43efa515d7ecc6e83c8744826f7ea31a51cdbbe5ed1d09110d
+verified-digest: 9cd26eff227acc027c90800a745172b82830d9fef3c4eace59ceeff5212ca173
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -169,6 +169,21 @@ Linuxで全シナリオ（16件、116秒）に違反はなく、変異`conversat
 2026年12月22日、同じ変更について、残りの変異4件を`scripts/run_interleaving_mutants.py`で実行し、4件とも検出された。
 所要は`publication-ignores-state`が37.8秒、`discard-keeps-started`が7.1秒、`claim-local`が2.3秒、`stale-publisher`が1.9秒である。
 上の61.8秒の実行から、本書の対象のコードは変わっていない。
+
+2026年12月22日、WI 1件の処置の区分を`lane_deferred.disposition`に、担当の終了の判定を登録簿の区分にまとめた（WI 20261222-114526-002）。
+途中成果と宣言したWIは、反映後の観測の再開記録が残っていても、統合の全工程で延期と扱わない。
+Linuxで全16シナリオ（78.55秒）に違反はなく、7つの変異を検出した。
+どのシナリオも途中成果の宣言を通らないため、区分は`lane_disposition_test.py`で確かめる。
+同日、`develop`（c7d2bbb467）を取り込んだ後にも、Linuxで全16シナリオに違反はなかった。
+`lane_activity._exited_and_collected`の判定はモデルの外で、`session_registry_phase_test.py`が直接確かめる。
+`worktree_activity`の終了の判定は、`lane_activity_test.py`が確かめる。
+`released_delegate_leftovers`・`_active_executor_pids`・`_orphaned_executors`の区分は、置き換え前後の条件の読み比べで確かめた。
+
+2026年12月22日、観測の再開記録と途中成果の記録が両方あるWIは後に書いた方で扱い、途中成果と宣言したWIの延期の報告を受け付けないようにした（WI 20261222-114526-002）。
+Linuxで全16シナリオ（114.81秒）に違反はなく、7つの変異を検出した。
+この区分もシナリオの外で、`lane_disposition_test.py`が確かめる。
+同日、`develop`（1225548da7）を取り込んだ後にも、Linuxで全16シナリオに違反はなく、7つの変異を検出した。
+同日、レーン担当の手順と報告を変えた`develop`（79d0888480）と合わせた後にも、Linuxで全16シナリオ（61.76秒）に違反はなかった。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

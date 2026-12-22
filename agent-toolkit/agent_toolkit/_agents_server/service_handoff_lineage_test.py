@@ -461,3 +461,29 @@ async def test_next_orchestrator_inherits_previous_launches(service: _Service) -
 
     retired = await previous("start", handoff_from=supervised, handoff_record_only=True)
     assert retired.is_error and _REJECTED in str(retired.content)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("taker", ["supervisor", "current"])
+async def test_current_orchestrator_directs_children_taken_over_by_the_supervisor(
+    service: _Service, monkeypatch: pytest.MonkeyPatch, taker: str
+) -> None:
+    _record_orchestrators(service, "previous")
+    previous, _ = _join_cli(service, _delegate_caller(service, "previous"))
+    child = await _start_settled(previous, service, "レーン担当")
+    _record_orchestrators(service, "previous", "current")
+    current, _ = _join_cli(service, _delegate_caller(service, "current"))
+    supervisor, _ = _join_cli(service, _supervisor_caller(service))
+    lane, _ = _join_cli(service, _delegate_caller(service, "lane"))
+    monkeypatch.setattr(session_activity, "root_activity", lambda _name, **_kwargs: {"status": "終了"})
+    call = {"supervisor": supervisor, "current": current}[taker]
+    taken = await call("transfer_ownership", predecessor_session_id="previous", session_id=child)
+    assert not taken.is_error, taken.content
+    assert taken.structured_content is not None
+    assert [row["owner"] for row in taken.structured_content["sessions"]] == [_SUPERVISOR]
+
+    denied = await lane("send_message", session_id=child, prompt="所有者でない会話の指示")
+    assert denied.is_error, denied.content
+    sent = await current("send_message", session_id=child, prompt="新しい指示")
+    assert not sent.is_error, sent.content

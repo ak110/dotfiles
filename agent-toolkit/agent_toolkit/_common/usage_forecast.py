@@ -99,6 +99,10 @@ def _with_duration(window: MatchedWindow, seconds: int | None) -> MatchedWindow:
 
 
 def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastResult:
+    """窓の開始からの平均の速度で見込みを返す。画面の`usage_display.js`の`forecast`と同じ値から同じ結果を出す。
+
+    期間の分からない窓は、選ぶ側が`duration_seconds`を補う。  pyfltr: allow-comment
+    """
     current = time.time() if now is None else now
     reset = _finite_number(window.get("resets_at"))
     percent = _finite_number(window.get("used_percent"))
@@ -107,9 +111,6 @@ def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastRes
     if window.get("rejected") or (percent is not None and percent >= 100):
         return LimitTime("reached", at=current)
     duration = _finite_number(window.get("duration_seconds"))
-    if duration is None or duration <= 0:
-        fallback = window_duration_seconds(window.get("window_id"))
-        duration = None if fallback is None else float(fallback)
     if percent is None or reset is None or duration is None or duration <= 0:
         return NoProjection("missing")
     if percent == 0:
@@ -126,7 +127,7 @@ def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastRes
     at = start + elapsed * 100.0 / percent
     if at < reset:
         return LimitTime("exhausted", at=at)
-    return Sufficient(percent=round(percent * duration / elapsed))
+    return Sufficient(percent=math.floor(percent * duration / elapsed + 0.5))
 
 
 def format_forecast_ja(result: ForecastResult) -> str:
@@ -221,6 +222,25 @@ def same_window(first: float, second: float) -> bool:
     窓が切り替わると解除予定は前の窓が続いた時間だけずれ、10分以内に切り替わることは無いため、10分の差までを同じ窓とみなす。
     """
     return abs(first - second) <= SAME_WINDOW_SECONDS
+
+
+def reset_mark(resets_at: float) -> int:
+    """解除予定を`same_window`の幅で丸めた値。並べて比べられない、版やダイジェストの材料に使う。  pyfltr: allow-comment
+
+    丸めの境目をまたぐ揺れだけは別の値になる。窓の切り替わりは幅より大きくずれるため、必ず別の値になる。
+    """
+    return round(resets_at / SAME_WINDOW_SECONDS)
+
+
+def window_mark(resets_at: float | None, used_percent: float | None, *, rejected: bool | None) -> int | str | None:
+    """窓の切り替わりだけで変わる値。  pyfltr: allow-comment
+
+    未使用の窓の解除予定は「観測時刻＋窓の長さ」で、切り替わらなくても観測のたびに先へ動くため、解除予定を使わない。
+    使い始めと、使用中の窓から未使用の窓への切り替わりでは変わる。
+    """
+    if resets_at is None:
+        return None
+    return "unused" if used_percent == 0 and not rejected else reset_mark(resets_at)
 
 
 def codex_weekly_window(

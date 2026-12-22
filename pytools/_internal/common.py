@@ -203,15 +203,6 @@ def resolve_uv_path() -> Path | None:
     return resolve_executable("uv", preferred_directories=(Path.home() / ".local" / "bin",))
 
 
-def ensure_flag_file_present(flag_path: Path, *, tag: str) -> bool:
-    if flag_path.exists():
-        return False
-    flag_path.parent.mkdir(parents=True, exist_ok=True)
-    flag_path.write_bytes(b"")
-    logger.info(log_format.format_status(tag, f"フラグファイルを生成: {flag_path}"))
-    return True
-
-
 def find_dotfiles_root() -> Path | None:
     """dotfilesの作業ツリーのルートを返す。
 

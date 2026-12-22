@@ -44,6 +44,7 @@ async def switch(manager: ManagerStart, session: SessionState) -> bool:
                 startup_inputs=request.startup_inputs,
                 explicit_role_model=bool(session.explicit_role_model),
                 task_role=session.task_role,
+                replaces=session.session_id,
             )
     except Exception:  # noqa: BLE001  # 切替の失敗は警告に残し、呼び出し元へ偽で返す
         _LOG.warning("起動直後の利用上限の切り替えに失敗: session_id=%s", session.session_id, exc_info=True)

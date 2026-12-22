@@ -42,8 +42,12 @@ from agent_toolkit._common.session_registry_records import (
     with_interrupted_turn,
 )
 from agent_toolkit._common.session_registry_state import (
+    ACTIVE_PHASES,
+    END_PHASES,
     RELEASED_IDENTITY_KEY,
+    RELEASED_PHASES,
     RELEASED_RESUME_KEYS,
+    Phase,
     PublicationState,
     Resolution,
     RunningOwnership,
@@ -53,9 +57,12 @@ from agent_toolkit._common.session_registry_state import (
 from agent_toolkit._common.startup_features import StartupProfile
 
 __all__ = [
+    "ACTIVE_PHASES",
     "ConnectionLabel",
+    "END_PHASES",
     "OWNER_PROCESSES_EXITED",
     "OWNER_SERVER_STOPPED",
+    "RELEASED_PHASES",
     "ResumeInfo",
     "RunningOwnership",
     "connection_label",
@@ -323,7 +330,7 @@ def claim_resume(session_id: str, turn_seq: int, *, state_root: pathlib.Path | N
     validate_session_id(session_id)
     with registry_lock(session_id, state_root=state_root):
         resolution = resolve(session_id, state_root=state_root)
-        if resolution.state in {Resolution.RUNNING, Resolution.UNREADABLE}:
+        if resolution.phase in {*ACTIVE_PHASES, Phase.UNREADABLE}:
             return False
         if resolution.recorded_turn_seq is not None and resolution.recorded_turn_seq != turn_seq:
             return False
@@ -456,13 +463,13 @@ def release(
         if unheld_since is not None:
             if (
                 prior_payload.get("updated_at") != unheld_since
-                or resolution.state is not Resolution.RUNNING
+                or resolution.phase is not Phase.RUNNING
                 or resolution.live_executors
                 or resolution.owner_process != owner_process()
             ):
                 return False
             prior_payload = dict(prior_payload, status="interrupted", terminal=True)
-        if orphaned and resolution.inferred_terminal:
+        if orphaned and resolution.phase is Phase.INFERRED_END:
             prior_payload = dict(prior_payload, status="interrupted", terminal=True, interruption=OWNER_PROCESSES_EXITED)
         info = resolution.resume_info or resolution.handoff_info
         if info is not None and info.launch_info.prompt:
@@ -476,7 +483,7 @@ def release(
         if (identity := released_identity(prior_payload)) is not None:
             payload[RELEASED_IDENTITY_KEY] = identity
         turns = recorded_interrupted_turns(prior_payload)
-        if orphaned and resolution.inferred_terminal and resolution.recorded_turn_seq is not None:
+        if orphaned and resolution.phase is Phase.INFERRED_END and resolution.recorded_turn_seq is not None:
             turns = with_interrupted_turn(
                 turns, InterruptedTurn(resolution.recorded_turn_seq, OWNER_PROCESSES_EXITED, instance, payload["updated_at"])
             )
@@ -509,7 +516,7 @@ def release_refusal(
     if not orphaned and not _proxy_owner_matches(payload):
         return "owner_moved"
     resolution = resolve_payload(session_id, payload)
-    if resolution.resume_pending:
+    if resolution.phase is Phase.RESUMING:
         return "resume_pending"
     if expected_owner is not None and expected_owner[0] != recorded_server_instance(payload):
         return "server_changed"

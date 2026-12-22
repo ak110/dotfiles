@@ -246,17 +246,20 @@ def review_basis(
     snapshot: allocation.Snapshot,
     inputs: tuple[dict[str, model_catalog.Catalog | None], list[allocation.ModelObservation]] | None = None,
 ) -> str:
-    """点検の契機になる照合値。前半は、変わると配分を保存できないアカウント・支払い・上限を表す。  pyfltr: allow-comment"""
+    """点検の契機になる照合値。前半は、変わると配分を保存できないアカウント・支払い・上限を表す。  pyfltr: allow-comment
+
+    使用率は通常の利用で動き続けるため、どちらにも含めない。最新の利用枠と予算は保存と起動の時に確かめる。
+    """
     catalogs, rows = inputs if inputs is not None else model_inputs(snapshot)
     models = [row.model_dump(exclude={"observed_at"}) for row in rows]
-    windows = quota_windows()
+    windows = [row for rows in quota_windows().values() for row in rows]
     boundaries = [window.resets_at for row in snapshot.observations for window in row.windows or ()]
     boundaries.extend(right.expires_at for row in snapshot.observations for right in row.reset_rights or ())
-    boundaries.extend(window.get("resets_at") for rows in windows.values() for window in rows)
+    boundaries.extend(window["resets_at"] for window in windows)
     if snapshot.cutover:
         boundaries.append(snapshot.cutover.temporary_until)
     now = time.time()
-    elapsed = [stamp for stamp in boundaries if stamp is not None and stamp <= now]
+    elapsed = [usage_forecast.reset_mark(stamp) for stamp in boundaries if stamp is not None and stamp <= now]
     reputation = _REPUTATION.read_text(encoding="utf-8")
     config = config_settings.load_config()
     gemini = [
@@ -265,12 +268,21 @@ def review_basis(
         config_settings.raw_mutable_setting("gemini_payg_weekly_budget_usd", local=setting_sources(), shared={}),
         config.get("gemini_payg_account"),
     ]
-    limits = [[row["window_id"], row["rejected"], row["contract"]] for rows in windows.values() for row in rows]
+    limits = [
+        [
+            row["window_id"],
+            row["scope"],
+            row["rejected"],
+            row["contract"],
+            usage_forecast.window_mark(row["resets_at"], row["used_percent"], rejected=row["rejected"]),
+        ]
+        for row in windows
+    ]
     accounts = [snapshot.revisions.permission, snapshot.work_revision, [row.limits() for row in snapshot.observations]]
     return ".".join(
         (
             digest([accounts, limits, elapsed, gemini]),
-            digest([catalogs, models, usage_demand.activity(), windows, reputation]),
+            digest([catalogs, models, usage_demand.activity(), reputation]),
         )
     )
 

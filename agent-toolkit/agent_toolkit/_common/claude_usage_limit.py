@@ -108,32 +108,3 @@ def from_stream_lines(lines: Iterable[str]) -> UsageLimitState | None:
         if state is not None:
             latest = state
     return latest
-
-
-def session_id_from_stream_lines(lines: Iterable[str]) -> str | None:
-    for line in lines:
-        text = line.strip()
-        if not text.startswith("{"):
-            continue
-        try:
-            event = json.loads(text)
-        except ValueError:
-            continue
-        if isinstance(event, dict) and isinstance(event.get("session_id"), str) and event["session_id"]:
-            return event["session_id"]
-    return None
-
-
-def result_from_stream_lines(lines: Iterable[str]) -> dict[str, Any] | None:
-    latest: dict[str, Any] | None = None
-    for line in lines:
-        text = line.strip()
-        if not text.startswith("{"):
-            continue
-        try:
-            event = json.loads(text)
-        except ValueError:
-            continue
-        if isinstance(event, dict) and event.get("type") == "result":
-            latest = event
-    return latest

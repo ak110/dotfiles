@@ -32,7 +32,7 @@ def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixtur
     }
     cli = {name.removeprefix("atk agents ") for name, _, _ in _walk_commands() if name.startswith("atk agents ")}
     assert {"start", "send_message", "kill", "stop"} <= registered
-    assert cli == {"wait", "notify", "list", "show", "logs", "effort", "exit-session", *tool_commands.TOOLS}
+    assert cli == {"wait", "notify", "list", "show", "logs", "effort", *tool_commands.TOOLS}
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "--help"])
     output = capsys.readouterr()
@@ -582,7 +582,6 @@ def test_lane_integrate_help_runs_repository_verification_only_on_request() -> N
     [
         ("lane delete", ("retained", "未回収のレーン資源を保持した", "errors")),
         ("lane recover", ("retained", "中断できない登録を保持した")),
-        ("lane suspend", ("retained", "中断できない登録を保持した")),
         ("lane integrate", ("target_advanced", "merge_verification_required")),
         ("run-skill", ("振り返りの子", "回収", "batch", "接頭辞のない本文", "標準エラーをcronのメール通知へ渡す")),
         ("trial-worktree create", ("標準出力なし", "接頭辞のない本文")),
@@ -607,7 +606,6 @@ def test_other_result_lines_are_unchanged():
     special = {
         "atk lane delete",
         "atk lane recover",
-        "atk lane suspend",
         "atk lane integrate",
         "atk run-skill",
         "atk trial-worktree create",
@@ -628,7 +626,6 @@ def test_other_result_lines_are_unchanged():
     [
         ["lane", "delete", "--discard"],
         ["lane", "recover", "--lane", "lane-99"],
-        ["lane", "suspend", "--lane", "lane-99"],
         ["lane", "integrate", "--record", "absent", "--reviewed-head", "0" * 40, "--manifest", "absent", "--reason", "確認"],
         ["run-skill", "--timeout", "0", "--args", "batch", "agent-toolkit:review-session"],
     ],

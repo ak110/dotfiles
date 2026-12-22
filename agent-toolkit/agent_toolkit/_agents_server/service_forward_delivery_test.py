@@ -332,9 +332,10 @@ def test_delivery_settles_while_later_send_is_blocked(monkeypatch, delivery, sta
     ids=["start-with-observation", "start-without-observation", "kill", "stop"],
 )
 def test_stalled_tools_call_returns_tool_specific_next_action(
-    delivery, tool: str, arguments: dict[str, Any], expected: str
+    monkeypatch: pytest.MonkeyPatch, delivery, tool: str, arguments: dict[str, Any], expected: str
 ) -> None:
     bridge, _, _, _, observed, failed_probe, generic_error, _ = delivery
+    monkeypatch.setattr(service_forward_link, "START_WAIT_SECONDS", 0.05)
     bridge._dispatch({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})
     assert failed_probe.wait()
     assert generic_error.wait()

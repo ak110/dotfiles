@@ -50,6 +50,25 @@ class TurnEnd(enum.Enum):
     COMPLETED = enum.auto()
 
 
+class TurnPhase(enum.Enum):
+    """管理サービスが持つturnの終わりの区分。`SessionState.phase`だけが決める。  pyfltr: allow-comment
+
+    - `AUTO_RESUMING`: 終了の結果を保留し、自動で再開する予定がある。
+    - `START_UNCONFIRMED`: turnの開始が受理されたかを確かめられない。
+    - `EFFORT_RESUMING`: effortの変更のため、同じ作業を再開する。
+    - `UNCLOSED`: 終了の状態になったが、turnの完了をまだ観測していない。
+
+    登録簿だけから決める区分は`session_registry_state.Phase`が持つ。
+    """
+
+    RUNNING = enum.auto()
+    AUTO_RESUMING = enum.auto()
+    START_UNCONFIRMED = enum.auto()
+    EFFORT_RESUMING = enum.auto()
+    UNCLOSED = enum.auto()
+    ENDED = enum.auto()
+
+
 @dataclasses.dataclass(frozen=True)
 class BackgroundWait:
     """子・背景処理の完了を待つ結果。期限は対象の寿命からだけ定める。"""

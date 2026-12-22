@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import json
 import os
 import pathlib
@@ -113,6 +114,8 @@ def _io() -> dict[str, float]:
 @contextlib.contextmanager
 def _counting():
     counts: dict[str, float] = dict.fromkeys((*COUNT_KEYS, "open_proc_self", "list_proc_self"), 0)
+    # 準備で溜まった世代別GCの回収が、割り当て量のわずかな差で区間へ入ると、入口のCPU時間に数えてしまう。  pyfltr: allow-comment
+    gc.collect()
     # I/Oの読取自体を数えないよう、監査フックの集計の外で前後を読む。
     before = _io()
     _counts.append(counts)

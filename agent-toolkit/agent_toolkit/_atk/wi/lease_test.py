@@ -743,10 +743,6 @@ def test_delegator_continues_across_rotated_orchestrator_under_running_superviso
     """完成条件2・3: 交代で停止したオーケストレーター起動のレーン担当はスーパーバイザー稼働中は継続し、
     スーパーバイザー交代後とprocess-loop外は終了としてinboxへ戻る。  pyfltr: allow-comment
     """
-    import types
-
-    session_registry = lease.session_registry
-
     reg_dir = tmp_path / "registry"
     reg_dir.mkdir()
     monkeypatch.setattr(session_registry, "registry_directory", lambda: reg_dir)
@@ -763,12 +759,12 @@ def test_delegator_continues_across_rotated_orchestrator_under_running_superviso
 
     def _resolve(session_id: str) -> typing.Any:
         if session_id == "orch-old":
-            return types.SimpleNamespace(state=session_registry.Resolution.RELEASED, released_reason="stopped")
+            return _STOPPED_RELEASE
         if session_id == "mid-stopped":
-            return types.SimpleNamespace(state=session_registry.Resolution.RELEASED, released_reason="stopped")
+            return _STOPPED_RELEASE
         if session_id == "parent-conv":
-            return types.SimpleNamespace(state=session_registry.Resolution.RUNNING, released_reason=None)
-        return types.SimpleNamespace(state=session_registry.Resolution.MISSING, released_reason=None)
+            return _RUNNING
+        return session_registry.SessionResolution(session_registry.Resolution.MISSING)
 
     monkeypatch.setattr(session_registry, "resolve", _resolve)
 

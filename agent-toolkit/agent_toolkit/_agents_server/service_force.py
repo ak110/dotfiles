@@ -377,13 +377,13 @@ class ServiceForceControl:
                 if verified.get(child) == stamp:
                     continue
                 must_retry = child in retry and (
-                    resolution.state is not session_registry.Resolution.TERMINAL
+                    resolution.phase not in session_registry.END_PHASES
                     or any(
                         process.exists() or reclaim_records.pending(process.pid, process.create_time)
                         for process in resolution.executor_processes
                     )
                 )
-                if resolution.state is session_registry.Resolution.RUNNING or resolution.resume_pending or must_retry:
+                if resolution.phase in session_registry.ACTIVE_PHASES or must_retry:
                     ready[child] = launcher, stamp
                 else:
                     verified[child] = stamp

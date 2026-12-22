@@ -65,11 +65,11 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
             if path.stem == own or not session_layout.valid_session_id(path.stem):
                 continue
             resolution = session_registry.resolve(path.stem)
-            if resolution.state is session_registry.Resolution.UNREADABLE:
+            if resolution.phase is session_registry.Phase.UNREADABLE:
                 unreadable.append(path.stem)
                 continue
             info = resolution.resume_info
-            if resolution.state is not session_registry.Resolution.RUNNING or info is None or not info.cwd:
+            if resolution.phase not in session_registry.ACTIVE_PHASES or info is None or not info.cwd:
                 continue
             if _inside(pathlib.Path(info.cwd).resolve(), top):
                 candidates.append((path.stem, info.launch_info.label or ""))

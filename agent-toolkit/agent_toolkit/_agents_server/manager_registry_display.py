@@ -102,7 +102,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
                 continue
             if (
                 await run_file_operation(session_registry.resolve, session.session_id)
-            ).state is not session_registry.Resolution.TERMINAL:
+            ).phase not in session_registry.END_PHASES:
                 continue
             listed.setdefault(
                 session.session_id,
@@ -190,7 +190,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         resolution: session_registry.SessionResolution | None = None
         if session is None:
             resolution = await run_file_operation(session_registry.resolve, session_id)
-            if resolution.state is session_registry.Resolution.RUNNING:
+            if resolution.phase in session_registry.ACTIVE_PHASES:
                 diagnosis = await self._diagnose_owner_lost(session_id, resolution)
                 if diagnosis is not None:
                     return await self._owner_lost_show_response(diagnosis, verbose=verbose)

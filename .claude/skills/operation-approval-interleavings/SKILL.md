@@ -1,5 +1,5 @@
 ---
-verified-digest: bc0ed5e0d27cfa3c14acd374ee53c8f5303edec435ca340cfef1bd4573c59cc4
+verified-digest: 03878bd114d4dd9a004eb733ec3abd79a451e489eb28623587ccf885a3501bb7
 name: operation-approval-interleavings
 user-invocable: false
 description: >
@@ -90,6 +90,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 - この検査の作成時に、`count:2`で並行する2件目の要求を拒否する反例（性質3）が見つかった。
   直接回答とUWIのどちらの経路も、保存排他の中で読取時点の記録との完全一致を求めており、先の要求が残り回数を減らしただけで照合をやめていた。
   `fix(operation-permissions): 並行する要求が回数付きの承認の残りを拒否しないようにする`で、同一性の照合を質問・回答・要求に限り、状態と残り回数を`consume`で判定する形に直した。
+
+2026年12月22日、`session_state.py`の状態ファイルの掃除が使う終了の判定を、登録簿の区分へまとめた（WI 20261222-114526-002）。
+承認の読み書きは変えていない。
+Linuxで全20シナリオ（31.61秒）に違反はなく、変異`approval-state-ignored`を検出した。
+掃除の判定はモデルの外で、`session_registry_phase_test.py`の「掃除: 状態ファイル」の行が全区分を直接確かめる。
 
 ## 検査が働く証拠
 

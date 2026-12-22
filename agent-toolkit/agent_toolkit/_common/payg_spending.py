@@ -501,8 +501,7 @@ class Spending:
             resolution = session_registry.resolve(session_id, state_root=self._state_root, include_recorded_at=True)
             info = resolution.resume_info
             if (
-                resolution.state != session_registry.Resolution.TERMINAL
-                or resolution.inferred_terminal
+                resolution.phase is not session_registry.Phase.ENDED
                 or info is None
                 or info.status != "completed"
                 or info.engine != ("agy" if engine == "gemini" else engine)

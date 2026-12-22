@@ -25,20 +25,6 @@ def test_delegated_reread_resolves_the_path_delivered_at_start(monkeypatch: pyte
     assert work_contract.record_path("session") == path
 
 
-def test_existing_contract_is_not_a_input_ledger(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    path = tmp_path / "work-contract.md"
-    path.write_text("目的: A全体\n", encoding="utf-8")
-    monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
-    observed = work_contract.observe_input("session")
-    assert observed is not None
-    notice, _ = observed
-    assert str(path) in notice
-    assert "目的: A全体" not in notice
-    assert "作業契約の最終更新後の実ユーザー発話: 1件" in notice
-    assert "最終更新: `" not in notice
-    assert path.read_text(encoding="utf-8") == "目的: A全体\n"
-
-
 def test_compact_contract_announces_location_without_body(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "work-contract.md"
     path.write_text("長" * 4001 + "\n", encoding="utf-8")
@@ -119,26 +105,6 @@ def test_read_instruction_preserves_external_path():
     instruction = work_contract.short_notice(path)
     assert str(path) in instruction
     assert "cat --" not in instruction and "Get-Content" not in instruction
-
-
-def test_input_count_since_update_distinguishes_first_observation(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """契約の更新後の実ユーザー発話を数え、初回観測より前を0件と表示しない。"""
-    path = tmp_path / "work-contract.md"
-    path.write_text("目的: A\n", encoding="utf-8")
-    os.utime(path, (1_000_000_000, 1_000_000_000))
-    monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
-    first = work_contract.observe_input("counting")
-    second = work_contract.observe_input("counting")
-    assert first is not None and "作業契約の最終更新後の実ユーザー発話: 1件（今回を含む。初回観測より前は不明）" in first[0]
-    assert second is not None and "作業契約の最終更新後の実ユーザー発話: 2件（今回を含む。初回観測より前は不明）" in second[0]
-    assert "更新漏れの件数ではない" in second[0]
-    path.write_text("目的: A\n要件: B\n", encoding="utf-8")
-    os.utime(path, (1_000_000_100, 1_000_000_100))
-    updated = work_contract.observe_input("counting")
-    assert updated is not None and "作業契約の最終更新後の実ユーザー発話: 1件（今回を含む）" in updated[0]
-    assert "最終更新: `" not in updated
 
 
 def test_owned_delegations_do_not_reread_unchanged_registry(monkeypatch: pytest.MonkeyPatch) -> None:

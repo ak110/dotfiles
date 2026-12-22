@@ -21,12 +21,6 @@ function link(text, href) {
   return node;
 }
 
-// pyfltr: allow-comment 見込みは窓の開始からの平均で計算し、Claudeの週次枠の保護の判定と一致させる。旧版の端末が添える直近の速度の見込み（forecast）は使わない。
-function predictionFor(window, now) {
-  if (Number.isFinite(window.resets_at) && window.resets_at <= now) return {kind: "expired"};
-  return forecast(window, now);
-}
-
 // pyfltr: allow-comment リセット予定を過ぎた枠は今の値を持たないため、行を出さない。
 function settleWindow(window, now) {
   return Number.isFinite(window.resets_at) && window.resets_at <= now ? null : window;
@@ -237,7 +231,7 @@ function render(payload, reportFailure = lastReportFailure) {
           section.append(group);
         }
         const id = `usage-${engine}${suffix}-quota-${encodeURIComponent(JSON.stringify([window.window_id, window.scope]))}`;
-        const prediction = predictionFor(window, now);
+        const prediction = forecast(window, now);
         groups.get(scope).append(quota(window, now, id, prediction, periods.get(periodKey(window)) > 1));
       }
       if (groups.size > 1) {
@@ -380,7 +374,7 @@ function renderAntigravity(result) {
       const used = showRemaining ? 100 * (1 - window.remaining_fraction) : null;
       // pyfltr: allow-comment 期間の分かる枠だけを、ClaudeとCodexと同じ見込みの計算へ載せる。観測時刻は取得した時刻とする。
       const prediction = duration && showRemaining
-        ? predictionFor({used_percent: used, resets_at: window.resets_at, duration_seconds: duration, observed_at: result.observed_at}, now)
+        ? forecast({used_percent: used, resets_at: window.resets_at, duration_seconds: duration, observed_at: result.observed_at}, now)
         : {kind: "missing"};
       row.append(rowHead(heading, showRemaining ? `使用率 ${percent.format(used / 100)}` : ""));
       windowTrack(row, `${name}・${title}`, used, duration, window.resets_at, now, warned(prediction));

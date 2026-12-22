@@ -10,18 +10,11 @@ import json
 import math
 import os
 import pathlib
-import time
 from collections.abc import Iterable, Iterator
 from typing import Any
 
 from agent_toolkit._common import display_time, host_homes, session_record_paths
 from agent_toolkit._common.claude_usage_limit import RECHECK_SECONDS
-
-_MTIME_SLACK_SECONDS = 60.0
-"""起動時刻より前の更新時刻でも開いて判定する幅。
-
-記録内の時刻と更新時刻のずれ（更新時刻の粒度、ネットワークファイルシステムの時計）を吸収する。
-"""
 
 _TAIL_BYTES = 64 * 1024
 type _Version = tuple[int, int, int, int, int]
@@ -121,27 +114,6 @@ def from_rollout(path: pathlib.Path) -> UsageLimitState | None:
         return None
 
 
-class RolloutMonitor:
-    def __init__(self) -> None:
-        self._clear: tuple[pathlib.Path, _Version] | None = None
-
-    def check(self, path: pathlib.Path) -> UsageLimitState | None:
-        try:
-            version = _version(path.stat())
-            # pyfltr: allow-comment 秒単位の時刻の場合、直近に同じサイズで書き換えても時刻が一致し得る。
-            fresh_coarse_stamp = any(ns % 1_000_000_000 == 0 and ns >= time.time_ns() - 2_000_000_000 for ns in version[-2:])
-            if not fresh_coarse_stamp and self._clear == (path, version):
-                return None
-            self._clear = None
-            result = _read_rollout(path)
-            if result is None and not fresh_coarse_stamp and _version(path.stat()) == version:
-                self._clear = (path, version)
-            return result
-        except OSError:
-            self._clear = None
-            return None
-
-
 def _read_rollout(path: pathlib.Path) -> UsageLimitState | None:
     try:
         with path.open("rb") as stream:
@@ -203,37 +175,3 @@ def from_thread(thread_id: str | None, *, codex_home: pathlib.Path | None = None
     )
     found = next((path for path in candidates if path.name.endswith(f"-{thread_id}.jsonl")), None)
     return from_rollout(found) if found is not None else None
-
-
-def find_session_rollout(
-    cwd: pathlib.Path, started_at: float, *, codex_home: pathlib.Path | None = None
-) -> pathlib.Path | None:
-    root = host_homes.codex_home() if codex_home is None else codex_home
-    candidates: list[pathlib.Path] = []
-    for path in session_record_paths.codex_rollouts(root):
-        try:
-            if path.stat().st_mtime < started_at - _MTIME_SLACK_SECONDS:
-                continue
-            records = _records(path)
-            meta = next(records, {})
-            payload = meta.get("payload")
-            if meta.get("type") != "session_meta" or not isinstance(payload, dict):
-                continue
-            if payload.get("cwd") != str(cwd) or payload.get("originator") != "codex-tui":
-                continue
-            if isinstance(payload.get("source"), dict):
-                continue
-            stamp = datetime.datetime.fromisoformat(payload["timestamp"]).timestamp()
-
-            resumed = stamp < started_at and any(
-                record.get("type") == "event_msg"
-                and isinstance(record.get("payload"), dict)
-                and record["payload"].get("type") == "task_started"
-                and datetime.datetime.fromisoformat(record["timestamp"]).timestamp() >= started_at
-                for record in records
-            )
-            if stamp >= started_at or resumed:
-                candidates.append(path)
-        except OSError, ValueError, KeyError, TypeError:
-            continue
-    return candidates[0] if len(candidates) == 1 else None

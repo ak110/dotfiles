@@ -186,11 +186,11 @@ def _missing_trailers(
                 "統合の前は、実装commitに承認HEADまでの未公開のcommitを書いて保存し、同じlane integrateを再実行する"
             )
         )
-    settled = {row["name"] for row in manifest["wis"] if _lane_integration_steps.settles_wi(row)}
+    planned = {row["name"]: _lane_integration_steps.planned_disposition(row) for row in manifest["wis"]}
     if idle := [
         wi
-        for wi in lane_publication.trailer_wis(worktree, target_head, reviewed, published)
-        if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None and wi.name not in settled
+        for wi in lane_publication.trailer_wis(worktree, target_head, reviewed, published, planned=planned)
+        if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None
     ]:
         raise ValueError(
             Check.MISTAKE.explain(
@@ -359,14 +359,12 @@ def _freeze_observations(
     candidates = lane_deferred.observed_deferred_wis(
         manifest, set(_lane_records.allocation(record)["lane_wis"]), tree, approved
     )
-    continued = {row["name"] for row in manifest["wis"] if row.get("partial_continue") is True}
     processed = _lane_integration_input.processed_wis(manifest)
     no_merge = state["input"]["no_merge"]
     commits = {
         name: commit
         for name, (wi_state, commit) in candidates.items()
         if wi_state == WI_STATE_PROCESSING
-        and name not in continued
         and name not in processed
         and (no_merge or not _lane_records.is_ancestor(tree, commit, state["target_head"]))
     }

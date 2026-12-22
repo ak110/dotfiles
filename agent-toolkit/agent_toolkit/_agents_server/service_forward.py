@@ -339,8 +339,13 @@ def _ensure_service_once(
                 )
             )
     else:
-        source = root
+        source = service_distribution.native_root(root)
         requested, version = code_identity(source, directory)
+        # pyfltr: allow-comment 生成元の作業ツリーは、公開した配布物より先へ進んでいることがある。
+        # pyfltr: allow-comment 受付があれば、公開を経ていないコードで引き取らずに合流する。
+        if source != root and requested != code_identity(root, directory)[0] and (current := registry.current()) is not None:
+            source = pathlib.Path(current["root"])
+            requested, version = current["generation"], current["version"]
     normal_deferred = (
         not publish
         and unavailable_process is None

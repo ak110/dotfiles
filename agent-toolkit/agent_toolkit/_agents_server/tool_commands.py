@@ -38,6 +38,7 @@ TOOLS = {
     "send-message": "send_message",
     "kill": "kill",
     "stop": "stop",
+    "transfer-ownership": "transfer_ownership",
 }
 # pyfltr: allow-comment startは担当の起動の完了まで応答しないため、応答を待つ上限を長めにとる。
 _TIMEOUT_SECONDS = 900.0

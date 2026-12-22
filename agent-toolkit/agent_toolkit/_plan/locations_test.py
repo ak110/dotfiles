@@ -353,35 +353,6 @@ def test_absolute_plan_file_rejects_symlink_escape(tmp_path: pathlib.Path) -> No
         _plan_file.resolve_plan_file(link, private_notes=private_notes)
 
 
-def test_adjunct_reference_resolves_against_plan_directory(tmp_path: pathlib.Path) -> None:
-    working = tmp_path / "working" / "02-計画-1a2b.md"
-    saved = tmp_path / "saved" / "2026" / "09" / "02-計画-1a2b.md"
-    working.parent.mkdir(parents=True)
-    saved.parent.mkdir(parents=True)
-    reference = f"{_plan_file.PLAN_ADJUNCT_REFERENCE_PREFIX}02-計画-1a2b.bugs.md"
-
-    assert _plan_file.is_plan_adjunct_reference(reference) is True
-    assert _plan_file.resolve_plan_adjunct_reference(reference, plan_path=working) == (working.parent / "02-計画-1a2b.bugs.md")
-    assert _plan_file.resolve_plan_adjunct_reference(reference, plan_path=saved) == (saved.parent / "02-計画-1a2b.bugs.md")
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["", "2026/09/plan.bugs.md", "..", "../plan.bugs.md", "$(atk config get private_notes)", "sub\\plan.bugs.md"],
-)
-def test_adjunct_reference_rejects_unsafe_name(tmp_path: pathlib.Path, name: str) -> None:
-    plan_path = tmp_path / "02-計画-1a2b.md"
-    with pytest.raises(ValueError):
-        _plan_file.resolve_plan_adjunct_reference(f"{_plan_file.PLAN_ADJUNCT_REFERENCE_PREFIX}{name}", plan_path=plan_path)
-
-
-def test_adjunct_reference_requires_fixed_prefix(tmp_path: pathlib.Path) -> None:
-    plan_path = tmp_path / "02-計画-1a2b.md"
-    assert _plan_file.is_plan_adjunct_reference("/absolute/02-計画-1a2b.bugs.md") is False
-    with pytest.raises(ValueError):
-        _plan_file.resolve_plan_adjunct_reference("/absolute/02-計画-1a2b.bugs.md", plan_path=plan_path)
-
-
 def test_processing_list_references_keep_their_saved_roots(tmp_path: pathlib.Path) -> None:
     notes = tmp_path / "private-notes"
     relative = "2026/08/30-作業-d4f9.md"

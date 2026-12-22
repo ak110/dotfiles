@@ -40,6 +40,7 @@ NORMAL_SCOPE = "normal"
 process-loopのスーパーバイザーが、会話の状態を持つ通常領域を起動し直しの後も使い続けるために渡す。
 """
 _MARKER = ".agent-toolkit-plugin-root.json"
+ANTIGRAVITY_DIRECTORY = "agent-toolkit-agy"
 # pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
 # pyfltr: allow-comment 保持済みの配布物へ後から置く標識。コード世代の指紋へ含めると既存会話が隔離される。
 # pyfltr: allow-comment post_apply_cache.pyの`_IGNORED`はpytools側で、agent_toolkitを読み込まず対象も違うため共有しない。
@@ -94,6 +95,18 @@ def source_root(root: pathlib.Path) -> pathlib.Path:
             raise ValueError("保持配布物の複製元が不正")
         root = source.resolve()
     raise ValueError("保持配布物の複製元が循環")
+
+
+def native_root(root: pathlib.Path) -> pathlib.Path:
+    """Antigravity向けに変換した配布物なら、同じ生成元のClaude Code向けの配布物を返す。  pyfltr: allow-comment
+
+    管理サービスは自分のコードの場所を担当の`--plugin-dir`にも使う。変換した配布物にはClaude Code向けの
+    MCP設定がなく、サブエージェント定義もAntigravityのツール名を持つため、受付先のコードの場所にしない。
+    """
+    if root.name != ANTIGRAVITY_DIRECTORY:
+        return root
+    native = source_root(root).parent / ANTIGRAVITY_DIRECTORY.removesuffix("-agy")
+    return native if (native / "agent_toolkit" / "_agents_server" / "service.py").is_file() else root
 
 
 def service_root(root: pathlib.Path) -> pathlib.Path:

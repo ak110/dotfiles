@@ -51,6 +51,8 @@ process-loopが2か所以上で動く時も、3時間60件と週900件は全部�
 - レーン担当や公開担当の起動・追送には`atk agents start --arguments-file <JSON>`や`atk agents send-message --arguments-file <JSON>`を使う。
   JSONはクォート付きヒアドキュメントで作成し、レーン起動には`atk run-script lane-run -- --record <所有登録>`も使える。
   後任へ渡す条件は担当が規範と容量の通知から判断するため、委譲プロンプトへ応答数や会話の大きさで区切る指示を書かない（`agent-toolkit:process-wi/SKILL.md`「進行の観測」）。
+  レーン担当を自由本文で起動する時は、本文に`所有登録: <絶対パス>`の行を置く。
+  動作中の担当がいるレーンへの起動は断られるので、案内された`session_id`の担当を待つか、その担当へ追送する。
 - オーケストレーター自身は長時間`atk agents wait`でブロックせず、必要な起動・指示・状態記録を済ませたら速やかにturnを終え、スーパーバイザーからの次イベント配送で再開する。
 - `atk wi process-loop handoff`の成功は受付であり、交代はturnとバックグラウンドの処理が終わってから始まる。
   求めたら、残る処理を止めるか結果を回収してからturnを終える。

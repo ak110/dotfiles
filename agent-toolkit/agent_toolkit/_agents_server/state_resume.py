@@ -54,14 +54,6 @@ class ResumePrompt:
             raise RuntimeError("再開要求の配送結果は確定済みです")
         self._delivery = delivery
 
-    def ticket_outcome(self, ticket: int) -> TicketOutcome | None:
-        """要求の扱いの結果を返す。
-
-        送出を始める前に取り下げた（`withdrawn`）、送出を始めたが届いたと確かめられなかった（`interrupted`）、
-        届いた（`delivered`）のいずれか。  pyfltr: allow-comment
-        """
-        return self._outcomes.get(ticket)
-
     def watch(self, ticket: int, callback: Callable[[TicketOutcome], None]) -> None:
         """要求の扱いが決まった時に一度だけ呼ぶ。既に決まっていればすぐに呼ぶ。  pyfltr: allow-comment"""
         if (outcome := self._outcomes.get(ticket)) is not None:

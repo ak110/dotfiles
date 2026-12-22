@@ -72,22 +72,6 @@ def _metadata_signature(path: Path) -> list[int]:
     return [metadata.st_dev, metadata.st_ino, metadata.st_mtime_ns, metadata.st_ctime_ns, metadata.st_size]
 
 
-def usage_basis_is_current(basis: dict[str, typing.Any]) -> bool:
-    try:
-        if basis["leases"] != _metadata_signature(_directory()):
-            return False
-        if basis.get("record") is not None:
-            path = Path(basis["record"])
-            if path.parent != _directory() or basis["record_signature"] != _metadata_signature(path):
-                return False
-        process = psutil.Process(basis["pid"])
-        return process_identity.matches(
-            process, basis["created_at"], basis.get("start_id"), conservative=True
-        ) and not process_identity.terminated(process)
-    except KeyError, TypeError, OSError, ValueError, psutil.Error:
-        return False
-
-
 def _record_process_use(
     process: psutil.Process, reason: str, *, record: Path | None = None, legacy_created: float | None = None
 ) -> bool:

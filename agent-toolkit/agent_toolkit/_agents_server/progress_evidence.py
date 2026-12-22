@@ -414,13 +414,15 @@ def _lane_reviews(scan: _AssignmentScan, lanes: set[str]) -> set[str]:
             if record.get("model_type") != "review" or record.get("kill_requested"):
                 continue
             current = checked(partial(session_registry.resolve, session), None)
-            if current is None or current.owner_root_session_id != scan.owner or current.resume_pending:
+            if current is None or current.owner_root_session_id != scan.owner:
+                continue
+            if current.phase is session_registry.Phase.RESUMING:
                 continue
             info = current.resume_info or current.handoff_info
             if info is None or _role(info) != "exec-review":
                 continue
             active = scan.live.get(session) == lane
-            if active or (current.state is session_registry.Resolution.TERMINAL and not current.inferred_terminal):
+            if active or current.phase is session_registry.Phase.ENDED:
                 inputs = checked(partial(task_documents.task_prompt_inputs, info.launch_info.prompt), None)
                 if inputs is not None:
                     read_review(scan.result, session, info, inputs, active, scan.now)
@@ -489,12 +491,8 @@ def _assigned_session(
     if current is None or current.owner_root_session_id != (physical_root or scan.owner):
         uncertain()
         return
-    terminal = (
-        current.state is session_registry.Resolution.TERMINAL and not current.inferred_terminal and not current.resume_pending
-    )
-    active = (
-        current.state is session_registry.Resolution.RUNNING and not current.resume_pending and bool(current.live_executors)
-    )
+    terminal = current.phase is session_registry.Phase.ENDED
+    active = current.phase is session_registry.Phase.RUNNING and bool(current.live_executors)
     if (
         (live is not None and ((session in live) != active))
         or (not active and not terminal)

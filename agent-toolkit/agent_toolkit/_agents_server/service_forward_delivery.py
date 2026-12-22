@@ -98,6 +98,11 @@ def stalled_response(
         f"{label}の応答が{stall_seconds:g}秒以上無く、接続先の管理サービス（generation={target.get('generation')}; "
         f"process={target.get('process')}）が生存確認に応答しません（{error}）。配送と実行は未確定です{detail}。"
     )
+    if tool_name == "start":
+        message = (
+            f"{label}の応答が、接続先の管理サービス（generation={target.get('generation')}; process={target.get('process')}）の"
+            f"生存確認の失敗（{error}）から{stall_seconds:g}秒待っても届きません。配送と実行は未確定です。"
+        )
     recovery_tail = (
         "上記processの接続先世代が停止・無応答かをOSのプロセス一覧（Linuxは`ps -o pid,stat,etime -p <pid>`）で確かめ、"
         "応答しないままならそのプロセスを処置してください。"

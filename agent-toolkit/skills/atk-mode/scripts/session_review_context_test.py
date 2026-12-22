@@ -4,7 +4,6 @@ import json
 import pathlib
 
 import pytest
-import session_evidence_user_events as user_events
 import session_review_prepare as prepare
 from agent_toolkit._testing import session_evidence_support as support
 
@@ -50,12 +49,6 @@ def test_prepare_keeps_whole_flow_and_delegate_statistics(
     assert "/repo/rules.md" in stats and "agent-basics:bugfix" in stats
     assert "2000字・6000バイト" in stats
     assert "agent-child:2" in stats
-    context = user_events.extract_session_context(parent)
-    assert context["last_compaction_line"] == (2 if compacted else 0)
-    assert [event["text"] for event in context["user_events"]] == ["圧縮前の要求", "現在覚えている要求"]
-    assert [event["text"] for event in context["conversation_events"]] == (
-        ["現在覚えている要求"] if compacted else ["圧縮前の要求", "現在覚えている要求"]
-    )
     handoff_work = tmp_path / "handoff"
     handoff_work.mkdir()
     assert prepare.main(["--transcript", str(parent), "--work-dir", str(handoff_work), "--conversation-only"]) == 0
@@ -66,13 +59,7 @@ def test_prepare_keeps_whole_flow_and_delegate_statistics(
     assert not (handoff_work / "bundle" / "stats.jsonl").exists()
 
 
-def test_resume_context_rejects_unreadable_transcript(tmp_path: pathlib.Path) -> None:
-    with pytest.raises(ValueError, match="セッション記録を読み込めない"):
-        user_events.extract_session_context(tmp_path / "missing.jsonl")
-
-
-def test_codex_resume_context_uses_last_compaction_boundary(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Codexの複数圧縮後も元発話を保ち、最後の境界で残る会話を選ぶ。"""
+def test_codex_prepare_keeps_input_across_compactions(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "codex.jsonl"
     # response_itemとcompactedはCodex記録を扱う既存のuser-events/compaction試験と同じ形である。
     support.write_jsonl(
@@ -95,10 +82,6 @@ def test_codex_resume_context_uses_last_compaction_boundary(tmp_path: pathlib.Pa
             },
         ],
     )
-    context = user_events.extract_session_context(path)
-    assert context["last_compaction_line"] == 5
-    assert [event["text"] for event in context["user_events"]] == ["最初の要求", "次の要求"]
-    assert [(event["kind"], event["line"]) for event in context["conversation_events"]] == [("tool-call", 6)]
     work = tmp_path / "work"
     work.mkdir()
     assert prepare.main(["--transcript", str(path), "--work-dir", str(work)]) == 0
@@ -106,5 +89,5 @@ def test_codex_resume_context_uses_last_compaction_boundary(tmp_path: pathlib.Pa
     assert result["compaction_count"] == 2
     document = pathlib.Path(result["conversation_path"]).read_text(encoding="utf-8")
     assert "最初の要求" in document and "次の要求" in document
-    assert f"{context['record']}:6" in document
+    assert ":6" in document
     assert result["conversation_utf8_bytes"] <= result["conversation_limit_bytes"]

@@ -1,5 +1,5 @@
 ---
-verified-digest: 0da657ca499154b5edd5ee25bc43ec881d1bba3e82cb42e55963933dec67a01c
+verified-digest: 2775f31d6344dc95629beacd95712210fd60a0bd0d10e46da45bfae3ece20f12
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -140,6 +140,13 @@ WI 20261129-171031-001の完成条件も根拠にした。
   静止を終えて射影の静止を待つ準備が終了要求で取り消されても成功を返し、公開元が公開した一方で、監視は取消を見て旧受付のまま静止を解いた。
   `fix(agents-server): 静止後の段で取り消した準備を成功として返さないようにする`で、取り消された準備を最後の段の後で失敗として返す形に直した。
 - 同じ作成時に、監視の`asyncio.wait`が確定と取消の両方の完了を待っていた（`return_when`の既定）ため、確定の後も公開元の生存確認の周期まで静止を解かないことが見つかり、同じcommitで直した。
+
+2026年12月22日、`service_adoption.py`・`service_session_move.py`の終了の判定を、登録簿とturnの区分へまとめた（WI 20261222-114526-002）。
+受け入れる状態と操作の順序は変えていない。
+Linuxで全シナリオ（21件）に違反はなく、変異`freeze-without-waiting`・`observe-ignores-preparing`を検出した。
+`service_adoption.py`の判定はモデルの外で、`turn_phase_test.py`が直接確かめる。
+`service_session_move.py`の終了の判定は`service_session_move_test.py`が確かめる。
+同じファイルの解放の区分（`RELEASED_PHASES`）だけは、置き換え前後の条件の読み比べで確かめた。
 
 ## 検査が働く証拠
 

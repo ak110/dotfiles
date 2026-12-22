@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 import pydantic
 
-from agent_toolkit._common import diagnostic_redaction, usage_observation, usage_permissions
+from agent_toolkit._common import diagnostic_redaction, usage_forecast, usage_observation, usage_permissions
 
 type Identifier = Annotated[str, pydantic.StringConstraints(min_length=1, strip_whitespace=True)]
 type Amount = Annotated[pydantic.FiniteFloat, pydantic.Field(ge=0)]
@@ -74,21 +74,28 @@ class Observation(_Record):
         return windows
 
     def limits(self) -> dict[str, Any]:
-        """変わると見直し中の配分を保存できない値（契約・枠の構成・上限への到達・リセット権）を返す。  pyfltr: allow-comment
+        """変わると見直し中の配分を保存できない値（契約・枠と期限・上限への到達・リセット権）を返す。  pyfltr: allow-comment
 
-        使用率・回復時刻・支出は担当が動く間に変わり続けるため、含めない。
+        使用率と支出は担当が動く間に変わり続けるため、含めない。
         """
-        usage = {"used_percent", "resets_at", "observed_at", "severity", "is_active"}
-        return self.model_dump(
-            mode="json",
-            exclude={
-                "observed_at": True,
-                "models": True,
-                "spent_usd": True,
-                "pending_usd": True,
-                "windows": {"__all__": usage},
-            },
-        )
+        return self._values({"models": True, "spent_usd": True, "pending_usd": True}, {"severity", "is_active"})
+
+    def conditions(self) -> dict[str, Any]:
+        """変わると保存済みの判断を使えなくなる値を返す。読み直した時刻と使用率は含めない。  pyfltr: allow-comment"""
+        return self._values({}, set())
+
+    def _values(self, fields: dict[str, bool], windows: set[str]) -> dict[str, Any]:
+        exclude = {
+            "observed_at": True,
+            **fields,
+            "windows": {"__all__": {"observed_at", "used_percent", "resets_at", *windows}},
+        }
+        values = self.model_dump(mode="json", exclude=exclude)
+        values["resets"] = [
+            usage_forecast.window_mark(window.resets_at, window.used_percent, rejected=window.rejected)
+            for window in self.windows or ()
+        ]
+        return values
 
 
 class ModelObservation(Observation):
@@ -236,6 +243,10 @@ class Claim(_Record):
 
 def _same_limits(before: Iterable[Observation], after: Iterable[Observation]) -> bool:
     return [row.limits() for row in before] == [row.limits() for row in after]
+
+
+def _same_conditions(before: Iterable[Observation], after: Iterable[Observation]) -> bool:
+    return [row.conditions() for row in before] == [row.conditions() for row in after]
 
 
 def failure_excerpt(reason: str) -> str:
@@ -473,8 +484,8 @@ class Store:
             if current.revisions != expected or (current.cutover is not None and permissions != current.permissions):
                 return False
             changed_permissions = permissions != current.permissions
-            changed_observations = observations != current.observations
-            if changed_permissions or changed_observations:
+            changed_observations = not _same_conditions(current.observations, observations)
+            if changed_permissions or observations != current.observations:
                 snapshot = Snapshot(
                     work_revision=current.work_revision,
                     cutover=current.cutover,
@@ -512,9 +523,7 @@ class Store:
                     continue
                 if row.observed_at >= observation.observed_at:
                     return
-                # 読み直した時刻だけの差で、見直し中の所有や判断を失わない。  pyfltr: allow-comment
-                exclude = {"observed_at": True, "windows": {"__all__": {"observed_at"}}}
-                changed = row.model_dump(exclude=exclude) != observation.model_dump(exclude=exclude)
+                changed = row.conditions() != observation.conditions()
                 rows[index] = observation
                 break
             else:

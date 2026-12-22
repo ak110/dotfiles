@@ -1,5 +1,5 @@
 ---
-verified-digest: dfd371e46d1e36ed55475703a27c030d3b6bd32d5bfd2990e1ef420dce66d6d5
+verified-digest: d5fe3f8e9bb6484a471d78b02033531eb39a5263bd64becb61d112a6e0dc5192
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -124,9 +124,21 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 検査の実行枠が混んでいたため、変異2件は実行していない。
 同日、同じ判定が終了識別の欠けた原本と印と識別の違う終了別の原本を読取不能とするよう直した後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎの試験35件、待機の試験24件が成功した（変異は実行していない）。
 
+2026年12月22日、登録簿の状態の判定を`SessionResolution.phase`の区分へまとめた（WI 20261222-114526-002）。
+受け入れる状態と操作の順序は変えていない。
+Linuxで上の3コマンドの68件が成功し、変異`per-recipient-journal`・`no-owner-check`を検出した。
+`wait_origins.py`・`service_context.py`・`agents_wait.py`の判定の一部はモデルの外で、`session_registry_phase_test.py`と`turn_phase_test.py`の表が直接確かめる。
+表にない箇所（`service_handoff.py`など）は、置き換え前後の条件の読み比べで確かめた。
+
+同日、process-loopの交代で退いた全世代の未回収の担当をスーパーバイザーへ移し、所有の照合を`StartRequests.same_owner`にそろえた（WI 20261222-111926-001）。
+Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
+複数の世代からの引き取りはモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`delegation_ownership_test.py`が直接確かめる。
+
 2026年12月22日、`service_context.py`の監視で、自動再開の待ちの前進を0.1秒ごとから1秒ごとの巡回へまとめる変更（WI 20261209-163007-001）の後に、上の3コマンドと変異2件を実行した。
 到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎと待機の試験59件と変異2件の検出も成功した。
 待ちを確かめる間隔はモデルの外で、`_agents_server/service_context_test.py`が直接確かめる。
+
+同日、上の3つの変更を1つの系統へ合わせた後に、Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
 
 2026年12月22日、書き手が落ちて残った状態ファイルの担当を待機の対象から外す判定と、引き継ぎの起動の失敗を新規の起動と同じ判定で記録する変更（WI 20261222-104400-001）の後に、上の3コマンドと変異2件を実行した。
 到達状態7788で性質の違反はなく、試験68件と変異の検出も成功した。
@@ -136,6 +148,8 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 同日、`service_context.py`の`poll_handoff_children`が対象のない時に返す応答へ、引き取りの案内を加えた後に、上の3コマンドと変異2件を実行し、到達状態7788と試験68件、変異の検出が成功した（WI 20261222-114312-001）。
 応答の文面だけで、回収と案内の順序は変わらない。
 案内は`_agents_server/delegation_ownership_test.py`と`_agents_server/service_handoff_collection_test.py`が直接確かめる。
+
+同日、上の変更を全て合わせた後に、Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
 
 ## 検査が働く証拠
 
