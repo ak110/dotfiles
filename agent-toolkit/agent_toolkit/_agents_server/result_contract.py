@@ -48,6 +48,11 @@ def declared_result_heads(document: pathlib.Path | None) -> tuple[str, ...]:
     return declaration.result_heads if isinstance(declaration, task_documents.TaskDocumentDeclaration) else ()
 
 
+def has_completed_line(visible_lines: Iterable[str]) -> bool:
+    """完了を示す単独の行があるかを返す。前置きを書く担当がいるため、行の位置は問わない。  pyfltr: allow-comment"""
+    return any(line.rstrip() == _STATE_HEAD for line in visible_lines)
+
+
 def _has_result_lines(lines: list[str], result_heads: tuple[str, ...]) -> bool:
     return any(
         line.startswith((_STATE_PREFIX, _REASON_PREFIX, _CLASSIFICATION_PREFIX))
@@ -189,10 +194,8 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
         classification = previous.removeprefix(expected).strip()
         if classification not in _VALID_CLASSIFICATIONS:
             return f"{index}行目の続行できない区分が閉集合外です: {classification}"
-    if freeform_checked and not has_reason:
-        lines = "\n".join(lines).rstrip().splitlines()
-        if not lines or _STATE_HEAD not in (lines[0].rstrip(" \t"), lines[-1]):
-            return f"{session.launch_kind}の返却が完了を示しません。先頭または最終行に状態: completedが必要です"
+    if freeform_checked and not has_reason and not has_completed_line(lines):
+        return f"{session.launch_kind}の返却が完了を示しません。コードブロックと引用の外に、状態: completedだけの行が必要です"
     if document is not None and document.name == "reader-fit-review.subagent.md":
         return _reader_fit_reason(session, document, message)
     if (

@@ -18,7 +18,12 @@ import socket
 from typing import Any
 
 from agent_toolkit._agents_server.codex_providers import CONTINUE_PROMPT as _CODEX_PROVIDER_CONTINUE
-from agent_toolkit._agents_server.result_contract import _VALID_CLASSIFICATIONS, _visible_result_lines, is_wait_statement
+from agent_toolkit._agents_server.result_contract import (
+    _VALID_CLASSIFICATIONS,
+    _visible_result_lines,
+    has_completed_line,
+    is_wait_statement,
+)
 from agent_toolkit._common import background_priority, session_record_paths, session_registry, task_documents
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.message_format import delegation_delivery_body
@@ -55,7 +60,6 @@ _INQUIRY = re.compile(r"教えて|知らせて|報告して|示して|ですか|
 _CONTINUE_VERB = re.compile(r"続け|続行|再開|完遂|進め")
 # 作業契約の更新を伴う追送は、記録した原文の後に更新の通知が付いて届く。  # pyfltr: allow-comment
 _CONTRACT_UPDATE_OPENING = '\n\n<atk-auto source="agents-server" kind="work-contract-update">'
-_SUCCESS_LINE = "状態: completed"
 _CLASSIFICATION_PREFIX = "続行できない区分:"
 _REASON_PREFIX = "続行できない理由:"
 # 判断・入力・認可か外部の待ちの解除を求めた返却への追送は、途中で止まった事象ではない。  # pyfltr: allow-comment
@@ -137,7 +141,7 @@ def return_state(text: str | None, role: Role) -> str:
     if classes:
         # 区分の値は返却本文の一部のため、出力へは定義済みの値だけを通す。  # pyfltr: allow-comment
         return "cannot_continue:" + (classes[0] if classes[0] in _VALID_CLASSIFICATIONS else "invalid")
-    if _SUCCESS_LINE in (lines[0], lines[-1]) or any(lines[0].startswith(head) for head in role.result_heads):
+    if has_completed_line(lines) or any(lines[0].startswith(head) for head in role.result_heads):
         return "completed"
     # 役割の結果の固定行は役割文書の改訂で変わるため、照合できなくても未完了と断定しない。  # pyfltr: allow-comment
     return "unknown" if role.task or role.name == "shell" else "no_success_line"
