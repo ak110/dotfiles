@@ -290,7 +290,6 @@ async def _start(manager: Any, cwd: pathlib.Path, legacy: _Legacy, model_type: s
         pytest.param({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, _HAIKU, None, id="delegated-caller"),
         pytest.param({"ANTHROPIC_API_KEY": "k"}, _HAIKU, None, id="credential-in-environment"),
         pytest.param({}, _HAIKU, "legacy", id="setting"),
-        pytest.param({}, _HAIKU, "process-loop", id="process-loop"),
     ],
 )
 async def test_start_outside_the_new_side_uses_the_current_side(
@@ -302,12 +301,7 @@ async def test_start_outside_the_new_side_uses_the_current_side(
     model_type: str,
     setting: str | None,
 ) -> None:
-    if setting == "process-loop":
-        directory = orchestrator_identity.supervisor_directory()
-        directory.mkdir(parents=True)
-        (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "root-session"}), encoding="utf-8")
-        monkeypatch.setattr(runner_client, "_starts_legacy", _original_starts_legacy)
-    elif setting is not None:
+    if setting is not None:
         with agents_db.connect() as connection:
             agents_db.set_setting(connection, runner_client.NEW_STARTS, setting)
         monkeypatch.setattr(runner_client, "_starts_legacy", _original_starts_legacy)
@@ -320,9 +314,36 @@ async def test_start_outside_the_new_side_uses_the_current_side(
 _original_starts_legacy = runner_client._starts_legacy
 
 
-@pytest.mark.parametrize(("mode", "legacy"), [("explore", False), ("shell", False), ("task", True), ("write", True)])
-def test_run_skill_keeps_its_unmoved_steps_on_the_current_side(mode: str, legacy: bool) -> None:
-    assert _original_starts_legacy("root-session", mode, {"AGENT_TOOLKIT_RUN_SKILL_ID": "run"}) is legacy
+@pytest.mark.asyncio
+@pytest.mark.parametrize("starter", ["supervisor", "new-orchestrator", "orchestrator-command"])
+async def test_process_loop_agents_belong_to_the_supervisor(
+    caller: pathlib.Path, place: _Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, starter: str
+) -> None:
+    """オーケストレーターが始めた担当も、交代で宛先が変わらないようスーパーバイザーに属す。  pyfltr: allow-comment"""
+    directory = orchestrator_identity.supervisor_directory()
+    directory.mkdir(parents=True)
+    (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "root-session"}), encoding="utf-8")
+    place.release.set()
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        orchestrator = await _start(manager, caller, _Legacy(), "orchestrate")
+    environment = {
+        "supervisor": {},
+        "new-orchestrator": {agents_db.AGENT_ENV: orchestrator["session_id"], "AGENT_TOOLKIT_DELEGATED_SESSION": "1"},
+        "orchestrator-command": {
+            delegated_session.RERUN_CALLER: orchestrator["session_id"],
+            "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+        },
+    }[starter]
+    async with _conversation(tmp_path, monkeypatch, **environment) as (manager, _backend):
+        started = await _start(manager, caller, _Legacy())
+        assert started["session_id"] in {row["session_id"] for row in runner_client.listed(manager, True)}
+    with agents_db.connect() as connection:
+        agent = agents_db.agent(connection, started["session_id"])
+    assert agent is not None
+    assert (agent["owner_root"], agent["owner_writer"]) == ("root-session", "root.json")
+    assert (agent["launcher"], agent["parent_id"]) == ("root-session", None)
+    starter_id = json.loads(agent["caller"])["environment"].get(delegated_session.RERUN_CALLER)
+    assert starter_id == (None if starter == "supervisor" else orchestrator["session_id"])
 
 
 @pytest.mark.asyncio

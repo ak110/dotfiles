@@ -19,6 +19,7 @@ from typing import Any
 from agent_toolkit._agents_server import service_owner_lookup, service_types
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._common import (
+    agents_db,
     delegated_session,
     json_lines,
     runtime_environment,
@@ -155,10 +156,6 @@ def _supervisor() -> str | None:
     return found if isinstance(found, str) and found else None
 
 
-ORCHESTRATOR_MODEL_TYPE = "orchestrate"
-"""オーケストレーターを起動する時の`model_type`（`_atk/loop/runner.py`の`_is_orchestrator`）。  pyfltr: allow-comment"""
-
-
 def launched_by_supervisor(caller: str | None, *, rerun_caller: str | None = None) -> bool:
     """会話`caller`が、process-loopのスーパーバイザーが起動したオーケストレーターか。  pyfltr: allow-comment
 
@@ -174,6 +171,8 @@ def launched_by_supervisor(caller: str | None, *, rerun_caller: str | None = Non
         return False
     if caller == supervisor and session_launchers.valid_launcher(rerun_caller):
         caller = rerun_caller
+    if (agent_id := agents_db.seat(str(caller))) is not None:
+        return orchestrator_identity.supervisor_of_agent(agent_id) is not None
     path = session_registry.registry_directory() / f"{caller}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -184,7 +183,7 @@ def launched_by_supervisor(caller: str | None, *, rerun_caller: str | None = Non
         or session_launchers.valid_launcher(payload.get(session_launchers.LAUNCHER_KEY)) != supervisor
     ):
         return False
-    if payload.get("model_type") == ORCHESTRATOR_MODEL_TYPE:
+    if payload.get("model_type") == orchestrator_identity.MODEL_TYPE:
         return True
     rows = state.get("orchestrators")
     history = {row.get("session_id") for row in rows if isinstance(row, dict)} if isinstance(rows, list) else set()

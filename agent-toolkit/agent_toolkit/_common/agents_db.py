@@ -271,6 +271,17 @@ def post(
         return _insert(connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key)
 
 
+def posted_or_revoked(connection: sqlite3.Connection, agent_id: str, dedup_key: str, refusal: Mapping[str, Any]) -> sqlite3.Row:
+    """同じ`dedup_key`の追送を返す。なければ`refusal`で返答済みの行を残し、後から足せないようにする。  pyfltr: allow-comment"""
+    with transaction(connection):
+        connection.execute(
+            "INSERT OR IGNORE INTO messages(agent_id, kind, body, dedup_key, created_at, response, consumed_at)"
+            " VALUES(?,'send','{}',?,?,?,?)",
+            (agent_id, dedup_key, now(), json.dumps(refusal, ensure_ascii=False), now()),
+        )
+        return connection.execute("SELECT * FROM messages WHERE dedup_key=?", (dedup_key,)).fetchone()
+
+
 def request_replacement(
     connection: sqlite3.Connection,
     agent_id: str,
@@ -451,7 +462,7 @@ def _report_undelivered(connection: sqlite3.Connection, message_id: int, respons
         f"次の操作: {response.get('next_action') or error.get('next_action') or default}\n"
         f"本文: {json.loads(request['body'])['prompt']}"
     )
-    _insert(connection, request["agent_id"], "notice", {"sent_at": now(), "body": text})
+    _insert(connection, request["agent_id"], "notice", {"sent_at": now(), "body": text, "undelivered": True})
 
 
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
@@ -662,6 +673,17 @@ def same_worker(session_id: str, state_root: pathlib.Path | None = None) -> froz
         return frozenset({session_id})
     with connect(state_root) as connection:
         return frozenset({session_id, *conversations(connection, agent_id)})
+
+
+def with_conversations(session_ids: Iterable[str], state_root: pathlib.Path | None = None) -> frozenset[str]:
+    """担当のIDに、その担当の今と前の会話のIDを加える。担当でないIDはそのまま返す。  pyfltr: allow-comment"""
+    found = set(session_ids)
+    agents = [value for value in found if is_agent_id(value)]
+    if agents and exists(state_root):
+        with connect(state_root) as connection:
+            for agent_id in agents:
+                found.update(conversations(connection, agent_id))
+    return frozenset(found)
 
 
 class Launched(NamedTuple):

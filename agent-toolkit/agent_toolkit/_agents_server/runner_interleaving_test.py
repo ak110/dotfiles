@@ -127,7 +127,7 @@ class _World:
         with _writes_uncounted(), pytest.MonkeyPatch.context() as patch, contextlib.suppress(_Killed):
             patch.setattr(wait_output, "print_rows", show)
             targets = runner_wait.targets("root", "root.json", None)
-            runner_wait.collect(targets, lambda _agent, result, _notices: result)
+            runner_wait.collect(targets, lambda _agent, result, _notices: result, lambda _items: None)
             return targets
         return []
 

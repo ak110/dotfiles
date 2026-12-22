@@ -48,6 +48,7 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.state_file import read_heartbeat
 from agent_toolkit._common import (
+    agents_db,
     delivery_class,
     display_time,
     plugin_environment,
@@ -327,6 +328,9 @@ class AgentsOperations:
         return result.returncode == 0
 
     def take_over_children(self, predecessor: str) -> str | None:
+        if agents_db.is_agent_id(predecessor):
+            # runnerで動くオーケストレーターの担当は、始めからスーパーバイザーに属す。  # pyfltr: allow-comment
+            return None
         arguments = json.dumps({"predecessor_session_id": predecessor})
         try:
             self._ensure_service()

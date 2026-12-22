@@ -116,12 +116,7 @@ def clear(directory: pathlib.Path) -> None:
 
 def resident_sessions(state: Mapping[str, Any] | None) -> frozenset[str]:
     """スーパーバイザーと歴代のオーケストレーターの会話。  pyfltr: allow-comment"""
-    if state is None:
-        return frozenset()
-    rows = state.get("orchestrators")
-    history = [row.get("session_id") for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
-    found = (state.get("supervisor_id"), state.get("orchestrator"), *history)
-    return frozenset(value for value in found if isinstance(value, str) and value)
+    return orchestrator_identity.known_sessions(None if state is None else dict(state))
 
 
 def from_resident(directory: pathlib.Path, environ: Mapping[str, str] | None = None) -> bool:

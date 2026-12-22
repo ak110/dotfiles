@@ -35,6 +35,7 @@ from agent_toolkit._agents_server import (
     result_contract,
     result_projection,
     service_state,
+    session_errors,
     state,
     status_rows,
 )
@@ -86,6 +87,10 @@ def error_payload(error: BaseException) -> dict[str, Any]:
     if isinstance(error, ActionableError):
         payload["next_action"] = error.next_action
         payload["delivery_class"] = delivery_class.classify(error)
+    if (failure := session_errors.start_failure(error)) is not None:
+        payload[session_errors.START_FAILURE_KEY] = failure
+    if (evidence := session_errors.start_not_created_evidence(error)) is not None:
+        payload[session_errors.START_NOT_CREATED_KEY] = evidence[0]
     return payload
 
 
