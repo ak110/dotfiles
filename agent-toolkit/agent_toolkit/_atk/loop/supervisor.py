@@ -282,6 +282,7 @@ class Supervisor(Commands, Drains):
         self._ingest(now)
         self._housekeep(now)
         self._reap_abandoned(now)
+        self._take_over_children(now)
         self._observe_distribution(now, distribution)
         self._advance_commands(now)
         self._audit(now)

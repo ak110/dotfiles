@@ -76,16 +76,18 @@ export function quotaName(window) {
   return [period, target || kind].filter(Boolean).join(" · ");
 }
 
+// pyfltr: allow-comment 見込みは窓の開始からの平均で計算し、サーバーの`usage_forecast.forecast`と同じ値から同じ結果を出す。旧版の端末が添える直近の速度の見込み（window.forecast）は使わない。
 export function forecast(window, now = Date.now() / 1000) {
   const reset = window?.resets_at;
   const percent = window?.used_percent;
-  if (window?.rejected || percent >= 100) return {kind: "reached", at: now};
   if (Number.isFinite(reset) && reset <= now) return {kind: "expired"};
+  if (window?.rejected || percent >= 100) return {kind: "reached", at: now};
   const duration = window?.duration_seconds;
   if (!Number.isFinite(percent) || !Number.isFinite(reset) || !(duration > 0)) return {kind: "missing"};
   if (percent === 0) return {kind: "zero"};
   const start = reset - duration;
   const sample = window.usage_observed_at ?? window.observed_at;
+  if (!Number.isFinite(sample)) return {kind: "missing"};
   const elapsed = sample - start;
   if (!Number.isFinite(elapsed) || elapsed < duration * 0.01 || elapsed > duration) return {kind: "early"};
   const at = start + elapsed * 100 / percent;

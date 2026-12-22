@@ -85,6 +85,35 @@ class Resolution(enum.StrEnum):
     RELEASED = "released"
 
 
+class Phase(enum.StrEnum):
+    """登録簿から分かる、担当の今のturnの区分。`SessionResolution.phase`だけが決める。  pyfltr: allow-comment
+
+    - `RUNNING`: 終了の記録がなく、記録したプロセスが残っているか、プロセスの記録がない。
+    - `RESUMING`: 終了の後に、生きているプロセスが次のturnの再開を予約している。
+    - `ENDED`: 終了を記録した。
+    - `INFERRED_END`: 終了の記録がなく、記録した全てのプロセスが消えたことから終了と推定した。
+    - `EXPIRED`: 保持期限で解放した。`send_message`で続けられる場合がある。
+    - `STOPPED`: 明示の停止で解放した。
+
+    「終わったか」は用途ごとに受け入れる区分が違うため、1つの真偽にまとめない。
+    課金の確定・削除・再開は推定の終了で進めると二重の実行や喪失になり、待機と掃除は推定も終了と扱わないと止まり続ける。
+    """
+
+    RUNNING = "running"
+    RESUMING = "resuming"
+    ENDED = "ended"
+    INFERRED_END = "inferred_end"
+    EXPIRED = "expired"
+    STOPPED = "stopped"
+    MISSING = "missing"
+    UNREADABLE = "unreadable"
+
+
+ACTIVE_PHASES = frozenset({Phase.RUNNING, Phase.RESUMING})
+END_PHASES = frozenset({Phase.ENDED, Phase.INFERRED_END})
+RELEASED_PHASES = frozenset({Phase.EXPIRED, Phase.STOPPED})
+
+
 class RunningOwnership(enum.StrEnum):
     OWNED = "owned"
     """生存の印が有効な状態ファイルがsessionを載せている。所有サーバーが終了を公開する。"""

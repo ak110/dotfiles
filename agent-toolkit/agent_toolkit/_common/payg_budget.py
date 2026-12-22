@@ -239,7 +239,7 @@ def _payg_sessions(
         except OSError, ValueError:
             readable = False
             continue
-        readable = readable and resolution.state is not session_registry.Resolution.UNREADABLE
+        readable = readable and resolution.phase is not session_registry.Phase.UNREADABLE
         info = resolution.resume_info
         if info is not None and _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
             sessions[session_id] = previously_selected
@@ -542,7 +542,7 @@ def _is_gemini_payg(session_id: str) -> bool:
 
 def _is_terminal(session_id: str) -> bool:
     """終了の推定はプロセスの生死で変わり、登録簿のファイルは変わらないため、毎回調べる。  pyfltr: allow-comment"""
-    return session_registry.resolve(session_id).state == session_registry.Resolution.TERMINAL
+    return session_registry.resolve(session_id).phase in session_registry.END_PHASES
 
 
 def gemini_models() -> tuple[frozenset[str], str]:

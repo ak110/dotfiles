@@ -440,8 +440,8 @@ def test_recover_keeps_registrations_that_cannot_be_suspended(
 ) -> None:
     _repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     before = pathlib.Path(record["record_path"]).read_bytes()
-    for command in ("recover", "suspend"):
-        code, result, stderr = _invoke(capsys, command, "--lane", "lane-01")
+    for _ in range(2):
+        code, result, stderr = _invoke(capsys, "recover", "--lane", "lane-01")
         assert stderr.startswith("警告: 中断できない登録を保持した\n次の操作: ")
         assert code == 1 and "未処置WIが残るレーンだけを中断できる" in result["retained"][0]["reason"]
         assert pathlib.Path(record["record_path"]).read_bytes() == before

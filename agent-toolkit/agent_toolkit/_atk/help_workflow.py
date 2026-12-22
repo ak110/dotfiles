@@ -40,7 +40,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "manifestの例（1行目は保存済み計画とWIの採用、2行目は計画なし・WIの採否を延期）:\n\n"
             '  {"plans": [{"name": "<計画ファイル名>", "commands": [], "saved": "<保存済み計画の絶対パス>"}], '
             '"wis": [{"name": "<WIファイル名>", "commands": [["atk", "wi", "adopt", "<WIファイル名>", '
-            '"--target-repo", "<対象リポジトリの絶対パス>", "--commit=<レビュー済みHEAD>", "--note=<採用の根拠>"]]}], '
+            '"--target-repo", "<対象リポジトリの絶対パス>", "--note=<採用の根拠>"]]}], '
             '"verification": [["<検証コマンド>", "<引数>"]]}\n'
             '  {"plans": [], "wis": [{"name": "<WIファイル名>", "commands": []}], "verification": []}\n\n'
             "延期するWIには、統合の前に`## 反映後の観測の再開記録`（再開区分「反映後の観測だけが残る」と、"

@@ -250,11 +250,10 @@ def _discard_initial_turn_collections(
             continue
 
         current = session_registry.resolve(child)
-        if (
-            current.state != session_registry.Resolution.UNREADABLE
-            and not current.resume_pending
-            and current.recorded_turn_seq in {None, 1}
-        ):
+        if current.phase not in {
+            session_registry.Phase.UNREADABLE,
+            session_registry.Phase.RESUMING,
+        } and current.recorded_turn_seq in {None, 1}:
             _discard_collected(session, {child})
 
 

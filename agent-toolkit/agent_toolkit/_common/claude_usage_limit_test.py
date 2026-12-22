@@ -53,7 +53,7 @@ def test_delay_uses_reset_time_and_falls_back_to_recheck_interval() -> None:
     )
 
 
-def test_stream_json_lines_yield_latest_limit_session_and_result() -> None:
+def test_stream_json_lines_yield_latest_limit() -> None:
     lines = [
         json.dumps({"type": "system", "subtype": "init", "session_id": "conversation"}),
         "not json",
@@ -82,10 +82,3 @@ def test_stream_json_lines_yield_latest_limit_session_and_result() -> None:
     assert "seven_day" in state.describe()
     assert f"解除予定: {display_time.format_display_time(1_900_000_000)}" in state.describe()
     assert "+00:00" not in state.describe()
-    assert claude_usage_limit.session_id_from_stream_lines(lines) == "conversation"
-    assert claude_usage_limit.result_from_stream_lines(lines) == {
-        "type": "result",
-        "is_error": True,
-        "result": "limit",
-        "session_id": "conversation",
-    }

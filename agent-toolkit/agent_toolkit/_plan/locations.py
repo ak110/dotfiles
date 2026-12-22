@@ -17,9 +17,6 @@ from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 PORTABLE_PLAN_PREFIX = "$(atk config get private_notes)/"
 """キューmetadataの`plan_file`と、計画本文に残る既存参照で受理する固定可搬接頭辞。"""
 
-PLAN_ADJUNCT_REFERENCE_PREFIX = "~/.claude/plans/"
-"""計画本文が同じ計画に属する付属ファイルを参照する固定接頭辞。"""
-
 NEW_PLANS_DIRECTORY: Literal["plans"] = "plans"
 
 WI_PROCESSING_LISTS_DIRECTORY: Literal["wi-processing-lists"] = "wi-processing-lists"
@@ -49,9 +46,6 @@ _MIGRATED_PLAN_PATH_NEXT_ACTION = "保存先からの相対パスをyyyy/MM/dd-{
 _PLAN_FILE_VALUE_NEXT_ACTION = (
     f"plan_fileを`$(atk config get private_notes)/{CREATION_DIRECTORY}/yyyy/MM/<ファイル名>`の可搬表記か、"
     "実際の保存先または作業先での絶対パスで指定し直す"
-)
-_ADJUNCT_REFERENCE_NEXT_ACTION = (
-    f"計画本文の参照値を`{PLAN_ADJUNCT_REFERENCE_PREFIX}<同じディレクトリのファイル名>`の形式へ直す"
 )
 
 
@@ -509,38 +503,6 @@ def reject_saved_plans_root_write(
         "更新後は`atk wi-processing-lists commit <取得先の絶対パス>`で取得元へ保存する"
     )
     raise ActionableError(f"保存先（{root}）のファイルは直接更新できない", next_action=next_action)
-
-
-def is_plan_adjunct_reference(value: pathlib.Path | str) -> bool:
-    return os.fspath(value).startswith(PLAN_ADJUNCT_REFERENCE_PREFIX)
-
-
-def validate_adjunct_reference_name(name: str) -> str:
-    if not name or "$(" in name or "\x00" in name:
-        raise ActionableError("計画本文の参照値が空、またはシェル式を含んでいます", next_action=_ADJUNCT_REFERENCE_NEXT_ACTION)
-    if "\\" in name:
-        raise ActionableError("計画本文の参照値にWindows区切り文字を指定できません", next_action=_ADJUNCT_REFERENCE_NEXT_ACTION)
-    if "/" in name or name in (".", ".."):
-        raise ActionableError(
-            "計画本文の参照値は参照元と同じディレクトリのファイル名1件で指定してください",
-            next_action=_ADJUNCT_REFERENCE_NEXT_ACTION,
-        )
-    return name
-
-
-def resolve_plan_adjunct_reference(value: pathlib.Path | str, *, plan_path: pathlib.Path | str) -> pathlib.Path:
-    """計画本文の付属ファイル参照を実ファイルパスへ解決する。
-
-    接頭辞は展開せず、その参照を含む計画ファイルのディレクトリへファイル名を結合する。
-    計画が`~/.claude/plans`と`private-notes/plans/`のどちらにあっても同じ参照値が同じ計画の実体を指す。
-    """
-    raw = os.fspath(value)
-    if not is_plan_adjunct_reference(raw):
-        raise ActionableError(
-            f"計画本文の参照値は`{PLAN_ADJUNCT_REFERENCE_PREFIX}`から始めてください", next_action=_ADJUNCT_REFERENCE_NEXT_ACTION
-        )
-    name = validate_adjunct_reference_name(raw[len(PLAN_ADJUNCT_REFERENCE_PREFIX) :])
-    return _resolve(pathlib.Path(plan_path)).parent / name
 
 
 def to_portable_plan_file(

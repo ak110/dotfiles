@@ -317,6 +317,11 @@ HELP: dict[str, dict[str, str]] = {
         "description": "MCPツールstopと同じ操作で終了済みsessionを破棄する。\n\n目的: agents_serverのMCPにつながらない間も、終了済みの委譲sessionを破棄できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`stop`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 破棄したsessionは継続できず、未受領の終了結果も破棄される。結果は先に`atk agents wait`で受け取る。",
         "epilog": '実行例:\n\n  atk agents stop --arguments=\'{"session_id": "<session_id>"}\'',
     },
+    "atk agents transfer-ownership": {
+        "summary": "MCPツールtransfer_ownershipと同じ操作で前任の担当を引き取る",
+        "description": "MCPツールtransfer_ownershipと同じ操作で前任の担当を引き取る。\n\n目的: 終了した前任が起動した担当の結果と通知を、後任の`atk agents wait`で受け取れるようにする。\n利用場面: 会話を交代した後、前任の担当が動作中か、結果が未回収で残るとき。process-loopの交代ではスーパーバイザーが自動で行う。\n対象と出力: 引数のJSONオブジェクトをMCPツール`transfer_ownership`へそのまま渡し、引き取った担当を標準出力へ書く。process-loopのオーケストレーターが前任のオーケストレーターを指定すると、退いた全世代の未回収の担当を引き取る。結果がエラーなら終了コード1を返す。\n前提: 前任の会話が終了していること。引数の定義は`--schema`で確かめる。\n復元・後始末: 担当の作業は止めない。同じ引数で再実行しても重複しない。",
+        "epilog": '実行例:\n\n  atk agents transfer-ownership --arguments=\'{"predecessor_session_id": "<前任のsession_id>"}\'',
+    },
     "atk agents notify": {
         "summary": "自分を起動した委譲元へ本文を1件送る",
         "description": "自分を起動した委譲元へ本文を1件送る。\n\n目的: 委譲先が自身のturnを終了せずに委譲元へ本文を1件届ける。委譲元の判断が要る事項を、委譲先の作業を止めずに早く届ける。\n利用場面: 想定外事象、エスカレーションまたは続行できない理由を完了報告より前に通知するとき。\n対象と出力: 環境変数から通知先と送信元を解決し、通知ファイルを1件作成する。\n前提: `AGENT_TOOLKIT_OWNER_SESSION`を保持する委譲先で実行し、本文を`--body`か`--body-file`で渡す。\n復元・後始末: 委譲先を起動した主体が`wait`の結果で受け取ると通知ファイルは削除される。非0で終了した場合は同じ事象を完了報告へ含める。",
@@ -361,20 +366,10 @@ HELP: dict[str, dict[str, str]] = {
         "description": "現在の対話CLI本体を識別して終了を要求する。\n\n目的: 現在の対話CLI本体だけへ安全に終了を要求する。\n利用場面: 完了報告後に現在のセッションを自律終了するとき、または未完了成果を保存して同じセッションIDの再開を予約した後に再起動するとき。\n対象と出力: プロセス祖先、実行ファイルおよび開始情報が現在の対象と一致するかを再度確認する。同じセッションIDの保存済み再開予約がある場合は、ターンの完了を待たず一致した単一PIDへ終了要求を送る。予約は消費せず、完了とも記録しない。それ以外のFunction hooksが読み込まれたClaude Codeでは`exit_requested`を返し、ターンの完了後に`/exit`を実行する。未読込のClaude CodeとCodexでは一致した単一PIDへ従来の停止方式で要求する。標準出力へ機械可読な実行記録を返す。\n前提: 呼び出し元の入力からPIDやsession識別子を受け取らず、現在の対話CLIを祖先から識別する。\n復元・後始末: 識別できない環境では停止しない。対話CLIでの終了操作だけを条件付きで案内する。",
         "epilog": "実行例:\n\n  atk agents-exit-session\n  atk agents-exit-session --after-completion  # 対象の対話起動で送達済みの完了報告がある場合だけ /exit を要求する",
     },
-    "atk agents exit-session": {
-        "summary": "現在の対話CLI本体を識別して終了を要求する",
-        "description": "現在の対話CLI本体を識別して終了を要求する（`atk agents-exit-session`と同じ操作）。\n\n目的: 現在の対話CLI本体だけへ安全に終了を要求する。\n利用場面: 完了報告後に現在のセッションを自律終了するとき。\n対象と出力: 標準出力へ機械可読な実行記録を返す。\n前提: 呼び出し元の入力からPIDやsession識別子を受け取らず、現在の対話CLIを祖先から識別する。\n復元・後始末: 識別できない環境では停止しない。",
-        "epilog": "実行例:\n\n  atk agents exit-session\n  atk agents exit-session --after-completion",
-    },
     "atk lane list": {
         "summary": "全sessionのレーン登録と前回の回収結果を一覧表示する",
         "description": "全sessionのレーン登録と前回の回収結果を一覧表示する（`atk lane delete --list`と同じ読み取り専用操作）。\n\n目的: 稼働中・残存中のレーン登録を安全に確認する。\n利用場面: レーンの割り当て状況や残存資源を確認するとき、上限が埋まった時に各割当の保持理由を確認するとき。\n対象と出力: 登録一覧をJSONで標準出力へ返す。削除は行わない。`--summary`を付けると割当ごとの状態と`atk lane delete`での扱い（保持理由など）を読み取りだけで1件1行のJSONで返す。\n前提: 指定のない出力では`--repo`で登録外候補も分類して返す。`--summary`と併せた`--repo`はその統合先の割当だけに限定する。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk lane list\n  atk lane list --summary --repo /path/to/repo\n  atk lane list --repo /path/to/repo",
-    },
-    "atk lane suspend": {
-        "summary": "部分統合済みのレーンを中断して番号を空ける",
-        "description": "部分統合済みのレーンを中断して番号を空ける（`atk lane recover`と同じ操作）。\n\n目的: 成果と割当を保持したまま作業ツリーを解放し、レーン番号を空ける。\n利用場面: 部分統合済みの1レーンを中断して番号を空けるとき。\n対象と出力: 中断結果をJSONで返す。\n前提: `--lane`に対象の割当識別子を指定する。\n復元・後始末: 再開は`atk lane create`で行う。",
-        "epilog": "実行例:\n\n  atk lane suspend --lane lane-01",
     },
     "atk lane": {
         "summary": "レーン資源の作成と回収を管理する",

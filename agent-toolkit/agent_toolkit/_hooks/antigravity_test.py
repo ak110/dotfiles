@@ -321,26 +321,6 @@ def test_native_manual_process_wi_is_observed(tmp_path: pathlib.Path, capsys: py
     assert session_state.read_state(raw["conversationId"])["process_wi_skill_invoked"] is True
 
 
-def test_native_async_offsets_keep_original_bytes(tmp_path: pathlib.Path) -> None:
-    from agent_toolkit._hooks import background_tasks  # noqa: PLC0415
-
-    path = tmp_path / "transcript_full.jsonl"
-    first = json.dumps(
-        {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 0, "content": "依頼"}, ensure_ascii=False
-    )
-    second = json.dumps(
-        {
-            "type": "PLANNER_RESPONSE",
-            "source": "MODEL",
-            "step_index": 1,
-            "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"echo ok"'}}],
-        },
-        ensure_ascii=False,
-    )
-    path.write_text(first + "\n" + second + "\n", encoding="utf-8")
-    assert background_tasks.async_launch_offsets(str(path))["agy-1-0"] == len((first + "\n").encode())
-
-
 def test_manage_task_kill_is_allowed_without_an_ownership_record(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

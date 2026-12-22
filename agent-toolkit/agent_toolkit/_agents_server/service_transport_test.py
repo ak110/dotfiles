@@ -141,7 +141,7 @@ async def test_list_show_and_send_explain_the_same_foreign_management_scope(tmp_
             server_instance="foreign-instance",
             recorded_turn_seq=None,
             interrupted_turns=(),
-            state=session_registry.Resolution.TERMINAL,
+            phase=session_registry.Phase.ENDED,
         ),
     )
     local_send = AsyncMock(return_value={"delivery": "reply_started", "label": "引継ぎ"})

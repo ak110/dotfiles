@@ -53,6 +53,7 @@ LABEL = "オーケストレーター"
 LAUNCH = "launch"
 LAUNCH_LABEL = "オーケストレーターの起動"
 WAKE_RELEASE = "wake_release"
+CHILDREN = "children"
 STOPS = "stops"
 STOPS_LABEL = "オーケストレーター"
 
@@ -525,6 +526,8 @@ class Handoffs(Wakes):
     def _adopt(self, session_id: str, now: float, distribution: str, *, reason: str, predecessor: str | None) -> None:
         st = self.state
         self._claim_early_end(session_id)
+        if st.orchestrators:
+            st.children_from = st.orchestrators[-1]["session_id"]
         st.orchestrator = session_id
         st.generation += 1
         st.distribution = distribution
@@ -548,6 +551,22 @@ class Handoffs(Wakes):
             }
         )
         self._save()
+
+    def _take_over_children(self, now: float) -> None:
+        """前任が起動した担当の終了と通知を、スーパーバイザーの待機で受け取れるようにする。  pyfltr: allow-comment
+
+        オーケストレーターがMCPで起動した担当は、その世代の会話が宛先になり、交代すると受け取る会話がなくなる。
+        """
+        st = self.state
+        if st.children_from is None or st.orchestrator is None:
+            return
+        failure = self.ops.take_over_children(st.children_from)
+        if failure is None:
+            self._failure_ended(CHILDREN)
+            st.children_from = None
+            self._save()
+            return
+        self._failure_continues(now, CHILDREN, "前任オーケストレーターの担当の引き取り", "引き取れない", failure)
 
     def _housekeep(self, now: float) -> None:
         """起動後の最初の点検で旧方式の記録を消し、周期ごとに期限を過ぎた記録と世代を消す。  pyfltr: allow-comment

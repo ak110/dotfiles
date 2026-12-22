@@ -51,13 +51,6 @@ def stop_transcript_scope(path: object) -> collections.abc.Generator[None]:
         _STOP_TRANSCRIPT.reset(token)
 
 
-def read_correction_turn(path: str) -> tuple[str, list[dict], str | None] | None:
-    scope = _STOP_TRANSCRIPT.get()
-    if scope is not None and scope.path == path:
-        return scope.correction_turn
-    return latest_turn(path)
-
-
 def read_stop_transcript(path: str) -> _transcript.TranscriptSnapshot | None:
     scope = _STOP_TRANSCRIPT.get()
     if scope is not None and scope.path == path:

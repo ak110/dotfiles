@@ -24,8 +24,7 @@ def test_freeform_assignment_does_not_hide_progress_counts(tmp_path, monkeypatch
         role, prompt = launches[session]
         return SimpleNamespace(
             owner_root_session_id="owner",
-            state=session_registry.Resolution.RUNNING,
-            resume_pending=False,
+            phase=session_registry.Phase.RUNNING,
             live_executors=[SimpleNamespace(pid=123)],
             resume_info=SimpleNamespace(
                 cwd=str(tmp_path), launch_info=session_registry.LaunchInfo(task_role=role, prompt=prompt)

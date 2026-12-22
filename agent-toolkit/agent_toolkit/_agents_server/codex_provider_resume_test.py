@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from agent_toolkit._agents_server import manager, record_paths, session_handoff, state
+from agent_toolkit._agents_server import handoff_next_action, manager, record_paths, session_handoff, state
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import install_backend
@@ -310,7 +310,7 @@ async def test_legacy_resume_requires_observed_state_compatibility(monkeypatch, 
         assert resumed.status == ("running" if expected else "failed")
         assert sum(method == "turn/start" for method, _params in client.requests) == int(expected)
         if not expected:
-            action = session_handoff.result_next_action(
+            action = handoff_next_action.result_next_action(
                 {"engine": resumed.engine, "session_id": resumed.session_id, **resumed.previous_result()}
             )
             assert action is not None and "handoff_from" in action

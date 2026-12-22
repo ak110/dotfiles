@@ -24,13 +24,15 @@ _SOURCES = (
     ("静的検査(pyfltr)", r"pyfltr"),
     ("網羅検査", r"interleaving|/deep[^/ ]*\.py"),
     ("フック", r"agent_toolkit/hook\.py"),
+    ("agents_server", r"service\.py [^ ]*agents-server"),
     ("スーパーバイザー", r"process-loop run"),
     ("atk CLI", r"agent_toolkit/atk\.py|scripts/atk( |$)"),
-    ("agents_server", r"service\.py [^ ]*agents-server"),
 )
 """出どころの名前と、起動コマンドの正規表現。祖先を含めて照合し、上にあるものを優先する。  pyfltr: allow-comment"""
 _ENGINES = (("Codex", r"codex.* app-server"), ("Claude", r"(^|/)claude( |$)"))
 """エージェントの本体。祖先の照合はここで止め、その子孫を起動元の道具の分に数えない。  pyfltr: allow-comment"""
+_ADOPTER = re.compile(r"(^|/)(systemd|init)( |$)")
+"""孤児を引き取って回収するプロセス。孤児のCPUは、動いていた間にそのプロセスの分として数えてある。  pyfltr: allow-comment"""
 _SAMPLE_SECONDS = 0.3
 _YOUNG_SECONDS = 1.5
 """起動からこの時間は`exec`で起動コマンドが変わりうるため、読み直す。  pyfltr: allow-comment"""
@@ -85,6 +87,7 @@ class Ledger:
         self._last = self._scan()
         self.own: collections.Counter[Key] = collections.Counter()
         self.unseen: collections.Counter[Key] = collections.Counter()
+        self._balance: dict[Key, int] = {}
 
     def _scan(self) -> dict[int, _Process]:
         found: dict[int, _Process] = {}
@@ -121,13 +124,27 @@ class Ledger:
                 seen.add(ancestor)
                 ancestor = self._last[ancestor].parent
             counted[ancestor] += process.own + process.children
+        balances: dict[Key, int] = {}
         for pid, process in current.items():
             before = self._last.get(pid)
             same = before is not None and before.start == process.start
             self.own[pid, process.start] += process.own - (before.own if before and same else 0)
             children = process.children - (before.children if before and same else 0)
-            self.unseen[pid, process.start] += max(0, children - counted[pid])
+            balances[pid, process.start] = self._count_unseen((pid, process.start), children - counted[pid])
+        self._balance = balances
         self._last = current
+
+    def _count_unseen(self, key: Key, balance: int) -> int:
+        """走査の途中で子が回収されると、子の消滅と親の子のCPU時間の増加が隣の標本に分かれるため、打ち消し合う分を除く。
+
+        除かないと、長く動いた子の一生分のCPUを、標本の間に消えた子の分に数える。  pyfltr: allow-comment
+        """
+        if _ADOPTER.search(self._commands.get(key, ("", 0.0))[0]):
+            return 0
+        before = self._balance.get(key, 0)
+        cancelled = min(abs(before), abs(balance)) if before * balance < 0 else 0
+        self.unseen[key] += max(0, balance) - cancelled
+        return balance + (cancelled if before > 0 else -cancelled)
 
     def chain(self, key: Key) -> list[str]:
         commands: list[str] = []

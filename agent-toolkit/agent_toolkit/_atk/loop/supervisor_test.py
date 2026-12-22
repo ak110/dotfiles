@@ -64,6 +64,8 @@ class FakeOps:
         self.launch_results: dict[str, str] = {}
         self.started: list[str] = []
         self.stopped: list[str] = []
+        self.taken_over: list[str] = []
+        self.take_over_failures: list[str] = []
         self.notified: list[str] = []
         self.crash_after: str | None = None
         self.counter = 0
@@ -171,6 +173,10 @@ class FakeOps:
             return False
         self.stop(session_id)
         return True
+
+    def take_over_children(self, predecessor: str) -> str | None:
+        self.taken_over.append(predecessor)
+        return self.take_over_failures.pop(0) if self.take_over_failures else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)

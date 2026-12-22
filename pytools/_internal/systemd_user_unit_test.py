@@ -264,17 +264,14 @@ def test_setup_raises_for_systemctl_failures(
     ],
     ids=["unavailable", "failed", "disabled", "enabled"],
 )
-@pytest.mark.parametrize("setup_kind", ["service", "timer"])
-def test_setup_and_timer_reports_linger_states(
+def test_setup_reports_user_session_persistence(
     tmp_path: pathlib.Path,
     monkeypatch: typing.Any,
     caplog: pytest.LogCaptureFixture,
     loginctl_result: subprocess.CompletedProcess[str] | None,
     expected: str | None,
     next_command: str | None,
-    setup_kind: str,
 ) -> None:
-    """両設定はlingerの失敗でも続行し、同じ照会先と手動操作を案内する。"""
     executable = tmp_path / "tool"
     executable.write_text("", encoding="utf-8")
     loginctl_commands: list[list[str]] = []
@@ -291,24 +288,13 @@ def test_setup_and_timer_reports_linger_states(
     monkeypatch.setattr(common, "run_subprocess", run)
     monkeypatch.setattr(systemd_user_unit.getpass, "getuser", lambda: "test-user")
     with caplog.at_level("INFO"):
-        if setup_kind == "service":
-            result = systemd_user_unit.setup(
-                unit_path=tmp_path / "tool.service",
-                executable_path=executable,
-                unit_content="unit\n",
-                log_tag="test",
-                service_name="tool.service",
-            )
-        else:
-            result = systemd_user_unit.setup_timer(
-                service_unit_path=tmp_path / "tool.service",
-                timer_unit_path=tmp_path / "tool.timer",
-                executable_path=executable,
-                service_unit_content="service\n",
-                timer_unit_content="timer\n",
-                log_tag="test",
-                timer_name="tool.timer",
-            )
+        result = systemd_user_unit.setup(
+            unit_path=tmp_path / "tool.service",
+            executable_path=executable,
+            unit_content="unit\n",
+            log_tag="test",
+            service_name="tool.service",
+        )
     assert result is True
     assert loginctl_commands == [["loginctl", "show-user", "test-user", "--property=Linger"]]
     if expected is None:
@@ -398,144 +384,6 @@ def test_setup_raises_when_state_query_fails(
         )
 
 
-def test_setup_timer_writes_units_and_enables_only_timer(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    executable = tmp_path / "uv"
-    executable.write_text("", encoding="utf-8")
-    service_unit = tmp_path / "tool.service"
-    timer_unit = tmp_path / "tool.timer"
-    commands: list[list[str]] = []
-    monkeypatch.setattr(common, "run_subprocess", _recording(commands))
-
-    assert systemd_user_unit.setup_timer(
-        service_unit_path=service_unit,
-        timer_unit_path=timer_unit,
-        executable_path=executable,
-        service_unit_content="service\n",
-        timer_unit_content="timer\n",
-        log_tag="test",
-        timer_name="tool.timer",
-    )
-
-    assert service_unit.read_text(encoding="utf-8") == "service\n"
-    assert timer_unit.read_text(encoding="utf-8") == "timer\n"
-    assert commands[:4] == [
-        ["systemctl", "--user", "daemon-reload"],
-        ["systemctl", "--user", "enable", "tool.timer"],
-        ["systemctl", "--user", "restart", "tool.timer"],
-        ["systemctl", "--user", "show", "tool.timer", "--property=ActiveState"],
-    ]
-    assert ["systemctl", "--user", "enable", "tool.service"] not in commands
-
-
-def test_setup_timer_skips_missing_executable(tmp_path: pathlib.Path) -> None:
-    assert not systemd_user_unit.setup_timer(
-        service_unit_path=tmp_path / "tool.service",
-        timer_unit_path=tmp_path / "tool.timer",
-        executable_path=tmp_path / "missing",
-        service_unit_content="service\n",
-        timer_unit_content="timer\n",
-        log_tag="test",
-        timer_name="tool.timer",
-    )
-
-
-def test_setup_timer_matching_units_skip_daemon_reload(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    executable = tmp_path / "uv"
-    executable.write_text("", encoding="utf-8")
-    service_unit = tmp_path / "tool.service"
-    timer_unit = tmp_path / "tool.timer"
-    service_unit.write_text("service\n", encoding="utf-8")
-    timer_unit.write_text("timer\n", encoding="utf-8")
-    commands: list[list[str]] = []
-
-    def unexpected_write(*args: object, **kwargs: object) -> None:
-        del args, kwargs
-        raise AssertionError("一致するunitを書き直した")
-
-    monkeypatch.setattr(common, "atomic_write_text", unexpected_write)
-    monkeypatch.setattr(common, "run_subprocess", _recording(commands))
-    assert systemd_user_unit.setup_timer(
-        service_unit_path=service_unit,
-        timer_unit_path=timer_unit,
-        executable_path=executable,
-        service_unit_content="service\n",
-        timer_unit_content="timer\n",
-        log_tag="test",
-        timer_name="tool.timer",
-    )
-    assert commands[:3] == [
-        ["systemctl", "--user", "enable", "tool.timer"],
-        ["systemctl", "--user", "restart", "tool.timer"],
-        ["systemctl", "--user", "show", "tool.timer", "--property=ActiveState"],
-    ]
-
-
-@pytest.mark.parametrize(
-    ("failed_label", "return_value"),
-    [("daemon-reload", 1), ("enable", 2), ("restart", 3)],
-)
-def test_setup_timer_raises_for_systemctl_failures(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    failed_label: str,
-    return_value: int,
-) -> None:
-    """timer設定のsystemctl失敗を例外へ変換して打ち切る。"""
-    executable = tmp_path / "uv"
-    executable.write_text("", encoding="utf-8")
-
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        del kwargs
-        label = command[2] if command[:2] == ["systemctl", "--user"] else "loginctl"
-        code = return_value if label == failed_label else 0
-        return subprocess.CompletedProcess(command, code, "", "Unit tool.timer not found" if code else "")
-
-    monkeypatch.setattr(common, "run_subprocess", run)
-    with pytest.raises(systemd_user_unit.SetupError, match=f"{failed_label}に失敗") as excinfo:
-        systemd_user_unit.setup_timer(
-            service_unit_path=tmp_path / "tool.service",
-            timer_unit_path=tmp_path / "tool.timer",
-            executable_path=executable,
-            service_unit_content="service\n",
-            timer_unit_content="timer\n",
-            log_tag="test",
-            timer_name="tool.timer",
-        )
-    assert "Unit tool.timer not found" in str(excinfo.value)
-
-
-def test_setup_timer_raises_when_timer_is_not_active(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    executable = tmp_path / "uv"
-    executable.write_text("", encoding="utf-8")
-
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        del kwargs
-        if "show" in command:
-            return subprocess.CompletedProcess(command, 0, "ActiveState=inactive\n", "")
-        return subprocess.CompletedProcess(command, 0, "Linger=yes\n", "")
-
-    monkeypatch.setattr(common, "run_subprocess", run)
-    with pytest.raises(systemd_user_unit.SetupError, match="ActiveState=inactive"):
-        systemd_user_unit.setup_timer(
-            service_unit_path=tmp_path / "tool.service",
-            timer_unit_path=tmp_path / "tool.timer",
-            executable_path=executable,
-            service_unit_content="service\n",
-            timer_unit_content="timer\n",
-            log_tag="test",
-            timer_name="tool.timer",
-        )
-
-
 def test_setup_raises_when_unit_write_fails(tmp_path: pathlib.Path, monkeypatch: typing.Any) -> None:
     executable = tmp_path / "tool"
     executable.write_text("", encoding="utf-8")
@@ -549,18 +397,6 @@ def test_setup_raises_when_unit_write_fails(tmp_path: pathlib.Path, monkeypatch:
             log_tag="test",
             service_name="tool.service",
         )
-
-
-def _setup_timer(tmp_path: pathlib.Path, executable: pathlib.Path) -> bool:
-    return systemd_user_unit.setup_timer(
-        service_unit_path=tmp_path / "tool.service",
-        timer_unit_path=tmp_path / "tool.timer",
-        executable_path=executable,
-        service_unit_content="service\n",
-        timer_unit_content="timer\n",
-        log_tag="test",
-        timer_name="tool.timer",
-    )
 
 
 _BUS_ERROR = "Failed to connect to user scope bus via local transport: 接続を拒否されました"
@@ -599,21 +435,6 @@ def test_setup_reports_user_manager_unavailable_without_enable(
     assert _BUS_ERROR in str(excinfo.value)
     assert "sudo systemctl start user@4321.service" in excinfo.value.next_action
     assert not [command for command in commands if command[2] in {"enable", "restart"}]
-
-
-def test_setup_timer_reports_user_manager_unavailable_without_restart(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    executable = tmp_path / "uv"
-    executable.write_text("", encoding="utf-8")
-    commands: list[list[str]] = []
-    monkeypatch.setattr(common, "run_subprocess", _unreachable_run(commands))
-    monkeypatch.setattr(systemd_user_unit.os, "getuid", lambda: 4321)
-    with pytest.raises(systemd_user_unit.UserManagerUnavailableError) as excinfo:
-        _setup_timer(tmp_path, executable)
-    assert "sudo systemctl start user@4321.service" in excinfo.value.next_action
-    assert not [command for command in commands if command[2] == "restart"]
 
 
 def test_state_query_failure_message_includes_stderr(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -38,7 +38,7 @@ from agent_toolkit._common import (
     wi_layout,
 )
 
-_FINISHED = frozenset({session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED})
+_FINISHED = session_registry.END_PHASES | session_registry.RELEASED_PHASES
 _COMPLETED_BATCH_STATUSES = frozenset({"completed", "resolved"})
 
 SessionAreas = Callable[[], dict[pathlib.Path, str]]
@@ -65,10 +65,10 @@ def session_finished(area: pathlib.Path, recorded: SessionAreas, registered: Ses
     """会話の終了を確かめられたかと、その判定が登録簿によるかを返す。  pyfltr: allow-comment"""
     session_id = registered().get(area)
     if session_id is not None:
-        state = session_registry.resolve(session_id).state
-        if state in _FINISHED:
+        phase = session_registry.resolve(session_id).phase
+        if phase in _FINISHED:
             return True, True
-        if state is session_registry.Resolution.RUNNING:
+        if phase in session_registry.ACTIVE_PHASES:
             return False, True
     marked = marked_owner_alive(area)
     if marked is not None:
@@ -80,7 +80,7 @@ def _session_alive(session_id: str) -> bool:
     area = creation.find_session_temp(session_id)
     return (
         (area is not None and marked_owner_alive(area) is True)
-        or session_registry.resolve(session_id).state is session_registry.Resolution.RUNNING
+        or session_registry.resolve(session_id).phase in session_registry.ACTIVE_PHASES
         or _root_process_alive(session_id) is True
     )
 
@@ -369,7 +369,7 @@ class FinishedSessions:
                 session_id in pending_ids
                 or session_id in protected_ids
                 or creation.session_temp_path(session_id) in protected_areas
-                or session_registry.resolve(session_id).state not in _FINISHED
+                or session_registry.resolve(session_id).phase not in _FINISHED
                 or _ancestor_alive(session_id, self._entries)
             )
             try:

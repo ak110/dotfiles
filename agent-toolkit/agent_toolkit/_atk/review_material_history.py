@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import argparse
 import dataclasses
-import json
 import os
 import pathlib
 import subprocess
 
 from agent_toolkit._atk.managed_temp.creation import create_output_temp
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import next_action
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
@@ -87,28 +84,3 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
     base = commit_patch(base_patch, "変更前")
     head = commit_patch(change_patch, "変更後")
     return MaterialHistory(repo=repo, base=base, head=head)
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="基準と変更の差分を独立したレビュー用Gitの2つのcommitへ変換する。")
-    parser.add_argument("base_diff", type=pathlib.Path, metavar="PATH", help="基準の差分ファイルの絶対パス")
-    parser.add_argument("change_diff", type=pathlib.Path, metavar="PATH", help="変更の差分ファイルの絶対パス")
-    args = parser.parse_args()
-    try:
-        result = materialize(args.base_diff, args.change_diff)
-    except (OSError, RuntimeError, ValueError) as error:
-        next_action.report_failure(
-            str(error),
-            next_action=(
-                "差分ファイルの絶対パスと診断を確認してください。原因を直したら "
-                "`atk run-script materialize-review-history -- <基準の差分ファイルの絶対パス> "
-                "<変更の差分ファイルの絶対パス>` を実行してください。"
-            ),
-        )
-        return 1
-    print(json.dumps({"repo": str(result.repo), "base": result.base, "head": result.head}, ensure_ascii=False))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

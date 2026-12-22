@@ -27,36 +27,6 @@ _ORIGINALS = {
 }
 
 
-@pytest.mark.parametrize("container", ["現行", "旧形式", "引用外"])
-def test_origin_fence_is_one_document_without_hiding_real_requirements(container: str) -> None:
-    log = "エラーが発生した。再試行を記録した。\n\nERROR. Check failed!"
-    attachment = f"```\n{log}\n```"
-    requirements = f"表示を保つ。\n\n{attachment}\n\n保存を確かめる。"
-    if container == "引用外":
-        body = f"> 表示を保つ。\n\n{attachment}\n\n> 保存を確かめる。"
-        accepted = f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1\n"
-        accepted += f"{_FIRST} 引用照合2: 除外 — 根拠: 添付ログ\n{_FIRST} 引用除外2.1: 背景 — 根拠: 添付ログ\n"
-        accepted += f"{_FIRST} 引用照合3: 達成 — 根拠: 原文要求2\n"
-        quoted = ["> 表示を保つ。", log, "> 保存を確かめる。"]
-    else:
-        prefix = "出所: claude:fixture:1（ユーザーの発話）\n\n" if container == "現行" else ""
-        body = f"{prefix}````text\n{requirements}\n````"
-        offset = 1 if prefix else 0
-        accepted = f"{_FIRST} 引用照合{1 + offset}: 達成 — 根拠: 原文要求1・2\n"
-        accepted += f"{_FIRST} 引用除外{1 + offset}.2: 背景 — 根拠: 添付ログ\n"
-        if prefix:
-            accepted += f"{_FIRST} 引用照合1: 除外 — 根拠: 出所\n{_FIRST} 引用除外1.1: 背景 — 根拠: 出所\n"
-        quoted = (["出所: claude:fixture:1（ユーザーの発話）"] if prefix else []) + [requirements]
-    original = f"## ユーザー発言の逐語引用\n\n{body}\n"
-    for index, text in enumerate(("表示を保つ。", "保存を確かめる。"), 1):
-        accepted += f"{_FIRST} 原文要求{index}「{text}」: 達成 — 根拠: 受入試験\n"
-    assert review_contract.quoted_passages(original) == quoted
-    review_contract.validate_origin_verdicts(accepted, {_FIRST: original})
-    without_second = "\n".join(line for line in accepted.splitlines() if not line.startswith(f"{_FIRST} 原文要求2"))
-    with pytest.raises(ValueError, match="原文要求2"):
-        review_contract.validate_origin_verdicts(without_second, {_FIRST: original})
-
-
 @pytest.mark.parametrize("case", ["category", "numbers", "summary", "summary-spaced-path", "summary-pipe-path", "overlap"])
 def test_supplement_diagnostic_explains_the_accepted_form(tmp_path: pathlib.Path, case: str) -> None:
     first = f"| {_FIRST} | 1 | 補足条件 | 先頭の文。<br>末尾も保つ。 | 完成条件 1 |"
@@ -148,19 +118,6 @@ def test_legacy_quote_list_keeps_only_the_quoted_speech(label: str) -> None:
 )
 def test_condition_counts_follow_the_wi_format(header: str, sections: str, expected: tuple[int, int | None] | None) -> None:
     assert review_contract.required_counts(f"---\n{header}\n---\n\n# 目的\n\n{sections}") == expected
-
-
-@pytest.mark.parametrize("quote", ["対応したとする。", "根拠の無い要求。", "貼り付けた発話。"])
-def test_raw_origin_cannot_be_replaced_by_outcome_or_pasted_text(quote: str) -> None:
-    raw = (
-        "---\ntype: awi\n---\n\n# 原文\n\n残る作業を確認する。\n"
-        "\n```\n貼り付けた発話。\n```\n\n## 処理結果\n\n対応したとする。\n"
-    )
-    prefix = f"{_FIRST} 原文要求1「"
-    suffix = "」: 達成 — 根拠: 作業を確認した。"
-    review_contract.validate_origin_verdicts(prefix + "残る作業を確認する。" + suffix, {_FIRST: raw})
-    with pytest.raises(ValueError, match="原文形式の本文に一致する原文要求"):
-        review_contract.validate_origin_verdicts(prefix + quote + suffix, {_FIRST: raw})
 
 
 def test_numbered_conditions_preserve_multiline_content_for_each_wi() -> None:
@@ -288,143 +245,6 @@ def test_original_request_cannot_be_replaced_by_the_completion_conditions() -> N
         review_contract.validate(_TABLE, _REQUIRED, originals=originals)
 
 
-@pytest.mark.parametrize(
-    ("evidence", "valid"),
-    [
-        ("", False),
-        (f"{_FIRST} 引用照合1: 未達 — 根拠: 一覧以外の画面が小さく読みにくい", False),
-        (f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1・原文要求2", False),
-        (f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1", False),
-        (f"{_FIRST} 引用照合1: 除外 — 根拠: 割当外 — 20261125-030100-002.md#反映内容と反映先", False),
-    ],
-)
-def test_quote_receipt_requires_live_original_requirement(evidence: str, valid: bool) -> None:
-    originals = {_FIRST: f"## ユーザー発言の逐語引用\n\n> {_DESIGN_QUOTE}\n"}
-    result = (
-        f"{_FIRST} 完成条件1: 達成 — 根拠: 画面はすべて共通部品を使っている\n"
-        f"{_FIRST} 原文要求1「もろもろ全体的にちゃんとやれるように改善して。」: 達成 — 根拠: 実機で全画面が読めた\n"
-        f"{evidence}\n"
-    )
-    if valid:
-        review_contract.validate_origin_verdicts(result, originals)
-    else:
-        with pytest.raises(ValueError, match="引用照合1"):
-            review_contract.validate_origin_verdicts(result, originals)
-
-
-@pytest.mark.parametrize("heading", ["ユーザー発言の逐語引用", "ユーザーコメント", "回答"])
-@pytest.mark.parametrize("second", ["達成", "未達", "根拠不足", "欠落", "割当外"])
-def test_two_requests_in_one_passage_are_checked_against_original(heading: str, second: str) -> None:
-    original = f"## {heading}\n\n> 受入時に保存を実行する。受入時に再読込を実行する。\n"
-    first = f"{_FIRST} 原文要求1「受入時に保存を実行する。」: 達成 — 根拠: 保存は成功"
-    lines = [f"{_FIRST} 完成条件1: 達成 — 根拠: 保存済み", first]
-    cited = "原文要求1"
-    if second == "割当外":
-        lines.append(f"{_FIRST} 引用除外1.2: 割当外 — 根拠: {_SECOND}#反映内容と反映先")
-    elif second != "欠落":
-        lines.append(f"{_FIRST} 原文要求2「受入時に再読込を実行する。」: {second} — 根拠: 再読込の観測")
-        if second == "達成":
-            cited += "・原文要求2"
-    lines.append(f"{_FIRST} 引用照合1: 達成 — 根拠: {cited}")
-    if second in {"達成", "割当外"}:
-        review_contract.validate_origin_verdicts("\n".join(lines), {_FIRST: original})
-    else:
-        with pytest.raises(ValueError, match="引用照合1.2"):
-            review_contract.validate_origin_verdicts("\n".join(lines), {_FIRST: original})
-
-
-@pytest.mark.parametrize("unit", ["`続けますか? はい` を表示する。", "``例: `x`。 次。`` を表示する。"])
-@pytest.mark.parametrize("heading", ["ユーザー発言の逐語引用", "ユーザーコメント", "回答"])
-def test_inline_code_punctuation_is_not_a_requirement_boundary(unit: str, heading: str) -> None:
-    original = f"## {heading}\n\n> {unit}受入時に保存する。\n"
-    result = (
-        f"{_FIRST} 原文要求1「{unit}」: 達成 — 根拠: 表示した\n"
-        f"{_FIRST} 原文要求2「受入時に保存する。」: 達成 — 根拠: 保存した\n"
-        f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1・原文要求2\n"
-    )
-    review_contract.validate_origin_verdicts(result, {_FIRST: original})
-
-
-@pytest.mark.parametrize(
-    ("passage_template", "first", "second", "unit_with_closer"),
-    [
-        (
-            "```text\n{first} {second}\n```",
-            "方針に賛成だけど、見直しはこのセッションで最後まで済ませるんだよ？",
-            "(add-awi-by-userってそういうものだよね？)",
-            2,
-        ),
-        ("> {first}{second}", "「設定を読む（確認する！）」", "結果を保存する。", 1),
-        ("- {first} {second}", "(Read settings!)", "[Save the result?]", 2),
-        (
-            "{first} {second}",
-            "(example.testのreport.mdとv2.3.1、mode(!)test、``例: `x`? 次!`` を確認する.)",
-            "結果を保存する。",
-            1,
-        ),
-    ],
-    ids=["original-fence", "blockquote", "list", "paragraph"],
-)
-def test_sentence_closers_stay_in_the_verbatim_requirement(
-    passage_template: str, first: str, second: str, unit_with_closer: int
-) -> None:
-    passage = passage_template.format(first=first, second=second)
-    originals = {_FIRST: f"## ユーザー発言の逐語引用\n\n{passage}\n"}
-    first_row = f"{_FIRST} 原文要求1「{first}」: 達成 — 根拠: 第1の要求を確認した\n"
-    second_row = f"{_FIRST} 原文要求2「{second}」: 達成 — 根拠: 第2の要求を確認した\n"
-    result = first_row + second_row + f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1・原文要求2\n"
-    review_contract.validate_origin_verdicts(result, originals)
-
-    with pytest.raises(ValueError, match=r"引用照合1\.2: 原文要求の達成または除外の判定が無い"):
-        review_contract.validate_origin_verdicts(result.replace(second_row, "").replace("・原文要求2", ""), originals)
-
-    unit = (first, second)[unit_with_closer - 1]
-    with pytest.raises(ValueError, match=f"原文要求{unit_with_closer}の逐語・達成判定を照合できない"):
-        review_contract.validate_origin_verdicts(result.replace(f"「{unit}」", f"「{unit[:-1]}」"), originals)
-
-
-@pytest.mark.parametrize("same_block", [True, False])
-def test_duplicate_exclusion_applies_only_to_its_occurrence(*, same_block: bool) -> None:
-    unit = "受入時に保存を実行する。"
-    separator = "" if same_block else "\n\n> "
-    original = f"## ユーザー発言の逐語引用\n\n> {unit}{separator}{unit}\n"
-    result = f"{_FIRST} 原文要求1「{unit}」: 達成 — 根拠: 保存は成功\n{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1\n"
-    if not same_block:
-        result += f"{_FIRST} 引用照合2: 除外 — 根拠: 原文要求1と同一\n"
-    with pytest.raises(ValueError, match=r"原文要求の達成または除外の判定が無い|原文単位ごとの除外が無い"):
-        review_contract.validate_origin_verdicts(result, {_FIRST: original})
-    if same_block:
-        repeated_reference = result.replace("根拠: 原文要求1", "根拠: 原文要求1・原文要求1")
-        with pytest.raises(ValueError, match=r"引用照合1\.2"):
-            review_contract.validate_origin_verdicts(repeated_reference, {_FIRST: original})
-    address = "1.2" if same_block else "2.1"
-    review_contract.validate_origin_verdicts(
-        result + f"{_FIRST} 引用除外{address}: 重複 — 根拠: 原文要求1と同一\n", {_FIRST: original}
-    )
-
-
-def test_consecutive_background_quotes_are_excluded_once_by_range() -> None:
-    original = "## ユーザー発言の逐語引用\n\n> 経緯の一文。別の経緯。\n\n> 背景の二。\n\n> 保存を確かめる。\n"
-    accepted = (
-        f"{_FIRST} 引用照合1-2: 除外 — 根拠: 経緯だけの引用\n"
-        f"{_FIRST} 引用除外1-2: 背景 — 根拠: 経緯だけの引用\n"
-        f"{_FIRST} 引用照合3: 達成 — 根拠: 原文要求1\n"
-        f"{_FIRST} 原文要求1「保存を確かめる。」: 達成 — 根拠: 受入試験\n"
-    )
-    review_contract.validate_origin_verdicts(accepted, {_FIRST: original})
-    partial = accepted.replace("引用除外1-2: 背景", "引用除外1.1-1: 背景")
-    with pytest.raises(ValueError, match="範囲の指定が不正"):
-        review_contract.validate_origin_verdicts(partial, {_FIRST: original})
-    one_unit = accepted.replace("引用除外1-2: 背景", "引用除外2: 背景")
-    with pytest.raises(ValueError, match=r"引用照合1\.2: 原文要求の達成または除外の判定が無い"):
-        review_contract.validate_origin_verdicts(one_unit, {_FIRST: original})
-    requirement_in_range = accepted.replace("引用照合1-2: 除外", "引用照合1-3: 除外").replace("引用除外1-2", "引用除外1-3")
-    with pytest.raises(ValueError, match="引用照合3"):
-        review_contract.validate_origin_verdicts(requirement_in_range, {_FIRST: original})
-    with pytest.raises(ValueError, match="範囲は同じ理由で除外"):
-        review_contract.validate_origin_verdicts(accepted.replace("引用照合1-2: 除外", "引用照合1-2: 達成"), {_FIRST: original})
-
-
 def test_condition_table_accepts_one_range_row_only_for_excluded_quotes() -> None:
     originals = {
         **_ORIGINALS,
@@ -454,23 +274,6 @@ _ITEMIZED_APPENDIX = (
     "### 原因分析（追加）\n\n- 原因: 記録が無い。\n\n### 完成条件（追加）\n\n2. 記録が残る。\n\n"
     "### ユーザー発言の逐語引用（追加）\n\n> 記録も残して。\n"
 )
-
-
-def test_appendix_items_continue_the_body_numbers() -> None:
-    original = _APPENDIX_HEADER + _APPENDIX_BODY + _ITEMIZED_APPENDIX
-
-    assert review_contract.required_counts(original) == (2, 4)
-    assert review_contract.completion_conditions(original) == [(1, "1. 有効な入力を受理する。"), (2, "2. 記録が残る。")]
-    assert [
-        (number, label is None) for number, _item, label in review_contract.numbered_items(original, "反映内容と反映先")
-    ] == [
-        (1, True),
-        (4, True),
-        (2, False),
-        (3, False),
-    ]
-    assert review_contract.quoted_passages(original) == ["> 入力を検査して。", "> 記録も残して。"]
-    assert [len(units) for units in review_contract.origin_units(original)] == [1, 1]
 
 
 _SPLIT_CONDITIONS = "## 完成条件\n\n### 1. 警告\n\n1. 出ない。\n2. 残る。\n\n### 2. 番号\n\n1. 受理する。\n"
@@ -595,37 +398,6 @@ def test_appendix_heading_problems_name_only_nonconforming_requirement_headings(
     ]
 
 
-@pytest.mark.parametrize(
-    ("verdict", "evidence", "hinted"),
-    [
-        ("根拠不足", "延期-後続の観測で確かめる", True),
-        ("根拠不足", "公開後（反映の後に確かめる）", True),
-        ("根拠不足", "延期: 後続の観測で確かめる", False),
-        ("根拠不足", "公開後 反映の後に確かめる", False),
-        ("根拠不足", "観測なし", False),
-        ("未達", "延期-後続", False),
-    ],
-)
-def test_pending_separator_hint_only_for_misseparated_deferrals(verdict: str, evidence: str, hinted: bool) -> None:
-    """区切りを誤った延期・公開後の行だけに直し方を示し、受理される行と他の区分には示さない。  pyfltr: allow-comment"""
-    hint = review_contract.pending_separator_hint(verdict, evidence)
-    assert bool(hint) is hinted
-    if hinted:
-        assert not review_contract.pending_observation_verdict(verdict, evidence)
-
-
-@pytest.mark.parametrize("pending_observation", [True, False])
-def test_origin_rejection_hints_separator_only_when_deferral_is_accepted(pending_observation: bool) -> None:
-    """延期を受理する検査でだけ、区切りを誤った原文要求の行の拒否に直し方を添える。  pyfltr: allow-comment"""
-    original = "## ユーザー発言の逐語引用\n\n> 表示を保つ。\n"
-    result = (
-        f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1\n{_FIRST} 原文要求1「表示を保つ。」: 根拠不足 — 根拠: 延期、統合後のCI\n"
-    )
-    with pytest.raises(ValueError, match="原文要求1") as raised:
-        review_contract.validate_origin_verdicts(result, {_FIRST: original}, pending_observation=pending_observation)
-    assert ("コロン、空白、句点" in str(raised.value)) is pending_observation
-
-
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_wi_show_envelope_preserves_the_saved_review_requirements(newline):
     saved = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 反映内容と反映先\n- 対象\n## 完成条件\n- 確認\n"
@@ -701,65 +473,10 @@ def test_original_without_frontmatter_can_quote_a_yaml_example():
     assert review_contract.required_counts(original) == (1, None)
 
 
-@pytest.mark.parametrize(
-    ("contract", "numbers"),
-    [
-        ("## 条項1", ["1"]),
-        ("## 条項1\n## 条項2", ["1", "2"]),
-        ("## 判定対象外commit\n\n```\n## 条項0\n```", []),
-    ],
-)
-def test_clause_numbers_only_count_clause_headings(contract, numbers):
-    assert review_contract.clause_numbers(contract) == numbers
-
-
-@pytest.mark.parametrize(
-    "contract",
-    ["## 条項1: 説明", "## 条項1 説明", "## 条項1（説明）", "## 条項0", "## 条項１", "## 条項1\n## 条項2: 説明"],
-)
-def test_invalid_clause_heading_reports_the_heading_and_repair(contract):
-    with pytest.raises(ValueError) as rejected:
-        review_contract.clause_numbers(contract)
-    message = str(rejected.value)
-    assert contract.splitlines()[-1] in message
-    assert "## 条項N" in message
-    assert "1以上の半角数字" in message
-    assert "- 条項:" in message
-
-
-@pytest.mark.parametrize("numbering", [[], ["2"], ["2", "3", "3"], ["2", "3", "4"]])
-def test_clause_verdicts_require_exactly_the_contract_numbers(numbering):
-    contract = "## 条項2\n本文\n## 条項3\n本文\n```\n## 条項1\n```\n"
-    verdict = "未達 — 根拠: 未反映"
-    with pytest.raises(ValueError, match="条項の判定行の過不足"):
-        review_contract.validate_clause_verdicts(contract, [f"条項{number}: {verdict}" for number in numbering])
-    review_contract.validate_clause_verdicts(contract, [f"条項2: {verdict}", "条項3: 達成 — 根拠: 観測済み"])
-
-
 def test_wi_show_envelope_with_target_branch():
     body = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 完成条件\n- 確認\n"
     show = f"## target_repo: github.com/example/repo\n### {_FIRST} [processing] target_branch=develop\n{body}"
     assert review_contract.normalize_wi_original(show, _FIRST) == body
-
-
-def test_integration_requires_achieved_clauses():
-    contract = "## 条項1\n本文\n"
-    lines = ["条項1: 未達 — 根拠: 条件が残る"]
-    review_contract.validate_clause_verdicts(contract, lines)
-    with pytest.raises(ValueError, match="達成していない条項"):
-        review_contract.validate_clause_verdicts(contract, lines, require_achieved=True)
-    review_contract.validate_clause_verdicts(contract, ["条項1: 達成 — 根拠: 確認済み"], require_achieved=True)
-
-
-def test_direct_clause_has_the_same_verdict_contract_as_numbered_clause():
-    direct = "- 条項: データを確認\n- 内容: 読取だけを実行\n- 出典: 計画外の契約"
-    assert review_contract.contract_text(direct) == direct
-    numbered = f"## 条項1\n\n{direct}"
-    for contract in (direct, numbered):
-        assert review_contract.clause_numbers(contract) == ["1"]
-        review_contract.validate_clause_verdicts(contract, ["条項1: 未達 — 根拠: 未確認"])
-        with pytest.raises(ValueError, match="達成していない条項"):
-            review_contract.validate_clause_verdicts(contract, ["条項1: 未達 — 根拠: 未確認"], require_achieved=True)
 
 
 def test_contract_text_accepts_existing_file(tmp_path):

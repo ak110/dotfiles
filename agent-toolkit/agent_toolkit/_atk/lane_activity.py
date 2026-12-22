@@ -123,10 +123,10 @@ def running_sessions(worktree: pathlib.Path, *, inspection: ReadOnlyActivityInsp
             resolution = session_registry.resolve(path.stem, state_root=state_root)
         except ValueError as exc:
             raise ValueError(Check.OWNER.explain(unreadable_registration_message(path))) from exc
-        if resolution.state is session_registry.Resolution.UNREADABLE:
+        if resolution.phase is session_registry.Phase.UNREADABLE:
             raise ValueError(Check.OWNER.explain(unreadable_registration_message(path)))
         info = resolution.resume_info
-        if resolution.state is not session_registry.Resolution.RUNNING or info is None or not info.cwd:
+        if resolution.phase not in session_registry.ACTIVE_PHASES or info is None or not info.cwd:
             continue
         owner = git_worktrees.owning_resolved_worktree(pathlib.Path(info.cwd), resolved)
         if owner is None or owner != target:
@@ -269,7 +269,7 @@ def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate
             return []
         resolution = session_registry.resolve(name, state_root=state_root)
         info = resolution.resume_info
-        if resolution.state is not session_registry.Resolution.TERMINAL or info is None or info.status not in _ENDED:
+        if resolution.phase not in session_registry.END_PHASES or info is None or info.status not in _ENDED:
             return []
         ended.append(name)
     username = psutil.Process().username()
@@ -303,12 +303,7 @@ def _active_executor_pids(state_root: pathlib.Path) -> set[int]:
             continue
         resolution = session_registry.resolve(name, state_root=state_root)
         info = resolution.resume_info
-        if (
-            resolution.state is session_registry.Resolution.TERMINAL
-            and not resolution.resume_pending
-            and info is not None
-            and info.status in _ENDED
-        ):
+        if resolution.phase in session_registry.END_PHASES and info is not None and info.status in _ENDED:
             continue
         pids.update(process.pid for process in resolution.executor_processes if process.exists())
     return pids
@@ -330,7 +325,7 @@ def _orphaned_executors(
     if (
         info is None
         or info.status not in _ENDED
-        or resolution.resume_pending
+        or resolution.phase is session_registry.Phase.RESUMING
         or owner is None
         or owner.exists()
         or session_id in registry_index.pending_session_ids(state_root)
@@ -525,13 +520,13 @@ def worktree_activity(
         if info is None or not info.cwd or git_worktrees.owning_resolved_worktree(pathlib.Path(info.cwd), resolved) != target:
             continue
         instruction = f"agents_serverのstopへsession_id={path.stem}を渡し、同じlane deleteを再実行する"
-        if resolution.state is session_registry.Resolution.RUNNING:
+        if resolution.phase in session_registry.ACTIVE_PHASES:
             return (
                 f"担当の終了を確認できない: session_id={path.stem}。"
                 "自然終了を確認し、atk agents waitで結果を回収して再開する予定が無ければ、"
                 f"{instruction}"
             )
-        if resolution.state is session_registry.Resolution.TERMINAL:
+        if resolution.phase in session_registry.END_PHASES:
             if _exited_and_collected(path.stem, state_root):
                 continue
             if read_only:
@@ -589,8 +584,7 @@ def _exited_and_collected(session_id: str, state_root: pathlib.Path) -> bool:
     resolution = session_registry.resolve(session_id, state_root=state_root)
     info = resolution.resume_info
     if (
-        resolution.state is not session_registry.Resolution.TERMINAL
-        or resolution.resume_pending
+        resolution.phase not in session_registry.END_PHASES
         or info is None
         or any(process.exists() for process in resolution.executor_processes)
     ):

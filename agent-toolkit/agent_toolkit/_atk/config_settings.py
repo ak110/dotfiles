@@ -924,16 +924,6 @@ def parse_remote_hosts(value: str) -> tuple[str, ...]:
     return tuple(hosts)
 
 
-def parse_string_list(value: str) -> tuple[str, ...]:
-    try:
-        items = json.loads(value)
-    except json.JSONDecodeError as error:
-        raise ValueError(Check.MISTAKE.explain('空でない文字列のJSON配列で指定する（例: ["value"]、空配列も可）')) from error
-    if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() for item in items):
-        raise ValueError(Check.MISTAKE.explain("空でない文字列のJSON配列で指定する（空配列も可）"))
-    return tuple(dict.fromkeys(item.strip() for item in items))
-
-
 def mutable_setting_default(key: str) -> str:
     return MUTABLE_KEY_DEFAULTS[key]
 

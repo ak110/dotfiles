@@ -67,7 +67,3 @@ def is_plan_main_file(file_path: str, *, home: pathlib.Path | str | None = None)
 
 def is_plan_adjunct_file(file_path: str) -> bool:
     return _kind_of_file(file_path) is _bundle_kinds.BUGS
-
-
-def is_plan_handoff_file(file_path: str) -> bool:
-    return _kind_of_file(file_path) is _bundle_kinds.HANDOFF

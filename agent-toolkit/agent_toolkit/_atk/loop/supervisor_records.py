@@ -336,6 +336,9 @@ class Operations(Protocol):
     def send_wake(self, session_id: str, text: str, delivery_id: str) -> WakeResult: ...
     def wake_status(self, session_id: str, delivery_id: str) -> WakeResult: ...
     def release_predecessor(self, session_id: str) -> bool: ...
+    def take_over_children(self, predecessor: str) -> str | None:
+        """交代したオーケストレーターの全世代の未回収の担当を引き取る。失敗したら理由を返す。  pyfltr: allow-comment"""
+
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
     def close_failure(self, proposal: str, name: str | None) -> None: ...
@@ -742,6 +745,9 @@ class State:
     drain: DrainState | None = None
     wake_release_required: bool = False
     """現在のオーケストレーターへの起こしが一時でも未確定なら、交代時に書き込みの解放を先に確かめる。  pyfltr: allow-comment"""
+
+    children_from: str | None = None
+    """担当の引き取りが済んでいない前任のオーケストレーター。成功するまで点検のたびに試す。  pyfltr: allow-comment"""
 
     def held_wake_items(self) -> set[str]:
         return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}

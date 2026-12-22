@@ -254,6 +254,10 @@ class World:
         self.stop(session_id)
         return True
 
+    def take_over_children(self, predecessor: str) -> str | None:
+        del predecessor
+        return "service_unreachable" if self._pick("take_over", "done", "failed") == "failed" else None
+
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 

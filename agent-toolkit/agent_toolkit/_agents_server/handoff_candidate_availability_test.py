@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import antigravity, cli_turn, opencode, session_handoff, state
+from agent_toolkit._agents_server import antigravity, cli_turn, handoff_next_action, opencode, session_handoff, state
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry
 
@@ -92,3 +92,6 @@ async def test_handoff_excludes_the_predecessor_candidate_like_a_normal_start(en
     assert (normal is None) is (kind == "general" and timing != "before")
     assert live == normal
     assert restored == normal
+    # 結果に無いturnの番号と出力の観測は登録簿から補い、案内も同じ判定にする。  pyfltr: allow-comment
+    result = {"session_id": session.session_id, "engine": engine, "status": "failed", "error": _error(engine, kind)}
+    assert (handoff_next_action.result_next_action(result) is not None) is (normal is not None)

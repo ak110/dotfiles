@@ -216,7 +216,7 @@ class _Records:
             if payload.get("terminal") is not True:
                 return f"実行中か自動再開を待つ担当（{session_id}）"
             resolution = session_registry.resolve_payload(session_id, payload)
-            if resolution.state is session_registry.Resolution.RELEASED:
+            if resolution.phase in session_registry.RELEASED_PHASES:
                 continue
             state = self._result_state(session_id, payload.get("turn_seq"))
             if state == "unreadable":

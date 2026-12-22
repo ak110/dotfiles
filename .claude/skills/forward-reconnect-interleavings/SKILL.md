@@ -1,5 +1,5 @@
 ---
-verified-digest: 869d62a9a26edaed942985de1d11e9fa792c7f78f4c3486526414ce553dc3f2f
+verified-digest: fdec208d05399313b698c9b5327a3fd21144fb0121fca990c4750f970ee56519
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -153,6 +153,23 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 旧接続が応答しないときの受信の終了と次の要求は、別に`service_forward_link_test.py`と`service_forward_redirect_test.py`でパイプを使って確かめる。
 
 ## 結果
+
+2026年12月22日、Antigravity向けの配布物からの接続で、管理サービスのコードを同じ生成元のClaude Code向けの配布物から選ぶよう変えた（WI 20261222-125721-782）。
+Linuxで68件を実行して違反はなかった。
+性質とモデルは変えていない。
+配布物の選び方は`service_forward_distribution_test.py`の単体の試験が確かめる。
+
+2026年12月22日、`service_adoption.py`・`service_session_move.py`の終了の判定を、登録簿とturnの区分へまとめた（WI 20261222-114526-002）。
+Linuxで68件を実行して違反はなく、変異`no-recovery-launch`・`denied-as-absent`・`receive-ignores-redirect`・`ignore-cancel`を検出した。
+性質とモデルは変えていない。
+`service_adoption.py`の判定はモデルの外で、`turn_phase_test.py`が直接確かめる。
+`service_session_move.py`の終了の判定は`service_session_move_test.py`が確かめる。
+同じファイルの解放の区分（`RELEASED_PHASES`）だけは、置き換え前後の条件の読み比べで確かめた。
+
+2026年12月22日、`start`の応答を最初の生存確認の失敗から210秒まで待つよう変えた（WI 20261222-105318-001）。
+Linuxで68件を実行して違反はなかった。
+性質とモデルは変えていない。
+期限と遅れた応答の扱いは`service_forward_start_wait_test.py`の単体の試験が確かめる。
 
 2026年12月22日、commit `654380c699`のWIに基づく性質9を加え、Linuxで網羅検査54件と接続・切替の試験14件が成功した。
 `ignore-cancel`、`receive-ignores-redirect`、`denied-as-absent`、`no-recovery-launch`の4変異を検出した。
