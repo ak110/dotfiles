@@ -7,7 +7,15 @@ from typing import Any
 import claude_agent_sdk
 import pytest
 
-from agent_toolkit._agents_server import claude, launch_prompts, launch_requests, manager, result_contract, state
+from agent_toolkit._agents_server import (
+    claude,
+    launch_prompts,
+    launch_requests,
+    launch_requests_materials,
+    manager,
+    result_contract,
+    state,
+)
 from agent_toolkit._atk import config
 from agent_toolkit._common import delegated_session, task_documents
 from agent_toolkit._testing.agents_server_support import (
@@ -113,6 +121,38 @@ def test_reader_fit_retarget_continuation_updates_target_set(tmp_path, returned,
     message = "状態: completed\n未解決の指摘数: 0\n対象別の判定と証拠:\n" + "\n".join(blocks) + "\n新しい要件: なし"
     result: dict[str, Any] = {"status": "completed", "agent_message": message, "error": None}
     assert result_contract.hold_invalid_result(session, result) is (returned == "previous")
+
+
+@pytest.mark.parametrize("entry", ["start", "continuation"])
+def test_newline_separated_targets_are_kept_as_a_set(tmp_path: pathlib.Path, entry: str) -> None:
+    """改行で区切った`成果物`を、起動でも追送でも受け付け、返却の照合でも同じ集合として読む。  pyfltr: allow-comment"""
+    paths = [str(tmp_path / name) for name in ("first file.md", "second.md")]
+    for path in paths:
+        pathlib.Path(path).write_text("# 対象\n本文\n", encoding="utf-8")
+    lines = f"\n{paths[0]}\n\n{paths[1]}\n"
+    role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "reader-fit-review")
+
+    def launch(value: str) -> str:
+        materials = [{"比較元本文": "新規", "今回差分": "全文", "現行本文": path} for path in paths]
+        params = {"成果物": value, "種別": "文書", "読者像": "実行担当", "修正範囲": "新規の全文"}
+        return launch_requests.task_document_request(
+            str(role), {**params, "比較資料": json.dumps(materials, ensure_ascii=False)}
+        )[1]
+
+    def retarget(value: str) -> str:
+        return launch_requests.continuation_prompt(
+            launch(json.dumps(paths)),
+            (),
+            instruction="対象を更新して再レビューせよ",
+            extra_params={"成果物": value, "レビュー種別": "再レビュー"},
+        )
+
+    send = launch if entry == "start" else retarget
+    (line,) = [line for line in send(lines).splitlines() if line.startswith("成果物: ")]
+    assert launch_requests_materials.reader_fit_targets(line.removeprefix("成果物: ")) == paths
+    for rejected in (f"{paths[0]}\n{paths[0]}", f"{paths[0]}\n{tmp_path / 'missing.md'}"):
+        with pytest.raises(result_contract.ActionableError):
+            send(rejected)
 
 
 @pytest.mark.parametrize(

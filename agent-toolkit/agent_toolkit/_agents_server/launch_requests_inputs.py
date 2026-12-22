@@ -97,6 +97,17 @@ def check_declared_inputs(
                 table_inputs.require_repair_decisions(path)
 
 
+def path_lines_to_json(value: str) -> str:
+    """改行で区切った実在するファイルの絶対パス2件以上を、後段が読み直せるJSON配列へ直す。
+
+    ほかの値はそのまま返す。  pyfltr: allow-comment
+    """
+    lines = [stripped for line in value.splitlines() if (stripped := line.strip())]
+    if len(lines) < 2 or not all(pathlib.Path(line).is_absolute() and pathlib.Path(line).is_file() for line in lines):
+        return value
+    return json.dumps(lines, ensure_ascii=False)
+
+
 def input_file_list(name: str, value: str) -> list[pathlib.Path]:
     guidance = f"{name}に実在するファイルの絶対パス1件か、重複の無いその非空JSON配列を指定する"
     try:

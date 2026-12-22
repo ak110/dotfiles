@@ -60,6 +60,7 @@ lazy from agent_toolkit._agents_server import service_forward
 lazy from agent_toolkit._atk import usage_refresh
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
 lazy from agent_toolkit._atk.wi import background_sync
+lazy from agent_toolkit._atk.wi import filenames as wi_filenames
 lazy from agent_toolkit._common import session_activity
 
 # 入口（atk.py）を通らずに表示や監査の関数を呼ぶ試験でも、起動と同じ判定を使う。  pyfltr: allow-comment
@@ -273,6 +274,8 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     monkeypatch.setenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV, "1")
     monkeypatch.setenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, "1")
     monkeypatch.setenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, "1")
+    # その秒の最初の連番を固定し、追加したWIの名前を試験が予測できるようにする。  # pyfltr: allow-comment
+    monkeypatch.setattr(wi_filenames, "_first_seq", lambda: 1)
     # 管理サービスのreadyを30秒で打ち切らず、高負荷のcold導入でも合否を変えない。  # pyfltr: allow-comment
     # 停止はpytest-timeoutで検出する。  # pyfltr: allow-comment
     # 上限を確かめる試験は呼出元の環境を明示した辞書で渡し、この既定を継承しない。  # pyfltr: allow-comment
