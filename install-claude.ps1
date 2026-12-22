@@ -115,6 +115,8 @@ function Invoke-CodexMarketplaceScopeMigration {
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.StandardOutputEncoding = $script:utf8NoBom
+    # 5.1は、コンソールの入力がUTF-8だと、起動と同時に標準入力へBOMを書く。Codexは、BOMの付いた最初の要求を読めず応答しない。 pyfltr: allow-comment
+    if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { [Console]::InputEncoding = $script:utf8NoBom }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $process.StandardInput.WriteLine('{"id":0,"method":"initialize","params":{"clientInfo":{"name":"dotfiles-install","version":"1"}}}')

@@ -143,3 +143,23 @@ def test_result_heads_require_complete_values(tmp_path, heads, valid):
     )
     result = task_documents.read_declaration_unchecked(path)
     assert isinstance(result, task_documents.TaskDocumentDeclaration) is valid
+
+
+def test_unchanged_declaration_is_parsed_once_and_an_edited_one_is_read_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """待ちの確認のたびに読む宣言は、本文が同じ間は解析し直さない。  pyfltr: allow-comment"""
+    path = tmp_path / "role.subagent.md"
+    body = "---\nmode: explore\nwrites_worktree: false\nmodel_type: explore\nrequired_inputs: [対象]\nresult_heads: [{}]\n---\n"
+    path.write_text(body.format("調査完了"), encoding="utf-8")
+    parsed: list[str] = []
+    safe_load = task_documents.yaml.safe_load
+    monkeypatch.setattr(task_documents.yaml, "safe_load", lambda text: parsed.append(text) or safe_load(text))
+
+    first = task_documents.read_declaration_unchecked(path)
+    assert isinstance(first, task_documents.TaskDocumentDeclaration) and first.result_heads == ("調査完了",)
+    assert task_documents.read_declaration_unchecked(path) == first and len(parsed) == 1
+
+    path.write_text(body.format("確認完了"), encoding="utf-8")
+    edited = task_documents.read_declaration_unchecked(path)
+    assert isinstance(edited, task_documents.TaskDocumentDeclaration) and edited.result_heads == ("確認完了",)

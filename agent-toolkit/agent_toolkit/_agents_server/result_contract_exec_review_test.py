@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-from agent_toolkit._agents_server import launch_prompts, result_contract, state
+import pytest
+
+from agent_toolkit._agents_server import launch_prompts, launch_requests, result_contract, state
 from agent_toolkit._common import task_documents
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.git_repository import commit_all, init_repository
 
 _HEAD = "a" * 40
 _OTHER_HEAD = "b" * 40
@@ -61,3 +65,26 @@ def test_original_document_head_is_checked_when_present(tmp_path) -> None:
 def test_unable_to_continue_is_not_checked(tmp_path) -> None:
     message = "続行できない区分: owner_input\n続行できない理由: 対象ブランチを取得できない\n"
     assert _reason(tmp_path, message, inputs={"対象HEAD": _HEAD}) is None
+
+
+def test_rereview_written_with_instruction_label_checks_the_new_head(tmp_path) -> None:
+    init_repository(tmp_path)
+    (tmp_path / "file.txt").write_text("修正後\n", encoding="utf-8")
+    head = commit_all(tmp_path, "fix: 修正")
+    session = _session(tmp_path, inputs={"対象HEAD": _HEAD})
+
+    def followup(prompt: str) -> str:
+        return launch_requests.continuation_prompt(session.prompt, (), prompt=prompt, cwd=str(tmp_path))
+
+    labeled = f"instruction: 再レビューせよ\nround: 2\n対象HEAD: {head[:10]}"
+    sent = followup(labeled)
+    assert sent == f"再レビューせよ\nround: 2\n対象HEAD: {head}"
+    message = f"状態: completed\nレビューHEAD: {head}\n未解決の指摘数: 0\n"
+    assert _reason(tmp_path, message, inputs={"対象HEAD": _HEAD}, followups=(sent,)) is None
+
+    for explanation in ("前回の指摘を直した。", "補足: 前回の指摘を直した"):
+        with pytest.raises(ActionableError) as raised:
+            followup(f"{labeled}\n\n{explanation}")
+        assert "supplement" in raised.value.next_action and "対象HEAD" in raised.value.next_action
+    for freeform in ("instruction: 宣言にない指示\n続きを読む", "instructionの書き方を直した。続行する"):
+        assert followup(freeform) == freeform

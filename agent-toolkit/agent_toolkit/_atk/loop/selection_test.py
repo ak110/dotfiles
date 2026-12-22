@@ -250,7 +250,7 @@ def test_broken_selection_record_is_rebuilt(tmp_path: pathlib.Path, notes: pathl
     assert "〔済〕" in _line(run("candidates"), _name(1))
 
 
-def test_when_idle_table_and_lane_limit_follow_readiness(
+def test_marked_awi_is_listed_after_the_rest_and_counted_as_unassigned(
     tmp_path: pathlib.Path, notes: pathlib.Path, run: Run, capsys: pytest.CaptureFixture[str]
 ) -> None:
     minor, normal = map(_name, range(1, 3))
@@ -259,47 +259,30 @@ def test_when_idle_table_and_lane_limit_follow_readiness(
     assert _listed(run("candidates")) == [minor, normal]
     _judge(run, tmp_path, {minor: "後で再点検する"})
     _change(notes, minor, "type: awi\n", "type: awi\nwhen_idle: true\n")
-    assert selection.read(runner.root()).judged[minor].text == "後で再点検する"
 
-    table = run("candidates", "--all")
-    assert _listed(table) == [normal]
-    assert "後回し1件" in table
-    assert selection.read(runner.root()).judged[minor].text == "後で再点検する"
-    assert minor not in selection.read(runner.root()).shown
+    table = run("candidates")
+    assert _listed(table) == [normal, minor]
+    assert "未割当2件\n" in table
+    # 印を付けただけでは、判断を見直す〔変〕にしない。  pyfltr: allow-comment
+    assert " 後回し 軽い不具合 〔済〕" in _line(table, minor)
+    assert "後回し" not in _line(table, normal)
 
     list_args = ["wi", "list", "--state=processable", "--skip-pull", "--target-repo", str(tmp_path / "repo"), "--jsonl"]
     with pytest.raises(SystemExit) as result:
-        atk.main(list_args, home=tmp_path)
-    assert result.value.code == 0
-    rows = {row["filename"]: row for line in capsys.readouterr().out.splitlines() if (row := json.loads(line))}
-    assert rows[minor]["when_idle"] is True
-    assert rows[minor]["blocked_reason"] == "when-idle"
-
-    with pytest.raises(SystemExit) as result:
         atk.main([*list_args, "--selection-candidates"], home=tmp_path)
     assert result.value.code == 0
-    assert [json.loads(line)["filename"] for line in capsys.readouterr().out.splitlines()] == [normal]
-
-    candidates = cli.listing_candidates.configured_repo_snapshot(notes)[0]
-    assert [entry[0].name for entry in candidates.candidates] == [normal]
-    assert candidates.lane_limit == 1
-
-    entry_path(notes, normal).unlink()
-    assert _listed(run("candidates", "--all")) == [minor]
-    assert "後で再点検する" in run("candidates", "--all")
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(row["filename"], row["ready"], row.get("when_idle")) for row in rows] == [
+        (normal, True, None),
+        (minor, True, True),
+    ]
 
 
-def test_when_idle_does_not_consume_an_extra_lane_when_normal_work_remains(notes: pathlib.Path) -> None:
-    minor = _name(1)
-    _write_awi_file(notes, minor)
-    for number in range(2, 12):
+def test_marked_awi_counts_toward_the_lane_limit(notes: pathlib.Path) -> None:
+    for number in range(1, 12):
         _write_awi_file(notes, _name(number))
+    _change(notes, _name(1), "type: awi\n", "type: awi\nwhen_idle: true\n")
     assert cli.listing_candidates.configured_repo_snapshot(notes)[0].lane_limit == 2
-
-    _change(notes, minor, "type: awi\n", "type: awi\nwhen_idle: true\n")
-    chosen = cli.listing_candidates.configured_repo_snapshot(notes)[0]
-    assert len(chosen.candidates) == 10
-    assert chosen.lane_limit == 1
 
 
 def test_selection_judgment_marks_only_agent_bug_and_records_reason_for_rest(
@@ -327,8 +310,8 @@ def test_selection_judgment_marks_only_agent_bug_and_records_reason_for_rest(
         entry_path(notes, eligible).relative_to(notes).as_posix()
     )
     later = run("candidates", "--all")
-    assert "後回し1件" in later
-    assert eligible not in _listed(later)
+    assert _listed(later)[-1] == eligible
+    assert " 後回し 軽い不具合 〔済〕" in _line(later, eligible)
 
 
 def test_selection_rechecks_provenance_before_marking(tmp_path: pathlib.Path, notes: pathlib.Path, run: Run) -> None:

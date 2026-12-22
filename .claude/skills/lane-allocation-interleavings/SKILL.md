@@ -1,5 +1,5 @@
 ---
-verified-digest: 43f02f4236ea62cdfd0bf0d7a88e2fcd24616955ee5e28d84091764c3ad44e52
+verified-digest: 3e5d1c9eae984f307cb6d9f6dda086cf00219c6deb811465fcb0dafcd61579dd
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -273,6 +273,9 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 2026年12月22日、選定原本の候補数でレーン数の上限を狭める処理を外した（commit `727fd0c5fc`のWI）。
 Linuxで全16シナリオ（75.53秒）に違反はなく、7つの変異を検出した。
 上限は網羅検査では固定するため、候補50件で2本が稼働中のときに8件の選定で3本目を作れることは、`lane_allocation_test.py`で確かめる。
+同日、公開前の照合で、候補が公開先branchの先端と一致することの確認を、先端に含まれることの確認へ変えた（`lane_publication.py`、WI 20261222-114312-003）。
+Linuxで全16シナリオ（183.57秒）に違反はなく、変異`publication-ignores-state`を検出した。
+後続のレーンが統合した後の手前の候補の公開は、シナリオの統合が1本だけのため、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
 
 ## 検査が働く証拠
 
