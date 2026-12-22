@@ -7,10 +7,10 @@ import {
   setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
-  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerAttachments, answerInputChanged, answerSavedIn, answerWord,
-  closeDetailDialog, editAttachments, entryButtonForKey, refreshEditAttachments,
+  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerAttachments, answerInputChanged, answerSavedIn, answerWord, announceDetail,
+  closeDetailDialog, displayArrivedEntry, displaySentAnswer, editAttachments, entryButtonForKey, refreshEditAttachments,
   invalidateDeleteConfirmation, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode,
-  syncDetailMutationAvailability, waitingAnswerSavable
+  syncDetailMutationAvailability
 } from "./wi_detail.js";
 import {
   loadEntries
@@ -18,9 +18,6 @@ import {
 import {
   beginOperation
 } from "./common.js";
-import {
-  advanceWaiting
-} from "./wi_waiting.js";
 import {
   entryStateText
 } from "./wi_list_render.js";
@@ -118,15 +115,6 @@ async function runDetailMutation(pendingKey, pendingOptions, request, successMes
         }
       }
     }
-    if (pendingKey === 'answer' && wiState.waitingAdvancePending) {
-      wiState.detailReloadDeferred = false;
-      if (error.payload?.code === 'sync_incomplete') {
-        wiState.waitingSavedFilename = filename;
-        wiState.detailRefreshRequired = true;
-      }
-      operation.end('error');
-      throw error;
-    }
     if (error.payload?.code === 'sync_incomplete' &&
         sessionGeneration === wiState.detailSessionGeneration && wiState.currentEntry?.filename === filename) {
       wiState.detailReloadDeferred = false;
@@ -155,11 +143,14 @@ async function runDetailMutation(pendingKey, pendingOptions, request, successMes
   } finally {
     wiState.detailMutationPending = false;
   }
+  const reloadDeferred = wiState.detailReloadDeferred;
   wiState.detailReloadDeferred = false;
   const message = typeof successMessage === 'function' ? successMessage(result) : successMessage;
   if (onSuccess) {
-    await onSuccess(message);
+    await onSuccess(message, result);
     operation.end('ok');
+    // 応答を待つ間に届いた更新は、エージェントの返事かもしれないので確かめる。 pyfltr: allow-comment
+    if (reloadDeferred) void reloadOpenDetailFromExternalChange();
     return;
   }
   void finishDetailMutation(key, filename, sessionGeneration, message, operation.timing)
@@ -220,74 +211,77 @@ export async function saveEntry() {
   }
 }
 
-function waitingAdvancer(savedEntry, sessionGeneration) {
-  return async message => {
-    wiState.waitingSavedFilename = savedEntry.filename;
-    wiState.detailMutationPending = true;
-    wiState.waitingAdvancePending = true;
-    syncDetailMutationAvailability();
-    try {
-      await advanceWaiting(savedEntry, sessionGeneration, message);
-    } finally {
-      wiState.waitingAdvancePending = false;
-      wiState.detailMutationPending = false;
-      wiState.detailReloadDeferred = false;
-      syncDetailMutationAvailability();
-    }
-  };
+// 送信か確認の後に、開いたままの詳細へ結果を表示する。送信中に閉じた時は通知だけを出す。 pyfltr: allow-comment
+function shownInOpenDetail(filename, sessionGeneration, message, show) {
+  void loadEntries({showLoading: false});
+  if (isCurrentMutationDetail(filename, sessionGeneration)) return show();
+  showToast(message);
+  return undefined;
 }
 
-export async function saveAnswer({next = false} = {}) {
-  if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
-  const advance = next && wiState.displayMode === 'waiting';
-  if (advance && !waitingAnswerSavable()) return;
-  const base = wiState.currentEntry;
+export async function saveAnswer() {
+  if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingMovePending || wiState.detailMutationPending) return;
+  let base = wiState.currentEntry;
   const thread = base.thread === true;
   const word = answerWord(base);
-  const clearable = thread ? wiState.editingPostId !== '' && !answerAttachments.hasPending() : base.answered;
+  const editing = wiState.editingPostId;
+  const clearable = thread ? editing !== '' && !answerAttachments.hasPending() : base.answered;
   const clearing = clearable && !byId('answer-input').value.trim();
   if (thread && !clearing) answerAttachments.restoreReferences();
   const answer = byId('answer-input').value;
   setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() || clearable ? '' : `${word}を入力してください。`);
   if (firstInvalid([byId('answer-input')])) return;
-  const key = entryKey(wiState.currentEntry);
+  const key = entryKey(base);
   const sessionGeneration = wiState.detailSessionGeneration;
-  const payload = {
-    filename: base.filename,
-    state: base.state,
-    answer,
-    expected_content: base.content
-  };
+  const payload = {filename: base.filename, answer};
   if (thread) {
     answerAttachments.showError('');
     try {
-      Object.assign(payload, {edit_latest: wiState.editingPostId !== ''}, await answerAttachments.payload({clear: clearing}));
+      Object.assign(payload, {edit_latest: editing !== ''}, await answerAttachments.payload({clear: clearing}));
     } catch (error) {
       answerAttachments.showError(error.message);
       return;
     }
-    // ファイルを読む間に、同じ保存が始まったか詳細が替わった。 pyfltr: allow-comment
-    if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
+    // ファイルを読む間に、同じ保存が始まったか、詳細が替わったか、編集していた投稿を直せなくなった。 pyfltr: allow-comment
+    if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.waitingMovePending || wiState.detailMutationPending ||
+        wiState.editingPostId !== editing) return;
+    base = wiState.currentEntry;
   }
   const matchesSaved = entry => (entry.thread === true || entry.answered === Boolean(answer.trim())) &&
     !byId('answer-panel').hidden && byId('answer-input').value === answer && answerSavedIn(entry, base);
   clearDialogMessages('detail');
-  const showNext = advance ? waitingAdvancer({...wiState.currentEntry}, sessionGeneration) : null;
-  if (advance) wiState.waitingAdvancePending = true;
+  const send = async timing => {
+    const request = entry => api('/api/entries/answer', {
+      method: 'POST', body: JSON.stringify({...payload, state: entry.state, expected_content: entry.content}), timing
+    });
+    try {
+      return await request(base);
+    } catch (error) {
+      if (!thread || error.payload?.code !== 'edit_conflict') throw error;
+      // エージェントの着手のように投稿が増えない更新なら、最新の内容へ送り直す。 pyfltr: allow-comment
+      const latest = (await api(`/api/entries/${encodeURIComponent(key)}`, {timing}).catch(() => { throw error; })).entry;
+      const posts = entry => JSON.stringify((entry.posts ?? []).map(post => post.id));
+      if (latest.thread !== true || posts(latest) !== posts(base)) throw error;
+      return await request(latest);
+    }
+  };
+  const showSent = (message, result) => shownInOpenDetail(key, sessionGeneration, message,
+    () => displaySentAnswer(result?.entry ?? wiState.currentEntry, message));
   try {
-    await (runDetailMutation('answer', {
-      container: byId('detail-shell'), button: byId(advance ? 'save-next-answer-button' : 'save-answer-button')
-    }, timing => api('/api/entries/answer', {method: 'POST', body: JSON.stringify(payload), timing}), result =>
+    await (runDetailMutation('answer', {container: byId('detail-shell'), button: byId('save-answer-button')}, send, result =>
       result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :
         answer.trim() ? `${key}へ${word}しました。` : `${key}の${word}を削除しました。`,
-    showNext, matchesSaved));
+    showSent, matchesSaved));
   } catch (error) {
     if (error.payload?.code === 'edit_conflict') {
       const entry = await readCurrentMutationEntry(key, sessionGeneration);
       if (entry && matchesSaved(entry)) {
-        const saved = `${key}の入力は保存済みです。`;
-        if (showNext) await showNext(saved);
-        else await finishDetailMutation(key, entry.filename, sessionGeneration, saved);
+        showSent(`${key}の入力は保存済みです。`, {entry});
+        return;
+      }
+      if (entry && thread) {
+        displayArrivedEntry(entry, {unsent: true});
+        byId('answer-input').focus({preventScroll: true});
         return;
       }
     }
@@ -295,36 +289,28 @@ export async function saveAnswer({next = false} = {}) {
     let recovery = '';
     if (error.status === 400 && payload.attachments) {
       const entry = await readCurrentMutationEntry(key, sessionGeneration);
-      if (entry?.content === payload.expected_content && answerAttachments.refresh(entry)) {
-        recovery = ' 添付の名前を付け替えました。もう一度保存してください。';
+      if (entry?.content === base.content && answerAttachments.refresh(entry)) {
+        recovery = ' 添付の名前を付け替えました。もう一度送ってください。';
       }
     }
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
-    if (advance) {
-      wiState.waitingAdvancePending = false;
-      syncDetailMutationAvailability();
-    }
-    const button = byId(advance ? 'save-next-answer-button' : 'save-answer-button');
-    if (!reportUnconfirmedSave(key, error, button)) {
+    if (!reportUnconfirmedSave(key, error, byId('save-answer-button'))) {
       deliverOperationFailure(error, {prefix: `${key}へ${word}できませんでした。 `, recovery: recovery || mutationFailureRecovery(key, error)});
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('answer-input').focus();
   } finally {
-    if (advance) wiState.waitingAdvancePending = false;
     syncDetailMutationAvailability();
   }
 }
 
-export async function confirmReport({next = false} = {}) {
+export async function confirmReport() {
   const entry = wiState.currentEntry;
   if (!entry || entry.report !== true || !MUTABLE_STATES.has(entry.state) || wiState.detailRefreshRequired ||
-      wiState.waitingAdvancePending || wiState.detailMutationPending) return;
-  const advance = next && wiState.displayMode === 'waiting';
-  // 未保存の返信を確認で閉じて失わないよう、保存か入力の消去を先に求める。 pyfltr: allow-comment
+      wiState.waitingMovePending || wiState.detailMutationPending) return;
+  // 未保存の返信を確認で閉じて失わないよう、送信か入力の消去を先に求める。 pyfltr: allow-comment
   if (entry.thread === true && !byId('answer-panel').hidden && answerInputChanged()) {
-    const save = advance ? '保存して次へ' : '返信を保存';
     setFieldError(byId('answer-input'), byId('answer-input-error'),
-      `返信が保存されていません。先に「${save}」で保存するか、入力を消してから確認してください。`);
+      `書いた返信がまだ残っています。先に「${byId('save-answer-button').textContent}」を押すか、入力を消してから確認してください。`);
     byId('answer-input').focus();
     return;
   }
@@ -332,18 +318,23 @@ export async function confirmReport({next = false} = {}) {
   const sessionGeneration = wiState.detailSessionGeneration;
   const payload = {filenames: [entry.filename]};
   if (entry.state === 'hold') payload.state = 'hold';
-  const button = byId(advance ? 'confirm-report-next-button' : 'confirm-report-button');
   clearDialogMessages('detail');
-  if (advance) wiState.waitingAdvancePending = true;
+  // 判断待ちでは続けて次の項目へ移れるよう、閉じずに状態の変化を見せる。 pyfltr: allow-comment
+  const showConfirmed = wiState.displayMode !== 'waiting' ? null : message => shownInOpenDetail(key, sessionGeneration, message, async () => {
+    await reloadOpenDetailFromExternalChange();
+    if (!isCurrentMutationDetail(key, sessionGeneration)) return;
+    announceDetail(message);
+    const next = byId('waiting-next-button');
+    (next.disabled ? byId('detail-dialog-body') : next).focus();
+  });
   try {
-    await (runDetailMutation('confirm-report', {container: byId('detail-shell'), button},
+    await (runDetailMutation('confirm-report', {container: byId('detail-shell'), button: byId('confirm-report-button')},
       timing => api('/api/entries/adopt', {method: 'POST', body: JSON.stringify(payload), timing}),
-      `${key}を確認済みにしました。`, advance ? waitingAdvancer({...entry}, sessionGeneration) : null));
+      `${key}を確認済みにしました。`, showConfirmed));
   } catch (error) {
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
     deliverOperationFailure(error, {prefix: `${key}を確認済みにできませんでした。 `, recovery: mutationFailureRecovery(key, error)});
   } finally {
-    if (advance) wiState.waitingAdvancePending = false;
     syncDetailMutationAvailability();
   }
 }

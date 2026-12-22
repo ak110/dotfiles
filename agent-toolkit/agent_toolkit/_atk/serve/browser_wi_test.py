@@ -80,13 +80,18 @@ async def test_post_approval_fixed_choices_show_saved_state(
     if addition:
         await detail.locator("#answer-input").fill(choice + addition)
     await detail.get_by_role("button", name="回答を保存").click()
-    await playwright.async_api.expect(detail).to_be_hidden()
     message = "採用済みへ移しました。" if saved_state == "adopted" else "へ回答しました。"
     await playwright.async_api.expect(page.get_by_role("status").filter(has_text=message)).to_be_visible()
     assert wi_entries.entry_state_of(_entry_path(harness.root, filename)) == saved_state
     saved = (_entry_path(harness.root, filename)).read_text(encoding="utf-8")
     assert "<!-- ユーザーはこの行以降に回答を追記する -->" in saved
     assert choice + addition in saved
+    # 送っても閉じず、変わった状態をその場に出す。  pyfltr: allow-comment
+    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_attribute("data-state", saved_state)
+    await playwright.async_api.expect(detail.locator("#answer-panel")).to_be_visible(visible=saved_state == "inbox")
+    await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(choice + addition)
+    await page.keyboard.press("Escape")
+    await playwright.async_api.expect(detail).to_be_hidden()
     last = page.locator("#entry-list .entry-select").last
     await last.scroll_into_view_if_needed()
     await page.locator("#screen-wi .wi-screen-scroll").evaluate("e => { e.scrollTop = e.scrollHeight; }")
@@ -95,8 +100,6 @@ async def test_post_approval_fixed_choices_show_saved_state(
       const rect = e.getBoundingClientRect();
       return e.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
     }""")
-    await page.locator("#operation-notice-close-button").click()
-    await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
     await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
     assert await page.evaluate("window.resizeErrors") == []
     if saved_state == "inbox":
@@ -126,9 +129,7 @@ async def test_one_choice_uwi_can_be_answered_then_adopted(browser_harness: _Bro
     await detail.get_by_role("button", name="問題がある（是正内容をこの欄へ書いてください）").click()
     await detail.locator("#answer-input").fill("問題がある。是正内容を確認しました。")
     await detail.get_by_role("button", name="回答を保存").click()
-    await playwright.async_api.expect(detail).to_be_hidden()
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
-    await page.locator(f'.entry-select[data-key="{filename}"]').click()
     answered = detail.locator('.metadata-item:has(dt:text-is("answered")) > dd')
     await playwright.async_api.expect(answered).to_have_text("true")
     await playwright.async_api.expect(detail.locator("#decision-panel")).to_be_hidden()
@@ -457,7 +458,7 @@ async def test_uwi_detail_offers_answer_and_other_operations_at_once(browser_har
     choice = (await choices.first.text_content() or "").strip()
     await choices.first.click()
     await footer.locator("#save-answer-button").click()
-    await detail.wait_for(state="hidden")
+    await playwright.async_api.expect(detail.locator("#detail-announcement")).to_contain_text("採用済みへ移しました。")
     assert choice in path.read_text(encoding="utf-8")
 
 
