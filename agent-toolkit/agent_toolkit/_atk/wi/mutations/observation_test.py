@@ -70,6 +70,11 @@ def test_returning_to_implementation_drops_the_observation_schedule(path: pathli
     assert (value.observing, value.deadline, value.commit, value.remaining) == (False, None, _COMMIT, "未達の内容")
     assert deferred_merge.observed_commit(path.read_text(encoding="utf-8")) is None
 
+    # 再実装した後は、手順書の例のまま観測へ戻せる。  pyfltr: allow-comment
+    again = ("--commit", _PUBLIC, *_FIRST[2:])
+    assert _record(tmp_path, *again) == 0
+    assert deferred_merge.observed_commit(path.read_text(encoding="utf-8")) == _PUBLIC
+
 
 def test_judgment_ignores_changes_to_the_displayed_text(path: pathlib.Path, tmp_path: pathlib.Path) -> None:
     assert _record(tmp_path, *_FIRST) == 0

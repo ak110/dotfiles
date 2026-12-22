@@ -52,15 +52,17 @@ def updated(
     """保存済みの値へ指定された項目だけを重ねる。  pyfltr: allow-comment
 
     区分かcommitが変われば、前の区分かcommitに属する値は引き継がない。
+    観測の値だけを渡されたら、再実装を終えて観測へ戻す記録とする。
     """
-    resume = args.resume or (previous.resume if previous is not None else _record.RESUME_OBSERVE)
+    schedule = args.earliest or args.deadline or args.no_wait or args.reflected_head
+    resume = args.resume or (previous.resume if previous is not None and not schedule else _record.RESUME_OBSERVE)
     observing = resume == _record.RESUME_OBSERVE
     commit = args.commit or (previous.commit if previous is not None else None)
     if commit is not None and not _record.is_oid(commit):
         raise _rejected(f"--commitは完全OID（40桁か64桁の小文字16進）で指定する: {commit}")
     same_resume = previous if previous is not None and previous.resume == resume else None
     same_commit = same_resume if same_resume is not None and same_resume.commit == commit else None
-    if not observing and (args.earliest or args.deadline or args.no_wait or args.reflected_head):
+    if not observing and schedule:
         raise _rejected("再実装へ戻す記録には、観測の時刻・反映・待機を指定しない")
     remaining = args.remaining if args.remaining is not None else (same_resume.remaining if same_resume else None)
     plan = args.plan or (previous.plan if previous is not None else None)

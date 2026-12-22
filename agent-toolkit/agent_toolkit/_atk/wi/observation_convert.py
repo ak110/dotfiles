@@ -6,6 +6,7 @@ private-notesのクローンごとに1回だけ動く。更新前の版のホス
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import pathlib
@@ -14,7 +15,6 @@ import re
 from agent_toolkit._atk.wi import entries, frontmatter, observation_record, sync
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_KEY,
-    OBSERVATION_RESUME_HEADING,
     PARTIAL_INTEGRATION_HEADING,
     WI_ACTIVE_STATES,
     WI_TYPE_AWI,
@@ -38,17 +38,22 @@ def _parse_reflection(raw: str | None, now: float) -> observation_record.Reflect
     return None if observation_record.reflection_problems(reflection, now) else reflection
 
 
-def parse(text: str, now: float) -> observation_record.Observation | None:
-    """本文の最後の再開記録から値を作る。値にできない行と値に付いた補足は、残る条件の文に残す。  pyfltr: allow-comment"""
-    if OBSERVATION_RESUME_HEADING not in text:
-        return None
-    sections = observation_record.sections(text)
-    records = [section for section in sections if section.heading == OBSERVATION_RESUME_HEADING]
+def _latest_lines(text: str) -> list[str]:
+    records = observation_record.records(text)
     if not records or len(records[-1].boundaries) > 1:
-        return None
+        return []
     latest = records[-1]
     stop = latest.boundaries[0] if latest.boundaries else latest.stop
-    lines = "\n".join(normalize_newlines(text).split("\n")[latest.body_start : stop]).strip("\n").split("\n")
+    return "\n".join(normalize_newlines(text).split("\n")[latest.body_start : stop]).strip("\n").split("\n")
+
+
+def parse(text: str, now: float) -> observation_record.Observation | None:
+    """本文の最後の再開記録から値を作る。値にできない行と値に付いた補足は、残る条件の文に残す。  pyfltr: allow-comment"""
+    lines = _latest_lines(text)
+    if not lines:
+        return None
+    sections = observation_record.sections(text)
+    latest = observation_record.records(text)[-1]
     label = lines[0].strip().removeprefix("- 再開区分: ")
     resume = next((key for key, value in observation_record.RESUME_LABELS.items() if value == label), None)
     if resume is None:
@@ -113,12 +118,33 @@ def _converted(text: str, now: float) -> str | None:
     saved = observation_record.of(data)
     if saved is not None:
         # 更新前の版のホストが、値の後に本文だけを書き換えた時は、本文が新しい。  pyfltr: allow-comment
-        # 項目名を直しただけの本文は取り込まない。  pyfltr: allow-comment
-        shown = parse(f"---\n---\n{observation_record.render(saved)}", now)
-        lost = any(getattr(saved, name) and not getattr(written, name) for name in ("commit", "deadline", "plan"))
-        if shown is None or _values(shown) == _values(written) or (lost and written.resume == saved.resume):
+        written = _with_missing_rows(written, saved, _latest_lines(text))
+        if _values(saved) == _values(written):
             return None
     return frontmatter.serialize_frontmatter({**data, OBSERVATION_KEY: observation_record.to_metadata(written)}, body)
+
+
+_ROWS = {
+    "commit": "実装commit",
+    "earliest": "観測できる最も早い時刻",
+    "deadline": "確認期限",
+    "plan": "計画",
+    "reflection": "観測先への反映",
+    "waiting": "観測待機",
+}
+
+
+def _with_missing_rows(
+    written: observation_record.Observation, saved: observation_record.Observation, lines: list[str]
+) -> observation_record.Observation:
+    """項目名を直した行は値として読めないので、本文に行がない項目は保存済みの値を使う。  pyfltr: allow-comment
+
+    区分かcommitが変わった記録は別の観測なので、前の値で補わない。
+    """
+    missing = [name for name, label in _ROWS.items() if not any(line.startswith(f"- {label}: ") for line in lines)]
+    if written.resume != saved.resume or ("commit" not in missing and written.commit != saved.commit):
+        return written
+    return dataclasses.replace(written, **{name: getattr(saved, name) for name in missing})
 
 
 def _values(value: observation_record.Observation) -> tuple[object, ...]:

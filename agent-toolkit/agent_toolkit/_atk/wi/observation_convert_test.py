@@ -1,9 +1,10 @@
+import dataclasses
 import datetime
 import pathlib
 
 import pytest
 
-from agent_toolkit._atk.wi import observation_convert, observation_record
+from agent_toolkit._atk.wi import frontmatter, observation_convert, observation_record
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import entry_path, with_observation
 
@@ -49,6 +50,29 @@ def test_displayed_text_carries_every_value_for_older_hosts(remaining: str) -> N
         "observe", commit=_COMMIT, remaining=remaining, deadline="2027-01-20T12:00:00+09:00", plan="計画なし"
     )
     assert observation_convert.parse(f"---\n---\n{observation_record.render(value)}", _NOW) == value
+
+
+@pytest.mark.parametrize(
+    "name", ["再開区分", "実装commit", "残る条件", "観測できる最も早い時刻", "確認期限", "計画", "観測先への反映", "観測待機"]
+)
+def test_renaming_any_row_keeps_the_saved_values(name: str) -> None:
+    value = observation_convert.parse(_OLD.replace("（この時刻まで起動しない）", ""), _NOW)
+    assert value is not None
+    body = observation_record.render(value)
+    renamed = frontmatter.serialize_frontmatter(
+        {"type": "awi", "observation": observation_record.to_metadata(value)},
+        body.replace(f"- {name}: ", f"- {name}（変更）: "),
+    )
+    assert renamed.count("（変更）") == 1
+    assert observation_convert._converted(renamed, _NOW) is None  # noqa: SLF001
+
+    moved = renamed.replace("2027-01-20T12:00:00+09:00\n- ", "2027-02-01T12:00:00+09:00\n- ")
+    taken = observation_convert._converted(moved, _NOW)  # noqa: SLF001
+    if name not in ("再開区分", "確認期限"):
+        updated = observation_record.read(taken or "")
+        assert updated is not None and dataclasses.replace(updated, remaining=value.remaining) == dataclasses.replace(
+            value, deadline="2027-02-01T12:00:00+09:00"
+        )
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
