@@ -17,8 +17,8 @@ from typing import Any, Literal, NotRequired, TypedDict
 lazy import quart
 
 from agent_toolkit._atk import config, launch_admission_port
+from agent_toolkit._atk.loop import drain, orchestrator_status, runner, state_file
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import orchestrator_status, runner, state_file
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
@@ -296,6 +296,10 @@ class Status(TypedDict):
     windows: list[_RecentWindow]
     orchestrator_status: str | None
     actions: _Actions
+    drain: dict[str, Any] | None
+    """終了待ちの間だけ、残りの担当の数と待っている理由（`drain.view`）。  pyfltr: allow-comment"""
+    publishes: list[str]
+    """この場所が公開を担当するリポジトリ。止める前に、成果が取り込まれなくなることを示す。  pyfltr: allow-comment"""
 
 
 class _HostStatus(Status):
@@ -456,8 +460,13 @@ def verdict(adopted: int | None, waiting: int | None) -> Verdict | None:
     return "供給分を処理済み" if waiting == 0 else "未達"
 
 
-def target_text(adopted: int | None, waiting: int | None) -> str:
-    """`status`・`snapshot`・キューの再判定の伝言が同じ書き方で目標と判定を示すための文言。  pyfltr: allow-comment"""
+def target_text(adopted: int | None, waiting: int | None, *, draining: bool = False) -> str:
+    """`status`・`snapshot`・キューの再判定の伝言が同じ書き方で目標と判定を示すための文言。
+
+    終了待ち（`draining`）の場所は新しい仕事を始めないため、目標と比べない。  pyfltr: allow-comment
+    """
+    if draining:
+        return "目標とは比べない（終了待ち）"
     backlog_text = "未確認" if waiting is None else f"{waiting}件"
     return f"目標{TARGET_REGULAR_3H}件、積み残し{backlog_text}（{verdict(adopted, waiting) or '判定できない'}）"
 
@@ -499,6 +508,8 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
         "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
         "orchestrator_status": orchestrator_display(state, running),
         "actions": {"スーパーバイザーの停止": None if running is None else not running},
+        "drain": drain.view(directory, state),
+        "publishes": drain.published_here(),
     }
 
 
@@ -542,6 +553,8 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
                 "windows": [{"adopted_regular": recent.get("adopted_regular")}],
                 "orchestrator_status": row.get("orchestrator_status"),
                 "actions": {"スーパーバイザーの停止": actions.get("スーパーバイザーの停止")},
+                "drain": row.get("drain"),
+                "publishes": row.get("publishes", []),
             }
         counts = await read_thread.run(local.get, now)
         state = await read_thread.run(state_file.read, runner.root())
@@ -552,6 +565,8 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
             "orchestrator_status": await read_thread.run(orchestrator_display, state, running),
             "actions": {"スーパーバイザーの停止": not running},
+            "drain": await read_thread.run(drain.view, runner.root(), state),
+            "publishes": await read_thread.run(drain.published_here),
         }
 
     store.register("loop-status", sample, 10, lambda: store.loop_hosts)

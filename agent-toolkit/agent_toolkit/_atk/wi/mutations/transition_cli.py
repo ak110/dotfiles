@@ -9,6 +9,7 @@ import typing
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.loop import drain as _drain
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import bulk as _bulk
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -210,6 +211,8 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
 def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
     lease = _lease.acquire(now)
     if args.all:
+        if _drain.refusing() is not None:
+            raise ValueError(Check.AUTHORITY.explain("process-loopの終了待ちの間は、着手済みのWIだけを名前で指定する"))
         filenames = _bulk_transition(args, private_notes, now, action="start-processing", lease=lease)
         if filenames:
             _lease.remember(private_notes, filenames, lease.id)
@@ -217,6 +220,11 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
             _report_user_fields(private_notes, filenames)
         return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "start-processing")
+
+    def startable() -> bool:
+        _drain.require_startable(private_notes, args.filenames)
+        return True
+
     filenames = transition_entries(
         private_notes,
         action="start-processing",
@@ -226,6 +234,7 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
         now=now,
         target_repo=args.target_repo,
         user_instruction=getattr(args, "user_instruction", False),
+        validate_start=startable,
     )
     _lease.remember(private_notes, filenames, lease.id)
     _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")

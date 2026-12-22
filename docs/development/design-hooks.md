@@ -250,11 +250,11 @@ Codexの各pollの`wall_time_seconds`は全体区間を測らないため使わ�
 ## 会話の容量の区切り（委譲先とオーケストレーター）
 
 区切りは、対話メイン、agents_serverの委譲先とオーケストレーター、ホストの組み込みの子（Claude Codeの`Agent`とCodexの`spawn_agent`）の順に広げた。
-境界の値は`agent_toolkit._common.context_policy`が持ち、オーケストレーターの値の理由は[design-process-loop-llm-orchestrator.md](design-process-loop-llm-orchestrator.md#交代)にある。
+境界の値は`agent_toolkit._common.context_policy`が持ち、オーケストレーターの値の理由は[design-process-loop.md](design-process-loop.md#交代)にある。
 
 - Claude Codeの委譲先と組み込みの子は自分で圧縮を予約できないので、処置は停止と交代である。
   残る作業に25応答（`HANDOFF_MIN_RESPONSES`）を超えてかかる見込みなら`context_handoff`で返す。
-  値の根拠は[レーン担当の会話を分ける条件](design-lane-allocation.md#レーン担当の会話を分ける条件)にある。
+  値の根拠は[レーン担当の会話を分ける条件](design-lanes.md#レーン担当の会話を分ける条件)にある。
 - ホストの自動圧縮は委譲先でも起きる（2026年12月9日の集計で、agents_serverが起動したClaudeの委譲先の記録508件のうち16件に19回）が、作業の区切りを選ばない安全網であり、区切りでの処置には使わない。
 - サーバーが結果の受領時に使用量を読み直して交代を決める案は、結果を返す4つの経路が非同期の処理から呼ばれ、記録ファイルの読み取りを持ち込むため採らない。
   委譲先は自分の記録を同じ定義で読めるので判定は委譲先に置き、サーバーは返却の区分から次の操作を案内するだけにする。

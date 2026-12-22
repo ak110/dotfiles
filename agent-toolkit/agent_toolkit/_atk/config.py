@@ -129,6 +129,11 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     return changed
 
 
+def save_service_setting(value: str) -> None:
+    """サービスの状態を先にそろえた`loop.service`が、`process_loop_service`の保存値だけを合わせる。  pyfltr: allow-comment"""
+    _save_mutable_settings({_config_settings.PROCESS_LOOP_SERVICE_SETTING: value})
+
+
 def _save_mutable_settings(updates: dict[str, str]) -> bool:
     for key, value in updates.items():
         if key not in _config_settings.MUTABLE_KEY_DEFAULTS:

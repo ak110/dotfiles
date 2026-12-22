@@ -429,6 +429,24 @@
   </section>
 
   <section id="screen-process-loop" class="screen process-loop-screen" __PROCESS_LOOP_HIDDEN__>
+    <dialog id="process-loop-drain-dialog" class="ui-dialog" aria-labelledby="process-loop-drain-heading">
+      <form id="process-loop-drain-form" class="dialog-frame wi-dialog-frame">
+        <header class="dialog-header ui-dialog-header">
+          <h2 id="process-loop-drain-heading" class="page-heading">受け付けの停止の確認</h2>
+          <button id="process-loop-drain-close" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        </header>
+        <div class="dialog-body ui-dialog-body" tabindex="0">
+          <p id="process-loop-drain-alert" class="ui-notice" data-tone="error" data-pinned role="alert" hidden></p>
+          <dl class="metadata ui-meta"><dt>場所</dt><dd id="process-loop-drain-target"></dd></dl>
+          <p>新しい仕事を受け付けず、着手中のWIを仕上げてから止まります。未着手のWIはinboxへ戻り、PCを再起動しても起動しません。止まるまでは、いつでも受け付けを再開できます。</p>
+          <p id="process-loop-drain-publisher" class="ui-notice" data-tone="warning" hidden></p>
+        </div>
+        <footer class="dialog-footer ui-dialog-footer">
+          <button id="process-loop-drain-cancel" class="button-secondary" type="button">キャンセル</button>
+          <button id="process-loop-drain-submit" class="button-danger-confirm" type="submit">受け付けを止めて、終わったら停止</button>
+        </footer>
+      </form>
+    </dialog>
     <header class="app-header">
     <a id="process-loop-skip-content" class="skip-content" href="#process-loop-app">本文へ移動</a>
       <div class="header-title"><h1 class="visually-hidden">process-loop</h1></div>
@@ -455,7 +473,7 @@
       </div>
       <span id="process-loop-status-at" hidden class="process-loop-status-at secondary-text"></span>
       <details id="process-loop-intervene" class="process-loop-intervene" data-end>
-        <summary class="ui-reach-up">介入</summary>
+        <summary class="ui-reach-up">介入・停止</summary>
         <form id="process-loop-intervene-form" class="process-loop-overlay ui-overlay ui-stack" data-density="compact" novalidate>
           <p id="process-loop-intervene-reason" class="ui-notice" data-tone="warning" role="status" hidden></p>
           <div id="process-loop-intervene-fields" class="ui-stack" data-density="compact">
@@ -469,6 +487,10 @@
             <p id="process-loop-intervene-result" class="ui-notice" role="status" hidden></p>
             <div class="ui-actions" data-align="end"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>
           </div>
+          <section id="process-loop-drain" class="ui-section ui-stack" data-density="compact" aria-label="受け付けの停止と再開" hidden>
+            <div class="ui-split"><span id="process-loop-drain-place"></span><button id="process-loop-drain-button" class="button-secondary" type="button"></button></div>
+            <p id="process-loop-drain-result" class="ui-notice" role="status" hidden></p>
+          </section>
         </form>
       </details>
       </div>

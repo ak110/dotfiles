@@ -60,6 +60,7 @@ def drop_failing_engine(state: State, now: float) -> bool:
     """数えた停止がすべて同じengineの従量課金によるなら、その従量課金を外して停止を数え直す。  pyfltr: allow-comment
 
     従量課金の経路の不具合では、休止しても次の起動で同じ接続を選んで止まる（2026-12-14に約1時間の巡回の停止を観測）。
+    除外期限が既に過ぎていれば外さず休止させる。サブスクリプションの候補が戻り、従量課金を外しておく期限がないためである。
     """
     engines = {engine for _, engine in state.payg_stops}
     if len(engines) != 1 or len(state.payg_stops) != len(state.failures):

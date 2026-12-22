@@ -296,8 +296,9 @@ document.addEventListener("pointerdown", event => { pressedInside = details.cont
 for (const type of ["pointerup", "pointercancel", "click"]) {
   document.addEventListener(type, () => { pressedInside = false; }, true);
 }
+// pyfltr: allow-comment 欄の操作が開く確認へフォーカスが移った時も、閉じた後に欄へ戻れるよう閉じない。
 document.addEventListener("focusin", event => {
-  if (details.open && !pressedInside && !details.contains(event.target)) details.open = false;
+  if (details.open && !pressedInside && !details.contains(event.target) && !event.target.closest("dialog")) details.open = false;
 });
 form.addEventListener("submit", send);
 keep.addEventListener("change", () => {
