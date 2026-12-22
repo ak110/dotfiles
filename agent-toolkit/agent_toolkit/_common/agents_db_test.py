@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from agent_toolkit._common import agents_db
+from agent_toolkit._common import agents_db, session_launchers, session_registry
 
 
 def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
@@ -25,6 +25,21 @@ def _create(connection: sqlite3.Connection, agent_id: str = "a2-one") -> int:
         launch={"mode": "explore"},
         row={"turn_seq": 1},
     )
+
+
+def test_replaced_conversation_still_belongs_to_the_same_agent(tmp_path: pathlib.Path) -> None:
+    """交代の前の会話が押さえたWIと起動した子を、後任が自分のものとして扱える。  pyfltr: allow-comment"""
+    with agents_db.connect(tmp_path) as connection:
+        first = _create(connection)
+        agents_db.update(connection, "a2-one", conv_id="before", opening=first)
+        agents_db.update(connection, "a2-one", conv_id="after", opening=first + 1)
+        assert agents_db.opening_request(connection, "a2-one") == first + 1
+    for conversation in ("before", "after"):
+        assert agents_db.seat(conversation, tmp_path) == "a2-one"
+        assert agents_db.same_worker(conversation, tmp_path) == {"before", "after"}
+        assert session_launchers.launcher_of(conversation, state_root=tmp_path) == "launcher"
+        assert session_registry.resolve(conversation, state_root=tmp_path).state is session_registry.Resolution.MISSING
+    assert agents_db.same_worker("stranger", tmp_path) == {"stranger"}
 
 
 def test_result_is_created_once_per_turn(tmp_path: pathlib.Path) -> None:

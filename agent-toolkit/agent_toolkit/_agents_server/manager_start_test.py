@@ -18,11 +18,9 @@ from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     OutputObservedBackend,
     _actionable_message,
-    _complete,
     _install_backend,
     _manager_with_fake,
 )
-from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -429,22 +427,6 @@ async def test_start_rejects_candidate_independent_input_before_any_backend(
 
 
 @pytest.mark.asyncio
-async def test_start_explore_selects_default_chores_fast_route(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.setattr(
-        _atk_config,
-        "parse_unresolved_model_candidates",
-        lambda model_type, **_kwargs: [("codex", model_type, "medium")],
-    )
-    async with _manager_with_fake("codex") as (manager, backend):
-        explored = await manager.start_explore("探索", str(tmp_path))
-        assert explored["model_type"] == "chores_fast"
-        assert backend.start_calls[-1] == ("chores_fast", "medium", "explore")
-
-
-@pytest.mark.asyncio
 async def test_explore_uses_first_available_agy_candidate(tmp_path: pathlib.Path) -> None:
     """探索でも通常の候補順でAntigravityを開始する。"""
     async with _manager_with_fake("claude") as (manager, claude):
@@ -458,40 +440,6 @@ async def test_explore_uses_first_available_agy_candidate(tmp_path: pathlib.Path
         assert result["engine"] == "agy"
         assert "excluded_candidates" not in result
         await manager.close()
-
-
-@pytest.mark.asyncio
-async def test_start_shell_runs_command_on_the_chores_fast_route(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.setattr(
-        _atk_config,
-        "parse_unresolved_model_candidates",
-        lambda model_type, **_kwargs: [("codex", model_type, "medium")],
-    )
-    async with _manager_with_fake("codex") as (manager, backend):
-        started = await manager.start_shell("make test", str(tmp_path), "終了状態と警告だけ")
-        assert started["model_type"] == "chores_fast"
-        assert backend.start_calls[-1] == ("chores_fast", "medium", "shell")
-        session = manager.sessions[started["session_id"]]
-        assert session.launch_kind == "shell"
-        assert delivery_payload(backend.prompts[0]) == session.prompt
-        _complete(session, message="終了コード0")
-
-        observed = await manager.wait()
-        assert observed["status"] == "completed"
-        assert observed["agent_message"] == "終了コード0"
-
-
-@pytest.mark.asyncio
-async def test_start_shell_rejects_empty_command_and_summary_policy(tmp_path: pathlib.Path) -> None:
-    async with _manager_with_fake("codex") as (manager, backend):
-        with pytest.raises(ValueError, match="command must be a non-empty string"):
-            await manager.start_shell("   ", str(tmp_path), "終了状態だけ")
-        with pytest.raises(ValueError, match="summary_policy must be a non-empty string"):
-            await manager.start_shell("make test", str(tmp_path), "")
-        assert not backend.start_calls
 
 
 # test-copy-contract: 初期化の試行予算と可用性待機の合計が、ホストの背景移行期限より短いことを守る。

@@ -128,6 +128,25 @@ def _ready_handoff(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> tuple[str, d
     return wi, record, bare, head, args
 
 
+def test_next_part_is_handed_off_after_the_previous_one_is_published(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    """区切って渡すレーンが、割当を替えて同じ枝の続きを渡せる。  pyfltr: allow-comment"""
+    _, record, bare, head, args = _ready_handoff(flow, monkeypatch)
+    flow.ok(*args)
+    following = _add_awi(flow, "second")
+    flow.ok("wi", "start-processing", following, "--target-repo", str(flow.repo))
+    path = pathlib.Path(record["record_path"])
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(saved | {"selection_file": None, "wis": [following]}), encoding="utf-8")
+    tree = pathlib.Path(record["worktree"])
+    (tree / "second").write_text("続き", encoding="utf-8")
+    args[args.index("--reviewed-head") + 1] = successor = git_repository.commit_all(tree, f"feat: 続き\n\nWI: {following}")
+    code, _, err = flow.atk(*args)
+    assert code == 2 and "未公開" in err, err
+    git_repository.run_git(bare, "update-ref", "refs/heads/main", head)
+    assert json.loads(flow.ok(*args))["merge_branch"] == f"handoff/lane-01-{successor}"
+    assert json.loads(path.read_text(encoding="utf-8"))["handoff"]["finished"] == [following]
+
+
 def _delete(flow: _Flow, record: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     code, out, _ = flow.atk("lane", "delete", "--record", record["record_path"])
     return code, json.loads(out)

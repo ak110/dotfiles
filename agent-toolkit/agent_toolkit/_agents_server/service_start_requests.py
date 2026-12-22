@@ -26,7 +26,7 @@ from agent_toolkit._agents_server.session_errors import (
 )
 from agent_toolkit._agents_server.shared_roots import valid_session_id
 from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._common import agents_server_tools, file_lock, session_registry
+from agent_toolkit._common import agents_db, agents_server_tools, file_lock, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
@@ -280,6 +280,11 @@ class StartRequests:
         if not isinstance(request_id, str) or not (handoff is not None or _valid_request_id(request_id)):
             raise ActionableError(Check.MISTAKE.explain("request_idには標準形式のUUID v4が必要です"), next_action=_USE_SAME_ID)
         path = self.directory / request_id
+        if handoff is not None and agents_db.is_agent_id(handoff[0].removeprefix(_HANDOFF_PREFIX)):
+            raise ActionableError(
+                Check.MISTAKE.explain("`a2-`で始まる担当の引き継ぎでは、前任のIDからrequest_idを作れません"),
+                next_action="新規起動と同じUUID v4をrequest_idにし、argumentsへ`handoff_from`を渡す",
+            )
         if params.name == "start_status":
             if set(inputs) != {"request_id"}:
                 raise ActionableError(Check.MISTAKE.explain("start_statusの引数はrequest_idだけです"), next_action=_USE_SAME_ID)
@@ -313,7 +318,10 @@ class StartRequests:
                 )
             request = params.model_copy(update={"name": "start", "arguments": arguments})
             return await self._submit_handoff(owner, str(predecessor), request, start)
-        if (
+        if isinstance(arguments, dict) and agents_db.is_agent_id(arguments.get("handoff_from")):
+            agent = await run_file_operation(agents_db.read, arguments["handoff_from"]) or {}
+            arguments = {"cwd": agent.get("cwd"), **arguments}
+        elif (
             set(inputs) != {"request_id", "arguments"}
             or not isinstance(arguments, dict)
             or handoff is not None
@@ -578,14 +586,18 @@ def register_start_request_tools(mcp: AgentsServerMCP) -> None:
     )
     async def start_submit(
         request_id: Annotated[
-            str, Field(description="呼出元が起動前に生成・保持するUUID v4（標準形式）。引き継ぎは`handoff-<前任ID>`")
+            str,
+            Field(
+                description="呼出元が起動前に生成・保持するUUID v4（標準形式）。`a2-`以外の前任の引き継ぎは`handoff-<前任ID>`"
+            ),
         ],
         arguments: Annotated[
             dict[str, Any],
             Field(
                 description=(
                     "startと同じ新規起動の引数（絶対cwdが必須）。引き継ぎは`handoff_from`だけを渡し、"
-                    "request_idを`handoff-<前任ID>`にする（前任ごとの記録を予約した時点で応答する）"
+                    "request_idを`handoff-<前任ID>`にする（前任ごとの記録を予約した時点で応答する）。"
+                    "前任が`a2-`で始まる時のrequest_idは新規起動と同じUUID v4とする"
                 )
             ),
         ],

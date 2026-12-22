@@ -113,8 +113,7 @@ def test_write_failure_only_finishes_draft_when_settings_are_exhausted(monkeypat
     assert action is not None and "handoff_from" in action
 
 
-def test_result_guidance_never_offers_a_handoff_the_runner_agents_refuse() -> None:
-    """runnerの担当は`handoff_from`を断るため、断られる操作を次の操作として示さない。  pyfltr: allow-comment"""
+def test_result_guidance_offers_the_handoff_for_runner_agents() -> None:
     action = handoff_next_action.result_next_action(
         {
             "session_id": "a2-8588bdd5",
@@ -123,14 +122,14 @@ def test_result_guidance_never_offers_a_handoff_the_runner_agents_refuse() -> No
             "error": {"message": "Individual quota reached.", "apiErrorStatus": 429},
         }
     )
-    assert action == handoff_next_action.RESTART_AGENT
+    assert action is not None and "handoff_from" in action
     ended = {
         "session_id": "a2-8588bdd5",
         "status": "completed",
         "agent_message": "続行できない区分: context_handoff\n続行できない理由: 容量の区切り",
     }
     guided = wait_output.with_result_next_action(ended)["next_action"]
-    assert "新しい担当を起動する" in guided and "`handoff_from`で後任へ" not in guided
+    assert "`handoff_from`で後任へ" in guided
 
 
 def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path | None) -> None:

@@ -172,7 +172,7 @@ def test_registry_state_separates_stopped_from_resumable_release(
     monkeypatch: pytest.MonkeyPatch, resolution: session_registry.SessionResolution, expected: str
 ) -> None:
     """明示の停止による解放だけを終了の状態にし、保持期限の失効は再開できる解放として残す。  pyfltr: allow-comment"""
-    monkeypatch.setattr(session_registry, "resolve", lambda _session_id: resolution)
+    monkeypatch.setattr(session_registry, "resolve", lambda _session_id, **_options: resolution)
     assert lease._registry_state("session-a") == expected
 
 
@@ -337,11 +337,13 @@ def _registry(
     roots: dict[str, bool] | None = None,
 ) -> None:
     """委譲の連鎖（会話IDから起動元）と各会話の登録・記録したプロセスの存否を与える。  pyfltr: allow-comment"""
-    monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
+    monkeypatch.setattr(lease.session_launchers, "launcher_of", launchers.get)
     monkeypatch.setattr(
         session_registry,
         "resolve",
-        lambda session: states.get(session, session_registry.SessionResolution(session_registry.Resolution.MISSING)),
+        lambda session, **_options: states.get(
+            session, session_registry.SessionResolution(session_registry.Resolution.MISSING)
+        ),
     )
     monkeypatch.setattr(lease, "_supervisor_state", lambda: supervisor)
 
@@ -746,7 +748,7 @@ def test_delegator_continues_across_rotated_orchestrator_under_running_superviso
     """
     reg_dir = tmp_path / "registry"
     reg_dir.mkdir()
-    monkeypatch.setattr(session_registry, "registry_directory", lambda: reg_dir)
+    monkeypatch.setattr(lease.session_launchers, "registry_directory", lambda _root: reg_dir)
     (reg_dir / "lane-a.json").write_text(
         '{"launcher_session_id": "orch-old", "released_reason": "retention_expired"}\n', encoding="utf-8"
     )
@@ -758,7 +760,7 @@ def test_delegator_continues_across_rotated_orchestrator_under_running_superviso
         '{"launcher_session_id": "parent-conv", "released_reason": "stopped"}\n', encoding="utf-8"
     )
 
-    def _resolve(session_id: str) -> typing.Any:
+    def _resolve(session_id: str, **_options: object) -> typing.Any:
         if session_id == "orch-old":
             return _STOPPED_RELEASE
         if session_id == "mid-stopped":
@@ -793,7 +795,7 @@ def test_transfer_deferred_owners_protects_wi_after_lane_delegate_is_stopped(
 
     reg_dir = tmp_path / "registry"
     reg_dir.mkdir()
-    monkeypatch.setattr(lease.session_registry, "registry_directory", lambda: reg_dir)
+    monkeypatch.setattr(lease.session_launchers, "registry_directory", lambda _root: reg_dir)
     (reg_dir / "orch-gen.json").write_text('{"launcher_session_id": "sup-1"}\n', encoding="utf-8")
 
     transferred = lease.transfer_deferred_owners(

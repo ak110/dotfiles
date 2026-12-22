@@ -10,6 +10,7 @@ from typing import Any
 
 from agent_toolkit._common import derived_index, session_launchers, session_layout, session_registry
 from agent_toolkit._common import state_paths as _state_paths
+lazy from agent_toolkit._common import agents_db
 
 _PENDING_INTERRUPTIONS = frozenset({session_registry.OWNER_PROCESSES_EXITED, session_registry.OWNER_SERVER_STOPPED})
 
@@ -43,6 +44,53 @@ def entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
         _encode_entry,
         _decode_entry,
     )
+
+
+def _runner_entry(agent: agents_db.Launched) -> Entry:
+    return Entry(
+        launcher=session_launchers.valid_launcher(agent.launcher),
+        cwd=agent.cwd,
+        server_instances=(),
+        readable=True,
+        # 許可を待つ起動はまだ作業を始めていないため、保留に数えない。  # pyfltr: allow-comment
+        pending=agent.working and agent.state != "starting",
+        claimed=False,
+        released=agent.state == "closed",
+    )
+
+
+def all_entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
+    """登録簿の担当に、runnerの担当を担当のIDで加える。  pyfltr: allow-comment
+
+    登録簿を直す処理（復旧、掃引、世代の移譲）は`entries`を使い、runnerの担当を対象にしない。
+    """
+    return {**entries(state_root), **{agent.agent_id: _runner_entry(agent) for agent in agents_db.launched(state_root)}}
+
+
+def runner_conversations(state_root: pathlib.Path | None = None) -> dict[str, agents_db.Launched]:
+    """runnerの担当の今と前の会話のIDから、担当を引く。  pyfltr: allow-comment"""
+    return {conversation: agent for agent in agents_db.launched(state_root) for conversation in agent.conversations}
+
+
+def conversation_entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
+    """登録簿の担当に、runnerの担当を会話のIDで加える。会話のIDで分かれる領域の掃引に使う。  pyfltr: allow-comment"""
+    runner = {conversation: _runner_entry(agent) for conversation, agent in runner_conversations(state_root).items()}
+    return {**entries(state_root), **runner}
+
+
+def pending_conversations(state_root: pathlib.Path | None = None) -> set[str]:
+    """`pending_session_ids`に、未終了か結果が未回収のrunnerの担当の会話と、その親を加える。  pyfltr: allow-comment"""
+    pending = pending_session_ids(state_root)
+    known = conversation_entries(state_root)
+    waiting = [name for name, agent in runner_conversations(state_root).items() if agent.working or agent.uncollected]
+    while waiting:
+        name = waiting.pop()
+        if name in pending:
+            continue
+        pending.add(name)
+        if (entry := known.get(name)) is not None and entry.launcher is not None:
+            waiting.append(entry.launcher)
+    return pending
 
 
 def delegation_children(*, state_root: pathlib.Path | None = None) -> dict[str, list[str]]:

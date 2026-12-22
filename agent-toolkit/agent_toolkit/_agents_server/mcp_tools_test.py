@@ -255,9 +255,6 @@ async def test_public_start_and_send_message_return_minimal_responses(
     manager = SimpleNamespace(
         launcher_session_id=lambda: None,
         start=started,
-        start_explore=started,
-        start_write=started,
-        start_shell=started,
         send_message=AsyncMock(
             return_value={"delivery": "replied", "label": "担当", "previous_result": {"status": "completed"}}
         ),
@@ -301,10 +298,10 @@ async def test_success_response_key_sets_for_all_tools(
         )
 
         started = await manager.start("plan", "調査", str(tmp_path))
-        explored = await manager.start_explore("探索", str(tmp_path))
-        drafted = await manager.start_write("起草", str(tmp_path))
-        written = await manager.start_write("定型変更", str(tmp_path), model_type="chores")
-        shelled = await manager.start_shell("make test", str(tmp_path), "終了状態だけ")
+        explored = await manager.start("chores_fast", "探索", str(tmp_path), launch_kind="explore")
+        drafted = await manager.start("write", "起草", str(tmp_path), launch_kind="write")
+        written = await manager.start("chores", "定型変更", str(tmp_path), launch_kind="write")
+        shelled = await manager.start("chores_fast", "make test", str(tmp_path), launch_kind="shell")
         start_keys = {
             "session_id",
             "status",

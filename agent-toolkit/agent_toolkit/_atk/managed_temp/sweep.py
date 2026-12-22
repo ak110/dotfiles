@@ -841,7 +841,7 @@ def _sweep_locked(
             plugin_root_leases.sweep_plugin_root_records()
     protected_sessions = {
         area
-        for identifier in registry_index.pending_session_ids()
+        for identifier in registry_index.pending_conversations()
         if (area := creation.find_session_temp(identifier)) is not None
     }
     protected_sessions.update(_review_preparations(temp_root))

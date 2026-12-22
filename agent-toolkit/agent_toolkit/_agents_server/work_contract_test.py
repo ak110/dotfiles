@@ -120,11 +120,7 @@ async def test_lightweight_start_does_not_allocate_record(
     explicit_contract: bool,
 ) -> None:
     result = {"session_id": "child", "status": "running", "label": "軽量"}
-    manager = SimpleNamespace(
-        start_explore=AsyncMock(return_value=result),
-        start_write=AsyncMock(return_value=result),
-        start_shell=AsyncMock(return_value=result),
-    )
+    manager = SimpleNamespace(start=AsyncMock(return_value=result))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     inputs: dict[str, Any] = (
         {"command": "pwd", "summary_policy": "終了状態"} if mode == "shell" else {"prompt": "自己完結した作業"}
@@ -135,7 +131,7 @@ async def test_lightweight_start_does_not_allocate_record(
         inputs.update(model_override="user_instruction")
     response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
     assert "handoff_record_path" not in response
-    getattr(manager, f"start_{mode}").assert_awaited_once()
+    manager.start.assert_awaited_once()
     warnings = response.get("warnings", [])
     if explicit_contract:
         assert any(w["scope"] == "startup-input" and "無視しました" in w["message"] for w in warnings)
@@ -191,9 +187,6 @@ async def test_whole_contract_path_rejected_for_handoff(
     manager = SimpleNamespace(
         launcher_session_id=lambda: None,
         start=AsyncMock(),
-        start_explore=AsyncMock(),
-        start_write=AsyncMock(),
-        start_shell=AsyncMock(),
         start_handoff=AsyncMock(),
     )
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -201,7 +194,7 @@ async def test_whole_contract_path_rejected_for_handoff(
         await mcp_tools.start(handoff_from="prior", whole_contract_path=str(whole))
     assert "whole_contract_path" in caught.value.reason
     assert "委譲先は起動していない" in caught.value.message or "handoff_from" in caught.value.reason
-    for operation in (manager.start, manager.start_explore, manager.start_write, manager.start_shell, manager.start_handoff):
+    for operation in (manager.start, manager.start_handoff):
         operation.assert_not_awaited()
 
 

@@ -110,6 +110,38 @@ def test_start_lost_before_its_input_was_recorded_is_reported(
         assert _state()["state"] == "closed" and "確かめられない" in response["error"]["message"]
 
 
+def test_handoff_lost_before_its_input_was_recorded_returns_to_the_previous_conversation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: ())
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    start = _create(tmp_path)
+    with agents_db.connect() as connection:
+        agents_db.update(connection, _AGENT, conv_id="previous", opening=start, resume={"saved": "previous"}, state="done")
+        agents_db.answer(connection, start, {})
+        before = _state()
+        request = agents_db.request_replacement(
+            connection,
+            _AGENT,
+            {},
+            owner_root="root",
+            owner_writer="root.json",
+            launcher=None,
+            parent_id=None,
+            caller=None,
+            plugin_root="",
+        )
+        assert request is not None
+        agents_db.take(connection, request, "R1")
+        agents_db.update(connection, _AGENT, conv_id="lost", opening=request, resume={"saved": "lost"}, state="active")
+        assert runner.run(_AGENT) == 0
+        response = json.loads(agents_db.message(connection, request)["response"])
+        assert "確かめられない" in response["error"]["message"] and agents_db.open_requests(connection, _AGENT) == []
+    assert [_state()[name] for name in ("state", "conv_id", "resume")] == [
+        before[name] for name in ("state", "conv_id", "resume")
+    ]
+
+
 def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     observe_stopping_subscriptions()
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test-api-key\n")

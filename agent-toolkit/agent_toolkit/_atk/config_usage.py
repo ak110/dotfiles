@@ -493,8 +493,8 @@ def dispatch(
             print("取得失敗の理由を確認し、atk config usage --refreshで再取得する")
         return
     running = []
-    for session_id in registry_index.pending_session_ids():
-        info = session_registry.resolve(session_id).resume_info
+    for session_id in registry_index.pending_conversations():
+        info = session_registry.resolve_conversation(session_id).resume_info
         if info is not None and info.status == "running":
             running.append(
                 {

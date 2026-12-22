@@ -259,7 +259,7 @@ def _isolate_claude_plugin_watch(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _start_agents_on_current_side(monkeypatch: pytest.MonkeyPatch) -> None:
     """模擬エンジンを使う試験の起動が、別プロセスの実エンジンへ渡らないようにする。  pyfltr: allow-comment"""
-    monkeypatch.setattr(runner_client, "_starts_legacy", lambda: True)
+    monkeypatch.setattr(runner_client, "_starts_legacy", lambda *_arguments: True)
 
 
 class _TestPollingObserver(watchdog.observers.polling.PollingObserver):
