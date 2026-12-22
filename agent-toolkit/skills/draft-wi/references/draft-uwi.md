@@ -81,6 +81,11 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 ```
 <!-- return-contract:uwi-question-review:end -->
 
-`process-wi`・`process-loop`・`atk run-skill`で新規質問UWIを保存する前は、GLATasksの方針確認を除いて`uwi-question-review`を1回起動する。
+`process-wi`・`process-loop`・`atk run-skill`で新規質問UWIを保存する前は、GLATasksの方針確認を除いて質問ごとに`uwi-question-review`を起動する。
+認可の状態が違う対象（ホストや操作）は、起動の前に別の質問へ分ける。
+まとめて判定すると、認可済みの対象まで`ask_user`になるためである。
+認可済みの操作は尋ねずに自分で実行する。
 `agent_decides`なら自分で決め、`ask_user`なら`frontmatter.question_review`に`status: ask_user`と`reason`を記して保存する。
+`question_review`は判定した原稿にだけ書く。
+判定の後に質問・対象・選択肢を変えた時は、変えた質問ごとに判定し直す（1件を分けた時は、分けた質問の全部）。
 担当を起動できない時は必須の問いだけ、同じ欄に`status: unavailable`を置き、`reason`に起動できない理由を書いて保存する。
