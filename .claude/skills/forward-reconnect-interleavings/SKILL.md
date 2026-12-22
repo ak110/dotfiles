@@ -1,5 +1,5 @@
 ---
-verified-digest: bfc138235a3e2f5836eff05f17cf47ed91c49b0f14001fa698f7172f32f5a5b1
+verified-digest: c58ecfda90f3fd45cc5b2f3c71fbfc7b0127ed150755bc10ab06de6e5943e3f4
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -153,6 +153,11 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 旧接続が応答しないときの受信の終了と次の要求は、別に`service_forward_link_test.py`と`service_forward_redirect_test.py`でパイプを使って確かめる。
 
 ## 結果
+
+2026年12月22日、Antigravity向けの配布物からの接続で、管理サービスのコードを同じ生成元のClaude Code向けの配布物から選ぶよう変えた（WI 20261222-125721-782）。
+Linuxで68件を実行して違反はなかった。
+性質とモデルは変えていない。
+配布物の選び方は`service_forward_distribution_test.py`の単体の試験が確かめる。
 
 2026年12月22日、`start`の応答を最初の生存確認の失敗から210秒まで待つよう変えた（WI 20261222-105318-001）。
 Linuxで68件を実行して違反はなかった。

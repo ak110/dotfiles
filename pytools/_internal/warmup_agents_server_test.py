@@ -501,3 +501,16 @@ class TestStartupOrder:
         ]
         assert events[:2] == [("start", "claude", True, False), ("end", "claude", True, False)]
         assert sorted(events[2:4]) == [("start", "checkout", False, True), ("start", "codex", False, True)]
+
+    def test_antigravity_distribution_is_not_published_as_the_shared_service(self, tmp_path: pathlib.Path) -> None:
+        """2026-12-22、導入済みのClaude Code向けより新しいAntigravity向けの配布物が受付先になった。  pyfltr: allow-comment"""
+        commands = []
+        for name, version in (("cache", "2.389.0.16574"), ("agent-toolkit-agy", "2.390.0"), ("agent-toolkit", "2.390.0")):
+            root = tmp_path / name
+            (root / "agent_toolkit" / "_agents_server").mkdir(parents=True)
+            (root / "agent_toolkit" / "_agents_server" / "service.py").touch()
+            (root / ".claude-plugin").mkdir()
+            (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+            commands.append(["python", "launch.py", "--project", str(root)])
+
+        assert _warmup._shared_target(commands) == tmp_path / "agent-toolkit"  # noqa: SLF001
