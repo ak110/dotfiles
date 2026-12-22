@@ -81,13 +81,9 @@ async def test_parallel_starts_wait_for_locked_usage_db_and_enforce_quota_judgme
     async with _temporary_exclusive_lock(db_path, 0.35):
         with manager_start_lifecycle.CLAUDE_QUOTA_NEW_WORK.set(True):
             async with _manager_with_fake("claude") as (manager, backend):
-                results = await asyncio.gather(
-                    manager.start("execute", "調査1", str(tmp_path)),
-                    manager.start("execute", "調査2", str(tmp_path)),
-                    manager.start("execute", "調査3", str(tmp_path)),
-                )
-                assert [item["status"] for item in results] == ["running", "running", "running"]
-                assert len(backend.start_calls) == 3
+                results = await asyncio.gather(*(manager.start("execute", f"調査{index}", str(tmp_path)) for index in range(8)))
+                assert [item["status"] for item in results] == ["running"] * 8
+                assert len(backend.start_calls) == 8
 
     # 判定を省略せず、ロック解除後に上限超過（95%・残4日）を読めば起動を拒否する。  pyfltr: allow-comment
     time.sleep(0.01)

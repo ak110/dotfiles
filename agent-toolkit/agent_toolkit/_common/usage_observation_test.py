@@ -1,6 +1,8 @@
 import json
+import sqlite3
 import subprocess
 import sys
+import threading
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
@@ -279,10 +281,54 @@ def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypa
     assert {w["engine"] for w in snap["current_windows"]} == {"claude", "codex"}
 
 
+@contextmanager
+def _open_reader(path, seconds):
+    """別接続の読み取りを`seconds`秒だけ開いたままにする。  pyfltr: allow-comment"""
+    connection = sqlite3.connect(path, check_same_thread=False)
+    connection.execute("BEGIN")
+    connection.execute("SELECT count(*) FROM values_store").fetchone()
+    timer = threading.Timer(seconds, connection.rollback)
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.join()
+        connection.close()
+
+
+def test_writes_finish_after_a_long_reader(tmp_path, monkeypatch):
+    """読み取りが長く続いても、書き込みは終わりを待って保存する。  pyfltr: allow-comment
+
+    2026-12-22、起動の前の保存がcommitの0.5秒の待ちで「database is locked」になり、担当の同時起動が失敗した。
+    """
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    subject.record_credit_shortage("claude", 100.0)
+    with _open_reader(tmp_path / "usage-observations.sqlite3", 1.0), subject.allocation_database(tmp_path, write=True) as db:
+        assert db is not None
+        db.execute("CREATE TABLE kept(value)")
+    with subject.allocation_database(tmp_path, write=False) as db:
+        assert db is not None
+        assert db.execute("SELECT count(*) FROM kept").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("explicit_commit", [False, True])
+def test_best_effort_write_is_dropped_while_a_reader_is_open(tmp_path, monkeypatch, explicit_commit):
+    """できれば保存する記録は、読み取り中でcommitできなくても呼出元を失敗させず、書き残しも作らない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    subject.record_credit_shortage("claude", 100.0)
+    path = tmp_path / "usage-observations.sqlite3"
+    with _open_reader(path, 0.3), subject.allocation_database(tmp_path, write=True, best_effort=True) as db:
+        assert db is not None
+        db.execute("CREATE TABLE dropped(value)")
+        if explicit_commit:
+            db.commit()
+    with subject.allocation_database(tmp_path, write=False) as db:
+        assert db is not None
+        assert db.execute("SELECT 1 FROM sqlite_schema WHERE name='dropped'").fetchone() is None
+
+
 def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_path, monkeypatch):
     """別接続の排他ロック中は解除を待って読み取り、ロック以外のDB異常は待機せず即座に伝える。  pyfltr: allow-comment"""
-    import sqlite3
-    import threading
     import time
     from contextlib import closing
 
