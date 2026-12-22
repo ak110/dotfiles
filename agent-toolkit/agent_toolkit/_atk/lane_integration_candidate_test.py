@@ -417,8 +417,8 @@ def test_integrate_finalizes_in_each_ref_format(
     head = git_repository.commit_all(pathlib.Path(record["worktree"]), "成果")
     manifest = tmp_path / "integration.json"
     wis = [{"name": "20261023-000000-001.md", "commands": [["atk", "--help"]]}]
-    manifest.write_text(json.dumps({"plans": [], "wis": wis, "verification": []}), encoding="utf-8")
-    args = _integration_args(record, repo, manifest, head)
+    manifest.write_text(json.dumps({"plans": [], "wis": wis, "verification": [["atk", "--help"]]}), encoding="utf-8")
+    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
     monkeypatch.setattr(lane_integration_input, "_PACKED_REFS_WAIT_SECONDS", 0.0)
     name = f"refs/heads/{record['branch']}.lock" if ref_format == "files" else "reftable/tables.list.lock"
     lock = pathlib.Path(record["common_dir"], name)
@@ -428,6 +428,7 @@ def test_integrate_finalizes_in_each_ref_format(
     lock.unlink()
     code, integrated, stderr = _invoke(capsys, *args)
     assert code == 0 and integrated["phase"] == "finalized", stderr
+    assert "verification-0" in integrated["completed"]
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
 
 

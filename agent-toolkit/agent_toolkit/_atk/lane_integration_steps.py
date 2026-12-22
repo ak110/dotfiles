@@ -7,12 +7,12 @@ import os
 import pathlib
 import re
 import subprocess
-import sys
 import tomllib
 import typing
 
 from agent_toolkit._atk import lane_deferred, lane_plan_save, outcome, run_command, verification_failures
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk.run_command import atk_script
 from agent_toolkit._atk.wi import layout as _wi_entry_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import atomic_file, delegated_session, wi_layout
@@ -174,9 +174,6 @@ def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: l
         argv = _expand_finalization_values(record, values, argv)
     # 計画保存は証拠と照合するargvを保持し、実行時に現行CLIへ切り替える。  # pyfltr: allow-comment
     if argv and lane_plan_save.arguments(key, argv) is None:
-        # Windowsは`atk`を`atk.cmd`へ解決せず、cmd.exeを通すとメモの記号が解釈し直される。  # pyfltr: allow-comment
-        if argv[0] == "atk":
-            return atk_script(*argv[1:])
         program = pathlib.Path(argv[0])
         if program.is_absolute() and program.parts[-2:] == ("scripts", "atk") and not program.exists():
             return atk_script(*argv[1:])
@@ -584,13 +581,3 @@ def verify(
                 shared_slot=shared_slot and not git_diff_check,
                 narrow_from=None if reuse_records else _previous_failure(record, state, key, argv, cwd),
             )
-
-
-def atk_script(*arguments: str) -> list[str]:
-    """統合先cwdやPATH上のプラグインへ切り替えず、現在のCLIと同じ実体・依存環境を使う。  pyfltr: allow-comment"""
-    root = pathlib.Path(__file__).resolve().parents[2]
-    source = (
-        f"import sys; sys.path.insert(0, {str(root)!r}); from agent_toolkit import atk; "
-        "raise SystemExit(atk.main(sys.argv[1:]))"
-    )
-    return [sys.executable, "-c", source, *arguments]
