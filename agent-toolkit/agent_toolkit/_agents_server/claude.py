@@ -432,6 +432,8 @@ class ClaudeServerManager(ClaudeStream):
         debug_file = await run_file_operation(_prepare_debug_file, launch_kind)
         diagnostic.debug_file = str(debug_file) if debug_file is not None else None
         credit_path = api_env_file if connection_kind == "credits" and adopted_client is None else None
+        # 配送用に包んだ`prompt`は1行目が役割の見出しでないため、役割と入力は包む前の本文から読む。  pyfltr: allow-comment
+        launch_request = request_prompt if request_prompt is not None else prompt if isinstance(prompt, str) else handoff_prompt
         credit_source = await run_file_operation(api_credits.credit_source, credit_path) if credit_path else None
         options = await run_file_operation(
             _build_options,
@@ -447,11 +449,7 @@ class ClaudeServerManager(ClaudeStream):
             connection_kind=connection_kind,
             isolation_env_files=isolation_env_files,
             startup_profile=existing_session.startup_profile if existing_session is not None else None,
-            handoff_prompt=existing_session.prompt
-            if existing_session
-            else prompt
-            if isinstance(prompt, str)
-            else handoff_prompt,
+            handoff_prompt=existing_session.prompt if existing_session else launch_request,
         )
         confirmed_connection = (
             await connection_kind_records.inherited_claude(child_environment.inherited(), cwd)
@@ -508,11 +506,7 @@ class ClaudeServerManager(ClaudeStream):
                     api_env_file=api_env_file,
                     connection_kind=connection_kind,
                     existing_session=existing_session,
-                    request_prompt=request_prompt
-                    if request_prompt is not None
-                    else prompt
-                    if isinstance(prompt, str)
-                    else handoff_prompt,
+                    request_prompt=launch_request,
                     result_contract_recovery_consumed=result_contract_recovery_consumed,
                     adopted_client=adopted_client,
                     confirmed_connection=confirmed_connection,
