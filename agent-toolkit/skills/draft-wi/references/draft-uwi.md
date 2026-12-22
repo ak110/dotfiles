@@ -69,7 +69,7 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 <!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.md「出力」。手動編集しない。 -->
 ### 質問の事前判定の返却契約
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従い、次のどちらかの形式のみを返す。
+`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従い、次のいずれかの形式のみを返す。
 
 ```text
 判定: ask_user
@@ -80,8 +80,22 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 判定: agent_decides
 理由: <起草者が判断する事項と根拠>
 ```
+
+```text
+判定: rewrite
+理由: <画面だけでは分からないことと、足すか書き直す箇所>
+```
 <!-- return-contract:uwi-question-review:end -->
 
 `process-wi`・`process-loop`・`atk run-skill`で新規質問UWIを保存する前は、GLATasksの方針確認を除いて`uwi-question-review`を1回起動する。
-`agent_decides`なら自分で決め、`ask_user`なら`frontmatter.question_review`に`status: ask_user`と`reason`を記して保存する。
-担当を起動できない時は必須の問いだけ、同じ欄に`status: unavailable`を置き、`reason`に起動できない理由を書いて保存する。
+返った判定に応じて次を行う。
+
+- `ask_user`: 質問JSONの`frontmatter`に`"question_review": {"session": "<判定担当のsession_id>"}`を書いて保存する。
+  判定と理由は`atk`が担当のセッションの記録から取り込むため、自分では書かない。
+- `agent_decides`: 保存せず、理由に沿って自分で決める。
+- `rewrite`: 理由が示す箇所を直し、同じ担当へ`send_message`で直した原稿の判定を頼む。
+
+担当を起動できない時は必須の問いだけ、`question_review`に`status: unavailable`と、`reason`に起動できない理由を書いて保存する。
+
+報告の「要判断」の項目は、質問の原稿ではなく判断の材料として扱う。
+先に`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で分け、自分で決められるものは決めて進める。
