@@ -29,28 +29,6 @@ Auto mode could not check some actions Claude tried, so they did not run: Bash. 
 同じ背景タスクは、警告1行だけを持つ1回目の`completed`通知の後、呼び出し元がターンを終えてから、結果本文を伴う2回目の`completed`通知を送った。
 再検証は背景タスクの通知と`ps -eo pid,etimes,args`の結果を比較し、同じ待機プロセスの生存と後続の`atk agents wait`の終了コードを確認する。
 
-## agent-toolkit/skills/host-claude-code/SKILL.md：稼働状態の観測と継続依頼：2026年10月9日
-
-2026年10月9日、Claude Code 2.1.295で、メインが`Agent`を使って背景の委譲先1件を起動した。
-委譲先の作業は`sleep 5; echo`を4回実行するだけとした。
-稼働中の`output_file`へ`stat`と`stat -L`を対にして6秒間隔で3回実行した。
-リンク自体はサイズ153バイト・更新時刻10:49:55.606955323で固定だった。
-リンク先は通常ファイルで、サイズ231295、334100、337929バイト、更新時刻10:49:58、10:50:05、10:50:13へ進んだ。
-再検証ではClaude Codeのバージョンを記録し、同じ背景作業を`Agent`で起動する。
-起動結果の`output_file`へ`stat -c '%s %y %F'`と`stat -L -c '%s %y %F'`を同じ間隔で対にして実行し、リンク自体とリンク先の値を比較する。
-補助観測の更新は終了判定へ代用しない。
-
-## agent-toolkit/skills/host-claude-code/SKILL.md：バックグラウンドタスクの起動形（Claude Code）：2026年9月2日
-
-2026年9月2日に別のセッションが起動した背景ジョブの実行識別子を`TaskOutput`へ渡すと、`No task found with ID`で拒否された。
-一方、そのジョブの出力ファイルには絶対パスで到達でき、全出力と`[exited with code 0]`が残っていた。
-再検証は同じ形でバックグラウンド実行し、終了済みセッションが残した出力ファイルを絶対パスで読めることと、同じ実行識別子を`TaskOutput`が解決できないことを対にして確認する。
-
-## agent-toolkit/skills/host-claude-code/SKILL.md：バックグラウンドタスクの起動形（Claude Code）：2026年9月4日
-
-2026年9月4日、Claude Code 2.1.260で、終了コード7で終わる`run_in_background=true`のBashについて、起動結果が返した出力ファイルは出力の全量と`[exited with code 7]`を保持した。
-再検証は同じ形で終了コード7のBashを背景実行し、出力ファイルの全量と終了表示を確かめる。
-
 ## agent-toolkit/skills/delegate/references/wait.md：完了通知を待ってターンを終える場合：2026年10月10日
 
 Claude Code公式資料「Keep Claude working toward a goal」の「Background work defers evaluation」（<https://code.claude.com/docs/en/goal>、2026年10月10日取得）を読んだ。

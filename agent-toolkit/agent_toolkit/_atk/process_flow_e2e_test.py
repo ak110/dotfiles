@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import sys
 import threading
 from typing import Any
@@ -205,7 +206,6 @@ def test_integration_manifest_examples_from_help_are_accepted(flow: _Flow, examp
         "<保存済み計画の絶対パス>": str(saved),
         "<WIファイル名>": first,
         "<対象リポジトリの絶対パス>": str(flow.repo),
-        "<レビュー済みHEAD>": head,
         "<採用の根拠>": "ヘルプの例で統合を検収した",
     }
     commands = {("<検証コマンド>", "<引数>"): [sys.executable, "-c", "pass"]}
@@ -230,6 +230,33 @@ def test_integration_manifest_examples_from_help_are_accepted(flow: _Flow, examp
     assert code == 0 and result["phase"] == "finalized", err
     assert _rows(selection)[first]["統合状態"] == "統合済み"
     assert _state(flow, first) == ("adopted" if example == "saved-plan-and-adopt" else "processing")
+
+
+@pytest.mark.cpu_limit(2.0, reason="2件の実装から統合と採用までを公開CLIで通す。")
+def test_help_example_records_only_the_commit_of_each_wi(flow: _Flow) -> None:
+    """20261222-114312-004: レビュー済みHEADを全件へ渡す例が、他のWIのcommitを対応commitに残した。  pyfltr: allow-comment"""
+    first, _others, selection = _initial_two_lanes(flow)
+    second = _add_awi(flow, "second")
+    code, out, err = _merge(flow, selection, {second: "lane-01"}, "addition")
+    assert code == 0, out + err
+    record = _create_lane(flow, selection, "lane-01")
+    commits = {wi: _implement(flow, record, wi) for wi in (first, second)}
+    _review(flow, record, first)
+    [example] = [line for line in _help_lines(flow, "lane", "integrate") if line.startswith('{"plans"') and "adopt" in line]
+    [row] = json.loads(example)["wis"]
+    rows = []
+    for wi in commits:
+        values = {"<WIファイル名>": wi, "<対象リポジトリの絶対パス>": str(flow.repo), "<採用の根拠>": "統合を検収した"}
+        [command] = row["commands"]
+        rows.append(
+            {"name": wi, "commands": [lane_integration_steps.atk_script(*(_fill(part, values) for part in command[1:]))]}
+        )
+    code, result, err = _integrate(flow, record, commits[second], _manifest(flow, rows))
+    assert code == 0 and result["phase"] == "finalized", err
+    for wi, commit in commits.items():
+        shown = flow.ok("wi", "show", wi, "--skip-pull")
+        for other in commits.values():
+            assert (git_repository.git_output(flow.repo, "rev-parse", "--short", other) in shown) == (other == commit), shown
 
 
 @pytest.mark.cpu_limit(2.0, reason="選定・統合・延期adopt・追加の選定を公開CLIで通す。Linuxの所有CPUの観測は0.90秒。")
@@ -386,6 +413,32 @@ def test_restart_review_drops_one_wi_from_multi_wi_candidate(flow: _Flow) -> Non
     assert (flow.repo / "src" / f"{_stem(flow, first)}.py").is_file()
     assert not (flow.repo / "src" / f"{_stem(flow, second)}.py").exists()
     assert _state(flow, first) == "adopted" and _state(flow, second) == "processing"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Gitのhookから統合のプロセスを強制終了する準備がPOSIXのシグナルを使う")
+@pytest.mark.cpu_limit(5.0, reason="統合先の更新の直後に別プロセスの統合を強制終了し、同じコマンドで採用まで再開する。")
+def test_integration_resumes_after_kill_just_after_target_update(flow: _Flow) -> None:
+    first, _, record, head = _one_lane(flow)
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+    pid = flow.tmp / "pid"
+    hook = flow.repo / ".git" / "hooks" / "post-merge"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(f"#!/bin/sh\nkill -9 $(cat '{pid}')\n", encoding="utf-8")
+    hook.chmod(0o755)
+    argv = ("lane", "integrate", "--record", record["record_path"], "--reviewed-head", head, "--manifest", str(manifest))
+    with subprocess.Popen(
+        lane_integration_steps.atk_script(*argv, "--run-verification"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    ) as process:
+        pid.write_text(str(process.pid), encoding="utf-8")
+        output, _ = process.communicate(timeout=60)
+    hook.unlink()
+    assert process.returncode == -9, output
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head
+    assert json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]["phase"] == "verified"
+
+    code, result, err = _integrate(flow, record, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", (result, err)
+    assert _state(flow, first) == "adopted"
 
 
 @pytest.mark.cpu_limit(2.0, reason="他レーンによる先行統合の後のマージなしの統合を公開CLIで通す。")

@@ -208,8 +208,8 @@ class StartRequests:
                 return record
         return None
 
-    async def same_owner(self, recorded: str | None, caller: str) -> bool:
-        return recorded is not None and await run_file_operation(self._same_owner, recorded, caller)
+    async def same_owner(self, recorded: str | None, caller: str | None) -> bool:
+        return recorded is not None and caller is not None and await run_file_operation(self._same_owner, recorded, caller)
 
     def _same_owner(self, recorded: str, caller: str) -> bool:
         return recorded == caller or recorded in orchestrator_identity.owner_conversations(caller, self._state_root)
@@ -241,12 +241,9 @@ class StartRequests:
                         resolution = session_registry.resolve(candidate, state_root=self._state_root)
                     except ValueError:
                         return record
-                    ended = resolution.state in {
-                        session_registry.Resolution.TERMINAL,
-                        session_registry.Resolution.RELEASED,
-                    }
+                    ended = resolution.phase in session_registry.END_PHASES | session_registry.RELEASED_PHASES
                     status = resolution.resume_info.status if resolution.resume_info is not None else None
-                    if resolution.state is session_registry.Resolution.RUNNING or (ended and status not in {None, "failed"}):
+                    if resolution.phase in session_registry.ACTIVE_PHASES or (ended and status not in {None, "failed"}):
                         record = service_types.started(record, {"session_id": candidate, "cwd": record["cwd"]})
                         session_registry.finish_handoff(predecessor, candidate, state_root=self._state_root)
                     elif ended and status == "failed":

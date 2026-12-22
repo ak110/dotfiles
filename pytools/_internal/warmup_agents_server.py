@@ -489,7 +489,11 @@ def _service_root(command: Sequence[str]) -> Path | None:
 
 
 def _shared_target(commands: Sequence[Sequence[str]]) -> Path | None:
-    roots = [root for command in commands if (root := _service_root(command)) is not None]
+    roots = [
+        root
+        for command in commands
+        if (root := _service_root(command)) is not None and service_distribution.native_root(root) == root
+    ]
     return max(
         roots, key=lambda root: agents_generation_index.version_tuple(service_forward.plugin_version(root)), default=None
     )

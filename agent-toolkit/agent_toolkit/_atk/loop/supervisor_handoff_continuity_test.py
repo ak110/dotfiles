@@ -190,6 +190,23 @@ def test_a_long_handoff_without_headings_points_to_the_rest(tmp_path: pathlib.Pa
     assert "見出しはない。1行目から読む" in prompt and "a" * 100 not in prompt
 
 
+def test_children_of_retired_orchestrators_are_taken_over_until_it_succeeds(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    assert not ops.taken_over, "最初の世代には前任がない"
+    ops.status[orchestrator] = "completed"
+    _request_handoff(tmp_path, orchestrator)
+    ops.take_over_failures = ["管理サービスが応答しない"]
+    supervisor.step(NOW + 10, "gen-1")
+    assert supervisor.state.orchestrator != orchestrator and orchestrator in ops.stopped
+    supervisor.step(NOW + 40, "gen-1")
+    assert ops.taken_over == [orchestrator] and supervisor.state.children_from == orchestrator
+
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW + 70, "gen-1")
+    supervisor.step(NOW + 100, "gen-1")
+    assert ops.taken_over == [orchestrator, orchestrator], "起動し直した後も引き取り、済んだら繰り返さない"
+
+
 @pytest.mark.parametrize("failed_launch", [False, True])
 def test_a_written_handoff_reaches_the_successor_of_a_failed_predecessor(
     tmp_path: pathlib.Path, ops: FakeOps, failed_launch: bool

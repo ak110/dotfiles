@@ -79,7 +79,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   row.append(reading);
   if (budget.reason) row.append(note(budget.reason));
   const prediction = limited ?
-    forecast({used_percent: 100 * ratio, resets_at: end, duration_seconds: 7 * DAY, observed_at: timing.observed}, now) :
+    forecast({used_percent: 100 * ratio, resets_at: timing.end, duration_seconds: 7 * DAY, observed_at: timing.observed}, now) :
     {kind: "missing"};
   // pyfltr: allow-comment 週の目盛りは期間が分かる行にだけ描く（週の長さを渡さなければ目盛りを描かない）。
   const duration = Number.isFinite(end) ? 7 * DAY : undefined;

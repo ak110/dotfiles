@@ -309,11 +309,9 @@ class AgentsOperations:
 
     def release_predecessor(self, session_id: str) -> bool:
         record = session_registry.resolve(session_id)
-        if record.resume_pending or record.inferred_terminal:
-            return False
-        if record.state == session_registry.Resolution.RELEASED and record.released_reason == "stopped":
+        if record.phase is session_registry.Phase.STOPPED:
             return True
-        if record.state not in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED):
+        if record.phase not in {session_registry.Phase.ENDED, session_registry.Phase.EXPIRED}:
             return False
         if record.resume_info is None or record.resume_info.status not in ("completed", "failed", "interrupted"):
             return False
@@ -327,6 +325,18 @@ class AgentsOperations:
         except OSError, ValueError, subprocess.SubprocessError:
             return False
         return result.returncode == 0
+
+    def take_over_children(self, predecessor: str) -> str | None:
+        arguments = json.dumps({"predecessor_session_id": predecessor})
+        try:
+            self._ensure_service()
+            result = children.atk(
+                ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
+            )
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            return str(error)
+        ok, detail = children.outcome(result)
+        return None if ok else detail
 
     def info(self, session_id: str) -> sv.SessionInfo:
         try:

@@ -93,7 +93,7 @@ def diagnose(
     own_root_session_id: str | None,
     state_root: pathlib.Path | None = None,
 ) -> OwnerLost | None:
-    if resolution.state is not session_registry.Resolution.RUNNING or not resolution.live_executors:
+    if resolution.phase is not session_registry.Phase.RUNNING or not resolution.live_executors:
         return None
     ownership = session_registry.running_ownership(
         resolution,

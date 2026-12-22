@@ -128,7 +128,3 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が`rust-lint`（Rustとfixture）と`browser-e2e`（Pythonとserve）を選び、文書だけの変更では両方を省く。
 共有設定、未知の変更、比較不能、初回push、`master`・`develop`・release branch・`ci-candidate/*`へのpushは両方を実行する。
-
-## 統合時の検証の実装と観測
-
-統合時に選ぶ試験と再実行の条件は `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合時の検証の実装と観測」に従う。

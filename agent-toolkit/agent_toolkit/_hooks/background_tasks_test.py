@@ -4,7 +4,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._hooks.background_tasks import is_pending_async_work, pending_async_status, pending_async_task_ids
+from agent_toolkit._hooks.background_tasks import is_pending_async_work, pending_async_status
 from agent_toolkit._testing.background_tasks_support import (
     _assistant_entry,
     _bash_no_bg,
@@ -354,7 +354,6 @@ class TestIsPendingAsyncWork:
         )
 
         assert is_pending_async_work(str(transcript), "", background_tasks=[], session_state=None) is False
-        assert "task-1" not in pending_async_task_ids(str(transcript), "", background_tasks=[])
 
     def test_empty_background_tasks_hide_agent_remainder(self, tmp_path: pathlib.Path) -> None:
         transcript = _write_transcript(

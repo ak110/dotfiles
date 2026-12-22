@@ -128,7 +128,7 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 ### 工程別モデル設定
 
 作業の性質に応じ`agent-toolkit:delegate/references/model-settings.md`の`model_type`（`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`）を選ぶ。
-モデル別の特徴は`agent-toolkit:delegate/references/model-reputation.md`、利用上限時の代替候補の選び方は`agent-toolkit:delegate/references/delegation-recovery.md`を参照する。
+モデル別の特徴は`agent-toolkit:delegate/references/model-reputation.md`を参照する。
 役割`task`では役割宣言の工程が使われるため通常`model_type`を省き、設定候補外への切り替えはユーザー明示指定または全候補週間上限（`fallback_failure`）に限定する（`Agent`代替時は`atk config usage --json`の先頭`claude:`候補を使う）。
 執筆（`write`）は指定候補の全てが使えなくても別のモデルに切り替えず、依頼元が自分で仕上げる。
 
@@ -161,10 +161,9 @@ WIでユーザーが実装モデルを指定した時は、`exec`の`対象WI`�
 
 #### 候補列と設定の確認・変更
 
-接続・予算・`account_settings`等の共有設定変更（`atk config set`）はユーザーの明示指示または承認UWIがある場合に限る。
+接続・課金の設定（予算・アカウント・`account_settings`・`claude_code_mode`）の変更は、ユーザーの明示指示か承認がある場合に限り、対話中のClaude Codeでは直前の確認、確認を出せない実行では`atk config approval-request`で承認を得る。
 工程別モデルの保存値は同じprivate-notesを使う全端末で共有し、一時指定は設定した端末にだけ適用する。
-工程別モデル（`*_models`）の保存値と一時指定は、ユーザーが変更を指示した工程だけを変える。
-対話中のClaude Codeでは直前に確認し、Codexや委譲先など確認を出せない実行では`atk config approval-request`で承認を得る。
+`write_models`は、日本語のうまさは評判などを調べないと分からないため、基本はユーザーが選んだ値を使う。
 
 #### modelとreasoning effort
 

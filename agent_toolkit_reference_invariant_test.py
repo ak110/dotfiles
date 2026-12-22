@@ -44,15 +44,11 @@ def _names_retired_skill(reference: str, skills: tuple[str, ...]) -> bool:
     )
 
 
-_SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_records.py")
+_CANDIDATE_USERS = pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_evidence_candidates_users.py")
 
 
 _ALLOWED_UNRESOLVED_REFERENCES = {
-    (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS),
-    (
-        f"{_PLUGIN_PREFIX}:process-wi-all-repos",
-        pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_evidence_candidates_users.py"),
-    ),
+    (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _CANDIDATE_USERS),
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/session_review.py")),
     (f"{_PLUGIN_PREFIX}:session-review", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")),
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")),
@@ -65,7 +61,6 @@ _ALLOWED_UNRESOLVED_REFERENCES = {
         pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
     ),
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")),
-    (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS),
     (
         f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/termination_evidence.py",
         pathlib.Path("docs/development/audit-records-hooks-lifecycle.md"),
@@ -129,7 +124,7 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     ]
     location = f"{source}:" + (f"{','.join(lines)}:" if lines else "")
     if _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
-        return f"{location} 廃止したスキル参照 {reference}。agent-toolkit:atk-mode/SKILL.md「場面とスキル」から移設先を選ぶ。"
+        return f"{location} 廃止したスキル参照 {reference}。今あるスキルの`description`から移設先を選ぶ。"
     if reference == f"{_PLUGIN_PREFIX}/share/session-conversation-extraction.md":
         return (
             f"{location} 廃止した参照 {reference}。"
@@ -238,13 +233,11 @@ def test_duration_node_ids_are_not_current_skill_invocations(tmp_path: pathlib.P
 
 
 def test_codex_snapshot_accepts_known_legacy_references(tmp_path: pathlib.Path) -> None:
-    source = _codex_snapshot_path(_SESSION_RECORDS)
+    source = _codex_snapshot_path(_CANDIDATE_USERS)
     assert source is not None
     target = tmp_path / source
     target.parent.mkdir(parents=True)
-    legacy = f"{_PLUGIN_PREFIX}:exit-session"
-    startup = f"{_PLUGIN_PREFIX}:process-wi-all-repos\n" * 2
-    target.write_text(startup + legacy, encoding="utf-8")
+    target.write_text(f"{_PLUGIN_PREFIX}:process-wi-all-repos\n" * 2, encoding="utf-8")
 
     assert not _unresolved_references(tmp_path, [source])
 

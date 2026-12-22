@@ -1,7 +1,7 @@
-"""`agent-toolkit:commit-changes/references/history-rewrite.md`が指示するautosquashのコマンドを、実Gitの一時リポジトリで実行して確かめる。
+"""`agent-toolkit:commit-changes/SKILL.md`が指示するautosquashのコマンドを、実Gitの一時リポジトリで実行して確かめる。
 
 環境変数`AGENT_TOOLKIT_TEST_GIT`で最低版のGitを指定すると、同じ手順を最低版で実行できる
-（`agent_toolkit/_testing/isolation.py`）。
+（`agent_toolkit/_testing/isolation.py`）。  pyfltr: allow-comment
 """
 
 import os
@@ -12,12 +12,12 @@ import shlex
 from agent_toolkit._atk import run_script
 from agent_toolkit._testing import git_repository
 
-_HISTORY_REWRITE = run_script.PLUGIN_ROOT / "skills/commit-changes/references/history-rewrite.md"
+_COMMIT_CHANGES = run_script.PLUGIN_ROOT / "skills/commit-changes/SKILL.md"
 
 
 def _autosquash_command(base: str) -> list[str]:
     """手順書が指示するautosquashのコマンドを、`<base>`を置き換えた引数列で返す。"""
-    text = _HISTORY_REWRITE.read_text(encoding="utf-8")
+    text = _COMMIT_CHANGES.read_text(encoding="utf-8")
     found = re.findall(r"`GIT_SEQUENCE_EDITOR=: (git [^`]*<base>)`", text)
     assert len(found) == 1, found
     return [base if token == "<base>" else token for token in shlex.split(found[0])]

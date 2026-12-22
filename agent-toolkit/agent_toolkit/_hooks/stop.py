@@ -261,10 +261,10 @@ def _waits_for_input(session_id: str, payload: dict) -> bool:
 
 def _has_running_delegations(session_id: str) -> bool:
     for child in sorted(work_contract.owned_delegations(session_id)):
-        state = session_registry.resolve(child).state
-        if state is session_registry.Resolution.RUNNING:
+        phase = session_registry.resolve(child).phase
+        if phase in session_registry.ACTIVE_PHASES:
             return True
-        if state is session_registry.Resolution.UNREADABLE:
+        if phase is session_registry.Phase.UNREADABLE:
             raise ValueError(f"委譲先{child}の登録を読めない")
     return False
 

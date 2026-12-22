@@ -184,10 +184,15 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             resolution, executing = expected, bool(expected.live_executors)
         else:
             resolution, executing = await run_file_operation(_terminal_record, identifier, self.directory.parent.parent)
-            if resolution.state is not session_registry.Resolution.TERMINAL:
+            if resolution.phase not in session_registry.END_PHASES:
                 return False
         instance = resolution.server_instance
-        if resolution.resume_pending or instance is None or instance == self.target["server_instance"] or executing:
+        if (
+            resolution.phase is session_registry.Phase.RESUMING
+            or instance is None
+            or instance == self.target["server_instance"]
+            or executing
+        ):
             return False
         target = self._known_owner(instance)
         if target is None or target["generation"] == self.generation:
@@ -253,9 +258,8 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             resolution, executing = await run_file_operation(_terminal_record, identifier, state_root)
             moving = self._moving.get(identifier)
             if (
-                resolution.state is not session_registry.Resolution.TERMINAL
+                resolution.phase not in session_registry.END_PHASES
                 or resolution.server_instance != self.target["server_instance"]
-                or resolution.resume_pending
                 or executing
                 or (moving is not None and not moving.done())
             ):
@@ -300,7 +304,9 @@ class ServiceSessionControl(ServiceLocalSessionControl):
         requesting, _environment, _native = self.managers.caller_identity(caller, params)
         transfer = await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)
         expected = parent if transfer is None else transfer.owner
-        if requesting != expected or (transfer is not None and parent != transfer.physical_parent):
+        if not await self.start_requests.same_owner(expected, requesting) or (
+            transfer is not None and parent != transfer.physical_parent
+        ):
             return {"move_required": True}
         return await self.owned_call(parent, caller, params, recover=True)
 
@@ -314,7 +320,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             owners = await self._handoff_owners(parent, identifier, manager=manager)
             if current is None:
                 info = await run_file_operation(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
-                if info.state is session_registry.Resolution.UNREADABLE:
+                if info.phase is session_registry.Phase.UNREADABLE:
                     raise ValueError("sessionの登録を読み取れません")
                 retained = info.resume_info or info.handoff_info
                 predecessor = retained.launch_info.handoff_predecessor if retained is not None else None
@@ -421,7 +427,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                     requesting, _environment, _native = self.managers.caller_identity(caller, params)
                     if (
                         owner.server_instance != self.target["server_instance"]
-                        or requesting != (parent if transfer is None else transfer.owner)
+                        or not await self.start_requests.same_owner(parent if transfer is None else transfer.owner, requesting)
                         or session is not conversation.manager.sessions.get(identifier)
                         or stopped is not None
                         and stopped is not conversation.manager.stopped_sessions.get(identifier)
@@ -452,7 +458,10 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                     conversation.manager._caller_context = conversation.caller
                 else:
                     requesting, _environment, _codex = self.managers.caller_identity(caller, params)
-                    if requesting != transfer.owner or parent != transfer.physical_parent:
+                    if (
+                        not await self.start_requests.same_owner(transfer.owner, requesting)
+                        or parent != transfer.physical_parent
+                    ):
                         raise delivery_class.mark(
                             ownership.transferred_error(identifier, transfer.owner), delivery_class.REJECTED
                         )
@@ -543,7 +552,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
                 transfer = await run_file_operation(ownership.lookup, identifier, root)
                 if transfer is not None:
                     authority, _environment, _native = self.managers.caller_identity(caller, params)
-                    if authority != transfer.owner:
+                    if not await self.start_requests.same_owner(transfer.owner, authority):
                         raise delivery_class.mark(
                             ownership.transferred_error(identifier, transfer.owner), delivery_class.REJECTED
                         )
@@ -649,7 +658,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             raise delivery_class.mark(
                 ActionableError(f"{error} 要求は未配送です。", next_action=error.next_action), delivery_class.RESENDABLE
             )
-        if os.name == "nt" and resolution.state is session_registry.Resolution.RUNNING:
+        if os.name == "nt" and resolution.phase in session_registry.ACTIVE_PHASES:
             raise delivery_class.mark(
                 ActionableError(
                     Check.OWNER.explain(f"session {identifier}の所有世代は現在の管理サービスの名前空間にありません"),

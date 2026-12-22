@@ -3,12 +3,12 @@ name: atk-mode
 argument-hint: "[依頼|add-awi-by-user|implement|process-user-comments|process-wi|process-loop|intervene|review-session|export-session] [入力]"
 description: >
   agent-toolkitの共通規範と作業別の手順を示す。作業の前とセッションの圧縮後に起動する。
-  品質原則、ユーザーの方針、用語、場面ごとに使うスキルを示す。`/atk-mode <作業> [入力]`で作業を名指しできる。
+  品質原則、ユーザーの方針、用語、要望に合う手段の選び方を示す。`/atk-mode <作業> [入力]`で作業を名指しできる。
 ---
 
 # atk-mode
 
-agent-toolkitを使う担当が常に守る品質原則・ユーザー方針・用語定義と、作業場面ごとに起動するスキルの地図を示す。
+agent-toolkitを使う担当が常に守る品質原則・ユーザー方針・用語定義と、要望に合う手段の選び方を示す。
 細部の手順はエージェントの裁量に委ね、守る結果・中核手順・原則4の安全境界に集中する。
 
 ユーザーはあなたを愛している。
@@ -51,7 +51,7 @@ agent-toolkitを使う担当が常に守る品質原則・ユーザー方針・�
    - 実際に拒否された権限と、課金・規約違反・安全上の実害が明確な制限を守る。
      拒否を迂回すると権限境界を破るため迂回せず、許された代替手段で作業を続ける。
    - 有効な秘匿値は漏洩による不正利用や課金を防ぐため出力・記録・公開から除き、所在だけを伝える。
-   一時物、再生成できる成果物、認可済みの操作、ダミー値など実害のない場面では、形式的な警戒で作業を止めずに進める。
+   エージェントが作り誰も使っていない一時物（終了した別の担当が残したものを含む）、再生成できる成果物、認可済みの操作、ダミー値など実害のない場面では、形式的な警戒で作業を止めずに進める。
 5. **逸脱は情報である。**
    エラー、指摘、失敗、遅い工程、自分の誤りに気付いたら、直す前にbugfixスキルで期待と原因を確かめる。
    採用した自動チェック・上限・レビューの指摘は、それが守る品質を満たす変更で解消する。
@@ -150,7 +150,7 @@ Codexの対話メイン・委譲先・組み込みの子は、process-loopのオ
 Claude Codeの対話メインは操作の区切りで明示圧縮する。
 Claude Codeの委譲先は`agent-toolkit:delegate/references/subagent.md`「返却と終了」で引き継ぎ、`process-loop`オーケストレーターは`atk wi process-loop handoff`で交代する。
 
-## 場面とスキル
+## 手段の選び方
 
 対話のメインは、通常の発話でも作業名を省いた`atk-mode`でも、手段を選ぶ前に要望がかなった状態と、それがいつ要るかを決める。
 ユーザーが決めた目的・要件・選好・認可と、起票だけ・照会だけ・公開しないなどの制限を守り、次の表で比べて間に合うように手段を組み合わせる。
@@ -174,26 +174,8 @@ process-loopに任せると他の作業と統合・CI・リリースをまとめ
 `atk config repos`未登録リポジトリの編集は`agent-toolkit:confirm-with-user/SKILL.md`「未登録リポジトリの編集」で登録承認を得てから行い、登録済み先は`edit`設定（`allow`・`awi`・`deny`）に従う。
 `/atk-mode <作業> [入力]`指定時は`agent-toolkit:<作業>`を起動する。
 
-- add-awi-by-user: 変更要望や不具合指摘をAWIとして起票する。
-- implement: このセッションで結果が要る変更を隔離worktreeで実装・検証・レビューし、公開またはマージ用AWI化する。
-- process-user-comments: AWIのユーザーコメントを整理して本文へ統合する。
-- process-wi: 対象リポジトリのWIを選定から公開まで自律処理する。
-- process-loop: `atk wi process-loop run`のオーケストレーターとして選定・検収・公開を継続判断する。
-- intervene: `process-loop`の状態確認・伝言・停止レーン引き取りを行う。
-- review-session: セッション記録から原因と再発防止策を導く。
-- export-session: セッションをMarkdownへ書き出す。
-
-内部工程では必要に応じて次のスキル（`user-invocable: false`）を使う。
-
-- 受付・対話: `agent-toolkit:intake-request`、`agent-toolkit:interpret-user-input`、`agent-toolkit:confirm-with-user`
-- 報告・作業契約: `agent-toolkit:report-to-user`、`agent-toolkit:work-contract`
-- WI・計画・実装: `agent-toolkit:draft-wi`、`agent-toolkit:review-wi-draft`、`agent-toolkit:manage-wi`、`agent-toolkit:write-plan`
-- 規範・開発文書・AWI・UWI・利用ガイドなどを日本語で起草・改稿する: `agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」
-- 委譲・検証・レビュー: `agent-toolkit:delegate`、`agent-toolkit:verify-changes`、`agent-toolkit:exec-review`、`agent-toolkit:exec-review-reviewer`
-- 表記を一括置換した後は`agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で独立した担当に差分全体の検収を依頼する
-- Git・公開: `agent-toolkit:commit-changes`、`agent-toolkit:publish-changes`、`agent-toolkit:review-external-writes`
-- 実行環境・ホスト: `agent-toolkit:run-commands`、`agent-toolkit:handle-permission-denial`、`agent-toolkit:host-claude-code`、`agent-toolkit:host-codex`
-- 記録照会・プロンプト検証: `agent-toolkit:query-session-records`、`agent-toolkit:refine-prompt`
+規範・開発文書・AWI・UWI・利用ガイドなどを日本語で起草・改稿する時は、`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従う。
+表記を一括置換した後は、`agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で独立した担当に差分全体の検収を依頼する。
 
 品質基準は`agent-basics`の各スキルを参照する。
 運用全体像と配送仕様は`agent-toolkit:atk-mode/references/workflow-overview.md`と`agent-toolkit:atk-mode/references/agent-documents.md`を参照する。

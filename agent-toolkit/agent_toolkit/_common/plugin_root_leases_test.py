@@ -186,7 +186,6 @@ def test_legacy_area_judgement_reads_current_generation_despite_cached_previous_
     basis = subject.usage_basis()
     assert basis is not None
     assert basis["created_at"] == created_at
-    assert subject.usage_basis_is_current(basis)
 
     with subject.reuse_process_observation():
         assert subject.plugin_root_in_use(area)

@@ -58,6 +58,22 @@ def owner_conversations(session_id: str, state_root: pathlib.Path) -> frozenset[
     return frozenset({session_id, supervisor, *(value for value in history if isinstance(value, str) and value)})
 
 
+def supervisor_for(session_id: str, state_root: pathlib.Path) -> str:
+    """今のオーケストレーターならスーパーバイザーの会話ID、それ以外は`session_id`を返す。  pyfltr: allow-comment
+
+    オーケストレーターの`atk agents wait`はスーパーバイザーの会話IDで待つため、担当の引き取り先もそろえる。
+    """
+    return supervisor_of(state_file.current(supervisor_directory(state_root), session_id)) or session_id
+
+
+def retired_orchestrators(supervisor: str, state_root: pathlib.Path) -> frozenset[str]:
+    """`supervisor`がスーパーバイザーの会話の時に、交代したオーケストレーターの全ての会話を返す。  pyfltr: allow-comment"""
+    state = state_file.read(supervisor_directory(state_root))
+    if state is None or supervisor != supervisor_of(state):
+        return frozenset()
+    return owner_conversations(supervisor, state_root) - {supervisor, state.get("orchestrator")}
+
+
 def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     """呼出元が今のオーケストレーターならスーパーバイザーの会話IDで実行し直して終了コードを返し、それ以外はNoneを返す。
 

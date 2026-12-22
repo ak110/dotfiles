@@ -6,7 +6,6 @@ hookの全量・増分読取は`read_transcript_bytes`、待機の末尾観測�
 pyfltr: allow-comment
 """
 
-import collections.abc
 import json
 import os
 import pathlib
@@ -16,7 +15,6 @@ from agent_toolkit._common import message_format
 from agent_toolkit._common.agy_records import normalize_entries
 from agent_toolkit._common.json_lines import split_joined_line, split_lines
 
-_MAX_ENTRIES = 3
 SEND_TO_USER_TOOL_SUFFIX = "__send_to_user"
 """agent-toolkitのMCPが登録する`send_to_user`ツールの名前の末尾。ホストごとの前置名は判定に使わない。"""
 
@@ -45,90 +43,6 @@ def queued_delegation_delivery(attachment: dict[str, typing.Any]) -> str | None:
         return None
     prompt = queued_prompt_text(attachment.get("prompt"))
     return prompt if prompt is not None and message_format.delegation_delivery_body(prompt) is not None else None
-
-
-def iter_latest_assistant_messages(transcript_path: str) -> collections.abc.Iterator[dict]:
-    """直前のアシスタントターンに属するmessage dictを新しい順に生成する。
-
-    以下の制約で1ターンを画定する。
-    - sidechain（subagent）のエントリは除外する
-    - 同一`message.id`を持つ複数エントリ（テキストとツール呼び出しが分割される等）は
-      1ターンとして統合する
-    - アシスタント以外のエントリ・異なる`message.id`のアシスタントエントリが
-      間に介在した時点でターン境界とみなして走査を終える
-    - ハーネスが生成した`isApiErrorMessage`エントリは直前ターンの終端境界とし、
-      APIエラー以前のアシスタント本文へは遡らない
-    - 最大3エントリまでさかのぼる
-
-    transcript読み取りに失敗した場合（空文字列パス・存在しないパス・OSエラーを含む）は
-    空のイテレーターを返す。
-    """
-    lines = read_transcript_lines(transcript_path)
-    if lines is None:
-        return
-    first_msg_id: str | None = None
-    checked_count = 0
-    saw_non_assistant = False
-    for line in reversed(lines):
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError, ValueError:
-            continue
-        if entry.get("isApiErrorMessage"):
-            return
-        if entry.get("type") != "assistant" or entry.get("isSidechain"):
-            if first_msg_id is not None:
-                saw_non_assistant = True
-            continue
-        if saw_non_assistant:
-            return
-        message = entry.get("message")
-        if not isinstance(message, dict):
-            return
-        msg_id = message.get("id", "")
-        if first_msg_id is None:
-            first_msg_id = msg_id
-        elif msg_id and first_msg_id and msg_id != first_msg_id:
-            return
-        checked_count += 1
-        if checked_count > _MAX_ENTRIES:
-            return
-        yield message
-
-
-def iter_latest_assistant_text_messages(transcript_path: str) -> collections.abc.Iterator[dict]:
-    """テキストブロックを持つ直近のアシスタントターンを新しい順に生成する。
-
-    テキストを持たないターンを除いて遡り、最初に見つけたmessage IDと同じエントリを
-    最大3件返す。APIエラーは、それ以前の本文を判定対象にしない終端境界とする。
-    """
-    return latest_assistant_text_messages(read_transcript_entries(transcript_path))
-
-
-def latest_assistant_text_messages(entries: collections.abc.Sequence[dict]) -> collections.abc.Iterator[dict]:
-    target_msg_id: str | None = None
-    yielded_count = 0
-    for entry in reversed(entries):
-        if entry.get("isApiErrorMessage"):
-            return
-        if entry.get("type") != "assistant" or entry.get("isSidechain"):
-            continue
-        message = entry.get("message")
-        if not isinstance(message, dict):
-            continue
-        msg_id = message.get("id", "")
-        if target_msg_id is None:
-            if not visible_assistant_text(message):
-                continue
-            target_msg_id = msg_id if isinstance(msg_id, str) else ""
-        elif target_msg_id and msg_id and msg_id != target_msg_id:
-            return
-        if msg_id != target_msg_id:
-            continue
-        yielded_count += 1
-        if yielded_count > _MAX_ENTRIES:
-            return
-        yield message
 
 
 def read_transcript_bytes(transcript_path: str, *, offset: int = 0) -> bytes | None:

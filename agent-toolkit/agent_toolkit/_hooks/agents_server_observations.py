@@ -847,7 +847,7 @@ def retained_running_session_ids(state: dict, owner_agent_id: str) -> list[str]:
         if (record := session_record(state, identifier)) is not None
         and record.get("owner_agent_id") == owner_agent_id
         and not record.get("kill_requested")
-        and session_registry.resolve(identifier).state is session_registry.Resolution.RUNNING
+        and session_registry.resolve(identifier).phase in session_registry.ACTIVE_PHASES
     )
 
 

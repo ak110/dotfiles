@@ -8,10 +8,23 @@ from agent_toolkit._git import worktrees as git_worktrees
 lazy from agent_toolkit._atk.managed_temp import trial_registry
 
 
+def handed_off(record: dict[str, typing.Any], head: str) -> bool:
+    """この先端の成果を公開担当へ引き渡し終えたかを、引き渡しの記録だけで返す。
+
+    送信とCIの成功は記録の前に確かめてある。WIと一時枝は公開担当が後で変えるため見ない。  pyfltr: allow-comment
+    """
+    handoff = record.get("handoff")
+    if not handoff or handoff["head"] != head:
+        return False
+    current = _lane_records.allocation(dict(record))
+    remaining = set(current["lane_wis"]) - set(current["processed_wis"])
+    return remaining <= {*handoff["finished"], *handoff["unfinished"]}
+
+
 def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
     """レーンbranchの成果が統合先から辿れることを確かめる。
 
-    最終化で記録した先端、祖先、内容の完全一致か、引き渡した枝の先端との一致で認める。  pyfltr: allow-comment
+    最終化で記録した先端、祖先、内容の完全一致か、引き渡しの記録で認める。  pyfltr: allow-comment
     """
     if _lane_records.common(repo) != record["common_dir"]:
         raise ValueError(Check.DATA.explain("repoのGit共通ディレクトリが所有記録と異なる"))
@@ -24,11 +37,8 @@ def prove(record: dict[str, typing.Any], repo: pathlib.Path) -> dict[str, str]:
     integration = record.get("integration")
     if isinstance(integration, dict) and integration.get("phase") == "finalized" and integration.get("new_head") == head:
         return {"head": head, "base_head": base_head, "basis": "finalized"}
-    handoff = record.get("handoff")
-    if handoff and handoff["head"] == head:
-        ref = f"refs/heads/{handoff['merge_branch']}"
-        if _lane_records.git(repo, "ls-remote", "--refs", "origin", ref).partition("\t")[0] == head:
-            return {"head": head, "base_head": base_head, "basis": "handoff"}
+    if handed_off(record, head):
+        return {"head": head, "base_head": base_head, "basis": "handoff"}
     return prove_heads(repo, head, base_head)
 
 

@@ -9,7 +9,14 @@ import weakref
 from abc import abstractmethod
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._agents_server import retained_results, service_io, service_state, service_transport, shared_layout
+from agent_toolkit._agents_server import (
+    retained_results,
+    service_io,
+    service_state,
+    service_transport,
+    shared_layout,
+    turn_state,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._common import session_registry
@@ -125,20 +132,14 @@ class ServiceAdoption:
 
     async def _ended_unadopted(self, snapshot: dict) -> bool:
         session = service_state.restore(snapshot)
-        if (
-            not session.terminal
-            or session.awaiting_auto_resume
-            or session.turn_start_ambiguous
-            or session.effort_resuming
-            or session.effort_resume_turn == session.turn_seq
-            or (session.executor_process is not None and session.executor_process.exists())
+        if session.phase not in {turn_state.TurnPhase.UNCLOSED, turn_state.TurnPhase.ENDED} or (
+            session.executor_process is not None and session.executor_process.exists()
         ):
             return False
         state_root = self.directory.parent.parent
         resolution = await run_file_operation(session_registry.resolve, session.session_id, state_root=state_root)
         if (
-            resolution.state in {session_registry.Resolution.RUNNING, session_registry.Resolution.UNREADABLE}
-            or resolution.resume_pending
+            resolution.phase in {*session_registry.ACTIVE_PHASES, session_registry.Phase.UNREADABLE}
             or resolution.recorded_turn_seq not in {None, session.turn_seq}
             or any(process.exists() for process in resolution.executor_processes)
         ):

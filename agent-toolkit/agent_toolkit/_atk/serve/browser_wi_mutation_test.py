@@ -223,8 +223,11 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
     finally:
         release.set()
 
-    await detail.wait_for(state="hidden")
-    await playwright.async_api.expect(page.locator("#operation-notice-message")).to_have_text(f"{key}{case.message}")
+    # 回答は開いたまま結果を出し、ほかの操作は閉じて通知する。  pyfltr: allow-comment
+    answering = case_name in {"answer", "answer-auto-adopt"}
+    message = "#detail-announcement" if answering else "#operation-notice-message"
+    await playwright.async_api.expect(page.locator(message)).to_have_text(f"{key}{case.message}")
+    await playwright.async_api.expect(detail).to_be_visible(visible=answering)
     assert await page.evaluate("window.__selfWriteWarnings") == []
     if case.final_state is None:
         assert not list(harness.root.rglob("target.md"))
@@ -234,7 +237,7 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
         saved = saved_path.read_text(encoding="utf-8")
         if case_name == "save":
             assert saved == case.content + "\n保存追記\n"
-        elif case_name in {"answer", "answer-auto-adopt"}:
+        elif answering:
             assert case.field is not None
             answer = saved.split("<!-- ユーザーはこの行以降に回答を追記する -->\n", 1)[1]
             answer = answer.split("\n## 処理結果\n", 1)[0]
@@ -246,6 +249,7 @@ async def test_detail_mutation_self_write_does_not_warn(browser_harness: _Browse
             assert "変更操作の対象" in saved
     if case_name == "answer-auto-adopt":
         assert "その対応で問題無い" in _entry_path(harness.root, "target.md").read_text(encoding="utf-8")
+        await page.keyboard.press("Escape")
         await _open_filters(page)
         await page.locator("#state-filter").select_option("all")
         await page.locator('.entry-select[data-key="target.md"]').wait_for(state="visible")
@@ -528,6 +532,8 @@ async def test_detail_save_response_lost(browser_harness: _BrowserHarness, opera
 
     requests: list[int | None] = []
     watcher = recovery.startswith("watch-")
+    result = page.locator("#detail-announcement" if operation == "answer" else "#operation-notice-message")
+    watched = detail.locator("#detail-announcement" if operation == "answer" else "#detail-status")
     if watcher:
         await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
         await _record_self_write_warnings(page)
@@ -567,12 +573,13 @@ async def test_detail_save_response_lost(browser_harness: _BrowserHarness, opera
             await playwright.async_api.expect(page.locator(case.field[0])).to_have_value(new_value)
 
     if recovery == "watch-during":
-        await playwright.async_api.expect(detail.locator("#detail-status")).to_contain_text("入力は保存済み")
+        await playwright.async_api.expect(watched).to_contain_text("入力は保存済み")
     if recovery == "retry-unsent":
         assert requests == [None]
         assert path.read_text(encoding="utf-8") == initial
         await submit.click()
-        await playwright.async_api.expect(detail).to_be_hidden()
+        await playwright.async_api.expect(result).to_contain_text("回答しました" if operation == "answer" else "保存しました")
+        await playwright.async_api.expect(detail).to_be_visible(visible=operation == "answer")
     else:
         assert requests == [200]
 
@@ -586,12 +593,12 @@ async def test_detail_save_response_lost(browser_harness: _BrowserHarness, opera
         ) as retry_response:
             await submit.click()
         assert (await retry_response.value).status == 409
-        await playwright.async_api.expect(page.locator("#operation-notice-message")).to_contain_text("入力は保存済み")
+        await playwright.async_api.expect(result).to_contain_text("入力は保存済み")
         assert path.read_text(encoding="utf-8") == saved
     if watcher:
         if recovery == "watch-after":
             harness.current_state.publish()
-        await playwright.async_api.expect(detail.locator("#detail-status")).to_contain_text("入力は保存済み")
+        await playwright.async_api.expect(watched).to_contain_text("入力は保存済み")
         await playwright.async_api.expect(alert).to_be_hidden()
         await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(marker)
         assert await page.evaluate("window.__selfWriteWarnings") == []
@@ -664,7 +671,7 @@ async def test_uwi_question_heading_and_answer_controls(
     assert harness.operations.answer_calls == 0
     assert path.read_text(encoding="utf-8") == initial
     await detail.locator("#save-answer-button").click()
-    await playwright.async_api.expect(page.locator("#operation-notice-message")).to_contain_text("回答しました")
+    await playwright.async_api.expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
     assert harness.operations.answer_calls == 1
     assert path.read_text(encoding="utf-8").endswith(answer + "\n")
 
@@ -683,7 +690,9 @@ async def test_answered_uwi_can_be_returned_to_waiting(browser_harness: _Browser
     await expect(field).to_have_value("旧回答")
     await field.fill("")
     await detail.locator("#save-answer-button").click()
-    await expect(page.locator("#operation-notice-message")).to_contain_text("回答を削除しました")
+    await expect(page.locator("#detail-announcement")).to_contain_text("回答を削除しました")
+    await expect(field).to_have_value("")
+    await page.keyboard.press("Escape")
     assert "旧回答" not in path.read_text(encoding="utf-8")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     row = page.locator('.entry-select[data-key="previously-answered.md"]')

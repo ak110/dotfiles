@@ -515,14 +515,14 @@ def test_a_payg_session_that_ended_without_usage_is_noticed(
     monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda _root=None: entry.parent)
     monkeypatch.setattr(payg_budget, "_gemini_files", {})
     info = types.SimpleNamespace(engine="agy", gemini_connection="payg")
-    state = session_registry.Resolution.RUNNING
+    phase = session_registry.Phase.RUNNING
     monkeypatch.setattr(
-        payg_budget.session_registry, "resolve", lambda _session: types.SimpleNamespace(resume_info=info, state=state)
+        payg_budget.session_registry, "resolve", lambda _session: types.SimpleNamespace(resume_info=info, phase=phase)
     )
     assert payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
 
     # 終了の推定はプロセスの生死だけで変わり、登録簿のファイルは変わらない。  pyfltr: allow-comment
-    state = session_registry.Resolution.TERMINAL
+    phase = session_registry.Phase.INFERRED_END
     assert payg_budget.gemini_models() == (frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。")
 
 

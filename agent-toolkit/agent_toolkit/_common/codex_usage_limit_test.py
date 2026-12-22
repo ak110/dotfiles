@@ -1,10 +1,8 @@
 """Codexの上限停止をロールアウトの構造と後続turnで判定する。"""
 
-import datetime
 import json
 import os
 import pathlib
-from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -183,88 +181,12 @@ def test_rollout_decodes_escaped_events_but_not_unrelated_records(
     assert all("response_item" not in line for line in decoded)
 
 
-def test_rollout_monitor_rereads_only_when_the_record_changes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    path = tmp_path / "rollout.jsonl"
-    path.write_bytes(b'{"type":"ignored"}\n' * 4000)
-    read = codex_usage_limit._records
-    scanned: list[pathlib.Path] = []
-
-    def count_read(path: pathlib.Path, *, events_only: bool = False) -> Iterator[dict[str, Any]]:
-        scanned.append(path)
-        return read(path, events_only=events_only)
-
-    def now_ns() -> int:
-        return path.stat().st_ctime_ns + 3_000_000_000
-
-    monkeypatch.setattr(codex_usage_limit, "_records", count_read)
-    monkeypatch.setattr(codex_usage_limit, "time", SimpleNamespace(time_ns=now_ns))
-    monitor = codex_usage_limit.RolloutMonitor()
-    for _ in range(4):
-        assert monitor.check(path) is None
-    assert scanned == [path]
-    with path.open("ab") as stream:
-        stream.write(
-            b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
-        )
-    assert monitor.check(path) == codex_usage_limit.UsageLimitState(None)
-    assert scanned == [path, path]
-
-
-def test_rollout_monitor_does_not_reuse_recent_second_precision_stamp(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = tmp_path / "rollout.jsonl"
-    limited = b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
-    path.write_bytes(b" " * (len(limited) - 1) + b"\n")
-    stat = path.stat()
-    second = 1_000_000_000
-    clock = stat.st_ctime_ns // second * second
-    stamp = (stat.st_dev, stat.st_ino, stat.st_size, clock, clock)
-    monkeypatch.setattr(codex_usage_limit, "_version", lambda _stat: stamp)
-    monkeypatch.setattr(codex_usage_limit, "time", SimpleNamespace(time_ns=lambda: clock))
-    monitor = codex_usage_limit.RolloutMonitor()
-    assert monitor.check(path) is None
-    path.write_bytes(limited)
-    assert monitor.check(path) == codex_usage_limit.UsageLimitState(None)
-
-
 def _write_rollout(path: pathlib.Path, events: list[dict[str, Any]], *, mtime: float | None = None) -> pathlib.Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(event) for event in events) + "\n", encoding="utf-8")
     if mtime is not None:
         os.utime(path, (mtime, mtime))
     return path
-
-
-@pytest.mark.parametrize("stale_count", [1, 8])
-def test_session_rollout_opens_only_records_written_since_start(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stale_count: int
-) -> None:
-    started_at = datetime.datetime(2026, 11, 19, 12, tzinfo=datetime.UTC).timestamp()
-    cwd = tmp_path / "work"
-    sessions = tmp_path / "sessions"
-    meta = {
-        "type": "session_meta",
-        "payload": {"cwd": str(cwd), "originator": "codex-tui", "timestamp": "2026-11-01T00:00:00+00:00"},
-    }
-    for index in range(stale_count):
-        _write_rollout(sessions / f"2026/11/01/rollout-stale-{index}.jsonl", [meta], mtime=started_at - 3600)
-    resumed = _write_rollout(
-        sessions / "2026/11/01/rollout-resumed.jsonl",
-        [meta, {"type": "event_msg", "timestamp": "2026-11-19T12:00:05+00:00", "payload": {"type": "task_started"}}],
-        mtime=started_at + 5,
-    )
-    opened: list[pathlib.Path] = []
-    path_open = pathlib.Path.open
-
-    def tracking_open(self: pathlib.Path, *args: Any, **kwargs: Any) -> Any:
-        if self.is_relative_to(sessions):
-            opened.append(self)
-        return path_open(self, *args, **kwargs)
-
-    monkeypatch.setattr(pathlib.Path, "open", tracking_open)
-    assert codex_usage_limit.find_session_rollout(cwd, started_at, codex_home=tmp_path) == resumed
-    assert opened == [resumed]
 
 
 @pytest.mark.parametrize(

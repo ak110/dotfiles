@@ -3616,29 +3616,6 @@
     "会話の流れを要約する表示で1件の本文に残す文字数。 振り返りの通常表示と、`--verbose`を付けない`atk agents logs`のtext表示が共有する。": 1,
     "要約表示で本文を切り詰めた位置に付ける標識。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/session_records.py": {
-    "Claude Codeのuser・assistantレコードからテキスト本文を抽出する。": 1,
-    "Claude Codeのハーネスが、`Skill`ツールの起動の`tool_result`として記録する起動確認文言。": 1,
-    "Claude Codeの記録から作業process-wiの起動を判別する。 目的文（ユーザー入力の本文）、エージェントによる入口`atk-mode`の`Skill`起動の引数、廃止前のスキルの起動確認文言を見る。": 1,
-    "Codexの`response_item`レコードからテキスト本文を抽出する。": 1,
-    "スキル`process-wi`を廃止する前の記録を判別するために残す。入口`atk-mode`の起動は引数を含まないため、": 1,
-    "保存済みセッション記録（Claude Code・Codex・Antigravity）から作業process-wiの起動と終了工程の到達を判定する。 記録の形式（保存先の規約、行の解析）は`session_record_format`が解釈し、本モジュールはその上の判定を持つ。": 1,
-    "実行系固有の保存形式にprocess-wiの起動標識があれば真を返す。 CodexとAntigravityでは、ホストの前置きを許容する目的文本体の包含で判定する。": 1,
-    "終了CLIの応答または過去のClaudeスキル起動標識の有無を返す。": 1,
-    "起動の`tool_use`の引数か目的文で判別する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/session_records_agy_test.py": {
-    "Antigravityのメイン会話復元とイベント射影を、消費側の_atk層で検証する。": 1,
-    "共通解析を消費する列挙・本文抽出・イベント射影の契約を保つ。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/session_records_test.py": {
-    "Codexの起動判定は包含で行う。 確定した現象: 最初のプロンプトの完全一致条件は、実記録2169件へ適用しても0件だった （2026年9月10日に実物を確認。監査記録にある同じ事象の記録を参照）。 期待する契約: `atk wi process-loop`がCodexへ渡す最初のプロンプトを含むuser役 レコードを持つセッションを候補とする。 直接的原因: 記録される`text`は実行環境が挿入する前置き （``# AGENTS.md instructions``または``<recommended_plugins>``で始まる）を含むため、 完全一致では成立しない。": 1,
-    "`atk run-skill`が渡す目的文の作業の起動の文を、Codexの記録でも起動として判別する。": 1,
-    "agent-toolkit/agent_toolkit/_atk/session_records.py のテスト。 保存済みセッション記録の走査・デコード・マーカー判定・本文抽出の各公開関数を検証する。": 1,
-    "入口`atk-mode`へ移した後の目的文と、移す前の常駐の目的文を、Claude Codeの記録でも起動として判別する。": 1,
-    "前置きだけを含む最初のuser役レコードは起動判定へ寄与しない。 確定した現象: 最初のuser役レコードの本文は実行環境が挿入する前置きであり、 最初のプロンプト本文を含まない（2026年9月10日に実物を確認）。 期待する契約: 判定は本文の包含だけで行う。 直接的原因: 包含判定へ改めても、前置き文字列自体には最初のプロンプト本文が 現れないため、位置によらず誤って真とはならない。": 1,
-    "引用した演算子はデータであり、実際の連結の後ろにある終了CLIだけを実行として扱う。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/session_review_launch.py": {
     "hook終了後もWindowsの振り返り起動を回収する。": 1
   },
@@ -3817,9 +3794,6 @@
   },
   "agent-toolkit/agent_toolkit/_atk/wi/arguments.py": {
     "文字列またはUTF-8ファイルからメモを受け取る排他引数を登録する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/auto_resume_test.py": {
-    "agent-toolkit/agent_toolkit/_atk/wi/auto_resume.py のテスト。 候補表示・y応答・n応答・全拒否・候補なしの各終了を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/batch.py": {
     "`atk wi add --batch`: `show`形式のテキストを一括でinboxへ取り込む。 入力は`--body-file`群、$EDITORのいずれか一方だけから収集する。 remote同期失敗時は確定済みの入力をstderrへ再表示し、内容の消失を防ぐ。": 1,
@@ -5339,11 +5313,6 @@
     "記録のないロックの判定に使う、Git操作とプロセスの確認手段。": 1,
     "記録を公開できないまま中断すると、所有者の分からない残存ロックを作ってしまう。": 1
   },
-  "agent-toolkit/agent_toolkit/_git/status.py": {
-    "Claude Code agent-toolkit: Git作業ツリー状態確認の共有ヘルパー。": 1,
-    "`cwd`を作業ディレクトリとしてgitを実行し、空行を除いた出力の行リストを返す。失敗時はNoneを返す。": 1,
-    "`git -C <cwd> status --porcelain`の標準出力を返す。 `cwd`未指定・実行失敗・タイムアウト時はNoneを返す。": 1
-  },
   "agent-toolkit/agent_toolkit/_git/worktree_exclude.py": {
     "`repo`で`.claude/worktrees/`が除外されていなければ`info/exclude`へ追記し、除外を確かめる。 Raises: ExcludeError: 除外を判定・追記・確認できなかった場合。": 1,
     "対象リポジトリの`.claude/worktrees/`をGitの状態へ未追跡として現さないための除外設定。 `atk wi process-loop`の親worktreeと`atk lane create`の固定配置のレーンworktreeは、どちらも対象リポジトリの `.claude/worktrees/`配下へ作成する。配置先と`info/exclude`への追記規則をここだけに置き、 失敗時の扱い（警告して起動を止めるか、例外として返すか）は呼び出し元が決める。": 1,
@@ -6655,8 +6624,7 @@
   "agent-toolkit/agent_toolkit/_testing/plans_support.py": {
     "POSIXとWindowsの状態ディレクトリ解決をテスト固有の場所へ隔離する。": 1,
     "テスト中に計画の所有記録へ書かれるセッション識別子。": 1,
-    "案内文が表の名前を修正系列の開始時のHEADで示し、原因commitで示さないことを確かめる。 原因commitは再帰的なCI失敗のたびに変わるため、その短縮OIDで名付けると同じ修正系列の表を継続できない。": 1,
-    "表の名前の識別子の呼称。 `agent-toolkit:process-wi/references/publishing.md`がこの呼称で表を名付け、 `retired_terms_invariant_test.py`が撤去した旧呼称の置き換え先として記録する。": 1
+    "案内文が表の名前を修正系列の開始時のHEADで示し、原因commitで示さないことを確かめる。 原因commitは再帰的なCI失敗のたびに変わるため、その短縮OIDで名付けると同じ修正系列の表を継続できない。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/plugin_environment_support.py": {
     "指定した一時runtimeを公開prepareで準備し、後続の通常起動へ同じ環境を渡す。 依存を新規の環境へ複製する呼出元は、OSごとの複製時間に合わせて`timeout`（秒）を指定する。": 1
@@ -6761,8 +6729,7 @@
     "非Windowsの取得不能を、成功した空集合に変換しない。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/review_table_support.py": {
-    "ロック格納先の解決に使うホームをテスト専用ディレクトリへ向ける。 `pathlib.Path.home`はPOSIXで`HOME`、Windowsで`USERPROFILE`と`HOMEDRIVE`・`HOMEPATH`を 参照するため、実行OSにかかわらずすべてを差し替える。": 1,
-    "表の名前の識別子の呼称。 `agent-toolkit:process-wi/references/publishing.md`がこの呼称で表を名付け、 `retired_terms_invariant_test.py`が撤去した旧呼称の置き換え先として記録する。": 1
+    "ロック格納先の解決に使うホームをテスト専用ディレクトリへ向ける。 `pathlib.Path.home`はPOSIXで`HOME`、Windowsで`USERPROFILE`と`HOMEDRIVE`・`HOMEPATH`を 参照するため、実行OSにかかわらずすべてを差し替える。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/rules_context_support.py": {
     "SessionStartの追加本文が上限を超えた場合の失敗本文を組み立てる。 超過分と区分別の長さを示し、追随すべき通知を失敗本文から確定できるようにする。": 1
@@ -7782,7 +7749,6 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/compare_history_rewrites_test.py": {
     "fixup競合の解消後も、後続commitの変更内容を保つ系列を受理する。": 1,
-    "手順書`history-rewrite.md`がautosquashに指示する、`<base>`を除くGitの引数。": 1,
     "手順書と同じ引数で、編集を素通しする`GIT_SEQUENCE_EDITOR`のautosquashを実行する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/compare_history_test.py": {
@@ -8408,7 +8374,6 @@
     "発話要約の上限を指定しない場合に使う値。会話圧縮後の最初の読取で、依頼と直近の報告を全て読める量にする。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_review_prepare_candidates.py": {
-    "評価を必須とする候補種別。 `escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。 必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追えなかった。 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、 前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の `agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/SKILL.md`「害と費用の比べ方」に従う。 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。 `definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と 判定した発生位置を1件以上含む候補だけを必須とする。未確定の候補は読んだ手順書を特定できないため、 準備は役割名を照合せず、同じ記録の後続に担当の起動があるかで判定する。判定の条件は`is_mandatory`が持つ。": 1,
     "過去の同種記録の一致条件。空白を除きNFKC正規化した20字以上の文の文字5-gramのうち8割以上を節の本文が含む場合に一致とする。 過去の振り返りの`user-intervention`候補207件とprivate-notesの全WIで比べ、12字以上・6割以上の条件では スキル展開の定型文などの短い文が多数のWIへ一致した。20字以上・8割以上では、包含率9割5分未満の一致が 同じ是正の言い換えと同じ環境のログに限られ、無関係な一致は観測されなかった。": 1,
     "過去の同種記録を探すWIの節。ユーザーの発話を逐語で保持する節に限り、エージェントが書いた本文との一致を除く。": 1,
     "過去の同種記録を添える候補種別。ユーザーの発話を本文に持つ種別に限る。": 1
@@ -8507,7 +8472,6 @@
     "先頭の1行の分（約150文字）と余裕を引いた本文の文字数を上限にする。": 1
   },
   "agent-toolkit/skills/commit-changes/references/history_rewrite_invariant_test.py": {
-    "`agent-toolkit:commit-changes/references/history-rewrite.md`が指示するautosquashのコマンドを、実Gitの一時リポジトリで実行して確かめる。 環境変数`AGENT_TOOLKIT_TEST_GIT`で最低版のGitを指定すると、同じ手順を最低版で実行できる （`agent_toolkit/_testing/isolation.py`）。": 1,
     "手順書が指示するautosquashのコマンドを、`<base>`を置き換えた引数列で返す。": 1
   },
   "agent-toolkit/skills/review-session/references/session_review_contract_invariant_test.py": {

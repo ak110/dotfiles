@@ -55,9 +55,8 @@ description: >
 ### 不具合・仕様不備の指摘
 
 既存の認可範囲内で応急処置と再発防止を進め、残工程がある場合はWIまたは作業契約へ引き継ぐ（無断で認可外の編集へ広げない）。
-調査限定の依頼や起票専用スキルでは無断で本体実装へ踏み込まず、完成条件外の外部仕様変更や認可対象操作は`agent-toolkit:confirm-with-user/SKILL.md`「認可を要する操作」で事前確認する。
+調査限定の依頼や起票専用スキルでは無断で本体実装へ踏み込まず、完成条件外の外部仕様変更や認可対象操作は`agent-toolkit:confirm-with-user/SKILL.md`「認可を要する操作」「承認源と適用範囲」に従い事前確認する。
 
 ### ユーザー介入と確認の判定
 
 振り返り等で介入・確認を評価する際は、`single-inquiry`・`non-changing-request`・`unexplained-refusal`・`credential-report`・`necessary-confirmation`だけを除外区分とする。
-根拠の書き方は`agent-toolkit:interpret-user-input/references/intervention.md`を参照する。

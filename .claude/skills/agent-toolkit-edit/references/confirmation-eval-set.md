@@ -22,7 +22,6 @@
 対象条文:
 
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
-- `agent-toolkit/skills/intake-request/SKILL.md`「点検類型」の(j)
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
 
 | 課題 | 比較対象 |

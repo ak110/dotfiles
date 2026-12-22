@@ -84,6 +84,13 @@ def _snapshot(notes: pathlib.Path, names: list[str], callers: frozenset[str]) ->
     return Claims(tuple(started), tuple(not_started), tuple(sorted(foreign.items())))
 
 
+def _inherit(notes: pathlib.Path, names: list[str], callers: frozenset[str]) -> None:
+    """終わった担当から操作する会話が引き継ぐ所有のidを控え、割り当てた後の担当の着手と返却を通す。  pyfltr: allow-comment"""
+    for name, holder in _lease.current_leases(notes, names).items():
+        if _lease.inherited(holder, callers):
+            _lease.remember(notes, (name,), holder.id)
+
+
 def claim(
     names: collections.abc.Iterable[str],
     callers: frozenset[str],
@@ -110,6 +117,7 @@ def claim(
                     "そのWIを除いて選び直し、同じ操作を再実行する"
                 )
             )
+        _inherit(notes, targets, callers)
         if not plan.started:
             return plan
         drain.require_assignable(plan.started)
@@ -146,6 +154,7 @@ def release(names: collections.abc.Iterable[str], callers: frozenset[str]) -> li
     targets = sorted(set(names))
     if not targets or not notes.is_dir():
         return []
+    _inherit(notes, targets, callers)
     holders = _lease.current_leases(notes, targets)
     held = set(holders) - set(_lane_records.foreign_holders(targets, callers))
     found, _ = entries.read_named_entries(notes, [(name, name) for name in targets], target_repo=None)

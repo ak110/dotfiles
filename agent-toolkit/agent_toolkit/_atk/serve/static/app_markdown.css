@@ -69,7 +69,10 @@
   background: var(--color-surface);
 }
 
+/* 自分の投稿は右側に置き、エージェントの投稿と見分けやすくする。 pyfltr: allow-comment */
 .uwi-post-user {
+  justify-self: end;
+  max-inline-size: 85%;
   border-left-color: var(--color-primary);
   background: var(--color-primary-quiet);
 }

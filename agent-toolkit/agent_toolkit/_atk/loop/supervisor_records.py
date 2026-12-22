@@ -336,6 +336,9 @@ class Operations(Protocol):
     def send_wake(self, session_id: str, text: str, delivery_id: str) -> WakeResult: ...
     def wake_status(self, session_id: str, delivery_id: str) -> WakeResult: ...
     def release_predecessor(self, session_id: str) -> bool: ...
+    def take_over_children(self, predecessor: str) -> str | None:
+        """交代したオーケストレーターの全世代の未回収の担当を引き取る。失敗したら理由を返す。  pyfltr: allow-comment"""
+
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
     def close_failure(self, proposal: str, name: str | None) -> None: ...
@@ -581,6 +584,12 @@ class State:
     ingested: int = 0
     pending: list[PendingItem] = dataclasses.field(default_factory=list)
     last_wake_at: float = 0.0
+    cutoff_delivered: float | None = None
+    """配送が確定したリリースの便の締切のうち最新のもの。これより後の締切だけを伝言に載せる。  pyfltr: allow-comment
+
+    起こした時刻で代用すると、後任の起動や配送の打ち切りで、届いていない締切まで届け済みになる。
+    最初のオーケストレーターの起動では、その時刻を起点にする。
+    """
     last_decision_at: float | None = None
     last_periodic_at: float | None = None
     delivered_queue: dict[str, dict[str, int | None]] = dataclasses.field(default_factory=dict)
@@ -743,6 +752,9 @@ class State:
     wake_release_required: bool = False
     """現在のオーケストレーターへの起こしが一時でも未確定なら、交代時に書き込みの解放を先に確かめる。  pyfltr: allow-comment"""
 
+    children_from: str | None = None
+    """担当の引き取りが済んでいない前任のオーケストレーター。成功するまで点検のたびに試す。  pyfltr: allow-comment"""
+
     def held_wake_items(self) -> set[str]:
         return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}
 
@@ -769,6 +781,8 @@ def load(directory: pathlib.Path) -> State:
     if isinstance(raw.get("abandoned"), list):
         # 時刻を持たない以前の形式。見限ってから長く過ぎた鍵として扱う。  # pyfltr: allow-comment
         state.abandoned = dict.fromkeys(raw["abandoned"], 0.0)
+    if "cutoff_delivered" not in raw and state.last_wake_at:
+        state.cutoff_delivered = state.last_wake_at
     legacy_unconfirmed = raw.get("wake_unconfirmed") or state.send_failed_since is not None
     if "wake_attempts" not in raw and legacy_unconfirmed and state.orchestrator:
         state.wake_release_required = True

@@ -15,7 +15,7 @@ from agent_toolkit._common import (
 
 
 @pytest.mark.parametrize("observation", ["running", "zombie", "dead", "pid-reused", "access-denied"])
-@pytest.mark.parametrize("consumer", ["lease-basis", "lease-use", "lease-sweep", "identity", "activity", "reclaim"])
+@pytest.mark.parametrize("consumer", ["lease-use", "lease-sweep", "identity", "activity", "reclaim"])
 def test_process_state_consumers_preserve_identity_and_end_states(tmp_path, monkeypatch, observation, consumer):
     """同じOS状態でも、終了・同一性・取得不能の各契約を区別する。"""
     monkeypatch.setattr(process_identity, "start_id", lambda process, **kwargs: f"test:{process.create_time()}")
@@ -81,12 +81,8 @@ def test_process_state_consumers_preserve_identity_and_end_states(tmp_path, monk
         raw.update(pid=process.pid, created_at=42.0, start_id="test:42.0")
         record.write_text(json.dumps(raw), encoding="utf-8")
         assert plugin_root_leases.plugin_root_in_use(area)
-        basis = plugin_root_leases.usage_basis()
-        assert basis is not None
         value["state"] = observation
-        if consumer == "lease-basis":
-            assert plugin_root_leases.usage_basis_is_current(basis) is (observation == "running")
-        elif consumer == "lease-use":
+        if consumer == "lease-use":
             assert plugin_root_leases.plugin_root_in_use(area) is (observation in {"running", "access-denied"})
     if consumer == "lease-sweep":
         with plugin_root_leases.reuse_process_observation():

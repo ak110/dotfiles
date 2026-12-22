@@ -362,6 +362,8 @@ class ManagerResponses(manager_base.ManagerBase):
                 "model": resume_state.model,
                 "effort": resume_state.effort,
                 "model_type": resume_state.model_type,
+                "turn_seq": resume_state.turn_seq,
+                "model_output_observed": resume_state.model_output_observed,
                 "excluded_candidates": excluded_candidate_payload(dict.fromkeys(resume_state.excluded_candidates, "")),
                 **response,
             }
@@ -430,8 +432,8 @@ class ManagerResponses(manager_base.ManagerBase):
             )
         if resolution is None:
             resolution = await run_file_operation(session_registry.resolve, session_id)
-        if resolution.state is session_registry.Resolution.RELEASED:
-            reason = "retention expired" if resolution.released_reason == "retention_expired" else "stopped"
+        if resolution.phase in session_registry.RELEASED_PHASES:
+            reason = "retention expired" if resolution.phase is session_registry.Phase.EXPIRED else "stopped"
             message = (
                 f"unknown {label}: {session_id}; released by the owning agents_server ({reason}, "
                 f"{display_time.format_display_iso(resolution.released_at or '')}); "
@@ -513,7 +515,13 @@ class ManagerResponses(manager_base.ManagerBase):
             response.pop("progress", None)
             response.pop("elapsed_seconds", None)
         next_action = handoff_next_action.result_next_action(
-            {"session_id": session.session_id, "engine": session.engine, **response}
+            {
+                "session_id": session.session_id,
+                "engine": session.engine,
+                "turn_seq": session.turn_seq,
+                "model_output_observed": session.model_output_observed,
+                **response,
+            }
         )
         if next_action is not None:
             return result_projection.append_result_next_action(dict(response), next_action)

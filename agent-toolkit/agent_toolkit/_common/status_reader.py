@@ -76,13 +76,7 @@ def owner_processes_exited(
     state_root: pathlib.Path | None = None,
 ) -> bool:
     """投影の更新は所有の証拠にせず、記録した実行主体と他の実writerの両方を照合する。 pyfltr: allow-comment"""
-    if (
-        not resolution.inferred_terminal
-        or resolution.interruption != session_registry.OWNER_PROCESSES_EXITED
-        or resolution.resume_pending
-    ):
-        return False
-    return no_live_writer(session_id, resolution, state_root)
+    return resolution.phase is session_registry.Phase.INFERRED_END and no_live_writer(session_id, resolution, state_root)
 
 
 def no_live_writer(
@@ -90,9 +84,9 @@ def no_live_writer(
     resolution: session_registry.SessionResolution,
     state_root: pathlib.Path | None = None,
 ) -> bool:
-    if resolution.state is not session_registry.Resolution.TERMINAL or resolution.resume_pending:
+    if resolution.phase not in session_registry.END_PHASES:
         return False
-    if not resolution.inferred_terminal and (
+    if resolution.phase is session_registry.Phase.ENDED and (
         resolution.owner_process is None
         or any(
             process.exists() or reclaim_records.pending(process.pid, process.create_time)
@@ -142,11 +136,9 @@ def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.P
         resolution = session_registry.resolve(session_id, state_root=state_root)
     except OSError, ValueError:
         return None
-    if resolution.resume_pending:
-        return None
-    if resolution.state is session_registry.Resolution.TERMINAL and not resolution.inferred_terminal:
+    if resolution.phase is session_registry.Phase.ENDED:
         info = resolution.resume_info
-    elif resolution.state is session_registry.Resolution.RELEASED:
+    elif resolution.phase in session_registry.RELEASED_PHASES:
         info = resolution.resume_info or resolution.handoff_info
     else:
         return None
@@ -156,7 +148,7 @@ def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.P
     row_turn = turn_seq if isinstance(turn_seq, int) and not isinstance(turn_seq, bool) else None
     if row_turn is None:
         # turnを持たない旧形式の行は、後続turnの公開で上書きされない解放だけで終端と判定する。 pyfltr: allow-comment
-        if resolution.state is not session_registry.Resolution.RELEASED:
+        if resolution.phase not in session_registry.RELEASED_PHASES:
             return None
     elif recorded is not None and recorded < row_turn:
         return None

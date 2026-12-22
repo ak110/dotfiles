@@ -92,7 +92,7 @@ def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
     for sid, entry in records.items():
         if entry.claimed and not entry.pending:
             resolution = session_registry.resolve(sid, state_root=state_root)
-            if resolution.state is session_registry.Resolution.RUNNING or resolution.interruption in _PENDING_INTERRUPTIONS:
+            if resolution.phase in session_registry.ACTIVE_PHASES or resolution.interruption in _PENDING_INTERRUPTIONS:
                 pending.add(sid)
     for root in session_layout.list_root_session_ids(state_root, strict=True):
         with contextlib.suppress(FileNotFoundError), os.scandir(session_layout.results_directory(root, state_root)) as listed:
@@ -202,7 +202,7 @@ def _derive_record(session_id: str, path: pathlib.Path) -> Entry | None:
     if not isinstance(payload, dict):
         return Entry(None, None, (), readable=False, pending=False, claimed=False, released=False)
     resolution = session_registry.resolve_payload(session_id, payload)
-    readable = session_layout.valid_session_id(session_id) and resolution.state is not session_registry.Resolution.UNREADABLE
+    readable = session_layout.valid_session_id(session_id) and resolution.phase is not session_registry.Phase.UNREADABLE
     return Entry(
         launcher=session_launchers.valid_launcher(payload.get(session_registry.LAUNCHER_KEY)),
         cwd=resolution.resume_info.cwd if resolution.resume_info is not None else None,
@@ -212,5 +212,5 @@ def _derive_record(session_id: str, path: pathlib.Path) -> Entry | None:
         and payload.get("version") == 2
         and (not payload["terminal"] or payload.get("interruption") in _PENDING_INTERRUPTIONS),
         claimed=isinstance(payload.get("resume_claim"), dict),
-        released=readable and resolution.state is session_registry.Resolution.RELEASED,
+        released=readable and resolution.phase in session_registry.RELEASED_PHASES,
     )

@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._testing.history_compare_support import _commit, _compare, _git
 from agent_toolkit._testing.history_compare_support import _repo as _repo
 
-# 手順書`history-rewrite.md`がautosquashに指示する、`<base>`を除くGitの引数。
+# `agent-toolkit:commit-changes/SKILL.md`がautosquashに指示する、`<base>`を除くGitの引数。  pyfltr: allow-comment
 AUTOSQUASH_ARGUMENTS = ("-c", "submodule.recurse=false", "-c", "rebase.updateRefs=false", "rebase", "-i", "--autosquash")
 
 

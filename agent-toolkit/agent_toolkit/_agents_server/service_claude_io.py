@@ -32,6 +32,16 @@ class _PluginState(TypedDict):
 
 _PLUGIN_CHANGED = "agent_toolkit_inline_plugin_changed"
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
+_USED_STREAM_EVENTS = frozenset({"message_start", "message_stop"})
+
+
+def _is_used(message: Any) -> bool:
+    """`ClaudeStream._consume_session_message`が読まない`StreamEvent`を外す。
+
+    1件ごとに状態の保存・射影・応答確認が走り、別の世代が所有する会話ではそれぞれが接続になる。
+    文字列の差分は1ターンのイベントの大半（2026-12-22の実測で364件中312件）を占める。  pyfltr: allow-comment
+    """
+    return type(message).__name__ != "StreamEvent" or message.event.get("type") in _USED_STREAM_EVENTS
 
 
 class SdkResource:
@@ -107,6 +117,8 @@ class SdkResource:
             async def read() -> None:
                 try:
                     async for message in raw.receive_messages():
+                        if not _is_used(message):
+                            continue
                         await broker.emit(identifier, service_wire.claude_message(codec.encode(message)))
                     await broker.emit(identifier, service_wire.CLAUDE_END)
                 except Exception as error:  # noqa: BLE001  # 読取の失敗を購読側へイベントとして伝える

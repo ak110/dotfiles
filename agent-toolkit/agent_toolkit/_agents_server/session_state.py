@@ -367,15 +367,20 @@ class SessionState:
         )
 
     @property
+    def phase(self) -> turn_state.TurnPhase:
+        if not self.terminal:
+            return turn_state.TurnPhase.RUNNING
+        if self.awaiting_auto_resume:
+            return turn_state.TurnPhase.AUTO_RESUMING
+        if self.turn_start_ambiguous:
+            return turn_state.TurnPhase.START_UNCONFIRMED
+        if self.effort_resuming or self.effort_resume_turn == self.turn_seq:
+            return turn_state.TurnPhase.EFFORT_RESUMING
+        return turn_state.TurnPhase.ENDED if self.turn_completed else turn_state.TurnPhase.UNCLOSED
+
+    @property
     def result_available(self) -> bool:
-        return (
-            self.terminal
-            and self.turn_completed
-            and not self.turn_start_ambiguous
-            and not self.awaiting_auto_resume
-            and self.effort_resume_turn != self.turn_seq
-            and not self.effort_resuming
-        )
+        return self.phase is turn_state.TurnPhase.ENDED
 
     @property
     def progress(self) -> str:

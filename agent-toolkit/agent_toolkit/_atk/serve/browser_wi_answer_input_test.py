@@ -100,16 +100,22 @@ async def test_waiting_answer_sends_a_pasted_image_with_ctrl_enter(browser_harne
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
     [body] = _bodies(path)
     assert body.startswith("Aで。 attachment:image-")
-    detail = await _open(harness)
     await _expect(detail.locator(".uwi-post-user .uwi-post-body img")).to_have_count(1)
-    await _screenshot(page, "reopened")
+    await _screenshot(page, "sent")
 
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_second_post_follows_the_first_and_choices_keep_the_attachment(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness.root, "A attachment:mine.txt")
+    # 答えた後に聞き直され、新しい問いの選択肢が出ている。  pyfltr: allow-comment
+    question, _extra, _type = uwi_thread.question_input_from_json(
+        '{"question": "もう一度、どちらにしますか？", "choices": [{"label": "B"}, {"label": "C"}], "body": ""}'
+    )
+    again = uwi_thread.agent_post("", kind=uwi_thread.KIND_QUESTION, question=question)
+    path.write_text(uwi_thread.add_agent_post(path.read_text(encoding="utf-8"), again)[0], encoding="utf-8")
     detail = await _open(harness)
+    await _expect(detail.locator("#answer-choices button:visible")).to_have_text(["B", "C"])
     answer = detail.locator("#answer-input")
     await _expect(answer).to_have_value("")
     # 前の投稿とエージェントの添付は並ばず、同じ名前のファイルは別の名前になる。  pyfltr: allow-comment
@@ -164,7 +170,9 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
     assert _bodies(path) == ["1件目", "2件目を直した attachment:mine.txt"]
 
-    await _open(harness)
+    # 開いたまま、直した投稿をもう一度書き換えられる。  pyfltr: allow-comment
+    await _expect(answer).to_have_value("")
+    await _expect(detail.locator(".uwi-post-user").last).to_contain_text("2件目を直した")
     await edit.click()
     await answer.fill("")
     await answer.press("Control+Enter")
@@ -198,11 +206,13 @@ async def test_unsaved_attachment_asks_before_closing_and_lost_response_is_not_p
 
     await page.route("**/api/entries/answer", lose)
     await detail.locator("#answer-input").press("Control+Enter")
-    await _expect(detail.locator("#detail-alert")).to_contain_text("保存結果は未確認です")
+    await _expect(detail.locator("#detail-alert")).to_contain_text("同じ入力のまま「送信」")
     await page.unroute("**/api/entries/answer", lose)
-    # もう一度押した保存は、新しい投稿を増やさず、保存済みと知らせる。  pyfltr: allow-comment
+    # もう一度送っても、新しい投稿を増やさず、保存済みと知らせる。  pyfltr: allow-comment
     await detail.locator("#answer-input").press("Control+Enter")
-    await _expect(page.locator("#operation-notice-message")).to_contain_text("入力は保存済みです")
+    await _expect(detail.locator("#detail-announcement")).to_contain_text("入力は保存済みです")
+    await _expect(detail.locator("#detail-alert")).to_be_hidden()
+    await _expect(detail.locator(".uwi-post-user")).to_have_count(1)
     assert _bodies(path) == ["attachment:a.txt"]
     assert _names(harness.root) == ["a.txt", "agent.txt"]
 

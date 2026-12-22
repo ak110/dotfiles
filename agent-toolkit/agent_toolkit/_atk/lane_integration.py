@@ -38,8 +38,9 @@ def _update_target(
 ) -> dict[str, str] | None:
     """統合先を更新する短い区間。統合先が準備の前提から進んでいれば更新せず、前提と現在のHEADを返す。
 
+    この統合の検証済みHEADまで進んでいれば、更新の直後に止まった統合の再実行として続ける。
     検証と人の判断は区間の外で終えておき、統合先単位の排他は統合先HEADの確認と更新の間だけ保持する。
-    前進を検出した場合は工程を変えずに返し、既存の`--restart-review`による追加merge・検証へ戻す。
+    前進を検出した場合は工程を変えずに返し、既存の`--restart-review`による追加merge・検証へ戻す。  pyfltr: allow-comment
     """
     if not args.no_merge and (repo := git_remote.resolve_repo_identifier(str(target))) is not None:
         try:
@@ -55,7 +56,7 @@ def _update_target(
         if not args.no_merge:
             expected = state.get("new_base") or state.get("verified_base")
             current = _lane_records.git(target, "rev-parse", "HEAD")
-            if current != expected:
+            if current not in {expected, state["new_head"]}:
                 return {"expected": expected or "", "actual": current}
         if not args.no_merge:
             if _lane_records.git(worktree, "rev-parse", "HEAD") != state["new_head"]:
@@ -186,11 +187,11 @@ def _missing_trailers(
                 "統合の前は、実装commitに承認HEADまでの未公開のcommitを書いて保存し、同じlane integrateを再実行する"
             )
         )
-    settled = {row["name"] for row in manifest["wis"] if _lane_integration_steps.settles_wi(row)}
+    planned = {row["name"]: _lane_integration_steps.planned_disposition(row) for row in manifest["wis"]}
     if idle := [
         wi
-        for wi in lane_publication.trailer_wis(worktree, target_head, reviewed, published)
-        if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None and wi.name not in settled
+        for wi in lane_publication.trailer_wis(worktree, target_head, reviewed, published, planned=planned)
+        if wi.state in {WI_STATE_INBOX, WI_STATE_HOLD} and wi.settlement is None
     ]:
         raise ValueError(
             Check.MISTAKE.explain(
@@ -359,14 +360,12 @@ def _freeze_observations(
     candidates = lane_deferred.observed_deferred_wis(
         manifest, set(_lane_records.allocation(record)["lane_wis"]), tree, approved
     )
-    continued = {row["name"] for row in manifest["wis"] if row.get("partial_continue") is True}
     processed = _lane_integration_input.processed_wis(manifest)
     no_merge = state["input"]["no_merge"]
     commits = {
         name: commit
         for name, (wi_state, commit) in candidates.items()
         if wi_state == WI_STATE_PROCESSING
-        and name not in continued
         and name not in processed
         and (no_merge or not _lane_records.is_ancestor(tree, commit, state["target_head"]))
     }

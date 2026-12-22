@@ -12,12 +12,7 @@ def _current_waiting_response(
 ) -> tuple[session_registry.ResumeInfo, pathlib.Path, list[str]] | None:
     resolved = session_registry.resolve(session_id, state_root=state_root)
     info = resolved.resume_info
-    if (
-        resolved.state != session_registry.Resolution.TERMINAL
-        or resolved.resume_pending
-        or info is None
-        or info.status != "completed"
-    ):
+    if resolved.phase not in session_registry.END_PHASES or info is None or info.status != "completed":
         return None
     task = task_documents.launched_task_document(info.launch_info.prompt)
     if task is None:
