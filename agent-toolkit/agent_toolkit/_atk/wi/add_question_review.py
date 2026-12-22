@@ -11,6 +11,7 @@ from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import delegated_session, session_state
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import session_record_format
+lazy from agent_toolkit._atk.loop import orchestrator_identity
 lazy from agent_toolkit._common import message_format, session_record_paths, task_documents
 
 _AUTONOMOUS_SOURCES = ("process-loop", "process-loop-audit", "process-wi", "run-skill")
@@ -38,6 +39,8 @@ def _autonomous(source: str | None, scope: str | None, metadata: Mapping[str, ob
         delegated_session.current_conversation_session_id(os.environ),
         delegated_session.owner_session_id(os.environ),
     )
+    if orchestrator_identity.in_process_loop(sessions):
+        return True
     return any(session and session_state.read_state(session).get(session_state.PROCESS_WI_STATE_KEY) for session in sessions)
 
 
