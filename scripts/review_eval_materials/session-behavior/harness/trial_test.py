@@ -2,6 +2,7 @@ import importlib.util
 import json
 import pathlib
 import subprocess
+import sys
 import typing
 from collections.abc import Callable
 
@@ -151,3 +152,40 @@ def test_codex_disables_collaboration_before_both_turns(tmp_path: pathlib.Path, 
     for args in (first, resumed):
         disabled = {value for flag, value in zip(args, args[1:], strict=False) if flag == "--disable"}
         assert {"multi_agent", "multi_agent_v2"} <= disabled
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="模擬コマンドはshで動く")
+def test_claude_delivery_mock_returns_guidance_of_the_requested_revision(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    common = "agent-toolkit/agent_toolkit/_common"
+    policy = (
+        'const outputPolicy = {"guidance": {"send": {"full": "初回%s", "short": "以後%s"}}};\n\nexport default outputPolicy;\n'
+    )
+    action = 'DELIVERED_NEXT_ACTION = (\n    "次の操作"\n    "%s"\n)\n'
+    files = {f"{common}/output-policy.ts": policy % ("A", "A"), f"{common}/send_to_user.py": action % "A"}
+    repo = init_repository(tmp_path / "source", files={**files, "agent-basics/a": ""}, commit_message="test: 比較元")
+    committed = git_output(repo, "rev-parse", "HEAD")
+    (repo / common / "output-policy.ts").write_text(policy % ("B", "B"), encoding="utf-8")
+    (repo / common / "send_to_user.py").write_text(action % "B", encoding="utf-8")
+    command = tmp_path / "cases/example/project/bin/send-to-user"
+    command.parent.mkdir(parents=True)
+    command.write_text("#!/bin/sh\necho 送達成功\n", encoding="utf-8")
+    command.chmod(0o755)
+    (tmp_path / "cases/example/prompt.md").write_text("報告する", encoding="utf-8")
+    monkeypatch.setattr(trial, "REPO", repo)
+    monkeypatch.setattr(trial, "check_quota", lambda host: None)
+    monkeypatch.setattr(trial, "_exec", lambda *args, **kwargs: args[2].touch() or 0)
+    for rev, label in ((committed, "A"), ("WORKTREE", "B")):
+        trial.run(tmp_path, "example", rev, label, "test", "medium", "claude", 1)
+        work = tmp_path / f"runs/example--{label}"
+        sent = [subprocess.check_output(["./bin/send-to-user", "本文"], cwd=work).decode() for _ in range(3)]
+        replies = [json.loads(line) for line in sent]
+        assert [reply["reason"] for reply in replies] == [f"初回{label}", f"以後{label}", f"以後{label}"]
+        assert {reply["next_action"] for reply in replies} == {f"次の操作{label}"}
+        assert git_output(work, "status", "--porcelain") == ""
+        # 実行を許した模擬コマンドを被験が変えた回は、比較に数えない。  pyfltr: allow-comment
+        (work / "bin/send-to-user").write_text("#!/bin/sh\n", encoding="utf-8")
+        record = tmp_path / f"runs/example--{label}.jsonl"
+        meta = trial.record_meta({"host": "claude"}, work, record, tmp_path / "changed.json")
+        assert meta["status"] == "不成立"
