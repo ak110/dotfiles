@@ -437,7 +437,10 @@ export function displayEntry(entry) {
     template.after(template.content.cloneNode(true));
   }
   if (wiState.waitingSavedFilename !== entry.filename) wiState.waitingSavedFilename = '';
-  if (!keepTypedAnswer) byId('answer-input').value = entry.answer || '';
+  if (!keepTypedAnswer) {
+    byId('answer-input').value = entry.answer || '';
+    setFieldError(byId('answer-input'), byId('answer-input-error'), '');
+  }
   wiState.detailRefreshRequired = false;
   byId('decision-note').value = '';
   setTextMessage('detail-alert', '');
