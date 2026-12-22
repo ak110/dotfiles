@@ -188,3 +188,31 @@ def test_blind_launch_never_receives_the_excluded_policy(
     for output in [*outputs, resumed]:
         delivered = pathlib.Path(m[1]).read_text(encoding="utf-8") if (m := re.search(r"(/\S+?\.json)", output)) else ""
         assert "集計" not in output + delivered
+
+
+def test_delegate_receives_policies_inline_and_never_orchestrator_policies(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    orchestrator = "2026/12/20261213-111111-002.md"
+    body = _BODY.replace("対象: target_repo", "対象: agent-toolkit")
+    notes = git_repository.init_repository(
+        tmp_path / "notes",
+        files={_PATH: body, orchestrator: _BODY.replace("対象: target_repo", "対象: process-loop").replace("集計日", "割当順")},
+        commit_message="投入",
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    payload = {"session_id": "policy-delegate", "cwd": str(notes)}
+
+    def start() -> str:
+        rules_context.main(json.dumps(dict(payload, hook_event_name="SessionStart", source="startup")), host="codex")
+        return capsys.readouterr().out
+
+    output = start()
+    assert "集計日を書く" in output and "agent-toolkit 3.0.0" in output
+    assert "誤報を防ぐ" not in output and ".json" not in output and "割当順" not in output
+    everything = provisional.orchestrator_notice(notes, "")
+    assert everything is not None and "集計日を書く" in everything and "割当順を書く" in everything
+    (notes / _PATH).write_text(body.replace("集計日を書く", "長" * 4_000), encoding="utf-8")
+    git_repository.commit_all(notes, "長文")
+    assert _read(start())["先行適用"][_PATH]["rule"] == "長" * 4_000

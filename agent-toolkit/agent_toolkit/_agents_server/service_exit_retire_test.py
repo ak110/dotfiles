@@ -1,3 +1,4 @@
+import contextlib
 import pathlib
 import uuid
 from unittest.mock import Mock
@@ -24,6 +25,19 @@ def test_exit_records_retirement_after_shutdown_request_with_finished_conversati
     """
     coordinator = None if coordinator_holds is None else Mock(holds_handover=Mock(return_value=coordinator_holds))
     assert service._handed_over(coordinator, shutdown_exit=shutdown_exit) is expected  # noqa: SLF001
+
+
+@pytest.mark.parametrize("reaccepted", [False, True])
+def test_idle_exit_of_superseded_generation_stops_only_while_not_accepted(tmp_path: pathlib.Path, reaccepted: bool) -> None:
+    """受付先でない世代のアイドル終了は、終了の開始を記録できた時だけ進む。  pyfltr: allow-comment"""
+    registry = Mock()
+    registry.current.return_value = {"generation": "G2", "process": "2:next"}
+    registry.begin_stop.return_value = not reaccepted
+    coordinator = Mock(directory=tmp_path, generation="G1", target={"process": "1:own"}, registry=registry)
+    with contextlib.ExitStack() as cleanup:
+        assert service._lock_idle_exit(coordinator, cleanup) is not reaccepted  # noqa: SLF001
+    registry.begin_stop.assert_called_once_with("G1", "1:own")
+    registry.withdraw_idle.assert_not_called()
 
 
 @pytest.mark.timeout(60)

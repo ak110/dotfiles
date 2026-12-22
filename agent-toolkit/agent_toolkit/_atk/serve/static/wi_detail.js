@@ -310,14 +310,15 @@ export function setDetailMode(mode) {
   const editAnswer = byId('edit-answer-button');
   if (editAnswer) editAnswer.hidden = !answering || editingAnswer;
   const waiting = wiState.displayMode === 'waiting' && answering;
+  const confirmable = confirmableEntry(wiState.currentEntry);
   byId('save-answer-button').hidden = report && !thread;
-  byId('confirm-report-button').hidden = !answering || !report || !mutable;
+  byId('confirm-report-button').hidden = !answering || !confirmable;
   const choices = byId('answer-choices');
   choices.hidden = Array.from(choices.children).every(button => button.hidden);
   // 会話形式の報告は事後承認と同じ形にし、閉じる選択は選択肢と同じ見た目、保存ボタンを主操作にする。 pyfltr: allow-comment
   // 入力欄のない以前の形式の報告は、確認だけが主操作になる。 pyfltr: allow-comment
   byId('confirm-report-hint').hidden = !answering || !mutable || !reportAwaitingReply(wiState.currentEntry);
-  byId('confirm-report-button').className = report && thread ? 'button-secondary' : 'button-primary';
+  byId('confirm-report-button').className = confirmable && thread ? 'button-secondary' : 'button-primary';
   // 連続回答では本文の読取領域を確保する。編集・状態操作は詳細を閉じて通常/検索表示から行える。
   document.querySelector('.detail-footer-left').hidden = waiting;
   document.querySelector('.detail-footer-right').hidden = waiting;
@@ -332,10 +333,16 @@ export function setDetailMode(mode) {
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
-  const whenIdle = byId('when-idle-button');
-  whenIdle.hidden = mutating || wiState.currentEntry?.kind !== 'awi' ||
+  const prioritySetting = byId('priority-setting');
+  prioritySetting.hidden = mutating || wiState.currentEntry?.kind !== 'awi' ||
     !['inbox', 'hold'].includes(wiState.currentEntry.state);
-  whenIdle.textContent = wiState.currentEntry?.when_idle === true ? '後回しを解除' : '後回しにする';
+  // 自動の読み直しで選びかけの値を戻さないよう、開き直した時と保存値が変わった時だけ選び直す。 pyfltr: allow-comment
+  const savedPriority = wiState.currentEntry?.priority || 'normal';
+  const prioritySource = `${wiState.detailSessionGeneration}:${savedPriority}`;
+  const prioritySelect = byId('priority-select');
+  if (prioritySelect.dataset.source !== prioritySource) prioritySelect.value = savedPriority;
+  prioritySelect.dataset.source = prioritySource;
+  syncPriorityButton();
   // 処理中の項目も、続けないと決めたユーザーが詳細から直接inboxへ戻せるようにする（所有はサーバーの保存で外れる）。 pyfltr: allow-comment
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
@@ -364,12 +371,18 @@ export function setDetailMode(mode) {
   if (!commenting) setFieldError(byId('user-comment-input'), byId('user-comment-input-error'), '');
 }
 
+// 変える値を選んだ時だけ、保存する操作を出す。 pyfltr: allow-comment
+export function syncPriorityButton() {
+  byId('priority-button').hidden = byId('priority-setting').hidden ||
+    byId('priority-select').value === (wiState.currentEntry?.priority || 'normal');
+}
+
 export function syncDetailMutationAvailability() {
   for (const id of [
     'edit-button', 'user-comment-button', 'delete-button',
     'save-entry-button', 'save-answer-button', 'save-user-comment-button',
     'confirm-report-button',
-    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'when-idle-button',
+    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'priority-button',
     'confirm-adopt-button', 'confirm-reject-button'
   ]) {
     const button = byId(id);
@@ -391,6 +404,11 @@ export function reportAwaitingReply(entry) {
   return last?.author === 'user' && last.kind === 'answer';
 }
 
+// 返事のない報告は開いている間、返事は閉じた後も、ユーザーの確認を受け付ける。 pyfltr: allow-comment
+export function confirmableEntry(entry) {
+  return entry?.unconfirmed_reply === true || entry?.report === true && MUTABLE_STATES.has(entry.state);
+}
+
 export function answerableEntry(entry) {
   if (entry?.kind !== 'uwi') return false;
   return MUTABLE_STATES.has(entry.state) || (entry.thread === true && TERMINAL_STATES.has(entry.state)) ||
@@ -409,11 +427,11 @@ function renderAnswerChoices(entry) {
   const container = byId('answer-choices');
   const choices = !choicesInUse(entry) ? [] : entry.question_type === 'yes-no' ? ['はい', 'いいえ'] :
     ['choice', 'post-approval'].includes(entry.question_type) && Array.isArray(entry.choices) ? entry.choices : [];
-  // 会話形式の報告は、閉じるための「確認した」を事後承認の選択肢と同じ行に同じ見た目で置く。 pyfltr: allow-comment
+  // 会話形式の報告と返事は、「確認した」を事後承認の選択肢と同じ行に同じ見た目で置く。 pyfltr: allow-comment
   // 以前の形式の報告は下の操作の行へ戻す。 pyfltr: allow-comment
   const confirmButton = byId('confirm-report-button');
-  const threadReport = entry.report === true && entry.thread === true;
-  if (!threadReport) byId('answer-attachment-button').before(confirmButton);
+  const confirmsThread = entry.thread === true && (entry.report === true || entry.unconfirmed_reply === true);
+  if (!confirmsThread) byId('answer-attachment-button').before(confirmButton);
   container.replaceChildren(...choices.map(value => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -425,7 +443,7 @@ function renderAnswerChoices(entry) {
       byId('answer-input').focus();
     });
     return button;
-  }), ...(threadReport ? [confirmButton] : []));
+  }), ...(confirmsThread ? [confirmButton] : []));
 }
 
 // 語は「何に答えているか」で決める。直近のエージェントの投稿が問い（またはユーザー自身の質問）なら、 pyfltr: allow-comment

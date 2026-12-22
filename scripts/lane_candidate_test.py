@@ -1,4 +1,4 @@
-"""統合の前の検証が、変更の種類と成功記録で、候補のCIの通し方を選ぶことを確かめる。  pyfltr: allow-comment"""
+"""候補のCI全体を統合の時だけ動かし、手元の検査の失敗では動かさないことを確かめる。  pyfltr: allow-comment"""
 
 import pathlib
 
@@ -6,50 +6,24 @@ import ci_candidate
 import lane_candidate
 import pyfltr_precommit
 import pytest
-import verification_records
 from agent_toolkit._git.commit_format import verify_publication_candidate
 from agent_toolkit._testing.git_repository import commit_all, init_bare_repository, init_repository, run_git
 
 
-@pytest.mark.parametrize(
-    ("name", "recorded", "expected"),
-    [
-        ("mod.py", False, "ci"),
-        ("mod.py", True, "--required-only"),
-        ("README.md", False, "--required-only"),
-    ],
-)
-def test_candidate_runs_only_what_is_missing(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    name: str,
-    recorded: bool,
-    expected: str,
-) -> None:
+@pytest.mark.parametrize("integration", [False, True])
+def test_whole_ci_runs_only_for_integration(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, integration: bool) -> None:
     repo = init_repository(tmp_path / "repo")
     (repo / "base.txt").write_text("1\n", encoding="utf-8")
     base = commit_all(repo, "base")
-    (repo / name).write_text("2\n", encoding="utf-8")
-    head = commit_all(repo, "change")
-    if recorded:
-        verification_records.record_impact_success(repo, head)
+    (repo / "mod.py").write_text("2\n", encoding="utf-8")
+    commit_all(repo, "change")
     monkeypatch.chdir(repo)
-    seen: list[str] = []
-
-    def run_ci(argv: list[str]) -> int:
-        assert argv[-1] == base
-        seen.append(argv[0] if len(argv) > 1 else "ci")
-        return 0
-
-    def quick(argv: list[str]) -> int:
-        assert argv == ["--review-static", base]
-        seen.append("quick")
-        return 0
-
-    monkeypatch.setattr(pyfltr_precommit, "main", quick)
-    monkeypatch.setattr(ci_candidate, "main", run_ci)
-    assert lane_candidate.main([base]) == 0
-    assert seen == ["quick", expected]
+    seen: list[list[str]] = []
+    monkeypatch.setattr(pyfltr_precommit, "main", lambda argv: seen.append(argv) or 0)
+    monkeypatch.setattr(ci_candidate, "main", lambda argv: seen.append(argv) or 0)
+    assert lane_candidate.main([*(["--integration"] if integration else []), base]) == 0
+    whole = ["--timeout", str(lane_candidate._INTEGRATION_TIMEOUT)]
+    assert seen == [["--review-static", base], whole if integration else ["--required-only", base]]
 
 
 @pytest.mark.parametrize("failure", ["format", "quick", "pass"])

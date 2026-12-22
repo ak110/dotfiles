@@ -9,7 +9,7 @@ from scripts.verification_scan_rules import scan_files
 _FIELD_USES = {
     "alert_keys": ("alerts.existing_alert_keys", "同じ警告を重ねて起票しないために記録する"),
     "choices": ("uwiの回答形式処理", "問いで選べる答えを依頼ごとに指定する"),
-    "when_idle": ("listing_candidates", "候補の並びで軽微なAWIを印のないAWIの後ろに置く"),
+    "priority": ("listing_candidatesとprocess-loopのキューの再判定", "急ぐAWIを先に、軽微なAWIを後に割り当てる"),
     "cooldown_until": ("readiness", "その項目の着手を待つ期限を指定する"),
     "cooldown_reason": (
         "listingとprocess-loopのキューの再判定",
@@ -59,6 +59,7 @@ _FIELD_USES = {
     "target_commit": ("targetsの対象の選択", "起票時の実装版を保存する。手入力しない"),
     "target_repo": ("listingの対象の選択", "処理対象のリポジトリを指定する"),
     "type": ("entriesとuwi_scan", "依頼を実装候補とユーザーへの問いに分ける"),
+    "unconfirmed_reply": ("atk serveの判断待ち", "ユーザーがエージェントの返事を確認するまで一覧に残す。手入力しない"),
     "weekly_slot": ("add_reportsの週次結果検索", "同じ週次枠の結果に対応付ける。手入力しない"),
 }
 

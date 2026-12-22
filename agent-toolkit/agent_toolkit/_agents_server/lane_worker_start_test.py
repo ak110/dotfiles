@@ -63,6 +63,16 @@ def _lane_prompts(lane: lane_workers.Lane) -> list[str]:
     ]
 
 
+def test_lane_is_working_until_its_worker_ends(lane: lane_workers.Lane) -> None:
+    assert not lane_workers.is_working(lane)
+    with lane_workers.reserve(lane):
+        assert lane_workers.is_working(lane)
+    _publish("worker", _lane_prompts(lane)[2], lane, running=True)
+    assert lane_workers.is_working(lane)
+    _publish("worker", _lane_prompts(lane)[2], lane, running=False)
+    assert not lane_workers.is_working(lane)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first", [0, 1, 2])
 @pytest.mark.parametrize("second", [0, 1, 2])

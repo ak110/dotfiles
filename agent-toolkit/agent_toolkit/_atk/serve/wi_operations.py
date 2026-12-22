@@ -52,9 +52,10 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._atk.wi import user_comment as user_comment_mutations
 from agent_toolkit._atk.wi import uwi as uwi_mutations
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
+from agent_toolkit._atk.wi import uwi_thread as wi_uwi_thread
 from agent_toolkit._atk.wi import web_input as wi_web_input
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
-from agent_toolkit._atk.wi.mutations.when_idle import set_when_idle
+from agent_toolkit._atk.wi.mutations.priority import set_priority
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as _git_remote
@@ -86,6 +87,14 @@ EDIT_CONFLICT_MESSAGE = "編集中に他プロセスが対象を変更しまし�
 
 _WINDOWS = os.name == "nt"
 """案内するコマンドをWindowsのコマンドライン規則で引用するか。"""
+
+
+def _display_order(item: _OwnedEntry) -> tuple[int, str]:
+    """新しい順の一覧で、終わっていないhighを先頭、lowを末尾に置く。  pyfltr: allow-comment"""
+    priority = item.get("priority")
+    if priority == "high" and item["state"] in wi_constants.WI_ACTIVE_STATES:
+        return 2, str(item["filename"])
+    return 0 if priority == "low" else 1, str(item["filename"])
 
 
 def _git_status_command(repository: pathlib.Path) -> str:
@@ -125,6 +134,26 @@ def git_failure_next_action(root: pathlib.Path) -> str:
     )
 
 
+def state_counts(rows: list[ListEntry]) -> dict[str, int]:
+    """終わっていないWIを、処理中・未着手（今すぐ始められる）・待ちのどれか1つにだけ数える。
+
+    ユーザーの対応を待つ未回答のUWIと、ユーザーが止めた保留は数えない。
+    待ちの判定は行の`blocked`と、先行と一緒に始められる`startable_together`、公開担当だけが扱える区分に合わせる。
+
+    pyfltr: allow-comment
+    """
+    counts = {"unstarted": 0, "waiting": 0, "processing": 0}
+    for row in rows:
+        if row["kind"] == "uwi" and row.get("answered") is not True:
+            continue
+        if row["state"] == "processing":
+            counts["processing"] += 1
+        elif row["state"] == "inbox" and row["kind"] in {"awi", "uwi"}:
+            waiting = (row["blocked"] and not row["startable_together"]) or row["division"] == listing_candidates.PUBLISHER_WAIT
+            counts["waiting" if waiting else "unstarted"] += 1
+    return counts
+
+
 class Operations:
     """同期ファイル操作をWeb API向けに提供する。"""
 
@@ -143,7 +172,7 @@ class Operations:
         waiting = filters.get("view") == "waiting"
         if waiting:
             filters = {key: value for key, value in filters.items() if key in {"view", "page", "target_repo"}}
-            filters.update(type="uwi", status="active", period="all")
+            filters.update(type="uwi", status="all", period="all")
         kind_filter = filters.get("type", "all")
         status_filter = filters.get("status", "all")
         answered_filter = filters.get("answered", "all")
@@ -181,6 +210,9 @@ class Operations:
         def matches(name: str, state: str, kind: str | None, metadata: JsonObject) -> bool:
             if state not in selected_states:
                 return False
+            # 閉じたUWIは、ユーザーが未確認の返事を持つものだけを判断待ちに出す。  pyfltr: allow-comment
+            if waiting and state not in wi_constants.WI_ACTIVE_STATES and not wi_uwi_thread.has_unconfirmed_reply(metadata):
+                return False
             if kind_filter not in ("all", kind):
                 return False
             if created_after is not None:
@@ -196,9 +228,10 @@ class Operations:
                 state, wi_filters.merge_branch(kind, metadata)
             ) != (merge_pending_filter == "yes"):
                 return False
-            idle_filter = filters.get("when_idle", "all")
-            marked = kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata)
-            if idle_filter != "all" and marked != (idle_filter == "yes"):
+            priority_filter = filters.get("priority", "all")
+            if priority_filter != "all" and (
+                kind != wi_constants.WI_TYPE_AWI or wi_constants.priority_of(metadata) != priority_filter
+            ):
                 return False
             cooldown_filter = filters.get("cooldown", "all")
             if cooldown_filter != "all" and _cooling_down(kind, state, metadata, now) != (cooldown_filter == "yes"):
@@ -217,7 +250,8 @@ class Operations:
             )
 
         selected = [row for row in scanned if matches(row.path.name, row.state, row.kind, row.metadata)]
-        records = self._entry_index.archived_records(selected_states, scanned)
+        # 未確認の返事を持つUWIは退避しないため、判断待ちでは台帳を読まない。  pyfltr: allow-comment
+        records = {} if waiting else self._entry_index.archived_records(selected_states, scanned)
         selected.extend(
             self._entry_index.archived_entries(
                 {
@@ -262,7 +296,7 @@ class Operations:
                 indexed.derived[_LIST_ENTRY_KEY] = cached_entry
             if filters.get("view") == "normal" and cached_entry[1]["awaiting_observation"] is True:
                 continue
-            # 判断待ちは回答を待つUWIと、ユーザーが確認するまで残す報告を出す。  pyfltr: allow-comment
+            # 判断待ちは回答を待つUWIと、ユーザーが確認するまで残す報告・返事を出す。  pyfltr: allow-comment
             if waiting and cached_entry[1]["answered"] is None and not cached_entry[1]["report"]:
                 continue
 
@@ -296,9 +330,7 @@ class Operations:
             )
         if waiting:
             return sorted(result, key=lambda item: str(item["filename"])), warnings
-        return sorted(
-            result, key=lambda item: (item.get("when_idle") is not True, str(item["filename"])), reverse=True
-        ), warnings
+        return sorted(result, key=_display_order, reverse=True), warnings
 
     def _divisions(self, snapshot: tuple[wi_entries.EntryRecord, ...], branch_registry: wi_branches.Registry) -> dict[str, str]:
         """登録した対象ごとの区分。一覧の件数は区分を数えるだけにし、同じ条件をここで組み立てない。  pyfltr: allow-comment"""
@@ -479,8 +511,8 @@ class Operations:
         except SystemExit as error:
             raise WebApiInputError("指定したエントリを操作できません") from error
 
-    def set_when_idle(self, state: str, filename: str, enabled: bool, expected_content: str) -> bool:
-        return set_when_idle(self.private_notes, state, filename, enabled, expected_content, storage=self._storage)
+    def set_priority(self, state: str, filename: str, priority: str, expected_content: str) -> bool:
+        return set_priority(self.private_notes, state, filename, priority, expected_content, storage=self._storage)
 
     def user_comment(self, state: str, filename: str, comment: str, expected_content: str) -> bool:
         if state not in {wi_constants.WI_STATE_INBOX, wi_constants.WI_STATE_HOLD}:
@@ -608,6 +640,11 @@ class Operations:
             allow_clear=True,
             edit_latest=edit_latest,
             attachment_changes=attachment_changes,
+        )
+
+    def confirm_reply(self, filename: str, expected_content: str) -> bool:
+        return uwi_mutations.confirm_reply(
+            self.private_notes, filename=filename, expected_content=expected_content, storage=self._storage
         )
 
     def transition(

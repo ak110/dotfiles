@@ -20,7 +20,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import progress_status
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import cli, lane_presence, publication_scope, runner, service, snapshot
-from agent_toolkit._atk.serve import process_loop_status, wi_operations, wi_routes
+from agent_toolkit._atk.serve import process_loop_status, wi_operations
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE, entry_path
@@ -41,7 +41,7 @@ def _change(notes: pathlib.Path, name: str, old: str, new: str) -> None:
 
 @pytest.fixture(name="place")
 def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """未割当・一括着手可・レーンの2件・他の場所の処理中・取り込み待ち・後回しの印の未割当と、動作中・停止・統合済みのレーンを置く。
+    """未割当・一括着手可・レーンの2件・他の場所の処理中・取り込み待ち・lowの未割当と、動作中・停止・統合済みのレーンを置く。
 
     pyfltr: allow-comment
     """
@@ -55,7 +55,7 @@ def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     _change(notes, together, "type: awi\n", f"type: awi\ndepends_on: [{unassigned}]\n")
     _change(notes, elsewhere, "state: inbox\n", f"state: processing\n{HELD_LEASE}")
     _change(notes, merge, "type: awi\n", "type: awi\nmerge_branch: feat/done\n")
-    _change(notes, idle, "type: awi\n", "type: awi\nwhen_idle: true\n")
+    _change(notes, idle, "type: awi\n", "type: awi\npriority: low\n")
     _change(notes, done, "state: inbox\n", "state: adopted\n")
     git_repository.init_repository(notes, initial_branch="main")
     git_repository.commit_all(notes, "queue")
@@ -130,9 +130,23 @@ def test_every_command_counts_the_same_divisions_and_lanes(
 
     operations = wi_operations.Operations(place)
     now = datetime.datetime.now().timestamp()
-    assert process_loop_status.repositories(operations, now) == [{"name": REPO, "summary": expected}]
     listed, _warnings = operations.entries_with_warnings({"status": "active"})
-    assert wi_routes.state_counts(listed) == {"unstarted": 5, "waiting": 1, "processing": 1}
+    counts = {"unstarted": 5, "waiting": 1, "processing": 1}
+    assert wi_operations.state_counts(listed) == counts
+    # 別のリポジトリのWIは、対象の行に数えない。  pyfltr: allow-comment
+    _write_awi_file(place, _name(20))
+    _change(place, _name(20), REPO, "github.com/example/other")
+    rows = process_loop_status.repositories(operations, now)
+    assert rows is not None and len(rows) == 1
+    shown = rows[0]
+    assert (shown["name"], shown["repo"], shown["branch"], shown["summary"]) == (REPO, REPO, None, expected)
+    assert shown["counts"] == counts
+    assert shown["lanes"] == {
+        "used": 3,
+        "limit": 1,
+        "states": {"担当が動作中": 1, "担当停止": 1, "回収待ち": 1},
+        "text": LANES,
+    }
 
 
 def test_lane_limit_with_no_candidates_matches_lane_create(

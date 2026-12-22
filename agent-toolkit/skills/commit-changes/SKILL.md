@@ -46,8 +46,7 @@ POSIX環境で時間のかかるhook付きcommitを実行する時は`atk run-sc
 
 ### fixupの実行上の制約
 
-Git 2.34互換と他ブランチ保護のため`--no-update-refs`は使わない。
-`GIT_SEQUENCE_EDITOR=: git -c submodule.recurse=false -c rebase.updateRefs=false rebase -i --autosquash <base>`で実行する。
+他ブランチを動かさないため、`GIT_SEQUENCE_EDITOR=: git -c submodule.recurse=false -c rebase.updateRefs=false rebase -i --autosquash <base>`で実行する。
 
 ### 失敗時の扱い
 

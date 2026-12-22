@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Callable, Mapping
 
 from agent_toolkit._atk.wi import entries, filters, frontmatter, sections, sync
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATES, WI_TYPE_AWI, WI_WHEN_IDLE_KEY, is_when_idle
+from agent_toolkit._atk.wi.constants import WI_PRIORITY_KEY, WI_STATE_INBOX, WI_STATES, WI_TYPE_AWI, priority_of
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._git import command
@@ -27,7 +27,7 @@ def _decline_reason(state: str, kind: str | None, data: Mapping[str, object], bo
         return "機能追加は通常の順番で扱う"
     source = data.get("source")
     if not isinstance(source, str) or source in _USER_SOURCES or QUOTATION_HEADING in sections.h2_sections(body):
-        return "ユーザーの依頼はユーザーが後回しを指定する"
+        return "ユーザーの依頼はユーザーが優先度を指定する"
     return None
 
 
@@ -51,14 +51,14 @@ def _committed_text(notes: pathlib.Path, ref: str, path: str) -> str | None:
 def _has_flag(notes: pathlib.Path, ref: str, path: str) -> bool:
     text = _committed_text(notes, ref, path)
     parsed = frontmatter.parse_frontmatter(text) if text is not None else None
-    return parsed is not None and is_when_idle(parsed[0])
+    return parsed is not None and priority_of(parsed[0]) == "low"
 
 
 def _receipt(notes: pathlib.Path, reference: str, base: str, token: str) -> str | None:
     if re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", base) is None or re.fullmatch("[0-9a-f]{32}", token) is None:
         return None
     result = command.run(
-        ["log", "--format=%H", "--ancestry-path", f"--grep=^Selection-idle-receipt: {token}$", f"{base}..{reference}", "--"],
+        ["log", "--format=%H", "--ancestry-path", f"--grep=^Selection-low-receipt: {token}$", f"{base}..{reference}", "--"],
         cwd=notes,
         capture_output=True,
         text=True,
@@ -153,10 +153,10 @@ def mark(
             if (reason := _decline_reason(state, kind, data, body)) is not None:
                 reasons[filename] = reason
                 continue
-            if is_when_idle(data):
+            if priority_of(data) == "low":
                 continue
             originals[path] = path.read_bytes()
-            rewritten[path] = frontmatter.serialize_frontmatter({**data, WI_WHEN_IDLE_KEY: True}, body)
+            rewritten[path] = frontmatter.serialize_frontmatter({**data, WI_PRIORITY_KEY: "low"}, body)
         if not rewritten:
             return reasons
 
@@ -168,7 +168,7 @@ def mark(
                 if upstream.returncode != 0 or (
                     frontmatter.decode_entry_text(upstream.stdout) != frontmatter.decode_entry_text(original)
                 ):
-                    raise RuntimeError("上流で後回しの対象が変わりました。候補表を取得してから実行してください")
+                    raise RuntimeError("上流で優先度の変更対象が変わりました。候補表を取得してから実行してください")
 
         sync.ensure_guarded_update_clean(notes)
         source = command.output(["rev-parse", "HEAD"], notes)
@@ -193,7 +193,7 @@ def mark(
             for path, content in rewritten.items():
                 atomic_write(path, content)
             mutation.commit_guarded(
-                f"chore: mark queue candidates when idle\n\nSelection-idle-receipt: {token}",
+                f"chore: mark queue candidates low\n\nSelection-low-receipt: {token}",
                 (path.relative_to(notes).as_posix() for path in rewritten),
                 verify_upstream,
             )

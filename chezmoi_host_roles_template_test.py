@@ -58,14 +58,21 @@ _SSH_RULE_EXPECTED = {
 }
 
 
+_SSH_REFERENCE = Path("dot_claude/skills/operate-ak110-projects/references/ssh-peer-hosts.local.md")
+
+
 @pytest.mark.parametrize("hostname", [*_HOSTNAMES, "circe", "Circe"])
 def test_ssh_rule_sources_list_other_targets_and_stheno_rules_only_with_stheno(hostname: str) -> None:
-    text = _execute(SOURCE / "dot_claude" / "rules" / "ssh-peer-hosts.local.md.tmpl", hostname)
+    """規則は接続先と資料の所在だけを示し、接続方法と認可の範囲は同じ接続元だけに配る資料が持つ。  pyfltr: allow-comment"""
+    rule = _execute(SOURCE / "dot_claude" / "rules" / "ssh-peer-hosts.local.md.tmpl", hostname)
+    text = _execute(SOURCE / _SSH_REFERENCE.with_name(f"{_SSH_REFERENCE.name}.tmpl"), hostname)
     expected = _SSH_RULE_EXPECTED.get(hostname.lower())
     if expected is None:
-        assert text.strip() == ""
+        assert rule.strip() == "" and text.strip() == ""
         return
+    assert f"~/.claude/{_SSH_REFERENCE.relative_to('dot_claude').as_posix()}" in rule
     for command in ("ssh aki@euryale", "ssh eco@circe", "ssh ms@stheno"):
+        assert (f"`{command}`" in rule) is (command in expected)
         assert (f"`{command}`" in text) is (command in expected)
     assert ("ssh-unelevated ms@stheno" in text) is ("ssh ms@stheno" in expected)
     assert "手作業と公開後確認は次の境界内で認可済みとし" in text

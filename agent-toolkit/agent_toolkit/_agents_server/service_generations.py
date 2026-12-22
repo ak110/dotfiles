@@ -194,6 +194,24 @@ class GenerationRegistry:
             entry.pop("retired", None)
             return True
 
+    def begin_stop(self, generation: str, process: str) -> bool:
+        """接続口を閉じる前に終了の開始を記録する。自身が受付先なら記録せずFalseを返す。  pyfltr: allow-comment
+
+        `restore`は、記録した起動単位へ受付を戻さない。
+        退役の印は終了処理の最後に付ける。それまでの登録や結果の書き込みを受付先が受けられるよう、
+        受付先は退役の印がない生存世代を待って自身のアイドル終了を見送る。
+
+        2026-12-23、接続口を閉じた旧世代が退役を記録する前に新世代が終了し、受付が応答しない旧世代へ戻って再接続が失敗した。
+        """
+        with self._locked() as data:
+            entry = data["generations"].get(generation)
+            if entry is None or entry.get("process") != process:
+                return True
+            if data["current"] == generation:
+                return False
+            entry["stopping"] = process
+            return True
+
     def confirm_handover(self, generation: str, process: str) -> None:
         """旧世代が会話と資源を持たないと確認した結果を、今回の受付先に残す。"""
         with self._locked() as data:
@@ -218,14 +236,14 @@ class GenerationRegistry:
     def restore(self) -> service_types.PublishedGeneration | None:
         """受付先のプロセスが終了していれば、復帰できる世代へ受付を戻し、戻した後の受付先を返す。  pyfltr: allow-comment
 
-        復帰できる世代は、生存し、ready・非退役で、設定を読める版の世代に限り、そのうちepoch最大の世代を選ぶ。
+        復帰できる世代は、生存し、ready・非退役で、終了を始めておらず（`begin_stop`）、設定を読める版の世代に限り、そのうちepoch最大の世代を選ぶ。
         epochは予約時から不変の順序ではなく、下の付け替えで変わる。
 
         各世代は受付先のepochが下がらない前提で遅れた通知を捨てる。戻す世代へ終了した受付先のepochを引き継がせ、
         どの世代からも新しい受付先として観測できるようにする。
         終了した世代は未公開へ戻して次のepochを与え、同じ配布物の次の起動を、戻した世代より新しい候補として公開できるようにする。
         それより後に準備された未公開の候補は順序を保って繰り下げ、終了した世代の再起動より新しい順序に保つ。
-        復帰できる世代がなければ（生存していても未ready・退役済み・設定を読めない版なら）変更しない。
+        復帰できる世代がなければ（生存していても未ready・退役済み・終了中・設定を読めない版なら）変更しない。
         転送側が受付先のrootから同じ世代を起動し直す。
 
         2026-11-18、公開直後に終了した新世代を受付先が指し続け、生存していた旧世代の状態保存とユーザーへの送達が失敗した。
@@ -244,6 +262,7 @@ class GenerationRegistry:
                 if entry is not exited
                 and entry.get("ready")
                 and not entry.get("retired")
+                and entry.get("stopping") != entry["process"]
                 and _allowed_reader(data, entry["version"])
                 and service_transport.process_alive(entry["process"])
             ]

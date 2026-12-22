@@ -118,9 +118,9 @@ export const runtimeNotices = {
 
 export function sendRouteNotice({ tool, listed }: { tool: string; listed: boolean }): string {
   return automatedMessage(listed ? "send-to-user-contract" : "send-to-user-search", "notice",
-    "ツール呼び出しが続く本文は `send_to_user`、最後の回答は通常のテキスト。送った本文は繰り返さず、以後の結果と残る依頼を書く。" +
-    (listed ? `REPL: \`await tools['${tool}']({message})\`。` : `検索対象: \`${tool}\`。`) +
-    "長い完了報告の前は `send_to_user_preflight`。検索は `searchTools`。質問は `AskUserQuestion`。");
+    "ツール呼び出しが続く本文は `send_to_user`。質問と承認は本文で聞かず `AskUserQuestion`。最後の回答は通常のテキスト。送達後は新しい結果とユーザーに頼む操作。" +
+    (listed ? `REPL: \`await tools['${tool}']({message})\`（文字列を返す）。` : `検索対象: \`${tool}\`。`) +
+    "長い報告前は `send_to_user_preflight`。検索は `searchTools`。");
 }
 
 export function permissionRequestNotice({ requestId, display }: { requestId: string; display: string }): string {

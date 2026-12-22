@@ -10,14 +10,12 @@ from typing import Any
 from agent_toolkit._common import background_priority, opencode_records
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.session_family import _RecordRecovery, _started_after_boundary
-from session_evidence_ancestors import RESOLVE_NEXT_ACTION, AmbiguousOwnerRecord, delegation_record, owner_record
+from session_evidence_ancestors import RESOLVE_NEXT_ACTION, delegation_record
 from session_evidence_catalog import (
-    CATALOG_PARENT_FIELDS,
     _catalog_events,
     _catalog_grep_events,
     _catalog_tool_call_events,
     _catalog_user_event_events,
-    _CatalogSelection,
 )
 from session_evidence_cli import (
     _QUERY_OPTIONS,
@@ -27,19 +25,15 @@ from session_evidence_cli import (
     _print_error,
     _print_events,
     _query_option_names,
-    _single_transcript_query_modes,
     _summary_events,
     _write_query_events,
 )
 from session_evidence_delivery import catalog_delivery_events, comparison_output, delivery_events, delivery_summary
 from session_evidence_extract import (
     _BOUNDARY_NEXT_ACTION,
-    _ELAPSED_UNTIL_NEXT_ACTION,
     _SINCE_NEXT_ACTION,
     _CollectedRecord,
     _collection_events,
-    _error_event,
-    _extract_records,
     _load_records_checked,
     _referenced_provenance_events,
     _Runtime,
@@ -52,7 +46,6 @@ from session_evidence_records import (
 )
 from session_evidence_stats import (
     _apply_observation_boundary,
-    _elapsed_until_event,
     _observation_prefix,
     _parse_cli_timestamp,
     _stats_events,
@@ -64,7 +57,6 @@ lazy from session_evidence_bundle import (
 )
 lazy from session_evidence_context import (
     _context_at_events,
-    _record_schema_collection_events,
 )
 lazy from session_evidence_detail import (
     _detail_collection_events,
@@ -76,7 +68,6 @@ lazy from session_evidence_hook_notices import (
 )
 lazy from session_evidence_lane_costs import lane_costs
 lazy from session_evidence_tool_calls import (
-    _sorted_tool_call_events,
     _tool_call_collection_events,
     _tool_call_summary,
 )
@@ -84,9 +75,6 @@ lazy from session_evidence_user_events import (
     _query_user_events,
     _saved_user_events_at,
     _user_events_since,
-)
-lazy from session_evidence_warn import (
-    _warning_collection_events,
 )
 lazy from session_quality_metrics import quality_metrics
 
@@ -135,7 +123,6 @@ def main(
             or args.codex_thread_id
             or args.opencode_session_id
             or args.delegation_record
-            or args.owner_session
             or _active_queries(args) != ["tool_calls"]
         ):
             return _print_error("横断照会と対象・照会の指定が重複", next_action="走査対象と--tool-callsだけを指定する")
@@ -166,9 +153,8 @@ def main(
             return _print_error(str(error), next_action=next_action)
         _print_events(events)
         return 0
-    query_modes = _single_transcript_query_modes(args)
-    main_only = conversation_main_only or ((args.user_events or args.elapsed_until is not None) and sum(query_modes) == 1)
     active_queries = _active_queries(args)
+    main_only = conversation_main_only or active_queries == ["user_events"]
     if args.summary_only and (not active_queries or any(not _QUERY_OPTIONS[name][0] for name in active_queries)):
         supported = _query_option_names([name for name, (summary, _catalog) in _QUERY_OPTIONS.items() if summary])
         return _print_error(
@@ -203,7 +189,7 @@ def main(
         )
         if active
     ]
-    if args.bundle is not None and sum(query_modes) > 1:
+    if args.bundle is not None and len(active_queries) > 1:
         return _print_error(
             "--bundleは他の照会と併用できない",
             next_action="ファイルへ保存する`--bundle`と標準出力への照会を別々に実行する",
@@ -222,40 +208,6 @@ def main(
     catalog_runtime: _Runtime | None = (
         "claude" if args.catalog_claude_project else "codex" if args.catalog_codex_history else None
     )
-    catalog_selection = None
-    if (
-        args.catalog_workflow is not None
-        or args.catalog_known_workflow
-        or args.catalog_cwd_contains is not None
-        or args.catalog_fields is not None
-    ):
-        selection_next_action = (
-            "親行の選択は`--catalog-claude-project`か`--catalog-codex-history`と併用し、"
-            "`--tool-calls`と`--delivery-reposts`を外す。"
-            "`--catalog-fields`は親一覧だけで使い、`--user-events`との組では外す。"
-            "表示項目は重複なしで指定して再実行する: " + ",".join(CATALOG_PARENT_FIELDS)
-        )
-        if (
-            catalog_root is None
-            or args.tool_calls
-            or args.delivery_reposts
-            or (args.user_events or args.grep is not None)
-            and args.catalog_fields is not None
-        ):
-            return _print_error(
-                "--catalog-fieldsはカタログの親セッション一覧だけで使える"
-                if args.user_events and args.catalog_fields is not None
-                else "親行の選択はカタログの親セッション一覧だけで使える",
-                next_action=selection_next_action,
-            )
-        fields = tuple(args.catalog_fields.split(",")) if args.catalog_fields is not None else None
-        if fields is not None and (
-            len(set(fields)) != len(fields) or any(field not in CATALOG_PARENT_FIELDS for field in fields)
-        ):
-            return _print_error("--catalog-fieldsに未知、空または重複した項目がある", next_action=selection_next_action)
-        catalog_selection = _CatalogSelection(
-            args.catalog_workflow, args.catalog_known_workflow, args.catalog_cwd_contains, fields
-        )
     if catalog_root is not None and active_queries and (len(active_queries) != 1 or not _QUERY_OPTIONS[active_queries[0]][1]):
         supported = _query_option_names([name for name, (_summary, catalog) in _QUERY_OPTIONS.items() if catalog])
         return _print_error(
@@ -316,7 +268,6 @@ def main(
         args.catalog_claude_project,
         args.catalog_codex_history,
         args.delegation_record,
-        True if args.owner_session else None,
     )
     source_count = sum(source is not None for source in sources)
     if source_count == 0 and active_queries and args.bundle is None and conversation_output is None and not conversation_only:
@@ -328,11 +279,11 @@ def main(
             source_count = 1
     if source_count != 1:
         return _print_error(
-            "transcript_path・--transcript・--claude-session-id・--codex-thread-id・--opencode-session-id・--delegation-record・--owner-session・"
+            "transcript_path・--transcript・--claude-session-id・--codex-thread-id・--opencode-session-id・--delegation-record・"
             "カタログ走査はいずれか一つだけを指定する",
             next_action=(
                 "対象の記録を`transcript_path`・`--transcript`・`--claude-session-id`・`--codex-thread-id`・`--opencode-session-id`・"
-                "--delegation-record・--owner-session・カタログ走査のいずれか1つだけで指定して再実行する。"
+                "--delegation-record・カタログ走査のいずれか1つだけで指定して再実行する。"
                 f"{_RECORD_QUERY_EXAMPLE}"
             ),
         )
@@ -364,9 +315,7 @@ def main(
                     f"正規表現が不正: {error}",
                     next_action="`--grep`の正規表現の構文を直して再実行する",
                 )
-            events, exit_code = _catalog_grep_events(
-                Path(catalog_root), catalog_runtime, since, catalog_boundary, grep_pattern, catalog_selection
-            )
+            events, exit_code = _catalog_grep_events(Path(catalog_root), catalog_runtime, since, catalog_boundary, grep_pattern)
         elif args.tool_calls:
             events, exit_code = _catalog_tool_call_events(
                 Path(catalog_root), catalog_runtime, since, catalog_boundary, args.tool, input_pattern
@@ -377,12 +326,11 @@ def main(
                 catalog_runtime,
                 since,
                 catalog_boundary,
-                catalog_selection,
                 user_pattern,
                 preceding_assistant=args.with_preceding_assistant,
             )
         else:
-            events, exit_code = _catalog_events(Path(catalog_root), catalog_runtime, since, catalog_boundary, catalog_selection)
+            events, exit_code = _catalog_events(Path(catalog_root), catalog_runtime, since, catalog_boundary)
         _print_events(_summary_events(events) if args.summary_only else events)
         return exit_code
     opencode_collected: list[_CollectedRecord] | None = None
@@ -401,16 +349,9 @@ def main(
                 "記録を持つホストで再実行し、取得できないセッションの振り返りは未完了として扱う",
             )
         transcript_path = str(opencode_collected[0].path)
-    elif args.delegation_record is not None or args.owner_session:
+    elif args.delegation_record is not None:
         try:
-            transcript_path = str(
-                delegation_record(args.delegation_record, args.codex_home)
-                if args.delegation_record is not None
-                else owner_record()
-            )
-        except AmbiguousOwnerRecord as error:
-            candidates = "、".join(f"`{path}`" for path in error.paths)
-            return _print_error(str(error), next_action=f"{RESOLVE_NEXT_ACTION}。候補: {candidates}")
+            transcript_path = str(delegation_record(args.delegation_record, args.codex_home))
         except (OSError, UnicodeError, ValueError) as error:
             return _print_error(str(error), next_action=RESOLVE_NEXT_ACTION)
     elif args.claude_session_id is not None:
@@ -466,16 +407,6 @@ def main(
             boundary = _parse_cli_timestamp(args.observation_boundary)
         except ValueError:
             return _print_error(f"観測境界が不正: {args.observation_boundary}", next_action=_BOUNDARY_NEXT_ACTION)
-    elapsed_events = []
-    elapsed_code = 0
-    if args.elapsed_until is not None:
-        event = _elapsed_until_event(records, args.elapsed_until)
-        if isinstance(event, str):
-            message = event or f"経過時間を算出できる記録が無い: {transcript_path}"
-            elapsed_events.append(_error_event(message, next_action=_ELAPSED_UNTIL_NEXT_ACTION))
-            elapsed_code = 2
-        else:
-            elapsed_events.append(event)
     if boundary is not None:
         limit = _observation_prefix if args.bundle is not None else _apply_observation_boundary
         records = limit(records, boundary)
@@ -500,11 +431,7 @@ def main(
             main_recoveries=main_recoveries,
             record_loader=functools.partial(_load_records_checked, allow_partial_records=args.allow_partial_records),
         )
-    compaction_record_dir = (
-        Path(args.compaction_record_dir)
-        if args.compaction_record_dir is not None
-        else _state_paths.state_dir() / "agents-server" / "compaction"
-    )
+    compaction_record_dir = _state_paths.state_dir() / "agents-server" / "compaction"
     if loaded is not None and loaded.gaps:
         collected[0] = collected[0]._replace(gaps=loaded.gaps)
     if boundary is not None and args.bundle is not None:
@@ -534,7 +461,6 @@ def main(
                 compaction_record_dir,
                 after=Path(args.after) if args.after else None,
                 conversation_output=conversation_output,
-                review_session_id=args.codex_thread_id or args.opencode_session_id or Path(transcript_path).stem,
             )
         provenance = _referenced_provenance_events(collected, events)
         _print_events(
@@ -544,8 +470,8 @@ def main(
             ]
         )
         return exit_code
-    events = list(elapsed_events)
-    exit_code = elapsed_code
+    events: list[dict[str, Any]] = []
+    exit_code = 0
     if args.delivery_reposts:
         if since is not None and boundary is not None and boundary < since:
             return _print_error("観測境界は開始境界以後を指定する", next_action=_BOUNDARY_NEXT_ACTION)
@@ -553,8 +479,6 @@ def main(
         events.extend(comparison_output(deliveries))
         events.append(delivery_summary(deliveries, since=since, boundary=boundary))
         events.extend(_unresolved_events(unresolved))
-    if args.warn:
-        events.extend(_warning_collection_events(collected, unresolved))
     if args.grep is not None:
         try:
             pattern = re.compile(args.grep)
@@ -563,15 +487,9 @@ def main(
                 f"正規表現が不正: {error}", next_action="`--grep`の正規表現の構文（括弧の対応、エスケープ）を直して再実行する"
             )
         events.extend(_grep_collection_events(collected, unresolved, pattern))
-    if args.detail is not None or args.record_schema is not None:
-        for locators, query in (
-            (args.detail, _detail_collection_events),
-            (args.record_schema, _record_schema_collection_events),
-        ):
-            if locators is not None:
-                results, code = query(collected, locators)
-                events.extend(results)
-                exit_code = max(exit_code, code)
+    if args.detail is not None:
+        results, exit_code = _detail_collection_events(collected, args.detail)
+        events.extend(results)
     if args.fixed_string is not None:
         events.extend(_fixed_string_collection_events(collected, unresolved, args.fixed_string))
     if args.context_at is not None:
@@ -619,36 +537,7 @@ def main(
                 {**summary, **_tool_call_summary(selected, collected)},
             ]
         events.extend(calls)
-    if args.reported_improvements:
-        lines: list[dict[str, Any]] = []
-        improvement_count = reflection_count = 0
-        for item in collected:
-            for event in _extract_records(item.records):
-                for key, kind in (
-                    ("reported_improvements", "reported-improvement"),
-                    ("reported_reflection_candidates", "reported-reflection-candidate"),
-                ):
-                    values = event.get(key, ())
-                    lines.extend(
-                        {
-                            "kind": kind,
-                            "record": item.record_id,
-                            "line": event["line"],
-                            "timestamp": event.get("timestamp"),
-                            "text": text,
-                        }
-                        for text in values
-                    )
-                    if kind == "reported-improvement":
-                        improvement_count += len(values)
-                    else:
-                        reflection_count += len(values)
-        events.extend(_sorted_tool_call_events(lines))
-        events.append({"kind": "reported-improvement-summary", "count": improvement_count})
-        if reflection_count:
-            events.append({"kind": "reported-reflection-candidate-summary", "count": reflection_count})
-        events.extend(_unresolved_events(unresolved))
-    return _write_query_events(args, query_modes, collected, events, gaps, exit_code, unresolved)
+    return _write_query_events(args, active_queries, collected, events, gaps, exit_code, unresolved)
 
 
 if __name__ == "__main__":

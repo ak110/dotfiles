@@ -61,8 +61,12 @@ def usage_limit_next_action(limit_type: object, resets_at: object) -> str:
     )
 
 
-def notice_next_action(label: object) -> str:
-    if not isinstance(label, str) or not label.endswith(result_projection.REVIEW_LABEL_SUFFIX):
+def notice_next_action(label: object, recipient: str | None = None) -> str:
+    if (
+        not isinstance(label, str)
+        or not label.endswith(result_projection.REVIEW_LABEL_SUFFIX)
+        or result_projection.keeps_own_procedure(recipient)
+    ):
         return _NOTICE_NEXT_ACTION
     receipt = (
         "`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「受領」"

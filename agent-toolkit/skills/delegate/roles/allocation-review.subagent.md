@@ -3,6 +3,7 @@ mode: delegate
 model_type: review_fast
 required_inputs: []
 writes_worktree: false
+skills: []
 ---
 
 # 期間配分の見直し
@@ -26,7 +27,7 @@ writes_worktree: false
 
 ## 出力
 
-役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」）。
+役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（起動時に届いた「返却形式の受け渡し」。届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 
 ```text
 状態: completed

@@ -24,7 +24,7 @@ def _registered_codex_home(target: PendingTarget) -> pathlib.Path | None:
 
 
 def lacks_record(target: PendingTarget) -> bool:
-    if target["host"] not in {"claude", "codex"} or target.get("lane_parent_session_id"):
+    if target["host"] not in {"claude", "codex"}:
         return False
     path = target.get("transcript_path")
     if not isinstance(path, str) or not path:
@@ -55,9 +55,7 @@ def waiting_for_rollout(target: PendingTarget) -> bool:
 
 def prepare_arguments(target: PendingTarget) -> list[str | None]:
     arguments: list[str | None] = (
-        ["--agents-session-id", target["session_id"]]
-        if target.get("lane_parent_session_id")
-        else ["--transcript", target["transcript_path"]]
+        ["--transcript", target["transcript_path"]]
         if target["host"] == "claude"
         else ["--codex-thread-id", target["session_id"]]
     )

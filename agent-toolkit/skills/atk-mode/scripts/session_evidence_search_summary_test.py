@@ -18,6 +18,7 @@ from agent_toolkit._testing.session_evidence_support import (
     claude_call,
     codex_item,
     hook_context,
+    print_warnings,
     read_jsonl,
     timestamped_entry,
     write_jsonl,
@@ -44,7 +45,7 @@ def _record(tmp_path: pathlib.Path) -> pathlib.Path:
     return path
 
 
-@pytest.mark.parametrize("mode", ["grep", "fixed-string", "context-at", "tool-calls", "warn"])
+@pytest.mark.parametrize("mode", ["grep", "fixed-string", "context-at", "tool-calls"])
 def test_summary_only_query_modes(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], mode: str) -> None:
     transcript = _record(tmp_path)
     arguments = {
@@ -52,11 +53,10 @@ def test_summary_only_query_modes(tmp_path: pathlib.Path, capsys: pytest.Capture
         "fixed-string": ["--fixed-string", "needle", "--fixed-string", "missing"],
         "context-at": ["--context-at", "4", "--phrase", "needle", "--phrase", "missing"],
         "tool-calls": ["--tool-calls"],
-        "warn": ["--warn"],
     }[mode]
     normal = _query(capsys, [str(transcript), *arguments])
     summary = _query(capsys, [str(transcript), *arguments, "--summary-only"])
-    assert not {event["kind"] for event in summary} & {"match", "context-match", "tool-call", "warning"}
+    assert not {event["kind"] for event in summary} & {"match", "context-match", "tool-call"}
     if mode == "grep":
         assert [event for event in summary if event["kind"] == "summary"] == [
             event for event in normal if event["kind"] == "summary"
@@ -72,13 +72,11 @@ def test_summary_only_query_modes(tmp_path: pathlib.Path, capsys: pytest.Capture
         assert [event for event in summary if event["kind"] == "context-verdict"] == [
             event for event in normal if event["kind"] == "context-verdict"
         ]
-    elif mode == "tool-calls":
+    else:
         assert [event for event in summary if event["kind"] == "tool-call-summary"] == [
             event for event in normal if event["kind"] == "tool-call-summary"
         ]
         assert summary[-1]["count"] == 1
-    else:
-        assert summary[-1] == {"kind": "warning-summary", "count": 0}
     if mode in {"grep", "fixed-string", "tool-calls"}:
         assert any(event["kind"] == "record-provenance" for event in summary)
 
@@ -117,7 +115,7 @@ def test_bundle_scope_tracks_appended_records(
     assert after["digest"] != before["digest"]
 
 
-def test_summary_only_warning_deduplication(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_warnings_drop_the_same_notice_of_one_hook_call(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "warnings.jsonl"
     notice = "[auto-generated: agent-toolkit/pretooluse][warn] 警告本文"
     write_jsonl(
@@ -137,17 +135,14 @@ def test_summary_only_warning_deduplication(tmp_path: pathlib.Path, capsys: pyte
             hook_context([notice]),
         ],
     )
-    normal = _query(capsys, [str(path), "--warn"])
-    assert len([event for event in normal if event["kind"] == "warning"]) == 1
-    summary = _query(capsys, [str(path), "--warn", "--summary-only"])
-    assert summary[-1] == {"kind": "warning-summary", "count": 1}
+    print_warnings(evidence.main, path)
+    assert len([event for event in read_jsonl(capsys, raw=True) if event["kind"] == "warning"]) == 1
 
 
-def test_user_events_search_invalid_catalog_options(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_summary_only_rejects_catalog_parent_list(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     _path, catalog = _history(tmp_path, "claude")
-    for arguments in (["--user-events", "--catalog-fields", "cwd"], ["--summary-only"]):
-        event = _query(capsys, [*catalog, *arguments], 2)[0]
-        assert event["kind"] == "error" and event["next_action"]
+    event = _query(capsys, [*catalog, "--summary-only"], 2)[0]
+    assert event["kind"] == "error" and event["next_action"]
 
 
 def test_summary_only_keeps_diagnostics(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -180,7 +175,7 @@ def test_summary_only_keeps_diagnostics(tmp_path: pathlib.Path, capsys: pytest.C
 
 @pytest.mark.parametrize(
     "mode",
-    [[], ["--user-events"], ["--detail", "1"], ["--record-schema", "1"], ["--elapsed-until", "2026-10-02"], ["--hook-notices"]],
+    [[], ["--user-events"], ["--detail", "1"], ["--hook-notices"]],
 )
 def test_summary_only_rejects_unsupported_modes(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], mode: list[str]
@@ -274,22 +269,18 @@ def test_catalog_user_events_search(
             *catalog,
             "--user-events",
             *search,
-            "--catalog-known-workflow",
-            "--catalog-workflow",
-            "process-wi",
-            "--catalog-cwd-contains",
-            "target",
             "--with-preceding-assistant",
         ],
     )
-    users = [event for event in events if event["kind"] == "user"]
-    assert len(users) == 1
+    found = [event for event in events if event["kind"] == "user"]
+    assert sorted(event["session_id"] for event in found) == ["other", "parent"]
+    users = [event for event in found if event["session_id"] == "parent"]
     assert users[0]["text"] == "needle 原文\n" + "長文" * 2000
     assert users[0]["timestamp"] == display_time.local_iso("2026-10-01T00:00:02Z") and users[0]["session_id"] == "parent"
     assert users[0]["line"] == (3 if runtime == "claude" else 4) and users[0]["sequence"] > 0
     assert users[0]["preceding_assistant"]["text"] == "前の発話 needle"
-    assert events[-1]["count"] == 1 and events[-1]["parent_record_count"] == 2 and events[-1]["selected_parent_count"] == 1
-    assert events[-1]["undated_event_count"] == 1
+    assert events[-1]["count"] == 2 and events[-1]["parent_record_count"] == events[-1]["selected_parent_count"] == 2
+    assert events[-1]["undated_event_count"] == 2
     empty = _query(capsys, [*catalog, "--user-events", "--user-match-fixed", "不一致"])
     assert empty[-1]["count"] == 0 and empty[-1]["selected_parent_count"] == 2
 
@@ -343,7 +334,7 @@ def test_user_events_search_single_matches_catalog(
     path, catalog = _history(tmp_path, runtime)
     search = ["--user-events", "--user-match-fixed", "needle", "--with-preceding-assistant"]
     single = _query(capsys, [str(path), *catalog[2:], *search])
-    multiple = _query(capsys, [*catalog, *search, "--catalog-cwd-contains", "target"])
+    multiple = [event for event in _query(capsys, [*catalog, *search]) if event.get("session_id") == "parent"]
 
     assert [event for event in single if event["kind"] in {"user", "user-event-undated"}] == [
         event for event in multiple if event["kind"] in {"user", "user-event-undated"}

@@ -10,7 +10,7 @@ import session_evidence_catalog as catalog
 import session_review_evidence as evidence
 import session_review_prepare as prepare
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import read_jsonl
+from agent_toolkit._testing.session_evidence_support import print_warnings, read_jsonl
 
 
 @pytest.mark.parametrize(
@@ -18,18 +18,23 @@ from agent_toolkit._testing.session_evidence_support import read_jsonl
     [
         [],
         ["--tool-calls"],
-        ["--warn"],
+        None,
         ["--stats"],
         ["--stats", "--summary-only"],
         ["--user-events"],
         ["--hook-notices"],
         ["--context-at", "3", "--phrase=warning"],
         ["--detail", "1"],
-        ["--record-schema", "1"],
-        ["--elapsed-until", "2026-10-01T00:00:03Z"],
     ],
 )
 def test_request_copies_do_not_create_conversation_events(tmp_path: pathlib.Path, capsys, query) -> None:
+    def run() -> list[dict]:
+        if query is None:
+            print_warnings(evidence.main, transcript)
+        else:
+            assert evidence.main([str(transcript), *query]) == 0
+        return read_jsonl(capsys, raw=True)
+
     entries = [
         {
             "type": "assistant",
@@ -54,14 +59,12 @@ def test_request_copies_do_not_create_conversation_events(tmp_path: pathlib.Path
         },
     ]
     transcript = _write_transcript(tmp_path, entries)
-    assert evidence.main([str(transcript), *query]) == 0
-    expected = read_jsonl(capsys, raw=True)
+    expected = run()
     copies = [
         {"type": kind, "message": entry["message"]} for kind in ("api-request-blob", "future-request-copy") for entry in entries
     ]
     _write_transcript(tmp_path, [*entries, *copies])
-    assert evidence.main([str(transcript), *query]) == 0
-    assert read_jsonl(capsys, raw=True) == expected
+    assert run() == expected
     assert evidence.main([str(transcript), "--detail", "4"]) == 0
     assert "false" in json.dumps(read_jsonl(capsys))
     assert evidence.main([str(transcript), "--grep", "false"]) == 0

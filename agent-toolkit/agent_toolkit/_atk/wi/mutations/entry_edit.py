@@ -319,7 +319,10 @@ def edit_entry_content(
         _require_unchanged_draft_retry_fingerprint(previous, updated)
         if (parsed := _frontmatter.parse_frontmatter(updated)) is not None:
             metadata = parsed[0]
-            _add_validation.validate_when_idle(metadata, _constants.normalized_wi_type(metadata.get("type")))
+            stored = _frontmatter.parse_frontmatter(previous)
+            _add_validation.validate_priority(
+                metadata, _constants.normalized_wi_type(metadata.get("type")), None if stored is None else stored[0]
+            )
         if check_request_body and previous != updated:
             _check_edited_awi(updated, filename, previous=previous, check_layout=check_layout)
 
@@ -568,7 +571,7 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 next_action=f"frontmatterから{'・'.join(uwi_only_keys)}を除いて再実行する",
             )
 
-    _add_validation.validate_when_idle(message_frontmatter, entry_type)
+    _add_validation.validate_priority(message_frontmatter, entry_type, stored_data)
     updates = dict(message_frontmatter)
     if "target_repo" in updates:
         raw_target_repo = updates["target_repo"]
@@ -592,13 +595,14 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
         _validate_merge_settings(updated_data, updates, message)
     for retired_key in (
         "important",
-        "priority",
         "priority_operation",
         "priority_impact",
         "priority_evidence",
         "priority_release",
     ):
         updated_data.pop(retired_key, None)
+    if _constants.priority_of(updated_data) == "normal":
+        updated_data.pop(_constants.WI_PRIORITY_KEY, None)
     if entry_type == WI_TYPE_UWI:
         updated_data = _add.run_report_metadata(updated_data)
     target_repo_changed = "target_repo" in updates and stored_data.get("target_repo") != updates["target_repo"]

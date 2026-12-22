@@ -326,13 +326,16 @@ def _queue(context: Context) -> CommandResult:
     entries = snapshot.scan_entries(context.notes)
     ready: set[str] = set()
     queue = snapshot.scan_queue(context.notes, context.now, entries, actionable=ready)
-    report.reasons.extend(lane_presence.from_queue(entries, ready, unknown=queue is None)[1])
+    rows, incomplete = lane_presence.resources()
+    report.reasons.extend(lane_presence.from_queue(entries, ready, unknown=queue is None or incomplete, rows=rows)[1])
     observed_at = time.time()
     if entries is None or queue is None or queue["unassigned"] is None:
         report.reasons.append("キューかレーンの登録を読めない")
         return dataclasses.replace(report.result(), queue_counts=counts)
     if answered := queue["unassigned"]["回答済みUWI"]["count"]:
         report.reasons.append(f"未割当の回答済みUWIが{answered}件ある")
+    if high := lane_presence.unattended(entries, queue["high"], rows):
+        report.reasons.append(f"着手できるのに担当が動いていないpriority: highのWIが{len(high)}件ある: {'、'.join(high)}")
     for label, names in zip(("期限を迎えた項目", "根拠のない冷却期限"), _cooldowns(entries, context), strict=True):
         if names:
             report.reasons.append(f"{label}が{len(names)}件ある: {'、'.join(names)}")
@@ -359,7 +362,7 @@ def _queue(context: Context) -> CommandResult:
             queue, state_file.read(context.directory), observed_at, observed=observed is not None
         )
         report.outputs += snapshot.queue_lines(context.directory, queue, entries, merge_line)
-    result = dataclasses.replace(report.result(), queue_counts=counts)
+    result = dataclasses.replace(report.result(urgent=bool(high)), queue_counts=counts)
     return dataclasses.replace(result, merge_wait={"at": observed_at, "entries": observed}) if observed is not None else result
 
 
@@ -464,7 +467,8 @@ def _followup_message(repo: str, branch: str | None, ids: list[str]) -> str:
     branch_line = "" if branch is None else f"target_branch: {branch}\n"
     listed = "\n".join(f"- {ident}" for ident in ids)
     return (
-        f"---\ntarget_repo: {repo}\n{branch_line}source: periodic-followup\nkind: feature\n---\n\n# {FOLLOWUP_TITLE}\n\n"
+        f"---\ntarget_repo: {repo}\n{branch_line}source: {wi_constants.PERIODIC_FOLLOWUP_SOURCE}\n"
+        f"kind: feature\n---\n\n# {FOLLOWUP_TITLE}\n\n"
         "追従AWIの届かないこのプロジェクトにも、追従一覧の改善を漏れなく反映する。\n\n"
         "## 反映内容と反映先\n\n"
         "`~/.claude/skills/apply-followup-ledger/references/followup-procedure.md`に従い、次の項目の適用の要否を判定し、"
@@ -556,7 +560,7 @@ def _followup(context: Context) -> CommandResult:
                 context.notes,
                 messages=[_followup_message(repo, branch, unchecked)],
                 target_repo=repo,
-                source="periodic-followup",
+                source=wi_constants.PERIODIC_FOLLOWUP_SOURCE,
                 now=context.at,
             )
     return report.result()

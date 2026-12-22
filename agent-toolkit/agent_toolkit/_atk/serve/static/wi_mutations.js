@@ -8,7 +8,7 @@ import {
 } from "./wi_feedback.js";
 import {
   DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerAttachments, answerInputChanged, answerSavedIn, answerWord, announceDetail,
-  closeDetailDialog, displayArrivedEntry, displaySentAnswer, editAttachments, entryButtonForKey, refreshEditAttachments,
+  closeDetailDialog, confirmableEntry, displayArrivedEntry, displaySentAnswer, editAttachments, entryButtonForKey, refreshEditAttachments,
   invalidateDeleteConfirmation, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode,
   syncDetailMutationAvailability
 } from "./wi_detail.js";
@@ -305,7 +305,7 @@ export async function saveAnswer() {
 
 export async function confirmReport() {
   const entry = wiState.currentEntry;
-  if (!entry || entry.report !== true || !MUTABLE_STATES.has(entry.state) || wiState.detailRefreshRequired ||
+  if (!confirmableEntry(entry) || wiState.detailRefreshRequired ||
       wiState.waitingMovePending || wiState.detailMutationPending) return;
   // 未保存の返信を確認で閉じて失わないよう、送信か入力の消去を先に求める。 pyfltr: allow-comment
   if (entry.thread === true && !byId('answer-panel').hidden && answerInputChanged()) {
@@ -316,8 +316,10 @@ export async function confirmReport() {
   }
   const key = entryKey(entry);
   const sessionGeneration = wiState.detailSessionGeneration;
-  const payload = {filenames: [entry.filename]};
-  if (entry.state === 'hold') payload.state = 'hold';
+  const replied = entry.unconfirmed_reply === true;
+  const payload = replied
+    ? {filename: entry.filename, expected_content: entry.content}
+    : {filenames: [entry.filename], ...(entry.state === 'hold' ? {state: 'hold'} : {})};
   clearDialogMessages('detail');
   // 判断待ちでは続けて次の項目へ移れるよう、閉じずに状態の変化を見せる。 pyfltr: allow-comment
   const showConfirmed = wiState.displayMode !== 'waiting' ? null : message => shownInOpenDetail(key, sessionGeneration, message, async () => {
@@ -329,7 +331,7 @@ export async function confirmReport() {
   });
   try {
     await (runDetailMutation('confirm-report', {container: byId('detail-shell'), button: byId('confirm-report-button')},
-      timing => api('/api/entries/adopt', {method: 'POST', body: JSON.stringify(payload), timing}),
+      timing => api(`/api/entries/${replied ? 'confirm-reply' : 'adopt'}`, {method: 'POST', body: JSON.stringify(payload), timing}),
       `${key}を確認済みにしました。`, showConfirmed));
   } catch (error) {
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
@@ -408,25 +410,25 @@ export async function transitionDetail(action) {
   }
 }
 
-export async function toggleWhenIdle() {
+export async function changePriority() {
   const entry = wiState.currentEntry;
   if (!entry || wiState.detailRefreshRequired || entry.kind !== 'awi' || !['inbox', 'hold'].includes(entry.state)) return;
   const sessionGeneration = wiState.detailSessionGeneration;
   const key = entryKey(entry);
-  const button = byId('when-idle-button');
-  const enabled = entry.when_idle !== true;
-  const payload = {state: entry.state, enabled, expected_content: entry.content};
-  const path = `/api/entries/${encodeURIComponent(entry.filename)}/when-idle`;
+  const button = byId('priority-button');
+  const priority = byId('priority-select').value;
+  const payload = {state: entry.state, priority, expected_content: entry.content};
+  const path = `/api/entries/${encodeURIComponent(entry.filename)}/priority`;
   try {
-    await runDetailMutation('when-idle', {
+    await runDetailMutation('priority', {
       container: byId('detail-shell'), button
     }, timing => api(path, {method: 'POST', body: JSON.stringify(payload), timing}),
-    enabled ? '後回しにしました。' : '通常の順番に戻しました。');
+    `priorityを${priority}にしました。`);
   } catch (error) {
     if (!isCurrentMutationDetail(entry.filename, sessionGeneration) || wiState.detailMutationPending) return;
     if (!reportUnconfirmedSave(key, error, button)) {
       deliverOperationFailure(error, {
-        prefix: '後回しの設定を更新できませんでした。 ',
+        prefix: 'priorityを変更できませんでした。 ',
         recovery: mutationFailureRecovery(key, error)
       });
     }

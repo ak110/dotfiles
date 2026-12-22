@@ -15,7 +15,7 @@ from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.wi import attachments, history_view, listing_candidates
+from agent_toolkit._atk.wi import attachments, history_view
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
@@ -178,8 +178,8 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("answeredが不正です")
     if filters.get("merge_pending", "all") not in _ANSWERED_FILTERS:
         raise _wi_operations.WebApiInputError("merge_pendingが不正です")
-    if filters.get("when_idle", "all") not in _ANSWERED_FILTERS:
-        raise _wi_operations.WebApiInputError("when_idleはall、yes、noで指定してください")
+    if filters.get("priority", "all") not in {"all", *wi_constants.WI_PRIORITIES}:
+        raise _wi_operations.WebApiInputError("priorityはall、high、normal、lowで指定してください")
     if filters.get("cooldown", "all") not in _ANSWERED_FILTERS:
         raise _wi_operations.WebApiInputError("cooldownが不正です")
     if filters.get("plan", "all") not in _PLAN_FILTERS:
@@ -192,26 +192,6 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
             raise _wi_operations.WebApiInputError(f"{name}は空でない文字列で指定してください")
     if filters.get("source", "").startswith("!") and filters["source"][1:] in wi_filters.SOURCE_CATEGORIES:
         raise _wi_operations.WebApiInputError("sourceのall・human・agentは否定できません")
-
-
-def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int]:
-    """終わっていないWIを、処理中・未着手（今すぐ始められる）・待ちのどれか1つにだけ数える。
-
-    ユーザーの対応を待つ未回答のUWIと、ユーザーが止めた保留は数えない。
-    待ちの判定は行の`blocked`と、先行と一緒に始められる`startable_together`、公開担当だけが扱える区分に合わせる。
-
-    pyfltr: allow-comment
-    """
-    counts = {"unstarted": 0, "waiting": 0, "processing": 0}
-    for row in rows:
-        if row["kind"] == "uwi" and row.get("answered") is not True:
-            continue
-        if row["state"] == "processing":
-            counts["processing"] += 1
-        elif row["state"] == "inbox" and row["kind"] in {"awi", "uwi"}:
-            waiting = (row["blocked"] and not row["startable_together"]) or row["division"] == listing_candidates.PUBLISHER_WAIT
-            counts["waiting" if waiting else "unstarted"] += 1
-    return counts
 
 
 class _Attachment(typing.TypedDict):
@@ -292,7 +272,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             "status",
             "answered",
             "merge_pending",
-            "when_idle",
+            "priority",
             "cooldown",
             "plan",
             "period",
@@ -323,7 +303,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
                     "page_count": page_count,
                     "total_count": total_count,
                 },
-                **({} if filters.get("view") == "waiting" else {"state_counts": state_counts(result)}),
+                **({} if filters.get("view") == "waiting" else {"state_counts": _wi_operations.state_counts(result)}),
             )
         return quart.jsonify(entries=result, warnings=warnings)
 
@@ -462,16 +442,18 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         current = await runtime.read_workers.run(ops.detail, wi_constants.WI_STATE_INBOX, filename)
         return await edit_entry(str(current["state"]), filename)
 
-    @app.post("/api/entries/<filename>/when-idle")
-    async def set_when_idle(filename: str) -> quart.Response:
-        keys = {"state", "enabled", "expected_content"}
+    @app.post("/api/entries/<filename>/priority")
+    async def set_priority(filename: str) -> quart.Response:
+        keys = {"state", "priority", "expected_content"}
         data = _json_object(await _request_json(), allowed=keys, required=keys)
         state = _specified_string(data, "state")
         expected = _specified_string(data, "expected_content")
-        enabled = data["enabled"]
-        if state is None or expected is None or type(enabled) is not bool:
-            raise _wi_operations.WebApiInputError("stateとexpected_contentには文字列、enabledには真偽値を指定してください")
-        return quart.jsonify(changed=await workers.run(ops.set_when_idle, state, filename, enabled, expected))
+        priority = data["priority"]
+        if state is None or expected is None or priority not in wi_constants.WI_PRIORITIES:
+            raise _wi_operations.WebApiInputError(
+                "stateとexpected_contentには文字列、priorityにはhigh、normal、lowのどれかを指定してください"
+            )
+        return quart.jsonify(changed=await workers.run(ops.set_priority, state, filename, priority, expected))
 
     @app.post("/api/entries/user-comment")
     async def save_user_comment() -> quart.Response:
@@ -612,6 +594,14 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             _detail_with_attachments, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"]
         )
         return quart.jsonify(changed=changed, state=saved["state"], entry=saved)
+
+    @app.post("/api/entries/confirm-reply")
+    async def confirm_reply() -> quart.Response:
+        keys = {"filename", "expected_content"}
+        data = _json_object(await _request_json(), allowed=keys, required=keys)
+        filename, expected = _specified_string(data, "filename"), _specified_string(data, "expected_content")
+        assert filename is not None and expected is not None
+        return quart.jsonify(changed=await workers.run(ops.confirm_reply, filename, expected))
 
     transition_specs = {
         "start-processing": {"filenames", "target_repo", "state"},

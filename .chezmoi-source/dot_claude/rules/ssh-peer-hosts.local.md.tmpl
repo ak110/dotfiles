@@ -10,60 +10,15 @@
 {{- $peers = append $peers $name -}}
 {{- end -}}
 {{- end -}}
-{{- $hasStheno := has "stheno" $peers -}}
 # ssh-peer-hosts.local.md: 私用ホストへの接続
 
 守る結果: 接続先の既存作業ツリーやユーザープロセスを壊さずに、別OSでの検証と認可済みのホスト操作を自律完遂する。
 
-各ホストでの実行結果は、そのホストの環境の結果として記録する。
-
-## 接続
-
-対話なしの鍵認証を使い、ユーザー名不一致による接続失敗を防ぐため`ssh`・`scp`・`ssh-unelevated`の接続先には常にユーザー名を付ける。
+次の私用ホストへ接続できる。
 {{ range $peers }}{{ $target := index $.ssh_rule.targets . }}
 - {{ . }}（{{ $target.os }}）: `ssh {{ $target.user }}@{{ . }}`
 {{- end }}
 
-{{ if has "circe" $peers -}}
-週次のメタ分析（`review-session`の`meta`）では、発話数の集計にcirceも含める。
-この目的でsshでcirceへ接続してセッション記録を読むことに限り、常に許可されている。
-
-{{ end -}}
-{{ if $hasStheno -}}
-sthenoではUAC昇格と認証境界による権限破損・ハングを防ぐため次の手段を使い分ける。
-
-- 接続先内で完結する読み取り（`git status`、`git log`、設定確認等）は`ssh ms@stheno`（既定は昇格cmd.exe）で行える。
-  cmd.exeの引用符・`%…%`展開を避けるためPowerShell読取はUTF-16LEのBase64を`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>`（先頭に`$ProgressPreference='SilentlyContinue'`を置くとCLIXML進捗出力を抑止できる）で渡すか`ssh-unelevated`を使う。
-- 状態を書く操作（`update-dotfiles`、`codex`、`claude`、ファイル作成等）とuv管理Pythonを起動する操作（`atk`・`uv`の読取を含む）は、昇格時のリンク解決失敗（os error 448）や非昇格から読めないファイル生成を防ぐため`ssh-unelevated ms@stheno [スクリプト]`（ログオン前提、省略時は標準入力）で行う。
-- 外部認証を伴う操作（`git fetch`・`ls-remote`・`pull`や公開OIDなしの`atk serve versions`等）も、昇格SSHでの認証待ちハング残留を防ぐため読取を含めて`ssh-unelevated ms@stheno`を使う。
-  未ログオン等で非昇格接続が失敗したときはハング防止のため昇格`ssh`で代替再試行せず、未実施と理由を報告する。
-- 長時間処理には`ssh-unelevated --timeout <秒>`（既定1800秒、超過時は終了124）を付け、手元で打ち切ったときは要求IDの結果で残留プロセスを確かめる。
-  他プロセスの誤停止を防ぐため特定不能時は実行名やPIDだけで止めず、未確認として報告し後続操作を保留する。
-{{ end -}}
-接続失敗時は診断し、未実施の操作と理由を残作業として報告する。
-
-## 別OSでの検証・調査
-
-別OSでの検証・再現・調査が要る場面では作業中の補助としてssh接続を使える（対象OSのCIで最終合否を判定する規定は保つ）。
-
-- ユーザーや他会話の作業およびchezmoi配布元（sthenoの`C:\Users\ms\dotfiles`等）を壊さないよう、接続先の既存作業ツリーは変更しない。
-- 検証は接続先の一時複製で行い、未検収差分の公開を防ぐため外部へpushせず`git bundle`と`scp`等で渡して終了後に複製を消す。
-- 手元で打ち切った処理は自分の要求と特定できたものだけを片付け、特定不能なら未確認として報告する。
-
-## ホストごとの操作と確認
-
-ホスト別手作業や公開後確認が要るときは到達性・認可・ユーザー影響を確かめ、認可済みでユーザーに影響しない操作・確認・自分の試験処理の片付けは到達可能な私用ホストで自ら実施して記録する。
-
-- 接続不能や操作失敗のホストは誤完了を防ぐため実施済みにせず、未実施操作と理由を残作業および環境別案内に含める。
-- 手作業と公開後確認は次の境界内で認可済みとし、実施と案内（通知UWIと操作依頼UWIの区別）は`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」および「ユーザーへ操作を依頼する場合」と`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」に従う。
-{{- if has "circe" $peers }}
-  circeは用途が異なるため本節の認可対象から除き、手作業や公開後確認には別途認可を得る。
-{{- end }}
-  対話ログイン・資格情報入力などユーザー自身の操作が必須のものは除き、取り消しにくい操作に共通規範が求める事前確認も省略せず適用する。
-- sthenoとeuryaleの`~/dotfiles`は`develop`を追跡するため、公開工程の一部として`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い反映と効果確認を行う。
-{{- if has $hostname .host_roles.ssh_peers }}
-  反映の認可は`~/.claude/rules/myprojects.md`（dotfilesリポジトリ内では`.chezmoi-source/dot_claude/rules/myprojects.md.tmpl`）「dotfilesの公開後の利用環境への反映」によるものとし、権限拡大を防ぐため接続規範や`remote_hosts`記載だけを反映認可の根拠にしない。
-{{- else }}
-  権限拡大を防ぐため接続規範や`remote_hosts`記載だけを反映認可の根拠にせず、明示の反映認可を確かめる。
-{{- end }}
+接続方法、許可された操作の範囲、公開後の確認の手順は`~/.claude/skills/operate-ak110-projects/references/ssh-peer-hosts.local.md`にある。
+既存環境の破壊と認可外の操作を防ぐため、接続する前と、別OSでの検証・公開後の確認・ホスト別の手作業を計画する前に全文を読む。
 {{- end }}

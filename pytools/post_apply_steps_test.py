@@ -63,11 +63,13 @@ class TestDefaultSteps:
         "Windowsレジストリ設定",
         "SendTo ショートカット (Windows)",
         "メディアリモコン自動起動 (Windows/media_remote)",
+        "Git の更新 (Windows)",
         "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
         "ユーザー PATH 整理 (Windows)",
     }
     _LINUX_STEPS = {
         "Codex 診断ログの通常ストレージ復元 (Linux)",
+        "Git の版の確認 (Linux)",
         "tmux プラグインの導入 (Linux)",
         "一時ファイルの経過削除タイマー セットアップ (Linux)",
     }
@@ -90,6 +92,7 @@ class TestDefaultSteps:
         assert steps[-1].name == "ユーザー PATH 整理 (Windows)"
         assert [step.name for step in steps if step.after_all_preceding] == [
             "dotfilesプラグインの反映",
+            "Git の更新 (Windows)",
             "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
             "ユーザー PATH 整理 (Windows)",
         ]
@@ -135,8 +138,9 @@ class TestDefaultSteps:
         assert all(result.ok for result in results)
         assert calls.count(plugin.name) == 1
         if platform == "win32":
-            assert calls[-3:] == [
+            assert calls[-4:] == [
                 plugin.name,
+                "Git の更新 (Windows)",
                 "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
                 "ユーザー PATH 整理 (Windows)",
             ]

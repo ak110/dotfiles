@@ -183,8 +183,8 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) {
-        // 保存時の照合に使う本文と後回し印を、同じ詳細取得の結果にそろえる。 pyfltr: allow-comment
-        wiState.currentEntry = {...wiState.currentEntry, ...selected, when_idle: wiState.currentEntry.when_idle};
+        // 保存時の照合に使う本文と優先度を、同じ詳細取得の結果にそろえる。 pyfltr: allow-comment
+        wiState.currentEntry = {...wiState.currentEntry, ...selected, priority: wiState.currentEntry.priority};
       }
       const shouldAnnounce = wiState.pendingListAnnouncement;
       wiState.pendingListAnnouncement = false;
@@ -387,7 +387,7 @@ export async function clearFilters({timing = {}, mode = 'normal'} = {}) {
   byId('source-filter').value = 'all';
   byId('merge-pending-filter').value = 'all';
   byId('cooldown-filter').value = 'all';
-  byId('when-idle-filter').value = 'all';
+  byId('priority-filter').value = 'all';
   setDisplayMode(mode);
   wiState.currentPage = 1;
   wiState.pagination.page = 1;

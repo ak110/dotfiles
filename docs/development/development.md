@@ -38,8 +38,7 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 
 各コマンドの詳細は`Makefile`を参照する。
 
-Gitの最低対応バージョンはUbuntu公式パッケージのGit 2.34.1で、CIはこのGitでテストする。
-ローカルでは環境変数`AGENT_TOOLKIT_TEST_GIT`へGitの実行ファイルの絶対パスを指定して同じテストを実行できる。
+対応するGitのバージョンは[Gitの対応バージョンの下限](architecture.md#gitの対応バージョンの下限)にある。
 
 ### CI環境のDocker再現検証
 

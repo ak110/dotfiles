@@ -10,7 +10,7 @@ import shutil
 from collections.abc import Callable
 from typing import Any, Literal, cast
 
-from agent_toolkit._agents_server import child_environment, claude_settings
+from agent_toolkit._agents_server import child_environment, claude_settings, claude_skills
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.launch_prompts import (
     LIGHTWEIGHT_LAUNCH_KINDS,
@@ -176,6 +176,10 @@ def _build_options(
             disallowed_tools=["Skill"],
             tools={"type": "preset", "preset": "claude_code"},
         )
+    elif (declared := claude_skills.role_skills(handoff_prompt)) is not None:
+        options["disallowed_tools"] = list(claude_skills.UNUSED_TOOLS)
+        if (listed := claude_skills.listed_skills(declared, cwd)) is not None:
+            options["skills"] = listed
     if launch_kind in LIGHTWEIGHT_LAUNCH_KINDS:
         options["allowed_tools"] = _LAUNCH_ALLOWED_TOOLS[launch_kind]
     if launch_kind == "explore":

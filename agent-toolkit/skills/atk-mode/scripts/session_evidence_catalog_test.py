@@ -221,66 +221,27 @@ def _catalog_fixture(tmp_path: pathlib.Path, runtime: str) -> list[str]:
 
 
 @pytest.mark.parametrize("runtime", ["claude", "codex"])
-def test_catalog_selects_rows_and_fields(
+def test_catalog_lists_parents_in_start_order(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     runtime: str,
 ) -> None:
-    argv = _catalog_fixture(tmp_path, runtime)
-    fields = ["session_id", "workflow", "workflow_locator", "started_at", "tokens"]
-    assert evidence.main([*argv, "--catalog-known-workflow", "--catalog-fields", ",".join(fields)]) == 0
+    assert evidence.main(_catalog_fixture(tmp_path, runtime)) == 0
     *parents, summary = read_jsonl(capsys, raw=True)
-    assert len(parents) == 2
-    assert all(list(parent) == ["kind", *fields] for parent in parents)
-    assert parents[0]["session_id"].startswith("b") and parents[1]["session_id"].startswith("a")
-    assert summary["parent_record_count"] == 3 and summary["selected_parent_count"] == 2
-    for selected in ([*fields, "cwd"], None):
-        options = ["--catalog-fields", ",".join(selected)] if selected else []
-        assert evidence.main([*argv, "--catalog-workflow", "process-wi", "--catalog-cwd-contains", "selected", *options]) == 0
-        parent, summary = read_jsonl(capsys, raw=True)
-        assert parent["session_id"].startswith("a") and parent["cwd"] == "/repo/selected"
-        if selected:
-            assert list(parent) == ["kind", *selected]
-        else:
-            assert "successful_wi_operations" in parent and "branch" in parent
-        assert summary["selected_parent_count"] == 1 and summary["parent_record_count"] == 3
-
-
-@pytest.mark.parametrize("runtime", ["claude", "codex"])
-def test_catalog_empty_selection_preserves_scan_summary(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    runtime: str,
-) -> None:
-    argv = _catalog_fixture(tmp_path, runtime)
-    assert evidence.main([*argv, "--catalog-workflow", "absent", "--catalog-fields", "tokens,session_id"]) == 0
-    (summary,) = read_jsonl(capsys, raw=True)
-    assert summary["kind"] == "catalog-summary" and summary["runtime"] == runtime
-    assert summary["scan_root"] == str((tmp_path / "catalog").resolve())
-    assert summary["since"] == display_time.local_iso("2026-09-09T00:00:00+00:00")
-    assert summary["observation_boundary"] == display_time.local_iso("2026-09-11T00:00:00+00:00")
-    assert summary["parent_record_count"] == 3 and summary["selected_parent_count"] == 0
-    assert summary["unresolved_record_count"] == 0
-
-
-@pytest.mark.parametrize("runtime", ["claude", "codex"])
-def test_catalog_selection_validation_and_defaults(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    runtime: str,
-) -> None:
-    argv = _catalog_fixture(tmp_path, runtime)
-    assert evidence.main(argv) == 0
-    *parents, summary = read_jsonl(capsys, raw=True)
-    assert len(parents) == 3 and "selected_parent_count" not in summary
-    assert any(parent["workflow"] == "unknown" for parent in parents)
-    for value in ("no-such-field", "", "session_id,", "cwd,cwd"):
-        assert evidence.main([*argv, "--catalog-fields", value]) == 2
-        (error,) = read_jsonl(capsys, raw=True)
-        assert error["kind"] == "error" and error["next_action"]
-    for invalid in (["missing.jsonl", "--catalog-workflow", "process-wi"], [*argv, "--tool-calls", "--catalog-known-workflow"]):
-        assert evidence.main(invalid) == 2
-        assert read_jsonl(capsys, raw=True)[0]["next_action"]
+    assert [(parent["session_id"][0], parent["workflow"], parent["cwd"]) for parent in parents] == [
+        ("b", "process-wi", "/repo/other"),
+        ("c", "unknown", "/repo/selected"),
+        ("a", "process-wi", "/repo/selected"),
+    ]
+    assert summary == {
+        "kind": "catalog-summary",
+        "scan_root": str((tmp_path / "catalog").resolve()),
+        "runtime": runtime,
+        "since": display_time.local_iso("2026-09-09T00:00:00+00:00"),
+        "observation_boundary": display_time.local_iso("2026-09-11T00:00:00+00:00"),
+        "parent_record_count": 3,
+        "unresolved_record_count": 0,
+    }
 
 
 @pytest.mark.usefixtures("local_time_jst")
@@ -886,7 +847,7 @@ def test_catalog_grep_selection_keeps_diagnostic_scopes_and_match_units(
     broken = root / ("broken.jsonl" if runtime == "claude" else "rollout-broken.jsonl")
     broken.write_text("{}\n{broken}\n", encoding="utf-8")
 
-    events = _period_catalog(root, runtime, ["--grep", "needle", "--catalog-cwd-contains", "selected"], capsys)
+    events = _period_catalog(root, runtime, ["--grep", "needle"], capsys)
     summary = events[-1]
     assert summary["selected_parent_count"] == 2
     assert summary["count"] == 2

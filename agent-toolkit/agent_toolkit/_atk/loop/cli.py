@@ -521,7 +521,7 @@ def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> 
         try:
             values = selection.parse_input(args.file.read_text(encoding="utf-8"))
             notes = None
-            if any(value.startswith("後回し") for value in values.values()) or selection.has_pending_mark(runner.root()):
+            if any(value.startswith(selection.LOW) for value in values.values()) or selection.has_pending_mark(runner.root()):
                 judgment.require_current(runner.root(), _own_session())
                 notes = wi_sync.ensure_environment(storage_locations.home() if home is None else home)
             written, removed, reasons = selection.judge(runner.root(), _own_session(), values, private_notes=notes)

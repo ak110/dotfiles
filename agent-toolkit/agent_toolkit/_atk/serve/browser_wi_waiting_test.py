@@ -8,6 +8,7 @@ import pytest
 # pytestの引数で参照する共有fixtureを登録する。
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import entries as wi_entries
+from agent_toolkit._atk.wi import frontmatter, uwi_thread
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
@@ -87,6 +88,32 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await page.get_by_role("status").filter(has_text="確認済みにしました").wait_for(state="visible")
     assert wi_entries.entry_state_of(normal_report) == "adopted"
     await expect(page.locator(f'.entry-select[data-key="{normal_report.name}"]')).to_have_count(0)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_closed_without_reply_shows_result_until_confirmed(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    question = uwi_thread.QuestionInput("どちらにしますか？", (), "理由", None, "説明")
+    thread = uwi_thread.new_question_thread(question)
+    body = thread.with_posts([*thread.posts, uwi_thread.user_post("何が変わりますか？")]).render()
+    closed = wi_entry_files.entry_path(harness.root, "20200101-000000-001.md")
+    data = {"state": "rejected", "type": "uwi", "target_repo": "github.com/example/a", "unconfirmed_reply": True}
+    closed.write_text(
+        frontmatter.serialize_frontmatter(data, body + "\n## 処理結果\n\n- 見送りの理由のメモ\n"), encoding="utf-8"
+    )
+    page = harness.page
+    expect = playwright.async_api.expect
+    detail = page.locator("#detail-dialog")
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{closed.name}"]').click()
+    await expect(detail.get_by_role("heading", name="処理結果")).to_be_visible()
+    await expect(detail.get_by_text("見送りの理由のメモ")).to_be_visible()
+    await detail.get_by_role("button", name="確認した", exact=True).click()
+    await expect(detail.locator("#confirm-report-button")).to_be_hidden()
+    await expect(detail.locator("#waiting-next-button")).to_be_focused()
+    assert "unconfirmed_reply" not in closed.read_text(encoding="utf-8")
+    assert wi_entries.entry_state_of(closed) == "rejected"
 
 
 @pytest.mark.parametrize("named", [True, False])

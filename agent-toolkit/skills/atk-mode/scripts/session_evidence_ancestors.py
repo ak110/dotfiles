@@ -16,26 +16,6 @@ RESOLVE_NEXT_ACTION = (
 )
 
 
-class AmbiguousOwnerRecord(ValueError):
-    def __init__(self, paths: tuple[Path, ...]) -> None:
-        super().__init__("所有会話を解決できない: 記録が複数ある")
-        self.paths = paths
-
-
-def owner_record() -> Path:
-    """環境が示す所有会話の記録を一意に解決する。所有識別子は診断へ含めない。"""
-    identity = os.environ.get("AGENT_TOOLKIT_OWNER_SESSION", "")
-    if not identity or identity.startswith(owner_records.PROCESS_ROOT_SESSION_PREFIX):
-        raise ValueError("所有会話を解決できない: 会話を示す所有ルートが環境に無い")
-    found = record_paths.find_session_record(identity)
-    paths = list(found.paths) if found is not None else []
-    if len(paths) == 1:
-        return paths[0]
-    if paths:
-        raise AmbiguousOwnerRecord(tuple(paths))
-    raise ValueError("所有会話を解決できない: 記録が無い")
-
-
 def _verified_registry_chain(
     identity: str,
     codex_root: Path,

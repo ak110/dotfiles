@@ -40,7 +40,7 @@ function blockedLabel(entry) {
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
-// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・バッジ）と同じ文字を同じ順で並べる。
+// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・バッジ）と同じ文字を同じ順で並べる。未確認の返事は左の帯だけで示すため、言葉で補う。
 function updateEntryStateDisplay(entry, button, badge, title, repository) {
   const state = displayState(entry);
   const label = entryStateText(entry);
@@ -49,7 +49,8 @@ function updateEntryStateDisplay(entry, button, badge, title, repository) {
   button.setAttribute(
     'aria-label',
     [entry.filename, label, entry.merge_pending === true ? '取り込み待ち' : '', blockedLabel(entry), entry.target_branch,
-      entry.when_idle === true ? '後回し' : '', entry.plan ? 'plan' : '', unansweredQuestion(entry) ? 'unanswered' : '',
+      entry.priority, entry.plan ? 'plan' : '', unansweredQuestion(entry) ? 'unanswered' : '',
+      entry.unconfirmed_reply === true ? '未確認の返事' : '',
       KIND_LABELS[entry.kind] || KIND_LABELS.unknown, repository.textContent, title]
       .filter(Boolean).join('、')
   );
@@ -98,7 +99,7 @@ export const STATUS_CHIP_KINDS = Object.freeze({
   mergePending: 'merge-pending-badge',
   blocked: 'blocked-badge',
   branch: 'branch-badge',
-  whenIdle: 'when-idle-badge',
+  priority: 'priority-badge',
   plan: 'plan-badge',
   unanswered: 'attention-badge unanswered-badge',
 });
@@ -145,7 +146,8 @@ export function refreshRepositoryDisplays() {
 function renderEntry(entry) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row ui-table-row';
-  item.dataset.terminal = String(TERMINAL_STATES.has(entry.state));
+  // 未確認の返事がある行は、閉じたUWIでも読む対象なので、済んだ行の灰色にしない。 pyfltr: allow-comment
+  item.dataset.terminal = String(TERMINAL_STATES.has(entry.state) && entry.unconfirmed_reply !== true);
   item.setAttribute('role', 'row');
   if (wiState.detailPendingKeys.has(entryKey(entry))) item.setAttribute('aria-busy', 'true');
   const button = document.createElement('a');
@@ -155,6 +157,7 @@ function renderEntry(entry) {
   button.dataset.kind = entry.kind || 'unknown';
   const unanswered = unansweredQuestion(entry);
   button.dataset.unansweredUwi = String(unanswered);
+  button.dataset.unconfirmedReply = String(entry.unconfirmed_reply === true);
   button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
   const title = entryTitle(entry);
@@ -181,7 +184,7 @@ function renderEntry(entry) {
   const waiting = blockedLabel(entry);
   if (waiting) appendChip(status, 'blocked', waiting).dataset.state = 'warning';
   if (entry.target_branch) appendChip(status, 'branch', entry.target_branch).title = `系統: ${entry.target_branch}`;
-  if (entry.when_idle === true) appendChip(status, 'whenIdle', '後回し');
+  if (entry.priority) appendChip(status, 'priority', entry.priority);
   if (entry.plan) appendChip(status, 'plan', 'plan');
   if (unanswered) appendChip(status, 'unanswered', 'unanswered').dataset.state = 'warning';
   updateEntryStateDisplay(entry, button, badge, summary, targetRepo);
@@ -264,7 +267,7 @@ function renderEmptyState() {
   create.hidden = true;
   if (wiState.entries.length) return;
   if (wiState.displayMode === 'waiting') {
-    message.textContent = '判断待ちの質問と未確認の報告はありません。';
+    message.textContent = '判断待ちの質問と、未確認の報告・返事はありません。';
     return;
   }
   const query = buildQuery();
@@ -302,19 +305,19 @@ export function renderEntries(warnings = [], announce = false) {
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
     ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
-  const idleCount = wiState.entries.filter(entry => entry.when_idle === true).length;
-  const firstIdle = wiState.entries.findIndex(entry => entry.when_idle === true);
-  const rows = idleCount ? [
-    ...wiState.entries.slice(0, firstIdle), {idleHeading: true}, ...wiState.entries.slice(firstIdle)
+  const lowCount = wiState.entries.filter(entry => entry.priority === 'low').length;
+  const firstLow = wiState.entries.findIndex(entry => entry.priority === 'low');
+  const rows = lowCount ? [
+    ...wiState.entries.slice(0, firstLow), {lowHeading: true}, ...wiState.entries.slice(firstLow)
   ] : wiState.entries;
-  renderList(list, rows, row => row.idleHeading ? 'when-idle-heading' : entryKey(row), row => {
-    if (!row.idleHeading) return renderEntry(row);
+  renderList(list, rows, row => row.lowHeading ? 'low-heading' : entryKey(row), row => {
+    if (!row.lowHeading) return renderEntry(row);
     const heading = document.createElement('div');
     heading.className = 'ui-table-row';
     heading.setAttribute('role', 'row');
     const cell = appendCell(heading, 'secondary-text');
     cell.setAttribute('role', 'cell');
-    cell.textContent = `後回し（このページ ${idleCount}件）`;
+    cell.textContent = `priority: low（このページ ${lowCount}件）`;
     return heading;
   });
   refreshCooldownDisplays();
@@ -353,7 +356,7 @@ export function buildQuery(page = wiState.currentPage) {
   parameters.set('period', byId('period-filter').value);
   if (byId('merge-pending-filter').value !== 'all') parameters.set('merge_pending', byId('merge-pending-filter').value);
   if (byId('cooldown-filter').value !== 'all') parameters.set('cooldown', byId('cooldown-filter').value);
-  if (byId('when-idle-filter').value !== 'all') parameters.set('when_idle', byId('when-idle-filter').value);
+  if (byId('priority-filter').value !== 'all') parameters.set('priority', byId('priority-filter').value);
   const source = byId('source-filter').value;
   const values = {
     target_repo: byId('target-filter').value,
@@ -379,11 +382,10 @@ function renderEffectiveConditions() {
   // pyfltr: allow-comment 条件の名前と値は`atk wi list`のオプション（--type・--answered・--merge-branchなど）と同じ語で示す。
   for (const [key, label] of [['type', 'type'], ['answered', 'answered'],
     ['target_repo', 'target_repo'], ['target_branch', 'target_branch'], ['source', 'source'],
-    ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown'], ['when_idle', '後回し']]) {
+    ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown'], ['priority', 'priority']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
-      const displayValue = key === 'target_repo' ? byId('target-filter').selectedOptions[0].textContent :
-        key === 'when_idle' ? byId('when-idle-filter').selectedOptions[0].textContent : value;
+      const displayValue = key === 'target_repo' ? byId('target-filter').selectedOptions[0].textContent : value;
       labels.push(`${label}: ${displayValue}`);
     }
   }

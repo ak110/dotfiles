@@ -55,6 +55,31 @@ process.stdout.write(JSON.stringify({
     }
 
 
+def test_unconfirmed_reply_rows_stand_out_from_settled_rows() -> None:
+    result = _run_node_ui(
+        """
+const uwi = {kind: 'uwi', answered: true, summary: '質問', target_repo: 'x/u'};
+entries = [
+  {...uwi, state: 'inbox', filename: 'answered.md'},
+  {...uwi, state: 'inbox', filename: 'replied.md', unconfirmed_reply: true},
+  {...uwi, state: 'adopted', filename: 'closed.md', unconfirmed_reply: true},
+  {...uwi, state: 'adopted', filename: 'confirmed.md'}
+];
+renderEntries([], true);
+process.stdout.write(JSON.stringify(elements['entry-list'].children.map(item => {
+  const link = item.children[0].children[0];
+  return [link.dataset.unconfirmedReply, item.dataset.terminal, link.attributes['aria-label']];
+})));
+"""
+    )
+    assert result == [
+        ["false", "false", "answered.md、answered、uwi、u、質問"],
+        ["true", "false", "replied.md、answered、未確認の返事、uwi、u、質問"],
+        ["true", "false", "closed.md、adopted、未確認の返事、uwi、u、質問"],
+        ["false", "true", "confirmed.md、adopted、uwi、u、質問"],
+    ]
+
+
 def test_assets_show_next_action_for_list_warnings_and_api_errors() -> None:
     """一覧警告は実際の保存先と次の操作を表示し、APIの失敗は理由の後へ次の操作を続けて各操作へ渡す。"""
     result = _run_node_ui(
@@ -215,7 +240,7 @@ elements['search-input'].value = 'keyword';
 for (const [id, value] of Object.entries({
   'kind-filter': 'uwi', 'state-filter': 'adopted', 'period-filter': '8w', 'answer-filter': 'yes',
   'target-filter': 'missing/repo', 'source-filter': 'human', 'merge-pending-filter': 'yes',
-  'cooldown-filter': 'no', 'when-idle-filter': 'all'
+  'cooldown-filter': 'no', 'priority-filter': 'all'
 })) elements[id].value = value;
 await loadEntries();
 const normalUrls = fetchCalls.map(call => call.url);
@@ -258,7 +283,7 @@ bindEvents();
 replaceOptions(elements['target-filter'], ['chosen/repo'], 'all', repositoryOptionNames);
 const values = {'kind-filter': 'awi', 'state-filter': 'adopted', 'period-filter': '4w',
   'answer-filter': 'yes', 'target-filter': 'chosen/repo', 'source-filter': 'human',
-  'merge-pending-filter': 'yes', 'cooldown-filter': 'yes', 'when-idle-filter': 'all'};
+  'merge-pending-filter': 'yes', 'cooldown-filter': 'yes', 'priority-filter': 'all'};
 const results = [];
 for (const id of Object.keys(values)) {
   for (const [field, value] of Object.entries(values)) elements[field].value = value;
@@ -285,7 +310,7 @@ process.stdout.write(JSON.stringify({results}));
         "source-filter": "human",
         "merge-pending-filter": "yes",
         "cooldown-filter": "yes",
-        "when-idle-filter": "all",
+        "priority-filter": "all",
     }
     assert [item["id"] for item in result["results"]] == list(values)
     for item in result["results"]:

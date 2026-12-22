@@ -8,6 +8,8 @@
 - **質問UWI**: `atk wi add --type=uwi --question-file <JSON絶対パス> --source=<source>`で1問1件のJSON（`question`・2択以上の`choices`・`[出所: ...]`付きの`reason`・`verification`・任意の`body`）を渡す。
 - **スレッドでの往復**: 追加確認は`atk wi reply <UWI> --question-file`、連絡は`atk wi reply <UWI> --body-file`を使う。
   完了時は`atk wi adopt <UWI> --reply "<一言>" --answer-dispositions <JSON>`で閉じる。
+  ユーザーの質問への答えは、残る判断がなければ閉じる時の`--reply`で、続きがあれば`atk wi reply`で返す。
+  詳細は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
 
 ## 載せる情報
 
@@ -26,6 +28,10 @@
 WIの経緯（`atk wi show <WI> --history`）に残る別のセッションでのユーザーの決定も既決として扱う。
 そのWIを名指しした決定は、それを含む一群への完了依頼より優先し、どちらが今の意向かを聞き直さない。
 後からそのWIの再開を指示された場合は、再開の指示に従う。
+
+自律モードの質問の事前判定は、作業の経緯を知らないユーザーが画面に出る質問・本文・理由・選択肢だけで次のことが分かるかも見る。
+尋ねている対象が何で何に使われているか、今どうなっているか、ユーザーにしか決められない理由（決めた一案の方針確認では、追加の提案を受けること）、選択肢ごとに何が変わり取り消せるかである。
+内部の項目ID・ファイル名・仕組みの呼び名は、何を指すかを添える。
 
 判断・操作に必要な背景・推奨案・影響比較・停止条件だけに限定し、内部調査ログは載せず、Git管理外の秘匿値は値を伏せて所在と種類だけを書く。
 
@@ -69,7 +75,7 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 <!-- 生成元: skills/delegate/roles/uwi-question-review.subagent.md「出力」。手動編集しない。 -->
 ### 質問の事前判定の返却契約
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従い、次のどちらかの形式のみを返す。
+起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に従い、次のいずれかの形式のみを返す。
 
 ```text
 判定: ask_user
@@ -80,15 +86,28 @@ GLATasksの取り込みで方針を確かめるUWIは、AWIを作る前の確認
 判定: agent_decides
 理由: <起草者が判断する事項と根拠。根拠から分からないことがあれば、起草者が操作の前に確かめる事項>
 ```
+
+```text
+判定: rewrite
+理由: <画面だけでは分からないことと、足すか書き直す箇所>
+```
 <!-- return-contract:uwi-question-review:end -->
 
-`process-wi`・`process-loop`・`atk run-skill`で新規質問UWIを保存する前は、GLATasksの方針確認を除いて質問ごとに`uwi-question-review`を起動する。
+`process-wi`・`process-loop`・`atk run-skill`で質問UWIを新しく保存する前と聞き直す前（`atk wi reply --question-file`）は、GLATasksの方針確認を除いて質問ごとに`uwi-question-review`を起動する。
 認可の状態が違う対象（ホストや操作）は、起動の前に別の質問へ分ける。
 まとめて判定すると、認可済みの対象まで`ask_user`になるためである。
 認可済みの操作は尋ねずに自分で実行する。
-`agent_decides`なら自分で決める。
-確かめる事項が書かれていれば操作の前に確かめ、承認が要る操作に当たると分かれば、根拠を足して判定し直す。
-`ask_user`なら`frontmatter.question_review`に`status: ask_user`と`reason`を記して保存する。
+返った判定に応じて次を行う。
+
+- `ask_user`: 質問JSONの`frontmatter`に`"question_review": {"session": "<判定担当のsession_id>"}`を書いて保存する。
+  判定と理由は`atk`が担当のセッションの記録から取り込むため、自分では書かない。
+- `agent_decides`: 保存せず、理由に沿って自分で決める。
+  確かめる事項が書かれていれば操作の前に確かめ、承認が要る操作に当たると分かれば、根拠を足して判定し直す。
+- `rewrite`: 理由が示す箇所を直し、同じ担当へ`send_message`で直した原稿の判定を頼む。
+
 `question_review`は判定した原稿にだけ書く。
 判定の後に質問・対象・選択肢を変えた時は、変えた質問ごとに判定し直す（1件を分けた時は、分けた質問の全部）。
-担当を起動できない時は必須の問いだけ、同じ欄に`status: unavailable`を置き、`reason`に起動できない理由を書いて保存する。
+担当を起動できない時は必須の問いだけ、`question_review`に`status: unavailable`と、`reason`に起動できない理由を書いて保存する。
+
+報告の「要判断」の項目は、質問の原稿ではなく判断の材料として扱う。
+先に`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で分け、自分で決められるものは決めて進める。

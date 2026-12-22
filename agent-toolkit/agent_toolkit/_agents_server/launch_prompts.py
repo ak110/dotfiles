@@ -13,7 +13,14 @@ import sys
 from agent_toolkit._agents_server import session_errors
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries, ContextPrefix, Source
 from agent_toolkit._agents_server.state import LaunchKind
-from agent_toolkit._common import delegated_session, message_format, plugin_environment, plugin_roots, runtime_environment
+from agent_toolkit._common import (
+    delegated_session,
+    message_format,
+    plugin_environment,
+    plugin_roots,
+    runtime_environment,
+    task_documents,
+)
 
 # ベース指示の公開入力契約と再検証はdocs/development/audit-records.mdの
 # 「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日」にある。
@@ -214,6 +221,33 @@ PUBLIC_WAIT_NOTICE = _normative(
 )
 
 
+FOCUSED_READING_ROLES = frozenset(
+    {"add-wi", "process-loop-audit", "reader-fit-review", "uwi-question-review", "wi-draft-review"}
+)
+"""記録と文書を読むだけの役割。  pyfltr: allow-comment
+
+コードを書く・確かめる`exec`と`exec-review`は、文の出所の案内が勧めていないので含めない。
+"""
+
+
+FOCUSED_READING_NOTICE = (
+    "Keep each tool output small. Use narrow search terms and print only the few lines or the one section you need. "
+    "Widen only if the first look misses. The reader sees only your final answer, not your research, "
+    "so anything you found and left out is lost to them."
+)
+"""効果を比べた文面そのものを使うため、原文の英語のまま渡す。  pyfltr: allow-comment
+
+観測と再検証はdocs/development/audit-records-agents-server.mdの
+「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日」にある。
+"""
+
+
+def _reads_focused(host: str, role_document: pathlib.Path | None) -> bool:
+    if host != "claude" or role_document is None:
+        return False
+    return role_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX) in FOCUSED_READING_ROLES
+
+
 LIGHTWEIGHT_LAUNCH_KINDS = frozenset({"explore", "shell", "write"})
 
 
@@ -322,7 +356,13 @@ def _project_skills_notice(project: str) -> str:
 
 
 def plugin_resource_instructions(
-    toolkit_root: pathlib.Path, host: str, project: str, *, starting: bool = False, launch_kind: LaunchKind = "delegate"
+    toolkit_root: pathlib.Path,
+    host: str,
+    project: str,
+    *,
+    starting: bool = False,
+    launch_kind: LaunchKind = "delegate",
+    role_document: pathlib.Path | None = None,
 ) -> str:
     if not toolkit_root.is_dir() or not (toolkit_root / "skills").is_dir():
         raise plugin_roots.PluginRootError(f"agent-toolkitの実在するskillsを確認できません: {toolkit_root}")
@@ -335,8 +375,10 @@ def plugin_resource_instructions(
     # CodexとAntigravityは`.claude/skills/`を自動で読まない。ClaudeとOpenCodeは自分で見つける。  pyfltr: allow-comment
     if starting and host in {"codex", "agy"} and launch_kind == "delegate" and (skills := _project_skills_notice(project)):
         completion += "\n\n" + skills
+    # 送った依頼を読む処理は先頭がこの案内であることを前提にするため、別の要素にせず案内の先頭へ置く。  pyfltr: allow-comment
+    focused = f"{FOCUSED_READING_NOTICE}\n\n" if starting and _reads_focused(host, role_document) else ""
     resources = _normative(
-        toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root, host) + "\n"
+        focused + toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root, host) + "\n"
         "`agent-basics:`で始まる品質資料はagent-basicsのroot、"
         "`agent-toolkit:`のスキルと実行基盤の内部資源はagent-toolkitのrootから読んでください。"
         "それぞれの実在する絶対パスを使い、他方のバージョンからcacheパスを組み立てないでください。" + completion,
@@ -356,9 +398,12 @@ def resource_prefix(
     starting: bool = False,
     required: bool = False,
     launch_kind: LaunchKind = "delegate",
+    role_document: pathlib.Path | None = None,
 ) -> ContextPrefix:
     """委譲先の入力へ前置する案内は、送達の判定を経るようにこの関数からだけ組み立てる。  pyfltr: allow-comment"""
-    text = plugin_resource_instructions(toolkit_root, host, project, starting=starting, launch_kind=launch_kind)
+    text = plugin_resource_instructions(
+        toolkit_root, host, project, starting=starting, launch_kind=launch_kind, role_document=role_document
+    )
     recorded = plugin_resource_instructions(toolkit_root, host, project) if starting else None
     return deliveries.prefix(source, text, recorded=recorded, required=required)
 

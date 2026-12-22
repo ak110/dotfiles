@@ -156,7 +156,7 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     interactive = host == "claude" and not delegated and not without_screen
     assert ("send_to_user" in output) == interactive
     assert ("最後の回答は通常のテキスト" in output) == interactive
-    assert ("AskUserQuestion" in output) == interactive
+    assert (re.search(r"操作の承認[^。]*AskUserQuestion", output) is not None) == interactive
     assert ("ユーザー向けの本文は最終応答に書いてください" in output) == (host == "claude" and not delegated and without_screen)
     assert output.count(notice_text.DELEGATED_COMPACT_NOTICE) == (1 if delegated and source == "compact" else 0)
     if delegated:

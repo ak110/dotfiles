@@ -161,7 +161,7 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
     monkeypatch.setattr(private_notes, "default_private_notes", lambda: notes)
     monkeypatch.setattr(boot_state, "text", text)
     policy = provisional.Policy("agent-toolkit", "非公開の根拠", "候補を再確認する", "解除の条件")
-    monkeypatch.setattr(provisional, "current", lambda root, cwd: {"sample.md": policy})
+    monkeypatch.setattr(provisional, "current", lambda root, cwd, **_: {"sample.md": policy})
     operations = runner.AgentsOperations(directory)
 
     class ReviewArguments(supervisor_records.AuditArguments):

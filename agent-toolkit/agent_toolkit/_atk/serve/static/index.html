@@ -127,11 +127,12 @@
               </select>
             </div>
             <div class="filter-field ui-field">
-              <label for="when-idle-filter">後回し</label>
-              <select id="when-idle-filter">
-                <option value="all">すべて</option>
-                <option value="yes">後回しのみ</option>
-                <option value="no">通常のみ</option>
+              <label for="priority-filter">priority</label>
+              <select id="priority-filter">
+                <option value="all">all</option>
+                <option value="high">high</option>
+                <option value="normal">normal</option>
+                <option value="low">low</option>
               </select>
             </div>
             <div class="filter-field ui-field">
@@ -262,10 +263,18 @@
           <div class="detail-more-actions ui-actions">
             <button id="user-comment-button" class="button-secondary" type="button" hidden>ユーザーコメント</button>
             <button id="hold-button" class="button-secondary" type="button" hidden>保留</button>
-            <button id="when-idle-button" class="button-secondary" type="button" hidden>後回しにする</button>
             <button id="unhold-button" class="button-secondary" type="button" hidden>保留を解除</button>
             <button id="return-to-inbox-button" class="button-secondary" type="button" hidden>inboxへ戻す</button>
             <button id="reject-button" class="button-secondary" type="button" hidden>却下</button>
+            <div id="priority-setting" class="ui-actions" data-together hidden>
+              <label for="priority-select">priority</label>
+              <select id="priority-select">
+                <option value="high">high</option>
+                <option value="normal">normal</option>
+                <option value="low">low</option>
+              </select>
+              <button id="priority-button" class="button-secondary" type="button" aria-label="priorityを変更">変更</button>
+            </div>
             <button id="delete-button" class="button-danger" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-trash"></use></svg>削除</button>
           </div>
         </details>
@@ -469,14 +478,15 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <section id="process-loop-status" class="reading-column process-loop-status ui-band ui-stack" data-density="tight" aria-label="process-loopの状況" tabindex="0">
+    <section id="process-loop-status" class="reading-column process-loop-status ui-band ui-stack" data-density="tight" data-tabs aria-label="process-loopの状況" tabindex="0">
       <div class="ui-cluster" data-density="loose">
         <select id="process-loop-place" aria-label="表示する場所" data-view-only hidden></select>
         <dl id="process-loop-status-summary" class="process-loop-summary ui-meta" data-layout="row"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
       </div>
       <div class="process-loop-status-tools ui-actions">
-      <div class="process-loop-tabs" role="tablist" aria-label="表示の切り替え">
+      <div class="ui-tabs" role="tablist" aria-label="表示の切り替え">
         <button id="process-loop-overview-button" role="tab" type="button" aria-selected="true" aria-controls="process-loop-overview">概要</button>
+        <button id="process-loop-repositories-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-repositories-panel" tabindex="-1">リポジトリ</button>
         <button id="process-loop-directives-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-directives" tabindex="-1">指示</button>
         <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
       </div>
@@ -519,6 +529,14 @@
         </div>
         <p id="process-loop-report-state" role="status">取得中…</p>
         <article id="process-loop-report" class="markdown-body"></article>
+      </section>
+      <section hidden id="process-loop-repositories-panel" role="tabpanel" aria-labelledby="process-loop-repositories-button" class="reading-column process-loop-panel ui-section ui-stack">
+        <p id="process-loop-repositories-state" role="status">取得中…</p>
+        <table id="process-loop-repositories" class="process-loop-repositories ui-grid-table" role="table" hidden>
+          <caption class="visually-hidden">リポジトリごとのWIの件数とレーン数</caption>
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes" data-group>レーン</th></tr></thead>
+          <tbody id="process-loop-repositories-body" role="rowgroup"></tbody>
+        </table>
       </section>
       <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column process-loop-panel ui-section ui-stack">
         <p id="process-loop-directives-state" role="status">取得中…</p>

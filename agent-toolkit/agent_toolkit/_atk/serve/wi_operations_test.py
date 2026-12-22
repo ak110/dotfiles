@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
-from agent_toolkit._atk.serve import wi_operations, wi_routes
+from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import add, branches, entries, frontmatter, listing, listing_candidates, readiness, sync, uwi_thread
 from agent_toolkit._atk.wi import mutations as wi_mutations
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -405,14 +405,14 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path, mon
             "merge.md",
             *([] if target else ["outside.md"]),
         }
-        assert wi_routes.state_counts(rows) == {
+        assert wi_operations.state_counts(rows) == {
             "unstarted": 4 if target else 5,
             "waiting": 3,
             "processing": 1,
         }
 
 
-def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> None:
+def test_priority_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> None:
     git_repository.init_repository(tmp_path)
     minor = write_awi(tmp_path, "z-minor.md")
     original_minor = minor.read_text(encoding="utf-8")
@@ -426,38 +426,36 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
     git_repository.commit_all(tmp_path, "queue")
     operations = wi_operations.Operations(tmp_path)
 
-    assert operations.set_when_idle("inbox", minor.name, True, original)
+    assert operations.set_priority("inbox", minor.name, "low", original)
     marked = minor.read_text(encoding="utf-8")
     with pytest.raises(RuntimeError, match="他プロセス"):
-        operations.set_when_idle("inbox", minor.name, False, original)
+        operations.set_priority("inbox", minor.name, "normal", original)
     assert minor.read_text(encoding="utf-8") == marked
 
     rows, _warnings = operations.entries_with_warnings({"status": "active"})
     assert [row["filename"] for row in rows] == [normal.name, minor.name]
-    assert "when_idle" not in rows[0]
-    assert rows[1]["when_idle"] is True
+    assert "priority" not in rows[0]
+    assert rows[1]["priority"] == "low"
     assert rows[1]["ready"] is True
-    selected, _warnings = operations.entries_with_warnings({"status": "active", "when_idle": "yes"})
+    selected, _warnings = operations.entries_with_warnings({"status": "active", "priority": "low"})
     assert [row["filename"] for row in selected] == [minor.name]
-    assert operations.detail("inbox", minor.name)["when_idle"] is True
+    assert operations.detail("inbox", minor.name)["priority"] == "low"
 
-    assert operations.set_when_idle("inbox", minor.name, False, marked)
-    assert "when_idle" not in operations.detail("inbox", minor.name)
-    selected_after, _warnings = operations.entries_with_warnings({"status": "active", "when_idle": "yes"})
+    assert operations.set_priority("inbox", minor.name, "normal", marked)
+    assert "priority" not in operations.detail("inbox", minor.name)
+    selected_after, _warnings = operations.entries_with_warnings({"status": "active", "priority": "low"})
     assert selected_after == []
     assert normal.read_bytes() == normal_before
     assert minor.read_text(encoding="utf-8") == original
 
 
-def test_index_marks_dependent_when_idle_awi_as_startable_together(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_index_marks_dependent_low_awi_as_startable_together(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     configure_repository(tmp_path.parent / f"{tmp_path.name}-repos", monkeypatch, "github.com/example/repo")
     leaf = write_awi(tmp_path, "leaf.md")
     middle = write_awi(tmp_path, "middle.md", depends_on=("leaf.md",))
     for marked in (leaf, middle):
         text = marked.read_text(encoding="utf-8")
-        marked.write_text(text.replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
+        marked.write_text(text.replace("type: awi\n", "type: awi\npriority: low\n"), encoding="utf-8")
     write_awi(tmp_path, "ordinary.md")
     operations = wi_operations.Operations(tmp_path)
     rows, _warnings = operations.entries_with_warnings({"status": "processable"})

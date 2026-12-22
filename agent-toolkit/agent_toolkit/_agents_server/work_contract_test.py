@@ -219,3 +219,16 @@ def test_successor_reads_same_record_after_followup(tmp_path: pathlib.Path) -> N
     assert f"引き継ぎ記録先: {path}（継続）" in prompt
     assert delegated_session.handoff_environment(prompt) == {delegated_session.HANDOFF_PATH_ENV: str(path)}
     assert "A-bをc'へ" in prompt
+
+
+def test_process_loop_contract_delivers_only_the_kept_user_instructions(tmp_path: pathlib.Path) -> None:
+    contract = tmp_path / "contract.md"
+    contract.write_text(
+        "# 契約\n\n目的: 進める。\n\n## 有効なユーザーの指示\n\n- 先にClaudeで始める。\n\n## この場所の段取り\n\n- 上限3\n",
+        encoding="utf-8",
+    )
+    reference = launch_requests.whole_contract_reference(whole_contract_path=str(contract))
+    assert reference is not None
+    assert "- 先にClaudeで始める。" in reference
+    assert "上限3" not in reference and "全文読み" not in reference
+    assert delegated_session.prompt_whole_contract_path(f"依頼\n\n{reference}") == contract

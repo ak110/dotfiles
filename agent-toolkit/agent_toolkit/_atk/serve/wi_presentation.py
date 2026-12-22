@@ -122,9 +122,10 @@ class _Entry(_Notifications):
     filename: str
     merge_branch: str | None
     merge_pending: bool
-    when_idle: typing.NotRequired[bool]
+    priority: typing.NotRequired[wi_constants.Priority]
     answered: bool | None
     report: bool
+    unconfirmed_reply: typing.NotRequired[bool]
     awaiting_observation: bool
     cooldown_until: str | None
     plan: bool
@@ -228,9 +229,10 @@ def _entry(
         "filename": path.name,
         "merge_branch": merge_branch,
         "merge_pending": wi_filters.is_merge_pending(state, merge_branch),
-        **({"when_idle": True} if kind == wi_constants.WI_TYPE_AWI and wi_constants.is_when_idle(metadata) else {}),
+        **wi_constants.priority_field(metadata, kind),
         "answered": answered,
         "report": report,
+        **({"unconfirmed_reply": True} if wi_uwi_thread.has_unconfirmed_reply(metadata) else {}),
         "awaiting_observation": _awaiting_observation(kind, state, body),
         "cooldown_until": cooldown.astimezone().isoformat() if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),
