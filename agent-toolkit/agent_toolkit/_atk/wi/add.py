@@ -409,7 +409,7 @@ def add_entries_locked(
     ):
         raise ValueError("repair_targetとrepair_kindは同時に指定してください")
     timestamp = now.strftime("%Y%m%d-%H%M%S")
-    counter = _wi_filenames.max_existing_seq(private_notes, timestamp) + 1 if insertions is None else 0
+    counter = _wi_filenames.next_seq(private_notes, timestamp) if insertions is None else 0
     generated: list[tuple[str, str]] = []
     registered_retries = (
         _add_drafts.registered_retries(private_notes)

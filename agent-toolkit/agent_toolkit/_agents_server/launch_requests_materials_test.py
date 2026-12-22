@@ -469,6 +469,24 @@ async def test_reader_material_rejection_shows_git_form(
 
 
 @pytest.mark.asyncio
+async def test_comparison_saved_as_a_file_is_told_to_pass_the_json_itself(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    params = _observed_input_params("reader-fit-review.subagent.md", tmp_path)
+    saved = tmp_path / "materials.json"
+    saved.write_text(json.dumps(_saved_reader_materials(tmp_path, tmp_path / "guide.md")), encoding="utf-8")
+    params["比較資料"] = str(saved)
+    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=AsyncMock()))
+
+    with pytest.raises(ActionableError) as raised:
+        await mcp_tools.start(str(tmp_path), subagent_md_path="reader-fit-review", extra_params=params)
+
+    message = _actionable_message(raised.value)
+    assert "値にはJSON本文を直接渡し、JSON内の各項目に保存物の絶対パスを書いて" in message
+    assert "絶対パスで補完" not in message
+
+
+@pytest.mark.asyncio
 async def test_reader_fit_start_accepts_git_form_for_multiple_artifacts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
