@@ -168,6 +168,11 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-overview-{width}.png")
+            boxes = [await button.bounding_box() for button in (previous, newer, latest)]
+            assert len({box and box["y"] for box in boxes}) == 1, f"{width}pxで点検報告の操作が分かれる: {boxes}"
+            row = await page.locator("#process-loop-history").bounding_box()
+            assert row and boxes[-1]
+            assert abs(boxes[-1]["x"] + boxes[-1]["width"] - row["x"] - row["width"]) < 1, "操作が行末にない"
             status = page.locator("#process-loop-status")
             for label in ("スーパーバイザー", "オーケストレーター"):
                 await expect(_summary_value(status, label)).to_be_in_viewport(ratio=1)
