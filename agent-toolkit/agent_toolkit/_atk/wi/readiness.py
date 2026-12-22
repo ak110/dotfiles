@@ -320,19 +320,24 @@ def _indexed_record(entry: IndexedEntry) -> _wi_entries.EntryRecord:
     return (entry.path, repo, EntryText.from_parsed(entry.text, parsed), entry.state, entry.kind)
 
 
+def active_dependency_names(
+    metadata: Iterable[dict[str, object]], *, resolver_cache: dict[str, str | None] | None = None
+) -> set[str]:
+    resolver_cache = {} if resolver_cache is None else resolver_cache
+    names: set[str] = set()
+    for data in metadata:
+        schedule = data.get("queue_schedule")
+        legacy = schedule.get("dependency") if isinstance(schedule, dict) else None
+        names.update(_dependency_names(data, legacy if isinstance(legacy, dict) else None, resolver_cache) or ())
+    return names
+
+
 def snapshot_from_index(
     entries: list[IndexedEntry], *, resolver_cache: dict[str, str | None] | None = None
 ) -> tuple[_wi_entries.EntryRecord, ...]:
     """終了項目の本文は依存先と判明するまで読み込まない。  pyfltr: allow-comment"""
     active = [entry for entry in entries if entry.state in WI_PROCESSABLE_STATES]
-    resolver_cache = {} if resolver_cache is None else resolver_cache
-    dependency_names: set[str] = set()
-    for entry in active:
-        schedule = entry.metadata.get("queue_schedule")
-        legacy = schedule.get("dependency") if isinstance(schedule, dict) else None
-        dependency_names.update(
-            _dependency_names(entry.metadata, legacy if isinstance(legacy, dict) else None, resolver_cache) or ()
-        )
+    dependency_names = active_dependency_names((entry.metadata for entry in active), resolver_cache=resolver_cache)
     terminal = (
         entry
         for entry in entries
