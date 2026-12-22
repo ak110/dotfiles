@@ -5,7 +5,8 @@
 /* pyfltr: allow-comment 参照のWIは読み込みの前後で枠の位置と大きさを変えないよう、最初から最大の高さで開く。 */
 dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-3)); }
 /* pyfltr: allow-comment 重ねて開く参照は親の枠（アンカー）と同じ範囲に置き、左上を1remずらして重なりを見せる。
-   ずらした後の枠が読める大きさ（幅32rem・高さ20rem）を下回る時と狭い画面では、ずらさない。 */
+   ずらした後の枠が読める大きさ（幅32rem・高さ20rem）を下回る時と狭い画面では、ずらさない。
+   ずらす幅は`top`と`left`の両方で使うため、縦横を問わず有効な`anchor-size()`で求める（`top`に`anchor(left)`を使うと指定全体が無効になる）。 */
 dialog.detail-dialog:not([data-depth]) { anchor-name: --wi-reference-0; }
 dialog.wi-reference-dialog[data-depth="1"] { anchor-name: --wi-reference-1; position-anchor: --wi-reference-0; }
 dialog.wi-reference-dialog[data-depth="2"] { anchor-name: --wi-reference-2; position-anchor: --wi-reference-1; }
@@ -15,13 +16,12 @@ dialog.wi-reference-dialog[data-depth="5"] { anchor-name: --wi-reference-5; posi
 dialog.wi-reference-dialog[data-depth="6"] { position-anchor: --wi-reference-5; }
 dialog.wi-reference-dialog[data-depth] {
   --wi-reference-shift: min(
-    clamp(0px, (anchor(right) - anchor(left) - 33rem + 0.5px) * 1000, 1rem),
-    clamp(0px, (anchor(bottom) - anchor(top) - 21rem + 0.5px) * 1000, 1rem));
+    clamp(0px, (anchor-size(width) - 33rem + 0.5px) * 1000, 1rem),
+    clamp(0px, (anchor-size(height) - 21rem + 0.5px) * 1000, 1rem));
   inset: calc(anchor(top) + var(--wi-reference-shift)) anchor(right) anchor(bottom) calc(anchor(left) + var(--wi-reference-shift));
   inline-size: auto;
   max-inline-size: none;
   block-size: auto;
-  max-block-size: none;
 }
 @media (width <= 48rem) {
   dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-2)); }
