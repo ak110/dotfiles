@@ -56,7 +56,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 本リポジトリのWIは、選定から、そのWIを含む公開のCI・反映の検収までを原則180分以内に収める（別cwdのall-reposのオーケストレーターも同じ。見直しは`agent-basics:quality-principles/SKILL.md`の原則2）。
 目標と実績を比べて超過した工程と原因を記録し、繰り返す遅れや削れる負担の改善策は、既存WIへ追記するか`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従って登録する。
 
-レーン数の上限と費用の要件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
+1レーンの件数と費用の要件は`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
 共有実行枠の競合遅延を防ぐため方式・性能の全量比較計測は必須検証と重ならない時間へ置く（`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」）。
 別セッションの計測はその担当と合意した空き時間で行う。
 マシン飽和を防ぐため内部担当の同時数は委譲先上限（`atk config`の`agents_concurrency`、初期値は論理CPU数×1.5）以下で見込む。

@@ -24,7 +24,6 @@ from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._common import claude_quota_guard, display_time
 from agent_toolkit._common.wi_layout import DATED_NAME, entry_path
 from agent_toolkit._git import command as git
@@ -105,14 +104,11 @@ def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dic
     blobs = _history_blobs(notes, oids)
     if blobs is None:
         return None
-    waiting = set()
-    for oid, text in blobs.items():
-        lines = observation_record.latest_lines(text) or ()
-        if next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE:
-            waiting.add(oid)
+    values = {oid: value for oid, text in blobs.items() if (value := observation_record.read(text)) and value.observing}
     result: dict[str, int] = {}
     for name, stamp, before, after in events:
-        if after in waiting and before not in waiting:
+        # 旧形式の本文から変換した値は記録の時刻を持たず、観測待ちへ移った出来事ではない。  pyfltr: allow-comment
+        if after in values and before not in values and values[after].recorded_at is not None:
             result[name] = max(stamp, result.get(name, 0))
     return result
 
@@ -126,7 +122,7 @@ def _history(
     """
     args = ["log", f"--since=@{int(now - WINDOW)}", "--max-count=257", "--no-renames", "--diff-filter=AM"]
     if observations:
-        args += ["-G", OBSERVATION_ONLY_RESUME_LINE, "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
+        args += ["-G", f"^  resume: {observation_record.RESUME_OBSERVE}$", "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
     else:
         args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
     raw = _git_read(notes, [*args, revision, "--"])

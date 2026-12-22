@@ -11,6 +11,7 @@ from agent_toolkit._atk import config
 from agent_toolkit._atk.wi import listing, readiness, snapshot
 from agent_toolkit._common import session_state
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_entry_files import with_observation
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file, _write_uwi_file
 
 
@@ -274,14 +275,11 @@ def test_process_loop_progress_reads_new_merge_work_item_from_upstream(tmp_path,
     observation = "20261123-140001-001.md"
     reopened = "20261123-140002-001.md"
     quoted = "20261123-140003-001.md"
-    resume = "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る"
-    for name, body in (
-        (observation, resume),
-        (reopened, f"{resume}\n\n## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す"),
-        (quoted, f"```text\n{resume}\n```"),
-    ):
+    quotation = "```yaml\nobservation:\n  resume: observe\n```"
+    for name, body, resume in ((observation, "", "observe"), (reopened, "", "reimplement"), (quoted, quotation, None)):
         entry = _write_awi_file(notes, name, body=body, source="implement")
-        entry.write_text(entry.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
+        text = entry.read_text(encoding="utf-8").replace("state: inbox", "state: processing")
+        entry.write_text(with_observation(text, resume) if resume else text, encoding="utf-8")
     git_repository.commit_all(notes, "begin")
     git_repository.run_git(notes, "remote", "add", "origin", str(server))
     git_repository.run_git(notes, "push", "-u", "origin", "main")

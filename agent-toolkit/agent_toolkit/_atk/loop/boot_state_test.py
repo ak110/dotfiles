@@ -87,7 +87,7 @@ def test_accumulated_publications_stay_small_and_newest_first(tmp_path: pathlib.
         path.parent.mkdir(parents=True)
         path.write_text(_LONG_RECORD, encoding="utf-8")
         os.utime(path, (index, index))
-    rows = list(boot_state.publications(tmp_path))
+    rows = list(boot_state.publications(boot_state.publication_records(tmp_path)))
     assert len(rows) == 41 and "dotfiles-40" in rows[0] and "dotfiles-00" in rows[-1]
     assert max(map(len, rows)) < len(str(tmp_path)) + 400
 

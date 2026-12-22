@@ -244,7 +244,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         required=True,
         help="atk lane createまたはatk lane delete --listのrecord_path（絶対パス）。",
     )
-    handoff.add_argument("--reviewed-head", required=True, help="検証と実行レビューを通したレーンの完全OID。")
+    handoff.add_argument(
+        "--reviewed-head", required=True, help=f"検証と実行レビューを通したレーンの完全OID。{help_text.REVIEWED_HEAD_RULE}"
+    )
     handoff.add_argument(
         "--result", required=True, type=pathlib.Path, help="全件に追記する実装・検証・レビュー結果の本文ファイル。"
     )
@@ -261,7 +263,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     integrate_parser.add_argument(
         "--reviewed-head",
         required=True,
-        help=("受理済みレビュー対象HEAD（承認の後に統合先を取り込んだだけなら、取り込み後のHEAD）。"),
+        help=f"受理済みレビュー対象HEAD。{help_text.REVIEWED_HEAD_RULE}",
     )
     integrate_parser.add_argument(
         "--target-worktree",

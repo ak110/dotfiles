@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _open_filters,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _state_text
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 pytestmark = [
     pytest.mark.browser,
@@ -82,8 +83,7 @@ async def test_observation_awi_is_searchable_without_special_badge(browser_harne
     harness = browser_harness
     page = harness.page
     (_entry_path(harness.root, "verify.md")).write_text(
-        "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n観測待ちの本文\n\n"
-        "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: 計画なし\n",
+        with_observation("---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\nsource: browser\n---\n\n観測待ちの本文\n"),
         encoding="utf-8",
     )
     (_entry_path(harness.root, "working.md")).write_text(
@@ -167,11 +167,9 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     page = harness.page
     await page.clock.install(time=datetime.datetime(2099, 1, 2, tzinfo=datetime.UTC))
     deadline = "2099-01-02T00:00:10+00:00"
-    record = "\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: 計画なし\n"
-    for filename, kind, extra in [("verify.md", "awi", record), ("plain.md", "awi", ""), ("question.md", "uwi", "")]:
-        (_entry_path(harness.root, filename)).write_text(
-            f"---\ntype: {kind}\nstate: inbox\ncooldown_until: '{deadline}'\n---\n\n# 冷却\n" + extra, encoding="utf-8"
-        )
+    for filename, kind, observing in [("verify.md", "awi", True), ("plain.md", "awi", False), ("question.md", "uwi", False)]:
+        text = f"---\ntype: {kind}\nstate: inbox\ncooldown_until: '{deadline}'\n---\n\n# 冷却\n"
+        _entry_path(harness.root, filename).write_text(with_observation(text) if observing else text, encoding="utf-8")
     (_entry_path(harness.root, "normal.md")).write_text("---\ntype: awi\nstate: inbox\n---\n\n通常\n", encoding="utf-8")
     (_entry_path(harness.root, "unreadable.md")).write_bytes(b"\xff")
     await page.goto(harness.base_url + "/")

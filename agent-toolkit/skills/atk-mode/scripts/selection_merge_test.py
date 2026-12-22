@@ -10,6 +10,7 @@ import yaml
 from agent_toolkit._atk import run_script
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.selection_check_support import additional_active_items
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def _item(wi: str, lane: str) -> dict[str, object]:
@@ -236,10 +237,9 @@ def test_public_merge_keeps_unstarted_assignment_editable(inputs, tmp_path, caps
 @pytest.mark.parametrize("target", ["lane-01", "lane-03"])
 def test_public_merge_checks_only_new_observation_assignments(inputs, tmp_path, capsys, target):
     repo, existing, added = inputs
-    recorded = "\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 計画: 計画なし\n"
     for name in ("a.md", "c.md"):
         body = tmp_path / "notes" / "processing" / name
-        body.write_text(body.read_text(encoding="utf-8") + recorded, encoding="utf-8")
+        body.write_text(with_observation(body.read_text(encoding="utf-8"), plan="計画なし"), encoding="utf-8")
     addition = yaml.safe_load(added.read_text(encoding="utf-8"))
     if target == "lane-03":
         addition["選定"].extend(additional_active_items(repo, repo.parent / "notes", "lane-04", 8))

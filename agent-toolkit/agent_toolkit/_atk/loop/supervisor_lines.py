@@ -15,12 +15,13 @@ from agent_toolkit._atk.loop.supervisor_records import (
     KeptInstruction,
     PendingItem,
 )
-from agent_toolkit._common import display_time, message_format
+from agent_toolkit._common import display_time, message_format, user_utterance
 
 NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない。依頼の採否はオーケストレーターが決める）"
 RECEIPT_LINE = (
-    "\n  - 受領時の操作: 指摘の原文と対応済みの範囲を確かめる。是正なら判断を更新する前にagent-basics:bugfixを起動し、"
-    "このIDの正式対応の結果か、残る工程・担当・再開条件を残してから処理済みにする（agent-toolkit:process-loop「制約」）。"
+    f"\n  - 受領時の操作: 指摘の原文と対応済みの範囲を確かめる。{user_utterance.CORRECTION_GUIDANCE}"
+    "このIDの正式対応の結果か、残る工程・担当・再開条件を残してから処理済みにする"
+    "（`agent-toolkit:process-loop`「交代とturnの返却」）。"
 )
 INLINE_LIMIT_BYTES = 4096
 """伝言へ全文を載せる本文・報告の大きさの上限。  pyfltr: allow-comment
@@ -87,7 +88,8 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
     if "uwi_answered" in item:
         return (
             f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
-            f"atk wi show {item['uwi_answered']}で回答を読み、その回答を待っていた作業へ反映する。"
+            f"atk wi show {item['uwi_answered']}で回答を読む。{user_utterance.CORRECTION_GUIDANCE}"
+            "そのうえで、回答を待っていた作業へ反映する。"
         )
     if "release" in item and "note" in item:
         return (

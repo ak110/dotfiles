@@ -12,13 +12,12 @@ import yaml
 from agent_toolkit import atk
 from agent_toolkit._atk import config, config_repositories, lane, lane_claims, lane_records
 from agent_toolkit._atk.wi import lease
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._common import delegated_session, private_notes
 from agent_toolkit._testing import git_repository, lane_support
 from agent_toolkit._testing.lane_support import _invoke
-from agent_toolkit._testing.wi_entry_files import entry_path, write_awi, write_uwi
+from agent_toolkit._testing.wi_entry_files import entry_path, with_observation, write_awi, write_uwi
 
 pytestmark = [
     pytest.mark.usefixtures("own_process_tree"),
@@ -341,7 +340,7 @@ def _group(notes: pathlib.Path, name: str, *, state: str, observing: bool = Fals
     path = write_awi(notes, name, state=state)
     text = path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nmerge_branch: handoff/group\n", 1)
     if observing:
-        text += f"\n## {OBSERVATION_RESUME_HEADING}\n\n{OBSERVATION_ONLY_RESUME_LINE}\n- 実装commit: {'a' * 40}\n"
+        text = with_observation(text, commit="a" * 40)
     path.write_text(text, encoding="utf-8")
 
 

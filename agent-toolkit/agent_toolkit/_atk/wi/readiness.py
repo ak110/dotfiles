@@ -12,7 +12,6 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi.constants import (
-    OBSERVATION_ONLY_RESUME_LINE,
     WI_COOLDOWN_RECHECK_KEY,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
@@ -151,8 +150,8 @@ def _queue_entry(
     schedule = data.get("queue_schedule")
     legacy_dependency = schedule.get("dependency") if isinstance(schedule, dict) else None
     cooldown = data.get("cooldown_until")
-    if entry_type == WI_TYPE_AWI and data.get("state") == WI_STATE_INBOX and OBSERVATION_ONLY_RESUME_LINE in text:
-        wait = _observation_until(text)
+    if entry_type == WI_TYPE_AWI and data.get("state") == WI_STATE_INBOX:
+        wait = _observation_until(data)
         saved = applicable_cooldown_until(entry_type, cooldown)
         if wait and ("cooldown_until" not in data or (saved and saved < wait)):
             cooldown = wait.isoformat()
@@ -171,19 +170,15 @@ def _queue_entry(
     )
 
 
-def _observation_until(text: str) -> datetime.datetime | None:
+def _observation_until(data: dict[str, object]) -> datetime.datetime | None:
     """反映や再実装の追記で待ちを解けるよう、観測待ちをWIの冷却期限には書き込まない。  pyfltr: allow-comment"""
-    if not deferred_merge.observation_only(text):
+    value = observation_record.of(data)
+    if value is None or not value.observing:
         return None
-    fields = dict(
-        line[2:].split(": ", 1)
-        for line in observation_record.latest_lines(text) or []
-        if line.startswith("- ") and ": " in line
-    )
-    earliest = fields.get("観測できる最も早い時刻")
-    if earliest == "不明" and not fields.get(observation_record.REFLECTION_FIELD):
-        earliest = fields.get("確認期限")
-    return applicable_cooldown_until(WI_TYPE_AWI, earliest)
+    until = value.earliest
+    if until is None and value.reflection is None:
+        until = value.deadline
+    return applicable_cooldown_until(WI_TYPE_AWI, until)
 
 
 def _effective_dependencies(

@@ -34,7 +34,6 @@ def test_migrate_only_reviewed_sections_and_recover(tmp_path: pathlib.Path) -> N
     reviewed = frozenset(s.start for s in sections if s.heading == "延期")
     assert history.migrate(notes, item, original, reviewed, storage=_STORAGE)
     assert item.read_bytes() == (_HEADER + kept + "残す行\n" + current).encode()
-    assert observation_record.latest_lines(item.read_text()) == ["最新版"]
     saved = attachments.read_attachment(notes, _NAME, "history.md")[0].decode()
     assert "旧方針" in saved and old in saved and "最新版" not in saved and "ユーザー" not in saved
     assert not history.migrate(notes, item, original, reviewed, storage=_STORAGE)
@@ -114,11 +113,17 @@ def test_append_archives_only_old_observation_and_charges_growth(
         assert "## 経緯\n前提" in shown
         assert ("## 経緯: 試行" in shown) == bool(options)
         assert "経緯: 1件" in shown
-    append(f"{_RESUME}旧版\n{_END}\n")
-    append(f"{_RESUME}最新版\n{_END}\n")
+    base = ("--commit", "a" * 40, "--earliest", "unknown", "--deadline", "2099-01-01T00:00+09:00", "--plan", "計画なし")
+    for content, options in (("旧版", base), ("最新版", ())):
+        draft.write_text(content, encoding="utf-8")
+        with pytest.raises(SystemExit) as result:
+            values = ["--remaining-file", str(draft), "--target-repo", "github.com/example/foo", *options]
+            atk.main(["wi", "record-observation", item.name, *values], home=tmp_path)
+        assert result.value.code == 0
     text = item.read_text(encoding="utf-8")
     assert text.count(_RESUME) == 1 and "旧版" not in text and "失敗" not in text and "判断" in text
-    assert observation_record.latest_lines(text) == ["最新版"]
+    value = observation_record.read(text)
+    assert value is not None and (value.remaining, value.commit) == ("最新版", "a" * 40)
     saved = attachments.read_attachment(notes, item.name, "history.md")[0]
     assert "## 経緯\n前提" not in saved.decode() and "## 経緯: 試行" in saved.decode()
     assert saved.count(b"<!-- atk:history:") == 2 and "旧版" in saved.decode() and "失敗" in saved.decode()

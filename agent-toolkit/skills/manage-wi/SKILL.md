@@ -26,6 +26,7 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`と`agent-toolk
 - **回答後の状態遷移**: UWI回答の取り込み・方針保存判定（`--answer-dispositions`）・元項目再開は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
   `atk run-skill`の再実行時の引き取りも同資料「`atk run-skill`の過去の実行のUWI」に従う。
 - **終了と統合引き継ぎ**: 起草・更新・終了のどの時点でも、ユーザーが決めた要求を縮小・不採用にする前に、原文との差、技術的理由、代替案を示して対話かUWIで明示承認を得る。
+  手段・数値目標・改善の取り組みの変更と終了（`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」）は、ここでの要求の縮小・不採用・取りやめに当たらず、同節の記録を残して進める。
   別のWIに分けるときは、元のWIから外す前に引き継ぎ先の実在を確かめる。
   - 採用する範囲に事前承認が必要なら、承認を待つ間は閉じず、上の手順で元の項目を`inbox`に戻す。
   - 独立して引き継げる残りは、エージェントが進められるなら後続AWIに、ユーザーの判断や操作が要るなら質問か操作依頼のUWIにする。
@@ -44,7 +45,6 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`と`agent-toolk
 対象リポジトリとWI/計画を保管するprivate-notesリポジトリを混同しない。
 競合や履歴破損を防ぐため、private-notesの読み書きは直接編集や手作業Git操作をせず`atk wi`・`atk wi-processing-lists`経由で実行する（未push時は`atk wi commit`で同期する）。
 WI本文を更新する時は`agent-toolkit:draft-wi/SKILL.md`に従い現行結論だけを簡潔に保ち、時系列の作業履歴を追記して肥大化させない。
-競合解消やCI修正など作業で解ける課題に`cooldown_until`を付けて放置しない。
 
 別のセッションが所有する`processing`のAWI・UWIは、本文を置き換えない。
 AWIの要求を変えるときは、新しい項目として投入するか、所有者の状態によらず自分で`--append`で追記する。

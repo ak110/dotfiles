@@ -25,11 +25,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 QUALITY_TARGETS = (
     ("agent-toolkit/skills/delegate/references/subagent.md", "result", "結果の返却", 2),
     ("agent-toolkit/skills/atk-mode/SKILL.md", "principles", "9つの原則", 2),
+    ("agent-toolkit/skills/process-wi/references/lane.md", "verification-result", "検証結果の書き方", 3),
+    ("agent-toolkit/skills/process-wi/references/lane.md", "review-response", "採否と応答の記録", 3),
 )
 QUALITY_SKILL = "agent-basics/skills/quality-principles/SKILL.md"
 QUALITY_SOURCES = {
     "result": QUALITY_SKILL,
     "principles": QUALITY_SKILL,
+    "verification-result": "agent-toolkit/skills/verify-changes/SKILL.md",
+    "review-response": "agent-toolkit/skills/exec-review/references/fix.md",
 }
 GENERATORS = (
     "scripts/sync_codex_plugin_manifests.py",
@@ -185,10 +189,11 @@ def quality_marker(key: str) -> str:
 
 
 def sync_quality_principles(root: Path = REPO_ROOT) -> None:
-    """basics正本の指定節だけを、既存の配置先へ同期する。
+    """正本の指定節だけを、既存の配置先へ同期する。
 
     同梱した本文で判断できるよう生成時に取り込み、配布先ではtoolkit内の本文だけで品質判断を完結させる。
     後続のCodex・Antigravity生成は更新後の本文を使う。
+    pyfltr: allow-comment
     """
     updated: dict[Path, str] = {}
     for relative, key, title, target_level in QUALITY_TARGETS:

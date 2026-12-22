@@ -263,10 +263,11 @@ def test_progress_preserves_claim_through_observation_but_not_a_different_claim(
     git_repository.commit_all(notes, "着手前")
     _atk_in_process(capsys, "wi", "start-processing", _FIRST, "--target-repo", _REPO)
     details = tmp_path / "observation.md"
-    details.write_text(
-        "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 観測内容: 記録だけを追記する。\n", encoding="utf-8"
+    details.write_text("記録だけを追記する。", encoding="utf-8")
+    values = ("--commit", "a" * 40, "--earliest", "unknown", "--deadline", "2099-01-01T00:00+09:00", "--plan", "計画なし")
+    _atk_in_process(
+        capsys, "wi", "record-observation", _FIRST, *values, "--remaining-file", str(details), "--target-repo", _REPO
     )
-    _atk_in_process(capsys, "wi", "edit", _FIRST, "--append", "--body-file", str(details), "--target-repo", _REPO)
 
     detail_args = ("run-script", "progress-check-detail", "--", "--session-id", _SESSION)
     data = json.loads(_atk_in_process(capsys, *detail_args, "--json"))

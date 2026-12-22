@@ -8,9 +8,16 @@ import re
 from typing import Any
 
 from agent_toolkit._atk import publisher
-from agent_toolkit._atk.loop import children, launches, publication_scope, report_history, supervisor_records
+from agent_toolkit._atk.loop import (
+    children,
+    launches,
+    publication_scope,
+    publication_workers,
+    report_history,
+    supervisor_records,
+)
 from agent_toolkit._atk.wi import process_loop_release
-from agent_toolkit._common import display_time, session_registry, task_documents
+from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
@@ -24,8 +31,6 @@ _FAILURE_LIMIT = 6
 
 間隔は2分から倍に延ばし30分で頭打ちにするため、6回目の失敗は締切から約1時間後、便の時刻のころになる。
 """
-_PUBLISHER_LABELS = ("公開", "publication", "release", "リリース", "定時便")
-"""役割の記録がない担当を公開の担当と見分ける名前（オーケストレーターの`release-0300`など）。  pyfltr: allow-comment"""
 
 
 def _iso(stamp: float) -> str:
@@ -103,17 +108,7 @@ def _busy(supervisor_id: str, repo: pathlib.Path) -> bool:
     response = children.atk(["agents", "list", "--json"], session_id=supervisor_id, timeout=15)
     if response.returncode:
         raise ValueError("公開担当を照会できない")
-    for row in children.json_output(response)["sessions"]:
-        if row.get("status") not in {"pending", "starting", "running"}:
-            continue
-        info = session_registry.resolve(row["session_id"]).resume_info
-        if info and info.launch_info.task_role:
-            role = pathlib.Path(info.launch_info.task_role).name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
-            if role == "publication" and (not info.cwd or pathlib.Path(info.cwd).resolve() == repo.resolve()):
-                return True
-        elif any(term in str(row.get("label")) for term in _PUBLISHER_LABELS):
-            return True
-    return False
+    return publication_workers.covers(publication_workers.running(children.json_output(response)["sessions"]), repo)
 
 
 def _published(repo: pathlib.Path, slot: str) -> str | None:
@@ -241,7 +236,7 @@ def _advance_one(
     if session := row.get("session"):
         status = ops.info(session).status
         if status not in {None, "failed", "completed", "interrupted"}:
-            if status not in {"pending", "starting", "running"}:
+            if status not in supervisor_records.ACTIVE_STATUSES:
                 row["status"] = "未処理（担当の稼働を照会できない）"
             return
         _finish(repo, base, row, status, now)

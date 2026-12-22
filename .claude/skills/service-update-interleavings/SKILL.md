@@ -128,8 +128,7 @@ WI 20261129-171031-001の完成条件も根拠にした。
 
 ## 検査が働く証拠
 
-毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
-検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 変異は、変数`AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
@@ -138,10 +137,6 @@ WI 20261129-171031-001の完成条件も根拠にした。
 - `observe-ignores-preparing`: `service_turns.TurnGate.observe_until_preparing`を、準備の開始で配送確定後の結果待ちを解かず観測の終わりだけを待つ版へ差し替える。
   期待する失敗は、通常の範囲の`delivered-turn-publish`で本書「性質と害」の性質4が破れることである。
 
-対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
-差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
-性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
-
 次の変異は、違反にならないか、作っていない。
 
 - `abort_update`が確定済みの準備も取り消す変異は、範囲の外の順序でしか違いが出ないため違反にならない（範囲の外の変異）。
@@ -149,17 +144,13 @@ WI 20261129-171031-001の完成条件も根拠にした。
 
 ## 欠陥と検証の誤りの区別
 
+反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例は、主体の手順の名前の列である。
-各手順を実際のコードで起こりうるかを確かめ、起こらない手順があれば検査の枠組み（`_build`の代用、`_decide`の公開元の判断、`_persist`、前提）の誤りとして直す。
+起こらない手順がある時に疑う検査の枠組みは、`_build`の代用、`_decide`の公開元の判断、`_persist`、前提である。
 例えば、公開元が成功した準備に取消を送る順序は実際の`publish`では起こらない。
-すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-欠陥の見逃しを防ぐため、性質を変えるのは意図した契約変更の根拠（docstring・設計資料・試験・commit説明）がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
 
 ## 追従
 
-- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
-  本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
-  commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
-  未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
+- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - 準備・監視へ新しい待ちや取消の経路を足したときは、外から与える出来事として手順へ加える。
   手順にしない待ちは、その中の順序が列挙されない。

@@ -241,7 +241,7 @@ def _entry(
         "answered": answered,
         "report": report,
         **({"unconfirmed_reply": True} if wi_uwi_thread.has_unconfirmed_reply(metadata) else {}),
-        "awaiting_observation": _awaiting_observation(kind, state, body),
+        "awaiting_observation": _awaiting_observation(kind, state, metadata),
         "cooldown_until": cooldown.astimezone().isoformat() if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),
         "target_repo": _json_compatible(metadata.get("target_repo")),
@@ -271,12 +271,11 @@ def _cooling_down(kind: str | None, state: str, metadata: dict[str, typing.Any],
     return state == wi_constants.WI_STATE_INBOX and until is not None and until > now
 
 
-def _awaiting_observation(kind: str, state: str, text: str) -> bool:
+def _awaiting_observation(kind: str, state: str, metadata: dict[str, typing.Any]) -> bool:
     if kind != wi_constants.WI_TYPE_AWI or state not in wi_constants.WI_PROCESSABLE_STATES:
         return False
-    lines = wi_observation_record.latest_lines(text) or ()
-    resume = next((line.rstrip() for line in lines if line.strip()), "")
-    return resume == wi_constants.OBSERVATION_ONLY_RESUME_LINE
+    value = wi_observation_record.of(metadata)
+    return value is not None and value.observing
 
 
 def _json_sort_key(value: typing.Any) -> str:
@@ -448,6 +447,8 @@ def read_detail(private_notes: pathlib.Path, path: pathlib.Path | None, filename
             if state == wi_constants.WI_STATE_PROCESSING
             else None,
         }
+        # 再開記録の値は本文の表示と同じ内容なので、メタデータの欄に重ねて出さない。  pyfltr: allow-comment
+        metadata = {key: value for key, value in metadata.items() if key != wi_constants.OBSERVATION_KEY}
         display_text = wi_observation_record.for_display(text)
         if kind == wi_constants.WI_TYPE_UWI and uwi_mutations.ANSWER_MARKER in text:
             before_answer, answer = text.rsplit(uwi_mutations.ANSWER_MARKER, 1)

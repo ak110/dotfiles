@@ -19,6 +19,7 @@ from typing import Any
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.help_wi_attachments import ATTACHMENT_HELP
+from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE as REVIEWED_HEAD_RULE
 from agent_toolkit._atk.help_workflow import WORKFLOW_HELP
 from agent_toolkit._common import env_values
 
@@ -475,9 +476,7 @@ HELP["atk lane integrate"]["description"] += (
     "各argvが実行する検査の名前は、実行せずにproject_verification_checksで示す。名前は、pyproject.tomlの"
     "[tool.agent-toolkit.lane-integration-checks]のlist（argv配列。末尾に同じ統合先の完全OIDを付けて実行し、"
     "標準出力の検査名のJSON配列を読む）から取得する。未設定か取得の失敗ではchecksがnullになり、reasonに理由を示すが、合否は変えない。"
-    "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。"
-    "実行レビューの後にレーンが統合先を取り込み、承認HEADからの差が取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）"
-    "だけなら、レビューを取り直さずに取り込み後のHEADを--reviewed-headへ渡す。"
+    "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。" + REVIEWED_HEAD_RULE
 )
 HELP["atk wi add"]["description"] += (
     "\n冷却期限: 通常AWIは--cooldown-untilへタイムゾーン付きISO 8601日時を、--cooldown-reasonへその時刻の根拠"
