@@ -319,8 +319,6 @@ def test_copied_usage_observations_db_drives_the_guard_in_isolated_storage(
                     duration_seconds=7 * 86400.0,
                 )
             ],
-            setting_signature="sig",
-            active_seconds=0.0,
         )
         usage_observation.observe(
             [
@@ -335,8 +333,6 @@ def test_copied_usage_observations_db_drives_the_guard_in_isolated_storage(
                     duration_seconds=7 * 86400.0,
                 )
             ],
-            setting_signature="sig",
-            active_seconds=0.0,
         )
         source_db = usage_observation._database_path(usage_observation.state_dir())
         _expected_window, expected_prediction = claude_quota_guard.observed(now=now)

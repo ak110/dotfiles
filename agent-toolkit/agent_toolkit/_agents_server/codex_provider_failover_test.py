@@ -14,7 +14,6 @@ import pytest
 from agent_toolkit._agents_server import codex, codex_connections, codex_providers, codex_reset, manager, resume_waits
 from agent_toolkit._agents_server.delivery_records import DeliveryRecords
 from agent_toolkit._agents_server.state_resume import fast_mode_fields
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import codex_fast_mode
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import (
@@ -161,7 +160,6 @@ async def test_provider_failover_sequence(monkeypatch, tmp_path, provider_enviro
         session = await fail_subscription(backend, tmp_path)
         assert session.status == "running" and session.pending_result is not None
         assert fast_mode_fields(session.engine, session.fast_mode) == {"fast_mode": True}
-        assert json.loads(usage_refresh.session_signature(session))[3] is True
         assert not backend._archive_tasks
         response = await backend.send_message(session, codex_providers.CONTINUE_PROMPT)
         assert response["delivery"] == "reply_started"
@@ -169,7 +167,6 @@ async def test_provider_failover_sequence(monkeypatch, tmp_path, provider_enviro
         assert resumes == ["paid-b"]
         assert session.codex_model_provider == "paid-b"
         assert fast_mode_fields(session.engine, session.fast_mode) == {"fast_mode": False}
-        assert json.loads(usage_refresh.session_signature(session))[3] is False
         assert [params["serviceTier"] for method, params in client.requests if method == "turn/start"] == [
             "priority",
             "default",

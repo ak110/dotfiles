@@ -204,17 +204,8 @@ def _claude_credit_status() -> str:
 
 
 def _quota_report(observed: usage_observation.Snapshot, raw_windows: list[StoredWindow], failures: list[str]) -> None:
-    latest_raw: dict[tuple[str, str, str], StoredWindow] = {}
-    for original in raw_windows:
-        key = _display_key(normalized_window(original))
-        previous = latest_raw.get(key)
-        if previous is None or previous["observed_at"] < original["observed_at"]:
-            latest_raw[key] = original
     now = time.time()
     for window in display_windows(raw_windows, observed.get("history")):
-        original = latest_raw[_display_key(window)]
-        pace = observed.get("rates", {}).get(usage_observation.rate_key(usage_observation.QuotaWindow(**original)))
-        pace_text = "不明" if pace is None else f"{pace:g}ポイント/稼働秒"
         resets = window["resets_at"]
         expired = resets is not None and resets <= now
         used = None if expired else window["used_percent"]
@@ -232,7 +223,7 @@ def _quota_report(observed: usage_observation.Snapshot, raw_windows: list[Stored
         forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
             f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_display_weekday_time(resets)}"
-            f"{forecast_note}、稼働中の消費速度={pace_text}{observation}{basis}"
+            f"{forecast_note}{observation}{basis}"
         )
 
 
