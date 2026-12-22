@@ -30,11 +30,8 @@ _VERDICT = re.compile(r"^(?:結果: )?判定: (ask_user|agent_decides|rewrite)[ 
 
 
 def _autonomous(source: str | None, scope: str | None, metadata: Mapping[str, object]) -> bool:
-    if source in _AUTONOMOUS_SOURCES or metadata.get("source") in _AUTONOMOUS_SOURCES:
+    if _autonomous_origin(source, scope, metadata):
         return True
-    for value in (scope, metadata.get("scope")):
-        if isinstance(value, str) and value.split() and value.split()[0] in _AUTONOMOUS_SCOPES:
-            return True
     if os.environ.get(run_skill_state.RUN_ID_ENV):
         return True
     sessions = (
@@ -42,6 +39,15 @@ def _autonomous(source: str | None, scope: str | None, metadata: Mapping[str, ob
         delegated_session.owner_session_id(os.environ),
     )
     return any(session and session_state.read_state(session).get(session_state.PROCESS_WI_STATE_KEY) for session in sessions)
+
+
+def _autonomous_origin(source: str | None, scope: str | None, metadata: Mapping[str, object]) -> bool:
+    if source in _AUTONOMOUS_SOURCES or metadata.get("source") in _AUTONOMOUS_SOURCES:
+        return True
+    for value in (scope, metadata.get("scope")):
+        if isinstance(value, str) and value.split() and value.split()[0] in _AUTONOMOUS_SCOPES:
+            return True
+    return False
 
 
 def _is_review_launch(text: str) -> bool:
@@ -115,13 +121,18 @@ def review_question(
     question_type: str | None,
     source: str | None,
     scope: str | None,
+    asking_again: bool = False,
 ) -> dict[str, str] | None:
-    """自律モードの質問に事前判定があることを確かめ、保存する記録を返す。対象外なら`None`を返す。  pyfltr: allow-comment"""
+    """自律モードの質問に事前判定があることを確かめ、保存する記録を返す。対象外なら`None`を返す。
+
+    `asking_again`は聞き直し。UWIの投入元は聞き直す会話の種類を表さないため、会話だけで自律モードを決める。
+    pyfltr: allow-comment
+    """
     if (
         entry_type != WI_TYPE_UWI
         or not is_agent_environment()
         or question_type in (QUESTION_TYPE_REPORT, QUESTION_TYPE_POST_APPROVAL)
-        or not _autonomous(source, scope, metadata)
+        or not _autonomous(source, scope, {} if asking_again else metadata)
     ):
         return None
     policy_confirmation = _POLICY_CONFIRMATION_SOURCE in (source, metadata.get("source"))
