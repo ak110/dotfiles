@@ -1,4 +1,3 @@
-import json
 import re
 
 from agent_toolkit._common import transcript
@@ -9,28 +8,6 @@ _COMMAND_INPUT = re.compile(
     r"\s*<command-name>/[^<\s]+</command-name>\s*"
     r"<command-message>[^<]*</command-message>\s*<command-args>([\s\S]*)</command-args>\s*"
 )
-
-
-def latest_human_turn_context(lines: list[str]) -> tuple[str, list[dict], str | None] | None:
-    prompt: str | None = None
-    entries: list[dict] = []
-    human_id: str | None = None
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(entry, dict) or entry.get("isSidechain"):
-            continue
-        raw_text = input_text(entry)
-        text = human_prompt(entry, raw_text) if raw_text is not None else None
-        if text is not None:
-            prompt, entries = text, []
-            value = entry.get("uuid")
-            human_id = value if isinstance(value, str) and value else None
-        elif prompt is not None:
-            entries.append(entry)
-    return None if prompt is None else (prompt, entries, human_id)
 
 
 def human_prompt_text(entry: dict) -> str | None:

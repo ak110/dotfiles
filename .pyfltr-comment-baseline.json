@@ -3616,29 +3616,6 @@
     "会話の流れを要約する表示で1件の本文に残す文字数。 振り返りの通常表示と、`--verbose`を付けない`atk agents logs`のtext表示が共有する。": 1,
     "要約表示で本文を切り詰めた位置に付ける標識。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/session_records.py": {
-    "Claude Codeのuser・assistantレコードからテキスト本文を抽出する。": 1,
-    "Claude Codeのハーネスが、`Skill`ツールの起動の`tool_result`として記録する起動確認文言。": 1,
-    "Claude Codeの記録から作業process-wiの起動を判別する。 目的文（ユーザー入力の本文）、エージェントによる入口`atk-mode`の`Skill`起動の引数、廃止前のスキルの起動確認文言を見る。": 1,
-    "Codexの`response_item`レコードからテキスト本文を抽出する。": 1,
-    "スキル`process-wi`を廃止する前の記録を判別するために残す。入口`atk-mode`の起動は引数を含まないため、": 1,
-    "保存済みセッション記録（Claude Code・Codex・Antigravity）から作業process-wiの起動と終了工程の到達を判定する。 記録の形式（保存先の規約、行の解析）は`session_record_format`が解釈し、本モジュールはその上の判定を持つ。": 1,
-    "実行系固有の保存形式にprocess-wiの起動標識があれば真を返す。 CodexとAntigravityでは、ホストの前置きを許容する目的文本体の包含で判定する。": 1,
-    "終了CLIの応答または過去のClaudeスキル起動標識の有無を返す。": 1,
-    "起動の`tool_use`の引数か目的文で判別する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/session_records_agy_test.py": {
-    "Antigravityのメイン会話復元とイベント射影を、消費側の_atk層で検証する。": 1,
-    "共通解析を消費する列挙・本文抽出・イベント射影の契約を保つ。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/session_records_test.py": {
-    "Codexの起動判定は包含で行う。 確定した現象: 最初のプロンプトの完全一致条件は、実記録2169件へ適用しても0件だった （2026年9月10日に実物を確認。監査記録にある同じ事象の記録を参照）。 期待する契約: `atk wi process-loop`がCodexへ渡す最初のプロンプトを含むuser役 レコードを持つセッションを候補とする。 直接的原因: 記録される`text`は実行環境が挿入する前置き （``# AGENTS.md instructions``または``<recommended_plugins>``で始まる）を含むため、 完全一致では成立しない。": 1,
-    "`atk run-skill`が渡す目的文の作業の起動の文を、Codexの記録でも起動として判別する。": 1,
-    "agent-toolkit/agent_toolkit/_atk/session_records.py のテスト。 保存済みセッション記録の走査・デコード・マーカー判定・本文抽出の各公開関数を検証する。": 1,
-    "入口`atk-mode`へ移した後の目的文と、移す前の常駐の目的文を、Claude Codeの記録でも起動として判別する。": 1,
-    "前置きだけを含む最初のuser役レコードは起動判定へ寄与しない。 確定した現象: 最初のuser役レコードの本文は実行環境が挿入する前置きであり、 最初のプロンプト本文を含まない（2026年9月10日に実物を確認）。 期待する契約: 判定は本文の包含だけで行う。 直接的原因: 包含判定へ改めても、前置き文字列自体には最初のプロンプト本文が 現れないため、位置によらず誤って真とはならない。": 1,
-    "引用した演算子はデータであり、実際の連結の後ろにある終了CLIだけを実行として扱う。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/session_review_launch.py": {
     "hook終了後もWindowsの振り返り起動を回収する。": 1
   },
@@ -3817,9 +3794,6 @@
   },
   "agent-toolkit/agent_toolkit/_atk/wi/arguments.py": {
     "文字列またはUTF-8ファイルからメモを受け取る排他引数を登録する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/auto_resume_test.py": {
-    "agent-toolkit/agent_toolkit/_atk/wi/auto_resume.py のテスト。 候補表示・y応答・n応答・全拒否・候補なしの各終了を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/batch.py": {
     "`atk wi add --batch`: `show`形式のテキストを一括でinboxへ取り込む。 入力は`--body-file`群、$EDITORのいずれか一方だけから収集する。 remote同期失敗時は確定済みの入力をstderrへ再表示し、内容の消失を防ぐ。": 1,
@@ -5342,11 +5316,6 @@
     "記録が指すロックが`dev`・`ino`と一致する場合だけ、所有記録を消す。": 1,
     "記録のないロックの判定に使う、Git操作とプロセスの確認手段。": 1,
     "記録を公開できないまま中断すると、所有者の分からない残存ロックを作ってしまう。": 1
-  },
-  "agent-toolkit/agent_toolkit/_git/status.py": {
-    "Claude Code agent-toolkit: Git作業ツリー状態確認の共有ヘルパー。": 1,
-    "`cwd`を作業ディレクトリとしてgitを実行し、空行を除いた出力の行リストを返す。失敗時はNoneを返す。": 1,
-    "`git -C <cwd> status --porcelain`の標準出力を返す。 `cwd`未指定・実行失敗・タイムアウト時はNoneを返す。": 1
   },
   "agent-toolkit/agent_toolkit/_git/worktree_exclude.py": {
     "`repo`で`.claude/worktrees/`が除外されていなければ`info/exclude`へ追記し、除外を確かめる。 Raises: ExcludeError: 除外を判定・追記・確認できなかった場合。": 1,

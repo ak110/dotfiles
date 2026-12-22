@@ -8,46 +8,6 @@ LANGUAGE_FINAL_REPLY = NoticeText(
     "次の回答は通常のテキストで日本語で書いてください。"
     "途中で送った内容は翻訳や要約で繰り返さず、引用・入力素材はそのまま残してください。",
 )
-DECISION_REQUEST = NoticeText(
-    "最後の本文に判断を求める表現があります。",
-    "確定した事実と採用済みWIを確認し、技術判断か既決事項なら回答不要と訂正して自分で処置してください。"
-    "必要な問いは`agent-toolkit:confirm-with-user`の「手段の選択」に従い、重複確認を防ぐため既に届いた問いや報告は繰り返さないでください。",
-)
-COMPLETION_VERIFY = NoticeText(
-    "作業契約に未検証の項目が残っている。",
-    "完遂事項の「未検証」を原要求と照合し、許された検証を実行して結果を確かめてください。"
-    "続行できなければ`agent-toolkit:report-to-user`の「終了方法の分岐」に従ってください。",
-)
-COMPLETION_RECOVER = NoticeText(
-    "伝言を送れず、回復の結果が未確認です。",
-    "同じ拒否の反復を防ぐため拒否された操作は繰り返さず、指摘には先に`agent-basics:bugfix`を適用してください。"
-    "許された引き継ぎを行い、到達点と未達を確かめてください。続行不能なら`agent-toolkit:report-to-user`の「終了方法の分岐」に従ってください。",
-)
-COMPLETION_REPORT = NoticeText(
-    "今回の成果に対する作業完了報告が残っています。",
-    "済んだ操作は繰り返さず、原要求と成果・残件を照合し、`agent-toolkit:report-to-user`の書式で報告を届けてください。"
-    "待機・中止・続行不能なら「終了方法の分岐」に従ってください。",
-)
-COMPLETION_SAVE = NoticeText(
-    "今回の成果に対する報告用UWIの保存が完了していません。",
-    "`agent-toolkit:report-to-user`に従い、既存の報告を確認して保存と同期を終え、ファイル名を知らせてください。",
-)
-COMPLETION_FILENAME = NoticeText(
-    "報告用UWIの保存は済んでいます。",
-    "重複作成を防ぐためUWIは作り直さず、保存したファイル名だけを知らせてください。",
-)
-COMPLETION_SENT = NoticeText(
-    "今回の完了報告は送達済みです。",
-    "重複表示を防ぐため同じ内容は再送せず、残る終了操作だけを進めてください。",
-)
-COMPLETION_NO_SESSION = NoticeText(
-    "完了報告のセッションを特定できない。",
-    "このセッションの送達ツールを読み直してください。",
-)
-COMPLETION_DELEGATION_UNAVAILABLE = NoticeText(
-    "委譲結果の回収状況を確認できない。",
-    "未確認の結果があれば、その旨を報告に含めてください。",
-)
 PROGRESS_SELF_CHECK_MAIN = (
     "通知時刻は点検結果ではない。完成条件の根拠と残工程を照合し、差があれば記録を更新して未達と処置を報告してください。"
 )
@@ -81,11 +41,6 @@ REDACTED_VALUE_WRITE = NoticeText(
 )
 
 # 実装の結果と巡回  # pyfltr: allow-comment
-COMPLETION_EXIT_REQUIRED = NoticeText(
-    "このターンで完了報告を送達したが、自動終了の要求を呼んでいない。",
-    "`atk agents-exit-session --after-completion`を実行してください。"
-    "終了するかは同コマンドとターン終了時の判定が決めるため、その出力に従ってください。",
-)
 
 # コマンド・ファイル・起動入力  # pyfltr: allow-comment
 SUBAGENT_EMPTY_RESULT = NoticeText(
@@ -95,25 +50,6 @@ SUBAGENT_EMPTY_RESULT = NoticeText(
 VERIFICATION_FAILURE_OBSERVED = NoticeText(
     "検証・CIの失敗を観測した。",
     "失敗の診断を確かめ、`agent-basics:bugfix`の適用条件に従って対処してください。",
-)
-ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
-    "`## 原因分析`を書く前に、この文脈で`agent-basics:bugfix`の起動を確認できない。",
-    "`agent-basics:bugfix`を起動し、その手順で原因と類似見直しの範囲を確かめてから原因分析を書いてください。",
-)
-CORRECTION_CLASSIFICATION_MISSING = NoticeText(
-    "直近のユーザー発話への応答に、有効な`分類:`の行を確認できない。",
-    "`agent-toolkit:atk-mode`「発話を受けた最初の応答」に従い、発話の理解に`分類:`の行を添えてください。",
-)
-CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
-    "`分類:`に是正を含む応答の後、直近のユーザー発話以降に`agent-basics:bugfix`の起動を確認できない。",
-    "`agent-toolkit:interpret-user-input`の「不具合・仕様不備の指摘」で論点を確認し、該当する指摘は診断の前に"
-    "`agent-basics:bugfix`を起動してください。",
-)
-INTAKE_REQUEST_NOT_STARTED = NoticeText(
-    "作業`add-awi-by-user`の起動後に、`agent-toolkit:intake-request`の起動を確認できないまま"
-    "`atk wi add`を実行しようとしている。",
-    "エージェントは`agent-toolkit:intake-request`を起動し、ユーザーの便益から方針と範囲を確かめてください。"
-    "保存済みなら本文を読み戻して必要な箇所を直し、未保存なら見直した原稿を保存してください。",
 )
 
 # タスク起動と発話  # pyfltr: allow-comment
@@ -129,32 +65,8 @@ UNDERSTAND_UTTERANCE = NoticeText(_UNDERSTAND_UTTERANCE_BODY)
 FREE_TEXT_ANSWER = NoticeText(
     VERIFICATION_NOTICE_BODY + "自由記述の回答も同節に従ってください。" + _UNDERSTAND_UTTERANCE_BODY,
 )
-_INTAKE_BOUNDARY = (
-    "`agent-toolkit:add-awi-by-user/SKILL.md`「セッション境界」の例外か、ユーザーが今回の要求で実施を明示した変更かを"
-    "確かめてください。どちらでもなければAWIとして起草し、明示があればその要求を作業契約へ記録してから進めてください。"
-)
 
 # 実行の停止と進捗の報告  # pyfltr: allow-comment
-INTAKE_PROMPT = NoticeText(
-    "直前の作業は `add-awi-by-user` です。独立した依頼なら目的から作業を選び直してください。"
-    "起票の続きで変更を頼まれた場合は、" + _INTAKE_BOUNDARY
-)
-INTAKE_PROMPT_START_REQUEST = NoticeText(
-    INTAKE_PROMPT.body,
-    "依頼の方針を組む前に`agent-toolkit:intake-request`を起動してください。",
-)
-CLOCK_MASKED_TIME = NoticeText(
-    "時刻の一部が伏せ字になっている。観測値か推定と分かる時間帯を示す。",
-    "根拠とする時計の出力を確かめてください。",
-)
-CLOCK_NOT_OBSERVED = NoticeText(
-    "同じ呼出主体の対応する日時取得結果を確認できない。",
-    "根拠とする時計の出力を確かめてください。",
-)
-CLOCK_TIME_MISMATCH = NoticeText(
-    "明示された現在時刻が時計の値と離れている。",
-    "時計の値を取得し直し、観測時点を確認してください。",
-)
 REPORT_DELIVERY_CONTINUED_AFTER_TEXT = NoticeText(
     "送達指定のあるセッションで、通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いています。",
     "途中の報告は `send_to_user` で送ってからツールを呼び、通常の本文はターンの最後の回答だけにしてください。",
@@ -222,10 +134,6 @@ BACKGROUND_OUTPUT_INCOMPLETE = NoticeText(
     "未完了のバックグラウンドタスクが書き込む出力ファイルを読み取ろうとしている。",
     "読み取った途中経過は進捗の材料に限ってください。"
     "完了通知を受けた後に同じ出力ファイルを全量読み直してから結果として使ってください。",
-)
-PYFLTR_SHORT_STATIC_FILE = NoticeText(
-    "`--short-static`の直後のファイルを検査名として消費し、検査対象から外します。対象が0件なら全体を検査します。",
-    "`--short-static=<検査名> <ファイル>`の形で、検査名と対象ファイルを分けてください。",
 )
 SHELL_READ_DROPS_ERRORS = NoticeText(
     "読取・存在確認コマンドの標準エラーを`/dev/null`へ捨てるため、入力・パス・権限の異常の診断を失う。",
@@ -379,22 +287,6 @@ ASSEMBLY: dict[str, str] = {
     "LANGUAGE_COMPLETION_BODY": "今回の完了本文を日本語の説明として判定できない。判定対象の冒頭: {plain_text}\n",
     "LANGUAGE_COMPLETION_FIX": "検出された箇所が自身の説明なら、成果・判断・未達と指定の返却形式、引用・入力素材を保って次の"
     "説明は日本語で書いてください。日本語以外が引用・入力素材・技術的な識別子だけなら、完了本文の書き直しや再出力は不要です。",
-    "COMPLETION_RETAINED_BODY": "完了報告の見送りに再確認が必要な候補が{item_count}件ある（例: {first_item}）。",
-    "COMPLETION_RETAINED_FIX": "依頼と認可の範囲で確認できる項目は現物を確かめ、確認結果に沿って処置してから報告してください"
-    "。確認できない項目は足りない認可・入力・環境と再開条件を示し、確認した見送りと分けてください。",
-    "COMPLETION_ENDING_BODY": "最後の回答の作業完了報告の末尾に固定文「{ending}」が無い。",
-    "COMPLETION_ENDING_FIX": "作業が全て終わっていれば、次の完了報告から末尾にこの固定文を置いてください。"
-    "残工程があれば、依頼と認可の範囲で今処理できるものを先に処理してから、報告し直してください。"
-    "残工程と再開の条件だけを示して止めてよいのは、外部の処理・ユーザーの回答・時刻を待つか、認可が足りず、"
-    "この会話では処理できない残工程だけの時です。その報告には固定文を置かないでください。",
-    "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
-    "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
-    "COMPLETION_UNDERSTANDING_BODY": "作業契約の完遂事項に未解決の認識確認が{count}件残っている（例: {first}）。",
-    "COMPLETION_UNDERSTANDING_FIX": "ユーザーの意図に合わせて直すか認識合わせで回答を得てから該当行を消して報告してください。",
-    "COMPLETION_UNRESOLVED_CORRECTION_BODY": "作業契約の完遂事項に未処理の是正が{count}件残っている（例: {first}）。",
-    "COMPLETION_UNRESOLVED_CORRECTION_FIX": "先に`agent-basics:bugfix`を適用し、実施結果・見送る根拠・正式な引き継ぎを"
-    "原本で確かめてから"
-    "該当行を作業契約から消し、その後に完了報告を送ってください。",
     # 進捗、委譲の待機と観測  # pyfltr: allow-comment
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT": "この主体の初回観測から{elapsed}たった。",
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT_2": "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。",
@@ -443,36 +335,9 @@ ASSEMBLY: dict[str, str] = {
     "AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX": "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agen"
     "ts_server`の`show`で確認してください。",
     "TRUNCATED_OUTPUT_BODY": "観測した元の出力量は{tokens}トークン。{truncated_output_guidance}",
-    "COMPLETION_GUIDANCE_BODY": "完了で終える場合は、`agent-toolkit:report-to-user/SKILL.md`「工程」に従い、未保存のWI原稿を先"
-    "に保存し（工程3）、作業契約の要求ごとの結果を確かめ、完遂事項に`- 未処理の是正:`の行が残っていれば先に終えてください（工程"
-    "5）。完了報告は`agent-toolkit:report-to-user/SKILL.md`「作業完了報告のフォーマット」で書き、送る前に"
-    '`send_to_user_preflight`で前提を確かめ、`send_to_user`の`kind: "completion"`で送って送達の成功を確かめてから、最後のツー'
-    "ル呼び出しとして`atk agents-exit-session --after-completion`を実行してください（工程7）。{subject}",
-    "COMPLETION_GUIDANCE_SHORT_BODY": "完了で終える場合は、先の案内どおり未処理の是正を終えてから「作業完了報告のフォーマッ"
-    'ト」で書き、`send_to_user_preflight`の後に`kind: "completion"`で送り、最後に`atk agents-exit-session --after-completion'
-    "`を実行してください。{subject}",
-    "COMPLETION_GUIDANCE_RELEASED": "保留を解いたマージ用AWI: {names}",
-    "COMPLETION_GUIDANCE_SAVED": "保存・更新したWI: {names}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
-    "IMPROVEMENT_MISSING_BODY": "次の改善点に`AWI化ステータス:`がない: {lines}",
-    "IMPROVEMENT_MISSING_FIX": "採らない案は報告に載せず、各項目の行頭に`気付いた改善点:`を置き、同じ行の`AWI化ステータス:`に"
-    "`済 <WI名>`・`予定 <区分>`・`修正`・`不要 <区分>`のどれかを付けてください。"
-    "根拠: `agent-toolkit:report-to-user/SKILL.md`「完了報告前の次の一手と改善点の回収」「進捗報告」。",
-    "IMPROVEMENT_CATEGORY_VALUE": "不要",
-    "IMPROVEMENT_CATEGORY_VALUE_2": "<理由>",
-    "IMPROVEMENT_CATEGORY_VALUE_3": "<再開条件>",
-    "IMPROVEMENT_CATEGORY_BODY": "改善点報告の区分名が、報告行の書式と一致しない。",
-    "IMPROVEMENT_CATEGORY_FIX": "報告行を`AWI化ステータス: {status} <区分> {value}`の形に直してください。区分は{names}から選"
-    "んでください。",
     # 作業契約と観測記録  # pyfltr: allow-comment
-    "IMPROVEMENT_DEFERRAL_BODY": "見送り報告の比較項目が空または欠落している: ",
-    "IMPROVEMENT_DEFERRAL_FIX": "同じ報告行に`作り込み側の候補:`・`見逃し側の候補:`・`比較結論:`を、セミコロンで区切って記録"
-    "してください。見送り報告に当たらないと判断した時は、根拠を`hook通知への対応:`の行に書いてください。",
-    "IMPROVEMENT_UNINVESTIGATED_TOPIC": "`AWI化ステータス: 不要`の理由が、原因を調べていないことを見送りの根拠にしている報告"
-    "がある。該当行: ",
-    "IMPROVEMENT_UNINVESTIGATED_FIX": "担当と処置を決めるのに足りる最小調査をし、処置・担当を決めてから、その結果に基づいて報"
-    "告を更新してください。",
     "REVIEW_RECEIPT_MATERIALS_TOPIC": "レビュー返却を受領した。採否を判断する前に、返却が指定した資料を確認してください: ",
     "UNREAD_REVIEW_MATERIALS_BODY": "レビュー返却が指定した資料の取得を確認できないまま、採否を記録する操作である。",
     "UNREAD_REVIEW_MATERIALS_FIX": "{paths}を取得し、採否が変わるなら記録を直してください。",
@@ -487,37 +352,7 @@ ASSEMBLY: dict[str, str] = {
     "BASH_COMPLETION_RECORD_FAILED_EVIDENCE": "完了通知の終了状態と保存出力",
     "HOOK_RECORD_FAILURE_FIRST_STEP": "元の結果で成否と必要な出力を確認する",
     "HOOK_RECORD_FAILURE_RETRY": "二重実行を防ぐため元の操作は再発行せず、記録だけを回復する",
-    "TOOL_START_RECORD_FAILED_BODY": "ツール呼び出しの開始記録を保存できなかった。元の操作の成否はこの診断では分からない: {er"
-    "ror}",
-    "TOOL_START_RECORD_FAILED_COMPONENT": "ツール開始の記録",
-    "TOOL_START_RECORD_FAILED_EVIDENCE": "元の操作結果と記録の診断",
-    "TOOL_START_RECORD_FAILED_FIRST_STEP": "元の操作の成否を確認する",
-    "TOOL_RESULT_RECORD_FAILED_BODY": "ツール呼び出しの結果を、作業終了時の確認に使う記録へ残せなかった: {error}。元の操作の"
-    "成否とは別の記録失敗である。",
-    "TOOL_RESULT_RECORD_FAILED_COMPONENT": "ツール結果の記録",
-    "TOOL_RESULT_RECORD_FAILED_EVIDENCE": "元のツール結果と記録の診断",
-    "NORM_EXCUSE_NEXT_ACTION": "同じ害を防ぐ処置、既存対策で防げる根拠、または担当への引き継ぎを示してください。",
-    "NORM_EXCUSE_BODY": "再発防止を見送る報告に当たりうる句「{phrase}」があります。{next_action}",
-    "NORM_EXCUSE_FIX": "次の操作: `agent-basics:bugfix`を起動し、同スキルの「7つの問い」に従って、既存対策が防げなかった理由"
-    "を区分し、文言・出し方の修正と仕組みの変更を比べてください。引用漏れなど実際の見送りでなければ、本文を変える必要はありま"
-    "せん。",
-    "CORRECTION_PREVENTION_BODY": "是正を受けたこのターンの報告に、対策の種類の語と要旨で始まり、"
-    "`被覆`・`引き継ぎ`には所在を添えた`再発防止:`の行がありません。"
-    "{kinds_guidance}",
-    "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
-    "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
-    "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
-    "CLOCK_NOTATION_FIX": "時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",
-    "GENERIC_AGENT_LAUNCH_MODE": "`delegate`または役割文書を指定する`task`",
-    "GENERIC_AGENT_LAUNCH_BODY": "組み込みの汎用定義`{agent_type}`による起動です。",
-    "GENERIC_AGENT_LAUNCH_FIX": "次回は対応する`mode`（{mode}）で`agents_server`の`start`を使ってください。組み込みのツールが"
-    "必要な場合は、`agent-toolkit:delegate/SKILL.md`「実行手段」の条件を確かめ、理由を報告してください。",
-    "GENERIC_AGENT_BLOCK_BODY": "組み込みの汎用定義`{agent_type}`による`{tool_name}`の起動を拒否した。"
-    "委譲は`agents_server`の`start`が標準で、汎用定義の作業は対応する`mode`で行える。",
-    "GENERIC_AGENT_BLOCK_FIX": "同じ依頼を、`mode`が{mode}の`agents_server`の`start`へ発行してください。"
-    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/SKILL.md`「実行手段」の条件に当たることを確かめ、理由を報告してから、"
-    "ツール名と入力全体を変えずに再発行してください。再発行が通った後は、この主体の汎用定義の起動を拒否しません。",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
     "POWERSHELL_LINE_ENDINGS_BODY": "`{tool_name}.{field}`に`LF`だけの内容を検出した。この書き込みでは`UTF-8`の`BOM`が失われ"
@@ -537,14 +372,6 @@ ASSEMBLY: dict[str, str] = {
     "する結果は、修正した指定で実行して確かめてください。",
     "GIT_BASH_PATH_FIX": "`/c/Users/...`の形で書くか、`\"$(cygpath -u '<Windows形式のパス>')\"`で変換した値を`PATH`へ加えて再"
     "実行してください。",
-    "CONFIRMATION_WITHOUT_SUBJECT_BODY": "有効な確認区分と対象がないため送信を止めました: {display}。",
-    "CONFIRMATION_WITHOUT_SUBJECT_QUESTIONS": "質問{index}",
-    "CONFIRMATION_WITHOUT_SUBJECT_FIX": "ユーザーだけが決められるなら、該当する問いに「確認区分: 区分: 決めてもらう対象」と、"
-    "手元の証拠で決められない理由を書いて送り直す。区分は目的・要件・選好・認可・ユーザー固有の値・方針の認識合わせ。"
-    "認可は`confirm-with-user`「認可を要する操作」と、`atk config repos`の`edit`で許されない編集に限る。"
-    "確認が必要な事項は回答前に進めない。選好は結果についてのユーザーの好みに限り、"
-    "技術判断（設計・規範の文面と置き場所・実装方式）や作業の選び方・着手時機・費用・手段は区分に当たらないため、尋ねずに決めて問いを取り下げる。"
-    "方針の事前確認は取り下げず、「確認区分: 方針の認識合わせ: 方針の要旨」を付けて`AskUserQuestion`で聞く。",
     "USER_FACING_LANGUAGE_BODY": "対象の入力欄: `{field_name}`。この入力本文を日本語の説明として判定できない。",
     # タスク起動と発話  # pyfltr: allow-comment
     "ENTRY_WORK_MODE_NOTICE": "続く `{mode}` はモードの指定である。",
@@ -565,13 +392,6 @@ ASSEMBLY: dict[str, str] = {
     "した続きの行だけにしてください。受理する入力名: {accepted}。"
     "今回の起動結果を確認し、二重稼働を防ぐため同じ作業を重複起動しないでください。"
     "次回の入力から宣言外の行を除いてください。",
-    "RECOVER_UTTERANCE_RECORD_EVIDENCE": "セッションの原文と記録の診断",
-    "RECOVER_UTTERANCE_RECORD_FIRST_STEP": "原文から現在の要求を確認して保持する",
-    "RECOVER_UTTERANCE_RECORD_RETRY": "重複記録を防ぐため発話を再送せず、欠けた記録だけを回復する",
-    "UTTERANCE_RECORD_FAILED_BODY": "今回のユーザー発話を、作業終了時の確認に使う記録へ残せなかった: {error}",
-    "UTTERANCE_RECORD_FAILED_COMPONENT": "発話の記録",
-    "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_BODY": "今回のユーザー発話と現行の作業契約との対応を記録できない: {error}",
-    "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_COMPONENT": "作業契約の記録",
     "EXAMPLE_SCOPE_URL": "URL（{span}行目）",
     "EXAMPLE_SCOPE_MATERIAL": "貼り付け資料など（{span}行目）",
     "EXAMPLE_SCOPE_CANDIDATES": "同じ発話で依頼の対象の候補を探す範囲: {candidates}。"
@@ -583,16 +403,11 @@ ASSEMBLY: dict[str, str] = {
     "次の各文について、原文・該当例・追加・除外の4項目で範囲を示してください。\n{sentences}\n",
     "QUEUED_UTTERANCE_BODY": "ターンの途中にユーザー発話が届いた（冒頭: {head}）。この発話にも、調査より先に「発話の理解」を"
     "伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。",
-    "X_POST_FETCH_BODY": "`agent-basics:fetch-sources`を起動しないまま、`X`の投稿（投稿ID {post_id}）を取得しようとしている。"
-    "投稿者が続きをリプライで書くと、対象の投稿だけでは欠落に気付けない。",
-    "X_POST_FETCH_FIX": "`agent-basics:fetch-sources`を起動して手順に従い、判断の根拠に使う投稿では投稿者のスレッド"
-    "（`https://api.fxtwitter.com/2/thread/{post_id}`）も取得してください。今回の取得は止めない。",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"
     "`--target-repo`を省くと全リポジトリから探すため、ファイルシステムを検索する前にこのコマンドを使ってください。",
     "EXAMPLE_SCOPE_PART": "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、起動・"
     "初回読込・検収・統合を含む総費用で比べてください。",
     # 実行の停止と進捗の報告  # pyfltr: allow-comment
-    "INTAKE_EDIT_TARGET_BODY": "作業は `add-awi-by-user` です。編集対象: {path!r}。",
     # 出力の上限、回答通知と報告  # pyfltr: allow-comment
     "USER_OUTPUT_INVALID_REFERENCE_FIX": "同じセッションの拒否通知にある`body_ref`を指定してください。",
     # Gitとファイルの編集  # pyfltr: allow-comment

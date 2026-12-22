@@ -22,42 +22,6 @@ def language_completion(*, plain_text: str) -> NoticeText:
     )
 
 
-def completion_retained(*, item_count: int, first_item: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["COMPLETION_RETAINED_BODY"].format(item_count=item_count, first_item=first_item[:160]),
-        templates.ASSEMBLY["COMPLETION_RETAINED_FIX"],
-    )
-
-
-def completion_ending_missing(*, ending: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["COMPLETION_ENDING_BODY"].format(ending=ending),
-        templates.ASSEMBLY["COMPLETION_ENDING_FIX"],
-    )
-
-
-def completion_outstanding(*, pending: str) -> NoticeText:
-    # 一覧の全文を共通の出力制限で保存するため、ここでは一部を切り出さない。 pyfltr: allow-comment
-    return NoticeText(
-        templates.ASSEMBLY["COMPLETION_OUTSTANDING_BODY"].format(pending=pending),
-        templates.ASSEMBLY["COMPLETION_OUTSTANDING_FIX"],
-    )
-
-
-def completion_unresolved_understanding(*, lines: Sequence[str]) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["COMPLETION_UNDERSTANDING_BODY"].format(count=len(lines), first=lines[0][:160]),
-        templates.ASSEMBLY["COMPLETION_UNDERSTANDING_FIX"],
-    )
-
-
-def completion_unresolved_correction(*, lines: Sequence[str]) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["COMPLETION_UNRESOLVED_CORRECTION_BODY"].format(count=len(lines), first=lines[0][:160]),
-        templates.ASSEMBLY["COMPLETION_UNRESOLVED_CORRECTION_FIX"],
-    )
-
-
 def progress_self_check(*, elapsed: str | None, previous: str | None, substance: str, answered: str) -> NoticeText:
     # 未回収・回答済み項目の案内は共通の出力制限で全文を保存できるようにする。  pyfltr: allow-comment
     elapsed_text = (
@@ -194,17 +158,6 @@ def truncated_output(*, tokens: str) -> NoticeText:
     )
 
 
-def completion_guidance(*, released: Sequence[str] = (), saved: Sequence[str] = (), short: bool = False) -> NoticeText:
-    # WI名は全件を示し、長い通知は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    subjects = []
-    if released:
-        subjects.append(templates.ASSEMBLY["COMPLETION_GUIDANCE_RELEASED"].format(names="、".join(released)))
-    if saved:
-        subjects.append(templates.ASSEMBLY["COMPLETION_GUIDANCE_SAVED"].format(names="、".join(saved)))
-    template = "COMPLETION_GUIDANCE_SHORT_BODY" if short else "COMPLETION_GUIDANCE_BODY"
-    return NoticeText(templates.ASSEMBLY[template].format(subject="。".join(subjects)))
-
-
 def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -> NoticeText:
     # 種類と対象repoが同じ項目は件数を添えてまとめる。長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     groups: dict[tuple[str, ...], list[str]] = {}
@@ -219,44 +172,6 @@ def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -
         key[0] if not items else f"{key[0]} {len(items)}件（{key[1]}）: " + "、".join(items) for key, items in groups.items()
     ]
     return NoticeText(templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY"] + "。".join(parts) + "。" + guidance)
-
-
-def improvement_missing_status(*, lines: Sequence[str]) -> NoticeText:
-    shown = _excerpt(" / ".join(lines).replace("<", "&lt;"), 1200)
-    return NoticeText(
-        templates.ASSEMBLY["IMPROVEMENT_MISSING_BODY"].format(lines=shown), templates.ASSEMBLY["IMPROVEMENT_MISSING_FIX"]
-    )
-
-
-def improvement_category(*, status: str, categories: Sequence[str]) -> NoticeText:
-    value = (
-        templates.ASSEMBLY["IMPROVEMENT_CATEGORY_VALUE_2"]
-        if status == templates.ASSEMBLY["IMPROVEMENT_CATEGORY_VALUE"]
-        else templates.ASSEMBLY["IMPROVEMENT_CATEGORY_VALUE_3"]
-    )
-    names = "・".join(f"`{name}`" for name in categories)
-    return NoticeText(
-        templates.ASSEMBLY["IMPROVEMENT_CATEGORY_BODY"],
-        templates.ASSEMBLY["IMPROVEMENT_CATEGORY_FIX"].format(status=status, value=value, names=names),
-    )
-
-
-def improvement_deferral(*, missing_fields: Sequence[str]) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["IMPROVEMENT_DEFERRAL_BODY"] + "、".join(missing_fields) + "。",
-        templates.ASSEMBLY["IMPROVEMENT_DEFERRAL_FIX"],
-    )
-
-
-def improvement_uninvestigated(*, lines: Sequence[str]) -> NoticeText:
-    topic = templates.ASSEMBLY["IMPROVEMENT_UNINVESTIGATED_TOPIC"]
-    joined = " / ".join(lines)
-    shown = _excerpt(joined, 1200)
-    return NoticeText(
-        topic + shown,
-        templates.ASSEMBLY["IMPROVEMENT_UNINVESTIGATED_FIX"],
-        topic + joined if shown != joined else None,
-    )
 
 
 def review_receipt_materials(*, paths: Sequence[str]) -> NoticeText:
@@ -306,71 +221,6 @@ def bash_completion_record_failed() -> NoticeText:
     )
 
 
-def tool_start_record_failed(*, error: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["TOOL_START_RECORD_FAILED_BODY"].format(error=error),
-        recover_from_failure(
-            component=templates.ASSEMBLY["TOOL_START_RECORD_FAILED_COMPONENT"],
-            evidence=templates.ASSEMBLY["TOOL_START_RECORD_FAILED_EVIDENCE"],
-            first_step=templates.ASSEMBLY["TOOL_START_RECORD_FAILED_FIRST_STEP"],
-            retry=templates.ASSEMBLY["HOOK_RECORD_FAILURE_RETRY"],
-        ),
-    )
-
-
-def tool_result_record_failed(*, error: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["TOOL_RESULT_RECORD_FAILED_BODY"].format(error=error),
-        recover_from_failure(
-            component=templates.ASSEMBLY["TOOL_RESULT_RECORD_FAILED_COMPONENT"],
-            evidence=templates.ASSEMBLY["TOOL_RESULT_RECORD_FAILED_EVIDENCE"],
-            first_step=templates.ASSEMBLY["HOOK_RECORD_FAILURE_FIRST_STEP"],
-            retry=templates.ASSEMBLY["HOOK_RECORD_FAILURE_RETRY"],
-        ),
-    )
-
-
-def norm_excuse(*, phrase: str) -> NoticeText:
-    next_action = templates.ASSEMBLY["NORM_EXCUSE_NEXT_ACTION"]
-    return NoticeText(
-        templates.ASSEMBLY["NORM_EXCUSE_BODY"].format(phrase=_excerpt(phrase, 120), next_action=next_action),
-        templates.ASSEMBLY["NORM_EXCUSE_FIX"],
-        templates.ASSEMBLY["NORM_EXCUSE_BODY"].format(phrase=phrase, next_action=next_action) if len(phrase) > 120 else None,
-    )
-
-
-def correction_prevention(*, kinds_guidance: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["CORRECTION_PREVENTION_BODY"].format(kinds_guidance=kinds_guidance),
-        templates.ASSEMBLY["CORRECTION_PREVENTION_FIX"],
-    )
-
-
-def clock_notation(*, display_time: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["CLOCK_NOTATION_BODY"].format(display_time=display_time),
-        templates.ASSEMBLY["CLOCK_NOTATION_FIX"],
-    )
-
-
-def _generic_agent_mode(agent_type: str) -> str:
-    return "`explore`" if agent_type == "Explore" else templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_MODE"]
-
-
-def generic_agent_launch(*, agent_type: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_BODY"].format(agent_type=agent_type),
-        templates.ASSEMBLY["GENERIC_AGENT_LAUNCH_FIX"].format(mode=_generic_agent_mode(agent_type)),
-    )
-
-
-def generic_agent_block(*, agent_type: str, tool_name: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["GENERIC_AGENT_BLOCK_BODY"].format(agent_type=agent_type, tool_name=tool_name),
-        templates.ASSEMBLY["GENERIC_AGENT_BLOCK_FIX"].format(mode=_generic_agent_mode(agent_type), tool_name=tool_name),
-    )
-
-
 def trailing_tool_boundary(*, path: str) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["TRAILING_TOOL_BOUNDARY_BODY"].format(name=path),
@@ -402,14 +252,6 @@ def git_bash_path(*, entries: Sequence[str]) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["GIT_BASH_PATH_BODY"].format(display="、".join(entries)),
         templates.ASSEMBLY["GIT_BASH_PATH_FIX"],
-    )
-
-
-def confirmation_without_subject(*, indexes: Sequence[int]) -> NoticeText:
-    questions = "、".join(templates.ASSEMBLY["CONFIRMATION_WITHOUT_SUBJECT_QUESTIONS"].format(index=index) for index in indexes)
-    return NoticeText(
-        templates.ASSEMBLY["CONFIRMATION_WITHOUT_SUBJECT_BODY"].format(display=questions),
-        templates.ASSEMBLY["CONFIRMATION_WITHOUT_SUBJECT_FIX"],
     )
 
 
@@ -454,30 +296,6 @@ def task_launch_extra_lines(
     )
 
 
-def _recover_utterance_record(*, component: str) -> str:
-    return recover_from_failure(
-        component=component,
-        evidence=templates.ASSEMBLY["RECOVER_UTTERANCE_RECORD_EVIDENCE"],
-        first_step=templates.ASSEMBLY["RECOVER_UTTERANCE_RECORD_FIRST_STEP"],
-        retry=templates.ASSEMBLY["RECOVER_UTTERANCE_RECORD_RETRY"],
-    )
-
-
-def utterance_record_failed(*, error: str) -> NoticeText:
-    # どちらの記録も診断の詳細は復旧に必要なため、長い場合は共通の出力制限で全文を保存する。  pyfltr: allow-comment
-    return NoticeText(
-        templates.ASSEMBLY["UTTERANCE_RECORD_FAILED_BODY"].format(error=error),
-        _recover_utterance_record(component=templates.ASSEMBLY["UTTERANCE_RECORD_FAILED_COMPONENT"]),
-    )
-
-
-def utterance_work_contract_record_failed(*, error: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["UTTERANCE_WORK_CONTRACT_RECORD_FAILED_BODY"].format(error=error),
-        _recover_utterance_record(component=templates.ASSEMBLY["UTTERANCE_WORK_CONTRACT_RECORD_FAILED_COMPONENT"]),
-    )
-
-
 def example_scope(
     *, sentences: Sequence[str], urls: Sequence[int], materials: Sequence[int], is_investigation: bool
 ) -> NoticeText:
@@ -501,18 +319,6 @@ def wi_filename_lookup(*, names: Sequence[str]) -> NoticeText:
 def queued_utterance(*, prompt: str) -> NoticeText:
     head = _excerpt(" ".join(prompt.split()), 120)
     return NoticeText(templates.ASSEMBLY["QUEUED_UTTERANCE_BODY"].format(head=head))
-
-
-def x_post_fetch(*, post_id: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["X_POST_FETCH_BODY"].format(post_id=post_id),
-        templates.ASSEMBLY["X_POST_FETCH_FIX"].format(post_id=post_id),
-    )
-
-
-def intake_edit_target(*, path: str) -> NoticeText:
-    # 編集対象のパスは省略せず、長い通知は共通の出力制限で全文を回収できる形にする。  pyfltr: allow-comment
-    return NoticeText(templates.ASSEMBLY["INTAKE_EDIT_TARGET_BODY"].format(path=path) + templates._INTAKE_BOUNDARY)
 
 
 def task_stop_targets(*, targets: Sequence[str]) -> str:

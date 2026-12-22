@@ -13,7 +13,6 @@ from agent_toolkit._common import delegated_session, session_state
 from agent_toolkit._common.rejection import Check
 
 _SUCCESS_KEY = "progress_report_success"
-_OPERATION = "atk run-script progress-report-send --"
 
 
 def _settings() -> tuple[int, tuple[str, ...]]:

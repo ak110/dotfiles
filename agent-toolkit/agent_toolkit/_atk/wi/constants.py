@@ -211,17 +211,6 @@ def is_confirm_plan(data: typing.Mapping[str, object]) -> bool:
     return data.get(CONFIRM_PLAN_KEY) in (True, "true")
 
 
-DETAILED_SOURCES = ("add-awi-by-user", "process-user-comments", "implement")
-"""投入前レビューを経た本文を保存する起票経路。  pyfltr: allow-comment
-
-この経路のAWIは計画を作る時点で詳細化せず、本文の置換も受け付けない。
-"""
-
-
-def requires_detail_for_plan(source: object) -> bool:
-    return source not in DETAILED_SOURCES
-
-
 def unrepairable_entry_next_action(name: str) -> str:
     return recover_from_failure(
         component="WIの保存内容",

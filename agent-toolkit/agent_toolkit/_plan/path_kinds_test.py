@@ -69,21 +69,6 @@ def test_is_plan_main_file_empty_path_returns_false() -> None:
     assert _path_kinds.is_plan_main_file("") is False
 
 
-def test_is_plan_handoff_file_returns_true(_plans_home: pathlib.Path) -> None:
-    path = _plans_home / "sample.handoff.md"
-    path.write_text("# t\n", encoding="utf-8")
-    assert _path_kinds.is_plan_handoff_file(str(path)) is True
-    assert _path_kinds.is_plan_main_file(str(path)) is False
-    assert _path_kinds.is_plan_adjunct_file(str(path)) is False
-
-
-@pytest.mark.parametrize("name", ["sample.md", "sample.bugs.md", "sample.detail.md"])
-def test_is_plan_handoff_file_other_names_return_false(_plans_home: pathlib.Path, name: str) -> None:
-    path = _plans_home / name
-    path.write_text("# t\n", encoding="utf-8")
-    assert _path_kinds.is_plan_handoff_file(str(path)) is False
-
-
 def test_is_plan_adjunct_file_bugs_md_returns_true(_plans_home: pathlib.Path) -> None:
     """`~/.claude/plans/`直下の`.bugs.md`は計画付属ファイルとして真になる。"""
     path = _plans_home / "sample.bugs.md"

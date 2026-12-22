@@ -45,7 +45,6 @@ SubagentStop判定ではsidechainを含める。
 （last_tool・launched・pending・pending_ids・payload task件数・判定源）で、原因を特定する用途に限定する。
 """
 
-import io
 import json
 import os
 import pathlib
@@ -53,15 +52,12 @@ import re
 import sys
 import time
 
-lazy from agent_toolkit._common import agy_records, delegated_session, function_hook_requests
-lazy from agent_toolkit._common import transcript as _transcript
+lazy from agent_toolkit._common import delegated_session, function_hook_requests
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks.background_tasks_constants import (
     _ASYNC_WAIT_TOOLS,
     _DEBUG_TRUTHY_VALUES,
     _PENDING_ASYNC_WORK_CACHE,
-    _TASK_ID_RE,
-    _TOOL_USE_ID_RE,
 )
 lazy from agent_toolkit._hooks.background_tasks_entries import (
     describe_pending_background_entries,
@@ -79,13 +75,17 @@ lazy from agent_toolkit._hooks.background_tasks_notifications import (
 lazy from agent_toolkit._hooks.host import is_codex_payload
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.transcript_scan import (
-    entry_in_scan_scope,
     last_tool_use_block,
     read_transcript_entries_cached,
-    tool_result_text_blocks,
 )
 
-__all__ = ["async_agent_launch_id", "collect_background_task_id_tool_use_ids", "is_agent_task_notification"]
+__all__ = [
+    "async_agent_launch_id",
+    "background_task_id_from_notice",
+    "collect_background_task_id_tool_use_ids",
+    "is_agent_task_notification",
+    "queued_task_notification_contents",
+]
 
 
 def observe_repl_bash(payload: dict, *, completed: bool = False) -> None:
@@ -335,91 +335,6 @@ def pending_async_status(
     status = "pending-background" if background else "pending" if pending else "complete"
     _PENDING_ASYNC_WORK_CACHE[cache_key] = status
     return status
-
-
-def pending_async_task_ids(transcript_path: str, session_id: str, *, background_tasks: object = None) -> set[str]:
-    """`is_pending_async_work`が継続の根拠とする非同期対象を、識別子の集合で返す。
-
-    根拠の採否は`is_pending_async_work`と同じとし、agents_serverの未回収結果だけはセッション全体の
-    状態に属して起動の位置を持たないため含めない。識別子は起動`tool_use_id`、背景Bashの`backgroundTaskId`、
-    背景Agentの`agentId`、MCPのタスクIDおよびStop入力の`background_tasks`の`id`の混在とし、
-    `async_launch_offsets`で起動の位置へ対応付ける。
-    """
-    entries = read_transcript_entries_cached(transcript_path)
-    identifiers: set[str] = set()
-    last_tool_use = last_tool_use_block(entries)
-    if _last_tool_use_is_async_wait(last_tool_use) and last_tool_use is not None:
-        last_id = last_tool_use.get("id")
-        if isinstance(last_id, str) and last_id:
-            identifiers.add(last_id)
-    launched, completed, host_reported_launched = describe_pending_background_entries(
-        entries,
-        session_id,
-        transcript_path=transcript_path,
-    )
-    remainder = launched - completed
-    host_reported_remainder = host_reported_launched - completed
-    identifiers.update(remainder - host_reported_remainder)
-    _payload_valid, _payload_non_teammate, payload_authoritative = _describe_background_tasks(background_tasks)
-    if not payload_authoritative:
-        identifiers.update(host_reported_remainder)
-    identifiers.update(
-        task["id"] for task in active_non_teammate_tasks(background_tasks) if isinstance(task.get("id"), str) and task["id"]
-    )
-    for content in queued_task_notification_contents(entries):
-        identifiers.update(_TOOL_USE_ID_RE.findall(content))
-        identifiers.update(_TASK_ID_RE.findall(content))
-    return identifiers
-
-
-def async_launch_offsets(transcript_path: str) -> dict[str, int]:
-    """非sidechainの記録に現れる非同期対象の識別子ごとに、最初に現れた行の開始バイト位置を返す。
-
-    対象はassistantの`tool_use`の`id`、`tool_result`の`tool_use_id`、`toolUseResult`の
-    `backgroundTaskId`・`agentId`・`resumedAgentId`およびホストのMCP移行通知のタスクIDとする。
-    バイト位置はUserPromptSubmit時点のtranscriptの大きさと比べるために返す。読み取れない場合は空を返す。
-    """
-    data = _transcript.read_transcript_bytes(transcript_path)
-    if data is None:
-        return {}
-    # 開始バイト位置は改行コード込みの長さで進めるため、LF行の末尾をそのまま保持する。
-    with io.BytesIO(data) as stream:
-        raw_lines = stream.readlines()
-    parsed: list[dict] = []
-    for raw in raw_lines:
-        try:
-            entry = json.loads(raw)
-        except json.JSONDecodeError, UnicodeDecodeError:
-            entry = None
-        parsed.append(entry if isinstance(entry, dict) else {})
-    entries = agy_records.normalize_entries(parsed, hook_view=True)
-    offsets: dict[str, int] = {}
-    position = 0
-    for raw, entry in zip(raw_lines, entries, strict=True):
-        start = position
-        position += len(raw)
-        if not isinstance(entry, dict) or not entry_in_scan_scope(entry, include_sidechain=False):
-            continue
-        identifiers: list[object] = []
-        message = entry.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        for block in content if isinstance(content, list) else []:
-            if not isinstance(block, dict):
-                continue
-            if block.get("type") == "tool_use":
-                identifiers.append(block.get("id"))
-            elif block.get("type") == "tool_result":
-                identifiers.append(block.get("tool_use_id"))
-                identifiers.extend(
-                    background_task_id_from_notice(text) for text in tool_result_text_blocks(block.get("content"))
-                )
-        tool_use_result = entry.get("toolUseResult")
-        if isinstance(tool_use_result, dict):
-            identifiers.extend(tool_use_result.get(key) for key in ("backgroundTaskId", "agentId", "resumedAgentId"))
-        for identifier in identifiers:
-            if isinstance(identifier, str) and identifier:
-                offsets.setdefault(identifier, start)
-    return offsets
 
 
 def _emit_debug(

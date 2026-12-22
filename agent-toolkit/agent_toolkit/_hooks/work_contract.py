@@ -60,57 +60,6 @@ def record_path(session_id: str) -> pathlib.Path | None:
     return directory / RECORD_NAME if directory is not None else None
 
 
-def observe_input(session_id: str) -> tuple[str, str] | None:
-    path = record_path(session_id)
-    try:
-        updated = path.stat().st_mtime if path is not None and path.is_file() else None
-    except OSError:
-        updated = None
-    observed: dict = {}
-
-    def count(state: dict) -> dict:
-        state = {**state, "work_contract_input_sequence": state.get("work_contract_input_sequence", 0) + 1}
-        if updated is None:
-            return state
-        previous = state.get("work_contract_observed_mtime")
-        if previous is None:
-            inputs, partial = 1, True
-        elif previous != updated:
-            inputs, partial = 1, False
-        else:
-            inputs, partial = (
-                state.get("work_contract_inputs_since_update", 0) + 1,
-                state.get("work_contract_count_partial", True),
-            )
-        observed.update(inputs=inputs, partial=partial)
-        return {
-            **state,
-            "work_contract_observed_mtime": updated,
-            "work_contract_inputs_since_update": inputs,
-            "work_contract_count_partial": partial,
-        }
-
-    update_state(session_id, count)
-    resolve_notice(session_id, "pretooluse", "main", subject="main")
-    if path is None or updated is None:
-        return None
-    location = short_notice(path)
-    try:
-        with path.open("rb") as file:
-            content = hashlib.file_digest(file, "sha256").hexdigest()
-    except OSError as error:
-        cause = type(error).__name__
-        return location + f"（原本の本文識別子を確認できなかった: {cause}）。", f"{path}\n{cause}"
-    version = f"{path}\n{content}"
-    if not observed:
-        return location, version
-    scope = "今回を含む。初回観測より前は不明" if observed["partial"] else "今回を含む"
-    return (
-        location + f"\n作業契約の最終更新後の実ユーザー発話: {observed['inputs']}件（{scope}）。更新漏れの件数ではない。",
-        version,
-    )
-
-
 def reset_notice(session_id: str) -> None:
     update_state(
         session_id,

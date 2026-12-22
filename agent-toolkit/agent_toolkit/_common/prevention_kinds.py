@@ -27,27 +27,6 @@ _KIND_HEAD = re.compile(
 )
 _LEADING_DECORATION = " \t　*_`~"
 
-KINDS_GUIDANCE = (
-    "採る策は"
-    + "・".join(f"`{kind}`" for kind in ADOPTED_KINDS)
-    + "、採らない場合は"
-    + "・".join(f"`{kind}`" for kind in NOT_ADOPTED_KINDS)
-    + f"、調査へ引き継ぐ場合は`{UNRESOLVED_KIND}`で始める。"
-    + "・".join(f"`{kind}`" for kind in ("被覆", UNRESOLVED_KIND))
-    + "には所在（WIのファイル名、7桁以上の16進のcommitのOID、原稿キーの参照`{{key:<キー名>}}`のどれか）を添える。"
-    "複数の策は`自動検出: <策>。文書: <策>`のように策ごとに語を置く"
-    "（定義元は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」）"
-)
-
-
-_RETIRED_HEAD = re.compile("(?:" + "|".join(re.escape(kind) for kind in RETIRED_KINDS) + r")(?=$|[\s:：、。,（(*_`])")
-
-
-def retired_kind(text: str) -> str | None:
-    match = _RETIRED_HEAD.match(text.lstrip(_LEADING_DECORATION))
-    return match.group(0) if match is not None else None
-
-
 # 2つ目以降の策の語は、文の区切りの直後に置かれたものだけを数え、要旨の中の語と取り違えない。  pyfltr: allow-comment
 _NEXT_KIND = re.compile(r"[。;；][ \t　*_`]*(?=" + _KIND_HEAD.pattern + ")")
 

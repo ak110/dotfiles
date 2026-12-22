@@ -169,29 +169,6 @@ def _build_parser(command: str | None = None) -> argparse.ArgumentParser:
     return parser
 
 
-def command_option_contract(command_path: tuple[str, ...]) -> tuple[frozenset[str], frozenset[str], tuple[str, ...]] | None:
-    parser = _build_parser()
-    for name in command_path:
-        choices = next(
-            (action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction)),
-            None,
-        )
-        if choices is None or name not in choices:
-            return None
-        parser = choices[name]
-    flags: set[str] = set()
-    valued: set[str] = set()
-    positionals: list[str] = []
-    for action in parser._actions:
-        if action.option_strings:
-            target = flags if action.nargs == 0 else valued
-            target.update(action.option_strings)
-        elif not isinstance(action, argparse._SubParsersAction):
-            metavar = action.metavar or action.dest.upper()
-            positionals.append(" ".join(metavar) if isinstance(metavar, tuple) else str(metavar))
-    return frozenset(flags), frozenset(valued), tuple(positionals)
-
-
 def _is_wi_draft_preview(args: argparse.Namespace) -> bool:
     return args.command == "wi" and args.wi_subcommand in ("add", "edit") and args.dry_run
 

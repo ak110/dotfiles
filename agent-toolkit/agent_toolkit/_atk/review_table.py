@@ -39,7 +39,6 @@ from agent_toolkit._review.review_table_format import (
     RECHECK_LABEL,
     RECHECK_VERDICTS,
     REREGISTERED_CLASSIFICATION,
-    SIMILAR_REVIEW_LABEL,
     TRACK_VALUES,
     _cell,
     _is_carried_row,
@@ -687,21 +686,6 @@ def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -
             "違反規定と発生条件を比較して反復原因を判定する"
         )
     return result
-
-
-def _require_similar_review_record(table: Path, response: str, row_id: int) -> None:
-    count = int(_label_values(response, SIMILAR_REVIEW_LABEL)[0])
-    if count == 0 or row_id in _similar_review.recorded_rows(table):
-        return
-    record = _similar_review.record_path(table)
-    heading = _similar_review.section_heading(row_id)
-    raise _ActionableError(
-        Check.MISTAKE.explain(f"{SIMILAR_REVIEW_LABEL}が{count}件だが、類似見直しの記録に`{heading}`の節が無い: {record}"),
-        next_action=(
-            f"{record}へ`{heading}`の節を置き、検索した語と範囲、確かめた箇所ごとのパスか操作と判定"
-            "（同じ原因あり・修正済み／該当なし）を書いてから、同じコマンドを再実行する"
-        ),
-    )
 
 
 def show(

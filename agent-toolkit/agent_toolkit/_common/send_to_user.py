@@ -25,12 +25,6 @@ def normalize_completion_message(message: str) -> str:
     return f"{message[:end]}\n\n{COMPLETION_ENDING}" if end else COMPLETION_ENDING
 
 
-def is_completion(message: object, kind: object) -> bool:
-    return isinstance(message, str) and (
-        kind == COMPLETION_KIND or message.lstrip().partition("\n")[0].strip() == "## 作業完了報告"
-    )
-
-
 def from_repl(tool_use_id: object) -> bool:
     return isinstance(tool_use_id, str) and tool_use_id.startswith("repl_")
 

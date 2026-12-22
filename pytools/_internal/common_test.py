@@ -131,18 +131,6 @@ class TestResolveExecutable:
         assert common.resolve_executable("codex") == real_bin / "codex"
 
 
-class TestEnsureFlagFilePresent:
-    def test_creates_file_and_returns_true_when_absent(self, tmp_path: Path):
-        flag = tmp_path / "sub" / "flag"
-        assert common.ensure_flag_file_present(flag, tag="test-tag") is True
-        assert flag.exists()
-
-    def test_returns_false_when_already_present(self, tmp_path: Path):
-        flag = tmp_path / "flag"
-        flag.write_bytes(b"")
-        assert common.ensure_flag_file_present(flag, tag="test-tag") is False
-
-
 class TestRunSubprocess:
     def test_explicit_code_page_preserves_powershell_diagnostic(self) -> None:
         """PowerShell 5.1相当のCP932診断を文字化けさせずに受け取る。"""
