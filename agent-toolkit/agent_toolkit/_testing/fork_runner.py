@@ -228,9 +228,6 @@ def _serve() -> None:
     from agent_toolkit._common import (
         transcript as _transcript,  # noqa: F401,PLC0415 -- 同上
     )
-    from agent_toolkit._git import (
-        status as _git_status,  # noqa: F401,PLC0415 -- 同上
-    )
     from agent_toolkit._hooks import (
         background_tasks as _background_tasks,  # noqa: F401,PLC0415 -- 同上
     )
@@ -256,7 +253,6 @@ def _serve() -> None:
         _agents_server_state,
         _shell_segments,
         _file_lock,
-        _git_status,
         _message_format,
         _plan_file,
         _plan_format,

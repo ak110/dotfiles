@@ -88,12 +88,6 @@ def test_detail_aliases_and_new_subcommands_parse() -> None:
     assert edit_args.detail is True
     lane_args = parser.parse_args(["lane", "list"])
     assert lane_args.lane_subcommand == "list"
-    suspend_args = parser.parse_args(["lane", "suspend", "--lane", "lane-01"])
-    assert suspend_args.lane_subcommand == "suspend"
-    assert suspend_args.lane == "lane-01"
-    exit_args = parser.parse_args(["agents", "exit-session", "--after-completion"])
-    assert exit_args.agents_subcommand == "exit-session"
-    assert exit_args.after_completion is True
 
 
 def test_state_and_status_unification_edge_cases(tmp_path: pathlib.Path) -> None:

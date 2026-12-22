@@ -87,7 +87,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
                 await session.drain_registration()
             return session
         resolution = await run_file_operation(session_registry.resolve, session_id)
-        if resolution.state is session_registry.Resolution.RUNNING:
+        if resolution.phase in session_registry.ACTIVE_PHASES:
             raise ActionableError(Check.OWNER.explain(f"前任は実行中です: {session_id}"), next_action=running_action)
         info = resolution.handoff_info or resolution.resume_info
         if info is None or info.status not in TERMINAL_STATUSES:
@@ -158,7 +158,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         ):
             return resume_state
         resolution = await run_file_operation(session_registry.resolve, resume_state.session_id)
-        if resolution.state is session_registry.Resolution.RUNNING:
+        if resolution.phase in session_registry.ACTIVE_PHASES:
             raise await self._running_elsewhere_error(
                 resume_state.session_id,
                 resolution,
@@ -230,9 +230,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             return
         resolution = await run_file_operation(session_registry.resolve, session_id)
         info = resolution.resume_info
-        if resolution.resume_pending:
-            return
-        if info is None or not (resolution.state is session_registry.Resolution.RUNNING or resolution.inferred_terminal):
+        if info is None or resolution.phase not in {session_registry.Phase.RUNNING, session_registry.Phase.INFERRED_END}:
             return
         writer_alive = await run_file_operation(
             status_descendants.live_writer_holds_session, session_id, recorded_root=resolution.owner_root_session_id
@@ -240,7 +238,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         if writer_alive:
             return
         status: Literal["completed", "failed", "interrupted"] | None
-        if resolution.inferred_terminal:
+        if resolution.phase is session_registry.Phase.INFERRED_END:
             status = "interrupted"
         else:
             if session_registry.running_ownership(resolution, writer_alive=writer_alive) is not (
@@ -309,7 +307,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
     async def _diagnose_owner_lost(
         self, session_id: str, resolution: session_registry.SessionResolution
     ) -> owner_lost.OwnerLost | None:
-        if resolution.state is not session_registry.Resolution.RUNNING or not resolution.live_executors:
+        if resolution.phase is not session_registry.Phase.RUNNING or not resolution.live_executors:
             return None
         return await run_file_operation(
             owner_lost.diagnose,
@@ -375,7 +373,9 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         current = await run_file_operation(session_registry.resolve, session_id)
         info = current.resume_info
         if info is not None and (
-            current.state is session_registry.Resolution.RUNNING and not current.live_executors or current.inferred_terminal
+            current.phase in session_registry.ACTIVE_PHASES
+            and not current.live_executors
+            or current.phase is session_registry.Phase.INFERRED_END
         ):
             await self._publish_registry_terminal(session_id, info, "interrupted", interruption=None)
             current = await run_file_operation(session_registry.resolve, session_id)
@@ -384,7 +384,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
                 session_id,
                 info.turn_seq,
             )
-        if current.state is not session_registry.Resolution.TERMINAL or current.resume_info is None:
+        if current.phase not in session_registry.END_PHASES or current.resume_info is None:
             raise ActionableError(
                 f"kill stopped the delegate CLI but could not publish the terminal state of session {session_id}; "
                 f"registry={current.state}",
@@ -431,7 +431,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             return refreshed if refreshed is not cached else None
         if resolution is None:
             resolution = await run_file_operation(session_registry.resolve, session_id)
-        if resolution.state is session_registry.Resolution.RUNNING:
+        if resolution.phase in session_registry.ACTIVE_PHASES:
             raise await self._running_elsewhere_error(
                 session_id,
                 resolution,
@@ -440,12 +440,12 @@ class ManagerRegistryRestore(responses.ManagerResponses):
                     "そのsessionを起動したroot sessionで`atk agents wait`を実行して終了を観測する"
                 ),
             )
-        if resolution.state is session_registry.Resolution.MISSING or (
-            resolution.state is session_registry.Resolution.RELEASED
+        if resolution.phase is session_registry.Phase.MISSING or (
+            resolution.phase in session_registry.RELEASED_PHASES
             and not session_registry_state.resumable_after_release(resolution, include_handoff=include_handoff)
         ):
             return None
-        if resolution.state is session_registry.Resolution.UNREADABLE:
+        if resolution.phase is session_registry.Phase.UNREADABLE:
             raise delivery_class.mark(
                 ActionableError(
                     f"error.recovery=unreadable: {session_id}",
@@ -527,7 +527,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             result_root_session_id=result_root,
             result_owner_status_file=result_owner or "root.json",
         )
-        if resolution.state is session_registry.Resolution.RELEASED and resolution.released_reason == "retention_expired":
+        if resolution.phase is session_registry.Phase.EXPIRED:
             self.expired_sessions[session_id] = resume_state
         else:
             self.stopped_sessions[session_id] = resume_state

@@ -428,7 +428,7 @@ def discard_stopped_session(
         session_registry.registry_lock(session_id),
     ):
         current = session_registry.resolve(session_id)
-        still_stopped = current.state is session_registry.Resolution.RELEASED and expected_owner == (
+        still_stopped = current.phase in session_registry.RELEASED_PHASES and expected_owner == (
             current.server_instance,
             current.recorded_turn_seq,
         )
@@ -557,7 +557,7 @@ def checked_result(payload: RetainedResult | None) -> ReadResult | None:
 def _expected_turn(session_id: str, turn_seq: int | None, state_root: pathlib.Path | None) -> int | None:
     if turn_seq is None:
         resolution = session_registry.resolve(session_id, state_root=state_root)
-        if resolution.resume_pending and resolution.resume_info is not None:
+        if resolution.phase is session_registry.Phase.RESUMING and resolution.resume_info is not None:
             return resolution.resume_info.turn_seq
     return turn_seq
 

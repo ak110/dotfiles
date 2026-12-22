@@ -105,7 +105,7 @@ def _transfer_targets(
         queued = listings[grant.source_root]
         if session_registry.resolve(
             identifier, state_root=state_root, load_payload=memo.load_registry
-        ).state is session_registry.Resolution.RUNNING or (
+        ).phase in session_registry.ACTIVE_PHASES or (
             (queued is None or identifier in queued)
             and (
                 retained_results.read_retained_result(grant.source_root, identifier, state_root) is not None
@@ -178,11 +178,7 @@ def target_origins(
             wait_targets.release_wait_target(root_session_id, owner_status_file, session_id, state_root)
             registered_ids.remove(session_id)
 
-    releasable = {
-        session_registry.Resolution.MISSING,
-        session_registry.Resolution.RELEASED,
-        session_registry.Resolution.TERMINAL,
-    }
+    releasable = {session_registry.Phase.MISSING, *session_registry.RELEASED_PHASES, *session_registry.END_PHASES}
     queued: set[str] | None = set()
     registered_only = set(registered_ids) - listed_ids - result_ids - transferred.keys()
     if abandoned:
@@ -198,8 +194,8 @@ def target_origins(
     for session_id in registered_only:
         resolution = session_registry.resolve(session_id, state_root=state_root, load_payload=memo.load_registry)
         # 委譲元のサーバーが替わると、終了時の結果は旧ルートに残る。回収するまで待機対象を解放しない。  # pyfltr: allow-comment
-        if resolution.state not in releasable or (
-            session_id in listed_ids and resolution.state is not session_registry.Resolution.TERMINAL
+        if resolution.phase not in releasable or (
+            session_id in listed_ids and resolution.phase not in session_registry.END_PHASES
         ):
             continue
         if stranded is None:

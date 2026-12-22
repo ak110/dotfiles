@@ -43,7 +43,7 @@ PROCESS_LOOP_GOAL_BODY = (
 )
 """従来の`atk wi process-loop`がオーケストレーターのセッションへ渡した目的文の本体。  pyfltr: allow-comment
 
-`session_records.py`などが過去のセッション記録から従来の起動方式のオーケストレーターを判別するために残すので、本文は変えない。
+`session_evidence_candidates_users.py`と`weekly_metrics.py`が過去のセッション記録から従来の起動方式のオーケストレーターを判別するために残すので、本文は変えない。
 従来の起動処理は最初のプロンプトを`atk-auto`要素で囲んだため、記録側は本文の包含で判定する。
 """
 
@@ -213,17 +213,6 @@ CONFIRM_PLAN_KEY = "confirm_plan"
 
 def is_confirm_plan(data: typing.Mapping[str, object]) -> bool:
     return data.get(CONFIRM_PLAN_KEY) in (True, "true")
-
-
-DETAILED_SOURCES = ("add-awi-by-user", "process-user-comments", "implement")
-"""投入前レビューを経た本文を保存する起票経路。  pyfltr: allow-comment
-
-この経路のAWIは計画を作る時点で詳細化せず、本文の置換も受け付けない。
-"""
-
-
-def requires_detail_for_plan(source: object) -> bool:
-    return source not in DETAILED_SOURCES
 
 
 def unrepairable_entry_next_action(name: str) -> str:

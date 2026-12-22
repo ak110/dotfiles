@@ -58,7 +58,7 @@ def _matching_body(row: dict[str, Any], recipient: str, session_id: str, directo
 
 def _current_turn(session_id: str) -> int | None:
     resolution = session_registry.resolve(session_id)
-    if resolution.state is session_registry.Resolution.TERMINAL and not resolution.resume_pending:
+    if resolution.phase in session_registry.END_PHASES:
         return resolution.recorded_turn_seq
     return None
 

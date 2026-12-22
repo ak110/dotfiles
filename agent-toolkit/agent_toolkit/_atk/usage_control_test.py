@@ -807,6 +807,63 @@ def test_only_material_changes_reopen_regular_review(tmp_path, monkeypatch):
     assert not usage_control.review("claim", None)["claim"]
 
 
+def test_review_is_saved_while_usage_moves_and_refused_when_limits_change(tmp_path, monkeypatch):
+    now = time.time()
+    store = _seed()
+    monkeypatch.setattr(model_catalog, "cached", lambda _: None)
+    claim_file = tmp_path / "decision.json"
+
+    def window(**changes):
+        return {
+            "window_id": "codex:primary",
+            "scope": "all",
+            "used_percent": 10,
+            "rejected": False,
+            "resets_at": 600 * round(now / 600) + 600_000,
+            "contract": "pro",
+        } | changes
+
+    latest = {"value": window()}
+    monkeypatch.setattr(usage_materials, "quota_windows", lambda: {"codex": [latest["value"]]})
+    slots: list[int] = []
+    monkeypatch.setattr(usage_demand, "activity", lambda: slots)
+
+    def commit():
+        decision = {"reason": "継続", **review_fields(), "next_review_at": time.time() + 600}
+        claim_file.write_text(json.dumps({"claim": claim, "decision": decision}))
+        return usage_control.review("commit", claim_file)
+
+    claim = usage_control.review("claim", None)["claim"]
+    latest["value"] = window(used_percent=70, resets_at=latest["value"]["resets_at"] + 4)
+    slots.append(1)
+    row = store.snapshot().observations[0]
+    moved = row.model_copy(
+        update={"observed_at": time.time(), "windows": (dataclasses.replace(row.windows[0], used_percent=70),)}
+    )
+    store.record_observation(moved, commit_guard=lambda: contextlib.nullcontext(True))
+    assert commit()["current"]
+    latest["value"] = window(used_percent=90)
+    assert usage_control.projection()["current"] and not usage_control.review_due()
+
+    latest["value"] = window(used_percent=0)
+    claim = usage_control.review("claim", None)["claim"]
+    assert claim
+    latest["value"] = window(used_percent=0, resets_at=window()["resets_at"] + 900)
+    assert commit()["current"]
+    latest["value"] = window(used_percent=0, resets_at=window()["resets_at"] + 1800)
+    assert usage_control.projection()["current"] and not usage_control.review_due()
+
+    latest["value"] = window(rejected=True)
+    assert usage_control.review_due()
+    claim = usage_control.review("claim", None)["claim"]
+    assert claim
+    latest["value"] = window(resets_at=window()["resets_at"] + 604_800)
+    with pytest.raises(ValueError, match="上限が変わりました"):
+        commit()
+    claim = usage_control.review("claim", None)["claim"]
+    assert claim and commit()["current"]
+
+
 @pytest.mark.parametrize("ordinary,expected", [(True, True), (False, False), (None, False)])
 def test_codex_subscription_from_authenticated_refresh_before_first_launch(tmp_path: Path, ordinary, expected):
     from agent_toolkit._atk import codex_connection, usage_refresh

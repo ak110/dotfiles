@@ -118,7 +118,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 テストの種類別の改善判断値は本書「所要時間の基準値と観測」にあり、通常の試験はローカルの実時間で1秒未満を目安にする。
 
 - pytestは試験が所有するCPU（テストのthreadと、そのテストが起動したThread・ThreadPoolExecutorの処理。子プロセスと待機は除く）と実時間を別に判定する。
-  初回importと旧世代の自動GCを控除したnet CPUが0.5秒以上なら警告だけで、マージまで進めてよい（改善が要る試験はAWIにする）。
+  初回importと旧世代の自動GCを控除したnet CPUが0.5秒以上なら警告だけで、マージまで進めてよい。
   個別の警告ラインは`pytest.mark.cpu_limit(seconds, reason=...)`（試験本体だけなら`call_limit`）で指定する。
   控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する（`seconds`の既定は0.5秒で、`call_limit`は使わない）。
 - ハングはpytest-timeoutで10秒を既定に打ち切り、CIは環境変数`PYTEST_TIMEOUT`で90秒にする。

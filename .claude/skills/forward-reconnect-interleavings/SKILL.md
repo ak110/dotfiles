@@ -1,5 +1,5 @@
 ---
-verified-digest: 869d62a9a26edaed942985de1d11e9fa792c7f78f4c3486526414ce553dc3f2f
+verified-digest: fdec208d05399313b698c9b5327a3fd21144fb0121fca990c4750f970ee56519
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -155,6 +155,11 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 ## 結果
 
 全シナリオで違反はない。
+次はモデルの外で、括弧内の試験が直接確かめる。
+
+- 接続先の配布物の選び方（`service_forward_distribution_test.py`）。
+- `start`の応答を待つ期限と、遅れた応答の扱い（`service_forward_start_wait_test.py`）。
+- 終了の判定の区分（`service_adoption.py`は`turn_phase_test.py`、`service_session_move.py`は`service_session_move_test.py`）。
 
 | シナリオ | 順序の数 | 結果の分布 |
 | --- | --- | --- |

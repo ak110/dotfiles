@@ -297,8 +297,7 @@ def test_running_record_whose_recorded_processes_exited_resolves_as_interrupted(
 
     resolution = subject.resolve("orphaned", state_root=tmp_path)
 
-    assert resolution.state is subject.Resolution.TERMINAL
-    assert resolution.inferred_terminal is True
+    assert resolution.phase is subject.Phase.INFERRED_END
     assert resolution.interruption == subject.OWNER_PROCESSES_EXITED
     assert resolution.resume_info is not None and resolution.resume_info.status == "interrupted"
     assert path.read_bytes() == before
@@ -315,8 +314,7 @@ def test_running_record_with_live_process_or_without_identity_stays_running(reco
 
     resolution = subject.resolve("running", state_root=tmp_path)
 
-    assert resolution.state is subject.Resolution.RUNNING
-    assert resolution.inferred_terminal is False
+    assert resolution.phase is subject.Phase.RUNNING
     assert resolution.interruption is None
 
 
@@ -364,8 +362,7 @@ async def test_resume_reservation_prevents_release_and_takeover(
     expected_owner = original.server_instance, original.recorded_turn_seq
     assert subject.claim_resume(identifier, 0, state_root=tmp_path)
     pending = subject.resolve(identifier, state_root=tmp_path)
-    assert pending.state is subject.Resolution.RUNNING and pending.resume_pending
-    assert not pending.inferred_terminal
+    assert pending.phase is subject.Phase.RESUMING
     assert pending.resume_info is not None and pending.resume_info.turn_seq == 1
     path = subject.registry_directory(tmp_path) / f"{identifier}.json"
     reserved = path.read_bytes()

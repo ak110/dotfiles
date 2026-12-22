@@ -67,7 +67,7 @@ def request_release(
     worktreeのcwd保持は呼出側の再走査と合わせて検収する。
     """
     resolution = session_registry.resolve(session_id, state_root=state_root)
-    if resolution.state is not session_registry.Resolution.TERMINAL:
+    if resolution.phase not in session_registry.END_PHASES:
         return None
     digest, processes = _record(session_id, state_root)
     if not processes or not any(process.exists() for process in processes):
@@ -92,11 +92,11 @@ def request_release(
     while True:
         current = session_registry.resolve(session_id, state_root=state_root)
         executing = any(process.exists() for process in processes[1:])
-        if not executing and (current.state is session_registry.Resolution.RELEASED or not processes[0].exists()):
+        if not executing and (current.phase in session_registry.RELEASED_PHASES or not processes[0].exists()):
             return None
-        if current.state is session_registry.Resolution.RUNNING:
+        if current.phase in session_registry.ACTIVE_PHASES:
             return "解放待機中に担当が再開したため保持した"
-        if current.state is session_registry.Resolution.UNREADABLE:
+        if current.phase is session_registry.Phase.UNREADABLE:
             return "解放待機中の担当登録を読めないため保持した"
         text, denial = registry_requests.read_result(request, response_path)
         if text is not None:
@@ -108,7 +108,7 @@ def request_release(
             if response.get("error"):
                 return f"所有側が解放を完了できない: {response['error']}"
             released = session_registry.resolve(session_id, state_root=state_root)
-            if released.state is not session_registry.Resolution.RELEASED:
+            if released.phase not in session_registry.RELEASED_PHASES:
                 return "解放応答後の登録簿が解放済みを示さない"
             if not any(process.exists() for process in processes[1:]):
                 return None
@@ -174,7 +174,7 @@ async def process_requests(
             session = sessions.get(session_id)
             if session is None:
                 # 要求の配送中に保持期限か別のstopが解放を完了した場合も、所有側の応答を返す。
-                if resolution.state is session_registry.Resolution.RELEASED:
+                if resolution.phase in session_registry.RELEASED_PHASES:
                     registry_requests.respond(request, response_path, response)
                 else:
                     _digest, current_processes = _record(session_id, state_root)
@@ -185,7 +185,7 @@ async def process_requests(
                         response["error"] = "要求後に所有または終了状態が変わった"
                         registry_requests.respond(request, response_path, response)
                     elif (
-                        resolution.state is session_registry.Resolution.TERMINAL
+                        resolution.phase in session_registry.END_PHASES
                         and release_unheld is not None
                         and await release_unheld(session_id)
                     ):
@@ -194,7 +194,7 @@ async def process_requests(
             digest, _processes = _record(session_id, state_root)
             if (
                 not session.terminal
-                or resolution.state is not session_registry.Resolution.TERMINAL
+                or resolution.phase not in session_registry.END_PHASES
                 or digest != payload["record_digest"]
                 or path_ownership.owning_root(
                     pathlib.Path(session.cwd),

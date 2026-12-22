@@ -1,5 +1,5 @@
 ---
-verified-digest: c559b7cb7343e1648b1430bcb115475199dac1518334471a4c43ca3ae25971b2
+verified-digest: 1fe341885252c916cbcd5f799e87f91b9f54769b58e2dd6ba104f87a816c1fd0
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -141,6 +141,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - 後続のレーンが統合した後に手前の候補を公開するシナリオはなく、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
 - 公開のコマンドの工程の順と再開は`lane_publish_test.py`、計画の最終化は`lane_integration_plan_test.py`、必須検査の再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
 - 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
+- WI 1件の処置の区分（`lane_deferred.disposition`）は、どのシナリオも途中成果の宣言を通らないため`lane_disposition_test.py`で確かめる。
+- 担当の終了の判定は、`lane_activity._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`lane_activity_test.py`で確かめる。
 - 回収した登録の集計（統合の組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）は`retired_lane_metrics_test.py`で確かめる。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |

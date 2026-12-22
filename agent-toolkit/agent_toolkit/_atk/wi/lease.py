@@ -119,7 +119,7 @@ def _registry_state(session_id: str) -> RegistryState:
         resolution = session_registry.resolve(session_id)
     except ValueError:
         return "unreadable"
-    if resolution.state is session_registry.Resolution.RELEASED and resolution.released_reason == "stopped":
+    if resolution.phase is session_registry.Phase.STOPPED:
         return _STOPPED
     return resolution.state.value
 
@@ -149,20 +149,19 @@ def _successor(session_id: str) -> tuple[bool | None, str | None]:
         if launcher == supervisor:
             return (True if running else None), launcher
         try:
-            resolution = session_registry.resolve(launcher)
+            phase = session_registry.resolve(launcher).phase
         except ValueError:
             break
-        state = resolution.state
-        if state is session_registry.Resolution.RUNNING:
+        if phase in session_registry.ACTIVE_PHASES:
             return not stopped_on_path, launcher
-        if state is session_registry.Resolution.RELEASED and resolution.released_reason == "stopped":
+        if phase is session_registry.Phase.STOPPED:
             stopped_on_path = True
             current = launcher
             continue
-        if state in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED):
+        if phase in {*session_registry.END_PHASES, session_registry.Phase.EXPIRED}:
             current = launcher
             continue
-        if state is session_registry.Resolution.MISSING and not stopped_on_path:
+        if phase is session_registry.Phase.MISSING and not stopped_on_path:
             identity = session_activity.recorded_root_process(launcher)
             return (None if identity is None else identity.exists()), launcher
         break

@@ -1,5 +1,5 @@
 ---
-verified-digest: 0da657ca499154b5edd5ee25bc43ec881d1bba3e82cb42e55963933dec67a01c
+verified-digest: 2775f31d6344dc95629beacd95712210fd60a0bd0d10e46da45bfae3ece20f12
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -121,6 +121,8 @@ WI 20261129-171031-001の完成条件も根拠にした。
 
 この2シナリオで待つ実行はイベントで代用する。
 実際の管理サービス間で会話が移る境界は `service_publication_deferral_test.py` のプロセス試験で確かめる。
+
+終了の判定の区分はモデルの外で、`service_adoption.py`は`turn_phase_test.py`、`service_session_move.py`は`service_session_move_test.py`が確かめる。
 
 ## 検査が働く証拠
 

@@ -11,7 +11,7 @@ import sys
 import tomllib
 import typing
 
-from agent_toolkit._atk import lane_plan_save, outcome, run_command, verification_failures
+from agent_toolkit._atk import lane_deferred, lane_plan_save, outcome, run_command, verification_failures
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi import layout as _wi_entry_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
@@ -68,10 +68,17 @@ def returns_wi(row: dict[str, typing.Any]) -> bool:
     return any((_wi_arguments(argv) or [None])[0] in {"return-to-inbox", "hold"} for argv in row["commands"])
 
 
-def settles_wi(row: dict[str, typing.Any]) -> bool:
-    """この統合の最終化がWIを採否・差し戻し・途中成果の記録のどれかで処置するかを返す。  pyfltr: allow-comment"""
-    decided = any((_wi_arguments(argv) or [None])[0] in {"adopt", "reject"} for argv in row["commands"])
-    return decided or returns_wi(row) or row.get("partial_continue") is True
+def planned_disposition(row: dict[str, typing.Any]) -> lane_deferred.Disposition | None:
+    """この統合の最終化が行の通りに実行された時の、WIの処置の区分を返す。  pyfltr: allow-comment
+
+    差し戻すWIは、統合したcommitを途中成果として記録する（`lane_integration._record_partial_results`）。
+    """
+    operations = {(_wi_arguments(argv) or [None])[0] for argv in row["commands"]}
+    if "adopt" in operations:
+        return "adopted"
+    if "reject" in operations:
+        return "rejected"
+    return "partial" if returns_wi(row) else lane_deferred.declared_disposition(row)
 
 
 def _wi_arguments(argv: list[str]) -> list[str] | None:

@@ -1,7 +1,7 @@
 """`再発防止:`の行の先頭に置く対策の種類の語と、その判定。  pyfltr: allow-comment
 
 語の定義元は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」である。
-AWIの原因分析の保存時の検査（`_plan/structure/sections_bugs.py`）で使う。
+使い手は、伝言の再発防止の受付（`_atk/loop/cli.py`）と、原因分析の書式の説明（`_plan/structure/constants.py`）である。
 """
 
 import re
@@ -24,7 +24,6 @@ _KIND_HEAD = re.compile(
     + r")(?=$|[\s:：、。,（(*_`])"
 )
 _LEADING_DECORATION = " \t　*_`~"
-
 
 # 2つ目以降の策の語は、文の区切りの直後に置かれたものだけを数え、要旨の中の語と取り違えない。  pyfltr: allow-comment
 _NEXT_KIND = re.compile(r"[。;；][ \t　*_`]*(?=" + _KIND_HEAD.pattern + ")")

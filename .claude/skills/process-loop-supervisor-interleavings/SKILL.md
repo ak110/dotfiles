@@ -1,5 +1,5 @@
 ---
-verified-digest: 07f60acc493d8b14f46880373aecf07a858b51b6465feb299472cc92673caba1
+verified-digest: d5aa20f936a0e7b711b49f6dd33a91f50339b7a10eb87745ee2f94f648321bf0
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -50,7 +50,7 @@ dotfilesの作業ツリーのルートで実行する。
 AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
 ```
 
-- 全範囲の所要は約13〜32分である（ホストの負荷で変わる）。
+- 全範囲の所要は約13〜36分である（ホストの負荷で変わる）。
 - 変数がないときは全体の範囲から`short`を実行し、`wide`・`deep`・`failures`を`skip`にする。
 - `test_draining_place_stops_exactly_when_the_work_is_done`は、到達した状態ごとに終了待ちにし、担当が残る場合と残らない場合、途中の解除、点検ごとの保存と読み直しを試す。
   `short`と`failures`は、終了待ちの最初の点検で外部の操作の1つが失敗する場合も全て調べ、`deep`は調べない。
@@ -77,6 +77,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 別の場所の監査 | なし、この場所を点検中、照会不能 | `Operations.audit_remotes` |
 | 残る仕事の照会と、サービスの無効化 | 照会は担当の有無と照会不能、無効化は成功と失敗 | `Operations.drain_remains`・`Operations.disable_service` |
 | 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
+| 前任が起動した担当の引き取り | 済み、失敗（次の点検で試し直す） | `Operations.take_over_children` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
   従量課金を使える場合と使えない場合を別に調べる。
@@ -162,17 +163,17 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 | 範囲 | 点検の回数の上限 | 出来事と失敗の数の上限 | 実行した点検 |
 | --- | ---: | ---: | --- |
-| `short` | 2 | 2 | 6046回・5916回 |
-| `wide` | 3 | 3 | 515026回・503049回 |
-| `deep` | 4 | 2 | 668891回・663581回 |
+| `short` | 2 | 2 | 7312回・7182回 |
+| `wide` | 3 | 3 | 705347回・691842回 |
+| `deep` | 4 | 2 | 925768回・917758回 |
 
 終了待ち（`test_draining_place_stops_exactly_when_the_work_is_done`）の点検の回数は、同じ順に次のとおりである。
 
 | 範囲 | 点検の回数の上限 | 出来事と失敗の数の上限 | 実行した点検 |
 | --- | ---: | ---: | --- |
-| `short` | 2 | 1 | 5668回・5668回 |
-| `failures` | 2 | 2 | 39912回・38727回 |
-| `deep` | 3 | 2 | 67219回・66305回 |
+| `short` | 2 | 1 | 5825回・5825回 |
+| `failures` | 2 | 2 | 40599回・39414回 |
+| `deep` | 3 | 2 | 67891回・66977回 |
 
 点検5回・出来事と失敗2個は8分で終わらないため範囲に入れない。
 従量課金だけの起動へ移った後に従量課金を外す切替は、点検5回・出来事4個が要るためどの範囲も届かず、`supervisor_payg_test.py`が確かめる。

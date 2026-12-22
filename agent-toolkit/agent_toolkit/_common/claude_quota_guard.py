@@ -103,11 +103,6 @@ def format_block_reason(window: Mapping[str, Any], prediction: usage_forecast.Fo
     return REASON_PREFIX + f"（使用率={used_text}、見込み={forecast_text}、次回リセット={reset_text}）"
 
 
-def _sampled_at(window: Mapping[str, Any]) -> float | None:
-    sampled = _number(window.get("usage_observed_at"))
-    return sampled if sampled is not None else _number(window.get("observed_at"))
-
-
 def released_at(window: Mapping[str, Any], *, now: float) -> float | None:
     """使用率が今のまま増えないときに、経過の割合が使用率に並んで尽きる見込みが消える時刻。  pyfltr: allow-comment
 

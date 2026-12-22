@@ -158,10 +158,10 @@ class ManagerRecovery(manager_resume.ManagerResume):
             return
         resolution = await run_file_operation(session_registry.resolve, identifier, state_root=self._state_root())
         info = resolution.resume_info or resolution.handoff_info
-        if resolution.resume_pending:
+        if resolution.phase is session_registry.Phase.RESUMING:
             self._clear_recovery_projection(identifier)
             return
-        if resolution.state is session_registry.Resolution.RUNNING:
+        if resolution.phase is session_registry.Phase.RUNNING:
             self._clear_recovery_projection(identifier)
             writer_alive = await run_file_operation(
                 status_descendants.live_writer_holds_session,
@@ -205,10 +205,10 @@ class ManagerRecovery(manager_resume.ManagerResume):
             else:
                 await self.take_over_orphaned_session(identifier)
             resolution = await run_file_operation(session_registry.resolve, identifier, state_root=self._state_root())
-            if resolution.state is session_registry.Resolution.RUNNING:
+            if resolution.phase in session_registry.ACTIVE_PHASES:
                 return
             info = resolution.resume_info or resolution.handoff_info
-        if resolution.state is session_registry.Resolution.UNREADABLE:
+        if resolution.phase is session_registry.Phase.UNREADABLE:
             raise ActionableError(
                 f"子の登録簿を読めない: {identifier}",
                 next_action=f"`atk agents show {identifier}`で診断と登録簿の所在を確認する",
@@ -216,7 +216,7 @@ class ManagerRecovery(manager_resume.ManagerResume):
         if info is None:
             self._finish_recovery(identifier)
             return
-        if resolution.inferred_terminal:
+        if resolution.phase is session_registry.Phase.INFERRED_END:
             await self.take_over_orphaned_session(identifier)
             resolution = await run_file_operation(session_registry.resolve, identifier, state_root=self._state_root())
         owner_lost = resolution.interruption in (

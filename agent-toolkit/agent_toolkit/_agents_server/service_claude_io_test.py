@@ -8,7 +8,7 @@ import anyio
 import pytest
 from anyio.abc import ByteSendStream
 from anyio.streams.text import TextSendStream
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, SystemMessage
+from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, StreamEvent, SystemMessage
 from claude_agent_sdk._internal.query import Query
 from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 
@@ -183,6 +183,39 @@ async def test_terminal_event_does_not_strand_released_resource(failure):
     await client.disconnect()
     assert saved == [True]
     assert not broker._resources
+
+
+@pytest.mark.asyncio
+async def test_text_deltas_do_not_trigger_saving_and_acknowledging() -> None:
+    """1ターンのイベントの9割を占める文字列の差分で、状態の保存と応答確認を動かさない。  pyfltr: allow-comment"""
+    broker = ResourceBroker("G1")
+    saved = []
+
+    async def save() -> None:
+        saved.append(True)
+
+    class Raw:
+        def __init__(self, _options):
+            pass
+
+        async def connect(self, prompt=None):
+            del prompt
+
+        async def receive_messages(self):
+            kinds = ["message_start", "content_block_start", *["content_block_delta"] * 50, "content_block_stop"]
+            for kind in [*kinds, "message_delta", "message_stop"]:
+                yield StreamEvent(uuid="event", session_id="s", event={"type": kind})
+
+        async def disconnect(self):
+            pass
+
+    client = SdkResource.create(Runtime("G1", {"generation": "G1"}, broker, save), Raw, None)
+    await client.connect()
+    received = [message.event["type"] async for message in client.receive_messages()]
+    await client.disconnect()
+    assert received == ["message_start", "message_stop"]
+    # 終端の通知の保存を含む。  pyfltr: allow-comment
+    assert len(saved) == broker.emitted_events == 3
 
 
 @pytest.mark.asyncio

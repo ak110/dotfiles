@@ -21,13 +21,11 @@ from session_evidence_extract import (
     _finalize,
     _generated_user_event,
     _is_subagent_record,
-    _load_records,
     _parse_timestamp,
     _PendingQuestion,
-    _Record,
     _record_timestamp,
 )
-from session_evidence_records import _codex_record_thread_id, _collect_records
+from session_evidence_records import _codex_record_thread_id
 from session_evidence_tool_calls import (
     _conversation_tool_calls,
 )
@@ -175,33 +173,6 @@ def _conversation_events(
         for item in collected
         for event in _record_conversation_events(item, compact=compact, include_reply_evidence=include_reply_evidence)
     ]
-
-
-def last_compaction_line(records: list[_Record]) -> int:
-    return max(
-        (
-            record.line
-            for record in records
-            if record.entry.get("type") == "compacted"
-            or (record.entry.get("type") == "system" and record.entry.get("subtype") == "compact_boundary")
-        ),
-        default=0,
-    )
-
-
-def extract_session_context(path: Path) -> dict[str, Any]:
-    records = _load_records(str(path))
-    if records is None:
-        raise ValueError(f"セッション記録を読み込めない: {path}。実在する絶対パスのUTF-8 JSONLを指定する")
-    collected, _ = _collect_records(str(path), records, main_only=True)
-    item = collected[0]
-    boundary = last_compaction_line(records)
-    return {
-        "record": item.record_id,
-        "last_compaction_line": boundary,
-        "user_events": _query_user_events(item, None, None, None),
-        "conversation_events": [event for event in _record_conversation_events(item) if event["line"] > boundary],
-    }
 
 
 def _record_conversation_events(

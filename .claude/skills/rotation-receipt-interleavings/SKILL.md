@@ -1,5 +1,5 @@
 ---
-verified-digest: dfd371e46d1e36ed55475703a27c030d3b6bd32d5bfd2990e1ef420dce66d6d5
+verified-digest: d5fe3f8e9bb6484a471d78b02033531eb39a5263bd64becb61d112a6e0dc5192
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -51,18 +51,13 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 
 到達状態は7788である。
 
-2026年12月22日、`service_context.py`の監視で、自動再開の待ちの前進を0.1秒ごとから1秒ごとの巡回へまとめる変更（WI 20261209-163007-001）の後に、上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎと待機の試験59件と変異2件の検出も成功した。
-待ちを確かめる間隔はモデルの外で、`_agents_server/service_context_test.py`が直接確かめる。
+次はモデルの外で、括弧内の試験が直接確かめる。
 
-2026年12月22日、書き手が落ちて残った状態ファイルの担当を待機の対象から外す判定と、引き継ぎの起動の失敗を新規の起動と同じ判定で記録する変更（WI 20261222-104400-001）の後に、上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、試験68件と変異の検出も成功した。
-外すのは、結果も通知も残らず、登録簿が終了を示す担当だけで、案内と回収の順序は変わらない。
-どちらもモデルの外で、`_agents_server/delegation_flow_e2e_test.py`と`_agents_server/service_handoff_test.py`が直接確かめる。
-
-同日、`service_context.py`の`poll_handoff_children`が対象のない時に返す応答へ、引き取りの案内を加えた後に、上の3コマンドと変異2件を実行し、到達状態7788と試験68件、変異の検出が成功した（WI 20261222-114312-001）。
-応答の文面だけで、回収と案内の順序は変わらない。
-案内は`_agents_server/delegation_ownership_test.py`と`_agents_server/service_handoff_collection_test.py`が直接確かめる。
+- 登録簿とturnの区分による終了の判定（`session_registry_phase_test.py`、`turn_phase_test.py`）。
+- 複数の世代からの引き取り（`_agents_server/service_handoff_lineage_test.py`、`_agents_server/delegation_ownership_test.py`）。
+- 対象のない時の引き取りの案内（`_agents_server/delegation_ownership_test.py`、`_agents_server/service_handoff_collection_test.py`）。
+- 自動再開の待ちを確かめる間隔（`_agents_server/service_context_test.py`）。
+- 書き手が落ちて残った担当を待機の対象から外す判定と、引き継ぎの起動の失敗の記録（`_agents_server/delegation_flow_e2e_test.py`、`_agents_server/service_handoff_test.py`）。
 
 ## 検査が働く証拠
 

@@ -40,6 +40,7 @@ from agent_toolkit._agents_server.state import (
     SessionState,
 )
 from agent_toolkit._agents_server.state_resume import NEW_INSTRUCTION, TicketOutcome
+from agent_toolkit._atk import lane_workers
 from agent_toolkit._common import (
     delivery_class,
     display_time,
@@ -255,10 +256,11 @@ class ManagerSend(manager_start.ManagerStart):
                 known = self._deliveries().reserve(session_id, delivery_id, attempt=attempt)
                 if known is not None:
                     return self._known_delivery(known, current, session_id, delivery_id)
+        resuming = current if pending is None and (not isinstance(current, SessionState) or current.turn_completed) else None
         abandoned_token = responses.ABANDONED_RESUME.set(None)
         issued_token = delivery_records.ISSUED.set(issued := [False])
         try:
-            response = await self._deliver_message(session_id, delivery_prompt, delivery_id=delivery_id)
+            response = await self._deliver_message(session_id, delivery_prompt, delivery_id=delivery_id, resuming=resuming)
         except asyncio.CancelledError:
             session = self.sessions.get(session_id)
             if delivery_id is not None and attempt is not None:
@@ -457,8 +459,28 @@ class ManagerSend(manager_start.ManagerStart):
         return False
 
     async def _deliver_message(
-        self, session_id: str, prompt: str, *, delivery_id: str | None = None
+        self,
+        session_id: str,
+        prompt: str,
+        *,
+        delivery_id: str | None = None,
+        resuming: SessionState | SessionResumeState | None = None,
     ) -> manager_types.Delivered:
+        """終えたレーン担当の再開は、同じレーンで別の担当が動いていない時だけ配送する。  pyfltr: allow-comment"""
+        if resuming is None:
+            return await self._deliver_reply(session_id, prompt, delivery_id=delivery_id)
+        try:
+            async with self._lane_worker(
+                resuming.prompt, resuming.cwd, resuming.launch_kind, replaces=session_id, resumed=True
+            ):
+                response = await self._deliver_reply(session_id, prompt, delivery_id=delivery_id)
+                if (session := self.sessions.get(session_id)) is not None:
+                    await session.drain_registration()
+                return response
+        except lane_workers.LaneWorkerConflict as error:
+            raise delivery_class.mark(error, delivery_class.RESENDABLE) from None
+
+    async def _deliver_reply(self, session_id: str, prompt: str, *, delivery_id: str | None = None) -> manager_types.Delivered:
         validate_prompt(prompt)
         await self._wait_for_resource_release(session_id)
         if self._status_writer is not None:

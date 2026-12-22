@@ -18,6 +18,7 @@ _SERVER = "python /x/agent_toolkit/_agents_server/service.py agents-server"
         (["git log", "bash -lc x", "/x/codex app-server", _SERVER], "Codexが動かしたコマンド"),
         (["/x/codex app-server", _SERVER], "Codex"),
         ([_SERVER, "systemd --user"], "agents_server"),
+        ([_SERVER, "update-dotfiles", "python /x/agent_toolkit/atk.py wi process-loop run"], "agents_server"),
         (["sshd", "systemd"], "そのほか"),
     ],
 )
@@ -53,6 +54,37 @@ sys.stdin.read()
         child.stdin.close()
     # 起動から最初の標本までの使用と、1/100秒単位の切り捨てだけを許す。  pyfltr: allow-comment
     assert counted == pytest.approx(used, abs=0.25)
+
+
+@pytest.mark.parametrize("parent_first", [True, False])
+def test_child_reaped_during_a_scan_is_not_counted_as_unseen(monkeypatch: pytest.MonkeyPatch, *, parent_first: bool) -> None:
+    def process(parent: int, children: int = 0) -> host_load_ledger._Process:
+        return host_load_ledger._Process(1, parent, 3000 if parent else 0, children)
+
+    alive = {1: process(0), 2: process(1)}
+    # 親を先に読むと子の消滅だけが、子を先に読むと親の増加だけが、先の標本に現れる。  pyfltr: allow-comment
+    torn = {1: process(0)} if parent_first else {1: process(0, 3000), 2: process(1)}
+    reaped = {1: process(0, 3000)}
+    short_child = {1: process(0, 3007)}
+    scans = iter([alive, torn, reaped, short_child, short_child])
+    monkeypatch.setattr(host_load_ledger.Ledger, "_scan", lambda _self: next(scans))
+    ledger = host_load_ledger.Ledger()
+    for _ in range(4):
+        ledger.sample()
+    assert ledger.unseen[1, 1] == 7
+
+
+def test_orphan_reaped_by_systemd_is_not_counted_as_unseen(monkeypatch: pytest.MonkeyPatch) -> None:
+    init = host_load_ledger._Process(1, 0, 0, 0)
+    alive = {1: init, 2: host_load_ledger._Process(1, 1, 5, 0), 3: host_load_ledger._Process(1, 2, 3000, 0)}
+    # 親2と子3が同じ標本の間に終わり、孤児の3を1が回収した。  pyfltr: allow-comment
+    scans = iter([alive, {1: host_load_ledger._Process(1, 0, 0, 3005)}, {1: host_load_ledger._Process(1, 0, 0, 6005)}])
+    monkeypatch.setattr(host_load_ledger.Ledger, "_scan", lambda _self: next(scans))
+    ledger = host_load_ledger.Ledger()
+    ledger._commands[1, 1] = "/usr/lib/systemd/systemd --user", 0.0
+    ledger.sample()
+    ledger.sample()
+    assert not ledger.unseen[1, 1]
 
 
 @pytest.mark.real_host

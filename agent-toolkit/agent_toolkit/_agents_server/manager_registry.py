@@ -73,15 +73,14 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             resolution = None if current is not None else await run_file_operation(session_registry.resolve, session_id)
             if (
                 resolution is not None
-                and resolution.state is session_registry.Resolution.RUNNING
-                and not resolution.resume_pending
+                and resolution.phase is session_registry.Phase.RUNNING
                 and not resolution.live_executors
                 and self.release_by_owner is not None
                 and await self.release_by_owner(session_id, resolution)
             ):
                 released_record = await run_file_operation(session_registry.resolve, session_id)
                 if (
-                    released_record.state is not session_registry.Resolution.RELEASED
+                    released_record.phase not in session_registry.RELEASED_PHASES
                     or released_record.server_instance != resolution.server_instance
                     or released_record.recorded_turn_seq != resolution.recorded_turn_seq
                 ):
@@ -155,7 +154,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
         registration = await run_file_operation(session_registry.resolve, session_id)
         # pyfltr: allow-comment 書き手だった別の世代が解放した登録は書き直さない（書き手を1つに保つ）。
         owner_released = owner_released or (
-            registration.state is session_registry.Resolution.RELEASED
+            registration.phase in session_registry.RELEASED_PHASES
             and registration.server_instance is not None
             and registration.server_instance != session_registry.owner_server_instance()
         )
@@ -175,8 +174,12 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
         expected = resolution or registration
         orphaned = (
             isinstance(resume_state, RegistryResumeState)
-            and expected.state is session_registry.Resolution.TERMINAL
-            and (expected.inferred_terminal or expected.owner_process is not None and not _owned_by_this_server(expected))
+            and (
+                expected.phase is session_registry.Phase.INFERRED_END
+                or expected.phase is session_registry.Phase.ENDED
+                and expected.owner_process is not None
+                and not _owned_by_this_server(expected)
+            )
             and not owner_released
         )
         expected_owner = (expected.server_instance, None if expected.recorded_turn_seq is None else resume_state.turn_seq)
@@ -332,7 +335,7 @@ def _foreign_live_processes(session_id: str) -> list[session_registry.ProcessIde
         return []
     resolution = session_registry.resolve(session_id)
     own = session_registry.owner_process()
-    owned_terminal = resolution.state is session_registry.Resolution.TERMINAL and _owned_by_this_server(resolution)
+    owned_terminal = resolution.phase in session_registry.END_PHASES and _owned_by_this_server(resolution)
     candidates = [resolution.owner_process] if owned_terminal else [resolution.owner_process, *resolution.executor_processes]
     return [process for process in candidates if process is not None and process != own and process.exists()]
 
@@ -342,7 +345,7 @@ def stop_owned_terminal_executors(session_id: str) -> tuple[bool, list[str]]:
     if not shared_layout.valid_session_id(session_id):
         return False, []
     resolution = session_registry.resolve(session_id)
-    if resolution.state is not session_registry.Resolution.TERMINAL or not _owned_by_this_server(resolution):
+    if resolution.phase not in session_registry.END_PHASES or not _owned_by_this_server(resolution):
         return False, []
     stopped_any = False
     failures: list[str] = []

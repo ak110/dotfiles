@@ -218,8 +218,7 @@ class AgentsServerManager(manager_send.ManagerSend):
         resolution = await run_file_operation(session_registry.resolve, session_id)
         info = resolution.resume_info
         if (
-            resolution.state is not session_registry.Resolution.RUNNING
-            or resolution.resume_pending
+            resolution.phase is not session_registry.Phase.RUNNING
             or not resolution.executor_processes
             or resolution.live_executors
             or info is None
@@ -234,7 +233,7 @@ class AgentsServerManager(manager_send.ManagerSend):
         await self._publish_registry_terminal(session_id, info, "interrupted", interruption=None, expected=resolution)
         current = await run_file_operation(session_registry.resolve, session_id)
         if (
-            current.state is not session_registry.Resolution.TERMINAL
+            current.phase not in session_registry.END_PHASES
             or current.recorded_turn_seq != info.turn_seq
             or current.resume_info is None
             or current.resume_info.status != "interrupted"

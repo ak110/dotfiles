@@ -13,6 +13,8 @@
 `processed_wis`に入れるWIは次の操作を`commands`へ置く。
 
 - 個別指定なし: `atk wi adopt`か`atk wi reject`。
+  `WI:`trailerのあるcommitは、`--commit`を付けなくてもそのWIの`対応commit`に記録される。
+  `--commit`は、trailerで見つからない実装commit（trailerのないcommitや、要求を満たした他のWIのcommit）を指す時だけ付ける。
 - `<元WI>: 上流待ちで差し戻す・<上流WI>`: `atk wi set-dependencies <元WI> --add <上流WI>`の後に`atk wi return-to-inbox <元WI>`。
 - `成果を送らずに戻す`: 今回分のcommitを除き、最後を`atk wi return-to-inbox`とする。
   `hold`はユーザーが置く保留に限る。
