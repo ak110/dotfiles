@@ -39,9 +39,8 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             f"Git {available}への更新を、gitかGit Bashを使用中のため見送った。"
             "閉じてから、PowerShellかコマンドプロンプトで`update-dotfiles`を再実行する。"
         )
-    winget.logger.info(
-        log_format.format_status("git", f"{available}へ更新する。管理者の確認の画面が出たら許可する"), extra=log_format.SHOW
-    )
+    # 工程のログは終わった後にまとめて出るため、確認の画面より前に読めるよう直接表示する。  pyfltr: allow-comment
+    print(log_format.format_status("git", f"{available}へ更新する。管理者の確認の画面が出たら許可する"), flush=True)
     return post_apply_outcome.PostApplyOutcome(changed=winget.upgrade(_PACKAGE, tag="git", label="Git"))
 
 

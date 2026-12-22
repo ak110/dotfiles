@@ -6,6 +6,7 @@ import types
 import psutil
 import pytest
 
+from pytools import post_apply
 from pytools._internal import common, setup_git_windows, winutils
 
 _INSTALL = r"C:\Program Files\Git"
@@ -50,9 +51,22 @@ def _host(monkeypatch: pytest.MonkeyPatch) -> _Host:
     return host
 
 
-def test_interactive_run_upgrades(host: _Host) -> None:
-    assert setup_git_windows.run().changed is True
+def test_interactive_run_announces_confirmation_before_upgrade(
+    host: _Host, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shown: list[str] = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[1] == "upgrade":
+            shown.append(capsys.readouterr().out)
+        return host.run(command, **kwargs)
+
+    monkeypatch.setattr(common, "run_subprocess", run)
+    results, _ = post_apply.run(steps=[("Git", setup_git_windows.run)])
+
+    assert [result.changed for result in results] == [True]
     assert host.upgrades() == [_UPGRADE]
+    assert "2.57.0へ更新する。管理者の確認の画面が出たら許可する" in shown[0]
 
 
 def test_declined_confirmation_warns_and_continues(host: _Host, caplog: pytest.LogCaptureFixture) -> None:
@@ -74,13 +88,16 @@ def test_declined_confirmation_warns_and_continues(host: _Host, caplog: pytest.L
     ],
 )
 def test_nothing_is_shown_without_update(
-    host: _Host, caplog: pytest.LogCaptureFixture, listed: subprocess.CompletedProcess[str]
+    host: _Host,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    listed: subprocess.CompletedProcess[str],
 ) -> None:
     host.listed = listed
 
     outcome = setup_git_windows.run()
 
-    assert not outcome.changed and not outcome.notices and not caplog.text
+    assert not outcome.changed and not outcome.notices and not caplog.text and not capsys.readouterr().out
     assert not host.upgrades()
 
 
