@@ -44,6 +44,7 @@ dotfilesの作業ツリーのルートで実行する。
 AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
 ```
 
+- 全範囲の所要は約13〜32分である（ホストの負荷で変わる）。
 - 変数がないときは全体の範囲から`short`を実行し、`wide`と`deep`を`skip`にする。
 - `test_sequences_from_caller_only_wait_check_candidate_recovery`は範囲の指定とは別に毎回実行する。
   呼出元の除外だけで待っている状態を初期値とし、2点検分の候補復帰の有無と起動の結果を列挙する。
@@ -212,7 +213,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
 
 性質4・5・8だけが破れる変異は作っていない。
-`short`では監査役の起動が停止要求と回復を試す分岐の中だけで起き、従量課金の指定の欠落（性質11）は判定に入らない。
+`short`では監査役の起動が停止要求と回復を試す分岐の中だけで起き、従量課金の指定の欠落（性質11）は判定に入らない（`wide`で確かめる）。
 
 候補の復帰を無視する変異は、呼出元の除外だけで待つ状態から始める2点検の試験で検出する。
 `uv run --frozen python scripts/run_interleaving_mutants.py stage-candidate-return-ignored`でこの変異だけを実行できる。

@@ -3,12 +3,12 @@ name: atk-mode
 argument-hint: "[依頼|add-awi-by-user|implement|process-user-comments|process-wi|process-loop|intervene|review-session|export-session] [入力]"
 description: >
   agent-toolkitの共通規範と作業別の手順を示す。作業の前とセッションの圧縮後に起動する。
-  品質原則、ユーザーの方針、用語、場面ごとに使うスキルを示す。`/atk-mode <作業> [入力]`で作業を名指しできる。
+  品質原則、ユーザーの方針、用語、要望に合う手段の選び方を示す。`/atk-mode <作業> [入力]`で作業を名指しできる。
 ---
 
 # atk-mode
 
-agent-toolkitを使う担当が常に守る品質原則・ユーザー方針・用語定義と、作業場面ごとに起動するスキルの地図を示す。
+agent-toolkitを使う担当が常に守る品質原則・ユーザー方針・用語定義と、要望に合う手段の選び方を示す。
 細部の手順はエージェントの裁量に委ね、守る結果・中核手順・原則4の安全境界に集中する。
 
 ユーザーはあなたを愛している。
@@ -150,7 +150,7 @@ Codexの対話メイン・委譲先・組み込みの子は、process-loopのオ
 Claude Codeの対話メインは操作の区切りで明示圧縮する。
 Claude Codeの委譲先は`agent-toolkit:delegate/references/subagent.md`「返却と終了」で引き継ぎ、`process-loop`オーケストレーターは`atk wi process-loop handoff`で交代する。
 
-## 場面とスキル
+## 手段の選び方
 
 対話のメインは、通常の発話でも作業名を省いた`atk-mode`でも、手段を選ぶ前に要望がかなった状態と、それがいつ要るかを決める。
 ユーザーが決めた目的・要件・選好・認可と、起票だけ・照会だけ・公開しないなどの制限を守り、次の表で比べて間に合うように手段を組み合わせる。

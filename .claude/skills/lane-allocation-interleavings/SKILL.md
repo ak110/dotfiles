@@ -132,6 +132,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件で確かめる。
   `test_partial_integration_rejects_continuing_wi_commit_apart_from_deferred`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。
 - 延期観測の照合（`wi/deferred_merge.py`）は、部分クローンでは手元のGitオブジェクトだけを読み、replace参照と旧graftsを無視して祖先を判定する。
+  この判定は`lane_deferred_metadata_test.py`で確かめる。
 - 公開済みの系統を複数持つ構成（`lane_integration_published_test.py`）、残ったCLIを持つ構成（`lane_leftover_test.py`）、終わった担当が持つWI（`lane_claims_test.py`）はシナリオにない。
 - 引き渡し、要約と重なる差し戻し、統合の強制終了はシナリオになく、`lane_handoff_test.py`・`process_flow_returned_publication_e2e_test.py`・`process_flow_e2e_test.py`で確かめる。
 - 別の場所の所有の区別と、他会話リースの縮小・回収・統合・手動統合後の照合は`wi/lease_test.py`と`lane_foreign_lease_test.py`で確かめる。

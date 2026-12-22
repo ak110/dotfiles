@@ -2,14 +2,14 @@
 name: host-claude-code
 user-invocable: false
 description: >
-  Claude Codeで動いている時に、固有のツール・通知・hook・セッション間の連絡を扱う時に使う。
+  Claude Codeで動いている時に、遅延読込のツール、ユーザーへの確認、バックグラウンドタスクの完了、自分のセッションの記録、時刻を決めた予約を扱う時に使う。
 ---
 
 # Claude Codeホスト固有の扱い
 
 ## 目的
 
-Claude Code固有のツール入出力、バックグラウンドタスク、Code Mode、hook発火、ターン終了規約に合わせ、誤作動や通知取りこぼしを防ぐ。
+Claude Code固有のCode Mode、ユーザーへの確認、バックグラウンドタスク、ターンの終え方、セッションの記録、予約の扱いに合わせ、誤作動や通知取りこぼしを防ぐ。
 
 ## 主な手順
 

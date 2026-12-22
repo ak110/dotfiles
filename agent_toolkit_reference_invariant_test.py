@@ -129,7 +129,7 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     ]
     location = f"{source}:" + (f"{','.join(lines)}:" if lines else "")
     if _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
-        return f"{location} 廃止したスキル参照 {reference}。agent-toolkit:atk-mode/SKILL.md「場面とスキル」から移設先を選ぶ。"
+        return f"{location} 廃止したスキル参照 {reference}。今あるスキルの`description`から移設先を選ぶ。"
     if reference == f"{_PLUGIN_PREFIX}/share/session-conversation-extraction.md":
         return (
             f"{location} 廃止した参照 {reference}。"
