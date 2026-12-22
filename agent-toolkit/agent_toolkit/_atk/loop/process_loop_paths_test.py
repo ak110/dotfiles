@@ -25,6 +25,7 @@ from agent_toolkit._atk.loop import (
     place_status,
     publication_scope,
     runner,
+    supervisor_drain,
     supervisor_records,
 )
 from agent_toolkit._atk.loop import supervisor as sv
@@ -43,6 +44,8 @@ class _Agents:
         self.sent: list[tuple[str, str]] = []
         self.stopped: list[str] = []
         self.turns: list[Callable[[str], object]] = []
+        self.remains = [supervisor_records.Remains(0)]
+        self.disabled = 0
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         known = [k for k, _ in self.launches]
@@ -102,6 +105,16 @@ class _Agents:
 
     def stop_command(self, ident: str) -> None:
         raise AssertionError(ident)
+
+    def launch_status(self, key: str) -> supervisor_records.Launch:
+        raise AssertionError(key)
+
+    def drain_remains(self) -> supervisor_records.Remains:
+        return self.remains.pop(0) if len(self.remains) > 1 else self.remains[0]
+
+    def disable_service(self) -> str | None:
+        self.disabled += 1
+        return None
 
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str:
         raise AssertionError(title)
@@ -221,6 +234,32 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     assert state["orchestrator"] == "orch-1" and state["pending"] == [] and state["ingested"] == 1
     assert len(state["messages_done"]) == 1
     assert agents.stopped == []
+
+
+def test_drain_stops_the_run_after_the_work_and_the_next_run_starts_normally(
+    agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`stop --drain`は残る担当が終わるまで続けて自分で止まり、次の`run`は通常の巡回で始まる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(supervisor_drain, "CHECK_SECONDS", 0.0)
+    agents.remains = [supervisor_records.Remains(1, ("動いている担当: レーン1",)), supervisor_records.Remains(0)]
+    seen: list[tuple[int, str]] = []
+    agents.turns.append(lambda _session: seen.append(_atk(["wi", "process-loop", "stop", "--drain"], capsys)))
+    agents.turns.append(lambda _session: seen.append(_atk(["wi", "process-loop", "status", "--local"], capsys)))
+    _atk(["wi", "process-loop", "tell", "lane-01を先に統合する"], capsys)
+
+    code, out = _atk(["wi", "process-loop", "run"], capsys)
+
+    assert code == 0 and "終了待ちの仕事が全て終わった" in out
+    assert seen[0][0] == 0 and "終了待ちにした" in seen[0][1], seen
+    assert "終了待ち: 新しい仕事を受け付けない" in seen[1][1]
+    assert "ユーザーがこの場所を終了待ちにした" in agents.sent[1][1]
+    assert agents.disabled == 1 and agents.stopped == ["orch-1"] and len(agents.launches) == 1
+    assert not (runner.root() / "drain.json").exists()
+
+    agents.turns.append(lambda _session: _atk(["wi", "process-loop", "stop"], capsys))
+    _atk(["wi", "process-loop", "tell", "続ける"], capsys)
+    code, _ = _atk(["wi", "process-loop", "run"], capsys)
+    assert code == 0 and len(agents.launches) == 2 and "続ける" in agents.sent[-1][1]
 
 
 def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agents, capsys: pytest.CaptureFixture[str]) -> None:

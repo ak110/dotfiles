@@ -61,6 +61,8 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
     """
     shown = set() if shown is None else shown
     head = f"- [{item['id']}]"
+    if "drain" in item:
+        return f"{head} {_drain_text(item)}"
     if "lost" in item:
         return (
             f"{head} 待機記録が古い行を畳んだため、"
@@ -137,6 +139,18 @@ def item_line(item: PendingItem, shown: set[str] | None = None) -> str:
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
     return line + _improvement_note(item) + _predecessor_note(item)
+
+
+def _drain_text(item: PendingItem) -> str:
+    if item["drain"] == "resumed":
+        return "終了待ちが解除された。通常の巡回に戻り、新しいWIの割当とレーンの作成を再開する。"
+    if item["drain"] == "start":
+        return (
+            "ユーザーがこの場所を終了待ちにした。agent-toolkit:process-loop「終了待ち」に従う。"
+            "新しいWIの割当とレーンの作成をせず、動いているレーンの担当へ、着手中のWIだけを仕上げて未着手のWIに着手しないと伝える。"
+        )
+    rest = "".join(f"\n  - {line}" for line in item.get("remains", ()))
+    return f"終了待ちの停止を妨げる仕事が、担当のいないまま残っている。agent-toolkit:process-loop「終了待ち」で処置する。{rest}"
 
 
 def read_body(path: object) -> str | None:

@@ -199,8 +199,10 @@ class Wakes(Inbox):
         ):
             rotation = None
         cutoff, slot = process_loop_release.release_cutoff(now)
-        cutoff_due = st.last_wake_at < cutoff <= now and not any(
-            attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values()
+        cutoff_due = (
+            st.drain is None
+            and st.last_wake_at < cutoff <= now
+            and not any(attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values())
         )
         if cutoff_due:
             cutoff_due = publication_scope.release_due_here()

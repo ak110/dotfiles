@@ -1,5 +1,5 @@
 ---
-verified-digest: fde1a5e7a7cd0dedea8ef1499c6a46b9054bedfc98da90920d036b26182e2482
+verified-digest: c2d45f2b9a8a72b1e094f016a3354e9e3f1c9a785f64fc2b86938beeedcfb4cb
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -97,7 +97,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 ## 性質と害
 
-性質は、`docs/development/design-lane-allocation.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
+性質は、`docs/development/design-lanes.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
 代表AWI（20261207-114819-001.md、20261207-014301-001.md）の完成条件も根拠にした。
 
 | 性質 | 破れたときの害 | シナリオ |
@@ -270,12 +270,20 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 同日、lane-20261218-153034-003へ`develop`（a74d45f825）を取り込んだ後に、Linuxで全16シナリオを再実行し、違反はなかった（82.37秒）。
 同日、上の`develop`側の変更と、手順の実行を分けた変更（WI 20261218-153034-002）を合わせた後に、Linuxで全16シナリオに違反はなく、7変異を全て検出した。
 
+2026年12月22日、選定原本の候補数による上限の撤去と終了待ちを合わせ、Linuxで全16シナリオを再実行した。
+違反はなく、7つの変異を検出した。
+
 2026年12月22日、選定原本の候補数でレーン数の上限を狭める処理を外した（commit `727fd0c5fc`のWI）。
 Linuxで全16シナリオ（75.53秒）に違反はなく、7つの変異を検出した。
 上限は網羅検査では固定するため、候補50件で2本が稼働中のときに8件の選定で3本目を作れることは、`lane_allocation_test.py`で確かめる。
 同日、公開前の照合で、候補が公開先branchの先端と一致することの確認を、先端に含まれることの確認へ変えた（`lane_publication.py`、WI 20261222-114312-003）。
 Linuxで全16シナリオ（183.57秒）に違反はなく、変異`publication-ignores-state`を検出した。
 後続のレーンが統合した後の手前の候補の公開は、シナリオの統合が1本だけのため、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
+
+2026年12月22日、process-loopの終了待ちの間に、常駐のオーケストレーターとその担当からの新しいレーンの作成と未着手のWIの割り当てを拒む変更を入れた（`lane_create.py`・`lane_claims.py`、WI 20261221-101023-001）。
+検査の場所には終了待ちの記録がなく、拒否は通らない。
+Linuxで全シナリオを再実行し、違反はなかった。
+拒否する組は`agent-toolkit/agent_toolkit/_atk/loop/drain_test.py`で直接確かめる。
 
 ## 検査が働く証拠
 
@@ -348,3 +356,4 @@ Linuxで全16シナリオ（183.57秒）に違反はなく、変異`publication-
 変えたのは`lane_integration.py`と`lane_integration_input.py`である。
 事前確認は所有登録・統合先・branchを変えず、本実行の拒否の条件と共有状態の操作順も変えていない。
 Linuxで全16シナリオに違反はなく、変異`conversation-owner`を検出した（ほかの変異は実行していない）。
+同日、`develop`の終了待ちの変更（WI 20261221-101023-001）と合わせた後に、Linuxで全16シナリオ（56.56秒）を再実行し、違反はなかった。
