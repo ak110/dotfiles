@@ -28,8 +28,8 @@ from agent_toolkit._common.rejection import Check
 _ATTEMPTS = 3
 """他の場所の着手と競合した時に、状態を読み直して選び直す回数。  pyfltr: allow-comment"""
 
-_STARTABLE_WAITS = frozenset({"dependency-unmet-internal", "when-idle"})
-"""割り当てれば着手してよい待ち。同じリポジトリの先行を待つ項目と、後回しの印だけの項目を指す。  pyfltr: allow-comment"""
+_STARTABLE_WAITS = frozenset({"dependency-unmet-internal"})
+"""割り当てれば着手してよい待ち。同じリポジトリの先行を待つ項目を指す。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)

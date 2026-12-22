@@ -798,7 +798,7 @@ def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib
         child.wait()
 
 
-def test_status_reports_when_idle_awi_after_regular_work_is_complete(
+def test_status_counts_when_idle_awi_as_unassigned(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo_id = "example.test/team/queue"
@@ -821,7 +821,7 @@ def test_status_reports_when_idle_awi_after_regular_work_is_complete(
         data = json.loads(capsys.readouterr().out)
         return next(row["divisions"]["未割当"] for row in data["repositories"] if row["repo"] == repo_id)
 
-    assert count() == 1
+    assert count() == 2
     normal.write_text(normal.read_text(encoding="utf-8").replace("state: inbox", "state: adopted"), encoding="utf-8")
     git_repository.commit_all(notes, "regular work completed")
     assert count() == 1

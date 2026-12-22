@@ -1,5 +1,5 @@
 ---
-verified-digest: b803881f00c97db0e296f529b0758100fa9277c8c2de04d121741669052d36de
+verified-digest: f2f55569b2e3740bc3687187e039cf1d84ff8ed396f8aa43ed427be4c4d72d2c
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -138,6 +138,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - 別の場所の所有の区別と、他会話リースの縮小・回収・統合・手動統合後の照合は`wi/lease_test.py`と`lane_foreign_lease_test.py`で確かめる。
 - 待ちのあるWI、選定原本による割り当て、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。
 - 途中成果の記録から照合までは`process_flow_returned_publication_e2e_test.py`、延期は`process_flow_deferred_publication_e2e_test.py`で確かめる。
+- 後続のレーンが統合した後に手前の候補を公開するシナリオはなく、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
 - 公開のコマンドの工程の順と再開は`lane_publish_test.py`、計画の最終化は`lane_integration_plan_test.py`、必須検査の再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
 - 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
 - 回収した登録の集計（統合の組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）は`retired_lane_metrics_test.py`で確かめる。
