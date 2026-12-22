@@ -9,10 +9,10 @@ import os
 import pathlib
 import re
 from collections.abc import Callable, Container, Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._atk import lane_records, lane_report
-from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter, lease, observation_record, sync, waits
+from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter, lease, observation_record, partial_record, sync, waits
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
     WI_MERGE_KEYS,
@@ -21,7 +21,6 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_REJECTED,
     WI_TYPE_AWI,
 )
-from agent_toolkit._atk.wi.deferred_merge import observation_only as observation_only
 from agent_toolkit._atk.wi.formatters import parse_target_repo
 from agent_toolkit._atk.wi.layout import unique_dated_entry_path
 from agent_toolkit._atk.wi.readiness import applicable_cooldown_until
@@ -31,6 +30,39 @@ from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
 
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+type Disposition = Literal["adopted", "rejected", "observation", "partial"]
+
+
+def disposition(
+    state: str,
+    text: str,
+    *,
+    planned: Disposition | None = None,
+    recorded: Callable[[set[str]], bool] | None = None,
+) -> Disposition | None:
+    """統合と公開で使う、WI 1件の処置の区分を返す。未処置ならNoneを返す。  pyfltr: allow-comment
+
+    統合の前は採否も途中成果の記録もまだ実行していないため、これから行う処置を`planned`で渡す。
+    `recorded`は、途中成果の統合記録が示すcommitが調べる範囲を含むかを返す。範囲は統合と公開で違うため、呼び出し側が決める。
+    """
+    if state == WI_STATE_ADOPTED:
+        return WI_STATE_ADOPTED
+    if state == WI_STATE_REJECTED:
+        return WI_STATE_REJECTED
+    if planned is not None:
+        return planned
+    if deferred_merge.observation_only(text):
+        return "observation"
+    if recorded is not None and (heads := partial_record.heads(text)) and recorded(heads):
+        return "partial"
+    return None
+
+
+def declared_disposition(row: dict[str, Any]) -> Disposition | None:
+    """`commands: []`の行が宣言する処置を返す。  pyfltr: allow-comment"""
+    return "partial" if row.get("partial_continue") is True else None
 
 
 def deferred_commit(
@@ -45,7 +77,7 @@ def deferred_commit(
     repo, kind, state, text = entry
     if row["name"] not in assigned or row["commands"] or repo != repository or kind != "awi" or state != WI_STATE_PROCESSING:
         return None
-    return deferred_merge.observed_commit(text)
+    return deferred_merge.observed_commit(text) if disposition(state, text) == "observation" else None
 
 
 def observed_deferred_wis(
@@ -54,7 +86,7 @@ def observed_deferred_wis(
     """最新の観測再開記録の実装commitが承認HEADに含まれる延期の候補を、WI名から（状態、実装commit）で返す。
 
     割当内で`commands: []`の行、同じリポジトリのAWIで、最新の観測再開記録が反映後の観測だけを残すWIを対象とし、
-    採用・不採用で終えたWIを除き、状態は問わない（`processing`でない候補を統合前に拒否するため）。
+    採用・不採用で終えたWIと、行が途中成果と宣言したWIを除き、状態は問わない（`processing`でない候補を統合前に拒否するため）。
     原本の無いWIは含めない。  pyfltr: allow-comment
     """
     rows = {row["name"]: row for row in manifest["wis"] if row["name"] in assigned and not row["commands"]}
@@ -67,8 +99,9 @@ def observed_deferred_wis(
     repository = git_remote.resolve_repo_identifier(str(tree))
     result = {}
     for path, repo, text, state, kind in found:
-        # 採用・不採用で終えたWIは延期にならないため、候補に含めない。  pyfltr: allow-comment
-        if repo != repository or kind != "awi" or state in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
+        if repo != repository or kind != "awi":
+            continue
+        if disposition(state, text, planned=declared_disposition(rows[path.name])) != "observation":
             continue
         commit = deferred_merge.observed_commit(text)
         if commit is None or not _OID.fullmatch(commit):
@@ -470,12 +503,13 @@ def integrating_deferred_problems(
     continuing = []
     result = []
     for name in names:
-        if rows[name].get("partial_continue") is True:
-            continue
         entry = texts.get(name)
-        if entry is None or entry[2] in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
+        if entry is None:
             continue
-        if name not in processed and not observation_only(entry[3]):
+        settled = disposition(entry[2], entry[3], planned=declared_disposition(rows[name]))
+        if settled in {"adopted", "rejected", "partial"}:
+            continue
+        if name not in processed and settled is None:
             continuing.append(f"{name}（状態 {entry[2]}）")
         elif deferred_commit(rows[name], assigned, entry, repository) not in span:
             result.append(

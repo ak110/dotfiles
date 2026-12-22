@@ -1,5 +1,5 @@
 ---
-verified-digest: 43f02f4236ea62cdfd0bf0d7a88e2fcd24616955ee5e28d84091764c3ad44e52
+verified-digest: 7443bf179e9985bb41abc8485532d3b8c3ab56f342f845a4d972ade33e5afab9
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -169,6 +169,11 @@ Linuxで全シナリオ（16件、116秒）に違反はなく、変異`conversat
 2026年12月22日、同じ変更について、残りの変異4件を`scripts/run_interleaving_mutants.py`で実行し、4件とも検出された。
 所要は`publication-ignores-state`が37.8秒、`discard-keeps-started`が7.1秒、`claim-local`が2.3秒、`stale-publisher`が1.9秒である。
 上の61.8秒の実行から、本書の対象のコードは変わっていない。
+
+2026年12月22日、WI 1件の処置の区分を`lane_deferred.disposition`に、担当の終了の判定を登録簿の区分にまとめた（WI 20261222-114526-002）。
+途中成果と宣言したWIは、反映後の観測の再開記録が残っていても、統合の全工程で延期と扱わない。
+Linuxで全16シナリオ（78.55秒）に違反はなく、7つの変異を検出した。
+どのシナリオも途中成果の宣言を通らないため、区分は`lane_disposition_test.py`で確かめる。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

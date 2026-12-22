@@ -14,13 +14,12 @@ import pathlib
 import re
 import subprocess
 import sys
-from collections.abc import Sequence
-from typing import Literal, NotRequired, TypedDict
+from collections.abc import Mapping, Sequence
+from typing import NotRequired, TypedDict
 
 from agent_toolkit._atk import config_repositories, lane_deferred, lane_records
 from agent_toolkit._atk.outcome import report_failure, report_warning
 from agent_toolkit._atk.wi import branches, entries, partial_record
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
@@ -28,9 +27,6 @@ from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
 
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
-
-
-type Settlement = Literal["adopted", "rejected", "observation", "partial"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,25 +39,21 @@ class TrailerWi:
     name: str
     commits: frozenset[str]
     state: str | None
-    settlement: Settlement | None
+    settlement: lane_deferred.Disposition | None
 
     def describe(self) -> str:
         return f"{self.name}（状態 {self.state or '原本なし'}）: {', '.join(sorted(self.commits))}"
 
 
-def _settlement(work: pathlib.Path, commits: frozenset[str], state: str, text: str) -> Settlement | None:
-    if state == WI_STATE_ADOPTED:
-        return WI_STATE_ADOPTED
-    if state == WI_STATE_REJECTED:
-        return WI_STATE_REJECTED
-    if lane_deferred.observation_only(text):
-        return "observation"
-    if heads := partial_record.heads(text):
+def _settlement(
+    work: pathlib.Path, commits: frozenset[str], state: str, text: str, planned: lane_deferred.Disposition | None
+) -> lane_deferred.Disposition | None:
+    def recorded(heads: set[str]) -> bool:
         # pyfltr: allow-comment 別のリポジトリのcommitを示す記録は、この範囲を含まないものとして読み飛ばす。
         rest = lane_records.git(work, "rev-list", "--ignore-missing", *sorted(commits), *(f"^{head}" for head in sorted(heads)))
-        if commits.isdisjoint(rest.splitlines()):
-            return "partial"
-    return None
+        return commits.isdisjoint(rest.splitlines())
+
+    return lane_deferred.disposition(state, text, planned=planned, recorded=recorded)
 
 
 def _publication_names(traced: dict[str, set[str]]) -> dict[str, set[str]]:
@@ -81,10 +73,17 @@ def _publication_names(traced: dict[str, set[str]]) -> dict[str, set[str]]:
 
 
 def trailer_wis(
-    work: pathlib.Path, base: str, head: str, published: Sequence[str] = (), *, for_publication: bool = False
+    work: pathlib.Path,
+    base: str,
+    head: str,
+    published: Sequence[str] = (),
+    *,
+    for_publication: bool = False,
+    planned: Mapping[str, lane_deferred.Disposition | None] | None = None,
 ) -> list[TrailerWi]:
     """`base`から`head`までのcommitのtrailerが示すWIと、その処置を名前順に返す。
 
+    統合の前は、これから行う処置を`planned`へWI名ごとに渡す。
     `published`（`published_heads`の結果）に含まれるcommitは、新たに送る作業ではないため数えない。  pyfltr: allow-comment
     """
     traced = lane_deferred.wi_commits(work, base, head, published)
@@ -97,7 +96,9 @@ def trailer_wis(
     for name, oids in sorted(traced.items()):
         commits = frozenset(oids)
         state, text = texts.get(name, (None, ""))
-        result.append(TrailerWi(name, commits, state, None if state is None else _settlement(work, commits, state, text)))
+        plan = (planned or {}).get(name)
+        settlement = None if state is None else _settlement(work, commits, state, text, plan)
+        result.append(TrailerWi(name, commits, state, settlement))
     return result
 
 
@@ -206,7 +207,7 @@ def published_heads(work: pathlib.Path, branch: str) -> tuple[str, ...]:
 
 class PublicationWi(TypedDict):
     name: str
-    settlement: Settlement | None
+    settlement: lane_deferred.Disposition | None
 
 
 class Publication(TypedDict):
