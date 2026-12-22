@@ -213,11 +213,11 @@ class _Records:
                 return f"登録簿の記録を読めない（{session_id}）"
             if not ours(session_registry.recorded_server_instance(payload)):
                 continue
+            # pyfltr: allow-comment 解放済みの記録は`terminal`を外側に持たないため、`terminal`より先に見分ける。
+            if session_registry.resolve_payload(session_id, payload).state is session_registry.Resolution.RELEASED:
+                continue
             if payload.get("terminal") is not True:
                 return f"実行中か自動再開を待つ担当（{session_id}）"
-            resolution = session_registry.resolve_payload(session_id, payload)
-            if resolution.state is session_registry.Resolution.RELEASED:
-                continue
             state = self._result_state(session_id, payload.get("turn_seq"))
             if state == "unreadable":
                 return f"ファイルの結果を読めない（{session_id}）"

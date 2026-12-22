@@ -11,6 +11,7 @@ import psutil
 import pytest
 
 from agent_toolkit._common import process_scan, process_tree
+from agent_toolkit._testing import helpers
 
 pytestmark = [pytest.mark.windows, pytest.mark.real_host]
 
@@ -29,11 +30,11 @@ def test_cancelled_run_reclaims_owned_child_before_returning(tmp_path):
 
     def cancel_after_child_starts():
         deadline = time.monotonic() + 10
-        while not pids.exists() and time.monotonic() < deadline:
+        while (published := helpers.read_published(pids)) is None and time.monotonic() < deadline:
             time.sleep(0.02)
         try:
-            if pids.exists():
-                known.extend(psutil.Process(int(pid)) for pid in pids.read_text().split())
+            if published is not None:
+                known.extend(psutil.Process(int(pid)) for pid in published.split())
         finally:
             cancelled.set()
 
@@ -78,9 +79,10 @@ def _cancel_after_root_exits(pids: pathlib.Path, cancelled: threading.Event, hol
     def run() -> None:
         try:
             deadline = time.monotonic() + 20
-            while not pids.exists() and time.monotonic() < deadline:
+            while (published := helpers.read_published(pids)) is None and time.monotonic() < deadline:
                 time.sleep(0.02)
-            root_pid, holder_pid = map(int, pids.read_text().split())
+            assert published is not None, "起点と孫のPIDが公開されなかった"
+            root_pid, holder_pid = map(int, published.split())
             with contextlib.suppress(psutil.NoSuchProcess):
                 holders.append(psutil.Process(holder_pid))
             with contextlib.suppress(psutil.NoSuchProcess):

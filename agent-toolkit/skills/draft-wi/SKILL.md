@@ -71,6 +71,7 @@ H1と直下の第1文だけで、作業完了後に何がどう変わるかの�
 #### 起草完了の条件
 
 投入前の読み直しで本文単体の自明性を確かめ、新規は`atk wi add --body-file <絶対パス>`、更新は`atk wi edit <ファイル名> --body-file <絶対パス>`（詳細化は`--detail`）で保存し終了コード0とpush反映を確認する。
+新規AWIは`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」で方針確認の要否を決め、要るなら`--confirm-plan`を付ける。
 調査基点を固定した新規AWIは`--target-repo <宛先worktree> --draft-base <ブランチ> <完全OID>`を付ける。
 宛先を調べ直した本文置換では宛先で`--draft-base`を指定し、保存後に`target_repo`と`target_commit`を照合する。
 着手前の待ちがある新規AWIは、先行依存・冷却期限・再確認のうち該当する指定を初回の保存に含める。
