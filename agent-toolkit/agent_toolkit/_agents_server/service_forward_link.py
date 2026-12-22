@@ -26,6 +26,11 @@ from agent_toolkit._common.next_action import with_next_action
 
 _STALL_SECONDS = 10.0
 PROBE_SECONDS = 10.0
+START_WAIT_SECONDS = 210.0
+"""`start`の応答を、最初の生存確認の失敗から待つ秒数。  pyfltr: allow-comment
+
+2026-12-22の記録では、時間切れの後に出し直した`start`が成功するまで最大185秒だった。
+"""
 
 
 def _probe(target: service_types.GenerationTarget) -> str | None:
@@ -165,6 +170,7 @@ class Forwarder:
         self.progress = 0
         self.target: service_types.GenerationTarget | None = None
         self.sent_at: dict[str | int, float] = {}
+        self._start_stalls: dict[str | int, tuple[float, str]] = {}
         self.delivery_deadlines: dict[str | int, service_forward_delivery.DeliveryDeadline] = {}
         self._peer_health = service_forward_delivery.PeerHealth()
         self.abandoned: set[str | int] = set()
@@ -210,7 +216,13 @@ class Forwarder:
 
     def _watch_once(self) -> bool:
         with self.condition:
-            self.condition.wait(_STALL_SECONDS / 2)
+            pause = min(
+                [
+                    _STALL_SECONDS / 2,
+                    *(at + START_WAIT_SECONDS - time.monotonic() for at, _error in self._start_stalls.values()),
+                ]
+            )
+            self.condition.wait(max(pause, 0.0))
             if self.closed or self.input_closed:
                 return False
             now = time.monotonic()
@@ -221,8 +233,12 @@ class Forwarder:
                 and ((deadline := self.delivery_deadlines.get(key)) is None or now >= deadline.probe_at)
             ]
             target, peer, health = self.target, self.peer, self._peer_health
+            overdue = {key: error for key, (at, error) in self._start_stalls.items() if now - at >= START_WAIT_SECONDS}
         if not stale or target is None:
             return True
+        # 生存確認だけが通り続けても、応答のない`start`を期限より長く待たせない。  pyfltr: allow-comment
+        for identifier, reason in overdue.items():
+            self._abandon([identifier], target, reason, START_WAIT_SECONDS)
         started_at = time.monotonic()
         error = _probe(target)
         if peer is not None:
@@ -233,32 +249,47 @@ class Forwarder:
             if self.peer is not peer or self._peer_health is not health:
                 return True
             expired = [(key, item) for key, item in self.delivery_deadlines.items() if item.at <= time.monotonic()]
-            abandoned = [
-                (key, self.pending.pop(key), self._pending_tool_calls.pop(key, (None, False, None, None, None)))
-                for key in stale
-                if key in self.pending and key not in self.delivery_deadlines
-            ]
-            for identifier, _method, _tool_info in abandoned:
-                self.sent_at.pop(identifier, None)
-                self._pending_initialization.pop(identifier, None)
-                self.abandoned.add(identifier)
+            abandoned = []
+            for key in stale:
+                if key not in self.pending or key in self.delivery_deadlines:
+                    continue
+                if self._pending_tool_calls.get(key, ("",))[0] == "start":
+                    self._start_stalls.setdefault(key, (time.monotonic(), error))
+                else:
+                    abandoned.append(key)
         for identifier, deadline in expired:
             self._expire_delivery(identifier, deadline)
-        for identifier, method, (tool_name, has_start_observation, delivery_id, session_id, _fingerprint) in abandoned:
+        self._abandon(abandoned, target, error, _STALL_SECONDS)
+        return True
+
+    def _abandon(
+        self, identifiers: list[str | int], target: service_types.GenerationTarget, error: str, waited_seconds: float
+    ) -> None:
+        with self.condition:
+            requests = [
+                (key, self.pending.pop(key), self._pending_tool_calls.pop(key, (None, False, None, None, None)))
+                for key in identifiers
+                if key in self.pending
+            ]
+            for identifier, _method, _tool_info in requests:
+                self.sent_at.pop(identifier, None)
+                self._start_stalls.pop(identifier, None)
+                self._pending_initialization.pop(identifier, None)
+                self.abandoned.add(identifier)
+        for identifier, method, (tool_name, has_start_observation, delivery_id, session_id, _fingerprint) in requests:
             self.output(
                 service_forward_delivery.stalled_response(
                     identifier,
                     method,
                     target,
                     error,
-                    _STALL_SECONDS,
+                    waited_seconds,
                     tool_name=tool_name,
                     has_start_observation=has_start_observation,
                     delivery_id=delivery_id,
                     session_id=session_id,
                 )
             )
-        return True
 
     def _expire_delivery(self, identifier: str | int, deadline: service_forward_delivery.DeliveryDeadline) -> None:
         with self.condition:
@@ -291,6 +322,7 @@ class Forwarder:
             self._pending_tool_calls.clear()
             self.condition.notify_all()
             self.sent_at.clear()
+            self._start_stalls.clear()
             self._clear_delivery_deadlines()
             self.abandoned.clear()
             self.local_replies.clear()
@@ -379,6 +411,7 @@ class Forwarder:
             self.abandoned.add(identifier)
         self._pending_tool_calls.pop(identifier, None)
         self.sent_at.pop(identifier, None)
+        self._start_stalls.pop(identifier, None)
         self._pending_initialization.pop(identifier, None)
         if (deadline := self.delivery_deadlines.pop(identifier, None)) is not None:
             deadline.cancel()
@@ -658,6 +691,7 @@ class Forwarder:
                     self.pending.pop(message["id"], None)
                     tool_info = self._pending_tool_calls.pop(message["id"], None)
                     self.sent_at.pop(message["id"], None)
+                    self._start_stalls.pop(message["id"], None)
                     self.progress += 1
                     initialize = self._pending_initialization.pop(message["id"], None)
                     self.condition.notify_all()

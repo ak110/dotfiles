@@ -1,5 +1,5 @@
 ---
-verified-digest: a2b8671b2e9938d8def3a99a0c666c63ea422950056e6b7fe1ed4fc970d72c15
+verified-digest: bfc138235a3e2f5836eff05f17cf47ed91c49b0f14001fa698f7172f32f5a5b1
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -153,6 +153,11 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 旧接続が応答しないときの受信の終了と次の要求は、別に`service_forward_link_test.py`と`service_forward_redirect_test.py`でパイプを使って確かめる。
 
 ## 結果
+
+2026年12月22日、`start`の応答を最初の生存確認の失敗から210秒まで待つよう変えた（WI 20261222-105318-001）。
+Linuxで68件を実行して違反はなかった。
+性質とモデルは変えていない。
+期限と遅れた応答の扱いは`service_forward_start_wait_test.py`の単体の試験が確かめる。
 
 2026年12月22日、commit `654380c699`のWIに基づく性質9を加え、Linuxで網羅検査54件と接続・切替の試験14件が成功した。
 `ignore-cancel`、`receive-ignores-redirect`、`denied-as-absent`、`no-recovery-launch`の4変異を検出した。
