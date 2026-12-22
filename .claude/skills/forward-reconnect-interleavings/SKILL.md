@@ -1,5 +1,5 @@
 ---
-verified-digest: 5f1336fcaf6e4df7761bf267d1223c19fa5845caf26864807ff1dcfaff7433a9
+verified-digest: 81808ca8f885befa24cdb9633a56ac08e7695dcbc5330504c8def1c9133c7eca
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -160,6 +160,10 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 - 接続先の配布物の選び方（`service_forward_distribution_test.py`）。
 - `start`の応答を待つ期限と、遅れた応答の扱い（`service_forward_start_wait_test.py`）。
 - 閉じられない資源の登録が元の世代に残るかの判定（`service_coordinator_unmoved_test.py`）。
+- 接続口を閉じた旧世代が退役を記録する前に新世代が終了し、受付の復元が動く順序。
+  旧世代の終了処理（`begin_stop`・閉鎖・退役・終了）と、新世代の終了・復元・再起動の35通りを試す。
+  試験は`service_generations_test.py`の`test_acceptance_never_returns_to_generation_that_closed_its_endpoint`である。
+  実プロセスの再接続は`service_shutdown_order_test.py`の`test_modern_forwarder_lists_after_second_generation_change`が確かめる。
 - 終了の判定の区分（`service_adoption.py`は`turn_phase_test.py`、`service_session_move.py`は`service_session_move_test.py`）。
   `service_session_move.py`の解放の区分（`RELEASED_PHASES`）は試験で確かめていない。
 
