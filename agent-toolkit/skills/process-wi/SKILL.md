@@ -28,8 +28,8 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 
 #### レーン分けと配分
 
-マージ用AWIの選定・統合・公開は、公開担当が未設定か、自分が公開担当の場所の常駐である時に限る。
-会話から起動した時は、公開担当と同じ場所でも、担当の常駐の停止を確かめた時に限る（応答なしや照会先なしは停止ではない）。
+マージ用AWIの選定・統合・公開は、公開担当が未設定なら行ってよい。
+設定済みの時は、常駐なら自分の場所が公開担当の時、会話から起動したなら担当の常駐の停止を確かめた時に限る（同じ場所でも確かめる。応答なしや照会先なしは停止ではない）。
 公開担当は`atk config repos list`、稼働は`atk wi process-loop status`で確かめる。
 それ以外は通常レーンを`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従い渡す。
 割り当ての順は`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。

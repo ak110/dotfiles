@@ -240,6 +240,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 ## 欠陥と検証の誤りの区別
 
+反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 起こらない手順がある時に疑う検査の枠組みは、`World`と`events`である。
 作成時には、性質8が解除を待つ上限にも当たって失敗し、仕様に合わせて性質の側を直した。
 

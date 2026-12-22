@@ -116,7 +116,7 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 
 ### 網羅検査の変異と記録
 
-`-interleavings`で終わる7つのスキルに共通の手順である。
+`-interleavings`で終わる全スキルに共通の手順である。
 変異の一覧、反例の読み方、対象に固有の追従は各スキルに置く。
 
 - 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で各スキルの変異を1つずつ適用し、検査が失敗することを確かめる。

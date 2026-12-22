@@ -108,6 +108,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 
 ## 欠陥と検証の誤りの区別
 
+反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例の各行は、主体と、その主体が実行した手順の名前である。
 起こらない手順がある時に疑う検査の枠組みは、`_instrument`の差し替え、`_FakeStorage`、前提である。
 

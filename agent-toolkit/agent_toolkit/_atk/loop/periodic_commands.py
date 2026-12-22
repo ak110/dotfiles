@@ -125,7 +125,7 @@ def _alerts(context: Context) -> CommandResult:
     return report.result(urgent=bool(submitted))
 
 
-def _running_publishers(context: Context, report: _Report) -> list[pathlib.Path | None]:
+def _running_publishers(context: Context, report: _Report) -> list[publication_workers.Publisher]:
     args = ["agents", "list", "--json"]
     result = _atk(context, args)
     if result.returncode:
@@ -184,8 +184,9 @@ def _publication(context: Context) -> CommandResult:
     ]
     if unpublished:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
-    unfinished = list(boot_state.publications(context.directory.parent))
-    if unfinished and not publishers:
+    records = boot_state.publication_records(context.directory.parent)
+    unfinished = list(boot_state.publications(path for path in records if not publication_workers.holds(publishers, path)))
+    if unfinished:
         report.reasons.append(f"前回の反映が終わっていない公開が{len(unfinished)}件ある")
         report.outputs += unfinished
     lanes = _atk(context, ["lane", "delete", "--list", "--summary"])

@@ -216,6 +216,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 
 ## 欠陥と検証の誤りの区別
 
+反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例の各行は、主体と、その主体が止まった手順の名前である。
 手順の名前は、`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`write`、`commit`と、WIの状態を扱う`read-queue`、`start-processing`、`return-to-inbox`、`start-elsewhere`である。
 統合の順番の反例は`lane-01:enter → lane-02:enter`の形で、`enter`（並ぶか確かめる）、`integrate`（統合）、`fail`（CIの失敗）、`block`（`blocked`の報告）、`fix`（候補の直し）、`die`（担当の終了）を使う。

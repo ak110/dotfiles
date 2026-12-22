@@ -78,7 +78,7 @@ def test_the_publisher_is_told_by_its_role_and_repository(
 ) -> None:
     """役割で起動した担当は名前によらず見分け、別のリポジトリの公開とは分ける。  pyfltr: allow-comment"""
     git(worktree, "commit", "--allow-empty", "-m", "second")
-    launch = types.SimpleNamespace(task_role=f"/plugin/skills/delegate/roles/{role}.subagent.md")
+    launch = types.SimpleNamespace(task_role=f"/plugin/skills/delegate/roles/{role}.subagent.md", prompt="")
     info = types.SimpleNamespace(launch_info=launch, cwd=str(worktree / where))
     monkeypatch.setattr(session_registry, "resolve", lambda _session: types.SimpleNamespace(resume_info=info))
     _publication(atk)
@@ -112,10 +112,33 @@ def test_publication_hands_over_an_unfinished_reflection(
     pending = context.directory.parent / "publications" / "dotfiles" / "pending.md"
     pending.parent.mkdir(parents=True)
     pending.write_text("反映待ち", encoding="utf-8")
-    assert list(boot_state.publications(context.directory.parent))
+    assert boot_state.publication_records(context.directory.parent) == [pending]
     _publication(atk)
     result = periodic_commands.execute("publication", context)
     assert result.handoff and "反映待ち" in result.text
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_an_unfinished_reflection_waits_only_for_the_publisher_holding_its_record(
+    context: periodic_commands.Context,
+    atk: _Atk,
+    worktree: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    held: bool,
+) -> None:
+    """別の公開の担当が動いていても、担当のいない反映待ちは知らせる。  pyfltr: allow-comment"""
+    pending = context.directory.parent / "publications" / "dotfiles" / "pending.md"
+    pending.parent.mkdir(parents=True)
+    pending.write_text("反映待ち", encoding="utf-8")
+    record = pending if held else pending.parent.parent / "other" / "pending.md"
+    launch = types.SimpleNamespace(
+        task_role="/plugin/skills/delegate/roles/publication.subagent.md", prompt=f"引き継ぎ記録先: {record}（継続）"
+    )
+    info = types.SimpleNamespace(launch_info=launch, cwd=str(worktree / "../other"))
+    monkeypatch.setattr(session_registry, "resolve", lambda _session: types.SimpleNamespace(resume_info=info))
+    _publication(atk)
+    atk.reply("agents list --json", {"sessions": [{"session_id": "child", "status": "running", "label": "publication"}]})
+    assert periodic_commands.execute("publication", context).handoff is not held
 
 
 @pytest.mark.parametrize(

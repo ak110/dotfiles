@@ -206,6 +206,7 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 
 ## 欠陥と検証の誤りの区別
 
+反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例は、手順の名前の列である。
 起こらない手順がある時に疑う検査の枠組みは、シナリオの順序、代用、前提である。
 

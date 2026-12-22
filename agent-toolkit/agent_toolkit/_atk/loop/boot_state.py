@@ -42,7 +42,11 @@ def text(directory: pathlib.Path, private_notes: pathlib.Path, supervisor_id: st
         ),
         _part("レーン", "atk lane delete --list", lambda: _lanes(supervisor_id, now, visible)),
         agents,
-        _part("完了していない公開", "process-loop/publications/*/pending.md", lambda: publications(directory.parent)),
+        _part(
+            "完了していない公開",
+            "process-loop/publications/*/pending.md",
+            lambda: publications(publication_records(directory.parent)),
+        ),
     ]
     return "\n\n".join(parts) + "\n"
 
@@ -111,10 +115,15 @@ def _agents(supervisor_id: str, visible: set[str]) -> Iterable[str]:
         yield f"- {row.get('label') or '名前なし'}: {row['session_id']}（{'、'.join(filter(None, facts))}）"
 
 
-def publications(loop: pathlib.Path) -> Iterable[str]:
-    """完了していない公開の記録を新しい順に返す。長い記録は件名と末尾の行だけにする。  pyfltr: allow-comment"""
+def publication_records(loop: pathlib.Path) -> list[pathlib.Path]:
+    """完了していない公開の記録の、新しい順。  pyfltr: allow-comment"""
     paths = (loop / "publications").glob("*/pending.md")
-    for path in sorted(paths, key=lambda path: (path.stat().st_mtime, path), reverse=True):
+    return sorted(paths, key=lambda path: (path.stat().st_mtime, path), reverse=True)
+
+
+def publications(records: Iterable[pathlib.Path]) -> Iterable[str]:
+    """公開の記録の本文。長い記録は件名と末尾の行だけにする。  pyfltr: allow-comment"""
+    for path in records:
         body = path.read_text(encoding="utf-8", errors="replace").strip()
         lines = body.splitlines()
         if len(body.encode()) > PENDING_FULL_BYTES:

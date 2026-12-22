@@ -144,6 +144,7 @@ WI 20261129-171031-001の完成条件も根拠にした。
 
 ## 欠陥と検証の誤りの区別
 
+反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例は、主体の手順の名前の列である。
 起こらない手順がある時に疑う検査の枠組みは、`_build`の代用、`_decide`の公開元の判断、`_persist`、前提である。
 例えば、公開元が成功した準備に取消を送る順序は実際の`publish`では起こらない。

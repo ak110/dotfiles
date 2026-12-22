@@ -61,7 +61,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 ## 検査が働く証拠
 
-毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
+変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 変異は、変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
 
 - `resend-taken`: 会話の記録を見ずに、送った後の追送を送り直す。
@@ -75,8 +75,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 ## 追従
 
-対象を変えたら、上の全範囲と`uv run --frozen python scripts/run_interleaving_mutants.py resend-taken drop-late-send leave-open-on-close consume-before-print`を実行する。
-失敗したら、反例の「届く位置」と「止める位置」をコードの書き込みの順に置き換え、実際に起こる順序かを確かめる。
-起こらない順序なら検査の前提を直し、起こる順序なら`agent-basics:bugfix`で直す。
+対象を変えたら、上の全範囲を実行する。
+反例の扱いと、記録の更新・対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+反例は、「届く位置」と「止める位置」をコードの書き込みの順に置き換えて読む。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。
-成功を確かめた後に、`uv run --frozen pyfltr verification-sync --update .claude/skills/runner-agent-interleavings/SKILL.md`で記録を進める。

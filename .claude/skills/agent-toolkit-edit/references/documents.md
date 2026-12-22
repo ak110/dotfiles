@@ -25,7 +25,8 @@
 - `agent-toolkit/skills/atk-mode/references/workflow-overview.md`は、エージェントの作業工程の契約を定める。
   ユーザーの運用形態、WIの登録方法、回答の操作が変わるときは、`docs/guide/claude-code-workflows.md`「推奨ワークフロー」も同じ変更でそろえる。
 - `docs/guide/claude-code-models.md`「設定確認」は、ユーザーが実行する確認のコマンド、期待する結果、復旧の手順が変わるときに直す。
-- `.chezmoi-source/dot_codex/AGENTS.md`の生成元は`dotfiles-repo-layout`にあり、Codexのメインへは入口`agent-toolkit:atk-mode`をSessionStartのhook案内で届ける。
+- `.chezmoi-source/dot_codex/AGENTS.md`は`.chezmoi-source/dot_claude/rules/myprojects-common.md`から生成する。
+  Codexのメインへは入口`agent-toolkit:atk-mode`をSessionStartのhook案内で届ける。
   `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
 - 入口`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
   各起動の区分へ届く文書は`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」で確かめる。

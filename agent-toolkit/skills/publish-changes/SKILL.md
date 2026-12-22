@@ -67,7 +67,7 @@ git -C <対象リポジトリの絶対パス> log --oneline origin/<取り込む
 ### CI失敗の証拠と対処
 
 `wait-ci`保存ログやジョブ単位API（64KiB欠落があり得る`gh run view --log-failed`は避ける）で全失敗ジョブを調べ、原因と今回変更への帰属を`agent-basics:bugfix`で切り分ける。
-今回変更起因および公開阻害欠陥は修正し、前回失敗したジョブを含む新しいbaselineで再監視する。
+今回変更起因および公開阻害欠陥は修正し、push前に新しいbaselineを作って再監視し、前回失敗したジョブが新しい実行に含まれて成功したことを確かめる。
 無関係な失敗は`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
 push済みブランチでamend/fixup＋`--force-with-lease`を使えるのは、リモートHEAD指し先でなくforce push禁止でもなく他ブランチ未包含の作業ブランチに限る。
 3条件を1つでも満たさない場合は通常commitを積む。

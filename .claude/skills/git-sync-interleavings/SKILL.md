@@ -263,6 +263,7 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 
 ## 欠陥と検証の誤りの区別
 
+反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例の各行は、主体と、その主体が実行したGitのコマンドである。
 起こらない手順がある時に疑う検査の枠組みは、`_git_op`の分類、`_atk_update`の流れ、前提である。
 
