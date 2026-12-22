@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import time
+import typing
 
 import playwright.async_api
 import pytest
@@ -43,8 +44,6 @@ def _observe_codex(now: float, stock: int | None) -> None:
                 contract="pro",
             )
         ],
-        setting_signature="auto-reset",
-        active_seconds=0,
     )
 
 
@@ -231,3 +230,50 @@ async def test_settings_target_only_the_selected_account(
     await expect(remote.locator(".settings-row-note")).to_have_text("実効値: true（アカウントの設定）")
     await expect(local.get_by_label("browser-test", exact=True)).to_have_value("false")
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {}
+
+
+async def test_deleted_account_setting_shows_the_default_before_the_host_is_read_again(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve_local_only(monkeypatch)
+    snapshot: dict = dict(config_screen.settings_snapshot(tmp_path))
+    snapshot.update(hosts=["fixture-peer"], codex_account="codex:fixture")
+    item = {
+        "key": "codex_auto_reset",
+        "choices": ["true", "false"],
+        "origin": "account",
+        "value": "true",
+        "description": "Codexの自動リセット",
+    }
+    peer = copy.deepcopy(snapshot)
+    peer.update(
+        settings_state="ready",
+        usage_display={"accounts": {"codex": {"key": "fixture-account"}}, "account_settings": {"codex": [item]}},
+    )
+    snapshot["usage_display"] = {"accounts": {}, "account_settings": {}}
+    posts: list[typing.Any] = []
+
+    async def settings(route: playwright.async_api.Route) -> None:
+        if route.request.method == "POST":
+            posts.append(route.request.post_data_json)
+            await route.fulfill(json={"saved": True})
+        elif "host=fixture-peer" not in route.request.url:
+            await route.fulfill(json=snapshot)
+        elif posts:
+            await route.fulfill(json={"settings_state": "pending", "hosts": ["fixture-peer"], "automatic_errors": {}})
+        else:
+            await route.fulfill(json=peer)
+
+    page = screen_harness.page
+    await page.route("**/api/settings**", settings)
+    await page.goto(screen_harness.base_url + "/settings?group=usage")
+    row = page.locator('[data-setting="codex_auto_reset"]')
+    await row.locator("summary").click()
+    expect = playwright.async_api.expect
+    await expect(row.locator(".settings-row-note")).to_have_text("実効値: true（アカウントの設定）")
+    await row.get_by_role("combobox").select_option("")
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    assert [post["value"] for post in posts] == [None]
+    await expect(row.locator(".settings-row-note")).to_have_text("実効値: false（既定値）")
+    await expect(row.locator("summary .settings-current-values")).to_contain_text("false")

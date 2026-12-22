@@ -8,13 +8,14 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import observation_record as _observation_record
+from agent_toolkit._atk.wi import provisional as _provisional
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import MissingTargetRepoError, WebInputError
-from agent_toolkit._common import markdown_headings, prevention_kinds, requirement_units, skill_modes
+from agent_toolkit._common import markdown_headings, requirement_units, skill_modes
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._plan import review_contract as _review_contract
 from agent_toolkit._plan import structure as _plan_structure
@@ -66,14 +67,6 @@ def body_is_effectively_empty(body: str) -> bool:
 _EMPTY_AWI_ERROR = "AWI本文が実質空です"
 
 _EMPTY_AWI_NEXT_ACTION = "本文を記入して再投入する"
-
-_CAUSE_ANALYSIS_HEADING = _plan_structure.REQUEST_H2_CAUSE
-_FINDINGS_HEADING = "調査結果と判断根拠"
-
-"""観測した欠陥を起点とする通常AWIだけが持つH2見出し。
-
-起点が観測した欠陥かは本文から機械判定できないため、必須集合へ加えず、置いた場合の順序と非空だけを判定する。
-"""
 
 
 def parse_entry_message(message: str, *, entry_type: str, check_thread: bool = True) -> tuple[dict[str, object], str]:
@@ -213,6 +206,24 @@ def reject_appended_reflection(message: str) -> None:
     )
 
 
+def reject_misplaced_policy(
+    metadata: Mapping[str, object],
+    body: str,
+    *,
+    entry_type: str | None,
+    previous: tuple[Mapping[str, object], str] | None = None,
+) -> None:
+    """配布の対象にならない位置・書式の先行適用を足す保存を拒否する。
+
+    `previous`は保存済みのfrontmatterと本文。  pyfltr: allow-comment
+    """
+    if entry_type == WI_TYPE_AWI and _provisional.misplaced(metadata, body, previous):
+        raise WebInputError(
+            Check.MISTAKE.explain("`### 先行適用`の位置か書式が誤っているため、保存してもどの担当にも配られない"),
+            next_action=_provisional.FORMAT_GUIDANCE,
+        )
+
+
 def check_agent_awi_sections(
     body: str,
     frontmatter: dict[str, object],
@@ -229,79 +240,6 @@ def check_agent_awi_sections(
         return
     if check_layout:
         reject_unfilled_placeholders(body, frontmatter, entry_type=entry_type, source=source, intake_name=intake_name)
-
-
-def warn_cause_analysis_format(
-    body: str,
-    *,
-    original: str | None = None,
-    entry_type: str = WI_TYPE_AWI,
-    strict: bool = False,
-    draft: str | None = None,
-) -> None:
-    """本文の`## 原因分析`への固定行頭語強制は行わない。  pyfltr: allow-comment"""
-    del body, original, entry_type, strict, draft
-    return None
-
-
-def _recurrence_sections(sections: dict[str, list[str]]) -> tuple[str, str, str]:
-    def section(heading: str) -> str:
-        return "\n".join(sections.get(heading, ()))
-
-    findings = section(_FINDINGS_HEADING)
-    records = "\n".join((section(_CAUSE_ANALYSIS_HEADING), findings))
-    return section(_plan_structure.REQUEST_H2_QUOTATION), records, findings
-
-
-def _warn_recurrence_record(
-    sections: dict[str, list[str]], saved_sections: dict[str, list[str]] | None, *, strict: bool, draft: str | None
-) -> None:
-    """ユーザーの原文が反復に触れる原稿に、前回の対策が防げなかった理由の`再発:`の行があることを確かめる。
-
-    再発の指摘を記録せずに保存すると、前回と同じ種類の対策を重ねても検出できない（2026年10月24日以降のcommit 2855件中、
-    `再発:`の行を持つものは2件だった）。原因が未確定の原稿は`## 調査結果と判断根拠`に書いた行も数える。
-    逐語引用と記録の節が保存済みの本文と変わらない編集（追記など）は、警告しない。 pyfltr: allow-comment
-    """
-    quote, records, findings = _recurrence_sections(sections)
-    if saved_sections is not None and _recurrence_sections(saved_sections) == (quote, records, findings):
-        return
-    errors = _plan_structure.recurrence_quote_errors(records, quote) + _plan_structure.findings_recurrence_errors(findings)
-    if errors:
-        _report_cause_problem(
-            _cause_format_heading(draft) + "。".join(errors),
-            strict=strict,
-            next_action=(
-                "前回の対策の所在と種類を`agent-basics:bugfix/SKILL.md`「前回の対策を調べる」に従って調べ、"
-                "`## 原因分析`か`## 調査結果と判断根拠`に区分の語で始まる`再発:`の行を置く"
-            ),
-        )
-
-
-def _reject_retired_prevention_kinds(content: str) -> None:
-    retired = sorted(
-        {
-            kind
-            for line in _plan_structure.cause_record_lines(content)
-            if line.label == "再発防止" and (kind := prevention_kinds.retired_kind(line.text)) is not None
-        }
-    )
-    if retired:
-        raise WebInputError(
-            Check.MISTAKE.explain(
-                "原因分析の`再発防止:`の行が、区分から外した語" + "・".join(f"`{kind}`" for kind in retired) + "で始まっている"
-            ),
-            next_action=f"採る策は変える成果物を名指してその種類の語で、採らない場合は残る区分で書き直す（{prevention_kinds.KINDS_GUIDANCE}）",
-        )
-
-
-def _cause_format_heading(draft: str | None) -> str:
-    return f"原因分析の書式が不正です（{draft}）: " if draft else "原因分析の書式が不正です: "
-
-
-def _report_cause_problem(reason: str, *, strict: bool, next_action: str) -> None:
-    if strict:
-        raise WebInputError(Check.MISTAKE.explain(reason), next_action=next_action)
-    outcome.report_warning(reason, next_action=next_action)
 
 
 def item_source(frontmatter: dict[str, object], source: str | None) -> str | None:
@@ -476,6 +414,7 @@ def _validate_add_entries(
     cooldown_reason: str | None = None,
     agent_cli: bool = False,
     recheck: bool = False,
+    detailed: bool = False,
     draft_sources: list[str] | None = None,
     now: datetime.datetime | None = None,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
@@ -548,6 +487,9 @@ def _validate_add_entries(
             entry_type=entry_type,
             source=source,
             intake_name=input_name,
+        )
+        reject_misplaced_policy(
+            {"source": source, _constants.DETAILED_KEY: detailed, **frontmatter}, body, entry_type=entry_type
         )
         if body_scope is not None:
             frontmatter["scope"] = body_scope

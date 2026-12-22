@@ -20,12 +20,16 @@
 
 | 場面 | 協調モード | 自律モード |
 | --- | --- | --- |
-| 方針の事前確認 | `agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」で必要とした時だけ行う。Claude Codeは`send_to_user`で方針を送り、`AskUserQuestion`で意向を聞く。他は本文で方針を示し返事を待つ | `confirm_plan: true`で未合意なら方針確認UWIで一案を示し追加提案を受ける。それ以外は質問せずWI本文へ方針を記録 |
+| 方針の事前確認 | `agent-toolkit:intake-request/SKILL.md`「依頼の種類と確認」で必要とした時だけ行う。Claude Codeは`send_to_user`で方針を送り、`AskUserQuestion`で意向を聞く。他は本文で方針を示し返事を待つ | 方針確認の対象のAWI（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）で未合意なら方針確認UWIで一案を示し追加提案を受ける。それ以外は質問せずWI本文へ方針を記録 |
 | 事前承認・回答待ち確認・外部仕様の認識合わせ | 構造化質問（Claude Codeは`AskUserQuestion`、Codexは構造化質問または`**Q1** - **<表題>**`形式） | 事前承認型/要件UWIへ保存し、元項目に`depends_on`を設定（有限期限付きの対話可能メインのみその場で質問可） |
 | 事後承認 | その場で構造化質問 | 事後承認型UWIへ保存し作業続行 |
 | 途中経過・完了報告 | 会話本文（後続ツール呼出前はClaude Code `send_to_user`、Codex `commentary`） | `agent-toolkit:report-to-user`に従い報告用UWIへ集約 |
 
 伝える内容がない強制応答区切りは`…`のみを返す。
+
+途中で本文（`send_to_user`、Codexの`commentary`）を届けた後の送達と最後の回答（完了報告を含む）には、前に届けた後に決まった結果、変わった点、残る依頼を書く。
+届けた結論（原因、質問への答え、調べた値など）は繰り返さず言い換えもせず、要る時は「先に送ったとおり」と指す。
+途中で原因や答えを届けることは、この定めで減らさない。
 
 ### Claude Codeの本文送信と再送
 

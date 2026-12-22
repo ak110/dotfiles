@@ -22,7 +22,7 @@ import pytest
 
 from agent_toolkit._agents_server import gemini, manager_types, session_errors, session_handoff, state
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import candidate_exclusions, config_resolution, config_settings, usage_control
+from agent_toolkit._atk import candidate_exclusions, config_resolution, config_settings, usage_control, usage_materials
 from agent_toolkit._common import (
     antigravity_cli,
     model_catalog,
@@ -129,8 +129,6 @@ def _observe_gemini_exhausted(resets_at: float) -> None:
                 limit_name="Gemini and Claude models",
             )
         ],
-        setting_signature="test",
-        active_seconds=0.0,
     )
 
 
@@ -189,9 +187,9 @@ async def _manager() -> AsyncGenerator[server_manager.AgentsServerManager]:
 
 def _reject_credits() -> None:
     """特典の経路が402で拒否された後の状態にする。観測は判断の記録先が作られた後にだけ残る。  pyfltr: allow-comment"""
-    usage_control.synchronize(usage_control.local_store())
-    usage_control.observe_gemini_rejection(_KEY)
-    assert not usage_control.credits_available(_KEY)
+    usage_materials.synchronize(usage_control.local_store())
+    usage_materials.observe_gemini_rejection(_KEY)
+    assert not usage_materials.credits_available(_KEY)
 
 
 async def _finished(manager: server_manager.AgentsServerManager, response: manager_types.Started):
@@ -262,13 +260,15 @@ async def test_without_usable_credits_exhausted_candidate_is_still_excluded(
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
-def test_rejection_is_released_after_the_next_review(monkeypatch: pytest.MonkeyPatch) -> None:
-    """完成条件2: 402の除外は次の定期点検の後に解け、特典の経路を再び並べる。  pyfltr: allow-comment"""
+def test_rejection_is_released_after_six_hours(monkeypatch: pytest.MonkeyPatch) -> None:
+    """完成条件2: 402の除外は6時間で解け、特典の経路を再び並べる。  pyfltr: allow-comment"""
     config_settings.save_config({"gemini_credits_api_key": _KEY})
     now = time.time()
     _reject_credits()
     assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription",)
-    monkeypatch.setattr(time, "time", lambda: now + 1810)
+    monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 - 60)
+    assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription",)
+    monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 + 60)
     assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription", "credits")
 
 
@@ -392,7 +392,7 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
     monkeypatch.setattr(
         config_resolution, "_decided_payments", lambda engine: ("credits", "subscription") if engine == "agy" else ()
     )
-    usage_control.synchronize(usage_control.local_store())
+    usage_materials.synchronize(usage_control.local_store())
     agy.deplete_credits()
     if subscription == "exhausted":
         _exhaust(agy, "observation")
@@ -406,8 +406,8 @@ async def test_depleted_credits_restart_with_the_same_candidate_on_subscription(
             assert (session.gemini_connection, session.status) == (None, "completed"), session.error
             following = await _finished(manager, await manager.start("execute", "続きの作業", str(tmp_path)))
             assert (following.gemini_connection, following.status) == (None, "completed"), following.error
-    assert not usage_control.credits_available(_KEY)
-    snapshot = usage_control.synchronize(usage_control.local_store())
+    assert not usage_materials.credits_available(_KEY)
+    snapshot = usage_materials.synchronize(usage_control.local_store())
     row = next(row for row in snapshot.permissions if row.account.account.product == "agy")
     assert "credits" not in row.connection_refs
     assert any(row.engine == "agy" and any(window.rejected for window in row.windows or ()) for row in snapshot.observations), (

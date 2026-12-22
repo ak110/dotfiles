@@ -57,7 +57,7 @@ async function synchronizeAndLoad() {
       if (!isCurrentUserListOperation(operation)) return;
       await loadEntries({announce: true, timing});
       if (!isCurrentUserListOperation(operation)) return;
-      if (syncFailure) setGlobalError(`Git同期に失敗しました。 ${syncFailure.message}`);
+      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`);
     }));
   } finally {
     endUserListOperation(operation);
@@ -255,6 +255,15 @@ function bindEvents() {
   byId('save-answer-button').addEventListener('click', saveAnswer);
   byId('save-next-answer-button').addEventListener('click', () => { void saveAnswer({next: true}); });
   byId('answer-input').addEventListener('input', syncDetailMutationAvailability);
+  byId('answer-input').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.repeat) return;
+    event.preventDefault();
+    const save = byId('save-answer-button');
+    const button = save.hidden ? byId('save-next-answer-button') : save;
+    // 保存中は回答欄を無効にするため、フォーカスが外れないようボタンへ移す。 pyfltr: allow-comment
+    button.focus();
+    button.click();
+  });
   byId('skip-answer-button').addEventListener('click', () => { void skipWaitingAnswer(); });
   byId('confirm-report-button').addEventListener('click', () => { void confirmReport(); });
   byId('confirm-report-next-button').addEventListener('click', () => { void confirmReport({next: true}); });

@@ -200,8 +200,8 @@ def test_latest_observation_controls_start_after_a_reset_correction(monkeypatch,
             encoding="utf-8",
         )
     else:
-        usage_observation.observe([windows[0]], setting_signature="fixture", active_seconds=0)
-        usage_observation.observe([windows[1]], setting_signature="fixture", active_seconds=0)
+        usage_observation.observe([windows[0]])
+        usage_observation.observe([windows[1]])
     assert weekly_schedule.latest_scheduled_slot(first + datetime.timedelta(hours=12, minutes=30)) is None
     assert weekly_schedule.latest_scheduled_slot(corrected + datetime.timedelta(hours=12)) == corrected + datetime.timedelta(
         hours=12

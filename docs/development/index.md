@@ -10,7 +10,6 @@
 - [docs/development/architecture.md](architecture.md): 対象環境の決定、スクリプト配置・`bin/`・ホーム設定を変える時の確認、bash補完、元データとコピーの区別、Python依存環境の共有
 - [docs/development/operations.md](operations.md): 運用機能の手順と、設定値の理由・外部の観測
 - [docs/development/commit-types.md](commit-types.md): コミットメッセージのtypeの判定例
-- [docs/development/delegation-maintenance.md](delegation-maintenance.md): 委譲の仕組みを保守する人だけが使う事実（OpenCodeのターン起動）
 
 ## 記録の索引
 

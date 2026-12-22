@@ -11,6 +11,7 @@
 """
 
 import dataclasses
+import functools
 import json
 import pathlib
 import re
@@ -343,9 +344,10 @@ def is_agent_toolkit_task_document(path: pathlib.Path) -> bool:
 
 
 def read_declaration(task_document: pathlib.Path, document_text: str | None = None) -> TaskDocumentDeclaration | str:
-    """`<役割名>.subagent.md`の宣言を返す。宣言を読めない場合は理由を示す警告文を返す。
+    """`<役割名>.subagent.md`の宣言を返す。宣言を読めない場合は理由を示す警告文を返す。  pyfltr: allow-comment
 
-    警告文を返す場合、呼び出し元は必須入力と宣言外入力を確認できないことを示して起動を続ける。
+    警告文を受けた時の扱いは呼び出し元が決める。
+    `agents_server`の起動は、frontmatterを持つ役割文書なら拒否し、持たない旧書式なら入力を確認できないと示して続ける。
     宣言行の書式違反（`mode:`の未知の値を含む）も警告文として返す。
     """
     if not is_agent_toolkit_task_document(task_document):
@@ -461,7 +463,12 @@ def read_declaration_unchecked(
     )
 
 
+@functools.lru_cache(maxsize=64)
 def _frontmatter_declaration(task_document: pathlib.Path, document_text: str) -> TaskDocumentDeclaration | str:
+    """同じ本文の解析は1回だけ行う。
+
+    常駐の管理サービスは、担当の待ちを確かめるたびに同じ役割の宣言を読む。  pyfltr: allow-comment
+    """
     try:
         lines = document_text.splitlines()
         end = lines.index("---", 1)

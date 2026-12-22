@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import dataclasses
 import errno
+import functools
 import logging
 import os
 import pathlib
@@ -17,7 +18,7 @@ from typing import Any, cast
 import anyio
 from anyio.abc import ObjectReceiveStream, ObjectSendStream
 from mcp.server.lowlevel import Server
-from mcp.shared.message import SessionMessage
+from mcp.shared.message import ServerMessageMetadata, SessionMessage
 from mcp.types import CallToolRequestParams, CallToolResult, JSONRPCMessage, TextContent
 from pydantic import TypeAdapter
 
@@ -88,11 +89,13 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
         peer: service_transport.AsyncPeer,
         state: _PeerState,
         acknowledge: Callable[[], Awaitable[None]],
+        settle: Callable[[Any], Awaitable[None]],
         workload: service_load.Recorder,
     ) -> None:
         self._peer = peer
         self._state = state
         self._acknowledge = acknowledge
+        self._settle = settle
         self._workload = workload
         self._ended = False
 
@@ -114,9 +117,12 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
             if not self._state.pending:
                 self._ended = True
                 raise anyio.EndOfStream from None
+        metadata = None
         if "method" in payload and "id" in payload:
             self._state.pending.add(payload["id"])
-        message = SessionMessage(_MESSAGE.validate_python(payload))
+            # pyfltr: allow-comment 取り消された要求にSDKは応答を送らず、ハンドラーが終わった時にこの関数を呼ぶ。
+            metadata = ServerMessageMetadata(on_request_unanswered=functools.partial(self._settle, payload["id"]))
+        message = SessionMessage(_MESSAGE.validate_python(payload), metadata)
         self._workload.ingress_events += 1
         return message
 
@@ -135,9 +141,17 @@ class _SendStream(ObjectSendStream[SessionMessage]):
             payload = item.message.model_dump(by_alias=True, exclude_none=True)
             await self._peer.call(service_transport.send, payload)
             if "method" not in payload and "id" in payload:
-                self._state.pending.discard(payload["id"])
-                if self._state.redirect_acknowledged and not self._state.pending:
-                    await self._peer.close()
+                await self._finish(payload["id"])
+
+    async def settle(self, request_id: Any) -> None:
+        """応答を送らずに終わった要求を、応答待ちから外す。  pyfltr: allow-comment"""
+        async with self._lock:
+            await self._finish(request_id)
+
+    async def _finish(self, request_id: Any) -> None:
+        self._state.pending.discard(request_id)
+        if self._state.redirect_acknowledged and not self._state.pending:
+            await self._peer.close()
 
     async def redirect(self, target: dict) -> None:
         async with self._lock:
@@ -276,7 +290,7 @@ async def serve_peer(
             try:
                 await server.run(
                     mcp_transport._InitializationLoggingReceiveStream(
-                        _ReceiveStream(owned, peer_state, acknowledge, workload), tracker
+                        _ReceiveStream(owned, peer_state, acknowledge, peer_state.sender.settle, workload), tracker
                     ),
                     mcp_transport._InitializationLoggingSendStream(peer_state.sender, tracker),
                     server.create_initialization_options(),
@@ -496,11 +510,7 @@ async def run(
                     }
                     target_data = cast("dict[str, Any]", target)
                     coordinator = ServiceCoordinator(target_data, directory, managers, projections, registry)
-                    managers.review_on_start = (
-                        allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
-                        if allocation_review.auto_review_enabled()
-                        else None
-                    )
+                    managers.review_on_start = allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
                     coordinator.mcp_connections = lambda: sum(1 for state in peer_states.values() if state.sender is not None)
 
                     async def observe_load(active: int) -> None:

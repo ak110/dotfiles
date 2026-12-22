@@ -10,11 +10,13 @@ from pathlib import Path
 
 import psutil
 import pytest
+from agent_toolkit._testing import helpers
 
 pytestmark = [
     pytest.mark.windows,
     pytest.mark.skipif(os.name != "nt", reason="Windowsタスクスケジューラ用"),
     pytest.mark.real_host,
+    pytest.mark.timeout(90),
 ]
 
 _WORKER = """
@@ -131,7 +133,8 @@ if ($issues.Count -ne 1 -or $issues[0] -notmatch $Names[0] -or $issues[0] -notma
 
 _PARTIAL_START = r"""
 $DesktopCommanderMcpPorts[$Names[0]] = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot $Names[2]))
-$DesktopCommanderMcpWaitSeconds = 1
+# 続くタスクの起動もこの時間だけ待つため、混んだrunnerでPythonが起動するまでの時間を含める。  pyfltr: allow-comment
+$DesktopCommanderMcpWaitSeconds = 10
 $issues = [System.Collections.Generic.List[string]]::new()
 Invoke-DesktopCommanderMcpStart -Errors $issues
 if ($issues.Count -ne 1 -or $issues[0] -notmatch $Names[0]) { throw "Unexpected start errors: $issues" }
@@ -193,10 +196,10 @@ def _tasks(tmp_path: Path, *, cold_start: bool = False) -> Generator[tuple[list[
                     (tmp_path / name).write_text(str(sock.getsockname()[1]), encoding="ascii")
             _powershell(tmp_path, names, ("$ColdStart = $true\n" if cold_start else "") + _SETUP)
         deadline = time.monotonic() + 10
-        while not all((tmp_path / name).exists() for name in names):
+        while None in (published := {name: helpers.read_published(tmp_path / name) for name in names}).values():
             assert time.monotonic() < deadline, list(tmp_path.iterdir())
             time.sleep(0.1)
-        ports = {name: int((tmp_path / name).read_text()) for name in names}
+        ports = {name: int(text) for name, text in published.items() if text is not None}
         yield names, ports, markers
     finally:
         (tmp_path / "done").touch()

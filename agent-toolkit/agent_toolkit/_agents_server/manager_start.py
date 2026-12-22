@@ -596,6 +596,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
                             and not earlier_creation_possible
                         ):
                             mark_start_not_created(exc, "backend_initialization")
+                        if start_not_created_evidence(exc) is not None:
+                            creation.possible = earlier_creation_possible
                         if not backend_type.START_FAILURE_EXCLUDES_CANDIDATE:
                             raise
                         reason = str(exc) or type(exc).__name__

@@ -209,8 +209,6 @@ def _observe_agy(used_percent: float, resets_at: float, *, observed_at: float) -
                 limit_name="Claude and GPT models",
             )
         ],
-        setting_signature="test",
-        active_seconds=0.0,
     )
 
 
@@ -336,18 +334,12 @@ def test_each_agy_family_window_is_updated_only_by_its_own_observation() -> None
 
     now = time.time()
     third_party, gemini = "claude-sonnet-5-5", "gemini-4-neon"
-    usage_observation.observe(
-        [window("3p-5h", third_party, 100.0, now + 3600, now - 60)], setting_signature="test", active_seconds=0.0
-    )
+    usage_observation.observe([window("3p-5h", third_party, 100.0, now + 3600, now - 60)])
     assert antigravity_usage.antigravity_exhausted_until(gemini, now=now) is None, "未取得の系統は枯渇扱いしない"
-    usage_observation.observe(
-        [window("gemini-5h", gemini, 10.0, now + 7200, now - 30)], setting_signature="test", active_seconds=0.0
-    )
+    usage_observation.observe([window("gemini-5h", gemini, 10.0, now + 7200, now - 30)])
     assert antigravity_usage.antigravity_exhausted_until(third_party, now=now) == pytest.approx(now + 3600)
     assert antigravity_usage.antigravity_exhausted_until(gemini, now=now) is None
-    usage_observation.observe(
-        [window("3p-5h", third_party, 0.0, now + 18_000, now)], setting_signature="test", active_seconds=0.0
-    )
+    usage_observation.observe([window("3p-5h", third_party, 0.0, now + 18_000, now)])
     assert antigravity_usage.antigravity_exhausted_until(third_party, now=now) is None, "予定より前の回復も最新の観測を使う"
 
 

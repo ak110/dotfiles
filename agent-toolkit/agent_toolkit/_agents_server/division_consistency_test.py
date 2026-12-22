@@ -26,7 +26,7 @@ from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
 from agent_toolkit._testing.wi_entry_files import HELD_LEASE, entry_path
 
 REPO = "github.com/example/foo"
-DIVISIONS = "未割当1件、一括着手可1件、レーンに割り当て済み2件、他のセッションが処理中1件、公開担当の取り込み待ち1件、後回し1件"
+DIVISIONS = "未割当2件、一括着手可1件、レーンに割り当て済み2件、他のセッションが処理中1件、公開担当の取り込み待ち1件"
 LANES = "使用中3/上限1（担当が動作中1・担当停止1・回収待ち1）"
 
 
@@ -41,7 +41,7 @@ def _change(notes: pathlib.Path, name: str, old: str, new: str) -> None:
 
 @pytest.fixture(name="place")
 def _place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """未割当・一括着手可・レーンの2件・他の場所の処理中・取り込み待ち・後回しと、動作中・停止・統合済みのレーンを置く。
+    """未割当・一括着手可・レーンの2件・他の場所の処理中・取り込み待ち・後回しの印の未割当と、動作中・停止・統合済みのレーンを置く。
 
     pyfltr: allow-comment
     """
@@ -132,7 +132,7 @@ def test_every_command_counts_the_same_divisions_and_lanes(
     now = datetime.datetime.now().timestamp()
     assert process_loop_status.repositories(operations, now) == [{"name": REPO, "summary": expected}]
     listed, _warnings = operations.entries_with_warnings({"status": "active"})
-    assert wi_routes.state_counts(listed)["divisions"] == DIVISIONS
+    assert wi_routes.state_counts(listed) == {"unstarted": 5, "waiting": 1, "processing": 1}
 
 
 def test_lane_limit_with_no_candidates_matches_lane_create(

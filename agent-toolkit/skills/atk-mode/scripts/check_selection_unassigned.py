@@ -10,6 +10,7 @@ from agent_toolkit._atk import lane_records, outcome
 from agent_toolkit._atk.wi import listing
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
+from agent_toolkit._atk.wi.listing_candidates import marked_when_idle
 from agent_toolkit._atk.wi.sections import h2_sections
 from agent_toolkit._common.frontmatter import parse_frontmatter
 from agent_toolkit._common.next_action import ActionableError
@@ -293,7 +294,9 @@ def warn_older_deferrals(worktree: pathlib.Path, existing: dict[str, object], ad
         return
     reasons = cast(dict[str, list[str]], addition.get(selection.OLDER_DEFERRALS_KEY, {}))
     waiting = cast(dict[str, object], addition.get("公開待ち", {}))
-    skipped = sorted(name for name in ready - assigned - reasons.keys() - waiting.keys() if name < max(starts.values()))
+    # 後回しのWIは印のないWIの後に選ぶため、古くても見送りに数えない。  # pyfltr: allow-comment
+    later = {path.name for path, _repo, text, _state, kind in snapshot.candidates if marked_when_idle(text, kind)}
+    skipped = sorted(name for name in ready - assigned - later - reasons.keys() - waiting.keys() if name < max(starts.values()))
     if skipped:
         outcome.report_warning(
             f"新設レーンの起点より古い着手可能な未割当WIに見送り理由がない: {'、'.join(skipped)}",

@@ -4,7 +4,6 @@ import asyncio
 import dataclasses
 import json
 import logging
-import os
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
@@ -15,7 +14,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 from agent_toolkit._agents_server import plugin_root, retained_results, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
-lazy from agent_toolkit._atk import config_resolution, usage_control
+lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
 lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
 _ROLE = "allocation-review"
@@ -27,13 +26,14 @@ _REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
 
 
-def auto_review_enabled(env: Mapping[str, str] | None = None) -> bool:
-    """管理サービスの起動時に期間配分の自動見直しを有効にするかを返す。  pyfltr: allow-comment
+def _auto_review_enabled() -> bool:
+    """要求の呼出元に、期間配分の自動見直しを起動してよいかを返す。  pyfltr: allow-comment
 
-    保存先を隔離した起動（`AGENT_TOOLKIT_STORAGE_ROOT`）では、検証の要求にない自動の担当で
+    保存先を隔離した呼出元（`AGENT_TOOLKIT_STORAGE_ROOT`）では、検証の要求にない自動の担当で
     実ユーザーの利用枠を使わないよう既定で無効とし、明示指定がある時だけ有効にする。
+    管理サービス自身の環境は、起動時に`AGENT_TOOLKIT_`で始まる名前が除かれるため判定に使わない。
     """
-    environment = os.environ if env is None else env
+    environment = runtime_environment.environment()
     if environment.get(storage_locations.STORAGE_ROOT_ENV):
         return environment.get(storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV) == "1"
     return True
@@ -42,6 +42,8 @@ def auto_review_enabled(env: Mapping[str, str] | None = None) -> bool:
 def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None], None]:
     def schedule(role: str | None) -> None:
         if role and Path(role).name.removesuffix(".subagent.md") in (_ROLE, _CHECK_ROLE):
+            return
+        if not _auto_review_enabled():
             return
         task = asyncio.create_task(_review(starts.process, dispatch))
         starts.tasks.add(task)
@@ -57,7 +59,7 @@ def _begin(process: str) -> bool:
     review = store.automatic_review()
     now = store.now()
     if review.failures > 0 and not review.stopped_on and (review.retry_after is None or now >= review.retry_after):
-        usage_control.refresh_review_inputs()
+        usage_materials.refresh_review_inputs()
         if not usage_control.review_due():
             return False
     snapshot = store.snapshot()
@@ -76,7 +78,7 @@ def _reset_choice() -> tuple[str, float, bool] | None:
     if isinstance(count, int | float) and not isinstance(count, bool) and count <= 0:
         return None
     identity = account.removeprefix("codex:")
-    end = usage_control.codex_weekly_end(identity)
+    end = usage_materials.codex_weekly_end(identity)
     if end is None:
         return None
     return identity, end, usage_control.reset_held(identity, end)

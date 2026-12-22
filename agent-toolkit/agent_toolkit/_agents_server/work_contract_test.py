@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, plugin_root, session_handoff
+from agent_toolkit._agents_server import launch_requests, mcp_tools, session_handoff
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import delegated_session, task_documents
 from agent_toolkit._common.next_action import ActionableError
@@ -15,7 +15,6 @@ from agent_toolkit._testing.agents_server_support import _role_document_text
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
-# 本番は委譲先へ全体作業契約の手順書を、役割のplugin rootからのこの相対パスで示す（`launch_requests.handoff_notice`）。
 _WORK_CONTRACT_PROCEDURE = "skills/work-contract/SKILL.md"
 
 
@@ -64,10 +63,6 @@ def test_normal_task_gets_one_record_path(
     root = tmp_path / "retained-plugin"
     document = task_documents.role_document_directory(root) / "task.subagent.md"
     document.parent.mkdir(parents=True)
-    references = [root / _WORK_CONTRACT_PROCEDURE]
-    for reference in references:
-        reference.parent.mkdir(parents=True, exist_ok=True)
-        reference.write_text(f"資料本文: {reference.name}\n", encoding="utf-8")
     cwd = tmp_path / "project"
     cwd.mkdir()
     monkeypatch.chdir(cwd)
@@ -89,10 +84,7 @@ def test_normal_task_gets_one_record_path(
     if explicit:
         assert sum(line.startswith("引き継ぎ記録先:") for line in prompt.splitlines()) == 1
         assert delegated_session.handoff_environment(prompt) == {delegated_session.HANDOFF_PATH_ENV: str(handoff)}
-    for reference in references:
-        assert reference.is_absolute() and reference.is_file()
-        assert prompt.count(str(reference)) == 1
-        assert reference.read_text(encoding="utf-8") not in prompt
+    assert "原本から戻せない値" in prompt and _WORK_CONTRACT_PROCEDURE not in prompt
     assert not handoff.exists()
 
 
@@ -114,11 +106,7 @@ async def test_delegate_preserves_original_and_returns_same_record(
     assert delivered.startswith(original + "\n\n")
     assert f"引き継ぎ記録先: {path}（新規）" in delivered
     assert response["handoff_record_path"] == str(path)
-    reference = plugin_root.SERVER_PLUGIN_ROOT / _WORK_CONTRACT_PROCEDURE
-    assert reference.is_absolute() and reference.is_file()
-    assert reference.parent != tmp_path
-    assert delivered.count(str(reference)) == 1
-    assert reference.read_text(encoding="utf-8") not in delivered
+    assert "原本から戻せない値" in delivered and _WORK_CONTRACT_PROCEDURE not in delivered
     assert not path.exists()
 
 

@@ -9,7 +9,7 @@ from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.output_policy import REVIEW_RECEIPT_STATE, forget_guidance, remember_guidance
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_segments import extract_execution_segments
-from agent_toolkit._common.shell_tokens import is_agents_wait_command, is_atk_command
+from agent_toolkit._common.shell_tokens import is_agents_wait_command
 from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
 lazy from agent_toolkit._agents_server.result_projection import RESULT_GUIDANCE_NAMES, result_guidance_presented
 
@@ -127,20 +127,6 @@ def _receipt(payload: dict, session_id: str) -> dict:
 def _missing(prior: dict) -> list[str]:
     seen = prior.get("read", {})
     return [name for name in prior.get("required", []) if name in _GUIDANCE and seen.get(_GUIDANCE[name]) is not True]
-
-
-def missing_before_response(payload: dict, session_id: str, tool_input: dict) -> list[str]:
-    command = tool_input.get("command")
-    if (
-        not session_id
-        or not isinstance(command, str)
-        or not any(
-            item.resolved and is_atk_command(item.tokens) and item.tokens[1:3] == ("review-table", "respond")
-            for item in extract_execution_segments(command)
-        )
-    ):
-        return []
-    return _missing(_receipt(payload, session_id))
 
 
 def forget_reads(session_id: str, actor: str, *, retain_requirements: bool) -> None:

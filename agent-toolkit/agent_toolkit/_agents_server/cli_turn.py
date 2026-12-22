@@ -404,6 +404,13 @@ class CliTurnManager:
                 await self._notify_waiters()
             raise
 
+    @staticmethod
+    def _not_created(message: str) -> session_errors.DelegateBackendError:
+        """会話を作る前に終わったと分かる失敗。同じ入力で起動し直せることを呼び出し側へ示す。  pyfltr: allow-comment"""
+        error = session_errors.DelegateBackendError(message)
+        session_errors.mark_start_not_created(error, "backend_initialization")
+        return error
+
     async def _release_unstarted_task(self, task: asyncio.Task[Any]) -> None:
         if not task.done():
             task.cancel()
@@ -468,7 +475,7 @@ class CliTurnManager:
                     )
                 except OSError as exc:
                     # CLIの未導入などの起動失敗を委譲先CLIの失敗として分類し、導入と認証の確認を次の操作として返す。
-                    raise session_errors.DelegateBackendError(f"failed to start {self.NAME} ({command[0]}): {exc}") from exc
+                    raise self._not_created(f"failed to start {self.NAME} ({command[0]}): {exc}") from exc
                 resources.push_async_callback(_terminate, process)
                 if self.PROMPT_STDIN:
                     _send_prompt(process, prompt)
@@ -540,7 +547,7 @@ class CliTurnManager:
                 if connection:
                     stderr_text = stderr_text.replace(connection.key, "[REDACTED]")
                 if session is None:
-                    raise session_errors.DelegateBackendError(f"{self.NAME} ended before the init event: stderr={stderr_text}")
+                    raise self._not_created(f"{self.NAME} ended before the init event: stderr={stderr_text}")
                 self.finish_process(session, process.returncode, stderr_text, finalized)
                 await self._notify_waiters()
         except asyncio.CancelledError:

@@ -1,6 +1,6 @@
 """process-loopのスーパーバイザー（`atk wi process-loop run`）の常駐プロセス。  pyfltr: allow-comment
 
-スーパーバイザーはオーケストレーターのセッションの起動・起こし・交代・停止を担う（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
+スーパーバイザーはオーケストレーターのセッションの起動・起こし・交代・停止を担う（設計は`docs/development/design-process-loop.md`）。
 記録は状態領域の`process-loop/supervisor/`に置く。旧スケジューラーの記録（`process-loop/`直下）は、起動時に`scheduler_id`だけを移して消す（`retention.py`）。
 `run.lock`をプロセスの寿命の間保持し、2つ目の起動は稼働中のPIDを示して終了0で戻る。
 稼働の照会（`is_running`）は`run.lock`を取らず、`runner.json`のプロセス識別が生きているかで答える。
@@ -34,6 +34,7 @@ from filelock import FileLock, Timeout
 from agent_toolkit._atk import codex_connection, lane_records, outcome, publisher
 from agent_toolkit._atk.loop import (
     children,
+    drain,
     launches,
     leases,
     orchestrator_identity,
@@ -41,6 +42,7 @@ from agent_toolkit._atk.loop import (
     publication_scope,
     scheduled_release,
     sessions,
+    state_file,
     supervisor_records,
 )
 from agent_toolkit._atk.loop import supervisor as sv
@@ -235,6 +237,29 @@ class AgentsOperations:
         self._ensure_service()
         launch = launches.ensure(self.supervisor_id, key, lambda: self._submission(arguments), self.directory / "launch")
         return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
+
+    def launch_status(self, key: str) -> supervisor_records.Launch:
+        launch = launches.status(self.supervisor_id, key)
+        if launch.state == "not_found":
+            return supervisor_records.Launch("failed", detail="起動を受け付けた記録がない")
+        return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
+
+    def drain_remains(self) -> supervisor_records.Remains:
+        from agent_toolkit._atk.loop import drain_remains  # noqa: PLC0415
+
+        residents = drain.resident_sessions(state_file.read(self.directory)) | {self.supervisor_id}
+        return drain_remains.collect(
+            self.directory, _private_notes.default_private_notes(), self.supervisor_id, frozenset(residents)
+        )
+
+    def disable_service(self) -> str | None:
+        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+
+        try:
+            service.disable_autostart()
+        except (OSError, ValueError, RuntimeError) as error:
+            return " ".join(redact_secrets(str(error)).split())
+        return None
 
     def _submission(self, arguments: supervisor_records.LaunchArguments) -> supervisor_records.LaunchArguments:
         """受け付けさせる引数。オーケストレーターの依頼には、この時点の状態を足す。  pyfltr: allow-comment
@@ -588,6 +613,10 @@ def run(*, launched_code: bool = False) -> int:
         outcome.report_success(f"スーパーバイザーは稼働中（PID {pid}）のため、この起動は何もしない")
         return 0
     try:
+        if not restarted:
+            # 前の実行へ届いた停止の要求で、PCの再起動の後に止まらないようにする。  # pyfltr: allow-comment
+            # 配布物の更新による起動し直しは同じ実行の続きなので、要求を残す。  # pyfltr: allow-comment
+            (directory / "stop.json").unlink(missing_ok=True)
         code, target = _Loop(directory, launched_code=launched_code).run()
     finally:
         lock.release()
@@ -638,6 +667,7 @@ class _Loop:
             json.dumps({"pid": os.getpid(), "process": identity.payload() if identity else None}),
         )
         (self.directory / "stopped.json").unlink(missing_ok=True)
+        self._continue_drain()
         started = time.monotonic()
         try:
             if not self._ensure_service(started):
@@ -664,7 +694,8 @@ class _Loop:
                 if last_leases is None or now - last_leases >= leases.INTERVAL_SECONDS:
                     last_leases = now
                     self._reconcile_leases()
-                    _claim_publishers()
+                    if drain.read(self.directory) is None:
+                        _claim_publishers()
                 woke = self._poll_waiters()
                 if woke or self._requested() or now - last_check >= _CHECK_SECONDS:
                     last_check = now
@@ -683,7 +714,13 @@ class _Loop:
                         except OSError, ValueError, RuntimeError:
                             _report_failure("process-loopのunitを更新できないため、次の点検で再試行する")
                     try:
-                        scheduled_release.advance(self.directory, self.ops, self.ops.supervisor_id, time.time())
+                        scheduled_release.advance(
+                            self.directory,
+                            self.ops,
+                            self.ops.supervisor_id,
+                            time.time(),
+                            draining=drain.read(self.directory) is not None,
+                        )
                     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                         _report_failure(f"定時便の確認を再試行する: {error}")
                 if now - last_generation >= _GENERATION_SECONDS:
@@ -696,6 +733,24 @@ class _Loop:
         finally:
             self.waiter.close()
             self.host_waiter.close()
+
+    def _continue_drain(self) -> None:
+        """終了待ちの途中で起動し直した時は続ける。
+
+        止まり始めた後に落ちた時は、サービスの起動し直しなら残る仕事を確かめ直し、
+        ユーザーの起動なら再開の操作として記録を消す。  pyfltr: allow-comment
+        """
+        from agent_toolkit._atk.loop import service  # noqa: PLC0415
+
+        record = drain.read(self.directory)
+        if record is None:
+            return
+        if record.stopping:
+            if not service.in_service(os.getpid()):
+                drain.clear(self.directory)
+                return
+            drain.mark_stopping(self.directory, record.at, stopping=False)
+        print(f"終了待ちを続ける（解除は{drain.RESUME_COMMAND}）", flush=True)
 
     def _reconcile_leases(self) -> None:
         # 所有者が終わったWIを戻し、旧版のリースを移す。  # pyfltr: allow-comment
@@ -730,6 +785,7 @@ class _Loop:
         deadline = time.monotonic() + _CHECK_SECONDS
         while not self.stopping:
             if stop.exists():
+                drain.clear(self.directory)
                 stop.unlink(missing_ok=True)
                 return False
             if time.monotonic() >= deadline:

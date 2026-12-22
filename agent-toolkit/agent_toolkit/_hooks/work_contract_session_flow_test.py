@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import launch_requests
 from agent_toolkit._common import session_activity, session_registry
-from agent_toolkit._hooks import pretooluse, rules_context, work_contract
+from agent_toolkit._hooks import rules_context, work_contract
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process as run_hook
 
 
@@ -32,7 +32,7 @@ def _publish_launch(
     assert whole_ref is not None
     prompt = whole_ref
     if handoff is not None:
-        prompt = launch_requests.handoff_notice(handoff, whole.parent) + "\n\n" + prompt
+        prompt = launch_requests.handoff_notice(handoff) + "\n\n" + prompt
     session_registry.publish(
         session_id,
         state=state,
@@ -105,8 +105,8 @@ def test_compaction_delivers_the_contract_reference(
 
 
 @pytest.mark.parametrize("codex", [False, True])
-def test_delegated_contract_update_and_compact_guide_current_input(tmp_path, monkeypatch, codex):
-    """起動入力に入れた版から更新された全体作業契約を、本文を配らずに版ごとに1回案内し、圧縮後は所在を示す。"""
+def test_updated_whole_contract_is_only_located_after_compaction(tmp_path, monkeypatch, codex):
+    """全体作業契約が更新されても操作のたびに読ませず、圧縮後だけ所在を示す。  pyfltr: allow-comment"""
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     path = tmp_path / "whole.md"
     path.write_text("# 目的\n継続する\n", encoding="utf-8")
@@ -114,76 +114,19 @@ def test_delegated_contract_update_and_compact_guide_current_input(tmp_path, mon
     sid = "whole-update-" + str(codex)
     _publish_launch(sid, path, handoff)
     extra = {"turn_id": "turn"} if codex else {}
-    operation = {"session_id": sid, "tool_name": "Judge", "tool_input": {}, **extra}
-    assert "全体作業契約が起動後に更新された" not in run_hook("pretooluse", operation).stdout
     path.write_text("# 目的\n継続する\n## 守る制約\n### 暫定規範\n契約専用の新規則\n", encoding="utf-8")
-    updated = run_hook("pretooluse", operation)
-    assert updated.returncode == 0
-    assert "全体作業契約が起動後に更新された" in updated.stdout
-    assert str(path) in updated.stdout and "契約専用の新規則" not in updated.stdout
-    assert "「暫定規範」" in updated.stdout
-    assert 'permissionDecision": "deny' not in updated.stdout
-    assert "全体作業契約が起動後に更新された" not in run_hook("pretooluse", operation).stdout
-    compact = run_hook("rules_context", {"session_id": sid, "hook_event_name": "SessionStart", "source": "compact", **extra})
-    assert compact.returncode == 0
-    assert f"全体作業契約`{path}`" in compact.stdout and str(handoff) not in compact.stdout
-    handoff.write_text("引き継ぎの本文。\n", encoding="utf-8")
-    compact = run_hook("rules_context", {"session_id": sid, "hook_event_name": "SessionStart", "source": "compact", **extra})
-    assert compact.returncode == 0
-    assert f"全体作業契約`{path}`" in compact.stdout and f"自身の引き継ぎ記録`{handoff}`" in compact.stdout
-    assert "引き継ぎの本文" not in compact.stdout
-    assert "契約専用の新規則" not in compact.stdout
-    path.write_text("# 目的\n## 守る制約\n### 暫定規範\n次の訂正を適用する\n", encoding="utf-8")
-    reupdated = run_hook("pretooluse", operation)
-    assert reupdated.returncode == 0
-    assert "全体作業契約が起動後に更新された" in reupdated.stdout
-    assert "次の訂正を適用する" not in reupdated.stdout
-    assert "全体作業契約が起動後に更新された" not in run_hook("pretooluse", operation).stdout
-
-
-@pytest.mark.parametrize("baseline_matches", [True, False])
-def test_contract_notice_limits_comparison_only_with_verified_start(tmp_path, monkeypatch, baseline_matches):
-    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    path = tmp_path / "whole.md"
-    baseline = "## 目的\n継続する\n\n## 守る制約\n### 暫定規範\npushしない\n\n## 進捗\n"
-    path.write_text(baseline + "未着手\n", encoding="utf-8")
-    sid = f"contract-sections-{baseline_matches}"
-    _publish_launch(sid, path)
-    if not baseline_matches:
-        path.write_text(baseline + "起動直後の進捗\n", encoding="utf-8")
-    operation = {"session_id": sid, "tool_name": "Judge", "tool_input": {}}
-    expected = "全体作業契約が起動後に更新された"
-    assert (expected in run_hook("pretooluse", operation).stdout) is not baseline_matches
-    path.write_text(baseline + "点検済み\n", encoding="utf-8")
-    assert (work_contract.delegated_notice(sid) is not None) is not baseline_matches
-    path.write_text(baseline.replace("pushしない", "承認を確認する"), encoding="utf-8")
-    assert work_contract.delegated_notice(sid) is not None
-
-
-@pytest.mark.parametrize("variant", ["unique", "missing", "duplicate"])
-def test_reverting_to_an_earlier_contract_notifies_again(tmp_path, monkeypatch, variant):
-    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    path = tmp_path / "whole.md"
-    rule = "## 守る制約\n公開しない。\n\n"
-    suffix = rule if variant == "unique" else rule * 2 if variant == "duplicate" else ""
-    original = "## 目的\n継続する。\n\n" + suffix + "## 進捗\n未着手。\n"
-    path.write_text(original, encoding="utf-8")
-    sid = f"reverted-contract-{variant}"
-    _publish_launch(sid, path)
-    operation = {"session_id": sid, "tool_name": "Judge", "tool_input": {}}
-    warning = "全体作業契約が起動後に更新された"
-    assert warning not in run_hook("pretooluse", operation).stdout
-    updated = original.replace("未着手", "調査済み")
-    path.write_text(updated, encoding="utf-8")
-    assert (warning in run_hook("pretooluse", operation).stdout) is (variant != "unique")
-    if variant == "unique":
-        updated = updated.replace("公開しない", "認可後に公開する")
-        path.write_text(updated, encoding="utf-8")
-        assert warning in run_hook("pretooluse", operation).stdout
-    for body in (original, updated):
-        path.write_text(body, encoding="utf-8")
-        assert warning in run_hook("pretooluse", operation).stdout
-        assert warning not in run_hook("pretooluse", operation).stdout
+    operation = {"session_id": sid, "tool_name": "Judge", "tool_input": {}, **extra}
+    assert "全体作業契約" not in run_hook("pretooluse", operation).stdout
+    for body in (None, "引き継ぎの本文。\n"):
+        if body is not None:
+            handoff.write_text(body, encoding="utf-8")
+        compact = run_hook(
+            "rules_context", {"session_id": sid, "hook_event_name": "SessionStart", "source": "compact", **extra}
+        )
+        assert compact.returncode == 0
+        assert f"全体作業契約`{path}`" in compact.stdout
+        assert (f"自身の引き継ぎ記録`{handoff}`" in compact.stdout) is (body is not None)
+        assert "契約専用の新規則" not in compact.stdout and "引き継ぎの本文" not in compact.stdout
 
 
 def test_delegate_outside_registry_gets_no_contract_notice(monkeypatch):
@@ -198,33 +141,17 @@ def test_delegate_outside_registry_gets_no_contract_notice(monkeypatch):
     assert "全体作業契約`" not in compact.stdout and "引き継ぎ記録`" not in compact.stdout
 
 
-@pytest.mark.parametrize("mode", ["unreadable", "missing-delegate"])
-def test_contract_diagnostic_reaches_public_response(tmp_path, monkeypatch, capsys, mode):
+def test_unreadable_contract_diagnostic_reaches_public_response(tmp_path, monkeypatch, capsys):
     path = tmp_path / "work-contract.md"
+    path.write_bytes(b"\xff")
     monkeypatch.setattr(work_contract, "record_path", lambda *_args: path)
-    if mode == "missing-delegate":
-        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-        path.write_text("目的: 全体\n", encoding="utf-8")
-        _publish_launch("missing-delegate", path)
-        path.unlink()
-        assert pretooluse.main(json.dumps({"session_id": "missing-delegate", "tool_name": "Judge", "tool_input": {}})) == 0
-    else:
-        monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-        monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
-        path.write_bytes(b"\xff")
-        monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args: tmp_path)
-        assert (
-            rules_context.main(
-                json.dumps({"hook_event_name": "SessionStart", "source": "compact", "session_id": "unreadable-contract"})
-            )
-            == 0
-        )
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args: tmp_path)
+    payload = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "unreadable-contract"}
+    assert rules_context.main(json.dumps(payload)) == 0
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert str(path) in context
-    assert {"unreadable": "UnicodeDecodeError", "missing-delegate": "委譲元"}[mode] in context
-    if mode == "missing-delegate":
-        assert "原本の所在と読取可能性を確認してください" in context
-        assert "全文読み" not in context
+    assert str(path) in context and "UnicodeDecodeError" in context
 
 
 def test_compaction_oversized_contract_delivers_location(tmp_path, monkeypatch, capsys):

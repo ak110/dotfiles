@@ -24,6 +24,8 @@ def _warns(tmp_path: pathlib.Path, command: str) -> bool:
         ("sudo install -m 644 nginx.conf /etc/nginx/nginx.conf.ORIG", True),
         ("cp -t /root/backup a.conf", True),
         ("cp -p ~/.config/a.json /home/u/.cache/agent-toolkit/managed-temp/s/a.json.bak", False),
+        ("T=/home/u/.cache/agent-toolkit/managed-temp/s; cp -p a.json $T/a.json.bak", False),
+        ('cp -p a.json "$WORK/a.json.bak"', False),
         ("cp a.conf b.conf", False),
         ("mv a.conf.bak a.conf", False),
     ],

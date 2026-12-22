@@ -116,11 +116,11 @@ def parse_stage_model(value: str) -> tuple[str, str, str | None]:
 def _can_fetch(engine: str, kind: ConnectionKind) -> bool:
     if engine != "agy" or kind == "subscription":
         return True
-    from agent_toolkit._atk import config_resolution, usage_control
+    from agent_toolkit._atk import config_resolution, usage_materials
 
     key = reference(engine, kind)
     return bool(key) and (
-        usage_control.credits_available(key) if kind == "credits" else config_resolution.payg_budget_status("gemini").allowed
+        usage_materials.credits_available(key) if kind == "credits" else config_resolution.payg_budget_status("gemini").allowed
     )
 
 

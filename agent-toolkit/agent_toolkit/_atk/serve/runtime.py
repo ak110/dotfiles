@@ -148,8 +148,13 @@ class BoundedWorkers:
                     timing.work_ms += (time.perf_counter() - started) * 1000
 
 
-_SHUTDOWN_RESPONSE_BODY = json.dumps(
-    {"error": "atk serveが停止処理中のためリクエストを中断しました。再起動後に画面を再読み込みする"}, ensure_ascii=False
+SHUTDOWN_RESPONSE_BODY = json.dumps(
+    {
+        "error": "atk serveが停止処理中のため、結果を確認できません。追加や保存などの操作は、終わっている場合があります。"
+        "atk serveの再起動後に最新の内容を確かめ、反映されていない時だけやり直してください。",
+        "code": "shutdown",
+    },
+    ensure_ascii=False,
 ).encode("utf-8")
 
 
@@ -179,7 +184,7 @@ async def _send_shutdown(send: typing.Any) -> None:
             "headers": [(b"content-type", b"application/json; charset=utf-8")],
         }
     )
-    await send({"type": "http.response.body", "body": _SHUTDOWN_RESPONSE_BODY, "more_body": False})
+    await send({"type": "http.response.body", "body": SHUTDOWN_RESPONSE_BODY, "more_body": False})
 
 
 def respond_before_encryption(inner: typing.Any, shutdown: asyncio.Event) -> typing.Any:

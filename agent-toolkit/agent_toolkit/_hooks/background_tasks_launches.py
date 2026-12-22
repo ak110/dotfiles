@@ -82,13 +82,6 @@ def _collect_mcp_background_task_id_tool_use_ids(
     return result
 
 
-def async_agent_launch_id(tool_response: object) -> str | None:
-    if not isinstance(tool_response, dict) or tool_response.get("status") != _AGENT_ASYNC_LAUNCH_STATUS:
-        return None
-    agent_id = tool_response.get("agentId")
-    return agent_id if isinstance(agent_id, str) and agent_id else None
-
-
 def background_task_id_from_notice(value: object) -> str | None:
     """ホストのMCP移行通知からタスクIDを返す。
 

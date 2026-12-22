@@ -6,8 +6,8 @@ const outputPolicy = {
       "short": "前回と同じ手順で選定へ加えるかを判断してください。"
     },
     "send": {
-      "full": "送信済み。作業が残っていれば続けてください。最後は通常のテキストで回答し、送った本文は繰り返さないでください。",
-      "short": "送信済み。本文は再掲しないでください。"
+      "full": "送信済み。作業が残っていれば続けてください。最後は通常のテキストで回答してください。",
+      "short": "送信済み。"
     },
     "review_receipt": {
       "full": "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、`agent-basics:reviewee-standards/SKILL.md`「レビューイーの採否と修正」に従ってください。見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。",
@@ -18,7 +18,7 @@ const outputPolicy = {
       "short": "結果と根拠を照合し、指摘の採否を確定してください。"
     },
     "lane_receipt": {
-      "full": "`agent-toolkit:process-wi/SKILL.md`「レーンの統合」を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。",
+      "full": "`agent-toolkit:process-wi/SKILL.md`「進行の観測」を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。",
       "short": "担当の結論を原要求・証拠・方針と照合してください。"
     },
     "wait_improvement": {
@@ -44,16 +44,14 @@ const outputPolicy = {
       "includes": [
         "送信済み",
         "作業が残っていれば続けてください",
-        "最後は通常のテキストで回答",
-        "送った本文は繰り返さないでください"
+        "最後は通常のテキストで回答"
       ],
       "excludes": ["…"]
     },
     "send_repeat": {
       "max_chars": 25,
       "includes": [
-        "送信済み",
-        "本文は再掲しないでください"
+        "送信済み"
       ],
       "excludes": [
         "…",

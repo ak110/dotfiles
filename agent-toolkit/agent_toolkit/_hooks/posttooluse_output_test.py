@@ -9,7 +9,6 @@ from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._hooks import posttooluse, work_contract
 from agent_toolkit._hooks.persisted_output import unread_evidence
 from agent_toolkit._hooks.pretooluse import dispatch
-from agent_toolkit._testing.helpers import _read_state
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 from agent_toolkit._testing.posttooluse_support import (
     _assert_tool_specific_posttooluse_registration,
@@ -195,7 +194,7 @@ def test_completion_report_warns_about_unread_output_without_blocking(tmp_path, 
 
 @pytest.mark.parametrize("envelope", ["ending-row", "child-body"])
 @pytest.mark.parametrize("host", [{}, {"agent_id": "reviewee-child"}, {"runtime": "agy"}])
-def test_review_update_requires_documents_from_wait_envelope(tmp_path, capsys, envelope, host):
+def test_review_receipt_names_documents_from_wait_envelope(tmp_path, capsys, envelope, host):
     root = tmp_path / "agent-basics"
     subject = root / "skills/reviewee-standards/references/reviewee.md"
     subject.parent.mkdir(parents=True)
@@ -212,31 +211,12 @@ def test_review_update_requires_documents_from_wait_envelope(tmp_path, capsys, e
         assert posttooluse.main(json.dumps(payload)) == 0
         return capsys.readouterr().out
 
-    def update():
-        assert (
-            dispatch.main(
-                json.dumps(
-                    {
-                        **base,
-                        "tool_name": "Bash",
-                        "tool_input": {"command": "atk review-table respond table.tsv --row-id 1"},
-                    }
-                )
-            )
-            == 0
-        )
-        return capsys.readouterr().out
-
     early = observe("Bash", {"command": "atk agents wait"}, {"stdout": end})
     assert ("採否を判断する前に" in early) is (envelope == "ending-row" and bool(host))
-    first = update()
-    assert ("レビュー返却が指定した資料の取得を確認できない" in first) is (envelope == "ending-row")
-    assert '"deny"' not in first
     observe("Skill", {"skill": "agent-basics:review-standards"}, "起動")
     observe("Read", {"file_path": str(subject)}, {"file": {"content": "レビューの本文\n"}})
     subject.write_text("レビューの本文\n補足\n", encoding="utf-8")
     assert "採否を判断する前に" not in observe("Bash", {"command": "atk agents wait"}, {"stdout": end})
-    assert "レビュー返却が指定した資料の取得を確認できない" not in update()
 
 
 @pytest.mark.parametrize(
@@ -258,53 +238,3 @@ def test_shell_output_without_persisted_path_is_left_unchanged(
 
     assert result.returncode == 0, result.stderr
     assert "updatedToolOutput" not in result.stdout
-
-
-@pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-def test_agent_async_launch_records_agent_id(tmp_path: pathlib.Path, tool_name: str) -> None:
-    session_id = f"agent-async-{tool_name.lower()}"
-    result = _run(
-        {
-            "session_id": session_id,
-            "tool_name": tool_name,
-            "tool_input": {"subagent_type": "general-purpose", "prompt": "調査する", "run_in_background": True},
-            "tool_response": {"isAsync": True, "status": "async_launched", "agentId": "a8d4542d5607ca48d"},
-        },
-        state_dir=tmp_path,
-    )
-    assert result.returncode == 0
-    assert _read_state(tmp_path, session_id).get("background_task_ids") == ["a8d4542d5607ca48d"]
-
-
-def test_agent_foreground_completion_records_nothing(tmp_path: pathlib.Path) -> None:
-    session_id = "agent-foreground"
-    result = _run(
-        {
-            "session_id": session_id,
-            "tool_name": "Agent",
-            "tool_input": {"subagent_type": "general-purpose", "prompt": "調査する"},
-            "tool_response": {"status": "completed", "agentId": "a8d4542d5607ca48d", "content": []},
-        },
-        state_dir=tmp_path,
-    )
-    assert result.returncode == 0
-    assert "background_task_ids" not in _read_state(tmp_path, session_id)
-
-
-@pytest.mark.parametrize("agent_id", [None, ""], ids=["missing", "empty"])
-def test_agent_launch_without_agent_id_records_nothing(tmp_path: pathlib.Path, agent_id: str | None) -> None:
-    session_id = f"agent-no-id-{agent_id is None}"
-    response: dict[str, object] = {"isAsync": True, "status": "async_launched"}
-    if agent_id is not None:
-        response["agentId"] = agent_id
-    result = _run(
-        {
-            "session_id": session_id,
-            "tool_name": "Agent",
-            "tool_input": {"subagent_type": "general-purpose", "prompt": "調査する"},
-            "tool_response": response,
-        },
-        state_dir=tmp_path,
-    )
-    assert result.returncode == 0
-    assert "background_task_ids" not in _read_state(tmp_path, session_id)

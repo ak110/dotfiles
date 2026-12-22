@@ -441,7 +441,6 @@ def _ensure_service_once(
                 retained=(
                     codex_spawn_diagnostics.ENV,
                     plugin_environment.RUNTIME_DATA_ENV,
-                    storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV,
                     "CLAUDE_PLUGIN_DATA",
                     "PLUGIN_DATA",
                 ),

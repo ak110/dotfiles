@@ -471,8 +471,9 @@ async def test_completion_display_only_normalizes_the_end(monkeypatch, tmp_path,
     assert result["ok"] is True
     # 圧縮で条文が落ちても、送達の直後の結果が再掲の禁止と条文の所在を示す。 pyfltr: allow-comment
     assert result["next_action"] == (
-        "表示済み。同じターンの最後の回答では、この本文を繰り返さず言い換えもしない"
-        "（agent-toolkit:confirm-with-user/SKILL.md「手段の選択」）"
+        "表示済み。後の送達と最後の回答では、この本文を繰り返さず言い換えもしない。"
+        "この後に決まった結果、変わった点、残る依頼を書き、この本文の結論が要る時は「先に送ったとおり」と指す"
+        "（agent-toolkit:confirm-with-user/references/presentation.md「手段の選択」）"
     )
     if kind is None:
         deliver.assert_awaited_once_with(session, "send_to_user", {"message": message})

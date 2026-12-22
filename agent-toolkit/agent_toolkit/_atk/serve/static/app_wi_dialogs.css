@@ -39,9 +39,8 @@ dialog.wi-reference-dialog[data-depth] {
 .detail-more > summary { display: none; }
 .detail-more[data-answering="true"] > summary { display: list-item; }
 .detail-footer-answer { flex: 1 0 100%; }
-.answer-row { align-items: flex-end; }
-.answer-row > button { white-space: nowrap; }
 .answer-row > textarea {
+  display: block;
   min-block-size: auto;
   max-block-size: 30svh;
   field-sizing: content;
@@ -74,12 +73,16 @@ dialog.wi-reference-dialog[data-depth] {
   overflow-wrap: anywhere;
 }
 .attachment-error { white-space: pre-wrap; }
+/* 回答欄の下では、読む本文の高さを残すため、1件を1行に収める。 pyfltr: allow-comment */
+.answer-attachment-list { max-block-size: 20svh; overflow-y: auto; }
+.answer-attachment-list .attachment-preview { inline-size: 3rem; block-size: 2.5rem; }
+.answer-attachment-list .attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (width <= 27rem) {
-  .attachment-row:has(.attachment-preview) {
+  .attachment-list:not(.answer-attachment-list) > .attachment-row:has(.attachment-preview) {
     display: grid;
     grid-template-columns: 1fr auto;
   }
-  .attachment-preview + .attachment-label { grid-area: 2 / 1 / auto / -1; }
+  .attachment-list:not(.answer-attachment-list) .attachment-preview + .attachment-label { grid-area: 2 / 1 / auto / -1; }
 }
 dialog[data-dropping] .ui-dialog-body {
   outline: 3px dashed var(--color-primary);

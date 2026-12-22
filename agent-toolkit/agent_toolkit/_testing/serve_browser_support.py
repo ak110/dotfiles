@@ -391,9 +391,20 @@ class _BrowserOperations(wi_operations.Operations):
         self.batch_calls.append(text)
         return super().add_batch(text)
 
-    def answer_uwi(self, filename: str, answer: str, expected_content: str | None = None, state: str | None = None) -> bool:
+    def answer_uwi(
+        self,
+        filename: str,
+        answer: str,
+        expected_content: str | None = None,
+        state: str | None = None,
+        *,
+        edit_latest: bool = True,
+        attachment_changes: attachments.Changes | None = None,
+    ) -> bool:
         self.answer_calls += 1
-        return super().answer_uwi(filename, answer, expected_content, state)
+        return super().answer_uwi(
+            filename, answer, expected_content, state, edit_latest=edit_latest, attachment_changes=attachment_changes
+        )
 
     def arm_edit_delay(self) -> None:
         self.delay_edit = True
@@ -684,3 +695,28 @@ def _browser_app(
             **sessions_options,
         ),
     )
+
+
+async def watch_retry_presses(page: playwright.async_api.Page) -> None:
+    """`再取得`のボタンを押した記録を空にし、以後の押下を記録する。
+
+    画面は失敗を自動でも読み直す。押す前に応答を回復させると、ボタンが先に消えて試験が落ちる。
+    応答は`retry_pressed`が真になってから回復させる。  pyfltr: allow-comment
+    """
+    await page.evaluate(
+        """() => {
+          if (!window.pressedRetries) {
+            document.addEventListener("click", event => {
+              if (event.target.closest("button")?.textContent.includes("再取得")) {
+                window.pressedRetries.push(event.target.closest("[data-failed-host]")?.dataset.failedHost ?? "");
+              }
+            }, true);
+          }
+          window.pressedRetries = [];
+        }"""
+    )
+
+
+async def retry_pressed(page: playwright.async_api.Page, host: str = "") -> bool:
+    """`watch_retry_presses`の後に、hostの`再取得`が押されたかを返す。空文字列はホスト別でないボタン。  pyfltr: allow-comment"""
+    return host in await page.evaluate("() => window.pressedRetries ?? []")

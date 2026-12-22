@@ -134,6 +134,7 @@ document.addEventListener("DOMContentLoaded", () => {
     picker.className = "app-nav-picker";
     picker.setAttribute("aria-label", "画面を切り替える");
     picker.autocomplete = "off";
+    picker.dataset.viewOnly = "";
     const links = new Map();
     for (const link of nav.querySelectorAll("a[href]")) {
       const name = screenNameFromUrl(link.href);

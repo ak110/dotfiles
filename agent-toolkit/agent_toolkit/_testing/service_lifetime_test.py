@@ -12,13 +12,13 @@ import psutil
 import pytest
 
 from agent_toolkit._common import process_identity, process_scan, process_tree, service_processes
-from agent_toolkit._testing import late_descendant, service_lifetime
+from agent_toolkit._testing import helpers, late_descendant, service_lifetime
 
 _WORKER = """
 import contextlib,dataclasses,json,os,pathlib,subprocess,sys,time
 import psutil
 from agent_toolkit._common import process_identity,process_tree
-from agent_toolkit._testing import service_lifetime
+from agent_toolkit._testing import helpers,service_lifetime
 base, marker, outcome, child, namespace = sys.argv[1:]
 path = pathlib.Path(marker)
 guard = contextlib.nullcontext() if outcome == "interrupted-outer" else service_lifetime.guard(pathlib.Path(base))
@@ -38,10 +38,10 @@ with guard, process_tree.ProcessIdentityPins() as pins:
         assert pins.retain(root), "起動元の親世代を保持できない"
         owned.append(dataclasses.asdict(process_identity.ProcessIdentity.capture(root)))
         service = path.with_suffix(f".service-{index}")
-        while not service.is_file():
+        while (published := helpers.read_published(service)) is None:
             assert launcher.poll() is None and time.monotonic() < deadline, "サービス本体が起動しない"
             time.sleep(0.02)
-        owned.append(json.loads(service.read_text(encoding="utf-8")))
+        owned.append(json.loads(published))
     draft.write_text(json.dumps({
         "worker": dataclasses.asdict(process_identity.ProcessIdentity.capture(psutil.Process(os.getpid()))),
         "services": owned,
@@ -90,10 +90,10 @@ def test_guard_reclaims_only_the_workers_service(tmp_path: pathlib.Path, outcome
     ):
         cleanup.enter_context(service_lifetime.guard(owned))
         deadline = time.monotonic() + 20
-        while not marker.is_file():
+        while (published := helpers.read_published(marker)) is None:
             assert worker.poll() is None and time.monotonic() < deadline, "所有プロセスを取得できない"
             time.sleep(0.02)
-        record = json.loads(marker.read_text())
+        record = json.loads(published)
         actual_worker = process_identity.ProcessIdentity.parse(record["worker"])
         identities = [process_identity.ProcessIdentity.parse(item) for item in record["services"]]
         root = psutil.Process(worker.pid)

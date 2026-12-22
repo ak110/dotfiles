@@ -264,8 +264,9 @@ async def test_send_message_fails_when_next_turn_cannot_launch(tmp_path: pathlib
             await condition.wait_for(lambda: session.terminal)
         assert (session.status, session.agent_message) == ("completed", first_result), session.error
         workdir.rmdir()
-        with pytest.raises(session_errors.DelegateBackendError, match="failed to start"):
+        with pytest.raises(session_errors.DelegateBackendError, match="failed to start") as raised:
             await manager.send_message(session, "次の指示")
+        assert session_errors.start_not_created_evidence(raised.value) is not None
     assert session.turn_seq == 1
     assert (session.status, session.agent_message, session.error) == ("completed", first_result, None)
 
@@ -305,6 +306,7 @@ async def test_failed_child_reports_redacted_bounded_stderr(
             with pytest.raises(session_errors.DelegateBackendError, match="ended before the init event") as raised:
                 await manager.start("失敗試験", str(tmp_path), "test-model", "low")
 
+    assert session_errors.start_not_created_evidence(raised.value) is not None
     saved = str(raised.value).split("stderr=", 1)[1]
     assert "A" * 10 not in redact_secrets(saved)
     assert len(saved.encode()) <= 4000

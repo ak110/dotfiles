@@ -33,7 +33,6 @@ from agent_toolkit._atk.wi.add_validation import (
     _EMPTY_AWI_NEXT_ACTION,
     _validate_add_entries,
     parse_entry_message,
-    warn_cause_analysis_format,
 )
 from agent_toolkit._atk.wi.constants import (
     POST_APPROVAL_CHOICES,
@@ -243,7 +242,6 @@ def _cmd_add(
             if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, draft)) is not None:
                 timings.add(timing)
             print_body_length(body, draft)
-            warn_cause_analysis_format(body, entry_type=args.type, draft=draft)
         except WebInputError as error:
             if error.reason == _EMPTY_AWI_ERROR:
                 preview = message.strip().splitlines()[0] if message.strip() else "(空文字列)"
@@ -348,6 +346,7 @@ def _cmd_add(
                 cooldown_reason=getattr(args, "cooldown_reason", None),
                 agent_cli=is_agent_environment(),
                 recheck=recheck,
+                detailed=detailed,
                 draft_sources=sources,
                 now=now,
             )

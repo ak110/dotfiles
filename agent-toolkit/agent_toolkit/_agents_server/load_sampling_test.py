@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import threading
@@ -9,8 +10,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_toolkit._agents_server import load_breakdown, retained_results, shared_roots, status_descendants, status_file
+from agent_toolkit._agents_server import load_breakdown, retained_results, shared_roots, state, status_descendants, status_file
 from agent_toolkit._common import service_load as schema
+from agent_toolkit._testing.agents_server_support import _complete
 
 if TYPE_CHECKING:
     import pathlib
@@ -338,6 +340,43 @@ def test_result_state_caches_unchanged_file_and_invalidates_on_unlink(
     assert reads == 1
     path.unlink()
     assert retained_results.result_state(path, end) == "consumed"
+
+
+@pytest.mark.asyncio
+async def test_save_hands_file_checks_to_a_worker_once_regardless_of_finished_sessions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """終了した担当が増えても、状態の保存1回でworkerへ渡す回数は変わらない。  pyfltr: allow-comment"""
+    handed = 0
+    to_thread = asyncio.to_thread
+
+    async def counted(*args: Any, **kwargs: Any) -> Any:
+        nonlocal handed
+        handed += 1
+        return await to_thread(*args, **kwargs)
+
+    counts = {}
+    for size in (2, 12):
+        writer, _directory = _writer(tmp_path / str(size))
+        writer.activate()
+        for index in range(size):
+            session = state.SessionState(f"s-{index}", str(tmp_path), announced=True)
+            _complete(session, message="結果")
+            writer.sessions[session.session_id] = session
+        await writer.flush_async()
+        for session in tuple(writer.sessions.values())[::2]:
+            session.result_delivered = True
+        await writer.flush_async()
+        monkeypatch.setattr(asyncio, "to_thread", counted)
+        handed = 0
+        await writer.flush_async()
+        monkeypatch.setattr(asyncio, "to_thread", to_thread)
+        counts[size] = handed
+        assert {key: await writer.result_state_async(key) for key in writer.sessions} == {
+            f"s-{index}": "consumed" if index % 2 == 0 else "published" for index in range(size)
+        }
+        await writer.deactivate_async()
+    assert counts[2] == counts[12]
 
 
 @pytest.mark.asyncio

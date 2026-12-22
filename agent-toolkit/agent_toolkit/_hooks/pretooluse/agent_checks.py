@@ -16,12 +16,10 @@ lazy from agent_toolkit._common import delegated_session, session_launchers
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
-lazy from agent_toolkit._common.task_stop_state import target_ids
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
 lazy from agent_toolkit._hooks.host import is_antigravity_payload
-lazy from agent_toolkit._hooks.notice_render import task_stop_targets
-lazy from agent_toolkit._hooks.notice_text import SUBAGENT_KILL_MAIN_ONLY, TASK_STOP_OWNER_MISMATCH, TASK_STOP_OWNER_UNCONFIRMED
+lazy from agent_toolkit._hooks.notice_text import SUBAGENT_KILL_MAIN_ONLY, TASK_STOP_OWNER_MISMATCH
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
 
@@ -42,17 +40,6 @@ _AGENTS_SERVER_TOOL_NAMES = (
 )
 
 AGENTS_SERVER_HOOK_TOOL_NAMES = _AGENTS_SERVER_TOOL_NAMES
-
-
-def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
-    """自セッション所有の`TaskStop`だけを許可し、他セッション所有の停止を遮断する。  pyfltr: allow-comment"""
-    state = read_state(session_id)
-    recorded = state.get("background_task_ids")
-    recorded_ids = {value for value in recorded if isinstance(value, str)} if isinstance(recorded, list) else set()
-    targets = target_ids(tool_input)
-    if not targets or targets.issubset(recorded_ids) or (targets & recorded_ids):
-        return None
-    return _block_notice(TASK_STOP_OWNER_UNCONFIRMED, details=task_stop_targets(targets=sorted(targets)), check=Check.OWNER)
 
 
 def _check_subagent_kill(payload: dict, command: str) -> str | None:

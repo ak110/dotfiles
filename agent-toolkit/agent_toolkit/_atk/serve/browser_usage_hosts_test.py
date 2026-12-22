@@ -47,16 +47,12 @@ def _observe_local(now: float) -> None:
     window = usage_observation.QuotaWindow
     usage_observation.observe(
         [window("claude", "euryale-claude", "seven_day_overage_included", None, now - 14 * _DAY, now - 18 * _DAY)],
-        setting_signature="hosts",
-        active_seconds=0,
     )
     usage_observation.observe(
         [
             window("claude", "euryale-claude", "weekly_all", 4, now + 6 * _DAY, now - 600, contract="max"),
             window("codex", "codex-shared", "codex:primary", 80, now + 4 * _DAY, now - 600, duration_seconds=7 * _DAY),
         ],
-        setting_signature="hosts",
-        active_seconds=0,
     )
 
 
@@ -168,13 +164,9 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
     window = usage_observation.QuotaWindow
     usage_observation.observe(
         [window("claude", "euryale-claude", "seven_day_overage_included", 30, now + 3 * _DAY, now - 650)],
-        setting_signature="hosts",
-        active_seconds=0,
     )
     usage_observation.observe(
         [window("claude", "euryale-claude", "weekly_all", 4, now + 6 * _DAY, local_fetch, contract="max")],
-        setting_signature="hosts",
-        active_seconds=0,
     )
     monkeypatch.setattr(
         usage_refresh,
@@ -334,8 +326,6 @@ async def test_used_percent_is_shown_as_a_rounded_integer(
     window = usage_observation.QuotaWindow
     usage_observation.observe(
         [window("claude", "euryale-claude", "weekly_all", 56.99999999999999, now + 6 * _DAY, now - 60, contract="max")],
-        setting_signature="hosts",
-        active_seconds=0,
     )
     _serve_local_only(monkeypatch)
     page = screen_harness.page
@@ -469,8 +459,6 @@ async def test_merged_claude_weekly_forecast_comes_from_the_adopted_reading(
     usage_settings.record_claude_report_fetch("euryale-claude", local_at, [["weekly_all", "all"]])
     usage_observation.observe(
         [usage_observation.QuotaWindow("claude", "euryale-claude", "weekly_all", 4, resets_at, local_at, contract="max")],
-        setting_signature="hosts",
-        active_seconds=0,
     )
     _serve_local_only(monkeypatch)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("stheno",))

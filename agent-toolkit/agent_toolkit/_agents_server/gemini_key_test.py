@@ -15,7 +15,7 @@ import pytest
 import quart
 
 from agent_toolkit._agents_server import antigravity, gemini, launch_admission
-from agent_toolkit._atk import config_resolution, config_settings, usage_control
+from agent_toolkit._atk import config_resolution, config_settings, usage_control, usage_materials
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, session_registry, storage_locations
@@ -186,7 +186,7 @@ def _select(tmp_path: Path, kind: str):
 
 
 def _refs():
-    snapshot = usage_control.synchronize(usage_control.local_store())
+    snapshot = usage_materials.synchronize(usage_control.local_store())
     return next((row.connection_refs for row in snapshot.permissions if row.account.account.product == "agy"), ())
 
 
@@ -276,7 +276,10 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
         assert usage_control.review_due()
         assert "credits" not in _refs()
         if trial == 0:
-            monkeypatch.setattr(time, "time", lambda: now + 1210)
+            # 見直しの時刻（1200秒後）を過ぎても外したままにし、6時間後に再び試す。  # pyfltr: allow-comment
+            monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 - 60)
+            assert "credits" not in _refs()
+            monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 + 60)
     assert _main(tmp_path, "config", "set", _KEY, "dummy-other") == 0
     assert "credits" in _refs()
     assert _main(tmp_path, "config", "set", _KEY, "--clear") == 0

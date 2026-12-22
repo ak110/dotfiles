@@ -1,6 +1,6 @@
 """レーンの通常AWI1件の下調べから統合までか、マージ用AWIの取り込みから統合までを順に進める。  pyfltr: allow-comment
 
-工程の順序とモデルの根拠は`docs/development/design-process-loop-llm-orchestrator.md`「1件を進めるコマンド」にある。
+工程の順序とモデルの根拠は`docs/development/design-process-loop.md`「1件を進めるコマンド」にある。
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ _MANUALS = pathlib.Path(__file__).resolve().parents[2] / "skills" / "process-wi"
 _RETENTION_SECONDS = 30 * 24 * 60 * 60
 """`lane-runs/`の工程の記録を残す秒数。レーンの回収後もコストを数えるため、回収とは別に期限で消す。  pyfltr: allow-comment"""
 _READ_TOOLS = "Bash,Read"
-_WRITE_TOOLS = "Bash,Read,Edit,Write"
+_WRITE_TOOLS = "Bash,Read,Edit,Write,Skill"
 _BUDGETS = {"read": 1, "work": 8, "repair": 5, "review": 3, "fix": 5, "check": 3}
 _WRITES = ("work", "repair", "fix")
 _OUTPUT_LENGTHS = {"read": "30000", **dict.fromkeys(_WRITES, "10000")}
@@ -67,11 +67,20 @@ _TARGET_ADVANCE_LIMIT = 5
 _FAILURE_LENGTH = 6000
 _SUMMARY_LENGTH = 800
 _CANNOT_CONTINUE = re.compile(r"[\W_]*続行できない[:：]")
+_SKILL_UNAVAILABLE = re.compile(r"[\W_]*続行できない[:：]\s*必須スキル起動不能")
+_SKILL_HANDOFF = (
+    "commitを拒否したhookの必須スキルを、lane-runの担当が起動できない。差分は作業ツリーに残っている。"
+    "次の操作: agents_serverでexecuteの担当を作業ツリー{worktree}に起動し、必要なスキルの起動と指定資料の読了の後、"
+    "対象の差分だけを最後の段落に`WI: {wi}`を書いてcommitさせ、同じ引数でlane-runを再実行する。"
+)
 _VERDICT = re.compile(r"^[\W_]*判定[:：]\s*[*`]*(合格|修正要)", re.MULTILINE)
 _WATCH = re.compile(r"監視: source=([^\s`]+)")
 _RESUME = (
     "前の実行が途中で止まった。作業ツリーに残った変更とcommitを確かめ、終わっていない所から続けて、手順の「返すもの」を返す。"
 )
+
+_NEXT_ACTION = "\n次の操作: "
+"""利用枠の保護が返す文で、理由と次の操作を分ける区切り。  pyfltr: allow-comment"""
 
 _BlockerKind = typing.Literal["conflict", "environment", "question", "other"]
 
@@ -93,9 +102,10 @@ class _VerificationFailure(typing.NamedTuple):
 class _Blocked(Exception):
     """作業ツリーとcommitを残して止まり、`blocked`を報告する。  pyfltr: allow-comment"""
 
-    def __init__(self, step: str, kind: _BlockerKind, reason: str) -> None:
+    def __init__(self, step: str, kind: _BlockerKind, reason: str, *, handoff: str = "") -> None:
         super().__init__(reason)
         self.step = step
+        self.handoff = handoff
         self.kind: _BlockerKind = kind
 
 
@@ -357,6 +367,14 @@ class _Run:
         # 起動済みのレーンの続きの工程と、理由を渡した起動は、着手済みの作業を仕上げる起動に数える。  pyfltr: allow-comment
         if (reason := self.blocked_reason(self.launched or self.override is not None)) is None:
             return
+        # 仕上げの起動なら通る時は、上限到達ではなくペース保護が新しい作業を止めている。  pyfltr: allow-comment
+        if not self.launched and self.override is None and self.blocked_reason(True) is None:
+            # 理由に続く共用の「次の操作」はリセット待ちだけを示すため、この入口の操作へ置き換える。  pyfltr: allow-comment
+            raise _Refused(
+                f"Claudeの週の利用枠のペース保護が起動を止めている: {reason.partition(_NEXT_ACTION)[0]}{_NEXT_ACTION}"
+                "着手済みの作業の仕上げなら、同じコマンドに`--quota-override <理由>`を付けて再実行する。"
+                "新しい作業は枠のリセット後へ回す"
+            )
         if not self.launched:
             raise _Refused(Check.AUTHORITY.explain(f"Claudeの利用枠の保護が起動を止めている: {reason}"))
         raise _Blocked(name, "environment", Check.AUTHORITY.explain(f"Claudeの利用枠の保護が起動を止めた: {reason}"))
@@ -372,7 +390,8 @@ class _Run:
     ) -> dict[str, typing.Any]:
         self.check_quota(name)
         session_id = resume or str(uuid.uuid4())
-        tools = _WRITE_TOOLS if name in _WRITES else _READ_TOOLS
+        writes = name in _WRITES
+        tools = _WRITE_TOOLS if writes else _READ_TOOLS
         step = self.begin(name, model, session_id)
         prompt_path = self.output_path(".prompt.md")
         prompt_path.write_text(prompt, encoding="utf-8")
@@ -381,7 +400,9 @@ class _Run:
             shutil.which("claude") or "claude",
             *("-p", "--model", model, "--effort", "medium", "--output-format", "json"),
             *("--tools", tools, "--allowedTools", tools, "--disallowedTools", *_DENIED),
-            *("--setting-sources", "project", "--strict-mcp-config", "--disable-slash-commands"),
+            *("--setting-sources", "project", "--strict-mcp-config"),
+            # commitのhookがプロジェクトのスキルの起動を求めるため、書き込む工程では無効にしない。  pyfltr: allow-comment
+            *(() if writes else ("--disable-slash-commands",)),
             *("--max-budget-usd", str(_BUDGETS[name]), "--resume" if resume else "--session-id", session_id),
         ]
         with prompt_path.open("rb") as stdin, raw.open("wb") as stdout, errors.open("wb") as stderr:
@@ -425,6 +446,9 @@ class _Run:
         return f"{text}\n# 作業項目: {self.wi}\n\n{self.wi_text()}\n"
 
     def check_written(self, name: str, text: str) -> _Blocked | None:
+        if _SKILL_UNAVAILABLE.match(text.strip()):
+            handoff = _SKILL_HANDOFF.format(worktree=self.worktree, wi=self.wi)
+            return _Blocked(name, "environment", text.strip(), handoff=handoff)
         if _CANNOT_CONTINUE.match(text.strip()):
             return _Blocked(name, "question", text.strip())
         if changes := self.git("status", "--porcelain"):
@@ -730,7 +754,11 @@ class _Run:
             except _TargetAdvanced:
                 continue
             except ValueError as error:
-                kind: _BlockerKind = "conflict" if self.abort_merge() else "other"
+                conflicted = self.abort_merge()
+                # 取り込んだ後に統合先が進むと、統合の入力の検査がmerge後の検証を求めて拒否する。  pyfltr: allow-comment
+                if not conflicted and not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
+                    continue
+                kind: _BlockerKind = "conflict" if conflicted else "other"
                 raise _Blocked("integrate", kind, f"`atk lane integrate`が失敗した: {error}") from error
         raise _Blocked("integrate", "other", "統合先が進み続けて統合できない")
 
@@ -803,12 +831,13 @@ class _Run:
     def report_blocked(self, error: Exception) -> pathlib.Path:
         step = error.step if isinstance(error, _Blocked) else self.steps[-1]["step"]
         kind = error.kind if isinstance(error, _Blocked) else "other"
+        handoff = error.handoff if isinstance(error, _Blocked) else ""
         location = f"工程: {step}。記録: {self.directory / 'record.json'}。"
         return self.report(
             {
                 "phase": "blocked",
                 "summary": self.summary(f"lane-runで進め、工程{step}で統合せずに止まった"),
-                "blocker": {"kind": kind, "detail": f"{location}理由: {error}"[:2000]},
+                "blocker": {"kind": kind, "detail": f"{handoff}{location}理由: {error}"[:2000]},
             }
         )
 

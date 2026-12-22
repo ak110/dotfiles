@@ -62,6 +62,8 @@ export const wiState = {
   searchComposing: false,
   displayMode: 'normal',
   waitingAdvancePending: false,
+  // 書き換え中の自分の投稿のID。新しい投稿を書いている間は空。 pyfltr: allow-comment
+  editingPostId: '',
   waitingSavedFilename: '',
   cooldownTimer: null,
   entryStateDisplays: new Map(),

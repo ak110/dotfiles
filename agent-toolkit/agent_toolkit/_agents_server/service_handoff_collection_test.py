@@ -5,6 +5,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import ANY
 
 import pytest
 import pytest_asyncio
@@ -28,6 +29,7 @@ from agent_toolkit._common import runtime_environment
 from agent_toolkit._testing.agents_server_support import _complete, _write_notice
 
 _CHILD = "18f5c370-d7bc-46dc-a057-310aebb09fa5"
+_NOTHING_LEFT = {"status": "expired", "next_action": ANY}
 
 
 def _service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Callable[[str], Conversation]]:
@@ -103,7 +105,7 @@ async def test_successor_replays_the_exact_public_output_after_response_loss(tmp
     else:
         assert first["notices"] == [{"body": "子の通知"}]
         _write_notice(notices, _CHILD, 2, "2026-12-04T00:01:00+09:00", "次の通知")
-    assert await call(1, caller=other) == {"status": "expired"}
+    assert await call(1, caller=other) == _NOTHING_LEFT
     assert await call(1) == first
     following = await call(2)
     if result:

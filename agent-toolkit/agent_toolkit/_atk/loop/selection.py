@@ -39,6 +39,7 @@ OLDEST_LIMIT = 10
 TOGETHER = listing_candidates.TOGETHER
 """先行も未着手で、先行と1組で割り当てればすぐ始められるWIの区別。画面の一覧と同じ言葉にする。  pyfltr: allow-comment"""
 WAITING = listing_candidates.WAITING
+WHEN_IDLE = "後回し"
 LEGEND = (
     "印: 〔新〕判断の記録がない、〔変〕判断の後に本文か区別（一括着手可、先行の処理待ちなど）が変わった、"
     "〔済〕判断の後に本文も区別も変わっていない"
@@ -245,7 +246,8 @@ class _Row:
 
     @property
     def settled(self) -> bool:
-        return self.mark == "済" and (not self.labels or self.labels.startswith((TOGETHER, WAITING)))
+        labels = _unmarked(self.labels)
+        return self.mark == "済" and (not labels or labels.startswith((TOGETHER, WAITING)))
 
 
 def _days(name: str, now: datetime.datetime) -> str:
@@ -266,6 +268,8 @@ def _row(
     path, _repo, text, state, kind = entry
     parsed = parse_frontmatter(text)
     labels = []
+    if listing_candidates.marked_when_idle(text, kind):
+        labels.append(WHEN_IDLE)
     if kind == WI_TYPE_UWI:
         labels.append("UWI")
     if filters.merge_branch(kind, parsed[0] if parsed is not None else {}) is not None:
@@ -280,9 +284,13 @@ def _row(
     return _Row(path.name, _days(path.name, now), label, sections.title(text), mark, judged)
 
 
+def _unmarked(labels: str) -> str:
+    return labels.removeprefix(WHEN_IDLE).lstrip()
+
+
 def _same_distinction(judged: str | None, current: str) -> bool:
-    """先行の一部が終わっただけの変化は、判断を見直す理由にならないため、先行の名前を除いて比べる。  pyfltr: allow-comment"""
-    return judged is None or _PREREQUISITES.sub("", judged) == _PREREQUISITES.sub("", current)
+    """先行の一部が終わった変化と後回しの印の変化は、判断を見直す理由にならないため除いて比べる。  pyfltr: allow-comment"""
+    return judged is None or _PREREQUISITES.sub("", _unmarked(judged)) == _PREREQUISITES.sub("", _unmarked(current))
 
 
 def _full(rows: list[_Row]) -> list[str]:
@@ -352,7 +360,7 @@ def table(
     *,
     show_all: bool = False,
 ) -> str:
-    """対象ごとに区分の件数を示し、まだ割り当てていない区分の候補を古い順に並べ、今のオーケストレーターが出した時は控えを書き直す。
+    """対象ごとに区分の件数を示し、まだ割り当てていない区分の候補を古い順（後回しのWIは最後）に並べ、今のオーケストレーターが出した時は控えを書き直す。
 
     区分は`RepositorySnapshot.divisions`の結果をそのまま使い、表の側では数え直さない。
     判断は控えた本文へ結び付ける。記録の時点の本文へ結び付けると、読んでから記録するまでの追記を見落とす。
@@ -365,9 +373,6 @@ def table(
     here = Observer(frozenset(assigned), (state_file.read(directory) or {}).get("supervisor_id"), True)
     digests = {path.name: _digest(text) for item in snapshots for path, _repo, text, _state, _kind in item.candidates}
     revisions = {path.name: selection_idle.revision(text) for item in snapshots for path, _, text, _, _ in item.candidates}
-    for item in snapshots:
-        waiting = set(item.readiness.when_idle_pending)
-        digests.update((path.name, _digest(text)) for path, _repo, text, _state, _kind in item.entries if path.name in waiting)
     shown: dict[str, str] = {}
     lines = [LEGEND]
     if pending:

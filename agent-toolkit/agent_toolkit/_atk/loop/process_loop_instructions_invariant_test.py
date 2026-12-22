@@ -71,8 +71,8 @@ def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> 
 
 def test_phase_headings_match_the_lane_role() -> None:
     """レーン担当が相の報告の後に返す見出しと、報告済みの終了の判定が使う見出しが一致する。  pyfltr: allow-comment"""
-    role = pathlib.Path(__file__).resolve().parents[3] / "skills" / "delegate" / "roles" / "exec.subagent.md"
-    line = next(line for line in role.read_text(encoding="utf-8").splitlines() if "相の見出し（" in line)
+    procedure = pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-wi" / "references" / "lane.md"
+    line = next(line for line in procedure.read_text(encoding="utf-8").splitlines() if "相の見出し（" in line)
     assert set(re.findall(r"`([^`]+完了)`", line)) == supervisor_inbox.PHASE_HEADINGS
 
 

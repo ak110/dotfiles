@@ -18,7 +18,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
     FailureDisplay,
     FailureStreak,
     Operations,
-    PendingItem,
     State,
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -54,7 +53,6 @@ class FailureStreaks:
 
         def _save(self) -> None: ...
         def _without_turn(self) -> bool: ...
-        def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: PendingItem | None) -> None: ...
 
     def _failure_continues(
         self,
@@ -156,7 +154,7 @@ class FailureStreaks:
                     print(f"失敗のUWIを保存できない。次の点検で再試行する: {redact_secrets(str(error))}", flush=True)
                     return
             else:
-                self._queue_message(ident, {"note": f"{title}。{hint}。現在も続いていれば対処する。"}, None)
+                self.state.pending.append({"id": ident, "note": f"{title}。{hint}。現在も続いていれば対処する。"})
             streak["notified"] = True
         self._save()
 

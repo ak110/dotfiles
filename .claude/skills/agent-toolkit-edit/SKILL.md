@@ -34,10 +34,11 @@ description: >
 | 読込表の行を書く・直す | `agent-basics:agent-document-standards/SKILL.md`「読込表」 |
 | 文書や役割の本文・読込表に実行例、説明用のパス、別プラグインの資料への参照を書く、hook登録の`command`を編集する、MCP定義をCodex向けに変換する | `.claude/skills/agent-toolkit-edit/references/implementation.md`「プラグイン内リソースの参照書式」 |
 | WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わるときだけ対応する`docs/guide/`の節も読む |
-| process-loop（`atk wi process-loop`）を変える | `docs/development/design-process-loop-llm-orchestrator.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーが決めた目的と制約は`docs/development/concepts-process-loop.md` |
+| process-loop（`atk wi process-loop`）を変える | `docs/development/design-process-loop.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーが決めた目的と制約は`docs/development/concepts-process-loop.md` |
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
 | `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
 | レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | `.claude/skills/agent-toolkit-edit/references/review-eval-set.md` の事例対応と評価の手順 |
+| 週次の指示の削減の試行（`review-session`の`ablation`）を行う | `.claude/skills/agent-toolkit-edit/references/ablation.md` |
 | 確認要否を定める条文を変える | `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` の対象条文、課題と比較手順 |
 
 ## 内部仕様の索引

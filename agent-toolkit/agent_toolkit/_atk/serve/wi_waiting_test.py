@@ -177,7 +177,7 @@ process.stdout.write(JSON.stringify({normal, waiting, posts, advanced}));
 """)
     assert result["normal"] == {
         "answer-row": True,
-        "save-answer-button": False,
+        "save-answer-button": True,
         "save-next-answer-button": True,
         "confirm-report-button": False,
         "confirm-report-next-button": True,

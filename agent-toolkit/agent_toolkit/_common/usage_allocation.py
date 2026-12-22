@@ -5,10 +5,10 @@ import math
 import sqlite3
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import pydantic
 
@@ -72,6 +72,23 @@ class Observation(_Record):
                 if stamp is not None and not math.isfinite(stamp):
                     raise ValueError("時刻・時間は有限値で指定する")
         return windows
+
+    def limits(self) -> dict[str, Any]:
+        """変わると見直し中の配分を保存できない値（契約・枠の構成・上限への到達・リセット権）を返す。  pyfltr: allow-comment
+
+        使用率・回復時刻・支出は担当が動く間に変わり続けるため、含めない。
+        """
+        usage = {"used_percent", "resets_at", "observed_at", "severity", "is_active"}
+        return self.model_dump(
+            mode="json",
+            exclude={
+                "observed_at": True,
+                "models": True,
+                "spent_usd": True,
+                "pending_usd": True,
+                "windows": {"__all__": usage},
+            },
+        )
 
 
 class ModelObservation(Observation):
@@ -215,6 +232,10 @@ class Claim(_Record):
 
     def covers(self, now: float, basis: str | None) -> bool:
         return now < self.expires_at and (basis is None or self.basis is None or basis == self.basis)
+
+
+def _same_limits(before: Iterable[Observation], after: Iterable[Observation]) -> bool:
+    return [row.limits() for row in before] == [row.limits() for row in after]
 
 
 def failure_excerpt(reason: str) -> str:
@@ -465,7 +486,8 @@ class Store:
                     observations=observations,
                     last_decision=current.last_decision,
                 )
-                _write(db, self._environment, snapshot, None)
+                kept = not changed_permissions and _same_limits(current.observations, observations)
+                _write(db, self._environment, snapshot, state.claim if kept else None)
             return True
 
     def record_observation(self, observation: Observation, *, commit_guard: Callable[[], AbstractContextManager[bool]]) -> None:
@@ -499,7 +521,8 @@ class Store:
                 rows.append(observation)
             revisions = current.revisions.model_copy(update={"observation": current.revisions.observation + changed})
             snapshot = current.model_copy(update={"observations": tuple(rows), "revisions": revisions})
-            _write(db, self._environment, snapshot, None if changed else state.claim)
+            kept = not changed or _same_limits(current.observations, rows)
+            _write(db, self._environment, snapshot, state.claim if kept else None)
             # 接続の世代交代と確定を直列化する。外側の自動COMMITまで保留しない。  pyfltr: allow-comment
             with commit_guard() as current_generation:
                 if current_generation:
@@ -620,15 +643,13 @@ class Store:
         if claim.environment != self._environment:
             return False
         decision = Decision.model_validate(decision)
-        if claim.basis is not None and claim.basis != decision.basis:
-            return False
         with usage_observation.allocation_database(self._root, write=True) as db:
             assert db is not None
             db.execute(_TABLE)
             state = _read(db, self._environment)
             snapshot = state.snapshot
             now = self._now()
-            if claim != state.claim or now >= claim.expires_at or claim.revisions != snapshot.revisions:
+            if claim != state.claim or now >= claim.expires_at:
                 return False
             if decision.next_review_at <= now:
                 raise ValueError("次回見直し時刻は保存時刻より後を指定する")

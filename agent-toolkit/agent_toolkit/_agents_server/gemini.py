@@ -10,7 +10,7 @@ from typing import Literal
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
-from agent_toolkit._atk import config_resolution, usage_control
+from agent_toolkit._atk import config_resolution, usage_materials
 from agent_toolkit._common import file_lock, payg_budget, payg_spending, session_registry, state_paths
 
 _PAYMENT_REQUIRED = re.compile(r"(?:HTTP(?:/\d(?:\.\d)?)?\s+402\b|\(402\)|\b402 Payment Required|\bError 402\b)", re.I)
@@ -64,7 +64,7 @@ class Connection:
             return
         message = str(error)
         if self.kind == "credits" and payment_required(message):
-            await run_file_operation(usage_control.observe_gemini_rejection, self.key)
+            await run_file_operation(usage_materials.observe_gemini_rejection, self.key)
             raise DelegateBackendError("Gemini API: HTTP 402") from None
         if self.key in message:
             raise DelegateBackendError(message.replace(self.key, "[REDACTED]")) from None
@@ -88,7 +88,7 @@ def acquire(
     if not key or not model or not model.startswith("gemini-"):
         raise StartCandidateUnavailable("Geminiの接続を確認できません", scope="launch_engine")
     if kind == "credits":
-        if not usage_control.credits_available(key):
+        if not usage_materials.credits_available(key):
             raise StartCandidateUnavailable("Gemini APIは残高不足です", scope="launch_engine")
         result = Connection(kind, key)
         resources.push_async_exit(result.on_error)

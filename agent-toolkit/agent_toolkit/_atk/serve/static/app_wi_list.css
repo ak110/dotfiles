@@ -66,6 +66,8 @@
   grid-template-columns: subgrid;
   align-items: center;
 }
+/* pyfltr: allow-comment 後回しの見出しの行は全ての列にまたがり、ファイル名の列を広げない。 */
+.wi-screen .entry-list > .ui-table-row { grid-column: 1 / -1; }
 .wi-screen .wi-entry-head {
   color: var(--color-secondary-text);
   border-block-end: 1px solid var(--color-border);
@@ -116,20 +118,15 @@
     block-size: 1px;
     overflow: hidden;
   }
-  .wi-screen .entry-row {
-    /* pyfltr: allow-comment 状態のバッジは残りの幅で折り返し、リポジトリは語の途中で折らない幅を保つ。バッジの列を内容の幅で固定すると、字幅の広いフォントで行が横にはみ出す。 */
-    grid-template-columns: minmax(0, max-content) max-content minmax(min-content, 1fr) auto;
-    grid-template-areas:
-      "file file file copy"
-      "status kind repo repo"
-      "summary summary summary summary";
-  }
-  .wi-screen .entry-row > .filename-cell { grid-area: file; white-space: normal; overflow-wrap: anywhere; }
-  .wi-screen .entry-row > .status-cell { grid-area: status; flex-wrap: wrap; white-space: normal; }
-  .wi-screen .entry-row > .entry-kind { grid-area: kind; }
-  .wi-screen .entry-row > .target-repo-cell { grid-area: repo; min-inline-size: 0; white-space: normal; overflow-wrap: break-word; }
-  .wi-screen .entry-row > .summary-cell { grid-area: summary; overflow-wrap: anywhere; white-space: normal; }
-  .wi-screen .entry-row > .row-copy-cell { grid-area: copy; }
+  /* pyfltr: allow-comment ファイル名とコピー、状態・種別・リポジトリ、題名の段に組む。リポジトリはバッジの隣に入り切らなければ次の行へ送る。 */
+  /* pyfltr: allow-comment 列の幅を分け合うと、バッジの多い行で日本語の名前が文字の間で割れる。1行に収まらない長い名前だけを折り返す。 */
+  .wi-screen .entry-row { display: flex; flex-wrap: wrap; }
+  .wi-screen .entry-row > * { min-inline-size: 0; max-inline-size: 100%; }
+  .wi-screen .entry-row > :not(.filename-cell, .row-copy-cell) { order: 1; }
+  .wi-screen .entry-row > .filename-cell { flex: 1 1 calc(100% - var(--control-height)); white-space: normal; overflow-wrap: anywhere; }
+  .wi-screen .entry-row > .status-cell { flex-wrap: wrap; white-space: normal; }
+  .wi-screen .entry-row > .target-repo-cell { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  .wi-screen .entry-row > .summary-cell { flex: 1 1 100%; overflow-wrap: anywhere; white-space: normal; }
   .wi-screen .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
   .wi-screen :is(.pagination button, .wi-refresh) > span {
     position: absolute;
@@ -145,5 +142,5 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; }
+.wi-screen .wi-state-counts { font-variant-numeric: tabular-nums; word-break: keep-all; }
 }

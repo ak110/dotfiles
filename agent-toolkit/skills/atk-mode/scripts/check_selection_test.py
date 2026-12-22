@@ -813,7 +813,7 @@ def test_unresolved_target_branch_keeps_its_next_action(
     assert output.read_text(encoding="utf-8") == "元の保存先\n"
 
 
-def test_compact_selection_uses_the_when_idle_candidate_set(
+def test_compact_selection_accepts_when_idle_awi_with_other_work(
     tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, notes = env
@@ -828,9 +828,6 @@ def test_compact_selection_uses_the_when_idle_candidate_set(
     judgment.write_text(
         yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"} for name in (normal, minor)]}), encoding="utf-8"
     )
-    assert _dispatch(*argv) != 0
-    assert minor in capsys.readouterr().err
-    judgment.write_text(yaml.safe_dump({"選定": [{"WI": normal, "レーン": "lane-01"}]}), encoding="utf-8")
     assert _dispatch(*argv) == 0
-    assert "N=1、上限B=1" in capsys.readouterr().out
-    assert yaml.safe_load(saved.read_bytes())["レーン上限の候補数"] == 1
+    assert "N=2、上限B=1" in capsys.readouterr().out
+    assert yaml.safe_load(saved.read_bytes())["レーン上限の候補数"] == 2

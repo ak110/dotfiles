@@ -406,10 +406,9 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path, mon
             *([] if target else ["outside.md"]),
         }
         assert wi_routes.state_counts(rows) == {
+            "unstarted": 4 if target else 5,
+            "waiting": 3,
             "processing": 1,
-            "cooldown": 2,
-            "dependency": 1,
-            "divisions": "未割当3件、再開1件、一括着手可1件",
         }
 
 
@@ -437,7 +436,7 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
     assert [row["filename"] for row in rows] == [normal.name, minor.name]
     assert "when_idle" not in rows[0]
     assert rows[1]["when_idle"] is True
-    assert rows[1]["blocked_reason"] == "when-idle"
+    assert rows[1]["ready"] is True
     selected, _warnings = operations.entries_with_warnings({"status": "active", "when_idle": "yes"})
     assert [row["filename"] for row in selected] == [minor.name]
     assert operations.detail("inbox", minor.name)["when_idle"] is True
@@ -450,7 +449,7 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
     assert minor.read_text(encoding="utf-8") == original
 
 
-def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(
+def test_index_marks_dependent_when_idle_awi_as_startable_together(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     configure_repository(tmp_path.parent / f"{tmp_path.name}-repos", monkeypatch, "github.com/example/repo")
@@ -459,7 +458,6 @@ def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(
     for marked in (leaf, middle):
         text = marked.read_text(encoding="utf-8")
         marked.write_text(text.replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
-    write_awi(tmp_path, "held.md", state="hold", depends_on=("middle.md",))
     write_awi(tmp_path, "ordinary.md")
     operations = wi_operations.Operations(tmp_path)
     rows, _warnings = operations.entries_with_warnings({"status": "processable"})
@@ -540,3 +538,16 @@ def test_list_records_unreadable_month_without_hiding_other_months(tmp_path, mon
     rows, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"type": "all", "status": "active"})
     assert {row["filename"] for row in rows} == set(names)
     assert warnings == []
+
+
+@pytest.mark.parametrize("query", ["更新 失敗", "更新\u3000失敗", "\u3000更新　 失敗 "])
+def test_search_splits_terms_at_any_space(tmp_path: pathlib.Path, query: str) -> None:
+    directory = tmp_path / "2026" / "12"
+    directory.mkdir(parents=True)
+    for number, title in enumerate(("更新の失敗を直す", "更新を速くする"), start=1):
+        (directory / f"20261222-000000-00{number}.md").write_text(
+            f"---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n---\n\n# {title}\n", encoding="utf-8"
+        )
+    found, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"status": "all", "q": query})
+    assert not warnings
+    assert [item["filename"] for item in found] == ["20261222-000000-001.md"]

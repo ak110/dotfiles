@@ -3,8 +3,12 @@
 原本を置く`.chezmoi-source/`はpytestの通常の収集から外れる隠しディレクトリのため、リポジトリ直下へ置く。
 """
 
+import ctypes
 import pathlib
+import signal
 import subprocess
+import sys
+import threading
 import tomllib
 
 import pytest
@@ -13,6 +17,8 @@ from agent_toolkit._common import context_policy
 import _test_helpers
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent
+CLEAR_PARENT_DEATH_SIGNAL = REPO_ROOT / ".chezmoi-source/dot_codex/clear_parent_death_signal.bash"
+PR_SET_PDEATHSIG = 1
 
 
 def _render_config(content: str) -> str:
@@ -33,12 +39,58 @@ def test_config_template_merges_commit_hook_with_existing_shell_environment() ->
     first = _render_config(original)
     policy = tomllib.loads(first)["shell_environment_policy"]
     assert policy["exclude"] == ["UNRELATED_*"]
-    assert policy["include_only"] == ["PATH", "OTHER", "AGENT_TOOLKIT_COMMIT_HOOKS", "GIT_CONFIG_PARAMETERS"]
+    added = ["BASH_ENV"] if sys.platform == "linux" else []
+    assert policy["include_only"] == ["PATH", "OTHER", "AGENT_TOOLKIT_COMMIT_HOOKS", "GIT_CONFIG_PARAMETERS", *added]
     settings = policy["set"]
     assert settings["OTHER"] == "retained"
     assert settings["GIT_CONFIG_PARAMETERS"].startswith("'color.ui'='never' 'core.hooksPath'=")
     assert settings["GIT_CONFIG_PARAMETERS"].count("core.hooksPath") == 1
     assert tomllib.loads(_render_config(first))["shell_environment_policy"] == policy
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="親の終了で届く信号はLinuxだけの機能")
+def test_config_template_keeps_users_bash_env() -> None:
+    policy = tomllib.loads(_render_config(""))["shell_environment_policy"]
+    assert pathlib.Path(policy["set"]["BASH_ENV"]).parts[-2:] == (".codex", CLEAR_PARENT_DEATH_SIGNAL.name)
+    assert "include_only" not in policy
+    content = _render_config('[shell_environment_policy.set]\nBASH_ENV = "/users/own"\n')
+    assert tomllib.loads(content)["shell_environment_policy"]["set"]["BASH_ENV"] == "/users/own"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="親の終了で届く信号はLinuxだけの機能")
+@pytest.mark.parametrize("option", ["-c", "-lc"])
+@pytest.mark.parametrize(("cleared", "returncode"), [(False, -signal.SIGTERM), (True, 7)])
+def test_command_survives_retirement_of_spawning_thread(
+    tmp_path: pathlib.Path, option: str, cleared: bool, returncode: int
+) -> None:
+    libc = ctypes.CDLL(None)
+    environment = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    if cleared:
+        environment["BASH_ENV"] = str(CLEAR_PARENT_DEATH_SIGNAL)
+    started: list[subprocess.Popen[str]] = []
+
+    def spawn() -> None:
+        process = subprocess.Popen(
+            ["/bin/bash", option, 'echo "ready:$1:${BASH_ENV-unset}"; read -r _; exit 7', "name", "argument"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            env=environment,
+            preexec_fn=lambda: libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM),
+        )
+        started.append(process)
+        assert process.stdout is not None
+        assert process.stdout.readline() == "ready:argument:unset\n"
+
+    thread = threading.Thread(target=spawn)
+    thread.start()
+    thread.join()
+    with started[0] as process:
+        if not cleared:
+            assert process.wait(timeout=5) == returncode
+            return
+        process.communicate("\n", timeout=5)
+        assert process.returncode == returncode
 
 
 @pytest.mark.parametrize("enabled", [False, True, None])

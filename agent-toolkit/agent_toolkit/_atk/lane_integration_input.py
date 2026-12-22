@@ -151,7 +151,8 @@ def integration_input(
     """
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
-        raise ValueError(Check.MISTAKE.explain("manifestはplansとwisを持つobjectで指定する"))
+        raise ValueError(Check.MISTAKE.explain("manifestはwisを持つobjectで指定する"))
+    manifest.setdefault("plans", [])
     issues: list[str] = []
     # wi_revisionsは撤去したWIの版の照合の欄で、旧い手順のmanifestを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     unknown = set(manifest) - {

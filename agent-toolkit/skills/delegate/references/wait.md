@@ -7,7 +7,7 @@
 | 待機対象 | 待機手段 |
 | --- | --- |
 | 自分が`agents_server`で起動または引き取った子 | `atk agents wait`（単独コマンドで実行） |
-| `handoff_from`で引き継いだ子 | `collect_handoff` |
+| `handoff_from`で引き継いだ子 | `collect_handoff`（`expired`でも前任の子が残る時は`agent-toolkit:delegate/references/continuation.md`「後任の起動と子の回収」） |
 | Claude Code `Agent` / バックグラウンドタスク | 完了通知（必要に応じ`atk wait-background`） |
 | Codex組み込み委譲 / `exec_command` | `wait_agent` / 同一ターン内の`write_stdin`・`functions.wait` |
 | ユーザー回答待ちUWI | 背景での`atk wi wait --uwi <ファイル名> --timeout <秒>` |

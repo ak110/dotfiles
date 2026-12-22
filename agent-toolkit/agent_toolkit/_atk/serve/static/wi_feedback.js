@@ -1,6 +1,6 @@
 // WI画面のAPI呼出し・通知・ダイアログと送信中表示。
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, timedFetch
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, interruptedByShutdown, timedFetch
 } from "./common.js";
 import {
   byId, wiState
@@ -49,6 +49,7 @@ export async function api(path, {timing = {}, ...options} = {}) {
       );
       error.status = response.status;
       error.payload = payload;
+      error.outcomeUnknown = Boolean(options.method) && interruptedByShutdown(payload);
       throw error;
     }
     return payload;
@@ -216,6 +217,7 @@ function topmostDialog() {
 }
 
 export function deliverOperationFailure(error, {prefix = '', recovery = '', inputMode = ''} = {}) {
+  if (error.outcomeUnknown) prefix = '';
   const message = topmostDialog()?.id === 'detail-dialog'
     ? detailFailureMessage(error, prefix, recovery)
     : `${prefix}${error.message}${recovery}`;

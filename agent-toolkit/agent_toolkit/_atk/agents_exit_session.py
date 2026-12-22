@@ -282,6 +282,10 @@ def _same_process(target: Target) -> bool:
 
 
 def _function_hook_dir() -> pathlib.Path | None:
+    """Function hooksと共有する目印の置き場所を返す。
+
+    Pythonの一時ディレクトリは、Function hooks側と異なる位置を指し得るため使わない。  pyfltr: allow-comment
+    """
     root = _host_homes.claude_config_dir()
     return root / _FUNCTION_HOOK_DIR if root.is_absolute() else None
 
@@ -294,6 +298,10 @@ def function_hook_paths(session_id: str) -> tuple[pathlib.Path, pathlib.Path] | 
 
 
 def _request_hook_exit(target: Target, session_id: str | None) -> bool:
+    """読込目印が今の本体プロセスの開始より新しい時だけ、終了を要求する。
+
+    Function hooksなしで再開した会話には、以前の起動の古い目印が残り得るためである。  pyfltr: allow-comment
+    """
     if target.host != "claude" or not session_id:
         return False
     paths = function_hook_paths(session_id)

@@ -5,6 +5,8 @@
 ## 選定
 
 - 候補は`atk wi list --help`の選定例に従って取得し、選定原本の生成・追加・再開・移管は`atk run-script pick-wi-check`で更新する。
+- 印のないWIを先に割り当て、それでもレーンが空いているか、レーンの件数が1レーンの目安（8〜12件）に満たなければ、後回し（`when_idle: true`）のWIを足す。
+  新しいレーンを作るか、稼働中のレーンへ足すかは、印のないWIと同じく本書「レーン分けと配分」で決める。
 - 上流依存が未解消の項目は`atk wi set-dependencies`と`atk wi return-to-inbox`で差し戻し、リポジトリ移動済みの項目は`atk wi edit`で`target_repo`を更新してから候補へ含める。
 - `atk lane create`は割り当てと同時に着手する。
   オーケストレーターは作成前に、作業場所が別でも対象リポジトリの開発手順で開始時の基点と公開CIの条件を確かめる。
@@ -36,5 +38,5 @@
 ## レーンの準備
 
 - 専用worktreeでは共有Git設定やフックを書き換える初期化を避け、検査に要る依存と設定だけをそろえる。
-- 方針未合意の`confirm_plan: true`は実装へ直行させず、通常の`exec`へ渡して方針を確かめる。
+- 方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）で未合意のAWIは実装へ直行させず、通常の`exec`へ渡して方針を確かめる。
 - レーンごとに独立した作業用worktreeとbranchを用意し、`所有登録`（`lane-run`または`pick-wi-check`の出力）と`引き継ぎ記録先`を揃えてレーン担当へ渡す。

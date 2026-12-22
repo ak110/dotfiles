@@ -27,6 +27,8 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
     _serve,
+    retry_pressed,
+    watch_retry_presses,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -425,9 +427,13 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     page = screen_harness.page
     release = asyncio.Event()
     roots: list[dict[str, object]] | None = None
+    recovered: list[dict[str, object]] | None = None
 
     async def agents(route: playwright.async_api.Route) -> None:
+        nonlocal roots, recovered
         await release.wait()
+        if recovered is not None and await retry_pressed(page):
+            roots, recovered = recovered, None
         payload = {"error": "一覧を返せません"} if roots is None else {"roots": roots}
         await route.fulfill(json=payload)
 
@@ -447,7 +453,8 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     await expect(failure.get_by_role("status")).to_have_text("一覧を取得できません。")
     await expect(page.locator("#update-status")).to_be_hidden()
 
-    roots = [
+    await watch_retry_presses(page)
+    recovered = [
         {
             "id": "fixture-root",
             "name": "レーン担当",
@@ -471,7 +478,8 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     await expect(row).to_be_visible()
     await expect(failure.get_by_text("一覧を取得できません。", exact=True)).to_have_count(0)
 
-    roots = [{"id": "fixture-root", "status": "completed", "engine": "codex", "children": []}]
+    await watch_retry_presses(page)
+    recovered = [{"id": "fixture-root", "status": "completed", "engine": "codex", "children": []}]
     await failure.get_by_role("button", name="再取得").click()
     await expect(row).to_contain_text("completed")
     await expect(failure).to_be_hidden()

@@ -77,10 +77,14 @@
 .uwi-post-header {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1) var(--space-2);
   margin: 0 0 var(--space-1);
   color: var(--color-secondary-text);
 }
+
+/* 本文の文字の大きさを継がせず、ほかのボタンと同じ寸法にする。 pyfltr: allow-comment */
+.uwi-post-header > button { font-size: var(--font-size-base); line-height: var(--line-height-base); }
 
 .uwi-post-author {
   color: var(--color-text);

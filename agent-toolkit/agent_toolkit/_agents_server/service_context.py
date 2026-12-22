@@ -82,6 +82,15 @@ def _foreign_owner_scopes(directory: pathlib.Path, instances: set[str]) -> dict[
     return matches
 
 
+def _nothing_to_collect() -> dict:
+    """引き継いだ子がない時の応答。引き継ぎの記録から漏れた子の受け取り方も示す。  pyfltr: allow-comment"""
+    return {
+        "status": "expired",
+        "next_action": "引き継いだ未回収の子はない。前任が起動した子の結果がまだ要るなら、transfer_ownershipに"
+        "predecessor_session_id=<前任のsession_id>を渡して引き取り、`atk agents wait`で受け取る",
+    }
+
+
 @dataclasses.dataclass
 class Conversation:
     manager: AgentsServerManager
@@ -444,7 +453,7 @@ class ServiceManagers:
         identifier = next((key for key, item in self.conversations.items() if item.manager is successor), None)
         grant = None if identifier is None else self._handoff_children.get(identifier)
         if grant is None or identifier is None:
-            return {"status": "expired"}
+            return _nothing_to_collect()
         if collection_seq is None:
             return await self._poll_handoff(identifier, grant, deadline)
         try:
@@ -457,7 +466,7 @@ class ServiceManagers:
                 self._handoff_children.get(identifier) is not grant
                 or self.conversations.get(grant.predecessor) is not grant.owner
             ):
-                return {"status": "expired"}
+                return _nothing_to_collect()
             if collection_seq < grant.sequence:
                 return {"status": "expired"}
             if collection_seq == grant.sequence and grant.expires_at is not None:
@@ -482,7 +491,7 @@ class ServiceManagers:
         owner = grant.owner
         targets = [child for child in grant.children if self.handoff_child_owner(identifier, child) is owner]
         if not targets:
-            return {"status": "expired"}
+            return _nothing_to_collect()
         async with self.handoff_scope(owner):
             response = await owner.manager.wait(inherited_targets=targets, inherited_deadline=deadline)
             if capture and ("notices" in response or "agent_message" in response):
@@ -601,18 +610,7 @@ class ServiceManagers:
         # 毎巡（1秒）同じ例外の全文を記録するとログが埋まるため、失敗の種類が変わった時と回復したときだけ記録する。
         migration_failure: tuple[str, str] | None = None
         repeated_failures = 0
-        next_full = 0.0
-        allow_resume = True
-        awaiting = False
         while True:
-            if awaiting and asyncio.get_running_loop().time() < next_full:
-                try:
-                    awaiting = await self._advance_auto_resume(allow_resume)
-                except Exception:  # noqa: BLE001  # 監視ループの境界。例外ログに残し次の巡回で再確認する
-                    _LOG.exception("自動再開の待ちの前進が失敗しました。次の巡回で再確認します")
-                    awaiting = False
-                await asyncio.sleep(0.1 if awaiting else max(0.0, next_full - asyncio.get_running_loop().time()))
-                continue
             next_full = asyncio.get_running_loop().time() + 1.0
             try:
                 owners = {}
@@ -639,7 +637,6 @@ class ServiceManagers:
                                 self._process_control(conversation, path, payload, effort_request=effort_request)
                             )
                 heartbeat = asyncio.get_running_loop().time() >= next_heartbeat
-                awaiting = False
                 before_controls = self.before_controls
 
                 try:
@@ -664,7 +661,7 @@ class ServiceManagers:
                     if migration_failure is not None:
                         _LOG.info("世代移行の確認が回復しました（連続失敗%d回）。自動再開を再開します", repeated_failures)
                         migration_failure, repeated_failures = None, 0
-                awaiting = await self._advance_auto_resume(allow_resume)
+                await self._advance_auto_resume(allow_resume)
                 if heartbeat:
                     for conversation in tuple(self.conversations.values()):
                         with self._bound(conversation):
@@ -675,22 +672,19 @@ class ServiceManagers:
                 await self._collect_disconnected_conversations()
             except Exception:  # noqa: BLE001  # 監視ループの境界。例外ログに残し次の巡回で再確認する
                 _LOG.exception("共有監視の1巡が失敗しました。所有状態を保持して次の巡回で再確認します")
-                awaiting = False
-            await asyncio.sleep(0.1 if awaiting else max(0.0, next_full - asyncio.get_running_loop().time()))
+            await asyncio.sleep(max(0.0, next_full - asyncio.get_running_loop().time()))
 
-    async def _advance_auto_resume(self, allow_resume: bool) -> bool:
-        awaiting = False
+    async def _advance_auto_resume(self, allow_resume: bool) -> None:
         if not allow_resume:
-            return awaiting
+            return
         for conversation in tuple(self.conversations.values()):
             with self._bound(conversation):
                 gate = conversation.runtime.gate if conversation.runtime else None
                 try:
                     async with gate.admit(new_turn=True) if gate else contextlib.nullcontext():
-                        awaiting |= await conversation.manager._process_auto_resume(process_controls=False)
+                        await conversation.manager._process_auto_resume(process_controls=False)
                 except service_turns.MoveRequired:
                     pass
-        return awaiting
 
     async def _process_control(
         self, conversation: Conversation | None, path: pathlib.Path, payload: dict, *, effort_request: bool

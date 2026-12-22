@@ -1,0 +1,250 @@
+"""会話形式のUWIの回答欄で、添付、続けての投稿、直前の投稿の書き換え、Ctrl+Enterの保存を確かめる。  pyfltr: allow-comment"""
+
+import asyncio
+import os
+import pathlib
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._atk.wi import attachments, uwi_thread
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
+    _browser_harness_fixture,
+    _screen_harness_fixture,
+)
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_wi_support import _entry_path
+
+pytestmark = [pytest.mark.browser]
+
+_NAME = "20261222-010203-001.md"
+_expect = playwright.async_api.expect
+
+_COPY_IMAGE = """async () => {
+  const canvas = new OffscreenCanvas(480, 270);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#3157d5';
+  context.fillRect(0, 0, 480, 270);
+  const blob = await canvas.convertToBlob({type: 'image/png'});
+  await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
+}"""
+
+
+def _write(root: pathlib.Path, *own: str) -> pathlib.Path:
+    question, _extra, _type = uwi_thread.question_input_from_json(
+        '{"question": "どちらにしますか？", "choices": [{"label": "A"}, {"label": "B"}], "body": "背景 attachment:agent.txt"}'
+    )
+    thread = uwi_thread.new_question_thread(question)
+    path = _entry_path(root, _NAME)
+    path.write_text(
+        "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nsource: agent\nquestion_type: choice\n---\n\n"
+        + thread.with_posts([*thread.posts, *map(uwi_thread.user_post, own)]).render(),
+        encoding="utf-8",
+    )
+    folder = root / "attachments" / _NAME.removesuffix(".md")
+    folder.mkdir(parents=True)
+    for name in ("agent.txt", *(["mine.txt"] if own else [])):
+        (folder / name).write_bytes(name.encode())
+    return path
+
+
+def _bodies(path: pathlib.Path) -> list[str]:
+    posts = uwi_thread.parse(uwi_thread.body_of(path.read_text(encoding="utf-8"))).posts
+    return [post.body for post in posts if post.is_user]
+
+
+def _names(root: pathlib.Path) -> list[str]:
+    return [path.name for path in attachments.paths(root, _NAME)]
+
+
+async def _open(harness: _BrowserHarness, *, waiting: bool = False) -> playwright.async_api.Locator:
+    page = harness.page
+    await page.goto(harness.base_url + "/")
+    if waiting:
+        await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{_NAME}"]').click()
+    detail = page.locator("#detail-dialog")
+    await detail.locator("#answer-input").wait_for(state="visible")
+    return detail
+
+
+async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
+    """`ATTACHMENT_EVIDENCE`を渡した時だけ、通常幅と狭い幅の画面を保存する。  pyfltr: allow-comment"""
+    if not (directory := os.environ.get("ATTACHMENT_EVIDENCE")):
+        return
+    original = page.viewport_size
+    assert original is not None
+    for label, width, height in (("wide", 1280, 800), ("narrow", 320, 640)):
+        await page.set_viewport_size({"width": width, "height": height})
+        await page.screenshot(path=pathlib.Path(directory) / f"{name}-{label}.png")
+    await page.set_viewport_size(original)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_waiting_answer_sends_a_pasted_image_with_ctrl_enter(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness.root)
+    detail = await _open(harness, waiting=True)
+    answer = detail.locator("#answer-input")
+    await answer.fill("Aで。")
+    await page.evaluate(_COPY_IMAGE)
+    await answer.press("End")
+    await answer.press("Control+v")
+    await _expect(detail.locator("#answer-attachment-list .attachment-row")).to_have_count(1)
+    await _screenshot(page, "waiting-attached")
+    # 変換の確定では送らず、Enterだけなら改行する。  pyfltr: allow-comment
+    await answer.dispatch_event("keydown", {"key": "Enter", "ctrlKey": True, "isComposing": True, "bubbles": True})
+    await answer.press("Enter")
+    assert _bodies(path) == []
+    await answer.press("Control+Enter")
+    await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
+    [body] = _bodies(path)
+    assert body.startswith("Aで。 attachment:image-")
+    detail = await _open(harness)
+    await _expect(detail.locator(".uwi-post-user .uwi-post-body img")).to_have_count(1)
+    await _screenshot(page, "reopened")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_second_post_follows_the_first_and_choices_keep_the_attachment(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness.root, "A attachment:mine.txt")
+    detail = await _open(harness)
+    answer = detail.locator("#answer-input")
+    await _expect(answer).to_have_value("")
+    # 前の投稿とエージェントの添付は並ばず、同じ名前のファイルは別の名前になる。  pyfltr: allow-comment
+    await _expect(detail.locator("#answer-attachment-list")).to_be_hidden()
+    await detail.locator("#answer-attachment-input").set_input_files(
+        [{"name": name, "mimeType": "", "buffer": b"new"} for name in ("mine.txt", "agent.txt")]
+    )
+    await _expect(answer).to_have_value("attachment:mine-2.txt\nattachment:agent-2.txt")
+    # 選択肢は欄の文を置き換えるが、一覧に残る添付は保存で本文に入る。  pyfltr: allow-comment
+    await detail.get_by_role("button", name="B", exact=True).click()
+    await answer.press("Meta+Enter")
+    await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
+    assert _bodies(path) == ["A attachment:mine.txt", "B attachment:mine-2.txt\nattachment:agent-2.txt"]
+    assert _names(harness.root) == ["agent-2.txt", "agent.txt", "mine-2.txt", "mine.txt"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness.root, "1件目", "2件目 attachment:mine.txt")
+    messages: list[str] = []
+
+    async def accept(dialog: playwright.async_api.Dialog) -> None:
+        messages.append(dialog.message)
+        await dialog.accept()
+
+    page.on("dialog", accept)
+    detail = await _open(harness)
+    answer = detail.locator("#answer-input")
+    edit = detail.get_by_role("button", name="この回答を編集")
+    await _expect(edit).to_have_count(1)
+    await edit.click()
+    await _expect(answer).to_be_focused()
+    await _expect(answer).to_have_value("2件目 attachment:mine.txt")
+    await _expect(detail.locator("#answer-attachment-list .attachment-name")).to_have_text(["mine.txt"])
+    await _expect(detail.locator("#answer-clear-hint")).to_be_visible()
+    await _expect(edit).to_be_hidden()
+    await _screenshot(page, "editing")
+    # 外部の更新が届いても、書き換え中のまま続けられる。  pyfltr: allow-comment
+    await page.evaluate("async () => (await import('./static/wi.js')).reloadFromExternalChange()")
+    await _expect(detail.locator("#cancel-answer-edit-button")).to_be_visible()
+    await answer.fill("書きかけ")
+    await detail.get_by_role("button", name="編集をやめる").click()
+    assert messages == ["入力した変更を破棄しますか？"]
+    await _expect(answer).to_have_value("")
+    await _expect(detail.locator("#answer-attachment-list")).to_be_hidden()
+    await _expect(edit).to_be_focused()
+
+    await edit.click()
+    await answer.fill("2件目を直した attachment:mine.txt")
+    await answer.press("Control+Enter")
+    await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
+    assert _bodies(path) == ["1件目", "2件目を直した attachment:mine.txt"]
+
+    await _open(harness)
+    await edit.click()
+    await answer.fill("")
+    await answer.press("Control+Enter")
+    await page.get_by_role("status").filter(has_text="回答を削除しました").wait_for(state="visible")
+    assert _bodies(path) == ["1件目"]
+    assert _names(harness.root) == ["agent.txt"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unsaved_attachment_asks_before_closing_and_lost_response_is_not_posted_twice(
+    browser_harness: _BrowserHarness,
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness.root)
+    detail = await _open(harness)
+    await detail.locator("#answer-attachment-input").set_input_files({"name": "a.txt", "mimeType": "", "buffer": b"a"})
+    messages: list[str] = []
+
+    async def dismiss(dialog: playwright.async_api.Dialog) -> None:
+        messages.append(dialog.message)
+        await dialog.dismiss()
+
+    page.once("dialog", dismiss)
+    await detail.locator("#detail-close-button").click()
+    await _expect(detail).to_be_visible()
+    assert messages == ["変更した入力を破棄しますか？"]
+
+    async def lose(route: playwright.async_api.Route) -> None:
+        await route.fetch()
+        await route.abort()
+
+    await page.route("**/api/entries/answer", lose)
+    await detail.locator("#answer-input").press("Control+Enter")
+    await _expect(detail.locator("#detail-alert")).to_contain_text("保存結果は未確認です")
+    await page.unroute("**/api/entries/answer", lose)
+    # もう一度押した保存は、新しい投稿を増やさず、保存済みと知らせる。  pyfltr: allow-comment
+    await detail.locator("#answer-input").press("Control+Enter")
+    await _expect(page.locator("#operation-notice-message")).to_contain_text("入力は保存済みです")
+    assert _bodies(path) == ["attachment:a.txt"]
+    assert _names(harness.root) == ["a.txt", "agent.txt"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_answer_controls_keep_alignment_focus_and_errors(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness.root, "1件目")
+    detail = await _open(harness)
+    answer = detail.locator("#answer-input")
+    edit = detail.get_by_role("button", name="この回答を編集")
+    layout = await page.evaluate("""() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const middle = rect => rect.top + rect.height / 2;
+      return {
+        rowGap: box('#answer-row').bottom - box('#answer-input').bottom,
+        offset: middle(box('#edit-answer-button')) - middle(box('.uwi-post-header:has(#edit-answer-button) .uwi-post-author')),
+        heights: [box('#edit-answer-button').height, box('#save-answer-button').height],
+      };
+    }""")
+    assert abs(layout["rowGap"]) < 0.5 and abs(layout["offset"]) < 1, layout
+    assert abs(layout["heights"][0] - layout["heights"][1]) < 0.5, layout
+
+    # 空の保存のエラーは、書き換えを始めた時に消える。  pyfltr: allow-comment
+    await answer.press("Control+Enter")
+    await _expect(detail.locator("#answer-input-error")).to_be_visible()
+    await _expect(answer).to_be_focused()
+    await edit.click()
+    await _expect(detail.locator("#answer-input-error")).to_be_hidden()
+    await _expect(answer).not_to_have_attribute("aria-invalid", "true")
+
+    release = asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/entries/answer", hold)
+    await answer.fill("直した")
+    await answer.press("Control+Enter")
+    await _expect(answer).to_be_disabled()
+    await _expect(detail.locator("#save-answer-button")).to_be_focused()
+    release.set()
+    await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
+    await page.unroute("**/api/entries/answer", hold)

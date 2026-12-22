@@ -127,6 +127,14 @@ MUTANTS = (
         (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
     ),
     Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "first-seq-always-one",
+        "追加したWIは示した名前で残る",
+        ("test_every_interleaving_keeps_sync_contract[same-second-add]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
         f"{_ATK}/loop/message_box_interleaving_test.py",
         "AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT",
         "last-mark-wins",
@@ -238,6 +246,27 @@ MUTANTS = (
         "wake-timeout-ignored",
         "性質14: 起こしの失敗が期限で交代に至らない",
         ("test_wake_deadline",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "drain-starts-audit",
+        "性質15: 終了待ちの間に新しい仕事を始めた",
+        ("test_draining_place_stops_exactly_when_the_work_is_done",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "drain-remains-ignored",
+        "性質16: 担当が残る間に止まった",
+        ("test_draining_place_stops_exactly_when_the_work_is_done",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "drain-never-stops",
+        "性質17: 残る仕事がなくなっても、サービスを無効にして止まらなかった",
+        ("test_draining_place_stops_exactly_when_the_work_is_done",),
     ),
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
