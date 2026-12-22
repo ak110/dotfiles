@@ -8,6 +8,8 @@ import enum
 import json
 import pathlib
 import re
+import sys
+import time
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
@@ -257,6 +259,18 @@ class CommandResult:
     queue_counts: dict[str, int | None] | None = None
 
 
+@dataclasses.dataclass(frozen=True)
+class Remains:
+    """終了待ちの場所に残る仕事（`drain_remains.collect`）。  pyfltr: allow-comment"""
+
+    workers: int | None
+    """オーケストレーター以外の動いている担当の数。照会できなければNone。  pyfltr: allow-comment"""
+    working: tuple[str, ...] = ()
+    """待てば終わるものと、照会できないもの。  pyfltr: allow-comment"""
+    judgments: tuple[str, ...] = ()
+    """オーケストレーターが処置するまで残るもの。  pyfltr: allow-comment"""
+
+
 class CommandState(enum.Enum):
     RUNNING = enum.auto()
     LOST = enum.auto()
@@ -351,6 +365,14 @@ class Operations(Protocol):
 
     def command_result(self, ident: str) -> CommandResult | CommandState: ...
     def stop_command(self, ident: str) -> None: ...
+    def launch_status(self, key: str) -> Launch:
+        """起動の記録を照会するだけで、起動しない。記録がなければ`failed`を返す。  pyfltr: allow-comment"""
+        ...
+
+    def drain_remains(self) -> Remains: ...
+    def disable_service(self) -> str | None:
+        """PCの再起動後に起動しないようにし、できなければ理由を返す。動いているプロセスは止めない。  pyfltr: allow-comment"""
+        ...
 
 
 Outcome = Literal["continue", "stop"]
@@ -397,7 +419,7 @@ DELIVERY_DEADLINE_SECONDS = 540
 到着から10分以内に届けるため、取り込みと点検の間隔（各30秒）の分だけ10分より短くする。
 監査役は600秒を超えた滞留を起こしの途絶と判定する（`process-loop-audit`の役割文書）。
 10分は、変更前の24時間の知らせを再生し、起こす費用の減りが小さくなる長さから選んだ
-（`docs/development/design-process-loop-llm-orchestrator.md`「急ぐ知らせとまとめる知らせ」）。
+（`docs/development/design-process-loop.md`「起こし方」）。
 """
 HANDOFF_RETRY_SECONDS = 600
 """後任の起動が成立せず前任へ配送を戻した交代を、前任のturnの区切りで試し直すまでの間隔。  pyfltr: allow-comment
@@ -410,6 +432,11 @@ HANDOFF_USAGE = "usage"
 """交代の種類（`pending_handoff`の`kind`）。後任の起動が成立しない間、前任へ配送を戻せる。  pyfltr: allow-comment
 
 `request`はオーケストレーターの求め、`distribution`は配布物の更新、`usage`は利用上限の解除待ちによる交代。
+"""
+HANDOFF_STALL_SECONDS = 600
+"""交代を求めた会話が結果を保留したままでも、伝言を届けずに区切りを待つ秒数。  pyfltr: allow-comment
+
+    残るバックグラウンドの処理が終わらない間は区切りが来ず、待ち続けると交代も起こしも止まる（2026-12-22に約4時間）。
 """
 IN_TURN_RETRY_SECONDS = 60
 """turnの途中か保留中に送れなかった時、同じ会話へ送り直すまでの間隔。  pyfltr: allow-comment
@@ -474,6 +501,10 @@ class PendingItem(TypedDict, total=False):
     replaces: str | None
     release: str
     keep: bool
+    superseded: bool
+    """受理を確かめている間に取り消しか置き換えが届いた指示。一覧へ入れず、送り直さない。  pyfltr: allow-comment"""
+    revokes: list[str]
+    """取り消しか置き換えが遡る伝言の全部。届いた時に、続けて守る指示の一覧から外す。  pyfltr: allow-comment"""
     audit: str
     quiet: bool
     periodic: str
@@ -482,6 +513,23 @@ class PendingItem(TypedDict, total=False):
     queue_counts: dict[str, int | None]
     previous: dict[str, int | None] | None
     last_throughput: dict[str, int] | None
+    drain: Literal["start", "resumed", "remains"]
+    remains: list[str]
+
+
+class DrainState(TypedDict):
+    """終了待ちの観測。`status`と画面が読む。  pyfltr: allow-comment"""
+
+    at: float
+    checked_at: float | None
+    workers: int | None
+    working: list[str]
+    judgments: list[str]
+    own: list[str]
+    """スーパーバイザー自身の途中の操作。  pyfltr: allow-comment"""
+    idle_since: float | None
+    """担当がいないまま、同じ`judgments`だけが残り始めた時刻。  pyfltr: allow-comment"""
+    reminded_at: float | None
 
 
 class KeptInstruction(TypedDict):
@@ -658,6 +706,8 @@ class State:
     """
     send_failed_since: float | None = None
     """今のオーケストレーターへの送信が失敗し続けている最初の時刻。届くか動いていると分かれば消す。  pyfltr: allow-comment"""
+    journal_restarts: int = 0
+    """待機記録が消えて番号が1から始まり直した回数。項目のIDと本文のファイル名を前の記録と分ける。  pyfltr: allow-comment"""
     legacy_scheduler_id: str | None = None
     """旧スケジューラーの記録（`process-loop/state.json`）を消す前に移した`scheduler_id`。  pyfltr: allow-comment
 
@@ -692,6 +742,7 @@ class State:
     """turnの途中か保留中の送信が届かなかった時、次に送り直してよい時刻。  pyfltr: allow-comment"""
     wake_attempts: dict[str, WakeAttempt] = dataclasses.field(default_factory=dict)
     wake_sequence: int = 0
+    drain: DrainState | None = None
     wake_release_required: bool = False
     """現在のオーケストレーターへの起こしが一時でも未確定なら、交代時に書き込みの解放を先に確かめる。  pyfltr: allow-comment"""
 
@@ -703,8 +754,21 @@ class State:
 
 
 def load(directory: pathlib.Path) -> State:
-    raw = state_file.read(directory)
-    if raw is None or not isinstance(raw.get("supervisor_id"), str):
+    """保存済みの状態。記録がない時だけ新しく作り、読めない時は`OSError`を送出する。  pyfltr: allow-comment
+
+    新しい状態で上書きすると、担当の所有・未配達の伝言・続けて守る指示を戻せない。
+    内容が壊れている時は、元の記録を別名で残してから作り直す。
+    """
+    try:
+        raw = state_file.read_strict(directory)
+        broken = raw is not None and not isinstance(raw.get("supervisor_id"), str)
+    except ValueError:
+        raw, broken = None, True
+    if broken:
+        kept = directory / f"state.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}.json"
+        (directory / state_file.NAME).replace(kept)
+        print(f"スーパーバイザーの状態の内容が壊れているため、{kept}へ残して作り直した", file=sys.stderr, flush=True)
+    if raw is None or broken:
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}
     state = State(**{key: value for key, value in raw.items() if key in fields})

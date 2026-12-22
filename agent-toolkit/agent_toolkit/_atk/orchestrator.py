@@ -85,7 +85,6 @@ class ProbeContext:
     claude_connection: _connection.Connection | None = None
     """可用性判定で使う接続。巡回では起動・再開とも現行の接続順から選ぶ。  pyfltr: allow-comment"""
 
-    claude_subscription_rejected: bool = False
     record_connection: Callable[[str, str, tuple[str, ...]], None] | None = None
 
     codex_providers: tuple[str, ...] = ()
@@ -118,9 +117,7 @@ class NoAvailableCandidateError(Exception):
         self.detail = detail
 
 
-def _claude_cli_reason(env: Mapping[str, str], rejected: bool) -> str:
-    if rejected:
-        return "reached"
+def _claude_cli_reason(env: Mapping[str, str]) -> str:
     reason = config_resolution.claude_cli_subscription_reason()
     if reason not in {"imminent", "reached"}:
         return reason
@@ -232,8 +229,6 @@ def select_available_with_provider(
     two_pass = role == "orchestrate"
     missing_claude: ValueError | None = None
 
-    rejected = context.claude_subscription_rejected
-
     def _report_connection(event: str, reason: str, kinds: tuple[str, ...]) -> None:
         if context.record_connection is not None:
             context.record_connection(event, reason, kinds)
@@ -252,7 +247,7 @@ def select_available_with_provider(
             _report_connection("candidates", "subscription_only", ("subscription",))
             return (selected,)
         if role == "cli":
-            reason = _claude_cli_reason(env, rejected)
+            reason = _claude_cli_reason(env)
             choices = _connection.candidates(
                 role, env=env, cli=True, payg_mode=payg_mode, orchestrator_prefer_payg=reason in {"imminent", "reached"}
             )
@@ -404,7 +399,6 @@ def select_available_with_provider(
                 break
         if retry_claude:
             if role == "cli":
-                rejected = False
                 pass_configs = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
             continue
         if claude_limits:
@@ -418,7 +412,6 @@ def select_available_with_provider(
         candidate, usage_limit = min(codex_limits, key=lambda item: item[1].delay_seconds(now))
         _wait_for_usage_limit(candidate, usage_limit, context)
         if role == "cli":
-            rejected = False
             pass_configs = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
 
 

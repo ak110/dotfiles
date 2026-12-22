@@ -38,6 +38,15 @@ OMISSION_MARK = "…[省略]"
 """要約表示で本文を切り詰めた位置に付ける標識。"""
 
 
+def is_question_tool(name: str) -> bool:
+    """MCPの接頭辞などの修飾を除いて、ユーザーへ質問するツールかを返す。  pyfltr: allow-comment"""
+    return name.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1] in {
+        "askuserquestion",
+        "request_user_input",
+        "request_user_input_async",
+    }
+
+
 def claude_session_records(claude_home: pathlib.Path) -> Iterator[pathlib.Path]:
     """Claude Codeのセッション本体の記録を返す。
 

@@ -106,6 +106,31 @@ def handoff_successor(record: service_types.StartRecord) -> str | None:
     return successor if isinstance(successor, str) else None
 
 
+def settle_failure(record: service_types.StartRecord, outcome: object) -> service_types.StartRecord | None:
+    """起動の誤り応答か例外を、担当を作っていない失敗（`failed`）と成否不明（`unknown`）に分ける。  pyfltr: allow-comment
+
+    誤りでなければNoneを返す。新規の起動と引き継ぎの両方が、この1つの判定で記録する。
+    """
+    if isinstance(outcome, BaseException):
+        diagnostic = redact_secrets(f"{type(outcome).__name__}: {outcome}")
+        if (evidence := start_not_created_evidence(outcome)) is None:
+            return service_types.unknown(record, [diagnostic])
+        return service_types.failed(record, [f"stage={evidence[0]} ({evidence[1]}): {diagnostic}"])
+    if not isinstance(outcome, CallToolResult) or not outcome.is_error:
+        return None
+    detail = outcome.structured_content or {}
+    diagnostics = [item.text for item in outcome.content if isinstance(item, TextContent)]
+    if not (isinstance((stage := detail.get(START_NOT_CREATED_KEY)), str) and stage):
+        # 作成前と確かめられない誤り応答は成否不明のまま、理由だけを残す。  pyfltr: allow-comment
+        return service_types.unknown(record, diagnostics)
+    if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
+        diagnostics = [f"stage={stage} ({exception_name}): {item}" for item in diagnostics]
+    failure = service_types.failed(record, diagnostics)
+    if isinstance(excluded := detail.get(START_FAILURE_KEY), dict):
+        failure[START_FAILURE_KEY] = excluded
+    return failure
+
+
 class StartRequests:
     def __init__(self, directory: pathlib.Path, process: str) -> None:
         self.directory = directory / "start-requests"
@@ -427,32 +452,18 @@ class StartRequests:
     ) -> None:
         try:
             result = await start(params)
-            if isinstance(result, CallToolResult) and result.is_error:
-                detail = result.structured_content or {}
-                if isinstance((stage := detail.get(START_NOT_CREATED_KEY)), str) and stage:
-                    diagnostics = [item.text for item in result.content if isinstance(item, TextContent)]
-                    if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
-                        diagnostics = [f"stage={stage} ({exception_name}): {item}" for item in diagnostics]
-                    record = service_types.failed(record, diagnostics)
-                    if isinstance(failure := detail.get(START_FAILURE_KEY), dict):
-                        record[START_FAILURE_KEY] = failure
-                else:
-                    # 作成前と確かめられない誤り応答は成否不明のまま、理由だけを残す。  pyfltr: allow-comment
-                    record = service_types.unknown(
-                        record, [item.text for item in result.content if isinstance(item, TextContent)]
-                    )
+            if (settled := settle_failure(record, result)) is not None:
+                record = settled
             elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
                 record = service_types.started(record, cast("service_types.StartResult", data))
             else:
                 record = service_types.unknown(record)
         except Exception as error:  # noqa: BLE001  # 成否を記録へ残し、例外ログに残す
-            diagnostic = redact_secrets(f"{type(error).__name__}: {error}")
-            if (evidence := start_not_created_evidence(error)) is not None:
-                _LOG.warning("非同期起動が委譲先の作成前に失敗しました: stage=%s %s", evidence[0], diagnostic)
-                record = service_types.failed(record, [f"stage={evidence[0]} ({evidence[1]}): {diagnostic}"])
+            record = settle_failure(record, error) or record
+            if record["state"] == "failed":
+                _LOG.warning("非同期起動が委譲先の作成前に失敗しました: %s", "; ".join(record["diagnostics"]))
             else:
                 _LOG.exception("非同期起動の成否を確定できません")
-                record = service_types.unknown(record, [diagnostic])
         await run_file_operation(atomic_write, path, json.dumps(record))
 
     def _finished(self, task: asyncio.Task[Any]) -> None:

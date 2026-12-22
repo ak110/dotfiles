@@ -16,6 +16,7 @@ from typing import Any
 
 from agent_toolkit._atk import config_usage_view, outcome, place
 from agent_toolkit._atk.loop import (
+    drain,
     intake_status,
     judgment,
     orchestrator_identity,
@@ -32,7 +33,7 @@ from agent_toolkit._atk.loop import (
 )
 from agent_toolkit._atk.wi import formatters, listing_candidates
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import display_time, prevention_kinds, storage_locations
+from agent_toolkit._common import display_time, prevention_kinds, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.loop import lane_presence
@@ -56,7 +57,7 @@ def _count_text(value: int | None) -> str:
     return "未確認" if value is None else f"{value}件"
 
 
-def print_throughput(private_notes: pathlib.Path, now: float) -> None:
+def print_throughput(private_notes: pathlib.Path, now: float, *, draining: bool = False) -> None:
     """process-loop画面と同じ定義の採用件数を書く。
 
     オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
@@ -69,7 +70,7 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
         f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
         f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
-        f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'])}"
+        f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'], draining=draining)}"
     )
 
 
@@ -171,6 +172,12 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
     return 0 if status_ok and journal.returncode == 0 else 1
 
 
+def drain_line(directory: pathlib.Path, state: dict[str, Any]) -> str | None:
+    """終了待ちの間だけ、残りの担当の数と待っている理由を示す。  pyfltr: allow-comment"""
+    view = drain.view(directory, state)
+    return None if view is None else drain.line(view)
+
+
 def print_status(private_notes: pathlib.Path | None = None, *, local: bool = False) -> None:
     directory = runner.root()
     running = state_file.is_running(directory)
@@ -184,10 +191,14 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     if (line := service.status_line()) is not None:
         print(line)
     state = state_file.read(directory) or {}
+    if (waiting := drain_line(directory, state)) is not None:
+        print(waiting)
     if state.get("orchestrator") or state.get("pending_handoff"):
         status, entry = orchestrator_status.session_state(state)
         usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
         print(orchestrator_line(state, status, usage_wait))
+        if (line := handoff_request_line(directory, state)) is not None:
+            print(line)
     if state.get("audit_deferred_to") or isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
     if state.get("supervisor_id"):
@@ -207,7 +218,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(f"  {line}")
     if private_notes is not None:
         now = time.time()
-        print_throughput(private_notes, now)
+        print_throughput(private_notes, now, draining=waiting is not None)
         entries = snapshot.scan_entries(private_notes)
         if not local:
             from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
@@ -226,6 +237,18 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
                 print(line)
     print(intake_status.display_line())
     print(f"記録: {directory}")
+
+
+def handoff_request_line(directory: pathlib.Path, state: dict[str, Any]) -> str | None:
+    """今のオーケストレーターが求めて、まだ成立していない交代を示す。  pyfltr: allow-comment"""
+    try:
+        request = json.loads((directory / "handoff.json").read_text(encoding="utf-8"))
+        if request["session_id"] != state.get("orchestrator"):
+            return None
+        at = display_time.format_display_time(request["at"])
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    return f"交代の求め: {at}に受け付け、未成立（今のセッションのturnとバックグラウンドの処理が終わると後任を起動する）"
 
 
 def claude_guard_line(now: float) -> str:
@@ -325,7 +348,10 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         directory / "handoff.json",
         json.dumps({"session_id": current, "note": str(target), "at": time.time()}, ensure_ascii=False),
     )
-    outcome.report_success(f"交代を求めた。turnを終えるとスーパーバイザーが後任を起動する（引き継ぎ: {target}）")
+    outcome.report_success(
+        "交代の求めを受け付けた。残るバックグラウンドの処理を止めてturnを終えると、スーパーバイザーが後任を起動する。"
+        f"処理が残る間は交代が始まらない（引き継ぎ: {target}）"
+    )
     return 0
 
 
@@ -357,8 +383,67 @@ def cmd_exec(args: argparse.Namespace) -> int:
     return exit_code
 
 
-def cmd_stop() -> int:
+def build_stop_parser(parser: argparse.ArgumentParser) -> None:
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--drain",
+        action="store_true",
+        help="終了待ちにする。新しい仕事を受け付けず、着手済みの仕事が終わったら止まり、PCの再起動後も起動しない",
+    )
+    mode.add_argument("--resume", action="store_true", help="終了待ちを解除し、通常の巡回に戻す")
+
+
+def _cmd_drain(directory: pathlib.Path) -> int:
+    if not state_file.is_running(directory):
+        outcome.report_failure(
+            "このホストのスーパーバイザーは止まっているため、終了待ちにしなかった",
+            next_action="動いている場所をatk wi process-loop statusで確かめ、そのホストで実行するか、"
+            "atk serveのprocess-loop画面で場所を選んで操作する",
+        )
+        return USAGE_ERROR
+    from agent_toolkit._atk.loop import drain_remains  # noqa: PLC0415
+
+    started = drain_remains.read_started(directory, private_notes.default_private_notes())
+    if not drain.request(directory, time.time(), started):
+        outcome.report_success(f"既に終了待ちになっている。解除は{drain.RESUME_COMMAND}")
+        return 0
+    message = (
+        f"この場所（{place.current()}）を終了待ちにした。新しい仕事を受け付けず、動いている担当が着手中のWIを終えたら止まり、"
+        f"PCの再起動後も起動しない。残りはatk wi process-loop statusで確かめる。解除は{drain.RESUME_COMMAND}"
+    )
+    outcome.report_success(message)
+    if published := drain.published_here():
+        print(drain.publisher_notice(published))
+    return 0
+
+
+def _cmd_resume(directory: pathlib.Path) -> int:
+    result = drain.resume(directory, running=state_file.is_running(directory))
+    if result is drain.Resumed.STOPPING:
+        outcome.report_failure(
+            "終了待ちの仕事が終わって止まり始めているため、解除できない",
+            next_action="止まったことをatk wi process-loop statusで確かめ、atk wi process-loop runか"
+            f"設定{service.SETTING}のtrueの保存で再開する",
+        )
+        return 1
+    if result is drain.Resumed.ABSENT:
+        outcome.report_success("終了待ちではないため、何も変えなかった")
+    else:
+        outcome.report_success("終了待ちを解除した。動いているスーパーバイザーは通常の巡回に戻る")
+    return 0
+
+
+def cmd_stop(args: argparse.Namespace) -> int:
     directory = runner.root()
+    if args.drain or args.resume:
+        if drain.from_resident(directory):
+            outcome.report_failure(
+                "終了待ちの指定と解除は、常駐のオーケストレーターとその担当からは行えない",
+                next_action="ユーザーが端末かatk serveのprocess-loop画面で操作する",
+                check=Check.AUTHORITY,
+            )
+            return USAGE_ERROR
+        return _cmd_drain(directory) if args.drain else _cmd_resume(directory)
     if not state_file.is_running(directory):
         outcome.report_success(
             "このホストのスーパーバイザーは止まっている。"
@@ -366,7 +451,7 @@ def cmd_stop() -> int:
         )
         return 0
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
-    message = "停止を求めた。スーパーバイザーはオーケストレーターのturnの区切りで止まる。担当とWIのリースはそのまま残る"
+    message = "停止を求めた。新しいレーンを始めず、オーケストレーターのturnの区切りで止まる。担当とWIのリースはそのまま残る"
     if service.supported() and service.unit_path().exists():
         message += "。サービスは有効のままなので、PCの再起動後に再び起動する"
         message += f"（止めたままにするなら設定{service.SETTING}をfalseにする）"

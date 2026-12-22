@@ -48,6 +48,13 @@ _REPUTATION = Path(__file__).resolve().parents[2] / "skills/delegate/references/
 _CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
 _PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}
 
+_DEPLETED_CREDITS_SECONDS = 6 * 3600
+"""残高不足（402）を観測した特典を外す時間。
+
+残高不足は入金まで直らないため、期間配分の見直しの時刻とは切り離して長く外す。
+入金してから使えるようになるまでの遅れの上限でもある。  pyfltr: allow-comment
+"""
+
 
 def local_store() -> allocation.Store:
     return allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}", clock=time.time)
@@ -110,10 +117,8 @@ def credits_available(key: str, snapshot: allocation.Snapshot | None = None) -> 
 def observe_gemini_rejection(key: str) -> None:
     store = local_store()
     now = time.time()
-    last = store.snapshot().last_decision
-    until = min(last.check_at, now + 1800) if last and last.check_at > now else now + 1800
     account = "gemini:" + usage_wallets.digest(key)
-    window = usage_observation.QuotaWindow("agy", account, "credits", None, until, now, rejected=True)
+    window = usage_observation.QuotaWindow("agy", account, "credits", None, now + _DEPLETED_CREDITS_SECONDS, now, rejected=True)
     store.record_observation(
         allocation.Observation(engine="agy", account=account, observed_at=now, windows=(window,)),
         commit_guard=lambda: contextlib.nullcontext(True),

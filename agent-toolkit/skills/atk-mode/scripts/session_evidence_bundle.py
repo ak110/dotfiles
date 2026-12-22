@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import session_evidence_execution
+from agent_toolkit._atk import session_record_format
 from agent_toolkit._common import session_review, session_review_storage
 from session_conversation import compact_assistant_reports
 from session_evidence_delivery import post_delivery_events
@@ -181,7 +182,10 @@ def _bundle_events(
         if filename == "conversation.jsonl":
             scan_events, _ = compact_assistant_reports(scan_events)
             scan_events = [
-                {**event, **_conversation_body(event["text"], True)} if event.get("kind") == "tool-call" else event
+                # 問い合わせの文は回答と照らして読むため、他の呼び出しの入力と違い省略しない。  pyfltr: allow-comment
+                {**event, **_conversation_body(event["text"], True)}
+                if event.get("kind") == "tool-call" and not session_record_format.is_question_tool(str(event.get("tool") or ""))
+                else event
                 for event in scan_events
             ]
         path = resolved / filename

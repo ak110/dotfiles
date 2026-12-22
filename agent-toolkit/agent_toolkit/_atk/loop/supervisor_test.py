@@ -86,6 +86,10 @@ class FakeOps:
         self.contracts: list[str] = []
         """起動のたびに、起動する会話へ渡した作業契約の本文。  pyfltr: allow-comment"""
         self.turn_started: dict[str, str] = {}
+        self.remains = supervisor_records.Remains(0)
+        self.disabled: list[list[str]] = []
+        """サービスを無効にした時点の、止めた会話。  pyfltr: allow-comment"""
+        self.disable_failure: str | None = None
         self.held: set[str] = set()
         """モデルのturnは終わり、バックグラウンドの処理を待って結果を保留している会話。  pyfltr: allow-comment"""
 
@@ -212,6 +216,18 @@ class FakeOps:
 
     def stop_command(self, ident: str) -> None:
         self.stopped_commands.append(ident)
+
+    def launch_status(self, key: str) -> supervisor_records.Launch:
+        if key not in self.launch_results:
+            return supervisor_records.Launch("failed")
+        return supervisor_records.Launch("started", self.launch_results[key])
+
+    def drain_remains(self) -> supervisor_records.Remains:
+        return self.remains
+
+    def disable_service(self) -> str | None:
+        self.disabled.append(list(self.stopped))
+        return self.disable_failure
 
     def end(
         self,

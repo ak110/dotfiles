@@ -144,8 +144,8 @@ WI 20261129-171031-001の完成条件も根拠にした。
 2026年12月22日、`service_adoption.py`・`service_session_move.py`の終了の判定を、登録簿とturnの区分へまとめた（WI 20261222-114526-002）。
 受け入れる状態と操作の順序は変えていない。
 Linuxで全シナリオ（21件）に違反はなく、変異`freeze-without-waiting`・`observe-ignores-preparing`を検出した。
-終了の判定はモデルの外で、`session_registry_phase_test.py`と`turn_phase_test.py`が確かめる。
-置き換えた各所が正しい区分を使うことは、既存の試験の成功と、置き換え前後の条件の読み比べだけで確かめた。
+`service_adoption.py`の判定はモデルの外で、`turn_phase_test.py`が直接確かめる。
+`service_session_move.py`の判定を直接確かめる試験はなく、置き換え前後の条件の読み比べで確かめた。
 
 ## 検査が働く証拠
 

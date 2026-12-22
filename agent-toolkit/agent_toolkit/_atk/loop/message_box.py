@@ -8,7 +8,7 @@ private-notesのリモートはfast-forwardのpushだけを受け付けるので
 取り消しと置き換えは対象と同じ扱いになり、宛先（`to`）も対象から引き継ぐ。
 1回限りの伝言の取り消しと置き換えは、対象を受け取ったスーパーバイザーがあればそこへ届く。
 ファイル名は送り手のホストと時刻、印を書いたスーパーバイザーで分かれるので、別々の主体の書き込みはGitで衝突しない。
-設計は`docs/development/design-process-loop-llm-orchestrator.md`の「/interveneからオーケストレーターへの伝え方」にある。
+設計は`docs/development/design-process-loop.md`の「/interveneからの伝言」にある。
 """
 
 from __future__ import annotations
@@ -79,6 +79,8 @@ class View:
     owner: str = ""
     held: Collection[str] = ()
     """`owner`の契約に残る続けて守る指示のID。受付に記録の無い古い指示を見分ける。  pyfltr: allow-comment"""
+    draining: bool = False
+    """`owner`の場所が終了待ちか。宛先のない1回限りの伝言を、続けて動く場所のために残す。  pyfltr: allow-comment"""
 
     def record(self, ident: str) -> dict[str, Any] | None:
         return self.messages.get(stem_of(ident))
@@ -172,21 +174,10 @@ class View:
     def received(self, ident: str) -> bool:
         return ident in self.held or (self.record(ident) is not None and self.delivers(stem_of(ident)))
 
-    def inherited(self, ident: str) -> tuple[str | None, bool]:
-        """届いていない伝言が置き換えていた、届いた指示と、続けて守る指示だったか。  pyfltr: allow-comment
-
-        届いていない置き換えが、さらに届いていない置き換えを指すときは、届いた指示まで遡る。
-        """
-        replaced: str | None = ident
-        keep = False
-        seen: set[str] = set()
-        while replaced is not None and replaced not in seen and not self.received(replaced):
-            seen.add(replaced)
-            raw = self.record(replaced)
-            keep = keep or raw is None or bool(raw.get("keep"))
-            target = (raw or {}).get("replaces")
-            replaced = target if isinstance(target, str) else None
-        return (None if replaced in seen else replaced), keep
+    def ancestors(self, stem: str) -> list[str]:
+        """取り消しか置き換えが遡る伝言のID。新しい順に並ぶ。  pyfltr: allow-comment"""
+        targets = [target_of(self.messages.get(name) or {}) for name in self._chain(stem)]
+        return [target for target in targets if target is not None]
 
     def wanted_mark(self, stem: str, here: place.Place) -> str | None:
         """`owner`がこの伝言へ新しく付ける印の種類。付けないならNone。  pyfltr: allow-comment"""
@@ -199,9 +190,18 @@ class View:
         if self.first(stem) is not None:
             return DELIVERED if self.delivers(stem) else None
         settled = self.settled(stem)
+        if self.draining and kind == DELIVERED and destination is None and self._open_message(stem, settled):
+            return None
         if kind == WITHDRAWN or settled is None or settled.kind == WITHDRAWN or settled.owner == self.owner:
             return kind
         return None
+
+    def _open_message(self, stem: str, settled: Mark | None) -> bool:
+        """どの場所もまだ受け取っていない、内容のある伝言か。取り消しと、自分が受け取った伝言の置き換えは当たらない。
+
+        pyfltr: allow-comment
+        """
+        return "release" not in (self.messages.get(stem) or {}) and (settled is None or settled.kind == WITHDRAWN)
 
     def judge(self, done: Collection[str], cutoff: float) -> Judgment:
         """判定が済んでいない伝言のうち`owner`が届けるものを選ぶ。  pyfltr: allow-comment
@@ -393,6 +393,7 @@ def claim(
     now: float,
     held: Collection[str] = (),
     here: place.Place | None = None,
+    draining: bool = False,
 ) -> View | None:
     """取得し直した受付の伝言へ自分の印をpushし、push済みの履歴の印を返す。  pyfltr: allow-comment
 
@@ -402,7 +403,7 @@ def claim(
     """
     here = here or place.current()
     with wi_sync.Storage(lock_timeout=LOCK_TIMEOUT_SECONDS).mutation(private_notes) as mutation:
-        view = View(read_messages(private_notes), read_marks(private_notes), owner, held)
+        view = View(read_messages(private_notes), read_marks(private_notes), owner, held, draining)
         written: list[str] = []
         for stem in view.messages:
             kind = view.wanted_mark(stem, here)

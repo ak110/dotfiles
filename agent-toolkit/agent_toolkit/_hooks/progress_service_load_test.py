@@ -427,6 +427,15 @@ class _Orchestrator:
         self.sent: list[str] = []
         self.status = "running"
 
+    def launch_status(self, key: str) -> supervisor_records.Launch:
+        raise AssertionError(key)
+
+    def drain_remains(self) -> supervisor_records.Remains:
+        raise AssertionError("終了待ちは指定していない")
+
+    def disable_service(self) -> str | None:
+        raise AssertionError("サービスを無効化しない")
+
     def audit_remotes(self) -> list[place_status.RemoteState]:
         return []
 

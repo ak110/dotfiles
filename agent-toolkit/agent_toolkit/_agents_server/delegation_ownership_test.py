@@ -621,7 +621,7 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, forme
             ),
             encoding="utf-8",
         )
-        arguments = {"predecessor_session_id": "former", "session_id": "child"}
+        arguments = {"predecessor_session_id": "former"}
     else:
         nxt, middle = service.managers.conversations["next"], service.managers.conversations["former"]
         nxt.started_children.add("former")
@@ -639,6 +639,10 @@ async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, forme
         _former_waits(tmp_path, monkeypatch, capsys)
     with runtime_environment.bind(service.managers.conversations["next"].caller):
         if former_kind == "ended-parent":
+            # 前任の記録から対象を作れない後任にも、応答が引き取りの操作を示す。  # pyfltr: allow-comment
+            collected = await service.call_tool(None, CallToolRequestParams(name="collect_handoff", arguments={"timeout": 0}))
+            assert collected.structured_content["status"] == "expired"
+            assert "transfer_ownership" in collected.structured_content["next_action"]
             before = ownership.lookup("child", tmp_path)
             inspection = await service.call_tool(None, CallToolRequestParams(name="list", arguments=arguments))
             assert not inspection.is_error, inspection.content

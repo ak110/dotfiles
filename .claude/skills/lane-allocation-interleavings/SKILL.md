@@ -1,5 +1,5 @@
 ---
-verified-digest: 4f1f5c2f35032cd6fa70dad501c8974a8a2c58d72d098f6f04b802418b84dfdb
+verified-digest: f9f90de1e3b44911ee3b7442755ca0a1e2d4d435bfa077c96708abc88b35f206
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -97,7 +97,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 
 ## 性質と害
 
-性質は、`docs/development/design-lane-allocation.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
+性質は、`docs/development/design-lanes.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
 代表AWI（20261207-114819-001.md、20261207-014301-001.md）の完成条件も根拠にした。
 
 | 性質 | 破れたときの害 | シナリオ |
@@ -175,12 +175,13 @@ Linuxで全シナリオ（16件、116秒）に違反はなく、変異`conversat
 Linuxで全16シナリオ（78.55秒）に違反はなく、7つの変異を検出した。
 どのシナリオも途中成果の宣言を通らないため、区分は`lane_disposition_test.py`で確かめる。
 同日、`develop`（c7d2bbb467）を取り込んだ後にも、Linuxで全16シナリオに違反はなかった。
-終了の判定はモデルの外で、`session_registry_phase_test.py`と`turn_phase_test.py`が確かめる。
-置き換えた各所が正しい区分を使うことは、既存の試験の成功と、置き換え前後の条件の読み比べだけで確かめた。
+`lane_activity._exited_and_collected`の判定はモデルの外で、`session_registry_phase_test.py`が直接確かめる。
+`lane_activity.py`のほかの置き換えを直接確かめる試験はなく、置き換え前後の条件の読み比べで確かめた。
 
 2026年12月22日、観測の再開記録と途中成果の記録が両方あるWIは後に書いた方で扱い、途中成果と宣言したWIの延期の報告を受け付けないようにした（WI 20261222-114526-002）。
 Linuxで全16シナリオ（114.81秒）に違反はなく、7つの変異を検出した。
 この区分もシナリオの外で、`lane_disposition_test.py`が確かめる。
+同日、`develop`（1225548da7）を取り込んだ後にも、Linuxで全16シナリオに違反はなく、7つの変異を検出した。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
@@ -282,12 +283,20 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 同日、lane-20261218-153034-003へ`develop`（a74d45f825）を取り込んだ後に、Linuxで全16シナリオを再実行し、違反はなかった（82.37秒）。
 同日、上の`develop`側の変更と、手順の実行を分けた変更（WI 20261218-153034-002）を合わせた後に、Linuxで全16シナリオに違反はなく、7変異を全て検出した。
 
+2026年12月22日、選定原本の候補数による上限の撤去と終了待ちを合わせ、Linuxで全16シナリオを再実行した。
+違反はなく、7つの変異を検出した。
+
 2026年12月22日、選定原本の候補数でレーン数の上限を狭める処理を外した（commit `727fd0c5fc`のWI）。
 Linuxで全16シナリオ（75.53秒）に違反はなく、7つの変異を検出した。
 上限は網羅検査では固定するため、候補50件で2本が稼働中のときに8件の選定で3本目を作れることは、`lane_allocation_test.py`で確かめる。
 同日、公開前の照合で、候補が公開先branchの先端と一致することの確認を、先端に含まれることの確認へ変えた（`lane_publication.py`、WI 20261222-114312-003）。
 Linuxで全16シナリオ（183.57秒）に違反はなく、変異`publication-ignores-state`を検出した。
 後続のレーンが統合した後の手前の候補の公開は、シナリオの統合が1本だけのため、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
+
+2026年12月22日、process-loopの終了待ちの間に、常駐のオーケストレーターとその担当からの新しいレーンの作成と未着手のWIの割り当てを拒む変更を入れた（`lane_create.py`・`lane_claims.py`、WI 20261221-101023-001）。
+検査の場所には終了待ちの記録がなく、拒否は通らない。
+Linuxで全シナリオを再実行し、違反はなかった。
+拒否する組は`agent-toolkit/agent_toolkit/_atk/loop/drain_test.py`で直接確かめる。
 
 ## 検査が働く証拠
 

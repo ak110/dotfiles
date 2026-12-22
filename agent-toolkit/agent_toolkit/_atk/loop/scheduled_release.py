@@ -19,8 +19,8 @@ history = report_history.scheduled
 
 _RETRY_SECONDS = 120
 _RETRY_MAX_SECONDS = 1800
-_LAUNCH_FAILURE_LIMIT = 6
-"""起動の失敗を数える上限。  pyfltr: allow-comment
+_FAILURE_LIMIT = 6
+"""起動の失敗と、同じ理由・同じ再開位置での担当の終了を続けて数える上限。  pyfltr: allow-comment
 
 間隔は2分から倍に延ばし30分で頭打ちにするため、6回目の失敗は締切から約1時間後、便の時刻のころになる。
 """
@@ -135,7 +135,24 @@ def _published(repo: pathlib.Path, slot: str) -> str | None:
     return None
 
 
-def advance(directory: pathlib.Path, ops: supervisor_records.Operations, supervisor_id: str, now: float) -> None:
+def _idle(row: dict[str, Any]) -> bool:
+    """担当が一度も始まっていないか、起動の再試行を止めた便。  pyfltr: allow-comment"""
+    return bool(row.get("stopped")) or not any(name in row for name in ("session", "since", "previous"))
+
+
+def active(directory: pathlib.Path) -> list[str]:
+    """担当が進めている途中の便。修正の取り込みを待つ便は、担当がいないため含めない。  pyfltr: allow-comment"""
+    return [
+        str(row["slot"])
+        for row in _read(directory / "scheduled-releases.json").values()
+        if not row.get("done") and not _idle(row) and ("session" in row or "wait_for" not in row)
+    ]
+
+
+def advance(
+    directory: pathlib.Path, ops: supervisor_records.Operations, supervisor_id: str, now: float, *, draining: bool = False
+) -> None:
+    """便を1つ進める。`draining`（終了待ち）の間は、担当が始まった便の続きだけを進める。  pyfltr: allow-comment"""
     for name, item in publication_scope.repositories().items():
         repo = pathlib.Path(item["path"])
         marker = repo / ".claude/skills/release-dotfiles/scheduled.md"
@@ -147,21 +164,20 @@ def advance(directory: pathlib.Path, ops: supervisor_records.Operations, supervi
     rows = _read(path)
     cutoff, slot = process_loop_release.release_cutoff(now)
     key = str(int(cutoff))
-    if key not in rows:
+    if key not in rows and not draining:
         rows[key] = {"slot": _iso(slot), "cutoff": _iso(cutoff), "status": "未処理", "attempt": 0}
         rows = {k: v for k, v in rows.items() if not v.get("done") or k in list(rows)[-10:]}
         atomic_write(path, json.dumps(rows, ensure_ascii=False))
     for stamp, row in rows.items():
         # 次の便は、より新しい候補を載せるので、担当が一度も始まらなかった古い便は起動し直さない。  # pyfltr: allow-comment
         # 起動が未確定の便と、担当が途中で止まった便（公開後の検収を含む）は続ける。  # pyfltr: allow-comment
-        idle = row.get("stopped") or not any(name in row for name in ("session", "since", "previous"))
-        if int(stamp) < int(cutoff) and not row.get("done") and idle:
+        if int(stamp) < int(cutoff) and not row.get("done") and _idle(row):
             _launch_ended(directory, supervisor_id, f"release-{stamp}-{row['attempt']}")
             row["done"] = True
             row["status"] = f"見送り（次の{_iso(slot)}便が新しい候補を扱う）。直前の状態: {row['status']}"
             atomic_write(path, json.dumps(rows, ensure_ascii=False))
     for stamp, row in sorted(rows.items(), key=lambda entry: entry[1].get("retry", 0)):
-        if row.get("done") or row.get("stopped") or now < row.get("retry", 0):
+        if row.get("done") or row.get("stopped") or now < row.get("retry", 0) or (draining and _idle(row)):
             continue
         row["retry"] = now + 60
         try:
@@ -185,6 +201,10 @@ def _launch_ended(directory: pathlib.Path, supervisor_id: str, key: str) -> None
         (directory / key).rmdir()
 
 
+def _backoff(failures: int) -> int:
+    return min(_RETRY_SECONDS * 2 ** (failures - 1), _RETRY_MAX_SECONDS)
+
+
 def _launch_failed(row: dict[str, Any], launch: supervisor_records.Launch, now: float) -> None:
     reason = supervisor_records.launch_failure_reason(launch)
     detail = _brief(launch.detail)
@@ -196,14 +216,14 @@ def _launch_failed(row: dict[str, Any], launch: supervisor_records.Launch, now: 
         row["status"] = f"未処理（利用枠の解除待ち、{_iso(row['retry'])}に起動し直す。理由: {row['failure']}）"
         return
     failures = row["failures"] = row.get("failures", 0) + 1
-    if failures >= _LAUNCH_FAILURE_LIMIT:
+    if failures >= _FAILURE_LIMIT:
         row["stopped"] = True
         row["status"] = (
             f"未処理（起動に{failures}回失敗したため再試行を止めた。理由: {row['failure']}。"
             "次の便まで待てなければrelease-dotfilesの手順で公開担当を起動する）"
         )
         return
-    row["retry"] = now + min(_RETRY_SECONDS * 2 ** (failures - 1), _RETRY_MAX_SECONDS)
+    row["retry"] = now + _backoff(failures)
     row["status"] = f"未処理（起動に{failures}回失敗、{_iso(row['retry'])}に起動し直す。理由: {row['failure']}）"
 
 
@@ -224,7 +244,7 @@ def _advance_one(
             if status not in {"pending", "starting", "running"}:
                 row["status"] = "未処理（担当の稼働を照会できない）"
             return
-        _finish(repo, base, row, status)
+        _finish(repo, base, row, status, now)
         return
     if wait_for := row.get("wait_for"):
         if not _ancestor(repo, wait_for, "origin/develop"):
@@ -271,8 +291,7 @@ def _advance_one(
         row["session"] = launch.session_id
         row["status"] = "公開担当が判定中"
         row.pop("since")
-        for name in ("failures", "failure"):
-            row.pop(name, None)
+        row.pop("failure", None)
     elif launch.state == "failed" or now - row["since"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:
         _launch_ended(directory, supervisor_id, key)
         row["attempt"] += 1
@@ -282,8 +301,9 @@ def _advance_one(
         row["status"] = f"未処理（起動 {launch.state}）"
 
 
-def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status: str | None) -> None:
+def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status: str | None, now: float) -> None:
     row.pop("session")
+    ended_before = row.get("ended")
     row["attempt"] += 1
     row["previous"] = str(base)
     row["done"] = False
@@ -321,4 +341,16 @@ def _finish(repo: pathlib.Path, base: pathlib.Path, row: dict[str, Any], status:
         if not row["resume"].startswith("候補または結果の記録不備"):
             row["resume"] = f"候補または結果の記録不備を確認。{row['resume']}"
     saved = row.get("evidence", {})
-    row["status"] = f"未処理（{row['resume']}、候補 {saved.get('candidate')}、CI {saved.get('ci_run')}）"
+    detail = f"{row['resume']}、候補 {saved.get('candidate')}、CI {saved.get('ci_run')}"
+    # 同じ所で止まり続ける担当は、起動の失敗と同じ間隔と上限で止める。進んだ担当は数え直す。  # pyfltr: allow-comment
+    row["ended"] = [row["resume"], row.get("wait_for")]
+    failures = row["failures"] = row.get("failures", 0) + 1 if row["ended"] == ended_before else 1
+    if failures >= _FAILURE_LIMIT:
+        row["stopped"] = True
+        row["status"] = (
+            f"未処理（公開担当が同じ理由で{failures}回終わったため再試行を止めた。理由: {detail}。"
+            "理由を解消し、次の便まで待てなければrelease-dotfilesの手順で公開担当を起動する）"
+        )
+        return
+    row["retry"] = now + _backoff(failures)
+    row["status"] = f"未処理（{detail}）"

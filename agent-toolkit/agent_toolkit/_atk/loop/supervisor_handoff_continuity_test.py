@@ -24,10 +24,36 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
     return FakeOps(tmp_path)
 
 
-def _request_handoff(tmp_path: pathlib.Path, orchestrator: str) -> None:
+def _request_handoff(tmp_path: pathlib.Path, orchestrator: str, at: float = NOW) -> None:
     (tmp_path / "supervisor" / "handoff.json").write_text(
-        json.dumps({"session_id": orchestrator, "note": "引き継ぎ"}), encoding="utf-8"
+        json.dumps({"session_id": orchestrator, "note": "引き継ぎ", "at": at}), encoding="utf-8"
     )
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_handoff_blocked_by_background_work_resumes_wakes(tmp_path: pathlib.Path, ops: FakeOps, held: bool) -> None:
+    """求めた会話にバックグラウンドの処理が残ると区切りが来ず、交代も起こしも止まり続ける。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "running"
+    if held:
+        ops.held.add(orchestrator)
+    _request_handoff(tmp_path, orchestrator, NOW + 10)
+    ops.end("worker-a", status="failed")
+    supervisor.step(NOW + supervisor_records.HANDOFF_STALL_SECONDS, "gen-1")
+    assert not ops.sent, "求めた直後は、区切りを待って後任へ届ける"
+
+    supervisor.step(NOW + 10 + supervisor_records.HANDOFF_STALL_SECONDS, "gen-1")
+    if not held:
+        assert not ops.sent, "モデルのturnが進む間は、区切りを待つ"
+        return
+    ((session, text),) = ops.sent
+    assert session == orchestrator and _ids(text) == ["end-1"]
+    assert "交代は未成立" in text and "バックグラウンドの処理" in text
+
+    ops.held.clear()
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 40 + supervisor_records.HANDOFF_STALL_SECONDS, "gen-1")
+    assert supervisor.state.orchestrator not in (None, orchestrator), "処理が終わった区切りで交代する"
 
 
 def test_items_after_a_handoff_request_go_to_the_successor_with_the_last_turn_ids(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -179,3 +205,41 @@ def test_children_of_retired_orchestrators_are_taken_over_until_it_succeeds(tmp_
     supervisor.step(NOW + 70, "gen-1")
     supervisor.step(NOW + 100, "gen-1")
     assert ops.taken_over == [orchestrator, orchestrator], "起動し直した後も引き取り、済んだら繰り返さない"
+
+
+@pytest.mark.parametrize("failed_launch", [False, True])
+def test_a_written_handoff_reaches_the_successor_of_a_failed_predecessor(
+    tmp_path: pathlib.Path, ops: FakeOps, failed_launch: bool
+) -> None:
+    """後任の起動が1回失敗して前任へ戻った後に、前任が失敗で終わる場合を含む。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    note = tmp_path / "note.md"
+    note.write_text("lane-02の判断は保留", encoding="utf-8")
+    (tmp_path / "supervisor" / "handoff.json").write_text(
+        json.dumps({"session_id": orchestrator, "note": str(note)}), encoding="utf-8"
+    )
+    if failed_launch:
+        ops.launch_results["orchestrator:1"] = "failed"
+        ops.status[orchestrator] = "completed"
+        supervisor.step(NOW + 10, "gen-1")
+        assert supervisor.state.handoff_suspended is not None and supervisor.state.orchestrator == orchestrator
+    ops.status[orchestrator] = "failed"
+    supervisor.step(NOW + 40, "gen-1")
+    assert supervisor.state.orchestrator != orchestrator
+    assert "lane-02の判断は保留" in ops.arguments[-1]["prompt"]
+
+
+def test_a_handoff_survives_the_pause_after_repeated_failures(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    note = tmp_path / "note.md"
+    note.write_text("lane-02の判断は保留", encoding="utf-8")
+    supervisor.state.handoff_suspended = {"reason": "オーケストレーターの求め", "note": str(note)}
+    supervisor.state.failures = [NOW] * (supervisor_handoff.FAILURE_LIMIT - 1)
+    ops.status[orchestrator] = "failed"
+    supervisor.step(NOW + 10, "gen-1")
+    paused = supervisor.state.failure_pause_until
+    assert paused is not None
+    ops.status[orchestrator] = "failed"
+    supervisor.step(paused + 1, "gen-1")
+    assert supervisor.state.orchestrator != orchestrator
+    assert "lane-02の判断は保留" in ops.arguments[-1]["prompt"]

@@ -67,7 +67,7 @@ async def test_handoff_defers_synthetic_unavailable_predecessor(tmp_path, monkey
             observed = await call("start_status", request_id=shown.structured_content["handoff_request_id"])
             if case == "unconfirmed":
                 assert observed.structured_content["request_status"] == "unknown"
-                assert "diagnostics" not in observed.structured_content
+                assert "送信後の応答が不明" in "\n".join(observed.structured_content["diagnostics"])
                 return
             assert observed.structured_content["request_status"] == "failed"
             diagnostic = "\n".join(observed.structured_content["diagnostics"])

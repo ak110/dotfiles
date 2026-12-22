@@ -44,6 +44,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     handoff_successor,
     note_start_result,
     pre_start_failure,
+    settle_failure,
 )
 from agent_toolkit._common import delivery_class, runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
@@ -722,6 +723,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
                     resolved_documents: list[pathlib.Path] = []
+                    start_outcome: object = None
                     try:
                         with (
                             launch_requests.ON_TASK_DOCUMENT_RESOLVED.set(
@@ -738,6 +740,7 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                                 result = await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
                             else:
                                 result = await operation
+                            start_outcome = result
                         if params.name in {"show", "send_message"} and manager is not caller_manager:
                             result = _with_caller_root(result, caller_manager)
                         if params.name == "show" and isinstance(identifier, str):
@@ -778,9 +781,13 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                                 force_id, float(arguments.get("timeout", 270)), unconfirmed_launcher=unconfirmed_launcher
                             )
                         return result
+                    except BaseException as error:
+                        start_outcome = error
+                        raise
                     finally:
                         if handoff_record and isinstance(predecessor, str) and handoff_record["state"] == "pending":
-                            handoff_record = service_types.unknown(handoff_record)
+                            settled = settle_failure(handoff_record, start_outcome)
+                            handoff_record = settled if settled is not None else service_types.unknown(handoff_record)
                             await self.start_requests.update_handoff(predecessor, handoff_record)
                         if handoff_claimed and not handoff_finished and isinstance(predecessor, str):
                             await run_file_operation(session_registry.finish_handoff, predecessor, None, state_root=state_root)

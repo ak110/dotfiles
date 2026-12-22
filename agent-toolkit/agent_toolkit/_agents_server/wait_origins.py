@@ -116,6 +116,13 @@ def _transfer_targets(
     return targets
 
 
+def _written_recently(path: pathlib.Path) -> bool:
+    try:
+        return status_reader.heartbeat_is_current(status_reader.read_payload(path), status_reader.heartbeat_cutoff())
+    except OSError, ValueError:
+        return True
+
+
 def target_origins(
     own_status_path: pathlib.Path,
     result_directory: pathlib.Path,
@@ -134,6 +141,7 @@ def target_origins(
     """
     memo = Memo() if memo is None else memo
     listed, unread = wait_status.load_sessions(own_status_path)
+    abandoned = listed is not None and not _written_recently(own_status_path)
     invalid = [session["session_id"] for session in listed or () if not shared_layout.valid_session_id(session["session_id"])]
     if invalid:
         return {}, {}, (f"session_idの形式が不正です: {invalid[0]}", WaitExit.INVALID_SESSION_ID, _BROKEN_STATE_NEXT_ACTION)
@@ -173,13 +181,22 @@ def target_origins(
     releasable = {session_registry.Phase.MISSING, *session_registry.RELEASED_PHASES, *session_registry.END_PHASES}
     queued: set[str] | None = set()
     registered_only = set(registered_ids) - listed_ids - result_ids - transferred.keys()
+    if abandoned:
+        # 書き手が落ちて残った状態ファイルの担当も、登録簿で終わりを確かめる。  # pyfltr: allow-comment
+        registered_only |= {
+            session_id
+            for session_id in listed_ids - result_ids - transferred.keys()
+            if may_collect(session_id, recipient_session_id, state_root, transfers=transfers)
+        }
     if registered_only:
         queued = queued_session_ids(root_session_id, state_root)
     stranded: list[str] | None = None
     for session_id in registered_only:
         resolution = session_registry.resolve(session_id, state_root=state_root, load_payload=memo.load_registry)
         # 委譲元のサーバーが替わると、終了時の結果は旧ルートに残る。回収するまで待機対象を解放しない。  # pyfltr: allow-comment
-        if resolution.phase not in releasable:
+        if resolution.phase not in releasable or (
+            session_id in listed_ids and resolution.phase not in session_registry.END_PHASES
+        ):
             continue
         if stranded is None:
             stranded = owner_lost.stranded_roots_with_pending(root_session_id, state_root)
@@ -192,7 +209,8 @@ def target_origins(
             and not owner_lost.count_stranded_notices(session_id, root_session_id, state_root, roots=stranded)
         ):
             wait_targets.release_wait_target(root_session_id, owner_status_file, session_id, state_root)
-            registered_ids.remove(session_id)
+            registered_ids.discard(session_id)
+            listed_ids.discard(session_id)
             interrupted = wait_summary.interrupted_target(session_id, resolution, state_root)
             if interrupted is not None and interrupted_sessions is not None:
                 interrupted_sessions.append(interrupted)

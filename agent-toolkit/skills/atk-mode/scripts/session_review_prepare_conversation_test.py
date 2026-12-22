@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import session_review_evidence as evidence
 import session_review_prepare as prepare
-from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk import review_quality_sources, session_record_format
 from agent_toolkit._atk.serve import sessions_models
 from agent_toolkit._common import message_format
 from agent_toolkit._testing import delegated_threads
@@ -39,6 +39,22 @@ def test_delegate_improvements_reach_prepare(
     record = json.loads(capsys.readouterr().out)
     assert record["improvement_lines"] == [improvement]
     assert improvement in pathlib.Path(record["candidates_path"]).read_text(encoding="utf-8")
+
+
+def test_long_reply_and_question_reach_quality_candidates(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    reply = "完了した。" + "経過。" * 700 + "残工程は公開だけ。"
+    question = "どちらで進めるか。" + "背景。" * 500 + "答えてほしい。"
+    call = {"type": "tool_use", "name": "AskUserQuestion", "id": "ask", "input": {"questions": [{"question": question}]}}
+    entries = [support.timestamped_entry("2026-10-19T00:00:00Z", "依頼")]
+    for second, content in ((1, call), (2, {"type": "text", "text": reply})):
+        message = {"role": "assistant", "content": [content], "stop_reason": "end_turn"}
+        entries.append({"type": "assistant", "timestamp": f"2026-10-19T00:00:0{second}Z", "message": message})
+    transcript = tmp_path / "77777777-1111-4222-8333-444444444444.jsonl"
+    support.write_jsonl(transcript, entries)
+    assert prepare.main(["--transcript", str(transcript), "--work-dir", str(_work_dir(tmp_path))], now=_FIXED_NOW) == 0
+    items, gaps = review_quality_sources._candidates_from_records([json.loads(capsys.readouterr().out)])
+    texts = {str(item["kind"]): item.get("text") for item in items}
+    assert (texts, gaps) == ({"completion-review": reply, "question-sent": question}, [])
 
 
 def test_prepare_preserves_main_utterances_over_budget(tmp_path, capsys):

@@ -55,6 +55,8 @@ def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
 
     def adopted(name):
         stamp = datetime.datetime.fromtimestamp(starts[name] + 600, datetime.UTC).isoformat()
+        if name == names[0]:
+            return Path(name), target, f"---\nadopted_at: '{stamp}'\n---\n", "adopted", "awi"
         return Path(name), target, f"## 処理結果\n\n- 処理日時: {stamp}", "adopted", "awi"
 
     snapshot = RepositorySnapshot(

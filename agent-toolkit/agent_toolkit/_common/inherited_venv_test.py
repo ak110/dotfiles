@@ -173,11 +173,14 @@ def test_launch_pythonpath_assignments_record_caller_value() -> None:
 def test_strip_distribution_pythonpath_drops_only_foreign_agent_toolkit_roots(tmp_path: pathlib.Path) -> None:
     distribution = tmp_path / "dist"
     worktree = tmp_path / "worktree"
-    for root in (distribution, worktree / "agent-toolkit"):
+    release = worktree / ".local-plugin-marketplace" / "releases" / "0123" / "agent-toolkit"
+    nested = worktree / ".claude" / "worktrees" / "lane" / "agent-toolkit"
+    for root in (distribution, worktree / "agent-toolkit", release, nested):
         (root / "agent_toolkit").mkdir(parents=True)
         (root / "agent_toolkit" / "__init__.py").write_text("", encoding="utf-8")
     missing = tmp_path / "removed-copy"
-    env = {"PYTHONPATH": os.pathsep.join([str(distribution), str(missing), str(worktree / "agent-toolkit")])}
+    entries = [distribution, release, nested, missing, worktree / "agent-toolkit"]
+    env = {"PYTHONPATH": os.pathsep.join(map(str, entries))}
     _inherited_venv.strip_distribution_pythonpath(env, keep_under=worktree)
     assert env["PYTHONPATH"] == os.pathsep.join([str(missing), str(worktree / "agent-toolkit")])
     _inherited_venv.strip_distribution_pythonpath(env)

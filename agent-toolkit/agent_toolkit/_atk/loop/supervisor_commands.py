@@ -46,10 +46,22 @@ class Commands:
             self._collect_command(key, now)
         waiting = {item["periodic"] for item in st.pending if "periodic" in item}
         done = self._periodic_done()
-        merge_due = merge_wait.overdue(st.merge_wait, now) is not None and not (self.directory / "stop.json").exists()
+        merge_due = (
+            merge_wait.overdue(st.merge_wait, now) is not None
+            and st.drain is None
+            and not (self.directory / "stop.json").exists()
+        )
         due = [
             item.job.key
-            for item in periodic.due_jobs(done, {}, st.periodic_origin, (), now, publishing=self.ops.publishing_place)
+            for item in periodic.due_jobs(
+                done,
+                {},
+                st.periodic_origin,
+                (),
+                now,
+                publishing=self.ops.publishing_place,
+                draining=st.drain is not None,
+            )
             if item.job.command
         ]
         if merge_due and "queue" not in due:
@@ -76,6 +88,11 @@ class Commands:
     def _collect_command(self, key: str, now: float) -> None:
         run = self.state.periodic_runs[key]
         result = self.ops.command_result(run["id"])
+        if result is CommandState.LOST and self.state.drain is not None and periodic.is_new_work(key):
+            # 実施を記録しないので、終了待ちの解除か次の起動の後にやり直す。  # pyfltr: allow-comment
+            del self.state.periodic_runs[key]
+            self._save()
+            return
         if result is CommandState.LOST:
             # 実行中のホストかサービスの停止で消えた分は1回だけやり直し、続けて消えたら失敗として渡す。  # pyfltr: allow-comment
             if not run["lost"]:

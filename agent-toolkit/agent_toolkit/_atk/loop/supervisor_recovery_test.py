@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import datetime
+import errno
+import json
 import pathlib
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -251,3 +253,48 @@ def test_finishing_orchestrator_launch_requery_keeps_single_conversation(
     assert supervisor.state.orchestrator == "orch-1"
     assert queries == ["orchestrator:0", "orchestrator:0", "orchestrator:0"]
     assert len(created) == 1
+
+
+def _exhausted(ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
+    def journal() -> list[Mapping[str, Any]]:
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    def unreadable(_directory: pathlib.Path) -> None:
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    monkeypatch.setattr(ops, "journal", journal)
+    monkeypatch.setattr(supervisor_records.state_file, "read_strict", unreadable)
+
+
+def test_an_unreadable_state_is_kept_and_read_again(tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.state.kept.append({"id": "msg-1", "text": "続けて守る指示", "at": NOW})
+    supervisor.record_service_scope("scope")
+    path = tmp_path / "supervisor" / "state.json"
+    before = path.read_text(encoding="utf-8")
+    with monkeypatch.context() as patched:
+        _exhausted(ops, patched)
+        assert supervisor.step(NOW + 60, "gen-1") == "continue"
+        assert supervisor.step(NOW + 90, "gen-1") == "continue"
+        (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
+        assert supervisor.step(NOW + 100, "gen-1") == "stop"
+        assert path.read_text(encoding="utf-8") == before
+        with pytest.raises(OSError):
+            sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW + 120, "gen-1")
+    assert supervisor.supervisor_id == json.loads(before)["supervisor_id"]
+    assert supervisor.state.orchestrator == orchestrator and len(supervisor.state.kept) == 1
+    assert ops.launches == ["orchestrator:0"]
+
+
+@pytest.mark.parametrize("content", ["{", "[]", "{}"])
+def test_a_broken_state_is_set_aside_before_starting_over(
+    tmp_path: pathlib.Path, ops: _Ops, content: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = tmp_path / "supervisor"
+    directory.mkdir()
+    (directory / "state.json").write_text(content, encoding="utf-8")
+    sv.Supervisor(directory, ops)
+    (kept,) = directory.glob("state.broken-*.json")
+    assert kept.read_text(encoding="utf-8") == content and str(kept) in capsys.readouterr().err
+    assert json.loads((directory / "state.json").read_text(encoding="utf-8"))["supervisor_id"]

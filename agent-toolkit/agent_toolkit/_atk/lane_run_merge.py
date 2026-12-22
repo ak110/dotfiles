@@ -1,6 +1,6 @@
 """`lane-run`がそのまま取り込めるマージ用AWIを選び、採用メモを組む。  pyfltr: allow-comment
 
-外す条件の根拠は`docs/development/design-process-loop-llm-orchestrator.md`「1件を進めるコマンド」にある。
+外す条件の根拠は`docs/development/design-process-loop.md`「1件を進めるコマンド」にある。
 """
 
 from __future__ import annotations
