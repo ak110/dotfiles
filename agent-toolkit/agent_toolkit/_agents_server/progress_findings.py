@@ -521,6 +521,7 @@ def collect_progress_findings(
 
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history
     from agent_toolkit._agents_server.progress_history import processing_times
+    from agent_toolkit._atk.loop import lane_presence
     from agent_toolkit._atk.managed_temp import find_session_temp
     from agent_toolkit._atk.wi import constants, observation_record, uwi_scan
 
@@ -548,12 +549,15 @@ def collect_progress_findings(
     observation_wait: set[str] = set()
     remarks: set[str] = set()
     verify_capacity = False
+    lane_rows: list[dict[str, Any]] | None = None
     for scope in progress.repositories:
         key = scope.repository.key
         if scope.problem:
             unconfirmed_rows.append((key, f"候補取得不可（{clip_text(scope.problem, 40)}）"))
             continue
-        observed = inspect_scope(scope, assigned, now, processing_times_at)
+        if lane_rows is None:
+            lane_rows = lane_presence.resources()[0]
+        observed = inspect_scope(scope, assigned, now, processing_times_at, lane_rows)
         observations, records = observed.observations, observed.reflections
         observation_wait.update(observations)
         external_waits[key] = {
