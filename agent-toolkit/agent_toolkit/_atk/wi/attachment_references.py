@@ -7,15 +7,16 @@ import pathlib
 import re
 import tempfile
 
+import markdown_it
+
 from agent_toolkit._atk.wi import attachments, uwi_thread
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
-from agent_toolkit._common.requirement_units import without_fenced_blocks
 
 REFERENCE = re.compile(r"(?<![A-Za-z0-9_.-])attachment:([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)")
 """画面が添付として表示する参照の書式。`wi_attachments.js`の`REFERENCE`と同じにする。  pyfltr: allow-comment"""
 
-_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
+_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
 
 _MISSING_NEXT_ACTION = (
     "添付するファイルを{directory}へ置いて再実行する。"
@@ -23,10 +24,23 @@ _MISSING_NEXT_ACTION = (
 )
 
 
-def _names(text: str) -> list[str]:
-    """参照する添付の名前を、出てくる順に重複なく返す。コードの中は書式の説明なので数えない。  pyfltr: allow-comment"""
-    prose = _CODE_SPAN.sub(" ", "\n".join(without_fenced_blocks(text.splitlines())))
-    return list(dict.fromkeys(REFERENCE.findall(prose)))
+def _names(text: str) -> dict[str, bool]:
+    """参照する添付の名前を出てくる順に返す。値は、見つからなければ保存しない参照かどうかを示す。  pyfltr: allow-comment
+
+    画面が添付に置き換える所と同じく、コードブロックとリンクの中は数えない。
+    1行のコードの中は画面では置き換わるが、書式の説明でもあるため、ファイルがある時だけ添付にする。
+    """
+    found: dict[str, bool] = {}
+    for block in _MARKDOWN.parse(text):
+        depth = 0
+        for token in block.children or []:
+            if token.type in ("link_open", "link_close"):
+                depth += token.nesting
+            if depth or token.type not in ("text", "code_inline"):
+                continue
+            for name in REFERENCE.findall(token.content):
+                found[name] = found.get(name, False) or token.type == "text"
+    return found
 
 
 def post_text(post: uwi_thread.Post) -> str:
@@ -51,10 +65,10 @@ def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | N
     kept = {path.name: path for path in saved or []}
     added: list[tuple[str, bytes]] = []
     missing: list[str] = []
-    for name in _names(text):
+    for name, required in _names(text).items():
         source = directory / name
         if not source.is_file():
-            if name not in kept:
+            if required and name not in kept:
                 missing.append(name)
             continue
         data = _read(source)

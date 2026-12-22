@@ -159,7 +159,7 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     await _expect(detail.locator("#cancel-answer-edit-button")).to_be_visible()
     await answer.fill("書きかけ")
     await detail.get_by_role("button", name="編集をやめる").click()
-    assert messages == ["入力した変更を破棄しますか？"]
+    assert messages == ["変更した入力を破棄しますか？"]
     await _expect(answer).to_have_value("")
     await _expect(detail.locator("#answer-attachment-list")).to_be_hidden()
     await _expect(edit).to_be_focused()

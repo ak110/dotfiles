@@ -254,7 +254,7 @@ async def test_edit_adds_and_removes_attachments_and_cancel_discards(browser_har
     with _dialogs(page) as messages:
         await dialog.get_by_role("button", name="キャンセル", exact=True).click()
         await _expect(dialog.locator("#edit-panel")).to_be_hidden()
-    assert messages == ["入力した変更を破棄しますか？"]
+    assert messages == ["変更した入力を破棄しますか？"]
     assert path.read_text(encoding="utf-8") == _BODY and _names(harness.root) == ["history.md", "old.txt"]
 
     await dialog.locator("#edit-button").click()

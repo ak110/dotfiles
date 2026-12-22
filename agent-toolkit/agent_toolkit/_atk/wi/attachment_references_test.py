@@ -150,12 +150,25 @@ def test_asking_again_saves_the_referenced_file(notes: pathlib.Path, drafts: pat
     [
         "書式は`attachment:name.png`と書く。",
         "```text\nattachment:name.png\n```",
+        "書式は`改行を\nまたいで attachment:name.png`と書く。",
+        "[リンク](attachment:name.png)",
         "attachment:ファイル名と書く。",
         "my-attachment:name.png",
     ],
 )
 def test_text_that_is_not_a_reference_is_ignored(tmp_path: pathlib.Path, text: str) -> None:
     assert attachment_references.changes(text, tmp_path) is None
+
+
+def test_unpaired_backticks_do_not_hide_a_reference(tmp_path: pathlib.Path) -> None:
+    with pytest.raises(WebInputError, match=r"none\.png"):
+        attachment_references.changes("壊れた ` の文。\n\nattachment:none.png\n\n次も ` がある。", tmp_path)
+
+
+def test_reference_in_inline_code_is_saved_when_the_file_exists(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "screen.png").write_bytes(b"image")
+    found = attachment_references.changes("画面は`attachment:screen.png`にある。", tmp_path)
+    assert found is not None and list(found.added) == [("screen.png", b"image")]
 
 
 def test_attachment_is_checked_before_saving(tmp_path: pathlib.Path) -> None:

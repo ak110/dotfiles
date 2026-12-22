@@ -86,6 +86,8 @@
     background: var(--color-background);
   }
   .ui-sidebar-bar > * { margin: 0; }
+  /* 欄が一覧の端に接するため、フォーカスの枠を内側に描いて切れないようにする。 pyfltr: allow-comment */
+  .ui-sidebar-bar input:focus-visible { outline-offset: -2px; }
   @media (width <= 48rem) {
     .ui-sidebar { padding-inline: calc(var(--space-3) - var(--space-row)); }
     .ui-sidebar-bar { padding: var(--space-2) var(--space-row); }
@@ -102,6 +104,7 @@
   /* 行（ui-bar）の項目の外へ出した続きの文。行と同じ行末の余白を取る。 pyfltr: allow-comment */
   .ui-bar-tail { padding-inline-end: var(--space-3); }
   /* 本文の上の見出しと操作の組。見出しが残りの幅を使い、操作を行末へ寄せる。狭い幅では操作を見出しの下の行頭に置く。 pyfltr: allow-comment */
+  .ui-masthead > .ui-notice { flex-basis: 100%; }
   .ui-masthead {
     display: flex;
     flex-wrap: wrap;
@@ -157,7 +160,7 @@
     background: transparent;
   }
   .ui-tabs > [role="tab"][aria-selected="true"] { border-block-end-color: currentColor; color: var(--color-primary); }
-  /* 検索欄の対象を示す吹き出し。欄にポインターかフォーカスがある間だけ出す。 pyfltr: allow-comment */
+  /* 検索欄の対象を示す吹き出し。欄が空で、ポインターかフォーカスがある間だけ出し、入力中は結果を隠さない。 pyfltr: allow-comment */
   .browse-search-field { position: relative; }
   .browse-search-field > [role="tooltip"] {
     position: absolute;
@@ -171,7 +174,7 @@
     background: var(--color-surface);
     font-size: var(--font-size-secondary);
   }
-  .browse-search-field:not([data-dismissed]):is(:hover, :focus-within) > [role="tooltip"] { display: block; }
+  .browse-search-field:not([data-dismissed]):has(> input:placeholder-shown):is(:hover, :focus-within) > [role="tooltip"] { display: block; }
 
   /* 枠で囲んだ区画。中身を余白つきで置く。表や一覧を端まで広げるときはdata-flushで余白を外す。 pyfltr: allow-comment */
   .ui-panel {

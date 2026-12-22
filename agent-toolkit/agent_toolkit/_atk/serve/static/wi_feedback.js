@@ -117,8 +117,16 @@ export function setGlobalError(message) {
 }
 
 // 一覧の行のコピーの失敗。行の中に文の場所がないため、操作通知で理由と次の操作だけを知らせる。 pyfltr: allow-comment
+// 空文字列では、出したままのコピーの失敗だけを閉じ、同期などの別の通知は残す。 pyfltr: allow-comment
 export function showCopyFailure(message) {
-  if (message) showToast(message, true, [], {target: false});
+  const notice = byId('operation-notice');
+  if (message) {
+    showToast(message, true, [], {target: false});
+    notice.dataset.copyFailure = '';
+  } else if ('copyFailure' in notice.dataset) {
+    delete notice.dataset.copyFailure;
+    notice.hidden = true;
+  }
 }
 
 function focusRefreshButton() {
@@ -165,6 +173,7 @@ export function showToast(message, isError = false, filenames = [], {target = tr
   else delete notice.dataset.tone;
   notice.setAttribute('role', isError ? 'alert' : 'status');
   delete notice.dataset.vacated;
+  delete notice.dataset.copyFailure;
   notice.inert = false;
   notice.removeAttribute('aria-hidden');
   notice.hidden = false;

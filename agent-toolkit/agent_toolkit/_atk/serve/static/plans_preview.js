@@ -251,21 +251,11 @@ export function createPlanPreview({
     document.getElementById("preview").append(alert);
   }
 
+  // 本文を読み進めていても見えるよう、上端に留まる見出しの中に出す。 pyfltr: allow-comment
   function showCopyError(message) {
-    const preview = document.getElementById("preview");
-    let alert = preview.querySelector(".copy-error");
-    if (!message) {
-      alert?.remove();
-      return;
-    }
-    if (!alert) {
-      alert = document.createElement("p");
-      alert.className = "copy-error ui-notice";
-      alert.dataset.tone = "error";
-      alert.setAttribute("role", "alert");
-      preview.prepend(alert);
-    }
+    const alert = document.getElementById("plan-copy-alert");
     alert.textContent = message;
+    alert.hidden = !message;
   }
 
   function clearCopyResult() {

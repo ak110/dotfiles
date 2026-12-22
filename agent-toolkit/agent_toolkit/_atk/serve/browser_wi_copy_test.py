@@ -231,6 +231,17 @@ async def test_work_item_copy_failure_survives_screen_switch(screen_harness: _Sc
     await page.locator('#screen-plans nav a[href="/"]').click()
     await playwright.async_api.expect(notice).to_be_visible()
     await playwright.async_api.expect(notice).to_contain_text("クリップボード権限")
+    # pyfltr: allow-comment 押し直して成功したら失敗の通知を消し、コピーと関係のない通知は残す。
+    await page.evaluate("() => { navigator.clipboard.writeText = async () => {}; }")
+    await button.click()
+    await playwright.async_api.expect(button).to_have_attribute("data-copied", "true")
+    await playwright.async_api.expect(notice).to_be_hidden()
+    await page.route("**/api/sync", lambda route: route.fulfill(status=500, json={"error": "同期の失敗"}))
+    await page.locator("#refresh-button").click()
+    await playwright.async_api.expect(notice).to_contain_text("同期の失敗")
+    await button.click()
+    await playwright.async_api.expect(page.locator("#result-status")).to_contain_text("コピーしました")
+    await playwright.async_api.expect(notice).to_contain_text("同期の失敗")
 
 
 @pytest.mark.asyncio(loop_scope="session")

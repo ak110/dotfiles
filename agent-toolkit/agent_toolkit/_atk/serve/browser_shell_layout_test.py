@@ -67,13 +67,16 @@ async def test_plan_search_scope_keyboard_and_pointer(screen_harness: _ScreenHar
 
     await expect(tooltip).to_be_hidden()
     await search.focus()
+    await expect(tooltip).to_be_visible()
+    # pyfltr: allow-comment 入力中は、結果や0件の文に重ねない。
     await search.fill("初回")
+    await expect(tooltip).to_be_hidden()
+    await page.keyboard.press("Escape")
+    await expect(search).to_have_value("")
     await expect(tooltip).to_be_visible()
     await page.keyboard.press("Escape")
     await expect(tooltip).to_be_hidden()
     await expect(search).to_be_focused()
-    # pyfltr: allow-comment 吹き出しを消す1回のEscapeで、検索も消える。
-    await expect(search).to_have_value("")
     await expect(search).to_have_accessible_description("ファイル名・ホスト・本文")
 
     await page.keyboard.press("Tab")

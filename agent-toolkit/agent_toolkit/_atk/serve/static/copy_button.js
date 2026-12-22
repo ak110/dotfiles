@@ -42,6 +42,8 @@ export function bindCopyButton(button, {key, label, read, status, fail, icon = "
       if (!current()) return;
       // 前に成功した印を、失敗の文と並べて残さない。 pyfltr: allow-comment
       endCopied(key);
+      // ボタンの吹き出しが、すぐ下に出る失敗の文に重ならないようにする。 pyfltr: allow-comment
+      button.setAttribute("data-tooltip-dismissed", "");
       fail(message);
     };
     status.textContent = "";

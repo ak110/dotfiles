@@ -191,6 +191,8 @@ async def test_user_instructions_appear_as_user_utterances_in_the_log(
         await expect(first).to_contain_text("先に統合する")
         await expect(first).to_contain_text("lane-02の分")
         await expect(second).to_contain_text("今夜は止める")
+        upper, lower = await first.bounding_box(), await second.bounding_box()
+        assert upper is not None and lower is not None and lower["y"] - (upper["y"] + upper["height"]) >= 8
         for shown in (first, second):
             await expect(shown).not_to_contain_text("受領時の操作")
             await expect(shown).not_to_contain_text("続けて守る指示")
