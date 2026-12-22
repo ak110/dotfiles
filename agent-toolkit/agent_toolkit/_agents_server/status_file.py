@@ -237,13 +237,23 @@ class StatusFileWriter(StatusResults):
             for session in tuple(self._sessions.values()):
                 await session.drain_registration()
                 await session.publish_registration_async()
-            await run_file_operation(self._expose_legacy_slots)
+            ends = {
+                session.session_id: (session.turn_seq, session.finalized_at)
+                for session in self._sessions.values()
+                if session.finalized_at is not None and (session.result_delivered or session.result_available)
+            }
+            observed, live_hosts = await run_file_operation(self._observe_files, ends, ancestors=self._has_ancestors())
             result_states: dict[str, result_types.ResultState] = {}
             for session in tuple(self._sessions.values()):
+                turn = session.turn_seq, session.finalized_at
+                known = observed.get(session.session_id) if ends.get(session.session_id) == turn else None
                 if session.result_delivered:
-                    await self._discard_delivered_async(session)
+                    if known != "consumed":
+                        await self._discard_delivered_async(session)
                 elif session.result_available:
-                    turn = session.turn_seq, session.finalized_at
+                    if known == "published":
+                        result_states[session.session_id] = known
+                        continue
                     result_state = await self.result_state_async(session.session_id)
                     if turn != (session.turn_seq, session.finalized_at) or not session.result_available:
                         continue
@@ -255,11 +265,6 @@ class StatusFileWriter(StatusResults):
                         result_states[session.session_id] = await self.result_state_async(session.session_id)
                     else:
                         result_states[session.session_id] = result_state
-            live_hosts = (
-                await run_file_operation(self._descendants.live_hosts, self._projection_path)
-                if self._has_ancestors()
-                else set()
-            )
             for session in tuple(self._sessions.values()):
                 if session.result_available and not session.result_delivered and session.session_id not in result_states:
                     result_states[session.session_id] = await self.result_state_async(session.session_id)
@@ -267,6 +272,20 @@ class StatusFileWriter(StatusResults):
             visible, now, payload = self._projection(live_hosts, result_states, host_session_id)
             await run_file_operation(self._write_projection, payload)
             self._schedule_retention(visible, now)
+
+    def _observe_files(
+        self, ends: Mapping[str, retained_results.ResultEnd], *, ancestors: bool
+    ) -> tuple[dict[str, result_types.ResultState], set[str]]:
+        """保存1回に要るファイルの観測を、担当の数によらずworkerへの1回の受け渡しで済ませる。
+
+        2026-12-22、終了した担当の数だけ受け渡しを繰り返し、300秒に約2.9万回のスレッドの切り替えでCPUを使っていた。
+        pyfltr: allow-comment
+        """
+        self._expose_legacy_slots()
+        observed = {
+            identifier: retained_results.result_state(self._result_path(identifier), end) for identifier, end in ends.items()
+        }
+        return observed, self._descendants.live_hosts(self._projection_path) if ancestors else set()
 
     async def drain(self, *, cancel_scheduled: bool = False) -> None:
         await finish_task(asyncio.create_task(self._drain(cancel_scheduled=cancel_scheduled)))
