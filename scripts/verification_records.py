@@ -195,6 +195,12 @@ def _has_inherited_impact_success(repo_root: pathlib.Path, head: str, base_commi
     return False
 
 
+def ci_passed(repo_root: pathlib.Path, base_commit: str) -> bool:
+    """HEADか、引き継げる取り込み前のHEADに、CI全体の成功記録があるか返す。  pyfltr: allow-comment"""
+    head = _git(repo_root, "rev-parse", "--verify", "HEAD").stdout.strip()
+    return bool(head) and (has_impact_success(repo_root, head) or _has_inherited_impact_success(repo_root, head, base_commit))
+
+
 def head_without_impact_record(repo_root: pathlib.Path, base_commit: str) -> str | None:
     """候補のCIが要る変更なのに成功記録の無い候補HEADを返す。記録が要らないか、あればNone。  pyfltr: allow-comment"""
     diff_proc = _git(repo_root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_commit, "HEAD", "--")
@@ -203,15 +209,9 @@ def head_without_impact_record(repo_root: pathlib.Path, base_commit: str) -> str
     changed = [name for name in diff_proc.stdout.split("\0") if name]
     if not requires_impact_record(changed):
         return None
-    head_proc = _git(repo_root, "rev-parse", "--verify", "HEAD")
-    head = head_proc.stdout.strip()
-    if (
-        head_proc.returncode == 0
-        and head
-        and (has_impact_success(repo_root, head) or _has_inherited_impact_success(repo_root, head, base_commit))
-    ):
+    if ci_passed(repo_root, base_commit):
         return None
-    return head or "不明"
+    return _git(repo_root, "rev-parse", "--verify", "HEAD").stdout.strip() or "不明"
 
 
 def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -> int:
@@ -222,7 +222,8 @@ def check_integration_impact_record(repo_root: pathlib.Path, base_commit: str) -
         f"統合の検証: 候補HEAD {head} にPythonファイルまたは役割文書"
         "（agent-toolkit/skills/delegate/roles/*.subagent.md）の変更が含まれるが、"
         "候補のCIの成功記録が無い。\n"
-        "次の操作: 候補HEADで `uv run --frozen python scripts/ci_candidate.py` を実行し、成功してから統合の検証を再実行する。",
+        "次の操作: 候補HEADで `uv run --frozen python scripts/ci_candidate.py` を実行し、成功してから統合の検証を再実行する。\n"
+        "`atk lane handoff`で公開担当へ渡すレーンは、統合の検証を実行せず、`atk lane handoff`へ進む。",
         file=sys.stderr,
     )
     print(Check.MISTAKE, file=sys.stderr)

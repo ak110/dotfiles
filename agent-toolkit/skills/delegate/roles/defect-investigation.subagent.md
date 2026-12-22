@@ -32,4 +32,4 @@ writes_worktree: false
 
 各欄はbugfixの「記録」に従い、`再発`の欄は条件が成立しない場合は行ごと省く。
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。

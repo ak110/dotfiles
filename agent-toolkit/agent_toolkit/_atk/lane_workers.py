@@ -139,6 +139,15 @@ def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
     return None
 
 
+def is_working(lane: Lane) -> bool:
+    """このレーンの担当が、起動中か動作中か、`lane-run`で動作中かを返す。  pyfltr: allow-comment"""
+    return (
+        any(process.exists() for process in recorded_processes(_read(_reservation(lane))))
+        or _running_worker(lane, ()) is not None
+        or lane_run.is_running(lane.record_path, dict(lane.record))
+    )
+
+
 def _conflict(lane: Lane, holder: str, action: str) -> LaneWorkerConflict:
     name = lane_records.display_lane(dict(lane.record))
     return LaneWorkerConflict(

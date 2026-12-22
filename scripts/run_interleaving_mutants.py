@@ -296,6 +296,24 @@ MUTANTS = (
         "approval-state-ignored",
         "性質1: 承認の回数を超えて許可した",
     ),
+    Mutant(
+        "scripts/integration_turn_interleaving_test.py",
+        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
+        "dead-worker-keeps-turn",
+        "性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない",
+    ),
+    Mutant(
+        "scripts/integration_turn_interleaving_test.py",
+        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
+        "newcomer-goes-first",
+        "性質11:",
+    ),
+    Mutant(
+        "scripts/integration_turn_interleaving_test.py",
+        "INTEGRATION_TURN_INTERLEAVINGS_MUTANT",
+        "fix-keeps-turn",
+        "性質13: 順番を持つレーンがないのに、待つレーンが順番を得られない",
+    ),
 )
 
 
