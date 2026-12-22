@@ -69,8 +69,8 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
         const notice = context.at(-1) ?? "";
         expect(notice).toMatch(/ツール呼び出しが続く本文.*send_to_user/);
         expect(notice).toContain("最後の回答は通常のテキスト");
-        expect(notice).toContain("送達後は新しい結果だけ");
-        expect(notice).toMatch(/質問と承認は `AskUserQuestion` で聞き、本文で終えない/);
+        expect(notice).toContain("送達後は新しい結果とユーザーにしてもらう操作");
+        expect(notice).toMatch(/質問と承認は `AskUserQuestion`、他の最後の回答/);
         expect(notice).toContain(tool);
         if (registered) expect(notice).toContain(`await tools['${tool}']({message})`);
         expect(notice).toContain(registered ? 'source="send-to-user-contract"' : 'source="send-to-user-search"');
