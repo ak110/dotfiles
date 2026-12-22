@@ -5,9 +5,10 @@
   --event-disclosure-width: 0.5em;
   --tab-indicator-width: 3px;
 }
-/* 発話の面は文字の左端の外へ広げる。面の端まで届く所（区画の中と狭い幅）では、区画の端まで広げて角を丸めない。 pyfltr: allow-comment */
+/* 発話の面は文字の左端の外へ広げる。狭い幅では画面の端まで広げて角を丸めない。 pyfltr: allow-comment */
 .event-log { --event-gutter: var(--space-row); --event-radius: var(--radius-small); }
-.event-log.ui-panel { --event-gutter: var(--space-3); --event-radius: 0; }
+/* 区画に置く時は、発話の面の外側に区画の白い余白を残す。 pyfltr: allow-comment */
+.event-log.ui-panel { padding: var(--space-3) calc(var(--event-gutter) + var(--space-3)); }
 @media (width <= 48rem) {
   .event-log { --event-gutter: var(--space-3); --event-radius: 0; }
 }

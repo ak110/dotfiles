@@ -198,11 +198,17 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0 var(--space-2);
+    gap: 0 var(--space-3);
+    overflow: hidden;
   }
+  /* 記号は項目の左の間に重ねる。折り返した行の先頭では、欄の外に出て見えない。 pyfltr: allow-comment */
+  .ui-separated > :not(:empty) { position: relative; }
   .ui-separated > :not(:empty, [data-unseparated]) ~ :not(:empty)::before {
     content: "·";
-    margin-inline-end: var(--space-2);
+    position: absolute;
+    inset-inline-start: calc(-1 * var(--space-3));
+    inline-size: var(--space-3);
+    text-align: center;
   }
   @media (width <= 48rem) {
     .ui-separated { display: grid; justify-items: start; }

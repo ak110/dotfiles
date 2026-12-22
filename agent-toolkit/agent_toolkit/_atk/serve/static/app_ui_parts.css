@@ -134,7 +134,7 @@
   .ui-tabs { display: flex; gap: var(--space-4); }
   /* 狭い幅では間を詰め、数の多いタブも1段に収める。収まらなければ折り返し、見えないタブを作らない。 pyfltr: allow-comment */
   @media (width <= 30rem) {
-    .ui-tabs[role="tablist"] { flex-wrap: wrap; gap: 0 var(--space-row); }
+    .ui-tabs[role="tablist"] { flex: 0 1 auto; flex-wrap: wrap; gap: 0 var(--space-2); min-inline-size: 0; }
   }
   .ui-tabs[data-wrap] { flex-wrap: wrap; gap: 0 var(--space-4); margin-block-end: var(--space-3); }
   .ui-tabs > :is(a, [aria-current]) {

@@ -50,11 +50,6 @@
   font-size: var(--font-size-heading);
   line-height: var(--line-height-compact);
 }
-.plan-heading > h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 @media (height >= 34rem) {
   .plans-screen .browse-masthead {
     position: sticky;
