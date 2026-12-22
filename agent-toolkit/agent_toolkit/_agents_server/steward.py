@@ -92,6 +92,7 @@ def serve() -> int:
         if handle is None:
             return 0
         with agents_db.connect() as connection:
+            agents_db.prune(connection)
             spawned: dict[str, tuple[subprocess.Popen[bytes], float]] = {}
             version, scanned, busy = None, 0.0, time.monotonic()
             while True:

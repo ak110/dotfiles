@@ -23,7 +23,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装 | `pytools-edit` |
 | LinuxとWindowsのペアファイルの同期 | `sync-platform-pair` |
-| 並行更新・世代交代・レーン・スーパーバイザー・転送再接続・引き取りの網羅検査 | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / 更新準備: `service-update-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` / 転送再接続: `forward-reconnect-interleavings` / 引き取り・待機: `rotation-receipt-interleavings` |
+| 並行更新・世代交代・レーン・スーパーバイザー・転送再接続・引き取りの網羅検査 | Git同期: `git-sync-interleavings` / 操作承認: `operation-approval-interleavings` / 更新準備: `service-update-interleavings` / レーン: `lane-allocation-interleavings` / スーパーバイザー: `process-loop-supervisor-interleavings` / 転送再接続: `forward-reconnect-interleavings` / 引き取り・待機: `rotation-receipt-interleavings` / runnerの担当: `runner-agent-interleavings` |
 
 `agent-basics` は分野やプロジェクトを問わず配る汎用の品質基準である。
 単体で使うエンドユーザーの汎用性を損なわないため、dotfilesや姉妹プロジェクトで扱うかどうかで内容の採否を決めず、特定のツールや運用に依存する内容はプロジェクト側へ置く。

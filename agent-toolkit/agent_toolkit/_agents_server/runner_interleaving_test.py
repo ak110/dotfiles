@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import record_paths, runner, state
+from agent_toolkit._agents_server import record_paths, runner, runner_wait, state, steward, wait_output
 from agent_toolkit._common import agents_db
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
@@ -28,10 +28,12 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "") == "all"
 _MUTANT = interleaving_mutants.selected(
-    "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT", ("resend-taken", "drop-late-send", "leave-open-on-close")
+    "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+    ("resend-taken", "drop-late-send", "leave-open-on-close", "consume-before-print"),
 )
 _AGENT = "a2-model"
 _MAX_RUNS = 8
+_WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 _TOKENS = ("依頼その1", "依頼その2")
 
 
@@ -52,6 +54,8 @@ class _World:
     dead: bool = False
     arrived: bool = False
     posted: int | None = None
+    shown: Counter[int] = dataclasses.field(default_factory=Counter)
+    """待機が出力した結果の、turnごとの回数。  pyfltr: allow-comment"""
 
     def alive(self) -> None:
         if self.dead:
@@ -70,6 +74,9 @@ class _World:
 
     def arrive(self) -> None:
         self.arrived = True
+        if self.operation in _WAITS:
+            self.wait(self.operation)
+            return
         kind, body = {
             "send": ("send", {"prompt": _TOKENS[1]}),
             "interrupt": ("interrupt", {"timeout": 1.0}),
@@ -78,6 +85,23 @@ class _World:
         }[self.operation]
         with _writes_uncounted(), agents_db.connect() as connection:
             self.posted = agents_db.post(connection, _AGENT, kind, body)
+
+    def wait(self, operation: str = "wait") -> list[str]:
+        """待機の1周を行い、その時点の対象を返す。`operation`は、出力の前後で止まる場面を選ぶ。  pyfltr: allow-comment"""
+
+        def show(rows: list[dict[str, Any]]) -> None:
+            if operation == "wait-killed-before-print":
+                raise _Killed
+            self.shown.update(row["turn_seq"] for row in rows if "turn_seq" in row)
+            if operation == "wait-killed-after-print":
+                raise _Killed
+
+        with _writes_uncounted(), pytest.MonkeyPatch.context() as patch, contextlib.suppress(_Killed):
+            patch.setattr(wait_output, "print_rows", show)
+            targets = runner_wait.targets("root", "root.json", None)
+            runner_wait.collect(targets, lambda _agent, result, _notices: result)
+            return targets
+        return []
 
     def deliver(self, prompt: str) -> None:
         self.alive()
@@ -233,6 +257,7 @@ def _run(world: _World) -> list[str]:
             return ["性質4: runnerを起動し直しても仕事がなくならない"]
     finally:
         _world = None
+    world.wait()
     return _violations(world)
 
 
@@ -253,6 +278,12 @@ def _violations(world: _World) -> list[str]:
         token = json.loads(row["body"])["prompt"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
             found.append(f"性質2: 受け付けた依頼を実行していない {token}")
+    if remaining := world.wait():
+        found.append(f"性質6: 終わった担当が待機の対象に残った {remaining}")
+    for result in results:
+        times = world.shown[result["turn_seq"]]
+        if times == 0 or times > (2 if world.operation == "wait-killed-after-print" else 1):
+            found.append(f"性質6: turn {result['turn_seq']}の結果を待機が{times}回出力した")
     if len(results) != len({result["turn_seq"] for result in results}):
         found.append("性質3: 同じturnの結果が2つある")
     stopped = world.posted is not None and world.operation in {"interrupt", "stop", "close"}
@@ -275,6 +306,7 @@ def _simulated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runner, "POLL_SECONDS", 0)
     monkeypatch.setattr(runner, "SAVE_SECONDS", 0)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(steward, "spawn", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(agents_db, "transaction", _counted_transaction)
     monkeypatch.setattr(agents_db, "connect", _connect_without_fsync)
 
@@ -312,6 +344,24 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             interleaving_mutants.replace(
                 monkeypatch, agents_db, "_refuse_open_requests", _MUTANT, lambda _original: lambda *_args: None
             )
+        case "consume-before-print":
+            interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)
+
+
+def _consume_first(original: Any) -> Any:
+    def collect(agent_ids: list[str], *arguments: Any) -> int | None:
+        output = wait_output.print_rows
+
+        def consume_and_print(rows: list[dict[str, Any]]) -> None:
+            with agents_db.connect() as connection:
+                agents_db.consume(connection, [report["id"] for report in agents_db.pending_reports(connection, agent_ids)])
+            output(rows)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(wait_output, "print_rows", consume_and_print)
+            return original(agent_ids, *arguments)
+
+    return collect
 
 
 def _clear() -> None:
@@ -321,9 +371,11 @@ def _clear() -> None:
 
 
 @pytest.mark.usefixtures("simulated")
-@pytest.mark.parametrize("operation", ["none", "send", "interrupt", "stop", "close"])
-@pytest.mark.parametrize("_marks", [pytest.param(None, marks=HEAVY_SCENARIO_MARKS)])
-def test_every_kill_and_arrival_keeps_requests_and_results(tmp_path: pathlib.Path, operation: str, _marks: None) -> None:
+@pytest.mark.parametrize(
+    "operation",
+    [pytest.param(name, marks=HEAVY_SCENARIO_MARKS) for name in ("none", "send", "interrupt", "stop", "close", *_WAITS)],
+)
+def test_every_kill_and_arrival_keeps_requests_and_results(tmp_path: pathlib.Path, operation: str) -> None:
     def explore(arrives: int, kill_at: int | None) -> int:
         world = _World(tmp_path / "record.jsonl", operation, arrives, kill_at)
         world.record.unlink(missing_ok=True)

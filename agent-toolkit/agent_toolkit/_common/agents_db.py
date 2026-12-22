@@ -33,6 +33,7 @@ type Kind = Literal["start", "send", "interrupt", "close", "result", "notice"]
 
 REQUESTS: tuple[Kind, ...] = ("start", "send", "interrupt", "close")
 REPORTS: tuple[Kind, ...] = ("result", "notice")
+RETENTION = datetime.timedelta(days=30)
 OPEN_STATES: tuple[State, ...] = ("starting", "active")
 
 _SCHEMA = """
@@ -494,6 +495,26 @@ def runnable(connection: sqlite3.Connection, moment: float) -> list[sqlite3.Row]
         ") ORDER BY created_at",
         (moment, moment),
     ).fetchall()
+
+
+def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None) -> None:
+    """終わってから保持期間を過ぎた担当を、依頼と結果ごと消す。  pyfltr: allow-comment"""
+    limit = (datetime.datetime.now().astimezone() - RETENTION).isoformat()
+    with transaction(connection):
+        removed = [
+            row["id"]
+            for row in connection.execute(
+                "SELECT * FROM agents WHERE state IN ('done','closed') AND updated_at<?", (limit,)
+            ).fetchall()
+            if not open_requests(connection, row["id"])
+        ]
+        for table, column in (("messages", "agent_id"), ("agents", "id")):
+            connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(agent_id,) for agent_id in removed])  # noqa: S608 -- 表と列は固定
+        connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
+    for agent_id in removed:
+        # IDは使い回さないため、行を消した後のロックファイルを使うプロセスはいない。  # pyfltr: allow-comment
+        with contextlib.suppress(OSError):
+            _lock_path(lock_name(agent_id), state_root).unlink(missing_ok=True)
 
 
 def setting(connection: sqlite3.Connection, key: str) -> str | None:

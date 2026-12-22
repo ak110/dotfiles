@@ -81,6 +81,20 @@ def test_done_agent_without_requests_is_not_run(tmp_path: pathlib.Path) -> None:
         assert agents_db.pending_reports(connection, ["a2-one"]) == []
 
 
+def test_prune_removes_only_agents_finished_long_ago(tmp_path: pathlib.Path) -> None:
+    with agents_db.connect(tmp_path) as connection:
+        for agent_id in ("a2-old", "a2-asked", "a2-new", "a2-open"):
+            start = _create(connection, agent_id)
+            if agent_id != "a2-open":
+                agents_db.answer(connection, start, {})
+                agents_db.finish_turn(connection, agent_id, turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
+        agents_db.post(connection, "a2-asked", "send", {"prompt": "続けて"})
+        connection.execute("UPDATE agents SET updated_at='2020-01-01T00:00:00+09:00' WHERE id<>'a2-new'")
+        agents_db.prune(connection, tmp_path)
+        assert {row["id"] for row in connection.execute("SELECT id FROM agents")} == {"a2-asked", "a2-new", "a2-open"}
+        assert connection.execute("SELECT 1 FROM messages WHERE agent_id='a2-old'").fetchone() is None
+
+
 def test_failed_transaction_leaves_no_change(tmp_path: pathlib.Path) -> None:
     with agents_db.connect(tmp_path) as connection:
         _create(connection)

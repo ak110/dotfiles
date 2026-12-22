@@ -145,20 +145,23 @@ async def start(
         "updated_at": moment,
     }
     writer = manager._status_writer
-    message_id = await asyncio.to_thread(
-        _create,
-        agent_id=agent_id,
-        owner_root=writer.root_session_id,
-        owner_writer=writer.path.name,
-        launcher=manager.launcher_session_id(),
-        parent_id=parent,
-        cwd=cwd,
-        caller=payload,
-        plugin_root=str(pathlib.Path(__file__).resolve().parents[2]),
-        launch=launch,
-        row=row,
+    creation = asyncio.ensure_future(
+        asyncio.to_thread(
+            _create,
+            agent_id=agent_id,
+            owner_root=writer.root_session_id,
+            owner_writer=writer.path.name,
+            launcher=manager.launcher_session_id(),
+            parent_id=parent,
+            cwd=cwd,
+            caller=payload,
+            plugin_root=str(pathlib.Path(__file__).resolve().parents[2]),
+            launch=launch,
+            row=row,
+        )
     )
     try:
+        message_id = await asyncio.shield(creation)
         try:
             response = await _response(message_id, TAKE_SECONDS)
         except TimeoutError:
@@ -171,7 +174,7 @@ async def start(
             response = await _response(message_id)
     except asyncio.CancelledError:
         # 応答を待たなくなった起動だけを取り消す。出し直した同じ依頼と2重に動かさない。  # pyfltr: allow-comment
-        await asyncio.shield(asyncio.to_thread(_post, agent_id, "close", {}))
+        await asyncio.shield(_cancel_start(creation, agent_id))
         raise
     if (error := response.get("error")) is not None:
         if parent is None and error.get("not_created"):
@@ -179,6 +182,12 @@ async def start(
             return await legacy()
         raise _raised(error)
     return cast(manager_types.Started, response)
+
+
+async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
+    # 書き込みのスレッドは取り消しで止まらないため、担当の行ができてから破棄を頼む。  # pyfltr: allow-comment
+    await creation
+    await asyncio.to_thread(_post, agent_id, "close", {})
 
 
 def refuse_child() -> ActionableError:
