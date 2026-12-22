@@ -106,7 +106,7 @@ def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
         return classify(rows, set()) if not unknown else ([], ["レーンまたは割当の一部を照合できない"])
     entries = snapshot.scan_entries(notes)
     ready: set[str] = set()
-    queue = snapshot.scan_queue(notes, time.time(), entries, include_backlog=False, actionable=ready)
+    queue = snapshot.scan_queue(notes, time.time(), entries, actionable=ready)
     return from_queue(entries, ready, unknown=unknown or queue is None, rows=rows)
 
 

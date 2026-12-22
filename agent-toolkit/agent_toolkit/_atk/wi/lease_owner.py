@@ -212,7 +212,7 @@ def held_elsewhere(data: Mapping[str, object], *, here: _place.Place | None = No
 
 
 def held_by_process_loop(data: Mapping[str, object]) -> bool:
-    """process-loopかその委譲先の所有か。積み残しをどの場所でも同じに数えるため、場所は問わない。  pyfltr: allow-comment"""
+    """process-loopかその委譲先の所有か。場所は問わない。  pyfltr: allow-comment"""
     holder = holder_of(data)
     if holder is None:
         return False

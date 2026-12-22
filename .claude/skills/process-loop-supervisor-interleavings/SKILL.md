@@ -1,5 +1,5 @@
 ---
-verified-digest: 95bd85c6eae6bc66047f34b47fff5f8942317ac0bc3ea0542a46b311f0a7d655
+verified-digest: 2ccae7e937af2656861b8080e8084b8e7909716ca28549caaf1e6b4df875ed27
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -12,6 +12,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/audit_requests.py
   - agent-toolkit/agent_toolkit/_atk/loop/drain.py
   - agent-toolkit/agent_toolkit/_atk/loop/merge_wait.py
+  - agent-toolkit/agent_toolkit/_atk/loop/neglect.py
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
@@ -210,7 +211,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 - UWIの実際の保存・応答喪失と復旧時の終了（`failure_questions_test.py`）。
 - 終了待ちで残る仕事の集め方（`drain_remains.py`）、CLI、レーンと着手の拒否、伝言の受け取り、起動し直し（`drain_test.py`、`supervisor_drain_test.py`）。
 - 待機記録の作り直し、受理を確かめている伝言の取り消しと置き換え、状態を読めない時の扱い（`supervisor_recovery_test.py`、`supervisor_journal_sweep_test.py`、`supervisor_messages_test.py`）。
-- 効率の点検のWI名の保存とキュー再判定への掲載（`snapshot_shortfall_test.py`）。
+- 効率の点検のWI名の保存とキュー再判定への掲載（`snapshot_queue_test.py`）。
 
 ## 検査が働く証拠
 

@@ -163,6 +163,16 @@ def stage_models_view(*, admissions: bool = True) -> list[StageView]:
     return rows
 
 
+def startable(stage: str) -> bool | None:
+    """その工程の新しい作業を今始められる候補があるか。判定できなければNone。  pyfltr: allow-comment"""
+    try:
+        candidates, origin = config_resolution.stage_model_candidates(stage)
+    except ValueError:
+        return None
+    row = _with_admissions({"stage": stage, "candidates": candidates, "origin": origin})
+    return None if "admission_error" in row else row.get("next") is not None
+
+
 def stage_model_lines() -> list[str]:
     lines = [MODEL_ORDER_POLICY]
     for row in stage_models_view():

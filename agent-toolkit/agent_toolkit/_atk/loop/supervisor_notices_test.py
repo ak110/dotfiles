@@ -260,8 +260,7 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
     body = tmp_path / "body.md"
     counts: dict[str, int] = {
         "処理量": 4,
-        "未達": 1,
-        "積み残し": 20,
+        "放置": 1,
         "要対応": 2,
         "観測期限": 1,
         "未割当通常": 5,
@@ -289,24 +288,24 @@ def test_large_command_outputs_explain_why_to_read_the_file(tmp_path: pathlib.Pa
         assert "使用中4、上限6、未割当40" in small and large.count("使用中4、上限6、未割当40") == 2
     assert text not in large and str(body) in large and "全文を読む" in large
     if key in {"queue", "merge_wait"}:
+        assert ("3時間の非マージ採用は今回4件" in large) is (key == "queue")
         for label, value in counts.items():
-            if label != "未達":
+            if label != "処理量":
                 assert f"{label}{value}件（{value - 3:+d}）" in large
-        assert "未達、改善の処置を判断" in large
-        assert "要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。" in large
+        assert "放置・要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。" in large
         unchanged_overdue: supervisor_records.PendingItem = {
             **item,
-            "queue_counts": {**counts, **capacity, "未達": 0, "要対応": 9, "観測期限": 9},
+            "queue_counts": {**counts, **capacity, "放置": 0, "要対応": 9, "観測期限": 9},
             "previous": {**previous, "要対応": 9, "観測期限": 9},
         }
         unchanged_line = supervisor_lines.item_line(unchanged_overdue)
         assert "観測期限9件（+0）" in unchanged_line
-        assert "3時間の処理量は未達なし。要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。" in unchanged_line
+        assert "放置・要対応・観測期限超過は前回と同数でも全文から項目ごとに処置する。" in unchanged_line
         clean_counts: supervisor_records.PendingItem = {
             **item,
-            "queue_counts": {**counts, **capacity, "未達": 0, "要対応": 0, "観測期限": 0},
+            "queue_counts": {**counts, **capacity, "放置": 0, "要対応": 0, "観測期限": 0},
         }
-        assert "要対応・観測期限超過は前回と同数でも" not in supervisor_lines.item_line(clean_counts)
+        assert "観測期限超過は前回と同数でも" not in supervisor_lines.item_line(clean_counts)
     else:
         assert "要約（冒頭）" in large
 
