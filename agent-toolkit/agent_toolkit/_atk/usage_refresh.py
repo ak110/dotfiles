@@ -11,7 +11,7 @@ import os
 import subprocess
 import time
 from collections.abc import Awaitable, Callable, Generator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from typing import Any
 
 from agent_toolkit._atk import antigravity_usage, claude_connection, claude_usage_refresh, config_usage
@@ -26,17 +26,6 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 lazy from agent_toolkit._atk import config_accounts
 
-_ACTIVE: dict[str, tuple[str, str]] = {}
-_SECONDS: dict[str, float] = {}
-
-
-@dataclass
-class _ActivityClock:
-    tick: float = field(default_factory=time.monotonic)
-    finishing: dict[str, str] = field(default_factory=dict)
-
-
-_CLOCK = _ActivityClock()
 _LOG = logging.getLogger("agent-toolkit.usage")
 DISPLAY_REFRESH_INTERVAL_SEC = 300
 DISABLE_USAGE_REFRESH_ENV = "AGENT_TOOLKIT_DISABLE_USAGE_REFRESH"
@@ -46,74 +35,19 @@ def refresh_disabled() -> bool:
     return os.environ.get(DISABLE_USAGE_REFRESH_ENV) == "1"
 
 
-def _tick() -> None:
-    now = time.monotonic()
-    for engine in {value[0] for value in _ACTIVE.values()}:
-        _SECONDS[engine] = _SECONDS.get(engine, 0.0) + now - _CLOCK.tick
-    _CLOCK.tick = now
-
-
-def track_session(session: Any) -> None:
-    """稼働区間をengineごとの和集合で数え、終了・上限待機・背景待機を除く。"""
-    _tick()
-    active = (
-        session.status == "running"
-        and session.cli_turn_state not in {"idle", "requires_action"}
-        and session.usage_limit_first_at is None
-        and not session.awaiting_auto_resume
-    )
-    if active:
-        signature = session_signature(session)
-        _ACTIVE[session.session_id] = (session.engine, signature)
-    else:
-        _ACTIVE.pop(session.session_id, None)
-
-
-def session_signature(session: Any) -> str:
-    return json.dumps(
-        [
-            session.engine,
-            session.model,
-            session.effort,
-            session.fast_mode,
-            session.claude_connection,
-            session.codex_model_provider,
-        ]
-    )
-
-
 @contextlib.contextmanager
-def cli_activity(
-    engine: str,
-    model: str | None,
-    effort: str | None,
-    connection: str | None = None,
-    *,
-    service_tier: str | None = None,
-) -> Generator[None]:
+def cli_activity(engine: str) -> Generator[None]:
+    """CLIの実行が終わった時に、使った分を反映した利用枠を取り直す。  pyfltr: allow-comment"""
     if engine not in {"claude", "codex"}:
         yield
         return
-    identifier = f"cli:{os.getpid()}"
-    # CLIが速度を送っていない場合は、設定値から実効速度を推定しない。  # pyfltr: allow-comment
-    fast = (service_tier == "priority" if service_tier is not None else None) if engine == "codex" else False
-    signature = json.dumps(
-        [engine, model, effort, fast, connection if engine == "claude" else None, connection if engine == "codex" else None]
-    )
-    _tick()
-    _ACTIVE[identifier] = (engine, signature)
     try:
         yield
     finally:
-        _tick()
-        _ACTIVE.pop(identifier, None)
-        _CLOCK.finishing[engine] = signature
         try:
             ensure_fresh()
         except (OSError, ValueError, RuntimeError) as error:
             _LOG.warning("CLI終了時の利用枠を取得できません。config usage --refreshで再取得してください: %s", error)
-        finally:
-            _CLOCK.finishing.pop(engine, None)
 
 
 def bounded_number(value: Any, maximum: float = float("inf")) -> float | None:
@@ -134,20 +68,11 @@ def timestamp_value(value: Any) -> float | None:
     return bounded_number(value)
 
 
-def store_windows(windows: list[usage_observation.QuotaWindow], signature: str = "unattributed") -> None:
+def store_windows(windows: list[usage_observation.QuotaWindow]) -> None:
     if not windows:
         return
-    _tick()
-    engine = windows[0].engine
-    seconds = _SECONDS.get(engine, 0.0)
-    signatures = {value[1] for value in _ACTIVE.values() if value[0] == engine}
-    if len(signatures) == 1:
-        signature = next(iter(signatures))
-    elif not signatures:
-        signature = _CLOCK.finishing.get(engine, signature)
-
     try:
-        usage_observation.observe(windows, setting_signature=signature, active_seconds=seconds, mixed=True)
+        usage_observation.observe(windows)
     except (OSError, ValueError, KeyError, TypeError) as error:
         _LOG.warning("利用枠の観測を保存できません。config usageで取得状態を確認してください: %s", error)
 

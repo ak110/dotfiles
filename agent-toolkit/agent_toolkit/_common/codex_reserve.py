@@ -119,7 +119,7 @@ def _number(value: Any) -> float | None:
 def observed(*, now: float | None = None, margin_percent: str = "") -> Reserve | None:
     current = time.time() if now is None else now
     try:
-        snapshot = usage_observation.snapshot(now=current, include_history=False)
+        snapshot = usage_observation.snapshot()
         profile = usage_settings.read_metadata("codex")
     except OSError, ValueError:
         return None
@@ -141,7 +141,7 @@ def limit_reached_reset(*, now: float | None = None) -> float | None:
     """週次枠の上限到達（取り置きの閾値ではない）を観測していれば次回のリセット時刻を返す。  pyfltr: allow-comment"""
     current = time.time() if now is None else now
     try:
-        snapshot = usage_observation.snapshot(now=current, include_history=False)
+        snapshot = usage_observation.snapshot()
         profile = usage_settings.read_metadata("codex")
     except OSError, ValueError:
         return None
@@ -184,7 +184,7 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
     """
     current = time.time() if now is None else now
     try:
-        snapshot = usage_observation.snapshot(now=current, include_history=False)
+        snapshot = usage_observation.snapshot()
         profile = usage_settings.read_metadata("codex")
     except OSError, ValueError:
         return None

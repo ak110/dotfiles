@@ -318,8 +318,6 @@ async def test_failed_refresh_displays_newer_independent_observation(
                     "codex", "fixture", "codex:primary", percent, now + 7200, observed_at, duration_seconds=18000
                 )
             ],
-            setting_signature="fixture",
-            active_seconds=0,
         )
 
     def refresh(**_kwargs):

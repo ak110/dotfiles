@@ -20,6 +20,7 @@ import session_ci_first_runs as ci_first_runs
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
 from agent_toolkit._atk import config_settings, output_file, review_table, session_record_format
+from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
@@ -203,6 +204,11 @@ def saved_review_tables(
 def _queue_metrics(
     repo: Path, weeks: dict[str, dict[str, Any]], since: datetime.datetime, until: datetime.datetime
 ) -> dict[str, Any]:
+    """採用AWI数とレビュー表の集計を週へ入れる。
+
+    `adopted_awi_count`は、private-notesのGit履歴で期間内に採用状態へ変わったAWIを、同名ファイルを週内で1件として数える。
+    初出から採用済みのAWIも数え、配置移行・本文編集・マージ用AWIは数えない。  pyfltr: allow-comment
+    """
     history = _history(repo)
     adopted: dict[str, set[str]] = collections.defaultdict(set)
     states: dict[str, str] = {}
@@ -230,7 +236,12 @@ def _queue_metrics(
                 except ActionableError as error:
                     raise ValueError(f"AWI履歴の状態が不正: {path} (commit={commit}): {error}") from error
                 name = location.name
-                if state == "adopted" and states.get(name) != "adopted" and since <= timestamp <= until:
+                if (
+                    state == "adopted"
+                    and states.get(name) != "adopted"
+                    and since <= timestamp <= until
+                    and not wi_frontmatter.has_merge_branch(metadata)
+                ):
                     adopted[_week(timestamp)].add(name)
                 states[name] = state
     for week, names in adopted.items():
