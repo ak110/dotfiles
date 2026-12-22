@@ -10,23 +10,17 @@ from agent_toolkit._atk.serve.entry_index import IndexedEntry
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
-from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
-    WI_ACTIVE_STATES,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
-    WI_STATE_HOLD,
     WI_STATE_INBOX,
     WI_STATE_REJECTED,
     WI_STATES,
     WI_TYPE_AWI,
     WI_TYPE_UWI,
-    WI_WHEN_IDLE_KEY,
-    is_when_idle,
 )
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
-from agent_toolkit._atk.wi.uwi_scan import has_pending_user_post as _has_pending_user_post
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
 from agent_toolkit._common import wi_archive
@@ -62,7 +56,6 @@ class ReadinessResult:
     self_dependencies: tuple[str, ...] = ()
     cyclic_dependencies: tuple[str, ...] = ()
     cooldown_pending: tuple[str, ...] = ()
-    when_idle_pending: tuple[str, ...] = ()
     invalid_cooldowns: tuple[str, ...] = ()
     cooldown_values: tuple[tuple[str, str], ...] = ()
     unregistered_branches: tuple[str, ...] = ()
@@ -84,7 +77,6 @@ class ReadinessResult:
         }
         reasons.update(self.unconfirmed_dependency_waits)
         for reason, filenames in (
-            ("when-idle", self.when_idle_pending),
             ("cooldown-until", self.cooldown_pending),
             ("cyclic-dependency", self.cyclic_dependencies),
             ("self-dependency", self.self_dependencies),
@@ -333,13 +325,9 @@ def snapshot_from_index(
 ) -> tuple[_wi_entries.EntryRecord, ...]:
     """終了項目の本文は依存先と判明するまで読み込まない。  pyfltr: allow-comment"""
     active = [entry for entry in entries if entry.state in WI_PROCESSABLE_STATES]
-    include_held = any(
-        entry.kind == WI_TYPE_AWI and entry.state == WI_STATE_INBOX and is_when_idle(entry.metadata) for entry in active
-    )
-    sources = [*active, *(entry for entry in entries if entry.state == WI_STATE_HOLD)] if include_held else active
     resolver_cache = {} if resolver_cache is None else resolver_cache
     dependency_names: set[str] = set()
-    for entry in sources:
+    for entry in active:
         schedule = entry.metadata.get("queue_schedule")
         legacy = schedule.get("dependency") if isinstance(schedule, dict) else None
         dependency_names.update(
@@ -350,7 +338,7 @@ def snapshot_from_index(
         for entry in entries
         if entry.state in (WI_STATE_ADOPTED, WI_STATE_REJECTED) and entry.path.name in dependency_names
     )
-    return tuple(_indexed_record(entry) for entry in (*sources, *terminal))
+    return tuple(_indexed_record(entry) for entry in (*active, *terminal))
 
 
 def _legacy_dependency_is_satisfied(
@@ -461,99 +449,6 @@ def _repository_comparison_names(
     return names, ambiguous
 
 
-def _idle_mark(kind: str | None, text: str) -> bool:
-    parsed = parse_frontmatter(text) if kind == WI_TYPE_AWI and WI_WHEN_IDLE_KEY in text else None
-    return parsed is not None and is_when_idle(parsed[0])
-
-
-def _idle_candidates(
-    snapshot: tuple[_wi_entries.EntryRecord, ...],
-    canonical_repo: str | None,
-    eligible: set[tuple[str, str | None]],
-    resolver_cache: dict[str, str | None],
-) -> dict[tuple[str, str | None], str]:
-    idle: dict[tuple[str, str | None], str] = {}
-    eligible_names = {name for name, _ in eligible}
-    for path, entry_repo, text, state, kind in snapshot:
-        if path.name not in eligible_names:
-            continue
-        if state != WI_STATE_INBOX or not _idle_mark(kind, text) or _wi_filters.merge_branch_of_text(kind, text):
-            continue
-        repo = _normalized_repo_or_none(entry_repo, resolver_cache)
-        if repo is None or (canonical_repo is not None and repo != canonical_repo):
-            continue
-        for key in ((path.name, repo), (path.name, entry_repo)):
-            if key in eligible:
-                idle[key] = repo
-    return idle
-
-
-def _idle_prerequisites(
-    snapshot: tuple[_wi_entries.EntryRecord, ...],
-    deferred: dict[tuple[str, str | None], str],
-    resolver_cache: dict[str, str | None],
-) -> set[tuple[str, str | None]]:
-    deferred_keys = {(name, repo) for (name, _), repo in deferred.items()}
-    by_name: dict[str, list[_wi_entries.EntryRecord]] = {}
-    pending = []
-    for row in snapshot:
-        path, _, text, state, kind = row
-        if kind is None:
-            continue
-        by_name.setdefault(path.name, []).append(row)
-        if state in WI_ACTIVE_STATES and not _idle_mark(kind, text) and ("depends_on" in text or "queue_schedule" in text):
-            pending.append(row)
-    visited: set[pathlib.Path] = set()
-    needed: set[tuple[str, str | None]] = set()
-    while pending:
-        path, raw_repo, text, _, kind = pending.pop()
-        if path in visited:
-            continue
-        visited.add(path)
-        source_repo = _normalized_repo_or_none(raw_repo, resolver_cache)
-        dependencies = _effective_dependencies(_queue_entry(path, raw_repo, text, kind), resolver_cache) or ()
-        for name in dependencies:
-            targets = by_name.get(name, ())
-            same_repo = [target for target in targets if _normalized_repo_or_none(target[1], resolver_cache) == source_repo]
-            for target in same_repo or targets:
-                if target[3] not in WI_ACTIVE_STATES:
-                    continue
-                key = (name, _normalized_repo_or_none(target[1], resolver_cache))
-                if key in deferred_keys:
-                    needed.add(key)
-                if target[0] not in visited:
-                    pending.append(target)
-    return needed
-
-
-def _apply_when_idle(
-    snapshot: tuple[_wi_entries.EntryRecord, ...],
-    deferred: dict[tuple[str, str | None], str],
-    ready: set[tuple[str, str | None]],
-    sibling_ready_names: frozenset[str],
-    resolver_cache: dict[str, str | None],
-) -> set[tuple[str, str | None]]:
-    repos = set(deferred.values())
-    blockers = set()
-    for path, raw_repo, text, state, kind in snapshot:
-        if kind == WI_TYPE_AWI:
-            if state != WI_STATE_INBOX or _idle_mark(kind, text):
-                continue
-            repo = _normalized_repo_or_none(raw_repo, resolver_cache)
-            if repo in repos and (
-                path.name in sibling_ready_names or (path.name, repo) in ready or (path.name, raw_repo) in ready
-            ):
-                blockers.add(repo)
-        elif kind == WI_TYPE_UWI and state == WI_STATE_INBOX:
-            repo = _normalized_repo_or_none(raw_repo, resolver_cache)
-            if repo in repos and not _is_uwi_report(text) and _has_pending_user_post(text):
-                blockers.add(repo)
-    if not blockers:
-        return set()
-    needed = _idle_prerequisites(snapshot, deferred, resolver_cache)
-    return {key for key, repo in deferred.items() if repo in blockers and (key[0], repo) not in needed}
-
-
 def calculate_readiness(
     private_notes: pathlib.Path,
     target_repo: str | None,
@@ -564,7 +459,6 @@ def calculate_readiness(
     branch_settings: _wi_branches.Registry | None = None,
     target_branch: str | None = None,
     resolver_cache: dict[str, str | None] | None = None,
-    _raw_readiness: bool = False,
 ) -> ReadinessResult:
     if now is None:
         now = datetime.datetime.now(datetime.UTC)
@@ -769,39 +663,6 @@ def calculate_readiness(
         ):
             internal_wait_targets[key] = waiting_targets
     internal_waits = _internal_dependency_waits(internal_wait_targets, ready)
-    idle_pending: set[tuple[str, str | None]] = set()
-    if not _raw_readiness:
-        deferred_idle = _idle_candidates(snapshot, canonical_target, ready | internal_waits, resolver_cache)
-        if deferred_idle:
-            settings = (branch_settings or {}).get(canonical_target or "")
-            sibling_ready_names = (
-                frozenset(
-                    name
-                    for sibling in settings.branches
-                    if sibling != target_branch
-                    for name in calculate_readiness(
-                        private_notes,
-                        canonical_target,
-                        now=now,
-                        snapshot=snapshot,
-                        texts=texts,
-                        branch_settings=branch_settings,
-                        target_branch=sibling,
-                        resolver_cache=resolver_cache,
-                        _raw_readiness=True,
-                    ).ready
-                )
-                if target_branch is not None and settings is not None
-                else frozenset()
-            )
-            idle_pending = _apply_when_idle(snapshot, deferred_idle, ready, sibling_ready_names, resolver_cache)
-            if idle_pending:
-                ready.difference_update(idle_pending)
-                internal_waits = _internal_dependency_waits(
-                    {key: targets for key, targets in internal_wait_targets.items() if key not in idle_pending},
-                    ready,
-                )
-                blocked.extend({name for name, _ in idle_pending} - set(blocked))
     eligible = ready | internal_waits
     inbox: set[tuple[str, str | None]] = {
         (path.name, repo) for path, repo, _text, state, _kind in snapshot if state == WI_STATE_INBOX
@@ -817,7 +678,6 @@ def calculate_readiness(
         self_dependencies=self_dependencies,
         cyclic_dependencies=cyclic,
         cooldown_pending=tuple(sorted(cooldown_pending)),
-        when_idle_pending=tuple(sorted({name for name, _ in idle_pending})),
         invalid_cooldowns=tuple(sorted(invalid_cooldowns)),
         cooldown_values=tuple(sorted(cooldown_values.items())),
         unregistered_branches=tuple(sorted(unregistered_branches)),

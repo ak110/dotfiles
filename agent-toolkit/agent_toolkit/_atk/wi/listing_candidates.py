@@ -21,9 +21,11 @@ from agent_toolkit._atk.wi.constants import (
     WI_PROCESSABLE_STATES,
     WI_STATE_PROCESSING,
     WI_STATES,
+    WI_TYPE_AWI,
     WI_TYPE_UWI,
     is_confirm_plan,
     is_detailed,
+    is_when_idle,
 )
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_body_summary
@@ -43,8 +45,7 @@ WAITING = "先行の処理待ち"
 IN_LANE = "レーンに割り当て済み"
 ELSEWHERE = "他のセッションが処理中"
 PUBLISHER_WAIT = "公開担当の取り込み待ち"
-WHEN_IDLE = "後回し"
-DIVISIONS = (UNASSIGNED, RESUME, TOGETHER, WAITING, IN_LANE, ELSEWHERE, PUBLISHER_WAIT, WHEN_IDLE)
+DIVISIONS = (UNASSIGNED, RESUME, TOGETHER, WAITING, IN_LANE, ELSEWHERE, PUBLISHER_WAIT)
 """WIの区分。process-loopの選定の表と、件数を出すコマンド・画面は、この名前と順でこの区分だけを数える。
 
 pyfltr: allow-comment
@@ -55,7 +56,7 @@ UNSELECTED = (UNASSIGNED, RESUME, TOGETHER, WAITING)
 
 @dataclasses.dataclass(frozen=True)
 class Divisions:
-    """候補と後回しのWIの区分（ファイル名から区分の名前）。  pyfltr: allow-comment"""
+    """候補のWIの区分（ファイル名から区分の名前）。  pyfltr: allow-comment"""
 
     of: dict[str, str]
 
@@ -117,6 +118,7 @@ class CandidateRecord(TypedDict):
     confirm_plan: bool
     depends_on: object
     has_merge_branch: bool
+    when_idle: NotRequired[bool]
     merge_branch: str | None
     summary: str
     body: str
@@ -170,7 +172,7 @@ class RepositorySnapshot:
         *,
         publishable: Callable[[str], bool] = publishable_here,
     ) -> Divisions:
-        """候補と後回しのWIを区分に分ける。
+        """候補のWIを区分に分ける。
 
         `assigned`はこの場所のレーンに割り当てたWI、`supervisor_id`はこの場所のスーパーバイザーの会話である。
         処理中のWIは、この場所のスーパーバイザーか所有の記録がない時だけ再開とし、ほかは他のセッションが処理中とする。
@@ -200,8 +202,6 @@ class RepositorySnapshot:
                 result[path.name] = TOGETHER if path.name in together else WAITING
             else:
                 result[path.name] = RESUME if state == WI_STATE_PROCESSING else UNASSIGNED
-        for name in self.readiness.when_idle_pending:
-            result.setdefault(name, WHEN_IDLE)
         return Divisions(result)
 
     def candidate_records(self) -> list[CandidateRecord]:
@@ -225,6 +225,7 @@ class RepositorySnapshot:
                 "depends_on": metadata.get("depends_on", []),
                 "has_merge_branch": merge_branch is not None,
                 "merge_branch": merge_branch,
+                **({"when_idle": True} if kind == WI_TYPE_AWI and is_when_idle(metadata) else {}),
                 "summary": uwi_body_summary(text, sys.maxsize) if kind == WI_TYPE_UWI else body_summary(text, sys.maxsize),
                 "body": text,
                 "staleness": staleness(text, self.repository.worktree, now, base=base),
@@ -235,9 +236,14 @@ class RepositorySnapshot:
         ]
 
 
+def marked_when_idle(text: str, kind: str | None) -> bool:
+    return kind == WI_TYPE_AWI and is_when_idle((parse_frontmatter(text) or ({}, ""))[0])
+
+
 def selection_candidates(
     entries: tuple[_wi_entries.EntryRecord, ...], readiness: ReadinessResult
 ) -> tuple[_wi_entries.EntryRecord, ...]:
+    """候補を古い順に並べ、後回しのWIは印のないWIの後ろに置く。  pyfltr: allow-comment"""
     names = {*readiness.ready, *readiness.internal_dependency_waits}
     unique: dict[tuple[str, str], _wi_entries.EntryRecord] = {}
     for entry in entries:
@@ -247,7 +253,9 @@ def selection_candidates(
         if kind == WI_TYPE_UWI and not _wi_uwi_scan.has_pending_user_post(text):
             continue
         unique.setdefault((repo, path.name), entry)
-    return tuple(sorted(unique.values(), key=lambda entry: (entry[0].name, entry[1] or "")))
+    return tuple(
+        sorted(unique.values(), key=lambda entry: (marked_when_idle(entry[2], entry[4]), entry[0].name, entry[1] or ""))
+    )
 
 
 def selection_names(entries: tuple[_wi_entries.EntryRecord, ...], readiness: ReadinessResult) -> set[str]:
@@ -378,7 +386,7 @@ def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
             else "選定の対象リポジトリがない"
         )
         print(f"{_outcome.INFO_PREFIX}{reason}", file=sys.stderr)
-    for record in sorted(records, key=lambda row: row["filename"]):
+    for record in sorted(records, key=lambda row: (row.get("when_idle", False), row["filename"])):
         public = {key: value for key, value in record.items() if key != "body"}
         print(json.dumps(public, ensure_ascii=False, separators=(",", ":")))
 

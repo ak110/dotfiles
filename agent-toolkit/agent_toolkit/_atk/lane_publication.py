@@ -1,4 +1,4 @@
-"""公開範囲のcommitが示すWIの処置が全て終わっているかと、公開先・候補が最新かを照合する。
+"""公開範囲のcommitが示すWIの処置が全て終わっているかと、基点が公開先の先端かを照合する。
 
 どのcommitがどのWIのものかは`WI:` trailerだけから、処置はWIの状態と本文の記録だけから読む。
 所有登録と統合報告は読まない。  pyfltr: allow-comment
@@ -233,12 +233,15 @@ def check(args: argparse.Namespace) -> Publication:
             lane_records.git(work, "rev-parse", "--verify", tracking),
         )
 
+    if not _OID.fullmatch(args.candidate):
+        raise ValueError(Check.MISTAKE.explain("候補は完全OIDで指定する"))
     observed_tips = tips()
     if observed_tips[0] != ref:
         raise ValueError(Check.AUTHORITY.explain(f"公開先branchの作業ツリーを指定する: {ref}"))
-    if observed_tips[1] != args.candidate:
+    # 公開先branchは後続のレーンの統合で進むため、先端との一致は求めない。  pyfltr: allow-comment
+    if not lane_records.is_ancestor(work, args.candidate, observed_tips[1]):
         raise ValueError(
-            Check.AUTHORITY.explain(f"公開先branchの先端（{observed_tips[1]}）が検収候補（{args.candidate}）と一致しない")
+            Check.AUTHORITY.explain(f"公開先branchの先端（{observed_tips[1]}）が検収候補（{args.candidate}）を含まない")
         )
     sent_ref, observed = ref, None
     if args.destination is not None:
@@ -269,8 +272,13 @@ def check(args: argparse.Namespace) -> Publication:
     outgoing = lane_records.git(
         work, "rev-list", "--no-merges", f"{args.base}..{args.candidate}", *(f"^{head}" for head in published)
     ).splitlines()
-    if tips() != observed_tips or (args.destination is not None and _observe(work, sent_ref) != observed):
-        raise ValueError(Check.AUTHORITY.explain("照合中に公開先・候補・追跡refの先端が変わった"))
+    head, tip, tracked = tips()
+    if (
+        (head, tracked) != (observed_tips[0], observed_tips[2])
+        or not lane_records.is_ancestor(work, args.candidate, tip)
+        or (args.destination is not None and _observe(work, sent_ref) != observed)
+    ):
+        raise ValueError(Check.AUTHORITY.explain("照合中に公開先か追跡refが変わったか、公開先branchが候補を含まなくなった"))
     return {
         "repository": args.repository,
         "ref": sent_ref,
@@ -325,7 +333,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="取得済み公開先の追跡refが示す基点の完全OID。統合先と同じbranchへ送る時は、観測の代わりにこれだけを渡す。"
         "--destinationでは既存の送信先の先端か、新規なら統合先の追跡refの先端",
     )
-    parser.add_argument("--candidate", required=True, help="固定する公開候補の完全OID")
+    parser.add_argument(
+        "--candidate",
+        required=True,
+        help="固定する公開候補の完全OID。公開先branchの先端か、その祖先（後続の統合で先端が進んだ時）を渡す",
+    )
 
 
 def parse_arguments(parser: argparse.ArgumentParser, argv: Sequence[str] | None) -> argparse.Namespace:
@@ -357,7 +369,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="atk run-script check-lane-publication",
         description="公開範囲（基点から候補まで）のcommitの`WI:` trailerが示すWIが全て処置を終えているかと、"
-        "公開先・候補が最新かを照合し、公開に渡す固定候補をJSONで返す。push・同期は行わない。"
+        "基点が公開先の先端かを照合し、公開に渡す固定候補をJSONで返す。push・同期は行わない。"
         "処置済みは、採用（adopted）、不採用（rejected）、反映後の観測だけが残る再開記録（observation）、"
         "範囲のcommitを全て含む途中成果の統合記録（partial）のどれかで、`wis`の`settlement`に示す。"
         "`commits_without_wi`はtrailerのないcommit（mergeを除く）の件数である。",

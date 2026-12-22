@@ -4,7 +4,6 @@ import asyncio
 import dataclasses
 import json
 import logging
-import os
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
@@ -27,13 +26,14 @@ _REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
 
 
-def auto_review_enabled(env: Mapping[str, str] | None = None) -> bool:
-    """管理サービスの起動時に期間配分の自動見直しを有効にするかを返す。  pyfltr: allow-comment
+def _auto_review_enabled() -> bool:
+    """要求の呼出元に、期間配分の自動見直しを起動してよいかを返す。  pyfltr: allow-comment
 
-    保存先を隔離した起動（`AGENT_TOOLKIT_STORAGE_ROOT`）では、検証の要求にない自動の担当で
+    保存先を隔離した呼出元（`AGENT_TOOLKIT_STORAGE_ROOT`）では、検証の要求にない自動の担当で
     実ユーザーの利用枠を使わないよう既定で無効とし、明示指定がある時だけ有効にする。
+    管理サービス自身の環境は、起動時に`AGENT_TOOLKIT_`で始まる名前が除かれるため判定に使わない。
     """
-    environment = os.environ if env is None else env
+    environment = runtime_environment.environment()
     if environment.get(storage_locations.STORAGE_ROOT_ENV):
         return environment.get(storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV) == "1"
     return True
@@ -42,6 +42,8 @@ def auto_review_enabled(env: Mapping[str, str] | None = None) -> bool:
 def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None], None]:
     def schedule(role: str | None) -> None:
         if role and Path(role).name.removesuffix(".subagent.md") in (_ROLE, _CHECK_ROLE):
+            return
+        if not _auto_review_enabled():
             return
         task = asyncio.create_task(_review(starts.process, dispatch))
         starts.tasks.add(task)
