@@ -49,6 +49,7 @@ def test_start_date_and_completed_months(tmp_path: Path) -> None:
     recent = _PATH.replace("001.md", "003.md")
     dirty = _PATH.replace("001.md", "004.md")
     held = _PATH.replace("001.md", "005.md")
+    unconfirmed = _PATH.replace("001.md", "006.md")
     a, b = _clones(
         tmp_path,
         {
@@ -58,6 +59,7 @@ def test_start_date_and_completed_months(tmp_path: Path) -> None:
             recent: _CLOSED.replace("2026-12-01T00:00:00Z", "2026-12-04T00:00:01Z"),
             dirty: _OLD,
             held: _OLD.replace("adopted", "hold"),
+            unconfirmed: _CLOSED.replace("---\n", "---\nunconfirmed_reply: true\n", 1),
         },
     )
     assert archive_writer.run(a, _BEFORE_START)
@@ -77,6 +79,7 @@ def test_start_date_and_completed_months(tmp_path: Path) -> None:
     assert git_output(b, "rev-list", "--count", "HEAD") == "4"
     assert not (b / _PATH).exists()
     assert not (b / old).exists()
+    assert (b / unconfirmed).exists()
     assert (a / dirty).read_text(encoding="utf-8").endswith("未保存\n")
 
 

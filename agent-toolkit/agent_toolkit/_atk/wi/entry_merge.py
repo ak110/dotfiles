@@ -5,6 +5,7 @@
 - 本文と経緯: 片方だけが変えたか、両方が末尾に足しただけ（上流の分、手元の分の順に残す）。
   上流が足したユーザーコメント節は末尾に保つ（節の中へ入った追記は、ユーザーの発話と見分けられない）。
 - frontmatter: キーごとに、片方だけが変えたか、両方が同じ値にした。
+  未確認の返事の印は、ユーザーの確認と同時に別の側で投稿が増えたら、その投稿がまだ読まれていないため残す。
 
 次の2つは末尾への追記でも止める。並べる順によって、まだ誰も見ていない投稿や追記が処理済みに見えるためである。
 
@@ -25,6 +26,7 @@ lazy from agent_toolkit._atk.wi import user_comment
 
 _ENTRY = re.compile(r"\d{4}/\d{2}/[^/]+\.md")
 _MISSING = object()
+_UNCONFIRMED = "unconfirmed_reply"
 
 
 def merge(path: str, base: str | None, upstream: str, local: str) -> str | None:
@@ -50,6 +52,9 @@ def _merge_entry(base: str, upstream: str, local: str) -> str | None:
         return None
     if _settles(old, current) and new_body != old_body or _settles(old, new) and current_body != old_body:
         return None
+    for confirmed, posted, posted_body in ((current, new, new_body), (new, current, current_body)):
+        if _UNCONFIRMED in old and _UNCONFIRMED not in confirmed and _UNCONFIRMED in posted and posted_body != old_body:
+            metadata[_UNCONFIRMED] = posted[_UNCONFIRMED]
     return frontmatter.serialize_frontmatter(metadata, body)
 
 

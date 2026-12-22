@@ -37,7 +37,6 @@ class PendingTarget(TypedDict):
     failure_version: NotRequired[str | None]
     review_batch: NotRequired[bool]
     transcript_path: NotRequired[str | None]
-    lane_parent_session_id: NotRequired[str]
     target_repo: NotRequired[str | None]
     cwd: NotRequired[str | None]
     started_at: NotRequired[str]
@@ -65,7 +64,6 @@ class RecordedRange(TypedDict):
 class CollectedScope(TypedDict):
     version: Literal[1]
     records: dict[str, RecordedRange]
-    transferred: NotRequired[dict[str, Any]]
 
 
 class BatchStatus(enum.StrEnum):

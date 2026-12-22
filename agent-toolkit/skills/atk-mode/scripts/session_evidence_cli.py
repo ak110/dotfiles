@@ -7,7 +7,6 @@ from typing import Any
 
 from agent_toolkit._agents_server import record_paths as _record_paths
 from agent_toolkit._common import host_homes as _host_homes
-from session_evidence_catalog import CATALOG_PARENT_FIELDS
 from session_evidence_delivery import DELIVERY_CANDIDATE_KINDS
 from session_evidence_extract import (
     _CollectedRecord,
@@ -45,7 +44,6 @@ def _summary_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         "match",
         "context-match",
         "tool-call",
-        "warning",
         "bundle-locator",
         "bundle-warning-group",
         *DELIVERY_CANDIDATE_KINDS,
@@ -55,15 +53,10 @@ def _summary_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for event in events
         if event["kind"] not in omitted
     ]
-    if any(event["kind"] == "warning" for event in events):
-        selected.append(
-            {"kind": "warning-summary", "count": sum(event["kind"] == "warning" and "record" in event for event in events)}
-        )
     return selected
 
 
 _QUERY_OPTIONS = {
-    "warn": (True, False),
     "grep": (True, True),
     "fixed_string": (True, False),
     "context_at": (True, False),
@@ -72,10 +65,7 @@ _QUERY_OPTIONS = {
     "stats": (True, False),
     "user_events": (False, True),
     "detail": (False, False),
-    "record_schema": (False, False),
-    "elapsed_until": (False, False),
     "hook_notices": (False, False),
-    "reported_improvements": (False, False),
     "delivery_reposts": (True, True),
 }
 
@@ -175,12 +165,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="委譲先自身の環境と既存の親子対応から記録を解決する。parentは直接の委譲元の操作照会、"
         "rootは最上位の会話の--user-eventsに使う。解決不能時は終了コード2で明示指定による再実行を案内する。",
     )
-    parser.add_argument(
-        "--owner-session",
-        action="store_true",
-        help="環境の所有ルートからセッション記録を解決する。Claude Codeの委譲先で最上位の発話を照会する。"
-        "会話を示さないルートと記録が0件または複数の場合は終了コード2で再実行を案内する。",
-    )
     catalog_group = parser.add_mutually_exclusive_group()
     catalog_group.add_argument(
         "--catalog-claude-project",
@@ -194,23 +178,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="指定したCodex履歴ディレクトリ内だけを走査し、比較用の親セッションカタログを返す。"
         "`--since`と`--observation-boundary`が必須。",
     )
-    parser.add_argument("--catalog-workflow", metavar="NAME", help="カタログの親行をworkflowの完全一致で選ぶ。")
-    parser.add_argument(
-        "--catalog-known-workflow", action="store_true", help="カタログの親行をworkflowがunknownでないものに限る。"
-    )
-    parser.add_argument("--catalog-cwd-contains", metavar="TEXT", help="カタログの親行をcwdの部分文字列で選ぶ。")
-    parser.add_argument(
-        "--catalog-fields",
-        metavar="FIELD,FIELD",
-        help="カタログの親行の表示項目をASCIIカンマ区切りの指定順で返す。省略時は全項目。kindと走査要約は常に返す。"
-        "選択時の要約はselected_parent_countと走査したparent_record_countを区別する。選択できる項目: "
-        + ",".join(CATALOG_PARENT_FIELDS),
-    )
-    parser.add_argument(
-        "--compaction-record-dir",
-        metavar="DIR",
-        help="Codexコンパクションの計測記録ディレクトリ。省略時はagent-toolkitのstate_dir配下を使う。",
-    )
     parser.add_argument("--after", metavar="PATH", help="前回のscope JSON。bundleの分析範囲を処理済み位置より後へ限定する。")
     parser.add_argument(
         "--observation-boundary",
@@ -218,19 +185,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="ISO 8601の時刻を観測境界とし、メイン記録のうちその時刻より後の`timestamp`を持つレコードを"
         "全モードの対象外にする。委譲先の記録へは適用しない。`--detail`の行番号は元ファイルの行番号を維持する。"
         "解析できない値はエラーイベントを出力して終了コード2を返す。" + _LOCAL_TIME_NOTE,
-    )
-    parser.add_argument(
-        "--elapsed-until",
-        metavar="TIMESTAMP",
-        help="ISO 8601の時刻を経過時間の終端とし、メイン記録の最初のレコードからその時刻までの経過秒数を返す。"
-        "解析できない値、算出できる記録が無い場合およびその時刻が最初のレコードより前の場合は"
-        "エラーイベントを出力して終了コード2を返す。" + _LOCAL_TIME_NOTE,
-    )
-    parser.add_argument(
-        "--warn",
-        action="store_true",
-        help="セッション全体のエントリから、行頭の警告マーカーまたは"
-        "構造化された警告フィールドを持つ実行時警告だけを照会する。任意文字列の検索は`--grep`を使う。",
     )
     parser.add_argument(
         "--grep",
@@ -266,15 +220,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "委譲先の一致も含み、record-provenanceの記録由来から区別できる。" + _HOOK_RECORD_NOTE,
     )
     parser.add_argument(
-        "--record-schema",
-        action="append",
-        default=None,
-        metavar="RECORD:LINE",
-        help="指定したlocatorの元JSON recordについてkey pathと観測したJSON型だけを返す。"
-        "record由来の値と本文は返さない。複数指定ではオプションを繰り返す。`--detail`と併用でき、"
-        "双方の全locatorをkind・record・lineで識別して返す。結果のkindを区別できる照会と併用できる。",
-    )
-    parser.add_argument(
         "--stats",
         action="store_true",
         help="経過時間、トークン消費、ツール別・呼び出し別・サブエージェント別・Codexスレッド別の集計を照会する。"
@@ -287,8 +232,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--summary-only",
         action="store_true",
-        help="`--grep`・`--fixed-string`・`--context-at`・`--tool-calls`・`--warn`・`--bundle`・`--stats`と併用し、"
-        "`--delivery-reposts`とも併用でき、件数・判定・保存先だけを返す。警告は重複除去後のwarningイベント数を返す。"
+        help="`--grep`・`--fixed-string`・`--context-at`・`--tool-calls`・`--bundle`・`--stats`と併用し、"
+        "`--delivery-reposts`とも併用でき、件数・判定・保存先だけを返す。"
         "statsは総量・親・サブエージェント・threadの要約を全フィールド・既存順で返す。診断と由来を保持する。",
     )
     parser.add_argument(
@@ -300,12 +245,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "--sinceより後・--observation-boundary以前の送達を選び、ローカル時刻の送達日別と全期間の件数・割合を返す。"
         "期間指定時の時刻不明の送達は除く。--summary-onlyでは集計だけを返す。"
         "--catalog-claude-projectとも併用できる。",
-    )
-    parser.add_argument(
-        "--reported-improvements",
-        action="store_true",
-        help="改善点と振り返り候補を、種別・record・line・timestamp・text付きで1報告行ずつ返す。"
-        "同文の別出所と同じ出所の複数行を保持し、本文を切り詰めない。0件は専用の要約で示す。",
     )
     parser.add_argument(
         "--hook-notices",
@@ -338,9 +277,9 @@ def _build_parser() -> argparse.ArgumentParser:
         help="メイン記録にある人間の発話と確認回答を、観測境界まで全文で照会する。"
         "`--since`を指定した場合はその時刻より後だけを、省略した場合は記録の最初からを対象とする。"
         "スキル展開、実行環境の生成本文およびClaude Codeの中断の定型文は除く。"
-        "カタログと併用すると親セッションを横断し、workflow・cwdの条件で親を選べる。"
+        "カタログと併用すると親セッションを横断する。"
         "検索は元記録行の時刻で期間を判定し、時刻なし入力はuser-event-undatedで示す。"
-        "要約は走査した親・選定した親・一致イベントの件数を区別し、0件も明示する。件数上限は設けない。",
+        "要約は走査した親と一致イベントの件数を返し、0件も明示する。件数上限は設けない。",
     )
     parser.add_argument(
         "--user-match-fixed", metavar="TEXT", help="`--user-events`の人間が入力した値を固定文字列の部分一致で検索する。"
@@ -403,7 +342,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--bundle",
         metavar="DIR",
-        help="通常表示、`--warn`、`--stats`および`--hook-notices`の走査と、問題候補と会話の流れ"
+        help="通常表示、警告、`--stats`および`--hook-notices`の走査と、問題候補と会話の流れ"
         "（全収集記録の発話、ツール呼び出しと成功・失敗の結果）の抽出を"
         "1回の記録読み込みで行い、走査ごとの全量を指定したディレクトリ配下のファイルへ書く。"
         "標準出力へは、走査ごとのファイルの絶対パスとイベント件数、通常表示のイベント種別ごとの件数、"
@@ -414,34 +353,16 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _single_transcript_query_modes(args: argparse.Namespace) -> tuple[bool, ...]:
-    return (
-        args.warn,
-        args.grep is not None,
-        args.detail is not None or args.record_schema is not None,
-        args.fixed_string is not None,
-        args.stats,
-        args.hook_notices,
-        args.bundle is not None,
-        args.elapsed_until is not None,
-        args.user_events,
-        args.context_at is not None,
-        args.tool_calls,
-        args.reported_improvements,
-        args.delivery_reposts,
-    )
-
-
 def _write_query_events(
     args: argparse.Namespace,
-    query_modes: tuple[bool, ...],
+    active_queries: list[str],
     collected: list[_CollectedRecord],
     events: list[dict[str, Any]],
     gaps: list[dict[str, Any]],
     exit_code: int,
     unresolved: list[_UnresolvedRecord],
 ) -> int:
-    if any(query_modes):
+    if active_queries:
         seen = set()
         unique = []
         for event in events:
@@ -452,22 +373,18 @@ def _write_query_events(
                 seen.add(key)
             unique.append(event)
         provenance = (
-            args.warn
-            or args.grep is not None
+            args.grep is not None
             or args.fixed_string is not None
             or args.stats
             or args.hook_notices
             or args.tool_calls
-            or args.reported_improvements
             or args.delivery_reposts
             or args.user_events
-            and (args.delegation_record is not None or args.owner_session)
+            and args.delegation_record is not None
         )
         provenance_events = _referenced_provenance_events(collected, unique) if provenance else []
         if args.summary_only:
             unique = _summary_events(unique)
-            if args.warn and not any(event["kind"] == "warning-summary" for event in unique):
-                unique.append({"kind": "warning-summary", "count": 0})
         _print_events([{**event, **({"partial": True} if gaps else {})} for event in [*provenance_events, *unique, *gaps]])
         return exit_code
 

@@ -12,7 +12,7 @@ from agent_toolkit._atk import review_table as table
 from agent_toolkit._common import next_action
 from agent_toolkit._review.review_table_format import response_content
 from agent_toolkit._testing import review_bodies
-from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, repair_decision
+from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home
 
 __all__ = ["_isolated_home"]
 
@@ -157,12 +157,3 @@ def test_respond_accepts_concise_and_labeled_bodies(
     row = [json.loads(cell) for cell in path.read_text(encoding="utf-8").splitlines()[0].split("\t")]
     assert response_content(row[column]) == body
     assert row[11 - column] == ""
-
-
-def test_respond_does_not_require_similar_review_sidecar_file(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "review.tsv"
-    table.add(path, "1", _TRACK, "位置", "指摘")
-    table.record_decision(path, 1, repair_decision())
-
-    assert table.respond(path, "", "", "", "", review_bodies.response_body("修正した", similar=2), "", row_id=1) == 0
-    assert not (tmp_path / "review.similar-review.md").exists()

@@ -491,7 +491,7 @@ def test_saved_user_events_rejects_unreadable_or_invalid_jsonl(
     "extra",
     [
         ["--transcript", "missing"],
-        ["--warn"],
+        ["--stats"],
         ["--grep", ""],
         ["--user-events"],
         ["--since", "2026-10-08"],

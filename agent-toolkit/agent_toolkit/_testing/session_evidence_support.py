@@ -5,12 +5,15 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
 import re
+import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -68,6 +71,13 @@ def read_jsonl(capsys: pytest.CaptureFixture[str], *, raw: bool = False) -> list
 
 ERROR_NEXT_ACTION_RE = re.compile(r"`[^`]+`")
 """エラーイベントの次の操作が名指す操作（バッククォートで囲んだ引数やコマンド）。"""
+
+
+def print_warnings(main: Callable[[list[str]], int], transcript: pathlib.Path, *arguments: str) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert main([str(transcript), *arguments, "--bundle", directory]) == 0
+        print((pathlib.Path(directory) / "warnings.jsonl").read_text(encoding="utf-8"), end="")
 
 
 def events_by_kind(events: list[dict], kind: str) -> list[dict]:

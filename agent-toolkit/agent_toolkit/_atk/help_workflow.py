@@ -420,9 +420,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "複数件は`--items-file`へUTF-8の非空JSON配列を渡す。"
         "各要素は文字列location・issueが必須で、levelを指定するときは要件・仕様・詳細・実装から選ぶ。"
         "次は--round=2で受け付ける例（round 1では区分の行を省ける）。\n"
-        '  [{"location":"対象の位置","issue":"指摘本文\\n類似見直し完了件数: 2\\n検収: 対象の入力で期待結果を確認する\\n区分: 新しい変更","level":"仕様"}]\n'
+        '  [{"location":"対象の位置","issue":"指摘本文\\n検収: 対象の入力で期待結果を確認する\\n区分: 新しい変更","level":"仕様"}]\n'
         "単数形の3オプションと配列入力は併用できない。"
-        "新しい指摘には問題と`類似見直し完了件数:`、`検収:`を書く。2回目からは`区分:`も書く。"
+        "新しい指摘には問題と`検収:`を書く。2回目からは`区分:`も書く。"
         "前回から残存する指摘はaddで重ねず、`atk review-table recheck`で登録する。"
         "区分の意味は`agent-toolkit:exec-review-reviewer/SKILL.md`「主な手順」を参照する。"
         "不正な入力は表を変更せず終了する。"
@@ -455,7 +455,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "利用場面: 指摘と対応の状況を確認し、レビュー返却の未解決件数を表から得るとき。\n"
         "対象と出力: 指定した表を読み取り、標準出力へ書く。"
         "tsvは`row-id`を先頭に付けた8フィールドの表示形式で保存済み7列を表示し、jsonlはrow-idと各列を持つJSON Lines。"
-        "類似見直しの記録に節がある行は、jsonlでは`similar-review`（記録ファイルの絶対パスと節）を加え、tsvでは同じ所在を標準エラーへ書く。"
+        "保存済みの類似見直しの記録に節がある行は、jsonlでは`similar-review`（記録ファイルの絶対パスと節）を加え、tsvでは同じ所在を標準エラーへ書く。"
         "summaryはcurrent_round（同じtrackの指摘の行と有効な判定の最大のround。記録がなければ0）と"
         "next_round（その次のラウンド番号）を持つ1件のJSON。--round指定時は"
         "round・track・total_count・unanswered_count・answered_countも返す。"

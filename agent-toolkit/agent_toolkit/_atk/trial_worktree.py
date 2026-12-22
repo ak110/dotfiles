@@ -114,7 +114,6 @@ def _common(repo: pathlib.Path) -> pathlib.Path:
 
 
 def _ref_oid(repo: pathlib.Path, ref: str) -> str | None:
-    # symbolic-ref --no-recurseはGit 2.34にないため、for-each-refのsymrefで判定する。  # pyfltr: allow-comment
     raw = _git(repo, "for-each-ref", "--format=%(refname)%00%(symref)%00%(objectname)", ref).stdout.splitlines()
     for line in raw:
         name, symref, value = line.split(b"\0")
@@ -592,7 +591,7 @@ def _operates_on(admin: pathlib.Path, ref: str) -> bool:
 def _require_private_ref(
     repo: pathlib.Path, ref: str, *, own_admin: pathlib.Path | None = None, expected_oid: str | None = None
 ) -> None:
-    # Git 2.34のworktreepathはrebase等で一時的にdetachedになったブランチを示さない。  # pyfltr: allow-comment
+    # worktreepathはrebase等で一時的にdetachedになったブランチを示さない。  # pyfltr: allow-comment
     administration = repo / "worktrees"
     admins = [repo, *administration.iterdir()] if registry.exists(administration) else [repo]
     for admin in admins[1:]:

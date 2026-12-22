@@ -186,7 +186,7 @@ def test_saved_lane_unpaired_worktrees(tmp_path: Path, capsys: pytest.CaptureFix
     assert event["plan_wide_rates"] is None
 
 
-@pytest.mark.parametrize("others", [[], ["--stats", "--owner-session"], ["--stats", "--since", "2026-09-24"]])
+@pytest.mark.parametrize("others", [[], ["--stats", "--summary-only"], ["--stats", "--since", "2026-09-24"]])
 def test_saved_lane_rejects_ignored_options(others: list[str]) -> None:
     assert evidence.main(["--saved-rollout", "absent", *others]) == 2
 

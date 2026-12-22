@@ -68,27 +68,6 @@ def _observation_prefix(records: list[_Record], boundary: datetime.datetime) -> 
     return records
 
 
-def _elapsed_until_event(records: list[_Record], until_text: str) -> dict[str, Any] | str:
-    try:
-        until = _parse_cli_timestamp(until_text)
-    except ValueError:
-        return f"経過時間の終端が不正: {until_text}"
-    timestamps = [
-        (timestamp, record.entry["timestamp"]) for record in records if (timestamp := _record_timestamp(record)) is not None
-    ]
-    if not timestamps:
-        return ""
-    start, start_text = min(timestamps, key=lambda item: item[0])
-    if until < start:
-        return f"経過時間の終端が最初のレコードより前: {until_text}"
-    return {
-        "kind": "session-elapsed",
-        "start": start_text,
-        "until": until.astimezone().isoformat(),
-        "elapsed_seconds": int((until - start).total_seconds()),
-    }
-
-
 def _token_value(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 

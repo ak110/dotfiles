@@ -404,7 +404,7 @@ def test_public_single_add_without_level_stores_an_empty_level(tmp_path: pathlib
     location = tmp_path / "location.txt"
     issue = tmp_path / "issue.txt"
     location.write_text("module.py:10", encoding="utf-8")
-    issue.write_text("類似見直し完了件数: 0\n検収: 修正後に根拠を確かめる\n根拠を確かめる。", encoding="utf-8")
+    issue.write_text("検収: 修正後に根拠を確かめる\n根拠を確かめる。", encoding="utf-8")
 
     with pytest.raises(SystemExit) as returned:
         atk.main(
@@ -485,7 +485,7 @@ def test_rows_responded_before_the_record_existed_are_read_as_before(
     table.add(path, "1", _TRACK, "位置", "指摘")
     table.record_decision(path, 1, repair_decision())
     record = review_bodies.similar_review_record(path, 1)
-    table.respond(path, "", "", "", "", review_bodies.response_body("修正した", similar=3), "", row_id=1)
+    table.respond(path, "", "", "", "", review_bodies.response_body("修正した"), "", row_id=1)
     record.unlink()
     capsys.readouterr()
 

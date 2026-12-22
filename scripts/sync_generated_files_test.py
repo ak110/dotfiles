@@ -519,6 +519,7 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
 def test_return_sync_rejects_worker_procedure_in_output(tmp_path, monkeypatch) -> None:
     role, relative, title, level = subject.RETURN_TARGETS[0]
     monkeypatch.setattr(subject, "RETURN_TARGETS", ((role, relative, title, level),))
+    monkeypatch.setattr(subject, "RETURN_SOURCES", {})
     source = task_documents.role_document_directory(tmp_path / "agent-toolkit") / f"{role}.subagent.md"
     source.parent.mkdir(parents=True)
     target = tmp_path / "agent-toolkit" / relative
