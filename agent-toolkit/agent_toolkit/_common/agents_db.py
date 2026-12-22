@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Generator, Iterable, Mapping
 from typing import Any, BinaryIO, Literal, NamedTuple
 
-from agent_toolkit._common import file_lock, private_directory, state_paths
+from agent_toolkit._common import delivery_class, file_lock, private_directory, state_paths
 
 ID_PREFIX = "a2-"
 AGENT_ENV = "AGENT_TOOLKIT_RUNNER_AGENT"
@@ -366,15 +366,28 @@ DELIVERED = frozenset({"steered", "reply_started"})
 
 
 def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
-    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment"""
+    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment
+
+    届いたか分からない時に送り直しを勧めると、始まった依頼が2回実行されるため、未配送と確定した時だけ勧める。
+    """
     request = message(connection, message_id)
     if request["kind"] != "send" or request["response"] is None or response.get("delivery") in DELIVERED:
         return
     error = response.get("error") or {}
-    reason = error.get("message") or error or response.get("delivery")
+    undelivered = (
+        request["taken_by"] is None
+        or error.get("delivery_class") in {delivery_class.RESENDABLE, delivery_class.REJECTED}
+        or response.get("delivery") not in {None, "reply_ambiguous"}
+    )
+    outcome, default = (
+        ("配送できなかった", "必要なら同じ本文を`send_message`で送り直す")
+        if undelivered
+        else ("配送できたか確かめられない", delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION)
+    )
     text = (
-        f"受け付けたと答えた追送を配送できなかった。理由: {reason}\n"
-        f"必要なら同じ本文を`send_message`で送り直す。本文: {json.loads(request['body'])['prompt']}"
+        f"受け付けたと答えた追送を{outcome}。理由: {error.get('message') or error or response.get('delivery')}\n"
+        f"次の操作: {response.get('next_action') or error.get('next_action') or default}\n"
+        f"本文: {json.loads(request['body'])['prompt']}"
     )
     _insert(connection, request["agent_id"], "notice", {"sent_at": now(), "body": text})
 

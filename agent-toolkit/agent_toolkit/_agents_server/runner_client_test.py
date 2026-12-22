@@ -31,7 +31,7 @@ from agent_toolkit._agents_server import (
     steward,
     turn_state,
 )
-from agent_toolkit._common import agents_db, runtime_environment, session_registry
+from agent_toolkit._common import agents_db, delivery_class, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _service, _wait
@@ -572,19 +572,29 @@ async def test_queued_send_keeps_the_result_of_the_turn_before_it(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("raises", [True, False])
+@pytest.mark.parametrize(
+    ("failure", "resends"),
+    [
+        (delivery_class.mark(ActionableError("起動できない", next_action="送り直す"), delivery_class.RESENDABLE), True),
+        (RuntimeError("起動できない"), False),
+        ({"delivery": "reply_failed", "error": {"message": "起動できない"}}, True),
+        ({"delivery": "reply_ambiguous", "error": {"message": "起動できない"}}, False),
+    ],
+    ids=["resendable", "undetermined", "failed", "ambiguous"],
+)
 async def test_queued_send_that_cannot_be_delivered_is_reported_by_the_wait(
     caller: pathlib.Path,
     place: _Place,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    raises: bool,
+    failure: Exception | dict[str, Any],
+    resends: bool,
 ) -> None:
     async def refuse(*_arguments: Any, **_options: Any) -> dict[str, Any]:
-        if raises:
-            raise RuntimeError("起動できない")
-        return {"delivery": "reply_failed", "error": {"message": "起動できない"}}
+        if isinstance(failure, Exception):
+            raise failure
+        return dict(failure)
 
     async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
         agent_id = (await _start(manager, caller, _Legacy(), "agy:test/low"))["session_id"]
@@ -594,7 +604,8 @@ async def test_queued_send_that_cannot_be_delivered_is_reported_by_the_wait(
         await _ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and "依頼1件" in out, out
-        assert "起動できない" in out and "追加の本文" in out and "送り直す" in out, out
+        assert "起動できない" in out and "追加の本文" in out, out
+        assert ("送り直す" in out, "送り直さない" in out) == (resends, not resends), out
 
 
 @pytest.mark.asyncio
