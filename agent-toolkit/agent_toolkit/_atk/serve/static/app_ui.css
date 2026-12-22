@@ -434,11 +434,13 @@
     .ui-dialog-header[data-stack-narrow] {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto var(--control-height);
+      /* 状態を読み込む間も2段目の場所を取り、読み込みの前後で本文を動かさない。 pyfltr: allow-comment */
+      grid-template-rows: auto minmax(1.75rem, auto);
       gap: 0;
       padding-block: var(--space-1);
     }
     .ui-dialog-header[data-stack-narrow] > .page-heading { display: contents; }
-    .ui-dialog-header[data-stack-narrow] > .page-heading > :first-child { grid-area: 1 / 1 / auto / 3; align-self: center; font-size: var(--font-size-base); }
+    .ui-dialog-header[data-stack-narrow] > .page-heading > :first-child { grid-area: 1 / 1 / auto / 3; align-self: center; font-size: var(--font-size-body); }
     .ui-dialog-header[data-stack-narrow] > .page-heading > :last-child { grid-area: 2 / 1; place-self: center start; }
     .ui-dialog-header[data-stack-narrow] > .ui-actions { grid-area: 2 / 2 / auto / 4; margin-inline-end: calc(-1 * var(--space-row)); }
     .ui-dialog-header[data-stack-narrow] > .ui-dialog-close { grid-area: 1 / 3; }

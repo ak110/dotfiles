@@ -120,17 +120,14 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
             ]
         )
         for product in ("Claude", "Codex"):
-            await expect(page.get_by_role("link", name=f"{product}の公式の利用状況を開く")).to_have_count(1)
+            await expect(page.get_by_role("link", name=f"{product}公式", exact=True)).to_have_count(1)
         merged = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test・stheno）")
         await expect(merged.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "5")
         await expect(merged.locator(".metric-quota-group > h4")).to_have_count(0)
         circe = page.locator("#usage-content .metric-section").filter(has_text="Claude（eco@circe）")
         await expect(circe.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "41")
-        no_account = page.locator("#usage-content .metric-section").filter(has_text="Claude（no-account）")
-        await expect(no_account).to_contain_text(
-            "no-accountのClaudeのアカウントを確認できないため、他の端末とまとめていません。"
-        )
-        await expect(circe).not_to_contain_text("アカウントを確認できない")
+        # pyfltr: allow-comment まとめられない端末は見出しの端末名で示し、利用者が消せない文は出さない。
+        await expect(page.locator("#usage-content")).not_to_contain_text("アカウントを確認できない")
         content = page.locator("#usage-content")
         notices = content.locator(".usage-host-notices")
         await expect(notices).to_contain_text("down-hostの利用枠を取得できません。SSH先が時間内に応答しませんでした。")
@@ -302,7 +299,7 @@ _LEFT_OFFSET = """row => {
 }"""
 
 
-async def test_usage_suggests_retry_without_an_account_identifier(
+async def test_usage_shows_only_values_without_an_account_identifier(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = time.time()
@@ -315,7 +312,8 @@ async def test_usage_suggests_retry_without_an_account_identifier(
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator('section[aria-labelledby="usage-claude"]')
     await expect(section.locator(".account-settings")).to_have_count(0)
-    await expect(section).to_contain_text("アカウントを識別できません。利用枠を再取得してください。")
+    await expect(section.locator(".metric-percent")).not_to_have_count(0)
+    await expect(section).not_to_contain_text("アカウントを識別できません")
 
 
 async def test_used_percent_is_shown_as_a_rounded_integer(
@@ -332,7 +330,7 @@ async def test_used_percent_is_shown_as_a_rounded_integer(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator('section[aria-labelledby="usage-claude"]')
-    await playwright.async_api.expect(section.locator(".metric-percent").first).to_have_text("使用率 57%")
+    await playwright.async_api.expect(section.locator(".metric-percent").first).to_have_text("57%")
 
 
 async def test_usage_sections_explain_that_nothing_is_observed_yet(
@@ -394,10 +392,10 @@ async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_wi
     await expect(row).to_have_count(1)
     await _shot(page, f"usage-five-hour-{newer}")
     if newer == "none":
-        await expect(row.locator(".metric-percent")).to_have_text("使用率 不明")
+        await expect(row.locator(".metric-percent")).to_have_text("不明")
         await expect(row.get_by_role("progressbar")).to_have_count(0)
     else:
-        await expect(row.locator(".metric-percent")).to_have_text("使用率 46%")
+        await expect(row.locator(".metric-percent")).to_have_text("46%")
         await expect(row.get_by_role("progressbar")).to_have_attribute("value", "46")
 
 
@@ -444,7 +442,7 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
     section = page.locator('section[aria-labelledby="usage-claude"]')
     row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
     await expect(section.locator("h3")).to_have_text("Claude")
-    await expect(row.locator(".metric-percent")).to_have_text("使用率 46%")
+    await expect(row.locator(".metric-percent")).to_have_text("46%")
 
 
 @pytest.mark.parametrize("reading", ["local", "remote"])

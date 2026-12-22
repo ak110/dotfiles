@@ -201,7 +201,7 @@
 .settings-content :is(.settings-host-value, .settings-field) > .inline-loading {
   display: inline-block;
   font-size: inherit;
-  line-height: var(--control-height);
+  line-height: var(--field-height);
 }
 .settings-content :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 .settings-content .settings-row-note[hidden] { display: none; }

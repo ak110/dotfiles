@@ -4,6 +4,8 @@
 .wi-dialog-frame { display: contents; }
 /* pyfltr: allow-comment 参照のWIは読み込みの前後で枠の位置と大きさを変えないよう、最初から最大の高さで開く。 */
 dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-3)); }
+/* pyfltr: allow-comment 判断待ちを続けて見る間は、内容の長さで「前へ」「次へ」を動かさないよう、いつも最大の高さで開く。 */
+dialog.detail-dialog:has(.waiting-navigation:not([hidden])) { block-size: calc(100svh - 2 * var(--space-3)); }
 /* pyfltr: allow-comment 重ねて開く参照は親の枠（アンカー）と同じ範囲に置き、左上を1remずらして重なりを見せる。
    ずらした後の枠が読める大きさ（幅32rem・高さ20rem）を下回る時と狭い画面では、ずらさない。
    ずらす幅は`top`と`left`の両方で使うため、縦横を問わず有効な`anchor-size()`で求める（`top`に`anchor(left)`を使うと指定全体が無効になる）。 */
@@ -24,7 +26,7 @@ dialog.wi-reference-dialog[data-depth] {
   block-size: auto;
 }
 @media (width <= 48rem) {
-  dialog.wi-reference-dialog { block-size: calc(100svh - 2 * var(--space-2)); }
+  dialog:is(.wi-reference-dialog, .detail-dialog:has(.waiting-navigation:not([hidden]))) { block-size: calc(100svh - 2 * var(--space-2)); }
   dialog.wi-reference-dialog[data-depth] { --wi-reference-shift: 0px; }
 }
 .wi-reference-dialog .ui-dialog-footer > [inert] { visibility: hidden; }

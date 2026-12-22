@@ -529,3 +529,22 @@ async def test_plan_and_session_lists_expand_after_hundred_items(
     await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(100)
     await page.locator("#sessions-sentinel").scroll_into_view_if_needed()
     await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(112)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [1920, 1280])
+async def test_navigation_text_starts_at_the_body_column(screen_harness: _ScreenHarness, width: int) -> None:
+    """ナビの最初の文字と本文の列は同じ左端から始まる。スクロールバーの幅だけずれない。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 800})
+    for path in ("/", "/agents", "/usage", "/settings"):
+        await page.goto(screen_harness.base_url + path)
+        await page.locator(".screen:not([hidden]) nav.app-nav a").first.wait_for(state="visible")
+        edges = await page.evaluate(
+            """() => {
+              const start = node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft);
+              const screen = document.querySelector(".screen:not([hidden])");
+              return [start(screen.querySelector("nav.app-nav a")), start(screen.querySelector(".ui-page"))];
+            }"""
+        )
+        assert edges[0] == pytest.approx(edges[1], abs=1), path

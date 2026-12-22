@@ -174,8 +174,7 @@ button.choice-button[aria-current="page"] {
 }
 /* 注意の色は、ユーザーが答えるものか止まっているものだけに使う。塗りつぶしはユーザーの回答を待つものだけに使う。 pyfltr: allow-comment */
 .status-chip[data-state="processing"],
-.status-chip[data-state="running"],
-.status-chip[data-cooldown="true"] {
+.status-chip[data-state="running"] {
   color: var(--color-primary);
   background: var(--color-primary-quiet);
 }
@@ -259,11 +258,12 @@ button.is-pending:not(:has(> .app-icon))::before {
   z-index: var(--layer-header);
   inset-block-start: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  /* pyfltr: allow-comment ナビの文字を本文の列（ui-page）と同じ左端から始める。スクロールバーの幅を除いた中で中央に置く。 */
+  grid-template-columns: minmax(0, var(--workspace-width));
+  justify-content: center;
   align-items: center;
   gap: var(--space-2);
-  /* pyfltr: allow-comment ナビの文字を本文の列（ui-page）と同じ左端から始める。 */
-  padding: var(--space-2) max(var(--page-gutter), calc((100% - var(--workspace-width)) / 2));
+  padding: var(--space-2) var(--page-gutter);
   border-block-end: 1px solid var(--color-border);
   background: var(--color-surface);
 }
@@ -336,7 +336,6 @@ button.is-pending:not(:has(> .app-icon))::before {
 .app-nav a[aria-current="page"] {
   color: var(--color-primary);
   background: var(--color-primary-quiet);
-  font-weight: var(--weight-label);
 }
 
 @media (width <= 60rem) {
