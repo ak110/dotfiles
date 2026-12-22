@@ -3,6 +3,7 @@
 合成するのは次の形で、ほかは`None`を返して止める。  pyfltr: allow-comment
 
 - 本文と経緯: 片方だけが変えたか、両方が末尾に足しただけ（上流の分、手元の分の順に残す）。
+  上流が足したユーザーコメント節は末尾に保つ（節の中へ入った追記は、ユーザーの発話と見分けられない）。
 - frontmatter: キーごとに、片方だけが変えたか、両方が同じ値にした。
 
 次の2つは末尾への追記でも止める。並べる順によって、まだ誰も見ていない投稿や追記が処理済みに見えるためである。
@@ -20,6 +21,7 @@ from typing import Any
 
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.constants import HISTORY_NAME, WI_ACTIVE_STATES, WI_TYPE_AWI, normalized_wi_type
+lazy from agent_toolkit._atk.wi import user_comment
 
 _ENTRY = re.compile(r"\d{4}/\d{2}/[^/]+\.md")
 _MISSING = object()
@@ -41,7 +43,7 @@ def _merge_entry(base: str, upstream: str, local: str) -> str | None:
         return None
     (old, old_body), (current, current_body), (new, new_body) = parsed[0], parsed[1], parsed[2]
     metadata = _merge_metadata(old, current, new)
-    body = _merge_text(old_body, current_body, new_body)
+    body = _merge_body(old_body, current_body, new_body)
     if metadata is None or body is None:
         return None
     if old_body not in (current_body, new_body) and normalized_wi_type(old.get("type")) != WI_TYPE_AWI:
@@ -49,6 +51,22 @@ def _merge_entry(base: str, upstream: str, local: str) -> str | None:
     if _settles(old, current) and new_body != old_body or _settles(old, new) and current_body != old_body:
         return None
     return frontmatter.serialize_frontmatter(metadata, body)
+
+
+def _merge_body(old: str, current: str, new: str) -> str | None:
+    if new in (old, current) or current == old:
+        return _merge_text(old, current, new)
+    try:
+        (head, comment), (_, kept) = (user_comment.split_before_user_comment(text) for text in (current, old))
+    except user_comment.UserCommentError:
+        return None
+    if not comment or kept:
+        return _merge_text(old, current, new)
+    if user_comment.has_reserved_heading(new):
+        return None
+    # 節を足す操作は直前の空行を1つにそろえるため、末尾の空行の違いは上流の追記としない。  # pyfltr: allow-comment
+    merged = _merge_text(old, old if head.rstrip() == old.rstrip() else head, new)
+    return None if merged is None else f"{merged.rstrip()}\n\n{comment}"
 
 
 def _settles(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:

@@ -1,5 +1,5 @@
 ---
-verified-digest: efcf3799f0045f9c866adef4a8f67a166419730731bb6fa7c3c63745126cd6c8
+verified-digest: 9565305d21112eb83c914efda983d22aa4980ca84e5679d6efce4573adfcb655
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -111,6 +111,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   - `git_sync.py`のrebaseを担う`_rebase_onto_upstream`と`continue_mergeable_rebase`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`_redundant_terminal_divergence`。
   - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
+  - `wi/entry_merge.py`の`merge`（競合したWIの合成）と、`wi/attachments.py`の`Changes`（添付の保存）。
   - `wi/background_sync.py`の`run`、同期専用refまたは一時領域への受信、排他中の統合、確定したOIDの送信。
 - 項目はWIのファイルと添付で、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
   その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。

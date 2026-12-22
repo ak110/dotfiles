@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import git_sync
-from agent_toolkit._atk.wi import attachments, entry_merge, frontmatter, uwi_thread
+from agent_toolkit._atk.wi import attachments, entry_merge, frontmatter, user_comment, uwi_thread
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.wi_entry_files import entry_path
 
@@ -60,6 +60,25 @@ _BASE = _entry("state: inbox", "\n# 本文\n")
 )
 def test_entry_is_merged_only_when_no_judgment_is_needed(upstream: str, local: str, expected: str | None) -> None:
     assert entry_merge.merge(_PATH, _BASE, upstream, local) == expected
+
+
+@pytest.mark.parametrize("added", ["補足\n", "## 処理結果\n\n結果\n"])
+@pytest.mark.parametrize("comment_first", [True, False])
+@pytest.mark.parametrize("noted", [False, True])
+def test_append_stays_out_of_a_user_comment(added: str, comment_first: bool, noted: bool) -> None:
+    """一方が書いたユーザーコメントへ、他方の追記を混ぜない。  pyfltr: allow-comment"""
+    commented = user_comment.update_user_comment(f"{_BASE}\n前の補足\n" if noted else _BASE, "ユーザーの要求")
+    appended = f"{_BASE}\n{added}"
+    pair = (commented, appended) if comment_first else (appended, commented)
+    merged = entry_merge.merge(_PATH, _BASE, *pair)
+    assert merged is not None and user_comment.extract_user_comment(merged) == "ユーザーの要求"
+    head, _ = user_comment.split_before_user_comment(merged)
+    assert added in head and ("前の補足" in head) is noted
+
+
+def test_user_comments_on_both_sides_stop() -> None:
+    pair = (user_comment.update_user_comment(_BASE, text) for text in ("甲", "乙"))
+    assert entry_merge.merge(_PATH, _BASE, *pair) is None
 
 
 def test_uwi_posts_stop_while_other_changes_are_merged() -> None:
