@@ -194,26 +194,24 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("sourceのall・human・agentは否定できません")
 
 
-def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int | str]:
-    """区分（`RepositorySnapshot.divisions`）は行に付いた結果を数えるだけにし、表示の形も`Divisions.text`にそろえる。
+def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int]:
+    """終わっていないWIを、処理中・未着手（今すぐ始められる）・待ちのどれか1つにだけ数える。
+
+    ユーザーの対応を待つ未回答のUWIと、ユーザーが止めた保留は数えない。
+    待ちの判定は行の`blocked`と、先行と一緒に始められる`startable_together`、公開担当だけが扱える区分に合わせる。
 
     pyfltr: allow-comment
     """
-    counts = {"processing": 0, "cooldown": 0, "dependency": 0}
-    divisions = listing_candidates.Divisions(
-        {str(row["filename"]): division for row in rows if (division := row.get("division")) is not None}
-    )
+    counts = {"unstarted": 0, "waiting": 0, "processing": 0}
     for row in rows:
         if row["kind"] == "uwi" and row.get("answered") is not True:
             continue
         if row["state"] == "processing":
             counts["processing"] += 1
-        elif row["state"] == "inbox" and row["kind"] == "awi":
-            if row.get("blocked_reason") == "cooldown-until":
-                counts["cooldown"] += 1
-            elif row.get("blocked_reason") == "dependency-unmet-external":
-                counts["dependency"] += 1
-    return {**counts, "divisions": divisions.text()}
+        elif row["state"] == "inbox" and row["kind"] in {"awi", "uwi"}:
+            waiting = (row["blocked"] and not row["startable_together"]) or row["division"] == listing_candidates.PUBLISHER_WAIT
+            counts["waiting" if waiting else "unstarted"] += 1
+    return counts
 
 
 class _Attachment(typing.TypedDict):

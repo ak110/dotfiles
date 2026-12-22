@@ -176,11 +176,10 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       wiState.entries = Array.isArray(payload.entries) ? payload.entries : [];
       applyPagination(payload);
       const stats = payload.state_counts;
-      counts.hidden = typeof stats?.divisions !== 'string' || !['processing', 'cooldown', 'dependency'].every(key => Number.isInteger(stats?.[key]));
+      counts.hidden = !['unstarted', 'waiting', 'processing'].every(key => Number.isInteger(stats?.[key]));
       if (!counts.hidden) {
         // pyfltr: allow-comment 検索中であることは表示モードと検索欄で分かるため前置きを付けず、入力で行の長さと折り返しを変えない。
-        // pyfltr: allow-comment 区分の件数はサーバーが区分の判定の結果から作った文をそのまま出す（process-loopの選定の表と同じ名前と順）。
-        counts.textContent = `${stats.divisions}、処理中 ${stats.processing}件、冷却中 ${stats.cooldown}件、依存待ち ${stats.dependency}件`;
+        counts.textContent = `未着手 ${stats.unstarted}件、待ち ${stats.waiting}件、処理中 ${stats.processing}件`;
       }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) {

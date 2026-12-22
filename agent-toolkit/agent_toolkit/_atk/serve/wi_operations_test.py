@@ -406,10 +406,9 @@ def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path, mon
             *([] if target else ["outside.md"]),
         }
         assert wi_routes.state_counts(rows) == {
+            "unstarted": 4 if target else 5,
+            "waiting": 3,
             "processing": 1,
-            "cooldown": 2,
-            "dependency": 1,
-            "divisions": "未割当3件、再開1件、一括着手可1件",
         }
 
 
