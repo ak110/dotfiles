@@ -553,8 +553,8 @@ async def test_settings_temporary_repository_and_array_operations(
     await existing.get_by_role("button", name="保存", exact=True).click()
     await playwright.async_api.expect(result).to_have_text("保存しました。")
     assert "short_name" not in config_settings.repository_settings()["github.com/example/project"]
-    page.once("dialog", lambda dialog: dialog.accept())
     await existing.get_by_role("button", name="登録を削除").click()
+    await page.get_by_role("dialog", name="登録の削除の確認").get_by_role("button", name="削除する").click()
     await playwright.async_api.expect(existing).to_have_count(0)
 
     await nav.get_by_text("一時指定", exact=True).click()

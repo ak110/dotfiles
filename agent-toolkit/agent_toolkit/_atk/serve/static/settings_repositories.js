@@ -1,4 +1,5 @@
-import {orderedRepositories, repositoryShortName, saveRepositoryOrder} from "./common.js";
+import {orderedRepositories, repositoryShortName, saveRepositoryOrder, setBusy} from "./common.js";
+import {confirmAction} from "./confirm_dialog.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
 // pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
@@ -97,7 +98,8 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const outcome = element("p", "", "settings-row-result");
     const change = button("担当を変更", async () => {
       const target = destination.value;
-      if (!window.confirm(`${repo} の公開担当を ${target} に変更しますか？`)) return;
+      if (saving) return;
+      if (!await confirmAction({title: "公開担当の変更の確認", text: `${repo} の公開担当を ${target} に変更しますか？`, action: "担当を変更"})) return;
       // pyfltr: allow-comment 名前の末尾のOSは、送り先の指定（ユーザー@ホスト）に含めない。
       const publisher = target === data("").publisher_here ? "here" : target.replace(/ \([^()]*\)$/, "");
       saving = true;
@@ -107,11 +109,15 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       } finally {
         saving = false;
         showChange();
-        if (document.activeElement === document.body) destination.focus();
+        // pyfltr: allow-comment 無効になったボタンは、次の描画までフォーカスを持ったままに見える。
+        if (change.disabled && [document.body, change].includes(document.activeElement)) destination.focus();
       }
     }, "button-secondary");
     let saving = false;
-    const showChange = () => { change.disabled = saving || destination.value === destination.dataset.initialValue; };
+    const showChange = () => {
+      setBusy(change, saving);
+      change.disabled = !saving && destination.value === destination.dataset.initialValue;
+    };
     destination.addEventListener("change", showChange);
     record.showPublishers = () => {
       const saved = data("").publishers?.[repo] ?? "";
@@ -147,8 +153,8 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.footer.after(shared.result);
     record.sharedRow = shared;
     // pyfltr: allow-comment 取り消せない操作のため、保存から離して左端に置き、危険な操作の見た目で示す。
-    const remove = button("登録を削除", () => {
-      if (window.confirm(`${repo}の登録を削除しますか？`)) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
+    const remove = button("登録を削除", async () => {
+      if (await confirmAction({title: "登録の削除の確認", text: `${repo}の登録を削除しますか？`, action: "削除する", danger: true})) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
     }, "button-danger settings-form-start form-actions-start");
     record.footer.prepend(remove);
     record.collect = () => [shared, ...record.hostRows.values()];

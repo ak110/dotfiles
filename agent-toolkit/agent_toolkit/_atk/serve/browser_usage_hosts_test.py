@@ -264,7 +264,7 @@ async def test_usage_hides_internal_fields_even_from_older_hosts(
 
 async def _wait_usage_loaded(page: playwright.async_api.Page) -> None:
     """表示後の取り直しによる描き直しが終わるまで待つ。  pyfltr: allow-comment"""
-    await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false", timeout=15_000)
+    await playwright.async_api.expect(page.locator("#usage-refresh")).not_to_have_attribute("aria-busy", "true", timeout=15_000)
 
 
 @pytest.mark.parametrize("width", [1440, 390, 320])

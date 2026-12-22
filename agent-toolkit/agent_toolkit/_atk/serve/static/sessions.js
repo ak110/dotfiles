@@ -7,6 +7,7 @@ import {
 import {decorateWiReferences} from "./wi_reference.js";
 import {MISSING_REASON, createSessionDetail} from "./sessions_detail.js";
 import {registerScreen} from "./shell.js";
+import {isPlainPrimaryClick} from "./wi_state.js";
 
 const ENGINE_LABELS = { claude: "Claude Code", codex: "Codex" };
 
@@ -108,13 +109,13 @@ function renderSessions() {
     row.dataset.compact = String(compact);
     let item = row.querySelector(".session-item");
     if (!item) {
-      item = document.createElement("button");
-      item.type = "button";
+      item = document.createElement("a");
       item.className = "session-item pane-item";
     }
     item.dataset.host = entry.host;
     item.dataset.engine = entry.engine;
     item.dataset.path = entry.path;
+    item.href = `${BASE_PATH}/sessions?${new URLSearchParams({host: entry.host, engine: entry.engine, path: entry.path})}`;
     if (isSelectedSession(entry)) item.setAttribute("aria-current", "true");
     else item.removeAttribute("aria-current");
 
@@ -534,7 +535,8 @@ async function init() {
   });
   listEl.addEventListener("click", (event) => {
     const item = event.target.closest(".session-item");
-    if (!item) return;
+    if (!item || !isPlainPrimaryClick(event)) return;
+    event.preventDefault();
     openSession(item.dataset.host, item.dataset.engine, item.dataset.path);
   });
   document.getElementById("sessions-menu-btn").addEventListener("click", () => showSessionList({focus: true}));

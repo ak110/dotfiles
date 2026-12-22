@@ -275,28 +275,6 @@
     white-space: nowrap;
   }
 
-  /* 処理中の操作。disabledにせずaria-disabledで受け付けを止め、フォーカスを保つ。 pyfltr: allow-comment
-     文言の色を透明にして同じ位置に回転の印を重ね、ボタンの外寸を変えない。 */
-  :where(.ui-actions, .ui-split) button[aria-busy="true"] {
-    position: relative;
-    color: transparent;
-    opacity: 1;
-    cursor: progress;
-  }
-  :where(.ui-actions, .ui-split) button[aria-busy="true"]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    inline-size: 1em;
-    block-size: 1em;
-    margin: auto;
-    border: 2px solid var(--color-control-border);
-    border-block-start-color: var(--color-primary);
-    border-radius: 50%;
-    animation: ui-spin 0.8s linear infinite;
-  }
-  @keyframes ui-spin { to { rotate: 1turn; } }
-
   /* 待つ間の状況の文。高さを取らず、読む位置によらず表示域の先頭近くに見せる。 pyfltr: allow-comment */
   .ui-pinned-status {
     position: sticky;

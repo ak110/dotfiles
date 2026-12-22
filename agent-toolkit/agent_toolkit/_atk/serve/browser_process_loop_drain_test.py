@@ -123,7 +123,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
         try:
             await submit.click()
             await expect(button).to_have_attribute("aria-busy", "true")
-            await expect(submit).to_contain_class("is-pending")
+            await expect(submit).to_have_attribute("aria-busy", "true")
             assert await submit.evaluate("el => getComputedStyle(el, '::before').content !== 'none'")
             await _shot(page, "sending-1280")
             await expect(page.locator("#process-loop-drain-cancel")).to_be_disabled()
@@ -134,7 +134,7 @@ async def test_drain_is_confirmed_shown_and_resumed(
             release.set()
         await expect(page.locator("#process-loop-drain-alert")).to_contain_text("別の保存が")
         await expect(page.locator("#process-loop-drain-cancel")).to_be_enabled()
-        await expect(submit).not_to_contain_class("is-pending")
+        await expect(submit).not_to_have_attribute("aria-busy", "true")
         await expect(submit).to_be_in_viewport(ratio=1)
         await _shot(page, "failed-1280")
         cli.error = ""

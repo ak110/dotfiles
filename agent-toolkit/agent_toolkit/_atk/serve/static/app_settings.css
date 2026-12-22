@@ -15,12 +15,6 @@
   border-radius: 50%;
 }
 
-/* 検索の欄（ui-field）。 pyfltr: allow-comment */
-.settings-search { align-items: start; }
-.settings-search input { inline-size: min(100%, 20rem); }
-@media (width <= 48rem) {
-  .settings-search input { inline-size: 100%; }
-}
 /* 保存の結果の帯（ui-noticeのdata-band）。 pyfltr: allow-comment */
 .settings-status {
   box-sizing: border-box;
@@ -97,15 +91,6 @@
   align-content: start;
   min-inline-size: 0;
 }
-.settings-screen .settings-search {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-.settings-screen .settings-search input {
-  inline-size: 100%;
-  min-inline-size: 0;
-}
-.settings-screen .settings-search .button-text { justify-self: start; }
 .settings-screen :is(.settings-work, .settings-group-links) {
   overflow-wrap: anywhere;
 }

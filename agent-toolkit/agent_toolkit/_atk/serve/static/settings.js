@@ -1,4 +1,4 @@
-import {INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {isProtectionSetting, rowDirty, rowSavable, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
@@ -156,11 +156,15 @@ function showSaving(record) {
   if (!pending.length) return;
   const message = pending.some(rowSavable) ? "前の値を保存中" : "保存中";
   if (record.outcome.firstElementChild?.classList.contains("inline-loading") && record.outcome.textContent === message) return;
+  record.outcome.setAttribute("role", "status");
+  record.outcome.replaceChildren(progressText(message));
+}
+
+function progressText(message) {
   const progress = document.createElement("span");
   progress.className = "inline-loading";
   progress.textContent = message;
-  record.outcome.setAttribute("role", "status");
-  record.outcome.replaceChildren(progress);
+  return progress;
 }
 
 const missingCandidates = /に(?:claudeとcodex|claude|codex)の候補がありません/;
@@ -241,7 +245,7 @@ function saveRows(rows) {
 
 async function runAction(host, payload, output, successMessage = "保存しました。") {
   output.setAttribute("role", "status");
-  output.textContent = "保存中";
+  output.replaceChildren(progressText("保存中"));
   return enqueue(host, async () => {
     let result;
     try {
@@ -274,7 +278,6 @@ function filterSettings() {
     if (!block.hidden && matches) count++;
   }
   view.showGroup(Boolean(needle));
-  document.getElementById("settings-search-clear").hidden = !needle;
   document.getElementById("settings-no-matches").hidden = !needle || !entries.get("")?.data || count > 0;
 }
 
@@ -307,6 +310,7 @@ function updateUnsaved() {
     record.unsaved.hidden = !unsaved;
     return unsaved;
   });
+  // pyfltr: allow-comment 保存中の行も含めて確かめる。入力の途中だけの警告は、全画面に共通の処理（common.js）が受け持つ。
   if (dirty.length) window.addEventListener("beforeunload", warnOnUnload);
   else window.removeEventListener("beforeunload", warnOnUnload);
   hasUnsaved = dirty.length > 0;
@@ -322,6 +326,7 @@ function warnOnUnload(event) {
   event.returnValue = "";
 }
 
+bindSearchScopeTooltip(search);
 search.addEventListener("input", filterSettings);
 document.getElementById("settings-search-clear").addEventListener("click", () => {
   search.value = "";
@@ -337,10 +342,10 @@ document.addEventListener("atk-screen-will-change", event => {
 
 function restoreSettingsFromUrl() {
   if (document.body.dataset.screen !== "settings") return;
-  if (new URLSearchParams(location.search).get("group") === "usage") {
-    view.setActiveGroup("usage");
-    if (entries.get("")?.data) filterSettings();
-  }
+  const group = new URLSearchParams(location.search).get("group");
+  if (!group) return;
+  view.setActiveGroup(group);
+  if (entries.get("")?.data) filterSettings();
 }
 
 async function refreshSettings() {

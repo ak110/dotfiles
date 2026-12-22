@@ -99,16 +99,15 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
     await expect(save).to_have_class(re.compile(r"\bbutton-primary\b"))
     await remove.scroll_into_view_if_needed()
     await _screenshot(page, f"settings-repositories-{width}")
-    messages: list[str] = []
-
-    async def dismiss(dialog: playwright.async_api.Dialog) -> None:
-        messages.append(dialog.message)
-        await dialog.dismiss()
-
-    page.once("dialog", dismiss)
     await remove.click()
+    confirmation = page.get_by_role("dialog", name="登録の削除の確認")
+    await expect(confirmation).to_contain_text("github.com/m-owner/repoの登録を削除しますか？")
+    await expect(confirmation.get_by_role("button", name="キャンセル")).to_be_focused()
+    await _screenshot(page, f"settings-repositories-confirm-{width}")
+    await page.keyboard.press("Escape")
+    await expect(confirmation).to_be_hidden()
+    await expect(remove).to_be_focused()
     await expect(rows).to_have_count(3)
-    assert messages == ["github.com/m-owner/repoの登録を削除しますか？"]
 
     await page.goto(screen_harness.base_url + "/")
     await _open_filters(page)
@@ -472,13 +471,7 @@ async def test_change_publisher(
     await expect(places).to_have_value(str(old))
     await expect(places.locator("option")).to_have_text([str(old), str(here), str(peer)])
     await expect(change).to_be_disabled()
-    messages = []
-
-    async def confirm(dialog: playwright.async_api.Dialog) -> None:
-        messages.append(dialog.message)
-        await dialog.accept()
-
-    page.on("dialog", confirm)
+    confirmation = page.get_by_role("dialog", name="公開担当の変更の確認")
     for target in (peer, here):
         await places.focus()
         # pyfltr: allow-comment キーボードだけで選んで変更できることを確かめる。
@@ -489,11 +482,12 @@ async def test_change_publisher(
         await page.keyboard.press("Tab")
         await expect(change).to_be_focused()
         await page.keyboard.press("Enter")
+        await expect(confirmation).to_contain_text(str(target))
+        await confirmation.get_by_role("button", name="担当を変更").click()
         await expect(item).to_contain_text("保存しました。")
         await expect(change).to_be_disabled()
         await expect(places).to_have_value(str(target))
         await expect(places).to_be_focused()
-        assert str(target) in messages[-1]
         assert publisher.get_publisher(repo) == target
         assert await places.evaluate("node => node.getBoundingClientRect().right <= window.innerWidth")
     assert requested == ["dev@peer-a", "here"]

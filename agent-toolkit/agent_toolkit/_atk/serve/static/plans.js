@@ -485,8 +485,7 @@ function bindScreenEvents() {
     // 段階展開で伸びた上限を保ったままにすると、フィルタ後の結果が少なくても無駄な走査が残るため。
     scheduleFullTextSearch();
   });
-  document.getElementById("copy-btn").addEventListener("click", planPreview.copySelectedRaw);
-  document.getElementById("copy-path-btn").addEventListener("click", planPreview.copySelectedPath);
+  planPreview.bindCopyButtons();
   document.getElementById("plans-menu-btn").addEventListener("click", () => showPlanList({focus: true}));
   document.getElementById("plans-clear-filter").addEventListener("click", () => {
     document.getElementById("plans-filter").value = "";
