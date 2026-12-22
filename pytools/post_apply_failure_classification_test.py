@@ -50,6 +50,7 @@ from pytools._internal import (
     setup_codex_links,
     setup_commit_hook,
     setup_desktop_commander_mcp,
+    setup_git_windows,
     setup_herdr_cli,
     setup_media_remote,
     setup_mise,
@@ -88,6 +89,11 @@ def _mise_install_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     del tmp_path
     monkeypatch.setattr(setup_mise, "find_mise_binary", lambda: None)
     monkeypatch.setattr(setup_mise.setup_mise_binary, "ensure_mise_installed", lambda: False)
+
+
+def _git_listing_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(setup_git_windows.shutil, "which", lambda *_args, **_kwargs: str(tmp_path / "winget"))
+    monkeypatch.setattr(common, "run_subprocess", lambda *_args, **_kwargs: _completed(1, stderr="network"))
 
 
 def _codex_cli_installer_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -601,6 +607,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "SendTo ショートカット (Windows)": [(_sendto_shortcut_fails, 1)],
     "メディアリモコン自動起動 (Windows/media_remote)": [(_media_remote_removal_fails, 1)],
     "dotfilesプラグインの反映": [(_dotfiles_plugin_apply_fails, 1), (_dotfiles_plugin_post_apply_fails, 1)],
+    "Git の更新 (Windows)": [(_git_listing_fails, 0)],
     "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)": [
         (_desktop_commander_mcp_settings_missing, 0),
         (_desktop_commander_mcp_register_fails, 1),

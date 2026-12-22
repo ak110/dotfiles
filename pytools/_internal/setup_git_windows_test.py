@@ -1,0 +1,109 @@
+"""WinGetで導入したGitの更新が、端末・使用中・更新の有無で分かれることを検証する。  pyfltr: allow-comment"""
+
+import subprocess
+import types
+
+import psutil
+import pytest
+
+from pytools._internal import common, setup_git_windows, winutils
+
+_INSTALL = r"C:\Program Files\Git"
+_UPGRADE = ["winget", "upgrade", "--id", "Git.Git", "--exact"]
+# sthenoの`winget list`（1.30.320）の出力。更新できる版の列は、更新がある時だけ現れる。  pyfltr: allow-comment
+_CURRENT = "名前 ID      バージョン ソース\r\n-----\r\nGit  Git.Git 2.56.1.2   winget\r\n"
+_OUTDATED = "名前 ID      バージョン 利用可能 ソース\r\n-----\r\nGit  Git.Git 2.56.1.2 2.57.0 winget\r\n"
+
+
+class _Host:
+    def __init__(self) -> None:
+        self.listed = subprocess.CompletedProcess([], 0, _OUTDATED, "")
+        self.upgraded = subprocess.CompletedProcess([], 0, "", "")
+        self.commands: list[list[str]] = []
+        self.processes: list[str | None] = [r"C:\Windows\explorer.exe", r"C:\Program Files\GitHub CLI\gh.exe"]
+
+    def run(self, command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.commands.append(command)
+        return self.listed if command[1] == "list" else self.upgraded
+
+    def upgrades(self) -> list[list[str]]:
+        return [command[:5] for command in self.commands if command[1] == "upgrade"]
+
+    def process_iter(self) -> list[types.SimpleNamespace]:
+        def exe(path: str | None) -> str:
+            if path is None:
+                raise psutil.AccessDenied()
+            return path
+
+        return [types.SimpleNamespace(exe=lambda path=path: exe(path), name=lambda: "git.exe") for path in self.processes]
+
+
+@pytest.fixture(name="host")
+def _host(monkeypatch: pytest.MonkeyPatch) -> _Host:
+    host = _Host()
+    monkeypatch.setattr(setup_git_windows.shutil, "which", lambda name: name)
+    monkeypatch.setattr(common, "run_subprocess", host.run)
+    monkeypatch.setattr(winutils, "read_git_install_path", lambda: _INSTALL)
+    monkeypatch.setattr(setup_git_windows.psutil, "process_iter", host.process_iter)
+    monkeypatch.setattr(setup_git_windows.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
+    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
+    return host
+
+
+def test_interactive_run_upgrades(host: _Host) -> None:
+    assert setup_git_windows.run().changed is True
+    assert host.upgrades() == [_UPGRADE]
+
+
+def test_declined_confirmation_warns_and_continues(host: _Host, caplog: pytest.LogCaptureFixture) -> None:
+    host.upgraded = subprocess.CompletedProcess([], 0x8A150109, "", "canceled by the user")
+
+    outcome = setup_git_windows.run()
+
+    assert outcome.changed is False
+    assert outcome.failure is None
+    assert "winget upgrade --id Git.Git --exact" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [
+        subprocess.CompletedProcess([], 0, _CURRENT, ""),
+        # WinGetの管理外のGit（APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND）。  pyfltr: allow-comment
+        subprocess.CompletedProcess([], -1978335212, "", ""),
+    ],
+)
+def test_nothing_is_shown_without_update(
+    host: _Host, caplog: pytest.LogCaptureFixture, listed: subprocess.CompletedProcess[str]
+) -> None:
+    host.listed = listed
+
+    outcome = setup_git_windows.run()
+
+    assert not outcome.changed and not outcome.notices and not caplog.text
+    assert not host.upgrades()
+
+
+@pytest.mark.parametrize("mode", ["pipe", "process-loop"])
+def test_unattended_run_only_reports_command(host: _Host, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    if mode == "pipe":
+        monkeypatch.setattr(setup_git_windows.sys, "stdin", types.SimpleNamespace(isatty=lambda: False))
+    else:
+        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+
+    (notice,) = setup_git_windows.run().notices
+
+    assert "2.57.0" in notice.message
+    assert notice.command == "winget upgrade --id Git.Git --exact"
+    assert not host.upgrades()
+
+
+@pytest.mark.parametrize("process", [r"C:\Program Files\Git\usr\bin\bash.exe", None])
+def test_running_git_defers_upgrade(host: _Host, process: str | None) -> None:
+    """Gitの導入先か、場所を読めないgitのプロセスが動いていれば、閉じずに見送る。  pyfltr: allow-comment"""
+    host.processes.append(process)
+
+    (notice,) = setup_git_windows.run().notices
+
+    assert "見送" in notice.message
+    assert not host.upgrades()
