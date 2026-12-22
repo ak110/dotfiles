@@ -78,8 +78,6 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
                 duration_seconds=7 * 86400,
             )
         ],
-        setting_signature="fixture",
-        active_seconds=0,
     )
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
     end = (start + datetime.timedelta(days=7)).isoformat()
@@ -341,7 +339,7 @@ async def test_payg_card_width_aligns_with_subscription_columns_and_wraps_when_m
             duration_seconds=7 * 86400,
         )
     )
-    usage_observation.observe(windows, setting_signature="fixture", active_seconds=0)
+    usage_observation.observe(windows)
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
     end = (datetime.datetime.fromtimestamp(now, datetime.UTC) + datetime.timedelta(days=3.5)).isoformat()
     active_budget = {

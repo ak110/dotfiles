@@ -250,7 +250,7 @@ def test_new_tables_share_the_observation_database_without_replacing_the_old_rec
 ) -> None:
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     existing = usage_observation.QuotaWindow("codex", "test-account", "short", 0, None, _NOW)
-    usage_observation.observe([existing], setting_signature="test", active_seconds=0)
+    usage_observation.observe([existing])
     original = usage_observation.latest_windows("codex", "test-account")
     store = allocation.Store(tmp_path, "test-work")
     assert original and store.snapshot() == allocation.Snapshot()
