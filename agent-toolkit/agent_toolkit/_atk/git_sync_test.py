@@ -19,7 +19,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import iter_entry_paths
 from agent_toolkit._common import process_tree
 from agent_toolkit._git import command as _git_command
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, helpers
 from agent_toolkit._testing.git_sync_support import (  # noqa: F401
     REAL_GIT_CPU,
     _agent_output_fixture,
@@ -170,11 +170,11 @@ def test_wi_add_stops_at_lock_wait_limit_and_names_holder(
     with subprocess.Popen(command, env=environ) as holder:
         try:
             deadline = time.monotonic() + 30
-            while not ready.exists():
+            while (published := helpers.read_published(ready)) is None:
                 assert holder.poll() is None, "保持者がロックの取得前に終了した"
                 assert time.monotonic() < deadline, "保持者のロック取得を観測できない"
                 time.sleep(0.05)
-            holder_pid = int(ready.read_text(encoding="utf-8"))
+            holder_pid = int(published)
 
             started = time.monotonic()
             with pytest.raises(SystemExit) as exc_info:

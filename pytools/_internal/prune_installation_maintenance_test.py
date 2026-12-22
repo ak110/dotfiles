@@ -13,6 +13,7 @@ import filelock
 import psutil
 import pytest
 from agent_toolkit._common import process_tree, windows_job
+from agent_toolkit._testing import helpers
 
 from pytools import post_apply
 from pytools._internal import (
@@ -106,10 +107,10 @@ def test_update_does_not_wait_for_uv_cache_in_use(tmp_path, monkeypatch, host_en
     assert result.failure is None
     record = state_path("uv-cache-maintenance.json")
     deadline = time.monotonic() + 30
-    while not record.exists() and time.monotonic() < deadline:
+    while (published := helpers.read_published(record)) is None and time.monotonic() < deadline:
         time.sleep(0.2)
-    assert record.exists(), "独立プロセスが30秒以内に結果を記録しなかった"
-    assert json.loads(record.read_text(encoding="utf-8"))["result"] == "completed"
+    assert published is not None, "独立プロセスが30秒以内に結果を記録しなかった"
+    assert json.loads(published)["result"] == "completed"
     assert not marker.exists()
     # 独立プロセスは記録の後もuv以外の整理とMCPの事前構築を続ける。どちらもこの試験の対象外で、
     # 所要は実行環境の負荷と導入済みのツールで変わる（Windows CIで記録の後20秒を超えた）。
@@ -452,10 +453,10 @@ def test_maintenance_outlives_killing_job_of_its_launcher(tmp_path, monkeypatch,
                     process.kill()
                 process.communicate(timeout=10)
     deadline = time.monotonic() + 60
-    while not record.exists() and time.monotonic() < deadline:
+    while (published := helpers.read_published(record)) is None and time.monotonic() < deadline:
         time.sleep(0.2)
-    assert record.exists(), "独立プロセスが60秒以内に結果を記録しなかった"
-    assert json.loads(record.read_text(encoding="utf-8"))["result"] == "completed"
+    assert published is not None, "独立プロセスが60秒以内に結果を記録しなかった"
+    assert json.loads(published)["result"] == "completed"
     assert not marker.exists()
 
 
