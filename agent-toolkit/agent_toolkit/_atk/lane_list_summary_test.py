@@ -118,7 +118,7 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
             ("delete", "--list", "--summary"),
         ):
             code, out, _err = _run_lane(capsys, *argv)
-            assert code == 1
+            assert code == 0
             rows = [json.loads(line) for line in out.splitlines() if line.strip()]
             by_key = {(row["repo"], row["lane"]): row for row in rows}
             assert by_key[(str(repo1), "lane-01")]["delete_action"] == "retained"
@@ -131,8 +131,8 @@ def test_summary_classifies_all_states_without_mutation_and_matches_delete(
             assert by_key[(str(repo1), "lane-03")]["recovered"] is True
             assert by_key[(str(repo1), "lane-04")]["delete_action"] == "removable"
             assert by_key[(str(repo1), "lane-04")]["integration_phase"] == "finalized"
-            assert by_key[(str(repo1), "lane-05")]["delete_action"] == "indeterminate"
-            assert by_key[(str(repo1), "lane-05")]["reason"] and by_key[(str(repo1), "lane-05")]["next_action"]
+            assert by_key[(str(repo1), "lane-05")]["delete_action"] == "retained"
+            assert "実行中" not in by_key[(str(repo1), "lane-05")]["reason"]
             assert (str(repo2), "lane-01") in by_key
 
     after_bytes = {str(p): p.read_bytes() for p in pathlib.Path(rec_retained["record_path"]).parent.glob("lane-*.json")}

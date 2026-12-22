@@ -680,7 +680,8 @@ def eligibility(
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
     同じworktreeかbranchを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
     終了済みの委譲先だけが使った作業ツリーに残るCLIは、止めてから利用を判定する。
-    branchのcommitは、統合先から辿れるか、引き渡したリモートの先端と一致するときだけ回収する（`lane_retirement.prove`）。
+    branchのcommitは、統合先から辿れるか、引き渡しの記録の先端と一致するときだけ回収する（`lane_retirement.prove`）。
+    引き渡しを終えた割当と、返却の後に別の場所が着手したWIは、その処理中を保持の理由にしない。
     早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
     通常の回収では割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
     最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未commit・未追跡の変更があれば保持する。
@@ -707,10 +708,17 @@ def eligibility(
             return WorktreeData(["早期回収する作業ツリーとbranchの登録を確認できない"])
     if state.absent and not early:
         return data
+    handed_off = (
+        not (early or discard)
+        and state.branch
+        and lane_retirement.handed_off(
+            record, _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}")
+        )
+    )
     if discard:
         if foreign := _lane_records.foreign_leases(record, callers):
             return WorktreeData([f"割当のWIを別の会話がリース中: {', '.join(foreign)}"])
-    elif busy := _lane_records.processing_wis(record):
+    elif not handed_off and (busy := sorted(set(_lane_records.processing_wis(record)) - _lane_records.taken_elsewhere(record))):
         reason = (
             f"割当のWIが処理中: {', '.join(busy)}。採否の確定かリースの解放の後に回収する"
             "（担当を起動せずにやめる時は、`--discard`で自分が所有するWIをinboxへ戻して回収する）"
@@ -811,7 +819,7 @@ def eligibility(
             return data
     current = _lane_records.allocation(dict(record))
     remaining = set(current["lane_wis"]) - set(current["processed_wis"])
-    if not early and (handoff := record.get("handoff")) and remaining == set(handoff["finished"] + handoff["unfinished"]):
+    if handed_off:
         if state.worktree_path:
             data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
         return data

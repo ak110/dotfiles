@@ -37,6 +37,7 @@ from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection
 lazy from agent_toolkit._atk import place as _place
 lazy from agent_toolkit._atk.loop import publication_scope as _publication_scope
+lazy from agent_toolkit._atk.wi import lease as _lease
 
 UNASSIGNED = "未割当"
 RESUME = "再開"
@@ -175,7 +176,8 @@ class RepositorySnapshot:
         """候補のWIを区分に分ける。
 
         `assigned`はこの場所のレーンに割り当てたWI、`supervisor_id`はこの場所のスーパーバイザーの会話である。
-        処理中のWIは、この場所のスーパーバイザーか所有の記録がない時だけ再開とし、ほかは他のセッションが処理中とする。
+        処理中のWIは、この場所のスーパーバイザーが持つか引き継ぐ時（`lease.inherited`）と所有の記録がない時だけ再開とし、
+        ほかは他のセッションが処理中とする。
         pyfltr: allow-comment
         """
         ready = set(self.readiness.ready)
@@ -194,8 +196,10 @@ class RepositorySnapshot:
             holder = _lease_owner.holder_of(metadata) if state == WI_STATE_PROCESSING else None
             if path.name in assigned:
                 result[path.name] = IN_LANE
-            elif holder is not None and (
-                not holder.place.same(here := here or _place.current()) or holder.session != supervisor_id
+            elif (
+                holder is not None
+                and (not holder.place.same(here := here or _place.current()) or holder.session != supervisor_id)
+                and not (supervisor_id is not None and _lease.inherited(holder, (supervisor_id,)))
             ):
                 result[path.name] = ELSEWHERE
             elif path.name not in ready:

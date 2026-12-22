@@ -49,107 +49,18 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止のない重複（`once-unless-crashed`）として検出する。
 所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
 
-2026年12月11日、0件の判定の診断へ判定に使った件数を渡す変更（`wait_origins.Memo.counts`）の後に上の3コマンドを実行し、到達状態7788で負の対照を含め成功した。
-同日、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験36件も成功した。
-この2回は、2つの書込主体の待機と0件の診断の変更が回収のモデルに触れないことの回帰の確認であり、変更そのものはモデルの外である（「実装との対応」）。
-変更そのものは`_agents_server/wait_origins_test.py`と`_agents_server/process_loop_writer_test.py`が直接確かめる。
-2026年12月14日、旧名の結果を補う列挙を一覧が変わった時だけにする変更（`retained_results.LegacyScan`と`expose_legacy_slots`の戻り値）の後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
-旧名の補いはモデルの外で、`_agents_server/load_sampling_test.py`が直接確かめる。
-2026年12月15日、追送の前に引き継ぎ記録を読む所有者を、物理の親・その会話の委譲元・移譲先の所有者へ広げる変更（`ServiceSessionControl._check_handoff_send`）の後に、上の3コマンドと変異2件を実行した。
-変更はhandoff後任への追送の受理と、引き継ぎ済みの前任への追送の拒否の両方に適用される。
-到達状態は7788で性質の違反はなく、実操作の試験39件も成功した。
-変異`per-recipient-journal`は`scripts/run_interleaving_mutants.py`が検出した。
-変異`no-owner-check`は共有の実行枠を待つ間に同スクリプトの1変異あたり600秒の上限を超えた。
-そこで`rotation_receipt_model_test.py::test_ownership_and_announcement_model`を単独で実行し、性質`lost`の失敗を確かめた。
-この実行には変数`AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT=no-owner-check`を付けた。
-後任側と前任側の追送の照合はモデルの外で、`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
-同日、この変更（WI 20261214-194727-001）をマージ用AWIの組として、従量課金の仮計上の変更（WI 20261215-111003-001）とdevelopの変更へ合わせた後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験39件も成功した。
-2026年12月15日、終了時刻の無い結果の公開を見送る判定（`retained_results.skip_missing_end`と`publish_result`の`ValueError`）を加えた。
-その後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
-この判定は公開の前段でモデルの外にあり、`_agents_server/status_file_failures_test.py`と`_agents_server/service_projection_test.py`が直接確かめる。
-同日、上の2つの変更（WI 20261214-194727-001・20261214-194727-002）と従量課金の仮計上の変更（WI 20261215-111003-001）を合わせた後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験39件も成功した。
-2026年12月15日、待機記録の行の`quota_failure`へ認証の失敗の判定も載せる変更の後に上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験37件と変異の検出も成功した。
-行に載せる判定の中身はモデルの外で、`_agents_server/quota_failure_test.py`と`_agents_server/process_loop_quota_test.py`が直接確かめる。
-2026年12月16日、この変更（WI 20261214-134438-001）を上の12月15日の各変更を含むdevelopへ合わせた後にも上の3コマンドと変異2件を実行し、到達状態7788で性質の違反はなく、実操作の試験39件と変異の検出も成功した。
-2026年12月17日、`handoff_from`失敗時の`pending`予約解放（WI 20261215-114755-001）と`start_status`の引き継ぎ確認の所有者範囲の共用（WI 20261215-120400-001）の後に上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
-後任予約の失敗時解放と`start_status`の所有者確認はモデルの外で、`_agents_server/service_handoff_successor_test.py`と`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
-2026年12月18日、登録簿の起動情報の統合で出力の観測を引き継ぐ変更（WI 20261217-234844-004）の後に上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
+到達状態は7788である。
 
-2026年12月19日、通常の非同期起動に失敗したときの案内を加え、上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、後任の試験17件、待機の試験24件と変異の検出も成功した。
-通常の起動の成否はモデルの外で、`manager_start_test.py`で先行候補と各試行の未作成の証拠を組み合わせて確かめた。
+次はモデルの外で、括弧内の試験が直接確かめる。
 
-2026年12月19日、旧世代の登録の解放条件を変更した。
-Linuxでモデルと実操作の試験50件が成功し、`per-recipient-journal`と`no-owner-check`を検出した。
-
-2026年12月19日、起動前の拒否で出す診断を固定項目に絞る変更の後に再検証した。
-到達状態は7,788で、有界モデルと引き継ぎ・待機の試験50件が成功し、別に実行した変異`per-recipient-journal`と`no-owner-check`を検出した。
-起動判定と所有の順序を保ち、診断の内容は`agent-toolkit/agent_toolkit/_agents_server/service_start_dispatch_test.py::test_sync_caller_scope_logs_only_fixed_metadata`で検証した。
-
-2026年12月21日、0件の判定の診断で状態ファイルの不在と解釈の失敗を分けて示す変更（WI 20261221-103611-001）の後に、上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、実操作の試験41件と変異2件の検出も成功した。
-待機の判定と終了コードは変わらず、表示の違いはモデルの外で`_agents_server/wait_origins_test.py`が直接確かめる。
-同日、自動再開が引き取った結果の印へ引き取った主体を書く変更（WI 20261218-161811-001）の後にも、上の3コマンドと変異2件を実行し、同じ結果だった。
-印は案内と回収の順序を変えず、主体の区別はモデルの外で`_agents_server/manager_recovery_test.py`が直接確かめる。
-
-2026年12月21日、引き継ぎの所有の照合で、スーパーバイザーと歴代のオーケストレーターを同じ所有者とみなす変更（`StartRequests.same_owner`）の後に、モデルと変異2件、引き継ぎと待機の実操作の試験を実行した。
-モデルの9件と、実操作を含む関連の試験206件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
-モデルの所有者は会話1つで表すため、この同一視はモデルの外である。
-MCPとCLIの全ての組、サービスの再起動、オーケストレーターの交代、担当からの拒否は`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
-
-同日、接続の種別を登録簿へ残す変更（`session_registry.publish`の`confirmed_connection`）の後にも、モデル、引き継ぎと待機の実操作の試験、変異2件を実行し、67件の成功と変異の検出を確かめた。
-保存する項目を1つ足すだけで、所有と予約の順序は変わらない。
-
-2026年12月21日、引き継ぎ済みの前任への追送の拒否文と、`start_status`の`started`の応答の表示項目を変えた後に再検証した。
-到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
-後任の予約と所有の順序は変わらず、文面と応答はモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`_agents_server/service_start_requests_test.py`が直接確かめる。
-
-2026年12月21日、管理サービス層が配送前に断った`send_message`の拒否へ配送区分を付ける変更（WI 20261221-111922-001）の後に、上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、モデルの試験9件、実操作の試験42件と変異2件の検出も成功した。
-拒否の文面と判定の順序は変えず、区分の付与はモデルの外で、`_agents_server/service_send_delivery_class_test.py`と`_agents_server/service_handoff_lineage_test.py`が直接確かめる。
-2026年12月21日、`agents_wait.py`の待機記録の行を説明するdocstringと、`retained_results.py`の警告の文面（WI 20261221-122638-001）だけを変えた後に再検証した（WI 20261221-122835-001）。
-上の変更と合わせた後、Linuxで到達状態は7,788、有界モデルと引き継ぎ・待機の試験51件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
-
-同日、上の3つの変更（所有の照合の同一視、接続の種別の記録、追送の拒否文と`start_status`の表示）を同じ系統へ合わせた後に、モデルの試験9件、引き継ぎ・待機・起動要求の実操作の試験81件、変異2件の検出が成功した。
-さらに`develop`の上の変更（WI 20261221-103611-001・20261218-161811-001・20261221-122835-001）と合わせた後にも、モデルと実操作の試験、変異2件の検出が成功した。
-
-同日、lane-20261218-153034-003（配送区分）へ`develop`（a74d45f825）を取り込んだ後に、上の3コマンドを再実行した。
-到達状態7788で性質の違反はなく、試験68件が成功した。
-
-2026年12月22日、旧世代の片付け（`service_prune`）が結果の原本を読めるかを調べる`retained_results.turn_result_state`を加えた後に、上の3コマンドを実行した（WI 20261221-180604-001）。
-到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎの試験35件、待機の試験24件が成功した。
-追加は読み取りだけの判定で案内と回収の順序を変えず、モデルの外で`_agents_server/service_prune_test.py`が直接確かめる。
-検査の実行枠が混んでいたため、変異2件は実行していない。
-同日、同じ判定が終了識別の欠けた原本と印と識別の違う終了別の原本を読取不能とするよう直した後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎの試験35件、待機の試験24件が成功した（変異は実行していない）。
-
-2026年12月22日、登録簿の状態の判定を`SessionResolution.phase`の区分へまとめた（WI 20261222-114526-002）。
-受け入れる状態と操作の順序は変えていない。
-Linuxで上の3コマンドの68件が成功し、変異`per-recipient-journal`・`no-owner-check`を検出した。
-`wait_origins.py`・`service_context.py`・`agents_wait.py`の判定の一部はモデルの外で、`session_registry_phase_test.py`と`turn_phase_test.py`の表が直接確かめる。
-表にない箇所（`service_handoff.py`など）は、置き換え前後の条件の読み比べで確かめた。
-
-同日、process-loopの交代で退いた全世代の未回収の担当をスーパーバイザーへ移し、所有の照合を`StartRequests.same_owner`にそろえた（WI 20261222-111926-001）。
-Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
-複数の世代からの引き取りはモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`delegation_ownership_test.py`が直接確かめる。
-
-2026年12月22日、`service_context.py`の監視で、自動再開の待ちの前進を0.1秒ごとから1秒ごとの巡回へまとめる変更（WI 20261209-163007-001）の後に、上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎと待機の試験59件と変異2件の検出も成功した。
-待ちを確かめる間隔はモデルの外で、`_agents_server/service_context_test.py`が直接確かめる。
-
-同日、上の3つの変更を1つの系統へ合わせた後に、Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
-
-2026年12月22日、書き手が落ちて残った状態ファイルの担当を待機の対象から外す判定と、引き継ぎの起動の失敗を新規の起動と同じ判定で記録する変更（WI 20261222-104400-001）の後に、上の3コマンドと変異2件を実行した。
-到達状態7788で性質の違反はなく、試験68件と変異の検出も成功した。
-外すのは、結果も通知も残らず、登録簿が終了を示す担当だけで、案内と回収の順序は変わらない。
-どちらもモデルの外で、`_agents_server/delegation_flow_e2e_test.py`と`_agents_server/service_handoff_test.py`が直接確かめる。
-
-同日、`service_context.py`の`poll_handoff_children`が対象のない時に返す応答へ、引き取りの案内を加えた後に、上の3コマンドと変異2件を実行し、到達状態7788と試験68件、変異の検出が成功した（WI 20261222-114312-001）。
-応答の文面だけで、回収と案内の順序は変わらない。
-案内は`_agents_server/delegation_ownership_test.py`と`_agents_server/service_handoff_collection_test.py`が直接確かめる。
-
-同日、上の変更を全て合わせた後に、Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
+- 登録簿とturnの区分による終了の判定（`session_registry_phase_test.py`、`turn_phase_test.py`）。
+  `service_handoff.py`の、中間の子の稼働の判定と、破棄済みの子を除く判定は試験で確かめていない。
+- 複数の世代からの引き取り（`_agents_server/service_handoff_lineage_test.py`、`_agents_server/delegation_ownership_test.py`）。
+- 対象のない時の引き取りの案内（`_agents_server/delegation_ownership_test.py`、`_agents_server/service_handoff_collection_test.py`）。
+- 実行中の担当への追送を、同じ所有者の別の会話が持つ時の届け先（`_agents_server/service_running_owner_send_test.py`）。
+- 引き継ぎの起動が後任を作る前に失敗した時の、失敗と成否不明の区分（`_agents_server/service_handoff_failure_test.py`）。
+- 自動再開の待ちを確かめる間隔（`_agents_server/service_context_test.py`）。
+- 書き手が落ちて残った担当を待機の対象から外す判定と、引き継ぎの起動の失敗の記録（`_agents_server/delegation_flow_e2e_test.py`、`_agents_server/service_handoff_test.py`）。
 
 ## 検査が働く証拠
 
@@ -216,24 +127,19 @@ Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の�
   process-loopのスーパーバイザーは両方で待つ。
   他の書込主体に残る結果の回収・0件の判定値・重複の防止は`_agents_server/wait_origins_test.py`で確かめる。
   実際の待機から点検への取り込みと、材料が変わらない時の起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
+- 次はモデルの外で、括弧内の試験が直接確かめる。
+  - 旧名の結果を補う列挙（`retained_results.LegacyScan`、`load_sampling_test.py`）。
+  - 後任側と前任側の追送の照合、引き継ぎ済みの前任への追送の拒否文と`start_status`の応答（`service_handoff_lineage_test.py`、`service_start_requests_test.py`）。
+  - 後任予約の失敗時の解放と`start_status`の所有者確認（`service_handoff_successor_test.py`、`service_handoff_lineage_test.py`）。
+  - スーパーバイザーと歴代のオーケストレーターを同じ所有者とみなす照合。
+    モデルの所有者は会話1つで表す（`service_handoff_lineage_test.py`）。
+  - 配送前の拒否へ付ける配送区分（`service_send_delivery_class_test.py`、`service_handoff_lineage_test.py`）。
+  - 終了時刻の無い結果の公開の見送り（`status_file_failures_test.py`、`service_projection_test.py`）と、読取不能の判定`retained_results.turn_result_state`（`service_prune_test.py`）。
+  - 待機記録の行の`quota_failure`の中身（`quota_failure_test.py`、`process_loop_quota_test.py`）。
+  - 通常の起動の成否（`manager_start_test.py`）と、起動前の拒否で出す診断（`service_start_dispatch_test.py`）。
+  - 待機の診断の表示（`wait_origins_test.py`）と、自動再開が結果を引き取った主体の区別（`manager_recovery_test.py`）。
 
-2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて「実行」のモデルと実装の回帰試験を再実行し、合計48件が成功した。
-モデルと合成した記録の試験で、実サービスでの所有移譲を確認したものではない。
-
-2026年12月22日、実行中の担当への追送を、同じ所有者（スーパーバイザーと歴代のオーケストレーター）の別の会話が持つ時は、その会話のmanagerへ渡す変更をした（WI 20261222-130556-001）。
-同じ日の起動の失敗の記録の変更と合わせた状態で、上の3コマンドと変異2件を実行した。
-性質の違反はなく、関連する実操作の試験と合わせた100件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
-所有の記録と予約の順序は変えない。
-届ける先の選択はモデルの外で、`_agents_server/service_running_owner_send_test.py`が直接確かめる。
-
-2026年12月22日、引き継ぎの起動が後任を作る前に失敗した時、通常の起動と同じ未作成の印（`service_start_requests.settle_failure`）で失敗と成否不明を分ける変更をした（WI 20261222-123849-001）。
-失敗の理由も記録へ残す。
-上の追送の変更と合わせた同じ実行で確かめた。
-未作成と確かめた記録だけが再試行を受け付け、予約の取り合いの順序は変えない。
-失敗の区分はモデルの外で、`_agents_server/service_handoff_failure_test.py`が直接確かめる。
-同日、`develop`の同じ目的の変更（WI 20261222-104400-001）と合わせ、判定を`settle_failure`へ一本化した後に、上の3コマンドを再実行し、モデルの試験9件と実操作の試験59件が成功した。
-同日、旧世代に残る同じ所有者の会話へも追送を届ける変更（`service_session_local.py`・`service_start_requests.py`）の後にも、上の3コマンドを再実行し、同じ件数が成功した。
-同日、`develop`（e862429de4）と合わせ、実行中の判定を`SessionState.phase`の区分にそろえた後に、上の3コマンドの70件と変異2件を実行し、違反はなく、変異を検出した。
+モデルと合成した記録の試験は、実サービスでの所有移譲を確認しない。
 
 ## 追従
 

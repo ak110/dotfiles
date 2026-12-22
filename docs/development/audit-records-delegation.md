@@ -8,26 +8,6 @@
 Codex CLI 0.157.1の`spawn_agent`スキーマも`fork_turns`で渡す履歴を選べる。
 再検証は各ホストの通常起動と全履歴forkの入力契約を比較する。
 
-## agent-toolkit/skills/host-claude-code/SKILL.md：完了通知と中継の実行順：2026年8月
-
-Claude Code 2.1.251で検証した。
-委譲の調整を担うサブエージェントが`SendMessage`で子へ継続指示を送って待機表明で終えたとき、その子の完了通知は送信元のtranscriptへ現れなかった。
-同じ調整役が`Agent`ツールで起動した子の完了通知は現れた。
-再検証は調整役のtranscriptに現れる`task-notification`の件数を起動手段別に数える。
-
-## agent-toolkit/skills/host-claude-code/SKILL.md：完了通知と中継の実行順：2026年8月（同一セッション内の再開）
-
-Claude Code 2.1.241で、同一セッション内の起動元が保持した機械可読識別子を再開対象へ用いた構成では、再開後の完了報告を起動元が受け取れることを実際に動かして確かめた。
-設定は、対象キーを含まない一時JSONを`--settings`へ指定し、`--setting-sources project,local`でユーザー設定を読み込まず、プロセス側で`env -u CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`を前置した。
-初期化イベントで`SendMessage`と`ListAgents`の公開を確認し、両toolの実呼び出しが成功した。
-再確認では`claude --version`で前提バージョンを記録し、完了通知に含まれる識別子と`SendMessage`の終了状態を比べる。
-
-## agent-toolkit/skills/host-claude-code/SKILL.md：起動パラメーター：2026年9月27日
-
-2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>で、forkのバックグラウンド実行、完了通知、forkからの再委譲制限とfork modeを設定しない場合の値を確認した。
-同じバージョンの対話セッションで`Agent`を`subagent_type: "fork"`として起動した観測では、`SubagentStart`が委譲先規範を追加した。
-再検証は対話と`-p`のそれぞれでfork modeを確認し、forkの起動結果、規範の配送および完了通知を比べる。
-
 ## agent-toolkit/skills/host-codex/SKILL.md：ツール名の読み替え：2026年9月21日
 
 2026年9月21日、Codex CLI 0.155.1で確認した。

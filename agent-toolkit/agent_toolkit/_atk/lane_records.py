@@ -585,7 +585,8 @@ def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str], *, lo
 
     `local_only=True`はローカルレーン資源の書込保護・所有判定用で、同一ホストの他会話リースだけを返す。
     `local_only=False`は統合対象検査・縮小後の残余検査用で、別ホストを含む他会話リースを返す。
-    持つかは`atk wi`の操作と同じく、着手を記録した会話（委譲元を含む）の記録で判定する。 pyfltr: allow-comment
+    持つかは`atk wi`の操作と同じく、着手を記録した会話（委譲元を含む）の記録で判定する。
+    終わった委譲先の所有を操作する会話が引き継ぐ時（`lease.inherited`）も、持つ側に数える。 pyfltr: allow-comment
     """
     return foreign_leases_for_wis(allocation(record)["lane_wis"], callers, local_only=local_only)
 
@@ -617,6 +618,7 @@ def _foreign_leases(
             if local_only
             else (not lease.place.same(here) or lease.session not in callers)
         )
+        and not _lease.inherited(lease, callers)
     }
 
 
@@ -712,19 +714,35 @@ def record_returns(names: set[str], at: float) -> list[str]:
     return recorded
 
 
+def _returned_at(record: dict[str, typing.Any]) -> dict[str, float]:
+    return {
+        str(entry["wi"]): float(entry["at"])
+        for entry in record.get(RETURNED_KEY, [])
+        if isinstance(entry, dict) and isinstance(entry.get("wi"), str) and isinstance(entry.get("at"), (int, float))
+    }
+
+
+def taken_elsewhere(record: dict[str, typing.Any]) -> set[str]:
+    """このレーンが返却し、別の場所が着手したWIを返す。  pyfltr: allow-comment"""
+    returned = _returned_at(record)
+    if not returned:
+        return set()
+    here = _place.current()
+    leases = _lease.current_leases(private_notes.default_private_notes(), list(returned))
+    return {name for name, lease in leases.items() if lease.place.host and not lease.place.same(here)}
+
+
 def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
-    """統合の記録の外で処置を終えた割当のWI（今の採否が確定したか、返却の後に着手し直していないinboxのWI）を返す。
+    """統合の記録の外で処置を終えた割当のWIを返す。
+
+    今の採否が確定したWI、返却の後に着手し直していないinboxのWI、返却の後に別の場所が着手したWIを数える。
 
     統合入力で採否を省いたWIを後から採否したり、成果を残さずに返したりしたレーンを、強制なしで回収できるようにする。
     状態・着手の時刻を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
     """
     notes = private_notes.default_private_notes()
-    returned = {
-        str(entry["wi"]): float(entry["at"])
-        for entry in record.get(RETURNED_KEY, [])
-        if isinstance(entry, dict) and isinstance(entry.get("wi"), str) and isinstance(entry.get("at"), (int, float))
-    }
-    settled: set[str] = set()
+    returned = _returned_at(record)
+    settled = taken_elsewhere(record) & names
     inbox: list[pathlib.Path] = []
     for name in names:
         path = _lease.unique_dated_entry_path(notes, name)
@@ -921,6 +939,8 @@ def list_resources() -> dict[str, typing.Any]:
                 if not isinstance(value, dict):
                     raise ValueError(Check.MISTAKE.explain("登録はJSON objectである必要がある"))
                 records.append({"record_path": str(path), "record": record_summary(value)})
+            except FileNotFoundError:
+                continue
             except (OSError, UnicodeError, ValueError) as error:
                 errors.append({"record_path": str(path), "reason": str(error)})
     return {"records": records, "errors": errors}

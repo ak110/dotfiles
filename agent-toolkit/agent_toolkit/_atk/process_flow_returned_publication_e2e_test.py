@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import pathlib
+import threading
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_steps
+from agent_toolkit._atk import lane_activity, lane_cleanup, lane_integration_steps, lane_records
 from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import allow_lanes
@@ -20,6 +23,8 @@ from agent_toolkit._testing.process_flow_publication_support import _start as _s
 from agent_toolkit._testing.process_flow_publication_support import _track as _track
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
+from agent_toolkit._testing.process_flow_support import _claim as _claim
+from agent_toolkit._testing.process_flow_support import _edit_elsewhere as _edit_elsewhere
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
@@ -28,7 +33,7 @@ from agent_toolkit._testing.process_flow_support import _manifest as _manifest
 from agent_toolkit._testing.process_flow_support import _state as _state
 
 # 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
-pytestmark = pytest.mark.timeout(120)
+pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("own_process_tree")]
 
 
 def _body(flow: _Flow, wi: str) -> str:
@@ -142,3 +147,57 @@ def test_diagnosed_body_settles_partial_result_without_record(flow: _Flow, stopp
     draft.write_text(err[err.index("## ") :], encoding="utf-8")
     flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
     assert _published(flow, base, head) == {wi: "partial", adopted: "adopted"}
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+@pytest.mark.cpu_limit(6.0, reason="1件だけ統合したレーンの残りを、要約と重ねて差し戻し、回収までを通す。")
+def test_return_during_summary_leaves_lane_removable(flow: _Flow, monkeypatch: pytest.MonkeyPatch, restarted: bool) -> None:
+    adopted, returned = (_add_awi(flow, title) for title in ("採用", "差し戻し"))
+    lane = _publication_lane(flow, adopted, returned)
+    _start(flow, adopted, returned)
+    head = _implement(flow, lane, adopted)
+    rows: list[dict[str, Any]] = [
+        {"name": adopted, "commands": [_adopt(flow, adopted, head)]},
+        {"name": returned, "commands": []},
+    ]
+    code, _, err = _integrate(flow, lane, head, _manifest(flow, rows, processed_wis=[adopted]))
+    assert code == 0, err
+    inside, resume = threading.Event(), threading.Event()
+
+    def paused(*_args: object, **_kwargs: object) -> None:
+        inside.set()
+        assert resume.wait(30)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_activity, "worktree_activity", paused)
+        patch.setattr(lane_records, "processing_wis", lambda _record: [])
+        summary = threading.Thread(target=lambda: lane_cleanup.summarize_resources(frozenset()))
+        summary.start()
+        try:
+            assert inside.wait(30)
+            code, out, err = flow.atk("wi", "return-to-inbox", returned, "--target-repo", str(flow.repo))
+        finally:
+            resume.set()
+            summary.join()
+    assert code == 0 and "返却として残せなかった" not in out + err, out + err
+    if restarted:
+        flow.ok("wi", "commit")
+        _edit_elsewhere(flow, returned, _claim)
+    code, out, err = flow.atk("lane", "delete", "--record", lane["record_path"])
+    assert code == 0 and json.loads(out)["removed"] == [lane["lane"]], out + err
+
+
+@pytest.mark.cpu_limit(4.0, reason="要約の途中でレーンを回収し、消えた登録を一覧から外すことを確かめる。")
+def test_lane_removed_during_summary_is_not_listed(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    wi = _add_awi(flow, "取りやめ")
+    lane = _publication_lane(flow, wi)
+    real = lane_records.cleanup_repository
+
+    def removed(record: dict[str, Any]) -> pathlib.Path:
+        monkeypatch.setattr(lane_records, "cleanup_repository", real)
+        flow.ok("lane", "delete", "--record", lane["record_path"], "--discard")
+        return real(record)
+
+    monkeypatch.setattr(lane_records, "cleanup_repository", removed)
+    entries, indeterminate = lane_cleanup.summarize_resources(frozenset())
+    assert (entries, indeterminate) == ([], False)

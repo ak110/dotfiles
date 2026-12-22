@@ -94,7 +94,8 @@ async def test_lightweight_role_receives_only_its_declared_documents(
 ) -> None:
     draft = tmp_path / "question.json"
     draft.write_text("{}", encoding="utf-8")
-    prompt = await _delivered(monkeypatch, tmp_path, "uwi-question-review", {"質問原稿": str(draft), "根拠の所在": "依頼本文"})
+    params = {"質問原稿": str(draft), "根拠の所在": "なし"}
+    prompt = await _delivered(monkeypatch, tmp_path, "uwi-question-review", params)
     declared = set(_declared_documents("uwi-question-review"))
     assert declared
     _assert_only_declared_bodies(prompt, declared)

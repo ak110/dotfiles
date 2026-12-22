@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import hashlib
+import itertools
 import os
 import pathlib
 import shutil
@@ -23,13 +24,13 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 from pytilpack import modelcheck
 
 from agent_toolkit._atk import git_sync, git_sync_lock
-from agent_toolkit._atk.wi import background_sync, filenames
+from agent_toolkit._atk.wi import attachments, background_sync, entry_merge, filenames
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository, interleaving_mutants
@@ -51,6 +52,24 @@ def _base_content(number: int) -> str:
     return f"---\nstate: inbox\n---\n# 項目{number}\n"
 
 
+def _merged_contents(updates: tuple[_Update, ...]) -> set[str]:
+    """片方の状態の変更と、もう片方の期限の設定と追記を合成した内容。どちらが先に届いたかでキーの順が変わる。
+
+    pyfltr: allow-comment
+    """
+    return {
+        f"---\nstate: processing\n{first}\n{second}\n---\n{_appended_body(update.entry, update.actor)}"
+        for update in updates
+        for other in updates
+        if update.kind == "append" and other.kind == "state" and update.path == other.path
+        for first, second in itertools.permutations((f"updated_by: {other.actor}", f"cooldown_until: {update.actor}"))
+    }
+
+
+def _appended_body(number: int, actor: str) -> str:
+    return f"# 項目{number}\n\n{actor}の追記\n"
+
+
 def _updated_content(number: int, actor: str) -> str:
     return f"---\nstate: processing\nupdated_by: {actor}\n---\n# 項目{number}\n"
 
@@ -63,6 +82,7 @@ class _Update:
     local_only: bool = False
     via_atk: bool = True
     """偽なら`atk`を使わない別ホストのcommit（取得・commit・pushを1手順で行う）。"""
+    kind: Literal["state", "append", "attach"] = "state"
     first_seq: int | None = None
     """指定すると、項目を書き換えず、同じ秒の新しいWIをこの連番から追加する。
 
@@ -71,10 +91,16 @@ class _Update:
 
     @property
     def path(self) -> str:
+        if self.kind == "attach":
+            return f"attachments/{pathlib.PurePosixPath(_entry(self.entry)).stem}/{self.actor}.txt"
         return _entry(self.entry)
 
     @property
     def content(self) -> str:
+        if self.kind == "attach":
+            return f"{self.actor}の添付\n"
+        if self.kind == "append":
+            return f"---\nstate: inbox\ncooldown_until: {self.actor}\n---\n{_appended_body(self.entry, self.actor)}"
         return _updated_content(self.entry, self.actor)
 
 
@@ -115,6 +141,25 @@ _CONFLICT_WITH_SHARED_CLONE = _Scenario(
 )
 
 
+_ATTACH = _Scenario(
+    "attach-separate-clones",
+    "別々のcloneが別々のWIへ添付",
+    (_Update("A", "x", 1, kind="attach"), _Update("B", "y", 2, kind="attach")),
+    conflict=False,
+)
+_MERGE = _Scenario(
+    "merge",
+    "同じ項目の状態の変更と、期限の設定と追記",
+    (_Update("A", "x", 1), _Update("B", "y", 1, kind="append")),
+    conflict=False,
+)
+_WORKER_MERGE = _Scenario(
+    "worker-merge",
+    "同じ項目の状態の変更と、裏の同期で送る期限の設定と追記",
+    (_Update("A", "x", 1, local_only=True, kind="append"), _Update("B", "y", 1)),
+    conflict=False,
+    worker_clone="x",
+)
 _WORKER_EXTERNAL = _Scenario(
     "worker-external",
     "同じcloneのCLIと裏の同期、別cloneの外部更新",
@@ -331,8 +376,14 @@ def _atk_update(repositories: _Repositories, run: _Run, update: _Update) -> str:
             path = f"{_ENTRY_DIRECTORY}/{_ADDED_SECOND}-{filenames.next_seq(clone, _ADDED_SECOND):03d}.md"
             run.added[update.actor] = path
         run.before(_Op(("clone", str(clone.resolve())), True, f"{path}の書き換え"))
-        (clone / path).write_text(update.content, encoding="utf-8")
-        mutation.commit(f"chore: update by {update.actor}", [path])
+        paths = [path]
+        if update.kind == "attach":
+            changes = attachments.Changes(added=[(f"{update.actor}.txt", update.content.encode())])
+            with changes.applied(clone, pathlib.PurePosixPath(_entry(update.entry)).name):
+                paths = changes.relative_paths(clone)
+        else:
+            (clone / path).write_text(update.content, encoding="utf-8")
+        mutation.commit(f"chore: update by {update.actor}", paths)
     # ローカル保存の成功を遠隔への到達と区別する。到達を条件にすると非同期化の契約に反する。  # pyfltr: allow-comment
     if update.local_only:
         return "local"
@@ -365,6 +416,12 @@ def _ref(repository: pathlib.Path, name: str) -> str | None:
 def _blob_id(content: str) -> str:
     data = content.encode("utf-8")
     return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+
+
+def _kept(update: _Update, scenario: _Scenario, blobs: set[str]) -> bool:
+    """更新の内容が、そのままか合成した形で残っているか。  pyfltr: allow-comment"""
+    merged = _merged_contents(tuple(other for other in scenario.updates if other.path == update.path))
+    return any(_blob_id(content) in blobs for content in (update.content, *merged))
 
 
 def _reachable_blobs(repository: pathlib.Path, ref: str) -> set[str]:
@@ -412,21 +469,20 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
     )
     for update in scenario.updates:
         outcome = verdict.outcomes.get(update.actor)
-        blob = _blob_id(update.content)
         if outcome is None:
             verdict.violate("終了", f"{update.actor}が終わらなかった")
         elif update.actor not in accepted:
             if outcome in ("ok", "deferred", "local"):
                 verdict.violate("成功は受理を伴う", f"{update.actor}は{outcome}で終わったがcommitしていない")
             written = repositories.path(update.clone) / run.added.get(update.actor, update.path)
-            if written.exists() and written.read_text(encoding="utf-8") == update.content:
+            if written.is_file() and written.read_text(encoding="utf-8") == update.content:
                 verdict.violate(
                     "受理前の失敗は変更を残さない", f"{update.actor}は{outcome}で終わったが本文が書き換わったまま残る"
                 )
         else:
-            if blob not in remote_blobs and blob not in local_blobs[update.clone]:
+            if not _kept(update, scenario, remote_blobs | local_blobs[update.clone]):
                 verdict.violate("受理した更新を失わない", f"{update.actor}の更新がremoteにも{update.clone}のmainにも無い")
-            if outcome == "ok" and blob not in remote_blobs:
+            if outcome == "ok" and not _kept(update, scenario, remote_blobs):
                 verdict.violate("成功した更新はremoteにある", f"{update.actor}は成功で終わったが更新がremoteに無い")
     for update in scenario.updates:
         outcome_value = run.outcomes.get(update.actor)
@@ -455,7 +511,7 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
         unpushed = sorted(
             update.actor
             for update in scenario.updates
-            if update.actor in accepted and not update.local_only and _blob_id(update.content) not in remote_blobs
+            if update.actor in accepted and not update.local_only and not _kept(update, scenario, remote_blobs)
         )
         if refused or unpushed or rebasing:
             verdict.violate(
@@ -468,10 +524,9 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
     for update in scenario.updates:
         if update.actor not in accepted:
             continue
-        blob = _blob_id(update.content)
-        if blob not in remote_blobs and blob not in _reachable_blobs(repositories.path(update.clone), "refs/heads/main"):
+        if not _kept(update, scenario, remote_blobs | _reachable_blobs(repositories.path(update.clone), "refs/heads/main")):
             verdict.violate("受理した更新を失わない（後続の同期の後）", f"{update.actor}の更新が失われた")
-        elif not scenario.conflict and blob not in remote_blobs:
+        elif not scenario.conflict and not _kept(update, scenario, remote_blobs):
             verdict.violate("性質1（後続の同期の後）", f"受理した{update.actor}の更新がremoteに無い")
     for actor in sorted(run.added.keys() & accepted):
         entry = git_repository.git_output(repositories.remote, "ls-tree", "main", "--", run.added[actor])
@@ -486,11 +541,14 @@ def _judge_content_conflict(repositories: _Repositories, scenario: _Scenario, ru
 
     受理した更新の到達だけを見ると、後から統合する側が競合を自動で解決して先の更新を上書きしても、
     先の更新が履歴に残るため違反にならない。そのため、更新のcommitの親の本文から内容の衝突を判定し、停止そのものを確かめる。
+    内容の判断が要らない組（状態の変更と、期限の設定と追記）は止まらず、共有先の先端が両方の更新を持つことを確かめる。
+    pyfltr: allow-comment
     """
     blind = [
         update
         for update in scenario.updates
         if update.actor in run.commits
+        and update.kind != "attach"
         and update.first_seq is None
         and git_repository.git_output(repositories.path(update.clone), "show", f"{run.commits[update.actor]}^:{update.path}")
         == _base_content(update.entry).strip()
@@ -500,6 +558,11 @@ def _judge_content_conflict(repositories: _Repositories, scenario: _Scenario, ru
         if len(rivals) < 2:
             continue
         verdict.content_conflict = True
+        if merged := _merged_contents(tuple(rivals)):
+            tip = git_repository.run_git(repositories.remote, "show", f"main:{_entry(entry)}").stdout
+            if tip not in merged:
+                verdict.violate("性質2（合成した時は両方の更新が残る）", f"共有先の項目{entry}が両方の更新を持たない: {tip!r}")
+            continue
         if not any(
             git_sync.is_rebase_in_progress(repositories.path(update.clone))
             and git_repository.git_output(repositories.path(update.clone), "ls-files", "--unmerged", "--", update.path)
@@ -692,8 +755,11 @@ _SCENARIOS = (
     _SHARED_CLONE,
     _CONFLICT,
     _CONFLICT_WITH_SHARED_CLONE,
+    _ATTACH,
+    _MERGE,
     _WORKER_EXTERNAL,
     _WORKER_CONFLICT,
+    _WORKER_MERGE,
     _SAME_SECOND_ADD,
     dataclasses.replace(_WORKER_EXTERNAL, key="periodic-external", periodic=True),
     dataclasses.replace(_WORKER_CONFLICT, key="periodic-conflict", periodic=True),
@@ -704,7 +770,13 @@ _KNOWN_FINDINGS: dict[str, set[str]] = {}
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
-    ("rebase-prefers-local", "unlocked-periodic-tracking", "first-seq-always-one"),
+    (
+        "rebase-prefers-local",
+        "unlocked-periodic-tracking",
+        "merge-takes-local",
+        "shared-attachment-total",
+        "first-seq-always-one",
+    ),
 )
 """既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
 
@@ -736,6 +808,26 @@ def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             return receive
 
         interleaving_mutants.replace(monkeypatch, background_sync, "_receive", _MUTANT, unlocked)
+        return
+    if _MUTANT == "merge-takes-local":
+
+        def take_local(_real: object) -> Callable[..., str]:
+            return lambda _path, _base, _upstream, local: local
+
+        interleaving_mutants.replace(monkeypatch, entry_merge, "merge", _MUTANT, take_local)
+        return
+    if _MUTANT == "shared-attachment-total":
+
+        def with_total(real: Callable[..., dict[pathlib.Path, bytes]]) -> Callable[..., dict[pathlib.Path, bytes]]:
+            def checked(folder: pathlib.Path, *args: Any, **kwargs: Any) -> dict[pathlib.Path, bytes]:
+                return {
+                    **real(folder, *args, **kwargs),
+                    folder.parent / "cumulative-bytes": f"{getattr(_ACTOR, 'name', '')}\n".encode(),
+                }
+
+            return checked
+
+        interleaving_mutants.replace(monkeypatch, attachments, "_checked_additions", _MUTANT, with_total)
         return
     if _MUTANT == "first-seq-always-one":
         interleaving_mutants.replace(monkeypatch, filenames, "_first_seq", _MUTANT, lambda _real: lambda: 1)
@@ -773,7 +865,7 @@ def test_every_interleaving_keeps_sync_contract(tmp_path: pathlib.Path, scenario
     exploration = _explored(tmp_path, scenario)
     unexpected = exploration.violated() - _KNOWN_FINDINGS.get(scenario.key, set())
     assert not unexpected, _summary(exploration)
-    if scenario.conflict:
+    if scenario.conflict or _merged_contents(scenario.updates):
         assert any(verdict.content_conflict for verdict in exploration.verdicts), (
             "内容が衝突する順序を1つも実行しなかったため、性質2（内容の衝突で止まる）を確かめていない\n" + _summary(exploration)
         )

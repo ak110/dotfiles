@@ -87,8 +87,7 @@ _SERIES_HEAD = "修正系列の開始時のHEAD"
 
 """表の名前の識別子の呼称。
 
-`agent-toolkit:process-wi/references/publishing.md`がこの呼称で表を名付け、
-`retired_terms_invariant_test.py`が撤去した旧呼称の置き換え先として記録する。
+`retired_terms_invariant_test.py`が撤去した旧呼称の置き換え先として記録する。  pyfltr: allow-comment
 """
 
 

@@ -9,6 +9,7 @@ import pathlib
 import re
 import shlex
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_integration_steps, lane_records
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
 
@@ -328,6 +330,38 @@ def _other_notes(flow: _Flow) -> pathlib.Path:
     git_repository.run_git(other, "config", "user.email", "test@example.test")
     git_repository.run_git(other, "config", "user.name", "Test")
     return other
+
+
+def _claim(data: dict[str, Any], body: str) -> str:
+    """別の場所のprocess-loopが着手した状態にする。  pyfltr: allow-comment"""
+    data["state"] = "processing"
+    data["owner"] = {
+        "id": "remote",
+        "host": "another-host",
+        "user": "another",
+        "system": "Linux",
+        "kind": "process_loop",
+        "session": "remote",
+        "acquired": "2026-12-22T01:00:00+00:00",
+    }
+    return body
+
+
+def _edit_elsewhere(flow: _Flow, name: str, edit: Callable[[dict[str, Any], str], str]) -> None:
+    """別の場所のcloneでWIを書き換えて送り、手元へ取り込む。  pyfltr: allow-comment"""
+    other = flow.tmp / "second-host"
+    if not other.exists():
+        _other_notes(flow)
+    git_repository.run_git(other, "pull", "--quiet")
+    path = next(other.glob(f"20??/??/{name}"))
+    parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    data, body = parsed
+    body = edit(data, body)
+    path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
+    git_repository.commit_all(other, "chore: 別の場所の更新")
+    git_repository.run_git(other, "push", "--quiet")
+    flow.ok("wi", "pull")
 
 
 def _push_wi_update(other: pathlib.Path, name: str) -> None:

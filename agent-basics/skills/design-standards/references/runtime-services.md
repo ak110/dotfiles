@@ -68,7 +68,7 @@
 
 ## 状態を変える多段手順の工程順
 
-パッケージ削除・パーティション縮小・設定削除など後続の前提を変える工程は、その前提を実行時に参照する全工程より後ろに置く（例は`agent-basics:design-standards/references/design-runtime.md`）。
+パッケージ削除・パーティション縮小・設定削除など後続の前提を変える工程は、その前提を実行時に参照する全工程より後ろに置く。
 必要に応じてlivelock、linearizability、feature flag、chaos engineering、admission control、control/data planeの観点も参照する。
 
 ## MCPサーバーの設計指針

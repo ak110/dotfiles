@@ -26,6 +26,8 @@ WI_WHEN_IDLE_KEY = "when_idle"
 
 PERIODIC_FOLLOWUP_SOURCE = "periodic-followup"
 
+HISTORY_NAME = "history.md"
+
 
 def is_when_idle(data: typing.Mapping[str, object]) -> bool:
     return data.get(WI_WHEN_IDLE_KEY) is True

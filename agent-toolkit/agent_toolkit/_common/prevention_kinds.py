@@ -6,17 +6,22 @@
 
 import re
 
-ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出", "確認項目", "文書")
+ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出")
 
 NOT_ADOPTED_KINDS = ("非欠陥", "被覆", "所有範囲外", "見送り")
 
 UNRESOLVED_KIND = "引き継ぎ"
 
+_RULE_TEXT_KINDS = ("確認項目", "文書")
+"""採る策から外したが、一時の記録だけを再発防止とする報告の判定では今も読む語。 pyfltr: allow-comment"""
+
 PREVENTION_KINDS = (*ADOPTED_KINDS, *NOT_ADOPTED_KINDS, UNRESOLVED_KIND)
 
 # 語の直後を区切りに限り、「設計書」「文書化」のような語の一部の一致を除く。  pyfltr: allow-comment
 _KIND_HEAD = re.compile(
-    "(?:" + "|".join(re.escape(kind) for kind in sorted(PREVENTION_KINDS, key=len, reverse=True)) + r")(?=$|[\s:：、。,（(*_`])"
+    "(?:"
+    + "|".join(re.escape(kind) for kind in sorted((*PREVENTION_KINDS, *_RULE_TEXT_KINDS), key=len, reverse=True))
+    + r")(?=$|[\s:：、。,（(*_`])"
 )
 _LEADING_DECORATION = " \t　*_`~"
 
@@ -39,7 +44,7 @@ def temporary_only(text: str) -> bool:
     target = r"(?:dir-\d+|directive|判断記録|一時メモ|作業メモ|会話内の約束|暫定指示)"
     action = r"(?:記録|登録|保存|申し送|引き継|残す|残した|伝え|共有|追記)"
     for kind, summary in _segments(text) or ():
-        if kind not in ADOPTED_KINDS:
+        if kind not in (*ADOPTED_KINDS, *_RULE_TEXT_KINDS):
             continue
         for clause in re.split(r"[。、;；\n]", summary):
             plain = re.sub(r"[（(][^（）()]*[）)]", "", clause)
