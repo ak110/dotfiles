@@ -388,7 +388,7 @@ def run_locked(
             )
 
         with (
-            usage_refresh.cli_activity(orchestrator, model, effort, connection.kind if connection is not None else provider),
+            usage_refresh.cli_activity(orchestrator),
             writer.running(
                 remaining,
                 connection,

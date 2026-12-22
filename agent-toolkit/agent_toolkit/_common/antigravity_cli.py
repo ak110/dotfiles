@@ -146,4 +146,4 @@ def record_third_party_limit(model: str | None, notice: str, resets_at: float) -
         group=",".join(members),
         limit_name="third-party上限",
     )
-    usage_observation.observe([window], setting_signature="unattributed", active_seconds=0.0, mixed=True)
+    usage_observation.observe([window])
