@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import json
 import math
 import pathlib
 import threading
@@ -206,14 +207,24 @@ def _registration(path: pathlib.Path, state_root: pathlib.Path | None) -> _Regis
     """ファイルの中身だけで決まる値を返す。プロセスの生死で変わる終了の判定は含めない。  pyfltr: allow-comment"""
 
     def read() -> tuple[_Registration, bool]:
-        resolution = session_registry.resolve(path.stem, state_root=state_root)
+        opened = True
+
+        def load(source: pathlib.Path) -> object:
+            nonlocal opened
+            try:
+                return json.loads(source.read_text(encoding="utf-8"))
+            except OSError:
+                opened = False
+                raise
+
+        resolution = session_registry.resolve(path.stem, state_root=state_root, load_payload=load)
         readable = resolution.phase is not session_registry.Phase.UNREADABLE
         info = resolution.resume_info
         if info is None:
-            return _Registration(readable), readable
+            return _Registration(readable), opened
         return _Registration(
             readable, info.engine, info.claude_connection, info.gemini_connection, info.codex_model_provider
-        ), readable
+        ), opened
 
     return _read_unless_unchanged(path, read)
 
@@ -547,8 +558,8 @@ _unchanged_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
 def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], tuple[T, bool]]) -> T:
     """前回と同じファイルなら、読み取った結果を使い直す。
 
-    `read`は、値と、最後まで読めたかを返す。読めなかった結果を残すと、ファイルが変わらない限り誤った使用額が続くため、
-    次の照会で読み直す。
+    `read`は、値と、ファイルを開けたかを返す。開けなかった結果を残すと、ファイルが変わらない限り誤った使用額が続くため、
+    次の照会で読み直す。開けたが内容が壊れているファイルは、変わるまで同じ結果になるため使い直す。
 
     `atk serve`の設定画面は30秒ごとに使用額と`gemini_models`を照会するため、変わらない全件の読み直しが常時の負荷になる。
     1つのファイルから読む値は、呼び出し元によらず1種類にする。
@@ -561,8 +572,8 @@ def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], tuple[T, bo
     kept = _unchanged_files.get(path)
     if kept is not None and kept[0] == stamp:
         return kept[1]
-    value, complete = read()
-    if complete:
+    value, opened = read()
+    if opened:
         _unchanged_files[path] = (stamp, value)
     return value
 
@@ -574,7 +585,8 @@ def _is_terminal(session_id: str) -> bool:
 
 def _gemini_record_models(path: pathlib.Path) -> tuple[set[str] | None, bool]:
     entries, complete = payg_ledgers.read_record(path)
-    return payg_ledgers.gemini_usage_models(entries if complete else []), complete
+    # 開けなかった記録は1件も返らない。一部の行が壊れた記録は、変わるまで同じ結果になる。  pyfltr: allow-comment
+    return payg_ledgers.gemini_usage_models(entries if complete else []), complete or bool(entries)
 
 
 def gemini_models() -> tuple[frozenset[str], str]:
