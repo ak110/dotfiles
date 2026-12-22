@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from agent_toolkit._atk import launch_admission_port  # noqa: E402
+from agent_toolkit._atk import launch_admission_port, runner_records_port  # noqa: E402
 from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.rejection import Check
@@ -20,6 +20,7 @@ lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import delivery_records as _delivery_records
 lazy from agent_toolkit._agents_server import launch_admission as _launch_admission
 lazy from agent_toolkit._agents_server import notify as _notify
+lazy from agent_toolkit._agents_server import peer_sessions as _peer_sessions
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runner_client as _runner_client
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
@@ -68,6 +69,7 @@ lazy from agent_toolkit._git import command as _git_command
 
 # 表示と監査が起動と同じ判定を使えるよう、判定の取得元を登録する（読み込みは使う時まで遅らせる）。  pyfltr: allow-comment
 launch_admission_port.register(lambda: _launch_admission)
+runner_records_port.register(lambda state_root: _peer_sessions.launch_records(state_root))
 
 
 def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:

@@ -276,7 +276,7 @@ def test_reviews_of_runner_agents_are_counted_once(tmp_path: pathlib.Path, monke
     stale = {"launcher_session_id": "s1", "handoff_info": {**_review_session(1), "task_role": "exec-review.subagent.md"}}
     directory = state_paths.state_dir() / "agents-server" / "sessions"
     (directory / "review.json").write_text(json.dumps(stale, ensure_ascii=False), encoding="utf-8")
-    monkeypatch.setattr(lane_review_rounds.peer_sessions, "launch_records", lambda _root: {"review": review})
+    monkeypatch.setattr(lane_review_rounds.runner_records_port, "launch_records", lambda _root: {"review": review})
 
     sessions = lane_review_rounds.collect_sessions(state_paths.state_dir(), {LANE}, None).reviews
     assert [(name, info["followup_prompts"]) for name, info in sessions[LANE]] == [("review", review["followup_prompts"])]
