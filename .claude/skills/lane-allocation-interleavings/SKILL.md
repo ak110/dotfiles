@@ -1,5 +1,5 @@
 ---
-verified-digest: 0f290d12f08f5eed68e89d0ef9e8f02092b7e336dc76360557a796ced264492c
+verified-digest: 5b4da71451e65c244cbe2503c09b40f1a77edb4f6033649a236589e3a3bd7db5
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -276,6 +276,9 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 2026年12月22日、選定原本の候補数でレーン数の上限を狭める処理を外した（commit `727fd0c5fc`のWI）。
 Linuxで全16シナリオ（75.53秒）に違反はなく、7つの変異を検出した。
 上限は網羅検査では固定するため、候補50件で2本が稼働中のときに8件の選定で3本目を作れることは、`lane_allocation_test.py`で確かめる。
+同日、公開前の照合で、候補が公開先branchの先端と一致することの確認を、先端に含まれることの確認へ変えた（`lane_publication.py`、WI 20261222-114312-003）。
+Linuxで全16シナリオ（183.57秒）に違反はなく、変異`publication-ignores-state`を検出した。
+後続のレーンが統合した後の手前の候補の公開は、シナリオの統合が1本だけのため、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
 
 2026年12月22日、process-loopの終了待ちの間に、常駐のオーケストレーターとその担当からの新しいレーンの作成と未着手のWIの割り当てを拒む変更を入れた（`lane_create.py`・`lane_claims.py`、WI 20261221-101023-001）。
 検査の場所には終了待ちの記録がなく、拒否は通らない。
