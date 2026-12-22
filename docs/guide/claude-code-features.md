@@ -46,7 +46,8 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
   - `weekly_meta_auto_start`: 初期値`true`（`session_review_auto_start`が`false`でも停止）
   - `weekly_research_auto_start`・`weekly_architecture_auto_start`・`weekly_ablation_auto_start`: いずれも初期値`false`。
     この3つは、同じ回が2回続けて失敗すると、以後の自動の再実行が1日1回になる
-- 指示の削減の試行（`ablation`）は、`agent-toolkit`と`agent-basics`の指示を毎週1か所ずつ短くして比べる。
+- 指示の削減の試行（`ablation`）は、`agent-toolkit`と`agent-basics`の指示を毎週1ファイル選び、大きく短くした版を試す。
+  使用中の指示は書き換えず、結果が落ちなかった版の反映をAWIとして登録する。
   dotfilesを登録していない環境では試行せず、その旨を報告する
 - 外部情報調査（`research`）の前提とX購読:
   - dotfilesへのAWI投入が可能な環境では、モデルの評判に差分があれば調査担当がモデル使い分け指針の更新AWIを自動で投入する。
