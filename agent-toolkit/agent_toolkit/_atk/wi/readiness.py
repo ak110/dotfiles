@@ -6,12 +6,14 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import Literal
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve.entry_index import IndexedEntry
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge, observation_record
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
+    WI_COOLDOWN_RECHECK_KEY,
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
     WI_STATE_INBOX,
@@ -437,6 +439,44 @@ def _dependency_targets(
     return same_repo or candidates
 
 
+class _PublishedPrecedents:
+    """公開済みで反映後の観測だけが残る先行を見分ける。登録とgitは、当たり得る先行がある時だけ読む。  pyfltr: allow-comment"""
+
+    def __init__(self, branch_settings: _wi_branches.Registry | None, resolver_cache: dict[str, str | None]) -> None:
+        self._given_branches = branch_settings
+        self._resolver_cache = resolver_cache
+
+    @functools.cached_property
+    def _worktrees(self) -> dict[str, pathlib.Path]:
+        try:
+            settings = config_settings.repository_settings(check_paths=False, read_only=True)
+        except OSError, UnicodeError, ValueError:
+            return {}
+        return {repo: pathlib.Path(path) for repo, item in settings.items() if (path := item.get("path"))}
+
+    @functools.cached_property
+    def _branches(self) -> _wi_branches.Registry:
+        return _wi_branches.registry() if self._given_branches is None else self._given_branches
+
+    def satisfied(self, entry: QueueEntry, target: QueueEntry) -> bool:
+        """後続が先行の採用を待たずに始められるかを返す。
+
+        `--recheck`を付けた後続は、先行の観測の結果を待つため対象にしない。
+        別のリポジトリの先行は、公開されても後続のリポジトリで使えるとは限らないため対象にしない。  pyfltr: allow-comment
+        """
+        if target.kind != WI_TYPE_AWI or not deferred_merge.observation_only(target.text):
+            return False
+        if WI_COOLDOWN_RECHECK_KEY in (parse_frontmatter(entry.text) or ({}, ""))[0]:
+            return False
+        repo = _normalized_repo_or_none(entry.target_repo, self._resolver_cache)
+        if repo is None or repo != _normalized_repo_or_none(target.target_repo, self._resolver_cache):
+            return False
+        worktree = self._worktrees.get(repo)
+        return worktree is not None and deferred_merge.published(
+            worktree, target.text, base_branch=_wi_branches.effective(entry.text, repo, self._branches)
+        )
+
+
 def _repository_comparison_names(
     all_active: tuple[QueueEntry, ...],
     terminal: tuple[QueueEntry, ...],
@@ -617,6 +657,7 @@ def calculate_readiness(
     ready: set[tuple[str, str | None]] = set()
     blocked: list[str] = []
     unanswered_uwi_waits: set[str] = set()
+    published = _PublishedPrecedents(branch_settings, resolver_cache)
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     unconfirmed_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
     for entry in active:
@@ -630,7 +671,7 @@ def calculate_readiness(
             target
             for dependency in graph.get(entry.filename, ())
             for target in _dependency_targets(entry, dependency, entries_by_name)
-            if (target.filename, target.target_repo) in active_pairs
+            if (target.filename, target.target_repo) in active_pairs and not published.satisfied(entry, target)
         )
         legacy_satisfied = _legacy_dependency_is_satisfied(
             entry,
