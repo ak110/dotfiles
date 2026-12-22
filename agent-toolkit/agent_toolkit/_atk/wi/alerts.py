@@ -1,7 +1,8 @@
-"""単発コマンドと`atk wi process-loop`が共有するCI失敗監視。
+"""単発コマンドと`atk wi process-loop`が共有するCI失敗監視。  pyfltr: allow-comment
 
 対象リポジトリのCI失敗（GitHub Actions run失敗・GitLabパイプライン失敗）を収集し、
 AWIへの重複投入を防いだうえで`add_entries`へ引き渡す本文を組み立てる。
+GitLabでは、昇格MRの`allow_failure`のジョブの失敗も収集する。
 定期実行の失敗は、同じブランチで後に起動した別の起動元（push、別のスケジュール）の実行に隠れないよう、
 GitHubではワークフローとイベントの組ごと、GitLabでは有効なPipeline Scheduleごとに直近の実行を確かめる。
 GitHubのDependabotアラートはprocess-wiの実行ごとの自動コードレビュー監査（`atk review-audit pending`）が扱い、
@@ -45,6 +46,8 @@ GH_SUBPROCESS_TIMEOUT = 30.0
 _GLAB_SUBPROCESS_TIMEOUT = 30.0
 _GIT_SUBPROCESS_TIMEOUT = 10.0
 _FAILURE_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
+_PROMOTION_DAYS = 7
+_API_PAGE = 100
 _DIAGNOSTIC_JOBS = 3
 _DIAGNOSTIC_ERROR_LINES = 10
 _DIAGNOSTIC_TAIL_LINES = 20
@@ -73,11 +76,12 @@ class AlertCollectError(RuntimeError):
 
 @dataclasses.dataclass(frozen=True)
 class Alert:
-    """収集した1件のアラート候補。
+    """収集した1件のアラート候補。  pyfltr: allow-comment
 
     `keys`は重複除外に使う安定識別子の集合。`completion`はAWIの`## 完成条件`へ書く文であり、
     アラートの種別ごとに、外部から観測できる解消後の状態と、AWIの処理主体に追加の変更を求めるかを示す。
     `diagnostics`は失敗の診断を取得して本文の節を返す。外部CLIを複数回呼ぶため、重複除外で残った候補だけが`details`で呼ぶ。
+    `target_branch`は、確認した系統と別の系統で直すアラートの宛先とする。
     """
 
     keys: tuple[str, ...]
@@ -85,6 +89,7 @@ class Alert:
     body: str
     completion: str
     diagnostics: Callable[[], str] | None = None
+    target_branch: str | None = None
 
     def details(self) -> str:
         """AWIの`## 詳細`へ書く本文を、失敗の診断を取得して返す。"""
@@ -286,19 +291,26 @@ def _github_failure_diagnostics(repo: str, run_id: str) -> str:
 
 def _gitlab_failure_diagnostics(repo: str, pipeline_id: str) -> str:
     """失敗パイプラインのjob・失敗理由・traceの抜粋を取得する。取得の失敗は通知を止めず、理由を本文へ残す。"""
-    glab_repo = _forge_cli.glab_repository(repo, prefer_environment=True)
-    env = _forge_cli.glab_environment(repo, prefer_environment=True)
     try:
         payload = run_alert_json_command(
-            ["glab", "ci", "get", "--repo", glab_repo, "-p", pipeline_id, "-d", "--status=failed", "-F", "json"],
+            [
+                *("glab", "ci", "get", "--repo", _forge_cli.glab_repository(repo, prefer_environment=True)),
+                *("-p", pipeline_id, "-d", "--status=failed", "-F", "json"),
+            ],
             timeout=_GLAB_SUBPROCESS_TIMEOUT,
             operation=f"glab ci get {pipeline_id}",
             expected_type=dict,
-            env=env,
+            env=_forge_cli.glab_environment(repo, prefer_environment=True),
         )
         failed = [job for job in payload.get("jobs") or [] if isinstance(job, dict) and job.get("id") is not None]
     except AlertCollectError as exc:
         return _unavailable_diagnostics(exc)
+    return _gitlab_job_diagnostics(repo, failed)
+
+
+def _gitlab_job_diagnostics(repo: str, jobs: list[dict]) -> str:
+    glab_repo = _forge_cli.glab_repository(repo, prefer_environment=True)
+    env = _forge_cli.glab_environment(repo, prefer_environment=True)
 
     def job_entry(job: dict) -> tuple[str, str, Callable[[], str]]:
         summary = f"stage {job.get('stage')}、{job.get('status')}。失敗理由: {job.get('failure_reason') or '不明'}"
@@ -309,7 +321,7 @@ def _gitlab_failure_diagnostics(repo: str, pipeline_id: str) -> str:
             lambda: _run_alert_text_command(command, timeout=_GLAB_SUBPROCESS_TIMEOUT, operation="glab ci trace", env=env),
         )
 
-    return _diagnostics_section([job_entry(job) for job in failed])
+    return _diagnostics_section([job_entry(job) for job in jobs])
 
 
 def _run_gh_run_list(repo: str, branch: str) -> list[dict]:
@@ -511,6 +523,98 @@ def collect_gitlab_schedule_failures(
     return alerts
 
 
+def _gitlab_list(api_fn: GlabApiFn, api_target: str, endpoint: str) -> list[dict]:
+    """GitLabの一覧を最後のページまで取得する。  pyfltr: allow-comment"""
+    items: list[dict] = []
+    page = 1
+    while True:
+        payload = api_fn(api_target, f"{endpoint}{'&' if '?' in endpoint else '?'}per_page={_API_PAGE}&page={page}")
+        if not isinstance(payload, list):
+            excerpt = diagnostic_excerpt(json.dumps(payload, ensure_ascii=False), prefix_chars=200)
+            raise AlertCollectError(f"{endpoint}の一覧の応答形状が不正です: {excerpt!r}")
+        items.extend(item for item in payload if isinstance(item, dict))
+        if len(payload) < _API_PAGE:
+            return items
+        page += 1
+
+
+def collect_gitlab_promotion_failures(
+    host: str,
+    repo: str,
+    *,
+    now: datetime.datetime,
+    branches: tuple[str, ...] = (),
+    api_fn: GlabApiFn = _run_glab_api,
+    repository_url: str | None = None,
+) -> list[Alert]:
+    """昇格MRの最新のパイプラインで失敗した、`allow_failure`のジョブごとにアラート候補を返す。  pyfltr: allow-comment
+
+    昇格MRは、元ブランチと宛先ブランチがどちらも保護ブランチのMRとし、openのものと、直近にmergeしたものを確かめる。
+    作業ブランチのMRは、作業中の失敗が続くため対象にしない。
+    GitLabは`allow_failure`のジョブだけが失敗したパイプラインを`success`にするため、パイプラインの状態は条件にしない。
+    キーはMRとジョブ名で作り、同じMRでの再実行と、AWIを終えた後の再登録を防ぐ。
+    `branches`は登録した系統で、MRの元ブランチがその1つなら、AWIをその系統へ向ける。
+    """
+    project = f"projects/{urllib.parse.quote(repo, safe='')}"
+    api_target = repository_url or host
+    repository = repository_url or f"{host}/{repo}"
+    names = [str(item["name"]) for item in _gitlab_list(api_fn, api_target, f"{project}/protected_branches") if "name" in item]
+    if not names:
+        return []
+    protected = re.compile("|".join(re.escape(name).replace(r"\*", ".*") for name in names))
+    since = now.astimezone(datetime.UTC) - datetime.timedelta(days=_PROMOTION_DAYS)
+    updated = urllib.parse.quote(since.strftime("%Y-%m-%dT%H:%M:%SZ"), safe="")
+    requests = _gitlab_list(api_fn, api_target, f"{project}/merge_requests?state=opened")
+    for request in _gitlab_list(api_fn, api_target, f"{project}/merge_requests?state=merged&updated_after={updated}"):
+        # コメントなどの後の更新でも`updated_at`は進むため、mergeの時刻で絞り直す。  # pyfltr: allow-comment
+        merged_at = request.get("merged_at")
+        if isinstance(merged_at, str) and datetime.datetime.fromisoformat(merged_at) >= since:
+            requests.append(request)
+    alerts: list[Alert] = []
+    for request in requests:
+        source, target = str(request.get("source_branch")), str(request.get("target_branch"))
+        if (
+            request.get("iid") is None
+            or request.get("source_project_id") != request.get("target_project_id")
+            or not (protected.fullmatch(source) and protected.fullmatch(target))
+        ):
+            continue
+        detail = api_fn(api_target, f"{project}/merge_requests/{request['iid']}")
+        pipeline = detail.get("head_pipeline") if isinstance(detail, dict) else None
+        if not isinstance(pipeline, dict) or pipeline.get("id") is None:
+            continue
+        # 再実行で置き換わったジョブは、`include_retried`を付けない一覧に出ない。  # pyfltr: allow-comment
+        jobs = _gitlab_list(api_fn, api_target, f"{project}/pipelines/{pipeline['id']}/jobs?scope%5B%5D=failed")
+        alerts.extend(
+            _gitlab_promotion_alert(request, pipeline, job, repository, target_branch=source if source in branches else None)
+            for job in jobs
+            if job.get("allow_failure") is True and job.get("status") == "failed" and job.get("id") is not None
+        )
+    return alerts
+
+
+def _gitlab_promotion_alert(request: dict, pipeline: dict, job: dict, repo: str, *, target_branch: str | None) -> Alert:
+    name = str(job.get("name"))
+    body = (
+        f"昇格MR !{request['iid']}（`{request['source_branch']}`から`{request['target_branch']}`）の"
+        f"最新のパイプラインで、失敗を許容するジョブ`{name}`が失敗している。\n\n"
+        f"- ジョブのURL: {job.get('web_url', '')}\n"
+        f"- MR: {request.get('web_url', '')}（{request.get('state')}）\n"
+        f"- パイプライン: {pipeline.get('web_url', '')}（{pipeline.get('status')}）\n"
+        f"- 検知日時: {_now_display()}\n\n"
+        f"{_forge_cli.failure_next_action('gitlab', repo, str(job['id']), job=True, prefer_environment=True)}。"
+    )
+    return Alert(
+        # ジョブ名は、キーの区切りのカンマを含むことがある。  # pyfltr: allow-comment
+        keys=(f"gitlab-mr-job:{request['iid']}:{urllib.parse.quote(name, safe='')}",),
+        title=f"MR !{request['iid']}のジョブ{name}失敗",
+        body=body,
+        completion=f"ジョブ`{name}`が後続の実行で成功するか、失敗を許容する理由を記録する。",
+        diagnostics=functools.partial(_gitlab_job_diagnostics, repo, [job]),
+        target_branch=target_branch,
+    )
+
+
 def _submission_entries(private_notes: pathlib.Path, target_repo: str, entry_type: str) -> Iterator[str]:
     for _, _, text, _, _ in _wi_entries.iter_entries(private_notes, WI_STATES, target_repo, entry_type):
         yield text
@@ -546,7 +650,8 @@ def build_alert_message(target_repo_id: str, alert: Alert, branch: str | None = 
         f"## 完成条件\n\n{alert.completion}\n\n"
         f"## 詳細\n\n{alert.details()}"
     )
-    branch_line = "" if branch is None else f"target_branch: {branch}\n"
+    target_branch = alert.target_branch or branch
+    branch_line = "" if target_branch is None else f"target_branch: {target_branch}\n"
     return (
         f"---\ntarget_repo: {target_repo_id}\n{branch_line}source: alert-monitor\nkind: bug\n"
         f"alert_keys: {','.join(alert.keys)}\n---\n\n{body}\n"
@@ -566,11 +671,13 @@ def collect_new_alerts(
     next_action: str = ALERT_FAILURE_NEXT_ACTION,
     repository_url: str | None = None,
     include_repository_alerts: bool = True,
+    branches: tuple[str, ...] = (),
+    now: datetime.datetime | None = None,
 ) -> list[Alert]:
-    """収集に失敗した種別を警告し、未投入の新規アラート一覧を返す。
+    """収集に失敗した種別を警告し、未投入の新規アラート一覧を返す。  pyfltr: allow-comment
 
     ブランチの確認と定期実行の確認が同じ実行を見つけた場合は、同じキーの候補を1件にまとめる。
-    `include_repository_alerts`が偽の呼び出し（default_branch以外の系統）はrepository単位の定期実行を確認しない。
+    `include_repository_alerts`が偽の呼び出し（default_branch以外の系統）は、repository単位の定期実行と昇格MRを確認しない。
     重複の除外はアラートのキー（実行の識別子）で行い、キーが実行ごとに異なるため系統を区別する。
     """
     host = repo_id.split("/", 1)[0]
@@ -597,13 +704,26 @@ def collect_new_alerts(
                 candidates.extend(collect_gitlab_ci_failures(repository_url or repo_id, branch, ci_list_fn=ci_list_fn))
             except AlertCollectError as exc:
                 report_failure(f"GitLab CI状態の取得に失敗しました: {exc}")
-        try:
-            if include_repository_alerts:
+        if include_repository_alerts:
+            try:
                 candidates.extend(
                     collect_gitlab_schedule_failures(host, repo_path, api_fn=glab_api_fn, repository_url=repository_url)
                 )
-        except AlertCollectError as exc:
-            report_failure(f"GitLabのPipeline Scheduleの状態の取得に失敗しました: {exc}")
+            except AlertCollectError as exc:
+                report_failure(f"GitLabのPipeline Scheduleの状態の取得に失敗しました: {exc}")
+            try:
+                candidates.extend(
+                    collect_gitlab_promotion_failures(
+                        host,
+                        repo_path,
+                        now=now or datetime.datetime.now(datetime.UTC),
+                        branches=branches,
+                        api_fn=glab_api_fn,
+                        repository_url=repository_url,
+                    )
+                )
+            except AlertCollectError as exc:
+                report_failure(f"GitLabの昇格MRの状態の取得に失敗しました: {exc}")
     existing = existing_alert_keys(private_notes, repo_id)
     alerts: list[Alert] = []
     for alert in candidates:
@@ -628,11 +748,13 @@ def check_and_submit_alerts(
     next_action: str = ALERT_FAILURE_NEXT_ACTION,
     branch: str | None = None,
     include_repository_alerts: bool = True,
+    branches: tuple[str, ...] = (),
 ) -> AlertCheckResult:
-    """共有の収集・重複除外・AWI保存を実行し、保存件数と取得失敗を返す。
+    """共有の収集・重複除外・AWI保存を実行し、保存件数と取得失敗を返す。  pyfltr: allow-comment
 
     系統（`branch`）を渡した場合はそのブランチのCIを照会し、起票するAWIの`target_branch`をその系統にする。
     渡さない場合は作業ツリーの追跡先（なければorigin/HEAD）を照会する。
+    `branches`は登録した系統の全件で、昇格MRの元ブランチがその1つなら、AWIをその系統へ向ける。
     """
     failures: list[str] = []
     alerts = collect_new_alerts(
@@ -651,6 +773,8 @@ def check_and_submit_alerts(
             else None
         ),
         include_repository_alerts=include_repository_alerts,
+        branches=branches,
+        now=now,
     )
     if not alerts:
         return AlertCheckResult(0, tuple(failures))
