@@ -570,6 +570,7 @@ async def run(
                                             for state in peer_states.values()
                                         )
                                         and coordinator.can_retire()
+                                        and coordinator.registry.begin_stop(generation, target["process"])
                                     ):
                                         coordinator.registry.confirm_handover(generation, target["process"])
                                         shutdown_exit = True
@@ -592,6 +593,8 @@ async def run(
                                             not any(state.pending - {"handshake"} for state in peer_states.values())
                                             or loop.time() - shutdown_since >= _SHUTDOWN_GRACE_SECONDS
                                         ):
+                                            # pyfltr: allow-comment 受付先でも終了する。終了後の復元は、残る世代から選ぶ。
+                                            coordinator.registry.begin_stop(generation, target["process"])
                                             shutdown_exit = True
                                             break
                                     else:
@@ -731,6 +734,8 @@ def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitSta
                 coordinator.registry.withdraw_idle(current, source)
             except OSError, ValueError, KeyError, TypeError:
                 return False
+        elif not coordinator.registry.begin_stop(coordinator.generation, coordinator.target["process"]):
+            return False
         cleanup.enter_context(locks.pop_all())
         cleanup.callback(coordinator.registry.remove_ready, coordinator.generation, coordinator.target["process"])
         return True

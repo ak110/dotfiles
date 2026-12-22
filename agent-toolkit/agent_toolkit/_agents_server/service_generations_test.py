@@ -1,5 +1,6 @@
 """連続・同時準備で、遅れてreadyになった旧世代が受付先を戻さない。"""
 
+import itertools
 import pathlib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -200,3 +201,53 @@ def test_restore_keeps_acceptance_without_exited_current_or_survivor(
     restored = registry.restore()
     assert restored is not None and restored["generation"] == "new"
     assert registry.generations() == before
+
+
+def test_acceptance_never_returns_to_generation_that_closed_its_endpoint(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """接続口を閉じた旧世代を、どの順序でも受付先にしない。  pyfltr: allow-comment
+
+    旧世代の終了処理と、新世代の終了・受付の復元・再起動の全ての合流を試す。
+
+    2026-12-23、CIで旧世代が接続口を閉じた後、退役を記録する前に新世代が終了し、再接続が失敗した。
+    """
+    old_steps = ("begin_stop", "close", "retire", "exit_old")
+    new_steps = ("exit_new", "restore", "relaunch")
+    total = len(old_steps) + len(new_steps)
+    kept_serving = 0
+    for number, positions in enumerate(itertools.combinations(range(total), len(old_steps))):
+        old, new = iter(old_steps), iter(new_steps)
+        order = [next(old) if index in positions else next(new) for index in range(total)]
+        directory = tmp_path / str(number)
+        registry = _published(directory)
+        alive = {"old", "new"}
+        monkeypatch.setattr(service_transport, "process_alive", alive.__contains__)
+        monkeypatch.setattr(agents_generation_index, "generation_process_alive", alive.__contains__)
+        stopping = closed = False
+        for step in order:
+            if step == "begin_stop":
+                stopping = registry.begin_stop("old", "old")
+                kept_serving += not stopping
+            elif step == "exit_new":
+                alive.remove("new")
+            elif step == "restore":
+                registry.restore()
+            elif step == "relaunch":
+                alive.add("relaunched")
+                registry.reserve("new", directory / "new", "1.0.1")
+                registry.restore()
+                accepted = registry.publish("new", endpoint="new", process="relaunched")
+                assert accepted["process"] == "relaunched", order
+            elif not stopping:
+                continue
+            elif step == "close":
+                closed = True
+            elif step == "retire":
+                registry.retire("old", "old")
+            else:
+                alive.remove("old")
+            current = registry.current()
+            assert current is not None and not (closed and current["process"] == "old"), order
+    # pyfltr: allow-comment 復元が先に旧世代を受付先へ戻した順序では、旧世代は終了を始めずに受付を続ける。
+    assert kept_serving > 0
