@@ -47,6 +47,7 @@ __all__ = [
     "QUESTION_HEADING",
     "answer_uwi",
     "cmd_answer",
+    "confirm_reply",
     "reject_reserved_uwi_markup",
     "strip_unanswered_uwi_wrapper",
 ]
@@ -257,6 +258,7 @@ def _post_user_answer(
     else:
         posts.append(_uwi_thread.user_post(answer))
     updated = thread.with_posts(posts)
+    metadata.pop("unconfirmed_reply", None)
     if closed:
         metadata["state"] = WI_STATE_INBOX
     approval = updated.approval()
@@ -288,6 +290,37 @@ def _post_user_answer(
             "chore: reopen uwi item with answer" if closed else "chore: answer uwi item",
             restoration.changes([path]),
         )
+    return True
+
+
+def confirm_reply(
+    private_notes: pathlib.Path,
+    *,
+    filename: str,
+    expected_content: str,
+    storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
+) -> bool:
+    """エージェントの返事をユーザーが確認したことを保存し、判断待ちから外す。変更したら`True`を返す。
+
+    開いている報告は、返事のない報告の確認と同じく採用済みへ移す。
+    pyfltr: allow-comment
+    """
+    with storage.mutation(private_notes) as mutation:
+        path = _resolve_active_entry(private_notes, filename, include_closed=True)
+        text = _frontmatter.decode_entry_text(path.read_bytes())
+        # 確認の間に届いた新しい返事を、読まないまま確認済みにしない。  pyfltr: allow-comment
+        if text != expected_content:
+            raise RuntimeError("編集中に他プロセスが対象を変更しました")
+        require_uwi_entry(path, text)
+        parsed = _frontmatter.parse_frontmatter(text)
+        if parsed is None or not _uwi_thread.has_unconfirmed_reply(parsed[0]):
+            return False
+        metadata, body = parsed
+        metadata.pop("unconfirmed_reply")
+        _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, body))
+        if _wi_uwi_scan.is_report(text) and _wi_entries.entry_state_of(path) in _ANSWER_TARGET_STATES:
+            _adopt_answered(path)
+        mutation.commit("chore: confirm uwi reply", [str(path.relative_to(private_notes))])
     return True
 
 

@@ -630,6 +630,8 @@ def add_agent_post(text: str, post: Post) -> tuple[str, str]:
     """WIファイルの全文へエージェントの投稿を足し、更新後の全文と足した投稿の文字列を返す。
 
     操作の承認を持つUWIでは、投稿後の問いと回答で承認を結び直す（聞き直しの後は前の回答を承認に使わない）。
+    ユーザーの投稿への返事と閉じる一言には、ユーザーが確認するまで判断待ちに残す印を付ける。
+    回答を待つ問いは印がなくても判断待ちに残る。
     pyfltr: allow-comment
     """
     from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -646,6 +648,10 @@ def add_agent_post(text: str, post: Post) -> tuple[str, str]:
             f"UWIのスレッドを読めません（{error}）", next_action="`atk wi show <ファイル名>`で投稿の標識を確かめる"
         ) from error
     updated = thread.with_posts([*thread.posts, post])
+    if post.kind == KIND_QUESTION:
+        metadata.pop("unconfirmed_reply", None)
+    elif any(item.author == AUTHOR_USER for item in thread.posts):
+        metadata["unconfirmed_reply"] = True
     if "permission_request" in metadata or "operation_approval" in metadata:
         approval = updated.approval()
         if approval is not None:
@@ -658,6 +664,11 @@ def add_agent_post(text: str, post: Post) -> tuple[str, str]:
             )
     inserted = post.marker() + ("\n\n" + post.body.strip() if post.body.strip() else "") + "\n"
     return _frontmatter.serialize_frontmatter(metadata, updated.render()), inserted
+
+
+def has_unconfirmed_reply(metadata: Mapping[str, object]) -> bool:
+    """ユーザーの投稿の後に付いたエージェントの投稿を、ユーザーがまだ確認していないかを返す。  pyfltr: allow-comment"""
+    return metadata.get("unconfirmed_reply") in (True, "true")
 
 
 def add_closing_post(text: str, message: str, *, now: datetime.datetime | None = None) -> str:

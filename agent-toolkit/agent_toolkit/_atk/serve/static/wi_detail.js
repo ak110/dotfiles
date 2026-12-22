@@ -268,20 +268,21 @@ export function setDetailMode(mode) {
     ? `エージェントの次の投稿までは、この${word}を書き換えるか、空にして保存して取り消せます。`
     : '空にして保存すると未回答に戻ります。';
   const waiting = wiState.displayMode === 'waiting' && answering;
+  const confirmable = confirmableEntry(wiState.currentEntry);
   // スレッド形式の報告は判断待ちでも返信を保存できる。 pyfltr: allow-comment
   const replyableReport = report && thread;
   byId('save-answer-button').hidden = waiting;
   byId('save-next-answer-button').hidden = !waiting || (report && !replyableReport);
-  byId('confirm-report-button').hidden = !answering || waiting || !report || !mutable;
-  byId('confirm-report-next-button').hidden = !waiting || !report || !mutable;
+  byId('confirm-report-button').hidden = !answering || waiting || !confirmable;
+  byId('confirm-report-next-button').hidden = !waiting || !confirmable;
   // 会話形式の報告は事後承認と同じ形にし、閉じる選択は選択肢と同じ見た目、保存ボタンを主操作にする。 pyfltr: allow-comment
   // 入力欄のない以前の形式の報告は、確認だけが主操作になる。 pyfltr: allow-comment
-  const confirmClass = replyableReport ? 'button-secondary' : 'button-primary';
+  const confirmClass = confirmable && thread ? 'button-secondary' : 'button-primary';
   byId('confirm-report-hint').hidden = !answering || !mutable || !reportAwaitingReply(wiState.currentEntry);
   byId('confirm-report-button').className = confirmClass;
   byId('confirm-report-next-button').className = confirmClass;
   byId('skip-answer-button').hidden = !waiting;
-  byId('skip-answer-button').textContent = report ? '確認せず次へ' : '保存せず次へ';
+  byId('skip-answer-button').textContent = confirmable ? '確認せず次へ' : '保存せず次へ';
   // 連続回答では本文の読取領域を確保する。編集・状態操作は詳細を閉じて通常/検索表示から行える。
   document.querySelector('.detail-footer-left').hidden = waiting;
   document.querySelector('.detail-footer-right').hidden = waiting;
@@ -357,6 +358,11 @@ export function reportAwaitingReply(entry) {
   return last?.author === 'user' && last.kind === 'answer';
 }
 
+// 返事のない報告は開いている間、返事は閉じた後も、ユーザーの確認を受け付ける。 pyfltr: allow-comment
+export function confirmableEntry(entry) {
+  return entry?.unconfirmed_reply === true || entry?.report === true && MUTABLE_STATES.has(entry.state);
+}
+
 export function answerableEntry(entry) {
   if (entry?.kind !== 'uwi') return false;
   return MUTABLE_STATES.has(entry.state) || (entry.thread === true && TERMINAL_STATES.has(entry.state)) ||
@@ -365,7 +371,8 @@ export function answerableEntry(entry) {
 
 export function waitingAnswerSavable() {
   const entry = wiState.currentEntry;
-  if (!entry || wiState.waitingSavedFilename === entry.filename || !MUTABLE_STATES.has(entry.state)) return false;
+  if (!entry || wiState.waitingSavedFilename === entry.filename ||
+      !MUTABLE_STATES.has(entry.state) && entry.unconfirmed_reply !== true) return false;
   if (entry.report === true) {
     return entry.thread === true && answerInputChanged() &&
       (byId('answer-input').value.trim() !== '' || entry.answer_editable === true);
@@ -377,11 +384,11 @@ function renderAnswerChoices(entry) {
   const container = byId('answer-choices');
   const choices = entry.question_type === 'yes-no' ? ['はい', 'いいえ'] :
     ['choice', 'post-approval'].includes(entry.question_type) && Array.isArray(entry.choices) ? entry.choices : [];
-  // 会話形式の報告は、閉じるための「確認した」を事後承認の選択肢と同じ行に同じ見た目で置く。 pyfltr: allow-comment
+  // 会話形式の報告と返事は、「確認した」を事後承認の選択肢と同じ行に同じ見た目で置く。 pyfltr: allow-comment
   // 以前の形式の報告は下の操作の行へ戻す。 pyfltr: allow-comment
   const confirmButtons = [byId('confirm-report-button'), byId('confirm-report-next-button')];
-  const threadReport = entry.report === true && entry.thread === true;
-  if (!threadReport) byId('save-next-answer-button').after(...confirmButtons);
+  const confirmsThread = entry.thread === true && (entry.report === true || entry.unconfirmed_reply === true);
+  if (!confirmsThread) byId('save-next-answer-button').after(...confirmButtons);
   container.replaceChildren(...choices.map(value => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -393,8 +400,8 @@ function renderAnswerChoices(entry) {
       byId('answer-input').focus();
     });
     return button;
-  }), ...(threadReport ? confirmButtons : []));
-  container.hidden = choices.length === 0 && !threadReport;
+  }), ...(confirmsThread ? confirmButtons : []));
+  container.hidden = choices.length === 0 && !confirmsThread;
 }
 
 // 語は「何に答えているか」で決める。直近のエージェントの投稿が問い（またはユーザー自身の質問）なら、 pyfltr: allow-comment

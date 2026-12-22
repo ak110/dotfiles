@@ -144,6 +144,8 @@ def _apply_transition(
             data["merge_branch"], result = handoff[path.name]
             body = body.rstrip() + "\n\n" + result
         data["state"] = destination_name
+        if action in {"adopt", "reject"} and not actor_is_agent:
+            data.pop("unconfirmed_reply", None)
         if action == "adopt" and data.get("type") == "awi":
             data["adopted_at"] = now.astimezone().isoformat(timespec="seconds")
             data["adopted_components"] = changed_components(local_worktree, commit_values[path])

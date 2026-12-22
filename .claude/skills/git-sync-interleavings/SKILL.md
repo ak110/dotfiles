@@ -1,5 +1,5 @@
 ---
-verified-digest: b33785eff197a006a3241b77b4dfdadbeef6ae6076bbba5013f9b694f699682c
+verified-digest: fb39c40ad354222999b34a2b0d6db0f03818f9d2b5a95a1ec9cfef851fdea7f7
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -319,3 +319,6 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
   WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`_atk_update`を合わせる。
 - 2026年12月1日〜14日の追従実行履歴は`docs/development/audit-records-interleavings.md`「.claude/skills/git-sync-interleavings/SKILL.md：追従：2026年12月1日〜14日」にある。
+- 2026年12月22日、ユーザーが未確認の返事を持つUWIを退避から外し、ユーザー自身の採否でその印を外す変更をした（WI 20261222-121525-001）。
+  変えたのは`wi/archive_writer.py`の候補の条件と`wi/mutations/transitions.py`が書く項目で、Gitの操作とロックの順序は変えていない。
+  Linuxで網羅検査の10件（757秒、4プロセス）と補助試験43件が成功し、変異`rebase-prefers-local`を検出した（ほかの変異は実行していない）。

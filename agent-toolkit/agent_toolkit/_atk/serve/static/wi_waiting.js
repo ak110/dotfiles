@@ -15,6 +15,12 @@ import {
   answerInputChanged, answerWord, closeDetailDialog, displayEntry, focusLatestPost, syncDetailMutationAvailability
 } from "./wi_detail.js";
 
+// 未確認の返事は、閉じたUWIでも確認の対象になる。 pyfltr: allow-comment
+function unsettled(entry) {
+  return entry.unconfirmed_reply === true ||
+    (entry.answered === false || entry.report === true) && MUTABLE_STATES.has(entry.state);
+}
+
 export function renderWaitingProgress() {
   const progress = byId('waiting-progress');
   progress.hidden = wiState.displayMode !== 'waiting' || !wiState.currentEntry;
@@ -23,7 +29,7 @@ export function renderWaitingProgress() {
   const position = index < 0 ? null : (wiState.currentPage - 1) * wiState.pagination.page_size + index + 1;
   progress.textContent = position === null
     ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
-    : `判断待ち一覧 ${position} / ${wiState.pagination.total_count}件（次へは未回答の質問と未確認の報告のみ）`;
+    : `判断待ち一覧 ${position} / ${wiState.pagination.total_count}件（次へは未回答の質問と未確認の報告・返事のみ）`;
 }
 
 export async function advanceWaiting(after, sessionGeneration, savedMessage = '') {
@@ -38,7 +44,7 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
       for (let index = 0; index < candidates.length; index += 1) {
         const candidate = candidates[index];
         const follows = candidate.filename > after.filename;
-        if (candidate.filename === after.filename || candidate.answered === true || !follows) continue;
+        if (candidate.filename === after.filename || !unsettled(candidate) || !follows) continue;
         let detail;
         try {
           detail = (await api(`/api/entries/${encodeURIComponent(candidate.filename)}`)).entry;
@@ -47,8 +53,7 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
           throw error;
         }
         if (!stillCurrent()) return;
-        const pending = detail.answered === false || detail.report === true;
-        if (detail.kind !== 'uwi' || !pending || !MUTABLE_STATES.has(detail.state)) continue;
+        if (detail.kind !== 'uwi' || !unsettled(detail)) continue;
         wiState.entries = candidates;
         applyPagination(payload);
         renderEntries(payload.warnings || []);
