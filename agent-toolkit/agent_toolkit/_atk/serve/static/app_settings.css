@@ -145,7 +145,9 @@
   font-weight: normal;
 }
 .settings-content details.settings-row[open] .settings-row-label { font-weight: var(--weight-label); }
+/* pyfltr: allow-comment 未保存の印は項目名の後ろに置き、値の右端を開いた時の入力欄の右端とそろえる。 */
 .settings-content .settings-current-values {
+  order: 1;
   flex: 1 1 0;
   min-inline-size: 0;
   white-space: pre-line;

@@ -185,11 +185,20 @@ async def test_closed_rows_align_their_values_in_every_category(
             """values => values.filter(value => value.textContent).map(value => {
                 const summary = value.parentElement.getBoundingClientRect();
                 const marker = value.parentElement.querySelector(".settings-draft-state").getBoundingClientRect();
-                return [Math.round(summary.right - marker.right), Math.round(marker.width), innerWidth > 600
-                    ? Math.round(summary.right - value.getBoundingClientRect().right)
-                    : Math.round(value.getBoundingClientRect().left - summary.left)];
+                return innerWidth > 600
+                    ? [Math.round(marker.width), Math.round(summary.right - value.getBoundingClientRect().right)]
+                    : [Math.round(marker.width), Math.round(summary.right - marker.right),
+                       Math.round(value.getBoundingClientRect().left - summary.left)];
             })"""
         )
         checked += len(edges)
         assert len({tuple(edge) for edge in edges}) == 1, (group, edges)
+        if width > 600 and group == "usage":
+            # pyfltr: allow-comment 閉じた行の値と、開いた行の入力欄は同じ右端にそろえる。
+            row = page.locator('[data-setting="claude_payg_account"]')
+            await row.locator("summary").first.click()
+            field = await row.locator(".settings-host-value > input").first.bounding_box()
+            summary = await row.locator("summary").first.bounding_box()
+            assert field is not None and summary is not None
+            assert summary["x"] + summary["width"] - field["x"] - field["width"] == pytest.approx(edges[0][1], abs=1)
     assert checked > 20

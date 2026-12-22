@@ -531,6 +531,7 @@ async def test_plan_and_session_lists_expand_after_hundred_items(
     await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(112)
 
 
+@pytest.mark.cpu_limit(2.0, reason="ナビと本文の左端を4画面の実描画で比べる。")
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [1920, 1280])
 async def test_navigation_text_starts_at_the_body_column(screen_harness: _ScreenHarness, width: int) -> None:
