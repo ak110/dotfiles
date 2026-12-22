@@ -11,7 +11,7 @@ import time
 import pytest
 
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import session_state
+from agent_toolkit._common import agents_db, session_state
 from agent_toolkit._hooks import session_end_cleanup
 from agent_toolkit._testing import fork_runner as _fork_runner
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
@@ -275,3 +275,36 @@ def test_session_scoped_managed_temp_survives_session_end(
     assert result.returncode == 0
     assert (target / "handoff.md").read_text(encoding="utf-8") == "記録"
     assert managed_temp.resolve_session_temp("target") == target
+
+
+def test_runner_agent_keeps_its_regenerable_files_until_its_result_is_collected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SessionEndは担当のturnごとに届くため、続きのturnが使う環境を消さない。  pyfltr: allow-comment"""
+    cleaned: list[pathlib.Path] = []
+    monkeypatch.setattr(
+        session_end_cleanup.resources, "cleanup_regenerable", lambda area, **_options: cleaned.append(area) or {"retained": []}
+    )
+    monkeypatch.setattr(session_end_cleanup.sweep, "has_live_owner", lambda _area: False)
+    area = managed_temp.resolve_session_temp("worker")
+    with agents_db.connect() as connection:
+        request = agents_db.create(
+            connection,
+            agent_id="a2-worker",
+            owner_root="root",
+            owner_writer="root.json",
+            launcher=None,
+            parent_id=None,
+            cwd=str(area),
+            caller={},
+            plugin_root="",
+            launch={},
+            row={"turn_seq": 1, "status": "running"},
+        )
+        agents_db.update(connection, "a2-worker", state="active", conv_id="worker", opening=request)
+        session_end_cleanup.main(_session_end("worker"))
+        agents_db.answer(connection, request, {})
+        agents_db.finish_turn(connection, "a2-worker", turn_seq=1, row={"turn_seq": 1, "status": "completed"}, result={})
+        session_end_cleanup.main(_session_end("worker"))
+        assert cleaned == []
+        agents_db.consume(connection, [report["id"] for report in agents_db.pending_reports(connection, ["a2-worker"])])
+    session_end_cleanup.main(_session_end("worker"))
+    assert cleaned == [area]

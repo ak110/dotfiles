@@ -1,11 +1,11 @@
 ---
-verified-digest: 8a8ec95af4cfba06f24d86dd8803f24a2b79035edbf478cf7b236a8bd1e8c11a
+verified-digest: 86032b210f56ceeae7d2678e6ec8aba4bb25d651877498d2724a6d8ff8047352
 name: runner-agent-interleavings
 user-invocable: false
 description: >
   runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`）、
   担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
-  それらへ触れた変更を検査せずに統合した後に、追送・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
+  それらへ触れた変更を検査せずに統合した後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_common/agents_db.py
@@ -29,7 +29,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 変数がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は11,130組（最初の依頼だけが24、2種の追送が各2,280、交代が2,448、中断・`stop`付きの中断・破棄が各766、待機の3つが各600）で、約650秒かかる。
+全範囲は11,034組（最初の依頼だけが24、2種の追送が各2,280、交代が2,352、中断・`stop`付きの中断・破棄が各766、待機の3つが各600）で、約650秒かかる。
 
 ## 範囲と前提
 
@@ -40,7 +40,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
   実際のエンジンが記録へ書く前に止まる場合は表せない。
-  この時、追送は送り直し、起動は失敗を返す（`runner_test.py`が確かめる）。
+  この時、追送は送り直し、起動と交代は失敗を返し、交代は前の会話へ戻す（`runner_test.py`が確かめる）。
   会話の記録もClaudeの形だけである。
   ほかのエンジンの照合は`conversation_inputs_test.py`が扱い、この検査の成功は根拠にならない。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
@@ -50,6 +50,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 - 引き受ける者のない起動の取り下げ（`agents_db.withdraw`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である。
   `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
+- 候補の枠切れなどで失敗した交代と、続けて失敗した担当・落ちている間に中断した担当の交代と追送は、`runner_client_test.py`が扱う。
 - 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
 
 ## 性質と害

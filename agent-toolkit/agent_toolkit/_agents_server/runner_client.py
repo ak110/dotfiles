@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._atk import claude_connection as claude_settings
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import (
     agents_db,
     claude_connection,
@@ -132,7 +133,7 @@ async def start(
     parent = environment.get(agents_db.AGENT_ENV)
     if parent is None and (caller is None or delegated_session.is_delegated(environment)):
         return await legacy()
-    if parent is None and await asyncio.to_thread(_starts_legacy):
+    if parent is None and await asyncio.to_thread(_starts_legacy, manager.launcher_session_id(), mode, environment):
         return await legacy()
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
     launch_kind = cast(state.LaunchKind, mode)
@@ -254,11 +255,12 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
                 parent_id=runtime_environment.environment().get(agents_db.AGENT_ENV),
                 caller=payload,
                 plugin_root=_OWN_ROOT,
-                steward_after=_steward_after(withheld),
+                steward_after=time.time() + DIRECT_SECONDS,
             )
             if message_id is None:
                 raise _not_replaceable(connection, agent_id)
-        _spawn_runner(agent_id, _OWN_ROOT, withheld)
+        # 更新の前から残る常駐は交代の依頼を知らず、見つけられない。  # pyfltr: allow-comment
+        _spawn_directly(agent_id, _OWN_ROOT, withheld)
         return message_id
 
     message_id = await asyncio.to_thread(request)
@@ -293,7 +295,12 @@ def _taken(message_id: int) -> bool:
         return agents_db.message(connection, message_id)["taken_by"] is not None
 
 
-def _starts_legacy() -> bool:
+def _starts_legacy(launcher: str | None, mode: str, environment: Mapping[str, str]) -> bool:
+    """まだ移していない工程からの起動か、設定で戻した起動かを返す。  pyfltr: allow-comment"""
+    if orchestrator_identity.in_process_loop([launcher]):
+        return True
+    if environment.get("AGENT_TOOLKIT_RUN_SKILL_ID") and mode not in {"explore", "shell"}:
+        return True
     if not agents_db.exists():
         return False
     with agents_db.connect() as connection:
@@ -312,9 +319,13 @@ def _steward_after(withheld: Mapping[str, str]) -> float | None:
 
 
 def _spawn_runner(agent_id: str, plugin_root: str, withheld: Mapping[str, str]) -> None:
-    """DBに残せない値があれば、runnerを直接始めて渡す。失敗しても、待った後に常駐が値なしで始める。  pyfltr: allow-comment"""
-    if not withheld:
-        return
+    """DBに残せない値があれば、runnerを直接始めて渡す。  pyfltr: allow-comment"""
+    if withheld:
+        _spawn_directly(agent_id, plugin_root, withheld)
+
+
+def _spawn_directly(agent_id: str, plugin_root: str, withheld: Mapping[str, str]) -> None:
+    """失敗しても、待った後に常駐が値なしで始める。  pyfltr: allow-comment"""
     try:
         steward.spawn("runner", agent_id, plugin_root=pathlib.Path(plugin_root), withheld=withheld)
     except Exception as error:  # noqa: BLE001 -- 依頼は保存済みで、失敗を返すと、受け取る相手のない担当が動く

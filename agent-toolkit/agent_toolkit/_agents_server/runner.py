@@ -295,6 +295,10 @@ class Runner:
         agents_db.update(self.connection, self.agent_id, state="closed", answers=answers)
 
     def fail(self, message: str) -> None:
+        refusal = {"error": {"type": "RunnerFailed", "message": message}}
+        for request in agents_db.open_requests(self.connection, self.agent_id):
+            if request["kind"] == "replace":
+                self._revert(request["id"], json.loads(request["body"]), refusal["error"])
         row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
         row.update(status="failed", updated_at=agents_db.now(), finalized_at=agents_db.now(), turn_seq=row["turn_seq"] + 1)
         payload = {
@@ -303,7 +307,6 @@ class Runner:
             "label": row.get("label", ""),
             "error": {"message": message},
         }
-        refusal = {"error": {"type": "RunnerFailed", "message": message}}
         agents_db.finish_turn(
             self.connection,
             self.agent_id,
@@ -367,12 +370,10 @@ class Runner:
         token = admission.CALLER_GONE.set(self.gone)
         self.opening = self.manager.request_id = message_id
         try:
-            response = await self.manager.start_handoff(previous, **body)
+            response = await self.manager.start_handoff(previous, **body["options"])
         except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
             _LOG.warning("runner_replacement_failed agent=%s error=%s", self.agent_id, type(error).__name__)
-            # 前の会話は終わったまま残り、同じ担当へもう一度交代を頼める。  # pyfltr: allow-comment
-            self.opening, self.conv_id = None, previous
-            agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
+            self._revert(message_id, body, error_payload(error))
             return
         finally:
             admission.CALLER_GONE.reset(token)
@@ -380,6 +381,20 @@ class Runner:
             self.gone.clear()
         self.manager.expired_sessions.pop(previous, None)
         self._opened(message_id, response, response["cwd"])
+
+    def _revert(self, message_id: int, body: Mapping[str, Any], error: Mapping[str, Any]) -> None:
+        """失敗を返す交代で、途中まで始めた会話を捨て、前の会話で終わった担当へ戻す。  pyfltr: allow-comment"""
+        self.opening, self.conv_id = None, body["previous"]["conv_id"]
+        agents_db.update(
+            self.connection,
+            self.agent_id,
+            state="done",
+            engine_pid=None,
+            engine_start=None,
+            answers={message_id: {"error": error}},
+            **body["previous"],
+        )
+        self.agent = agents_db.agent(self.connection, self.agent_id) or self.agent
 
     async def _send(self, message_id: int, body: Mapping[str, Any]) -> None:
         self._restore()
@@ -455,10 +470,14 @@ class Runner:
         """前のrunnerが終えた会話を、同じ設定で続けられる状態へ戻す。  pyfltr: allow-comment"""
         if self.conv_id is None or self.session is not None or self.conv_id in self.manager.expired_sessions:
             return
-        resume = peer_sessions.decode_resume(agents_db.agent(self.connection, self.agent_id) or self.agent)
+        agent = agents_db.agent(self.connection, self.agent_id) or self.agent
+        resume = peer_sessions.decode_resume(agent)
         assert resume is not None
+        # 会話を動かさずに終えた担当（失敗、落ちた後の中断）では、`resume`は動作中のまま残る。  # pyfltr: allow-comment
+        row = json.loads(agent["row"])
+        ended = {"status": row["status"], "turn_seq": row["turn_seq"], "finalized_at": row.get("finalized_at")}
         # 前のturnの結果はDBから届けるため、追送の応答へは載せない。  # pyfltr: allow-comment
-        resume = dataclasses.replace(resume, result_delivered=True, retention_deadline=None)
+        resume = dataclasses.replace(resume, **ended, result_delivered=True, retention_deadline=None)
         self.manager.expired_sessions[self.conv_id] = resume
 
     def _accept(self) -> None:
@@ -546,14 +565,16 @@ class Runner:
         for request in agents_db.open_requests(self.connection, self.agent_id):
             if request["taken_by"] is None or request["kind"] not in {"start", "replace", "send"}:
                 continue
-            if request["kind"] == "replace" and agents_db.opening_request(self.connection, self.agent_id) != request["id"]:
-                # 新しい会話を始める前に止まった。前の会話は終わったまま残る。  # pyfltr: allow-comment
-                refusal = {"error": {"type": "RunnerFailed", "message": _LOST_START}}
-                agents_db.answer(self.connection, request["id"], refusal)
-            elif request["kind"] in agents_db.OPENINGS:
-                if self.conv_id is None or not self._recorded(request["id"]):
-                    self._close({request["id"]: {"error": {"type": "RunnerFailed", "message": _LOST_START}}})
-                    return
+            if request["kind"] in agents_db.OPENINGS:
+                opened = agents_db.opening_request(self.connection, self.agent_id) == request["id"]
+                if self.conv_id is None or not opened or not self._recorded(request["id"]):
+                    lost = {"type": "RunnerFailed", "message": _LOST_START}
+                    if request["kind"] == "start":
+                        self._close({request["id"]: {"error": lost}})
+                        return
+                    self._revert(request["id"], json.loads(request["body"]), lost)
+                    continuing = False
+                    continue
                 row = json.loads(self.agent["row"])
                 agents_db.answer(
                     self.connection,

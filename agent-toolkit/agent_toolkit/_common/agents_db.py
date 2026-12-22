@@ -5,8 +5,8 @@
 PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
 
 `agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
-例外は、引き受けのない起動の取り下げ（`withdraw`）、追送の時に常駐を待たせる`retry_at`（`post`）、
-終わった担当の交代で始める版と呼出元（`request_replacement`）である。
+例外は、引き受けのない起動の取り下げ（`withdraw`）と、終わった担当への追送（`post`）・交代（`request_replacement`）で、
+次のrunnerの始め方（`retry_at`と版。交代では呼出元と結果の届け先も）を決める列である。
 ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
 トランザクションの中ではファイル・Git・ネットワーク・子プロセスを使わない。
 """
@@ -287,6 +287,7 @@ def request_replacement(
     """終わった担当へ、会話を新しいものへ替える依頼を足す。動作中か、残りの依頼がある担当ならNoneを返す。  pyfltr: allow-comment
 
     新しい会話は頼んだ側の版と環境で始め、結果も頼んだ側へ届ける。`caller`がNoneなら、起動した時の環境を使う。
+    依頼には、交代が失敗した時に戻す前の会話の状態も残す。
     """
     with transaction(connection):
         selected = agent(connection, agent_id)
@@ -306,7 +307,9 @@ def request_replacement(
                 agent_id,
             ),
         )
-        return _insert(connection, agent_id, "replace", body, turn_seq=json.loads(selected["row"])["turn_seq"])
+        row = json.loads(selected["row"])
+        previous = {"conv_id": selected["conv_id"], "resume": json.loads(selected["resume"]), "row": row}
+        return _insert(connection, agent_id, "replace", {"options": body, "previous": previous}, turn_seq=row["turn_seq"])
 
 
 def _refuse_open_requests(connection: sqlite3.Connection, agent_id: str) -> None:

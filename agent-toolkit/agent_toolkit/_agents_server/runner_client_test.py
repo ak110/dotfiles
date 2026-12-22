@@ -33,6 +33,7 @@ from agent_toolkit._agents_server import (
     turn_state,
 )
 from agent_toolkit._atk import lane_records, lane_workers, managed_temp
+from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._common import (
     agents_db,
     delegated_session,
@@ -123,7 +124,13 @@ class _Place:
         """CLIが入っていないengine。  pyfltr: allow-comment"""
         self.waits_for_child = False
         self.takes = True
+        self.crashes = False
+        """会話を始めた後のrunnerを、例外で止める。  pyfltr: allow-comment"""
         self.threads: list[threading.Thread] = []
+
+    def run(self, agent_id: str, withheld: dict[str, str] | None = None) -> None:
+        self.threads.append(threading.Thread(target=runner.run, args=(agent_id, withheld)))
+        self.threads[-1].start()
 
     def ensure(self) -> None:
         if not self.takes or not agents_db.exists():
@@ -132,8 +139,7 @@ class _Place:
             waiting = [row["id"] for row in agents_db.runnable(connection, float("inf"))]
         for agent_id in waiting:
             if not agents_db.held(agents_db.lock_name(agent_id)):
-                self.threads.append(threading.Thread(target=runner.run, args=(agent_id,)))
-                self.threads[-1].start()
+                self.run(agent_id)
 
 
 @pytest.fixture(name="place")
@@ -143,13 +149,22 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[_Place]:
     def backend(self: runner.RunnerManager, engine: str) -> Any:
         return self._backends.setdefault(engine, _Engine(self.sessions, place, engine))  # ty: ignore[no-matching-overload]
 
+    step = runner.Runner._step
+
+    async def advance(self: runner.Runner) -> bool:
+        if place.crashes and self.conv_id is not None:
+            raise RuntimeError("プロセスの停止")
+        return await step(self)
+
+    monkeypatch.setattr(runner.Runner, "_step", advance)
     monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(runner_client, "POLL_SECONDS", 0.01)
-    monkeypatch.setattr(runner_client, "_starts_legacy", lambda: False)
+    monkeypatch.setattr(runner_client, "_starts_legacy", lambda *_arguments: False)
     monkeypatch.setattr(steward, "ensure", place.ensure)
     monkeypatch.setattr(steward, "ensure_for_open_agents", place.ensure)
+    monkeypatch.setattr(steward, "spawn", lambda _module, agent_id, *, withheld, **_options: place.run(agent_id, withheld))
     yield place
     place.release.set()
     for thread in place.threads:
@@ -275,6 +290,7 @@ async def _start(manager: Any, cwd: pathlib.Path, legacy: _Legacy, model_type: s
         pytest.param({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, _HAIKU, None, id="delegated-caller"),
         pytest.param({"ANTHROPIC_API_KEY": "k"}, _HAIKU, None, id="credential-in-environment"),
         pytest.param({}, _HAIKU, "legacy", id="setting"),
+        pytest.param({}, _HAIKU, "process-loop", id="process-loop"),
     ],
 )
 async def test_start_outside_the_new_side_uses_the_current_side(
@@ -286,7 +302,12 @@ async def test_start_outside_the_new_side_uses_the_current_side(
     model_type: str,
     setting: str | None,
 ) -> None:
-    if setting is not None:
+    if setting == "process-loop":
+        directory = orchestrator_identity.supervisor_directory()
+        directory.mkdir(parents=True)
+        (directory / state_file.NAME).write_text(json.dumps({"supervisor_id": "root-session"}), encoding="utf-8")
+        monkeypatch.setattr(runner_client, "_starts_legacy", _original_starts_legacy)
+    elif setting is not None:
         with agents_db.connect() as connection:
             agents_db.set_setting(connection, runner_client.NEW_STARTS, setting)
         monkeypatch.setattr(runner_client, "_starts_legacy", _original_starts_legacy)
@@ -297,6 +318,11 @@ async def test_start_outside_the_new_side_uses_the_current_side(
 
 
 _original_starts_legacy = runner_client._starts_legacy
+
+
+@pytest.mark.parametrize(("mode", "legacy"), [("explore", False), ("shell", False), ("task", True), ("write", True)])
+def test_run_skill_keeps_its_unmoved_steps_on_the_current_side(mode: str, legacy: bool) -> None:
+    assert _original_starts_legacy("root-session", mode, {"AGENT_TOOLKIT_RUN_SKILL_ID": "run"}) is legacy
 
 
 @pytest.mark.asyncio
@@ -444,6 +470,131 @@ async def test_handoff_replaces_the_conversation_and_keeps_the_agent(
         code, out = await asyncio.to_thread(_wait, capsys)
     assert code == 0 and all(f"依頼{number}件" in out for number in range(1, 6)), out
     assert "残りの工程" in place.prompts[-2] and "前任からの引き継ぎ" in place.prompts[-2]
+
+
+def _conversation_state(agent_id: str) -> tuple[Any, ...]:
+    with agents_db.connect() as connection:
+        selected = agents_db.agent(connection, agent_id)
+        assert selected is not None
+        return tuple(selected[name] for name in ("state", "conv_id", "resume", "row"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["failed", "killed"])
+async def test_agent_whose_process_stopped_can_be_handed_off(
+    caller: pathlib.Path,
+    place: _Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ending: str,
+) -> None:
+    """続けて失敗したか、落ちている間に中断した担当も、終わった担当として交代と追送ができる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
+    monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
+    async with _conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(
+            str(caller), prompt=_REQUEST, mode="delegate", model_type=_HAIKU, model_override="user_instruction"
+        )
+        agent_id = started["session_id"]
+        place.crashes = True
+        await _ended(agent_id)
+        if ending == "failed":
+            while _conversation_state(agent_id)[0] != "done":
+                place.ensure()
+                await _ended(agent_id)
+        place.crashes = False
+        if ending == "killed":
+            assert (await mcp_tools.kill(agent_id))["status"] == "interrupted"
+            await _ended(agent_id)
+        place.release.set()
+        started_before = len(place.prompts)
+        successor = await mcp_tools.start(handoff_from=agent_id, prompt="残りの工程")
+        assert successor["session_id"] == agent_id and "残りの工程" in place.prompts[started_before]
+        await _ended(agent_id)
+        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        await _ended(agent_id)
+        code, out = await asyncio.to_thread(_wait, capsys)
+    assert code == 0 and all(f"依頼{number}件" in out for number in (started_before + 1, started_before + 2)), out
+
+
+@pytest.mark.asyncio
+async def test_result_after_a_failed_agent_is_continued_is_delivered(
+    caller: pathlib.Path,
+    place: _Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(runner.Runner, "_recorded", lambda _self, _message_id: True)
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+        place.crashes = True
+        await _ended(agent_id)
+        while _conversation_state(agent_id)[0] != "done":
+            place.ensure()
+            await _ended(agent_id)
+        place.crashes = False
+        place.release.set()
+        await mcp_tools.send_message(agent_id, "続けて")
+        await _ended(agent_id)
+        code, out = await asyncio.to_thread(_wait, capsys)
+    assert code == 0 and "続けて" in place.prompts[-1] and f"依頼{len(place.prompts)}件" in out, out
+
+
+@pytest.mark.asyncio
+async def test_failed_handoff_returns_to_the_previous_conversation(
+    caller: pathlib.Path, place: _Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """会話を始めた候補が枠切れになり、次の候補も始められない交代は、失敗と返した後で動かない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
+    place.release.set()
+    unavailable: set[str] = {"claude-session-2"}
+    monkeypatch.setattr(
+        runner.RunnerManager,
+        "_unavailable_reason",
+        lambda _self, session: "usage limit" if session.session_id in unavailable else None,
+    )
+    async with _conversation(tmp_path, monkeypatch):
+        agent_id = (
+            await mcp_tools.start(
+                str(caller), prompt=_REQUEST, mode="delegate", model_type=_HAIKU, model_override="user_instruction"
+            )
+        )["session_id"]
+        await _ended(agent_id)
+        before = _conversation_state(agent_id)
+        place.missing = {"opencode"}
+        with pytest.raises(ActionableError):
+            await mcp_tools.start(
+                handoff_from=agent_id, model_type=f"{_HAIKU},opencode:test/model", model_override="user_instruction"
+            )
+        await _ended(agent_id)
+        assert _conversation_state(agent_id) == before and len(place.prompts) == 2
+        with agents_db.connect() as connection:
+            assert agents_db.runnable(connection, float("inf")) == []
+        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        await _ended(agent_id)
+        assert _conversation_state(agent_id)[1] == before[1]
+        assert (await mcp_tools.start(handoff_from=agent_id))["session_id"] == agent_id
+        await _ended(agent_id)
+
+
+@pytest.mark.asyncio
+async def test_handoff_starts_without_a_steward_that_knows_it(
+    caller: pathlib.Path, place: _Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """更新の前から残る常駐は、交代の依頼を持つ担当を始めない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
+    place.release.set()
+    async with _conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(
+            str(caller), prompt=_REQUEST, mode="delegate", model_type=_HAIKU, model_override="user_instruction"
+        )
+        agent_id = started["session_id"]
+        await _ended(agent_id)
+        place.takes = False
+        assert (await mcp_tools.start(handoff_from=agent_id))["session_id"] == agent_id
+        await _ended(agent_id)
 
 
 @pytest.mark.asyncio
