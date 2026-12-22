@@ -15,8 +15,9 @@ from agent_toolkit._agents_server import (
     engine_availability,
     launch_models,
     launch_requests,
-    manager_mode_start,
     manager_types,
+    manager_wait,
+    peer_sessions,
     session_handoff,
     state,
     status_file,
@@ -46,11 +47,9 @@ from agent_toolkit._common import (
     codex_models,
     connection_limit,
     session_launchers,
-    session_registry,
     startup_features,
     task_documents,
     unavailable_candidates,
-    usage_settings,
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
@@ -119,33 +118,6 @@ async def _confirm_prelaunch_failure(*, confirmed: bool = True) -> AsyncGenerato
             )
             await _finish_unstarted_handoff(excluded, error=error)
         raise
-
-
-def _weekly_limit_active(session: SessionState, *, wall_now: float, loop_now: float) -> bool:
-    resume_at = session.usage_limit_resume_at
-    if session.status != "failed" and (session.status != "running" or resume_at is None or resume_at <= loop_now):
-        return False
-    error = (session.pending_result or {}).get("error") if resume_at is not None else session.error
-    if not isinstance(error, dict):
-        return False
-    if session.engine == "claude":
-        limit = session.usage_limit
-        return (
-            error.get("apiErrorStatus") == 429
-            and limit is not None
-            and limit.is_wait_target
-            and limit.limit_type in {"seven_day", "seven_day_opus", "seven_day_sonnet"}
-            and limit.resets_at is not None
-            and limit.resets_at > wall_now
-        )
-    if session.engine != "codex" or error.get("codexErrorInfo") != "usageLimitExceeded":
-        return False
-    usage = error.get("usageLimit")
-    resets = usage.get("resetsAt") if isinstance(usage, dict) and usage.get("type") == "seven_day" else None
-    if isinstance(resets, str):
-        with contextlib.suppress(ValueError, OverflowError, OSError):
-            return usage_settings.deadline(resets) > wall_now
-    return False
 
 
 def _selects_configured_candidates(model_type: str, phase: str | None, launch_kind: LaunchKind) -> bool:
@@ -281,7 +253,7 @@ def effective_recorded_exclusions(
     return {} if all(item in excluded for item in candidates) else excluded
 
 
-class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
+class ManagerStartLifecycle(manager_wait.ManagerWait):
     async def _start_with_admission(
         self,
         model_type: str,
@@ -300,6 +272,19 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
     ) -> manager_types.Started:
         raise NotImplementedError
 
+    def _seat(self) -> str | None:
+        """runnerで動く担当なら、そのIDを返す。  pyfltr: allow-comment"""
+        return None
+
+    async def _peers(self) -> list[peer_sessions.Peer]:
+        launcher = await run_file_operation(self.launcher_session_id)
+        agents = await run_file_operation(peer_sessions.of_agents, launcher, self._state_root(), excluded=self._seat())
+        return [*peer_sessions.of_sessions(self.sessions.values()), *agents]
+
+    def _worker_ids(self, replaces: str | None) -> tuple[str, ...]:
+        """レーン担当の重なりを調べる時に、起動・再開する担当自身とみなすIDを返す。  pyfltr: allow-comment"""
+        return () if replaces is None else (replaces,)
+
     @contextlib.asynccontextmanager
     async def _lane_worker(
         self, prompt: str, cwd: str, launch_kind: LaunchKind, *, replaces: str | None = None, resumed: bool = False
@@ -316,11 +301,10 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
             launcher = self.launcher_session_id()
             if resumed and replaces is not None:
                 held = self.sessions.get(replaces)
-                record = session_registry.registry_directory(self._state_root()) / f"{replaces}.json"
-                launcher = held.launcher_session_id if held is not None else session_launchers.read_launcher(record)
+                launcher = held.launcher_session_id if held is not None else session_launchers.launcher_of(replaces)
             lane = lane_workers.lane_of(lane_workers.Launch(prompt, cwd, launch_kind, launcher))
             if lane is not None:
-                scopes.enter_context(lane_workers.reserve(lane, excluded=() if replaces is None else (replaces,)))
+                scopes.enter_context(lane_workers.reserve(lane, excluded=self._worker_ids(replaces)))
                 reserved = True
 
         try:
@@ -341,16 +325,14 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         needed = set(candidates) | excluded.keys()
         cwd = pathlib.Path(launch["cwd"])
         wall_now = datetime.datetime.now(datetime.UTC).timestamp()
-        loop_now = asyncio.get_running_loop().time()
         # 古い拒否より、後から起動した同じ候補の観測を優先する。pyfltr: allow-comment
-        for session in reversed(self.sessions.values()):
+        for session in reversed(await self._peers()):
             if session.model_type != phase or session.launch_kind != launch_kind or pathlib.Path(session.cwd) != cwd:
                 continue
-            candidate = state.selected_candidate(session)
-            if candidate is not None and candidate in needed:
-                if not _weekly_limit_active(session, wall_now=wall_now, loop_now=loop_now):
+            if session.candidate is not None and session.candidate in needed:
+                if session.weekly_limit_reset is None or session.weekly_limit_reset <= wall_now:
                     return False
-                needed.remove(candidate)
+                needed.remove(session.candidate)
         return not needed and bool(candidates)
 
     async def _resolve_start_candidates(

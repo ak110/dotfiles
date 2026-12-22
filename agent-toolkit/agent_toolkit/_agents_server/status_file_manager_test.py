@@ -43,8 +43,8 @@ async def test_manager_writes_three_launch_kinds_and_removes_waited_result(
         writer.activate()
 
         started = await manager.start("execute", "\n  実装を開始\n続き", str(tmp_path))
-        await manager.start_explore("調査する", str(tmp_path))
-        await manager.start_shell("pytest -q", str(tmp_path), "結果を要約")
+        await manager.start("chores_fast", "調査する", str(tmp_path), launch_kind="explore")
+        await manager.start("chores_fast", "pytest -q", str(tmp_path), launch_kind="shell", label="shell-pytest")
         writer.flush()
         payload = json.loads(writer.path.read_text(encoding="utf-8"))
         assert [item["launch_kind"] for item in payload["sessions"]] == ["delegate", "explore", "shell"]

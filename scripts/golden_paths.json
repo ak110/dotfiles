@@ -200,6 +200,7 @@
         "agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py::test_start_followup_handoff_and_wait",
         "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_start_followup_wait_and_stop",
         "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_every_engine_runs_and_continues_on_the_new_side",
+        "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_handoff_replaces_the_conversation_and_keeps_the_agent",
         "agent-toolkit/agent_toolkit/_agents_server/mcp_stdio_test.py::test_stdio_lists_tools_and_returns_tool_results",
         "agent-toolkit/agent_toolkit/_agents_server/tool_commands_test.py::test_cli_passes_mcp_arguments_and_prints_mcp_result"
       ],

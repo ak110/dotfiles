@@ -230,7 +230,7 @@ async def test_expired_explore_session_resumes_with_original_route_conditions(
             return session
 
         monkeypatch.setattr(backend, "start", fail_first_start)
-        second = await manager.start_explore("探索", str(tmp_path), model_type="review")
+        second = await manager.start("review", "探索", str(tmp_path), launch_kind="explore")
         session = manager.sessions[second["session_id"]]
         _complete(session)
         session.retention_deadline = asyncio.get_running_loop().time() - 1

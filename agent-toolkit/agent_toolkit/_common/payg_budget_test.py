@@ -566,9 +566,12 @@ def test_a_payg_session_that_ended_without_usage_is_noticed(
     monkeypatch.setattr(payg_budget.session_registry, "registry_directory", lambda _root=None: entry.parent)
     monkeypatch.setattr(payg_budget, "_unchanged_files", {})
     info = types.SimpleNamespace(engine="agy", gemini_connection="payg", claude_connection=None, codex_model_provider=None)
+    found = session_registry.Resolution.TERMINAL
     phase = session_registry.Phase.RUNNING
     monkeypatch.setattr(
-        payg_budget.session_registry, "resolve", lambda _session, **_: types.SimpleNamespace(resume_info=info, phase=phase)
+        payg_budget.session_registry,
+        "resolve",
+        lambda _session, **_: types.SimpleNamespace(state=found, resume_info=info, phase=phase),
     )
     assert payg_budget.gemini_models() == (frozenset({"gemini-4-neon"}), "")
 

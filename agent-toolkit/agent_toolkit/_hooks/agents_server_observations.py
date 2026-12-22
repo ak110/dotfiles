@@ -435,7 +435,7 @@ def _record_child_session_cwds(session_id: str, structured: dict, tool_input: di
         for remote_id, cwd in pairs
         if shared_layout.valid_session_id(remote_id)
         and _is_nonempty_absolute_cwd(cwd)
-        and session_launchers.read_launcher(directory / f"{remote_id}.json") == session_id
+        and session_launchers.launcher_of(remote_id) == session_id
     ]
     if not pairs:
         return

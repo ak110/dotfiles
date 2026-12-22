@@ -13,9 +13,11 @@ from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._common import (
+    agents_db,
     derived_index,
     model_pricing,
     payg_ledgers,
+    registry_index,
     session_cost,
     session_record_paths,
     session_registry,
@@ -279,7 +281,31 @@ def _payg_sessions(
         readable = readable and info.readable
         if _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
             sessions[session_id] = previously_selected
+    for session_id, updated_at, info in _runner_registrations(state_root):
+        selected = updated_at >= start_ts
+        if (selected or session_id in recorded_ids) and _is_payg_record(
+            info, engine=engine, codex_payg_provider=codex_payg_provider
+        ):
+            sessions[session_id] = selected
     return sessions, readable
+
+
+def _runner_registrations(state_root: pathlib.Path | None) -> list[tuple[str, float, _Registration]]:
+    """runnerの担当の会話のIDと、最後の更新の時刻と、使っている接続を返す。  pyfltr: allow-comment
+
+    交代の前の会話の接続は残らないため、今の会話と同じとみなす。
+    """
+    found: list[tuple[str, float, _Registration]] = []
+    for conversation in registry_index.runner_conversations(state_root):
+        resolution = session_registry.resolve_conversation(conversation, state_root=state_root)
+        info = resolution.resume_info
+        if info is None or resolution.recorded_at is None:
+            continue
+        registration = _Registration(
+            True, info.engine, info.claude_connection, info.gemini_connection, info.codex_model_provider
+        )
+        found.append((conversation, datetime.datetime.fromisoformat(resolution.recorded_at).timestamp(), registration))
+    return found
 
 
 class Tracked(NamedTuple):
@@ -330,7 +356,7 @@ def weekly_payg_spend_usd(
     """
     if engine not in ENGINES or (engine == "codex" and not codex_payg_provider):
         return 0.0
-    if not session_registry.registry_directory(state_root).is_dir():
+    if not session_registry.registry_directory(state_root).is_dir() and not agents_db.exists(state_root):
         return 0.0
     start = week_start_jst(now)
     end = start + datetime.timedelta(days=7)
@@ -580,7 +606,7 @@ def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], tuple[T, bo
 
 def _is_terminal(session_id: str) -> bool:
     """終了の推定はプロセスの生死で変わり、登録簿のファイルは変わらないため、毎回調べる。  pyfltr: allow-comment"""
-    return session_registry.resolve(session_id).phase in session_registry.END_PHASES
+    return session_registry.resolve_conversation(session_id).phase in session_registry.END_PHASES
 
 
 def _gemini_record_models(path: pathlib.Path) -> tuple[set[str] | None, bool]:
@@ -609,6 +635,11 @@ def gemini_models() -> tuple[frozenset[str], str]:
             if path.stem in recorded or path.stat().st_mtime < start:
                 continue
             if _is_payg_record(_registration(path, None), engine="gemini", codex_payg_provider="") and _is_terminal(path.stem):
+                return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
+        for session_id, updated_at, info in _runner_registrations(None):
+            if session_id in recorded or updated_at < start:
+                continue
+            if _is_payg_record(info, engine="gemini", codex_payg_provider="") and _is_terminal(session_id):
                 return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
     except OSError, ValueError:
         return frozenset(), "agyの使用量を取得できません。"

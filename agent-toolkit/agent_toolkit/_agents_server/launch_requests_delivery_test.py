@@ -119,8 +119,10 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
     )
     async with _manager_with_fake(engine) as (manager, backend):
         started = await manager.start("plan", "起動本文", str(tmp_path))
-        await manager.start_explore("探索本文", str(tmp_path))
-        await manager.start_shell("make test", str(tmp_path), "終了状態だけ")
+        await manager.start("chores_fast", "探索本文", str(tmp_path), launch_kind="explore")
+        await manager.start(
+            "chores_fast", tool_descriptions.shell_prompt("make test", "終了状態だけ"), str(tmp_path), launch_kind="shell"
+        )
         session_id = str(started["session_id"])
         await manager.send_message(session_id, "継続本文", timeout=1)
 

@@ -24,7 +24,7 @@ from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk.loop import state_file as _loop_state
 lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
-lazy from agent_toolkit._common import session_activity, session_launchers, session_registry, session_state
+lazy from agent_toolkit._common import session_activity, session_launchers, session_state
 
 KEY = WI_OWNER_KEY
 LEGACY_KEY = WI_LEASE_KEY
@@ -457,7 +457,7 @@ def launched_from(sessions: Iterable[str], targets: frozenset[str]) -> bool:
         seen = {start}
         current = start
         for _ in range(_DELEGATOR_DEPTH):
-            launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
+            launcher = session_launchers.launcher_of(current)
             if launcher is None or launcher in seen:
                 break
             if launcher in targets:

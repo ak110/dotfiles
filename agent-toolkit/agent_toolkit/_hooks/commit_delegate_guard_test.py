@@ -77,10 +77,10 @@ def test_blocks_running_runner_agents_of_the_own_conversation(tmp_path: pathlib.
         agents_db,
         "launched",
         lambda: [
-            agents_db.Launched("a2-running", None, _OWN, str(tree), "調べ", True),
-            agents_db.Launched("a2-ended", None, _OWN, str(tree), "", False),
-            agents_db.Launched("a2-elsewhere", None, _OWN, str(other), "", True),
-            agents_db.Launched("a2-foreign", None, _OTHER, str(tree), "", True),
+            agents_db.Launched("a2-running", None, (), _OWN, str(tree), "調べ", "", "active", True, False),
+            agents_db.Launched("a2-ended", None, (), _OWN, str(tree), "", "", "done", False, False),
+            agents_db.Launched("a2-elsewhere", None, (), _OWN, str(other), "", "", "active", True, False),
+            agents_db.Launched("a2-foreign", None, (), _OTHER, str(tree), "", "", "active", True, False),
         ],
     )
     finding = commit_delegate_guard.inspect(tree, {"CLAUDE_CODE_SESSION_ID": _OWN})

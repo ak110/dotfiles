@@ -75,7 +75,7 @@ def acquire(
 ) -> Connection | None:
     if conversation_id:
         if previous is None:
-            info = session_registry.resolve(conversation_id).resume_info
+            info = session_registry.resolve_conversation(conversation_id).resume_info
             previous = info.gemini_connection if info else None
         kind = previous or "subscription"
     else:

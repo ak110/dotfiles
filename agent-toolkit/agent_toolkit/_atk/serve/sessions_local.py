@@ -130,7 +130,9 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
     )
     entries = []
     # runnerで動く担当は、起動の応答のIDと会話のIDが違う。  # pyfltr: allow-comment
-    runner_labels = {agent.conversation_id: agent.label for agent in agents_db.launched(context.state_dir)}
+    runner_labels = {
+        conversation: agent.label for agent in agents_db.launched(context.state_dir) for conversation in agent.conversations
+    }
     for entry, _ in kept:
         parent = links.get(entry.path)
         label = (

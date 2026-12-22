@@ -734,6 +734,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             session_registry.LaunchInfo.of(resume_state).apply_to(session)
             session.model_output_observed = model_output_observed
             session.startup_profile = resume_state.startup_profile
+            session.model_override_record = resume_state.model_override_record
             session.result_contract_recovery_consumed = (
                 supersede_interruption and resume_state.result_contract_recovery_consumed
             )

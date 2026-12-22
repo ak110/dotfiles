@@ -228,12 +228,7 @@ async def test_start_rejects_missing_and_mixed_mode_inputs_before_creating_sessi
     inputs: dict[str, Any],
     named: str,
 ) -> None:
-    manager = SimpleNamespace(
-        start=AsyncMock(),
-        start_explore=AsyncMock(),
-        start_write=AsyncMock(),
-        start_shell=AsyncMock(),
-    )
+    manager = SimpleNamespace(start=AsyncMock())
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
 
     with pytest.raises(ToolError) as raised:
@@ -244,8 +239,7 @@ async def test_start_rejects_missing_and_mixed_mode_inputs_before_creating_sessi
     assert "委譲先は起動していない" in body
     assert NEXT_ACTION_PREFIX in body
     assert "最小の呼び出し例" in body
-    for method in (manager.start, manager.start_explore, manager.start_write, manager.start_shell):
-        method.assert_not_awaited()
+    manager.start.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -261,12 +255,7 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, model_type: str, mode: str
 ) -> None:
     response = {"session_id": "unexpected", "status": "running", "label": "担当"}
-    manager = SimpleNamespace(
-        start=AsyncMock(return_value=response),
-        start_explore=AsyncMock(return_value=response),
-        start_write=AsyncMock(return_value=response),
-        start_shell=AsyncMock(return_value=response),
-    )
+    manager = SimpleNamespace(start=AsyncMock(return_value=response))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     inputs = {"command": "git status", "summary_policy": "終了状態"} if mode == "shell" else {"prompt": "調査"}
 
@@ -288,8 +277,7 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
     ):
         assert name in body
     assert "`write`" not in body
-    for method in (manager.start, manager.start_explore, manager.start_write, manager.start_shell):
-        method.assert_not_awaited()
+    manager.start.assert_not_awaited()
 
 
 @pytest.mark.parametrize("mode", ["delegate", "explore", "write", "shell"])
@@ -382,7 +370,7 @@ async def test_direct_override_refused_before_backend_start(
     reason: Literal["observation"] | None,
     evidence: str | None,
 ) -> None:
-    manager = SimpleNamespace(start_explore=AsyncMock())
+    manager = SimpleNamespace(start=AsyncMock())
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     with pytest.raises(ActionableError, match="model_override|haiku"):
         await mcp_tools.start(
@@ -393,7 +381,7 @@ async def test_direct_override_refused_before_backend_start(
             model_override=reason,
             model_override_evidence=evidence,
         )
-    manager.start_explore.assert_not_awaited()
+    manager.start.assert_not_awaited()
 
 
 @pytest.mark.parametrize("route", ["delegate", "write", "task"])

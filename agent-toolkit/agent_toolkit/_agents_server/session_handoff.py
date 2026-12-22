@@ -22,7 +22,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp.creation import find_session_temp
-from agent_toolkit._common import delegated_session, plugin_environment, process_tree, runtime_environment
+from agent_toolkit._common import agents_db, delegated_session, plugin_environment, process_tree, runtime_environment
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 
@@ -282,6 +282,20 @@ def _handoff_lines(original: str, notice: str, history: str) -> list[str]:
     return lines
 
 
+def _children_instruction() -> str:
+    if runtime_environment.environment().get(agents_db.AGENT_ENV):
+        return (
+            "前任が起動した担当は、そのままこの会話の担当として続く。"
+            "`atk agents list`で確かめ、通知と結果は`atk agents wait`で受け取り、`show`と`send_message`も使える。"
+        )
+    return (
+        "同じ管理サービスで引き継いだ直属の子の通知と終了結果は、この起動が委譲元へ返った後にMCPの`collect_handoff`で回収する。"
+        "初回はcollection_seq=1を控え、応答が欠けたら同じ番号、通知・結果を受け取って次に進む時は次の番号を使う。"
+        "回収結果のsession_idに限り`show`と`send_message`を使える。"
+        "後任自身が起動した子には通常どおり`atk agents wait`を使う。"
+    )
+
+
 def _prepare_record_prompt(session: SessionState | SessionResumeState, record: pathlib.Path | None, notice: str) -> str:
     original, path, history = _handoff_input(session.prompt)
     handoff = pathlib.Path(path) if path is not None else None
@@ -312,9 +326,7 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
     lines += [
         "会話の原本と利用できる引き継ぎ記録から、最新の追送・認可と終端までの進捗を確かめる。"
         "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
-        "同じ管理サービスの直属の子は、この起動が委譲元に返った後にMCPの`collect_handoff`で未回収の通知と結果を受け取る。"
-        "初回はcollection_seq=1を控え、応答が欠けたら同じ番号、通知・結果を受け取って次に進む時は次の番号を使う。"
-        "回収結果のsession_idに限り`show`と`send_message`を使える。",
+        _children_instruction(),
     ]
     if record is not None:
         lines.append(f"会話の原本: {record.resolve()}")
@@ -339,10 +351,7 @@ def compose_prompt(
         lines += [_record_instruction(pathlib.Path(path))]
     lines += [
         f"前任session: {session.session_id}",
-        "同じ管理サービスで引き継いだ直属の子の通知と終了結果はMCPの`collect_handoff`で回収する。"
-        "初回はcollection_seq=1を控え、応答が欠けたら同じ番号、通知・結果を受け取って次に進む時は次の番号を使う。"
-        "引き継ぎ起動が委譲元へ返った後に使う。回収結果のsession_idに限り`show`と`send_message`を使える。"
-        "後任自身が起動した子には通常どおり`atk agents wait`を使う。",
+        _children_instruction(),
         f"前任engine: {session.engine}",
         f"終了状態: {session.status}",
         f"終了理由: {json.dumps(predecessor_error(session), ensure_ascii=False)}",

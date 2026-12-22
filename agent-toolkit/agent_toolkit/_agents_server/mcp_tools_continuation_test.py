@@ -298,7 +298,7 @@ async def test_unclassified_contract_can_be_read_before_first_turn(
     request = "原稿を読み、体裁を確かめる。外に公開しない。"
 
     class FirstTurn:
-        async def start_explore(self, prompt: str, _cwd: str, **_options: object) -> dict[str, str]:
+        async def start(self, _model_type: str, prompt: str, _cwd: str, **_options: object) -> dict[str, str]:
             path = delegated_session.prompt_own_contract_path(prompt, managed_temp.temp_root_path())
             assert path is not None
             assert all(heading in path.read_text(encoding="utf-8") for heading in ("目的", "完遂事項", "守る制約"))

@@ -206,7 +206,7 @@ def _lane_worker(scene: _Scene) -> object:
     entry = types.SimpleNamespace(cwd=str(scene.root), pending=True, claimed=False, launcher=None)
     scene.set(lane_workers, "_lanes", list)
     scene.set(lane_workers, "lane_of", lambda *_a: lane)
-    scene.set(registry_index, "entries", lambda: {_ID: entry})
+    scene.set(registry_index, "entries", lambda _root=None: {_ID: entry})
     return lane_workers._running_worker(typing.cast(typing.Any, lane), ()) == _ID
 
 

@@ -200,7 +200,7 @@ def test_daily_sweep_skips_protected_area_but_still_checks_other_areas(monkeypat
     protected = _area("session-keep", days=8, files={"nested/payload.txt": "keep"})
     expired = _area("expired-abc", days=8)
     fresh = _area("fresh-abc", days=1)
-    monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda: ["keep"])
+    monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda *_: ["keep"])
     monkeypatch.setattr(sweep.creation, "find_session_temp", lambda _identifier: protected)
     monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 800, 200))
     walks = _count_walks(monkeypatch)

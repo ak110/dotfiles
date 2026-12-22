@@ -146,6 +146,13 @@ MUTANTS = (
         ("test_every_kill_and_arrival_keeps_requests_and_results[send-held]",),
     ),
     Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "forget-conversation",
+        "性質3: 実行した依頼の結果が届かない",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[replace]",),
+    ),
+    Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "rebase-prefers-local",

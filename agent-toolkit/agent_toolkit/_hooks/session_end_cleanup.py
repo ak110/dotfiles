@@ -86,7 +86,7 @@ def main(payload_text: str) -> int:
     with contextlib.suppress(OSError, ValueError):
         area = creation.find_session_temp(session_id) if session_id is not None else None
 
-        if area is not None and not sweep.has_live_owner(area) and session_id not in registry_index.pending_session_ids():
+        if area is not None and not sweep.has_live_owner(area) and session_id not in registry_index.pending_conversations():
             cleaned = resources.cleanup_regenerable(area, references=functools.cache(resources.process_references))
             resources.log_retained(cleaned["retained"])
     if not discarded or session_id is None:

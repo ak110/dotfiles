@@ -1,5 +1,5 @@
 ---
-verified-digest: da561460f9d02a19becb454e6c1dc990c14834017e42095ac168e3c02d0880a9
+verified-digest: de345a4cff79088ba0e7a69c167dc30db72b0bed5ea11a1dc9d3be955d84a375
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -62,7 +62,10 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 - 自動再開の待ちを確かめる間隔（`_agents_server/service_context_test.py`）。
 - 書き手が落ちて残った担当を待機の対象から外す判定と、引き継ぎの起動の失敗の記録（`_agents_server/delegation_flow_e2e_test.py`、`_agents_server/service_handoff_test.py`）。
 - runnerで動く担当（IDが`a2-`で始まる）の結果の受け取りと、登録簿の解決（`_agents_server/runner_interleaving_test.py`、`_agents_server/runner_client_test.py`）。
-  状態ファイルと案内の記録を使わず、移譲の対象にもならない。
+  状態ファイルと案内の記録を使わない。
+  `handoff_from`ではIDを変えずに、結果と所有を交代を頼んだ側へ移すため、このモデルの引き取りと後任の予約を通らない。
+  `runner-agent-interleavings`の「交代」の場面が確かめるのは、起動したのと同じ会話が頼む交代の順序だけである。
+  所有が別の会話へ移る交代と、前の所有者の待機との重なりは、どちらの網羅検査も確かめない。
 
 ## 検査が働く証拠
 

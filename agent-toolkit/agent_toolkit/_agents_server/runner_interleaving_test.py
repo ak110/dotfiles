@@ -20,7 +20,16 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import claude, conversation_inputs, runner, runner_wait, state, steward, wait_output
+from agent_toolkit._agents_server import (
+    claude,
+    conversation_inputs,
+    runner,
+    runner_wait,
+    session_handoff,
+    state,
+    steward,
+    wait_output,
+)
 from agent_toolkit._common import agents_db, session_record_paths
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
@@ -29,12 +38,20 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "") == "all"
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
-    ("resend-taken", "drop-late-send", "leave-open-on-close", "consume-before-print", "drop-previous-result"),
+    (
+        "resend-taken",
+        "drop-late-send",
+        "leave-open-on-close",
+        "consume-before-print",
+        "drop-previous-result",
+        "forget-conversation",
+    ),
 )
 _AGENT = "a2-model"
 _MAX_RUNS = 8
 _WAITS = ("wait", "wait-killed-before-print", "wait-killed-after-print")
 _TOKENS = ("依頼その1", "依頼その2")
+_OVERRIDE = "モデル設定の上書き: 工程=explore; 指定値=claude:haiku/low; 区分=user_instruction。"
 
 
 class _Killed(BaseException):
@@ -56,8 +73,8 @@ class _World:
     dead: bool = False
     arrived: bool = False
     posted: int | None = None
-    shown: Counter[int] = dataclasses.field(default_factory=Counter)
-    """待機が出力した結果の、turnごとの回数。  pyfltr: allow-comment"""
+    shown: Counter[tuple[int, str]] = dataclasses.field(default_factory=Counter)
+    """待機が出力した結果の、turnと返答ごとの回数。交代の後の会話では、turnの番号が1から始まる。  pyfltr: allow-comment"""
 
     def alive(self) -> None:
         if self.dead:
@@ -66,7 +83,7 @@ class _World:
     def cross(self) -> None:
         """書き込みの直前と直後の1か所を通る。  pyfltr: allow-comment"""
         self.alive()
-        if self.boundary == self.arrives and not self.arrived:
+        if not self.arrived and (self.boundary == self.arrives or self.operation == "replace" and self.boundary > self.arrives):
             self.arrive()
         if self.boundary == self.kill_at:
             self.boundary += 1
@@ -75,6 +92,14 @@ class _World:
         self.boundary += 1
 
     def arrive(self) -> None:
+        if self.operation == "replace":
+            # 動作中の担当の交代は断られるので、終わるまで頼み直す。  # pyfltr: allow-comment
+            # 始まらずに閉じた担当の交代は、断られたままになる。  # pyfltr: allow-comment
+            self.posted = _request_replacement()
+            with _writes_uncounted(), agents_db.connect() as connection:
+                agent = agents_db.agent(connection, _AGENT)
+            self.arrived = self.posted is not None or agent is not None and agent["state"] == "closed"
+            return
         self.arrived = True
         if self.operation in _WAITS:
             self.wait(self.operation)
@@ -95,7 +120,7 @@ class _World:
         def show(rows: list[dict[str, Any]]) -> None:
             if operation == "wait-killed-before-print":
                 raise _Killed
-            self.shown.update(row["turn_seq"] for row in rows if "turn_seq" in row)
+            self.shown.update((row["turn_seq"], row["agent_message"]) for row in rows if "turn_seq" in row)
             if operation == "wait-killed-after-print":
                 raise _Killed
 
@@ -113,6 +138,21 @@ class _World:
         self.executed.update(token for token in _TOKENS if token in prompt)
         with self.record.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"type": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n")
+
+
+def _request_replacement() -> int | None:
+    with _writes_uncounted(), agents_db.connect() as connection:
+        return agents_db.request_replacement(
+            connection,
+            _AGENT,
+            {"instruction": _TOKENS[1]},
+            owner_root="root",
+            owner_writer="root.json",
+            launcher="launcher",
+            parent_id=None,
+            caller=None,
+            plugin_root="/plugin",
+        )
 
 
 _transaction = agents_db.transaction
@@ -182,6 +222,10 @@ class _Engine(FakeBackend):
     async def start(self, prompt: str, *args: Any, **kwargs: Any) -> state.SessionState:
         self.world.deliver(prompt)
         session = await super().start(prompt, *args, **kwargs)
+        if _TOKENS[1] in prompt:
+            del self.sessions[session.session_id]
+            session.session_id = "replaced-session"
+            self.sessions[session.session_id] = session
         self._run_turn(session)
         return session
 
@@ -225,7 +269,13 @@ def _create() -> None:
             cwd=str(pathlib.Path.cwd()),
             caller={"environment": dict(os.environ), "cwd": str(pathlib.Path.cwd()), "parent_settings": None},
             plugin_root="/plugin",
-            launch={"mode": "explore", "prompt": _TOKENS[0], "model_type": "claude:haiku/low", "label": "l"},
+            launch={
+                "mode": "explore",
+                "prompt": _TOKENS[0],
+                "model_type": "claude:haiku/low",
+                "label": "l",
+                "model_override_record": _OVERRIDE,
+            },
             row={
                 "session_id": _AGENT,
                 "turn_seq": 1,
@@ -280,22 +330,25 @@ def _violations(world: _World) -> list[str]:
     if pending := [row["kind"] for row in messages if row["kind"] in agents_db.REQUESTS and row["consumed_at"] is None]:
         found.append(f"性質2: 返答のない依頼が残った {pending}")
     for row in messages:
-        if row["kind"] not in {"start", "send"} or row["response"] is None:
+        if row["kind"] not in {"start", "replace", "send"} or row["response"] is None:
             continue
-        token = json.loads(row["body"])["prompt"]
+        token = _TOKENS[1] if row["kind"] == "replace" else json.loads(row["body"])["prompt"]
         if "message" not in (json.loads(row["response"]).get("error") or {}) and world.executed[token] != 1:
             found.append(f"性質2: 受け付けた依頼を実行していない {token}")
     if remaining := world.wait():
         found.append(f"性質6: 終わった担当が待機の対象に残った {remaining}")
     for result in results:
-        times = world.shown[result["turn_seq"]]
+        times = world.shown[result["turn_seq"], result["agent_message"]]
         if times == 0 or times > (2 if world.operation == "wait-killed-after-print" else 1):
             found.append(f"性質6: turn {result['turn_seq']}の結果を待機が{times}回出力した")
-    if len(results) != len({result["turn_seq"] for result in results}):
+    if len(results) != len(
+        {(result["turn_seq"], world.operation == "replace" and result["agent_message"]) for result in results}
+    ):
         found.append("性質3: 同じturnの結果が2つある")
     stopped = world.posted is not None and world.operation in {"interrupt", "stop", "close"}
     refused_start = any(
-        row["kind"] == "start" and row["response"] is not None and "error" in json.loads(row["response"]) for row in messages
+        row["kind"] in agents_db.OPENINGS and row["response"] is not None and "error" in json.loads(row["response"])
+        for row in messages
     )
     if world.executed and not stopped and not refused_start:
         shown = results[-1]["agent_message"] if results else ""
@@ -325,6 +378,7 @@ def _simulated(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -
         return self._backends.setdefault(engine, _Engine(self.sessions, self._condition, _world))  # ty: ignore[no-matching-overload]
 
     monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "引き継ぎ")
     monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation: (_record_path(),))
     _apply_mutant(monkeypatch)
 
@@ -363,6 +417,10 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             interleaving_mutants.replace(
                 monkeypatch, agents_db, "add_result", _MUTANT, lambda _original: lambda *_arguments: None
             )
+        case "forget-conversation":
+            interleaving_mutants.replace(
+                monkeypatch, agents_db, "_remember_conversation", _MUTANT, lambda _original: lambda *_arguments: None
+            )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)
 
@@ -391,6 +449,7 @@ def _consume_first(original: Any) -> Any:
 def _clear() -> None:
     with agents_db.connect() as connection:
         connection.execute("DELETE FROM messages")
+        connection.execute("DELETE FROM conversations")
         connection.execute("DELETE FROM agents")
 
 
@@ -399,7 +458,7 @@ def _clear() -> None:
     "operation",
     [
         pytest.param(name, marks=HEAVY_SCENARIO_MARKS)
-        for name in ("none", "send", "send-held", "interrupt", "stop", "close", *_WAITS)
+        for name in ("none", "send", "send-held", "replace", "interrupt", "stop", "close", *_WAITS)
     ],
 )
 def test_every_kill_and_arrival_keeps_requests_and_results(
@@ -415,6 +474,8 @@ def test_every_kill_and_arrival_keeps_requests_and_results(
         world.record.touch()
         _clear()
         violations = _run(world)
+        if operation == "replace" and kill_at is None:
+            assert world.executed[_TOKENS[1]] == 1, "交代した会話が始まっていない"
         assert not violations, f"{operation} 届く位置={arrives} 止める位置={kill_at}: {'; '.join(violations)}"
         return world.boundary
 

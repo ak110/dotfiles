@@ -103,15 +103,15 @@ async def test_model_rejection_applies_across_shell_and_explore(
         )
         _install_backend(manager, "codex", delayed)
 
-        await manager.start_shell("make test", str(tmp_path), "終了状態だけ")
+        await manager.start("chores_fast", "make test", str(tmp_path), launch_kind="shell")
         failure_release.set()
         await asyncio.gather(*delayed.pending)
         await manager.wait()
         available = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "codex", available)
 
-        explored = await manager.start_explore("探索", str(tmp_path))
-        shell = await manager.start_shell("make test", str(tmp_path), "終了状態だけ")
+        explored = await manager.start("chores_fast", "探索", str(tmp_path), launch_kind="explore")
+        shell = await manager.start("chores_fast", "make test", str(tmp_path), launch_kind="shell")
 
         assert explored["model"] == "second"
         assert shell["model"] == "second"
