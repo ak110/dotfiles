@@ -152,7 +152,7 @@ def _automated_expired_states(
             protected_ids |= protected_sessions()
     except OSError, ValueError:
         return []
-    finished = {session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED}
+    finished = session_registry.END_PHASES | session_registry.RELEASED_PHASES
     expired: list[tuple[pathlib.Path, str]] = []
     for path in candidates:
         sid = session_id_from_state_filename(path.name)
@@ -166,7 +166,7 @@ def _automated_expired_states(
         )
         if not is_automated:
             continue
-        if in_registry and session_registry.resolve(sid, state_root=state_root).state not in finished:
+        if in_registry and session_registry.resolve(sid, state_root=state_root).phase not in finished:
             continue
         expired.append((path, sid))
     return expired

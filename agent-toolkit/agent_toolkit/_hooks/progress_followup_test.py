@@ -418,11 +418,10 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
             session_registry.Resolution.TERMINAL, resume_info=old_info, owner_root_session_id="root"
         ),
         "new": SimpleNamespace(
-            state=session_registry.Resolution.RUNNING,
+            phase=session_registry.Phase.RUNNING,
             resume_info=live_info,
             handoff_info=None,
             live_executors=(SimpleNamespace(pid=1),),
-            resume_pending=False,
             owner_root_session_id="root",
         ),
     }

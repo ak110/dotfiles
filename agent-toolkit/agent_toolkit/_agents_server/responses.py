@@ -432,8 +432,8 @@ class ManagerResponses(manager_base.ManagerBase):
             )
         if resolution is None:
             resolution = await run_file_operation(session_registry.resolve, session_id)
-        if resolution.state is session_registry.Resolution.RELEASED:
-            reason = "retention expired" if resolution.released_reason == "retention_expired" else "stopped"
+        if resolution.phase in session_registry.RELEASED_PHASES:
+            reason = "retention expired" if resolution.phase is session_registry.Phase.EXPIRED else "stopped"
             message = (
                 f"unknown {label}: {session_id}; released by the owning agents_server ({reason}, "
                 f"{display_time.format_display_iso(resolution.released_at or '')}); "

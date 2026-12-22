@@ -95,7 +95,7 @@ class ServiceHandoff:
             active = True
         elif middle is None:
             resolution = await run_file_operation(session_registry.resolve, previous, state_root=self.directory.parent.parent)
-            active = resolution.state is session_registry.Resolution.RUNNING
+            active = resolution.phase in session_registry.ACTIVE_PHASES
         else:
             active = False
         if active:
@@ -147,7 +147,7 @@ class ServiceHandoff:
                     previous = (
                         existing.owner if existing is not None else await run_file_operation(self._physical_parent, target)
                     )
-                    if observed.released_reason == "stopped" or previous is None:
+                    if observed.phase is session_registry.Phase.STOPPED or previous is None:
                         skipped.append({"session_id": target, "reason": "破棄済み" if previous else "存在しない"})
                         continue
                     if previous == successor:

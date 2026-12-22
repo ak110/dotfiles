@@ -350,8 +350,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             child_id: entry.recorded_turn_seq
             for child_id, entry in resolutions.items()
             if entry.recorded_turn_seq is not None
-            and not entry.resume_pending
-            and entry.state in {session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED}
+            and entry.phase in session_registry.END_PHASES | session_registry.RELEASED_PHASES
         }
         delivered: set[str] = set()
         if writer is not None and tracked_turns and shared_layout.valid_session_id(session.session_id):
@@ -367,7 +366,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 current = await run_file_operation(session_registry.resolve, child_id)
                 if session.pending_result is not own_pending:
                     return
-                if current.resume_pending or current.recorded_turn_seq != tracked_turns[child_id]:
+                if current.phase is session_registry.Phase.RESUMING or current.recorded_turn_seq != tracked_turns[child_id]:
                     delivered.remove(child_id)
                     continue
                 if session.engine == "claude" and not still_tracking(child_id):
@@ -396,14 +395,14 @@ class ManagerResume(manager_registry.ManagerRegistry):
         terminal = {
             session_id
             for session_id, resolution in resolutions.items()
-            if resolution.state is session_registry.Resolution.TERMINAL and session_id not in delivered
+            if resolution.phase in session_registry.END_PHASES and session_id not in delivered
         }
         unobserved: set[str] = set()
         for session_id, resolution in resolutions.items():
-            if session_id in delivered or resolution.state not in {
-                session_registry.Resolution.MISSING,
-                session_registry.Resolution.RELEASED,
-                session_registry.Resolution.UNREADABLE,
+            if session_id in delivered or resolution.phase not in {
+                session_registry.Phase.MISSING,
+                session_registry.Phase.UNREADABLE,
+                *session_registry.RELEASED_PHASES,
             }:
                 continue
 

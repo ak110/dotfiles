@@ -3,7 +3,6 @@ import concurrent.futures
 import json
 import os
 import threading
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -123,7 +122,7 @@ async def test_partial_batch_transfer_refreshes_statusline(tmp_path, monkeypatch
     def resolve(child, **_):
         if child == "second" and not conflict:
             raise OSError("状態を読み取れない")
-        return SimpleNamespace(released_reason=None)
+        return session_registry.SessionResolution(session_registry.Resolution.RUNNING)
 
     monkeypatch.setattr(session_registry, "resolve", resolve)
     move = ownership.move

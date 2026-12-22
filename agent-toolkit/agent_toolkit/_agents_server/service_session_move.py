@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
     service_state,
     service_turns,
     shared_layout,
+    turn_state,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_move_pacing import UnsentMoveFailure, move_identity
@@ -504,12 +505,8 @@ class ServiceSessionMove:
             and manager.sessions.get(identifier) is session
             and session.turn_seq == source.turn_seq
             and session.turn_id == source.turn_id
-            and session.terminal
+            and session.phase in {turn_state.TurnPhase.UNCLOSED, turn_state.TurnPhase.ENDED}
             and self._ended_turn(session)
-            and not session.awaiting_auto_resume
-            and not session.turn_start_ambiguous
-            and not session.effort_resuming
-            and session.effort_resume_turn != session.turn_seq
             and not session.registration_pending
             and not session.live_tasks
             and not session.live_child_session_ids
@@ -523,26 +520,35 @@ class ServiceSessionMove:
 
     def _registry_confirms_transferred(self, record: session_registry.SessionResolution, turn_seq: int) -> bool:
         old_instance = self.target.get("server_instance")
-        if record.resume_pending or not old_instance or not record.server_instance or record.recorded_turn_seq is None:
+        if (
+            record.phase is session_registry.Phase.RESUMING
+            or not old_instance
+            or not record.server_instance
+            or record.recorded_turn_seq is None
+        ):
             return False
         if record.server_instance == old_instance or record.recorded_turn_seq < turn_seq:
             return False
-        if record.state is session_registry.Resolution.RELEASED:
-            return record.released_reason is not None and record.released_at is not None
-        return record.state in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RUNNING) and (
-            record.owner_process is not None or record.inferred_terminal
+        if record.phase in session_registry.RELEASED_PHASES:
+            return record.released_at is not None
+        return record.phase is session_registry.Phase.INFERRED_END or (
+            record.phase in {session_registry.Phase.ENDED, session_registry.Phase.RUNNING} and record.owner_process is not None
         )
 
     def _registry_excludes_failed_move(self, record: session_registry.SessionResolution, turn_seq: int) -> bool:
         if self._registry_confirms_transferred(record, turn_seq):
             return True
         old_instance = self.target.get("server_instance")
-        if record.resume_pending or not old_instance or not record.server_instance or record.recorded_turn_seq is None:
+        if (
+            record.phase is session_registry.Phase.RESUMING
+            or not old_instance
+            or not record.server_instance
+            or record.recorded_turn_seq is None
+        ):
             return False
         return (
-            record.state is session_registry.Resolution.RELEASED
+            record.phase in session_registry.RELEASED_PHASES
             and record.recorded_turn_seq >= turn_seq
-            and record.released_reason is not None
             and record.released_at is not None
         )
 
@@ -714,9 +720,7 @@ class ServiceSessionMove:
         identifier = source.session.session_id
         record = await run_file_operation(session_registry.resolve, identifier, state_root=self.directory.parent.parent)
         if (
-            record.state is not session_registry.Resolution.TERMINAL
-            or record.inferred_terminal
-            or record.resume_pending
+            record.phase is not session_registry.Phase.ENDED
             or identifier in manager._pending_resumes
             or not record.server_instance
             or record.server_instance != self.target.get("server_instance")

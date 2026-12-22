@@ -12,8 +12,10 @@ from typing import Any, Literal, Protocol, TypedDict
 from agent_toolkit._common import reclaim_records
 from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
 from agent_toolkit._common.session_registry_state import (
+    ACTIVE_PHASES,
     RELEASED_INFO_KEYS,
     RELEASED_RESUME_KEYS,
+    Phase,
     Resolution,
     RunningOwnership,
 )
@@ -259,9 +261,25 @@ class SessionResolution:
     resume_pending: bool = False
     recorded_at: str | None = None
 
+    @property
+    def phase(self) -> Phase:
+        if self.resume_pending:
+            return Phase.RESUMING
+        match self.state:
+            case Resolution.RUNNING:
+                return Phase.RUNNING
+            case Resolution.TERMINAL:
+                return Phase.INFERRED_END if self.inferred_terminal else Phase.ENDED
+            case Resolution.RELEASED:
+                return Phase.STOPPED if self.released_reason == "stopped" else Phase.EXPIRED
+            case Resolution.MISSING:
+                return Phase.MISSING
+            case Resolution.UNREADABLE:
+                return Phase.UNREADABLE
+
 
 def running_ownership(resolution: SessionResolution, *, writer_alive: bool) -> RunningOwnership | None:
-    if resolution.state is not Resolution.RUNNING:
+    if resolution.phase not in ACTIVE_PHASES:
         return None
     if writer_alive:
         return RunningOwnership.OWNED

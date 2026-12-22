@@ -1,5 +1,5 @@
 ---
-verified-digest: c58ecfda90f3fd45cc5b2f3c71fbfc7b0127ed150755bc10ab06de6e5943e3f4
+verified-digest: fb3bb17758c871cc6774bf512c74d6b8e1d3570fa068f02a182b4d9612e93d2d
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -158,6 +158,10 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 Linuxで68件を実行して違反はなかった。
 性質とモデルは変えていない。
 配布物の選び方は`service_forward_distribution_test.py`の単体の試験が確かめる。
+
+2026年12月22日、`service_adoption.py`・`service_session_move.py`の終了の判定を、登録簿とturnの区分へまとめた（WI 20261222-114526-002）。
+Linuxで68件を実行して違反はなかった。
+性質とモデルは変えていない。
 
 2026年12月22日、`start`の応答を最初の生存確認の失敗から210秒まで待つよう変えた（WI 20261222-105318-001）。
 Linuxで68件を実行して違反はなかった。

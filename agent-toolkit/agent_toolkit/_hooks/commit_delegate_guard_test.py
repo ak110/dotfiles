@@ -25,9 +25,9 @@ def _registry(
 
     def resolve(session: str) -> object:
         _parent, cwd, running = sessions[session]
-        state = session_registry.Resolution.RUNNING if running else session_registry.Resolution.TERMINAL
+        phase = session_registry.Phase.RUNNING if running else session_registry.Phase.ENDED
         return SimpleNamespace(
-            state=state, resume_info=SimpleNamespace(cwd=cwd, launch_info=SimpleNamespace(label=session[:2]))
+            phase=phase, resume_info=SimpleNamespace(cwd=cwd, launch_info=SimpleNamespace(label=session[:2]))
         )
 
     monkeypatch.setattr(session_registry, "registry_directory", lambda: directory)
@@ -92,7 +92,7 @@ def test_warns_about_unreadable_entries(tmp_path: pathlib.Path, monkeypatch: pyt
 
     def resolve(session: str) -> object:
         if session == _OTHER:
-            return SimpleNamespace(state=session_registry.Resolution.UNREADABLE, resume_info=None)
+            return session_registry.SessionResolution(session_registry.Resolution.UNREADABLE)
         return readable(session)
 
     monkeypatch.setattr(session_registry, "resolve", resolve)

@@ -73,14 +73,14 @@ def _show_recorded_owner(
     info = resolution.resume_info or resolution.handoff_info
     if (
         info is None
-        or resolution.state not in {session_registry.Resolution.RUNNING, session_registry.Resolution.TERMINAL}
+        or resolution.phase not in session_registry.ACTIVE_PHASES | session_registry.END_PHASES
         or resolution.owner_root_session_id != transfer.source_root
         or not resolution.server_instance
         or resolution.server_instance != owner.get("server_instance")
         or ownership.lookup(transfer.session_id, state_root) != transfer
     ):
         return None
-    status = "running" if resolution.state is session_registry.Resolution.RUNNING else info.status
+    status = "running" if resolution.phase in session_registry.ACTIVE_PHASES else info.status
     public = {
         "session_id": transfer.session_id,
         "status": status,

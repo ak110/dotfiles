@@ -386,8 +386,7 @@ class _Route:
                 ordered_ids
                 and not current_origins
                 and all(
-                    session_registry.resolve(session_id, state_root=self.state_root).state
-                    is session_registry.Resolution.TERMINAL
+                    session_registry.resolve(session_id, state_root=self.state_root).phase in session_registry.END_PHASES
                     for session_id in ordered_ids
                 )
             ):
@@ -639,7 +638,7 @@ class _Route:
                 )
                 # 終了を案内済みの担当の遅れた通知は、終了statusのまま届ける。  # pyfltr: allow-comment
                 ended = session_registry.resolve(session_id, state_root=self.state_root)
-                if ended.state is session_registry.Resolution.TERMINAL and ended.resume_info is not None:
+                if ended.phase in session_registry.END_PHASES and ended.resume_info is not None:
                     response: dict[str, Any] = {"session_id": session_id, "status": ended.resume_info.status}
                 wait_status.add_session_label(response, status_paths, session_id)
                 response["notices"] = notices

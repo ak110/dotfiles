@@ -1,5 +1,5 @@
 ---
-verified-digest: 745c9e2f46169d08d6c8ea64ee6b19fee0d1156238b5cdb75ab59e3774f9d17c
+verified-digest: 39724aa628ec59229cf6f57cf1747c6172a0d45e1e5d38a65a0ea1388f558856
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -123,6 +123,10 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 追加は読み取りだけの判定で案内と回収の順序を変えず、モデルの外で`_agents_server/service_prune_test.py`が直接確かめる。
 検査の実行枠が混んでいたため、変異2件は実行していない。
 同日、同じ判定が終了識別の欠けた原本と印と識別の違う終了別の原本を読取不能とするよう直した後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎの試験35件、待機の試験24件が成功した（変異は実行していない）。
+
+2026年12月22日、登録簿の状態の判定を`SessionResolution.phase`の区分へまとめた（WI 20261222-114526-002）。
+受け入れる状態と操作の順序は変えていない。
+Linuxで上の3コマンドの68件が成功し、変異`per-recipient-journal`・`no-owner-check`を検出した。
 
 ## 検査が働く証拠
 

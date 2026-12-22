@@ -559,7 +559,7 @@ def _scan(
         if session_id is None:
             continue
         resolution = session_registry.resolve(session_id, state_root=root)
-        if resolution.state in {session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED}:
+        if resolution.phase in session_registry.END_PHASES | session_registry.RELEASED_PHASES:
             records.pop(session_id, None)
             continue
         if session_id not in records:
@@ -567,7 +567,7 @@ def _scan(
                 records[session_id] = _read(path)
             except OSError, UnicodeError, ValueError:
                 records[session_id] = {}
-            if resolution.state == session_registry.Resolution.UNREADABLE:
+            if resolution.phase is session_registry.Phase.UNREADABLE:
                 unresolved.add(session_id)
             else:
                 records[session_id]["registry_active"] = True

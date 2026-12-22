@@ -131,7 +131,7 @@ def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
             continue
         resolution = session_registry.resolve(identifier)
         info = resolution.resume_info
-        if resolution.state is not session_registry.Resolution.RUNNING or info is None:
+        if resolution.phase not in session_registry.ACTIVE_PHASES or info is None:
             continue
         found = lane_of(Launch(info.launch_info.prompt, info.cwd, info.launch_kind, entry.launcher), lanes)
         if found is not None and found.record_path == lane.record_path:

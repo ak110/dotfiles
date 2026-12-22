@@ -216,12 +216,9 @@ class StartRequests:
                         resolution = session_registry.resolve(candidate, state_root=self._state_root)
                     except ValueError:
                         return record
-                    ended = resolution.state in {
-                        session_registry.Resolution.TERMINAL,
-                        session_registry.Resolution.RELEASED,
-                    }
+                    ended = resolution.phase in session_registry.END_PHASES | session_registry.RELEASED_PHASES
                     status = resolution.resume_info.status if resolution.resume_info is not None else None
-                    if resolution.state is session_registry.Resolution.RUNNING or (ended and status not in {None, "failed"}):
+                    if resolution.phase in session_registry.ACTIVE_PHASES or (ended and status not in {None, "failed"}):
                         record = service_types.started(record, {"session_id": candidate, "cwd": record["cwd"]})
                         session_registry.finish_handoff(predecessor, candidate, state_root=self._state_root)
                     elif ended and status == "failed":

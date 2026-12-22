@@ -207,7 +207,7 @@ def _with_running_registry_sessions(
         if matched_root is None:
             continue
         resolution = session_registry.resolve(session_id)
-        if resolution.state is not session_registry.Resolution.RUNNING:
+        if resolution.phase not in session_registry.ACTIVE_PHASES:
             continue
         row = _registry_row(session_id, matched_root, resolution)
         if row is not None:
@@ -529,7 +529,7 @@ def with_released(
             continue
         resolution = session_registry.resolve(path.stem)
         root = resolution.owner_root_session_id
-        if resolution.state is session_registry.Resolution.RELEASED and root in roots:
+        if resolution.phase in session_registry.RELEASED_PHASES and root in roots:
             row = _registry_row(path.stem, root, resolution)
             if row is not None:
                 added.setdefault(root, []).append(row)
@@ -570,14 +570,14 @@ def _registry_row(
     解放済みは、送信で再開できるか中断したturnがあるときだけ出す。
     """
     info = resolution.resume_info or resolution.handoff_info
-    shown = {session_registry.Resolution.RUNNING, session_registry.Resolution.TERMINAL}
-    released = resolution.state is session_registry.Resolution.RELEASED
+    shown = session_registry.ACTIVE_PHASES | session_registry.END_PHASES
+    released = resolution.phase in session_registry.RELEASED_PHASES
     resumable = released and session_registry_state.resumable_after_release(resolution)
-    if info is None or not (resolution.state in shown or released and (resolution.interrupted_turns or resumable)):
+    if info is None or not (resolution.phase in shown or released and (resolution.interrupted_turns or resumable)):
         return None
     session: RegistryRow = {
         "session_id": session_id,
-        "status": "running" if resolution.state is session_registry.Resolution.RUNNING else info.status,
+        "status": "running" if resolution.phase in session_registry.ACTIVE_PHASES else info.status,
         "result_available": False,
         "cwd": info.cwd,
         "engine": info.engine,
@@ -598,11 +598,13 @@ def _registry_row(
             "next_action": RELEASED_NEXT_ACTION,
         }
     error = result_projection.resolution_interruption_error(resolution)
-    if resolution.inferred_terminal and not status_reader.owner_processes_exited(session_id, resolution):
+    if resolution.phase is session_registry.Phase.INFERRED_END and not status_reader.owner_processes_exited(
+        session_id, resolution
+    ):
         session["status"] = "running"
     elif error is not None:
         session["error"] = error
-    elif resolution.state is not session_registry.Resolution.RUNNING:
+    elif resolution.phase not in session_registry.ACTIVE_PHASES:
         recorded = result_projection.recorded_error_field(info.status, info.launch_info.terminal_error)
         if "error" in recorded:
             session["error"] = recorded["error"]

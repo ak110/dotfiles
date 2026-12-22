@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
+    turn_state,
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
@@ -49,6 +50,7 @@ from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _EXPIRED_ONLY_RECONNECT_GRACE_SECONDS = 300.0
+_WORKING_PHASES = frozenset({turn_state.TurnPhase.RUNNING, turn_state.TurnPhase.AUTO_RESUMING})
 
 
 def _foreign_owner_scopes(directory: pathlib.Path, instances: set[str]) -> dict[str, pathlib.Path]:
@@ -322,7 +324,7 @@ class ServiceManagers:
         for row in await run_file_operation(ownership.children, owner, self._state_root):
             origin = self.conversations.get(row.physical_parent)
             session = None if origin is None else origin.manager.sessions.get(row.session_id)
-            if session is not None and (not session.terminal or session.awaiting_auto_resume):
+            if session is not None and session.phase in _WORKING_PHASES:
                 return True
         return False
 
@@ -515,7 +517,7 @@ class ServiceManagers:
             or any(
                 (not session.result_available and not manager.abandoned_turn(session))
                 if shutting_down
-                else (not session.terminal or session.awaiting_auto_resume)
+                else session.phase in _WORKING_PHASES
                 for session in manager.sessions.values()
             )
         )

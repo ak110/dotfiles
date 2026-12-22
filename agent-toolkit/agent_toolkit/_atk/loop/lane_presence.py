@@ -32,9 +32,9 @@ def state(row: dict[str, Any]) -> str:
     if "worker_running" not in row:
         return UNKNOWN
     sessions = [session_registry.resolve(key) for key in row.get("delegate_sessions", [])]
-    if row["worker_running"] or any(item.state is session_registry.Resolution.RUNNING for item in sessions):
+    if row["worker_running"] or any(item.phase in session_registry.ACTIVE_PHASES for item in sessions):
         return RUNNING
-    if any(item.resume_pending or item.state is session_registry.Resolution.UNREADABLE for item in sessions):
+    if any(item.phase is session_registry.Phase.UNREADABLE for item in sessions):
         return UNKNOWN
     return STOPPED
 
