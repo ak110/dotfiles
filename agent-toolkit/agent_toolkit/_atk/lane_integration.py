@@ -38,8 +38,9 @@ def _update_target(
 ) -> dict[str, str] | None:
     """統合先を更新する短い区間。統合先が準備の前提から進んでいれば更新せず、前提と現在のHEADを返す。
 
+    この統合の検証済みHEADまで進んでいれば、更新の直後に止まった統合の再実行として続ける。
     検証と人の判断は区間の外で終えておき、統合先単位の排他は統合先HEADの確認と更新の間だけ保持する。
-    前進を検出した場合は工程を変えずに返し、既存の`--restart-review`による追加merge・検証へ戻す。
+    前進を検出した場合は工程を変えずに返し、既存の`--restart-review`による追加merge・検証へ戻す。  pyfltr: allow-comment
     """
     if not args.no_merge and (repo := git_remote.resolve_repo_identifier(str(target))) is not None:
         try:
@@ -55,7 +56,7 @@ def _update_target(
         if not args.no_merge:
             expected = state.get("new_base") or state.get("verified_base")
             current = _lane_records.git(target, "rev-parse", "HEAD")
-            if current != expected:
+            if current not in {expected, state["new_head"]}:
                 return {"expected": expected or "", "actual": current}
         if not args.no_merge:
             if _lane_records.git(worktree, "rev-parse", "HEAD") != state["new_head"]:

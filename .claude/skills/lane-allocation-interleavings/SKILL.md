@@ -1,5 +1,5 @@
 ---
-verified-digest: 7c70d76b158f73d226bc622611ed81ca7aaa87880dde961bfedb17d5521d2bee
+verified-digest: b803881f00c97db0e296f529b0758100fa9277c8c2de04d121741669052d36de
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -277,6 +277,13 @@ Linuxで全16シナリオ（75.53秒）に違反はなく、7つの変異を検�
 2026年12月22日、終わった担当の所有を、この場所の稼働中のスーパーバイザーが引き継ぐ判定（`wi/lease.py`の`inherited`）を割り当てと返却へ足した。
 Linuxで全16シナリオに違反はなく、変異`conversation-owner`・`claim-ignores-holder`・`discard-keeps-started`も検出された。
 終わった担当が持つWIはシナリオになく、`lane_claims_test.py`で確かめる。
+
+2026年12月22日、次の3つを変えた（WI 20261222-101802-001）。
+読み取りだけの要約（`summarize_resources`）は登録のロックを取らない。
+引き渡しを終えたレーンは、WIの状態と一時枝を見ずに引き渡しの記録で回収する。
+統合先が検証済みのHEADまで進んでいれば、統合の再実行を続ける。
+Linuxで全16シナリオに違反はなく、7つの変異を全て検出した。
+引き渡し、要約と重なる差し戻し、統合の強制終了はシナリオになく、`lane_handoff_test.py`・`process_flow_returned_publication_e2e_test.py`・`process_flow_e2e_test.py`で確かめる。
 
 ## 検査が働く証拠
 
