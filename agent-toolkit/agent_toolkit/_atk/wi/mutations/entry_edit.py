@@ -259,7 +259,16 @@ def _require_unchanged_draft_retry_fingerprint(previous: str, updated: str) -> N
         )
 
 
-def _check_edited_awi(content: str, filename: str, *, check_layout: bool = True) -> None:
+def _reject_misplaced_policy(previous: str, updated: str) -> None:
+    if (parsed := _frontmatter.parse_frontmatter(updated)) is not None:
+        _add_validation.reject_misplaced_policy(
+            *parsed,
+            entry_type=_constants.normalized_wi_type(parsed[0].get("type")),
+            previous=_frontmatter.parse_frontmatter(previous),
+        )
+
+
+def _check_edited_awi(content: str, filename: str, *, previous: str, check_layout: bool = True) -> None:
     if (parsed := _frontmatter.parse_frontmatter(content)) is None:
         return
     metadata, body = parsed
@@ -272,6 +281,7 @@ def _check_edited_awi(content: str, filename: str, *, check_layout: bool = True)
         allow_legacy=True,
         check_layout=check_layout,
     )
+    _reject_misplaced_policy(previous, content)
 
 
 def edit_entry_content(
@@ -311,7 +321,7 @@ def edit_entry_content(
             metadata = parsed[0]
             _add_validation.validate_when_idle(metadata, _constants.normalized_wi_type(metadata.get("type")))
         if check_request_body and previous != updated:
-            _check_edited_awi(updated, filename, check_layout=check_layout)
+            _check_edited_awi(updated, filename, previous=previous, check_layout=check_layout)
 
     return _edit_entry(
         private_notes,
@@ -356,6 +366,7 @@ def append_entry_content(
         storage=storage,
         expected_content=expected_content,
         commit_message="chore: append wi item",
+        content_validator=_reject_misplaced_policy,
         finalized_content=finalized_content,
         dry_run=dry_run,
         history=history,

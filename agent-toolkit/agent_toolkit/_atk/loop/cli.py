@@ -197,6 +197,8 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         status, entry = orchestrator_status.session_state(state)
         usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
         print(orchestrator_line(state, status, usage_wait))
+        if (line := handoff_request_line(directory, state)) is not None:
+            print(line)
     if state.get("audit_deferred_to") or isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
     if state.get("supervisor_id"):
@@ -235,6 +237,18 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
                 print(line)
     print(intake_status.display_line())
     print(f"記録: {directory}")
+
+
+def handoff_request_line(directory: pathlib.Path, state: dict[str, Any]) -> str | None:
+    """今のオーケストレーターが求めて、まだ成立していない交代を示す。  pyfltr: allow-comment"""
+    try:
+        request = json.loads((directory / "handoff.json").read_text(encoding="utf-8"))
+        if request["session_id"] != state.get("orchestrator"):
+            return None
+        at = display_time.format_display_time(request["at"])
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    return f"交代の求め: {at}に受け付け、未成立（今のセッションのturnとバックグラウンドの処理が終わると後任を起動する）"
 
 
 def claude_guard_line(now: float) -> str:
@@ -334,7 +348,10 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         directory / "handoff.json",
         json.dumps({"session_id": current, "note": str(target), "at": time.time()}, ensure_ascii=False),
     )
-    outcome.report_success(f"交代を求めた。turnを終えるとスーパーバイザーが後任を起動する（引き継ぎ: {target}）")
+    outcome.report_success(
+        "交代の求めを受け付けた。残るバックグラウンドの処理を止めてturnを終えると、スーパーバイザーが後任を起動する。"
+        f"処理が残る間は交代が始まらない（引き継ぎ: {target}）"
+    )
     return 0
 
 

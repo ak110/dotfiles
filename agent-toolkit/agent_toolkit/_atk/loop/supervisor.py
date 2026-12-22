@@ -56,6 +56,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     FAILURE_WINDOW_SECONDS,
     HANDOFF_DISTRIBUTION,
     HANDOFF_REQUEST,
+    HANDOFF_STALL_SECONDS,
     HANDOFF_USAGE,
     IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
@@ -305,7 +306,7 @@ class Supervisor(Commands, Drains):
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
             if info.status == "running" and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at):
                 if info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)):
-                    if not self._handoff_requested():
+                    if not self._handoff_requested() or self._stalled_handoff(now, info) is not None:
                         return self._wake(now, distribution, info, in_turn=True)
                 elif (
                     any(item.get("merge_wait") for item in st.pending)
@@ -433,6 +434,14 @@ class Supervisor(Commands, Drains):
         """今のオーケストレーターが交代を求めたか。求めた後の伝言はturnの途中で届けない。  pyfltr: allow-comment"""
         request = self._read_request("handoff.json")
         return request is not None and request.get("session_id") == self.state.orchestrator
+
+    def _stalled_handoff(self, now: float, info: SessionInfo) -> float | None:
+        """求めた交代が、残るバックグラウンドの処理のために始まらずにいれば、求めた時刻を返す。  pyfltr: allow-comment"""
+        request = self._read_request("handoff.json") if info.result_held else None
+        if request is None or request.get("session_id") != self.state.orchestrator:
+            return None
+        at = request.get("at")
+        return at if isinstance(at, (int, float)) and now - at >= HANDOFF_STALL_SECONDS else None
 
     def _handoff_retry_due(self, now: float) -> bool:
         """前任へ配送を戻した交代を試し直せるか。使える候補がない間は待つ。  pyfltr: allow-comment"""

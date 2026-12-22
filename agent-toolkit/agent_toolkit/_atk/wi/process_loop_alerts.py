@@ -115,6 +115,7 @@ def _check_repository(
             next_action=next_action,
             branch=branch,
             include_repository_alerts=settings is None or branch == settings.default_branch,
+            branches=() if settings is None else settings.branches,
         )
         submitted += result.submitted
         failures.extend(result.failures)

@@ -95,6 +95,7 @@ def _gitlab_schedule_api(endpoints: list[str]) -> alerts.GlabApiFn:
         f"{project}/494": {"id": 494, "last_pipeline": {"id": 437746, "status": "success", "ref": "develop", "web_url": "u1"}},
         f"{project}/523": {"id": 523, "last_pipeline": {"id": 437813, "status": "failed", "ref": "develop", "web_url": "u2"}},
         "projects/group%2Fsub%2Frepo/repository/branches/develop": {"commit": {"id": "current-head"}},
+        "projects/group%2Fsub%2Frepo/protected_branches?per_page=100&page=1": [],
     }
 
     def api(host: str, endpoint: str) -> object:
@@ -478,7 +479,9 @@ def test_local_origin_preserves_monitor_api_endpoint(
         else:
             endpoint = command[2]
             endpoints.append(endpoint)
-            if endpoint.endswith("?per_page=100"):
+            if "/protected_branches?" in endpoint:
+                payload = []
+            elif endpoint.endswith("?per_page=100"):
                 payload = [{"id": 1, "active": True, "ref": "main"}]
             elif "/repository/branches/" in endpoint:
                 payload = {"commit": {"id": "head"}}
@@ -562,6 +565,8 @@ def test_check_alerts_cli_reports_collection_failures(
         if case == "save-failure":
             return [{"workflowName": "CI", "status": "completed", "conclusion": "failure", "databaseId": 21}]
         if case == "gitlab-partial":
+            if "/protected_branches?" in command[-1]:
+                return []
             if command[-1].endswith("?per_page=100"):
                 return [{"id": 1, "active": True, "ref": "main"}]
             return {"last_pipeline": {"id": 23, "status": "failed", "ref": "main"}}
@@ -701,6 +706,8 @@ def test_alerts_preserve_public_endpoint_override(
         elif "repository/branches/" in command[2]:
             assert command[2].endswith("release%2Ftopic")
             payload = {"commit": {"id": "new"}}
+        elif "/protected_branches?" in command[2]:
+            payload = []
         elif command[2].endswith("?per_page=100"):
             payload = [{"id": 1, "active": True, "ref": "release/topic"}]
         else:
@@ -712,7 +719,7 @@ def test_alerts_preserve_public_endpoint_override(
     assert len(result) == 1
     assert "api.example.net:9443/group/sub/repo" in result[0].body
     assert "不一致" in result[0].body
-    assert len(calls) == 5
+    assert len(calls) == 6
     assert os.environ == parent_environment
 
 
@@ -738,6 +745,8 @@ def test_collectors_report_branch_head_context(monkeypatch: pytest.MonkeyPatch, 
             ]
         elif command[:3] == ["glab", "ci", "list"]:
             payload = [pipeline] if forge == "gitlab-branch" else []
+        elif any("/protected_branches?" in arg for arg in command):
+            payload = []
         elif any("/branches/" in arg for arg in command):
             payload = {"commit": {"id": "new", "sha": "new"}}
         elif any("pipeline_schedules?" in arg for arg in command):

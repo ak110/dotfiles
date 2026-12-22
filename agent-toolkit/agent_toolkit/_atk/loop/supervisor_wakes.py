@@ -96,6 +96,7 @@ class Wakes(Inbox):
             info: SessionInfo | None = None,
         ) -> Outcome: ...
         def _handoff_requested(self) -> bool: ...
+        def _stalled_handoff(self, now: float, info: SessionInfo) -> float | None: ...
 
     def _stamp_pending(self, now: float) -> None:
         """溜まった時刻を持たない項目へ今の時刻を付ける。配送の期限と監査役の途絶の判定に使う。  pyfltr: allow-comment"""
@@ -258,6 +259,13 @@ class Wakes(Inbox):
                 0,
                 f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。"
                 f"引き継ぎ（起動の依頼に載せた記録）: {note}",
+            )
+        elif (requested_at := self._stalled_handoff(now, info)) is not None:
+            lines.insert(
+                0,
+                f"- 交代は未成立: {clock(requested_at)}に求めた交代は、"
+                "このセッションのバックグラウンドの処理が残るため始まっていない。残る処理を止めるか結果を回収し、届いた伝言を処置してからturnを終える。"
+                "引き継ぎを書き直す時は、atk wi process-loop handoffを実行し直す。",
             )
         elif (suspended := st.handoff_suspended) is not None:
             lines.insert(

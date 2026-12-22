@@ -80,6 +80,20 @@ def test_local_status_does_not_connect_to_remote_hosts(
     assert "別の場所" not in capsys.readouterr().out and not asked
 
 
+@pytest.mark.parametrize(("session", "shown"), [("orch-1", True), ("orch-0", False)])
+def test_status_shows_an_unfulfilled_handoff_request(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], session: str, shown: bool
+) -> None:
+    _status(tmp_path, monkeypatch, running=True, answers={})
+    monkeypatch.setattr(state_file, "read", lambda _directory: _ORCHESTRATOR)
+    monkeypatch.setattr(orchestrator_status, "session_state", lambda _state: ("running", {"status": "running"}))
+    (tmp_path / "handoff.json").write_text(json.dumps({"session_id": session, "at": 1_800_000_000.0}), encoding="utf-8")
+    cli.print_status(local=True)
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("交代の求め: ")]
+    assert len(lines) == shown
+    assert not shown or (display_time.format_display_time(1_800_000_000.0) in lines[0] and "未成立" in lines[0])
+
+
 def test_json_status_lists_every_place(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -258,15 +258,23 @@ def cleanup_prepared(prepared: PreparedTargets, *, approved_commands: Sequence[S
         elif commands:
             rows = plugin_environment_cleanup.cleanup(required, os.environ, python_executable=Path(commands[0][0]))
             for row in rows:
-                level = logging.WARNING if row["status"] == "deferred" else logging.INFO
-                logger.log(level, "共有依存環境: %s", json.dumps(row, ensure_ascii=False), extra=log_format.LOG_ONLY)
+                level = logging.WARNING if row["status"] == "failed" else logging.INFO
+                logger.log(
+                    level,
+                    "共有依存環境: %s: %s（%s）",
+                    row["status"],
+                    row["path"],
+                    row.get("reason"),
+                    extra=log_format.LOG_ONLY,
+                )
             counts = Counter(row["status"] for row in rows)
             logger.info(
-                "共有依存環境: 保持%d件、削除%d件、保留%d件",
+                "共有依存環境: 保持%d件、削除%d件、保留%d件、失敗%d件",
                 counts["retained"],
                 counts["deleted"],
                 counts["deferred"],
-                extra=log_format.SHOW if counts["deferred"] else log_format.LOG_ONLY,
+                counts["failed"],
+                extra=log_format.SHOW if counts["failed"] else log_format.LOG_ONLY,
             )
     except (OSError, ValueError, IndexError, psutil.Error) as error:
         logger.warning(
