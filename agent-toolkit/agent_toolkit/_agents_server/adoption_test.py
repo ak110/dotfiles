@@ -87,6 +87,31 @@ async def test_ended_conversation_continues_on_the_new_side(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["handoff", "orchestrator"])
+async def test_conversation_kept_by_the_current_side_is_not_adopted(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        previous = await _legacy(manager, caller)
+        if reason == "orchestrator":
+            manager.sessions[previous].model_type = "orchestrate"
+        await _finish(manager, manager._status_writer, previous, "状態: completed\n結果: 前の成果")
+        await manager.stop(previous)
+        monkeypatch.setattr(adoption.registry_index, "pending_session_ids", lambda _root: set())
+        if reason == "handoff":
+            assert session_registry.claim_handoff(previous) == ("claimed", None)
+        assert not adoption.ready(previous)
+        # 判定の後に予約が入っても、登録のロックの中で確かめ直す。  # pyfltr: allow-comment
+        monkeypatch.setattr(adoption, "ready", lambda *_arguments: reason == "handoff")
+        assert await runner_client.adopt(manager, previous) is None
+        assert agents_db.rows() == [] and place.prompts == []
+        if reason == "handoff":
+            session_registry.finish_handoff(previous, None)
+            assert await runner_client.adopt(manager, previous) is not None
+            assert session_registry.claim_handoff(previous) == ("busy", None), "取り込んだ会話の後任を今の側でも起動できる"
+
+
+@pytest.mark.asyncio
 async def test_adopted_agent_resumes_after_its_process_stops(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -6,6 +6,7 @@
 
 中断だけを、対話の会話からprocess-loopの配下の会話に限って、所有する管理サービスへ直接渡す。
 呼出元の会話の状態は作らず、終了の結果と通知も回収しない（起動した親が`atk agents wait`で受け取る）。
+runnerの担当は所有する管理サービスを持たないため、依頼をDBへ足す前に`check_agent`で同じ範囲に限る。
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import service_owner_lookup, service_types
@@ -29,6 +30,8 @@ from agent_toolkit._common import (
     session_registry,
     storage_locations,
 )
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common.rejection import Check
 
 OPERATION = "interrupt_managed"
 _CODEX_INTERACTIVE_SOURCES = frozenset({"cli", "vscode"})
@@ -127,15 +130,16 @@ def _same_input(row: Mapping[str, Any], body: str, at: float) -> bool:
     )
 
 
-def _managed(session_id: str, supervisor: str) -> bool:
-    directory = session_registry.registry_directory()
+def _launchers(session_id: str) -> Iterator[str]:
     seen = {session_id}
     current: str | None = session_id
-    while (current := session_launchers.read_launcher(directory / f"{current}.json")) is not None and current not in seen:
-        if current == supervisor:
-            return True
+    while (current := session_launchers.launcher_of(current)) is not None and current not in seen:
+        yield current
         seen.add(current)
-    return False
+
+
+def _managed(session_id: str, supervisor: str) -> bool:
+    return supervisor in _launchers(session_id)
 
 
 def _owner(session_id: str, caller: runtime_environment.CallerContext) -> service_types.ReadyTarget | None:
@@ -197,6 +201,29 @@ def covers(arguments: Mapping[str, Any]) -> bool:
         return False
     supervisor = _supervisor()
     return supervisor is not None and _managed(str(session_id), supervisor)
+
+
+def check_agent(arguments: Mapping[str, Any], environment: Mapping[str, str]) -> None:
+    """process-loopの配下のrunnerの担当を止める操作を、起動した側と、対話の会話の中断に限る。  pyfltr: allow-comment"""
+    session_id, supervisor = str(arguments["session_id"]), _supervisor()
+    if supervisor is None or not _managed(session_id, supervisor):
+        return
+    agent_id = environment.get(agents_db.AGENT_ENV)
+    callers = {value for value in (agent_id, delegated_session.current_conversation_session_id(environment)) if value}
+    owners = {session_id, *_launchers(session_id)}
+    state = state_file.read(orchestrator_identity.supervisor_directory())
+    if (
+        owners & agents_db.with_conversations(callers)
+        or callers & orchestrator_identity.known_sessions(state)
+        or orchestrator_identity.supervisor_of_agent(agent_id) is not None
+        or covers(arguments)
+        and interactive_caller(environment)
+    ):
+        return
+    raise ActionableError(
+        Check.OWNER.explain(f"process-loopの担当を止められるのは、起動した側と、対話の会話からの中断だけ: {session_id}"),
+        next_action="対話の会話では`stop`と`force`を付けずに中断する。それ以外では、起動した側へ`atk agents notify`で頼む",
+    )
 
 
 def target(arguments: Mapping[str, Any], environment: Mapping[str, str]) -> service_types.ReadyTarget | None:

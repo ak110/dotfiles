@@ -13,6 +13,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import service_state, status_rows
 from agent_toolkit._agents_server.state import SessionResumeState
+from agent_toolkit._atk.loop import orchestrator_identity
 from agent_toolkit._common import agents_db, registry_index, session_registry, session_release
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
@@ -23,12 +24,18 @@ _ENDED = {*session_registry.END_PHASES, *session_registry.RELEASED_PHASES}
 
 
 def ready(session_id: str, state_root: pathlib.Path | None = None) -> bool:
-    """終わっていて、受け取っていない結果も終わっていない子も残らない会話かを返す。  pyfltr: allow-comment"""
+    """終わっていて、受け取っていない結果も終わっていない子も残らない会話かを返す。  pyfltr: allow-comment
+
+    オーケストレーターは取り込まない。スーパーバイザーの記録は前のIDのままで、自分のturnの終わりを担当の終わりと取り違える。
+    次の交代で、後任がrunnerの担当になる。
+    """
     resolution = session_registry.resolve(session_id, state_root=state_root)
+    info = resolution.resume_info or resolution.handoff_info
     return (
         resolution.phase in _ENDED
-        and (resolution.resume_info or resolution.handoff_info) is not None
-        and session_registry.handoff_successor(session_id, state_root=state_root) is None
+        and info is not None
+        and info.model_type != orchestrator_identity.MODEL_TYPE
+        and not session_registry.handed_off(session_id, state_root=state_root)
         and session_id not in registry_index.pending_session_ids(state_root)
     )
 
@@ -41,11 +48,15 @@ def adopt(session_id: str, *, state_root: pathlib.Path | None = None, **owner: A
         session_id, session_registry.resolve(session_id, state_root=state_root), state_root
     ):
         return None
-    # 今の側の再開の予約（`claim_resume`）と同じロックの中で確かめ、同じ会話を両方の側で動かさない。  # pyfltr: allow-comment
+    # 今の側の`claim_resume`・`claim_handoff`と同じロックで、同じ会話を両方の側で動かさない。  # pyfltr: allow-comment
     with session_registry.registry_lock(session_id, state_root=state_root):
         resolution = session_registry.resolve(session_id, state_root=state_root)
         info = resolution.resume_info or resolution.handoff_info
-        if resolution.phase not in session_registry.RELEASED_PHASES or info is None:
+        if (
+            resolution.phase not in session_registry.RELEASED_PHASES
+            or info is None
+            or session_registry.handed_off(session_id, state_root=state_root)
+        ):
             return None
         resume = _resume_state(session_id, info)
         with agents_db.connect(state_root) as connection:

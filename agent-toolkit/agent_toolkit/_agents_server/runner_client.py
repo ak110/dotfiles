@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from agent_toolkit._agents_server import (
     adoption,
     launch_requests,
+    managed_interrupt,
     manager_start_lifecycle,
     manager_types,
     peer_sessions,
@@ -114,13 +115,17 @@ def _caller_payload(caller: runtime_environment.CallerContext) -> tuple[dict[str
     """DBへ残す呼出元の情報と、残さずrunnerへ直接渡す資格情報を返す。  pyfltr: allow-comment
 
     エンジンの認証を環境変数で渡す会話では、落ちた後の再開で別の認証に替わるため、Noneを返す。
+    runnerの担当の中の認証は、その担当の接続（従量課金など）が足した値なので、除いて子の接続を選び直す。
     """
     environment = dict(caller.environment)
+    chosen_by_runner = agents_db.AGENT_ENV in environment
     for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
         environment.pop(name, None)
     mcp_environment.strip_conversation_context(environment)
     keys = claude_connection.api_environment_keys(claude_settings.isolation_env_files())
-    if any(environment.get(name) for name in keys):
+    if chosen_by_runner:
+        environment = {name: value for name, value in environment.items() if name not in keys}
+    elif any(environment.get(name) for name in keys):
         return None
     withheld = {name: value for name, value in environment.items() if value and _is_credential(name, value)}
     settings = caller.parent_settings
@@ -436,7 +441,7 @@ def _withdraw(agent_id: str) -> bool:
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
     with agents_db.connect() as connection:
         agent = agents_db.agent(connection, agent_id)
-        withheld = _resupplied(agent) if agent is not None and kind == "send" else {}
+        withheld = _resupplied(agent, runtime_environment.environment()) if agent is not None and kind == "send" else {}
         root = None
         if agent is not None and (body.get("contract_changes") or body.get("new_assignment")):
             # 会話の一覧を書かない版のrunnerは、この2つを読まずに本文だけを渡す。  # pyfltr: allow-comment
@@ -459,11 +464,10 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
     raise delivery_class.mark(_closed(agent_id) if known else unknown(agent_id), delivery_class.REJECTED)
 
 
-def _resupplied(agent: sqlite3.Row) -> dict[str, str]:
-    """終わった担当へ追送する時に、起動の時に残さなかった資格情報を、送る側の環境から渡し直す。  pyfltr: allow-comment"""
+def _resupplied(agent: sqlite3.Row, environment: Mapping[str, str]) -> dict[str, str]:
+    """終わった担当を続ける時に、起動の時に残さなかった資格情報を、頼む側の環境から渡し直す。  pyfltr: allow-comment"""
     if agent["state"] != "done":
         return {}
-    environment = runtime_environment.environment()
     names = json.loads(agent["caller"]).get("withheld", ())
     return {name: environment[name] for name in names if environment.get(name)}
 
@@ -629,10 +633,12 @@ async def change_effort(agent_id: str, direction: str, environment: Mapping[str,
                 raise ValueError(Check.OWNER.explain("effortを変更できるのは自身と直接の親だけ"))
             ended = selected["state"] == "done"
             root = _OWN_ROOT if ended else None
+            # 同じrunnerが続く追送も受けるため、段の変更でも渡し直す。  # pyfltr: allow-comment
+            withheld = _resupplied(selected, environment)
             body = {"direction": direction, "actor": caller, "deadline": time.time() + EFFORT_SECONDS}
             message_id = agents_db.post(connection, agent_id, "effort", body, plugin_root=root)
         if ended and message_id is not None:
-            _spawn_directly(agent_id, _OWN_ROOT, {})
+            _spawn_directly(agent_id, _OWN_ROOT, withheld)
         return message_id
 
     if (message_id := await asyncio.to_thread(request)) is None:
@@ -684,6 +690,10 @@ async def stop(agent_id: str) -> dict[str, Any]:
 
 async def call(tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
     agent_id = arguments["session_id"]
+    if tool in {"kill", "stop"}:
+        environment = runtime_environment.environment()
+        checked = {**arguments, "stop": tool == "stop" or arguments.get("stop")}
+        await asyncio.to_thread(managed_interrupt.check_agent, checked, environment)
     match tool:
         case "send_message":
             return await send(

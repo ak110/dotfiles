@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import wi_stage_costs_records as records
-from agent_toolkit._common import usage_observation
+from agent_toolkit._common import agents_db, usage_observation
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
 from wi_stage_costs_lane import _lane_phase, _requested_round, review_reruns
@@ -323,9 +323,18 @@ def test_review_reruns_separate_repeats_rotations_and_required_starts() -> None:
     assert result["unmatched"]["count"] == 2
 
 
+@pytest.mark.parametrize("runner", [False, True])
 def test_period_counts_launcher_sessions_modes_and_orchestrator_wakes(
-    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str]
+    homes: dict[str, pathlib.Path], capsys: pytest.CaptureFixture[str], runner: bool
 ) -> None:
+    if runner:
+        # スーパーバイザーは、runnerの担当を会話のIDでなく担当のIDで記録する。  # pyfltr: allow-comment
+        columns = {"owner_root": SUPERVISOR, "owner_writer": "root.json", "cwd": "/", "plugin_root": "/"}
+        with agents_db.connect(homes["state"]) as connection:
+            agent_id = agents_db.adopt(connection, ORCHESTRATOR, caller={}, resume={}, row={"turn_seq": 1}, **columns)
+            connection.execute("UPDATE agents SET resume=NULL")
+        path = homes["state"] / "process-loop" / "supervisor" / "state.json"
+        path.write_text(path.read_text(encoding="utf-8").replace(ORCHESTRATOR, agent_id), encoding="utf-8")
     result = _run(homes, capsys, "period", "--since", "2026-12-05T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
     assert [lane["lane_sessions"] for lane in result["lanes"]] == [[LANE, SUCCESSOR]]
     assert result["lanes_without_integration_in_period"] == 1

@@ -598,8 +598,8 @@ def claim_handoff(predecessor: str, *, state_root: pathlib.Path | None = None) -
             return "unregistered", None
         if (successor := _started_successor(payload)) is not None:
             return "started", successor
-        current = payload.get(HANDOFF_SUCCESSOR_KEY)
-        if isinstance(current, dict) and any(process.exists() for process in recorded_processes(current)):
+        # runnerの担当に取り込んだ会話の後任を、こちらで別に起動しない。  # pyfltr: allow-comment
+        if _handoff_pending(payload) or agents_db.seat(predecessor, state_root) is not None:
             return "busy", None
         process = owner_process()
         payload[HANDOFF_SUCCESSOR_KEY] = {
@@ -638,6 +638,18 @@ def finish_handoff(predecessor: str, successor: str | None, *, state_root: pathl
         }
         atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
         return successor
+
+
+def handed_off(session_id: str, *, state_root: pathlib.Path | None = None) -> bool:
+    """後任を確定したか、生きているプロセスが後任の起動を予約しているかを返す。  pyfltr: allow-comment"""
+    validate_session_id(session_id)
+    payload = _read_payload(registry_directory(state_root) / f"{session_id}.json")
+    return _started_successor(payload) is not None or _handoff_pending(payload)
+
+
+def _handoff_pending(payload: dict[str, Any]) -> bool:
+    entry = payload.get(HANDOFF_SUCCESSOR_KEY)
+    return isinstance(entry, dict) and any(process.exists() for process in recorded_processes(entry))
 
 
 def _started_successor(payload: dict[str, Any]) -> str | None:

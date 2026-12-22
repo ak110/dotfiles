@@ -34,6 +34,7 @@ from agent_toolkit._common import (
     agents_db,
     delegated_session,
     delivery_class,
+    effort,
     runtime_environment,
     session_registry,
     task_documents,
@@ -655,11 +656,18 @@ def test_credentials_are_never_kept_for_the_runner(tmp_path: pathlib.Path, name:
     assert saved or value not in json.dumps(payload)
 
 
+def test_children_of_an_agent_on_an_api_connection_choose_their_own(tmp_path: pathlib.Path) -> None:
+    """接続が足した認証は、呼出元が環境変数で渡した認証とみなさない。  pyfltr: allow-comment"""
+    environment = {"PATH": "/bin", "ANTHROPIC_API_KEY": "dummy", agents_db.AGENT_ENV: "a2-parent"}
+    prepared = runner_client._caller_payload(runtime_environment.CallerContext(environment, tmp_path))
+    assert prepared is not None and "ANTHROPIC_API_KEY" not in json.dumps(prepared)
+
+
 @pytest.mark.asyncio
 async def test_credentials_reach_the_runner_without_being_stored(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """常駐が先に値なしで始めず、起動と、終わった担当への追送のどちらでも、起動した側の値が届く。  pyfltr: allow-comment"""
+    """常駐が先に値なしで始めず、起動と、終わった担当の段の変更と追送のどれでも、頼んだ側の値が届く。  pyfltr: allow-comment"""
     seen: list[str | None] = []
     direct: list[threading.Thread] = []
 
@@ -667,7 +675,9 @@ async def test_credentials_reach_the_runner_without_being_stored(
         assert module == "runner" and (plugin_root / "agent_toolkit").is_dir()
         with agents_db.connect() as connection:
             assert agents_db.runnable(connection, time.time()) == [], "常駐も同じ担当を始める"
-            assert len(agents_db.runnable(connection, time.time() + runner_client.DIRECT_SECONDS)) == 1
+            # 段の変更は、頼んだ側だけが始める。  # pyfltr: allow-comment
+            waiting = [row for row in agents_db.open_requests(connection, agent_id) if row["kind"] != "effort"]
+            assert len(agents_db.runnable(connection, time.time() + runner_client.DIRECT_SECONDS)) == len(waiting)
         direct.append(threading.Thread(target=runner.run, args=(agent_id, withheld)))
         direct[-1].start()
 
@@ -681,12 +691,19 @@ async def test_credentials_reach_the_runner_without_being_stored(
     monkeypatch.setattr(steward, "spawn", spawn)
     place.takes = False
     place.release.set()
-    async with conversation(tmp_path, monkeypatch, SERVICE_API_KEY="dummy-value") as (manager, _backend):
-        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+    async with conversation(tmp_path, monkeypatch, SERVICE_API_KEY="dummy-value"):
+        started = await mcp_tools.start(
+            str(caller), prompt=_REQUEST, mode="delegate", model_type=HAIKU, model_override="user_instruction"
+        )
+        agent_id = started["session_id"]
         await asyncio.to_thread(direct[0].join)
-        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        monkeypatch.setattr(effort, "cli_levels", lambda *_arguments: ("low", "medium"))
+        launcher = {"CLAUDE_CODE_SESSION_ID": "root-session", "SERVICE_API_KEY": "dummy-value"}
+        assert "error" not in await runner_client.change_effort(agent_id, "up", launcher)
         await asyncio.to_thread(direct[1].join)
-    assert seen == ["dummy-value"] * 2
+        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        await asyncio.to_thread(direct[2].join)
+    assert seen == ["dummy-value"] * 3
     with agents_db.connect() as connection:
         assert "dummy-value" not in "".join(connection.iterdump())
 
