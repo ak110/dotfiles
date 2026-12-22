@@ -181,8 +181,7 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 
 ## 検査が働く証拠
 
-毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
-検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 変異は、変数`AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
@@ -195,10 +194,6 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 - `receive-ignores-redirect`: 受信の代用を、切替を受けても旧接続が閉じるまで受信を続ける版（修正前の`Forwarder.receive`）にする。
   期待する失敗は、`redirect-open`で性質1が破れること（再接続先が空のまま、ホストの入力終了まで新しい受付世代へつながらない）である。
 
-対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
-差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
-性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
-
 次の変異は違反にならない。
 
 - 公開先が生存していればそこへ接続し、生存していなければ公開先のrootから`ensure_service`を呼ぶ変異は、接続前の再試行が補うため違反にならない（現在のコードと同じ結果になる変異）。
@@ -208,17 +203,11 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 ## 欠陥と検証の誤りの区別
 
 反例は、手順の名前の列である。
-各手順を実際のコードで起こりうるかを確かめ、起こらない手順があれば検査の枠組み（シナリオの順序、代用、前提）の誤りとして直す。
-すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`に従う。
-欠陥の見逃しを防ぐため、性質を変えるのは意図した契約変更の根拠（docstring・設計資料・試験・commit説明）がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
+起こらない手順がある時に疑う検査の枠組みは、シナリオの順序、代用、前提である。
 
 ## 追従
 
-検証対象の操作で共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
-
-- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
-  未検証差分の通過を防ぐため、検証成功後に限って次で記録を進める。
-  コマンドは`cd "<同じworktreeの絶対パス>" && uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`とする。
+- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - `forward`か`ensure_service`へ新しい待ち・接続・ロックを足したときは、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。
 - 取り消しの処理に状態や出来事を足したときは、`test_cancel_orders`の初期状態と列挙する順序を見直し、性質9の判定と検査範囲を合わせる。

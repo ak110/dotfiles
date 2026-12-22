@@ -1,6 +1,6 @@
-# 公開候補のCI定義判定・待機・失敗対処
+# 公開候補のCI定義判定と待機
 
-公開候補と同一ref・完全SHAのCIを確実に監視・検収し、失敗時に安全に対処する手順を示す（コマンド例は`agent-toolkit:publish-changes/references/ci.md`）。
+公開候補と同一ref・完全SHAのCIを確実に監視・検収する手順を示す（コマンド例は`agent-toolkit:publish-changes/references/ci.md`、失敗への対処は`agent-toolkit:publish-changes/SKILL.md`「CI失敗の証拠と対処」）。
 
 ## 公開先に対応するCI定義の判定とCIの待機
 
@@ -15,8 +15,3 @@
 - `3`: forge CLI失敗（私設GitLabはAPIトークンとCA証明書付きcurlでジョブ一覧を照会し、それ以外は続行不能として報告する）。
 - `4` / `5` / `8` / `130`: 順に`run未登録`（未通過扱い）・`CI定義なし`（ローカル検証成功と組で受理）・`CI実行対象外`（同左）・`中断`として扱う。
 - `7`: 引数誤りを修正して再実行する。
-
-## CI失敗の証拠と対処・原因commitへ取り込む区分
-
-失敗ジョブは`agent-basics:bugfix`で原因を切り分け、再push時は新しいbaselineで前回失敗ジョブが含まれることを確かめる。
-共有ブランチ保護のため、リモートデフォルトブランチや他refから到達可能なcommitは履歴書き換えせず新規commitで修正する。

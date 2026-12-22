@@ -48,6 +48,7 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._atk.wi.mutations.transition_preflight import reject_agent_hold
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
 
@@ -100,16 +101,12 @@ def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool
             Check.MISTAKE.explain("--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる"),
             next_action="--type=awiで、--holdか--start-processingの一方だけを指定して再投入する",
         )
-    if hold and is_agent_environment() and not getattr(args, "user_instruction", False):
-        raise WebInputError(
-            Check.AUTHORITY.explain("エージェント環境では--holdで保存できない（ユーザーの指示の指定が無い）"),
-            next_action=(
-                "保存と同時に押さえる時は--start-processingを使う。"
-                "先行WIの終了やユーザーの回答を待つ時は--holdを外して保存し、"
-                "`atk wi set-dependencies`で依存（回答は事前承認型UWI）を付ける。"
-                "決まった時刻まで待つ時は--cooldown-untilと--cooldown-reason、時刻の分からない外部の出来事は--recheckを付ける。"
-                "ユーザーが会話で明示に保留を指示した時だけ--user-instructionを付けて再実行する"
-            ),
+    if hold:
+        reject_agent_hold(
+            [],
+            action="hold",
+            actor_is_agent=is_agent_environment(),
+            user_instruction=getattr(args, "user_instruction", False),
         )
 
 

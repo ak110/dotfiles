@@ -45,7 +45,6 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`と`agent-toolk
 対象リポジトリとWI/計画を保管するprivate-notesリポジトリを混同しない。
 競合や履歴破損を防ぐため、private-notesの読み書きは直接編集や手作業Git操作をせず`atk wi`・`atk wi-processing-lists`経由で実行する（未push時は`atk wi commit`で同期する）。
 WI本文を更新する時は`agent-toolkit:draft-wi/SKILL.md`に従い現行結論だけを簡潔に保ち、時系列の作業履歴を追記して肥大化させない。
-競合解消やCI修正など作業で解ける課題に`cooldown_until`を付けて放置しない。
 
 別のセッションが所有する`processing`のAWI・UWIは、本文を置き換えない。
 AWIの要求を変えるときは、新しい項目として投入するか、所有者の状態によらず自分で`--append`で追記する。

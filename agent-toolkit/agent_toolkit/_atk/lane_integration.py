@@ -17,6 +17,7 @@ from agent_toolkit._atk import lane_deferred, lane_publication, plans_wi_review,
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATE_PROCESSING
@@ -298,9 +299,7 @@ def _check_input(
         if force:
             warnings.append(f"現在HEAD（{current_head}）がレビュー対象HEAD（{reviewed}）と一致しないが--forceにより続行した")
         else:
-            raise ValueError(
-                Check.MISTAKE.explain("現在HEADがレビュー対象HEADと一致しない。レビューした現在HEADを--reviewed-headへ渡す")
-            )
+            raise ValueError(Check.MISTAKE.explain(f"現在HEADがレビュー対象HEADと一致しない。{REVIEWED_HEAD_RULE}"))
     target_head = _lane_records.git(target, "rev-parse", "HEAD")
     contained = True
     project: list[list[str]] = []
@@ -622,7 +621,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         f"再レビューしたHEAD（{reviewed}）が現在HEAD（{current_head}）と一致しないが--forceにより続行した"
                     )
                 else:
-                    raise ValueError(Check.MISTAKE.explain("再レビューしたHEADが現在HEADと一致しない"))
+                    raise ValueError(Check.MISTAKE.explain(f"再レビューしたHEADが現在HEADと一致しない。{REVIEWED_HEAD_RULE}"))
             try:
                 _accept_restart_from(worktree, state.get("new_head", state["old_head"]), reviewed, manifest)
             except ValueError as error:

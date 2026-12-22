@@ -29,7 +29,7 @@ description: >
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
   異論や方針変更があれば同じスレッドで改訂案を確かめ直す。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
-  ユーザー原文AWI（`source`未設定または`user`）の詳細化では保存前に`wi-draft-review`の独立検収を通す。
+  保存前の独立検収は`agent-toolkit:draft-wi/SKILL.md`「直接起草と独立した検収の選択」で決める。
 - 元AWIがあれば回答をそこへ反映し、重複起票しない。
 - GLATasksの方針確認など回答後に新規起票する場合は、レーン担当が調査の添付と回答から宛先ごとにAWIを作り、そのinboxへ投入する。
   `confirm_plan`を付けず、`proposal_id`を`answer/<UWIのファイル名>`（複数なら末尾に`/<連番>`）として重複を防ぐ。

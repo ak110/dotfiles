@@ -5,9 +5,7 @@
 ## 選定
 
 - 候補は`atk wi list --help`の選定例に従って取得し、選定原本の生成・追加・再開・移管は`atk run-script pick-wi-check`で更新する。
-- ツールのWIは、`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の基準に当たるものだけを選び、当たらないものは理由を書いて`atk wi reject`で閉じる。
-  実装を始めたものは続ける。
-- 割り当ての順と、`priority`が`high`・`low`のAWIの扱いは、`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
+- 割り当ての順、ツールのWIを入れる基準、`priority`が`high`・`low`のAWIの扱いは、`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
   `low`のAWIで新しいレーンを作るか、稼働中のレーンへ足すかは、`normal`のAWIと同じく本書「レーン分けと配分」で決める。
 - 上流依存が未解消の項目は`atk wi set-dependencies`と`atk wi return-to-inbox`で差し戻し、リポジトリ移動済みの項目は`atk wi edit`で`target_repo`を更新してから候補へ含める。
 - `atk lane create`は割り当てと同時に着手する。

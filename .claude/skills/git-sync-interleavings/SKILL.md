@@ -236,8 +236,7 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 
 ## 検査が働く証拠
 
-毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
-検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲で反例を早く出す`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で1シナリオだけを実行する。
 所要は各約7秒で、`follower-by-own-mark`だけは約83秒である（2026年12月19日、Linux）。
@@ -262,25 +261,14 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 - `follower-by-own-mark`: `message_box.View.settled`が、取り消しの対象を受け取った場所を見ずに、取り消し自身の最初の印で届ける場所を決める。
   期待する失敗は、`release-two-supervisors`で、伝言を受け取った場所と取り消しの知らせが届く場所が食い違うことである。
 
-対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
-差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
-性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
-
 ## 欠陥と検証の誤りの区別
 
 反例の各行は、主体と、その主体が実行したGitのコマンドである。
-各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_git_op`の分類、`_atk_update`の流れ、前提）の誤りとして直す。
-すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-欠陥の見逃しを防ぐため、`_judge`と`_follow_up`の性質変更は意図した契約変更の根拠（テストまたはcommit説明）がある場合に限定し、根拠がなければ実装または検査枠組みを直す。
+起こらない手順がある時に疑う検査の枠組みは、`_git_op`の分類、`_atk_update`の流れ、前提である。
 
 ## 追従
 
-検証対象の操作で共有記録を変える処理やその順序を決める処理を別ファイルへ置いたときは、そのファイルを`verifies`へ加える。
-
-- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
-  本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
-  commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
-  未検証差分の通過を防ぐため、検証成功を確かめた後に限って`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
+- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避の前後の競合と再開は一般の同期順序の列挙とは別に、実Gitで`wi/archive_writer_test.py`と`wi/restore_test.py`を実行して確かめる。

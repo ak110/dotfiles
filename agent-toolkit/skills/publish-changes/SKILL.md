@@ -20,13 +20,12 @@ description: >
 ### バージョンと生成物
 
 リリース採番が必要な公開先でのみ配布差分に応じて1回採番（MAJOR更新はユーザー明示指示時のみ）し、派生マニフェストと生成物を同期してcommitする。
-SemVerの採用を明示していないプロジェクトでは、SemVerを前提に採番の区分や互換性を決めず、対象の規約と変更内容で決める（`agent-basics:design-standards/SKILL.md`「設計の判定順」）。
+採番の区分と互換性の決め方は`agent-basics:design-standards/SKILL.md`「設計の判定順」に従う。
 
 ### 検証とCI
 
 1. `agent-basics:check-execution`で公開候補と取り込み前の基点から検証対象を選ぶ。
-2. CIが覆わない範囲はプロジェクト規範、明文がなければCIの実行設定・有効なチェック・参照設定・実行環境の比較で特定し、push前に手元で検証する。
-   範囲不明・CI定義なし・実行対象外なら影響範囲と利用側を、列挙できないか規範で求める場合は全体を検証する。
+2. CIが覆わない範囲はプロジェクト規範、明文がなければCIの実行設定・有効なチェック・参照設定・実行環境の比較で特定し、push前に手元で検証する（範囲は`agent-basics:check-execution`「ローカルとCIの分担」）。
 3. CIと重なる検証は欠陥の流出・待ち時間・再pushとCPUの費用・同じtreeと条件での成功記録の再利用を比べ、省略や待ちの根拠を残す。
 
 詳細は`agent-toolkit:publish-changes/references/ci-checks.md`および`agent-toolkit:publish-changes/references/ci.md`を参照する。
@@ -67,7 +66,9 @@ git -C <対象リポジトリの絶対パス> log --oneline origin/<取り込む
 
 ### CI失敗の証拠と対処
 
-`wait-ci`保存ログやジョブ単位API（64KiB欠落があり得る`gh run view --log-failed`は避ける）で全失敗ジョブの原因と今回変更への帰属を分類し、今回変更起因および公開阻害欠陥は修正して新baselineで再監視し、無関係な既存揺れはAWIへ切り出す。
+`wait-ci`保存ログやジョブ単位API（64KiB欠落があり得る`gh run view --log-failed`は避ける）で全失敗ジョブを調べ、原因と今回変更への帰属を`agent-basics:bugfix`で切り分ける。
+今回変更起因および公開阻害欠陥は修正し、前回失敗したジョブを含む新しいbaselineで再監視する。
+無関係な失敗は`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
 push済みブランチでamend/fixup＋`--force-with-lease`を使えるのは、リモートHEAD指し先でなくforce push禁止でもなく他ブランチ未包含の作業ブランチに限る。
 3条件を1つでも満たさない場合は通常commitを積む。
 

@@ -24,8 +24,8 @@ description: >
      比較画像を読む観点は前回の指摘の再確認を含めて毎回新しいセッションに渡し、前回確認版と今回の画像のパスを添える。
 2. `atk agents wait`で返却を受領し、`レビューHEAD`の一致・`読者別探索`と`再発防止観点`の実施・`未解決の指摘数`を確かめる。
    不具合を直した時は、各件の`残る経路:`も確かめる。
-3. 未解決指摘が1件以上なら`agent-toolkit:exec-review/references/fix.md`に従い採否判断・修正・再レビューを実施する。
-   全条件達成かつ未解決指摘0件で収束とする（判定区分は`agent-toolkit:exec-review/references/review-record.md`を参照）。
+3. 未解決指摘が1件以上なら`agent-toolkit:exec-review/references/fix.md`に従い採否を決めて直し、返却の`再レビュー:`が「要」の範囲だけを再レビューへ出す。
+   全条件を達成し、未解決の指摘がなくなれば収束とする（「不要」とされた指摘は、直して検証した時点で解消とする。判定区分は`agent-toolkit:exec-review/references/review-record.md`を参照）。
 
 ### 指摘管理表
 

@@ -323,7 +323,7 @@ ASSEMBLY: dict[str, str] = {
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
     "POWERSHELL_LINE_ENDINGS_BODY": "`{tool_name}.{field}`に`LF`だけの内容を検出した。この書き込みでは`UTF-8`の`BOM`が失われ"
     "て日本語が文字化けし、`.gitattributes`の`*.ps1 text eol=crlf`規約とも一致しない。対象: {name}",
-    "POWERSHELL_LINE_ENDINGS_FIX": "`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い"
+    "POWERSHELL_LINE_ENDINGS_FIX": "`agent-basics:coding-standards/SKILL.md`「文字の扱い」に従い"
     "、既存ファイルには`Edit`ツールを使ってください。新規ファイルは`Bash`で`UTF-8`の`BOM`と`CRLF`改行を指定して"
     "書き込んでください。",
     "UNQUOTED_HEREDOC_BLOCK": "本文のバッククォートが展開されるため、ファイルの作成や連結した処理を含め、"

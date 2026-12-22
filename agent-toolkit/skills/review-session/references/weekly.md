@@ -10,7 +10,8 @@
 「読んでから決める」「次回以降に持ち越す」と書いて終えると、費用だけ掛かってユーザーには何も届かないため、挙げた候補はその回で読み、結論を書く。
 
 改善の採否・優先順位・範囲は、技術者としてエージェントが将来の保守コスト・プロダクトの価値・費用・リスクを比べて決め、ユーザーに選ばせない。
-採用した提案は`proposal_id: <weekly_slot>/<提案ID>`付きのAWIとしてその回に登録し、見送った提案は理由を報告用UWIに書く（`<weekly_slot>`は環境変数`AGENT_TOOLKIT_WEEKLY_SLOT`の値）。
+採用した提案は、独立した原稿レビューの後に、`proposal_id: <weekly_slot>/<提案ID>`と`source: session-review`付きのAWIとしてその回に登録する。
+見送った提案は理由を報告用UWIに書く（`<weekly_slot>`は環境変数`AGENT_TOOLKIT_WEEKLY_SLOT`の値）。
 同じ提案IDのAWIは1件しか登録されないため、複数のリポジトリへ入れる提案はリポジトリごとに別の提案IDへ分ける。
 
 - 範囲が広ければ、`agent-toolkit:delegate/SKILL.md`に従い読み取り専用の調査へ分ける。
@@ -80,16 +81,19 @@
 1. `atk run-script research-sources`と無料調査（`agent-basics:fetch-sources/SKILL.md`）で未読変更履歴・X投稿・`model_sources`を取得する。
    `github.com/ak110/dotfiles`が未登録か`edit=deny`なら`web:model-reputation`読取と指針更新を省く。
    それ以外は`agent-toolkit:delegate/references/model-reputation.md`を読んで評価する。
-   取得できた情報源は、この回ですべて読む。
+   `status`が`read`で`items`がある情報源と`model_sources`は、この回ですべて読む。
 2. 固定変更履歴（`changelog:*`・`web:antigravity`）の全未読版を原本・詳細リンクまで読む。
 3. `comparison_required: false`の版番号更新だけを除き、残りを登録済みの全リポジトリ（`atk config repos list`）の現状と全状態のWIに照合して対応表を作る。
    方針は`agent-toolkit:intake-request/SKILL.md`「方針の組み立て」に従い、対応表は独立担当に検収させる。
    起動入力の`target_repo`は報告の保存先であり、採否をそのリポジトリだけで決めない。
    項目ごとに関わる技術の語（ツール名・環境変数・設定キーなど）で全リポジトリの既定ブランチを検索し、使うリポジトリと箇所（`<リポジトリ>: <ファイル>:<行>`）か、使うリポジトリがなければ検索した語を対応表と報告に書く。
    作業場所のリポジトリだけで照らすと、同じ技術を使うほかのリポジトリへの影響を見落とすためである。
+   1つのリポジトリで使っていないことを、不採用の理由にしない。
    維持案と削除・統合・置換案の比較を含む。
    検収不能時は誤既読化を防ぐため報告保存も`--mark-read`も実施せず検収済み範囲と再開条件を返す。
 4. 指針更新可能環境で新モデル評判・適性変化・廃止等の実質差分があれば、URL・短抜粋・変更案（Xは投稿ID・日時付き）だけを独立投入前レビューに通して`source: session-review`でdotfilesへ1件投入・検収する（失敗時は保存も既読化もしない）。
+   未反映の更新AWIがあれば、それとの差だけを書いて依存させる。
+   投入後に中断した時は、読み直して重複を除く。
    完了後に評価済みソースだけを`atk run-script research-sources -- --mark-read <source>...`へ渡す。
    試しても読めなかった情報源は`--mark-unreadable <source> <試した操作と結果>`で記録し、報告にも書く。
    出力の`unread`が空になるまで、報告用UWIは保存できない。
@@ -109,7 +113,7 @@
    大きさだけを契機にすると、大きくても問題のないファイルを挙げ、小さく分かれた重複や責務の漏れを見落とす。
    行数やバイト数は、ほかの兆候と重なる候補の読む順を決める手掛かりにとどめる。
    - 履歴: 同じ箇所の`fix`の反復、差し戻し、いつも一緒に変わる離れたファイルの組（`agent-basics:harden-from-history/SKILL.md`）。
-   - 構造: 重複した定義と仕組み、新旧の併存、使われない機構、依存の向きの逆転、呼び出し側へ漏れた判断（`agent-basics:design-standards/SKILL.md`「設計品質の劣化確認」の7観点）。
+   - 構造: 重複した定義と仕組み（エージェント向け文書と通知の文を含む）、新旧の併存、使われない機構、依存の向きの逆転、呼び出し側へ漏れた判断（`agent-basics:design-standards/SKILL.md`「設計品質の劣化確認」の7観点）。
    - 食い違い: 文書と実装、設定と実際の動作。
    - 費用: 次の3つを見る。
      - 遅い試験（`agent-basics:testing-standards/SKILL.md`）。

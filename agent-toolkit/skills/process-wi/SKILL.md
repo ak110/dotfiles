@@ -28,7 +28,9 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 
 #### レーン分けと配分
 
-マージ用AWIの選定・統合・公開は、常駐なら公開担当の場所、会話なら担当未設定か担当の常駐の停止を確認した時に限る。
+マージ用AWIの選定・統合・公開は、公開担当が未設定か、自分が公開担当の場所の常駐である時に限る。
+会話から起動した時は、公開担当と同じ場所でも、担当の常駐の停止を確かめた時に限る（応答なしや照会先なしは停止ではない）。
+公開担当は`atk config repos list`、稼働は`atk wi process-loop status`で確かめる。
 それ以外は通常レーンを`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従い渡す。
 割り当ての順は`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
 自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
@@ -92,7 +94,7 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 
 公開先のCIが失敗したら、対象リポジトリの復旧手順を確かめる。
 他の作業への影響と復旧時間を比べ、安全に切り離せる原因の変更を取り消す場合も修正と同様に検証し、直してから再投入する。
-公開または待機中にCI失敗が見つかった場合は、失敗ログの原本から原因を特定し、フレークでない不具合は修正commitと再検証・独立コンテキストレビューを経て再度CIを通す。
+失敗の切り分けと直し方は`agent-toolkit:publish-changes/SKILL.md`「CI失敗の証拠と対処」に従い、直した分の検証と独立コンテキストレビューを経て再度CIを通す。
 CI修正担当が`pyfltr run`を直接起動する時は`--slot-priority`を付ける（pyfltrは優先の環境変数を読まないため）。
 
 #### 反映後の観測と効果記録
@@ -130,8 +132,7 @@ atk wi record-observation <AWI> --commit <承認HEADに含まれる完全OID> --
   同期失敗は新着なしとせず、担当中のWIは重複配分せず追送する。
 - 単回の移管を決めたオーケストレーターは全体作業契約の`## 完遂事項`へ`- 移管: {"対象":"<登録の対象識別子>","WI":"<ファイル名>","旧担当":"<session_id>","新担当":null}`を置く。
   待つ時は`待機理由`と`再確認時刻`（時差付きISO 8601）を加え、新担当確定時にIDを入れ、担当が引き受けたことを確認してから消す。
-- 処理中に見つけた不具合は、処理中の変更が原因か、残る工程の判断や成果に影響するかを確かめる。
-  変更が原因なら同じレーンで直し、範囲外なら`atk agents notify`で報告し、メインが`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
+- 担当が範囲外として報告した不具合は、メインが`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で扱う。
 - ユーザー確認が必要な事項は確認UWIを登録して該当WIに依存を設定し、`atk wi return-to-inbox`で戻して他レーンの進行を止めない。
 - `all-repos`実行時も対象別の結果は完了報告へ直接まとめ、読み手のいない中間結果ファイルを作らない。
 - セッション終了時は起動した委譲先を`atk agents wait`と`stop`で回収し、通常の`run-skill`セッションは`atk agents-exit-session`で資源を解放する（`process-loop`オーケストレーターはスーパーバイザーの交代管理に任せる）。

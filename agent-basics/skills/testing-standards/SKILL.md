@@ -15,7 +15,7 @@ description: >
 
 - 検証単位や手法（Coverage・Snapshot・Property・Mutation・Fuzzing・Model Based・決定表・差分検証）の選定は、`agent-basics:testing-standards/references/test-scope.md`を読む。
   受入シナリオと探索、削除・統合や期待値の出所も同資料、具体例は`agent-basics:testing-standards/references/testing-design.md`にある。
-- 検証単位の3段と変異試験・速度目安の例は`agent-basics:testing-standards/references/testing.md`を読む。
+- 変異試験・速度目安の例は`agent-basics:testing-standards/references/testing.md`を読む。
 - Playwrightランナー別の仕様は`agent-basics:testing-standards/references/playwright.md`を読む。
 
 ## 試験を書く前の確認
@@ -30,10 +30,14 @@ description: >
 
 ## 検証単位の優先順位
 
-ユーザーへの実害が大きい契約違反を最小の維持費で確実に捉える状態を守る（各段の例は`agent-basics:testing-standards/references/testing.md`）。
+ユーザーへの実害が大きい契約違反を最小の維持費で確実に捉える状態を守る。
 
 - データ・資格情報・作業の消失、認可、取り消せない外部作用、状態遷移・移行・並行操作、既定動作から失敗条件を先に挙げ、試験・観測で確かめた範囲と未確認範囲を分けて報告する。
-- 段1（主体間の結合・E2E契約）、段2（モジュールの公開契約）、段3（読解で正しさを確かめにくい単一関数内の計算・変換）の順で優先し、主体間受け渡しでは同一リポジトリの生成側公開操作を中間値の手書きで代用せず最終結果まで通す。
+- 次の順で優先する。
+  - 段1: 主体間の結合・E2E契約（生成元と生成先の対応、送受信形式、永続状態経由の受け渡し、順序依存の状態遷移など）。
+  - 段2: モジュールの公開契約（公開関数の入出力、CLIの受付形式と終了コード、API応答、設定キーの解釈など）。
+  - 段3: 読解で正しさを確かめにくい単一関数内の計算・変換。
+- 主体間受け渡しでは同一リポジトリの生成側公開操作を中間値の手書きで代用せず最終結果まで通す。
 - 上位で既に同じ入力・期待値の違反を検出できる場合は重複維持費を防ぐため下位試験を重ねず、保護対象を除いて冗長な下位試験を整理する（外部系・時機・バージョン・異常系が異なるケースは段1で同違反を再現できる場面だけ統合する）。
 
 ## 分岐条件の効果の裏付け

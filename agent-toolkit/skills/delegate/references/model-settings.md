@@ -10,4 +10,4 @@
 | `review` | 実行レビュー、UI/UXレビュー、WI原稿レビュー、読者別探索 |
 | `review_fast` | 小規模・定型レビュー |
 | `orchestrate` | オーケストレーターと`atk run-skill` |
-| `write` | `agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」の日本語の起草・改稿。対象外はユーザーが`write_models`のモデルの利用を指定したときだけ |
+| `write` | `agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」の日本語の起草・改稿 |
