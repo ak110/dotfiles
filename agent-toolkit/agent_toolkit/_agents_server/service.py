@@ -510,11 +510,7 @@ async def run(
                     }
                     target_data = cast("dict[str, Any]", target)
                     coordinator = ServiceCoordinator(target_data, directory, managers, projections, registry)
-                    managers.review_on_start = (
-                        allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
-                        if allocation_review.auto_review_enabled()
-                        else None
-                    )
+                    managers.review_on_start = allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
                     coordinator.mcp_connections = lambda: sum(1 for state in peer_states.values() if state.sender is not None)
 
                     async def observe_load(active: int) -> None:

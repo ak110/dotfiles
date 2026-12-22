@@ -15,6 +15,7 @@ pytestmark = [
     pytest.mark.windows,
     pytest.mark.skipif(os.name != "nt", reason="Windowsタスクスケジューラ用"),
     pytest.mark.real_host,
+    pytest.mark.timeout(90),
 ]
 
 _WORKER = """
@@ -131,7 +132,8 @@ if ($issues.Count -ne 1 -or $issues[0] -notmatch $Names[0] -or $issues[0] -notma
 
 _PARTIAL_START = r"""
 $DesktopCommanderMcpPorts[$Names[0]] = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot $Names[2]))
-$DesktopCommanderMcpWaitSeconds = 1
+# 続くタスクの起動もこの時間だけ待つため、混んだrunnerでPythonが起動するまでの時間を含める。  pyfltr: allow-comment
+$DesktopCommanderMcpWaitSeconds = 10
 $issues = [System.Collections.Generic.List[string]]::new()
 Invoke-DesktopCommanderMcpStart -Errors $issues
 if ($issues.Count -ne 1 -or $issues[0] -notmatch $Names[0]) { throw "Unexpected start errors: $issues" }
