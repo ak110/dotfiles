@@ -32,12 +32,10 @@ def test_read_codex_quota_uses_only_scoped_latest(tmp_path, monkeypatch):
     read = partial(subject.read_codex_quota, window_ids=("codex:secondary", "codex:primary"), context="here:codex")
     assert read("a", "pro") == ({}, {})
     newer = replace(window, used_percent=24, observed_at=900)
-    subject.observe([window], setting_signature="s", active_seconds=0)
+    subject.observe([window])
     short = replace(newer, window_id="codex:primary", used_percent=100)
     subject.observe(
         [newer, replace(newer, account="b", used_percent=99), short],
-        setting_signature="s",
-        active_seconds=10,
     )
 
     def forbidden():
@@ -50,14 +48,13 @@ def test_read_codex_quota_uses_only_scoped_latest(tmp_path, monkeypatch):
     assert read("b", "pro")[0] == {newer.window_id: replace(newer, account="b", used_percent=99)}
 
 
-def test_rate_and_duplicate(tmp_path, monkeypatch):
+def test_duplicate_observation_is_stored_once(tmp_path, monkeypatch):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 200.0)
-    subject.observe([subject.QuotaWindow("codex", "a", "w", 10, 1000, 100)], setting_signature="s", active_seconds=0)
     window = subject.QuotaWindow("codex", "a", "w", 20, 1000, 200)
-    subject.observe([window], setting_signature="s", active_seconds=10)
-    subject.observe([window], setting_signature="s", active_seconds=1)
-    assert subject.snapshot()["rates"] == {subject.rate_key(window): 1}
+    subject.observe([window])
+    subject.observe([window])
+    assert len(subject.snapshot(include_history=True)["history"]) == 1
 
 
 @pytest.mark.parametrize(
@@ -80,13 +77,11 @@ def test_observe_work_does_not_scan_dense_history(tmp_path, monkeypatch, count):
     base = subject.QuotaWindow("codex", "a", "codex:secondary", 90, 30000, 19997, contract="pro", duration_seconds=604800)
     subject.observe(
         [replace(base, observed_at=19996 - (count - i) / 20) for i in range(max(0, count - 3))],
-        setting_signature="s",
-        active_seconds=0,
     )
-    for stamp, used, active in ((19997, 90, 1), (19998, 91, 2), (19999, 92, 3)):
-        subject.observe([replace(base, observed_at=stamp, used_percent=used)], setting_signature="s", active_seconds=active)
+    for stamp, used in ((19997, 90), (19998, 91), (19999, 92)):
+        subject.observe([replace(base, observed_at=stamp, used_percent=used)])
     counter = _install_step_counter(monkeypatch)
-    subject.observe([replace(base, observed_at=20000, used_percent=93)], setting_signature="s", active_seconds=4)
+    subject.observe([replace(base, observed_at=20000, used_percent=93)])
     assert counter[0] < 3000
     assert len(subject.snapshot(include_history=True)["history"]) == min(10000, max(count, 3) + 1)
 
@@ -127,16 +122,14 @@ def interrupted(*args, **kwargs):
         write(*args, **kwargs)
     os._exit(42)
 store.atomic_write = interrupted
-store.observe([], setting_signature="s", active_seconds=0)
+store.observe([])
 """
     crashed = subprocess.run([sys.executable, "-c", code, str(tmp_path), str(marker_written)], check=False)
     assert crashed.returncode == 42
     assert (json.loads(path.read_text("utf-8")) != source) is marker_written
     assert subject.snapshot(include_history=True)["history"] == [payload["window"]]
     monkeypatch.setattr(subject.time, "time", lambda: 300.0)
-    subject.observe(
-        [subject.QuotaWindow("codex", "new", "codex:secondary", 50, 6000, 300)], setting_signature="s", active_seconds=0
-    )
+    subject.observe([subject.QuotaWindow("codex", "new", "codex:secondary", 50, 6000, 300)])
     assert [row["engine"] for row in subject.snapshot(include_history=True)["history"]] == ["claude", "codex"]
     assert subject.read_codex_metadata("context:codex") == {"reset_available_count": 1}
     (tmp_path / "usage-settings.json").write_text(
@@ -147,57 +140,28 @@ store.observe([], setting_signature="s", active_seconds=0)
 
 def test_invalid_percent(tmp_path, monkeypatch):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
-    subject.observe([subject.QuotaWindow("codex", "a", "w", float("nan"), None, 100)], setting_signature="s", active_seconds=10)
+    subject.observe([subject.QuotaWindow("codex", "a", "w", float("nan"), None, 100)])
     assert subject.snapshot()["windows"][0]["used_percent"] is None
 
 
-@pytest.mark.parametrize("change", ["account", "contract", "setting", "reset", "recovery"])
-def test_pace_does_not_cross_observation_boundary(tmp_path, monkeypatch, change):
+def test_observations_are_exchanged_with_versions_that_measured_rates(tmp_path, monkeypatch):
+    """旧版の常駐プロセスは更新の後も同じDBを使うため、旧版の行を読め、旧版が必須とする欄を残す。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 300.0)
-    first = subject.QuotaWindow("codex", "a", "w", 10, 1000, 100)
-    second = replace(first, used_percent=20, observed_at=200)
-    subject.observe([first], setting_signature="model-a", active_seconds=0)
-    subject.observe([second], setting_signature="model-a", active_seconds=10)
-    assert subject.snapshot()["rates"]
-    changes: dict[str, dict[str, Any]] = {
-        "account": {"account": "b"},
-        "contract": {"contract": "new"},
-        "reset": {"resets_at": 2000},
-        "recovery": {"used_percent": 5},
-        "setting": {},
-    }
-    next_window = replace(second, observed_at=300, **changes[change])
-    subject.observe([next_window], setting_signature="model-b" if change == "setting" else "model-a", active_seconds=20)
-    assert subject.rate_key(next_window) not in subject.snapshot()["rates"]
-
-
-def test_activity_counters_from_other_producer_are_not_subtracted(tmp_path, monkeypatch):
-    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(subject.time, "time", lambda: 400.0)
-    base = subject.QuotaWindow("codex", "a", "w", 10, 1000, 100)
-    subject.observe([base], setting_signature="s", active_seconds=0)
-    subject.observe([replace(base, used_percent=20, observed_at=200)], setting_signature="s", active_seconds=10)
-    monkeypatch.setattr(subject, "_PRODUCER", "different-process")
-    subject.observe([replace(base, used_percent=30, observed_at=300)], setting_signature="s", active_seconds=1000)
-    assert not subject.snapshot()["rates"]
-    subject.observe([replace(base, used_percent=40, observed_at=400)], setting_signature="s", active_seconds=1010)
-    assert list(subject.snapshot()["rates"].values()) == [1.0]
-
-
-def test_activity_ratio_requires_recent_codex_history_from_one_producer(tmp_path, monkeypatch):
-    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(subject.time, "time", lambda: 3000.0)
-    window = subject.QuotaWindow("codex", "a", "weekly", 10, 10000, 1200, contract="plan")
-    subject.observe([window], setting_signature="s", active_seconds=0)
-    subject.observe([replace(window, observed_at=2100)], setting_signature="s", active_seconds=90)
-    assert subject.snapshot(now=2100)["activity_ratio"] is None
-    subject.observe([replace(window, observed_at=3000)], setting_signature="s", active_seconds=180)
-    assert subject.snapshot()["activity_ratio"] == pytest.approx(0.1)
-    assert subject.snapshot(now=3601)["activity_ratio"] is None
-    monkeypatch.setattr(subject, "_PRODUCER", "new")
-    subject.observe([replace(window, observed_at=3001)], setting_signature="s", active_seconds=10)
-    assert subject.snapshot(now=3001)["activity_ratio"] is None
+    window = subject.QuotaWindow("codex", "a", "w", 20, 1000, 200)
+    subject.observe([window])
+    old_fields = {"setting": "s", "rate": 0.5, "mixed": True, "active_seconds": 1.0, "activity_total": 9.0, "producer": "p"}
+    with subject._database(tmp_path) as db:  # noqa: SLF001
+        for table in ("history", "latest"):
+            ((payload,),) = db.execute(f"SELECT payload FROM {table}").fetchall()
+            assert {"window", "setting", "rate"} <= json.loads(payload).keys()
+            db.execute(f"UPDATE {table} SET payload=?", (json.dumps({**json.loads(payload), **old_fields}),))
+    assert subject.snapshot()["windows"] == [subject.stored_window(window)]
+    newer = replace(window, used_percent=30, observed_at=300)
+    subject.observe([newer])
+    observed = subject.snapshot(include_history=True)
+    assert observed["windows"] == [subject.stored_window(newer)]
+    assert observed["history"] == [subject.stored_window(window), subject.stored_window(newer)]
 
 
 def test_thirty_day_boundary_and_independent_host_roots(tmp_path, monkeypatch):
@@ -206,25 +170,19 @@ def test_thirty_day_boundary_and_independent_host_roots(tmp_path, monkeypatch):
     monkeypatch.setattr(subject.time, "time", lambda: now)
     monkeypatch.setattr(subject, "state_dir", lambda: local)
     window = subject.QuotaWindow("codex", "a", "codex:secondary", 80, now + 9000, now, contract="pro", duration_seconds=604800)
-    for stamp, used, active in (
-        (now - 7 * 86400, 80, 0),
-        (now - 7 * 86400 + 400, 83, 50),
-        (now, 88, 100),
-    ):
-        subject.observe([replace(window, observed_at=stamp, used_percent=used)], setting_signature="s", active_seconds=active)
+    for stamp, used in ((now - 7 * 86400, 80), (now - 7 * 86400 + 400, 83), (now, 88)):
+        subject.observe([replace(window, observed_at=stamp, used_percent=used)])
 
     claude = subject.QuotaWindow("claude", "a", "weekly_all", 20, None, now - 30 * 86400)
     subject.observe(
         [replace(claude, window_id="old", observed_at=claude.observed_at - 1), claude],
-        setting_signature="s",
-        active_seconds=100,
     )
     assert [row["window_id"] for row in subject.snapshot(include_history=True)["history"] if row["engine"] == "claude"] == [
         "weekly_all"
     ]
     monkeypatch.setattr(subject, "state_dir", lambda: remote)
     assert subject.snapshot(include_history=True)["history"] == []
-    subject.observe([replace(window, account="b")], setting_signature="s", active_seconds=0)
+    subject.observe([replace(window, account="b")])
     assert {row["account"] for row in subject.snapshot()["windows"] if row["engine"] == "codex"} == {"b"}
     monkeypatch.setattr(subject, "state_dir", lambda: local)
     assert {row["account"] for row in subject.snapshot()["windows"] if row["engine"] == "codex"} == {"a"}
@@ -256,26 +214,23 @@ def test_reads_during_first_creation_see_no_database(tmp_path, monkeypatch):
 
 
 def test_snapshot_without_history_does_not_scan_dense_history(tmp_path, monkeypatch):
-    """履歴一覧を要求しない`snapshot()`は全履歴を走査せず、最新の窓と直近の活動率を保つ。  pyfltr: allow-comment"""
+    """履歴一覧を要求しない`snapshot()`は全履歴を走査せず、最新の窓を保つ。  pyfltr: allow-comment"""
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     now = 50_000.0
     monkeypatch.setattr(subject.time, "time", lambda: now)
     claude = subject.QuotaWindow("claude", "a", "seven_day", 30, now + 9000, now - 10 * 86400, contract="max")
     subject.observe(
         [replace(claude, observed_at=now - 10 * 86400 + i) for i in range(3000)],
-        setting_signature="s",
-        active_seconds=0,
     )
     codex_window = subject.QuotaWindow("codex", "a", "weekly", 40, now + 9000, now - 1800, contract="pro")
-    subject.observe([codex_window], setting_signature="s", active_seconds=0)
-    subject.observe([replace(codex_window, observed_at=now - 900, used_percent=42)], setting_signature="s", active_seconds=90)
-    subject.observe([replace(codex_window, observed_at=now, used_percent=44)], setting_signature="s", active_seconds=180)
+    subject.observe([codex_window])
+    subject.observe([replace(codex_window, observed_at=now - 900, used_percent=42)])
+    subject.observe([replace(codex_window, observed_at=now, used_percent=44)])
 
     counter = _install_step_counter(monkeypatch)
-    snap = subject.snapshot(now=now, include_history=False)
+    snap = subject.snapshot(include_history=False)
     assert "history" not in snap
     assert counter[0] < 3000
-    assert snap["activity_ratio"] == pytest.approx(0.1)
     assert {w["engine"] for w in snap["current_windows"]} == {"claude", "codex"}
 
 
@@ -292,7 +247,7 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     now = 10_000.0
     monkeypatch.setattr(subject.time, "time", lambda: now)
     window = subject.QuotaWindow("claude", "acct", "seven_day", 25.0, now + 3600, now, contract="max")
-    subject.observe([window], setting_signature="s", active_seconds=0)
+    subject.observe([window])
     ledger = payg_wallet.Ledger(tmp_path, "host1")
     topo = payg_wallet.Topology(
         wallet=payg_wallet.Wallet(environment="host1", engine="claude", account="acct"),
@@ -315,7 +270,7 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     worker.start()
     locked.wait()
     try:
-        assert subject.snapshot(now=now)["current_windows"][0]["used_percent"] == 25.0
+        assert subject.snapshot()["current_windows"][0]["used_percent"] == 25.0
         assert subject.latest_windows("claude", "acct")[0]["used_percent"] == 25.0
         assert ledger.register(topo, approved=True)
     finally:
@@ -328,5 +283,5 @@ def test_read_waits_for_transient_lock_and_propagates_non_lock_errors_fast(tmp_p
     conn.close()
     started = time.monotonic()
     with pytest.raises(ValueError, match="no such table: latest"):
-        subject.snapshot(now=now)
+        subject.snapshot()
     assert time.monotonic() - started < 2.0

@@ -20,8 +20,6 @@ def test_weekly_pace(capacity, possible, unused):
             window("codex", "account", "seven_day", 40, reset, now - 300),
             window("codex", "account", "five_hour", 100 if capacity else 90, now, now - 300),
         ],
-        setting_signature="test",
-        active_seconds=0,
     )
     snapshot = usage_control.review("claim", None)["snapshot"]
     assert snapshot is not None
@@ -54,8 +52,6 @@ def test_weekly_pace_treats_jittered_resets_as_the_same_window(jitter):
             window("codex", "account", "five_hour", 100, now, now - 300),
             window("codex", "account", "five_hour", 100, now + jitter, now - 200),
         ],
-        setting_signature="test",
-        active_seconds=0,
     )
     (row,) = usage_control.review("snapshot", None)["pacing"]
     assert row["S"] == 4
@@ -77,7 +73,7 @@ def test_last_five_distinct_full_windows_per_account():
                 window("claude", "other", "weekly_all", 85, weekly, start + 900),
             ]
         )
-    usage_observation.observe(rows, setting_signature="test", active_seconds=0)
+    usage_observation.observe(rows)
     pacing = {item["account"]: item for item in usage_control.review("snapshot", None)["pacing"]}
     assert pacing["team"]["S"] == 4
     assert pacing["other"]["S"] is None and pacing["other"]["W"] == 15
@@ -99,8 +95,6 @@ def test_weekly_exhaustion_time_is_the_first_full_reading_of_the_current_window(
             window("codex", "account", "seven_day", 100, current, now - 3600),
             window("codex", "account", "seven_day", 100, current + jitter, now - 60),
         ],
-        setting_signature="test",
-        active_seconds=0,
     )
     (row,) = usage_control.review("snapshot", None)["pacing"]
     assert row["weekly_exhausted_at"] == pytest.approx(now - 3600)

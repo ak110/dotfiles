@@ -131,7 +131,7 @@ def _observed_windows(current: float) -> tuple[Mapping[str, Any], Mapping[str, A
         snapshot = (
             {"windows": usage_observation.latest_windows("claude", account)}
             if isinstance(account, str) and account
-            else usage_observation.snapshot(now=current, include_history=False)
+            else usage_observation.snapshot()
         )
     except OSError, ValueError:
         return {}, {}

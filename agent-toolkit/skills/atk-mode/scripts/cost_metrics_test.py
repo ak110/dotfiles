@@ -290,6 +290,7 @@ def test_adoption_counts_rename_into_adopted(dataset: tuple[Path, Path, Path], c
     source.write_text("---\ntype: awi\n---\n# 採用の移動\n", encoding="utf-8")
     _commit(repo, "2026-10-06T13:00:00Z")
     source.rename(repo / "adopted/moved.md")
+    (repo / "adopted/merge.md").write_text("---\ntype: awi\nmerge_branch: work\n---\n# 取り込み\n", encoding="utf-8")
     _commit(repo, "2026-10-07T13:00:00Z")
     week = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")[0]
     assert week["adopted_awi_count"] == 2

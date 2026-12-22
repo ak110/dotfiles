@@ -144,8 +144,6 @@ def test_quota_observations_do_not_change_candidate_order(
                 "claude", "account", "seven_day_opus", None, 1000, 100, contract="plan", rejected=True
             ),
         ],
-        setting_signature="unknown",
-        active_seconds=0,
     )
     candidates = config.parse_unresolved_model_candidates(stage)
     assert candidates[:3] == [
@@ -176,7 +174,7 @@ def test_usage_refresh_displays_observed_quota_and_reset_inventory(
     assert _main(tmp_path, "config", "usage", "--refresh") == 0
     lines = capsys.readouterr().out
     assert "観測残量=80%" in lines and "次回リセット=" in lines and "枠の観測=" in lines
-    assert "見込み=" in lines and "稼働中の消費速度=" in lines and "ペース=" not in lines
+    assert "見込み=" in lines and "ペース=" not in lines
     assert "Codex リセット権 在庫: 2回" in lines
     assert _main(tmp_path, "config", "usage", "--json") == 0
     details = json.loads(capsys.readouterr().out)
@@ -196,13 +194,9 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
             window("claude", "example-claude", "weekly_all", 32, 1980, 50, contract="plan"),
             window("codex", "example-codex", "codex:primary", 10, 1000, 100, contract="plan", duration_seconds=18000),
         ],
-        setting_signature="contrast",
-        active_seconds=0,
     )
     usage_observation.observe(
         [window("claude", "example-claude", "weekly_all", None, 1980, 100, contract="plan")],
-        setting_signature="contrast",
-        active_seconds=0,
     )
     settings = {"refresh_context": usage_settings.context_id(), "refresh_failures": ["Claude: 接続できない"]}
     monkeypatch.setattr(config_usage, "read_settings", lambda: settings)
@@ -463,8 +457,6 @@ def test_usage_output_includes_claude_quota_guard(
             usage_observation.QuotaWindow("claude", "account", "session", 50, now + 3600, now, contract="max"),
             usage_observation.QuotaWindow("claude", "account", "weekly_all", 42.5, now + int(3.5 * 86400), now, contract="max"),
         ],
-        setting_signature="unknown",
-        active_seconds=0,
     )
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     assert _main(tmp_path, "config", "usage") == 0
@@ -497,8 +489,6 @@ def test_usage_output_includes_claude_quota_guard(
                 "claude", "account", "weekly_all", 80.0, now + int(3.5 * 86400), now + 1, contract="max"
             ),
         ],
-        setting_signature="unknown",
-        active_seconds=0,
     )
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
@@ -626,7 +616,7 @@ def _observe_euryale_ghost_windows(*, fetched: bool = True) -> None:
         ],
         [window("claude", "example-claude", "seven_day_opus", 70, 900, 95, contract="max")],
     ):
-        usage_observation.observe(windows, setting_signature="ghost", active_seconds=0)
+        usage_observation.observe(windows)
 
 
 @pytest.mark.parametrize("fetched", [True, False])
