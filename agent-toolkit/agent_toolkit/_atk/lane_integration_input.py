@@ -134,6 +134,9 @@ def check_initial_plan_paths(manifest: dict[str, typing.Any], *, reused: typing.
                 )
 
 
+MISSING_MERGE_VERIFICATION = "merge後の検証argvがmanifestに無い: verificationへ指定する"
+
+
 def integration_input(
     args: argparse.Namespace,
     record: dict[str, typing.Any],
@@ -240,7 +243,7 @@ def integration_input(
         if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
             _check_unprocessed_wis(manifest, issues)
     if requires_verification is not None and verification == [] and requires_verification(manifest):
-        issues.append("merge後の検証argvがmanifestに無い: verificationへ指定する")
+        issues.append(MISSING_MERGE_VERIFICATION)
     if issues:
         raise ValueError(
             Check.MISTAKE.explain(

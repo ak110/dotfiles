@@ -5,6 +5,7 @@ import pytest
 import session_evidence_execution as execution
 import session_review_evidence as evidence
 from agent_toolkit._testing.helpers import _write_transcript
+from agent_toolkit._testing.session_evidence_support import print_warnings
 
 _SAVED = "/cache/atk-output-example/output.txt"
 
@@ -187,8 +188,11 @@ def test_shell_execution_roles_reach_public_queries(tmp_path, capsys, argv, visi
     assert len(calls) == 1
     if visible:
         assert calls[0]["text"] == "printf marker"
-    for query in (["--warn"], ["--grep", "probe-visible"]):
-        assert evidence.main([str(transcript), *query]) == 0
+    for pattern in (None, "probe-visible"):
+        if pattern is None:
+            print_warnings(evidence.main, transcript)
+        else:
+            assert evidence.main([str(transcript), "--grep", pattern]) == 0
         rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
         assert any("probe-visible" in row.get("text", "") for row in rows) is visible
 
@@ -250,7 +254,10 @@ def test_compound_shell_self_calls_keep_quoted_data_visible(
     assert evidence.main([str(transcript), "--tool-calls"]) == 0
     calls = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [row["text"] for row in calls if row.get("kind") == "tool-call"] == [command]
-    for query in (["--warn"], ["--grep", "probe-visible"]):
-        assert evidence.main([str(transcript), *query]) == 0
+    for pattern in (None, "probe-visible"):
+        if pattern is None:
+            print_warnings(evidence.main, transcript)
+        else:
+            assert evidence.main([str(transcript), "--grep", pattern]) == 0
         rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
         assert any("probe-visible" in row.get("text", "") for row in rows) is visible

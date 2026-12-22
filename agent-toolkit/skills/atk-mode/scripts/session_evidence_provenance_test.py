@@ -128,7 +128,6 @@ def test_public_default_and_bundle_files_keep_all_record_provenance(
 @pytest.mark.parametrize(
     "mode",
     [
-        ["--warn"],
         ["--grep", "needle"],
         ["--fixed-string", "needle"],
         ["--tool-calls"],

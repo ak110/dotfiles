@@ -15,6 +15,7 @@ from agent_toolkit._testing.session_evidence_support import (
     events_by_kind,
     hook_attachment,
     hook_context,
+    print_warnings,
     read_jsonl,
     timestamped_entry,
     usage_record,
@@ -64,7 +65,7 @@ def test_observation_boundary_excludes_later_main_records_in_all_modes(
     assert "boundary needle" in json.dumps(default_events, ensure_ascii=False)
     assert "after needle" not in json.dumps(default_events, ensure_ascii=False)
 
-    assert evidence.main([*base, "--warn"]) == 0
+    print_warnings(evidence.main, transcript, "--observation-boundary", "2026-09-01T00:00:02Z")
     assert [event["text"] for event in read_jsonl(capsys)] == [before_notice]
 
     assert evidence.main([*base, "--grep", "needle"]) == 0
@@ -138,7 +139,7 @@ def test_new_and_old_hook_boundaries_share_one_source(tmp_path: pathlib.Path, ca
         },
         {"kind": "summary", "count": 2},
     ]
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert len(read_jsonl(capsys)) == 2
 
 
@@ -158,16 +159,6 @@ def test_hook_notices_mode_is_exclusive_with_other_query_modes(
 @pytest.mark.parametrize(
     ("query_args", "event_index", "expected_event"),
     [
-        (
-            ["--warn"],
-            0,
-            {
-                "kind": "warning",
-                "line": 4,
-                "text": "warning: successful command warning",
-                "tool": "call-1",
-            },
-        ),
         (
             ["--stats"],
             0,
@@ -667,7 +658,7 @@ def test_all_modes_recursively_scan_cross_engine_delegations(
     }
     assert unrelated not in {event["record"] for event in default_events}
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     warning_events = read_jsonl(capsys, raw=True)
     assert [event["record"] for event in warning_events if event["kind"] == "warning"] == [
         "claude:transcript/agent-root",
@@ -758,7 +749,7 @@ def test_hook_record_scan_tolerates_non_string_type_values(
     hook_events = read_jsonl(capsys)
     assert hook_events[-1] == {"kind": "summary", "count": 1}
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     warn_events = read_jsonl(capsys)
     assert [event["text"] for event in warn_events if event["kind"] == "warning"] == [notice]
 
@@ -805,7 +796,7 @@ def test_result_only_block_notice(tmp_path: pathlib.Path, capsys: pytest.Capture
     assert events[-1] == {"kind": "summary", "count": 1}
     assert events[0]["hook"] == "response-language"
     assert events[0]["tag"] == "block"
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert any("英語主体と判定" in event.get("text", "") for event in read_jsonl(capsys))
 
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import pathlib
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from agent_toolkit._atk.loop import state_file
@@ -72,6 +72,15 @@ def retired_orchestrators(supervisor: str, state_root: pathlib.Path) -> frozense
     if state is None or supervisor != supervisor_of(state):
         return frozenset()
     return owner_conversations(supervisor, state_root) - {supervisor, state.get("orchestrator")}
+
+
+def in_process_loop(sessions: Iterable[str | None]) -> bool:
+    """会話か所有ルートのどれかが、process-loopのスーパーバイザーか歴代のオーケストレーターかを返す。  pyfltr: allow-comment"""
+    supervisor = supervisor_of(state_file.read(supervisor_directory()))
+    if supervisor is None:
+        return False
+    owners = owner_conversations(supervisor, state_paths.state_dir())
+    return any(session in owners for session in sessions if session)
 
 
 def rerun_as_supervisor(argv: Sequence[str]) -> int | None:

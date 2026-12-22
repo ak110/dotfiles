@@ -145,20 +145,6 @@ def test_failure_query_invalid_combinations(tmp_path: pathlib.Path, capsys):
         assert _rows(capsys)[0]["kind"] == "error"
 
 
-def test_partial_elapsed_keeps_gaps(tmp_path: pathlib.Path, capsys):
-    path = tmp_path / "elapsed.jsonl"
-    path.write_bytes(
-        b'{"type":"user","timestamp":"2026-11-01T00:00:00Z","message":{"role":"user","content":"a"}}\n'
-        b"{broken\n"
-        b'{"type":"user","timestamp":"2026-11-01T00:01:00Z","message":{"role":"user","content":"b"}}\n'
-    )
-    assert evidence.main([str(path), "--allow-partial-records", "--elapsed-until", "2026-11-01T00:01:00Z"]) == 0
-    rows = _rows(capsys)
-    assert next(row for row in rows if row["kind"] == "session-elapsed")["elapsed_seconds"] == 60
-    assert [row["line"] for row in rows if row["kind"] == "record-gap"] == [2]
-    assert all(row["partial"] for row in rows)
-
-
 @pytest.mark.parametrize("scan", [False, True])
 def test_failure_filter_preserves_negative_classification(tmp_path: pathlib.Path, capsys, scan: bool):
     """空の検索結果と引用を失敗へ変えず、実エラーの入力と結果だけを返す。"""

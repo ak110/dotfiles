@@ -209,6 +209,44 @@ def test_check_only_reports_target_not_contained(
     assert not result["target_contained"] and result["project_verification"] == []
 
 
+@pytest.mark.parametrize(
+    ("verification", "advanced", "warned"),
+    [([], True, True), ([[sys.executable, "-c", ""]], True, False), ([], False, False)],
+    ids=["empty", "specified", "target-contained"],
+)
+def test_check_only_tells_the_rejection_that_only_run_verification_adds(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verification: list[list[str]],
+    advanced: bool,
+    warned: bool,
+) -> None:
+    """単独の事前検査は合格のまま、`--run-verification`を付けた時だけ拒否される入力を知らせる。  pyfltr: allow-comment
+
+    2026-12-22、事前検査を`--check-only`だけで通した担当が、本実行の`--run-verification`で拒否されてやり直した。
+    """
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(json.dumps({**data, "verification": verification}), encoding="utf-8")
+    head = _commit(worktree, "実装")
+    if advanced:
+        (repo / "other").write_text("統合先の前進\n", encoding="utf-8")
+        git_repository.commit_all(repo, "統合先の前進")
+    before = (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(_saved_integration(record)))
+    expected = "merge後の検証argvがmanifestに無い"
+
+    rc, result, stderr = _check(capsys, record, repo, manifest, head)
+    assert rc == 0 and result["passed"], stderr
+    assert ("run_verification_rejection" in result) == warned
+    assert (expected in result["next_action"]) == warned
+    _unchanged_saved(repo, record, before)
+
+    rc, result, stderr = _check_with(capsys, record, repo, manifest, head, "--run-verification")
+    assert (rc == 2 and expected in stderr) if warned else (rc == 0 and result["passed"]), stderr
+    _unchanged_saved(repo, record, before)
+
+
 def test_note_file_with_unfilled_reference_is_rejected_before_integration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -4,17 +4,14 @@ from agent_toolkit._review import similar_review
 
 
 def issue_body(summary: str, classification: str | None = None) -> str:
-    lines = [summary, "類似見直し完了件数: 3", "検収: 修正後の版で該当箇所の契約を確かめる"]
+    lines = [summary, "検収: 修正後の版で該当箇所の契約を確かめる"]
     if classification is not None:
         lines.append(f"区分: {classification}")
     return "\n".join(lines)
 
 
-def response_body(summary: str, *, acceptance: str | None = None, similar: int = 0, axes: str | None = None) -> str:
-    body = (
-        f"違反を確認した規定: 指摘が示した規定\n類似見直し完了件数: {similar}\n"
-        f"採用する修正範囲: {summary}\n採用しない修正方針: なし"
-    )
+def response_body(summary: str, *, acceptance: str | None = None, axes: str | None = None) -> str:
+    body = f"違反を確認した規定: 指摘が示した規定\n採用する修正範囲: {summary}\n採用しない修正方針: なし"
     body = body if acceptance is None else f"{body}\n検収結果: {acceptance}"
     return body if axes is None else f"{body}\n同じ原因の軸: {axes}"
 

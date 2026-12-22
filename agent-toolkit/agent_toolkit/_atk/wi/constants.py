@@ -29,6 +29,8 @@ type Priority = typing.Literal["high", "normal", "low"]
 WI_PRIORITIES: tuple[Priority, ...] = ("high", "normal", "low")
 """着手の順。条件は`agent-toolkit:manage-wi/references/wi-fields.md`「優先度」にある。  pyfltr: allow-comment"""
 
+PERIODIC_FOLLOWUP_SOURCE = "periodic-followup"
+
 HISTORY_NAME = "history.md"
 
 

@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 import session_review_evidence as evidence
-from agent_toolkit._common import display_time
+from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_stats_support import _codex_token_count_entry
 from agent_toolkit._testing.session_evidence_support import compaction_entry, events_by_kind, read_jsonl, write_subagent
@@ -121,8 +121,8 @@ def test_stats_assigns_codex_compaction_measurements_in_occurrence_order(
             {"type": "compacted", "timestamp": "2026-09-02T00:02:00Z", "payload": {"window_number": 2}},
         ],
     )
-    record_dir = tmp_path / "compaction"
-    record_dir.mkdir()
+    record_dir = state_paths.state_dir() / "agents-server" / "compaction"
+    record_dir.mkdir(parents=True)
     (record_dir / f"{thread_id}.jsonl").write_text(
         json.dumps(
             {
@@ -138,7 +138,7 @@ def test_stats_assigns_codex_compaction_measurements_in_occurrence_order(
         encoding="utf-8",
     )
 
-    assert evidence.main([str(transcript), "--stats", "--compaction-record-dir", str(record_dir)]) == 0
+    assert evidence.main([str(transcript), "--stats"]) == 0
 
     events = read_jsonl(capsys, raw=True)
     compactions = events_by_kind(events, "stats-compaction")

@@ -52,37 +52,6 @@ from session_evidence_user_events import _query_user_events
 # 入口`atk-mode`の作業`process-wi`を手動で起動した発話（`/atk-mode process-wi`、Codexの`$atk-mode process-wi`）。
 _ENTRY_PROCESS_WI = re.compile(r"\s*[/$](?:agent-toolkit:)?atk-mode\s+process-wi(?:\s|$)")
 
-CATALOG_PARENT_FIELDS = (
-    "runtime",
-    "session_id",
-    "role_document",
-    "started_at",
-    "finished_at",
-    "cwd",
-    "branch",
-    "workflow",
-    "workflow_locator",
-    "tokens",
-    "descendant_count",
-    "successful_wi_operations",
-    "successful_wi_operation_count",
-)
-"""親セッションの表示で選択できる項目。kindはイベントの識別のため常に残す。"""
-
-
-class _CatalogSelection(NamedTuple):
-    workflow: str | None = None
-    known_workflow: bool = False
-    cwd_contains: str | None = None
-    fields: tuple[str, ...] | None = None
-
-    def matches(self, event: dict[str, Any]) -> bool:
-        return (
-            (self.workflow is None or event["workflow"] == self.workflow)
-            and (not self.known_workflow or event["workflow"] != "unknown")
-            and (self.cwd_contains is None or self.cwd_contains in event["cwd"])
-        )
-
 
 def _catalog_value(records: list[_Record], *keys: str) -> str:
     for record in records:
@@ -433,7 +402,6 @@ def _catalog_events(
     runtime: _Runtime,
     since: datetime.datetime,
     boundary: datetime.datetime,
-    selection: _CatalogSelection | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     scan = _catalog_scan(root, runtime, since, boundary)
     if isinstance(scan, dict):
@@ -452,11 +420,6 @@ def _catalog_events(
         "parent_record_count": len(events),
         "unresolved_record_count": scan.unresolved_count,
     }
-    if selection is not None:
-        events = [event for event in events if selection.matches(event)]
-        summary["selected_parent_count"] = len(events)
-        if selection.fields is not None:
-            events = [{"kind": event["kind"], **{field: event[field] for field in selection.fields}} for event in events]
     return [*events, *_unresolved_events(scan.unresolved), summary], 0
 
 
@@ -466,7 +429,6 @@ def _catalog_grep_events(
     since: datetime.datetime,
     boundary: datetime.datetime,
     pattern: re.Pattern[str],
-    selection: _CatalogSelection | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     scan = _catalog_scan(root, runtime, since, boundary)
     if isinstance(scan, dict):
@@ -476,16 +438,12 @@ def _catalog_grep_events(
     counts: dict[str, int] = {}
     unresolved: list[_UnresolvedRecord] = []
     undated = 0
-    selected = 0
     resolved_ids: set[str] = set()
     for parent in scan.parents:
         try:
-            result = _catalog_grep_family(parent, since, boundary, pattern, selection, seen)
+            result = _catalog_grep_family(parent, since, boundary, pattern, seen)
         except ValueError as error:
             return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
-        if result is None:
-            continue
-        selected += 1
         family_events, family_counts, missing, identities, family_undated = result
         events.extend(family_events)
         counts.update(family_counts)
@@ -509,7 +467,7 @@ def _catalog_grep_events(
             "observation_boundary": boundary.astimezone().isoformat(),
             "undated_match_count": undated,
             "parent_record_count": len(scan.parents),
-            "selected_parent_count": selected,
+            "selected_parent_count": len(scan.parents),
             "scan_root_unresolved_record_count": len(set(scan_unresolved)),
             "query_unresolved_record_count": len(set(unresolved)),
             "unresolved_record_count": len(set([*scan_unresolved, *unresolved])),
@@ -523,14 +481,9 @@ def _catalog_grep_family(
     since: datetime.datetime,
     boundary: datetime.datetime,
     pattern: re.Pattern[str],
-    selection: _CatalogSelection | None,
     seen: set[str],
-) -> tuple[list[dict[str, Any]], dict[str, int], list[_UnresolvedRecord], set[str], int] | None:
+) -> tuple[list[dict[str, Any]], dict[str, int], list[_UnresolvedRecord], set[str], int]:
     main = _catalog_read_item(parent.item)
-    if selection is not None:
-        workflow, _locator = _workflow_evidence(main)
-        if not selection.matches({"workflow": workflow, "cwd": _catalog_value(main.records, "cwd", "originalCwd")}):
-            return None
     collected, missing = _collect_records(str(main.path), main.records, None, boundary)
     events: list[dict[str, Any]] = []
     counts: dict[str, int] = {}
@@ -650,16 +603,10 @@ def _catalog_user_parent(
     parent: _CatalogParent,
     since: datetime.datetime,
     boundary: datetime.datetime,
-    selection: _CatalogSelection | None,
     pattern: re.Pattern[str] | None,
     preceding_assistant: bool,
-) -> list[dict[str, Any]] | None:
+) -> list[dict[str, Any]]:
     item = _catalog_read_item(parent.item)
-    workflow, _locator = _workflow_evidence(item)
-    if selection is not None and not selection.matches(
-        {"workflow": workflow, "cwd": _catalog_value(item.records, "cwd", "originalCwd")}
-    ):
-        return None
     collected, _unresolved = _collect_records(str(item.path), item.records, None, boundary, main_only=True)
     return [
         {**event, "session_id": parent.item.record_id}
@@ -672,7 +619,6 @@ def _catalog_user_event_events(
     runtime: _Runtime,
     since: datetime.datetime,
     boundary: datetime.datetime,
-    selection: _CatalogSelection | None,
     pattern: re.Pattern[str] | None,
     *,
     preceding_assistant: bool = False,
@@ -681,15 +627,11 @@ def _catalog_user_event_events(
     if isinstance(scan, dict):
         return [scan], 2
     events: list[dict[str, Any]] = []
-    selected = 0
     for parent in scan.parents:
         try:
-            results = _catalog_user_parent(parent, since, boundary, selection, pattern, preceding_assistant)
+            results = _catalog_user_parent(parent, since, boundary, pattern, preceding_assistant)
         except ValueError as error:
             return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
-        if results is None:
-            continue
-        selected += 1
         events.extend(results)
     events.sort(
         key=lambda event: (
@@ -703,7 +645,7 @@ def _catalog_user_event_events(
         "kind": "summary",
         "count": sum(event["kind"] == "user" for event in events),
         "parent_record_count": len(scan.parents),
-        "selected_parent_count": selected,
+        "selected_parent_count": len(scan.parents),
         "runtime": runtime,
         "undated_event_count": sum(event["kind"] == "user-event-undated" for event in events),
         "unresolved_record_count": scan.unresolved_count,

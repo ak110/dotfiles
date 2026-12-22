@@ -225,7 +225,7 @@ def _commented(merge: _Merge, wi: str) -> None:
 
 
 def _bug(merge: _Merge, wi: str) -> None:
-    merge.texts[wi] = merge.texts[wi].replace("---\n", "---\nkind: bug\n", 1) + "\n- 類似見直し: 0件\n"
+    merge.texts[wi] = merge.texts[wi].replace("---\n", "---\nkind: bug\n", 1) + "\n- 確認: 直った\n"
 
 
 @pytest.mark.parametrize(

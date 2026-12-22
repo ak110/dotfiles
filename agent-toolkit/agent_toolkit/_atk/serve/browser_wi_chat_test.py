@@ -131,7 +131,7 @@ async def test_sent_posts_line_up_and_only_current_choices_are_offered(
     _agent_posts(path, "承知しました。")
     harness.current_state.publish()
     await _expect(posts).to_have_count(4)
-    await _expect(choices).to_have_count(0)
+    await _expect(choices).to_have_text(["確認した"])
     _agent_posts(path, "", "昇順", "降順")
     harness.current_state.publish()
     await _expect(posts).to_have_count(5)

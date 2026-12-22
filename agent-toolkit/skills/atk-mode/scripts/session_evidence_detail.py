@@ -436,14 +436,14 @@ def _resolve_record_alias(collected: list[_CollectedRecord], record_id: str) -> 
 
 
 def _resolve_record_locator(
-    collected: list[_CollectedRecord], locator: str, *, label: str
+    collected: list[_CollectedRecord], locator: str
 ) -> tuple[_CollectedRecord | None, int | None, list[dict[str, Any]] | None]:
     if ":" in locator:
         record_id, raw_line = locator.rsplit(":", 1)
     else:
         record_id, raw_line = "main", locator
     if not record_id or not raw_line.isdecimal():
-        return None, None, [_error_event(f"{label}位置が不正: {locator}", next_action=_RECORD_LOCATOR_NEXT_ACTION)]
+        return None, None, [_error_event(f"詳細位置が不正: {locator}", next_action=_RECORD_LOCATOR_NEXT_ACTION)]
     selected, ambiguous = _resolve_record_alias(collected, record_id)
     if ambiguous:
         return None, None, [_error_event(f"記録別名が曖昧: {record_id}", next_action=_RECORD_LOCATOR_NEXT_ACTION)]
@@ -458,7 +458,7 @@ def _resolve_record_locator(
 def _detail_collection_events(collected: list[_CollectedRecord], locators: list[str]) -> tuple[list[dict[str, Any]], int]:
     events: list[dict[str, Any]] = []
     for locator in locators:
-        selected, line, error_events = _resolve_record_locator(collected, locator, label="詳細")
+        selected, line, error_events = _resolve_record_locator(collected, locator)
         if error_events is not None:
             return error_events, 2
         assert selected is not None and line is not None
