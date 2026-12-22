@@ -249,11 +249,14 @@ def collect() -> Catalog:
     local: dict[str, str] = {}
     shared: dict[str, str] = {}
     try:
-        local = config_settings.load_config()
+        local = config_settings.local_setting_strings(config_settings.load_config_strict())
+    except ValueError:
+        problems.append("atk config")
+    try:
         if (shared_path := config_settings.shared_settings_path()) is not None:
             shared = config_settings.load_shared_settings(shared_path)
     except ValueError, OSError:
-        problems.append("atk config")
+        problems.append("atk configの共有設定")
 
     def setting(key: str) -> str:
         return config_settings.raw_mutable_setting(key, local=local, shared=shared)

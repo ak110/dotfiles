@@ -73,10 +73,10 @@ def _entry_ctime(entry: typing.Any) -> float | None:
 
 
 def _load_index() -> dict[str, typing.Any]:
-    """インデックスを読み込む。不在・読み取り失敗・形式不正はいずれも空として扱う。"""
+    """インデックスを読み込む。不在と形式不正は空として扱い、読み取りの失敗は`OSError`のまま伝える。  pyfltr: allow-comment"""
     try:
         payload = json.loads(index_path().read_text(encoding="utf-8"))
-    except OSError, json.JSONDecodeError:
+    except FileNotFoundError, ValueError:
         return {}
     if not isinstance(payload, dict):
         return {}
@@ -144,7 +144,7 @@ def update_creation_time_index(
     prune: bool = True,
     migrate_legacy: bool = True,
 ) -> dict[str, float]:
-    """観測時刻をインデックスへ反映し、確定した作成日時を相対パスごとに返す。
+    """観測時刻をインデックスへ反映し、確定した作成日時を相対パスごとに返す。  pyfltr: allow-comment
 
     初回観測時の値を作成日時として保持することで、編集で変動する値に依らず並び順を維持する。
     `prune=True`の場合は、同一の`(host, root)`に属し今回の観測に現れなかったキーを回収し、
@@ -152,14 +152,17 @@ def update_creation_time_index(
     rootの走査結果ではない単一ファイルの更新通知は`prune=False`で反映する。
     `migrate_legacy=True`の場合だけ、旧形式から`host`と相対パスが今回の走査と一致するものを取り込み、
     インデックスの書き込みに成功した場合に限り取り込んだファイルを削除する。
-    ロックを取得できない場合はインデックスを更新せず、観測値をそのまま返す。
+    ロックを取得できない場合とインデックスを読み取れない場合は、インデックスを更新せず、観測値をそのまま返す。
     """
     root_key = _root_key(root)
     resolved: dict[str, float] = {}
     with contextlib.ExitStack() as stack:
         if not _enter_index_lock(stack):
             return dict(observed)
-        index = _load_index()
+        try:
+            index = _load_index()
+        except OSError:
+            return dict(observed)
         legacy = _load_legacy_entries() if migrate_legacy else {}
         migrated: list[pathlib.Path] = []
         updated: dict[str, typing.Any] = {}

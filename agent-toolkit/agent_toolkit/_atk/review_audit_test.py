@@ -98,7 +98,7 @@ def test_non_positive_id_is_rejected(identifier: str, capsys: pytest.CaptureFixt
 
 
 @pytest.mark.parametrize("content", ("{broken", "[]"))
-def test_broken_record_file_is_treated_as_empty(
+def test_broken_record_file_is_reported_and_kept(
     content: str,
     record_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -106,11 +106,10 @@ def test_broken_record_file_is_treated_as_empty(
     record_path.parent.mkdir(parents=True)
     record_path.write_text(content, encoding="utf-8")
 
-    assert _dispatch("list", "owner/repo") == 0
-    assert capsys.readouterr().out == ""
-    assert _dispatch("mark", "owner/repo", "9") == 0
-    assert capsys.readouterr().out == "9\n"
-    assert set(json.loads(record_path.read_text(encoding="utf-8"))["owner/repo"]) == {"9"}
+    for arguments in (("list", "owner/repo"), ("mark", "owner/repo", "9")):
+        assert _dispatch(*arguments) == 1
+        assert str(record_path) in capsys.readouterr().err
+    assert record_path.read_text(encoding="utf-8") == content
 
 
 def test_pending_reports_zero_without_confusing_it_with_fetch_failure(

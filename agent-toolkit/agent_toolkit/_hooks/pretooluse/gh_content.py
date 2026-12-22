@@ -1,5 +1,6 @@
 """公開前に読める投稿内容だけをghの引数から取り出す。  pyfltr: allow-comment"""
 
+import codecs
 import contextlib
 import json
 import re
@@ -32,13 +33,15 @@ def _file_content(value: str, cwd: CwdResolution, *, payload: bool = False) -> I
         path = Path(cwd.path) / path
     try:
         if path.is_file():
-            data = path.read_text(encoding="utf-8")
+            raw = path.read_bytes()
+            encoding = "utf-16" if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8"
+            data = raw.decode(encoding, errors="replace")
             if payload:
                 with contextlib.suppress(ValueError):
                     data = json.dumps(json.loads(data), ensure_ascii=False)
             for number, line in enumerate(data.splitlines(), 1):
                 yield Content(f"{value}:{number}", line)
-    except OSError, UnicodeError:
+    except OSError:
         return
 
 
