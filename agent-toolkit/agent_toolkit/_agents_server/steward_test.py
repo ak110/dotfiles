@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import json
 import pathlib
+import subprocess
+import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from agent_toolkit._agents_server import steward
-from agent_toolkit._common import agents_db, runtime_environment, storage_locations
+from agent_toolkit._common import agents_db, process_tree, runtime_environment, storage_locations
 
 
 @pytest.fixture(name="spawned")
@@ -92,3 +95,25 @@ def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.Mon
         environment = steward._environment()
     assert environment[storage_locations.STORAGE_ROOT_ENV] == "/caller"
     assert not environment.keys() & {agents_db.AGENT_ENV, "ANTHROPIC_API_KEY"}
+
+
+def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """常駐とrunnerを別プロセスで起動し、エンジンの要らない中断の依頼へ返答させる。  pyfltr: allow-comment"""
+    _create("a2-done", done=True)
+    with agents_db.connect() as connection:
+        connection.execute("UPDATE agents SET row=?", ('{"turn_seq": 1, "status": "completed"}',))
+        connection.execute("UPDATE agents SET caller=?", (json.dumps({"environment": {}, "cwd": str(pathlib.Path.cwd())}),))
+        message_id = agents_db.post(connection, "a2-done", "interrupt", {})
+        assert message_id is not None
+        spawn = steward.spawn
+        started: list[subprocess.Popen[bytes]] = []
+        monkeypatch.setattr(steward, "spawn", lambda *arguments: started.append(spawn(*arguments)))
+        steward.ensure()
+        (process,) = started
+        try:
+            while (response := agents_db.message(connection, message_id)["response"]) is None:
+                assert process.poll() is None, (agents_db.directory() / "steward.log").read_text(encoding="utf-8")
+                time.sleep(0.05)
+        finally:
+            process_tree.stop_process_tree(process)
+    assert json.loads(response) == {"status": "completed", "kill_requested": False}

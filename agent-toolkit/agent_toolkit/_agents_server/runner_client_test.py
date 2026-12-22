@@ -31,7 +31,7 @@ _HAIKU = "claude:haiku/low"
 
 
 class _Engine(FakeBackend):
-    """`release`が立つとturnを終え、受け取った依頼の数を答える。  pyfltr: allow-comment"""
+    """`release`を受けるとturnを終え、受け取った依頼の数を答える。  pyfltr: allow-comment"""
 
     def __init__(self, sessions: dict[str, state.SessionState], place: _Place) -> None:
         super().__init__(sessions, "claude")
