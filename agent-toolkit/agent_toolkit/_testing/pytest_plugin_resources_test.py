@@ -18,7 +18,7 @@ from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._testing import late_descendant, pytest_plugin, xdist_stop
+from agent_toolkit._testing import helpers, late_descendant, pytest_plugin, xdist_stop
 from agent_toolkit._testing.git_repository import init_repository, run_git
 from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 
@@ -589,11 +589,11 @@ def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pat
         ) as child:
             try:
                 deadline = time.monotonic() + 30
-                while not ready.is_file():
+                while (published := helpers.read_published(ready)) is None:
                     assert child.poll() is None, child.communicate()[0]
                     assert time.monotonic() < deadline, worktree
                     time.sleep(0.05)
-                fixture = pathlib.Path(ready.read_text(encoding="utf-8"))
+                fixture = pathlib.Path(published)
                 area = temp_root / fixture.relative_to(temp_root).parts[0]
                 assert area.name.startswith("pytest-fixtures-")
                 yield fixture

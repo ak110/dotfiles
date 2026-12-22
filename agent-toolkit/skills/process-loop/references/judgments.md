@@ -45,7 +45,7 @@
   `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
   通常1件の`lane-run`は統合できる場所（そのリポジトリの公開担当の場所）に限る。
   ほかの場所では始める前に断るので、`exec`で起動し、レーン担当がレビューの後に自分で`atk lane handoff`で渡す。
-  `confirm_plan: true`で方針未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
+  方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
   常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」の案を見せない洗い出しが届かないため、`lane-run`を使わず`exec`へ渡す。
   結果待ちは`atk agents wait`で居座らずturnを返してスーパーバイザー通知を待つ。
 - Claudeの週次枠のペース保護が働く間も、後回しにするのは新しい作業だけとし、着手済みの作業の仕上げは解除を待たずに起動する。

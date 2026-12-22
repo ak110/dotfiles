@@ -303,6 +303,34 @@ def test_old_generation_in_use_is_kept(
         process.wait()
 
 
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(os.name == "nt", reason="実プロセスへのシグナルをLinuxで確かめる")
+@pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
+def test_old_generation_with_only_released_records_is_stopped(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reason: session_registry.ReleaseReason
+) -> None:
+    """管理サービスと同じ`session_registry.release`が書いた解放済みの記録だけを持つ旧世代を止める。  pyfltr: allow-comment
+
+    2026-12-22のcirceで、解放済みの記録を実行中の担当と読み、未使用の旧世代3つを更新9回の全てで残した。
+    """
+    directory = _area(tmp_path)
+    process = _spawn(_IGNORE_TERM)
+    try:
+        _identity, instance = _old_generation(directory, process)
+        session_id = _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.RESULT_COMPLETED)
+        assert session_registry.release(session_id, reason=reason, state_root=tmp_path)
+        assert session_registry.resolve(session_id, state_root=tmp_path).server_instance == instance
+
+        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=2.0, candidates=[])
+
+        assert not report.kept
+        assert report.forced == [f"1.0.0（pid {process.pid}）"]
+        assert process.wait() == -9
+    finally:
+        process.kill()
+        process.wait()
+
+
 def _change_result(result: pathlib.Path, change: str) -> None:
     """`publish_result`で公開した結果（turn 1）の原本を、印を残したまま変える。  pyfltr: allow-comment"""
     (marker,) = session_layout.published_markers_directory(result.parent, result.stem).glob("1-*")

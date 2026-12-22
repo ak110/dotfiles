@@ -21,7 +21,7 @@ import psutil
 import pytest
 
 from agent_toolkit._common import process_scan, process_tree
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import helpers, late_descendant
 
 pytestmark = pytest.mark.windows
 
@@ -686,8 +686,11 @@ def _reporting_root(tmp_path: pathlib.Path) -> Generator[psutil.Process]:
         + late_descendant.held_source(tmp_path / "reported-root.release")
     )
     with process_tree.process_scope([sys.executable, "-c", source]):
-        _wait_for_ready_marker(marker)
-        root = psutil.Process(int(marker.read_text()))
+        deadline = time.monotonic() + 30.0
+        while (published := helpers.read_published(marker)) is None:
+            assert time.monotonic() < deadline, "起点のPIDが公開されなかった"
+            time.sleep(0.05)
+        root = psutil.Process(int(published))
         deadline = time.monotonic() + 30.0
         while not root.children(recursive=True) and time.monotonic() < deadline:
             time.sleep(0.05)

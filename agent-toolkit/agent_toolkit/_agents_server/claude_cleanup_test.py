@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._agents_server import claude, claude_runtime, claude_stream
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import process_tree
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import helpers, late_descendant
 from agent_toolkit._testing.agents_server_support import (
     QueueClaudeClient,
     ResultMessage,
@@ -80,7 +80,8 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
             time.sleep(1)
         targets = collect(root, known, **_kwargs)
         loop.call_soon_threadsafe(first_snapshot.set)
-        if child_pid.exists() and int(child_pid.read_text(encoding="utf-8")) in {target.pid for target in targets}:
+        published = helpers.read_published(child_pid)
+        if published is not None and int(published) in {target.pid for target in targets}:
             loop.call_soon_threadsafe(child_observed.set)
         return targets
 
@@ -127,9 +128,9 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                 assert process.stdin is not None
                 process.stdin.write(b"spawn\n")
                 process.stdin.flush()
-                while not child_pid.exists():
+                while (published := helpers.read_published(child_pid)) is None:
                     await asyncio.sleep(0.005)
-                targets.append(psutil.Process(int(child_pid.read_text(encoding="utf-8"))))
+                targets.append(psutil.Process(int(published)))
                 # POSIXでは観測前に親が終了した子を辿れないため、観測済みという試験の前提を確定する。
                 await asyncio.wait_for(child_observed.wait(), 15)
                 process.stdin.write(b"exit\n")
