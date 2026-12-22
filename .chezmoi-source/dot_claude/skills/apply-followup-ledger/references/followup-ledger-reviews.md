@@ -302,7 +302,7 @@
 - 検索の目安: 公開用のCI定義と生成スクリプトで `gh release create`、`release-notes`、`CHANGELOG` を探し、実際に生成する公開文面を読む
 - 当てはまる条件: ワークフローやスクリプトがエンドユーザー向けの公開文面を生成・追記する
 - 適用方法: 新規生成と既存本文への追記の結果を比べ、補助案内の位置、見出し、分量を見直す
-- 参照先: `agent-basics/skills/writing-standards/SKILL.md`「構成・構造」、`agent-basics/skills/review-standards/SKILL.md`「段落の要旨と流れ」
+- 参照先: `agent-basics/skills/writing-standards/SKILL.md`「構成・構造」
 - 適用済みの見分け方: 読者の主目的に当たる情報が先頭にあり、補助案内はその後に短く収まり、詳しい手順は解説文書に集約してリンクしている
 
 ## MCPの一覧全体を使える操作と突き合わせる
