@@ -10,6 +10,7 @@ import urllib.request
 import ci_scope
 from check_rejection import Check
 
+_LINT_JOB = "python-lint-other (3.15)"
 _BROWSER_SHARDS = tuple(f"browser-e2e ({shard}/3)" for shard in range(1, 4))
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
 _TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/8)" for shard in range(1, 9))
@@ -35,7 +36,7 @@ _COMMON_CHECKS = frozenset(
         "rust-lint",
         "atk-launcher-build (ubuntu-latest)",
         "atk-launcher-build (windows-latest)",
-        "python-lint-other (3.15)",
+        _LINT_JOB,
         *_ROOT_PYTEST_SHARDS,
         *_TOOLKIT_PYTEST_SHARDS,
     }
@@ -43,6 +44,7 @@ _COMMON_CHECKS = frozenset(
 
 _MASTER_ONLY_SKIPPED = frozenset({"plugin-version"})
 _STATUSLINE_VERSION_CHECK = "statusline-version"
+_COMPARE_BASE_STEP = re.compile(r"共通CI比較元: ([0-9a-f]{40}) \(attempt (\d+)\)")
 _COMPARE_BASE_STEP_PREFIX = "共通CI比較元: "
 _RELEASE_OPTIONAL_BUILDS = frozenset(
     {
@@ -88,21 +90,17 @@ def _second_parent_for_reuse(sha: str) -> str | None:
     return second if git("rev-parse", f"{sha}^{{tree}}") == git("rev-parse", f"{second}^{{tree}}") else None
 
 
-def _has_candidate_lint_evidence(steps: list[dict[str, typing.Any]], compare_marker: str) -> bool:
-    markers = [step for step in steps if step["name"].startswith(_COMPARE_BASE_STEP_PREFIX)]
-    return (
-        len(markers) == 1
-        and markers[0]["name"] == compare_marker
-        and markers[0]["conclusion"] == "success"
-        and {"Python 3.15 pytest以外の検査", "性能回帰の旧版対照と基点比較"}
-        <= {step["name"] for step in steps if step["conclusion"] == "success"}
-    )
+def _candidate_compare_base(steps: list[dict[str, typing.Any]], attempt: int) -> str | None:
+    """比較元に依存する検査が全て成功していれば、記録された比較元を返す。  pyfltr: allow-comment"""
+    succeeded = {step["name"] for step in steps if step["conclusion"] == "success"}
+    markers = [step["name"] for step in steps if step["name"].startswith(_COMPARE_BASE_STEP_PREFIX)]
+    if len(markers) != 1 or not {markers[0], "Python 3.15 pytest以外の検査", "性能回帰の旧版対照と基点比較"} <= succeeded:
+        return None
+    match = _COMPARE_BASE_STEP.fullmatch(markers[0])
+    return match[1] if match is not None and int(match[2]) == attempt else None
 
 
-def _has_required_checks(
-    jobs: typing.Iterable[dict[str, typing.Any]], *, compare_marker: str | None, attempt_started_at: str = ""
-) -> bool:
-    release = compare_marker is None
+def _has_required_checks(jobs: typing.Iterable[dict[str, typing.Any]], *, release: bool, attempt_started_at: str = "") -> bool:
     required = _COMMON_CHECKS | {_STATUSLINE_VERSION_CHECK} if release else _COMMON_CHECKS - _RESULT_CHECKS
     expected_skips = (
         _MASTER_ONLY_SKIPPED if release else _MASTER_ONLY_SKIPPED | _SKIPPED_RESULT_CHECKS | {_STATUSLINE_VERSION_CHECK}
@@ -130,12 +128,6 @@ def _has_required_checks(
             continue
         if name not in (required | _RETIRED_RELEASE_CHECKS) or job["conclusion"] != "success":
             return False
-        if (
-            compare_marker is not None
-            and name == "python-lint-other (3.15)"
-            and not _has_candidate_lint_evidence(job["steps"], compare_marker)
-        ):
-            return False
         # 失敗したjobだけの再実行では、前の試行の結果が元の開始時刻のまま一覧に残る。  pyfltr: allow-comment
         # release branchではtest-linuxが確かめるこの条件を、集約を飛ばす候補ではここで確かめる。  pyfltr: allow-comment
         if not release and name in _LINUX_CHECKS and job["started_at"] < attempt_started_at:
@@ -161,39 +153,42 @@ def _push_runs(repository: str, sha: str, branch_prefix: str) -> typing.Iterator
     )
 
 
-def _reusable_run(repository: str, sha: str, *, candidate_base: str | None = None) -> dict[str, typing.Any] | None:
-    branch_prefix = "release/" if candidate_base is None else "ci-candidate/"
+def _successful_runs(
+    repository: str, sha: str, branch_prefix: str
+) -> typing.Iterator[tuple[dict[str, typing.Any], list[dict[str, typing.Any]]]]:
     for run in _push_runs(repository, sha, branch_prefix):
-        if run["status"] != "completed" or run["conclusion"] != "success":
-            continue
-        run_id, attempt = int(run["id"]), int(run["run_attempt"])
-        jobs = _paginated(f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100", "jobs")
-        if candidate_base is None:
-            complete = _has_required_checks(jobs, compare_marker=None)
-        else:
-            marker = f"{_COMPARE_BASE_STEP_PREFIX}{candidate_base} (attempt {attempt})"
-            complete = _has_required_checks(jobs, compare_marker=marker, attempt_started_at=run["run_started_at"])
-        if complete:
-            return run
-    return None
+        if run["status"] == "completed" and run["conclusion"] == "success":
+            path = f"repos/{repository}/actions/runs/{int(run['id'])}/attempts/{int(run['run_attempt'])}/jobs?per_page=100"
+            yield run, list(_paginated(path, "jobs"))
 
 
 def _reusable_release_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
     if (second := _second_parent_for_reuse(sha)) is None:
         return None
-    return _reusable_run(repository, second)
+    runs = _successful_runs(repository, second, "release/")
+    return next((run for run, jobs in runs if _has_required_checks(jobs, release=True)), None)
 
 
-def _reusable_candidate_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
-    base = ci_scope.compare_base("push", sha)
-    if not re.fullmatch(r"[0-9a-f]{40}", base) or not base.strip("0"):
-        return None
-    return _reusable_run(repository, sha, candidate_base=base)
+def _reusable_candidate_run(repository: str, sha: str, base: str) -> tuple[dict[str, typing.Any], bool] | None:
+    """再利用できる候補のrunと、その比較元が`base`と同じかを返す。同じrunを優先する。  pyfltr: allow-comment"""
+    other = None
+    for run, jobs in _successful_runs(repository, sha, "ci-candidate/"):
+        if not _has_required_checks(jobs, release=False, attempt_started_at=run["run_started_at"]):
+            continue
+        lint = next(job for job in jobs if job["name"] == _LINT_JOB)
+        recorded = _candidate_compare_base(lint["steps"], int(run["run_attempt"]))
+        if recorded == base:
+            return run, True
+        if recorded is not None and other is None:
+            other = run, False
+    return other
 
 
 def main() -> None:
     """GitHub Actionsの環境入力から判定結果を出力する。"""
     owns = True
+    # 比較元に依存する検査は、候補が別の比較元で成功した時だけ、このrunでやり直す。  pyfltr: allow-comment
+    lint_base = ""
     reason = "このrunが共通CIを所有します。"
     if os.environ["RELEASE_PULL_REQUEST"] == "true":
         owns = False
@@ -202,16 +197,24 @@ def main() -> None:
         try:
             repository, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
             if os.environ["GITHUB_REF"] == "refs/heads/master":
-                run, source = _reusable_release_run(repository, sha), "release branch"
+                if (run := _reusable_release_run(repository, sha)) is not None:
+                    owns = False
+                    reason = f"同じ内容を全体検証済み: release branchのCI {run['html_url']} を再利用する。"
             else:
-                run, source = _reusable_candidate_run(repository, sha), "統合候補"
-            if run is not None:
-                owns = False
-                reason = f"同じ内容を全体検証済み: {source}のCI {run['html_url']} を再利用する。"
+                base = ci_scope.compare_base("push", sha)
+                valid = re.fullmatch(r"[0-9a-f]{40}", base) and base.strip("0")
+                if valid and (found := _reusable_candidate_run(repository, sha, base)) is not None:
+                    run, same_base = found
+                    owns = False
+                    reason = f"同じ内容を全体検証済み: 統合候補のCI {run['html_url']} を再利用する。"
+                    if not same_base:
+                        lint_base = base
+                        reason += f"候補の比較元が違うため、比較元に依存する検査だけを{base}と比べてやり直す。"
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             print(f"他のCIの成功を確認できないため、このrunで共通検証を実行する: {type(error).__name__}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"owns={str(owns).lower()}\nreason={reason}\n")
+        lint = str(owns or bool(lint_base)).lower()
+        output.write(f"owns={str(owns).lower()}\nreason={reason}\nlint={lint}\nlint_base={lint_base}\n")
 
 
 if __name__ == "__main__":

@@ -30,10 +30,12 @@ jobs:
     outputs:
       owns: ${{ steps.owner.outputs.owns }}
       reason: ${{ steps.owner.outputs.reason }}
+      # 比較元に依存する検査（python-lint）を動かすか。共通CIを所有しない時も、候補の比較元が違えば動かす。
+      lint: ${{ steps.owner.outputs.lint }}
       rust: ${{ steps.scope.outputs.rust }}
       browser: ${{ steps.scope.outputs.browser }}
       scope_reason: ${{ steps.scope.outputs.scope_reason }}
-      compare_base: ${{ steps.scope.outputs.compare_base }}
+      compare_base: ${{ steps.scope.outputs.compare_base || steps.owner.outputs.lint_base }}
       statusline_release: ${{ steps.statusline-release.outputs.changed }}
       launcher_release: ${{ steps.launcher-release.outputs.needed }}
       pytest_impact: ${{ steps.scope.outputs.pytest_impact }}
@@ -503,12 +505,12 @@ jobs:
         run: python3 scripts/check_plugin_version.py
   python-lint:
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'python-lint-other (3.15) (non-owner)' || 'python-lint-other (3.15)' }}
+    name: ${{ needs.common-ci-owner.outputs.lint == 'false' && 'python-lint-other (3.15) (non-owner)' || 'python-lint-other (3.15)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 14
     container:
-      image: ${{ needs.common-ci-owner.outputs.owns != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
-      options: ${{ needs.common-ci-owner.outputs.owns != 'false' && '--user root --init' || '' }}
+      image: ${{ needs.common-ci-owner.outputs.lint != 'false' && 'ghcr.io/ak110/pyfltr:latest' || '' }}
+      options: ${{ needs.common-ci-owner.outputs.lint != 'false' && '--user root --init' || '' }}
     defaults:
       run:
         shell: bash
@@ -519,18 +521,18 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: 共通CI非所有経路
-        if: needs.common-ci-owner.outputs.owns == 'false'
+        if: needs.common-ci-owner.outputs.lint == 'false'
         shell: bash
         working-directory: ${{ github.workspace }}
         env:
           OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
         run: echo "$OWNER_REASON"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.common-ci-owner.outputs.owns == 'true'
+        if: needs.common-ci-owner.outputs.lint == 'true'
         with:
           fetch-depth: '0'
       - name: ユーザー設定から隔離したlockfile検証
-        if: needs.common-ci-owner.outputs.owns == 'true'
+        if: needs.common-ci-owner.outputs.lint == 'true'
         run: |
           set -euo pipefail
           config_dir="$(mktemp -d)"
@@ -540,10 +542,10 @@ jobs:
         with:
           cache-mise: 'true'
           native: 'true'
-        if: needs.common-ci-owner.outputs.owns == 'true'
+        if: needs.common-ci-owner.outputs.lint == 'true'
       - name: Python 3.15 pytest以外の検査
         id: pyfltr
-        if: needs.common-ci-owner.outputs.owns == 'true'
+        if: needs.common-ci-owner.outputs.lint == 'true'
         env:
           # 比較元はcommon-ci-ownerがPRの基点か取得できるpush前のOID、無ければorigin/developとのmerge-baseに決める。
           CLAUDE_SETTINGS_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
@@ -556,7 +558,7 @@ jobs:
       - name: 性能回帰の旧版対照と基点比較
         # 旧版と基点の取り出しに全履歴が要るため、全履歴をcheckoutするこのjobで実行する（設計: docs/development/design-performance-regression.md）。
         id: perf
-        if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' }}
+        if: ${{ !cancelled() && needs.common-ci-owner.outputs.lint == 'true' }}
         env:
           AGENT_TOOLKIT_PERF_BASE: ${{ needs.common-ci-owner.outputs.compare_base }}
         # container jobではrunner.tempがコンテナー内のパスと異なるため、記録先をstep出力で保存の手順へ渡す。
@@ -566,7 +568,7 @@ jobs:
           echo "record=$AGENT_TOOLKIT_WORK_RECORD" >> "$GITHUB_OUTPUT"
           uv run --frozen pytest -v -m perf_controls --maxfail=0 agent-toolkit/agent_toolkit/perf_regression_controls_test.py
       - name: '共通CI比較元: ${{ needs.common-ci-owner.outputs.compare_base }} (attempt ${{ github.run_attempt }})'
-        if: needs.common-ci-owner.outputs.owns == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')
+        if: needs.common-ci-owner.outputs.lint == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')
         run: ':'
       - name: 性能回帰の測定記録を保存
         if: ${{ !cancelled() && steps.perf.outputs.record != '' }}
@@ -576,7 +578,7 @@ jobs:
           path: ${{ steps.perf.outputs.record }}
           if-no-files-found: error
       - name: Prune uv cache for CI
-        if: needs.common-ci-owner.outputs.owns == 'true'
+        if: needs.common-ci-owner.outputs.lint == 'true'
         run: uv cache prune --ci
   pytest-root:
     needs: common-ci-owner

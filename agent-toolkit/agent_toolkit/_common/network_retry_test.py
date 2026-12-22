@@ -23,6 +23,7 @@ from agent_toolkit._common import network_failures, network_retry
         (1, b"gh: Service Unavailable (HTTP 503)", False, True),
         (1, b"gh: Forbidden (HTTP 403)\nConnection reset by peer", False, False),
         (1, b"gh: connect: i/o timeout", False, True),
+        (1, b"error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com", False, True),
         (128, b"Permission denied (publickey)\nConnection reset by peer", False, False),
         (128, b"fatal: unable to access: The requested URL returned error: 403", False, False),
         (128, b"fatal: Unable to create 'index.lock': File exists\nConnection reset by peer", False, False),
