@@ -1,10 +1,10 @@
 ---
-verified-digest: cb1256e67155ac4cd2771c051da3578c6246c2aa1e4b9c4f2b2db50b96f5a278
+verified-digest: 006369d7f00502dfc8607935a616e80ac9b1d946d56ec37b1181f2642b135b6e
 name: git-sync-interleavings
 user-invocable: false
 description: >
   private-notesのGit同期のロック、pull、push、commit、分岐とrebase、WIの適用直前の照合、
-  `_atk/wi/mutations/targets.py`の保存順序、`_atk/wi/legacy.py`の旧形式の移行を変える時と、
+  `_atk/wi/mutations/targets.py`の保存順序、`_atk/wi/legacy.py`の旧形式の移行、`_atk/wi/filenames.py`の新しいWIの連番の決め方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、
   並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
 verifies:
@@ -24,6 +24,7 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/targets.py
   - agent-toolkit/agent_toolkit/_atk/wi/legacy.py
+  - agent-toolkit/agent_toolkit/_atk/wi/filenames.py
   - agent-toolkit/agent_toolkit/_atk/wi/mutations/transition_preflight.py
   - agent-toolkit/agent_toolkit/_git/command.py
   - agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
@@ -104,6 +105,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`_recover_matching_tree_divergence`、`_recover_redundant_divergence`、`ensure_not_rebasing`。
   - `git_sync.py`のrebaseを担う`_rebase_onto_upstream`と`continue_shared_settings_rebase`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`_redundant_terminal_divergence`。
+  - `wi/filenames.py`の`next_seq`と`_first_seq`（新しいWIの連番）。
   - `wi/background_sync.py`の`run`、同期専用refまたは一時領域への受信、排他中の統合、確定したOIDの送信。
 - 項目はWIのファイルで、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
   その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
@@ -124,6 +126,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | 性質1（後続の同期の後）: 別々の項目の更新は、受理したものが次の同期ですべてremoteに届く | 未pushのcommitが残り続ける |
 | 性質1（操作の終了時）: 2つの更新と別ホストのcommitが、両方の操作の終了時にすべてremoteにある。非同期の更新は終了時のremote到達を求めない | 更新が他のホストへ届くのが次の操作まで遅れるか、操作をやり直す必要がある |
 | 性質2: rebaseの途中で止まったcloneでは、pullとpushが`RebaseInProgressError`で拒否し、HEADと本文を変えない。止まったことを操作が失敗として返す | 競合の解消前の上書きで、ローカルかremoteのcommitの内容が消える |
+| 追加したWIは示した名前で残る（`same-second-add`。後続の同期の後、remoteの同じ名前に追加した本文がある） | 2つのホストが同じ秒に追加したWIが同名になり、rebaseの競合を解消するまで、そのホストは更新を保存できない |
 | 停止: すべての主体がロック待ちで止まった状態に至らず、各主体が停止の上限内に終わる（`_schedules`のdeadlockの判定と停止の上限） | WIの操作と同期が止まり、後続の操作も同じロックを待ち続ける |
 | 性質2（内容の衝突で止まる）: 2つの主体が同じ項目を互いの更新を見ずに書き換えた順序（両方の更新のcommitの親で項目が変更前の本文）では、後続の同期の後に、片方のcloneが競合を保った（`git ls-files --unmerged`に項目がある）rebaseの途中で止まる | 後から統合する側が競合を自動で解決し、先の更新をremoteの先端で通知なく上書きする。先の更新は履歴に残るため、受理した更新を失わない性質では検出されない |
 
@@ -149,7 +152,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | `worker-conflict` | A@x項目1、W@x、B@y項目1 | AとBは更新各1回、Wは裏の同期を1回起動 |
 
 2026年12月2日は、裏の同期が通信失敗時に排他を解放して待ち、Gitの通信を再試行する変更を加えた。
-circe（Linux）で上の6シナリオを完走し、それぞれ403・17・395・199・38・587通りの順序を調べた。
+circe（Linux）で、この時点までの6シナリオを完走し、それぞれ403・17・395・199・38・587通りの順序を調べた。
 `separate-clones`の既知の反例だけが残り、他の性質は成立した。
 通信失敗そのものはこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
 
@@ -164,8 +167,19 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて背景・一括の同期26件、Git同期と共有の受付の全シナリオ9件、受付待ちとpush再試行の直接試験19件が成功した。
 Gitリポジトリと送り先は試験の一時領域に限った。
 
-2026年12月20日（circe、Linux）、レーンの割り当てと同時にWIを着手する変更（WI 20261220-011947-001）の作業ツリーで、上の6シナリオと定期同期の2シナリオ、操作の終了時の性質、push再試行の有界検査、伝言の6シナリオを実行し、どれも違反は無かった。
+2026年12月20日（circe、Linux）、レーンの割り当てと同時にWIを着手する変更（WI 20261220-011947-001）の作業ツリーで、上と同じ6シナリオと定期同期の2シナリオ、操作の終了時の性質、push再試行の有界検査、伝言の6シナリオを実行し、どれも違反は無かった。
 `transition_entries`へ、担当が引き継ぐ前に割り当てをやめた差し戻しを表す引数（`unassigned`）を足した変更で、commitの件名と、レーンの登録に返却を残すかだけが変わり、同期の順序は変えていない。
+
+2026年12月22日、2つのホストが同じ秒に新しいWIを追加するシナリオを加えた（前日にcirceとeuryaleのWIが同名になった不具合の修正）。
+
+| シナリオ（テストのID） | 主体 | 各主体の操作の上限 |
+| --- | --- | --- |
+| `same-second-add` | A@xの新しいWI、W@x、B@yの同じ秒の新しいWI | AとBは追加各1回、Wは裏の同期を1回起動 |
+
+`same-second-add`は、製品の`filenames.next_seq`で名前を決め、最初の連番を選ぶ乱数だけを、AとBで重ならない固定値へ差し替える。
+乱数が重なった場合の競合は列挙しない。
+同日、euryale（Linux、負荷平均が最大で約50）で全ての660通りを1063秒で実行し、違反は無かった。
+続けて残りの同期の8シナリオ、伝言の6シナリオ、push再試行と裏の同期などの直接試験45件も実行し、どれも違反は無かった。
 
 ## 既知の反例
 
@@ -247,13 +261,15 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
 通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲で反例を早く出す`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で1シナリオだけを実行する。
 所要は各約7秒で、`follower-by-own-mark`だけは約83秒である（2026年12月19日、Linux）。
 
-`rebase-prefers-local`と`unlocked-periodic-tracking`は変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
+`rebase-prefers-local`・`unlocked-periodic-tracking`・`first-seq-always-one`は変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
 `last-mark-wins`・`kept-to-one-place`・`follower-by-own-mark`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
 
 - `rebase-prefers-local`: `git_sync._rebase_onto_upstream`を、rebaseのコマンドへ`-Xtheirs`を加えるGitの実行関数を元の関数へ渡す版へ差し替える。
   期待する失敗は、`conflict`の10通り目で本書「性質と害」の性質2（内容の衝突で止まる）が破れることである。
 - `unlocked-periodic-tracking`: 定期同期の受信時に排他の外で追跡refを読み直す。
   `periodic-external`で性質「共有cloneの操作はロックの内側」が破れる。
+- `first-seq-always-one`: `filenames._first_seq`が常に1を返す、修正前の決め方にする。
+  期待する失敗は、`same-second-add`で同名の追加が競合し、性質「追加したWIは示した名前で残る」が破れることである。
 - `last-mark-wins`: `message_box.git_command`を、印の`git log`から`--reverse`を除く版へ差し替え、`message_box.read_marks`が印を逆の順に並べ、最後に現れた印を有効とするようにする。
   期待する失敗は、`tell-two-supervisors`の9通りのうち2通りで、本書「tellの共有の受付」の性質「1回限りの伝言は1つのスーパーバイザーからだけ届く」が破れる（同じ伝言が2回届く）ことである。
 - `kept-to-one-place`: `message_box.View.broadcast`を常に偽にし、続けて守る指示も最初の印の1か所だけへ届ける。
