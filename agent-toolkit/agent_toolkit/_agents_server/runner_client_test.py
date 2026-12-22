@@ -186,6 +186,8 @@ async def test_process_loop_agents_belong_to_the_supervisor(
         "orchestrator-command": {
             delegated_session.RERUN_CALLER: orchestrator["session_id"],
             "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+            # 従量課金の接続で動くオーケストレーターの環境には、その接続の鍵がある。  # pyfltr: allow-comment
+            "ANTHROPIC_API_KEY": "dummy-connection-key",
         },
     }[starter]
     async with conversation(tmp_path, monkeypatch, **environment) as (manager, _backend):
@@ -196,6 +198,7 @@ async def test_process_loop_agents_belong_to_the_supervisor(
     assert agent is not None
     assert (agent["owner_root"], agent["owner_writer"]) == ("root-session", "root.json")
     assert (agent["launcher"], agent["parent_id"]) == ("root-session", None)
+    assert "dummy-connection-key" not in agent["caller"]
     starter_id = json.loads(agent["caller"])["environment"].get(delegated_session.RERUN_CALLER)
     assert starter_id == (None if starter == "supervisor" else orchestrator["session_id"])
 
@@ -661,6 +664,12 @@ def test_children_of_an_agent_on_an_api_connection_choose_their_own(tmp_path: pa
     environment = {"PATH": "/bin", "ANTHROPIC_API_KEY": "dummy", agents_db.AGENT_ENV: "a2-parent"}
     prepared = runner_client._caller_payload(runtime_environment.CallerContext(environment, tmp_path))
     assert prepared is not None and "ANTHROPIC_API_KEY" not in json.dumps(prepared)
+
+
+def test_credentials_of_an_orchestrator_outside_the_runner_belong_to_its_user(tmp_path: pathlib.Path) -> None:
+    """管理サービスの側のオーケストレーターの鍵は、人が選んだ課金先なので、別の接続へ替えない。  pyfltr: allow-comment"""
+    environment = {"PATH": "/bin", "ANTHROPIC_API_KEY": "dummy", delegated_session.RERUN_CALLER: "conversation"}
+    assert runner_client._caller_payload(runtime_environment.CallerContext(environment, tmp_path)) is None
 
 
 @pytest.mark.asyncio

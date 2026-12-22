@@ -116,9 +116,13 @@ def _caller_payload(caller: runtime_environment.CallerContext) -> tuple[dict[str
 
     エンジンの認証を環境変数で渡す会話では、落ちた後の再開で別の認証に替わるため、Noneを返す。
     runnerの担当の中の認証は、その担当の接続（従量課金など）が足した値なので、除いて子の接続を選び直す。
+    オーケストレーターの`atk`は担当の印を外して起動し直されるため、起動し直した会話がrunnerの担当かでも見分ける。
     """
     environment = dict(caller.environment)
-    chosen_by_runner = agents_db.AGENT_ENV in environment
+    rerun_caller = environment.get(delegated_session.RERUN_CALLER)
+    chosen_by_runner = agents_db.AGENT_ENV in environment or (
+        rerun_caller is not None and agents_db.seat(rerun_caller) is not None
+    )
     for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
         environment.pop(name, None)
     mcp_environment.strip_conversation_context(environment)
