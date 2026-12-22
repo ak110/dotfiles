@@ -1,6 +1,11 @@
 """単体インストーラー（agent-basicsだけを導入する）の公開契約を検証する。"""
 
+import codecs
+import os
 import pathlib
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -78,3 +83,60 @@ def test_basics_install_verifies_update_and_retains_previous_caches(kind: str, t
     if not fault:
         assert (cache / "1.2.3/skills/writing-standards/SKILL.md").is_file()
     assert not any(line.startswith("codex app-server ") for line in read_log_lines(stub_log))
+
+
+_MIGRATION_SCRIPT = r"""
+param([string] $Installer)
+$ErrorActionPreference = 'Stop'
+$null = $tokens = $errors = $null
+$script:utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Installer, [ref] $tokens, [ref] $errors)
+foreach ($name in 'Read-CodexMarketplaceResponse', 'Invoke-CodexMarketplaceScopeMigration') {
+    $found = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+    }, $false)
+    . ([scriptblock]::Create($found.Extent.Text))
+}
+Invoke-CodexMarketplaceScopeMigration
+"migrated"
+"""
+
+_CODEX_SERVER = """
+import json, sys
+source = {
+    "source_type": "git",
+    "source": "https://github.com/ak110/dotfiles.git",
+    "sparse_paths": [".claude-plugin", "agent-toolkit", "agent-basics"],
+}
+user = {"name": {"type": "user"}, "config": {"marketplaces": {"ak110-dotfiles": source}}}
+for line in sys.stdin.buffer:
+    if line[:1] != b"{":
+        continue
+    request = json.loads(line)
+    if "id" in request:
+        print(json.dumps({"id": request["id"], "result": {"layers": [user]}}), flush=True)
+"""
+
+
+@pytest.mark.windows
+@pytest.mark.skipif(sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要")
+def test_marketplace_migration_reaches_codex_from_a_utf8_console(tmp_path: pathlib.Path) -> None:
+    """コンソールの入力がUTF-8でも、codexへの最初の要求にBOMを付けない。  pyfltr: allow-comment"""
+    (tmp_path / "server.py").write_text(_CODEX_SERVER, encoding="utf-8")
+    (tmp_path / "codex.cmd").write_text(f'@"{sys.executable}" "{tmp_path / "server.py"}"\n', encoding="utf-8")
+    script = tmp_path / "migrate.ps1"
+    script.write_bytes(codecs.BOM_UTF8 + _MIGRATION_SCRIPT.encode("utf-8"))
+    installer = pathlib.Path(__file__).with_name("install-claude.ps1")
+    result = subprocess.run(
+        f'cmd /d /s /c "chcp 65001 >nul & powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass'
+        f' -File "{script}" "{installer}""',
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=50,
+        check=False,
+    )
+    assert result.stdout.strip() == "migrated", result.stderr
