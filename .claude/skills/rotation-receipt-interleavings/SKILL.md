@@ -1,5 +1,5 @@
 ---
-verified-digest: 6ea1277d513ef012319025dd9edd53706d8118194c3499e5804654a7525359b5
+verified-digest: 1a208e70af6a0c268ca682907b5e031e879395b889dc6ddfeb0d202a2d71a268
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -128,6 +128,10 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 到達状態7788で性質の違反はなく、試験68件と変異の検出も成功した。
 外すのは、結果も通知も残らず、登録簿が終了を示す担当だけで、案内と回収の順序は変わらない。
 どちらもモデルの外で、`_agents_server/delegation_flow_e2e_test.py`と`_agents_server/service_handoff_test.py`が直接確かめる。
+
+同日、`service_context.py`の`poll_handoff_children`が対象のない時に返す応答へ、引き取りの案内を加えた後に、上の3コマンドと変異2件を実行し、到達状態7788と試験68件、変異の検出が成功した（WI 20261222-114312-001）。
+応答の文面だけで、回収と案内の順序は変わらない。
+案内は`_agents_server/delegation_ownership_test.py`と`_agents_server/service_handoff_collection_test.py`が直接確かめる。
 
 ## 検査が働く証拠
 

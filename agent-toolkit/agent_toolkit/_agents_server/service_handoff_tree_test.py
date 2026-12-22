@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
-from unittest.mock import AsyncMock
+from unittest.mock import ANY, AsyncMock
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
@@ -33,6 +33,8 @@ from agent_toolkit._testing.agents_server_support import (
     _complete,
     _write_notice,
 )
+
+_NOTHING_LEFT = {"status": "expired", "next_action": ANY}
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -168,7 +170,7 @@ async def test_formal_handoff_keeps_the_child_at_its_owner(
                     with pytest.raises(error):
                         await call(parent, "start", handoff_from="predecessor")
                 assert "successor" not in parent.manager.sessions
-                assert (await call(successor, "collect_handoff", timeout=0)).structured_content == {"status": "expired"}
+                assert (await call(successor, "collect_handoff", timeout=0)).structured_content == _NOTHING_LEFT
         assert not (await call(parent, "start", handoff_from="predecessor")).is_error
         duplicate = await call(parent, "start", handoff_from="predecessor")
         assert duplicate.is_error and "successor" in str(duplicate.content)
@@ -188,7 +190,7 @@ async def test_formal_handoff_keeps_the_child_at_its_owner(
         if cli_collects:
             assert "未回収状態" in str(denied_show.content)
             assert "未回収状態" in str(denied_send.content)
-        assert (await call(unrelated, "collect_handoff", timeout=0)).structured_content == {"status": "expired"}
+        assert (await call(unrelated, "collect_handoff", timeout=0)).structured_content == _NOTHING_LEFT
         if not completed_before_handoff:
             await writer.activate_async()
             await writer.flush_async()
