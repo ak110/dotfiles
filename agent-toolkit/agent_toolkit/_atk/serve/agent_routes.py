@@ -5,7 +5,7 @@ from collections.abc import Callable
 import quart
 
 from agent_toolkit._atk.serve import read_thread, retained
-from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, TitleCache, agent_ids, single_record
+from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, TitleCache, agent_ids, record_id, single_record
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
@@ -19,7 +19,7 @@ def _attach_record(
     host: str,
 ) -> None:
     engine = row.get("engine")
-    candidates = [record for record in records.get(row["id"], []) if not engine or engine == record["engine"]]
+    candidates = [record for record in records.get(record_id(row), []) if not engine or engine == record["engine"]]
     if (record := single_record(row, records)) is not None:
         row["record"] = {**record, "host": host}
     elif engine and engine not in {"claude", "codex"}:

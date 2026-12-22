@@ -102,7 +102,7 @@ pub(super) fn has_result(directory: &Path, session: &Session) -> bool {
         fs::read(path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .map_or(false, |result| {
+            .is_some_and(|result| {
                 result["turn_seq"].as_u64() == Some(*seq)
                     && result["finalized_at"].as_str() == Some(finalized)
             })

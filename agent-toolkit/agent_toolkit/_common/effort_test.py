@@ -69,10 +69,26 @@ def test_cli_catalogs_keep_model_specific_variants(monkeypatch, tmp_path, engine
         assert options["creationflags"] == (windows_job.CREATE_NO_WINDOW if windows else 0)
 
 
-def test_claude_skips_xhigh_when_it_would_fall_back_to_high():
-    assert effort.relative("high", "up", effort.cli_levels("claude", "claude-opus-5-5")) == "max"
-    assert effort.relative("high", "up", effort.cli_levels("claude", "claude-opus-4-7")) == "xhigh"
-    for name in ("fable", "claude-fable-5-2"):
-        assert effort.cli_levels("claude", name) == ("low", "medium", "high", "xhigh", "max")
+@pytest.mark.parametrize(
+    "model",
+    [
+        *("opus", "sonnet", "haiku", "fable", "opus[1m]"),
+        *("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6"),
+        "claude-future-9-9",
+    ],
+)
+def test_claude_models_accept_every_level_without_a_table_entry(model):
+    levels = effort.cli_levels("claude", model)
+    assert levels == ("low", "medium", "high", "xhigh", "max")
+    assert effort.relative("high", "up", levels) == "xhigh"
+
+
+@pytest.mark.parametrize("model", ["claude-opus-4-6", "claude-sonnet-4-6[1m]"])
+def test_claude_exceptions_skip_xhigh(model):
+    assert effort.relative("high", "up", effort.cli_levels("claude", model)) == "max"
+
+
+@pytest.mark.parametrize("model", ["future", "opuss", "gpt-5"])
+def test_unknown_claude_name_stays_undefined(model):
     with pytest.raises(ValueError, match="未定義"):
-        effort.cli_levels("claude", "unmapped")
+        effort.cli_levels("claude", model)
