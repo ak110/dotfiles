@@ -8,7 +8,12 @@ import re
 import subprocess
 from collections.abc import Callable, Mapping
 
-from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VARIABLE, input_file_list, named_input_lines
+from agent_toolkit._agents_server.launch_requests_inputs import (
+    _PLUGIN_ROOT_VARIABLE,
+    input_file_list,
+    named_input_lines,
+    path_lines_to_json,
+)
 from agent_toolkit._agents_server.launch_requests_materials import full_review_head, prepare_reader_materials
 from agent_toolkit._common import delivery_class, storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
@@ -162,6 +167,7 @@ def continuation_prompt(
     for name in contract.path_lists:
         if name not in params:
             continue
+        params[name] = path_lines_to_json(params[name])
         try:
             paths = input_file_list(name, params[name])
         except ActionableError as error:

@@ -263,28 +263,30 @@ async def test_publisher_guidance_is_left_to_the_cli(
 
 @pytest.mark.parametrize(("width", "height"), ((1280, 800), (320, 640), (320, 200)))
 @pytest.mark.asyncio(loop_scope="session")
-async def test_status_shows_the_divisions_and_lanes_of_each_target(
+async def test_status_is_limited_to_the_running_states_and_leaves_room_for_the_body(
     browser: playwright.async_api.Browser,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     width: int,
     height: int,
 ) -> None:
-    """稼働状況は、対象ごとの区分とレーン数の行をサーバーの結果のまま出し、狭い幅でもはみ出さない。  pyfltr: allow-comment"""
+    """状況の帯は2つの稼働だけを示し、巡回の対象が多くても伸びず、低い画面でも本文と介入を読める。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
-    name = "github.com/example/a-very-long-repository-name-for-the-narrow-layout"
-    summary = "未割当2件、レーンに割り当て済み3件、公開担当の取り込み待ち1件。レーン 使用中2/上限3（担当が動作中1・担当停止1）"
-    rows = [{"name": f"{name}-{i}", "summary": summary} for i in range(8)]
-    monkeypatch.setattr(process_loop_status, "_repositories", lambda _operations, _now: (rows, None))
+    summary = "未割当2件、レーンに割り当て済み3件。レーン 使用中2/上限3（担当が動作中1・担当停止1）"
+    rows = [{"name": f"github.com/example/project-{i}", "summary": summary} for i in range(8)]
+    monkeypatch.setattr(process_loop_status, "repositories", lambda _operations, _now: rows)
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": width, "height": height})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
-        last = _summary_value(status, rows[-1]["name"])
         expect = playwright.async_api.expect
-        await expect(last).to_have_text(summary)
-        await last.scroll_into_view_if_needed()
-        await expect(last).to_be_in_viewport(ratio=0.99)
+        await expect(_summary_value(status, "オーケストレーター")).not_to_have_text("取得中…")
+        summary_list = status.locator("#process-loop-status-summary")
+        await expect(summary_list.locator("dt")).to_have_text(["スーパーバイザー", "オーケストレーター"])
+        assert await summary_list.evaluate("el => el.scrollHeight <= el.clientHeight")
+        if height > 200:
+            box = await status.bounding_box()
+            assert box is not None and box["height"] <= 160
         body = page.locator(".process-loop-body")
         await body.scroll_into_view_if_needed()
         await expect(body).to_be_in_viewport()

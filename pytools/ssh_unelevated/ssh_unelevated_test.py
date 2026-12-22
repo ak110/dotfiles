@@ -223,11 +223,26 @@ def test_main_reports_stdin_not_arriving(
     assert "結果が返らなかった" in captured.err
 
 
-def _run_runner(tmp_path: pathlib.Path, script: str, shell: str = "pwsh") -> tuple[str, str]:
+_SHELLS = [
+    pytest.param("pwsh", marks=_requires_pwsh),
+    pytest.param(
+        "powershell",
+        marks=[
+            pytest.mark.windows,
+            pytest.mark.skipif(
+                sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要"
+            ),
+        ],
+    ),
+]
+
+
+def _run_runner(tmp_path: pathlib.Path, script: str, shell: str = "pwsh", stdin: int | None = None) -> tuple[str, str]:
     runner = tmp_path / "runner.ps1"
     runner.write_bytes(pathlib.Path(_cli.__file__).with_name("runner.ps1").read_bytes())
     (tmp_path / "script.ps1").write_bytes(codecs.BOM_UTF8 + script.encode("utf-8"))
-    subprocess.run([shell, "-NoProfile", "-NonInteractive", "-File", str(runner), "-RunId", _RUN_ID], check=True, timeout=60)
+    command = [shell, "-NoProfile", "-NonInteractive", "-File", str(runner), "-RunId", _RUN_ID]
+    subprocess.run(command, check=True, timeout=60, stdin=stdin)
     output = (tmp_path / "output.txt").read_text(encoding="utf-8-sig")
     assert (tmp_path / "started.txt").read_text(encoding="ascii").strip() == _RUN_ID
     run_id, code = (tmp_path / "exit.txt").read_text(encoding="ascii").split()
@@ -256,21 +271,23 @@ def test_runner_records_output_and_exit_code(
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.parametrize(
-    "shell",
-    [
-        pytest.param("pwsh", marks=_requires_pwsh),
-        pytest.param(
-            "powershell",
-            marks=[
-                pytest.mark.windows,
-                pytest.mark.skipif(
-                    sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要"
-                ),
-            ],
-        ),
-    ],
-)
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_runner_gives_the_script_an_ended_standard_input(tmp_path: pathlib.Path, shell: str) -> None:
+    """入力を待つプログラムは、runnerの標準入力が開いたままでも、空の入力の終わりを読んで終わる。  pyfltr: allow-comment"""
+    reader = tmp_path / "reader.py"
+    reader.write_text("import sys\nprint('read', repr(sys.stdin.buffer.read()))\n", encoding="utf-8")
+    read_end, write_end = os.pipe()
+    try:
+        output, exit_code = _run_runner(tmp_path, f"& '{sys.executable}' '{reader}'", shell, stdin=read_end)
+    finally:
+        os.close(read_end)
+        os.close(write_end)
+    assert "read b''" in output
+    assert exit_code == "0"
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("shell", _SHELLS)
 def test_runner_keeps_stop_script_running_on_native_stderr(tmp_path: pathlib.Path, shell: str) -> None:
     """Stopのスクリプトが、リダイレクトを書かずに標準エラーへ出力する外部コマンドを呼んでも最後まで進む。  pyfltr: allow-comment
 
@@ -352,6 +369,9 @@ function Get-RunTask([string] $Name) {
 function Get-RunProcessId([string] $Dir) {
     if ($Dir.EndsWith('cccc')) { 20 }
 }
+function Clear-OutputWriter([string] $Dir) {
+    -not $Dir.EndsWith('ffff')
+}
 function Clear-Run([string] $Name) {
     if ($Name -eq 'ssh-unelevated-1-dddd') { throw 'cleanup raced' }
     Write-Output $Name
@@ -360,6 +380,10 @@ foreach ($id in 'aaaa', 'bbbb', 'cccc', 'dddd', 'eeee') {
     $dir = Join-Path $Parent "ssh-unelevated-1-$id"
     New-Item -ItemType Directory -Path $dir | Out-Null
     New-Item -ItemType File -Path (Join-Path $dir 'owner.lock') | Out-Null
+}
+# 0000は所有者のロックが無い残骸、ffffは切り離した常駐プロセスが出力を開いている残骸。
+foreach ($id in '0000', 'ffff') {
+    New-Item -ItemType Directory -Path (Join-Path $Parent "ssh-unelevated-1-$id") | Out-Null
 }
 $owner = [IO.File]::Open((Join-Path $Parent 'ssh-unelevated-1-aaaa/owner.lock'), 'Open', 'ReadWrite', 'None')
 try {
@@ -377,8 +401,66 @@ try {
         text=True,
         timeout=60,
     )
-    assert result.stdout.splitlines() == ["ssh-unelevated-1-eeee"]
+    assert result.stdout.splitlines() == ["ssh-unelevated-1-0000", "ssh-unelevated-1-eeee"]
     assert "cleanup raced" in result.stderr
+
+
+_STOP_WRITER_SCRIPT = r"""
+param([string] $Remote, [string] $Dir)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$null = $tokens = $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Remote, [ref] $tokens, [ref] $errors)
+foreach ($name in '$outputFileSource', 'Clear-OutputWriter') {
+    $found = $ast.Find({
+        param($node)
+        ($node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq $name) -or
+        ($node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name)
+    }, $false)
+    . ([scriptblock]::Create($found.Extent.Text))
+}
+"free=$(Clear-OutputWriter $Dir)"
+"""
+
+
+@pytest.mark.windows
+@pytest.mark.timeout(120)
+@pytest.mark.skipif(sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要")
+def test_leftover_output_writer_is_stopped_and_redirected_daemon_is_kept(tmp_path: pathlib.Path) -> None:
+    """残ったプロセスのうち、output.txtへ書くものだけを止める。  pyfltr: allow-comment
+
+    出力を別へつないで切り離したプロセスも、引き継いだハンドルでoutput.txtを開いたままにする。
+    """
+    script = tmp_path / "test-writer.ps1"
+    script.write_bytes(codecs.BOM_UTF8 + _STOP_WRITER_SCRIPT.encode("utf-8"))
+    remote = pathlib.Path(_cli.__file__).with_name("remote.ps1")
+
+    def clear() -> str:
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
+            + ["-File", str(script), str(remote), str(tmp_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=50,
+        ).stdout.strip()
+
+    sleep = ["ping", "-n", "100", "127.0.0.1"]
+    with (tmp_path / "output.txt").open("wb") as output, (tmp_path / "daemon.txt").open("wb") as daemon_output:
+        os.set_inheritable(output.fileno(), True)
+        writer = subprocess.Popen(sleep, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+        daemon = subprocess.Popen(sleep, stdin=subprocess.DEVNULL, stdout=daemon_output, stderr=daemon_output, close_fds=False)
+    with writer, daemon:
+        try:
+            assert clear() == "free=False"
+            assert writer.wait(timeout=10) != 0
+            assert daemon.poll() is None
+            daemon.kill()
+            daemon.wait(timeout=10)
+            assert clear() == "free=True"
+        finally:
+            writer.kill()
+            daemon.kill()
 
 
 def test_emit_request_prints_the_ssh_command_and_input_without_running_ssh(

@@ -437,7 +437,7 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
     assert [row["filename"] for row in rows] == [normal.name, minor.name]
     assert "when_idle" not in rows[0]
     assert rows[1]["when_idle"] is True
-    assert rows[1]["blocked_reason"] == "when-idle"
+    assert rows[1]["ready"] is True
     selected, _warnings = operations.entries_with_warnings({"status": "active", "when_idle": "yes"})
     assert [row["filename"] for row in selected] == [minor.name]
     assert operations.detail("inbox", minor.name)["when_idle"] is True
@@ -450,7 +450,7 @@ def test_when_idle_web_filter_sort_and_guarded_edit(tmp_path: pathlib.Path) -> N
     assert minor.read_text(encoding="utf-8") == original
 
 
-def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(
+def test_index_marks_dependent_when_idle_awi_as_startable_together(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     configure_repository(tmp_path.parent / f"{tmp_path.name}-repos", monkeypatch, "github.com/example/repo")
@@ -459,7 +459,6 @@ def test_index_keeps_held_awi_as_source_of_transitive_when_idle_prerequisites(
     for marked in (leaf, middle):
         text = marked.read_text(encoding="utf-8")
         marked.write_text(text.replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
-    write_awi(tmp_path, "held.md", state="hold", depends_on=("middle.md",))
     write_awi(tmp_path, "ordinary.md")
     operations = wi_operations.Operations(tmp_path)
     rows, _warnings = operations.entries_with_warnings({"status": "processable"})

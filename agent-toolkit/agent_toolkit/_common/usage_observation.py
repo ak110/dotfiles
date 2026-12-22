@@ -6,7 +6,6 @@ import math
 import os
 import sqlite3
 import time
-import uuid
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -22,8 +21,6 @@ FRESH_SECONDS = 300.0
 READ_LOCK_WAIT_SECONDS = 15.0
 _READ_ATTEMPT_TIMEOUT_SECONDS = 0.5
 _LOCK_RETRY_PAUSE_SECONDS = 0.05
-
-_PRODUCER = uuid.uuid4().hex
 
 
 def state_dir() -> Path:
@@ -95,33 +92,21 @@ def stored_window(window: QuotaWindow) -> StoredWindow:
 class _Observation(TypedDict):
     identity: tuple[str, str, str, str, float] | list[str | float]
     window: StoredWindow
+    # 同じDBを読む旧版の常駐プロセスは、この2つの欄がないと利用枠を読めない。  pyfltr: allow-comment
     setting: str
-    rate: float | None
-    mixed: bool
-    active_seconds: float | None
-    activity_total: float
-    producer: str
+    rate: None
 
 
 class _History(TypedDict):
     observations: list[_Observation]
     latest: dict[str, _Observation]
-    mixed: bool
 
 
 class Snapshot(TypedDict):
     windows: list[StoredWindow]
     current_windows: list[StoredWindow]
-    rates: dict[str, float]
-    mixed: bool
-    activity_ratio: float | None
     last_observed_at: float | None
     history: NotRequired[list[StoredWindow]]
-
-
-def rate_key(window: QuotaWindow) -> str:
-    duration = float(window.duration_seconds) if window.duration_seconds is not None else None
-    return json.dumps([window.engine, window.account, window.window_id, window.scope, window.contract, duration])
 
 
 def _valid(value: object) -> TypeGuard[float]:
@@ -129,6 +114,7 @@ def _valid(value: object) -> TypeGuard[float]:
 
 
 _FORMAT = {"format": "usage-observations.sqlite3/v1"}
+# 旧版の書き手が同じDBへ列を数えて書くため、使わなくなった列（target・run・ordinal・activity）も残す。  pyfltr: allow-comment
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS history(
     seq INTEGER PRIMARY KEY,
@@ -141,8 +127,6 @@ CREATE TABLE IF NOT EXISTS history(
     payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS history_stamp ON history(stamp);
-CREATE INDEX IF NOT EXISTS history_target ON history(target, stamp);
-CREATE INDEX IF NOT EXISTS history_run ON history(target, run, stamp);
 CREATE TABLE IF NOT EXISTS latest(
     identity TEXT NOT NULL UNIQUE,
     engine TEXT NOT NULL,
@@ -156,11 +140,6 @@ CREATE TABLE IF NOT EXISTS latest(
 );
 CREATE INDEX IF NOT EXISTS latest_engine_stamp ON latest(engine, stamp DESC);
 CREATE INDEX IF NOT EXISTS latest_expiry ON latest(stamp);
-CREATE TABLE IF NOT EXISTS rates(
-    identity TEXT NOT NULL, setting TEXT NOT NULL, seq INTEGER NOT NULL REFERENCES history(seq) ON DELETE CASCADE,
-    PRIMARY KEY(identity, setting)
-);
-CREATE INDEX IF NOT EXISTS rates_seq ON rates(seq);
 CREATE TABLE IF NOT EXISTS values_store(name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS metadata(context TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -227,7 +206,7 @@ def _load_legacy(root: Path) -> dict[str, Any]:
     except FileNotFoundError:
         if _database_path(root).is_file():
             return _FORMAT
-        return {"observations": [], "latest": {}, "mixed": False}
+        return {"observations": [], "latest": {}}
     if value == _FORMAT:
         return value
     if (
@@ -377,55 +356,23 @@ def _identity(window: StoredWindow) -> str:
     return _encode([window[field] for field in ("engine", "account", "window_id", "scope")])
 
 
-def _different_window(prior: StoredWindow, window: StoredWindow) -> bool:
-    return (
-        prior["contract"] != window["contract"]
-        or prior.get("duration_seconds") != window.get("duration_seconds")
-        or prior["resets_at"] != window["resets_at"]
-        or (
-            prior["used_percent"] is not None
-            and window["used_percent"] is not None
-            and window["used_percent"] < prior["used_percent"]
-        )
-    )
-
-
-def _latest(db: sqlite3.Connection, key: str) -> sqlite3.Row | None:
-    return db.execute("SELECT seq, run, ordinal, payload FROM latest WHERE identity=?", (key,)).fetchone()
-
-
-def _put_latest(db: sqlite3.Connection, key: str, window: StoredWindow, seq: int, run: int, ordinal: int, payload: str) -> None:
+def _put_latest(db: sqlite3.Connection, key: str, window: StoredWindow, seq: int, payload: str) -> None:
     db.execute(
-        """INSERT INTO latest VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """INSERT INTO latest VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
            ON CONFLICT(identity) DO UPDATE SET account=excluded.account, contract=excluded.contract,
                stamp=excluded.stamp, seq=excluded.seq, run=excluded.run, ordinal=excluded.ordinal, payload=excluded.payload""",
-        (key, window["engine"], window["account"], window["contract"], window["observed_at"], seq, run, ordinal, payload),
+        (key, window["engine"], window["account"], window["contract"], window["observed_at"], seq, seq, payload),
     )
 
 
-def _insert(
-    db: sqlite3.Connection, key: str, row: _Observation, before: sqlite3.Row | None, old: _Observation | None, seq: int
-) -> None:
+def _insert(db: sqlite3.Connection, key: str, row: _Observation, seq: int) -> None:
     window = row["window"]
-    run, ordinal = seq, 0
-    if old is not None and before is not None:
-        prior = old["window"]
-        if (
-            old.get("producer")
-            and old["producer"] == row.get("producer")
-            and prior["contract"] == window["contract"]
-            and prior.get("duration_seconds") == window.get("duration_seconds")
-            and _valid(old.get("activity_total"))
-            and _valid(row.get("activity_total"))
-            and 0 <= row["activity_total"] - old["activity_total"] <= window["observed_at"] - prior["observed_at"]
-        ):
-            run, ordinal = before["run"], before["ordinal"] + 1
     payload = _encode(row)
     db.execute(
-        "INSERT INTO history VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (seq, key, rate_key(QuotaWindow(**window)), window["observed_at"], run, ordinal, row.get("activity_total"), payload),
+        "INSERT INTO history VALUES (?, ?, ?, ?, ?, 0, NULL, ?)",
+        (seq, key, key, window["observed_at"], seq, payload),
     )
-    _put_latest(db, key, window, seq, run, ordinal, payload)
+    _put_latest(db, key, window, seq, payload)
 
 
 def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None) -> None:
@@ -455,22 +402,20 @@ def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None)
                 working: dict[str, _Observation] = {}
                 for seq, row in enumerate(data["observations"], 1):
                     key = _identity(row["window"])
-                    _insert(db, key, row, _latest(db, key), working.get(key), seq)
+                    _insert(db, key, row, seq)
                     working[key] = row
                 indexed = {item["identity"]: item for item in db.execute("SELECT * FROM latest")}
                 db.execute("DELETE FROM latest")
                 for row in data["latest"].values():
                     key = _identity(row["window"])
                     item = indexed.get(key)
-                    seq, run, ordinal = (
-                        (item["seq"], item["run"], item["ordinal"])
+                    seq = (
+                        item["seq"]
                         if item is not None and working[key]["window"]["observed_at"] == row["window"]["observed_at"]
-                        else (0, 0, 0)
+                        else 0
                     )
-                    _put_latest(db, key, row["window"], seq, run, ordinal, _encode(row))
+                    _put_latest(db, key, row["window"], seq, _encode(row))
                 for name, value in {
-                    "mixed": data["mixed"],
-                    "activity_totals": data.get("activity_totals", {}),
                     "count": len(data["observations"]),
                     "last_seq": len(data["observations"]),
                 }.items():
@@ -604,7 +549,7 @@ def update_codex_metadata(context: str, update: Callable[[dict[str, Any]], dict[
         )
 
 
-def _read() -> _History:
+def _read(*, include_history: bool) -> _History:
     root = state_dir()
     legacy = _load_legacy(root)
     if legacy != _FORMAT:
@@ -612,43 +557,13 @@ def _read() -> _History:
 
     def query(db: sqlite3.Connection) -> _History:
         return {
-            "observations": [
-                _settled_row(json.loads(row[0])) for row in db.execute("SELECT payload FROM history ORDER BY seq")
-            ],
+            "observations": [_settled_row(json.loads(row[0])) for row in db.execute("SELECT payload FROM history ORDER BY seq")]
+            if include_history
+            else [],
             "latest": {
                 key: _settled_row(json.loads(payload))
                 for key, payload in db.execute("SELECT identity, payload FROM latest ORDER BY rowid")
             },
-            "mixed": _value(db, "mixed", False),
-        }
-
-    return _query_read_only(root, query)
-
-
-def _read_for_snapshot(now: float) -> _History:
-    """履歴一覧を返さないsnapshot向けに、最新値と直近7日のCodex観測だけを1トランザクションで読む。  pyfltr: allow-comment"""
-    root = state_dir()
-    legacy = _load_legacy(root)
-    if legacy != _FORMAT:
-        return cast(_History, legacy)
-    since = now - 7 * 86400
-
-    def query(db: sqlite3.Connection) -> _History:
-        return {
-            "observations": [
-                _settled_row(json.loads(row[0]))
-                for row in db.execute(
-                    """SELECT payload FROM history
-                       WHERE stamp BETWEEN ? AND ? AND SUBSTR(identity, 1, 9) = '["codex",'
-                       ORDER BY seq""",
-                    (since, now),
-                )
-            ],
-            "latest": {
-                key: _settled_row(json.loads(payload))
-                for key, payload in db.execute("SELECT identity, payload FROM latest ORDER BY rowid")
-            },
-            "mixed": _value(db, "mixed", False),
         }
 
     return _query_read_only(root, query)
@@ -701,18 +616,13 @@ def claude_weekly_history(account: str, *, observed_since: float) -> list[Stored
     )
 
 
-def observe(windows: list[QuotaWindow], *, setting_signature: str, active_seconds: float, mixed: bool = False) -> None:
+def observe(windows: list[QuotaWindow]) -> None:
     if len(windows) > 10000:
         raise ValueError("1回の利用枠の観測は10000窓まで")
-    if not _valid(active_seconds) or active_seconds < 0:
-        raise ValueError("累積活動秒は0以上の有限値で指定する")
     cutoff = time.time() - 30 * 86400
-    producer = f"{os.getpid()}:{_PRODUCER}"
     with _writer() as db:
         count = _value(db, "count", 0)
         seq = _value(db, "last_seq", 0)
-        totals = _value(db, "activity_totals", {})
-        activity_deltas: dict[str, float | None] = {}
         for window in windows:
             if window.engine not in {"claude", "codex", "agy"}:
                 raise ValueError("利用枠を観測するengineはclaude・codex・agyのどれかを指定する")
@@ -727,34 +637,9 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
                 window = replace(window, resets_at=claude_reset_at(window.resets_at))
             payload = stored_window(window)
             key = _identity(payload)
-            before = _latest(db, key)
-            old = _settled_row(json.loads(before["payload"])) if before is not None else None
-            if old and window.observed_at <= old["window"]["observed_at"]:
+            previous = db.execute("SELECT stamp FROM latest WHERE identity=?", (key,)).fetchone()
+            if previous is not None and window.observed_at <= previous["stamp"]:
                 continue
-            if window.engine not in activity_deltas:
-                previous = totals.get(window.engine, {})
-                old_activity = previous.get("total")
-                activity_deltas[window.engine] = (
-                    active_seconds - old_activity
-                    if previous.get("producer") == producer and _valid(old_activity) and active_seconds >= old_activity
-                    else None
-                )
-                totals[window.engine] = {"producer": producer, "total": active_seconds}
-            rate = None
-            if old is not None:
-                prior = old["window"]
-                prior_total = old.get("activity_total")
-                if (
-                    not _different_window(prior, payload)
-                    and old["setting"] == setting_signature
-                    and window.resets_at is not None
-                    and prior["used_percent"] is not None
-                    and window.used_percent is not None
-                    and old.get("producer") == producer
-                    and _valid(prior_total)
-                    and prior_total < active_seconds
-                ):
-                    rate = (window.used_percent - prior["used_percent"]) / (active_seconds - prior_total)
             seq += 1
             count += 1
             _insert(
@@ -763,15 +648,9 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
                 {
                     "identity": (window.engine, window.account, window.window_id, window.scope, window.observed_at),
                     "window": payload,
-                    "setting": setting_signature,
-                    "rate": rate,
-                    "mixed": mixed,
-                    "active_seconds": activity_deltas[window.engine],
-                    "activity_total": active_seconds,
-                    "producer": producer,
+                    "setting": "",
+                    "rate": None,
                 },
-                before,
-                old,
                 seq,
             )
         count -= db.execute("DELETE FROM history WHERE stamp < ?", (cutoff,)).rowcount
@@ -789,14 +668,12 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
                 )
         if db.execute("SELECT count(*) FROM latest").fetchone()[0] > 10000:
             raise ValueError("利用枠の最終状態が10000窓を超えたため、保存せず取得不明として扱う")
-        for name, value in {"mixed": mixed, "activity_totals": totals, "count": count, "last_seq": seq}.items():
+        for name, value in {"count": count, "last_seq": seq}.items():
             _set_value(db, name, value)
 
 
-def snapshot(*, now: float | None = None, include_history: bool = False) -> Snapshot:
-    if now is None:
-        now = time.time()
-    data = _read() if include_history else _read_for_snapshot(now)
+def snapshot(*, include_history: bool = False) -> Snapshot:
+    data = _read(include_history=include_history)
     rows = list(data["latest"].values())
     current: dict[str, StoredWindow] = {}
     for row in rows:
@@ -804,13 +681,6 @@ def snapshot(*, now: float | None = None, include_history: bool = False) -> Snap
         previous = current.get(window["engine"])
         if previous is None or previous["observed_at"] < window["observed_at"]:
             current[window["engine"]] = window
-    rates: dict[str, float] = {}
-    for row in rows:
-        window = row["window"]
-        if row["rate"] is not None and now - window["observed_at"] <= 600:
-            key = rate_key(QuotaWindow(**window))
-            rates[key] = row["rate"]
-
     result: Snapshot = {
         "windows": [row["window"] for row in rows],
         "current_windows": [
@@ -819,49 +689,11 @@ def snapshot(*, now: float | None = None, include_history: bool = False) -> Snap
             if (row["window"]["account"], row["window"]["contract"])
             == (current[row["window"]["engine"]]["account"], current[row["window"]["engine"]]["contract"])
         ],
-        "rates": rates,
-        "mixed": data["mixed"],
-        "activity_ratio": _codex_activity_ratio(data["observations"], now),
         "last_observed_at": max((row["window"]["observed_at"] for row in rows), default=None),
     }
     if include_history:
         result["history"] = [row["window"] for row in data["observations"]]
     return result
-
-
-def _codex_activity_ratio(observations: list[_Observation], now: float) -> float | None:
-    samples = {
-        row["window"]["observed_at"]: row
-        for row in observations
-        if row["window"]["engine"] == "codex" and now - 7 * 86400 <= row["window"]["observed_at"] <= now
-    }
-    times = sorted(samples, reverse=True)
-    if not times or now - times[0] > 600:
-        return None
-    latest = samples[times[0]]
-    active = 0.0
-    intervals = 0
-    span = 0.0
-    for newer, older in zip(times, times[1:], strict=False):
-        current, prior = samples[newer], samples[older]
-        delta = current.get("active_seconds")
-        if (
-            delta is None
-            or not _valid(delta)
-            or not 0 <= delta <= newer - older
-            or not (
-                latest.get("producer")
-                and prior.get("producer") == latest["producer"]
-                and prior["window"]["account"] == latest["window"]["account"]
-                and prior["window"]["contract"] == latest["window"]["contract"]
-            )
-        ):
-            break
-        active += delta
-        intervals += 1
-        span = times[0] - older
-    # 単発のバーストや瞬間的な休止で予測が変わらないよう、2区間で累計30分以上を求める。  # pyfltr: allow-comment
-    return active / span if intervals >= 2 and span >= 1800 and active > 0 else None
 
 
 def pacing_history(now: float) -> list[StoredWindow]:

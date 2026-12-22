@@ -439,9 +439,7 @@ def codex_weekly_end(account: str, now: float | None = None) -> float | None:
     current = time.time() if now is None else now
     if config_resolution.current_account("codex") != f"codex:{account}":
         return None
-    window = usage_forecast.codex_weekly_window(
-        usage_observation.snapshot(now=current, include_history=False), usage_settings.read_metadata("codex")
-    )
+    window = usage_forecast.codex_weekly_window(usage_observation.snapshot(), usage_settings.read_metadata("codex"))
     end = window.get("resets_at") if window is not None else None
     if not isinstance(end, int | float) or isinstance(end, bool) or end <= current:
         return None

@@ -629,8 +629,6 @@ def test_manual_reserve_checks_claude_budget_after_holds_and_delay(tmp_path, mon
     usage_settings.record_metadata("claude", {"account": "fixture", "account_key": "fixture"})
     usage_observation.observe(
         [usage_observation.QuotaWindow("claude", "fixture", "weekly_all", 25, now + 3600, now)],
-        setting_signature="fixture",
-        active_seconds=5,
     )
     _write_config(
         tmp_path,

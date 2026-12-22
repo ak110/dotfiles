@@ -44,8 +44,6 @@ def _observe_codex(now: float, stock: int | None) -> None:
                 contract="pro",
             )
         ],
-        setting_signature="auto-reset",
-        active_seconds=0,
     )
 
 

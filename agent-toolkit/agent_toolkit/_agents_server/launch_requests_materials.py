@@ -31,11 +31,15 @@ def _material_error(name: str, reason: str, *, invalid_input: bool = True, malfo
                 "複数は各要素を絶対パスか取得先を添えた識別子とするJSON配列で渡し、`start`を再発行する"
             ),
         )
+    supply = (
+        "`比較資料`の値にはJSON本文を直接渡し、JSON内の各項目に保存物の絶対パスを書いて`start`を再発行する。"
+        if name == "比較資料"
+        else f"`{name}`に必要な本文・差分・証拠をUTF-8の読取可能な通常ファイルへ保存し、絶対パスで補完して`start`を再発行する。"
+    )
     return error_type(
         f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
         next_action=(
-            f"`{name}`に必要な本文・差分・証拠をUTF-8の読取可能な通常ファイルへ保存し、"
-            "絶対パスで補完して`start`を再発行する。reader-fit-reviewの`比較資料`は、Git管理の有無を問わず"
+            f"{supply}reader-fit-reviewの`比較資料`は、Git管理の有無を問わず"
             '`{"比較元本文":"/保存先/旧本文.md","今回差分":"/保存先/差分.patch","現行本文":"/成果物.md"}`'
             "とし、複数成果物では同じ3項目のオブジェクト配列を渡す。計画別の範囲は`判定範囲差分`に別の保存先を渡す。"
             "成果物が全てGit管理下でcommit済みなら、"
