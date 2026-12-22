@@ -242,9 +242,9 @@
   /* 開閉の欄。開いた中身を見出しと後ろの内容から離す。 pyfltr: allow-comment */
   .ui-disclosure > :not(summary) { margin-block: var(--space-2); }
   /* 開閉の印を文の後ろに置く見出し。文の左端を前の行とそろえる時に使う。 pyfltr: allow-comment */
-  .ui-disclosure > summary[data-marker="end"] { list-style: none; }
-  .ui-disclosure > summary[data-marker="end"]::-webkit-details-marker { display: none; }
-  .ui-disclosure > summary[data-marker="end"]::after {
+  summary[data-marker="end"] { list-style: none; }
+  summary[data-marker="end"]::-webkit-details-marker { display: none; }
+  summary[data-marker="end"]::after {
     display: inline-block;
     margin-inline-start: var(--space-1);
     border-block: 0.25rem solid transparent;
@@ -252,7 +252,7 @@
     vertical-align: middle;
     content: "";
   }
-  .ui-disclosure[open] > summary[data-marker="end"]::after { transform: rotate(90deg); }
+  [open] > summary[data-marker="end"]::after { transform: rotate(90deg); }
   /* 見出しの下の項目の字下げ。 pyfltr: allow-comment */
   .ui-nested { padding-inline-start: var(--space-3); }
 }

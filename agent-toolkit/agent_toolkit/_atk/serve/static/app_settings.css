@@ -90,6 +90,8 @@
     align-self: start;
   }
   .settings-group-links { flex-direction: column; }
+  /* ほかの画面の区画と同じ右端まで広げる。 pyfltr: allow-comment */
+  .settings-content { margin-inline-end: calc(-1 * var(--space-3)); }
 }
 
 /* 検索と分類の索引（ui-stack）。 pyfltr: allow-comment */

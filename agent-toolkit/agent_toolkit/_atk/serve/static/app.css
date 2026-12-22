@@ -40,7 +40,7 @@
   --space-6: 2.5rem;
   --space-7: 3rem;
   --page-gutter: clamp(var(--space-3), 3vw, var(--space-7));
-  --workspace-width: 76rem;
+  --workspace-width: 64rem;
   --reading-width: 52rem;
   --radius-tight: 0.25rem;
   --radius-small: 0.375rem;

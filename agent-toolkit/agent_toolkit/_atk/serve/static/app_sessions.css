@@ -1,20 +1,13 @@
 /* セッションの画面。記録の一覧の行（木）・サブエージェントの行・補足・読む操作の帯は部品（app_ui.css）で間隔を持ち、 pyfltr: allow-comment
    画面の側は格子の配置・表示の切替・色だけを書く。発話の一覧は共有の部品（app_events.css）で描く。 */
 @layer components {
-/* 記録の一覧の行（木）。区切り線は行が1本だけ持ち、行内の項目は下線を持たない。 pyfltr: allow-comment
+/* 記録の一覧の行（木）。 pyfltr: allow-comment
    字下げは行の深さ（data-depth）から部品（ui-indent）が決める。 */
 .session-tree-row {
   display: flex;
   align-items: stretch;
-  border-block-end: 1px solid var(--color-border);
 }
-.session-tree-row .pane-item { border-block-end: 0; }
-.session-tree-row:has(> .pane-item[aria-current="true"]) {
-  border-block-end-color: var(--color-primary);
-  box-shadow: var(--shadow-selection);
-  background: var(--color-primary-quiet);
-}
-.session-tree-row .pane-item[aria-current="true"] { box-shadow: none; }
+.session-tree-row:has(> .pane-item[aria-current="true"]) { border-radius: var(--radius-small); background: var(--color-primary-quiet); }
 .session-tree-toggle {
   flex: 0 0 var(--control-height);
   border: 0;
@@ -70,7 +63,7 @@
 /* pyfltr: allow-comment 題名をリンクとして項目の外に置く行も、他の行と同じ2段・同じ高さに組む。 */
 .session-tree-row[data-compact="true"] > .session-cwd {
   box-sizing: border-box;
-  block-size: calc(var(--space-3) + 1lh);
+  block-size: calc(var(--space-2) + 1lh);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -148,12 +141,12 @@
   flex-direction: column;
   min-inline-size: 0;
   overflow: auto;
-  background: var(--color-surface);
 }
 .sessions-screen .browse-detail > :is(.browse-masthead, .reading-toolbar) { flex: none; }
 .session-heading { flex: 1 1 14ch; min-inline-size: 0; }
 .session-heading > h2 {
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-heading);
+  line-height: var(--line-height-compact);
   text-wrap: balance;
 }
 .session-detail-meta[hidden] { display: none; }
@@ -177,6 +170,10 @@
   min-inline-size: 0;
 }
 .reading-tools > .reading-search:has(output:not(:empty)) { flex-basis: min(100%, 20rem); }
+/* pyfltr: allow-comment 狭い幅でも、記録内検索と発話の移動を1段に並べる。 */
+@media (width <= 38rem) {
+  .reading-tools > .reading-search { flex-basis: 8rem; }
+}
 .reading-search input {
   flex: 1 1 10ch;
   min-inline-size: 0;
@@ -191,7 +188,7 @@
 @media (width <= 48rem) {
   .session-origin:not(:empty) { display: inline; }
   .sessions-screen .session-heading { display: contents; }
-  .sessions-screen .session-heading > h2 { flex: 1 1 0; }
+  .sessions-screen .session-heading > h2 { flex: 1 1 0; font-size: var(--font-size-body); }
   .session-detail-meta:not([hidden]) { order: 1; flex-basis: 100%; min-block-size: 3lh; }
 }
 ::highlight(session-search) { background-color: Mark; color: MarkText; }

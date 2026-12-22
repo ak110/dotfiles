@@ -76,6 +76,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     container.open = Boolean(expanded);
     const heading = document.createElement("summary");
     heading.dataset.focusKey = "subagent-records";
+    heading.dataset.marker = "end";
     heading.textContent = `サブエージェント（${detail.subagents.length}件）`;
     container.append(heading);
     for (const subagent of detail.subagents) {

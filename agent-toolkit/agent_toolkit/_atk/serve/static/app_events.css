@@ -5,16 +5,24 @@
   --event-disclosure-width: 0.5em;
   --tab-indicator-width: 3px;
 }
+/* 発話の面は文字の左端の外へ広げる。面の端まで届く所（区画の中と狭い幅）では、区画の端まで広げて角を丸めない。 pyfltr: allow-comment */
+.event-log { --event-gutter: var(--space-row); --event-radius: var(--radius-small); }
+.event-log.ui-panel { --event-gutter: var(--space-3); --event-radius: 0; }
+@media (width <= 48rem) {
+  .event-log { --event-gutter: var(--space-3); --event-radius: 0; }
+}
 
 /* 発話の一覧。委譲元へ戻る操作とサブエージェントの一覧を先頭に置き、末尾に余白を取る。 pyfltr: allow-comment */
 .event-log { padding-block: 0 var(--space-4); }
 .event-log > :is(.detail-back, .subagents) { margin-block: 0 var(--space-2); }
 .event-log > .session-omitted { margin-block: var(--space-2); text-align: center; }
 
-/* 1件の発話。開閉で見出しの行と枠の上端が動かないよう、見出しの寸法は開閉に依らず一定にし、行は境界線で区切る。 pyfltr: allow-comment */
+/* 1件の発話。文字の左端を本文の列とそろえ、ユーザーの発話だけを面の色で見分ける。開閉の印は見出しの文の後ろに置く。 pyfltr: allow-comment
+   開閉で見出しの行が動かないよう、見出しの寸法は開閉に依らず一定にする。 */
 .event {
   overflow: hidden;
-  border-block-end: 1px solid var(--color-border);
+  margin-inline: calc(-1 * var(--event-gutter));
+  border-radius: var(--event-radius);
   scroll-margin-block-start: var(--space-2);
 }
 .event > summary {
@@ -23,21 +31,20 @@
   align-items: center;
   gap: var(--space-2);
   box-sizing: border-box;
-  block-size: var(--control-height);
-  padding: 0 var(--space-3);
-  background: var(--color-surface);
+  block-size: var(--field-height);
+  padding: 0 var(--event-gutter);
   white-space: nowrap;
   cursor: pointer;
 }
 .event > summary:hover { background: var(--color-normal-hover); }
 .event > summary:focus-visible { outline-offset: -2px; }
-.event > summary::before {
+.event > summary::after {
   flex: none;
-  border-block: var(--event-disclosure-half-height) solid transparent;
-  border-left: var(--event-disclosure-width) solid var(--color-secondary-text);
+  border-block: 0.25rem solid transparent;
+  border-inline-start: 0.375rem solid var(--color-secondary-text);
   content: "";
 }
-.event[open] > summary::before { transform: rotate(90deg); }
+.event[open] > summary::after { transform: rotate(90deg); }
 .event .event-time {
   flex: 0 0 auto;
   color: var(--color-secondary-text);
@@ -46,8 +53,15 @@
 }
 .event > summary .event-kind {
   flex: none;
+  padding: 0;
+  color: var(--color-secondary-text);
+  background: transparent;
   white-space: nowrap;
 }
+.event:is(.kind-user, .kind-assistant, .kind-user_report) > summary .event-kind { color: var(--color-text); font-weight: var(--weight-label); }
+/* ツールの行は、種類の幅をそろえて日時と内容の列を縦に並べる。 pyfltr: allow-comment */
+.event:is(.kind-tool_call, .kind-tool_result) > summary .event-kind { min-inline-size: 7em; }
+.event.kind-user { background: var(--color-primary-quiet); }
 .event > summary :is(.event-name, .event-input-summary) {
   min-inline-size: 0;
   overflow: hidden;
@@ -71,17 +85,16 @@
 /* 整形しない本文の`<pre>`に限る。整形したアシスタントの発言の中のコードブロックへ及ぼさない。 pyfltr: allow-comment */
 .event > pre {
   margin: 0;
-  padding: var(--space-3);
+  padding: 0 var(--event-gutter) var(--space-3);
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  background: var(--color-surface);
+  background: transparent;
   font-size: var(--font-size-body);
 }
 /* 整形したアシスタントの発言。長いコード行と幅の広い表は本文の中で横スクロールさせ、右ペインの横幅を超えさせない。 pyfltr: allow-comment */
 .markdown-body.event-markdown {
-  padding: var(--space-3);
-  background: var(--color-surface);
+  padding: 0 var(--event-gutter) var(--space-3);
 }
 .markdown-body.event-markdown pre {
   overflow-x: auto;
@@ -101,12 +114,9 @@
   line-height: var(--line-height-body);
 }
 .event:is(.kind-tool_result, .kind-tool_call, .kind-injected) > pre { font-family: var(--font-family-code); }
-.kind-tool_result .event-kind {
-  color: var(--color-primary);
-  background: var(--color-primary-quiet);
-}
 /* 本文の容器（markdown-body）のリンクの色と下線より優先する。 pyfltr: allow-comment */
 .event .event-link {
+  order: 1;
   flex: none;
   margin-inline-start: auto;
   color: var(--color-secondary-text);
@@ -123,10 +133,8 @@
 .event:has(.event-link:is(:hover, :focus-visible)) { overflow: visible; }
 .event-link-caption { display: none; }
 .event-linked, .event-search-match { outline: 2px solid var(--color-primary); }
-/* process-loopの監査役の発話。左の帯と見出しの背景で、他の発話と見分ける。 pyfltr: allow-comment */
-.event-audit { border-inline-start: var(--space-1) solid var(--color-primary); }
+/* process-loopの監査役の発話。見出しの背景で、他の発話と見分ける。 pyfltr: allow-comment */
 .event-audit > summary { background: var(--color-primary-quiet); }
-.event-audit-findings { border-inline-start-color: var(--color-warning); }
 .event-audit-findings > summary { background: var(--color-warning-quiet); }
 @media (hover: none), (pointer: coarse) {
   .event-link.browse-icon-action {
@@ -143,13 +151,17 @@
   .event > .event-date {
     display: block;
     margin: 0;
-    padding: var(--space-2) var(--space-3) 0;
+    padding: 0 var(--event-gutter);
     color: var(--color-secondary-text);
-    background: var(--color-surface);
     font-size: var(--font-size-secondary);
   }
   .event > summary .event-time:has(.event-time-short) > :first-child { display: none; }
   .event > summary .event-time-short { display: inline; }
+  /* 発話は見出しに日付まで出し、本文の前に同じ時刻の行を重ねない。 pyfltr: allow-comment */
+  .event:is(.kind-user, .kind-assistant) > .event-date { display: none; }
+  .event:is(.kind-user, .kind-assistant) > summary .event-time:has(.event-time-short) > :first-child { display: inline; }
+  .event:is(.kind-user, .kind-assistant) > summary .event-time-short { display: none; }
+  .event:is(.kind-user, .kind-assistant) > summary .event-kind { flex: 0 1 auto; }
   .kind-tool_call > summary:has(.event-input-summary a) > .event-name:not(:has(a)) { flex-shrink: 1; }
   .event > summary :is(.event-name, .event-input-summary):has(a) {
     flex: 1 1 auto;

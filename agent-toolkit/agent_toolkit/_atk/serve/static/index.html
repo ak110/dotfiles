@@ -400,7 +400,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <div id="plans-app" tabindex="-1" class="two-pane browse-workspace" data-view="list">
+    <div id="plans-app" tabindex="-1" class="two-pane browse-workspace ui-panes" data-view="list">
       <aside id="plans-sidebar" class="pane-sidebar ui-sidebar" aria-label="処理対象WI一覧">
         <div class="toolbar pane-search ui-sidebar-bar">
           <label for="plans-filter" class="visually-hidden">処理対象WI一覧を検索</label>
@@ -419,21 +419,21 @@
         <div id="files"></div>
         <div id="files-sentinel" class="files-sentinel" hidden></div>
       </aside>
-      <main class="browse-detail" aria-labelledby="plan-title">
-        <div class="reading-column browse-masthead ui-masthead">
+      <main class="browse-detail ui-pane" aria-labelledby="plan-title">
+        <div class="browse-masthead ui-masthead ui-pane-column">
           <div class="plan-heading ui-stack" data-density="compact">
             <h2 id="plan-title" tabindex="-1">処理対象WI一覧を選ぶ</h2>
             <div id="plan-source-identity" class="secondary-text plan-source-identity"></div>
           </div>
-          <div class="detail-toolbar ui-actions" role="group" aria-label="記録の操作">
+          <div class="detail-toolbar ui-actions" data-narrow="tight" role="group" aria-label="記録の操作">
             <button id="plans-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="plans-sidebar">一覧へ</button>
             <button id="copy-btn" class="button-secondary browse-icon-action copy-body" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
             <button id="copy-path-btn" class="button-secondary browse-icon-action copy-path" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled><svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg></button>
             <span id="plan-copy-status" class="secondary-text plan-copy-status" role="status"></span>
           </div>
         </div>
-        <div id="plans-loading-indicator" class="loading-state reading-column" role="progressbar" aria-label="処理対象WI一覧を読み込み中" hidden></div>
-        <article id="preview" class="reading-column markdown-body ui-document"></article>
+        <div id="plans-loading-indicator" class="loading-state ui-pane-column" role="progressbar" aria-label="処理対象WI一覧を読み込み中" hidden></div>
+        <article id="preview" class="markdown-body ui-document ui-pane-column" data-density="document"></article>
       </main>
     </div>
   </section>
@@ -470,7 +470,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <section id="process-loop-status" class="reading-column process-loop-status ui-band ui-stack" data-density="tight" data-tabs aria-label="process-loopの状況" tabindex="0">
+    <section id="process-loop-status" class="ui-column process-loop-status ui-band ui-stack" data-density="tight" data-tabs aria-label="process-loopの状況" tabindex="0">
       <div class="ui-cluster" data-density="loose">
         <select id="process-loop-place" aria-label="表示する場所" data-view-only hidden></select>
         <dl id="process-loop-status-summary" class="process-loop-summary ui-meta" data-layout="row"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
@@ -481,11 +481,54 @@
         <button id="process-loop-repositories-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-repositories-panel" tabindex="-1">リポジトリ</button>
         <button id="process-loop-directives-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-directives" tabindex="-1">指示</button>
         <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
+        <button id="process-loop-intervene-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-intervene" tabindex="-1">介入・停止</button>
       </div>
       <span id="process-loop-status-at" hidden class="process-loop-status-at secondary-text"></span>
-      <details id="process-loop-intervene" class="process-loop-intervene" data-end>
-        <summary class="ui-reach-up">介入・停止</summary>
-        <form id="process-loop-intervene-form" class="process-loop-overlay ui-overlay ui-stack" data-density="compact" novalidate>
+      </div>
+    </section>
+    <main id="process-loop-app" class="process-loop-body ui-column" data-scroll tabindex="-1" aria-labelledby="process-loop-heading">
+      <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
+      <p id="process-loop-switching" class="ui-pinned-status" role="status"></p>
+      <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="process-loop-panel ui-panel ui-bleed ui-stack" data-plain>
+        <div id="process-loop-history" class="ui-actions">
+          <span class="visually-hidden">点検報告</span>
+          <span id="report-time" class="process-loop-report-time"></span>
+          <div id="report-navigation" class="ui-actions" data-together data-end hidden>
+            <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告">&lt;</button>
+            <button type="button" id="report-next" class="button-secondary" aria-label="次の報告">&gt;</button>
+            <button type="button" id="report-latest" class="button-secondary">最新</button>
+          </div>
+        </div>
+        <p id="process-loop-report-state" role="status">取得中…</p>
+        <article id="process-loop-report" class="markdown-body" data-density="document"></article>
+      </section>
+      <section hidden id="process-loop-repositories-panel" role="tabpanel" aria-labelledby="process-loop-repositories-button" class="process-loop-panel ui-panel ui-bleed ui-stack" data-plain>
+        <p id="process-loop-repositories-state" role="status">取得中…</p>
+        <table id="process-loop-repositories" class="process-loop-repositories ui-grid-table" role="table" hidden>
+          <caption class="visually-hidden">リポジトリごとのWIの件数とレーン数</caption>
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes" data-group>レーン</th></tr></thead>
+          <tbody id="process-loop-repositories-body" role="rowgroup"></tbody>
+        </table>
+      </section>
+      <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="process-loop-panel ui-stack">
+        <p id="process-loop-directives-state" role="status">取得中…</p>
+        <p id="process-loop-directives-result" class="ui-notice" role="status" tabindex="-1" hidden></p>
+        <div id="process-loop-directives-body" class="ui-stack" hidden>
+          <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-kept-heading">
+            <h3 id="process-loop-kept-heading" class="section-heading">解除まで続けて守る指示</h3>
+            <p id="process-loop-kept-empty" class="secondary-text" hidden>登録されている指示はありません。</p>
+            <ul id="process-loop-kept-list" class="process-loop-directive-list ui-list ui-ruled"></ul>
+          </section>
+          <section class="process-loop-directive-group ui-panel ui-bleed ui-stack" data-plain aria-labelledby="process-loop-lane-reason-heading">
+            <h3 id="process-loop-lane-reason-heading" class="section-heading">この場所の段取り（lane_reason）</h3>
+            <p id="process-loop-lane-reason-empty" class="secondary-text" hidden>記録されている段取りはありません。</p>
+            <ul id="process-loop-lane-reason-list" class="process-loop-directive-list ui-list ui-ruled"></ul>
+          </section>
+        </div>
+      </section>
+      <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="markdown-body event-log ui-panel ui-bleed" data-plain aria-busy="true"></article>
+      <section hidden id="process-loop-intervene" role="tabpanel" aria-labelledby="process-loop-intervene-button" class="process-loop-panel process-loop-intervene ui-panel ui-bleed ui-stack" data-plain>
+        <form id="process-loop-intervene-form" class="ui-stack" data-density="compact" novalidate>
           <p id="process-loop-intervene-reason" class="ui-notice" data-tone="warning" role="status" hidden></p>
           <div id="process-loop-intervene-fields" class="ui-stack" data-density="compact">
             <label id="process-loop-intervene-repo-label" for="process-loop-intervene-repo" hidden>対象リポジトリ（「起動」だけで使う）</label>
@@ -498,55 +541,12 @@
             <p id="process-loop-intervene-result" class="ui-notice" role="status" hidden></p>
             <div class="ui-actions" data-align="end"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>
           </div>
-          <section id="process-loop-drain" class="ui-section ui-stack" data-density="compact" aria-label="受け付けの停止と再開" hidden>
-            <div class="ui-split"><span id="process-loop-drain-place"></span><button id="process-loop-drain-button" class="button-secondary" type="button"></button></div>
-            <p id="process-loop-drain-result" class="ui-notice" role="status" hidden></p>
-          </section>
         </form>
-      </details>
-      </div>
-    </section>
-    <main id="process-loop-app" class="process-loop-body" tabindex="-1" aria-labelledby="process-loop-heading">
-      <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
-      <p id="process-loop-switching" class="reading-column ui-pinned-status" role="status"></p>
-      <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="reading-column process-loop-panel ui-section ui-stack">
-        <div id="process-loop-history" class="ui-actions">
-          <span>点検報告</span>
-          <span id="report-time" class="process-loop-report-time"></span>
-          <div id="report-navigation" class="ui-actions" data-together data-end hidden>
-            <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告">&lt;</button>
-            <button type="button" id="report-next" class="button-secondary" aria-label="次の報告">&gt;</button>
-            <button type="button" id="report-latest" class="button-secondary">最新</button>
-          </div>
-        </div>
-        <p id="process-loop-report-state" role="status">取得中…</p>
-        <article id="process-loop-report" class="markdown-body"></article>
+        <section id="process-loop-drain" class="ui-section ui-stack" data-density="compact" aria-label="受け付けの停止と再開" hidden>
+          <div class="ui-split"><span id="process-loop-drain-place"></span><button id="process-loop-drain-button" class="button-secondary" type="button"></button></div>
+          <p id="process-loop-drain-result" class="ui-notice" role="status" hidden></p>
+        </section>
       </section>
-      <section hidden id="process-loop-repositories-panel" role="tabpanel" aria-labelledby="process-loop-repositories-button" class="reading-column process-loop-panel ui-section ui-stack">
-        <p id="process-loop-repositories-state" role="status">取得中…</p>
-        <table id="process-loop-repositories" class="process-loop-repositories ui-grid-table" role="table" hidden>
-          <caption class="visually-hidden">リポジトリごとのWIの件数とレーン数</caption>
-          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">リポジトリ</span></th><th role="columnheader" scope="col">未着手</th><th role="columnheader" scope="col">待ち</th><th role="columnheader" scope="col">処理中</th><th role="columnheader" scope="col" class="process-loop-repository-lanes" data-group>レーン</th></tr></thead>
-          <tbody id="process-loop-repositories-body" role="rowgroup"></tbody>
-        </table>
-      </section>
-      <section hidden id="process-loop-directives" role="tabpanel" aria-labelledby="process-loop-directives-button" class="reading-column process-loop-panel ui-section ui-stack">
-        <p id="process-loop-directives-state" role="status">取得中…</p>
-        <p id="process-loop-directives-result" class="ui-notice" role="status" tabindex="-1" hidden></p>
-        <div id="process-loop-directives-body" class="ui-stack" data-density="loose" hidden>
-          <section class="process-loop-directive-group ui-stack" data-density="compact" aria-labelledby="process-loop-kept-heading">
-            <h3 id="process-loop-kept-heading">解除まで続けて守る指示</h3>
-            <p id="process-loop-kept-empty" class="secondary-text" hidden>登録されている指示はありません。</p>
-            <ul id="process-loop-kept-list" class="process-loop-directive-list ui-list ui-stack"></ul>
-          </section>
-          <section class="process-loop-directive-group ui-stack" data-density="compact" aria-labelledby="process-loop-lane-reason-heading">
-            <h3 id="process-loop-lane-reason-heading">この場所の段取り（lane_reason）</h3>
-            <p id="process-loop-lane-reason-empty" class="secondary-text" hidden>記録されている段取りはありません。</p>
-            <ul id="process-loop-lane-reason-list" class="process-loop-directive-list ui-list ui-stack"></ul>
-          </section>
-        </div>
-      </section>
-      <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="reading-column markdown-body event-log" aria-busy="true"></article>
     </main>
   </section>
 
@@ -587,7 +587,7 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <div id="sessions-app" tabindex="-1" class="two-pane browse-workspace" data-view="list">
+    <div id="sessions-app" tabindex="-1" class="two-pane browse-workspace ui-panes" data-view="list">
       <aside id="sessions-sidebar" class="pane-sidebar ui-sidebar" aria-label="セッション一覧">
         <div class="toolbar pane-search ui-sidebar-bar">
           <label for="sessions-filter" class="visually-hidden">セッションを検索</label>
@@ -606,17 +606,17 @@
         <div id="sessions" role="list"></div>
         <div id="sessions-sentinel" hidden></div>
       </aside>
-      <main class="browse-detail" aria-labelledby="detail-title">
-        <div class="reading-column browse-masthead ui-masthead">
+      <main class="browse-detail ui-pane" aria-labelledby="detail-title">
+        <div class="browse-masthead ui-masthead ui-pane-column">
           <div class="session-heading ui-stack" data-density="compact">
             <h2 id="detail-title" tabindex="-1">セッションを選ぶ</h2>
             <p id="session-record-meta" class="session-detail-meta ui-separated secondary-text" hidden><span id="session-origin" class="session-origin" data-unseparated></span><span id="session-context"></span><span id="session-record-facts"></span><span id="detail-usage"></span></p>
           </div>
           <div class="detail-toolbar ui-actions" role="group" aria-label="記録の操作">
-            <button id="sessions-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="sessions-sidebar">セッション一覧へ</button>
+            <button id="sessions-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="sessions-sidebar">一覧へ</button>
           </div>
         </div>
-        <div id="session-reading" class="reading-column reading-toolbar" hidden>
+        <div id="session-reading" class="reading-toolbar ui-pane-column" hidden>
           <div class="reading-tools ui-toolbar ui-split" data-narrow-start>
             <div class="reading-search ui-actions" role="group" aria-label="検索と一致箇所">
               <label for="session-search" class="visually-hidden">記録内検索</label>
@@ -637,8 +637,8 @@
             </div>
           </div>
         </div>
-        <div class="reading-column"><p id="session-detail-selection-status" class="ui-notice" data-tone="warning" role="status" tabindex="-1"></p></div>
-        <article id="detail" class="reading-column markdown-body event-log"></article>
+        <div class="ui-pane-column"><p id="session-detail-selection-status" class="ui-notice" data-tone="warning" role="status" tabindex="-1"></p></div>
+        <article id="detail" class="markdown-body event-log ui-pane-column"></article>
       </main>
     </div>
   </section>

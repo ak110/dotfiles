@@ -422,12 +422,11 @@ async def test_review_table_uses_available_width_and_markdown_keeps_width_limit(
             return {
                 preview: rect.width,
                 leftMargin: rect.left - mainRect.left,
-                rightMargin: mainRect.right - rect.right,
             };
         }""",
     )
     assert normal_widths["preview"] <= 860
-    assert normal_widths["leftMargin"] == pytest.approx(normal_widths["rightMargin"], abs=1)
+    assert normal_widths["leftMargin"] <= 1, "本文の区画の左端から始める"
 
     await harness.page.locator('a[data-plan-path="plan.exec-review.tsv"]').click()
     await harness.page.get_by_role("columnheader", name="箇所").wait_for(state="visible")

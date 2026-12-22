@@ -388,11 +388,11 @@ async def plan_links_html(context: PlansContext, host: str, source_id: str, rel:
     parts: list[str] = []
     for plan_rel, label in existing:
         if plan_rel == rel:
-            parts.append(html_lib.escape(label))
+            parts.append(f'<span aria-current="page">{html_lib.escape(label)}</span>')
             continue
         escaped = html_lib.escape(plan_rel, quote=True)
         parts.append(f'<a href="#" data-plan-path="{escaped}">{html_lib.escape(label)}</a>')
-    return f'<nav class="detail-link">{" | ".join(parts)}</nav>\n'
+    return f'<nav class="detail-link ui-tabs" data-wrap>{"".join(parts)}</nav>\n'
 
 
 async def _plan_exists(context: PlansContext, host: str, source_id: str, plan_rel: str) -> bool:
@@ -472,12 +472,12 @@ def _awi_plan_html(text: str, body_html: str) -> str:
         or "なし"
     )
     fields = "".join(
-        f"<dt>{html_lib.escape(name)}</dt><dd>{html_lib.escape(value)}</dd>"
+        f"<div><dt>{html_lib.escape(name)}</dt><dd>{html_lib.escape(value)}</dd></div>"
         for name, value in metadata.values.items()
         if name != "関連WI"
     )
-    fields += f"<dt>関連WI</dt><dd>{related}</dd>"
-    return f"<dl>{fields}</dl>{body_html}"
+    fields += f"<div><dt>関連WI</dt><dd>{related}</dd></div>"
+    return f'<dl class="plan-metadata ui-meta ui-box" data-layout="items">{fields}</dl>{body_html}'
 
 
 async def render_file_html(context: PlansContext, host: str, source_id: str, rel: str) -> str:
