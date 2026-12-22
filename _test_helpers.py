@@ -285,7 +285,7 @@ def workflow_mapping(value: object) -> dict[str, object]:
     return typing.cast(dict[str, object], value)
 
 
-_OWNER_CONTAINER = re.compile(r"\$\{\{ needs\.common-ci-owner\.outputs\.owns != 'false' && '([^']+)' \|\| '' \}\}")
+_OWNER_CONTAINER = re.compile(r"\$\{\{ needs\.common-ci-owner\.outputs\.(?:owns|lint) != 'false' && '([^']+)' \|\| '' \}\}")
 
 
 def owner_container_value(job: dict[str, object], key: str) -> str:

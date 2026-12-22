@@ -9,6 +9,7 @@ import pathlib
 import typing
 
 from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge
+from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
 from agent_toolkit._atk.wi.mutations.transitions import transition_entries
 from agent_toolkit._common import display_time
@@ -74,7 +75,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
             or lane_records.git(tree, "rev-parse", "HEAD") != head
             or lane_records.git(tree, "status", "--porcelain")
         ):
-            raise ValueError("登録のレーンの作業ツリーをcleanにし、レビュー済みの先端を指定する")
+            raise ValueError(f"登録のレーンの作業ツリーをcleanにし、レビュー済みの先端を指定する。{REVIEWED_HEAD_RULE}")
         current = lane_records.allocation(record)
         names = set(current["lane_wis"]) - set(current["processed_wis"])
         unfinished = set(args.unfinished)
@@ -84,18 +85,21 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         branch = f"handoff/{record['lane']}-{head}"
         ref = f"refs/heads/{branch}"
         result = {"head": head, "merge_branch": branch, "finished": sorted(finished), "unfinished": sorted(unfinished)}
-        if record.get("handoff"):
-            if record["handoff"] == result:
+        base = record["base_branch"]
+        published = _published_base(tree, base)
+        if previous := record.get("handoff"):
+            if previous == result:
                 return result
-            raise ValueError("このレーンは引き渡し済み。新しい割当で続ける")
+            # 区切って渡すレーンは、割当を替えて同じ枝の続きを渡す。  # pyfltr: allow-comment
+            if not lane_records.is_ancestor(tree, previous["head"], published):
+                raise ValueError(f"前の引き渡し（{previous['merge_branch']}）が未公開。公開された後に、同じ引数で再実行する")
         notes = locations.private_notes_root()
         if record.get("handoff_pending") == result and _completed(record, notes):
             record["handoff"] = record.pop("handoff_pending")
             lane_records.save(path, record)
             return result
         lane_records.require_integrable_leases(record, callers)
-        base = record["base_branch"]
-        _verify_commits(tree, _published_base(tree, base), head, finished)
+        _verify_commits(tree, published, head, finished)
         report = args.result.read_text(encoding="utf-8").strip()
         if not report:
             raise ValueError("検証とレビューの結果を指定する")

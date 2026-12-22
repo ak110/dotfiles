@@ -15,11 +15,10 @@ from agent_toolkit._agents_server import (
     gemini,
     launch_requests,
     result_projection,
-    resume_waits,
 )
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.antigravity_acp import AcpSession
-from agent_toolkit._agents_server.cli_turn import CliTurnManager, decode_event, finalize_turn
+from agent_toolkit._agents_server.cli_turn import CliTurnManager, decode_event, finalize_turn, hold_for_children
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.launch_prompts import (
@@ -245,18 +244,7 @@ class AntigravityManager(CliTurnManager):
                 await launch_requests.reject_stale_role_reply(session)
                 self._hold_reply(session, prompt, delivery_id=delivery_id)
                 return {"delivery": "queued", "previous_result": {}}
-        return await self._send_now(session, prompt)
-
-    async def _send_now(self, session: SessionState, prompt: str) -> engine_types.CliReply:
-        held = resume_waits.HeldTurn.capture(session)
-        if held is not None:
-            resume_waits.finalize_pending_result(session, touch=False)
-        try:
-            return await super().send_message(session, prompt)
-        except BaseException:
-            if held is not None:
-                held.restore(session)
-            raise
+        return await super().send_message(session, prompt)
 
     def _hold_reply(self, session: SessionState, prompt: str, *, delivery_id: str | None = None) -> None:
         queue = self._held_replies.setdefault(session.session_id, [])
@@ -323,7 +311,7 @@ class AntigravityManager(CliTurnManager):
                 prompts = [item.prompt if isinstance(item, _HeldReply) else item for item in items]
                 starting_turn_seq = session.turn_seq
                 in_flight = items
-                await self._send_now(session, "\n\n".join(prompts))
+                await super().send_message(session, "\n\n".join(prompts))
                 in_flight = []
         except asyncio.CancelledError:
             remaining = [
@@ -374,16 +362,7 @@ class AntigravityManager(CliTurnManager):
                 context_usage.record_context_usage(session, usage.get("totalTokens"), session.context_window)
             finalize_turn(session, result_values(session, body))
             await _record_third_party_limit(session)
-            if session.result_contract_recovery_pending:
-                # 形式回復が保持した今回の本文を、孫待機用の旧状態で上書きしない。
-                await self._notify_waiters()
-                return True
-            if session.status == "completed" and resume_waits.has_pending_auto_resume_targets(session):
-                resume_waits.begin_auto_resume_wait(
-                    session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
-                )
-                session.status = "running"
-                session.touch()
+            hold_for_children(session)
             await self._notify_waiters()
             return True
         return False

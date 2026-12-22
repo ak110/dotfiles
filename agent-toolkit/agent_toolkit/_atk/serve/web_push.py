@@ -367,7 +367,7 @@ def send(title: str, path: str) -> Delivery:
 
 def register(
     app: quart.Quart,
-    load_entries: Callable[[], tuple[list[wi_operations.ListEntry], list[dict[str, str]]]],
+    load_entries: Callable[[], tuple[list[wi_operations.NotificationEntry], list[dict[str, str]]]],
     *,
     directory: Path | None = None,
 ) -> None:

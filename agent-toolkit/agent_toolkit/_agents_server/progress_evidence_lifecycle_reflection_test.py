@@ -1,19 +1,19 @@
 import datetime
-import json
 import pathlib
+from collections.abc import Mapping
 
 import pytest
 
 from agent_toolkit._agents_server import progress_evidence_lifecycle, progress_findings
 from agent_toolkit._atk.config_settings import ConfiguredRepository
+from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.listing import RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 
 _NOW = datetime.datetime(2026, 12, 8, 12, 0, tzinfo=datetime.UTC).timestamp()
 _HEAD = "a" * 40
 _COMMIT = "b" * 40
-# 雛形（publication.subagent.md「延期adoptの終了」）の欄の定義から作った正しい値。  pyfltr: allow-comment
-_VALID = {"公開HEAD": _HEAD, "反映確認時刻": "2026-12-08T10:00:00+09:00", "結果": "update-dotfilesの出力の所在とHEAD"}
+_VALID = {"head": _HEAD, "confirmed_at": "2026-12-08T10:00:00+09:00", "result": "update-dotfilesの出力の所在とHEAD"}
 
 
 def _scope(tmp_path: pathlib.Path) -> RepositorySnapshot:
@@ -21,17 +21,15 @@ def _scope(tmp_path: pathlib.Path) -> RepositorySnapshot:
     return RepositorySnapshot(repository, (), ReadinessResult(), tmp_path)
 
 
-def _record(evidence: object, *, environment: str = "euryaleのprocess-loopで反映後の新プロセス") -> str:
-    raw = evidence if isinstance(evidence, str) else json.dumps(evidence, ensure_ascii=False)
-    return (
-        "# 要求\n\n## 反映後の観測の再開記録\n\n"
-        "- 再開区分: 反映後の観測だけが残る\n"
-        f"- 実装commit: {_COMMIT}\n"
-        f"- 観測環境: {environment}\n"
-        f"- 観測先への反映: {raw}\n"
-        "- 観測待機: なし\n"
-        "- 観測できる最も早い時刻: 2026-12-08T09:00:00+09:00\n"
-    )
+def _record(evidence: Mapping[str, str]) -> str:
+    observation = {
+        "resume": "observe",
+        "commit": _COMMIT,
+        "earliest": "2026-12-08T09:00:00+09:00",
+        "waiting": "none",
+        "reflection": evidence,
+    }
+    return frontmatter.serialize_frontmatter({"type": "awi", "observation": observation}, "# 要求\n")
 
 
 def _reflection(tmp_path: pathlib.Path, text: str) -> progress_evidence_lifecycle.Reflection:
@@ -61,15 +59,14 @@ def test_reflection_ignores_target_and_environment_fields(tmp_path: pathlib.Path
 @pytest.mark.parametrize(
     "evidence",
     [
-        {**_VALID, "公開HEAD": _HEAD[:12]},
-        {key: value for key, value in _VALID.items() if key != "反映確認時刻"},
-        {**_VALID, "反映確認時刻": "2026-12-08T10:00:00"},
-        {**_VALID, "結果": " "},
-        '{"公開HEAD": "' + _HEAD + '",',
+        {**_VALID, "head": _HEAD[:12]},
+        {key: value for key, value in _VALID.items() if key != "confirmed_at"},
+        {**_VALID, "confirmed_at": "2026-12-08T10:00:00"},
+        {**_VALID, "result": " "},
     ],
-    ids=["short-oid", "no-time", "naive-time", "empty-result", "broken-json"],
+    ids=["short-oid", "no-time", "naive-time", "empty-result"],
 )
-def test_reflection_rejects_malformed_evidence(tmp_path: pathlib.Path, evidence: object) -> None:
+def test_reflection_rejects_malformed_evidence(tmp_path: pathlib.Path, evidence: dict[str, str]) -> None:
     """残る欄の書式が誤った記録は反映済みと読まず、点検は`unknown`にする。  pyfltr: allow-comment"""
     reflected, waiting, available = _reflection(tmp_path, _record(evidence))
     assert reflected is None

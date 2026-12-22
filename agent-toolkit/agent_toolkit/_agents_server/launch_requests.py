@@ -718,7 +718,7 @@ def _inherited_whole_contract(launcher_session_id: str | None) -> pathlib.Path |
     if launcher_session_id is None:
         return None
     try:
-        resolution = session_registry.resolve(launcher_session_id)
+        resolution = session_registry.resolve_conversation(launcher_session_id)
     except ValueError, OSError:
         return None
     for info in (resolution.resume_info, resolution.handoff_info):
@@ -832,7 +832,7 @@ def _rotating_launcher(launcher_session_id: str | None) -> bool:
     if launcher_session_id is None:
         return False
     try:
-        state = session_registry.resolve(launcher_session_id).state
+        state = session_registry.resolve_conversation(launcher_session_id).state
     except ValueError, OSError:
         return False
     return state not in {session_registry.Resolution.MISSING, session_registry.Resolution.UNREADABLE}

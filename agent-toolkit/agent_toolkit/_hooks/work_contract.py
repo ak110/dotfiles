@@ -11,7 +11,7 @@ from agent_toolkit._common.delegated_session import RECORD_NAME
 from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._common import registry_index, session_registry, state_paths
+lazy from agent_toolkit._common import agents_db, registry_index, session_registry, state_paths
 
 _LONG_CONTRACT_CHARACTERS = 4_000
 _WRITE_CHECK_KEY = "work_contract_checked_mtime_ns"
@@ -41,7 +41,7 @@ def exists(session_id: str) -> bool:
 def record_path(session_id: str) -> pathlib.Path | None:
     if delegated_session.is_delegated(os.environ):
         try:
-            resolution = session_registry.resolve(session_id)
+            resolution = session_registry.resolve_conversation(session_id)
         except OSError, ValueError:
             resolution = None
         if resolution is not None and (info := resolution.resume_info or resolution.handoff_info) is not None:
@@ -73,7 +73,7 @@ def _resolve(session_id: str) -> session_registry.SessionResolution | None:
     if not re.fullmatch(r"[0-9A-Za-z_-]+", session_id):
         return None
     try:
-        return session_registry.resolve(session_id)
+        return session_registry.resolve_conversation(session_id)
     except OSError, ValueError:
         return None
 
@@ -124,7 +124,9 @@ def owned_delegations(session_id: str) -> set[str]:
     physical = set(registry_index.delegation_children(state_root=state_root).get(session_id, []))
     outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
     incoming = {grant.session_id for grant in delegation_ownership.children(session_id)}
-    return (physical - outgoing) | incoming
+    own = agents_db.same_worker(session_id, state_root)
+    runner = {agent.agent_id for agent in agents_db.launched(state_root) if agent.launcher in own}
+    return (physical - outgoing) | incoming | runner
 
 
 def notice(session_id: str) -> tuple[str, str] | None:

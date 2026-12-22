@@ -26,6 +26,7 @@ def _windows_path(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pa
     shims = tmp_path / "shims"
     _executable(shims, "chezmoi.cmd")
     _executable(tmp_path / "mise-bin", "mise.exe")
+    monkeypatch.setenv("MISE_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PATH", f"{shims}{update_dotfiles_runtime.os.pathsep}{tmp_path / 'mise-bin'}")
     monkeypatch.setattr(update_dotfiles_runtime.pathlib.Path, "home", lambda: tmp_path / "home")
     return tmp_path
@@ -57,7 +58,11 @@ def test_windows_prefers_chezmoi_exe_on_path(monkeypatch: pytest.MonkeyPatch, wi
     assert not calls
 
 
-def test_windows_resolves_mise_shim_to_installed_exe(monkeypatch: pytest.MonkeyPatch, windows_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("shim", ["chezmoi.cmd", "chezmoi.exe"])
+def test_windows_resolves_mise_shim_to_installed_exe(
+    monkeypatch: pytest.MonkeyPatch, windows_path: pathlib.Path, shim: str
+) -> None:
+    _executable(windows_path / "shims", shim)
     exe = _executable(windows_path / "installs" / "chezmoi" / "2.70.0", "chezmoi.exe")
     calls = _fake_mise(monkeypatch, stdout=f"{exe}\r\n")
     assert update_dotfiles_runtime.chezmoi_executable() == str(exe)
@@ -89,6 +94,13 @@ def test_windows_rejects_unusable_mise_result(
 def test_windows_without_mise_reports_resolution_failure(monkeypatch: pytest.MonkeyPatch, windows_path: pathlib.Path) -> None:
     monkeypatch.setenv("PATH", str(windows_path / "shims"))
     with pytest.raises(update_dotfiles_runtime.ChezmoiResolveError, match="mise.exeも見つかりません"):
+        update_dotfiles_runtime.chezmoi_executable()
+
+
+def test_windows_does_not_fall_back_to_shim_exe(monkeypatch: pytest.MonkeyPatch, windows_path: pathlib.Path) -> None:
+    _executable(windows_path / "shims", "chezmoi.exe")
+    _fake_mise(monkeypatch, stdout="", returncode=1)
+    with pytest.raises(update_dotfiles_runtime.ChezmoiResolveError, match="実体を返しません"):
         update_dotfiles_runtime.chezmoi_executable()
 
 

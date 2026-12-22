@@ -131,7 +131,7 @@ def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monke
     owner = {"live-owner": sweep.owner_token(), "undetermined": None}.get(case, dead_token)
     area = _session("kept", owner=owner)
     if case == "pending":
-        monkeypatch.setattr(registry_index, "pending_session_ids", lambda: {"kept"})
+        monkeypatch.setattr(registry_index, "pending_session_ids", lambda *_: {"kept"})
     elif case == "live-ancestor":
         _register("kept", state="terminal", launcher="parent")
         # 委譲元の登録簿は解放済みでも、領域の`.owner-process`で生存を確かめられる。  # pyfltr: allow-comment

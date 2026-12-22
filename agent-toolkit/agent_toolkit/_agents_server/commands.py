@@ -10,7 +10,7 @@ import sys
 import time
 import unicodedata
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from agent_toolkit._agents_server import (
     context_usage,
@@ -30,7 +30,7 @@ from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import delegated_session, effort_requests, session_registry
+from agent_toolkit._common import agents_db, delegated_session, effort_requests, session_registry
 from agent_toolkit._common.next_action import recover_from_failure, report, report_failure, with_next_action
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._agents_server import agents_wait, delegation_ownership
@@ -212,6 +212,8 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             print(_dump(listing, env))
         return 0
     if args.agents_subcommand == "logs":
+        if agents_db.is_agent_id(args.session_id):
+            args.session_id = (agents_db.read(args.session_id) or {}).get("conversation_id") or args.session_id
         selected = sum((args.session_id is not None, args.all_sessions, args.project_dir is not None))
         if selected != 1:
             args.error_parser.error(
@@ -471,6 +473,8 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_sinc
 
 
 def _show_session(session_id: str, root: str | None) -> session_listing.ListingRow | None:
+    if agents_db.is_agent_id(session_id):
+        return cast("session_listing.ListingRow | None", agents_db.read(session_id))
     selected = (
         next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
         if root is not None

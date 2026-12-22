@@ -1,34 +1,9 @@
-/* process-loopの画面。状況の帯・介入の欄・概要と指示の区画は部品として間隔を持ち、画面の側（screens）は表示の切替と色だけを書く。 pyfltr: allow-comment
+/* process-loopの画面。状況の帯・各タブの区画は部品として間隔を持ち、画面の側（screens）は表示の切替と色だけを書く。 pyfltr: allow-comment
    記録（ログ）の発話は、セッションの画面と共有する発話の部品（app_sessions.css）で描く。 */
 @layer components {
-/* 状況の帯（ui-band）。場所の選択と要点（ui-metaの1行）の行・タブと介入の行を縦に積む。 pyfltr: allow-comment */
-.process-loop-intervene > summary {
-  inline-size: fit-content;
-  color: var(--color-secondary-text);
-  cursor: pointer;
-}
-/* pyfltr: allow-comment 介入は発話欄の上に重ねて開き（ui-overlay）、状況の帯の高さを変えずに発話欄を残す。 */
-.process-loop-overlay {
-  box-sizing: border-box;
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: 100%;
-  max-block-size: 60vh;
-}
-/* pyfltr: allow-comment 高さは発話欄の高さを超えない。状況の帯の幅に合わせ、発話欄の上端から重ねる。 */
-@supports (anchor-name: --a) {
-  .process-loop-status { anchor-name: --process-loop-status; }
-  .process-loop-body { anchor-name: --process-loop-body; }
-  .process-loop-overlay {
-    position: fixed;
-    inset-block-start: anchor(--process-loop-body top);
-    inset-inline-start: anchor(--process-loop-status start);
-    inset-inline-end: anchor(--process-loop-status end);
-    max-block-size: min(60vh, anchor-size(--process-loop-body height));
-  }
-}
+/* 状況の帯（ui-band）。場所の選択と要点（ui-metaの1行）の行・タブの行を縦に積む。 pyfltr: allow-comment */
 /* pyfltr: allow-comment リポジトリごとの件数の表（ui-grid-table）の列。名前・件数3つ・レーンの数・レーンの内訳。 */
-.process-loop-repositories { grid-template-columns: fit-content(20rem) repeat(3, 4.5rem) auto minmax(11rem, 1fr); }
+.process-loop-repositories { grid-template-columns: minmax(max-content, 14rem) repeat(3, 6rem) auto minmax(11rem, 1fr); }
 .process-loop-repositories > tbody th { overflow-wrap: anywhere; }
 .process-loop-repositories > tbody th > * { display: inline; }
 .process-loop-repository-lanes { grid-column: 5 / -1; }
@@ -44,12 +19,10 @@
   .process-loop-repositories th[data-long] + td { grid-column-start: 2; }
   .process-loop-lane-states { grid-column: 1 / -1; justify-content: flex-end; }
 }
-/* pyfltr: allow-comment 狭い画面の介入はタッチで押すため、見出しを帯の上余白の幅まで上へ押せるようにする（ui-reach-up）。
-   下は次の行の要素に、帯の上余白より上は前の要素に覆われて押せないため、広げるのは帯の上余白の幅までとする。 */
 }
 
 @layer screens {
-/* pyfltr: allow-comment 低い画面では状況と本文を一緒にスクロールし、介入も本文と同じ位置に置く。 */
+/* pyfltr: allow-comment 低い画面では状況と本文を一緒にスクロールする。 */
 @media (height <= 26rem) {
   .process-loop-screen:not([hidden]) {
     display: flex;
@@ -57,36 +30,24 @@
     overflow-y: auto;
   }
   .process-loop-screen .process-loop-body { min-block-size: 60dvh; }
-  .process-loop-overlay {
-    position: absolute;
-    inset-inline: 0;
-    inset-block-start: 100%;
-    max-block-size: 60dvh;
-  }
 }
-@media (width > 48rem) {
-  .process-loop-screen .process-loop-body { scrollbar-gutter: stable both-edges; }
+.process-loop-screen .process-loop-body { overflow-anchor: none; }
+/* pyfltr: allow-comment 状況の帯も、ナビ・本文と同じくスクロールバーの幅を右に空ける。 */
+@media (height > 26rem) {
+  .process-loop-status { overflow: hidden; scrollbar-gutter: stable; }
 }
-.process-loop-screen .process-loop-body {
-  overflow-anchor: none;
-  background: var(--color-surface);
-}
-.process-loop-status {
-  position: relative;
-  z-index: var(--layer-raised);
-  flex-shrink: 0;
-}
+.process-loop-status { flex-shrink: 0; }
 .process-loop-status-tools { align-items: baseline; }
-/* pyfltr: allow-comment 場所の切り替えを待つ間は、前の場所の内容を隠して読む位置を保つ。 */
-.process-loop-body[aria-busy="true"] > [role="tabpanel"] { visibility: hidden; }
+/* pyfltr: allow-comment 場所の切り替えを待つ間は、前の場所の内容を隠して読む位置を保つ。書きかけの依頼文は、場所によらないため隠さない。 */
+.process-loop-body[aria-busy="true"] > [role="tabpanel"]:not(.process-loop-intervene) { visibility: hidden; }
 .process-loop-summary dt { color: var(--color-secondary-text); font-size: var(--font-size-secondary); font-weight: normal; }
 .process-loop-summary dd { font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }
 @media (width <= 60rem) {
   .process-loop-status-at { order: 1; }
 }
 .process-loop-panel { overflow-wrap: anywhere; }
-.process-loop-report-time { font-size: var(--font-size-secondary); }
-.process-loop-overlay label { font-weight: var(--weight-label); }
+.process-loop-panel { min-block-size: 0; }
+.process-loop-intervene label { font-weight: var(--weight-label); }
 .process-loop-intervene-option label { font-weight: normal; }
 .process-loop-directive-text {
   white-space: pre-wrap;
@@ -94,6 +55,6 @@
 }
 /* pyfltr: allow-comment 狭い画面では要点の文字を小さくし、最初の表示で発話の本文を読める高さに抑える。 */
 @media (width <= 30rem) {
-  .process-loop-status :is(.process-loop-summary, .process-loop-status-tools) { font-size: var(--font-size-secondary); }
+  .process-loop-status :is(.process-loop-summary, .process-loop-status-tools), .process-loop-report-time { font-size: var(--font-size-secondary); }
 }
 }

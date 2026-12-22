@@ -8,8 +8,9 @@ import pytest
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, state, wi_operations, wi_routes
 from agent_toolkit._atk.wi.layout import entry_path
-from agent_toolkit._testing.serve_app_support import _OBSERVATION_RECORD, _fixed_path, _serve_app
+from agent_toolkit._testing.serve_app_support import _fixed_path, _serve_app
 from agent_toolkit._testing.serve_support import AWI_TEXT, _write_repo_entry
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def test_operations_read_legacy_type_values_as_current_kinds(tmp_path: pathlib.Path) -> None:
@@ -84,20 +85,18 @@ async def test_entries_exclude_observation_only_awi_before_pagination(
     monkeypatch.setattr(wi_routes, "_ENTRY_PAGE_SIZE", 2)
     awi = "---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n---\n\n# 件名\n\n本文\n\n"
     uwi = "---\nstate: inbox\ntype: uwi\ntarget_repo: example/repo\n---\n\n## 質問\n\n質問？\n\n## 回答\n\n"
-    other_record = _OBSERVATION_RECORD.replace("反映後の観測だけが残る", "再実装へ戻す")
+    observing, reimplementing = with_observation(awi, plan="計画なし"), with_observation(awi, "reimplement")
+    renamed = observing.replace("## 反映後の観測の再開記録", "## 残った確認").replace("- 再開区分: ", "- 状態は")
+    assert "再開区分" not in renamed
     cases = {
-        ("inbox", "verify.md"): (awi + _OBSERVATION_RECORD, True),
-        ("inbox", "latest-verify.md"): (awi + other_record + "\n" + _OBSERVATION_RECORD, True),
+        ("inbox", "verify.md"): (observing, True),
+        ("inbox", "renamed.md"): (renamed, True),
         ("inbox", "plain.md"): (awi, False),
-        ("processing", "processing.md"): (awi + _OBSERVATION_RECORD, True),
-        ("hold", "hold.md"): (awi + _OBSERVATION_RECORD, False),
-        ("inbox", "other.md"): (awi + _OBSERVATION_RECORD + "\n" + other_record, False),
-        ("inbox", "fenced.md"): (awi + "```markdown\n" + _OBSERVATION_RECORD + "```\n", False),
-        ("inbox", "fenced-marker.md"): (
-            awi + other_record + "\n```markdown\n" + _OBSERVATION_RECORD.split("\n\n", 1)[1] + "```\n",
-            False,
-        ),
-        ("inbox", "uwi.md"): (uwi + _OBSERVATION_RECORD, False),
+        ("processing", "processing.md"): (observing, True),
+        ("hold", "hold.md"): (observing, False),
+        ("inbox", "other.md"): (reimplementing, False),
+        ("inbox", "display-only.md"): (awi + observing.split("---\n", 2)[2], False),
+        ("inbox", "uwi.md"): (with_observation(uwi), False),
     }
     for (state_name, filename), (text, _expected) in cases.items():
         _fixed_path(tmp_path, filename).write_text(text.replace("state: inbox", f"state: {state_name}"), encoding="utf-8")
@@ -112,13 +111,13 @@ async def test_entries_exclude_observation_only_awi_before_pagination(
     assert ("inbox", "verify.md") in {(item["state"], item["filename"]) for item in inbox["entries"]}
     assert detail["entry"]["awaiting_observation"] is True
     assert detail["entry"]["state"] == "inbox"
-    assert _OBSERVATION_RECORD.strip() in detail["entry"]["content"]
+    assert "再開区分: 反映後の観測だけが残る" in detail["entry"]["content"]
     url = "/api/entries?view=normal&status=active&period=all"
     normal = await (await client.get(url)).get_json()
-    expected = {"hold.md", "plain.md", "other.md", "fenced.md", "fenced-marker.md", "uwi.md"}
+    expected = {"hold.md", "plain.md", "other.md", "display-only.md", "uwi.md"}
     assert {item["filename"] for item in normal["entries"]} == expected
     pages = [await (await client.get(f"{url}&page={number}")).get_json() for number in (1, 2, 3)]
-    assert [page["pagination"]["total_count"] for page in pages] == [6, 6, 6]
+    assert [page["pagination"]["total_count"] for page in pages] == [5, 5, 5]
     assert [page["pagination"]["page_count"] for page in pages] == [3, 3, 3]
     assert [item for page in pages for item in page["entries"]] == normal["entries"]
     processing = await (await client.get("/api/entries?status=processing&period=all")).get_json()

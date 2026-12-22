@@ -1,0 +1,146 @@
+"""runnerを起動するだけの短命な常駐。  pyfltr: allow-comment
+
+担当の状態は書かず、runnerの要る担当を見つけて起動する。いつ落ちても、動作中の担当は最後まで進む。
+仕事のある担当がなくなって一定の時間がたつと自分で終わるため、更新での入れ替えと、試し用の保存先での後始末が要らない。
+次の担当の起動か`atk agents wait`などの操作が、必要な時にまた起動する。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import pathlib
+import subprocess
+import sys
+import time
+from collections.abc import Mapping
+
+from agent_toolkit._agents_server import logging_config
+from agent_toolkit._common import (
+    agents_db,
+    loop_cgroup,
+    mcp_environment,
+    plugin_root_leases,
+    runtime_environment,
+    storage_locations,
+    windows_job,
+)
+
+_LOG = logging.getLogger("agent-toolkit.agents-server.steward")
+
+LOCK = "steward"
+POLL_SECONDS = 0.5
+RESCAN_SECONDS = 5.0
+IDLE_EXIT_SECONDS = 60.0
+RESPAWN_SECONDS = 30.0
+"""起動したrunnerがロックを取るまで待つ時間。過ぎれば、起動に失敗したものとして起動し直す。  pyfltr: allow-comment"""
+
+
+def _environment() -> dict[str, str]:
+    # 管理サービスは自分の環境でなく呼出元の環境で保存先を決めるため、同じDBを見る値を渡す。  # pyfltr: allow-comment
+    caller = runtime_environment.environment()
+    environment = {
+        name: value for name, value in os.environ.items() if name not in storage_locations.RESOLUTION_ENVIRONMENT_NAMES
+    }
+    environment |= {name: caller[name] for name in storage_locations.RESOLUTION_ENVIRONMENT_NAMES if name in caller}
+    environment = mcp_environment.shared_service_environment(
+        environment, retained=(*storage_locations.RESOLUTION_ENVIRONMENT_NAMES, "AGENT_TOOLKIT_RUNTIME_DATA")
+    )
+    for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV, agents_db.WITHHELD_ENV):
+        environment.pop(name, None)
+    return environment
+
+
+def spawn(
+    module: str,
+    *arguments: str,
+    plugin_root: pathlib.Path | None = None,
+    withheld: Mapping[str, str] | None = None,
+) -> subprocess.Popen[bytes]:
+    """起動した側の終了・端末・サービスの停止に巻き込まれないプロセスを始める。  pyfltr: allow-comment"""
+    extra = {agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {}
+    own_root = pathlib.Path(__file__).resolve().parents[2]
+    root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else own_root
+    command = [sys.executable, "-m", f"agent_toolkit._agents_server.{module}", *arguments]
+    if loop_cgroup.in_service(os.getpid()):
+        command = [*loop_cgroup.SCOPE, *command]
+    log = agents_db.directory() / f"{module}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("ab") as stderr:
+        return windows_job.start_independent_process(
+            command,
+            windows=os.name == "nt",
+            cwd=agents_db.directory(),
+            env={**_environment(), **extra, "PYTHONPATH": str(root)},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+        )
+
+
+def ensure() -> None:
+    """runnerを待つ担当があるのに常駐がいなければ始める。二重に始めても、ロックを取れない方が終わる。  pyfltr: allow-comment"""
+    if agents_db.exists() and not agents_db.held(LOCK):
+        spawn("steward")
+
+
+def ensure_for_open_agents() -> None:
+    """動かすプロセスのいない未終了の担当がある時だけ、常駐を始める。  pyfltr: allow-comment"""
+    if not agents_db.exists() or agents_db.held(LOCK):
+        return
+    with agents_db.connect() as connection:
+        waiting = [row["id"] for row in agents_db.runnable(connection, float("inf"))]
+    if any(not agents_db.held(agents_db.lock_name(agent_id)) for agent_id in waiting):
+        spawn("steward")
+
+
+def serve() -> int:
+    with agents_db.hold(LOCK) as handle:
+        if handle is None:
+            return 0
+        with agents_db.connect() as connection:
+            agents_db.prune(connection)
+            spawned: dict[str, tuple[subprocess.Popen[bytes], float]] = {}
+            version, scanned, busy = None, 0.0, time.monotonic()
+            while True:
+                moment = time.monotonic()
+                current = connection.execute("PRAGMA data_version").fetchone()[0]
+                if current != version or moment - scanned >= RESCAN_SECONDS:
+                    version, scanned = current, moment
+                    if not agents_db.exists():
+                        return 0
+                    # 再試行の時刻を待つ担当がある間も残る。  # pyfltr: allow-comment
+                    if agents_db.runnable(connection, float("inf")):
+                        busy = moment
+                    for agent in agents_db.runnable(connection, time.time()):
+                        _start(agent["id"], pathlib.Path(agent["plugin_root"]), spawned)
+                spawned = {key: value for key, value in spawned.items() if value[0].poll() is None}
+                if moment - busy >= IDLE_EXIT_SECONDS and not spawned:
+                    return 0
+                time.sleep(POLL_SECONDS)
+
+
+def _start(agent_id: str, root: pathlib.Path, spawned: dict[str, tuple[subprocess.Popen[bytes], float]]) -> None:
+    if agents_db.held(agents_db.lock_name(agent_id)):
+        return
+    if (previous := spawned.get(agent_id)) is not None and previous[0].poll() is None:
+        if time.monotonic() - previous[1] < RESPAWN_SECONDS:
+            return
+        _LOG.warning("runner_lock_not_taken agent=%s pid=%d", agent_id, previous[0].pid)
+    spawned[agent_id] = spawn("runner", agent_id, plugin_root=root), time.monotonic()
+
+
+def main() -> int:
+    logging_config.configure_logging()
+    root = pathlib.Path(__file__).resolve().parents[2]
+    try:
+        with plugin_root_leases.plugin_root_lock(root.parent):
+            plugin_root_leases.register_plugin_root_use(root.parent)
+    except OSError as error:
+        _LOG.warning("steward_root_use_not_registered error=%s", error)
+    return serve()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

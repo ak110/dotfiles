@@ -17,27 +17,21 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._atk import config_settings, git_sync_lock, place
+from agent_toolkit._atk import config_settings, git_sync_lock
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync_lock import repo_lock
 from agent_toolkit._atk.loop import (
-    boot_state,
     children,
     dotfiles_update,
     periodic,
     periodic_commands,
-    publication_scope,
-    report_history,
     snapshot,
     state_file,
 )
 from agent_toolkit._atk.serve import entry_index
-from agent_toolkit._atk.wi import lease, listing_candidates
-from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._atk.wi.alerts_test import _prepare_alert_submission, _saved_awis_by_heading
-from agent_toolkit._common import inherited_venv, session_registry, state_paths, storage_locations
+from agent_toolkit._atk.wi import listing_candidates
+from agent_toolkit._common import inherited_venv, storage_locations
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 from agent_toolkit._testing.atk_support import _write_awi_file
 from agent_toolkit._testing.process_loop_snapshot_support import git, init_notes, write_wi
 
@@ -146,83 +140,6 @@ def test_alerts(context: periodic_commands.Context, atk: _Atk, count: int, code:
     atk.reply("wi check-alerts --configured-repos", f"成功: CI失敗監視: 対象={REPO} AWI投入={count}件", code)
     result = periodic_commands.execute("alerts", context)
     assert (result.handoff, result.urgent) == (handoff, urgent)
-
-
-def _publication(atk: _Atk, *, publisher: str | None = None, lanes: str = "") -> None:
-    sessions = [] if publisher is None else [{"status": publisher, "label": "publication: dotfiles"}]
-    atk.reply("agents list --json", {"sessions": sessions})
-    atk.reply("lane delete --list", lanes)
-
-
-def test_publication_is_quiet_when_nothing_is_left(
-    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path
-) -> None:
-    del worktree
-    rows = [{"delete_action": "retained", "worker_running": True}, {"delete_action": "recovered_absent"}]
-    _publication(atk, lanes="\n".join(json.dumps(row) for row in rows))
-    assert not periodic_commands.execute("publication", context).handoff
-
-
-@pytest.mark.parametrize(("publisher", "handoff"), [(None, True), ("completed", True), ("running", False)])
-def test_publication_hands_over_unpublished_commits_without_a_publisher(
-    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, publisher: str | None, handoff: bool
-) -> None:
-    git(worktree, "commit", "--allow-empty", "-m", "second")
-    _publication(atk, publisher=publisher)
-    result = periodic_commands.execute("publication", context)
-    assert result.handoff is handoff and (f"{REPO}:develop 1件" in result.text) is handoff
-
-
-def test_the_agents_child_output_shows_the_running_publisher(
-    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """スーパーバイザーの子の環境で、実際の`atk agents list`の出力から担当を読む。  pyfltr: allow-comment"""
-    session = {"session_id": "publisher-1", "status": "running", "label": "publication: dotfiles", "result_available": False}
-    _write_root_sessions(state_paths.state_dir(), "sup", [session])
-    git(worktree, "commit", "--allow-empty", "-m", "second")
-    _publication(atk)
-
-    def run(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        assert not is_agent_environment(children.environment("sup"))
-        return (_REAL_ATK if args[0] == "agents" else atk)(args, **kwargs)
-
-    monkeypatch.setattr(children, "atk", run)
-    result = periodic_commands.execute("publication", context)
-    assert not result.handoff, result.text
-    assert any("publisher-1" in line for line in boot_state._agents("sup", set()))  # noqa: SLF001
-
-
-def test_publication_hands_over_an_unfinished_reflection(
-    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path
-) -> None:
-    del worktree
-    pending = context.directory.parent / "publications" / "dotfiles" / "pending.md"
-    pending.parent.mkdir(parents=True)
-    pending.write_text("反映待ち", encoding="utf-8")
-    assert list(boot_state.publications(context.directory.parent))
-    _publication(atk)
-    result = periodic_commands.execute("publication", context)
-    assert result.handoff and "反映待ち" in result.text
-
-
-@pytest.mark.parametrize(
-    ("lanes", "code"),
-    [
-        ('{"delete_action": "removable"}', 0),
-        ('{"delete_action": "retained", "worker_running": false}', 0),
-        ('{"delete_action": "retained", "worker_running": false, "can_recover": true}', 0),
-        ("", 1),
-        ("読めない", 0),
-    ],
-    ids=["removable", "worker-ended", "recoverable", "failed", "broken"],
-)
-def test_publication_hands_over_lanes_that_are_left_or_unreadable(
-    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, lanes: str, code: int
-) -> None:
-    del worktree
-    _publication(atk)
-    atk.reply("lane delete --list", lanes, code)
-    assert periodic_commands.execute("publication", context).handoff
 
 
 def _entry(name: str, **metadata: Any) -> entry_index.IndexedEntry:
@@ -445,103 +362,6 @@ def test_queue_hands_over_a_failed_reconciliation(context: periodic_commands.Con
     assert result.handoff and "reconcile-remote" in result.text
 
 
-@pytest.fixture(name="reported")
-def _reported(context: periodic_commands.Context, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """`SINCE`に点検報告があり、その後に何も起きていない状態。  pyfltr: allow-comment"""
-    rows = [{"session": "orch", "at": int(SINCE), "text": "報告", "next_release": None}]
-    (context.directory / report_history.NAME).write_text(json.dumps(rows), encoding="utf-8")
-    monkeypatch.setattr(snapshot, "history", lambda *_args: ({}, {"old.md": SINCE - 10}))
-    monkeypatch.setattr(lease, "statuses", lambda *_args, **_kwargs: {})
-    return worktree
-
-
-def test_report_only_records_the_check_when_nothing_happened(
-    context: periodic_commands.Context, reported: pathlib.Path
-) -> None:
-    del reported
-    assert not periodic_commands.execute("report", context).handoff
-    (row,) = report_history.read(context.directory)
-    assert (row["at"], row["checked_at"], row["text"]) == (int(SINCE), int(NOW), "報告")
-
-
-def _adopted(_context: periodic_commands.Context, _worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(snapshot, "history", lambda *_args: ({}, {"new.md": SINCE + 10}))
-
-
-def _taken(
-    _context: periodic_commands.Context, _worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, host: str | None = None
-) -> None:
-    holder = types.SimpleNamespace(
-        acquired=datetime.datetime.fromtimestamp(SINCE + 10, datetime.UTC),
-        place=place.Place(host) if host else place.current(),
-    )
-    monkeypatch.setattr(lease, "statuses", lambda *_args, **_kwargs: {"new.md": (holder, None)})
-
-
-def _pushed(_context: periodic_commands.Context, worktree: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
-    git(worktree, "commit", "--allow-empty", "-m", "second")
-    git(worktree, "push", env={"GIT_COMMITTER_DATE": f"@{int(SINCE) + 10}"})
-
-
-def _stopped(context: periodic_commands.Context, _worktree: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
-    (context.directory / "state.json").write_text(json.dumps({"failures": [SINCE + 10]}), encoding="utf-8")
-
-
-@pytest.mark.parametrize(("kind", "change"), [("採用", _adopted), ("着手", _taken), ("公開", _pushed), ("停止", _stopped)])
-def test_report_is_handed_over_after_a_change(
-    context: periodic_commands.Context,
-    reported: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    kind: str,
-    change: Callable[[periodic_commands.Context, pathlib.Path, pytest.MonkeyPatch], None],
-) -> None:
-    change(context, reported, monkeypatch)
-    result = periodic_commands.execute("report", context)
-    assert result.handoff and kind in result.text
-    assert "checked_at" not in report_history.read(context.directory)[0]
-
-
-def _elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
-    """この場所が、公開担当の場所でも、リポジトリの公開担当でもない状態。  pyfltr: allow-comment"""
-    monkeypatch.setattr(publication_scope, "publishing_place", lambda: False)
-    monkeypatch.setattr(publication_scope, "responsible", lambda _repo: False)
-
-
-@pytest.mark.parametrize(("host", "handoff"), [("far-away-host", False), (None, True)], ids=["other-place", "here"])
-def test_another_place_reports_only_its_own_starts_and_stops(
-    context: periodic_commands.Context, reported: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str | None, handoff: bool
-) -> None:
-    """採用と公開は公開担当の場所だけが数え、着手と停止はその場所の分だけを数える。  pyfltr: allow-comment"""
-    _elsewhere(monkeypatch)
-    _adopted(context, reported, monkeypatch)
-    _pushed(context, reported, monkeypatch)
-    _taken(context, reported, monkeypatch, host=host)
-    result = periodic_commands.execute("report", context)
-    assert result.handoff is handoff and ("着手" in result.text) is handoff
-
-
-def test_another_place_does_not_hand_over_the_shortfall(
-    context: periodic_commands.Context, queue: _Queue, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """3時間の採用と積み残しは全部の場所の合計なので、処理量の未達は公開担当の場所だけが伝える。  pyfltr: allow-comment"""
-    _QUEUE_CASES["処理量の不足"](queue)
-    _elsewhere(monkeypatch)
-    assert not queue.run(context).handoff
-
-
-def test_another_place_leaves_unpublished_commits_to_the_publisher(
-    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    git(worktree, "commit", "--allow-empty", "-m", "second")
-    _publication(atk)
-    _elsewhere(monkeypatch)
-    assert not periodic_commands.execute("publication", context).handoff
-
-
-def test_report_is_handed_over_without_a_previous_one(context: periodic_commands.Context) -> None:
-    assert periodic_commands.execute("report", context).handoff
-
-
 @pytest.mark.parametrize(("candidates", "code", "handoff"), [([], 0, False), ([{"unit": "atk-serve"}], 0, True), ([], 1, True)])
 def test_operations(context: periodic_commands.Context, atk: _Atk, candidates: list[Any], code: int, handoff: bool) -> None:
     atk.reply("ops check", [{"repo": REPO, "candidates": candidates}], code)
@@ -571,133 +391,6 @@ def test_glatasks(
     assert result.handoff is (reason is not None)
     if reason:
         assert reason in result.text
-
-
-@pytest.fixture(name="ledger")
-def _ledger(
-    tmp_path: pathlib.Path, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch, context: periodic_commands.Context
-) -> pathlib.Path:
-    """項目が2つの追従一覧と、`app`を含まないプロジェクト一覧を持つホーム。  pyfltr: allow-comment"""
-    del worktree
-    monkeypatch.setenv("AI_AGENT", "1")
-    _prepare_alert_submission(monkeypatch, context.notes)
-    home = tmp_path / "home"
-    ledgers = home / ".claude/skills/apply-followup-ledger/references"
-    ledgers.mkdir(parents=True)
-    (ledgers / "followup-ledger-a.md").write_text("- 項目ID: one\n- 項目ID: two\n", encoding="utf-8")
-    rules = home / ".claude/rules"
-    rules.mkdir()
-    (rules / "myprojects.md").write_text("| `~/other` | 説明 |\n", encoding="utf-8")
-    monkeypatch.setattr(storage_locations, "home", lambda: home)
-    return home
-
-
-def _followup_record(home: pathlib.Path, items: Any) -> None:
-    path = home / ".local/state/dotfiles/followup-records/github.com_example_app.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"items": items}), encoding="utf-8")
-
-
-def _filed(notes: pathlib.Path) -> list[str]:
-    return [text for heading, text in _saved_awis_by_heading(notes).items() if periodic_commands.FOLLOWUP_TITLE in heading]
-
-
-def test_followup_files_the_unchecked_items_once_without_a_handoff(
-    context: periodic_commands.Context, ledger: pathlib.Path
-) -> None:
-    _followup_record(ledger, {"one": {"result": "適用済み"}})
-    assert not periodic_commands.execute("followup", context).handoff
-    (text,) = _filed(context.notes)
-    shared = context.notes / periodic_commands.FOLLOWUP_RECORDS / "github.com_example_app.json"
-    assert json.loads(shared.read_text(encoding="utf-8"))["items"] == {"one": {"result": "適用済み"}}
-    assert f"target_repo: {REPO}" in text and "- two\n" in text and "- one\n" not in text
-    assert not periodic_commands.execute("followup", context).handoff
-    assert _filed(context.notes) == [text], "同じ表題のAWIが終わるまで重ねて起票しない"
-
-
-def test_another_place_does_not_file_the_followup_of_a_repository_it_does_not_publish(
-    context: periodic_commands.Context, ledger: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _followup_record(ledger, {"one": {"result": "適用済み"}})
-    _elsewhere(monkeypatch)
-    assert not periodic_commands.execute("followup", context).handoff
-    assert not _filed(context.notes)
-
-
-@pytest.mark.parametrize(
-    ("held", "filed"),
-    [
-        ({"recheck_after": "2000-01-01"}, True),
-        ({"recheck_after": "2999-01-01"}, False),
-        ({"reason": "20261201-000000-001.mdの回答を待つ"}, True),
-        ({"reason": "20261201-000000-002.mdの回答を待つ"}, False),
-    ],
-    ids=["due", "waiting", "answered", "unanswered"],
-)
-def test_followup_reopens_a_held_item_when_its_condition_is_met(
-    context: periodic_commands.Context, ledger: pathlib.Path, held: dict[str, str], filed: bool
-) -> None:
-    for number, answer in (("001", "## 回答\n\nはい"), ("002", "## 回答")):
-        write_wi(
-            context.notes / f"2026/12/20261201-000000-{number}.md",
-            frontmatter=f"target_repo: {REPO}\ntype: uwi\nstate: adopted\nquestion_type: pre_approval",
-            body=f"# 質問\n\n{answer}",
-        )
-    _followup_record(ledger, {"one": {"result": "適用済み"}, "two": {"result": "保留", **held}})
-    assert not periodic_commands.execute("followup", context).handoff
-    assert bool(_filed(context.notes)) is filed
-
-
-def test_followup_uses_the_records_shared_by_another_place(
-    context: periodic_commands.Context, ledger: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """別の場所が確かめた項目は起票せず、手元の旧い記録は新しい確認だけを共有へ移して残す。  pyfltr: allow-comment"""
-    shared = context.notes / periodic_commands.FOLLOWUP_RECORDS / "github.com_example_app.json"
-    shared.parent.mkdir(parents=True)
-    newer, older = {"result": "適用済み", "checked_on": "2026-12-02"}, {"result": "保留", "checked_on": "2026-12-01"}
-    shared.write_text(json.dumps({"project": REPO, "items": {"one": older, "two": newer}}), encoding="utf-8")
-    committed: list[str] = []
-    monkeypatch.setattr(wi_sync.Mutation, "commit", lambda _self, _message, paths: committed.extend(paths))
-    _followup_record(ledger, {"one": newer, "two": older, "three": older})
-    legacy = ledger / ".local/state/dotfiles/followup-records/github.com_example_app.json"
-    before = legacy.read_bytes()
-    assert not periodic_commands.execute("followup", context).handoff
-    record = json.loads(shared.read_text(encoding="utf-8"))
-    assert record == {"project": REPO, "items": {"one": newer, "two": newer, "three": older}}
-    assert legacy.read_bytes() == before and not _filed(context.notes)
-    assert committed == [f"{periodic_commands.FOLLOWUP_RECORDS}/github.com_example_app.json"]
-    periodic_commands.execute("followup", context)
-    assert len(committed) == 1, "移し終えた記録は再び書かない"
-
-
-def test_followup_hands_over_only_unreadable_sources(context: periodic_commands.Context, ledger: pathlib.Path) -> None:
-    _followup_record(ledger, "壊れた記録")
-    result = periodic_commands.execute("followup", context)
-    assert result.handoff and "確認記録を読めない" in result.text and not _filed(context.notes)
-    (ledger / ".claude/rules/myprojects.md").unlink()
-    result = periodic_commands.execute("followup", context)
-    assert result.handoff and "追従一覧を読めない" in result.text and not _filed(context.notes)
-
-
-def test_followup_continues_where_no_sibling_project_is_listed(
-    context: periodic_commands.Context, ledger: pathlib.Path
-) -> None:
-    (ledger / ".claude/rules/myprojects.md").write_text("# myprojects.md\n\n説明だけを置く。\n", encoding="utf-8")
-    result = periodic_commands.execute("followup", context)
-    assert not result.handoff and _filed(context.notes)
-
-
-@pytest.mark.parametrize(
-    "listed",
-    ["- `D:\\VC\\_Develop\\gv`\n", "### プロジェクト一覧\n\n| 名前 |\n| --- |\n| gv |\n"],
-    ids=["bullets", "unread-table"],
-)
-def test_followup_hands_over_when_listed_siblings_have_no_readable_checkout(
-    context: periodic_commands.Context, ledger: pathlib.Path, listed: str
-) -> None:
-    (ledger / ".claude/rules/myprojects.md").write_text(f"# myprojects.md\n\n{listed}", encoding="utf-8")
-    result = periodic_commands.execute("followup", context)
-    assert result.handoff and "追従一覧を読めない" in result.text and not _filed(context.notes)
 
 
 def test_main_writes_the_result_for_the_supervisor(
@@ -872,109 +565,3 @@ def test_queue_wakes_on_two_consecutive_allocation_review_failures_before_stop(
     assert second.handoff
     assert "- 期間配分の見直しが続けて失敗している" in second.text
     assert "inaccessible_input" in second.text
-
-
-def _owner(kind: str, session: str = "worker", host: str | None = None) -> dict[str, str]:
-    here = place.current()
-    return {
-        "id": "a" * 32,
-        "host": host or here.host,
-        **({"user": here.user} if here.user else {}),
-        **({"system": here.system} if here.system else {}),
-        "kind": kind,
-        "session": session,
-        "acquired": _iso(SINCE),
-    }
-
-
-@pytest.mark.parametrize(
-    ("division", "metadata", "lane", "reported"),
-    [
-        (listing_candidates.UNASSIGNED, {}, None, True),
-        (listing_candidates.IN_LANE, {"state": "inbox"}, True, True),
-        (listing_candidates.RESUME, {"state": "processing", "owner": _owner("process_loop")}, None, True),
-        (listing_candidates.ELSEWHERE, {"state": "processing", "owner": _owner("delegate", "active")}, None, False),
-        (listing_candidates.ELSEWHERE, {"state": "processing", "owner": _owner("delegate", "ended")}, None, True),
-        (listing_candidates.ELSEWHERE, {"state": "processing", "owner": _owner("delegate", host="other")}, None, False),
-        (listing_candidates.ELSEWHERE, {"state": "processing", "owner": _owner("conversation")}, None, False),
-        (listing_candidates.IN_LANE, {"state": "processing", "owner": _owner("process_loop")}, True, False),
-        (listing_candidates.IN_LANE, {"state": "processing", "owner": _owner("process_loop")}, False, True),
-        (listing_candidates.IN_LANE, {"state": "processing", "owner": _owner("process_loop")}, None, False),
-    ],
-    ids=[
-        "unassigned",
-        "lane-not-started",
-        "no-worker",
-        "worker-active",
-        "worker-ended",
-        "other-place",
-        "conversation",
-        "lane-running",
-        "lane-stopped",
-        "lane-processed",
-    ],
-)
-def test_queue_reports_high_until_a_worker_runs(
-    context: periodic_commands.Context,
-    queue: _Queue,
-    monkeypatch: pytest.MonkeyPatch,
-    division: str,
-    metadata: dict[str, Any],
-    lane: bool | None,
-    reported: bool,
-) -> None:
-    """担当が動いていない間は再判定のたびに急ぎで知らせ、動いている項目と別の場所の項目は知らせない。  pyfltr: allow-comment"""
-    from agent_toolkit._atk.loop import lane_presence
-
-    rows = [] if lane is None else [{"lane": "lane-01", "worker_running": lane, "remaining_wis": ["high.md"]}]
-    monkeypatch.setattr(lane_presence, "resources", lambda: (rows, False))
-    phases = {"active": session_registry.Phase.RUNNING, "ended": session_registry.Phase.MISSING}
-    monkeypatch.setattr(lane_presence.session_registry, "resolve", lambda session: types.SimpleNamespace(phase=phases[session]))
-    queue.entries = [_entry("high.md", **metadata)]
-    queue.queue["high"] = {"high.md": division}
-    for _ in range(2):
-        result = queue.run(context)
-        assert ("priority: highのWIが1件ある: high.md" in result.text) is reported
-        assert result.urgent is reported
-
-
-@pytest.mark.parametrize("running,ready", [(True, True), (False, True), (False, False)])
-def test_presence_after_sync(context, queue, monkeypatch, tmp_path, capsys, running, ready):
-    import argparse
-
-    from agent_toolkit._atk.loop import cli, lane_presence, report_history
-
-    rows = [{"lane": "lane-03", "worker_running": running, "remaining_wis": ["ready.md", "observe.md"]}]
-    monkeypatch.setattr(lane_presence, "resources", lambda: (rows, False))
-    queue.entries = [
-        _entry("ready.md"),
-        _entry("observe.md", text="## 反映後の観測の再開記録\n- 再開区分: 反映後の観測だけが残る"),
-    ]
-
-    def scan(*args, actionable, **kwargs):
-        synced = ["status", "--pull", "--json"] in queue.atk.calls
-        if synced == ready:
-            actionable.add("ready.md")
-        actionable.add("observe.md")
-        return queue.queue
-
-    monkeypatch.setattr(snapshot, "scan_queue", scan)
-    result = queue.run(context)
-    monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
-    monkeypatch.setattr(cli, "print_throughput", lambda *args, **kwargs: None)
-    monkeypatch.setattr(cli.orchestrator_status, "session_state", lambda *args: (None, None))
-    monkeypatch.setattr(cli.snapshot, "merge_wait_line", lambda *args: "")
-    cli.print_status(context.notes, local=True)
-    out = capsys.readouterr().out
-    (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
-    monkeypatch.setattr(cli, "_own_session", lambda: "first")
-    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
-    parser = argparse.ArgumentParser()
-    cli.build_judgment_parser(parser)
-    body = tmp_path / "report.md"
-    body.write_text("## 進行中の変更\n画面", encoding="utf-8")
-    args = parser.parse_args(["report", "--file", str(body), "--checked-at", "2026-01-01T01:02:03+09:00"])
-    assert cli.cmd_judgment(args) == 0
-    for text in [result.text, out, report_history.read(tmp_path)[0]["text"]]:
-        assert ("担当停止" in text) == (ready and not running)
-        assert "observe.md" not in text

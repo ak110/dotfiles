@@ -8,6 +8,8 @@ from typing import Any
 from agent_toolkit._common import antigravity_cli, codex_models, model_catalog, next_action, process_tree, runtime_environment
 
 ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+_CLAUDE_ALIASES = frozenset({"opus", "sonnet", "haiku", "fable"})
+_CLAUDE_WITHOUT_XHIGH = frozenset({"claude-opus-4-6", "claude-sonnet-4-6"})
 
 
 def ordered(values: Iterable[str]) -> tuple[str, ...]:
@@ -93,12 +95,10 @@ def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:
         return catalog_levels(model, codex_models.list_models())
     if engine == "claude":
         name = model.removesuffix("[1m]")
-        if name in {"claude-opus-4-7", "fable", "claude-fable-5-2"}:
-            return ("low", "medium", "high", "xhigh", "max")
-        if name in {"opus", "claude-opus-5-5"}:
+        if name in _CLAUDE_WITHOUT_XHIGH:
             return ("low", "medium", "high", "max")
-        if name in {"sonnet", "haiku", "claude-sonnet-5-5", "claude-haiku-5-5"}:
-            return ("low", "medium", "high")
+        if name in _CLAUDE_ALIASES or name.startswith("claude-"):
+            return ("low", "medium", "high", "xhigh", "max")
         raise ValueError(f"Claudeモデル{model}の受理段が未定義")
     if engine not in {"agy", "opencode"}:
         raise ValueError(f"engine {engine}の受理段が未定義")

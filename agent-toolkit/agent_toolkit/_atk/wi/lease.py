@@ -56,6 +56,7 @@ from agent_toolkit._atk.wi.lease_owner import check_expired_owner as check_expir
 from agent_toolkit._atk.wi.lease_owner import current_leases as current_leases
 from agent_toolkit._atk.wi.lease_owner import guard as guard
 from agent_toolkit._atk.wi.lease_owner import held as held
+from agent_toolkit._atk.wi.lease_owner import held_by_process_loop as held_by_process_loop
 from agent_toolkit._atk.wi.lease_owner import held_elsewhere as held_elsewhere
 from agent_toolkit._atk.wi.lease_owner import holder_of as holder_of
 from agent_toolkit._atk.wi.lease_owner import holder_sessions as holder_sessions
@@ -72,7 +73,7 @@ from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi.history import RELEASE_HEADING
-lazy from agent_toolkit._common import session_activity, session_launchers, session_registry
+lazy from agent_toolkit._common import agents_db, session_activity, session_launchers, session_registry
 
 _LEGACY_LOG_LIMIT = 512
 
@@ -116,7 +117,7 @@ _ENDED_DELEGATOR = "着手した委譲先の会話が保持期限の失効で登
 
 def _registry_state(session_id: str) -> RegistryState:
     try:
-        resolution = session_registry.resolve(session_id)
+        resolution = session_registry.resolve_conversation(session_id)
     except ValueError:
         return "unreadable"
     if resolution.phase is session_registry.Phase.STOPPED:
@@ -142,14 +143,14 @@ def _successor(session_id: str) -> tuple[bool | None, str | None]:
     current = session_id
     stopped_on_path = False
     for _ in range(_DELEGATOR_DEPTH):
-        launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
+        launcher = session_launchers.launcher_of(current)
         if launcher is None or launcher in seen:
             break
         seen.add(launcher)
         if launcher == supervisor:
             return (True if running else None), launcher
         try:
-            phase = session_registry.resolve(launcher).phase
+            phase = session_registry.resolve_conversation(launcher).phase
         except ValueError:
             break
         if phase in session_registry.ACTIVE_PHASES:
@@ -213,7 +214,7 @@ def observer(environ: Mapping[str, str] | None = None) -> Observer:
     here = _place.current()
     return Observer(
         here.host,
-        frozenset({own} if own else ()),
+        agents_db.same_worker(own) if own else frozenset(),
         _registry_state,
         supervisor=_supervisor_state,
         alive=_process_alive,

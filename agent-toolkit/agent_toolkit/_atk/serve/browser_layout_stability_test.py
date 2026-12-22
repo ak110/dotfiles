@@ -151,17 +151,17 @@ async def test_list_search_typing_keeps_panes_in_place(screen_harness: _ScreenHa
 
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
-async def test_process_loop_overlays_do_not_push_the_status(screen_harness: _ScreenHarness, width: int) -> None:
+async def test_process_loop_tabs_do_not_push_the_status(screen_harness: _ScreenHarness, width: int) -> None:
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/process-loop")
     summary = page.locator("#process-loop-status-summary")
     await playwright.async_api.expect(summary).not_to_contain_text("取得中")
-    fixed = page.locator("#process-loop-status, #process-loop-status-summary, #process-loop-overview")
+    fixed = page.locator("#process-loop-status, #process-loop-status-summary")
     before = await element_boxes(fixed)
-    await page.locator("#process-loop-intervene > summary").click()
+    await page.locator("#process-loop-intervene-button").click()
     await playwright.async_api.expect(page.locator("#process-loop-intervene-form")).to_be_visible()
-    assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの介入を開く（幅{width}）")
+    assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの介入のタブを開く（幅{width}）")
 
 
 @contextlib.asynccontextmanager
@@ -356,20 +356,20 @@ async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarne
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness, width: int) -> None:
-    """同じ画面の本文（見出し・要点・発話・空状態・重ねた欄の中身）の左端が1つにそろうことを確かめる。  pyfltr: allow-comment"""
+    """同じ画面の本文（見出し・要点・介入のタブ）の左端が1つにそろうことを確かめる。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/process-loop")
     await playwright.async_api.expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
     await page.locator("#process-loop-log-button").click()
     await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
-    await page.locator("#process-loop-intervene > summary").click()
-    texts = await element_boxes(page.locator("#process-loop-status-summary, #process-loop-transcript > :first-child"))
-    # pyfltr: allow-comment 重ねた欄の最初の要素は、文字なら文字の始まり、注意書きの枠なら枠の左端を本文にそろえる。
+    texts = await element_boxes(page.locator("#process-loop-status-summary, #process-loop-status-at"))
+    await page.locator("#process-loop-intervene-button").click()
+    # pyfltr: allow-comment 介入のタブの最初の要素は、文字なら文字の始まり、注意書きの枠なら枠の左端を本文にそろえる。
     first = page.locator("#process-loop-intervene-form > :not([hidden])").first
     framed = await first.evaluate("element => element.classList.contains('ui-notice')")
-    overlay = next(iter((await element_boxes(first)).values()))
-    texts["介入の欄の最初の要素"] = {**overlay, "contentLeft": overlay["left"] if framed else overlay["contentLeft"]}
+    box = next(iter((await element_boxes(first)).values()))
+    texts["介入のタブの最初の要素"] = {**box, "contentLeft": box["left"] if framed else box["contentLeft"]}
     assert_aligned(texts, context=f"process-loopの本文の左端（幅{width}）", check_width=False, edge="contentLeft")
 
     await page.goto(screen_harness.base_url + "/agents")

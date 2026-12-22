@@ -69,10 +69,7 @@ def test_queue_diagnostics_show_only_due_items(tmp_path: pathlib.Path, monkeypat
         if deadline is None:
             metadata["cooldown_until"] = future
         else:
-            body += (
-                "\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
-                f"- 観測できる最も早い時刻: 不明\n- 確認期限: {deadline}\n"
-            )
+            metadata["observation"] = {"resume": "observe", "deadline": deadline}
         path = _write_awi_file(notes, name, target_repo=repo)
         path.write_text(serialize_frontmatter(metadata, body), encoding="utf-8")
     git_repository.commit_all(notes, "fixture")

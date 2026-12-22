@@ -130,7 +130,9 @@ async def test_explore_common_result_contract_is_published_without_recovery(tmp_
         ("状態: completed  \n結果: 調査済み", True),
         ("状態: complete  \n結果: 調査済み", False),
         (" 状態: completed  \n結果: 調査済み", False),
-        ("結果: 調査済み\n状態: completed  \n根拠: 本文中の状態行", False),
+        ("このturnの結果をまとめます。\n\n状態: completed\n\n結果:\n- 処置済み", True),
+        ("結果: 調査済み\n状態: completed  \n根拠: 観測済み", True),
+        ("まだ状態: completedとは返せない。\n結果: 途中", False),
         ("結果: 読了部分\n続行できない区分: owner_input\n続行できない理由: 入力が必要\n気付いた改善点: 改善案", True),
         ("結果: 読了部分\n  続行できない区分: external_wait\n  続行できない理由: 外部完了待ち\n根拠: 観測済み", True),
         ("続行できない理由: 入力が必要", False),
@@ -244,6 +246,9 @@ def test_invalid_result_is_held_once(tmp_path: pathlib.Path, message: str, reaso
         ("待機の書式例:\n```text\n待機中: child\n```", False),
         ("待機の書式例:\n```text\n待機中: child", False),
         ("```\n状態: completed\n```", False),
+        ("いまは待機に入る。\n\n状態: completed\n\n結果: 処置済み", True),
+        ("担当の返却:\n```text\n状態: completed\n```\n結果: 処置中", False),
+        ("担当の返却:\n> 状態: completed\n結果: 処置中", False),
     ],
 )
 def test_freeform_result_contract(tmp_path: pathlib.Path, launch_kind: state.LaunchKind, message: str, valid: bool) -> None:

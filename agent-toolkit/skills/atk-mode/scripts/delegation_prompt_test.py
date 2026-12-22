@@ -347,7 +347,7 @@ def test_continuation_resolves_ci_table_in_target_repository(
             "codex", str(repo), None, None, None, "delegate", 0, "completed", session_registry.LaunchInfo(prompt=prompt)
         )
         resolution = session_registry.SessionResolution(session_registry.Resolution.TERMINAL, resume_info=info)
-        monkeypatch.setattr(session_registry, "resolve", lambda _: resolution)
+        monkeypatch.setattr(session_registry, "resolve", lambda _, **_options: resolution)
         source = {"session_id": "既存セッション"}
     else:
         history = tmp_path / "既存記録.json"

@@ -33,7 +33,7 @@ def state(row: dict[str, Any]) -> str:
         return RECOVERY
     if "worker_running" not in row:
         return UNKNOWN
-    sessions = [session_registry.resolve(key) for key in row.get("delegate_sessions", [])]
+    sessions = [session_registry.resolve_conversation(key) for key in row.get("delegate_sessions", [])]
     if row["worker_running"] or any(item.phase in session_registry.ACTIVE_PHASES for item in sessions):
         return RUNNING
     if any(item.phase is session_registry.Phase.UNREADABLE for item in sessions):
@@ -150,7 +150,7 @@ def _has_worker(entry: Any, rows: list[dict[str, Any]], *, in_lane: bool) -> boo
             isinstance(holder, lease_owner.Owner)
             and holder.kind is lease_owner.Kind.DELEGATE
             and holder.session is not None
-            and session_registry.resolve(holder.session).phase in session_registry.ACTIVE_PHASES
+            and session_registry.resolve_conversation(holder.session).phase in session_registry.ACTIVE_PHASES
         ):
             return True
     lanes = [row for row in rows if entry.path.name in row.get("remaining_wis", [])]

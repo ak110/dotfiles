@@ -10,9 +10,10 @@ from agent_toolkit import atk
 from agent_toolkit._atk import place
 from agent_toolkit._atk.wi import lease, user_comment
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._atk.wi.observation_record import Reflection
 from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.git_sync_support import reject_pushes
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
@@ -171,7 +172,7 @@ def test_registry_state_separates_stopped_from_resumable_release(
     monkeypatch: pytest.MonkeyPatch, resolution: session_registry.SessionResolution, expected: str
 ) -> None:
     """明示の停止による解放だけを終了の状態にし、保持期限の失効は再開できる解放として残す。  pyfltr: allow-comment"""
-    monkeypatch.setattr(session_registry, "resolve", lambda _session_id: resolution)
+    monkeypatch.setattr(session_registry, "resolve", lambda _session_id, **_options: resolution)
     assert lease._registry_state("session-a") == expected
 
 
@@ -336,11 +337,13 @@ def _registry(
     roots: dict[str, bool] | None = None,
 ) -> None:
     """委譲の連鎖（会話IDから起動元）と各会話の登録・記録したプロセスの存否を与える。  pyfltr: allow-comment"""
-    monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
+    monkeypatch.setattr(lease.session_launchers, "launcher_of", launchers.get)
     monkeypatch.setattr(
         session_registry,
         "resolve",
-        lambda session: states.get(session, session_registry.SessionResolution(session_registry.Resolution.MISSING)),
+        lambda session, **_options: states.get(
+            session, session_registry.SessionResolution(session_registry.Resolution.MISSING)
+        ),
     )
     monkeypatch.setattr(lease, "_supervisor_state", lambda: supervisor)
 
@@ -745,7 +748,7 @@ def test_delegator_continues_across_rotated_orchestrator_under_running_superviso
     """
     reg_dir = tmp_path / "registry"
     reg_dir.mkdir()
-    monkeypatch.setattr(session_registry, "registry_directory", lambda: reg_dir)
+    monkeypatch.setattr(lease.session_launchers, "registry_directory", lambda _root: reg_dir)
     (reg_dir / "lane-a.json").write_text(
         '{"launcher_session_id": "orch-old", "released_reason": "retention_expired"}\n', encoding="utf-8"
     )
@@ -757,7 +760,7 @@ def test_delegator_continues_across_rotated_orchestrator_under_running_superviso
         '{"launcher_session_id": "parent-conv", "released_reason": "stopped"}\n', encoding="utf-8"
     )
 
-    def _resolve(session_id: str) -> typing.Any:
+    def _resolve(session_id: str, **_options: object) -> typing.Any:
         if session_id == "orch-old":
             return _STOPPED_RELEASE
         if session_id == "mid-stopped":
@@ -792,7 +795,7 @@ def test_transfer_deferred_owners_protects_wi_after_lane_delegate_is_stopped(
 
     reg_dir = tmp_path / "registry"
     reg_dir.mkdir()
-    monkeypatch.setattr(lease.session_registry, "registry_directory", lambda: reg_dir)
+    monkeypatch.setattr(lease.session_launchers, "registry_directory", lambda _root: reg_dir)
     (reg_dir / "orch-gen.json").write_text('{"launcher_session_id": "sup-1"}\n', encoding="utf-8")
 
     transferred = lease.transfer_deferred_owners(
@@ -850,7 +853,7 @@ def test_lane_integrate_finalization_transfers_deferred_owner_and_survives_lane_
     """
     import json
 
-    from agent_toolkit._testing import lane_support, wi_entry_files
+    from agent_toolkit._testing import lane_support
     from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
 
     repo, selected, record = lane_support._create(tmp_path, monkeypatch, capsys)  # noqa: SLF001
@@ -968,19 +971,21 @@ def test_the_acquired_place_survives_the_frontmatter() -> None:
 @pytest.mark.parametrize(
     ("extra", "waiting"),
     [
-        ("", True),
-        ("- 観測先への反映: 反映済み", False),
-        ("\n## 反映後の観測の再開記録\n- 再開区分: 再実装へ戻す", False),
+        ({}, True),
+        ({"reflection": Reflection("a" * 40, "2026-12-01T00:00:00+09:00", "反映済み")}, False),
+        ({"resume": "reimplement"}, False),
     ],
 )
-def test_released_observation_waits_until_trigger(tmp_path: pathlib.Path, extra: str, waiting: bool) -> None:
+def test_released_observation_waits_until_trigger(tmp_path: pathlib.Path, extra: dict[str, typing.Any], waiting: bool) -> None:
     from agent_toolkit._atk.wi.readiness import calculate_readiness
 
-    body = (
-        "\n# 要求\n\n## 反映後の観測の再開記録\n- 再開区分: 反映後の観測だけが残る\n"
-        "- 観測できる最も早い時刻: 不明\n- 確認期限: 2099-01-01T00:00:00+09:00\n" + extra + "\n"
+    _, host, _ = _clones(tmp_path, _ended(), body="\n# 要求\n")
+    path = next(host.glob(f"20*/*/{_NAME}"))
+    recorded = wi_entry_files.with_observation(
+        path.read_text(encoding="utf-8"), **{"deadline": "2099-01-01T00:00:00+09:00", **extra}
     )
-    _, host, _ = _clones(tmp_path, _ended(), body=body)
+    path.write_text(recorded, encoding="utf-8")
+    git_repository.commit_all(host, "再開記録")
     result = lease.reconcile(host, now=_NOW, observer=_local_observer())
     assert result and result.released
     ready = calculate_readiness(host, None, now=_NOW)

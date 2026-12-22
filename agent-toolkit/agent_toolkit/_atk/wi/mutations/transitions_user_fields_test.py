@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
+from agent_toolkit._common import user_utterance
 from agent_toolkit._testing.wi_entry_files import entry_path as _test_entry_path
 from agent_toolkit._testing.wi_mutations_support import _disable_transition_git, _edit_plan_args, _write_uwi_entry
 from agent_toolkit._testing.wi_mutations_transitions_support import _patch_bulk_git, _set_state, _write_body_file
@@ -68,6 +69,7 @@ def test_public_transitions_locate_user_fields(
     assert not output.err
     fields = [line for line in output.out.splitlines() if line.startswith("記入欄:")]
     assert len(fields) == 2
+    assert output.out.count(user_utterance.CORRECTION_GUIDANCE) == (action == "start-processing")
     for name, (kind, body) in bodies.items():
         path = _test_entry_path(notes, name)
         assert entry_state_of(path) == destination

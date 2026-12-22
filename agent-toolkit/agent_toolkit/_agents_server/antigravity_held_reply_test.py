@@ -116,7 +116,7 @@ async def test_held_reply_that_cannot_start_is_reported_on_the_session(tmp_path,
     _record_acp_requests(fake, log, gate)
     async with antigravity.AntigravityManager() as backend:
 
-        async def refuse(_session: shared_state.SessionState, _prompt: str) -> dict[str, Any]:
+        async def refuse(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
             raise RuntimeError("起動できない")
 
         session = await backend.start("長い作業", str(tmp_path))
@@ -124,7 +124,7 @@ async def test_held_reply_that_cannot_start_is_reported_on_the_session(tmp_path,
             while not session.model_output_observed:
                 await asyncio.sleep(0.01)
             assert (await backend.send_message(session, "追送"))["delivery"] == "queued"
-            monkeypatch.setattr(backend, "_send_now", refuse)
+            monkeypatch.setattr(backend, "_reply", refuse)
             gate.touch()
             while not (isinstance(session.error, dict) and "heldRepliesNotDelivered" in session.error):
                 await asyncio.sleep(0.01)

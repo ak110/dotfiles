@@ -118,7 +118,7 @@ def test_space_pressure_reclaims_oldest_unused_first_and_keeps_in_use(monkeypatc
     registered.mkdir()
     (registered / "gitdir").write_text(f"{worktree / '.git'}\n", encoding="utf-8")
     (worktree / ".git").write_text(f"gitdir: {registered}\n", encoding="utf-8")
-    monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda: ["keep"])
+    monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda *_: ["keep"])
     monkeypatch.setattr(sweep.creation, "find_session_temp", lambda _identifier: session)
     monkeypatch.setattr(resources, "process_references", lambda: [])
     monkeypatch.setattr(sweep, "_disk_usage", _FakeDisk(1000, 1700, paths.temp_root()))
@@ -431,7 +431,7 @@ def test_normal_free_space_does_not_reclaim_or_scan(monkeypatch: pytest.MonkeyPa
 def test_space_pressure_without_reclaimable_target_reports_low_space(monkeypatch: pytest.MonkeyPatch) -> None:
     _first_sweep_done()
     in_use = _area("session-keep", days=3, files={"payload.txt": "x" * 300})
-    monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda: ["keep"])
+    monkeypatch.setattr(sweep.registry_index, "pending_session_ids", lambda *_: ["keep"])
     monkeypatch.setattr(sweep.creation, "find_session_temp", lambda _identifier: in_use)
     monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 900, 50))
     monkeypatch.setattr(sweep, "_inspect_tree", lambda *_args: pytest.fail("保護中の木を削除候補として走査した"))

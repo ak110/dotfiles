@@ -10,7 +10,7 @@ import json
 import logging
 import os
 import pathlib
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -298,27 +298,33 @@ _DELEGATED_INSTRUCTIONS = (
     "起動した担当は、`wait`で終了を受け取るか`kill`で止めてからターンを終える。"
 )
 
+_MAIN_INSTRUCTIONS = (
+    "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
+    "担当交代は、終了した前任のIDを`start(handoff_from=前任ID)`へ渡す。前任の作業場・依頼・進捗から後任を起動する。\n"
+    "新規起動は`start`の`mode`で`<役割名>.subagent.md`の定型作業（task）、自由本文の委譲（delegate）、"
+    "読み取り専用の調査（explore）、確定済みの書込（write）、コマンド実行（shell）を選ぶ。"
+    "入力とmodeごとの条件は`start`と各引数の説明が定める。"
+    "Codexでは新規起動を`start_submit`で受け付け、同じ要求IDを`start_status`へ渡して起動結果を受け取る。\n"
+    "終了と結果本文は引数なしの単独コマンド`atk agents wait`で受け取る。"
+    "`wait`はsession_idの位置引数を取らず、登録済みsessionの終了を待ち、応答の時点で終了したsessionの結果を返す。"
+    "残りのsessionは同じコマンドを再発行して待つ。"
+    "`list`は最小状態、`show`は個別の診断情報を返し、どちらも結果本文は返さない。"
+    "継続は`send_message`、実行中turnの中断は`kill`、終了済みsessionの明示的な破棄は`stop`で行う。\n"
+    "`start`が返した`session_id`と、`send_message`で新しい指示を配送したsessionは、"
+    "実行ホストで`atk agents wait`を発行して観測するか、結果が不要なら`kill`で破棄する。"
+    "観測しないままターンを終えると、その結果を受け取る主体が残らない。"
+)
+
+
+def instructions_for(environment: Mapping[str, str]) -> str:
+    """接続した会話に合う説明を返す。共有の管理サービスは自分でなく接続元の環境を渡す。  pyfltr: allow-comment"""
+    text = _DELEGATED_INSTRUCTIONS if delegated_session.is_delegated(environment) else _MAIN_INSTRUCTIONS
+    return schema_text(text, kind=KIND_MCP_INSTRUCTIONS)
+
+
 mcp = AgentsServerMCP(
     "agents_server",
-    instructions=schema_text(
-        _DELEGATED_INSTRUCTIONS
-        if _UI_DELEGATED
-        else "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
-        "担当交代は、終了した前任のIDを`start(handoff_from=前任ID)`へ渡す。前任の作業場・依頼・進捗から後任を起動する。\n"
-        "新規起動は`start`の`mode`で`<役割名>.subagent.md`の定型作業（task）、自由本文の委譲（delegate）、"
-        "読み取り専用の調査（explore）、確定済みの書込（write）、コマンド実行（shell）を選ぶ。"
-        "入力とmodeごとの条件は`start`と各引数の説明が定める。"
-        "Codexでは新規起動を`start_submit`で受け付け、同じ要求IDを`start_status`へ渡して起動結果を受け取る。\n"
-        "終了と結果本文は引数なしの単独コマンド`atk agents wait`で受け取る。"
-        "`wait`はsession_idの位置引数を取らず、登録済みsessionの終了を待ち、応答の時点で終了したsessionの結果を返す。"
-        "残りのsessionは同じコマンドを再発行して待つ。"
-        "`list`は最小状態、`show`は個別の診断情報を返し、どちらも結果本文は返さない。"
-        "継続は`send_message`、実行中turnの中断は`kill`、終了済みsessionの明示的な破棄は`stop`で行う。\n"
-        "`start`が返した`session_id`と、`send_message`で新しい指示を配送したsessionは、"
-        "実行ホストで`atk agents wait`を発行して観測するか、結果が不要なら`kill`で破棄する。"
-        "観測しないままターンを終えると、その結果を受け取る主体が残らない。",
-        kind=KIND_MCP_INSTRUCTIONS,
-    ),
+    instructions=instructions_for(os.environ),
     request_scope=_request_scope,
 )
 

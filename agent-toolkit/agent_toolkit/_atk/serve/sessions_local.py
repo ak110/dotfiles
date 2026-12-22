@@ -28,7 +28,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     build_detail,
     read_record_tail,
 )
-from agent_toolkit._common import display_time, session_cost_records, session_cost_slim, session_launchers
+from agent_toolkit._common import agents_db, display_time, session_cost_records, session_cost_slim, session_launchers
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.session_record_paths import codex_record_roots, read_codex_record
 
@@ -129,9 +129,17 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
         launcher_of=session_launchers.launcher_reader(context.state_dir),
     )
     entries = []
+    # runnerで動く担当は、起動の応答のIDと会話のIDが違う。  # pyfltr: allow-comment
+    runner_labels = {
+        conversation: agent.label for agent in agents_db.launched(context.state_dir) for conversation in agent.conversations
+    }
     for entry, _ in kept:
         parent = links.get(entry.path)
-        label = index.delegation_labels(pathlib.Path(parent)).get(entry.session_id) if parent else None
+        label = (
+            index.delegation_labels(pathlib.Path(parent)).get(entry.session_id) or runner_labels.get(entry.session_id)
+            if parent
+            else None
+        )
         entries.append(dataclasses.replace(entry, parent_path=parent, label=label))
     entries.sort(key=lambda entry: display_time.iso_sort_key(entry.started_at), reverse=True)
     limited = session_parents.limit_with_ancestors(

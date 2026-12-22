@@ -44,12 +44,12 @@ async def _assert_reloaded(page: playwright.async_api.Page) -> None:
     await page.wait_for_function("window.beforeReload === undefined")
 
 
-@pytest.mark.cpu_limit(1.0, reason="介入欄の開閉と画面の切り替えの前後で、読み直しの有無を実ブラウザーで確かめる。")
+@pytest.mark.cpu_limit(1.0, reason="介入のタブの切り替えと画面の切り替えの前後で、読み直しの有無を実ブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_closed_request_draft_survives_new_assets(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/process-loop")
-    await page.locator("#process-loop-intervene > summary").click()
+    await page.locator("#process-loop-intervene-button").click()
     request = page.locator("#process-loop-intervene-text")
     await request.click()
     await page.keyboard.type("書きかけの依頼")
@@ -60,7 +60,7 @@ async def test_closed_request_draft_survives_new_assets(browser_harness: _Browse
     await page.get_by_role("link", name="利用枠").click()
     await _assert_kept(page)
     await page.get_by_role("link", name="process-loop").click()
-    await page.locator("#process-loop-intervene > summary").click()
+    await page.locator("#process-loop-intervene-button").click()
     await playwright.async_api.expect(request).to_have_value("書きかけの依頼")
     await request.fill("")
     await _assert_reloaded(page)

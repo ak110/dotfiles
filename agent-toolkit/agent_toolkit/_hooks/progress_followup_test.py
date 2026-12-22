@@ -14,6 +14,7 @@ from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._plan import locations, owner_records
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_entry_files import with_observation
 
 
 def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
@@ -279,19 +280,16 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         assert missing.review_history_missing
 
 
-@pytest.mark.usefixtures("leaf_git_commands")
-def test_current_restart_requires_a_committed_current_boundary(tmp_path):
-    notes = git_repository.init_repository(tmp_path / "notes", commit_message="隔離したWIキュー")
-    path = notes / "wi.md"
-    body = "## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n"
-    path.write_text(body, encoding="utf-8")
-    git_repository.run_git(notes, "add", "--", path.name)
-    git_repository.run_git(notes, "commit", "-m", "最新の再開区分を保存")
-    boundary = float(git_repository.git_output(notes, "show", "-s", "--format=%ct", "HEAD"))
+def test_current_restart_requires_a_recorded_boundary():
+    recorded_at = "2026-12-08T10:00:00+09:00"
+    boundary = datetime.datetime.fromisoformat(recorded_at).timestamp()
+    body = with_observation("# WI\n", "reimplement", recorded_at=recorded_at)
 
-    assert not progress_self_check.current_restart(notes, path, body, boundary - 1)
-    assert progress_self_check.current_restart(notes, path, body, boundary + 1)
-    assert not progress_self_check.current_restart(notes, path, "## 別の見出し\n", boundary + 1)
+    assert not progress_self_check.current_restart(body, boundary - 1)
+    assert progress_self_check.current_restart(body, boundary + 1)
+    assert not progress_self_check.current_restart(with_observation("# WI\n", "reimplement"), boundary + 1)
+    assert not progress_self_check.current_restart(with_observation("# WI\n", recorded_at=recorded_at), boundary + 1)
+    assert not progress_self_check.current_restart("# WI\n", boundary + 1)
 
 
 def test_publication_progress_distinguishes_ci_correction_from_interruption(tmp_path):

@@ -221,21 +221,14 @@ def require_question_grounds(
         raise WebInputError(
             Check.MISTAKE.explain("判断材料に値がある行が必要です: " + "、".join(missing)),
             next_action=(
-                "agent-toolkit:confirm-with-userの「確認要否の判定」で根拠を確かめて3行を書く。書けなければUWIにせず判断と結果を報告する。"
-                "`確かめ方:`は、ユーザーが環境の状態を確かめて答える問いなら環境ごとにそのまま貼り付けて実行できるコマンドと各選択肢に当たる出力を、"
-                "状態を確かめずに答えられる問い（選好・判断・認可）なら`確かめ方: 不要（<理由>）`と書く"
-                "（基準は`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）"
+                f"{_uwi_thread.SOURCE_MARK_NEXT_ACTION}。" + _uwi_thread.verification_next_action("確かめ方: 不要（<理由>）")
             ),
         )
     reasons = [line.partition(":")[2].strip() for line in fields if line.startswith("エージェントが代われない理由:")]
     if len(reasons) != 1 or not re.fullmatch(r"\[出所: (?:なし|ユーザー要件: [^\s\]][^\]]*)\]\s*\S.*", reasons[0]):
         raise WebInputError(
             Check.MISTAKE.explain("エージェントが代われない理由の出所と説明が必要です。"),
-            next_action=(
-                "確定した事実と採用済みWIを調べ、既決なら適用し、技術案の了承や担当が補った完成条件は自分で見直してください。"
-                "ユーザーの目的・外部仕様・選好・認可を変えるなら「[出所: ユーザー要件: 出典と変更点]」、"
-                "過去の判断によらない問いなら「[出所: なし]」を理由の先頭に付けてください"
-            ),
+            next_action=_uwi_thread.SOURCE_MARK_NEXT_ACTION,
         )
 
 

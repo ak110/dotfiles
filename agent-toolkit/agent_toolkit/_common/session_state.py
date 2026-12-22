@@ -146,8 +146,8 @@ def _automated_expired_states(
     if protected_ids is None:
         return []
     try:
-        entries = registry_index.entries(state_root)
-        pending_ids = registry_index.pending_session_ids(state_root)
+        entries = registry_index.conversation_entries(state_root)
+        pending_ids = registry_index.pending_conversations(state_root)
         if protected_sessions is not None:
             protected_ids |= protected_sessions()
     except OSError, ValueError:
@@ -166,7 +166,7 @@ def _automated_expired_states(
         )
         if not is_automated:
             continue
-        if in_registry and session_registry.resolve(sid, state_root=state_root).phase not in finished:
+        if in_registry and session_registry.resolve_conversation(sid, state_root=state_root).phase not in finished:
             continue
         expired.append((path, sid))
     return expired

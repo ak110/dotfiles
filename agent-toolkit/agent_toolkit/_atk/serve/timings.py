@@ -3,7 +3,8 @@
 遅い操作がどの区間（同時実行枠の待機、`repo_lock`の待機と保持、処理本体、画面の取得・描画・再取得）で
 時間を使ったかを、再現を待たずに後から判別できるようにする。
 記録は状態ディレクトリ配下の`serve/timings.jsonl`へ1行1件のJSONで追記し、上限を超えたら1世代へ回す。
-本文、検索語、入力値は記録しない。WIファイル名とルート規則は区間の対応付けに要るため記録する。
+本文、検索語、入力値は記録しない。WIファイル名、ルート規則、一覧の表示の種類は区間の対応付けに要るため記録する。
+pyfltr: allow-comment
 """
 
 from __future__ import annotations
@@ -38,6 +39,11 @@ _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 _MAX_BROWSER_RECORDS = 200
 """1回の送信で受理する画面記録の件数の上限。"""
+
+_RECORDED_VIEWS = {"/api/entries": frozenset({"normal", "waiting"})}
+"""`view`の値を記録するルート。軽い「判断待ち」と重い一覧が同じルートのため、分けないと所要を比べられない。
+決まった値だけを記録し、URLへ書かれた任意の文字列を残さない。
+pyfltr: allow-comment"""
 
 _BROWSER_STRING_FIELDS = frozenset(
     {"screen", "operation", "operation_id", "kind", "route", "request_id", "trigger", "outcome", "filename"}
@@ -146,6 +152,8 @@ def register(app: quart.Quart, log: TimingLog) -> None:
         response.headers[REQUEST_ID_HEADER] = timing.request_id
         view_args = quart.request.view_args or {}
         filename = view_args.get("filename") if isinstance(view_args.get("filename"), str) else None
+        route = quart.request.url_rule.rule if quart.request.url_rule is not None else None
+        view = quart.request.args.get("view")
         total_ms = (time.perf_counter() - timing.started) * 1000
         log.write(
             {
@@ -154,7 +162,8 @@ def register(app: quart.Quart, log: TimingLog) -> None:
                 "kind": "request",
                 "request_id": timing.request_id,
                 "method": quart.request.method,
-                "route": quart.request.url_rule.rule if quart.request.url_rule is not None else None,
+                "route": route,
+                **({"view": view} if view in _RECORDED_VIEWS.get(route or "", ()) else {}),
                 "filename": filename,
                 "status": response.status_code,
                 "total_ms": _round(total_ms),

@@ -12,7 +12,26 @@ import filelock
 import psutil
 from agent_toolkit._common import private_directory, process_tree
 
+from pytools._internal import common
 from pytools.desktop_commander_mcp import _launch
+
+# 入口の本体の先頭に終了を差し込み、サーバーを起動せずに依存の解決と読み込みだけを確かめる。  pyfltr: allow-comment
+_LOAD_DEPENDENCIES = """\
+import { registerHooks } from "node:module";
+import { pathToFileURL } from "node:url";
+let entry = true;
+registerHooks({
+  load(url, context, next) {
+    const result = next(url, context);
+    if (entry) {
+      entry = false;
+      result.source = "process.exit(0);" + String(result.source).replace(/^#!.*/, "");
+    }
+    return result;
+  },
+});
+await import(pathToFileURL(process.argv[1]));
+"""
 
 
 def runtime_root() -> Path:
@@ -47,18 +66,35 @@ def _copy_python(base: Path, target: Path, source: Path) -> None:
 
 
 def _verify(directory: Path, paths: tuple[Path, ...]) -> None:
-    commands = [
-        [directory / "pythonw.exe", "-I", "-c", "from pytools.desktop_commander_mcp import _launch, server"],
-        *[[directory / "node.exe", "--check", directory / path] for path in paths],
-    ]
-    for command in commands:
-        try:
-            process_tree.run_with_timeout(command, cwd=directory, check=True, timeout=30, capture_output=True)
-        except subprocess.SubprocessError as error:
-            raise OSError(f"MCPの起動環境を確認できない: {error}") from error
+    _run(directory, "pythonw.exe", "-I", "-c", "from pytools.desktop_commander_mcp import _launch, server")
+    for path in paths:
+        _verify_entry(directory, path)
+
+
+def _verify_entry(directory: Path, path: Path) -> None:
+    _run(directory, "node.exe", "--input-type=module", "-e", _LOAD_DEPENDENCIES, str(directory / path))
+
+
+def _run(directory: Path, executable: str, *arguments: str) -> None:
+    # 複製の直後は、ウイルス対策ソフトの走査でNodeの読み込みに時間がかかる。  pyfltr: allow-comment
+    try:
+        result = process_tree.run_with_timeout(
+            [str(directory / executable), *arguments],
+            cwd=directory,
+            timeout=120,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except subprocess.SubprocessError as error:
+        raise OSError(f"MCPの起動環境を確認できない: {error}") from error
+    if result.returncode != 0:
+        raise OSError(f"MCPの起動環境を確認できない: {arguments[-1]}: {common.format_cli_error(result)}")
 
 
 def prepare(node: Path, gateway: Path, commander: Path) -> tuple[Path, Path, Path, Path]:
+    # miseは依存をjunctionの先の隣に置くため、入口も実体のパスで起動する。  pyfltr: allow-comment
+    gateway, commander = gateway.resolve(), commander.resolve()
     base = Path(sys.base_prefix)
     source = Path(_launch.__file__).parent
     key = hashlib.sha256(str((sys.version, base, node, gateway, commander)).encode())

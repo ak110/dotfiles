@@ -25,12 +25,11 @@ description: >
 - 方針の根拠に指定された外部資料は、案を作る前に`agent-basics:fetch-sources`で本文を確かめる。
   本文を取得できなければ、例や見出しだけで判断せず、資料が必要な作業だけを止めてユーザーに提供を依頼する。
 - 方針確認の対象のAWI（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）は、詳細化・実装の前に既存の合意を確かめる。
-  未合意なら方針を1つに決め、方針確認UWIで変更・対象外・補った前提を示して追加提案を受ける。
-  UWIをAWIの`depends_on`へ加える。
+  未合意なら、`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」の方針確認UWIで変更・対象外・補った前提も示し、UWIをAWIの`depends_on`へ加える。
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
   異論や方針変更があれば同じスレッドで改訂案を確かめ直す。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。
-  ユーザー原文AWI（`source`未設定または`user`）の詳細化では保存前に`wi-draft-review`の独立検収を通す。
+  保存前の独立検収は`agent-toolkit:draft-wi/SKILL.md`「直接起草と独立した検収の選択」で決める。
 - 元AWIがあれば回答をそこへ反映し、重複起票しない。
 - GLATasksの方針確認など回答後に新規起票する場合は、レーン担当が調査の添付と回答から宛先ごとにAWIを作り、そのinboxへ投入する。
   `confirm_plan`を付けず、`proposal_id`を`answer/<UWIのファイル名>`（複数なら末尾に`/<連番>`）として重複を防ぐ。

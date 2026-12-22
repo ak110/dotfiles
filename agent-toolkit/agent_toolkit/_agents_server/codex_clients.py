@@ -27,6 +27,9 @@ def _notification_uses_client(message: dict[str, Any]) -> bool:
     return method in MCP_NOTIFICATIONS or method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION
 
 
+_ARCHIVE_SECONDS = 5.0
+
+
 class CodexClientsMixin:
     """Codex接続の所有と回収。
 
@@ -235,6 +238,9 @@ class CodexClientsMixin:
         await finish_task(task)
 
     async def _close(self: CodexManager) -> None:
+        if self._archive_tasks:
+            # 担当はturnの直後に終わる。整理の要求を取り消すと、一覧に終わった会話が残る。  # pyfltr: allow-comment
+            await asyncio.wait(tuple(self._archive_tasks.values()), timeout=_ARCHIVE_SECONDS)
         current_task = asyncio.current_task()
         tasks = tuple(task for task in self._background_tasks if task is not current_task)
         # 監視taskや先行clientの待機に依存させず、所有する全接続の停止を開始する。

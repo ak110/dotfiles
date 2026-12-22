@@ -25,7 +25,14 @@ from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
 lazy from agent_toolkit._atk import claude_bash_wrapper
-lazy from agent_toolkit._common import bash_invocations, process_tree, session_registry, shell_segments, task_documents
+lazy from agent_toolkit._common import (
+    agents_db,
+    bash_invocations,
+    process_tree,
+    session_registry,
+    shell_segments,
+    task_documents,
+)
 
 # 所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。
 _RELEASE_WAIT_SECONDS = 30.0
@@ -89,7 +96,7 @@ def _owners_by_cwd(
 
 def observe_read_only_activity(entries: list[git_worktrees.Worktree], *, trial: bool = False) -> ReadOnlyActivityInspection:
     owners = git_worktrees.resolve_worktrees(entries)
-    registry = registry_index.entries(state_paths.state_dir())
+    registry = registry_index.all_entries(state_paths.state_dir())
     processes: dict[git_worktrees.Worktree, str] = {}
     for path, reason in _external_process_paths(trial=True) if trial else _external_process_paths():
         if (owner := git_worktrees.owning_canonical_worktree(path, owners)) is not None:
@@ -100,8 +107,6 @@ def observe_read_only_activity(entries: list[git_worktrees.Worktree], *, trial: 
 def running_sessions(worktree: pathlib.Path, *, inspection: ReadOnlyActivityInspection | None = None) -> list[RunningSession]:
     state_root = state_paths.state_dir()
     directory = session_launchers.registry_directory(state_root)
-    if not directory.exists():
-        return []
     resolved = (
         inspection.owners
         if inspection is not None
@@ -156,7 +161,7 @@ def _registered_candidates(
 ) -> list[pathlib.Path]:
     owners = inspection.registry_owners if inspection is not None else {}
     candidates: list[pathlib.Path] = []
-    entries = inspection.registry if inspection is not None else registry_index.entries(state_root)
+    entries = inspection.registry if inspection is not None else registry_index.all_entries(state_root)
     for name, entry in sorted(entries.items()):
         if not session_layout.valid_session_id(name) or include_unreadable and not entry.readable:
             candidates.append(directory / f"{name}.json")
@@ -182,13 +187,14 @@ def caller_chain() -> frozenset[str]:
     Codexの委譲先は起動元のClaude Codeの`CLAUDE_CODE_SESSION_ID`を継承し得るため、値を持つ両方の変数を起点にする。
     委譲元は統合中に作業ツリー全体へ作用する操作をしない契約のため、書込主体から外す。  pyfltr: allow-comment
     """
-    directory = session_registry.registry_directory()
     chain: set[str] = set()
     for name in delegated_session.CURRENT_CONVERSATION_ENVS:
         current = os.environ.get(name)
         while current and _lane_records.ID.fullmatch(current) and current not in chain:
             chain.add(current)
-            current = session_launchers.read_launcher(directory / f"{current}.json")
+            if (seat := agents_db.seat(current)) is not None:
+                chain.add(seat)
+            current = session_launchers.launcher_of(current)
     return frozenset(chain)
 
 
@@ -258,7 +264,7 @@ def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate
     if target is None:
         return []
     ended: list[str] = []
-    for name, entry in sorted(registry_index.entries(state_root).items()):
+    for name, entry in sorted(registry_index.all_entries(state_root).items()):
         if entry.released:
             continue
         if not entry.readable:
@@ -298,7 +304,7 @@ def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate
 def _active_executor_pids(state_root: pathlib.Path) -> set[int]:
     """完了・失敗と確かめられない、解放していない担当の実行プロセスを返す。  pyfltr: allow-comment"""
     pids: set[int] = set()
-    for name, entry in registry_index.entries(state_root).items():
+    for name, entry in registry_index.all_entries(state_root).items():
         if entry.released:
             continue
         resolution = session_registry.resolve(name, state_root=state_root)
@@ -349,7 +355,7 @@ def _holder_session(pid: int, state_root: pathlib.Path) -> str | None:
         family = {pid, *(parent.pid for parent in process.parents())}
     except psutil.Error:
         return None
-    for name, entry in sorted(registry_index.entries(state_root).items()):
+    for name, entry in sorted(registry_index.all_entries(state_root).items()):
         if entry.released or not entry.readable:
             continue
         resolution = session_registry.resolve(name, state_root=state_root)
@@ -526,6 +532,9 @@ def worktree_activity(
                 "自然終了を確認し、atk agents waitで結果を回収して再開する予定が無ければ、"
                 f"{instruction}"
             )
+        if agents_db.is_agent_id(path.stem):
+            # runnerの担当は、終わる前にCLIを止め、結果をDBに持つため、作業ツリーを使わない。  # pyfltr: allow-comment
+            continue
         if resolution.phase in session_registry.END_PHASES:
             if _exited_and_collected(path.stem, state_root):
                 continue

@@ -24,7 +24,7 @@ from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk.loop import state_file as _loop_state
 lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
-lazy from agent_toolkit._common import session_activity, session_launchers, session_registry, session_state
+lazy from agent_toolkit._common import session_activity, session_launchers, session_state
 
 KEY = WI_OWNER_KEY
 LEGACY_KEY = WI_LEASE_KEY
@@ -202,17 +202,20 @@ def holder_of(data: Mapping[str, object]) -> Holder | None:
     return Lease.parse(data.get(LEGACY_KEY)) or Owner.parse(data.get(KEY))
 
 
-def held_elsewhere(data: Mapping[str, object], *, process_loop: bool = False, here: _place.Place | None = None) -> bool:
-    """別の場所（`_atk/place.py`、既定はこの場所）が持つ所有か。`process_loop`ではprocess-loopとその委譲先の所有だけを数える。
+def held_elsewhere(data: Mapping[str, object], *, here: _place.Place | None = None) -> bool:
+    """別の場所（`_atk/place.py`、既定はこの場所）が持つ所有か。
 
-    process-loopが2か所以上で動く時に、場所ごとの上限と要対応から別の場所の処理中を除き、全体の積み残しには数えるために使う。
-    pyfltr: allow-comment
+    process-loopが2か所以上で動く時に、場所ごとの上限と要対応から別の場所の処理中を除くために使う。  pyfltr: allow-comment
     """
     holder = holder_of(data)
-    if holder is None or holder.place.same(here or _place.current()):
+    return holder is not None and not holder.place.same(here or _place.current())
+
+
+def held_by_process_loop(data: Mapping[str, object]) -> bool:
+    """process-loopかその委譲先の所有か。積み残しをどの場所でも同じに数えるため、場所は問わない。  pyfltr: allow-comment"""
+    holder = holder_of(data)
+    if holder is None:
         return False
-    if not process_loop:
-        return True
     if isinstance(holder, Lease):
         return holder.process_loop or holder.delegated
     return holder.kind in {Kind.PROCESS_LOOP, Kind.DELEGATE}
@@ -454,7 +457,7 @@ def launched_from(sessions: Iterable[str], targets: frozenset[str]) -> bool:
         seen = {start}
         current = start
         for _ in range(_DELEGATOR_DEPTH):
-            launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
+            launcher = session_launchers.launcher_of(current)
             if launcher is None or launcher in seen:
                 break
             if launcher in targets:

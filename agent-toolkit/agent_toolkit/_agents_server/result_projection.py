@@ -39,8 +39,9 @@ CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR = "claude_child_completion_delivery"
 CLAUDE_REFUSAL_ERROR = "claude_refusal"
 """Claudeが依頼を拒否して終えたturn（`stop_reason`が`refusal`）のエラーの区分。  pyfltr: allow-comment"""
 CLAUDE_REFUSAL_NEXT_ACTION = (
-    "委譲先のClaudeが依頼を拒否した。同じ依頼をそのまま再送しても結果は変わりにくいため、"
-    "`agent_message`で拒否の内容を確かめ、依頼の範囲や表現を見直して出し直すか、作業を巻き取る"
+    "安全分類器が委譲先のClaudeの応答を止めた。ツールやAPIの失敗ではなく、終わっていなかったツール呼び出しは実行されていない。"
+    "`agent_message`と、操作の対象の状態を確かめる。止められた内容は、言い換えても出し直さない。"
+    "それを要しない残りだけを、同じセッションへの追送ではなく新しいセッションで進め、止められた部分を報告に書く"
 )
 CLAUDE_UNCHECKED_ERROR = "auto_mode_unchecked"
 """返却は届いたが、auto modeが確認できず実行されなかった呼び出しがあるturnの注記の区分。  pyfltr: allow-comment"""
@@ -149,7 +150,7 @@ def keeps_own_procedure(recipient: str | None) -> bool:
     """
     if recipient is None or not valid_session_id(recipient):
         return False
-    info = session_registry.resolve(recipient).resume_info
+    info = session_registry.resolve_conversation(recipient).resume_info
     launch = info.launch_info if info is not None else None
     return launch is not None and task_documents.declared_role_skills(launch.prompt, _PACKAGE_ROOT) is not None
 

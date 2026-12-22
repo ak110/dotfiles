@@ -18,14 +18,12 @@ lazy import quart
 
 from agent_toolkit._atk import config, launch_admission_port
 from agent_toolkit._atk.loop import drain, orchestrator_status, runner, state_file
-from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.serve import process_loop_remote, read_thread, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi import readiness as wi_readiness
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._common import claude_quota_guard, display_time
 from agent_toolkit._common.wi_layout import DATED_NAME, entry_path
 from agent_toolkit._git import command as git
@@ -106,14 +104,11 @@ def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dic
     blobs = _history_blobs(notes, oids)
     if blobs is None:
         return None
-    waiting = set()
-    for oid, text in blobs.items():
-        lines = observation_record.latest_lines(text) or ()
-        if next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE:
-            waiting.add(oid)
+    values = {oid: value for oid, text in blobs.items() if (value := observation_record.read(text)) and value.observing}
     result: dict[str, int] = {}
     for name, stamp, before, after in events:
-        if after in waiting and before not in waiting:
+        # 旧形式の本文から変換した値は記録の時刻を持たず、観測待ちへ移った出来事ではない。  pyfltr: allow-comment
+        if after in values and before not in values and values[after].recorded_at is not None:
             result[name] = max(stamp, result.get(name, 0))
     return result
 
@@ -127,7 +122,7 @@ def _history(
     """
     args = ["log", f"--since=@{int(now - WINDOW)}", "--max-count=257", "--no-renames", "--diff-filter=AM"]
     if observations:
-        args += ["-G", OBSERVATION_ONLY_RESUME_LINE, "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
+        args += ["-G", f"^  resume: {observation_record.RESUME_OBSERVE}$", "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
     else:
         args += ["--format=%x1e%ct%x00%s", "--raw", "--no-abbrev", "-z"]
     raw = _git_read(notes, [*args, revision, "--"])
@@ -419,7 +414,6 @@ def _window_start_states(notes: pathlib.Path, now: float, names: Collection[str]
 
 def backlog(
     rows: Iterable[Mapping[str, object]] | None,
-    lane_wis: Collection[str] | None,
     changes: tuple[dict[str, int], dict[str, int]] | None,
     start_states: Mapping[str, str | None] | None,
     now: float,
@@ -427,30 +421,26 @@ def backlog(
     """3時間より前から処理できる状態のまま採用されていない、マージ用でないAWIの件数（積み残し）を数える。
 
     数えるのは、今も選定候補（inboxで着手可能）で窓の開始時点もinboxだったものと、
-    process-loopのレーンに割り当てて処理中で窓の開始時点にinboxか処理中だったものである。
-    レーンは全部の場所の分を数える（別の場所のprocess-loopが処理中の行は`elsewhere`が真）。
+    process-loopかその委譲先が処理中で窓の開始時点にinboxか処理中だったものである。反映後の観測だけが残るものは除く。
+    どの場所でも同じ件数にするため、共有のWIの所有だけで数え、その場所にしかないレーンの登録は見ない。
     窓の開始時点の状態で、窓の中の保留の解除と押さえの解放を除き、本文への追記やコメントでは除かない。
     窓の中で投入されたもの、依存先が窓の中で変わったもの（回答・採用など）、冷却期限が窓の中で明けたものも除く。
     `changes`は`_history(touched=True)`、`start_states`は`_window_start_states`の結果を受け取る。
     読めない入力は0件と区別してNoneにする。  pyfltr: allow-comment
     """
-    if rows is None or lane_wis is None or changes is None or start_states is None:
+    if rows is None or changes is None or start_states is None:
         return None
     added, touched = changes
     start = now - WINDOW
     count = 0
     for row in rows:
         name = str(row["filename"])
-        if row["kind"] != "awi" or row.get("merge_branch") or name in added:
+        if row["kind"] != "awi" or row.get("merge_branch") or row["observation_only"] or name in added:
             continue
         initial = start_states.get(name)
         waiting = row["state"] == "inbox" and row["ready"] is True and initial == "inbox"
-        in_lane = (
-            row["state"] == "processing"
-            and (name in lane_wis or row.get("elsewhere") is True)
-            and initial in {"inbox", "processing"}
-        )
-        if not (waiting or in_lane):
+        in_progress = row["in_process_loop"] is True and initial in {"inbox", "processing"}
+        if not (waiting or in_progress):
             continue
         dependencies = row.get("depends_on")
         if isinstance(dependencies, list) and any(str(dependency) in touched for dependency in dependencies):
@@ -462,19 +452,17 @@ def backlog(
     return count
 
 
-def backlog_of(
-    notes: pathlib.Path, rows: Iterable[Mapping[str, object]] | None, lane_wis: Collection[str] | None, now: float
-) -> int | None:
+def backlog_of(notes: pathlib.Path, rows: Iterable[Mapping[str, object]] | None, now: float) -> int | None:
     """private-notesの履歴を読んで積み残しを数える。`status`と`snapshot`が同じ読み方を使うため1か所に置く。
 
     private-notesがGitの作業ツリーでなければ、親のリポジトリを読まないよう未確認とする。  pyfltr: allow-comment
     """
-    if rows is None or lane_wis is None or not (notes / ".git").exists():
+    if rows is None or not (notes / ".git").exists():
         return None
     listed = list(rows)
     names = [str(row["filename"]) for row in listed if row["kind"] == "awi" and not row.get("merge_branch")]
     changes = _history(notes, now, touched=True)
-    return backlog(listed, lane_wis, None if changes is None else changes[:2], _window_start_states(notes, now, names), now)
+    return backlog(listed, None if changes is None else changes[:2], _window_start_states(notes, now, names), now)
 
 
 def verdict(adopted: int | None, waiting: int | None) -> Verdict | None:
@@ -503,11 +491,6 @@ def target_text(adopted: int | None, waiting: int | None, *, draining: bool = Fa
     return f"目標{TARGET_REGULAR_3H}件、積み残し{backlog_text}（{verdict(adopted, waiting) or '判定できない'}）"
 
 
-def lane_wi_names() -> frozenset[str] | None:
-    lanes = loop_judgment.lane_wis()
-    return None if lanes is None else frozenset(name for names in lanes.values() for name in names)
-
-
 def throughput(operations: wi_operations.Operations, now: float, *, judged: bool = False) -> Throughput:
     """直近30分と3時間の採用件数（全体とマージ用AWIを除く値）を数える。
 
@@ -519,7 +502,7 @@ def throughput(operations: wi_operations.Operations, now: float, *, judged: bool
     """
     counts = _throughput(_history(operations.private_notes, now), now)
     if judged:
-        waiting = backlog_of(operations.private_notes, _queue(operations), lane_wi_names(), now)
+        waiting = backlog_of(operations.private_notes, _queue(operations), now)
         counts["backlog_regular"] = waiting
         counts["verdict_regular"] = verdict(counts["windows"][1]["adopted_regular"], waiting)
     return counts

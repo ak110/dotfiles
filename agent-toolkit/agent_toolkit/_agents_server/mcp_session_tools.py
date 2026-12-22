@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     service_forward_delivery,
     state,
     subagent_contract,
+    tool_names,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
@@ -47,10 +48,12 @@ from agent_toolkit._agents_server.tool_descriptions import (
     WHOLE_CONTRACT_PATH_DESCRIPTION,
     StartMode,
     parameter_description,
+    shell_prompt,
 )
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import (
+    agents_db,
     agents_server_tools,
     delivery_class,
     session_launchers,
@@ -60,6 +63,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._agents_server import runner_client
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -198,14 +202,13 @@ def register_session_tools(
                     "mode=delegateかmode=taskの新規起動で、他の候補が尽きた後に従量課金の接続だけを試すengine。"
                     "process-loopのスーパーバイザーが、サブスクリプションの利用上限で拒否され、従量課金の予算が残るengineに"
                     "オーケストレーターと監査役の起動で設定する。"
-                    "process-loopの「制約」に従ってオーケストレーターが誤動作を迂回する場合を除き、"
                     "エージェントは指定しない。"
                 )
             ),
         ] = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server import launch_requests
-        from agent_toolkit._agents_server.input_validation import validate_prompt
+        from agent_toolkit._agents_server.input_validation import validate_prompt, validate_shell_request
         from agent_toolkit._agents_server.manager_start import (
             CLAUDE_QUOTA_OVERRIDE,
             HANDOFF_RESERVE,
@@ -262,7 +265,11 @@ def register_session_tools(
                     override_args["cwd"] = cwd
                 if prompt is not None:
                     override_args["instruction"] = prompt
-                operation = functools.partial(_manager().start_handoff, handoff_from, model_type=model_type, **override_args)
+                operation: Callable[[], Awaitable[manager_types.HandoffStarted]] = (
+                    functools.partial(runner_client.hand_off, _manager(), handoff_from, model_type=model_type, **override_args)
+                    if agents_db.is_agent_id(handoff_from)
+                    else functools.partial(_manager().start_handoff, handoff_from, model_type=model_type, **override_args)
+                )
 
                 async def handoff() -> dict[str, Any]:
                     response = await operation()
@@ -329,6 +336,16 @@ def register_session_tools(
             ci_fix = False
             replacement_head = None
             start_operation: Callable[[], Awaitable[manager_types.Started]]
+
+            def started(
+                resolved: str, body: str, *, launch_kind: state.LaunchKind, **options: Any
+            ) -> Callable[[], Awaitable[manager_types.Started]]:
+                manager = _manager()
+                legacy = functools.partial(manager.start, resolved, body, cwd, launch_kind=launch_kind, **options)
+                return functools.partial(
+                    runner_client.start, manager, launch_kind, body, cwd, model_type=resolved, legacy=legacy, **options
+                )
+
             if launch_mode == "task":
                 assert subagent_md_path is not None
                 params = await run_file_operation(launch_requests.task_start_inputs, subagent_md_path, extra_params or {}, cwd)
@@ -365,11 +382,9 @@ def register_session_tools(
                 task_prompt = await subagent_contract.prepare_launch(
                     task_prompt, subagent_contract.task_request(subagent_md_path, params), warnings
                 )
-                start_operation = functools.partial(
-                    _manager().start,
+                start_operation = started(
                     resolved_type,
                     task_prompt,
-                    cwd,
                     launch_kind=launch_kind,
                     label=lane_naming.choose(lane_label, launch_label)
                     or launch_requests.task_document_label(subagent_md_path, params),
@@ -399,11 +414,10 @@ def register_session_tools(
                     launcher_session_id=launcher,
                 )
                 delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, prompt, warnings)
-                start_operation = functools.partial(
-                    _manager().start,
+                start_operation = started(
                     model_type,
                     delegate_prompt,
-                    cwd,
+                    launch_kind="delegate",
                     label=await run_file_operation(lane_naming.write_label, cwd, launch_label),
                     excluded_candidates=await run_file_operation(
                         _excluded_engine_candidates, model_type, excluded_engines or ()
@@ -413,21 +427,21 @@ def register_session_tools(
                 assert prompt is not None
                 delivered = await subagent_contract.prepare_launch(prompt, prompt, warnings)
                 if launch_mode == "write":
-                    start_operation = functools.partial(
-                        _manager().start_write,
-                        delivered,
-                        cwd,
-                        label=await run_file_operation(lane_naming.write_label, cwd, launch_label),
-                        model_type=model_type,
-                    )
-                else:
-                    start_operation = functools.partial(
-                        _manager().start_explore, delivered, cwd, label=launch_label, model_type=model_type
-                    )
+                    launch_label = await run_file_operation(lane_naming.write_label, cwd, launch_label)
+                start_operation = started(
+                    model_type or tool_names.START_MODE_MODEL_TYPES[launch_mode],
+                    delivered,
+                    launch_kind=launch_mode,
+                    label=launch_label,
+                )
             else:
                 assert command is not None and summary_policy is not None
-                start_operation = functools.partial(
-                    _manager().start_shell, command, cwd, summary_policy, label=launch_label, model_type=model_type
+                validate_shell_request(command, summary_policy)
+                start_operation = started(
+                    model_type or tool_names.START_MODE_MODEL_TYPES[launch_mode],
+                    shell_prompt(command, summary_policy),
+                    launch_kind="shell",
+                    label=launch_label if launch_label is not None else launch_requests.shell_default_label(command),
                 )
 
             async def execute() -> dict[str, Any]:
@@ -520,6 +534,23 @@ def register_session_tools(
             refer_long_previous_result,
         )
 
+        if agents_db.is_agent_id(session_id):
+            return await _classified_send(
+                runner_client.call(
+                    "send_message",
+                    {
+                        "session_id": session_id,
+                        "prompt": prompt if prompt is not None else message,
+                        "timeout": timeout,
+                        "instruction": instruction,
+                        "extra_params": extra_params,
+                        "contract_changes": contract_changes,
+                        "supplement": supplement,
+                        "new_assignment": new_assignment,
+                        "delivery_id": delivery_id,
+                    },
+                )
+            )
         if message is not None:
             if prompt is not None:
                 raise delivery_class.annotate(
@@ -642,6 +673,10 @@ def register_session_tools(
             bool, Field(description=parameter_description("委譲先CLIと子孫を即時停止し、終了を確認する。"))
         ] = False,
     ) -> dict[str, Any]:
+        if agents_db.is_agent_id(session_id):
+            return await runner_client.call(
+                "kill", {"session_id": session_id, "timeout": timeout, "stop": stop, "force": force}
+            )
         result = (
             await _manager().kill(session_id, timeout, stop, force=True)
             if force
@@ -668,6 +703,8 @@ def register_session_tools(
         structured_output=True,
     )
     async def stop_session(session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)]) -> dict[str, Any]:
+        if agents_db.is_agent_id(session_id):
+            return await runner_client.call("stop", {"session_id": session_id})
         return dict(await _manager().stop(session_id))
 
     @mcp.tool(
@@ -726,6 +763,7 @@ def register_session_tools(
             await service.annotate_foreign_owners(response["sessions"])
         if service is not None and (generations := await service.generations()):
             response["server_generations"] = generations
+        response["sessions"].extend(await run_file_operation(runner_client.listed, manager, include_terminated))
         add_activity_summary(response, activity_summary(response["sessions"]))
         return response
 
@@ -802,6 +840,8 @@ def register_session_tools(
             ),
         ] = None,
     ) -> dict[str, Any]:
+        if agents_db.is_agent_id(session_id):
+            return await run_file_operation(runner_client.shown, session_id, verbose, delivery_id)
         await _manager().take_over_orphaned_session(session_id)
         if delivery_id is None:
             return await _manager().show_session(session_id, verbose=verbose)

@@ -40,7 +40,7 @@ function blockedLabel(entry) {
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
-// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・バッジ）と同じ文字を同じ順で並べる。未確認の返事は左の帯だけで示すため、言葉で補う。
+// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・バッジ）と同じ文字を同じ順で並べる。未確認の返事は行の地の色だけで示すため、言葉で補う。
 function updateEntryStateDisplay(entry, button, badge, title, repository) {
   const state = displayState(entry);
   const label = entryStateText(entry);
@@ -175,6 +175,7 @@ function renderEntry(entry) {
     button.title = entry.target_repo;
   }
   const summaryCell = appendCell(item, 'summary-cell text-clip');
+  summaryCell.dataset.line = '';
   summaryCell.textContent = summary;
   if (summary) summaryCell.title = summary;
   for (const cell of [filename, kind, status, targetRepo, summaryCell]) cell.setAttribute('role', 'cell');

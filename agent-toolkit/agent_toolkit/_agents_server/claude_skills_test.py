@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 import pathlib
+from typing import Any
 
+import claude_agent_sdk
 import pytest
 
 from agent_toolkit._agents_server import claude, claude_skills, launch_requests, result_projection, session_handoff, wait_output
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import host_homes, session_registry, task_documents
 from agent_toolkit._testing.agents_server_support import _observed_input_params
+from agent_toolkit._testing.agents_server_support_claude import QueueClaudeClient, ResultMessage
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -113,3 +116,21 @@ def test_receipt_asks_only_other_recipients_to_open_documents(tmp_path: pathlib.
         assert "受領" not in text
     assert result_projection.concise_review_receipt(result, orchestrator) == result
     assert "agent-basics:review-standards" in wait_output.notice_next_action(label, orchestrator)
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.asyncio
+async def test_first_launch_reads_the_role_from_the_unwrapped_request(tmp_path: pathlib.Path, project: pathlib.Path) -> None:
+    prompt = _exec_prompt(tmp_path)
+    started = []
+
+    def client(options: Any) -> QueueClaudeClient:
+        started.append(options)
+        return QueueClaudeClient(
+            [[claude_agent_sdk.SystemMessage("init", {"session_id": "launch"}), ResultMessage("状態: completed\n結果: 完了")]]
+        )
+
+    async with claude.ClaudeServerManager(client_factory=client) as backend:
+        await backend.start(launch_requests.wrap_delivery_body(prompt), str(project), request_prompt=prompt)
+    assert "agent-basics:coding-standards" in started[0].skills
+    assert started[0].disallowed_tools == list(claude_skills.UNUSED_TOOLS)

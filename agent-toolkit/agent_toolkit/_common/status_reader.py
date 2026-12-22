@@ -10,6 +10,7 @@ from typing import Any, Literal
 from agent_toolkit._common import session_layout
 from agent_toolkit._common.process_identity import recorded_processes
 lazy from agent_toolkit._common import (
+    agents_db,
     agents_generation_index,
     display_time,
     reclaim_records,
@@ -237,6 +238,10 @@ def load_root(
                 session.get("updated_at")
             ):
                 snapshot.sessions[session_id] = session
+    # runnerで動く担当の状態はDBだけにあり、状態ファイルへは写されない。  # pyfltr: allow-comment
+    snapshot.sessions.update(
+        (row["session_id"], row) for row in agents_db.rows(root_session_id, state_root, owner_writer=owner_status_file)
+    )
     if reconcile_registry:
         for session_id, session in snapshot.sessions.items():
             if session.get("status") in _ACTIVE_STATUSES and (

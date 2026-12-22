@@ -5,7 +5,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
-from agent_toolkit._common import session_state, uwi_watch
+from agent_toolkit._common import session_state, user_utterance, uwi_watch
 from agent_toolkit._hooks import uwi_completion as _uwi_completion
 
 _REPO = "github.com/ak110/dotfiles"
@@ -72,7 +72,7 @@ class TestBuildNotice:
         assert unanswered not in notice
         assert foreign not in notice
 
-        assert "`agent-toolkit:manage-wi/SKILL.md`「回答後の状態遷移」" in notice
+        assert user_utterance.CORRECTION_GUIDANCE in notice
         assert _awaiting() == [unanswered]
         assert _uwi_completion.build_notice(_SESSION) is None
 

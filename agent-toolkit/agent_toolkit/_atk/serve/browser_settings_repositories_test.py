@@ -419,11 +419,10 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
             await page.locator(".app-nav-picker:visible").select_option("process-loop")
         else:
             await page.locator('.app-nav a[href$="/process-loop"]:visible').click()
-        await page.locator("#process-loop-intervene summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         choices = page.locator("#process-loop-intervene-repo option")
         await expect(choices).to_have_count(3)
         assert await choices.evaluate_all("opts => opts.map(o => o.value)") == ["/" + repo for repo in expected]
-        await page.locator("#process-loop-intervene summary").click()
         if width == 390:
             await page.locator(".app-nav-picker:visible").select_option("settings")
         else:

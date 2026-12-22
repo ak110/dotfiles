@@ -3,8 +3,8 @@ import pathlib
 import re
 from functools import partial
 
-from agent_toolkit._atk.wi import filters, observation_record
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_STATE_PROCESSING, WI_TYPE_AWI
+from agent_toolkit._atk.wi import filters, observation_record, partial_record
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_AWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import refs as git_refs
@@ -13,17 +13,15 @@ _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 def observation_only(text: str) -> bool:
-    """最新の観測再開記録の再開区分が反映後の観測だけを残すかを返す。実装commitの行の数は問わない。  pyfltr: allow-comment"""
-    lines = observation_record.latest_lines(text) or []
-    return next((line.rstrip() for line in lines if line.strip()), "") == OBSERVATION_ONLY_RESUME_LINE
+    """再開記録の値が反映後の観測だけを残すかを返す。実装commitの有無は問わない。  pyfltr: allow-comment"""
+    value = observation_record.read(text)
+    return value is not None and value.observing
 
 
 def observed_commit(text: str) -> str | None:
-    """最新の観測再開記録が反映後の観測だけを残すとき、その実装commitを返す。  pyfltr: allow-comment"""
-    lines = observation_record.latest_lines(text) or []
-    prefix = "- 実装commit: "
-    oids = [line.removeprefix(prefix).strip() for line in lines if line.startswith(prefix)]
-    return oids[0] if observation_only(text) and len(oids) == 1 else None
+    """再開記録の値が反映後の観測だけを残すとき、その実装commitを返す。  pyfltr: allow-comment"""
+    value = observation_record.read(text)
+    return value.commit if value is not None and value.observing else None
 
 
 def _capture(tree: pathlib.Path, args: list[str], *, prefix: tuple[str, ...] = ()) -> str | None:
@@ -118,16 +116,44 @@ def obsolete(
     if branch is None or (commit := observed_commit(text)) is None or not _OID.fullmatch(commit):
         return False
     options = _local_options(tree)
-    if options is None:
+    if options is None or (base := _base_head(tree, base_branch, options, local=local)) is None:
         return False
+    head, remote = base
+    return _integrated(tree, commit, branch, head, remote, options, deleted_only=True)
+
+
+def _base_head(
+    tree: pathlib.Path, base_branch: str | None, options: tuple[str, ...], *, local: bool = False
+) -> tuple[str, str] | None:
+    """統合先の先端のrefとremoteを返す。系統の指定がなければ、作業ツリーのupstreamを統合先とする。  pyfltr: allow-comment"""
     if base_branch is None:
         target = git_refs.resolve_branch(tree, git_fn=partial(_capture, prefix=options), upstream=True)
-        if target is None or target.remote is None:
-            return False
-        head, remote = target.ref, target.remote
-    else:
-        remote = _base_remote(tree, base_branch)
-        if remote is None:
-            return False
-        head = f"refs/heads/{base_branch}" if local or remote == "." else f"refs/remotes/{remote}/{base_branch}"
-    return _integrated(tree, commit, branch, head, remote, options, deleted_only=True)
+        return None if target is None or target.remote is None else (target.ref, target.remote)
+    remote = _base_remote(tree, base_branch)
+    if remote is None:
+        return None
+    return (f"refs/heads/{base_branch}" if local or remote == "." else f"refs/remotes/{remote}/{base_branch}"), remote
+
+
+_PUBLISHED: set[tuple[pathlib.Path, str | None, str]] = set()
+"""公開済みと確かめたcommit。`atk serve`が一覧のたびにgitを動かさないよう、プロセスの間だけ覚える。  pyfltr: allow-comment"""
+
+
+def published(tree: pathlib.Path, text: str, *, base_branch: str | None) -> bool:
+    """反映後の観測だけが残るWIの実装commitが、公開された系統の取得済みrefに含まれるかを返す。
+
+    確かめられない時は偽を返し、後続を待たせる。  pyfltr: allow-comment
+    """
+    commit = observed_commit(text)
+    if commit is None or not _OID.fullmatch(commit) or partial_record.follows_observation(text):
+        return False
+    key = (tree, base_branch, commit)
+    if key in _PUBLISHED:
+        return True
+    if not tree.is_dir() or (options := _local_options(tree)) is None:
+        return False
+    base = _base_head(tree, base_branch, options)
+    if base is None or _capture(tree, ["merge-base", "--is-ancestor", commit, base[0]], prefix=options) is None:
+        return False
+    _PUBLISHED.add(key)
+    return True

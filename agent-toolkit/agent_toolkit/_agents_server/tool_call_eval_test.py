@@ -96,7 +96,7 @@ async def test_start_series_through_registered_entrance(monkeypatch: pytest.Monk
     monkeypatch.setattr(logging_config, "current_server_instance", lambda: instance)
     monkeypatch.setattr(tool_call_metrics, "_LOG", tool_call_metrics._Log())
     launched = AsyncMock(return_value={"session_id": "s", "status": "running", "label": "eval"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=launched, start_explore=launched))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=launched))
     contract = tmp_path / "work-contract.md"
     contract.write_text("# 作業契約\n", encoding="utf-8")
     server = mcp_tools.mcp

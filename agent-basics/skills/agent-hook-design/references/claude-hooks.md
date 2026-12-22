@@ -10,7 +10,7 @@ Claude CodeとCodexにおけるhookの一次資料、matcherの評価規則、�
 
 ## モデル別の公式プロンプトガイド
 
-- Claude: [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)およびモデル別ガイド（[Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)、[Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)、[Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)、[Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)など）。
+- Claude: [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)（モデル別のガイドは、同じページの「Model-specific guidance」の表から対象モデルを選ぶ）。
 - OpenAI: [Prompt engineering](https://platform.openai.com/docs/guides/prompt-engineering)および[最新モデルのガイド](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices)（冒頭で対象モデルを確かめて読む）。
 
 ## matcher設定

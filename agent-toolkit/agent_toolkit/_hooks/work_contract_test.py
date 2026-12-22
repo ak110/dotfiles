@@ -21,7 +21,9 @@ def test_delegated_reread_resolves_the_path_delivered_at_start(monkeypatch: pyte
     )
     launch = SimpleNamespace(launch_info=SimpleNamespace(prompt=f"起動依頼\n\n{notice}"))
     monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
-    monkeypatch.setattr(session_registry, "resolve", lambda _session: SimpleNamespace(resume_info=launch, handoff_info=None))
+    monkeypatch.setattr(
+        session_registry, "resolve_conversation", lambda _session: SimpleNamespace(resume_info=launch, handoff_info=None)
+    )
     assert work_contract.record_path("session") == path
 
 

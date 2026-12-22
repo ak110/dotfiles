@@ -8,7 +8,7 @@ from typing import Literal
 from agent_toolkit._atk import config_repositories, config_settings, publisher
 from agent_toolkit._atk.loop import place_status, state_file
 from agent_toolkit._atk.wi import lease_owner
-from agent_toolkit._common import session_launchers, session_registry, session_state
+from agent_toolkit._common import session_launchers, session_state
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.loop import runner
 lazy from agent_toolkit._atk.wi import background_sync, sync
@@ -42,7 +42,7 @@ def _caller() -> Caller:
         session = pending.pop()
         if session in (state.get("supervisor_id"), state.get("orchestrator")):
             return "service"
-        parent = session_launchers.read_launcher(session_registry.registry_directory() / f"{session}.json")
+        parent = session_launchers.launcher_of(session)
         if parent and parent not in sessions:
             sessions.add(parent)
             pending.append(parent)

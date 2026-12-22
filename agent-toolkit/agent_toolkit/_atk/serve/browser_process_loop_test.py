@@ -97,14 +97,13 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
           return {
             status: box(status),
             rows: [...status.children].filter(row => row.getBoundingClientRect().height > 0).length,
-            content: {left: status.getBoundingClientRect().left + parseFloat(style.paddingLeft),
-              right: status.getBoundingClientRect().right - parseFloat(style.paddingRight)},
+            content: {left: box(tools).left, right: box(tools).right,
+              top: status.getBoundingClientRect().top + parseFloat(style.paddingTop)},
             paddingBottom: parseFloat(style.paddingBottom),
             borderBottom: parseFloat(style.borderBottomWidth),
             place: place && !place.hidden ? box(place) : null,
             headings: status.querySelectorAll("h1, h2, h3, h4, h5, h6").length,
             tools: box(tools),
-            toggles: [...tools.querySelectorAll(":scope > details > summary")].map(box),
             stamp: box(document.getElementById("process-loop-status-at")),
             summary: box(summary),
             overflow: summary.scrollWidth - summary.clientWidth,
@@ -130,12 +129,11 @@ def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
     assert len(items) == 2 and layout["overflow"] <= 1, layout
     place = layout["place"]
     wrapped = place and place["bottom"] <= items[0]["top"]
-    assert items[0]["top"] <= (place["bottom"] if wrapped else layout["status"]["top"]) + items[0]["height"], layout
+    assert items[0]["top"] <= (place["bottom"] if wrapped else layout["content"]["top"]) + items[0]["height"], layout
     if place:
         assert wrapped or items[0]["left"] >= place["right"], layout
         assert place["right"] <= layout["content"]["right"] + 1, layout
     assert tools["top"] >= max(item["bottom"] for item in items), layout
-    assert all(toggle["top"] < tools["bottom"] and toggle["bottom"] > tools["top"] for toggle in layout["toggles"]), layout
     if layout["stamp"]["height"]:
         assert layout["stamp"]["top"] < tools["bottom"] and layout["stamp"]["bottom"] > tools["top"], layout
     for previous, item in zip(items, items[1:], strict=False):

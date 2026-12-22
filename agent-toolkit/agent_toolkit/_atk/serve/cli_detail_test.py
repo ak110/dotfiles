@@ -73,7 +73,7 @@ def test_detail_with_frontmatter_only_returns_empty_body_html(tmp_path: pathlib.
 def test_detail_hides_only_the_structural_observation_end(tmp_path: pathlib.Path) -> None:
     end = observation_record.END
     raw = (
-        "---\ntype: awi\ntarget_repo: example/repo\nstate: inbox\n---\n\n"
+        "---\ntype: awi\ntarget_repo: example/repo\nstate: inbox\nobservation:\n  resume: reimplement\n---\n\n"
         f"## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n\n{end}\n\n"
         f"独立した追記\n\n- 再開区分: 反映後の観測だけが残る\n\n"
         f"```text\n{end}\n```\n\n## 処理結果\n\n{end}\n\n<b>HTMLの例</b>\n"

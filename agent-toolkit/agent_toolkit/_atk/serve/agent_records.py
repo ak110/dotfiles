@@ -7,7 +7,12 @@ from agent_toolkit._atk.serve import session_watch
 
 
 def agent_ids(roots: list[dict]) -> set[str]:
-    return {row["id"] for root in roots for row in (root, *root["children"])}
+    return {record_id(row) for root in roots for row in (root, *root["children"])}
+
+
+def record_id(row: dict) -> str:
+    """記録を探すIDを返す。runnerで動く担当だけは、担当のIDと会話のIDが違う。  pyfltr: allow-comment"""
+    return row.get("record_id") or row["id"]
 
 
 def locate_agent_records(
@@ -74,7 +79,7 @@ class AgentRecordIndex:
 def single_record(row: dict, records: dict[str, list[dict[str, str]]]) -> dict[str, str] | None:
     """行の識別子とエンジンに合う記録が1件に定まれば返す。  pyfltr: allow-comment"""
     engine = row.get("engine")
-    candidates = [record for record in records.get(row["id"], []) if not engine or engine == record["engine"]]
+    candidates = [record for record in records.get(record_id(row), []) if not engine or engine == record["engine"]]
     return candidates[0] if len(candidates) == 1 else None
 
 

@@ -1,0 +1,175 @@
+"""runnerの1回の実行の、前の残りの扱いと、接続の切り替え。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+from typing import Any
+
+import pytest
+
+from agent_toolkit._agents_server import claude, runner
+from agent_toolkit._common import agents_db, session_record_paths
+from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+_AGENT = "a2-one"
+
+
+def _create(cwd: pathlib.Path, **columns: Any) -> int:
+    with agents_db.connect() as connection:
+        message_id = agents_db.create(
+            connection,
+            agent_id=_AGENT,
+            owner_root="root",
+            owner_writer="root.json",
+            launcher=None,
+            parent_id=None,
+            cwd=str(cwd),
+            caller={"environment": dict(os.environ), "cwd": str(cwd)},
+            plugin_root="",
+            launch={"mode": "explore", "prompt": "作業", "model_type": "claude:haiku/low", "label": "l"},
+            row={
+                "turn_seq": 1,
+                "status": "running",
+                "engine": "claude",
+                "model": "haiku",
+                "effort": "low",
+                "model_type": "claude:haiku/low",
+                "label": "l",
+            },
+        )
+        if columns:
+            assignments = ", ".join(f"{name}=?" for name in columns)
+            connection.execute(f"UPDATE agents SET {assignments}", tuple(columns.values()))  # noqa: S608 -- 列名は試験が書く
+    return message_id
+
+
+def _state() -> Any:
+    with agents_db.connect() as connection:
+        return agents_db.agent(connection, _AGENT)
+
+
+def test_leftovers_are_checked_until_they_stop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    residual = ["pid 1"]
+    checked: list[str | None] = []
+    ran: list[str] = []
+
+    async def run(self: runner.Runner) -> None:
+        ran.append(self.run_id)
+
+    monkeypatch.setattr(runner, "stop_leftovers", lambda run_id: checked.append(run_id) or list(residual))
+    monkeypatch.setattr(runner.Runner, "run", run)
+    _create(tmp_path, state="active", conv_id="conversation", run_id="R1")
+    assert [runner.run(_AGENT), runner.run(_AGENT)] == [1, 1]
+    assert checked == ["R1", "R1"] and ran == [] and _state()["run_id"] == "R1"
+    residual.clear()
+    assert runner.run(_AGENT) == 0
+    assert checked[-1] == "R1" and len(ran) == 1
+
+
+def test_finished_run_leaves_detached_processes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    checked: list[str | None] = []
+    monkeypatch.setattr(runner, "stop_leftovers", lambda run_id: checked.append(run_id) or [])
+    message_id = _create(tmp_path)
+    with agents_db.connect() as connection:
+        agents_db.answer(connection, message_id, {})
+        agents_db.finish_turn(connection, _AGENT, turn_seq=1, row={"turn_seq": 1, "status": "completed"}, result=None)
+        agents_db.post(connection, _AGENT, "interrupt", {})
+        assert runner.run(_AGENT) == 0
+        agents_db.post(connection, _AGENT, "close", {})
+    assert runner.run(_AGENT) == 0
+    assert checked == [None, None] and _state()["state"] == "closed"
+
+
+@pytest.mark.parametrize("answered", [False, True])
+@pytest.mark.parametrize("record", ["missing", "empty"])
+def test_start_lost_before_its_input_was_recorded_is_reported(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answered: bool, record: str
+) -> None:
+    """依頼が会話に入ったと確かめられない起動を、続きの指示だけで進めない。  pyfltr: allow-comment"""
+    path = tmp_path / "record.jsonl"
+    path.write_text('{"type": "system"}\n', encoding="utf-8")
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: (path,) if record == "empty" else ())
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    message_id = _create(tmp_path, state="active", conv_id="conversation", run_id="R1")
+    with agents_db.connect() as connection:
+        agents_db.take(connection, message_id, "R1")
+        if answered:
+            agents_db.answer(connection, message_id, {})
+        assert runner.run(_AGENT) == 0
+        reports = agents_db.pending_reports(connection, [_AGENT])
+        response = json.loads(agents_db.message(connection, message_id)["response"])
+    if answered:
+        assert _state()["state"] == "done"
+        assert "確かめられない" in json.loads(reports[0]["body"])["error"]["message"]
+    else:
+        assert _state()["state"] == "closed" and "確かめられない" in response["error"]["message"]
+
+
+def test_handoff_lost_before_its_input_was_recorded_returns_to_the_previous_conversation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _id: ())
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    start = _create(tmp_path)
+    with agents_db.connect() as connection:
+        agents_db.update(connection, _AGENT, conv_id="previous", opening=start, resume={"saved": "previous"}, state="done")
+        agents_db.answer(connection, start, {})
+        before = _state()
+        request = agents_db.request_replacement(
+            connection,
+            _AGENT,
+            {},
+            owner_root="root",
+            owner_writer="root.json",
+            launcher=None,
+            parent_id=None,
+            caller=None,
+            plugin_root="",
+        )
+        assert request is not None
+        agents_db.take(connection, request, "R1")
+        agents_db.update(connection, _AGENT, conv_id="lost", opening=request, resume={"saved": "lost"}, state="active")
+        assert runner.run(_AGENT) == 0
+        response = json.loads(agents_db.message(connection, request)["response"])
+        assert "確かめられない" in response["error"]["message"] and agents_db.open_requests(connection, _AGENT) == []
+    assert [_state()[name] for name in ("state", "conv_id", "resume")] == [
+        before[name] for name in ("state", "conv_id", "resume")
+    ]
+
+
+def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    observe_stopping_subscriptions()
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
+    options_seen: list[Any] = []
+
+    def factory(options: Any) -> FakeClaudeClient:
+        options_seen.append(options)
+        identifier = options.resume or "conversation"
+        if len(options_seen) == 1:
+            messages = [SystemMessage(identifier), ResultMessage("Credit balance is too low", is_error=True)]
+        else:
+            messages = [SystemMessage(identifier), AssistantMessage("再開"), ResultMessage("状態: completed\n結果: 完了")]
+        return FakeClaudeClient([messages])
+
+    def backend(self: runner.RunnerManager, engine: str) -> Any:
+        if engine not in self._backends:
+            self._backends[engine] = claude.ClaudeServerManager(
+                self.sessions, self._condition, client_factory=factory, publish_registry=False
+            )
+        return self._backends[engine]
+
+    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    _create(tmp_path)
+    assert runner.run(_AGENT) == 0
+    with agents_db.connect() as connection:
+        (report,) = agents_db.pending_reports(connection, [_AGENT])
+    assert json.loads(report["body"])["status"] == "completed"
+    assert options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
+    assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume == _state()["conv_id"]

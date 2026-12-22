@@ -40,6 +40,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.launch_prompts import resource_prefix
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.state import SessionState, begin_reply
+from agent_toolkit._agents_server.state_resume import NEW_INSTRUCTION
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
@@ -223,7 +224,7 @@ class ClaudeTurns(ClaudeRuntime):
         query: Callable[..., Awaitable[None]] | None,
         reloader: ClaudePluginReloader | SdkResource | None,
     ) -> Any:
-        command_kind, prompt, future, child_delivery, payg = command
+        command_kind, prompt, future, child_delivery, payg, new_instruction = command
         if command_kind == "plugin_reload":
             if not future.done():
                 future.set_result(("plugins_pending", None))
@@ -305,7 +306,8 @@ class ClaudeTurns(ClaudeRuntime):
                     await self._finalize_pending_result(session)
                     previous_result = session.previous_result()
                 if kind == "reply":
-                    begin_reply(session, preserve_waits=held is not None)
+                    with NEW_INSTRUCTION.set(new_instruction):
+                        begin_reply(session, preserve_waits=held is not None)
                     if child_delivery is not None:
                         child_delivery.reply_key = (session.turn_seq, session.started_at)
                 # 前のturnの確定の後、送る直前に結び付ける。送れなかった仮計上は取り消す。  pyfltr: allow-comment

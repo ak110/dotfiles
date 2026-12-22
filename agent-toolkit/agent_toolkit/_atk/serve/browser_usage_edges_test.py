@@ -65,7 +65,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly.locator(".metric-percent")).to_have_text("使用率 不明")
+        await expect(weekly.locator(".metric-percent")).to_have_text("不明")
         await expect(weekly).not_to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
@@ -146,7 +146,7 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     await expect(short.get_by_role("progressbar")).to_have_attribute("data-warning", "")
     # pyfltr: allow-comment 期間の分からない枠は見込みを計算できないため、見込みと到達の表示を出さない。
     unknown = rows.filter(has=page.get_by_role("heading", name="Daily Requests", exact=True))
-    await expect(unknown.locator(".metric-percent")).to_have_text("使用率 100%")
+    await expect(unknown.locator(".metric-percent")).to_have_text("100%")
     await expect(unknown.locator("p.metric-warning")).to_have_count(0)
     await expect(unknown.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
 
@@ -191,14 +191,14 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
     await expect(rows.filter(has=page.locator('h5[id*="%22expired%22"]'))).to_have_count(0)
     for scope, reached in (("rejected", True), ("missing", False)):
         row = rows.filter(has=page.locator(f'h5[id*="%22{scope}%22"]'))
-        await expect(row.locator(".metric-percent")).to_have_text("使用率 不明")
+        await expect(row.locator(".metric-percent")).to_have_text("不明")
         await expect(row.get_by_role("progressbar")).to_have_count(0)
         await expect(row.locator("summary")).to_have_count(0)
         await expect(row.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(row.get_by_text("上限に到達", exact=True)).to_have_count(int(reached))
         await expect(row.locator('.metric-track[data-period="five-hour"]')).to_have_count(1)
     unscheduled = rows.filter(has=page.locator('h5[id*="%22unscheduled%22"]'))
-    await expect(unscheduled.locator(".metric-percent")).to_have_text("使用率 不明")
+    await expect(unscheduled.locator(".metric-percent")).to_have_text("不明")
     # pyfltr: allow-comment 期間のある枠は時刻が分からなくても次回リセットの行を残し、不明と示す。
     await expect(unscheduled.get_by_text("次回リセット", exact=True)).to_be_visible()
     await expect(unscheduled.locator(".metric-details dd")).to_have_text("不明")

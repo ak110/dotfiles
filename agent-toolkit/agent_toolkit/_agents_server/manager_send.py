@@ -413,7 +413,7 @@ class ManagerSend(manager_start.ManagerStart):
             if reason == "usage_limit"
             else [
                 candidate
-                for candidate in self.sessions.values()
+                for candidate in await self._peers()
                 if candidate.session_id != current.session_id
                 and candidate.cwd == current.cwd
                 and candidate.launch_kind == current.launch_kind
@@ -421,10 +421,8 @@ class ManagerSend(manager_start.ManagerStart):
                     (codex_fallback and candidate.engine != "codex")
                     or ((candidate.engine, candidate.model, candidate.effort) == previous_head) == match_previous_head
                 )
-                and candidate.model_output_observed
-                and candidate.error is None
-                and candidate.api_error is None
-                and display_time.iso_sort_key(candidate.last_model_response_at) > display_time.iso_sort_key(current.started_at)
+                and candidate.responded_at is not None
+                and display_time.iso_sort_key(candidate.responded_at) > display_time.iso_sort_key(current.started_at)
             ]
         )
         if not observations and quota is None:

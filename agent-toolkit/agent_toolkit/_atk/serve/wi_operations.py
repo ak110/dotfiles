@@ -7,6 +7,7 @@ import pathlib
 import shlex
 import subprocess
 import threading
+import typing
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import entry_index
@@ -17,6 +18,7 @@ from agent_toolkit._atk.serve.wi_presentation import BatchResult as BatchResult
 from agent_toolkit._atk.serve.wi_presentation import Detail as Detail
 from agent_toolkit._atk.serve.wi_presentation import JsonObject as JsonObject
 from agent_toolkit._atk.serve.wi_presentation import ListEntry as ListEntry
+from agent_toolkit._atk.serve.wi_presentation import NotificationEntry as NotificationEntry
 from agent_toolkit._atk.serve.wi_presentation import QueueRow as QueueRow
 from agent_toolkit._atk.serve.wi_presentation import WebApiInputError as WebApiInputError
 from agent_toolkit._atk.serve.wi_presentation import _awaiting_observation as _awaiting_observation
@@ -42,6 +44,7 @@ from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import deferred_merge as wi_deferred_merge
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import lease_owner as wi_lease_owner
@@ -89,7 +92,7 @@ _WINDOWS = os.name == "nt"
 """案内するコマンドをWindowsのコマンドライン規則で引用するか。"""
 
 
-def _display_order(item: _OwnedEntry) -> tuple[int, str]:
+def _display_order(item: _Entry) -> tuple[int, str]:
     """新しい順の一覧で、終わっていないhighを先頭、lowを末尾に置く。  pyfltr: allow-comment"""
     priority = item.get("priority")
     if priority == "high" and item["state"] in wi_constants.WI_ACTIVE_STATES:
@@ -132,6 +135,48 @@ def git_failure_next_action(root: pathlib.Path) -> str:
         "原因を解消してからWI画面の「今すぐ同期」で再試行する。"
         "解決できない場合は、表示内容・対象・確認結果をdotfilesの作者へ報告する"
     )
+
+
+class _NoticePath(typing.TypedDict, total=False):
+    notice_path: str
+
+
+def _cached_entry(indexed: entry_index.IndexedEntry) -> _Entry:
+    key = (indexed.state, indexed.path.name, indexed.updated_at)
+    cached: tuple[tuple[str, str, str], _Entry] | None = indexed.derived.get(_LIST_ENTRY_KEY)
+    if cached is None or cached[0] != key:
+        cached = (
+            key,
+            _entry(
+                indexed.path,
+                indexed.kind or "unknown",
+                indexed.state,
+                indexed.text,
+                indexed.metadata,
+                indexed.body,
+                indexed.updated_at,
+            ),
+        )
+        indexed.derived[_LIST_ENTRY_KEY] = cached
+    return cached[1]
+
+
+def queue_row(row: entry_index.IndexedEntry, ready: collections.abc.Collection[str]) -> QueueRow:
+    """`status`と`snapshot`が積み残しを同じ行から数えるため1か所に置く。  pyfltr: allow-comment"""
+    return {
+        "filename": row.path.name,
+        "kind": row.kind or "unknown",
+        "state": row.state,
+        "ready": row.path.name in ready,
+        "merge_branch": bool(row.metadata.get("merge_branch")),
+        "depends_on": row.metadata.get("depends_on"),
+        "cooldown_until": row.metadata.get("cooldown_until"),
+        "in_process_loop": row.state == wi_constants.WI_STATE_PROCESSING and wi_lease_owner.held_by_process_loop(row.metadata),
+        "observation_only": wi_deferred_merge.observation_only(row.text),
+        "answered": wi_uwi_scan.is_uwi_answered(row.text)
+        if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
+        else None,
+    }
 
 
 def state_counts(rows: list[ListEntry]) -> dict[str, int]:
@@ -278,26 +323,11 @@ class Operations:
                 if not all(any(term in value for value in search_values) for term in query_terms):
                     continue
 
-            entry_key = (indexed.state, indexed.path.name, indexed.updated_at)
-            cached_entry: tuple[tuple[str, str, str], _Entry] | None = indexed.derived.get(_LIST_ENTRY_KEY)
-            if cached_entry is None or cached_entry[0] != entry_key:
-                cached_entry = (
-                    entry_key,
-                    _entry(
-                        indexed.path,
-                        indexed.kind or "unknown",
-                        indexed.state,
-                        indexed.text,
-                        metadata,
-                        indexed.body,
-                        indexed.updated_at,
-                    ),
-                )
-                indexed.derived[_LIST_ENTRY_KEY] = cached_entry
-            if filters.get("view") == "normal" and cached_entry[1]["awaiting_observation"] is True:
+            entry = _cached_entry(indexed)
+            if filters.get("view") == "normal" and entry["awaiting_observation"] is True:
                 continue
             # 判断待ちは回答を待つUWIと、ユーザーが確認するまで残す報告・返事を出す。  pyfltr: allow-comment
-            if waiting and cached_entry[1]["answered"] is None and not cached_entry[1]["report"]:
+            if waiting and entry["answered"] is None and not entry["report"]:
                 continue
 
             processable = indexed.state in wi_constants.WI_PROCESSABLE_STATES
@@ -310,12 +340,8 @@ class Operations:
                 short_name = repo_names.get(repo_id or item_target_repo)
             result.append(
                 {
-                    **cached_entry[1],
-                    **(
-                        {"notice_path": indexed.path.relative_to(self.private_notes).as_posix()}
-                        if indexed.kind == wi_constants.WI_TYPE_UWI
-                        else {}
-                    ),
+                    **entry,
+                    **self._notice_path(indexed),
                     **({"target_repo_name": short_name} if short_name else {}),
                     **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
                     "ready": processable and filename in ready,
@@ -331,6 +357,11 @@ class Operations:
         if waiting:
             return sorted(result, key=lambda item: str(item["filename"])), warnings
         return sorted(result, key=_display_order, reverse=True), warnings
+
+    def _notice_path(self, indexed: entry_index.IndexedEntry) -> _NoticePath:
+        if indexed.kind != wi_constants.WI_TYPE_UWI:
+            return {}
+        return {"notice_path": indexed.path.relative_to(self.private_notes).as_posix()}
 
     def _divisions(self, snapshot: tuple[wi_entries.EntryRecord, ...], branch_registry: wi_branches.Registry) -> dict[str, str]:
         """登録した対象ごとの区分。一覧の件数は区分を数えるだけにし、同じ条件をここで組み立てない。  pyfltr: allow-comment"""
@@ -359,24 +390,7 @@ class Operations:
             resolver_cache=resolver_cache,
         )
         ready = listing_candidates.selection_names(snapshot, readiness)
-        return [
-            {
-                "filename": row.path.name,
-                "kind": row.kind or "unknown",
-                "state": row.state,
-                "ready": row.path.name in ready,
-                "merge_branch": bool(row.metadata.get("merge_branch")),
-                "depends_on": row.metadata.get("depends_on"),
-                "cooldown_until": row.metadata.get("cooldown_until"),
-                "elsewhere": row.state == wi_constants.WI_STATE_PROCESSING
-                and wi_lease_owner.held_elsewhere(row.metadata, process_loop=True),
-                "answered": wi_uwi_scan.is_uwi_answered(row.text)
-                if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
-                else None,
-            }
-            for row in entries
-            if row.state in wi_constants.WI_ACTIVE_STATES
-        ], warnings
+        return [queue_row(row, ready) for row in entries if row.state in wi_constants.WI_ACTIVE_STATES], warnings
 
     def entries_with_warnings(
         self,
@@ -384,8 +398,14 @@ class Operations:
     ) -> tuple[list[ListEntry], list[dict[str, str]]]:
         return self._entries(filters)
 
-    def notification_entries(self) -> tuple[list[ListEntry], list[dict[str, str]]]:
-        entries, warnings = self.entries_with_warnings({"type": "all", "status": "active", "answered": "all"})
+    def notification_entries(self) -> tuple[list[NotificationEntry], list[dict[str, str]]]:
+        """数秒ごとに呼ばれるため、一覧と違い、着手できるかを計算しない。  pyfltr: allow-comment"""
+        scanned, warnings = self._entry_index.scan(wi_constants.WI_STATES)
+        entries: list[NotificationEntry] = sorted(
+            ({**_cached_entry(row), **self._notice_path(row)} for row in scanned if row.state in wi_constants.WI_ACTIVE_STATES),
+            key=_display_order,
+            reverse=True,
+        )
         warnings = [
             {**warning, "notice_path": pathlib.Path(warning["path"]).relative_to(self.private_notes).as_posix()}
             if "unreadable_directory" not in warning

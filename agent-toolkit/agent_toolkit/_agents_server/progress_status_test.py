@@ -690,21 +690,14 @@ def test_processing_observation_waits_until_its_deadline_regardless_of_assignmen
         session_registry.ProcessIdentity(4242, 1.0),
         now - datetime.timedelta(days=2),
     )
-    observation = "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
-    body = "# WI\n\n"
+    metadata = _owned(owner)
     if record != "empty":
-        body += observation
+        observation = {"resume": "reimplement" if record == "replan" else "observe"}
         if deadline_delta is not None:
-            body += f"- 確認期限: {(now + datetime.timedelta(seconds=deadline_delta)).isoformat()}\n"
+            observation["deadline"] = (now + datetime.timedelta(seconds=deadline_delta)).isoformat()
         if record == "invalid":
-            body += "- 確認期限: 2026-12-14 12:00 JST\n"
-        if record == "replan":
-            body += "\n## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n"
-        elif record == "reflected-record":
-            assert deadline_delta is not None
-            body += "\n" + observation
-            body += f"- 確認期限: {(now + datetime.timedelta(seconds=deadline_delta)).isoformat()}\n"
-            body += "- 観測環境: euryale\n"
+            observation["deadline"] = "2026-12-14 12:00 JST"
+        metadata["observation"] = observation
     completed = now - datetime.timedelta(days=1)
     adopted = [
         (
@@ -718,7 +711,7 @@ def test_processing_observation_waits_until_its_deadline_regardless_of_assignmen
     ]
     scope = RepositorySnapshot(
         repo,
-        ((tmp_path / wi, repo.repo_id, serialize_frontmatter(_owned(owner), body), "processing", "awi"), *adopted),
+        ((tmp_path / wi, repo.repo_id, serialize_frontmatter(metadata, "# WI\n"), "processing", "awi"), *adopted),
         ReadinessResult(),
         tmp_path,
     )
@@ -902,18 +895,20 @@ def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_atte
         (tmp_path / name, repo.repo_id, "---\ntype: awi\nstate: inbox\n---\n# WI\n", "inbox", "awi") for name in waiting
     )
     far = [f"20261220-100000-{index:03}.md" for index in range(30)]
-    observation = "# WI\n\n## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
     held = tuple(
         (
             tmp_path / name,
             repo.repo_id,
             serialize_frontmatter(
-                _owned(
-                    lease.Owner(
-                        f"{index:016}", "far", lease.Kind.DELEGATE, f"lane-{index}", None, now - datetime.timedelta(days=2)
-                    )
-                ),
-                observation,
+                {
+                    **_owned(
+                        lease.Owner(
+                            f"{index:016}", "far", lease.Kind.DELEGATE, f"lane-{index}", None, now - datetime.timedelta(days=2)
+                        )
+                    ),
+                    "observation": {"resume": "observe"},
+                },
+                "# WI\n",
             ),
             "processing",
             "awi",

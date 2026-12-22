@@ -28,7 +28,7 @@ from agent_toolkit._atk.loop.snapshot_lanes import _active_wis as _active_wis
 from agent_toolkit._atk.loop.snapshot_lanes import _age_seconds as _age_seconds
 from agent_toolkit._atk.loop.snapshot_lanes import _collect_lanes as _collect_lanes
 from agent_toolkit._atk.loop.snapshot_lanes import _lane_row as _lane_row
-from agent_toolkit._atk.serve import entry_index, process_loop_status
+from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
@@ -297,24 +297,14 @@ def scan_queue(
             and not wi_uwi_scan.is_uwi_answered(row.text)
         ):
             unanswered_uwi += 1
-    rows = [
-        {
-            "filename": row.path.name,
-            "kind": row.kind,
-            "state": row.state,
-            "ready": row.path.name in ready_set,
-            "merge_branch": bool(row.metadata.get("merge_branch")),
-            "depends_on": row.metadata.get("depends_on"),
-            "cooldown_until": row.metadata.get("cooldown_until"),
-            "elsewhere": row.state == "processing" and lease.held_elsewhere(row.metadata, process_loop=True),
-        }
-        for row in entries
-        if row.state in wi_constants.WI_ACTIVE_STATES
-    ]
     return {
         "repositories": repositories,
         "backlog_regular": (
-            process_loop_status.backlog_of(notes, rows, here.assigned if here.lanes_readable else None, now)
+            process_loop_status.backlog_of(
+                notes,
+                [wi_operations.queue_row(row, ready_set) for row in entries if row.state in wi_constants.WI_ACTIVE_STATES],
+                now,
+            )
             if include_backlog
             else None
         ),

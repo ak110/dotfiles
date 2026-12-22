@@ -8,7 +8,8 @@ WIの待機手段・所有押さえ・主要frontmatterキーの動作を示す�
 
 | 待つ対象 | 設定方法 | 選定への復帰条件 |
 | --- | --- | --- |
-| 先行WIの成果 | `atk wi set-dependencies <WI> --add <先行WI>` | 先行WI終了後 |
+| 先行WIの成果 | `atk wi set-dependencies <WI> --add <先行WI>` | 先行WI終了後。同じリポジトリの先行は、実装が公開され、反映後の観測だけが残った時も復帰 |
+| 先行WIの観測の結果 | 上の依存＋`atk wi edit <WI> --recheck`（本文`## 再確認の手順`に、見る結果を書く） | 先行WI終了後（再確認の期限が過ぎても待つ） |
 | 既知の到来時刻 | `--cooldown-until <時差付きISO時刻> --cooldown-reason <根拠>`（3回目見送りは拒否） | 期限到来後 |
 | 時刻不明の外部事象 | `--recheck`＋本文`## 再確認の手順` | 24時間後の再判定時 |
 | ユーザーの回答・認可 | 事前承認型UWI保存＋元項目への`depends_on`追加 | UWI終了後 |

@@ -14,9 +14,10 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import sqlite3
 from collections.abc import Mapping
 
-from agent_toolkit._common import session_layout, session_registry
+from agent_toolkit._common import agents_db, session_layout, session_registry
 
 _SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
 _CHAIN_LIMIT = 32
@@ -73,7 +74,9 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
                 continue
             if _inside(pathlib.Path(info.cwd).resolve(), top):
                 candidates.append((path.stem, info.launch_info.label or ""))
-    except OSError as error:
+        launched = agents_db.launched()
+        own_conversations = frozenset() if own is None else agents_db.same_worker(own)
+    except (OSError, sqlite3.Error) as error:
         return Finding(warning=f"委譲先の共有状態を読めないため、同じ作業ツリーで稼働中の委譲先を確かめていません: {error}")
     unreadable_warning = (
         "委譲先の共有状態の一部を読めないため、そのセッションが同じ作業ツリーで稼働中の委譲先かを確かめていません: "
@@ -81,6 +84,13 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
         if unreadable
         else None
     )
+    runner_children = tuple(
+        (agent.agent_id, agent.label)
+        for agent in launched
+        if agent.launcher in own_conversations and agent.working and _inside(pathlib.Path(agent.cwd).resolve(), top)
+    )
+    if runner_children:
+        return Finding(blocking=runner_children, warning=unreadable_warning)
     if not candidates:
         return Finding(warning=unreadable_warning)
     if own is None:

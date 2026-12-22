@@ -172,7 +172,7 @@ def test_publisher_started_by_the_orchestrator_blocks_the_launch(
     del repo
     rows = [{"session_id": "child", "label": "release-0300", "status": "running"}]
     monkeypatch.setattr(schedule.children, "atk", lambda *_a, **_kw: _listing(rows))
-    monkeypatch.setattr(schedule.session_registry, "resolve", lambda _session: Mock(resume_info=None))
+    monkeypatch.setattr(schedule.publication_workers.session_registry, "resolve", lambda _session: Mock(resume_info=None))
     ops = _Submitted(tmp_path, supervisor_records.Launch("started", "publication"))
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
     assert not ops.keys and "公開担当の終了待ち" in schedule.history(tmp_path)[0]

@@ -188,21 +188,27 @@
     "agents-delegation": {
       "summary": "agents_serverで委譲先を起動し、継続・交代させ、終了をatk agents waitで受け取る",
       "entry": "MCPのstart / send_message、atk agents start / wait",
-      "state": "管理サービスの世代とセッションの登録簿、状態ファイル、待機の記録、保持した結果",
+      "state": "管理サービスの世代とセッションの登録簿、状態ファイル、待機の記録、保持した結果、runnerの担当のDB",
       "owners": [
         "agent-toolkit/agent_toolkit/_agents_server/**",
+        "agent-toolkit/agent_toolkit/_common/agents_db.py",
+        "agent-toolkit/agent_toolkit/_common/opencode_records.py",
         "agent-toolkit/agent_toolkit/agents_server_mcp.py",
         "agent-toolkit/mcp.json"
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py::test_start_followup_handoff_and_wait",
+        "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_start_followup_wait_and_stop",
+        "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_every_engine_runs_and_continues_on_the_new_side",
+        "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_handoff_replaces_the_conversation_and_keeps_the_agent",
         "agent-toolkit/agent_toolkit/_agents_server/mcp_stdio_test.py::test_stdio_lists_tools_and_returns_tool_results",
         "agent-toolkit/agent_toolkit/_agents_server/tool_commands_test.py::test_cli_passes_mcp_arguments_and_prints_mcp_result"
       ],
       "formal_verification": [
         "rotation-receipt-interleavings",
         "forward-reconnect-interleavings",
-        "service-update-interleavings"
+        "service-update-interleavings",
+        "runner-agent-interleavings"
       ]
     },
     "hook-delivery": {

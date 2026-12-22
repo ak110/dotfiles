@@ -31,6 +31,7 @@ from agent_toolkit._common.session_registry_records import (
     interrupted_turns_payload,
     interruption_error,
     optional_model_override_record,
+    parse_resume_info,
     payload_server_instances,
     recorded_interrupted_turns,
     recorded_owner_root,
@@ -55,6 +56,7 @@ from agent_toolkit._common.session_registry_state import (
     released_source,
 )
 from agent_toolkit._common.startup_features import StartupProfile
+lazy from agent_toolkit._common import agents_db
 
 __all__ = [
     "ACTIVE_PHASES",
@@ -410,6 +412,8 @@ def resolve(
     `MISSING`・`RELEASED`は所有側の解放のほか7日の掃引でも生じ、終了結果の有無とは独立するため、呼び出し側は結果の有無を結果ファイルで判定する。
     """
     validate_session_id(session_id)
+    if agents_db.is_agent_id(session_id):
+        return _resolve_runner_agent(session_id, state_root)
     path = registry_directory(state_root) / f"{session_id}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8")) if load_payload is None else load_payload(path)
@@ -421,6 +425,44 @@ def resolve(
     if include_recorded_at and isinstance(payload, dict) and isinstance(updated_at := payload.get("updated_at"), str):
         return dataclasses.replace(resolution, recorded_at=updated_at)
     return resolution
+
+
+def resolve_conversation(session_id: str, *, state_root: pathlib.Path | None = None) -> SessionResolution:
+    """会話のIDから、どちらの側の担当の状態も解決する。会話を再開する処理では使わない。  pyfltr: allow-comment
+
+    runnerの担当は会話のIDでは登録簿に現れない。`resolve`で解決すると、管理サービスが同じ会話を別に再開できてしまう。
+    """
+    resolution = resolve(session_id, state_root=state_root)
+    if resolution.state is not Resolution.MISSING or (agent_id := agents_db.seat(session_id, state_root)) is None:
+        return resolution
+    return _resolve_runner_agent(agent_id, state_root)
+
+
+def _resolve_runner_agent(agent_id: str, state_root: pathlib.Path | None) -> SessionResolution:
+    """runnerで動く担当は登録簿に書かれないため、同じ形の解決結果をDBの状態から返す。  pyfltr: allow-comment"""
+    if not agents_db.exists(state_root):
+        return SessionResolution(Resolution.MISSING)
+    with agents_db.connect(state_root) as connection:
+        selected = agents_db.agent(connection, agent_id)
+        if selected is None:
+            return SessionResolution(Resolution.MISSING)
+        row = agents_db.public_row(connection, selected)
+        state = (
+            Resolution.RELEASED
+            if selected["state"] == "closed"
+            else Resolution.RUNNING
+            if agents_db.working(connection, selected)
+            else Resolution.TERMINAL
+        )
+    return SessionResolution(
+        state,
+        parse_resume_info(row),
+        released_reason="stopped" if state is Resolution.RELEASED else None,
+        released_at=selected["updated_at"] if state is Resolution.RELEASED else None,
+        recorded_turn_seq=row["turn_seq"],
+        owner_root_session_id=selected["owner_root"],
+        recorded_at=selected["updated_at"],
+    )
 
 
 def release(

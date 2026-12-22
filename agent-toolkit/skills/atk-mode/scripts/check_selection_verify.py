@@ -9,7 +9,6 @@ from agent_toolkit._agents_server import admission as _admission
 from agent_toolkit._atk import selection_resume, selection_validation
 from agent_toolkit._atk.wi import frontmatter as _wi_frontmatter
 from agent_toolkit._atk.wi import observation_record as _wi_observation
-from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import selection as _selection
@@ -34,26 +33,21 @@ from check_selection_loading import (
 )
 
 _NEXT_MISSING_BODY = "`atk wi list`の出力で対象のWIファイル名を確かめ、選定の`WI`をprivate-notesにあるファイル名へ直す"
-_OBSERVATION_RESUME = OBSERVATION_ONLY_RESUME_LINE.removeprefix("- 再開区分: ")
+_OBSERVATION_RESUME = _wi_observation.RESUME_LABELS[_wi_observation.RESUME_OBSERVE]
 _OBSERVATION_POSITION = re.compile(rf"{_OBSERVATION_RESUME}（再開記録: .+?、計画: (.+)）")
 
 
 def _observation_assignment_error(name: str, body: str, position: object) -> Violation | None:
-    record = _wi_observation.latest_lines(body)
-    mode = next((line.rstrip() for line in record or () if line.strip()), "")
+    record = _wi_observation.read(body)
     value = position.strip() if isinstance(position, str) else ""
-    if mode != OBSERVATION_ONLY_RESUME_LINE:
+    if record is None or not record.observing:
         if value.startswith(_OBSERVATION_RESUME):
             return Violation(
-                f"{name}: 再開位置は観測のみだが、本文の最後の再開記録は観測のみではない",
-                next_action="本文の最後の再開記録を確かめ、再開位置から観測のみの指定を外す",
+                f"{name}: 再開位置は観測のみだが、WIの再開記録は観測のみではない",
+                next_action="`atk wi show`でWIのfrontmatterの`observation`を確かめ、再開位置から観測のみの指定を外す",
             )
         return None
-    recorded_plan = next(
-        (line.strip().removeprefix("- 計画:").strip() for line in record or () if line.strip().startswith("- 計画:")),
-        "",
-    )
-    target_plan = recorded_plan.strip("`")
+    target_plan = (record.plan or "").strip().strip("`")
     form = f"{_OBSERVATION_RESUME}（再開記録: AWI本文の最後の再開記録、計画: {target_plan}）"
     if target_plan and (match := _OBSERVATION_POSITION.fullmatch(value)):
         entered_plan = match[1].strip().strip("`")
@@ -68,11 +62,11 @@ def _observation_assignment_error(name: str, body: str, position: object) -> Vio
             except ValueError:
                 pass
     return Violation(
-        f"{name}: 再開位置が本文の最後の観測再開記録と一致しない: {value or 'なし'}",
+        f"{name}: 再開位置がWIの再開記録と一致しない: {value or 'なし'}",
         next_action=(
-            f"再開位置を「{form}」の形にし、本文に保存した計画を同じ値で指定する"
+            f"再開位置を「{form}」の形にし、再開記録に保存した計画を同じ値で指定する"
             if target_plan
-            else "本文の最後の観測再開記録に保存元の計画または「計画なし」を記録してから再開位置を指定する"
+            else "`atk wi record-observation <WI> --plan`で保存元の計画か「計画なし」を記録してから再開位置を指定する"
         ),
     )
 

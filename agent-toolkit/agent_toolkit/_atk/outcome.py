@@ -53,6 +53,7 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk wi reject",
         "atk wi rm",
         "atk wi edit",
+        "atk wi record-observation",
         "atk wi set-dependencies",
         "atk wi answer",
         "atk wi reply",
