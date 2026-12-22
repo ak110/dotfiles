@@ -439,6 +439,9 @@ async def resolve_text(
         spec = next((item for item in context.roots if item.source_id == source_id), None)
         target = await run_sync_operation(resolve_under_root, spec.path, rel, spec.source_id) if spec is not None else None
         if target is None:
+            if spec is not None:
+                # 画面は直後に一覧を取り直し、監視の通知はその後に届くことがある。  pyfltr: allow-comment
+                context.local_scans.mark_changed(spec.path)
             raise PlanFileError(404, "not found")
         return await read_thread.run(_read_text, target)
     if not is_safe_remote_relpath(rel):
