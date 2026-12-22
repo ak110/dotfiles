@@ -162,6 +162,46 @@ def test_draining_place_refuses_new_lanes_and_unstarted_wis(
     assert start(fourth) == 0, "人の会話は対象にしない"
 
 
+@pytest.mark.cpu_limit(3.0, reason="実Gitのレーンと実際のWIファイルで、新しいレーンの拒否を確かめる。")
+@pytest.mark.usefixtures("own_process_tree")
+def test_requested_stop_refuses_only_new_lanes_of_the_loop(
+    directory: pathlib.Path,
+    notes: pathlib.Path,
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_awi(notes, _FIRST)
+    write_awi(notes, _SECOND)
+    git_repository.commit_all(notes, "WI")
+    claims._converse(monkeypatch, "parent")  # noqa: SLF001
+    code, _, stderr = claims._create(capsys, repo, _FIRST)  # noqa: SLF001
+    assert code == 0, stderr
+    (directory / "stop.json").write_text("{}", encoding="utf-8")
+    new = [
+        "lane",
+        "create",
+        "--repo",
+        str(repo),
+        "--base-branch",
+        "main",
+        "--lane",
+        "lane-20261207-100000-002",
+        "--wi",
+        _SECOND,
+    ]
+    with pytest.raises(SystemExit) as result:
+        atk.main(new)
+    assert result.value.code != 0 and "停止を求められている" in capsys.readouterr().err
+    code, _, stderr = claims._create(capsys, repo, _FIRST)  # noqa: SLF001
+    assert code == 0, f"既存のレーンの同じ引数の再実行は通す: {stderr}"
+
+    claims._converse(monkeypatch, "human")  # noqa: SLF001
+    with pytest.raises(SystemExit) as result:
+        atk.main(new)
+    assert result.value.code == 0, "人の会話は対象にしない"
+
+
 @pytest.mark.cpu_limit(3.0, reason="実Gitのレーンと実際のWIファイルで、残る仕事を集める。")
 @pytest.mark.usefixtures("own_process_tree")
 def test_remaining_work_is_collected_and_unknown_parts_are_not_read_as_done(

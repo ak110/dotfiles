@@ -276,7 +276,10 @@ async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch
         assert usage_control.review_due()
         assert "credits" not in _refs()
         if trial == 0:
-            monkeypatch.setattr(time, "time", lambda: now + 1210)
+            # 見直しの時刻（1200秒後）を過ぎても外したままにし、6時間後に再び試す。  # pyfltr: allow-comment
+            monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 - 60)
+            assert "credits" not in _refs()
+            monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 + 60)
     assert _main(tmp_path, "config", "set", _KEY, "dummy-other") == 0
     assert "credits" in _refs()
     assert _main(tmp_path, "config", "set", _KEY, "--clear") == 0

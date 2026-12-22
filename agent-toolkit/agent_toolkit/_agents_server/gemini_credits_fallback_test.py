@@ -260,13 +260,15 @@ async def test_without_usable_credits_exhausted_candidate_is_still_excluded(
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
-def test_rejection_is_released_after_the_next_review(monkeypatch: pytest.MonkeyPatch) -> None:
-    """完成条件2: 402の除外は次の定期点検の後に解け、特典の経路を再び並べる。  pyfltr: allow-comment"""
+def test_rejection_is_released_after_six_hours(monkeypatch: pytest.MonkeyPatch) -> None:
+    """完成条件2: 402の除外は6時間で解け、特典の経路を再び並べる。  pyfltr: allow-comment"""
     config_settings.save_config({"gemini_credits_api_key": _KEY})
     now = time.time()
     _reject_credits()
     assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription",)
-    monkeypatch.setattr(time, "time", lambda: now + 1810)
+    monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 - 60)
+    assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription",)
+    monkeypatch.setattr(time, "time", lambda: now + 6 * 3600 + 60)
     assert config_resolution.agy_payments(_GEMINI[1]) == ("subscription", "credits")
 
 

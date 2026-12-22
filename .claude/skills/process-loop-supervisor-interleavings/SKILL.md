@@ -1,5 +1,5 @@
 ---
-verified-digest: 9274829a31e5756a4ac5cc9a68a11c6f3b5102dbaa5eda3ccd2b2e307a31bbce
+verified-digest: 07f60acc493d8b14f46880373aecf07a858b51b6465feb299472cc92673caba1
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -162,9 +162,9 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 
 | 範囲 | 点検の回数の上限 | 出来事と失敗の数の上限 | 実行した点検 |
 | --- | ---: | ---: | --- |
-| `short` | 2 | 2 | 7162回・7032回 |
-| `wide` | 3 | 3 | 618808回・606831回 |
-| `deep` | 4 | 2 | 729251回・723941回 |
+| `short` | 2 | 2 | 6046回・5916回 |
+| `wide` | 3 | 3 | 515026回・503049回 |
+| `deep` | 4 | 2 | 668891回・663581回 |
 
 終了待ち（`test_draining_place_stops_exactly_when_the_work_is_done`）の点検の回数は、同じ順に次のとおりである。
 
@@ -195,7 +195,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 - 共有の受付を渡さず、依頼の欄がある返却は出さない（`message_box_test.py`、`supervisor_messages_test.py`。受付の順序は`git-sync-interleavings`「tellの共有の受付」）。
 - 担当の終了はレーンの報告を指さず、単独で起こさない終了の分岐に入らない（`supervisor_notices_test.py`）。
 - 結果の保留（`result_held`）は起こさない。
-  交代を求めた会話が保留を続けた時の起こしの再開を含む（`supervisor_handoff_continuity_test.py`）。
+  交代を求めた会話が保留を続けた時の起こしの再開と、停止を求められた時に止めることを含む（`supervisor_handoff_continuity_test.py`、`supervisor_delivery_test.py`）。
 - 代用は常に公開担当の場所を返す（`periodic_scope_test.py`、`supervisor_delivery_test.py`）。
 
 次もこの検査の外で、括弧内の試験が確かめる。
@@ -208,6 +208,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 - 出力の伏せ字と失敗の抜粋（`failure_redaction_test.py`、`runner_test.py`）。
 - UWIの実際の保存・応答喪失と復旧時の終了（`failure_questions_test.py`）。
 - 終了待ちで残る仕事の集め方（`drain_remains.py`）、CLI、レーンと着手の拒否、伝言の受け取り、起動し直し（`drain_test.py`、`supervisor_drain_test.py`）。
+- 待機記録の作り直し、受理を確かめている伝言の取り消しと置き換え、状態を読めない時の扱い（`supervisor_recovery_test.py`、`supervisor_journal_sweep_test.py`、`supervisor_messages_test.py`）。
 - 効率の点検のWI名の保存とキュー再判定への掲載（`snapshot_shortfall_test.py`）。
 
 ## 検査が働く証拠

@@ -48,6 +48,7 @@ def send_notification(
         )
         return 4
 
+    identity = shared_roots.with_conversation_id(identity, state_root)
     save_notification(body, identity, state_root=state_root)
     outcome.report_success("委譲元へ通知を1件保存した")
     return 0
