@@ -174,26 +174,8 @@ process-loopに任せると他の作業と統合・CI・リリースをまとめ
 `atk config repos`未登録リポジトリの編集は`agent-toolkit:confirm-with-user/SKILL.md`「未登録リポジトリの編集」で登録承認を得てから行い、登録済み先は`edit`設定（`allow`・`awi`・`deny`）に従う。
 `/atk-mode <作業> [入力]`指定時は`agent-toolkit:<作業>`を起動する。
 
-- add-awi-by-user: 変更要望や不具合指摘をAWIとして起票する。
-- implement: このセッションで結果が要る変更を隔離worktreeで実装・検証・レビューし、公開またはマージ用AWI化する。
-- process-user-comments: AWIのユーザーコメントを整理して本文へ統合する。
-- process-wi: 対象リポジトリのWIを選定から公開まで自律処理する。
-- process-loop: `atk wi process-loop run`のオーケストレーターとして選定・検収・公開を継続判断する。
-- intervene: `process-loop`の状態確認・伝言・停止レーン引き取りを行う。
-- review-session: セッション記録から原因と再発防止策を導く。
-- export-session: セッションをMarkdownへ書き出す。
-
-内部工程では必要に応じて次のスキル（`user-invocable: false`）を使う。
-
-- 受付・対話: `agent-toolkit:intake-request`、`agent-toolkit:interpret-user-input`、`agent-toolkit:confirm-with-user`
-- 報告・作業契約: `agent-toolkit:report-to-user`、`agent-toolkit:work-contract`
-- WI・計画・実装: `agent-toolkit:draft-wi`、`agent-toolkit:review-wi-draft`、`agent-toolkit:manage-wi`、`agent-toolkit:write-plan`
-- 規範・開発文書・AWI・UWI・利用ガイドなどを日本語で起草・改稿する: `agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」
-- 委譲・検証・レビュー: `agent-toolkit:delegate`、`agent-toolkit:verify-changes`、`agent-toolkit:exec-review`、`agent-toolkit:exec-review-reviewer`
-- 表記を一括置換した後は`agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で独立した担当に差分全体の検収を依頼する
-- Git・公開: `agent-toolkit:commit-changes`、`agent-toolkit:publish-changes`、`agent-toolkit:review-external-writes`
-- 実行環境・ホスト: `agent-toolkit:run-commands`、`agent-toolkit:handle-permission-denial`、`agent-toolkit:host-claude-code`、`agent-toolkit:host-codex`
-- 記録照会・プロンプト検証: `agent-toolkit:query-session-records`、`agent-toolkit:refine-prompt`
+規範・開発文書・AWI・UWI・利用ガイドなどを日本語で起草・改稿する時は、`agent-toolkit:delegate/SKILL.md`「日本語の起草と書き直し」に従う。
+表記を一括置換した後は、`agent-toolkit:delegate/roles/bulk-replace-review.parent.md`で独立した担当に差分全体の検収を依頼する。
 
 品質基準は`agent-basics`の各スキルを参照する。
 運用全体像と配送仕様は`agent-toolkit:atk-mode/references/workflow-overview.md`と`agent-toolkit:atk-mode/references/agent-documents.md`を参照する。

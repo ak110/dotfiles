@@ -37,7 +37,7 @@
 役割を取り違えないように手順を分け、「解決案の比較」と「検収手段の到達可能性」は両者が使う。
 例は`agent-basics:review-standards/references/reviewer.md`（失敗を指摘しない場合）と`agent-basics:reviewee-standards/references/reviewee.md`（指摘への対応で再レビューが増えた場合）に分ける。
 メインは指摘の採否を常に確定するため、`agent-basics:review-standards`と`agent-basics:reviewee-standards`を起動する。
-単純案の比較のうち、一般判断向けの局所運用案は`agent-basics:quality-principles`の原則2（`agent-basics:quality-principles/references/qcd.md`）と入口`agent-toolkit:atk-mode`で扱う。
+単純案の比較のうち、一般判断向けの局所運用案は`agent-basics:quality-principles`の原則2と入口`agent-toolkit:atk-mode`で扱う。
 局所修正を続けず方式を見直す条件は`agent-basics:reviewee-standards/SKILL.md`「レビューイーの採否と修正」の手順11にある。
 
 重複を残して文言だけを統一する案は、各文書の改訂で再び文言差が生じるため採用しない。

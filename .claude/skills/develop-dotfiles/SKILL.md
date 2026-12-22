@@ -13,18 +13,20 @@ description: >
 
 守る結果: 作業環境と検証を実環境から適切に分離し、必要な検査だけを無駄なく通して変更を壊さずに統合・公開する。
 
-今の作業を下表で選び、操作の前に該当節と条件付きの参照資料を1件ずつ開く（既読の資料は再利用し、リリース運用は`release-dotfiles`、配布元と配布先の対応は`dotfiles-repo-layout`が扱う）。
+今の作業を下表で選び、操作の前に該当節を1件ずつ開く（既読の資料は再利用し、リリース運用は`release-dotfiles`、配布元と配布先の対応は`dotfiles-repo-layout`が扱う）。
 
 ## 作業と資料
 
-| 作業 | 本書で先に選ぶ節 |
+| 作業 | 読む節 |
 | --- | --- |
-| レーンの準備 | 「所要時間と完了条件」「作業ツリーの準備」 |
-| 実装とレビュー | 「テスト配置」「変更範囲の検証の値」「検証コマンドの実行」「実行の記録と検証範囲」「テストとCIの所要基準」 |
-| 画面・通知の変更 | 「atk serveの画面と実ブラウザー」「レーンのブラウザー受入」 |
-| レーンの統合 | 「統合準備での行数検査」「統合の最終検証」。合成・競合解消時は「合成直後の短い検査」も使う |
-| 公開 | 「公開前の検証」「push前のチェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」「テストとCIの所要基準」 |
-| 条件付きの作業 | 依存更新、ホストの調査、commit、文書の語調、Windowsの更新は該当節を使う |
+| レーンの準備 | 本書「所要時間と完了条件」「作業ツリーの準備」 |
+| テストの作成とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」 |
+| 実装とレビュー | `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」「実行の記録と検証範囲」「テストとCIの所要基準」 |
+| 画面・通知の設計、委譲、レビュー、実ブラウザーでの検証 | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」 |
+| レーンの統合 | `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合準備での行数検査」「統合の最終検証」。合成・競合解消の直後は「合成直後の短い検査」も使う |
+| 公開 | `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」「push前のチェックとCIだけが実行するチェック」「CI試験の初回結果を確認する」 |
+| Windowsでの更新全体の試行 | `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」 |
+| 依存更新、ホストの調査、commit、文書の語調 | 本書の該当節 |
 
 ## 読込表
 
@@ -38,7 +40,8 @@ description: >
 
 `make update`・`make update-actions` を候補にするときは、先に `.claude/skills/develop-dotfiles/references/dependency-update.md` で対象と手順を確認する。
 GitHub Actionsのハッシュピンだけなら `make update-actions` を使い、それ以外はスコープ外の差分混入を防ぐため `Makefile` の `update` と子targetが依頼対象を含むときだけ `make update` を候補にする。
-両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、`prek autoupdate`、`mise lock`、`pinact` へ進み、Rustのロックは `Cargo.toml` 制約内で更新してfmt・clippy・testを実行する（全体検証範囲は「変更範囲の検証の値」）。
+両uvロックの更新後は `ci-deps-check` でコンテナー内の導入を確かめ、`prek autoupdate`、`mise lock`、`pinact` へ進み、Rustのロックは `Cargo.toml` 制約内で更新してfmt・clippy・testを実行する。
+全体検証の範囲は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」に従う。
 
 ## ホスト本体のバイナリの検索
 
@@ -50,11 +53,12 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 ## 所要時間と完了条件
 
-本リポジトリのWIは、選定から、そのWIを含む公開のCI・反映の検収までを原則180分以内に収める（別cwdのall-reposのオーケストレーターも同じ。見直しは`agent-basics:quality-principles/references/qcd.md`の原則2）。
+本リポジトリのWIは、選定から、そのWIを含む公開のCI・反映の検収までを原則180分以内に収める（別cwdのall-reposのオーケストレーターも同じ。見直しは`agent-basics:quality-principles/SKILL.md`の原則2）。
 目標と実績を比べて超過した工程と原因を記録し、繰り返す遅れや削れる負担の改善策は既存WIへ追記するかAWIにする。
 
 レーン数の上限と費用の要件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
-共有実行枠の競合遅延を防ぐため方式・性能の全量比較計測は必須検証と重ならない時間へ置き（本書「検証コマンドの実行」）、別セッションの計測はその担当と合意した空き時間で行う。
+共有実行枠の競合遅延を防ぐため方式・性能の全量比較計測は必須検証と重ならない時間へ置く（`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」）。
+別セッションの計測はその担当と合意した空き時間で行う。
 マシン飽和を防ぐため内部担当の同時数は委譲先上限（`atk config`の`agents_concurrency`、初期値は論理CPU数×1.5）以下で見込む。
 計測範囲は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`「セッションの所要時間目標」、比較の基準値は`docs/development/design-session-review.md`「所要分析の基準値」に従う。
 
@@ -62,10 +66,6 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 commitのtypeを判定するときは `docs/development/commit-types.md` の判定例を使う。
 共通のメッセージ方針を変えるときはエージェント向け方針とGit入力時案内の両方へ反映する（対応は `.claude/skills/develop-dotfiles/references/commit-message.md`）。
-
-## atk serveの画面と実ブラウザー
-
-画面や通知を設計・委譲・レビューする前と、実ブラウザーで検証する前に、表示方針・隔離・停止と失敗時調査を `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」で確認する。
 
 ## 文書の語調の診断
 
@@ -82,63 +82,3 @@ commitのtypeを判定するときは `docs/development/commit-types.md` の判�
 復旧担当は失敗した版を調べて直せる（`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」）。
 
 環境を作る前、変更した `atk` を起動する前、試行を回収する前に、作業場所に応じた準備と後始末を `.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」で確認する。
-
-## テスト配置
-
-テストを作成・変更・レビューする前に、配置と隔離、実環境を使える条件を `.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」で確認する。
-
-## 変更範囲の検証の値
-
-検証を選ぶ前に、変更箇所と利用側に必要な試験、例外とCIの担当範囲を `.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」で確認する。
-
-### pytest分割の所要記録更新
-
-試験の分割や所要の偏りを直すときに、更新条件と計測例を `.claude/skills/develop-dotfiles/references/verification.md`「pytest分割の所要記録更新」で確認する。
-
-## 検証コマンドの実行
-
-検証を起動する前に、共有枠の扱いと実行できない場合の対応を `.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」で確認する。
-
-### 短い検証を共有枠の外で進める
-
-試験や静的検査の対象を限定するときに、共有枠を使わない条件と引数を `.claude/skills/develop-dotfiles/references/verification-execution.md`「短い検証を共有枠の外で進める」で確認する。
-
-### 実行の記録と検証範囲
-
-実装からレビューに進むときに、整形・検査・commitの順序、失敗の調査と渡す記録を `.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」で確認する。
-
-### レーンのブラウザー受入
-
-画面の変更を統合準備へ渡す前に、受入の対象と収集・実行の方法を `.claude/skills/develop-dotfiles/references/browser.md`「レーンのブラウザー受入」で確認する。
-
-## テストとCIの所要基準
-
-試験の設計・レビューやCIの所要を判断するときに、計測条件と改善の基準を `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」で確認する。
-
-## 統合準備での行数検査
-
-マージする候補を確定する前に、行数検査と成功記録の受理条件を `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合準備での行数検査」で確認する。
-
-## 統合の最終検証
-
-統合を準備・実行する前に、候補CIの要否、レーン固有と統合時の検証、報告と再開の条件を `.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」で確認する。
-
-### 合成直後の短い検査
-
-レーンの合成や競合解消の直後に、広い検証に進む前の検査を `.claude/skills/develop-dotfiles/references/verification-integration.md`「合成直後の短い検査」で確認する。
-
-## 公開前の検証
-
-公開の前に、リリース方式、フックの導入と検証の順序を `.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」で確認する。
-
-## push前のチェックとCIだけが実行するチェック
-
-push前に、手元で必要な検査とCIに任せる検査、失敗時の対応を `.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」で確認する。
-
-## CI試験の初回結果を確認する
-
-CIの結果を受け取るときに、初回の失敗を調査・記録する条件を `.claude/skills/develop-dotfiles/references/verification-publishing.md`「CI試験の初回結果を確認する」で確認する。
-
-## Windowsの更新を最後まで試す
-
-Windowsで更新全体を試す前に、使い捨て環境の条件と判断できる範囲を `.claude/skills/develop-dotfiles/references/worktree.md`「Windowsの更新を最後まで試す」で確認する。

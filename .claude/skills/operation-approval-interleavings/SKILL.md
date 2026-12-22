@@ -75,7 +75,6 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 
 ## シナリオと結果
 
-2026年11月24日の結果（`verified-digest`を書いたcommitで実行）。
 全シナリオで違反はない。
 
 | 承認 | 取消なし | 取消あり |
@@ -105,21 +104,10 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
 性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
 
-過去に作業ツリーのコードへ次の変異を一時的に適用し、`AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all`で確かめてから戻した。
+次の変異は違反にならない。
 
-- `operation_approvals.matches`の`state == "approved"`の照合を外す: `direct-once`・`uwi-once`とその取消ありで性質1が破れた。
-- `revoke_permission`の直接回答の承認を`revoked`にする処理と、`pretooluse`の保留中の拒否の`revoked`の確認を外す: 直接回答の取消ありの4シナリオで性質2が破れた。
-  どちらか片方だけを外した変異は、もう一方が取消を止めるため違反にならない。
-- `_consume_uwi`でセッション状態の保存の失敗を無視する: `session-write`を注入したUWIの4シナリオで性質4が破れた。
-- 上記の修正の前のコード: `direct-count2`と`uwi-count2`で性質3が破れた。
+- `revoke_permission`の直接回答の承認を`revoked`にする処理と、`pretooluse`の保留中の拒否の`revoked`の確認の片方だけを外す変異は、もう一方が取消を止める。
 - `matches`と`consume`の残り回数の照合を外す変異は、残り1回の消費で状態が`consumed`になり状態の照合が止めるため、違反にならない（等価な変異）。
-- `_consume_uwi`で実行記録の保存を省く: UWIの12シナリオのうち10シナリオ（失敗を注入しない`uwi-once`・`uwi-count2`を含む）で性質4（実行記録）が破れた。
-- `_consume_uwi`で消費のcommitを省く: UWIの12シナリオのうち10シナリオ（失敗を注入しない`uwi-once`・`uwi-count2`を含む）で性質4（commit）が破れた。
-- 直接回答の経路で`consume`を呼ばずに消費したことにする: 直接回答の8シナリオのうち7シナリオで性質1（回数か消費の回数）が破れ、一部では性質3も破れた。
-- 直接回答の経路で実行記録の保存を省く: 直接回答の8シナリオすべてで性質4（実行記録）が破れた。
-- `operation_approvals.matches`の`request_hash`の照合を外す: 照合の軸の契約試験`test_approval_does_not_match_operation_differing_in_one_field`の4件と既存の1件が失敗した。
-- 変異を戻した後、全20シナリオで違反なしの結果へ戻ったことを確かめた。
-- 実行レビュー担当が性質の文面を確定した後（2026年11月24日）、確定した文面に検査の判定を照らし、上記のすべての変異を再実行して同じ結果を得た。
 
 ## 欠陥と検証の誤りの区別
 

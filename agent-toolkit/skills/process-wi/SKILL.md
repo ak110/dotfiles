@@ -12,7 +12,7 @@ description: >
 
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・独立検収・統合・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
 選定と配分は`agent-toolkit:process-wi/references/selection.md`、レーン統合は`agent-toolkit:process-wi/references/integration.md`を参照する。
-公開時のCI記録は`agent-toolkit:process-wi/references/publishing.md`、Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照する。
+Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照する。
 `lane-run`の下調べ・実装は`agent-toolkit:process-wi/references/lane-run/reader.md`と`agent-toolkit:process-wi/references/lane-run/worker.md`に置く。
 `lane-run`の検収は`agent-toolkit:process-wi/references/lane-run/reviewer.md`に置く。
 
@@ -30,7 +30,7 @@ description: >
 マージ用AWIの選定・統合・公開は、常駐なら公開担当の場所、会話なら担当未設定か担当の常駐の停止を確認した時に限る。
 それ以外は通常レーンを`agent-toolkit:process-wi/references/integration.md`に従い渡す。
 回答済みUWI、公開できるマージ用AWI、残りの順に割り当てる。
-残りは8〜12件ずつ、書込先が重なるものを優先して束ねるが、重なりで割当・統合を待たせない（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
+残りは8〜12件ずつ、書込先が重なるものを優先して束ねる（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 複数件か複雑な変更だけ処理対象WI一覧を作る。
 
 #### 進行の観測
@@ -39,12 +39,6 @@ description: >
 `atk agents wait`等で`integrated`・`blocked`と終了の返却（`統合完了`・`引き渡し完了`）を受け取り、停滞・`blocked`時は記録から継続・交代・差し戻しを決める。
 統合を待たせる理由がある時だけ、先にそのレーンへ伝える。
 統合の順番は、レーンどうしが`atk lane integrate`で1本ずつ通ることで決まり、統合先が先に進んだレーンは`--restart-review`で取り込み直す。
-
-レーン担当は詳細化から統合準備までを1つの会話で進めるのを既定とし、工程ごとに担当を分けない。
-分けると、資料とコードの読み直しと引き継ぎの費用が、小さいレーンでは減る読み直しの費用を上回るためである。
-Claude Codeのレーン担当で、会話の大きさを理由に後任へ渡すのは、担当が会話容量の通知を受け取り、残る作業に25応答を超えてかかる見込みの時だけとする（実行レビューの指摘への応答と修正を含む）。
-担当が`context_handoff`で返し、オーケストレーターが後任を起動する。
-レビューと検証は減らさない。
 
 #### 監査担当のDependabot判定
 

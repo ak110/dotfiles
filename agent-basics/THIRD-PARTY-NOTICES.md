@@ -212,12 +212,6 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 ## pstack
 
 - 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
-- 取り込んだ資料: `skills/figure-it-out/SKILL.md`。
-- 取り込み先: `skills/quality-principles/SKILL.md`「独立した検証の判定」。
-- 改変: 証拠の区分と判定不能の扱いの1文を日本語へ翻訳し、原則の要旨へ組み込んだ。
-- 許諾: [MIT License](https://github.com/cursor/plugins/blob/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE)。
-
-- 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
 - 取り込んだ資料と取り込み先:
   - `skills/technical-writing/SKILL.md`「Pick the mode first」「One document, one mode.」。
     取り込み先は`skills/writing-standards/references/writing-genres.md`と同じスキルの`SKILL.md`。
@@ -232,15 +226,15 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `agents/comment-sicko.md`「Surprises in our own code…」。
     取り込み先は`skills/coding-standards/references/implementation-time.md`、`skills/review-standards/references/review-only-criteria.md`と、各スキルの`SKILL.md`。
   - `skills/principle-boundary-discipline/SKILL.md`「Do not re-export transport…」。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/design-standards/SKILL.md`。
   - `skills/principle-foundational-thinking/SKILL.md`「DRY the structure, not every line」。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/design-standards/SKILL.md`。
   - `skills/principle-model-the-domain/SKILL.md`「Execution order is not ownership」。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/design-standards/SKILL.md`。
   - `skills/principle-minimize-reader-load/SKILL.md`「Track two axes…」。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/design-standards/SKILL.md`。
   - `skills/principle-exhaust-the-design-space/SKILL.md`。
-    取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/design-standards/SKILL.md`。
   - `skills/principle-make-operations-idempotent/SKILL.md`「crashed at every possible point」。
     取り込み先は`skills/testing-standards/references/testing.md`と同じスキルの`SKILL.md`。
   - `skills/tdd/SKILL.md`。
@@ -440,7 +434,7 @@ SOFTWARE.
 
 - 原典: [DannyMac180/skills](https://github.com/DannyMac180/skills/tree/6e6ffc686d7e9d5a181fba61ef7c13af294627ca/move-37)（確認commit `6e6ffc686d7e9d5a181fba61ef7c13af294627ca`）。
 - 取り込んだ資料: `move-37/SKILL.md`。
-- 取り込み先: `skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
+- 取り込み先: `skills/design-standards/SKILL.md`。
 - 改変: 日本語へ翻訳し、既存の設計判断の基準へ要約・再構成した。
   選択を求めて毎回停止する手順と独立したスキルの形式は取り込んでいない。
 - 許諾: [MIT License](https://github.com/DannyMac180/skills/blob/6e6ffc686d7e9d5a181fba61ef7c13af294627ca/LICENSE)。

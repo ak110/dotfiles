@@ -504,7 +504,7 @@ ASSEMBLY: dict[str, str] = {
     "CORRECTION_PREVENTION_BODY": "是正を受けたこのターンの報告に、対策の種類の語と要旨で始まり、"
     "`被覆`・`引き継ぎ`には所在を添えた`再発防止:`の行がありません。"
     "{kinds_guidance}",
-    "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:handle-rule-failure`の手順4）、結果"
+    "CORRECTION_PREVENTION_FIX": "是正への再発防止は報告の前に同じ作業で決め（`agent-basics:bugfix`「確認観点」）、結果"
     "を`再発防止: <種類の語>: <要旨>`の1行で報告に含めてください。",
     # コマンド・ファイル・起動入力  # pyfltr: allow-comment
     "CLOCK_NOTATION_BODY": "ユーザーへ届く本文の時刻「{display_time}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",

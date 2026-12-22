@@ -69,7 +69,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
   変数がなければすべて`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
 - 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
-  改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/SKILL.md`「テストとCIの所要基準」が定める。
+  改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」が定める。
   シナリオを2つのプロセスへ分けて同時に起動すると、実時間は約8分になる。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
@@ -134,32 +134,24 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 ## シナリオと結果
 
-2026年11月19日の結果（同期したcommitで実行）。
 主体A・B・Dは`atk`の更新（DはAと同じcloneを使う3つ目の主体）、Cは別ホストのcommitで、`x`・`y`・`z`はcloneの名前である。
 
 | シナリオ（テストのID） | 主体と項目 | 順序 | 所要時間 | 結果 |
 | --- | --- | ---: | ---: | --- |
-| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 | 403 | 337秒 | 2026年12月8日より前は性質1（操作の終了時）だけ98通りで違反（既知の反例）。同日以降は違反なし（本書「既知の反例」）。他の性質はすべて成立 |
+| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 | 403 | 337秒 | すべて成立 |
 | `shared-clone` | A@x項目1、B@x項目2、C@z項目3 | 17 | 8秒 | すべて成立 |
 | `conflict` | A@x項目1、B@y項目1、C@z項目3 | 395 | 351秒 | すべて成立。内容が衝突した240通りのすべてで競合を保って止まり、うち180通りは操作の終了時にrebaseの途中で、性質2の拒否を確かめた |
 | `conflict-shared-clone` | A@x項目1、B@y項目1、D@x項目4 | 199 | 94秒 | すべて成立。内容が衝突した94通りのすべてで競合を保って止まり、うち78通りは操作の終了時にrebaseの途中で、4通りでDが`RebaseInProgressError`で拒否された |
 
-2026年11月25日に裏の同期を加えたシナリオを、Linuxで2プロセスに分けて全順序を実行した。
-両方で性質は成立した。
-2件の同時実行にかかった時間は225秒だった。
+裏の同期を加えた次のシナリオでも性質は成立する。
+通信失敗はこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
 
-| シナリオ（テストのID） | 主体 | 各主体の操作の上限 |
-| --- | --- | --- |
-| `worker-external` | A@x項目1、W@x、C@z項目2 | AとCは更新各1回、Wは裏の同期を1回起動 |
-| `worker-conflict` | A@x項目1、W@x、B@y項目1 | AとBは更新各1回、Wは裏の同期を1回起動 |
+| シナリオ（テストのID） | 主体 | 各主体の操作の上限 | 順序 |
+| --- | --- | --- | ---: |
+| `worker-external` | A@x項目1、W@x、C@z項目2 | AとCは更新各1回、Wは裏の同期を1回起動 | 38 |
+| `worker-conflict` | A@x項目1、W@x、B@y項目1 | AとBは更新各1回、Wは裏の同期を1回起動 | 587 |
 
-2026年12月2日は、裏の同期が通信失敗時に排他を解放して待ち、Gitの通信を再試行する変更を加えた。
-circe（Linux）で上の6シナリオを完走し、それぞれ403・17・395・199・38・587通りの順序を調べた。
-`separate-clones`の既知の反例だけが残り、他の性質は成立した。
-通信失敗そのものはこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
-
-2026年12月22日、内容の判断が要らない競合を合成し、添付の合計を1つのファイルに持つのをやめた（WI 20261222-102316-001）。
-次の3シナリオを足し、Linuxで全シナリオと伝言の6シナリオを実行し、違反はなく、7つの変異を全て検出した。
+添付と合成の次のシナリオにも違反はない。
 
 | シナリオ（テストのID） | 主体と項目 | 順序 | 所要時間 |
 | --- | --- | ---: | ---: |
@@ -177,18 +169,9 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 その性質試験の負の対照（置換位置と期待する失敗）と所要の記録は、`docs/development/audit-records-languages.md`にある。
 見出しは「agent-basics/skills/formal-verification/references/build-check.md：操作列と独立モデルの例：2026年12月6日」である。
 
-2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて背景・一括の同期26件、Git同期と共有の受付の全シナリオ9件、受付待ちとpush再試行の直接試験19件が成功した。
-Gitリポジトリと送り先は試験の一時領域に限った。
-
-2026年12月20日（circe、Linux）、レーンの割り当てと同時にWIを着手する変更（WI 20261220-011947-001）の作業ツリーで、上の6シナリオと定期同期の2シナリオ、操作の終了時の性質、push再試行の有界検査、伝言の6シナリオを実行し、どれも違反は無かった。
-`transition_entries`へ、担当が引き継ぐ前に割り当てをやめた差し戻しを表す引数（`unassigned`）を足した変更で、commitの件名と、レーンの登録に返却を残すかだけが変わり、同期の順序は変えていない。
-
 ## 既知の反例
 
 現在登録している既知の反例はない（`_KNOWN_FINDINGS`は空）。
-2026年12月8日まで、`separate-clones`の性質1（操作の終了時）を98通りの既知の反例として`xfail(strict=True)`で記録していた。
-別ホストのpushが自分の取り込みと再送の間に入ると、再送の後に上流が再び進み、取り込みを1回に限っていた`_retry_push`が失敗を返していた（受理前の失敗30通り、受理後の未push68通り）。
-上流が進むたびに回数と期限の内側で取り込む形（WI 20261208-051836-004）へ改めた後、`separate-clones`の403通りで違反はなく、xfailを外した。
 
 ## tellの共有の受付
 
@@ -211,8 +194,6 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | 1回限りの伝言の取り消しの知らせは、伝言を受け取ったスーパーバイザーへ1回だけ届く。届く前に取り下げた伝言には出さない | 依頼を進めている場所へ取り消しが伝わらない |
 | 続けて守る指示は、取り消しと置き換えの後の有効な指示だけが、全部の場所の契約に残る。同じ伝言は同じ場所へ2回届かない | 指示が片方の場所にしか効かないか、取り消した指示に従い続ける |
 
-2026年12月8日（Linux、Git 2.47.3、負荷平均約20の共有ホスト）に、`tell-two-supervisors`（伝言1件、9通り、10秒）と`release-two-supervisors`（先に置いた未配達の伝言の取り消し、98通り、196秒）を実行し、どちらも違反はなかった。
-`first_marks`（現在の`read_marks`）の`git log`から`--reverse`を外し、最後に現れた印を有効とする変異では、`tell-two-supervisors`の9通りのうち2通りで同じ伝言が2回届いた（worktreeには適用せず、戻した後に元の結果へ戻ることを確かめた）。
 この網羅検査は`post`と`claim`を列挙し、送り手の照会（`--status`）は列挙しない。
 待つ照会（`tell --status <ID> --wait <秒数>`）では、`message_box.observe`が1回の照会で受付を取得して印を読む（未送信のcommitのpushと旧形式の移行をしない）。
 CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印あり・上限まで未配達・取り下げ・取り消し済み・確認不能）に分ける。
@@ -222,12 +203,8 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 履歴の上の不在そのものは検査しない（未commitの削除などは区別しない）。
 同じIDでも、同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は確認不能とする。
 これらと取得の性質は`uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/loop/message_box_wait_test.py`の直接試験で確かめる。
-2026年12月11日（Linux）に、`message_box.status`から待つ照会を分けた変更で、上の2シナリオ（9通り・98通り）を実行し、違反は無かった。
-同じ日に、送信を従来の取得へ戻し、待つ照会の入口を保存先の解決だけ（`wi_sync.existing_environment`）にした変更の後に、同期の網羅検査の7項目と伝言の2シナリオを再実行し、どれも違反は無かった。
-同じ日に、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも、同期の網羅検査の7項目と伝言の2シナリオを再実行し、どれも違反は無かった。
-7項目は`test_every_interleaving_keeps_sync_contract`の6シナリオと`test_separate_clones_publish_every_update_by_operation_end`である。
 網羅検査は配達側の回帰の確認であり、待つ照会の契約は上の直接試験で確かめる。
-2026年12月19日（Linux）に、続けて守る指示を全部の場所へ届け、宛先を加える変更（WI 20261219-111647-001）で、性質を上の表へ分けて次の6シナリオを実行し、どれも違反は無かった。
+宛先と続けて守る指示を含む次の6シナリオに違反はない。
 
 | シナリオ | 順序 | 所要時間 |
 | --- | ---: | ---: |
@@ -237,11 +214,6 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 | `keep-two-supervisors`（続けて守る指示） | 9 | 8秒 |
 | `release-kept-two-supervisors`（先に置いた続けて守る指示の取り消し） | 108 | 124秒 |
 | `replace-kept-two-supervisors`（同じく置き換え） | 108 | 124秒 |
-
-同日、古い予約の形式の移行（`_atk/wi/legacy.py`の`migrate_legacy_reservations`）を同期から撤去した（WI 20261219-225633-001）。
-Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シナリオを実行し、順序の数は変わらず、違反は無かった。
-
-同日、`--status`の表示に使う照会（`_read`）へ、全部の場所へ届く伝言かの区別と配達の結果（`Outcome`）を足した後と、取り消しの知らせの結果を対象の印から決めるように変えた後にも、それぞれ6シナリオを実行し、順序の数は同じで違反は無かった。
 
 旧版の印と混在する順序、後から動かし始める場所は列挙せず、`message_box_test.py`の直接試験で確かめる。
 
@@ -281,21 +253,6 @@ Linuxで同期の網羅検査の全範囲（9件、1,093秒）と、上の6シ�
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
 性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
-
-過去に`git_sync.py`の一時的な複製へ次の変異を適用し、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で確かめた。
-複製は`PYTHONPATH`で開発環境の`agent_toolkit`より先に読ませ、worktreeの`git_sync.py`はそのまま保つ。
-
-- `_recover_redundant_divergence`の冗長性の確認を削る: `shared-clone`の2通り目で、成功を返したBの更新が失われた。
-- `_push_pending_commits_impl`の`fetch`を祖先関係の判定の後へ移す: `shared-clone`の2通り目で性質1（操作の終了時）が破れた。
-- `_pull_impl`と`_push_pending_commits_impl`の`ensure_not_rebasing`を削る: `conflict-shared-clone`の35通り目で性質2が破れた。
-- `_pull_impl`と`_push_pending_commits_impl`の`rebase @{u}`を`rebase -Xtheirs @{u}`にする: `conflict`の10通り目と`conflict-shared-clone`の35通り目で性質2（内容の衝突で止まる）が破れた。
-  この性質を加える前の検査は、この変異でも`conflict`の403通りすべてで違反なしと判定した。
-  この変異は複製の代わりに、読み込んだ`git_sync`の2つの関数だけを変異後の定義へ差し替えるpytestのプラグインで適用した。
-- 変異を戻した複製は、worktreeと同じ内容であることを`diff`で確かめ、`shared-clone`で元の結果（17通り、違反なし）へ戻った。
-- 一時複製の`config_shared_merge.continue_rebase`を、共有設定に限らずすべての競合を載せ直すcommit側で解決するよう変異させると、`conflict`の10通り目で性質2（内容の衝突で止まる）が破れた。
-- 一時複製の`background_sync.py`のrebaseに`-Xtheirs`を加えた。
-  `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
-  worktreeには変異を適用していない。
 
 ## 欠陥と検証の誤りの区別
 

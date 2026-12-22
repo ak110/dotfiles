@@ -2,10 +2,6 @@
 
 履歴書き換え後は`history-compare`で新旧OID対応と対象外差分の保持を確認する。
 
-## autosquashとGitの互換性
-
-検証で使う起動例: `GIT_SEQUENCE_EDITOR=: git -c submodule.recurse=false -c rebase.updateRefs=false rebase -i --autosquash <base>`
-
 ## history-compareの実行例
 
 ```text

@@ -128,7 +128,7 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 ### 工程別モデル設定
 
 作業の性質に応じ`agent-toolkit:delegate/references/model-settings.md`の`model_type`（`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`）を選ぶ。
-モデル別の特徴は`agent-toolkit:delegate/references/model-reputation.md`、利用上限時の代替候補の選び方は`agent-toolkit:delegate/references/delegation-recovery.md`を参照する。
+モデル別の特徴は`agent-toolkit:delegate/references/model-reputation.md`を参照する。
 役割`task`では役割宣言の工程が使われるため通常`model_type`を省き、設定候補外への切り替えはユーザー明示指定または全候補週間上限（`fallback_failure`）に限定する（`Agent`代替時は`atk config usage --json`の先頭`claude:`候補を使う）。
 執筆（`write`）は指定候補の全てが使えなくても別のモデルに切り替えず、依頼元が自分で仕上げる。
 

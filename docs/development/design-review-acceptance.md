@@ -20,7 +20,7 @@ UI/UXレビューの`agent-toolkit:delegate/roles/ui-ux-review.parent.md`と`age
 ## 完成条件の判定と受領
 
 完成条件をすべて満たしてもユーザーの依頼が残る場合に採用しないよう、原要求を先に実物と比べる。
-原文要求行の判定と除外の扱いは[実行レビューの契約](../../agent-toolkit/skills/exec-review/references/review-contract.md#記録する行と要求単位)、委譲の除外対象を変更・再実行していないことの確認は[委譲の受領](../../agent-toolkit/skills/delegate/SKILL.md#終了と報告内容の確認)が定める。
+原文要求行の判定と除外の扱いは[実行レビューの契約](../../agent-toolkit/skills/exec-review/references/conditions.md#記録する行と要求単位)、委譲の除外対象を変更・再実行していないことの確認は[委譲の受領](../../agent-toolkit/skills/delegate/SKILL.md#終了と報告内容の確認)が定める。
 
 実行レビュー担当は対象WIの原文と完成条件を読み、成果と検証の証拠を照合する。
 複数の計画にまたがる場合の条件の整理は`agent-toolkit:exec-review/references/conditions.md`に従う。

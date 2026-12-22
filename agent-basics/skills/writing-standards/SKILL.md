@@ -34,7 +34,7 @@ description: >
 - 文章チェック（textlint・口語・ダッシュ・typos）を実行・修正する時や表記の一括置換・書き直しを委譲する時は、`agent-basics:writing-standards/references/text-checks.md`を読む。
   実行例は`agent-basics:writing-standards/references/textlint-violations.md`にある。
 - プログラムの出力メッセージ（エラー・警告・ログ・CLI出力・hook通知）、ADRと設計の記録、スライドを作成する時は、`agent-basics:writing-standards/references/artifact-writing.md`を読む。
-  共有Office文書を編集する前も同資料を読み、ADR参照例は`agent-basics:writing-standards/references/adr.md`にある。
+  共有Office文書を編集する前も同資料を読む。
 - 事実の裏付け・測定・エージェントCLI隔離は`agent-basics:evidence-standards`、外部資料取得は`agent-basics:fetch-sources`を使う。
   時刻の観測と表記は`agent-basics:quality-principles/SKILL.md`「現在時刻と過去の時刻」に従う。
   改稿例は`agent-basics:writing-standards/references/writing.md`と`agent-basics:writing-standards/references/writing-genres.md`にある。

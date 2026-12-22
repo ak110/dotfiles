@@ -60,4 +60,3 @@ description: >
 ### ユーザー介入と確認の判定
 
 振り返り等で介入・確認を評価する際は、`single-inquiry`・`non-changing-request`・`unexplained-refusal`・`credential-report`・`necessary-confirmation`だけを除外区分とする。
-根拠の書き方は`agent-toolkit:interpret-user-input/references/intervention.md`を参照する。
