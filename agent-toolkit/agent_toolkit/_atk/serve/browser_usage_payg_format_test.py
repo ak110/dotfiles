@@ -131,12 +131,12 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
 
     # pyfltr: allow-comment 有効な週予算の行は使用率と見込みを示す。
     # pyfltr: allow-comment 算出できれば到達の見込み、到達済みなら到達を示し、余裕があれば見込みを示さない。
-    await expect(shared.locator(".metric-percent")).to_have_text("使用率 68%")
+    await expect(shared.locator(".metric-percent")).to_have_text("68%")
     await expect(shared.locator(".metric-warning")).to_have_text(re.compile(r"^上限に達する見込み: \d{4}-\d{2}-\d{2}"))
     await expect(shared.get_by_role("progressbar")).to_have_attribute("data-warning", "")
-    await expect(reached.locator(".metric-percent")).to_have_text("使用率 120%")
+    await expect(reached.locator(".metric-percent")).to_have_text("120%")
     await expect(reached.locator(".metric-warning")).to_have_text("上限に到達")
-    await expect(within.locator(".metric-percent")).to_have_text("使用率 10%")
+    await expect(within.locator(".metric-percent")).to_have_text("10%")
     await expect(within.locator(".metric-warning")).to_have_count(0)
     await expect(within.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
 
@@ -170,7 +170,7 @@ async def test_payg_rows_without_a_known_week_show_no_period(screen_harness: _Sc
     await page.goto(screen_harness.base_url + "/usage")
     claude = page.locator('[data-payg-engine="claude"] .payg-host-row')
     codex = page.locator('[data-payg-engine="codex"] .payg-host-row')
-    await expect(codex.locator(".metric-percent")).to_have_text("使用率 25%")
+    await expect(codex.locator(".metric-percent")).to_have_text("25%")
     for row in (claude, codex):
         parts = await _row_parts(row)
         assert parts["ticks"] == 0

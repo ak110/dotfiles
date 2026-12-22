@@ -102,10 +102,10 @@ export function element(tag, text, className) {
   return node;
 }
 
-// pyfltr: allow-comment 利用枠の1行（枠・端末ごと）。見出し・棒・値・見込みを詰めて積み、行の上下の余白と区切りの線を持つ。
+// pyfltr: allow-comment 利用枠の1行（枠・端末ごと）。見出し・棒・値・見込みを詰めて積み、行の上下の余白を持つ。
 export function meterRow(className = "") {
-  const row = element("article", "", `list-row metric-row ui-row ui-stack ${className}`.trim());
-  row.dataset.density = "compact";
+  const row = element("article", "", `metric-row ui-row ui-stack ${className}`.trim());
+  row.dataset.density = "tight";
   return row;
 }
 
@@ -207,7 +207,7 @@ export function windowTrack(row, title, fraction, duration, resetAt, now, reache
   row.append(track);
 }
 
-// pyfltr: allow-comment 枠の名前を主に、使用率は同じ行の補助の文字に下げる。値はバーのツールチップと読み上げでも得られる。
+// pyfltr: allow-comment 枠の名前を主に、使用率は同じ行の右端に太字で置く。棒の横の百分率なので名前は付けない。値はバーのツールチップと読み上げでも得られる。
 export function rowHead(heading, percentText) {
   const head = element("div", "", "metric-row-head ui-split");
   head.dataset.align = "baseline";

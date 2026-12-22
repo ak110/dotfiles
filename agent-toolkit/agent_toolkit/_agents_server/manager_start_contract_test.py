@@ -36,6 +36,7 @@ from agent_toolkit._common import (
     display_time,
     runtime_environment,
     session_registry,
+    task_documents,
     unavailable_candidates,
 )
 from agent_toolkit._testing import agents_server_support
@@ -112,6 +113,30 @@ async def test_advice_request_notice_follows_selected_candidate(tmp_path, first_
         assert response["engine"] == selected_engine
         if selected_engine != "codex":
             assert launch_prompts.ADVICE_REQUEST_NOTICE in selected.prompts[0]
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.asyncio
+async def test_focused_reading_notice_reaches_only_research_roles_on_claude(tmp_path, engine):
+    roles = sorted((launch_prompts.PLUGIN_ROOT / "skills/delegate/roles").glob("*.subagent.md"))
+    received = {}
+    async with manager.AgentsServerManager(None, launcher_environment={}) as current:
+        backend = ObservedBackend(current.sessions, engine)
+        agents_server_support.install_backend(current, engine, backend)
+        for prompt in (*map(task_documents.task_prompt_header, roles), "処理"):
+            await current.start(f"{engine}:test/medium", prompt, str(tmp_path))
+            received[prompt] = backend.prompts[-1]
+
+    noticed = {prompt for prompt, body in received.items() if launch_prompts.FOCUSED_READING_NOTICE in body}
+    expected = {"add-wi", "process-loop-audit", "reader-fit-review", "uwi-question-review", "wi-draft-review"}
+    assert noticed == {
+        task_documents.task_prompt_header(role)
+        for role in roles
+        if engine == "claude" and role.name.removesuffix(".subagent.md") in expected
+    }
+    assert len(noticed) == (len(expected) if engine == "claude" else 0)
+    assert all(received[prompt].split("\n", 1)[1].startswith(launch_prompts.FOCUSED_READING_NOTICE) for prompt in noticed)
+    assert all(delivery_payload(received[prompt]).startswith(prompt) for prompt in noticed)
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])

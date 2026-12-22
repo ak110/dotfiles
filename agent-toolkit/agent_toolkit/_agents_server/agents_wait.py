@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
     owner_lost,
     result_projection,
     retained_results,
+    runner_wait,
     session_listing,
     shared_layout,
     shared_roots,
@@ -225,7 +226,7 @@ def wait_for_result(
         return fail(message, code, next_action=next_action)
     ordered_ids = sorted(origins)
     own_sessions = wait_status.read_sessions(route.own_status_path)
-    if not ordered_ids and (not route.own_status_path.exists() or own_sessions is not None):
+    if not ordered_ids and not route.runner_targets() and (not route.own_status_path.exists() or own_sessions is not None):
         if (
             root_resolution is not None
             and root_resolution.root_session_id == route.root_session_id
@@ -324,6 +325,19 @@ class _Route:
             memo=self.memo,
         )
 
+    def runner_targets(self) -> list[str]:
+        return runner_wait.targets(self.root_session_id, self.writer, self.recipient, self.state_root)
+
+    def runner_result_row(
+        self, session_id: str, payload: dict[str, Any], notices: list[dict[str, str]]
+    ) -> dict[str, Any] | int:
+        end = payload["turn_seq"], payload["finalized_at"]
+        result = retained_results.project_retained_result(payload, self.state_root)
+        row = self.result_row(session_id, result, notices, end, wait_output.BodyFileWriter(), [])
+        if not isinstance(row, int) and payload.get("label"):
+            row["label"] = payload["label"]
+        return row
+
     def absent(self, interrupted: list[wait_summary.InterruptedTarget]) -> int:
         awaiting = [dict(row) for row in continuation_wait.continuation_notices(self.recipient, set(), self.state_root)]
         if awaiting:
@@ -373,6 +387,7 @@ class _Route:
         deadline: float,
     ) -> int:
         registry_directory = session_registry.registry_directory(self.state_root)
+        runner_seen = False
         while True:
             if wakeup is not None:
                 wakeup.clear()
@@ -382,8 +397,11 @@ class _Route:
                 return fail(message, code, next_action=next_action)
             # 待機中の対象不在は、全対象の登録簿が終了を示す場合だけ確定する。
             # 状態投影の消失と登録簿の不在は待機開始後にsessionを喪失した根拠にならないため、その場合は待機上限まで待つ。
+            runner_ids = self.runner_targets()
+            runner_seen = runner_seen or bool(runner_ids)
             if (
-                ordered_ids
+                (ordered_ids or runner_seen)
+                and not runner_ids
                 and not current_origins
                 and all(
                     session_registry.resolve(session_id, state_root=self.state_root).phase in session_registry.END_PHASES
@@ -418,18 +436,25 @@ class _Route:
                 )
             # 一つのロックの競合で他のsession・rootの案内を待機上限まで止めない。  # pyfltr: allow-comment
             lock_deadline = min(deadline, time.monotonic() + _LOCK_WAIT_SECONDS)
+            delivered = runner_wait.collect(runner_ids, self.runner_result_row, self.state_root)
+            if delivered is None:
+                return WaitExit.BODY_FILE_UNWRITABLE
             outcome = self.collect(ordered_ids, current_origins, transferred, lock_deadline)
             if outcome is not None:
                 return outcome
+            if delivered:
+                _LOG.info("wait_return reason=collected runner_count=%d", delivered)
+                return WaitExit.COLLECTED
             now = time.monotonic()
             remaining = deadline - now
             if remaining <= 0:
-                return self.timeout(ordered_ids)
+                return self.timeout([*ordered_ids, *runner_ids])
             poll_delay = _poll_seconds(now - started)
             if wakeup is None:
                 time.sleep(min(poll_delay, remaining))
             # 状態投影だけの変化、所有プロセスの終了、旧世代での変更は期限付きの再照合で回収する。  # pyfltr: allow-comment
-            elif wakeup.wait(min(_POLL_MAX_SECONDS, remaining)):
+            # runnerの担当の終わりはファイルの変更として届かないため、短い周期で確かめる。  # pyfltr: allow-comment
+            elif wakeup.wait(min(poll_delay if runner_ids else _POLL_MAX_SECONDS, remaining)):
                 throttle = min(now + poll_delay, deadline) - time.monotonic()
                 if throttle > 0:
                     time.sleep(throttle)

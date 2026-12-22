@@ -200,8 +200,9 @@ async def test_reads_respond_while_updates_wait_for_lock(
         await attempting.get()
     try:
         assert not any(update.done() for update in updates)
-        listed, detail, searched, repos = await asyncio.gather(
-            client.get("/api/entries?status=active"),
+        listed, waiting, detail, searched, repos = await asyncio.gather(
+            client.get("/api/entries?view=normal", headers={"X-Atk-Request-Id": "read-normal"}),
+            client.get("/api/entries?view=waiting", headers={"X-Atk-Request-Id": "read-waiting"}),
             client.get("/api/entries/inbox/entry.md", headers={"X-Atk-Request-Id": "read-detail"}),
             client.get("/api/entries?status=all&q=%E7%A7%98%E5%8C%BF%E8%AA%9E"),
             client.get("/api/repos"),
@@ -211,7 +212,7 @@ async def test_reads_respond_while_updates_wait_for_lock(
     responses = await asyncio.gather(*updates)
     await asyncio.to_thread(holder.join)
 
-    assert [response.status_code for response in (listed, detail, searched, repos)] == [200, 200, 200, 200]
+    assert [response.status_code for response in (listed, waiting, detail, searched, repos)] == [200] * 5
     assert (await detail.get_json())["entry"]["content"] == _REBASE_AWI
     assert sorted(response.status_code for response in responses)[0] == 200
     records = [json.loads(line) for line in timing_log.read_text(encoding="utf-8").splitlines()]
@@ -219,6 +220,8 @@ async def test_reads_respond_while_updates_wait_for_lock(
     assert detail_record["route"] == "/api/entries/<state_name>/<filename>"
     assert detail_record["filename"] == "entry.md"
     assert detail_record["lock_wait_ms"] == 0
+    views = {record["request_id"]: record.get("view") for record in records}
+    assert (views["read-normal"], views["read-waiting"], views["read-detail"]) == ("normal", "waiting", None)
     update_records = [record for record in records if str(record.get("request_id", "")).startswith("update-")]
     assert len(update_records) == 3
     assert max(record["lock_wait_ms"] for record in update_records) > 0

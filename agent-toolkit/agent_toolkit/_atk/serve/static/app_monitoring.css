@@ -1,4 +1,4 @@
-/* 利用枠の画面。区画・行・間隔は共有の部品（ui-panel・ui-stack・ui-split・ui-meta・ui-rail）が持ち、 pyfltr: allow-comment
+/* 利用枠の画面。区画・行・間隔は共有の部品（ui-panel・ui-stack・ui-split・ui-meta・ui-nested）が持ち、 pyfltr: allow-comment
    ここには使用率の棒の形と、文字の大きさ・色だけを置く。 */
 @layer components {
 .metric-columns { --ui-grid-min: 27rem; }
@@ -27,11 +27,7 @@
 .metric-value, .metric-details dd { font-variant-numeric: tabular-nums; }
 .metric-details dt { color: var(--color-secondary-text); font-weight: inherit; }
 /* 使用率の棒。経過の文（metric-marker-scale）を棒の上の行に置き、棒（metric-bar）に目盛り・経過の位置を重ねる。 pyfltr: allow-comment
-   5時間の枠は週の枠と見分けられるよう、棒を細く短くする。 */
-.metric-track[data-period="five-hour"] {
-  align-self: center;
-  inline-size: calc(100% - 2 * var(--space-5));
-}
+   5時間の枠は週の枠と見分けられるよう、棒を細くする。 */
 .metric-bar {
   position: relative;
   block-size: 0.5rem;
@@ -62,6 +58,7 @@
 .usage-refresh[data-concealed] { visibility: hidden; }
 
 .usage-loading { position: absolute; }
+.monitor-toolbar { flex-wrap: nowrap; }
 
 .monitor-progress {
   inline-size: min(100%, 10rem);
@@ -72,17 +69,15 @@
 .metric-row h4,
 .metric-recovery p { overflow-wrap: anywhere; }
 
-.metric-row-head > :is(h5, h6) { font-size: var(--font-size-base); font-weight: var(--weight-label); }
+.metric-row-head > :is(h5, h6) { font-size: var(--font-size-base); font-weight: normal; }
+.metric-row > :is(.metric-details, p) { font-size: var(--font-size-secondary); }
 .metric-percent {
-  color: var(--color-secondary-text);
-  font-size: var(--font-size-small);
+  font-weight: var(--weight-label);
   font-variant-numeric: tabular-nums;
 }
 .usage-host-notices { grid-column: 1 / -1; }
-.metric-quota-group > h4 {
-  font-size: var(--font-size-heading);
-  font-weight: var(--weight-heading);
-}
+.metric-quota-group > h4,
+.metric-section h4.section-heading { font-size: var(--font-size-base); font-weight: var(--weight-label); }
 .usage-payg .payg-remote-status { overflow-wrap: anywhere; }
 /* 文の無い状態の行と、文を持たない状態の並びは、積み重ねの間隔を取らないよう表示しない。 pyfltr: allow-comment */
 .usage-payg :is(.payg-remote-status, .usage-payg-budget-status, .usage-payg-remote-host-status):empty,
@@ -118,5 +113,5 @@
   block-size: 1lh;
   font-size: var(--font-size-small);
 }
-.metric-marker { fill: var(--color-text); }
+.metric-marker { fill: var(--color-secondary-text); }
 }

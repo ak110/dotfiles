@@ -51,6 +51,7 @@ exec "{uv}" run --no-cache --no-config --no-project --python 3.15 python \\
 _SERVE_SETTINGS = {"serve_installed": "true"}
 
 
+# CPUが混むと、試験などを動かす重み100（既定）のサービスと順番を待つため、先に使わせる。  # pyfltr: allow-comment
 _UNIT_CONTENT = f"""[Unit]
 Description=agent-toolkit work item server
 After=network.target
@@ -62,6 +63,7 @@ Restart=on-failure
 RestartSec=5
 KillMode=control-group
 TimeoutStopSec=10
+CPUWeight=1000
 
 [Install]
 WantedBy=default.target

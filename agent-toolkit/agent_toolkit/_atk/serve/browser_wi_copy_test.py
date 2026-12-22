@@ -165,7 +165,7 @@ async def test_duplicate_titles_are_not_displayed_or_copied(browser_harness: _Br
 async def test_detail_header_actions_are_one_evenly_spaced_group(
     screen_harness: _ScreenHarness, width: int, height: int
 ) -> None:
-    """コピーと、共通関数が足す「先頭へ」「末尾へ」は1つの操作群として同じ間隔・同じ高さで並ぶ。 pyfltr: allow-comment"""
+    """コピーと、共通関数が足す「先頭へ」「末尾へ」は1つの操作群として間を空けずに同じ高さで並ぶ。 pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": height})
     await page.goto(screen_harness.base_url + "/?filename=awi.md")
@@ -174,14 +174,14 @@ async def test_detail_header_actions_are_one_evenly_spaced_group(
     groups = await header.evaluate(ACTION_GAPS_SCRIPT)
     assert [group["labels"] for group in groups] == [["ファイル名をコピー", "先頭へ", "末尾へ"]]
     gaps = groups[0]["gaps"]
-    assert len(gaps) == 2 and gaps[0] == gaps[1] > 0, groups
+    assert len(gaps) == 2 and gaps[0] == gaps[1] == 0, groups
     assert len(set(groups[0]["tops"])) == 1, groups
     close = await header.get_by_role("button", name="閉じる").bounding_box()
     last = await header.get_by_role("button", name="末尾へ").bounding_box()
     assert close is not None and last is not None
-    # 広い幅では閉じる操作と同じ行に、群の内側と同じ間隔で続く。狭い幅では群だけが次の行へ回る。 pyfltr: allow-comment
+    # 広い幅では閉じる操作と同じ行に、群から離して続く。狭い幅では群だけが次の行へ回る。 pyfltr: allow-comment
     if width >= 1280:
-        assert round(close["x"] - (last["x"] + last["width"]), 2) == gaps[0]
+        assert close["x"] - (last["x"] + last["width"]) > gaps[0]
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     await _screenshot(page, f"wi-detail-actions-{width}")
 

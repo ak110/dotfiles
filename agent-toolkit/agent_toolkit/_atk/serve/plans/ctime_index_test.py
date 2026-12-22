@@ -57,7 +57,7 @@ async def test_attached_plan_navigation_is_symmetric(tmp_path: pathlib.Path, ind
 
     for current in ("p.md", "p.detail.md", "p.bugs.md"):
         html = await plans_views.plan_links_html(context, "local-host", "", current)
-        assert 'class="detail-link"' in html
+        assert 'class="detail-link ui-tabs"' in html
         others = {rel for rel in ("p.md", "p.detail.md", "p.bugs.md") if rel != current}
         for other in others:
             assert f'data-plan-path="{other}"' in html

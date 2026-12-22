@@ -62,7 +62,7 @@ DIRECTORY_ENVIRONMENT_NAMES = (
     "LOCALAPPDATA",
 )
 
-_RESOLUTION_ENVIRONMENT_NAMES = (
+RESOLUTION_ENVIRONMENT_NAMES = (
     *DIRECTORY_ENVIRONMENT_NAMES,
     STORAGE_ROOT_ENV,
     PRIVATE_NOTES_ENV,
@@ -409,7 +409,7 @@ def _temporarily_relocated() -> tuple[str, ...]:
     environment = runtime_environment.environment()
     caller = runtime_environment.current()
     key = (
-        tuple(environment.get(name) for name in _RESOLUTION_ENVIRONMENT_NAMES),
+        tuple(environment.get(name) for name in RESOLUTION_ENVIRONMENT_NAMES),
         None if caller is None else str(caller.cwd),
         real_user_locations(),
         tempfile.gettempdir(),

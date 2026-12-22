@@ -3,7 +3,7 @@
 /* エージェントの木の1行（ui-row）。名前・指標・状態を格子に置き、親子の深さ（data-depth）だけ名前を字下げする（ui-indent）。 pyfltr: allow-comment */
 .agent-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 17rem) 7rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas: "identity metrics status";
   align-items: baseline;
 }
@@ -23,6 +23,7 @@
   grid-area: metrics;
   align-items: stretch;
   justify-content: end;
+  color: var(--color-secondary-text);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
@@ -31,11 +32,8 @@
 /* overflow: hiddenのinline-blockは基線が下端へ移り、名前と基線がそろわない。clipは基線を文字に保つ。 pyfltr: allow-comment */
 .agent-status .status-chip { overflow: clip; }
 @container agents (inline-size >= 42rem) {
-  .agent-metrics:not(:has(> .agent-reset, > .agent-http)) {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(max-content, 1fr);
-  }
+  .agent-metrics > :is(.agent-reset, .agent-elapsed) { min-inline-size: 5rem; }
+  .agent-metrics > .agent-usage { min-inline-size: 6.5rem; }
 }
 @container agents (inline-size < 42rem) {
   .agent-row {
@@ -43,7 +41,8 @@
     grid-template-areas: "identity status" "metrics metrics";
   }
   .agent-row:not(:has(> .agent-status)) > .agent-metrics { grid-column: 1 / -1; }
-  .agent-metrics { justify-content: start; text-align: start; }
+  .agent-row:not(:has(> .agent-status)) > .agent-identity { grid-column: 1 / -1; }
+  .agent-metrics { justify-content: start; font-size: var(--font-size-secondary); text-align: start; }
 }
 /* 実行中の操作の要約（ui-disclosure）。開くと全文を表示する。 pyfltr: allow-comment */
 .agent-action-detail { min-inline-size: 0; }
@@ -71,12 +70,15 @@ body[data-screen="agents"] .screen > main { scrollbar-gutter: auto; }
 .agents-workspace { container: agents / inline-size; }
 .agent-name {
   min-inline-size: 0;
-  font-weight: var(--weight-label);
+  font-weight: var(--weight-button);
   overflow-wrap: anywhere;
 }
+.agent-row[data-depth="0"] .agent-name { font-weight: var(--weight-label); }
+.agent-engine { color: var(--color-secondary-text); font-weight: normal; }
+.agent-list > .list-row:last-child { border-block-end: 0; }
 .agent-metrics > :empty { display: none; }
 @container agents (inline-size >= 42rem) {
-  .agent-metrics:not(:has(> .agent-reset, > .agent-http)) > :empty { display: block; }
+  .agent-metrics > .agent-usage:empty { display: block; }
 }
 .agent-metrics .agent-value, .agent-status .agent-value { white-space: nowrap; }
 .agent-action-detail:not([open]) .agent-action-collapse,

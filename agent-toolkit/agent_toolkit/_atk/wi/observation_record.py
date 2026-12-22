@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import functools
 import json
 import re
 from collections.abc import Mapping
@@ -128,6 +129,12 @@ class Section:
 
 
 def sections(text: str) -> list[Section]:
+    return list(_sections(text))
+
+
+@functools.lru_cache(maxsize=1024)
+def _sections(text: str) -> tuple[Section, ...]:
+    """一覧1回が同じ本文を何度も調べるため、解析を本文ごとに1回にする。  pyfltr: allow-comment"""
     source = normalize_newlines(text)
     parsed = frontmatter.parse_frontmatter(source)
     body = parsed[1] if parsed else source.removeprefix("\ufeff")
@@ -144,10 +151,10 @@ def sections(text: str) -> list[Section]:
         if token.type == "html_block" and token.level == 0 and token.map is not None and token.content == END + "\n"
     ]
     total = len(source.split("\n"))
-    return [
+    return tuple(
         Section(name, start, body_start, stop, tuple(i for i in markers if body_start <= i < stop))
         for (start, body_start, name), stop in zip(heads, [row[0] for row in heads[1:]] + [total], strict=False)
-    ]
+    )
 
 
 def records(text: str) -> list[Section]:

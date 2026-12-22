@@ -161,6 +161,7 @@ class TestRunLauncherDeployment:
             assert launcher.stat().st_mode & stat.S_IXUSR
             assert kwargs["unit_content"] == setup_atk_serve._UNIT_CONTENT + "# agent-toolkit version: 2.1.0\n"
             assert "KillMode=control-group\n" in kwargs["unit_content"]
+            assert "CPUWeight=1000\n" in kwargs["unit_content"].partition("[Service]")[2].partition("[Install]")[0]
             assert kwargs["service_name"] == "atk-serve.service"
             assert kwargs["restart_needed"] is True
             assert kwargs["journal_identifier"] == "atk-serve-setup"

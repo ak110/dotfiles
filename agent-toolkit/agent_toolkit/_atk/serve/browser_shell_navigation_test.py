@@ -529,3 +529,39 @@ async def test_plan_and_session_lists_expand_after_hundred_items(
     await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(100)
     await page.locator("#sessions-sentinel").scroll_into_view_if_needed()
     await playwright.async_api.expect(page.locator("#sessions .session-item")).to_have_count(112)
+
+
+@pytest.mark.cpu_limit(3.0, reason="ナビと本文の左右の端を7画面の実描画で比べる。")
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [1920, 1280, 1024])
+async def test_every_screen_uses_the_same_body_column(screen_harness: _ScreenHarness, width: int) -> None:
+    """本文の文字はどの画面でもナビと同じ左端から始まり、区画の右端も同じになる。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 800})
+    starts, ends = {}, {}
+    for path, first in (
+        ("/", ".ui-page"),
+        ("/process-loop", "#process-loop-status > :first-child"),
+        ("/sessions", "#sessions .pane-item"),
+        ("/plans", "#files .pane-item"),
+        ("/agents", ".ui-page"),
+        ("/usage", ".ui-page"),
+        ("/settings", ".ui-page"),
+    ):
+        await page.goto(screen_harness.base_url + path)
+        body = page.locator(f".screen:not([hidden]) {first}").first
+        await body.wait_for(state="visible")
+        await page.locator(".screen:not([hidden]) :is(.ui-panel, .ui-pane)").locator("visible=true").first.wait_for()
+        nav, start, end = await body.evaluate(
+            """body => {
+              const start = node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft);
+              const screen = body.closest(".screen");
+              const panels = [...screen.querySelectorAll(".ui-panel, .ui-pane")].filter(node => node.offsetWidth);
+              return [start(screen.querySelector("nav.app-nav a")), start(body),
+                Math.max(...panels.map(node => node.getBoundingClientRect().right))];
+            }"""
+        )
+        assert nav == pytest.approx(start, abs=1), path
+        starts[path], ends[path] = start, end
+    assert max(starts.values()) - min(starts.values()) <= 1, starts
+    assert max(ends.values()) - min(ends.values()) <= 1, ends

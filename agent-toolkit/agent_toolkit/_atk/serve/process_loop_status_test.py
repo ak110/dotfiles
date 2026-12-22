@@ -10,10 +10,12 @@ import types
 
 import pytest
 
-from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.loop import children, judgment
+from agent_toolkit._atk import lane_records, place
+from agent_toolkit._atk.loop import children, judgment, snapshot
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
+from agent_toolkit._atk.wi import lease
+from agent_toolkit._testing import process_loop_snapshot_support
 from agent_toolkit._testing.wi_entry_files import with_observation
 
 
@@ -253,11 +255,12 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
         ({}, "hold", False),
         ({}, "processing", False),
         ({"filename": "20261207-050000-009.md"}, "inbox", True),
-        ({"state": "processing", "ready": False, "filename": "20261207-010000-002.md"}, "inbox", True),
-        ({"state": "processing", "ready": False, "filename": "20261207-010000-002.md"}, "processing", True),
-        ({"state": "processing", "ready": False, "filename": "20261207-010000-002.md"}, "hold", False),
-        ({"state": "processing", "ready": False, "filename": "20261207-010000-003.md"}, "inbox", False),
-        ({"state": "processing", "ready": False, "filename": "20261207-010000-003.md", "elsewhere": True}, "inbox", True),
+        ({"observation_only": True}, "inbox", False),
+        ({"state": "processing", "ready": False, "in_process_loop": True}, "inbox", True),
+        ({"state": "processing", "ready": False, "in_process_loop": True}, "processing", True),
+        ({"state": "processing", "ready": False, "in_process_loop": True}, "hold", False),
+        ({"state": "processing", "ready": False, "in_process_loop": True, "observation_only": True}, "processing", False),
+        ({"state": "processing", "ready": False}, "inbox", False),
     ],
 )
 def test_backlog_counts_only_work_that_was_available_before_the_window(
@@ -269,11 +272,18 @@ def test_backlog_counts_only_work_that_was_available_before_the_window(
     pyfltr: allow-comment
     """
     now = datetime.datetime(2026, 12, 7, 12, tzinfo=datetime.UTC).timestamp()
-    base = {"filename": "20261207-010000-001.md", "kind": "awi", "state": "inbox", "ready": True, "merge_branch": False}
+    base = {
+        "filename": "20261207-010000-001.md",
+        "kind": "awi",
+        "state": "inbox",
+        "ready": True,
+        "merge_branch": False,
+        "in_process_loop": False,
+        "observation_only": False,
+    }
     item = {**base, **row}
     changes = ({"20261207-120000-001.md": int(now) - 60}, {"20261207-050000-009.md": int(now) - 600})
-    lanes = frozenset({"20261207-010000-002.md"})
-    assert status.backlog([item], lanes, changes, {str(item["filename"]): initial}, now) == int(counted)
+    assert status.backlog([item], changes, {str(item["filename"]): initial}, now) == int(counted)
 
 
 def test_verdict_counts_supply_shortage_without_old_work_as_keeping_up() -> None:
@@ -283,10 +293,9 @@ def test_verdict_counts_supply_shortage_without_old_work_as_keeping_up() -> None
     assert status.verdict(12, 0) == "供給分を処理済み"
     assert status.verdict(12, 3) == "未達", "古い仕事が残れば採用が少なくても未達"
     assert status.verdict(None, 0) is None and status.verdict(12, None) is None
-    assert status.backlog(None, frozenset(), ({}, {}), {}, 0.0) is None
-    assert status.backlog([], None, ({}, {}), {}, 0.0) is None
-    assert status.backlog([], frozenset(), None, {}, 0.0) is None
-    assert status.backlog([], frozenset(), ({}, {}), None, 0.0) is None
+    assert status.backlog(None, ({}, {}), {}, 0.0) is None
+    assert status.backlog([], None, {}, 0.0) is None
+    assert status.backlog([], ({}, {}), None, 0.0) is None
     assert status.target_text(12, 0) == f"目標{cap}件、積み残し0件（供給分を処理済み）"
     assert status.target_text(12, None) == f"目標{cap}件、積み残し未確認（判定できない）"
 
@@ -374,28 +383,71 @@ def test_orchestrator_display_matches_cli(monkeypatch, turn, api_error, expected
 
 
 @pytest.mark.parametrize(
-    ("host", "kind", "process_loop", "expected"),
+    ("host", "kind", "elsewhere", "process_loop"),
     [
-        ("here", "delegate", False, False),
-        ("far", "delegate", False, True),
-        ("far", "conversation", False, True),
+        ("here", "delegate", False, True),
+        ("here", "process_loop", False, True),
+        ("here", "conversation", False, False),
         ("far", "delegate", True, True),
         ("far", "process_loop", True, True),
         ("far", "conversation", True, False),
     ],
 )
-def test_held_elsewhere_tells_the_work_of_another_place(
-    monkeypatch: pytest.MonkeyPatch, host: str, kind: str, process_loop: bool, expected: bool
+def test_owner_tells_the_place_and_the_process_loop_separately(
+    monkeypatch: pytest.MonkeyPatch, host: str, kind: str, elsewhere: bool, process_loop: bool
 ) -> None:
-    """積み残しには別の場所のprocess-loopの処理中を数え、上限と要対応からは別の場所の処理中を全部除く。
+    """上限と要対応からは別の場所の処理中を除き、積み残しには場所を問わずprocess-loopの処理中を数える。
 
     pyfltr: allow-comment
     """
-    from agent_toolkit._atk import place
-    from agent_toolkit._atk.wi import lease
-
     monkeypatch.setattr(place, "current", lambda: place.Place("here"))
+    owner = {lease.KEY: _owner(host, kind)}
+    assert lease.held_elsewhere(owner) is elsewhere
+    assert lease.held_by_process_loop(owner) is process_loop
+    assert not lease.held_elsewhere({}) and not lease.held_by_process_loop({})
+
+
+def _owner(host: str, kind: str) -> dict[str, object]:
     acquired = datetime.datetime(2026, 12, 21, tzinfo=datetime.UTC)
-    owner = lease.Owner("a" * 16, host, lease.Kind(kind), "session", None, acquired)
-    assert lease.held_elsewhere({lease.KEY: owner.to_frontmatter()}, process_loop=process_loop) is expected
-    assert not lease.held_elsewhere({})
+    return dict(lease.Owner("a" * 16, host, lease.Kind(kind), "session", None, acquired).to_frontmatter())
+
+
+def test_backlog_is_the_same_at_every_place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """同じWIの一覧を2つの場所で数えて同じ件数になる。レーンの登録はどちらの場所にもなく、`status`と`snapshot`の両方で確かめる。
+
+    2026-12-22に、euryaleのprocess-loopが持つ観測待ちとレーンに入れていない処理中を、circeだけが数えた。  pyfltr: allow-comment
+    """
+    now = 1_796_640_000
+    process_loop_snapshot_support.configure_repository(tmp_path, monkeypatch)
+    notes = tmp_path / "private-notes"
+    for name, host, kind, waiting in [
+        ("20261207-010000-101.md", "circe", "delegate", False),
+        ("20261207-010000-102.md", "euryale", "process_loop", False),
+        ("20261207-010000-103.md", "euryale", "process_loop", True),
+        ("20261207-010000-104.md", "circe", "delegate", True),
+        ("20261207-010000-105.md", "euryale", "conversation", False),
+        ("20261207-010000-106.md", "euryale", "delegate", False),
+    ]:
+        item = notes / "2026" / "12" / name
+        process_loop_snapshot_support.write_wi(
+            item,
+            frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: processing\n"
+            f"{lease.KEY}: {json.dumps(_owner(host, kind))}",
+            body="# 仕事\n",
+        )
+        if waiting:
+            item.write_text(with_observation(item.read_text(encoding="utf-8")), encoding="utf-8")
+    stamp = f"@{now - 6 * 3600}"
+    process_loop_snapshot_support.git(notes, "init", "-b", "main")
+    process_loop_snapshot_support.git(notes, "add", ".")
+    process_loop_snapshot_support.git(
+        notes, "commit", "-m", "chore: start", env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+    )
+    counts = set()
+    for host in ("circe", "euryale"):
+        monkeypatch.setattr(place, "current", lambda host=host: place.Place(host))
+        queue = snapshot.scan_queue(notes, now, snapshot.scan_entries(notes))
+        assert queue is not None
+        judged = status.throughput(status.wi_operations.Operations(notes), now, judged=True)
+        counts.add((queue["backlog_regular"], judged["backlog_regular"]))
+    assert counts == {(3, 3)}

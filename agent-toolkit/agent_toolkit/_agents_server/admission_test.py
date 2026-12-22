@@ -15,6 +15,7 @@ import pytest
 
 from agent_toolkit._agents_server import admission
 from agent_toolkit._atk import config_settings
+from agent_toolkit._common import agents_db
 
 
 def _write_status(
@@ -91,6 +92,35 @@ def test_working_parents_are_counted_and_only_parents_waiting_for_admission_are_
     )
     observed = admission.observe(tmp_path)
     assert (observed.working, observed.waiting) == (2, 1)
+
+
+def test_runner_agents_share_the_limit_and_parents_waiting_for_children_are_not_counted(tmp_path: pathlib.Path) -> None:
+    """runnerの担当は、起動の許可を待つ間を数えず、始まれば今の側の担当と合わせて数える。  pyfltr: allow-comment"""
+    _write_status(tmp_path, "root", "w1", None, {"current": "running"})
+    with agents_db.connect(tmp_path) as connection:
+        for agent_id in ("a2-starting", "a2-active", "a2-done"):
+            agents_db.create(
+                connection,
+                agent_id=agent_id,
+                owner_root="root",
+                owner_writer="w1.json",
+                launcher=None,
+                parent_id=None,
+                cwd="/work",
+                caller={},
+                plugin_root="",
+                launch={},
+                row={"turn_seq": 1, "status": "starting"},
+            )
+        agents_db.update(connection, "a2-active", state="active", conv_id="conversation")
+        agents_db.update(connection, "a2-done", state="done")
+    assert admission.observe(tmp_path).working_sessions == ("a2-active", "current")
+    tickets = admission.admission_directory(tmp_path)
+    tickets.mkdir(parents=True)
+    (tickets / "0001.json").write_text(
+        json.dumps({"pid": os.getpid(), "host_session_id": "conversation", "requested_at": time.time()}), encoding="utf-8"
+    )
+    assert admission.observe(tmp_path).working_sessions == ("current",)
 
 
 def test_tickets_of_dead_processes_release_slots(tmp_path: pathlib.Path) -> None:

@@ -157,7 +157,7 @@ pub(super) fn flatten_sessions(files: &[StateFile]) -> Vec<DisplaySession<'_>> {
             && file
                 .host_session_id
                 .as_deref()
-                .map_or(true, |host| !identifiers.contains(host))
+                .is_none_or(|host| !identifiers.contains(host))
         {
             let depth = usize::from(file.host_session_id.is_some());
             append_file_sessions(index, depth, files, &mut used, &mut attached, &mut output);

@@ -134,7 +134,7 @@ UI/UXレビューを起動するときは、この節の参照先を`主要シ�
 
 - 画面ごとの間隔の不統一を防ぐため、間隔・整列・処理中の表示は共有の部品に持たせ、画面固有CSSではどの層でも書かない。
   手順は`.claude/skills/develop-dotfiles/references/browser.md`「画面の作成と検収」、機械検査は`agent-toolkit/agent_toolkit/_testing/serve_layout_guard.py`にある。
-  共有の部品のファイルは`app.css`・`app_ui.css`・`app_markdown.css`・`app_events.css`である。
+  共有の部品のファイルは`app.css`・`app_ui.css`・`app_ui_parts.css`・`app_markdown.css`・`app_events.css`である。
   レイアウト崩れを防ぐため画面固有CSSで共通シェルの高さ・文字サイズを上書きせず、スタイル漏出を防ぐため本文装飾は`.markdown-body`内へ限定する。
 - 共通処理（SSEの購読、一覧の差分描画、警告、ドロワーなど）は`common.js`に置き、画面ごとの差分を引数で渡す。
   `index.html`からESモジュールとして読み、リクエスト固有の値は`serve-bootstrap`などのJSONブロックから取る。

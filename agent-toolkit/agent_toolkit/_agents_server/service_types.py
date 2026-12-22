@@ -40,6 +40,7 @@ class GenerationEntry(TurnTarget):
     endpoint: NotRequired[str]
     server_instance: NotRequired[str]
     retired: NotRequired[bool]
+    stopping: NotRequired[str]
     handover_source: NotRequired[list[str]]
     handover_confirmed: NotRequired[bool]
 
@@ -51,6 +52,7 @@ class PublishedGeneration(GenerationTarget):
     ready: bool
     server_instance: NotRequired[str]
     retired: NotRequired[bool]
+    stopping: NotRequired[str]
     handover_source: NotRequired[list[str]]
     handover_confirmed: NotRequired[bool]
 

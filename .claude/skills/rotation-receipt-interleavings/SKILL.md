@@ -1,5 +1,5 @@
 ---
-verified-digest: f9baa4399fb7d32b8384c920ac0086139d6f372ccd3cf4ff14c2a99baa351108
+verified-digest: 77c8a06336a6b82ef7546300a7ddd037f61609654d2c0277060b092c93056328
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -61,6 +61,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 - 引き継ぎの起動が後任を作る前に失敗した時の、失敗と成否不明の区分（`_agents_server/service_handoff_failure_test.py`）。
 - 自動再開の待ちを確かめる間隔（`_agents_server/service_context_test.py`）。
 - 書き手が落ちて残った担当を待機の対象から外す判定と、引き継ぎの起動の失敗の記録（`_agents_server/delegation_flow_e2e_test.py`、`_agents_server/service_handoff_test.py`）。
+- runnerで動く担当（IDが`a2-`で始まる）の結果の受け取りと、登録簿の解決（`_agents_server/runner_interleaving_test.py`、`_agents_server/runner_client_test.py`）。
+  状態ファイルと案内の記録を使わず、移譲の対象にもならない。
 
 ## 検査が働く証拠
 

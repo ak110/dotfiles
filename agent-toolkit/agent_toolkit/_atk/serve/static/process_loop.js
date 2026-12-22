@@ -3,7 +3,7 @@ import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
 import "./process_loop_drain.js";
-import "./process_loop_intervene.js";
+import {prepareIntervention} from "./process_loop_intervene.js";
 
 // process-loop画面。歴代のオーケストレーターの発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
 const SCREEN = "process-loop";
@@ -205,12 +205,13 @@ let directivesRequest = null;
 let lastDirectivesKey = null;
 let directivesCount = 0;
 let activeTab = "overview";
-const tabTops = {overview: 0, repositories: 0, directives: 0, log: 0};
+const tabTops = {overview: 0, repositories: 0, directives: 0, log: 0, intervene: 0};
 const tabDefs = [
   {name: "overview", button: overviewButton, panel: overview},
   {name: "repositories", button: document.getElementById("process-loop-repositories-button"), panel: document.getElementById("process-loop-repositories-panel")},
   {name: "directives", button: directivesButton, panel: directivesPanel},
   {name: "log", button: logButton, panel: transcript},
+  {name: "intervene", button: document.getElementById("process-loop-intervene-button"), panel: document.getElementById("process-loop-intervene")},
 ];
 
 function showTab(name) {
@@ -225,6 +226,7 @@ function showTab(name) {
   }
   scroller.scrollTop = tabTops[name];
   if (name === "repositories" && wantedHost !== null) void refreshRepositories(wantedHost);
+  if (name === "intervene") prepareIntervention();
   if (name === "log" && followingTail) followTail();
   if (name === "log") loadOlderNearTop();
 }
@@ -315,7 +317,10 @@ async function refreshReports(host) {
     if (!schedule) {
       schedule = document.createElement("details");
       schedule.id = "scheduled-releases";
+      schedule.className = "ui-disclosure";
       const title = document.createElement("summary");
+      title.className = "secondary-text";
+      title.dataset.marker = "end";
       title.textContent = "定時便の処理状況";
       schedule.append(title);
       reportState.before(schedule);
@@ -388,11 +393,15 @@ async function releaseKeptDirective(id, button) {
 
 function renderDirectiveRow(row, {releasable}) {
   const item = document.createElement("li");
-  item.className = "process-loop-directive-item ui-panel ui-stack";
+  item.className = "process-loop-directive-item ui-stack";
   item.dataset.density = "compact";
   const header = document.createElement("div");
   header.className = "process-loop-directive-meta ui-actions";
-  if (row.id) header.append(identifierElement(row.id));
+  if (row.id) {
+    const id = identifierElement(row.id);
+    id.classList.add("secondary-text");
+    header.append(id);
+  }
   if (typeof row.at === "number") {
     const time = document.createElement("span");
     time.className = "secondary-text";

@@ -464,7 +464,7 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
                 await page.locator(f"#process-loop-{tab}-button").click()
                 await expect(page.locator(content)).to_be_hidden()
             await expect(page.locator("#process-loop-directives-button")).to_have_text("指示")
-            await page.locator("#process-loop-intervene > summary").click()
+            await page.locator("#process-loop-intervene-button").click()
             await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: 取得中…")
             tell = page.locator("#process-loop-tell-submit")
             await expect(tell).to_be_disabled()
@@ -511,7 +511,7 @@ async def test_places_are_listed_and_the_chosen_one_is_shown_and_addressed(
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / f"process-loop-places-{width}.png")
 
-        await page.locator("#process-loop-intervene > summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         destination = page.locator("#process-loop-tell-destination")
         await expect(destination).to_have_text("伝言の送り先: stheno")
         await page.locator("#process-loop-intervene-text").fill("この場所の依頼")
@@ -569,7 +569,7 @@ async def test_the_reading_notice_names_the_place_as_its_option_does(
         try:
             await places.select_option("eco@circe")
             await expect(transcript).to_have_text("eco@circeの発話を読み込んでいます。")
-            await page.locator("#process-loop-intervene > summary").click()
+            await page.locator("#process-loop-intervene-button").click()
             await expect(page.locator("#process-loop-tell-destination")).to_have_text("伝言の送り先: eco@circe")
         finally:
             release.set()
@@ -647,7 +647,7 @@ async def test_fewer_than_two_places_keep_the_message_form_without_places(
         state = "稼働中" if hosts else "停止"
         await expect(_summary_value(page.locator("#process-loop-status"), "スーパーバイザー")).to_have_text(state)
         await expect(page.get_by_role("combobox", name="表示する場所")).to_have_count(0)
-        await page.locator("#process-loop-intervene > summary").click()
+        await page.locator("#process-loop-intervene-button").click()
         destination = page.locator("#process-loop-tell-destination")
         result = page.locator("#process-loop-intervene-result")
         for number, keep in enumerate((False, True), start=1):

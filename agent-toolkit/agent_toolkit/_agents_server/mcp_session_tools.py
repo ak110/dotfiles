@@ -47,12 +47,15 @@ from agent_toolkit._agents_server.tool_descriptions import (
     WHOLE_CONTRACT_PATH_DESCRIPTION,
     StartMode,
     parameter_description,
+    shell_prompt,
 )
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane_records
 from agent_toolkit._common import (
+    agents_db,
     agents_server_tools,
     delivery_class,
+    runtime_environment,
     session_launchers,
     session_registry,
     startup_features,
@@ -60,6 +63,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._agents_server import runner_client
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -204,7 +208,7 @@ def register_session_tools(
         ] = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server import launch_requests
-        from agent_toolkit._agents_server.input_validation import validate_prompt
+        from agent_toolkit._agents_server.input_validation import validate_prompt, validate_shell_request
         from agent_toolkit._agents_server.manager_start import (
             CLAUDE_QUOTA_OVERRIDE,
             HANDOFF_RESERVE,
@@ -235,6 +239,11 @@ def register_session_tools(
                     next_action="前任のshowとstart_statusで要求IDとfailedを確認してから、handoff_fromと共に指定する",
                 )
             if handoff_from is not None:
+                if agents_db.is_agent_id(handoff_from):
+                    raise ActionableError(
+                        Check.MISTAKE.explain("調査とコマンドの担当は`handoff_from`で交代できません"),
+                        next_action="同じ会話の続きは`send_message`で送り、別の会話にする時は依頼を書いて新しく起動する",
+                    )
                 if startup_profile is not None:
                     raise ValueError(Check.MISTAKE.explain("引き継ぎでは元のstartup_profileを使うため指定できない"))
                 launch_requests.validate_handoff_inputs(
@@ -289,6 +298,8 @@ def register_session_tools(
                 "summary_policy": summary_policy,
                 "whole_contract_path": contract_path,
             }
+            if launch_mode not in runner_client.MODES and runner_client.is_runner_child(runtime_environment.environment()):
+                raise runner_client.refuse_child()
             launch_label = launch_requests.normalize_start_label(label)
             launch_requests.validate_start_label(launch_label)
             if cwd is None:
@@ -421,12 +432,31 @@ def register_session_tools(
                     )
                 else:
                     start_operation = functools.partial(
-                        _manager().start_explore, delivered, cwd, label=launch_label, model_type=model_type
+                        runner_client.start,
+                        _manager(),
+                        launch_mode,
+                        delivered,
+                        cwd,
+                        label=launch_label,
+                        model_type=model_type,
+                        legacy=functools.partial(
+                            _manager().start_explore, delivered, cwd, label=launch_label, model_type=model_type
+                        ),
                     )
             else:
                 assert command is not None and summary_policy is not None
+                validate_shell_request(command, summary_policy)
                 start_operation = functools.partial(
-                    _manager().start_shell, command, cwd, summary_policy, label=launch_label, model_type=model_type
+                    runner_client.start,
+                    _manager(),
+                    launch_mode,
+                    shell_prompt(command, summary_policy),
+                    cwd,
+                    label=launch_label if launch_label is not None else launch_requests.shell_default_label(command),
+                    model_type=model_type,
+                    legacy=functools.partial(
+                        _manager().start_shell, command, cwd, summary_policy, label=launch_label, model_type=model_type
+                    ),
                 )
 
             async def execute() -> dict[str, Any]:
@@ -519,6 +549,23 @@ def register_session_tools(
             refer_long_previous_result,
         )
 
+        if agents_db.is_agent_id(session_id):
+            return await _classified_send(
+                runner_client.call(
+                    "send_message",
+                    {
+                        "session_id": session_id,
+                        "prompt": prompt if prompt is not None else message,
+                        "timeout": timeout,
+                        "instruction": instruction,
+                        "extra_params": extra_params,
+                        "contract_changes": contract_changes,
+                        "supplement": supplement,
+                        "new_assignment": new_assignment,
+                        "delivery_id": delivery_id,
+                    },
+                )
+            )
         if message is not None:
             if prompt is not None:
                 raise delivery_class.annotate(
@@ -641,6 +688,8 @@ def register_session_tools(
             bool, Field(description=parameter_description("委譲先CLIと子孫を即時停止し、終了を確認する。"))
         ] = False,
     ) -> dict[str, Any]:
+        if agents_db.is_agent_id(session_id):
+            return await runner_client.call("kill", {"session_id": session_id, "timeout": timeout, "stop": stop})
         result = (
             await _manager().kill(session_id, timeout, stop, force=True)
             if force
@@ -667,6 +716,8 @@ def register_session_tools(
         structured_output=True,
     )
     async def stop_session(session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)]) -> dict[str, Any]:
+        if agents_db.is_agent_id(session_id):
+            return await runner_client.call("stop", {"session_id": session_id})
         return dict(await _manager().stop(session_id))
 
     @mcp.tool(
@@ -725,6 +776,7 @@ def register_session_tools(
             await service.annotate_foreign_owners(response["sessions"])
         if service is not None and (generations := await service.generations()):
             response["server_generations"] = generations
+        response["sessions"].extend(await run_file_operation(runner_client.listed, manager, include_terminated))
         add_activity_summary(response, activity_summary(response["sessions"]))
         return response
 
@@ -801,6 +853,8 @@ def register_session_tools(
             ),
         ] = None,
     ) -> dict[str, Any]:
+        if agents_db.is_agent_id(session_id):
+            return await run_file_operation(runner_client.shown, session_id, verbose, delivery_id)
         await _manager().take_over_orphaned_session(session_id)
         if delivery_id is None:
             return await _manager().show_session(session_id, verbose=verbose)

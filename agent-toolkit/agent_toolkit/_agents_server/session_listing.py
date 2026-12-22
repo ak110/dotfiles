@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     turn_state,
 )
 from agent_toolkit._common import (
+    agents_db,
     display_time,
     session_activity,
     session_registry,
@@ -32,6 +33,7 @@ class ActivitySummary(TypedDict):
 
 
 class ListingRow(TypedDict):
+    conversation_id: NotRequired[ReadOnly[str | None]]
     label: NotRequired[ReadOnly[str]]
     model: NotRequired[ReadOnly[str | None]]
     effort: NotRequired[ReadOnly[str | None]]
@@ -80,6 +82,7 @@ class RetainedRow(ListingRow, result_projection.Activity):
 
 class ChildRow(TypedDict):
     id: str
+    record_id: NotRequired[str]
     engine: object
     depth: int
     name: str
@@ -306,6 +309,8 @@ def serve_agent_listing(*, include_terminated: bool) -> list[RootRow]:
                     "retry_count": details.retry_count,
                 }
             )
+            if isinstance(conversation := session.get("conversation_id"), str):
+                children[-1]["record_id"] = conversation
         root: RootDetails = {**session_activity.root_activity(root_id)}
         started_at = root.pop("started_at", None)
         if started_at is not None:
@@ -438,6 +443,9 @@ def _elapsed(start: object, end: object) -> str | None:
 def load_sessions(root_session_id: str, *, owner_status_file: str | None = None) -> list[ListingRow]:
     by_id = status_reader.load_root(root_session_id, owner_status_file=owner_status_file).sessions
     for session in by_id.values():
+        if agents_db.is_agent_id(session["session_id"]):
+            add_output_activity(session)
+            continue
         apply_owner_exit(session)
         session["result_available"] = (
             retained_results.read_retained_result(

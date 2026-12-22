@@ -36,7 +36,7 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, box: FakeB
 async def _open(page: playwright.async_api.Page, port: int) -> None:
     await page.set_viewport_size({"width": 390, "height": 844})
     await page.goto(f"http://127.0.0.1:{port}/process-loop")
-    await page.locator("#process-loop-intervene > summary").click()
+    await page.locator("#process-loop-intervene-button").click()
     await playwright.async_api.expect(page.locator("#process-loop-intervene-submit")).to_be_visible()
 
 

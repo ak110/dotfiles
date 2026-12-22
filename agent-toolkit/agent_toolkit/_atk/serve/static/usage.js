@@ -55,7 +55,7 @@ function quota(window, now, id, prediction, sharedPeriod) {
   heading.tabIndex = -1;
   const fraction = window.used_percent;
   const measured = Number.isFinite(fraction);
-  const percentText = measured ? `使用率 ${percent.format(fraction / 100)}` : window.engine === "claude" ? "使用率 不明" : "";
+  const percentText = measured ? percent.format(fraction / 100) : window.engine === "claude" ? "不明" : "";
   row.append(rowHead(heading, percentText));
   windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
     warned(prediction));
@@ -66,16 +66,16 @@ function quota(window, now, id, prediction, sharedPeriod) {
   return row;
 }
 
-// pyfltr: allow-comment 同じ対象（全体・モデルなど）の枠の行のまとまり。行は自分の余白と区切りの線を持つため、間を空けずに積む。
+// pyfltr: allow-comment 同じ対象（全体・モデルなど）の枠の行のまとまり。行は自分の余白を持つため、間を空けずに積む。
 function quotaGroup() {
   const group = element("section", "", "metric-quota-group ui-stack");
   group.dataset.density = "flush";
   return group;
 }
 
-// pyfltr: allow-comment 対象が複数ある時だけ見出しを付け、行を見出しの下の線で字下げして見出しとの対応を示す。
+// pyfltr: allow-comment 対象が複数ある時だけ見出しを付け、行を字下げして見出しとの対応を示す。
 function headQuotaGroup(group, name) {
-  for (const row of group.children) row.classList.add("ui-rail");
+  for (const row of group.children) row.classList.add("ui-nested");
   group.prepend(element("h4", name));
 }
 
@@ -156,7 +156,7 @@ function render(payload, reportFailure = lastReportFailure) {
   // pyfltr: allow-comment 公式の利用状況へのリンクは、画面上部の縦の領域を増やさないよう再取得ボタンと同じ行に置く。
   const links = document.getElementById("usage-official-links");
   if (!links.childElementCount) {
-    links.append(...providers.map(engine => link(providerNames[engine] + "の公式の利用状況を開く", url[engine])));
+    links.append(...providers.map(engine => link(providerNames[engine] + "公式", url[engine])));
   }
   links.hidden = !showLinks;
   for (const engine of providers) {
@@ -178,6 +178,7 @@ function render(payload, reportFailure = lastReportFailure) {
       const own = members.some(member => !member.host);
       const suffix = own ? "" : `-${encodeURIComponent(members[0].host)}`;
       const section = element("section", "", "metric-section ui-panel ui-stack");
+      section.dataset.plain = "";
       const provider = element("header", "", "metric-provider ui-split");
       const heading = element("h3", name, "section-heading");
       heading.id = `usage-${engine}${suffix}`;
@@ -227,6 +228,7 @@ function render(payload, reportFailure = lastReportFailure) {
         const scope = quotaScope(window);
         if (!groups.has(scope)) {
           const group = quotaGroup();
+          if (groups.size) group.classList.add("ui-divided");
           groups.set(scope, group);
           section.append(group);
         }
@@ -249,14 +251,8 @@ function render(payload, reportFailure = lastReportFailure) {
         values(recovery, [["在庫", `${available}回`]]);
         section.append(recovery);
       }
-      // pyfltr: allow-comment アカウントを確認できない端末は同じアカウントの端末とまとめられないため、別に示す理由を添える。
-      const unidentified = section.childElementCount > 1 && !members[0].usage.accounts?.[engine]?.key;
-      if (unidentified && entries.filter(entry => entry.usage).length > 1) {
-        section.append(element("p", `${hosts.join("・")}の${name}のアカウントを確認できないため、他の端末とまとめていません。` +
-          "アカウントの確認に失敗している場合は、その端末で利用枠を再取得してください。", "secondary-text"));
-      } else if (unidentified) {
-        section.append(element("p", "アカウントを識別できません。利用枠を再取得してください。", "secondary-text"));
-      } else if (section.childElementCount === 1 && engine === "claude" && members.some(member => !member.host)) {
+      // pyfltr: allow-comment アカウントを確認できない端末は別の区画に分け、見出しの端末名で示す。理由の文は、消す操作のない端末で出続け、一時的な失敗で出入りするため出さない。
+      if (section.childElementCount === 1 && engine === "claude" && members.some(member => !member.host)) {
         section.append(element("p", "利用枠をまだ観測していません。", "empty-state"));
       }
       if (section.childElementCount > 1) {
@@ -376,13 +372,14 @@ function renderAntigravity(result) {
       const prediction = duration && showRemaining
         ? forecast({used_percent: used, resets_at: window.resets_at, duration_seconds: duration, observed_at: result.observed_at}, now)
         : {kind: "missing"};
-      row.append(rowHead(heading, showRemaining ? `使用率 ${percent.format(used / 100)}` : ""));
+      row.append(rowHead(heading, showRemaining ? percent.format(used / 100) : ""));
       windowTrack(row, `${name}・${title}`, used, duration, window.resets_at, now, warned(prediction));
       if (duration || (!expired && Number.isFinite(window.resets_at))) values(row, [["次回リセット", nextReset(window.resets_at, now)]]);
       appendForecast(row, id, prediction, showRemaining);
       group.append(row);
     }
     if (groups.size > 1) headQuotaGroup(group, name);
+    if (content.childElementCount) group.classList.add("ui-divided");
     content.append(group);
   }
   const active = document.activeElement;

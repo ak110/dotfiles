@@ -68,6 +68,7 @@ function groupId(key) {
 export function createSettingsView({content, navigation, actions}) {
   const categoryPicker = document.getElementById("settings-group-picker");
   const categoryLinks = document.getElementById("settings-group-links");
+  const compactGuide = document.getElementById("settings-group-guide");
   const compactCategories = matchMedia("(width <= 48rem)");
   const sections = new Map();
   const items = new Map();
@@ -225,13 +226,14 @@ export function createSettingsView({content, navigation, actions}) {
     for (const [id, title, url] of GROUPS) {
       const target = element("section", "", "settings-group ui-panel");
       target.dataset.size = "page";
+      target.dataset.plain = "";
       target.id = `settings-group-${id}`;
       target.dataset.settingsGroup = id;
-      const header = element("header", "", "settings-section-heading ui-split ui-panel-head");
-      const heading = element("h3", title, "section-heading");
+      const header = element("header", "", "settings-section-heading");
+      const heading = element("h3", title, "section-heading ui-panel-title");
       heading.id = `settings-group-${id}-heading`;
       target.setAttribute("aria-labelledby", heading.id);
-      const link = element("a", "", "settings-guide");
+      const link = element("a", "", "settings-guide ui-corner");
       link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg>';
       link.href = GUIDE + url;
       link.setAttribute("aria-label", `${title}のガイド`);
@@ -890,6 +892,13 @@ export function createSettingsView({content, navigation, actions}) {
       group.hidden = searching ? !group.querySelector(".settings-row:not([hidden], [data-search-excluded])") : !selected;
       if (selected) control.setAttribute("aria-current", "page");
       else control.removeAttribute("aria-current");
+    }
+    content.dataset.searching = String(searching);
+    const guide = sections.get(active)?.querySelector(".settings-guide");
+    if (guide) {
+      compactGuide.href = guide.href;
+      compactGuide.title = guide.title;
+      compactGuide.setAttribute("aria-label", guide.title);
     }
     categoryOptions = controls.flatMap((control, index) =>
       available[index] ? [new Option(control.textContent, control.dataset.group)] : []);

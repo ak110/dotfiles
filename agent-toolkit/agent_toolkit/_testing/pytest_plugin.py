@@ -31,7 +31,7 @@ from pyfltr.colloquial import check as _colloquial_check
 from pyfltr.command import execution_slot
 
 import agent_toolkit
-from agent_toolkit._agents_server import api_credits, claude, claude_stream, launch_requests
+from agent_toolkit._agents_server import api_credits, claude, claude_stream, launch_requests, runner_client
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
@@ -254,6 +254,12 @@ class _StubPluginReloader:
 def _isolate_claude_plugin_watch(monkeypatch: pytest.MonkeyPatch) -> None:
     """実監視の試験はclaude_pluginsの実クラスを明示的に使う。"""
     monkeypatch.setattr(claude_stream, "ClaudePluginReloader", _StubPluginReloader)
+
+
+@pytest.fixture(autouse=True)
+def _start_agents_on_current_side(monkeypatch: pytest.MonkeyPatch) -> None:
+    """模擬エンジンを使う試験の起動が、別プロセスの実エンジンへ渡らないようにする。  pyfltr: allow-comment"""
+    monkeypatch.setattr(runner_client, "_starts_legacy", lambda: True)
 
 
 class _TestPollingObserver(watchdog.observers.polling.PollingObserver):
