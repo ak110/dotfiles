@@ -62,7 +62,7 @@ def _merge_body(old: str, current: str, new: str) -> str | None:
         return None
     if not comment or kept:
         return _merge_text(old, current, new)
-    if user_comment.has_reserved_heading(new):
+    if not new.startswith(old) or user_comment.has_reserved_heading(new):
         return None
     # 節を足す操作は直前の空行を1つにそろえるため、末尾の空行の違いは上流の追記としない。  # pyfltr: allow-comment
     merged = _merge_text(old, old if head.rstrip() == old.rstrip() else head, new)

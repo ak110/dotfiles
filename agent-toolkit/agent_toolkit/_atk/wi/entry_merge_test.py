@@ -76,6 +76,14 @@ def test_append_stays_out_of_a_user_comment(added: str, comment_first: bool, not
     assert added in head and ("前の補足" in head) is noted
 
 
+@pytest.mark.parametrize("comment_first", [True, False])
+@pytest.mark.parametrize("rewritten", ["\n# 直した題\n\n末尾\n", "\n# 本文\n\n直した末尾\n", "\n# 本文\n"])
+def test_rewrite_beside_a_user_comment_stops(rewritten: str, comment_first: bool) -> None:
+    base = _entry("state: inbox", "\n# 本文\n\n末尾\n")
+    pair = (user_comment.update_user_comment(base, "ユーザーの要求"), _entry("state: inbox", rewritten))
+    assert entry_merge.merge(_PATH, base, *(pair if comment_first else reversed(pair))) is None
+
+
 def test_user_comments_on_both_sides_stop() -> None:
     pair = (user_comment.update_user_comment(_BASE, text) for text in ("甲", "乙"))
     assert entry_merge.merge(_PATH, _BASE, *pair) is None
