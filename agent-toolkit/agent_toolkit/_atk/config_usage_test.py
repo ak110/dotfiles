@@ -417,7 +417,7 @@ def test_cli_forecasts_share_the_release_time_without_changing_machine_output(
     monkeypatch.setattr(loop_cli.state_file, "read_heartbeat", lambda _path: {"pid": 123})
     monkeypatch.setattr(loop_cli.state_file, "read", lambda _path: {})
     monkeypatch.setattr(loop_cli.service, "status_line", lambda: None)
-    monkeypatch.setattr(loop_cli, "print_throughput", lambda *_args: None)
+    monkeypatch.setattr(loop_cli, "print_throughput", lambda *_args, **_kwargs: None)
     assert _main(tmp_path, "wi", "process-loop", "status") == 0
     status_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claudeのペース保護"))
     assert _main(tmp_path, "config", "usage") == 0

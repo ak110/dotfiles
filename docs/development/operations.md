@@ -10,6 +10,7 @@
 - [Codexの古いバージョン・診断ログ・文脈](operations-codex.md)
 - [常駐サービス](operations-services.md)
 - [agents_serverの委譲先が動かない事象の調査](operations-agents-server.md)
+- [process-loopの検証](operations-process-loop.md)
 - [週次の費用指標](operations-cost-metrics.md)
 - [リリース周期と実施手順](../../.claude/skills/release-dotfiles/SKILL.md)
 

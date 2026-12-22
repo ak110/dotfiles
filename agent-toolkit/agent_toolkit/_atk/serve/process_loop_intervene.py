@@ -51,7 +51,11 @@ class LaunchError(Exception):
     """起動を受け付けなかった理由。画面へそのまま示す。  pyfltr: allow-comment"""
 
 
-def _atk(*arguments: str) -> list[str]:
+class OutdatedHelperError(LaunchError):
+    """相手のヘルパーが、この操作を知らない古い版である。  pyfltr: allow-comment"""
+
+
+def atk_command(*arguments: str) -> list[str]:
     """このモジュールと同じ配布物の`atk`を起動する引数。
 
     Windowsの`atk.cmd`はcmd.exeが引数を解釈し直すため、ランチャーの実行ファイルを直接起動し、
@@ -64,7 +68,7 @@ def _atk(*arguments: str) -> list[str]:
 def targets() -> list[dict[str, str]]:
     """このホストで`process_loop`が有効で作業ツリーのパスを持つ登録を、リポジトリの昇順に返す。  pyfltr: allow-comment"""
     result = run_with_timeout(
-        _atk("config", "repos", "list", "--json"),
+        atk_command("config", "repos", "list", "--json"),
         capture_output=True,
         timeout=TARGETS_SECONDS,
         text=True,
@@ -101,7 +105,7 @@ def launch(path: str, text: str) -> dict[str, typing.Any]:
         raise LaunchError("対象リポジトリが、起動するホストのprocess-loopの対象に登録されていません")
     if not pathlib.Path(path).is_dir():
         raise LaunchError(f"対象リポジトリの作業ツリーがありません: {path}")
-    command = _atk("run-skill", "--target-repo", path, "--args", text, SKILL)
+    command = atk_command("run-skill", "--target-repo", path, "--args", text, SKILL)
     with tempfile.TemporaryFile() as output:
         try:
             process = windows_job.start_independent_process(
@@ -137,13 +141,15 @@ def payload(op: str, args: Mapping[str, typing.Any]) -> dict[str, typing.Any]:
     raise ValueError(f"介入の操作ではない: {op}")
 
 
-async def _request(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+async def request(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """常駐接続だけで送る。依頼文をSSH先のシェルが解釈する単発SSHの引数へ載せない。  pyfltr: allow-comment"""
     client = context.state.clients.get(host)
     if client is None or not client.is_connected():
         raise LaunchError(f"{host}への常駐接続がありません")
     response = await client.request(op, args)
     if not response.get("ok"):
+        if str(response.get("error") or "").startswith("unknown op"):
+            raise OutdatedHelperError(f"{host}のatkが古く、この操作を受け付けません。この場所の更新が要ります")
         raise LaunchError(
             f"{host}で失敗しました: {str(response.get('error') or response.get('read_failure_kind') or '')[:500]}"
         )
@@ -172,7 +178,7 @@ def register(
         if not places:
             return json_no_store({"running": False, "host": None, "targets": [], "error": None})
         try:
-            rows = await read_thread.run(targets) if host is None else (await _request(context, host, TARGETS, {}))["targets"]
+            rows = await read_thread.run(targets) if host is None else (await request(context, host, TARGETS, {}))["targets"]
         except Exception as error:  # noqa: BLE001  # HTTP境界。取得の失敗を画面の理由へ変換する
             return json_no_store(
                 {"running": True, "host": host, "targets": [], "error": f"対象リポジトリを取得できません: {error}"}
@@ -201,7 +207,7 @@ def register(
             if host is None:
                 accepted = await asyncio.to_thread(launch, data["path"], data["text"])
             else:
-                response = await _request(context, host, LAUNCH, {"path": data["path"], "text": data["text"]})
+                response = await request(context, host, LAUNCH, {"path": data["path"], "text": data["text"]})
                 if "launch_error" in response:
                     raise LaunchError(str(response["launch_error"]))
                 accepted = response["accepted"]

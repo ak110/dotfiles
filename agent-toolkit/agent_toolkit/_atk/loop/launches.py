@@ -65,6 +65,11 @@ def ensure(supervisor_id: str, key: str, arguments: Callable[[], LaunchArguments
     return current
 
 
+def status(supervisor_id: str, key: str) -> Launch:
+    """鍵の起動の記録を照会するだけで、記録がなくても起動しない。  pyfltr: allow-comment"""
+    return _status(supervisor_id, request_id(supervisor_id, key))
+
+
 def _status(supervisor_id: str, rid: str) -> Launch:
     arguments = json.dumps({"request_id": rid})
     result = children.atk(
