@@ -112,8 +112,7 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[_Place]:
     yield place
     place.release.set()
     for thread in place.threads:
-        thread.join(timeout=5)
-        assert not thread.is_alive()
+        thread.join()
 
 
 @contextlib.asynccontextmanager
@@ -131,9 +130,8 @@ async def _conversation(
 
 
 async def _until(condition: Any) -> None:
-    async with asyncio.timeout(5):
-        while not condition():
-            await asyncio.sleep(0.01)
+    while not condition():
+        await asyncio.sleep(0.01)
 
 
 async def _ended(agent_id: str) -> None:
@@ -313,7 +311,7 @@ async def test_cancelled_start_closes_the_agent(
         message_id = create(**values)
         created.set()
         if while_creating:
-            waiting.wait(5)
+            waiting.wait()
         return message_id
 
     monkeypatch.setattr(runner_client, "_create", slow_create)

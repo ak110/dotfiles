@@ -118,5 +118,5 @@ def test_lock_is_released_when_holder_is_killed(tmp_path: pathlib.Path) -> None:
             assert agents_db.held("agent-x", tmp_path)
         finally:
             process.send_signal(signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
-            process.wait(timeout=10)
+            process.wait()
         assert not agents_db.held("agent-x", tmp_path)

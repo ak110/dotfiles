@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Generator, Iterable, Mapping
 from typing import Any, BinaryIO, Literal, NamedTuple
 
-from agent_toolkit._common import file_lock, state_paths
+from agent_toolkit._common import file_lock, private_directory, state_paths
 
 ID_PREFIX = "a2-"
 AGENT_ENV = "AGENT_TOOLKIT_RUNNER_AGENT"
@@ -101,7 +101,7 @@ def database_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
 @contextlib.contextmanager
 def connect(state_root: pathlib.Path | None = None) -> Generator[sqlite3.Connection]:
     path = database_path(state_root)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
     connection = sqlite3.connect(path, timeout=20.0, isolation_level=None)
     try:
         connection.row_factory = sqlite3.Row
