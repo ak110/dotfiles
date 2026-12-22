@@ -450,6 +450,57 @@ async def test_an_old_remote_without_lane_reason_shows_it_as_unreadable(
 
 
 @pytest.mark.asyncio
+async def test_repositories_are_read_from_the_chosen_place(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """選んだ場所のリポジトリの件数を返し、件数を返さない版の場所は、0件と区別して取得できないと示す。  pyfltr: allow-comment"""
+    local = _supervisor(tmp_path / "local", running=False)
+    monkeypatch.setattr(process_loop_status.runner, "root", lambda: local)
+    row = {"name": "repo", "summary": "", "counts": {"unstarted": 1, "waiting": 2, "processing": 3}}
+    monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [])
+    answered = [row]
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if op == process_loop_remote.REPOSITORIES:
+            return {"repositories": answered}
+        return {"status": {"at": args.get("at")}}
+
+    context = _context(tmp_path / "local", remote_hosts=["busy"])
+    peer = _Peer(running=True, answer=answer)
+    context.state.clients.update(typing.cast(typing.Any, {"busy": peer}))
+    client = _transcript_app(context, local)
+    process_loop_status.register(client.app, typing.cast(typing.Any, types.SimpleNamespace()), context)
+
+    async def read() -> object:
+        return await (await client.get("/api/process-loop/repositories")).get_json()
+
+    async with serving(client.app):
+        store = retained.for_app(client.app)
+        await _until(lambda: store.loop_hosts == ("busy",))
+        assert await read() == {"host": "busy", "state": "ok", "repositories": [row]}
+        answered[:] = [{"name": "repo", "summary": ""}]
+        assert await read() == {"host": "busy", "state": "unavailable"}
+        peer.running = False
+        store.request("loop-host")
+        await _until(lambda: not (store.get("loop-host").value or {})["places"])
+        assert await read() == {"host": None, "state": "ok", "repositories": []}
+
+
+def test_remote_repositories_are_the_current_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+    """対象ごとの件数は`--at`を付けない時だけ出るため、ヘルパーのホストのatkを`--at`なしで呼ぶ。  pyfltr: allow-comment"""
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_kwargs: object) -> object:
+        commands.append(command)
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps({"repositories": [{"name": "repo"}]}), stderr="")
+
+    monkeypatch.setattr(process_loop_remote.shutil, "which", lambda _name: "/bin/atk")
+    monkeypatch.setattr(process_loop_remote, "run_with_timeout", run)
+    argv = process_loop_remote.cli_argv(process_loop_remote.REPOSITORIES, {})
+    args = process_loop_remote.cli_args(process_loop_remote.REPOSITORIES, argv)
+    assert process_loop_remote.payload(process_loop_remote.REPOSITORIES, args) == {"repositories": [{"name": "repo"}]}
+    assert commands == [["/bin/atk", "wi", "process-loop", "status", "--json", "--local"]]
+
+
+@pytest.mark.asyncio
 async def test_every_running_place_is_listed_and_read_by_choice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

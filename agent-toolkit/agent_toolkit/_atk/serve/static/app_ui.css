@@ -478,6 +478,21 @@
     padding-block: var(--space-1) var(--space-2);
     border-block-end: 1px solid var(--color-border);
   }
+  /* 最後の行にタブ（ui-tabs）を置く帯。選択中のタブの下線を帯の下端に重ね、罫線は引かない。 pyfltr: allow-comment
+     タブと並べた操作は、狭い幅で下の段へ折り返しても文字を帯の下端から離す。 */
+  .ui-band[data-tabs] { padding-block: var(--space-2) 0; border-block-end: 0; }
+  .ui-band[data-tabs] > :last-child > :not(.ui-tabs) { padding-block-end: var(--space-2); }
+  /* 下線で選択中を示すタブ（role="tablist"）。左端のタブの文字を本文の左端にそろえる。 pyfltr: allow-comment */
+  .ui-tabs { display: flex; gap: var(--space-4); }
+  .ui-tabs > [role="tab"] {
+    padding-inline: 0;
+    border: 0;
+    border-block-end: var(--tab-indicator-width) solid transparent;
+    border-radius: 0;
+    color: var(--color-secondary-text);
+    background: transparent;
+  }
+  .ui-tabs > [role="tab"][aria-selected="true"] { border-block-end-color: currentColor; color: var(--color-primary); }
   /* 本文の上に重ねて開く欄。中身は本文の列と同じ左端から始める。 pyfltr: allow-comment */
   .ui-overlay {
     margin: 0;
@@ -620,6 +635,49 @@
     .ui-table { --ui-table-gutter: var(--space-2); }
     .ui-table[data-stack-narrow] .ui-table-row { row-gap: var(--space-1); padding-inline-start: var(--ui-table-indent); }
     .ui-table[data-stack-narrow] .ui-table-row > * { padding-inline-start: 0; }
+  }
+
+  /* 全部の行が1つの格子の列を共有する表（table）。列の幅は使う側がgrid-template-columnsで決める。先頭の列は行頭、値は行末にそろえる。 pyfltr: allow-comment
+     見出しは上端に留める。留めた見出しが上に重ねる欄（ui-overlay）を覆わず、読み上げ用の文字が領域の外へはみ出さないよう、重なり順と位置の基準を表の中に閉じる。 */
+  .ui-grid-table {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    font-variant-numeric: tabular-nums;
+    line-height: var(--line-height-compact);
+  }
+  .ui-grid-table > :is(thead, tbody),
+  .ui-grid-table > :is(thead, tbody) > tr {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+  .ui-grid-table > :is(thead, tbody) > tr {
+    align-items: baseline;
+    padding-block: var(--space-2);
+    border-block-end: 1px solid var(--color-border);
+  }
+  .ui-grid-table > tbody > tr:last-child { border-block-end: 0; }
+  .ui-grid-table > thead { position: sticky; inset-block-start: 0; z-index: var(--layer-raised); background: var(--color-surface); }
+  .ui-grid-table :is(th, td) { padding: 0; font-weight: normal; text-align: end; }
+  .ui-grid-table th:first-child { text-align: start; }
+  .ui-grid-table > thead th { color: var(--color-secondary-text); font-size: var(--font-size-secondary); white-space: nowrap; }
+  /* 複数の列にまたがり、値と補足を列にそろえて並べる欄（data-group）。前の列から離し、行頭にそろえる。 pyfltr: allow-comment */
+  .ui-grid-table [data-group] {
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    padding-inline-start: var(--space-5);
+    text-align: start;
+  }
+  .ui-grid-table [data-group] > :nth-child(2) { padding-inline-start: var(--space-4); }
+  /* 狭い幅では欄をほどいて、値を行の列に、補足を行の2段目に置けるようにする。 pyfltr: allow-comment */
+  @media (width <= 42rem) {
+    .ui-grid-table { column-gap: var(--space-2); }
+    .ui-grid-table > :is(thead, tbody) > tr { row-gap: var(--space-1); }
+    .ui-grid-table [data-group] { display: contents; text-align: end; }
+    .ui-grid-table > thead [data-group] { display: block; padding-inline-start: 0; }
+    .ui-grid-table [data-group] > :nth-child(2) { padding-inline-start: 0; }
   }
 
   /* 項目の見出しと値の組（dl）。data-layout="items"は項目ごとに見出しと値を縦に積み、項目の間を広く取る。 pyfltr: allow-comment */

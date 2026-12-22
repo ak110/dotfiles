@@ -137,6 +137,10 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"tabs-{theme}.png")
         await overview.press("ArrowRight")
+        repositories = page.get_by_role("tab", name="リポジトリ")
+        await expect(repositories).to_be_focused()
+        await expect(page.locator("#process-loop-repositories-state")).to_contain_text("リポジトリはありません")
+        await repositories.press("ArrowRight")
         await expect(directives).to_be_focused()
         await expect(directives).to_have_attribute("aria-selected", "true")
         await directives.press("ArrowRight")
@@ -145,6 +149,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await log.press("ArrowLeft")
         await expect(directives).to_be_focused()
         await directives.press("ArrowLeft")
+        await repositories.press("ArrowLeft")
         await expect(overview).to_be_focused()
         history.write_text(json.dumps([first]), encoding="utf-8")
         await page.clock.fast_forward(11_000)
@@ -259,6 +264,100 @@ async def test_publisher_guidance_is_left_to_the_cli(
         assert "publisher" not in await page.locator("#process-loop-app").inner_text()
         status = await (await page.request.get(f"http://127.0.0.1:{port}/api/process-loop/status")).json()
         assert "publisher_notices" not in status
+
+
+def _repository(name: str, counts: tuple[int, int, int], used: int = 0, stopped: int = 0) -> dict[str, object]:
+    return {
+        "name": f"github.com/example/{name}",
+        "summary": "",
+        "repo": f"github.com/example/{name}",
+        "branch": None,
+        "short_name": None,
+        "counts": dict(zip(("unstarted", "waiting", "processing"), counts, strict=True)),
+        "lanes": {
+            "used": used,
+            "limit": 5,
+            "states": {"担当が動作中": used - stopped, "担当停止": stopped, "回収待ち": 0},
+            "text": "",
+        },
+    }
+
+
+@pytest.mark.parametrize("width", (1280, 700, 320))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repositories_tab_shows_the_counts_of_each_repository(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    """20リポジトリの件数とレーン数を、タブを開いた時に集計して示し、取得に失敗しても前の値を残す。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    rows: list[dict[str, object]] | None = [
+        _repository("alpha", (3, 1, 47), used=3, stopped=1),
+        _repository("warehouse-inventory-synchronizer", (128, 0, 1024)),
+        *(_repository(f"repo-{number}", (0, 0, 0)) for number in range(18)),
+    ]
+    reads = 0
+
+    def collect(_operations: object, _now: float) -> object:
+        nonlocal reads
+        reads += 1
+        return rows
+
+    monkeypatch.setattr(process_loop_status, "repositories", collect)
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.set_viewport_size({"width": width, "height": 640})
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await expect(_summary_value(page.locator("#process-loop-status"), "オーケストレーター")).not_to_have_text("取得中…")
+        assert reads == 0, "タブを開くまで集計しない"
+        await page.get_by_role("tab", name="リポジトリ").press("Enter")
+        table = page.get_by_role("table", name="リポジトリごとのWIの件数とレーン数")
+        await expect(table.get_by_role("row")).to_have_count(21)
+        first = table.get_by_role("row", name="alpha")
+        await expect(first.get_by_role("cell")).to_have_text(["3", "1", "47", re.compile("3 / 5.*動作中 2.*担当停止 1")])
+        assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        name = await first.get_by_role("rowheader").bounding_box()
+        count = await first.get_by_role("cell").first.bounding_box()
+        assert name is not None and count is not None and abs(name["y"] - count["y"]) < 1
+        header = table.get_by_role("columnheader", name="未着手")
+        await table.get_by_role("row").last.scroll_into_view_if_needed()
+        await expect(header).to_be_in_viewport()
+        intervene = page.locator(".process-loop-intervene > summary")
+        await intervene.click()
+        # 留めた見出しが、本文に重ねて開く介入の欄の上に出ない。  pyfltr: allow-comment
+        assert (
+            await page.locator(".process-loop-overlay").evaluate(
+                """overlay => {
+                    const {x, y, width, height} = overlay.getBoundingClientRect();
+                    const steps = Array.from({length: 19}, (_, index) => (index + 1) / 20);
+                    const at = (across, down) => document.elementFromPoint(x + width * across, y + height * down);
+                    const hits = steps.flatMap(down => steps.map(across => at(across, down)));
+                    return hits.filter(node => !overlay.contains(node)).length;
+                }"""
+            )
+            == 0
+        )
+        await intervene.click()
+        rows = None
+        await page.clock.fast_forward(31_000)
+        await expect(page.locator("#process-loop-repositories-state")).to_contain_text("前回取得した内容です")
+        await expect(first).to_be_attached()
+        state = page.locator("#process-loop-repositories-state")
+        for restored, message in (
+            ([_repository("alpha", (4, 0, 0))], ""),
+            ([], "process-loopの対象のリポジトリはありません。"),
+        ):
+            rows = restored
+            await page.clock.fast_forward(31_000)
+            await expect(state).to_have_text(message)
+            rows = None
+            await page.clock.fast_forward(31_000)
+            await expect(state).to_contain_text("前回取得した内容です")
+            rows = restored
+            await page.clock.fast_forward(11_000)
+            await expect(state).to_have_text(message)
+            await expect(state).to_be_visible(visible=bool(message))
+            await expect(page.locator("#process-loop-repositories-body > tr")).to_have_count(len(restored))
 
 
 @pytest.mark.parametrize(("width", "height"), ((1280, 800), (320, 640), (320, 200)))
