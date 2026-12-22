@@ -1,6 +1,6 @@
 import {INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {isProtectionSetting, rowDirty, rowSavable} from "./settings_parts.js";
+import {isProtectionSetting, rowDirty, rowSavable, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
@@ -65,7 +65,7 @@ function setHosts(hosts) {
   return true;
 }
 
-// 同じホストの取得が進行中なら合流し、取得の結果だけを画面へ反映する。  pyfltr: allow-comment
+// 同じホストの取得が進行中なら合流し、取得の結果だけを画面へ反映する。取得できた時だけtrueで終わる。  pyfltr: allow-comment
 function loadHost(host, {preload = false, retry = false, background = false, fresh = false} = {}) {
   if (reads.has(host)) {
     const current = reads.get(host);
@@ -96,6 +96,7 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
         recordUpdateSuccess("settings", "refresh");
         if (setHosts(data.hosts)) for (const name of names) if (name) void loadHost(name);
       }
+      return true;
     } catch (error) {
       if (!entries.has(host)) return;
       const previous = entries.get(host);
@@ -112,6 +113,18 @@ function loadHost(host, {preload = false, retry = false, background = false, fre
   reads.set(host, read);
   render();
   return read;
+}
+
+// 保存の後に読み直す。読み直しが終わっていないホストは、古い値へ戻さないよう前の取得結果を保存した値に合わせる。  pyfltr: allow-comment
+async function reloadSaved(hosts, payload, result) {
+  const loaded = await Promise.all(hosts.map(host => loadHost(host, {fresh: true})));
+  const stale = result ? hosts.filter((host, index) => !loaded[index] && entries.get(host)?.data) : [];
+  if (!stale.length) return;
+  for (const host of stale) {
+    const entry = entries.get(host);
+    entries.set(host, {...entry, data: withSaved(entry.data, payload, result.public_value)});
+  }
+  render();
 }
 
 async function readLocal(background, preload) {
@@ -199,27 +212,21 @@ function saveRows(rows) {
     const save = {payload, values: submitted};
     row.pending = save;
     void enqueue(row.host, async () => {
-      let message, warning;
+      let message, warning, result;
       let failed = false;
       try {
-        const result = await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})}});
+        result = await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.expected} : {})}});
         warning = result.warning;
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
         message = error.message;
       }
-      await Promise.all((row.peers ?? [row.host]).map(host => loadHost(host, {fresh: true})));
+      await reloadSaved(row.peers ?? [row.host], payload, result);
       if (row.pending !== save) return;
       row.pending = null;
       message ??= "保存しました。";
-      const refreshed = entries.get(row.host);
-      if (!failed && refreshed?.state !== "ready") {
-        // 保存は成功したが読み直せなかった時は、入力した値を保存済みとして扱い、古い値へ戻さない。  pyfltr: allow-comment
-        row.inputs.forEach((input, index) => {
-          if (input.value === submitted[index]) input.dataset.initialValue = submitted[index];
-        });
-      } else if (!failed) {
+      if (!failed) {
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.value = input.dataset.initialValue;
         });
@@ -236,24 +243,23 @@ async function runAction(host, payload, output, successMessage = "保存しま�
   output.setAttribute("role", "status");
   output.textContent = "保存中";
   return enqueue(host, async () => {
+    let result;
     try {
-      const result = await request(host, {payload});
+      result = await request(host, {payload});
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       output.textContent = successMessage + (result.warning ?? "");
       output.classList.toggle("settings-long-result", Boolean(result.warning));
-      return true;
     } catch (error) {
       output.classList.add("settings-long-result");
       output.setAttribute("role", "alert");
       output.textContent = error.message;
-      return false;
-    } finally {
-      const form = output.closest(".settings-temporary-form");
-      if (form?.contains(document.activeElement) && output.classList.contains("settings-long-result")) {
-        output.parentElement.scrollIntoView({block: "nearest"});
-      }
-      await loadHost(host, {fresh: true});
     }
+    const form = output.closest(".settings-temporary-form");
+    if (form?.contains(document.activeElement) && output.classList.contains("settings-long-result")) {
+      output.parentElement.scrollIntoView({block: "nearest"});
+    }
+    await reloadSaved([host], payload, result);
+    return Boolean(result);
   });
 }
 

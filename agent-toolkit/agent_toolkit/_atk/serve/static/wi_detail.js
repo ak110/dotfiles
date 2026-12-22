@@ -25,7 +25,7 @@ import {
   REFERENCE, attachmentUrl, createAttachmentInput
 } from "./wi_attachments.js";
 import {
-  BASE_PATH, setUpdateError, setDisplayedReadError
+  BASE_PATH, markUnedited, setUpdateError, setDisplayedReadError
 } from "./common.js";
 
 import {closeWiReferences, configureWiReferences, entryPageUrl, linkWiReferences, wiLink} from "./wi_reference.js";
@@ -479,8 +479,10 @@ export function displayEntry(entry) {
     template.after(template.content.cloneNode(true));
   }
   if (wiState.waitingSavedFilename !== entry.filename) wiState.waitingSavedFilename = '';
-  if (keepTypedAnswer) answerAttachments.refresh(entry);
-  else resetAnswerInput();
+  if (keepTypedAnswer) {
+    byId('answer-input').dataset.initialValue = openingAnswer(entry);
+    answerAttachments.refresh(entry);
+  } else resetAnswerInput();
   wiState.detailRefreshRequired = false;
   byId('decision-note').value = '';
   setTextMessage('detail-alert', '');
@@ -820,6 +822,7 @@ function openingAnswer(entry) {
 
 function resetAnswerInput() {
   byId('answer-input').value = openingAnswer(wiState.currentEntry);
+  markUnedited(byId('answer-input'));
   setFieldError(byId('answer-input'), byId('answer-input-error'), '');
   answerAttachments.reset(wiState.currentEntry);
 }

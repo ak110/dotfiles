@@ -59,6 +59,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         if (output.getAttribute("role") === "status") output.textContent = "";
       });
       const keyField = control([]);
+      keyField.dataset.viewOnly = "";
       const showKeys = () => {
         const selected = keyField.value;
         keyField.replaceChildren();
@@ -103,14 +104,14 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       until.step = "1";
       const hasShared = () => Object.keys(values).some(key => key !== reserveKey);
       if (hasShared() && deadline) until.value = formatCliTime(deadline).slice(0, 19);
-      let initialUntil = until.value;
+      setValue(until, until.value);
       const warning = element("p", "", "settings-row-note");
       warning.setAttribute("role", "status");
       const notice = block?.querySelector(".settings-temporary-form .settings-row-note")?.dataset.notice;
       if (notice) warning.dataset.notice = notice;
       const showWarning = () => {
         const except = Object.hasOwn(values, reserveKey) ? `（${reserveKey}を除く）` : "";
-        warning.textContent = hasShared() && until.value !== initialUntil ?
+        warning.textContent = hasShared() && until.value !== until.dataset.initialValue ?
           `このホストの一時指定すべて${except}の期限を${until.value ? "変更" : "解除"}します。` : "";
         if (warning.textContent) warning.dataset.notice = warning.textContent;
       };
@@ -135,9 +136,9 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
       form.addEventListener("submit", async event => {
         event.preventDefault();
-        const change = until.value === initialUntil ? {action: "temporary-value"} :
+        const change = until.value === until.dataset.initialValue ? {action: "temporary-value"} :
           {action: "temporary", until: until.value ? new Date(until.value).toISOString() : null};
-        const submittedUntil = until.value;
+        const submitted = [valueField, until].map(input => [input, input.value]);
         const saved = await actions.run(host, {...change, key: keyField.value, value: valueField.value}, output);
         // pyfltr: allow-comment 入力中は再取得しても行を作り直さない。保存に成功したら、入力欄を残したまま保存済みの表示だけを更新する。
         if (!saved || !form.isConnected) return;
@@ -148,7 +149,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         showKeys();
         showRemove();
         showClear();
-        initialUntil = submittedUntil;
+        for (const [input, text] of submitted) input.dataset.initialValue = text;
         showWarning();
       });
       body.append(form);

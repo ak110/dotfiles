@@ -15,7 +15,7 @@ import pytest
 import quart
 
 from agent_toolkit._agents_server import antigravity, gemini, launch_admission
-from agent_toolkit._atk import config_resolution, config_settings, usage_control
+from agent_toolkit._atk import config_resolution, config_settings, usage_control, usage_materials
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, session_registry, storage_locations
@@ -186,7 +186,7 @@ def _select(tmp_path: Path, kind: str):
 
 
 def _refs():
-    snapshot = usage_control.synchronize(usage_control.local_store())
+    snapshot = usage_materials.synchronize(usage_control.local_store())
     return next((row.connection_refs for row in snapshot.permissions if row.account.account.product == "agy"), ())
 
 

@@ -10,7 +10,6 @@ from agent_toolkit._common import session_state
 from agent_toolkit._common.output_policy import GUIDANCE_STATE, REVIEW_RECEIPT_STATE
 from agent_toolkit._hooks import (
     background_task_outputs,
-    bugfix_gate,
     posttooluse,
     stop,
     user_prompt_submit,
@@ -181,11 +180,7 @@ def _completion(event: dict, output: pathlib.Path, code: int | None) -> None:
     (
         ("atk run-script plan-create --", 0, "current_plan_file_path"),
         ("atk agents wait", 0, REVIEW_RECEIPT_STATE),
-        ("pytest sample_test.py", None, bugfix_gate.FAILURE_STATE_KEY),
-        ("atk run-script wait-ci --", 1, bugfix_gate.FAILURE_STATE_KEY),
-        ("atk run-script wait-ci --", 6, bugfix_gate.FAILURE_STATE_KEY),
-        ("atk run-script wait-ci --", 3, None),
-        ("atk run-script wait-ci --", None, None),
+        ("pytest sample_test.py", 0, None),
     ),
 )
 def test_bash_result_is_recorded_at_matched_completion(
@@ -193,7 +188,7 @@ def test_bash_result_is_recorded_at_matched_completion(
 ) -> None:
     session = "background-evidence"
     event, output = _bash_launch(tmp_path, session, command)
-    keys = {"current_plan_file_path", REVIEW_RECEIPT_STATE, bugfix_gate.FAILURE_STATE_KEY}
+    keys = {"current_plan_file_path", REVIEW_RECEIPT_STATE}
     assert not keys.intersection(session_state.read_state(session))
     plan = pathlib.Path.home() / ".claude" / "plans" / "29-0900_test.md"
     receipt = sorted(FULL_REVIEW_RECEIPT_ACTIONS)[0]
@@ -225,25 +220,30 @@ def test_session_exit_resets_process_wi_when_background_job_finishes(tmp_path: p
 @pytest.mark.parametrize("host_notification", (False, True))
 def test_bash_completion_can_be_delivered_inside_the_current_turn(tmp_path: pathlib.Path, host_notification: bool) -> None:
     session = "background-during-turn"
-    event, output = _bash_launch(tmp_path, session, "pytest sample_test.py")
-    output.write_text("テストが失敗しました\n", encoding="utf-8")
+    event, output = _bash_launch(tmp_path, session, "atk agents wait")
+    receipt = sorted(FULL_REVIEW_RECEIPT_ACTIONS)[0]
+    output.write_text(
+        f"終了行: session_id=review label=test status=completed next_action={receipt} "
+        'read_requirements=["agent-basics:review-standards/SKILL.md"]\n',
+        encoding="utf-8",
+    )
     prompt_id = "active-prompt"
     prompt = (
         "<task-notification><task-id>background</task-id><tool-use-id>toolu_background</tool-use-id>"
-        f"<output-file>{output}</output-file><status>failed</status>"
-        "<summary>Background command failed with exit code 1</summary></task-notification>"
+        f"<output-file>{output}</output-file><status>completed</status>"
+        "<summary>Background command completed (exit code 0)</summary></task-notification>"
     )
     payload = {key: event[key] for key in ("session_id", "cwd", "transcript_path")} | {"prompt_id": prompt_id}
     with pathlib.Path(payload["transcript_path"]).open("a", encoding="utf-8") as stream:
         print(
             json.dumps(
-                {"type": "user", "sessionId": session, "promptId": prompt_id, "message": {"content": "テストを実行する"}}
+                {"type": "user", "sessionId": session, "promptId": prompt_id, "message": {"content": "担当の終了を待つ"}}
             ),
             file=stream,
         )
     assert user_prompt_submit.main(json.dumps({**payload, "prompt": prompt})) == 0
     posttooluse.record_delivered_bash_completion(payload)
-    assert bugfix_gate.FAILURE_STATE_KEY not in session_state.read_state(session)
+    assert REVIEW_RECEIPT_STATE not in session_state.read_state(session)
     with pathlib.Path(payload["transcript_path"]).open("a", encoding="utf-8") as stream:
         print(
             json.dumps(
@@ -261,7 +261,7 @@ def test_bash_completion_can_be_delivered_inside_the_current_turn(tmp_path: path
         )
     posttooluse.record_delivered_bash_completion(payload)
     state = session_state.read_state(session)
-    assert (bugfix_gate.FAILURE_STATE_KEY in state) is host_notification
+    assert (REVIEW_RECEIPT_STATE in state) is host_notification
     posttooluse.record_delivered_bash_completion(payload)
     assert session_state.read_state(session) == state
 
@@ -277,8 +277,6 @@ def _trigger_pretooluse(payload: dict) -> None:
         ("atk wi add --body-file example.md", 1),
         ("atk run-script plan-create --", 0),
         ("atk agents-exit-session", 0),
-        ("pytest sample_test.py", 1),
-        ("atk run-script wait-ci --", 6),
         ("atk agents wait", 0),
     ),
 )
@@ -312,7 +310,6 @@ def test_unusable_bash_completion_preserves_results_without_rescanning(
         return (
             state.get("current_plan_file_path"),
             state.get("process_wi_skill_invoked"),
-            state.get(bugfix_gate.FAILURE_STATE_KEY),
             state.get(REVIEW_RECEIPT_STATE),
         )
 
@@ -357,20 +354,18 @@ def test_repeated_notification_cannot_reapply_completed_exit(tmp_path: pathlib.P
 
 
 @pytest.mark.parametrize("child_first", (False, True))
-@pytest.mark.parametrize("command", ("pytest sample_test.py", "atk agents wait"))
-def test_background_completion_keeps_parent_attribution(tmp_path: pathlib.Path, child_first: bool, command: str) -> None:
+def test_background_completion_keeps_parent_attribution(tmp_path: pathlib.Path, child_first: bool) -> None:
     session = "background-completion-owner"
-    event, output = _bash_launch(tmp_path, session, command)
-    code = 1 if command.startswith("pytest") else 0
+    event, output = _bash_launch(tmp_path, session, "atk agents wait")
     receipt = sorted(FULL_REVIEW_RECEIPT_ACTIONS)[0]
     output.write_text(
         f"終了行: session_id=review label=test status=completed next_action={receipt} "
         'read_requirements=["agent-basics:review-standards/SKILL.md"]\n',
         encoding="utf-8",
     )
-    payload, _prompt = _deliver_completion(event, output, code)
+    payload, _prompt = _deliver_completion(event, output, 0)
     child_payload = {**payload, "agent_id": "child"}
-    key = bugfix_gate.FAILURE_STATE_KEY if code else REVIEW_RECEIPT_STATE
+    key = REVIEW_RECEIPT_STATE
     if child_first:
         _trigger_pretooluse(child_payload)
         assert not session_state.read_state(session).get(key)

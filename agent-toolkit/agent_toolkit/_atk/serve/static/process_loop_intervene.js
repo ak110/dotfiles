@@ -1,4 +1,4 @@
-import {orderedRepositories, BASE_PATH, formatDisplayTime, repositoryShortName, textWithIdentifiers} from "./common.js";
+import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, textWithIdentifiers} from "./common.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
 // 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
@@ -122,6 +122,10 @@ async function loadTargets() {
   } else setReason(null);
 }
 
+function failureText(prefix, response, body) {
+  return interruptedByShutdown(body) ? body.error : `${prefix}: ${body.error ?? `HTTP ${response.status}`}`;
+}
+
 // pyfltr: allow-comment 送信中も入力欄は操作できるため、送った値を控えて結果の表示に使い、
 // pyfltr: allow-comment 応答を待つ間にユーザーが変えた入力は、送信後の片付けで消さない。
 async function launch() {
@@ -140,7 +144,7 @@ async function launch() {
       level = "success";
       if (request.value === text) request.value = "";
     } else {
-      message = `起動できませんでした: ${body.error ?? `HTTP ${response.status}`}`;
+      message = failureText("起動できませんでした", response, body);
     }
   } catch (error) {
     message = `起動できませんでした: ${error.message}`;
@@ -246,7 +250,7 @@ async function tell() {
       showDelivery(entry, body);
       return entry.check;
     }
-    message = `伝言を送れませんでした: ${body.error ?? `HTTP ${response.status}`}`;
+    message = failureText("伝言を送れませんでした", response, body);
   } catch (error) {
     message = `伝言を送れませんでした: ${error.message}`;
   }

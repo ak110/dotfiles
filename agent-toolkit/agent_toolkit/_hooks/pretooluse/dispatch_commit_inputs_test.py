@@ -7,7 +7,6 @@ import shlex
 import pytest
 
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
-from agent_toolkit._testing.dispatch_support import _denial_reason
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 
 
@@ -63,5 +62,4 @@ def test_claude_commit_does_not_judge_unresolved_message_inputs(
     (tmp_path / "message.txt").write_text("fix: 変更\n", encoding="utf-8")
 
     assert pretooluse.main(json.dumps(_claude_commit_hook_payload(tmp_path, command))) == 0
-    reason = _denial_reason(capsys.readouterr())
-    assert "コミット先のリポジトリを解決できない" in reason
+    assert not capsys.readouterr().out

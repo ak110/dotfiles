@@ -1,4 +1,4 @@
-import {BASE_PATH, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, interruptedByShutdown, setBusy, textWithIdentifiers} from "./common.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 // 「介入・停止」の欄の終了待ちの操作。表示中の場所だけを、新しい仕事を受け付けずに仕上げてから止まる状態にする。  // pyfltr: allow-comment
@@ -44,7 +44,7 @@ function setSending(busy) {
   for (const element of closeButtons) element.disabled = busy;
 }
 
-async function send(host, action) {
+async function send(host, action, failure) {
   if (sending) return null;
   setSending(true);
   try {
@@ -54,9 +54,10 @@ async function send(host, action) {
       body: JSON.stringify({place: host, action}),
     });
     const body = await response.json().catch(() => ({}));
-    return response.ok ? {message: body.message} : {error: body.error ?? `HTTP ${response.status}`};
+    if (response.ok) return {message: body.message};
+    return {error: interruptedByShutdown(body) ? body.error : `${failure}: ${body.error ?? `HTTP ${response.status}`}`};
   } catch (error) {
-    return {error: error.message};
+    return {error: `${failure}: ${error.message}`};
   } finally {
     setSending(false);
   }
@@ -71,9 +72,9 @@ button.addEventListener("click", async () => {
   setResult("");
   if (status.drain) {
     const {label, host} = place;
-    const outcome = await send(host, "resume");
+    const outcome = await send(host, "resume", `${label}の受け付けを再開できませんでした`);
     if (outcome === null) return;
-    if (outcome.error) setResult(`${label}の受け付けを再開できませんでした: ${outcome.error}`, "error");
+    if (outcome.error) setResult(outcome.error, "error");
     else setResult(`${label}の受け付けを再開しました。`, "success");
     changed();
     return;
@@ -95,14 +96,13 @@ button.addEventListener("click", async () => {
 form.addEventListener("submit", async event => {
   event.preventDefault();
   const asked = confirmed;
-  const outcome = await send(asked.host, "drain");
+  const outcome = await send(asked.host, "drain", `${asked.label}を終了待ちにできませんでした`);
   if (outcome === null) return;
   if (outcome.error) {
-    const message = `${asked.label}を終了待ちにできませんでした: ${outcome.error}`;
     if (dialog.open && confirmed === asked) {
       alertText.hidden = false;
-      alertText.replaceChildren(...textWithIdentifiers(message));
-    } else setResult(message, "error");
+      alertText.replaceChildren(...textWithIdentifiers(outcome.error));
+    } else setResult(outcome.error, "error");
   } else {
     if (confirmed === asked) closeDialog(dialog);
     setResult(`${asked.label}を終了待ちにしました。動いている仕事が終わると止まります。`, "success");
