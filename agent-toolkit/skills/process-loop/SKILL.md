@@ -49,7 +49,7 @@ process-loopが2か所以上で動く時も、3時間60件と週900件は全部�
 
 - レーン担当や公開担当の起動・追送には`atk agents start --arguments-file <JSON>`や`atk agents send-message --arguments-file <JSON>`を使う。
   JSONはクォート付きヒアドキュメントで作成し、レーン起動には`atk run-script lane-run -- --record <所有登録>`も使える。
-  後任へ渡す条件は担当が規範と容量の通知から判断するため、起動文へ応答数や会話の大きさで区切る指示を書かない（`agent-toolkit:process-wi/SKILL.md`「進行の観測」）。
+  後任へ渡す条件は担当が規範と容量の通知から判断するため、委譲プロンプトへ応答数や会話の大きさで区切る指示を書かない（`agent-toolkit:process-wi/SKILL.md`「進行の観測」）。
 - オーケストレーター自身は長時間`atk agents wait`でブロックせず、必要な起動・指示・状態記録を済ませたら速やかにturnを終え、スーパーバイザーからの次イベント配送で再開する。
 - コンテキスト容量の区切りや利用枠切り替えはスーパーバイザーの交代機構に任せ、自ら`atk agents-exit-session`で終了しない。
 
