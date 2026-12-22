@@ -30,6 +30,7 @@ from agent_toolkit._agents_server.service_session_local import _RESULT, ServiceL
 from agent_toolkit._agents_server.service_session_move import _caller_payload, _restore_caller
 from agent_toolkit._agents_server.shared_layout import valid_session_id
 from agent_toolkit._common import (
+    agents_db,
     connection_limit,
     delivery_class,
     registry_forwarding,
@@ -501,6 +502,7 @@ class ServiceSessionControl(ServiceLocalSessionControl):
             return _RESULT.validate_python(value)
         if params.name == "start":
             self._admit_start()
+        params = await run_file_operation(_to_agent, params, self.directory.parent.parent)
         arguments = params.arguments or {}
         root = self.directory.parent.parent
         identifier = arguments.get("session_id")
@@ -685,6 +687,19 @@ def _rejection(params: CallToolRequestParams, error: ActionableError) -> CallToo
 def _terminal_record(identifier: str, state_root: pathlib.Path) -> tuple[session_registry.SessionResolution, bool]:
     resolution = session_registry.resolve(identifier, state_root=state_root)
     return resolution, any(process.exists() for process in resolution.executor_processes)
+
+
+def _to_agent(params: CallToolRequestParams, state_root: pathlib.Path) -> CallToolRequestParams:
+    """runnerの担当に取り込んだ会話のIDへの操作を、担当のIDへ替える。  pyfltr: allow-comment"""
+    changed = {
+        name: seat
+        for name in ("session_id", "handoff_from")
+        if params.name not in {"start_submit", "start_status", "transfer_ownership"}
+        and isinstance(target := (params.arguments or {}).get(name), str)
+        and not agents_db.is_agent_id(target)
+        and (seat := agents_db.seat(target, state_root)) is not None
+    }
+    return params.model_copy(update={"arguments": {**(params.arguments or {}), **changed}}) if changed else params
 
 
 def _release_unheld(

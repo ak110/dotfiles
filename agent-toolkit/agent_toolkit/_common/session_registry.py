@@ -331,6 +331,9 @@ def claim_resume(session_id: str, turn_seq: int, *, state_root: pathlib.Path | N
         return bool(result)
     validate_session_id(session_id)
     with registry_lock(session_id, state_root=state_root):
+        # runnerの担当に取り込んだ会話を、こちらで別に再開しない。  # pyfltr: allow-comment
+        if agents_db.seat(session_id, state_root) is not None:
+            return False
         resolution = resolve(session_id, state_root=state_root)
         if resolution.phase in {*ACTIVE_PHASES, Phase.UNREADABLE}:
             return False

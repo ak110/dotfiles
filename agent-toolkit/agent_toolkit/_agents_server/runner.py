@@ -28,6 +28,7 @@ from agent_toolkit._agents_server import (
     admission,
     backends,
     conversation_inputs,
+    effort_control,
     logging_config,
     manager_start,
     manager_types,
@@ -152,6 +153,10 @@ class RunnerManager(AgentsServerManager):
     @override
     async def take_over_orphaned_session(self, session_id: str) -> None:
         """会話の持ち主は、担当のロックを持つこのプロセスだけである。  pyfltr: allow-comment"""
+
+    @override
+    async def _claim_resume(self, resume_state: SessionResumeState) -> bool:
+        return True
 
     @override
     def launcher_session_id(self) -> str | None:
@@ -471,6 +476,34 @@ class Runner:
         self.closing |= close
         self.answers[message_id] = dict(response)
 
+    async def _effort(self, message_id: int, body: Mapping[str, Any]) -> None:
+        """段を次のturnから変える。終わった担当では、次に再開する時の段を変える。  pyfltr: allow-comment"""
+        try:
+            deadline = time.monotonic() + body["deadline"] - time.time()
+            if deadline <= time.monotonic():
+                raise ValueError("変更を頼んだ側の待つ時間が過ぎたため、変えていない")
+            self._restore()
+            assert self.conv_id is not None
+            session = self.session or self.manager.expired_sessions[self.conv_id]
+            levels = await effort_control.supported_levels(session, self.manager._effort_catalog, deadline)
+            actor = self.conv_id if body["actor"] == self.agent_id else body["actor"]
+            if isinstance(session, SessionState):
+                async with session.turn_control_lock:
+                    response = await effort_control.change(
+                        session, body["direction"], actor, levels, self.manager._apply_effort, deadline
+                    )
+            else:
+                resume, response = effort_control.change_ended(session, body["direction"], actor, levels)
+                self.manager.expired_sessions[self.conv_id] = resume
+                row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
+                agents_db.update(
+                    self.connection, self.agent_id, resume=_CODEC.encode(resume), row={**row, "effort": resume.effort}
+                )
+        except Exception as error:  # noqa: BLE001 -- 失敗は頼んだ側へ返す
+            agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
+            return
+        agents_db.answer(self.connection, message_id, response)
+
     def _restore(self) -> None:
         """前のrunnerが終えた会話を、同じ設定で続けられる状態へ戻す。  pyfltr: allow-comment"""
         if self.conv_id is None or self.session is not None or self.conv_id in self.manager.expired_sessions:
@@ -495,7 +528,9 @@ class Runner:
                     work = self._start(request["id"], body)
                 case "replace":
                     work = self._replace(request["id"], body)
-                case "send" if not starting and not self.closing and not self._busy("send"):
+                case "effort" if not starting and not self.closing and not self._busy("send") and not self._busy("effort"):
+                    work = self._effort(request["id"], body)
+                case "send" if not starting and not self.closing and not self._busy("send") and not self._busy("effort"):
                     if not self._takes_input():
                         # 担当は次のturnで受け取る。DBに残すので、途中で落ちても失われない。  # pyfltr: allow-comment
                         if request["response"] is None:
@@ -599,7 +634,8 @@ class Runner:
                 # 会話の記録に入っていない追送だけを送り直す。その入力が続きの指示も兼ねる。  # pyfltr: allow-comment
                 continuing = False
         if continuing and self.conv_id is not None:
-            if not self._recorded(agents_db.opening_request(self.connection, self.agent_id)):
+            opening = agents_db.opening_request(self.connection, self.agent_id)
+            if opening is not None and not self._recorded(opening):
                 self.fail(_LOST_START)
                 return
             self._restore()

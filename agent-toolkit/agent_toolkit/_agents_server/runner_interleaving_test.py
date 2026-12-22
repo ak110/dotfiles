@@ -379,7 +379,7 @@ def _simulated(monkeypatch: pytest.MonkeyPatch, agents_server_isolation: None) -
 
     monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "引き継ぎ")
-    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation: (_record_path(),))
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation, **_options: (_record_path(),))
     _apply_mutant(monkeypatch)
 
 

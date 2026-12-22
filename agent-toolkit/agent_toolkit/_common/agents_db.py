@@ -33,9 +33,9 @@ WITHHELD_ENV = "AGENT_TOOLKIT_RUNNER_WITHHELD"
 """DBに残さない資格情報を、起動した側がrunnerへ直接渡す環境変数。JSONの名前と値。  pyfltr: allow-comment"""
 
 type State = Literal["starting", "active", "done", "closed"]
-type Kind = Literal["start", "replace", "send", "interrupt", "close", "result", "notice"]
+type Kind = Literal["start", "replace", "send", "interrupt", "close", "effort", "result", "notice"]
 
-REQUESTS: tuple[Kind, ...] = ("start", "replace", "send", "interrupt", "close")
+REQUESTS: tuple[Kind, ...] = ("start", "replace", "send", "interrupt", "close", "effort")
 OPENINGS: tuple[Kind, ...] = ("start", "replace")
 """新しい会話を始める依頼。  pyfltr: allow-comment"""
 STOPS: tuple[Kind, ...] = ("interrupt", "close")
@@ -224,6 +224,39 @@ def create(
         return _insert(connection, agent_id, "start", launch)
 
 
+def adopt(
+    connection: sqlite3.Connection,
+    conversation: str,
+    *,
+    caller: Mapping[str, Any],
+    resume: Mapping[str, Any],
+    row: Mapping[str, Any],
+    **columns: str | None,
+) -> str:
+    """別の仕組みで終わった会話を、終わった担当として足す。先に足してあれば、その担当のIDを返す。  pyfltr: allow-comment"""
+    with transaction(connection):
+        if (existing := agent_of_conversation(connection, conversation)) is not None:
+            return existing["id"]
+        agent_id, moment = new_agent_id(), now()
+        values = {
+            **columns,
+            "id": agent_id,
+            "caller": json.dumps(caller, ensure_ascii=False),
+            "state": "done",
+            "conv_id": conversation,
+            "resume": json.dumps(resume, ensure_ascii=False),
+            "row": json.dumps({**row, "session_id": agent_id}, ensure_ascii=False),
+            "created_at": moment,
+            "updated_at": moment,
+        }
+        connection.execute(
+            f"INSERT INTO agents({', '.join(values)}) VALUES({', '.join('?' * len(values))})",  # noqa: S608 -- 列名はコードが決める
+            tuple(values.values()),
+        )
+        connection.execute("INSERT INTO conversations(conv_id, agent_id) VALUES(?,?)", (conversation, agent_id))
+        return agent_id
+
+
 def _insert(
     connection: sqlite3.Connection,
     agent_id: str,
@@ -392,7 +425,7 @@ def has_work(connection: sqlite3.Connection, selected: sqlite3.Row) -> bool:
 def open_requests(connection: sqlite3.Connection, agent_id: str) -> list[sqlite3.Row]:
     return connection.execute(
         "SELECT * FROM messages WHERE agent_id=? AND consumed_at IS NULL"
-        " AND kind IN ('start','replace','send','interrupt','close')"
+        " AND kind IN ('start','replace','send','interrupt','close','effort')"
         " ORDER BY id",
         (agent_id,),
     ).fetchall()
@@ -424,15 +457,19 @@ def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mappi
         )
 
 
-def opening_request(connection: sqlite3.Connection, agent_id: str) -> int:
-    """今の会話を始めた依頼の番号を返す。会話の一覧を書かない版の会話では、起動の依頼とする。  pyfltr: allow-comment"""
+def opening_request(connection: sqlite3.Connection, agent_id: str) -> int | None:
+    """今の会話を始めた依頼の番号を返す。会話の一覧を書かない版の会話では、起動の依頼とする。  pyfltr: allow-comment
+
+    取り込んだ会話（`adopt`）は依頼で始まっていないため、Noneを返す。
+    """
     opened = connection.execute(
         "SELECT opening_id FROM conversations JOIN agents USING(conv_id) WHERE agents.id=? AND opening_id IS NOT NULL",
         (agent_id,),
     ).fetchone()
     if opened is not None:
         return opened["opening_id"]
-    return connection.execute("SELECT id FROM messages WHERE agent_id=? AND kind='start'", (agent_id,)).fetchone()["id"]
+    started = connection.execute("SELECT id FROM messages WHERE agent_id=? AND kind='start'", (agent_id,)).fetchone()
+    return None if started is None else started["id"]
 
 
 DELIVERED = frozenset({"steered", "reply_started"})

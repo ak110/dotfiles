@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import collections
 import concurrent.futures
+import contextlib
 import dataclasses
 import datetime
 import itertools
@@ -18,6 +19,7 @@ import shlex
 import stat
 from typing import Any
 
+from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._common import session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
@@ -283,14 +285,15 @@ def _turn_inputs(prompts: list[str]) -> list[dict[str, str]]:
 
 def load_registry(state_dir: pathlib.Path) -> dict[str, _Session]:
     sessions: dict[str, _Session] = {}
+    records: list[Any] = []
     for path in sorted((state_dir / "agents-server" / "sessions").glob("*.json")):
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except OSError, ValueError:
-            continue
+        with contextlib.suppress(OSError, ValueError):
+            records.append(json.loads(path.read_text(encoding="utf-8")))
+    # 両方にある会話は、続きを動かしたrunnerの担当の記録を使う。  # pyfltr: allow-comment
+    for raw in (*records, *peer_sessions.launch_records(state_dir).values()):
         if not isinstance(raw, dict) or not isinstance(raw.get("session_id"), str):
             continue
-        info = raw.get("handoff_info") if isinstance(raw.get("handoff_info"), dict) else raw
+        info: Any = raw.get("handoff_info") if isinstance(raw.get("handoff_info"), dict) else raw
         label = info.get("label") if isinstance(info.get("label"), str) else ""
         prompts = [info["prompt"]] if isinstance(info.get("prompt"), str) else []
         prompts += [text for text in info.get("followup_prompts") or [] if isinstance(text, str)]

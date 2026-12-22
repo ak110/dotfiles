@@ -8,6 +8,7 @@ import sqlite3
 from typing import Any
 
 import pytest
+import wi_stage_costs_records as records
 from agent_toolkit._common import usage_observation
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs import main
@@ -283,6 +284,20 @@ def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
     assert lane["stages"]["統合"]["rereads"] == {"count": 1, "utf8_bytes": len("本文".encode())}
     assert lane["review_reruns"]["starts"] == 4
     assert lane["review_reruns"]["unmatched"]["count"] == 2
+
+
+def test_registry_prefers_the_record_of_the_runner_agent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _register(tmp_path, "conversation", label="前の側")
+    record = {
+        "session_id": "conversation",
+        "engine": "claude",
+        "label": "続き",
+        "launcher_session_id": "lane",
+        "prompt": "依頼",
+    }
+    monkeypatch.setattr(records.peer_sessions, "launch_records", lambda _root: {"conversation": record})
+    session = records.load_registry(tmp_path)["conversation"]
+    assert (session.engine, session.label, session.launcher, session.prompts) == ("claude", "続き", "lane", ["依頼"])
 
 
 def test_review_reruns_separate_repeats_rotations_and_required_starts() -> None:
