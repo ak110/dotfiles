@@ -1,6 +1,7 @@
 """serveの各監視の開始・join待機と、同じloopの独立taskの進行を検証する。"""
 
 import asyncio
+import json
 import pathlib
 import threading
 from collections.abc import Callable
@@ -234,6 +235,10 @@ async def test_shutdown_interrupts_before_decryption() -> None:
     start, body = sent
     assert start["status"] == 503
     assert body["more_body"] is False
+    answer = json.loads(body["body"])
+    assert answer["code"] == "shutdown"
+    assert "終わっている場合があります" in answer["error"]
+    assert "最新の内容を確かめ" in answer["error"]
 
 
 def test_archive_only_after_success_until_daily_pass_completes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

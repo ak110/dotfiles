@@ -16,19 +16,41 @@ export const ENCRYPTED_TRANSPORT = bootstrap.encrypted_transport === true;
 
 export const ATTACHMENT_LIMITS = bootstrap.attachment_limits;
 
-// 開いたままの画面より新しい資産をサーバーが配る時は、入力中の値が無い時点で画面を読み直す。 pyfltr: allow-comment
+// 停止で打ち切った要求か。保存が終わっている場合があるため、失敗と言い切る前置きを付けない。 pyfltr: allow-comment
+export function interruptedByShutdown(payload) {
+  return payload?.code === "shutdown";
+}
+
+// 開いたままの画面より新しい資産をサーバーが配る時は、未送信・未保存の書きかけが無い時点で画面を読み直す。 pyfltr: allow-comment
 let assetsChanged = false;
-const editedControls = new Set();
-document.addEventListener("input", event => {
-  if (event.isTrusted) editedControls.add(event.target);
+// 欄と、書きかける前の値。保存値を`data-initial-value`に持つ欄は、そちらと比べる。 pyfltr: allow-comment
+const originals = new Map();
+const controlValue = control => ["checkbox", "radio"].includes(control.type) ? control.checked : control.value;
+function isDraft(control) {
+  // ダイアログは表示へ戻す時に入力を捨てるため、見えない欄は書きかけではない。保存値を持つ欄は、隠しても入力を保つ。 pyfltr: allow-comment
+  if (!control.isConnected) return false;
+  if (control.closest("dialog") && control.dataset.initialValue === undefined && !control.checkVisibility()) return false;
+  // 検索・絞り込み・表示の切り替えの欄（`data-view-only`）は、読み直しても依頼や設定を失わない。 pyfltr: allow-comment
+  if (control.type === "search" || control.closest("[data-view-only]")) return false;
+  return controlValue(control) !== (control.dataset.initialValue ?? originals.get(control));
+}
+document.addEventListener("focusin", ({target}) => {
+  if (target.matches("input, select, textarea") && !(originals.has(target) && isDraft(target))) {
+    originals.set(target, controlValue(target));
+  }
 }, true);
-// 画面の処理が欄へ書いた値も、保存するまで読み直しで失わせない。 pyfltr: allow-comment
+document.addEventListener("input", ({target}) => {
+  if (!originals.has(target)) originals.set(target, undefined);
+}, true);
+document.addEventListener("close", ({target}) => {
+  for (const control of originals.keys()) if (target.contains(control)) originals.delete(control);
+}, true);
+// 本文の値に表れない変更（添付など）も、保存するまで読み直しで失わせない。 pyfltr: allow-comment
 export function markEdited(control) {
-  editedControls.add(control);
+  originals.set(control, null);
 }
 function reloadForNewAssets() {
-  const editing = [...editedControls].some(control => control.isConnected && control.checkVisibility());
-  if (assetsChanged && !editing) location.reload();
+  if (assetsChanged && ![...originals.keys()].some(isDraft)) location.reload();
 }
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {

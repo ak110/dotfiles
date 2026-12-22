@@ -430,6 +430,7 @@ export function displayEntry(entry) {
     template.after(template.content.cloneNode(true));
   }
   if (wiState.waitingSavedFilename !== entry.filename) wiState.waitingSavedFilename = '';
+  byId('answer-input').dataset.initialValue = entry.answer || '';
   if (!keepTypedAnswer) byId('answer-input').value = entry.answer || '';
   wiState.detailRefreshRequired = false;
   byId('decision-note').value = '';

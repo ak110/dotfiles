@@ -540,3 +540,16 @@ def test_list_records_unreadable_month_without_hiding_other_months(tmp_path, mon
     rows, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"type": "all", "status": "active"})
     assert {row["filename"] for row in rows} == set(names)
     assert warnings == []
+
+
+@pytest.mark.parametrize("query", ["更新 失敗", "更新\u3000失敗", "\u3000更新　 失敗 "])
+def test_search_splits_terms_at_any_space(tmp_path: pathlib.Path, query: str) -> None:
+    directory = tmp_path / "2026" / "12"
+    directory.mkdir(parents=True)
+    for number, title in enumerate(("更新の失敗を直す", "更新を速くする"), start=1):
+        (directory / f"20261222-000000-00{number}.md").write_text(
+            f"---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n---\n\n# {title}\n", encoding="utf-8"
+        )
+    found, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"status": "all", "q": query})
+    assert not warnings
+    assert [item["filename"] for item in found] == ["20261222-000000-001.md"]
