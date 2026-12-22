@@ -163,8 +163,8 @@ def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     assert code == 0 and site.published() == site.candidate, err
 
 
-@pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、送信前の一時的な失敗と統合先の前進の後に公開する。")
-@pytest.mark.parametrize("stage", ["baseline", "push"])
+@pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、統合先の前進の後に公開する（送信前に一時的に失敗した時を含む）。")
+@pytest.mark.parametrize("stage", ["check", "baseline", "push"])
 def test_checked_candidate_is_sent_after_integration_advances(site: _Site, monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
     run = git_command.run
 
@@ -173,12 +173,13 @@ def test_checked_candidate_is_sent_after_integration_advances(site: _Site, monke
             raise OSError("通信エラー")
         return run(args, *rest, **kwargs)
 
-    with monkeypatch.context() as patch:
-        if stage == "push":
-            patch.setattr(git_command, "run", unreachable)
-        site.ci_down = stage == "baseline"
-        code, result, err = site.publish()
-    assert (code, result["stopped_at"], result["pushed"]) == (1, stage, False), err
+    if stage != "check":
+        with monkeypatch.context() as patch:
+            if stage == "push":
+                patch.setattr(git_command, "run", unreachable)
+            site.ci_down = stage == "baseline"
+            code, result, err = site.publish()
+        assert (code, result["stopped_at"], result["pushed"]) == (1, stage, False), err
     git_repository.run_git(site.flow.repo, "commit", "--allow-empty", "-m", "別のレーンの統合")
 
     site.ci_down = False
