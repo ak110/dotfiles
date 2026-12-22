@@ -8,7 +8,7 @@ from __future__ import annotations
 from agent_toolkit._common import opencode_records, runtime_environment, session_record_paths
 
 _USER_LINES = {"claude": '"type":"user"', "codex": '"role":"user"', "agy": '"type":"USER_INPUT"'}
-"""利用者の入力を書いた行だけが持つ、空白を除いた文字列。応答の中の引用を入力と取り違えない。  pyfltr: allow-comment"""
+"""ユーザーの入力を書いた行だけが持つ、空白を除いた文字列。応答の中の引用を入力と取り違えない。  pyfltr: allow-comment"""
 
 
 def marker(message_id: int) -> str:

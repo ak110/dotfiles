@@ -27,7 +27,7 @@ def database_path(environment: Mapping[str, str] = os.environ) -> Path:
 
 
 def has_user_text(session_id: str, needle: str, environment: Mapping[str, str]) -> bool | None:
-    """会話に、`needle`を含む利用者の入力があるかを返す。記録を読めない時はNoneを返す。  pyfltr: allow-comment"""
+    """会話に、`needle`を含むユーザーの入力があるかを返す。記録を読めない時はNoneを返す。  pyfltr: allow-comment"""
     path = database_path(environment).resolve()
     if not path.is_file():
         return None
