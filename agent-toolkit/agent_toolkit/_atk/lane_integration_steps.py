@@ -174,6 +174,9 @@ def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: l
         argv = _expand_finalization_values(record, values, argv)
     # 計画保存は証拠と照合するargvを保持し、実行時に現行CLIへ切り替える。  # pyfltr: allow-comment
     if argv and lane_plan_save.arguments(key, argv) is None:
+        # Windowsは`atk`を`atk.cmd`へ解決せず、cmd.exeを通すとメモの記号が解釈し直される。  # pyfltr: allow-comment
+        if argv[0] == "atk":
+            return atk_script(*argv[1:])
         program = pathlib.Path(argv[0])
         if program.is_absolute() and program.parts[-2:] == ("scripts", "atk") and not program.exists():
             return atk_script(*argv[1:])
