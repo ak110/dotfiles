@@ -114,6 +114,7 @@ process-loopのClaudeのオーケストレーターも`AskUserQuestion`を使え
 - 成り立たない指摘では方針を変えず、成り立つ指摘でも、以後の振る舞いは指摘の字面ではなく確かめた原因に作用する再発防止として決める。
   2026年12月7日、ユーザーは初版の「1回の指摘を『今後は〜しない』という方針へ広げない」を、成立した指摘への再発防止まで止めると読めるとして是正した。
 - 現行規定は`agent-basics:quality-principles/SKILL.md`の原則1と`agent-basics:quality-principles/references/roles.md`「迎合しない」にある。
+  別の担当に調べさせてから答える手順は`agent-toolkit:atk-mode/SKILL.md`「発話を受けた最初の応答」にある（2026年12月22日のユーザー要望と方針への合意）。
 
 ### 事後承認の手段
 

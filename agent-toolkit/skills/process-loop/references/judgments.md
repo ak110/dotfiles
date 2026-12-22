@@ -5,6 +5,7 @@
 ## 選定
 
 - 回答済みのUWI、`high`のAWI、取り込むだけのマージ用AWI、処理の妨げになる不具合、枠の消費を減らすWI、最古の着手できるWI、`low`のAWIの順に割り当てる。
+  自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
 - `high`のAWIは、着手できるようになってから1時間以内に担当が動き始めるようにする。
   `agent-toolkit:manage-wi/references/wi-fields.md`「優先度」の条件に当たらなければ、`atk wi edit`で`normal`に戻す。
   確認・観測・連絡だけでコードを変えないものは、レーンの空きと件数のまとめを待たず、レーンの外の担当に渡す。
