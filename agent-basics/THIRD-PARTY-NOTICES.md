@@ -228,9 +228,9 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/typescript-best-practices/SKILL.md`「Simplest total type」。
     取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
   - `skills/no-comments/SKILL.md`「Offer the cheapest in-scope…」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`、`skills/review-standards/references/review-only-criteria.md`と、各スキルの`SKILL.md`。
+    取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
   - `agents/comment-sicko.md`「Surprises in our own code…」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`、`skills/review-standards/references/review-only-criteria.md`と、各スキルの`SKILL.md`。
+    取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
   - `skills/principle-boundary-discipline/SKILL.md`「Do not re-export transport…」。
     取り込み先は`skills/design-standards/references/design-heuristics.md`と同じスキルの`SKILL.md`。
   - `skills/principle-foundational-thinking/SKILL.md`「DRY the structure, not every line」。
