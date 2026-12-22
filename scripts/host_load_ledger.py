@@ -32,7 +32,7 @@ _SOURCES = (
 _ENGINES = (("Codex", r"codex.* app-server"), ("Claude", r"(^|/)claude( |$)"))
 """エージェントの本体。祖先の照合はここで止め、その子孫を起動元の道具の分に数えない。  pyfltr: allow-comment"""
 _ADOPTER = re.compile(r"(^|/)(systemd|init)( |$)")
-"""孤児を引き取って回収するプロセス。孤児のCPUは、動いていた間に本人の分として数えてある。  pyfltr: allow-comment"""
+"""孤児を引き取って回収するプロセス。孤児のCPUは、動いていた間にそのプロセスの分として数えてある。  pyfltr: allow-comment"""
 _SAMPLE_SECONDS = 0.3
 _YOUNG_SECONDS = 1.5
 """起動からこの時間は`exec`で起動コマンドが変わりうるため、読み直す。  pyfltr: allow-comment"""
