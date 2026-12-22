@@ -1,0 +1,171 @@
+"""本文が参照する添付を、`atk wi add`と`atk wi reply`が本文と一緒に保存する。  pyfltr: allow-comment"""
+
+import json
+import pathlib
+import re
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk.wi import attachment_references, attachments, entries, uwi_thread
+from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
+from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._testing.serve_support import _disable_wi_git
+from agent_toolkit._testing.wi_bodies import question_json
+from agent_toolkit._testing.wi_entry_files import entry_path
+
+_UWI = "20261125-101303-001.md"
+
+
+@pytest.fixture(name="notes")
+def _notes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    _disable_wi_git(monkeypatch)
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    return notes
+
+
+@pytest.fixture(name="drafts")
+def _drafts(tmp_path: pathlib.Path) -> pathlib.Path:
+    drafts = tmp_path / "drafts"
+    drafts.mkdir()
+    return drafts
+
+
+def _atk(notes: pathlib.Path, *args: str) -> object:
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["wi", *args], home=notes.parent)
+    return exited.value.code
+
+
+def _add(notes: pathlib.Path, *args: str) -> object:
+    return _atk(notes, "add", "--target-repo=github.com/example/foo", *args)
+
+
+def _saved(notes: pathlib.Path) -> dict[str, dict[str, bytes]]:
+    return {
+        path.name: {item.name: item.read_bytes() for item in attachments.paths(notes, path.name)}
+        for path in notes.rglob("*.md")
+        if "attachments" not in path.parts
+    }
+
+
+def _question(notes: pathlib.Path) -> pathlib.Path:
+    question, _extra, _type = uwi_thread.question_input_from_json(question_json("止めますか？", ("止める", "続ける")))
+    path = entry_path(notes, _UWI)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/example/foo"}
+    path.write_text(
+        wi_frontmatter.serialize_frontmatter(data, uwi_thread.new_question_thread(question).render()), encoding="utf-8"
+    )
+    return path
+
+
+@pytest.mark.parametrize("kind", ["body", "question"])
+def test_add_saves_the_referenced_file_next_to_the_draft(notes: pathlib.Path, drafts: pathlib.Path, kind: str) -> None:
+    (drafts / "screen.png").write_bytes(b"image")
+    (drafts / "unused.png").write_bytes(b"unused")
+    if kind == "body":
+        draft = drafts / "draft.md"
+        draft.write_text("# 表題\n\n画面: attachment:screen.png\n", encoding="utf-8")
+        arguments = ["--type=awi", f"--body-file={draft}"]
+    else:
+        draft = drafts / "question.json"
+        fields = json.loads(question_json("この形でよいですか？", ("よい", "直す")))
+        # pyfltr: allow-comment 問いと理由は標識のJSONに入る。改行の直後の参照も、エスケープの文字に隠れない。
+        fields["reason"] = "[出所: なし] 形を決める。\nattachment:screen.png"
+        draft.write_text(json.dumps(fields, ensure_ascii=False), encoding="utf-8")
+        arguments = ["--type=uwi", f"--question-file={draft}"]
+    assert _add(notes, *arguments, "--dry-run") == 0
+    assert not _saved(notes)
+    assert _add(notes, *arguments) == 0
+    assert list(_saved(notes).values()) == [{"screen.png": b"image"}]
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]], ids=["save", "dry-run"])
+def test_add_refuses_a_missing_reference(
+    notes: pathlib.Path, drafts: pathlib.Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    draft = drafts / "draft.md"
+    draft.write_text("# 表題\n\nattachment:missing.png\n", encoding="utf-8")
+    assert _add(notes, f"--body-file={draft}", *extra) == 1
+    shown = capsys.readouterr().err
+    assert "missing.png" in shown and str(drafts) in shown
+    assert not _saved(notes)
+
+
+def test_add_refuses_references_in_grouped_drafts(
+    notes: pathlib.Path, drafts: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (drafts / "a.png").write_bytes(b"image")
+    first, second = drafts / "1.md", drafts / "2.md"
+    first.write_text("# 1件目\n\nattachment:a.png\n", encoding="utf-8")
+    second.write_text("# 2件目\n\n本文\n", encoding="utf-8")
+    assert _add(notes, f"--body-file={first}", f"--body-file={second}") == 1
+    assert "1件ずつ" in capsys.readouterr().err
+    assert not _saved(notes)
+
+
+def test_reply_saves_the_referenced_file_and_accepts_a_saved_one(notes: pathlib.Path, drafts: pathlib.Path) -> None:
+    path = _question(notes)
+    body = drafts / "reply.md"
+    body.write_text("直した画面: attachment:fixed.png\n", encoding="utf-8")
+    before = path.read_bytes()
+    assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 1
+    assert path.read_bytes() == before and not attachments.paths(notes, _UWI)
+
+    image = drafts / "fixed.png"
+    image.write_bytes(b"first")
+    assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 0
+    assert attachments.read_attachment(notes, _UWI, "fixed.png")[0] == b"first"
+
+    # pyfltr: allow-comment 保存済みの添付は、手元にファイルがなくても、同じ内容があっても参照できる。
+    assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 0
+    image.unlink()
+    assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 0
+
+    # pyfltr: allow-comment 同じ名前で中身が違えば、古い画像を黙って見せない。
+    image.write_bytes(b"second")
+    before = path.read_bytes()
+    assert _atk(notes, "reply", _UWI, f"--body-file={body}") == 1
+    assert path.read_bytes() == before
+    assert attachments.read_attachment(notes, _UWI, "fixed.png")[0] == b"first"
+
+
+def test_asking_again_saves_the_referenced_file(notes: pathlib.Path, drafts: pathlib.Path) -> None:
+    _question(notes)
+    (drafts / "plan.png").write_bytes(b"plan")
+    fields = json.loads(question_json("これでよいですか？", ("よい", "直す")))
+    fields["body"] = "案:\n\nattachment:plan.png"
+    question = drafts / "question.json"
+    question.write_text(json.dumps(fields, ensure_ascii=False), encoding="utf-8")
+    assert _atk(notes, "reply", _UWI, f"--question-file={question}") == 0
+    assert attachments.read_attachment(notes, _UWI, "plan.png")[0] == b"plan"
+    assert entries.entry_path(notes, _UWI).is_file()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "書式は`attachment:name.png`と書く。",
+        "```text\nattachment:name.png\n```",
+        "attachment:ファイル名と書く。",
+        "my-attachment:name.png",
+    ],
+)
+def test_text_that_is_not_a_reference_is_ignored(tmp_path: pathlib.Path, text: str) -> None:
+    assert attachment_references.changes(text, tmp_path) is None
+
+
+def test_attachment_is_checked_before_saving(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "large.bin").write_bytes(b"x" * (attachments.SCREEN_LIMITS["file"] + 1))
+    with pytest.raises(WebInputError, match="上限超過"):
+        attachment_references.changes("attachment:large.bin", tmp_path)
+
+
+def test_reference_notation_matches_the_screen() -> None:
+    script = pathlib.Path(attachment_references.__file__).parents[1] / "serve/static/wi_attachments.js"
+    found = re.search(r"export const REFERENCE = /(.+)/g;", script.read_text(encoding="utf-8"))
+    assert found is not None
+    assert found[1] == attachment_references.REFERENCE.pattern

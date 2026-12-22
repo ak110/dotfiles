@@ -528,6 +528,15 @@ HELP["atk wi add"]["description"] += (
     "cwdのorigin以外の登録remoteのURLは警告付きで受理する。"
 )
 
+_ATTACHMENT_REFERENCE_HELP = (
+    "\n添付: 本文に`attachment:<ファイル名>`と書くと、本文や質問のファイルと同じディレクトリにあるそのファイルを、一緒に添付として保存する。"
+    "見つからなければ保存しない。コードの中の文字列は参照として扱わない。"
+)
+HELP["atk wi add"]["description"] += (
+    _ATTACHMENT_REFERENCE_HELP + "添付を参照する原稿は1件ずつ投入する。--batchでは添付を保存しない。"
+)
+HELP["atk wi reply"]["description"] += _ATTACHMENT_REFERENCE_HELP + "そのUWIに保存済みの添付も参照できる。"
+
 HELP["atk wi verify-merge"]["description"] += (
     "\n\n作業ブランチがpush CIの対象外の場合:\n"
     "同じOIDの手動CIもpush起点のCIと同じに判定する。CI実行がなく、取り込み先のpushでCIが動くと確認できたときは、公開工程でCI成功を確認するよう情報行で示す。\n"

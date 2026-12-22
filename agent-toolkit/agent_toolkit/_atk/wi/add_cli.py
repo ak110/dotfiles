@@ -11,6 +11,8 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import add
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
+from agent_toolkit._atk.wi import attachment_references as _attachment_references
+from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -146,6 +148,21 @@ def read_question_files(args: argparse.Namespace, paths: list[str], now: datetim
     return messages
 
 
+def _attachment_changes(bodies: list[str], body_files: list[str] | None) -> _attachments.Changes | None:
+    """本文が参照する添付を、原稿（エディター入力では作業ディレクトリ）から読む。  pyfltr: allow-comment"""
+    paths = [pathlib.Path(path).expanduser().absolute().parent for path in body_files or []] or [pathlib.Path.cwd()]
+    found = [
+        _attachment_references.changes(_attachment_references.entry_text(body), directory)
+        for body, directory in zip(bodies, paths, strict=True)
+    ]
+    if len(found) > 1 and any(found):
+        raise WebInputError(
+            Check.MISTAKE.explain("添付を参照する原稿は、ほかの原稿とまとめて投入できない"),
+            next_action="`attachment:`を含む原稿を、`--body-file`か`--question-file`で1件ずつ投入する",
+        )
+    return found[0]
+
+
 def _draft_namespace() -> str | None:
     session = add.resolve_submitter_session()
     temp = managed_temp.find_session_temp(session) if session is not None else None
@@ -228,6 +245,7 @@ def _cmd_add(
         messages = [message]
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
+    bodies: list[str] = []
     drafts: list[str | None] = [*_draft_sources(body_files)] if body_files and len(messages) > 1 else [None] * len(messages)
     for index, (message, draft) in enumerate(zip(messages, drafts, strict=True)):
         try:
@@ -245,6 +263,7 @@ def _cmd_add(
             if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, draft)) is not None:
                 timings.add(timing)
             print_body_length(body, draft)
+            bodies.append(body)
         except WebInputError as error:
             if error.reason == _EMPTY_AWI_ERROR:
                 preview = message.strip().splitlines()[0] if message.strip() else "(空文字列)"
@@ -266,6 +285,14 @@ def _cmd_add(
             "投入を拒否した: " + "\n".join(error.reason for error in validation_errors),
             next_action="\n".join(next_actions),
         )
+        sys.exit(1)
+    try:
+        attachment_changes = _attachment_changes(bodies, body_files)
+    except WebInputError as error:
+        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
+        if collected_via_editor:
+            print("---", file=sys.stderr)
+            print(messages[0], file=sys.stderr)
         sys.exit(1)
     if args.type == WI_TYPE_UWI and args.depends_on:
         _outcome.report_failure(
@@ -447,6 +474,7 @@ def _cmd_add(
             owner=owner,
             draft_sources=sources,
             diagnose_commit_identity=True,
+            attachment_changes=attachment_changes,
         )
     except add.AddCommitError as error:
         _outcome.report_failure(error.reason, next_action=error.next_action)

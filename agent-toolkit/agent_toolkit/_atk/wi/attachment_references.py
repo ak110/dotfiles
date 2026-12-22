@@ -1,0 +1,83 @@
+"""本文が`attachment:<ファイル名>`で参照するファイルを、原稿と同じディレクトリから添付として読む。  pyfltr: allow-comment
+
+参照だけが保存されて画像のないWIができないよう、見つからない参照があれば保存しない。
+"""
+
+import pathlib
+import re
+import tempfile
+
+from agent_toolkit._atk.wi import attachments, uwi_thread
+from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.rejection import Check
+from agent_toolkit._common.requirement_units import without_fenced_blocks
+
+REFERENCE = re.compile(r"(?<![A-Za-z0-9_.-])attachment:([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)")
+"""画面が添付として表示する参照の書式。`wi_attachments.js`の`REFERENCE`と同じにする。  pyfltr: allow-comment"""
+
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
+
+_MISSING_NEXT_ACTION = (
+    "添付するファイルを{directory}へ置いて再実行する。"
+    "書式の説明など、添付を指さない文字列は`attachment:名前`のようにバッククォートで囲む"
+)
+
+
+def _names(text: str) -> list[str]:
+    """参照する添付の名前を、出てくる順に重複なく返す。コードの中は書式の説明なので数えない。  pyfltr: allow-comment"""
+    prose = _CODE_SPAN.sub(" ", "\n".join(without_fenced_blocks(text.splitlines())))
+    return list(dict.fromkeys(REFERENCE.findall(prose)))
+
+
+def post_text(post: uwi_thread.Post) -> str:
+    fields = [post.body, post.question, post.reason, post.verification, *(choice.description for choice in post.choices)]
+    return "\n\n".join(field for field in fields if field)
+
+
+def entry_text(body: str) -> str:
+    """WIの本文のうち、参照を探す文章を返す。スレッドの問いは標識のJSONから値に戻す。  pyfltr: allow-comment"""
+    if not uwi_thread.is_thread(body):
+        return body
+    return "\n\n".join(post_text(post) for post in uwi_thread.parse(body).posts)
+
+
+def changes(text: str, directory: pathlib.Path, *, saved: list[pathlib.Path] | None = None) -> attachments.Changes | None:
+    """`text`が参照するファイルを`directory`から読み、本文と一緒に保存する添付を返す。加える添付がなければ`None`を返す。
+
+    `saved`はそのWIに保存済みの添付で、手元に別の内容の同名のファイルがなければ、保存済みの添付への参照として扱う。
+    保存の前に、名前・大きさ・秘匿値も確かめる。
+    pyfltr: allow-comment
+    """
+    kept = {path.name: path for path in saved or []}
+    added: list[tuple[str, bytes]] = []
+    missing: list[str] = []
+    for name in _names(text):
+        source = directory / name
+        if not source.is_file():
+            if name not in kept:
+                missing.append(name)
+            continue
+        data = _read(source)
+        if name not in kept or kept[name].read_bytes() != data:
+            added.append((name, data))
+    if missing:
+        raise WebInputError(
+            Check.MISTAKE.explain(f"本文が参照する添付が見つからない: {'、'.join(missing)}（探した場所: {directory}）"),
+            next_action=_MISSING_NEXT_ACTION.format(directory=directory),
+        )
+    if not added:
+        return None
+    with tempfile.TemporaryDirectory() as scratch, attachments.Changes(added=added).applied(pathlib.Path(scratch), "check.md"):
+        pass
+    return attachments.Changes(added=added)
+
+
+def _read(source: pathlib.Path) -> bytes:
+    try:
+        with source.open("rb") as file:
+            # pyfltr: allow-comment 上限を超えたことが分かる分だけ読み、拒否は保存と同じ検査に任せる。
+            return file.read(attachments.SCREEN_LIMITS["file"] + 1)
+    except OSError as error:
+        raise WebInputError(
+            f"添付を読めない: {source}（{error}）", next_action="ファイルの読み取り権限を確認して再実行する"
+        ) from error
