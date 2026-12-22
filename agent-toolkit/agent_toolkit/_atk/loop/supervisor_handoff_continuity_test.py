@@ -188,3 +188,41 @@ def test_an_ordinary_handoff_is_delivered_in_full(tmp_path: pathlib.Path, ops: F
 def test_a_long_handoff_without_headings_points_to_the_rest(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     _, prompt = _successor_prompt(tmp_path, ops, "a" * (supervisor_handoff.HANDOFF_FULL_BYTES + 1))
     assert "見出しはない。1行目から読む" in prompt and "a" * 100 not in prompt
+
+
+@pytest.mark.parametrize("failed_launch", [False, True])
+def test_a_written_handoff_reaches_the_successor_of_a_failed_predecessor(
+    tmp_path: pathlib.Path, ops: FakeOps, failed_launch: bool
+) -> None:
+    """後任の起動が1回失敗して前任へ戻った後に、前任が失敗で終わる場合を含む。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    note = tmp_path / "note.md"
+    note.write_text("lane-02の判断は保留", encoding="utf-8")
+    (tmp_path / "supervisor" / "handoff.json").write_text(
+        json.dumps({"session_id": orchestrator, "note": str(note)}), encoding="utf-8"
+    )
+    if failed_launch:
+        ops.launch_results["orchestrator:1"] = "failed"
+        ops.status[orchestrator] = "completed"
+        supervisor.step(NOW + 10, "gen-1")
+        assert supervisor.state.handoff_suspended is not None and supervisor.state.orchestrator == orchestrator
+    ops.status[orchestrator] = "failed"
+    supervisor.step(NOW + 40, "gen-1")
+    assert supervisor.state.orchestrator != orchestrator
+    assert "lane-02の判断は保留" in ops.arguments[-1]["prompt"]
+
+
+def test_a_handoff_survives_the_pause_after_repeated_failures(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    note = tmp_path / "note.md"
+    note.write_text("lane-02の判断は保留", encoding="utf-8")
+    supervisor.state.handoff_suspended = {"reason": "オーケストレーターの求め", "note": str(note)}
+    supervisor.state.failures = [NOW] * (supervisor_handoff.FAILURE_LIMIT - 1)
+    ops.status[orchestrator] = "failed"
+    supervisor.step(NOW + 10, "gen-1")
+    paused = supervisor.state.failure_pause_until
+    assert paused is not None
+    ops.status[orchestrator] = "failed"
+    supervisor.step(paused + 1, "gen-1")
+    assert supervisor.state.orchestrator != orchestrator
+    assert "lane-02の判断は保留" in ops.arguments[-1]["prompt"]

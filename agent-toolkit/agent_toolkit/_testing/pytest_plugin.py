@@ -60,6 +60,7 @@ from agent_toolkit._testing import (
     pytest_timeout_floor,
     resource_diagnostics,
     session_evidence_support,
+    timeout_delivery,
     worker_budget,
     xdist_stop,
 )
@@ -84,18 +85,35 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_setup(item: pytest.Item) -> Generator[None, object, object]:
     browser_evidence.clear(item)
-    return (yield from pytest_cpu_budget.measure(item, "setup"))
+    with timeout_delivery.phase("setup"):
+        return (yield from pytest_cpu_budget.measure(item, "setup"))
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
     """待機時間や子プロセスCPUを含めず本体を計測する。"""
-    return (yield from pytest_cpu_budget.measure(item, "call"))
+    with timeout_delivery.phase("call"):
+        return (yield from pytest_cpu_budget.measure(item, "call"))
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_teardown(item: pytest.Item) -> Generator[None, object, object]:
-    return (yield from pytest_cpu_budget.measure(item, "teardown"))
+    with timeout_delivery.phase("teardown"):
+        return (yield from pytest_cpu_budget.measure(item, "teardown"))
+
+
+# pyfltr: allow-comment 保留した時間切れは、他のプラグインの準備が済み、fixtureの準備か本体を始める直前に投げる。
+# pyfltr: allow-comment ラッパーの入口で投げると、他のプラグインの準備が抜けて、後始末で別の失敗が重なる。
+@pytest.hookimpl(tryfirst=True, specname="pytest_runtest_setup")
+def pytest_deliver_timeout_before_setup(item: pytest.Item) -> None:
+    del item
+    timeout_delivery.deliver()
+
+
+@pytest.hookimpl(tryfirst=True, specname="pytest_runtest_call")
+def pytest_deliver_timeout_before_call(item: pytest.Item) -> None:
+    del item
+    timeout_delivery.deliver()
 
 
 @pytest.hookimpl(wrapper=True, optionalhook=True)
@@ -108,6 +126,7 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> Generator[None
     result = yield
     if settings.method == "signal":
         _report_awaited_tasks_on_timeout()
+        timeout_delivery.defer_outside_phases()
         cpu_accounting.defer_timeout_alarm_outside_gc()
     return result
 
@@ -155,6 +174,7 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
     del nextitem
     before = _tracker_state()
     result = yield
+    timeout_failure = timeout_delivery.report_pending(item)
     after = _tracker_state()
     tracker_failure = None
     if (before[2] and (before[:2] != after[:2] or not after[2])) or (
@@ -171,7 +191,7 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
             duration=0,
         )
         item.ihook.pytest_runtest_logreport(report=tracker_failure)
-    browser_evidence.finish(item, tracker_failure)
+    browser_evidence.finish(item, tracker_failure or timeout_failure)
     return result
 
 
