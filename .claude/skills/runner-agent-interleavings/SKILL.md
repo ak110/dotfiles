@@ -1,5 +1,5 @@
 ---
-verified-digest: 6aaaefd7582b1c7ba87fdcf67382f5575ee5de956be299854f63e7b5d72b46ab
+verified-digest: 5277eb6ca7022cdb41c08370bc198934275367c324b32115c1299041677a574e
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -44,7 +44,8 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
   残りを確かめ直す順序は`runner_test.py`が扱う。
 - 引き受ける者のない起動の取り下げ（`agents_db.withdraw`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である。
-  どちらも1回のトランザクションで`run_id`と`state`を確かめる。
+  `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
+  `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 常駐（`steward.py`）の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
 
 ## 性質と害
