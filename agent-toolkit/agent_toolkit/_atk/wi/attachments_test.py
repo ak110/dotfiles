@@ -15,6 +15,7 @@ leaf_git_commands = git.leaf_git_commands
 
 _NAME = "20261125-101303-001.md"
 _MIB = 1024 * 1024
+_RETIRED_RECORD = f"{500 * _MIB} {'0' * 32}\n"
 
 
 def _command(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
@@ -67,7 +68,6 @@ def test_attachments_sync_and_remove(
     with sync.repo_lock(second):
         sync.pull(second)
     assert not attachments.paths(second, _NAME)
-    assert (second / "attachments/cumulative-bytes").read_text(encoding="ascii").split()[0] == "18"
     assert not git.git_output(second, "status", "--porcelain")
 
 
@@ -80,15 +80,19 @@ def _sources(directory: pathlib.Path, sizes: list[int]) -> list[pathlib.Path]:
     return sources
 
 
-def _prepare(notes: pathlib.Path, *, existing: int, accumulated: int) -> pathlib.Path:
+def _prepare(notes: pathlib.Path, *, existing: int, stored: int) -> None:
+    """全WIの添付を合わせて`stored`バイトにし、読まれないはずの旧版の記録も置く。  pyfltr: allow-comment"""
     folder = notes / "attachments" / _NAME.removesuffix(".md")
     folder.mkdir(parents=True)
     if existing:
         with (folder / "existing.bin").open("wb") as file:
             file.truncate(existing)
-    counter = folder.parent / "cumulative-bytes"
-    counter.write_text(f"{accumulated} {'0' * 32}\n", encoding="ascii")
-    return counter
+    if stored > existing:
+        other = folder.parent / "other"
+        other.mkdir()
+        with (other / "stored.bin").open("wb") as file:
+            file.truncate(stored - existing)
+    (folder.parent / "cumulative-bytes").write_text(_RETIRED_RECORD, encoding="ascii")
 
 
 @pytest.fixture(name="retired_limit_keys")
@@ -99,30 +103,29 @@ def _retired_limit_keys(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("retired_limit_keys")
 @pytest.mark.parametrize(
-    ("label", "limit_mib", "existing", "accumulated", "sizes"),
+    ("label", "limit_mib", "existing", "stored", "sizes"),
     [
         ("1ファイル", 5, 0, 0, [5 * _MIB + 1]),
         ("1件のWIの合計", 20, 20 * _MIB - 1, 0, [2]),
-        ("全WIの累計", 500, 0, 500 * _MIB - 1, [2]),
+        ("全WIの合計", 500, 0, 500 * _MIB - 1, [2]),
     ],
 )
 def test_rejects_over_fixed_limit(
-    tmp_path: pathlib.Path, label: str, limit_mib: int, existing: int, accumulated: int, sizes: list[int]
+    tmp_path: pathlib.Path, label: str, limit_mib: int, existing: int, stored: int, sizes: list[int]
 ) -> None:
-    counter = _prepare(tmp_path, existing=existing, accumulated=accumulated)
+    _prepare(tmp_path, existing=existing, stored=stored)
     with pytest.raises(ValueError, match=f"添付の上限超過（{label}、.*、上限: {limit_mib * _MIB}バイト）") as raised:
         attachments._add(tmp_path, _NAME, _sources(tmp_path, sizes))  # noqa: SLF001
     assert "atk config" not in str(raised.value)
     assert [path.name for path in attachments.paths(tmp_path, _NAME)] == (["existing.bin"] if existing else [])
-    assert counter.read_text(encoding="ascii").split()[0] == str(accumulated)
 
 
 @pytest.mark.usefixtures("retired_limit_keys")
 def test_accepts_up_to_fixed_limit(tmp_path: pathlib.Path) -> None:
-    counter = _prepare(tmp_path, existing=20 * _MIB - 1, accumulated=500 * _MIB - 1)
+    _prepare(tmp_path, existing=20 * _MIB - 1, stored=500 * _MIB - 1)
     written = attachments._add(tmp_path, _NAME, _sources(tmp_path, [1]))  # noqa: SLF001
-    assert [path.name for path in written] == ["log0.txt", "cumulative-bytes"]
-    assert counter.read_text(encoding="ascii").split()[0] == str(500 * _MIB)
+    assert [path.name for path in written] == ["log0.txt"]
+    assert (tmp_path / "attachments/cumulative-bytes").read_text(encoding="ascii") == _RETIRED_RECORD
 
 
 def test_rejects_secret(tmp_path: pathlib.Path) -> None:
@@ -142,7 +145,7 @@ def test_rejects_secret(tmp_path: pathlib.Path) -> None:
     ],
 )
 def test_accepts_token_counts_and_identifier_assignments(tmp_path: pathlib.Path, filename: str, content: str) -> None:
-    _prepare(tmp_path, existing=0, accumulated=0)
+    _prepare(tmp_path, existing=0, stored=0)
     source = tmp_path / filename
     source.write_text(content, encoding="utf-8")
     written = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
@@ -162,9 +165,11 @@ def test_rejects_symlink_attachment_parent(tmp_path: pathlib.Path) -> None:
 
 
 def test_total_limit_guides_to_the_remaining_capacity(tmp_path: pathlib.Path) -> None:
-    counter = _prepare(tmp_path, existing=0, accumulated=500 * _MIB - 1)
-    with pytest.raises(WebInputError, match="全WIの累計") as raised:
-        attachments._add(tmp_path, _NAME, _sources(tmp_path, [2]))  # noqa: SLF001
+    _prepare(tmp_path, existing=1, stored=500 * _MIB)
+    with pytest.raises(WebInputError, match="全WIの合計") as raised:
+        attachments._add(tmp_path, _NAME, _sources(tmp_path, [1]))  # noqa: SLF001
     assert "残りの容量に収まる" in raised.value.next_action
-    attachments._add(tmp_path, _NAME, _sources(tmp_path, [1]))  # noqa: SLF001
-    assert counter.read_text(encoding="ascii").split()[0] == str(500 * _MIB)
+    replaced = attachments.Changes(added=[("new.txt", b"x")], removed=["existing.bin"])
+    with replaced.applied(tmp_path, _NAME):
+        pass
+    assert [path.name for path in attachments.paths(tmp_path, _NAME)] == ["new.txt"]

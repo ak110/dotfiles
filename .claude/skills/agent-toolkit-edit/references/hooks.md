@@ -89,7 +89,7 @@ hookの通知は共有のformatterで作る。
 
 ### 委譲先で配送本文を検証する
 
-ホストを起動せず、`.claude/skills/develop-dotfiles/SKILL.md`「テスト配置」の `isolated_development_state(root)` 内で `user_prompt_submit` に合成JSONを渡す。
+ホストを起動せず、`.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」の `isolated_development_state(root)` 内で `user_prompt_submit` に合成JSONを渡す。
 通常発話の対照は子から `AGENT_TOOLKIT_OWNER_SESSION` を除いて `AGENT_TOOLKIT_DELEGATED_SESSION=0`、委譲先の対照は別の隔離先で `AGENT_TOOLKIT_DELEGATED_SESSION=1` とする。
 各回の標準出力・標準エラー・終了コードを分けて保存し、通常発話向けの注記が通常発話の対照だけに現れることを確かめる。
 
@@ -100,7 +100,7 @@ hookの通知は共有のformatterで作る。
   `SubagentStart`では、委譲先の入口`agent-toolkit/skills/delegate/references/subagent.md`を読む指示と`atk`の所在を足す。
   起動時の文脈肥大化を防ぐため、両通知の内容は上記の入口案内と必要な警告だけに限定する。
   委譲先の判別には環境変数`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`を使う。
-- `Stop`と`SubagentStop`の判別は`agent-toolkit:host-claude-code/SKILL.md`「委譲先での発火」に従う。
+- `Stop`と`SubagentStop`の判別は`agent-basics:agent-hook-design/references/hook-implementation.md`「委譲先での発火」に従う。
 
 ## 通知本文の整形例
 

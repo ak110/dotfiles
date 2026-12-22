@@ -26,26 +26,12 @@ def test_entry_body_fits_reattached_range() -> None:
     assert len(text) - frontmatter.end() <= _MAX_BODY_CHARACTERS
 
 
-def _named_works(text: str) -> list[str]:
-    section = text.split("\n## 場面とスキル\n", maxsplit=1)[1].split("\n## ", maxsplit=1)[0]
-    lists = [block for block in re.split(r"\n\s*\n", section) if block.lstrip().startswith("- ")]
-    assert lists, "入口「場面とスキル」に名指しの作業の箇条が無い"
-    return re.findall(r"^- ([a-z][a-z0-9-]*): ", lists[0], flags=re.MULTILINE)
-
-
-def test_entry_lists_every_work_the_hooks_resolve() -> None:
-    works = _named_works(_ENTRY.read_text(encoding="utf-8"))
-    assert sorted(works) == sorted(skill_modes.ENTRY_WORKS)
+def test_every_entry_work_has_a_skill() -> None:
     # `/atk-mode <作業>`は同名のスキル`agent-toolkit:<作業>`へ読み替えるため、作業ごとにスキルが要る。 pyfltr: allow-comment
-    for work in works:
+    for work in skill_modes.ENTRY_WORKS:
         resolved, _ = skill_modes.resolve_work(skill_modes.ENTRY_SKILL, work)
         assert resolved == f"agent-toolkit:{work}"
         assert (_SKILLS / work / "SKILL.md").is_file(), work
-
-
-def test_dialogue_choices_exclude_autonomous_work() -> None:
-    works = _named_works(_ENTRY.read_text(encoding="utf-8"))
-    assert set(works) - {"process-loop", "process-wi"} == skill_modes.DIALOGUE_WORKS
 
 
 def test_argument_hint_lists_every_named_work() -> None:

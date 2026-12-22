@@ -103,8 +103,8 @@ def _recovery_command(private_notes: pathlib.Path, *args: str) -> str:
 
 def push_deferred_next_action(private_notes: pathlib.Path) -> str:
     return (
-        f"{_recovery_command(private_notes, 'status')}で無関係な差分を確認してください。"
-        "差分に対応して作業ツリーをcleanにしてから、分岐を解消してpushするために`atk wi commit`を実行してください。"
+        f"{_recovery_command(private_notes, 'status')}で無関係な差分を確認し、残さない差分を取り除いてください。"
+        "残る差分も保存して分岐を解消し、pushするために`atk wi commit`を実行してください。"
     )
 
 
@@ -117,7 +117,7 @@ def report_divergence(
     """分岐による失敗を、未コミット差分の解消順に合わせて案内する。"""
     preparation = (
         f"{_recovery_command(private_notes, 'status')}で無関係な差分を確認し、"
-        "作業ツリーをcleanにしてから元の操作を再実行してください。"
+        "残す差分は`atk wi commit`で保存して送り、残さない差分は取り除いてから元の操作を再実行してください。"
         "cleanにしても自動解消できない場合は、"
         if dirty
         else ""

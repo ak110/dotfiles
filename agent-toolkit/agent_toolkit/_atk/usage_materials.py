@@ -90,6 +90,14 @@ def _products(snapshot: allocation.Snapshot) -> dict[str, str]:
     return current
 
 
+_DEPLETED_CREDITS_SECONDS = 6 * 3600
+"""残高不足（402）を観測した特典を外す時間。
+
+残高不足は入金まで直らないため、期間配分の見直しの時刻とは切り離して長く外す。
+入金してから使えるようになるまでの遅れの上限でもある。  pyfltr: allow-comment
+"""
+
+
 def credits_available(key: str, snapshot: allocation.Snapshot | None = None) -> bool:
     if not key:
         return False

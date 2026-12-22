@@ -30,7 +30,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 
 | スキル・引数 | 用途 |
 | --- | --- |
-| `agent-toolkit:atk-mode <作業> [入力]` | 作業の入口（一覧は[入口の場面とスキル](../../agent-toolkit/skills/atk-mode/SKILL.md#場面とスキル)）。例: `add-awi-by-user <要求>`、`process-wi [single-lane\|all-repos]` |
+| `agent-toolkit:atk-mode <作業> [入力]` | 作業の入口。作業は`add-awi-by-user`・`implement`・`process-user-comments`・`process-wi`・`process-loop`・`intervene`・`review-session`・`export-session`。例: `add-awi-by-user <要求>`、`process-wi [single-lane\|all-repos]` |
 | `agent-toolkit:atk-mode review-session [着眼点]` | 現在のセッションを振り返り、原因と恒久対策をAWIとして登録する |
 | `agent-toolkit:atk-mode review-session batch` | 振り返り待ちのセッションをまとめて分析する（既定で自動起動。停止は`atk config set session_review_auto_start false`）。Claude Codeなどのエージェントがツール（シェル実行など）から直接起動した`claude`・`codex`のセッションは待ちに入らない（`atk run-skill`経由は入る） |
 | `agent-toolkit:atk-mode review-session meta`・`research`・`architecture`・`ablation` | 週次のメタ分析・外部情報調査・設計点検・指示の削減の試行（設定は次項） |

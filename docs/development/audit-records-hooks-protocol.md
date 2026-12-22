@@ -124,20 +124,6 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
   `additionalContext`が「alongside the tool result」としてエージェントへ届き、「on the next model request」で読まれる記述が残るかを確かめる。
   実機では、PreToolUseで`additionalContext`だけを返すhookを置いて`Agent`ツールを呼び、呼び出しが実行されたうえで通知がツール結果と同時に表示されることを確かめる。
 
-## agent-toolkit/skills/host-claude-code/SKILL.md：ツールの入出力：2026年11月15日
-
-- 観測日: 2026年11月15日。
-- 観測したバージョン: Claude Code 2.1.325、Opus 5.5、Linuxのtmux対話会話。
-- 観測結果: 初回確認後にCode Modeの有効表示、REPLによる2ファイルの読み取り、指定した本文の実描画と`send_to_user`の`ok:true`を確認した。
-  Code Modeでは実ツール呼び出しのtranscriptが`<synthetic>`を持ち、API失敗の代替本文と区別せずに応答の有無を数えると誤判定した。
-  API失敗自体の実機再現は行っていない。
-- 再検証: 作業ツリーのagent-toolkitを`--plugin-dir`で読む。
-  ユーザー設定の`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE="1"`を有効にした新規会話で初回確認を選ぶ。
-  Code Modeの有効表示とREPLによる2ファイルの読み取りを確認する。
-  `mcp__plugin_agent-toolkit_agents_server__send_to_user`から送った原文の画面表示と`ok:true`を対応付ける。
-  transcriptの実ツール呼び出しが`<synthetic>`を持つ場合も、API失敗の代替本文と区別してStopの応答有無判定を確認する。
-  送達した会話を`/exit`で終えて`claude --resume`で開き、各本文が元の呼び出し位置に1回ずつ読めることを確認する。
-
 ## agent-toolkit/skills/host-claude-code/SKILL.md：Code Modeでのツールの探索と実行結果の回収：2026年11月25日
 
 2026年11月25日、Claude Code 2.1.332でCode Modeを有効にしたセッションの観測（20261125-112019-003.md）では、REPL内の読み取りとBashの呼び出し・結果は、REPL終了時の同じ時刻印でセッション記録に追加された。

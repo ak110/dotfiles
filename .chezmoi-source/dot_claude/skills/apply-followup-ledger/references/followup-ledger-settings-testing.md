@@ -60,7 +60,7 @@ pyfltr 3.33.2にそろえた [別runのPylint](https://github.com/ak110/dotfiles
   結果の集約ジョブは、必須checkに要る場面だけで動かす。
   変更領域を選ぶCIでは、未知の変更を全体の実行へ戻し、失敗を必須checkへ伝える。
   所要基準は、プロジェクトの実績から定める
-- 参照先: `github.com/ak110/dotfiles`の`.github/workflows/ci.yaml`と`.claude/skills/develop-dotfiles/SKILL.md`「テストとCIの所要基準」
+- 参照先: `github.com/ak110/dotfiles`の`.github/workflows/ci.yaml`と`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」
 - 適用済みの見分け方: 必須検査の集合と失敗伝播が検証され、変更領域の選択理由と、順番待ちを含む全体・律速ジョブの所要時間を基準と比較できる
 
 ## 試験の途中終了でも失敗名を保存する

@@ -534,6 +534,8 @@ class Handoffs(Wakes):
         st.send_failed_since = None
         st.wake_release_required = False
         st.last_wake_at = now
+        if st.cutoff_delivered is None:
+            st.cutoff_delivered = now
         st.last_decision_at = now
         st.quota_seen = {}
         if st.periodic_origin is None:

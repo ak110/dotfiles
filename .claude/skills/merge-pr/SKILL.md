@@ -72,11 +72,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       渡されない直接の依頼では、第二親から第一親をたどり、`release_dotfiles.py prepare`が作るcommit（`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`）を除いた最初のcommitを候補とし、推定した値と報告に書く。
       終了1と終了2のどちらでも、取り込みと`develop`の公開だけを保留し、手順5.3・5.4と手順6の`master`の検収は続ける。
       保留の報告先は依頼者（委譲されたときは委譲元、直接の依頼ではユーザー）で、`master`側の結果と分けて返す。
-      - 終了1（原因の分け方は`release-dotfiles`の工程2）: 比較先のOID、候補の版、診断、差分のファイルを添えて`develop`の版上げを手配する。
-        委譲されたときは委譲元へ返し、直接の依頼では自分が通常の統合の経路で版上げを入れる（認可がなければ版上げと取り込みだけを止め、診断を添えてユーザーへ報告する）。
-        CI jobではないので存在しないrun・jobを待たず、この照合の出力を入力にする。
-        版上げが`origin/develop`へ入ったら再開する。
-      - 終了2（前提の操作の失敗）: 標準エラーの失敗した操作を直してから同じ照合をやり直す（直せなければ診断を添えて報告する）。
+      終了1の原因の分け方と`develop`の版上げの手配は`release-dotfiles`の工程2と同じとし、終了2は標準エラーが示す失敗した操作を直す。
       再開したときは`origin/develop`を取り直し、新しい完全OIDで照合し直してから使う。
       照合が通ったOIDだけを、`atk lane merge-release` の `--upstream-head` へ渡し、確認した `origin/master` の完全OIDを `--release-head` で渡す。
       CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。
@@ -145,4 +141,4 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
   一時的な外因が疑われるときは`agent-basics:bugfix/references/prevention-and-ci.md`「再実行と広域の障害」に従って広域障害を確かめる。
   そのうえで、同じ原因について失敗したジョブを1回だけ再実行して検収を続ける。
 - 再実行でも失敗した場合、初回のログで一時的な外因が疑われない場合、ログを取得できない場合は、元のrunの失敗を保ったまま上と同じ内容を報告して停止する。
-- 必須CIの結果の所要時間の判定は`.claude/skills/develop-dotfiles/SKILL.md`「テストとCIの所要基準」に従う。
+- 必須CIの結果の所要時間の判定は`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」に従う。

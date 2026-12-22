@@ -131,6 +131,6 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 - 変更をマージしない時は`"merge":false`とし、実行レビューがなければ`"review":null`と書く。
 - `blocked`は、自分で直せない失敗、ユーザーの要求を外すか完成条件を変える判断、自分で決められない事項に使い、返事を待つ。
   `kind`は`conflict`・`environment`・`question`・`other`・`context_handoff`（容量の区切り）・`external_wait`から選ぶ。
-- ユーザーの操作待ちは`external_wait`とし、`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を`detail`と続行できない理由に書く。
+- 公開・反映に要るユーザーの操作待ちは`external_wait`とし、`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を`detail`と続行できない理由に書く。
 - 終える時は、相の見出し（`統合完了`か`引き渡し完了`）の1行と`報告: <保存された報告の絶対パス>`の2行だけを返す。
   `blocked`では続行不能の2行を返す。
