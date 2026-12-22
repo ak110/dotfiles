@@ -167,12 +167,6 @@ async def test_hosts_that_cannot_answer_leave_the_local_supervisor_shown_as_stop
     assert page["host"] is None and page["running"] is False and page["events"] == []
 
 
-_REMOTE_REPOSITORIES = [
-    {"target": "github.com/example/repo", "line": "github.com/example/repo: 未割当2件。レーン 使用中1/上限1（担当が動作中1）"}
-]
-"""別の場所のスーパーバイザーが返す、対象ごとの区分とレーン数の行。画面はこれをそのまま示す。  pyfltr: allow-comment"""
-
-
 @pytest.mark.asyncio
 async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_path: pathlib.Path) -> None:
     requests: list[dict[str, typing.Any]] = []
@@ -183,7 +177,6 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
         return {
             "status": {
                 "at": args["at"],
-                "repositories": _REMOTE_REPOSITORIES,
                 "ready": 2,
                 "usage": {"Claude": "合成の解除見込み", "Codex": False},
             }
@@ -201,7 +194,7 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
     finally:
         await app.shutdown()
 
-    assert status["host"] == "busy" and status["repositories"] == _REMOTE_REPOSITORIES
+    assert status["host"] == "busy"
     assert "usage" not in status and "合成の解除見込み" not in json.dumps(status, ensure_ascii=False)
     assert [args["at"] % process_loop_status.INTERVAL for args in requests] == [0]
 
@@ -299,8 +292,13 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
     result = process_loop_remote.query_running(["busy", "idle", "down", "failed"], runner)
 
     here = (str(place.current()), place.current().system)
-    nothing = (None, None, None)
-    assert result == {"busy": (True, *here), "idle": (False, *here), "down": nothing, "failed": nothing}
+    nothing = process_loop_remote.Answer()
+    assert result == {
+        "busy": process_loop_remote.Answer(True, *here),
+        "idle": process_loop_remote.Answer(False, *here),
+        "down": nothing,
+        "failed": nothing,
+    }
     assert {(op, tuple(argv)) for _, op, argv in asked} == {(process_loop_remote.RUNNING, ())}
 
 
@@ -474,11 +472,9 @@ async def test_every_running_place_is_listed_and_read_by_choice(
 
     def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         if op == process_loop_remote.STATUS:
-            return {"status": {"at": args["at"], "repositories": _REMOTE_REPOSITORIES}}
+            return {"status": {"at": args["at"], "orchestrator_status": "遠隔の状態"}}
         return process_loop_remote.payload(op, args, directory=remote)
 
-    # この試験は場所の選び分けを確かめるため、手元の区分とレーン数は求めない。  pyfltr: allow-comment
-    monkeypatch.setattr(process_loop_status, "_repositories", lambda _operations, _now: (None, None))
     context = _context(tmp_path / "local", remote_hosts=["idle", "busy"])
     peer = _Peer(running=True, answer=answer)
     context.state.clients.update(typing.cast(typing.Any, {"idle": _Peer(), "busy": peer}))
@@ -495,7 +491,7 @@ async def test_every_running_place_is_listed_and_read_by_choice(
         kept = [row["text"] for row in directives["kept"]]
         return (
             status["host"],
-            status["repositories"] == _REMOTE_REPOSITORIES,
+            status["orchestrator_status"] == "遠隔の状態",
             reports["reports"][0]["html"],
             kept,
             len(log["events"]),
@@ -517,3 +513,21 @@ async def test_every_running_place_is_listed_and_read_by_choice(
         store.request("loop-host")
         await _until(lambda: store.loop_hosts == ("",))
         assert await shown("?place=busy") == here
+
+
+@pytest.mark.parametrize(
+    ("extra", "status"),
+    [
+        ({"audit_launching": True}, "running"),
+        ({"audit_succeeded_at": 123}, "success"),
+        ({"audit_last_failure_at": 123}, "failed"),
+    ],
+)
+def test_remote_audit_reports_elapsed_on_its_own_clock(tmp_path, monkeypatch, extra, status):
+    directory = _supervisor(tmp_path, running=True)
+    (directory / "state.json").write_text(
+        json.dumps({"audit_started_at": 100, "audit_places": {"a@host[Linux]": ""}, **extra}), encoding="utf-8"
+    )
+    monkeypatch.setattr(process_loop_remote.time, "time", lambda: 130)
+    payload = process_loop_remote.payload(process_loop_remote.RUNNING, {}, directory)
+    assert payload["audit"] == {"age": 30, "status": status, "places": ["a@host[Linux]"]}

@@ -1,5 +1,5 @@
 ---
-verified-digest: 14cd76254c5a7321498325d3dca4227ca645c54ab87306b63bb42071224ab4c6
+verified-digest: a2b8671b2e9938d8def3a99a0c666c63ea422950056e6b7fe1ed4fc970d72c15
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -9,9 +9,9 @@ description: >
   `service_generations.py`の`GenerationRegistry`の`reserve`・`publish`・`retire`の扱い、
   `agents_generation_index.py`の世代索引の排他・保存、
   `service_coordinator.py`の`ServiceCoordinator.tick`による同じ世代の受付の取り戻し（旧版の世代へ戻された受付を含む）、
-  接続切替（redirect）のACKの後の`Forwarder.receive`の抜け方を変える時と、
+  取り消し通知の処理や接続切替（redirect）のACKの後の`Forwarder.receive`の抜け方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
-  退役した旧コードの再予約と、接続口を閉じた公開先からの復旧の失敗が起きないかを確かめる時に起動する。
+  退役した旧コードの再予約、接続口を閉じた公開先からの復旧の失敗、取り消した要求の応答待ちが残る問題を確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_agents_server/service_forward.py
   - agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py
@@ -28,12 +28,14 @@ verifies:
 
 `agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py`は、転送プロセスの再接続の有界の網羅検査である。
 実際の`forward`・`ensure_service`・`GenerationRegistry`を動かし、転送プロセスの手順と環境の出来事のすべての合流を、選択を記録して再実行する深さ優先の探索で列挙する。
+取り消しと応答の競合は、再接続の探索とは別に420通りの順序で検査する。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 
 ## 実行
 
 ```bash
-cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
+# dotfilesのworktreeのルートで実行する
+uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_agents_server/service_forward_{reconnect_interleaving,link,redirect}_test.py
 ```
 
 - 10シナリオで合計266通りを列挙する。
@@ -49,6 +51,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
   `exit`の前の点検は、後発の生存中に受付を変えないことを確かめる。
   プロセスの生死は代用する。
   通常の試験（`make test`、CI）にも全件で入る。
+- `test_cancel_orders`で取り消しと応答の競合を420通り検査し、旧接続の受信終了と次の要求は`service_forward_link_test.py`と`service_forward_redirect_test.py`で確かめる。
 - 出力はシナリオごとに、順序の数、所要、終了コードと起動の回数の分布、違反した性質と最初の反例（手順の列）である。
 
 ## 対応と前提
@@ -111,7 +114,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 ## 性質と害
 
-性質は、WI 20261130-021716-001の反映内容と完成条件、`forward`の再接続のコメント、commit `01e31f5c1`の説明から導いた。
+性質1〜8の出発点は、WI 20261130-021716-001の反映内容と完成条件、`forward`の再接続のコメント、commit `01e31f5c1`の説明である。
 文面は、実装を担当していない別の担当が契約と照らしてレビューし、指摘に沿って`switch-shutdown`と、ホストの入力終了の前提を加えた。
 
 | 性質 | 破れたときの害 |
@@ -136,7 +139,23 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 名前空間の違う後発が先発を生存と判定できない原因は、`_common/service_alive.py`の印（flock）で除いた。
 その印の判定と、名前空間の違う記録への`ensure_service`の扱いは、`service_acceptance_namespace_test.py`の単体の試験が確かめる。
 
+### 取り消しと応答の競合
+
+性質9: 取り消した要求の応答を待たず、別の要求の応答を1回だけ届ける。
+取り消しより先に応答か期限切れが確定した場合だけ、対象の要求にも1回応答する。
+破れると、入力が終わっても応答を待ち続けたり、次の要求が切替先に届かなかったりする。
+
+`test_cancel_orders`は、送信済みの追送1件と別の要求1件について、取り消し、別の要求の応答、切替、期限切れ、入力の終了に、追送の応答を加えた360通りと加えない60通りを確かめる。
+同じ標準入力から順に読むため、入力の終了は取り消しより後に限る。
+応答と期限切れの確定は、出力時刻ではなくロック内で応答待ちから外した時点とする。
+通信とタイマーを代用し、実際の`Forwarder`で各事象を1つずつ処理する。
+起動中の保留送信、切替後に取り消しより先に届く新規要求、見張りの打ち切りは含めない。
+旧接続が応答しないときの受信の終了と次の要求は、別に`service_forward_link_test.py`と`service_forward_redirect_test.py`でパイプを使って確かめる。
+
 ## 結果
+
+2026年12月22日、commit `654380c699`のWIに基づく性質9を加え、Linuxで網羅検査54件と接続・切替の試験14件が成功した。
+`ignore-cancel`、`receive-ignores-redirect`、`denied-as-absent`、`no-recovery-launch`の4変異を検出した。
 
 2026年12月22日、`ensure_service`が起動ロックを取った後に、取った領域の世代索引に使う世代の予約があることを確かめ、無ければ予約か受付の読み取りからやり直すよう変えた（WI 20261221-180604-001。試行は初回を含めて最大3回）。
 Linuxで53件を実行して違反はなかった。
@@ -182,6 +201,7 @@ Linuxで53件が成功し、再接続・拒否・転送先切替の変異3件を
 
 変異は、変数`AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
+- `ignore-cancel`: `_forget_request`が何もしないと、性質9が破れて取り消し後も応答待ちが残る。
 - `no-recovery-launch`: `service_forward.ensure_service`を、2回目以降の呼び出しで`ConnectionRefusedError`を送出する版へ差し替え、再接続の後の接続失敗から復旧する経路を外す。
   期待する失敗は、通常の範囲の`shutdown`・`switch-shutdown`などで本書「性質と害」の性質1・2が破れること（終了コード1、起動なし）である。
 - `denied-as-absent`: `GenerationRegistry.read_ready`を、`PermissionError`で記録なし（None）を返す版へ差し替える。
@@ -228,4 +248,5 @@ Linuxで53件が成功し、再接続・拒否・転送先切替の変異3件を
   コマンドは`cd "<同じworktreeの絶対パス>" && uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`とする。
 - `forward`か`ensure_service`へ新しい待ち・接続・ロックを足したときは、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。
+- 取り消しの処理に状態や出来事を足したときは、`test_cancel_orders`の初期状態と列挙する順序を見直し、性質9の判定と検査範囲を合わせる。
 - 受付世代の切替に新しい出来事（例えば`restore`による受付先の戻し）を足したときは、シナリオへ加える。

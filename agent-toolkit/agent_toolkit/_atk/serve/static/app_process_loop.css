@@ -3,11 +3,6 @@
 @layer components {
 /* 状況の帯（ui-band）。場所の選択と要点（ui-metaの1行）の行・タブと介入の行を縦に積む。 pyfltr: allow-comment */
 .process-loop-tabs { display: flex; }
-/* pyfltr: allow-comment 対象が多くてもタブ、介入と本文を残し、状況だけをスクロールする。 */
-.process-loop-summary {
-  max-block-size: 32dvh;
-  overflow-y: auto;
-}
 .process-loop-intervene > summary {
   inline-size: fit-content;
   color: var(--color-secondary-text);
@@ -46,7 +41,6 @@
     overflow-y: auto;
   }
   .process-loop-screen .process-loop-body { min-block-size: 60dvh; }
-  .process-loop-summary { max-block-size: 60dvh; }
   .process-loop-overlay {
     position: absolute;
     inset-inline: 0;

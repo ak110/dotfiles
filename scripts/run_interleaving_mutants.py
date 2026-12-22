@@ -79,6 +79,12 @@ MUTANTS = (
         "性質1: 再接続先 []",
     ),
     Mutant(
+        f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
+        "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
+        "ignore-cancel",
+        "性質9: 取り消し後も応答待ち",
+    ),
+    Mutant(
         f"{_SERVER}/service_update_interleaving_test.py",
         "AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT",
         "freeze-without-waiting",
@@ -199,6 +205,13 @@ MUTANTS = (
         "性質10: 組の不足を見逃した",
         ("test_publisher_order[group]",),
         (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "remote-audit-ignored",
+        "別の場所の監査を見落とした",
+        ("test_remote_audit_retry",),
     ),
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",

@@ -1,5 +1,5 @@
 ---
-verified-digest: 9e40e68f5e16bc3825eee8b4c3e1837834b40f42ce3b279ba66b8d81bdc69a87
+verified-digest: 43f02f4236ea62cdfd0bf0d7a88e2fcd24616955ee5e28d84091764c3ad44e52
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -269,6 +269,10 @@ Linuxで全16シナリオを再実行し、違反はなかった。
 同日、`atk lane run`が内部で呼ぶ事前確認だけ、名前の取得を省く変更の後にも、Linuxで全16シナリオを再実行し、違反はなかった。
 同日、lane-20261218-153034-003へ`develop`（a74d45f825）を取り込んだ後に、Linuxで全16シナリオを再実行し、違反はなかった（82.37秒）。
 同日、上の`develop`側の変更と、手順の実行を分けた変更（WI 20261218-153034-002）を合わせた後に、Linuxで全16シナリオに違反はなく、7変異を全て検出した。
+
+2026年12月22日、選定原本の候補数でレーン数の上限を狭める処理を外した（commit `727fd0c5fc`のWI）。
+Linuxで全16シナリオ（75.53秒）に違反はなく、7つの変異を検出した。
+上限は網羅検査では固定するため、候補50件で2本が稼働中のときに8件の選定で3本目を作れることは、`lane_allocation_test.py`で確かめる。
 
 ## 検査が働く証拠
 

@@ -90,6 +90,12 @@ def test_json_status_lists_every_place(
     cli.print_status_json(tmp_path, arguments)
     assert json.loads(capsys.readouterr().out) == {"lanes": 1, "places": [local]} and not asked
 
+    # 対象ごとの集計は、今の値を求める時だけに付け、別の場所の画面が読む取得（`at`の指定）には付けない。  pyfltr: allow-comment
+    monkeypatch.setattr(process_loop_status, "repositories", lambda *_args: [{"name": "repo", "summary": "未割当0件"}])
+    monkeypatch.setattr(cli.config_usage_view, "stage_models_view", list)
+    cli.print_status_json(tmp_path, argparse.Namespace(at=None, previous=None, local=True))
+    assert json.loads(capsys.readouterr().out)["repositories"] == [{"name": "repo", "summary": "未割当0件"}]
+
     arguments.local = False
     cli.print_status_json(tmp_path, arguments)
     assert json.loads(capsys.readouterr().out)["places"] == [

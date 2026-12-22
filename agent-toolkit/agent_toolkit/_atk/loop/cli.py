@@ -116,6 +116,7 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
             places += [{"place": item.name, "local": False, "state": item.state, "remote_host": item.host} for item in remotes]
     result: dict[str, Any] = {**data, "places": places}
     if args.at is None:
+        result["repositories"] = process_loop_status.repositories(wi_operations.Operations(private_notes), now)
         # 工程ごとの「新しい作業の起動」と「外れる候補」は、`atk config usage`と同じ結果を使う。  pyfltr: allow-comment
         # 今の判定なので、集計時刻を指定した取得（`atk serve`の別の場所の画面）には付けない。  pyfltr: allow-comment
         result["stages"] = config_usage_view.stage_models_view()
@@ -187,7 +188,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         status, entry = orchestrator_status.session_state(state)
         usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
         print(orchestrator_line(state, status, usage_wait))
-    if isinstance(state.get("audit_started_at"), (int, float)):
+    if state.get("audit_deferred_to") or isinstance(state.get("audit_started_at"), (int, float)):
         print(audit_status_line(state, directory))
     if state.get("supervisor_id"):
         print(f"スーパーバイザーのセッションID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
@@ -241,6 +242,8 @@ def claude_guard_line(now: float) -> str:
 
 
 def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
+    if remote := state.get("audit_deferred_to"):
+        return f"監査役: {remote}の監査に任せて見送り"
     started = state["audit_started_at"]
     running = f"実行中 {state['audit_session']}" if state.get("audit_session") else "待機中"
     succeeded = state.get("audit_succeeded_at")

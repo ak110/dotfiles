@@ -75,6 +75,8 @@ class CliTurnManager:
     LOG: typing.ClassVar[logging.Logger]
     RECORD_INPUT: typing.ClassVar[bool] = False
     INTERACTIVE_STDIO: typing.ClassVar[bool] = False
+    PROMPT_STDIN: typing.ClassVar[bool] = False
+    """turnの本文の全体を標準入力へ書いて閉じる。起動後の対話に使う`INTERACTIVE_STDIO`とは別にする。  pyfltr: allow-comment"""
 
     @staticmethod
     def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
@@ -460,7 +462,7 @@ class CliTurnManager:
                         *command,
                         cwd=cwd,
                         env=environment,
-                        stdin=asyncio.subprocess.PIPE if self.INTERACTIVE_STDIO else None,
+                        stdin=asyncio.subprocess.PIPE if self.INTERACTIVE_STDIO or self.PROMPT_STDIN else None,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
                     )
@@ -468,6 +470,8 @@ class CliTurnManager:
                     # CLIの未導入などの起動失敗を委譲先CLIの失敗として分類し、導入と認証の確認を次の操作として返す。
                     raise session_errors.DelegateBackendError(f"failed to start {self.NAME} ({command[0]}): {exc}") from exc
                 resources.push_async_callback(_terminate, process)
+                if self.PROMPT_STDIN:
+                    _send_prompt(process, prompt)
                 if connection:
                     self.use_api_key(process)
                 assert process.stdout is not None
@@ -693,6 +697,18 @@ def _record_failure(session: SessionState, error: BaseException, stderr_text: st
         stderr_text,
     )
     finalize_turn(session, {"status": "failed", "agent_message": session.agent_message, "error": failure})
+
+
+def _send_prompt(process: asyncio.subprocess.Process, prompt: str) -> None:
+    """本文を標準入力へ渡して閉じる。  pyfltr: allow-comment
+
+    transportは`close`の後も、残りの本文を書き終えてからパイプを閉じる。
+    書き込みの完了を待つと、CLIが本文を読む前に出力でパイプを埋めた時に互いに止まるため、待たずに標準出力の読み取りへ進む。
+    CLIが本文を読まずに終了した時の書き込みの失敗はtransportが閉じて終え、turnの失敗はCLIの終了の検収が確定する。
+    """
+    assert process.stdin is not None
+    process.stdin.write(prompt.encode("utf-8"))
+    process.stdin.close()
 
 
 async def _read_stderr(process: asyncio.subprocess.Process) -> str:

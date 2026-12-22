@@ -14,7 +14,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import service_load
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_load import Counters, Recorder
-from agent_toolkit._atk.loop import runner, supervisor_records
+from agent_toolkit._atk.loop import place_status, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import progress_service_load
 from agent_toolkit._common import service_load as projection
@@ -426,6 +426,9 @@ class _Orchestrator:
         self.entries: list[dict[str, Any]] = []
         self.sent: list[str] = []
         self.status = "running"
+
+    def audit_remotes(self) -> list[place_status.RemoteState]:
+        return []
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         del key, arguments

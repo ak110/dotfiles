@@ -22,6 +22,7 @@ from agent_toolkit._atk.loop import (
     intake_status,
     orchestrator_identity,
     orchestrator_status,
+    place_status,
     publication_scope,
     runner,
     supervisor_records,
@@ -83,6 +84,9 @@ class _Agents:
 
     def registered_lanes(self) -> set[str] | None:
         return set()
+
+    def audit_remotes(self) -> list[place_status.RemoteState]:
+        return []
 
     def quota_pressed(self, now: float) -> bool:
         return False

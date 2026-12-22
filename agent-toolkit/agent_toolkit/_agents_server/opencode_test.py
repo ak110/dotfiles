@@ -37,12 +37,13 @@ import sys
 
 args = sys.argv[1:]
 session = args[args.index("--session") + 1] if "--session" in args else "ses_example"
-prompt = args[-1]
-with open(os.environ["OPENCODE_CAPTURE"], "a", encoding="utf-8") as capture:
-    capture.write(json.dumps(args, ensure_ascii=False) + "\\n")
 def emit(kind, **values):
     print(json.dumps(dict(type=kind, sessionID=session, **values)), flush=True)
-emit("step_start", part=dict(type="step-start"))
+# 本文を読む前に標準出力のパイプの容量を超えて書き、呼び出し側が入力と出力を並行して扱わなければ止まる形にする。
+emit("step_start", part=dict(type="step-start", padding="x" * 200_000))
+prompt = sys.stdin.buffer.read().decode("utf-8")
+with open(os.environ["OPENCODE_CAPTURE"], "a", encoding="utf-8") as capture:
+    capture.write(json.dumps(dict(args=args, stdin=prompt)) + "\\n")
 if prompt.endswith("auth-failure") or "\\nauth-failure\\n" in prompt:
     emit("error", error=dict(name="ProviderAuthError", data=dict(message="authentication failed")))
     sys.exit(1)
@@ -54,23 +55,34 @@ emit("step_finish", part=dict(type="step-finish", reason="stop", cost=0.01, toke
 
 
 def _install_cli(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """偽の`opencode`を置き、受け取った引数と標準入力の記録先を返す。  pyfltr: allow-comment
+
+    WindowsではnpmのラッパーのとおりにPythonを呼ぶ`opencode.cmd`を置き、`cmd.exe`の層を通す。
+    実環境で`opencode.cmd`を呼ぶmise shimの`opencode.exe`はCIにないため、`.cmd`の絶対パスを直接起動する。
+    """
     directory = tmp_path / "bin"
     directory.mkdir()
     script = directory / "opencode"
     script.write_text(_FAKE.format(python=sys.executable), encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     if os.name == "nt":
+        wrapper = directory / "opencode.cmd"
+        wrapper.write_text(f'@ECHO off\n"{sys.executable}" "{script}" %*\n', encoding="utf-8")
         original = opencode.build_command
         monkeypatch.setattr(
             opencode.OpenCodeManager,
             "build_command",
-            staticmethod(lambda *args: [sys.executable, str(script), *original(*args)[1:]]),
+            staticmethod(lambda *args: [str(wrapper), *original(*args)[1:]]),
         )
-    capture = tmp_path / "argv.jsonl"
+    capture = tmp_path / "received.jsonl"
     monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("OPENCODE_CAPTURE", str(capture))
     monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
     return capture
+
+
+def _received(capture: pathlib.Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in capture.read_text(encoding="utf-8").splitlines()]
 
 
 async def _finished(manager: opencode.OpenCodeManager, session: SessionState) -> None:
@@ -106,7 +118,7 @@ async def test_cli_start_reply_and_raw_record(
         assert session.status == "completed"
         assert session.agent_message.endswith("継続の依頼を処理")
         assert session.turn_seq == 2
-    commands = [json.loads(line) for line in capture.read_text(encoding="utf-8").splitlines()]
+    commands = [received["args"] for received in _received(capture)]
     assert "--session" not in commands[0]
     assert commands[1][commands[1].index("--session") + 1] == "ses_example"
     for command in commands:
@@ -120,6 +132,53 @@ async def test_cli_start_reply_and_raw_record(
     assert records[0]["model"] == model
     assert records[0]["prompt"].endswith("最初の依頼を処理")
     assert records[4]["prompt"].endswith("継続の依頼を処理")
+
+
+@pytest.mark.windows
+@pytest.mark.asyncio
+async def test_long_multiline_prompt_reaches_cli_through_stdin(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    capture = _install_cli(tmp_path, monkeypatch)
+    prompts = [
+        "\n".join([f"{name}の先頭", *(f'{index}行目 "引用" %PATH% & | ^' for index in range(10_000)), f"{name}の最終行"])
+        for name in ("開始", "追送")
+    ]
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start(prompts[0], str(tmp_path), "local/qwen", "high")
+        await _finished(manager, session)
+        assert session.status == "completed", session.error
+        await manager.send_message(session, prompts[1])
+        await _finished(manager, session)
+        assert session.status == "completed", session.error
+    system = opencode.system_prompt("delegate")
+    received = _received(capture)
+    assert [entry["stdin"] for entry in received] == [f"{system}\n\n{prompt}" for prompt in prompts]
+    options = ["run", "--model", "local/qwen", "--format", "json", "--auto", "--variant", "high"]
+    assert [entry["args"] for entry in received] == [options, [*options, "--session", "ses_example"]]
+
+
+@pytest.mark.windows
+@pytest.mark.asyncio
+async def test_cli_exiting_before_reading_prompt_reports_its_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
+    command = [sys.executable, "-c", "import sys; sys.exit('unsupported option')"]
+    monkeypatch.setattr(opencode.OpenCodeManager, "build_command", staticmethod(lambda *_args: command))
+    async with opencode.OpenCodeManager() as manager:
+        with pytest.raises(session_errors.DelegateBackendError, match="unsupported option"):
+            await manager.start("長い本文\n" * 100_000, str(tmp_path), "local/qwen")
+
+
+@pytest.mark.windows
+@pytest.mark.asyncio
+async def test_interrupt_ends_turn_while_prompt_is_unread(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
+    code = 'import time; print(\'{"type":"step_start","sessionID":"ses_example"}\', flush=True); time.sleep(60)'
+    monkeypatch.setattr(opencode.OpenCodeManager, "build_command", staticmethod(lambda *_args: [sys.executable, "-c", code]))
+    async with opencode.OpenCodeManager() as manager:
+        session = await manager.start("長い本文\n" * 100_000, str(tmp_path), "local/qwen")
+        await asyncio.wait_for(manager.interrupt(session), timeout=20)
+        assert session.status == "interrupted"
 
 
 @pytest.mark.asyncio
@@ -160,7 +219,7 @@ async def test_cli_receives_all_plugin_and_user_rules(tmp_path: pathlib.Path, mo
     async with opencode.OpenCodeManager() as manager:
         session = await manager.start("規範の配送を確認", str(tmp_path), "local/qwen")
         await _finished(manager, session)
-    prompt = json.loads(capture.read_text(encoding="utf-8").splitlines()[0])[-1]
+    prompt = _received(capture)[0]["stdin"]
     assert launch_prompts.launch_prompt("delegate") in prompt
     assert custom.read_text(encoding="utf-8") in prompt
     assert legacy.read_text(encoding="utf-8") not in prompt
@@ -174,14 +233,10 @@ async def test_public_start_uses_configured_candidate_and_fallback(
 ) -> None:
     """公開startで候補の有無と順序を保ち、認証失敗なら次engineへ進む。"""
     capture = _install_cli(tmp_path, monkeypatch)
-    script = capture.parent / "bin" / "opencode"
 
     async def launch_fake(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
-        if args[0] == sys.executable:
-            assert args[1] == str(script)
-            return await _CREATE_PROCESS(*args, **kwargs)
-        assert args[:2] == ("opencode", "run")
-        return await _CREATE_PROCESS(sys.executable, str(script), *args[1:], **kwargs)
+        assert (pathlib.Path(args[0]).stem, args[1]) == ("opencode", "run")
+        return await _CREATE_PROCESS(*args, **kwargs)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", launch_fake)
     candidates = "claude:test/medium" if case == "empty" else "opencode:local/qwen/high,claude:test/medium"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Sequence
+from typing import Any
 
 from agent_toolkit._atk import place
 
@@ -32,6 +33,8 @@ class RemoteState:
     state: str
     system: str | None = None
     """相手のOSの種類。応答しないか、応答に無ければNone。  pyfltr: allow-comment"""
+
+    audit: dict[str, Any] | None = None
 
     def at(self, other: place.Place) -> bool:
         """`other`の場所か。どちらかにOSの種類が無ければ、名前だけで比べる。  pyfltr: allow-comment"""
@@ -87,7 +90,7 @@ def remote_states(hosts: Sequence[str] | None = None) -> list[RemoteState]:
         return []
     labels = {True: RUNNING, False: STOPPED, None: UNANSWERED}
     return [
-        RemoteState(host, answer.name or host, labels[answer.running], answer.system)
+        RemoteState(host, answer.name or host, labels[answer.running], answer.system, answer.audit)
         for host, answer in process_loop_remote.query_running(hosts).items()
     ]
 

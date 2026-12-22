@@ -14,6 +14,12 @@ from agent_toolkit._common import host_homes, message_format
 
 
 def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
+    """本文を除く起動コマンドを返す。本文は標準入力で渡す。  pyfltr: allow-comment
+
+    Windowsでは`opencode.cmd`を経由するため、改行を含む引数はmiseのshimが拒むか`cmd.exe`が改行の後を落とし、
+    `cmd.exe`の上限（約8,191文字）を超える引数でも起動に失敗する。
+    """
+    del prompt
     if not model:
         raise session_errors.DelegateBackendError("OpenCodeのモデルが未設定。工程別のモデル候補を設定する")
     command = ["opencode", "run", "--model", model, "--format", "json", "--auto"]
@@ -21,7 +27,7 @@ def build_command(prompt: str, model: str | None, effort: str | None, conversati
         command += ["--variant", effort]
     if conversation_id is not None:
         command += ["--session", conversation_id]
-    return [*command, "--", prompt]
+    return command
 
 
 def rate_limited(error: Mapping[str, Any]) -> bool:
@@ -62,6 +68,7 @@ class OpenCodeManager(CliTurnManager):
 
     # CLIのJSONイベントには起動入力がないため、ログの消費側へturn入力を補う。
     RECORD_INPUT = True
+    PROMPT_STDIN = True
     build_command = staticmethod(build_command)
     system_prompt = staticmethod(system_prompt)
 

@@ -12,7 +12,7 @@ import math
 import re
 from typing import Literal, TypedDict
 
-PRICE_DATE = "2026-12-16"
+PRICE_DATE = "2026-12-22"
 OPENAI_SOURCE = "https://developers.openai.com/api/docs/pricing"
 CLAUDE_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 
@@ -63,6 +63,8 @@ MODEL_PRICES = {
     "gpt-5.6-terra": _openai(2, 0.20, 12, source="https://developers.openai.com/api/docs/models/gpt-5.6-terra"),
     "gpt-5.6-luna": _openai(0.20, 0.02, 1.20, source="https://developers.openai.com/api/docs/models/gpt-5.6-luna"),
     **{name: _claude(8, 0.20, 40) for name in ("claude-fable-5-2", "claude-mythos-5-2")},
+    "claude-opus-5-6": _claude(4, 0.20, 20),
+    "claude-sonnet-5-6": _claude(2, 0.10, 10),
     "claude-fable-5-1": _claude(10, 0.25, 50),
     "claude-mythos-5-1": _claude(10, 0.25, 50),
     # agyの記録は推論強度の接尾辞を付けたモデル名で残る。  pyfltr: allow-comment

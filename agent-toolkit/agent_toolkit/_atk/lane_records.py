@@ -491,11 +491,10 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
     return upstream if upstream in registered.branches else branch
 
 
-def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Path | None = None) -> int:
+def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
     """レーン数の上限を、対象リポジトリ・系統の`RepositorySnapshot.lane_limit`から求める。
 
-    レーン数を出すコマンドと画面の「上限」と同じ値で、呼び出し側の入力では広げない。
-    単回のprocess-wiの選定原本が持つ候補数は、算出値より狭める方向にだけ使う。
+    選定原本の候補数は今回の割当だけに絞られることがあるため、全レーンで共有する枠の上限には使わない。
     originからリポジトリを特定できないときは、そこを対象とするWIがないため候補0件と同じ1とする。 pyfltr: allow-comment
     """
     from agent_toolkit._atk.wi import listing  # noqa: PLC0415
@@ -504,24 +503,15 @@ def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Pat
         location = config_repositories.locate(repo)
     except ValueError:
         location = None
-    limit = 1
-    if location is not None:
-        target = config_settings.ConfiguredRepository(
-            location.repo_id,
-            location.worktree,
-            location.common_dir,
-            base_branch if branch_scope(repo, base_branch) is not None else None,
-        )
-        snapshot = listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0]
-        limit = snapshot.lane_limit
-    if selection_file is not None:
-        try:
-            narrowed = selection.active_lane_bound(yaml.safe_load(selection_file.read_text(encoding="utf-8")))
-        except OSError, UnicodeError, yaml.YAMLError:
-            narrowed = None
-        if narrowed is not None:
-            limit = max(1, min(limit, narrowed))
-    return limit
+    if location is None:
+        return 1
+    target = config_settings.ConfiguredRepository(
+        location.repo_id,
+        location.worktree,
+        location.common_dir,
+        base_branch if branch_scope(repo, base_branch) is not None else None,
+    )
+    return listing.configured_repo_snapshot(private_notes.default_private_notes(), (target,))[0].lane_limit
 
 
 def selection_snapshot(document: object, lane: str) -> dict[str, typing.Any]:

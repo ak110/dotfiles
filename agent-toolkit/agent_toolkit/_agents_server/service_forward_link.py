@@ -152,6 +152,7 @@ class Forwarder:
         self.caller = caller
         self.condition = threading.Condition()
         self.peer: Any = None
+        self._draining_peer: Any = None
         self.pending: dict[str | int, str] = {}
         self._pending_tool_calls: dict[str | int, tuple[str, bool, str | None, str | None, str | None]] = {}
         self._pending_send_deliveries: dict[str, str] = {}
@@ -369,14 +370,19 @@ class Forwarder:
         with self.condition:
             if self.startup_messages is not None:
                 self.startup_messages = [(queued, done) for queued, done in self.startup_messages if queued is not message]
-            if self.pending.pop(identifier, None) is not None and sent:
-                self.abandoned.add(identifier)
-            self._pending_tool_calls.pop(identifier, None)
-            self.sent_at.pop(identifier, None)
-            self._pending_initialization.pop(identifier, None)
-            if (deadline := self.delivery_deadlines.pop(identifier, None)) is not None:
-                deadline.cancel()
+            self._forget_request(identifier, sent=sent)
         self.output(request_failure(identifier, method, error, sent=sent))
+
+    def _forget_request(self, identifier: str | int, *, sent: bool) -> None:
+        # pyfltr: allow-comment 配送済みなら二重に届けず、未配送なら再送できるように、本文と配送IDの対応は保つ。
+        if self.pending.pop(identifier, None) is not None and sent:
+            self.abandoned.add(identifier)
+        self._pending_tool_calls.pop(identifier, None)
+        self.sent_at.pop(identifier, None)
+        self._pending_initialization.pop(identifier, None)
+        if (deadline := self.delivery_deadlines.pop(identifier, None)) is not None:
+            deadline.cancel()
+        self.condition.notify_all()
 
     def _dispatch(self, message: dict) -> None:
         """ホストのメッセージを、準備中はローカルの交換へ、準備後は管理サービスへ渡す。  pyfltr: allow-comment
@@ -457,7 +463,10 @@ class Forwarder:
             return
         with self._send_lock:
             with self.condition:
-                if self.closed or self.peer is not peer:
+                if self.closed or (
+                    self.peer is not peer
+                    and not (self._draining_peer is peer and message.get("method") == "notifications/cancelled")
+                ):
                     return
             try:
                 service_transport.send(peer, message)
@@ -472,6 +481,12 @@ class Forwarder:
         return max(_STALL_SECONDS, timeout) if timeout is not None else _STALL_SECONDS
 
     def _prepare_send(self, message: dict, already_replied: bool) -> Any:
+        if message.get("method") == "notifications/cancelled" and "id" not in message:
+            params = message.get("params")
+            if isinstance(params, dict) and type(identifier := params.get("requestId")) in (str, int):
+                self._forget_request(identifier, sent=True)
+                # pyfltr: allow-comment 切替先には元の要求がない。ほかの取り消しの入力も接続待ちで止めない。
+                return self.peer if self.peer is not None else self._draining_peer
         limit = self._send_wait_limit(message)
         if not self.condition.wait_for(lambda: self.peer is not None or self.closed, timeout=limit):
             raise TimeoutError(f"接続先の管理サービスへの送信待ちが{limit:.0f}秒で時間切れになりました")
@@ -621,17 +636,22 @@ class Forwarder:
     def receive(self, peer: Any) -> None:
         redirected = False
         while True:
+            if redirected:
+                # pyfltr: allow-comment 応答のない取り消しでも旧接続を抜ける。通常の接続ではポーリングしない。
+                with self.condition:
+                    if not self.pending and not self._pending_initialization:
+                        return
+                if not peer.poll(0.1):
+                    continue
             message = service_transport.receive(peer)
             if service_wire.kind(message) == service_wire.REDIRECT:
                 with self.condition:
                     self.peer = None
+                    self._draining_peer = peer
                     redirected = True
                     self.condition.notify_all()
                 with self._send_lock:
                     service_transport.send(peer, service_wire.REDIRECT_ACK)
-                with self.condition:
-                    if not self.pending and not self._pending_initialization:
-                        return
                 continue
             if "method" not in message and "id" in message:
                 with self.condition:
@@ -643,15 +663,11 @@ class Forwarder:
                     self.condition.notify_all()
                     if message["id"] in self.abandoned:
                         self.abandoned.discard(message["id"])
-                        if redirected and not self.pending and not self._pending_initialization:
-                            return
                         continue
                     if initialize is not None and "result" in message and "error" not in message:
                         self.initialize = initialize
                     if message["id"] in self.local_replies:
                         self.local_replies.discard(message["id"])
-                        if redirected and not self.pending and not self._pending_initialization:
-                            return
                         continue
                     if (deadline := self.delivery_deadlines.pop(message["id"], None)) is not None:
                         deadline.cancel()
@@ -671,15 +687,12 @@ class Forwarder:
                         if fingerprint is not None and self._pending_send_deliveries.get(fingerprint) == tool_info[2]:
                             self._pending_send_deliveries.pop(fingerprint, None)
             self.output(message)
-            if redirected:
-                with self.condition:
-                    if not self.pending and not self._pending_initialization:
-                        return
 
     def detach(self, peer: Any) -> None:
         service_transport.disconnect(peer)
         with self.condition:
             self.peer = None
+            self._draining_peer = None
             self._peer_health = service_forward_delivery.PeerHealth()
             self._pending_initialization.clear()
             self.condition.notify_all()

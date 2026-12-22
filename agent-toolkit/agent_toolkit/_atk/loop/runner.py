@@ -37,6 +37,7 @@ from agent_toolkit._atk.loop import (
     launches,
     leases,
     orchestrator_identity,
+    place_status,
     publication_scope,
     scheduled_release,
     sessions,
@@ -524,6 +525,9 @@ class AgentsOperations:
     def stop_command(self, ident: str) -> None:
         if (identity := self._command_process(ident)) is not None:
             process_tree.stop_tree_by_pid(identity.pid)
+
+    def audit_remotes(self) -> list[place_status.RemoteState]:
+        return place_status.remote_states()
 
     def quota_pressed(self, now: float) -> bool:
         from agent_toolkit._atk.serve import process_loop_status  # noqa: PLC0415

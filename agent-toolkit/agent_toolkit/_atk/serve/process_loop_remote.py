@@ -16,6 +16,7 @@ import logging
 import pathlib
 import shutil
 import subprocess
+import time
 import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 
@@ -102,6 +103,7 @@ class Answer(typing.NamedTuple):
     """相手が名乗った`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
     system: str | None = None
     """相手のOSの種類。同じPCのWindowsとWSLは同じ名前を名乗るため、場所の照合に使う。  pyfltr: allow-comment"""
+    audit: dict[str, typing.Any] | None = None
 
 
 def query_running(
@@ -122,7 +124,11 @@ def query_running(
             return Answer()
         if not isinstance(data, dict) or not isinstance(running := data.get("running"), bool) or "read_failure" in data:
             return Answer()
-        return Answer(running, *(value if isinstance(value := data.get(key), str) else None for key in ("place", "system")))
+        return Answer(
+            running,
+            *(value if isinstance(value := data.get(key), str) else None for key in ("place", "system")),
+            audit=data["audit"] if isinstance(data.get("audit"), dict) else None,
+        )
 
     async def gather() -> list[Answer]:
         return list(await asyncio.gather(*(one(host) for host in hosts)))
@@ -173,7 +179,23 @@ def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | N
             return {"kept": kept, "lane_reason_state": "none"}
         return {"kept": kept, "lane_reason_state": "ok", "lane_reason": {"text": reason["text"], "at": reason["at"]}}
     if op == RUNNING:
-        return {"running": state_file.is_running(root), "place": str(here := place.current()), "system": here.system}
+        result: dict[str, typing.Any] = {
+            "running": state_file.is_running(root),
+            "place": str(here := place.current()),
+            "system": here.system,
+        }
+        state = state_file.read(root) or {}
+        if isinstance(started := state.get("audit_started_at"), (float, int)):
+            # 別の場所の時計とは比べず、この場所で測った経過を返す。  pyfltr: allow-comment
+            status = "failed"
+            if (state.get("audit_succeeded_at") or 0) >= started:
+                status = "success"
+            elif (state.get("audit_last_failure_at") or 0) < started and (
+                state.get("audit_launching") or state.get("audit_session")
+            ):
+                status = "running"
+            result["audit"] = {"age": time.time() - started, "status": status, "places": list(state.get("audit_places") or {})}
+        return result
     if op == STATUS:
         return {"status": _collect(float(args["at"]), args.get("previous"))}
     if op == TRANSCRIPT:
