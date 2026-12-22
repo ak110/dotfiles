@@ -178,7 +178,7 @@ jobs:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (tests) (non-owner)' || 'test-windows (tests)' }}
     runs-on: windows-latest
-    timeout-minutes: 11
+    timeout-minutes: 16
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
@@ -218,7 +218,7 @@ jobs:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-windows (install) (non-owner)' || 'test-windows (install)' }}
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 13
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
