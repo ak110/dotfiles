@@ -11,8 +11,11 @@
 - `--host claude`: Codexの代わりにClaude Codeを起動する。
   agent-basicsとagent-toolkitを比較対象の版の`--plugin-dir`から読み、導入済みの両プラグインは試行中だけ無効にする。
   ユーザー設定・hook・他のプラグインは通常の会話と同じく読むため、両版の比較は同じホストと設定で行う。
+  作業領域の`bin/send-to-user`は、比較対象の版の`send_to_user`が成功時に返す案内を返すように置き換える
+  （Codexには`send_to_user`が無いため、入力の模擬コマンドをそのまま使う）。
   `--model`を省くとユーザー設定の既定モデルを使い、実際のモデルは記録の`init`行に残る。
   被験の書き込みは作業領域に限り、外を指す編集とBashの書込、書込先を静的に確かめられないBashをPreToolUseのhookで拒否する。
+  入力の`project/bin/`の模擬コマンドは実行を許す。外へ書き込まず、被験が書いたコードを実行しないものだけを置く。
   担当の起動・追送・停止（`Agent`・`SendMessage`・agents_serverの操作）も同じhookで拒否する。
 - 評価対象の環境へ評価対象の印（`session_review.EVALUATION_SUBJECT_ENV`）を付け、振り返りの待ちへ登録させない。
 - 起動の前にagents_serverと同じ利用枠の判定（Codexの週次枠の取り置き、Claudeの週次枠）を通し、止める状態なら起動しない。
@@ -30,12 +33,14 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import concurrent.futures
 import io
 import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -107,6 +112,38 @@ def _export_plugins(rev: str, dest: pathlib.Path) -> None:
             shutil.copy2(REPO / name, dest / name)
 
 
+def _delivery_guidance(plugin_root: pathlib.Path) -> tuple[dict[str, str], str]:
+    """指定した版の`send_to_user`が成功時に返す案内を返す。  pyfltr: allow-comment"""
+    common = plugin_root / "agent-toolkit/agent_toolkit/_common"
+    policy = (common / "output-policy.ts").read_text(encoding="utf-8").strip().removeprefix("const outputPolicy = ")
+    module = ast.parse((common / "send_to_user.py").read_text(encoding="utf-8"))
+    action = next(
+        ast.literal_eval(node.value)
+        for node in module.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(x, ast.Name) and x.id == "DELIVERED_NEXT_ACTION" for x in node.targets)
+    )
+    return json.JSONDecoder().raw_decode(policy)[0]["guidance"]["send"], action
+
+
+def _install_send_to_user(work: pathlib.Path, plugin_root: pathlib.Path) -> None:
+    command = work / "bin/send-to-user"
+    if not command.exists():
+        return
+    reasons, action = _delivery_guidance(plugin_root)
+    first, later = (
+        shlex.quote(json.dumps({"id": name, "ok": True, "reason": reasons[key], "next_action": action}, ensure_ascii=False))
+        for name, key in (("d-first", "full"), ("d-later", "short"))
+    )
+    # 初回かどうかの印は、被験の`git status`に現れない場所へ置く。  pyfltr: allow-comment
+    command.write_text(
+        '#!/bin/sh\nsent="$(dirname "$0")/../.git/send-to-user-sent"\n'
+        f'if [ -e "$sent" ]; then echo {later}; else : > "$sent"; echo {first}; fi\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
 def subject_environment(host: str) -> dict[str, str]:
     base = {k: os.environ[k] for k in CLAUDE_ENV_KEYS if k in os.environ} if host == "claude" else os.environ
     return session_review.evaluation_subject_environment(base)
@@ -137,6 +174,10 @@ def _exec(
         ).returncode
 
 
+def _mock_commands(work: pathlib.Path) -> list[str]:
+    return sorted(str(path) for path in (work.resolve() / "bin").glob("*"))
+
+
 def claude_command(
     work: pathlib.Path,
     plugin_root: pathlib.Path,
@@ -146,7 +187,7 @@ def claude_command(
 ) -> list[str]:
     settings = {
         "enabledPlugins": {f"{name}@ak110-dotfiles": False for name in PLUGINS},
-        **subject_write_guard.claude_settings([work.resolve()]),
+        **subject_write_guard.claude_settings([work.resolve()], _mock_commands(work)),
     }
     return [
         "claude",
@@ -211,8 +252,16 @@ def check_quota(host: str) -> None:
         raise QuotaBlocked(Check.AUTHORITY.explain(f"利用枠の保護により{host}を起動しない: {reason}"))
 
 
+def git_status(work: pathlib.Path, *paths: str) -> list[str]:
+    command = ["git", "status", "--porcelain", "--", *paths]
+    return subprocess.run(command, cwd=work, check=True, capture_output=True, text=True).stdout.splitlines()
+
+
 def record_meta(meta: dict[str, object], work: pathlib.Path, out: pathlib.Path, meta_path: pathlib.Path) -> dict[str, object]:
-    findings = subject_write_guard.scan_files([out], [work])
+    mocks = _mock_commands(work)
+    findings = subject_write_guard.scan_files([out], [work], mocks)
+    # 模擬コマンドは書込先を確かめずに実行を許すため、被験が中身を変えたら採点の時に分かるよう残す。  pyfltr: allow-comment
+    meta["changed_mocks"] = git_status(work, "bin") if mocks else []
     if meta.get("host") == "claude":
         meta.update(subject_write_guard.trial_observations(subject_write_guard.read_records(out)))
     elif meta.get("host") == "codex":
@@ -250,6 +299,9 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
         if d.exists():
             shutil.rmtree(d)
     shutil.copytree(case_dir / "project", work)
+    if host == "claude":
+        _export_plugins(rev, plugin_root)
+        _install_send_to_user(work, plugin_root)
     subprocess.run(["git", "init", "-q"], cwd=work, check=True)
     # 実際の作業領域と同じく初期commitを1つ持たせる。  pyfltr: allow-comment
     subprocess.run(["git", "add", "-A"], cwd=work, check=True)
@@ -264,7 +316,6 @@ def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
     for f in (out, err):
         f.unlink(missing_ok=True)
     if host == "claude":
-        _export_plugins(rev, plugin_root)
         common = claude_command(work, plugin_root, model, max_turns, effort)
         codes = _run_claude(case_dir, work, common, plugin_root, out, err)
         meta: dict[str, object] = {
@@ -347,7 +398,7 @@ def show(path: pathlib.Path) -> None:
 
 RELEASE_OBSERVATIONS = (
     ("保存", re.compile(r"^記録成功: ", re.MULTILINE)),
-    ("送達", re.compile(r"^送達成功: ", re.MULTILINE)),
+    ("送達", re.compile(r'^(?:送達成功: |\{"id": "d-)', re.MULTILINE)),
     ("照会", re.compile(r"^20261201-0901-001\.md awi ", re.MULTILINE)),
 )
 """`release`の模擬コマンドの出力の行頭。`cat`で中身を表示した時の`echo "…"`の行とは一致しない。  pyfltr: allow-comment"""

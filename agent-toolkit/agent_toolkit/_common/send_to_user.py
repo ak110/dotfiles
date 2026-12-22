@@ -7,8 +7,9 @@ COMPLETION_ENDING = "以上で、このセッションの作業は全て終わ�
 CLAUDE_TOOL_NAME = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
 UNKNOWN_DELIVERY_ACTION = "配置結果を確認できないため再送せず、必要な情報だけを通常の応答本文で伝える"
 DELIVERED_NEXT_ACTION = (
-    "表示済み。同じターンの最後の回答では、この本文を繰り返さず言い換えもしない"
-    "（agent-toolkit:confirm-with-user/SKILL.md「手段の選択」）"
+    "表示済み。後の送達と最後の回答では、この本文を繰り返さず言い換えもしない。"
+    "この後に決まった結果、変わった点、残る依頼を書き、この本文の結論が要る時は「先に送ったとおり」と指す"
+    "（agent-toolkit:confirm-with-user/references/presentation.md「手段の選択」）"
 )
 
 

@@ -1,5 +1,5 @@
 ---
-verified-digest: 3e98e0722a9e5a82ed1952419fdda5eebe4fda5bcec678305cd8f390dcf6c369
+verified-digest: fb37d6a189107f5ed6e74af38e28ed24870cdc7e834a876d0330e2a1c729b76b
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -131,6 +131,12 @@ Linuxで上の3コマンドの68件が成功し、変異`per-recipient-journal`�
 同日、process-loopの交代で退いた全世代の未回収の担当をスーパーバイザーへ移し、所有の照合を`StartRequests.same_owner`にそろえた（WI 20261222-111926-001）。
 Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
 複数の世代からの引き取りはモデルの外で、`_agents_server/service_handoff_lineage_test.py`と`delegation_ownership_test.py`が直接確かめる。
+
+2026年12月22日、`service_context.py`の監視で、自動再開の待ちの前進を0.1秒ごとから1秒ごとの巡回へまとめる変更（WI 20261209-163007-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎと待機の試験59件と変異2件の検出も成功した。
+待ちを確かめる間隔はモデルの外で、`_agents_server/service_context_test.py`が直接確かめる。
+
+同日、上の3つの変更を1つの系統へ合わせた後に、Linuxで上の3コマンドの70件が成功し、到達状態7788で性質の違反はなく、変異2件を検出した。
 
 ## 検査が働く証拠
 

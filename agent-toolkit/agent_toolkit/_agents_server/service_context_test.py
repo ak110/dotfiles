@@ -450,10 +450,11 @@ async def test_monitor_keeps_saving_state_while_migration_check_fails(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_monitor_advances_waits_quickly_but_checks_generation_once_per_second(monkeypatch, tmp_path):
-    """自動再開の待ちは0.1秒ごとに進め、世代の確認と心拍は1秒ごとに留める。 pyfltr: allow-comment
+async def test_monitor_advances_waits_and_checks_generation_once_per_second(monkeypatch, tmp_path):
+    """待ちのある担当がいる間も、待ちの前進・世代の確認・心拍を1秒ごとに留める。 pyfltr: allow-comment
 
     2026-12-08、euryaleで待ちのある間は監視の全体が0.1秒ごとに回り、世代の索引の照会が毎秒約56回になった。
+    2026-12-22、0.1秒ごとに残した待ちの前進だけで、管理サービスの主スレッドのCPUの約3割を使っていた。
     """
     from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
@@ -488,7 +489,7 @@ async def test_monitor_advances_waits_quickly_but_checks_generation_once_per_sec
         manager.sessions.pop("waiting", None)
     span = checks[-1] - checks[0]
     assert span >= 0.9 * (len(checks) - 1)
-    assert len([moment for moment in resumes if checks[0] <= moment <= checks[-1]]) >= 10
+    assert len(checks) - 1 <= len([moment for moment in resumes if checks[0] <= moment <= checks[-1]]) <= len(checks)
     assert len(heartbeats) <= len(checks)
 
 
