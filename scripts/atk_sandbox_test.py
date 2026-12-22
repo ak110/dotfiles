@@ -169,7 +169,7 @@ def test_sandbox_atk_writes_only_isolated_private_notes(
     assert status == 0, capsys.readouterr()
     notes = pathlib.Path(os.path.realpath(scratch)) / "private-notes"
     assert (notes / "atk-config.json").is_file()
-    assert list(notes.rglob("*-001.md"))
+    assert list(notes.rglob("[0-9]*-[0-9][0-9][0-9].md"))
     assert not list(outside.iterdir())
     deadline = time.monotonic() + 30
     while atk_sandbox.remaining_processes(scratch) and time.monotonic() < deadline:
