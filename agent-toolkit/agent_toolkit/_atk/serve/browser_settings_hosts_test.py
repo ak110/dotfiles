@@ -21,7 +21,11 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
+    _browser_fixture,
+    retry_pressed,
+    watch_retry_presses,
+)
 
 pytestmark = [pytest.mark.browser]
 
@@ -275,7 +279,7 @@ async def test_one_retry_per_failed_host(
 
         host = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query).get("host", [""])[0]
         # 画面は失敗を自動でも読み直す。押す前に回復してボタンが消えないよう、押すまで失敗を返す。 pyfltr: allow-comment
-        if host in broken and host not in await page.evaluate("() => window.pressedRetries ?? []"):
+        if host in broken and not await retry_pressed(page, host):
             await route.fulfill(status=400, json={"error": "Failed to fetch"})
         else:
             await route.continue_()
@@ -309,16 +313,7 @@ async def test_one_retry_per_failed_host(
     await expect(retry).to_have_count(len(failed))
     await expect(reasons).to_have_count(len(failed))
     await _screenshot(page, f"read-error-{initial}-{len(failed)}-{failed[0]}")
-    await page.evaluate(
-        """() => {
-          window.pressedRetries = [];
-          document.addEventListener("click", event => {
-            if (event.target.closest("button")?.textContent.includes("再取得")) {
-              window.pressedRetries.push(event.target.closest("[data-failed-host]")?.dataset.failedHost ?? "");
-            }
-          }, true);
-        }"""
-    )
+    await watch_retry_presses(page)
     for host in reversed(failed):
         target = page.locator(f'[data-failed-host="{host}"] button') if host else retry
         await target.click()
