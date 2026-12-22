@@ -59,7 +59,7 @@ def _serve_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def _loaded_codex(page: playwright.async_api.Page, base_url: str) -> playwright.async_api.Locator:
     await page.goto(base_url + "/usage")
-    await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false", timeout=15_000)
+    await playwright.async_api.expect(page.locator("#usage-refresh")).not_to_have_attribute("aria-busy", "true", timeout=15_000)
     return page.locator("#usage-content .metric-section").filter(has_text="Codex")
 
 

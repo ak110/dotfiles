@@ -31,7 +31,7 @@ async def test_navigation_serves_all_screens(tmp_path: pathlib.Path) -> None:
         html = await response.get_data(as_text=True)
         assert f'id="screen-{screen}"' in html
         assert html.count('<symbol id="icon-copy"') == 1
-        assert 'href="#icon-copy"' in html
+        assert 'href="#icon-search"' in html
         assert "__ICON_SPRITE__" not in html
 
 

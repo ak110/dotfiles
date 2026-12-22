@@ -177,6 +177,7 @@ async def test_creation_cancel_and_batch_keep_no_attachment(browser_harness: _Br
     dialog = await _open_create(page, harness.base_url)
     content = dialog.locator("#create-content")
     await _paste_image(page, content)
+    page.once("dialog", lambda confirmation: confirmation.accept())
     await dialog.get_by_role("button", name="キャンセル").click()
     await page.get_by_role("button", name="新規追加").click()
     await _expect(content).to_have_value("")

@@ -65,9 +65,11 @@ async def test_plan_copy_feedback_preserves_toolbar_positions(
         button = page.locator(selector)
         await button.click()
         if failure:
-            await playwright.async_api.expect(page.locator("#preview .copy-error")).to_contain_text("コピーに失敗")
+            await playwright.async_api.expect(page.locator("#preview .copy-error")).to_contain_text(
+                f"{label}をコピーできません。ブラウザーのクリップボード権限"
+            )
         else:
-            await playwright.async_api.expect(page.locator("#plan-copy-status")).to_have_text(f"{label}をコピーしました")
+            await playwright.async_api.expect(page.locator("#plan-copy-status")).to_have_text(f"{label}をコピーしました。")
         after = await buttons.evaluate_all("elements => elements.map(element => element.getBoundingClientRect().toJSON())")
         assert [rect for rect, before in zip(after, used_buttons, strict=True) if before["width"]] == [
             rect for rect in used_buttons if rect["width"]
@@ -508,13 +510,12 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
         await playwright.async_api.expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
         await playwright.async_api.expect(notice.get_by_role("button")).to_have_count(1)
         return
-    alert = page.locator("#preview [role=alert]" if failure != "svg" else "#preview .diagram-error")
-    await playwright.async_api.expect(alert).to_contain_text("plan.md")
-    await playwright.async_api.expect(alert).to_contain_text("browser-test")
-    await playwright.async_api.expect(alert).to_contain_text(str(harness.root))
-    await playwright.async_api.expect(alert).to_contain_text("ブラウザー" if failure != "body" else "計画ファイルの本文")
-    if failure == "clipboard":
-        await playwright.async_api.expect(alert).to_contain_text("書込拒否")
+    if failure == "svg":
+        alert = page.locator("#preview .diagram-error")
+        for part in ("plan.md", "browser-test", str(harness.root), "ブラウザー"):
+            await playwright.async_api.expect(alert).to_contain_text(part)
+    else:
+        await playwright.async_api.expect(page.locator("#preview [role=alert]")).to_contain_text("クリップボード権限")
         await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
         await playwright.async_api.expect(
             page.locator("#preview").get_by_text("コピーの失敗の検証", exact=True)

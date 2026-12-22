@@ -1,4 +1,5 @@
 import {BASE_PATH, beginOperation, diagnostic, readFailure, recordUpdateSuccess, setDisplayedReadError, setUpdateError, timedFetch} from "./common.js";
+import {bindCopyButton, resetCopyButton} from "./copy_button.js";
 import {decorateWiReferences} from "./wi_reference.js";
 
 export function planPreviewScroller() {
@@ -24,7 +25,6 @@ export function createPlanPreview({
   // pyfltr: allow-comment 進行中の本文の読み取り。取り直しは、これが結果（失敗の表示を含む）を出し終えてから始め、途中で置き換えない。
   let previewRead = null;
   let previewLoadingTimer = null;
-  let copyStatusTimer = null;
   let previewObjectUrls = new Set();
 
   function rootEntries(host) {
@@ -254,21 +254,24 @@ export function createPlanPreview({
   function showCopyError(message) {
     const preview = document.getElementById("preview");
     let alert = preview.querySelector(".copy-error");
+    if (!message) {
+      alert?.remove();
+      return;
+    }
     if (!alert) {
       alert = document.createElement("p");
-      alert.className = "copy-error";
+      alert.className = "copy-error ui-notice";
+      alert.dataset.tone = "error";
       alert.setAttribute("role", "alert");
       preview.prepend(alert);
     }
     alert.textContent = message;
   }
 
-  function announceCopy(message = "") {
-    const status = document.getElementById("plan-copy-status");
-    document.querySelector("#preview .copy-error")?.remove();
-    clearTimeout(copyStatusTimer);
-    status.textContent = message;
-    if (message) copyStatusTimer = setTimeout(() => { status.textContent = ""; }, 2500);
+  function clearCopyResult() {
+    showCopyError("");
+    document.getElementById("plan-copy-status").textContent = "";
+    for (const id of ["copy-btn", "copy-path-btn"]) resetCopyButton(document.getElementById(id));
   }
 
   // 一覧の項目は外部操作（計画の保存による別rootへの移動や削除）で消え得る。同じ対象へは再試行しない。 pyfltr: allow-comment
@@ -277,7 +280,7 @@ export function createPlanPreview({
     selection.host = null;
     selection.source = "";
     selection.path = null;
-    announceCopy();
+    clearCopyResult();
     document.getElementById("copy-btn").disabled = true;
     document.getElementById("copy-path-btn").disabled = true;
     if (clearUrl && fileSelectionFromUrl()) history.replaceState({atkPlan: true}, "", `${BASE_PATH}/wi-processing-lists`);
@@ -344,7 +347,7 @@ export function createPlanPreview({
     // 一覧はSSEで同期する。選択のたびに取り直さず、プレビューまでの往復を減らす。 pyfltr: allow-comment
     if (host !== selection.host || path !== selection.path || (source || "") !== selection.source) {
       setUpdateError("plans", "preview");
-      announceCopy();
+      clearCopyResult();
       document.getElementById("preview").replaceChildren();
       document.getElementById("preview").classList.remove("review-preview");
       appliedPreviewHtml = null;
@@ -416,57 +419,38 @@ export function createPlanPreview({
     }
   }
 
-  async function copySelectedRaw() {
-    if (!selection.path || !selection.host) return;
-    const target = planTarget();
-    let copying = false;
+  async function readSelectedRaw() {
     const {host, path, source} = selection;
-    const stillSelected = () => host === selection.host && path === selection.path && source === selection.source;
-    announceCopy();
-    try {
-      const res = await timedFetch("plans", BASE_PATH + "/api/plans/raw?" + fileQuery(host, path, source));
-      if (!res.ok) throw new Error("status " + res.status);
-      const text = await (res.text());
-      copying = true;
-      await (navigator.clipboard.writeText(text));
-      if (stillSelected()) announceCopy("本文をコピーしました");
-    } catch (e) {
-      if (stillSelected()) showCopyError(diagnostic("処理対象WI一覧", copying ? "ブラウザー" : host, copying ? `${host} / ${target}` : target, `コピーに失敗しました: ${e.message}`));
-    }
+    const res = await timedFetch("plans", BASE_PATH + "/api/plans/raw?" + fileQuery(host, path, source));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.text();
   }
 
-  async function copySelectedPath() {
-    if (!selection.path || !selection.host) return;
+  function selectedAbsolutePath() {
     const info = rootInfo(selection.host, selection.source);
-    if (!info) return;
-    const target = `${selection.host} / ${planTarget()}`;
-    const {host, path, source} = selection;
-    const stillSelected = () => host === selection.host && path === selection.path && source === selection.source;
-    announceCopy();
+    if (!info) throw new Error("保存元の情報がありません");
     // 計画ディレクトリはホームと一致しないため、~ と%USERPROFILE%の置換基準はホームにする。 pyfltr: allow-comment
-    let absolutePath;
-    if (info.portable_root) {
-      absolutePath = info.portable_root + "/" + selection.path;
-    } else if (info.os_type === "nt") {
+    if (info.portable_root) return info.portable_root + "/" + selection.path;
+    if (info.os_type === "nt") {
       const winRoot = info.root.split("/").join("\\\\");
       const winHome = info.home.split("/").join("\\\\");
       const winRelative = selection.path.split("/").join("\\\\");
-      absolutePath = (winRoot + "\\\\" + winRelative).replace(winHome, "%USERPROFILE%");
-    } else {
-      absolutePath = (info.root + "/" + selection.path).replace(info.home, "~");
+      return (winRoot + "\\\\" + winRelative).replace(winHome, "%USERPROFILE%");
     }
-    try {
-      await (navigator.clipboard.writeText(absolutePath));
-      if (stillSelected()) announceCopy("パスをコピーしました");
-    } catch (e) {
-      if (stillSelected()) showCopyError(diagnostic("処理対象WI一覧", "ブラウザー", target, `コピーに失敗しました: ${e.message}`));
-    }
+    return (info.root + "/" + selection.path).replace(info.home, "~");
+  }
+
+  function bindCopyButtons() {
+    const shared = {status: document.getElementById("plan-copy-status"), fail: showCopyError};
+    bindCopyButton(document.getElementById("copy-btn"), {...shared, key: "plan-body", label: () => "本文", read: readSelectedRaw});
+    bindCopyButton(document.getElementById("copy-path-btn"),
+      {...shared, key: "plan-path", icon: "clipboard-copy", label: () => "パス", read: selectedAbsolutePath});
   }
 
   return {
     selection,
     get generation() { return previewGeneration; },
-    beginPreviewLoading, copySelectedPath, copySelectedRaw, openFile,
+    beginPreviewLoading, bindCopyButtons, openFile,
     planTarget, updateCopyPathButton, updatePlanIdentity, updatePreview,
   };
 }

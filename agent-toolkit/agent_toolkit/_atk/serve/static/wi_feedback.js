@@ -1,6 +1,6 @@
 // WI画面のAPI呼出し・通知・ダイアログと送信中表示。
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, interruptedByShutdown, timedFetch
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, interruptedByShutdown, setBusy, timedFetch
 } from "./common.js";
 import {
   byId, wiState
@@ -116,6 +116,11 @@ export function setGlobalError(message) {
   else closeOperationNotice();
 }
 
+// 一覧の行のコピーの失敗。行の中に文の場所がないため、操作通知で理由と次の操作だけを知らせる。 pyfltr: allow-comment
+export function showCopyFailure(message) {
+  if (message) showToast(message, true, [], {target: false});
+}
+
 function focusRefreshButton() {
   const refreshButton = byId('refresh-button');
   if (refreshButton.disabled) {
@@ -144,8 +149,9 @@ export function clearDialogMessages(dialogName) {
   setTextMessage(`${dialogName}-status`, '');
 }
 
-export function showToast(message, isError = false, filenames = []) {
-  if (isError && !message.includes('［WI / ')) {
+// target: 失敗の文に、保存元と対象を添えるか。 pyfltr: allow-comment
+export function showToast(message, isError = false, filenames = [], {target = true} = {}) {
+  if (isError && target && !message.includes('［WI / ')) {
     message = diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 操作`, message);
   }
   const notice = byId('operation-notice');
@@ -301,16 +307,12 @@ export async function runPending(key, {container, button}, operation) {
     event.stopImmediatePropagation();
   };
   button.addEventListener('click', ignorePress, true);
-  button.setAttribute('aria-disabled', 'true');
-  button.classList.add('is-pending');
-  button.setAttribute('aria-busy', 'true');
+  setBusy(button, true);
   container.setAttribute('aria-busy', 'true');
   const restorePendingState = () => {
     controls.forEach((control, index) => { control.disabled = previous[index]; });
     button.removeEventListener('click', ignorePress, true);
-    button.removeAttribute('aria-disabled');
-    button.classList.remove('is-pending');
-    button.setAttribute('aria-busy', 'false');
+    setBusy(button, false);
     container.setAttribute('aria-busy', 'false');
     wiState.pendingOperations.delete(key);
   };

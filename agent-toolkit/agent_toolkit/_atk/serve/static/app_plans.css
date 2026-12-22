@@ -67,14 +67,6 @@
   .copy-body::after { content: "本文"; }
   .copy-path::after { content: "パス"; }
 }
-.plan-copy-status {
-  position: absolute;
-  inset-block-start: 100%;
-  inset-inline-end: 0;
-  max-inline-size: 100%;
-  text-align: end;
-  background: var(--color-surface);
-}
 .plans-screen .browse-detail:has(.review-preview),
 .plans-screen .review-preview {
   display: flex;
