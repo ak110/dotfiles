@@ -52,7 +52,6 @@ def _repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, quart.Quart, str]
     folder = notes / "attachments" / _STEM
     folder.mkdir(parents=True)
     (folder / "old.txt").write_bytes(b"old")
-    (folder.parent / "cumulative-bytes").write_text(f"3 {'0' * 32}\n", encoding="ascii")
     git.commit_all(notes, "初期状態")
     app = serve_app.create_app(notes, config.ServeConfig("127.0.0.1", 28766), state.ServeState(notes))
     return notes, app, entry.read_text(encoding="utf-8")
@@ -86,7 +85,6 @@ async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_pat
     assert sorted(git.git_output(notes, "show", "--name-only", "--format=", "HEAD").splitlines()) == [
         f"{name[:4]}/{name[4:6]}/{name}",
         f"attachments/{name.removesuffix('.md')}/shot.bin",
-        "attachments/cumulative-bytes",
     ]
 
     edited = await client.put(
@@ -102,7 +100,6 @@ async def test_creation_and_edit_save_body_and_attachments_in_one_commit(tmp_pat
     assert git.git_output(notes, "rev-list", "--count", "HEAD") == "3"
     assert git.git_output(notes, "status", "--porcelain") == ""
     assert [path.name for path in attachments.paths(notes, _NAME)] == ["new.txt"]
-    assert (notes / "attachments/cumulative-bytes").read_text(encoding="ascii").split()[0] == "11"
 
     latest = (await (await client.get(f"/api/entries/{_NAME}")).get_json())["entry"]["content"]
     detached = await client.put(

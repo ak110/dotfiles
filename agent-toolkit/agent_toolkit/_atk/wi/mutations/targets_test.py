@@ -578,7 +578,7 @@ class TestStartProcessingFailureBoundaries:
         assert mutation_targets.commit_entries(notes).changed is True
         assert mutation_targets.commit_entries(notes).changed is False
         assert len(recovery_calls) == 1
-        assert push_calls == [notes, notes, notes]
+        assert push_calls == [notes]
 
     def test_push_failure_after_transition_commit_is_not_success(
         self,

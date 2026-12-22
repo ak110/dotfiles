@@ -177,12 +177,12 @@ def is_rebase_in_progress(
 
 
 def ensure_not_rebasing(private_notes: pathlib.Path) -> None:
-    if is_rebase_in_progress(private_notes) and not continue_shared_settings_rebase(private_notes):
+    if is_rebase_in_progress(private_notes) and not continue_mergeable_rebase(private_notes):
         raise RebaseInProgressError("rebase中のため新しい更新を開始できない", private_notes)
 
 
-def continue_shared_settings_rebase(private_notes: pathlib.Path) -> bool:
-    """以前の同期処理が共有設定の競合で止めたrebaseを、ロックの保持中に限り合成して終える。  pyfltr: allow-comment"""
+def continue_mergeable_rebase(private_notes: pathlib.Path) -> bool:
+    """以前の同期処理が競合で止めたrebaseを、ロックの保持中に限り、合成できれば続けて終える。  pyfltr: allow-comment"""
     try:
         assert_repo_lock_held(private_notes)
     except RuntimeError:
@@ -191,7 +191,7 @@ def continue_shared_settings_rebase(private_notes: pathlib.Path) -> bool:
 
 
 def _rebase_onto_upstream(private_notes: pathlib.Path, *, run_git: _GitRunner) -> None:
-    """upstreamへrebaseし、共有設定だけの競合はキー単位で合成して続ける。  pyfltr: allow-comment"""
+    """upstreamへrebaseし、内容の判断が要らない競合は合成して続ける。  pyfltr: allow-comment"""
     try:
         run_git(["-c", "submodule.recurse=false", "rebase", "@{u}"], private_notes, forward_error_output=False)
     except subprocess.CalledProcessError as error:
