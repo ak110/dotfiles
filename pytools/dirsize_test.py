@@ -387,3 +387,26 @@ def test_text_mode_and_report_only_exclude(
         dirsize.main()
     assert exc.value.code == 2
     assert not (tmp_path / "report.html").exists()
+
+
+def test_text_mode_names_unreadable_directory_and_fails(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    (tmp_path / "data").write_bytes(b"1" * 1024 * 1024)
+    denied = tmp_path / "denied"
+    denied.mkdir()
+    iterdir = pathlib.Path.iterdir
+
+    def deny(path: pathlib.Path) -> Generator[pathlib.Path]:
+        if path == denied:
+            raise PermissionError(13, "Permission denied", str(path))
+        return iterdir(path)
+
+    monkeypatch.setattr(pathlib.Path, "iterdir", deny)
+    monkeypatch.setattr(sys, "argv", ["dirsize", str(tmp_path)])
+    with pytest.raises(SystemExit) as exc:
+        dirsize.main()
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out.endswith("       1MiB\t.\n")
+    assert "denied" in captured.err and "1件" in captured.err

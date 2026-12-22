@@ -25,6 +25,7 @@ def main() -> None:
             "ホーム直下のPictures・Photos・OneDrive・Dropbox・iCloudDrive、OneDrive系環境変数の対象と出力先を除外します。"
             "任意配置の写真・同期領域は--excludeで指定してください。未指定の通常ディレクトリは走査されます。"
             "除外・取得不能・消失はHTMLへ表示し、部分取得は終了1で前回比を計算しません。"
+            "レポートを使わない集計も、読めないディレクトリをstderrへ表示して終了1にします。"
         ),
     )
     parser.add_argument("-r", "--recursive", nargs="?", const=1, type=int, default=0, help="再帰深度 (省略時 0: 直下のみ)")
@@ -52,13 +53,21 @@ def main() -> None:
         if status:
             print("部分取得です。HTMLの取得状態を確認し、アクセス可能な対象で再実行してください。", file=sys.stderr)
         sys.exit(status)
-    total = _dir_size(args.target, depth=args.recursive, progress=args.progress, show_all=args.all, ply=0)
+    unreadable: list[OSError] = []
+    total = _dir_size(args.target, unreadable, depth=args.recursive, progress=args.progress, show_all=args.all, ply=0)
     print()
     print(f"{total // _MIB:8d}MiB\t.")
+    if unreadable:
+        for error in unreadable:
+            print(f"読めないディレクトリ: {error}", file=sys.stderr)
+        print(
+            f"{len(unreadable)}件のディレクトリの容量が合計に入っていません。読める権限で再実行してください。", file=sys.stderr
+        )
+        sys.exit(1)
     sys.exit(0)
 
 
-def _dir_size(path: pathlib.Path, *, depth: int, progress: bool, show_all: bool, ply: int) -> int:
+def _dir_size(path: pathlib.Path, unreadable: list[OSError], *, depth: int, progress: bool, show_all: bool, ply: int) -> int:
     total = 0
     subsizes: list[tuple[str, int]] = []
     if progress and ply <= 2:
@@ -69,12 +78,13 @@ def _dir_size(path: pathlib.Path, *, depth: int, progress: bool, show_all: bool,
                 if entry.is_file():
                     total += entry.stat().st_size
                 elif entry.is_dir():
-                    sub_total = _dir_size(entry, depth=depth - 1, progress=progress, show_all=show_all, ply=ply + 1)
+                    sub_total = _dir_size(entry, unreadable, depth=depth - 1, progress=progress, show_all=show_all, ply=ply + 1)
                     subsizes.append((entry.name, sub_total))
                     total += sub_total
             except OSError:
                 continue
-    except OSError:
+    except OSError as error:
+        unreadable.append(error)
         return total
     if subsizes and depth >= 0 and (show_all or total >= _MIB):
         subsizes.sort(key=lambda x: x[1])

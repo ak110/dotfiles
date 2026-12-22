@@ -492,6 +492,15 @@ class TestProcessDirectory:
         assert trashed[0].endswith("book")
 
 
+def test_unreadable_page_keeps_backup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _make_source(tmp_path, "zip", {"01.txt": b"text", "02.jpg": b""})
+    trashed: list[str] = []
+    monkeypatch.setattr(repack_archive.send2trash, "send2trash", trashed.append)
+    assert _run_main(monkeypatch, [str(source)]) == 0
+    assert not trashed
+    assert (tmp_path / "bk" / source.name).exists()
+
+
 class TestIgnoredWrapperFallback:
     @staticmethod
     def _unconvertible_png() -> bytes:

@@ -28,6 +28,7 @@ class _Gateway(http.server.ThreadingHTTPServer):
         self.initialize_params: list[dict[str, object]] = []
         self.accepts_initialize = True
         self.conflict_on_get = False
+        self.get_released: threading.Event | None = None
         self.streams: dict[object, queue.SimpleQueue[list[dict[str, object]]]] = {}
         self.cancelled: list[object] = []
         self.requests: list[dict[str, object]] = []
@@ -57,6 +58,9 @@ class _GatewayHandler(http.server.BaseHTTPRequestHandler):
         del format, args
 
     def do_GET(self) -> None:
+        if self.gateway.get_released is not None:
+            self.gateway.get_released.wait(10)
+            return
         if self.headers.get("Mcp-Session-Id") in self.gateway.sessions and self.gateway.conflict_on_get:
             self._reply(409, {"error": "Only one SSE stream is allowed per session"})
             return
@@ -266,6 +270,19 @@ def test_multiple_clients_share_one_upstream_session_and_survive_single_delete(g
     gateway.restart()
     assert client.call(second)[0] == 200
     assert len(gateway.sessions) == 1
+
+
+def test_slow_probe_keeps_the_shared_session(gateway: _Gateway, client: _Client, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = client.open()
+    monkeypatch.setattr(_sessions, "_PROBE_TIMEOUT", 0.1)
+    gateway.get_released = threading.Event()
+    try:
+        second = client.open()
+        assert client.send("DELETE", first)[0] == 200
+    finally:
+        gateway.get_released.set()
+    assert client.call(second)[0] == 200
+    assert len(gateway.initialize_params) == 1
 
 
 def test_restarted_proxy_keeps_the_upstream_session(
