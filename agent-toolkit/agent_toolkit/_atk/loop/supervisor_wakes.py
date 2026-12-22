@@ -91,7 +91,6 @@ class Wakes(Inbox):
             distribution: str,
             reason: str,
             *,
-            note: str | None = None,
             failure: bool = False,
             info: SessionInfo | None = None,
         ) -> Outcome: ...
@@ -146,6 +145,7 @@ class Wakes(Inbox):
                     flush=True,
                 )
                 del st.wake_attempts[ident]
+                self._drop_superseded()
                 self._save()
                 continue
             if ident == "legacy":
@@ -399,6 +399,7 @@ class Wakes(Inbox):
         elif merge_in_turn is not None:
             self.state.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
         del self.state.wake_attempts[ident]
+        self._drop_superseded()
         self._save()
 
     def _accept_wake(self, attempt: WakeAttempt, *, in_turn: bool = False, record_wake_time: bool = True) -> None:

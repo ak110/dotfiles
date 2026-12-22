@@ -372,3 +372,28 @@ def test_a_passed_release_cutoff_wakes_the_orchestrator(
     assert len(agents.sent) == 1 and "リリースの便" in agents.sent[0][1] and "締切" in agents.sent[0][1]
     pointer = "agent-toolkit:process-wi/SKILL.md「公開の時機と単位（オーケストレーターの判断基準）」で、自動便は重ねない。"
     assert pointer in agents.sent[0][1]
+
+
+def test_an_unfinished_stop_request_does_not_stop_the_next_run(
+    agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`stop`の後、turnの区切りの前にPCが再起動しても、次の`run`は動き続ける。  pyfltr: allow-comment"""
+    agents.info = lambda session_id: sv.SessionInfo("running", 1000, 1_000_000)
+    polls = 0
+    poll = runner._Loop._poll_waiters  # noqa: SLF001
+
+    def step(self: runner._Loop) -> bool:  # noqa: SLF001
+        nonlocal polls
+        polls += 1
+        if polls == 5:
+            _atk(["wi", "process-loop", "stop"], capsys)
+        if polls in (10, 40):
+            self._signal(15, None)  # noqa: SLF001
+        return poll(self)
+
+    monkeypatch.setattr(runner._Loop, "_poll_waiters", step)  # noqa: SLF001
+    _atk(["wi", "process-loop", "run"], capsys)
+    assert (runner.root() / "stop.json").exists()
+    agents.info = lambda session_id: sv.SessionInfo(None)
+    _, out = _atk(["wi", "process-loop", "run"], capsys)
+    assert polls == 40 and "スーパーバイザーを止める\n" not in out.replace("SIGTERMを受けたためスーパーバイザーを止める\n", "")

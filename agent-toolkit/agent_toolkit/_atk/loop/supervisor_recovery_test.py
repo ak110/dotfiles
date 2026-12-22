@@ -6,12 +6,17 @@
 from __future__ import annotations
 
 import datetime
+import errno
+import json
+import os
 import pathlib
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
 
+from agent_toolkit._agents_server import shared_sweep, wait_journal
 from agent_toolkit._atk import candidate_exclusions, payg_launch
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_records
@@ -251,3 +256,82 @@ def test_finishing_orchestrator_launch_requery_keeps_single_conversation(
     assert supervisor.state.orchestrator == "orch-1"
     assert queries == ["orchestrator:0", "orchestrator:0", "orchestrator:0"]
     assert len(created) == 1
+
+
+def test_worker_ends_reach_the_orchestrator_after_the_journal_was_swept(tmp_path: pathlib.Path, ops: _Ops) -> None:
+    """7日より長く止めた間に待機記録が消え、番号が1へ戻っても、終了と本文を取り違えずに届ける。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    root, state_root = supervisor.supervisor_id, tmp_path / "state"
+
+    def finish(name: str) -> None:
+        body = tmp_path / f"{name}.md"
+        body.write_text(f"続行できない区分: {name}の報告", encoding="utf-8")
+        row = {"session_id": name, "status": "completed", "agent_message_path": str(body)}
+        wait_journal.record(root, [([f"end:{name}:1:t"], row)], recipient=root, state_root=state_root)
+
+    ops.journal = lambda: wait_journal.entries(wait_journal.journal_path(root, state_root))  # type: ignore[method-assign]
+    for index in range(5):
+        finish(f"old-{index}")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 60, "gen-1")
+    assert supervisor.state.ingested == 5
+
+    directory = state_root / "agents-server" / root
+    week_ago = time.time() - 8 * 86400
+    for path in [*directory.rglob("*"), directory]:
+        os.utime(path, (week_ago, week_ago))
+    shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=state_root)
+    assert not directory.exists()
+
+    again = sv.Supervisor(tmp_path / "supervisor", ops)
+    for index in range(3):
+        finish(f"new-{index}")
+    ops.status[orchestrator] = "completed"
+    again.step(NOW + 8 * 86400, "gen-1")
+    delivered = ops.sent[-1][1]
+    assert all(f"new-{index}の報告" in delivered for index in range(3)) and "old-" not in delivered
+
+
+def _exhausted(ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
+    def journal() -> list[Mapping[str, Any]]:
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    def unreadable(_directory: pathlib.Path) -> None:
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    monkeypatch.setattr(ops, "journal", journal)
+    monkeypatch.setattr(supervisor_records.state_file, "read_strict", unreadable)
+
+
+def test_an_unreadable_state_is_kept_and_read_again(tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.state.kept.append({"id": "msg-1", "text": "続けて守る指示", "at": NOW})
+    supervisor.record_service_scope("scope")
+    path = tmp_path / "supervisor" / "state.json"
+    before = path.read_text(encoding="utf-8")
+    with monkeypatch.context() as patched:
+        _exhausted(ops, patched)
+        assert supervisor.step(NOW + 60, "gen-1") == "continue"
+        assert supervisor.step(NOW + 90, "gen-1") == "continue"
+        (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
+        assert supervisor.step(NOW + 100, "gen-1") == "stop"
+        assert path.read_text(encoding="utf-8") == before
+        with pytest.raises(OSError):
+            sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW + 120, "gen-1")
+    assert supervisor.supervisor_id == json.loads(before)["supervisor_id"]
+    assert supervisor.state.orchestrator == orchestrator and len(supervisor.state.kept) == 1
+    assert ops.launches == ["orchestrator:0"]
+
+
+@pytest.mark.parametrize("content", ["{", "[]", "{}"])
+def test_a_broken_state_is_set_aside_before_starting_over(
+    tmp_path: pathlib.Path, ops: _Ops, content: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = tmp_path / "supervisor"
+    directory.mkdir()
+    (directory / "state.json").write_text(content, encoding="utf-8")
+    sv.Supervisor(directory, ops)
+    (kept,) = directory.glob("state.broken-*.json")
+    assert kept.read_text(encoding="utf-8") == content and str(kept) in capsys.readouterr().err
+    assert json.loads((directory / "state.json").read_text(encoding="utf-8"))["supervisor_id"]

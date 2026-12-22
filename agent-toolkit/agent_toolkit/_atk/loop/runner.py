@@ -588,6 +588,10 @@ def run(*, launched_code: bool = False) -> int:
         outcome.report_success(f"スーパーバイザーは稼働中（PID {pid}）のため、この起動は何もしない")
         return 0
     try:
+        if not restarted:
+            # 前の実行へ届いた停止の要求で、PCの再起動の後に止まらないようにする。  # pyfltr: allow-comment
+            # 配布物の更新による起動し直しは同じ実行の続きなので、要求を残す。  # pyfltr: allow-comment
+            (directory / "stop.json").unlink(missing_ok=True)
         code, target = _Loop(directory, launched_code=launched_code).run()
     finally:
         lock.release()

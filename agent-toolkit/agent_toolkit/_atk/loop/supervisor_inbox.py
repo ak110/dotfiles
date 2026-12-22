@@ -52,11 +52,13 @@ class Inbox(Audits):
         st = self.state
         own = self.orchestrator_sessions()
         entries = sorted(
-            (entry for entry in self.ops.journal() if isinstance(entry.get("seq"), int) and entry["seq"] > st.ingested),
+            (entry for entry in self._journal() if isinstance(entry.get("seq"), int) and entry["seq"] > st.ingested),
             key=lambda entry: entry["seq"],
         )
         if entries and entries[0]["seq"] > st.ingested + 1 and st.ingested:
-            st.pending.append({"id": f"lost-{entries[0]['seq']}", "lost": entries[0]["seq"] - 1 - st.ingested})
+            st.pending.append(
+                {"id": f"lost-{self._entry_name(entries[0]['seq'])}", "lost": entries[0]["seq"] - 1 - st.ingested}
+            )
         item: PendingItem
         for entry in entries:
             raw = entry.get("row")
@@ -76,7 +78,7 @@ class Inbox(Audits):
                 and _notice(entry)
             ):
                 item = {
-                    "id": f"notice-{entry['seq']}",
+                    "id": f"notice-{self._entry_name(entry['seq'])}",
                     "session": session,
                     "notice": True,
                     "body": self._keep_body(entry["seq"], row.get("notice_path")),
@@ -92,7 +94,7 @@ class Inbox(Audits):
                 and _turn_end(entry)
             ):
                 item = {
-                    "id": f"end-{entry['seq']}",
+                    "id": f"end-{self._entry_name(entry['seq'])}",
                     "session": session,
                     "status": row.get("status"),
                     "body": self._keep_body(entry["seq"], row.get("agent_message_path")),
@@ -122,6 +124,25 @@ class Inbox(Audits):
         if finished or keys:
             uwi_answers.forget(st.supervisor_id, finished, answered, keys)
 
+    def _journal(self) -> list[Mapping[str, Any]]:
+        """待機記録の行。作り直された記録では、読み位置を最初へ戻す。  pyfltr: allow-comment
+
+        7日更新のない記録は別のセッションの掃除が消し、次の記録の番号は1から始まる。
+        読み位置を残すと、番号が追い越すまでの担当の終了と通知を捨ててしまう。
+        """
+        st = self.state
+        entries = list(self.ops.journal())
+        last = max((entry["seq"] for entry in entries if isinstance(entry.get("seq"), int)), default=0)
+        if last < st.ingested:
+            st.ingested = 0
+            st.journal_restarts += 1
+        return entries
+
+    def _entry_name(self, seq: int) -> str:
+        """項目のIDと本文のファイルに使う行の名前。作り直す前の記録の同じ番号と区別する。  pyfltr: allow-comment"""
+        restarts = self.state.journal_restarts
+        return f"r{restarts}-{seq}" if restarts else str(seq)
+
     def _settled_uwis(self) -> tuple[list[str], dict[str, list[str]], list[str]]:
         """hookが働かないスーパーバイザーの会話で投入したUWIの回答と終了を調べる。  pyfltr: allow-comment"""
         if self.box is None:
@@ -139,7 +160,7 @@ class Inbox(Audits):
         """
         st = self.state
         st.pending = [item for item in st.pending if item.get("session") != session_id]
-        for entry in self.ops.journal():
+        for entry in self._journal():
             seq, row = entry.get("seq"), entry.get("row")
             if not isinstance(seq, int) or seq > st.ingested or not isinstance(row, Mapping):
                 continue
@@ -183,36 +204,37 @@ class Inbox(Audits):
         return changed
 
     def _ingest_message(self, stem: str, view: message_box.View) -> None:
-        """届ける1件を項目にする。取り消しと置き換えは、未配達の対象を配達せずに取り下げる。  pyfltr: allow-comment
+        """届ける1件を項目にし、取り消しか置き換えが遡る伝言を全部やめさせる。  pyfltr: allow-comment
 
-        対象がこのスーパーバイザーへ届いていなければ、対象が置き換えていた配達済みの指示を引き継ぐ。
-        配達済みの対象の取り消しは定型の知らせの項目にし、続けて守る指示の契約の節は知らせが届いたときに直す。
+        まだ送っていない対象は取り下げる。
+        受理を確かめている対象は届いたかもしれないため、結果が決まるまで残し、届いていても一覧へ入れず、送り直さない。
+        知らせには、遡った中で最も新しい、届いたか届いたかもしれない伝言を示す。
+        続けて守る指示の契約の節は、この項目が届いたときに直す。
         """
+        st = self.state
         raw = view.messages.get(stem) or {}
         ident = message_box.ident_of(stem, raw)
         if not any(isinstance(raw.get(key), str) for key in ("text", "release", "note")):
-            self.state.pending.append({"id": ident, "text": f"（読めない伝言 {stem}.json）"})
+            st.pending.append({"id": ident, "text": f"（読めない伝言 {stem}.json）"})
             return
-        target = message_box.target_of(raw)
-        inherited: PendingItem | None = None
-        if target is not None and not view.received(target):
-            replaced, keep = view.inherited(target)
-            inherited = {"id": target, "replaces": replaced, "keep": keep, "until": (view.record(target) or {}).get("until")}
-        self._queue_message(ident, raw, inherited)
-
-    def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: PendingItem | None) -> None:
-        st = self.state
-        target = message_box.target_of(raw)
-        withdrawn = next((item for item in st.pending if isinstance(target, str) and item["id"] == target), None)
-        if withdrawn is not None:
-            st.pending.remove(withdrawn)
-        else:
-            withdrawn = inherited
+        revokes = view.ancestors(stem)
+        held = st.held_wake_items()
+        waiting = {item["id"]: item for item in st.pending}
+        shown: str | None = None
+        for target in revokes:
+            if target in waiting and target not in held:
+                shown = waiting[target].get("replaces")
+                break
+            if view.received(target):
+                shown = target
+                break
+        st.pending = [item for item in st.pending if item["id"] not in revokes or item["id"] in held]
+        for item in st.pending:
+            if item["id"] in revokes:
+                item["superseded"] = True
         if "release" in raw:
-            # 取り下げた置き換えが指していた配達済みの指示も、ユーザーは取り消している。  # pyfltr: allow-comment
-            released = target if withdrawn is None else withdrawn.get("replaces")
-            if released is not None:
-                cancellation: PendingItem = {"id": ident, "release": released}
+            if shown is not None:
+                cancellation: PendingItem = {"id": ident, "release": shown, "revokes": revokes}
                 if raw.get("note"):
                     cancellation["note"] = raw["note"]
                 st.pending.append(cancellation)
@@ -221,35 +243,44 @@ class Inbox(Audits):
         for key in ("text", "note", "said_at", "until"):
             if raw.get(key) is not None:
                 item[key] = raw[key]
-        if isinstance(target, str):
-            # 未配達の対象は配達せずに取り下げたので、  # pyfltr: allow-comment
-            # 新しい伝言はその対象が置き換えていた指示を引き継ぐ。  # pyfltr: allow-comment
-            replaced = withdrawn.get("replaces") if withdrawn is not None else target
-            if replaced is not None:
-                item["replaces"] = replaced
-            was_kept = (withdrawn or {}).get("keep") or any(row["id"] == target for row in st.kept)
-            item["keep"] = bool(raw.get("keep") or was_kept)
-            if "until" not in item and (until := (withdrawn or {}).get("until")):
-                item["until"] = until
-        elif raw.get("keep"):
+        if view.broadcast(stem):
             item["keep"] = True
+        if revokes:
+            item["revokes"] = revokes
+            if shown is not None:
+                item["replaces"] = shown
+            kept = {str(row["id"]): row for row in st.kept}
+            conditions = ((view.record(target) or kept.get(target) or {}).get("until") for target in revokes)
+            if "until" not in item and (until := next(filter(None, conditions), None)):
+                item["until"] = until
         st.pending.append(item)
+
+    def _drop_superseded(self) -> None:
+        """未配達と確定した、取り消し済みか置き換え済みの指示を送り直さない。  pyfltr: allow-comment"""
+        held = self.state.held_wake_items()
+        self.state.pending = [item for item in self.state.pending if not item.get("superseded") or item["id"] in held]
 
     def _apply_kept(self, items: list[PendingItem], now: float) -> None:
         """届いた伝言・知らせを、続けて守る指示の一覧へ反映する。  pyfltr: allow-comment"""
         st = self.state
         before = list(st.kept)
         for item in items:
-            target = item.get("release") or item.get("replaces")
-            index = next((i for i, row in enumerate(st.kept) if row["id"] == target), None)
-            replaced = st.kept.pop(index) if index is not None else {}
-            if item.get("keep") and "text" in item and all(row["id"] != item["id"] for row in st.kept):
+            # 旧版が保存した項目は、直接の対象だけを持つ。  # pyfltr: allow-comment
+            revoked = {*item.get("revokes", ()), item.get("release"), item.get("replaces")}
+            index = next((i for i, row in enumerate(st.kept) if row["id"] in revoked), len(st.kept))
+            st.kept = [row for row in st.kept if row["id"] not in revoked]
+            if (
+                item.get("keep")
+                and not item.get("superseded")
+                and "text" in item
+                and all(row["id"] != item["id"] for row in st.kept)
+            ):
                 row: KeptInstruction = {"id": item["id"], "text": item["text"], "at": now}
                 if item.get("said_at") is not None:
                     row["said_at"] = item["said_at"]
-                if until := item.get("until") or replaced.get("until"):
+                if until := item.get("until"):
                     row["until"] = until
-                st.kept.insert(len(st.kept) if index is None else index, row)
+                st.kept.insert(index, row)
         if st.kept != before:
             self._write_contract()
 
@@ -276,7 +307,7 @@ class Inbox(Audits):
     def _keep_body(self, seq: int, source: object, suffix: str = "") -> str | None:
         if not isinstance(source, str):
             return None
-        target = self.directory / "events" / f"{seq}{suffix}.md"
+        target = self.directory / "events" / f"{self._entry_name(seq)}{suffix}.md"
         if not target.exists():
             try:
                 text = pathlib.Path(source).read_text(encoding="utf-8", errors="replace")

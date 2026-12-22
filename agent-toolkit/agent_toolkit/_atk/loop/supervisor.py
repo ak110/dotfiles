@@ -158,6 +158,7 @@ class Supervisor(Commands, Handoffs):
         self._save()
         self._legacy_done = False
         self._swept_at = None
+        self._reload = False
 
     @property
     def supervisor_id(self) -> str:
@@ -171,7 +172,10 @@ class Supervisor(Commands, Handoffs):
 
         プロセスを起動し直した時と同じ復帰である（状態は`state.json`だけにあり、どの時点でも起動し直せる）。
         端末で動かすときは、終わったプロセスを起動し直す仕組みがない。
+        状態を読めない間は、手元の途中の状態で上書きしないよう何も保存せず、次の点検で読み直す。
         """
+        if self._reload and not self._reload_state():
+            return "stop" if self._take_stop() else "continue"
         try:
             outcome = self._step(now, distribution)
             self._failure_ended(STEP)
@@ -180,7 +184,8 @@ class Supervisor(Commands, Handoffs):
             self._reconcile_failure_questions(now)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
-            self.state = load(self.directory)
+            if not self._reload_state():
+                return "stop" if self._take_stop() else "continue"
             self._failure_continues(
                 now,
                 STEP,
@@ -191,6 +196,17 @@ class Supervisor(Commands, Handoffs):
             )
             return "stop" if self._take_stop() else "continue"
         return outcome
+
+    def _reload_state(self) -> bool:
+        """保存済みの状態へ戻す。読めなければFalseを返し、次の点検でやり直す。  pyfltr: allow-comment"""
+        try:
+            self.state = load(self.directory)
+        except OSError as error:
+            self._reload = True
+            print(f"スーパーバイザーの状態を読めない。次の点検で読み直す: {error}", file=sys.stderr, flush=True)
+            return False
+        self._reload = False
+        return True
 
     def _check_budget_wait(self, now: float) -> None:
         st = self.state
@@ -322,14 +338,10 @@ class Supervisor(Commands, Handoffs):
                 reason += f"。エラー: {info.error}"
             return self._begin_handoff(now, distribution, reason, failure=True, info=info)
         if (suspended := st.handoff_suspended) is not None and self._handoff_retry_due(now):
-            return self._begin_handoff(
-                now, distribution, suspended["reason"], note=suspended.get("note"), kind=suspended.get("kind", "")
-            )
+            return self._begin_handoff(now, distribution, suspended["reason"], kind=suspended.get("kind", ""))
         if (request := self._read_request("handoff.json")) is not None:
             if request.get("session_id") == st.orchestrator:
-                outcome = self._begin_handoff(
-                    now, distribution, "オーケストレーターの求め", note=str(request.get("note", "")), kind=HANDOFF_REQUEST
-                )
+                outcome = self._begin_handoff(now, distribution, "オーケストレーターの求め", kind=HANDOFF_REQUEST)
                 (self.directory / "handoff.json").unlink(missing_ok=True)
                 return outcome
             (self.directory / "handoff.json").unlink(missing_ok=True)

@@ -213,3 +213,45 @@ def test_reason_keeps_the_end_of_a_long_response(tmp_path: Path, repo: Path) -> 
     schedule.advance(tmp_path, Mock(start=ops.start), "owner", _NOW)
     (line,) = schedule.history(tmp_path)
     assert "起動を受け付けなかった" in line and "RuntimeError: 実際の原因" in line
+
+
+def _ending_publisher(directory: Path, progress: dict[str, str]) -> Mock:
+    """起動のたびに、中断の理由を書いて結果なしで終わる公開担当。  pyfltr: allow-comment"""
+
+    def start(key: str, arguments: dict[str, dict[str, str]]) -> supervisor_records.Launch:
+        base = Path(arguments["extra_params"]["引き継ぎ記録先"]).parent
+        assert base == directory / key
+        (base / "progress.json").write_text(json.dumps(progress), encoding="utf-8")
+        return supervisor_records.Launch("started", key)
+
+    return Mock(start=Mock(side_effect=start), info=lambda _session: supervisor_records.SessionInfo("completed"))
+
+
+def test_a_publisher_ending_for_the_same_reason_backs_off_then_stops(tmp_path: Path, repo: Path) -> None:
+    del repo
+    ops = _ending_publisher(tmp_path, {"reason": "GitHubの認証が切れている", "step": "工程6の公開"})
+    for second in range(0, 3 * 3600, 60):
+        schedule.advance(tmp_path, ops, "owner", _NOW + second)
+    assert ops.start.call_count == 6
+    (row,) = _rows(tmp_path)
+    assert row["stopped"] and not row.get("done")
+    (line,) = schedule.history(tmp_path)
+    assert "6回終わった" in line and "GitHubの認証が切れている" in line and "工程6の公開" in line
+
+
+def test_a_publisher_making_progress_is_counted_from_the_start(tmp_path: Path, repo: Path) -> None:
+    del repo
+    progress = {"reason": "CIの失敗", "step": "工程4"}
+    ops = _ending_publisher(tmp_path, progress)
+    second = 0
+    while ops.start.call_count < 5:
+        schedule.advance(tmp_path, ops, "owner", _NOW + second)
+        second += 60
+    progress["step"] = "工程6"
+    count = 0
+    while ops.start.call_count < 10:
+        schedule.advance(tmp_path, ops, "owner", _NOW + second)
+        second += 60
+        count += 1
+        assert count < 300, "再開位置が進んだ後は、続けて起動する"
+    assert not _rows(tmp_path)[0].get("stopped")

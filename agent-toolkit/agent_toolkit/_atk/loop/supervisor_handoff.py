@@ -391,16 +391,18 @@ class Handoffs(Wakes):
         distribution: str,
         reason: str,
         *,
-        note: str | None = None,
         failure: bool = False,
         info: SessionInfo | None = None,
         kind: str = "",
     ) -> Outcome:
-        """交代を決める。`kind`は、後任の起動が成立しない間に前任へ配送を戻せる交代の種類。  pyfltr: allow-comment"""
+        """交代を決める。`kind`は、後任の起動が成立しない間に前任へ配送を戻せる交代の種類。  pyfltr: allow-comment
+
+        前任が書いた引き継ぎは、交代の理由によらず後任へ渡すため、ここで読む。
+        """
         st = self.state
         assert st.orchestrator is not None
         requires_release = st.wake_release_required
-        st.handoff_suspended = st.handoff_retry_at = None
+        note = (st.handoff_suspended or {}).get("note") or self._requested_note()
         if not failure:
             self._failure_ended(STOPS)
         elif self._record_failure(now, info) and not supervisor_payg.drop_failing_engine(st, now) and not requires_release:
@@ -420,13 +422,21 @@ class Handoffs(Wakes):
                 auth=supervisor_records.stops_failure_auth(st),
             )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}", cause)
-        st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
+        st.handoff_suspended = st.handoff_retry_at = None
+        st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note}
         if kind:
             st.pending_handoff["kind"] = kind
         if requires_release:
             st.pending_handoff["release"] = "waiting"
         self._save()
         return self._continue_handoff(now, distribution)
+
+    def _requested_note(self) -> str:
+        """今のオーケストレーターが`handoff.json`に残した引き継ぎの所在。なければ空。  pyfltr: allow-comment"""
+        request = self._read_request("handoff.json")
+        if request is None or request.get("session_id") != self.state.orchestrator:
+            return ""
+        return str(request.get("note") or "")
 
     def _continue_handoff(self, now: float, distribution: str) -> Outcome:
         st = self.state
