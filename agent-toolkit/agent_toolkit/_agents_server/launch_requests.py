@@ -27,6 +27,7 @@ from agent_toolkit._agents_server.launch_requests_inputs import (
     _input_section,
     check_declared_inputs,
     named_input_lines,
+    path_lines_to_json,
     resolve_input_contracts,
     with_launcher_record,
     with_startup_documents,
@@ -922,6 +923,8 @@ def task_document_request(
         if handoff_path is not None:
             extra_params = {**extra_params, _HANDOFF_INPUT_NAME: f"{handoff_path}（新規）"}
     extra_params = prepare_lane_owner_inputs(task_document, extra_params)
+    if task_document.name == "reader-fit-review.subagent.md" and "成果物" in extra_params:
+        extra_params = {**extra_params, "成果物": path_lines_to_json(extra_params["成果物"])}
     check_declared_inputs(task_document, declaration, extra_params)
     _check_add_wi_destinations(task_document, extra_params)
 

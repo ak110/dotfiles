@@ -30,7 +30,7 @@ import pytest
 from pytilpack import modelcheck
 
 from agent_toolkit._atk import git_sync, git_sync_lock
-from agent_toolkit._atk.wi import attachments, background_sync, entry_merge
+from agent_toolkit._atk.wi import attachments, background_sync, entry_merge, filenames
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository, interleaving_mutants
@@ -41,6 +41,7 @@ _REMOTE_READS = frozenset({"fetch", "ls-remote"})
 _REMOTE_WRITES = frozenset({"push", "pull", "clone"})
 _STEP_TIMEOUT_SECONDS = 60.0
 _ENTRY_DIRECTORY = "2026/11"
+_ADDED_SECOND = "20261119-000001"
 
 
 def _entry(number: int) -> str:
@@ -82,6 +83,11 @@ class _Update:
     via_atk: bool = True
     """偽なら`atk`を使わない別ホストのcommit（取得・commit・pushを1手順で行う）。"""
     kind: Literal["state", "append", "attach"] = "state"
+    first_seq: int | None = None
+    """指定すると、項目を書き換えず、同じ秒の新しいWIをこの連番から追加する。
+
+    pyfltr: allow-comment
+    """
 
     @property
     def path(self) -> str:
@@ -168,6 +174,13 @@ _WORKER_CONFLICT = _Scenario(
     conflict=True,
     worker_clone="x",
 )
+_SAME_SECOND_ADD = _Scenario(
+    "same-second-add",
+    "別々のcloneで同じ秒に新しいWIを追加し、片方は裏の同期で送信する",
+    (_Update("A", "x", 1, local_only=True, first_seq=137), _Update("B", "y", 2, first_seq=642)),
+    conflict=False,
+    worker_clone="x",
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -219,6 +232,7 @@ class _Run:
         self.unlocked: list[str] = []
         self.commits: dict[str, str] = {}
         self.outcomes: dict[str, object] = {}
+        self.added: dict[str, str] = {}
 
     def actor_name(self) -> str | None:
         return getattr(_ACTOR, "name", None)
@@ -306,6 +320,7 @@ def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-11-19T00:00:00+00:00")
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-11-19T00:00:00+00:00")
+    monkeypatch.setattr(filenames, "_first_seq", lambda: getattr(_ACTOR, "first_seq", 1))
     monkeypatch.setattr(background_sync, "_files", lambda notes: (notes.parent / "worker.lock", notes.parent / "worker.json"))
     monkeypatch.setattr(git_command, "_launch", launch)
     monkeypatch.setattr(git_sync_lock._RepoLock, "acquire", acquire)
@@ -321,7 +336,9 @@ class _Repositories:
             self.work / "seed",
             initial_branch="main",
             origin=str(self.remote),
-            files=initial_files or {_entry(update.entry): _base_content(update.entry) for update in scenario.updates},
+            files=initial_files
+            or {_entry(update.entry): _base_content(update.entry) for update in scenario.updates if update.first_seq is None}
+            or {_entry(0): _base_content(0)},
             commit_message="base",
         )
         git_repository.run_git(seed, "push", "-u", "origin", "main")
@@ -353,14 +370,19 @@ def _atk_update(repositories: _Repositories, run: _Run, update: _Update) -> str:
     """WIの状態遷移（`transitions.py`）と同じ排他区間で、1つの項目を書き換えてcommitとpushを行う。"""
     clone = repositories.path(update.clone)
     with wi_sync.local_save(update.local_only), wi_sync.DEFAULT_STORAGE.mutation(clone, push_pending=True) as mutation:
-        run.before(_Op(("clone", str(clone.resolve())), True, f"{update.path}の書き換え"))
-        paths = [update.path]
+        path = update.path
+        if update.first_seq is not None:
+            _ACTOR.first_seq = update.first_seq
+            path = f"{_ENTRY_DIRECTORY}/{_ADDED_SECOND}-{filenames.next_seq(clone, _ADDED_SECOND):03d}.md"
+            run.added[update.actor] = path
+        run.before(_Op(("clone", str(clone.resolve())), True, f"{path}の書き換え"))
+        paths = [path]
         if update.kind == "attach":
             changes = attachments.Changes(added=[(f"{update.actor}.txt", update.content.encode())])
             with changes.applied(clone, pathlib.PurePosixPath(_entry(update.entry)).name):
                 paths = changes.relative_paths(clone)
         else:
-            (clone / update.path).write_text(update.content, encoding="utf-8")
+            (clone / path).write_text(update.content, encoding="utf-8")
         mutation.commit(f"chore: update by {update.actor}", paths)
     # ローカル保存の成功を遠隔への到達と区別する。到達を条件にすると非同期化の契約に反する。  # pyfltr: allow-comment
     if update.local_only:
@@ -452,7 +474,7 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
         elif update.actor not in accepted:
             if outcome in ("ok", "deferred", "local"):
                 verdict.violate("成功は受理を伴う", f"{update.actor}は{outcome}で終わったがcommitしていない")
-            written = repositories.path(update.clone) / update.path
+            written = repositories.path(update.clone) / run.added.get(update.actor, update.path)
             if written.is_file() and written.read_text(encoding="utf-8") == update.content:
                 verdict.violate(
                     "受理前の失敗は変更を残さない", f"{update.actor}は{outcome}で終わったが本文が書き換わったまま残る"
@@ -506,6 +528,10 @@ def _judge(repositories: _Repositories, scenario: _Scenario, run: _Run) -> _Verd
             verdict.violate("受理した更新を失わない（後続の同期の後）", f"{update.actor}の更新が失われた")
         elif not scenario.conflict and not _kept(update, scenario, remote_blobs):
             verdict.violate("性質1（後続の同期の後）", f"受理した{update.actor}の更新がremoteに無い")
+    for actor in sorted(run.added.keys() & accepted):
+        entry = git_repository.git_output(repositories.remote, "ls-tree", "main", "--", run.added[actor])
+        if _blob_id(next(update.content for update in scenario.updates if update.actor == actor)) not in entry:
+            verdict.violate("追加したWIは示した名前で残る", f"{actor}が追加した{run.added[actor]}がremoteに無い")
     _judge_content_conflict(repositories, scenario, run, verdict)
     return verdict
 
@@ -523,6 +549,7 @@ def _judge_content_conflict(repositories: _Repositories, scenario: _Scenario, ru
         for update in scenario.updates
         if update.actor in run.commits
         and update.kind != "attach"
+        and update.first_seq is None
         and git_repository.git_output(repositories.path(update.clone), "show", f"{run.commits[update.actor]}^:{update.path}")
         == _base_content(update.entry).strip()
     ]
@@ -733,6 +760,7 @@ _SCENARIOS = (
     _WORKER_EXTERNAL,
     _WORKER_CONFLICT,
     _WORKER_MERGE,
+    _SAME_SECOND_ADD,
     dataclasses.replace(_WORKER_EXTERNAL, key="periodic-external", periodic=True),
     dataclasses.replace(_WORKER_CONFLICT, key="periodic-conflict", periodic=True),
 )
@@ -742,7 +770,13 @@ _KNOWN_FINDINGS: dict[str, set[str]] = {}
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
-    ("rebase-prefers-local", "unlocked-periodic-tracking", "merge-takes-local", "shared-attachment-total"),
+    (
+        "rebase-prefers-local",
+        "unlocked-periodic-tracking",
+        "merge-takes-local",
+        "shared-attachment-total",
+        "first-seq-always-one",
+    ),
 )
 """既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
 
@@ -794,6 +828,9 @@ def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             return checked
 
         interleaving_mutants.replace(monkeypatch, attachments, "_checked_additions", _MUTANT, with_total)
+        return
+    if _MUTANT == "first-seq-always-one":
+        interleaving_mutants.replace(monkeypatch, filenames, "_first_seq", _MUTANT, lambda _real: lambda: 1)
         return
     if _MUTANT != "rebase-prefers-local":
         return

@@ -79,6 +79,9 @@ _RESUME = (
     "前の実行が途中で止まった。作業ツリーに残った変更とcommitを確かめ、終わっていない所から続けて、手順の「返すもの」を返す。"
 )
 
+_NEXT_ACTION = "\n次の操作: "
+"""利用枠の保護が返す文で、理由と次の操作を分ける区切り。  pyfltr: allow-comment"""
+
 _BlockerKind = typing.Literal["conflict", "environment", "question", "other"]
 
 
@@ -364,6 +367,14 @@ class _Run:
         # 起動済みのレーンの続きの工程と、理由を渡した起動は、着手済みの作業を仕上げる起動に数える。  pyfltr: allow-comment
         if (reason := self.blocked_reason(self.launched or self.override is not None)) is None:
             return
+        # 仕上げの起動なら通る時は、上限到達ではなくペース保護が新しい作業を止めている。  pyfltr: allow-comment
+        if not self.launched and self.override is None and self.blocked_reason(True) is None:
+            # 理由に続く共用の「次の操作」はリセット待ちだけを示すため、この入口の操作へ置き換える。  pyfltr: allow-comment
+            raise _Refused(
+                f"Claudeの週の利用枠のペース保護が起動を止めている: {reason.partition(_NEXT_ACTION)[0]}{_NEXT_ACTION}"
+                "着手済みの作業の仕上げなら、同じコマンドに`--quota-override <理由>`を付けて再実行する。"
+                "新しい作業は枠のリセット後へ回す"
+            )
         if not self.launched:
             raise _Refused(Check.AUTHORITY.explain(f"Claudeの利用枠の保護が起動を止めている: {reason}"))
         raise _Blocked(name, "environment", Check.AUTHORITY.explain(f"Claudeの利用枠の保護が起動を止めた: {reason}"))
@@ -743,7 +754,11 @@ class _Run:
             except _TargetAdvanced:
                 continue
             except ValueError as error:
-                kind: _BlockerKind = "conflict" if self.abort_merge() else "other"
+                conflicted = self.abort_merge()
+                # 取り込んだ後に統合先が進むと、統合の入力の検査がmerge後の検証を求めて拒否する。  pyfltr: allow-comment
+                if not conflicted and not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
+                    continue
+                kind: _BlockerKind = "conflict" if conflicted else "other"
                 raise _Blocked("integrate", kind, f"`atk lane integrate`が失敗した: {error}") from error
         raise _Blocked("integrate", "other", "統合先が進み続けて統合できない")
 
