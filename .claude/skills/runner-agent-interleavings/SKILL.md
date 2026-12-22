@@ -1,15 +1,16 @@
 ---
-verified-digest: 6aaaefd7582b1c7ba87fdcf67382f5575ee5de956be299854f63e7b5d72b46ab
+verified-digest: 45f28fc972cf4d23da300fcf58a891aadf838529c8ed41cbd1d000fd42ebc672
 name: runner-agent-interleavings
 user-invocable: false
 description: >
   runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`）、
-  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序を変える時と、
+  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_common/agents_db.py
   - agent-toolkit/agent_toolkit/_agents_server/runner.py
+  - agent-toolkit/agent_toolkit/_agents_server/conversation_inputs.py
   - agent-toolkit/agent_toolkit/_agents_server/runner_wait.py
   - agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py
 ---
@@ -28,11 +29,11 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 変数がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は5,514組（最初の依頼だけが22、追送が1,970、中断・`stop`付きの中断・破棄が各668、待機の3つが各506）で、約380秒かかる。
+全範囲は7,484組（最初の依頼だけが22、2種の追送が各1,970、中断・`stop`付きの中断・破棄が各668、待機の3つが各506）で、約510秒かかる。
 
 ## 範囲と前提
 
-- 場面は、最初の依頼だけ、追送、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の8つである。
+- 場面は、最初の依頼だけ、追送、実行中に渡せないエンジンへの追送、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の9つである。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。

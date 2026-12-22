@@ -14,8 +14,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from agent_toolkit._agents_server import launch_models, manager_types, result_projection, state, steward, tool_names
-from agent_toolkit._agents_server.session_errors import CALLER_EXCLUDED_REASON
+from agent_toolkit._agents_server import launch_requests, manager_types, result_projection, state, steward, tool_names
 from agent_toolkit._atk import claude_connection as claude_settings
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import (
@@ -39,7 +38,6 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 
 MODES = frozenset({"explore", "shell"})
-ENGINE = "claude"
 NEW_STARTS = "new_starts"
 """新しい起動をどちらの側で始めるかの内部の設定。`legacy`なら今の側で始める。  pyfltr: allow-comment"""
 _CREDENTIAL_WORDS = frozenset({"auth", "authorization", "cookie", "cookies", "credential", "credentials", "jwt", "pass", "pat"})
@@ -49,7 +47,7 @@ SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
 """runnerが起動を引き受けるまで待つ時間。過ぎれば取り下げて今の側で始める。  pyfltr: allow-comment"""
 _CHILD_NEXT_ACTION = (
-    "この担当が起動できる子は、Claudeで動く`mode=explore`と`mode=shell`だけである。"
+    "この担当が起動できる子は、`mode=explore`と`mode=shell`だけである。"
     "ほかの作業は自分で行うか、必要な担当と理由を結果に書いて起動した側へ返す"
 )
 
@@ -86,16 +84,12 @@ def _is_credential(name: str, value: str) -> bool:
     ) or diagnostic_redaction.redact_secrets(value) != value
 
 
-async def _first_engine(manager: AgentsServerManager, model_type: str, launch_kind: state.LaunchKind) -> str | None:
-    models = launch_models.LaunchModels(model_type, model_type not in _atk_config.MODEL_TYPES)
+def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
+    """始まるまでの一覧に出すengineとして、候補の先頭を返す。実際のengineはrunnerが決める。  pyfltr: allow-comment"""
     try:
-        candidates, excluded, _preferred = await manager._resolve_start_candidates(
-            model_type, models=models, launch_kind=launch_kind, excluded_candidates=None
-        )
-    except ValueError, RuntimeError:
-        # 候補の誤りは、今の側の起動が案内付きで返す。  # pyfltr: allow-comment
-        return None
-    return next((candidate[0] for candidate in candidates if candidate not in excluded), None)
+        return _atk_config.parse_unresolved_model_candidates(model_type, launch_kind=launch_kind)[0][0]
+    except ValueError as error:
+        raise ActionableError(Check.MISTAKE.explain(str(error)), next_action=launch_requests.MODEL_TYPE_NEXT_ACTION) from error
 
 
 async def start(
@@ -118,23 +112,17 @@ async def start(
         return await legacy()
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
     launch_kind = cast(state.LaunchKind, mode)
-    engine = await _first_engine(manager, resolved, launch_kind)
     payload = None if caller is None else await asyncio.to_thread(_caller_payload, caller)
-    if engine != ENGINE or payload is None or manager._status_writer is None:
+    if payload is None or manager._status_writer is None:
         if parent is not None:
             raise refuse_child()
         return await legacy()
-    others = [
-        [list(candidate), CALLER_EXCLUDED_REASON]
-        for candidate in _atk_config.parse_unresolved_model_candidates(resolved)
-        if candidate[0] != ENGINE
-    ]
+    engine = await asyncio.to_thread(_first_engine, resolved, launch_kind)
     launch = {
         "mode": mode,
         "prompt": prompt,
         "label": label,
         "model_type": resolved,
-        "excluded_candidates": others,
         "startup_profile": startup_features.effective(launch_kind),
         "model_override_record": state.MODEL_OVERRIDE_RECORD.get(),
     }
@@ -145,7 +133,7 @@ async def start(
         "turn_seq": 1,
         "finalized_at": None,
         "status": "starting",
-        "engine": ENGINE,
+        "engine": engine,
         "model": None,
         "effort": None,
         "model_type": resolved,
@@ -197,9 +185,6 @@ async def start(
         # 止めるよう頼まれた依頼を、今の側で始め直さない。  # pyfltr: allow-comment
         if await asyncio.to_thread(_stop_requested, agent_id):
             raise _interrupted(agent_id)
-        if parent is None and error.get("not_created"):
-            # Claudeの候補が1つも始まらなかった。残りの候補は今の側で試す。  # pyfltr: allow-comment
-            return await legacy()
         raise _raised(error)
     return cast(manager_types.Started, response)
 
@@ -418,11 +403,16 @@ def _public(row: Mapping[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
 
 def listed(manager: ManagerBase, include_terminated: bool) -> list[Any]:
     writer = manager._status_writer
-    if writer is None:
-        return []
+    parent = runtime_environment.environment().get(agents_db.AGENT_ENV)
+    if parent is not None:
+        rows = agents_db.rows(parent_id=parent)
+    elif writer is not None:
+        rows = agents_db.rows(writer.root_session_id, owner_writer=writer.path.name)
+    else:
+        rows = []
     return [
         _public(row, _LIST_FIELDS)
-        for row in agents_db.rows(writer.root_session_id, owner_writer=writer.path.name)
+        for row in rows
         if include_terminated or row["status"] in {"starting", "running"} or row["result_available"]
     ]
 

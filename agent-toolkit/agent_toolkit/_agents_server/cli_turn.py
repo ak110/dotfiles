@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     result_contract,
     result_projection,
+    resume_waits,
     session_errors,
     session_identity,
     shared_layout,
@@ -137,6 +138,7 @@ class CliTurnManager:
 
     START_FAILURE_EXCLUDES_CANDIDATE: typing.ClassVar[bool] = True
     """CLIの起動の例外をその候補の可用性の失敗として扱い、次の候補へ進む。"""
+    ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool] = False
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool] = False
     """中断の要求にturnの識別子を使わない。"""
     ORPHAN_TAKEOVER: typing.ClassVar[bool] = False
@@ -248,7 +250,16 @@ class CliTurnManager:
         )
 
     async def send_message(self, session: SessionState, prompt: str) -> engine_types.CliReply:
-        return await self._reply(session, prompt, repair_result_contract=False)
+        """保留した待機結果を引き継いで、同じ会話の次のturnとして配送する。  pyfltr: allow-comment"""
+        held = resume_waits.HeldTurn.capture(session)
+        if held is not None:
+            resume_waits.finalize_pending_result(session, touch=False)
+        try:
+            return await self._reply(session, prompt, repair_result_contract=False)
+        except BaseException:
+            if held is not None:
+                held.restore(session)
+            raise
 
     async def recover_result_contract(self, session: SessionState, prompt: str) -> engine_types.CliReply:
         return await self._reply(session, prompt, repair_result_contract=True)
@@ -685,6 +696,21 @@ def finalize_turn(session: SessionState, result: engine_types.TurnResult) -> Non
     session.agent_message = result["agent_message"]
     session.error = result["error"]
     session.record_turn_completed()
+    session.touch()
+
+
+def hold_for_children(session: SessionState) -> None:
+    """起動した子が残るturnの返答を最終結果にせず、子の終わりまで保留する。  pyfltr: allow-comment"""
+    if (
+        session.status != "completed"
+        or session.result_contract_recovery_pending
+        or not resume_waits.has_pending_auto_resume_targets(session)
+    ):
+        return
+    resume_waits.begin_auto_resume_wait(
+        session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
+    )
+    session.status = "running"
     session.touch()
 
 

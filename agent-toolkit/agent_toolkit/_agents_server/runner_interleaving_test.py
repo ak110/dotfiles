@@ -20,8 +20,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import record_paths, runner, runner_wait, state, steward, wait_output
-from agent_toolkit._common import agents_db
+from agent_toolkit._agents_server import claude, conversation_inputs, runner, runner_wait, state, steward, wait_output
+from agent_toolkit._common import agents_db, session_record_paths
 from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _complete
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
@@ -78,6 +78,7 @@ class _World:
             self.wait(self.operation)
             return
         kind, body = {
+            "send-held": ("send", {"prompt": _TOKENS[1]}),
             "send": ("send", {"prompt": _TOKENS[1]}),
             "interrupt": ("interrupt", {"timeout": 1.0}),
             "stop": ("interrupt", {"timeout": 1.0, "stop": True}),
@@ -315,9 +316,7 @@ def _simulated(monkeypatch: pytest.MonkeyPatch) -> None:
         return self._backends.setdefault(engine, _Engine(self.sessions, self._condition, _world))  # ty: ignore[no-matching-overload]
 
     monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
-    monkeypatch.setattr(
-        record_paths, "find_session_record", lambda _conversation: type("Record", (), {"paths": [_record_path()]})()
-    )
+    monkeypatch.setattr(session_record_paths, "find_claude_records", lambda _conversation: (_record_path(),))
     _apply_mutant(monkeypatch)
 
 
@@ -331,10 +330,12 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         case "resend-taken":
             interleaving_mutants.replace(
                 monkeypatch,
-                runner.Runner,
-                "_recorded",
+                conversation_inputs,
+                "recorded",
                 _MUTANT,
-                lambda original: lambda self, needle="": not needle and original(self),
+                lambda original: (
+                    lambda engine, conversation, message: _is_start(message) and original(engine, conversation, message)
+                ),
             )
         case "drop-late-send":
             interleaving_mutants.replace(
@@ -350,6 +351,11 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
             )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)
+
+
+def _is_start(message_id: int) -> bool:
+    with agents_db.connect() as connection:
+        return agents_db.message(connection, message_id)["kind"] == "start"
 
 
 def _consume_first(original: Any) -> Any:
@@ -377,9 +383,18 @@ def _clear() -> None:
 @pytest.mark.usefixtures("simulated")
 @pytest.mark.parametrize(
     "operation",
-    [pytest.param(name, marks=HEAVY_SCENARIO_MARKS) for name in ("none", "send", "interrupt", "stop", "close", *_WAITS)],
+    [
+        pytest.param(name, marks=HEAVY_SCENARIO_MARKS)
+        for name in ("none", "send", "send-held", "interrupt", "stop", "close", *_WAITS)
+    ],
 )
-def test_every_kill_and_arrival_keeps_requests_and_results(tmp_path: pathlib.Path, operation: str) -> None:
+def test_every_kill_and_arrival_keeps_requests_and_results(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    if operation == "send-held":
+        # 実行中のturnへ追送を足せないエンジン（AntigravityとOpenCode）の扱いにする。  # pyfltr: allow-comment
+        monkeypatch.setattr(claude.ClaudeServerManager, "ACCEPTS_INPUT_WHILE_RUNNING", False)
+
     def explore(arrives: int, kill_at: int | None) -> int:
         world = _World(tmp_path / "record.jsonl", operation, arrives, kill_at)
         world.record.unlink(missing_ok=True)

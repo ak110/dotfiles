@@ -39,6 +39,8 @@ class Backend(typing.Protocol):
     """起動の例外をその候補の可用性の失敗として扱い、次の候補へ進むか。"""
     INTERRUPT_REQUIRES_TURN_ID: typing.ClassVar[bool]
     """中断の要求にturnの識別子を要するか。"""
+    ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool]
+    """実行中のturnへ追送を足せるか。足せなければ、runnerはturnの終わりまで追送をDBに残す。  pyfltr: allow-comment"""
     ORPHAN_TAKEOVER: typing.ClassVar[bool]
     """所有者のいない登録簿の記録を、委譲先CLIの記録から終了として引き継げるか。"""
 

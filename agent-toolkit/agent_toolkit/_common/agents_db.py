@@ -99,6 +99,16 @@ def database_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
     return directory(state_root) / "state.db"
 
 
+def event_log_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return directory(state_root) / "logs"
+
+
+def event_log_path(conversation_id: str, engine: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
+    """自分で記録を残さないCLIの、イベントの記録の場所を返す。  pyfltr: allow-comment"""
+    parent = event_log_directory(state_root)
+    return (parent / "opencode" if engine == "opencode" else parent) / f"{conversation_id}.jsonl"
+
+
 @contextlib.contextmanager
 def connect(state_root: pathlib.Path | None = None) -> Generator[sqlite3.Connection]:
     path = database_path(state_root)
@@ -328,6 +338,19 @@ def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[st
         _answer(connection, {message_id: response})
 
 
+def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
+    """担当へ渡す前の依頼に、受け付けた旨だけを返す。依頼は未処理のまま残る。  pyfltr: allow-comment"""
+    with transaction(connection):
+        connection.execute(
+            "UPDATE messages SET response=? WHERE id=? AND consumed_at IS NULL",
+            (json.dumps(response, ensure_ascii=False), message_id),
+        )
+
+
+def start_request(connection: sqlite3.Connection, agent_id: str) -> int:
+    return connection.execute("SELECT id FROM messages WHERE agent_id=? AND kind='start'", (agent_id,)).fetchone()["id"]
+
+
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
     connection.executemany(
         "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
@@ -427,6 +450,7 @@ def rows(
     state_root: pathlib.Path | None = None,
     *,
     owner_writer: str | None = None,
+    parent_id: str | None = None,
     states: Iterable[State] = ("starting", "active", "done"),
 ) -> list[dict[str, Any]]:
     """公開用の行を返す。担当が一度も作られていなければ、DBを作らずに空を返す。  pyfltr: allow-comment"""
@@ -435,7 +459,9 @@ def rows(
     wanted = set(states)
     with connect(state_root) as connection:
         selected = (
-            connection.execute("SELECT * FROM agents WHERE state<>'closed' ORDER BY created_at").fetchall()
+            children(connection, parent_id)
+            if parent_id is not None
+            else connection.execute("SELECT * FROM agents WHERE state<>'closed' ORDER BY created_at").fetchall()
             if owner_root is None
             else owned(connection, owner_root, owner_writer)
         )
@@ -526,19 +552,23 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
     limit = (datetime.datetime.now().astimezone() - RETENTION).isoformat()
     with transaction(connection):
         removed = [
-            row["id"]
+            row
             for row in connection.execute(
                 "SELECT * FROM agents WHERE state IN ('done','closed') AND updated_at<?", (limit,)
             ).fetchall()
             if not open_requests(connection, row["id"])
         ]
         for table, column in (("messages", "agent_id"), ("agents", "id")):
-            connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(agent_id,) for agent_id in removed])  # noqa: S608 -- 表と列は固定
+            connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(row["id"],) for row in removed])  # noqa: S608 -- 表と列は固定
         connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
-    for agent_id in removed:
+    for row in removed:
         # IDは使い回さないため、行を消した後のロックファイルを使うプロセスはいない。  # pyfltr: allow-comment
-        with contextlib.suppress(OSError):
-            _lock_path(lock_name(agent_id), state_root).unlink(missing_ok=True)
+        files = [_lock_path(lock_name(row["id"]), state_root)]
+        if row["conv_id"] is not None:
+            files += [event_log_path(row["conv_id"], engine, state_root) for engine in ("agy", "opencode")]
+        for path in files:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
 
 
 def setting(connection: sqlite3.Connection, key: str) -> str | None:

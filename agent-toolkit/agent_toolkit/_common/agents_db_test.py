@@ -90,7 +90,15 @@ def test_prune_removes_only_agents_finished_long_ago(tmp_path: pathlib.Path) -> 
                 agents_db.finish_turn(connection, agent_id, turn_seq=1, row={"turn_seq": 1}, result={"status": "completed"})
         agents_db.post(connection, "a2-asked", "send", {"prompt": "続けて"})
         connection.execute("UPDATE agents SET updated_at='2020-01-01T00:00:00+09:00' WHERE id<>'a2-new'")
+        connection.execute("UPDATE agents SET conv_id=id")
+        logs = {
+            agent_id: agents_db.event_log_path(agent_id, "opencode", tmp_path) for agent_id in ("a2-old", "a2-asked", "a2-new")
+        }
+        for path in logs.values():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
         agents_db.prune(connection, tmp_path)
+        assert [agent_id for agent_id, path in logs.items() if path.exists()] == ["a2-asked", "a2-new"]
         assert {row["id"] for row in connection.execute("SELECT id FROM agents")} == {"a2-asked", "a2-new", "a2-open"}
         assert connection.execute("SELECT 1 FROM messages WHERE agent_id='a2-old'").fetchone() is None
 
