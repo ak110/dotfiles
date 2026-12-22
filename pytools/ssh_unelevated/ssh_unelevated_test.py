@@ -419,21 +419,6 @@ foreach ($name in '$outputFileSource', 'Clear-OutputWriter') {
     }, $false)
     . ([scriptblock]::Create($found.Extent.Text))
 }
-$sleep = '-NoProfile -Command Start-Sleep 50'
-$starter = Join-Path $Dir 'starter.ps1'
-Set-Content -LiteralPath $starter -Value @"
-`$writer = Start-Process powershell '$sleep' -NoNewWindow -PassThru
-`$daemon = Start-Process powershell '$sleep' -NoNewWindow -PassThru -RedirectStandardOutput '$Dir\daemon.txt' ``
-    -RedirectStandardError '$Dir\daemon-error.txt'
-Set-Content '$Dir\ids.txt' "`$(`$writer.Id) `$(`$daemon.Id)"
-"@
-cmd.exe /d /s /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$starter`" > `"$Dir\output.txt`" 2>&1"
-$writer, $daemon = (Get-Content "$Dir\ids.txt").Split(' ')
-$free = Clear-OutputWriter $Dir
-$alive = { param($id) [bool](Get-Process -Id $id -ErrorAction SilentlyContinue) }
-"free=$free writer=$(& $alive $writer) daemon=$(& $alive $daemon)"
-Stop-Process -Id $daemon -Force
-Wait-Process -Id $daemon -Timeout 10 -ErrorAction SilentlyContinue
 "free=$(Clear-OutputWriter $Dir)"
 """
 
@@ -442,22 +427,40 @@ Wait-Process -Id $daemon -Timeout 10 -ErrorAction SilentlyContinue
 @pytest.mark.timeout(120)
 @pytest.mark.skipif(sys.platform != "win32" or shutil.which("powershell") is None, reason="Windows PowerShellが必要")
 def test_leftover_output_writer_is_stopped_and_redirected_daemon_is_kept(tmp_path: pathlib.Path) -> None:
-    """親が終わって残ったプロセスのうち、output.txtへ書くものだけを止める。  pyfltr: allow-comment
+    """残ったプロセスのうち、output.txtへ書くものだけを止める。  pyfltr: allow-comment
 
     出力を別へつないで切り離したプロセスも、引き継いだハンドルでoutput.txtを開いたままにする。
     """
     script = tmp_path / "test-writer.ps1"
     script.write_bytes(codecs.BOM_UTF8 + _STOP_WRITER_SCRIPT.encode("utf-8"))
     remote = pathlib.Path(_cli.__file__).with_name("remote.ps1")
-    result = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
-        + ["-File", str(script), str(remote), str(tmp_path)],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=100,
-    )
-    assert result.stdout.splitlines() == ["free=False writer=False daemon=True", "free=True"], result.stderr
+
+    def clear() -> str:
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
+            + ["-File", str(script), str(remote), str(tmp_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=50,
+        ).stdout.strip()
+
+    sleep = ["ping", "-n", "100", "127.0.0.1"]
+    with (tmp_path / "output.txt").open("wb") as output, (tmp_path / "daemon.txt").open("wb") as daemon_output:
+        os.set_inheritable(output.fileno(), True)
+        writer = subprocess.Popen(sleep, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+        daemon = subprocess.Popen(sleep, stdin=subprocess.DEVNULL, stdout=daemon_output, stderr=daemon_output, close_fds=False)
+    with writer, daemon:
+        try:
+            assert clear() == "free=False"
+            assert writer.wait(timeout=10) != 0
+            assert daemon.poll() is None
+            daemon.kill()
+            daemon.wait(timeout=10)
+            assert clear() == "free=True"
+        finally:
+            writer.kill()
+            daemon.kill()
 
 
 def test_emit_request_prints_the_ssh_command_and_input_without_running_ssh(

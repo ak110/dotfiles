@@ -72,23 +72,21 @@ $shell = (Get-Process -Id $PID).Path
 $options = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File'
 $start = New-Object Diagnostics.ProcessStartInfo
 $start.UseShellExecute = $false
-# 標準入力は閉じた空のパイプにする。コンソールやNULへつなぐと、入力を待つ対話型プログラムが読み取りの失敗を繰り返し、  pyfltr: allow-comment
+# 標準入力は、シェルで空の入力を流して閉じたパイプにする。コンソールやNULへつなぐと、入力を待つ対話型プログラムが読み取りの失敗を繰り返し、  pyfltr: allow-comment
 # スクリプトの終了後も出力を書き続ける（2026年12月22日、sthenoの引数なしのPython 3.13で観測）。  pyfltr: allow-comment
-$start.RedirectStandardInput = $true
+# RedirectStandardInputは使わない。5.1では、コンソールの入力がUTF-8だと、起動と同時にBOMを書き込む。  pyfltr: allow-comment
 $start.WorkingDirectory = [Environment]::CurrentDirectory
 if ($env:OS -eq 'Windows_NT') {
     $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
-    $start.Arguments = "/d /s /c `"`"$shell`" $options `"$wrapperPath`" -ScriptPath `"$scriptPath`" > `"$output`" 2>&1`""
+    $start.Arguments = "/d /s /c `"type nul | `"$shell`" $options `"$wrapperPath`" -ScriptPath `"$scriptPath`" > `"$output`" 2>&1`""
 } else {
     $start.FileName = '/bin/sh'
-    foreach ($argument in @('-c', "exec `"`$0`" $options `"`$1`" -ScriptPath `"`$2`" > `"`$3`" 2>&1", $shell, $wrapperPath, $scriptPath, $output)) {
+    foreach ($argument in @('-c', ": | `"`$0`" $options `"`$1`" -ScriptPath `"`$2`" > `"`$3`" 2>&1", $shell, $wrapperPath, $scriptPath, $output)) {
         $start.ArgumentList.Add($argument)
     }
 }
 try {
     $child = [Diagnostics.Process]::Start($start)
-    # StandardInputを閉じると、入力の文字コードがUTF-8の時にBOMを書くため、元のストリームを閉じる。  pyfltr: allow-comment
-    $child.StandardInput.BaseStream.Dispose()
     $child.WaitForExit()
     $code = $child.ExitCode
 } catch {
