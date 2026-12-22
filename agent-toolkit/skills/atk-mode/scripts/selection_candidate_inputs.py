@@ -23,7 +23,7 @@ def source_dependencies(name: str, raw: object, internal: object) -> Reading[tup
 
 def _project_field(row: Mapping[str, typing.Any], key: str) -> str | bool | None:
     value = row.get(key)
-    if key in {"ready", "when_idle"}:
+    if key == "ready":
         return value is True
     return value if isinstance(value, str) else None
 
@@ -55,7 +55,7 @@ class CandidateInputs:
             for name, group in grouped.items()
         }
         self.priority_order = {
-            name: _read_field(group, name, ("type", "state", "ready", "when_idle")) for name, group in grouped.items()
+            name: _read_field(group, name, ("type", "state", "ready", "priority")) for name, group in grouped.items()
         }
         self.output_rows = {name: group[0] for name, group in grouped.items() if len(group) == 1}
 

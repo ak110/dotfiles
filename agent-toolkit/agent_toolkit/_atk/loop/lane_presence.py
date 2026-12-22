@@ -13,8 +13,10 @@ import re
 import time
 from typing import Any
 
+from agent_toolkit._atk import place
 from agent_toolkit._atk.loop import snapshot
-from agent_toolkit._atk.wi import deferred_merge
+from agent_toolkit._atk.wi import deferred_merge, lease_owner, listing_candidates
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
 from agent_toolkit._common import private_notes, session_registry
 lazy from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 
@@ -129,6 +131,41 @@ def from_queue(
     if unknown:
         idle.append("レーンまたは割当の一部を照合できない")
     return running, idle
+
+
+def _has_worker(entry: Any, rows: list[dict[str, Any]], *, in_lane: bool) -> bool:
+    """この場所のprocess-loopが動かす項目に担当がいるか。別の場所とユーザーの会話の項目は、担当がいるものとする。
+
+    pyfltr: allow-comment
+    """
+    if entry.state != WI_STATE_PROCESSING:
+        return False
+    holder = lease_owner.holder_of(entry.metadata)
+    if holder is not None:
+        if not holder.place.same(place.current()):
+            return True
+        if isinstance(holder, lease_owner.Owner) and holder.kind in {lease_owner.Kind.CONVERSATION, lease_owner.Kind.USER}:
+            return True
+        if (
+            isinstance(holder, lease_owner.Owner)
+            and holder.kind is lease_owner.Kind.DELEGATE
+            and holder.session is not None
+            and session_registry.resolve(holder.session).phase in session_registry.ACTIVE_PHASES
+        ):
+            return True
+    lanes = [row for row in rows if entry.path.name in row.get("remaining_wis", [])]
+    # レーンの残りにない割り当て済みのWIは、処置を終えて公開を待っている。  # pyfltr: allow-comment
+    return in_lane if not lanes else any(state(row) != STOPPED for row in lanes)
+
+
+def unattended(entries: list[Any], divisions: dict[str, str], rows: list[dict[str, Any]]) -> list[str]:
+    """`divisions`（名前と区分）のWIのうち、担当が動いていないもの。  pyfltr: allow-comment"""
+    return sorted(
+        entry.path.name
+        for entry in entries
+        if (division := divisions.get(entry.path.name)) is not None
+        and not _has_worker(entry, rows, in_lane=division == listing_candidates.IN_LANE)
+    )
 
 
 def report(text: str, running: list[str], idle: list[str]) -> str:

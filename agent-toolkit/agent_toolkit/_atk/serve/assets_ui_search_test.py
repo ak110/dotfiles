@@ -240,7 +240,7 @@ elements['search-input'].value = 'keyword';
 for (const [id, value] of Object.entries({
   'kind-filter': 'uwi', 'state-filter': 'adopted', 'period-filter': '8w', 'answer-filter': 'yes',
   'target-filter': 'missing/repo', 'source-filter': 'human', 'merge-pending-filter': 'yes',
-  'cooldown-filter': 'no', 'when-idle-filter': 'all'
+  'cooldown-filter': 'no', 'priority-filter': 'all'
 })) elements[id].value = value;
 await loadEntries();
 const normalUrls = fetchCalls.map(call => call.url);
@@ -283,7 +283,7 @@ bindEvents();
 replaceOptions(elements['target-filter'], ['chosen/repo'], 'all', repositoryOptionNames);
 const values = {'kind-filter': 'awi', 'state-filter': 'adopted', 'period-filter': '4w',
   'answer-filter': 'yes', 'target-filter': 'chosen/repo', 'source-filter': 'human',
-  'merge-pending-filter': 'yes', 'cooldown-filter': 'yes', 'when-idle-filter': 'all'};
+  'merge-pending-filter': 'yes', 'cooldown-filter': 'yes', 'priority-filter': 'all'};
 const results = [];
 for (const id of Object.keys(values)) {
   for (const [field, value] of Object.entries(values)) elements[field].value = value;
@@ -310,7 +310,7 @@ process.stdout.write(JSON.stringify({results}));
         "source-filter": "human",
         "merge-pending-filter": "yes",
         "cooldown-filter": "yes",
-        "when-idle-filter": "all",
+        "priority-filter": "all",
     }
     assert [item["id"] for item in result["results"]] == list(values)
     for item in result["results"]:

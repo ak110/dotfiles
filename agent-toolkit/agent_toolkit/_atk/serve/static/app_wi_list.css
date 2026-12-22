@@ -6,6 +6,7 @@
 }
 .wi-screen { scroll-behavior: smooth; background: var(--color-background); }
 .wi-screen :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { inline-size: 100%; }
+.wi-screen .ui-actions > select { inline-size: auto; }
 .wi-screen [hidden] { display: none !important; }
 /* 右下の操作通知（ui-toast）を末尾に置くため、縦のflexにする。 pyfltr: allow-comment */
 .wi-screen-scroll {
@@ -66,7 +67,7 @@
   grid-template-columns: subgrid;
   align-items: center;
 }
-/* pyfltr: allow-comment 後回しの見出しの行は全ての列にまたがり、ファイル名の列を広げない。 */
+/* pyfltr: allow-comment `priority: low`の見出しの行は全ての列にまたがり、ファイル名の列を広げない。 */
 .wi-screen .entry-list > .ui-table-row { grid-column: 1 / -1; }
 .wi-screen .wi-entry-head {
   color: var(--color-secondary-text);

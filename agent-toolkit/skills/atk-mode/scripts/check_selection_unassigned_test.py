@@ -181,7 +181,7 @@ def test_saving_selection_checks_older_unassigned_ready_in_target(
     marked = "20260101-000000-001.md"
     _write(notes, marked)
     path = wi_entry_files.entry_path(notes, marked)
-    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\npriority: low\n"), encoding="utf-8")
     lane_record = {
         "common_dir": str(repo / ".git"),
         "base_branch": "main",

@@ -14,9 +14,20 @@ from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
 pytestmark = [pytest.mark.browser]
 
+_OVERLAPS_SCRIPT = """footer => {
+  const edge = footer.getBoundingClientRect();
+  const items = [...footer.querySelectorAll('button, select, label')].filter(item => item.checkVisibility());
+  const boxes = items.map(item => [item.id || item.textContent, item.getBoundingClientRect()]);
+  return boxes.flatMap(([name, a], index) => [
+    ...(a.left < edge.left || a.right > edge.right ? [`${name}が枠の外`] : []),
+    ...boxes.slice(index + 1).filter(([, b]) =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(([other]) => `${name}と${other}`)
+  ]);
+}"""
+
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_browser_marks_filters_and_restores_when_idle(browser_harness: _BrowserHarness) -> None:
+async def test_browser_changes_and_filters_priority(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
     repo = "target_repo: github.com/example/repo"
@@ -36,37 +47,53 @@ async def test_browser_marks_filters_and_restores_when_idle(browser_harness: _Br
     actions = detail.locator("#detail-more")
     if await actions.get_attribute("open") is None:
         await actions.locator("summary").click()
-    mark = detail.locator("#when-idle-button")
-    await expect(mark).to_have_text("後回しにする")
+    choice = detail.locator("#priority-select")
+    mark = detail.locator("#priority-button")
+    await expect(choice).to_have_value("normal")
+    await expect(mark).to_be_hidden()
+    await choice.select_option("low")
+    for width in (1280, 320):
+        await page.set_viewport_size({"width": width, "height": 800})
+        if await actions.get_attribute("open") is None:
+            await actions.locator("summary").click()
+        await page.screenshot(path=str(harness.root / f"priority-{width}.png"))
+        overlaps = await detail.locator("#detail-footer").evaluate(_OVERLAPS_SCRIPT)
+        assert not overlaps, (width, overlaps)
+    await page.set_viewport_size({"width": 1280, "height": 720})
     await mark.click()
     await expect(detail).to_be_hidden()
-    assert "when_idle: true" in minor.read_text(encoding="utf-8")
-    await expect(page.get_by_text("後回し（このページ 1件）")).to_be_visible()
+    assert "priority: low" in minor.read_text(encoding="utf-8")
+    await expect(page.get_by_text("priority: low（このページ 1件）")).to_be_visible()
     loaded = await page.locator("#entry-list .entry-select").evaluate_all(
         "elements => elements.map(element => element.dataset.key)"
     )
     assert loaded.index("a-normal.md") < loaded.index("z-minor.md")
     await _open_filters(page)
-    await page.locator("#when-idle-filter").select_option("yes")
+    await page.locator("#priority-filter").select_option("low")
     await expect(normal_row).to_have_count(0)
     await minor_row.click()
     if await actions.get_attribute("open") is None:
         await actions.locator("summary").click()
-    await expect(mark).to_have_text("後回しを解除")
+    await expect(choice).to_have_value("low")
+    await choice.select_option("high")
     await mark.click()
     await expect(detail).to_be_hidden()
     await expect(minor_row).to_have_count(0)
-    assert "when_idle:" not in minor.read_text(encoding="utf-8")
+    assert "priority: high" in minor.read_text(encoding="utf-8")
     await _open_filters(page)
-    await page.locator("#when-idle-filter").select_option("all")
+    await page.locator("#priority-filter").select_option("all")
     await minor_row.click()
     if await actions.get_attribute("open") is None:
         await actions.locator("summary").click()
-    await expect(mark).to_have_text("後回しにする")
+    await expect(choice).to_have_value("high")
+    await choice.select_option("normal")
+    await mark.click()
+    await expect(detail).to_be_hidden()
+    assert "priority:" not in minor.read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_browser_recovers_after_when_idle_conflict(browser_harness: _BrowserHarness) -> None:
+async def test_browser_recovers_after_priority_conflict(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
     target = _entry_path(harness.root, "minor-conflict.md")
@@ -82,7 +109,7 @@ async def test_browser_recovers_after_when_idle_conflict(browser_harness: _Brows
             injected = True
         await route.continue_()
 
-    await page.route("**/minor-conflict.md/when-idle", edit_before_request)
+    await page.route("**/minor-conflict.md/priority", edit_before_request)
     await page.goto(harness.base_url + "/")
     expect = playwright.async_api.expect
     row = page.locator('.entry-select[data-key="minor-conflict.md"]')
@@ -91,7 +118,9 @@ async def test_browser_recovers_after_when_idle_conflict(browser_harness: _Brows
     actions = detail.locator("#detail-more")
     if await actions.get_attribute("open") is None:
         await actions.locator("summary").click()
-    mark = detail.locator("#when-idle-button")
+    choice = detail.locator("#priority-select")
+    mark = detail.locator("#priority-button")
+    await choice.select_option("low")
     await mark.click()
     await expect(mark).to_be_disabled()
     await expect(detail.locator("#detail-alert")).to_contain_text("開き直")
@@ -101,23 +130,24 @@ async def test_browser_recovers_after_when_idle_conflict(browser_harness: _Brows
     if await actions.get_attribute("open") is None:
         await actions.locator("summary").click()
     await expect(detail.locator("#detail-content")).to_contain_text("別の担当が追記")
+    await choice.select_option("low")
     await mark.click()
     await expect(detail).to_be_hidden()
-    assert "when_idle: true" in target.read_text(encoding="utf-8")
+    assert "priority: low" in target.read_text(encoding="utf-8")
     assert "別の担当が追記した本文。" in target.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("width", [320, 1280])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_when_idle_heading_aligns_with_row_text(browser_harness: _BrowserHarness, width: int) -> None:
+async def test_low_heading_aligns_with_row_text(browser_harness: _BrowserHarness, width: int) -> None:
     page = browser_harness.page
     _entry_path(browser_harness.root, "minor.md").write_text(
-        "---\ntype: awi\nstate: inbox\nwhen_idle: true\ntarget_repo: github.com/example/repo\n---\n\n# 軽い不具合\n",
+        "---\ntype: awi\nstate: inbox\npriority: low\ntarget_repo: github.com/example/repo\n---\n\n# 軽い不具合\n",
         encoding="utf-8",
     )
     await page.set_viewport_size({"width": width, "height": 800})
     await page.goto(browser_harness.base_url + "/")
-    await playwright.async_api.expect(page.get_by_text("後回し（このページ 1件）")).to_be_visible()
+    await playwright.async_api.expect(page.get_by_text("priority: low（このページ 1件）")).to_be_visible()
     lefts = await page.locator("#entry-list").evaluate(
         """list => {
           const left = node => {
@@ -125,14 +155,14 @@ async def test_when_idle_heading_aligns_with_row_text(browser_harness: _BrowserH
             range.selectNodeContents(node);
             return range.getBoundingClientRect().left;
           };
-          return [left(list.querySelector('[data-key="when-idle-heading"] > *')),
+          return [left(list.querySelector('[data-key="low-heading"] > *')),
             left(list.querySelector('.entry-select[data-key="minor.md"]'))];
         }"""
     )
     assert abs(lefts[0] - lefts[1]) < 0.5, lefts
 
 
-@pytest.mark.parametrize("chips", ["none", "many", "many-and-when-idle"])
+@pytest.mark.parametrize("chips", ["none", "many", "many-and-low"])
 @pytest.mark.parametrize(
     ("name", "one_line"),
     [
@@ -164,7 +194,7 @@ async def test_repository_name_wraps_only_when_it_cannot_fit(
                     merge_pending=True,
                     blocked_reason="dependency-unmet-internal",
                     plan=True,
-                    when_idle=chips == "many-and-when-idle",
+                    **({"priority": "low"} if chips == "many-and-low" else {}),
                 )
         await route.fulfill(response=response, json=payload)
 
@@ -173,7 +203,7 @@ async def test_repository_name_wraps_only_when_it_cannot_fit(
     await page.goto(browser_harness.base_url + "/")
     row = page.locator("#entry-list .entry-row").filter(has=page.locator('.entry-select[data-key="chips.md"]'))
     await playwright.async_api.expect(row.locator(".status-chip")).to_have_count(
-        {"none": 1, "many": 4, "many-and-when-idle": 5}[chips]
+        {"none": 1, "many": 4, "many-and-low": 5}[chips]
     )
     measured = await row.evaluate(
         """(row, name) => {

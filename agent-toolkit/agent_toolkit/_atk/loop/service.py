@@ -25,6 +25,8 @@ import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 
+import psutil
+
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
 from agent_toolkit._atk.loop import drain
 from agent_toolkit._common import file_lock, loop_cgroup, process_tree, storage_locations
@@ -240,7 +242,17 @@ def _safe_to_migrate(owned: set[int]) -> bool:
         return False
 
 
-def migrate(owned: set[int]) -> bool:
+def _with_launchers(pid: int) -> set[int]:
+    """`pid`と、同じサービスの中で起動元として残る親。`ExecStart`の`uv run`は子の終了まで残る。  pyfltr: allow-comment"""
+    return {pid} | {parent.pid for parent in psutil.Process(pid).parents() if in_service(parent.pid)}
+
+
+def migrate(children: set[int]) -> bool:
+    """稼働中のスーパーバイザーが、サービスに自分・起動元・`children`だけが残る時に、unitを今の内容へ書き換える。
+
+    pyfltr: allow-comment
+    unitはこのモジュールだけが書くので、どの版が書いた内容からも移す。
+    """
     if os.environ.get(storage_locations.STORAGE_ROOT_ENV) or not in_service(os.getpid()):
         return True
     path = unit_path()
@@ -252,7 +264,7 @@ def migrate(owned: set[int]) -> bool:
         file_lock.acquire_lock(handle, blocking=False)
         try:
             old = path.read_text(encoding="utf-8")
-            if old.replace("KillMode=process\n", "") != UNIT_CONTENT or not _safe_to_migrate(owned):
+            if not _safe_to_migrate(_with_launchers(os.getpid()) | children):
                 return False
             atomic_write(path, UNIT_CONTENT)
             try:
@@ -288,13 +300,15 @@ def enable() -> Restore:
     if pid is not None and current == UNIT_CONTENT and _enabled():
         # 既にこのサービスで稼働し、再起動後の自動起動の前提もそろっている。  # pyfltr: allow-comment
         return lambda: None
-    if current is not None and current != UNIT_CONTENT and not _safe_to_migrate({pid} if pid else set()):
+    # 稼働中の古いunitは、待機の子を知るスーパーバイザーが`migrate`で書き換える。  # pyfltr: allow-comment
+    write = current is None or (pid is None and current != UNIT_CONTENT)
+    if write and current is not None and not _safe_to_migrate(set()):
         raise ActionableError(
             "旧サービスに共有プロセスが残っている可能性があります", next_action="旧世代の退役後に設定を保存し直す"
         )
     restore = _snapshot()
     try:
-        if current != UNIT_CONTENT:
+        if write:
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(path, UNIT_CONTENT)
         _check(_systemctl("daemon-reload"), "読み込み直")

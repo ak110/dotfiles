@@ -333,10 +333,16 @@ export function setDetailMode(mode) {
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
-  const whenIdle = byId('when-idle-button');
-  whenIdle.hidden = mutating || wiState.currentEntry?.kind !== 'awi' ||
+  const prioritySetting = byId('priority-setting');
+  prioritySetting.hidden = mutating || wiState.currentEntry?.kind !== 'awi' ||
     !['inbox', 'hold'].includes(wiState.currentEntry.state);
-  whenIdle.textContent = wiState.currentEntry?.when_idle === true ? '後回しを解除' : '後回しにする';
+  // 自動の読み直しで選びかけの値を戻さないよう、開き直した時と保存値が変わった時だけ選び直す。 pyfltr: allow-comment
+  const savedPriority = wiState.currentEntry?.priority || 'normal';
+  const prioritySource = `${wiState.detailSessionGeneration}:${savedPriority}`;
+  const prioritySelect = byId('priority-select');
+  if (prioritySelect.dataset.source !== prioritySource) prioritySelect.value = savedPriority;
+  prioritySelect.dataset.source = prioritySource;
+  syncPriorityButton();
   // 処理中の項目も、続けないと決めたユーザーが詳細から直接inboxへ戻せるようにする（所有はサーバーの保存で外れる）。 pyfltr: allow-comment
   byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
@@ -365,12 +371,18 @@ export function setDetailMode(mode) {
   if (!commenting) setFieldError(byId('user-comment-input'), byId('user-comment-input-error'), '');
 }
 
+// 変える値を選んだ時だけ、保存する操作を出す。 pyfltr: allow-comment
+export function syncPriorityButton() {
+  byId('priority-button').hidden = byId('priority-setting').hidden ||
+    byId('priority-select').value === (wiState.currentEntry?.priority || 'normal');
+}
+
 export function syncDetailMutationAvailability() {
   for (const id of [
     'edit-button', 'user-comment-button', 'delete-button',
     'save-entry-button', 'save-answer-button', 'save-user-comment-button',
     'confirm-report-button',
-    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'when-idle-button',
+    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'priority-button',
     'confirm-adopt-button', 'confirm-reject-button'
   ]) {
     const button = byId(id);

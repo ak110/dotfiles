@@ -318,7 +318,6 @@ _RETIRED_ADD_KEYS = frozenset(
         "origin_session",
         "origin_locator",
         "important",
-        "priority",
         "priority_operation",
         "priority_impact",
         "priority_evidence",
@@ -389,14 +388,15 @@ def normalize_cooldown_until(value: str) -> str:
     return deadline.isoformat()
 
 
-def validate_when_idle(data: dict[str, object], entry_type: str | None) -> None:
-    key = _constants.WI_WHEN_IDLE_KEY
-    if key not in data:
+def validate_priority(data: dict[str, object], entry_type: str | None, previous: Mapping[str, object] | None = None) -> None:
+    """優先度の指定を確かめる。保存済みと同じ値は、廃止前の値でも受理する。  pyfltr: allow-comment"""
+    key = _constants.WI_PRIORITY_KEY
+    if key not in data or (previous is not None and data[key] == previous.get(key)):
         return
-    if entry_type != WI_TYPE_AWI or type(data[key]) is not bool:
+    if entry_type != WI_TYPE_AWI or data[key] not in _constants.WI_PRIORITIES:
         raise WebInputError(
-            Check.MISTAKE.explain("when_idleはAWIの真偽値です"),
-            next_action="AWIではfrontmatterにwhen_idle: trueまたはwhen_idle: falseを書く。UWIではこの項目を省く",
+            Check.MISTAKE.explain("priorityはAWIにhigh・normal・lowのどれかで指定してください"),
+            next_action="AWIではfrontmatterにpriority: highなどを書くか、項目を省いてnormalにする。UWIではこの項目を省く",
         )
 
 
@@ -455,7 +455,7 @@ def _validate_add_entries(
         input_name = f"入力{index}"
         try:
             frontmatter, body = parse_entry_message(message, entry_type=entry_type)
-            validate_when_idle(frontmatter, entry_type)
+            validate_priority(frontmatter, entry_type)
             if entry_type == WI_TYPE_AWI:
                 reject_observation_resume_heading(body)
         except WebInputError as error:
@@ -464,6 +464,8 @@ def _validate_add_entries(
             ) from error
         for key in _RETIRED_ADD_KEYS:
             frontmatter.pop(key, None)
+        if _constants.priority_of(frontmatter) == "normal":
+            frontmatter.pop(_constants.WI_PRIORITY_KEY, None)
         body_scope = _remove_matching_fields(
             frontmatter, body, entry_type=entry_type, question_type=question_type, scope=scope, choices=choices
         )

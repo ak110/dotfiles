@@ -410,25 +410,25 @@ export async function transitionDetail(action) {
   }
 }
 
-export async function toggleWhenIdle() {
+export async function changePriority() {
   const entry = wiState.currentEntry;
   if (!entry || wiState.detailRefreshRequired || entry.kind !== 'awi' || !['inbox', 'hold'].includes(entry.state)) return;
   const sessionGeneration = wiState.detailSessionGeneration;
   const key = entryKey(entry);
-  const button = byId('when-idle-button');
-  const enabled = entry.when_idle !== true;
-  const payload = {state: entry.state, enabled, expected_content: entry.content};
-  const path = `/api/entries/${encodeURIComponent(entry.filename)}/when-idle`;
+  const button = byId('priority-button');
+  const priority = byId('priority-select').value;
+  const payload = {state: entry.state, priority, expected_content: entry.content};
+  const path = `/api/entries/${encodeURIComponent(entry.filename)}/priority`;
   try {
-    await runDetailMutation('when-idle', {
+    await runDetailMutation('priority', {
       container: byId('detail-shell'), button
     }, timing => api(path, {method: 'POST', body: JSON.stringify(payload), timing}),
-    enabled ? '後回しにしました。' : '通常の順番に戻しました。');
+    `priorityを${priority}にしました。`);
   } catch (error) {
     if (!isCurrentMutationDetail(entry.filename, sessionGeneration) || wiState.detailMutationPending) return;
     if (!reportUnconfirmedSave(key, error, button)) {
       deliverOperationFailure(error, {
-        prefix: '後回しの設定を更新できませんでした。 ',
+        prefix: 'priorityを変更できませんでした。 ',
         recovery: mutationFailureRecovery(key, error)
       });
     }
