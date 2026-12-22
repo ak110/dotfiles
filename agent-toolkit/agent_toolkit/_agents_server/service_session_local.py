@@ -289,6 +289,19 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             delivery_class.RESENDABLE,
         )
 
+    @staticmethod
+    async def _forward_owned(
+        owner: service_types.ReadyTarget,
+        parent: str,
+        caller: runtime_environment.CallerContext,
+        params: CallToolRequestParams,
+    ) -> dict:
+        caller_data = _caller_payload(caller)
+        if caller.connection_id is None:
+            # pyfltr: allow-comment 旧世代のowned_callは文字列を要求する。接続を持たないCLIは空文字列で伝える。
+            caller_data["connection_id"] = ""
+        return await service_rpc.forward_tool_call(owner, "owned_call", params, {"parent": parent, "caller": caller_data})
+
     async def _call_local(
         self,
         context: Any,
@@ -412,20 +425,27 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                 manager = running[1].manager
             if inherited_owner is None and isinstance(identifier, str) and identifier not in manager.sessions:
                 owner = await self._owner(identifier)
-                if owner is not None and owner["generation"] != self.generation and await self._owns(owner, parent, identifier):
+                foreign = owner is not None and owner["generation"] != self.generation
+                held = foreign and owner is not None and await self._owns(owner, parent, identifier)
+                if foreign and owner is not None and not held and params.name == "send_message" and transfer is None:
+                    # 別の世代に残る同じ所有者の会話が実行中の担当を持つ時は、その会話へ届ける。  # pyfltr: allow-comment
+                    for other in await self.start_requests.other_owner_conversations(parent):
+                        if not await self._owns(owner, other, identifier):
+                            continue
+                        value = await self._forward_owned(owner, other, caller, params)
+                        if not value.get("move_required"):
+                            relayed = _RESULT.validate_python(value["result"])
+                            return _with_caller_root(
+                                mcp_tools.relay_result(params.name, relayed, dict(owner), self.target), caller_manager
+                            )
+                if held and owner is not None:
                     fence = (
                         _force_launch_fence(self.directory.parent.parent, force_id)
                         if force_id is not None
                         else contextlib.nullcontext()
                     )
                     async with fence:
-                        caller_data = _caller_payload(caller)
-                        if caller.connection_id is None:
-                            # pyfltr: allow-comment 旧世代のowned_callは文字列を要求する。接続を持たないCLIは空文字列で伝える。
-                            caller_data["connection_id"] = ""
-                        operation = service_rpc.forward_tool_call(
-                            owner, "owned_call", params, {"parent": parent, "caller": caller_data}
-                        )
+                        operation = self._forward_owned(owner, parent, caller, params)
                         value = (
                             await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
                             if force_id is not None

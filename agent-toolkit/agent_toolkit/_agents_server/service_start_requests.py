@@ -212,6 +212,11 @@ class StartRequests:
     async def same_owner(self, recorded: str | None, caller: str) -> bool:
         return recorded is not None and await run_file_operation(self._same_owner, recorded, caller)
 
+    async def other_owner_conversations(self, caller: str) -> list[str]:
+        """呼出元と同じ所有者の、呼出元以外の会話。  pyfltr: allow-comment"""
+        owned = await run_file_operation(orchestrator_identity.owner_conversations, caller, self._state_root)
+        return sorted(owned - {caller})
+
     def _same_owner(self, recorded: str, caller: str) -> bool:
         return recorded == caller or recorded in orchestrator_identity.owner_conversations(caller, self._state_root)
 

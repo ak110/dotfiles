@@ -1,5 +1,5 @@
 ---
-verified-digest: 210c84c8a3d7659c1ed313cf440b137e34a8e50ca353d66b9d5985f153681b16
+verified-digest: 8f43c76967334db1f702a54f3ab6bc2b83dc5e635a47695332056ee7e0f46877
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -218,6 +218,7 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 未作成と確かめた記録だけが再試行を受け付け、予約の取り合いの順序は変えない。
 失敗の区分はモデルの外で、`_agents_server/service_handoff_failure_test.py`が直接確かめる。
 同日、`develop`の同じ目的の変更（WI 20261222-104400-001）と合わせ、判定を`settle_failure`へ一本化した後に、上の3コマンドを再実行し、モデルの試験9件と実操作の試験59件が成功した。
+同日、旧世代に残る同じ所有者の会話へも追送を届ける変更（`service_session_local.py`・`service_start_requests.py`）の後にも、上の3コマンドを再実行し、同じ件数が成功した。
 
 ## 追従
 

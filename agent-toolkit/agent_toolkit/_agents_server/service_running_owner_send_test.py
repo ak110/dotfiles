@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pytest_asyncio
+from mcp.types import CallToolRequestParams
 
+from agent_toolkit._agents_server import service_rpc
 from agent_toolkit._agents_server.service_handoff_lineage_test import (
     Call,
     _delegate_caller,
@@ -102,3 +105,43 @@ async def test_send_after_the_turn_ends_resumes_once(service: _Service) -> None:
     assert not sent.is_error, sent.content
     await _settle(service, session_id)
     assert sum(_deliveries(cli, current)) == 1
+
+
+@pytest.mark.parametrize("launcher", ["previous", "cli"])
+async def test_same_owner_reaches_the_session_left_in_the_previous_generation(
+    service: _Service, monkeypatch: pytest.MonkeyPatch, launcher: str
+) -> None:
+    """配布版の更新で旧世代に残った実行中の担当へも1回だけ届き、無関係な会話は断る。  pyfltr: allow-comment"""
+    _record_orchestrators(service, "previous")
+    context = _delegate_caller(service, "previous") if launcher == "previous" else _supervisor_caller(service)
+    holder = _join_cli(service, context)
+    session_id = await _start_running(holder[0], service)
+    old, old_target = service.service, dict(service.target)
+    service.target = {**old_target, "generation": "next", "server_instance": "next-instance"}
+    service.service = service._start()
+
+    async def owner(_identifier: str) -> dict[str, Any]:
+        return {**old_target, "epoch": 1}
+
+    async def request(_target: object, operation: str, arguments: dict[str, Any], **_kwargs: Any) -> Any:
+        if operation == "owns":
+            return old.owns(arguments["parent"], arguments["session_id"])
+        assert operation == "owned_call"
+        params = CallToolRequestParams.model_validate(arguments["params"])
+        caller = runtime_environment.current()
+        assert caller is not None
+        return await old.owned_call(arguments["parent"], caller, params)
+
+    monkeypatch.setattr(service.service, "_owner", owner)
+    monkeypatch.setattr(service_rpc, "request", request)
+    _record_orchestrators(service, "previous", "current")
+    current = _join_cli(service, _delegate_caller(service, "current"))
+    lane = _join_cli(service, _delegate_caller(service, "lane"))
+
+    assert (await lane[0]("send_message", session_id=session_id, prompt="所有者でない会話の指示")).is_error
+    assert _deliveries(holder, current, lane) == [0, 0, 0]
+    sent = await current[0]("send_message", session_id=session_id, prompt="ユーザーの回答")
+    assert not sent.is_error, sent.content
+    assert _deliveries(holder, current, lane) == [1, 0, 0]
+    for item in old.managers.conversations.values():
+        await item.manager.close()
