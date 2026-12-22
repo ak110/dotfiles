@@ -799,5 +799,5 @@ def permission_denial(
     return NoticeText(body, templates._PERMISSION_DENIAL_COMMON + guidance)
 
 
-def provisional_changes(*, path: str, skill: str, full: bool) -> str:
-    return templates.PROVISIONAL_CHANGES.format(path=path, skill=skill, scope="全件" if full else "差分")
+def provisional_changes(*, path: str, full: bool) -> str:
+    return templates.PROVISIONAL_CHANGES.format(path=path, scope="全件" if full else "差分")

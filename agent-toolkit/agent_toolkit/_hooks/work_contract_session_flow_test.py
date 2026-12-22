@@ -32,7 +32,7 @@ def _publish_launch(
     assert whole_ref is not None
     prompt = whole_ref
     if handoff is not None:
-        prompt = launch_requests.handoff_notice(handoff, whole.parent) + "\n\n" + prompt
+        prompt = launch_requests.handoff_notice(handoff) + "\n\n" + prompt
     session_registry.publish(
         session_id,
         state=state,

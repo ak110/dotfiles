@@ -5,7 +5,7 @@ import re
 import pytest
 
 from agent_toolkit._atk.wi import provisional
-from agent_toolkit._hooks import plugin_resources, rules_context, user_prompt_submit
+from agent_toolkit._hooks import rules_context, user_prompt_submit
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing import git_repository
 
@@ -35,7 +35,7 @@ state: inbox
 
 
 def _read(out: str) -> dict:
-    match = re.search(r"次の判断前に(.+?\.json)と`agent-toolkit", out)
+    match = re.search(r"次の判断前に(.+?\.json)を読み", out)
     assert match, out
     return json.loads(pathlib.Path(match[1]).read_text(encoding="utf-8"))
 
@@ -52,11 +52,7 @@ def test_delivery(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsy
     assert _read(output)["先行適用"][_PATH]["rule"] == "集計日を書く"
     assert "集計日を書く" not in output
     assert "回答だけの依頼" in output
-    assert "次の2ファイルは依頼文の読取範囲にかかわらず読取対象" in output
-    assert (
-        str(plugin_resources.plugin_root() / "skills" / "work-contract" / "SKILL.md")
-        in json.loads(output)["hookSpecificOutput"]["additionalContext"]
-    )
+    assert "次のファイルは依頼文の読取範囲にかかわらず読取対象" in output
     rules_context.main(json.dumps(dict(payload, hook_event_name="SessionStart", source="resume")), host="codex")
     resumed = capsys.readouterr().out
     assert "全件" in resumed and _PATH in _read(resumed)["先行適用"]

@@ -40,7 +40,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "manifestの例（1行目は保存済み計画とWIの採用、2行目は計画なし・WIの採否を延期）:\n\n"
             '  {"plans": [{"name": "<計画ファイル名>", "commands": [], "saved": "<保存済み計画の絶対パス>"}], '
             '"wis": [{"name": "<WIファイル名>", "commands": [["atk", "wi", "adopt", "<WIファイル名>", '
-            '"--target-repo", "<対象リポジトリの絶対パス>", "--commit=<レビュー済みHEAD>", "--note=<採用の根拠>"]]}], '
+            '"--note=<採用の根拠>"]]}], '
             '"verification": [["<検証コマンド>", "<引数>"]]}\n'
             '  {"plans": [], "wis": [{"name": "<WIファイル名>", "commands": []}], "verification": []}\n\n'
             "延期するWIには、統合の前に`## 反映後の観測の再開記録`（再開区分「反映後の観測だけが残る」と、"
@@ -383,8 +383,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane report": {
         "summary": "レーン担当が相の区切りの報告を検証して保存する",
-        "description": "レーン担当が相の区切りの報告を検証して保存する。\n\n目的: process-loop（`atk wi process-loop run`）のオーケストレーターがレーンを検収する根拠を、担当のセッションの終わり方に依らないファイルで受け取る。\n利用場面: オーケストレーターが起動したレーン担当が、計画の準備（plan_ready）、統合準備（integration_ready）、統合の完了（integrated）、続行できない時（blocked）の区切りに達したとき。返却やturnの終了より先に保存する。\n対象と出力: --fileのJSONを報告の形（`--schema`）で検証し、Gitの事実（`head`がレーンのbranchの先端であること、integratedでは`integrated_head`を統合先branchが含み、所有登録の統合が`atk lane integrate`で完了していること）と、相ごとの必須欄（integration_readyのreviewとverification、integratedのintegrated_head、blockedのblocker）を確かめてから、所有登録と同じディレクトリの`reports/`へ1件のファイルとして保存する。保存したパスをJSONで返す。形と事実の誤りは項目ごとの理由を示して終了1で、何も保存しない。所有登録と報告のファイルを読めないときは終了2。\n前提: --recordは`atk lane create`が返した所有登録の絶対パス。\n復元・後始末: 保存した報告はオーケストレーターが読む。報告は所有登録とともに`atk lane delete`の回収に従う。",
-        "epilog": "実行例:\n\n  atk lane report --record <所有登録の絶対パス> --schema\n  atk lane report --record <所有登録の絶対パス> --file <報告のJSONの絶対パス>",
+        "description": "レーン担当が相の区切りの報告を検証して保存する。\n\n目的: process-loop（`atk wi process-loop run`）のオーケストレーターがレーンを検収する根拠を、担当のセッションの終わり方に依らないファイルで受け取る。\n利用場面: オーケストレーターが起動したレーン担当が、計画の準備（plan_ready）、統合準備（integration_ready）、統合の完了（integrated）、続行できない時（blocked）の区切りに達したとき。返却やturnの終了より先に保存する。\n対象と出力: --fileのJSONを報告の形（`--schema`）で検証し、Gitの事実（`head`がレーンのbranchの先端であること、integratedでは`integrated_head`を統合先branchが含み、所有登録の統合が`atk lane integrate`で完了していること）と、相ごとの必須欄（integration_readyのreviewとverification、integratedのintegrated_head、blockedのblocker）を確かめてから、所有登録と同じディレクトリの`reports/`へ1件のファイルとして保存する。保存したパスをJSONで返す。`lane_id`・`head`、plan_readyの`wis`、integratedの`integrated_head`と`outcome`は、省くと所有登録とGitから補う（書いた値は変えずに確かめる）。形と事実の誤りは項目ごとの理由を示して終了1で、何も保存しない。所有登録と報告のファイルを読めないときは終了2。\n前提: --recordは`atk lane create`が返した所有登録の絶対パス（`--schema`では省ける）。\n復元・後始末: 保存した報告はオーケストレーターが読む。報告は所有登録とともに`atk lane delete`の回収に従う。",
+        "epilog": "実行例:\n\n  atk lane report --schema\n  atk lane report --record <所有登録の絶対パス> --file <報告のJSONの絶対パス>",
     },
     "atk review-table": {
         "summary": "レビュー指摘管理表（7列TSV）を操作する",

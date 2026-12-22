@@ -41,8 +41,8 @@
 
 ## 読込表
 
-- 相報告（`integrated`・`blocked`）と終了の返却（`統合完了`・`引き渡し完了`）を検収する前は、`agent-toolkit:process-wi/SKILL.md`「レーンの統合」を読む。
-  統合契約の詳細は`agent-toolkit:process-wi/references/integration.md`を参照する。
+- 相報告（`integrated`・`blocked`）と終了の返却（`統合完了`・`引き渡し完了`）を検収する前は、`agent-toolkit:process-wi/SKILL.md`「進行の観測」を読む。
+  `引き渡し完了`は`agent-toolkit:process-wi/references/integration.md`「引き渡しの受領」で確かめる。
 - レビュー修正や局所修正を検収する前は、`agent-toolkit:exec-review/references/fix.md`と`agent-toolkit:exec-review/references/conditions.md`を読む。
 
 <!-- return-contract:exec:start -->
@@ -51,7 +51,7 @@
 
 `実装担当`と`CI修正担当`は、すべてのcommitと変更範囲の検証を終えたら次の形式だけを返す。
 `レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/references/fix.md`「修正の完了報告」の形式だけを返す。
-`レーン担当`は、相の区切りを`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
+`レーン担当`は、相の区切りを`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
 ```text

@@ -108,6 +108,10 @@ class IntegrationOutcome(_Strict):
 
 
 def _phase_schema(schema: dict[str, Any]) -> None:
+    schema["description"] = (
+        "保存する報告の形。lane_id・head、plan_readyのwis、integratedのintegrated_headとoutcomeは、"
+        "提出するJSONで省くと所有登録とGitから補う。"
+    )
     schema["allOf"] = [
         {
             "if": {"properties": {"phase": {"const": phase}}, "required": ["phase"]},
@@ -351,8 +355,8 @@ def problems(
 
 
 _REVIEW_NEXT_ACTION = (
-    "。根拠: agent-toolkit:process-wi/SKILL.md「レーンの統合」（マージありは実行レビューの合格を要し、"
-    "自己照合では代えない）。次の操作: agent-toolkit:exec-reviewで実行レビューを起動し、合格の証拠をreviewへ入れて"
+    "。根拠: agent-toolkit:process-wi/references/lane.md「実行レビュー」（マージありは実行レビューの合格を要し、"
+    "自己照合では代えない）。次の操作: 同じ節のコマンドで実行レビューを起動し、合格の証拠をreviewへ入れて"
     "同じコマンドで報告し直す。マージせずに最終化する報告ならmergeをfalseにする"
 )
 """マージありの統合準備で実行レビューの証拠が欠けた時に、拒否の行へ足す根拠と次の操作。  pyfltr: allow-comment"""
@@ -588,13 +592,16 @@ def _reconcile_manual_integration(record_path: pathlib.Path, report: LaneReport,
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--record", type=pathlib.Path, required=True, help="atk lane createが返した所有登録の絶対パス。")
+    parser.add_argument(
+        "--record", type=pathlib.Path, help="atk lane createが返した所有登録の絶対パス。--fileで報告を保存する時は必須。"
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument(
         "--file",
         metavar="PATH",
         help=(
             "報告のJSONを書いたUTF-8ファイル。標準入力は `-`。"
+            "lane_id・head、plan_readyのwis、integratedのintegrated_headとoutcomeは、省くと所有登録とGitから補う。"
             "セッションの容量の区切りで後任へ引き継ぐ場合は、blockedのblocker.kindにcontext_handoffを指定する。"
             "外部の状態や時間経過を待つ場合は、blockedのblocker.kindにexternal_waitを指定する。"
         ),
@@ -621,6 +628,11 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
     if args.schema:
         print(json.dumps(LaneReport.model_json_schema(), ensure_ascii=False))
         return 0
+    if args.record is None:
+        outcome.report_failure(
+            "--recordがない", next_action="atk lane createが返した所有登録の絶対パスを--recordへ指定する", check=Check.MISTAKE
+        )
+        return 2
     force = bool(getattr(args, "force", False))
     reason = (getattr(args, "reason", None) or "").strip() or None
     if not force and getattr(args, "reason", None) is not None:
@@ -630,7 +642,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             check=Check.MISTAKE,
         )
         return 2
-    resubmit = "誤りを直した報告を同じコマンドで出し直す。形は`atk lane report --record <所有登録> --schema`で確かめる"
+    resubmit = "上の欄だけを直した報告を同じコマンドで出し直す"
     try:
         record = read_record(args.record)
         text = sys.stdin.read() if args.file == "-" else pathlib.Path(args.file).read_text(encoding="utf-8")
@@ -640,14 +652,26 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         )
         return 2
     try:
+        raw = json.loads(text)
+    except ValueError:
+        raw = None
+    if isinstance(raw, dict):
+        from agent_toolkit._atk import lane_report_fill
+
+        try:
+            raw = lane_report_fill.filled(dict(record), raw)
+        except (OSError, ValueError, KeyError) as error:
+            outcome.report_failure(
+                f"所有登録から報告の欄を補えない: {error}",
+                next_action="所有登録の状態を確かめる。直せなければ、欄の値を報告のJSONへ書いて出し直す",
+            )
+            return 1
+        text = json.dumps(raw, ensure_ascii=False)
+    try:
         report = LaneReport.model_validate_json(text)
     except pydantic.ValidationError as error:
         lines = list(validation_problems(error))
         # 形の誤りと必須欄の欠落を1回の拒否で返し、直しては出し直す往復を減らす。  pyfltr: allow-comment
-        try:
-            raw = json.loads(text)
-        except ValueError:
-            raw = None
         if isinstance(raw, dict) and raw.get("phase") in _PHASE_REQUIRED:
             lines.extend(required_problems(raw["phase"], raw))
         outcome.report_failure(

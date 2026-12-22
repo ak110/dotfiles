@@ -11,7 +11,8 @@ description: >
 ## 目的
 
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・独立検収・統合・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
-選定と配分は`agent-toolkit:process-wi/references/selection.md`、レーン統合は`agent-toolkit:process-wi/references/integration.md`を参照する。
+選定と配分は`agent-toolkit:process-wi/references/selection.md`、レーン担当の手順は`agent-toolkit:process-wi/references/lane.md`を参照する。
+引き渡しの受領と、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`を参照する。
 公開時のCI記録は`agent-toolkit:process-wi/references/publishing.md`、Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照する。
 `lane-run`の下調べ・実装は`agent-toolkit:process-wi/references/lane-run/reader.md`と`agent-toolkit:process-wi/references/lane-run/worker.md`に置く。
 `lane-run`の検収は`agent-toolkit:process-wi/references/lane-run/reviewer.md`に置く。
@@ -28,7 +29,7 @@ description: >
 #### レーン分けと配分
 
 マージ用AWIの選定・統合・公開は、常駐なら公開担当の場所、会話なら担当未設定か担当の常駐の停止を確認した時に限る。
-それ以外は通常レーンを`agent-toolkit:process-wi/references/integration.md`に従い渡す。
+それ以外は通常レーンを`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従い渡す。
 回答済みUWI、公開できるマージ用AWI、残りの順に割り当てる。
 残りは8〜12件ずつ、書込先が重なるものを優先して束ねるが、重なりで割当・統合を待たせない（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 複数件か複雑な変更だけ処理対象WI一覧を作る。
@@ -75,29 +76,8 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 
 ### レーン担当の工程
 
-1. **着手と詳細化**: 計画の直前（計画を省く時は実装前）に未処置のWIへ`atk wi start-processing`を実行し、割り当てた会話から所有を引き継いで`atk wi show`で最新本文を読む。
-   `inbox`のままなら先に`atk wi list`で確認し、冷却期限・未回答のUWI・別リポジトリの先行などの待ちがあれば着手も計画もせず、割り当てに残して理由を委譲元へ伝える。
-   `confirm_plan: true`なら単一でも`agent-toolkit:write-plan/SKILL.md`で方針を確認し、合意まで詳細化・分割登録・実装へ進まない。
-   ユーザー原文のAWIは`agent-toolkit:intake-request`で関連機能と選択肢も調べて詳細化案を作る。
-   保存前に`wi-draft-review`の独立検収を通し、`atk wi edit --detail`で保存する。
-   計画は複数AWIか設計整理が必要なときに`agent-toolkit:write-plan`で作る。
-2. **計画の報告**: `所有登録`があるレーンでは`plan_ready`を報告し、返事を待たずに実装へ進む（実装のない計画は最終化へ進む）。
-
-#### 3. 実装
-
-`agent-toolkit:implement/SKILL.md`と`agent-toolkit:verify-changes/SKILL.md`に従い変更と検証（非対応OSでは静的確認のみ、テスト合否はCI判定）を実施する。
-計画を作らない場合も、実装前に`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」を当てる。
-変更は`agent-toolkit:commit-changes/SKILL.md`に従い論理単位ごとにcommitする。
-検証結果は引き継ぎ記録またはWIの検証結果節の1か所へ現行結論だけを記録し、独立した`exec-review`（UIや規範変更では該当レビューも）が未解決指摘0件に収束するまで修正を繰り返す。
-
-#### レーンの統合
-
-統合できない場所では`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」の手順1・2で`integration_ready`を報告し、自分で`atk lane handoff`を実行して`引き渡し完了`で終える。
-次の統合手順は行わない。
-実行レビュー収束後に`atk lane integrate --check-only`を通して`integration_ready`を報告する。
-返事を待たずに`atk lane integrate --reviewed-head <実行レビュー済みHEAD>`で統合し、対象AWIの状態を確定させる（入力は`agent-toolkit:process-wi/references/integration.md`「統合の入力と実行」）。
+着手から統合・引き渡し・報告までの手順は`agent-toolkit:process-wi/references/lane.md`に置く。
 単回の`process-wi`で複数のレーンを動かす時も同じ手順とする。
-ユーザーの要求を外す時、完成条件を変える時、自分で決められない時は`blocked`で報告して返事を待つ。
 
 ### 公開担当の手順
 
@@ -105,8 +85,8 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 使い方が変わる場合は操作を減らす方法を先に検討し、既存の利用ガイドを同じ公開で更新して配備前の準備を済ませる。
 使い方が変わった公開後は認可済みの環境で反映と稼働版を確かめ、変更後の使い方・元AWI・環境別の結果と残る操作・ガイドの所在（あれば）を通知UWI（`--question-type=report`）で届ける。
 
-公開・反映・検証の再開にユーザー自身の操作が要る時は、公開担当もレーン担当も`external_wait`の「続行できない理由」に`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を記す。
-レーンの`blocked`報告では同じ欄を`blocker.detail`に含める。
+公開・反映・検証の再開にユーザー自身の操作が要る時は、公開担当は`external_wait`の「続行できない理由」に`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を記す。
+レーン担当も`blocked`の報告に同じ欄を書く（`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」）。
 受け取ったオーケストレーターは`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
 
 #### CI修正

@@ -52,7 +52,7 @@ continuations:
   path_lists:
   - レビュー指摘管理表
 startup_documents:
-- document: agent-toolkit:process-wi/SKILL.md
+- document: agent-toolkit:process-wi/references/lane.md
   when:
     担当種別: レーン担当
 ---
@@ -65,31 +65,18 @@ startup_documents:
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| `実装担当`・`レビュー修正担当`・`CI修正担当`が作業を始める前 | `agent-toolkit:process-wi/SKILL.md` |
-| レビュー指摘やCI失敗の修正を始める前 | `agent-toolkit:exec-review/references/fix.md` |
-| 複数計画等で`review_contract`を生成する前 | `agent-toolkit:exec-review/references/conditions.md` |
-| 統合入力を確定する時 | `agent-toolkit:process-wi/references/integration.md` |
+| `実装担当`・`レビュー修正担当`・`CI修正担当`が作業を始める前 | `agent-toolkit:process-wi/references/lane.md`（「実装」だけを使う） |
+| `レビュー修正担当`・`CI修正担当`が修正を始める前 | `agent-toolkit:exec-review/references/fix.md` |
 
 ## レーンの相の報告
 
-`所有登録`を持つレーン担当は`atk lane report --record <所有登録> --file <報告JSON>`（`--schema`準拠）で区切りを報告する。
-`plan_ready`と`integration_ready`は保存だけで委譲元へは届かないため、返事を待たずに同じturnで次へ進む。
-
-- 計画ができたら`plan_ready`を報告し、実装へ進む（実装のない計画は実装を省いて最終化へ進む）。
-- この場所で統合する場合は、実行レビューの収束と`atk lane integrate --check-only`の通過の後に`integration_ready`を報告し、続けて`atk lane integrate --reviewed-head <実行レビュー済みHEAD>`で統合する。
-  統合後に`integrated`を報告して`統合完了`で終える。
-  対象リポジトリのpushは行わない。
-- 公開担当へ引き渡す場合は、`agent-toolkit:process-wi/references/integration.md`「公開担当へ渡す場合」に従って`integration_ready`を報告し、`atk lane handoff`を自分で実行する（その一時ブランチのpushはこの担当が行う）。
-  pushの拒否と一時ブランチのCIの失敗は自分で直し、変えた分の実行レビューを受けてやり直し、成功したら`引き渡し完了`で終える。
-- 自分で直せない失敗、ユーザーの要求を外すか完成条件を変える判断、自分で決められない事項は`blocked`（Claude Codeの容量区切りは`context_handoff`）で報告し、返事を待つ。
-  ユーザーの操作待ちは`external_wait`とし、`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」の`ユーザー操作依頼:`欄を理由と`blocker.detail`に入れる。
-- turnを終える時は、相の見出し（`統合完了`・`引き渡し完了`）1行と`報告: <絶対パス>`の2行（`blocked`は続行不能2行）だけを返す。
+`レーン担当`は、起動の本文に入っている`agent-toolkit:process-wi/references/lane.md`に従い、着手から相の報告まで進める。
 
 ## 出力
 
 `実装担当`と`CI修正担当`は、すべてのcommitと変更範囲の検証を終えたら次の形式だけを返す。
 `レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/references/fix.md`「修正の完了報告」の形式だけを返す。
-`レーン担当`は、相の区切りを`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
+`レーン担当`は、相の区切りを`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
 ```text
