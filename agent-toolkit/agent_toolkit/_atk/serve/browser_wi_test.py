@@ -594,6 +594,38 @@ async def test_wi_reference_stops_offset_at_readable_boundary(
     await playwright.async_api.expect(opened_from).to_be_focused()
 
 
+@pytest.mark.parametrize(("width", "height"), [(1280, 976), (320, 640)])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_long_wi_references_stay_inside_the_viewport(browser_harness: _BrowserHarness, width: int, height: int) -> None:
+    """重ねて開いた長いWIも、題名と閉じるボタンが画面の中にあり、本文の末尾までスクロールできる。  pyfltr: allow-comment"""
+    harness = browser_harness
+    names = ["long-parent.md", "long-child.md", "long-grandchild.md"]
+    for name, target in zip(names, [*names[1:], ""], strict=True):
+        body = f"参照 {target}\n\n" + "長い本文\n\n" * 80 + "本文の末尾\n"
+        _entry_path(harness.root, name).write_text(f"---\ntype: awi\nstate: inbox\n---\n\n{body}", encoding="utf-8")
+    page = harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": width, "height": height})
+    await page.goto(f"{harness.base_url}/?filename={names[0]}")
+    parent = page.locator("#detail-dialog")
+    shift = 16 if width == 1280 else 0
+    for depth, name in enumerate(names[1:], start=1):
+        await parent.get_by_role("link", name=name).click()
+        child = page.locator(f'.wi-reference-dialog[data-depth="{depth}"]')
+        await expect(child).to_contain_text("本文の末尾")
+        before, after = await parent.bounding_box(), await child.bounding_box()
+        assert before is not None and after is not None
+        assert (after["x"], after["y"]) == pytest.approx((before["x"] + shift, before["y"] + shift), abs=1)
+        assert after["y"] + after["height"] == pytest.approx(before["y"] + before["height"], abs=1)
+        await expect(child.locator(".detail-filename")).to_be_in_viewport(ratio=1)
+        await expect(child.get_by_role("button", name="閉じる")).to_be_in_viewport(ratio=1)
+        end = child.get_by_text("本文の末尾", exact=True)
+        await expect(end).not_to_be_in_viewport()
+        await child.locator(".dialog-body").press("End")
+        await expect(end).to_be_in_viewport(ratio=1)
+        parent = child
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_observation_awi_requires_condition_search(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page

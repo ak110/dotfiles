@@ -335,7 +335,7 @@ def target_name(snapshot: RepositorySnapshot) -> str:
 
 
 def repository_summary(divisions: listing_candidates.Divisions, lanes: str) -> str:
-    """対象ごとの区分とレーン数。件数とレーン数を出すコマンドと画面は、この形で出す。  pyfltr: allow-comment"""
+    """対象ごとの区分とレーン数。件数とレーン数を出すコマンドは、この形で出す。  pyfltr: allow-comment"""
     return f"{divisions.text()}。レーン {lanes}"
 
 
