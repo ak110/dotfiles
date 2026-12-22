@@ -202,17 +202,20 @@ def holder_of(data: Mapping[str, object]) -> Holder | None:
     return Lease.parse(data.get(LEGACY_KEY)) or Owner.parse(data.get(KEY))
 
 
-def held_elsewhere(data: Mapping[str, object], *, process_loop: bool = False, here: _place.Place | None = None) -> bool:
-    """別の場所（`_atk/place.py`、既定はこの場所）が持つ所有か。`process_loop`ではprocess-loopとその委譲先の所有だけを数える。
+def held_elsewhere(data: Mapping[str, object], *, here: _place.Place | None = None) -> bool:
+    """別の場所（`_atk/place.py`、既定はこの場所）が持つ所有か。
 
-    process-loopが2か所以上で動く時に、場所ごとの上限と要対応から別の場所の処理中を除き、全体の積み残しには数えるために使う。
-    pyfltr: allow-comment
+    process-loopが2か所以上で動く時に、場所ごとの上限と要対応から別の場所の処理中を除くために使う。  pyfltr: allow-comment
     """
     holder = holder_of(data)
-    if holder is None or holder.place.same(here or _place.current()):
+    return holder is not None and not holder.place.same(here or _place.current())
+
+
+def held_by_process_loop(data: Mapping[str, object]) -> bool:
+    """process-loopかその委譲先の所有か。積み残しをどの場所でも同じに数えるため、場所は問わない。  pyfltr: allow-comment"""
+    holder = holder_of(data)
+    if holder is None:
         return False
-    if not process_loop:
-        return True
     if isinstance(holder, Lease):
         return holder.process_loop or holder.delegated
     return holder.kind in {Kind.PROCESS_LOOP, Kind.DELEGATE}

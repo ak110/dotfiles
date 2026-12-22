@@ -42,6 +42,7 @@ from agent_toolkit._atk.wi import background_sync as wi_background_sync
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import deferred_merge as wi_deferred_merge
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import lease_owner as wi_lease_owner
@@ -123,6 +124,24 @@ def git_failure_next_action(root: pathlib.Path) -> str:
         "原因を解消してからWI画面の「今すぐ同期」で再試行する。"
         "解決できない場合は、表示内容・対象・確認結果をdotfilesの作者へ報告する"
     )
+
+
+def queue_row(row: entry_index.IndexedEntry, ready: collections.abc.Collection[str]) -> QueueRow:
+    """`status`と`snapshot`が積み残しを同じ行から数えるため1か所に置く。  pyfltr: allow-comment"""
+    return {
+        "filename": row.path.name,
+        "kind": row.kind or "unknown",
+        "state": row.state,
+        "ready": row.path.name in ready,
+        "merge_branch": bool(row.metadata.get("merge_branch")),
+        "depends_on": row.metadata.get("depends_on"),
+        "cooldown_until": row.metadata.get("cooldown_until"),
+        "in_process_loop": row.state == wi_constants.WI_STATE_PROCESSING and wi_lease_owner.held_by_process_loop(row.metadata),
+        "observation_only": wi_deferred_merge.observation_only(row.text),
+        "answered": wi_uwi_scan.is_uwi_answered(row.text)
+        if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
+        else None,
+    }
 
 
 class Operations:
@@ -327,24 +346,7 @@ class Operations:
             resolver_cache=resolver_cache,
         )
         ready = listing_candidates.selection_names(snapshot, readiness)
-        return [
-            {
-                "filename": row.path.name,
-                "kind": row.kind or "unknown",
-                "state": row.state,
-                "ready": row.path.name in ready,
-                "merge_branch": bool(row.metadata.get("merge_branch")),
-                "depends_on": row.metadata.get("depends_on"),
-                "cooldown_until": row.metadata.get("cooldown_until"),
-                "elsewhere": row.state == wi_constants.WI_STATE_PROCESSING
-                and wi_lease_owner.held_elsewhere(row.metadata, process_loop=True),
-                "answered": wi_uwi_scan.is_uwi_answered(row.text)
-                if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
-                else None,
-            }
-            for row in entries
-            if row.state in wi_constants.WI_ACTIVE_STATES
-        ], warnings
+        return [queue_row(row, ready) for row in entries if row.state in wi_constants.WI_ACTIVE_STATES], warnings
 
     def entries_with_warnings(
         self,
