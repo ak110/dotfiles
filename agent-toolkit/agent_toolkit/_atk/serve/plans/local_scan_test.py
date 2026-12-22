@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import threading
+import typing
 
 import pytest
 import watchdog.events
@@ -121,6 +122,74 @@ async def test_start_local_watchers_schedules_existing_roots(
         assert {emitter.watch.path for emitter in observer.emitters} == {str(present.resolve())}
     finally:
         plans.stop_local_watchers(context)
+
+
+@pytest.mark.asyncio
+async def test_unchanged_plans_are_scanned_once_and_changes_are_listed(
+    tmp_path: pathlib.Path, index_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del index_path
+    watched, late = tmp_path / "watched", tmp_path / "late"
+    watched.mkdir()
+    (watched / "01-1200_計画.md").write_text("# 計画\n", encoding="utf-8")
+    context = plans.create_context(
+        roots=[plans.RootSpec(source_id=root.name, path=root, portable_path=str(root)) for root in (watched, late)],
+        hostname="local-host",
+    )
+    scanned: list[pathlib.Path] = []
+    scan_files = plans_views.scan_files
+
+    def counting(root: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        scanned.append(root)
+        return scan_files(root, *args, **kwargs)
+
+    monkeypatch.setattr(plans_views, "scan_files", counting)
+
+    async def listed() -> set[str]:
+        return {entry.name for entry in await plans_views.all_entries(context)}
+
+    async def until(expected: set[str]) -> None:
+        async with asyncio.timeout(10):
+            while await listed() != expected:
+                await asyncio.sleep(0.02)
+
+    plans.start_local_watchers(context)
+    try:
+        first = {"01-1200_計画.md"}
+        assert await listed() == await listed() == first
+        assert scanned.count(watched.resolve()) == 1
+
+        (watched / "02-1200_追加.md").write_text("# 追加\n", encoding="utf-8")
+        await until(first | {"02-1200_追加.md"})
+        (watched / "02-1200_追加.md").unlink()
+        await until(first)
+
+        # 監視を始めた時になかった保存先は、できた後も毎回見る。  pyfltr: allow-comment
+        late.mkdir()
+        (late / "03-1200_後から.md").write_text("# 後から\n", encoding="utf-8")
+        assert await listed() == first | {"03-1200_後から.md"}
+
+        # 作り直した保存先は監視の対象から外れるため、使い回さない。  pyfltr: allow-comment
+        watched.rename(tmp_path / "moved")
+        watched.mkdir()
+        assert await listed() == {"03-1200_後から.md"}
+        (watched / "04-1200_作り直し.md").write_text("# 作り直し\n", encoding="utf-8")
+        assert await listed() == {"03-1200_後から.md", "04-1200_作り直し.md"}
+    finally:
+        plans.stop_local_watchers(context)
+
+
+def test_lost_events_discard_the_kept_scan(tmp_path: pathlib.Path) -> None:
+    scans = plans_local_scan.LocalScans()
+    scans.watch([tmp_path])
+    results = iter([([], None), ([], None)])
+    kept = scans.get(tmp_path, lambda: next(results))
+    assert scans.get(tmp_path, lambda: next(results)) == kept
+    handler = plans_local_scan.PlansEventHandler(tmp_path, plans_roots.BroadcastState(), scans=scans)
+    handler.dispatch(watchdog.events.EventsLostEvent(str(tmp_path), is_directory=True))
+    scans.get(tmp_path, lambda: next(results))
+    with pytest.raises(StopIteration):
+        next(results)
 
 
 @pytest.mark.asyncio

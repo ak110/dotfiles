@@ -7,6 +7,7 @@ import pathlib
 import shlex
 import subprocess
 import threading
+import typing
 
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve import entry_index
@@ -17,6 +18,7 @@ from agent_toolkit._atk.serve.wi_presentation import BatchResult as BatchResult
 from agent_toolkit._atk.serve.wi_presentation import Detail as Detail
 from agent_toolkit._atk.serve.wi_presentation import JsonObject as JsonObject
 from agent_toolkit._atk.serve.wi_presentation import ListEntry as ListEntry
+from agent_toolkit._atk.serve.wi_presentation import NotificationEntry as NotificationEntry
 from agent_toolkit._atk.serve.wi_presentation import QueueRow as QueueRow
 from agent_toolkit._atk.serve.wi_presentation import WebApiInputError as WebApiInputError
 from agent_toolkit._atk.serve.wi_presentation import _awaiting_observation as _awaiting_observation
@@ -124,6 +126,34 @@ def git_failure_next_action(root: pathlib.Path) -> str:
         "原因を解消してからWI画面の「今すぐ同期」で再試行する。"
         "解決できない場合は、表示内容・対象・確認結果をdotfilesの作者へ報告する"
     )
+
+
+class _NoticePath(typing.TypedDict, total=False):
+    notice_path: str
+
+
+def _newest_first(entry: _Entry) -> tuple[bool, str]:
+    return entry.get("when_idle") is not True, str(entry["filename"])
+
+
+def _cached_entry(indexed: entry_index.IndexedEntry) -> _Entry:
+    key = (indexed.state, indexed.path.name, indexed.updated_at)
+    cached: tuple[tuple[str, str, str], _Entry] | None = indexed.derived.get(_LIST_ENTRY_KEY)
+    if cached is None or cached[0] != key:
+        cached = (
+            key,
+            _entry(
+                indexed.path,
+                indexed.kind or "unknown",
+                indexed.state,
+                indexed.text,
+                indexed.metadata,
+                indexed.body,
+                indexed.updated_at,
+            ),
+        )
+        indexed.derived[_LIST_ENTRY_KEY] = cached
+    return cached[1]
 
 
 def queue_row(row: entry_index.IndexedEntry, ready: collections.abc.Collection[str]) -> QueueRow:
@@ -283,26 +313,11 @@ class Operations:
                 if not all(any(term in value for value in search_values) for term in query_terms):
                     continue
 
-            entry_key = (indexed.state, indexed.path.name, indexed.updated_at)
-            cached_entry: tuple[tuple[str, str, str], _Entry] | None = indexed.derived.get(_LIST_ENTRY_KEY)
-            if cached_entry is None or cached_entry[0] != entry_key:
-                cached_entry = (
-                    entry_key,
-                    _entry(
-                        indexed.path,
-                        indexed.kind or "unknown",
-                        indexed.state,
-                        indexed.text,
-                        metadata,
-                        indexed.body,
-                        indexed.updated_at,
-                    ),
-                )
-                indexed.derived[_LIST_ENTRY_KEY] = cached_entry
-            if filters.get("view") == "normal" and cached_entry[1]["awaiting_observation"] is True:
+            entry = _cached_entry(indexed)
+            if filters.get("view") == "normal" and entry["awaiting_observation"] is True:
                 continue
             # 判断待ちは回答を待つUWIと、ユーザーが確認するまで残す報告を出す。  pyfltr: allow-comment
-            if waiting and cached_entry[1]["answered"] is None and not cached_entry[1]["report"]:
+            if waiting and entry["answered"] is None and not entry["report"]:
                 continue
 
             processable = indexed.state in wi_constants.WI_PROCESSABLE_STATES
@@ -315,12 +330,8 @@ class Operations:
                 short_name = repo_names.get(repo_id or item_target_repo)
             result.append(
                 {
-                    **cached_entry[1],
-                    **(
-                        {"notice_path": indexed.path.relative_to(self.private_notes).as_posix()}
-                        if indexed.kind == wi_constants.WI_TYPE_UWI
-                        else {}
-                    ),
+                    **entry,
+                    **self._notice_path(indexed),
                     **({"target_repo_name": short_name} if short_name else {}),
                     **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
                     "ready": processable and filename in ready,
@@ -335,9 +346,12 @@ class Operations:
             )
         if waiting:
             return sorted(result, key=lambda item: str(item["filename"])), warnings
-        return sorted(
-            result, key=lambda item: (item.get("when_idle") is not True, str(item["filename"])), reverse=True
-        ), warnings
+        return sorted(result, key=_newest_first, reverse=True), warnings
+
+    def _notice_path(self, indexed: entry_index.IndexedEntry) -> _NoticePath:
+        if indexed.kind != wi_constants.WI_TYPE_UWI:
+            return {}
+        return {"notice_path": indexed.path.relative_to(self.private_notes).as_posix()}
 
     def _divisions(self, snapshot: tuple[wi_entries.EntryRecord, ...], branch_registry: wi_branches.Registry) -> dict[str, str]:
         """登録した対象ごとの区分。一覧の件数は区分を数えるだけにし、同じ条件をここで組み立てない。  pyfltr: allow-comment"""
@@ -374,8 +388,14 @@ class Operations:
     ) -> tuple[list[ListEntry], list[dict[str, str]]]:
         return self._entries(filters)
 
-    def notification_entries(self) -> tuple[list[ListEntry], list[dict[str, str]]]:
-        entries, warnings = self.entries_with_warnings({"type": "all", "status": "active", "answered": "all"})
+    def notification_entries(self) -> tuple[list[NotificationEntry], list[dict[str, str]]]:
+        """数秒ごとに呼ばれるため、一覧と違い、着手できるかを計算しない。  pyfltr: allow-comment"""
+        scanned, warnings = self._entry_index.scan(wi_constants.WI_STATES)
+        entries: list[NotificationEntry] = sorted(
+            ({**_cached_entry(row), **self._notice_path(row)} for row in scanned if row.state in wi_constants.WI_ACTIVE_STATES),
+            key=_newest_first,
+            reverse=True,
+        )
         warnings = [
             {**warning, "notice_path": pathlib.Path(warning["path"]).relative_to(self.private_notes).as_posix()}
             if "unreadable_directory" not in warning

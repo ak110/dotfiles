@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import collections
 import pathlib
 import threading
 import typing
@@ -27,20 +28,78 @@ _STATIC_DIR = pathlib.Path(__file__).with_name("static")
 REMOTE_BOOTSTRAP = _atk_serve_remote.remote_bootstrap("atk_serve_plans_remote_helper.py")
 
 
+class LocalScans:
+    """監視している計画の置き場所の走査結果を、次の変更まで使い回す。
+
+    監視していない置き場所は毎回走査する。変更の印は監視のスレッドが付けるため、排他して扱う。
+    pyfltr: allow-comment
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._watched: dict[pathlib.Path, tuple[int, int]] = {}
+        self._changes: collections.Counter[pathlib.Path] = collections.Counter()
+        self._results: dict[pathlib.Path, tuple[int, list[FileEntry], str | None]] = {}
+
+    def watch(self, roots: typing.Iterable[pathlib.Path]) -> None:
+        with self._lock:
+            self._results.clear()
+            self._watched = {root: identity for root in roots if (identity := _directory_identity(root)) is not None}
+
+    def unwatch(self, root: pathlib.Path) -> None:
+        with self._lock:
+            self._watched.pop(root, None)
+
+    def mark_changed(self, root: pathlib.Path) -> None:
+        with self._lock:
+            self._changes[root] += 1
+
+    def get(
+        self, root: pathlib.Path, scan: typing.Callable[[], tuple[list[FileEntry], str | None]]
+    ) -> tuple[list[FileEntry], str | None]:
+        with self._lock:
+            watched, changes, kept = self._watched.get(root), self._changes[root], self._results.get(root)
+        # 監視は作り直した置き場所を追わないため、監視を始めた時と同じディレクトリかを確かめる。  pyfltr: allow-comment
+        if watched is None or _directory_identity(root) != watched:
+            return scan()
+        if kept is not None and kept[0] == changes:
+            return kept[1], kept[2]
+        entries, warning = scan()
+        # 一部を読めなかった結果は、読めるようになっても変更の通知が来ないことがあるため使い回さない。  pyfltr: allow-comment
+        if warning is None:
+            with self._lock:
+                self._results[root] = (changes, entries, warning)
+        return entries, warning
+
+
+def _directory_identity(root: pathlib.Path) -> tuple[int, int] | None:
+    try:
+        found = root.stat()
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
 class PlansEventHandler(watchdog.events.FileSystemEventHandler):
     def __init__(
         self,
         root: pathlib.Path,
         state: BroadcastState,
         source_id: str = "",
+        scans: LocalScans | None = None,
     ) -> None:
         super().__init__()
+        self.scans = scans if scans is not None else LocalScans()
         self.root = root
         self.state = state
         self.source_id = source_id
 
     @typing.override
     def on_any_event(self, event: watchdog.events.FileSystemEvent) -> None:
+        # 走査の結果に響く変更をここで選び分けず、どの通知でも次の取得で走査する。  pyfltr: allow-comment
+        self.scans.mark_changed(self.root)
+        if isinstance(event, watchdog.events.DirDeletedEvent) and pathlib.Path(str(event.src_path)) == self.root:
+            self.scans.unwatch(self.root)
         if not isinstance(event, _WATCHED_EVENT_TYPES):
             return
         if event.is_directory:

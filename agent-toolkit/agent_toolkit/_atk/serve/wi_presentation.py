@@ -154,6 +154,12 @@ class ListEntry(_OwnedEntry):
     waiting_for_answer: bool
 
 
+class NotificationEntry(_Entry):
+    """新しいUWIと投稿の通知が見る項目。着手できるかの計算を含まない。  pyfltr: allow-comment"""
+
+    notice_path: typing.NotRequired[str]
+
+
 class QueueRow(typing.TypedDict):
     filename: str
     kind: str
