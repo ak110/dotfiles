@@ -1,6 +1,6 @@
 """レーンの担当が動いているかの判定と、対象ごとのレーン数。
 
-レーン数を出すコマンドと画面（`atk status`・`atk wi process-loop status`・`snapshot`・`atk serve`）は`usage`の結果だけを出す。
+レーン数を出すコマンド（`atk status`・`atk wi process-loop status`・`snapshot`）は`usage`の結果だけを出す。
 pyfltr: allow-comment
 """
 
