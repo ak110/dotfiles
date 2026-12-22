@@ -45,7 +45,7 @@ export async function api(path, {timing = {}, ...options} = {}) {
     if (!response.ok) {
       // 次の操作をmessageへ含め、同期・一括登録など各操作の失敗通知がそのまま表示できるようにする。
       const error = new Error(
-        withNextAction(payload.error || response.statusText || '通信に失敗しました。', payload.next_action)
+        withNextAction(payload.error || `サーバーが処理できませんでした（HTTP ${response.status}）。`, payload.next_action)
       );
       error.status = response.status;
       error.payload = payload;
@@ -54,7 +54,9 @@ export async function api(path, {timing = {}, ...options} = {}) {
     }
     return payload;
   } catch (error) {
-    error.wiReason = error.message;
+    // 応答が届かない時の理由はブラウザーごとの英語の文なので、読める文に替える。 pyfltr: allow-comment
+    error.wiReason = error.status === undefined && error.name !== 'AbortError'
+      ? `${SERVE_HOST}から応答がありませんでした。` : error.message;
     error.message = diagnostic('WI', SERVE_HOST, `${WI_ROOT} / ${target}`, error.wiReason);
     throw error;
   }
@@ -232,7 +234,12 @@ function topmostDialog() {
   return null;
 }
 
-export function deliverOperationFailure(error, {prefix = '', recovery = '', inputMode = ''} = {}) {
+// unanswered: 書き込みの応答が届かなかった時に、失敗の文の代わりに出す文。 pyfltr: allow-comment
+export function deliverOperationFailure(error, {prefix = '', recovery = '', inputMode = '', unanswered = ''} = {}) {
+  if (unanswered && error.status === undefined && error.wiReason !== undefined) {
+    deliverOperationMessage(unanswered, true, [], {inputMode});
+    return;
+  }
   if (error.outcomeUnknown) prefix = '';
   const message = topmostDialog()?.id === 'detail-dialog'
     ? detailFailureMessage(error, prefix, recovery)

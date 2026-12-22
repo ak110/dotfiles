@@ -1,4 +1,5 @@
 import {formatCliTime} from "./common.js";
+import {createDraftNotice, readDraft, restoreValues, storeValues} from "./drafts.js";
 import {button, control, createRowSummary, element, hostLabel, setValue} from "./settings_parts.js";
 
 // pyfltr: allow-comment 設定画面の一時指定の行を作る。
@@ -97,7 +98,10 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         valueWrapper.replaceChildren(caption, valueField);
       };
       renderValue();
-      keyField.addEventListener("change", renderValue);
+      keyField.addEventListener("change", () => {
+        renderValue();
+        store();
+      });
       const untilWrapper = element("div", "", "settings-field ui-field ui-field-inline");
       const until = control();
       until.type = "datetime-local";
@@ -134,6 +138,27 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const removal = element("div", "", "form-actions settings-form-actions");
       removal.append(remove);
       form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
+      // pyfltr: allow-comment 値と期限の書きかけを、選んだkeyとともに残す。
+      const draftKey = `temporary:${host}`;
+      const dirty = () => [valueField, until].some(input => input.value !== input.dataset.initialValue);
+      const draftNotice = createDraftNotice(footer, () => {
+        for (const input of [valueField, until]) input.value = input.dataset.initialValue;
+        store();
+        valueField.focus();
+      });
+      const store = () => {
+        storeValues(draftKey, [valueField, until], keyField.value);
+        showWarning();
+        if (!dirty()) draftNotice.hide();
+      };
+      form.addEventListener("input", store);
+      const draft = readDraft(draftKey);
+      if (draft && keys.includes(draft.base)) {
+        keyField.value = draft.base;
+        renderValue();
+        if (restoreValues(draftKey, [valueField, until])) draftNotice.show();
+        showWarning();
+      }
       form.addEventListener("submit", async event => {
         event.preventDefault();
         const change = until.value === until.dataset.initialValue ? {action: "temporary-value"} :
@@ -150,7 +175,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         showRemove();
         showClear();
         for (const [input, text] of submitted) input.dataset.initialValue = text;
-        showWarning();
+        store();
       });
       body.append(form);
     } else body.append(output);

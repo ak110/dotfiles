@@ -1,4 +1,4 @@
-import {BASE_PATH, interruptedByShutdown, setBusy, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, interruptedByShutdown, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 // 「介入・停止」の欄の終了待ちの操作。表示中の場所だけを、新しい仕事を受け付けずに仕上げてから止まる状態にする。  // pyfltr: allow-comment
@@ -43,7 +43,7 @@ function setSending(busy) {
   for (const element of closeButtons) element.disabled = busy;
 }
 
-async function send(host, action, failure) {
+async function send(host, action, failure, done) {
   if (sending) return null;
   setSending(true);
   try {
@@ -55,8 +55,8 @@ async function send(host, action, failure) {
     const body = await response.json().catch(() => ({}));
     if (response.ok) return {message: body.message};
     return {error: interruptedByShutdown(body) ? body.error : `${failure}: ${body.error ?? `HTTP ${response.status}`}`};
-  } catch (error) {
-    return {error: `${failure}: ${error.message}`};
+  } catch {
+    return {error: unansweredText(done, "この画面で今の状態を確かめてから、必要ならもう一度押してください。")};
   } finally {
     setSending(false);
   }
@@ -71,7 +71,7 @@ button.addEventListener("click", async () => {
   setResult("");
   if (status.drain) {
     const {label, host} = place;
-    const outcome = await send(host, "resume", `${label}の受け付けを再開できませんでした`);
+    const outcome = await send(host, "resume", `${label}の受け付けを再開できませんでした`, `${label}の受け付けを再開できた`);
     if (outcome === null) return;
     if (outcome.error) setResult(outcome.error, "error");
     else setResult(`${label}の受け付けを再開しました。`, "success");
@@ -95,7 +95,7 @@ button.addEventListener("click", async () => {
 form.addEventListener("submit", async event => {
   event.preventDefault();
   const asked = confirmed;
-  const outcome = await send(asked.host, "drain", `${asked.label}を終了待ちにできませんでした`);
+  const outcome = await send(asked.host, "drain", `${asked.label}を終了待ちにできませんでした`, `${asked.label}を終了待ちにできた`);
   if (outcome === null) return;
   if (outcome.error) {
     if (dialog.open && confirmed === asked) {

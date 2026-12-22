@@ -1,12 +1,11 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError, unansweredText} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {isProtectionSetting, rowDirty, rowSavable, withSaved} from "./settings_parts.js";
+import {isProtectionSetting, rowDirty, rowSavable, storeRowDraft, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
 const navigation = document.getElementById("settings-nav");
 const search = document.getElementById("settings-search");
-let hasUnsaved = false;
 const PENDING_REASON = "設定を取得中です。少し待ってから再取得してください。";
 const LEGACY_REASON = "SSH先のatkが旧バージョンのため取得できません。SSH先のatkを更新してください。";
 
@@ -36,7 +35,9 @@ async function request(host, {payload, selection, preload = false, wait = false,
   const query = parameters.size ? "?" + parameters : "";
   const response = await fetch(BASE_PATH + "/api/settings" + query, payload ? {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  } : {headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000)});
+  } : {headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000)}).catch(() => {
+    throw new Error(payload ? unansweredText("保存できた", "入力は残っています。もう一度保存してください。") : "設定を取得できません。");
+  });
   const data = await response.json();
   if (!response.ok) {
     const invalid = response.status === 400 && isProtectionSetting(payload?.key) && data.error;
@@ -234,6 +235,7 @@ function saveRows(rows) {
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.value = input.dataset.initialValue;
         });
+        storeRowDraft(row);
       }
       showSaving(row.item);
       showResult(row, message, failed, warning, rows.length === 1);
@@ -294,7 +296,7 @@ function refreshCandidateError(row) {
 }
 
 function updateUnsaved() {
-  const dirty = view.records().filter(record => {
+  for (const record of view.records()) {
     const rows = record.collect();
     const unsaved = rows.some(rowDirty);
     const savable = rows.some(rowSavable);
@@ -308,22 +310,13 @@ function updateUnsaved() {
     }
     if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") record.outcome.textContent = "";
     record.unsaved.hidden = !unsaved;
-    return unsaved;
-  });
-  // pyfltr: allow-comment 保存中の行も含めて確かめる。入力の途中だけの警告は、全画面に共通の処理（common.js）が受け持つ。
-  if (dirty.length) window.addEventListener("beforeunload", warnOnUnload);
-  else window.removeEventListener("beforeunload", warnOnUnload);
-  hasUnsaved = dirty.length > 0;
+    if (!unsaved) record.draftNotice?.hide();
+  }
 }
 
 function afterRender() {
   filterSettings();
   updateUnsaved();
-}
-
-function warnOnUnload(event) {
-  event.preventDefault();
-  event.returnValue = "";
 }
 
 bindSearchScopeTooltip(search);
@@ -333,12 +326,12 @@ document.getElementById("settings-search-clear").addEventListener("click", () =>
   filterSettings();
   search.focus();
 });
-content.addEventListener("input", updateUnsaved);
-content.addEventListener("change", updateUnsaved);
-document.addEventListener("atk-screen-will-change", event => {
-  if (document.body.dataset.screen === "settings" && hasUnsaved &&
-      !window.confirm("未保存の設定があります。この画面を離れますか？")) event.preventDefault();
+content.addEventListener("input", ({target}) => {
+  const row = view.allRows().find(({inputs}) => inputs.includes(target));
+  if (row) storeRowDraft(row);
+  updateUnsaved();
 });
+content.addEventListener("change", updateUnsaved);
 
 function restoreSettingsFromUrl() {
   if (document.body.dataset.screen !== "settings") return;

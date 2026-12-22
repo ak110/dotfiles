@@ -54,6 +54,12 @@ export function markEdited(control) {
   originals.set(control, null);
   syncUnloadWarning();
 }
+// 書きかけをブラウザーに残せたか。残せた欄は、離れても次に開いた時に戻るため、離脱を確かめない。 pyfltr: allow-comment
+export function markDraftKept(control, kept) {
+  if (kept) control.dataset.draftKept = "";
+  else delete control.dataset.draftKept;
+  syncUnloadWarning();
+}
 // 今の値を、書きかける前の値にする。 pyfltr: allow-comment
 export function markUnedited(control) {
   control.dataset.initialValue = control.value;
@@ -66,12 +72,16 @@ function hasDraft() {
 function reloadForNewAssets() {
   if (assetsChanged && !hasDraft()) location.reload();
 }
-// 書きかけを失う再読込やタブの終了を、ブラウザーに確かめさせる。常に登録するとbfcacheが使われないため、書きかけがある間だけ登録する。 pyfltr: allow-comment
+// 残せない書きかけ（秘密の値、ブラウザーに保存できなかった入力）を失う再読込やタブの終了を、ブラウザーに確かめさせる。 pyfltr: allow-comment
+// 常に登録するとbfcacheが使われないため、残せない書きかけがある間だけ登録する。 pyfltr: allow-comment
+function losesDraft() {
+  return [...originals.keys()].some(control => isDraft(control) && control.dataset.draftKept === undefined);
+}
 function warnOnUnload(event) {
-  if (hasDraft()) event.preventDefault();
+  if (losesDraft()) event.preventDefault();
 }
 function syncUnloadWarning() {
-  if (hasDraft()) globalThis.addEventListener?.("beforeunload", warnOnUnload);
+  if (losesDraft()) globalThis.addEventListener?.("beforeunload", warnOnUnload);
   else globalThis.removeEventListener?.("beforeunload", warnOnUnload);
 }
 const nativeFetch = globalThis.fetch;
@@ -224,6 +234,22 @@ export function readFailure(status, kind) {
 
 const updateRetriesInProgress = new Set();
 
+// 読み取りの失敗の文に続けて、表示中の内容への影響と、直らない時の確かめ方を示す。 pyfltr: allow-comment
+// 場所の切り替えは自動でやり直さず、文に理由が入っているため付けない。 pyfltr: allow-comment
+function updateAdvice(keys) {
+  if (keys.includes("place")) return "";
+  const host = keys.every(key => key.startsWith("host:")) && keys[0]?.slice("host:".length);
+  const next = host ? `${host}の電源とSSHの接続を確かめてください。` :
+    keys.every(key => key === "sync") ? "「再取得」を押して、表示される原因を確かめてください。" :
+    `${SERVE_HOST}で「atk serve」が動いているか確かめてください。`;
+  return `表示は最新でないことがあります。自動でやり直しています。続く時は、${next}`;
+}
+
+// 書き込みの応答が届かなかった時の文。処理が済んだ場合があるため失敗と言い切らず、二重に行わないための確かめ方を示す。 pyfltr: allow-comment
+export function unansweredText(action, check) {
+  return `${action}か確かめられません。${SERVE_HOST}から応答がありませんでした。${check}`;
+}
+
 export async function runUpdateRetry(screen, retrieve) {
   if (updateRetriesInProgress.has(screen)) return;
   updateRetriesInProgress.add(screen);
@@ -268,6 +294,8 @@ function renderUpdateStatus() {
     failures.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" :
     failures.map(error => error.message).join(" ");
   if (status.textContent !== message) status.textContent = message;
+  const advice = updateStatus.querySelector("[data-update-advice]");
+  if (advice) advice.textContent = retrying || !failures.length ? "" : updateAdvice([...updateErrors.get(screen).keys()]);
   button.onclick = () => {
     if (retrying) return;
     rememberRetryFocus();

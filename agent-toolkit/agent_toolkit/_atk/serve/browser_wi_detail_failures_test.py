@@ -92,7 +92,6 @@ async def test_detail_reason_and_action_precede_storage_in_browser(
     assert positions[0] < positions[1] < positions[2]
     await expect(page.locator("#operation-notice")).to_be_hidden()
     if not answer:
-        page.once("dialog", lambda confirmation: confirmation.accept())
         await detail.locator("#cancel-detail-edit-button").click()
         await expect(alert).to_be_hidden()
         assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI

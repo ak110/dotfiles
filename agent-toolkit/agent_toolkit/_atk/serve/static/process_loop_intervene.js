@@ -1,4 +1,5 @@
-import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, setBusy, textWithIdentifiers} from "./common.js";
+import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {bindFormDraft} from "./drafts.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
 // 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
@@ -136,11 +137,12 @@ async function launch() {
       message = "起動を受け付けました。";
       level = "success";
       if (request.value === text) request.value = "";
+      draft.store();
     } else {
       message = failureText("起動できませんでした", response, body);
     }
-  } catch (error) {
-    message = `起動できませんでした: ${error.message}`;
+  } catch {
+    message = unansweredText("起動できた", "依頼文は残っています。担当の一覧に出ていないことを確かめてから、もう一度押してください。");
   }
   shown = null;
   showResult(message, level);
@@ -239,13 +241,14 @@ async function tell() {
       entry.check = checkButton(entry);
       if (request.value === text) request.value = "";
       if (keep.checked === keepValue) keep.checked = false;
+      draft.store();
       showDestination();
       showDelivery(entry, body);
       return entry.check;
     }
     message = failureText("伝言を送れませんでした", response, body);
-  } catch (error) {
-    message = `伝言を送れませんでした: ${error.message}`;
+  } catch {
+    message = unansweredText("伝言を送れた", "依頼文は残っています。もう一度送ると、同じ伝言が2通届くことがあります。");
   }
   shown = null;
   showResult(message, "error");
@@ -286,6 +289,7 @@ document.addEventListener("atk-screen-change", event => {
   if (event.detail === "process-loop") void loadTargets();
 });
 form.addEventListener("submit", send);
+const draft = bindFormDraft({key: "intervene", controls: [request, keep], before: request, changed: showDestination});
 keep.addEventListener("change", () => {
   setSending(sending);
   showDestination();

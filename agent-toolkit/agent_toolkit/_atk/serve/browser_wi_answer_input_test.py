@@ -136,13 +136,6 @@ async def test_second_post_follows_the_first_and_choices_keep_the_attachment(bro
 async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness.root, "1件目", "2件目 attachment:mine.txt")
-    messages: list[str] = []
-
-    async def accept(dialog: playwright.async_api.Dialog) -> None:
-        messages.append(dialog.message)
-        await dialog.accept()
-
-    page.on("dialog", accept)
     detail = await _open(harness)
     answer = detail.locator("#answer-input")
     edit = detail.get_by_role("button", name="この回答を編集")
@@ -159,12 +152,13 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
     await _expect(detail.locator("#cancel-answer-edit-button")).to_be_visible()
     await answer.fill("書きかけ")
     await detail.get_by_role("button", name="編集をやめる").click()
-    assert messages == ["変更した入力を破棄しますか？"]
     await _expect(answer).to_have_value("")
     await _expect(detail.locator("#answer-attachment-list")).to_be_hidden()
     await _expect(edit).to_be_focused()
 
+    # 直しかけの文は、もう一度編集を開くと戻る。  pyfltr: allow-comment
     await edit.click()
+    await _expect(answer).to_have_value("書きかけ")
     await answer.fill("2件目を直した attachment:mine.txt")
     await answer.press("Control+Enter")
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
@@ -182,23 +176,17 @@ async def test_editing_rewrites_or_cancels_only_the_last_post(browser_harness: _
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_unsaved_attachment_asks_before_closing_and_lost_response_is_not_posted_twice(
+async def test_unsaved_attachment_survives_closing_and_lost_response_is_not_posted_twice(
     browser_harness: _BrowserHarness,
 ) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write(harness.root)
     detail = await _open(harness)
     await detail.locator("#answer-attachment-input").set_input_files({"name": "a.txt", "mimeType": "", "buffer": b"a"})
-    messages: list[str] = []
-
-    async def dismiss(dialog: playwright.async_api.Dialog) -> None:
-        messages.append(dialog.message)
-        await dialog.dismiss()
-
-    page.once("dialog", dismiss)
     await detail.locator("#detail-close-button").click()
-    await _expect(detail).to_be_visible()
-    assert messages == ["変更した入力を破棄しますか？"]
+    await _expect(detail).to_be_hidden()
+    detail = await _open(harness)
+    await _expect(detail.locator("#answer-attachment-list .attachment-name")).to_have_text(["a.txt"])
 
     async def lose(route: playwright.async_api.Route) -> None:
         await route.fetch()

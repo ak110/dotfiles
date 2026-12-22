@@ -916,7 +916,7 @@ async def test_preview_retries_only_the_temporary_remote_failure(
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         preview = page.locator("#preview")
         if kind == "unknown":
-            await playwright.async_api.expect(preview).to_contain_text("サーバーの診断を確認してください。")
+            await playwright.async_api.expect(preview).to_contain_text("「atk serve」のログに原因が残っています。")
             # 遅れた購読が届いてから数える。  # pyfltr: allow-comment
             await asyncio.sleep(subscription_delay + 0.5)
             await page.clock.run_for(3_000)

@@ -1,8 +1,9 @@
-import {BASE_PATH, interruptedByShutdown, setBusy, valueLabel} from "./common.js";
+import {BASE_PATH, SERVE_HOST, interruptedByShutdown, setBusy, unansweredText, valueLabel} from "./common.js";
+import {forgetDraft} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
-  arrayText, button, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place, rowDirty,
-  rowSavable, setHostCaption, setValue,
+  arrayText, button, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place,
+  restoreRowDraft, rowDirty, rowSavable, setHostCaption, setValue,
 } from "./settings_parts.js";
 import {createRepositorySection} from "./settings_repositories.js";
 
@@ -130,13 +131,13 @@ export function createSettingsView({content, navigation, actions}) {
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.authorize_url) {
-          setGlatasksMessage(payload.error ?? `認可を開始できません（HTTP ${response.status}）。`, "error");
+          setGlatasksMessage(payload.error ?? `連携を始められませんでした（HTTP ${response.status}）。もう一度押してください。`, "error");
           setGlatasksBusy(null);
           return;
         }
         window.location.assign(payload.authorize_url);
       } catch {
-        setGlatasksMessage("認可の開始に失敗しました。", "error");
+        setGlatasksMessage(`連携を始められませんでした。${SERVE_HOST}から応答がありません。「atk serve」が動いているか確かめて、もう一度押してください。`, "error");
         setGlatasksBusy(null);
       }
     }, "button-primary");
@@ -149,12 +150,12 @@ export function createSettingsView({content, navigation, actions}) {
         const response = await fetch(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"});
         if (!response.ok) {
           const payload = await response.json().catch(() => ({}));
-          setGlatasksMessage(interruptedByShutdown(payload) ? payload.error : `連携を解除できません（HTTP ${response.status}）。`, "error");
+          setGlatasksMessage(interruptedByShutdown(payload) ? payload.error : `連携を解除できませんでした（HTTP ${response.status}）。連携は残っています。もう一度押してください。`, "error");
         } else {
           setGlatasksMessage("GLATasksとの連携を解除しました。", "success");
         }
       } catch {
-        setGlatasksMessage("連携の解除に失敗しました。", "error");
+        setGlatasksMessage(unansweredText("連携を解除できた", "上に出る今の連携状態を確かめて、残っていればもう一度押してください。"), "error");
       } finally {
         setGlatasksBusy(null);
         void refreshGlatasksStatus();
@@ -212,7 +213,7 @@ export function createSettingsView({content, navigation, actions}) {
       if (!glatasksBusy) glatasksCard.connectButton.disabled = glatasksCard.connectDisabled;
     } catch {
       glatasksCard.summaryValue.textContent = "取得失敗";
-      glatasksCard.statusText.textContent = "連携状態を取得できませんでした。";
+      glatasksCard.statusText.textContent = "連携状態を取得できませんでした。「再取得」を押してください。";
       glatasksCard.retryButton.hidden = false;
     }
   }
@@ -298,14 +299,17 @@ export function createSettingsView({content, navigation, actions}) {
 
   // 保存中・編集中の入力欄は書き換えず、保存済みの値だけを最新にする。  pyfltr: allow-comment
   function reconcileInputs(row, values) {
-    const editing = row.saved !== undefined && rowDirty(row);
-    const changed = row.saved !== undefined && values.raw !== row.saved;
+    const first = row.saved === undefined;
+    const editing = !first && rowDirty(row);
+    let changed = !first && values.raw !== row.saved;
     row.saved = values.raw;
     row.inputs.forEach((input, index) => {
       if (!editing) setValue(input, values.fields[index]);
       else input.dataset.initialValue = values.fields[index];
     });
-    if (editing && changed && !row.pending) {
+    const draft = first ? restoreRowDraft(row) : null;
+    if (draft) changed = draft.base !== row.saved;
+    if ((editing || draft) && changed && !row.pending) {
       row.result.setAttribute("role", "status");
       const latest = values.label ? `（最新: ${values.label}）` : "";
       row.result.textContent = `保存値が変わりました${latest}。保存すると入力した値で上書きします。`;
@@ -394,6 +398,7 @@ export function createSettingsView({content, navigation, actions}) {
       }
       row.inputs = [input];
       row.saved = undefined;
+      row.secret = Boolean(item.secret || item.environment);
       reconcileInputs(row, settingRowValues(key, item));
       notes.push(...valueNotes(row, key, item));
     }
@@ -637,7 +642,7 @@ export function createSettingsView({content, navigation, actions}) {
     for (const [host, row] of record.hostRows) {
       if (!keep.has(host)) {
         if (row.element.contains(document.activeElement)) lostFocus = host;
-        if (!row.pending && rowDirty(row)) drafts.push([host, row.inputs[0], document.activeElement === row.inputs[0]]);
+        if (!row.pending && rowDirty(row)) drafts.push([host, row, document.activeElement === row.inputs[0]]);
         row.element.remove();
         record.hostRows.delete(host);
       }
@@ -654,11 +659,12 @@ export function createSettingsView({content, navigation, actions}) {
       setHostCaption(row.element.querySelector("label"), names);
       place(record.rows, row.element, index);
     }
-    for (const [host, input, focused] of drafts) {
+    for (const [host, {inputs: [input], draftKey}, focused] of drafts) {
       const row = record.hostRows.get(budgetHosts(key, host)[0]);
       if (!row?.inputs.length || rowDirty(row)) continue;
       row.inputs[0].value = input.value;
       row.inputs[0].dispatchEvent(new Event("input", {bubbles: true}));
+      forgetDraft(draftKey);
       if (focused) row.inputs[0].focus();
     }
     if (lostFocus !== undefined && !record.rows.contains(document.activeElement)) {
@@ -731,6 +737,7 @@ export function createSettingsView({content, navigation, actions}) {
           input.setAttribute("aria-describedby", record.description.id + " " + row.result.id);
           row.element.querySelector(".settings-host-value").append(input);
           row.inputs = [input];
+          row.draftKey = `setting:${host}:${key}:${id}`;
           row.payload = () => ({action: "account-setting", engine: "codex", account_key: id, key, value: input.value || null});
           record.hostRows.set(host, row);
         }

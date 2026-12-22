@@ -1,4 +1,5 @@
 import asyncio
+import re
 import shlex
 import sys
 from typing import Any
@@ -53,7 +54,6 @@ async def test_cancel_decision_keeps_the_work_item_and_restores_focus(
     await detail.locator(f"#confirm-{action}-button").click()
     expect = playwright.async_api.expect
     await expect(detail.locator("#detail-alert")).to_contain_text(f"{label}できません")
-    page.once("dialog", lambda confirmation: confirmation.accept())
     await detail.get_by_role("button", name="キャンセル", exact=True).press("Enter")
     await expect(detail.locator("#detail-alert")).to_be_hidden()
     await expect(detail.locator("#decision-panel")).to_be_hidden()
@@ -314,21 +314,27 @@ async def _detail_conflict(harness: _BrowserHarness, mode_button: str | None, fi
 
     alert = detail.locator("#detail-alert")
     await playwright.async_api.expect(alert).to_contain_text(f"target.md{failure}")
-    await playwright.async_api.expect(alert).to_contain_text("コピーして退避してください。")
-    await playwright.async_api.expect(alert).to_contain_text("必要な変更だけを反映")
+    recovery = "コピーして退避してください。" if field == "#edit-content" else "書きかけの入力は残ります。"
+    await playwright.async_api.expect(alert).to_contain_text(recovery)
     assert await page.locator(field).input_value() == user_input
     assert path.read_text(encoding="utf-8") == _FREE_FORM_UWI.replace("方針はどうするか？", "他プロセスが変えた質問")
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_edit_conflict_cancel_keeps_external_reload_warning(browser_harness: _BrowserHarness) -> None:
+async def test_edit_conflict_cancel_shows_the_latest_content_and_keeps_the_draft(browser_harness: _BrowserHarness) -> None:
     await _detail_conflict(browser_harness, "#edit-button", "#edit-content", "#save-entry-button", "を保存できませんでした。")
     page = browser_harness.page
     detail = page.locator("#detail-dialog")
-    page.once("dialog", lambda confirmation: confirmation.accept())
     await detail.locator("#cancel-detail-edit-button").click()
     await playwright.async_api.expect(detail.locator("#edit-content")).to_be_hidden()
-    await playwright.async_api.expect(detail.locator("#detail-alert")).to_contain_text("閉じる前にコピーして退避してください。")
+    await page.unroute("**/api/entries/target.md")
+    await page.evaluate("async () => (await import('./static/wi.js')).reloadFromExternalChange()")
+    await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text("他プロセスが変えた質問")
+    await playwright.async_api.expect(detail.locator("#detail-alert")).to_be_hidden()
+    await detail.locator("#edit-button").dispatch_event("click")
+    await playwright.async_api.expect(detail.locator("#edit-content")).to_have_value(re.compile("入力の追記"))
+    await playwright.async_api.expect(detail.locator("#save-entry-button")).to_be_disabled()
+    await playwright.async_api.expect(detail.locator("#detail-alert")).to_contain_text("外部で項目が更新されました。")
 
 
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844), (320, 480)])
@@ -355,14 +361,16 @@ async def test_edit_conflict_recovery_preserves_saved_input_and_external_change(
     copied = await page.evaluate("window.__recoveryCopy")
     assert copied == _FREE_FORM_UWI + "\n入力の追記\n"
     await page.unroute("**/api/entries/target.md")
-    page.once("dialog", lambda dialog: dialog.accept())
     await detail.get_by_role("button", name="閉じる", exact=True).click()
     await playwright.async_api.expect(detail).to_be_hidden()
     await page.locator('.entry-select[data-key="target.md"]').click()
     await detail.locator("#detail-more summary").click()
     await detail.get_by_role("button", name="編集", exact=True).click()
+    # pyfltr: allow-comment 書きかけは戻り、捨てると最新の内容になる。
+    await playwright.async_api.expect(field).to_have_value(copied)
+    await detail.locator("#edit-panel").get_by_role("button", name="書きかけを捨てる").click()
+    await playwright.async_api.expect(field).to_have_value(re.compile("他プロセスが変えた質問"))
     latest = await field.input_value()
-    assert "他プロセスが変えた質問" in latest
     assert "入力の追記" not in latest
     delta = copied[copied.index("入力の追記") :]
     await field.fill(latest + "\n" + delta)

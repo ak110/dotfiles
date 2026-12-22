@@ -160,7 +160,7 @@ export function createPlanPreview({
       } catch (_) {
         if (generation !== previewGeneration) return;
         node.textContent = source;
-        showDiagramError(node.closest("figure"), "Mermaid図を描画できませんでした");
+        showDiagramError(node.closest("figure"), "Mermaid図を描画できませんでした。元の記述を文字のまま表示しています。");
       }
     }
   }
@@ -188,7 +188,7 @@ export function createPlanPreview({
       image.onerror = () => {
         // 同じHTMLの再同期では画像DOMとURLを再利用し、プレビュー更新の世代だけが進む。 pyfltr: allow-comment
         if (figure.isConnected && target === fileQuery(selection.host, selection.path, selection.source)) {
-          showDiagramError(figure, "SVG図を描画できませんでした");
+          showDiagramError(figure, "SVG図を描画できませんでした。「ソース」で元の記述を読めます。");
         }
       };
       image.src = url;
@@ -242,7 +242,7 @@ export function createPlanPreview({
     document.getElementById("preview").replaceChildren();
     appliedPreviewHtml = null;
     const status = document.getElementById("plans-selection-status");
-    status.textContent = failure === "unknown" ? "処理対象WI一覧の取得で予期しない失敗が起きました。サーバーの診断を確認してください。" :
+    status.textContent = failure === "unknown" ? "本文を読む処理に不具合があり、表示できません。「atk serve」のログに原因が残っています。" :
       code === 403 ? "処理対象WI一覧の本文を読む権限がありません。" : "処理対象WI一覧の本文を取得できません。";
     status.hidden = false;
     const alert = document.createElement("p");

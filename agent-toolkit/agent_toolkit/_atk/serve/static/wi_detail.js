@@ -1,8 +1,8 @@
-import {formatCliTime, identifierElement, readFailure} from "./common.js";
+import {readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
-  DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
-  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, ownerText, repositoryName, wiState
+  DELETABLE_STATES, EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES,
+  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, wiState
 } from "./wi_state.js";
 import {
   entrySelectionFromUrl, entryStateText, refreshCooldownDisplays, stateLabel
@@ -29,7 +29,12 @@ import {
 } from "./common.js";
 
 import {resetCopyButton} from "./copy_button.js";
-import {closeWiReferences, configureWiReferences, entryPageUrl, linkWiReferences, wiLink} from "./wi_reference.js";
+import {
+  answerDraftDetail, answerDraftSaved, answerDraftTarget, bindFieldDraft, commentDraft, decisionDraft, editDraftSaved,
+  restoreCommentDraft, restoreDecisionDraft
+} from "./wi_drafts.js";
+import {renderMetadata} from "./wi_metadata.js";
+import {closeWiReferences, configureWiReferences, entryPageUrl, linkWiReferences} from "./wi_reference.js";
 
 configureWiReferences(renderDetailView, entry => {
   closeDetailDialog();
@@ -47,6 +52,29 @@ export const answerAttachments = createAttachmentInput({
   prefix: 'answer', contentId: 'answer-input', dropZone: byId('detail-dialog'),
   refusal: () => byId('answer-panel').hidden || wiState.currentEntry?.thread !== true ? null : '',
   owned: editingPostAttachments
+});
+
+export const editDraft = bindFieldDraft({
+  control: byId('edit-content'), attachments: editAttachments,
+  key: () => wiState.currentEntry && !byId('edit-panel').hidden ? `edit:${wiState.currentEntry.filename}` : '',
+  base: () => wiState.currentEntry.content,
+  changed: editInputChanged,
+  reset: () => {
+    if (wiState.detailRefreshRequired) void reloadEditFromLatest({discard: true});
+    else resetEditInput();
+  }
+});
+
+export const answerDraft = bindFieldDraft({
+  control: byId('answer-input'), before: byId('answer-row'), attachments: answerAttachments,
+  key: () => answerableEntry(wiState.currentEntry) ? answerDraftTarget(wiState.currentEntry).key : '',
+  base: () => wiState.currentEntry.thread === true ? wiState.currentEntry.posts?.at(-1)?.id ?? '' : wiState.currentEntry.answer || '',
+  changed: answerInputChanged,
+  reset: () => {
+    resetAnswerInput();
+    restoreAnswerDraft();
+    syncDetailMutationAvailability();
+  }
 });
 
 // 書き換え中の投稿だけが参照する添付の名前を返す。エージェントやほかの投稿の添付は含めない。 pyfltr: allow-comment
@@ -89,80 +117,6 @@ function detailReturnTarget() {
   ]
     .find(button => !button.hidden);
   return emptyAction || byId('search-input');
-}
-
-function formatMetadataValue(value) {
-  if (value !== null && typeof value === 'object') return JSON.stringify(value, null, 2);
-  return value === null ? 'null' : String(value);
-}
-
-function formatMetadataKey(key) {
-  if (key && typeof key === 'object' && !Array.isArray(key) &&
-      typeof key.type === 'string' && Object.prototype.hasOwnProperty.call(key, 'value')) {
-    if (key.type === 'str') return String(key.value);
-    return `${key.type}: ${formatMetadataValue(key.value)}`;
-  }
-  return String(key);
-}
-
-function metadataEntries(entry) {
-  const result = entry.frontmatter_entries.map(item => ({key: item.key, value: item.value}));
-  for (const key of ['target_repo', 'target_branch', 'source']) {
-    if (!result.some(item => item.key?.type === 'str' && item.key.value === key) &&
-        entry[key] !== undefined && entry[key] !== null) {
-      result.push({key: {type: 'str', value: key}, value: entry[key]});
-    }
-  }
-  return result;
-}
-
-function appendMetadataItem(metadata, label, value, entry) {
-  if (value === undefined) return;
-  const item = document.createElement('div');
-  item.className = 'metadata-item';
-  const term = document.createElement('dt');
-  term.textContent = label;
-  const definition = document.createElement('dd');
-  if (label === 'depends_on' && Array.isArray(value)) {
-    if (!value.length) definition.textContent = 'なし';
-    for (const filename of value) {
-      const line = document.createElement('div');
-      if (typeof filename === 'string' && filename !== entry.filename) line.append(wiLink(filename));
-      else line.textContent = formatMetadataValue(filename);
-      definition.append(line);
-    }
-  } else if (label === 'target_repo' && typeof value === 'string') {
-    definition.textContent = repositoryName(entry?.target_repo_id || value, value);
-    definition.title = value;
-  } else {
-    // pyfltr: allow-comment 空白を含まない英数字だけの値（日時・ホスト名・キーなど）は識別子として途中で折らない。
-    const text = formatMetadataValue(value);
-    if (/^[\x21-\x7e]+$/.test(text)) definition.append(identifierElement(text));
-    else definition.textContent = text;
-    if (entry && label !== 'depends_on') linkWiReferences(definition, entry);
-  }
-  item.append(term, definition);
-  metadata.append(item);
-}
-
-// pyfltr: allow-comment キーと値の欄は`atk wi show`が出すfrontmatterと同じ値（日時は保存された形）で示す。
-function renderMetadata(entry, metadata) {
-  metadata.replaceChildren();
-  if (entry.answered === true || entry.answered === false) {
-    appendMetadataItem(metadata, 'answered', entry.answered);
-  }
-  if (entry.owner) appendMetadataItem(metadata, 'owner', ownerText(entry.owner));
-  const items = metadataEntries(entry);
-  for (const item of items) {
-    const key = item.key;
-    if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
-    if (entry.source === 'process-loop' && key?.type === 'str' &&
-        ['proposal_id', 'proposal_fingerprint'].includes(key.value)) continue;
-    appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
-  }
-  if (entry.updated_at && !items.some(({key}) => key?.type === 'str' && key.value === 'updated_at')) {
-    appendMetadataItem(metadata, 'updated_at', formatCliTime(entry.updated_at));
-  }
 }
 
 function renderAttachmentReferences(content, entry) {
@@ -441,7 +395,7 @@ function renderAnswerChoices(entry) {
     button.textContent = value;
     button.addEventListener('click', () => {
       byId('answer-input').value = value;
-      syncDetailMutationAvailability();
+      byId('answer-input').dispatchEvent(new Event('input', {bubbles: true}));
       byId('answer-input').focus();
     });
     return button;
@@ -492,6 +446,7 @@ export function displaySentAnswer(entry, message) {
   wiState.editingPostId = '';
   resetAnswerInput();
   displayEntry(entry);
+  restoreAnswerDraft();
   showThreadEnd();
   announceDetail(message);
   byId('answer-input').focus();
@@ -534,6 +489,7 @@ export function displayEntry(entry) {
   const changed = sameEntry && answerInputChanged();
   const saved = changed && answerSavedIn(entry);
   const keepTypedAnswer = changed && !saved;
+  if (saved) answerDraft.forget();
   // 書き換え中の投稿が最後でなくなれば、残した入力は新しい投稿になる。 pyfltr: allow-comment
   if (!sameEntry || saved || entry.answer_editable !== true || entry.posts?.at(-1)?.id !== wiState.editingPostId) {
     wiState.editingPostId = '';
@@ -559,6 +515,7 @@ export function displayEntry(entry) {
   renderDetailView(entry, byId);
   refreshCooldownDisplays();
   setDetailMode('view');
+  if (!sameEntry) restoreAnswerDraft();
   updateCurrentRowSelection();
   if (entrySelectionFromUrl()) history.replaceState({atkEntry: true}, '', entryPageUrl(entry));
 }
@@ -627,8 +584,7 @@ export function invalidateDeleteConfirmation() {
 const DELETE_RECONFIRM_MESSAGE =
   '外部更新により削除確認を閉じました。詳細を確認し、削除操作をやり直してください。';
 export const DETAIL_CONFLICT_RECOVERY =
-  '未保存の入力があれば、閉じる前にコピーして退避してください。' +
-  '詳細を開き直し、最新の内容へ必要な変更だけを反映して保存してください。';
+  '詳細を開き直して最新の内容を読み、操作をやり直してください。書きかけの入力は残ります。';
 
 export const EDIT_CONFLICT_RECOVERY =
   '本文の入力はコピーして退避してください。' +
@@ -655,15 +611,14 @@ function detailInputChanged() {
 export function closeIdleDetailForNotification() {
   if (!byId('detail-dialog').open || document.querySelectorAll('dialog[open]').length !== 1) return;
   if (wiState.detailMutationPending || wiState.waitingMovePending || detailInputChanged()) return;
-  closeDetailDialog({updateUrl: false, force: true});
+  closeDetailDialog({updateUrl: false});
 }
 
-export function closeDetailDialog({updateUrl = true, force = false} = {}) {
+export function closeDetailDialog({updateUrl = true} = {}) {
   const detailDialog = byId('detail-dialog');
   const deleteDialog = byId('delete-dialog');
   const hadOpenDialog = detailDialog.open || deleteDialog.open;
   if (!hadOpenDialog && !wiState.currentEntry) return;
-  if (!force && detailInputChanged() && !window.confirm('変更した入力を破棄しますか？')) return;
   setUpdateError('wi', 'detail');
   closeWiReferences();
   const returnTarget = detailReturnTarget();
@@ -770,7 +725,7 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
       setTextMessage('detail-alert', '項目が削除されました。入力は残っています。必要なら控えてから、閉じるかほかの項目へ移ってください。');
       return;
     }
-    closeDetailDialog({force: true});
+    closeDetailDialog();
     reportDeletedEntry(filename, {reloadList: false});
     return;
   }
@@ -844,10 +799,33 @@ function restoreDetailNotices(entry, deleteConfirmationInvalidated) {
 
 export function enterEdit() {
   if (!wiState.currentEntry) return;
+  resetEditInput();
+  setDetailMode('edit');
+  restoreEditDraft();
+  byId('edit-content').focus();
+}
+
+function resetEditInput() {
   byId('edit-content').value = wiState.currentEntry.content;
   editAttachments.reset(wiState.currentEntry);
+  editDraft.hide();
+}
+
+// 書いた後に項目が変わっていたら、書き始めた内容を元に編集していることにし、最新の内容を読み込むまで保存を止める。 pyfltr: allow-comment
+function restoreEditDraft() {
+  const entry = wiState.currentEntry;
+  const draft = editDraft.read();
+  if (!draft) return;
+  if (editDraftSaved(entry, draft)) {
+    editDraft.forget();
+    return;
+  }
+  editDraft.restore(draft, entry);
+  if (draft.base === entry.content) return;
+  wiState.currentEntry = {...entry, content: draft.base};
+  wiState.detailRefreshRequired = true;
   setDetailMode('edit');
-  byId('edit-content').focus();
+  setTextMessage('detail-alert', '外部で項目が更新されました。' + EDIT_CONFLICT_RECOVERY);
 }
 
 // 添付だけが外部で変わって保存を拒否された編集へ、最新の添付を取り込む。 pyfltr: allow-comment
@@ -863,10 +841,10 @@ function editInputChanged() {
 }
 
 // 外部の更新で保存を止めた編集を、添付の変更を持ったまま最新の内容から続ける。 pyfltr: allow-comment
-export async function reloadEditFromLatest() {
+export async function reloadEditFromLatest({discard = false} = {}) {
   const entry = wiState.currentEntry;
   if (!entry || byId('edit-panel').hidden) return;
-  if (byId('edit-content').value !== entry.content && !window.confirm('入力した本文を最新の内容に置き換えますか？')) return;
+  if (!discard && byId('edit-content').value !== entry.content && !window.confirm('入力した本文を最新の内容に置き換えますか？')) return;
   const sessionGeneration = wiState.detailSessionGeneration;
   const current = () => sessionGeneration === wiState.detailSessionGeneration && !byId('edit-panel').hidden;
   let latest;
@@ -881,10 +859,13 @@ export async function reloadEditFromLatest() {
   wiState.detailOriginKey = entryKey(latest);
   wiState.detailRefreshRequired = false;
   byId('edit-content').value = latest.content;
-  editAttachments.load(latest);
+  if (discard) editAttachments.reset(latest);
+  else editAttachments.load(latest);
+  editDraft.hide();
   setTextMessage('detail-alert', '');
   renderDetailView(latest, byId);
   setDetailMode('edit');
+  editDraft.store();
   byId('edit-content').focus();
 }
 
@@ -904,6 +885,22 @@ function resetAnswerInput() {
   markUnedited(byId('answer-input'));
   setFieldError(byId('answer-input'), byId('answer-input-error'), '');
   answerAttachments.reset(wiState.currentEntry);
+  answerDraft.hide();
+}
+
+// 回答欄を開いた時と、書き換えの前後で、その欄の書きかけを戻す。 pyfltr: allow-comment
+function restoreAnswerDraft() {
+  const entry = wiState.currentEntry;
+  const draft = answerDraft.read();
+  if (!draft) return;
+  const {post} = answerDraftTarget(entry);
+  if (answerDraftSaved(entry, draft, post)) {
+    answerDraft.forget();
+    // 消せなかった時に同じ書きかけを読み続けないよう、次の書きかけがある時だけ続ける。 pyfltr: allow-comment
+    if (answerDraftTarget(entry).post !== post) restoreAnswerDraft();
+    return;
+  }
+  answerDraft.restore(draft, entry, answerDraftDetail(entry, draft, post));
 }
 
 // 入力が`entry`に保存済みかを返す。会話形式では、`base`になかった同じ文の自分の投稿があれば保存済みとみなす。 pyfltr: allow-comment
@@ -922,17 +919,17 @@ export function answerSavedIn(entry, base = wiState.currentEntry) {
 function enterAnswerEdit() {
   const entry = wiState.currentEntry;
   if (!entry || entry.answer_editable !== true || wiState.detailRefreshRequired || wiState.detailMutationPending) return;
-  if (answerInputChanged() && !window.confirm(`入力した${answerWord(entry)}を破棄しますか？`)) return;
   wiState.editingPostId = entry.posts.at(-1).id;
   resetAnswerInput();
+  restoreAnswerDraft();
   setDetailMode('view');
   byId('answer-input').focus();
 }
 
 function cancelAnswerEdit() {
-  if (answerInputChanged() && !window.confirm('変更した入力を破棄しますか？')) return;
   wiState.editingPostId = '';
   resetAnswerInput();
+  restoreAnswerDraft();
   setDetailMode('view');
   byId('edit-answer-button')?.focus();
 }
@@ -941,6 +938,8 @@ export function enterUserComment() {
   if (!wiState.currentEntry || wiState.currentEntry.user_comment_editable !== true) return;
   byId('user-comment-input').value = wiState.currentEntry.user_comment || '';
   setDetailMode('user-comment');
+  commentDraft.hide();
+  restoreCommentDraft();
   byId('user-comment-input').focus();
 }
 
@@ -949,28 +948,23 @@ export function enterDecision(action) {
   if (action === 'reject' && wiState.currentEntry.kind !== 'awi') return;
   byId('decision-note').value = '';
   setDetailMode(`decide-${action}`);
+  decisionDraft.hide();
+  restoreDecisionDraft();
   byId('decision-note').focus();
 }
 
-// 編集や採否をやめて閲覧へ戻る。会話では、その間に届いた更新をここで表示し、書きかけを続けて送れるようにする。 pyfltr: allow-comment
+// 編集や採否をやめて閲覧へ戻る。書きかけは残るため、その間に届いた更新をここで表示する。 pyfltr: allow-comment
 function returnToView() {
   setDetailMode('view');
-  if (!wiState.detailRefreshRequired || wiState.currentEntry.thread !== true) return;
+  if (!wiState.detailRefreshRequired) return;
   setTextMessage('detail-alert', '');
   void reloadOpenDetailFromExternalChange();
 }
 
 function cancelDetailEdit() {
-  const entry = wiState.currentEntry;
-  if (!entry) return;
+  if (!wiState.currentEntry) return;
   const editing = !byId('edit-panel').hidden;
-  const unsaved = editing ? editInputChanged() :
-    byId('user-comment-input').value !== (entry.user_comment || '');
-  if (unsaved && !window.confirm('変更した入力を破棄しますか？')) return;
   clearDetailInputFailure(editing ? 'edit' : 'user-comment');
-  if (editing && wiState.detailRefreshRequired) {
-    setTextMessage('detail-alert', '外部で項目が更新されました。' + DETAIL_CONFLICT_RECOVERY);
-  }
   returnToView();
   const origin = byId(editing ? 'edit-button' : 'user-comment-button');
   if (!editing) byId('detail-more').open = true;
@@ -978,7 +972,6 @@ function cancelDetailEdit() {
 }
 
 byId('cancel-decision-button').addEventListener('click', () => {
-  if (byId('decision-note').value !== '' && !window.confirm('変更した入力を破棄しますか？')) return;
   const action = byId('decision-panel').dataset.action;
   clearDetailInputFailure(`decide-${action}`);
   returnToView();
