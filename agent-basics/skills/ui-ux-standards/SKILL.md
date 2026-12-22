@@ -24,6 +24,7 @@ description: >
 - HTML・CSS・クライアントJSによるWeb画面・単体HTMLの実装とWeb性能（CWV）改善は、`agent-basics:ui-ux-standards/references/web-ui.md`を読む。
   WCAG規格表と実装例は`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`にある。
 - 不要な装飾例・UI設計用語・WCAG/CWV基準値は`agent-basics:ui-ux-standards/references/ui-ux-topics.md`を読む。
+- 画面を作る前に開く資料は`agent-basics:ui-ux-standards/references/ui-ux.md`にある。
 - 外部類例の出典と業務画面の文字・余白・遷移時間の起点は`agent-basics:ui-ux-standards/references/ui-ux.md`、ロゴ描画条件の例は`agent-basics:ui-ux-standards/references/logo-quality.md`を読む。
 
 ## 作成時の判断
@@ -31,6 +32,10 @@ description: >
 配置を描きながら情報と操作を足していくと、足した操作が既存の群の外に置かれたり、状態ごとに部品の外寸が変わったりして、不統一や操作のしにくさが生じやすい。
 画面を作る・変える担当は、次の順に決めてから配置を描き、後の段で無理が出たら前の段へ戻って決め直す。
 画面の計画と委譲には各段の結論を書くと、実装担当とレビュー担当が同じ前提で判断できる。
+
+本書の条文は参考資料の要約で、余白のそろえ方などの細部は条文だけでは伝わりにくい。
+配置を描く前に、`agent-basics:ui-ux-standards/references/ui-ux.md`「画面を作る前に開く資料」から課題に合うものの元の本文と画像を開き、ユーザーが渡した参考、選んだ案、これまでの指摘の全文も開く。
+描いた後は、それらと画面を並べて見比べ、差を直す。
 
 1. 使う人の目的と代表作業: 使う人の知識・併用手段（CLI・通知等の語彙を言い換えない）・対処可能な状態を先に定める。
    代表作業の開始から結果確認までを新旧比較して常用操作の移動負担を抑え、複数段作業の中断再開位置を決める（新旧切替引数の追加や負担の転嫁は避ける）。

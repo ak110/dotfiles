@@ -64,7 +64,7 @@ startup_documents:
 
 ## 出力
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に沿い、以下の規定行だけを返す。
+起動時に届いた「返却形式の受け渡し」（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）に沿い、以下の規定行だけを返す。
 長い返却は自分のmanaged-tempに同じ内容を保存し、読み戻して次の2行で渡せる。
 
 ```text

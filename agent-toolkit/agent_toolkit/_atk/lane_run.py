@@ -509,27 +509,32 @@ class _Run:
 
         return self.claude(name, "sonnet", prompt, resume=resume, check=check)
 
-    def verification(self) -> _Verification:
-        """プロジェクトが統合の前に求める検証のargvを返す。定めがなければ空。  pyfltr: allow-comment"""
+    def verification(self, *, integrating: bool = False) -> _Verification:
+        """プロジェクトが統合の前に求める検証のargvを返す。定めがなければ空。
+
+        `integrating`では、統合先を取り込んだ後の検証（`integration-verification`、なければ`verification`）を返す。
+        pyfltr: allow-comment
+        """
         path = self.worktree / "pyproject.toml"
         if not path.is_file():
             return _Verification([], None)
         tool = tomllib.loads(path.read_text(encoding="utf-8")).get("tool", {})
         settings = tool.get("agent-toolkit", {}).get("lane-run", {})
-        argv = settings.get("verification", [])
+        name = "integration-verification" if integrating and "integration-verification" in settings else "verification"
+        argv = settings.get(name, [])
         retry_code = settings.get("verification-retry-exit-code")
         if retry_code is not None and (type(retry_code) is not int or not 1 <= retry_code <= 125):
             raise ValueError(Check.MISTAKE.explain("verification-retry-exit-codeは1〜125の整数で指定する"))
         if not isinstance(argv, list) or not all(isinstance(value, str) and value for value in argv):
             raise ValueError(
-                Check.MISTAKE.explain("[tool.agent-toolkit.lane-run]のverificationは空でない文字列のargv配列で指定する")
+                Check.MISTAKE.explain(f"[tool.agent-toolkit.lane-run]の{name}は空でない文字列のargv配列で指定する")
             )
         command = [self.target.removeprefix("refs/heads/") if value == "{target_branch}" else value for value in argv]
         return _Verification([*command, self.git("merge-base", self.target, "HEAD")] if command else [], retry_code)
 
-    def run_verification(self) -> _VerificationFailure | None:
+    def run_verification(self, *, integrating: bool = False) -> _VerificationFailure | None:
         """今のHEADで検証を実行し、失敗した時だけ出力の末尾と全文の所在を返す。  pyfltr: allow-comment"""
-        command, retry_code = self.verification()
+        command, retry_code = self.verification(integrating=integrating)
         if not command:
             return None
         path = self.output_path(".log")
@@ -755,7 +760,12 @@ class _Run:
             if not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
                 self.merge("integrate", self.target, "統合先")
             head = self.git("rev-parse", "HEAD")
-            if head != approved and (failure := self.run_verification()):
+            # 専用の検証は、レビューの前に確かめていない内容を含むため、合格したHEADのままでも実行する。  pyfltr: allow-comment
+            unverified = head != approved or self.verification(integrating=True) != self.verification()
+            if unverified and (failure := self.run_verification(integrating=True)):
+                # 順番を待つ検証の間に統合先が進んだ時は、取り込み直して検証する。  pyfltr: allow-comment
+                if failure.retry_same_head and not lane_records.is_ancestor(self.worktree, self.target, "HEAD"):
+                    continue
                 status = "は判定待ち" if failure.retry_same_head else "が失敗した"
                 raise _Blocked("integrate", "other", f"統合先を取り込んだ後の検証{status}: {failure.detail}")
             reviewed = ["--reviewed-head", head]
@@ -871,6 +881,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "そのまま取り込めない項目は、理由を報告に載せて外す。"
             "検証は、作業ツリーのpyproject.tomlの[tool.agent-toolkit.lane-run]のverification（argv配列）の末尾に"
             "統合先との分岐点のOIDを付けて実行する。{target_branch}は統合先に展開する。"
+            "integration-verificationがあれば、統合先を取り込んだ後はverificationの代わりにそれを実行する。"
             "verification-retry-exit-codeに指定した終了値は判定待ちとして同じHEADを再検証する。"
             "検証の定めがなければ、通常AWIでは省き、マージ用AWIでは取り込まずに止まる。"
             "止まった後に同じコマンドを実行すると、終えた工程を繰り返さずに続ける。"

@@ -1,7 +1,8 @@
 """レーンの候補が統合の前に要る検証を続けて実行する。  pyfltr: allow-comment
 
 `atk run-script lane-run`が、レビューの前と、統合先を取り込んだ後に呼ぶ（`pyproject.toml`の`[tool.agent-toolkit.lane-run]`）。
-Pythonファイルか役割文書を変えた候補は、CI全体の成功記録が無い時に候補のCIを通す。
+レビューの前は手元の検査までとし、手元で確かめられない変更だけを候補のCIに通す。
+統合先を取り込んだ後（`--integration`）は、統合の順番を待って候補のCI全体を通す。
 """
 
 import argparse
@@ -10,12 +11,13 @@ import sys
 
 import ci_candidate
 import pyfltr_precommit
-import verification_records
 from agent_toolkit import wait_ci
 from agent_toolkit._git import command as git
 from agent_toolkit._git.commit_format import verify_publication_candidate
 
 _RETRY_CI = 75
+_INTEGRATION_TIMEOUT = 3 * 60 * 60
+"""lane-runは判定待ちで止まるため、前のレーンのCIと統合が続く間も1回の起動で待てる秒数にする。  pyfltr: allow-comment"""
 
 
 def _candidate_ci(argv: list[str]) -> int:
@@ -30,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("base", help="統合先との分岐点のcommit。HEADの祖先を指定する。")
     parser.add_argument("--target-branch", default="develop", help="統合先のローカルブランチ。単独実行で省略するとdevelop。")
+    parser.add_argument(
+        "--integration", action="store_true", help="統合の順番を待ち、最新の統合先を取り込んだ候補をCI全体に通す。"
+    )
     args = parser.parse_args(argv)
     root, base = pathlib.Path.cwd(), args.base
     try:
@@ -41,8 +46,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"公開候補のcommit書式は未確認: {publication['reason']}", file=sys.stderr)
     if code := pyfltr_precommit.main(["--review-static", base]):
         return 1 if code == _RETRY_CI else code
-    if verification_records.head_without_impact_record(root, base) is not None:
-        return _candidate_ci([base])
+    if args.integration:
+        return _candidate_ci(["--timeout", str(_INTEGRATION_TIMEOUT)])
     return _candidate_ci(["--required-only", base])
 
 

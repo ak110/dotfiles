@@ -22,9 +22,10 @@
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
    レーン固有の検証は、統合時の検証も候補のCIも覆わない検証（受入の操作、候補のCIを通さない変更での画面試験など）とし、なければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
-   Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）の変更では、`--review-static`が成功した候補のCI全体を`scripts/ci_candidate.py`で通す。
+   `atk lane handoff`で公開担当へ渡すレーンは、手順2の`scripts/ci_candidate.py`と、統合時の検証（`--integration`）を実行しない。
+   CI全体は`atk lane handoff`が一時ブランチで通すため、`verification`にはレーン固有の検証だけを含める。
+   ほかのレーンは、実行レビューが収束した後に、候補のCI全体を手順2で通す。
    変更モジュールを使う試験はこのCIが実行するため、統合準備では手元で実行しない。
-   手順は`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」の手順4にある。
    その結果を`verification`へ含める（統合時の検証`--integration`は候補HEADの成功記録が無いと不合格にする。ただし変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
    担当は統合の種類によらず、レーン固有の検証を統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含める（`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」）。
    統合の種類で変わるのは、その後のCLIの実行だけである。
@@ -52,12 +53,24 @@
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たるときは、比較に依らず`integration_ready`の前に次を済ませる。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
    その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。
-   `atk run-script lane-run`のレーンでは、この候補のCIと手順2を`scripts/lane_candidate.py`がまとめて実行する。
-2. 手順1で候補のCI全体を通さない候補は、`integration_ready`の報告の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
-   統合先からの変更が、200件以上、`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかに当たれば候補のCI全体（約11分）を待ち、失敗したら同じレーンで直してから報告し、当たった条件を統合準備の記録へ残す。
+   `atk run-script lane-run`のレーンでは、手順2と、その前の`--review-static`を`scripts/lane_candidate.py --integration`がまとめて実行する。
+2. 実行レビューが収束したら、`integration_ready`の報告の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行する。
+   このコマンドは、変更にCI全体が要るかを判定し、要るレーンを統合先ごとに1本ずつ通す。
+   - CI全体が要るのは、統合先からの変更に、Pythonファイル、役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）、`.github/`、性能検査の基盤、Windowsだけで動く経路、更新経路のいずれかがある時か、変更が200件以上の時である。
+     当たらなければ、順番に並ばず終了0で返る。
+   - 終了2は、順番かCIの判定がまだ来ていないことを示す。
+     出力の`次の操作`に従い、同じ引数で再実行する。
+     順番が来た時に統合先が進んでいれば、取り込んで「合成直後の短い検査」と`--review-static`を通してから再実行する。
+   - 成功したら、順番を持ったまま、手順1の`--check-only`、報告、`atk lane integrate`まで続けて進める。
+     その間に、CI全体が要らない変更で統合先が進むことがある。
+     取り込んでから同じコマンドを再実行すると、変更ファイルが重ならない取り込みでは成功を引き継ぐ。
+   - 順番は、統合先へ入った時、CIが失敗した時、候補を直すcommitを足した時、`blocked`を報告した時、担当が終わった時に、次のレーンへ移る。
+     競合を手で解いた取り込みも、候補を直すcommitに数える。
+     手編集のない取り込みと、`.claude/skills/*/SKILL.md`だけの変更（`verified-digest`の更新など）では移らない。
+     直した時は、commitして実行レビューを受けてから、同じコマンドで並び直す。
    更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。
    手元の実環境汚染を防ぐため更新経路の修正は手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。
-   当たらなければpushせずに終了0で返り、待つ間に統合先を候補へmergeし直したら新しいHEADで再実行する。
+   並んだ時刻、順番が来た時刻、離れた時刻と理由は、Git共通ディレクトリの`dotfiles-verification-records/integration-turns.json`に残る。
    根拠は`docs/development/design-release.md`「公開前の検証」にある。
 
 ### 合成直後の短い検査
