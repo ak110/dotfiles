@@ -877,7 +877,9 @@ def _run_changes(args: argparse.Namespace) -> int:
     changes = review_eval_changes.load_changes(CASES_PATH)
     if unknown := sorted(set(args.case) - {change.id for change in changes}):
         raise _invalid_input(f"評価セットのchangesに無い題材ID: {', '.join(unknown)}")
-    reviewer = review_eval_changes.Reviewer(args.model, args.effort, args.norms, args.private_notes)
+    reviewer = review_eval_changes.Reviewer(
+        args.model, args.effort, args.norms, args.private_notes, args.judge_model or args.model
+    )
     selected = [change for change in changes if not args.case or change.id in args.case]
     results = review_eval_changes.run(selected, reviewer, _REPO, args.out, args.parallel)
     for result in results:
@@ -920,6 +922,7 @@ def main(argv: list[str] | None = None) -> int:
     ch.add_argument("--case", action="append", default=[], help="対象の題材ID（反復指定。省略時は全件）")
     ch.add_argument("--norms", type=pathlib.Path, default=_REPO, help="レビューの手順書を読む作業ツリー")
     ch.add_argument("--model", required=True)
+    ch.add_argument("--judge-model", help="同じ不具合かを判定するモデル（省略時は--model。モデルを比べる時は固定する）")
     ch.add_argument("--effort", default="medium")
     ch.add_argument("--parallel", type=int, default=2)
     ch.add_argument("--private-notes", type=pathlib.Path, default=pathlib.Path.home() / "private-notes")

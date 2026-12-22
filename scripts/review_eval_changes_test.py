@@ -59,7 +59,7 @@ def test_later_commits_are_not_in_the_copy_given_to_the_reviewer(tmp_path) -> No
     change = review_eval_changes.Change("x", oids[0], oids[1], wis, "壊れる", oids[2])
     out = tmp_path / "out"
     out.mkdir()
-    review_eval_changes._prepare(change, review_eval_changes.Reviewer("m", "medium", norms, notes), source, out)
+    review_eval_changes._prepare(change, review_eval_changes.Reviewer("m", "medium", norms, notes, "m"), source, out)
     assert (out / "repo/code.py").read_text(encoding="utf-8") == "change"
     assert (
         subprocess.run(["git", "-C", str(out / "repo"), "cat-file", "-e", oids[2]], capture_output=True, check=False).returncode

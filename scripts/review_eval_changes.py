@@ -44,24 +44,25 @@ _ENVIRONMENT = f"""比較の環境の条件:
 - 読者別探索と、検証結果の返却原本の照合は行わない。
 - 役割文書「出力」の規定行は、`report`に書く。
 """
-# 引数は、ホーム、題材のディレクトリ、claudeの実体、残りが実行するコマンド。  pyfltr: allow-comment
+# 引数は、ホーム、題材のディレクトリ、claudeの実体、uvの実体、残りが実行するコマンド。  pyfltr: allow-comment
 # OAuthの更新が失われないよう、`~/.claude`は元の場所を重ね、記録の入る下のディレクトリだけを空にする。  pyfltr: allow-comment
 _ISOLATE = r"""
 set -eu
-home=$1; case=$2; claude=$3; shift 3
+home=$1; case=$2; claude=$3; uv=$4; shift 4
 mount --make-rprivate /
 mount -t tmpfs none /mnt
 keep=/mnt/keep
 mkdir -p /mnt/review "$keep/claude" "$keep/uv" "$keep/share"
-touch "$keep/bin"
+touch "$keep/bin" "$keep/uvx"
 mount --bind "$home/.claude" "$keep/claude"
 mount --bind "$case" /mnt/review
 mount --bind "$claude" "$keep/bin"
+mount --bind "$uv" "$keep/uvx"
 [ ! -d "$home/.cache/uv" ] || mount --bind "$home/.cache/uv" "$keep/uv"
 [ ! -d "$home/.local/share/mise/installs" ] || mount --bind "$home/.local/share/mise/installs" "$keep/share"
 mount -t tmpfs none "$home"
 mkdir -p "$home/.claude" "$home/.cache/uv" "$home/.local/share/mise/installs" "$home/bin"
-touch "$home/bin/claude"
+touch "$home/bin/claude" "$home/bin/uv"
 mount --bind "$keep/claude" "$home/.claude"
 for directory in "$home"/.claude/*/; do
   [ -L "${directory%/}" ] || mount -t tmpfs none "$directory"
@@ -69,7 +70,8 @@ done
 mount --bind "$keep/uv" "$home/.cache/uv"
 mount --bind "$keep/share" "$home/.local/share/mise/installs"
 mount --bind "$keep/bin" "$home/bin/claude"
-umount "$keep/claude" "$keep/bin"
+mount --bind "$keep/uvx" "$home/bin/uv"
+umount "$keep/claude" "$keep/bin" "$keep/uvx"
 for name in uv share; do ! mountpoint -q "$keep/$name" || umount "$keep/$name"; done
 mount -t tmpfs none /tmp
 export TMPDIR=/tmp
@@ -96,6 +98,7 @@ class Reviewer:
     effort: str
     norms: pathlib.Path
     private_notes: pathlib.Path
+    judge_model: str
 
 
 def load_changes(path: pathlib.Path) -> list[Change]:
@@ -176,16 +179,24 @@ _REVIEW_SCHEMA = _object(
 _JUDGE_SCHEMA = _object(same={"type": "array", "items": {"type": "integer"}}, reason=_TEXT)
 
 
+def _executables() -> tuple[pathlib.Path, pathlib.Path]:
+    """隔離した場所へ重ねる`claude`と`uv`の実体を返す。  pyfltr: allow-comment"""
+    # `uv run`が自分の実体のパスを`UV`へ入れる。PATHにあるmiseの中継は、隔離した場所で動かない。  pyfltr: allow-comment
+    found = {"claude": shutil.which("claude"), "uv": os.environ.get("UV") or shutil.which("uv")}
+    if missing := [name for name, path in found.items() if path is None or not pathlib.Path(path).is_file()]:
+        raise RuntimeError(f"{'と'.join(missing)}が見つからない。導入してPATHを通してからやり直す")
+    return pathlib.Path(str(found["claude"])).resolve(), pathlib.Path(str(found["uv"])).resolve()
+
+
 def _claude(
     directory: pathlib.Path, name: str, prompt: str, schema: dict[str, Any], reviewer: Reviewer, *, tools: str, system: str = ""
 ) -> dict[str, Any]:
     """隔離した場所で`claude -p`を1回動かし、記録を残して、結果のイベントを返す。  pyfltr: allow-comment"""
     home = pathlib.Path.home()
-    claude = shutil.which("claude")
-    if claude is None:
-        raise RuntimeError("claudeが見つからない。Claude Codeを導入し、PATHを通してからやり直す")
+    claude, uv = _executables()
+    model = reviewer.judge_model if name == "judge" else reviewer.model
     command = [
-        *("claude", "-p", prompt, "--model", reviewer.model, "--effort", reviewer.effort),
+        *("claude", "-p", prompt, "--model", model, "--effort", reviewer.effort),
         *("--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--tools", tools),
         *("--allowedTools", tools, "--output-format", "stream-json", "--verbose"),
         *("--max-budget-usd", str(_MAX_USD), "--json-schema", json.dumps(schema)),
@@ -194,14 +205,13 @@ def _claude(
     environment = {
         key: value for key, value in os.environ.items() if not key.startswith(("CLAUDE", "AGENT_TOOLKIT", "AI_AGENT", "GIT_"))
     }
-    # `uv run`が自分の実体のパスを`UV`へ入れる。miseの中継は隔離した場所で動かない。  pyfltr: allow-comment
-    uv = [str(pathlib.Path(environment["UV"]).parent)] if "UV" in environment else []
-    environment["PATH"] = os.pathsep.join([str(home / "bin"), *uv, "/usr/local/bin", "/usr/bin", "/bin"])
+    environment.pop("UV", None)
+    environment["PATH"] = os.pathsep.join([str(home / "bin"), "/usr/local/bin", "/usr/bin", "/bin"])
     # 担当が動かす試験で、同じホストのほかの作業を遅らせない。  pyfltr: allow-comment
     environment["PYTEST_XDIST_AUTO_NUM_WORKERS"] = "2"
     result = subprocess.run(
         ["nice", "-n", "19", "unshare", "-Urm", "bash", "-c", _ISOLATE, "isolate"]
-        + [str(home), str(directory), str(pathlib.Path(claude).resolve()), *command],
+        + [str(home), str(directory), str(claude), str(uv), *command],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -268,6 +278,7 @@ def summarize(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
 def run(
     changes: Sequence[Change], reviewer: Reviewer, repo: pathlib.Path, out: pathlib.Path, parallel: int
 ) -> list[dict[str, Any]]:
+    _executables()
     out.mkdir(parents=True)
     with concurrent.futures.ThreadPoolExecutor(parallel) as pool:
         return list(pool.map(lambda change: evaluate(change, reviewer, repo, out), changes))
