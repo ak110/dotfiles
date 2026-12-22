@@ -17,9 +17,6 @@ from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 PORTABLE_PLAN_PREFIX = "$(atk config get private_notes)/"
 """キューmetadataの`plan_file`と、計画本文に残る既存参照で受理する固定可搬接頭辞。"""
 
-PLAN_ADJUNCT_REFERENCE_PREFIX = "~/.claude/plans/"
-"""計画本文が同じ計画に属する付属ファイルを参照する固定接頭辞。"""
-
 NEW_PLANS_DIRECTORY: Literal["plans"] = "plans"
 
 WI_PROCESSING_LISTS_DIRECTORY: Literal["wi-processing-lists"] = "wi-processing-lists"

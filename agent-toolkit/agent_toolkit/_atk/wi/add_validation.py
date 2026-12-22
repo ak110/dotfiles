@@ -67,11 +67,6 @@ _EMPTY_AWI_ERROR = "AWI本文が実質空です"
 
 _EMPTY_AWI_NEXT_ACTION = "本文を記入して再投入する"
 
-"""観測した欠陥を起点とする通常AWIだけが持つH2見出し。
-
-起点が観測した欠陥かは本文から機械判定できないため、必須集合へ加えず、置いた場合の順序と非空だけを判定する。
-"""
-
 
 def parse_entry_message(message: str, *, entry_type: str, check_thread: bool = True) -> tuple[dict[str, object], str]:
     """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。
