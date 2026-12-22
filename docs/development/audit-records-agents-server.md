@@ -65,9 +65,13 @@ codex-cli 0.163.0の`codex app-server generate-json-schema --out <保存先>`で
 
 ## agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日
 
-2026年12月22日、Claude Code 2.1.355の`claude-opus-5-6`（`medium`）で、済んだ`reader-fit-review`と`wi-draft-review`を3件ずつ、当時の入力とリポジトリに戻し、文を付けた時と付けない時を1回ずつ動かした。
+2026年12月22日、Claude Code 2.1.355の`claude-opus-5-6`（`medium`）で、済んだ`reader-fit-review`と`wi-draft-review`を3件ずつ、当時の入力とリポジトリに戻した。
+`FOCUSED_READING_NOTICE`の文を付けた時と付けない時を1回ずつ動かした。
 コストの合計は6.94ドルから5.45ドルへ22%下がり、6件とも下がった。
-採用された指摘16個の見落としは、どちらも4個だった。
+採用された指摘16個の見落としは、どちらも4個だった（両方が見落としたもの1個、片方だけが見落としたもの3個ずつ）。
+採用の条件は、動かす前に、合計が10%以上下がること、4件以上で下がること、見落としの数が増えないことと決めた。
+試行では文を依頼の一番上へそのまま置いた。
+製品では配布元の案内の要素の中の先頭へ置いており、この位置での効果は比べていない。
 判定に使わなかった先行の6件では、合計が20%下がり、見落としは11個のうち付けない時5個、付けた時3個だった。
 `process-loop-audit`・`add-wi`・`uwi-question-review`では比べていない。
 起動時の共通の指示とhookは外して比べた。

@@ -179,7 +179,8 @@
   効果不足だった`f0152da296`の省略後の回復手順だけでは、複数資料の合算による取り直しが残ったためである。
   役割が要る資料と節を決め、サーバーは取得前に見積もりにくい区切りだけを原本から求める（値と記憶の理由は`launch_prompts.py`の`_READING_BYTES`と`_reading_ranges`）。
 - 読む範囲を限定する文: 記録と文書を読む5つの役割（`launch_prompts.py`の`FOCUSED_READING_ROLES`）をClaudeで起動する時だけ、依頼の先頭の配布元の案内に、出力を小さくし要る所だけを読むよう求める文を置く。
-  過去のレビューのやり直しで、採用された指摘の見落としを増やさずにコストが下がったためである（観測は[audit-records-agents-server.md](audit-records-agents-server.md)「launch_prompts.py：読む範囲を限定する文：2026年12月22日」）。
+  `reader-fit-review`と`wi-draft-review`は、過去のレビューのやり直しで、採用された指摘の見落としを増やさずにコストが下がったためである（観測は[audit-records-agents-server.md](audit-records-agents-server.md)「launch_prompts.py：読む範囲を限定する文：2026年12月22日」）。
+  `process-loop-audit`・`add-wi`・`uwi-question-review`は比べていないが、同じく記録と文書を読んで短い結論を返す仕事なので含め、`process-loop-audit`は反映の前後のコストと指摘の件数で確かめる。
   `exec`と`exec-review`は、文の出所の案内がコードの仕事には勧めていないので外す。
   Codexなどほかのエンジンは、効果を確かめていないので外す。
   役割文書ごとに同じ文を書く案は、保守箇所が増え、エンジンで分けられないため採らない。
