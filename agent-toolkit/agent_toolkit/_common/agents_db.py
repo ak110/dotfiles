@@ -27,6 +27,8 @@ AGENT_ENV = "AGENT_TOOLKIT_RUNNER_AGENT"
 """runnerが担当のCLIへ、担当自身のIDを渡す環境変数。子の起動と通知の宛先に使う。  pyfltr: allow-comment"""
 RUN_ENV = "AGENT_TOOLKIT_RUNNER_RUN"
 """runnerの1回の実行の識別子。落ちたrunnerが残したプロセスを見分ける印に使う。  pyfltr: allow-comment"""
+WITHHELD_ENV = "AGENT_TOOLKIT_RUNNER_WITHHELD"
+"""DBに残さない資格情報を、起動した側がrunnerへ直接渡す環境変数。JSONの名前と値。  pyfltr: allow-comment"""
 
 type State = Literal["starting", "active", "done", "closed"]
 type Kind = Literal["start", "send", "interrupt", "close", "result", "notice"]
@@ -186,12 +188,14 @@ def create(
     plugin_root: str,
     launch: Mapping[str, Any],
     row: Mapping[str, Any],
+    steward_after: float | None = None,
 ) -> int:
+    """担当と最初の依頼を足す。`steward_after`は、起動した側がrunnerを始める時に、常駐が待つ時刻。  pyfltr: allow-comment"""
     with transaction(connection):
         moment = now()
         connection.execute(
             "INSERT INTO agents(id, owner_root, owner_writer, launcher, parent_id, cwd, caller, plugin_root, state,"
-            " row, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,'starting',?,?,?)",
+            " row, retry_at, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,'starting',?,?,?,?)",
             (
                 agent_id,
                 owner_root,
@@ -202,6 +206,7 @@ def create(
                 json.dumps(caller, ensure_ascii=False),
                 plugin_root,
                 json.dumps(row, ensure_ascii=False),
+                steward_after,
                 moment,
                 moment,
             ),
@@ -233,6 +238,7 @@ def post(
     body: Mapping[str, Any],
     *,
     dedup_key: str | None = None,
+    steward_after: float | None = None,
 ) -> int | None:
     """依頼を1行足す。同じ`dedup_key`があれば足さず、先の依頼の番号を返す。  pyfltr: allow-comment
 
@@ -246,6 +252,8 @@ def post(
             previous = connection.execute("SELECT id FROM messages WHERE dedup_key=?", (dedup_key,)).fetchone()
             if previous is not None:
                 return previous["id"]
+        if steward_after is not None and selected["state"] == "done":
+            connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
         return _insert(connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key)
 
 
@@ -402,20 +410,23 @@ def finish_turn(
             (state, json.dumps(row, ensure_ascii=False), now(), agent_id),
         )
         if result is not None:
-            connection.execute(
-                "INSERT OR IGNORE INTO messages(agent_id, kind, body, turn_seq, dedup_key, created_at) VALUES(?,?,?,?,?,?)",
-                (
-                    agent_id,
-                    "result",
-                    json.dumps(result, ensure_ascii=False),
-                    turn_seq,
-                    f"result:{agent_id}:{turn_seq}",
-                    now(),
-                ),
-            )
+            _add_result(connection, agent_id, turn_seq, result)
         _answer(connection, answers or {})
         if state == "closed":
             _refuse_open_requests(connection, agent_id)
+
+
+def add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, result: Mapping[str, Any]) -> None:
+    """次のturnが始まった後に分かった、前のturnの結果を足す。  pyfltr: allow-comment"""
+    with transaction(connection):
+        _add_result(connection, agent_id, turn_seq, result)
+
+
+def _add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, result: Mapping[str, Any]) -> None:
+    connection.execute(
+        "INSERT OR IGNORE INTO messages(agent_id, kind, body, turn_seq, dedup_key, created_at) VALUES(?,?,?,?,?,?)",
+        (agent_id, "result", json.dumps(result, ensure_ascii=False), turn_seq, f"result:{agent_id}:{turn_seq}", now()),
+    )
 
 
 def owned(connection: sqlite3.Connection, owner_root: str, owner_writer: str | None = None) -> list[sqlite3.Row]:

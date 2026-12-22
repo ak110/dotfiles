@@ -91,10 +91,11 @@ def test_environment_points_to_the_storage_of_the_caller(monkeypatch: pytest.Mon
     monkeypatch.setenv(agents_db.AGENT_ENV, "a2-parent")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
     caller = runtime_environment.CallerContext({storage_locations.STORAGE_ROOT_ENV: "/caller"}, tmp_path)
+    monkeypatch.setenv(agents_db.WITHHELD_ENV, "{}")
     with runtime_environment.bind(caller):
         environment = steward._environment()
     assert environment[storage_locations.STORAGE_ROOT_ENV] == "/caller"
-    assert not environment.keys() & {agents_db.AGENT_ENV, "ANTHROPIC_API_KEY"}
+    assert not environment.keys() & {agents_db.AGENT_ENV, agents_db.WITHHELD_ENV, "ANTHROPIC_API_KEY"}
 
 
 def test_real_steward_and_runner_answer_a_request(monkeypatch: pytest.MonkeyPatch) -> None:

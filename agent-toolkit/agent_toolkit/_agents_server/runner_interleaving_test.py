@@ -29,7 +29,7 @@ from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "") == "all"
 _MUTANT = interleaving_mutants.selected(
     "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
-    ("resend-taken", "drop-late-send", "leave-open-on-close", "consume-before-print"),
+    ("resend-taken", "drop-late-send", "leave-open-on-close", "consume-before-print", "drop-previous-result"),
 )
 _AGENT = "a2-model"
 _MAX_RUNS = 8
@@ -50,6 +50,8 @@ class _World:
     arrives: int
     kill_at: int | None
     executed: Counter[str] = dataclasses.field(default_factory=Counter)
+    finished: list[str] = dataclasses.field(default_factory=list)
+    """終わったturnの返答。続きの指示で作り直した返答は、前の返答を兼ねるので、そこで空に戻す。  pyfltr: allow-comment"""
     boundary: int = 0
     dead: bool = False
     arrived: bool = False
@@ -106,6 +108,8 @@ class _World:
 
     def deliver(self, prompt: str) -> None:
         self.alive()
+        if runner._CONTINUE in prompt:
+            self.finished.clear()
         self.executed.update(token for token in _TOKENS if token in prompt)
         with self.record.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"type": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n")
@@ -162,7 +166,9 @@ class _Engine(FakeBackend):
             session.touch()
             await self._notify()
         if session.status == "running" and not self.world.dead:
-            _complete(session, message="、".join(sorted(self.world.executed)))
+            message = "、".join(sorted(self.world.executed))
+            _complete(session, message=message)
+            self.world.finished.append(message)
             await self._notify()
 
     async def _notify(self) -> None:
@@ -295,6 +301,8 @@ def _violations(world: _World) -> list[str]:
         shown = results[-1]["agent_message"] if results else ""
         if missing := [token for token in world.executed if token not in shown]:
             found.append(f"性質3: 実行した依頼の結果が届かない {missing}")
+        if lost := Counter(world.finished) - Counter(result["agent_message"] for result in results):
+            found.append(f"性質3: 次のturnの前に終わったturnの結果が届かない {sorted(lost)}")
     if agent["state"] not in {"done", "closed"}:
         found.append(f"性質4: runnerなしで{agent['state']}のまま残った")
     if world.operation in {"stop", "close"} and world.posted is not None and agent["state"] != "closed":
@@ -348,6 +356,11 @@ def _apply_mutant(monkeypatch: pytest.MonkeyPatch) -> None:
         case "leave-open-on-close":
             interleaving_mutants.replace(
                 monkeypatch, agents_db, "_refuse_open_requests", _MUTANT, lambda _original: lambda *_args: None
+            )
+        case "drop-previous-result":
+            interleaving_mutants.replace(monkeypatch, runner.Runner, "_settle", _MUTANT, lambda _original: lambda _self: None)
+            interleaving_mutants.replace(
+                monkeypatch, agents_db, "add_result", _MUTANT, lambda _original: lambda *_arguments: None
             )
         case "consume-before-print":
             interleaving_mutants.replace(monkeypatch, runner_wait, "collect", _MUTANT, _consume_first)

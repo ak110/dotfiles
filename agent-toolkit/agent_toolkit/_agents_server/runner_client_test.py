@@ -9,9 +9,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import json
 import os
 import pathlib
 import threading
+import time
 from collections.abc import AsyncGenerator, Generator
 from typing import Any, override
 from unittest.mock import AsyncMock, Mock
@@ -258,7 +260,6 @@ async def _start(manager: Any, cwd: pathlib.Path, legacy: _Legacy, model_type: s
     [
         pytest.param({"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, _HAIKU, None, id="delegated-caller"),
         pytest.param({"ANTHROPIC_API_KEY": "k"}, _HAIKU, None, id="credential-in-environment"),
-        pytest.param({"SERVICE_API_KEY": "k"}, _HAIKU, None, id="other-credential"),
         pytest.param({}, _HAIKU, "legacy", id="setting"),
     ],
 )
@@ -340,7 +341,7 @@ async def test_agent_waiting_for_its_child_continues_and_returns_only_the_last_r
     place.waits_for_child = True
     async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
         parent = (await _start(manager, caller, _Legacy(), "opencode:test/model"))["session_id"]
-        child = {
+        child: dict[str, Any] = {
             "agent_id": "a2-child",
             "owner_root": "root-session",
             "owner_writer": "other.json",
@@ -407,8 +408,8 @@ async def test_cancelled_start_closes_the_agent(
     waiting = threading.Event()
     create = runner_client._create
 
-    def slow_create(**values: Any) -> int:
-        message_id = create(**values)
+    def slow_create(*arguments: Any, **values: Any) -> int:
+        message_id = create(*arguments, **values)
         created.set()
         if while_creating:
             waiting.wait()
@@ -507,5 +508,109 @@ async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
     ],
 )
 def test_credentials_are_never_kept_for_the_runner(tmp_path: pathlib.Path, name: str, value: str, saved: bool) -> None:
-    payload = runner_client._caller_payload(runtime_environment.CallerContext({"PATH": "/bin", name: value}, tmp_path))
-    assert (payload is not None) is saved
+    prepared = runner_client._caller_payload(runtime_environment.CallerContext({"PATH": "/bin", name: value}, tmp_path))
+    assert prepared is not None
+    payload, withheld = prepared
+    assert withheld == ({} if saved else {name: value})
+    assert saved or value not in json.dumps(payload)
+
+
+@pytest.mark.asyncio
+async def test_credentials_reach_the_runner_without_being_stored(
+    caller: pathlib.Path, place: _Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """常駐が先に値なしで始めず、起動と、終わった担当への追送のどちらでも、起動した側の値が届く。  pyfltr: allow-comment"""
+    seen: list[str | None] = []
+    direct: list[threading.Thread] = []
+
+    def spawn(module: str, agent_id: str, *, plugin_root: pathlib.Path, withheld: dict[str, str]) -> None:
+        assert module == "runner" and (plugin_root / "agent_toolkit").is_dir()
+        with agents_db.connect() as connection:
+            assert agents_db.runnable(connection, time.time()) == [], "常駐も同じ担当を始める"
+            assert len(agents_db.runnable(connection, time.time() + runner_client.DIRECT_SECONDS)) == 1
+        direct.append(threading.Thread(target=runner.run, args=(agent_id, withheld)))
+        direct[-1].start()
+
+    created = runner.Runner.__init__
+
+    def record(self: runner.Runner, *arguments: Any) -> None:
+        created(self, *arguments)
+        seen.append(self.caller.environment.get("SERVICE_API_KEY"))
+
+    monkeypatch.setattr(runner.Runner, "__init__", record)
+    monkeypatch.setattr(steward, "spawn", spawn)
+    place.takes = False
+    place.release.set()
+    async with _conversation(tmp_path, monkeypatch, SERVICE_API_KEY="dummy-value") as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+        await asyncio.to_thread(direct[0].join)
+        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        await asyncio.to_thread(direct[1].join)
+    assert seen == ["dummy-value"] * 2
+    with agents_db.connect() as connection:
+        assert "dummy-value" not in "".join(connection.iterdump())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["agy", "opencode"])
+async def test_queued_send_keeps_the_result_of_the_turn_before_it(
+    caller: pathlib.Path,
+    place: _Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    engine: str,
+) -> None:
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy(), f"{engine}:test/low"))["session_id"]
+        assert (await mcp_tools.send_message(agent_id, "追加"))["delivery"] == "queued"
+        place.release.set()
+        await _ended(agent_id)
+        code, out = await asyncio.to_thread(_wait, capsys)
+        assert code == 0 and out.count("依頼1件") == 1 and out.count("依頼2件") == 1, out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raises", [True, False])
+async def test_queued_send_that_cannot_be_delivered_is_reported_by_the_wait(
+    caller: pathlib.Path,
+    place: _Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    raises: bool,
+) -> None:
+    async def refuse(*_arguments: Any, **_options: Any) -> dict[str, Any]:
+        if raises:
+            raise RuntimeError("起動できない")
+        return {"delivery": "reply_failed", "error": {"message": "起動できない"}}
+
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy(), "agy:test/low"))["session_id"]
+        assert (await mcp_tools.send_message(agent_id, "追加の本文"))["delivery"] == "queued"
+        monkeypatch.setattr(runner.RunnerManager, "send_message", refuse)
+        place.release.set()
+        await _ended(agent_id)
+        code, out = await asyncio.to_thread(_wait, capsys)
+        assert code == 0 and "依頼1件" in out, out
+        assert "起動できない" in out and "追加の本文" in out and "送り直す" in out, out
+
+
+@pytest.mark.asyncio
+async def test_send_never_asks_for_the_handoff_the_agent_refuses(
+    caller: pathlib.Path, place: _Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """元の候補の枠が戻っても同じ会話を続け、作業ディレクトリがない時も受け付けられる操作だけを示す。  pyfltr: allow-comment"""
+    place.release.set()
+    monkeypatch.setattr(runner.RunnerManager, "_preferred_candidate_recovered", AsyncMock(return_value=True))
+    work = tmp_path / "work"
+    work.mkdir()
+    async with _conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await _start(manager, work, _Legacy()))["session_id"]
+        await _ended(agent_id)
+        assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+        await _ended(agent_id)
+        work.rmdir()
+        with pytest.raises(ActionableError) as refused:
+            await mcp_tools.send_message(agent_id, "まだ続けて")
+    assert refused.value.next_action is not None and "handoff_from" not in refused.value.next_action

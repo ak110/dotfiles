@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import pathlib
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
@@ -46,32 +47,39 @@ POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
 """runnerが起動を引き受けるまで待つ時間。過ぎれば取り下げて今の側で始める。  pyfltr: allow-comment"""
+DIRECT_SECONDS = 10.0
+"""起動した側が始めたrunnerを、常駐が待つ時間。過ぎても引き受けられていなければ、常駐が始める。  pyfltr: allow-comment"""
 _CHILD_NEXT_ACTION = (
     "この担当が起動できる子は、`mode=explore`と`mode=shell`だけである。"
     "ほかの作業は自分で行うか、必要な担当と理由を結果に書いて起動した側へ返す"
 )
 
 
-def _caller_payload(caller: runtime_environment.CallerContext) -> dict[str, Any] | None:
-    """runnerが後から同じ条件で動かせる呼出元の情報を返す。保存できない認証を使う会話ではNoneを返す。  pyfltr: allow-comment"""
+def _caller_payload(caller: runtime_environment.CallerContext) -> tuple[dict[str, Any], dict[str, str]] | None:
+    """DBへ残す呼出元の情報と、残さずrunnerへ直接渡す資格情報を返す。  pyfltr: allow-comment
+
+    エンジンの認証を環境変数で渡す会話では、落ちた後の再開で別の認証に替わるため、Noneを返す。
+    """
     environment = dict(caller.environment)
     for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
         environment.pop(name, None)
-    # 会話ごとの印は渡さず、残りに資格情報があれば、保存せずに渡せる今の側で動かす。  # pyfltr: allow-comment
     mcp_environment.strip_conversation_context(environment)
     keys = claude_connection.api_environment_keys(claude_settings.isolation_env_files())
-    if any(value and (name in keys or _is_credential(name, value)) for name, value in environment.items()):
+    if any(environment.get(name) for name in keys):
         return None
+    withheld = {name: value for name, value in environment.items() if value and _is_credential(name, value)}
     settings = caller.parent_settings
     if settings and settings.lstrip().startswith("{") and ('"env"' in settings or "apiKeyHelper" in settings):
         return None
     if settings and not settings.lstrip().startswith("{") and not pathlib.Path(settings).is_absolute():
         settings = str(caller.cwd / settings)
-    return {"environment": environment, "cwd": str(caller.cwd), "parent_settings": settings}
+    kept = {name: value for name, value in environment.items() if name not in withheld}
+    payload = {"environment": kept, "cwd": str(caller.cwd), "parent_settings": settings, "withheld": sorted(withheld)}
+    return payload, withheld
 
 
 def _is_credential(name: str, value: str) -> bool:
-    """名前か値の形から資格情報かを返す。誤って当たっても、保存せずに今の側で動くだけである。  pyfltr: allow-comment"""
+    """名前か値の形から資格情報かを返す。誤って当たっても、DBに残らないだけである。  pyfltr: allow-comment"""
     lowered = name.casefold()
     return (
         name not in _PLAIN_NAMES
@@ -112,11 +120,12 @@ async def start(
         return await legacy()
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
     launch_kind = cast(state.LaunchKind, mode)
-    payload = None if caller is None else await asyncio.to_thread(_caller_payload, caller)
-    if payload is None or manager._status_writer is None:
+    prepared = None if caller is None else await asyncio.to_thread(_caller_payload, caller)
+    if prepared is None or manager._status_writer is None:
         if parent is not None:
             raise refuse_child()
         return await legacy()
+    payload, withheld = prepared
     engine = await asyncio.to_thread(_first_engine, resolved, launch_kind)
     launch = {
         "mode": mode,
@@ -151,6 +160,7 @@ async def start(
     creation = asyncio.ensure_future(
         asyncio.to_thread(
             _create,
+            withheld,
             agent_id=agent_id,
             owner_root=writer.root_session_id,
             owner_writer=writer.path.name,
@@ -210,9 +220,25 @@ def _starts_legacy() -> bool:
         return agents_db.setting(connection, NEW_STARTS) == "legacy"
 
 
-def _create(**values: Any) -> int:
+def _create(withheld: Mapping[str, str], **values: Any) -> int:
     with agents_db.connect() as connection:
-        return agents_db.create(connection, **values)
+        message_id = agents_db.create(connection, **values, steward_after=_steward_after(withheld))
+    _spawn_runner(values["agent_id"], values["plugin_root"], withheld)
+    return message_id
+
+
+def _steward_after(withheld: Mapping[str, str]) -> float | None:
+    return time.time() + DIRECT_SECONDS if withheld else None
+
+
+def _spawn_runner(agent_id: str, plugin_root: str, withheld: Mapping[str, str]) -> None:
+    """DBに残せない値があれば、runnerを直接始めて渡す。失敗しても、待った後に常駐が値なしで始める。  pyfltr: allow-comment"""
+    if not withheld:
+        return
+    try:
+        steward.spawn("runner", agent_id, plugin_root=pathlib.Path(plugin_root), withheld=withheld)
+    except Exception as error:  # noqa: BLE001 -- 依頼は保存済みで、失敗を返すと、受け取る相手のない担当が動く
+        _LOG.warning("runner_not_spawned agent=%s error=%s", agent_id, error)
 
 
 def _withdraw(agent_id: str) -> bool:
@@ -222,11 +248,25 @@ def _withdraw(agent_id: str) -> bool:
 
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
     with agents_db.connect() as connection:
-        message_id = agents_db.post(connection, agent_id, kind, body, dedup_key=dedup_key)
-        if message_id is not None:
-            return message_id
-        known = agents_db.agent(connection, agent_id) is not None
+        agent = agents_db.agent(connection, agent_id)
+        withheld = _resupplied(agent) if agent is not None and kind == "send" else {}
+        message_id = agents_db.post(
+            connection, agent_id, kind, body, dedup_key=dedup_key, steward_after=_steward_after(withheld)
+        )
+    if message_id is not None and agent is not None:
+        _spawn_runner(agent_id, agent["plugin_root"], withheld)
+        return message_id
+    known = agent is not None
     raise delivery_class.mark(_closed(agent_id) if known else unknown(agent_id), delivery_class.REJECTED)
+
+
+def _resupplied(agent: sqlite3.Row) -> dict[str, str]:
+    """終わった担当へ追送する時に、起動の時に残さなかった資格情報を、送る側の環境から渡し直す。  pyfltr: allow-comment"""
+    if agent["state"] != "done":
+        return {}
+    environment = runtime_environment.environment()
+    names = json.loads(agent["caller"]).get("withheld", ())
+    return {name: environment[name] for name in names if environment.get(name)}
 
 
 def _stop_requested(agent_id: str) -> bool:

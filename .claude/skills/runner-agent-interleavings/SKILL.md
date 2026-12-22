@@ -1,10 +1,10 @@
 ---
-verified-digest: a1c3a49f2a0679da08468d61303f679b0c1ba3c1264da6623b1b81b7fb31152a
+verified-digest: 247d73842b6fd389c82200bed2aaef9baa32f5c9eeb7f89e090c4aebd5f84943
 name: runner-agent-interleavings
 user-invocable: false
 description: >
   runnerで動く担当（IDが`a2-`で始まる）の状態と依頼を持つDB（`agent-toolkit/agent_toolkit/_common/agents_db.py`）、
-  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序を変える時と、
+  担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
 verifies:
@@ -29,7 +29,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 変数がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は7,484組（最初の依頼だけが22、2種の追送が各1,970、中断・`stop`付きの中断・破棄が各668、待機の3つが各506）で、約510秒かかる。
+全範囲は7,740組（最初の依頼だけが22、2種の追送が各2,098、中断・`stop`付きの中断・破棄が各668、待機の3つが各506）で、約510秒かかる。
 
 ## 範囲と前提
 
@@ -40,13 +40,15 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
   実際のエンジンが記録へ書く前に止まる場合は表せない。
   この時、追送は送り直し、起動は失敗を返す（`runner_test.py`が確かめる）。
+  会話の記録もClaudeの形だけである。
+  ほかのエンジンの照合は`conversation_inputs_test.py`が扱い、この検査の成功は根拠にならない。
 - 強制終了は、以後の書き込みとエンジンの操作をしない例外で表す。
   ディスクへの同期は検査では省くため、電源断は扱わない。
 - 前のrunnerが残したCLIは止まったものとする（`runner.stop_leftovers`は差し替える）。
   残りを確かめ直す順序は`runner_test.py`が扱う。
 - 引き受ける者のない起動の取り下げ（`agents_db.withdraw`）と、runnerの引き受け（`begin_run`）の重なりは、範囲の外である。
   どちらも1回のトランザクションで`run_id`と`state`を確かめる。
-- 常駐（`steward.py`）の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
+- 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
 
 ## 性質と害
 
@@ -70,12 +72,20 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   期待する失敗は性質4である。
 - `leave-open-on-close`: 破棄の時に、残りの依頼へ断りを返さない。
   期待する失敗は性質2である。
+- `drop-previous-result`: 次のturnを始める前に、終わったturnの結果を残さない。
+  期待する失敗は性質3である。
 - `consume-before-print`: 待機が、出力の前に受け取りの印を付ける。
   期待する失敗は性質6である。
 
 ## 追従
 
-対象を変えたら、上の全範囲と`uv run --frozen python scripts/run_interleaving_mutants.py resend-taken drop-late-send leave-open-on-close consume-before-print`を実行する。
+対象を変えたら、上の全範囲と次を実行する。
+
+```bash
+uv run --frozen python scripts/run_interleaving_mutants.py \
+  resend-taken drop-late-send leave-open-on-close drop-previous-result consume-before-print
+```
+
 失敗したら、反例の「届く位置」と「止める位置」をコードの書き込みの順に置き換え、実際に起こる順序かを確かめる。
 起こらない順序なら検査の前提を直し、起こる順序なら`agent-basics:bugfix`で直す。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。

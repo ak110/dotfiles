@@ -124,6 +124,13 @@ def test_result_guidance_never_offers_a_handoff_the_runner_agents_refuse() -> No
         }
     )
     assert action == handoff_next_action.RESTART_AGENT
+    ended = {
+        "session_id": "a2-8588bdd5",
+        "status": "completed",
+        "agent_message": "続行できない区分: context_handoff\n続行できない理由: 容量の区切り",
+    }
+    guided = wait_output.with_result_next_action(ended)["next_action"]
+    assert "新しい担当を起動する" in guided and "`handoff_from`で後任へ" not in guided
 
 
 def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path | None) -> None:

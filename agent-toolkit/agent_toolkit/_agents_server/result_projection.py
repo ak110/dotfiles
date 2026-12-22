@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import logging_config, turn_state
-from agent_toolkit._common import delivery_class, runtime_inserted, session_registry, task_documents
+from agent_toolkit._common import agents_db, delivery_class, runtime_inserted, session_registry, task_documents
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
@@ -25,6 +25,11 @@ _CONTEXT_HANDOFF_ACTION = (
     "委譲先が会話の容量の区切りで未完の単位を返した（`context_handoff`）。"
     "同じsessionへ`send_message`で続けさせず、前任の終了を確かめてから`start`の`handoff_from`で後任へ"
     "返却の再開情報と残る工程を渡す。完了した単位はそのまま受領する"
+)
+_CONTEXT_RESTART_ACTION = (
+    "担当が会話の容量の区切りで未完の単位を返した（`context_handoff`）。"
+    "同じ担当へ`send_message`で続けさせず、返却の再開情報と残る工程を依頼に書いて新しい担当を起動する"
+    "（調査とコマンドの担当は`handoff_from`で交代できない）。完了した単位はそのまま受領する"
 )
 RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから`send_message`を再送する"
 
@@ -285,7 +290,8 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
         guidance.append((CLAUDE_UNCHECKED_NEXT_ACTION, ()))
     message = result.get("agent_message")
     if result.get("status") == "completed" and has_context_handoff(message):
-        guidance.append((_CONTEXT_HANDOFF_ACTION, ()))
+        restarts = agents_db.is_agent_id(result.get("session_id"))
+        guidance.append((_CONTEXT_RESTART_ACTION if restarts else _CONTEXT_HANDOFF_ACTION, ()))
     if has_unobserved_children(result):
         guidance.append(
             (

@@ -235,7 +235,11 @@ class ManagerSend(manager_start.ManagerStart):
                 # 既知の配送IDには続行や後任の判定より先に答える（受理済みの指示を後任へ重ねない）。  # pyfltr: allow-comment
                 return self._known_delivery(known, current, session_id, delivery_id)
             if current is not None and pending is None:
-                handoff = await self._continuation_handoff_reason(current, new_assignment=new_assignment)
+                handoff = (
+                    await self._continuation_handoff_reason(current, new_assignment=new_assignment)
+                    if self._hands_off()
+                    else None
+                )
                 if handoff is not None:
                     validate_prompt(prompt)
                     if delivery_id and wake:
@@ -248,7 +252,7 @@ class ManagerSend(manager_start.ManagerStart):
                         "handoff_reason": handoff,
                     }
             if current is not None and pathlib.PurePath(current.cwd).is_absolute():
-                require_working_directory(current.cwd, session_id)
+                require_working_directory(current.cwd, session_id if self._hands_off() else None)
             delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
             if delivery_id is not None:
                 validate_prompt(delivery_prompt)
@@ -375,6 +379,10 @@ class ManagerSend(manager_start.ManagerStart):
         if receipt is not None and "stage" in receipt:
             response["delivery_evidence"] = receipt
         return response
+
+    def _hands_off(self) -> bool:
+        """`handoff_from`での交代を受け付けるか。受け付けない担当には、交代を求めず、案内もしない。  pyfltr: allow-comment"""
+        return True
 
     async def _continuation_handoff_reason(
         self, current: SessionState | SessionResumeState, *, new_assignment: bool
