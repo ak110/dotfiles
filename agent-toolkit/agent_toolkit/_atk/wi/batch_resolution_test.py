@@ -286,6 +286,26 @@ def test_cmd_add_batch_passes_resolutions_and_reports_conflicts(
     assert f"clash.md -> {_FIXED_TIMESTAMP}-001.md" in out
 
 
+def test_cmd_add_batch_imports_undelivered_policy_with_guidance(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_repo_operations(monkeypatch)
+    head = (
+        "---\ntarget_repo: github.com/example/foo\ntype: awi\nsource: process-wi\n---\n\n"
+        "# 要求\n\n## 反映内容と反映先\n\n変更する。\n\n"
+    )
+    policy = "### 先行適用\n\n- 対象: target_repo\n- 根拠: a\n- 指示: b\n- 解除: c\n"
+    text = f"### valid.md\n{head}{policy}\n### misplaced.md\n{head}## 追記: 指示\n\n{policy}"
+
+    batch.cmd_add_batch(_batch_args(tmp_path, text), notes, _FIXED_DT, tmp_path)
+
+    assert _saved_names(notes) == ["misplaced.md", "valid.md"]
+    error = capsys.readouterr().err
+    assert "misplaced.mdの`### 先行適用`" in error and "- 解除: <1行>" in error
+    assert "valid.md" not in error
+
+
 def _saved_names(notes: pathlib.Path) -> list[str]:
     return sorted(path.name for path in (notes / "2024" / "01").glob("*.md"))
 

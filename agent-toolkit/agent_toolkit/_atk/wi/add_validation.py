@@ -8,6 +8,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import observation_record as _observation_record
+from agent_toolkit._atk.wi import provisional as _provisional
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
@@ -211,6 +212,24 @@ def reject_appended_reflection(message: str) -> None:
             "（`agent-toolkit:delegate/roles/publication.subagent.md`「延期adoptの終了」）"
         ),
     )
+
+
+def reject_misplaced_policy(
+    metadata: Mapping[str, object],
+    body: str,
+    *,
+    entry_type: str | None,
+    previous: tuple[Mapping[str, object], str] | None = None,
+) -> None:
+    """配布の対象にならない位置・書式の先行適用を足す保存を拒否する。
+
+    `previous`は保存済みのfrontmatterと本文。  pyfltr: allow-comment
+    """
+    if entry_type == WI_TYPE_AWI and _provisional.misplaced(metadata, body, previous):
+        raise WebInputError(
+            Check.MISTAKE.explain("`### 先行適用`の位置か書式が誤っているため、保存してもどの担当にも配られない"),
+            next_action=_provisional.FORMAT_GUIDANCE,
+        )
 
 
 def check_agent_awi_sections(
@@ -476,6 +495,7 @@ def _validate_add_entries(
     cooldown_reason: str | None = None,
     agent_cli: bool = False,
     recheck: bool = False,
+    detailed: bool = False,
     draft_sources: list[str] | None = None,
     now: datetime.datetime | None = None,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
@@ -548,6 +568,9 @@ def _validate_add_entries(
             entry_type=entry_type,
             source=source,
             intake_name=input_name,
+        )
+        reject_misplaced_policy(
+            {"source": source, _constants.DETAILED_KEY: detailed, **frontmatter}, body, entry_type=entry_type
         )
         if body_scope is not None:
             frontmatter["scope"] = body_scope
