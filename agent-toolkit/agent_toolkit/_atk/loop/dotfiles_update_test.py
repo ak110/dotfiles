@@ -424,7 +424,8 @@ def _fixture_ci(
     [
         ("old", "head", "up_to_date"),
         ("head", "head", "up_to_date"),
-        ("old", "old", "update"),
+        ("old", "old", "up_to_date"),
+        ("old", "divergent", "update"),
         ("divergent", "head", "update"),
         ("divergent", "divergent", "update"),
     ],
@@ -445,7 +446,8 @@ def test_version_probe_uses_checkout_only_for_proven_ancestor(
 
     result = dotfiles_update.select_candidate(repo, run=_fixture_ci(repo, head, candidate), version_probe=probe)
     assert (result.status, result.candidate) == (expected, candidate)
-    assert probes == [divergent if selection == "divergent" else head]
+    expected_probes = {"divergent": [divergent], "head": [head]}.get(selection, [head] if running == "head" else [head, old])
+    assert probes == expected_probes
 
 
 @pytest.mark.parametrize("unknown", ["head", "missing_commit", "shallow", "checkout_changed", "git_timeout"])
@@ -509,7 +511,7 @@ def test_periodic_update_keeps_attempt_record_and_does_not_handoff_for_verified_
     assert probes == [head, head]
 
 
-@pytest.mark.parametrize(("running", "status"), [("old", "update"), ("head", "up_to_date"), ("missing", "error")])
+@pytest.mark.parametrize(("running", "status"), [("old", "up_to_date"), ("head", "up_to_date"), ("missing", "error")])
 def test_selected_ancestor_uses_versions_comparison_json(
     checkout: tuple[pathlib.Path, str, str, str], monkeypatch: pytest.MonkeyPatch, running: str, status: str
 ) -> None:
@@ -520,12 +522,14 @@ def test_selected_ancestor_uses_versions_comparison_json(
 
     def child(argv: list[str], *, cwd: pathlib.Path, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         assert cwd == repo.resolve()
-        assert argv == ["serve", "versions", "--published", head, "--published-branch", "develop", "--comparison-json"]
+        published = argv[3]
+        assert published in (head, old)
+        assert argv == ["serve", "versions", "--published", published, "--published-branch", "develop", "--comparison-json"]
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             exit_code = versions.show_versions(
                 cwd,
-                published=head,
+                published=published,
                 serve_address=("127.0.0.1", 1),
                 agents=(True, "2.381.0.15674"),
                 published_branch="develop",
@@ -536,3 +540,21 @@ def test_selected_ancestor_uses_versions_comparison_json(
     monkeypatch.setattr(dotfiles_update.children, "atk", child)
     result = dotfiles_update.select_candidate(repo, run=_fixture_ci(repo, head, old))
     assert (result.status, result.candidate) == (status, old)
+
+
+def test_an_updated_candidate_is_not_updated_again_while_an_unpushed_integration_remains(
+    checkout: tuple[pathlib.Path, str, str, str],
+) -> None:
+    repo, published, head, _divergent = checkout
+    updates: list[str] = []
+
+    def probe(_repo: pathlib.Path, target: str, _branch: str) -> dotfiles_update._VersionResult:  # noqa: SLF001
+        status = "match" if updates and target == published else "mismatch"
+        return dotfiles_update._VersionResult(status, 0, status)  # noqa: SLF001
+
+    run = _fixture_ci(repo, head, published, updates)
+    results = [
+        dotfiles_update.apply_update(repo, attempted=set(), run=run, command="fixture-update", version_probe=probe).status
+        for _ in range(3)
+    ]
+    assert results == ["updated", "up_to_date", "up_to_date"] and updates == [published]

@@ -15,3 +15,4 @@
 
 - 前任へ未達となった`reply_handoff_required`の指示は候補適合を確認して後任へ1回送り、終了済み担当から別作業を引き継ぐ時だけ`new_assignment=true`を付ける。
 - `handoff_from`で引き継いだ直属の子は`collect_handoff`、自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完了条件を満たしていれば再起動せず引き取る。
+  `collect_handoff`が`expired`を返しても前任の未回収の子が残る時は、MCPの`transfer_ownership`に`predecessor_session_id`（前任のID）を渡して引き取り、`atk agents wait`で受け取る。

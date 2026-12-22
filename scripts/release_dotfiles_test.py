@@ -793,10 +793,10 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     (base / "result.json").write_text(broken, encoding="utf-8")
     tick(61)
     assert "未処理" in schedule.history(tmp_path)[0] and "工程8" in schedule.history(tmp_path)[0]
-    tick(122)
+    tick(182)
     stale = tmp_path / ops.start.call_args.args[0]
-    tick(723)
-    tick(844)
+    tick(783)
+    tick(1024)
     task = ops.start.call_args.args[1]["extra_params"]["プロジェクト固有の公開後の操作"]
     assert str(receipt) in task and "工程8" in task
     second = tmp_path / ops.start.call_args.args[0]
@@ -813,8 +813,8 @@ def test_resume_keeps_candidate_across_attempts(tmp_path, monkeypatch, outcome, 
     else:
         result.update(wi="issue", cause="cause", unfixed="未修正")
     (second / "result.json").write_text(json.dumps(result), encoding="utf-8")
-    tick(845)
-    tick(906)
+    tick(1025)
+    tick(1086)
     assert ops.start.call_count == 4 and not (second / "candidate.json").exists()
     text = remote.payload(remote.REPORTS, {}, tmp_path)["scheduled"][0]
     assert "abababababababababababababababababababab" in text and "ci-link" in text and "未処理" not in text

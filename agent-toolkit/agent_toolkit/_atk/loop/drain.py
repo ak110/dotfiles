@@ -151,8 +151,17 @@ def _refuse(what: str) -> ValueError:
 
 
 def require_new_lane() -> None:
+    """終了待ちの間と、停止を求められて区切りを待つ間は、常駐の側からの新しいレーンを拒む。  pyfltr: allow-comment"""
     if refusing() is not None:
         raise _refuse("新しいレーンを作らない")
+    directory = orchestrator_identity.supervisor_directory()
+    if (directory / "stop.json").exists() and from_resident(directory):
+        raise ValueError(
+            Check.AUTHORITY.explain(
+                "この場所のprocess-loopは停止を求められているため、新しいレーンを作らない。"
+                "オーケストレーターは新しい仕事を始めずにturnを終える。既存のレーンと担当はそのまま続けられる"
+            )
+        )
 
 
 def require_assignable(added: Collection[str]) -> None:

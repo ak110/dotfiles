@@ -222,6 +222,22 @@ def resolve_status_owner_identity(
     return None if identity is None else resolve_host_writer(identity, state_root)
 
 
+def with_conversation_id(identity: StatusFileIdentity, state_root: pathlib.Path | None = None) -> StatusFileIdentity:
+    """起動時の仮の書込主体のIDを、対応の記録がある時だけ会話IDへ読み替える。  pyfltr: allow-comment
+
+    会話IDを起動の前に決められないCLI（OpenCode）の担当は、環境変数で仮のIDしか受け取れない。
+    """
+    writer = identity.host_session_id
+    if writer is None:
+        return identity
+    try:
+        payload = json.loads((hosts_directory(identity.root_session_id, state_root) / f"{writer}.json").read_text("utf-8"))
+    except OSError, ValueError:
+        return identity
+    host = payload.get("host_session_id") if isinstance(payload, dict) and payload.get("version") == 1 else None
+    return dataclasses.replace(identity, host_session_id=host) if isinstance(host, str) and valid_session_id(host) else identity
+
+
 def resolve_host_writer(identity: StatusFileIdentity, state_root: pathlib.Path | None) -> StatusFileIdentity:
     host = identity.host_session_id
     return identity if host is None else _confirmed_host_writer(identity.root_session_id, host, state_root) or identity

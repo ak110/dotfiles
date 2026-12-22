@@ -89,6 +89,28 @@ def test_stop_request_is_honored_while_waiting_for_the_usage_limit(
     assert ops.started == ["orchestrator:0"]
 
 
+def test_stop_ends_an_orchestrator_that_keeps_resuming_its_turn(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """担当の終了のたびに同じturnが再開し、区切りが来なくても、停止を求めた後は伝言を足さずに止まる。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    supervisor.state.turn_items = [{"id": "msg-1", "inline": "- 途中の指示"}]
+    ops.end("worker-a")
+    (tmp_path / "supervisor" / "stop.json").write_text("{}", encoding="utf-8")
+    late = NOW + 10 + 2 * supervisor_records.DELIVERY_DEADLINE_SECONDS
+    assert supervisor.step(NOW + 10, "gen-1") == "continue"
+    assert supervisor.step(late, "gen-1") == "continue"
+    assert not ops.sent and not ops.stopped, "モデルのturnが進む間は、中断も伝言もしない"
+
+    ops.held.add(orchestrator)
+    assert supervisor.step(late + 10, "gen-1") == "stop"
+    assert ops.stopped == [orchestrator] and not ops.sent, "残すと、担当の終了で自分から再開する"
+    assert not (tmp_path / "supervisor" / "stop.json").exists() and ops.started == ["orchestrator:0"]
+
+    again = _restarted(tmp_path, ops, late + 20)
+    assert again.state.orchestrator not in (None, orchestrator)
+    assert "途中の指示" in (again.state.rotation_notice or {}).get("delivered", "")
+    assert any(item["id"] for item in again.state.pending), "終わった担当は次の起動へ残る"
+
+
 def _restarted(tmp_path: pathlib.Path, ops: FakeOps, now: float, box: pathlib.Path | None = None) -> sv.Supervisor:
     """kill -9の後の起動し直し。状態はファイルから読み直す。  pyfltr: allow-comment"""
     again = sv.Supervisor(tmp_path / "supervisor", ops, box=box)

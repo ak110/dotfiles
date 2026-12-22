@@ -8,6 +8,8 @@ import enum
 import json
 import pathlib
 import re
+import sys
+import time
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required, TypedDict
@@ -496,6 +498,10 @@ class PendingItem(TypedDict, total=False):
     replaces: str | None
     release: str
     keep: bool
+    superseded: bool
+    """受理を確かめている間に取り消しか置き換えが届いた指示。一覧へ入れず、送り直さない。  pyfltr: allow-comment"""
+    revokes: list[str]
+    """取り消しか置き換えが遡る伝言の全部。届いた時に、続けて守る指示の一覧から外す。  pyfltr: allow-comment"""
     audit: str
     quiet: bool
     periodic: str
@@ -697,6 +703,8 @@ class State:
     """
     send_failed_since: float | None = None
     """今のオーケストレーターへの送信が失敗し続けている最初の時刻。届くか動いていると分かれば消す。  pyfltr: allow-comment"""
+    journal_restarts: int = 0
+    """待機記録が消えて番号が1から始まり直した回数。項目のIDと本文のファイル名を前の記録と分ける。  pyfltr: allow-comment"""
     legacy_scheduler_id: str | None = None
     """旧スケジューラーの記録（`process-loop/state.json`）を消す前に移した`scheduler_id`。  pyfltr: allow-comment
 
@@ -740,8 +748,21 @@ class State:
 
 
 def load(directory: pathlib.Path) -> State:
-    raw = state_file.read(directory)
-    if raw is None or not isinstance(raw.get("supervisor_id"), str):
+    """保存済みの状態。記録がない時だけ新しく作り、読めない時は`OSError`を送出する。  pyfltr: allow-comment
+
+    新しい状態で上書きすると、担当の所有・未配達の伝言・続けて守る指示を戻せない。
+    内容が壊れている時は、元の記録を別名で残してから作り直す。
+    """
+    try:
+        raw = state_file.read_strict(directory)
+        broken = raw is not None and not isinstance(raw.get("supervisor_id"), str)
+    except ValueError:
+        raw, broken = None, True
+    if broken:
+        kept = directory / f"state.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}.json"
+        (directory / state_file.NAME).replace(kept)
+        print(f"スーパーバイザーの状態の内容が壊れているため、{kept}へ残して作り直した", file=sys.stderr, flush=True)
+    if raw is None or broken:
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}
     state = State(**{key: value for key, value in raw.items() if key in fields})

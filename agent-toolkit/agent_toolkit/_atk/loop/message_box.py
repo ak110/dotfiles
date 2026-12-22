@@ -174,21 +174,10 @@ class View:
     def received(self, ident: str) -> bool:
         return ident in self.held or (self.record(ident) is not None and self.delivers(stem_of(ident)))
 
-    def inherited(self, ident: str) -> tuple[str | None, bool]:
-        """届いていない伝言が置き換えていた、届いた指示と、続けて守る指示だったか。  pyfltr: allow-comment
-
-        届いていない置き換えが、さらに届いていない置き換えを指すときは、届いた指示まで遡る。
-        """
-        replaced: str | None = ident
-        keep = False
-        seen: set[str] = set()
-        while replaced is not None and replaced not in seen and not self.received(replaced):
-            seen.add(replaced)
-            raw = self.record(replaced)
-            keep = keep or raw is None or bool(raw.get("keep"))
-            target = (raw or {}).get("replaces")
-            replaced = target if isinstance(target, str) else None
-        return (None if replaced in seen else replaced), keep
+    def ancestors(self, stem: str) -> list[str]:
+        """取り消しか置き換えが遡る伝言のID。新しい順に並ぶ。  pyfltr: allow-comment"""
+        targets = [target_of(self.messages.get(name) or {}) for name in self._chain(stem)]
+        return [target for target in targets if target is not None]
 
     def wanted_mark(self, stem: str, here: place.Place) -> str | None:
         """`owner`がこの伝言へ新しく付ける印の種類。付けないならNone。  pyfltr: allow-comment"""
