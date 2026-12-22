@@ -67,6 +67,17 @@ def test_exec_review_legacy_wi_names(tmp_path: pathlib.Path, separator: str, sav
     assert launch_requests_materials.exec_review_wi_names({"WI記録": record}) == {_WI_FIRST, _WI_SECOND}
 
 
+@pytest.mark.parametrize("separator", ["\n", "、", " "])
+def test_exec_review_accepts_absolute_wi_paths(tmp_path: pathlib.Path, separator: str) -> None:
+    """WIのファイル自体の絶対パスは、その中身を名前の一覧として読まず、名前として受け取る。  pyfltr: allow-comment"""
+    paths = [tmp_path / name for name in (_WI_FIRST, _WI_SECOND)]
+    for path in paths:
+        path.write_text(f"---\ntype: awi\n---\n\n# 参考: {_WI_REFERENCE}\n", encoding="utf-8")
+    assert launch_requests_materials.exec_review_wi_names({"WI記録": str(paths[0])}) == {_WI_FIRST}
+    record = separator.join(map(str, paths))
+    assert launch_requests_materials.exec_review_wi_names({"WI記録": record}) == {_WI_FIRST, _WI_SECOND}
+
+
 @pytest.mark.parametrize(
     "record, expected",
     [

@@ -25,9 +25,7 @@ _RESULT = "この呼び出しは全体を実行していない（同じ呼び出
         "heredoc",
         "process_kill",
         "options",
-        "revisions",
         "commit_format",
-        "task_stop",
         "free_start",
         "agent_prompt",
     ],
@@ -46,13 +44,10 @@ def test_block_notices_preserve_cause_and_next_action(
         "heredoc": "cat <<EOF\n`date`\nEOF",
         "process_kill": "pkill unknown",
         "options": "rg -- value --glob '*.md' .",
-        "revisions": "git rev-parse --short HEAD HEAD~1",
         "commit_format": "git commit -m 'fix: 件名\n本文'",
     }
     tool, tool_input = "Bash", {"command": commands.get(case, "")}
-    if case == "task_stop":
-        tool, tool_input = "TaskStop", {"task_id": "unknown-task"}
-    elif case == "free_start":
+    if case == "free_start":
         tool, tool_input = "mcp__agents_server__start", {"mode": "explore", "prompt": f"{document}の手順を実行せよ。"}
     elif case == "agent_prompt":
         tool, tool_input = "Agent", {"prompt": f"{document}の手順を実行せよ。\n対象: 値\n余計な手順"}
@@ -66,7 +61,7 @@ def test_block_notices_preserve_cause_and_next_action(
         payload["turn_id"] = "codex-turn"
     code = dispatch.main(json.dumps(payload, ensure_ascii=False))
     captured = capsys.readouterr()
-    if case in {"atk_pipe", "options", "revisions", "commit_format", "free_start", "agent_prompt"}:
+    if case in {"atk_pipe", "options", "commit_format", "free_start", "agent_prompt"}:
         assert code == 0
         assert _RESULT not in captured.err
         message = json.loads(captured.out)["hookSpecificOutput"]["additionalContext"]

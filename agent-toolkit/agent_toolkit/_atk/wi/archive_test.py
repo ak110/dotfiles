@@ -88,8 +88,12 @@ def test_history_lookup_and_range(tmp_path: Path) -> None:
     assert entries.read_named_entries(notes, [(_ID, _ID)], target_repo=None) == expected
     cutoff = datetime.datetime.fromisoformat(_DATE)
     assert list(entries.iter_entries(notes, WI_STATES, None, archive_states=WI_STATES, since=cutoff)) == expected[0]
-    ledger.write_bytes(ledger.read_bytes().replace(git_repository.git_output(notes, "rev-parse", "HEAD^").encode(), b"0" * 40))
     assert not list(entries.iter_entries(notes, WI_STATES, None, archive_states=WI_STATES, until=cutoff))
+    # 本文はblobのOIDで問い合わせる。commitからパスをたどると、件数に応じて検索が遅くなる。 pyfltr: allow-comment
+    commit, blob = (git_repository.git_output(notes, "rev-parse", name) for name in ("HEAD^", f"HEAD^:2026/04/{_ID}"))
+    ledger.write_bytes(ledger.read_bytes().replace(commit.encode(), b"0" * 40))
+    assert entries.read_named_entries(notes, [(_ID, _ID)], target_repo=None) == expected
+    ledger.write_bytes(ledger.read_bytes().replace(blob.encode(), b"0" * 40))
     with pytest.raises(ActionableError, match="退避済み"):
         entries.read_named_entries(notes, [(_ID, _ID)], target_repo=None)
 
@@ -170,7 +174,8 @@ def test_staleness_history(tmp_path: Path, state: str, capsys: pytest.CaptureFix
         listing._print_named_staleness(args, notes, ["20260404-000000-001.md"])
     with pytest.raises(ActionableError, match="対象リポジトリ"):
         listing._print_named_staleness(argparse.Namespace(target_repo=[_REPO + "2"], status=["all"]), notes, names)
-    ledger.write_bytes(ledger.read_bytes().replace(git_repository.git_output(notes, "rev-parse", "HEAD^").encode(), b"0" * 40))
+    blob = git_repository.git_output(notes, "rev-parse", f"HEAD^:2026/04/{_ID}")
+    ledger.write_bytes(ledger.read_bytes().replace(blob.encode(), b"0" * 40))
     listing._print_named_staleness(args, notes, [active.name])
     with pytest.raises(ActionableError, match="退避済み"):
         listing._print_named_staleness(args, notes, names)

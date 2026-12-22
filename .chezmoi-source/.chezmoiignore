@@ -4,6 +4,7 @@
 {{ if eq .chezmoi.os "windows" }}
 .bash_profile
 .bashrc
+.codex/clear_parent_death_signal.bash
 .inputrc
 .tmux.conf
 .config/user-tmpfiles.d

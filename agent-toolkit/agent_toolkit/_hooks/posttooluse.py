@@ -43,7 +43,6 @@ import re
 import time
 
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
-from agent_toolkit._hooks.bugfix_gate import QUOTED_MATERIAL_RE, observe_verification
 from agent_toolkit._hooks.notice import (
     _WARN_TAG,
     begin_delivery,
@@ -107,13 +106,13 @@ _INVESTIGATION_WORDS = re.compile(r"確認|調査|調べ|見直|点検|洗(?:い
 
 
 def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | None:
-    text = QUOTED_MATERIAL_RE.sub("", prompt)
+    text = _QUOTED_MATERIAL_RE.sub("", prompt)
 
     if not (any(word in text for word in _EXAMPLE_WORDS) or text.count("とか") >= 2):
         return None
     words = (*_EXAMPLE_WORDS, "とか") if text.count("とか") >= 2 else _EXAMPLE_WORDS
     # 引用内の句点では分けず、該当した文の表記は元の発話から取る。  pyfltr: allow-comment
-    masked = QUOTED_MATERIAL_RE.sub(lambda m: " " * len(m[0]), prompt)
+    masked = _QUOTED_MATERIAL_RE.sub(lambda m: " " * len(m[0]), prompt)
     sentences = [
         prompt[m.start() : m.end()].strip()
         for m in re.finditer(r"[^。？\r\n]+[。？]?", masked)
@@ -124,7 +123,7 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
     for number, line in enumerate(prompt.splitlines(), 1):
         if re.search(r"https?://", line, re.IGNORECASE):
             urls.append(number)
-        elif line.strip() and (QUOTED_MATERIAL_RE.search(line) or not any(word in line for word in words)):
+        elif line.strip() and (_QUOTED_MATERIAL_RE.search(line) or not any(word in line for word in words)):
             materials.append(number)
     return _notice_formatter(source)(
         example_scope(
@@ -262,13 +261,15 @@ def _parse_hook_payload(payload: dict) -> tuple[dict, str, str, dict, str, str] 
         if event_name == "PostToolUse" and tool_name == _ASK_USER_QUESTION_TOOL:
             operation_permissions.observe_answer(payload)
         operation_permissions.observe_result(payload)
-        if not is_background_bash_response(payload):
-            observe_verification(payload)
     if event_name == "PermissionDenied" or (event_name == "PostToolUseFailure" and tool_name not in ATK_SHELL_TOOLS):
         return None
     cwd_raw = payload.get("cwd", "")
     cwd = cwd_raw if isinstance(cwd_raw, str) else ""
     return payload, session_id, tool_name, tool_input, cwd, event_name
+
+
+# フェンス付きコードブロック、インラインコードおよび`>`で始まる引用行は、貼り付けた素材として扱う。  # pyfltr: allow-comment
+_QUOTED_MATERIAL_RE = re.compile(r"^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[^\n]*$|`[^`\n]+`|^[ \t]*>[^\n]*$", re.MULTILINE)
 
 
 _BACKGROUND_TASK_ID_RE = re.compile(r"running in background with ID:\s*([\w-]+)")
@@ -299,27 +300,6 @@ def _structured_background_task_id(value: object) -> str | None:
         return None
     task_id = value.get("backgroundTaskId")
     return task_id if isinstance(task_id, str) and task_id else None
-
-
-def _record_background_task_id(session_id: str, task_id: str) -> None:
-    """自セッションのツール呼び出しが返したバックグラウンドタスクのIDを記録する。
-
-    PreToolUse(TaskStop)が、停止対象が自セッションの起動したバックグラウンドタスクかを判定する入力とする。
-    記録の契機は、Bashの背景実行が成功した応答と同じ指定で失敗した応答、実行上限または手動の操作で背景へ移ったBashの
-    構造化`backgroundTaskId`、ホストのMCP移行通知およびAgent・Taskの背景起動が返した`agentId`とする。
-    所有の根拠は自身の呼び出しが識別子を返したことであり、その呼び出しの成否は問わない。
-    """
-
-    def _append(state: dict) -> dict | None:
-        recorded = state.get("background_task_ids")
-        recorded = list(recorded) if isinstance(recorded, list) else []
-        if task_id in recorded:
-            return None
-        recorded.append(task_id)
-        state["background_task_ids"] = recorded
-        return state
-
-    update_state(session_id, _append)
 
 
 def _free_text_answers(tool_response: object) -> list[str]:
@@ -390,10 +370,8 @@ def _observe_bash_tool(payload: dict, session_id: str, tool_input: dict) -> None
         task_id = _background_task_id_from_response(payload.get("tool_response"))
     else:
         # 実行上限に達した前景のBashを実行ホストが背景へ移した場合も、応答は構造化`backgroundTaskId`を返す。
-        # このタスクは自セッションが起動したものであり、TaskStopの所有判定へ含める。
         task_id = _structured_background_task_id(payload.get("tool_response"))
     if task_id is not None:
-        _record_background_task_id(session_id, task_id)
         _remember_background_bash_launch(payload, session_id, task_id)
         if is_main_agent_context(payload):
             function_hook_requests.enqueue(session_id, "background_task", {"id": task_id, "command": command})
@@ -426,7 +404,6 @@ def _observe_bash_completion(payload: dict) -> list[str]:
     session_id = payload["session_id"]
     tool_input = payload["tool_input"]
     response = payload["tool_response"]
-    observe_verification(payload)
     if payload["hook_event_name"] == "PostToolUseFailure":
         return []
     _record_bash_response_state(session_id, tool_input["command"], response)
@@ -439,8 +416,6 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
     notice_task_id = _background_tasks.background_task_id_from_notice(payload.get("tool_response"))
     if notice_task_id is None and tool_name != "Bash" and event_name != "PostToolUseFailure":
         notice_task_id = _structured_background_task_id(payload.get("tool_response"))
-    if notice_task_id is not None:
-        _record_background_task_id(session_id, notice_task_id)
 
     notices: list[str] = []
     if event_name == "PostToolUseFailure":
@@ -450,7 +425,6 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
             else _structured_background_task_id(payload.get("tool_response"))
         )
         if failed_task_id is not None:
-            _record_background_task_id(session_id, failed_task_id)
             if tool_name == "Bash":
                 _remember_background_bash_launch(payload, session_id, failed_task_id)
             if is_main_agent_context(payload) and isinstance(tool_input.get("command"), str):
@@ -514,10 +488,6 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         # pyfltr: allow-comment -- メインはMonitorの通知で再開する常駐の監視に使うため、案内は委譲先に限る。
         if resolve_hook_agent_id(payload) != MAIN_AGENT_ID:
             notices.append(_llm_notice(SUBAGENT_MONITOR_LAUNCHED, tag="notice"))
-    elif tool_name in ("Agent", "Task"):
-        agent_id = _background_tasks.async_agent_launch_id(payload.get("tool_response"))
-        if agent_id is not None:
-            _record_background_task_id(session_id, agent_id)
     elif tool_name in _agents_server_observations.AGENTS_SERVER_HOOK_TOOL_NAMES:
         warnings = _agents_server_observations.observe_tool(
             payload, session_id, tool_name, tool_input, moved_to_background=notice_task_id is not None

@@ -74,6 +74,11 @@ def owner_session_id(environ: Mapping[str, str]) -> str | None:
     return environ.get(OWNER_SESSION_ENV) or None
 
 
+def is_claude_shell(environ: Mapping[str, str]) -> bool:
+    """Claude Codeのシェルかを返す。別のホストのシェルが`CLAUDECODE`を引き継いだ場合は含めない。  pyfltr: allow-comment"""
+    return "CLAUDECODE" in environ and not any(environ.get(name) for name in CURRENT_CONVERSATION_ENVS[1:])
+
+
 CURRENT_CONVERSATION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")
 """ホストが実行中の会話へ設定する識別子の環境変数名。  pyfltr: allow-comment
 
@@ -217,11 +222,3 @@ def prompt_whole_contract_path(prompt: str) -> pathlib.Path | None:
         return None
     path = pathlib.Path(lines[0].removeprefix(WHOLE_CONTRACT_LINE_PREFIX).strip())
     return path if path.is_absolute() else None
-
-
-def prompt_whole_contract_digest(prompt: str) -> str | None:
-    lines = _whole_contract_reference_lines(prompt)
-    if len(lines) < 2 or not lines[1].startswith(WHOLE_CONTRACT_DIGEST_PREFIX):
-        return None
-    digest = lines[1].removeprefix(WHOLE_CONTRACT_DIGEST_PREFIX)
-    return digest if re.fullmatch(r"[0-9a-f]{64}", digest) else None

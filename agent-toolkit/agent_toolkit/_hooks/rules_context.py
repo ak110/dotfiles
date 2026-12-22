@@ -393,8 +393,6 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         if isinstance(session_id, str) and session_id:
             if source in {"clear", "compact"}:
                 forget_review_receipt_reads(session_id, subject, retain_requirements=source == "compact")
-            if source == "compact" and subject == MAIN_AGENT_ID:
-                work_contract.reset_notice(session_id)
             if source == "compact":
                 progress_self_check.reset_notice(session_id, subject)
             if session_temp is not None:

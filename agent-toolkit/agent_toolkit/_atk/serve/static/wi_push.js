@@ -81,6 +81,10 @@ async function changeSubscription(remove) {
       await request('POST', subscription.toJSON());
     }
   } catch (error) {
+    if (error.outcomeUnknown) {
+      setGlobalError(error.message);
+      return;
+    }
     const failed = remove ? 'Web Pushの購読を解除できませんでした。' : 'Web Pushを購読できませんでした。';
     const next = !remove && (Notification.permission === 'denied' || error?.name === 'NotAllowedError')
       ? 'ブラウザーのこのサイトの通知設定で許可してから、もう一度購読してください。'

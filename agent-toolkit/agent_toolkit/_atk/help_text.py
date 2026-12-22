@@ -28,8 +28,9 @@ ROOT_DESCRIPTION = (
     "大きい方の全量を保存し、保存先と行数を表示する。もう一方も単独で上限を超えれば保存する。"
     "保存先は絶対パスで、最終更新から7日で削除される。\n"
     "一括のwi show（本文）、run-script session-review-evidenceの--user-events、review-audit pendingは短い結果も保存する。"
+    "Claude Codeでパイプへつないだ出力は保存せず、後段へ全文を渡す。\n"
     "agents waitの標準出力は直接表示する。引数の誤りは標準エラーに出し、終了コード2を返す。\n\n"
-    "エージェント環境の判定と保存の詳細: "
+    "保存の方法を決めた理由: "
     "https://github.com/ak110/dotfiles/blob/master/docs/development/design-cli.md#長い出力の自動保存"
 )
 ROOT_EPILOG = (

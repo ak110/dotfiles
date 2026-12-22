@@ -365,18 +365,12 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
         return
     if not fetch_is_stale(notes):
         return
-    last_fetch = read_status(notes).get("last_fetch")
-    observed = display_time.format_display_time(last_fetch if isinstance(last_fetch, (int, float)) else None, unknown="未取得")
     try:
         schedule(notes)
     except OSError as error:
         outcome.report_warning(
             f"private-notesの裏の取得を起動できなかった: {error}", next_action="最新の一覧が必要なら --pull を指定する"
         )
-    outcome.report_warning(
-        f"ローカルのWIを表示するため、結果が古い可能性がある。裏の最終取得: {observed}",
-        next_action="最新の一覧が必要なら --pull を指定する",
-    )
 
 
 def fetch_is_stale(notes: pathlib.Path) -> bool:
