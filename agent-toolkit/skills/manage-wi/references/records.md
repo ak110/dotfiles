@@ -14,7 +14,9 @@ GLATasksの方針を確かめるUWI（`source: glatasks`）は、回答が付く
 それ以外では、非`process-wi`セッションは自セッション投入またはユーザー直接伝達のUWIだけを処理し、他セッションのUWIへ勝手に介入しない。
 
 1. `atk wi show <UWI> --pull`で回答を取得し、`atk wi start-processing <UWI>`で押さえる。
-2. 追加質問や認識差が残る場合は同UWIスレッドで返事・聞き直しを行い、確定した場合は継続方針を成果物または記録用AWIへ反映したうえで`atk wi adopt`/`reject`に`--reply`と`--answer-dispositions`を添えて閉じる。
+2. 追加質問や認識差が残る場合は同UWIスレッドで返事・聞き直しを行う。
+   ユーザーの質問に答えた時は、その直後に閉じず、答えへの返信か確認（frontmatterの`unconfirmed_reply`が消える）の後に閉じる。
+   確定した場合は継続方針を成果物または記録用AWIへ反映したうえで`atk wi adopt`/`reject`に`--reply`と`--answer-dispositions`を添えて閉じる。
 3. 元項目の他UWI依存が解消していれば`atk wi start-processing`で未完了工程を再開する。
 
 ## `atk run-skill`の過去の実行のUWI

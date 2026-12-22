@@ -7,6 +7,7 @@ import session_evidence_wait
 import session_review_evidence as evidence
 from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from agent_toolkit._testing.helpers import _write_transcript
+from agent_toolkit._testing.session_evidence_support import print_warnings
 
 
 def _codex_call(identity: str, name: str, inputs: dict[str, object] | str) -> dict[str, object]:
@@ -61,7 +62,7 @@ def test_codex_hook_messages_keep_occurrences_and_exclude_quotes(
     assert evidence.main([str(transcript), "--hook-notices"]) == 0
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert events[-1] == {"kind": "summary", "count": 2}
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     warnings = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert len([row for row in warnings if row.get("kind") == "warning"]) == 2
     bundle = tmp_path / "bundle"

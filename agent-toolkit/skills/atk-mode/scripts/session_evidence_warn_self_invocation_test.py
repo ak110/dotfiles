@@ -8,7 +8,7 @@ import pathlib
 import pytest
 import session_review_evidence as evidence
 from agent_toolkit._testing.helpers import _write_transcript
-from agent_toolkit._testing.session_evidence_support import read_jsonl
+from agent_toolkit._testing.session_evidence_support import print_warnings, read_jsonl
 
 
 def _self_invocation_entries(command: str) -> list[dict]:
@@ -55,7 +55,7 @@ def test_query_modes_ignore_own_invocation_and_its_result(
     """起動形式を問わず、本スクリプトを実行したコマンドとその照会結果を報告しない。"""
     transcript = _write_transcript(tmp_path, _self_invocation_entries(command))
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
     assert evidence.main([str(transcript), "--grep", "warning"]) == 0
@@ -91,7 +91,7 @@ def test_query_modes_ignore_own_invocation_recorded_as_codex_exec_command(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
 
     assert evidence.main([str(transcript), "--grep", "warning"]) == 0
@@ -122,7 +122,7 @@ def test_query_modes_keep_warnings_outside_own_invocation(
     ]
     transcript = _write_transcript(tmp_path, entries)
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     events = read_jsonl(capsys)
     assert [event["text"] for event in events] == ["warning: 実在の警告"]
@@ -174,7 +174,7 @@ def test_query_modes_keep_records_that_only_reference_the_script_file(
         ],
     )
 
-    assert evidence.main([str(transcript), "--warn"]) == 0
+    print_warnings(evidence.main, transcript)
 
     events = read_jsonl(capsys)
     assert [event["text"] for event in events] == ["warning: relevant output"]

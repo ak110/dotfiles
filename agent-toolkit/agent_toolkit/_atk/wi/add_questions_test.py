@@ -464,14 +464,15 @@ def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, origi
         ("agent", "agent-toolkit:process-wi single-lane", False, None, False),
         ("agent", "agent-toolkit:process-wi all-repos", False, None, False),
         ("process-loop", None, False, {"status": "agent_decides", "reason": "検査を保って別の手段を選べる。"}, False),
+        ("process-loop", None, False, {"status": "ask_user", "reason": "起草した担当が自分で判定を書いた。"}, False),
         ("process-loop", None, False, {"status": "ask_user", "reason": ""}, False),
         ("process-loop-audit", None, False, "ask_user", False),
-        ("process-loop", None, False, {"status": "ask_user", "reason": "ユーザーが外部公開の可否を決める。"}, True),
+        ("glatasks", "agent-toolkit:process-loop", False, {"status": "ask_user", "reason": "方針確認の指定がある。"}, True),
         ("run-skill", None, False, {"status": "unavailable", "reason": "判定担当を起動できなかった。"}, True),
         ("agent", None, True, None, False),
     ],
 )
-def test_autonomous_cli_records_question_review(tmp_path, monkeypatch, capsys, source, scope, run_skill, record, expected):
+def test_autonomous_cli_requires_question_review(tmp_path, monkeypatch, capsys, source, scope, run_skill, record, expected):
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CODEX_CI", "1")
@@ -555,7 +556,7 @@ def test_active_process_wi_checks_each_question_even_with_generic_source(tmp_pat
     )
     first = tmp_path / "first.json"
     first.write_text(
-        question_json(frontmatter={"question_review": {"status": "ask_user", "reason": "操作の承認が必要。"}}),
+        question_json(frontmatter={"question_review": {"status": "unavailable", "reason": "判定担当を起動できない。"}}),
         encoding="utf-8",
     )
     second = tmp_path / "second.json"

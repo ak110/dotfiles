@@ -8,7 +8,7 @@ import {
 } from "./wi_feedback.js";
 import {
   DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerAttachments, answerInputChanged, answerSavedIn, answerWord,
-  closeDetailDialog, editAttachments, entryButtonForKey, refreshEditAttachments,
+  closeDetailDialog, confirmableEntry, editAttachments, entryButtonForKey, refreshEditAttachments,
   invalidateDeleteConfirmation, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode,
   syncDetailMutationAvailability, waitingAnswerSavable
 } from "./wi_detail.js";
@@ -317,7 +317,7 @@ export async function saveAnswer({next = false} = {}) {
 
 export async function confirmReport({next = false} = {}) {
   const entry = wiState.currentEntry;
-  if (!entry || entry.report !== true || !MUTABLE_STATES.has(entry.state) || wiState.detailRefreshRequired ||
+  if (!confirmableEntry(entry) || wiState.detailRefreshRequired ||
       wiState.waitingAdvancePending || wiState.detailMutationPending) return;
   const advance = next && wiState.displayMode === 'waiting';
   // 未保存の返信を確認で閉じて失わないよう、保存か入力の消去を先に求める。 pyfltr: allow-comment
@@ -330,14 +330,16 @@ export async function confirmReport({next = false} = {}) {
   }
   const key = entryKey(entry);
   const sessionGeneration = wiState.detailSessionGeneration;
-  const payload = {filenames: [entry.filename]};
-  if (entry.state === 'hold') payload.state = 'hold';
+  const replied = entry.unconfirmed_reply === true;
+  const payload = replied
+    ? {filename: entry.filename, expected_content: entry.content}
+    : {filenames: [entry.filename], ...(entry.state === 'hold' ? {state: 'hold'} : {})};
   const button = byId(advance ? 'confirm-report-next-button' : 'confirm-report-button');
   clearDialogMessages('detail');
   if (advance) wiState.waitingAdvancePending = true;
   try {
     await (runDetailMutation('confirm-report', {container: byId('detail-shell'), button},
-      timing => api('/api/entries/adopt', {method: 'POST', body: JSON.stringify(payload), timing}),
+      timing => api(`/api/entries/${replied ? 'confirm-reply' : 'adopt'}`, {method: 'POST', body: JSON.stringify(payload), timing}),
       `${key}を確認済みにしました。`, advance ? waitingAdvancer({...entry}, sessionGeneration) : null));
   } catch (error) {
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;

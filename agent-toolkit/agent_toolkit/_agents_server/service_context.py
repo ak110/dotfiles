@@ -188,6 +188,19 @@ class ServiceManagers:
             None,
         )
 
+    def running_holder(self, identifier: str) -> tuple[str, Conversation] | None:
+        """実行中か再開の途中のsessionを持つ会話と、その会話IDを返す。  pyfltr: allow-comment"""
+        for key, item in self.conversations.items():
+            manager = item.manager
+            session = manager.sessions.get(identifier)
+            if not item.closing and (
+                (session is not None and session.phase in _WORKING_PHASES)
+                or identifier in manager._pending_resumes
+                or identifier in manager._active_sends
+            ):
+                return key, item
+        return None
+
     async def other_generation_sessions(self, manager: object, *, include_terminated: bool) -> dict[str, list]:
         parent = next((key for key, item in self.conversations.items() if item.manager is manager), None)
         collect = self.foreign_sessions

@@ -390,12 +390,6 @@ _BOUNDARY_NEXT_ACTION = (
 )
 
 
-_ELAPSED_UNTIL_NEXT_ACTION = (
-    "`--elapsed-until`へ記録の最初のレコード以後の時刻をISO 8601形式（例: `2026-09-30T12:00:00+09:00`。"
-    "タイムゾーンを省くと実行ホストのローカル時刻として扱う）で渡すか、時刻を持つ記録を対象にして再実行する"
-)
-
-
 def _error_event(text: str, *, next_action: str) -> dict[str, Any]:
     if not next_action.strip():
         raise ValueError("エラーイベントのnext_actionは空文字列以外で指定する必要がある")

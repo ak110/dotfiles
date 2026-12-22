@@ -1,4 +1,5 @@
 import asyncio
+import os
 import pathlib
 import subprocess
 import sys
@@ -7,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import service_io, state, turn_state
+from agent_toolkit._agents_server import service_io, service_rpc, service_transport, state, turn_state
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
@@ -119,3 +120,45 @@ async def test_client_still_in_use_is_not_closed(tmp_path, monkeypatch, cleanup,
     finally:
         blocker.set()
         await asyncio.gather(*coordinator._moving.values())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("registered", [False, True])
+async def test_failure_in_live_origin_process_ends_only_when_resource_is_gone(
+    tmp_path, monkeypatch, caplog, cleanup, registered
+) -> None:
+    """生存中の別プロセスの元の世代が失敗を返す時、登録が無ければ参照を片付け、登録が残れば警告して再試行する。
+
+    RPCは元の世代の例外の型を失わせるため、登録が無い場合も`RuntimeError`で届く。  pyfltr: allow-comment
+    """
+    coordinator, session, manager, _client, child = _setup(tmp_path, monkeypatch)
+    cleanup.append(child)
+    close = AsyncMock(side_effect=OSError("閉じられない"))
+    origin = ResourceBroker("G0", owner_identity=coordinator._runtime.owner)
+    identifier = origin.register({"close": close}) if registered else "G0:gone"
+
+    async def request(_target: dict, operation: str, arguments: dict) -> Any:
+        try:
+            return await getattr(origin, operation)(**arguments)
+        except Exception as error:
+            raise RuntimeError(f"{type(error).__name__}: {error}") from error
+
+    monkeypatch.setattr(service_rpc, "request", request)
+    process = service_transport.process_identity(os.getpid())
+    client = SdkResource(service_io.Resource(coordinator._runtime, identifier, {"generation": "G0", "process": process}))
+    client.pause()
+    coordinator._ended[session.session_id] = (1, None)
+    coordinator._ended_sdk_clients[session.session_id] = client
+    manager.sessions.pop(session.session_id)
+
+    await coordinator.tick()
+    warnings = [record.message for record in caplog.records if "次の巡回で再試行します" in record.message]
+    assert (session.session_id in coordinator._ended_sdk_clients) == registered
+    assert len(warnings) == int(registered)
+
+    if registered:
+        assert "OSError: 閉じられない" in warnings[0]
+        close.side_effect = None
+        await coordinator.tick()
+        assert session.session_id not in coordinator._ended_sdk_clients
+        assert not origin.registered(identifier)

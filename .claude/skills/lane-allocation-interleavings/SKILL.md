@@ -1,5 +1,5 @@
 ---
-verified-digest: 9cd26eff227acc027c90800a745172b82830d9fef3c4eace59ceeff5212ca173
+verified-digest: 757fd809ae1bbc395f5946689df50e90bbbed1efa559bfc7bbd93b7a90f34c47
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -366,3 +366,11 @@ Linuxで全シナリオを再実行し、違反はなかった。
 - 登録・排他・Gitの状態へ新しい読み書きの経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
 - 新しい回収・作成の経路（`atk lane recover`の再開、`--integration-worktree`の作成など）を性質の範囲へ入れるときは、シナリオを足し、上の変異で反例が出ることを確かめる。
+
+2026年12月22日、統合の事前確認（`--check-only`）を単独で使った時に、本実行へ`--run-verification`を付けると拒否される入力を知らせる変更をした（WI 20261222-130601-001）。
+変えたのは`lane_integration.py`と`lane_integration_input.py`である。
+事前確認は所有登録・統合先・branchを変えず、本実行の拒否の条件と共有状態の操作順も変えていない。
+Linuxで全16シナリオに違反はなく、変異`conversation-owner`を検出した（ほかの変異は実行していない）。
+同日、`develop`の終了待ちの変更（WI 20261221-101023-001）と合わせた後に、Linuxで全16シナリオ（56.56秒）を再実行し、違反はなかった。
+同日、公開済みの`develop`（bcfe09e2dd）を取り込んだ後にも、Linuxで全16シナリオ（78.67秒）を再実行し、違反はなかった。
+同日、`develop`（e862429de4）と合わせた後にも、Linuxで全16シナリオ（69.97秒）を再実行し、違反はなかった。

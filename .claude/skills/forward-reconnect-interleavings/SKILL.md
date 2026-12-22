@@ -1,5 +1,5 @@
 ---
-verified-digest: fdec208d05399313b698c9b5327a3fd21144fb0121fca990c4750f970ee56519
+verified-digest: 5f1336fcaf6e4df7761bf267d1223c19fa5845caf26864807ff1dcfaff7433a9
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -170,6 +170,10 @@ Linuxで68件を実行して違反はなく、変異`no-recovery-launch`・`deni
 Linuxで68件を実行して違反はなかった。
 性質とモデルは変えていない。
 期限と遅れた応答の扱いは`service_forward_start_wait_test.py`の単体の試験が確かめる。
+
+2026年12月22日、移していない終了済みの会話の資源を閉じられない時に、元の世代の登録の有無を確かめるよう変えた後に、Linuxで網羅検査54件と接続・切替の試験14件を実行して違反はなかった（WI 20261222-142745-705）。
+性質とモデルは変えていない。
+同日、`develop`（e862429de4）と合わせた後にも68件を再実行して違反はなく、変異4件を検出した。
 
 2026年12月22日、commit `654380c699`のWIに基づく性質9を加え、Linuxで網羅検査54件と接続・切替の試験14件が成功した。
 `ignore-cancel`、`receive-ignores-redirect`、`denied-as-absent`、`no-recovery-launch`の4変異を検出した。

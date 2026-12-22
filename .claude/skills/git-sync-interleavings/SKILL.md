@@ -1,5 +1,5 @@
 ---
-verified-digest: e4addf87397fec6edd98f030dfa8cf8e6ff8d2478eaf5d5c91016b76c3e3e939
+verified-digest: f4efebaf72ecaf73dba107cd774cb1014461fba6eef30321cef10188543f3b51
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -331,3 +331,10 @@ Linuxで上のシナリオを再実行し、違反はなかった。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
   WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`_atk_update`を合わせる。
 - 2026年12月1日〜14日の追従実行履歴は`docs/development/audit-records-interleavings.md`「.claude/skills/git-sync-interleavings/SKILL.md：追従：2026年12月1日〜14日」にある。
+- 2026年12月22日、ユーザーが未確認の返事を持つUWIを退避から外し、ユーザー自身の採否でその印を外す変更をした（WI 20261222-121525-001）。
+  変えたのは`wi/archive_writer.py`の候補の条件と`wi/mutations/transitions.py`が書く項目で、Gitの操作とロックの順序は変えていない。
+  Linuxで網羅検査の10件（757秒、4プロセス）と補助試験43件が成功し、変異`rebase-prefers-local`を検出した（ほかの変異は実行していない）。
+  同日、`develop`の終了待ちの変更（WI 20261221-101023-001）と合わせた後に、Linuxで網羅検査の10件（1,530秒、1プロセス）を再実行し、違反はなかった。
+  同日、公開済みの`develop`（bcfe09e2dd）を取り込んだ後は、増えた変更が`message_box.py`だけで同期の順序を変えないため、伝言の6シナリオだけを再実行し、違反はなかった。
+  同日、返事なしで閉じたUWIにも印を付ける変更（`wi/mutations/transitions.py`）の後に、網羅検査と補助試験の38件（1,571秒、4プロセス）を再実行し、違反はなかった。
+  同日、`develop`（e862429de4）と合わせた後に、Linuxで網羅検査の10件（1,776秒）、伝言の6シナリオ、補助試験を再実行し、違反はなかった。

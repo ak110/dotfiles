@@ -12,6 +12,8 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
+from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY, review_question
+from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
 
@@ -22,6 +24,7 @@ def reply_uwi(
     filename: str,
     body: str,
     question: _uwi_thread.QuestionInput | None = None,
+    question_review: object = None,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
     now: datetime.datetime | None = None,
 ) -> str:
@@ -58,6 +61,17 @@ def reply_uwi(
                     question, require_grounds=isinstance(source, str) and bool(source.strip())
                 )
             post = _uwi_thread.agent_post(body, kind=_uwi_thread.KIND_REPLY, now=now, question=question)
+            if question is not None:
+                review = review_question(
+                    {**metadata, REVIEW_KEY: question_review},
+                    entry_type=WI_TYPE_UWI,
+                    question_type=None,
+                    source=None,
+                    scope=None,
+                    asking_again=True,
+                )
+                if review is not None:
+                    text = _frontmatter.serialize_frontmatter({**metadata, REVIEW_KEY: review}, stored_body)
             content, _inserted = _uwi_thread.add_agent_post(text, post)
             kind = post.kind
         _frontmatter.write_entry_text(path, content)
@@ -74,18 +88,20 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 next_action="返事は--body-file、選択肢を添えた聞き直しは--question-fileで指定する",
             )
         question = None
+        review: object = None
         if args.question_file is not None:
             text = _add.read_body_files([args.question_file], option="--question-file")[0]
             question, extra, question_type = _uwi_thread.question_input_from_json(text, source_name=args.question_file)
+            review = extra.pop(REVIEW_KEY, None)
             if extra or question_type is not None or question.title is not None:
                 raise WebInputError(
-                    Check.MISTAKE.explain("聞き直しの入力にtitle・frontmatter・question_typeは書けない"),
-                    next_action="question・choices・reason・verification・bodyだけで書く",
+                    Check.MISTAKE.explain("聞き直しの入力にtitle・question_typeと、question_review以外のfrontmatterは書けない"),
+                    next_action="question・choices・reason・verification・bodyと、自律モードではfrontmatterのquestion_reviewだけで書く",
                 )
             body = question.body
         else:
             body = _add.read_body_files([args.body_file])[0]
-        kind = reply_uwi(private_notes, filename=args.filename, body=body, question=question)
+        kind = reply_uwi(private_notes, filename=args.filename, body=body, question=question, question_review=review)
     except FileNotFoundError:
         _outcome.report_failure(
             f"inbox・processing・holdのいずれにも存在しない: {args.filename}",

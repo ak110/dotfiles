@@ -59,6 +59,7 @@ _FIELD_USES = {
     "target_commit": ("targetsの対象の選択", "起票時の実装版を保存する。手入力しない"),
     "target_repo": ("listingの対象の選択", "処理対象のリポジトリを指定する"),
     "type": ("entriesとuwi_scan", "依頼を実装候補とユーザーへの問いに分ける"),
+    "unconfirmed_reply": ("atk serveの判断待ち", "ユーザーがエージェントの返事を確認するまで一覧に残す。手入力しない"),
     "weekly_slot": ("add_reportsの週次結果検索", "同じ週次枠の結果に対応付ける。手入力しない"),
 }
 

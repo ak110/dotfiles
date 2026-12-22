@@ -230,7 +230,9 @@ async def test_handoff_submit_answers_before_the_predecessor_conversation_is_ext
             assert settled["request_status"] == "started" and len(backend.start_calls) == launched + 1
         else:
             assert settled["request_status"] == "failed" and len(backend.start_calls) == launched
-            assert settled["diagnostics"] == [service_start_requests.HANDOFF_FAILED]
+            headline, reason = settled["diagnostics"]
+            assert headline == service_start_requests.HANDOFF_FAILED
+            assert "stage=" in reason and "前任の会話抽出が失敗しました" in reason
 
 
 @pytest.mark.asyncio

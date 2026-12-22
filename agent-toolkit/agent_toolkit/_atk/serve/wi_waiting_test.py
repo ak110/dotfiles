@@ -1,12 +1,15 @@
+import datetime
 import pathlib
 
 import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, state
-from agent_toolkit._atk.wi import uwi
+from agent_toolkit._atk.wi import entries, frontmatter, uwi, uwi_reply, uwi_thread
+from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_support import _disable_wi_git, _run_node_ui
+from agent_toolkit._testing.wi_bodies import question_json
 
 
 @pytest.mark.asyncio
@@ -131,7 +134,7 @@ process.stdout.write(JSON.stringify({query, selected, failed, advanced,
     assert result["advanced"] == {
         "filename": "z.md",
         "input": "",
-        "progress": "判断待ち一覧 1 / 1件（次へは未回答の質問と未確認の報告のみ）",
+        "progress": "判断待ち一覧 1 / 1件（次へは未回答の質問と未確認の報告・返事のみ）",
     }
     assert result["closed"] is True
     assert "q=%E6%A4%9C%E7%B4%A2%E5%85%A5%E5%8A%9B" in result["search"]
@@ -331,3 +334,112 @@ process.stdout.write(JSON.stringify({before, beforeSkipRequests,
         assert result["before"]["open"] is False
         assert result["after"]["filename"] is None
         assert result["after"]["open"] is False
+
+
+def _asked(root: pathlib.Path, name: str, thread: uwi_thread.Thread, question_type: str = "choice") -> None:
+    data = {"state": "inbox", "type": "uwi", "target_repo": "github.com/example/a", "question_type": question_type}
+    path = wi_entry_files.entry_path(root, name)
+    path.write_text(frontmatter.serialize_frontmatter(data, thread.render()), encoding="utf-8")
+    uwi.answer_uwi(root, filename=name, answer="Aにすると何が変わりますか？")
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_replies_stay_waiting_until_user_confirms(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """返事だけのUWI・閉じたUWI・報告への返事は、確認か返信まで判断待ちに残る。  pyfltr: allow-comment"""
+    _disable_wi_git(monkeypatch)
+    question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+    names = ["1-replied.md", "2-closed.md", "3-report.md", "4-answered-again.md", "5-user-closed.md"]
+    for name in names:
+        report = name == "3-report.md"
+        thread = uwi_thread.new_report_thread("# 報告: 直した\n\n本文") if report else uwi_thread.new_question_thread(question)
+        _asked(tmp_path, name, thread, "report" if report else "choice")
+        if name != "2-closed.md":
+            uwi_reply.reply_uwi(tmp_path, filename=name, body="表示の順番だけが変わる。")
+
+    def close(name: str, *, agent: bool, reply: str | None = None) -> None:
+        now = datetime.datetime.now(datetime.UTC)
+        transitions.transition_entries(
+            tmp_path, action="adopt", filenames=[name], now=now, actor_is_agent=agent, closing_reply=reply
+        )
+
+    monkeypatch.setattr(transitions._preflight, "answer_disposition_notes", lambda *_args, **_kwargs: {})
+    close("1-replied.md", agent=True)
+    close("2-closed.md", agent=True, reply="表示の順番だけが変わる。")
+    uwi.answer_uwi(tmp_path, filename="4-answered-again.md", answer="A")
+    close("4-answered-again.md", agent=True)
+    close("5-user-closed.md", agent=False)
+
+    app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
+    client = app.test_client()
+
+    async def waiting() -> list[tuple[str, str]]:
+        payload = await (await client.get("/api/entries?view=waiting")).get_json()
+        return [(item["filename"], item["state"]) for item in payload["entries"]]
+
+    assert await waiting() == [("1-replied.md", "adopted"), ("2-closed.md", "adopted"), ("3-report.md", "inbox")]
+    for name in names[:3]:
+        path = wi_entry_files.entry_path(tmp_path, name)
+        content = path.read_text(encoding="utf-8")
+        stale = await client.post("/api/entries/confirm-reply", json={"filename": name, "expected_content": content + "x"})
+        assert stale.status_code == 409
+        response = await client.post("/api/entries/confirm-reply", json={"filename": name, "expected_content": content})
+        assert await response.get_json() == {"changed": True}
+        assert entries.entry_state_of(path) == "adopted"
+        assert name not in [item[0] for item in await waiting()]
+    assert await waiting() == []
+
+
+def test_waiting_advances_to_closed_reply_and_confirms_it() -> None:
+    result = _run_node_ui("""
+bindEvents();
+const reply = {kind: 'uwi', state: 'adopted', filename: 'b.md', answered: true, report: false, unconfirmed_reply: true,
+  thread: true, posts: [{author: 'user', kind: 'answer'}, {author: 'agent', kind: 'closing'}],
+  content: '原文b', frontmatter_entries: [], question_type: 'choice', choices: [], answer: null, answer_editable: false};
+const first = {...reply, state: 'inbox', filename: 'a.md', content: '原文a'};
+fetchHandler = async (url, options) => {
+  if (options.method === 'POST') return {ok: true, json: async () => ({changed: true})};
+  if (url.endsWith('/b.md')) return {ok: true, json: async () => ({entry: reply})};
+  return {ok: true, json: async () => ({entries: [{...first, unconfirmed_reply: undefined}, reply], warnings: [],
+    pagination: {page: 1, page_size: 100, page_count: 1, total_count: 2}})};
+};
+setDisplayMode('waiting');
+entries = [first, reply];
+pagination.total_count = 2;
+displayEntry(first);
+openDetailDialog(null);
+const before = {confirm: elements['confirm-report-next-button'].hidden, skip: elements['skip-answer-button'].textContent};
+await confirmReport({next: true});
+const advanced = {filename: currentEntry.filename, confirm: elements['confirm-report-next-button'].hidden};
+const post = fetchCalls.find(call => call.options.method === 'POST');
+process.stdout.write(JSON.stringify({before, advanced, url: post.url, body: JSON.parse(post.options.body)}));
+""")
+    assert result == {
+        "before": {"confirm": False, "skip": "確認せず次へ"},
+        "advanced": {"filename": "b.md", "confirm": False},
+        "url": "/atk/api/entries/confirm-reply",
+        "body": {"filename": "a.md", "expected_content": "原文a"},
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("answer", "waiting"), [("Aにすると何が変わりますか？", ["1-q.md"]), ("A", [])])
+async def test_closing_without_reply_keeps_only_free_text_posts_waiting(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answer: str, waiting: list[str]
+) -> None:
+    _disable_wi_git(monkeypatch)
+    question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+    _asked(tmp_path, "1-q.md", uwi_thread.new_question_thread(question))
+    uwi.answer_uwi(tmp_path, filename="1-q.md", answer=answer)
+    transitions.transition_entries(
+        tmp_path,
+        action="adopt",
+        filenames=["1-q.md"],
+        now=datetime.datetime.now(datetime.UTC),
+        actor_is_agent=True,
+        answer_dispositions='{"1-q.md": {"reason": "答えはAWIの本文に書いた"}}',
+    )
+    app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
+    payload = await (await app.test_client().get("/api/entries?view=waiting")).get_json()
+    assert [entry["filename"] for entry in payload["entries"]] == waiting

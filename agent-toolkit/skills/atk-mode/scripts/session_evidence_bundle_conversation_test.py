@@ -15,6 +15,7 @@ from agent_toolkit._testing.session_evidence_support import (
     codex_tool_use_entry,
     events_by_kind,
     hook_attachment,
+    print_warnings,
     read_jsonl,
     timestamped_entry,
     write_jsonl,
@@ -199,11 +200,9 @@ def test_bundle_rejects_output_that_is_not_an_existing_directory(
 @pytest.mark.parametrize(
     "conflicting",
     [
-        ["--warn"],
         ["--grep", "依頼"],
         ["--detail", "1"],
         ["--fixed-string", "依頼"],
-        ["--record-schema", "1"],
         ["--stats"],
         ["--hook-notices"],
     ],
@@ -384,7 +383,7 @@ def test_observation_boundary_does_not_apply_to_delegate_records(
     ]
     assert all(event["record"] != "agent-review" for event in events)
 
-    assert evidence.main([*base, "--warn"]) == 0
+    print_warnings(evidence.main, transcript, "--observation-boundary", "2026-09-01T00:00:02Z")
     assert read_jsonl(capsys) == [{"kind": "warning", "text": "一致なし"}]
     assert evidence.main([*base, "--grep", "後発"]) == 0
     assert read_jsonl(capsys)[-1] == {"kind": "summary", "count": 0}
