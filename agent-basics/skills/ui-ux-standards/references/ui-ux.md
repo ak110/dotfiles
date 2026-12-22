@@ -5,6 +5,20 @@
 
 参考: [Art Direction](https://github.com/RNA4219/anything-frontend-art-direction/blob/046e42c7de149373993109cf4a211a577b1c3bcc/references/visual-direction.md)と[Product Design](https://github.com/RNA4219/anything-frontend-product-design/blob/af656d5fafc982daabcbccffe5a331802977f492/modules/product-information-architecture/SKILL.md)（RNA4219、MIT）。
 
+## 画面を作る前に開く資料
+
+余白・文字・情報の並べ方の具体例が載っている資料である。
+課題に近いものを選んで元の本文を開き、開けない資料は除く。
+守る条件ではなく、今の画面のどこを直すかを見つける材料に使う。
+
+| 見たいこと | 資料 |
+| --- | --- |
+| 余白・整列・情報のまとまり | Impeccableの[layout.md](https://github.com/pbakaus/impeccable/blob/5e745ace7e151feb2a93d360d0281fe39448b857/.agents/skills/impeccable/reference/layout.md)、[複雑な内容を並べる4つの工夫](https://x.com/Kubai087/status/2133726438163374159)（余白から外枠まで弱い区切りから試す例。動画あり） |
+| 文字の大きさと太さ | Impeccableの[typeset.md](https://github.com/pbakaus/impeccable/blob/5e745ace7e151feb2a93d360d0281fe39448b857/.agents/skills/impeccable/reference/typeset.md)、make-interfaces-feel-betterの[typography.md](https://github.com/jakubkrehel/make-interfaces-feel-better/blob/2a1d3affe5ba207b68e084feef52b3254e9f7485/skills/make-interfaces-feel-better/typography.md) |
+| 枠・角丸・カード | make-interfaces-feel-betterの[surfaces.md](https://github.com/jakubkrehel/make-interfaces-feel-better/blob/2a1d3affe5ba207b68e084feef52b3254e9f7485/skills/make-interfaces-feel-better/surfaces.md)、taste-skillの[cards.md](https://github.com/Leonxlnx/taste-skill/blob/bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb/skills/taste-skill/references/cards.md) |
+| 減らすもの | Impeccableの[distill.md](https://github.com/pbakaus/impeccable/blob/5e745ace7e151feb2a93d360d0281fe39448b857/.agents/skills/impeccable/reference/distill.md)、[装飾と説明文を減らす規則の例](https://x.com/xiaoduoya_/status/2133176257802273144)、[製品を仕上げる規則の例](https://x.com/hewarsaber/status/2133868564612329614) |
+| 仕上げの見直し | Impeccableの[polish.md](https://github.com/pbakaus/impeccable/blob/5e745ace7e151feb2a93d360d0281fe39448b857/.agents/skills/impeccable/reference/polish.md)、taste-skillの[system.md](https://github.com/Leonxlnx/taste-skill/blob/bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb/skills/taste-skill/references/system.md)と[craft.md](https://github.com/Leonxlnx/taste-skill/blob/bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb/skills/taste-skill/references/craft.md)、[AI for UIの依頼文の例](https://aiforui.dev/prompts) |
+
 ## 設計観点の出典
 
 | 観点と出典 |

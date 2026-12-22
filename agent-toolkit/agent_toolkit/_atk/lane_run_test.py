@@ -331,6 +331,39 @@ def test_required_verification_is_repaired_before_review(lane: _Lane) -> None:
     assert log.read_text(encoding="utf-8").splitlines() == [base, base, base, target]
 
 
+_IN_TURN = """\
+import pathlib, subprocess, sys
+advanced = pathlib.Path({advanced!r})
+if not advanced.exists():
+    # 順番を待つ間に、前のレーンが統合先へ入る。
+    advanced.touch()
+    subprocess.run(["git", "commit", "--quiet", "--allow-empty", "-m", "前のレーン"], cwd={repo!r}, check=True)
+    raise SystemExit(75)
+with pathlib.Path({log!r}).open("a") as stream:
+    print("integration", sys.argv[1], file=stream)
+"""
+
+
+def test_integration_verification_waits_for_its_turn_and_takes_in_the_advanced_target(lane: _Lane) -> None:
+    log, script = lane.root / "stages.txt", lane.root / "integration.py"
+    script.write_text(
+        _IN_TURN.format(advanced=str(lane.root / "advanced"), repo=str(lane.flow.repo), log=str(log)), encoding="utf-8"
+    )
+    review = [sys.executable, "-c", f"import pathlib; pathlib.Path({str(log)!r}).open('a').write('review\\n')"]
+    policy = (
+        f"{_VERIFICATION}[tool.agent-toolkit.lane-run]\nverification = {json.dumps(review)}\n"
+        f"integration-verification = {json.dumps([sys.executable, str(script)])}\nverification-retry-exit-code = 75\n"
+    )
+    (lane.flow.repo / "pyproject.toml").write_text(policy, encoding="utf-8")
+    git_repository.commit_all(lane.flow.repo, "統合の時だけの検証を足す")
+    git_repository.run_git(lane.worktree, "merge", "--quiet", "--ff-only", "main")
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+    code, out = lane.run()
+    assert code == 0, out
+    preceding = git_repository.git_output(lane.flow.repo, "log", "--format=%H", "--grep=前のレーン")
+    assert log.read_text(encoding="utf-8").splitlines() == ["review", f"integration {preceding}"]
+
+
 def test_failure_after_merging_the_target_is_never_repaired(lane: _Lane) -> None:
     """取り込み後の失敗を再開で直すと、レビューしていない変更が統合される。  pyfltr: allow-comment"""
     _require_verification(lane)

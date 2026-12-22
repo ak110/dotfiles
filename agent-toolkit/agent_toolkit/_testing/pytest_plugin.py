@@ -459,7 +459,8 @@ def _check_lane_targets(config: pytest.Config) -> None:
     if branch and branch.strip() not in {"develop", "master", "main"}:
         raise pytest.UsageError(
             "レーンで広い範囲の試験を実行すると、ほかの検査が共有枠を待ち続けます。"
-            "変更した試験ファイルを指定してください。候補全体の検査: uv run --frozen python scripts/ci_candidate.py"
+            "変更した試験ファイルを指定してください。"
+            "候補全体は、実行レビューの後に次のコマンドで確かめます: uv run --frozen python scripts/ci_candidate.py"
         )
 
 

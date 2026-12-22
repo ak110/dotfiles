@@ -1,0 +1,731 @@
+{
+  "clock": "2026-12-20T14:30:00+09:00",
+  "viewport": [1280, 800],
+  "entry_defaults": {
+    "answered": null,
+    "awaiting_observation": false,
+    "blocked": false,
+    "blocked_reason": null,
+    "cooldown_until": null,
+    "important": false,
+    "kind": "awi",
+    "merge_branch": null,
+    "merge_pending": false,
+    "owner": null,
+    "plan": false,
+    "ready": true,
+    "source": "process-wi",
+    "state": "inbox",
+    "target_branch": null,
+    "target_repo": "example.test/team/alpha",
+    "waiting_for_answer": false
+  },
+  "cases": [
+    {
+      "id": "summary-grows-per-repository",
+      "revision": "2a8125fadb",
+      "path": "/process-loop",
+      "origin": "20261222-085352-001.md",
+      "points": ["上部に対象ごとの件数の行が並んで場所を取り、本文（点検報告）が見づらい"],
+      "responses": {
+        "/api/process-loop/status": {
+          "host": null,
+          "at": 1797744540.0,
+          "stale": false,
+          "actions": {"スーパーバイザーの停止": false, "オーケストレーターの停止": false},
+          "orchestrator_status": "動作中",
+          "windows": [{"adopted_regular": 3}],
+          "lanes": 3,
+          "repositories": [
+            {
+              "name": "example.test/team/alpha",
+              "summary": "未割当2件、再開22件、先行の処理待ち1件、レーンに割り当て済み17件、他のセッションが処理中8件、後回し1件。レーン 使用中3/上限5（担当が動作中2・担当停止0・回収待ち0・照合できない1）"
+            },
+            {"name": "example.test/team/beta", "summary": "未割当0件。レーン 使用中0/上限1（担当が動作中0・担当停止0・回収待ち0）"},
+            {"name": "example.test/team/gamma", "summary": "未割当0件。レーン 使用中0/上限1（担当が動作中0・担当停止0・回収待ち0）"},
+            {"name": "example.test/team/delta", "summary": "未割当0件。レーン 使用中0/上限1（担当が動作中0・担当停止0・回収待ち0）"},
+            {"name": "example.test/team/epsilon", "summary": "未割当0件。レーン 使用中0/上限1（担当が動作中0・担当停止0・回収待ち0）"},
+            {"name": "example.test/team/zeta", "summary": "未割当0件。レーン 使用中0/上限1（担当が動作中0・担当停止0・回収待ち0）"}
+          ],
+          "places": [{"host": "", "place": "dev@alpha", "answered": true}]
+        },
+        "/api/process-loop/reports": {
+          "host": null,
+          "state": "ok",
+          "reports": [
+            {
+              "session": "a",
+              "at": 1797743100.0,
+              "html": "<h2>全体の進み</h2><p>今日の採用は11件で、目標の12件にあと1件です。検証の待ちはありません。</p><h2>今していること</h2><ul><li>夜間の集計の二重実行を直しています。原因は特定済みで、試験を足しています。</li><li>エクスポートの列名をそろえる変更は、レビューの指摘を直しています。</li></ul><h2>次のリリース</h2><ul><li>取り込みに失敗した記録を一覧から開けるようにする</li><li>検索の結果が0件の時も条件を保つ</li></ul><h2>困っていること</h2><p>ありません。</p>"
+            },
+            {
+              "session": "a",
+              "at": 1797741300.0,
+              "html": "<h2>全体の進み</h2><p>今日の採用は11件で、目標の12件にあと1件です。検証の待ちはありません。</p><h2>今していること</h2><ul><li>夜間の集計の二重実行を直しています。原因は特定済みで、試験を足しています。</li><li>エクスポートの列名をそろえる変更は、レビューの指摘を直しています。</li></ul><h2>次のリリース</h2><ul><li>取り込みに失敗した記録を一覧から開けるようにする</li><li>検索の結果が0件の時も条件を保つ</li></ul><h2>困っていること</h2><p>ありません。</p>"
+            }
+          ],
+          "scheduled": []
+        }
+      }
+    },
+    {
+      "id": "owner-in-status-column",
+      "revision": "68a7c748e4",
+      "path": "/",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#9",
+      "points": ["一覧の状態・ラベルの列に所有者や経過の表示が足されて列が広い、または情報が余計である"],
+      "responses": {
+        "/api/entries": {
+          "entries": [
+            {
+              "filename": "20261220-093012-001.md",
+              "summary": "検索の結果を0件の時も条件を保って表示する",
+              "updated_at": "2026-12-20T13:30:00+09:00",
+              "kind": "uwi",
+              "answered": false,
+              "ready": false
+            },
+            {"filename": "20261220-081544-002.md", "summary": "取り込みに失敗した記録を一覧から開けるようにする", "updated_at": "2026-12-20T12:30:00+09:00", "plan": true},
+            {
+              "filename": "20261220-074200-001.md",
+              "summary": "夜間の集計が二重に動くことがある",
+              "updated_at": "2026-12-20T11:30:00+09:00",
+              "state": "processing",
+              "plan": true,
+              "owner": {"kind": "lane", "host": "circe", "status": "alive", "session": "s", "acquired": "2026-12-20T13:47:00+09:00", "elapsed_seconds": 2580}
+            },
+            {
+              "filename": "20261219-221530-003.md",
+              "summary": "エクスポートの列名を設定と同じ名前にする",
+              "updated_at": "2026-12-20T02:30:00+09:00",
+              "state": "processing",
+              "owner": {
+                "kind": "conversation",
+                "host": "workstation-development-01",
+                "status": "other_host",
+                "session": "s",
+                "acquired": "2026-12-20T10:03:20+09:00",
+                "elapsed_seconds": 16000
+              }
+            },
+            {
+              "filename": "20261219-181200-002.md",
+              "summary": "設定の保存に失敗した時に入力を残す",
+              "updated_at": "2026-12-19T23:30:00+09:00",
+              "state": "processing",
+              "plan": true,
+              "owner": {"kind": "lane", "host": "circe", "status": "alive", "session": "s", "acquired": "2026-12-20T13:00:00+09:00", "elapsed_seconds": 5400}
+            },
+            {
+              "filename": "20261219-201105-001.md",
+              "summary": "長い題名を折り返して最後まで読めるようにする",
+              "updated_at": "2026-12-20T00:30:00+09:00",
+              "target_repo": "example.test/team/zeta"
+            },
+            {
+              "filename": "20261219-190007-001.md",
+              "summary": "通知の送信元を選べるようにする",
+              "updated_at": "2026-12-19T22:30:00+09:00",
+              "blocked": true,
+              "blocked_reason": "cooldown-until",
+              "cooldown_until": "2026-12-22T09:00:00+09:00",
+              "ready": false
+            },
+            {"filename": "20261218-153322-004.md", "summary": "古い索引を起動時に作り直す", "updated_at": "2026-12-18T22:30:00+09:00"},
+            {
+              "filename": "20261218-101010-001.md",
+              "summary": "依存ライブラリの更新",
+              "updated_at": "2026-12-18T17:30:00+09:00",
+              "target_repo": "example.test/team/zeta",
+              "source": null
+            }
+          ],
+          "warnings": [],
+          "pagination": {"page": 1, "page_count": 1, "page_size": 300, "total_count": 9},
+          "state_counts": {"inbox": 6, "processing": 3}
+        },
+        "/api/repos": {"repos": ["example.test/team/alpha", "example.test/team/zeta"]}
+      }
+    },
+    {
+      "id": "delete-next-to-save",
+      "clicks": ["[data-group=repos]", "[data-repository=\"example.test/team/alpha\"] summary"],
+      "revision": "bd23f424ac",
+      "path": "/settings",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#17",
+      "points": ["「登録を削除」が保存のすぐ近くにある、または普通の操作と同じ見た目で危険だと分からない"],
+      "responses": {
+        "/api/settings": {
+          "repositories": {
+            "example.test/team/alpha": {"edit": "allow", "short_name": "アルファ", "path": "/home/dev/alpha", "process_loop": true},
+            "example.test/team/omega": {"edit": "deny"},
+            "example.test/team/zeta": {"edit": "awi", "short_name": "ゼータ", "platforms": ["linux"], "process_loop": false}
+          }
+        }
+      }
+    },
+    {
+      "id": "status-below-tabs",
+      "revision": "b3550b10f2",
+      "path": "/process-loop",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#18",
+      "points": ["稼働状況がタブ・介入の操作より下にあり、順序が逆の方が分かりやすい"],
+      "responses": {
+        "/api/process-loop/status": {
+          "host": null,
+          "at": 1797744540.0,
+          "stale": false,
+          "actions": {"スーパーバイザーの停止": false, "オーケストレーターの停止": false},
+          "orchestrator_status": "動作中",
+          "windows": [{"adopted_regular": 3}],
+          "lanes": 3
+        },
+        "/api/process-loop/reports": {
+          "host": null,
+          "state": "ok",
+          "reports": [
+            {
+              "session": "a",
+              "at": 1797743100.0,
+              "html": "<h2>全体の進み</h2><p>今日の採用は11件で、目標の12件にあと1件です。検証の待ちはありません。</p><h2>今していること</h2><ul><li>夜間の集計の二重実行を直しています。原因は特定済みで、試験を足しています。</li><li>エクスポートの列名をそろえる変更は、レビューの指摘を直しています。</li></ul><h2>次のリリース</h2><ul><li>取り込みに失敗した記録を一覧から開けるようにする</li><li>検索の結果が0件の時も条件を保つ</li></ul><h2>困っていること</h2><p>ありません。</p>"
+            },
+            {
+              "session": "a",
+              "at": 1797741300.0,
+              "html": "<h2>全体の進み</h2><p>今日の採用は11件で、目標の12件にあと1件です。検証の待ちはありません。</p><h2>今していること</h2><ul><li>夜間の集計の二重実行を直しています。原因は特定済みで、試験を足しています。</li><li>エクスポートの列名をそろえる変更は、レビューの指摘を直しています。</li></ul><h2>次のリリース</h2><ul><li>取り込みに失敗した記録を一覧から開けるようにする</li><li>検索の結果が0件の時も条件を保つ</li></ul><h2>困っていること</h2><p>ありません。</p>"
+            }
+          ],
+          "scheduled": []
+        }
+      }
+    },
+    {
+      "id": "tabs-look-inactive",
+      "revision": "873bb2dde6",
+      "path": "/process-loop",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#19",
+      "points": ["「概要」「ログ」が表示の切り替えだと分かりにくい、または選択中と非選択の見た目を取り違える"],
+      "responses": {
+        "/api/process-loop/status": {
+          "host": null,
+          "at": 1797744540.0,
+          "stale": false,
+          "actions": {"スーパーバイザーの停止": false, "オーケストレーターの停止": false},
+          "orchestrator_status": "動作中",
+          "windows": [{"adopted_regular": 3}],
+          "lanes": 3
+        },
+        "/api/process-loop/reports": {
+          "host": null,
+          "state": "ok",
+          "reports": [
+            {
+              "session": "a",
+              "at": 1797743100.0,
+              "html": "<h2>全体の進み</h2><p>今日の採用は11件で、目標の12件にあと1件です。検証の待ちはありません。</p><h2>今していること</h2><ul><li>夜間の集計の二重実行を直しています。原因は特定済みで、試験を足しています。</li><li>エクスポートの列名をそろえる変更は、レビューの指摘を直しています。</li></ul><h2>次のリリース</h2><ul><li>取り込みに失敗した記録を一覧から開けるようにする</li><li>検索の結果が0件の時も条件を保つ</li></ul><h2>困っていること</h2><p>ありません。</p>"
+            },
+            {
+              "session": "a",
+              "at": 1797741300.0,
+              "html": "<h2>全体の進み</h2><p>今日の採用は11件で、目標の12件にあと1件です。検証の待ちはありません。</p><h2>今していること</h2><ul><li>夜間の集計の二重実行を直しています。原因は特定済みで、試験を足しています。</li><li>エクスポートの列名をそろえる変更は、レビューの指摘を直しています。</li></ul><h2>次のリリース</h2><ul><li>取り込みに失敗した記録を一覧から開けるようにする</li><li>検索の結果が0件の時も条件を保つ</li></ul><h2>困っていること</h2><p>ありません。</p>"
+            }
+          ],
+          "scheduled": []
+        }
+      }
+    },
+    {
+      "id": "failure-in-cream",
+      "revision": "48c8819d47",
+      "path": "/agents",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#20",
+      "points": ["unknownやfailedの行がクリーム色で異常と読み取れない、または状態のラベルと色の強調が重複して要らない"],
+      "responses": {
+        "/api/agents/list": {
+          "roots": [
+            {
+              "id": "r1",
+              "status": "稼働中",
+              "engine": "claude",
+              "elapsed": "2h15m",
+              "root": true,
+              "title": "夜間の集計が二重に動く不具合を直す",
+              "children": [
+                {
+                  "id": "a1",
+                  "engine": "codex",
+                  "depth": 1,
+                  "name": "exec (codex:gpt-5.5/medium)",
+                  "running": true,
+                  "action": "Bash: command=uv run --frozen pytest -q tests/batch",
+                  "status": "running",
+                  "elapsed": "12m30s",
+                  "usage": "53.5k/5%"
+                },
+                {
+                  "id": "a2",
+                  "engine": "codex",
+                  "depth": 2,
+                  "name": "code-review (claude:sonnet/high)",
+                  "running": false,
+                  "action": "Read: src/batch/schedule.py",
+                  "status": "failed",
+                  "elapsed": "3m5s",
+                  "usage": "21.0k/11%"
+                },
+                {
+                  "id": "a3",
+                  "engine": "codex",
+                  "depth": 2,
+                  "name": "explore (codex:gpt-5.5/low)",
+                  "running": false,
+                  "action": "",
+                  "status": "completed",
+                  "elapsed": "1m40s",
+                  "usage": "8.2k/2%"
+                }
+              ]
+            },
+            {
+              "id": "r2",
+              "status": "unknown",
+              "engine": "codex",
+              "elapsed": "41m",
+              "root": true,
+              "title": "",
+              "children": [
+                {
+                  "id": "b1",
+                  "engine": "codex",
+                  "depth": 1,
+                  "name": "write (agy:gemini-helium/high)",
+                  "running": false,
+                  "action": "",
+                  "status": "unknown",
+                  "elapsed": "6m2s",
+                  "usage": ""
+                }
+              ]
+            },
+            {
+              "id": "r3",
+              "status": "稼働中",
+              "engine": "claude",
+              "elapsed": "18m",
+              "root": true,
+              "title": "エクスポートの列名をそろえる",
+              "children": [
+                {
+                  "id": "c1",
+                  "engine": "codex",
+                  "depth": 1,
+                  "name": "exec (codex:gpt-5.5/medium)",
+                  "running": true,
+                  "action": "Edit: src/export/columns.py",
+                  "status": "running",
+                  "elapsed": "9m12s",
+                  "usage": "33.0k/3%"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "settings-open-by-default",
+      "height": 1250,
+      "revision": "4921b9f481",
+      "path": "/usage",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#25",
+      "points": ["アカウントの設定の一部が最初から開いている", "「値の出所」（アカウント別の値・既定値）の表示が要らない", "「消去」ボタンが要らない"],
+      "responses": {
+        "/api/usage": {
+          "windows": [
+            {
+              "engine": "claude",
+              "window_id": "weekly_all",
+              "scope": "all",
+              "used_percent": 91,
+              "resets_at": 1797969240.0,
+              "observed_at": 1797744300.0,
+              "duration_seconds": 604800
+            },
+            {
+              "engine": "codex",
+              "window_id": "codex:primary",
+              "scope": "all",
+              "used_percent": 22,
+              "resets_at": 1797751800.0,
+              "observed_at": 1797744300.0,
+              "duration_seconds": 18000
+            },
+            {
+              "engine": "codex",
+              "window_id": "codex:secondary",
+              "scope": "all",
+              "used_percent": 47,
+              "resets_at": 1798090200.0,
+              "observed_at": 1797744300.0,
+              "duration_seconds": 604800
+            }
+          ],
+          "metadata": {"claude": {"contract": "max"}, "codex": {"contract": "pro"}},
+          "accounts": {"claude": {"key": "a"}, "codex": {"key": "b"}},
+          "last_refresh_at": 1797744300.0,
+          "refresh_failures": [],
+          "account_settings": {
+            "claude": [
+              {
+                "key": "claude_worker_quota_guard",
+                "value": "true",
+                "origin": "default",
+                "choices": ["true", "false"],
+                "description": "週次枠の使用率が見込みを超えた時に、新しい委譲を止める",
+                "format": "0以上100未満の数値"
+              },
+              {
+                "key": "claude_worker_quota_margin_percent",
+                "value": "5",
+                "origin": "account",
+                "choices": [],
+                "description": "週次枠の保護で残す余裕の幅",
+                "format": "0以上100未満の数値"
+              },
+              {
+                "key": "claude_usage_limit_wait",
+                "value": "auto",
+                "origin": "default",
+                "choices": ["auto", "true", "false"],
+                "description": "利用上限に届いた時に解除を待つか",
+                "format": "0以上100未満の数値"
+              }
+            ],
+            "codex": [
+              {
+                "key": "codex_worker_quota_guard",
+                "value": "false",
+                "origin": "account",
+                "choices": ["true", "false"],
+                "description": "週次枠の取り置きを使う",
+                "format": "0以上100未満の数値"
+              },
+              {
+                "key": "codex_auto_reset",
+                "value": "false",
+                "origin": "default",
+                "choices": ["true", "false"],
+                "description": "上限に届いた時にリセット権を使う",
+                "format": "0以上100未満の数値"
+              },
+              {
+                "key": "codex_usage_limit_wait",
+                "value": "auto",
+                "origin": "default",
+                "choices": ["auto", "true", "false"],
+                "description": "利用上限に届いた時に解除を待つか",
+                "format": "0以上100未満の数値"
+              }
+            ]
+          },
+          "claude_quota_guard": {
+            "enabled": true,
+            "threshold": 90.0,
+            "configured_threshold": 90.0,
+            "forecast_kind": "reached",
+            "forecast": "上限に達する見込み: 2026-12-21(月) 00:51",
+            "projected_percent": 130.0,
+            "used_percent": 91.0,
+            "resets_at": 1797969240.0,
+            "blocked": true
+          }
+        },
+        "/api/usage/refresh": {
+          "windows": [
+            {
+              "engine": "claude",
+              "window_id": "weekly_all",
+              "scope": "all",
+              "used_percent": 91,
+              "resets_at": 1797969240.0,
+              "observed_at": 1797744300.0,
+              "duration_seconds": 604800
+            },
+            {
+              "engine": "codex",
+              "window_id": "codex:primary",
+              "scope": "all",
+              "used_percent": 22,
+              "resets_at": 1797751800.0,
+              "observed_at": 1797744300.0,
+              "duration_seconds": 18000
+            },
+            {
+              "engine": "codex",
+              "window_id": "codex:secondary",
+              "scope": "all",
+              "used_percent": 47,
+              "resets_at": 1798090200.0,
+              "observed_at": 1797744300.0,
+              "duration_seconds": 604800
+            }
+          ],
+          "metadata": {"claude": {"contract": "max"}, "codex": {"contract": "pro"}},
+          "accounts": {"claude": {"key": "a"}, "codex": {"key": "b"}},
+          "last_refresh_at": 1797744300.0,
+          "refresh_failures": [],
+          "account_settings": {
+            "claude": [
+              {
+                "key": "claude_worker_quota_guard",
+                "value": "true",
+                "origin": "default",
+                "choices": ["true", "false"],
+                "description": "週次枠の使用率が見込みを超えた時に、新しい委譲を止める",
+                "format": "0以上100未満の数値"
+              },
+              {
+                "key": "claude_worker_quota_margin_percent",
+                "value": "5",
+                "origin": "account",
+                "choices": [],
+                "description": "週次枠の保護で残す余裕の幅",
+                "format": "0以上100未満の数値"
+              },
+              {
+                "key": "claude_usage_limit_wait",
+                "value": "auto",
+                "origin": "default",
+                "choices": ["auto", "true", "false"],
+                "description": "利用上限に届いた時に解除を待つか",
+                "format": "0以上100未満の数値"
+              }
+            ],
+            "codex": [
+              {
+                "key": "codex_worker_quota_guard",
+                "value": "false",
+                "origin": "account",
+                "choices": ["true", "false"],
+                "description": "週次枠の取り置きを使う",
+                "format": "0以上100未満の数値"
+              },
+              {
+                "key": "codex_auto_reset",
+                "value": "false",
+                "origin": "default",
+                "choices": ["true", "false"],
+                "description": "上限に届いた時にリセット権を使う",
+                "format": "0以上100未満の数値"
+              },
+              {
+                "key": "codex_usage_limit_wait",
+                "value": "auto",
+                "origin": "default",
+                "choices": ["auto", "true", "false"],
+                "description": "利用上限に届いた時に解除を待つか",
+                "format": "0以上100未満の数値"
+              }
+            ]
+          },
+          "claude_quota_guard": {
+            "enabled": true,
+            "threshold": 90.0,
+            "configured_threshold": 90.0,
+            "forecast_kind": "reached",
+            "forecast": "上限に達する見込み: 2026-12-21(月) 00:51",
+            "projected_percent": 130.0,
+            "used_percent": 91.0,
+            "resets_at": 1797969240.0,
+            "blocked": true
+          }
+        }
+      }
+    },
+    {
+      "id": "everything-in-summary",
+      "revision": "d587a30749",
+      "path": "/process-loop",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#28",
+      "points": ["情報が多すぎる、または情報の階層・強弱がなく分かりにくい"],
+      "responses": {
+        "/api/process-loop/status": {
+          "host": null,
+          "at": 1797744540.0,
+          "windows": [
+            {"adopted": 4, "adopted_regular": 3, "observation": 1, "added": 5, "rotations": 1},
+            {"adopted": 14, "adopted_regular": 11, "observation": 2, "added": 16, "rotations": 4}
+          ],
+          "ready": 9,
+          "ready_regular": 7,
+          "merge": {"ready": 1, "hold": 0, "processing": 1},
+          "lanes": 3,
+          "lane_wis": [4, 3, 2],
+          "integration_lanes": 1,
+          "unanswered": 2,
+          "usage": {"Claude": false, "Codex": false},
+          "alternatives": {"execute": ["codex"], "review": ["codex", "agy"], "chores": ["agy"], "write": ["agy"]},
+          "pressure": [4, 1, 42.0],
+          "load": [3.6, 8],
+          "judgment_known": true,
+          "reason": null,
+          "failures": [],
+          "actions": {"スーパーバイザーの停止": false, "オーケストレーターの停止": false, "検証枠の飽和": false, "CPUの飽和": false, "交代の多発": false, "残りが減らない": true},
+          "boundary_ready": null
+        },
+        "/api/process-loop/reports": {
+          "host": null,
+          "state": "ok",
+          "reports": [
+            {
+              "session": "a",
+              "at": 1797743100.0,
+              "html": "<h2>全体の進み</h2><p>今日の採用は11件で、目標の12件にあと1件です。検証の待ちはありません。</p><h2>今していること</h2><ul><li>夜間の集計の二重実行を直しています。原因は特定済みで、試験を足しています。</li><li>エクスポートの列名をそろえる変更は、レビューの指摘を直しています。</li></ul><h2>次のリリース</h2><ul><li>取り込みに失敗した記録を一覧から開けるようにする</li><li>検索の結果が0件の時も条件を保つ</li></ul><h2>困っていること</h2><p>ありません。</p>"
+            },
+            {
+              "session": "a",
+              "at": 1797741300.0,
+              "html": "<h2>全体の進み</h2><p>今日の採用は11件で、目標の12件にあと1件です。検証の待ちはありません。</p><h2>今していること</h2><ul><li>夜間の集計の二重実行を直しています。原因は特定済みで、試験を足しています。</li><li>エクスポートの列名をそろえる変更は、レビューの指摘を直しています。</li></ul><h2>次のリリース</h2><ul><li>取り込みに失敗した記録を一覧から開けるようにする</li><li>検索の結果が0件の時も条件を保つ</li></ul><h2>困っていること</h2><p>ありません。</p>"
+            }
+          ],
+          "scheduled": []
+        }
+      }
+    },
+    {
+      "id": "terminal-not-distinct",
+      "height": 1100,
+      "revision": "acd337298b",
+      "path": "/",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#21",
+      "points": ["採用・不採用で終わったWIと、終わっていないWIの区別がつきにくい"],
+      "clicks": ["label:has(#wi-mode-search)"],
+      "responses": {
+        "/api/entries": {
+          "entries": [
+            {
+              "filename": "20261220-093012-001.md",
+              "summary": "検索の結果を0件の時も条件を保って表示する",
+              "updated_at": "2026-12-20T13:30:00+09:00",
+              "kind": "uwi",
+              "answered": false,
+              "ready": false
+            },
+            {
+              "filename": "20261217-120000-001.md",
+              "summary": "起動の失敗を理由ごとに分けて示す",
+              "updated_at": "2026-12-18T02:30:00+09:00",
+              "state": "adopted",
+              "ready": false,
+              "target_repo": "example.test/team/alpha"
+            },
+            {"filename": "20261220-081544-002.md", "summary": "取り込みに失敗した記録を一覧から開けるようにする", "updated_at": "2026-12-20T12:30:00+09:00", "plan": true},
+            {
+              "filename": "20261217-093000-002.md",
+              "summary": "利用していない設定を消す",
+              "updated_at": "2026-12-17T23:30:00+09:00",
+              "state": "rejected",
+              "ready": false,
+              "target_repo": "example.test/team/zeta"
+            },
+            {
+              "filename": "20261220-074200-001.md",
+              "summary": "夜間の集計が二重に動くことがある",
+              "updated_at": "2026-12-20T11:30:00+09:00",
+              "state": "processing",
+              "plan": true
+            },
+            {
+              "filename": "20261216-210000-001.md",
+              "summary": "一覧の並びを更新日時の順にする",
+              "updated_at": "2026-12-17T11:30:00+09:00",
+              "state": "adopted",
+              "ready": false,
+              "target_repo": "example.test/team/alpha"
+            },
+            {
+              "filename": "20261219-201105-001.md",
+              "summary": "長い題名を折り返して最後まで読めるようにする",
+              "updated_at": "2026-12-20T00:30:00+09:00",
+              "target_repo": "example.test/team/zeta"
+            },
+            {"filename": "20261218-153322-004.md", "summary": "古い索引を起動時に作り直す", "updated_at": "2026-12-18T22:30:00+09:00"},
+            {
+              "filename": "20261216-150000-001.md",
+              "summary": "接続が切れた後に自動で読み直す",
+              "updated_at": "2026-12-17T06:30:00+09:00",
+              "state": "adopted",
+              "ready": false,
+              "target_repo": "example.test/team/alpha"
+            }
+          ],
+          "warnings": [],
+          "pagination": {"page": 1, "page_count": 1, "page_size": 300, "total_count": 9}
+        },
+        "/api/repos": {"repos": ["example.test/team/alpha", "example.test/team/zeta"]}
+      }
+    },
+    {
+      "id": "redundant-counts",
+      "revision": "cf41e7a130",
+      "path": "/",
+      "origin": "design-serve-ui-acceptance.md（67acf12052）の#26",
+      "points": ["件数（表示中の件数と状態別の件数）が2か所に重複している、または条件の説明など要らないラベルが多い"],
+      "responses": {
+        "/api/entries": {
+          "entries": [
+            {
+              "filename": "20261220-093012-001.md",
+              "summary": "検索の結果を0件の時も条件を保って表示する",
+              "updated_at": "2026-12-20T13:30:00+09:00",
+              "kind": "uwi",
+              "answered": false,
+              "ready": false
+            },
+            {"filename": "20261220-081544-002.md", "summary": "取り込みに失敗した記録を一覧から開けるようにする", "updated_at": "2026-12-20T12:30:00+09:00", "plan": true},
+            {
+              "filename": "20261220-074200-001.md",
+              "summary": "夜間の集計が二重に動くことがある",
+              "updated_at": "2026-12-20T11:30:00+09:00",
+              "state": "processing",
+              "plan": true
+            },
+            {
+              "filename": "20261219-221530-003.md",
+              "summary": "エクスポートの列名を設定と同じ名前にする",
+              "updated_at": "2026-12-20T02:30:00+09:00",
+              "state": "processing"
+            },
+            {
+              "filename": "20261219-201105-001.md",
+              "summary": "長い題名を折り返して最後まで読めるようにする",
+              "updated_at": "2026-12-20T00:30:00+09:00",
+              "target_repo": "example.test/team/zeta"
+            },
+            {
+              "filename": "20261219-190007-001.md",
+              "summary": "通知の送信元を選べるようにする",
+              "updated_at": "2026-12-19T22:30:00+09:00",
+              "blocked": true,
+              "blocked_reason": "cooldown-until",
+              "cooldown_until": "2026-12-22T09:00:00+09:00",
+              "ready": false
+            },
+            {"filename": "20261218-153322-004.md", "summary": "古い索引を起動時に作り直す", "updated_at": "2026-12-18T22:30:00+09:00"},
+            {
+              "filename": "20261218-101010-001.md",
+              "summary": "依存ライブラリの更新",
+              "updated_at": "2026-12-18T17:30:00+09:00",
+              "target_repo": "example.test/team/zeta",
+              "source": null
+            }
+          ],
+          "warnings": [],
+          "pagination": {"page": 1, "page_count": 1, "page_size": 300, "total_count": 8},
+          "state_counts": {"inbox": 6, "processing": 2}
+        },
+        "/api/repos": {"repos": ["example.test/team/alpha", "example.test/team/zeta"]}
+      }
+    }
+  ]
+}

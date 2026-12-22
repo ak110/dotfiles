@@ -54,8 +54,8 @@ NUL区切りにより、空白を含むファイル名も分割しない。
 ここで変更ファイルの型を調べ、変更していない利用先まで含む型の崩れは`--review-static`の全体の型検査で確かめる。
 
 統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
-本節の短い検証だけでは実行レビューへ渡せず、次節「実行の記録と検証範囲」の手順4・6が要る。
-依頼文が全体検証をpush後のCIに任せていても、手順4の候補のCIと手順6の`--review-static`は省けない（全体検証は`make test`などの全件の検査を指す）。
+本節の短い検証に加えて、次節「実行の記録と検証範囲」の手順4の試験と手順6の`--review-static`を通してから、実行レビューへ渡す。
+依頼文が全体検証をpush後のCIに任せていても、手順6の`--review-static`と、統合の時の候補のCI（手順7）は省けない（全体検証は`make test`などの全件の検査を指す）。
 
 ### 実行の記録と検証範囲
 
@@ -81,14 +81,15 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    ソースの初回編集では除外設定に当たらない代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。
 4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行し、失敗を直したら同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
-   Pythonファイルまたは役割文書（`agent-toolkit/skills/delegate/roles/*.subagent.md`）を変えたレーンは、手順6のcommitと`--review-static`が成功した後に、その候補を`uv run --frozen python scripts/ci_candidate.py`でCI全体に通す。
+   実行レビューの前は手元の検査だけで確かめ、CI全体は、レビューが収束して統合の順番が来た後に1回通す（手順7）。
+   CIの同時実行の枠は全レーンで分け合い、統合先が進むたびに出し直すと、全レーンの待ちが延びるためである。
+   手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がある時だけ、手順6のcommitと`--review-static`が成功した後、レビューへ渡す前に、`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`で候補をCI全体に通す。
+   このコマンドはcommit済みの変更だけで条件を判定し、当たらなければpushせずに終了0で返る。
    広い範囲の試験を手元で実行しない（`make test`や、変更が壊しうると分かっている試験を超えるpytest）。
    並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになり、やり直しがさらに負荷を上げるためである。
-   CIの同時実行の枠も全レーンで分け合うため、実行レビューへ渡す候補と統合準備を報告する候補だけに実行し、直している途中のHEADには実行しない。
    同じ作業ツリーから新しい候補を出すと、前の候補のCIは取り消され、前の候補を待っていた側は、失敗ではなく新しい候補への置き換わりとして終わる。
    成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する（変更ファイルが重ならず手編集もない統合先取り込みマージでは第一親の成功記録を引き継ぐ）。
-   Pythonファイルも役割文書も変えないレーンが候補のCIを待つかは、`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」の手順2で判定する。
-   更新経路（`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`）の修正は、同じ手順2のとおり候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
+   更新経路（`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`）の修正は、候補のCIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗した試験だけは`--only-failed --from-run <初回のrun_id>`で実行する。

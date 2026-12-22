@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, setUpdateError, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, setDisplayedReadError, setUpdateError, textWithIdentifiers} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
@@ -205,9 +205,10 @@ let directivesRequest = null;
 let lastDirectivesKey = null;
 let directivesCount = 0;
 let activeTab = "overview";
-const tabTops = {overview: 0, directives: 0, log: 0};
+const tabTops = {overview: 0, repositories: 0, directives: 0, log: 0};
 const tabDefs = [
   {name: "overview", button: overviewButton, panel: overview},
+  {name: "repositories", button: document.getElementById("process-loop-repositories-button"), panel: document.getElementById("process-loop-repositories-panel")},
   {name: "directives", button: directivesButton, panel: directivesPanel},
   {name: "log", button: logButton, panel: transcript},
 ];
@@ -223,6 +224,7 @@ function showTab(name) {
     tab.button.tabIndex = selected ? 0 : -1;
   }
   scroller.scrollTop = tabTops[name];
+  if (name === "repositories" && wantedHost !== null) void refreshRepositories(wantedHost);
   if (name === "log" && followingTail) followTail();
   if (name === "log") loadOlderNearTop();
 }
@@ -464,6 +466,119 @@ async function refreshDirectives(host) {
   }
 }
 
+// pyfltr: allow-comment 集計は全部のWIとレーンの登録を読むため、タブを開いている間だけ、この間隔で読み直す。
+const REPOSITORIES_MS = 30_000;
+// pyfltr: allow-comment ワークアイテム画面の一覧の上にある件数（wi_list.js）と同じ名前・順・数え方にする。並びはindex.htmlの表の列と合わせる。
+const REPOSITORY_COUNTS = ["unstarted", "waiting", "processing"];
+const LANE_STATE_LABELS = {"担当が動作中": "動作中"};
+const repositoriesState = document.getElementById("process-loop-repositories-state");
+const repositoryTable = document.getElementById("process-loop-repositories");
+const repositoryRows = document.getElementById("process-loop-repositories-body");
+let repositoriesHost = null;
+let repositoriesRequest = null;
+let repositoriesKey = null;
+let repositoriesReadAt = 0;
+
+function tableCell(tag, role, ...children) {
+  const cell = document.createElement(tag);
+  cell.setAttribute("role", role);
+  cell.append(...children);
+  return cell;
+}
+
+// pyfltr: allow-comment 0件は空欄に見せ、件数のある所が目立つようにする。
+function countCell(count) {
+  if (count !== 0) return tableCell("td", "cell", String(count));
+  const zero = document.createElement("span");
+  zero.className = "visually-hidden";
+  zero.textContent = "0";
+  return tableCell("td", "cell", zero);
+}
+
+function repositoryLanes(lanes) {
+  const usage = document.createElement("span");
+  usage.className = "process-loop-lane-usage";
+  usage.textContent = lanes ? `${lanes.used} / ${lanes.limit}` : UNKNOWN;
+  if (!lanes?.used) usage.dataset.idle = "";
+  const states = document.createElement("span");
+  states.className = "process-loop-lane-states ui-cluster";
+  states.dataset.density = "loose";
+  states.append(...Object.entries(lanes?.states ?? {}).filter(([, count]) => count).map(([name, count]) => {
+    const state = document.createElement("span");
+    if (name === "担当停止") state.dataset.state = "stopped";
+    state.textContent = `${LANE_STATE_LABELS[name] ?? name} ${count}`;
+    return state;
+  }));
+  const cell = tableCell("td", "cell", usage, states);
+  cell.className = "process-loop-repository-lanes";
+  cell.dataset.group = "";
+  return cell;
+}
+
+function renderRepositories(rows) {
+  const listed = orderedRepositories(rows, row => row.repo);
+  const shortName = row => repositoryShortName(row.repo, row.short_name);
+  repositoryRows.replaceChildren(...listed.map(row => {
+    const line = document.createElement("tr");
+    line.setAttribute("role", "row");
+    // pyfltr: allow-comment 短い名前が重なる別のリポジトリは、見分けられるよう識別子で示す。
+    const shared = listed.some(other => other.repo !== row.repo && shortName(other) === shortName(row));
+    const name = shared ? row.repo : shortName(row);
+    const heading = tableCell("th", "rowheader", identifierElement(row.branch === null ? name : `${name}（${row.branch}）`));
+    heading.scope = "row";
+    heading.title = row.name;
+    if (heading.textContent.length > 9) heading.dataset.long = "";
+    line.append(heading, ...REPOSITORY_COUNTS.map(key => countCell(row.counts[key])), repositoryLanes(row.lanes));
+    return line;
+  }));
+  repositoryTable.hidden = !listed.length;
+}
+
+function repositoriesUnavailable(host) {
+  repositoriesReadAt = 0;
+  repositoriesState.hidden = false;
+  repositoriesState.textContent = repositoriesKey
+    ? "最新の件数を取得できません。前回取得した内容です。"
+    : `件数を取得できません。${host ? "この場所のatkが古い場合は、更新すると表示されます。" : ""}`;
+}
+
+async function refreshRepositories(host) {
+  if (repositoriesHost !== host) {
+    repositoriesRequest?.abort();
+    repositoriesHost = host;
+    repositoriesKey = null;
+    repositoriesReadAt = 0;
+    tabTops.repositories = 0;
+    repositoryTable.hidden = true;
+    repositoriesState.hidden = false;
+    repositoriesState.textContent = READING;
+  } else if (repositoriesRequest && !repositoriesRequest.signal.aborted) return;
+  if (activeTab !== "repositories" || Date.now() - repositoriesReadAt < REPOSITORIES_MS) return;
+  const request = new AbortController();
+  repositoriesRequest = request;
+  repositoriesReadAt = Date.now();
+  try {
+    const response = await recoverRead(SCREEN, placeUrl("repositories", host), {signal: request.signal});
+    const data = await response.json();
+    if (request.signal.aborted) return;
+    if (!response.ok || (data.host ?? "") !== host || data.state !== "ok" || !Array.isArray(data.repositories)) {
+      repositoriesUnavailable(host);
+      return;
+    }
+    // pyfltr: allow-comment 取得に失敗した後は、同じ内容が返っても失敗の文を消す。
+    repositoriesState.hidden = data.repositories.length > 0;
+    repositoriesState.textContent = data.repositories.length ? "" : "process-loopの対象のリポジトリはありません。";
+    const key = JSON.stringify(data.repositories);
+    if (key === repositoriesKey) return;
+    repositoriesKey = key;
+    renderRepositories(data.repositories);
+  } catch {
+    if (!request.signal.aborted) repositoriesUnavailable(host);
+  } finally {
+    if (repositoriesRequest === request) repositoriesRequest = null;
+  }
+}
+
 async function refreshStatus() {
   if (statusPending || document.hidden) return;
   statusPending = true;
@@ -498,6 +613,7 @@ async function refreshStatus() {
     if (shownHost !== host && (shownHost !== null || (previous !== null && previous !== host))) switchHost(host);
     void refreshReports(host);
     void refreshDirectives(host);
+    void refreshRepositories(host);
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
     if (requested !== selectedPlace) return;
@@ -515,6 +631,7 @@ async function refreshStatus() {
     reportUnavailable();
     directivesRequest?.abort();
     directivesUnavailable();
+    if (activeTab === "repositories") repositoriesUnavailable("");
     if (shownHost === null && !loading) void loadLatest();
     setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
   } finally {
