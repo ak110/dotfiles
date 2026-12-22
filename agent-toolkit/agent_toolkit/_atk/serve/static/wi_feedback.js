@@ -138,6 +138,7 @@ export function clearDialogMessages(dialogName) {
   if (dialogName === 'detail') {
     wiState.syncIncompleteNotice = null;
     wiState.unconfirmedDetailSave = null;
+    byId('detail-announcement').textContent = '';
   }
   setTextMessage(`${dialogName}-alert`, '');
   setTextMessage(`${dialogName}-status`, '');

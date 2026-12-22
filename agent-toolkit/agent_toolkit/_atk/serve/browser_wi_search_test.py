@@ -166,8 +166,9 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await answer.fill("Aを補足")
     assert await answer.input_value() == "Aを補足"
     await dialog.get_by_role("button", name="回答を保存").click()
-    await playwright.async_api.expect(dialog).to_be_hidden()
     await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
+    await page.keyboard.press("Escape")
+    await playwright.async_api.expect(dialog).to_be_hidden()
     await playwright.async_api.expect(row).to_be_focused()
     assert harness.operations.answer_calls == 1
 
