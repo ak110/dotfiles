@@ -1,5 +1,5 @@
 ---
-verified-digest: c2d45f2b9a8a72b1e094f016a3354e9e3f1c9a785f64fc2b86938beeedcfb4cb
+verified-digest: 5ca7848c10f0c4003e20033fb5a750bff05a13d20e95cb8c36f6b11b1ebb2aaa
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -357,3 +357,4 @@ Linuxで全シナリオを再実行し、違反はなかった。
 事前確認は所有登録・統合先・branchを変えず、本実行の拒否の条件と共有状態の操作順も変えていない。
 Linuxで全16シナリオに違反はなく、変異`conversation-owner`を検出した（ほかの変異は実行していない）。
 同日、`develop`の終了待ちの変更（WI 20261221-101023-001）と合わせた後に、Linuxで全16シナリオ（56.56秒）を再実行し、違反はなかった。
+同日、公開済みの`develop`（bcfe09e2dd）を取り込んだ後にも、Linuxで全16シナリオ（78.67秒）を再実行し、違反はなかった。

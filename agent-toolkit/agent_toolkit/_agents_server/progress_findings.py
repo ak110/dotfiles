@@ -258,6 +258,7 @@ def time_overruns(
         read_timestamp,
     )
     from agent_toolkit._atk.wi import constants, headings
+    from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 
     if processing is None:
         return None
@@ -265,8 +266,11 @@ def time_overruns(
     durations: list[float] = []
     for path, _, body, state, kind in scope.entries:
         if state == constants.WI_STATE_ADOPTED and kind == constants.WI_TYPE_AWI and path.name in processing:
-            lines = headings.last_h2_section_lines(body, "処理結果") or ()
-            ended = checked(partial(read_timestamp, evidence_field(lines, "処理日時"), now), None)
+            # 終了済みWIの本文は省かれることがあるため、frontmatterの採用日時を先に使う。  # pyfltr: allow-comment
+            adopted_at = (parse_frontmatter(body) or ({}, ""))[0].get("adopted_at")
+            if adopted_at is None:
+                adopted_at = evidence_field(headings.last_h2_section_lines(body, "処理結果") or (), "処理日時")
+            ended = checked(partial(read_timestamp, adopted_at, now), None)
             if ended is not None and ended > processing[path.name]:
                 durations.append(ended - processing[path.name])
     if len(durations) < 3:
@@ -517,6 +521,7 @@ def collect_progress_findings(
 
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history
     from agent_toolkit._agents_server.progress_history import processing_times
+    from agent_toolkit._atk.loop import lane_presence
     from agent_toolkit._atk.managed_temp import find_session_temp
     from agent_toolkit._atk.wi import constants, observation_record, uwi_scan
 
@@ -544,12 +549,15 @@ def collect_progress_findings(
     observation_wait: set[str] = set()
     remarks: set[str] = set()
     verify_capacity = False
+    lane_rows: list[dict[str, Any]] | None = None
     for scope in progress.repositories:
         key = scope.repository.key
         if scope.problem:
             unconfirmed_rows.append((key, f"候補取得不可（{clip_text(scope.problem, 40)}）"))
             continue
-        observed = inspect_scope(scope, assigned, now, processing_times_at)
+        if lane_rows is None:
+            lane_rows = lane_presence.resources()[0]
+        observed = inspect_scope(scope, assigned, now, processing_times_at, lane_rows)
         observations, records = observed.observations, observed.reflections
         observation_wait.update(observations)
         external_waits[key] = {

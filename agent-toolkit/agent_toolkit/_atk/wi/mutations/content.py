@@ -377,7 +377,7 @@ def _cmd_edit(
         else:
             invalidate_repo_bound_metadata(original, edited)
         if message is not None or tmp_path is not None:
-            _check_edited_awi(edited, path.name)
+            _check_edited_awi(edited, path.name, previous=original)
             parsed_edited = _frontmatter.parse_frontmatter(edited)
             entry_type = parsed_edited[0].get("type") if parsed_edited is not None else None
             if parsed_edited is not None:

@@ -39,7 +39,7 @@ from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import lease, listing_candidates, process_loop_alerts, uwi_scan
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import json_lines, private_notes, service_distribution, storage_locations
+from agent_toolkit._common import inherited_venv, json_lines, private_notes, service_distribution, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
@@ -591,6 +591,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--since", type=float, required=True)
     parser.add_argument("--result", type=pathlib.Path, required=True)
     args = parser.parse_args(argv)
+    # 起動のために足した配布rootの`PYTHONPATH`を戻し、更新などの子に今の版を読ませない。  # pyfltr: allow-comment
+    inherited_venv.strip_inherited_venv(os.environ)
     # 結果と標準エラーは`commands/`のファイルへそのまま残るため、外部の出力が含む秘匿値をここで伏せる。  # pyfltr: allow-comment
     try:
         if scope := os.environ.get(service_distribution.SCOPE_ENV):

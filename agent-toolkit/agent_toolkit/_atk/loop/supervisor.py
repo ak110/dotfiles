@@ -56,6 +56,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
     FAILURE_WINDOW_SECONDS,
     HANDOFF_DISTRIBUTION,
     HANDOFF_REQUEST,
+    HANDOFF_STALL_SECONDS,
     HANDOFF_USAGE,
     IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
@@ -159,6 +160,7 @@ class Supervisor(Commands, Drains):
         self._save()
         self._legacy_done = False
         self._swept_at = None
+        self._reload = False
 
     @property
     def supervisor_id(self) -> str:
@@ -172,7 +174,10 @@ class Supervisor(Commands, Drains):
 
         プロセスを起動し直した時と同じ復帰である（状態は`state.json`だけにあり、どの時点でも起動し直せる）。
         端末で動かすときは、終わったプロセスを起動し直す仕組みがない。
+        状態を読めない間は、手元の途中の状態で上書きしないよう何も保存せず、次の点検で読み直す。
         """
+        if self._reload and not self._reload_state():
+            return "stop" if self._take_stop() else "continue"
         try:
             outcome = self._step(now, distribution)
             self._failure_ended(STEP)
@@ -181,7 +186,8 @@ class Supervisor(Commands, Drains):
             self._reconcile_failure_questions(now)
         except Exception as error:  # noqa: BLE001  # 常駐を終えないため
             print(redact_secrets(traceback.format_exc()), end="", file=sys.stderr, flush=True)
-            self.state = load(self.directory)
+            if not self._reload_state():
+                return "stop" if self._take_stop() else "continue"
             self._failure_continues(
                 now,
                 STEP,
@@ -192,6 +198,17 @@ class Supervisor(Commands, Drains):
             )
             return "stop" if self._take_stop() else "continue"
         return outcome
+
+    def _reload_state(self) -> bool:
+        """保存済みの状態へ戻す。読めなければFalseを返し、次の点検でやり直す。  pyfltr: allow-comment"""
+        try:
+            self.state = load(self.directory)
+        except OSError as error:
+            self._reload = True
+            print(f"スーパーバイザーの状態を読めない。次の点検で読み直す: {error}", file=sys.stderr, flush=True)
+            return False
+        self._reload = False
+        return True
 
     def _check_budget_wait(self, now: float) -> None:
         st = self.state
@@ -230,6 +247,19 @@ class Supervisor(Commands, Drains):
         drain.clear(self.directory)
         path.unlink(missing_ok=True)
         return True
+
+    def _stop_waiting_orchestrator(self) -> bool:
+        """停止を求められていれば、turnの途中で待つオーケストレーターを止めて真を返す。
+
+        残すと、担当の終了か上限の解除で自分から再開し、スーパーバイザーのない間に新しい仕事を始める。
+        交代として記録し、最後のturnで届いた伝言は次の起動の後任へ渡す。  pyfltr: allow-comment
+        """
+        orchestrator = self.state.orchestrator
+        if orchestrator is None or not (self.directory / "stop.json").exists():
+            return False
+        self._record_handoff("停止の求め", self._handoff_note())
+        self.ops.stop(orchestrator)
+        return self._take_stop()
 
     def _without_turn(self) -> bool:
         """待つか起動する途中で、中断するモデルのturnがない。  pyfltr: allow-comment"""
@@ -290,28 +320,26 @@ class Supervisor(Commands, Drains):
             return "stop" if repeated and self._take_stop() else "continue"
         self._failure_ended(INFO)
         if info.status in ("running", "pending", "starting"):
-            # 会話の中で利用上限の解除を待つ間は、状態が`running`でもモデルのturnは進んでいない。  # pyfltr: allow-comment
-            if (
-                info.quota is not None
-                and info.quota.kind == quota_failure.USAGE_LIMIT
-                and (self._take_stop() or self._drained(now, reachable=False))
-            ):
+            # 結果の保留中と利用上限の解除を待つ間は、状態が`running`でもモデルのturnは進んでいない。  # pyfltr: allow-comment
+            exhausted = info.quota is not None and info.quota.kind == quota_failure.USAGE_LIMIT
+            if (info.result_held or exhausted) and self._stop_waiting_orchestrator():
+                return "stop"
+            if exhausted and self._drained(now, reachable=False):
                 return "stop"
             if info.status == "running" and st.send_failed_since is not None:
                 st.send_failed_since = None
                 self._save()
             if info.status == "running" and (handoff := self._usage_wait_handoff(now, distribution, info)) is not None:
                 return handoff
+            # 停止を求められた後の伝言はturnを延ばすため、次の起動まで残す。  # pyfltr: allow-comment
+            if (self.directory / "stop.json").exists():
+                return "continue"
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
             if info.status == "running" and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at):
                 if info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)):
-                    if not self._handoff_requested():
+                    if not self._handoff_requested() or self._stalled_handoff(now, info) is not None:
                         return self._wake(now, distribution, info, in_turn=True)
-                elif (
-                    any(item.get("merge_wait") for item in st.pending)
-                    and not (self.directory / "stop.json").exists()
-                    and not self._handoff_requested()
-                ):
+                elif any(item.get("merge_wait") for item in st.pending) and not self._handoff_requested():
                     return self._steer_merge_wait(now)
             return "continue"
         if self._take_stop() or self._drained(now, reachable=info.status in ("completed", None)):
@@ -331,14 +359,10 @@ class Supervisor(Commands, Drains):
                 reason += f"。エラー: {info.error}"
             return self._begin_handoff(now, distribution, reason, failure=True, info=info)
         if (suspended := st.handoff_suspended) is not None and self._handoff_retry_due(now):
-            return self._begin_handoff(
-                now, distribution, suspended["reason"], note=suspended.get("note"), kind=suspended.get("kind", "")
-            )
+            return self._begin_handoff(now, distribution, suspended["reason"], kind=suspended.get("kind", ""))
         if (request := self._read_request("handoff.json")) is not None:
             if request.get("session_id") == st.orchestrator:
-                outcome = self._begin_handoff(
-                    now, distribution, "オーケストレーターの求め", note=str(request.get("note", "")), kind=HANDOFF_REQUEST
-                )
+                outcome = self._begin_handoff(now, distribution, "オーケストレーターの求め", kind=HANDOFF_REQUEST)
                 (self.directory / "handoff.json").unlink(missing_ok=True)
                 return outcome
             (self.directory / "handoff.json").unlink(missing_ok=True)
@@ -433,6 +457,14 @@ class Supervisor(Commands, Drains):
         """今のオーケストレーターが交代を求めたか。求めた後の伝言はturnの途中で届けない。  pyfltr: allow-comment"""
         request = self._read_request("handoff.json")
         return request is not None and request.get("session_id") == self.state.orchestrator
+
+    def _stalled_handoff(self, now: float, info: SessionInfo) -> float | None:
+        """求めた交代が、残るバックグラウンドの処理のために始まらずにいれば、求めた時刻を返す。  pyfltr: allow-comment"""
+        request = self._read_request("handoff.json") if info.result_held else None
+        if request is None or request.get("session_id") != self.state.orchestrator:
+            return None
+        at = request.get("at")
+        return at if isinstance(at, (int, float)) and now - at >= HANDOFF_STALL_SECONDS else None
 
     def _handoff_retry_due(self, now: float) -> bool:
         """前任へ配送を戻した交代を試し直せるか。使える候補がない間は待つ。  pyfltr: allow-comment"""

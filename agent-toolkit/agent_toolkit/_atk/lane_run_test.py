@@ -151,6 +151,7 @@ def _lane(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Lane:
     return _Lane(flow, root, wi, selection, _create_lane(flow, selection, "lane-01"))
 
 
+_WRITE_TOOLS = "Bash,Read,Edit,Write,Skill"
 _RESEARCH = _answer("抜粋: src/model.py")
 _PASS = _answer("判定: 合格\n直し漏れなし")
 _REJECT = _answer("判定: 修正要\n- src/first.py: 値が違う")
@@ -214,7 +215,7 @@ def test_completes_all_steps_and_reports_once(lane: _Lane) -> None:
     assert "値が違う" in fix["prompt"] and "+1" in check["prompt"]
     for call, tools, budget in zip(
         (read, work, review, fix, check),
-        ("Bash,Read", "Bash,Read,Edit,Write", "Bash,Read", "Bash,Read,Edit,Write", "Bash,Read"),
+        ("Bash,Read", _WRITE_TOOLS, "Bash,Read", _WRITE_TOOLS, "Bash,Read"),
         ("1", "8", "3", "5", "3"),
         strict=True,
     ):
@@ -222,7 +223,9 @@ def test_completes_all_steps_and_reports_once(lane: _Lane) -> None:
         assert argv[argv.index("--tools") + 1] == tools
         assert argv[argv.index("--max-budget-usd") + 1] == budget
         assert argv[argv.index("--setting-sources") + 1] == "project"
-        assert {"--strict-mcp-config", "--disable-slash-commands"} <= set(argv)
+        assert argv[argv.index("--allowedTools") + 1] == tools
+        assert "--strict-mcp-config" in argv
+        assert ("--disable-slash-commands" in argv) == (tools != _WRITE_TOOLS)
         assert {"Bash(git push:*)", "Bash(ssh:*)", "Bash(gh:*)", "Bash(atk:*)"} <= set(argv)
         assert call["cwd"] == lane.record["worktree"]
         assert not {"CLAUDE_CODE_SESSION_ID", lane_records.SESSION_ENV} & set(call["env"])
@@ -591,6 +594,25 @@ def test_missing_trailer_stops_before_review_and_is_resumed_with_the_reason(lane
     assert code == 0, out
     resumed = lane.calls()[2]
     assert "--resume" in resumed["argv"] and "最後の段落に" in resumed["prompt"]
+
+
+def test_unavailable_required_skill_hands_over_only_the_commit(lane: _Lane) -> None:
+    """commitのhookが求めるスキルを起動できない時は、長い出力の前に、commitだけを渡す操作を示す。  pyfltr: allow-comment"""
+    stopped = _answer(f"続行できない: 必須スキル起動不能\n{'hookの出力 ' * 600}", files={"src/first.py": "1\n"})
+    lane.respond(_RESEARCH, stopped, _answer("commit済み"), _PASS)
+    code, out = lane.run()
+    assert code != 0
+    blocker = _report(out).blocker
+    assert blocker is not None and blocker.kind == "environment"
+    guidance = blocker.detail.split("工程: work。")[0]
+    assert guidance.startswith("commitを拒否したhookの必須スキルを")
+    for expected in ("agents_serverでexecuteの担当", str(lane.worktree), f"`WI: {lane.wi}`", "lane-runを再実行する"):
+        assert expected in guidance
+    assert (lane.worktree / "src" / "first.py").read_text(encoding="utf-8") == "1\n"
+    git_repository.commit_all(lane.worktree, f"feat: first\n\nWI: {lane.wi}")
+    code, out = lane.run()
+    assert code == 0, out
+    assert _state(lane.flow, lane.wi) == "adopted"
 
 
 def test_quota_override_is_recorded(lane: _Lane, monkeypatch: pytest.MonkeyPatch) -> None:

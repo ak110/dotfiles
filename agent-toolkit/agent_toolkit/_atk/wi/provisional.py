@@ -4,14 +4,25 @@ import json
 import pathlib
 import re
 import subprocess
+from collections.abc import Mapping
 from typing import NamedTuple
 
 from agent_toolkit._common import atomic_file, state_paths, wi_layout
 from agent_toolkit._git import command, remote
 lazy from agent_toolkit._atk.wi import constants, frontmatter, user_comment
 lazy from agent_toolkit._common import markdown_headings
+lazy from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 
-_MARKER = "### 先行適用"
+_HEADING = "先行適用"
+_MARKER = f"### {_HEADING}"
+FORMAT_GUIDANCE = f"""最初のH2の`## 反映内容と反映先`の末尾に次の形で1つだけ置き、
+本文全体を`atk wi edit <ファイル名> --body-file <原稿>`（新規は`atk wi add`）で保存し直す。追記では置けない
+{_MARKER}
+
+- 対象: <target_repoかagent-toolkit>
+- 根拠: <1行>
+- 指示: <1行>
+- 解除: <1行>"""
 _COMMON = "agent-toolkit"
 _PATH = re.compile(r"\d{4}/\d{2}/" + wi_layout.DATED_NAME.pattern)
 
@@ -36,9 +47,61 @@ def _policy(text: str) -> Policy | None:
     repo = meta.get("target_repo")
     if not isinstance(repo, str) or not repo or user_comment.has_user_comment(text):
         return None
-    if meta.get("source") in (None, "", "human", "user") and not constants.is_detailed(meta):
+    if _awaits_detail(meta):
         return None
     return _selected(body, repo)
+
+
+def _awaits_detail(meta: Mapping[str, object]) -> bool:
+    return meta.get("source") in (None, "", "human", "user") and not constants.is_detailed(meta)
+
+
+def _sections(body: str) -> list[tuple[str, list[str]]]:
+    """引用とコードブロックの外にある先行適用の節を、属するH2の名前とともに返す。  pyfltr: allow-comment"""
+    text = markdown_headings.normalize_newlines(body)
+    lines = text.split("\n")
+    starts = [
+        (token.map[0], level, content.strip())
+        for level in (1, 2, 3)
+        for token, content in markdown_headings.top_level_atx_headings(text, level)
+        if token.map
+    ]
+    starts.sort()
+    found = []
+    parent = ""
+    for index, (start, level, content) in enumerate(starts):
+        if level < 3:
+            parent = content
+        elif content == _HEADING and parent != QUOTATION_HEADING:
+            end = starts[index + 1][0] if index + 1 < len(starts) else len(lines)
+            found.append((parent, "\n".join(lines[start:end]).rstrip().split("\n")))
+    return found
+
+
+def _undelivered(body: str) -> list[tuple[str, list[str]]]:
+    sections = _sections(body)
+    return [] if len(sections) == 1 and _selected(body, "") else sections
+
+
+def _exempt(meta: Mapping[str, object], body: str) -> bool:
+    return _HEADING not in body or _awaits_detail(meta) or user_comment.has_user_comment(body)
+
+
+def misplaced(meta: Mapping[str, object], body: str, previous: tuple[Mapping[str, object], str] | None = None) -> bool:
+    """位置か書式の誤りで配られない先行適用の節を、今回の保存が足すか壊すかを返す。
+
+    保存済みの誤った節は、続きに文が足されただけなら今回の誤りに数えない。  pyfltr: allow-comment
+    """
+    if _exempt(meta, body):
+        return False
+    sections = _undelivered(body)
+    if not sections:
+        return False
+    saved = _undelivered(previous[1]) if previous is not None and not _exempt(*previous) else []
+    return len(saved) != len(sections) or any(
+        old_parent != parent or lines[: len(old)] != old
+        for (old_parent, old), (parent, lines) in zip(saved, sections, strict=True)
+    )
 
 
 def _selected(body: str, repo: str) -> Policy | None:

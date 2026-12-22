@@ -19,10 +19,20 @@ HEARTBEAT = "runner.json"
 def read(directory: pathlib.Path) -> dict[str, Any] | None:
     """`directory`（`process-loop/supervisor`）の記録。ないか読めないときはNone。  pyfltr: allow-comment"""
     try:
-        value = json.loads((directory / NAME).read_text(encoding="utf-8"))
+        return read_strict(directory)
     except OSError, ValueError:
         return None
-    return value if isinstance(value, dict) else None
+
+
+def read_strict(directory: pathlib.Path) -> dict[str, Any] | None:
+    """記録。ない時だけNoneを返し、読めなければ`OSError`、内容が壊れていれば`ValueError`を送出する。  pyfltr: allow-comment"""
+    try:
+        value = json.loads((directory / NAME).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"{NAME}の形式が違う")
+    return value
 
 
 def current(directory: pathlib.Path, session_id: str | None) -> dict[str, Any] | None:

@@ -333,9 +333,10 @@ def _check_input(
         "publication_commit_format": publication,
         "next_action": (
             "入力検査に合格した。この合格はproject_verificationの検査の合格を含まない。"
-            "project_verificationの各argvを承認するHEADの作業ツリーで実行し、成功を統合準備の報告へ含める"
+            "project_verificationの各argvを`--reviewed-head`に渡したHEADの作業ツリーで実行し、成功を統合準備の報告へ含める"
             if contained
-            else "入力検査に合格したが、承認するHEADが統合先の現在HEADを含まない。統合先をmergeした候補で再検査する"
+            else "入力検査に合格したが、`--reviewed-head`に渡したHEADが統合先の現在HEADを含まない。"
+            "統合先をmergeした候補で再検査する"
         ),
     }
     if verification_missing:

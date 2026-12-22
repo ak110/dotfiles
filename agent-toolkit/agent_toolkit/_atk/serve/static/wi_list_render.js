@@ -48,8 +48,8 @@ function updateEntryStateDisplay(entry, button, badge, title, repository) {
   badge.dataset.cooldown = String(state === 'cooldown');
   button.setAttribute(
     'aria-label',
-    [entry.filename, label, entry.when_idle === true ? '後回し' : '', entry.merge_pending === true ? '取り込み待ち' : '', blockedLabel(entry), entry.target_branch,
-      entry.plan ? 'plan' : '', unansweredQuestion(entry) ? 'unanswered' : '',
+    [entry.filename, label, entry.merge_pending === true ? '取り込み待ち' : '', blockedLabel(entry), entry.target_branch,
+      entry.when_idle === true ? '後回し' : '', entry.plan ? 'plan' : '', unansweredQuestion(entry) ? 'unanswered' : '',
       entry.unconfirmed_reply === true ? '未確認の返事' : '',
       KIND_LABELS[entry.kind] || KIND_LABELS.unknown, repository.textContent, title]
       .filter(Boolean).join('、')
@@ -99,6 +99,7 @@ export const STATUS_CHIP_KINDS = Object.freeze({
   mergePending: 'merge-pending-badge',
   blocked: 'blocked-badge',
   branch: 'branch-badge',
+  whenIdle: 'when-idle-badge',
   plan: 'plan-badge',
   unanswered: 'attention-badge unanswered-badge',
 });
@@ -312,6 +313,7 @@ export function renderEntries(warnings = [], announce = false) {
   renderList(list, rows, row => row.idleHeading ? 'when-idle-heading' : entryKey(row), row => {
     if (!row.idleHeading) return renderEntry(row);
     const heading = document.createElement('div');
+    heading.className = 'ui-table-row';
     heading.setAttribute('role', 'row');
     const cell = appendCell(heading, 'secondary-text');
     cell.setAttribute('role', 'cell');

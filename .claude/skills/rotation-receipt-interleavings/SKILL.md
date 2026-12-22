@@ -1,5 +1,5 @@
 ---
-verified-digest: 781dbf73aea1e3a9f31d2bbf4ff530ec4252880e8f1348f18da0ede92deae6e4
+verified-digest: 210c84c8a3d7659c1ed313cf440b137e34a8e50ca353d66b9d5985f153681b16
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -128,6 +128,15 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 到達状態7788で性質の違反はなく、モデルの試験9件、引き継ぎと待機の試験59件と変異2件の検出も成功した。
 待ちを確かめる間隔はモデルの外で、`_agents_server/service_context_test.py`が直接確かめる。
 
+2026年12月22日、書き手が落ちて残った状態ファイルの担当を待機の対象から外す判定と、引き継ぎの起動の失敗を新規の起動と同じ判定で記録する変更（WI 20261222-104400-001）の後に、上の3コマンドと変異2件を実行した。
+到達状態7788で性質の違反はなく、試験68件と変異の検出も成功した。
+外すのは、結果も通知も残らず、登録簿が終了を示す担当だけで、案内と回収の順序は変わらない。
+どちらもモデルの外で、`_agents_server/delegation_flow_e2e_test.py`と`_agents_server/service_handoff_test.py`が直接確かめる。
+
+同日、`service_context.py`の`poll_handoff_children`が対象のない時に返す応答へ、引き取りの案内を加えた後に、上の3コマンドと変異2件を実行し、到達状態7788と試験68件、変異の検出が成功した（WI 20261222-114312-001）。
+応答の文面だけで、回収と案内の順序は変わらない。
+案内は`_agents_server/delegation_ownership_test.py`と`_agents_server/service_handoff_collection_test.py`が直接確かめる。
+
 ## 検査が働く証拠
 
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
@@ -203,11 +212,12 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 所有の記録と予約の順序は変えない。
 届ける先の選択はモデルの外で、`_agents_server/service_running_owner_send_test.py`が直接確かめる。
 
-2026年12月22日、引き継ぎの起動が後任を作る前に失敗した時、通常の起動と同じ未作成の印（`service_start_requests.settle_error`）で失敗と成否不明を分ける変更をした（WI 20261222-123849-001）。
+2026年12月22日、引き継ぎの起動が後任を作る前に失敗した時、通常の起動と同じ未作成の印（`service_start_requests.settle_failure`）で失敗と成否不明を分ける変更をした（WI 20261222-123849-001）。
 失敗の理由も記録へ残す。
 上の追送の変更と合わせた同じ実行で確かめた。
 未作成と確かめた記録だけが再試行を受け付け、予約の取り合いの順序は変えない。
 失敗の区分はモデルの外で、`_agents_server/service_handoff_failure_test.py`が直接確かめる。
+同日、`develop`の同じ目的の変更（WI 20261222-104400-001）と合わせ、判定を`settle_failure`へ一本化した後に、上の3コマンドを再実行し、モデルの試験9件と実操作の試験59件が成功した。
 
 ## 追従
 

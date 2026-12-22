@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict
 
+from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.wi import entries, filters, frontmatter, sections, uwi_thread
 from agent_toolkit._common import json_lines, review_quality, session_review, skill_modes
 from agent_toolkit._common.rejection import Check
@@ -21,6 +22,8 @@ _UNFINISHED = re.compile(r"未解消|未完了|未実施|残工程|残って|残
 _QUESTION = re.compile(
     r"[?？]|(?:教えて|指定して|選んで|答えて|回答して|指示して)(?:ください|下さい)|(?:どちら|どれ)にしますか"
 )
+
+_TEXT_LIMIT = 4000
 
 
 def reports(notes: pathlib.Path) -> list[review_quality.QualityBatch]:
@@ -68,6 +71,7 @@ class _RecordCandidate(TypedDict):
     ]
     location: _Locator
     evidence: str | None
+    text: NotRequired[str]
     mentions_unfinished: NotRequired[bool]
 
 
@@ -89,6 +93,31 @@ class Candidates(TypedDict):
     gaps: list[str]
     candidates: list[_Candidate]
     pending: list[dict[str, Any]]
+
+
+def _excerpt(text: str) -> str:
+    """完了の報告は末尾に残件を書くことが多いため、長い本文は中央を省く。  pyfltr: allow-comment"""
+    if len(text) <= _TEXT_LIMIT:
+        return text
+    half = _TEXT_LIMIT // 2
+    return f"{text[:half]}\n（中略: {len(text) - half * 2}字）\n{text[-half:]}"
+
+
+def _question_text(event: Mapping[str, Any]) -> str:
+    """問い合わせの呼び出しから質問の文を取り出し、形が合わなければ入力をそのまま返す。  pyfltr: allow-comment"""
+    raw = str(event.get("text") or "")
+    try:
+        return "\n\n".join(question.get("question") or question["title"] for question in json.loads(raw)["questions"]) or raw
+    except ValueError, KeyError, TypeError, AttributeError:
+        return raw
+
+
+def _utterances(conversation: Iterable[Mapping[str, Any]]) -> dict[tuple[str, int | None], str]:
+    return {
+        (str(event.get("record")), event.get("line")): str(event.get("text") or "")
+        for event in conversation
+        if event.get("kind") == "utterance" and event.get("role") == "assistant"
+    }
 
 
 def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[list[_Candidate], list[str]]:
@@ -130,6 +159,13 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
         except FileNotFoundError:
             gaps.append(f"最終応答の索引が無い: {session}")
             continue
+        conversation = source.with_name("conversation.jsonl")
+        try:
+            dialogue = [json.loads(raw) for raw in json_lines.split_lines(conversation.read_text(encoding="utf-8"))]
+        except FileNotFoundError:
+            gaps.append(f"問い合わせの送出を確認できない: {session}")
+            dialogue = []
+        utterances = _utterances(dialogue)
         last_finals: dict[str, _RecordCandidate] = {}
         for raw in timeline:
             event = json.loads(raw)
@@ -139,32 +175,25 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
             if not record:
                 continue
             location: _Locator = {"record": record, "line": event.get("line")}
+            # timelineの本文は先頭だけの抜粋のため、全文を持つ会話の側があればそちらを使う。  pyfltr: allow-comment
+            body = utterances.get((record, location["line"])) or str(event.get("text") or "")
             item: _RecordCandidate = {
                 "id": _unclassified_id(["completion-review", record, location["line"]]),
                 "kind": "completion-review",
                 "location": location,
                 "evidence": str(final_source),
-                "mentions_unfinished": bool(_UNFINISHED.search(str(event.get("text") or ""))),
+                "text": _excerpt(body),
+                "mentions_unfinished": bool(_UNFINISHED.search(body)),
             }
             last_finals[record] = item
             if item["mentions_unfinished"]:
                 items.append(item)
         items.extend(last_finals.values())
-        conversation = source.with_name("conversation.jsonl")
-        try:
-            dialogue = json_lines.split_lines(conversation.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            gaps.append(f"問い合わせの送出を確認できない: {session}")
-            continue
-        for raw in dialogue:
-            event = json.loads(raw)
+        for event in dialogue:
             text = str(event.get("text") or "")
-            tool = str(event.get("tool") or "").casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-            question_call = event.get("kind") == "tool-call" and tool in {
-                "askuserquestion",
-                "request_user_input",
-                "request_user_input_async",
-            }
+            question_call = event.get("kind") == "tool-call" and session_record_format.is_question_tool(
+                str(event.get("tool") or "")
+            )
             question_text = (
                 event.get("kind") == "utterance" and event.get("role") == "assistant" and _QUESTION.search(text) is not None
             )
@@ -177,6 +206,7 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
                     "kind": "question-sent",
                     "location": location,
                     "evidence": str(conversation),
+                    "text": _excerpt(_question_text(event) if question_call else text),
                 }
             )
     return items, gaps

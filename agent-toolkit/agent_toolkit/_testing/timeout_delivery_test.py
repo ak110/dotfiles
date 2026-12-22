@@ -1,0 +1,82 @@
+import pathlib
+import sys
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
+
+pytestmark = [
+    pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのsignal方式はPOSIXだけで使われる"),
+    pytest.mark.timeout(60),
+]
+
+_SLOW_SEND = """
+import time
+from execnet import gateway_base
+
+original = gateway_base.Channel.send
+delayed = []
+
+def send(self, item):
+    if isinstance(item, tuple) and len(item) == 2 and isinstance(item[1], dict):
+        name, values = item
+        report = values.get("data", values)
+        when = report["when"] if name == "testreport" else name
+        if when == "WHEN" and report.get("nodeid", "").endswith("test_target") and not delayed:
+            delayed.append(when)
+            time.sleep(1.5)
+    original(self, item)
+
+gateway_base.Channel.send = send
+"""
+
+
+def _run(tmp_path: pathlib.Path, tests: str) -> tuple[str, dict[str, list[str]]]:
+    (tmp_path / "timeout_probe_test.py").write_text(tests, encoding="utf-8")
+    arguments = ["-p", "xdist.plugin", "-n", "1", "-p", "pytest_timeout", "--timeout=1", "--maxfail=5", "--junitxml=result.xml"]
+    result = _run_child_pytest(tmp_path, *arguments, "timeout_probe_test.py")
+    output = result.stdout + result.stderr
+    assert result.returncode == pytest.ExitCode.TESTS_FAILED, output
+    assert "INTERNALERROR" not in output
+    problems: dict[str, list[str]] = {}
+    for case in ET.parse(tmp_path / "result.xml").iter("testcase"):
+        found = problems.setdefault(case.attrib["name"], [])
+        found.extend(child.attrib["message"] for child in case if child.tag in ("failure", "error"))
+    return output, problems
+
+
+@pytest.mark.parametrize("when", ["logstart", "setup", "call", "teardown", "logfinish"])
+def test_timeout_while_sending_fails_only_that_test(tmp_path: pathlib.Path, when: str) -> None:
+    (tmp_path / "conftest.py").write_text(_SLOW_SEND.replace("WHEN", when), encoding="utf-8")
+    output, problems = _run(
+        tmp_path,
+        "import pathlib, pytest\n"
+        "@pytest.fixture\n"
+        "def resource():\n"
+        "    yield\n"
+        "    pathlib.Path('released').touch()\n"
+        "def test_target(resource): pass\n"
+        "def test_next(): assert pathlib.Path('released').exists() == RELEASED\n".replace("RELEASED", str(when != "logstart")),
+    )
+    assert problems["test_next"] == [], output
+    (message,) = problems["test_target"]
+    assert "Timeout (>1.0s)" in message, output
+
+
+@pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
+def test_timeout_inside_a_phase_is_reported_once(tmp_path: pathlib.Path, phase: str) -> None:
+    output, problems = _run(
+        tmp_path,
+        "import time, pytest\n"
+        "@pytest.fixture\n"
+        "def resource():\n"
+        f"    time.sleep({2 if phase == 'setup' else 0})\n"
+        "    yield\n"
+        f"    time.sleep({2 if phase == 'teardown' else 0})\n"
+        f"def test_target(resource): time.sleep({2 if phase == 'call' else 0})\n"
+        "def test_next(): pass\n",
+    )
+    assert problems["test_next"] == [], output
+    (message,) = problems["test_target"]
+    assert "Timeout (>1.0s)" in message, output

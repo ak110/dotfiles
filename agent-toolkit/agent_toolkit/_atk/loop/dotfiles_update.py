@@ -249,7 +249,10 @@ def _check_selected_candidate(
         is_ancestor = _candidate_is_ancestor(repo, candidate, head, run)
         if is_ancestor is None:
             return CandidateResult("error", candidate, branch, "公開候補と作業ツリーのHEADの祖先関係を確認できない")
+        # 配布物は候補から作るため、手元のHEADが先に進んでいても、どちらかに一致すれば更新済みである。  # pyfltr: allow-comment
         verification = version_probe(repo, head if is_ancestor else candidate, branch)
+        if is_ancestor and candidate != head and verification.status == "mismatch":
+            verification = version_probe(repo, candidate, branch)
         if verification.status == "error":
             return CandidateResult("error", candidate, branch, verification.reason)
         if _checkout_commit(repo, run) != head:
@@ -257,7 +260,9 @@ def _check_selected_candidate(
     except OSError, subprocess.SubprocessError:
         return CandidateResult("error", candidate, branch, "公開候補と作業ツリーのHEADを照合できない")
     if is_ancestor and verification.status == "match":
-        return CandidateResult("up_to_date", candidate, branch, "現行の配布物は公開候補を含む作業ツリーのHEADに一致している")
+        return CandidateResult(
+            "up_to_date", candidate, branch, "現行の配布物は公開候補か、それを含む作業ツリーのHEADに一致している"
+        )
     return CandidateResult("update", candidate, branch)
 
 
