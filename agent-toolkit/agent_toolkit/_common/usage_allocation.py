@@ -8,11 +8,11 @@ import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import pydantic
 
-from agent_toolkit._common import diagnostic_redaction, usage_observation, usage_permissions
+from agent_toolkit._common import diagnostic_redaction, usage_forecast, usage_observation, usage_permissions
 
 type Identifier = Annotated[str, pydantic.StringConstraints(min_length=1, strip_whitespace=True)]
 type Amount = Annotated[pydantic.FiniteFloat, pydantic.Field(ge=0)]
@@ -72,6 +72,18 @@ class Observation(_Record):
                 if stamp is not None and not math.isfinite(stamp):
                     raise ValueError("時刻・時間は有限値で指定する")
         return windows
+
+
+def _conditions(observation: Observation) -> dict[str, Any]:
+    """見直しをやり直す理由になる値だけを返す。  pyfltr: allow-comment
+
+    読み直した時刻、通常の利用で動く利用率、同じ窓の解除予定の揺れでは、見直し中の所有や判断を失わない。
+    """
+    values = observation.model_dump(
+        exclude={"observed_at": True, "windows": {"__all__": {"observed_at", "used_percent", "resets_at"}}}
+    )
+    values["resets"] = [usage_forecast.window_mark(window.resets_at) for window in observation.windows or ()]
+    return values
 
 
 class ModelObservation(Observation):
@@ -452,8 +464,9 @@ class Store:
             if current.revisions != expected or (current.cutover is not None and permissions != current.permissions):
                 return False
             changed_permissions = permissions != current.permissions
-            changed_observations = observations != current.observations
-            if changed_permissions or changed_observations:
+            changed_observations = [*map(_conditions, observations)] != [*map(_conditions, current.observations)]
+            changed = changed_permissions or changed_observations
+            if changed or observations != current.observations:
                 snapshot = Snapshot(
                     work_revision=current.work_revision,
                     cutover=current.cutover,
@@ -465,7 +478,7 @@ class Store:
                     observations=observations,
                     last_decision=current.last_decision,
                 )
-                _write(db, self._environment, snapshot, None)
+                _write(db, self._environment, snapshot, None if changed else state.claim)
             return True
 
     def record_observation(self, observation: Observation, *, commit_guard: Callable[[], AbstractContextManager[bool]]) -> None:
@@ -490,9 +503,7 @@ class Store:
                     continue
                 if row.observed_at >= observation.observed_at:
                     return
-                # 読み直した時刻だけの差で、見直し中の所有や判断を失わない。  pyfltr: allow-comment
-                exclude = {"observed_at": True, "windows": {"__all__": {"observed_at"}}}
-                changed = row.model_dump(exclude=exclude) != observation.model_dump(exclude=exclude)
+                changed = _conditions(row) != _conditions(observation)
                 rows[index] = observation
                 break
             else:

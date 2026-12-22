@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import socket
 import sqlite3
@@ -9,6 +10,7 @@ from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pydantic
@@ -144,7 +146,7 @@ def test_old_claim_and_input_writer_do_not_cross_either_revision(tmp_path: Path,
     assert old is not None
     revoked = allocation.Permission(account=usage_permissions.Permissions(_ACCOUNT, subscription=False))
     permissions = (revoked,) if changed == "permission" else original.permissions
-    observations = (_observation(observed_at=_NOW + 1, used=20),) if changed == "observation" else original.observations
+    observations = (_observation(observed_at=_NOW + 1, spent=20),) if changed == "observation" else original.observations
     assert store.record_inputs(original.revisions, permissions=permissions, observations=observations)
     current = store.snapshot()
     expected = (
@@ -205,7 +207,7 @@ def test_current_decision_reuse_and_stale_decision_history(tmp_path: Path) -> No
     assert store.claim(ttl=10) is not None
 
     assert store.record_inputs(
-        initial.revisions, permissions=initial.permissions, observations=(_observation(observed_at=due),)
+        initial.revisions, permissions=initial.permissions, observations=(_observation(observed_at=due, spent=1),)
     )
     assert store.snapshot().current is None
     assert store.snapshot().last_decision == persisted.current
@@ -300,3 +302,55 @@ def test_retired_reset_plan_is_dropped_when_reading_a_saved_state() -> None:
         allocation._State.model_validate_json(json.dumps(state))
     restored = allocation._State.model_validate_json(allocation._without_retired_reset_plan(json.dumps(state)))
     assert restored.snapshot.last_decision == saved
+
+
+def _window(at: float, **changes: Any) -> allocation.Observation:
+    window = usage_observation.QuotaWindow("codex", "test-account", "weekly", 10, 605_000.0, at)
+    return _observation(observed_at=at).model_copy(update={"windows": (dataclasses.replace(window, **changes),)})
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+@pytest.mark.parametrize(
+    ("changes", "kept"),
+    [
+        ({"used_percent": 60}, True),
+        ({"used_percent": 60, "resets_at": 605_003.0}, True),
+        ({"rejected": True}, False),
+        ({"resets_at": 1_209_800.0}, False),
+    ],
+    ids=["usage", "reset-jitter", "rejected", "next-window"],
+)
+def test_only_changed_limits_displace_the_claim_and_the_decision(
+    tmp_path: Path, changes: dict[str, Any], kept: bool, bulk: bool
+) -> None:
+    clock = _Clock()
+    store = allocation.Store(tmp_path, "test", clock=clock)
+
+    def record(observation: allocation.Observation) -> None:
+        if bulk:
+            before = store.snapshot()
+            assert store.record_inputs(before.revisions, permissions=before.permissions, observations=(observation,))
+        else:
+            store.record_observation(observation, commit_guard=lambda: nullcontext(True))
+
+    _seed(store)
+    clock.now += 1
+    record(_window(clock.now))
+    claim = store.claim(ttl=20)
+    assert claim
+    clock.now += 1
+    record(_window(clock.now, **changes))
+    assert store.snapshot().observations == (_window(clock.now, **changes),), "最新の値は保存する"
+    assert store.commit(claim, _DECISION) is kept
+    if kept:
+        clock.now += 1
+        record(_window(clock.now, used_percent=80))
+        assert store.snapshot().current is not None
+
+
+def test_changed_work_displaces_the_claim(tmp_path: Path) -> None:
+    store = allocation.Store(tmp_path, "test", clock=_Clock())
+    claim = store.claim(ttl=20)
+    assert claim
+    store.record_work("new-work")
+    assert not store.commit(claim, _DECISION)

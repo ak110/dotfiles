@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import hashlib
 import json
 import os
 import subprocess
@@ -20,8 +19,8 @@ from agent_toolkit._atk import (
     config_settings,
     config_stage_models,
     managed_temp,
-    payg_remote,
     usage_refresh,
+    usage_wallets,
 )
 from agent_toolkit._common import (
     antigravity_cli,
@@ -31,7 +30,6 @@ from agent_toolkit._common import (
     model_catalog,
     payg_budget,
     payg_spending,
-    payg_wallet,
     private_notes,
     unavailable_candidates,
     usage_demand,
@@ -53,10 +51,6 @@ _PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}
 
 def local_store() -> allocation.Store:
     return allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}", clock=time.time)
-
-
-def _digest(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
 def _sources() -> dict[str, str]:
@@ -103,7 +97,7 @@ def _products(snapshot: allocation.Snapshot) -> dict[str, str]:
 def credits_available(key: str, snapshot: allocation.Snapshot | None = None) -> bool:
     if not key:
         return False
-    account = "gemini:" + _digest(key)
+    account = "gemini:" + usage_wallets.digest(key)
     now = time.time()
     return not any(
         window.rejected and window.resets_at is not None and window.resets_at > now
@@ -118,7 +112,7 @@ def observe_gemini_rejection(key: str) -> None:
     now = time.time()
     last = store.snapshot().last_decision
     until = min(last.check_at, now + 1800) if last and last.check_at > now else now + 1800
-    account = "gemini:" + _digest(key)
+    account = "gemini:" + usage_wallets.digest(key)
     window = usage_observation.QuotaWindow("agy", account, "credits", None, until, now, rejected=True)
     store.record_observation(
         allocation.Observation(engine="agy", account=account, observed_at=now, windows=(window,)),
@@ -206,7 +200,7 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
                 value = default
             models.append((cast("allocation.Stage", key.removesuffix("_model")), value))
         cutover = allocation.Cutover(
-            source_revision=_digest(models),
+            source_revision=usage_wallets.digest(models),
             generation=1,
             members=("local",),
             initial_models=tuple(models),
@@ -279,7 +273,7 @@ def projection(snapshot: allocation.Snapshot | None = None) -> Projection:
         "permissions": [
             {
                 "engine": row.account.account.product,
-                "account_key": _digest(dataclasses.asdict(row.account.account)),
+                "account_key": usage_wallets.digest(dataclasses.asdict(row.account.account)),
                 "subscription": row.account.subscription,
                 "credits": row.account.credits,
                 "codex_auto_reset": row.codex_auto_reset,
@@ -340,7 +334,7 @@ def review_inputs(snapshot: allocation.Snapshot) -> str:
     except ValueError, OSError:
         sources = {}
     catalogs, models = _model_inputs(snapshot)
-    return _digest(
+    return usage_wallets.digest(
         [
             snapshot.revisions.permission,
             [
@@ -408,7 +402,11 @@ def _pacing(*, redact: bool) -> list[PaceView]:
     return [
         {
             "engine": engine,
-            **({"account_key": _digest({"product": engine, "identity": account})} if redact else {"account": account}),
+            **(
+                {"account_key": usage_wallets.digest({"product": engine, "identity": account})}
+                if redact
+                else {"account": account}
+            ),
             **values,
         }
         for (engine, account), values in usage_pacing.by_account(time.time()).items()
@@ -510,16 +508,30 @@ def _basis(
     snapshot: allocation.Snapshot,
     inputs: tuple[dict[str, model_catalog.Catalog | None], list[allocation.ModelObservation]] | None = None,
 ) -> str:
+    """判断をやり直す条件の値。利用率と手動利用の履歴は、取得時に渡す参考値なので含めない。  pyfltr: allow-comment
+
+    通常の利用で動く値を含めると、見直しの間に変わって保存できなくなる。最新の利用枠と予算は保存と起動の時に確かめる。
+    """
     catalogs, rows = inputs if inputs is not None else _model_inputs(snapshot)
     models = [row.model_dump(exclude={"observed_at"}) for row in rows]
-    windows = _windows()
+    latest = _windows()
+    windows = {
+        engine: [
+            {
+                **{key: value for key, value in window.items() if key != "used_percent"},
+                "resets_at": usage_forecast.window_mark(window["resets_at"]),
+            }
+            for window in observed
+        ]
+        for engine, observed in latest.items()
+    }
     boundaries = [window.resets_at for row in snapshot.observations for window in row.windows or ()]
     boundaries.extend(right.expires_at for row in snapshot.observations for right in row.reset_rights or ())
-    boundaries.extend(window.get("resets_at") for rows in windows.values() for window in rows)
+    boundaries.extend(window["resets_at"] for rows in latest.values() for window in rows)
     if snapshot.cutover:
         boundaries.append(snapshot.cutover.temporary_until)
     now = time.time()
-    elapsed = [stamp for stamp in boundaries if stamp is not None and stamp <= now]
+    elapsed = [usage_forecast.window_mark(stamp) for stamp in boundaries if stamp is not None and stamp <= now]
     reputation = _REPUTATION.read_text(encoding="utf-8")
     config = config_settings.load_config()
     gemini = [
@@ -528,9 +540,7 @@ def _basis(
         config_settings.raw_mutable_setting("gemini_payg_weekly_budget_usd", local=_sources(), shared={}),
         config.get("gemini_payg_account"),
     ]
-    return _digest(
-        [snapshot.revisions.model_dump(), catalogs, models, usage_demand.activity(), windows, elapsed, reputation, gemini]
-    )
+    return usage_wallets.digest([snapshot.revisions.model_dump(), catalogs, models, windows, elapsed, reputation, gemini])
 
 
 class DemandWindow(TypedDict):
@@ -563,117 +573,6 @@ def _windows() -> dict[str, list[DemandWindow]]:
         )
         if identity
     }
-
-
-def _wallets(snapshot: allocation.Snapshot) -> dict[str, payg_budget.PaygBudgetStatus]:
-    result = {}
-    for row in snapshot.permissions:
-        engine = row.account.account.product
-        if engine == "agy" and "payg" in row.connection_refs:
-            result["gemini"] = config_resolution.payg_budget_status("gemini")
-            continue
-        if engine not in payg_budget.ENGINES or "payg" not in row.connection_refs:
-            continue
-        if not row.account.payg or row.account.payg.weekly_budget_usd == 0:
-            continue
-        if config_resolution.current_account(engine) != f"{engine}:{row.account.account.identity}":
-            continue
-        result[engine] = config_resolution.payg_budget_status(engine)
-    return result
-
-
-def _groups(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> tuple[payg_wallet.Topology, ...]:
-    try:
-        return tuple(
-            payg_remote.review_group(status) for _, status in sorted(statuses.items()) if status.requires_shared_authority
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ValueError(Check.AUTHORITY.explain("共有財布の構成を確認できない")) from exc
-
-
-def _resources(groups: tuple[payg_wallet.Topology, ...], statuses: dict[str, payg_budget.PaygBudgetStatus]) -> str | None:
-    facts = []
-    for group in groups:
-        status = statuses[group.wallet.engine]
-        facts.append(
-            (
-                group.model_dump(mode="json"),
-                status.week_start.isoformat(),
-                status.budget_usd,
-                status.used_usd,
-                status.reserved_usd,
-            )
-        )
-    return _digest(facts) if facts else None
-
-
-def _allocation_engine(group: payg_wallet.Topology) -> allocation.Engine:
-    engine = group.wallet.engine
-    return "agy" if engine == "gemini" else engine
-
-
-def _release(groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim) -> None:
-    reused = dict(claim.reused)
-    for group in groups:
-        if _allocation_engine(group) not in reused:
-            with contextlib.suppress(ValueError):
-                payg_remote.review(group, payg_wallet.Review(action="release", owner=claim.token))
-
-
-def _acquire(
-    groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim
-) -> dict[allocation.Engine, payg_wallet.SharedDecision] | None:
-    acquired = []
-    reused: dict[allocation.Engine, payg_wallet.SharedDecision] = {}
-    try:
-        for group in groups:
-            result = payg_remote.review(group, payg_wallet.Review(action="claim", owner=claim.token))
-            if isinstance(result, payg_wallet.SharedDecision):
-                reused[_allocation_engine(group)] = result
-            elif result:
-                acquired.append(group)
-            else:
-                return None
-        return reused
-    finally:
-        if len(acquired) + len(reused) != len(groups):
-            _release(tuple(acquired), claim)
-
-
-def _commit_shared(
-    groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim, decision: allocation.Decision
-) -> allocation.Decision:
-    assert claim.basis is not None
-    reused = dict(claim.reused)
-    for group in groups:
-        engine = _allocation_engine(group)
-        if engine in reused:
-            current = payg_remote.review(group, payg_wallet.Review(action="confirm", owner=claim.token))
-            if (
-                not isinstance(current, payg_wallet.SharedDecision)
-                or _digest(current.model_dump(mode="json")) != reused[engine]
-            ):
-                raise ValueError(Check.AUTHORITY.explain("共有財布の見直しを取り直してください"))
-            limits = tuple(policy for policy in decision.limits if policy.engine != engine)
-            if current.limit:
-                limits += (current.limit,)
-            elif engine != "agy":
-                raise ValueError(Check.AUTHORITY.explain("共有財布の待機方針がありません"))
-            decision = decision.model_copy(
-                update={"limits": limits, "next_review_at": min(decision.next_review_at, current.next_review_at)}
-            )
-    for group in groups:
-        if _allocation_engine(group) in reused:
-            continue
-        limit = next((policy for policy in decision.limits if policy.engine == group.wallet.engine), None)
-        request = payg_wallet.Review(
-            action="commit",
-            owner=claim.token,
-            decision=payg_wallet.SharedDecision(basis=claim.basis, limit=limit, next_review_at=decision.next_review_at),
-        )
-        if not payg_remote.review(group, request):
-            raise ValueError(Check.AUTHORITY.explain("共有財布の見直しを取り直してください"))
-    return decision
 
 
 class _DemandForecast(usage_demand.Demand):
@@ -899,18 +798,20 @@ def review(
         if reset_check and store.snapshot().last_decision is None:
             return {"claim": None, "snapshot": None, "concurrency": None}
         if work_revision:
-            store.record_work(_digest(work_revision))
+            store.record_work(usage_wallets.digest(work_revision))
         snapshot = synchronize(store)
         catalogs, models = _model_inputs(snapshot)
         basis = _basis(snapshot, (catalogs, models))
         saved = snapshot.current
-        statuses = {} if saved and not saved.resources and saved.decision.basis == basis else _wallets(snapshot)
-        groups = _groups(statuses)
+        statuses = (
+            {} if saved and not saved.resources and saved.decision.basis == basis else usage_wallets.wallet_statuses(snapshot)
+        )
+        groups = usage_wallets.review_groups(statuses)
         claim = store.claim(
             ttl=300,
             basis=basis,
             expected=snapshot.revisions,
-            resources=_resources(groups, statuses),
+            resources=usage_wallets.resources_basis(groups, statuses),
             # pyfltr: allow-comment リセット権の判断の確認は、保存直後の有効な判断を確かめるため点検時刻を待たない。
             earlier_check_at=time.time() if reset_check else None,
         )
@@ -924,13 +825,15 @@ def review(
             }
         try:
             demand = _demand(statuses)
-            reused = _acquire(groups, claim)
+            reused = usage_wallets.acquire(groups, claim)
             if reused is None:
                 store.release(claim)
                 return {"claim": None, "snapshot": None, "concurrency": None}
             if reused:
                 decisions = {engine: item.model_dump(mode="json") for engine, item in reused.items()}
-                claim = store.bind_reused(claim, tuple((engine, _digest(data)) for engine, data in decisions.items()))
+                claim = store.bind_reused(
+                    claim, tuple((engine, usage_wallets.digest(data)) for engine, data in decisions.items())
+                )
                 demand["shared_decisions"] = decisions
         except OSError, ValueError:
             store.release(claim)
@@ -980,14 +883,14 @@ def review(
     claim = submission.claim
     if not store.owns(claim):
         raise ValueError(Check.AUTHORITY.explain("見直しの所有者か期限が変わりました。配分を取り直してください"))
-    statuses = _wallets(snapshot)
-    groups = _groups(statuses)
+    statuses = usage_wallets.wallet_statuses(snapshot)
+    groups = usage_wallets.review_groups(statuses)
     try:
-        if claim.resources != _resources(groups, statuses):
+        if claim.resources != usage_wallets.resources_basis(groups, statuses):
             raise ValueError(Check.AUTHORITY.explain("共有財布の状態が変わりました。配分を取り直してください"))
-        decision = _commit_shared(groups, claim, decision)
+        decision = usage_wallets.commit(groups, claim, decision)
     except ValueError:
-        _release(groups, claim)
+        usage_wallets.release(groups, claim)
         store.release(claim)
         raise
     if not store.commit(submission.claim, decision):
