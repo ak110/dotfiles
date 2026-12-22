@@ -126,7 +126,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
         await expect(merged.locator(".metric-quota-group > h4")).to_have_count(0)
         circe = page.locator("#usage-content .metric-section").filter(has_text="Claude（eco@circe）")
         await expect(circe.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "41")
-        # pyfltr: allow-comment まとめられない端末は見出しの端末名で示し、利用者が消せない文は出さない。
+        # pyfltr: allow-comment まとめられない端末は見出しの端末名で示し、ユーザーが消せない文は出さない。
         await expect(page.locator("#usage-content")).not_to_contain_text("アカウントを確認できない")
         content = page.locator("#usage-content")
         notices = content.locator(".usage-host-notices")
