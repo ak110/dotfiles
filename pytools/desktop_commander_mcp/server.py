@@ -1,7 +1,8 @@
 # 出所: https://github.com/kuraneko1/gemini-desktop-commander-mcp の proxy/server.py
 # （commit c47a6a8496ab16252b587a8db16ce51964c2d896）。
 # dotfilesでの変更は、承認画面のCSPからform-actionを外したことと、複数接続を1つの上流セッションへ集約し
-# JSON-RPCのidを中継の間だけ一意な値へ置き換え、失われたセッションを作り直す（_sessions.py）ことの2つで、該当箇所にコメントを付けた。  pyfltr: allow-comment
+# JSON-RPCのidを中継の間だけ一意な値へ置き換え、失われたセッションを作り直す（_sessions.py）ことと、
+# owner_codeの失敗を送信元ごとに数えることの3つで、該当箇所にコメントを付けた。  pyfltr: allow-comment
 # 許諾表示（MIT License）:
 #
 # MIT License
@@ -66,6 +67,7 @@ import base64
 import hashlib
 import hmac
 import html as _htmlmod
+import ipaddress
 import json
 import os
 import pathlib
@@ -122,7 +124,7 @@ CLIENT_SOCKET_TIMEOUT = float(os.environ.get("MCP_CLIENT_TIMEOUT", "30"))
 
 _HEX_CHUNK_RE = re.compile(rb"^[0-9a-fA-F]{1,8}$")
 _rate_lock = threading.Lock()
-_auth_fails = []  # monotonic timestamps of failed owner_code attempts
+_auth_fails = {}  # request source -> monotonic timestamps of failed owner_code attempts
 _dcr_times = []   # monotonic timestamps of DCR registrations
 
 
@@ -182,28 +184,49 @@ def _valid_csrf_token(token, cookie_val, client_id, redirect_uri):
     return _ct_eq(sig, expect)
 
 
-def _auth_rate_limited():
-    now = time.monotonic()
+def _request_source(handler):
+    # dotfilesでの変更: 全体で1つに数えると、公開した承認画面で他人が失敗を続けるだけで所有者も承認できなくなる。
+    # 待ち受けはlocalhostだけなので、直前の中継（Tailscale Funnelなど）が付けた最後の値を送信元とする。  pyfltr: allow-comment
+    peer = handler.client_address[0]
+    forwarded = ",".join(handler.headers.get_all("X-Forwarded-For") or []).rpartition(",")[2].strip()
+    try:
+        address = ipaddress.ip_address(forwarded or peer)
+    except ValueError:
+        return peer
+    if address.version == 6:
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(address)
+
+
+def _recent_auth_fails(now):
     cutoff = now - AUTH_FAIL_WINDOW
+    for source, times in list(_auth_fails.items()):
+        recent = [t for t in times if t >= cutoff]
+        if recent:
+            _auth_fails[source] = recent
+        else:
+            del _auth_fails[source]
+    return _auth_fails
+
+
+def _auth_rate_limited(source):
+    now = time.monotonic()
     with _rate_lock:
-        _auth_fails[:] = [t for t in _auth_fails if t >= cutoff]
-        if len(_auth_fails) >= AUTH_FAIL_MAX:
-            retry_after = max(1, int(_auth_fails[0] + AUTH_FAIL_WINDOW - now))
-            return True, retry_after
+        times = _recent_auth_fails(now).get(source, [])
+        if len(times) >= AUTH_FAIL_MAX:
+            return True, max(1, int(times[0] + AUTH_FAIL_WINDOW - now))
     return False, 0
 
 
-def _record_auth_fail():
+def _record_auth_fail(source):
     now = time.monotonic()
-    cutoff = now - AUTH_FAIL_WINDOW
     with _rate_lock:
-        _auth_fails[:] = [t for t in _auth_fails if t >= cutoff]
-        _auth_fails.append(now)
+        _recent_auth_fails(now).setdefault(source, []).append(now)
 
 
-def _clear_auth_fails():
+def _clear_auth_fails(source):
     with _rate_lock:
-        _auth_fails.clear()
+        _auth_fails.pop(source, None)
 
 
 def _check_dcr_rate():
@@ -732,7 +755,8 @@ class Handler(BaseHTTPRequestHandler):
             if not _valid_csrf_token(g("csrf_token"), cookie_val, client_id, redirect_uri):
                 return _send_json(self, 403, {"error": "invalid_csrf"})
         else:
-            limited, retry_after = _auth_rate_limited()
+            source = _request_source(self)
+            limited, retry_after = _auth_rate_limited(source)
             if limited:
                 return _send_json(self, 429, {"error": "too_many_requests"},
                                   {"Retry-After": str(retry_after)})
@@ -742,9 +766,9 @@ class Handler(BaseHTTPRequestHandler):
                 owner = ""
             via_code = bool(owner) and _ct_eq(g("owner_code"), owner)
             if via_code:
-                _clear_auth_fails()
+                _clear_auth_fails(source)
             else:
-                _record_auth_fail()
+                _record_auth_fail(source)
                 if AUTH_FAIL_DELAY > 0:
                     time.sleep(AUTH_FAIL_DELAY)
                 return _send_json(self, 403, {"error": "access_denied"})
