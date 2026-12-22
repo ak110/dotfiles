@@ -1,8 +1,4 @@
-"""`agent-toolkit:commit-changes/SKILL.md`が指示するautosquashのコマンドを、実Gitの一時リポジトリで実行して確かめる。
-
-環境変数`AGENT_TOOLKIT_TEST_GIT`で最低版のGitを指定すると、同じ手順を最低版で実行できる
-（`agent_toolkit/_testing/isolation.py`）。  pyfltr: allow-comment
-"""
+"""`agent-toolkit:commit-changes/SKILL.md`が指示するautosquashのコマンドを、実Gitで確かめる。  pyfltr: allow-comment"""
 
 import os
 import pathlib

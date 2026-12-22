@@ -133,3 +133,37 @@ def test_guide_pipe_form_passes_custom_locations_to_script(tmp_path: pathlib.Pat
         f"AGENT_TOOLKIT_RUNTIME_DATA={data}",
     ]
     assert (tmp_path / "uv.log").read_text(encoding="utf-8").startswith(f"{data}|")
+
+
+def _old_git_stubs(tmp_path: pathlib.Path) -> pathlib.Path:
+    """版だけ2.43.0と答えるgitと、必ず失敗するcurlを置く。  pyfltr: allow-comment"""
+    bin_dir = _uv_stub(tmp_path)
+    for name, body in {
+        "git": 'if [ "$1" = version ]; then echo "git version 2.43.0"; else exec /usr/bin/git "$@"; fi',
+        "curl": f'echo "$*" >> "{tmp_path / "curl.log"}"; exit 22',
+    }.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    return bin_dir
+
+
+def test_old_git_is_reported_and_setup_continues_when_update_fails(tmp_path: pathlib.Path) -> None:
+    bare, _work = _origin(tmp_path)
+    result = _run(tmp_path, bare, _old_git_stubs(tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    assert "2.43.0は2.47より古い" in result.stdout
+    assert "git 2.43.0のまま続ける" in result.stderr
+    assert "keyserver.ubuntu.com" in (tmp_path / "curl.log").read_text(encoding="utf-8")
+
+
+def test_new_git_is_not_updated(tmp_path: pathlib.Path) -> None:
+    bare, _work = _origin(tmp_path)
+    bin_dir = _old_git_stubs(tmp_path)
+    git = bin_dir / "git"
+    git.write_text(git.read_text(encoding="utf-8").replace("2.43.0", "2.47.0"), encoding="utf-8")
+    result = _run(tmp_path, bare, bin_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert "gitの更新" not in result.stdout
+    assert not (tmp_path / "curl.log").exists()

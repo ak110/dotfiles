@@ -11,13 +11,18 @@
 - エンドユーザー: LinuxとWindows（配布対象。`install.sh`・`install.ps1`・`install-claude.sh`・`install-claude.ps1`とchezmoi管理ファイルはすべて両OS対応とする）
 - 開発者: Linuxのみ（`make test`・prek・CIの開発系ジョブはLinux前提。macOS・Windowsでのローカル開発は非対応で構わない）
 
+agent-toolkitを使うのは、dotfilesを入れた私用と仕事のLinux・Windowsと、Claude Codeのクラウド（`install-claude-cloud.sh`）である。
+agent-toolkitだけを入れるローカルの環境はない。
+
 配置先（`scripts/`・`libexec/`・`bin/`）の選び方は`pytools-edit`の「配置規約」に従う。
 `scripts/`はLinux前提で書いてよいが、CIのWindows jobで動くもの（`scripts/check_update_dotfiles_upgrade.py`）はWindowsでも動く書き方とする。
 
 ### Gitの対応バージョンの下限
 
-agent-toolkitのGit呼び出しはGit 2.34.1以上に対応し、Git 2.34.1が受理しない引数（`git worktree list -z`など）を使わない。
-最低対応バージョンのGitでCIがテストする方針と、ローカルで同じテストを実行する手順は[開発コマンド](development.md#開発コマンド)にある。
+agent-toolkitのGit呼び出しは、Git 2.47以上に対応する。
+例外として、`install.sh`と`update-dotfiles`は、OSのGit（Ubuntu 22.04の2.34.1）でも最後まで動く書き方に保つ。
+新しい環境はaptのGitで導入を始め、`update-dotfiles`が知らせるPPAのコマンドをユーザーが実行するまで、そのGitを使うためである。
+CIはコンテナーに入っているGitだけで試験し、下限のGitでの試験は置かない。
 
 ### `bin/`を変えるときの確認
 

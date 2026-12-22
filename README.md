@@ -16,8 +16,8 @@
 - サプライチェーン攻撃対策設定のグローバル適用（uv/npmの公開待機、`pinact`によるGitHub Actionsのコミットハッシュ固定）
 
 agent-toolkitは、Agent Plugins、Claude Code、Codexで共有できるコーディングエージェント向けツールキットである。
-単体導入にはClaude Code CLI、Codex CLI、uvを使用する。
-dotfiles配布では、`chezmoi apply`後の処理がこれらの導入と更新を担う。
+dotfilesでは、`chezmoi apply`後の処理がagent-toolkitと、使うClaude Code CLI・Codex CLI・uvの導入と更新を担う。
+Claude Codeのクラウドでは、`install-claude-cloud.sh`がagent-toolkitを用意する。
 概要と導入は[agent-toolkitのREADME](agent-toolkit/README.md)と[agent-basicsのREADME](agent-basics/README.md)、
 詳細な設定・操作は[agent-toolkit利用ガイド](docs/guide/claude-code-guide.md)、
 Codex固有の詳細は[Codex利用ガイド](docs/guide/codex-guide.md)を参照する。
@@ -31,7 +31,8 @@ Codex固有の詳細は[Codex利用ガイド](docs/guide/codex-guide.md)を参�
 
 Windows PowerShellでは、環境によって公式インストーラーが使用する`Get-FileHash`を解決できず、Codex CLIの導入に失敗する。
 
-agent-toolkitのGit呼び出しはGit 2.34.1以上に対応する。
+agent-toolkitはGit 2.47以上で使う。
+`install.sh`と`update-dotfiles`は、Ubuntu 22.04のGit 2.34.1でも動く。
 
 ### 例（Linux）
 
