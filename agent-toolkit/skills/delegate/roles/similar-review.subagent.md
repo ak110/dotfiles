@@ -7,8 +7,6 @@ required_inputs:
 - 判定基準
 optional_inputs: []
 writes_worktree: false
-startup_documents:
-- agent-basics:bugfix/references/similar-review.md
 ---
 
 # 類似見直し担当

@@ -129,6 +129,22 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "merge-takes-local",
+        "性質2（合成した時は両方の更新が残る）",
+        ("test_every_interleaving_keeps_sync_contract[merge]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "shared-attachment-total",
+        "性質1（操作の終了時）",
+        ("test_every_interleaving_keeps_sync_contract[attach-separate-clones]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "first-seq-always-one",
         "追加したWIは示した名前で残る",
         ("test_every_interleaving_keeps_sync_contract[same-second-add]",),

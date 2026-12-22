@@ -6624,8 +6624,7 @@
   "agent-toolkit/agent_toolkit/_testing/plans_support.py": {
     "POSIXとWindowsの状態ディレクトリ解決をテスト固有の場所へ隔離する。": 1,
     "テスト中に計画の所有記録へ書かれるセッション識別子。": 1,
-    "案内文が表の名前を修正系列の開始時のHEADで示し、原因commitで示さないことを確かめる。 原因commitは再帰的なCI失敗のたびに変わるため、その短縮OIDで名付けると同じ修正系列の表を継続できない。": 1,
-    "表の名前の識別子の呼称。 `agent-toolkit:process-wi/references/publishing.md`がこの呼称で表を名付け、 `retired_terms_invariant_test.py`が撤去した旧呼称の置き換え先として記録する。": 1
+    "案内文が表の名前を修正系列の開始時のHEADで示し、原因commitで示さないことを確かめる。 原因commitは再帰的なCI失敗のたびに変わるため、その短縮OIDで名付けると同じ修正系列の表を継続できない。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/plugin_environment_support.py": {
     "指定した一時runtimeを公開prepareで準備し、後続の通常起動へ同じ環境を渡す。 依存を新規の環境へ複製する呼出元は、OSごとの複製時間に合わせて`timeout`（秒）を指定する。": 1
@@ -6730,8 +6729,7 @@
     "非Windowsの取得不能を、成功した空集合に変換しない。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/review_table_support.py": {
-    "ロック格納先の解決に使うホームをテスト専用ディレクトリへ向ける。 `pathlib.Path.home`はPOSIXで`HOME`、Windowsで`USERPROFILE`と`HOMEDRIVE`・`HOMEPATH`を 参照するため、実行OSにかかわらずすべてを差し替える。": 1,
-    "表の名前の識別子の呼称。 `agent-toolkit:process-wi/references/publishing.md`がこの呼称で表を名付け、 `retired_terms_invariant_test.py`が撤去した旧呼称の置き換え先として記録する。": 1
+    "ロック格納先の解決に使うホームをテスト専用ディレクトリへ向ける。 `pathlib.Path.home`はPOSIXで`HOME`、Windowsで`USERPROFILE`と`HOMEDRIVE`・`HOMEPATH`を 参照するため、実行OSにかかわらずすべてを差し替える。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/rules_context_support.py": {
     "SessionStartの追加本文が上限を超えた場合の失敗本文を組み立てる。 超過分と区分別の長さを示し、追随すべき通知を失敗本文から確定できるようにする。": 1
@@ -7751,7 +7749,6 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/compare_history_rewrites_test.py": {
     "fixup競合の解消後も、後続commitの変更内容を保つ系列を受理する。": 1,
-    "手順書`history-rewrite.md`がautosquashに指示する、`<base>`を除くGitの引数。": 1,
     "手順書と同じ引数で、編集を素通しする`GIT_SEQUENCE_EDITOR`のautosquashを実行する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/compare_history_test.py": {
@@ -8377,7 +8374,6 @@
     "発話要約の上限を指定しない場合に使う値。会話圧縮後の最初の読取で、依頼と直近の報告を全て読める量にする。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_review_prepare_candidates.py": {
-    "評価を必須とする候補種別。 `escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。 必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追えなかった。 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、 前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の `agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/SKILL.md`「害と費用の比べ方」に従う。 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。 `definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と 判定した発生位置を1件以上含む候補だけを必須とする。未確定の候補は読んだ手順書を特定できないため、 準備は役割名を照合せず、同じ記録の後続に担当の起動があるかで判定する。判定の条件は`is_mandatory`が持つ。": 1,
     "過去の同種記録の一致条件。空白を除きNFKC正規化した20字以上の文の文字5-gramのうち8割以上を節の本文が含む場合に一致とする。 過去の振り返りの`user-intervention`候補207件とprivate-notesの全WIで比べ、12字以上・6割以上の条件では スキル展開の定型文などの短い文が多数のWIへ一致した。20字以上・8割以上では、包含率9割5分未満の一致が 同じ是正の言い換えと同じ環境のログに限られ、無関係な一致は観測されなかった。": 1,
     "過去の同種記録を探すWIの節。ユーザーの発話を逐語で保持する節に限り、エージェントが書いた本文との一致を除く。": 1,
     "過去の同種記録を添える候補種別。ユーザーの発話を本文に持つ種別に限る。": 1
@@ -8476,7 +8472,6 @@
     "先頭の1行の分（約150文字）と余裕を引いた本文の文字数を上限にする。": 1
   },
   "agent-toolkit/skills/commit-changes/references/history_rewrite_invariant_test.py": {
-    "`agent-toolkit:commit-changes/references/history-rewrite.md`が指示するautosquashのコマンドを、実Gitの一時リポジトリで実行して確かめる。 環境変数`AGENT_TOOLKIT_TEST_GIT`で最低版のGitを指定すると、同じ手順を最低版で実行できる （`agent_toolkit/_testing/isolation.py`）。": 1,
     "手順書が指示するautosquashのコマンドを、`<base>`を置き換えた引数列で返す。": 1
   },
   "agent-toolkit/skills/review-session/references/session_review_contract_invariant_test.py": {

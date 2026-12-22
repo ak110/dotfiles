@@ -133,7 +133,7 @@ def test_wi_hold_defers_dirty_divergence_and_commit_recovers(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """状態変更の成功・push保留・dirtyの失敗・clean後の回復を公開CLIで判定する。"""
+    """状態変更の成功と、未commitの差分によるpush保留、`atk wi commit`での回復を公開CLIで判定する。  pyfltr: allow-comment"""
     local, peer = _init_diverged_mq_repos(tmp_path)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(local))
     monkeypatch.chdir(tmp_path)
@@ -163,19 +163,10 @@ def test_wi_hold_defers_dirty_divergence_and_commit_recovers(
     assert background_sync.read_status(local)["state"] == "recovery-required"
     assert entry_state_of(entry_path(local, "20260831-101752-001.md")) == "hold"
 
-    with pytest.raises(SystemExit, match="1"):
-        atk.main(["wi", "commit"], home=tmp_path)
-    blocked = capsys.readouterr()
-    assert blocked.err.count("失敗: ") == 1
-    next_action = blocked.err.rsplit("次の操作: ", 1)[1]
-    assert next_action.strip()
-    assert dirty.is_file()
-    assert not _atk_git_sync.is_rebase_in_progress(local)
-
-    dirty.unlink()
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "commit"], home=tmp_path)
-    assert "1件のcommitをpushした" in capsys.readouterr().out
+    assert "2件" in capsys.readouterr().out
+    assert git_repository.git_output(local, "ls-files", dirty.name) == dirty.name
     assert git_repository.run_git(local, "rev-list", "--left-right", "--count", "HEAD...@{u}").stdout.split() == ["0", "0"]
 
 

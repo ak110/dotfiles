@@ -13,7 +13,7 @@ description: >
 対象リポジトリ（`single-lane`は1レーン直列、`all-repos`は登録済み全リポジトリ横断）のAWIを選定工程・レーン工程・公開工程の3工程にわたり実装・独立検収・統合・公開まで滞りなく進め、検証済みの変更を公開先へ届ける。
 選定と配分は`agent-toolkit:process-wi/references/selection.md`、レーン担当の手順は`agent-toolkit:process-wi/references/lane.md`を参照する。
 引き渡しの受領と、まれなWIの終了区分は`agent-toolkit:process-wi/references/integration.md`を参照する。
-公開時のCI記録は`agent-toolkit:process-wi/references/publishing.md`、Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照する。
+Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照する。
 `lane-run`の下調べ・実装は`agent-toolkit:process-wi/references/lane-run/reader.md`と`agent-toolkit:process-wi/references/lane-run/worker.md`に置く。
 `lane-run`の検収は`agent-toolkit:process-wi/references/lane-run/reviewer.md`に置く。
 
@@ -31,7 +31,7 @@ description: >
 マージ用AWIの選定・統合・公開は、常駐なら公開担当の場所、会話なら担当未設定か担当の常駐の停止を確認した時に限る。
 それ以外は通常レーンを`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従い渡す。
 回答済みUWI、公開できるマージ用AWI、残りの順に割り当てる。
-残りは8〜12件ずつ、書込先が重なるものを優先して束ねるが、重なりで割当・統合を待たせない（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
+残りは8〜12件ずつ、書込先が重なるものを優先して束ねる（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 複数件か複雑な変更だけ処理対象WI一覧を作る。
 
 #### 進行の観測
@@ -41,14 +41,9 @@ description: >
 統合を待たせる理由がある時だけ、先にそのレーンへ伝える。
 統合の順番は、レーンどうしが`atk lane integrate`で1本ずつ通ることで決まり、統合先が先に進んだレーンは`--restart-review`で取り込み直す。
 
-レーン担当は詳細化から統合準備までを1つの会話で進めるのを既定とし、工程ごとに担当を分けない。
-分けると、資料とコードの読み直しと引き継ぎの費用が、小さいレーンでは減る読み直しの費用を上回るためである。
-Claude Codeのレーン担当で、会話の大きさを理由に後任へ渡すのは、担当が会話容量の通知を受け取り、残る作業に25応答を超えてかかる見込みの時だけとする（実行レビューの指摘への応答と修正を含む）。
-担当が`context_handoff`で返し、オーケストレーターが後任を起動する。
 オーケストレーターは、応答数や会話の大きさで区切る指示を委譲プロンプト（`固有指示`など）へ書かない。
-担当はこの条件を規範と通知から判断する。
+後任へ渡す条件は、担当が規範（`agent-toolkit:delegate/references/subagent.md`「返却と終了」）と容量の通知から判断する。
 委譲プロンプトへ写すと通知の前提が抜け、着手前の担当まで交代して、後任が資料とコードを読み直す。
-レビューと検証は減らさない。
 
 #### 監査担当のDependabot判定
 
@@ -88,7 +83,7 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 使い方が変わる場合は操作を減らす方法を先に検討し、既存の利用ガイドを同じ公開で更新して配備前の準備を済ませる。
 使い方が変わった公開後は認可済みの環境で反映と稼働版を確かめ、変更後の使い方・元AWI・環境別の結果と残る操作・ガイドの所在（あれば）を通知UWI（`--question-type=report`）で届ける。
 
-公開・反映・検証の再開にユーザー自身の操作が要る時は、公開担当は`external_wait`の「続行できない理由」に`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を記す。
+公開・反映の再開にユーザー自身の操作が要る時は、公開担当は`external_wait`の「続行できない理由」に`ユーザー操作依頼: <対象ホスト・操作・解除の確認方法・再開位置>`を記す。
 レーン担当も`blocked`の報告に同じ欄を書く（`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」）。
 受け取ったオーケストレーターは`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
 
@@ -121,7 +116,9 @@ CI修正担当が`pyfltr run`を直接起動する時は`--slot-priority`を付�
 時刻が不明なら反映の記録か確認期限を待つ。
 達成時は実装commitを関連付けて採用する。
 未観測なら到達できる環境と起動元を調べ、自力で整えられる前提は自分で整える。
-追加認可だけが必要なら認可を得て自分で操作・観測し、ユーザーにしかできない操作だけを依頼する。
+動作確認が自分でできない時は、ユーザー自身の観測が要件に明示されている時を除き、ユーザーに操作も認可も求めない（`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」）。
+実行レビューの判定と、ユーザーの画面・設定・クリップボードに触れずに行える確認の結果で採否を決め、確かめられない項目を未確認として`## 処理結果`に書く。
+既知の不良と、明示された要件の未達は、未確認に含めない。
 将来の観測時刻が分かれば既存の遅い期限を保って冷却期限を設定し、不明で後から自力で確認できるなら`processing`で期限までに再確認する。
 観測で未達が判明したら見出し直後を`- 再開区分: 再実装へ戻す`に替え、観測commit・未達条件・操作・実結果・証拠の所在と計画を保存する。
 `atk wi return-to-inbox`で戻すのは公開検収・記録保存・統合済みのマージ指定解除・待ち期限の設定や解除を確認してからとする。

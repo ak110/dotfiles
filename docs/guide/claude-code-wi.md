@@ -475,7 +475,8 @@ Windowsなどで前景起動したときのログは、起動元の端末で読�
 - 送信を待つ: `atk wi commit`を使う（送る範囲は次の段落）
 - 過去の同期エラーが出た場合: 今回のローカル保存とは別に、案内された回復操作を行う
 
-`atk wi commit`は、まず未送信のcommitをpushし、次にprivate-notesの作業ツリーにある未commitの差分（未追跡のファイルを含み、`.gitignore`で除外したファイルを除く）をすべてcommitしてpushする。
+`atk wi commit`は、private-notesの作業ツリーにある未commitの差分（未追跡のファイルを含み、`.gitignore`で除外したファイルを除く）をすべてcommitし、未送信のcommitとまとめてpushする。
+別のホストが先に送った変更があれば、取り込んでから送る。
 WIのファイルに限らず、計画（`plans/`配下）、`atk-config.json`、`attachments/`など他のファイルの差分も送る。
 実行前の確認や対象の選択はない。
 private-notesにremoteのupstreamがなければcommitだけを行い、別ホストへは送らない。
