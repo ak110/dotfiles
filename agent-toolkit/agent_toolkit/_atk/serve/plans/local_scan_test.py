@@ -211,6 +211,30 @@ async def test_directory_that_failed_to_open_once_is_listed_next_time(
     assert opened.count(month) == 2
 
 
+@pytest.mark.asyncio
+async def test_plan_found_missing_leaves_the_list_before_the_change_is_notified(
+    tmp_path: pathlib.Path, index_path: pathlib.Path
+) -> None:
+    """本文を開いて削除済みと分かった計画が、監視の通知が届く前の一覧の取り直しで残らない。  pyfltr: allow-comment"""
+    del index_path
+    root = tmp_path / "plans"
+    root.mkdir()
+    path = _plan(root, "plan.md")
+    context = plans.create_context(
+        roots=[plans.RootSpec(source_id="plans", path=root, portable_path=str(root))], hostname="local-host"
+    )
+    # 監視のスレッドを動かさず、通知がまだ届いていない状態に固定する。  pyfltr: allow-comment
+    context.local_scans.watch([context.roots[0].path])
+    assert [entry.path for entry in await plans_views.all_entries(context)] == ["plan.md"]
+
+    path.unlink()
+    with pytest.raises(plans.PlanFileError) as missing:
+        await plans_views.render_file_html(context, "local-host", "plans", "plan.md")
+
+    assert missing.value.status == 404
+    assert not await plans_views.all_entries(context)
+
+
 def test_lost_events_discard_the_kept_scan(tmp_path: pathlib.Path) -> None:
     scans = plans_local_scan.LocalScans()
     scans.watch([tmp_path])
