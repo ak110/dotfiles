@@ -65,8 +65,9 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await playwright.async_api.expect(posts).to_have_count(2)
     await playwright.async_api.expect(posts.nth(1).locator(".uwi-post-author")).to_have_text("あなた")
-    await playwright.async_api.expect(detail.locator("#answer-input")).to_have_value("日付順")
-    await playwright.async_api.expect(detail.locator("#answer-clear-hint")).to_be_visible()
+    await playwright.async_api.expect(detail.locator("#answer-input")).to_have_value("")
+    await playwright.async_api.expect(detail.locator("#answer-clear-hint")).to_be_hidden()
+    await playwright.async_api.expect(posts.nth(1).get_by_role("button", name="この回答を編集")).to_be_visible()
 
     text, _post = uwi_thread.add_agent_post(
         path.read_text(encoding="utf-8"), uwi_thread.agent_post("日付順にします。", kind=uwi_thread.KIND_REPLY)
@@ -181,10 +182,12 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await expect(posts).to_have_count(4)
     await expect(detail.get_by_role("button", name="前の自分の回答を読む")).to_have_count(0)
-    await expect(detail.locator("#answer-input")).to_have_value("やはり日付順のままで。")
+    await expect(answer).to_have_value("")
     await expect(confirm).to_be_disabled()
     await expect(detail.locator("#confirm-report-hint")).to_be_visible()
     await expect(detail.locator("#confirm-report-hint")).to_contain_text("返信への返事を待っている")
+    await posts.nth(3).get_by_role("button", name="この返信を編集").click()
+    await expect(answer).to_have_value("やはり日付順のままで。")
     # 理由は1行に収まり、取り消し方の説明は入力欄の下の案内の1か所だけにある。  pyfltr: allow-comment
     lines = await detail.locator("#confirm-report-hint").evaluate(
         "element => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight))"
@@ -222,7 +225,7 @@ async def test_own_answer_keeps_answer_wording_and_question_in_view(browser_harn
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     # 自分の回答の直後は「回答」のまま。  pyfltr: allow-comment
     await expect(detail.locator("#save-answer-button")).to_have_text("回答を保存")
-    await expect(detail.locator("#answer-clear-hint")).to_contain_text("この回答を")
+    await expect(detail.get_by_role("button", name="この回答を編集")).to_be_visible()
     # 最新のエージェントの投稿が1件目なら、問いの表題が表示域に残る。  pyfltr: allow-comment
     await expect(detail.locator("#uwi-latest-post")).to_be_focused()
     title_visible = await page.evaluate(

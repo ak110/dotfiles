@@ -119,10 +119,12 @@ _UPLOAD_PATH = re.compile(r".*/api/entries(?:/[^/]+){0,2}")
 
 
 class UploadRequest(quart.Request):
-    """添付を送る追加と編集の要求だけ、本文の上限と受信の待ち時間を1件の添付の上限に合わせる。  pyfltr: allow-comment"""
+    """添付を送る追加・編集・回答の要求だけ、本文の上限と受信の待ち時間を1件の添付の上限に合わせる。  pyfltr: allow-comment"""
 
     def __init__(self, method: str, scheme: str, path: str, *args: typing.Any, **kwargs: typing.Any) -> None:
-        if (method == "POST" and path.endswith("/api/entries")) or (method == "PUT" and _UPLOAD_PATH.fullmatch(path)):
+        if (method == "POST" and path.endswith(("/api/entries", "/api/entries/answer"))) or (
+            method == "PUT" and _UPLOAD_PATH.fullmatch(path)
+        ):
             kwargs["max_content_length"] = upload_body_limit(kwargs.get("max_content_length"))
             kwargs["body_timeout"] = _UPLOAD_TIMEOUT_SEC
         super().__init__(method, scheme, path, *args, **kwargs)
@@ -192,26 +194,24 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("sourceのall・human・agentは否定できません")
 
 
-def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int | str]:
-    """区分（`RepositorySnapshot.divisions`）は行に付いた結果を数えるだけにし、表示の形も`Divisions.text`にそろえる。
+def state_counts(rows: list[_wi_operations.ListEntry]) -> dict[str, int]:
+    """終わっていないWIを、処理中・未着手（今すぐ始められる）・待ちのどれか1つにだけ数える。
+
+    ユーザーの対応を待つ未回答のUWIと、ユーザーが止めた保留は数えない。
+    待ちの判定は行の`blocked`と、先行と一緒に始められる`startable_together`、公開担当だけが扱える区分に合わせる。
 
     pyfltr: allow-comment
     """
-    counts = {"processing": 0, "cooldown": 0, "dependency": 0}
-    divisions = listing_candidates.Divisions(
-        {str(row["filename"]): division for row in rows if (division := row.get("division")) is not None}
-    )
+    counts = {"unstarted": 0, "waiting": 0, "processing": 0}
     for row in rows:
         if row["kind"] == "uwi" and row.get("answered") is not True:
             continue
         if row["state"] == "processing":
             counts["processing"] += 1
-        elif row["state"] == "inbox" and row["kind"] == "awi":
-            if row.get("blocked_reason") == "cooldown-until":
-                counts["cooldown"] += 1
-            elif row.get("blocked_reason") == "dependency-unmet-external":
-                counts["dependency"] += 1
-    return {**counts, "divisions": divisions.text()}
+        elif row["state"] == "inbox" and row["kind"] in {"awi", "uwi"}:
+            waiting = (row["blocked"] and not row["startable_together"]) or row["division"] == listing_candidates.PUBLISHER_WAIT
+            counts["waiting" if waiting else "unstarted"] += 1
+    return counts
 
 
 class _Attachment(typing.TypedDict):
@@ -573,13 +573,25 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
     async def answer_uwi() -> quart.Response:
         data = _json_object(
             await _request_json(),
-            allowed={"filename", "state", "answer", "expected_content"},
+            allowed={
+                "filename",
+                "state",
+                "answer",
+                "expected_content",
+                "edit_latest",
+                "attachments",
+                "removed_attachments",
+            },
             required={"filename", "answer"},
         )
         if not isinstance(data["answer"], str):
             raise _wi_operations.WebApiInputError("answerは文字列で指定してください")
         if not isinstance(data["filename"], str):
             raise _wi_operations.WebApiInputError("filenameは文字列で指定してください")
+        # 省いた要求は、更新前に開いた画面からの保存として、今までどおり最後の投稿を書き換える。  pyfltr: allow-comment
+        edit_latest = data.get("edit_latest", True)
+        if not isinstance(edit_latest, bool):
+            raise _wi_operations.WebApiInputError("edit_latestはbooleanで指定してください")
         expected_content = _specified_string(data, "expected_content")
         state_name = _optional_string(data, "state")
         if state_name is not None and state_name not in (
@@ -589,16 +601,15 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             wi_constants.WI_STATE_REJECTED,
         ):
             raise _wi_operations.WebApiInputError("stateはinbox、processing、hold、adoptedまたはrejectedで指定してください")
-        if state_name is None:
-            changed = await workers.run(ops.answer_uwi, data["filename"], data["answer"], expected_content)
-        else:
-            changed = await workers.run(
-                ops.answer_uwi,
-                data["filename"],
-                data["answer"],
-                expected_content,
-                state_name,
-            )
+        changed = await workers.run(
+            ops.answer_uwi,
+            data["filename"],
+            data["answer"],
+            expected_content,
+            state_name,
+            edit_latest=edit_latest,
+            attachment_changes=_attachment_changes(data),
+        )
         saved = await runtime.read_workers.run(ops.detail, state_name or wi_constants.WI_STATE_INBOX, data["filename"])
         return quart.jsonify(changed=changed, state=saved["state"])
 

@@ -7,7 +7,7 @@ import {
   setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
-  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerInputChanged, answerWord,
+  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, EDIT_CONFLICT_RECOVERY, answerAttachments, answerInputChanged, answerSavedIn, answerWord,
   closeDetailDialog, editAttachments, entryButtonForKey, refreshEditAttachments,
   invalidateDeleteConfirmation, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode,
   syncDetailMutationAvailability, waitingAnswerSavable
@@ -241,21 +241,36 @@ export async function saveAnswer({next = false} = {}) {
   if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
   const advance = next && wiState.displayMode === 'waiting';
   if (advance && !waitingAnswerSavable()) return;
+  const base = wiState.currentEntry;
+  const thread = base.thread === true;
+  const word = answerWord(base);
+  const clearable = thread ? wiState.editingPostId !== '' && !answerAttachments.hasPending() : base.answered;
+  const clearing = clearable && !byId('answer-input').value.trim();
+  if (thread && !clearing) answerAttachments.restoreReferences();
   const answer = byId('answer-input').value;
-  const word = answerWord(wiState.currentEntry);
-  const clearable = wiState.currentEntry.thread === true ? wiState.currentEntry.answer_editable === true : wiState.currentEntry.answered;
   setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() || clearable ? '' : `${word}を入力してください。`);
   if (firstInvalid([byId('answer-input')])) return;
   const key = entryKey(wiState.currentEntry);
   const sessionGeneration = wiState.detailSessionGeneration;
   const payload = {
-    filename: wiState.currentEntry.filename,
-    state: wiState.currentEntry.state,
+    filename: base.filename,
+    state: base.state,
     answer,
-    expected_content: wiState.currentEntry.content
+    expected_content: base.content
   };
+  if (thread) {
+    answerAttachments.showError('');
+    try {
+      Object.assign(payload, {edit_latest: wiState.editingPostId !== ''}, await answerAttachments.payload({clear: clearing}));
+    } catch (error) {
+      answerAttachments.showError(error.message);
+      return;
+    }
+    // ファイルを読む間に、同じ保存が始まったか詳細が替わった。 pyfltr: allow-comment
+    if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
+  }
   const matchesSaved = entry => (entry.thread === true || entry.answered === Boolean(answer.trim())) &&
-    !byId('answer-panel').hidden && byId('answer-input').value === answer && (entry.answer || '') === answer.trim();
+    !byId('answer-panel').hidden && byId('answer-input').value === answer && answerSavedIn(entry, base);
   clearDialogMessages('detail');
   const showNext = advance ? waitingAdvancer({...wiState.currentEntry}, sessionGeneration) : null;
   if (advance) wiState.waitingAdvancePending = true;
@@ -276,6 +291,14 @@ export async function saveAnswer({next = false} = {}) {
         return;
       }
     }
+    // 外部で添付だけが増えて名前が重なった保存は、添付の名前を付け替えてから保存し直せるようにする。 pyfltr: allow-comment
+    let recovery = '';
+    if (error.status === 400 && payload.attachments) {
+      const entry = await readCurrentMutationEntry(key, sessionGeneration);
+      if (entry?.content === payload.expected_content && answerAttachments.refresh(entry)) {
+        recovery = ' 添付の名前を付け替えました。もう一度保存してください。';
+      }
+    }
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
     if (advance) {
       wiState.waitingAdvancePending = false;
@@ -283,7 +306,7 @@ export async function saveAnswer({next = false} = {}) {
     }
     const button = byId(advance ? 'save-next-answer-button' : 'save-answer-button');
     if (!reportUnconfirmedSave(key, error, button)) {
-      deliverOperationFailure(error, {prefix: `${key}へ${word}できませんでした。 `, recovery: mutationFailureRecovery(key, error)});
+      deliverOperationFailure(error, {prefix: `${key}へ${word}できませんでした。 `, recovery: recovery || mutationFailureRecovery(key, error)});
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('answer-input').focus();
   } finally {

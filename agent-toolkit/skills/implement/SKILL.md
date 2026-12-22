@@ -38,7 +38,7 @@ description: >
    - 常駐へ渡す時は`atk wi return-to-inbox`で戻して隔離worktreeを回収する。
      後続のCIは取り込み側が確かめるため、完了を待たずに会話を終えてよい。
      担当の常駐が停止して復旧不能で、取り込める場合はそのまま主作業ツリーへの取り込みと`agent-toolkit:publish-changes`まで完遂する。
-     レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/integration.md`に従いCI成功を待つ。
+     レーンをまとめて渡す時は単発と違い、`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従いCI成功を待つ。
 
 ## 注意点
 

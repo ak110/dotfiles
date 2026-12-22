@@ -703,7 +703,7 @@ def delegate_request(
             next_action="managed-tempの診断を確認し、記録先を確保してからstartを再発行する",
         )
     suffix = f"\n\n{whole_contract}" if whole_contract is not None else ""
-    return prompt + "\n\n" + handoff_notice(None if present else path, plugin_root.SERVER_PLUGIN_ROOT) + suffix, path
+    return prompt + "\n\n" + handoff_notice(None if present else path) + suffix, path
 
 
 _WHOLE_CONTRACT_REISSUE = "`whole_contract_path`へ既存の全体作業契約の絶対パスを指定して`start`を再発行する"
@@ -846,11 +846,12 @@ def whole_contract_lifetime_warning(
     )
 
 
-def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:
+def handoff_notice(path: pathlib.Path | None) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
         record_line + "継続なら既存の引き継ぎ記録を読む。原本から戻せない再開情報がなければファイルを作らない。"
-        f"{root / 'skills/work-contract/SKILL.md'}「引き継ぎ記録」に従う。",
+        "書く時は、OSで観測した現在時刻と、(1)開く原本の所在、"
+        "(2)原本から戻せない値（未回収のID、未commitの差分、棄却した案と理由）、(3)次に行う操作だけを短く書く。",
         source="agents-server",
         kind="work-contract",
     )
@@ -955,7 +956,7 @@ def task_document_request(
     ]
     if launch_kind == "delegate":
         notice_path = handoff_path if _HANDOFF_INPUT_NAME not in extra_params else None
-        prompt_lines.append(handoff_notice(notice_path, task_documents.document_plugin_root(task_document)))
+        prompt_lines.append(handoff_notice(notice_path))
         if whole_contract is not None:
             prompt_lines.append(whole_contract)
     return model_type, "\n".join(prompt_lines), launch_kind, handoff_path

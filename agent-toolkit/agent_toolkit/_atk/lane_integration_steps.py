@@ -55,8 +55,12 @@ def local_wi_state(name: str) -> str | None:
         return None
 
 
+def wi_operation(argv: list[str]) -> str | None:
+    return (_wi_arguments(argv) or [None])[0]
+
+
 def wi_adopt(argv: list[str]) -> bool:
-    return (_wi_arguments(argv) or [None])[0] == "adopt"
+    return wi_operation(argv) == "adopt"
 
 
 def returns_wi(row: dict[str, typing.Any]) -> bool:

@@ -4,6 +4,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
+from agent_toolkit._atk.serve.browser_wi_answer_input_test import _open, _write
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -120,6 +121,27 @@ async def test_unsent_answer_survives_new_assets_until_the_dialog_closes(
     page.once("dialog", lambda prompt: prompt.accept())
     await detail.locator("#detail-close-button").click()
     await playwright.async_api.expect(detail).to_be_hidden()
+    await _assert_reloaded(page)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_attachment_left_without_text_waits_until_the_edit_is_cancelled(browser_harness: _BrowserHarness) -> None:
+    """投稿の書き換えは本文だけでなく添付も書きかけとして守り、やめた後は読み直す。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    _write(browser_harness.root, "Aで。")
+    detail = await _open(browser_harness)
+    await detail.locator("#edit-answer-button").click()
+    answer = detail.locator("#answer-input")
+    await playwright.async_api.expect(answer).to_have_value("Aで。")
+    await detail.locator("#answer-attachment-input").set_input_files(
+        {"name": "note.txt", "mimeType": "text/plain", "buffer": b"note"}
+    )
+    await answer.fill("Aで。")
+    await _serve_newer_assets(page)
+    await _assert_kept(page)
+    page.once("dialog", lambda prompt: prompt.accept())
+    await detail.locator("#cancel-answer-edit-button").click()
+    await playwright.async_api.expect(answer).to_have_value("")
     await _assert_reloaded(page)
 
 

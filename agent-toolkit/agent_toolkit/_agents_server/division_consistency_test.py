@@ -132,7 +132,7 @@ def test_every_command_counts_the_same_divisions_and_lanes(
     now = datetime.datetime.now().timestamp()
     assert process_loop_status.repositories(operations, now) == [{"name": REPO, "summary": expected}]
     listed, _warnings = operations.entries_with_warnings({"status": "active"})
-    assert wi_routes.state_counts(listed)["divisions"] == DIVISIONS
+    assert wi_routes.state_counts(listed) == {"unstarted": 5, "waiting": 1, "processing": 1}
 
 
 def test_lane_limit_with_no_candidates_matches_lane_create(

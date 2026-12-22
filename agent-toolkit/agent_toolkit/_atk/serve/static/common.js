@@ -32,6 +32,7 @@ function isDraft(control) {
   if (control.closest("dialog") && control.dataset.initialValue === undefined && !control.checkVisibility()) return false;
   // 検索・絞り込み・表示の切り替えの欄（`data-view-only`）は、読み直しても依頼や設定を失わない。 pyfltr: allow-comment
   if (control.type === "search" || control.closest("[data-view-only]")) return false;
+  if (originals.get(control) === null) return true;
   return controlValue(control) !== (control.dataset.initialValue ?? originals.get(control));
 }
 document.addEventListener("focusin", ({target}) => {
@@ -48,6 +49,11 @@ document.addEventListener("close", ({target}) => {
 // 本文の値に表れない変更（添付など）も、保存するまで読み直しで失わせない。 pyfltr: allow-comment
 export function markEdited(control) {
   originals.set(control, null);
+}
+// 今の値を、書きかける前の値にする。 pyfltr: allow-comment
+export function markUnedited(control) {
+  control.dataset.initialValue = control.value;
+  originals.delete(control);
 }
 function reloadForNewAssets() {
   if (assetsChanged && ![...originals.keys()].some(isDraft)) location.reload();

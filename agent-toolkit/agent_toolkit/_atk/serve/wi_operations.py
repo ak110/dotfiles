@@ -594,6 +594,9 @@ class Operations:
         answer: str,
         expected_content: str | None = None,
         state: str | None = None,
+        *,
+        edit_latest: bool = True,
+        attachment_changes: attachments.Changes | None = None,
     ) -> bool:
         return uwi_mutations.answer_uwi(
             self.private_notes,
@@ -603,7 +606,8 @@ class Operations:
             storage=self._storage,
             expected_content=expected_content,
             allow_clear=True,
-            edit_latest=True,
+            edit_latest=edit_latest,
+            attachment_changes=attachment_changes,
         )
 
     def transition(

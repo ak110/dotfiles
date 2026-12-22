@@ -1,5 +1,5 @@
 ---
-verified-digest: f9f90de1e3b44911ee3b7442755ca0a1e2d4d435bfa077c96708abc88b35f206
+verified-digest: 9cd26eff227acc027c90800a745172b82830d9fef3c4eace59ceeff5212ca173
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -183,6 +183,7 @@ Linuxで全16シナリオ（78.55秒）に違反はなく、7つの変異を検�
 Linuxで全16シナリオ（114.81秒）に違反はなく、7つの変異を検出した。
 この区分もシナリオの外で、`lane_disposition_test.py`が確かめる。
 同日、`develop`（1225548da7）を取り込んだ後にも、Linuxで全16シナリオに違反はなく、7つの変異を検出した。
+同日、レーン担当の手順と報告を変えた`develop`（79d0888480）と合わせた後にも、Linuxで全16シナリオ（61.76秒）に違反はなかった。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
