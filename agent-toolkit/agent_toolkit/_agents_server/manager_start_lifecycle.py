@@ -35,6 +35,7 @@ from agent_toolkit._agents_server.session_errors import (
     StartInputError,
     attach_start_failure,
     mark_start_not_created,
+    start_not_created_evidence,
 )
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import candidate_exclusions
@@ -48,6 +49,7 @@ from agent_toolkit._common import (
     unavailable_candidates,
     usage_settings,
 )
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
@@ -89,9 +91,15 @@ class NoResolvedCandidates(ActionableError):
         attach_start_failure(self, "no_candidates", excluded_candidate_payload(excluded))
 
 
-async def _finish_unstarted_handoff(excluded: list[manager_types.ExcludedCandidate] | None = None) -> None:
+async def _finish_unstarted_handoff(
+    excluded: list[manager_types.ExcludedCandidate] | None = None, *, error: Exception | None = None
+) -> None:
     if finish := HANDOFF_FINISH.get():
         failure: manager_types.HandoffFailed = {"status": "failed", "excluded_candidates": excluded or []}
+        if error is not None:
+            stage, name = start_not_created_evidence(error) or ("handoff_preparation", type(error).__name__)
+            reason = error.message if isinstance(error, ActionableError) else str(error)
+            failure["reason"] = redact_secrets(f"stage={stage} ({name}): {reason}")
         await finish(failure)
 
 
@@ -106,7 +114,7 @@ async def _confirm_prelaunch_failure(*, confirmed: bool = True) -> AsyncGenerato
                 if isinstance(error, NoResolvedCandidates)
                 else None
             )
-            await _finish_unstarted_handoff(excluded)
+            await _finish_unstarted_handoff(excluded, error=error)
         raise
 
 
@@ -450,6 +458,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
             if isinstance(current, SessionState):
                 # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
                 await self._backend(current.engine).release_session(current)
+            label = await run_file_operation(session_handoff.successor_label, cwd, predecessor.label or None)
         with (
             startup_features.selection(predecessor.startup_profile),
             state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
@@ -460,7 +469,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
                 prompt,
                 cwd,
                 launch_kind=predecessor.launch_kind,
-                label=await run_file_operation(session_handoff.successor_label, cwd, predecessor.label or None),
+                label=label,
                 excluded_candidates=excluded,
                 last_candidate=last_candidate,
                 explicit_role_model=model_type is not None or launch_requests.role_model_was_explicit(predecessor),

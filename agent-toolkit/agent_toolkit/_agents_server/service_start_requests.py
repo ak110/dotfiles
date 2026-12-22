@@ -55,11 +55,27 @@ def pre_start_failure(error: Exception, *, stage: str) -> CallToolResult:
 def handoff_failure_diagnostics(response: manager_types.HandoffOutcome) -> list[str]:
     return [
         HANDOFF_FAILED,
+        *([reason] if (reason := response.get("reason")) else []),
         *(
             redact_secrets(f"{item['engine']}:{item['model']}/{item['effort']}: {item['reason']}")
             for item in response.get("excluded_candidates", ())
         ),
     ]
+
+
+def settle_error(record: service_types.StartRecord, result: CallToolResult) -> service_types.Failed | service_types.Unknown:
+    """誤り応答の未作成の印から、起動の記録を失敗か成否不明に決める。新規起動と引き継ぎで共用する。  pyfltr: allow-comment"""
+    detail = result.structured_content or {}
+    diagnostics = [redact_secrets(item.text) for item in result.content if isinstance(item, TextContent)]
+    if not (isinstance(stage := detail.get(START_NOT_CREATED_KEY), str) and stage):
+        # 作成前と確かめられない誤り応答は成否不明のまま、理由だけを残す。  pyfltr: allow-comment
+        return service_types.unknown(record, diagnostics)
+    if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
+        diagnostics = [f"stage={stage} ({exception_name}): {item}" for item in diagnostics]
+    settled = service_types.failed(record, diagnostics)
+    if isinstance(failure := detail.get(START_FAILURE_KEY), dict):
+        settled[START_FAILURE_KEY] = failure
+    return settled
 
 
 def note_start_result(
@@ -431,19 +447,7 @@ class StartRequests:
         try:
             result = await start(params)
             if isinstance(result, CallToolResult) and result.is_error:
-                detail = result.structured_content or {}
-                if isinstance((stage := detail.get(START_NOT_CREATED_KEY)), str) and stage:
-                    diagnostics = [item.text for item in result.content if isinstance(item, TextContent)]
-                    if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
-                        diagnostics = [f"stage={stage} ({exception_name}): {item}" for item in diagnostics]
-                    record = service_types.failed(record, diagnostics)
-                    if isinstance(failure := detail.get(START_FAILURE_KEY), dict):
-                        record[START_FAILURE_KEY] = failure
-                else:
-                    # 作成前と確かめられない誤り応答は成否不明のまま、理由だけを残す。  pyfltr: allow-comment
-                    record = service_types.unknown(
-                        record, [item.text for item in result.content if isinstance(item, TextContent)]
-                    )
+                record = settle_error(record, result)
             elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
                 record = service_types.started(record, cast("service_types.StartResult", data))
             else:

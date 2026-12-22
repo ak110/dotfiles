@@ -1,5 +1,5 @@
 ---
-verified-digest: 155aa3d4c97da8ef8eb8d1e368198703dc1857f77a0a16f3767a00b727a18f26
+verified-digest: 4453080ac028c820a934c5d2fb90125a9b671f2b62fd63233c7cdecdc5c0f996
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -198,6 +198,12 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 性質の違反はなく、関連する実操作の試験と合わせた100件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
 所有の記録と予約の順序は変えない。
 届ける先の選択はモデルの外で、`_agents_server/service_running_owner_send_test.py`が直接確かめる。
+
+2026年12月22日、引き継ぎの起動が後任を作る前に失敗した時、通常の起動と同じ未作成の印（`service_start_requests.settle_error`）で失敗と成否不明を分ける変更をした（WI 20261222-123849-001）。
+失敗の理由も記録へ残す。
+上の追送の変更と合わせた同じ実行で確かめた。
+未作成と確かめた記録だけが再試行を受け付け、予約の取り合いの順序は変えない。
+失敗の区分はモデルの外で、`_agents_server/service_handoff_failure_test.py`が直接確かめる。
 
 ## 追従
 

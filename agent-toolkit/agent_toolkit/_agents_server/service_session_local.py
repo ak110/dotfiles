@@ -44,6 +44,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     handoff_successor,
     note_start_result,
     pre_start_failure,
+    settle_error,
 )
 from agent_toolkit._common import delivery_class, runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
@@ -750,6 +751,15 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                                 result = await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
                             else:
                                 result = await operation
+                        if (
+                            isinstance(predecessor, str)
+                            and handoff_record
+                            and handoff_record["state"] == "pending"
+                            and isinstance(result, CallToolResult)
+                            and result.is_error
+                        ):
+                            handoff_record = settle_error(handoff_record, result)
+                            await self.start_requests.update_handoff(predecessor, handoff_record)
                         if params.name in {"show", "send_message"} and manager is not caller_manager:
                             result = _with_caller_root(result, caller_manager)
                         if params.name == "show" and isinstance(identifier, str):
