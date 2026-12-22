@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import lane_activity, lane_publish, lane_records, wait_ci_forge
+from agent_toolkit._atk import lane_activity, lane_publication, lane_publish, lane_records, wait_ci_forge
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -163,8 +163,8 @@ def test_publication_stops_before_sending(site: _Site, stage: str) -> None:
     assert code == 0 and site.published() == site.candidate, err
 
 
-@pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、送信前の一時的な失敗と統合先の前進の後に公開する。")
-@pytest.mark.parametrize("stage", ["baseline", "push"])
+@pytest.mark.cpu_limit(6.0, reason="実Gitで統合した候補を、統合先の前進の後に公開する（送信前に一時的に失敗した時を含む）。")
+@pytest.mark.parametrize("stage", ["check", "baseline", "push"])
 def test_checked_candidate_is_sent_after_integration_advances(site: _Site, monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
     run = git_command.run
 
@@ -173,17 +173,38 @@ def test_checked_candidate_is_sent_after_integration_advances(site: _Site, monke
             raise OSError("通信エラー")
         return run(args, *rest, **kwargs)
 
-    with monkeypatch.context() as patch:
-        if stage == "push":
-            patch.setattr(git_command, "run", unreachable)
-        site.ci_down = stage == "baseline"
-        code, result, err = site.publish()
-    assert (code, result["stopped_at"], result["pushed"]) == (1, stage, False), err
+    if stage != "check":
+        with monkeypatch.context() as patch:
+            if stage == "push":
+                patch.setattr(git_command, "run", unreachable)
+            site.ci_down = stage == "baseline"
+            code, result, err = site.publish()
+        assert (code, result["stopped_at"], result["pushed"]) == (1, stage, False), err
     git_repository.run_git(site.flow.repo, "commit", "--allow-empty", "-m", "別のレーンの統合")
 
     site.ci_down = False
     code, result, err = site.publish()
     assert code == 0 and site.published() == site.candidate, err
+
+
+@pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を照合する間に、公開先branchを進めるか、候補を含まない位置へ動かす。")
+@pytest.mark.parametrize("contained", [True, False], ids=["先端が進む", "候補を含まなくなる"])
+def test_branch_moved_during_check(site: _Site, monkeypatch: pytest.MonkeyPatch, contained: bool) -> None:
+    repo = site.flow.repo
+    read = lane_publication.trailer_wis
+
+    def move(*args: Any, **kwargs: Any) -> Any:
+        parent = site.candidate if contained else site.base
+        moved = git_repository.git_output(repo, "commit-tree", f"{parent}^{{tree}}", "-p", parent, "-m", "照合中の統合")
+        git_repository.run_git(repo, "update-ref", "refs/heads/main", moved)
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(lane_publication, "trailer_wis", move)
+    code, result, err = site.publish()
+    if contained:
+        assert code == 0 and site.published() == site.candidate, err
+    else:
+        assert (code, result["stopped_at"], site.pushes) == (1, "check", []) and "照合中に" in err, err
 
 
 @pytest.mark.cpu_limit(5.0, reason="実Gitで統合した候補を公開し、明示起動した実行を同じコマンドで待つ。")

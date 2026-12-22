@@ -178,6 +178,10 @@ def test_saving_selection_checks_older_unassigned_ready_in_target(
     assert answered in selection_snapshot(notes, repo).readiness.ready
     _write(notes, young)
     _write(notes, _ASSIGNED)
+    marked = "20260101-000000-001.md"
+    _write(notes, marked)
+    path = wi_entry_files.entry_path(notes, marked)
+    path.write_text(path.read_text(encoding="utf-8").replace("type: awi\n", "type: awi\nwhen_idle: true\n"), encoding="utf-8")
     lane_record = {
         "common_dir": str(repo / ".git"),
         "base_branch": "main",
@@ -206,7 +210,17 @@ def test_saving_selection_checks_older_unassigned_ready_in_target(
     else:
         assert "見送り理由がない" in capture.err
         assert all(name in capture.err for name in (legacy, _URGENT, _NORMAL))
-        for excluded in (answered, _ASSIGNED, _COOLDOWN, _DEPENDENT, _MERGE, _OTHER_REPO, _OTHER_BRANCH, _MERGE_OTHER_SOURCE):
+        for excluded in (
+            answered,
+            _ASSIGNED,
+            _COOLDOWN,
+            _DEPENDENT,
+            _MERGE,
+            _OTHER_REPO,
+            _OTHER_BRANCH,
+            _MERGE_OTHER_SOURCE,
+            marked,
+        ):
             assert excluded not in capture.err
 
     later = "別の進行阻害を先に直す"

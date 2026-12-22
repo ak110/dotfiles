@@ -62,8 +62,14 @@ def test_publication_lists_settled_wis_and_rejects_stale_refs(flow: _Flow, monke
     assert not pathlib.Path(second["record_path"]).exists()
     assert _published(flow, base, candidate) == {first: "adopted", other: "adopted"}
 
-    code, out, err = _check_publication(flow, base, head)
-    assert code == 1 and not out and "先端" in err and candidate in err and "次の操作: 公開先の追跡ref" in err, err
+    # 後続のレーンが統合先を進めた後も、手前の候補の範囲だけを照合する。  pyfltr: allow-comment
+    assert _published(flow, base, head) == {first: "adopted"}
+    for outside in (
+        git_repository.git_output(flow.repo, "commit-tree", f"{head}^{{tree}}", "-p", head, "-m", "統合先にない変更"),
+        head[:12],
+    ):
+        code, out, err = _check_publication(flow, base, outside)
+        assert code == 1 and not out and "候補" in err and "次の操作: 公開先の追跡ref" in err, err
     _track(flow, head)
     code, out, err = _check_publication(flow, base, candidate)
     assert code == 1 and not out and "公開先の基点" in err and head in err, err
