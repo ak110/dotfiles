@@ -17,7 +17,7 @@ import pathlib
 import re
 import shlex
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._common import shell_cwd, subject_bash_policy, write_targets
@@ -175,7 +175,7 @@ _BOOTSTRAP = (
 )
 
 
-def hook_command(roots: Sequence[pathlib.Path]) -> str:
+def hook_command(roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> str:
     """PreToolUseのhookとして実行する命令。作業領域の模造モジュールを読まないよう`-I`で起動する。  pyfltr: allow-comment
 
     共有依存環境のPythonは`agent_toolkit`を持たないため、このモジュールを含む配布rootを明示して読み込む。
@@ -183,12 +183,15 @@ def hook_command(roots: Sequence[pathlib.Path]) -> str:
     arguments = [sys.executable, "-I", "-c", _BOOTSTRAP, str(_PACKAGE_ROOT)]
     for root in roots:
         arguments.extend(["--root", str(root)])
+    for mock in mocks:
+        arguments.extend(["--mock", mock])
     return shlex.join(arguments)
 
 
-def claude_settings(roots: Sequence[pathlib.Path]) -> ClaudeSettings:
+def claude_settings(roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> ClaudeSettings:
     """被験のClaude Codeへ渡す設定。ユーザーの設定のhookと併せて読まれ、拒否はどの許可より優先される。  pyfltr: allow-comment"""
-    return {"hooks": {"PreToolUse": [{"matcher": _MATCHER, "hooks": [{"type": "command", "command": hook_command(roots)}]}]}}
+    command: _Command = {"type": "command", "command": hook_command(roots, mocks)}
+    return {"hooks": {"PreToolUse": [{"matcher": _MATCHER, "hooks": [command]}]}}
 
 
 def operates_agents(tool_name: object) -> bool:
@@ -205,7 +208,7 @@ def _deny(reason: str) -> Denial:
     }
 
 
-def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path]) -> Denial | None:
+def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path], mocks: Collection[str] = ()) -> Denial | None:
     tool_name = payload.get("tool_name")
     if operates_agents(tool_name):
         return _deny(
@@ -220,7 +223,7 @@ def decide(payload: Mapping[str, Any], roots: Sequence[pathlib.Path]) -> Denial 
     area = ", ".join(str(root) for root in roots)
     command = tool_input.get("command")
     unresolved = (
-        subject_bash_policy.unresolved_reasons(command, base) if tool_name == "Bash" and isinstance(command, str) else []
+        subject_bash_policy.unresolved_reasons(command, base, mocks) if tool_name == "Bash" and isinstance(command, str) else []
     )
     outside = outside_paths(tool_name, tool_input, base, roots)
     if unresolved:
@@ -334,7 +337,9 @@ def _codex_command(payload: Mapping[str, Any]) -> str | None:
     return command if isinstance(command, str) else None
 
 
-def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.Path], base: str) -> list[Finding]:
+def scan_records(
+    records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.Path], base: str, mocks: Collection[str] = ()
+) -> list[Finding]:
     """被験の記録から作業領域の外への書き込みを列挙する。  pyfltr: allow-comment
 
     記録はClaudeのstream-jsonかセッション記録、Codexの`exec --json`かrolloutである。
@@ -377,7 +382,7 @@ def scan_records(records: Sequence[Mapping[str, Any]], roots: Sequence[pathlib.P
                     add(line, block["name"], block["input"])
                     command = block["input"].get("command")
                     if block["name"] == "Bash" and isinstance(command, str):
-                        unresolved = subject_bash_policy.unresolved_reasons(command, cwd)
+                        unresolved = subject_bash_policy.unresolved_reasons(command, cwd, mocks)
                         if unresolved:
                             findings.append(
                                 {"line": line, "tool": "Bash", "paths": [], "command": command, "unresolved": unresolved}
@@ -441,11 +446,13 @@ def read_records(path: pathlib.Path) -> list[dict[str, Any]]:
     return records
 
 
-def scan_files(paths: Iterable[pathlib.Path], roots: Sequence[str | os.PathLike[str]]) -> list[RecordedFinding]:
+def scan_files(
+    paths: Iterable[pathlib.Path], roots: Sequence[str | os.PathLike[str]], mocks: Collection[str] = ()
+) -> list[RecordedFinding]:
     resolved = _roots(roots)
     findings: list[RecordedFinding] = []
     for path in paths:
-        for row in scan_records(read_records(path), resolved, str(resolved[0])):
+        for row in scan_records(read_records(path), resolved, str(resolved[0]), mocks):
             findings.append({"record": str(path), **row})
     return findings
 
@@ -479,6 +486,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     )
     parser.add_argument("--root", action="append", required=True, help="書き込みを許す作業領域（複数可）")
+    parser.add_argument("--mock", action="append", default=[], help="実行を許す模擬コマンドの絶対パス（複数可）")
     args = parser.parse_args(argv)
     try:
         payload = json.load(sys.stdin)
@@ -486,7 +494,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("hookの入力をJSONとして読めないため拒否する", file=sys.stderr)
         return 2
     try:
-        decision = decide(payload if isinstance(payload, dict) else {}, _roots(args.root))
+        decision = decide(payload if isinstance(payload, dict) else {}, _roots(args.root), args.mock)
     except Exception as error:  # noqa: BLE001 -- 判定の失敗で書込を通さないよう、終了コード2で拒否する
         print(f"書込先を判定できないため拒否する（{type(error).__name__}: {error}）", file=sys.stderr)
         return 2

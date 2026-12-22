@@ -69,7 +69,7 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
         const notice = context.at(-1) ?? "";
         expect(notice).toMatch(/ツール呼び出しが続く本文.*send_to_user/);
         expect(notice).toContain("最後の回答は通常のテキスト");
-        expect(notice).toContain("送った本文は繰り返さない");
+        expect(notice).toContain("送った本文は繰り返さず、以後の結果と残る依頼を書く");
         expect(notice).toMatch(/質問.*AskUserQuestion/);
         expect(notice).toContain(tool);
         if (registered) expect(notice).toContain(`await tools['${tool}']({message})`);
