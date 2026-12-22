@@ -176,7 +176,8 @@ Linuxで全16シナリオ（78.55秒）に違反はなく、7つの変異を検�
 どのシナリオも途中成果の宣言を通らないため、区分は`lane_disposition_test.py`で確かめる。
 同日、`develop`（c7d2bbb467）を取り込んだ後にも、Linuxで全16シナリオに違反はなかった。
 `lane_activity._exited_and_collected`の判定はモデルの外で、`session_registry_phase_test.py`が直接確かめる。
-`lane_activity.py`のほかの置き換えを直接確かめる試験はなく、置き換え前後の条件の読み比べで確かめた。
+`worktree_activity`の終了の判定は、`lane_activity_test.py`が確かめる。
+`released_delegate_leftovers`・`_active_executor_pids`・`_orphaned_executors`の区分は、置き換え前後の条件の読み比べで確かめた。
 
 2026年12月22日、観測の再開記録と途中成果の記録が両方あるWIは後に書いた方で扱い、途中成果と宣言したWIの延期の報告を受け付けないようにした（WI 20261222-114526-002）。
 Linuxで全16シナリオ（114.81秒）に違反はなく、7つの変異を検出した。

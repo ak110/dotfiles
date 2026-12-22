@@ -163,7 +163,8 @@ Linuxで68件を実行して違反はなかった。
 Linuxで68件を実行して違反はなく、変異`no-recovery-launch`・`denied-as-absent`・`receive-ignores-redirect`・`ignore-cancel`を検出した。
 性質とモデルは変えていない。
 `service_adoption.py`の判定はモデルの外で、`turn_phase_test.py`が直接確かめる。
-`service_session_move.py`の判定を直接確かめる試験はなく、置き換え前後の条件の読み比べで確かめた。
+`service_session_move.py`の終了の判定は`service_session_move_test.py`が確かめる。
+同じファイルの解放の区分（`RELEASED_PHASES`）だけは、置き換え前後の条件の読み比べで確かめた。
 
 2026年12月22日、`start`の応答を最初の生存確認の失敗から210秒まで待つよう変えた（WI 20261222-105318-001）。
 Linuxで68件を実行して違反はなかった。

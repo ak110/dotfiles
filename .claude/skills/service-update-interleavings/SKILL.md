@@ -145,7 +145,8 @@ WI 20261129-171031-001の完成条件も根拠にした。
 受け入れる状態と操作の順序は変えていない。
 Linuxで全シナリオ（21件）に違反はなく、変異`freeze-without-waiting`・`observe-ignores-preparing`を検出した。
 `service_adoption.py`の判定はモデルの外で、`turn_phase_test.py`が直接確かめる。
-`service_session_move.py`の判定を直接確かめる試験はなく、置き換え前後の条件の読み比べで確かめた。
+`service_session_move.py`の終了の判定は`service_session_move_test.py`が確かめる。
+同じファイルの解放の区分（`RELEASED_PHASES`）だけは、置き換え前後の条件の読み比べで確かめた。
 
 ## 検査が働く証拠
 
