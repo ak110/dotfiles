@@ -531,6 +531,7 @@ HELP["atk wi add"]["description"] += (
 _ATTACHMENT_REFERENCE_HELP = (
     "\n添付: 本文に`attachment:<ファイル名>`と書くと、本文や質問のファイルと同じディレクトリにあるそのファイルを、一緒に添付として保存する。"
     "見つからなければ保存しない。コードブロックとリンクの中は参照として扱わず、バッククォートの中はファイルがある時だけ保存する。"
+    "Markdownの画像の書き方では画面に表示されないため、保存しない。"
 )
 HELP["atk wi add"]["description"] += (
     _ATTACHMENT_REFERENCE_HELP + "添付を参照する原稿は1件ずつ投入する。--batchでは添付を保存しない。"

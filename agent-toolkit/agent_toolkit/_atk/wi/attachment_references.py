@@ -29,17 +29,26 @@ def _names(text: str) -> dict[str, bool]:
 
     画面が添付に置き換える所と同じく、コードブロックとリンクの中は数えない。
     1行のコードの中は画面では置き換わるが、書式の説明でもあるため、ファイルがある時だけ添付にする。
+    Markdownの画像の書き方は、画面で壊れた画像になるため拒む。
     """
     found: dict[str, bool] = {}
+    images: list[str] = []
     for block in _MARKDOWN.parse(text):
         depth = 0
         for token in block.children or []:
             if token.type in ("link_open", "link_close"):
                 depth += token.nesting
+            if token.type == "image" and (source := str(token.attrGet("src"))).startswith("attachment:"):
+                images.append(source)
             if depth or token.type not in ("text", "code_inline"):
                 continue
             for name in REFERENCE.findall(token.content):
                 found[name] = found.get(name, False) or token.type == "text"
+    if images:
+        raise WebInputError(
+            Check.MISTAKE.explain(f"添付を画像の書き方で参照しているため、画面に表示されない: {'、'.join(images)}"),
+            next_action="`![説明](attachment:名前)`をやめ、文中に`attachment:名前`とそのまま書いて再実行する",
+        )
     return found
 
 
