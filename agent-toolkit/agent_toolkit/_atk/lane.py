@@ -205,21 +205,20 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="--forceを指定する任意の理由（誤検出や手動回復の経緯など）。",
     )
-    for subname in ("recover", "suspend"):
-        recover_parser = help_text.add_command(children, subname, **help_text.HELP[f"atk lane {subname}"])
-        recover_parser.add_argument(
-            "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
-        )
-        recover_parser.add_argument(
-            "--lane",
-            required=True,
-            help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。",
-        )
-        recover_parser.add_argument(
-            "--repo",
-            type=pathlib.Path,
-            help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
-        )
+    recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
+    recover_parser.add_argument(
+        "--session-id", help="操作するセッション。割当のWIのリースと照合する。省略すると実行環境から解決する。"
+    )
+    recover_parser.add_argument(
+        "--lane",
+        required=True,
+        help="中断する割当識別子（lane-NNかlane-<先頭WIのID>）。部分統合済みの1割当を指定する。",
+    )
+    recover_parser.add_argument(
+        "--repo",
+        type=pathlib.Path,
+        help="統合先worktreeの絶対パス。同じ割当識別子が複数のリポジトリにある時に、その統合先の割当に限定する。",
+    )
     _lane_report.build_parser(help_text.add_command(children, "report", **help_text.HELP["atk lane report"]))
     release_parser = help_text.add_command(children, "merge-release", **help_text.HELP["atk lane merge-release"])
     release_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
@@ -415,7 +414,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             if not getattr(args, "force", False) and getattr(args, "reason", None) is not None:
                 raise ValueError(Check.MISTAKE.explain("--reasonは--forceと併せて指定する"))
             result = _lane_integration.integrate(args, callers)
-        elif args.lane_subcommand in {"recover", "suspend"}:
+        elif args.lane_subcommand == "recover":
             result = _lane_cleanup.recover(callers, args.lane, args.repo.resolve() if args.repo else None)
         else:
             if getattr(args, "summary", False):
@@ -483,10 +482,10 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             )
             return 1
         if result.get("retained"):
-            if args.lane_subcommand in {"recover", "suspend"}:
+            if args.lane_subcommand == "recover":
                 outcome.report_warning(
                     "中断できない登録を保持した",
-                    next_action=f"retainedの理由を解消し同じlane {args.lane_subcommand}を再実行してください",
+                    next_action="retainedの理由を解消し同じlane recoverを再実行してください",
                 )
             else:
                 outcome.report_warning(

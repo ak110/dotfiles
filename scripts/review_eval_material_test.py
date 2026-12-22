@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import pathlib
@@ -13,7 +12,7 @@ import pytest
 import review_eval
 from _review_eval_test_helpers import _OWNED_PIDS, _case_repository, _cleanup_argv, _git, _results
 from _review_eval_test_helpers import _trial_root as _trial_root  # noqa: F401  # pytestがfixtureとして収集する。
-from agent_toolkit._atk import review_material_history, review_table, run_script, trial_worktree
+from agent_toolkit._atk import review_material_history, review_table, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import trial_registry
 
@@ -162,18 +161,13 @@ def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> N
     assert not worktree.exists()
 
 
-def test_registered_history_returns_same_git_trees_as_review_prepare(tmp_path, capsys) -> None:
+def test_material_history_returns_same_git_trees_as_review_prepare(tmp_path, capsys) -> None:
     (case,) = [case for case in review_eval.load_cases() if case.id == "small-recheck-ledger"]
     assert case.material is not None
-    args = argparse.Namespace(
-        script_name="materialize-review-history",
-        script_args=["--", str(case.material.root / "base.diff"), str(case.material.root / case.material.change)],
-    )
-    assert run_script.dispatch(args) == 0
-    result = json.loads(capsys.readouterr().out)
-    repo = pathlib.Path(result["repo"])
-    assert repo.is_absolute() and _git(repo, "rev-parse", "HEAD^") == result["base"]
-    assert _git(repo, "rev-parse", "HEAD") == result["head"]
+    history = review_material_history.materialize(case.material.root / "base.diff", case.material.root / case.material.change)
+    repo = history.repo
+    assert repo.is_absolute() and _git(repo, "rev-parse", "HEAD^") == history.base
+    assert _git(repo, "rev-parse", "HEAD") == history.head
     assert not (repo.parent / "fixture-commit-run.json").exists()
 
     assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", case.id]) == 0

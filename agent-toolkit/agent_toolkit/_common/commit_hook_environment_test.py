@@ -66,7 +66,7 @@ def test_only_registered_git_scripts_retain_fixed_hooks(tmp_path: pathlib.Path) 
         )
         == environment
     ), "commit先の指定を足しても専用起動と判定する"
-    for name in ("verification", "materialize-review-history", "plan-create"):
+    for name in ("verification", "plan-create"):
         assert commit_hook_environment.atk_environment(["run-script", name], environment) == {
             "GIT_CONFIG_PARAMETERS": "'color.ui'='never'",
         }

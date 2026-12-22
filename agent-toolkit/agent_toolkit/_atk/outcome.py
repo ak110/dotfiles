@@ -11,12 +11,10 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import enum
-import hashlib
-import os
 import sys
 from collections.abc import Callable, Generator
 
-from agent_toolkit._common import delegated_session, message_format, session_state
+from agent_toolkit._common import message_format
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.rejection import Check
 
@@ -106,7 +104,6 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk review-table init",
         "atk review-audit mark",
         "atk agents-exit-session",
-        "atk agents exit-session",
         "atk lane create",
         "atk lane report",
         "atk lane delete",
@@ -114,7 +111,6 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk lane integrate",
         "atk lane merge-release",
         "atk lane recover",
-        "atk lane suspend",
         "atk trial-worktree create",
         "atk trial-worktree finish",
     }
@@ -182,7 +178,6 @@ NONZERO_RESULT_HELP = {
         f"{_LANE_FAILURE}"
     ),
     "atk lane recover": _SUSPEND_RESULT,
-    "atk lane suspend": _SUSPEND_RESULT,
     "atk lane integrate": (
         "統合先の前進（target_advanced）かmerge後の検証待ち（merge_verification_required）では終了1。"
         f"標準出力のJSONに該当するキーを示し、{_WARNING_LINES}{_LANE_FAILURE}"
@@ -260,39 +255,6 @@ def report_warning(message: str, *, next_action: str, to_stderr: bool = True, so
 def report_info(message: str) -> None:
     """情報行を標準出力へ書く。成否、終了コード、警告の有無は変えない。"""
     print(f"{INFO_PREFIX}{message}")
-
-
-def claim_persistent_warning(message: str, *, session_id: str | None = None) -> bool:
-    session_id = session_id or next(
-        (
-            os.environ[key]
-            for key in (delegated_session.OWNER_SESSION_ENV, *delegated_session.CURRENT_CONVERSATION_ENVS)
-            if os.environ.get(key)
-        ),
-        None,
-    )
-    if not session_id:
-        return True
-    fingerprint = hashlib.sha256(message.encode()).hexdigest()
-    claimed = True
-
-    def claim(current: dict) -> dict | None:
-        nonlocal claimed
-        fingerprints = current.setdefault("persistent_warning_fingerprints", [])
-        if fingerprint in fingerprints:
-            claimed = False
-            return None
-        fingerprints.append(fingerprint)
-        claimed = True
-        return current
-
-    session_state.update_state(session_id, claim)
-    return claimed
-
-
-def report_persistent_warning(message: str, *, next_action: str) -> None:
-    if not delegated_session.is_delegated(os.environ) and claim_persistent_warning(message):
-        report_warning(message, next_action=next_action)
 
 
 def report_no_match(message: str) -> None:
