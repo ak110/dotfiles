@@ -47,20 +47,21 @@ _STATUS_CHIP_CLASSES = {
     "merge-pending-badge",
     "blocked-badge",
     "branch-badge",
+    "when-idle-badge",
     "plan-badge",
     "unanswered-badge",
 }
-# pyfltr: allow-comment 全種類のチップを持つ行のチップの文言。所有者のチップを足す前（a237dc301の親）と同じ文言で、
+# pyfltr: allow-comment 全種類のチップを持つ行のチップの文言。所有者のチップは含めず、
 # pyfltr: allow-comment セルの幅はこの文言のチップを1行に並べた幅（チップの内容で決まる幅）を超えない。
 # pyfltr: allow-comment 幅をpxの定数で固定すると描画環境のフォントで変わる（手元586px、CIのUbuntu 648px）ため、
 # pyfltr: allow-comment 同じ描画の中で比べる。
-_STATUS_CHIP_TEXTS = ["processing", "取り込み待ち", "blocked", "release-candidate-branch", "plan", "unanswered"]
+_STATUS_CHIP_TEXTS = ["processing", "取り込み待ち", "blocked", "release-candidate-branch", "後回し", "plan", "unanswered"]
 
 
 async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Locator:
     page = harness.page
     acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=12, hours=23)
-    holder = _owner(_LONG_HOST, acquired) + "target_branch: release-candidate-branch\nplan_file: plan.md\n"
+    holder = _owner(_LONG_HOST, acquired) + "target_branch: release-candidate-branch\nplan_file: plan.md\nwhen_idle: true\n"
     _entry_path(harness.root, "all-chips.md").write_text(
         _processing("all-chips.md", "全種類のチップを持つ処理中の項目の題名", holder), encoding="utf-8"
     )
@@ -74,6 +75,7 @@ async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Lo
                     kind="uwi",
                     answered=False,
                     plan=True,
+                    when_idle=True,
                     merge_pending=True,
                     blocked_reason="dependency-unmet-internal",
                     target_branch="release-candidate-branch",
@@ -115,6 +117,10 @@ async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harne
         kind for classes in measured["classes"] for kind in _STATUS_CHIP_CLASSES.intersection(classes)
     } == _STATUS_CHIP_CLASSES
     assert measured["texts"] == _STATUS_CHIP_TEXTS
+    # pyfltr: allow-comment 行のリンクの読み上げは、表示するチップと同じ文字を同じ順で並べる。
+    label = await row.locator(".entry-select").get_attribute("aria-label")
+    assert label is not None
+    assert label.split("、")[1 : 1 + len(_STATUS_CHIP_TEXTS)] == _STATUS_CHIP_TEXTS
     assert len(set(measured["tops"])) == 1
     assert measured["width"] <= measured["content"] + 1
     source = (pathlib.Path(__file__).parent / "static" / "wi_list_render.js").read_text(encoding="utf-8")
