@@ -38,7 +38,7 @@ import psutil
 
 from agent_toolkit._agents_server import manager_types, shared_layout
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import atomic_file, file_lock, status_reader
+from agent_toolkit._common import agents_db, atomic_file, file_lock, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 
 CONFIG_KEY = "agents_concurrency"
@@ -184,13 +184,19 @@ def observe(state_root: pathlib.Path | None = None, *, now: float | None = None)
             if isinstance(value.get("owner_status_file"), str) and isinstance(value.get("host_session_id"), str)
         }
         waiting_parents.update(host for owner, host in owners if _waiting_on_children(root_session_id, owner, state_root))
+    # runnerの担当は、起動の許可を待つ間を数えず、始まったものだけを数える。  # pyfltr: allow-comment
+    sessions = {key: value for key, value in sessions.items() if not agents_db.is_agent_id(key)}
+    sessions.update((row["session_id"], row) for row in agents_db.rows(state_root=state_root, states=("active",)))
     active = {
         key: value
         for key, value in sessions.items()
         if value.get("status") in _WORKING_STATUSES and not exempt(value.get("model_type"))
     }
+    only_waiting = waiting_hosts | waiting_parents
     working_sessions = tuple(
-        sorted(key for key, value in active.items() if key not in waiting_hosts and key not in waiting_parents)
+        sorted(
+            key for key, value in active.items() if key not in only_waiting and value.get("conversation_id") not in only_waiting
+        )
     )
 
     admitted = sum(1 for _path, payload in tickets if payload.get("admitted_at") is not None)

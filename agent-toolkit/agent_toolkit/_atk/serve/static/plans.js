@@ -158,7 +158,12 @@ function updateFileItem(item, file, duplicate) {
   const name = item.querySelector(".name");
   const filename = displayFilename(file);
   const letters = Array.from(filename);
-  const suffixLength = 14;
+  // 全角の文字は2文字分の幅を取るため、末尾は幅で数え、先頭の日付と名前の始まりを残す。 pyfltr: allow-comment
+  let suffixLength = 0;
+  for (let width = 0; suffixLength < letters.length; suffixLength++) {
+    width += /[\u3000-\u9fff\uff00-\uffef]/u.test(letters.at(-1 - suffixLength)) ? 2 : 1;
+    if (width > 14) break;
+  }
   name.firstElementChild.textContent = letters.slice(0, -suffixLength).join("");
   name.lastElementChild.textContent = letters.slice(-suffixLength).join("");
   const sourceLabels = {

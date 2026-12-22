@@ -26,7 +26,7 @@ impl<'a> Transfer<'a> {
         let source_writer = row["source_writer"].as_str()?;
         if !source_writer
             .strip_suffix(".json")
-            .map_or(false, valid_session_id)
+            .is_some_and(valid_session_id)
         {
             return None;
         }

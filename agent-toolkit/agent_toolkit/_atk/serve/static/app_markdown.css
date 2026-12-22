@@ -52,28 +52,25 @@
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border);
 }
-/* スレッド形式のUWIの会話。投稿者と時刻を見出しに置き、エージェントとユーザーの投稿を帯の色で区別する。 pyfltr: allow-comment */
+/* スレッド形式のUWIの会話。投稿者と時刻を見出しに置き、エージェントの投稿は本文としてそのまま、ユーザーの投稿は色の面で示す。 pyfltr: allow-comment */
 .uwi-thread {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-4);
   margin: var(--space-3) 0 0;
   padding: 0;
   list-style: none;
 }
 
 .uwi-post {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-left: var(--space-1) solid var(--color-control-border);
-  border-radius: var(--radius-small);
-  background: var(--color-surface);
+  outline-offset: var(--space-2);
 }
 
 /* 自分の投稿は右側に置き、エージェントの投稿と見分けやすくする。 pyfltr: allow-comment */
 .uwi-post-user {
   justify-self: end;
   max-inline-size: 85%;
-  border-left-color: var(--color-primary);
+  padding: var(--space-row) var(--space-3);
+  border-radius: var(--radius-medium);
   background: var(--color-primary-quiet);
 }
 
@@ -203,6 +200,8 @@
 .markdown-body li {
   margin-bottom: 0.125rem;
 }
+.markdown-body .uwi-thread { padding-left: 0; }
+.markdown-body .uwi-thread > li { margin-bottom: 0; }
 .markdown-body li > ul,
 .markdown-body li > ol {
   margin-top: 0.125rem;
@@ -287,6 +286,45 @@
   margin-right: 0.5rem;
   accent-color: var(--color-primary); /* blue-800 */
 }
+
+/* ダイアログの中の本文。題名と節の見出しを本文に近い大きさにし、罫線でなく余白で区切る。 pyfltr: allow-comment */
+.markdown-body[data-density="compact"] > :first-child { margin-block-start: 0; }
+.markdown-body[data-density="compact"] :is(h1, h2) {
+  padding-block-end: 0;
+  border: 0;
+  line-height: var(--line-height-compact);
+}
+.markdown-body[data-density="compact"] h1 { font-size: var(--font-size-heading); }
+.markdown-body[data-density="compact"] :is(h2, h3) { margin-block: var(--space-4) var(--space-2); }
+.markdown-body[data-density="compact"] :is(h2, h3, h4, h5, h6) { font-size: var(--font-size-body); }
+/* 画面に広く置く長い文書（点検報告・発話・計画）。見出しは画面の見出しと同じ段にし、罫線でなく余白で区切る。 pyfltr: allow-comment
+   表は内容の幅にし、横の罫線だけで行を分ける。 */
+.markdown-body[data-density="document"] > :first-child { margin-block-start: 0; }
+.markdown-body[data-density="document"] :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: var(--space-4) var(--space-2);
+  padding-block-end: 0;
+  border: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-compact);
+  letter-spacing: normal;
+}
+.markdown-body[data-density="document"] h1 { font-size: var(--font-size-document-title); }
+.markdown-body[data-density="document"] h2 { font-size: var(--font-size-heading); }
+.markdown-body[data-density="document"] :is(ul, ol) { padding-inline-start: 1.25rem; }
+.markdown-body[data-density="document"] h2 + h3 { margin-block-start: 0; }
+.markdown-body[data-density="document"] table:not(.review-table) { inline-size: auto; max-inline-size: 100%; margin-block: var(--space-2) var(--space-3); }
+.markdown-body[data-density="document"] thead { background: transparent; }
+.markdown-body[data-density="document"] :is(th, td) {
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  border-width: 0 0 1px;
+}
+.markdown-body[data-density="document"] th {
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
+  font-weight: normal;
+}
+.markdown-body[data-density="document"] tbody tr:last-child > td { border-block-end: 0; }
+.markdown-body[data-density="document"] pre { padding: var(--space-row) var(--space-3); border: 0; background: var(--color-background); }
 }
 
 /* 計画の本文に描く審査の表と図。サーバーが描くHTML（plans/views.py・plans/rendering.py）のクラスに当てる。 pyfltr: allow-comment */
@@ -310,19 +348,13 @@
   .review-issue { inline-size: 36%; }
 }
 .review-table :is(th, td) {
-  padding: var(--space-2);
   vertical-align: top;
-  border-inline-start: 0;
-  border-block-start: 0;
 }
-.review-table :is(th, td):first-child { border-inline-start: 1px solid var(--color-border); }
 .review-table th {
   position: sticky;
   z-index: var(--layer-raised);
   inset-block-start: 0;
-  padding-inline: var(--space-1);
-  border-block-start: 1px solid var(--color-border);
-  background: var(--color-background);
+  background: var(--color-surface);
   white-space: nowrap;
 }
 .review-table td {

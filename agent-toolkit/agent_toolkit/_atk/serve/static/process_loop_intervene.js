@@ -2,9 +2,7 @@ import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
 // 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
-// 発話を読む妨げにならないよう既定で畳む。起動するホストと対象リポジトリは画面を表示した時に先に読み、  // pyfltr: allow-comment
-// 開いた時は準備済みの候補を見せたまま読み直す。  // pyfltr: allow-comment
-const details = document.getElementById("process-loop-intervene");
+// 起動するホストと対象リポジトリは画面を表示した時に先に読み、タブを開いた時は準備済みの候補を見せたまま読み直す。  // pyfltr: allow-comment
 const form = document.getElementById("process-loop-intervene-form");
 const repositoryLabel = document.getElementById("process-loop-intervene-repo-label");
 const repository = document.getElementById("process-loop-intervene-repo");
@@ -37,7 +35,7 @@ let place = null;
 let switching = false;
 
 function showDestination() {
-  destination.hidden = !details.open || !(switching || place?.name);
+  destination.hidden = !(switching || place?.name);
   destination.replaceChildren(...(destination.hidden ? [] : textWithIdentifiers(
     `伝言の送り先: ${keep.checked ? "動いている全部の場所と、後から動かし始めた場所" : switching ? "取得中…" : place.name}`
   )));
@@ -50,19 +48,10 @@ function hostLabel(host) {
 
 // pyfltr: allow-comment 起動できない間は起動の欄（対象の選択、「起動」、2つの操作の使い分け）を出さず、理由の1行を示す（空の選択肢や押せないボタンを並べない）。
 // pyfltr: allow-comment 伝言は共有の受付を経て届き、起動の対象やスーパーバイザーの稼働に依らないため、「伝言を送る」はその間も使える。
-// pyfltr: allow-comment 画面の表示時の先読みは介入の欄を閉じたまま行うため、理由は控えておき、欄を開いている間だけ示す。
-// pyfltr: allow-comment 閉じた欄に文を置くと、状況欄の本文に取得の失敗やホスト名が混ざる。
-let pendingReason = null;
-function showReason() {
-  const message = details.open ? pendingReason : null;
-  reason.textContent = message ?? "";
-  reason.hidden = !message;
-}
-
 function setReason(message) {
   launchable = !message;
-  pendingReason = message;
-  showReason();
+  reason.textContent = message ?? "";
+  reason.hidden = !message;
   repositoryLabel.hidden = !launchable;
   repository.hidden = !launchable;
   submit.hidden = !launchable;
@@ -102,7 +91,7 @@ async function loadTargets() {
   } catch (error) {
     if (current === loading) {
       prepared = true;
-      setReason(`起動できるかを確認できません（${error.message}）。「介入」を開き直すと再確認します。`);
+      setReason(`起動できるかを確認できません（${error.message}）。「介入・停止」を開き直すと再確認します。`);
     }
     return;
   }
@@ -285,24 +274,12 @@ async function send(event) {
   }
 }
 
-details.addEventListener("toggle", () => {
-  showReason();
-  showDestination();
-  if (details.open) void loadTargets();
-});
+export function prepareIntervention() {
+  void loadTargets();
+}
+
 document.addEventListener("atk-screen-change", event => {
   if (event.detail === "process-loop") void loadTargets();
-});
-// pyfltr: allow-comment 欄の中のラベル・説明文・余白を押すと、フォーカスは欄の外の状況欄（tabindex="0"）へ移る。
-// pyfltr: allow-comment 押した場所で内外を決め、欄の中を押している間のフォーカスの移動では閉じない。
-let pressedInside = false;
-document.addEventListener("pointerdown", event => { pressedInside = details.contains(event.target); }, true);
-for (const type of ["pointerup", "pointercancel", "click"]) {
-  document.addEventListener(type, () => { pressedInside = false; }, true);
-}
-// pyfltr: allow-comment 欄の操作が開く確認へフォーカスが移った時も、閉じた後に欄へ戻れるよう閉じない。
-document.addEventListener("focusin", event => {
-  if (details.open && !pressedInside && !details.contains(event.target) && !event.target.closest("dialog")) details.open = false;
 });
 form.addEventListener("submit", send);
 keep.addEventListener("change", () => {

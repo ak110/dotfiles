@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import agents_db, session_registry
 from agent_toolkit._hooks import commit_delegate_guard, git_commit_msg
 from agent_toolkit._testing import git_repository
 
@@ -66,6 +66,25 @@ def test_blocks_only_running_descendants_in_the_worktree(
     finding = commit_delegate_guard.inspect(tree, {"CLAUDE_CODE_SESSION_ID": _OWN})
     assert sorted(session for session, _label in finding.blocking) == sorted(blocking)
     assert finding.warning is None
+
+
+def test_blocks_running_runner_agents_of_the_own_conversation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tree, other = tmp_path / "tree", tmp_path / "other"
+    tree.mkdir()
+    other.mkdir()
+    _registry(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(
+        agents_db,
+        "launched",
+        lambda: [
+            agents_db.Launched("a2-running", None, _OWN, str(tree), "調べ", True),
+            agents_db.Launched("a2-ended", None, _OWN, str(tree), "", False),
+            agents_db.Launched("a2-elsewhere", None, _OWN, str(other), "", True),
+            agents_db.Launched("a2-foreign", None, _OTHER, str(tree), "", True),
+        ],
+    )
+    finding = commit_delegate_guard.inspect(tree, {"CLAUDE_CODE_SESSION_ID": _OWN})
+    assert list(finding.blocking) == [("a2-running", "調べ")]
 
 
 def test_warns_when_own_conversation_is_not_in_shared_state(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

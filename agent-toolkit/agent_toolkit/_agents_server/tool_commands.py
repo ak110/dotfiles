@@ -12,6 +12,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     host_observation,
     managed_interrupt,
+    runner_client,
     service_forward_delivery,
     service_rpc,
     service_transport,
@@ -22,6 +23,7 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_types import GenerationEntry
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import (
+    agents_db,
     delegated_session,
     runtime_environment,
     send_delivery_ids,
@@ -79,6 +81,8 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
             reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None
             arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
             send_delivery_id = arguments["delivery_id"]
+    if agents_db.is_agent_id(arguments.get("session_id")) and tool in {"send_message", "kill", "stop"}:
+        return _runner_call(tool, arguments)
     if tool == "kill" and (owner := managed_interrupt.target(arguments, environment)) is not None:
         return _interrupt_managed(owner, arguments)
     caller = _caller(environment)
@@ -140,6 +144,17 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     if tool == "send_message" and not result.get("isError") and conversation:
         send_delivery_ids.release(conversation, "cli", arguments)
     return 1 if result.get("isError") else 0
+
+
+def _runner_call(tool: str, arguments: Mapping[str, Any]) -> int:
+    """runnerの担当の操作は、管理サービスが動いていなくても行える。  pyfltr: allow-comment"""
+    try:
+        response = asyncio.run(runner_client.call(tool, arguments))
+    except ActionableError as error:
+        report_failure(str(error), next_action=error.next_action)
+        return 1
+    print(json.dumps(response, ensure_ascii=False))
+    return 0
 
 
 def _print_result(result: Mapping[str, Any]) -> None:

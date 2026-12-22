@@ -141,10 +141,11 @@ async function openReferencedWi(filename, origin) {
   titleFilename.className = 'detail-filename';
   titleFilename.textContent = filename;
   titleState.className = 'status-chip state-badge';
-  title.className = "page-heading";
+  title.className = 'page-heading ui-cluster';
   dialog.setAttribute('aria-labelledby', title.id);
   const header = document.createElement('header');
   header.className = 'dialog-header ui-dialog-header';
+  header.dataset.stackNarrow = '';
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'dialog-close ui-dialog-close';

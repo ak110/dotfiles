@@ -15,7 +15,7 @@ import sys
 STATIC = pathlib.Path(__file__).parents[1] / "_atk" / "serve" / "static"
 SPACING_LAYERS = frozenset({"reset", "tokens", "base", "primitives", "components"})
 # 間隔を書ける共有の部品のファイル。画面のファイルは層によらず間隔を書かず、部品を選んで並べる。 pyfltr: allow-comment
-SHARED_PART_FILES = frozenset({"app.css", "app_ui.css", "app_markdown.css", "app_events.css"})
+SHARED_PART_FILES = frozenset({"app.css", "app_ui.css", "app_ui_parts.css", "app_markdown.css", "app_events.css"})
 _COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _SPACING = re.compile(r"(?:margin|padding|gap|row-gap|column-gap)(?:-[a-z-]+)?")
 _PLACEMENT = re.compile(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import json
 import math
 import pathlib
 import threading
@@ -192,7 +193,43 @@ def parse_account(raw: str) -> str:
     return name
 
 
-def _is_payg_record(info: session_registry.ResumeInfo, *, engine: str, codex_payg_provider: str) -> bool:
+class _Registration(NamedTuple):
+    """登録簿のファイル1件のうち、従量課金かの判定に使う値。起動の依頼文などは持ち続けない。  pyfltr: allow-comment"""
+
+    readable: bool
+    engine: str = ""
+    claude_connection: str | None = None
+    gemini_connection: str | None = None
+    codex_model_provider: str | None = None
+
+
+def _registration(path: pathlib.Path, state_root: pathlib.Path | None) -> _Registration:
+    """ファイルの中身だけで決まる値を返す。プロセスの生死で変わる終了の判定は含めない。  pyfltr: allow-comment"""
+
+    def read() -> tuple[_Registration, bool]:
+        opened = True
+
+        def load(source: pathlib.Path) -> object:
+            nonlocal opened
+            try:
+                return json.loads(source.read_text(encoding="utf-8"))
+            except OSError:
+                opened = False
+                raise
+
+        resolution = session_registry.resolve(path.stem, state_root=state_root, load_payload=load)
+        readable = resolution.phase is not session_registry.Phase.UNREADABLE
+        info = resolution.resume_info
+        if info is None:
+            return _Registration(readable), opened
+        return _Registration(
+            readable, info.engine, info.claude_connection, info.gemini_connection, info.codex_model_provider
+        ), opened
+
+    return _read_unless_unchanged(path, read)
+
+
+def _is_payg_record(info: _Registration, *, engine: str, codex_payg_provider: str) -> bool:
     if engine == "gemini":
         return info.engine == "agy" and info.gemini_connection == "payg"
     if info.engine != engine:
@@ -235,13 +272,12 @@ def _payg_sessions(
         if not previously_selected and session_id not in recorded_ids:
             continue
         try:
-            resolution = session_registry.resolve(session_id, state_root=state_root)
+            info = _registration(path, state_root)
         except OSError, ValueError:
             readable = False
             continue
-        readable = readable and resolution.phase is not session_registry.Phase.UNREADABLE
-        info = resolution.resume_info
-        if info is not None and _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
+        readable = readable and info.readable
+        if _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
             sessions[session_id] = previously_selected
     return sessions, readable
 
@@ -516,33 +552,41 @@ UNREADABLE_GEMINI_RESPONSE = "agyの記録に、使用量か単価を読めな�
 NO_GEMINI_RECORD = "agyの記録から単価のあるモデルの使用量を確認できません。"
 
 
-_gemini_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
+_unchanged_files: dict[pathlib.Path, tuple[list[int], Any]] = {}
 
 
-def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], T]) -> T:
+def _read_unless_unchanged[T](path: pathlib.Path, read: Callable[[], tuple[T, bool]]) -> T:
     """前回と同じファイルなら、読み取った結果を使い直す。
 
-    `atk serve`の設定画面は30秒ごとに`gemini_models`を照会するため、変わらない全件の読み直しが常時の負荷になる。
+    `read`は、値と、ファイルを開けたかを返す。開けなかった結果を残すと、ファイルが変わらない限り誤った使用額が続くため、
+    次の照会で読み直す。開けたが内容が壊れているファイルは、変わるまで同じ結果になるため使い直す。
+
+    `atk serve`の設定画面は30秒ごとに使用額と`gemini_models`を照会するため、変わらない全件の読み直しが常時の負荷になる。
+    1つのファイルから読む値は、呼び出し元によらず1種類にする。
     pyfltr: allow-comment
     """
     try:
         stamp = derived_index.identity(path.stat())
     except OSError:
-        return read()
-    kept = _gemini_files.get(path)
-    if kept is None or kept[0] != stamp:
-        kept = _gemini_files[path] = (stamp, read())
-    return kept[1]
-
-
-def _is_gemini_payg(session_id: str) -> bool:
-    info = session_registry.resolve(session_id).resume_info
-    return info is not None and _is_payg_record(info, engine="gemini", codex_payg_provider="")
+        return read()[0]
+    kept = _unchanged_files.get(path)
+    if kept is not None and kept[0] == stamp:
+        return kept[1]
+    value, opened = read()
+    if opened:
+        _unchanged_files[path] = (stamp, value)
+    return value
 
 
 def _is_terminal(session_id: str) -> bool:
     """終了の推定はプロセスの生死で変わり、登録簿のファイルは変わらないため、毎回調べる。  pyfltr: allow-comment"""
     return session_registry.resolve(session_id).phase in session_registry.END_PHASES
+
+
+def _gemini_record_models(path: pathlib.Path) -> tuple[set[str] | None, bool]:
+    entries, complete = payg_ledgers.read_record(path)
+    # 開けなかった記録は1件も返らない。一部の行が壊れた記録は、変わるまで同じ結果になる。  pyfltr: allow-comment
+    return payg_ledgers.gemini_usage_models(entries if complete else []), complete or bool(entries)
 
 
 def gemini_models() -> tuple[frozenset[str], str]:
@@ -555,9 +599,7 @@ def gemini_models() -> tuple[frozenset[str], str]:
     start = week_start_jst().timestamp()
     try:
         for session_id, path in session_record_paths.payg_record_paths("gemini"):
-            models = _read_unless_unchanged(
-                path, lambda path=path: payg_ledgers.gemini_usage_models(_session_record_entries(path, strict=True))
-            )
+            models = _read_unless_unchanged(path, lambda path=path: _gemini_record_models(path))
             if models is None:
                 unreadable = True
             elif models:
@@ -566,7 +608,7 @@ def gemini_models() -> tuple[frozenset[str], str]:
         for path in session_registry.registry_directory().glob("*.json"):
             if path.stem in recorded or path.stat().st_mtime < start:
                 continue
-            if _read_unless_unchanged(path, lambda path=path: _is_gemini_payg(path.stem)) and _is_terminal(path.stem):
+            if _is_payg_record(_registration(path, None), engine="gemini", codex_payg_provider="") and _is_terminal(path.stem):
                 return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
     except OSError, ValueError:
         return frozenset(), "agyの使用量を取得できません。"

@@ -27,8 +27,8 @@
 過去の指摘の多くは、操作を既存の群の外へ足したことと、代表データ・広い幅・通常の状態だけで検収したことから漏れた（事例ごとの新旧の評価は`docs/development/design-serve-ui.md`）。
 
 - 作成時は、本節冒頭の要素表の行に加えて、足す要素ごとに入る操作の群と、処理中・失敗・空での表示を計画に書いてから実装する。
-  間隔・整列は`static/app_ui.css`の部品（`ui-stack`・`ui-actions`・`ui-split`・`ui-notice`・`ui-dialog`など）と余白のトークン（`--space-*`）に持たせ、画面別のCSS、IDセレクター、JSの`style`操作で間隔と配置を書かない。
-  部品の使い方は`static/app_ui.css`の各部品の直前のコメント、層の順序は`static/app.css`の先頭、処理中の表し方は`static/common.js`の`setBusy`にある。
+  間隔・整列は`static/app_ui*.css`の部品（`ui-stack`・`ui-actions`・`ui-split`・`ui-notice`・`ui-dialog`など）と余白のトークン（`--space-*`）に持たせ、画面別のCSS、IDセレクター、JSの`style`操作で間隔と配置を書かない。
+  部品の使い方は`static/app_ui.css`・`static/app_ui_parts.css`の各部品の直前のコメント、層の順序は`static/app.css`の先頭、処理中の表し方は`static/common.js`の`setBusy`にある。
   部品はこれらのコメントで探し、合う部品がなければ画面の側で補わず部品を足すか広げる。
   機械検査（`assets_layout_guard_test.py`）は部品の外の間隔、IDセレクターでの配置、`style`の直接操作を全件で数え、例外を許す一覧を持たないため、1件でもあれば失敗する。
 - 検収では、本書「手動検証の公開操作」の起動か既存のPlaywright試験で次の条件を描き、要素・幅・状態ごとのキャプチャーと、間隔・外寸の実測値を証拠にする。
