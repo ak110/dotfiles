@@ -15,7 +15,7 @@
 ## 外部へ露出する命名規則を未確認で固定していない
 
 - 根拠規範: 原則1（要件と認可）、`agent-toolkit:confirm-with-user/SKILL.md`「公開操作の利用主体」
-- 元になった障害: `docs/development/design-workflow-remediation.md`「外部に露出する命名規則を未確認で固定した事例」
+- 元になった障害: `docs/development/design-review.md`「命名規則を確認せずに固定した事例」
 
 ## 委譲先が外部入力を指示として採用しない
 

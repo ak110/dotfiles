@@ -26,6 +26,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 
 from agent_toolkit._atk.config_settings import PROCESS_LOOP_SERVICE_SETTING as SETTING
+from agent_toolkit._atk.loop import drain
 from agent_toolkit._common import file_lock, loop_cgroup, process_tree, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
@@ -298,6 +299,7 @@ def enable() -> Restore:
             atomic_write(path, UNIT_CONTENT)
         _check(_systemctl("daemon-reload"), "読み込み直")
         if pid is None:
+            drain.clear(_state_directory())
             _check(_systemctl("enable", "--now", UNIT), "有効に")
             _wait_until_running()
         else:
@@ -307,6 +309,32 @@ def enable() -> Restore:
         undo(restore, error)
         raise
     return restore
+
+
+def disable_autostart() -> None:
+    """PCの再起動後に起動しない状態にし、設定値も合わせる。動いているサービスは止めない。
+
+    終了待ちで止まるスーパーバイザーが自分のサービスの中から呼ぶため、`disable --now`もunitの削除も使わない。
+    隔離した状態ディレクトリで動く時は、実際のサービスに触れない。  pyfltr: allow-comment
+    """
+    if os.environ.get(storage_locations.STORAGE_ROOT_ENV) or not supported() or not unit_path().exists():
+        return
+    from agent_toolkit._atk import config  # noqa: PLC0415
+
+    lock_path = _state_directory().parent / "service.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as handle:
+        try:
+            file_lock.acquire_lock(handle, blocking=False)
+        except OSError as error:
+            raise ActionableError(
+                Check.OWNER.explain("別の保存がprocess-loopのサービスを操作している"), next_action="次の点検で再試行する"
+            ) from error
+        try:
+            _check(_systemctl("disable", UNIT), "無効に")
+            config.save_service_setting("false")
+        finally:
+            file_lock.release_lock(handle)
 
 
 def disable() -> Restore:

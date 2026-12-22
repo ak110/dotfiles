@@ -74,6 +74,13 @@ CONTRACT = """# process-loopのオーケストレーターの作業契約
 """
 
 
+DRAIN_SECTION = """## 終了待ち
+
+この場所は新しい仕事を受け付けず、着手済みのWIを仕上げたら止まる。`agent-toolkit:process-loop`「終了待ち」に従う。
+終了待ちを指定・解除できるのはユーザーだけである。
+"""
+
+
 def _handoff_text(note: str, text: str) -> tuple[str, str]:
     """起動の依頼に載せる案内と引き継ぎの本文。長い記録は冒頭と、省いた節の見出しと行番号にする。  pyfltr: allow-comment"""
     if len(text.strip().encode()) <= HANDOFF_FULL_BYTES:
@@ -109,7 +116,7 @@ class Handoffs(Wakes):
         def _excluded_engines(self, now: float) -> list[str]: ...
 
         def _query_launch(
-            self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments
+            self, now: float, key: str, arguments: supervisor_records.OrchestratorArguments | None
         ) -> supervisor_records.Launch | None: ...
 
         def _record_failure(self, now: float, info: SessionInfo | None = None) -> bool: ...
@@ -168,6 +175,8 @@ class Handoffs(Wakes):
                 + "\n".join(rows)
                 + "\n"
             )
+        if self.state.drain is not None:
+            text += f"\n{DRAIN_SECTION}"
         try:
             reason = judgment.lane_reason(self.directory)
             line = None if reason is None else f"- {clock(reason['at'])}記録: {reason['text']}"
@@ -367,7 +376,7 @@ class Handoffs(Wakes):
         for key, since in st.abandoned.items():
             if key in late and key != turn:
                 continue
-            launch = self._query_launch(now, key, self._arguments())
+            launch = self._query_launch(now, key, self._arguments() if st.drain is None else None)
             del kept[key]
             if launch is not None and launch.state == "started" and launch.session_id:
                 if launch.session_id != st.orchestrator:

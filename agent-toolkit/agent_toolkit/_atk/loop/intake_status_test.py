@@ -25,7 +25,7 @@ def intake_directory(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(state_file, "read", lambda _path: {})
     monkeypatch.setattr(service, "status_line", lambda: None)
     monkeypatch.setattr(cli, "claude_guard_line", lambda _now: "合成の保護表示")
-    monkeypatch.setattr(cli, "print_throughput", lambda _notes, _now: None)
+    monkeypatch.setattr(cli, "print_throughput", lambda _notes, _now, **_kwargs: None)
     return directory
 
 

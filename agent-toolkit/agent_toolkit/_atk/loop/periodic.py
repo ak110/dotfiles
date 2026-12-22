@@ -52,14 +52,16 @@ class Job:
     interval: float = INTERVAL_SECONDS
     command: bool = True
     """スーパーバイザーがコマンドで進め、判断が要る時だけオーケストレーターへ渡す仕事。  pyfltr: allow-comment"""
+    new_work: bool = True
+    """新しい作業を生む仕事。終了待ちの間は行わない。  pyfltr: allow-comment"""
 
 
 JOBS: tuple[Job, ...] = (
-    Job("dotfiles-update", Scope.PLACE),
+    Job("dotfiles-update", Scope.PLACE, new_work=False),
     Job("alerts", Scope.REPOSITORY),
-    Job("publication", Scope.REPOSITORY),
+    Job("publication", Scope.REPOSITORY, new_work=False),
     Job("queue", Scope.PLACE),
-    Job("report", Scope.PLACE),
+    Job("report", Scope.PLACE, new_work=False),
     Job("operations", Scope.PLACE, 3 * 3600),
     Job("glatasks", Scope.PUBLISHING, 12 * 3600),
     Job("followup", Scope.REPOSITORY, 24 * 3600),
@@ -74,6 +76,10 @@ PRESSED_EFFICIENCY_SECONDS = 6 * 3600.0
 """
 INTAKE_JOBS = frozenset({"queue", EFFICIENCY_JOB})
 """オーケストレーターへ渡す時に、未仕分けの改善点の件数を添える仕事。  pyfltr: allow-comment"""
+
+
+def is_new_work(key: str) -> bool:
+    return any(job.new_work for job in JOBS if job.key == key)
 
 
 def interval_text(keys: list[str]) -> str:
@@ -108,6 +114,7 @@ def due_jobs(
     *,
     pressed: Callable[[], bool] = lambda: False,
     publishing: Callable[[], bool],
+    draining: bool = False,
 ) -> list[Due]:
     """期日を過ぎた定期の仕事と、単独でも起こす時刻。
 
@@ -121,6 +128,7 @@ def due_jobs(
     `pressed`が真の間は、効率の点検の間隔を`PRESSED_EFFICIENCY_SECONDS`にする（結果で期日が変わりうる時だけ呼ぶ）。
     `publishing`は公開担当の場所か（`publication_scope.publishing_place`）を返し、偽なら`Scope.PUBLISHING`の仕事を期日にせず、
     `Scope.PUBLISHING_OR_PRESSED`の仕事は`pressed`が真の間だけ`PRESSED_EFFICIENCY_SECONDS`の間隔で期日にする（要る時だけ呼ぶ）。
+    `draining`（終了待ち）が真の間は、新しい作業を生む仕事を期日にしない。
     pyfltr: allow-comment
     """
     flights = list(in_flight)
@@ -134,6 +142,8 @@ def due_jobs(
         return here[0]
 
     for job in JOBS:
+        if draining and job.new_work:
+            continue
         if job.scope is Scope.PUBLISHING and not publishing_here():
             continue
         last = done.get(job.key)

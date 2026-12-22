@@ -14,6 +14,7 @@ import pytest
 
 from agent_toolkit._atk import config, config_screen
 from agent_toolkit._atk.loop import service
+from agent_toolkit._common import storage_locations
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
 
@@ -323,6 +324,28 @@ def test_disabling_stops_the_service_and_removes_the_unit(
     assert not host.enabled and not host.service_supervisor
     assert not service.unit_path().exists()
     assert _saved(tmp_path) == "false"
+
+
+def test_disabling_the_autostart_keeps_the_running_service_and_can_be_enabled_again(
+    tmp_path: pathlib.Path, host: FakeHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """終了待ちで止まるスーパーバイザーが、自分のサービスの中から呼ぶ。  pyfltr: allow-comment"""
+    monkeypatch.delenv(storage_locations.STORAGE_ROOT_ENV, raising=False)
+    assert _main(tmp_path, "config", "set", service.SETTING, "true") == 0
+    before = len(host.systemctl_commands())
+    host.disable_fails = True
+    with pytest.raises(ActionableError):
+        service.disable_autostart()
+    assert _saved(tmp_path) == "true", "無効にできなければ設定値を変えない"
+
+    host.disable_fails = False
+    service.disable_autostart()
+    assert host.systemctl_commands()[before:] == [f"disable {service.UNIT}"] * 2, "--nowと停止を使わない"
+    assert not host.enabled and _saved(tmp_path) == "false"
+    assert service.unit_path().exists()
+
+    assert _main(tmp_path, "config", "set", service.SETTING, "true") == 0
+    assert host.enabled and host.service_supervisor and _saved(tmp_path) == "true"
 
 
 def test_disabling_without_a_unit_leaves_a_terminal_supervisor_alone(tmp_path: pathlib.Path, host: FakeHost) -> None:

@@ -897,7 +897,7 @@ def test_presence_after_sync(context, queue, monkeypatch, tmp_path, capsys, runn
     monkeypatch.setattr(snapshot, "scan_queue", scan)
     result = queue.run(context)
     monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
-    monkeypatch.setattr(cli, "print_throughput", lambda *args: None)
+    monkeypatch.setattr(cli, "print_throughput", lambda *args, **kwargs: None)
     monkeypatch.setattr(cli.orchestrator_status, "session_state", lambda *args: (None, None))
     monkeypatch.setattr(cli.snapshot, "merge_wait_line", lambda *args: "")
     cli.print_status(context.notes, local=True)
