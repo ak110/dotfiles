@@ -130,11 +130,11 @@ async def test_start_submit_classifies_observed_dispatch_boundary(
 
     if case == "real-registered-start":
 
-        async def started(manager, _prompt, _cwd, **_kwargs):
+        async def started(manager, _model_type, _prompt, _cwd, **_kwargs):
             calls.append((manager.launcher_session_id(), manager.status_owner()[0]))
             return {"session_id": "made-child", "status": "running", "label": "隔離試験"}
 
-        monkeypatch.setattr(AgentsServerManager, "start_explore", started)
+        monkeypatch.setattr(AgentsServerManager, "start", started)
 
     if case == "admission-failure-before-start":
 

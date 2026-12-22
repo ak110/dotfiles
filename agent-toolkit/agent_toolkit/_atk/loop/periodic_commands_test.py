@@ -929,7 +929,9 @@ def test_queue_reports_high_until_a_worker_runs(
     rows = [] if lane is None else [{"lane": "lane-01", "worker_running": lane, "remaining_wis": ["high.md"]}]
     monkeypatch.setattr(lane_presence, "resources", lambda: (rows, False))
     phases = {"active": session_registry.Phase.RUNNING, "ended": session_registry.Phase.MISSING}
-    monkeypatch.setattr(lane_presence.session_registry, "resolve", lambda session: types.SimpleNamespace(phase=phases[session]))
+    monkeypatch.setattr(
+        lane_presence.session_registry, "resolve_conversation", lambda session: types.SimpleNamespace(phase=phases[session])
+    )
     queue.entries = [_entry("high.md", **metadata)]
     queue.queue["high"] = {"high.md": division}
     for _ in range(2):

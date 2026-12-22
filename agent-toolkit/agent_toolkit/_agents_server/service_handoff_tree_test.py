@@ -88,7 +88,7 @@ async def test_formal_handoff_keeps_the_child_at_its_owner(
     untracked = state.SessionState("untracked", str(tmp_path))
     source.manager.sessions[untracked.session_id] = untracked
 
-    async def start_explore(self, prompt, cwd, *, label=None, model_type=None):
+    async def start(self, model_type, prompt, cwd, *, launch_kind, label=None):
         request, _notice = delegated_session.split_own_contract_notice(prompt)
         session = {
             "前任": predecessor,
@@ -97,7 +97,7 @@ async def test_formal_handoff_keeps_the_child_at_its_owner(
             "起動中に回収": collected_during_launch,
         }[request]
         assert self is (parent.manager if session is predecessor else source.manager)
-        assert cwd == str(tmp_path) and label is None and model_type is None
+        assert cwd == str(tmp_path) and label is None and (model_type, launch_kind) == ("chores_fast", "explore")
         self.sessions[session.session_id] = session
         return {"session_id": session.session_id, "status": "running", "label": ""}
 
@@ -139,7 +139,7 @@ async def test_formal_handoff_keeps_the_child_at_its_owner(
         delivered.append((self, prompt))
         return {"delivery": "steered", "label": ""}
 
-    monkeypatch.setattr(AgentsServerManager, "start_explore", start_explore)
+    monkeypatch.setattr(AgentsServerManager, "start", start)
     monkeypatch.setattr(AgentsServerManager, "start_handoff", start_handoff)
     monkeypatch.setattr(ManagerSend, "send_message", send_message)
 

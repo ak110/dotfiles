@@ -425,7 +425,7 @@ class ManagerBase:
         launcher = self.launcher_session_id()
         if launcher is None:
             return None
-        resolution = session_registry.resolve(launcher)
+        resolution = session_registry.resolve_conversation(launcher)
         info = resolution.resume_info or resolution.handoff_info
         if info is not None:
             return (info.engine, info.model) if info.model else None

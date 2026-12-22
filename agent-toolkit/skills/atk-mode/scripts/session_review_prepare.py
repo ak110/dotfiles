@@ -29,7 +29,14 @@ from typing import Any
 import session_conversation
 import session_review_evidence
 from agent_toolkit._atk import managed_temp, run_script
-from agent_toolkit._common import background_priority, send_misdetection, session_record_paths, session_registry, session_review
+from agent_toolkit._common import (
+    agents_db,
+    background_priority,
+    send_misdetection,
+    session_record_paths,
+    session_registry,
+    session_review,
+)
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.next_action import recover_from_failure
@@ -282,7 +289,9 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         args.transcript = str(record.paths[0])
     if args.agents_session_id is not None:
         try:
-            resolution = session_registry.resolve(args.agents_session_id)
+            if agents_db.is_agent_id(args.agents_session_id):
+                args.agents_session_id = (agents_db.read(args.agents_session_id) or {}).get("conversation_id") or ""
+            resolution = session_registry.resolve_conversation(args.agents_session_id)
             info = resolution.resume_info or resolution.handoff_info
             if info is None:
                 raise ValueError("session登録簿から実行エンジンを解決できない")

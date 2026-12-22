@@ -46,7 +46,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     pre_start_failure,
     settle_failure,
 )
-from agent_toolkit._common import delivery_class, runtime_environment, session_launchers, session_registry
+from agent_toolkit._common import agents_db, delivery_class, runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 from agent_toolkit._common.rejection import Check
 
@@ -376,6 +376,9 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             arguments = params.arguments or {}
             identifier = arguments.get("session_id")
             predecessor = arguments.get("handoff_from") if params.name == "start" else None
+            if agents_db.is_agent_id(predecessor):
+                # runnerの担当の交代は、DBで1人に決まるため、前任ごとの予約を作らない。  # pyfltr: allow-comment
+                predecessor = None
             origin = self.managers.conversations[parent]
             attempt = (
                 await self.start_requests.read_handoff(parent, identifier)

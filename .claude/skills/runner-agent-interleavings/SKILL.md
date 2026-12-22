@@ -1,5 +1,5 @@
 ---
-verified-digest: 8c25464a6e64a11189ddffe6bfdf982d68ca6a08f420c66b8961a785180f2c65
+verified-digest: 8a8ec95af4cfba06f24d86dd8803f24a2b79035edbf478cf7b236a8bd1e8c11a
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -29,11 +29,12 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 変数がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
-全範囲は7,740組（最初の依頼だけが22、2種の追送が各2,098、中断・`stop`付きの中断・破棄が各668、待機の3つが各506）で、約510秒かかる。
+全範囲は11,130組（最初の依頼だけが24、2種の追送が各2,280、交代が2,448、中断・`stop`付きの中断・破棄が各766、待機の3つが各600）で、約650秒かかる。
 
 ## 範囲と前提
 
-- 場面は、最初の依頼だけ、追送、実行中に渡せないエンジンへの追送、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の9つである。
+- 場面は、最初の依頼だけ、追送、実行中に渡せないエンジンへの追送、交代、中断、中断と同時の破棄（`kill`の`stop`）、破棄、待機、出力の直前に止まる待機、出力の直後に止まる待機の10個である。
+  動作中の担当の交代は断られるため、交代の場面は、担当が終わってから受け付けられるまで頼み直す。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
@@ -57,7 +58,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 | --- | --- |
 | 性質1: 同じ依頼を2回実行しない | コマンドや書き込みが2回行われる |
 | 性質2: どの依頼にも返答があり、受け付けたと返した依頼は実行されている | 送った側が待ち続けるか、行われていない作業を済んだと扱う |
-| 性質3: 実行した依頼の結果は、turnごとに1つだけ届く（止める依頼と、始まらずに断った起動を除く） | 成果が届かないか、同じ結果へ2回処置する |
+| 性質3: 実行した依頼の結果は、会話とturnごとに1つだけ届く（止める依頼と、始まらずに断った起動を除く） | 成果が届かないか、同じ結果へ2回処置する |
 | 性質4: runnerを起動し直せば必ず仕事がなくなり、破棄した担当は残らない | 担当が止まったまま残るか、止めたはずの担当が動き出す |
 | 性質5: runnerが例外で終わらない | 担当が失敗として終わる |
 | 性質6: 待機は結果を失わず、2回出すのは出力の直後に止まった時だけとする。終わった担当は待機の対象に残らない | 結果が届かないか、`atk agents wait`が終わらない |
@@ -75,6 +76,8 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   期待する失敗は性質2である。
 - `drop-previous-result`: 次のturnを始める前に、終わったturnの結果を残さない。
   期待する失敗は性質3である。
+- `forget-conversation`: 交代で替わった会話の一覧を残さない。
+  期待する失敗は性質3である。
 - `consume-before-print`: 待機が、出力の前に受け取りの印を付ける。
   期待する失敗は性質6である。
 
@@ -84,7 +87,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 ```bash
 uv run --frozen python scripts/run_interleaving_mutants.py \
-  resend-taken drop-late-send leave-open-on-close drop-previous-result consume-before-print
+  resend-taken drop-late-send leave-open-on-close drop-previous-result forget-conversation consume-before-print
 ```
 
 失敗したら、反例の「届く位置」と「止める位置」をコードの書き込みの順に置き換え、実際に起こる順序かを確かめる。

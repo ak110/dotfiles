@@ -136,7 +136,7 @@ def test_ended_delegates_under_the_supervisor_are_resumed(
     }
     launchers = dict.fromkeys(states, "sup") | {"child-of-running": "running"}
     missing = session_registry.SessionResolution(resolution.MISSING)
-    monkeypatch.setattr(session_registry, "resolve", lambda session: states.get(session, missing))
+    monkeypatch.setattr(session_registry, "resolve", lambda session, **_options: states.get(session, missing))
     monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
     monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", True))
     here = place.current()

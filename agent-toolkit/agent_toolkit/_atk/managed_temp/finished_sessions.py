@@ -46,7 +46,7 @@ SessionAreas = Callable[[], dict[pathlib.Path, str]]
 
 def registered_sessions() -> dict[pathlib.Path, str]:
     try:
-        return {creation.session_temp_path(session_id): session_id for session_id in registry_index.entries()}
+        return {creation.session_temp_path(session_id): session_id for session_id in registry_index.conversation_entries()}
     except OSError, ValueError:
         return {}
 
@@ -65,7 +65,7 @@ def session_finished(area: pathlib.Path, recorded: SessionAreas, registered: Ses
     """会話の終了を確かめられたかと、その判定が登録簿によるかを返す。  pyfltr: allow-comment"""
     session_id = registered().get(area)
     if session_id is not None:
-        phase = session_registry.resolve(session_id).phase
+        phase = session_registry.resolve_conversation(session_id).phase
         if phase in _FINISHED:
             return True, True
         if phase in session_registry.ACTIVE_PHASES:
@@ -80,7 +80,7 @@ def _session_alive(session_id: str) -> bool:
     area = creation.find_session_temp(session_id)
     return (
         (area is not None and marked_owner_alive(area) is True)
-        or session_registry.resolve(session_id).phase in session_registry.ACTIVE_PHASES
+        or session_registry.resolve_conversation(session_id).phase in session_registry.ACTIVE_PHASES
         or _root_process_alive(session_id) is True
     )
 
@@ -235,7 +235,7 @@ def protected_state_sessions() -> set[str]:
 
     読めなければ`OSError`か`ValueError`を送出する。  pyfltr: allow-comment
     """
-    entries = registry_index.entries()
+    entries = registry_index.conversation_entries()
     return processing_sessions(private_notes.default_private_notes()) | {
         session_id for session_id in entries if _ancestor_alive(session_id, entries)
     }
@@ -280,7 +280,7 @@ class FinishedSessions:
             return
         self._loaded = True
         try:
-            self._entries = registry_index.entries()
+            self._entries = registry_index.conversation_entries()
         except OSError, ValueError:
             # 委譲元を辿れないと、生存する会話が読む委譲先の領域を見分けられないため早期回収を止める。  # pyfltr: allow-comment
             return
@@ -359,8 +359,9 @@ class FinishedSessions:
         登録から持ち主を引けない作業契約は、起動の途中の担当が使っている場合があるため、どちらにも含めない。
         pyfltr: allow-comment
         """
-        pending_ids = registry_index.pending_session_ids()
+        pending_ids = registry_index.pending_conversations()
         registry_dir = session_registry.registry_directory()
+        runner = registry_index.runner_conversations()
         texts: list[str] = []
         active: set[pathlib.Path] = set()
         finished: set[pathlib.Path] = set()
@@ -369,13 +370,17 @@ class FinishedSessions:
                 session_id in pending_ids
                 or session_id in protected_ids
                 or creation.session_temp_path(session_id) in protected_areas
-                or session_registry.resolve(session_id).phase not in _FINISHED
+                or session_registry.resolve_conversation(session_id).phase not in _FINISHED
                 or _ancestor_alive(session_id, self._entries)
             )
-            try:
-                raw = json.loads((registry_dir / f"{session_id}.json").read_text(encoding="utf-8"))
-            except FileNotFoundError:
-                continue
+            raw: object
+            if session_id in runner:
+                raw = {"prompt": runner[session_id].prompt}
+            else:
+                try:
+                    raw = json.loads((registry_dir / f"{session_id}.json").read_text(encoding="utf-8"))
+                except FileNotFoundError:
+                    continue
             if not isinstance(raw, dict):
                 raise ValueError(f"登録がJSON objectではない: {session_id}")
             if in_use:

@@ -19,7 +19,13 @@ from typing import Any
 
 from agent_toolkit._agents_server.codex_providers import CONTINUE_PROMPT as _CODEX_PROVIDER_CONTINUE
 from agent_toolkit._agents_server.result_contract import _VALID_CLASSIFICATIONS, _visible_result_lines, is_wait_statement
-from agent_toolkit._common import background_priority, session_record_paths, session_registry, task_documents
+from agent_toolkit._common import (
+    background_priority,
+    registry_index,
+    session_record_paths,
+    session_registry,
+    task_documents,
+)
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.message_format import delegation_delivery_body
 from agent_toolkit._common.runtime_identity import observed_model
@@ -306,7 +312,7 @@ def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
 
 def launched_at(session_id: str) -> tuple[session_registry.ResumeInfo | None, datetime.datetime | None]:
     try:
-        resolution = session_registry.resolve(session_id)
+        resolution = session_registry.resolve_conversation(session_id)
     except OSError, ValueError:
         return None, None
     info = resolution.resume_info or resolution.handoff_info
@@ -486,8 +492,9 @@ def main(argv: list[str] | None = None) -> int:
     excluded: collections.Counter[str] = collections.Counter()
     delegations: list[Delegation] = []
     registered = undated = 0
-    for path in sorted(session_registry.registry_directory().glob("*.json")):
-        info, launched = launched_at(path.stem)
+    registered_ids = {path.stem for path in session_registry.registry_directory().glob("*.json")}
+    for session_id in sorted(registered_ids | registry_index.runner_conversations().keys()):
+        info, launched = launched_at(session_id)
         if launched is None:
             undated += 1
             continue
@@ -495,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         registered += 1
         assert info is not None
-        delegation, reason = load_delegation(path.stem, info)
+        delegation, reason = load_delegation(session_id, info)
         if delegation is None:
             excluded[reason or "unknown"] += 1
         else:

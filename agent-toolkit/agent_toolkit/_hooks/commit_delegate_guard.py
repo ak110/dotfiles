@@ -75,6 +75,7 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
             if _inside(pathlib.Path(info.cwd).resolve(), top):
                 candidates.append((path.stem, info.launch_info.label or ""))
         launched = agents_db.launched()
+        own_conversations = frozenset() if own is None else agents_db.same_worker(own)
     except (OSError, sqlite3.Error) as error:
         return Finding(warning=f"委譲先の共有状態を読めないため、同じ作業ツリーで稼働中の委譲先を確かめていません: {error}")
     unreadable_warning = (
@@ -86,7 +87,7 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
     runner_children = tuple(
         (agent.agent_id, agent.label)
         for agent in launched
-        if own is not None and agent.launcher == own and agent.working and _inside(pathlib.Path(agent.cwd).resolve(), top)
+        if agent.launcher in own_conversations and agent.working and _inside(pathlib.Path(agent.cwd).resolve(), top)
     )
     if runner_children:
         return Finding(blocking=runner_children, warning=unreadable_warning)

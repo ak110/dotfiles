@@ -1,6 +1,6 @@
 """同じレーンで作業するレーン担当を1人に限る予約と照合。  pyfltr: allow-comment
 
-登録簿は起動した担当だけを載せるため、確認から登録までの間は、レーンごとのロックの下で書く予約が後発を止める。
+登録簿とrunnerのDBは始まった担当だけを載せるため、確認から登録までの間は、レーンごとのロックの下で書く予約が後発を止める。
 予約したプロセスが消えた予約と、終了した担当は、後発を止めない。
 """
 
@@ -126,7 +126,7 @@ def _locked(path: pathlib.Path) -> Generator[None]:
 
 def _running_worker(lane: Lane, excluded: Collection[str]) -> str | None:
     lanes = _lanes()
-    for identifier, entry in sorted(registry_index.entries().items()):
+    for identifier, entry in sorted(registry_index.all_entries().items()):
         if identifier in excluded or not entry.cwd or not (entry.pending or entry.claimed):
             continue
         resolution = session_registry.resolve(identifier)
@@ -162,7 +162,7 @@ def _conflict(lane: Lane, holder: str, action: str) -> LaneWorkerConflict:
 def reserve(lane: Lane, *, excluded: Collection[str] = (), lane_run_owner: bool = False) -> Generator[None]:
     """登録簿へ載るまでの起動・再開を予約する。抜けた時に自分の予約だけを消す。  pyfltr: allow-comment
 
-    `excluded`は、終了を確かめた交代元の担当か、再開するsession自身とする。
+    `excluded`は、終了を確かめた交代元の担当か、起動・再開する担当自身とする。
     """
     path = _reservation(lane)
     token = uuid.uuid4().hex

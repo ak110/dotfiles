@@ -499,6 +499,8 @@ class Spending:
     def _completion(self, session_id: str, engine: str, turn: str, started_at: float) -> float | None:
         try:
             resolution = session_registry.resolve(session_id, state_root=self._state_root, include_recorded_at=True)
+            if resolution.state is session_registry.Resolution.MISSING:
+                resolution = session_registry.resolve_conversation(session_id, state_root=self._state_root)
             info = resolution.resume_info
             if (
                 resolution.phase is not session_registry.Phase.ENDED

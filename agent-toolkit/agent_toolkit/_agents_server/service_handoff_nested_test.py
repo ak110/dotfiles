@@ -101,10 +101,10 @@ async def test_an_outer_handoff_does_not_change_the_lane_that_collects_two_child
         "二番目": (inner, second),
     }
 
-    async def start_explore(manager, prompt, cwd, *, label=None, model_type=None):
+    async def start(manager, _model_type, prompt, cwd, *, launch_kind, label=None):
         body, _notice = delegated_session.split_own_contract_notice(prompt)
         owner, session = launches[body]
-        assert manager is owner.manager and cwd == str(tmp_path)
+        assert manager is owner.manager and cwd == str(tmp_path) and launch_kind == "explore"
         manager.sessions[session.session_id] = session
         return {"session_id": session.session_id, "status": "running", "label": ""}
 
@@ -119,7 +119,7 @@ async def test_an_outer_handoff_does_not_change_the_lane_that_collects_two_child
             "model_type": model_type,
         }
 
-    monkeypatch.setattr(AgentsServerManager, "start_explore", start_explore)
+    monkeypatch.setattr(AgentsServerManager, "start", start)
     monkeypatch.setattr(AgentsServerManager, "start_handoff", start_handoff)
 
     async def call(item: Conversation, name: str, **arguments: Any) -> dict[str, Any]:

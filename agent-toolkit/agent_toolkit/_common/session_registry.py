@@ -427,6 +427,17 @@ def resolve(
     return resolution
 
 
+def resolve_conversation(session_id: str, *, state_root: pathlib.Path | None = None) -> SessionResolution:
+    """会話のIDから、どちらの側の担当の状態も解決する。会話を再開する処理では使わない。  pyfltr: allow-comment
+
+    runnerの担当は会話のIDでは登録簿に現れない。`resolve`で解決すると、管理サービスが同じ会話を別に再開できてしまう。
+    """
+    resolution = resolve(session_id, state_root=state_root)
+    if resolution.state is not Resolution.MISSING or (agent_id := agents_db.seat(session_id, state_root)) is None:
+        return resolution
+    return _resolve_runner_agent(agent_id, state_root)
+
+
 def _resolve_runner_agent(agent_id: str, state_root: pathlib.Path | None) -> SessionResolution:
     """runnerで動く担当は登録簿に書かれないため、同じ形の解決結果をDBの状態から返す。  pyfltr: allow-comment"""
     if not agents_db.exists(state_root):

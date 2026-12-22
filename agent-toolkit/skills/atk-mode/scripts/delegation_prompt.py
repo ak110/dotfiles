@@ -43,7 +43,7 @@ def generate(request: PromptRequest) -> dict[str, Any]:
         history = session_registry.LaunchInfo()
         cwd = ""
         if request.session_id:
-            resolution = session_registry.resolve(request.session_id)
+            resolution = session_registry.resolve_conversation(request.session_id)
             info = resolution.resume_info or resolution.handoff_info
             if info is None:
                 raise ValueError("session_idの起動記録を解決できない。役割文書か既存記録を指定する")
