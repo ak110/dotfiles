@@ -671,6 +671,15 @@ def has_unconfirmed_reply(metadata: Mapping[str, object]) -> bool:
     return metadata.get("unconfirmed_reply") in (True, "true")
 
 
+def leaves_user_post_unanswered(body: str) -> bool:
+    """最後の投稿が、選択肢だけではないユーザーの投稿かを返す。  pyfltr: allow-comment"""
+    thread = parse_or_none(body) if is_thread(body) else None
+    if thread is None or not thread.posts or (last := thread.posts[-1]).author != AUTHOR_USER:
+        return False
+    choices = next((post.choices for post in reversed(thread.posts) if post.kind == KIND_QUESTION), ())
+    return last.body.strip() not in {choice.label for choice in choices}
+
+
 def add_closing_post(text: str, message: str, *, now: datetime.datetime | None = None) -> str:
     """閉じる一言をスレッドへ足した全文を返す。スレッド形式でないUWIには足せない。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import frontmatter as _frontmatter

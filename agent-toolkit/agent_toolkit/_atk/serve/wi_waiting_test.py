@@ -367,7 +367,7 @@ async def test_unconfirmed_replies_stay_waiting_until_user_confirms(
     monkeypatch.setattr(transitions._preflight, "answer_disposition_notes", lambda *_args, **_kwargs: {})
     close("1-replied.md", agent=True)
     close("2-closed.md", agent=True, reply="表示の順番だけが変わる。")
-    uwi.answer_uwi(tmp_path, filename="4-answered-again.md", answer="Aで")
+    uwi.answer_uwi(tmp_path, filename="4-answered-again.md", answer="A")
     close("4-answered-again.md", agent=True)
     close("5-user-closed.md", agent=False)
 
@@ -421,3 +421,25 @@ process.stdout.write(JSON.stringify({before, advanced, url: post.url, body: JSON
         "url": "/atk/api/entries/confirm-reply",
         "body": {"filename": "a.md", "expected_content": "原文a"},
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("answer", "waiting"), [("Aにすると何が変わりますか？", ["1-q.md"]), ("A", [])])
+async def test_closing_without_reply_keeps_only_free_text_posts_waiting(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, answer: str, waiting: list[str]
+) -> None:
+    _disable_wi_git(monkeypatch)
+    question, _extra, _type = uwi_thread.question_input_from_json(question_json("どちらにしますか？", ("A", "B")))
+    _asked(tmp_path, "1-q.md", uwi_thread.new_question_thread(question))
+    uwi.answer_uwi(tmp_path, filename="1-q.md", answer=answer)
+    transitions.transition_entries(
+        tmp_path,
+        action="adopt",
+        filenames=["1-q.md"],
+        now=datetime.datetime.now(datetime.UTC),
+        actor_is_agent=True,
+        answer_dispositions='{"1-q.md": {"reason": "答えはAWIの本文に書いた"}}',
+    )
+    app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
+    payload = await (await app.test_client().get("/api/entries?view=waiting")).get_json()
+    assert [entry["filename"] for entry in payload["entries"]] == waiting

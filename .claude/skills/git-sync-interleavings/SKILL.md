@@ -1,5 +1,5 @@
 ---
-verified-digest: 89d438ea28b0e9a0896f64cd5f2c6aa11861059347497e424376c7a34be621f0
+verified-digest: e14dd66ce8297580b2df2d43aaa41a4ad46152ae9c52ee66171d586202c5dffd
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -336,3 +336,4 @@ Linuxで上のシナリオを再実行し、違反はなかった。
   Linuxで網羅検査の10件（757秒、4プロセス）と補助試験43件が成功し、変異`rebase-prefers-local`を検出した（ほかの変異は実行していない）。
   同日、`develop`の終了待ちの変更（WI 20261221-101023-001）と合わせた後に、Linuxで網羅検査の10件（1,530秒、1プロセス）を再実行し、違反はなかった。
   同日、公開済みの`develop`（bcfe09e2dd）を取り込んだ後は、増えた変更が`message_box.py`だけで同期の順序を変えないため、伝言の6シナリオだけを再実行し、違反はなかった。
+  同日、返事なしで閉じたUWIにも印を付ける変更（`wi/mutations/transitions.py`）の後に、網羅検査と補助試験の38件（1,571秒、4プロセス）を再実行し、違反はなかった。
