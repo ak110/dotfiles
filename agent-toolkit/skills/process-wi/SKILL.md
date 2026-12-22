@@ -77,7 +77,7 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 
 1. **着手と詳細化**: 計画の直前（計画を省く時は実装前）に未処置のWIへ`atk wi start-processing`を実行し、割り当てた会話から所有を引き継いで`atk wi show`で最新本文を読む。
    `inbox`のままなら先に`atk wi list`で確認し、冷却期限・未回答のUWI・別リポジトリの先行などの待ちがあれば着手も計画もせず、割り当てに残して理由を委譲元へ伝える。
-   `confirm_plan: true`なら単一でも`agent-toolkit:write-plan/SKILL.md`で方針を確認し、合意まで詳細化・分割登録・実装へ進まない。
+   `confirm_plan: true`か、印がなくても`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」に当たるなら、単一でも`agent-toolkit:write-plan/SKILL.md`で方針を確認し、合意まで詳細化・分割登録・実装へ進まない。
    ユーザー原文のAWIは`agent-toolkit:intake-request`で関連機能と選択肢も調べて詳細化案を作る。
    保存前に`wi-draft-review`の独立検収を通し、`atk wi edit --detail`で保存する。
    計画は複数AWIか設計整理が必要なときに`agent-toolkit:write-plan`で作る。
