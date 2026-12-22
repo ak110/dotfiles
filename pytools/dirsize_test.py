@@ -410,3 +410,27 @@ def test_text_mode_names_unreadable_directory_and_fails(
     captured = capsys.readouterr()
     assert captured.out.endswith("       1MiB\t.\n")
     assert "denied" in captured.err and "1件" in captured.err
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="実行権限のないディレクトリを作れない")
+def test_text_mode_names_directory_whose_entries_cannot_be_examined(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    listed = tmp_path / "listed"
+    listed.mkdir()
+    for name in ("a", "b"):
+        (listed / name).write_bytes(b"1")
+    monkeypatch.setattr(sys, "argv", ["dirsize", str(tmp_path)])
+    listed.chmod(0o400)
+    try:
+        with pytest.raises(SystemExit) as exc:
+            dirsize.main()
+    finally:
+        listed.chmod(0o700)
+    assert exc.value.code == 1
+    assert capsys.readouterr().err.count(str(listed)) == 1
+
+    (listed / "broken").symlink_to(tmp_path / "absent")
+    with pytest.raises(SystemExit) as exc:
+        dirsize.main()
+    assert exc.value.code == 0

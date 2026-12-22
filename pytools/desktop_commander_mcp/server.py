@@ -194,6 +194,8 @@ def _request_source(handler):
     except ValueError:
         return peer
     if address.version == 6:
+        if address.ipv4_mapped:
+            return str(address.ipv4_mapped)
         return str(ipaddress.ip_network((address, 64), strict=False))
     return str(address)
 

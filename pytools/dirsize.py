@@ -61,7 +61,8 @@ def main() -> None:
         for error in unreadable:
             print(f"読めないディレクトリ: {error}", file=sys.stderr)
         print(
-            f"{len(unreadable)}件のディレクトリの容量が合計に入っていません。読める権限で再実行してください。", file=sys.stderr
+            f"{len(unreadable)}件のディレクトリの容量が合計に入っていません。パスと権限を確かめて再実行してください。",
+            file=sys.stderr,
         )
         sys.exit(1)
     sys.exit(0)
@@ -72,6 +73,7 @@ def _dir_size(path: pathlib.Path, unreadable: list[OSError], *, depth: int, prog
     subsizes: list[tuple[str, int]] = []
     if progress and ply <= 2:
         print(f"{path} 検索中 . . .", file=sys.stderr)
+    blocked: OSError | None = None
     try:
         for entry in path.iterdir():
             try:
@@ -81,11 +83,17 @@ def _dir_size(path: pathlib.Path, unreadable: list[OSError], *, depth: int, prog
                     sub_total = _dir_size(entry, unreadable, depth=depth - 1, progress=progress, show_all=show_all, ply=ply + 1)
                     subsizes.append((entry.name, sub_total))
                     total += sub_total
+                else:
+                    entry.lstat()
+            except PermissionError as error:
+                blocked = error
             except OSError:
                 continue
     except OSError as error:
         unreadable.append(error)
         return total
+    if blocked is not None:
+        unreadable.append(PermissionError(blocked.errno, blocked.strerror, str(path)))
     if subsizes and depth >= 0 and (show_all or total >= _MIB):
         subsizes.sort(key=lambda x: x[1])
         print()

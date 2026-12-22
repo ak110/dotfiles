@@ -388,11 +388,13 @@ def test_owner_can_approve_while_others_keep_failing(
     for number in range(server.AUTH_FAIL_MAX):
         assert approve("wrong", f"198.51.100.{number}, 203.0.113.1") == (403, None)
         assert approve("wrong", f"2001:db8::{number + 1}") == (403, None)
+        assert approve("wrong", "::ffff:198.51.100.200") == (403, None)
     limit = str(server.AUTH_FAIL_WINDOW)
     assert approve("correct", "203.0.113.1") == (429, limit)
     assert approve("correct", "2001:db8::ffff") == (429, limit)
+    assert approve("correct", "198.51.100.200") == (429, limit)
 
-    assert approve("correct", "192.0.2.1")[0] == 302
+    assert approve("correct", "::ffff:192.0.2.1")[0] == 302
 
     clock[0] += server.AUTH_FAIL_WINDOW + 1
     assert approve("correct", "203.0.113.1")[0] == 302
