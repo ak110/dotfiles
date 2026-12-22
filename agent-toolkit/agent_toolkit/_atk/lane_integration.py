@@ -283,6 +283,7 @@ def _check_input(
     path: pathlib.Path,
     adoptions: set[str],
     *,
+    verification_missing: bool = False,
     force: bool = False,
     bypass_warnings: list[str] | None = None,
 ) -> dict[str, typing.Any]:
@@ -337,6 +338,13 @@ def _check_input(
             else "入力検査に合格したが、承認するHEADが統合先の現在HEADを含まない。統合先をmergeした候補で再検査する"
         ),
     }
+    if verification_missing:
+        result["run_verification_rejection"] = _lane_integration_input.MISSING_MERGE_VERIFICATION
+        result["next_action"] += (
+            "。このままの入力で本実行に--run-verificationを付けると拒否される"
+            f"（{_lane_integration_input.MISSING_MERGE_VERIFICATION}）。"
+            "付ける場合は先にmanifestを直し、--check-onlyにも--run-verificationを付けて確かめる"
+        )
     if warnings:
         result["bypass_warnings"] = warnings
         result["bypass_reason"] = (getattr(args, "reason", None) or "").strip() or None
@@ -549,9 +557,9 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 identity["candidate_record"] = str(candidate_path)
             return identity, _lane_integration_input.integration_input_digest(identity)
 
-        def requires_verification(candidate_manifest: dict[str, typing.Any]) -> bool:
+        def merges_target(candidate_manifest: dict[str, typing.Any]) -> bool:
             """mergeが要る新しい統合（最終化済みの次の統合を含む）かを統合状態の保存前に判定する。  pyfltr: allow-comment"""
-            if not run_verification or args.no_merge or candidate_path != path:
+            if args.no_merge or candidate_path != path:
                 return False
             saved = record.get("integration")
             restarted = _restarts_finalized(record, saved, identify(candidate_manifest)[1], amend=args.amend_finalization)
@@ -561,7 +569,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             return not _lane_records.is_ancestor(target, "HEAD", reviewed)
 
         manifest = _lane_integration_input.integration_input(
-            args, record, reviewed=reviewed, target=target, requires_verification=requires_verification
+            args, record, reviewed=reviewed, target=target, requires_verification=merges_target if run_verification else None
         )
         identity, digest = identify(manifest)
         identity["manifest"] = _lane_integration_input.manifest_snapshot(manifest)
@@ -594,6 +602,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 manifest,
                 path,
                 adoptions,
+                # 合否は変えず、本実行だけに--run-verificationを付けた時の拒否を先に知らせる。  # pyfltr: allow-comment
+                verification_missing=not run_verification and not manifest.get("verification") and merges_target(manifest),
                 force=force,
                 bypass_warnings=bypass_warnings,
             )

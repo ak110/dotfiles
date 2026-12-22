@@ -1,5 +1,5 @@
 ---
-verified-digest: 3e5d1c9eae984f307cb6d9f6dda086cf00219c6deb811465fcb0dafcd61579dd
+verified-digest: fde1a5e7a7cd0dedea8ef1499c6a46b9054bedfc98da90920d036b26182e2482
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -343,3 +343,8 @@ Linuxで全16シナリオ（183.57秒）に違反はなく、変異`publication-
 - 登録・排他・Gitの状態へ新しい読み書きの経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
 - 新しい回収・作成の経路（`atk lane recover`の再開、`--integration-worktree`の作成など）を性質の範囲へ入れるときは、シナリオを足し、上の変異で反例が出ることを確かめる。
+
+2026年12月22日、統合の事前確認（`--check-only`）を単独で使った時に、本実行へ`--run-verification`を付けると拒否される入力を知らせる変更をした（WI 20261222-130601-001）。
+変えたのは`lane_integration.py`と`lane_integration_input.py`である。
+事前確認は所有登録・統合先・branchを変えず、本実行の拒否の条件と共有状態の操作順も変えていない。
+Linuxで全16シナリオに違反はなく、変異`conversation-owner`を検出した（ほかの変異は実行していない）。
