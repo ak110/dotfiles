@@ -31,8 +31,6 @@ def _exhaust_agy_gemini(resets_at: float) -> None:
                 limit_name="Gemini Models",
             )
         ],
-        setting_signature="test",
-        active_seconds=0.0,
     )
 
 

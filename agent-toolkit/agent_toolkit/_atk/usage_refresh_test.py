@@ -22,7 +22,6 @@ from agent_toolkit._atk import (
     usage_refresh,
     weekly_schedule,
 )
-from agent_toolkit._atk.usage_refresh import _ActivityClock
 from agent_toolkit._common import state_paths, usage_observation, usage_settings, windows_job
 from agent_toolkit._common.claude_connection import Connection
 from agent_toolkit._testing import isolation
@@ -34,9 +33,6 @@ def isolated_observations(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     isolation.allow_usage_refresh(monkeypatch)
     monkeypatch.setattr(usage_refresh.time, "time", lambda: 100.0)
-    monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock())
-    monkeypatch.setattr(usage_refresh, "_ACTIVE", {})
-    monkeypatch.setattr(usage_refresh, "_SECONDS", {})
 
 
 def test_usage_report_percent_and_extra_spend_are_distinct() -> None:
@@ -130,68 +126,13 @@ def test_codex_notification_retains_verified_account_and_contract() -> None:
     assert usage_settings.read_metadata("codex") == before
 
 
-def test_interleaved_windows_use_their_own_activity_interval(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = [0.0]
-    monkeypatch.setattr(usage_refresh.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(usage_refresh.time, "time", lambda: clock[0] + 100)
-    monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock(tick=0))
-    session = SimpleNamespace(
-        session_id="active",
-        engine="codex",
-        model="model",
-        effort="low",
-        fast_mode=False,
-        claude_connection=None,
-        codex_model_provider="openai",
-        status="running",
-        cli_turn_state=None,
-        usage_limit_first_at=None,
-        awaiting_auto_resume=False,
-    )
-    usage_refresh.track_session(session)
-    for at, name, used in [(10, "primary", 10), (20, "secondary", 1), (30, "primary", 20)]:
-        clock[0] = at
-        usage_refresh.record_codex(
-            {
-                "accountId": "a",
-                "rateLimits": {
-                    name: {
-                        "usedPercent": used,
-                        "resetsAt": 1000,
-                        "windowDurationMins": 5 if name == "primary" else 60,
-                    }
-                },
-            },
-            contract="plan",
-        )
-    window = usage_observation.QuotaWindow("codex", "a", "codex:primary", 20, 1000, 130, contract="plan", duration_seconds=300)
-    assert usage_observation.snapshot()["rates"][usage_observation.rate_key(window)] == 0.5
-
-
-def test_cli_activity_excludes_post_exit_refresh_and_idle(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = [0.0]
-    monkeypatch.setattr(usage_refresh.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(usage_refresh.time, "time", lambda: clock[0] + 100)
-    monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock(tick=0))
-
-    def report(used: int) -> None:
-        usage_refresh.record_codex(
-            {"accountId": "a", "rateLimits": {"primary": {"usedPercent": used, "resetsAt": 1000}}}, contract="plan"
-        )
-
-    def refreshed() -> None:
-        clock[0] = 25
-        report(20)
-
-    monkeypatch.setattr(usage_refresh, "ensure_fresh", refreshed)
-    with usage_refresh.cli_activity("codex", "chosen", "low", "openai", service_tier="priority"):
-        report(10)
-        clock[0] = 20
-    observed = usage_observation.snapshot()
-    assert list(observed["rates"].values()) == [0.5]
-    clock[0] = 1000
-    report(20)
-    assert not usage_observation.snapshot()["rates"]
+@pytest.mark.parametrize(("engine", "expected"), [("claude", 1), ("codex", 1), ("agy", 0)])
+def test_cli_exit_refreshes_quota(monkeypatch: pytest.MonkeyPatch, engine: str, expected: int) -> None:
+    refreshed: list[str] = []
+    monkeypatch.setattr(usage_refresh, "ensure_fresh", lambda: refreshed.append(engine))
+    with usage_refresh.cli_activity(engine):
+        assert not refreshed
+    assert len(refreshed) == expected
 
 
 def test_refresh_cache_reuses_one_observation_until_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -220,8 +161,6 @@ def test_failed_refresh_preserves_verified_identity_unless_account_changed(
     usage_settings.record_metadata("claude", {"account": "known", "contract": "plan"})
     usage_observation.observe(
         [usage_observation.QuotaWindow("claude", "known", "weekly", 70, 1000, 100, contract="plan")],
-        setting_signature="A",
-        active_seconds=0,
     )
 
     async def unavailable(*_args, **_kwargs):
@@ -533,8 +472,6 @@ def test_claude_report_fetches_keep_each_accounts_latest_in_every_save_order(
         usage_settings.record_metadata("claude", {"account": "account-a", "contract": "max"})
         usage_observation.observe(
             [usage_observation.QuotaWindow("claude", "account-a", "seven_day_overage_included", 30, 9e12, 90)],
-            setting_signature="old",
-            active_seconds=0,
         )
         for name in order:
             account, at, rows = saves[name]
@@ -554,8 +491,6 @@ def test_concurrent_claude_report_fetches_keep_each_accounts_boundary(
     usage_settings.record_metadata("claude", {"account": "account-a", "contract": "max"})
     usage_observation.observe(
         [usage_observation.QuotaWindow("claude", "account-a", "seven_day_overage_included", 30, 9e12, 1)],
-        setting_signature="old",
-        active_seconds=0,
     )
     # pyfltr: allow-comment 2つの取得の読み取りを、毎回もう一方と同じ時点にそろえる。ロック内で待つ側は時間切れで進む。
     barrier = threading.Barrier(2, timeout=0.3)
