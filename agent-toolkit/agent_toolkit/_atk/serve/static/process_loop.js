@@ -501,7 +501,8 @@ function repositoryLanes(lanes) {
   usage.textContent = lanes ? `${lanes.used} / ${lanes.limit}` : UNKNOWN;
   if (!lanes?.used) usage.dataset.idle = "";
   const states = document.createElement("span");
-  states.className = "process-loop-lane-states";
+  states.className = "process-loop-lane-states ui-cluster";
+  states.dataset.density = "loose";
   states.append(...Object.entries(lanes?.states ?? {}).filter(([, count]) => count).map(([name, count]) => {
     const state = document.createElement("span");
     if (name === "担当停止") state.dataset.state = "stopped";
@@ -510,6 +511,7 @@ function repositoryLanes(lanes) {
   }));
   const cell = tableCell("td", "cell", usage, states);
   cell.className = "process-loop-repository-lanes";
+  cell.dataset.group = "";
   return cell;
 }
 
@@ -530,8 +532,6 @@ function renderRepositories(rows) {
     return line;
   }));
   repositoryTable.hidden = !listed.length;
-  repositoriesState.hidden = listed.length > 0;
-  repositoriesState.textContent = listed.length ? "" : "process-loopの対象のリポジトリはありません。";
 }
 
 function repositoriesUnavailable(host) {
@@ -565,11 +565,11 @@ async function refreshRepositories(host) {
       repositoriesUnavailable(host);
       return;
     }
+    // pyfltr: allow-comment 取得に失敗した後は、同じ内容が返っても失敗の文を消す。
+    repositoriesState.hidden = data.repositories.length > 0;
+    repositoriesState.textContent = data.repositories.length ? "" : "process-loopの対象のリポジトリはありません。";
     const key = JSON.stringify(data.repositories);
-    if (key === repositoriesKey) {
-      repositoriesState.hidden = data.repositories.length > 0;
-      return;
-    }
+    if (key === repositoriesKey) return;
     repositoriesKey = key;
     renderRepositories(data.repositories);
   } catch {

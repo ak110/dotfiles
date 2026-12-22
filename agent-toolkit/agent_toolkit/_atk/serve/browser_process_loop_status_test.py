@@ -322,14 +322,42 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         header = table.get_by_role("columnheader", name="未着手")
         await table.get_by_role("row").last.scroll_into_view_if_needed()
         await expect(header).to_be_in_viewport()
+        intervene = page.locator(".process-loop-intervene > summary")
+        await intervene.click()
+        # 留めた見出しが、本文に重ねて開く介入の欄の上に出ない。  pyfltr: allow-comment
+        assert (
+            await page.locator(".process-loop-overlay").evaluate(
+                """overlay => {
+                    const {x, y, width, height} = overlay.getBoundingClientRect();
+                    const steps = Array.from({length: 19}, (_, index) => (index + 1) / 20);
+                    const at = (across, down) => document.elementFromPoint(x + width * across, y + height * down);
+                    const hits = steps.flatMap(down => steps.map(across => at(across, down)));
+                    return hits.filter(node => !overlay.contains(node)).length;
+                }"""
+            )
+            == 0
+        )
+        await intervene.click()
         rows = None
         await page.clock.fast_forward(31_000)
         await expect(page.locator("#process-loop-repositories-state")).to_contain_text("前回取得した内容です")
         await expect(first).to_be_attached()
-        rows = [_repository("alpha", (4, 0, 0))]
-        await page.clock.fast_forward(11_000)
-        await expect(table.get_by_role("row")).to_have_count(2)
-        await expect(page.locator("#process-loop-repositories-state")).to_be_hidden()
+        state = page.locator("#process-loop-repositories-state")
+        for restored, message in (
+            ([_repository("alpha", (4, 0, 0))], ""),
+            ([], "process-loopの対象のリポジトリはありません。"),
+        ):
+            rows = restored
+            await page.clock.fast_forward(31_000)
+            await expect(state).to_have_text(message)
+            rows = None
+            await page.clock.fast_forward(31_000)
+            await expect(state).to_contain_text("前回取得した内容です")
+            rows = restored
+            await page.clock.fast_forward(11_000)
+            await expect(state).to_have_text(message)
+            await expect(state).to_be_visible(visible=bool(message))
+            await expect(page.locator("#process-loop-repositories-body > tr")).to_have_count(len(restored))
 
 
 @pytest.mark.parametrize(("width", "height"), ((1280, 800), (320, 640), (320, 200)))
