@@ -301,8 +301,10 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
         `replaces`は、終了を確かめた交代元か、再開する本人とする。
         """
         scopes = contextlib.ExitStack()
+        reserved = False
 
         def reserve() -> None:
+            nonlocal reserved
             launcher = self.launcher_session_id()
             if resumed and replaces is not None:
                 held = self.sessions.get(replaces)
@@ -311,6 +313,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
             lane = lane_workers.lane_of(lane_workers.Launch(prompt, cwd, launch_kind, launcher))
             if lane is not None:
                 scopes.enter_context(lane_workers.reserve(lane, excluded=() if replaces is None else (replaces,)))
+                reserved = True
 
         try:
             async with _confirm_prelaunch_failure():
@@ -318,7 +321,9 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):
                     await run_file_operation(reserve)
             yield
         finally:
-            await run_file_operation(scopes.close)
+            # 予約のない起動・再開で待ちを足さず、去った呼び出し元の扱いを遅らせない。  # pyfltr: allow-comment
+            if reserved:
+                await run_file_operation(scopes.close)
 
     async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: manager_types.Launch) -> bool:
         try:
