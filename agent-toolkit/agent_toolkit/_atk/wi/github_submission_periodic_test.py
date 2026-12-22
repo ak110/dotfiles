@@ -98,7 +98,7 @@ def test_gitlab_schedule_failure_is_submitted_once(monkeypatch: pytest.MonkeyPat
 
     def response(command: list[str]) -> object:
         assert command[0] == "glab"
-        if command[1:3] == ["ci", "list"]:
+        if command[1:3] == ["ci", "list"] or "/protected_branches?" in command[2]:
             return []
         if command[2] == schedule_list:
             return [{"id": 1, "ref": "main", "active": True}]

@@ -56,7 +56,7 @@ def _setup(
     monkeypatch.setattr(_warmup.config_settings, "load_config_strict", lambda: _main_checkout_config(tmp_path))
     monkeypatch.setattr(_warmup.claude_common, "CLAUDE_HOME", tmp_path / "claude")
     # pyfltr: allow-comment 合成の導入環境を参照する実プロセスはない。回収処理そのものは実行する。
-    monkeypatch.setattr(plugin_environment_cleanup, "_process_references", lambda: ([], False))
+    monkeypatch.setattr(plugin_environment_cleanup, "_process_references", lambda: ([], []))
 
     async def ready(_command):
         return _STARTUP_OUTCOME(True, "起動確認済み")

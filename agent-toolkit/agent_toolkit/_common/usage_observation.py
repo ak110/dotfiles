@@ -326,6 +326,8 @@ def _open_write_connection(path: Path, *, wait_seconds: float) -> sqlite3.Connec
                     time.sleep(pause)
                 continue
             raise _wrap_sqlite_error(error) from error
+        # commitは読み手の終わりを待つ。接続の試行ごとの短い待ちでは、長い読み取り1つで保存が失敗する。  pyfltr: allow-comment
+        db.execute(f"PRAGMA busy_timeout={round(wait_seconds * 1000)}")
         return db
 
 
@@ -334,7 +336,7 @@ def _database(
     root: Path, *, read_only: bool = False, timeout: float | None = None, path: Path | None = None
 ) -> Generator[sqlite3.Connection]:
     path = _database_path(root) if path is None else path
-    wait_seconds = (READ_LOCK_WAIT_SECONDS if read_only else READ_LOCK_WAIT_SECONDS) if timeout is None else timeout
+    wait_seconds = READ_LOCK_WAIT_SECONDS if timeout is None else timeout
     db = (
         _open_read_only_connection(path, wait_seconds=wait_seconds)
         if read_only
@@ -525,7 +527,8 @@ def allocation_database(root: Path, *, write: bool, best_effort: bool = False) -
                 stack.close()
                 yield None
                 return
-            with stack:
+            # 読み手がいる間はcommitできない。できれば保存する記録で、担当の起動などを失敗させない。  pyfltr: allow-comment
+            with contextlib.suppress(_DatabaseLockedError), stack:
                 yield db
             return
         with _writer(root=root, deadline=None, sqlite_timeout=READ_LOCK_WAIT_SECONDS) as db:

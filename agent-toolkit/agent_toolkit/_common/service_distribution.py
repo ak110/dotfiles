@@ -9,6 +9,7 @@ import pathlib
 import re
 import stat
 import time
+from collections.abc import Mapping
 
 from agent_toolkit._common import (
     file_lock,
@@ -133,7 +134,11 @@ class _Distribution:
     def unchanged(self) -> bool:
         return not self.changes(limit=1)
 
-    def changes(self, *, limit: int = 8) -> list[str]:
+    def changes(self, *, limit: int = 8, digests: Mapping[pathlib.Path, bytes] | None = None) -> list[str]:
+        """変化したパスを返す。`digests`を渡すと、`st_ctime_ns`だけが違うファイルは内容で比べる。  pyfltr: allow-comment
+
+        別の版の公開と削除は、共有するハードリンクの数を変えて`st_ctime_ns`を進めるが、内容は変えない。
+        """
         found: list[str] = []
         for path, directory in self.directories.items():
             try:
@@ -148,13 +153,22 @@ class _Distribution:
                 return found
         for path, stamp in self.files.items():
             try:
-                if _stamp(path.stat()) != stamp:
-                    found.append(f"{path} (ファイルの内容・時刻)")
+                current = _stamp(path.stat())
+                if current == stamp:
+                    continue
+                if digests is not None and current[:-1] == stamp[:-1] and _file_digest(path) == digests[path]:
+                    continue
+                found.append(f"{path} (ファイルの内容・時刻)")
             except OSError as error:
                 found.append(f"{path} (ファイルを確認できない: {error.__class__.__name__})")
             if len(found) >= limit:
                 return found
         return found
+
+
+def _file_digest(path: pathlib.Path) -> bytes:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
 
 
 def _entries(folder: pathlib.Path) -> tuple[str, ...]:
@@ -249,6 +263,7 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
     contents = hashlib.sha256()
     directories = {}
     observed_files = {}
+    digests = {}
     pending = [root]
     while pending:
         folder = pending.pop()
@@ -277,8 +292,8 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
             observed_files[path] = _stamp(info)
             contents.update(os.fsencode(path.relative_to(root).as_posix()))
             contents.update(b"\0")
-            with path.open("rb") as stream:
-                contents.update(hashlib.file_digest(stream, "sha256").digest())
+            digests[path] = _file_digest(path)
+            contents.update(digests[path])
     second_ns = 1_000_000_000
     latest_coarse_stamp = max(
         (
@@ -290,8 +305,8 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
         default=-second_ns,
     )
     result = _Distribution(contents.hexdigest(), directories, observed_files, latest_coarse_stamp + second_ns)
-    if not result.unchanged():
-        raise ValueError("読取中に配布物が変化した: " + "、".join(result.changes()))
+    if changes := result.changes(digests=digests):
+        raise ValueError("読取中に配布物が変化した: " + "、".join(changes))
     return result
 
 
