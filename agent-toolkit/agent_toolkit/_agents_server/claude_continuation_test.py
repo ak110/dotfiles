@@ -503,6 +503,41 @@ async def test_usage_limit_idle_keeps_shared_stream_result_pending(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
+async def test_each_instruction_to_live_claude_session_gets_one_format_retry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    identifier = "claude-retry"
+    completed = "状態: completed\n結果: 完了"
+    first, *rest = ([ResultMessage(text)] for text in ("不正1", completed, "不正2", "再び不正"))
+    client = QueueClaudeClient([[SystemMessage(identifier), *first], *rest])
+    async with (
+        server_manager.AgentsServerManager() as manager,
+        claude.ClaudeServerManager(manager.sessions, manager._condition, client_factory=lambda _options: client) as backend,
+    ):
+        monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
+        install_backend(manager, "claude", backend)
+        session = await backend.start("初回", str(tmp_path))
+
+        async def settled(turn_seq: int) -> None:
+            async with asyncio.timeout(2):
+                while session.turn_seq != turn_seq or not (session.result_available or session.awaiting_auto_resume):
+                    await asyncio.sleep(0)
+
+        await settled(1)
+        await manager._advance_child_session_wait(session)
+        await settled(2)
+        assert session.status == "completed" and session.agent_message == completed
+
+        await manager.send_message(identifier, "次の指示")
+        await settled(3)
+        assert session.result_contract_recovery_pending
+        await manager._advance_child_session_wait(session)
+        await settled(4)
+        assert session.status == "failed" and session.agent_message == "再び不正"
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failed", [False, True])
 async def test_send_message_reactivated_child_holds_claude_result_until_terminal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failed: bool

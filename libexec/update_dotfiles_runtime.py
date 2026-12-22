@@ -307,7 +307,8 @@ def chezmoi_executable() -> str:
 
     WindowsのCreateProcessは拡張子のない名前に`.exe`だけを補うため、PATHにmiseのshim（`chezmoi.cmd`）しかないと
     名前での直接起動がWinError 2になる。cmdを介すと引数の解釈がcmdの規則に変わるため、実体のexeを絶対パスで起動する。
-    PATH上のchezmoi.exeを優先し、なければ`mise which chezmoi`を各段と同じ作業ディレクトリと環境で実行して、
+    miseのshimの`chezmoi.exe`は親に残る`mise.exe`がmise自身の更新を妨げるため、名前で見つけても使わない。
+    shimでないPATH上のchezmoi.exeを優先し、なければ`mise which chezmoi`を各段と同じ作業ディレクトリと環境で実行して、
     導入済みの実体を取得する（`child_env`の`MISE_AUTO_INSTALL=0`により追加の導入はしない）。
     POSIXの起動経路は変えず、名前のまま起動する。pyfltr: allow-comment
     """
@@ -316,11 +317,14 @@ def chezmoi_executable() -> str:
     env = child_env()
     search_path = env.get("PATH")
     found = shutil.which("chezmoi.exe", path=search_path)
-    if found is not None:
+    mise_data = pathlib.Path(env.get("MISE_DATA_DIR") or platformdirs.user_data_dir("mise", appauthor=False))
+    if found is not None and pathlib.Path(found).parent.resolve() != (mise_data / "shims").resolve():
         return found
     mise = shutil.which("mise.exe", path=search_path)
     if mise is None:
-        raise ChezmoiResolveError("PATHにchezmoi.exeが無く、miseのshimから実体を取得するmise.exeも見つかりません")
+        raise ChezmoiResolveError(
+            "PATHにmiseのshim以外のchezmoi.exeが無く、miseのshimから実体を取得するmise.exeも見つかりません"
+        )
     try:
         result = process_tree.run_with_timeout(
             [mise, "which", "chezmoi"],
