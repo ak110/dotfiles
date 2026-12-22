@@ -64,7 +64,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 - runnerで動く担当（IDが`a2-`で始まる）の結果の受け取りと、登録簿の解決（`_agents_server/runner_interleaving_test.py`、`_agents_server/runner_client_test.py`）。
   状態ファイルと案内の記録を使わない。
   `handoff_from`ではIDを変えずに、結果と所有を交代を頼んだ側へ移すため、このモデルの引き取りと後任の予約を通らない。
-  交代の順序は`runner-agent-interleavings`の「交代」の場面が確かめる。
+  `runner-agent-interleavings`の「交代」の場面が確かめるのは、起動したのと同じ会話が頼む交代の順序だけである。
+  所有が別の会話へ移る交代と、前の所有者の待機との重なりは、どちらの網羅検査も確かめない。
 
 ## 検査が働く証拠
 
