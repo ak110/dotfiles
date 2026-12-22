@@ -33,6 +33,7 @@ NETWORK_FAILURE_MARKERS = (
     "unexpected disconnect",
     "The remote end hung up unexpectedly",
     "i/o timeout",
+    "error connecting to ",
 )
 
 _PERMANENT_MARKERS = (
