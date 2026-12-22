@@ -64,6 +64,23 @@ def test_respond_records_transfer_without_ceremony(tmp_path: Path) -> None:
     assert review_table_format.response_state(rows[0]) == "transferred"
 
 
+def test_first_response_records_the_decision_together(tmp_path: Path) -> None:
+    path = tmp_path / "current.exec-review.tsv"
+    for name in ("採用する指摘", "採らない指摘", "採否のない指摘"):
+        review_table.add(path, "1", "exec-review", "file.py", name)
+    adoption = repair_decision()
+    rejection = "採否: 不採用\n理由: 要求外"
+    assert review_table.respond(path, "", "", "", "", "直した", "", 1, corrected_decision=adoption) == 0
+    assert review_table.respond(path, "", "", "", "", "", "要求外", 2, corrected_decision=rejection) == 0
+    rows = review_table.read_rows(path)
+    assert [review_table_format.decision_content(row) for row in rows] == [adoption, rejection, ""]
+    assert [review_table_format.response_state(row) for row in rows[:2]] == ["adopted", "rejected"]
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="一致しない"):
+        review_table.respond(path, "", "", "", "", "直した", "", 3, corrected_decision=rejection)
+    assert path.read_bytes() == before
+
+
 def test_corrects_decision_with_response_only_before_recheck(tmp_path: Path) -> None:
     path = tmp_path / "current.exec-review.tsv"
     review_table.add(path, "1", "exec-review", "file.py", "挙動が違う")

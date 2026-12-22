@@ -15,7 +15,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 from agent_toolkit._agents_server import plugin_root, retained_results, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
-lazy from agent_toolkit._atk import config_resolution, usage_control
+lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
 lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
 _ROLE = "allocation-review"
@@ -57,7 +57,7 @@ def _begin(process: str) -> bool:
     review = store.automatic_review()
     now = store.now()
     if review.failures > 0 and not review.stopped_on and (review.retry_after is None or now >= review.retry_after):
-        usage_control.refresh_review_inputs()
+        usage_materials.refresh_review_inputs()
         if not usage_control.review_due():
             return False
     snapshot = store.snapshot()
@@ -76,7 +76,7 @@ def _reset_choice() -> tuple[str, float, bool] | None:
     if isinstance(count, int | float) and not isinstance(count, bool) and count <= 0:
         return None
     identity = account.removeprefix("codex:")
-    end = usage_control.codex_weekly_end(identity)
+    end = usage_materials.codex_weekly_end(identity)
     if end is None:
         return None
     return identity, end, usage_control.reset_held(identity, end)

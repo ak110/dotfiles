@@ -9,7 +9,6 @@ from agent_toolkit._common.bash_invocations import (
     BashInvocation,
     extract_bash_effects,
     extract_bash_invocations,
-    is_unknown_word,
 )
 from agent_toolkit._common.shell_segments import skip_env_assignments
 
@@ -47,8 +46,6 @@ def bash_invocation_cwds(
             continue
         change = resolve_cwd_change(list(invocation.segment.tokens), current)
         if change is not None:
-            if invocation.unknown_word_sources and is_unknown_word(change.unresolved_expression or ""):
-                change = dataclasses.replace(change, unresolved_expression=invocation.unknown_word_sources[0][1])
             positions[scope] = change
 
 

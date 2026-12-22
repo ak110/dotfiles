@@ -25,15 +25,14 @@ writes_worktree: false
 
 ## `atk`の呼び方
 
-終了コードと警告を受け取るため、`atk`は`--help`・`wi show`・`tell --status`・`config allocation`でも単独で呼ぶ。
-`2>&1`・パイプ（`| head`・`| tail`など）・リダイレクト（`>`など）は付けない（`agent-toolkit:run-commands/SKILL.md`「`atk`の呼び出し」）。
+`agent-toolkit:run-commands/SKILL.md`「`atk`の呼び出し」に従う。
 
-- WIの絞り込みや部分参照はパイプの代わりにオプションを使う。
+- WIの絞り込みや部分参照はオプションを使う。
   一覧は`atk wi list --skip-pull --summary-only`（件数は`--count`）、検索は`atk wi grep --skip-pull --state all -F "<語>"`を使う。
-  特定節の参照は`atk wi show <ファイル名> --skip-pull --section <見出し>`を単独で呼ぶ。
-- 標準出力と標準エラーの合計が49,152バイトを超える長い出力は、`atk`が自動保存先のパスと行数を示す。
+  特定節の参照は`atk wi show <ファイル名> --skip-pull --section <見出し>`を使う。
+- 単独で呼んだ出力が標準エラーとの合計で49,152バイトを超えると、`atk`が自動保存先のパスと行数を示す。
   示されたファイルを行範囲で読み、直接表示された部分も確かめる。
-- `atk lane delete`は`--json`を受け付けない（終了コード2）ため、`atk lane delete --list --summary`だけを単独で呼ぶ。
+- `atk lane delete`は`--json`を受け付けない（終了コード2）ため、`atk lane delete --list --summary`を使う。
   割当ごとの1行JSONから登録数と`integration_phase`（`finalized`の数など）を集計する。
 
 ## 点検と処置

@@ -579,7 +579,7 @@ def _review_wi_record_error(reason: str) -> LaunchInputError:
     return LaunchInputError(
         f"exec-reviewの起動入力が不成立です: `WI記録`: {reason}。委譲先は起動していない。",
         next_action=(
-            "`WI記録`の値または絶対パスで渡すUTF-8の記録に、対象のWIファイル名だけを書く。"
+            "`WI記録`の値または絶対パスで渡すUTF-8の記録に、対象のWIのファイル名か絶対パスだけを書く。"
             "複数の名前は読点か空白で区切る。説明を併記する場合は行頭に `対象WI:` を置いた1行に"
             "対象のファイル名だけを書き、説明は別の行に置いて `start` を再発行する"
         ),
@@ -589,7 +589,12 @@ def _review_wi_record_error(reason: str) -> LaunchInputError:
 def _review_wi_record_names(record: str, *, allow_notes: bool) -> set[str]:
     value = record.strip()
     path = pathlib.Path(value)
-    if "\n" not in value and "\r" not in value and path.is_absolute():
+    if (
+        "\n" not in value
+        and "\r" not in value
+        and path.is_absolute()
+        and not any(_REVIEW_WI_NAME.fullmatch(pathlib.Path(item).name) for item in _REVIEW_WI_SEPARATOR.split(value))
+    ):
         if not path.is_file():
             raise _review_wi_record_error(f"通常ファイルを参照できない: {path}")
         try:
@@ -605,7 +610,10 @@ def _review_wi_record_names(record: str, *, allow_notes: bool) -> set[str]:
         raise _review_wi_record_error(Check.MISTAKE.explain("`対象WI:` の行が重複している"))
     if targets and not targets[0]:
         raise _review_wi_record_error(Check.MISTAKE.explain("`対象WI:` の行が空"))
-    names = _REVIEW_WI_SEPARATOR.split(targets[0] if targets else record.strip())
+    names = [
+        path.name if (path := pathlib.Path(item)).is_absolute() else item
+        for item in _REVIEW_WI_SEPARATOR.split(targets[0] if targets else record.strip())
+    ]
     if any(_REVIEW_WI_NAME.fullmatch(name) is None for name in names):
         if allow_notes and not targets:
             return set()

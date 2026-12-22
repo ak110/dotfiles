@@ -1,14 +1,11 @@
-"""未完了の背景Bashが書き込む出力ファイルを、transcriptの起動記録から求める。"""
+"""背景Bashの完了通知を、起動した呼び出しの結果として受け取る。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
 import pathlib
 import re
 
-lazy from agent_toolkit._common import background_output, session_state, transcript
-lazy from agent_toolkit._common.shell_segments import split_bash_segments
-lazy from agent_toolkit._common.shell_tokens import split_words
-lazy from agent_toolkit._hooks import background_tasks as _background_tasks
+lazy from agent_toolkit._common import session_state, transcript
 lazy from agent_toolkit._hooks import transcript_scan as _transcript_scan
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_ID_RE, _TASK_NOTIFICATION_RE, _TOOL_USE_ID_RE
 
@@ -16,84 +13,6 @@ _PENDING_COMPLETION = "pending_bash_completion_prompt"
 _STATUS_RE = re.compile(r"<status>(completed|failed)</status>")
 _OUTPUT_RE = re.compile(r"<output-file>([^<]+)</output-file>")
 _EXIT_RE = re.compile(r"<summary>[^\n]*?exit code ([0-9]+)\)?</summary>")
-_READ_COMMANDS = frozenset({"cat", "head", "less", "more", "sed", "tail", "wc", "grep", "rg"})
-# 引用符・逆斜線・制御文字・非ASCIIを除く印字可能なASCII。JSONの文字列へ書いても同じバイト列のまま残る。  pyfltr: allow-comment
-_VERBATIM_PATH_RE = re.compile(r"[\x20\x21\x23-\x5b\x5d-\x7e]+")
-
-
-def command_reads_path(command: str, paths: set[str]) -> bool:
-    return bool(paths) and any(token in paths for token in _read_operands(command))
-
-
-def reads_pending_output(command: str, transcript_path: str, session_id: str) -> bool:
-    """コマンドが未完了の背景Bashの出力ファイルを読むかを返す。  pyfltr: allow-comment
-
-    出力パスは記録の本文の絶対パスに限るため、読み取りの引数に絶対パスがないか、
-    どの引数も記録のバイト列に現れなければ、記録を解釈せずに偽を返す。
-    大きな記録でBashのたびに全体を解釈する所要を、出力ファイルを読む呼び出しだけに限るためである。
-    """
-    operands = {token for token in _read_operands(command) if token.startswith("/")}
-    if not operands or _absent_from_record(operands, transcript_path):
-        return False
-    return command_reads_path(command, pending_task_output_paths(transcript_path, session_id))
-
-
-def _read_operands(command: str) -> list[str]:
-    operands: list[str] = []
-    for segment in split_bash_segments(command):
-        try:
-            tokens = split_words(segment)
-        except ValueError:
-            continue
-        if tokens and pathlib.PurePath(tokens[0]).name in _READ_COMMANDS:
-            operands.extend(tokens[1:])
-    return operands
-
-
-def _absent_from_record(operands: set[str], transcript_path: str) -> bool:
-    """JSONの文字列で書き換わらない文字だけのパスが、どれも記録にないと確かめられたときだけ真を返す。  pyfltr: allow-comment"""
-    if not all(_VERBATIM_PATH_RE.fullmatch(operand) for operand in operands):
-        return False
-    data = transcript.read_transcript_bytes(transcript_path)
-    return data is not None and not any(operand.encode("ascii") in data for operand in operands)
-
-
-def pending_bash_task_ids(transcript_path: str, session_id: str) -> set[str]:
-    entries = _transcript_scan.read_transcript_entries_cached(transcript_path)
-    launched, completed, _host_reported = _background_tasks.describe_pending_background_entries(
-        entries,
-        session_id,
-        kinds=("bash",),
-        transcript_path=transcript_path,
-    )
-    pending_tool_use_ids = launched - completed
-    task_map = _background_tasks.collect_background_task_id_tool_use_ids(entries)
-    return {task_id for task_id, tool_use_ids in task_map.items() if tool_use_ids & pending_tool_use_ids}
-
-
-def pending_task_output_paths(transcript_path: str, session_id: str) -> set[str]:
-    pending_ids = pending_bash_task_ids(transcript_path, session_id)
-    if not pending_ids:
-        return set()
-    entries = _transcript_scan.read_transcript_entries_cached(transcript_path)
-    task_map = _background_tasks.collect_background_task_id_tool_use_ids(entries)
-    launch_tool_use_ids = {tool_use_id for task_id in pending_ids for tool_use_id in task_map.get(task_id, set())}
-    paths: set[str] = set()
-    for entry in entries:
-        message = entry.get("message") if entry.get("type") == "user" else None
-        content = message.get("content") if isinstance(message, dict) else None
-        if not isinstance(content, list):
-            continue
-        for block in content:
-            if (
-                not isinstance(block, dict)
-                or block.get("type") != "tool_result"
-                or block.get("tool_use_id") not in launch_tool_use_ids
-            ):
-                continue
-            for text in _transcript_scan.tool_result_text_blocks(block.get("content")):
-                paths.update(background_output.output_paths(text))
-    return paths
 
 
 def _notification_task(prompt: object) -> str | None:

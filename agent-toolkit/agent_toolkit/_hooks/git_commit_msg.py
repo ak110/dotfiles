@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import pathlib
 import re
@@ -21,7 +22,7 @@ lazy from agent_toolkit._atk import outcome
 lazy from agent_toolkit._common import next_action
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
 lazy from agent_toolkit._git import commit_format
-lazy from agent_toolkit._hooks import commit_delegate_guard
+lazy from agent_toolkit._hooks import commit_delegate_guard, repository_protection
 lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_RECHECK_FIX
 lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
 
@@ -213,6 +214,9 @@ def _delegates_active(original: dict[str, str]) -> bool:
             source="commit_delegate_guard",
         )
         return False
+    if git_command.run(["diff", "--quiet"], None, env=original, check=False, recover_stale_lock=False).returncode == 0:
+        # 未stageの変更がなければ退避は起きず、委譲先が読む内容は変わらない。  # pyfltr: allow-comment
+        return False
     finding = commit_delegate_guard.inspect(worktree, os.environ)
     if finding.warning is not None:
         outcome.report_warning(
@@ -236,6 +240,89 @@ def _delegates_active(original: dict[str, str]) -> bool:
     return True
 
 
+_COMMAND_WRAPPERS = frozenset({"env", "git", "nice", "stdbuf", "sudo", "timeout", "xargs"})
+_SHELLS = frozenset({"bash", "cmd", "dash", "ksh", "powershell", "pwsh", "sh", "zsh"})
+
+
+_POWERSHELL_SWITCHES = ("nologo", "noexit", "noprofile", "noninteractive", "login", "mta", "sta")
+
+
+def _powershell_script(name: str, arguments: list[str]) -> str:
+    """PowerShellのコマンド行に書かれた本文を返す。`-File`と対話の起動は空にする。  pyfltr: allow-comment
+
+    オプションの名前は先頭の一部だけでも通り、名前のない引数は`powershell`では本文、`pwsh`ではファイルになる。
+    """
+    takes_value = False
+    for index, item in enumerate(arguments):
+        if item[:1] not in {"-", "/"}:
+            if takes_value:
+                takes_value = False
+                continue
+            return " ".join(arguments[index:]) if name == "powershell" else ""
+        option = item[1:].lower()
+        following = arguments[index + 1 :]
+        if option and "command".startswith(option):
+            return " ".join(following)
+        if option == "ec" or (option and "encodedcommand".startswith(option)):
+            try:
+                return base64.b64decode("".join(following[:1])).decode("utf-16-le")
+            except ValueError:
+                return ""
+        if option and "file".startswith(option):
+            return ""
+        takes_value = not any(switch.startswith(option) for switch in _POWERSHELL_SWITCHES)
+    return ""
+
+
+def _shell_script(name: str, arguments: list[str]) -> str:
+    """シェルのコマンド行に書かれた本文を返す。本文がなければ空にする。  pyfltr: allow-comment"""
+    if name in {"powershell", "pwsh"}:
+        return _powershell_script(name, arguments)
+    pattern = r"/[ck].*" if name == "cmd" else r"-\w*c"
+    return " ".join(arguments) if any(re.fullmatch(pattern, item, re.IGNORECASE) for item in arguments) else ""
+
+
+def _commit_written_in_shell_command() -> bool:
+    """エージェントのシェルのコマンドに直接書いたcommitかを返す。  pyfltr: allow-comment
+
+    試験やプログラムが一時リポジトリへ作るcommitを、未登録のリポジトリとして止めないために区別する。
+    シェルは最後のコマンドへ自分を置き換えることがあり、その時はGitの親がホストのCLIになる。
+    """
+    git_found = False
+    try:
+        for parent in process_scan.ancestors_of(psutil.Process()):
+            name = parent.name().lower().removesuffix(".exe")
+            git_found = git_found or name == "git"
+            if not git_found or name in _COMMAND_WRAPPERS:
+                continue
+            if name in _SHELLS:
+                return "commit" in _shell_script(name, parent.cmdline()[1:])
+            return name.startswith(("claude", "codex"))
+    except psutil.Error:
+        return False
+    return False
+
+
+def _repository_restricted(original: dict[str, str]) -> bool:
+    """コマンドの文字列から行き先を読めないcommitも、実際の作業ツリーで編集の可否を判定する。  pyfltr: allow-comment"""
+    if not _commit_written_in_shell_command():
+        return False
+    try:
+        worktree = _git_text(original, "rev-parse", "--show-toplevel").strip()
+        restriction = repository_protection.path_restriction(worktree, git_commit=True)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        outcome.report_warning(
+            f"commitするリポジトリの編集の可否を確かめていません: {error}",
+            next_action="`atk config repos list`で登録を確かめてください。",
+            source="repository-protection",
+        )
+        return False
+    if restriction is None:
+        return False
+    next_action.report(Check.AUTHORITY.explain(restriction.body), next_action=restriction.fix or "")
+    return True
+
+
 def has_agent_commit_context() -> bool:
     return bool(os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.HOOKS_ENV))
 
@@ -248,7 +335,11 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
         refs = sys.stdin.buffer.read()
         status = _forward_existing(name, arguments, directory, original, stdin=refs)
         return status or _check_push(refs, original)
-    if name == "pre-commit" and has_agent_commit_context() and _delegates_active(original):
+    if (
+        name == "pre-commit"
+        and has_agent_commit_context()
+        and (_repository_restricted(original) or _delegates_active(original))
+    ):
         return 1
     status = _forward_existing(name, arguments, directory, original)
     if status:
