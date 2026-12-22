@@ -6,15 +6,18 @@ AWIの原因分析の保存時の検査（`_plan/structure/sections_bugs.py`）�
 
 import re
 
-ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出", "確認項目", "文書")
+ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出")
 
 NOT_ADOPTED_KINDS = ("非欠陥", "被覆", "所有範囲外", "見送り")
 
 UNRESOLVED_KIND = "引き継ぎ"
 
-RETIRED_KINDS = ("手順", "処置済み")
+_RULE_TEXT_KINDS = ("確認項目", "文書")
+
+RETIRED_KINDS = ("手順", "処置済み", *_RULE_TEXT_KINDS)
 """区分から外した語。`手順`は後に残る成果物を名指さずに書けたため、
 `処置済み`は何も変えずに再発防止を見送る報告に使われたため外した。
+`確認項目`と`文書`は、条文を1つ足せば欄が埋まり、規範を増やし続けたため外した。
 
 保存済みの記録の読み取りと、原因分析を変えない編集では受け付ける。 pyfltr: allow-comment
 """
@@ -23,7 +26,9 @@ PREVENTION_KINDS = (*ADOPTED_KINDS, *NOT_ADOPTED_KINDS, UNRESOLVED_KIND)
 
 # 語の直後を区切りに限り、「設計書」「文書化」のような語の一部の一致を除く。  pyfltr: allow-comment
 _KIND_HEAD = re.compile(
-    "(?:" + "|".join(re.escape(kind) for kind in sorted(PREVENTION_KINDS, key=len, reverse=True)) + r")(?=$|[\s:：、。,（(*_`])"
+    "(?:"
+    + "|".join(re.escape(kind) for kind in sorted((*PREVENTION_KINDS, *_RULE_TEXT_KINDS), key=len, reverse=True))
+    + r")(?=$|[\s:：、。,（(*_`])"
 )
 _LEADING_DECORATION = " \t　*_`~"
 
@@ -35,7 +40,7 @@ KINDS_GUIDANCE = (
     + f"、調査へ引き継ぐ場合は`{UNRESOLVED_KIND}`で始める。"
     + "・".join(f"`{kind}`" for kind in ("被覆", UNRESOLVED_KIND))
     + "には所在（WIのファイル名、7桁以上の16進のcommitのOID、原稿キーの参照`{{key:<キー名>}}`のどれか）を添える。"
-    "複数の策は`自動検出: <策>。文書: <策>`のように策ごとに語を置く"
+    "複数の策は`原因の除去: <策>。自動検出: <策>`のように策ごとに語を置く"
     "（定義元は`agent-basics:bugfix/references/prevention-and-ci.md`「`再発防止:`の行」）"
 )
 
@@ -67,7 +72,7 @@ def temporary_only(text: str) -> bool:
     target = r"(?:dir-\d+|directive|判断記録|一時メモ|作業メモ|会話内の約束|暫定指示)"
     action = r"(?:記録|登録|保存|申し送|引き継|残す|残した|伝え|共有|追記)"
     for kind, summary in _segments(text) or ():
-        if kind not in ADOPTED_KINDS:
+        if kind not in (*ADOPTED_KINDS, *_RULE_TEXT_KINDS):
             continue
         for clause in re.split(r"[。、;；\n]", summary):
             plain = re.sub(r"[（(][^（）()]*[）)]", "", clause)
