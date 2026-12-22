@@ -49,17 +49,11 @@ class TestImageConversionBackupRetention:
         assert (tmp_path / "bk" / "sample.zip").exists()
         assert not trashed
 
-    def test_completely_broken_image_is_skipped_as_non_image(
+    def test_unreadable_image_is_kept_and_retains_backup(
         self,
         tmp_path: pathlib.Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """完全に破損した PNG はシグネチャ判定で非画像と扱われ、削除・失敗集計の対象外となる。
-
-        `PIL.Image.open()` のシグネチャ判定で読み込めないファイルは
-        非画像扱いでイベント非記録・削除なしとなる。
-        失敗集計が空になるためバックアップは `send2trash` でゴミ箱送りされる。
-        """
         trashed: list[str] = []
         monkeypatch.setattr(
             "pytools.repack_archive.send2trash.send2trash",
@@ -71,9 +65,8 @@ class TestImageConversionBackupRetention:
             zf.writestr("readme.txt", b"hello")
         exit_code = _run_main(monkeypatch, [str(archive)])
         assert exit_code == 0
-        # 失敗が無いためバックアップはゴミ箱送りされる
-        assert len(trashed) == 1
-        assert trashed[0].endswith("sample.zip")
+        assert not trashed
+        assert (tmp_path / "bk" / "sample.zip").exists()
 
         entries = _zip_entries(tmp_path / "sample.zip")
         assert "readme.txt" in entries
