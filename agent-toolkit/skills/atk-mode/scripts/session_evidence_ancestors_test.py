@@ -253,62 +253,9 @@ def test_delegation_record_rejects_unresolved_relationship(
     assert "--claude-session-id" in events[0]["next_action"]
 
 
-@pytest.mark.parametrize("owner", [None, "mcp-private-identity", "missing-owner"])
-def test_owner_session_failure_keeps_identity_private(
-    record_roots: tuple[pathlib.Path, pathlib.Path],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    owner: str | None,
-) -> None:
-    del record_roots
-    if owner is None:
-        monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    else:
-        monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", owner)
-    assert evidence.main(["--owner-session", "--user-events"]) == 2
-    output = capsys.readouterr().out
-    assert owner is None or owner not in output
-    assert "--transcript" in output
-
-
-def test_owner_session_matches_explicit_record(
-    record_roots: tuple[pathlib.Path, pathlib.Path],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """所有ルートから得るユーザー発話のrecordとlineを直接指定とそろえる。"""
-    claude, _ = record_roots
-    path = _claude_record(claude, "root")
-    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root")
-    assert evidence.main(["--owner-session", "--user-events"]) == 0
-    events = read_jsonl(capsys, raw=True)
-    assert evidence.main(["--transcript", str(path), "--user-events"]) == 0
-    assert [item for item in events if item["kind"] != "record-provenance"] == read_jsonl(capsys, raw=True)
-
-
-def test_owner_session_rejects_multiple_records(
-    record_roots: tuple[pathlib.Path, pathlib.Path],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    claude, _ = record_roots
-    path = _claude_record(claude, "duplicate")
-    other = claude / "projects" / "another" / path.name
-    other.parent.mkdir(parents=True)
-    other.write_bytes(path.read_bytes())
-    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "duplicate")
-    assert evidence.main(["--owner-session", "--user-events"]) == 2
-    events = read_jsonl(capsys, raw=True)
-    assert len(events) == 1 and events[0]["kind"] == "error"
-    assert "duplicate" not in events[0]["text"]
-    assert str(path) in events[0]["next_action"] and str(other) in events[0]["next_action"]
-
-
-@pytest.mark.parametrize("source", [["--owner-session"], ["--delegation-record", "root"]])
-def test_implicit_source_rejects_another_source(
+def test_delegation_record_rejects_another_source(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
-    source: list[str],
 ) -> None:
-    assert evidence.main([*source, "--transcript", str(tmp_path / "record.jsonl"), "--user-events"]) == 2
+    assert evidence.main(["--delegation-record", "root", "--transcript", str(tmp_path / "record.jsonl"), "--user-events"]) == 2
     assert read_jsonl(capsys, raw=True)[0]["kind"] == "error"

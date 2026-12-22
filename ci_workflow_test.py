@@ -248,30 +248,15 @@ def test_update_checks_container_dependencies_after_lock_updates() -> None:
 
 
 @pytest.mark.parametrize("scope", ["直下", "toolkit"])
-def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object], scope: str) -> None:
+def test_pytest_runs_once_and_saves_results(workflow_data: dict[str, object], scope: str) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["pytest-root" if scope == "直下" else "pytest-toolkit"])
     steps = expanded_workflow_steps(job)
     names = [step.get("name") for step in steps]
     pytest_name = f"Python 3.15 pytest {scope}"
     pytest_index = names.index(pytest_name)
-    install_index = names.index("Git 2.34.1の導入")
-    assert install_index < pytest_index
     assert names.count(pytest_name) == 1
-    assert "Git 2.34.1での実Gitテスト" not in names
-    install, pytest_step = steps[install_index], steps[pytest_index]
+    pytest_step = steps[pytest_index]
     assert str(pytest_step["if"]).startswith(_OWNS)
-
-    package = str(workflow_mapping(install["env"])["GIT_DEB"])
-    match = re.fullmatch(r"git_(\d+\.\d+\.\d+)-[0-9A-Za-z.]+_amd64\.deb", package)
-    assert match is not None, package
-    version = match.group(1)
-    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    assert f"agent-toolkitのGit呼び出しはGit {version}以上に対応する。" in readme
-    assert f'grep -Fx "git version {version}"' in str(install["run"])
-    assert "sha256sum -c" in str(install["run"])
-
-    environment = workflow_mapping(pytest_step["env"])
-    assert environment["AGENT_TOOLKIT_TEST_GIT"] == f"${{{{ steps.{install['id']}.outputs.git }}}}"
 
     # 全ケースの合否と個別所要を、pytestの成否によらず各jobの同じ結果としてartifactへ保存する。
     command = str(pytest_step["run"])

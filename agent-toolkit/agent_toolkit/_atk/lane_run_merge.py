@@ -16,7 +16,7 @@ from agent_toolkit._atk.wi import branches, frontmatter, user_comment
 from agent_toolkit._common import private_notes
 
 _SHARED_BRANCHES = frozenset({"main", "master", "develop"})
-_BUG_RECORDS = ("類似見直し", "再発防止")
+_PREVENTION_LINE = re.compile(r"^[\s*+`-]*再発防止[*`]*[:：]", re.MULTILINE)
 _REASON_LENGTH = 200
 _EVIDENCE_HEADING = re.compile(r"^## +(.*(?:検証|レビュー|原因分析).*?)\s*$", re.MULTILINE)
 
@@ -55,10 +55,8 @@ def preflight(text: str, worktree: pathlib.Path, base_branch: str) -> tuple[str,
         raise _Excluded(f"merge_branchが共有ブランチ: {branch}")
     if user_comment.has_user_comment(text):
         raise _Excluded("ユーザーコメントがある")
-    if data.get("kind") == "bug" and (
-        missing := [name for name in _BUG_RECORDS if not re.search(rf"^[\s*+`-]*{name}[*`]*[:：]", body, re.MULTILINE)]
-    ):
-        raise _Excluded(f"不具合の記録の行がない: {'・'.join(missing)}")
+    if data.get("kind") == "bug" and not _PREVENTION_LINE.search(body):
+        raise _Excluded("不具合の記録の行がない: 再発防止")
     return branch, body
 
 

@@ -55,10 +55,9 @@ _RECOVERY_GUIDANCE = (
 )
 _FIX_FORMAT_NEXT_ACTION = f"表を次の形式へ直して再実行する。{_RECOVERY_GUIDANCE}"
 _FIX_ROW_NEXT_ACTION = "`atk review-table show <PATH>`で該当行を確認し、表を直して再実行する"
-SIMILAR_REVIEW_LABEL = "類似見直し完了件数:"
 ACCEPTANCE_RESULT_LABEL = "検収結果:"
 CAUSE_AXES_LABEL = "同じ原因の軸:"
-LEGACY_RESPONSE_LABELS = ("違反を確認した規定:", SIMILAR_REVIEW_LABEL, "採用する修正範囲:", "採用しない修正方針:")
+LEGACY_RESPONSE_LABELS = ("違反を確認した規定:", "採用する修正範囲:", "採用しない修正方針:")
 RESPONSE_LABELS = (*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL)
 NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
 DECISION_MAKER_VALUES = ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当")

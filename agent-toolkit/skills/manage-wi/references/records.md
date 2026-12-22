@@ -22,7 +22,9 @@ GLATasksの方針を確かめるUWI（`source: glatasks`）は、回答が付く
 
 1. `atk wi show <UWI> --pull`で回答を取得し、`atk wi start-processing <UWI>`で押さえる。
 2. 自由記入が上の「回答済みUWIの取り込み」の対象に当たる時は、返事の前に別の担当に調べさせる。
-   追加質問や認識差が残る場合は同UWIスレッドで返事・聞き直しを行い、確定した場合は継続方針を成果物または記録用AWIへ反映したうえで`atk wi adopt`/`reject`に`--reply`と`--answer-dispositions`を添えて閉じる。
+   追加質問や認識差が残る場合は同UWIスレッドで返事・聞き直しを行う。
+   確定した場合（ユーザーの質問に答え、残る判断がない場合を含む）は継続方針を成果物または記録用AWIへ反映したうえで`atk wi adopt`/`reject`に`--reply`と`--answer-dispositions`を添えて閉じる。
+   `--reply`の答えは、閉じた後もユーザーが確認するか返信するまで`atk serve`の判断待ちに残るため、確認を待たずに閉じてよい。
 3. 元項目の他UWI依存が解消していれば`atk wi start-processing`で未完了工程を再開する。
 
 ## `atk run-skill`の過去の実行のUWI

@@ -1,8 +1,4 @@
-"""`worktrees.list_worktrees`が実Gitの登録を、Gitの版によらず元の登録と一致する形で復元することを確かめる。
-
-環境変数`AGENT_TOOLKIT_TEST_GIT`で最低版のGitを指定すると、同じテストを最低版で実行できる
-（`agent_toolkit/_testing/isolation.py`）。
-"""
+"""`worktrees.list_worktrees`が実Gitの登録を、Gitの版によらず元の登録と一致する形で復元することを確かめる。"""
 
 import os
 import pathlib
@@ -212,10 +208,7 @@ def test_reftable_registry_uses_git_head_and_preserves_ownership_checks(
 ) -> None:
     repo = tmp_path / "reftable repository"
     repo.mkdir()
-    init = git_repository.run_git(repo, "init", "--ref-format=reftable", "--initial-branch=main", check=False)
-    if init.returncode == 129 and "ref-format" in init.stderr:
-        pytest.skip("Git does not support reftable")
-    assert init.returncode == 0, init.stderr
+    git_repository.run_git(repo, "init", "--ref-format=reftable", "--initial-branch=main")
     git_repository.commit_all(repo, "initial")
     linked = tmp_path / "linked tree"
     detached = tmp_path / "detached tree"
@@ -254,10 +247,7 @@ def test_reftable_registry_uses_git_head_and_preserves_ownership_checks(
 def test_reftable_preserves_raw_posix_worktree_paths(tmp_path: pathlib.Path) -> None:
     repo = tmp_path / os.fsdecode(b"main\r\xff")
     repo.mkdir()
-    init = git_repository.run_git(repo, "init", "--ref-format=reftable", "--initial-branch=main", check=False)
-    if init.returncode == 129 and "ref-format" in init.stderr:
-        pytest.skip("Git does not support reftable")
-    assert init.returncode == 0, init.stderr
+    git_repository.run_git(repo, "init", "--ref-format=reftable", "--initial-branch=main")
     git_repository.commit_all(repo, "initial")
     linked = tmp_path / os.fsdecode(b"linked\r\xfe")
     git_repository.run_git(repo, "worktree", "add", "-b", "topic", str(linked))

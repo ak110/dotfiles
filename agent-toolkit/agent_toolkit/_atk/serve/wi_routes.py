@@ -595,6 +595,14 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         )
         return quart.jsonify(changed=changed, state=saved["state"], entry=saved)
 
+    @app.post("/api/entries/confirm-reply")
+    async def confirm_reply() -> quart.Response:
+        keys = {"filename", "expected_content"}
+        data = _json_object(await _request_json(), allowed=keys, required=keys)
+        filename, expected = _specified_string(data, "filename"), _specified_string(data, "expected_content")
+        assert filename is not None and expected is not None
+        return quart.jsonify(changed=await workers.run(ops.confirm_reply, filename, expected))
+
     transition_specs = {
         "start-processing": {"filenames", "target_repo", "state"},
         "return-to-inbox": {"filenames", "target_repo", "state"},

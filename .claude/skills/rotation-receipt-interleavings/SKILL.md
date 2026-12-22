@@ -1,5 +1,5 @@
 ---
-verified-digest: 04337afa5972bd4da6184d61a7b40e0ef609209672fa081f77b1f38a743c2cf0
+verified-digest: da561460f9d02a19becb454e6c1dc990c14834017e42095ac168e3c02d0880a9
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -57,6 +57,8 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   `service_handoff.py`の、中間の子の稼働の判定と、破棄済みの子を除く判定は試験で確かめていない。
 - 複数の世代からの引き取り（`_agents_server/service_handoff_lineage_test.py`、`_agents_server/delegation_ownership_test.py`）。
 - 対象のない時の引き取りの案内（`_agents_server/delegation_ownership_test.py`、`_agents_server/service_handoff_collection_test.py`）。
+- 実行中の担当への追送を、同じ所有者の別の会話が持つ時の届け先（`_agents_server/service_running_owner_send_test.py`）。
+- 引き継ぎの起動が後任を作る前に失敗した時の、失敗と成否不明の区分（`_agents_server/service_handoff_failure_test.py`）。
 - 自動再開の待ちを確かめる間隔（`_agents_server/service_context_test.py`）。
 - 書き手が落ちて残った担当を待機の対象から外す判定と、引き継ぎの起動の失敗の記録（`_agents_server/delegation_flow_e2e_test.py`、`_agents_server/service_handoff_test.py`）。
 - runnerで動く担当（IDが`a2-`で始まる）の結果の受け取りと、登録簿の解決（`_agents_server/runner_interleaving_test.py`、`_agents_server/runner_client_test.py`）。

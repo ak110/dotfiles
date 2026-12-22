@@ -60,6 +60,8 @@ from pytools._internal import (
     setup_codex_links,
     setup_commit_hook,
     setup_desktop_commander_mcp,
+    setup_git_linux,
+    setup_git_windows,
     setup_herdr_cli,
     setup_media_remote,
     setup_mise,
@@ -305,6 +307,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(
         _CODEX_LOGS, restore_codex_logs.run, after=(_CODEX_LINKS,), platforms=_LINUX, host_resources=True, full_only=True
     ),
+    _StepSpec("Git の版の確認 (Linux)", setup_git_linux.run, platforms=_LINUX),
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
     # miseと開発環境が導入するprekを使う。  pyfltr: allow-comment
     _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE,)),
@@ -363,6 +366,8 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("SendTo ショートカット (Windows)", setup_sendto_shortcuts.run, platforms=_WINDOWS),
     _StepSpec("メディアリモコン自動起動 (Windows/media_remote)", setup_media_remote.run, platforms=_WINDOWS),
     _StepSpec("dotfilesプラグインの反映", apply_dotfiles_plugins.run, after_all_preceding=True),
+    # Gitを使う他の工程が全て終わってから更新する。  pyfltr: allow-comment
+    _StepSpec("Git の更新 (Windows)", setup_git_windows.run, after_all_preceding=True, platforms=_WINDOWS),
     # bootstrapが止めたタスクを、miseの更新（mise.exeの`winget upgrade`）を含む他の工程の後に再開する。  pyfltr: allow-comment
     _StepSpec(
         "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",

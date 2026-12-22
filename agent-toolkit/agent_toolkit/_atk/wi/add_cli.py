@@ -20,7 +20,7 @@ from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_correction import warn_missing_analysis
-from agent_toolkit._atk.wi.add_question_review import validate_question_review
+from agent_toolkit._atk.wi.add_question_review import REVIEW_KEY, review_question
 from agent_toolkit._atk.wi.add_reports import (
     print_body_length,
     print_deferral_candidates,
@@ -47,6 +47,7 @@ from agent_toolkit._atk.wi.constants import (
 )
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
+from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
 
@@ -228,7 +229,7 @@ def _cmd_add(
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
     drafts: list[str | None] = [*_draft_sources(body_files)] if body_files and len(messages) > 1 else [None] * len(messages)
-    for message, draft in zip(messages, drafts, strict=True):
+    for index, (message, draft) in enumerate(zip(messages, drafts, strict=True)):
         try:
             if is_agent_environment() and _user_comment.has_reserved_heading(message):
                 raise WebInputError(
@@ -236,9 +237,11 @@ def _cmd_add(
                     next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
-            validate_question_review(
+            review = review_question(
                 frontmatter, entry_type=args.type, question_type=args.question_type, source=args.source, scope=args.scope
             )
+            if review is not None and (parsed := parse_frontmatter(message)) is not None:
+                messages[index] = serialize_frontmatter({**parsed[0], REVIEW_KEY: review}, parsed[1])
             if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, draft)) is not None:
                 timings.add(timing)
             print_body_length(body, draft)

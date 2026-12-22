@@ -2,7 +2,6 @@ import json
 import pathlib
 
 import pytest
-import session_review_evidence as evidence
 import session_review_prepare as prepare
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.session_review_prepare_support import _FIXED_NOW, _bundle_rows, _work_dir
@@ -47,10 +46,7 @@ def _assert_prepare(args: list[str], tmp_path: pathlib.Path, capsys: pytest.Capt
     assert _REFLECTION in reported[0]["text"] and _IMPROVEMENT in reported[0]["text"]
     if long:
         assert "振り返り候補: 箇条書き内のコード" not in reported[0]["text"]
-    assert evidence.main([*args, "--reported-improvements"]) == 0
-    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [row["text"] for row in lines if row["kind"] == "reported-improvement"] == [_IMPROVEMENT]
-    assert [row["text"] for row in lines if row["kind"] == "reported-reflection-candidate"] == [_REFLECTION]
+    assert reported[0]["reported_improvements"] == [_IMPROVEMENT]
 
 
 @pytest.mark.parametrize("mode", ["ordinary", "send"])

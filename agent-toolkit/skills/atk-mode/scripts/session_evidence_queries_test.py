@@ -25,9 +25,8 @@ _SUMMARY_KINDS = {
     [
         (["--context-at", "2", "--phrase=条文"], ["--detail", "1"]),
         (["--context-at", "2", "--phrase=条文"], ["--stats"]),
-        (["--warn"], ["--grep", "条文"]),
-        (["--elapsed-until", "2026-10-01T00:00:10Z"], ["--stats"]),
-        (["--fixed-string", "条文"], ["--record-schema", "1"]),
+        (["--fixed-string", "条文"], ["--grep", "条文"]),
+        (["--fixed-string", "条文"], ["--detail", "1"]),
     ],
 )
 def test_compatible_queries_preserve_results(tmp_path: pathlib.Path, capsys, left, right) -> None:

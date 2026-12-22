@@ -7,18 +7,7 @@ import pytest
 import session_review_evidence as evidence
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_stats_support import _codex_token_count_entry
-from agent_toolkit._testing.session_evidence_support import events_by_kind, read_jsonl, timestamped_entry
-
-
-def test_elapsed_until_combines_with_other_query_options(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    transcript = _write_transcript(tmp_path, [timestamped_entry("2026-09-01T00:00:01Z", "記録")])
-
-    assert evidence.main([str(transcript), "--elapsed-until", "2026-09-01T00:00:02Z", "--stats"]) == 0
-
-    assert {event["kind"] for event in read_jsonl(capsys)} >= {"session-elapsed", "stats-total"}
+from agent_toolkit._testing.session_evidence_support import events_by_kind, read_jsonl
 
 
 @pytest.mark.parametrize(

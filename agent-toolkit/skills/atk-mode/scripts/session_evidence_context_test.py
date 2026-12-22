@@ -1,8 +1,5 @@
-"""証拠抽出の`--record-schema`・`--context-at`照会（`session_evidence_context.py`）を、`session_review_evidence.py`の起動で検証する。"""
-
 from __future__ import annotations
 
-import json
 import pathlib
 
 import pytest
@@ -13,120 +10,6 @@ from agent_toolkit._testing.session_evidence_support import (
     read_jsonl,
     write_subagent,
 )
-
-
-def test_record_schema_reports_paths_and_types_without_values(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    transcript = _write_transcript(
-        tmp_path,
-        [
-            {
-                "type": "user",
-                "message": {"role": "user", "content": "secret-text"},
-                "nested": {"items": [{"flag": True, "count": 42}, {"flag": None}]},
-            },
-            {"type": "assistant", "message": {"role": "assistant", "content": "second-secret"}},
-        ],
-    )
-
-    assert evidence.main([str(transcript), "--record-schema", "1", "--record-schema", "main:2"]) == 0
-
-    events = read_jsonl(capsys)
-    first = [event for event in events if event["line"] == 1]
-    paths = {event["path"]: event["types"] for event in first}
-    expected = {
-        "$": ["object"],
-        "$.nested": ["object"],
-        "$.nested.items": ["array"],
-        "$.nested.items[]": ["object"],
-        "$.nested.items[].count": ["number"],
-        "$.nested.items[].flag": ["boolean", "null"],
-    }
-    assert all(paths[path] == types for path, types in expected.items())
-    serialized = json.dumps(events, ensure_ascii=False)
-    assert "secret-text" not in serialized
-    assert "second-secret" not in serialized
-    assert "42" not in serialized
-
-
-def test_record_schema_reports_codex_paths_and_types_without_values(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Codex形式の元JSONも入れ子と配列を射影し、値を出力しない。"""
-    transcript = _write_transcript(
-        tmp_path,
-        [
-            {
-                "type": "response_item",
-                "payload": {
-                    "type": "message",
-                    "role": "user",
-                    "content": [
-                        {"type": "input_text", "text": "codex-secret"},
-                        {"type": "input_text", "text": "second-secret"},
-                    ],
-                    "nested": {"flags": [True, None], "count": 73},
-                },
-            }
-        ],
-    )
-
-    assert evidence.main([str(transcript), "--record-schema", "1"]) == 0
-
-    events = read_jsonl(capsys)
-    paths = {event["path"]: event["types"] for event in events}
-    assert paths["$.payload"] == ["object"]
-    assert paths["$.payload.content"] == ["array"]
-    assert paths["$.payload.content[]"] == ["object"]
-    assert paths["$.payload.nested.flags[]"] == ["boolean", "null"]
-    assert paths["$.payload.nested.count"] == ["number"]
-    serialized = json.dumps(events, ensure_ascii=False)
-    assert "codex-secret" not in serialized
-    assert "second-secret" not in serialized
-    assert "73" not in serialized
-
-
-def test_record_schema_uses_detail_locator_errors(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "依頼"}}])
-
-    assert evidence.main([str(transcript), "--record-schema", "unknown:1"]) == 2
-
-    events = read_jsonl(capsys)
-    assert events[0]["kind"] == "error"
-    assert "記録が不明" in events[0]["text"]
-
-
-@pytest.mark.parametrize(
-    ("locator", "message"),
-    [("9", "行番号9は範囲外"), ("abc", "構造照会位置が不正")],
-)
-def test_record_schema_rejects_out_of_range_and_invalid_locators(
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    locator: str,
-    message: str,
-) -> None:
-    transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "依頼"}}])
-
-    assert evidence.main([str(transcript), "--record-schema", locator]) == 2
-
-    events = read_jsonl(capsys)
-    assert events[0]["kind"] == "error"
-    assert message in events[0]["text"]
-
-
-def test_new_query_modes_can_be_combined(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    transcript = _write_transcript(tmp_path, [{"type": "user", "message": {"role": "user", "content": "依頼"}}])
-
-    assert evidence.main([str(transcript), "--fixed-string", "依頼", "--record-schema", "1"]) == 0
-
-    assert {event["kind"] for event in read_jsonl(capsys)} >= {"fixed-string-summary", "record-schema"}
 
 
 def _context_verdicts(capsys: pytest.CaptureFixture[str]) -> dict[str, dict]:

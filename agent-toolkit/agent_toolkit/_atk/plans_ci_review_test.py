@@ -74,7 +74,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
         "exec-review",
         "sample.py:1",
         "初回指摘",
-        review_bodies.response_body("修正済み", similar=1),
+        review_bodies.response_body("修正済み"),
         "",
     )
     _review_table.add(
@@ -92,7 +92,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
         "exec-review",
         "sample.py:2",
         f"再帰失敗の指摘（原因commit: {second_cause_oid}）",
-        review_bodies.response_body("2回目の修正済み", similar=2),
+        review_bodies.response_body("2回目の修正済み"),
         "",
     )
     assert _review_table.validate(working) == 0

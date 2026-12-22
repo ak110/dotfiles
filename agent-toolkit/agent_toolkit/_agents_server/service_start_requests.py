@@ -55,6 +55,7 @@ def pre_start_failure(error: Exception, *, stage: str) -> CallToolResult:
 def handoff_failure_diagnostics(response: manager_types.HandoffOutcome) -> list[str]:
     return [
         HANDOFF_FAILED,
+        *([reason] if (reason := response.get("reason")) else []),
         *(
             redact_secrets(f"{item['engine']}:{item['model']}/{item['effort']}: {item['reason']}")
             for item in response.get("excluded_candidates", ())
@@ -119,7 +120,7 @@ def settle_failure(record: service_types.StartRecord, outcome: object) -> servic
     if not isinstance(outcome, CallToolResult) or not outcome.is_error:
         return None
     detail = outcome.structured_content or {}
-    diagnostics = [item.text for item in outcome.content if isinstance(item, TextContent)]
+    diagnostics = [redact_secrets(item.text) for item in outcome.content if isinstance(item, TextContent)]
     if not (isinstance((stage := detail.get(START_NOT_CREATED_KEY)), str) and stage):
         # 作成前と確かめられない誤り応答は成否不明のまま、理由だけを残す。  pyfltr: allow-comment
         return service_types.unknown(record, diagnostics)
@@ -210,6 +211,11 @@ class StartRequests:
 
     async def same_owner(self, recorded: str | None, caller: str | None) -> bool:
         return recorded is not None and caller is not None and await run_file_operation(self._same_owner, recorded, caller)
+
+    async def other_owner_conversations(self, caller: str) -> list[str]:
+        """呼出元と同じ所有者の、呼出元以外の会話。  pyfltr: allow-comment"""
+        owned = await run_file_operation(orchestrator_identity.owner_conversations, caller, self._state_root)
+        return sorted(owned - {caller})
 
     def _same_owner(self, recorded: str, caller: str) -> bool:
         return recorded == caller or recorded in orchestrator_identity.owner_conversations(caller, self._state_root)

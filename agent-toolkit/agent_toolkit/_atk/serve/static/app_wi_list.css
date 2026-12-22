@@ -74,7 +74,7 @@
   border-block-end: 1px solid var(--color-border);
 }
 .wi-screen .entry-row { position: relative; }
-.wi-screen .entry-row:has(.entry-select[data-unanswered-uwi="true"]) {
+.wi-screen .entry-row:has(.entry-select:is([data-unanswered-uwi="true"], [data-unconfirmed-reply="true"])) {
   box-shadow: inset var(--ui-table-rail) 0 var(--color-warning);
 }
 .wi-screen .entry-select { color: var(--color-text); font-size: var(--font-size-body); text-decoration: none; }

@@ -19,7 +19,7 @@ for (const [surface, delegated, tool, shouldDeliver] of [
       for (const purpose of ["作業の途中", "そのまま読んでもらう", "最後の回答には使わない", "最後の回答は通常のテキスト", "自動終了", "kind: completion"]) {
         expect(shown.description).toContain(purpose);
       }
-      expect(shown.description).toMatch(/質問[^。]*ツール一覧[^。]*AskUserQuestion/);
+      expect(shown.description).toMatch(/質問[^。]*承認[^。]*ツール一覧[^。]*AskUserQuestion/);
       expect(shown.description).not.toContain("送信済み");
       expect(shown.description).toContain(original.description);
     } else {
@@ -69,8 +69,8 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
         const notice = context.at(-1) ?? "";
         expect(notice).toMatch(/ツール呼び出しが続く本文.*send_to_user/);
         expect(notice).toContain("最後の回答は通常のテキスト");
-        expect(notice).toContain("送った本文は繰り返さず、以後の結果と残る依頼を書く");
-        expect(notice).toMatch(/質問.*AskUserQuestion/);
+        expect(notice).toContain("送達後は新しい結果とユーザーにしてもらう操作");
+        expect(notice).toMatch(/質問と承認は `AskUserQuestion`、他の最後の回答/);
         expect(notice).toContain(tool);
         if (registered) expect(notice).toContain(`await tools['${tool}']({message})`);
         expect(notice).toContain(registered ? 'source="send-to-user-contract"' : 'source="send-to-user-search"');

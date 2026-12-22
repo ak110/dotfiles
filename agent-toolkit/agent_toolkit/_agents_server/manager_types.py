@@ -159,6 +159,7 @@ class HandoffStarted(Started):
 class HandoffFailed(TypedDict):
     status: Literal["failed"]
     excluded_candidates: list[ExcludedCandidate]
+    reason: NotRequired[str]
 
 
 type HandoffOutcome = HandoffStarted | HandoffFailed
