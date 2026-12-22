@@ -350,9 +350,9 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
     """`atk serve`が見るWI・計画・登録簿・各実行系の会話の記録を`size`件ずつ置く。  pyfltr: allow-comment
 
     WIのrepositoryと、置いたファイルを返す。
+    再開記録は、値で読む版と本文を読む版のどちらでも同じ待ちになるよう、両方の形を固定の文字列で置く。
     """
     from agent_toolkit._common import session_registry  # noqa: PLC0415
-    from agent_toolkit._testing.wi_entry_files import with_observation  # noqa: PLC0415
 
     home, notes = workdir / "home", workdir / "notes"
     stamp = time.time() - 3600
@@ -365,12 +365,12 @@ def _place_serve_records(workdir: pathlib.Path, size: int) -> tuple[pathlib.Path
     for index in range(size):
         session = f"00000000-0000-4000-9000-{index:012d}"
         kind = "uwi" if index % 2 else "awi"
-        text = (
-            f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: inbox\n---\n\n## 質問\n\n{index}\n\n## 回答\n\n"
-        )
+        value = "" if index % 2 else "observation:\n  resume: observe\n  partials: '0'\n"
+        record = "" if index % 2 else "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
         put(
             notes / "2026" / "10" / f"20261001-{index:06d}-001.md",
-            text if index % 2 else with_observation(text),
+            f"---\ntarget_repo: github.com/example/repo\ntype: {kind}\nstate: inbox\n{value}---\n\n"
+            f"## 質問\n\n{index}\n\n## 回答\n\n{record}",
         )
         put(session_registry.registry_directory() / f"{session}.json", "{}\n")
         put(home / ".claude" / "plans" / f"plan-{index:04d}.md", f"# 計画 {index}\n")
