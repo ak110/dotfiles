@@ -66,6 +66,7 @@ _SETTING_USES = {
     "session_review_auto_start": ("run_skill_batchのセッションレビュー起動", "個別の振り返りを自動起動するか決める"),
     "weekly_meta_auto_start": ("weekly_scheduleのmeta起動判定", "週次のメタレビューに資源を使うか決める"),
     "weekly_architecture_auto_start": ("weekly_scheduleの起動判定", "週次の設計の点検に資源を使うか決める"),
+    "weekly_ablation_auto_start": ("weekly_scheduleの起動判定", "週次の指示の削減の試行に資源を使うか決める"),
     "weekly_research_auto_start": ("weekly_scheduleのresearch起動判定", "週次の外部調査に資源を使うか決める"),
     "weekly_research_x_api": ("research_sourcesのX取得判定", "料金の掛かるX APIの利用を明示する"),
     "glatasks_url": ("glatasksとserve.glatasks_routesの接続先", "タスクを取り込むGLATasksサーバーのURLを指定する"),

@@ -11,7 +11,7 @@ from agent_toolkit._common import model_pricing
 from agent_toolkit._common import session_layout as shared_layout
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from wi_stage_costs_test import LANE, ORCHESTRATOR, OTHER_LANE, SUPERVISOR, _register, _rollout, _run, _said, _started
-from wi_stage_costs_use import BASE, DOCUMENT, HELP, OUTPUT, TOOL, UNSPLIT, USES, WAIT, _call
+from wi_stage_costs_use import BASE, DOCUMENT, HELP, OUTPUT, TOOL, UNSPLIT, USES, WAIT, _call, split_document
 
 M = 1_000_000
 BODY = "x" * 4 * M
@@ -131,6 +131,7 @@ def test_the_uses_add_up_to_the_roles_for_each_engine(tmp_path: pathlib.Path, ca
         assert api["known_usd_by_role"][role] > 0
         assert sum(_of(api, engine).values()) == pytest.approx(api["known_usd_by_role"][role])
     assert list(api["known_usd_by_use"]) == list(USES)
+    assert sum(api["known_usd_by_document"].values()) == pytest.approx(sum(api["known_usd_by_use"][DOCUMENT].values()))
 
 
 def test_each_engine_puts_a_read_and_its_rereads_in_one_use(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -232,4 +233,25 @@ def test_a_result_delivered_later_keeps_the_use_of_its_call(tmp_path: pathlib.Pa
     ],
 )
 def test_a_call_is_named_by_what_it_brings(name: str, tool_input: dict[str, Any], expected: tuple[str, bool]) -> None:
-    assert _call(name, tool_input) == expected
+    use, waits = _call(name, tool_input)
+    assert (split_document(use)[0], waits) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "tool_input", "document"),
+    [
+        ("Skill", {"skill": "agent-toolkit:a"}, "skills/a/SKILL.md"),
+        ("Read", {"file_path": "/x/generation-1/agent-toolkit/skills/a/SKILL.md"}, "skills/a/SKILL.md"),
+        ("Bash", {"command": "P=/x/skills; cat $P/a/references/b.md"}, "skills/a/references/b.md"),
+        ("REPL", {"code": "await file(`${R}delegate/references/b.md`).text()"}, "skills/delegate/references/b.md"),
+        ("Read", {"file_path": "/x/skills/delegate/roles/exec.subagent.md"}, "skills/delegate/roles/exec.subagent.md"),
+        ("Read", {"file_path": "/home/u/.claude/rules/a.md.tmpl"}, "rules/a.md"),
+        ("Read", {"file_path": "/repo/AGENTS.md"}, "AGENTS.md"),
+        ("Bash", {"command": "cat skills/a/SKILL.md skills/b/SKILL.md"}, "分けられない複数の手順書"),
+        ("Read", {"file_path": "/repo/a.py"}, None),
+    ],
+)
+def test_the_same_document_has_one_name_wherever_it_is_read(
+    name: str, tool_input: dict[str, Any], document: str | None
+) -> None:
+    assert split_document(_call(name, tool_input)[0])[1] == document
