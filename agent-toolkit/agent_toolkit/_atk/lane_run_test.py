@@ -16,7 +16,6 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import backends, launch_admission
 from agent_toolkit._atk import lane_integration_steps, lane_records, lane_report, lane_run
 from agent_toolkit._atk.loop import supervisor_lines, supervisor_wakes
 from agent_toolkit._atk.loop.supervisor_records import PendingItem
@@ -600,12 +599,11 @@ def test_quota_override_is_recorded(lane: _Lane, monkeypatch: pytest.MonkeyPatch
 def test_quota_refusal_offers_the_override_only_when_it_works(
     lane: _Lane, monkeypatch: pytest.MonkeyPatch, reached: bool
 ) -> None:
-    async def check(_candidate: Any, _model_type: str, *, new_work: bool, **_kwargs: Any) -> None:
-        if new_work or reached:
-            raise backends.StartCandidateUnavailable("週の使用率が高い", next_action="使わない案内")
-
-    monkeypatch.setattr(launch_admission, "new_work", lambda _caller, *, finishing, **_kwargs: not finishing)
-    monkeypatch.setattr(launch_admission, "check", check)
+    shared = "次の操作: 枠のリセット後に同じ入口で起動し直す。agents_serverが新規起動を止めている間は、直接起動で枠を使わない。"
+    monkeypatch.setattr(
+        _BLOCKED_REASON,
+        lambda _engine, *, finishing=False, **_kwargs: f"週の使用率が高い\n{shared}" if reached or not finishing else None,
+    )
     lane.respond()
     code, out = lane.run()
     refusal = _last(out)
