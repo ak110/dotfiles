@@ -1,12 +1,15 @@
 """エージェントがUWIのスレッドへ返事か聞き直しを投稿する（`atk wi reply`）。  pyfltr: allow-comment"""
 
 import argparse
+import contextlib
 import datetime
 import pathlib
 import sys
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import add as _add
+from agent_toolkit._atk.wi import attachment_references as _attachment_references
+from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as _uwi
@@ -25,12 +28,14 @@ def reply_uwi(
     body: str,
     question: _uwi_thread.QuestionInput | None = None,
     question_review: object = None,
+    attachment_directory: pathlib.Path | None = None,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
     now: datetime.datetime | None = None,
 ) -> str:
     """UWIのスレッドへエージェントの投稿を足し、投稿の種類（`question`か`reply`）を返す。
 
     `question`を渡すと聞き直しになり、UWIは回答待ちに戻る。旧形式のUWIへの返事は`## 経過`へ足す。
+    `attachment_directory`を渡すと、投稿が`attachment:`で参照するファイルをそこから読み、投稿と同じcommitで保存する。
     pyfltr: allow-comment
     """
     with storage.mutation(private_notes) as mutation:
@@ -54,6 +59,7 @@ def reply_uwi(
                 )
             content, _inserted = _uwi_body.append_progress(text, body)
             kind = _uwi_thread.KIND_REPLY
+            posted = body
         else:
             if question is not None:
                 source = metadata.get("source")
@@ -74,8 +80,18 @@ def reply_uwi(
                     text = _frontmatter.serialize_frontmatter({**metadata, REVIEW_KEY: review}, stored_body)
             content, _inserted = _uwi_thread.add_agent_post(text, post)
             kind = post.kind
-        _frontmatter.write_entry_text(path, content)
-        mutation.commit("chore: reply to uwi item", [str(path.relative_to(private_notes))])
+            posted = _attachment_references.post_text(post)
+        attached = (
+            _attachment_references.changes(posted, attachment_directory, saved=_attachments.paths(private_notes, path.name))
+            if attachment_directory is not None
+            else None
+        )
+        changed = [str(path.relative_to(private_notes))]
+        with attached.applied(private_notes, path.name) if attached is not None else contextlib.nullcontext():
+            _frontmatter.write_entry_text(path, content)
+        if attached is not None:
+            changed += attached.relative_paths(private_notes)
+        mutation.commit("chore: reply to uwi item", changed)
     return kind
 
 
@@ -101,7 +117,14 @@ def cmd_reply(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             body = question.body
         else:
             body = _add.read_body_files([args.body_file])[0]
-        kind = reply_uwi(private_notes, filename=args.filename, body=body, question=question, question_review=review)
+        kind = reply_uwi(
+            private_notes,
+            filename=args.filename,
+            body=body,
+            question=question,
+            question_review=review,
+            attachment_directory=pathlib.Path(args.question_file or args.body_file).expanduser().absolute().parent,
+        )
     except FileNotFoundError:
         _outcome.report_failure(
             f"inbox・processing・holdのいずれにも存在しない: {args.filename}",

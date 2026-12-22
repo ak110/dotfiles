@@ -490,7 +490,11 @@ async def test_wi_references_open_nested_readonly_dialogs(browser_harness: _Brow
     await page.keyboard.press("Escape")
     await links.first.click()
     child = page.locator(".wi-reference-dialog").first
-    await playwright.async_api.expect(child.get_by_role("button")).to_have_count(2)
+    await playwright.async_api.expect(child.get_by_role("button")).to_have_count(3)
+    await harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=harness.base_url)
+    await child.get_by_role("button", name="ファイル名をコピー").click()
+    await playwright.async_api.expect(child.locator("[data-copy-key]")).to_have_attribute("data-copied", "true")
+    assert await page.evaluate("navigator.clipboard.readText()") == "child.md"
     await playwright.async_api.expect(child.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
     preview_metadata = child.locator(".detail-metadata")
     await playwright.async_api.expect(preview_metadata).to_have_css("display", "grid")
