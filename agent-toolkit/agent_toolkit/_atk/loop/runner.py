@@ -715,7 +715,7 @@ class _Loop:
                 if now - last_release >= 60:
                     last_release = now
                     if not migrated:
-                        owned = {os.getpid()}
+                        owned = set()
                         for waiter in (self.waiter, self.host_waiter):
                             if waiter.process is not None and waiter.process.poll() is None:
                                 owned.add(waiter.process.pid)
