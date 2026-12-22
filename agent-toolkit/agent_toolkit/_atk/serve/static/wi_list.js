@@ -14,7 +14,7 @@ import {
   api, setGlobalError
 } from "./wi_feedback.js";
 import {
-  renderWaitingProgress
+  renderWaitingNavigation
 } from "./wi_waiting.js";
 import {
   updateCreateBranchChoices
@@ -192,7 +192,7 @@ export async function loadEntries({announce = false, showLoading = true, timing 
         Array.isArray(payload.warnings) ? payload.warnings : [],
         shouldAnnounce
       );
-      renderWaitingProgress();
+      renderWaitingNavigation();
       return wiState.entries;
     } catch (error) {
       if (generation === wiState.listRequestGeneration) {

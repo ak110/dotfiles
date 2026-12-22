@@ -60,9 +60,7 @@ async def test_thread_uwi_shows_conversation_and_limits_answer_edits(browser_har
     await playwright.async_api.expect(posts.first.locator(".uwi-post-verification")).to_have_count(0)
 
     await detail.get_by_role("button", name="日付順").click()
-    await detail.get_by_role("button", name="回答を保存").click()
-    await page.get_by_role("status").filter(has_text="回答しました").wait_for(state="visible")
-    await page.locator(f'.entry-select[data-key="{filename}"]').click()
+    await detail.get_by_role("button", name="送信", exact=True).click()
     await playwright.async_api.expect(posts).to_have_count(2)
     await playwright.async_api.expect(posts.nth(1).locator(".uwi-post-author")).to_have_text("あなた")
     await playwright.async_api.expect(detail.locator("#answer-input")).to_have_value("")
@@ -168,18 +166,17 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     save = detail.locator("#save-answer-button")
     confirm = detail.locator("#answer-choices #confirm-report-button")
     answer = detail.locator("#answer-input")
-    await expect(save).to_have_text("返信を保存")
+    await expect(save).to_have_text("送信")
     await expect(confirm).to_have_class("button-secondary")
     await expect(save).to_have_class("button-primary")
     await answer.fill("やはり日付順のままで。")
     await confirm.click()
-    await expect(detail.locator("#answer-input-error")).to_contain_text("「返信を保存」で保存するか")
+    await expect(detail.locator("#answer-input-error")).to_contain_text("先に「送信」を押すか")
     await expect(answer).to_have_value("やはり日付順のままで。")
     await save.click()
     await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
 
     # 未処理の返信がある間は確認を押せず、理由を示す。返信を取り消すと確認できる。  pyfltr: allow-comment
-    await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await expect(posts).to_have_count(4)
     await expect(detail.get_by_role("button", name="前の自分の回答を読む")).to_have_count(0)
     await expect(answer).to_have_value("")
@@ -197,7 +194,6 @@ async def test_replied_report_focuses_latest_post_and_guides_confirm(browser_har
     await answer.fill("")
     await save.click()
     await page.get_by_role("status").filter(has_text="返信を削除しました").wait_for(state="visible")
-    await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await expect(posts).to_have_count(3)
     await expect(confirm).to_be_enabled()
     await expect(detail.locator("#confirm-report-hint")).to_be_hidden()
@@ -224,7 +220,7 @@ async def test_own_answer_keeps_answer_wording_and_question_in_view(browser_harn
     await page.goto(harness.base_url + "/")
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     # 自分の回答の直後は「回答」のまま。  pyfltr: allow-comment
-    await expect(detail.locator("#save-answer-button")).to_have_text("回答を保存")
+    await expect(detail.locator("#save-answer-button")).to_have_text("送信")
     await expect(detail.get_by_role("button", name="この回答を編集")).to_be_visible()
     # 最新のエージェントの投稿が1件目なら、問いの表題が表示域に残る。  pyfltr: allow-comment
     await expect(detail.locator("#uwi-latest-post")).to_be_focused()
@@ -250,26 +246,18 @@ async def test_waiting_mode_saves_reply_to_thread_report(browser_harness: _Brows
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await page.locator(f'.entry-select[data-key="{filename}"]').click()
     await expect(detail.locator("#uwi-latest-post")).to_be_focused()
-    save_next = detail.get_by_role("button", name="保存して次へ", exact=True)
-    await expect(save_next).to_be_visible()
-    await expect(save_next).to_be_disabled()
+    save = detail.get_by_role("button", name="送信", exact=True)
+    confirm = detail.locator("#answer-choices").get_by_role("button", name="確認した", exact=True)
     await detail.locator("#answer-input").fill("日付順のままで。")
-    await expect(save_next).to_be_enabled()
-    await expect(detail.locator("#answer-choices").get_by_role("button", name="確認して次へ", exact=True)).to_have_class(
-        "button-secondary"
-    )
-    await expect(save_next).to_have_class("button-primary")
-    await detail.get_by_role("button", name="確認して次へ", exact=True).click()
-    await expect(detail.locator("#answer-input-error")).to_contain_text("「保存して次へ」で保存するか")
-    await save_next.click()
-    await page.get_by_role("status").filter(has_text="返信しました").wait_for(state="visible")
-    text = _entry_path(harness.root, filename).read_text(encoding="utf-8")
-    assert "日付順のままで。" in text
-    # 判断待ちでも、未処理の返信がある報告は「確認して次へ」を押せない。  pyfltr: allow-comment
-    if await detail.evaluate("element => element.open"):
-        await page.keyboard.press("Escape")
-    await page.locator(f'.entry-select[data-key="{filename}"]').click()
-    await expect(detail.get_by_role("button", name="確認して次へ", exact=True)).to_be_disabled()
+    await expect(confirm).to_have_class("button-secondary")
+    await expect(save).to_have_class("button-primary")
+    await confirm.click()
+    await expect(detail.locator("#answer-input-error")).to_contain_text("先に「送信」を押すか")
+    await save.click()
+    # 判断待ちでも閉じず、未処理の返信がある報告は「確認した」を押せない。  pyfltr: allow-comment
+    await expect(detail.locator(".uwi-post")).to_have_count(4)
+    assert "日付順のままで。" in _entry_path(harness.root, filename).read_text(encoding="utf-8")
+    await expect(confirm).to_be_disabled()
     await expect(detail.locator("#confirm-report-hint")).to_be_visible()
 
 
@@ -407,7 +395,7 @@ async def test_report_and_post_approval_share_answer_layout(
         await page.get_by_role("radio", name="判断待ち", exact=True).check()
     layouts = {}
     for name, closing in (
-        (report_name, ["確認して次へ" if waiting else "確認した"]),
+        (report_name, ["確認した"]),
         (approval_name, ["その対応で問題無い", "問題がある"]),
     ):
         await page.locator(f'.entry-select[data-key="{name}"]').click()
@@ -415,7 +403,7 @@ async def test_report_and_post_approval_share_answer_layout(
         await expect(choices).to_have_text(closing)
         for index in range(len(closing)):
             await expect(choices.nth(index)).to_have_class("button-secondary")
-        save = detail.locator("#save-next-answer-button" if waiting else "#save-answer-button")
+        save = detail.locator("#save-answer-button")
         await expect(save).to_have_class("button-primary")
         await expect(detail.locator("#answer-input")).to_be_visible()
         # 回答欄の中の相対位置と見た目を比べる（回答欄の外の「その他の操作」は項目により行数が違う）。  pyfltr: allow-comment
@@ -425,8 +413,7 @@ async def test_report_and_post_approval_share_answer_layout(
               const panel = box(document.getElementById('answer-panel'));
               const choice = document.querySelector('#answer-choices button:not([hidden])');
               const input = document.getElementById('answer-input');
-              const save = [...document.querySelectorAll('#save-answer-button, #save-next-answer-button')]
-                .find(element => !element.hidden);
+              const save = document.getElementById('save-answer-button');
               const at = element => [Math.round(box(element).left - panel.left), Math.round(box(element).top - panel.top)];
               return {choice: at(choice), choiceHeight: Math.round(box(choice).height), input: at(input), save: at(save),
                       choiceBelowInput: box(choice).top > box(input).top};

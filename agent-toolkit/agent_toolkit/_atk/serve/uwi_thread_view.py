@@ -26,9 +26,10 @@ def verification_shown(verification: str | None) -> bool:
     return bool(verification and verification.strip() and not verification.strip().startswith("不要"))
 
 
-def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]) -> str:
+def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str], *, closed: bool = False) -> str:
     """表題と、投稿者と時刻の付いた投稿を時系列に並べたHTMLを返す。  pyfltr: allow-comment"""
-    latest = thread.latest_question_index()
+    # 回答を待つ問いの選択肢だけを開いて見せ、答え終えた問いと閉じた後の選択肢は畳む。  pyfltr: allow-comment
+    current = thread.latest_question_index() if thread.awaiting_answer() and not closed else None
     agent_indexes = [index for index, post in enumerate(thread.posts) if post.is_agent]
     # 2件以上のやりとりでは、開いた直後に最新のエージェントの投稿へ移れるよう印を付ける。  pyfltr: allow-comment
     latest_agent = agent_indexes[-1] if len(thread.posts) >= 2 and agent_indexes else None
@@ -58,11 +59,12 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
                 )
         if post.body.strip():
             parts.append(f'<div class="uwi-post-body">{render_markdown(post.body)}</div>')
-        # 最新の問いの説明のない選択肢は回答欄のボタンと重複するため並べない。  pyfltr: allow-comment
+        # 回答を待つ問いの説明のない選択肢は回答欄のボタンと重複するため並べない。  pyfltr: allow-comment
         described = any(choice.description for choice in post.choices)
-        if post.kind == uwi_thread.KIND_QUESTION and post.choices and (index != latest or described):
-            current = " uwi-post-choices-current" if index == latest else ""
-            parts.append(f'<ul class="uwi-post-choices{current}" aria-label="選択肢">')
+        if post.kind == uwi_thread.KIND_QUESTION and post.choices and (index != current or described):
+            if index != current:
+                parts.append('<details class="uwi-post-past-choices"><summary class="ui-summary">選択肢</summary>')
+            parts.append('<ul class="uwi-post-choices" aria-label="選択肢">')
             for choice in post.choices:
                 description = (
                     f'<span class="uwi-choice-description">{html.escape(choice.description)}</span>'
@@ -70,7 +72,7 @@ def render_html(thread: uwi_thread.Thread, render_markdown: Callable[[str], str]
                     else ""
                 )
                 parts.append(f'<li><span class="uwi-choice-label">{html.escape(choice.label)}</span>{description}</li>')
-            parts.append("</ul>")
+            parts.append("</ul>" if index == current else "</ul></details>")
         parts.append("</li>")
     parts.append("</ol>")
     return "".join(parts)
@@ -94,7 +96,7 @@ def detail_fields(body: str, render_markdown: Callable[[str], str], *, closed: b
     return {
         "thread": True,
         "thread_broken": False,
-        "body_html": render_html(thread, render_markdown),
+        "body_html": render_html(thread, render_markdown, closed=closed),
         "answer": editable.body if editable is not None else None,
         "answer_editable": editable is not None,
         "awaiting_answer": thread.awaiting_answer(),

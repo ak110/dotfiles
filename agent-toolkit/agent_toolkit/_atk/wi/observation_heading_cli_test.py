@@ -55,7 +55,7 @@ def _commit_seed(notes: pathlib.Path) -> None:
 def _snapshot(notes: pathlib.Path) -> tuple[str, str, dict[str, bytes]]:
     files = {
         file.relative_to(notes).as_posix(): file.read_bytes()
-        for pattern in ("20*/*/*.md", "attachments/**/*.md", "attachments/cumulative-bytes")
+        for pattern in ("20*/*/*.md", "attachments/**/*.md")
         for file in notes.glob(pattern)
         if file.is_file()
     }

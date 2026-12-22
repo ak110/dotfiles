@@ -29,6 +29,8 @@ type Priority = typing.Literal["high", "normal", "low"]
 WI_PRIORITIES: tuple[Priority, ...] = ("high", "normal", "low")
 """着手の順。条件は`agent-toolkit:manage-wi/references/wi-fields.md`「優先度」にある。  pyfltr: allow-comment"""
 
+HISTORY_NAME = "history.md"
+
 
 def priority_of(data: typing.Mapping[str, object], kind: str | None = WI_TYPE_AWI) -> Priority:
     """終了済みの項目に残る廃止前の値（`urgent`など）は`normal`と読む。  pyfltr: allow-comment"""

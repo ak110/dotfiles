@@ -63,8 +63,13 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await page.locator(f'.entry-select[data-key="{waiting_report.name}"]').click()
     await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
     await expect(detail.locator("#answer-input")).to_be_hidden()
-    await expect(detail.get_by_role("button", name="確認せず次へ", exact=True)).to_be_visible()
-    await detail.get_by_role("button", name="確認して次へ", exact=True).click()
+    await detail.get_by_role("button", name="確認した", exact=True).click()
+    # 閉じずに状態だけが変わり、一覧から外れた項目からも「次へ」で続きへ進む。  pyfltr: allow-comment
+    await expect(detail.locator("#detail-state")).to_have_attribute("data-state", "adopted")
+    await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
+    await expect(detail.locator("#confirm-report-button")).to_be_hidden()
+    await expect(detail.locator("#waiting-next-button")).to_be_focused()
+    await detail.locator("#waiting-next-button").click()
     await expect(detail.locator("#detail-filename")).to_have_text(question.name)
     await expect(detail.locator("#answer-input")).to_be_visible()
     assert harness.operations.last_transition == ("adopt", [waiting_report.name], None)
@@ -82,44 +87,6 @@ async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness
     await page.get_by_role("status").filter(has_text="確認済みにしました").wait_for(state="visible")
     assert wi_entries.entry_state_of(normal_report) == "adopted"
     await expect(page.locator(f'.entry-select[data-key="{normal_report.name}"]')).to_have_count(0)
-
-
-@pytest.mark.parametrize("width", [1280, 390])
-@pytest.mark.asyncio(loop_scope="session")
-async def test_dismiss_answer_notice_keeps_next_input(browser_harness: _BrowserHarness, width: int) -> None:
-    harness = browser_harness
-    wi_entry_files.entry_path(harness.root, "question.md").unlink()
-    questions = [_question(harness.root, f"20200101-000000-{i:03d}.md") for i in range(3)]
-    page = harness.page
-    expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": width, "height": 844})
-    await page.goto(harness.base_url + "/")
-    await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    await expect(page.locator(".entry-select")).to_have_count(3)
-    await page.locator(".entry-select").first.click()
-    detail = page.locator("#detail-dialog")
-    field = detail.locator("#answer-input")
-    notice = detail.locator("#detail-status")
-    close = notice.get_by_role("button", name="操作通知を閉じる")
-    answers = ["はい", "いいえ", "書きかけ"]
-    await field.fill(answers[0])
-    for index, saved in enumerate(questions[:-1], start=1):
-        await detail.get_by_role("button", name="保存して次へ", exact=True).click()
-        await expect(notice).to_contain_text(saved.name)
-        await expect(close).to_be_visible()
-        draft = answers[index]
-        await field.fill(draft)
-        if index == 1:
-            await close.click()
-        else:
-            await close.press("Enter")
-        await expect(notice).to_be_hidden()
-        # pyfltr: allow-comment 閉じた後は、閉じる操作へ移る前に書いていた回答欄へ戻る。
-        await expect(field).to_be_focused()
-        await expect(detail.locator("#detail-filename")).to_have_text(questions[index].name)
-        await expect(field).to_have_value(draft)
-        assert saved.read_text(encoding="utf-8").endswith(f"{answers[index - 1]}\n")
-        assert harness.operations.answer_calls == index
 
 
 @pytest.mark.parametrize("named", [True, False])
@@ -155,12 +122,11 @@ async def test_waiting_view_has_no_repository_select_and_shows_short_names(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "重要順の確認からページ横断・明示保存・最後の見送りまで標準キーで操作できる。実ブラウザーの観測と"
-        "trace回収が必要（CPU最大実測0.797秒）。"
+        "保存と、ページをまたぐ前後の移動を標準キーで操作できる。実ブラウザーの観測とtrace回収が必要（CPU最大実測0.797秒）。"
     ),
 )
 @pytest.mark.asyncio(loop_scope="session")
-async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_harness: _BrowserHarness) -> None:
+async def test_waiting_keyboard_save_and_move_across_page_boundary(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     wi_entry_files.entry_path(harness.root, "question.md").unlink()
     names = [f"20200101-000000-{index:03d}.md" for index in range(301)]
@@ -176,53 +142,54 @@ async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_ha
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(first_item.name)
     await page.get_by_role("button", name="はい", exact=True).click()
     assert harness.operations.answer_calls == 0
-    await page.get_by_role("button", name="保存して次へ", exact=True).focus()
+    expect = playwright.async_api.expect
+    answer = page.locator("#answer-input")
+    previous, following = page.locator("#waiting-previous-button"), page.locator("#waiting-next-button")
+    await expect(previous).to_be_disabled()
+    await page.locator("#save-answer-button").focus()
     await page.keyboard.press("Enter")
-    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[1])
-    assert harness.operations.answer_calls == 1
+    await expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
+    await expect(page.locator("#detail-filename")).to_have_text(first_item.name)
     assert first_item.read_text(encoding="utf-8").endswith("はい\n")
-    await page.keyboard.press("Escape")
-    await page.locator(f'.entry-select[data-key="{first_item.name}"]').click()
-    await playwright.async_api.expect(page.locator("#answer-input")).to_have_value("はい")
-    await playwright.async_api.expect(page.get_by_role("button", name="保存して次へ")).to_be_disabled()
+    await following.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.locator("#detail-filename")).to_have_text(names[1])
+    await expect(answer).to_have_value("")
+    # 答えた項目も省かず、「前へ」で元の項目へ戻る。  pyfltr: allow-comment
+    await previous.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.locator("#detail-filename")).to_have_text(first_item.name)
+    await expect(answer).to_have_value("はい")
     await page.keyboard.press("Escape")
     await page.locator(".entry-select").last.click()
-    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[299])
-    await page.get_by_role("button", name="保存せず次へ", exact=True).click()
-    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[300])
-    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("301 / 301")
-
-    await page.get_by_role("button", name="保存せず次へ", exact=True).focus()
-    await page.keyboard.press("Enter")
-    await playwright.async_api.expect(page.locator("#detail-dialog")).not_to_be_visible()
+    await expect(page.locator("#detail-filename")).to_have_text(names[299])
+    await following.click()
+    await expect(page.locator("#detail-filename")).to_have_text(names[300])
+    await expect(page.locator("#waiting-progress")).to_have_text("判断待ち 301 / 301件")
+    await expect(following).to_be_disabled()
+    await previous.click()
+    await expect(page.locator("#detail-filename")).to_have_text(names[299])
+    await expect(page.locator("#waiting-progress")).to_have_text("判断待ち 300 / 301件")
     assert harness.operations.answer_calls == 1
+    await page.keyboard.press("Escape")
     await page.get_by_role("radio", name="通常表示", exact=True).check()
     await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_waiting_edit_answered_question_saves_and_advances(browser_harness: _BrowserHarness) -> None:
+async def test_waiting_edit_answered_question_saves_once_and_stays(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     answered = _question(harness.root, "20200101-000000-001.md")
     answered.write_text(answered.read_text(encoding="utf-8") + "はい\n", encoding="utf-8")
-    second = _question(harness.root, "20200101-000000-002.md")
     page = harness.page
     expect = playwright.async_api.expect
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await page.locator(f'.entry-select[data-key="{answered.name}"]').click()
     answer = page.locator("#answer-input")
-    save_next = page.get_by_role("button", name="保存して次へ", exact=True)
+    save = page.locator("#save-answer-button")
     await expect(answer).to_have_value("はい")
-    await expect(save_next).to_be_disabled()
     await page.get_by_role("button", name="いいえ", exact=True).click()
-    await expect(save_next).to_be_enabled()
-    await answer.fill("はい")
-    await expect(save_next).to_be_disabled()
-    await answer.fill("")
-    await expect(save_next).to_be_enabled()
-    await answer.fill("いいえ")
-    await expect(save_next).to_be_enabled()
 
     started, release = asyncio.Event(), asyncio.Event()
 
@@ -232,62 +199,59 @@ async def test_waiting_edit_answered_question_saves_and_advances(browser_harness
         await route.continue_()
 
     await page.route("**/api/entries/answer", hold_answer)
-    await save_next.click()
+    await save.click()
     await started.wait()
-    await expect(save_next).to_be_disabled()
-    await page.evaluate("document.getElementById('save-next-answer-button').click()")
+    await expect(save).to_be_disabled()
+    await page.evaluate("document.getElementById('save-answer-button').click()")
     release.set()
-    await expect(page.locator("#detail-filename")).to_have_text(second.name)
+    await expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
     await page.unroute("**/api/entries/answer", hold_answer)
     assert harness.operations.answer_calls == 1
     assert answered.read_text(encoding="utf-8").endswith("いいえ\n")
-    await expect(answer).to_have_value("")
+    await expect(page.locator("#detail-filename")).to_have_text(answered.name)
+    await expect(answer).to_have_value("いいえ")
+    await answer.fill("やはり、はい")
+    await save.click()
+    await expect(answer).to_be_enabled()
+    assert harness.operations.answer_calls == 2
+    assert answered.read_text(encoding="utf-8").endswith("やはり、はい\n")
 
 
-@pytest.mark.parametrize("advance_fails", [False, True])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_waiting_reopened_after_save_accepts_new_edit(browser_harness: _BrowserHarness, advance_fails: bool) -> None:
+async def test_waiting_move_failure_keeps_input_and_can_be_retried(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    wi_entry_files.entry_path(harness.root, "question.md").unlink()
-    uwi = _question(harness.root, "20200101-000000-001.md")
+    first = _question(harness.root, "20200101-000000-001.md")
+    second = _question(harness.root, "20200101-000000-002.md")
     page = harness.page
     expect = playwright.async_api.expect
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    row = page.locator(f'.entry-select[data-key="{uwi.name}"]')
-    await row.click()
+    await page.locator(f'.entry-select[data-key="{first.name}"]').click()
     answer = page.locator("#answer-input")
-    save_next = page.get_by_role("button", name="保存して次へ", exact=True)
-    await answer.fill("はい")
+    following = page.locator("#waiting-next-button")
+    await answer.fill("書きかけ")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    await following.click()
+    await expect(page.locator("#detail-filename")).to_have_text(first.name)
 
-    failed_lists = 0
+    failures = 0
 
-    async def fail_list(route: playwright.async_api.Route) -> None:
-        nonlocal failed_lists
-        failed_lists += 1
-        await route.fulfill(status=500, json={"error": "一覧の取得に失敗"})
+    async def fail_detail(route: playwright.async_api.Route) -> None:
+        nonlocal failures
+        failures += 1
+        await route.fulfill(status=500, json={"error": "詳細の取得に失敗"})
 
-    if advance_fails:
-        await page.route("**/api/entries?*", fail_list)
-    await save_next.click()
-    if advance_fails:
-        await _wait_read_retry(lambda: failed_lists)
-        await expect(page.locator("#detail-alert")).to_contain_text("次の項目を取得できませんでした")
-        await expect(save_next).to_be_disabled()
-        await page.unroute("**/api/entries?*", fail_list)
-        page.once("dialog", lambda dialog: dialog.accept())
-        await page.keyboard.press("Escape")
-    await expect(page.locator("#detail-dialog")).to_be_hidden()
-    assert uwi.read_text(encoding="utf-8").endswith("はい\n")
-    await row.click()
-    await expect(answer).to_have_value("はい")
-    await expect(save_next).to_be_disabled()
-    await answer.fill("いいえ")
-    await expect(save_next).to_be_enabled()
-    await save_next.click()
-    await expect(page.locator("#detail-dialog")).to_be_hidden()
-    assert uwi.read_text(encoding="utf-8").endswith("いいえ\n")
-    assert harness.operations.answer_calls == 2
+    page.on("dialog", lambda dialog: dialog.accept())
+    await page.route(f"**/api/entries/{second.name}", fail_detail)
+    await following.click()
+    await _wait_read_retry(lambda: failures)
+    await expect(page.locator("#detail-alert")).to_contain_text("次へ移れませんでした")
+    await expect(answer).to_have_value("書きかけ")
+    await page.unroute(f"**/api/entries/{second.name}", fail_detail)
+    await following.click()
+    await expect(page.locator("#detail-filename")).to_have_text(second.name)
+    await expect(answer).to_have_value("")
+    assert harness.operations.answer_calls == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -306,7 +270,7 @@ async def test_waiting_save_failure_and_external_change_keep_current_input(brows
         await route.fulfill(status=409, json={"code": "edit_conflict", "error": "外部更新"})
 
     await page.route("**/api/entries/answer", fail_save)
-    await page.get_by_role("button", name="保存して次へ", exact=True).click()
+    await page.locator("#save-answer-button").click()
     await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("外部で更新")
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(first.name)
     await playwright.async_api.expect(page.locator("#answer-input")).to_have_value("入力中の回答")
@@ -316,7 +280,7 @@ async def test_waiting_save_failure_and_external_change_keep_current_input(brows
     await playwright.async_api.expect(page.locator("#detail-alert")).to_contain_text("削除されました")
     await playwright.async_api.expect(page.locator("#answer-input")).to_have_value("入力中の回答")
     page.once("dialog", lambda dialog: dialog.accept())
-    await page.get_by_role("button", name="保存せず次へ", exact=True).click()
+    await page.locator("#waiting-next-button").click()
     await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(second.name)
     await playwright.async_api.expect(page.locator("#answer-input")).to_have_value("")
     assert harness.operations.answer_calls == 0
@@ -353,11 +317,13 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
         await page.locator(".entry-select").first.click()
         await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(first.name)
         await page.get_by_role("button", name="はい", exact=True).click()
-        await page.get_by_role("button", name="保存して次へ", exact=True).click()
+        await page.locator("#save-answer-button").click()
         await answer_started.wait()
         initial_release.set()
         await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
         answer_release.set()
+        await playwright.async_api.expect(page.locator("#detail-announcement")).to_contain_text("回答しました")
+        await page.locator("#waiting-next-button").click()
         await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(second.name)
         assert harness.operations.answer_calls == 1
         assert first.read_text(encoding="utf-8").endswith("はい\n")
@@ -394,7 +360,7 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
     await expect(page.locator("#detail-alert")).to_contain_text("削除されました")
     await expect(notice).to_be_hidden()
     await expect(page.locator("#answer-input")).to_have_value("入力中の回答")
-    await expect(page.get_by_role("button", name="保存せず次へ")).to_be_enabled()
+    await expect(page.locator("#waiting-next-button")).to_be_enabled()
     assert attempts == 3
 
 
@@ -430,11 +396,11 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
         await route.abort("connectionreset")
 
     await page.route("**/api/entries/answer", lose_first_success)
-    submit = page.get_by_role("button", name="保存して次へ", exact=True)
+    submit = page.locator("#save-answer-button")
     await submit.click()
     alert = page.locator("#detail-alert")
     expect = playwright.async_api.expect
-    await expect(alert).to_contain_text("同じ入力のまま「保存して次へ」")
+    await expect(alert).to_contain_text("同じ入力のまま「回答を保存」")
     await expect(page.locator("#answer-input")).to_have_value("はい")
     assert result_codes == [200]
     saved = path.read_text(encoding="utf-8")
@@ -456,13 +422,9 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
         await expect(page.locator("#answer-filter")).to_have_value("no")
     else:
         await submit.click()
-        await page.wait_for_function(
-            "name => !document.querySelector('#detail-dialog').open || "
-            "document.querySelector('#detail-filename').textContent !== name",
-            arg=name,
-        )
-        if await page.locator("#detail-dialog").is_visible():
-            await page.keyboard.press("Escape")
+        await expect(page.locator("#detail-announcement")).to_contain_text("入力は保存済み")
+        await expect(alert).to_be_hidden()
+        await expect(page.locator("#detail-filename")).to_have_text(name)
 
     assert path.read_text(encoding="utf-8") == saved
 
@@ -485,7 +447,7 @@ async def test_waiting_lost_response_preserves_external_conflict(
     route = "**/api/entries/answer"
     received: asyncio.Queue[playwright.async_api.Route] = asyncio.Queue()
     await page.route(route, received.put)
-    submit = page.get_by_role("button", name="保存して次へ", exact=True)
+    submit = page.locator("#save-answer-button")
     await submit.click()
     pending = await received.get()
     url = pending.request.url
@@ -510,24 +472,16 @@ async def test_waiting_lost_response_preserves_external_conflict(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(
-    "observation", ["watch-after", "watch-during", "reference-next", "reference-linked-next", "reference-last"]
-)
-async def test_waiting_save_response_lost_then_watch_advances(browser_harness: _BrowserHarness, observation: str) -> None:
+@pytest.mark.parametrize("observation", ["watch-after", "watch-during", "reference"])
+async def test_waiting_save_response_lost_then_watch_shows_saved(browser_harness: _BrowserHarness, observation: str) -> None:
     harness = browser_harness
-    wi_entry_files.entry_path(harness.root, "question.md").unlink()
-    repo = "reference-focus-test"
-    first = _question(harness.root, "20200101-010000-001.md", repo=repo)
-    second = None if observation == "reference-last" else _question(harness.root, "20200101-010000-002.md", repo=repo)
-    if observation == "reference-linked-next":
-        assert second is not None
-        question = "\n\n".join([*(f"次の問いの段落 {index}" for index in range(40)), first.name])
-        second.write_text(second.read_text(encoding="utf-8").replace("この方針で進めてよいか？", question), encoding="utf-8")
+    path = _question(harness.root, "20200101-010000-001.md")
     page = harness.page
+    expect = playwright.async_api.expect
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    await page.locator(f'.entry-select[data-key="{first.name}"]').click()
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await page.locator(f'.entry-select[data-key="{path.name}"]').click()
+    await expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     await page.get_by_role("button", name="はい", exact=True).click()
     codes: list[int] = []
 
@@ -540,35 +494,23 @@ async def test_waiting_save_response_lost_then_watch_advances(browser_harness: _
         await route.abort("connectionreset")
 
     await page.route("**/api/entries/answer", lose_answer)
-    await page.get_by_role("button", name="保存して次へ", exact=True).click()
-    expect = playwright.async_api.expect
+    await page.locator("#save-answer-button").click()
     alert = page.locator("#detail-alert")
     reference = page.locator(".wi-reference-dialog[open]")
     if observation != "watch-during":
         await expect(alert).to_contain_text("保存結果は未確認")
-        if observation.startswith("reference-"):
-            await alert.get_by_role("link", name=first.name, exact=True).press("Enter")
+        if observation == "reference":
+            await alert.get_by_role("link", name=path.name, exact=True).press("Enter")
             await expect(reference.get_by_text("はい", exact=True)).to_be_visible()
         harness.current_state.publish()
-    if second is None:
-        await expect(page.locator("#detail-dialog")).to_be_hidden()
+    await expect(page.locator("#detail-announcement")).to_have_text(f"{path.name}の入力は保存済みです。")
+    await expect(alert).to_be_hidden()
+    if observation == "reference":
+        await expect(reference).to_be_visible()
+        await reference.get_by_role("button", name="閉じる", exact=True).click()
         await expect(reference).to_have_count(0)
-        await expect(page.locator("#operation-notice-message")).to_contain_text("判断待ちは1件です")
-        await expect(page.locator(f'.entry-select[data-key="{first.name}"]')).to_be_focused()
-    else:
-        await expect(page.locator("#detail-filename")).to_have_text(second.name)
-        if observation in {"reference-next", "reference-linked-next"}:
-            await expect(reference).to_be_visible()
-            if observation == "reference-linked-next":
-                link = page.locator(f'#detail-content a[data-wi-reference-name="{first.name}"]')
-                await expect(link).to_be_attached()
-                await reference.get_by_role("button", name="閉じる", exact=True).click()
-            else:
-                await page.keyboard.press("Escape")
-            await expect(reference).to_have_count(0)
-            await expect(page.locator("#detail-dialog-body")).to_be_focused()
-        await expect(page.locator("#detail-status")).to_have_text(f"{first.name}の入力は保存済みです。")
-        await expect(page.locator("#answer-input")).to_have_value("")
-        assert not second.read_text(encoding="utf-8").endswith("はい\n")
+    assert await page.evaluate("document.getElementById('detail-dialog').contains(document.activeElement)")
+    await expect(page.locator("#detail-filename")).to_have_text(path.name)
+    await expect(page.locator("#answer-input")).to_have_value("はい")
     assert codes == [200]
-    assert first.read_text(encoding="utf-8").endswith("はい\n")
+    assert path.read_text(encoding="utf-8").endswith("はい\n")

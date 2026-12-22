@@ -38,7 +38,6 @@ SUBCOMMAND = "approval-request"
 
 PROTECTED_POLICY_KEYS = frozenset(
     {
-        *usage_settings.STAGE_MODEL_KEYS,
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
         "claude_payg_account",
@@ -59,12 +58,12 @@ _EXCLUDED_FIELDS = frozenset({"json"})
 
 
 def _config_set_key(arguments: Sequence[str]) -> str | None:
-    """`atk config set`の引数から、オプションの位置によらずキー（最初の位置引数）を返す。  pyfltr: allow-comment"""
+    """先頭の操作名（`set`・`clear`）の後から、オプションの位置によらずキー（最初の位置引数）を返す。  pyfltr: allow-comment"""
     skip_next = False
     for argument in arguments[1:]:
         if skip_next:
             skip_next = False
-        elif argument == "--account":
+        elif argument in ("--account", "--until"):
             skip_next = True
         elif not argument.startswith("-"):
             return argument
@@ -123,12 +122,16 @@ def pace_release_guidance(writes: Sequence[Sequence[str]]) -> str:
 
 
 def protects_arguments(arguments: Sequence[str]) -> bool:
-    """`atk config`に続く引数（`update`を除く）が接続・課金の設定か一時指定を書き換えるかを返す。  pyfltr: allow-comment"""
+    """`atk config`に続く引数（`update`を除く）が接続・課金の設定か、その一時指定を書き換えるかを返す。  pyfltr: allow-comment
+
+    工程別モデルは利用枠の配分としてエージェントが決めるため、保存値も一時指定も対象から外す。
+    キーを省いた`temporary clear`は従量課金の一時指定も消すため、対象に残す。
+    """
     arguments = tuple(arguments)
     if "--help" in arguments or "-h" in arguments:
         return False
     if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
-        return not _is_pace_release(arguments)
+        return _config_set_key(arguments[1:]) not in usage_settings.STAGE_MODEL_KEYS and not _is_pace_release(arguments)
     return arguments[:1] == ("set",) and _config_set_key(arguments) in PROTECTED_POLICY_KEYS
 
 
@@ -140,6 +143,8 @@ def protects_update(operation: object) -> bool:
     if action in ("repo", "array-add", "array-remove"):
         return False
     key = operation.get("key")
+    if action in ("clear", "temporary", "temporary-value", "temporary-remove") and key in usage_settings.STAGE_MODEL_KEYS:
+        return False
     return action != "set" or not isinstance(key, str) or key in PROTECTED_POLICY_KEYS
 
 
@@ -300,7 +305,7 @@ def render_message(
 {operation_approvals.request_display(request)}
 ```"""
     question = _uwi_thread.QuestionInput(
-        question=f"モデル・接続設定の変更 `{_cell(command.splitlines()[0])}` を許可しますか？",
+        question=f"接続・課金の設定の変更 `{_cell(command.splitlines()[0])}` を許可しますか？",
         choices=(
             _uwi_thread.Choice(ALLOW_CHOICE, allow),
             _uwi_thread.Choice(DENY_CHOICE, deny),
@@ -444,7 +449,7 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
                     "tool_use_id": tool_use_id,
                 }
                 _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, body))
-                mutation.commit("chore: モデル設定の変更の承認を消費する", [str(path.relative_to(root))])
+                mutation.commit("chore: 設定の変更の承認を消費する", [str(path.relative_to(root))])
             return path.name
     except OSError, ValueError, RuntimeError:
         return None

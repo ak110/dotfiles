@@ -146,9 +146,7 @@ _CAUTION_TERM_PATTERNS = tuple((name, re.compile(pattern)) for name, (pattern, _
 _VERSION_TERM_PATTERNS = tuple(pattern for pattern in _CAUTION_TERM_PATTERNS if _CAUTION_PATTERNS[pattern[0]][1] == _VERSION)
 
 # 計画の列・メタ情報と担当の返却値として保存する名称。周辺の説明も判定する。
-# 「前提を疑う観点」はユーザーが確認で選んだ定義済みの名前
-# （`review-standards/SKILL.md`「初回レビュー」のレビュー観点）であるため、
-# この完全一致だけを除く。
+# 「前提を疑う観点」はユーザーが確認で選んだ定義済みの名前であるため、この完全一致だけを除く。  pyfltr: allow-comment
 # 名前の一部ではない同じ動詞の用法は引き続き検出する。
 _STRUCTURAL_LABELS = (
     "消費主体と入口",

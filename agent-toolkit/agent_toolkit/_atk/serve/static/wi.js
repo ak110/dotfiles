@@ -28,7 +28,7 @@ import {
   changePriority, confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
 } from "./wi_mutations.js";
 import {
-  skipWaitingAnswer
+  moveWaiting
 } from "./wi_waiting.js";
 import {
   registerScreen
@@ -254,21 +254,19 @@ function bindEvents() {
   byId('user-comment-button').addEventListener('click', enterUserComment);
   byId('save-entry-button').addEventListener('click', saveEntry);
   byId('reload-edit-button').addEventListener('click', () => { void reloadEditFromLatest(); });
-  byId('save-answer-button').addEventListener('click', saveAnswer);
-  byId('save-next-answer-button').addEventListener('click', () => { void saveAnswer({next: true}); });
+  byId('save-answer-button').addEventListener('click', () => { void saveAnswer(); });
   byId('answer-input').addEventListener('input', syncDetailMutationAvailability);
   byId('answer-input').addEventListener('keydown', event => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.repeat) return;
     event.preventDefault();
-    const save = byId('save-answer-button');
-    const button = save.hidden ? byId('save-next-answer-button') : save;
+    const button = byId('save-answer-button');
     // 保存中は回答欄を無効にするため、フォーカスが外れないようボタンへ移す。 pyfltr: allow-comment
     button.focus();
     button.click();
   });
-  byId('skip-answer-button').addEventListener('click', () => { void skipWaitingAnswer(); });
+  byId('waiting-previous-button').addEventListener('click', () => { void moveWaiting(-1); });
+  byId('waiting-next-button').addEventListener('click', () => { void moveWaiting(1); });
   byId('confirm-report-button').addEventListener('click', () => { void confirmReport(); });
-  byId('confirm-report-next-button').addEventListener('click', () => { void confirmReport({next: true}); });
   byId('save-user-comment-button').addEventListener('click', saveUserComment);
   byId('adopt-button').addEventListener('click', () => enterDecision('adopt'));
   byId('reject-button').addEventListener('click', () => enterDecision('reject'));

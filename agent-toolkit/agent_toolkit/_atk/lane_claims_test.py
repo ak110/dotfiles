@@ -244,6 +244,43 @@ def test_delegate_takes_over_and_keeps_its_wis(
     assert _last_subject(notes) == "chore: return 1 entry to inbox"
 
 
+def test_wi_left_by_an_ended_delegate_is_assigned_and_operated(
+    notes: pathlib.Path, repo: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """「再開」に出るWI（終わった担当の所有）は、所有のidを控えていないスーパーバイザーの会話からも割り当てて操作できる。
+
+    pyfltr: allow-comment
+    """
+    write_awi(notes, _FIRST)
+    git_repository.commit_all(notes, "WI")
+    _converse(monkeypatch, "ended")
+    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "start-processing", _FIRST, "--target-repo=github.com/example/repo"])
+    assert result.value.code == 0
+    capsys.readouterr()
+    assert _data(notes, _FIRST)["owner"]["kind"] == "delegate"
+
+    monkeypatch.delenv(delegated_session.DELEGATED_SESSION_ENV)
+    _converse(monkeypatch, "sup")
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: ("sup", True))
+    monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda _path: "sup")
+    monkeypatch.setattr(lease, "_registry_state", lambda _session: "running")
+    code, _created, stderr = _create(capsys, repo, _FIRST)
+    assert code == 2 and "別の会話か場所が処理中" in stderr
+
+    monkeypatch.setattr(lease, "_registry_state", lambda _session: "released")
+    code, _created, stderr = _create(capsys, repo, _FIRST)
+    assert code == 0, stderr
+    assert _assigned(repo) == [_FIRST]
+
+    _converse(monkeypatch, "worker", owner="sup")
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "start-processing", _FIRST, "--target-repo=github.com/example/repo"])
+    assert result.value.code == 0, capsys.readouterr().err
+    assert _data(notes, _FIRST)["owner"]["session"] == "worker"
+
+
 def test_claim_replans_when_another_place_starts_between_reading_and_writing(
     notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

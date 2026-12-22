@@ -132,7 +132,7 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
 
 | 保存先 | 対象の設定 |
 | --- | --- |
-| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程。エージェントによる変更には該当工程の指示が必要）、アカウント別設定（従量課金のアカウント名を付けた端末の週次上限を含む）、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
+| 共有（private-notesの`atk-config.json`） | [工程別モデル](claude-code-models.md#工程別モデル)（全7工程）、アカウント別設定（従量課金のアカウント名を付けた端末の週次上限を含む）、リポジトリ共通属性（編集可否・検証OS・系統・GitHub取り込み設定・短縮名）など |
 | 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`gemini_credits_api_key`・`gemini_payg_api_key`・`protected_values`）、`codex_payg_provider`、従量課金のアカウント名（`claude_payg_account`・`codex_payg_account`・`gemini_payg_account`）、アカウント名がない端末の従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd`） |
 
 - 従量課金の週予算変更: ブラウザーでは`atk serve`の「設定」→「利用枠」から端末の行へ米ドルで入力して保存する。

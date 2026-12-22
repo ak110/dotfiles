@@ -42,10 +42,8 @@ Pythonは標準ライブラリだけの簡単な確認なら `uv run --no-projec
 
 ## 外部MCP経由の作業
 
-Desktop Commanderなどの外部MCP経由で`atk`を実行するときは、環境変数`AI_AGENT=1`と`CLAUDE_CODE_SESSION_ID`を設定する。
-`CLAUDE_CODE_SESSION_ID`には会話の最初に作ったUUIDを1つ入れ、その会話の全ての呼び出しで同じ値を使う。
-外部MCPの呼び出しは約60秒で時間切れになるため、`start_process`の`timeout_ms`は30000以下にし、長いコマンドは出力と終了コードをファイルへ書き出して完了を確かめる。
-設定と実行の例は`docs/guide/desktop-commander-mcp.md`「AIエージェントからdotfilesを操作する」にある。
+Desktop Commanderなどの外部MCP経由で作業するときは、先に`docs/guide/desktop-commander-mcp.md`「AIエージェントからdotfilesを操作する」を読む。
+`atk`の呼び出しでは、環境変数`AI_AGENT=1`と、会話の間は同じ値の`CLAUDE_CODE_SESSION_ID`を設定する。
 
 ## 重要経路
 

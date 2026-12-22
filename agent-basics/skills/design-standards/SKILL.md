@@ -38,7 +38,7 @@ description: >
 
 ## 開発の進め方の選択
 
-チームの使い方と移行費用に見合った運用を選ぶ（一次資料は`agent-basics:design-standards/references/development-practices.md`）。
+チームの使い方と移行費用に見合った運用を選ぶ。
 目的・要件・選好・認可を変える案は権限者の合意を得てから適用し、既存の認可内の手段は効果と費用で担当が決める。
 
 - ブランチ運用: 統合遅れや競合反復の解消には短命ブランチや小変更を速いCIで頻繁に共有ブランチへ統合する`Trunk Based Development`を比べる（複数公開系列の同時保守ではリリース用ブランチ分離を比べ、単一系列では長期開発ブランチの増殖を避ける）。
@@ -94,7 +94,7 @@ description: >
 ## 進行を止める判定の条件
 
 無害な状態での誤遮断による作業停止を防ぐため、遮断・exit 1・保存拒否などの停止判定は続行すると実害が生じる条件に限定する。
-例は`agent-basics:design-standards/references/design-heuristics.md`にあり、hook固有条件は`agent-basics:agent-hook-design/SKILL.md`に従う。
+hook固有条件は`agent-basics:agent-hook-design/SKILL.md`に従う。
 実害は誤成果物の残存、データ破損・消失、不可逆操作、認可・安全・ユーザー上限の逸脱を指す。
 
 - 未使用値・廃止キー残存・表記揺れなど無視や既定値で害なく続けられる条件では止めず、気付きが要るものだけ警告にする。
