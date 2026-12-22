@@ -3,7 +3,7 @@ name: review-session
 argument-hint: "[入力]"
 description: >
   セッションの振り返り（介入・反復・手戻り・無駄の原因と対策）を実行する時と、振り返りのbatchか
-  週次のmeta・research・architectureを名指しされた時に使う。
+  週次のmeta・research・architecture・ablationを名指しされた時に使う。
 ---
 
 # セッションの振り返りと改善
@@ -46,7 +46,7 @@ description: >
 atk run-script session-review-state -- complete --prepared <準備結果JSONの絶対パス>
 ```
 
-### 週次点検（meta・research・architecture）
+### 週次点検（meta・research・architecture・ablation）
 
 モードで起動した担当は、着手前に`agent-toolkit:review-session/references/weekly.md`を全文読み、「どのモードでも守ること」と該当する節に従う。
 個別のセッションを対象にする「一次選別」は行わない。

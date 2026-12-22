@@ -44,6 +44,9 @@ _DOCUMENT_PATH = re.compile(
     r"(?:(?:^|/)(?:SKILL|AGENTS|CLAUDE)|(?:^|/)(?:skills|references|roles|rules)/(?:.*/)?[^/]*)\.md(?:\.tmpl)?$"
 )
 """エージェントの手順書（スキルとその参照資料、役割、規範）のパス。  pyfltr: allow-comment"""
+_SKILL_FILE = re.compile(r"[^/${}]+/(?:SKILL\.md|(?:references|roles)/.+)$")
+_DOCUMENT_SEPARATOR = "\0"
+MANY_DOCUMENTS = "分けられない複数の手順書"
 _FILE_NAME = re.compile(r"[^\s'\"`()\[\]]+\.[A-Za-z]{2,4}(?![\w.])")
 _HELP_OPTION = re.compile(r"(?:^|\s)--help(?=\s|$)")
 _PREFIX = re.compile(r"^(?:(?:timeout\s+\S+|bash\s+-l?c|do|then|else|!|[A-Za-z_]\w*=\S*)\s+[\"']?(?=\S))+")
@@ -63,6 +66,22 @@ _EVENT_CELL = re.compile(r' eval="(\d+)"')
 _WAIT_TOOLS = frozenset({"Poll", "Monitor", "TaskOutput", "BashOutput", "ScheduleWakeup", "wait", "schedule"})
 _AGENT_STATUS_TOOLS = frozenset({"list", "show", "start_status"})
 _STATUS_ACTIONS = frozenset({"list", "status"})
+
+
+def split_document(use: str) -> tuple[str, str | None]:
+    """応答の費用の区分を、使い道と、手順書の読み取りなら手順書の名前に分ける。  pyfltr: allow-comment"""
+    kind, separator, document = use.partition(_DOCUMENT_SEPARATOR)
+    return kind, document if separator else None
+
+
+def _document_use(path: str) -> str:
+    """手順書の区分。配布物・作業ツリーなど置き場所が違う同じ手順書を、同じ名前にそろえる。  pyfltr: allow-comment"""
+    path = path.removesuffix(".tmpl")
+    if found := _SKILL_FILE.search(path):
+        name = f"skills/{found[0]}"
+    else:
+        name = "rules/" + path.rpartition("/")[2] if "rules/" in path else path.rpartition("/")[2]
+    return f"{DOCUMENT}{_DOCUMENT_SEPARATOR}{name}"
 
 
 def _text_of(content: object) -> str:
@@ -100,7 +119,7 @@ def _path_uses(paths: list[str], source: str) -> set[str]:
     """読む資料の区分。ファイル名が変数（`$`）のパスは、入力`source`に現れるファイル名で決める。  pyfltr: allow-comment"""
     if any("$" in path.rpartition("/")[2] and not _DOCUMENT_PATH.search(path) for path in paths):
         paths = _FILE_NAME.findall(source) or paths
-    return {DOCUMENT if _DOCUMENT_PATH.search(path) else TOOL for path in paths}
+    return {_document_use(path) if _DOCUMENT_PATH.search(path) else TOOL for path in paths}
 
 
 def _cell_path(argument: str) -> str:
@@ -111,6 +130,8 @@ def _cell_path(argument: str) -> str:
 
 def _one_use(uses: set[str]) -> str:
     """1つの結果に入った区分。複数の区分の本文は、結果の中の境目が分からないため分けない。  pyfltr: allow-comment"""
+    if len(uses) > 1 and all(split_document(use)[0] == DOCUMENT for use in uses):
+        return f"{DOCUMENT}{_DOCUMENT_SEPARATOR}{MANY_DOCUMENTS}"
     return TOOL if not uses else uses.pop() if len(uses) == 1 else UNSPLIT
 
 
@@ -166,13 +187,13 @@ def _call(name: str, tool_input: dict[str, Any]) -> tuple[str, bool]:
     if _tool_waits(name, tool_input):
         return TOOL, True
     if name == "Skill":
-        return DOCUMENT, False
+        return _document_use(str(tool_input.get("skill") or "").rpartition(":")[2] + "/SKILL.md"), False
     name, tool_input = normalize_tool_call(name, tool_input)
     if name in {"exec", "REPL"}:
         return _cell_call(str(tool_input.get("input") or tool_input.get("code") or ""))
     if name == "Read":
         path = str(tool_input.get("file_path") or tool_input.get("AbsolutePath") or "")
-        return (DOCUMENT if _DOCUMENT_PATH.search(path) else TOOL), False
+        return (_document_use(path) if _DOCUMENT_PATH.search(path) else TOOL), False
     command = tool_input.get("command") or tool_input.get("cmd")
     command = shlex.join(map(str, command)) if isinstance(command, list) else command
     if not isinstance(command, str):
@@ -378,7 +399,10 @@ class _Conversation:
 
 
 def response_uses(runtime: str, records: list[_Record], prices: list[session_cost.ResponsePrice]) -> list[dict[str, float]]:
-    """1つの記録の応答ごとに、費用の区分別の額を`prices`と同じ順で返す。費用が不明な応答は空にする。  pyfltr: allow-comment"""
+    """1つの記録の応答ごとに、費用の区分別の額を`prices`と同じ順で返す。費用が不明な応答は空にする。  pyfltr: allow-comment
+
+    区分は`split_document`で使い道と手順書の名前に分ける。
+    """
     if not prices:
         return []
     starts = _starts(runtime, [record.entry for record in records], prices)
