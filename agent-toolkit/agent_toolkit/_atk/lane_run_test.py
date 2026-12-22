@@ -544,6 +544,35 @@ def test_target_advanced_during_verification_is_merged_in_the_same_run(lane: _La
     assert _state(lane.flow, lane.wi) == "adopted"
 
 
+def test_target_advanced_during_the_own_verification_is_merged_in_the_same_run(lane: _Lane) -> None:
+    """`lane-run`自身の検証中に統合先が進むと、`atk lane integrate`の検証中とは別の検査が拒否する。  pyfltr: allow-comment"""
+    log = _require_verification(lane)
+    repo, remaining = lane.flow.repo, lane.root / "remaining"
+    script = lane.root / "candidate.py"
+    advance = textwrap.dedent(
+        f"""\
+        import pathlib, subprocess
+        remaining = pathlib.Path({str(remaining)!r})
+        if count := int(remaining.read_text()):
+            remaining.write_text(str(count - 1))
+            pathlib.Path({str(repo)!r}, f"other{{count}}.txt").write_text("other")
+            subprocess.run(["git", "-C", {str(repo)!r}, "add", "-A"], check=True)
+            subprocess.run(["git", "-C", {str(repo)!r}, "commit", "--quiet", "-m", "other"], check=True)
+        """
+    )
+    script.write_text(advance + script.read_text(encoding="utf-8"), encoding="utf-8")
+    # 1回目は実装の検証、2回目は統合先を取り込んだ候補の検証で進む。  pyfltr: allow-comment
+    remaining.write_text("2", encoding="utf-8")
+    lane.respond(_RESEARCH, lane.work(), _PASS)
+    code, out = lane.run()
+    assert code == 0, out
+    assert _report(out).phase == "integrated" and len(lane.calls()) == 3
+    assert all((repo / name).is_file() for name in ("other1.txt", "other2.txt", "src/first.py"))
+    # 統合する内容は、最後に進んだ統合先を取り込んだ候補で検証済みである。  pyfltr: allow-comment
+    assert len(log.read_text(encoding="utf-8").splitlines()) == 3
+    assert lane.statuses()[-1] == ("integrate", "done")
+
+
 def test_missing_trailer_stops_before_review_and_is_resumed_with_the_reason(lane: _Lane) -> None:
     """`WI:`の行が最後の段落にないcommitは統合できないため、レビューの費用を払う前に止める。  pyfltr: allow-comment"""
     apart = lane.work() | {"commit": f"feat: first\n\nWI: {lane.wi}\n\nCo-Authored-By: a <a@example.test>"}
@@ -564,6 +593,28 @@ def test_quota_override_is_recorded(lane: _Lane, monkeypatch: pytest.MonkeyPatch
     code, out = lane.run("--quota-override", "仕上げる")
     assert code == 0, out
     assert lane.data()["quota_overrides"] == ["仕上げる"]
+
+
+@pytest.mark.parametrize("reached", [False, True])
+def test_quota_refusal_offers_the_override_only_when_it_works(
+    lane: _Lane, monkeypatch: pytest.MonkeyPatch, reached: bool
+) -> None:
+    shared = "次の操作: 枠のリセット後に同じ入口で起動し直す。agents_serverが新規起動を止めている間は、直接起動で枠を使わない。"
+    monkeypatch.setattr(
+        _BLOCKED_REASON,
+        lambda _engine, *, finishing=False, **_kwargs: f"週の使用率が高い\n{shared}" if reached or not finishing else None,
+    )
+    lane.respond()
+    code, out = lane.run()
+    refusal = _last(out)
+    assert code != 0 and refusal.startswith("続行できない区分: 未起動（") and "週の使用率が高い" in refusal
+    waiting = ("動かせない制約", "リセット後に同じ入口で起動し直す", "直接起動で枠を使わない")
+    if reached:
+        assert "--quota-override" not in refusal and all(text in refusal for text in waiting)
+    else:
+        assert "`--quota-override <理由>`を付けて再実行する" in refusal and "新しい作業は枠のリセット後" in refusal
+        assert not any(text in refusal for text in waiting)
+    assert not lane.calls()
 
 
 _STEPS = ("read", "work", "review", "fix", "check")
