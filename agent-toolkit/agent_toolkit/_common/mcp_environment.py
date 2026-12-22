@@ -825,7 +825,7 @@ _LAUNCHER_LOCAL_NAMES = frozenset(
 )
 
 
-_CREDENTIAL_SUFFIXES = (
+CREDENTIAL_SUFFIXES = (
     "_access_key",
     "_api_key",
     "_apikey",
@@ -865,7 +865,7 @@ def shared_service_environment(environment: Mapping[str, str], *, retained: Iter
                 folded in _NON_INHERITABLE_NAMES
                 or folded in _LAUNCHER_LOCAL_NAMES
                 or folded.startswith(_CALLER_SETTING_PREFIXES)
-                or f"_{folded}".endswith(_CREDENTIAL_SUFFIXES)
+                or f"_{folded}".endswith(CREDENTIAL_SUFFIXES)
             )
         }
     )

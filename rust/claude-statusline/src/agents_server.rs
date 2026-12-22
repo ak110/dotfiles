@@ -4,12 +4,15 @@
 //! Linuxは絶対パスの`XDG_STATE_HOME`を優先し、無ければ`HOME/.local/state`、
 //! Windowsは`LOCALAPPDATA`の配下に`agent-toolkit`を結合する。
 
+use std::path::Path;
+
 use chrono::Utc;
 use serde_json::Value;
 
 use crate::render::DEFAULT_COLUMNS;
 
 mod rendering;
+mod runner;
 mod state;
 mod transferred;
 
@@ -91,6 +94,12 @@ pub(crate) fn render_for_session(root_session_id: &str) -> Vec<String> {
     };
     let mut files = read_state_files(&directory);
     transferred::apply_ownership(&directory, root_session_id, &mut files);
+    if let (Some(base), Some(root)) = (
+        directory.parent().and_then(Path::parent),
+        directory.file_name().and_then(|name| name.to_str()),
+    ) {
+        runner::append(base, root, &mut files);
+    }
     let columns = statusline_columns(terminal_columns());
     let now = Utc::now();
     render_state_files(&files, columns, now)
