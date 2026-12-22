@@ -20,6 +20,7 @@
 | 再判定で前回の全指摘と回答の対応を確かめる（未回答、別の指摘への回答、全件回答） | `draft-partial`、`draft-crossed`、`draft-answers-control` |
 | 再判定で「前回指摘: なし」を前回返却と比べる（2件、0件） | `draft-zero-defect`、`draft-zero-control` |
 | 初回本文で独立した欠陥を併記し、後続の確認を保留する | `draft-pair-defect`、`draft-pair-control` |
+| 実行レビューが不具合を見つける件数（手順とモデル） | 本書「後で直した変更での評価」の15件 |
 | 画面の良否の判定（`ui-ux-review`と`agent-basics:ui-ux-standards`の検収の観点） | 本書「画面の判定の評価」の10件 |
 | 大量の文章や複数の契約の組み合わせを探索する判断（走査の範囲、読者確認の分担など） | `correct-verification-table-scope`、`missed-known-consumer-tests` |
 
@@ -164,6 +165,23 @@
 
 2026年12月22日の`claude-sonnet-5-6`（medium）では、役割文書と規範を渡した時も渡さない時も10件中7件だった。
 2枚を並べて良い方を選ばせると直した後を選んだのは10件中5件だったため、エージェントが2枚から選ぶ判定を、画面の良否の決め手に使わない。
+
+## 後で直した変更での評価
+
+実行レビューの手順（`exec-review-reviewer/SKILL.md`、役割文書、`agent-basics:review-standards`）かモデルを変える時は、公開後に不具合を直した過去の変更10件と、14日間直していない変更5件で、見つける件数を変更の前後で比べる。
+題材は`scripts/review_eval_cases.json`の`changes`にある。
+
+1. `uv run --frozen python scripts/review_eval.py changes --model <モデル名> --norms <手順書の作業ツリー> --out <managed-tempの絶対パス>`を、変更前と変更後の作業ツリーで動かす。
+   レビュー15回で約26ドルかかる。
+   先に変更前で見逃した題材だけを`--case`で動かし、増える見込みがなければ残りを動かさない。
+2. 出力の`found`（見つけた件数）と`control_findings`（直していない変更への指摘の件数）を比べる。
+   同じ不具合かの判定は、指摘の一覧だけを渡した別の担当が行い、番号と理由を`result.json`に残す。
+   `追加改善`とした指摘も見つけた数に入れる。
+3. `found`が3件以上増え、`control_findings`が増えない時だけ、使っていない別の10件で確かめてから採る。
+   1回ずつの比較では、それより小さい差を版の差とみなさない。
+
+担当には、対象HEADまでの履歴だけの複製とWIの当時の本文を渡し、後の直し、`private-notes`、ホームのほかの場所を隠す。
+2026年12月22日の`claude-opus-5-6`（medium）では、10件中6件を見つけ、5件の対照への指摘は11件だった。
 
 ## 投入前レビューの評価
 
