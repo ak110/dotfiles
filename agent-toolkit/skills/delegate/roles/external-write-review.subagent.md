@@ -33,7 +33,7 @@ writes_worktree: false
 <指摘ごとの該当行、観点の番号、問題点、修正案。0件なら3観点それぞれの「指摘なし」>
 ```
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 評価前提喪失の見逃しを防ぐため要否の照会へは次の4行のみを返し、指摘0件を要否の代わりにしない。
 
 ```text

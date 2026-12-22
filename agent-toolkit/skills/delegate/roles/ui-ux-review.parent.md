@@ -82,5 +82,5 @@ modern-web-guidanceのガイドと適用結果: 確認済み | <取得したガ�
 試行: <手段> | <実行したコマンドまたは共通の観測の所在> | <終了コードまたは失敗の観測>
 ```
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 <!-- return-contract:ui-ux-review:end -->

@@ -33,7 +33,7 @@
 ## 類似見直し担当の返却契約
 
 次の形式のみを返す。
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 
 ```text
 状態: completed

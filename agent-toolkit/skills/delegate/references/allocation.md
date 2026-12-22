@@ -32,7 +32,7 @@
 <!-- 生成元: skills/delegate/roles/allocation-review.subagent.md「出力」。手動編集しない。 -->
 ### 期間配分の見直し担当の返却契約
 
-役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」）。
+役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（起動時に届いた「返却形式の受け渡し」。届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 
 ```text
 状態: completed
@@ -70,7 +70,7 @@
 <!-- 生成元: skills/delegate/roles/allocation-reset-check.subagent.md「出力」。手動編集しない。 -->
 ### リセット権の判断の確認担当の返却契約
 
-役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」）。
+役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（起動時に届いた「返却形式の受け渡し」。届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
 
 ```text
 状態: completed
