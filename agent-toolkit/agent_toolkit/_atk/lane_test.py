@@ -50,12 +50,8 @@ def _lease_lane_wi(selected: pathlib.Path, monkeypatch: pytest.MonkeyPatch, hold
 
 
 @pytest.fixture(params=["files", "reftable"])
-def lane_ref_format(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> str:
+def lane_ref_format(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> str:
     ref_format: str = request.param
-    if ref_format == "reftable":
-        init_help = git_repository.run_git(tmp_path, "init", "-h", check=False)
-        if "--ref-format" not in init_help.stdout + init_help.stderr:
-            pytest.skip("Git does not support reftable")
     monkeypatch.setenv("GIT_DEFAULT_REF_FORMAT", ref_format)
     return ref_format
 

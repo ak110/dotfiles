@@ -7,6 +7,7 @@ import os
 import pathlib
 import stat
 import subprocess
+import sys
 
 from agent_toolkit._testing.git_repository import commit_all, init_bare_repository, init_repository, run_git
 
@@ -167,3 +168,23 @@ def test_new_git_is_not_updated(tmp_path: pathlib.Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "gitの更新" not in result.stdout
     assert not (tmp_path / "curl.log").exists()
+
+
+def test_setup_starts_dependency_sync_in_a_fresh_environment(tmp_path: pathlib.Path) -> None:
+    """依存がない環境で、実物の`launch.py`が依存の同期を始めるところまで通す。  pyfltr: allow-comment"""
+    bare, _work = _origin(tmp_path)
+    bin_dir = _uv_stub(tmp_path)
+    launcher = _SCRIPT.parent / "agent-toolkit" / "scripts" / "launch.py"
+    (bin_dir / "uv").write_text(
+        "#!/bin/bash\n"
+        f'echo "$1" >> "{tmp_path / "uv.log"}"\n'
+        '[ "$1" = run ] || exit 3\n'
+        "while [[ $1 != */launch.py ]]; do shift; done\n"
+        f'exec "{sys.executable}" "{launcher}" "${{@:2}}"\n',
+        encoding="utf-8",
+    )
+    result = _run(tmp_path, bare, bin_dir)
+
+    assert (tmp_path / "uv.log").read_text(encoding="utf-8").split() == ["run", "sync"], result.stderr
+    assert result.returncode == 1
+    assert "依存を準備できませんでした" in result.stderr

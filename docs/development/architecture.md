@@ -13,6 +13,7 @@
 
 agent-toolkitを使うのは、dotfilesを入れた私用と仕事のLinux・Windowsと、Claude Codeのクラウド（`install-claude-cloud.sh`）である。
 agent-toolkitだけを入れるローカルの環境はない。
+このほか、claude.aiとCowork、公開マーケットプレイスから使う人がいる（[導入の形態](architecture-distribution.md#導入の形態)）。
 
 配置先（`scripts/`・`libexec/`・`bin/`）の選び方は`pytools-edit`の「配置規約」に従う。
 `scripts/`はLinux前提で書いてよいが、CIのWindows jobで動くもの（`scripts/check_update_dotfiles_upgrade.py`）はWindowsでも動く書き方とする。
