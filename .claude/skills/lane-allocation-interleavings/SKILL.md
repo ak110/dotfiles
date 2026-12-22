@@ -143,6 +143,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
 - WI 1件の処置の区分（`lane_deferred.disposition`）は、どのシナリオも途中成果の宣言を通らないため`lane_disposition_test.py`で確かめる。
 - 担当の終了の判定は、`lane_activity._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`lane_activity_test.py`で確かめる。
+  `released_delegate_leftovers`と`_orphaned_executors`の区分は試験で確かめていない。
 - 回収した登録の集計（統合の組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）は`retired_lane_metrics_test.py`で確かめる。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |

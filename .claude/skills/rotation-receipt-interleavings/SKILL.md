@@ -54,6 +54,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 次はモデルの外で、括弧内の試験が直接確かめる。
 
 - 登録簿とturnの区分による終了の判定（`session_registry_phase_test.py`、`turn_phase_test.py`）。
+  `service_handoff.py`の、中間の子の稼働の判定と、破棄済みの子を除く判定は試験で確かめていない。
 - 複数の世代からの引き取り（`_agents_server/service_handoff_lineage_test.py`、`_agents_server/delegation_ownership_test.py`）。
 - 対象のない時の引き取りの案内（`_agents_server/delegation_ownership_test.py`、`_agents_server/service_handoff_collection_test.py`）。
 - 自動再開の待ちを確かめる間隔（`_agents_server/service_context_test.py`）。

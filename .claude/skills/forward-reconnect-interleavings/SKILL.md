@@ -160,6 +160,7 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 - 接続先の配布物の選び方（`service_forward_distribution_test.py`）。
 - `start`の応答を待つ期限と、遅れた応答の扱い（`service_forward_start_wait_test.py`）。
 - 終了の判定の区分（`service_adoption.py`は`turn_phase_test.py`、`service_session_move.py`は`service_session_move_test.py`）。
+  `service_session_move.py`の解放の区分（`RELEASED_PHASES`）は試験で確かめていない。
 
 | シナリオ | 順序の数 | 結果の分布 |
 | --- | --- | --- |

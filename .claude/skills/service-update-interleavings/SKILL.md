@@ -123,6 +123,7 @@ WI 20261129-171031-001の完成条件も根拠にした。
 実際の管理サービス間で会話が移る境界は `service_publication_deferral_test.py` のプロセス試験で確かめる。
 
 終了の判定の区分はモデルの外で、`service_adoption.py`は`turn_phase_test.py`、`service_session_move.py`は`service_session_move_test.py`が確かめる。
+`service_session_move.py`の解放の区分（`RELEASED_PHASES`）は試験で確かめていない。
 
 ## 検査が働く証拠
 
