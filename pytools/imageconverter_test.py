@@ -199,13 +199,14 @@ def test_convert_directory_corrupt_text_png_is_warning(tmp_path: pathlib.Path) -
     assert severity == "warning"
 
 
-def test_convert_directory_non_image_skipped_without_delete(tmp_path: pathlib.Path) -> None:
+def test_convert_directory_unreadable_image_is_warned_and_kept(tmp_path: pathlib.Path) -> None:
     bad = tmp_path / "broken.png"
     bad.write_bytes(b"not a PNG file at all")
+    _make_png(tmp_path / "good.png", size=(50, 50))
     result = imageconverter.convert_directory(tmp_path, output_type="jpeg", remove_failed=True)
-    assert bad.exists(), "非画像と判定されたファイルは削除されない"
-    assert not result.events
-    assert result.success_count == 0
+    assert bad.exists()
+    assert [(path, severity) for path, severity, _ in result.events] == [(bad, "warning")]
+    assert result.success_count == 1
 
 
 def test_convert_directory_random_bin_signature_skipped(tmp_path: pathlib.Path) -> None:

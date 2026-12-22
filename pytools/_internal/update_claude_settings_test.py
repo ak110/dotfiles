@@ -113,7 +113,6 @@ class TestUpdateClaudeSettings:
             "simplify",
             "steward",
             "update-config",
-            "verify",
         )
         config_path = tmp_path / "claude.json"
         if existing:
@@ -186,6 +185,22 @@ class TestUpdateClaudeSettings:
         result = _run(tmp_path, managed, {"attribution": existing} if existing else {})
 
         assert result.get("attribution") == (expected or None)
+
+    @pytest.mark.parametrize(
+        ("existing", "expected"), [(None, None), ("user-invocable-only", None), ("off", "off"), ("on", "on")]
+    )
+    def test_verify_skill_override_is_removed_unless_user_changed_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: str | None, expected: str | None
+    ) -> None:
+        managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
+        settings_path = _setup_run_paths(tmp_path, monkeypatch, managed)
+        overrides = {"custom-skill": "user-invocable-only"} | ({"verify": existing} if existing else {})
+        settings_path.write_text(json.dumps({"skillOverrides": overrides}), encoding="utf-8")
+
+        assert mod.run().failure is None
+        result = json.loads(settings_path.read_text(encoding="utf-8"))["skillOverrides"]
+        assert result.get("verify") == expected
+        assert result["custom-skill"] == "user-invocable-only"
 
     def test_managed_env_keeps_bash_working_dir_at_project(self, tmp_path: Path):
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))

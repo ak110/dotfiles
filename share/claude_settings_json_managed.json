@@ -96,8 +96,7 @@
     "ship-local": "user-invocable-only",
     "simplify": "user-invocable-only",
     "steward": "user-invocable-only",
-    "update-config": "user-invocable-only",
-    "verify": "user-invocable-only"
+    "update-config": "user-invocable-only"
   },
   "subagentPromptCacheTtl": "1h",
   "verbose": false,

@@ -120,6 +120,10 @@ _REMOVED_KEYS: tuple[removal_registry.Registered[str], ...] = (
     removal_registry.Registered("subagentStatusLine", datetime.date(2026, 11, 23)),
 )
 
+_REMOVED_KEY_VALUES: tuple[removal_registry.Registered[tuple[str, str]], ...] = (
+    removal_registry.Registered(("skillOverrides.verify", "user-invocable-only"), datetime.date(2026, 12, 23)),
+)
+
 # `~/.claude.json`から除去する設定キーのドット区切りパス。
 # `verbose`は`~/.claude/settings.json`が管理するため、`~/.claude.json`側に残ると
 # 両方が同じ表示を指定し、どちらの値が適用されるかをユーザーが判別できない。
@@ -336,6 +340,7 @@ def _updated_settings_data(
     _strip_managed_hooks(data, managed)
     _strip_removed_env_keys(data, removed_env_keys)
     _strip_removed_keys(data, removed_keys)
+    _strip_removed_key_values(data, removal_registry.values(_REMOVED_KEY_VALUES))
     if (
         isinstance(attribution := data.get("attribution"), dict)
         and attribution.get("commit") == "Co-Authored-By: {model} / {effort} <noreply@anthropic.com>"
@@ -696,6 +701,17 @@ def _strip_removed_keys(data: dict, paths: tuple[str, ...]) -> None:
             continue
         target, last_key = resolved
         target.pop(last_key, None)
+
+
+def _strip_removed_key_values(data: dict, mappings: tuple[tuple[str, str], ...]) -> None:
+    """配布していた値のままのキーだけを除去し、ユーザーが別の値へ変えたキーを残す。  pyfltr: allow-comment"""
+    for path, value in mappings:
+        resolved = _resolve_dict_container(data, path.split("."))
+        if resolved is None:
+            continue
+        target, last_key = resolved
+        if target.get(last_key) == value:
+            del target[last_key]
 
 
 def _strip_removed_list_items(data: dict, mappings: tuple[tuple[str, str], ...], *, exact: bool = False) -> None:
