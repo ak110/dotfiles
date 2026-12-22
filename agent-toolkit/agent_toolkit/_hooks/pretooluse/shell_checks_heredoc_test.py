@@ -2,7 +2,6 @@
 
 import json
 import pathlib
-import re
 
 import pytest
 
@@ -117,9 +116,6 @@ class TestBashUnquotedHeredocSubstitution:
             reason = _denial_reason(result)
             assert substitution in reason
             assert "うっかり防止" in reason and "自分で進めて" in reason
-        elif expands and substitution is not None:
-            assert "deny" not in result.stdout
-            assert substitution in _additional_context(result)
         else:
             assert result.returncode == 0
             assert not _additional_context(result)
@@ -134,8 +130,8 @@ class TestBashUnquotedHeredocSubstitution:
                 id="incident",
             ),
             pytest.param("bash -c 'cat <<EOF\n`date`\nEOF'", "`date`", id="bash-c"),
-            pytest.param("x=$(cat <<EOF\n$(date)\nEOF\n)", "$(date)", id="command-substitution"),
-            pytest.param("cat <<EOF\nline\n$(date)", "$(date)", id="unterminated"),
+            pytest.param("x=$(cat <<EOF\n`date`\nEOF\n)", "`date`", id="command-substitution"),
+            pytest.param("cat <<EOF\nline\n`date`", "`date`", id="unterminated"),
         ],
     )
     def test_substitution_in_nested_or_unterminated_heredoc(
@@ -145,11 +141,7 @@ class TestBashUnquotedHeredocSubstitution:
             {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "heredoc-substitution-nested"},
             _plan_file_state_env(tmp_path),
         )
-        if substitution.startswith("\x60"):
-            assert substitution in _denial_reason(result)
-        else:
-            assert "deny" not in result.stdout
-            assert substitution in _additional_context(result)
+        assert substitution in _denial_reason(result)
 
     @pytest.mark.parametrize("codex", [False, True])
     @pytest.mark.parametrize("backtick", [False, True])
@@ -172,8 +164,8 @@ class TestBashUnquotedHeredocSubstitution:
             assert "このコマンドは全体が実行されていない" not in reason
             assert "区切り語を引用してください" in reason
         else:
-            assert "deny" not in result.stdout
-            assert body in _additional_context(result)
+            assert result.returncode == 0
+            assert not _additional_context(result)
 
     @pytest.mark.parametrize("codex", [False, True])
     def test_oversized_block_keeps_the_scope_of_denial(self, tmp_path: pathlib.Path, codex: bool) -> None:
@@ -191,39 +183,6 @@ class TestBashUnquotedHeredocSubstitution:
         assert "ファイルの作成や連結した処理を含め" in reason
         assert "呼び出し全体を実行しなかった" in reason
         assert (reason + _additional_context(result)).count("ファイルの作成や連結した処理を含め") == 1
-
-    def test_long_substitution_list_keeps_recovery_action(self, tmp_path: pathlib.Path) -> None:
-        substitutions = "\n".join(f"$(printf 'sample-{index:02}-{('x' * 70)}')" for index in range(16))
-        result = _run(
-            {"tool_name": "Bash", "tool_input": {"command": f"cat <<EOF\n{substitutions}\nEOF"}, "session_id": "long-heredoc"},
-            _plan_file_state_env(tmp_path),
-        )
-        context = _additional_context(result)
-        assert result.returncode == 0
-        assert "sample-00-" in context
-        assert "sample-15-" in context
-        assert "区切り語を引用してください" in context
-        assert "deny" not in result.stdout
-
-    def test_oversized_substitution_list_keeps_recovery_action_in_full_output(self, tmp_path: pathlib.Path) -> None:
-        substitutions = "\n".join(f"$(printf 'record-{index:02}-{('x' * 220)}')" for index in range(16))
-        result = _run(
-            {
-                "tool_name": "Bash",
-                "tool_input": {"command": f"cat <<EOF\n{substitutions}\nEOF"},
-                "session_id": "oversized-heredoc",
-            },
-            _plan_file_state_env(tmp_path),
-        )
-        assert result.returncode == 0
-        context = _additional_context(result)
-        assert "record-15-" not in context
-        reference = re.search(r"`([^`]+hook-context-[0-9a-f]+\.md)`", context)
-        assert reference is not None
-        saved = pathlib.Path(reference[1]).read_text(encoding="utf-8")
-        assert "record-00-" in saved and "record-15-" in saved
-        assert "区切り語を引用してください" in saved
-        assert "deny" not in result.stdout
 
     def test_here_string_substitution_is_not_blocked(self, tmp_path: pathlib.Path) -> None:
         result = _run(

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from agent_toolkit._atk import config, config_approvals, config_screen, config_settings, usage_control
+from agent_toolkit._atk import config, config_approvals, config_screen, config_settings, usage_materials
 from agent_toolkit._atk.config_sharing_test import _hosts  # noqa: F401
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
@@ -95,7 +95,7 @@ def test_budget_judgment_reads_the_account_value(hosts) -> None:
     hosts.use("a")
     config.save_mutable_settings({"claude_payg_weekly_budget_usd": "50"})
     assert config.payg_budget_status("claude", include_peers=False).budget_usd == 50
-    sources = usage_control._sources()
+    sources = usage_materials.setting_sources()
     assert config.resolve_mutable_setting("claude_payg_weekly_budget_usd", local=sources, shared={}) == "50"
     assert "account_settings" in config_approvals.PROTECTED_POLICY_KEYS
 

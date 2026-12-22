@@ -67,7 +67,6 @@ lazy from agent_toolkit._hooks.background_tasks_entries import (
     describe_pending_background_entries,
 )
 lazy from agent_toolkit._hooks.background_tasks_launches import (
-    async_agent_launch_id,
     background_task_id_from_notice,
     collect_background_task_id_tool_use_ids,
 )
@@ -85,7 +84,7 @@ lazy from agent_toolkit._hooks.transcript_scan import (
     tool_result_text_blocks,
 )
 
-__all__ = ["async_agent_launch_id", "collect_background_task_id_tool_use_ids", "is_agent_task_notification"]
+__all__ = ["collect_background_task_id_tool_use_ids", "is_agent_task_notification"]
 
 
 def observe_repl_bash(payload: dict, *, completed: bool = False) -> None:

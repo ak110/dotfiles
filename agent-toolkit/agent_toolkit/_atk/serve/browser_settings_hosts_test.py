@@ -421,3 +421,112 @@ async def test_host_retry_answered_pending_can_be_pressed_again(
         await expect(retry).not_to_have_attribute("aria-busy", "true")
         await expect(retry).not_to_have_attribute("aria-disabled", "true")
         assert len(retries) == count
+
+
+@pytest.mark.parametrize("payload", ["set", "budget"])
+@pytest.mark.cpu_limit(1.5, reason="読み直しが終わる前の再描画でも、保存した値が残ることを実ブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saved_value_stays_until_the_host_is_read_again(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, payload: str
+) -> None:
+    key, before, after = {
+        "set": ("serve_host", "alpha-host", "alpha-new"),
+        "budget": ("claude_payg_weekly_budget_usd", "10", "20"),
+    }[payload]
+    remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
+    remotes.values["alpha"][key] = before
+    release = threading.Event()
+    reading = threading.Event()
+
+    def snapshot(host: str, **options: object) -> object:
+        if remotes.updates:
+            reading.set()
+            assert release.wait()
+        return remotes.snapshot(host, **options)
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    category = "atk serve" if payload == "set" else "利用枠"
+    await page.get_by_role("navigation", name="設定の分類").get_by_text(category, exact=True).click()
+    item = page.locator(f'[data-setting="{key}"]')
+    field = item.locator('[data-host="alpha"] input')
+    await expect(field).to_have_value(before)
+    await _open_setting(item)
+    try:
+        await field.fill(after)
+        await item.get_by_role("button", name="保存", exact=True).click()
+        await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+        await expect(field).to_have_value(after)
+        assert await asyncio.to_thread(reading.wait, 5)
+        # 読み直しの途中で、ほかの理由の再描画を起こす。 pyfltr: allow-comment
+        async with page.expect_response("**/api/settings?host=alpha&selection=1"):
+            await page.evaluate("""() => document.dispatchEvent(
+              new CustomEvent("atk-observation", {detail: {kind: "settings", host: "alpha"}}))""")
+        async with page.expect_response(lambda response: response.url.endswith("/api/settings")):
+            await page.evaluate("""() => document.dispatchEvent(
+              new CustomEvent("atk-observation", {detail: {kind: "settings", host: ""}}))""")
+        await expect(field).to_have_value(after)
+        await expect(item.locator(".settings-draft-state")).to_be_hidden()
+    finally:
+        release.set()
+    async with page.expect_response("**/api/settings?host=alpha&selection=1"):
+        await page.evaluate("""() => document.dispatchEvent(
+          new CustomEvent("atk-observation", {detail: {kind: "settings", host: "alpha"}}))""")
+    await expect(field).to_have_value(after)
+    assert remotes.values["alpha"][key] == after
+
+
+@pytest.mark.parametrize(
+    ("key", "category", "secret", "after", "shown"),
+    [
+        ("gemini_payg_api_key", "接続・資格情報", "fixture-raw-31", "fixture-raw-31", "[REDACTED]"),
+        (
+            "claude_payg_env",
+            "接続・資格情報",
+            "fixture-raw-31",
+            "ANTHROPIC_API_KEY=fixture-raw-31\nANTHROPIC_BASE_URL=https://example.invalid",
+            "ANTHROPIC_API_KEY=[REDACTED]\nANTHROPIC_BASE_URL=https://example.invalid",
+        ),
+        ("protected_values", "接続・資格情報", "fixture-raw-31", "社内キー=fixture-raw-31", "社内キー=[REDACTED]"),
+    ],
+    ids=["gemini", "environment", "protected"],
+)
+@pytest.mark.cpu_limit(1.5, reason="秘匿値の保存後、読み直しが終わる前の見出しと欄を実ブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saved_secret_is_masked_before_the_host_is_read_again(
+    screen_harness: _ScreenHarness,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    category: str,
+    secret: str,
+    after: str,
+    shown: str,
+) -> None:
+    remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
+    remotes.values["alpha"][key] = ""
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    await page.get_by_role("navigation", name="設定の分類").get_by_text(category, exact=True).click()
+    item = page.locator(f'[data-setting="{key}"]')
+    field = item.locator('[data-host="alpha"]').locator("input, textarea").first
+    await expect(field).to_have_value("")
+    await _open_setting(item)
+
+    async def pending(route: playwright.async_api.Route) -> None:
+        await route.fulfill(json={"settings_state": "pending", "hosts": ["alpha"], "automatic_errors": {}})
+
+    await page.route("**/api/settings?host=alpha&selection=1", pending)
+    await field.fill(after)
+    await item.get_by_role("button", name="保存", exact=True).click()
+    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    assert remotes.updates == [("alpha", {"action": "set", "key": key, "value": after})]
+    await expect(field).to_have_value(shown)
+    await item.locator(":scope > summary").click()
+    await expect(item.locator(".settings-current-values")).to_contain_text("[REDACTED]")
+    assert secret not in await page.content()

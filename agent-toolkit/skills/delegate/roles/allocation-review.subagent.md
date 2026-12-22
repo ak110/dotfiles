@@ -15,8 +15,9 @@ writes_worktree: false
    `demand`・`catalogs`・`model_observations`・`codex_global_resets`・`active_wis`（進行中WI一覧）は`materials`の最上位キーにある。
    `materials.snapshot`の内側や`atk config allocation snapshot`には入らないため、`materials`の最上位キーや行範囲で分けて読み、同じ所有のまま判断する。
    `codex_global_resets`の`null`（自動リセット無効時など）と`active_wis`の空配列`[]`（進行中WI 0件）は正常値として扱う。
-   許可済みエンジンの`catalogs`が未取得（`null`）なら`atk config snapshot --read-only --observe-model-catalog`を実行し、版が変わった時だけ再度`claim`する。
-   再取得後も`demand`や判定に必要な観測・一覧が欠落している場合は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
+   `catalogs`（接続ごとのモデル一覧）は`claim`が取り直す。
+   値が`null`の接続は取得できなかったものなので、候補から外して残りの接続で続ける。
+   候補にできる接続が1つも残らない場合と、`demand`か判定に必要な観測のキーが欠落している場合は、両ファイルを消して`続行できない区分: inaccessible_input`と`続行できない理由: <欠落項目>`を返す。
    submissionの中身を表示せず、JSONの読み書きでdecisionだけを加え、提出先にこのファイルを使う。
    保存後や所有期限切れの時は両ファイルを削除し、期限切れの判断は再利用しない。
 2. `agent-toolkit:delegate/SKILL.md`「利用枠の配分」に従い、週の利用枠の残量・従量課金の週予算・`active_wis`から`limits`・`concurrency`と工程別の`candidates`順を決める。

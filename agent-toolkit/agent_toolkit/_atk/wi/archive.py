@@ -52,7 +52,7 @@ def _try_read_batch(notes: Path, items: dict[str, Record], queries: bytes) -> tu
 
 
 def _read_batch(notes: Path, items: dict[str, Record]) -> dict[str, str]:
-    queries = "".join(f"{item.commit}:{item.path}\n" for item in items.values()).encode()
+    queries = "".join(f"{item.blob}\n" for item in items.values()).encode()
     result, missing = _try_read_batch(notes, items, queries)
     if missing is not None and unshallow(notes):
         result, missing = _try_read_batch(notes, items, queries)

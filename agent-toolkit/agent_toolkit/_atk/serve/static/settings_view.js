@@ -1,4 +1,4 @@
-import {BASE_PATH, setBusy, valueLabel} from "./common.js";
+import {BASE_PATH, interruptedByShutdown, setBusy, valueLabel} from "./common.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, control, createRow, createRowSummary, createSettingsHostRow, element, hostLabel, isProtectionSetting, nextFieldId, place, rowDirty,
@@ -144,7 +144,8 @@ export function createSettingsView({content, navigation, actions}) {
       try {
         const response = await fetch(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"});
         if (!response.ok) {
-          setGlatasksMessage(`連携を解除できません（HTTP ${response.status}）。`, "error");
+          const payload = await response.json().catch(() => ({}));
+          setGlatasksMessage(interruptedByShutdown(payload) ? payload.error : `連携を解除できません（HTTP ${response.status}）。`, "error");
         } else {
           setGlatasksMessage("GLATasksとの連携を解除しました。", "success");
         }

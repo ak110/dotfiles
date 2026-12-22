@@ -17,7 +17,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.loop import drain, runner
-from agent_toolkit._atk.serve import process_loop_drain, process_loop_remote
+from agent_toolkit._atk.serve import process_loop_drain, process_loop_remote, runtime
 from agent_toolkit._atk.serve.browser_process_loop_intervene_test import _steady_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_remote import RunningPlace
@@ -170,6 +170,56 @@ async def test_drain_is_confirmed_shown_and_resumed(
         await expect(button).to_have_text("受け付けを止めて、終わったら停止")
         await expect(status.locator("dt", has_text="終了待ち")).to_have_count(0)
         assert cli.calls == ["--drain", "--drain", "--resume"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_shutdown_does_not_claim_the_request_failed(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """停止と重なった要求は、終わっている場合があるので、失敗と言い切らない。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _steady_status(monkeypatch)
+    _Cli(monkeypatch)
+    guidance = json.loads(runtime.SHUTDOWN_RESPONSE_BODY)["error"]
+    responses = [
+        (503, runtime.SHUTDOWN_RESPONSE_BODY),
+        (409, json.dumps({"error": "別の保存中"}).encode()),
+    ]
+
+    async def fail_once(page: playwright.async_api.Page, status: int, body: bytes) -> None:
+        async def fulfill(route: playwright.async_api.Route) -> None:
+            await route.fulfill(status=status, content_type="application/json", body=body)
+
+        await page.route("**/api/process-loop/drain", fulfill, times=1)
+
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.set_viewport_size({"width": 320, "height": 640})
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-intervene > summary").click()
+        button = page.locator("#process-loop-drain-button")
+        submit = page.locator("#process-loop-drain-submit")
+        alert = page.locator("#process-loop-drain-alert")
+        result = page.locator("#process-loop-drain-result")
+        place = await page.locator("#process-loop-drain-place").text_content()
+
+        await button.click()
+        for (status, body), message in zip(
+            responses, (guidance, f"{place}を終了待ちにできませんでした: 別の保存中"), strict=True
+        ):
+            await fail_once(page, status, body)
+            await submit.click()
+            await expect(alert).to_have_text(message)
+            await _shot(page, f"dialog-error-{status}")
+        await submit.click()
+        await expect(button).to_have_text("受け付けを再開")
+        for (status, body), message in zip(
+            responses, (guidance, f"{place}の受け付けを再開できませんでした: 別の保存中"), strict=True
+        ):
+            await fail_once(page, status, body)
+            await button.click()
+            await expect(result).to_have_text(message)
+            await _shot(page, f"resume-error-{status}")
 
 
 @pytest.mark.asyncio(loop_scope="session")

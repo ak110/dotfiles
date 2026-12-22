@@ -147,19 +147,16 @@ def test_commit_location_is_checked(tmp_path: pathlib.Path, monkeypatch: pytest.
         "{{ export GIT_DIR={target}/.git; }}; git commit --amend --no-edit",
     ],
 )
-def test_commit_with_repository_environment_is_not_assumed_to_use_cwd(
+def test_commit_with_repository_environment_is_left_to_pre_commit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    """前置代入と子シェルの継承を失わず、未解決のcommit先をallowと推定しない。"""
-    allowed = git.init_repository(managed_temp.temp_root_path() / "allowed")
-    target = git.init_repository(tmp_path / "denied", origin="https://example.test/team/denied.git")
+    """環境変数が行き先を変えるcommitは、cwdのものとみなさず`pre-commit`へ任せる。  pyfltr: allow-comment"""
+    denied = git.init_repository(tmp_path / "denied", origin="https://example.test/team/denied.git")
+    target = git.init_repository(tmp_path / "target", origin="https://example.test/team/target.git")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "{}")
-    result = _run_hook_in_process(
-        "pretooluse",
-        {"tool_name": "Bash", "cwd": str(allowed), "tool_input": {"command": command.format(target=shlex.quote(str(target)))}},
-    )
-    reason = denial_reason(result)
-    assert "環境変数" in reason and "git -C" in reason and "--git-dir" in reason
+    payload = {"tool_name": "Bash", "cwd": str(denied)}
+    assert _decision({**payload, "tool_input": {"command": "git commit --amend --no-edit"}})
+    assert _decision({**payload, "tool_input": {"command": command.format(target=shlex.quote(str(target)))}}) is None
 
 
 @pytest.mark.parametrize("edit", [None, "awi", "deny", "allow"])
@@ -336,9 +333,9 @@ def test_session_start_notifies_delegates(
     [
         ("allowed", None),
         ("denied", "example.test/team/denied"),
-        ("relative", "コミット先のリポジトリを解決できない"),
-        ("missing", "コミット先のリポジトリを解決できない"),
-        ("outside", "コミット先のリポジトリを解決できない"),
+        ("relative", None),
+        ("missing", None),
+        ("outside", None),
     ],
 )
 def test_codex_commit_after_unknown_cwd(
@@ -376,37 +373,8 @@ def test_codex_commit_after_unknown_cwd(
     if expected:
         reason = denial_reason(result)
         assert expected in reason
-        if target_kind in {"relative", "missing", "outside"}:
-            assert str(target) in reason
-            assert {
-                "relative": "相対指定",
-                "missing": "対象のパスが実在しません",
-                "outside": "Git作業ツリーの外",
-            }[target_kind] in reason
     else:
         assert json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
-
-
-@pytest.mark.parametrize("parent", [".", "x" * 161], ids=["usual-path", "long-path"])
-def test_unconfirmed_commit_does_not_incriminate_valid_worktree(tmp_path, monkeypatch, parent):
-    allowed = git.init_repository(tmp_path / "allowed", origin="https://example.test/team/allowed.git")
-    missing = tmp_path / parent / "missing-git-dir"
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/allowed": {"edit": "allow"}}')
-    payload = {
-        "session_id": "repository-protection",
-        "turn_id": "turn",
-        "tool_name": "Bash",
-        "cwd": str(allowed),
-        "tool_input": {
-            "command": f'uvx "$CHECK" && git --git-dir={shlex.quote(str(missing))} '
-            f"--work-tree {shlex.quote(str(allowed))} commit --amend --no-edit",
-        },
-    }
-    result = _run_hook_in_process("pretooluse", payload)
-    assert result.returncode == 0 and not result.stderr
-    reason = denial_reason(result)
-    assert f"--git-dir {str(missing)!r}。対象のパスが実在しません" in reason
-    assert "作業ツリーの外" not in reason and "--work-tree" not in reason.split("指定した対象:")[1]
 
 
 def _decision(payload: dict) -> str | None:
@@ -418,39 +386,17 @@ def _decision(payload: dict) -> str | None:
 
 
 @pytest.mark.parametrize(
-    ("command", "name", "guidance"),
+    "command",
     [
-        ('git -C "$R" commit', "$R", "展開しません"),
-        ("cd ~/x && git commit", "~/x", "展開しません"),
-        ('uvx "$CHECK" && git init {new} && git -C {new} commit', "new", "別の呼び出し"),
+        'git -C "$R" commit',
+        "cd ~/x && git commit",
+        "W=$PWD; cd $W; git commit",
+        'uvx "$CHECK" && git init {new} && git -C {new} commit',
     ],
 )
-def test_commit_denial_explains_the_unresolved_target(tmp_path, command, name, guidance):
-    payload = {
-        "cwd": str(tmp_path),
-        "tool_name": "Bash",
-        "tool_input": {"command": command.format(new=shlex.quote(str(tmp_path / "new")))},
-    }
-    reason = _decision(payload)
-    assert reason and "コミット先のリポジトリを解決できない。" in reason
-    assert name in reason and guidance in reason
-    if name != "new":
-        assert "絶対パス" in reason
-
-
-def test_commit_denial_marks_an_abbreviated_unresolved_word(tmp_path):
-    expression = "$ROOT/" + "x" * 161 + "/project"
-    reason = _decision(
-        {
-            "cwd": str(tmp_path),
-            "tool_name": "Bash",
-            "tool_input": {"command": f"git -C {expression} commit"},
-        }
-    )
-    assert reason is not None
-    assert "解決できなかった語: '$ROOT/" in reason
-    assert "'…。変数やチルダ" in reason
-    assert "/project" not in reason
+def test_commit_with_an_unreadable_target_is_left_to_pre_commit(tmp_path, command):
+    command = command.format(new=shlex.quote(str(tmp_path / "new")))
+    assert _decision({"cwd": str(tmp_path), "tool_name": "Bash", "tool_input": {"command": command}}) is None
 
 
 def test_writes_follow_registration(tmp_path, monkeypatch):

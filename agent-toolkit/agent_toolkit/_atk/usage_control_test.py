@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import datetime
 import json
@@ -8,8 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk import config_usage, usage_control, usage_refresh
-from agent_toolkit._common import model_catalog, unavailable_candidates, usage_allocation, usage_observation, usage_settings
+from agent_toolkit._atk import config_stage_models, config_usage, usage_control, usage_materials, usage_refresh
+from agent_toolkit._common import (
+    model_catalog,
+    unavailable_candidates,
+    usage_allocation,
+    usage_demand,
+    usage_observation,
+    usage_settings,
+)
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
@@ -69,7 +77,7 @@ def test_migrate_only_once_with_temporary_budget_and_revocation(tmp_path: Path, 
     }
     _write_config(tmp_path, values)
     config_usage.update_temporary("codex_payg_weekly_budget_usd", "0", None)
-    snapshot = usage_control.synchronize(store)
+    snapshot = usage_materials.synchronize(store)
     assert snapshot.cutover and len(snapshot.cutover.initial_models) == 7
     assert dict(snapshot.cutover.initial_models)["execute"] == "codex:test/high"
     (row,) = snapshot.permissions
@@ -86,12 +94,12 @@ def test_migrate_only_once_with_temporary_budget_and_revocation(tmp_path: Path, 
     settings["codex:fixture"]["codex_subscription_permitted"] = "false"
     _write_config(tmp_path, values | {"execute_model": "codex:later/low", "account_settings": json.dumps(settings)})
     config_usage.update_temporary(None, None, None)
-    again = usage_control.synchronize(store)
+    again = usage_materials.synchronize(store)
     assert again.cutover == snapshot.cutover
     assert again.permissions[0].account.subscription
     payg = again.permissions[0].account.payg
     assert payg and payg.weekly_budget_usd == 100
-    assert usage_control.synchronize(store) == again
+    assert usage_materials.synchronize(store) == again
 
 
 @pytest.mark.parametrize("args", [(), ("--json",), ("--refresh",), ("--refresh", "--json")])
@@ -261,15 +269,75 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch, saved_cla
     monkeypatch.setattr(model_catalog, "cached", lambda _: {"gpt-6.3-astra": ["low"]})
     assert usage_control.review_due()
     assert not usage_control.projection()["current"]
-    with pytest.raises(ValueError, match="判断材料"):
-        usage_control.review("commit", source)
     result = run("claim")
     assert result["claim"]
-    monkeypatch.setattr(model_catalog, "cached", lambda _: {"gpt-6.3-astra": ["high"]})
+    monkeypatch.setattr(model_catalog, "cached", lambda _: {"gpt-6.3-astra": ["high"], "gpt-6.4-astra": ["high"]})
     write()
-    with pytest.raises(ValueError, match="判断材料"):
-        usage_control.review("commit", source)
-    assert run("claim")["claim"]
+    assert run("commit", "--decision-file", str(source))["current"]
+
+
+def _submit(tmp_path: Path, claim: object, **decision: object) -> usage_control.Projection:
+    source = tmp_path / "decision.json"
+    source.write_text(
+        json.dumps(
+            {"claim": claim, "decision": {"reason": "継続", **review_fields(), "next_review_at": time.time() + 600, **decision}}
+        )
+    )
+    return usage_control.review("commit", source)
+
+
+def test_wi_changes_keep_the_review_and_wait_for_the_next_check(tmp_path: Path, monkeypatch):
+    store = _seed()
+    claim = usage_control.review("claim", None)["claim"]
+    monkeypatch.setattr(usage_demand, "activity", lambda: ["着手したWI"])
+    _submit(tmp_path, claim)
+    assert not usage_control.review_due()
+    monkeypatch.setattr(usage_demand, "activity", lambda: [])
+    assert usage_control.review_due()
+    claim = usage_control.review("claim", None)["claim"]
+    assert claim
+    monkeypatch.setattr(store, "_now", lambda: claim["expires_at"] + 1)
+    monkeypatch.setattr(usage_control, "local_store", lambda: store)
+    with pytest.raises(ValueError, match="期限"):
+        _submit(tmp_path, claim)
+
+
+@pytest.mark.parametrize("rejected", [False, True], ids=["used-more", "limit-reached"])
+def test_usage_during_the_review_is_refused_only_at_the_limit(tmp_path: Path, rejected: bool):
+    store = _seed()
+    claim = usage_control.review("claim", None)["claim"]
+    row = store.snapshot().observations[0]
+    assert row.windows
+    now = time.time()
+    window = dataclasses.replace(row.windows[0], used_percent=11, observed_at=now, rejected=rejected)
+    later = row.model_copy(update={"observed_at": now, "windows": (window,)})
+    store.record_observation(later, commit_guard=lambda: contextlib.nullcontext(True))
+    if rejected:
+        with pytest.raises(ValueError, match="上限が変わりました"):
+            _submit(tmp_path, claim)
+    else:
+        assert _submit(tmp_path, claim)["current"]
+
+
+def test_claim_loads_a_missing_model_catalog(tmp_path: Path, monkeypatch):
+    _seed()
+    models: dict[str, list[str]] = {}
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: models or None)
+    monkeypatch.setattr(usage_refresh, "refresh_disabled", lambda: False)
+    monkeypatch.setattr(config_stage_models, "refresh_model_catalogs", lambda: models.update({"gpt-6.3-astra": ["high"]}))
+    claimed = usage_control.review("claim", None)
+    assert claimed["claim"]
+    assert claimed["catalogs"]["codex"] == {"gpt-6.3-astra": ["high"]}
+    models.clear()
+    candidate = {
+        "stage": "review",
+        "engine": "codex",
+        "account": "fixture",
+        "model": "gpt-6.3-astra",
+        "effort": "high",
+        "payment": "subscription",
+    }
+    assert _submit(tmp_path, claimed["claim"], candidates=[candidate])["current"]
 
 
 def test_withdraw_budget_after_claim(tmp_path: Path):
@@ -283,7 +351,7 @@ def test_withdraw_budget_after_claim(tmp_path: Path):
             {"claim": result["claim"], "decision": {"reason": "旧版", **review_fields(), "next_review_at": time.time() + 60}}
         )
     )
-    with pytest.raises(ValueError, match="判断材料"):
+    with pytest.raises(ValueError, match="上限が変わりました"):
         usage_control.review("commit", source)
     assert store.snapshot().last_decision is None
     assert usage_control.review("claim", None)["claim"] is not None
@@ -383,11 +451,11 @@ def test_credits_follow_connection_not_legacy_values(tmp_path: Path, before, aft
 
     store = _seed()
     _write_config(tmp_path, {"codex_credits_provider": before} if before else {})
-    migrated = usage_control.synchronize(store)
+    migrated = usage_materials.synchronize(store)
     assert migrated.cutover
     row = {"codex_credits_permitted": explicit}
     _write_config(tmp_path, {"codex_credits_provider": after, "account_settings": json.dumps({"codex:fixture": row})})
-    again = usage_control.synchronize(store)
+    again = usage_materials.synchronize(store)
     assert again.cutover == migrated.cutover
     assert config_resolution.connection_order("codex", "delegate") == expected
     assert again.permissions[0].account.credits is ("credits" in expected)
@@ -619,7 +687,7 @@ def test_deadline_change_coalesces_and_replaces_inflight_review(tmp_path, capsys
         )
         return usage_control.review("commit", source)
 
-    with pytest.raises(ValueError, match="判断材料"):
+    with pytest.raises(ValueError, match="上限が変わりました"):
         submit(first)
     assert submit(urgent)["current"]
     assert claim("重要バグ:金曜修正・月曜リリース") is None
@@ -692,7 +760,7 @@ def test_only_material_changes_reopen_regular_review(tmp_path, monkeypatch):
     monkeypatch.setattr(time, "time", lambda: now)
     store = usage_allocation.Store(tmp_path, "fixture", clock=lambda: now)
     monkeypatch.setattr(usage_control, "local_store", lambda: store)
-    monkeypatch.setattr(usage_control, "synchronize", lambda store: store.snapshot())
+    monkeypatch.setattr(usage_materials, "synchronize", lambda store: store.snapshot())
     row = usage_allocation.Observation(
         engine="codex",
         account="test",
@@ -714,7 +782,7 @@ def test_only_material_changes_reopen_regular_review(tmp_path, monkeypatch):
 
     reputation = tmp_path / "model-reputation.md"
     reputation.write_text("初版", encoding="utf-8")
-    monkeypatch.setattr(usage_control, "_REPUTATION", reputation)
+    monkeypatch.setattr(usage_materials, "_REPUTATION", reputation)
     decide()
     (tmp_path / "other.md").write_text("変更", encoding="utf-8")
     reputation.write_text("初版", encoding="utf-8")
@@ -754,9 +822,9 @@ def test_codex_subscription_from_authenticated_refresh_before_first_launch(tmp_p
         },
     }
     usage_refresh.record_codex(raw, account="fixture", contract="promax")
-    snapshot = usage_control.synchronize(usage_control.local_store())
+    snapshot = usage_materials.synchronize(usage_control.local_store())
     assert any(row.account.account.product == "codex" for row in snapshot.permissions)
-    assert usage_control._windows()["codex"][0]["used_percent"] == 23
+    assert usage_materials.quota_windows()["codex"][0]["used_percent"] == 23
     for role in ("delegate", "orchestrate"):
         assert codex_connection.provider_entries(role) == ((("subscription", "openai"),) if expected else ())
     _permit(tmp_path, {}, subscription="false")
@@ -801,7 +869,7 @@ def test_reset_hold_window_end_must_match_the_observed_weekly_window(monkeypatch
         codex_auto_reset=True,
     )
     snapshot = usage_allocation.Snapshot(permissions=(row,))
-    monkeypatch.setattr(usage_control, "codex_weekly_end", lambda account: observed if offset is not None else None)
+    monkeypatch.setattr(usage_materials, "codex_weekly_end", lambda account: observed if offset is not None else None)
     window_end = observed + (offset or 0)
     hold = usage_allocation.ResetHold(account="known", window_end=window_end)
     decision = usage_allocation.Decision(reason="温存", next_review_at=time.time() + 600, reset_hold=hold)

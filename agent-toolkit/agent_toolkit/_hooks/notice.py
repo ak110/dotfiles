@@ -31,7 +31,6 @@ _informational: list[str] = []
 class NoticeText(NamedTuple):
     body: str
     fix: str | None = None
-    unabridged_body: str | None = None
 
 
 def begin_delivery() -> None:
@@ -312,7 +311,6 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     tag: str = "",
     fingerprint_input: str | None = None,
     repeat_identity: str | None = None,
-    unabridged_body: str | None = None,
     details: str = "",
     count_repeats: bool = False,
     repeat_cause: str | None = None,
@@ -327,7 +325,7 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     if not session_id:
         return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
     key = _notice_key(hook_id, cause)
-    fields = [body if unabridged_body is None else unabridged_body, fix] if repeat_identity is None else [repeat_identity]
+    fields = [body, fix] if repeat_identity is None else [repeat_identity]
     if fingerprint_input is not None:
         fields.append(fingerprint_input)
     if details and repeat_identity is None:
@@ -453,9 +451,8 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
         count_repeats: bool = count_repeats,
         repeat_cause: str | None = None,
     ) -> str:
-        unabridged_body = None
         if isinstance(body, NoticeText):
-            body, fix, unabridged_body = body
+            body, fix = body
         frame = inspect.currentframe()
         caller = frame.f_back if frame is not None else None
         cause = caller.f_code.co_name.removeprefix("_check_").removeprefix("_collect_") if caller else "unknown"
@@ -475,7 +472,6 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
                 removable_cause=removable_cause,
                 escalate_on_repeat=escalate_on_repeat,
                 summary=summary,
-                unabridged_body=unabridged_body,
                 repeat_identity=repeat_identity,
                 details=details,
                 count_repeats=count_repeats,
@@ -494,7 +490,6 @@ def formatter(hook_id: str, *, default_tag: str = "", count_repeats: bool = Fals
             fix,
             tag=tag,
             repeat_identity=repeat_identity,
-            unabridged_body=unabridged_body,
             details=details,
             count_repeats=count_repeats,
             repeat_cause=repeat_cause,
@@ -507,7 +502,7 @@ def block_formatter(hook_id: str) -> Callable[..., str]:
 
     def format_block(body: str | NoticeText, *, fix: str | None = None, details: str = "", check: Check | None = None) -> str:
         if isinstance(body, NoticeText):
-            body, fix, _ = body
+            body, fix = body
         elif fix is None:
             raise TypeError("block通知にはfixが必要です")
         if fix is None or not fix.strip():
@@ -532,14 +527,13 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
         escalate_on_repeat: bool = False,
         summary: str | None = None,
         fingerprint_input: str | None = None,
-        unabridged_body: str | None = None,
         repeat_identity: str | None = None,
         details: str = "",
         count_repeats: bool = False,
         repeat_cause: str | None = None,
     ) -> str:
         if isinstance(body, NoticeText):
-            body, fix, unabridged_body = body
+            body, fix = body
         elif fix is None:
             raise TypeError("warn通知にはfixが必要です")
         if fix is None or not fix.strip():
@@ -554,7 +548,6 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
             tag=_WARN_TAG,
             fingerprint_input=fingerprint_input,
             repeat_identity=repeat_identity,
-            unabridged_body=unabridged_body,
             details=details,
             count_repeats=count_repeats,
             repeat_cause=repeat_cause,

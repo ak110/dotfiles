@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -39,6 +41,39 @@ def test_saved_streams_report_path_and_line_count(tmp_path: pathlib.Path, capsys
         assert lines[2].startswith("注意: 約") and "範囲を指定して読め" in lines[2]
         saved = pathlib.Path(lines[0].removeprefix(f"{prefix}保存先: "))
         assert saved.read_bytes() == expected.encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("variables", "pipe", "full"),
+    [
+        ({"CLAUDECODE": "1"}, True, True),
+        ({"CLAUDECODE": "1"}, False, False),
+        ({"CLAUDECODE": "1", "CODEX_THREAD_ID": "thread"}, True, False),
+        ({}, True, False),
+    ],
+    ids=["claude-pipe", "claude-file", "codex-pipe", "other-pipe"],
+)
+def test_only_a_claude_code_pipe_receives_the_full_output(
+    tmp_path: pathlib.Path, variables: dict[str, str], pipe: bool, full: bool
+) -> None:
+    script = (
+        "import pathlib, sys\nfrom agent_toolkit._atk import output_file\n"
+        "with output_file.auto_save(lambda: pathlib.Path(sys.argv[1])):\n"
+        "    print('x' * (output_file.AUTO_SAVE_THRESHOLD_BYTES * 2))\n"
+    )
+    environment = {name: value for name, value in os.environ.items() if name not in {"CLAUDECODE", "CODEX_THREAD_ID"}}
+    destination = tmp_path / "stdout.txt"
+    with destination.open("wb") as stream:
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(tmp_path)],
+            stdout=subprocess.PIPE if pipe else stream,
+            env={**environment, **variables},
+            check=True,
+        )
+    received = (result.stdout if pipe else destination.read_bytes()).decode("utf-8")
+    assert (received.strip() == "x" * (output_file.AUTO_SAVE_THRESHOLD_BYTES * 2)) is full
+    assert ("保存先:" in received) is not full
+    assert (tmp_path / "output.txt").exists() is not full
 
 
 @pytest.mark.parametrize("stderr", [False, True])
