@@ -72,6 +72,9 @@ $shell = (Get-Process -Id $PID).Path
 $options = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File'
 $start = New-Object Diagnostics.ProcessStartInfo
 $start.UseShellExecute = $false
+# 標準入力は閉じた空のパイプにする。コンソールやNULへつなぐと、入力を待つ対話型プログラムが読み取りの失敗を繰り返し、  pyfltr: allow-comment
+# スクリプトの終了後も出力を書き続ける（2026年12月22日、sthenoの引数なしのPython 3.13で観測）。  pyfltr: allow-comment
+$start.RedirectStandardInput = $true
 $start.WorkingDirectory = [Environment]::CurrentDirectory
 if ($env:OS -eq 'Windows_NT') {
     $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
@@ -84,6 +87,8 @@ if ($env:OS -eq 'Windows_NT') {
 }
 try {
     $child = [Diagnostics.Process]::Start($start)
+    # StandardInputを閉じると、入力の文字コードがUTF-8の時にBOMを書くため、元のストリームを閉じる。  pyfltr: allow-comment
+    $child.StandardInput.BaseStream.Dispose()
     $child.WaitForExit()
     $code = $child.ExitCode
 } catch {
