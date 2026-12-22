@@ -177,6 +177,3 @@ _SERIES_HEAD = "修正系列の開始時のHEAD"
 def _assert_guides_series_head_name(text: str) -> None:
     assert f"ci-<{_SERIES_HEAD}" in text
     assert "原因commit" not in text
-
-
-_RESPONSE_WITHOUT_SEARCH = review_bodies.response_body("修正した").replace("類似見直し完了件数: 0\n", "")
