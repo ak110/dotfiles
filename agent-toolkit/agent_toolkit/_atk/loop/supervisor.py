@@ -320,7 +320,7 @@ class Supervisor(Commands, Drains):
             self._failure_continues(now, INFO, INFO_LABEL, UNREACHABLE, show_reason=False)
             return "stop" if repeated and self._take_stop() else "continue"
         self._failure_ended(INFO)
-        if info.status in ("running", "pending", "starting"):
+        if info.status in supervisor_records.ACTIVE_STATUSES:
             # 結果の保留中と利用上限の解除を待つ間は、状態が`running`でもモデルのturnは進んでいない。  # pyfltr: allow-comment
             exhausted = info.quota is not None and info.quota.kind == quota_failure.USAGE_LIMIT
             if (info.result_held or exhausted) and self._stop_waiting_orchestrator():

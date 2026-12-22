@@ -27,6 +27,7 @@ from agent_toolkit._atk.loop import (
     dotfiles_update,
     merge_wait,
     publication_scope,
+    publication_workers,
     report_history,
     snapshot,
     state_file,
@@ -124,17 +125,13 @@ def _alerts(context: Context) -> CommandResult:
     return report.result(urgent=bool(submitted))
 
 
-def _running_publisher(context: Context, report: _Report) -> bool:
+def _running_publishers(context: Context, report: _Report) -> list[pathlib.Path | None]:
     args = ["agents", "list", "--json"]
     result = _atk(context, args)
     if result.returncode:
         report.reasons.append(_failure(args, result))
-        return False
-    return any(
-        row.get("status") in {"running", "pending", "starting"}
-        and any(word in str(row.get("label")) for word in ("publication", "公開"))
-        for row in children.json_output(result)["sessions"]
-    )
+        return []
+    return publication_workers.running(children.json_output(result)["sessions"])
 
 
 def _git_text(worktree: pathlib.Path, *args: str) -> str | None:
@@ -178,14 +175,17 @@ def unpublished_refs() -> tuple[list[tuple[str, str]], dict[str, bool]]:
 
 def _publication(context: Context) -> CommandResult:
     report = _Report()
-    publishing = _running_publisher(context, report)
+    publishers = _running_publishers(context, report)
     ahead_refs, unknown = unpublished_refs()
     report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
-    unpublished = [f"{name} {ahead}件" for name, ahead in ahead_refs]
-    if unpublished and not publishing:
+    worktrees = {name: worktree for name, (worktree, _) in _published_refs().items()}
+    unpublished = [
+        f"{name} {ahead}件" for name, ahead in ahead_refs if not publication_workers.covers(publishers, worktrees[name])
+    ]
+    if unpublished:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
     unfinished = list(boot_state.publications(context.directory.parent))
-    if unfinished and not publishing:
+    if unfinished and not publishers:
         report.reasons.append(f"前回の反映が終わっていない公開が{len(unfinished)}件ある")
         report.outputs += unfinished
     lanes = _atk(context, ["lane", "delete", "--list", "--summary"])

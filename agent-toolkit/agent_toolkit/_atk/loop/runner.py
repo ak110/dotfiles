@@ -363,7 +363,7 @@ class AgentsOperations:
             str(value["started_at"]) if value.get("started_at") else None,
             value.get("result_held") is True,
             str(value["engine"]) if isinstance(value.get("engine"), str) else None,
-            None if value.get("status") in ("running", "pending", "starting") else _connection(session_id),
+            None if value.get("status") in supervisor_records.ACTIVE_STATUSES else _connection(session_id),
             supervisor_records.authentication_failed(value),
             supervisor_records.error_excerpt(value) if value.get("status") == "failed" else "",
         )

@@ -35,6 +35,8 @@ _RELEASE_RETRY_SECONDS = 60.0
 
 
 ERROR_EXCERPT_CHARS = 600
+ACTIVE_STATUSES = frozenset({"pending", "starting", "running"})
+"""担当がturnを始める前か途中である状態。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)

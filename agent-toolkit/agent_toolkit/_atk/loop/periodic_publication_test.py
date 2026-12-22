@@ -1,0 +1,138 @@
+"""定期の点検が、未公開の変更・終わっていない反映・残ったレーンを渡すことの試験。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import subprocess
+import types
+from collections.abc import Sequence
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.loop import (
+    boot_state,
+    children,
+    periodic_commands,
+)
+from agent_toolkit._atk.loop.periodic_commands_test import (  # noqa: F401
+    _REAL_ATK,
+    REPO,
+    _Atk,
+    _atk,
+    _context,
+    _queue,
+    _worktree,
+)
+from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
+from agent_toolkit._testing.process_loop_snapshot_support import git
+
+
+def _publication(atk: _Atk, *, publisher: str | None = None, lanes: str = "") -> None:
+    sessions = (
+        [] if publisher is None else [{"session_id": "publisher-1", "status": publisher, "label": "publication: dotfiles"}]
+    )
+    atk.reply("agents list --json", {"sessions": sessions})
+    atk.reply("lane delete --list", lanes)
+
+
+def test_publication_is_quiet_when_nothing_is_left(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path
+) -> None:
+    del worktree
+    rows = [{"delete_action": "retained", "worker_running": True}, {"delete_action": "recovered_absent"}]
+    _publication(atk, lanes="\n".join(json.dumps(row) for row in rows))
+    assert not periodic_commands.execute("publication", context).handoff
+
+
+@pytest.mark.parametrize(("publisher", "handoff"), [(None, True), ("completed", True), ("running", False)])
+def test_publication_hands_over_unpublished_commits_without_a_publisher(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, publisher: str | None, handoff: bool
+) -> None:
+    git(worktree, "commit", "--allow-empty", "-m", "second")
+    _publication(atk, publisher=publisher)
+    result = periodic_commands.execute("publication", context)
+    assert result.handoff is handoff and (f"{REPO}:develop 1件" in result.text) is handoff
+
+
+@pytest.mark.parametrize(
+    ("role", "where", "handoff"),
+    [
+        ("publication", "", False),
+        ("publication", ".claude/worktrees/release", False),
+        ("publication", "../other", True),
+        ("exec", "", True),
+    ],
+)
+def test_the_publisher_is_told_by_its_role_and_repository(
+    context: periodic_commands.Context,
+    atk: _Atk,
+    worktree: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    role: str,
+    where: str,
+    handoff: bool,
+) -> None:
+    """役割で起動した担当は名前によらず見分け、別のリポジトリの公開とは分ける。  pyfltr: allow-comment"""
+    git(worktree, "commit", "--allow-empty", "-m", "second")
+    launch = types.SimpleNamespace(task_role=f"/plugin/skills/delegate/roles/{role}.subagent.md")
+    info = types.SimpleNamespace(launch_info=launch, cwd=str(worktree / where))
+    monkeypatch.setattr(session_registry, "resolve", lambda _session: types.SimpleNamespace(resume_info=info))
+    _publication(atk)
+    atk.reply("agents list --json", {"sessions": [{"session_id": "child", "status": "running", "label": "lane-01"}]})
+    assert periodic_commands.execute("publication", context).handoff is handoff
+
+
+def test_the_agents_child_output_shows_the_running_publisher(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """スーパーバイザーの子の環境で、実際の`atk agents list`の出力から担当を読む。  pyfltr: allow-comment"""
+    session = {"session_id": "publisher-1", "status": "running", "label": "publication: dotfiles", "result_available": False}
+    _write_root_sessions(state_paths.state_dir(), "sup", [session])
+    git(worktree, "commit", "--allow-empty", "-m", "second")
+    _publication(atk)
+
+    def run(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert not is_agent_environment(children.environment("sup"))
+        return (_REAL_ATK if args[0] == "agents" else atk)(args, **kwargs)
+
+    monkeypatch.setattr(children, "atk", run)
+    result = periodic_commands.execute("publication", context)
+    assert not result.handoff, result.text
+    assert any("publisher-1" in line for line in boot_state._agents("sup", set()))  # noqa: SLF001
+
+
+def test_publication_hands_over_an_unfinished_reflection(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path
+) -> None:
+    del worktree
+    pending = context.directory.parent / "publications" / "dotfiles" / "pending.md"
+    pending.parent.mkdir(parents=True)
+    pending.write_text("反映待ち", encoding="utf-8")
+    assert list(boot_state.publications(context.directory.parent))
+    _publication(atk)
+    result = periodic_commands.execute("publication", context)
+    assert result.handoff and "反映待ち" in result.text
+
+
+@pytest.mark.parametrize(
+    ("lanes", "code"),
+    [
+        ('{"delete_action": "removable"}', 0),
+        ('{"delete_action": "retained", "worker_running": false}', 0),
+        ('{"delete_action": "retained", "worker_running": false, "can_recover": true}', 0),
+        ("", 1),
+        ("読めない", 0),
+    ],
+    ids=["removable", "worker-ended", "recoverable", "failed", "broken"],
+)
+def test_publication_hands_over_lanes_that_are_left_or_unreadable(
+    context: periodic_commands.Context, atk: _Atk, worktree: pathlib.Path, lanes: str, code: int
+) -> None:
+    del worktree
+    _publication(atk)
+    atk.reply("lane delete --list", lanes, code)
+    assert periodic_commands.execute("publication", context).handoff

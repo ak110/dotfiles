@@ -1,5 +1,5 @@
 ---
-verified-digest: 976c842c5c921f7d863703fadf7f08b84898934c178597df4c0c358561d4bb23
+verified-digest: 95bd85c6eae6bc66047f34b47fff5f8942317ac0bc3ea0542a46b311f0a7d655
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -105,7 +105,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     観測の途絶、再起動、前倒しの再試行と重複抑止は `merge_wait_test.py` と `supervisor_commands_test.py` の合成時刻で確かめる。
     キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
     配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
-    仕事ごとの渡す条件は`periodic_commands_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
+    仕事ごとの渡す条件は`periodic_*_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`World`に持たせる。
   - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄での起動確認を確かめる。
     状態照会はローカル記録を読み、受付世代がないときの点検も同じ試験ファイルで確かめる。
