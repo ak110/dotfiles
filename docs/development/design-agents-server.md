@@ -178,6 +178,12 @@
 - Codexの初読区間: Codexの通常の委譲では、最初の配布元案内に限り、`agent-toolkit`と`agent-basics`の長い`skills/*/SKILL.md`の名前と区間の末尾行を添える。
   効果不足だった`f0152da296`の省略後の回復手順だけでは、複数資料の合算による取り直しが残ったためである。
   役割が要る資料と節を決め、サーバーは取得前に見積もりにくい区切りだけを原本から求める（値と記憶の理由は`launch_prompts.py`の`_READING_BYTES`と`_reading_ranges`）。
+- 読む範囲を限定する文: 記録と文書を読む5つの役割（`launch_prompts.py`の`FOCUSED_READING_ROLES`）をClaudeで起動する時だけ、依頼の先頭の配布元の案内に、出力を小さくし要る所だけを読むよう求める文を置く。
+  過去のレビューのやり直しで、採用された指摘の見落としを増やさずにコストが下がったためである（観測は[audit-records-agents-server.md](audit-records-agents-server.md)「launch_prompts.py：読む範囲を限定する文：2026年12月22日」）。
+  `exec`と`exec-review`は、文の出所の案内がコードの仕事には勧めていないので外す。
+  Codexなどほかのエンジンは、効果を確かめていないので外す。
+  役割文書ごとに同じ文を書く案は、保守箇所が増え、エンジンで分けられないため採らない。
+  依頼の先頭へ別の要素として置く案は、送った依頼から配布元の案内を読む処理（`claude_turns.py`など）が先頭を前提にするため採らない。
 - 軽量起動のPython情報: プロジェクト文書を省くCodex・Claudeの軽量起動には、標準ライブラリの短い照会用のPythonの起動部分を添え、プロジェクト依存を使う処理と固有の実行指定はプロジェクト規範・依頼を優先する。
   文書全文を戻す案は軽量化の目的を失うため採らず、Antigravityはプロジェクト規範を読むため対象外とする（固定の名前を前提にしない理由は`launch_prompts.py`の`python_runtime_instructions`）。
 - `atk-auto`の配送境界: 新しい配送境界は`atk-auto`とし、agent-toolkit自身の`source`から重複する所有者接頭辞を除き、委譲先への配送からは`from`と`composed-by`を除く（送信元の識別が要る上り通知だけ`from`を残す）。

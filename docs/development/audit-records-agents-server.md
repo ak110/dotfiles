@@ -63,6 +63,18 @@ codex-cli 0.163.0の`codex app-server generate-json-schema --out <保存先>`で
 外部モデルによる回答内容の実測は含まない。
 再検証はCodexのバージョンを`codex --version`で確認し、同じ公開コマンドが生成する両schemaで行う。
 
+## agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：読む範囲を限定する文：2026年12月22日
+
+2026年12月22日、Claude Code 2.1.355の`claude-opus-5-6`（`medium`）で、済んだ`reader-fit-review`と`wi-draft-review`を3件ずつ、当時の入力とリポジトリに戻し、文を付けた時と付けない時を1回ずつ動かした。
+コストの合計は6.94ドルから5.45ドルへ22%下がり、6件とも下がった。
+採用された指摘16個の見落としは、どちらも4個だった。
+判定に使わなかった先行の6件では、合計が20%下がり、見落としは11個のうち付けない時5個、付けた時3個だった。
+`process-loop-audit`・`add-wi`・`uwi-question-review`では比べていない。
+起動時の共通の指示とhookは外して比べた。
+文の出所は<https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6>の「Keep research focused」である。
+再検証では、採否の記録が残る別のレビューを使い、採用された指摘と判定式を先に決めてから、同じ入力で文の有無だけを変えて比べる。
+詳しい手順と各回の値はWI `20261222-211010-200.md`にある。
+
 ## agent-toolkit/agent_toolkit/_agents_server/state.py：session初期化の待機上限：2026年9月11日
 
 2026年9月11日、`~/.claude/projects`配下の記録（Claude Code 2.1.239から2.1.268）で、`agents_server`のstart系ツールの呼び出し489件を集計した。
