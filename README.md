@@ -93,6 +93,9 @@ Windows x64のfullモードでシンボリックリンクを作る特権がな�
 組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
 更新は端末の権限やOS設定を変更しない。
 
+Linuxでは、Gitが2.47未満なら`update-dotfiles`が最後に知らせるので、示されたコマンドを1回実行する。
+Windowsでは、WinGetで入れたGitを`update-dotfiles`が更新し、管理者の確認の画面が出ることがある。
+
 モードはagent-toolkitの設定ファイルの`dotfiles_mode`へ保存され、次回以降の更新にも引き継がれる。
 設定だけを変更するには`atk config set dotfiles_mode minimal`を実行し、現在値は`atk config get dotfiles_mode`で確認できる。
 この2コマンドはAI用のPython依存環境が未準備でも動く。
