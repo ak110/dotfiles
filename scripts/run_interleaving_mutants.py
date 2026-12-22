@@ -139,6 +139,13 @@ MUTANTS = (
         ("test_every_kill_and_arrival_keeps_requests_and_results[wait-killed-before-print]",),
     ),
     Mutant(
+        f"{_SERVER}/runner_interleaving_test.py",
+        "AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS_MUTANT",
+        "drop-previous-result",
+        "性質3: 次のturnの前に終わったturnの結果が届かない",
+        ("test_every_kill_and_arrival_keeps_requests_and_results[send-held]",),
+    ),
+    Mutant(
         f"{_ATK}/git_sync_interleaving_test.py",
         "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
         "rebase-prefers-local",

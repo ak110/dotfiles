@@ -5,7 +5,8 @@
 PIDの再利用、心拍の遅れ、別の名前空間からの照会で判定を誤らない。
 
 `agents`の状態を変えるのは、その担当のロックを持つrunnerだけとする（作成の挿入を除く）。
-ほかの主体は`messages`へ1行を足すだけで、状態を見て分岐しないため、終わりと追送が重なっても依頼を失わない。
+例外は、引き受けのない起動の取り下げ（`withdraw`）と、追送の時に常駐を待たせる`retry_at`（`post`）である。
+ほかの主体は`messages`へ1行を足し、依頼を失うような状態での分岐をしないため、終わりと追送が重なっても依頼を失わない。
 トランザクションの中ではファイル・Git・ネットワーク・子プロセスを使わない。
 """
 
@@ -20,13 +21,15 @@ import uuid
 from collections.abc import Generator, Iterable, Mapping
 from typing import Any, BinaryIO, Literal, NamedTuple
 
-from agent_toolkit._common import file_lock, private_directory, state_paths
+from agent_toolkit._common import delivery_class, file_lock, private_directory, state_paths
 
 ID_PREFIX = "a2-"
 AGENT_ENV = "AGENT_TOOLKIT_RUNNER_AGENT"
 """runnerが担当のCLIへ、担当自身のIDを渡す環境変数。子の起動と通知の宛先に使う。  pyfltr: allow-comment"""
 RUN_ENV = "AGENT_TOOLKIT_RUNNER_RUN"
 """runnerの1回の実行の識別子。落ちたrunnerが残したプロセスを見分ける印に使う。  pyfltr: allow-comment"""
+WITHHELD_ENV = "AGENT_TOOLKIT_RUNNER_WITHHELD"
+"""DBに残さない資格情報を、起動した側がrunnerへ直接渡す環境変数。JSONの名前と値。  pyfltr: allow-comment"""
 
 type State = Literal["starting", "active", "done", "closed"]
 type Kind = Literal["start", "send", "interrupt", "close", "result", "notice"]
@@ -97,6 +100,16 @@ def directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
 
 def database_path(state_root: pathlib.Path | None = None) -> pathlib.Path:
     return directory(state_root) / "state.db"
+
+
+def event_log_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return directory(state_root) / "logs"
+
+
+def event_log_path(conversation_id: str, engine: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
+    """自分で記録を残さないCLIの、イベントの記録の場所を返す。  pyfltr: allow-comment"""
+    parent = event_log_directory(state_root)
+    return (parent / "opencode" if engine == "opencode" else parent) / f"{conversation_id}.jsonl"
 
 
 @contextlib.contextmanager
@@ -176,12 +189,14 @@ def create(
     plugin_root: str,
     launch: Mapping[str, Any],
     row: Mapping[str, Any],
+    steward_after: float | None = None,
 ) -> int:
+    """担当と最初の依頼を足す。`steward_after`は、起動した側がrunnerを始める時に、常駐が待つ時刻。  pyfltr: allow-comment"""
     with transaction(connection):
         moment = now()
         connection.execute(
             "INSERT INTO agents(id, owner_root, owner_writer, launcher, parent_id, cwd, caller, plugin_root, state,"
-            " row, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,'starting',?,?,?)",
+            " row, retry_at, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,'starting',?,?,?,?)",
             (
                 agent_id,
                 owner_root,
@@ -192,6 +207,7 @@ def create(
                 json.dumps(caller, ensure_ascii=False),
                 plugin_root,
                 json.dumps(row, ensure_ascii=False),
+                steward_after,
                 moment,
                 moment,
             ),
@@ -223,6 +239,7 @@ def post(
     body: Mapping[str, Any],
     *,
     dedup_key: str | None = None,
+    steward_after: float | None = None,
 ) -> int | None:
     """依頼を1行足す。同じ`dedup_key`があれば足さず、先の依頼の番号を返す。  pyfltr: allow-comment
 
@@ -236,6 +253,8 @@ def post(
             previous = connection.execute("SELECT id FROM messages WHERE dedup_key=?", (dedup_key,)).fetchone()
             if previous is not None:
                 return previous["id"]
+        if steward_after is not None and selected["state"] == "done":
+            connection.execute("UPDATE agents SET retry_at=? WHERE id=?", (steward_after, agent_id))
         return _insert(connection, agent_id, kind, body, turn_seq=json.loads(selected["row"])["turn_seq"], dedup_key=dedup_key)
 
 
@@ -328,7 +347,54 @@ def answer(connection: sqlite3.Connection, message_id: int, response: Mapping[st
         _answer(connection, {message_id: response})
 
 
+def acknowledge(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> bool:
+    """未処理の依頼に、受け付けた旨だけを返す。既に返答があれば、書かずに偽を返す。  pyfltr: allow-comment"""
+    with transaction(connection):
+        return bool(
+            connection.execute(
+                "UPDATE messages SET response=? WHERE id=? AND consumed_at IS NULL",
+                (json.dumps(response, ensure_ascii=False), message_id),
+            ).rowcount
+        )
+
+
+def start_request(connection: sqlite3.Connection, agent_id: str) -> int:
+    return connection.execute("SELECT id FROM messages WHERE agent_id=? AND kind='start'", (agent_id,)).fetchone()["id"]
+
+
+DELIVERED = frozenset({"steered", "reply_started"})
+
+
+def _report_undelivered(connection: sqlite3.Connection, message_id: int, response: Mapping[str, Any]) -> None:
+    """受け付けたと答えた追送の失敗は、送った側がもう返答を待っていないため、待機で届く通知にする。  pyfltr: allow-comment
+
+    届いたか分からない時に送り直しを勧めると、始まった依頼が2回実行されるため、未配送と確定した時だけ勧める。
+    """
+    request = message(connection, message_id)
+    if request["kind"] != "send" or request["response"] is None or response.get("delivery") in DELIVERED:
+        return
+    error = response.get("error") or {}
+    undelivered = (
+        request["taken_by"] is None
+        or error.get("delivery_class") in {delivery_class.RESENDABLE, delivery_class.REJECTED}
+        or response.get("delivery") not in {None, "reply_ambiguous"}
+    )
+    outcome, default = (
+        ("配送できなかった", "必要なら同じ本文を`send_message`で送り直す")
+        if undelivered
+        else ("配送できたか確かめられない", delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION)
+    )
+    text = (
+        f"受け付けたと答えた追送を{outcome}。理由: {error.get('message') or error or response.get('delivery')}\n"
+        f"次の操作: {response.get('next_action') or error.get('next_action') or default}\n"
+        f"本文: {json.loads(request['body'])['prompt']}"
+    )
+    _insert(connection, request["agent_id"], "notice", {"sent_at": now(), "body": text})
+
+
 def _answer(connection: sqlite3.Connection, answers: Answers) -> None:
+    for message_id, response in answers.items():
+        _report_undelivered(connection, message_id, response)
     connection.executemany(
         "UPDATE messages SET response=?, consumed_at=? WHERE id=?",
         [(json.dumps(response, ensure_ascii=False), now(), message_id) for message_id, response in answers.items()],
@@ -379,20 +445,23 @@ def finish_turn(
             (state, json.dumps(row, ensure_ascii=False), now(), agent_id),
         )
         if result is not None:
-            connection.execute(
-                "INSERT OR IGNORE INTO messages(agent_id, kind, body, turn_seq, dedup_key, created_at) VALUES(?,?,?,?,?,?)",
-                (
-                    agent_id,
-                    "result",
-                    json.dumps(result, ensure_ascii=False),
-                    turn_seq,
-                    f"result:{agent_id}:{turn_seq}",
-                    now(),
-                ),
-            )
+            _add_result(connection, agent_id, turn_seq, result)
         _answer(connection, answers or {})
         if state == "closed":
             _refuse_open_requests(connection, agent_id)
+
+
+def add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, result: Mapping[str, Any]) -> None:
+    """次のturnが始まった後に分かった、前のturnの結果を足す。  pyfltr: allow-comment"""
+    with transaction(connection):
+        _add_result(connection, agent_id, turn_seq, result)
+
+
+def _add_result(connection: sqlite3.Connection, agent_id: str, turn_seq: int, result: Mapping[str, Any]) -> None:
+    connection.execute(
+        "INSERT OR IGNORE INTO messages(agent_id, kind, body, turn_seq, dedup_key, created_at) VALUES(?,?,?,?,?,?)",
+        (agent_id, "result", json.dumps(result, ensure_ascii=False), turn_seq, f"result:{agent_id}:{turn_seq}", now()),
+    )
 
 
 def owned(connection: sqlite3.Connection, owner_root: str, owner_writer: str | None = None) -> list[sqlite3.Row]:
@@ -427,6 +496,7 @@ def rows(
     state_root: pathlib.Path | None = None,
     *,
     owner_writer: str | None = None,
+    parent_id: str | None = None,
     states: Iterable[State] = ("starting", "active", "done"),
 ) -> list[dict[str, Any]]:
     """公開用の行を返す。担当が一度も作られていなければ、DBを作らずに空を返す。  pyfltr: allow-comment"""
@@ -435,7 +505,9 @@ def rows(
     wanted = set(states)
     with connect(state_root) as connection:
         selected = (
-            connection.execute("SELECT * FROM agents WHERE state<>'closed' ORDER BY created_at").fetchall()
+            children(connection, parent_id)
+            if parent_id is not None
+            else connection.execute("SELECT * FROM agents WHERE state<>'closed' ORDER BY created_at").fetchall()
             if owner_root is None
             else owned(connection, owner_root, owner_writer)
         )
@@ -526,19 +598,23 @@ def prune(connection: sqlite3.Connection, state_root: pathlib.Path | None = None
     limit = (datetime.datetime.now().astimezone() - RETENTION).isoformat()
     with transaction(connection):
         removed = [
-            row["id"]
+            row
             for row in connection.execute(
                 "SELECT * FROM agents WHERE state IN ('done','closed') AND updated_at<?", (limit,)
             ).fetchall()
             if not open_requests(connection, row["id"])
         ]
         for table, column in (("messages", "agent_id"), ("agents", "id")):
-            connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(agent_id,) for agent_id in removed])  # noqa: S608 -- 表と列は固定
+            connection.executemany(f"DELETE FROM {table} WHERE {column}=?", [(row["id"],) for row in removed])  # noqa: S608 -- 表と列は固定
         connection.execute("DELETE FROM settings WHERE key LIKE 'announced:%' AND value<?", (limit,))
-    for agent_id in removed:
+    for row in removed:
         # IDは使い回さないため、行を消した後のロックファイルを使うプロセスはいない。  # pyfltr: allow-comment
-        with contextlib.suppress(OSError):
-            _lock_path(lock_name(agent_id), state_root).unlink(missing_ok=True)
+        files = [_lock_path(lock_name(row["id"]), state_root)]
+        if row["conv_id"] is not None:
+            files += [event_log_path(row["conv_id"], engine, state_root) for engine in ("agy", "opencode")]
+        for path in files:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
 
 
 def setting(connection: sqlite3.Connection, key: str) -> str | None:

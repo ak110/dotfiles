@@ -24,7 +24,12 @@ class _Announced:
         return agents_db.setting(self._connection, f"announced:{key}") is not None
 
 
-def _owned(connection: sqlite3.Connection, root: str, writer: str, recipient: str | None) -> list[sqlite3.Row]:
+def _owned(
+    connection: sqlite3.Connection, root: str, writer: str, recipient: str | None, parent: str | None
+) -> list[sqlite3.Row]:
+    if parent is not None:
+        # runnerの担当は、エンジンごとの会話の印によらず、自分が起動した子だけを待つ。  # pyfltr: allow-comment
+        return agents_db.children(connection, parent)
     selected = {row["id"]: row for row in agents_db.owned(connection, root, writer)}
     if recipient is not None:
         # 起動の後に会話のルートが替わっても、起動した会話そのものが受け取れる。  # pyfltr: allow-comment
@@ -33,13 +38,13 @@ def _owned(connection: sqlite3.Connection, root: str, writer: str, recipient: st
     return list(selected.values())
 
 
-def targets(root: str, writer: str, recipient: str | None, state_root: Any = None) -> list[str]:
+def targets(root: str, writer: str, recipient: str | None, state_root: Any = None, *, parent: str | None = None) -> list[str]:
     if not agents_db.exists(state_root):
         return []
     with agents_db.connect(state_root) as connection:
         return [
             row["id"]
-            for row in _owned(connection, root, writer, recipient)
+            for row in _owned(connection, root, writer, recipient, parent)
             if agents_db.working(connection, row) or agents_db.pending_reports(connection, [row["id"]])
         ]
 
