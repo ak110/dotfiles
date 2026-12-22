@@ -22,7 +22,9 @@ git archive --format=zip --output=agent-toolkit.zip HEAD:agent-toolkit
 
 ### Claude Codeクラウドの環境設定
 
-Claude Code 2.1.280以上のクラウド環境で、設定画面の2つの欄へ次を保存する（ネットワークはGitHubとPythonパッケージ配布先へ接続できる`Trusted`等にする。制限時間やネットワーク設定は[クラウド環境の設定](https://code.claude.com/docs/en/cloud-environments)）。
+Claude Code 2.1.280以上のクラウド環境で、設定画面の2つの欄へ次を保存する。
+ネットワークは、GitHub、Pythonパッケージの配布先、Gitの更新に使う`keyserver.ubuntu.com`・`ppa.launchpad.net`とUbuntuのパッケージの配布先へ接続できるもの（`Trusted`など）にする。
+制限時間やネットワークの設定は[クラウド環境の設定](https://code.claude.com/docs/en/cloud-environments)にある。
 
 1. `Environment variables`欄へ次を保存する（セットアップ内の`export`は後続セッションへ引き継がれない）
 

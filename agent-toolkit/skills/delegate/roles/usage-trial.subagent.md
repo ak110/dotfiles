@@ -8,6 +8,7 @@ required_inputs:
 - 開始状態
 - 引き継ぎ記録先
 writes_worktree: false
+skills: []
 ---
 
 # 使い手の試行タスク

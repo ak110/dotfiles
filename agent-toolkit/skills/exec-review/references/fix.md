@@ -4,7 +4,7 @@
 
 ## レビュー修正と指摘への採否・応答
 
-1. `agent-basics:reviewee-standards`に従い、原要求の未達と通常利用での実害がある指摘を採用し、根拠のない過剰追加は不採用理由を残す。
+1. `agent-basics:reviewee-standards/SKILL.md`を読んで従い、原要求の未達と通常利用での実害がある指摘を採用し、根拠のない過剰追加は不採用理由を残す。
 2. 指摘管理表を使う場合は`atk review-table show`の`row-id`へ`atk review-table respond`で採否（`--decision-file`）と対応結果（`--response-file`等）を記録する。
    修正前の採否本文には`採否:`の行を1つだけ置き、値は`採用`・`不採用`・`移管`のいずれかだけとする。
    理由は別の行に書く（標準ラベルは`agent-toolkit:exec-review/references/review-record-response.md`）。

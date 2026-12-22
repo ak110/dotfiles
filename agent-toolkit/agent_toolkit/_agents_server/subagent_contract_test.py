@@ -30,6 +30,9 @@ async def test_launch_delivers_own_contract_with_restricted_edit_scope() -> None
     assert path is not None
     assert delegated_session.prompt_own_contract_path(original, managed_temp.temp_root_path()) is None
     assert path.with_name("startup-request.md").read_text(encoding="utf-8") == request + "\n"
+    assert "着手前には読まず" in notice
+    successor: str = await subagent_contract.prepare_launch(request, path, warnings)
+    assert "着手前にこの記録と" in delegated_session.split_own_contract_notice(successor)[1]
     assert "依頼文が読取範囲を限っていても" in notice and "startup-request.md" in notice
     assert "短い単発なら転記不要" in notice
     assert "転記不要" in path.read_text(encoding="utf-8")

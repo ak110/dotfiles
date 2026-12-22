@@ -9,13 +9,26 @@ from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.wi import provisional
 lazy from agent_toolkit._common import atomic_file, plugin_roots
-lazy from agent_toolkit._hooks import message_format, notice, notice_render, notice_text, plugin_resources
+lazy from agent_toolkit._hooks import message_format, notice, notice_render, notice_text, output_budget, plugin_resources
 
 _FIELD = "provisional_policies"
 
 
 def _digest(data: object) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def _inline(removed: list[str], policies: dict[str, provisional.Policy], *, full: bool) -> str | None:
+    """委譲先には、ファイルを開かずに済むよう方針を通知の文に載せる。  pyfltr: allow-comment
+
+    通知1件の上限を超える時は`None`を返す。
+    """
+    if not delegated_session.is_delegated(os.environ):
+        return None
+    rows = [f"- {pathlib.PurePosixPath(key).name}: {item.rule}（解除: {item.release}）" for key, item in policies.items()]
+    rows += [f"- 解除された方針: {pathlib.PurePosixPath(key).name}" for key in removed]
+    body = notice_render.provisional_inline(rows="\n".join(rows), full=full)
+    return body if len(body) <= output_budget.NOTICE_BODY_CHARS else None
 
 
 def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool = False) -> str:
@@ -43,15 +56,19 @@ def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool =
         full = start or suspended
         removed = before.keys() - after.keys()
         selected = after.keys() if full else {k for k in after if after[k] != before.get(k)}
+        inline = _inline(sorted(removed), {k: items[k] for k in sorted(selected)}, full=full)
         data = {
             "原本": str(root),
             "配布版": version,
             "解除": sorted(removed),
             "先行適用": {k: items[k]._asdict() for k in sorted(selected)},
         }
-        path = managed_temp.resolve_session_temp(session) / f"wi-policy-{_digest(data)[:16]}.json"
-        atomic_file.atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2))
-        body = notice_render.provisional_changes(path=str(path), full=full)
+        if inline is not None:
+            body = inline
+        else:
+            path = managed_temp.resolve_session_temp(session) / f"wi-policy-{_digest(data)[:16]}.json"
+            atomic_file.atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2))
+            body = notice_render.provisional_changes(path=str(path), full=full)
     except OSError, ValueError, RuntimeError, subprocess.SubprocessError, managed_temp.ManagedTempError:
         if suspended and not start:
             return ""

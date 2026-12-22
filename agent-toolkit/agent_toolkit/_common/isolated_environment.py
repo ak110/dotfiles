@@ -48,7 +48,6 @@ DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = ("AI_AGENT", "CURSOR_AGENT")
 
 INHERITED_ENVIRONMENT_NAMES = frozenset(
     {
-        "AGENT_TOOLKIT_TEST_GIT",
         "AGENT_TOOLKIT_RUNTIME_DATA",
         "DOTFILES_IMPACT_LAUNCHES",
         # CIが性能回帰の試験へ渡す比較の基点と、測った仕事量の記録先。  # pyfltr: allow-comment

@@ -67,7 +67,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.agents_server_tools import StartMode
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.markdown_headings import parse_headings, without_literal_blocks
+from agent_toolkit._common.markdown_headings import h2_section_bodies, parse_headings, without_literal_blocks
 from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, auto_message, opening_tag
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -772,6 +772,16 @@ def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id
     return expected if expected.is_file() else None
 
 
+_KEPT_HEADING = "有効なユーザーの指示"
+"""process-loopのスーパーバイザーが契約に書く節（`_atk/loop/supervisor_records.py`の`KEPT_HEADING`）。  pyfltr: allow-comment"""
+
+
+def _kept_instructions(contract: str) -> str | None:
+    """process-loopの契約なら、有効なユーザーの指示の本文を返す。ほかの契約では`None`とする。  pyfltr: allow-comment"""
+    body = next((lines for heading, lines in h2_section_bodies(contract) if heading == _KEPT_HEADING), None)
+    return "\n".join(body).strip() if body is not None else None
+
+
 def whole_contract_reference(
     *,
     whole_contract_path: str | None = None,
@@ -781,18 +791,27 @@ def whole_contract_reference(
     if path is None:
         return None
     try:
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError as error:
+        content = path.read_bytes()
+        instructions = _kept_instructions(content.decode("utf-8"))
+    except (OSError, UnicodeError) as error:
         raise ActionableError(
             f"全体作業契約の本文を確認できない: {path}: {error}。委譲先は起動していない。",
             next_action=_WHOLE_CONTRACT_REISSUE,
         ) from error
     body = (
         f"{delegated_session.WHOLE_CONTRACT_LINE_PREFIX}{path}\n"
-        f"{delegated_session.WHOLE_CONTRACT_DIGEST_PREFIX}{digest}\n"
-        "着手前にRead（他のホストではその読み取り手段）で原本を全文読み、割当の位置付け、守る成果、検収の証拠を確かめる。"
-        "全体記録の更新は委譲元が所有する。"
+        f"{delegated_session.WHOLE_CONTRACT_DIGEST_PREFIX}{hashlib.sha256(content).hexdigest()}\n"
     )
+    if instructions is None:
+        body += (
+            "着手前にRead（他のホストではその読み取り手段）で原本を全文読み、割当の位置付け、守る成果、検収の証拠を確かめる。"
+        )
+    else:
+        body += (
+            "この契約はprocess-loopのオーケストレーターの記録で、担当が従う分は次の有効なユーザーの指示だけである。"
+            f"原本は着手前に読まなくてよい。\n\n{instructions}\n\n"
+        )
+    body += "全体記録の更新は委譲元が所有する。"
     return auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
 
 

@@ -16,6 +16,7 @@ from pytools._internal import (
     log_format,
     post_apply_cache,
     setup_mise_common,
+    winget,
 )
 
 
@@ -127,10 +128,6 @@ def find_mise_binary() -> Path | None:
 # `mise self-update`は公式インストーラーで導入したmiseだけが使える。手動でも失敗する場合の代替手段。
 _SELF_UPDATE_FALLBACK = "手動でも失敗する場合は、miseを導入した手段（パッケージマネージャーや公式インストーラー）で更新する"
 
-# WinGetの`upgrade`が「適用できる更新がない」ときに返す終了コード（APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE）。
-# Windowsの`returncode`は符号なしの値で返るが、符号付きで返る実行系にも対応する。
-_WINGET_UPDATE_NOT_APPLICABLE = frozenset({0x8A15002B, 0x8A15002B - (1 << 32)})
-
 
 def _is_winget_managed(mise_bin: Path) -> bool:
     r"""Mise実行ファイルがWinGetの配置先（`WinGet\\Links`や`WinGet\\Packages`）にあるかを返す。
@@ -218,65 +215,23 @@ def ensure_mise_up_to_date(mise_bin: Path) -> bool:
 
 
 def _upgrade_mise_with_winget() -> bool:
-    """WinGetで導入したmiseを`winget upgrade`で更新する。
+    return winget.upgrade("jdx.mise", tag="mise", label="本体", failure_hint=_mise_in_use_hint)
 
-    適用できる更新がない場合は更新なしとして扱い、その他の失敗は警告して後続ステップを継続する。
-    """
-    manual = (
-        "`winget upgrade --id jdx.mise --exact`を手動実行する。"
-        "手動でも失敗する場合は、表示されたwingetの出力に従ってWinGetの状態を確かめる"
+
+def _mise_in_use_hint(output: str) -> str | None:
+    if "remove_all" not in output or "access is denied" not in output.lower():
+        return None
+    return (
+        "miseの配置先を使用中の可能性があるため、miseを使うターミナルやエディターを終了し、"
+        "新しいターミナルで`update-dotfiles`を再実行する。"
+        "同じ拒否が続く場合は、`update-dotfiles logs`で拒否された配置先と本体の終了結果を確認する。"
+        "非昇格のPowerShellで`Get-Process -Name mise -ErrorAction SilentlyContinue"
+        " | Select-Object -ExpandProperty Path`を実行する。"
+        "表示されたパスが拒否された配置先の配下なら、使用元の通常終了を待つ。"
+        "パスが確認できなくても占有がないとは限らない。"
+        "使用元を確認できないか拒否が続く場合は、再実行を繰り返さず、配置先とWinGetの出力を調査用に残す。"
+        "プロセスの強制終了や自動昇格は行わない"
     )
-    try:
-        result = common.run_subprocess(
-            [
-                "winget",
-                "upgrade",
-                "--id",
-                "jdx.mise",
-                "--exact",
-                "--accept-package-agreements",
-                "--accept-source-agreements",
-                "--disable-interactivity",
-            ],
-            timeout=setup_mise_common.MISE_INSTALL_TIMEOUT,
-            tag="mise",
-        )
-    except Exception as error:  # noqa: BLE001  # 更新失敗で後続のセットアップ全体を止めない
-        setup_mise_common.logger.warning(
-            log_format.format_status("mise", f"`winget upgrade` に失敗（処理は継続した）: {error}。{manual}")
-        )
-        return False
-    if result is None:
-        setup_mise_common.logger.warning(
-            log_format.format_status("mise", f"`winget upgrade` がタイムアウトまたは例外で中断（処理は継続した）。{manual}"),
-        )
-        return False
-    if result.returncode in _WINGET_UPDATE_NOT_APPLICABLE:
-        setup_mise_common.logger.info(log_format.format_status("mise", "WinGetで適用できる更新が無いため導入済みの本体を使う"))
-        return False
-    if result.returncode != 0:
-        output = common.format_cli_error(result)
-        if "remove_all" in output and "access is denied" in output.lower():
-            manual = (
-                "miseの配置先を使用中の可能性があるため、miseを使うターミナルやエディターを終了し、"
-                "新しいターミナルで`update-dotfiles`を再実行する。"
-                "同じ拒否が続く場合は、`update-dotfiles logs`で拒否された配置先と本体の終了結果を確認する。"
-                "非昇格のPowerShellで`Get-Process -Name mise -ErrorAction SilentlyContinue"
-                " | Select-Object -ExpandProperty Path`を実行する。"
-                "表示されたパスが拒否された配置先の配下なら、使用元の通常終了を待つ。"
-                "パスが確認できなくても占有がないとは限らない。"
-                "使用元を確認できないか拒否が続く場合は、再実行を繰り返さず、配置先とWinGetの出力を調査用に残す。"
-                "プロセスの強制終了や自動昇格は行わない"
-            )
-        setup_mise_common.logger.warning(
-            log_format.format_status(
-                "mise",
-                f"`winget upgrade` に失敗（処理は継続した）。{manual}\n{common.format_cli_error(result)}",
-            ),
-        )
-        return False
-    setup_mise_common.logger.info(log_format.format_status("mise", "`winget upgrade` で本体を更新しました"))
-    return True
 
 
 # 同梱プラグインが`require("python")`を解決できず、gcloudの導入と実行が失敗するmiseのバージョン。  pyfltr: allow-comment

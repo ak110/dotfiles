@@ -62,6 +62,18 @@ def read_system_env_var(name: str) -> tuple[str | None, int]:
     return value, reg_type
 
 
+def read_git_install_path() -> str | None:
+    """Git for Windowsのインストーラーが登録した導入先を返す。登録がなければNone。  pyfltr: allow-comment"""
+    wr = import_winreg()
+    for hive in (wr.HKEY_LOCAL_MACHINE, wr.HKEY_CURRENT_USER):
+        try:
+            with wr.OpenKey(hive, r"SOFTWARE\GitForWindows", 0, wr.KEY_READ) as key:
+                return str(wr.QueryValueEx(key, "InstallPath")[0])
+        except FileNotFoundError:
+            continue
+    return None
+
+
 def write_user_env_var(name: str, value: str, reg_type: int) -> None:
     wr = import_winreg()
     with wr.OpenKey(wr.HKEY_CURRENT_USER, "Environment", 0, wr.KEY_SET_VALUE) as key:

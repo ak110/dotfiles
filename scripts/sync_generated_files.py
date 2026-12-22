@@ -57,6 +57,8 @@ RETURN_TARGETS = (
     ("allocation-reset-check", "skills/delegate/references/allocation.md", "リセット権の判断の確認担当の返却契約", 3),
 )
 
+RETURN_SOURCES = {"exec": "skills/delegate/references/exec-worker.md"}
+
 
 def _return_body(source: str, role: str) -> str:
     """フェンス外の見出し境界で出力節全体を抽出する。"""
@@ -89,7 +91,8 @@ def sync_return_contracts(root: Path = REPO_ROOT) -> None:
     plugin = root / "agent-toolkit"
     updated: dict[Path, str] = {}
     for role, relative, title, level in RETURN_TARGETS:
-        source = task_documents.require_role_document(plugin, role)
+        separate = RETURN_SOURCES.get(role)
+        source = plugin / separate if separate else task_documents.require_role_document(plugin, role)
         path = plugin / relative
         body = _return_body(source.read_text(encoding="utf-8"), role)
         task_documents.require_caller_facing(body, source, "「出力」")
