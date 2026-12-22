@@ -12,6 +12,7 @@ import subprocess
 import sys
 from typing import Any, NotRequired, TypedDict
 
+import review_eval_changes
 from agent_toolkit._agents_server import draft_review_responses, launch_requests_materials
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
 from agent_toolkit._atk.managed_temp import cleanup_managed_temp, resources
@@ -30,7 +31,7 @@ _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュ�
 同じ事例で見逃しと誤指摘の件数を比べるための手動コマンドである。
 モデルの費用がかかるため、CIや定期工程からは起動しない。
 
-起動は`uv run --frozen python scripts/review_eval.py <prepare|score|store> ...`とする。
+起動は`uv run --frozen python scripts/review_eval.py <prepare|score|store|changes> ...`とする。
 レビュー担当の起動はagents_serverのMCP（`start`）からしか行えないため、本コマンドは起動に渡す入力の準備と、
 レビュー結果の採点と、消費済み評価worktreeの回収を担う。
 事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
@@ -39,6 +40,7 @@ _DESCRIPTION = """レビュー評価セットの事例を準備し、レビュ�
 """
 
 CASES_PATH = pathlib.Path(__file__).resolve().with_name("review_eval_cases.json")
+_REPO = pathlib.Path(__file__).resolve().parent.parent
 MATERIALS_PATH = pathlib.Path(__file__).resolve().with_name("review_eval_materials")
 _ISSUE_COLUMN = 3
 _LOCATION_COLUMN = 2
@@ -813,7 +815,7 @@ def score(case: _Case, table: pathlib.Path) -> _ScoreResult:
 
 
 def _parse_repos(values: list[str]) -> dict[str, pathlib.Path]:
-    repos = {"dotfiles": pathlib.Path(__file__).resolve().parent.parent, "glatasks": pathlib.Path.home() / "glatasks"}
+    repos = {"dotfiles": _REPO, "glatasks": pathlib.Path.home() / "glatasks"}
     for value in values:
         name, separator, path = value.partition("=")
         if not separator or not name or not path:
@@ -871,6 +873,21 @@ def _select(cases: list[_Case], ids: list[str]) -> list[_Case]:
     return [known[value] for value in ids]
 
 
+def _run_changes(args: argparse.Namespace) -> int:
+    changes = review_eval_changes.load_changes(CASES_PATH)
+    if unknown := sorted(set(args.case) - {change.id for change in changes}):
+        raise _invalid_input(f"評価セットのchangesに無い題材ID: {', '.join(unknown)}")
+    reviewer = review_eval_changes.Reviewer(
+        args.model, args.effort, args.norms, args.private_notes, args.judge_model or args.model
+    )
+    selected = [change for change in changes if not args.case or change.id in args.case]
+    results = review_eval_changes.run(selected, reviewer, _REPO, args.out, args.parallel)
+    for result in results:
+        print(json.dumps(result, ensure_ascii=False))
+    print(json.dumps({"total": review_eval_changes.summarize(results)}, ensure_ascii=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """準備または採点を実行し、結果をJSON Linesで標準出力へ書く。失敗時は理由を標準エラーへ書いて1を返す。"""
     parser = argparse.ArgumentParser(description=_DESCRIPTION)
@@ -897,8 +914,22 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--plan", type=pathlib.Path, help="評価用の計画の絶対パス")
     st.add_argument("--contract", type=pathlib.Path, help="確かめた条件表の絶対パス")
     st.add_argument("--private-notes", type=pathlib.Path, default=pathlib.Path.home() / "private-notes")
+    ch = sub.add_parser(
+        "changes",
+        help="後で不具合が見つかった過去の変更を隔離した場所でレビューさせ、見つけた件数を出す（利用枠を使う。Linuxだけ）",
+    )
+    ch.add_argument("--out", required=True, type=pathlib.Path, help="未存在の出力先の絶対パス")
+    ch.add_argument("--case", action="append", default=[], help="対象の題材ID（反復指定。省略時は全件）")
+    ch.add_argument("--norms", type=pathlib.Path, default=_REPO, help="レビューの手順書を読む作業ツリー")
+    ch.add_argument("--model", required=True)
+    ch.add_argument("--judge-model", help="同じ不具合かを判定するモデル（省略時は--model。モデルを比べる時は固定する）")
+    ch.add_argument("--effort", default="medium")
+    ch.add_argument("--parallel", type=int, default=2)
+    ch.add_argument("--private-notes", type=pathlib.Path, default=pathlib.Path.home() / "private-notes")
     args = parser.parse_args(argv)
     try:
+        if args.command == "changes":
+            return _run_changes(args)
         cases = load_cases()
         if args.command == "prepare":
             repos = _parse_repos(args.repo)

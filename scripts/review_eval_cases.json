@@ -692,5 +692,150 @@
   ],
   "includes": [
     "review_eval_draft_cases.json"
+  ],
+  "changes": [
+    {
+      "id": "attach-expression-false-positive",
+      "base": "140c930431b9359e2fcc81c45009954a87e9f270",
+      "head": "5601a0f57c3d8ea42d097671704b9ca19d7b059a",
+      "wis": {
+        "20261214-001957-001.md": "eae46cc98ffd76193de9bb3e9ef1e9a57b98e270"
+      },
+      "defect": "`contains_secret`は、秘匿名（token・secretなど）を含む項目の値が関数呼び出しや算術などの式（例: `token_total = round(sum(reads) / len(reads)) if reads else 0`）の時も秘匿値とみなす。そのため、普通のソースやスクリプトの添付が拒否される。",
+      "fixed_by": "0a817fff39486e3cb600944c73007e10ebb7642b"
+    },
+    {
+      "id": "show-warns-on-closed-uwi",
+      "base": "824e95a418233f13874f202f13adf29e64ffc58a",
+      "head": "049abc0a1260ae59acf4d9908a3058a6d7c8820e",
+      "wis": {
+        "20261205-112043-001.md": "1fcb34907343c5e28d7525ec913c53a8ee4c0c48"
+      },
+      "defect": "採用・見送りなどで終わった未回答のUWIを`atk wi show`で名前を指定して開いた時も、回答が届いていない可能性があるので取り直すよう求める警告が出る。",
+      "fixed_by": "b325a0af3f382dc2423471341b33fc13c52429e2"
+    },
+    {
+      "id": "wait-ci-registration-lag",
+      "base": "0dc380f9575a6f68e4544f71b7b54611570d98c1",
+      "head": "33c44a0c12d3c7fcba5090218175ead5bbcaf865",
+      "wis": {
+        "20261203-020404-001.md": "76192890634cc59ca371d3a0e97c41bb0b5c5b3c"
+      },
+      "defect": "push直後に、check suiteは登録済みで、workflow runもcheck-runもまだ0件の間、wait-ciはこれを登録の反映待ちでなく、候補一覧を取得できない不良として扱う。",
+      "fixed_by": "082d079b05ed60de931ab5b5fdf92ddfe4c12087"
+    },
+    {
+      "id": "wi-record-repeated-option",
+      "base": "c55a5ffe797fe219f937079e1b39adb576e1798c",
+      "head": "cdc33bf615a2c4521c75aa93c51bbbc1c9905d18",
+      "wis": {
+        "20261210-045813-005.md": "9f6797f7652a30bbd99750c6f95dbe811e1be15c",
+        "20261210-045813-008.md": "38cdddaf175a0f4340f96d42f10686b94d802f49",
+        "20261210-103722-001.md": "5a6d69ea99f2c1514a3b14096a2d567895994711",
+        "20261210-170302-003.md": "d0cca4be5701a02a19ad7da6668cc7a546f4d881"
+      },
+      "defect": "`check_exec_review_return.py`に`--wi-record`を繰り返して複数のWIを渡すと、最後の1件だけが使われ、ほかのWIの完成条件の照合が、警告なしに外れる。",
+      "fixed_by": "f698d75582a62c919b7fdd3d54c377856d842778"
+    },
+    {
+      "id": "held-reply-lost-on-retire",
+      "base": "97e380e33cb045b17ebb9af4d15cabb7f7665328",
+      "head": "fcf7d833c5c9d4253453cf61f07aef66e2518918",
+      "wis": {
+        "20261214-040635-005.md": "6d9f003b2648779b858febeb327461a2e8bb6dab"
+      },
+      "defect": "agyの担当へ預けた追送が残っている間に、接続を失った会話の回収が動くと、回収の判定が預かりを見ないので会話が解放される。追送は渡されず、呼出元にも未配送と分からない。",
+      "fixed_by": "3ff79fc1b53bbc786093f5a941d5b782e88fc19f"
+    },
+    {
+      "id": "appendix-moved-to-history",
+      "base": "4bc7563b7f120c6b1476e1f598f3f222842ef263",
+      "head": "3be0d36668169863b61db3427305bf5f7d38ce0a",
+      "wis": {
+        "20261211-212306-002.md": "9f1500e56d49e4146e2cf466b7031f5941514862"
+      },
+      "defect": "`## 追記: <主題>`の見出しで要件を足すと、その下に「（追加）」のH3がなければ、節の全体が添付の経緯へ移る。通常の`atk wi show`に要件が出ず、着手した担当が気付かない。",
+      "fixed_by": "84197e2ca4b09909ca884e8387f9eb93bcac2b65"
+    },
+    {
+      "id": "thread-io-exit-race",
+      "base": "642e33ef7a9f84a80adab357bcd0e79b8bff3f85",
+      "head": "6ad9bedb21df2551fcfe473371f491456988514d",
+      "wis": {
+        "20261201-090252-001.md": "8a4aa0d51cae5b840974f1f3481cb4a760c70f41"
+      },
+      "defect": "終了中のスレッドの`/proc/self/task/<tid>/io`の読み取りは、FileNotFoundErrorのほかにProcessLookupErrorやPermissionErrorになりうる。その時、そのスレッドだけを除かずに、I/O計測の全体が取得できない扱い（None）になる。",
+      "fixed_by": "8df7171bbdd8e60bf662b33cc1e3a0708c8ecdb4"
+    },
+    {
+      "id": "codex-subject-unguarded",
+      "base": "98bb5ffc8f7a118cede8c7bcb6b261f5317e6f63",
+      "head": "233ca59edf979e540c5580933afd18570609a058",
+      "wis": {
+        "20261214-084016-001.md": "6e122b3411e3d7bc39419b0fb361d946022f31fa"
+      },
+      "defect": "`multi-turn-trials`でCodexを被験にすると、agents_serverの起動・追送・停止のツールは拒否されず、実際の担当を動かせる。試行の後の記録の走査も、Codexのこの操作を検出しない。",
+      "fixed_by": "4be760a7c91543c765d5c7e3354121a64d6958d5"
+    },
+    {
+      "id": "unpublished-generation-unknown",
+      "base": "126b44c98ba86c2675c96a949fd51413bf06bc46",
+      "head": "0f73dec97aad5d72747bc4906d0c8a2718ca250b",
+      "wis": {
+        "20261218-171510-001.md": "fa0cb5c0de3e705e3da6a77b61d99492d232d2f3"
+      },
+      "defect": "共有索引に`process`欄を持たない公開前の予約の世代を、いつまでも「判定不能」に数える。どの世代がなぜ判定不能なのかも表示しない。",
+      "fixed_by": "893c926ec855e06213b9eb3f5aef3ed7be6558ea"
+    },
+    {
+      "id": "contract-drops-leading-paragraph",
+      "base": "e5f069db1758d6eca58146745ff28a27cdc90347",
+      "head": "08c79a7e3d248746da0de667c90edcc1faafa212",
+      "wis": {
+        "20261208-045811-001.md": "fd978e82c01680dcb44cbef39471ee10a1fbc1f6"
+      },
+      "defect": "反映内容などの節で、リストの前に地の文の段落がある時、その段落は条件表の必要な行に数えられない。段落に書いた要求が、警告なしに照合から漏れる。",
+      "fixed_by": "c300704a2fd6f077fffa0785c42d7becbff1a1e9"
+    },
+    {
+      "id": "control-serve-truncated-response",
+      "base": "f3473da53e987c21676f4b8b5c9e997ef868b538",
+      "head": "f761d139212447c54cdd8fb1f323e82c622f777a",
+      "wis": {
+        "20261203-020306-001.md": "aedfed916d208ec40b04e6895b7e4f5802635e66"
+      }
+    },
+    {
+      "id": "control-merge-amend-compare",
+      "base": "eedfcc8cd3b8f4e64b6364330233da100ad00748",
+      "head": "9e75b2a66284bcb82166e754258f410f900ef21e",
+      "wis": {
+        "20261203-034025-001.md": "5f6362863a368b9e673919b6bebdc974c773c2d0"
+      }
+    },
+    {
+      "id": "control-serve-stop-sync",
+      "base": "4e91163dd7ce5a184594f9c33363db1548ee618d",
+      "head": "e927a0118961da882b931afc0ae44e373f715c3b",
+      "wis": {
+        "20261204-075259-001.md": "40e5b878247249619d3c0f8e9a4be2f1f163e790"
+      }
+    },
+    {
+      "id": "control-config-credentials",
+      "base": "c83c343eb3bb7719c78362803ff32de2548832d6",
+      "head": "1ee5150b8e86d4afd631bf49662d28b70faecc0c",
+      "wis": {
+        "20261207-144840-001.md": "6f9419900fbe7b0181b057ef6031956bedbbf075"
+      }
+    },
+    {
+      "id": "control-trial-worktree-cleanup",
+      "base": "a9ae79153dfed7129868249fd7a149da8b5a0276",
+      "head": "a2a219f50737adaf486c7edc888d43d0a166c9ce",
+      "wis": {
+        "20261207-033732-001.md": "b3f231d04ae3b00c6c34cce436848c64fa485b29"
+      }
+    }
   ]
 }
