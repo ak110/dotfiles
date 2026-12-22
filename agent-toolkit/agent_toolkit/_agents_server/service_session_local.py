@@ -397,6 +397,18 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             if inherited_owner is not None and isinstance(identifier, str):
                 await scopes.enter_async_context(self.managers.handoff_scope(inherited_owner))
                 manager = inherited_owner.manager
+            if (
+                params.name == "send_message"
+                and transfer is None
+                and inherited_owner is None
+                and isinstance(identifier, str)
+                and (running := self.managers.running_holder(identifier)) is not None
+                and running[1].manager is not manager
+                and await self.start_requests.same_owner(running[0], parent)
+            ):
+                # 同じ所有者の別の会話が実行中の担当を持つ時は、その会話のmanagerから届ける。  # pyfltr: allow-comment
+                await scopes.enter_async_context(self.managers.handoff_scope(running[1]))
+                manager = running[1].manager
             if inherited_owner is None and isinstance(identifier, str) and identifier not in manager.sessions:
                 owner = await self._owner(identifier)
                 if owner is not None and owner["generation"] != self.generation and await self._owns(owner, parent, identifier):

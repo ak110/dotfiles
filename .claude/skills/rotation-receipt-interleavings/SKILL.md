@@ -1,5 +1,5 @@
 ---
-verified-digest: 745c9e2f46169d08d6c8ea64ee6b19fee0d1156238b5cdb75ab59e3774f9d17c
+verified-digest: 155aa3d4c97da8ef8eb8d1e368198703dc1857f77a0a16f3767a00b727a18f26
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -192,6 +192,12 @@ MCPとCLIの全ての組、サービスの再起動、オーケストレータ�
 
 2026年12月16日、基点11f9543fのLinuxの隔離環境で、追従対象の追加に合わせて「実行」のモデルと実装の回帰試験を再実行し、合計48件が成功した。
 モデルと合成した記録の試験で、実サービスでの所有移譲を確認したものではない。
+
+2026年12月22日、実行中の担当への追送を、同じ所有者（スーパーバイザーと歴代のオーケストレーター）の別の会話が持つ時は、その会話のmanagerへ渡す変更をした（WI 20261222-130556-001）。
+同じ日の起動の失敗の記録の変更と合わせた状態で、上の3コマンドと変異2件を実行した。
+性質の違反はなく、関連する実操作の試験と合わせた100件が成功し、変異`per-recipient-journal`と`no-owner-check`を検出した。
+所有の記録と予約の順序は変えない。
+届ける先の選択はモデルの外で、`_agents_server/service_running_owner_send_test.py`が直接確かめる。
 
 ## 追従
 
