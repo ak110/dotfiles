@@ -44,7 +44,7 @@ async def test_answer_save_records_whole_operation_linked_to_requests(browser_ha
     footer = detail.locator("#detail-footer")
     await footer.locator("#answer-choices button").first.click()
     await footer.locator("#save-answer-button").click()
-    await detail.wait_for(state="hidden")
+    await playwright.async_api.expect(detail.locator("#detail-announcement")).to_contain_text("採用済みへ移しました。")
     async with page.expect_request(
         lambda request: request.url.endswith("/api/timings") and '"mutation:answer"' in (request.post_data or ""),
         timeout=30000,
@@ -57,7 +57,8 @@ async def test_answer_save_records_whole_operation_linked_to_requests(browser_ha
         record for record in records if record.get("operation_id") == operation["operation_id"] and record is not operation
     ]
     routes = {record.get("route") for record in linked}
-    assert {"/api/entries/answer", "/api/entries"} <= routes
+    # 送った結果はその応答で表示し、一覧の取り直しを待たない。  pyfltr: allow-comment
+    assert routes == {"/api/entries/answer"}
     assert all(isinstance(record.get("request_id"), str) and record["request_id"] for record in linked)
     saved = next(record for record in linked if record.get("route") == "/api/entries/answer")
     assert operation["total_ms"] >= saved["fetch_ms"]

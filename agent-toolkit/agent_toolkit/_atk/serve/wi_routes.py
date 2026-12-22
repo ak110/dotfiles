@@ -224,6 +224,25 @@ class _DetailWithAttachments(_wi_operations.Detail):
     attachments: list[_Attachment]
 
 
+def _detail_with_attachments(ops: _wi_operations.Operations, state_name: str, filename: str) -> _DetailWithAttachments:
+    entry = ops.detail(state_name, filename)
+    name = str(entry["filename"])
+    files: list[_Attachment] = []
+    for path in attachments.paths(ops.private_notes, name):
+        history = history_view.read(ops.private_notes, name) if path.name == attachments.HISTORY_NAME else []
+        if history:
+            records = "".join(f"<time>{timestamp}</time>{_wi_operations.MARKDOWN.render(body)}" for timestamp, body in history)
+            entry["body_html"] = f"{entry['body_html']}<details><summary>経緯: {len(history)}件</summary>{records}</details>"
+        files.append(
+            {
+                "name": path.name,
+                "image": not history and attachments.previewable(ops.private_notes, name, path.name),
+                "size": path.stat().st_size,
+            }
+        )
+    return {**entry, "attachments": files}
+
+
 def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> None:
     """同期・一覧・詳細・イベント購読ルートを登録する。"""
     ops, workers = runtime.operations, runtime.read_workers
@@ -308,28 +327,6 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
             )
         return quart.jsonify(entries=result, warnings=warnings)
 
-    def detail_with_attachments(state_name: str, filename: str) -> _DetailWithAttachments:
-        entry = ops.detail(state_name, filename)
-        name = str(entry["filename"])
-        files: list[_Attachment] = []
-        for path in attachments.paths(ops.private_notes, name):
-            history = history_view.read(ops.private_notes, name) if path.name == attachments.HISTORY_NAME else []
-            if history:
-                records = "".join(
-                    f"<time>{timestamp}</time>{_wi_operations.MARKDOWN.render(body)}" for timestamp, body in history
-                )
-                entry["body_html"] = (
-                    f"{entry['body_html']}<details><summary>経緯: {len(history)}件</summary>{records}</details>"
-                )
-            files.append(
-                {
-                    "name": path.name,
-                    "image": not history and attachments.previewable(ops.private_notes, name, path.name),
-                    "size": path.stat().st_size,
-                }
-            )
-        return {**entry, "attachments": files}
-
     @app.get("/api/wi-attachments/<filename>/<name>")
     async def attachment(filename: str, name: str) -> quart.Response:
         def load() -> tuple[bytes, str | None]:
@@ -353,7 +350,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
 
     @app.get("/api/entries/<state_name>/<filename>")
     async def detail(state_name: str, filename: str) -> quart.Response:
-        entry = await workers.run(detail_with_attachments, state_name, filename)
+        entry = await workers.run(_detail_with_attachments, ops, state_name, filename)
         return quart.Response(
             json.dumps({"entry": entry}, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
             content_type="application/json",
@@ -610,8 +607,11 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             edit_latest=edit_latest,
             attachment_changes=_attachment_changes(data),
         )
-        saved = await runtime.read_workers.run(ops.detail, state_name or wi_constants.WI_STATE_INBOX, data["filename"])
-        return quart.jsonify(changed=changed, state=saved["state"])
+        # 画面が同じ応答で投稿を表示できるよう、保存した内容も返す。  pyfltr: allow-comment
+        saved = await runtime.read_workers.run(
+            _detail_with_attachments, ops, state_name or wi_constants.WI_STATE_INBOX, data["filename"]
+        )
+        return quart.jsonify(changed=changed, state=saved["state"], entry=saved)
 
     transition_specs = {
         "start-processing": {"filenames", "target_repo", "state"},
