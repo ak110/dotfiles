@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
 from agent_toolkit._agents_server.mcp_answers import Answers
+from agent_toolkit._common import runtime_environment
 
 IDLE_SECONDS = 300.0
 """処理中の要求がないまま、ツールのプロセスを残す時間。  pyfltr: allow-comment"""
@@ -263,4 +264,9 @@ def _answered(line: bytes) -> dict[str, Any]:
 
 
 def run(command: Sequence[str], root: pathlib.Path) -> int:
-    return Door(command, answers=Answers(root, os.environ)).run()
+    environment = dict(os.environ)
+    environment.setdefault("USERPROFILE" if os.name == "nt" else "HOME", str(pathlib.Path.home()))
+    # 呼出元の環境を渡せば、保存先は標準ライブラリだけで決まる。渡さなければ`platformdirs`が要る。  # pyfltr: allow-comment
+    with runtime_environment.bind(runtime_environment.CallerContext(environment, pathlib.Path.cwd())):
+        answers = Answers(root, environment)
+    return Door(command, answers=answers).run()

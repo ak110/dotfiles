@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import pathlib
 import queue
 import subprocess
@@ -226,3 +227,26 @@ def test_closed_input_delivers_the_last_answer_before_the_exit(tmp_path: pathlib
         assert host.receive()["id"] == 2
         assert host.process.wait(timeout=_WAIT) == 0
         _wait_ended(first)
+
+
+def test_the_door_starts_without_the_prepared_environment(tmp_path: pathlib.Path) -> None:
+    """launch.pyのPythonは依存環境を持たず、保存先を指す環境変数がないホストもある。  pyfltr: allow-comment
+
+    2026-12-23、保存先の解決が`platformdirs`を読み込み、導入と更新のCIで初期化の前に終了した。
+    """
+    code = (
+        "import pathlib, sys; from agent_toolkit._agents_server import mcp_door; sys.exit(mcp_door.run([], pathlib.Path('.')))"
+    )
+    environment = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
+    environment |= {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "PYTHONPATH": str(_PLUGIN_ROOT)}
+    result = subprocess.run(
+        [sys.executable, "-S", "-c", code],
+        input=b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n',
+        capture_output=True,
+        env=environment,
+        cwd=tmp_path,
+        check=False,
+        timeout=_WAIT,
+    )
+    assert result.returncode == 0, result.stderr.decode()
+    assert json.loads(result.stdout) == {"jsonrpc": "2.0", "id": 1, "result": {}}
