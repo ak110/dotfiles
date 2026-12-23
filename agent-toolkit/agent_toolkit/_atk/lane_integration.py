@@ -490,6 +490,12 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             raise ValueError(Check.DATA.explain("統合するレーンの登録の所在が記録と異なる"))
         _lane_records.drop_selection_file(record)
         _lane_records.require_integrable_leases(record, callers)
+        if _lane_records.path_absent(pathlib.Path(record["worktree"])):
+            raise ActionableError(
+                f"レーンの作業ツリーが無い: {record['worktree']}",
+                next_action="レーンを作った時と同じ引数で`atk lane create`を実行し、commit済みの成果から作業ツリーを作り直す。"
+                f"その後に同じ引数で統合する（割当識別子は{record['lane']}）",
+            )
         args.target_branch = args.target_branch or record["base_branch"]
         if args.target_branch != record["base_branch"]:
             raise ValueError(Check.DATA.explain("統合先branchが所有登録と異なる"))

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 import sys
 from typing import Any
 
@@ -498,3 +499,15 @@ def test_omitted_manifest_keeps_the_unfinished_wi_of_the_interrupted_integration
     rc, result, stderr = _invoke(capsys, *_without_manifest(record, repo), "--restart-review", "--check-only")
 
     assert rc == 0 and result["adoptions"] == [], stderr
+
+
+def test_integration_of_a_missing_worktree_names_the_command_that_rebuilds_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, record = _create(tmp_path, monkeypatch, capsys)
+    head = git_repository.git_output(record["worktree"], "rev-parse", "HEAD")
+    shutil.rmtree(record["worktree"])
+
+    code, _, stderr = _invoke(capsys, "integrate", "--record", record["record_path"], "--reviewed-head", head, "--check-only")
+
+    assert code == 2 and "作業ツリーが無い" in stderr and "atk lane create" in stderr, stderr
