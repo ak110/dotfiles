@@ -549,3 +549,14 @@ def test_search_splits_terms_at_any_space(tmp_path: pathlib.Path, query: str) ->
     found, warnings = wi_operations.Operations(tmp_path).entries_with_warnings({"status": "all", "q": query})
     assert not warnings
     assert [item["filename"] for item in found] == ["20261222-000000-001.md"]
+
+
+@pytest.mark.parametrize("until", ["9999-12-31T23:59:59-10:00", "0001-01-01T00:00:00+14:00"])
+def test_cooldown_beyond_local_datetime_range_keeps_the_list_readable(tmp_path: pathlib.Path, until: str) -> None:
+    write_awi(tmp_path, "forever.md", cooldown_until=until)
+    write_awi(tmp_path, "other.md")
+    operations = wi_operations.Operations(tmp_path)
+    rows, _ = operations.entries_with_warnings({"status": "active"})
+    assert {row["filename"]: row["cooldown_until"] for row in rows} == {"forever.md": until, "other.md": None}
+    assert len(operations.notification_entries()[0]) == 2
+    assert operations.detail("inbox", "forever.md")["cooldown_until"] == until

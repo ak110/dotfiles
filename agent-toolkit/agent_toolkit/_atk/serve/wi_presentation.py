@@ -216,6 +216,14 @@ def _notification_fields(kind: str, body: str, thread: wi_uwi_thread.Thread | No
     }
 
 
+def _local_isoformat(value: datetime.datetime) -> str:
+    try:
+        return value.astimezone().isoformat()
+    # 無期限の意味で書いた9999年末などは、時差を直すと`datetime`の範囲を出る。  pyfltr: allow-comment
+    except OverflowError:
+        return value.isoformat()
+
+
 def _entry(
     path: pathlib.Path,
     kind: str,
@@ -242,7 +250,7 @@ def _entry(
         "report": report,
         **({"unconfirmed_reply": True} if wi_uwi_thread.has_unconfirmed_reply(metadata) else {}),
         "awaiting_observation": _awaiting_observation(kind, state, metadata),
-        "cooldown_until": cooldown.astimezone().isoformat() if cooldown is not None else None,
+        "cooldown_until": _local_isoformat(cooldown) if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),
         "target_repo": _json_compatible(metadata.get("target_repo")),
         "source": _json_compatible(metadata.get("source")),
