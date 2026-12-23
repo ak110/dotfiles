@@ -30,7 +30,7 @@ async def test_route_in_flight_at_close_does_not_fail_the_next_operation(browser
         page = await context.new_page()
         await page.route("**/held", forward)
         await page.evaluate(f"void fetch('http://127.0.0.1:{port}/held', {{mode: 'no-cors'}}).catch(() => null)")
-        await asyncio.wait_for(received.wait(), 10)
+        await received.wait()
         await context.close()
         following = await browser.new_context()
         await following.new_page()

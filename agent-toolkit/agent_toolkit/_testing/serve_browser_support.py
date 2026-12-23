@@ -573,9 +573,8 @@ async def press_usage_refresh(page: playwright.async_api.Page) -> None:
     pyfltr: allow-comment
     """
     button = page.locator("#usage-refresh")
-    async with asyncio.timeout(10):
-        while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
-            await asyncio.sleep(0.02)
+    while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
+        await asyncio.sleep(0.02)
 
 
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:

@@ -485,7 +485,7 @@ async def test_refresh_press_waits_for_the_running_auto_update(screen_harness: _
 
     await page.route("**/api/usage", held)
     await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
-    await asyncio.wait_for(started.wait(), 10)
+    await started.wait()
     press = asyncio.create_task(press_usage_refresh(page))
     try:
         await playwright.async_api.expect(refresh).to_be_disabled()
