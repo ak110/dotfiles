@@ -49,8 +49,6 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止のない重複（`once-unless-crashed`）として検出する。
 所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
 
-到達状態は7788である。
-
 次はモデルの外で、括弧内の試験が直接確かめる。
 
 - 登録簿とturnの区分による終了の判定（`session_registry_phase_test.py`、`turn_phase_test.py`）。
@@ -69,7 +67,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 
 ## 検査が働く証拠
 
-変異の適用と失敗の知らせ方、記録の更新は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 このモデルは実装の関数を差し替えない。
 変数`AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT`で選んだ欠陥の名前を主検査`test_ownership_and_announcement_model`の`_explore`へ渡し、モデルをその欠陥の分岐で探索させる。
@@ -81,9 +79,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   期待する失敗は性質`lost`である。
 
 `_KNOWN_REGRESSIONS`の7つの欠陥は、通常の試験でも`test_model_rejects_known_regression`が負の対照として確かめる。
-対象のコードかモデルを変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py per-recipient-journal no-owner-check`で上の変異が今も検出されることを確かめる。
-欠陥の名前を改名・削除すると、未定義の名前として収集の時点で失敗するため、同スクリプトの`MUTANTS`と本節を合わせて直す。
-性質を足したときは、それを破る欠陥をモデルと`_KNOWN_REGRESSIONS`へ加え、同スクリプトにも登録する。
+性質を足した時は、それを破る欠陥をモデルと`_KNOWN_REGRESSIONS`へ加える。
 
 ## 性質と害
 
@@ -105,20 +101,13 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 
 ## 実装との対応
 
-- 移譲、照会、予約: `ServiceHandoff._handoff_sessions`の照会は所有の読み取りだけを行う。
-  移譲は`delegation_ownership.transfer_lock`内で確定する。
-  `ServiceLocalSessionControl._call_local`では、予約時に`operation_lock`の下で現在の所有を確認し、同じ前任に1つの予約を確保する。
-  物理起動元と、現在の所有か正当な後続系列を分ける。
-- 結果の読み取り、案内、記録: `agents_wait`は未案内の項目を`retained_results.peek_result`・`notice_inbox.read_notices`で待ち行列に置いたまま読む。
-  本文ファイルを書いてから`wait_journal.locked`で待ち行列のrootの記録をロックし、`wait_origins.may_collect`で所有を確かめ直して出力し、`wait_journal.Writer.flush`で鍵を追記する。
-  ロックの外で`retire_result`・`consume_notices`で原本を消す。
-  案内行の待機対象数は、`_Route.running_sessions` が所有者を照合した担当の状態から `_activity_summary` が集計する。
-  所有の確認・記録・原本の削除の順序は変わらない。
+- 移譲と予約: 移譲は`delegation_ownership.transfer_lock`内で確定する。
+  `ServiceLocalSessionControl._call_local`は、予約時に`operation_lock`の下で現在の所有を確認し、同じ前任に1つの予約を確保する。
+  `ServiceHandoff._handoff_sessions`の照会は所有を読むだけである。
+- 結果の読み取り、案内、記録: `agents_wait`は、未案内の項目を待ち行列に置いたまま読み、`wait_journal.locked`の中で所有を確かめ直して出力し、鍵を記録し、ロックの外で原本を消す。
   移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路と同じrootの記録を読む。
-  `delegation_ownership.move`は同じ記録のロックの下で所有表を書き換える。
-  記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
-  Claudeの解除待ちの通知は原本を消費せず、案内済みの鍵だけを追記する。
-  モデルは鍵を記録する順序を扱い、通知する保留の種類は扱わない。
+  `delegation_ownership.move`は同じ記録のロックの下で所有表を書き換え、記録に鍵がある原本は案内せずに消すだけにする。
+- モデルは鍵を記録する順序を扱い、通知する保留の種類は扱わない（Claudeの解除待ちの通知は原本を消費せず、案内済みの鍵だけを追記する）。
   状態の投影・鍵の生成・保留の案内を変えた時は、`_agents_server/agents_wait_activity_test.py`の利用上限通知の試験で初回・重複抑止・別の保留と通知対象外を確かめる。
 - モデルの1手順では移譲確定、予約確定、照会、読み取り、出力、記録、原本の削除、待機の停止を別々に進める。
   モデルの`readings`は並行する待機（所有者ごとに1つ）の所有者と確定の段の進みで、移譲の前に読んだ前任の待機と後任の待機が並ぶ順序を含む。
@@ -147,5 +136,5 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 
 ## 追従
 
-対象を変更したときは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-正常な予約と拒否、2回の所有移譲、照会の前後、取消と応答消失からの再取得に実際に到達したことを確かめ、負の対照が構文エラーでなく元の性質違反で失敗することを確かめる。
+対象を変えた時は、正常な予約と拒否、2回の所有移譲、照会の前後、取消と応答消失からの再取得に実際に到達したことを確かめる。
+負の対照が、構文エラーでなく元の性質違反で失敗することも確かめる。

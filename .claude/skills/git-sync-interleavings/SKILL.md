@@ -44,7 +44,7 @@ verifies:
 
 `agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の網羅検査である。
 スレッドの停止・再開と順序の列挙は `pytilpack.modelcheck.ThreadExplorer` が担い、この検査はGit操作の分類と性質の判定を渡す。
-検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
+変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 
 ## 実行
 
@@ -70,13 +70,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 - 値を`first`にすると、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
   変数がなければすべて`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
-- 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
-  改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」が定める。
-  全シナリオは約40分かかり、3つのプロセスへ分けて同時に起動すると約15〜25分になる（ホストの負荷で変わる）。
+- 全シナリオで約40分かかるため、通常のテストから外している。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
-- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
-  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
-  ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、違反した性質、終了状態の分布、性質ごとの最初の反例（主体ごとの手順の列）である。
   競合のシナリオで内容が衝突した順序が1つもなければ、性質2を確かめていないためテストは失敗する。
 
@@ -137,33 +132,24 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | 性質2（合成した時は両方の更新が残る）: 状態の変更と、期限の設定と追記を、2つの主体が同じ項目へ互いの更新を見ずに行った順序では、止まらずに、remoteの先端の項目が両方の更新を持つ | 片方のホストの着手か追記が、エラーも出ずに消える。無関係なWIの操作まで止まる |
 | 性質2（内容の衝突で止まる）: 2つの主体が同じ項目の同じキーを互いの更新を見ずに別の値へ変えた順序（両方の更新のcommitの親で項目が変更前の本文）では、後続の同期の後に、片方のcloneが競合を保った（`git ls-files --unmerged`に項目がある）rebaseの途中で止まる | 後から統合する側が競合を自動で解決し、先の更新をremoteの先端で通知なく上書きする。先の更新は履歴に残るため、受理した更新を失わない性質では検出されない |
 
-## シナリオと結果
+## シナリオ
 
 主体A・B・Dは`atk`の更新（DはAと同じcloneを使う3つ目の主体）、Cは別ホストのcommitで、`x`・`y`・`z`はcloneの名前である。
 
-| シナリオ（テストのID） | 主体と項目 | 順序 | 所要時間 | 結果 |
-| --- | --- | ---: | ---: | --- |
-| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 | 403 | 337秒 | すべて成立 |
-| `shared-clone` | A@x項目1、B@x項目2、C@z項目3 | 17 | 8秒 | すべて成立 |
-| `conflict` | A@x項目1、B@y項目1、C@z項目3 | 395 | 351秒 | すべて成立。内容が衝突した240通りのすべてで競合を保って止まり、うち180通りは操作の終了時にrebaseの途中で、性質2の拒否を確かめた |
-| `conflict-shared-clone` | A@x項目1、B@y項目1、D@x項目4 | 199 | 94秒 | すべて成立。内容が衝突した94通りのすべてで競合を保って止まり、うち78通りは操作の終了時にrebaseの途中で、4通りでDが`RebaseInProgressError`で拒否された |
+| シナリオ（テストのID） | 主体と項目 |
+| --- | --- |
+| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 |
+| `shared-clone` | A@x項目1、B@x項目2、C@z項目3 |
+| `conflict` | A@x項目1、B@y項目1、C@z項目3。内容が衝突した順序では、競合を保って止まる |
+| `conflict-shared-clone` | A@x項目1、B@y項目1、D@x項目4。同上で、Dが`RebaseInProgressError`で拒否される順序がある |
+| `worker-external` | A@x項目1、W@x、C@z項目2（AとCは更新各1回、Wは裏の同期を1回起動） |
+| `worker-conflict` | A@x項目1、W@x、B@y項目1（AとBは更新各1回、Wは裏の同期を1回起動） |
+| `attach-separate-clones` | A@xが項目1へ、B@yが項目2へ添付 |
+| `merge` | A@xが項目1の状態を変え、B@yが項目1に期限と追記を足す |
+| `worker-merge` | A@xが項目1に期限と追記を足してWが送り、B@yが項目1の状態を変える |
+| `same-second-add` | A@xとB@yが同じ秒に新しいWIを追加し、Wが裏の同期で送る |
 
-裏の同期を加えた次のシナリオでも性質は成立する。
 通信失敗はこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
-
-| シナリオ（テストのID） | 主体 | 各主体の操作の上限 | 順序 |
-| --- | --- | --- | ---: |
-| `worker-external` | A@x項目1、W@x、C@z項目2 | AとCは更新各1回、Wは裏の同期を1回起動 | 38 |
-| `worker-conflict` | A@x項目1、W@x、B@y項目1 | AとBは更新各1回、Wは裏の同期を1回起動 | 587 |
-
-添付・合成・追加の次のシナリオにも違反はない。
-
-| シナリオ（テストのID） | 主体と項目 | 順序 | 所要時間 |
-| --- | --- | ---: | ---: |
-| `attach-separate-clones` | A@xが項目1へ、B@yが項目2へ添付 | 16 | 7秒 |
-| `merge` | A@xが項目1の状態を変え、B@yが項目1に期限と追記を足す | 16 | 9秒 |
-| `worker-merge` | A@xが項目1に期限と追記を足してWが送り、B@yが項目1の状態を変える | 660 | 472秒 |
-| `same-second-add` | A@xとB@yが同じ秒に新しいWIを追加し、Wが裏の同期で送る | 660 | 1063秒 |
 
 合成する形と止める形の一覧、両方の追記、経緯の合成は`wi/entry_merge_test.py`で確かめる。
 `same-second-add`は、製品の`filenames.next_seq`で名前を決め、最初の連番を選ぶ乱数だけを、AとBで重ならない固定値へ差し替える。
@@ -173,13 +159,10 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 従来のシナリオでは各更新主体が1回ずつ更新する。
 workerのシナリオでは2つの更新主体が各1回更新し、Wは受け取った更新を送受信する。
 Wの起動1回の内側にある再試行は、製品コードの上限を使う。
-既存の`git_sync_property_test.py`は1つのプロセスの操作列だけを扱い、並行する主体の順序はこの検査が初めて扱う。
-その性質試験の負の対照（置換位置と期待する失敗）と所要の記録は、`docs/development/audit-records-languages.md`にある。
-見出しは「agent-basics/skills/formal-verification/references/build-check.md：操作列と独立モデルの例：2026年12月6日」である。
 
 ## 既知の反例
 
-現在登録している既知の反例はない（`_KNOWN_FINDINGS`は空）。
+`_KNOWN_FINDINGS`へ性質の違反を登録した時だけ、反例と扱いをここに書く。
 
 ## tellの共有の受付
 
@@ -202,26 +185,22 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | 1回限りの伝言の取り消しの知らせは、伝言を受け取ったスーパーバイザーへ1回だけ届く。届く前に取り下げた伝言には出さない | 依頼を進めている場所へ取り消しが伝わらない |
 | 続けて守る指示は、取り消しと置き換えの後の有効な指示だけが、全部の場所の契約に残る。同じ伝言は同じ場所へ2回届かない | 指示が片方の場所にしか効かないか、取り消した指示に従い続ける |
 
-この網羅検査は`post`と`claim`を列挙し、送り手の照会（`--status`）は列挙しない。
-待つ照会（`tell --status <ID> --wait <秒数>`）では、`message_box.observe`が1回の照会で受付を取得して印を読む（未送信のcommitのpushと旧形式の移行をしない）。
-CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印あり・上限まで未配達・取り下げ・取り消し済み・確認不能）に分ける。
-上限まで未配達は、最後に終えた照会で確認できる履歴に印が無かったという意味で、上限の時刻まで印が無いことは確かめない（上限で打ち切った照会と上限後に終えた照会は数えない）。
-使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で次の2つがそろった時だけで、5つの結果に含めない。
-1つは手元の履歴を確かめられたこと（`message_box.observe`の`confirmed`。remoteがあれば手元がupstreamと一致し、remoteが無ければ手元が唯一の履歴）、もう1つはその照会が作業ツリーから読んだ受付に伝言が無いことである。
-履歴の上の不在そのものは検査しない（未commitの削除などは区別しない）。
-同じIDでも、同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は確認不能とする。
-これらと取得の性質は`uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/loop/message_box_wait_test.py`の直接試験で確かめる。
-網羅検査は配達側の回帰の確認であり、待つ照会の契約は上の直接試験で確かめる。
-宛先と続けて守る指示を含む次の6シナリオに違反はない。
+送り手の照会（`tell --status`）は列挙しない。
+待つ照会（`tell --status <ID> --wait <秒数>`）の契約は、`uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/loop/message_box_wait_test.py`の直接試験で確かめる。
 
-| シナリオ | 順序 | 所要時間 |
-| --- | ---: | ---: |
-| `tell-two-supervisors` | 9 | 8秒 |
-| `release-two-supervisors` | 98 | 106秒 |
-| `addressed-two-supervisors`（S2だけを宛先にした伝言） | 7 | 5秒 |
-| `keep-two-supervisors`（続けて守る指示） | 9 | 8秒 |
-| `release-kept-two-supervisors`（先に置いた続けて守る指示の取り消し） | 108 | 124秒 |
-| `replace-kept-two-supervisors`（同じく置き換え） | 108 | 124秒 |
+- 照会は受付の取得と印の読み取りだけを行い、未送信のcommitのpushと旧形式の移行をしない。
+- 上限まで未配達は、最後に終えた照会で確認できる履歴に印が無かったという意味である。
+  上限で打ち切った照会と上限後に終えた照会は数えず、上限の時刻まで印が無いことは確かめない。
+- 使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で、手元の履歴を確かめられ、かつ作業ツリーから読んだ受付に伝言が無い時だけである。
+  履歴を確かめられたとは、remoteがあれば手元がupstreamと一致し、remoteが無ければ手元が唯一の履歴であることを指す。
+  履歴の上の不在そのものは検査しない（未commitの削除などは区別しない）。
+- 同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は、確認不能とする。
+
+シナリオは次の6つで、宛先と続けて守る指示を含む。
+
+- `tell-two-supervisors`、`release-two-supervisors`
+- `addressed-two-supervisors`（S2だけを宛先にした伝言）
+- `keep-two-supervisors`（続けて守る指示）、`release-kept-two-supervisors`（先に置いた続けて守る指示の取り消し）、`replace-kept-two-supervisors`（同じく置き換え）
 
 旧版の印と混在する順序、後から動かし始める場所は列挙せず、`message_box_test.py`の直接試験で確かめる。
 
@@ -236,10 +215,8 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 
 ## 検査が働く証拠
 
-変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-
 通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲で反例を早く出す`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で1シナリオだけを実行する。
-所要は各約7秒で、`follower-by-own-mark`だけは約83秒である（2026年12月19日、Linux）。
+`follower-by-own-mark`だけは、ほかより長くかかる。
 
 次の一覧のうち、`first-seq-always-one`までの5つは変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
 `last-mark-wins`・`kept-to-one-place`・`follower-by-own-mark`は変数`AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT`へ名前を指定して当てる。
@@ -261,15 +238,10 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 - `follower-by-own-mark`: `message_box.View.settled`が、取り消しの対象を受け取った場所を見ずに、取り消し自身の最初の印で届ける場所を決める。
   期待する失敗は、`release-two-supervisors`で、伝言を受け取った場所と取り消しの知らせが届く場所が食い違うことである。
 
-## 欠陥と検証の誤りの区別
-
-反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-反例の各行は、主体と、その主体が実行したGitのコマンドである。
-起こらない手順がある時に疑う検査の枠組みは、`_git_op`の分類、`_atk_update`の流れ、前提である。
-
 ## 追従
 
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 反例の各行は、主体と、その主体が実行したGitのコマンドである。
+  起こらない手順がある時に疑う検査の枠組みは、`_git_op`の分類、`_atk_update`の流れ、前提である。
 - 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避の前後の競合と再開は一般の同期順序の列挙とは別に、実Gitで`wi/archive_writer_test.py`と`wi/restore_test.py`を実行して確かめる。
@@ -280,4 +252,3 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
   WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`_atk_update`を合わせる。
-- 2026年12月1日〜14日の追従実行履歴は`docs/development/audit-records-interleavings.md`「.claude/skills/git-sync-interleavings/SKILL.md：追従：2026年12月1日〜14日」にある。
