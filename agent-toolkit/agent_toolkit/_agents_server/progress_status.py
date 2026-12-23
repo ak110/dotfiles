@@ -42,6 +42,7 @@ from agent_toolkit._common import (
     state_paths,
     wi_layout,
 )
+from agent_toolkit._common.diagnostic_redaction import exception_excerpt
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
@@ -596,7 +597,7 @@ def collect(
             _report_queue_lock(report, target, phase, error)
         else:
             action = f"。次の操作: {error.next_action}" if isinstance(error, ActionableError) else ""
-            report.unknown("wi_queue", f"候補を取得できない: {error}{action}", target)
+            report.unknown("wi_queue", f"候補を取得できない: {exception_excerpt(error)}{action}", target)
         _released_leftovers(report)
         _resources(report, now)
         return report

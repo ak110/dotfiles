@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 from collections.abc import Callable, Sequence
 from typing import Any, BinaryIO, Literal, NamedTuple
 
@@ -330,3 +331,10 @@ def read_diagnostic_tail(stream: BinaryIO, *, limit: int) -> DiagnosticExcerpt:
     while chunk := stream.read(65536):
         tail.feed(chunk)
     return tail.excerpt()
+
+
+def exception_excerpt(error: BaseException, *, chars: int = 300) -> str:
+    """例外の理由を伏せて1行にする。子プロセスの失敗では、終了コードだけでなく標準エラーを理由とする。  pyfltr: allow-comment"""
+    raw = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+    detail = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+    return diagnostic_excerpt((detail or "").strip() or str(error), prefix_chars=chars, collapse_whitespace=True)

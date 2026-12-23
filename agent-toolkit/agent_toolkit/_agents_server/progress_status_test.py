@@ -27,7 +27,7 @@ from agent_toolkit._atk.wi.listing import RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing import git_repository, subprocess_diagnostics
-from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
+from agent_toolkit._testing.atk_support import _setup_notes, _setup_notes_with_pending_commit, _write_awi_file
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -798,3 +798,11 @@ def test_status_shows_why_the_queue_cannot_be_read(tmp_path, monkeypatch):
     report = progress_status.collect(_setup_notes(tmp_path), None, pull=False, home=tmp_path, now=1.0)
     (reason,) = [item["reason"] for item in report.unconfirmed if item["source"] == "wi_queue"]
     assert "example.test/team/repo" in reason and "path" in reason
+
+
+def test_status_shows_why_the_queue_cannot_be_synchronized(tmp_path):
+    notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
+    git_repository.run_git(notes, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    report = progress_status.collect(notes, None, pull=True, home=tmp_path, now=1.0)
+    (reason,) = [item["reason"] for item in report.unconfirmed if item["source"] == "wi_queue"]
+    assert "gone.git" in reason

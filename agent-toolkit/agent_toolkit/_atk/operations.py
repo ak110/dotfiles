@@ -16,7 +16,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 from agent_toolkit._atk import config_settings, outcome
 from agent_toolkit._common import file_lock, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_secrets
+from agent_toolkit._common.diagnostic_redaction import exception_excerpt, redact_secrets
 from agent_toolkit._common.json_lines import split_lines
 
 _REPO = "github.com/ak110/dotfiles"
@@ -91,8 +91,7 @@ def _run(argv: list[str]) -> str:
 
 
 def _reason(error: Exception) -> str:
-    detail = (error.stderr if isinstance(error, subprocess.CalledProcessError) else None) or str(error)
-    return f"{type(error).__name__}: {diagnostic_excerpt(detail, prefix_chars=300, collapse_whitespace=True)}"
+    return f"{type(error).__name__}: {exception_excerpt(error)}"
 
 
 def _journal_message(data: dict[str, Any]) -> str:
