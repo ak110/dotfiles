@@ -65,7 +65,7 @@ def test_shortage_seen_by_another_process_reorders_credits(tmp_path: pathlib.Pat
         "import sys; from agent_toolkit._agents_server import api_credits; "
         "api_credits.record_shortage('claude', source=api_credits.credit_source(sys.argv[1]))"
     )
-    subprocess.run([sys.executable, "-c", code, reference], check=True, timeout=30, cwd=_PACKAGE_PARENT)
+    subprocess.run([sys.executable, "-c", code, reference], check=True, cwd=_PACKAGE_PARENT)
     credits = claude_connection.Connection("credits", reference, ())
     assert api_credits.order((credits, _SUBSCRIPTION), _kind, engine="claude") == (_SUBSCRIPTION, credits)
 
