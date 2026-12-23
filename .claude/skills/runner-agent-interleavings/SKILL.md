@@ -18,10 +18,10 @@ description: >
 ## 実行
 
 ```bash
-AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py
+uv run --frozen python scripts/interleaving_checks.py run --full runner-agent
 ```
 
-変数がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
+環境変数`AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS`がなければ、届く位置と止める位置を5か所おきに間引き、通常の試験として約20秒で終わる（依頼のない場面は間引かない）。
 出力は、場面ごとの書き込みの前後の数と、実行した組の数である。
 全範囲は11,034組（最初の依頼だけが24、2種の追送が各2,280、交代が2,352、中断・`stop`付きの中断・破棄が各766、待機の3つが各600）で、約650秒かかる。
 

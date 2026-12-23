@@ -4,6 +4,10 @@
 毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-full`）は、候補のCIに収まらない全範囲（`audit`）を動かす。
 対象のファイルを足す・改名する・消す変更では、同じ変更でこの一覧を直す。
 検査の内容と手元での実行は、`.claude/skills/<名前>-interleavings/SKILL.md`にある。
+網羅検査の実行枠はホストに1つで、pytestの終了まで放されない。
+そこで`run --full`は、重いシナリオを1件ずつ別のpytestで動かし、合間に、待っている別の検査を通す。
+この起動の外側で枠を取ると合間に譲れない。
+そのため、`atk run-command`などで包んでも外側は枠を取らない（`agent_toolkit._common.short_pytest`）。
 `select`と`audit-names`は依存を入れる前のjobで動くため、標準ライブラリだけを使う。
 """
 
@@ -14,6 +18,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -209,16 +214,48 @@ def _select_since(base: str) -> list[str]:
         return [check.name for check in CHECKS]
 
 
-def _run(names: list[str], *, full: bool) -> int:
+_NO_TESTS = 5
+"""選んだ試験が1件もないときのpytestの終了コード。  pyfltr: allow-comment"""
+
+
+def _pytest(arguments: list[str], environment: dict[str, str], *, collect: bool = False) -> subprocess.CompletedProcess[str]:
+    base = ["--collect-only", "-q"] if collect else ["-s"]
+    argv = [sys.executable, "-m", "pytest", *base, "-n0", "-p", "no:cacheprovider", *arguments]
+    stdout = subprocess.PIPE if collect else None
+    return subprocess.run(argv, cwd=ROOT, env=environment, check=False, stdout=stdout, text=True)
+
+
+def _run_sections(tests: list[str], environment: dict[str, str]) -> bool:
+    """重いシナリオを1件ずつ、残りを1回で動かし、全部の成否を返す。  pyfltr: allow-comment"""
+    collected = _pytest(["-m", "heavy_scenario", *tests], environment, collect=True)
+    if collected.returncode not in (0, _NO_TESTS):
+        print(collected.stdout)
+        return False
+    heavy = [line for line in collected.stdout.splitlines() if "::" in line]
+    passed = True
+    for number, arguments in enumerate([*([node] for node in heavy), ["-m", "not heavy_scenario", *tests]], 1):
+        print(f"区切り {number}/{len(heavy) + 1}: {' '.join(arguments)}", flush=True)
+        started = time.monotonic()
+        code = _pytest(arguments, environment).returncode
+        # 残りが1件もないのは正常だが、集めた重いシナリオが動かないのは誤りである。  pyfltr: allow-comment
+        passed &= code == 0 or (code == _NO_TESTS and number > len(heavy))
+        print(f"区切り {number}/{len(heavy) + 1}: 終了{code}、枠の待ちを含めて{time.monotonic() - started:.0f}秒", flush=True)
+    return passed
+
+
+def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
     failed = []
     for check in CHECKS:
         if check.name not in names:
             continue
         for run in (full and check.audit) or check.candidate:
-            print(f"網羅検査: {check.name} {' '.join(run.tests)}", flush=True)
-            argv = [sys.executable, "-m", "pytest", "-s", "-n0", "-p", "no:cacheprovider", *run.tests]
+            tests = [test for test in run.tests if file is None or test.partition("::")[0].endswith(file)]
+            if not tests:
+                continue
+            print(f"網羅検査: {check.name} {' '.join(tests)}", flush=True)
             environment = {**os.environ, **dict([run.variable] if run.variable else [])}
-            if subprocess.run(argv, cwd=ROOT, env=environment, check=False).returncode:
+            split = full and bool(check.audit)
+            if not (_run_sections(tests, environment) if split else _pytest(tests, environment).returncode == 0):
                 failed.append(check.name)
     if failed:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))
@@ -235,13 +272,23 @@ def main(argv: list[str] | None = None) -> int:
     running = commands.add_parser("run", help="検査を動かす。")
     running.add_argument("names", nargs="+", choices=[check.name for check in CHECKS])
     running.add_argument("--full", action="store_true", help="候補のCIの範囲でなく、全範囲を動かす。")
+    running.add_argument("--file", help="一覧の試験のうち、この名前で終わるファイルだけを動かす。")
     args = parser.parse_args(argv)
     if args.command == "select":
         print(" ".join(_select_since(args.base)))
     elif args.command == "audit-names":
         print(json.dumps([check.name for check in CHECKS if check.audit]))
     else:
-        return _run(args.names, full=args.full)
+        files = {
+            test.partition("::")[0]
+            for check in CHECKS
+            if check.name in args.names
+            for run in (args.full and check.audit) or check.candidate
+            for test in run.tests
+        }
+        if args.file is not None and not any(name.endswith(args.file) for name in files):
+            parser.error(f"{args.file}で終わる試験のファイルがない。次のどれかを指定する: {' '.join(sorted(files))}")
+        return _run(args.names, full=args.full, file=args.file)
     return 0
 
 

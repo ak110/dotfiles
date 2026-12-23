@@ -644,6 +644,7 @@ addopts = [
     "--dist=worksteal",
 ]
 markers = [
+    "heavy_scenario: 網羅検査の重いシナリオ（agent_toolkit._testing.exhaustive_marksが付ける）。scripts/interleaving_checks.pyが1件ずつ別のpytestで動かす",
     "browser: 通常のpytest実行から除外するChromium統合テスト（make test-browserで実行）",
     "live_agents: 通常のpytest実行から除外する実backend統合テスト（make test-agents-liveで実行）",
     "perf_controls: 通常のpytest実行から除外する性能回帰の旧版対照と基点比較（全履歴が要り、CIのpython-lint-otherで実行）",
