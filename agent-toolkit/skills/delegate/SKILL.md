@@ -127,6 +127,8 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 ### 工程別モデル設定
 
 作業の性質に応じて`model_type`を選ぶ。
+繰り返す手順をコード・安いモデル・上位のモデルのどれに任せるかと、安いモデルが上位へ渡す条件は、`agent-basics:design-standards/SKILL.md`「処理の担い手の判定」で決める。
+安いモデルには`chores_fast`か`chores`、上位のモデルには`execute`か`review`を使う。
 
 | `model_type` | 対応する工程 |
 | --- | --- |
