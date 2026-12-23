@@ -19,9 +19,8 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/poteto-mode/playbooks/eval.md`、`skills/poteto-mode/playbooks/authoring-a-skill.md`の評価に関する文。
   - `skills/poteto-mode/playbooks/bug-fix.md`、`feature.md`、`refactoring.md`、`perf-issue.md`、`hillclimb.md`、`prototype.md`、`visual-parity.md`。
 - 取り込み先:
-  - `skills/atk-mode/SKILL.md`（入口が作業の種類から手順書を1つ選ぶ構成）。
+  - `skills/atk-mode/SKILL.md`（入口が作業の種類から手順書を1つ選ぶ構成、調査だけの依頼の成果物の境界）。
   - `skills/confirm-with-user/SKILL.md`（認可された範囲の可逆な技術判断は先に進めてから示す）。
-  - `skills/interpret-user-input/SKILL.md`（通じなかった説明を平易に言い直す、調査だけの依頼の成果物の境界）。
   - `skills/draft-wi/SKILL.md`（最も元に近い資料へ戻る、第三者が合否を判定できる条件を置く）。
   - `skills/intake-request/SKILL.md`（問題の候補と見分ける兆候、専門用語での言い直し、隣接分野、依頼を広げずに深める問い、実験で決まる選択の試作）。
   - `skills/process-wi/references/lane.md`「複数のWIの一覧を作る時」（記録の原本を1つにする）。
