@@ -8,7 +8,7 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import output_file, place
+from agent_toolkit._atk import lane_records, output_file, place
 from agent_toolkit._atk.loop import cli, judgment, periodic, publication_scope, runner, selection, snapshot
 from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi.layout import entry_path
@@ -605,6 +605,64 @@ def test_the_shown_command_assigns_the_oldest_repository_and_then_the_next(
     with pytest.raises(SystemExit) as result:
         atk.main(argv, home=tmp_path)
     assert result.value.code == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("phase", "editing", "joins"),
+    [
+        ("prepared", False, False),
+        ("merging", False, False),
+        ("verified", False, False),
+        ("git-integrated", False, False),
+        ("finalized", True, False),
+        ("finalized", False, True),
+    ],
+)
+def test_the_shown_command_succeeds_while_a_lane_is_integrating_or_being_edited(
+    phase: str,
+    editing: bool,
+    joins: bool,
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """追加を断られるレーンを示し続けると、着手できるWIが残る。  pyfltr: allow-comment"""
+    monkeypatch.setattr(judgment, "lane_wis", _REAL_LANE_WIS)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sup")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(listing_candidates.RepositorySnapshot, "lane_limit", 2)
+    repo = tmp_path / "repo"
+    (repo / "README.md").write_text("foo", encoding="utf-8")
+    git_repository.commit_all(repo, "first")
+
+    def assign() -> list[str]:
+        argv = _next(run("candidates"))
+        with pytest.raises(SystemExit) as result:
+            atk.main(argv, home=tmp_path)
+        assert result.value.code == 0, capsys.readouterr().err
+        capsys.readouterr()
+        return _wis(argv)
+
+    done, left, added = map(_name, range(1, 4))
+    _write_awi_file(notes, done)
+    _write_awi_file(notes, left)
+    assert assign() == [done, left]
+    path = pathlib.Path(lane_records.list_resources()["records"][0]["record_path"])
+    record = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(
+        json.dumps({**record, "integration": {"phase": phase}, "processed_wis": [done] if phase == "finalized" else []}),
+        encoding="utf-8",
+    )
+    if editing:
+        (pathlib.Path(record["worktree"]) / "README.md").write_text("editing", encoding="utf-8")
+    (repo / "README.md").write_text("other lane", encoding="utf-8")
+    git_repository.commit_all(repo, "other lane")
+
+    _write_awi_file(notes, added)
+    assert assign() == ([done, left, added] if joins else [added])
 
 
 def test_a_wi_entrusted_to_another_place_returns_at_the_next_check_and_stays(

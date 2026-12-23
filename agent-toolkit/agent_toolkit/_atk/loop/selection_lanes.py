@@ -44,11 +44,13 @@ def own_lanes(repository: ConfiguredRepository, supervisor_id: str | None) -> di
                 continue
             owner, wis = lane_records.lane_wi_ownership(record, frozenset({supervisor_id}))
             state = lane_records.allocation(dict(record))
+            lane = assignment.Lane(str(path), frozenset(wis) - set(state["processed_wis"]))
+            if owner != "owned" or state["integrated"] or lane.room <= 0 or _only_merges(lane.remaining):
+                continue
+            lane_create.require_addable(record, lane_records.caller_sessions() | {supervisor_id})
         except OSError, ValueError, KeyError:
             continue
-        lane = assignment.Lane(str(path), frozenset(wis) - set(state["processed_wis"]))
-        if owner == "owned" and not state["integrated"] and lane.room > 0 and not _only_merges(lane.remaining):
-            found[lane] = OwnLane(record, tuple(wis))
+        found[lane] = OwnLane(record, tuple(wis))
     return found
 
 

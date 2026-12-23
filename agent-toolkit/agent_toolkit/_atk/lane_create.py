@@ -673,8 +673,11 @@ def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) ->
     """
     if not args.wi or args.selection_file is not None or existing.get("selection_file") or args.commands_file is not None:
         return False
-    if not set(existing.get("wis", [])) < set(args.wi):
-        return False
+    return set(existing.get("wis", [])) < set(args.wi) and _keeps_branch(existing)
+
+
+def _keeps_branch(existing: dict[str, typing.Any]) -> bool:
+    """WIを足す時に、branchを統合先へ進めずに済むか。統合の途中なら断る。  pyfltr: allow-comment"""
     phase = existing.get("integration", {}).get("phase")
     if phase in _UNFINISHED_INTEGRATION:
         raise ValueError(
@@ -704,10 +707,25 @@ def _restore_wis(common: str, scope: str | None, path: pathlib.Path, previous: l
     return None
 
 
+def require_addable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
+    """準備を終えたレーンへWIを足せなければ、`atk lane create`と同じ条件で断る。  pyfltr: allow-comment"""
+    if _keeps_branch(record):
+        return
+    if _lane_records.worktrees(pathlib.Path(record["repo"])).get(record["worktree"]) != record["branch"]:
+        raise ValueError(Check.DATA.explain(f"レーンの作業ツリーが登録と一致しない: {record['worktree']}"))
+    _forward_base(record, _lane_records.allocation(dict(record)), callers)
+
+
 def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typing.Any], callers: frozenset[str]) -> None:
+    if (base := _forward_base(record, current, callers)) is not None:
+        _lane_records.git(pathlib.Path(record["worktree"]), "-c", "submodule.recurse=false", "merge", "--ff-only", base)
+
+
+def _forward_base(record: dict[str, typing.Any], current: dict[str, typing.Any], callers: frozenset[str]) -> str | None:
+    """最終化したレーンを早送りする先の統合先のcommit。早送りが要らなければNoneを返す。  pyfltr: allow-comment"""
     integration = record.get("integration", {})
     if integration.get("phase") != "finalized" or current["integrated"]:
-        return
+        return None
     worktree = pathlib.Path(record["worktree"])
     head = _lane_records.git(worktree, "rev-parse", "HEAD")
     base = _lane_records.git(pathlib.Path(record["repo"]), "rev-parse", f"refs/heads/{record['base_branch']}")
@@ -716,7 +734,7 @@ def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typ
             Check.DATA.explain("再開するレーンに最終化後の成果か未コミット変更がある。現在の担当へ戻して成果を検収する")
         )
     if head == base:
-        return
+        return None
     writers = _lane_activity.unowned_writers((worktree,), _lane_activity.caller_chain() | callers)
     if writers:
         raise ValueError(
@@ -726,10 +744,10 @@ def refresh_finalized_lane(record: dict[str, typing.Any], current: dict[str, typ
         )
     if not _lane_records.is_ancestor(worktree, head, base):
         if head == record.get("resumed_head") and _has_pending(current):
-            return
+            return None
         raise ValueError(
             Check.DATA.explain(
                 "統合先と再開レーンをfast-forwardで対応付けられない。保存済み成果と履歴を検収し、元レーンの資源を再準備する"
             )
         )
-    _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--ff-only", base)
+    return base
