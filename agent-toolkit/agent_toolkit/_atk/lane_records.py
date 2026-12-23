@@ -564,7 +564,12 @@ def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
         except FileNotFoundError:
             text = None
     if text is not None:
-        current = selection_snapshot(yaml.safe_load(text), record["lane"])
+        try:
+            document = yaml.safe_load(text)
+        except yaml.YAMLError as error:
+            # 1つの選定原本の構文の誤りで、他のレーンの照会と回収まで止めない。  # pyfltr: allow-comment
+            raise ValueError(f"選定原本を読み込めない: {record['selection_file']}: {error}") from error
+        current = selection_snapshot(document, record["lane"])
         if current.get("unlisted") and finalized:
             current["integrated"] = True
         record["wis"] = current["lane_wis"]
@@ -578,6 +583,14 @@ def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
         "integrated": finalized and len(processed) == len(wis),
         "source": None,
     }
+
+
+def registered_wis(record: dict[str, typing.Any]) -> list[str]:
+    """割当を探す時と表示に使うWI。選定原本を読めない割当は、登録に残る前回の割当で示す。  pyfltr: allow-comment"""
+    try:
+        return allocation(dict(record))["lane_wis"]
+    except OSError, ValueError:
+        return list(record.get("wis", []))
 
 
 def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str], *, local_only: bool = True) -> list[str]:
@@ -699,7 +712,7 @@ def record_returns(names: set[str], at: float) -> list[str]:
     """
     recorded: list[str] = []
     for row in list_resources()["records"]:
-        if not names & set(allocation(dict(row["record"]))["lane_wis"]):
+        if not names & set(registered_wis(row["record"])):
             continue
         path = pathlib.Path(row["record_path"])
         with lane_locked(path, blocking=False):

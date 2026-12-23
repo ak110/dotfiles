@@ -687,7 +687,11 @@ def summarize_resources(
         rec_repo = raw.get("repo")
         if target_repo is not None and (not isinstance(rec_repo, str) or pathlib.Path(rec_repo).resolve() != target_repo):
             continue
-        alloc = _lane_records.allocation(dict(raw)) if isinstance(raw.get("lane"), str) else None
+        alloc, unreadable = None, None
+        try:
+            alloc = _lane_records.allocation(dict(raw)) if isinstance(raw.get("lane"), str) else None
+        except (OSError, ValueError) as error:
+            unreadable = error
         integration = raw.get("integration")
         phase = integration.get("phase") if isinstance(integration, dict) else None
         is_recovered = _lane_records.recovered(raw)
@@ -705,6 +709,8 @@ def summarize_resources(
             "record_path": str(path),
         }
         try:
+            if unreadable is not None:
+                raise unreadable
             record = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(record, dict) or not isinstance(record.get("lane"), str):
                 raise ValueError(Check.OWNER.explain("所有登録に有効なlaneが無い"))

@@ -376,7 +376,7 @@ def inspect_scope(
     others = elsewhere(scope)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates) - others
     registered = tuple(
-        frozenset(lane_records.allocation(record)["lane_wis"]) for _path, record in lane_create.slot_records(scope.repository)
+        frozenset(lane_records.registered_wis(record)) for _path, record in lane_create.slot_records(scope.repository)
     )
     divisions = selection.observer(runner.root()).divisions(scope)
     unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(*registered)

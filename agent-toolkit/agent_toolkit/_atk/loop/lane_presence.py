@@ -90,11 +90,16 @@ def usage(scope: RepositorySnapshot, rows: list[dict[str, Any]]) -> Usage:
     from agent_toolkit._atk import lane_create, lane_records  # noqa: PLC0415
 
     by_path = {str(row.get("record_path")): row for row in rows}
+
+    def state_of(path: pathlib.Path, record: dict[str, Any]) -> str:
+        try:
+            integrated = lane_records.allocation(dict(record))["integrated"]
+        except OSError, ValueError:
+            return UNKNOWN
+        return RECOVERY if integrated else state(by_path.get(str(path), {}))
+
     return Usage(
-        tuple(
-            RECOVERY if lane_records.allocation(dict(record))["integrated"] else state(by_path.get(str(path), {}))
-            for path, record in lane_create.slot_records(scope.repository)
-        ),
+        tuple(state_of(path, record) for path, record in lane_create.slot_records(scope.repository)),
         scope.lane_limit,
     )
 
