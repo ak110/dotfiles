@@ -7,8 +7,9 @@
 
 import argparse
 import datetime
-import io
 import sys
+
+from agent_toolkit._atk import outcome
 
 from pytools._internal import removal_registry, removed_paths
 from pytools._internal import update_claude_settings as ucs
@@ -35,9 +36,7 @@ def tables() -> dict[str, list[removal_registry.HasRegistered]]:
 
 def main(argv: list[str] | None = None) -> int:
     """基準日で期限切れ・期限間近の項目を報告し、該当があれば1を返す。"""
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--today",
