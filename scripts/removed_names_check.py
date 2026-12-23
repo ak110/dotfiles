@@ -466,7 +466,7 @@ def check(root: pathlib.Path, base: str) -> Report:
     trees: dict[str, ast.Module | None] = {}
     sources: dict[str, str] = {}
     for target in removed_names(root, base, report):
-        dotted = re.compile(rf"(?<![\w.]){re.escape(target.label)}(?!\w)")
+        dotted = re.compile(rf"(?<![\w./]){re.escape(target.label)}(?!\w)")
         blocking: list[str] = []
         candidates: list[str] = []
         for relative, hits in sorted(_grep(root, target.name).items()):
