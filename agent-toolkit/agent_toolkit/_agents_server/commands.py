@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import datetime
 import json
 import os
@@ -33,7 +34,7 @@ from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._common import agents_db, delegated_session, effort_requests, session_registry
 from agent_toolkit._common.next_action import recover_from_failure, report, report_failure, with_next_action
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import agents_wait, delegation_ownership
+lazy from agent_toolkit._agents_server import agents_wait, delegation_ownership, runner_client
 
 _WATCH_INTERVAL_SECONDS = 2.0
 """`atk agents list --watch`が一覧を描き替える間隔（秒）。"""
@@ -144,7 +145,12 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         return tool_commands.dispatch(args, env)
     if args.agents_subcommand == "effort":
         try:
-            response = effort_requests.request(args.direction, args.session_id, env)
+            agent_id = runner_client.effort_target(args.session_id, env)
+            response = (
+                effort_requests.request(args.direction, args.session_id, env)
+                if agent_id is None
+                else asyncio.run(runner_client.change_effort(agent_id, args.direction, env))
+            )
         except (OSError, ValueError, TimeoutError) as error:
             report_failure(
                 str(error),
@@ -158,6 +164,8 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             return 1
         print(_dump(response, env))
         return 1 if response.get("error") else 0
+    if args.agents_subcommand == "show":
+        args.session_id = agents_db.seat(args.session_id) or args.session_id
     root_resolution = shared_roots.resolve_conversation_root(env)
     root_session_id = None if root_resolution is None else root_resolution.root_session_id
     logical_owner = (

@@ -2,12 +2,14 @@
 
 歴代のオーケストレーターはスーパーバイザーの`state.json`の`orchestrators`（採用と同じ1回の保存で書く）にあり、各世代の記録はセッションの記録の探索で引く。
 ページの位置は（世代の番号, 記録内のバイト位置）の組で、記録は追記だけなので後から読んでも同じ発話を指す。
+runnerの担当が会話を替えた世代では、前の会話の記録に今の会話の記録を続けた1本とみなして位置を決める。
 1ページは指定の位置より前を末尾から逆向きに読み、必要な世代の必要な範囲だけを読む。
 発話の形はセッション画面の詳細のイベントと同じにし、画面は同じ部品で描画する。send_to_userの呼び出しの`message`もアシスタントの発話として含める（送達の成否は区別しない）。
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -21,6 +23,7 @@ from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._atk.serve import read_thread
 from agent_toolkit._atk.serve.sessions_models import SessionsContext, report_message
 from agent_toolkit._common.session_record_paths import find_session_record
+lazy from agent_toolkit._common import agents_db
 
 if typing.TYPE_CHECKING:
     import quart
@@ -58,7 +61,7 @@ class Page:
 
 
 def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
-    """歴代のオーケストレーターの（世代の番号, 会話ID）を古い順に返す。  pyfltr: allow-comment"""
+    """歴代のオーケストレーターの（世代の番号, 担当か会話のID）を古い順に返す。  pyfltr: allow-comment"""
     records = (state_file.read(directory) or {}).get("orchestrators")
     found: dict[int, str] = {}
     for value in records if isinstance(records, list) else []:
@@ -68,6 +71,27 @@ def generations(directory: pathlib.Path) -> list[tuple[int, str]]:
         if isinstance(number, int) and isinstance(session_id, str):
             found[number] = session_id
     return sorted(found.items())
+
+
+def _records(
+    session_id: str, directory: pathlib.Path, claude_home: pathlib.Path, codex_home: pathlib.Path
+) -> list[tuple[str, pathlib.Path, int]]:
+    """1世代の会話の記録を、（エンジン, 記録, 世代の中での先頭の位置）で古い順に返す。  pyfltr: allow-comment"""
+    names = [session_id]
+    if agents_db.is_agent_id(session_id):
+        names = [name for name in agents_db.with_conversations(names, directory.parent.parent) if name != session_id]
+    records = [find_session_record(name, claude_home=claude_home, codex_home=codex_home) for name in names]
+    found = []
+    for record in records:
+        if record is not None and record.engine in {"claude", "codex"}:
+            with contextlib.suppress(FileNotFoundError):
+                status = record.paths[0].stat()
+                found.append((status.st_mtime_ns, record.engine, record.paths[0], status.st_size))
+    result, base = [], 0
+    for _changed, engine, path, size in sorted(found):
+        result.append((engine, path, base))
+        base += size
+    return result
 
 
 def read_page(
@@ -88,21 +112,22 @@ def read_page(
     count = 0
     for position in range(last, -1, -1):
         number, session_id = history[position]
-        record = find_session_record(session_id, claude_home=claude_home, codex_home=codex_home)
-        if record is None or record.engine not in {"claude", "codex"}:
-            continue
         end = before.offset if before is not None and number == before.generation else None
-        for start, line in _lines_before(record.paths[0], end):
-            events = _utterances(record.engine, line)
-            if not events:
+        for engine, path, base in reversed(_records(session_id, directory, claude_home, codex_home)):
+            if end is not None and end <= base:
                 continue
-            for ordinal, event in enumerate(events):
-                event["position"] = [number, start, ordinal]
-            pages.append(events)
-            count += len(events)
-            if count >= limit:
-                more = start > 0 or position > 0
-                return Page(_oldest_first(pages), Cursor(number, start) if more else None)
+            for offset, line in _lines_before(path, None if end is None else end - base):
+                events = _utterances(engine, line)
+                if not events:
+                    continue
+                start = base + offset
+                for ordinal, event in enumerate(events):
+                    event["position"] = [number, start, ordinal]
+                pages.append(events)
+                count += len(events)
+                if count >= limit:
+                    more = start > 0 or position > 0
+                    return Page(_oldest_first(pages), Cursor(number, start) if more else None)
     return Page(_oldest_first(pages), None)
 
 

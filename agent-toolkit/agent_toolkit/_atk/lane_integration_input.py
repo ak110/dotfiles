@@ -561,7 +561,7 @@ _PACKED_REFS_WAIT_SECONDS = 2.0
 _PACKED_REFS_POLL_SECONDS = 0.05
 
 
-def _wait_for_packed_refs(lock: pathlib.Path) -> None:
+def _wait_for_shared_lock(lock: pathlib.Path) -> None:
     started = time.monotonic()
     while True:
         try:
@@ -613,7 +613,8 @@ def assert_integration_tree(
         if tree == target and not target_state:
             continue
         assert_quiescent_tree(tree, expected, untracked=tree != target)
-    _wait_for_packed_refs(pathlib.Path(record["common_dir"]) / "packed-refs.lock")
+    for name in ("packed-refs.lock", "reftable/tables.list.lock"):
+        _wait_for_shared_lock(pathlib.Path(record["common_dir"]) / name)
     return worktree
 
 
@@ -621,9 +622,13 @@ def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = 
     tracked, untracked_paths = _worktree_status(tree)
     if tracked or (untracked and untracked_paths):
         raise ValueError(Check.DATA.explain(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}"))
-    for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock", f"refs/heads/{branch}.lock"):
+    for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
             raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {name}"))
+    # reftable形式ではrefs/headsがファイルなので、`--git-path`へ渡すとGitが失敗する。  # pyfltr: allow-comment
+    branch_lock = f"refs/heads/{branch}.lock"
+    if (pathlib.Path(_lane_records.common(tree)) / branch_lock).exists():
+        raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {branch_lock}"))
 
 
 def _paths_conflict(untracked: str, changed: str) -> bool:

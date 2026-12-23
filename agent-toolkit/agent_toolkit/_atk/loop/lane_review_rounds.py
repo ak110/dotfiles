@@ -4,10 +4,10 @@ import json
 import pathlib
 import re
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from agent_toolkit._atk import lane_report, managed_temp
+from agent_toolkit._atk import lane_report, managed_temp, runner_records_port
 from agent_toolkit._atk.loop import lane_report_owners
 from agent_toolkit._common import session_launchers, task_documents
 from agent_toolkit._common.session_registry_records import LaunchInfo
@@ -35,34 +35,42 @@ class LaneSessions(NamedTuple):
     reviews: dict[str, list[tuple[str, dict[str, Any]]]]
 
 
+def _launch_records(state_root: pathlib.Path) -> Iterator[tuple[str, Any]]:
+    """どちらの側で動いた担当も、会話のIDと起動の記録で返す。  pyfltr: allow-comment"""
+    # 新しい側へ取り込んだ会話は登録簿にも残るため、新しい側の記録だけを使う。  # pyfltr: allow-comment
+    runner = runner_records_port.launch_records(state_root)
+    yield from runner.items()
+    for path in session_launchers.registry_directory(state_root).glob("*.json"):
+        if path.stem in runner:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+            if _LANE_ROLE in text or _REVIEW_ROLE in text:
+                yield path.stem, json.loads(text)
+        except OSError, UnicodeError, ValueError:
+            continue
+
+
 def collect_sessions(state_root: pathlib.Path, lanes: set[str], supervisor: str | None) -> LaneSessions:
     if not lanes:
         return LaneSessions(set(), {})
     supervisor_lanes: set[str] = set()
     owners: dict[str, str] = {}
     reviews: list[tuple[str, str, dict[str, Any]]] = []
-    directory = session_launchers.registry_directory(state_root)
-    for path in directory.glob("*.json"):
-        try:
-            text = path.read_text(encoding="utf-8")
-            if _LANE_ROLE not in text and _REVIEW_ROLE not in text:
-                continue
-            payload = json.loads(text)
-        except OSError, UnicodeError, ValueError:
-            continue
+    for session, payload in _launch_records(state_root):
         info = released_source(payload) if isinstance(payload, dict) else None
         if not isinstance(info, dict) or not isinstance(info.get("prompt"), str):
             continue
         if (identity := lane_report_owners.worker_identity(payload)) is not None:
             owner, lane = identity
             if lane in lanes:
-                owners[path.stem] = lane
+                owners[session] = lane
                 if supervisor and owner == supervisor:
                     supervisor_lanes.add(lane)
         if info.get("task_role") == _REVIEW_ROLE:
             parent = payload.get(session_launchers.LAUNCHER_KEY) or info.get(session_launchers.LAUNCHER_KEY)
             if isinstance(parent, str):
-                reviews.append((parent, path.stem, info))
+                reviews.append((parent, session, info))
     found: dict[str, list[tuple[str, dict[str, Any]]]] = defaultdict(list)
     for parent, session, info in reviews:
         if parent in owners:

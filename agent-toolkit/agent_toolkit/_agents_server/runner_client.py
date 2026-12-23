@@ -7,20 +7,24 @@ MCPのツールと`atk agents`は同じ関数を使う。
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import pathlib
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from agent_toolkit._agents_server import (
+    adoption,
     launch_requests,
+    managed_interrupt,
     manager_start_lifecycle,
     manager_types,
     peer_sessions,
     result_projection,
+    session_errors,
     state,
     steward,
     tool_names,
@@ -48,14 +52,20 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 
+REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("runner_request_id", default=None)
+"""非同期の受付（`start_submit`）の要求ID。担当のIDを同じ値から決め、受付のプロセスが終わっても照会できるようにする。
+
+pyfltr: allow-comment
+"""
 NEW_STARTS = "new_starts"
-"""新しい起動をどちらの側で始めるかの内部の設定。`legacy`なら今の側で始める。  pyfltr: allow-comment"""
+"""新しい起動と取り込みをどちらの側で始めるかの内部の設定。`legacy`なら今の側で始める。  pyfltr: allow-comment"""
 _CREDENTIAL_WORDS = frozenset({"auth", "authorization", "cookie", "cookies", "credential", "credentials", "jwt", "pass", "pat"})
 _PLAIN_NAMES = frozenset({"PWD", "OLDPWD", "SSH_AUTH_SOCK"})
 POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
 """runnerが起動を引き受けるまで待つ時間。過ぎれば取り下げて今の側で始める。  pyfltr: allow-comment"""
+EFFORT_SECONDS = 30.0
 DIRECT_SECONDS = 10.0
 """起動した側が始めたrunnerを、常駐が待つ時間。過ぎても引き受けられていなければ、常駐が始める。  pyfltr: allow-comment"""
 _CHILD_NEXT_ACTION = (
@@ -65,17 +75,61 @@ _CHILD_NEXT_ACTION = (
 _OWN_ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 
 
+class _Place(NamedTuple):
+    """担当の結果の届け先と、起動した側。  pyfltr: allow-comment"""
+
+    owner_root: str
+    owner_writer: str
+    launcher: str | None
+    parent_id: str | None
+    orchestrator: str | None = None
+    """process-loopの新しい作業を始めたオーケストレーター。Claudeの週の枠の保護が見分けに使う。  pyfltr: allow-comment"""
+
+
+def _parent(environment: Mapping[str, str]) -> str | None:
+    """呼出元のrunnerの担当。オーケストレーターは親にせず、担当をスーパーバイザーへ預ける。  pyfltr: allow-comment
+
+    オーケストレーターは交代で別の担当になるため、親にすると、動いている子の親と結果の宛先を交代のたびに移すことになる。
+    """
+    parent = environment.get(agents_db.AGENT_ENV)
+    return None if orchestrator_identity.supervisor_of_agent(parent) is not None else parent
+
+
+def _place(manager: ManagerBase, environment: Mapping[str, str]) -> _Place | None:
+    """起動か交代を頼んだ側から、担当の置き場所を決める。状態の書込主体がなければNoneを返す。  pyfltr: allow-comment"""
+    writer = manager._status_writer
+    if writer is None:
+        return None
+    launcher = manager.launcher_session_id()
+    agent_id = environment.get(agents_db.AGENT_ENV)
+    supervisor = orchestrator_identity.supervisor_of_agent(agent_id)
+    if supervisor is None and orchestrator_identity.in_process_loop([launcher]):
+        supervisor = orchestrator_identity.supervisor()
+    if supervisor is None:
+        return _Place(writer.root_session_id, writer.path.name, launcher, agent_id)
+    caller = environment.get(delegated_session.RERUN_CALLER) or agent_id or (launcher if launcher != supervisor else None)
+    return _Place(supervisor, "root.json", supervisor, None, caller)
+
+
 def _caller_payload(caller: runtime_environment.CallerContext) -> tuple[dict[str, Any], dict[str, str]] | None:
     """DBへ残す呼出元の情報と、残さずrunnerへ直接渡す資格情報を返す。  pyfltr: allow-comment
 
     エンジンの認証を環境変数で渡す会話では、落ちた後の再開で別の認証に替わるため、Noneを返す。
+    runnerの担当の中の認証は、その担当の接続（従量課金など）が足した値なので、除いて子の接続を選び直す。
+    オーケストレーターの`atk`は担当の印を外して起動し直されるため、起動し直した会話がrunnerの担当かでも見分ける。
     """
     environment = dict(caller.environment)
+    rerun_caller = environment.get(delegated_session.RERUN_CALLER)
+    chosen_by_runner = agents_db.AGENT_ENV in environment or (
+        rerun_caller is not None and agents_db.seat(rerun_caller) is not None
+    )
     for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
         environment.pop(name, None)
     mcp_environment.strip_conversation_context(environment)
     keys = claude_connection.api_environment_keys(claude_settings.isolation_env_files())
-    if any(environment.get(name) for name in keys):
+    if chosen_by_runner:
+        environment = {name: value for name, value in environment.items() if name not in keys}
+    elif any(environment.get(name) for name in keys):
         return None
     withheld = {name: value for name, value in environment.items() if value and _is_credential(name, value)}
     settings = caller.parent_settings
@@ -100,6 +154,41 @@ def _is_credential(name: str, value: str) -> bool:
             or not _CREDENTIAL_WORDS.isdisjoint(lowered.split("_"))
         )
     ) or diagnostic_redaction.redact_secrets(value) != value
+
+
+async def _requester(manager: ManagerBase) -> _Place | None:
+    """新しい側で担当を動かす依頼なら、担当の置き場所を返す。今の側で動かす依頼ならNoneを返す。  pyfltr: allow-comment"""
+    if runtime_environment.current() is None:
+        return None
+    environment = runtime_environment.environment()
+    place = await asyncio.to_thread(_place, manager, environment)
+    if place is None or place.parent_id is not None:
+        return place
+    if delegated_session.is_delegated(environment) and place.orchestrator is None:
+        return None
+    return None if await asyncio.to_thread(_starts_legacy) else place
+
+
+async def adopt(manager: ManagerBase, session_id: str) -> str | None:
+    """今の側で終わった担当へ依頼を渡す前に、会話を新しい側へ取り込む。取り込まない時はNoneを返す。  pyfltr: allow-comment"""
+    caller = runtime_environment.current()
+    if caller is None or (place := await _requester(manager)) is None:
+        return None
+    if (prepared := await asyncio.to_thread(_caller_payload, caller)) is None:
+        return None
+    payload, _withheld = prepared
+    if place.orchestrator is not None:
+        payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
+    return await asyncio.to_thread(
+        adoption.adopt,
+        session_id,
+        owner_root=place.owner_root,
+        owner_writer=place.owner_writer,
+        launcher=place.launcher,
+        parent_id=place.parent_id,
+        caller=payload,
+        plugin_root=_OWN_ROOT,
+    )
 
 
 def _first_engine(model_type: str, launch_kind: state.LaunchKind) -> str:
@@ -129,20 +218,19 @@ async def start(
     `mode`は起動の種別（`LaunchKind`）である。
     """
     caller = runtime_environment.current()
-    environment = runtime_environment.environment()
-    parent = environment.get(agents_db.AGENT_ENV)
-    if parent is None and (caller is None or delegated_session.is_delegated(environment)):
+    if (place := await _requester(manager)) is None:
         return await legacy()
-    if parent is None and await asyncio.to_thread(_starts_legacy, manager.launcher_session_id(), mode, environment):
-        return await legacy()
+    parent = place.parent_id
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
     launch_kind = cast(state.LaunchKind, mode)
     prepared = None if caller is None else await asyncio.to_thread(_caller_payload, caller)
-    if prepared is None or manager._status_writer is None:
+    if prepared is None:
         if parent is not None:
             raise refuse_child()
         return await legacy()
     payload, withheld = prepared
+    if place.orchestrator is not None:
+        payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
     engine = await asyncio.to_thread(_first_engine, resolved, launch_kind)
     launch = {
         "mode": mode,
@@ -159,7 +247,8 @@ async def start(
         "payg_only_engines": sorted(manager_start_lifecycle.PAYG_ONLY_ENGINES.get()),
     }
     moment = agents_db.now()
-    agent_id = agents_db.new_agent_id()
+    submitted = REQUEST_ID.get()
+    agent_id = agents_db.new_agent_id() if submitted is None else submitted_agent_id(submitted)
     row = {
         "session_id": agent_id,
         "turn_seq": 1,
@@ -179,15 +268,14 @@ async def start(
         "started_at": moment,
         "updated_at": moment,
     }
-    writer = manager._status_writer
     creation = asyncio.ensure_future(
         asyncio.to_thread(
             _create,
             withheld,
             agent_id=agent_id,
-            owner_root=writer.root_session_id,
-            owner_writer=writer.path.name,
-            launcher=manager.launcher_session_id(),
+            owner_root=place.owner_root,
+            owner_writer=place.owner_writer,
+            launcher=place.launcher,
             parent_id=parent,
             cwd=cwd,
             caller=payload,
@@ -211,6 +299,9 @@ async def start(
             # runnerが引き受けた後は、同時に動く数の空きを待つ間も含めて返答を待つ。  # pyfltr: allow-comment
             response = await _response(message_id)
     except asyncio.CancelledError:
+        if submitted is not None:
+            # 受付のプロセスが終わるだけで、結果は同じ要求IDの照会がDBから読む。  # pyfltr: allow-comment
+            raise
         # 応答を待たなくなった起動だけを取り消す。出し直した同じ依頼と2重に動かさない。  # pyfltr: allow-comment
         await asyncio.shield(_cancel_start(creation, agent_id))
         raise
@@ -220,6 +311,22 @@ async def start(
             raise _interrupted(agent_id)
         raise _raised(error)
     return cast(manager_types.Started, response)
+
+
+def submitted_agent_id(request_id: str) -> str:
+    return f"{agents_db.ID_PREFIX}{request_id}"
+
+
+def submitted_outcome(request_id: str) -> dict[str, Any] | None:
+    """非同期の受付で始めた担当の、起動の返答を返す。担当がないか、返答がまだならNoneを返す。  pyfltr: allow-comment"""
+    if not agents_db.exists():
+        return None
+    with agents_db.connect() as connection:
+        started = connection.execute(
+            "SELECT response FROM messages WHERE agent_id=? AND kind='start' AND consumed_at IS NOT NULL",
+            (submitted_agent_id(request_id),),
+        ).fetchone()
+        return None if started is None else json.loads(started["response"])
 
 
 async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
@@ -237,11 +344,13 @@ def refuse_child() -> ActionableError:
 
 async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) -> manager_types.HandoffStarted:
     """終わった担当の会話を新しい会話へ替える。担当のIDは変わらず、結果は頼んだ側へ届く。  pyfltr: allow-comment"""
-    writer = manager._status_writer
-    assert writer is not None
+    place = await asyncio.to_thread(_place, manager, runtime_environment.environment())
+    assert place is not None
     caller = runtime_environment.current()
     prepared = None if caller is None else await asyncio.to_thread(_caller_payload, caller)
     payload, withheld = prepared or (None, {})
+    if payload is not None and place.orchestrator is not None:
+        payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
 
     def request() -> int:
         with agents_db.connect() as connection:
@@ -249,10 +358,10 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
                 connection,
                 agent_id,
                 options,
-                owner_root=writer.root_session_id,
-                owner_writer=writer.path.name,
-                launcher=manager.launcher_session_id(),
-                parent_id=runtime_environment.environment().get(agents_db.AGENT_ENV),
+                owner_root=place.owner_root,
+                owner_writer=place.owner_writer,
+                launcher=place.launcher,
+                parent_id=place.parent_id,
                 caller=payload,
                 plugin_root=_OWN_ROOT,
                 steward_after=time.time() + DIRECT_SECONDS,
@@ -295,12 +404,8 @@ def _taken(message_id: int) -> bool:
         return agents_db.message(connection, message_id)["taken_by"] is not None
 
 
-def _starts_legacy(launcher: str | None, mode: str, environment: Mapping[str, str]) -> bool:
-    """まだ移していない工程からの起動か、設定で戻した起動かを返す。  pyfltr: allow-comment"""
-    if orchestrator_identity.in_process_loop([launcher]):
-        return True
-    if environment.get("AGENT_TOOLKIT_RUN_SKILL_ID") and mode not in {"explore", "shell"}:
-        return True
+def _starts_legacy() -> bool:
+    """内部の設定で、新しい起動を今の側へ戻しているかを返す。  pyfltr: allow-comment"""
     if not agents_db.exists():
         return False
     with agents_db.connect() as connection:
@@ -340,7 +445,7 @@ def _withdraw(agent_id: str) -> bool:
 def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_key: str | None = None) -> int:
     with agents_db.connect() as connection:
         agent = agents_db.agent(connection, agent_id)
-        withheld = _resupplied(agent) if agent is not None and kind == "send" else {}
+        withheld = _resupplied(agent, runtime_environment.environment()) if agent is not None and kind == "send" else {}
         root = None
         if agent is not None and (body.get("contract_changes") or body.get("new_assignment")):
             # 会話の一覧を書かない版のrunnerは、この2つを読まずに本文だけを渡す。  # pyfltr: allow-comment
@@ -363,11 +468,10 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
     raise delivery_class.mark(_closed(agent_id) if known else unknown(agent_id), delivery_class.REJECTED)
 
 
-def _resupplied(agent: sqlite3.Row) -> dict[str, str]:
-    """終わった担当へ追送する時に、起動の時に残さなかった資格情報を、送る側の環境から渡し直す。  pyfltr: allow-comment"""
+def _resupplied(agent: sqlite3.Row, environment: Mapping[str, str]) -> dict[str, str]:
+    """終わった担当を続ける時に、起動の時に残さなかった資格情報を、頼む側の環境から渡し直す。  pyfltr: allow-comment"""
     if agent["state"] != "done":
         return {}
-    environment = runtime_environment.environment()
     names = json.loads(agent["caller"]).get("withheld", ())
     return {name: environment[name] for name in names if environment.get(name)}
 
@@ -405,6 +509,10 @@ def _raised(error: Mapping[str, Any]) -> Exception:
     )
     if classification := error.get("delivery_class"):
         delivery_class.mark(raised, classification)
+    if failure := error.get(session_errors.START_FAILURE_KEY):
+        session_errors.attach_start_failure(raised, failure["kind"], failure["excluded"])
+    if stage := error.get(session_errors.START_NOT_CREATED_KEY):
+        session_errors.mark_start_not_created(raised, stage)
     return raised
 
 
@@ -464,7 +572,7 @@ async def send(
     except (ActionableError, ValueError) as error:
         raise delivery_class.mark(error, delivery_class.REJECTED) from None
     body = {"prompt": prompt, **{key: arguments[key] for key in ("contract_changes", "new_assignment") if arguments.get(key)}}
-    key = None if delivery_id is None else f"send:{agent_id}:{delivery_id}"
+    key = None if delivery_id is None else _delivery_key(agent_id, delivery_id)
     message_id = await asyncio.to_thread(_post, agent_id, "send", body, key)
     try:
         response = await _response(message_id, timeout)
@@ -481,7 +589,78 @@ async def send(
         response = await _response(message_id)
     if (error := response.get("error")) is not None and "message" in error:
         raise _raised(error)
-    return response
+    # 取り込んだ会話へ前のIDで送った側に、今のIDを伝える。  # pyfltr: allow-comment
+    return {**response, "session_id": agent_id}
+
+
+def receipt(agent_id: str, delivery_id: str) -> dict[str, str]:
+    """起こしの追送が担当へ渡ったかを返す。DBにない追送は、後から届かないよう取り消す。  pyfltr: allow-comment"""
+    with agents_db.connect() as connection:
+        key = _delivery_key(agent_id, delivery_id)
+        refusal = {"error": {"type": "Revoked", "message": "届く前に送った側が未配送と確かめた追送である"}}
+        sent = agents_db.posted_or_revoked(connection, agent_id, key, refusal)
+    mark = "reserved" if sent["consumed_at"] is None else _settled_mark(json.loads(sent["response"]))
+    return {"mark": mark, "attempt": delivery_class.wake_attempt(delivery_id) or ""}
+
+
+def _delivery_key(agent_id: str, delivery_id: str) -> str:
+    return f"send:{agent_id}:{delivery_id}"
+
+
+def _settled_mark(response: Mapping[str, Any]) -> str:
+    delivery, error = response.get("delivery"), response.get("error") or {}
+    if delivery in agents_db.DELIVERED or delivery == "queued":
+        return "accepted"
+    refused = error.get("type") in {"Closed", "Revoked"} or error.get("delivery_class") in {
+        delivery_class.RESENDABLE,
+        delivery_class.REJECTED,
+    }
+    return "not_delivered" if refused or delivery not in {None, "reply_ambiguous"} else "unconfirmed"
+
+
+def effort_target(target: str | None, environment: Mapping[str, str]) -> str | None:
+    """段を変えるrunnerの担当を返す。今の側の担当ならNoneを返す。  pyfltr: allow-comment"""
+    return environment.get(agents_db.AGENT_ENV) if target is None else agents_db.seat(target)
+
+
+async def change_effort(agent_id: str, direction: str, environment: Mapping[str, str]) -> dict[str, Any]:
+    """自分か、直接起動した担当の段を変える。  pyfltr: allow-comment"""
+
+    def request() -> int | None:
+        with agents_db.connect() as connection:
+            selected = agents_db.agent(connection, agent_id)
+            if selected is None:
+                raise unknown(agent_id)
+            caller = environment.get(agents_db.AGENT_ENV) or delegated_session.current_conversation_session_id(environment)
+            own = set() if caller is None else {caller, *agents_db.same_worker(caller)}
+            if own.isdisjoint({agent_id, selected["parent_id"], selected["launcher"]}):
+                raise ValueError(Check.OWNER.explain("effortを変更できるのは自身と直接の親だけ"))
+            ended = selected["state"] == "done"
+            root = _OWN_ROOT if ended else None
+            # 同じrunnerが続く追送も受けるため、段の変更でも渡し直す。  # pyfltr: allow-comment
+            withheld = _resupplied(selected, environment)
+            body = {"direction": direction, "actor": caller, "deadline": time.time() + EFFORT_SECONDS}
+            message_id = agents_db.post(connection, agent_id, "effort", body, plugin_root=root)
+        if ended and message_id is not None:
+            _spawn_directly(agent_id, _OWN_ROOT, withheld)
+        return message_id
+
+    if (message_id := await asyncio.to_thread(request)) is None:
+        raise _closed(agent_id)
+    try:
+        response = await _response(message_id, EFFORT_SECONDS)
+    except TimeoutError:
+        refusal = {"error": {"type": "Expired", "message": "段の変更を頼んだ側の待つ時間が過ぎた"}}
+        await asyncio.to_thread(_answer, message_id, refusal)
+        raise
+    if (error := response.get("error")) is not None:
+        return {"session_id": agent_id, "error": error["message"], "next_action": "`atk agents show`で対象と現在値を確かめる"}
+    return {"session_id": agent_id, **response}
+
+
+def _answer(message_id: int, response: Mapping[str, Any]) -> None:
+    with agents_db.connect() as connection:
+        agents_db.answer(connection, message_id, response)
 
 
 async def kill(agent_id: str, *, timeout: float, stop: bool, force: bool = False) -> dict[str, Any]:
@@ -515,6 +694,10 @@ async def stop(agent_id: str) -> dict[str, Any]:
 
 async def call(tool: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
     agent_id = arguments["session_id"]
+    if tool in {"kill", "stop"}:
+        environment = runtime_environment.environment()
+        checked = {**arguments, "stop": tool == "stop" or arguments.get("stop")}
+        await asyncio.to_thread(managed_interrupt.check_agent, checked, environment)
     match tool:
         case "send_message":
             return await send(
@@ -559,12 +742,13 @@ def _public(row: Mapping[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
 
 
 def listed(manager: ManagerBase, include_terminated: bool) -> list[Any]:
-    writer = manager._status_writer
-    parent = runtime_environment.environment().get(agents_db.AGENT_ENV)
+    environment = runtime_environment.environment()
+    parent = _parent(environment)
+    place = _place(manager, environment)
     if parent is not None:
         rows = agents_db.rows(parent_id=parent)
-    elif writer is not None:
-        rows = agents_db.rows(writer.root_session_id, owner_writer=writer.path.name)
+    elif place is not None:
+        rows = agents_db.rows(place.owner_root, owner_writer=place.owner_writer)
     else:
         rows = []
     return [
@@ -582,7 +766,7 @@ def shown(agent_id: str, verbose: bool, delivery_id: str | None) -> dict[str, An
     if delivery_id is not None:
         with agents_db.connect() as connection:
             sent = connection.execute(
-                "SELECT consumed_at, response FROM messages WHERE dedup_key=?", (f"send:{agent_id}:{delivery_id}",)
+                "SELECT consumed_at, response FROM messages WHERE dedup_key=?", (_delivery_key(agent_id, delivery_id),)
             ).fetchone()
         if sent is None:
             status = "not_delivered"
