@@ -94,7 +94,8 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
    それぞれの種別は`.claude/skills/agent-toolkit-edit/references/distribution.md`「配布時の採番」で決める。
    `statusline_changed`が真なら、statuslineのReleaseの公開を工程4で確かめ、マージ後の検収は工程6で`merge-pr`の手順6が行う。
    続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（1回目。2回目は`merge-pr`の工程5の取り込みの直前）。
-   `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にし、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
+   `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にする。
+   ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
    検査は比較先の版と`Cargo.lock`の整合をそのcommitから読むため、作業ツリーがどのcommitを指していても同じ判定になる。
    - 終了1は標準エラーの診断で原因を分ける。
      「バージョン更新が必要」なら候補より後のstatuslineの変更が候補の版のまま残り、「既存タグがある」なら比較先の版が公開済みのタグと重なる。
@@ -136,7 +137,12 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
      終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
    - `release-assets`が非0なら、出力が示すリリースのワークフローのrunを確かめる。
      `workflow_run`で起動したrunは`headBranch`と`headSha`が`master`の先端を示し、release branchやheadで限定できないため、release branchのCIのrunの完了時刻（`updatedAt`）以降に作られたrunから選ぶ。
-     `gh run list --workflow <ワークフローのファイル名> --event workflow_run --created ">=<完了時刻>" --limit 100 --json databaseId,displayTitle,createdAt,status,conclusion`で照会する。
+     次のコマンドで照会する。
+
+     ```sh
+     gh run list --workflow <ワークフローのファイル名> --event workflow_run --created ">=<完了時刻>" --limit 100 --json databaseId,displayTitle,createdAt,status,conclusion
+     ```
+
      `release-atk-launcher.yaml`は表題が`(release/<名前>, push)`で終わるrunを、`release-statusline.yaml`はCI完了後に最初に作られたrunを選ぶ。
      候補がなければ、数分後に同じ照会をやり直し、それでもなければrelease branchのCIのrunが`push`で起動して成功したかを確かめ、成功しているのになければ工程8に従う。
      対象のrunが実行中なら完了を待って再実行し、失敗していれば工程8に従う。

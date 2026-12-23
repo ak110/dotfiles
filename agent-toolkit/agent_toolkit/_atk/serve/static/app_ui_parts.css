@@ -601,3 +601,9 @@
   .pane-item-head { padding: var(--space-2) var(--space-row) 0; }
   .pane-item-head[data-joined] + .pane-item { padding-block-start: 0; }
 }
+
+@layer components {
+  /* ログイン画面。画面の中央に1つの区画だけを置く。 pyfltr: allow-comment */
+  .login-page { display: grid; place-items: center; min-block-size: 100svh; padding: var(--page-gutter); box-sizing: border-box; }
+  .login-panel { inline-size: min(100%, 32rem); box-sizing: border-box; }
+}

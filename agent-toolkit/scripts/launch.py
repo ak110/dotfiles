@@ -4,6 +4,7 @@
 #     "argcomplete>=3.6.3",
 #     "claude-agent-sdk>=0.2.144,<0.3",
 #     "cryptography>=50.0.2",
+#     "fido2>=2.3.0",
 #     "filelock>=3.30",
 #     "markdown-it-py[linkify]>=4.0.0",
 #     "mcp>=2.0.0,<3",

@@ -14,6 +14,7 @@ dependencies = [
     "businesstimedelta",
     "claude-agent-sdk>=0.2.144,<0.3",
     "cryptography>=50.0.2",
+    "fido2>=2.3.0",
     "filelock>=3.30",
     "holidays",
     "httpx",
@@ -242,6 +243,7 @@ lychee-exclude = [
     ".chezmoi-source/dot_codex/AGENTS.md",
     # ベースパスを実行時に埋めるプレースホルダーを含むため、静的なリンク解決の対象にしない。
     "agent-toolkit/agent_toolkit/_atk/serve/static/index.html",
+    "agent-toolkit/agent_toolkit/_atk/serve/static/login.html",
 ]
 # profile_ipy/はIPython自動生成プロファイルとして対象外とする。
 # 自作の例と説明は通常の検査へ渡し、原文の引用と検出用データは役割を区別して読む。

@@ -108,7 +108,8 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
     退役（`GenerationRegistry.retire`）は実際に行うため、読み取った受付の予約が索引から整理され、起動ロックの取得後の予約の確認でやり直す順序はこの網羅検査に含まれる（「結果」の`late-publish`）。
     使い終わった隔離領域の削除と、予約・ロックの取り直しの順序は単体の試験が確かめ、この網羅検査の範囲に含めない。
     `service_prune_test.py`は、世代索引のロックを開いた後、取る前に領域が消される順序で、作り直した領域で取り直して予約を書くことを確かめる。
-    `service_forward_startup_test.py`の`test_startup_after_area_removal_publishes_a_valid_reservation`は、`ensure_service`が予約か受付の読み取りの後に領域を失う次の3つの順序で、予約からやり直し、起動ロックを取った領域の予約で起動・公開することを確かめる。
+    `service_forward_startup_test.py`の`test_startup_after_area_removal_publishes_a_valid_reservation`は、`ensure_service`が予約か受付の読み取りの後に領域を失う、次の3つの順序を確かめる。
+    どの順序でも、予約からやり直し、起動ロックを取った領域の予約で起動・公開する。
     受付を読んだ後、起動ロックを開く前に領域が消されて作り直される順序、起動ロックを待つ間に領域が消される順序、Windowsの削除がロックを閉じてから領域を移すまでの間に予約が書かれる順序（POSIXでロックを閉じてから移す分岐を通して再現する）である。
     起動の試行は初回を含めて最大3回で、3回とも予約を失う順序と、Windowsの実機での移動は確かめていない。
 

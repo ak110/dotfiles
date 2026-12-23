@@ -80,7 +80,8 @@ IDが`a2-`で始まらない委譲先は、古い版の管理サービスが動�
 - スキル名と手動複製環境: AWI登録・振り返り・セッションの書き出しは[目的を伝えて依頼](claude-code-workflows.md#対話型)できる。
   作業を指定するなら`/agent-toolkit:atk-mode <作業>`（Codexは`$atk-mode <作業>`）または同名の直接スキルで起動する。
   `atk run-skill agent-toolkit:review-session --args batch`も継続利用できる。
-  スキルディレクトリを手作業で複製した環境では、古い`wi-standards`と`user-confirmation-and-report`を削除し、再独立した5スキル（`refine-prompt`・`review-external-writes`・`add-awi-by-user`・`review-session`・`export-session`）を複製し直す
+  スキルディレクトリを手作業で複製した環境では、古い`wi-standards`と`user-confirmation-and-report`を削除する。
+  その後、再独立した5スキル（`refine-prompt`・`review-external-writes`・`add-awi-by-user`・`review-session`・`export-session`）を複製し直す
 - 旧MCP定義`codex`の除去: 過去のUser scope定義`codex`（`codex mcp-server`）は自動除去されるが、残った場合は内容を確認してから次で削除する
 
 ```bash

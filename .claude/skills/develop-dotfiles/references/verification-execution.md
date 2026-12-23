@@ -83,12 +83,14 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
    実行レビューの前は手元の検査だけで確かめ、CI全体は、レビューが収束して統合の順番が来た後に1回通す（手順7）。
    CIの同時実行の枠は全レーンで分け合い、統合先が進むたびに出し直すと、全レーンの待ちが延びるためである。
-   手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がある時だけ、手順6のcommitと`--review-static`が成功した後、レビューへ渡す前に、`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`で候補をCI全体に通す。
+   手元で確かめられない変更（`.github/`か`scripts/ci_*.py`、性能検査の基盤、Windowsだけで動く経路、更新経路）がある時だけ、候補をCI全体に通す。
+   手順6のcommitと`--review-static`が成功した後、レビューへ渡す前に`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。
    このコマンドはcommit済みの変更だけで条件を判定し、当たらなければpushせずに終了0で返る。
    広い範囲の試験を手元で実行しない（`make test`や、変更が壊しうると分かっている試験を超えるpytest）。
    並んだレーンの試験がホストのCPUを使い切ると、全レーンの検証が時間切れになり、やり直しがさらに負荷を上げるためである。
    同じ作業ツリーから新しい候補を出すと、前の候補のCIは取り消され、前の候補を待っていた側は、失敗ではなく新しい候補への置き換わりとして終わる。
-   成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する（引き継ぎの条件は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」）。
+   成功記録は同じリポジトリの全作業ツリーで共有するGit共通ディレクトリ（`--git-common-dir`）へ保存され、統合時の検証（`--integration`）が候補HEADと照合する。
+   引き継ぎの条件は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」にある。
    更新経路（パスは同じ節にある）の修正は、候補のCIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめ、手元で`check_update_dotfiles_upgrade.py`を実行しない。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。
