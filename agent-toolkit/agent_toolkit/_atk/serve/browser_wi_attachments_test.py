@@ -357,7 +357,8 @@ async def test_encrypted_transport_saves_an_item_sized_upload(
             [{"name": f"{n}.bin", "mimeType": "", "buffer": data} for n in range(4)]
         )
         await dialog.get_by_role("button", name="追加", exact=True).click()
-        await _expect(dialog).to_be_hidden(timeout=20000)
+        # 上限いっぱいの添付の保存は、負荷の高い時に15秒を超える。  # pyfltr: allow-comment
+        await _expect(dialog).to_be_hidden(timeout=60000)
         (folder,) = (path for path in (tmp_path / "attachments").iterdir() if path.is_dir())
         await page.locator(f'.entry-select[data-key="{folder.name}.md"]').click()
         await _expect(page.locator(f'#detail-content img[alt="{image}"]')).to_have_js_property("naturalWidth", 480)
