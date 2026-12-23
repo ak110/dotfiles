@@ -5,6 +5,7 @@ import sys
 
 import pytest
 import run_commit
+from agent_toolkit._testing import git_repository
 
 _CONFIG = """repos:
   - repo: local
@@ -21,9 +22,7 @@ _CONFIG = """repos:
 def test_commit_with_the_installed_prek_hook_does_not_wait_for_the_slot(
     tmp_path: pathlib.Path, arguments: tuple[str, ...]
 ) -> None:
-    repository = tmp_path / "日本語 repo"
-    subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
-    (repository / ".pre-commit-config.yaml").write_text(_CONFIG, encoding="utf-8")
+    repository = git_repository.init_repository(tmp_path / "日本語 repo", files={".pre-commit-config.yaml": _CONFIG})
     subprocess.run(["git", "-C", str(repository), "add", "."], check=True)
     prek = pathlib.Path(sys.executable).absolute().with_name("prek")
     subprocess.run(
