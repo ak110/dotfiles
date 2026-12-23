@@ -155,17 +155,25 @@ _HEAVY = ["a_test.py::test_a[one]", "a_test.py::test_a[two]"]
         ("a_test.py::test_a[one]", 1, False),
         # 集めたシナリオが動かないのは誤りで、残りの試験が1件もないのは正常である。  pyfltr: allow-comment
         ("a_test.py::test_a[two]", 5, False),
-        ("runner_interleaving_test.py", 5, True),
-        ("runner_interleaving_test.py", 1, False),
+        ("supervisor_interleaving_test.py", 5, True),
+        ("supervisor_interleaving_test.py", 1, False),
     ],
 )
 def test_full_run_starts_each_heavy_scenario_alone_and_then_the_rest(
     monkeypatch: pytest.MonkeyPatch, failing: str | None, code: int, passed: bool
 ) -> None:
     calls = _fake_pytest(monkeypatch, _HEAVY, lambda arguments: code if failing and arguments[-1].endswith(failing) else 0)
-    assert (checks.main(["run", "--full", "runner-agent"]) == 0) is passed
-    rest = ["-m", "not heavy_scenario", "agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py"]
+    assert (checks.main(["run", "--full", "process-loop-supervisor"]) == 0) is passed
+    rest = ["-m", "not heavy_scenario", "agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py"]
     assert [arguments for arguments, _ in calls] == [[_HEAVY[0]], [_HEAVY[1]], rest]
+
+
+def test_full_run_groups_short_scenarios_into_one_section(monkeypatch: pytest.MonkeyPatch) -> None:
+    """並び直す回数を抑えるため、短いシナリオは決めた件数ずつまとめる。  pyfltr: allow-comment"""
+    heavy = [f"a_test.py::test_a[{number}]" for number in range(5)]
+    calls = _fake_pytest(monkeypatch, heavy, lambda _arguments: 0)
+    assert checks.main(["run", "--full", "git-sync"]) == 0
+    assert [arguments for arguments, _ in calls][:2] == [heavy[:4], heavy[4:]]
 
 
 def test_a_waiting_check_starts_between_the_sections_of_a_full_run(
@@ -193,7 +201,7 @@ def test_a_waiting_check_starts_between_the_sections_of_a_full_run(
         return 0
 
     _fake_pytest(monkeypatch, _HEAVY, execute)
-    assert checks.main(["run", "--full", "runner-agent"]) == 0
+    assert checks.main(["run", "--full", "process-loop-supervisor"]) == 0
     waiter.join(5)
     assert order[:3] == [_HEAVY[0], "待っていた検査", _HEAVY[1]]
 

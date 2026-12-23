@@ -5,7 +5,8 @@
 対象のファイルを足す・改名する・消す変更では、同じ変更でこの一覧を直す。
 検査の内容と手元での実行は、`.claude/skills/<名前>-interleavings/SKILL.md`にある。
 網羅検査の実行枠はホストに1つで、pytestの終了まで放されない。
-そこで`run --full`は、重いシナリオを1件ずつ別のpytestで動かし、合間に、待っている別の検査を通す。
+そこで`run --full`は、10分ほどを目安に重いシナリオを区切って別のpytestで動かし、合間に、待っている別の検査を通す。
+細かく分けるほど枠に並び直す回数が増え、自分の終わりが遅れるため、全体で10分ほどの検査は分けない。
 この起動の外側で枠を取ると合間に譲れない。
 そのため、`atk run-command`などで包んでも外側は枠を取らない（`agent_toolkit._common.short_pytest`）。
 `select`と`audit-names`は依存を入れる前のjobで動くため、標準ライブラリだけを使う。
@@ -30,6 +31,8 @@ class Run:
     tests: tuple[str, ...]
     variable: tuple[str, str] | None = None
     """検査の範囲を選ぶ環境変数の名前と値。なければ通常の範囲で動く。  pyfltr: allow-comment"""
+    heavy_per_section: int | None = None
+    """1回のpytestで動かす重いシナリオの数。なければ分けずに1回で動かす。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -97,6 +100,7 @@ CHECKS = (
             Run(
                 (f"{_ATK}/git_sync_interleaving_test.py", f"{_ATK}/loop/message_box_interleaving_test.py"),
                 ("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "all"),
+                heavy_per_section=4,
             ),
         ),
     ),
@@ -173,7 +177,13 @@ CHECKS = (
             "agent-toolkit/agent_toolkit/_testing/supervisor_world_support.py",
         ),
         candidate=(Run((f"{_ATK}/loop/supervisor_interleaving_test.py",)),),
-        audit=(Run((f"{_ATK}/loop/supervisor_interleaving_test.py",), ("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS", "all")),),
+        audit=(
+            Run(
+                (f"{_ATK}/loop/supervisor_interleaving_test.py",),
+                ("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS", "all"),
+                heavy_per_section=1,
+            ),
+        ),
     ),
     Check(
         "runner-agent",
@@ -225,21 +235,23 @@ def _pytest(arguments: list[str], environment: dict[str, str], *, collect: bool 
     return subprocess.run(argv, cwd=ROOT, env=environment, check=False, stdout=stdout, text=True)
 
 
-def _run_sections(tests: list[str], environment: dict[str, str]) -> bool:
-    """重いシナリオを1件ずつ、残りを1回で動かし、全部の成否を返す。  pyfltr: allow-comment"""
+def _run_sections(tests: list[str], environment: dict[str, str], size: int) -> bool:
+    """重いシナリオを`size`件ずつ、残りを1回で動かし、全部の成否を返す。  pyfltr: allow-comment"""
     collected = _pytest(["-m", "heavy_scenario", *tests], environment, collect=True)
     if collected.returncode not in (0, _NO_TESTS):
         print(collected.stdout)
         return False
     heavy = [line for line in collected.stdout.splitlines() if "::" in line]
+    batches = [heavy[start : start + size] for start in range(0, len(heavy), size)]
+    total = len(batches) + 1
     passed = True
-    for number, arguments in enumerate([*([node] for node in heavy), ["-m", "not heavy_scenario", *tests]], 1):
-        print(f"区切り {number}/{len(heavy) + 1}: {' '.join(arguments)}", flush=True)
+    for number, arguments in enumerate([*batches, ["-m", "not heavy_scenario", *tests]], 1):
+        print(f"区切り {number}/{total}: {' '.join(arguments)}", flush=True)
         started = time.monotonic()
         code = _pytest(arguments, environment).returncode
         # 残りが1件もないのは正常だが、集めた重いシナリオが動かないのは誤りである。  pyfltr: allow-comment
-        passed &= code == 0 or (code == _NO_TESTS and number > len(heavy))
-        print(f"区切り {number}/{len(heavy) + 1}: 終了{code}、枠の待ちを含めて{time.monotonic() - started:.0f}秒", flush=True)
+        passed &= code == 0 or (code == _NO_TESTS and number == total)
+        print(f"区切り {number}/{total}: 終了{code}、枠の待ちを含めて{time.monotonic() - started:.0f}秒", flush=True)
     return passed
 
 
@@ -254,8 +266,8 @@ def _run(names: list[str], *, full: bool, file: str | None = None) -> int:
                 continue
             print(f"網羅検査: {check.name} {' '.join(tests)}", flush=True)
             environment = {**os.environ, **dict([run.variable] if run.variable else [])}
-            split = full and bool(check.audit)
-            if not (_run_sections(tests, environment) if split else _pytest(tests, environment).returncode == 0):
+            size = run.heavy_per_section
+            if not (_run_sections(tests, environment, size) if size else _pytest(tests, environment).returncode == 0):
                 failed.append(check.name)
     if failed:
         skills = "、".join(f".claude/skills/{name}-interleavings/SKILL.md" for name in dict.fromkeys(failed))

@@ -39,7 +39,8 @@ workerの最初の受信・送信を一時停止し、通信中に別の主体�
 cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.py run --full git-sync --file git_sync_interleaving_test.py
 ```
 
-- 環境変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS`を`first`にして試験を直接起動すると、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
+- 反例を早く出すには、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first uv run --frozen pytest -s -n0 -p no:cacheprovider '<試験ファイル>::<試験名>[<シナリオ>]'`で1シナリオだけを直接起動する。
+  `first`では、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
   変数がなければすべて`skip`になり、通常のテスト（`make test`、CIのpytest）はこの検査を省いて進む。
   対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
@@ -188,7 +189,7 @@ cd <dotfilesのworktree> && uv run --frozen python scripts/interleaving_checks.p
 
 ## 検査が働く証拠
 
-通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲で反例を早く出す`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で1シナリオだけを実行する。
+通常の範囲（変数なし）は全シナリオが`skip`のため、本書「実行」の`first`の起動で1シナリオだけを実行する。
 `follower-by-own-mark`だけは、ほかより長くかかる。
 
 次の一覧のうち、`first-seq-always-one`までの5つは変数`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT`へ指定する。
