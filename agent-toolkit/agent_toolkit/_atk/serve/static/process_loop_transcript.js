@@ -216,6 +216,8 @@ export async function refresh() {
     const page = await fetchPage(null, {limit: REFRESH_SIZE, after: newest, signal: pageReads.signal});
     if (current !== generation || loading) return;
     if (leavesShownHost(page)) return;
+    // pyfltr: allow-comment 新しい発話が無くても取得は成功しているため、前の失敗の表示を消す。
+    recordUpdateSuccess(SCREEN, "refresh");
     const fresh = page.events;
     if (!fresh.length) return;
     // 空の表示から初めて発話が届いた時と、前回から読み足しの件数を超えて増えた時は、  // pyfltr: allow-comment
@@ -230,7 +232,6 @@ export async function refresh() {
     keepTranscript(shownHost, page);
     newest = fresh.at(-1).position;
     if (followingTail) followTail();
-    recordUpdateSuccess(SCREEN, "refresh");
   } catch (error) {
     if (current === generation) setDisplayedReadError(SCREEN, "refresh", error.message, refresh);
   } finally {

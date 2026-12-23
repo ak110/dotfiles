@@ -626,6 +626,35 @@ async def test_switching_places_shows_prepared_content_without_waiting(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_the_failure_notice_disappears_after_recovery_without_new_utterances(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """発話の読み足しに失敗しても、取得が回復すれば、新しい発話が無くても失敗の表示を消す。  pyfltr: allow-comment"""
+    expected = _write_orchestrators(tmp_path, monkeypatch, running=True)
+    expect = playwright.async_api.expect
+    failing = True
+
+    async def fail(route: playwright.async_api.Route) -> None:
+        if failing and "after=" in route.request.url:
+            await route.fulfill(status=503, json={"error": "発話を読めません"})
+        else:
+            await route.continue_()
+
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.route("**/api/process-loop/transcript?**", fail)
+        await _open_log(page, port)
+        await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(expected[-1])
+        notice = page.locator("#update-status")
+        async with page.expect_response(lambda response: response.status == 503):
+            await page.clock.fast_forward(11_000)
+        await expect(notice).to_contain_text("発話を読めません")
+        failing = False
+        async with page.expect_response(lambda response: "after=" in response.url and response.ok):
+            await page.clock.fast_forward(11_000)
+        await expect(notice).not_to_contain_text("発話を読めません")
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_the_reading_notice_names_the_place_as_its_option_does(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
