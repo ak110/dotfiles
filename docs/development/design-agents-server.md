@@ -547,7 +547,7 @@ labelが`-review`で終わるsessionの`completed`結果には、受領者が採
 ### `context_handoff`の案内
 
 2026年12月7日に、`続行できない区分: context_handoff`の行を持つ`completed`結果へ、同じsessionへ追送せず`handoff_from`で後任へ渡す案内を加えた。
-区分の行はコードブロックの外にある時だけ数え、返却の検査（`result_contract.py`）と同じ行の読み方を共有する。
+区分の行は、返却の検査（`result_contract.py`）と同じ読み方（`result_projection.py`の`result_lines`）で数える。
 判定と経緯は[design-hooks.md](design-hooks.md#会話の容量の区切り委譲先とオーケストレーター)「会話の容量の区切り（委譲先とオーケストレーター）」にある。
 
 ## `explore`・`shell`・`write`

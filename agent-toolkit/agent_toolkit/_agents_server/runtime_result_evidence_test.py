@@ -131,4 +131,4 @@ def test_reader_fit_multiline_reason_preserves_finite_recovery(
     session.result_contract_recovery_consumed = True
     assert not result_contract.hold_invalid_result(session, result)
     assert (result.get("error") is None) is diagnostic
-    assert result["status"] == ("completed" if diagnostic else "failed")
+    assert result["status"] == "completed"
