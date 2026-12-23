@@ -11,9 +11,11 @@ from agent_toolkit._atk import config_repositories, config_settings, lane_prepar
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_claims as _lane_claims
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
+from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.wi import deferred_merge, entries
+from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._common import worktree_hooks
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -384,8 +386,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                 if note := _restore_wis(common, scope, path, previous_wis, existing["wis"]):
                     raise ValueError(f"{str(error).rstrip('。')}。{note}") from error
                 raise
-            if _drop_taken(existing, claims):
+            dropped, reopened = _drop_taken(existing, claims), _reopen(existing, claims)
+            if dropped or reopened:
                 saved["wis"] = existing["wis"]
+                _reopen(saved, claims)
                 _lane_records.save(path, saved)
                 current = _lane_records.allocation(existing)
             removed = set(previous_wis) - set(current["lane_wis"])
@@ -516,9 +520,24 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
 
 
 def _claim(callers: frozenset[str], current: dict[str, typing.Any], *, requested: set[str]) -> _lane_claims.Claims:
-    """割り当ての未処置のWIに着手する。  pyfltr: allow-comment"""
+    """割り当ての未処置のWIと、処置を終えた後にキューか処理中へ戻ったWIに着手する。  pyfltr: allow-comment"""
     pending = set(current["remaining_wis"])
-    return _lane_claims.claim(pending, callers, requested=requested & pending)
+    returned = {
+        name
+        for name in set(current["lane_wis"]) - pending
+        if _lane_integration_steps.local_wi_state(name) in {WI_STATE_INBOX, WI_STATE_PROCESSING}
+    }
+    return _lane_claims.claim(pending | returned, callers, requested=requested & pending, returned=returned)
+
+
+def _reopen(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:
+    """着手し直したWIを未処置へ戻し、戻したかを返す（保存は呼び出し側が行う）。  pyfltr: allow-comment"""
+    _lane_records.allocation(record)
+    treatments = record.get("treatments", {})
+    reopened = {name for name in (*claims.started, *claims.held) if treatments.get(name) in _lane_records.SETTLED_TREATMENTS}
+    for name in reopened:
+        del treatments[name]
+    return bool(reopened)
 
 
 def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> bool:

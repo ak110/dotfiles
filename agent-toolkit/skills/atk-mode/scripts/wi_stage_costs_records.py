@@ -20,7 +20,7 @@ import stat
 from typing import Any
 
 from agent_toolkit._agents_server import peer_sessions
-from agent_toolkit._atk.lane_records import SETTLED_TREATMENTS
+from agent_toolkit._atk.lane_records import FINALIZED_TREATMENTS
 from agent_toolkit._atk.loop import supervisor_lines
 from agent_toolkit._common import session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
@@ -366,7 +366,7 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
     """ツール出力から統合（`finalized`の統合か`integrated`の報告）と、レーンの報告の段階を読む。
 
     統合のコマンドは出力をファイルへ移すか背景で実行されることが多く、その後の`integrated`の報告の出力の方が会話に残る。
-    WIは`atk lane integrate`の出力が会話に残ったときだけ、処置を終えた扱いのWIから得る。
+    WIは`atk lane integrate`の出力が会話に残ったときだけ、その統合が処置を終えたWIから得る。
     pyfltr: allow-comment
     """
     events: list[dict[str, Any]] = []
@@ -379,7 +379,7 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
             saved = value.get("input") or {}
             # 過去の会話には、WIごとの扱いを記録する前の出力も残る。  # pyfltr: allow-comment
             processed = (saved.get("manifest") or {}).get("processed_wis") or [
-                row["name"] for row in saved.get("wis", []) if row.get("treatment") in SETTLED_TREATMENTS
+                row["name"] for row in saved.get("wis", []) if row.get("treatment") in FINALIZED_TREATMENTS
             ]
             events.append(
                 {

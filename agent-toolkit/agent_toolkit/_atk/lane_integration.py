@@ -72,7 +72,7 @@ def _update_target(
 
 def _require_merge_groups(rows: typing.Iterable[lane_treatments.Row]) -> None:
     """同じmerge_branchの組を、今回最終化するWIで数える。  pyfltr: allow-comment"""
-    finalized = lane_treatments.of(rows, _lane_records.SETTLED_TREATMENTS)
+    finalized = lane_treatments.of(rows, _lane_records.FINALIZED_TREATMENTS)
     lane_merge_groups.require_complete(
         _plan_locations.private_notes_root(), {wi: _lane_integration_steps.local_wi_text(wi) for wi in finalized}
     )
@@ -167,10 +167,11 @@ def _starts_next(
     names: typing.Iterable[str],
 ) -> bool:
     """最終化済みの統合の結果を返さず、次の統合を始めるか。  pyfltr: allow-comment"""
+    saved = {row["name"]: row for row in state["input"]["wis"]}
     return state["phase"] == "finalized" and (
         not _same_input(state, identity)
-        or bool(requested)
-        or not {row["name"] for row in state["input"]["wis"]}.issuperset(names)
+        or any(not lane_treatments.same_choice(row, saved.get(name)) for name, row in requested.items())
+        or not saved.keys() >= set(names)
     )
 
 
@@ -208,8 +209,9 @@ def _amended(
     record: dict[str, typing.Any],
     tree: pathlib.Path,
 ) -> tuple[list[lane_treatments.Row], dict[str, lane_treatments.Facts]]:
-    """Git統合の後の扱い。操作をまだ済ませていないWIだけを、新しい指定へ替える。  pyfltr: allow-comment"""
+    """Git統合の後の扱い。操作を済ませていないWIだけを新しい指定へ替え、同じ指定は通す。  pyfltr: allow-comment"""
     rows = {row["name"]: row for row in state["input"]["wis"]}
+    requested = {name: row for name, row in requested.items() if not lane_treatments.same_choice(row, rows.get(name))}
     lane_treatments.require(
         [f"{name}: この統合に含まれないWIには扱いを指定できない" for name in sorted(requested.keys() - rows.keys())]
         + [
@@ -838,7 +840,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 raise ValueError(
                     Check.DATA.explain(f"統合先が統合したHEAD（{state['integrated_head']}）を含まない。統合先の履歴を確かめる")
                 )
-            if missing := sorted({*lane_treatments.of(rows, {"adopt", "reject", "return"})} - set(names)):
+            if missing := sorted(set(lane_treatments.of(rows, _lane_records.FINALIZED_TREATMENTS)) - set(names)):
                 raise ValueError(Check.OWNER.explain(f"今回最終化するWIがレーンの割当に無い: {missing}"))
             started = record.get("lane_started_at") or state["input"].get("lane_started_at")
             if started is not None and "finalization_values" not in state:

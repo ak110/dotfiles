@@ -515,13 +515,18 @@ def lane_limit(repo: pathlib.Path, base_branch: str) -> int:
 
 
 SETTLED_TREATMENTS = frozenset({"adopt", "reject", "return", "done"})
-"""統合が割当のWIの処置を終えた扱い（`lane_treatments.Treatment`）。  pyfltr: allow-comment"""
+"""割当のWIの処置を終えたとみなす扱い（`lane_treatments.Treatment`）。  pyfltr: allow-comment"""
+
+FINALIZED_TREATMENTS = SETTLED_TREATMENTS - {"done"}
+"""その統合が自分でWIの処置を終えた扱い。前の統合や別の操作で終えた`done`を含めない。  pyfltr: allow-comment"""
 
 
 def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """割当のWI（`lane_wis`）・処置を終えていないWI（`remaining_wis`）・すべて処置済みか（`integrated`）を返す。
 
     登録の`wis`と、統合が最終化で記録した扱い`treatments`から導く。
+    処置を終えたWIに着手し直した時は、割り当て直す`atk lane create`が扱いを外す（`lane_create._reopen`）。
+    WIの状態だけでは、このレーンが着手し直したのか、別のレーンが引き取ったのかを区別できないためである。
     旧い版が書いた処置済みWIの一覧は、終了済みの扱いへ移す。 pyfltr: allow-comment
     """
     legacy = record.pop("selection", None)

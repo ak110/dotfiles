@@ -6,9 +6,14 @@ pyfltr: allow-comment
 
 from __future__ import annotations
 
+import json
+import pathlib
+from typing import Any
+
 import pytest
 
-from agent_toolkit._testing import git_repository
+from agent_toolkit._atk import lane_activity, lane_records
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_publication_support import _finalize as _finalize
 from agent_toolkit._testing.process_flow_publication_support import _fix as _fix
@@ -18,6 +23,7 @@ from agent_toolkit._testing.process_flow_publication_support import _published a
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
 from agent_toolkit._testing.process_flow_publication_support import _track as _track
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
+from agent_toolkit._testing.process_flow_support import _create_lane as _create_lane
 from agent_toolkit._testing.process_flow_support import _finalization_stopped as _finalization_stopped
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -145,3 +151,85 @@ def test_stopped_finalization_finishes_after_head_or_target_changed(
         _finalize(flow, lane, head, "--force", "--reason", "統合先の作業ツリーを作り直した")
     assert (_state(flow, first), _state(flow, second)) == ("adopted", "adopted")
     assert _published(flow, base, head) == {first: "adopted", second: "adopted"}
+
+
+@pytest.mark.parametrize("option", ["reject", "adopt", "return", "note"])
+@pytest.mark.cpu_limit(6.0, reason="扱いを指定した統合を採否の途中で止め、同じ指定と違う指定の再実行を対照する。")
+def test_same_choices_resume_a_stopped_finalization(flow: _Flow, monkeypatch: pytest.MonkeyPatch, option: str) -> None:
+    chosen, following = (_add_awi(flow, title) for title in ("先", "後"))
+    lane = _publication_lane(flow, chosen, following)
+    _start(flow, chosen, following)
+    head = _implement(flow, lane, following)
+    options = {
+        "reject": ("--reject", f"{chosen}=効果がない"),
+        "adopt": ("--adopt", f"{chosen}={head[:12]}"),
+        "return": ("--return", chosen),
+        "note": ("--adopt", chosen, "--note", f"{chosen}=調べた"),
+    }[option]
+    expected = {"reject": "rejected", "adopt": "adopted", "return": "inbox", "note": "adopted"}[option]
+    with _finalization_stopped(monkeypatch, following):
+        assert _integrate(flow, lane, head, *options)[0] == 2
+    assert (_state(flow, chosen), _state(flow, following)) == (expected, "processing")
+    flow.ok("wi", "commit")
+    code, _, err = _integrate(flow, lane, head, "--continue", chosen)
+    assert code == 2 and f"{chosen}: 統合後の操作の一部を済ませたため" in err, err
+    _finalize(flow, lane, head, *options)
+    assert (_state(flow, chosen), _state(flow, following)) == (expected, "adopted")
+    _finalize(flow, lane, head, *options)
+
+
+@pytest.mark.cpu_limit(8.0, reason="同じmerge_branchの一部を差し戻したレーンで、無関係なWIだけの2回目の統合を通す。")
+def test_second_integration_ignores_group_settled_by_the_first(flow: _Flow) -> None:
+    first, returned, other = (_add_awi(flow, title) for title in ("組の採用", "組の差し戻し", "無関係"))
+    for wi in (first, returned):
+        path = wi_entry_files.entry_path(flow.notes, wi)
+        path.write_text(path.read_text(encoding="utf-8").replace("---\n", "---\nmerge_branch: topic\n", 1), encoding="utf-8")
+    git_repository.commit_all(flow.notes, "組にする")
+    flow.ok("wi", "commit")
+    lane = _publication_lane(flow, first, returned, other)
+    _start(flow, first, returned, other)
+    head = _implement(flow, lane, first)
+    code, _, err = _integrate(flow, lane, head)
+    assert code == 2 and "同じmerge_branchの未終了のWIが不足" in err, err
+    for wi, options in ((first, ("--return", returned)), (other, ())):
+        head = head if wi == first else _implement(flow, lane, wi)
+        _finalize(flow, lane, head, *options)
+    assert [_state(flow, wi) for wi in (first, returned, other)] == ["adopted", "inbox", "adopted"]
+
+
+@pytest.mark.cpu_limit(8.0, reason="差し戻したWIを、同じレーンと別のレーンへ割り当て直した時の残りの数え方を対照する。")
+@pytest.mark.parametrize("taker", ["same-lane", "other-lane", "waiting"])
+def test_returned_wi_counts_only_in_the_lane_that_restarted_it(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, taker: str
+) -> None:
+    allow_lanes(monkeypatch, 2)
+    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    returned, adopted, upstream = (_add_awi(flow, title) for title in ("差し戻し", "採用", "上流"))
+    lane = _create_lane(flow, "lane-01", returned, adopted)
+    head = _implement(flow, lane, adopted)
+    _finalize(flow, lane, head, "--return", f"{returned}={upstream}" if taker == "waiting" else returned)
+
+    def allocation() -> dict[str, Any]:
+        return lane_records.allocation(json.loads(pathlib.Path(lane["record_path"]).read_text(encoding="utf-8")))
+
+    assert allocation()["integrated"] and _state(flow, returned) == "inbox"
+    if taker == "other-lane":
+        _create_lane(flow, "lane-02", returned)
+        assert _state(flow, returned) == "processing" and allocation()["integrated"]
+        # 別のレーンが処理中の間の保留と、処置を終えた後の回収は、着手し直しの記録で変わらない。  pyfltr: allow-comment
+        assert flow.atk("lane", "delete", "--lane", "lane-01")[0] == 1
+        flow.ok("wi", "adopt", returned, "--target-repo", str(flow.repo), "--note=別のレーンで終えた")
+        assert json.loads(flow.ok("lane", "delete", "--lane", "lane-01"))["removed"] == ["lane-01"]
+        return
+    result = _create_lane(flow, "lane-01", returned, adopted)
+    if taker == "waiting":
+        # 上流を待つWIは、割当の一覧に並べ直しただけでは着手せず、差し戻したまま残す。  pyfltr: allow-comment
+        assert [row["wi"] for row in result["not_started_wis"]] == [returned]
+        assert _state(flow, returned) == "inbox" and allocation()["integrated"]
+        return
+    assert result["started_wis"] == [returned] and _state(flow, returned) == "processing"
+    assert allocation() == {"lane_wis": sorted([returned, adopted]), "remaining_wis": [returned], "integrated": False}
+    code, _, err = flow.atk(
+        "lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", "lane-02", "--wi", returned
+    )
+    assert code != 0 and "lane-01" in err, err

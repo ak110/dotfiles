@@ -305,6 +305,17 @@ def commands(row: Row, directory: pathlib.Path, head: str) -> list[list[str]]:
     return [atk_script("wi", treatment, name, "--note-file", str(draft), *commit)]
 
 
+def same_choice(requested: Row, saved: Row | None) -> bool:
+    """担当の指定が、保存した扱いと同じか。commitは保存した完全OIDの短縮でもよい。  pyfltr: allow-comment"""
+    if saved is None or not saved.get("chosen"):
+        return False
+    if (commit := requested.get("commit")) is not None and not saved.get("commit", "").startswith(commit):
+        return False
+    return ("commit" in requested) == ("commit" in saved) and all(
+        requested.get(key) == saved.get(key) for key in ("treatment", "upstream", "note")
+    )
+
+
 def of(rows: Iterable[Row], treatments: Collection[str]) -> list[str]:
     return [row["name"] for row in rows if row["treatment"] in treatments]
 
@@ -316,7 +327,7 @@ def observable(rows: Iterable[Row]) -> list[str]:
 
 def describe(row: Row, facts: Facts) -> str:
     if row.get("chosen"):
-        basis = "指定"
+        basis = f"指定、`WI:`の行を持つcommit {facts.commits}件"
     elif row["treatment"] == "observe":
         basis = "反映後の観測だけを残す記録"
     else:

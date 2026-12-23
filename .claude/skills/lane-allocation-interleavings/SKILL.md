@@ -1,5 +1,5 @@
 ---
-verified-digest: 3eaa1c568331cc2d87f41027c89a7dba64e3ec5b53e98c98dd47be2b261b1827
+verified-digest: ca753aa6a53f349cd057f86136ebfd83fb0835dd497dd69592a15245cd643b50
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -152,7 +152,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
   履歴の読み取りは`lane_cleanup_test.py`で確かめる。
 - WIの採用は、private-notesの同期を伴わない状態の書き換えで表す。
 - 指定した扱いと、扱いを決められないWIの拒否はどのシナリオも通らない。
-  条件の全ての組は`lane_treatments_test.py`、混ざったレーンの通しは`process_flow_treatments_e2e_test.py`で確かめる。
+  条件の全ての組は`lane_treatments_test.py`、混ざったレーンの通しと差し戻したWIの着手し直しは`process_flow_treatments_e2e_test.py`で確かめる。
 - 今回は扱わないWIのcommitと、中身の足りない観測の記録の拒否はどのシナリオも通らない。
   分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件で確かめる。
   `test_integration_rejects_commit_of_left_wi`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。

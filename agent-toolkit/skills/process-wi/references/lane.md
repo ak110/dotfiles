@@ -143,6 +143,9 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
    - `--return <WI>=<上流WI>`: 差し戻す（待つ上流がなければ`--return <WI>`）。
    - `--leave <WI>`: 今回は扱わない。
 
+   どの指定でも、レビュー済みHEADのcommitは全て統合先に入る。
+   不採用か差し戻しにするWIの成果を入れない時は、先にそのcommitを除いて検証と実行レビューをやり直す。
+
    出力の`project_verification`が空でなければ、そのargvを実行して成功を確かめる。
 2. `integration_ready`を報告し、返事を待たずに、同じコマンドから`--check-only`を外して統合する。
    ほかに書き込んだ担当がいれば、`--writer-session <session_id>`を1件ずつ足す。
