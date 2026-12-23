@@ -298,7 +298,7 @@ class TestCollectValueOnlyUpdates:
         assert common._collect_value_only_updates({"a": 1, "b": 2}, {"a": 1}) is None  # noqa: SLF001
 
     def test_list_change_returns_none(self):
-        assert common._collect_value_only_updates({"a": [1, 2]}, {"a": [1, 2, 3]}) is None  # noqa: SLF001
+        assert common._collect_value_only_updates({"a": [1, 2]}, {"a": [1, 3, 2]}) is None  # noqa: SLF001
 
     def test_list_same_returns_empty(self):
         assert common._collect_value_only_updates({"a": [1, 2]}, {"a": [1, 2]}) == {}  # noqa: SLF001

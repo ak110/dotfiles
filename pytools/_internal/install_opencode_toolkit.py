@@ -123,7 +123,7 @@ def sync(root: Path, destination: Path) -> bool:
     config = destination / "opencode.jsonc"
     if not config.exists() and (destination / "opencode.json").exists():
         config = destination / "opencode.json"
-    _, original = common.read_settings(config)
+    source, original = common.read_settings(config)
     instructions = original.get("instructions", [])
     if not isinstance(instructions, list) or not all(isinstance(item, str) for item in instructions):
         raise ValueError(f"OpenCode設定のinstructionsが文字列配列でない: {config}")
@@ -134,7 +134,7 @@ def sync(root: Path, destination: Path) -> bool:
     for path, data in expected.items():
         changed = _write(path, data) or changed
     if config_changed:
-        if not common.write_settings_hybrid(config, original, updated, tag="OpenCode toolkit"):
+        if not common.write_settings_hybrid(config, original, updated, tag="OpenCode toolkit", source=source):
             raise OSError(f"OpenCode設定の書き込みに失敗: {config}")
         changed = True
     # 専用markerのあるディレクトリだけを所有し、改名・廃止したスキルと付属資源を同期する。

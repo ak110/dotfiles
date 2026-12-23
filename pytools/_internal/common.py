@@ -1,6 +1,7 @@
 import codecs
 import contextlib
 import contextvars
+import dataclasses
 import json
 import logging
 import ntpath
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import time
 import typing
+import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path, PureWindowsPath
 from typing import cast
@@ -531,6 +533,14 @@ def json_values_equal(left: object, right: object) -> bool:
     return isinstance(left, bool) == isinstance(right, bool) and left == right
 
 
+@dataclasses.dataclass(frozen=True)
+class _Appended:
+    """スカラーで終わる配列の、最後の要素と、その後ろへ足す要素。  pyfltr: allow-comment"""
+
+    last: object
+    values: list[object]
+
+
 def _collect_value_only_updates(
     original: object,
     updated: object,
@@ -548,19 +558,38 @@ def _collect_value_only_updates(
         return result
     if json_values_equal(original, updated):
         return {}
+    if (
+        isinstance(original, list)
+        and isinstance(updated, list)
+        and original
+        and not isinstance(original[-1], (list, dict))
+        and json_values_equal(original, updated[: len(original)])
+    ):
+        return {(*path, len(original) - 1): _Appended(original[-1], updated[len(original) :])}
     if isinstance(original, (list, dict)) or isinstance(updated, (list, dict)):
         return None
     return {path: updated}
 
 
 def _edit_jsonc_values(source: str, updates: Mapping[Sequence[str | int], object]) -> str:
-    """既存パスのスカラー値だけを置換し、BOMと各行の元の改行を維持する。"""
+    """既存パスのスカラー値の置換と配列の末尾への追加だけを行い、BOMと各行の元の改行を維持する。  pyfltr: allow-comment"""
+    appended = {f"appended-{uuid.uuid4()}": value for value in updates.values() if isinstance(value, _Appended)}
+    placeholders = {id(value): name for name, value in appended.items()}
+    updates = {path: placeholders.get(id(value), value) for path, value in updates.items()}
     prefix = "\ufeff" if source.startswith("\ufeff") else ""
     text = source.removeprefix(prefix)
     # jsonc.editの行コメントはLFで終わる。スカラーのJSON表記は物理行を増減させない。
     line_endings = iter(re.findall(r"\r\n?|\n", text))
     edited = pytilpack.jsonc.edit(re.sub(r"\r\n?", "\n", text), updates)
-    return prefix + re.sub("\n", lambda _: next(line_endings), edited)
+    edited = re.sub("\n", lambda _: next(line_endings), edited)
+    for name, value in appended.items():
+        elements = [json.dumps(element, ensure_ascii=False) for element in (value.last, *value.values)]
+        edited = re.sub(
+            rf'(\s*)"{name}"',
+            lambda matched, elements=elements: matched[1] + f",{matched[1]}".join(elements),
+            edited,
+        )
+    return prefix + edited
 
 
 def _insert_root_settings(source: str, additions: dict, *, has_members: bool) -> str:
