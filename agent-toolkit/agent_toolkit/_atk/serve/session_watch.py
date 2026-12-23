@@ -732,7 +732,7 @@ class RecordWatch:
         if isinstance(event, (events.FileOpenedEvent, events.FileClosedNoWriteEvent)):
             return
         if isinstance(event, events.EventsLostEvent):
-            # 取りこぼしの中に、監視の対象にする置き場の作成が含まれることがある。  pyfltr: allow-comment
+            # 取りこぼしの中に、監視の対象にする保存先の作成が含まれることがある。  pyfltr: allow-comment
             self._schedule_roots()
             self.tracker.structure_changed()
             return

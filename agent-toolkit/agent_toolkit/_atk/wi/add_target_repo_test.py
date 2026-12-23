@@ -558,7 +558,7 @@ def test_validate_rejects_unresolvable_frontmatter_target_repo_in_one_failure(tm
     ],
 )
 def test_validate_uwi_question_type_errors_name_accepted_values(
-    tmp_path: pathlib.Path, question_type: str, choices: str | None, expected: str
+    tmp_path: pathlib.Path, question_type: str, choices: tuple[str, ...] | None, expected: str
 ) -> None:
     _setup_notes(tmp_path)
 
