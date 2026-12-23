@@ -203,10 +203,10 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         status, entry = orchestrator_status.session_state(state)
         usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
         print(orchestrator_line(state, status, usage_wait, supervised=running))
-        if (line := handoff_request_line(directory, state)) is not None:
+        if (line := handoff_request_line(directory, state, supervised=running)) is not None:
             print(line)
     if state.get("audit_deferred_to") or isinstance(state.get("audit_started_at"), (int, float)):
-        print(audit_status_line(state, directory))
+        print(audit_status_line(state, directory, supervised=running))
     if state.get("supervisor_id"):
         print(f"スーパーバイザーのセッションID: {state['supervisor_id']}（担当・レーン・WIのリースの所有者）")
     try:
@@ -261,7 +261,7 @@ def stop_request_line(directory: pathlib.Path) -> str | None:
     )
 
 
-def handoff_request_line(directory: pathlib.Path, state: dict[str, Any]) -> str | None:
+def handoff_request_line(directory: pathlib.Path, state: dict[str, Any], *, supervised: bool = True) -> str | None:
     """今のオーケストレーターが求めて、まだ成立していない交代を示す。  pyfltr: allow-comment"""
     try:
         request = json.loads((directory / "handoff.json").read_text(encoding="utf-8"))
@@ -270,6 +270,8 @@ def handoff_request_line(directory: pathlib.Path, state: dict[str, Any]) -> str 
         at = display_time.format_display_time(request["at"])
     except OSError, ValueError, KeyError, TypeError:
         return None
+    if not supervised:
+        return f"交代の求め: {at}に受け付け、未成立（スーパーバイザーが停止中のため、次の起動まで進まない）"
     return f"交代の求め: {at}に受け付け、未成立（今のセッションのturnとバックグラウンドの処理が終わると後任を起動する）"
 
 
@@ -286,7 +288,7 @@ def claude_guard_line(now: float) -> str:
     return f"Claudeのペース保護: {text}"
 
 
-def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
+def audit_status_line(state: dict[str, Any], directory: pathlib.Path, *, supervised: bool = True) -> str:
     if remote := state.get("audit_deferred_to"):
         return f"監査役: {remote}の監査に任せて見送り"
     started = state["audit_started_at"]
@@ -299,7 +301,9 @@ def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
     if isinstance(failures, int) and failures > 0:
         reason = state.get("audit_last_failure_reason") or "理由不明"
         next_try = display_time.format_display_time(started + supervisor_records.AUDIT_INTERVAL_SECONDS)
-        parts.extend([f"失敗 {failures}件", f"最後の理由: {reason}", f"次の試行 {next_try}"])
+        parts.extend([f"失敗 {failures}件", f"最後の理由: {reason}"])
+        if supervised:
+            parts.append(f"次の試行 {next_try}")
     parts.append(f"結果 {last}")
     return f"監査役: {running}（{'、'.join(parts)}）"
 

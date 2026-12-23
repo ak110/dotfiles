@@ -254,6 +254,23 @@ def test_status_of_a_stopped_supervisor_promises_no_next_launch(
 
 
 @pytest.mark.parametrize("running", [True, False])
+def test_status_promises_a_handoff_and_an_audit_only_while_supervised(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], running: bool
+) -> None:
+    _status(tmp_path, monkeypatch, running=running, answers={})
+    audit = {"audit_started_at": 1_800_000_000.0, "audit_failure_count": 1}
+    monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, **audit})
+    monkeypatch.setattr(orchestrator_status, "session_state", lambda _state: ("completed", {"status": "completed"}))
+    (tmp_path / "handoff.json").write_text(json.dumps({"session_id": "orch-1", "at": 1_800_000_000.0}), encoding="utf-8")
+
+    cli.print_status(local=True)
+
+    output = capsys.readouterr().out
+    assert "交代の求め: " in output and "監査役: " in output and "失敗 1件" in output
+    assert ("後任を起動する" in output, "次の試行" in output) == (running, running)
+
+
+@pytest.mark.parametrize("running", [True, False])
 def test_status_shows_an_accepted_stop_until_the_supervisor_stops(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], running: bool
 ) -> None:
