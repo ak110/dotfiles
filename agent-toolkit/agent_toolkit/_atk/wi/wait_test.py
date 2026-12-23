@@ -123,3 +123,51 @@ def test_wait_detects_same_second_same_size_index_update(
     assert wait.index_stamp(index) != before
     assert rc == 0
     assert json.loads(capsys.readouterr().out) == {"type": "uwi", "filename": _NAME}
+
+
+@pytest.mark.parametrize(
+    ("state", "fetched_ago", "timeout", "expected"),
+    [
+        ("synced", 30, 600, 3),
+        ("synced", 3600, 5, 3),
+        ("synced", 3600, 600, 5),
+        ("failed", None, 5, 5),
+        ("retry-pending", 3600, 0, 5),
+        ("retry-pending", 70, 600, 3),
+        (None, None, 5, 3),
+    ],
+    ids=["fetched", "short-wait", "hung-fetch", "failed", "offline", "single-failure", "first-fetch-running"],
+)
+def test_timeout_without_recent_fetch_is_not_reported_as_no_answer(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state: str | None,
+    fetched_ago: int | None,
+    timeout: int,
+    expected: int,
+) -> None:
+    index = tmp_path / "index"
+    index.touch()
+    _item(tmp_path, _NAME, "uwi")
+    clock = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal clock
+        clock += seconds
+
+    status = {"state": state, "at": 0, "last_fetch": None if fetched_ago is None else 1e9 - fetched_ago, "reason": "接続を拒否"}
+    monkeypatch.setattr(wait, "index_path", lambda _notes: index)
+    monkeypatch.setattr(wait.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(wait.background_sync, "read_status", lambda _notes: status if state else {})
+    monkeypatch.setattr(wait.background_sync, "schedule", lambda _notes: None)
+    monkeypatch.setattr(wait.time, "monotonic", lambda: clock)
+    monkeypatch.setattr(wait.time, "time", lambda: 1e9)
+    monkeypatch.setattr(wait.time, "sleep", sleep)
+    args = argparse.Namespace(uwi=[_NAME], new_since=None, target_repo=None, timeout=timeout)
+    assert wait.cmd_wait(args, tmp_path) == expected
+    output = capsys.readouterr().err
+    assert ("未検知" in output) is (expected == 3)
+    assert ("確かめられない" in output) is (expected == 5)
+    if state in {"failed", "retry-pending"} and expected == 5:
+        assert "接続を拒否" in output
