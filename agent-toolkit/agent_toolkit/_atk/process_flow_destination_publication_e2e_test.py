@@ -152,7 +152,7 @@ def test_destination_options_require_observed_state(flow: _Flow) -> None:
 def test_same_branch_guidance_in_rejection_and_help(
     main: typing.Callable[[list[str]], int], own: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """同じbranchへ送る時に--destination系を省き--baseだけを渡すと、拒否とヘルプから分かる。  pyfltr: allow-comment"""
+    """同じbranchへ送る時に--destination系を渡さないことが、拒否とヘルプから分かる。  pyfltr: allow-comment"""
     oid = "0" * 40
     required = ["--work-dir", ".", "--repository", "github.com/test/repo", "--branch", "main", "--base", oid]
     required += ["--candidate", oid, *own]
@@ -165,7 +165,7 @@ def test_same_branch_guidance_in_rejection_and_help(
     with pytest.raises(SystemExit):
         main(["--help"])
     shown = "".join(capsys.readouterr().out.split())
-    assert guidance in shown and "--baseだけを渡す" in shown
+    assert "統合先と違うbranchへ送る時だけ、送信先を渡す" in shown
 
 
 def test_remote_ref_head_distinguishes_absence_from_failure(tmp_path: pathlib.Path) -> None:

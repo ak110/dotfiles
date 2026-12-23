@@ -304,39 +304,34 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         type=pathlib.Path,
         metavar="DIR",
         required=True,
-        help="公開先branchの作業ツリー。サブモジュールでは作業ツリーとGitディレクトリのどちらも指定できる。",
+        help="公開先branchの作業ツリー",
     )
-    parser.add_argument("--repository", required=True, help="認可を確認した公開先リポジトリの正規化済み識別子")
+    parser.add_argument("--repository", required=True, help="公開先リポジトリの識別子（例: github.com/<所有者>/<名前>）")
     parser.add_argument("--branch", required=True, type=_branch_name, help="統合先の短縮名またはrefs/heads/から始まる完全名")
     parser.add_argument(
         "--destination",
         type=_branch_name,
-        help="同じリポジトリで統合先と異なる送信先の短縮名またはrefs/heads/から始まる完全名。"
-        "指定時は--destination-headか--destination-absentで送信直前に観測した状態を渡す。"
-        "統合先と同じbranchへ送る時は--destination・--destination-head・--destination-absentを3つとも省き、"
-        "--baseだけを渡す（--branchへ送る）",
+        help="統合先と違うbranchへ送る時だけ、送信先を渡す。--destination-headか--destination-absentも要る",
     )
     observed = parser.add_mutually_exclusive_group()
     observed.add_argument(
         "--destination-head",
-        help="--destinationの指定時だけ渡す、git ls-remoteで観測した既存の送信先の先端の完全OID（--baseにも同じ値を渡す）",
+        help="--destinationの今の先端の完全OID（git ls-remoteで確かめ、--baseにも同じ値を渡す）",
     )
     observed.add_argument(
         "--destination-absent",
         action="store_true",
-        help="--destinationの指定時だけ、git ls-remoteで送信先が無いと確かめた時に指定する"
-        "（--baseには統合先の取得済み追跡refの先端を渡す）",
+        help="--destinationがまだ無いことを確かめた時に付ける",
     )
     parser.add_argument(
         "--base",
         required=True,
-        help="取得済み公開先の追跡refが示す基点の完全OID。統合先と同じbranchへ送る時は、観測の代わりにこれだけを渡す。"
-        "--destinationでは既存の送信先の先端か、新規なら統合先の追跡refの先端",
+        help="取得済みの公開先の追跡refの先端の完全OID",
     )
     parser.add_argument(
         "--candidate",
         required=True,
-        help="固定する公開候補の完全OID。公開先branchの先端か、その祖先（後続の統合で先端が進んだ時）を渡す",
+        help="公開する完全OID（公開先branchの先端かその祖先）",
     )
 
 

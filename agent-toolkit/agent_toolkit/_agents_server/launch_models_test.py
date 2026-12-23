@@ -21,14 +21,14 @@ async def test_only_automatic_choice_can_downgrade(monkeypatch, tmp_path, origin
         "stage_model_candidates",
         lambda stage, **_kwargs: ("agy:gemini-4-neon/medium,claude:opus/medium", origin),
     )
-    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"gemini-4-hydrogen": ["medium"]})
+    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"gemini-helium": ["medium"]})
     async with manager.AgentsServerManager() as owner:
         agy = FakeBackend(owner.sessions, "agy")
         _install_backend(owner, "agy", agy)
         _install_backend(owner, "claude", FakeBackend(owner.sessions, "claude"))
         result = await owner.start("execute", "調査", str(tmp_path))
         assert result["engine"] == expected
-        assert agy.start_calls == ([("gemini-4-hydrogen", "medium", "delegate")] if expected == "agy" else [])
+        assert agy.start_calls == ([("gemini-helium", "medium", "delegate")] if expected == "agy" else [])
 
 
 @pytest.mark.asyncio
@@ -37,13 +37,13 @@ async def test_default_and_empty_product(monkeypatch, tmp_path):
     monkeypatch.setattr(
         config_resolution, "stage_model_candidates", lambda stage, **_kwargs: ("agy:gemini-4-neon/medium", "initial")
     )
-    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"gemini-4-hydrogen": ["medium"]})
+    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"gemini-helium": ["medium"]})
     async with manager.AgentsServerManager() as owner:
         agy = FakeBackend(owner.sessions, "agy")
         _install_backend(owner, "agy", agy)
         _install_backend(owner, "claude", FakeBackend(owner.sessions, "claude"))
         result = await owner.start("write", "執筆", str(tmp_path))
-        assert result["model"] == "gemini-4-hydrogen"
+        assert result["model"] == "gemini-helium"
         monkeypatch.setattr(
             config_resolution,
             "stage_model_candidates",

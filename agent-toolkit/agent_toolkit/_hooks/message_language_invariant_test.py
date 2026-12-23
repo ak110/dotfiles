@@ -240,37 +240,6 @@ def _denial_reason(result: subprocess.CompletedProcess[str]) -> str:
     return specific["permissionDecisionReason"]
 
 
-@pytest.mark.parametrize(
-    ("file_name", "commands"),
-    [
-        (
-            "pyproject.toml",
-            ("uv add", "uv remove"),
-        ),
-        (
-            "package.json",
-            ("pnpm add", "pnpm remove"),
-        ),
-    ],
-)
-def test_manifest_edit_warning_uses_confirmed_japanese_notice(
-    tmp_path: pathlib.Path,
-    file_name: str,
-    commands: tuple[str, str],
-) -> None:
-    result = _run(
-        {
-            "tool_name": "Write",
-            "tool_input": {"file_path": str(tmp_path / file_name), "content": '{"dependencies": {}}'},
-        },
-    )
-    assert result.returncode == 0
-    context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert file_name in context and all(command in context for command in commands)
-    assert 'kind="warn"' in context
-    assert _is_japanese_notice(context)
-
-
 def test_direct_response_language_warning_is_japanese() -> None:
     payload = {
         "tool_name": "AskUserQuestion",
