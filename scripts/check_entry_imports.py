@@ -173,6 +173,12 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ("agent_toolkit._common.storage_locations", "platformdirs"): (
         "保存先の解決が呼出元の文脈も環境変数も無い時と、隔離の混在の判定だけが使う。判定は読み込めない保存先を数えない"
     ),
+    ("agent_toolkit._common.windows_job", "agent_toolkit._common.process_identity"): (
+        "IndependentProcessだけが使う。launchはWindowsJobとstart_owned_processだけを使う"
+    ),
+    ("agent_toolkit._common.windows_job", "psutil"): (
+        "IndependentProcessだけが使う。launchはWindowsJobとstart_owned_processだけを使う"
+    ),
     ("agent_toolkit._common.windows_powershell", "agent_toolkit._common.process_tree"): (
         "can_run_scriptだけが使う。呼ぶのはcli_instructions経由のhookと管理サービスで、起動部分・中継は呼ばない"
     ),
