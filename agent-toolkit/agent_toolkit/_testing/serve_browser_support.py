@@ -564,6 +564,20 @@ async def _browser_fixture(
             await context.close()
 
 
+async def press_usage_refresh(page: playwright.async_api.Page) -> None:
+    """利用枠の「再取得」を、受け付けられる時に1回だけ押す。
+
+    画面は自動更新の間の押下を受け付けない。
+    `click()`は押せるかの確認と押下の間に自動更新が始まると、押下が失われたまま成功する。
+
+    pyfltr: allow-comment
+    """
+    button = page.locator("#usage-refresh")
+    async with asyncio.timeout(10):
+        while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
+            await asyncio.sleep(0.02)
+
+
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:
     row = page.locator('#entry-list .entry-select[data-kind="uwi"]')
     await row.click()

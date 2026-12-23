@@ -13,7 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.asyncio(loop_scope="session")]
 
@@ -243,7 +243,7 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
     for label in ("通常利用", "支出上限", "上限に達した枠"):
         await expect(page.get_by_text(label, exact=True)).to_have_count(0)
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
-    await page.get_by_role("button", name="再取得").click()
+    await press_usage_refresh(page)
     await expect(inventory).to_have_count(0)
     await expect(balance).to_have_count(0)
     await expect(page.get_by_text("期限は取得できません。")).to_have_count(0)
@@ -289,7 +289,7 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
     model = rows.filter(has=page.get_by_role("heading", name=name, exact=True))
     for refresh in (False, True):
         if refresh:
-            await page.get_by_role("button", name="再取得").click()
+            await press_usage_refresh(page)
         await expect(model).to_have_count(1)
         await expect(model).to_be_visible()
         await expect(rows.get_by_text("提供元がこの枠に警告を返しました。", exact=True)).to_have_count(0)
@@ -300,7 +300,7 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
         await expect(rows.get_by_role("heading", name="週の利用枠（追加利用分を含む）")).to_be_visible()
 
     await page.set_viewport_size({"width": 320, "height": 720})
-    await page.get_by_role("button", name="再取得").click()
+    await press_usage_refresh(page)
     await expect(model).to_be_visible()
     await expect(page.get_by_role("checkbox", name="手動リセットを推奨する")).to_have_count(0)
 
@@ -336,7 +336,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
     await expect(page.get_by_role("progressbar")).to_have_attribute("value", "20")
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
     try:
-        await page.get_by_role("button", name="再取得").click()
+        await press_usage_refresh(page)
         await expect(page.get_by_role("button", name="再取得")).to_be_disabled()
         observe(45, now)
     finally:
@@ -464,3 +464,37 @@ async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
     await expect(refresh).to_be_enabled()
     await expect(refresh).to_be_focused()
     assert requests == before + 1
+
+
+async def test_refresh_press_waits_for_the_running_auto_update(screen_harness: _ScreenHarness) -> None:
+    """自動更新の通信中に始めた「再取得」が、更新の終了後に1回だけ送られる。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    refresh = page.locator("#usage-refresh")
+    await playwright.async_api.expect(refresh).to_be_enabled()
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def held(route: playwright.async_api.Route) -> None:
+        started.set()
+        await release.wait()
+        await route.continue_()
+
+    def sent() -> int:
+        return sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests)
+
+    await page.route("**/api/usage", held)
+    await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
+    await asyncio.wait_for(started.wait(), 10)
+    press = asyncio.create_task(press_usage_refresh(page))
+    try:
+        await playwright.async_api.expect(refresh).to_be_disabled()
+        assert not press.done()
+        assert sent() == 0
+        async with page.expect_response("**/api/usage/refresh"):
+            release.set()
+            await press
+        assert sent() == 1
+    finally:
+        release.set()
+        press.cancel()
