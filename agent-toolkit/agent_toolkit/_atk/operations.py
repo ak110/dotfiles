@@ -34,6 +34,8 @@ _JOURNALS = {
 _FILES = ("agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json")
 _LEVELS = {"CRITICAL": 2, "FATAL": 2, "ERROR": 3, "WARNING": 4, "WARN": 4}
 _JOURNAL_LOG = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ \S+ (\w+) ")
+# process-loopのjournalの行。1回でも知らせる失敗はERROR、次の点検で試し直す失敗はWARNINGで書く。  # pyfltr: allow-comment
+_LOOP_LOG = re.compile(r"^(ERROR|WARNING) process-loop:")
 _EXIT = re.compile(r"異常終了|Main process exited, code=(?:killed|dumped|exited), status=[1-9]|Failed with result '")
 _UPDATE_FAILURE = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 [1-9]\d* 件")
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
@@ -123,8 +125,8 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
             if name == "process-loop" and data.get("SYSLOG_IDENTIFIER") == "powershell" and priority == 4:
                 continue
             message = _journal_message(data)
-            if name == "process-loop" and message.startswith("ERROR process-loop:"):
-                priority = min(priority, 3)
+            if name == "process-loop" and (match := _LOOP_LOG.match(message)):
+                priority = min(priority, _LEVELS[match[1]])
             elif name == "serve" and (match := _JOURNAL_LOG.match(message)):
                 priority = min(priority, _LEVELS.get(match[1], 6))
             elif name == "serve" and data.get("SYSLOG_IDENTIFIER") == "atk-serve" and data.get("_TRANSPORT") == "stdout":
