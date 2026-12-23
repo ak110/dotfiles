@@ -47,7 +47,7 @@ lazy from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTP
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._hooks import agents_server_observations as _observations
-lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
+lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_ID_RE, _TASK_NOTIFICATION_RE, _TOOL_USE_ID_RE
 lazy from agent_toolkit._hooks.background_tasks_launches import collect_background_task_id_tool_use_ids
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
@@ -99,7 +99,7 @@ def _observation_status(
 def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
     """圧縮後に、自分の待機と他の主体の待機を取り違えないようにする。"""
     pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id, session_id)
-    if pending and not owner_agent_id and orchestrator_identity.ends_are_delivered(session_id):
+    if pending and owner_agent_id == MAIN_AGENT_ID and orchestrator_identity.ends_are_delivered(session_id):
         pending = []
     if not pending and not awaiting:
         return ""
@@ -233,7 +233,7 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[NoticeText |
             # 観測・破棄の証拠でだけ解除し、下の一時的な観測所有・待機表明では保持する。
             resolve_notice(session_id, _HOOK_ID, "evaluate", subject=owner_agent_id)
         return None, {}
-    if pending_session_ids and not owner_agent_id and orchestrator_identity.ends_are_delivered(session_id):
+    if pending_session_ids and owner_agent_id == MAIN_AGENT_ID and orchestrator_identity.ends_are_delivered(session_id):
         pending_session_ids = []
     observed = _observations.actively_waited_session_ids(pending_session_ids)
     if _continuation_owned(payload):
