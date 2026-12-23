@@ -33,6 +33,21 @@ def _stub(directory: pathlib.Path, name: str, exit_code: int = 0) -> None:
 
 
 @_POSIX
+@pytest.mark.parametrize("packed", [False, True])
+def test_git_find_big_lists_objects_from_any_directory(tmp_path: pathlib.Path, packed: bool) -> None:
+    files = {"sub/big file.txt": "".join(map(str, range(5000))), "small.txt": "x"}
+    repository = git_repository.init_repository(tmp_path / "repo", files=files, commit_message="初回")
+    git_repository.run_git(repository, "worktree", "add", "--quiet", "--detach", str(tmp_path / "tree"))
+    if packed:
+        git_repository.run_git(repository, "gc", "--quiet")
+    for cwd in (repository, repository / "sub", tmp_path / "tree"):
+        result = _run("git-find-big", cwd=cwd)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines()[2].split()[-2:] == ["sub/big", "file.txt"]
+    assert _run("git-find-big", cwd=tmp_path).returncode != 0
+
+
+@_POSIX
 @pytest.mark.parametrize(
     "url",
     [
