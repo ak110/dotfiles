@@ -1,5 +1,6 @@
 """書きかけの入力が確認なしに残り、同じ所を開き直すと戻り、送信・保存が済むと出ないことを確かめる。  pyfltr: allow-comment"""
 
+import asyncio
 import json
 import pathlib
 import typing
@@ -234,6 +235,7 @@ async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _Br
         await route.fetch()
         await (_fail_at_proxy(route) if lost == "proxy" else route.abort())
 
+    await page.clock.install()
     await page.goto(browser_harness.base_url + "/")
     await page.get_by_role("button", name="新規追加").click()
     dialog = page.locator("#create-dialog")
@@ -241,6 +243,7 @@ async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _Br
     await page.route(lambda url: url.endswith("/api/entries"), lose)
     await dialog.get_by_role("button", name="追加", exact=True).click()
     alert = dialog.locator("#create-alert")
+    await _wait_out_retries(page, alert)
     await _expect(alert).to_contain_text("項目を追加できたか確かめられません。")
     await _expect(alert).to_contain_text("一覧にないことを確かめてから")
     await _expect(alert).not_to_contain_text("できませんでした")
@@ -248,6 +251,61 @@ async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _Br
     await page.reload()
     await page.get_by_role("button", name="新規追加").click()
     await _expect(_notice(dialog)).to_contain_text("追加できたか確かめられていません。")
+
+
+async def _wait_out_retries(page: playwright.async_api.Page, alert: playwright.async_api.Locator) -> None:
+    """応答の届かない追加の送り直しが終わるまで、時計を進める。  pyfltr: allow-comment"""
+    async with asyncio.timeout(20):
+        while not await alert.is_visible():
+            await page.clock.run_for(5_000)
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness: _BrowserHarness, recovers: bool) -> None:
+    """途絶えた接続の上で待ち続けず、回線が戻れば1件だけ追加し、戻らなければ入力を残して終える。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    sent: list[str] = []
+    stalled = asyncio.Event()
+
+    async def stall(route: playwright.async_api.Route) -> None:
+        if route.request.method != "POST":
+            await route.fallback()
+            return
+        sent.append(route.request.headers["x-atk-creation-id"])
+        if recovers and len(sent) == 1:
+            # サーバーは追加を終えたが、応答は届かない。  # pyfltr: allow-comment
+            await route.fetch()
+        if recovers and len(sent) > 1:
+            await route.continue_()
+        else:
+            stalled.set()
+
+    content = "---\ntarget_repo: github.com/example/repo\n---\n\n弱い回線からの本文"
+    await page.clock.install()
+    await page.goto(browser_harness.base_url + "/")
+    await page.get_by_role("button", name="新規追加").click()
+    dialog = page.locator("#create-dialog")
+    await dialog.locator("#create-content").fill(content)
+    await page.route(lambda url: url.endswith("/api/entries"), stall)
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    await asyncio.wait_for(stalled.wait(), 20)
+    await page.clock.run_for(30_000)
+    await _expect(dialog.locator("#create-retry")).to_contain_text("自動で送り直しています")
+    if recovers:
+        await page.clock.run_for(2_000)
+        await _expect(dialog).to_be_hidden()
+        marker = "弱い回線からの本文".encode()
+        saved = [path for path in browser_harness.root.rglob("*.md") if marker in path.read_bytes()]
+        assert len(saved) == 1
+    else:
+        alert = dialog.locator("#create-alert")
+        await _wait_out_retries(page, alert)
+        await _expect(alert).to_contain_text("項目を追加できたか確かめられません。")
+        await _expect(dialog.locator("#create-retry")).to_be_hidden()
+        await _expect(dialog.locator("#create-content")).to_have_value(content)
+        assert len(sent) == 4
+    assert len(set(sent)) == 1
 
 
 @pytest.mark.asyncio(loop_scope="session")

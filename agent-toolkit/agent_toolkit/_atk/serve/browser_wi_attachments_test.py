@@ -555,3 +555,45 @@ async def test_renamed_attachments_keep_their_own_references(
     assert references == [(str(index), name) for index, name in enumerate(expected)]
     assert [(folder / name).read_text(encoding="utf-8") for name in expected] == [f"data{n}" for n in range(len(chosen))]
     assert all((folder / name).read_bytes() == b"other" for name in others)
+
+
+@pytest.mark.parametrize("line", ["slow", "stalled"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_large_attachment_is_added_on_a_slow_line_and_gives_up_on_a_stalled_one(
+    browser_harness: _BrowserHarness, line: str
+) -> None:
+    """送信が続く間は打ち切らず、途絶えた時は添付の大きさによらず約2分で終える。  pyfltr: allow-comment"""
+    harness, page = browser_harness, browser_harness.page
+    data = b"x" * 500_000
+    waited = 0
+
+    async def advance() -> None:
+        nonlocal waited
+        waited += 5
+        await page.clock.run_for(5_000)
+
+    async def carry(route: playwright.async_api.Route) -> None:
+        if line == "slow":
+            # 毎秒4KBの回線で届くまでの時間だけ、画面の時計を進める。  # pyfltr: allow-comment
+            for _ in range(len(route.request.post_data_buffer or b"") // 20_000):
+                await advance()
+            await route.continue_()
+
+    await page.clock.install()
+    dialog = await _open_create(page, harness.base_url)
+    await dialog.locator("#create-content").fill("遅い回線の添付")
+    await dialog.locator("input[type=file]").set_input_files({"name": "big.bin", "mimeType": "text/plain", "buffer": data})
+    await page.route("**/api/request-parts/**", carry)
+    await dialog.get_by_role("button", name="追加", exact=True).click()
+    alert = dialog.locator("#create-alert")
+    if line == "slow":
+        await _expect(dialog).to_be_hidden(timeout=30_000)
+        assert waited > 120, "上限を超える長さの送信を試していない"
+        saved = [path for path in (harness.root / "attachments").rglob("big.bin") if path.read_bytes() == data]
+        assert len(saved) == 1
+        return
+    while not await alert.is_visible():
+        await advance()
+        assert waited <= 150
+    await _expect(alert).to_contain_text("項目を追加できたか確かめられません。")
+    await _expect(_rows(dialog)).to_have_count(1)

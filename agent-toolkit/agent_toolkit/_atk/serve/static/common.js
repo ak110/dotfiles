@@ -2,6 +2,7 @@
 // 画面ごとの差（取得するAPI、一覧の項目の描画、画面固有の操作）は、各画面が引数の関数として渡す。
 
 import {focusScreenContent} from "./shell.js";
+import {writeRequest} from "./write_request.js";
 
 // 要求ごとに変わる値はHTMLへ埋め込んだJSONブロックから読む。資産ファイルは要求ごとに変わらないためである。
 const bootstrap = readBootstrap();
@@ -338,7 +339,7 @@ if (updateStatus) {
   for (const dialog of document.querySelectorAll("dialog")) observer.observe(dialog, {attributes: true, attributeFilter: ["open"]});
 }
 
-function recoveryDelay(failures) {
+export function recoveryDelay(failures) {
   return Math.min(30_000, 1500 * 2 ** Math.min(5, failures - 1));
 }
 
@@ -402,7 +403,7 @@ document.addEventListener("atk-screen-change", renderUpdateStatus);
 
 const reads = new Map();
 const readFailures = new Map();
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // pyfltr: allow-comment 共有する利用側が残っている間は、個別の中止で通信を止めない。
 export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
@@ -832,7 +833,7 @@ export function beginOperation(screen, operation, {startedAt, ...fields} = {}) {
 // 所要を記録する`fetch`。`timing.operation`を省くとqueryを除いたパスを操作名にする。
 // `timing.trigger`は契機（`click`・`sse`など）、`timing.notify_delay_ms`は変更通知の配信から受信まで、
 // `timing.operation_id`は`beginOperation`が返す操作の識別子を渡す。
-export async function timedFetch(screen, url, options = {}, timing = {}) {
+export async function timedFetch(screen, url, {timeoutMs, ...options} = {}, timing = {}) {
   const requestId = newRequestId();
   const headers = {...(options.headers || {}), "X-Atk-Request-Id": requestId};
   const started = performance.now();
@@ -849,7 +850,7 @@ export async function timedFetch(screen, url, options = {}, timing = {}) {
   let response;
   try {
     const read = !options.method || options.method === "GET" || path === "/api/sessions/search";
-    response = await (read ? recoverRead(screen, url, {...options, headers}) : fetch(url, {...options, headers}));
+    response = await (read ? recoverRead(screen, url, {...options, headers}) : writeRequest(url, {timeoutMs, ...options, headers}));
   } catch (error) {
     // 画面が不要になったリクエストを中止した場合は、通信の失敗と区別して記録する。  // pyfltr: allow-comment
     const outcome = error?.name === "AbortError" ? "aborted" : "network-error";
