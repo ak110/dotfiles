@@ -104,14 +104,6 @@ def start_status(
     return "action" if now - ready_since >= SELF_CHECK_INTERVAL_SECONDS else "clear"
 
 
-def assignment_status(*, processable_count: int | None, assigned: bool | None) -> CheckStatus:
-    if processable_count is None:
-        return "unknown"
-    if processable_count == 0 or assigned is True:
-        return "clear"
-    return "unknown" if assigned is None else "action"
-
-
 def current_restart(body: str, at: float) -> bool:
     """再実装へ戻した記録より後に、その作業を始めたかを返す。記録の時刻が無ければ確かめられない。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server.progress_history import checked, read_timestamp
@@ -304,7 +296,7 @@ class ScopeEvidence:
     ready: set[str]
     unassigned: set[str]
     live_lanes: set[str]
-    assignment: CheckStatus
+    unattended: tuple[str, ...]
     available_wis: tuple[str, ...]
     overruns: tuple[tuple[Overrun, ...], tuple[str, ...]] | None
     registered_wis: tuple[frozenset[str], ...] = ()
@@ -355,6 +347,28 @@ def observation_deadlines(
     return frozenset(scheduled), tuple(sorted(problems))
 
 
+def _unattended(names: set[str], divisions: Divisions, usage: Usage, lane_rows: list[dict[str, Any]]) -> tuple[str, ...]:
+    """動いている担当がいない対象で、この場所が担当を付けられる`names`のWI。
+
+    会話の委譲の記録には、担当ごとのプロセスで動くprocess-loopの担当が残らないため、レーンの登録と担当の生死で決める。
+    pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.loop import lane_presence
+    from agent_toolkit._atk.wi import listing_candidates
+
+    if lane_presence.RUNNING in usage.states:
+        return ()
+    assignable = (listing_candidates.UNASSIGNED, listing_candidates.RESUME, listing_candidates.IN_LANE)
+    return tuple(
+        sorted(
+            name
+            for name in names
+            if (division := divisions.of.get(name)) in assignable
+            and not lane_presence.in_lane_worker(name, lane_rows, in_lane=division == listing_candidates.IN_LANE)
+        )
+    )
+
+
 def inspect_scope(
     scope: RepositorySnapshot,
     assigned: progress_evidence.Assignments,
@@ -378,13 +392,15 @@ def inspect_scope(
     registered = tuple(
         frozenset(lane_records.allocation(record)["lane_wis"]) for _path, record in lane_create.slot_records(scope.repository)
     )
-    divisions = selection.observer(runner.root()).divisions(scope)
+    here = selection.observer(runner.root())
+    divisions = here.divisions(scope)
     unassigned = set(divisions.names(listing_candidates.UNASSIGNED)).difference(*registered)
-    usage = lane_presence.usage(scope, lane_presence.resources()[0] if lane_rows is None else lane_rows)
+    rows = lane_presence.resources()[0] if lane_rows is None else lane_rows
+    usage = lane_presence.usage(scope, rows)
     live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
-    assignment = assignment_status(
-        processable_count=len(ready),
-        assigned=True if key in assigned.targets else False if assigned.complete and key not in assigned.uncertain else None,
+    # レーンの登録を読めない時は、割り当て済みのWIも未割当と区別できないため判定しない。  # pyfltr: allow-comment
+    unattended = (
+        _unattended(ready - observations, divisions, usage, rows) if here.lanes_readable and key not in assigned.targets else ()
     )
     overruns = ((), ())
     if any(
@@ -415,7 +431,7 @@ def inspect_scope(
         ready,
         unassigned,
         live_lanes,
-        assignment,
+        unattended,
         available,
         overruns,
         registered,
@@ -649,11 +665,8 @@ def collect_progress_findings(
                 unassigned_rows.append((key, wi, observed.usage, wi in observed.available_wis))
             if observed.available_wis:
                 verify_capacity = True
-        assignment = observed.assignment
-        if assignment == "action":
-            unassigned_target_rows.append((key, observed.divisions, min(ready)))
-        elif assignment == "unknown":
-            unconfirmed_rows.append((key, f"対象の稼働担当未確認（{observed.divisions.text() if observed.divisions else ''}）"))
+        if observed.unattended:
+            unassigned_target_rows.append((key, observed.divisions, observed.unattended[0]))
     priority_rows, unreadable_selections = priority_publications(progress, assigned)
     for item in priority_rows:
         if item["stage"] in {"ci_failed", "awaiting_reflection", "unknown", "ready"}:

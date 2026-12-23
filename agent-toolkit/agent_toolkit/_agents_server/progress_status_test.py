@@ -544,7 +544,7 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
         set(waiting),
         set(waiting),
         set(lanes),
-        "clear",
+        (),
         (),
         ((), ()),
         registered_wis=tuple(lanes.values()),
@@ -602,7 +602,7 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
     observer = lease.Observer("here", frozenset({"live"}), lambda _session: "missing")
     monkeypatch.setattr(lease, "observer", lambda: observer)
     monkeypatch.setattr(listing, "_lane_wis", frozenset)
-    observed = progress_findings.ScopeEvidence(frozenset(), {}, set(), set(), set(), "clear", (), ((), ()))
+    observed = progress_findings.ScopeEvidence(frozenset(), {}, set(), set(), set(), (), (), ((), ()))
     report = progress_status.Report()
     progress_status._repository(
         report, scope, observed, progress_evidence.Assignments(complete=True), 0, listing.OwnerView(now)
@@ -845,6 +845,47 @@ def test_capacity_uses_unrecovered_registrations(tmp_path, monkeypatch, complete
     assert report.repositories[0]["lanes"]["used"] == lanes
     assert observed.unassigned == set(names[lanes:])
     assert any(issue["kind"] == "lane_capacity_idle" for issue in report.attention) is idle
+
+
+_STOPPED_LANE = {"lane": "lane-01", "worker_running": False}
+
+
+@pytest.mark.parametrize(
+    ("division", "states", "lane", "unassigned"),
+    [
+        (listing_candidates.UNASSIGNED, (), None, True),
+        (listing_candidates.RESUME, (lane_presence.STOPPED,), None, True),
+        (listing_candidates.IN_LANE, (lane_presence.STOPPED,), _STOPPED_LANE, True),
+        (listing_candidates.UNASSIGNED, (lane_presence.STOPPED, lane_presence.RUNNING), None, False),
+        (listing_candidates.IN_LANE, (lane_presence.RECOVERY,), {"lane": "lane-01", "delete_action": "removable"}, False),
+        (listing_candidates.IN_LANE, (lane_presence.RECOVERY,), {"lane": "lane-01", "worker_running": True}, False),
+        (listing_candidates.IN_LANE, (lane_presence.UNKNOWN,), {"lane": "lane-01"}, False),
+        (listing_candidates.ELSEWHERE, (), None, False),
+        (listing_candidates.PUBLISHER_WAIT, (), None, False),
+        ("観測待ち", (), None, False),
+    ],
+)
+def test_only_wis_that_can_be_given_a_worker_make_a_repository_unassigned(
+    tmp_path, monkeypatch, division, states, lane, unassigned
+):
+    """委譲の記録に担当が残らないprocess-loopでも、担当を付ける作業がある対象だけを担当なしとする。  pyfltr: allow-comment"""
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
+    name = "20261207-100000-001.md"
+    observing = division == "観測待ち"
+    entries = ((tmp_path / name, repo.repo_id, "---\ntype: awi\nstate: inbox\n---\n# WI\n", "inbox", "awi"),)
+    scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=(name,)), tmp_path)
+    monkeypatch.setattr(progress_status.lane_records, "list_resources", lambda: {"records": [], "errors": []})
+    monkeypatch.setattr(lane_presence, "usage", lambda *_: lane_presence.Usage(states, 4))
+    monkeypatch.setattr(listing, "recorded_observation_wis", lambda *_a, **_k: {name} if observing else set())
+    found = listing_candidates.Divisions({name: listing_candidates.RESUME if observing else division})
+    monkeypatch.setattr(RepositorySnapshot, "divisions", lambda *_a, **_k: found)
+    assigned = progress_evidence.Assignments(complete=False)
+    rows = [] if lane is None else [{**lane, "remaining_wis": [name]}]
+    observed = progress_findings.inspect_scope(scope, assigned, 0, lambda *_: {}, rows)
+    report = progress_status.Report()
+    owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
+    progress_status._repository(report, scope, observed, assigned, 0, owners)
+    assert any(row["kind"] == "repository_unassigned" for row in report.attention) is unassigned
 
 
 @pytest.mark.parametrize("branch", ["develop", "master"])
