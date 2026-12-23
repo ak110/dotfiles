@@ -60,7 +60,7 @@ def test_countfiles_follows_given_link_and_reports_missing_path(tmp_path: pathli
 
 
 @_POSIX
-@pytest.mark.skipif(sys.platform != "win32" and os.geteuid() == 0, reason="rootは権限のないディレクトリも読める")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="rootは権限のないディレクトリも読める")
 def test_countfiles_shows_count_when_part_is_unreadable(tmp_path: pathlib.Path) -> None:
     denied = tmp_path / "cf/denied"
     denied.mkdir(parents=True)
