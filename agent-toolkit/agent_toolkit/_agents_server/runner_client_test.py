@@ -42,7 +42,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended, until
+from agent_toolkit._testing.runner_support import HAIKU, Engine, Place, conversation, ended, until
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -103,6 +103,20 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
         assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
         assert runner_wait.targets("root-session", "root.json", None) == [agent_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True])
+async def test_kill_without_waiting_leaves_the_result_to_the_wait(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
+) -> None:
+    monkeypatch.setattr(Engine, "interrupt", AsyncMock())
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        assert (await mcp_tools.kill(agent_id, timeout=0, stop=stop))["status"] == "running"
+        place.release.set()
+        await ended(agent_id)
+    assert runner_wait.targets("root-session", "root.json", None) == [agent_id]
 
 
 @pytest.mark.asyncio

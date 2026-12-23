@@ -490,6 +490,11 @@ class Runner:
             agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
             return
         self.closing |= close
+        if response["status"] not in state.TERMINAL_STATUSES:
+            # 終わりを待たない中断（`timeout`が0）は結果を持たないため、結果は待機で届ける。  # pyfltr: allow-comment
+            # 依頼は終わりまで残し、途中で落ちても中断を続ける。  # pyfltr: allow-comment
+            self.returned_turn = None
+            agents_db.acknowledge(self.connection, message_id, response)
         self.answers[message_id] = dict(response)
 
     async def _effort(self, message_id: int, body: Mapping[str, Any]) -> None:
