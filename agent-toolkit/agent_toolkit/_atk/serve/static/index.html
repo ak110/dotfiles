@@ -449,13 +449,13 @@
         </div>
         <div class="reading-toolbar ui-pane-column">
           <div class="plan-actions ui-toolbar ui-actions" data-align="end" role="group" aria-label="記録の操作">
-            <button id="copy-btn" class="button-secondary browse-icon-action copy-body" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled></button>
+            <span id="plans-loading-indicator" class="inline-loading" role="progressbar" aria-label="処理対象WI一覧を読み込み中" hidden></span>
+            <button id="copy-btn" class="button-secondary browse-icon-action copy-body" type="button" data-end aria-label="本文をコピー" data-tooltip="本文をコピー" disabled></button>
             <button id="copy-path-btn" class="button-secondary browse-icon-action copy-path" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled></button>
             <span id="plan-copy-status" class="visually-hidden" role="status"></span>
           </div>
           <p id="plan-copy-alert" class="ui-notice" data-tone="error" role="alert" hidden></p>
         </div>
-        <div id="plans-loading-indicator" class="loading-state ui-pane-column" role="progressbar" aria-label="処理対象WI一覧を読み込み中" hidden></div>
         <article id="preview" class="markdown-body ui-document ui-pane-column" data-density="document"></article>
       </main>
     </div>

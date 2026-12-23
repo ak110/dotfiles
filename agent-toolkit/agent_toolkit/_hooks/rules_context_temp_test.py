@@ -5,13 +5,12 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
-import subprocess
 import types
 
 import pytest
 
-from agent_toolkit._atk import managed_temp, run_skill_batch, run_skill_batch_hook, weekly_schedule
-from agent_toolkit._common import session_activity, session_review, session_state
+from agent_toolkit._atk import managed_temp, run_skill_batch_hook, weekly_schedule
+from agent_toolkit._common import session_activity, session_review, session_state, windows_job
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._hooks import notice_render, rules_context
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
@@ -151,14 +150,13 @@ def test_hook_reports_unaccepted_child_failure_at_next_start(tmp_path, monkeypat
         host=host,
     )
     monkeypatch.setattr(session_activity, "host_process", object)
-    original_popen = subprocess.Popen
+    start = windows_job.start_independent_process
 
     def spawn(argv, **kwargs):
-        with original_popen([argv[0], "-c", f"raise {error}"], **kwargs) as child:
-            assert child.wait(timeout=30) == 1
-        return types.SimpleNamespace(pid=None, wait=lambda: 1)
+        assert start([argv[0], "-c", f"raise {error}"], **kwargs, watch=30).returncode == 1
+        return types.SimpleNamespace(pid=None)
 
-    monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
+    monkeypatch.setattr(windows_job, "start_independent_process", spawn)
     run_skill_batch_hook.hook_request({"hook_event_name": event, "session_id": "source-main"}, host=host)
     assert session_review.pending()
     monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: None)
