@@ -157,7 +157,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した目的・要
 ## モデルとホストの更新
 
 モデルとホスト（Claude Code、Codex）の版の差は、週次の外部情報の調査が変更履歴を全版読み、関係する規範の追従をAWIにするため、規範を編集するたびには比べない。
-版が変わった後の全体の点検の記録は`docs/development/audit-records-norm-review.md`にある。
+版が変わった後の全体の点検の記録は、`docs/development/audit-records-norm-review.md`「規範の点検記録」にある。
 ホストの組み込みプロンプトが変わった時は、委譲先へ置き換えて渡すベース指示も比べる。
 ベース指示は、`launch_prompts.py`の`base_instructions`が`agent-toolkit/skills/delegate/references/subagent.md`「委譲を受けた担当であることの通知」から切り出す本文である。
 
