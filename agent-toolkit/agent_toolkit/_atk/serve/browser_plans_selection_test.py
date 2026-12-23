@@ -512,7 +512,10 @@ async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_
     started, release = asyncio.Event(), asyncio.Event()
     await page.route("**/api/plans/file?*", lambda route: _hold(route, started, release))
 
-    screen_harness.plan_path.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    # 書きかけの短い本文では送った位置が切り詰められるため、完成した本文へ一度に置き換える。 pyfltr: allow-comment
+    updated = screen_harness.root / "plan.md.new"
+    updated.write_text("# 更新\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    updated.replace(screen_harness.plan_path)
     await serve_plans.schedule_broadcast(screen_harness.plans_state)
     await started.wait()
     await page.evaluate(f"{_READING_POSITION} = 2500")
@@ -521,6 +524,52 @@ async def test_changed_plan_keeps_the_position_read_while_it_was_fetched(screen_
     await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("更新")
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
     assert await page.evaluate(_READING_POSITION) == 2500
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("interruption", ["empty", "partial", "denied"])
+async def test_plan_unreadable_during_an_update_keeps_the_reading_position(
+    screen_harness: _ScreenHarness, interruption: str
+) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate(f"{_READING_POSITION} = 1500")
+
+    if interruption == "denied":
+        await page.route("**/api/plans/file?*", lambda route: route.fulfill(status=403), times=1)
+        await serve_plans.schedule_broadcast(screen_harness.plans_state)
+    else:
+        await screen_harness.notify_file_update("" if interruption == "empty" else "# 更新\n\n段落\n")
+    await page.wait_for_function(f"{_READING_POSITION} === 0")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+
+    await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * 200)
+    await playwright.async_api.expect(page.locator("#preview p")).to_have_count(200)
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    assert await page.evaluate(_READING_POSITION) == 1500
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_position_moved_in_a_shortened_plan_is_not_overridden(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
+    await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
+    await playwright.async_api.expect(page.locator("#preview h1")).to_have_text("初回")
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate(f"{_READING_POSITION} = 2500")
+
+    await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * 50)
+    await playwright.async_api.expect(page.locator("#preview p")).to_have_count(50)
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    await page.evaluate(f"{_READING_POSITION} = 300")
+
+    await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * 200)
+    await playwright.async_api.expect(page.locator("#preview p")).to_have_count(200)
+    await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
+    assert await page.evaluate(_READING_POSITION) == 300
 
 
 @pytest.mark.asyncio(loop_scope="session")
