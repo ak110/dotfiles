@@ -69,9 +69,9 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
 - 関所の`removed_names_check.py`は、実行時に組み立てる参照（文字列の連結で作る属性名や対象パス）を検出できないので自分で確かめ、候補として表示された同名の一致は読んで判断する。
 - post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれない。
 - miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で起動する。
-- `atk lane recover`で中断するレーンにだけ、statuslineかClaude Code同梱の型の生成物を次のコマンドで作る。
-  `uv run --frozen python scripts/capture_lane_generated.py <statusline|claude-types>`（対象ディレクトリがない状態で使う）。
-  ほかの回収は生成物の作り方に依らない。
+- レーンの検証でstatuslineかClaude Code同梱の型の生成物が要る時は、`uv run --frozen python scripts/capture_lane_generated.py <statusline|claude-types>`で作る（対象ディレクトリがない状態で使う）。
+  別の方法で作ると、`atk lane recover`で中断する時に作業ツリーが残るため、中断の前にその生成物を消す。
+  生成物が要らなければ何もしなくてよく、統合を終えたレーンの回収は作り方に依らない。
 
 ### 網羅検査の変異と記録
 
