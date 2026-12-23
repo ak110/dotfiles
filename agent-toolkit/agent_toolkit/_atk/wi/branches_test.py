@@ -315,9 +315,9 @@ def test_ci_failures_are_filed_per_branch(
     branch_repo: BranchRepository, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """CI失敗の監視は登録した系統ごとにブランチを照会し、起票するAWIは失敗した系統を宛先に持つ。"""
-    queried: list[str] = []
+    queried: list[str | None] = []
 
-    def run_list(repo: str, branch: str) -> list[dict]:
+    def run_list(repo: str, branch: str | None) -> list[dict]:
         del repo
         queried.append(branch)
         conclusion = "failure" if branch == "release" else "success"
@@ -337,7 +337,7 @@ def test_ci_failures_are_filed_per_branch(
             branch=branch,
             include_repository_alerts=branch == "main",
         )
-    assert queried == ["release", "main"]
+    assert queried == ["release", "main", None]
     (saved,) = _saved(branch_repo.notes)
     assert "target_branch: release" in saved
     assert "source: alert-monitor" in saved

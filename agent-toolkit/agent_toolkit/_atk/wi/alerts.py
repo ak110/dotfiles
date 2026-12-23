@@ -5,6 +5,7 @@ AWIへの重複投入を防いだうえで`add_entries`へ引き渡す本文を�
 GitLabでは、昇格MRの`allow_failure`のジョブの失敗も収集する。
 定期実行の失敗は、同じブランチで後に起動した別の起動元（push、別のスケジュール）の実行に隠れないよう、
 GitHubではワークフローとイベントの組ごと、GitLabでは有効なPipeline Scheduleごとに直近の実行を確かめる。
+GitHubの`schedule`は既定ブランチでだけ動くため、ほかのブランチを監視する時も読む。
 GitHubのDependabotアラートはprocess-wiの実行ごとの自動コードレビュー監査（`atk review-audit pending`）が扱い、
 本モジュールはAWIを起票しない。GitLabの脆弱性アラート（Dependency Scanningなど）は
 GitLab Ultimateプラン限定機能のため対象外とする。
@@ -21,7 +22,7 @@ import re
 import subprocess
 import time
 import urllib.parse
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from typing import Any
 
 from agent_toolkit._atk import outcome as _outcome
@@ -56,7 +57,8 @@ _ERROR_LINE = re.compile(r"##\[error\]|error|fail|traceback|exception", re.IGNOR
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 """重複投入の判定で走査する保存状態。全ての保存状態を対象とする。"""
 
-GhRunListFn = Callable[[str, str], list[dict]]
+GhRunListFn = Callable[[str, str | None], list[dict]]
+"""リポジトリとブランチを受け取る。ブランチが`None`なら、全ブランチの`schedule`の実行を返す。  pyfltr: allow-comment"""
 GlabCiListFn = Callable[[str, str], list[dict]]
 GlabApiFn = Callable[[str, str], Any]
 """`glab api`をホスト名とエンドポイントで呼び、JSON応答を返す関数。"""
@@ -324,7 +326,7 @@ def _gitlab_job_diagnostics(repo: str, jobs: list[dict]) -> str:
     return _diagnostics_section([job_entry(job) for job in jobs])
 
 
-def _run_gh_run_list(repo: str, branch: str) -> list[dict]:
+def _run_gh_run_list(repo: str, branch: str | None) -> list[dict]:
     return run_alert_json_command(
         [
             "gh",
@@ -332,12 +334,11 @@ def _run_gh_run_list(repo: str, branch: str) -> list[dict]:
             "list",
             "--repo",
             repo,
-            "--branch",
-            branch,
+            *(("--event", "schedule") if branch is None else ("--branch", branch)),
             "--limit",
             "20",
             "--json",
-            "databaseId,workflowName,status,conclusion,headSha,url,createdAt,event",
+            "databaseId,workflowName,status,conclusion,headBranch,headSha,url,createdAt,event",
         ],
         timeout=GH_SUBPROCESS_TIMEOUT,
         operation=f"gh run list（{repo}）",
@@ -351,25 +352,44 @@ def collect_github_ci_failures(
 
     同じワークフローを`push`と`schedule`の両方で起動する場合も、後の`push`の成功に関係なく`schedule`の直近の失敗を返す。
     """
-    latest_by_trigger: dict[tuple[str, object], dict] = {}
-    for run in run_list_fn(repo, branch):
+    return _github_run_alerts(repo, [(branch, run) for run in run_list_fn(repo, branch)], head_fn or _github_head)
+
+
+def collect_github_schedule_failures(
+    repo: str, monitored: Collection[str], *, run_list_fn: GhRunListFn = _run_gh_run_list, head_fn: HeadFn | None = None
+) -> list[Alert]:
+    """`monitored`以外のブランチで動いた定期実行の失敗を返す。  pyfltr: allow-comment
+
+    GitHubの`schedule`は既定ブランチでだけ動くため、監視するブランチが既定ブランチと違うと、ブランチの照会には出ない。
+    """
+    runs = [
+        (ref, run)
+        for run in run_list_fn(repo, None)
+        if run.get("event") == "schedule" and isinstance(ref := run.get("headBranch"), str) and ref and ref not in monitored
+    ]
+    return _github_run_alerts(repo, runs, head_fn or _github_head)
+
+
+def _github_run_alerts(repo: str, runs: list[tuple[str, dict]], head_fn: HeadFn) -> list[Alert]:
+    latest_by_trigger: dict[tuple[str, object], tuple[str, dict]] = {}
+    for branch, run in runs:
         name = run.get("workflowName")
         if not isinstance(name, str):
             continue
         trigger = (name, run.get("event"))
         if trigger in latest_by_trigger or run.get("status") != "completed":
             continue
-        latest_by_trigger[trigger] = run
+        latest_by_trigger[trigger] = (branch, run)
     alerts: list[Alert] = []
     context_by_branch: dict[str, RunContext] = {}
-    for (name, _event), run in latest_by_trigger.items():
+    for (name, _event), (branch, run) in latest_by_trigger.items():
         if run.get("conclusion") not in _FAILURE_CONCLUSIONS:
             continue
         run_id = run.get("databaseId")
         if run_id is None:
             continue
         if branch not in context_by_branch:
-            context_by_branch[branch] = _run_context("", "", repo, branch, head_fn or _github_head)
+            context_by_branch[branch] = _run_context("", "", repo, branch, head_fn)
         head = context_by_branch[branch]
         context = dataclasses.replace(head, created_at=str(run.get("createdAt", "")), sha=str(run.get("headSha", "")))
         body = (
@@ -698,6 +718,11 @@ def collect_new_alerts(
                 candidates.extend(collect_github_ci_failures(repo_id, branch, run_list_fn=run_list_fn))
             except AlertCollectError as exc:
                 report_failure(f"GitHub CI状態の取得に失敗しました: {exc}")
+            if include_repository_alerts:
+                try:
+                    candidates.extend(collect_github_schedule_failures(repo_id, {branch, *branches}, run_list_fn=run_list_fn))
+                except AlertCollectError as exc:
+                    report_failure(f"GitHubの定期実行の状態の取得に失敗しました: {exc}")
     else:
         if branch is not None:
             try:
