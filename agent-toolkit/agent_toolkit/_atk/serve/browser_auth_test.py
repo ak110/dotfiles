@@ -274,13 +274,15 @@ async def test_other_address_shows_the_registered_host(browser: playwright.async
 
 @pytest.mark.cpu_limit(1.5, reason="登録からログインまでを実サーバーとブラウザーで通す。")
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
 async def test_login_button_accepts_presses_only_after_scripts_load(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, motion: typing.Literal["no-preference", "reduce"]
 ) -> None:
     async with _screen(tmp_path, browser) as (_context, page, port):
         card = await _open_settings(page, port)
         await _register(card, "端末")
         await _require_login(page)
+        await page.emulate_media(reduced_motion=motion)
         started, release = asyncio.Event(), asyncio.Event()
         await page.route("**/static/passkey.js", functools.partial(_hold_route, started=started, release=release))
         await page.goto(f"http://localhost:{port}/", wait_until="commit")
