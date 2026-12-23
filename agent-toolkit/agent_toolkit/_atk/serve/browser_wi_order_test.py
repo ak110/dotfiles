@@ -161,14 +161,18 @@ async def test_failure_is_shown_in_the_next_detail_and_remains_after_closing_it(
     await _expect(page.locator("#operation-notice")).to_contain_text("target.mdへ回答できませんでした。")
 
 
-async def _answer_then_hold_next(harness: _BrowserHarness) -> tuple[playwright.async_api.Locator, _Held, _Held]:
+async def _answer_then_hold_next(
+    harness: _BrowserHarness,
+    first_response: dict[str, typing.Any] | None = None,
+    second_response: dict[str, typing.Any] | None = None,
+) -> tuple[playwright.async_api.Locator, _Held, _Held]:
     """1件目へ回答して応答を待たずに閉じ、2件目を保留して、2つの応答を止めたまま返す。  pyfltr: allow-comment"""
     page = harness.page
     _write(harness, "first.md", _FREE_FORM_UWI)
     _write(harness, "second.md", _AGENT_AWI)
     await page.goto(harness.base_url + "/")
     detail = await _open(page, "first.md")
-    first, second = _Held("POST"), _Held("POST")
+    first, second = _Held("POST", first_response), _Held("POST", second_response)
     await page.route("**/api/entries/answer", first)
     await page.route("**/api/entries/hold", second)
     await _submit(page, "answer")
@@ -178,6 +182,92 @@ async def _answer_then_hold_next(harness: _BrowserHarness) -> tuple[playwright.a
     await _submit(page, "hold")
     await second.started.wait()
     return detail, first, second
+
+
+@pytest.mark.parametrize("second_fails", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failure_remains_until_closed_when_another_operation_ends_later(
+    browser_harness: _BrowserHarness, second_fails: bool
+) -> None:
+    page = browser_harness.page
+    await page.clock.install()
+    detail, first, second = await _answer_then_hold_next(browser_harness, _REJECTED, _REJECTED if second_fails else None)
+    if second_fails:
+        await detail.locator("#detail-close-button").click()
+    failed = "first.mdへ回答できませんでした。"
+    first.release.set()
+    await _expect(page.locator("#operation-notice" if second_fails else "#detail-alert")).to_contain_text(failed)
+    second.release.set()
+    await _expect(detail).to_be_hidden()
+
+    notice = page.locator("#operation-notice")
+    later = "second.mdを保留できませんでした。" if second_fails else "second.mdを保留しました。"
+    await _expect(notice).to_contain_text(later)
+    await _expect(notice).to_contain_text(failed)
+    # 成功の知らせだけが、失敗のない時と同じ6秒で消える。  pyfltr: allow-comment
+    await page.clock.fast_forward(6000)
+    await (_expect(notice).to_contain_text if second_fails else _expect(notice).not_to_contain_text)(later)
+    await _expect(notice).to_be_visible()
+    await _expect(notice).to_contain_text(failed)
+    await page.locator("#operation-notice-close-button").click()
+    await _expect(notice).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failure_arriving_during_the_next_operation_in_the_same_detail_is_reported(
+    browser_harness: _BrowserHarness,
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "target.md", _FREE_FORM_UWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    answer = _Held("POST", {"status": 500, "json": {"error": "保存先の失敗"}})
+    await page.route("**/api/entries/answer", answer)
+    await _submit(page, "answer")
+    await answer.started.wait()
+    async with page.expect_response("**/api/uwi-notices*") as notices:
+        harness.current_state.publish()
+    await (await notices.value).finished()
+    reload, hold = _Held("GET"), _Held("POST")
+    await page.route("**/api/entries/target.md", reload)
+    await page.route("**/api/entries/hold", hold)
+    answer.release.set()
+    await reload.started.wait()
+    await _submit(page, "hold")
+    await hold.started.wait()
+    reload.release.set()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("保存先の失敗")
+    hold.release.set()
+    await _expect(detail).to_be_hidden()
+    notice = page.locator("#operation-notice")
+    await _expect(notice).to_contain_text("target.mdを保留しました。")
+    await _expect(notice).to_contain_text("target.mdへ回答できませんでした。 保存先の失敗。書きかけは残っています")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failure_in_the_detail_survives_an_unrelated_update(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    _write(harness, "target.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    held = _Held("POST", {"status": 500, "json": {"error": "保存先の失敗"}})
+    await page.route("**/api/entries/hold", held)
+    held.release.set()
+    await _submit(page, "hold")
+    alert = detail.locator("#detail-alert")
+    await _expect(alert).to_contain_text("保存先の失敗")
+    path = _entry_path(harness.root, "target.md")
+    path.write_text(path.read_text(encoding="utf-8").replace("\n\n##", "\n\n届いた追記\n\n##", 1), encoding="utf-8")
+    harness.current_state.publish()
+    await _expect(detail.locator("#detail-content")).to_contain_text("届いた追記")
+    await _expect(alert).to_be_visible()
+    await _expect(alert).to_contain_text("保存先の失敗")
+    await _submit(page, "hold")
+    await _expect(detail).to_be_hidden()
+    # 同じ操作がやり直しで済めば、前の失敗は残さない。  pyfltr: allow-comment
+    await _expect(page.locator("#operation-notice")).to_have_text("target.mdを保留しました。")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -271,6 +361,64 @@ async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: 
         await page.locator(f"#confirm-{action}-button").click()
     await _expect(detail).to_be_hidden()
     assert wi_entries.entry_state_of(path) == ("rejected" if action == "reject" else "adopted")
+
+
+@pytest.mark.parametrize("notified", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_retrying_a_confirmation_that_was_saved_shows_that_it_is_done(
+    browser_harness: _BrowserHarness, notified: bool
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness, "target.md", _REPORT)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    lost = False
+
+    async def lose_first_response(route: playwright.async_api.Route) -> None:
+        nonlocal lost
+        if lost:
+            await route.fallback()
+            return
+        lost = True
+        await route.fetch()
+        await route.abort("connectionreset")
+
+    await page.route("**/api/entries/adopt", lose_first_response)
+    await _submit(page, "confirm")
+    alert = detail.locator("#detail-alert")
+    await _expect(alert).to_contain_text("確かめられません")
+    assert wi_entries.entry_state_of(path) == "adopted"
+    if notified:
+        harness.current_state.publish()
+        await _expect(detail.locator("#detail-state")).to_have_attribute("data-state", "adopted")
+    else:
+        await page.locator("#confirm-report-button").click()
+    await _expect(detail.locator("#detail-status")).to_contain_text("target.mdは、もうadoptedへ移っています。")
+    await _expect(alert).to_be_hidden()
+    await _expect(page.locator("#confirm-report-button")).to_be_hidden()
+
+
+@pytest.mark.parametrize(("action", "moved_to"), [("adopt", "adopted"), ("adopt", "rejected"), ("reject", "adopted")])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_decision_on_an_entry_closed_elsewhere_shows_its_state(
+    browser_harness: _BrowserHarness, action: str, moved_to: str
+) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness, "target.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    await _open_detail_more_if_needed(page, f"#{action}-button")
+    await page.locator(f"#{action}-button").click()
+    await page.locator("#decision-note").fill("判断の理由")
+    path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {moved_to}"), encoding="utf-8")
+    await page.locator(f"#confirm-{action}-button").click()
+    await _expect(detail.locator("#detail-alert")).to_have_text(
+        f"target.mdは、もう{moved_to}へ移っています。書いたメモは保存していません。"
+    )
+    await _expect(detail.locator("#detail-state")).to_have_attribute("data-state", moved_to)
+    await _expect(page.locator(f"#{action}-button")).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")

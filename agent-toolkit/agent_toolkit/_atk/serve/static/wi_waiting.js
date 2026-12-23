@@ -9,7 +9,7 @@ import {
   applyPagination, beginUserListOperation, endUserListOperation
 } from "./wi_list.js";
 import {
-  api, deliverOperationFailure, deliverOperationMessage
+  api, deliverOperationFailure, deliverOperationMessage, resolveFailure
 } from "./wi_feedback.js";
 import {
   buildQuery, renderEntries
@@ -69,6 +69,7 @@ export async function moveWaiting(direction) {
   setBusy(button, true);
   wiState.waitingMovePending = true;
   syncDetailMutationAvailability();
+  resolveFailure('move');
   let failure = null;
   let exhausted = false;
   try {
@@ -108,7 +109,7 @@ export async function moveWaiting(direction) {
   if (!stillCurrent()) return;
   if (exhausted) deliverOperationMessage(`判断待ちの${direction > 0 ? '後ろ' : '前'}に項目はありません。`);
   else if (failure) {
-    deliverOperationFailure(failure, {prefix: `${button.textContent.trim()}移れませんでした。入力は残っています。 `});
+    deliverOperationFailure(failure, {key: 'move', prefix: `${button.textContent.trim()}移れませんでした。入力は残っています。 `});
   }
   if (document.activeElement === document.body) (button.disabled ? byId('detail-dialog-body') : button).focus();
 }

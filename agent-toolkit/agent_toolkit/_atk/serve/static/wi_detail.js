@@ -10,8 +10,8 @@ import {
 import {reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   api, clearDetailInputFailure, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage,
-  openDetailDialog, setFieldError, setGlobalError,
-  setTextMessage
+  dropFailures, keepFailuresForNextDetail, openDetailDialog, renderDialogMessages, reportFailure, resolveFailure,
+  setFieldError, setGlobalError, setTextMessage
 } from "./wi_feedback.js";
 import {
   reloadFromExternalChange
@@ -35,7 +35,7 @@ import {renderMetadata} from "./wi_metadata.js";
 import {closeWiReferences, configureWiReferences, entryPageUrl, linkWiReferences} from "./wi_reference.js";
 
 configureWiReferences(renderDetailView, entry => {
-  closeDetailDialog();
+  closeDetailDialog({read: true});
   if (!byId("detail-dialog").open) void selectEntry(entry);
 }, filename => api(`/api/entries/${encodeURIComponent(filename)}`));
 
@@ -436,8 +436,8 @@ function revealLatestPost() {
   byId('detail-dialog-body').scrollTop -= Math.max(0, covered - post.getBoundingClientRect().top);
 }
 
-// 外部の更新を、書きかけを残して表示する。`unsent`は、送る直前の更新で送信を止めた時。 pyfltr: allow-comment
-export function displayArrivedEntry(entry, {unsent = false} = {}) {
+// 外部の更新を、書きかけを残して表示する。`unsent`は、送る直前の更新で送信を止めた時の失敗の扱い。 pyfltr: allow-comment
+export function displayArrivedEntry(entry, {unsent = null} = {}) {
   const body = byId('detail-dialog-body');
   const known = new Set((wiState.currentEntry.posts ?? []).map(post => post.id));
   const arrived = (entry.posts ?? []).some(post => post.author === 'agent' && !known.has(post.id));
@@ -449,9 +449,10 @@ export function displayArrivedEntry(entry, {unsent = false} = {}) {
   const drafting = answerInputChanged();
   if (editing && !wiState.editingPostId) {
     deliverOperationMessage('編集していた自分の投稿は、外部で更新されたため、直すことも取り消すこともできません。' +
-      (drafting ? '書いた文は新しい投稿として送れます。' : '続きは新しい投稿で書いてください。'), unsent);
+      (drafting ? '書いた文は新しい投稿として送れます。' : '続きは新しい投稿で書いてください。'), unsent !== null, [], unsent ?? {});
   } else if (unsent) {
-    deliverOperationMessage('新しい投稿が届いたため、まだ送っていません。読んでから、もう一度送信してください。', true);
+    deliverOperationMessage(`${arrived ? '新しい投稿が届いた' : '外部で更新された'}ため、まだ送っていません。` +
+      '読んでから、もう一度送信してください。', true, [], unsent);
   } else if (arrived && drafting) deliverOperationMessage('エージェントの新しい投稿が届きました。');
   else if (arrived) announceDetail('エージェントの新しい投稿が届きました。');
   if (unsent || arrived && atEnd) revealLatestPost();
@@ -473,6 +474,7 @@ export function displayEntry(entry) {
     // 前の項目の知らせを、移った先の項目のものと誤認させない。 pyfltr: allow-comment
     announceDetail('');
     setTextMessage('detail-status', '');
+    keepFailuresForNextDetail();
   }
   if (!byId('detail-view')) {
     const template = byId('detail-view-template');
@@ -484,8 +486,8 @@ export function displayEntry(entry) {
   } else resetAnswerInput();
   wiState.detailRefreshRequired = false;
   byId('decision-note').value = '';
-  // 送れなかった理由は、書きかけとともに残す。 pyfltr: allow-comment
-  if (!keepTypedAnswer) setTextMessage('detail-alert', '');
+  if (keepTypedAnswer) renderDialogMessages('detail-alert');
+  else setTextMessage('detail-alert', '');
   renderDetailView(entry, byId);
   refreshCooldownDisplays();
   setDetailMode('view');
@@ -493,6 +495,9 @@ export function displayEntry(entry) {
   updateCurrentRowSelection();
   if (entrySelectionFromUrl()) history.replaceState({atkEntry: true}, '', entryPageUrl(entry));
 }
+
+// 項目への操作の失敗を見分ける名前。 pyfltr: allow-comment
+export const failureKey = (filename, operation) => `${operation}:${filename}`;
 
 // 一覧の行と開いている詳細の対象は、外部操作で移動・削除され得る。移動はサーバーが全状態から最新の状態を
 // 探して返すため、詳細APIの404は削除済みを意味する。エンドユーザーへ再操作を求めず、削除済みの通知と一覧の更新を行う。
@@ -519,6 +524,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
     const payload = await api(`/api/entries/${encodeURIComponent(entry.filename)}`);
     if (!requestIsCurrent()) return;
     setUpdateError('wi', 'detail');
+    resolveFailure(`open:${entry.filename}`);
     displayEntry(payload.entry);
     openDetailDialog(wiState.detailOrigin);
     focusLatestPost();
@@ -532,7 +538,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
     }
     if (readFailure(error.status) !== "temporary") {
       setUpdateError('wi', 'detail');
-      setGlobalError(error.message);
+      setGlobalError(error.message, `open:${entry.filename}`);
     }
     else setDisplayedReadError('wi', 'detail', 'WIの詳細を取得できません。', () => selectEntry(entry, origin, {ignoreNotFound, recovering: true}));
   } finally {
@@ -545,8 +551,8 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
   }
 }
 
-export function closeDeleteDialog({restoreFocus = true} = {}) {
-  closeDialog(byId('delete-dialog'), {restoreFocus});
+export function closeDeleteDialog({restoreFocus = true, read = false} = {}) {
+  closeDialog(byId('delete-dialog'), {restoreFocus, read});
   wiState.deleteDialogEntrySnapshot = '';
 }
 
@@ -590,7 +596,8 @@ export function closeIdleDetailForNotification() {
   closeDetailDialog({updateUrl: false});
 }
 
-export function closeDetailDialog({updateUrl = true} = {}) {
+// read: ユーザーが詳細を閉じた時。画面が結果を受けて閉じた時は、中の失敗を操作通知へ移す。 pyfltr: allow-comment
+export function closeDetailDialog({updateUrl = true, read = false} = {}) {
   const detailDialog = byId('detail-dialog');
   const deleteDialog = byId('delete-dialog');
   const hadOpenDialog = detailDialog.open || deleteDialog.open;
@@ -602,8 +609,8 @@ export function closeDetailDialog({updateUrl = true} = {}) {
   wiState.detailSessionGeneration += 1;
   wiState.detailRequestPending = false;
   renderListLoading();
-  closeDeleteDialog({restoreFocus: false});
-  closeDialog(detailDialog, {restoreFocus: false});
+  closeDeleteDialog({restoreFocus: false, read});
+  closeDialog(detailDialog, {restoreFocus: false, read});
   wiState.currentEntry = null;
   wiState.editingPostId = '';
   answerAttachments.reset();
@@ -622,7 +629,7 @@ export function closeDetailDialog({updateUrl = true} = {}) {
 export async function restoreEntryFromUrl() {
   const selection = entrySelectionFromUrl();
   if (!selection) {
-    if (byId('detail-dialog').open || wiState.currentEntry) closeDetailDialog({updateUrl: false});
+    if (byId('detail-dialog').open || wiState.currentEntry) closeDetailDialog({updateUrl: false, read: true});
     return;
   }
   const origin = document.querySelector(`.entry-select[data-key="${CSS.escape(entryKey(selection))}"]`);
@@ -706,6 +713,7 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
       setTextMessage('detail-alert', '項目が削除されました。入力は残っています。必要なら控えてから、閉じるかほかの項目へ移ってください。');
       return;
     }
+    resolveFailure(failureKey(filename, 'delete'));
     closeDetailDialog();
     reportDeletedEntry(filename, {reloadList: false});
     return;
@@ -721,7 +729,8 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
       wiState.unconfirmedDetailSave = null;
       wiState.detailOriginKey = entryKey(resolvedEntry);
       displayEntry(resolvedEntry);
-      const message = `${filename}の入力は保存済みです。`;
+      resolveFailure(unconfirmed.failure);
+      const message = unconfirmed.savedText?.(resolvedEntry) ?? `${filename}の入力は保存済みです。`;
       if (unconfirmed.onSuccess) await unconfirmed.onSuccess(message);
       else setTextMessage('detail-status', message);
       return true;
@@ -744,7 +753,7 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
     wiState.detailOriginKey = entryKey(resolvedEntry);
     // ほかの項目の更新では描き直さず、開いた選択肢や読む位置を保つ。 pyfltr: allow-comment
     if (detailChanged || wiState.detailRefreshRequired) displayArrivedEntry(resolvedEntry);
-    restoreDetailNotices(resolvedEntry, deleteConfirmationInvalidated);
+    if (deleteConfirmationInvalidated) setTextMessage('detail-alert', DELETE_RECONFIRM_MESSAGE);
     return;
   }
   const unsavedAnswer = answerInputChanged() && !answerSavedIn(resolvedEntry);
@@ -767,15 +776,7 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
   }
   wiState.detailOriginKey = entryKey(resolvedEntry);
   displayEntry(resolvedEntry);
-  restoreDetailNotices(resolvedEntry, deleteConfirmationInvalidated);
-}
-
-function restoreDetailNotices(entry, deleteConfirmationInvalidated) {
   if (deleteConfirmationInvalidated) setTextMessage('detail-alert', DELETE_RECONFIRM_MESSAGE);
-  else if (wiState.syncIncompleteNotice?.sessionGeneration === wiState.detailSessionGeneration &&
-    wiState.syncIncompleteNotice.filename === entry.filename) {
-    setTextMessage('detail-alert', wiState.syncIncompleteNotice.message);
-  }
 }
 
 export function enterEdit() {
@@ -832,7 +833,7 @@ export async function reloadEditFromLatest({discard = false} = {}) {
   try {
     latest = (await api(`/api/entries/${encodeURIComponent(entry.filename)}`)).entry;
   } catch (error) {
-    if (current()) setTextMessage('detail-alert', detailFailureMessage(error, '最新の内容を読み込めませんでした。 '));
+    if (current()) reportFailure(detailFailureMessage(error, '最新の内容を読み込めませんでした。 '), {key: 'reload-edit', inputMode: 'edit'});
     return;
   }
   if (!current()) return;
@@ -844,6 +845,7 @@ export async function reloadEditFromLatest({discard = false} = {}) {
   else editAttachments.load(latest);
   editDraft.hide();
   setTextMessage('detail-alert', '');
+  clearDetailInputFailure('edit');
   renderDetailView(latest, byId);
   setDetailMode('edit');
   editDraft.store();

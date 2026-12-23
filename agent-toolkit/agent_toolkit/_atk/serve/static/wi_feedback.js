@@ -67,17 +67,120 @@ export function detailFailureMessage(error, prefix = '', recovery = '') {
   return error.wiReason === undefined ? message : `${message} ${diagnostic('WI', SERVE_HOST, WI_ROOT, '')}`;
 }
 
+// 失敗は、読まれるか解消するまで消さない。消すのは次の時だけで、ほかの結果や自動の読み直しでは消さない。 pyfltr: allow-comment
+// 通知を閉じた時、通知を出したダイアログをユーザーが閉じた時、同じ操作をやり直した時と、保存済みと分かった時。 pyfltr: allow-comment
+// 結果を受けて画面がダイアログを閉じた時は、失敗を操作通知へ移す（`closeDialog`）。 pyfltr: allow-comment
+// key: 操作と対象。同じ`key`の失敗は新しい方だけを残す。省くと文そのもの。 pyfltr: allow-comment
+// place: `near`は開いているダイアログの中（なければ操作通知）、`page`は操作通知、`both`は両方。 pyfltr: allow-comment
+// pageMessage: 対象の詳細の外で出す時の文。staleMessage: 開いている詳細が最新でない間だけ替わりに出す文。 pyfltr: allow-comment
+export function reportFailure(message, {
+  key = message, filenames = [], inputMode = '', place = 'near', pageMessage = message, pageFilenames = filenames,
+  staleMessage = message
+} = {}) {
+  const dialog = place === 'page' ? '' : noticeDialogName();
+  const failure = {
+    key, message, pageMessage, pageFilenames, staleMessage, filenames, inputMode, dialog, page: place !== 'near' || !dialog
+  };
+  wiState.operationFailures = [failure, ...wiState.operationFailures.filter(item => item.key !== key)];
+  if (failure.page) rememberNoticeOrigin(true);
+  renderFailures();
+}
+
+// 解消したか、ユーザーが読んだ失敗を消す。 pyfltr: allow-comment
+export function dropFailures(matches) {
+  const remaining = wiState.operationFailures.filter(failure => !matches(failure));
+  if (remaining.length === wiState.operationFailures.length) return;
+  wiState.operationFailures = remaining;
+  renderFailures();
+}
+
+export function resolveFailure(key) {
+  dropFailures(failure => failure.key === key);
+}
+
+// 閉じたダイアログの失敗を、下のダイアログか操作通知へ移す。`read`は、ユーザーが読んで閉じた時。 pyfltr: allow-comment
+function releaseDialogFailures(name, read) {
+  const next = noticeDialogName();
+  if (read) dropFailures(failure => failure.dialog === name && !failure.page);
+  for (const failure of wiState.operationFailures.filter(item => item.dialog === name)) {
+    failure.dialog = next;
+    failure.page ||= !next;
+  }
+  renderFailures();
+}
+
+// 詳細が別の項目へ移っても、前の項目の失敗を、対象の名前を添えた文で残す。 pyfltr: allow-comment
+export function keepFailuresForNextDetail() {
+  for (const failure of wiState.operationFailures.filter(item => item.dialog === 'detail')) {
+    failure.page = true;
+    failure.message = failure.staleMessage = failure.pageMessage;
+    failure.filenames = failure.pageFilenames;
+  }
+  renderFailures();
+}
+
+const DIALOG_ALERTS = ['detail', 'create', 'delete'];
+
+function noticeDialogName() {
+  const name = topmostDialog()?.id.replace(/-dialog$/, '') ?? '';
+  return DIALOG_ALERTS.includes(name) ? name : '';
+}
+
+function renderFailures() {
+  renderOperationNotice();
+  DIALOG_ALERTS.forEach(name => renderDialogMessages(`${name}-alert`));
+}
+
+// 同じ文の要素は使い回し、読み上げとスクロール位置を保つ。 pyfltr: allow-comment
+const messageNodes = new WeakMap();
+
+function messageNode(owner, region, className, message, filenames = []) {
+  const nodes = messageNodes.get(owner) ?? {};
+  messageNodes.set(owner, nodes);
+  if (nodes[region]?.message !== message) {
+    const node = document.createElement('span');
+    node.className = className;
+    setOperationReferenceText(node, message, filenames);
+    nodes[region] = {message, node};
+  }
+  return nodes[region].node;
+}
+
+function arrangeNodes(container, nodes) {
+  for (const child of [...container.children]) {
+    if (!nodes.includes(child)) child.remove();
+  }
+  nodes.forEach((node, index) => {
+    if (container.children[index] !== node) container.insertBefore(node, container.children[index] ?? null);
+  });
+}
+
+// ダイアログの結果表示の領域へ、失敗ではない文（いまの状態の案内や成功）を1件出す。空文字列で消す。 pyfltr: allow-comment
 export function setTextMessage(id, message, {inputMode = '', filenames = []} = {}) {
+  if (message) wiState.dialogMessages.set(id, {message, inputMode, filenames});
+  else wiState.dialogMessages.delete(id);
+  renderDialogMessages(id);
+}
+
+export function renderDialogMessages(id) {
   const element = byId(id);
-  if (id === 'detail-alert') element.dataset.inputMode = inputMode;
-  element.hidden = !message;
-  if (!message) {
+  const name = id.replace(/-(alert|status)$/, '');
+  const nodes = !id.endsWith('-alert') ? [] : wiState.operationFailures.filter(failure => failure.dialog === name)
+    .map(failure => messageNode(failure, id, 'ui-notice-text',
+      wiState.detailRefreshRequired ? failure.staleMessage : failure.message, failure.filenames));
+  const text = wiState.dialogMessages.get(id);
+  if (text) nodes.push(messageNode(text, id, 'ui-notice-text', text.message, text.filenames));
+  element.hidden = !nodes.length;
+  if (!nodes.length) {
     element.replaceChildren();
     return;
   }
-  const output = document.createElement('span');
-  output.className = 'ui-notice-text';
-  setOperationReferenceText(output, message, filenames);
+  // 閉じる操作を先に置き、通知の右上へ回り込ませる。文は閉じる操作の下で枠の幅いっぱいに折り返す。 pyfltr: allow-comment
+  arrangeNodes(element, [element.querySelector('.ui-notice-dismiss') ?? dismissButton(id, name), ...nodes]);
+}
+
+function dismissButton(id, name) {
+  const element = byId(id);
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'ui-notice-dismiss';
@@ -92,18 +195,20 @@ export function setTextMessage(id, message, {inputMode = '', filenames = []} = {
   let previous = null;
   close.addEventListener('focus', event => { previous = inside(event.relatedTarget) ? event.relatedTarget : null; });
   close.addEventListener('click', () => {
-    element.hidden = true;
+    setTextMessage(id, '');
+    if (id.endsWith('-alert')) dropFailures(failure => failure.dialog === name);
     const usable = node => node?.isConnected && !node.closest?.('[hidden]') && !node.disabled && node.getClientRects?.().length;
     const target = [previous, origin].find(usable);
     if (target) target.focus({preventScroll: true});
     else element.closest('.dialog-body').focus({preventScroll: true});
   });
-  // 閉じる操作を先に置き、通知の右上へ回り込ませる。文は閉じる操作の下で枠の幅いっぱいに折り返す。 pyfltr: allow-comment
-  element.replaceChildren(close, output);
+  return close;
 }
 
+// 入力をやめるか最新の内容から始め直した時に、その入力の失敗と案内を消す。 pyfltr: allow-comment
 export function clearDetailInputFailure(mode) {
-  if (byId('detail-alert').dataset.inputMode === mode) setTextMessage('detail-alert', '');
+  if (wiState.dialogMessages.get('detail-alert')?.inputMode === mode) setTextMessage('detail-alert', '');
+  dropFailures(failure => failure.dialog === 'detail' && failure.inputMode === mode);
 }
 
 function setOperationReferenceText(element, message, filenames) {
@@ -112,23 +217,20 @@ function setOperationReferenceText(element, message, filenames) {
   if (names.length) linkWiReferences(element, {referenced_wi_names: [...new Set(names)]}, {allowUnlistedDated: false});
 }
 
-export function setGlobalError(message) {
+export function setGlobalError(message, key = message) {
   wiState.refreshFocusRequested = false;
-  if (message) showToast(message, true);
+  if (message) reportFailure(withLocation(message), {key, place: 'page'});
   else closeOperationNotice();
 }
 
-// 一覧の行のコピーの失敗。行の中に文の場所がないため、操作通知で理由と次の操作だけを知らせる。 pyfltr: allow-comment
-// 空文字列では、出したままのコピーの失敗だけを閉じ、同期などの別の通知は残す。 pyfltr: allow-comment
+// ファイル名のコピーの失敗。空文字列では、出したままのコピーの失敗だけを閉じる。 pyfltr: allow-comment
 export function showCopyFailure(message) {
-  const notice = byId('operation-notice');
-  if (message) {
-    showToast(message, true, [], {target: false});
-    notice.dataset.copyFailure = '';
-  } else if ('copyFailure' in notice.dataset) {
-    delete notice.dataset.copyFailure;
-    notice.hidden = true;
-  }
+  if (message) reportFailure(message, {key: 'copy'});
+  else resolveFailure('copy');
+}
+
+function withLocation(message) {
+  return message.includes('［WI / ') ? message : diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 操作`, message);
 }
 
 function focusRefreshButton() {
@@ -151,7 +253,6 @@ function restoreRefreshFocus() {
 
 export function clearDialogMessages(dialogName) {
   if (dialogName === 'detail') {
-    wiState.syncIncompleteNotice = null;
     wiState.unconfirmedDetailSave = null;
     byId('detail-announcement').textContent = '';
   }
@@ -159,32 +260,63 @@ export function clearDialogMessages(dialogName) {
   setTextMessage(`${dialogName}-status`, '');
 }
 
-// target: 失敗の文に、保存元と対象を添えるか。 pyfltr: allow-comment
-export function showToast(message, isError = false, filenames = [], {target = true} = {}) {
-  if (isError && target && !message.includes('［WI / ')) {
-    message = diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 操作`, message);
-  }
-  const notice = byId('operation-notice');
+// 失敗ではない結果を操作通知に出す。リンクがなければ6秒で消す。 pyfltr: allow-comment
+export function showToast(message, filenames = []) {
   clearTimeout(wiState.noticeTimer);
+  rememberNoticeOrigin(false);
+  const result = {message, filenames};
+  wiState.operationResult = result;
+  renderOperationNotice();
+  if (!byId('operation-notice-message').querySelector('.ui-toast-result a')) {
+    wiState.noticeTimer = setTimeout(() => {
+      wiState.operationResult = null;
+      renderOperationNotice();
+    }, 6000);
+  }
+}
+
+function rememberNoticeOrigin(isError) {
   wiState.noticeOrigin = isError && wiState.pendingOperations.has('sync') ? byId('refresh-button') :
     (document.activeElement === document.body ? wiState.lastFocusedElement : document.activeElement);
+}
+
+const failureCounts = new Map();
+
+// 結果と、閉じていない失敗を1つの枠に出す。枠の高さには上限があるため、2件以上なら件数を先に示す。 pyfltr: allow-comment
+function renderOperationNotice() {
+  const notice = byId('operation-notice');
   const output = byId('operation-notice-message');
-  setOperationReferenceText(output, message, filenames);
+  const failures = wiState.operationFailures.filter(failure => failure.page);
+  const result = wiState.operationResult;
+  if (!failures.length && !result) {
+    if (!notice.hidden && !('vacated' in notice.dataset)) notice.hidden = true;
+    return;
+  }
+  const nodes = failures.map(failure => messageNode(failure, 'page', 'ui-toast-item', failure.pageMessage, failure.pageFilenames));
+  if (failures.length > 1) {
+    const count = `失敗が${failures.length}件あります。`;
+    if (!failureCounts.has(count)) failureCounts.set(count, {});
+    nodes.unshift(messageNode(failureCounts.get(count), 'page', 'ui-toast-item', count));
+  }
+  if (result) nodes.unshift(messageNode(result, 'page', 'ui-toast-item ui-toast-result', result.message, result.filenames));
+  const first = output.firstChild;
+  arrangeNodes(output, nodes);
+  if (first !== nodes[0]) output.scrollTop = 0;
+  const isError = failures.length > 0;
   notice.dataset.error = String(isError);
   if (isError) notice.dataset.tone = 'error';
   else delete notice.dataset.tone;
   notice.setAttribute('role', isError ? 'alert' : 'status');
   delete notice.dataset.vacated;
-  delete notice.dataset.copyFailure;
   notice.inert = false;
   notice.removeAttribute('aria-hidden');
   notice.hidden = false;
-  output.scrollTop = 0;
-  if (!isError && !output.querySelector('a')) wiState.noticeTimer = setTimeout(() => { notice.hidden = true; }, 6000);
 }
 
 export function closeOperationNotice() {
   clearTimeout(wiState.noticeTimer);
+  wiState.operationResult = null;
+  dropFailures(failure => failure.page);
   byId('operation-notice').hidden = true;
   const returnTarget = wiState.noticeOrigin?.isConnected && !wiState.noticeOrigin.disabled ? wiState.noticeOrigin : byId('refresh-button');
   if (returnTarget === byId('refresh-button')) focusRefreshButton();
@@ -235,36 +367,34 @@ function topmostDialog() {
 }
 
 // unanswered: 書き込みの応答が届かなかった時に、失敗の文の代わりに出す文。 pyfltr: allow-comment
-export function deliverOperationFailure(error, {prefix = '', recovery = '', inputMode = '', unanswered = ''} = {}) {
+// staleRecovery: 開いている詳細が最新でない間だけ、`recovery`の代わりに添える文。ほかは`reportFailure`と同じ。 pyfltr: allow-comment
+export function deliverOperationFailure(error, {
+  prefix = '', recovery = '', staleRecovery = recovery, unanswered = '', ...failure
+} = {}) {
   if (unanswered && error.status === undefined && error.wiReason !== undefined) {
-    deliverOperationMessage(unanswered, true, [], {inputMode});
+    deliverOperationMessage(unanswered, true, [], failure);
     return;
   }
   if (error.outcomeUnknown) prefix = '';
-  const message = topmostDialog()?.id === 'detail-dialog'
-    ? detailFailureMessage(error, prefix, recovery)
-    : `${prefix}${error.message}${recovery}`;
-  deliverOperationMessage(message, true, [], {inputMode});
+  const text = added => topmostDialog()?.id === 'detail-dialog'
+    ? detailFailureMessage(error, prefix, added)
+    : `${prefix}${error.message}${added}`;
+  deliverOperationMessage(text(recovery), true, [], {staleMessage: text(staleRecovery), ...failure});
 }
 
-export function deliverOperationMessage(message, isError = false, filenames = [], {inputMode = ''} = {}) {
-  const dialog = topmostDialog();
-  if (!dialog) {
-    showToast(message, isError, filenames);
-    return;
-  }
+export function deliverOperationMessage(message, isError = false, filenames = [], failure = {}) {
+  const dialog = noticeDialogName();
   // モーダルはtop layerへ描画されるため、ページに固定した通知は`::backdrop`の下に隠れ、暗く表示されて操作も受け付けない。
   // 開いているダイアログがあるときは、そのダイアログ内の結果表示領域へ配送する。
-  const name = dialog.id.replace(/-dialog$/, '');
-  setTextMessage(`${name}-${isError ? 'alert' : 'status'}`, message, {filenames, inputMode});
-  setTextMessage(`${name}-${isError ? 'status' : 'alert'}`, '');
-}
-
-// 詳細を閉じた後に分かった失敗を、閉じるまで残る操作通知で知らせる。 pyfltr: allow-comment
-// ダイアログを開いている間は操作通知が背面に隠れるため、そのダイアログの中にも出す。 pyfltr: allow-comment
-export function deliverLateFailure(message, filenames) {
-  showToast(message, true, filenames, {target: false});
-  if (topmostDialog()) deliverOperationMessage(message, true, filenames);
+  if (isError) {
+    if (dialog) setTextMessage(`${dialog}-status`, '');
+    // 失敗の文が、最新でない詳細の案内を兼ねる時は、同じ案内を並べない。 pyfltr: allow-comment
+    if (dialog && (failure.staleMessage ?? message) !== message) setTextMessage(`${dialog}-alert`, '');
+    reportFailure(dialog ? message : withLocation(message), {filenames, ...failure});
+  } else if (dialog) {
+    setTextMessage(`${dialog}-alert`, '');
+    setTextMessage(`${dialog}-status`, message, {filenames});
+  } else showToast(message, filenames);
 }
 
 export function openDialog(dialog, origin, focusTarget) {
@@ -282,11 +412,13 @@ export function openDetailDialog(origin) {
   body.scrollTop = 0;
 }
 
-export function closeDialog(dialog, {restoreFocus = true} = {}) {
+// read: ユーザーがダイアログを閉じた時。中に出した失敗を読んだとみなす。 pyfltr: allow-comment
+export function closeDialog(dialog, {restoreFocus = true, read = false} = {}) {
   const wasOpen = dialog.open;
   if (wasOpen) dialog.close();
   const index = wiState.dialogStack.lastIndexOf(dialog.id);
   if (index >= 0) wiState.dialogStack.splice(index, 1);
+  releaseDialogFailures(dialog.id.replace(/-dialog$/, ''), read);
   const origin = wiState.dialogOrigins.get(dialog.id);
   wiState.dialogOrigins.delete(dialog.id);
   if (wasOpen && restoreFocus && origin && typeof origin.focus === 'function') origin.focus();
@@ -294,6 +426,7 @@ export function closeDialog(dialog, {restoreFocus = true} = {}) {
 
 // 入力欄へ戻す時に、ダイアログの上端に留まる警告が欄を覆わない位置まで戻す。 pyfltr: allow-comment
 export function focusBelowAlert(input, alert) {
+  if (input.disabled) return;
   input.focus();
   const covered = alert.getBoundingClientRect().bottom - input.getBoundingClientRect().top;
   const body = input.closest('.dialog-body');

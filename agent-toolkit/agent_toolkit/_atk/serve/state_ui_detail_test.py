@@ -29,6 +29,7 @@ const redisplayed = {
   message: elements['operation-notice-message'].textContent,
   hidden: elements['operation-notice'].hidden
 };
+setGlobalError('');
 const readNotices = [];
 const status = elements['update-status'].querySelector('[role=status]');
 fetchHandler = async () => ({
@@ -61,8 +62,10 @@ fetchHandler = async () => ({
 await reloadFromExternalChange();
 await Promise.resolve();
 failures.push(elements['operation-notice-message'].textContent);
+setGlobalError('');
 deliverOperationMessage('ダイアログ外失敗', true);
 failures.push(elements['operation-notice-message'].textContent);
+setGlobalError('');
 refreshKnownEntries = async () => { throw new Error('初期化失敗'); };
 initializeApp();
 await initialization;
@@ -264,7 +267,7 @@ for (const name of ['detail', 'create', 'delete']) {
     status: elements[`${name}-status`].textContent,
     pageHidden: elements['operation-notice'].hidden
   };
-  closeDialog(elements[`${name}-dialog`]);
+  closeDialog(elements[`${name}-dialog`], {read: true});
 }
 deliverOperationMessage('保存完了', true);
 process.stdout.write(JSON.stringify({

@@ -49,12 +49,8 @@ export const wiState = {
   externalListReloadPending: false,
   pendingListAnnouncement: false,
   detailRefreshRequired: false,
-  // 確認状態の同期が完了しなかった案内。失敗した操作自身のローカル書込みが外部変更として通知され、
-  // 詳細の自動再取得が警告欄を消すため、同じ詳細を開いている間だけ再取得後に同じ案内を表示し直す。
-  // 詳細を閉じるか別の項目を開くと`detailSessionGeneration`が変わり、案内は表示されなくなる。
-  syncIncompleteNotice: null,
   unconfirmedDetailSave: null,
-  // 詳細から送信し、応答を待っている変更操作。項目のファイル名から、押したボタンへの対応。 pyfltr: allow-comment
+  // 詳細から送信し、応答を待っている変更操作。項目のファイル名から、押したボタンと操作の名前への対応。 pyfltr: allow-comment
   detailMutations: new Map(),
   // 開いている詳細の再読込を、操作の応答か詳細の取得を待つ間、保留したか。 pyfltr: allow-comment
   detailReloadDeferred: false,
@@ -77,6 +73,12 @@ export const wiState = {
   dialogOrigins: new Map(),
   dialogStack: [],
   refreshFocusRequested: false,
+  // まだ閉じていない失敗。新しい順に持ち、扱いは`wi_feedback.js`の`reportFailure`が決める。 pyfltr: allow-comment
+  operationFailures: [],
+  // 操作通知に出している、失敗ではない結果。 pyfltr: allow-comment
+  operationResult: null,
+  // ダイアログの結果表示の領域に出している、失敗ではない文。領域のIDから文への対応。 pyfltr: allow-comment
+  dialogMessages: new Map(),
   noticeTimer: null,
   noticeOrigin: null,
   lastFocusedElement: null
@@ -90,7 +92,7 @@ export function repositoryName(value, original = value, names = wiState.repoName
 
 export const entryKey = entry => entry ? entry.filename : '';
 // 開いている項目へ送信中の操作のボタン。なければ`undefined`。 pyfltr: allow-comment
-export const pendingDetailButton = () => wiState.detailMutations.get(entryKey(wiState.currentEntry));
+export const pendingDetailButton = () => wiState.detailMutations.get(entryKey(wiState.currentEntry))?.button;
 export const isPlainPrimaryClick = event =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 export const deleteEntrySnapshot = entry => entry ? JSON.stringify([

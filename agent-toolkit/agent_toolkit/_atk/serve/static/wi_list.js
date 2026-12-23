@@ -11,7 +11,7 @@ import {
   buildQuery, refreshRepositoryDisplays, renderEntries, setDisplayMode
 } from "./wi_list_render.js";
 import {
-  api, setGlobalError
+  api, resolveFailure, setGlobalError
 } from "./wi_feedback.js";
 import {
   renderWaitingNavigation
@@ -189,6 +189,7 @@ export async function loadEntries({announce = false, showLoading = true, timing 
           return item;
         }));
       }
+      resolveFailure('list');
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) {
         // 保存時の照合に使う本文と優先度を、同じ詳細取得の結果にそろえる。 pyfltr: allow-comment
@@ -205,7 +206,7 @@ export async function loadEntries({announce = false, showLoading = true, timing 
     } catch (error) {
       if (generation === wiState.listRequestGeneration) {
         wiState.pendingListAnnouncement = false;
-        if (readFailure(error.status) !== "temporary") setGlobalError(error.message);
+        if (readFailure(error.status) !== "temporary") setGlobalError(error.message, 'list');
         else reportTemporaryListError(visibleClearOrigin);
       }
       return wiState.entries;

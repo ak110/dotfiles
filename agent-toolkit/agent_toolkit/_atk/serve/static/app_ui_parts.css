@@ -442,8 +442,27 @@
     flex: 1;
     min-inline-size: 0;
     max-block-size: 30svh;
+    padding-inline-end: var(--space-1);
     overflow-y: auto;
     overflow-wrap: anywhere;
+    scrollbar-color: currentcolor transparent;
+  }
+  /* 1つの枠に並べる知らせ。失敗の枠に入る、失敗ではない結果は面の色で分ける。 pyfltr: allow-comment */
+  .ui-toast-item { display: block; }
+  .ui-toast-item + .ui-toast-item {
+    margin-block-start: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid currentcolor;
+  }
+  .ui-toast[data-tone="error"] .ui-toast-result {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-small);
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+  .ui-toast[data-tone="error"] .ui-toast-result + .ui-toast-item {
+    padding-block-start: 0;
+    border-block-start: 0;
   }
   .ui-toast-close {
     display: inline-grid;

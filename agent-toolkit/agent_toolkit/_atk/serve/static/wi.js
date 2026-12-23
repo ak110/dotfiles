@@ -8,7 +8,7 @@ import {
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
-  api, closeOperationNotice, keepOperationNoticeSpace, runPending, setGlobalError, setTextMessage
+  api, closeOperationNotice, keepOperationNoticeSpace, resolveFailure, runPending, setGlobalError, showCopyFailure
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -50,6 +50,7 @@ async function synchronizeAndLoad() {
       let syncFailure = null;
       try {
         await api('/api/sync', {method: 'POST', body: JSON.stringify(payload), timing, timeoutMs: 300_000});
+        resolveFailure('sync');
       } catch (error) {
         syncFailure = error;
         syncFailed = true;
@@ -59,7 +60,7 @@ async function synchronizeAndLoad() {
       if (!isCurrentUserListOperation(operation)) return;
       await loadEntries({announce: true, timing});
       if (!isCurrentUserListOperation(operation)) return;
-      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`);
+      if (syncFailure) setGlobalError(`${syncFailure.outcomeUnknown ? '' : 'Git同期に失敗しました。 '}${syncFailure.message}`, 'sync');
     }));
   } finally {
     endUserListOperation(operation);
@@ -189,7 +190,7 @@ function bindEvents() {
   const detailFilename = () => byId('detail-filename').textContent;
   bindCopyButton(byId('detail-copy'), {
     key: 'detail', label: detailFilename, read: detailFilename, status: byId('detail-announcement'),
-    fail: message => setTextMessage('detail-alert', message)
+    fail: showCopyFailure
   });
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });
   byId('refresh-button').addEventListener('click', synchronizeAndLoad);
@@ -282,9 +283,9 @@ function bindEvents() {
   byId('create-form').addEventListener('input', () => { storeCreateDraft(); });
   byId('create-branch').addEventListener('change', () => { delete byId('create-branch').dataset.wanted; });
   byId('delete-form').addEventListener('submit', deleteEntry);
-  attachDialogCloseHandlers('detail-dialog', 'detail-close-button', closeDetailDialog);
+  attachDialogCloseHandlers('detail-dialog', 'detail-close-button', () => closeDetailDialog({read: true}));
   attachDialogCloseHandlers('create-dialog', 'create-close-button', closeCreateDialog);
-  attachDialogCloseHandlers('delete-dialog', 'delete-close-button', closeDeleteDialog);
+  attachDialogCloseHandlers('delete-dialog', 'delete-close-button', () => closeDeleteDialog({read: true}));
 }
 
 let initialization = Promise.resolve();
