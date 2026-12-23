@@ -252,7 +252,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi record-observation": {
         "summary": "反映後の観測の再開記録を保存する",
-        "description": "反映後の観測の再開記録を保存する。\n\n目的: 公開後の確認だけが残るAWIを、後の担当が観測から再開できるようにする。\n利用場面: 延期adoptの統合の前。観測先への反映を確かめたとき。観測の時刻や期限が変わったとき。観測で未達が分かり、再実装へ戻すとき。\n対象と出力: 値をAWIのfrontmatterの`observation`へ保存し、本文の`## 反映後の観測の再開記録`を値から作った表示に置き換えてcommit・pushする。前の表示は添付（history.md）に残る。再開の判定と画面の表示は値だけを読み、本文の書き方に左右されない。\n前提: 対象はinbox・processing・holdのAWIであること。初回は`--commit`・`--remaining-file`・`--earliest`・`--deadline`・`--plan`を指定する。2回目からは変わった値だけを指定し、ほかは前の値を保つ。`--commit`を変えると前の反映と待機の記録を外す。`--resume=reimplement`では`--remaining-file`へ観測commit・未達条件・操作・実結果・証拠の所在を書く。\n復元・後始末: 前の値はprivate-notesのGit履歴に残る。",
+        "description": "反映後の観測の再開記録を保存する。\n\n目的: 公開後の確認だけが残るAWIを、後の担当が観測から再開できるようにする。\n利用場面: 反映後の確認だけが残るWI（延期adopt）を統合する前。観測先への反映を確かめたとき。観測の時刻や期限が変わったとき。観測で未達が分かり、再実装へ戻すとき。\n対象と出力: 値をAWIのfrontmatterの`observation`へ保存し、本文の`## 反映後の観測の再開記録`を値から作った表示に置き換えてcommit・pushする。前の表示は添付（history.md）に残る。再開の判定と画面の表示は値だけを読み、本文の書き方に左右されない。\n前提: 対象はinbox・processing・holdのAWIであること。初回は`--commit`・`--remaining-file`・`--earliest`・`--deadline`・`--plan`を指定する。2回目からは変わった値だけを指定し、ほかは前の値を保つ。`--commit`を変えると前の反映と待機の記録を外す。`--resume=reimplement`では`--remaining-file`へ観測commit・未達条件・操作・実結果・証拠の所在を書く。\n復元・後始末: 前の値はprivate-notesのGit履歴に残る。",
         "epilog": "実行例:\n\n  atk wi record-observation <WIのファイル名> --commit=<完全OID> --remaining-file=<残る条件のファイルの絶対パス> --earliest=unknown --deadline=2026-12-30T12:00+09:00 --plan=計画なし\n  atk wi record-observation <WIのファイル名> --reflected-head=<公開済みの完全OID> --reflected-at=2026-12-23T09:00+09:00 --reflected-result='公開の記録の所在と版' --no-wait\n  atk wi record-observation <WIのファイル名> --resume=reimplement --remaining-file=<未達の内容のファイルの絶対パス>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi set-dependencies": {
@@ -477,7 +477,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk lane delete": {
         "summary": "使い終えたレーン資源を割当ごとに判定して回収する",
         "description": "使い終えたレーン資源を割当ごとに判定して回収する。\n\n使い終えたレーンの作業ツリー・branch・登録を片付ける。利用中の資源、処理中のWIがある割当、統合先から辿れない成果は残し、理由を`retained`に示す。\n使う形: `--list --summary`で確かめ（削除しない）、`--lane <割当>`で1件を回収する。同じ名前が複数あれば`--repo`か`--record`で1件に限る。未回収があると終了1、入力不正は2。\n失うもの: 通常の回収は、成果が統合先にあると確かめた後、作業ツリーに残る変更・生成物・中断したGit操作も消す。`--discard`は不要と確定した割当の指定で、未統合の成果も捨て、未処置のWIをinboxへ戻す。戻せないので、先に成果が要らないことを確かめる。\n残るもの: 稼働中の担当、主・統合先の作業ツリー、upstreamのあるbranchはどの指定でも消さない。途中で失敗しても同じ操作で続けられる。",
-        "epilog": "実行例:\n\n  atk lane delete --lane lane-01\n  atk lane delete --lane lane-01 --repo <統合先worktreeの絶対パス> --discard\n  atk lane delete --list\n  atk lane delete --list --summary --repo <統合先worktreeの絶対パス>\n  atk lane delete --lane lane-01 --handoff-observation <延期adoptのWI>",
+        "epilog": "実行例:\n\n  atk lane delete --lane lane-01\n  atk lane delete --lane lane-01 --repo <統合先worktreeの絶対パス> --discard\n  atk lane delete --list\n  atk lane delete --list --summary --repo <統合先worktreeの絶対パス>\n  atk lane delete --lane lane-01 --handoff-observation <反映後の確認だけが残るWI>",
     },
     "atk lane recover": {
         "summary": "部分統合済みのレーンを中断して番号を空ける",

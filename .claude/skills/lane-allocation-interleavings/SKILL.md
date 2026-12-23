@@ -1,5 +1,5 @@
 ---
-verified-digest: b9a6ec06b594bd50104823d59ca4cfd170e4196ed8bc4b8a1855d19916dcfc37
+verified-digest: ebca74f188e70249fa37ed523fc9490411001acc8eb718a078eb48aecbe8b651
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
