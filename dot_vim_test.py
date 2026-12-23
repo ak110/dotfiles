@@ -53,3 +53,22 @@ def test_failed_sudo_write_keeps_buffer_modified(tmp_path: pathlib.Path, sudo_ex
     )
     assert (tmp_path / "modified").read_text(encoding="utf-8").strip() == modified
     assert target.read_text(encoding="utf-8") == ("before\n" if sudo_exit else "after\n")
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "cp932", "euc-jp", "iso-2022-jp"])
+def test_appending_japanese_keeps_file_encoding(tmp_path: pathlib.Path, encoding: str) -> None:
+    before = "設定の一覧\n" if encoding != "utf-8" else "# 値\n"
+    target = tmp_path / "note.txt"
+    target.write_bytes(before.encode(encoding))
+    _vim(
+        tmp_path,
+        str(SOURCE / "dot_vimrc"),
+        str(target),
+        "-c",
+        "call append('$', '追記')",
+        "-c",
+        "write",
+        "-c",
+        "qall!",
+    )
+    assert target.read_bytes().decode(encoding) == before + "追記\n"
