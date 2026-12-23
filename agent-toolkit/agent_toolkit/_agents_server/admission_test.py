@@ -403,3 +403,16 @@ def test_orchestrator_is_neither_counted_nor_queued_at_full_limit(tmp_path: path
         (await asyncio.wait_for(queued, timeout=10)).release()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.asyncio
+async def test_cancelled_request_is_refused_even_without_a_limit(tmp_path: pathlib.Path) -> None:
+    """中断と重なった追送は、上限がなくても会話を開き直さない。  pyfltr: allow-comment"""
+    gone = asyncio.Event()
+    gone.set()
+    token = admission.CALLER_GONE.set(gone)
+    try:
+        with pytest.raises(admission.CallerGone):
+            await admission.acquire(None, limit=admission.Limit(None, "試験"), state_root=tmp_path)
+    finally:
+        admission.CALLER_GONE.reset(token)

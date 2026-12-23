@@ -220,6 +220,89 @@ async def test_kill_stops_a_send_that_is_reopening_the_conversation(
         await ended(agent_id)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True])
+@pytest.mark.parametrize("seats", [0, 1])
+async def test_kill_saved_before_the_process_starts_cancels_the_send(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, seats: int, stop: bool
+) -> None:
+    _seats(monkeypatch, None)
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_agent(manager, caller, Legacy()))["session_id"]
+        await ended(agent_id)
+        place.release.clear()
+        place.takes = False
+        _seats(monkeypatch, seats)
+        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        await until(lambda: _open_kinds(agent_id) == ["send"])
+        stopping = asyncio.create_task(mcp_tools.kill(agent_id, stop=stop))
+        await until(lambda: _open_kinds(agent_id) == ["send", "interrupt"])
+        place.takes = True
+        place.ensure()
+        await stopping
+        with pytest.raises(ActionableError, match="message was not delivered"):
+            await sending
+        await ended(agent_id)
+    assert len(place.prompts) == 1
+
+
+@pytest.mark.asyncio
+async def test_kill_of_an_ended_agent_is_answered_before_the_next_turn_ends(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    place.release.set()
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_agent(manager, caller, Legacy()))["session_id"]
+        await ended(agent_id)
+        place.release.clear()
+        place.takes = False
+        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        await until(lambda: _open_kinds(agent_id) == ["interrupt"])
+        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        await until(lambda: _open_kinds(agent_id) == ["interrupt", "send"])
+        place.takes = True
+        place.ensure()
+        assert (await stopping)["status"] == "completed"
+        assert (await sending)["delivery"] == "reply_started"
+        place.release.set()
+        await ended(agent_id)
+
+
+@pytest.mark.asyncio
+async def test_send_after_a_kill_during_the_start_is_delivered(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """起動の途中の中断は、次の追送を取り消さない。  pyfltr: allow-comment"""
+    starting, opened = threading.Event(), threading.Event()
+    start = runner_support.Engine.start
+
+    async def slow(*args: Any, **options: Any) -> Any:
+        starting.set()
+        await asyncio.to_thread(opened.wait)
+        return await start(*args, **options)
+
+    monkeypatch.setattr(runner_support.Engine, "start", slow)
+    _seats(monkeypatch, 5)
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        launch = asyncio.create_task(start_agent(manager, caller, Legacy()))
+        await until(starting.is_set)
+        (row,) = agents_db.rows()
+        agent_id = row["session_id"]
+        stopping = asyncio.create_task(mcp_tools.kill(agent_id))
+        await until(lambda: "interrupt" in _open_kinds(agent_id))
+        await asyncio.sleep(
+            runner.POLL_SECONDS * 3
+        )  # 会話が開く前に、担当のプロセスが中断の依頼を読む。  # pyfltr: allow-comment
+        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        await until(lambda: "send" in _open_kinds(agent_id))
+        opened.set()
+        await asyncio.gather(launch, stopping)
+        assert (await sending)["delivery"] == "reply_started"
+        place.release.set()
+        await ended(agent_id)
+
+
 def _open_kinds(agent_id: str) -> list[str]:
     with agents_db.connect() as connection:
         return [row["kind"] for row in agents_db.open_requests(connection, agent_id)]

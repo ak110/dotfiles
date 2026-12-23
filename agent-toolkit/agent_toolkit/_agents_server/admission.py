@@ -69,6 +69,9 @@ AGENT: contextvars.ContextVar[str | None] = contextvars.ContextVar("admission_ag
 """許可を待つ担当のID。担当のプロセスが設定し、再開を待つ担当を稼働中と数えないために使う。  pyfltr: allow-comment"""
 
 
+_GONE = "依頼元が起動の許可を待つ間に応答を待たなくなったため、担当を起動していない"
+
+
 class CallerGone(Exception):
     """許可を待つ間に依頼元が応答を待たなくなったため、起動しなかった。  pyfltr: allow-comment"""
 
@@ -256,6 +259,9 @@ async def acquire(
     model_type: str | None = None,
 ) -> Admission:
     limit = await asyncio.to_thread(configured_limit) if limit is None else limit
+    gone = CALLER_GONE.get()
+    if gone is not None and gone.is_set():
+        raise CallerGone(_GONE)
     if limit.value is None or exempt(model_type):
         return Admission(None, 0.0, limit)
     directory = admission_directory(state_root)
@@ -267,13 +273,12 @@ async def acquire(
             ticket,
             {"pid": os.getpid(), "host_session_id": host_session_id, "agent_id": agent_id, "requested_at": time.time()},
         )
-    gone = CALLER_GONE.get()
     deadline = DEADLINE.get()
     ends = None if deadline is None else deadline.when()
     try:
         while True:
             if gone is not None and gone.is_set():
-                raise CallerGone("依頼元が起動の許可を待つ間に応答を待たなくなったため、担当を起動していない")
+                raise CallerGone(_GONE)
             if deadline is not None and ends is not None:
                 deadline.reschedule(ends + time.monotonic() - started)
             with _locked(directory):
