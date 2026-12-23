@@ -3,6 +3,7 @@ import collections.abc
 import json
 import pathlib
 import subprocess
+import sys
 
 import pytest
 
@@ -243,6 +244,44 @@ class TestRewriteSettingsExtraKnownEntry:
         assert result is True
         data = json.loads(settings.read_text(encoding="utf-8"))
         assert data["extraKnownMarketplaces"][_claude_common.MARKETPLACE_NAME]["source"]["source"] == "directory"
+
+    @pytest.mark.parametrize(
+        "before",
+        [
+            "",
+            '"extraKnownMarketplaces": {}, ',
+            '"extraKnownMarketplaces": {"%s": {"source": {"source": "github", "repo": "ak110/dotfiles"}}}, ',
+            '"extraKnownMarketplaces": {"%s": {"source": {"source": "directory", "path": "/old"}}}, ',
+        ],
+        ids=["absent", "empty", "github", "directory"],
+    )
+    def test_keeps_link_permissions_and_comments(
+        self, before: str, tmp_path: pathlib.Path, marketplace_paths: tuple[pathlib.Path, pathlib.Path]
+    ) -> None:
+        _known, settings = marketplace_paths
+        shared = tmp_path / "shared.json"
+        shared.write_text(
+            "{\n  // ユーザーのメモ\n  " + before.replace("%s", _claude_common.MARKETPLACE_NAME) + '"other": true\n}\n',
+            encoding="utf-8",
+        )
+        shared.chmod(0o644)
+        try:
+            settings.symlink_to(shared)
+        except OSError as exc:
+            pytest.skip(f"実リンク作成権限なし: {exc}")
+
+        assert _claude_marketplace._rewrite_settings_extra_known_entry(tmp_path / "release")
+
+        assert settings.is_symlink()
+        assert sys.platform == "win32" or shared.stat().st_mode & 0o777 == 0o644
+        source, data = _common.read_settings(shared)
+        assert source is not None and "// ユーザーのメモ" in source
+        assert data == {
+            "other": True,
+            "extraKnownMarketplaces": {
+                _claude_common.MARKETPLACE_NAME: {"source": {"source": "directory", "path": str(tmp_path / "release")}}
+            },
+        }
 
 
 class TestRefreshMarketplace:

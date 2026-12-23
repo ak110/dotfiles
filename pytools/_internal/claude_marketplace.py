@@ -331,14 +331,24 @@ def _rewrite_settings_extra_known_entry(dotfiles_root: Path) -> bool:
     path = _SETTINGS_JSON_PATH
     if not path.exists():
         return True
-    data = common.load_json_dict(path, tag="marketplace", encoding="utf-8-sig")
-    if data is None:
+    try:
+        source, original = common.read_settings(path)
+    except (OSError, ValueError) as error:
+        logger.info(
+            log_format.format_status("marketplace", f"設定を読めないため登録を書き換えない: {error}"), extra=log_format.SHOW
+        )
         return False
-    extra = data.get("extraKnownMarketplaces")
-    if not isinstance(extra, dict):
-        extra = {}
-        data["extraKnownMarketplaces"] = extra
-    cast("dict[str, object]", extra)[claude_common.MARKETPLACE_NAME] = {
-        "source": {"source": "directory", "path": str(dotfiles_root)},
-    }
-    return common.atomic_write_json(path, data, tag="marketplace", preserve_bom=True)
+    key, name = "extraKnownMarketplaces", claude_common.MARKETPLACE_NAME
+    registered = original.get(key)
+    extra = registered if isinstance(registered, dict) else {}
+    entry = {"source": {"source": "directory", "path": str(dotfiles_root)}}
+    return common.write_settings_hybrid(
+        path,
+        original,
+        original | {key: extra | {name: entry}},
+        tag="marketplace",
+        source=source,
+        preserve_bom=True,
+        check_source=True,
+        owned=(key, name) if name in extra else (key,),
+    )

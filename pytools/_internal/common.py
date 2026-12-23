@@ -556,13 +556,16 @@ def _collect_value_only_updates(
     original: object,
     updated: object,
     path: tuple[str | int, ...] = (),
+    owned: tuple[str, ...] | None = None,
 ) -> dict[Sequence[str | int], object] | None:
+    if path == owned:
+        return {} if json_values_equal(original, updated) else {path: updated}
     if isinstance(original, dict) and isinstance(updated, dict):
         if original.keys() != updated.keys():
             return None
         result: dict[Sequence[str | int], object] = {}
         for key, value in original.items():
-            sub = _collect_value_only_updates(value, updated[key], (*path, key))
+            sub = _collect_value_only_updates(value, updated[key], (*path, key), owned)
             if sub is None:
                 return None
             result.update(sub)
@@ -622,8 +625,12 @@ def write_settings_hybrid(
     source: str | None = None,
     preserve_bom: bool = False,
     check_source: bool = False,
+    owned: tuple[str, ...] | None = None,
 ) -> bool:
-    """ユーザーの設定を書き換える。リンクはリンク先へ書き、既存のファイルの権限とコメントを保つ。  pyfltr: allow-comment"""
+    """ユーザーの設定を書き換える。リンクはリンク先へ書き、既存のファイルの権限とコメントを保つ。
+
+    `owned`のパスの値は、キーの構成が変わってもその値だけを置き換え、他の場所のコメントを保つ。  pyfltr: allow-comment
+    """
     path = link_destination(path)
     mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
     expected = source.encode("utf-8") if source is not None else None
@@ -657,7 +664,7 @@ def write_settings_hybrid(
             source = _insert_root_settings(source, additions, has_members=bool(original))
             original = original | additions
     if source is not None or (not check_source and path.exists()):
-        updates = _collect_value_only_updates(original, data)
+        updates = _collect_value_only_updates(original, data, owned=owned)
         if updates is not None:
             with contextlib.suppress(KeyError, IndexError, TypeError, ValueError):
                 if source is None:
