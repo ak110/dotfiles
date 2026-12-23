@@ -13,7 +13,6 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_integration_steps, lane_records
@@ -117,68 +116,14 @@ def _candidates(flow: _Flow, name: str, *, initial: bool = True) -> pathlib.Path
     return path
 
 
-def _judgment(flow: _Flow, name: str, assignments: dict[str, str]) -> pathlib.Path:
-    """選定担当の意味判断（割当）だけを書く。
-
-    鮮度・N・上限などは後段のCLIが候補原本から確定する。  pyfltr: allow-comment
-    """
-    document = {"選定": [{"WI": wi, "レーン": lane} for wi, lane in assignments.items()]}
-    path = flow.tmp / f"{name}.yaml"
-    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-    return path
-
-
 def _stem(flow: _Flow, wi: str) -> str:
     return flow.titles[wi]
 
 
-_PICK_WI_CHECK = ("run-script", "pick-wi-check", "--")
-
-
-def _generate(flow: _Flow, assignments: dict[str, str], *, start: bool = True) -> tuple[pathlib.Path, str]:
-    candidates = _candidates(flow, "initial")
-    selection = flow.tmp / "pick-wi.yaml"
-    judgment = _judgment(flow, "judgment", assignments)
-    values = {
-        "<判断入力YAMLの絶対パス>": str(judgment),
-        "<候補JSONLの絶対パス>": str(candidates),
-        "<選定原本の保存先の絶対パス>": str(selection),
-        "<対象worktreeの絶対パス>": str(flow.repo),
-    }
-    argv, _ = _help_example(flow, _PICK_WI_CHECK, values, marker="--generate")
-    out = flow.ok(*argv)
-    if start:
-        flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
-    return selection, out
-
-
-def _merge(
-    flow: _Flow, selection: pathlib.Path, assignments: dict[str, str], name: str, *, limit: bool = True, start: bool = True
-) -> tuple[int, str, str]:
-    """`pick-wi-check --merge -`の形で、追加の意味判断を標準入力から渡す。
-
-    `limit`では、巡回のオーケストレーターが明示したWIだけを足す起動と同じく、追加するWIを`--wi`で限定する。
-    pyfltr: allow-comment
-    """
-    candidates = _candidates(flow, name, initial=False)
-    judgment = _judgment(flow, name, assignments)
-    if start:
-        flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
-    values = {
-        "<選定原本の絶対パス>": str(selection),
-        "<取り直した候補JSONLの絶対パス>": str(candidates),
-        "<対象worktreeの絶対パス>": str(flow.repo),
-        "<追加の判断入力YAMLの絶対パス>": str(judgment),
-    }
-    argv, stdin = _help_example(flow, _PICK_WI_CHECK, values, marker="--merge -")
-    assert stdin is not None
-    return flow.atk_with_stdin(stdin, *argv, *(argument for wi in assignments for argument in ("--wi", wi) if limit))
-
-
-def _create_lane(flow: _Flow, selection: pathlib.Path, lane: str) -> dict[str, Any]:
-    out = flow.ok(
-        "lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", lane, "--selection-file", str(selection)
-    )
+def _create_lane(flow: _Flow, lane: str, *wis: str) -> dict[str, Any]:
+    """レーンの割当を`wis`の全件にする。既にあるレーンでは、足りないWIを足し、並べなかったWIを外す。  pyfltr: allow-comment"""
+    names = [argument for wi in wis for argument in ("--wi", wi)]
+    out = flow.ok("lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", lane, *names)
     record = json.loads(out)
     assert record["ready"]
     return record
@@ -290,27 +235,18 @@ def _state(flow: _Flow, wi: str) -> str:
     return match[1]
 
 
-def _rows(selection: pathlib.Path) -> dict[str, dict[str, Any]]:
-    return {row["WI"]: row for row in yaml.safe_load(selection.read_text(encoding="utf-8"))["選定"]}
+def _initial_two_lanes(flow: _Flow) -> tuple[str, list[str]]:
+    """2レーン分の候補（上限2になる11件）を投入し、lane-01に置く1件とlane-02に置く10件を返す。  pyfltr: allow-comment"""
+    return _add_awi(flow, "first"), [_add_awi(flow, f"other{index:02}") for index in range(10)]
 
 
-def _initial_two_lanes(flow: _Flow) -> tuple[str, list[str], pathlib.Path]:
-    """lane-01に1件、lane-02に10件を割り当て、上限B=2の初回選定を公開操作で作る。  pyfltr: allow-comment"""
-    first = _add_awi(flow, "first")
-    others = [_add_awi(flow, f"other{index:02}") for index in range(10)]
-    selection, out = _generate(flow, {first: "lane-01", **dict.fromkeys(others, "lane-02")})
-    assert "N=11、上限B=2" in out
-    return first, others, selection
-
-
-def _one_lane(flow: _Flow) -> tuple[str, pathlib.Path, dict[str, Any], str]:
+def _one_lane(flow: _Flow) -> tuple[str, dict[str, Any], str]:
     """lane-01に1件を割り当て、実装とレビューを済ませた状態を公開操作で作る。  pyfltr: allow-comment"""
     first = _add_awi(flow, "first")
-    selection, _ = _generate(flow, {first: "lane-01"})
-    record = _create_lane(flow, selection, "lane-01")
+    record = _create_lane(flow, "lane-01", first)
     head = _implement(flow, record, first)
     _review(flow, record, first)
-    return first, selection, record, head
+    return first, record, head
 
 
 def _advance_target(flow: _Flow) -> None:

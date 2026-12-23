@@ -1,10 +1,9 @@
-import contextlib
 import hashlib
 import json
 import pathlib
 from typing import Any, Literal, NotRequired, TypedDict
 
-from agent_toolkit._atk import lane_plan_selection, lane_records, plans_save_evidence
+from agent_toolkit._atk import lane_records, plans_save_evidence
 from agent_toolkit._common import next_action, private_notes
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import plans_commit
@@ -142,7 +141,7 @@ def _save_error(key: str, status: plans_save_evidence.SaveState, diagnostic: str
             "計画または付属記録に差があるため、書き換えずに保存先のファイルを、"
             "残っていれば作業側のファイルも保存時の証拠と照合する"
         ),
-    }.get(status, "保存の存否を確定できません。または回収できません。保存先・選定原本・証拠を確認し、同じ統合を再開する")
+    }.get(status, "保存の存否を確定できません。または回収できません。保存先・証拠を確認し、同じ統合を再開する")
     return f"統合の{key}: {diagnostic}。{next_action}。証拠: {evidence}"
 
 
@@ -217,15 +216,7 @@ def finish(
 ) -> str | None:
     try:
         source = _source(args, state.get("plan_saves", {}).get(key))
-        selection_file = record.get("selection_file")
-        with (
-            contextlib.nullcontext(None)
-            if selection_file is None
-            else lane_plan_selection.locked_retarget(pathlib.Path(selection_file), source)
-        ) as retarget:
-            status, diagnostic = plans_save_evidence.status(
-                evidence, source, finish_cleanup=True, local_only=True, before_cleanup=retarget
-            )
+        status, diagnostic = plans_save_evidence.status(evidence, source, finish_cleanup=True, local_only=True)
     except OSError as error:
         return _save_error(key, "unknown", str(error), evidence)
     if status != "local":

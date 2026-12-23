@@ -111,7 +111,7 @@ atk wi record-observation <AWI> --commit <承認HEADに含まれる完全OID> --
 
 更新する時は、変わった値だけを同じコマンドで渡す。
 反映を確かめたら`--reflected-head <実装を含む公開済み完全OID> --reflected-at <時差付きISO 8601> --reflected-result <原本の所在と観測版>`を、待ちがなければ`--no-wait`も渡す。
-公開検収までは`processing`を保ち、自然発生待ちは最終化後に`pick-wi-check`（選定原本なしなら`atk lane delete --lane <割当識別子>`）の`--handoff-observation <WI>`で引き渡す。
+公開検収までは`processing`を保ち、自然発生待ちは最終化後に`atk lane delete --lane <割当識別子> --handoff-observation <WI>`で引き渡す。
 観測だけを残して担当が終了し、`inbox`へ戻ったAWIは、観測できる最も早い時刻まで選定しない。
 時刻が不明なら反映の記録か確認期限を待つ。
 達成時は実装commitを関連付けて採用する。

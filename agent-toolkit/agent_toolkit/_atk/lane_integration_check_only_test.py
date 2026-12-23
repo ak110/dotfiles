@@ -6,17 +6,16 @@ import sys
 from typing import Any
 
 import pytest
-import yaml
 
 from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
-from agent_toolkit._testing.lane_support import _create, _invoke
+from agent_toolkit._testing.lane_support import _create, _invoke, assign_wis
 
 _WI = "20261023-000000-001.md"
 
@@ -24,8 +23,8 @@ _WI = "20261023-000000-001.md"
 def _prepare(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, pathlib.Path]:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     return repo, record, pathlib.Path(record["worktree"]), _write_empty_finalization_manifest(tmp_path)
 
 
@@ -54,7 +53,7 @@ def _unchanged(repo: pathlib.Path, record: dict[str, Any], before: tuple[str, st
 @pytest.mark.parametrize(
     ("rows", "trailer", "expected"),
     [
-        pytest.param([], True, "manifestのWI集合が選定の今回のレーン集合と一致しない", id="wi-set-mismatch"),
+        pytest.param([], True, "manifestのWI集合がlane-01の登録の割当のWI（wis）と一致しない", id="wi-set-mismatch"),
         pytest.param(
             [{"name": _WI, "commands": [["atk", "wi", "adopt", _WI]]}], False, "WI: trailerが無い", id="missing-trailer"
         ),
@@ -382,8 +381,8 @@ def test_local_saved_plan_accepts_clean_crlf_checkout(tmp_path, monkeypatch, cap
 
 @pytest.mark.parametrize("form", ["absolute", "filename", "dated"])
 def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkeypatch, capsys, form: str) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="最終化前")
     root = tmp_path / "claude" / "plans"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root.parent))
@@ -395,7 +394,7 @@ def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkey
         path.write_text("# 計画\n", encoding="utf-8")
         path.with_suffix(".exec-review.tsv").write_text("付属物\n", encoding="utf-8")
     (root / name).with_suffix(".created.json").write_text('{"date":"2026-10-23"}', encoding="utf-8")
-    files = [plan, invalid, plan.with_suffix(".exec-review.tsv"), invalid.with_suffix(".exec-review.tsv"), selected]
+    files = [plan, invalid, plan.with_suffix(".exec-review.tsv"), invalid.with_suffix(".exec-review.tsv")]
     contents = [path.read_bytes() for path in files]
     tracking = wi_entry_files.entry_path(notes, _WI, state="processing")
     wi = tracking.read_bytes()
@@ -449,12 +448,8 @@ def _merge_group_lane(
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, str]:
     """通常adoptと延期adoptの組を1レーンに置き、outsideでは組の1件をレーン外に残す。  pyfltr: allow-comment"""
     repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
-    selected = tmp_path / "selection.yaml"
     notes = tmp_path / "notes"
-    document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-    document["追加WI"] = [_DEFERRED]
-    document["選定"].append(dict(document["選定"][0], WI=_DEFERRED))
-    selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    assign_wis(record, _WI, _DEFERRED)
     original = wi_entry_files.entry_path(notes, _WI, state="processing").read_text(encoding="utf-8")
     grouped = original.replace("target_repo:", "merge_branch: handoff/group\ntarget_repo:", 1)
     for name in (_WI, _DEFERRED, *([_OUTSIDE] if outside else [])):

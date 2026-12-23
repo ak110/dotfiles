@@ -48,8 +48,7 @@ CI失敗のコード修正は行わず、即時通知と`CI修正待ち`返却�
 
 ## 出力
 
-オーケストレーターが今回の先行公開に割り当てたWIを公開し、同じ公開OIDでCIの成否が確定したときだけ、`先行公開の証拠: {"repository":"<リポジトリ識別子>","branch":"<実際のpush先ブランチ>"}` の1行を末尾に加える。
-CI成功後の反映中断時も同証拠・`ベースbranchのHEAD`・`CIで検証したcommit`・`CIの結果: CI成功`を残し、dotfilesでは`docs/development/operations-services.md`のホスト別確認結果も`実行した公開工程`へ含める。
+CI成功後の反映中断時も`ベースbranchのHEAD`・`CIで検証したcommit`・`CIの結果: CI成功`を残し、dotfilesでは`docs/development/operations-services.md`のホスト別確認結果も`実行した公開工程`へ含める。
 
 成功時は次の固有形式のみを返す。
 `延期adopt`のうち観測だけが残る項目は`実行した公開工程`に`- 反映後の観測だけが残るAWI: {"対象":"<登録名>","AWI":["<AWIファイル名>"]}`を独立した1行で添える（系統ありは`<登録名>@<系統>`）。

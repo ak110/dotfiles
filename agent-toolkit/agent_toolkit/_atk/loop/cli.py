@@ -32,7 +32,7 @@ from agent_toolkit._atk.loop import (
     state_file,
     supervisor_records,
 )
-from agent_toolkit._atk.wi import formatters, listing_candidates
+from agent_toolkit._atk.wi import formatters, listing_candidates, unattended_returns
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import display_time, prevention_kinds, private_notes, storage_locations
 from agent_toolkit._common.atomic_file import atomic_write
@@ -579,16 +579,18 @@ def cmd_candidates(args: argparse.Namespace, home: pathlib.Path) -> int:
             "レーンの登録を読めないため、割り当て済みのWIも表に含めた",
             next_action="atk lane listで割り当て済みのWIを確かめてから割り当てる",
         )
+    assigned = frozenset().union(*(lanes or {}).values())
     print(
         selection.table(
             runner.root(),
             _own_session(),
             snapshots,
-            frozenset().union(*(lanes or {}).values()),
+            assigned,
             datetime.datetime.now().astimezone(),
             show_all=args.show_all,
         )
     )
+    unattended_returns.warn(snapshots, assigned)
     return 0
 
 

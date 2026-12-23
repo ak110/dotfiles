@@ -24,7 +24,6 @@ from agent_toolkit._testing.process_flow_support import (
     _advance_target,
     _create_lane,
     _Flow,
-    _generate,
     _integrate,
     _manifest,
     _state,
@@ -126,8 +125,7 @@ def _merge_fixture(flow: _Flow, monkeypatch: pytest.MonkeyPatch, request: pytest
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", str(fake.parent), prepend=os.pathsep)
     wis = [_add_awi(flow, title) for title in ("first", "second", "third")]
-    selection, _ = _generate(flow, dict.fromkeys(wis, "lane-01"))
-    merge = _Merge(flow, root, wis, _create_lane(flow, selection, "lane-01"), {}, {}, set())
+    merge = _Merge(flow, root, wis, _create_lane(flow, "lane-01", *wis), {}, {}, set())
     git_repository.run_git(root, "clone", "--quiet", str(flow.repo), str(root / "source"))
     for wi in wis:
         merge.branch(wi, {f"src/{flow.titles[wi]}.py": "1\n"})

@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 _PROBE = (
@@ -29,8 +29,8 @@ def _plan(path: pathlib.Path, target_repo: pathlib.Path) -> pathlib.Path:
 def test_plan_commands_run_in_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], declared: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     inner = tmp_path / "inner"
     git_repository.run_git(repo, "worktree", "add", "--quiet", "--detach", str(inner))

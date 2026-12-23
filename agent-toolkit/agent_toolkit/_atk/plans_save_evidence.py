@@ -5,7 +5,6 @@ import json
 import pathlib
 import re
 import subprocess
-from collections.abc import Callable
 from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import git_sync, plans_bundle, plans_checkout, plans_storage
@@ -168,7 +167,6 @@ def _finish_cleanup(
     notes: pathlib.Path,
     directory: locations.PlanDirectory,
     relative: pathlib.Path,
-    before_cleanup: Callable[[pathlib.Path], None] | None,
     *,
     check_only: bool,
 ) -> None:
@@ -197,16 +195,13 @@ def _finish_cleanup(
             checkout = plans_checkout.read_checkout_record(requested, directory=directory)
             if checkout is not None and checkout[0] != relative:
                 raise ValueError(Check.DATA.explain("保存証拠と取得元が対応しない"))
-        if check_only or before_cleanup is not None:
+        if check_only:
             if _bundle_at(notes, directory, relative, "HEAD") != data["files"]:
                 raise ValueError(Check.DATA.explain("参照更新の前に保存版が変わった"))
             expected_saved = {saved.with_name(name): oid for name, oid in data["files"].items()}
             if problem := _saved_bundle_problem(notes, directory, relative, expected_saved):
                 raise ValueError(Check.DATA.explain(f"保存先の作業ツリーが確認済みの保存版と異なる: {problem}"))
-        if check_only:
             return
-        if before_cleanup is not None:
-            before_cleanup(notes / saved)
         if paths and cleanup["checked_out"]:
             plans_storage.remove_checked_out_working_bundle(paths, snapshots, relative)
         elif paths:
@@ -233,7 +228,6 @@ def status(
     finish_cleanup: bool = False,
     check_cleanup: bool = False,
     local_only: bool = False,
-    before_cleanup: Callable[[pathlib.Path], None] | None = None,
 ) -> tuple[SaveState, str]:
     location = str(evidence)
     try:
@@ -265,7 +259,7 @@ def status(
         if remote == expected or (local_only and local == expected):
             if finish_cleanup or check_cleanup:
                 try:
-                    _finish_cleanup(data, source, notes, directory, relative, before_cleanup, check_only=check_cleanup)
+                    _finish_cleanup(data, source, notes, directory, relative, check_only=check_cleanup)
                 except _WorkingPlanChanged as error:
                     checkout = plans_checkout.read_checkout_record(relative, directory=directory)
                     if checkout is None:

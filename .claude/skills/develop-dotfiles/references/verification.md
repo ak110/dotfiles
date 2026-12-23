@@ -47,7 +47,6 @@
   `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`を変えたら含める。
   それが呼ぶ次の実装も同じ。
   `agent-toolkit/agent_toolkit/_atk/`の`lane*.py`と`wi/`、`agent-toolkit/agent_toolkit/_agents_server/`である。
-  `agent-toolkit/skills/atk-mode/scripts/`の`check_selection*.py`・`selection_*.py`も含む。
 - 役割の新設では`scripts/sync_generated_files_test.py`、`start`の公開入力の受理条件の変更では`agent-toolkit/agent_toolkit/_agents_server`全体を含める。
   会話・委譲の環境変数入力の追加では`agent-toolkit/session_environment_invariant_test.py`を含める。
 - WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、次を実行する。

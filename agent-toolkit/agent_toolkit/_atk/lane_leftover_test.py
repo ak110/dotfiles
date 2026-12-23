@@ -13,7 +13,7 @@ import pytest
 
 from agent_toolkit._common import session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.lane_support import _create, _invoke
+from agent_toolkit._testing.lane_support import _create, _invoke, settle
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -32,7 +32,8 @@ child.wait()
 
 @pytest.fixture
 def worktree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> pathlib.Path:
-    _repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    _repo, record = _create(tmp_path, monkeypatch, capsys)
+    settle(record)
     return pathlib.Path(record["worktree"])
 
 

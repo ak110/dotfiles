@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._atk import lane_integration_steps, lane_report
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 _WI = "20261023-000000-001.md"
@@ -31,8 +31,8 @@ def _reported(
 def test_reports_take_registered_values_from_the_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], ending: str
 ) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     (worktree / _DOCUMENT).parent.mkdir(parents=True)
     (worktree / _DOCUMENT).write_text("# 手順\n", encoding="utf-8")
