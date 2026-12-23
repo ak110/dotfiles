@@ -160,6 +160,8 @@ def test_saved_estimate_is_recalculated_after_a_public_price_is_found(
 
     saved = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**saved, "attempted_at": time.time() - 86_401}), encoding="utf-8")
+    # 直前の保存と更新時刻と大きさが同じになると、読み直しの対象にならない。 pyfltr: allow-comment
+    os.utime(path, ns=(old, old))
     assert cost()["unknown_models"] == {"gpt-9-sol": 1}
     assert len(fetched) == 2
     assert cost()["estimated_usd"] == pytest.approx(4)

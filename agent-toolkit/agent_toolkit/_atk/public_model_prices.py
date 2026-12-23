@@ -19,7 +19,6 @@ import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import model_pricing
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -192,7 +191,11 @@ class PublicPrices:
 
     def request(self, models: Iterable[str]) -> threading.Thread | None:
         """単価のないモデルを見つけた時に呼ぶ。前の取得から1日たっていれば、背景で取得を始める。  pyfltr: allow-comment"""
-        if self._path is None or usage_refresh.refresh_disabled():
+        if self._path is None:
+            return None
+        from agent_toolkit._atk import usage_refresh  # noqa: PLC0415  # 依存の入っていないリモートのホストでは、ここへ来ない
+
+        if usage_refresh.refresh_disabled():
             return None
         prices = self.current()
         missing = missing_names(models, prices)
