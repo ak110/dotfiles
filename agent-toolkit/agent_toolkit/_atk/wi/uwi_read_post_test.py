@@ -75,7 +75,7 @@ def _operate(notes: pathlib.Path, operation: str, read_id: str | None) -> object
 
 
 @pytest.mark.parametrize("operation", ["adopt", "reject", "all", "reply"])
-@pytest.mark.parametrize("change", ["rewritten", "added", "unspecified"])
+@pytest.mark.parametrize("change", ["rewritten", "added", "rewritten-and-added", "unspecified"])
 def test_answer_changed_after_reading_is_shown_and_the_suggested_command_succeeds(
     notes: pathlib.Path, capsys: pytest.CaptureFixture[str], operation: str, change: str
 ) -> None:
@@ -84,6 +84,9 @@ def test_answer_changed_after_reading_is_shown_and_the_suggested_command_succeed
     read_id: str | None = _shown_id(notes, capsys)
     if change == "rewritten":
         _answer(notes, "やはりBで、名前順にしてください")
+    elif change == "rewritten-and-added":
+        _answer(notes, "やはりBで、名前順にしてください")
+        uwi_module.answer_uwi(notes, filename=_UWI, answer="急ぎません")
     elif change == "added":
         uwi_module.answer_uwi(notes, filename=_UWI, answer="やはりBで、名前順にしてください")
     else:

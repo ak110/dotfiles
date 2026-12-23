@@ -697,15 +697,17 @@ def last_user_post(text: str) -> Post | None:
 def unread_user_posts(text: str, read_id: str | None) -> tuple[Post, ...]:
     """`read_id`まで読んだエージェントが、まだ読んでいないユーザーの投稿を返す。
 
-    投稿は書き直すとIDが変わる。IDの指定がないか、もう無いIDなら、最後の投稿を読んでいないものとする。
+    投稿は書き直すとIDが変わる。IDの指定がないか、もう無いIDなら、最後のエージェントの投稿より後を読んでいないものとする。
     pyfltr: allow-comment
     """
     last = last_user_post(text)
     if last is None or last.id == read_id:
         return ()
-    users = [post for post in parse(body_of(text)).posts if post.is_user]
-    index = next((index for index, post in enumerate(users) if post.id == read_id), len(users) - 2)
-    return tuple(users[index + 1 :])
+    posts = parse(body_of(text)).posts
+    index = next((index for index, post in enumerate(posts) if post.id == read_id), None)
+    if index is None:
+        index = max((index for index, post in enumerate(posts) if not post.is_user), default=-1)
+    return tuple(post for post in posts[index + 1 :] if post.is_user) or (last,)
 
 
 def unread_message(filename: str, posts: Sequence[Post]) -> str:
