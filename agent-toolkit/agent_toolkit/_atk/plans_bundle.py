@@ -4,6 +4,7 @@ import contextlib
 import os
 import pathlib
 import re
+from collections.abc import Callable
 
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._common.next_action import recover_from_failure
@@ -121,13 +122,8 @@ def plan_bundle(
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
 ) -> tuple[pathlib.Path, ...]:
     root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
-    parent = (root / relative_main.parent).resolve(strict=False)
-    main = parent / relative_main.name
-    if not parent.is_relative_to(root):
-        raise _wi_web_input.WebInputError(
-            "処理対象WI一覧と付属記録が保存先の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
-        )
-    stem = main.stem
+    main = _resolved_main(root, relative_main, outside="処理対象WI一覧と付属記録が保存先の外を指しています")
+    parent, stem = main.parent, main.stem
     candidates: set[pathlib.Path] = set()
     if main.is_file() and not main.is_symlink():
         candidates.add(main)
@@ -149,34 +145,35 @@ def plan_bundle(
     return tuple(sorted(candidates))
 
 
+def _resolved_main(root: pathlib.Path, relative_main: pathlib.Path, *, outside: str) -> pathlib.Path:
+    parent = (root / relative_main.parent).resolve(strict=False)
+    if not parent.is_relative_to(root):
+        raise _wi_web_input.WebInputError(outside, next_action=PLAN_PATH_NEXT_ACTION)
+    return parent / relative_main.name
+
+
+def _bundle_files(main: pathlib.Path, belongs: Callable[[str], bool]) -> tuple[pathlib.Path, ...]:
+    if not main.is_file() or main.is_symlink():
+        return ()
+    return tuple(
+        sorted(
+            path
+            for path in main.parent.iterdir()
+            if (path == main or belongs(path.name)) and path.is_file() and not path.is_symlink() and not excluded_path(path)
+        )
+    )
+
+
 def working_plan_bundle(
     home: pathlib.Path | str | None,
     relative_main: pathlib.Path,
     *,
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
 ) -> tuple[pathlib.Path, ...]:
-    """`~/.claude/plans`にある現行形式の計画バンドルを返す。"""
     root = _plan_file.working_lists_root(home, directory).resolve(strict=False)
-    parent = (root / relative_main.parent).resolve(strict=False)
-    if not parent.is_relative_to(root):
-        raise _wi_web_input.WebInputError(
-            f"一覧や付属記録が作業先（{root}）の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
-        )
-    main = parent / relative_main.name
-    if not main.is_file() or main.is_symlink():
-        return ()
-    stem = main.stem
-    candidates = tuple(
-        sorted(
-            path
-            for path in parent.iterdir()
-            if (path == main or path.name in {kind.name_for(stem) for kind in _bundle_kinds.STORED_ATTACHMENTS})
-            and path.is_file()
-            and not path.is_symlink()
-            and not excluded_path(path)
-        )
-    )
-    return candidates
+    main = _resolved_main(root, relative_main, outside=f"一覧や付属記録が作業先（{root}）の外を指しています")
+    attachments = {kind.name_for(main.stem) for kind in _bundle_kinds.STORED_ATTACHMENTS}
+    return _bundle_files(main, attachments.__contains__)
 
 
 def current_bundle_contents(contents: dict[str, bytes], main_name: str) -> dict[str, bytes]:
@@ -192,25 +189,8 @@ def saved_plan_bundle(
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
 ) -> tuple[pathlib.Path, ...]:
     root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
-    parent = (root / relative_main.parent).resolve(strict=False)
-    if not parent.is_relative_to(root):
-        raise _wi_web_input.WebInputError(
-            f"一覧や付属記録が保存先（{root}）の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
-        )
-    main = parent / relative_main.name
-    if not main.is_file() or main.is_symlink():
-        return ()
-    stem = main.stem
-    return tuple(
-        sorted(
-            path
-            for path in parent.iterdir()
-            if (path == main or path.name.startswith(f"{stem}."))
-            and path.is_file()
-            and not path.is_symlink()
-            and not excluded_path(path)
-        )
-    )
+    main = _resolved_main(root, relative_main, outside=f"一覧や付属記録が保存先（{root}）の外を指しています")
+    return _bundle_files(main, lambda name: name.startswith(f"{main.stem}."))
 
 
 def bundle_entries_at_ref(

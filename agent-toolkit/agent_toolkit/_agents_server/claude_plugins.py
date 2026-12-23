@@ -26,6 +26,7 @@ from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import (
     host_homes,
+    json_file,
     plugin_manifest,
     private_directory,
     process_tree,
@@ -229,11 +230,8 @@ def _published_directory_install(source: Path, installed: Path, marketplace_name
     if _directory_family(source) != _directory_family(installed):
         return False
     marketplace = installed.parent.parent.parent
-    try:
-        catalogue = json.loads((marketplace / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return False
-    if not isinstance(catalogue, dict) or not isinstance(name := catalogue.get("name"), str) or name not in marketplace_names:
+    catalogue = json_file.read_object(marketplace / ".claude-plugin/marketplace.json")
+    if catalogue is None or not isinstance(name := catalogue.get("name"), str) or name not in marketplace_names:
         return False
     plugins = catalogue.get("plugins")
     return isinstance(plugins, list) and any(

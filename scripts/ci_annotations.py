@@ -10,13 +10,12 @@ pyfltrの`--output-format=github-annotations`は、出力の順で非失敗の�
 """
 
 import argparse
-import io
 import json
 import pathlib
-import sys
 import typing
 import xml.etree.ElementTree as ET
 
+from agent_toolkit._atk import outcome
 from agent_toolkit._common.json_lines import split_lines
 
 # GitHubは1ステップあたりerrorの注釈を10件まで概要に表示し、超えた分を捨てる。  pyfltr: allow-comment
@@ -126,9 +125,7 @@ def from_junit(text: str) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=("pyfltr", "junit"))
     parser.add_argument("path", type=pathlib.Path)

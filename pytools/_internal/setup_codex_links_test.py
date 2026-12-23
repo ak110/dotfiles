@@ -28,7 +28,7 @@ def test_readlink_failure_does_not_scan_or_replace(monkeypatch, tmp_path: Path, 
 
     monkeypatch.setattr(Path, "readlink", denied)
     monkeypatch.setattr(Path, "resolve", forbidden)
-    monkeypatch.setattr(setup_codex_links, "_remove_link", forbidden)
+    monkeypatch.setattr(setup_codex_links.common, "remove_link_like", forbidden)
     with pytest.raises(OSError) as caught:
         setup_codex_links.sync_directory_link(dest, tmp_path / "target")
     assert caught.value.errno == error_number
@@ -258,8 +258,8 @@ def test_windows_recreates_link_when_junction_like_dangling(
     env: tuple[Path, Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Windows相当環境でリンク切れジャンクション（`is_symlink`は偽だが`_is_link_like`が真）を
-    検出した場合、`_remove_link`実行後に`CreateJunction`を呼ぶこと。"""
+    """Windows相当環境でリンク切れジャンクション（`is_symlink`は偽だが`is_link_like`が真）を
+    検出した場合、`remove_link_like`実行後に`CreateJunction`を呼ぶこと。  pyfltr: allow-comment"""
     dotfiles_root, codex_home = env
     _set_single_link(monkeypatch, "skills/foo", f"{_TOOLKIT_PREFIX}/skills/foo")
     src = dotfiles_root / "agent-toolkit" / "skills" / "foo"
@@ -267,11 +267,11 @@ def test_windows_recreates_link_when_junction_like_dangling(
     dest = codex_home / "skills" / "foo"
 
     monkeypatch.setattr(setup_codex_links.sys, "platform", "win32")
-    monkeypatch.setattr(setup_codex_links, "_is_link_like", lambda path: path == dest)
+    monkeypatch.setattr(setup_codex_links.common, "is_link_like", lambda path: path == dest)
     monkeypatch.setattr(Path, "readlink", lambda path: dotfiles_root / "missing")
 
     calls: list[str] = []
-    monkeypatch.setattr(setup_codex_links, "_remove_link", lambda path: calls.append("remove"))
+    monkeypatch.setattr(setup_codex_links.common, "remove_link_like", lambda path: calls.append("remove"))
 
     fake_winapi = type(sys)("_winapi_fake")
 

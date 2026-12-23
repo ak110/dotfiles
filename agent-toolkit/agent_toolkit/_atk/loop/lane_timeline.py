@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 import json
 import pathlib
 import re
@@ -8,6 +7,7 @@ from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._atk import lane_records, lane_report
 from agent_toolkit._atk.loop import lane_review_rounds
+from agent_toolkit._common import display_time
 
 LANE_INPUT = "レーン識別子"
 EXEC_ROLE = "exec.subagent.md"
@@ -17,15 +17,8 @@ _STEP_DIGEST = re.compile(r"-[0-9a-f]{8}$")
 def stamp_of(value: object) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value) if float(value) > 0 else None
-    if isinstance(value, str) and value:
-        try:
-            parsed = datetime.datetime.fromisoformat(value)
-        except ValueError:
-            return None
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=datetime.UTC)
-        return parsed.timestamp()
-    return None
+    parsed = display_time.parse_or_utc(value)
+    return None if parsed is None else parsed.timestamp()
 
 
 def report_entries(record_path: pathlib.Path, lane: str) -> list[tuple[float, str, pathlib.Path]]:

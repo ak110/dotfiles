@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
-from agent_toolkit._common import claude_settings_sources, env_values, host_homes, runtime_environment, state_paths
+from agent_toolkit._common import claude_settings_sources, env_values, host_homes, json_file, runtime_environment, state_paths
 
 CREDENTIAL_ENV = (
     "ANTHROPIC_API_KEY",
@@ -262,11 +262,7 @@ def subscription_available(
             return False
         return result.returncode == 0 and isinstance(status, dict) and status.get("authMethod") in {"claude.ai", "oauth_token"}
     path = host_homes.claude_config_dir(environment) / ".credentials.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError, UnicodeError:
-        return False
-    oauth = data.get("claudeAiOauth") if isinstance(data, dict) else None
+    oauth = (json_file.read_object(path) or {}).get("claudeAiOauth")
     return isinstance(oauth, dict) and bool(oauth.get("accessToken") or oauth.get("refreshToken"))
 
 
