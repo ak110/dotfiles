@@ -9,8 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import manager, retained_results, status_file
 from agent_toolkit._agents_server.shared_roots import StatusFileIdentity
-from agent_toolkit._atk import config
-from agent_toolkit._common import unavailable_candidates
+from agent_toolkit._atk import candidate_exclusions, config
 
 
 @pytest.mark.parametrize("operation", ["activate", "claim", "candidates"])
@@ -68,7 +67,7 @@ async def test_blocking_waits_do_not_stall_event_loop(
                 monkeypatch.setattr(
                     config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", None, None)]
                 )
-                monkeypatch.setattr(unavailable_candidates, "load_unavailable_candidates", blocking)
+                monkeypatch.setattr(candidate_exclusions, "current_reasons", blocking)
                 await server._resolve_start_candidates("plan", launch_kind="delegate")  # noqa: SLF001
             await heartbeat_task
             assert observed == [True]

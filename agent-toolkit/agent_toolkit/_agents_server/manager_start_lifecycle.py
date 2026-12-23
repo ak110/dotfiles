@@ -48,7 +48,6 @@ from agent_toolkit._common import (
     session_launchers,
     startup_features,
     task_documents,
-    unavailable_candidates,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -191,9 +190,7 @@ def recorded_exclusions(
     モデル一覧で解決する起動はモデルの拒否の記録を外す根拠にしない。
     特典の経路で起動できるGemini系のagyの候補は、サブスクリプションの枯渇の記録で外さない。
     """
-    recorded = unavailable_candidates.load_unavailable_candidates(
-        model_type, launch_kind, now=datetime.datetime.now(datetime.UTC)
-    )
+    recorded = candidate_exclusions.current_reasons(model_type, launch_kind, now=datetime.datetime.now(datetime.UTC))
     return {
         candidate: recorded[candidate]
         for candidate in candidates

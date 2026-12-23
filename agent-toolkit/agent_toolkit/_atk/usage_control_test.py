@@ -17,7 +17,7 @@ from agent_toolkit._atk import (
 )
 from agent_toolkit._common import (
     model_catalog,
-    unavailable_candidates,
+    stop_reasons,
     usage_allocation,
     usage_demand,
     usage_observation,
@@ -397,7 +397,7 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         ("agy", "two", "medium"),
     ]
     for model in ("one", "two"):
-        unavailable_candidates.record_unavailable_candidate(
+        stop_reasons.record(
             "execute", "delegate", ("agy", model, "medium"), "rejected", now=datetime.datetime.now(datetime.UTC)
         )
         if model == "one":
@@ -780,7 +780,7 @@ def test_codex_subscription_from_authenticated_refresh_before_first_launch(tmp_p
 
 def test_claim_exposes_only_connection_specific_available_models(tmp_path, monkeypatch):
     from agent_toolkit._atk import config_stage_models
-    from agent_toolkit._common import unavailable_candidates
+    from agent_toolkit._common import stop_reasons
 
     _seed()
     _write_config(tmp_path, {"codex_payg_weekly_budget_usd": "100", "codex_payg_provider": "metered"})
@@ -788,7 +788,7 @@ def test_claim_exposes_only_connection_specific_available_models(tmp_path, monke
     monkeypatch.setattr(
         model_catalog, "cached", lambda engine: {"new": None, "old": None} if engine == scope else {"new": None}
     )
-    unavailable_candidates.record_unavailable_candidate(
+    stop_reasons.record(
         "execute", "delegate", ("codex", "new", "high"), "modelRejected", scope=scope, now=datetime.datetime.now(datetime.UTC)
     )
     result = usage_control.claim()

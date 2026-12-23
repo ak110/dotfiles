@@ -23,7 +23,7 @@ from agent_toolkit._common import (
     payg_budget,
     payg_spending,
     private_notes,
-    unavailable_candidates,
+    stop_reasons,
     usage_demand,
     usage_forecast,
     usage_observation,
@@ -218,7 +218,7 @@ def model_inputs(
             continue
         for kind in row.connection_refs:
             scope = config_stage_models.connection_scope(engine, kind)
-            rejected = unavailable_candidates.rejected_models(scope)
+            rejected = stop_reasons.rejected_models(scope)
             key = engine if kind == "subscription" else f"{engine}:{kind}"
             if kind != "subscription" and engine != "claude":
                 catalogs[key] = config_stage_models.connection_catalog(engine, kind, fetch=False)

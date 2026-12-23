@@ -4,15 +4,12 @@ import datetime
 import functools
 import logging
 import shutil
-import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
-from agent_toolkit._agents_server import codex_weekly_reserve
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import (
-    antigravity_usage,
     candidate_exclusions,
     claude_connection,
     codex_connection,
@@ -21,7 +18,8 @@ from agent_toolkit._atk import (
     config_settings,
     payg_launch,
 )
-from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates, usage_forecast
+from agent_toolkit._common import claude_quota_guard, codex_models, usage_forecast
+lazy from agent_toolkit._agents_server import launch_admission
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
 
@@ -92,7 +90,7 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
             resolved_by_original = dict(resolved)
             candidates = [resolved_by_original.get(candidate, candidate) for candidate in candidates]
         recorded = await run_file_operation(
-            unavailable_candidates.load_unavailable_candidates,
+            candidate_exclusions.current_reasons,
             model_type,
             session.launch_kind,
             now=datetime.datetime.now(datetime.UTC),
@@ -178,41 +176,19 @@ def session_new_work(session: SessionState) -> bool:
 
 
 def _engine_pass1_available(engine: str, model_type: str, *, model: str | None = None, new_work: bool = False) -> bool:
-    if engine == "codex":
-        margin = config.codex_reserve_margin()
-        reserve = None if margin is None else codex_reserve.observed(margin_percent=margin)
-        if reserve is not None and reserve.reached:
+    """従量課金を使わない巡で起動できるか。接続の有無のほかは、起動と同じ`judge`で決める。  pyfltr: allow-comment"""
+    if engine == "codex" and codex_connection.managed():
+        entries = codex_connection.provider_entries(codex_connection.role_of(model_type), payg_mode="exclude")
+        if not any(kind == "subscription" for kind, _ in entries):
             return False
-        # 起動前の検査が止めるCodexを「起動できる他候補」に数えると、従量課金へ移れずに止まる。  # pyfltr: allow-comment
-        if (
-            codex_weekly_reserve.subscription_first(codex_connection.role_of(model_type))
-            and codex_weekly_reserve.blocking_limit() is not None
-        ):
-            return False
-        if codex_connection.managed():
-            return any(
-                kind == "subscription"
-                for kind, _ in codex_connection.provider_entries(codex_connection.role_of(model_type), payg_mode="exclude")
-            )
-        return True
     if engine == "claude":
-        role: Literal["orchestrate", "delegate"] = "orchestrate" if model_type == "orchestrate" else "delegate"
-        choices = claude_connection.candidates(role, payg_mode="exclude").connections
-        if not choices:
+        role = "orchestrate" if model_type == "orchestrate" else "delegate"
+        if not claude_connection.candidates(role, payg_mode="exclude").connections:
             return False
-        if choices[0].kind == "credits":
-            return True
-        return claude_quota_block(new_work=new_work, model_type=model_type) is None
-    if engine == "agy":
-        # 起動前の検査（`manager_start.check_antigravity_quota`）と同じく、  # pyfltr: allow-comment
-        # 残量0%のサブスクリプションは特典がなければ数えない。  # pyfltr: allow-comment
-        if shutil.which("agy") is None:
-            return False
-        if config_resolution.agy_payment(model) != "subscription":
-            return True
-        exhausted = antigravity_usage.antigravity_exhausted_until(model, now=time.time())
-        return exhausted is None or config_resolution.agy_credits_ready(model)
-    return True
+    if engine == "agy" and shutil.which("agy") is None:
+        return False
+    with config_resolution.payg_mode_scope("exclude"):
+        return launch_admission.judge((engine, model or "", ""), model_type, new_work=new_work).blocked is None
 
 
 def has_other_pass1_candidate(session: SessionState) -> bool:
@@ -227,7 +203,7 @@ def has_other_pass1_candidate(session: SessionState) -> bool:
         return False
     try:
         candidates = config.parse_unresolved_model_candidates(model_type)
-        recorded = unavailable_candidates.load_unavailable_candidates(
+        recorded = candidate_exclusions.current_reasons(
             model_type,
             session.launch_kind,
             now=datetime.datetime.now(datetime.UTC),

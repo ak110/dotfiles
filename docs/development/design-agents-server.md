@@ -349,7 +349,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 - 可用性の失敗の範囲: Codexは`codexErrorInfo`の利用枠超過・流量制限・サーバー側過負荷と、`message`のJSONの`param`が`model`の失敗（`CodexErrorInfo`にモデル不受理の値がなく`other`で届くため）を含める。
   Claudeは`api_error_status`の429と529だけで、モデル不受理は400の自由文で他の不正と区別できず、500はサービス内部の失敗で候補を変えても解決するとは限らないため含めない。
   待機方針に当たるClaudeの利用上限は例外で、同じsessionの解除待ちで扱う（[design-agents-server-runtime.md](design-agents-server-runtime.md)）。
-- 除外の保持: 可用性で終了した採用候補は`model_type`と起動区分の組ごとに1件保持して次の起動の除外に充て、呼び出し側へ除外対象のsession識別子を求めない。
+- 除外の保持: 可用性で終了した採用候補は`model_type`・起動区分・候補ごとに1件保持して次の起動の除外に充て、呼び出し側へ除外対象のsession識別子を求めない（置き場所は[design-agents-server-engines.md](design-agents-server-engines.md)「止めた理由の置き場所」）。
 - 初期化の待機の上限: 子プロセスが生存したまま応答しないと、初期化の待機はbackendの失敗処理では解けず、MCPの呼び出しがホストのアイドル上限まで返らない。
   上限に達した起動は資源を解放して同じ候補で再試行し、次候補へ進めない（初期化へ届かない事象はmodelを変えても起こるため）。
   1回で例外を返す案は一時的な遅延で成立する起動を委譲元の再発行へ委ねるため採らない。

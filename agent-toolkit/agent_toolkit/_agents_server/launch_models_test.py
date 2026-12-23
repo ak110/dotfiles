@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit._agents_server import engine_availability, launch_models, manager
 from agent_toolkit._atk import codex_connection, config_resolution, config_settings, config_stage_models, payg_launch
-from agent_toolkit._common import codex_models, model_catalog, unavailable_candidates, usage_settings
+from agent_toolkit._common import codex_models, model_catalog, stop_reasons, usage_settings
 from agent_toolkit._testing.agents_server_support import FakeBackend, UnavailableStartBackend, _install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
@@ -109,8 +109,8 @@ async def test_rejection_crosses_stage_not_account_or_payment(tmp_path, monkeypa
             assert result["excluded_candidates"][0]["reason"] == "modelRejected"
         assert len(backend.start_calls) == 1
         scope = model_catalog.scope(engine)
-        assert unavailable_candidates.rejected_models(scope) == {"missing"}
-        assert not unavailable_candidates.rejected_models(model_catalog.scope(engine, "payg"))
+        assert stop_reasons.rejected_models(scope) == {"missing"}
+        assert not stop_reasons.rejected_models(model_catalog.scope(engine, "payg"))
         identity["account"] = "bob"
         await owner.start(candidates, "別のアカウント", str(tmp_path))
         assert len(backend.start_calls) == 2
@@ -120,7 +120,7 @@ def test_rejection_lifetime_and_catalog_refresh():
     scope = model_catalog.scope("agy")
     now = datetime.datetime.now(datetime.UTC)
     for name, hours in [("old", 25), ("new", 23)]:
-        unavailable_candidates.record_unavailable_candidate(
+        stop_reasons.record(
             "execute",
             "delegate",
             ("agy", name, "medium"),
@@ -128,9 +128,9 @@ def test_rejection_lifetime_and_catalog_refresh():
             now=now - datetime.timedelta(hours=hours),
             scope=scope,
         )
-    assert unavailable_candidates.rejected_models(scope) == {"new"}
+    assert stop_reasons.rejected_models(scope) == {"new"}
     model_catalog.save(scope, {"new": None}, started=now.timestamp())
-    assert not unavailable_candidates.rejected_models(scope)
+    assert not stop_reasons.rejected_models(scope)
 
 
 def test_model_specific_signal_required():
@@ -234,4 +234,4 @@ async def test_effort_error_at_start_does_not_exclude_model(tmp_path):
         _install_backend(owner, "claude", FakeBackend(owner.sessions, "claude"))
         result = await owner.start("agy:gemini-3.8-flash/medium,claude:sonnet/medium", "調査", str(tmp_path))
         assert result["engine"] == "claude"
-        assert not unavailable_candidates.rejected_models(model_catalog.scope("agy"))
+        assert not stop_reasons.rejected_models(model_catalog.scope("agy"))

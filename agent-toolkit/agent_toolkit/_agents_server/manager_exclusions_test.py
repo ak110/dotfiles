@@ -24,7 +24,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution, usage_refresh
-from agent_toolkit._common import claude_quota_guard, unavailable_candidates
+from agent_toolkit._common import claude_quota_guard, stop_reasons
 from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
@@ -90,9 +90,7 @@ async def test_carried_over_candidate_is_dropped_when_no_candidate_remains(
         assert response["model"] == "only"
         assert available.start_calls == [("only", "high", "delegate")]
         assert "excluded_candidates" not in response
-        assert not unavailable_candidates.load_unavailable_candidates(
-            "plan", "delegate", now=datetime.datetime.now(datetime.UTC)
-        )
+        assert not stop_reasons.load("plan", "delegate", now=datetime.datetime.now(datetime.UTC))
 
 
 @pytest.mark.asyncio
@@ -280,9 +278,9 @@ async def test_late_codex_model_rejection_is_carried_over_to_next_start(
         await asyncio.gather(*delayed.pending)
         assert failed["status"] == "running"
         assert await manager.stop(failed["session_id"]) == {}
-        assert unavailable_candidates.load_unavailable_candidates(
-            "execute", "delegate", now=datetime.datetime.now(datetime.UTC)
-        ) == {("codex", "gpt-6.1-sol", "medium"): "modelRejected"}
+        assert stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC)) == {
+            ("codex", "gpt-6.1-sol", "medium"): "modelRejected"
+        }
         available = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "codex", available)
 
@@ -584,9 +582,7 @@ async def test_payg_pass_retries_a_candidate_excluded_by_record(monkeypatch, tmp
     )
     limit_policies.use(monkeypatch, "claude", wait=policy)
     _exhaust_codex_weekly_reserve()
-    unavailable_candidates.record_unavailable_candidate(
-        "execute", "delegate", claude_candidate, reason, now=datetime.datetime.now(datetime.UTC)
-    )
+    stop_reasons.record("execute", "delegate", claude_candidate, reason, now=datetime.datetime.now(datetime.UTC))
     async with server_manager.AgentsServerManager() as manager:
         claude = _SubscriptionLimitedBackend(manager.sessions, "claude")
         codex = FakeBackend(manager.sessions, "codex")
@@ -613,18 +609,14 @@ async def test_recorded_candidate_is_retried_on_subscription_when_unrecorded_can
     )
     _atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
     _exhaust_codex_weekly_reserve()
-    unavailable_candidates.record_unavailable_candidate(
-        "execute", "delegate", claude_candidate, "429:five_hour", now=datetime.datetime.now(datetime.UTC)
-    )
+    stop_reasons.record("execute", "delegate", claude_candidate, "429:five_hour", now=datetime.datetime.now(datetime.UTC))
     async with server_manager.AgentsServerManager() as manager:
         claude = _SubscriptionLimitedBackend(manager.sessions, "claude", limited=limited)
         codex = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "claude", claude)
         _install_backend(manager, "codex", codex)
         response = await manager.start("execute", "作業", str(tmp_path))
-        remaining = unavailable_candidates.load_unavailable_candidates(
-            "execute", "delegate", now=datetime.datetime.now(datetime.UTC)
-        )
+        remaining = stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC))
         assert claude.payg_modes == ["exclude"]
         assert not codex.start_calls
         if limited:
@@ -650,9 +642,7 @@ async def test_recorded_codex_usage_limit_starts_unrecorded_candidate_first(monk
         "parse_unresolved_model_candidates",
         lambda *_args, **_kwargs: [codex_candidate, ("claude", "opus", "medium")],
     )
-    unavailable_candidates.record_unavailable_candidate(
-        "execute", "delegate", codex_candidate, reason, now=datetime.datetime.now(datetime.UTC)
-    )
+    stop_reasons.record("execute", "delegate", codex_candidate, reason, now=datetime.datetime.now(datetime.UTC))
     async with server_manager.AgentsServerManager() as manager:
         codex = FakeBackend(manager.sessions, "codex")
         claude = FakeBackend(manager.sessions, "claude")
@@ -709,14 +699,12 @@ async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
         await asyncio.gather(*delayed.pending)
         await manager_conversation.wait(manager)
         await asyncio.gather(*manager._candidate_tasks)
-    later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
-        seconds=unavailable_candidates.UNAVAILABLE_CANDIDATES_RETENTION_SECONDS + 60
-    )
-    assert unavailable_candidates.load_unavailable_candidates("plan", "delegate", now=datetime.datetime.now(datetime.UTC))
-    kept = unavailable_candidates.load_unavailable_candidates("plan", "delegate", now=later)
+    later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=stop_reasons.RETENTION_SECONDS + 60)
+    assert stop_reasons.load("plan", "delegate", now=datetime.datetime.now(datetime.UTC))
+    kept = stop_reasons.load("plan", "delegate", now=later)
     assert bool(kept) is kept_until_reset
     reset = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
-    assert not unavailable_candidates.load_unavailable_candidates("plan", "delegate", now=reset)
+    assert not stop_reasons.load("plan", "delegate", now=reset)
 
 
 @pytest.mark.asyncio

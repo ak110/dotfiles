@@ -19,7 +19,7 @@ from agent_toolkit._common import (
     payg_budget,
     payg_spending,
     runtime_environment,
-    unavailable_candidates,
+    stop_reasons,
     usage_allocation,
     usage_forecast,
     usage_observation,
@@ -461,7 +461,7 @@ def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: 
 
 def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
     """明示した候補は置換せず、許可された接続のいずれかで使えるものを残す。 pyfltr: allow-comment"""
-    recorded = unavailable_candidates.load_unavailable_candidates(
+    recorded = candidate_exclusions.current_reasons(
         stage,
         launch_kind or ("write" if stage == "write" else "delegate"),
         now=datetime.datetime.now(datetime.UTC),
@@ -478,7 +478,7 @@ def usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> s
             if kind == "payg" and not config_stage_models.reference(engine, kind):
                 continue
             scope = config_stage_models.connection_scope(engine, kind)
-            rejected = unavailable_candidates.rejected_models(scope)
+            rejected = stop_reasons.rejected_models(scope)
             catalog = config_stage_models.connection_catalog(engine, kind, fetch=False)
             resolved = model
             if catalog is not None:
