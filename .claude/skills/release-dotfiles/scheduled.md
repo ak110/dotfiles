@@ -24,7 +24,11 @@ CI修正の反映待ちならwait_forにorigin/developで待つ修正の完全OI
 1. `git fetch origin develop` の直後の `origin/develop` を上流、統合先HEADを候補とし、両方の完全OIDを記録先に残す。
    統合先HEADが上流と同じか上流の祖先なら、未pushの統合はないので、上流だけを `--upstream-head` に渡す。
 2. 統合先が先行していれば、統合先worktreeを `--work-dir` にして次を実行する。
-   `atk run-script check-lane-publication -- --work-dir <統合先worktree> --repository github.com/ak110/dotfiles --branch develop --base <上流のOID> --candidate <統合先HEADのOID>`
+
+   ```sh
+   atk run-script check-lane-publication -- --work-dir <統合先worktree> --repository github.com/ak110/dotfiles --branch develop --base <上流のOID> --candidate <統合先HEADのOID>
+   ```
+
    終了0で、出力の `commits_without_wi` が0なら、その統合先HEADが含めてよい統合を載せたHEADである。
    終了0だけでは、WIのないcommitを含まないことは分からない。
 3. 許可を受けたOIDとして`merge-pr`工程5の2へ進み、上流を `--upstream-head`、統合先HEADを `--accepted-head` に渡す。

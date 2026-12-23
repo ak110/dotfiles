@@ -17,9 +17,9 @@ from collections.abc import Collection, Mapping
 
 from filelock import Timeout
 
-from agent_toolkit._atk.loop import judgment, selection_low, state_file
+from agent_toolkit._atk.loop import assignment, drain, judgment, periodic, selection_lanes, selection_low, state_file
 from agent_toolkit._atk.wi import filters, listing_candidates, sections, sync
-from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 from agent_toolkit._common import display_time
@@ -41,6 +41,8 @@ TOGETHER = listing_candidates.TOGETHER
 WAITING = listing_candidates.WAITING
 LOW = "low"
 """判断をこの語で始めると、WIの優先度も`low`にする。  pyfltr: allow-comment"""
+ENTRUST = "別の場所に任せる"
+"""判断をこの語で始めると、次のキューの再判定まで割り当ての列から外す。1件につき1回だけ使える。  pyfltr: allow-comment"""
 LEGEND = (
     "印: 〔新〕判断の記録がない、〔変〕判断の後に本文か区別（一括着手可、先行の処理待ちなど）が変わった、"
     "〔済〕判断の後に本文も区別も変わっていない"
@@ -74,6 +76,10 @@ class Record:
     """最後に出した表の、未割当の候補の区別（一括着手可など）。  pyfltr: allow-comment"""
     judged: dict[str, Judged] = dataclasses.field(default_factory=dict)
     revisions: dict[str, str] = dataclasses.field(default_factory=dict)
+    entrusted: dict[str, float] = dataclasses.field(default_factory=dict)
+    """別の場所に任せたWIと、任せた時刻。取りやめた分は0にして残し、2回目を断る。  pyfltr: allow-comment"""
+    kept: dict[str, str] = dataclasses.field(default_factory=dict)
+    """別の場所に任せられない候補と、その理由。  pyfltr: allow-comment"""
 
 
 def read(directory: pathlib.Path) -> Record:
@@ -89,6 +95,8 @@ def read(directory: pathlib.Path) -> Record:
                 for name, row in value["judged"].items()
             },
             {str(name): str(digest) for name, digest in value.get("revisions", {}).items()},
+            {str(name): float(at) for name, at in value.get("entrusted", {}).items()},
+            {str(name): str(reason) for name, reason in value.get("kept", {}).items()},
         )
     except OSError, ValueError, AttributeError, KeyError, TypeError:
         return Record()
@@ -203,6 +211,9 @@ def judge(
             problems.append(f"{name}: {len(text)}文字ある（{TEXT_LIMIT}文字以内）")
         if len(text.splitlines()) > 1:
             problems.append(f"{name}: 改行を含む")
+        repeated = name in record.judged and record.judged[name].text == text
+        if text.startswith(ENTRUST) and not repeated and (reason := record.kept.get(name)):
+            problems.append(f"{name}: {reason}ため、別の場所に任せられない")
     if problems:
         raise InvalidInput(
             "判断を1件も記録していない。" + "、".join(problems),
@@ -213,6 +224,13 @@ def judge(
     judged = {name: row for name, row in record.judged.items() if name not in values}
     removed = sum(not text and name in record.judged for name, text in values.items())
     judged.update({name: Judged(text, now, record.seen[name], record.shown[name]) for name, text in values.items() if text})
+    entrusted = {name: 0.0 if name in values and name not in judged else at for name, at in record.entrusted.items()}
+    for name, text in values.items():
+        if text.startswith(ENTRUST):
+            entrusted[name] = record.entrusted.get(name) or now
+        elif name in entrusted:
+            entrusted[name] = 0.0
+    record = dataclasses.replace(record, entrusted=entrusted)
     requested = {name: record.revisions.get(name, "") for name, text in values.items() if text.startswith(LOW)}
     reasons: dict[str, str] = {}
     prepared: list[pathlib.Path] = []
@@ -239,11 +257,14 @@ class _Row:
     title: str
     mark: str
     judged: Judged | None
+    target: str = ""
 
     @property
     def line(self) -> str:
         note = "" if self.judged is None else f"{display_time.format_display_time(self.judged.at)} {self.judged.text}"
-        return " ".join(part for part in (self.name, self.days, self.labels, self.title, f"〔{self.mark}〕{note}") if part)
+        return " ".join(
+            part for part in (self.name, self.days, self.target, self.labels, self.title, f"〔{self.mark}〕{note}") if part
+        )
 
     @property
     def settled(self) -> bool:
@@ -261,28 +282,31 @@ def _days(name: str, now: datetime.datetime) -> str:
 
 def _row(
     entry: tuple[pathlib.Path, str, str, str, str | None],
-    prerequisites: tuple[str, ...] | None,
-    together: bool,
+    wait: str,
     judged: Judged | None,
     now: datetime.datetime,
+    target: str,
 ) -> _Row:
     path, _repo, text, state, kind = entry
-    parsed = parse_frontmatter(text)
     labels = []
     if (priority := listing_candidates.text_priority(text, kind)) != "normal":
         labels.append(priority)
     if kind == WI_TYPE_UWI:
         labels.append("UWI")
-    if filters.merge_branch(kind, parsed[0] if parsed is not None else {}) is not None:
+    if _is_merge(entry):
         labels.append("マージ用")
-    if state == "processing":
+    if state == WI_STATE_PROCESSING:
         labels.append("再開")
-    if prerequisites is not None:
-        labels.append(f"{TOGETHER if together else WAITING}（{'・'.join(prerequisites)}）")
+    if wait:
+        labels.append(wait)
     label = " ".join(labels)
     same = judged is not None and judged.digest == _digest(text) and _same_distinction(judged.labels, label)
     mark = "新" if judged is None else "済" if same else "変"
-    return _Row(path.name, _days(path.name, now), label, sections.title(text), mark, judged)
+    return _Row(path.name, _days(path.name, now), label, sections.title(text), mark, judged, target)
+
+
+def _is_merge(entry: tuple[pathlib.Path, str, str, str, str | None]) -> bool:
+    return filters.merge_branch(entry[4], (parse_frontmatter(entry[2]) or ({}, ""))[0]) is not None
 
 
 def _unmarked(labels: str) -> str:
@@ -352,6 +376,119 @@ def repository_line(snapshot: RepositorySnapshot, divisions: listing_candidates.
     return f"{target_name(snapshot)}: {repository_summary(divisions, lanes)}"
 
 
+@dataclasses.dataclass(frozen=True)
+class _Table:
+    """全部の対象の候補を、割り当ての列と、列に入れないものに分けた結果。  pyfltr: allow-comment"""
+
+    queue: list[_Row]
+    immediate: list[_Row]
+    """回答済みUWI、マージ用AWI、担当がいない処理中のWI。列を待たずに処置する。  pyfltr: allow-comment"""
+    entrusted: list[_Row]
+    waiting: list[_Row]
+    waiting_for: list[str]
+    following: str
+    kept: dict[str, str]
+
+
+def _arrange(
+    record: Record,
+    snapshots: tuple[RepositorySnapshot, ...],
+    divisions: Mapping[str, listing_candidates.Divisions],
+    directory: pathlib.Path,
+    supervisor_id: str | None,
+    now: datetime.datetime,
+) -> _Table:
+    done = periodic.read_observed(directory)
+    returned = float("inf") if done is None else done.get("queue", 0.0)
+    away = {name for name, at in record.entrusted.items() if at > returned}
+    entries = [
+        (snapshot, entry)
+        for snapshot in snapshots
+        for entry in snapshot.candidates
+        if divisions[snapshot.repository.key].of[entry[0].name] in listing_candidates.UNSELECTED
+    ]
+    immediate = {
+        entry[0].name
+        for _snapshot, entry in entries
+        if entry[4] == WI_TYPE_UWI or entry[3] == WI_STATE_PROCESSING or _is_merge(entry)
+    }
+    prerequisites = {name: names for item in snapshots for name, names in item.readiness.internal_prerequisites}
+    own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id) for item in snapshots}
+    targets = [
+        assignment.Target(
+            item.repository.key,
+            tuple(
+                assignment.Candidate(
+                    entry[0].name,
+                    listing_candidates.text_priority(entry[2], entry[4]),
+                    prerequisites.get(entry[0].name, ()),
+                )
+                for snapshot, entry in entries
+                if snapshot is item and entry[0].name not in immediate | away
+            ),
+            tuple(own[item.repository.key]),
+            selection_lanes.full(item),
+        )
+        for item in snapshots
+    ]
+    groups = assignment.queue(targets)
+    joined = {row.name: own[group.target][group.lane].title for group in groups if group.lane for row in group.members}
+    order = [row.name for group in groups for row in group.members]
+    rows: dict[str, _Row] = {}
+    for snapshot, entry in entries:
+        name = entry[0].name
+        behind = "・".join(prerequisites.get(name, ()))
+        wait = (
+            f"{f'{joined[name]}へ足す' if name in joined else TOGETHER if name in order else WAITING}（{behind}）"
+            if behind
+            else ""
+        )
+        target = target_name(snapshot) if len(snapshots) > 1 else ""
+        rows[name] = _row(entry, wait, record.judged.get(name), now, target)
+    waiting = [row for name, row in rows.items() if name not in {*order, *immediate, *away}]
+    held = {row.name for row in waiting}
+    if drain.read(directory) is not None:
+        following = "次の割り当て: なし（終了待ちの間は新しいWIを割り当てない）"
+    else:
+        following = _following(targets, groups, own, {item.repository.key: item for item in snapshots})
+    return _Table(
+        [rows[name] for name in order],
+        [row for name, row in rows.items() if name in immediate],
+        [row for name, row in rows.items() if name in away and name not in immediate],
+        waiting,
+        sorted({name for row in waiting for name in prerequisites.get(row.name, ()) if name not in held}),
+        following,
+        {
+            **dict.fromkeys(held, "先行の終了を待つ"),
+            **dict.fromkeys(immediate, "すぐ処置する"),
+            **{row.name: "priority: highの" for group in groups for row in group.members if row.priority == "high"},
+            **{name: f"先行を処理している{lane}へ足す" for name, lane in joined.items()},
+            **dict.fromkeys(record.entrusted, "前に1回任せた"),
+        },
+    )
+
+
+def _following(
+    targets: list[assignment.Target],
+    groups: list[assignment.Group],
+    own: Mapping[str, Mapping[assignment.Lane, selection_lanes.OwnLane]],
+    snapshots: Mapping[str, RepositorySnapshot],
+) -> str:
+    found = assignment.following(targets, groups)
+    if found is None:
+        reason = "どの対象も、レーンが上限で、追加を受けられるレーンもない" if groups else "割り当てられるWIがない"
+        return f"次の割り当て: なし（{reason}）"
+    item = snapshots[found.target]
+    lane = None if found.lane is None else own[found.target][found.lane]
+    place = "新しいレーン" if lane is None else f"{lane.title}へ足す"
+    lines = [f"次の割り当て: {target_name(item)}の{len(found.names)}件、{place}"]
+    if lane is not None:
+        lines.append(f"足すWI: {'、'.join(found.names)}")
+        if others := [entry.title for key, entry in own[found.target].items() if key != found.lane]:
+            lines.append(f"ほかに追加を受けられるレーン: {'、'.join(sorted(others))}")
+    return "\n".join([*lines, selection_lanes.command(item.repository, found.names, lane)])
+
+
 def table(
     directory: pathlib.Path,
     session_id: str | None,
@@ -361,7 +498,7 @@ def table(
     *,
     show_all: bool = False,
 ) -> str:
-    """対象ごとに区分の件数を示し、まだ割り当てていない区分の候補を優先度と古い順に並べ、今のオーケストレーターが出した時は控えを書き直す。
+    """次の割り当てと、すぐ処置するもの、割り当ての列を示し、今のオーケストレーターが出した時は控えを書き直す。
 
     区分は`RepositorySnapshot.divisions`の結果をそのまま使い、表の側では数え直さない。
     判断は控えた本文へ結び付ける。記録の時点の本文へ結び付けると、読んでから記録するまでの追記を見落とす。
@@ -374,39 +511,34 @@ def table(
     here = Observer(frozenset(assigned), (state_file.read(directory) or {}).get("supervisor_id"), True)
     digests = {path.name: _digest(text) for item in snapshots for path, _repo, text, _state, _kind in item.candidates}
     revisions = {path.name: selection_low.revision(text) for item in snapshots for path, _, text, _, _ in item.candidates}
-    shown: dict[str, str] = {}
+    divisions = {item.repository.key: here.divisions(item) for item in snapshots}
+    found = _arrange(record, snapshots, divisions, directory, here.supervisor_id, now)
     lines = [LEGEND]
     if pending:
         lines.append("前回のlowの設定はprivate-notesへの保存を確認中。同期後に表を取り直す。")
-    for snapshot in snapshots:
-        divisions = here.divisions(snapshot)
-        prerequisites = dict(snapshot.readiness.internal_prerequisites)
-        rows = [
-            _row(
-                entry,
-                None
-                if divisions.of[entry[0].name] in (listing_candidates.UNASSIGNED, listing_candidates.RESUME)
-                else prerequisites.get(entry[0].name, ()),
-                divisions.of[entry[0].name] == listing_candidates.TOGETHER,
-                record.judged.get(entry[0].name),
-                now,
-            )
-            for entry in snapshot.candidates
-            if divisions.of[entry[0].name] in listing_candidates.UNSELECTED
-        ]
-        shown.update({row.name: row.labels for row in rows})
-        counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in rows)}件" for mark in "新変済")
-        lines += ["", f"## {target_name(snapshot)}: {divisions.text()}", f"表の候補 {len(rows)}件（{counts}）"]
-        if show_all:
-            lines += [row.line for row in rows]
-        elif current is not None and record.session == session_id:
-            lines += _changes(rows, record)
-        else:
-            lines += _full(rows)
-        others = divisions.names(listing_candidates.ELSEWHERE)
-        if others:
-            lines.append(f"{listing_candidates.ELSEWHERE}: {'、'.join(others)}")
+    lines += [f"{target_name(item)}: {divisions[item.repository.key].text()}" for item in snapshots]
+    if others := [name for value in divisions.values() for name in value.names(listing_candidates.ELSEWHERE)]:
+        lines.append(f"{listing_candidates.ELSEWHERE}: {'、'.join(others)}")
+    lines += ["", f"## {found.following}"]
+    if found.immediate:
+        lines += ["", f"## すぐ処置するもの {len(found.immediate)}件", *(row.line for row in found.immediate)]
+    counts = "、".join(f"〔{mark}〕{sum(row.mark == mark for row in found.queue)}件" for mark in "新変済")
+    lines += ["", f"## 割り当ての列 {len(found.queue)}件（{counts}）"]
+    if show_all:
+        lines += [row.line for row in found.queue]
+    elif current is not None and record.session == session_id:
+        lines += _changes(found.queue, record)
+    else:
+        lines += _full(found.queue)
+    if found.entrusted:
+        lines += ["", f"## 別の場所に任せたもの（次のキューの再判定まで） {len(found.entrusted)}件"]
+        lines += [row.line for row in found.entrusted]
+    if found.waiting:
+        lines += ["", f"{WAITING}: {len(found.waiting)}件（先行: {'、'.join(found.waiting_for)}）"]
     if current is not None:
+        rows = [*found.queue, *found.immediate, *found.entrusted, *found.waiting]
         judged = {name: row for name, row in record.judged.items() if name in digests}
-        _write(directory, Record(session_id or "", digests, shown, judged, revisions))
+        entrusted = {name: at for name, at in record.entrusted.items() if name in digests}
+        shown = {row.name: row.labels for row in rows}
+        _write(directory, Record(session_id or "", digests, shown, judged, revisions, entrusted, found.kept))
     return "\n".join(lines)

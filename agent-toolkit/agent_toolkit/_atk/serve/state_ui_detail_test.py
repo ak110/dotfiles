@@ -209,8 +209,8 @@ process.stdout.write(JSON.stringify({
     }
     assert result["answering"] == {
         "input": "ユーザーの未保存回答",
-        "alert": "外部で項目が更新されました。未保存の入力があれば、閉じる前にコピーして退避してください。"
-        "詳細を開き直し、最新の内容へ必要な変更だけを反映して保存してください。",
+        "alert": "外部で項目が更新されました。詳細を開き直して最新の内容を読み、"
+        "操作をやり直してください。書きかけの入力は残ります。",
         "saveDisabled": True,
         "open": True,
     }

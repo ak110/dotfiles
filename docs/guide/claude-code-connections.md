@@ -81,8 +81,9 @@ Claudeの週予算に上限がある場合、委譲先の起動と追送では�
 ### 切替とフォールバックの挙動
 
 - 実行中の切替: 委譲先は`subscription`の利用上限、`credits`の残高不足、`payg`の不受理で同じセッションのまま次の接続へ移る。
-  Claudeの週次・5時間の上限では、同じClaudeの許可済みの別接続がなければ解除まで待つ。
-  Codexは[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)の待機方針に従う
+  Claudeの週次・5時間の上限で解除を待つか、別の接続か別の候補で続けるかは、[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)の方針が決める。
+  方針の判断がない間のClaudeは、許可済みの別接続へ移り、なければ解除まで待つ。
+  Codexの続け方も方針が決めるが、判断がない間に解除を待つのは5時間枠の上限だけで、週次の上限では待たない
 - 明示したモデルへの切替は[新しいセッションへの引き継ぎ](../development/design-agents-server-runtime.md#引き継ぎ起動とcodexの再開)を使う。
   期間配分の更新だけでは実行中のセッションを中断しない
 - `credits`残高不足の扱い: 観測から1時間は、新しい委譲先で`credits`を優先順の最後へ回す
@@ -141,9 +142,11 @@ Modを読み込まないセッションでは値は伏せられず、伏せて�
 - 名前に`KEY`・`TOKEN`・`SECRET`・`PASSWORD`を含む環境変数の値
 - `atk config`に保存した資格情報と、ホームにある認証ファイル（Claude、Codex、Antigravity、GitHub CLI、GitLab CLI、npm、PyPI、Docker、Git、SSHの秘密鍵、`~/.env`）の資格情報の項目
 - OpenAI、Anthropic、GitHub、GitLab、Googleのキーの形をした文字列と、秘密鍵
+- Slack、Discord、Power Automate（TeamsのWorkflowsを含む）のWebhook URL
 
 `correcthorse`のような英字だけの語、数値、パスは、登録しない限り伏せない。
 `test`や`example`などを含むキーの形の文字列も、試験用とみなして伏せない。
+Webhook URLは、`/services/`や`/webhooks/`に続く部分（Power Automateでは`sig`の値）に、`test`や`example`などの語か`XXXX`を含むものを、説明用とみなして伏せない。
 8文字未満の値は、登録しても伏せない。
 
 ### 環境独自のキーを登録する

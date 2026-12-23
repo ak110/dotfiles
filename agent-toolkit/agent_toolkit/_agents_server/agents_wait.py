@@ -130,6 +130,7 @@ class JournalRow(TypedDict):
     delivery_diagnostic: NotRequired[delivery_diagnostic.DeliveryDiagnostic]
     saved_body_receipt: NotRequired[SavedBodyReceipt]
     notice_wis: NotRequired[list[str]]
+    undelivered_reply: NotRequired[bool]
 
 
 class RunningSession(TypedDict):
@@ -342,6 +343,13 @@ class _Route:
             row["label"] = payload["label"]
         return row
 
+    def record_runner_rows(self, items: list[tuple[list[str], dict[str, Any]]]) -> None:
+        for _keys, row in items:
+            if row.get("notices") and "notice_path" not in row:
+                _write_notice_body(row, wait_output.BodyFileWriter(), row["session_id"], row["notices"])
+        rows = [(keys, self._journal_row(row)) for keys, row in items]
+        wait_journal.record(self.root_session_id, rows, recipient=self.recipient, state_root=self.state_root)
+
     def absent(self, interrupted: list[wait_summary.InterruptedTarget]) -> int:
         awaiting = [dict(row) for row in continuation_wait.continuation_notices(self.recipient, set(), self.state_root)]
         if awaiting:
@@ -440,7 +448,7 @@ class _Route:
                 )
             # 一つのロックの競合で他のsession・rootの案内を待機上限まで止めない。  # pyfltr: allow-comment
             lock_deadline = min(deadline, time.monotonic() + _LOCK_WAIT_SECONDS)
-            delivered = runner_wait.collect(runner_ids, self.runner_result_row, self.state_root)
+            delivered = runner_wait.collect(runner_ids, self.runner_result_row, self.record_runner_rows, self.state_root)
             if delivered is None:
                 return WaitExit.BODY_FILE_UNWRITABLE
             outcome = self.collect(ordered_ids, current_origins, transferred, lock_deadline)
@@ -875,6 +883,8 @@ class _Route:
         )
         if names:
             recorded[wait_journal.NOTICE_WIS_KEY] = names
+        if any(isinstance(notice, dict) and notice.get("undelivered") for notice in row.get("notices") or ()):
+            recorded["undelivered_reply"] = True
         return recorded
 
     def _add_first_review_reply_actions(self, rows: list[dict[str, Any]], journals: list[pathlib.Path]) -> None:

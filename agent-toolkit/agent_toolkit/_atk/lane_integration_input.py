@@ -134,6 +134,40 @@ def check_initial_plan_paths(manifest: dict[str, typing.Any], *, reused: typing.
                 )
 
 
+def _default_manifest(record: dict[str, typing.Any], reviewed: str) -> dict[str, typing.Any]:
+    """`--manifest`を省いた統合の入力を返す。割当のうち前回までに処置していない全件を採用する。
+
+    途中で止まった統合では、不採用・未完の指定を落とさないよう、段階を問わず保存した入力を使う。
+    最終化の後は、同じ承認HEADの再実行だけを再開とみなす。
+    観測だけを残すWIの採用は観測の約束を、途中成果のWIの採用は残りの作業を失わせうるため、書いた入力を求める。
+    pyfltr: allow-comment
+    """
+    saved = record.get("integration") or {}
+    if saved and (saved["phase"] != "finalized" or saved["input"]["reviewed_head"] == reviewed):
+        manifest = saved["input"]["manifest"]
+        if manifest.get("verification"):
+            raise ValueError(Check.MISTAKE.explain("前回の統合の入力に検証の指定がある。同じ入力を--manifestで渡して再開する"))
+        return dict(manifest)
+    allocation = _lane_records.allocation(record)
+    names = [name for name in allocation["lane_wis"] if name not in set(allocation["processed_wis"])]
+    if unfinished := sorted(lane_deferred.partly_integrated_wis(names)):
+        raise ValueError(
+            Check.MISTAKE.explain(
+                f"反映後の観測か途中成果の記録を持つWIがある: {', '.join(unfinished)}。"
+                "今回で終えるWIは採否のコマンドを書き、残すWIはcommands: []としてprocessed_wisへ入れない入力を--manifestで渡す"
+            )
+        )
+    note = "--note=実行レビューを通した変更を{{integrated_head_short}}で統合した"
+    return {
+        "plans": [],
+        "wis": [
+            {"name": name, "commands": [["atk", "wi", "adopt", name, note]] if name in names else []}
+            for name in allocation["lane_wis"]
+        ],
+        "processed_wis": names,
+    }
+
+
 MISSING_MERGE_VERIFICATION = "merge後の検証argvがmanifestに無い: verificationへ指定する"
 
 
@@ -152,7 +186,9 @@ def integration_input(
 
     pyfltr: allow-comment
     """
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    manifest = (
+        _default_manifest(record, reviewed) if args.manifest is None else json.loads(args.manifest.read_text(encoding="utf-8"))
+    )
     if not isinstance(manifest, dict):
         raise ValueError(Check.MISTAKE.explain("manifestはwisを持つobjectで指定する"))
     manifest.setdefault("plans", [])
@@ -561,7 +597,7 @@ _PACKED_REFS_WAIT_SECONDS = 2.0
 _PACKED_REFS_POLL_SECONDS = 0.05
 
 
-def _wait_for_packed_refs(lock: pathlib.Path) -> None:
+def _wait_for_shared_lock(lock: pathlib.Path) -> None:
     started = time.monotonic()
     while True:
         try:
@@ -613,7 +649,8 @@ def assert_integration_tree(
         if tree == target and not target_state:
             continue
         assert_quiescent_tree(tree, expected, untracked=tree != target)
-    _wait_for_packed_refs(pathlib.Path(record["common_dir"]) / "packed-refs.lock")
+    for name in ("packed-refs.lock", "reftable/tables.list.lock"):
+        _wait_for_shared_lock(pathlib.Path(record["common_dir"]) / name)
     return worktree
 
 
@@ -621,9 +658,13 @@ def assert_quiescent_tree(tree: pathlib.Path, branch: str, *, untracked: bool = 
     tracked, untracked_paths = _worktree_status(tree)
     if tracked or (untracked and untracked_paths):
         raise ValueError(Check.DATA.explain(f"統合作業ツリーに未commitまたは未追跡の変更がある: {tree}"))
-    for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock", f"refs/heads/{branch}.lock"):
+    for name in (*_lane_records.GIT_OPERATIONS, "index.lock", "HEAD.lock"):
         if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
             raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {name}"))
+    # reftable形式ではrefs/headsがファイルなので、`--git-path`へ渡すとGitが失敗する。  # pyfltr: allow-comment
+    branch_lock = f"refs/heads/{branch}.lock"
+    if (pathlib.Path(_lane_records.common(tree)) / branch_lock).exists():
+        raise ValueError(Check.DATA.explain(f"Gitの中断状態がある: {tree}: {branch_lock}"))
 
 
 def _paths_conflict(untracked: str, changed: str) -> bool:

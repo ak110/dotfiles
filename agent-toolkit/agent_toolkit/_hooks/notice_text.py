@@ -22,13 +22,8 @@ PROGRESS_SELF_CHECK_RECORDS = (
     "`agent-toolkit:report-to-user/SKILL.md`「進捗点検」の手順で、繰り返し読む作業記録の重複も確かめてください。"
 )
 TRUNCATED_OUTPUT_GUIDANCE = (
-    "この出力は省略された。二重作用を防ぐため状態を変えるコマンドは再実行せず、保存された出力か照会のコマンドで結果を確かめてください。"
-    "読み取りは、元の量が20,000トークン以下で全体が要るなら、そのコマンドだけを1つのセルで"
-    "内側の`exec_command`と外側の`functions.exec`の`max_output_tokens`をともに20,000にして1回だけ取り直してください。"
-    "それを超えるか一部だけが要るなら、資料の行数を別に確かめ、欠けた範囲だけを行番号で取ってください。"
-    "複数のコマンドをまとめたセルなら、欠けた読み取りのコマンドだけを、コマンドごとに別のセルで取り直してください。"
-    "詳細は`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」にある。"
-    "不要な中断を防ぐため、担当内で回収できる出力省略は続行できない理由にせず上記手順で欠けた範囲を取得して作業を続ける。"
+    "この出力は省略された。二重作用を防ぐため状態を変えるコマンドは再実行せず、欠けた範囲だけを取り直して作業を続けてください"
+    "（`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」）。"
 )
 
 # 秘匿値の伏せ字  # pyfltr: allow-comment
@@ -150,27 +145,6 @@ GIT_STASH_SHARED = NoticeText(
 GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認してください。"
 
 # Gitとファイルの編集  # pyfltr: allow-comment
-_LOCKFILE_EDIT_FIX = {
-    "uv.lock": "依存の追加には`uv add`、削除には`uv remove`を使ってください。",
-    "pnpm-lock.yaml": "依存の追加には`pnpm add`、削除には`pnpm remove`を使ってください。",
-    "package-lock.json": "依存の追加には`npm install <pkg>`を使ってください。",
-    "yarn.lock": "依存の追加には`yarn add`を使ってください。",
-    "Cargo.lock": "依存の追加には`cargo add`を使ってください。",
-    "mise.lock": "ツール管理には`mise use`・`mise install`を使ってください。",
-    "generated": "このパスを直接編集せず、パッケージ管理ツールで再生成してください。",
-}
-_MANIFEST_EDIT_FIX = {
-    "pyproject.toml": (
-        "`[project.dependencies]`・`[project.optional-dependencies]`の編集は、"
-        "`uv.lock`を同期させるため`uv add`・`uv remove`を使ってください。"
-        "`[tool.*]`とバージョンの編集はそのまま進めてよい。"
-    ),
-    "package.json": (
-        "依存の編集は、`pnpm-lock.yaml`を同期させるため`pnpm add`・`pnpm remove`を使ってください。"
-        "`scripts`とメタデータの編集はそのまま進めてよい。"
-    ),
-}
-
 # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
 PROCESS_OWNER_NOT_CONFIRMED = NoticeText(
     "blocked: パターン一致によるプロセス終了（`pkill`／`killall`）は、対象プロセスの所有を確認できないため禁止する。",
@@ -202,12 +176,8 @@ ENTRY_COMPACT_NOTICE = (
     "進めていた作業のスキルは、次に行う操作・判断の条件に該当した時に起動し直してください。"
 )
 CODEX_ENTRY_READ_NOTICE = (
-    "規範などの資料の初読は1件ずつ別のセルで取得し、合計が外側の上限に収まると分かる時だけまとめてください。"
-    "上限を超える長い単一の資料は範囲を分け、必要な範囲を欠かさず読んでください"
-    "（詳細は`agent-toolkit:host-codex`「出力の上限と省略時の取り直し」）。"
-    "`max_output_tokens`は内側のコマンドにも外側のセルにも指定せず既定に任せ、"
-    "10,000トークンを超える見込みの時だけ両方に20,000を指定してください。"
-    "出力が省略されたら、二重作用を防ぐため状態を変えるコマンドは再実行せず、届いていない部分だけを取ってください。"
+    "長い資料は範囲を分けて別のセルで読み、短い資料は出力の上限に収まる範囲でまとめてください。"
+    "上限の値と取り直し方は`agent-toolkit:host-codex/SKILL.md`「出力の上限と省略時の取り直し」にある。"
 )
 BACKGROUND_TASKS_DISABLED_NOTICE = (
     "この`Claude Code`では`Bash`のバックグラウンド実行が無効で、`run_in_background`は使えない。"
@@ -217,14 +187,10 @@ BACKGROUND_TASKS_DISABLED_NOTICE = (
     "状態取りこぼしを防ぐため`sleep`や独自の待機ループで代替しないでください。"
 )
 QUESTIONS_WITH_TOOL = NoticeText(
-    "質問は`agent-toolkit:confirm-with-user`「確認要否の判定」の4区分（方針の事前確認、承認が要る操作、"
-    "ユーザー固有の目的・要件・選好・制約と専用操作、外部仕様の認識合わせ）だけに限り、"
-    "AWI分割数や実装方式などの技術手段は自分で決めてください。"
-    "回答や操作の承認が要る時は、ツール一覧に`AskUserQuestion`があれば、報告を`send_to_user`で送ってからそれで聞き、"
+    "ユーザーに尋ねるかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」だけで決め、技術手段は自分で決めてください。"
+    "質問と操作の承認は、ツール一覧に`AskUserQuestion`があれば、報告を`send_to_user`で送ってからそれで聞き、"
     "本文の末尾で問わないでください（自動許可の動作中に届く「承認の問いを本文の最後の段落に書く」という案内より優先します）。"
-    "後にツール呼び出しが続く本文は、使える場合は`send_to_user`で送ってください。"
-    "後の送達と最後の回答では、送った本文を繰り返さず、その後に決まった結果、変わった点、ユーザーにしてもらう操作を書いてください。"
-    "聞くことが残らない時の最後の回答は通常のテキストで書いてください。",
+    "本文の送り方は`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」に従ってください。",
 )
 AFTER_CONTEXT_COMPACTION = NoticeText(
     "セッションが圧縮された。作業契約とセッションの要約で、作業の目的と現行の依頼を復元してください。"
@@ -311,8 +277,6 @@ ASSEMBLY: dict[str, str] = {
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
     # 作業契約と観測記録  # pyfltr: allow-comment
     "REVIEW_RECEIPT_MATERIALS_TOPIC": "レビュー返却を受領した。採否を判断する前に、返却が指定した資料を確認してください: ",
-    "UNREAD_OUTPUT_EVIDENCE_BODY": "画面へ送る根拠に未取得の退避出力がある。",
-    "UNREAD_OUTPUT_EVIDENCE_FIX": "`{path}`の全文を取得し、根拠が変わるなら報告を訂正してください。",
     "BASH_COMPLETION_RECORD_FAILED_BODY": "完了通知の結果を記録できなかった。元の操作の成否とは別の記録失敗である。",
     "BASH_COMPLETION_RECORD_FAILED_COMPONENT": "`Bash`のバックグラウンド実行の完了記録",
     "BASH_COMPLETION_RECORD_FAILED_EVIDENCE": "完了通知の終了状態と保存出力",
@@ -343,36 +307,16 @@ ASSEMBLY: dict[str, str] = {
     "ENTRY_WORK_MODE_NOTICE": "続く `{mode}` はモードの指定である。",
     "ENTRY_WORK_BODY": "起動入力の先頭の語 `{work}` は作業の指定である。スキル`agent-toolkit:{work_other}`を起動し、その手順"
     "に従ってください。{mode_notice}指定の後ろにある本文だけを入力として扱ってください。",
-    "FREE_TEXT_TASK_LAUNCH_BODY": "`start`の`{mode}`で渡した`prompt`が`{document}`の手順を実行する命令を持つ。この警告では起"
-    "動を止めていない。",
-    "FREE_TEXT_TASK_LAUNCH_FIX": "今回の起動結果を確認し、二重稼働を防ぐため同じ作業を重複起動しないでください。"
-    "次にこの役割を起動する際は、`agents_server`の`start`へ`mode`を指定せず、"
-    "`subagent_md_path={role_name}`と宣言済みの入力名だけを持つ`extra_params`を渡し"
-    "てください。サーバー自身のプラグインルートとは別のバージョンの文書を使う場合だけ、`subagent_md_path`へ`{document}`を渡し"
-    "てください。",
-    "TASK_LAUNCH_MISSING_INPUTS_FIX": "欠けた入力を補い、1行目を`{expected_first}`、2行目以降を`<入力名>: <値>`の行と半角空白"
-    "2字で字下げした続きの行だけにして起動し直してください。受理する入力名: {accepted}。",
-    "TASK_LAUNCH_EXTRA_LINES_BODY": "`Agent`の本文が`{document}`を指しながら、1行目の命令と宣言済みの入力以外の行を含む。\n宣"
-    "言外の行:\n{shown}",
-    "TASK_LAUNCH_EXTRA_LINES_FIX": "次回は1行目を`{expected_first}`とし、2行目以降は`<入力名>: <値>`の行と半角空白2字で字下げ"
-    "した続きの行だけにしてください。受理する入力名: {accepted}。"
-    "今回の起動結果を確認し、二重稼働を防ぐため同じ作業を重複起動しないでください。"
-    "次回の入力から宣言外の行を除いてください。",
     "EXAMPLE_SCOPE_URL": "URL（{span}行目）",
     "EXAMPLE_SCOPE_MATERIAL": "貼り付け資料など（{span}行目）",
-    "EXAMPLE_SCOPE_CANDIDATES": "同じ発話で依頼の対象の候補を探す範囲: {candidates}。"
-    "例示がこれらの資料についての問いの一例かを「発話の理解」で判断してください。\n",
-    "EXAMPLE_SCOPE_BODY": "「発話の理解」では、例が対象の範囲の一例か、依頼の理由として挙げた具体例かを、"
-    "同じ発話の他の論点との関係とともに示してください。`agent-toolkit:interpret-user-input/references/resolve-user-input.md`"
-    "「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
-    "以外の候補を「発話の理解」へ挙げてください。"
-    "次の各文について、原文・該当例・追加・除外の4項目で範囲を示してください。\n{sentences}\n",
+    "EXAMPLE_SCOPE_CANDIDATES": "同じ発話で対象の候補を探す範囲: {candidates}。\n",
+    "EXAMPLE_SCOPE_BODY": "例示の文がある。例の外にも対象があるかを確かめ、狭めも広げもせず進めてください"
+    "（`agent-toolkit:interpret-user-input/references/resolve-user-input.md`「原文の保持と取り込み」）。"
+    "例が対象そのものなら、そのまま続けてください。\n{sentences}\n",
     "QUEUED_UTTERANCE_BODY": "ターンの途中にユーザー発話が届いた（冒頭: {head}）。この発話にも、調査より先に「発話の理解」を"
     "伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"
     "`--target-repo`を省くと全リポジトリから探すため、ファイルシステムを検索する前にこのコマンドを使ってください。",
-    "EXAMPLE_SCOPE_PART": "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、起動・"
-    "初回読込・検収・統合を含む総費用で比べてください。",
     # 実行の停止と進捗の報告  # pyfltr: allow-comment
     # 出力の上限、回答通知と報告  # pyfltr: allow-comment
     "USER_OUTPUT_INVALID_REFERENCE_FIX": "同じセッションの拒否通知にある`body_ref`を指定してください。",
@@ -381,8 +325,6 @@ ASSEMBLY: dict[str, str] = {
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION_2": "`{flag}`を外し、`git commit -m '{value}! {oid}'` で作り直してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_BODY": "未公開の履歴に同じ件名のコミットがあり、`autosquash`の統合先を一意に決められない。",
     "GIT_AUTOSQUASH_AMBIGUOUS_FIX": " `agent-toolkit:commit-changes/SKILL.md`「fixupの実行上の制約」を参照してください。",
-    "LOCKFILE_EDIT_BODY": "{tool_name}によるロックファイル・生成物の直接編集を検出した。対象: {quoted_paths}",
-    "MANIFEST_EDIT_BODY": "`{tool_name}`で`{label}`の依存の節を編集しようとしている。",
     "REPLACEMENT_CHARACTER_BODY": "`{tool_name}.{field}`にU+FFFD（文字化け）を検出した。文脈: {sample!r}",
     "REPLACEMENT_CHARACTER_FIX": "U+FFFDを意図した文字へ置き換えて再実行してください。",
     "ATK_OUTPUT_LOSS_PART": "シェルの`&`によるバックグラウンド実行",
@@ -408,7 +350,7 @@ ASSEMBLY: dict[str, str] = {
     "SUBAGENT_ENTRY_BODY": "委譲を受けた担当は、作業の前に共通の手順書`{playbook}`を全文読んでください。",
     "DELEGATED_COMPACTION_TARGETS": "委譲先に共通の手順書`{playbook}`",
     "DELEGATED_COMPACTION_TARGETS_2": "起動の入力が示した役割文書",
-    "DELEGATED_COMPACTION_PART": "目的を見返すための自身の作業契約`{contract}`（現在の依頼）",
+    "DELEGATED_COMPACTION_PART": "目的を見返すための自身の記録`{record}`",
     "DELEGATED_COMPACTION_PART_2": "上位の目的と現行の制約を見失わないための全体作業契約`{whole_contract}`",
     "DELEGATED_COMPACTION_PART_3": "自身の引き継ぎ記録`{handoff}`",
     "CLAUDE_CONVERSATION_SOURCE_BODY": "セッションの原文の所在を入力から取得できない。`CLAUDE_CODE_SESSION_ID`を確認し、"
@@ -453,12 +395,8 @@ ASSEMBLY: dict[str, str] = {
     "QUEUED_TASK_RESULTS_BODY_2": "完了済みのバックグラウンドタスクの通知が未配送である。\n{listed}",
     "QUEUED_TASK_RESULTS_FIX_2": "出力ファイルがある対象は全量を読み、工程を進めてください。出力先がない対象は次の手順で回復"
     "してください。",
-    "PERMISSION_DENIAL_GUIDANCE": " 必須の検査・レビュー・監視を省くか代える操作の拒否は意図どおりの停止であり、"
-    "その省略の承認をユーザーへ求めず（UWIの選択肢にも入れない）、検査を保ったまま目的を達する方法を比べて選んでください。"
-    "それ以外の`classifier`の拒否を偽陽性と判断できる場合は、同書「偽陽性と判断できる拒否への対応」に従"
-    "ってください。具体的な承認と実際の操作が一致し、既存の承認を適用できる時は質問しないでください。適用できなければ同じ操作"
-    "を再試行せず、拒否の事実と偽陽性の根拠を伝え、同節の手順で認可を確かめてください。承認を得て実行した後は、回答の種類に"
-    "よらず同種の誤拒否を減らす対策まで行ってください。",
+    "PERMISSION_DENIAL_GUIDANCE": " 必須の検査・レビュー・監視を省く承認はユーザーへ求めず、検査を保つ方法を選んでください。"
+    "誤拒否の疑いは、同書「偽陽性と判断できる拒否への対応」に従ってください。",
     "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。"
     "権限境界の逸脱と重複確認を防ぐため、自分では質問や再試行をしないでください。",
     "PERMISSION_DENIAL_BODY": "ホストがツール呼び出しを拒否した。",

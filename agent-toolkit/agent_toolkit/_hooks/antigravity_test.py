@@ -82,7 +82,7 @@ def test_pretooluse_denial_without_reason_reports_next_action(
     result = _run(_payload(tmp_path), "PreToolUse", capsys)
     assert result["decision"] == "deny"
     assert "理由を返さず" in result["reason"]
-    assert "agent-basics:bugfix" in result["reason"] and "自ら是正" in result["reason"]
+    assert "本題は" in result["reason"] and "「作業中の不具合の登録区分」" in result["reason"]
     assert "報告してください" not in result["reason"]
 
 

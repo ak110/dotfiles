@@ -4,7 +4,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import config, usage_limit_policy
-from agent_toolkit._common import usage_settings
+from agent_toolkit._common import usage_allocation, usage_settings
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import _main
 
@@ -43,14 +43,31 @@ def test_retired_wait_settings_do_not_change_the_initial_policy(
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("wait", ["five-hour", "never"])
-def test_claude_cannot_disable_recovery(wait: str) -> None:
-    from agent_toolkit._common import usage_allocation
+@pytest.mark.parametrize(
+    ("engine", "wait", "continue_with", "five_hour", "weekly"),
+    [
+        ("claude", None, None, ("connection", "wait"), ("connection", "wait")),
+        ("claude", "always", None, ("wait",), ("wait",)),
+        ("claude", "five-hour", None, ("wait",), ("connection", "candidate", "wait")),
+        ("claude", "never", None, ("connection", "candidate", "wait"), ("connection", "candidate", "wait")),
+        ("claude", "never", "candidate", ("candidate", "connection", "wait"), ("candidate", "connection", "wait")),
+        ("codex", "always", None, ("wait",), ("wait",)),
+        ("codex", "five-hour", None, ("wait",), ("candidate", "connection")),
+        ("codex", "never", "connection", ("connection", "candidate"), ("connection", "candidate")),
+    ],
+)
+def test_routes_follow_the_decision(monkeypatch: pytest.MonkeyPatch, engine, wait, continue_with, five_hour, weekly) -> None:
+    if wait is not None:
+        limit_policies.use(monkeypatch, engine, wait=wait, continue_with=continue_with)
+    assert usage_limit_policy.routes(engine, "five_hour") == five_hour
+    assert usage_limit_policy.routes(engine, "seven_day") == weekly
 
-    with pytest.raises(ValueError, match="Claude"):
-        usage_allocation.Decision.model_validate_json(
-            json.dumps({"reason": "保留", "next_review_at": 1, "limits": [{"engine": "claude", "wait": wait}]})
-        )
+
+def test_continuation_is_saved_only_when_decided() -> None:
+    policy = usage_allocation.LimitPolicy(engine="claude", wait="never")
+    assert "continue_with" not in policy.model_dump_json(), "この欄を知らない旧世代も読めるようにする"
+    with pytest.raises(ValueError, match="continue_with"):
+        usage_allocation.LimitPolicy(engine="claude", wait="always", continue_with="candidate")
 
 
 def test_claude_wait_is_limited_to_known_windows():

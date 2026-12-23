@@ -33,7 +33,7 @@ dotfilesとagent-toolkitの導入・設定・日常操作を、目的から探�
 | 工程別モデル | [候補の確認と上書き](claude-code-models.md#工程別モデル) |
 | 週次・自動実行 | [GLATasksの連携](claude-code-serve.md#glatasksのoauth連携)・[週次調査とX API](claude-code-features.md#週次分析と外部情報の調査) |
 | リポジトリ | [処理対象と検証OS](claude-code-wi.md#処理対象と検証os) |
-| atk serve | [起動と画面一覧](claude-code-serve.md#起動と画面一覧) |
+| atk serve | [起動と画面一覧](claude-code-serve.md#起動と画面一覧)・[パスキーでのログイン](claude-code-serve.md#パスキーでログインした人だけに画面を使わせる) |
 | 環境 | [設定の適用と確認](claude-code-settings.md#atk-config) |
 | 一時指定 | [従量課金の一時指定](claude-code-connections.md#緊急時だけ従量課金を許可する) |
 

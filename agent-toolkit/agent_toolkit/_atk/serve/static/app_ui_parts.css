@@ -299,10 +299,9 @@
   }
 
   /* 全部の行が1つの格子の列を共有する表（table）。列の幅は使う側がgrid-template-columnsで決める。先頭の列は行頭、値は行末にそろえる。 pyfltr: allow-comment
-     見出しは上端に留める。読み上げ用の文字が領域の外へはみ出さないよう、重なり順と位置の基準を表の中に閉じる。 */
+     読み上げ用の文字が領域の外へはみ出さないよう、位置の基準を表の中に閉じる。 */
   .ui-grid-table {
     position: relative;
-    isolation: isolate;
     display: grid;
     font-variant-numeric: tabular-nums;
     line-height: var(--line-height-compact);
@@ -319,7 +318,6 @@
     border-block-end: 1px solid var(--color-border);
   }
   .ui-grid-table > tbody > tr:last-child { border-block-end: 0; }
-  .ui-grid-table > thead { position: sticky; inset-block-start: 0; z-index: var(--layer-raised); background: var(--color-surface); }
   .ui-grid-table :is(th, td) { padding: 0; font-weight: normal; text-align: end; }
   .ui-grid-table th:first-child { text-align: start; }
   .ui-grid-table > thead th { color: var(--color-secondary-text); font-size: var(--font-size-secondary); white-space: nowrap; }
@@ -602,4 +600,10 @@
      data-joinedの題は項目の上余白を引き継ぎ、続く項目を上余白なしで題に付ける。 */
   .pane-item-head { padding: var(--space-2) var(--space-row) 0; }
   .pane-item-head[data-joined] + .pane-item { padding-block-start: 0; }
+}
+
+@layer components {
+  /* ログイン画面。画面の中央に1つの区画だけを置く。 pyfltr: allow-comment */
+  .login-page { display: grid; place-items: center; min-block-size: 100svh; padding: var(--page-gutter); box-sizing: border-box; }
+  .login-panel { inline-size: min(100%, 32rem); box-sizing: border-box; }
 }

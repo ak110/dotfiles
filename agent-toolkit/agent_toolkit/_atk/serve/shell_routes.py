@@ -162,6 +162,7 @@ def render_index(
         "assets": assets.ASSET_VERSION,
         "encrypted_transport": quart.current_app.config["SERVE_CONFIG"].encrypted_transport,
         "attachment_limits": attachments.SCREEN_LIMITS,
+        "signed_in": (quart.request.scope.get("atk_session") or {}).get("passkey"),
     }
     plans_bootstrap = {
         "local_host_name": plans_context.hostname,
@@ -300,7 +301,7 @@ def read_error_response(error: Exception) -> quart.Response:
         "timeout": "応答が時間内に戻りませんでした。",
         "transport": "接続が中断しました。",
         "temporary": "一時的に取得できませんでした。",
-        "unknown": "取得処理で予期しない失敗が起きました。サーバーの診断を確認してください。",
+        "unknown": "読む処理に不具合があり、取得できません。「atk serve」のログに原因が残っています。",
     }[kind]
     response = json_no_store({"error": message})
     response.status_code = int(failure["read_failure"])

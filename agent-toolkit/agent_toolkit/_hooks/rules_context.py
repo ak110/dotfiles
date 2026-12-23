@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import time
+from collections.abc import Sequence
 lazy import re
 lazy import shlex
 lazy import urllib.parse
@@ -85,13 +86,13 @@ SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 
 
 def delegated_compact_notice(
-    launch: work_contract.DelegatedLaunch | None, own_contract: pathlib.Path | None = None
+    launch: work_contract.DelegatedLaunch | None, own_records: Sequence[pathlib.Path] = ()
 ) -> NoticeText:
     whole = launch.whole_contract if launch is not None else None
     handoff = launch.handoff if launch is not None else None
     return notice_render.delegated_compaction(
         playbook=str(SUBAGENT_PLAYBOOK_PATH),
-        contract=str(own_contract) if own_contract is not None else None,
+        own_records=[str(path) for path in own_records],
         whole_contract=str(whole) if whole is not None else None,
         handoff=str(handoff) if handoff is not None and pathlib.Path(handoff).is_file() else None,
     )
@@ -114,7 +115,7 @@ def compose_session_start(
     delegated: bool,
     host: str,
     launch: work_contract.DelegatedLaunch | None = None,
-    own_contract: pathlib.Path | None = None,
+    own_records: Sequence[pathlib.Path] = (),
 ) -> str | None:
     parts: list[str] = []
     if not delegated and (raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV)):
@@ -144,7 +145,7 @@ def compose_session_start(
         )
     if delegated:
         if source == "compact":
-            parts.append(_llm_notice(delegated_compact_notice(launch, own_contract)))
+            parts.append(_llm_notice(delegated_compact_notice(launch, own_records)))
     elif source in _CONTEXT_LOSING_SOURCES:
         parts.append(_llm_notice(ENTRY_COMPACT_NOTICE if source == "compact" else ENTRY_START_NOTICE))
         if host == "codex":
@@ -271,6 +272,10 @@ def _batch_analysis_notice() -> NoticeText | None:
 def _compaction_notice(session_id: str, transcript_path: object) -> str:
     purpose = "当初の目的と現行の要求を見失わないよう、"
     scope = "その他の資料は次の操作・判断に該当するときに読んでください。"
+    contract = "作業契約"
+    if work_contract.exists(session_id):
+        contract += f"`{work_contract.record_path(session_id)}`"
+        scope = f"{work_contract.RETURN_CRITERION}{scope}"
     resolved = _resolve_transcript(session_id, transcript_path)
     source = ["--claude-session-id", session_id] if resolved is None else ["--transcript", resolved]
     search = shlex.join(["run-script", "session-review-evidence", "--", *source, "--grep", "<正規表現>"])
@@ -282,14 +287,14 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
         arguments = ["run-script", "session-review-evidence", "--", *source, "--user-events"]
         return (
             f"セッションが圧縮された。起動部分へ`{shlex.join(arguments)}`を続けて実行し、"
-            f"{purpose}作業契約と取得したユーザー発話の原文を読んでください。{exact}{scope}"
+            f"{purpose}{contract}と取得したユーザー発話の原文を読んでください。{exact}{scope}"
         )
     command = shlex.join(
         ["run-script", "session-review-prepare", "--", "--transcript", resolved, "--conversation-only", "--conversation-digest"]
     )
     return (
         f"セッションが圧縮された。起動部分へ`{command}`を続けて実行し、"
-        f"{purpose}作業契約と、出力のconversation_pathが示す要約ファイルを読んでください。"
+        f"{purpose}{contract}と、出力のconversation_pathが示す要約ファイルを読んでください。"
         "ユーザー発話の返答の印を先に見て、残っている応答とその原文を確かめてください。"
         f"上限超過時はコマンドが示す上限で再実行してください。{exact}{scope}"
     )
@@ -346,21 +351,20 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             else None
         )
         started = time.monotonic()
-        own_contract = (
-            work_contract.record_path(session_id)
+        own_records = (
+            work_contract.own_records(session_id)
             if source == "compact"
             and isinstance(session_id, str)
             and not payload.get("agent_id")
             and delegated_session.is_delegated(os.environ)
-            and work_contract.exists(session_id)
-            else None
+            else []
         )
         content = compose_session_start(
             source,
             delegated=delegated,
             host=host,
             launch=launch,
-            own_contract=own_contract,
+            own_records=own_records,
         )
         timing.record(payload, "rules_context", started, "ok", stage="normative-content")
         if (
@@ -404,6 +408,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 and not delegated
                 and subject == MAIN_AGENT_ID
                 and (contract_notice := work_contract.notice(session_id))
+                # `Claude Code`では、読める契約の所在を`_compaction_notice`が1回で示す。  # pyfltr: allow-comment
+                and (host != "claude" or contract_notice[1])
             ):
                 context = _llm_notice(contract_notice[0], details=contract_notice[1])
                 content = f"{content}\n\n{context}" if content else context

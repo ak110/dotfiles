@@ -141,7 +141,11 @@ Claude Agent SDK 0.2.168の起動環境はos.environへoptions.envを重ねる�
 - 観測したバージョン: Hypothesis 6.170.24、pytest 9.2.0、Git 2.34.1、基点commit `25566573beef57c1924f59c27830ac4a021fd8e3`。
 - 再検証手段: 既存の差分を壊さないよう、`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」の手順で回収予定の作業ツリーを作り、`make sync`で環境をそろえる。
   その作業ツリーで、変更なし、負の対照A、負の対照Bの各状態について次のコマンドを実行する。
-  `UV_NO_SYNC=true uv run --frozen pytest -p no:cacheprovider -q "<上記ファイル>::<上記試験>" --hypothesis-seed=0 --durations=1`
+
+  ```sh
+  UV_NO_SYNC=true uv run --frozen pytest -p no:cacheprovider -q "<上記ファイル>::<上記試験>" --hypothesis-seed=0 --durations=1
+  ```
+
   Aは`local-0.txt`の欠落、Bは`base.txt`の内容の差で失敗することを確かめる。
   各対照の後は`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、`git diff --quiet`の成功と試験の成功を確かめる。
   最後に`atk trial-worktree finish <id> --expected-path <作成先> --discard`で作業ツリーを回収する。

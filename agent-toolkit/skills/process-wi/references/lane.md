@@ -20,7 +20,7 @@
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
 | 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/references/conditions.md` |
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
-| 公開インターフェースを新設した | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
+| 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た | `agent-toolkit:confirm-with-user/SKILL.md` |
 | 差し戻し・途中成果・`延期adopt`・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
@@ -61,6 +61,13 @@
 <!-- verify-changes:verification-result:end -->
 
 ## 実行レビュー
+
+先に、`WI:`の行の不足など、commitをやり直す誤りがないかを確かめる（ここでは`--reviewed-head`は要らない）。
+今回で採用しないWIがあれば、本書「統合」の入力を先に書き、`--manifest <統合の入力>`を足す（省くと全件の採用として調べ、実施していないWIにも`WI:`の行を求める）。
+
+```sh
+atk lane integrate --record <所有登録> --check-only
+```
 
 実装者と別の担当に、原要求と実物を比べさせる。
 
@@ -114,16 +121,25 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 - 常駐（process-loop）が起動したレーンで、公開担当が別の場所に設定されている。
 - 会話が起動したレーンで、公開担当が設定され、その常駐の停止を確かめられない（応答がないことは停止の根拠にしない）。
 
-1. 統合先を取り込んで検証し、統合の入力を作って事前に検査する。
-   WIは割当の全件を並べ、`processed_wis`には今回処置したものだけを入れる。
-   保存済みの計画があれば`"plans":[{"name":"<名前>","commands":[],"saved":"<絶対パス>"}]`を足す。
+1. 統合先を取り込んで検証し、事前に検査する。
+   `--manifest`を省くと、割当の未処置の全件を採用する。
+
+   ```sh
+   atk lane integrate --record <所有登録> --reviewed-head <レビュー済みHEAD> --check-only
+   ```
+
+   採用しないWIか、保存済みの計画がある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
+   WIは割当の全件を並べ、`processed_wis`には今回で採否を終えるものだけを入れる。
+
+   - 不採用: `adopt`を`reject`に替える。
+   - 手を付けていないWI、反映後の観測だけが残るWI: `"commands":[]`にし、`processed_wis`に入れない。
+   - 途中成果のcommitを統合して続けるWI: 同じ形に`"partial_continue":true`を足す。
+   - 保存済みの計画: `"plans":[{"name":"<名前>","commands":[],"saved":"<絶対パス>"}]`を足す。
 
    ```sh
    echo '{"wis":[{"name":"<WI>","commands":[["atk","wi","adopt","<WI>","--note=<採用の根拠>"]]}],"processed_wis":["<WI>"]}' > <統合の入力>
-   atk lane integrate --record <所有登録> --reviewed-head <レビュー済みHEAD> --manifest <統合の入力> --check-only
    ```
 
-   不採用は`adopt`を`reject`に替える。
    対応commitは`WI:`の行から記録される。
    出力の`project_verification`が空でなければ、そのargvを実行して成功を確かめる。
 2. `integration_ready`を報告し、返事を待たずに、同じコマンドから`--check-only`を外して統合する。

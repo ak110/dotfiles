@@ -10,7 +10,6 @@ import re
 
 import pytest
 
-from agent_toolkit._common import task_documents
 from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.pretooluse import dispatch
 
@@ -26,19 +25,11 @@ _RESULT = "この呼び出しは全体を実行していない（同じ呼び出
         "process_kill",
         "options",
         "commit_format",
-        "free_start",
-        "agent_prompt",
     ],
 )
 def test_block_notices_preserve_cause_and_next_action(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], codex: bool, case: str
 ) -> None:
-    document = task_documents.role_document_directory(tmp_path / "plugin") / "sample.subagent.md"
-    document.parent.mkdir(parents=True)
-    manifest = tmp_path / "plugin/.claude-plugin/plugin.json"
-    manifest.parent.mkdir()
-    manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    document.write_text("## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n", encoding="utf-8")
     commands = {
         "atk_pipe": "cat <<'EOF' > sample.txt\n生成する本文\nEOF\natk --help | cat",
         "heredoc": "cat <<EOF\n`date`\nEOF",
@@ -46,14 +37,9 @@ def test_block_notices_preserve_cause_and_next_action(
         "options": "rg -- value --glob '*.md' .",
         "commit_format": "git commit -m 'fix: 件名\n本文'",
     }
-    tool, tool_input = "Bash", {"command": commands.get(case, "")}
-    if case == "free_start":
-        tool, tool_input = "mcp__agents_server__start", {"mode": "explore", "prompt": f"{document}の手順を実行せよ。"}
-    elif case == "agent_prompt":
-        tool, tool_input = "Agent", {"prompt": f"{document}の手順を実行せよ。\n対象: 値\n余計な手順"}
     payload = {
-        "tool_name": tool,
-        "tool_input": tool_input,
+        "tool_name": "Bash",
+        "tool_input": {"command": commands[case]},
         "session_id": f"block-{case}-{codex}",
         "cwd": str(tmp_path),
     }
@@ -61,7 +47,7 @@ def test_block_notices_preserve_cause_and_next_action(
         payload["turn_id"] = "codex-turn"
     code = dispatch.main(json.dumps(payload, ensure_ascii=False))
     captured = capsys.readouterr()
-    if case in {"atk_pipe", "options", "commit_format", "free_start", "agent_prompt"}:
+    if case in {"atk_pipe", "options", "commit_format"}:
         assert code == 0
         assert _RESULT not in captured.err
         message = json.loads(captured.out)["hookSpecificOutput"]["additionalContext"]

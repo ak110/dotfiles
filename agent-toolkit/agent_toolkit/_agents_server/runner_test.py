@@ -9,8 +9,10 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, runner
+from agent_toolkit._agents_server import claude, configured_model, runner
+from agent_toolkit._agents_server.claude_retry_flow_test import _limit
 from agent_toolkit._common import agents_db, session_record_paths
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
@@ -173,3 +175,78 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
     assert json.loads(report["body"])["status"] == "completed"
     assert options_seen[0].env["ANTHROPIC_API_KEY"] == "test-api-key"
     assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume == _state()["conv_id"]
+
+
+_CALLER = {"environment": {}, "cwd": "/", "withheld": ["ANTHROPIC_API_KEY"], "required": ["ANTHROPIC_API_KEY"]}
+
+
+@pytest.mark.parametrize(("engine", "refused"), [("claude", True), ("codex", False)])
+def test_only_claude_conversations_need_the_claude_credentials(tmp_path: pathlib.Path, engine: str, refused: bool) -> None:
+    _create(tmp_path, state="active", conv_id="conversation", caller=json.dumps(_CALLER), row=json.dumps({"engine": engine}))
+    with agents_db.connect() as connection:
+        without = runner.Runner(connection, _state(), "R1")
+        assert (without._missing_credentials() is not None) is refused
+        assert runner.Runner(connection, _state(), "R1", {"ANTHROPIC_API_KEY": "dummy"})._missing_credentials() is None
+
+
+@pytest.mark.parametrize("kind", ["start", "replace"])
+def test_opening_without_the_claude_credentials_is_refused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    async def forbidden(*_arguments: Any, **_options: Any) -> None:
+        pytest.fail("値がないまま会話を始めた")
+
+    monkeypatch.setattr(runner.RunnerManager, "start", forbidden)
+    monkeypatch.setattr(runner.RunnerManager, "start_handoff", forbidden)
+    monkeypatch.setattr(runner.Runner, "_restore", lambda _self: None)
+    message_id: int | None = _create(tmp_path, caller=json.dumps({**_CALLER, "cwd": str(tmp_path)}))
+    with agents_db.connect() as connection:
+        if kind == "replace":
+            assert message_id is not None
+            agents_db.update(connection, _AGENT, conv_id="previous", opening=message_id, resume={}, state="done")
+            agents_db.answer(connection, message_id, {})
+            message_id = agents_db.request_replacement(
+                connection,
+                _AGENT,
+                {},
+                owner_root="root",
+                owner_writer="root.json",
+                launcher=None,
+                parent_id=None,
+                caller=None,
+                plugin_root="",
+            )
+        assert message_id is not None and runner.run(_AGENT) == 0
+        response = json.loads(agents_db.message(connection, message_id)["response"])
+    assert "ANTHROPIC_API_KEY" in response["error"]["message"]
+    assert _state()["state"] == ("closed" if kind == "start" else "done")
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+def test_limited_conversation_is_handed_to_another_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    limit_policies.use(monkeypatch, "claude", wait="never", continue_with="candidate")
+    monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _session: True)
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
+    started: list[Any] = []
+
+    def factory(options: Any) -> FakeClaudeClient:
+        started.append(options)
+        rejected = ResultMessage("API Error: 429", is_error=True, api_error_status=429)
+        return FakeClaudeClient([[SystemMessage("conversation"), AssistantMessage("着手"), _limit("seven_day"), rejected]])
+
+    def backend(self: runner.RunnerManager, engine: str) -> Any:
+        if engine not in self._backends:
+            self._backends[engine] = claude.ClaudeServerManager(
+                self.sessions, self._condition, client_factory=factory, publish_registry=False
+            )
+        return self._backends[engine]
+
+    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+    _create(tmp_path)
+    assert runner.run(_AGENT) == 0
+    with agents_db.connect() as connection:
+        (report,) = agents_db.pending_reports(connection, [_AGENT])
+    body = json.loads(report["body"])
+    assert body["status"] == "failed" and configured_model.is_handoff_error(body["error"]), body
+    assert len(started) == 1

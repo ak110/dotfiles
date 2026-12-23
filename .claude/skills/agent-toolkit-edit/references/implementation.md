@@ -34,6 +34,9 @@ dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパス�
   両ヘルパーは同じチェックアウトの`agent_toolkit`を`sys.path`経由で読み、SSH接続先には標準ライブラリと`platformdirs`、`watchdog`だけがあるため、両ヘルパーが読むモジュールもこれらだけに依存させる。
 - 実装モジュールは`_common`、`_git`、`_plan`、`_atk`、`_agents_server`、`_hooks`のサブパッケージに置く。
   循環依存を防ぐためこの順を依存階層とし、importは後の層から前の層または同一層内に限定する（逆方向が必要な共通部品は前の層へ切り出す）。
+  例外は、起動の判定と担当の記録を`_atk`が`_agents_server`から受け取る口（`_atk/launch_admission_port.py`・`_atk/runner_records_port.py`）だけで、使う時に`importlib`で読み込む。
+  入口に取得元を登録させると、`atk.py`を通らずに始まるプロセス（定時の仕事など）で登録が漏れて失敗するためである。
+  層の検査は文字列の読み込みを検出しないので、ほかの箇所では同じ書き方をしない。
   新しいモジュールはそれを読む主体のサブパッケージに置き、hook以外からも使うモジュールは`_hooks`以外の層に置く。
 - 直下の公開スクリプトと`agent-toolkit/skills/*/scripts/`は全層をimportできるが、hook層の肥大化を防ぐため`_hooks`のimportは`hook.py`だけに限定する（共用部品は前の層へ置く）。
 - 配布先での開発依存欠落エラーを防ぐため、テスト専用ヘルパーは`_testing`に置き、importは`*_test.py`・`conftest.py`・`_testing`内だけに限定する。
@@ -67,11 +70,19 @@ WIのfrontmatterは履歴保持・オフライン参照・外部契約など保�
 ## 起動と依存の準備
 
 - agent-toolkitのCLI、hook、MCPサーバーは次の形で起動する。
-  `uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py <対象>`
+
+  ```sh
+  uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py <対象>
+  ```
+
   外側のuvは配布rootの専用キャッシュを使い、更新後のuvキャッシュの全消去を待たず、起動ごとの一時キャッシュも作らない（理由は`docs/development/operations-update.md`）。
   `launch.py`は標準ライブラリだけでプラグインのrootとデータ領域を解決し、準備済みの共有環境のPythonで対象を起動する。
 - 依存の準備は次のコマンドで行う。
-  `uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py --prepare agent_toolkit/atk.py`
+
+  ```sh
+  uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py --prepare agent_toolkit/atk.py
+  ```
+
   依存の宣言と固定内容、Python、OSとアーキテクチャの組み合わせが未準備のときに実行する。
   別のworktreeを指すときの`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（rootは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。
 - 登録済みの`skills/*/scripts/`のスクリプトは、`atk run-script`で同じ環境から実行する。

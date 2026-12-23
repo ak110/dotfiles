@@ -6,6 +6,7 @@ pyfltr: allow-comment
 """
 
 import re
+from collections.abc import Awaitable
 
 from agent_toolkit._common.next_action import ActionableError
 
@@ -50,6 +51,31 @@ def annotate(error: ActionableError) -> ActionableError:
         error.reason = f"{error.reason}\n{PREFIX}{classify(error)}"
         error.args = (error.reason, *error.args[1:])
     return error
+
+
+async def classified[T](call: Awaitable[T]) -> T:
+    """追送の失敗を、配送区分の行と次の操作を持つ拒否にする。MCPとCLIのどちらの追送も通す。  pyfltr: allow-comment"""
+    try:
+        return await call
+    except ActionableError as error:
+        annotate(error)
+        raise
+    except Exception as error:
+        classification = classify(error)
+        raise annotate(
+            mark(
+                ActionableError(
+                    str(error) or type(error).__name__,
+                    next_action=(
+                        "本文は未配送。拒否の理由が示す条件を解消してから、同じ内容で`send_message`を再実行する"
+                        if classification == RESENDABLE
+                        else "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
+                        "未配送と確かめられた場合だけ`send_message`を再送する"
+                    ),
+                ),
+                classification,
+            )
+        ) from error
 
 
 def parse(text: str) -> str | None:

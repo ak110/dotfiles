@@ -59,7 +59,7 @@ REVIEW_RESULT_NEXT_ACTION = guidance_variant("review_receipt")
 READER_FIT_REVIEW_RESULT_NEXT_ACTION = guidance_variant("reader_fit_receipt")
 
 _REVIEW_STANDARDS_DOCUMENT = "agent-basics:review-standards/SKILL.md"
-_REVIEWEE_DOCUMENT = "agent-basics:reviewee-standards/references/reviewee.md"
+_REVIEWEE_DOCUMENT = "agent-basics:reviewee-standards/SKILL.md"
 _READER_FIT_RECEIPT_DOCUMENT = "agent-toolkit:delegate/roles/reader-fit-review.parent.md#「受領」"
 _REVIEW_RECEIPT_DOCUMENTS = frozenset((_REVIEW_STANDARDS_DOCUMENT, _REVIEWEE_DOCUMENT, _READER_FIT_RECEIPT_DOCUMENT))
 _LEGACY_REVIEW_RECEIPT = (

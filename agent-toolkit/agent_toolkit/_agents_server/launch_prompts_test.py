@@ -348,9 +348,7 @@ def test_lightweight_launch_kinds_match_hook_copy() -> None:
 
 
 def test_explore_prohibition_excludes_own_work_contract_and_named_record() -> None:
-    exception = (
-        "起動の通知が示す自分の作業契約の1ファイルと、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない"
-    )
+    exception = "起動の通知が示す自分の起動依頼と作業契約、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない"
     launch_prompts._playbook_lines.cache_clear()
     delivered = launch_prompts.launch_prompt("explore")
     capabilities = launch_prompts.EXPLORE_CAPABILITIES
@@ -393,12 +391,12 @@ def test_codex_role_launches_receive_the_reading_unit_notice_once(role: str) -> 
     text = launch_prompts.plugin_resource_instructions(
         _SERVER_ROOT, "codex", str(_SERVER_ROOT), starting=True, launch_kind=declaration.launch_kind
     )
-    assert text.count("初読は短い資料・契約・原稿・CLI出力も各1件ずつ別のfunctions.execで取得する") == 1
+    assert text.count("長いskills/*/SKILL.mdの区間末尾行を示す") == 1
     for host in ("claude", "agy"):
         other = launch_prompts.plugin_resource_instructions(
             _SERVER_ROOT, host, str(_SERVER_ROOT), starting=True, launch_kind=declaration.launch_kind
         )
-        assert "初読は" not in other
+        assert "区間末尾行" not in other
 
 
 def test_reading_ranges_follow_installed_versions_with_bounded_storage(

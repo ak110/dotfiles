@@ -165,8 +165,7 @@ def _missing_trailers(
         raise ValueError(
             Check.MISTAKE.explain(
                 f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
-                "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
-                "新しいHEADで実行レビューをやり直して--reviewed-headにそのOIDを渡す"
+                "commitメッセージに該当するWI: <ファイル名>を付け、treeが同じなら現在HEADをそのまま--reviewed-headに渡す"
             )
         )
     processed = set(_lane_integration_input.processed_wis(manifest))
@@ -459,6 +458,11 @@ def _finalize_observations(
 
 
 def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typing.Any]:
+    check_only = getattr(args, "check_only", False)
+    if args.reviewed_head is None and not check_only:
+        raise ValueError(Check.MISTAKE.explain("統合には実行レビューを通したHEADを--reviewed-headで指定する"))
+    if args.manifest is None and args.amend_finalization:
+        raise ValueError(Check.MISTAKE.explain("--amend-finalizationには直した入力を--manifestで指定する"))
     for path in (args.record, args.manifest, args.target_worktree):
         if path is not None and not path.is_absolute():
             raise ValueError(Check.MISTAKE.explain("record・manifest・target-worktreeは絶対パスで指定する"))
@@ -518,7 +522,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         "候補へレーンの現在HEADをmergeしてレビューし直すか、外したレーンは合成候補を使わずに統合する"
                     )
                 )
-        check_only = getattr(args, "check_only", False)
         run_verification = bool(getattr(args, "run_verification", False))
         force = bool(getattr(args, "force", False))
         force_reason = (getattr(args, "reason", None) or "").strip() or None
@@ -540,6 +543,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         "読み取りだけの補助の担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい"
                     )
                 )
+        if args.reviewed_head is None:
+            args.reviewed_head = _lane_records.git(worktree, "rev-parse", "HEAD")
         if not re.fullmatch(r"[0-9a-fA-F]{7,64}", args.reviewed_head):
             raise ValueError(Check.MISTAKE.explain("reviewed-headは7文字以上の一意なcommit OIDで指定する"))
         reviewed = _lane_records.git(worktree, "rev-parse", "--verify", f"{args.reviewed_head}^{{commit}}")

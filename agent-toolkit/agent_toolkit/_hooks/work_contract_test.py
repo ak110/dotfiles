@@ -10,14 +10,16 @@ from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import delegated_session, message_format, session_registry
 from agent_toolkit._hooks import work_contract
 
-_WORK_CONTRACT_SKILL = "agent-toolkit/skills/work-contract/SKILL.md"
+_WORK_CONTRACT_SKILL = "agent-toolkit:work-contract/SKILL.md"
 
 
 def test_delegated_reread_resolves_the_path_delivered_at_start(monkeypatch: pytest.MonkeyPatch) -> None:
     path = managed_temp.create_managed_temp("work-contract") / "work-contract.md"
     path.write_text("## 目的\n\n依頼を終える。\n", encoding="utf-8")
     notice = message_format.auto_message(
-        f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{path}", source="agents-server", kind=delegated_session.OWN_CONTRACT_KIND
+        f"{delegated_session.OWN_REQUEST_LINE_PREFIX}{path.with_name('startup-request.md')}",
+        source="agents-server",
+        kind=delegated_session.OWN_CONTRACT_KIND,
     )
     launch = SimpleNamespace(launch_info=SimpleNamespace(prompt=f"起動依頼\n\n{notice}"))
     monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
@@ -38,10 +40,7 @@ def test_compact_contract_announces_location_without_body(tmp_path: pathlib.Path
     assert "長" * 50 not in notice
     assert "作業契約の原本を読み取りツールで全文読み" in notice
     assert "作業契約が4000文字を超えています" not in notice
-    assert "作業が長引いても目的を見失わないよう" in notice
-    assert all(heading in notice for heading in ("目的", "完遂事項", "守る制約"))
-    assert "質問、状況照会、継続だけなら更新しない" in notice
-    assert "「更新する時点」" in notice
+    assert "成果物を編集する前に作業契約を直して" in notice
     assert _WORK_CONTRACT_SKILL in notice
     assert "cat --" not in notice and "Get-Content" not in notice
 
@@ -92,7 +91,7 @@ def test_unreadable_contract_reports_diagnostic(tmp_path: pathlib.Path, monkeypa
     assert "現行の作業契約を読めない（UnicodeDecodeError）" in notice
     assert details.startswith("診断: UnicodeDecodeError: ")
     assert str(path) in notice
-    assert "「更新する時点」" in notice
+    assert "「追加入力の統合」" in notice
     assert _WORK_CONTRACT_SKILL in notice
     assert "cat --" not in notice and "Get-Content" not in notice
 

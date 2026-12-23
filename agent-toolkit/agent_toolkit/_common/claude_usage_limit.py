@@ -1,9 +1,9 @@
-"""Claude Codeの利用上限を、解除まで待つ対象かどうかで分類する。  pyfltr: allow-comment
+"""Claude Codeの利用上限を、解除を待てば同じClaudeで続けられる種類かで分類する。  pyfltr: allow-comment
 
 agents_serverとprocess-loopの可用性判定は同じ分類を使う。
 Weekly limit（`seven_day`、`seven_day_opus`、`seven_day_sonnet`）と5時間の利用上限（`five_hour`）で
-拒否された場合は、通常は解除まで待って同じClaudeで続ける。
-作業開始後の委譲先は期間配分の更新だけでは切り替えず、ユーザーが切替を明示した場合に引き継ぐ。
+拒否された場合は、解除を待てば同じClaudeで続けられる。
+待つか、別の接続か別の候補で続けるかは、期間配分の方針（`_atk/usage_limit_policy.py`）が決める。
 HTTP状態の429・529だけからは種類を判別できないため推定せず、Claudeが出力する利用枠情報だけを根拠にする。
 """
 
@@ -28,7 +28,7 @@ FIVE_HOUR_WINDOW_IDS = ("five_hour", REPORT_WINDOWS["five_hour"][0])
 FIVE_HOUR_SECONDS = 5 * 3600
 WAIT_LIMIT_TYPES = frozenset(REPORT_WINDOWS)
 # 解除予定時刻がないか過ぎた場合に、同じClaudeの可用性を確かめ直す間隔。
-# 解除まで待ち続けるため回数と総時間の上限は置かない。間隔は確認の起動費用と解除後の再開の遅れの釣り合いで選ぶ。
+# pyfltr: allow-comment 待つ間は回数と総時間の上限を置かない。間隔は確認の起動費用と解除後の再開の遅れの釣り合いで選ぶ。
 RECHECK_SECONDS = 300.0
 _REJECTED = "rejected"
 

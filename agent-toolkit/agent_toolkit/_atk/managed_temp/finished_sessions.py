@@ -386,12 +386,12 @@ class FinishedSessions:
             if in_use:
                 texts.extend(_strings(raw))
             for prompt in _extract_prompts(raw):
-                if (contract := delegated_session.prompt_own_contract_path(prompt, temp_root)) is None:
+                if (request := delegated_session.prompt_own_request_path(prompt, temp_root)) is None:
                     continue
-                (active if in_use else finished).add(contract.parent)
+                (active if in_use else finished).add(request.parent)
                 if in_use:
                     with contextlib.suppress(FileNotFoundError):
-                        texts.append((contract.parent / "startup-request.md").read_text(encoding="utf-8", errors="replace"))
+                        texts.append(request.read_text(encoding="utf-8", errors="replace"))
         return texts, finished - active
 
     def _reclaimable_review_batches(self, temp_root: pathlib.Path) -> set[pathlib.Path] | None:

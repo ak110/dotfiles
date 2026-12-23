@@ -320,7 +320,8 @@ async def test_repositories_tab_shows_the_counts_of_each_repository(
         assert name is not None and count is not None and abs(name["y"] - count["y"]) < 1
         header = table.get_by_role("columnheader", name="未着手")
         await table.get_by_role("row").last.scroll_into_view_if_needed()
-        await expect(header).to_be_in_viewport()
+        await expect(header).not_to_be_in_viewport()
+        await expect(page.get_by_role("tab", name="リポジトリ")).to_be_in_viewport(ratio=1)
         rows = None
         await page.clock.fast_forward(31_000)
         await expect(page.locator("#process-loop-repositories-state")).to_contain_text("前回取得した内容です")

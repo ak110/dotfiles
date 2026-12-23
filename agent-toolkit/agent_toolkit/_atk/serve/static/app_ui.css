@@ -8,8 +8,7 @@
 @layer base {
   html, body { height: 100%; }
   html[data-screen="agents"] { overflow-y: scroll; scrollbar-gutter: stable; }
-  :where(.screen main, .pane-sidebar, .review-scroll, .dialog-body, .wi-screen-scroll,
-         .event > pre) {
+  :where(.screen main, .pane-sidebar, .dialog-body, .wi-screen-scroll) {
     scrollbar-gutter: stable;
   }
 
@@ -159,6 +158,8 @@
   .ui-split > * { margin: 0; }
   .ui-split > :first-child { flex: 1 1 auto; min-inline-size: 0; }
   .ui-split > :last-child:not(:first-child) { flex: none; margin-inline-start: auto; }
+  /* 前の中身が長くても、後ろの操作を次の行へ送らず行末に保つ。 pyfltr: allow-comment */
+  .ui-split[data-keep-line] > :first-child { flex-basis: 0; }
   /* 大きさの違う文字（見出しと補助の値など）を基線でそろえる。 pyfltr: allow-comment */
   .ui-split[data-align="baseline"] { align-items: baseline; }
   .ui-cluster[data-density="compact"] { gap: var(--space-1); }

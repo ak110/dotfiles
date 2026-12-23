@@ -3,7 +3,7 @@ name: process-wi
 argument-hint: "[single-lane|all-repos]"
 description: >
   ユーザーか`atk run-skill`が`process-wi [single-lane|all-repos]`を名指しした時に、
-  対象リポジトリのAWIを選定から実装・レビュー・公開まで自律モードで進める。レーン担当として起動された時も使う。
+  対象リポジトリのAWIを選定から実装・レビュー・公開まで自律モードで進める。
 ---
 
 # AWIの自律処理
@@ -24,7 +24,7 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 #### 選定
 
 `atk config repos list`の系統ごとに公開検収まで進める。
-`atk wi list --help`の例と`atk run-script pick-wi-check`で、依存・前提を満たし保留・回答待ちでないAWIを選ぶ。
+`agent-toolkit:process-wi/references/selection.md`「選定」のコマンドで、依存・前提を満たし保留・回答待ちでないAWIを選ぶ。
 
 #### レーン分けと配分
 
@@ -32,7 +32,8 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 設定済みの時は、常駐なら自分の場所が公開担当の時、会話から起動したなら担当の常駐の停止を確かめた時に限る（同じ場所でも確かめる。応答なしや照会先なしは停止ではない）。
 公開担当は`atk config repos list`、稼働は`atk wi process-loop status`で確かめる。
 それ以外は通常レーンを`agent-toolkit:process-wi/references/lane.md`「公開担当へ渡す」に従い渡す。
-割り当ての順は`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
+`atk wi list --selection-candidates`の出力順（優先度、古い順）に上から割り当てる。
+割り当てから外せる場合は`agent-toolkit:process-loop/references/judgments.md`「選定」の3つに限る。
 自由記入のある回答済みUWIは、割り当ての前に`agent-toolkit:manage-wi/references/records.md`「回答済みUWIの取り込み」で調べて返事をするかを決める。
 通常のAWIは8〜12件ずつ、書込先が重なるものを優先して束ねる（`agent-toolkit:process-wi/references/selection.md`「レーン分けと配分」）。
 複数件か複雑な変更だけ処理対象WI一覧を作る。
@@ -53,7 +54,7 @@ Copilot監査は`agent-toolkit:process-wi/references/review-audit.md`を参照�
 GitHubの単回選定前と常駐の監査通知時は`agent-toolkit:process-wi/references/review-audit.md`で監査を手配する。
 監査担当は`pending`の`default_branch`の`revision`で次を判定する。
 
-- マニフェスト不在（404）か、ロックファイルの解決版が当該エコシステムの規則で修正済みの場合だけ、不要なアラートを閉じる認可があれば却下する。
+- `edit`が`allow`のリポジトリで、マニフェスト不在（404）か、ロックファイルの解決版が当該エコシステムの規則で修正済みと確かめたアラートだけを却下する。
   却下理由は280文字以内でマニフェスト・パッケージ・確認SHA・両版または不在を示し、`agent-toolkit:review-external-writes`で点検する。
   API成功・番号一致・`state=dismissed`で確定し、誤却下は`open`に戻す。
 - ベースだけ修正済みなら反映待ち、脆弱な版が残るか修正版不明・比較不能なら要修正として開いたまま報告する。
@@ -129,6 +130,7 @@ atk wi record-observation <AWI> --commit <承認HEADに含まれる完全OID> --
 
 - 手動の単回実行では進行中と終了前に`atk wi list --pull`で新着を確かめ、回答・追加指示と、現物で確定した不良を同じ実行へ加える。
   不良は発生未観測や所要増を理由に先送りせず、`agent-toolkit:atk-mode`の先送り条件に当たるものだけ残す。
+  ツールのWI（`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」）と、直した不具合の残る経路（`agent-toolkit:exec-review/references/fix.md`「残る経路の指摘への対応」）は、直す費用と比べるそれぞれの基準に従う。
   同期失敗は新着なしとせず、担当中のWIは重複配分せず追送する。
 - 単回の移管を決めたオーケストレーターは全体作業契約の`## 完遂事項`へ`- 移管: {"対象":"<登録の対象識別子>","WI":"<ファイル名>","旧担当":"<session_id>","新担当":null}`を置く。
   待つ時は`待機理由`と`再確認時刻`（時差付きISO 8601）を加え、新担当確定時にIDを入れ、担当が引き受けたことを確認してから消す。

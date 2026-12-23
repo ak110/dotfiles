@@ -182,7 +182,8 @@ async def test_start_submit_classifies_observed_dispatch_boundary(
                 },
             )
             receipt = await service.call_tool(None, submit)
-            assert receipt.structured_content["request_status"] == "pending"
+            # 担当の行を作る前に終わった起動は、受付の応答が結果を示す。  # pyfltr: allow-comment
+            assert receipt.structured_content["request_status"] in {"pending", expected}
             await asyncio.gather(*service.start_requests.tasks)
             status = await service.call_tool(
                 None, CallToolRequestParams(name="start_status", arguments={"request_id": request_id})

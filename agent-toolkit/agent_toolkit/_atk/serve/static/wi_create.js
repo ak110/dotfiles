@@ -6,7 +6,7 @@ import {
   focusBelowAlert, openDialog, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, diagnostic
+  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, unansweredText
 } from "./common.js";
 import {
   clearFilters
@@ -14,6 +14,7 @@ import {
 import {
   createAttachmentInput
 } from "./wi_attachments.js";
+import {createDraftNotice, draftSent, draftUndo, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
 
 const createAttachments = createAttachmentInput({
   prefix: 'create', dropZone: byId('create-dialog'),
@@ -25,10 +26,78 @@ function acceptsAttachments() {
 }
 
 export function closeCreateDialog() {
-  const typed = ['create-content', 'create-scope', 'create-choices'].some(id => byId(id).value !== '');
-  const unsaved = typed || byId('create-confirm-plan').checked || createAttachments.hasPending();
-  if (unsaved && !wiState.pendingOperations.has('create') && !window.confirm('変更した入力を破棄しますか？')) return;
   closeDialog(byId('create-dialog'));
+}
+
+const CREATE_DRAFT = 'create';
+const CREATE_FIELDS = ['create-kind', 'create-content', 'create-target', 'create-branch', 'create-scope',
+  'create-question-type', 'create-choices'];
+const createNotice = createDraftNotice(byId('create-kind').closest('.dialog-field'), () => {
+  const undo = draftUndo(CREATE_DRAFT, () => {
+    if (!byId('create-dialog').open) return;
+    restoreCreateDraft();
+    byId('create-content').focus();
+  });
+  forgetDraft(CREATE_DRAFT);
+  resetCreateForm();
+  byId('create-content').focus();
+  return undo;
+});
+let createFilesGeneration = 0;
+let createFilesKept = true;
+let createTextKept = false;
+
+// `sending`は追加の要求を送ってから結果を受け取るまで真にし、その間に閉じた書きかけを、追加済みかもしれないものとして戻す。 pyfltr: allow-comment
+export function storeCreateDraft({sending = false} = {}) {
+  const typed = ['create-content', 'create-scope', 'create-choices'].some(id => byId(id).value !== '');
+  const confirmPlan = byId('create-confirm-plan').checked;
+  if (!typed && !confirmPlan && !createAttachments.hasPending()) {
+    createNotice.hide();
+    forgetDraft(CREATE_DRAFT);
+    return;
+  }
+  createNotice.written();
+  const values = Object.fromEntries(CREATE_FIELDS.map(id => [id, byId(id).value]));
+  createTextKept = writeDraft(CREATE_DRAFT, {values, confirmPlan, sending, ...createAttachments.draft()});
+  markCreateKept(createTextKept && createFilesKept);
+}
+
+function markCreateKept(kept) {
+  for (const id of [...CREATE_FIELDS, 'create-confirm-plan']) markDraftKept(byId(id), kept);
+}
+
+createAttachments.onEdit(async () => {
+  const generation = ++createFilesGeneration;
+  createFilesKept = false;
+  storeCreateDraft();
+  try {
+    await writeDraftFiles(CREATE_DRAFT, await createAttachments.files());
+  } catch {
+    return;
+  }
+  if (generation !== createFilesGeneration) return;
+  createFilesKept = true;
+  // 残している間に追加を終えていることがあるため、文は書き直さない。 pyfltr: allow-comment
+  if (byId('create-dialog').open) markCreateKept(createTextKept);
+});
+
+function restoreCreateDraft() {
+  createNotice.hide();
+  createFilesKept = true;
+  const draft = readDraft(CREATE_DRAFT);
+  if (!draft) return;
+  const target = draft.values['create-target'];
+  // 候補を読み終える前に開いても、選んでいた対象を保つ。 pyfltr: allow-comment
+  if (target && ![...byId('create-target').options].some(option => option.value === target)) {
+    byId('create-target').append(new Option(target, target));
+  }
+  byId('create-branch').dataset.wanted = draft.values['create-branch'];
+  for (const id of CREATE_FIELDS) if (id !== 'create-branch') byId(id).value = draft.values[id];
+  byId('create-confirm-plan').checked = draft.confirmPlan;
+  updateCreateFields();
+  createAttachments.restore(null, draft, readDraftFiles(CREATE_DRAFT));
+  markCreateKept(true);
+  createNotice.show(draft.sending ? '追加できたか確かめられていません。一覧にないことを確かめてから、追加してください。' : '');
 }
 
 export function changeCreateKind() {
@@ -46,6 +115,8 @@ function resetCreateForm() {
   byId('create-content').value = '';
   createAttachments.reset();
   byId('create-target').value = '';
+  delete byId('create-branch').dataset.wanted;
+  createNotice.hide();
   byId('create-scope').value = '';
   byId('create-question-type').value = 'yes-no';
   byId('create-choices').value = '';
@@ -103,7 +174,8 @@ export function updateCreateBranchChoices() {
       return option;
     }));
   }
-  select.value = unchanged && settings.branches.includes(current) ? current : settings.default_branch;
+  select.value = [select.dataset.wanted, unchanged ? current : ''].find(branch => settings.branches.includes(branch)) ??
+    settings.default_branch;
 }
 
 // サーバーの`is_show_batch_format`と同じく、先頭エントリより前に構造行（空行・種別見出し・target_repo見出し）だけを許す。
@@ -123,6 +195,7 @@ export function updateCreateChoices() {
 
 export function openCreateDialog(origin = null) {
   resetCreateForm();
+  restoreCreateDraft();
   clearDialogMessages('create');
   openDialog(byId('create-dialog'), origin || document.activeElement, byId('create-content'));
 }
@@ -199,12 +272,15 @@ export async function createEntry(event) {
   // 所要は追加ボタンから、ダイアログを閉じた後の一覧の再描画と結果の表示までを1件の操作として残す。
   const operation = beginOperation('wi', 'mutation:create', {trigger: 'click'});
   let outcome = 'ok';
+  storeCreateDraft({sending: true});
+  const forget = draftSent(CREATE_DRAFT);
   try {
     const result = await (runPending('create', {
       container: byId('create-form'), button: byId('create-submit-button')
     }, async () => api(isBatch ? '/api/entries/batch' : '/api/entries', {
       method: 'POST', body: JSON.stringify({...payload, ...await createAttachments.payload()}), timing: operation.timing
     })));
+    forget();
     closeDialog(byId('create-dialog'));
     await (clearFilters({timing: operation.timing}));
     const filenames = Array.isArray(result.filenames) ? result.filenames : [];
@@ -213,11 +289,15 @@ export async function createEntry(event) {
   } catch (error) {
     if (error.payload?.code === 'sync_incomplete') {
       outcome = 'sync-incomplete';
+      forget();
       await clearFilters({timing: operation.timing});
       deliverOperationFailure(error);
       return;
     }
     outcome = 'error';
+    // 要求を送る前か、サーバーが断った時は、追加されていない。 pyfltr: allow-comment
+    const refused = error.wiReason === undefined || error.status !== undefined && !error.outcomeUnknown;
+    if (refused && byId('create-dialog').open) storeCreateDraft();
     if (error.payload?.code === 'missing_target_repo' && byId('create-dialog').open) {
       const select = byId('create-target');
       const hasTargets = select.options.length > 1;
@@ -228,7 +308,10 @@ export async function createEntry(event) {
       else byId('create-content').focus();
       return;
     }
-    deliverOperationFailure(error, {prefix: '項目を追加できませんでした。 '});
+    deliverOperationFailure(error, {
+      prefix: '項目を追加できませんでした。 ',
+      unanswered: unansweredText('項目を追加できた', '入力は残っています。一覧にないことを確かめてから、もう一度追加してください。')
+    });
     if (byId('create-dialog').open) focusBelowAlert(byId('create-content'), byId('create-alert'));
   } finally {
     operation.end(outcome);

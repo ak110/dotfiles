@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from agent_toolkit._atk import lane_integration_steps
+from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
@@ -503,3 +504,86 @@ def test_merge_group_member_outside_lane_is_rejected_by_check_only_and_integrate
     rc, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert rc == 2 and expected in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before[0]
+
+
+def _without_manifest(record: dict[str, Any], repo: pathlib.Path, *head: str) -> tuple[str, ...]:
+    target = ("--target-worktree", str(repo), "--target-branch", "main")
+    return ("integrate", "--record", record["record_path"], *target, *head)
+
+
+def test_omitted_manifest_adopts_the_allocation_and_resumes_with_the_saved_input(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree, _manifest = _prepare(tmp_path, monkeypatch, capsys)
+    before = (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(record.get("integration")))
+    _commit(worktree, "対応付けの無い実装")
+
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo), "--check-only")
+
+    assert rc == 2 and "WI: trailerが無い" in stderr
+    git_repository.git_output(worktree, "commit", "--amend", "-m", f"実装\n\nWI: {_WI}")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    rc, result, stderr = _invoke(capsys, *_without_manifest(record, repo), "--check-only")
+    assert rc == 0 and result["adoptions"] == [_WI], stderr
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo))
+    assert rc == 2 and "--reviewed-head" in stderr
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo, "--reviewed-head", head), "--amend-finalization")
+    assert rc == 2 and "--manifest" in stderr
+    _unchanged(repo, record, before)
+
+    run = lane_integration_steps.integration_command
+    finalized: list[list[str]] = []
+
+    def finalization(*args: Any, **kwargs: Any) -> None:
+        if not args[2].startswith("wis:"):
+            run(*args, **kwargs)
+            return
+        finalized.append(args[3])
+        if len(finalized) == 1:
+            raise ValueError("最初の記録の失敗")
+
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_steps, "project_verification", lambda *_: [])
+    integrate = _without_manifest(record, repo, "--reviewed-head", head)
+    rc, _, stderr = _invoke(capsys, *integrate)
+    assert rc != 0 and "最初の記録の失敗" in stderr
+    rc, result, stderr = _invoke(capsys, *integrate)
+    assert rc == 0 and result["phase"] == "finalized", stderr
+    assert finalized[0][:4] == ["atk", "wi", "adopt", _WI] and finalized[1] == finalized[0]
+    assert f"--note=実行レビューを通した変更を{head[:7]}" in finalized[0][4]
+
+
+@pytest.mark.parametrize("recorded", ["observation", "partial"])
+def test_omitted_manifest_is_rejected_for_partly_integrated_wi(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], recorded: str
+) -> None:
+    repo, record, worktree, _manifest = _prepare(tmp_path, monkeypatch, capsys)
+    _commit(worktree, f"実装\n\nWI: {_WI}")
+    entry = wi_entry_files.entry_path(tmp_path / "notes", _WI, state="processing")
+    text = entry.read_text(encoding="utf-8")
+    text = wi_entry_files.with_observation(text) if recorded == "observation" else f"{text}\n{partial_record.body('a' * 40)}"
+    entry.write_text(text, encoding="utf-8")
+
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo), "--check-only")
+
+    assert rc == 2 and "反映後の観測か途中成果の記録を持つWIがある" in stderr
+
+
+@pytest.mark.parametrize("phase", ["prepared", "merging", "verified"])
+def test_omitted_manifest_keeps_the_unfinished_wi_of_the_interrupted_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], phase: str
+) -> None:
+    repo, record, worktree, _manifest = _prepare(tmp_path, monkeypatch, capsys)
+    reviewed = _commit(worktree, f"途中成果\n\nWI: {_WI}")
+    row = {"name": _WI, "commands": [], "partial_continue": True}
+    saved = {"reviewed_head": reviewed, "manifest": {"plans": [], "wis": [row], "processed_wis": []}}
+    path = pathlib.Path(record["record_path"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["integration"] = {"phase": phase, "input": saved, "input_digest": "", "old_head": reviewed}
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    (worktree / "resolved").write_text("競合の解消\n", encoding="utf-8")
+    git_repository.commit_all(worktree, "競合を解消する")
+
+    rc, result, stderr = _invoke(capsys, *_without_manifest(record, repo), "--restart-review", "--check-only")
+
+    assert rc == 0 and result["adoptions"] == [], stderr

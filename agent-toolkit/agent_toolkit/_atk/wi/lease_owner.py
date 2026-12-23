@@ -212,7 +212,7 @@ def held_elsewhere(data: Mapping[str, object], *, here: _place.Place | None = No
 
 
 def held_by_process_loop(data: Mapping[str, object]) -> bool:
-    """process-loopかその委譲先の所有か。積み残しをどの場所でも同じに数えるため、場所は問わない。  pyfltr: allow-comment"""
+    """process-loopかその委譲先の所有か。場所は問わない。  pyfltr: allow-comment"""
     holder = holder_of(data)
     if holder is None:
         return False
@@ -355,20 +355,28 @@ def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dic
     return found
 
 
-def _not_held(reason: str) -> WebInputError:
+_RELEASED_GUIDANCE = (
+    "`atk wi list`で現在の状態を確かめる。inboxに戻っていれば`atk wi start-processing`からやり直し、"
+    "別の担当が着手していればその担当に任せる。"
+)
+_OTHER_HOST_GUIDANCE = (
+    "所有者は別のホストにいるため、そのホストの`atk wi list`で所有者の判定（`owner.status`）を確かめる。"
+    "確かめるまでは稼働中とみなし、AWIは`atk wi edit --append`で所有者に伝える。"
+)
+_LOCAL_GUIDANCE = (
+    "`atk wi list`で所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を確かめる。"
+    "aliveは動かせない制約（他者の作業の保護）で、閉じる決定があっても強制せず、AWIは`atk wi edit --append`で所有者に伝える。"
+    "endedなら、うっかり防止の検査なので`--force-lease <理由>`で自分で進める。"
+    "unknownは稼働中とみなし、AWIには追記して所有者かオーケストレーターへ照会する。"
+    "ユーザーがそのWIを閉じると決めている時だけ、`--force-lease`の理由に決定の所在を書いて自分で閉じる。"
+)
+
+
+def _not_held(reason: str, guidance: str) -> WebInputError:
     return WebInputError(
         reason,
         next_action=(
-            "`atk wi list`で現在の状態と所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を照会する。"
-            "解放されてinboxに戻ったら`atk wi start-processing`からやり直す。別の担当が着手したらその担当に任せる。"
-            "other_hostなら所有者のホストで判定する。"
-            "aliveは動かせない制約（他者の作業の保護）。"
-            "閉じる決定があっても強制せず、AWIは`atk wi edit --append`で所有者に伝える。"
-            "終了・停止を確かめても処理中なら、うっかり防止の検査なので`--force-lease <理由>`で自分で進める。"
-            "所有者のホストでもunknownなら、ユーザーがそのWIを閉じると決めている時だけ、"
-            "`--force-lease`の理由に決定の所在を書いて自分で閉じる。"
-            "それ以外の判定不能時は稼働中とみなし、AWIには追記して所有者かオーケストレーターへ照会する。"
-            "UWIの内部連絡は追記でユーザーに返信せず、所有者かオーケストレーターへ直接送る。"
+            f"{guidance}UWIの内部連絡は追記でユーザーに返信せず、所有者かオーケストレーターへ直接送る。"
             "ユーザーが自分で引き取ると決めた時は端末か`atk serve`から操作できる（担当からユーザーへこの操作を依頼しない）"
         ),
     )
@@ -398,7 +406,7 @@ def check_expired_owner(private_notes: pathlib.Path, name: str, environ: Mapping
         if previous and any(item.name == "history.md" for item in attachments.paths(private_notes, name)):
             history, _ = attachments.read_attachment(private_notes, name, "history.md")
             if f"解放した所有ID: {previous}。".encode() in history:
-                raise _not_held(f"{name}の所有は24時間更新がなく解放された")
+                raise _not_held(f"{name}の所有は24時間更新がなく解放された", _RELEASED_GUIDANCE)
 
 
 def guard(
@@ -425,7 +433,10 @@ def guard(
                 check_expired_owner(private_notes, path.name, environment)
             continue
         if not owns(current, environment, private_notes, path.name):
-            raise _not_held(f"{path.name}は別の着手（{_describe(current)}）が処理中で、この会話はその所有を持たない")
+            raise _not_held(
+                f"{path.name}は別の着手（{_describe(current)}）が処理中で、この会話はその所有を持たない",
+                _LOCAL_GUIDANCE if current.place.same(_place.current()) else _OTHER_HOST_GUIDANCE,
+            )
         expected[path.relative_to(private_notes).as_posix()] = current.id
     if not expected:
         return None
@@ -437,7 +448,10 @@ def guard(
             )
             current = _current(shown.stdout) if shown.returncode == 0 else None
             if current is None or current.id != holder_id:
-                raise _not_held(f"{pathlib.PurePosixPath(relative).name}の所有が、確認の後に他の更新で解放か着手し直しされた")
+                raise _not_held(
+                    f"{pathlib.PurePosixPath(relative).name}の所有が、確認の後に他の更新で解放か着手し直しされた",
+                    _RELEASED_GUIDANCE,
+                )
 
     return verify_upstream
 

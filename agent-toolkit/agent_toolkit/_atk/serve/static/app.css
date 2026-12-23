@@ -369,6 +369,8 @@ form > .form-actions { margin-block-start: var(--space-2); }
   border-inline: 0;
   border-radius: 0;
 }
+/* 長い説明は文だけを折り返し、再取得ボタンを同じ行に保つ。 pyfltr: allow-comment */
+.update-status .ui-split > :first-child { flex-basis: 14rem; }
 /* 失敗の説明が隠れても再取得ボタンの右端を保ち、「再取得中」の4文字が入る幅を確保する。 pyfltr: allow-comment */
 .update-status button { min-inline-size: calc(4em + 2 * var(--space-row) + 2px); }
 }

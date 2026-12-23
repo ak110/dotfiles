@@ -1,4 +1,3 @@
-import asyncio
 import functools
 import urllib.parse
 
@@ -357,7 +356,7 @@ ServiceWorkerRegistration.prototype.showNotification = async (title, options) =>
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_changed_detail_inputs_confirm_discard_and_unchanged_input_closes(browser_harness: _BrowserHarness) -> None:
+async def test_changed_detail_inputs_close_without_asking_and_come_back(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     detail = page.locator("#detail-dialog")
@@ -377,18 +376,14 @@ async def test_changed_detail_inputs_confirm_discard_and_unchanged_input_closes(
             await detail.get_by_role("button", name=mode, exact=True).click()
         field = detail.locator(f"#{field_id}")
         await field.fill((await field.input_value()) + "変更")
-        async with page.expect_event("dialog") as confirmation:
-            press = asyncio.create_task(page.keyboard.press("Escape"))
-        prompt = await confirmation.value
-        assert prompt.message == "変更した入力を破棄しますか？"
-        await prompt.dismiss()
-        await press
-        await playwright.async_api.expect(detail).to_be_visible()
-        assert (await field.input_value()).endswith("変更")
-        async with page.expect_event("dialog") as confirmation:
-            click = asyncio.create_task(detail.locator("#detail-close-button").click())
-        await (await confirmation.value).accept()
-        await click
+        changed = await field.input_value()
+        await page.keyboard.press("Escape")
+        await playwright.async_api.expect(detail).to_be_hidden()
+        await page.locator(f'.entry-select[data-key="{key}"]').click()
+        if mode != "回答":
+            await detail.get_by_role("button", name=mode, exact=True).click()
+        await playwright.async_api.expect(field).to_have_value(changed)
+        await detail.locator("#detail-close-button").click()
         await playwright.async_api.expect(detail).to_be_hidden()
 
 

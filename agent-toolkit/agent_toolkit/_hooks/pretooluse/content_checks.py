@@ -67,7 +67,6 @@ def _collect_edit_operation_warnings(
         # PowerShellの改行要件はpatch断片のLF表現から判定できないため、Claudeの`Write`だけへ適用する。
         _check_ps1_eol(tool_name, fields, display_path) if tool_name == "Write" and _is_ps1(display_path) else None,
         boundary_warning,
-        _check_manifest(tool_name, fields, display_path),
     ]
     warnings = [warning for warning in candidates if warning is not None]
     return warnings
@@ -106,71 +105,5 @@ def _check_ps1_eol(tool_name: str, fields: list[tuple[str, str]], file_path: str
             powershell_line_endings(tool_name=tool_name, field=field, path=file_path),
             tag=_WARN_TAG,
             removable_cause=True,
-        )
-    return None
-
-
-_LOCKFILE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("uv.lock", re.compile(r"(^|/)uv\.lock$")),
-    ("pnpm-lock.yaml", re.compile(r"(^|/)pnpm-lock\.yaml$")),
-    ("package-lock.json", re.compile(r"(^|/)package-lock\.json$")),
-    ("yarn.lock", re.compile(r"(^|/)yarn\.lock$")),
-    ("Cargo.lock", re.compile(r"(^|/)Cargo\.lock$")),
-    ("mise.lock", re.compile(r"(^|/)mise\.lock$")),
-    ("generated", re.compile(r"(^|/)(?:\.venv|node_modules)/")),
-)
-
-
-def _check_lockfiles(tool_name: str, file_paths: list[str]) -> list[str]:
-    targets: dict[str, list[str]] = {}
-    for file_path in dict.fromkeys(file_paths):
-        normalized = file_path.replace("\\", "/")
-        for label, pattern in _LOCKFILE_RULES:
-            if pattern.search(normalized):
-                targets.setdefault(label, []).append(file_path)
-                break
-    return [
-        _llm_notice(
-            notice_render.lockfile_edit(tool_name=tool_name, label=label, paths=paths),
-            tag=_WARN_TAG,
-            removable_cause=True,
-        )
-        for label, paths in targets.items()
-    ]
-
-
-_MANIFEST_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("pyproject.toml", re.compile(r"(^|/)pyproject\.toml$")),
-    ("package.json", re.compile(r"(^|/)package\.json$")),
-)
-
-
-_DEPENDENCY_SECTION_RE = re.compile(r"dependenc", re.IGNORECASE)
-"""manifestの依存の節へ触れる編集断片を判別する語。  pyfltr: allow-comment
-
-`pyproject.toml`の`[project.dependencies]`・`[project.optional-dependencies]`・`dependencies = [`と、
-`package.json`の`dependencies`・`devDependencies`などをまとめて捉える。
-`[tool.*]`とバージョンだけを変える編集はこの語を含まないため、警告の対象から外れる。
-"""
-
-
-def _check_manifest(tool_name: str, fields: list[tuple[str, str]], file_path: str) -> str | None:
-    """manifestの依存の節への手編集を検出したら警告本文を返す（warnのみ、exit codeは変えない）。
-
-    lockfileとの同期が失われるのは依存の節を変える編集に限るため、その節へ触れない編集では通知しない。
-    """
-    if not file_path:
-        return None
-    normalized = file_path.replace("\\", "/")
-    for label, pattern in _MANIFEST_RULES:
-        if not pattern.search(normalized):
-            continue
-        if not any(_DEPENDENCY_SECTION_RE.search(value) for _, value in fields):
-            return None
-        return _llm_notice(
-            notice_render.manifest_edit(tool_name=tool_name, label=label),
-            tag=_WARN_TAG,
-            removable_cause=True,
-            subject=file_path,
         )
     return None

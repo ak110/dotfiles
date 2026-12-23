@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import pathlib
 import uuid
 from collections.abc import Awaitable, Callable, Collection
@@ -17,7 +18,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
 from agent_toolkit._agents_server.launch_requests import REJECTED_START_VALUE
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
-from agent_toolkit._agents_server.service_transport import process_alive
+from agent_toolkit._agents_server.service_transport import process_alive, process_identity
 from agent_toolkit._agents_server.session_errors import (
     START_FAILURE_KEY,
     START_NOT_CREATED_EXCEPTION_KEY,
@@ -31,6 +32,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._agents_server import runner_client
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
@@ -300,7 +302,10 @@ class StartRequests:
                 if attempt < record.get("attempt", 1):
                     return _response(request_id, {"cwd": record["cwd"], "state": "failed", "diagnostics": [HANDOFF_FAILED]})
                 return _response(request_id, record)
-            return _response(request_id, await self._owned_record(owner, path))
+            record = await self._owned_record(owner, path)
+            if record is not None:
+                record = await run_file_operation(_settle_from_runner, path, record)
+            return _response(request_id, record)
 
         arguments = inputs.get("arguments")
         if set(inputs) == {"request_id", "arguments"} and isinstance(arguments, dict) and handoff is not None:
@@ -401,10 +406,18 @@ class StartRequests:
             if not receipt.done():
                 receipt.set_exception(error)
             return
-        if not receipt.done():
-            receipt.set_result(record)
-        if created:
-            await self._run(path, record, params, start)
+
+        def accept(state: service_types.StartRecord = record) -> None:
+            if not receipt.done():
+                receipt.set_result(state)
+
+        if not created:
+            accept()
+            return
+        # 担当の行ができる前に答えると、答えた直後に受付のプロセスが終わった時に依頼が消える。  # pyfltr: allow-comment
+        with runner_client.ON_ACCEPTED.set(accept):
+            settled = await self._run(path, record, params, start)
+        accept(settled)
 
     def _reserve(
         self,
@@ -463,9 +476,10 @@ class StartRequests:
         record: service_types.StartRecord,
         params: CallToolRequestParams,
         start: Callable[[CallToolRequestParams], Awaitable[Any]],
-    ) -> None:
+    ) -> service_types.StartRecord:
         try:
-            result = await start(params)
+            with runner_client.REQUEST_ID.set(path.name):
+                result = await start(params)
             if (settled := settle_failure(record, result)) is not None:
                 record = settled
             elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
@@ -479,6 +493,7 @@ class StartRequests:
             else:
                 _LOG.exception("非同期起動の成否を確定できません")
         await run_file_operation(atomic_write, path, json.dumps(record))
+        return record
 
     def _finished(self, task: asyncio.Task[Any]) -> None:
         self.tasks.discard(task)
@@ -490,6 +505,27 @@ class StartRequests:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def _settle_from_runner(path: pathlib.Path, record: service_types.StartRecord) -> service_types.StartRecord:
+    """受付のプロセスが結果を書く前に終わった要求を、runnerの担当の返答から確定する。  pyfltr: allow-comment"""
+    if record["state"] not in {"pending", "unknown"} or record["state"] == "pending" and process_alive(record["process"]):
+        return record
+    if (outcome := runner_client.submitted_outcome(path.name)) is None:
+        return record
+    if not outcome:
+        # 担当は受付のプロセスと別に進むため、返答が書かれるまで起動中と答える。  # pyfltr: allow-comment
+        return cast("service_types.Pending", {**record, "state": "pending", "process": process_identity(os.getpid())})
+    error = outcome.get("error")
+    if error is None:
+        record = service_types.started(record, cast("service_types.StartResult", outcome))
+    else:
+        failed = service_types.failed(record, [redact_secrets(error["message"])])
+        if isinstance(failure := error.get(START_FAILURE_KEY), dict):
+            failed[START_FAILURE_KEY] = failure
+        record = failed
+    atomic_write(path, json.dumps(record))
+    return record
 
 
 async def _attempt(start: Callable[[CallToolRequestParams], Awaitable[Any]], request: CallToolRequestParams) -> Any:

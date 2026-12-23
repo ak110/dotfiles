@@ -16,7 +16,7 @@ from unittest.mock import Mock
 import psutil
 import pytest
 
-from agent_toolkit._common import process_tree, session_activity, session_registry
+from agent_toolkit._common import agents_db, process_tree, session_activity, session_registry
 from agent_toolkit._testing import isolation, late_descendant
 from agent_toolkit._testing.hook_input_contract import build_hook_input
 
@@ -556,3 +556,23 @@ def test_ancestors_detect_real_parent_engine(outer: str, expected: bool, tmp_pat
     command = [str(tmp_path / outer), "-c", run, *shell] if outer == "claude" else shell
     result = subprocess.run(command, capture_output=True, text=True, check=True, env={**os.environ, "PYTHONSAFEPATH": "1"})
     assert result.stdout.strip() == str(expected), result.stderr
+
+
+def test_conversation_taken_over_by_a_runner_stays_active_while_the_agent_works(tmp_path: pathlib.Path) -> None:
+    session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
+    assert session_registry.release("child", reason="stopped", state_root=tmp_path)
+    with agents_db.connect(tmp_path) as connection:
+        agent_id = agents_db.adopt(
+            connection,
+            "child",
+            caller={},
+            resume={},
+            row={"turn_seq": 1, "status": "completed"},
+            owner_root="root",
+            owner_writer="root.json",
+            cwd="/",
+            plugin_root="/",
+        )
+        assert not session_activity.scan_activity(state_root=tmp_path, processes=()).has_activity
+        agents_db.post(connection, agent_id, "send", {"prompt": "続けて"})
+        assert session_activity.scan_activity(state_root=tmp_path, processes=()).active_session_ids == {"child"}

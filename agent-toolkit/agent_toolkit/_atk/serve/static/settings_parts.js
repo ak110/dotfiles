@@ -1,4 +1,5 @@
 import {SERVE_HOST} from "./common.js";
+import {createDraftNotice, forgetDraft, restoreValues, storeValues} from "./drafts.js";
 
 export function hostLabel(name) {
   return name || SERVE_HOST;
@@ -123,7 +124,7 @@ export function setHostCaption(label, names) {
 export function createRow(item, host, rowElement) {
   const row = {
     item, host, inputs: [], pending: null, saved: undefined,
-    element: rowElement,
+    element: rowElement, draftKey: `setting:${host}:${item.key}`, secret: false,
     result: element("p", "", "settings-row-result"),
     note: element("p", "", "settings-row-note secondary-text"),
   };
@@ -136,6 +137,30 @@ export function createRow(item, host, rowElement) {
 
 export function rowDirty(row) {
   return Boolean(row.pending) || row.inputs.some(input => input.value !== input.dataset.initialValue);
+}
+
+// 行の書きかけを、変えた欄と書き始めた時の保存値の組で残す。秘密の値は残さない。 pyfltr: allow-comment
+export function storeRowDraft(row) {
+  if (!row.secret) storeValues(row.draftKey, row.inputs, row.saved);
+}
+
+export function restoreRowDraft(row) {
+  const draft = row.secret ? null : restoreValues(row.draftKey, row.inputs);
+  if (!draft) return null;
+  row.item.draftNotice ??= createDraftNotice(row.item.footer, () => {
+    const rows = row.item.collect();
+    for (const other of rows) {
+      if (other.secret || other.pending) continue;
+      for (const input of other.inputs) input.value = input.dataset.initialValue;
+      forgetDraft(other.draftKey);
+      other.result.textContent = "";
+    }
+    // 未保存の印と保存ボタンを、戻した値に合わせる。 pyfltr: allow-comment
+    row.item.block.dispatchEvent(new Event("change", {bubbles: true}));
+    row.inputs[0]?.focus();
+  });
+  row.item.draftNotice.show();
+  return draft;
 }
 
 export function rowSavable(row) {

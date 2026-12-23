@@ -36,7 +36,7 @@ from agent_toolkit._common.file_lock import acquire_lock as _acquire_lock
 from agent_toolkit._common.file_lock import release_lock as _release_lock
 from agent_toolkit._common.json_lines import split_joined_line, split_lines
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._common import registry_index, session_activity, session_registry
+lazy from agent_toolkit._common import agents_db, registry_index, session_activity, session_registry
 
 _FILENAME_PREFIX = "claude-agent-toolkit-"
 _FILENAME_SUFFIX = ".json"
@@ -100,7 +100,7 @@ def automated_session_records(state_root: pathlib.Path | None = None) -> tuple[s
         if supervisor is not None:
             for key in ("orchestrator", "supervisor_id"):
                 if isinstance(value := supervisor.get(key), str) and value:
-                    protected.add(value)
+                    protected |= agents_db.with_conversations([value], root)
         runs_dir = root / "run-skill" / "runs"
         if runs_dir.is_dir():
             for run_path in runs_dir.glob("*.json"):

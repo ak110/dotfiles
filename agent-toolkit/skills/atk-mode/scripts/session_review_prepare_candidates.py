@@ -17,8 +17,6 @@ MANDATORY_KINDS = frozenset(
         "user-intervention",
         "confirmation-request",
         "wi-user-response",
-        "definition-body-read",
-        "definition-read-unresolved",
         "escalation",
     }
 )
@@ -28,30 +26,15 @@ MANDATORY_KINDS = frozenset(
 必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追跡できなかった。
 
 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、
-前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の
-`agent-toolkit:interpret-user-input/SKILL.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention-and-ci.md`「害と費用の比べ方」に従う。
+前例の有無によらず評価を要し、除く条件は`agent-toolkit:review-session/SKILL.md`「一次選別」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention-and-ci.md`「害と費用の比べ方」に従う。
 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、
 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:review-session/references/report-formats-retrospective.md`「振り返り結果報告のフォーマット」）。
-`definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と
-判定した発生位置を1件以上含む候補だけを必須とする。未確定の候補は読んだ手順書を特定できないため、
-準備は役割名を照合せず、同じ記録の後続に担当の起動か起動未確定の呼び出しがあるかで判定する。
-`launch_check`は確認した起動の位置と、役割を特定できない起動・起動未確定の位置を別の欄に持つ。判定の条件は`is_mandatory`が持つ。
 pyfltr: allow-comment
 """
 
 
 def is_mandatory(candidate: dict[str, Any]) -> bool:
-    kind = candidate["candidate_kind"]
-    if kind not in MANDATORY_KINDS:
-        return False
-    if kind not in {"definition-body-read", "definition-read-unresolved"}:
-        return True
-    return any(
-        isinstance(call, dict)
-        and isinstance(call.get("launch_check"), dict)
-        and call["launch_check"].get("status") == "suspected"
-        for call in candidate.get("calls", [])
-    )
+    return candidate["candidate_kind"] in MANDATORY_KINDS
 
 
 _SIMILAR_RECORD_KINDS = frozenset({"user-intervention", "wi-user-response"})
@@ -248,11 +231,7 @@ def _candidates_document(
         "候補の全欄はbundle/candidates.jsonl、全文証拠の対応はbundle/candidate-evidence.jsonlを使う。",
         "各候補の表示は代表位置と概要であり、全発生位置・質問と選択肢・実回答・操作入力・由来は保存証拠で確認する。",
         f"原記録の全文は`{detail_command} --detail <記録位置>`で取得する。",
-        "表示から省いた候補も全件対応付け、必須候補は全て評価する。"
-        "探索の深さと対策の要否はbugfixの重大度判断に従う。"
-        "definition-body-readは、準備が起動準備の疑いあり（calls[].launch_check.status=suspected）と判定した読取だけを分類し、判定済み（cleared）の読取は判定理由を確かめるだけでよい。"
-        "launch_linesは同じ役割を確認した起動、role_unresolved_launch_linesは役割を特定できない起動であり、後者だけの位置を同じ役割の起動と扱わない。"
-        "definition-read-unresolvedも、後続に担当の起動か起動未確定の呼び出しがある（launch_check.status=suspected）発生位置だけについて取得の有無・目的・結果の成否を別々に判定し、clearedの位置は判定理由を確かめるだけでよい。launch_linesは確認した起動、unresolved_launch_linesは起動を否定できない呼び出し（起動未確定）であり、後者を確認済みの起動と扱わない。内側CommandExecutionを結び付けた候補は、外側セルと内側実行の両方の位置を保存索引で確認する。分類と起動準備の違反への対策必須化は`agent-toolkit:review-session/SKILL.md`「定義本文の読込の判定」に従う。",
+        "表示から省いた候補も全件対応付け、必須候補は全て評価する。探索の深さと対策の要否はbugfixの重大度判断に従う。",
         "",
         "## 記録の由来",
         "",

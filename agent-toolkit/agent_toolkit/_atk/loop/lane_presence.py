@@ -106,7 +106,7 @@ def collect(notes: pathlib.Path | None = None) -> tuple[list[str], list[str]]:
         return classify(rows, set()) if not unknown else ([], ["レーンまたは割当の一部を照合できない"])
     entries = snapshot.scan_entries(notes)
     ready: set[str] = set()
-    queue = snapshot.scan_queue(notes, time.time(), entries, include_backlog=False, actionable=ready)
+    queue = snapshot.scan_queue(notes, time.time(), entries, actionable=ready)
     return from_queue(entries, ready, unknown=unknown or queue is None, rows=rows)
 
 
@@ -170,9 +170,7 @@ def unattended(entries: list[Any], divisions: dict[str, str], rows: list[dict[st
 
 def report(text: str, running: list[str], idle: list[str]) -> str:
     heading = re.search(r"(?m)^##[ \t]+進行中の変更[ \t]*$", text)
-    section = text[heading.end() :] if heading else text
-    if re.search(r"(?:lane-|レーン)\s*\d+", section, re.IGNORECASE):
-        raise ValueError("進行中の変更は作業内容だけを書く。レーンの稼働は自動で照合する")
     if not heading or not (running or idle):
         return text
-    return "\n".join([text[: heading.end()], "稼働を確認したレーン: " + ("、".join(running) or "なし"), *idle, section])
+    checked = "稼働を確認したレーン: " + ("、".join(running) or "なし")
+    return "\n".join([text[: heading.end()], checked, *idle, text[heading.end() :]])

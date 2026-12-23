@@ -15,7 +15,9 @@ from agent_toolkit._testing.agents_server_support import FakeBackend, _complete,
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["alternate", "fallback", "removed", "real-limit", "not-resolved", "unconfirmed"])
+@pytest.mark.parametrize(
+    "case", ["alternate", "claude-limit", "fallback", "removed", "real-limit", "not-resolved", "unconfirmed"]
+)
 async def test_handoff_defers_synthetic_unavailable_predecessor(tmp_path, monkeypatch, case):
     predecessor_candidate = ("claude", "previous", "medium")
     alternative = ("codex", "other", "high")
@@ -40,6 +42,8 @@ async def test_handoff_defers_synthetic_unavailable_predecessor(tmp_path, monkey
         failure = {"apiErrorStatus": 429, "message": "利用上限で拒否"}
         if case not in {"real-limit", "not-resolved"}:
             failure["configuredModelChanged"] = True
+        if case == "claude-limit":
+            failure["usageLimit"] = {"type": "seven_day", "resetsAt": "2099-01-01T00:00:00+00:00"}
         _complete(manager.sessions[predecessor], error=failure)
         if case == "removed":
             candidates[:] = [alternative]
@@ -50,13 +54,16 @@ async def test_handoff_defers_synthetic_unavailable_predecessor(tmp_path, monkey
             if case == "unconfirmed"
             else CodexQuotaUnavailable("usageLimitExceeded api_key=test-only-value", "解除を待つ", None)
         )
-        if case != "alternate":
+        if case not in {"alternate", "claude-limit"}:
             monkeypatch.setattr(codex, "start", denied)
 
         started = await call("start", handoff_from=predecessor, handoff_record_only=True)
-        if case == "alternate":
+        if case in {"alternate", "claude-limit"}:
             assert not started.is_error and started.structured_content["launch_identity"]["engine"] == "codex"
             assert len(claude.start_calls) == 1
+            again = await call("start", handoff_from=predecessor, handoff_record_only=True)
+            assert started.structured_content["session_id"] in str(again), "同じ前任から後任を増やさない"
+            assert len(codex.start_calls) == 1
         elif case == "fallback":
             assert not started.is_error and started.structured_content["launch_identity"]["model"] == "previous"
             assert denied.await_count >= 1 and len(claude.start_calls) == 2

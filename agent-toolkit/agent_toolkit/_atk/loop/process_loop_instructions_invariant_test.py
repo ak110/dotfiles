@@ -22,16 +22,12 @@ _SKILLS = [*sorted((_ROOT / "process-loop").rglob("*.md")), _AUDIT]
 
 
 def _commands(text: str) -> list[list[str]]:
-    """本文の`atk ...`を引数の列にする。`exec -- <atkの引数>`は後ろの操作も別のコマンドとして返す。  pyfltr: allow-comment"""
+    """本文の`atk ...`を引数の列にする（`--`の後は渡し先の引数なので除く）。  pyfltr: allow-comment"""
     commands = []
     for match in re.findall(r"`(atk [^`]+)`", text):
         words = shlex.split(re.sub(r"<[^>]+>", "PLACEHOLDER", match.strip()))[1:]
         if "--" in words:
-            prefix = words[: words.index("--")]
-            commands.append(prefix)
-            words = words[words.index("--") + 1 :]
-            if prefix[:3] != ["wi", "process-loop", "exec"] or not words or words[0] == "PLACEHOLDER":
-                continue
+            words = words[: words.index("--")]
         commands.append(words)
     return commands
 
@@ -64,7 +60,7 @@ def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
 def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> None:
     line = supervisor_lines.item_line({"id": "periodic-queue-1", "periodic": "queue", "body": None})
     assert "atk wi process-loop candidates --pullで" in line
-    assert "process-wi/references/selection.md「レーン分けと配分」に従い同じturnで割り当てを決める" in line
+    assert "「次の割り当て」のコマンドをprocess-loop/references/judgments.md「選定」に従って実行する" in line
     assert "割り当てる" not in line
     assert "periodic-done" not in line, "実施はスーパーバイザーが記録する"
 

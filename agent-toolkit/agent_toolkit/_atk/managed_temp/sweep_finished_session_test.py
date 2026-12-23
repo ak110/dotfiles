@@ -172,7 +172,7 @@ def test_finished_session_keeps_registered_worktree_and_reclaims_siblings(tmp_pa
 
 def _register_contract(session_id: str, state: str, contract: pathlib.Path) -> None:
     notice = message_format.auto_message(
-        f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{contract / 'work-contract.md'}\n本文",
+        f"{delegated_session.OWN_REQUEST_LINE_PREFIX}{contract / 'startup-request.md'}\n本文",
         source="agents-server",
         kind=delegated_session.OWN_CONTRACT_KIND,
     )

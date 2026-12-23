@@ -6,8 +6,9 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 
 # PRマージの完遂手順
 
-守る結果: 検証済みのリリースPRだけを取り込み、マージ後のブランチ同期・CI・配布物検収まで完遂して不整合な公開状態を残さない。
-明示的なマージの依頼か`release-dotfiles`の手順から受けたリリースPRを、マージ、統合先へのリリースの取り込み、リモートの検収まで進める。
+守る結果: 検証済みのPRだけを取り込み、マージ後のブランチ同期・CI・配布物検収まで完遂して不整合な公開状態を残さない。
+明示的なマージの依頼か`release-dotfiles`の手順から受けたPRを、マージ、統合先への取り込み、リモートの検収まで進める。
+本書の「リリースPR」はheadが`release/`で始まりbaseが`master`のPRを指し、手順2の3・5と手順5・6はリリースPRだけに行う。
 状態の照会なら1回取得して報告する。
 `gh`の引数の形式と取得できる項目は、操作の直前にヘルプで確かめる。
 どの段で止まっても、本書「失敗時の対応」に従う。
@@ -15,12 +16,13 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 ## 手順
 
 1. 対象PRを決める。
-   PR番号かURLの指定があればそのPRを、なければheadが`release/`で始まりbaseが`master`のopenなPRが1件だけのときにそのPRを対象とする。
-   0件か複数なら番号かURLの指定を求めて停止する。
-   headが`release/`で始まらないかbaseが`master`以外のPRは、状態を変えずに停止し、GitHubの既存の設定はそのまま保つ。
+   PR番号かURLの指定があればそのPRを対象とする。
+   指定がなければ、openなリリースPRだけを候補とし、複数ある時は会話・WI・便の記録から特定する。
+   それでも複数残る時だけ番号かURLを尋ね、候補がなければその結果を報告して終える。
+   GitHubの既存の設定はそのまま保つ。
 2. マージ前の確認事項を確かめる。
-   1. `git fetch origin master <headのbranch>`の後、`origin/<headのbranch>`とPRの`headRefOid`が同じcommitを指すことを確かめ、この`headRefOid`を確認対象として保持する。
-   2. PRがopenでdraftでなく、baseが`master`、headが`release/`で始まり、mergeableであることを確かめる。
+   1. `git fetch origin <baseのbranch> <headのbranch>`の後、`origin/<headのbranch>`とPRの`headRefOid`が同じcommitを指すことを確かめ、この`headRefOid`を確認対象として保持する。
+   2. PRがopenでdraftでなく、mergeableであることと、baseとheadが対象としたPRのとおりであることを確かめる。
       前提はリモートの状態だけとする。
    3. 対象PRに`event=pull_request`、`workflow=CI`、`name=statusline-version`のチェックが登録されるまで、`gh pr checks`のJSONを上限回数付きで繰り返し確かめる。
       数えるのは`pull_request`起点のチェックだけである（`push`起点の同名チェックの成功の後に、`pull_request`起点のチェックが遅れて登録される場合があるため）。
@@ -34,11 +36,12 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    6. 照会の途中でheadが変わったら直ちに停止する。
       待機の上限、照会の失敗、対象の不一致、チェックの失敗、リリースの未公開、headの変更、`CLEAN`以外の状態のどれかでも、マージせずに停止する。
 3. 必須チェックを待つのと並行して、レビュー本文と行ごとのコメントを取得し、各指摘の妥当性をコードとエージェント向け文書に照らして判定する。
-   妥当な指摘は`develop`への通常の変更として直して次の便に載せるか、先送りしてよい条件に当たるものだけをAWIとして登録する。
-   release branchへ直接修正を積まない（理由は`release-dotfiles`の工程4）。
+   ほかのPRでは、差分も読み、妥当な指摘をそのheadのbranchで直して手順2から確かめ直す。
+   リリースPRでは、妥当な指摘を`develop`への通常の変更として直して次の便に載せ、release branchへ直接修正を積まない（理由は`release-dotfiles`の工程4）。
+   先送りしてよい条件に当たるものだけをAWIとして登録する。
    妥当でない指摘は登録せず、判断の根拠を報告に残す。
    すべての指摘の処置を終えてからマージへ進む。
-   マージを止めるべき指摘（このPRの配布物に重大な不具合がある）なら、マージせずに停止し、修正を`develop`へ統合してから次の便か緊急便で作り直す。
+   リリースPRにマージを止めるべき指摘（このPRの配布物に重大な不具合がある）がある時は、マージせずに停止し、修正を`develop`へ統合してから次の便か緊急便で作り直す。
 4. マージする。
    永続データ（スキーマ・保存形式・移行）、認可・権限、公開・配布（リリース物、プラグイン・hook、外部公開）を変える場合と、それ以外でユーザーへの重大な影響が見込まれる場合は、確認対象の `headRefOid` に結び付けて次をマージ前に簡潔に示す。
    - マージ後に元へ戻す手段と戻せない影響
@@ -56,9 +59,11 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    この一致条件を`gh`で保証できない場合はマージを見送る。
    二重マージや意図しない状態変更を防ぐためマージコマンドは1回だけ実行し、失敗時は機械的に再実行せず先にPRと宛先の状態を照会する。
    コマンドが受け付けられたこととマージされたことは別に確かめ、PRの`state`が`MERGED`で`mergeCommit.oid`が取れることを照会して確かめる。
-   失敗や結果の不明では、まずPRと宛先の状態を照会し、マージ済みなら手順5へ進む。
+   失敗や結果の不明では、まずPRと宛先の状態を照会し、マージ済みなら下のマージ後の確認へ進む。
    未適用で、失敗の原因が解消し、同じhead OIDと宛先、現行の必須チェックの成功、認可を確かめ直せたときだけ、同じアトミックな一致条件で1回発行し直してよい。
    確かめ直せないときは、理由と再開に必要な情報を報告する。
+   マージ後は、リリースPRなら手順5へ進む。
+   ほかのPRなら、宛先のbranchが`mergeCommit.oid`を含むことと、そのpushのCIの結果を確かめて手順7へ進む。
 5. マージ後にリリースを統合先へ取り込む。
    1. `git fetch origin master`の後、PRの`mergeCommit.oid`と`origin/master`が一致することを確かめ、以降のGit操作は`origin/master`を基準にする。
    2. `git worktree list --porcelain`で`branch refs/heads/develop`を持つ統合先worktreeを探す。
@@ -80,7 +85,8 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       この場合も、未公開OIDでの待機空振りを防ぐためpush前に待つCIと直前照合のOIDは `--upstream-head` の上流OIDとする。
       同じ担当が、返った `merged_head` を公開の記録へ直ちに保存して候補に固定し、`agent-toolkit:publish-changes` の認可・差分・検証の条件をこのOIDで満たしてから公開する。
       未検証差分の混入を防ぐため検証中にローカルの `develop` が進んでも候補は差し替えず、固定した候補OIDを公開する。
-      `develop` のCIは同じconcurrency groupで先行のrunを取り消すため（`agent-toolkit:publish-changes/SKILL.md`「CIの待機」の末尾）、pushの前に `--upstream-head` のOIDの `develop` push CIを `atk run-script wait-ci` の `--wait-sha` で完了まで待つ。
+      `develop` のCIは同じconcurrency groupで先行のrunを取り消すため（`agent-toolkit:publish-changes/SKILL.md`「CIの待機」の末尾）、完了を待ってからpushする。
+      pushの前に `--upstream-head` のOIDの `develop` push CIを `atk run-script wait-ci` の `--wait-sha` で完了まで待つ。
       そのCIが失敗で終わったら取り込みをpushせず、失敗したrunを添えて下の停止と同じ形で依頼者へ返す。
       直前に上流を再取得し、記録したOIDから進んでいなければ `git push --dry-run --porcelain origin <merged_head>:refs/heads/develop` で宛先を確認し、他者の更新消失を防ぐため強制更新なしで同じrefspecを送る。
       取り込み済みで候補と上流が同じ場合はpushせず、そのOIDのCIを照会する。
@@ -115,20 +121,21 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    - それ以外（対象PRがある、終了コードが0以外、表示や保存先のJSONを解析できない）は、対象PRのCopilotのレビュー本文とスレッドを1回取得する。
      取得、判定、GitHubへの記録、判定済みの記録は`agent-toolkit/skills/delegate/roles/copilot-review-audit.subagent.md`の「取得」から「判定済みの記録」に従って対象PRだけに行う。
    公開完了の遅延を防ぐため新しいレビュー要求や到着待機は行わず、未着分は次回以降の`process-wi`選定工程の監査で回収する。
-   直すべき指摘は手順3と同じく分け、同じセッションで直す場合は`develop`への通常の変更とし、マージをやり直さず次の便で公開する。
-8. マージの後に同じセッションで`develop`へ加えた変更は、変更範囲のローカル検証をすべて通してからpushする。
+   直すべき指摘は手順3と同じく分け、同じセッションで直す場合は宛先（リリースPRでは`develop`）への通常の変更とし、マージをやり直さない。
+8. マージの後に同じセッションで加えた変更は、変更範囲のローカル検証をすべて通してからpushする。
    同じ担当がそのpushのCIの完了まで待って検収し、runのURLと結果を完了報告に書く。
    process-loopのオーケストレーターが起動した担当では、この変更を通常の公開単位として扱う。
 9. 完了を判定する。
-   - 手順5で`origin/master`がマージコミットを指し、release branchを削除し、マージ対象の必須CIと必要なリリースの検収が成功していること。
-   - 手順5の取り込みが `merged_head` を返し、そのOIDを `origin/develop` へ公開してCIの起動と結果を照合していること。
+   - リリースPRでは、手順5で`origin/master`がマージコミットを指し、release branchを削除し、マージ対象の必須CIと必要なリリースの検収が成功していること。
+     ほかのPRでは、宛先のbranchがマージコミットを含み、宛先のpushのCIが成功していること。
+   - リリースPRでは、手順5の取り込みが `merged_head` を返し、そのOIDを `origin/develop` へ公開してCIの起動と結果を照合していること。
      続行不能なら公開済みの `master` と `develop` の未完了を分け、止まった工程と再開条件・担当を記録する。
    - 手順7を1回行い、各指摘の分類と処置が決まっていること。
 
    合否はリモートの状態と取り込みの結果で判定し、`git status --short`の出力は現状の情報として添える。
    手順8の変更は、検収済みのマージの結果と分けて報告する。
 
-返す報告には、対象PRと確認したhead OID、マージコミットの完全OID、`origin/master`との一致、release branchの削除、統合先への取り込みを含める。
+返す報告には、行った手順に応じて、対象PRと確認したhead OID、マージコミットの完全OID、宛先のbranchとの一致、release branchの削除、統合先への取り込みを含める。
 あわせて、`develop` の公開OIDとCIのrun・結果（未完了なら再開条件と担当）、必須CIとReleaseの検収結果、レビューの指摘の処置、`git status --short`を含める。
 
 ## 失敗時の対応

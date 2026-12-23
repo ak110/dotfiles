@@ -79,30 +79,6 @@ _QUOTA_DESCRIPTION = (
 )
 
 
-async def _classified_send[T](call: Awaitable[T]) -> T:
-    try:
-        return await call
-    except ActionableError as error:
-        delivery_class.annotate(error)
-        raise
-    except Exception as error:
-        classification = delivery_class.classify(error)
-        raise delivery_class.annotate(
-            delivery_class.mark(
-                ActionableError(
-                    str(error) or type(error).__name__,
-                    next_action=(
-                        "本文は未配送。拒否の理由が示す条件を解消してから、同じ内容で`send_message`を再実行する"
-                        if classification == delivery_class.RESENDABLE
-                        else "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
-                        "未配送と確かめられた場合だけ`send_message`を再送する"
-                    ),
-                ),
-                classification,
-            )
-        ) from error
-
-
 def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict[ModelCandidate, str] | None:
     """`excluded_engines`のengineに当たる候補を、呼出元が外した理由で除外する。  pyfltr: allow-comment
 
@@ -535,21 +511,19 @@ def register_session_tools(
         )
 
         if agents_db.is_agent_id(session_id):
-            return await _classified_send(
-                runner_client.call(
-                    "send_message",
-                    {
-                        "session_id": session_id,
-                        "prompt": prompt if prompt is not None else message,
-                        "timeout": timeout,
-                        "instruction": instruction,
-                        "extra_params": extra_params,
-                        "contract_changes": contract_changes,
-                        "supplement": supplement,
-                        "new_assignment": new_assignment,
-                        "delivery_id": delivery_id,
-                    },
-                )
+            return await runner_client.call(
+                "send_message",
+                {
+                    "session_id": session_id,
+                    "prompt": prompt if prompt is not None else message,
+                    "timeout": timeout,
+                    "instruction": instruction,
+                    "extra_params": extra_params,
+                    "contract_changes": contract_changes,
+                    "supplement": supplement,
+                    "new_assignment": new_assignment,
+                    "delivery_id": delivery_id,
+                },
             )
         if message is not None:
             if prompt is not None:
@@ -573,7 +547,7 @@ def register_session_tools(
             and not new_assignment
             and delivery_id is None
         ):
-            response = await _classified_send(_manager().send_message(session_id, prompt, timeout))
+            response = await delivery_class.classified(_manager().send_message(session_id, prompt, timeout))
         else:
             options: _ReplyOptions = {}
             if contract_changes is not None:
@@ -582,7 +556,7 @@ def register_session_tools(
                 options["new_assignment"] = True
             if delivery_id is not None:
                 options["delivery_id"] = delivery_id
-            response = await _classified_send(
+            response = await delivery_class.classified(
                 _manager().send_message(
                     session_id,
                     prompt,
@@ -603,9 +577,11 @@ def register_session_tools(
         name="collect_handoff",
         title="引き継いだ子sessionの通知・結果の回収",
         description=(
-            "後任が子の作業を起動し直さずに続けられるよう、同じ管理サービスで正式に引き継いだ直属の子だけから通知または終了結果を1件回収する。"
+            "後任が子の作業を起動し直さずに続けられるよう、"
+            "同じ管理サービスで正式に引き継いだ直属の子だけから通知または終了結果を1件回収する。"
             "初回はcollection_seq=1を控えてから送る。応答欠落時と通知・結果を含まないrunningでは、同じ番号で再照会する。"
-            "通知・終了結果を受領して次へ進む時だけ番号に1を足す。expiredなら対象がないか保持期限切れのため、その照会を終え、応答に`next_action`があれば従う。"
+            "通知・終了結果を受領して次へ進む時だけ番号に1を足す。expiredなら対象がないか保持期限切れのため、"
+            "その照会を終え、応答に`next_action`があれば従う。"
             "番号を省く旧形式では応答欠落後の再取得はできない。"
             "自分で起動した子の回収には従来どおり`atk agents wait`を使う。"
         ),
@@ -644,11 +620,14 @@ def register_session_tools(
             "`timeout`の省略時は270秒を待機上限とし、`timeout=0`を指定すると、中断要求を配送した直後の状態を返す。\n"
             "timeoutに達した場合もsessionとbackend processは破棄しないため、"
             "`atk agents wait`で状態を確認してから次の操作を選ぶ。\n"
-            "終了時の結果の保持期限を過ぎたsessionでは中断する実行中turnが無いため、`status`へ`expired`、`kill_requested`へ`false`を設定した応答を返す。\n"
+            "終了時の結果の保持期限を過ぎたsessionでは中断する実行中turnが無いため、`status`へ`expired`、"
+            "`kill_requested`へ`false`を設定した応答を返す。\n"
             "`show`の`result_held`が真なら保留を確定し、以後の`send_message`を受け付ける。\n"
-            "`stop=True`で未回収の本文を読み手へ残した場合、終了状態と中断情報だけを返す。本文は`atk agents wait`で回収する。\n"
+            "`stop=True`で未回収の本文を読み手へ残した場合、終了状態と中断情報だけを返す。"
+            "本文は`atk agents wait`で回収する。\n"
             "`show`の`ownership`が`owner_lost`のsessionでは、登録簿のpidと起動時刻が一致する委譲先CLIだけを停止し、\n"
-            "停止を確かめてから`interrupted`を返す。所有していたagents_serverのプロセスは止めない。以後の`send_message`は同じ会話を再開する。"
+            "停止を確かめてから`interrupted`を返す。所有していたagents_serverのプロセスは止めない。"
+            "以後の`send_message`は同じ会話を再開する。"
         ),
         annotations=ToolAnnotations(destructive_hint=True),
         structured_output=True,
@@ -713,22 +692,13 @@ def register_session_tools(
         description=(
             "保持中のsessionの状態を開始順に返す。\n"
             "\n"
-            "所有する`root_session_id`を常に返す。\n"
-            "各sessionの`session_id`・`status`と現在の`engine`・`model`・`effort`を返す。\n"
-            "稼働中のsessionへ最終活動時刻からの経過秒数`seconds_since_activity`を加える。\n"
-            "ClaudeとCodexのAPI再試行中は`api_error`に種別、HTTPステータスと経過秒を返す。\n"
-            "Claudeの`api_retry`が示す次の再試行予定時刻は`retry_at`へ返す。\n"
-            "Claude Codeの利用上限（Weekly limitと5時間）の解除待ちでは`api_error.type`が`usage_limit`となり、\n"
-            "種類の`limit_type`と解除予定時刻の`resets_at`も返す。\n"
-            "解除待ちのsessionは解除後に同じsessionで作業を続ける。\n"
-            "起動条件は`show`で取得する。\n"
-            "結果本文は返さないため、終了の観測と結果の受領には`atk agents wait`を使う。\n"
-            "表示範囲を指定しない場合は未回収結果を持たない終了済みまたは`expired`のsessionを除き、除いた件数を`omitted`へ返す。\n"
-            "全件が必要な場合は`include_terminated`へ真を渡す。除いた件数が0なら`omitted`は省く。\n"
-            "保持していた`session_id`を失った場合の回復と、並行する委譲先の残作業の把握へ用いる。\n"
-            "照会したサーバーの起動単位を`queried_server_instance`へ、各sessionを所有するサーバーの起動単位を`owner_server_instance`へ返す。\n"
-            "共有管理サービスでは退出しておらずプロセスが生存している世代を`server_generations`へ返し、受付中の世代（`current`）と照会した世代（`queried`）を示す。\n"
-            "同じ親会話のうち別の世代がまだ所有するsessionも一覧へ含め、応答しなかった世代は`unreachable_generations`へ次の操作（`next_action`）とともに返す。"
+            "保持していた`session_id`を失った時と、並行する委譲先の残作業を把握する時に使う。\n"
+            "停滞の可能性は最後の活動からの経過秒数`seconds_since_activity`で見る。\n"
+            "`api_error`がある間（APIの再試行中と、`type`が`usage_limit`の利用上限の解除待ち）は停滞ではない。"
+            "利用上限の続け方は`atk agents wait`の`next_action`に従う。\n"
+            "終了済みで未回収の結果がないsessionは省き、件数を`omitted`へ返す（全件は`include_terminated`）。\n"
+            "応答しなかった世代は`unreachable_generations`へ次の操作とともに返す。\n"
+            "起動条件は`show`、終了の観測と結果本文は`atk agents wait`で受け取る。"
         ),
         # pyfltr: allow-comment -- 保持期限の失効を先に観測するだけなので、接続断後の再照会を許せる。
         annotations=ToolAnnotations(read_only_hint=True),
@@ -773,50 +743,19 @@ def register_session_tools(
         description=(
             "1件のsessionについて、コンテキストの復旧またはトラブルシューティング用の詳細を返す。\n"
             "\n"
-            "`verbose`を指定しない場合は識別名、起動prompt、cwd、種別、model_type、status、結果の有無および進行中の停滞診断を返す。\n"
-            "`model_type`は工程別設定の種別名、または起動ツールの`model_type`へ渡した候補列である。\n"
-            "停滞診断の`seconds_since_activity`はツール呼び出しを含む最後の活動からの経過秒数であり、停滞の可能性はこの値で判定する。\n"
-            "ClaudeとCodexのAPI再試行中は`api_error`に種別、HTTPステータスと経過秒を返す。\n"
-            "Claudeの`api_retry`が示す次の再試行予定時刻は`retry_at`へ返す。\n"
-            "Claude Codeの利用上限（Weekly limitと5時間）の解除待ちでは`api_error.type`が`usage_limit`となり、\n"
-            "種類の`limit_type`と解除予定時刻の`resets_at`も返す。\n"
-            "解除待ちのsessionは解除後に同じsessionで作業を続ける。\n"
-            "`status`が`running`で未完了のツール呼び出しがある場合は、`active_tool_uses`へ各呼び出しの種別、開始時刻および入力の要約を返す。\n"
-            "前回の照会と同じ呼び出しが同じ開始時刻で続いている場合も、長時間のコマンドの実行中として扱う。\n"
-            "`status`が`running`で、このsessionが`start`で起動し終了をまだ観測していない子sessionがある場合は、\n"
-            "安定した順序の`live_child_sessions`（`session_id`と`cwd`の対）を返す。\n"
-            "この一覧は子の終了を観測するまで残るため、子が稼働中である根拠にしない。\n"
-            "子の状態は、子の`session_id`を渡した`show`の`status`と`seconds_since_activity`で判定する。\n"
-            "`cwd`を解決できない識別子は`live_child_session_ids_without_cwd`へ分けて返し、その識別子へは追送と打ち切りを発行できない。\n"
-            "`result_held`が真のsessionは、委譲先のモデルのturnが終わり、\n"
-            "バックグラウンドタスクまたは子sessionの終了か利用上限の解除を待って結果を保留している。\n"
-            "活動が止まるため`seconds_since_activity`が増えても停滞を意味しない。追跡中のバックグラウンドタスクは`live_background_tasks`\n"
-            "（`task_id`・`task_type`・`description`・`seconds_since_start`）で返す。\n"
-            "バックグラウンドタスクの後の結果が不要なら`kill`で保留中の結果を受け取れる。\n"
-            "完了通知が届かない保留は、背景実行のBashの上限に余裕を加えた期限で打ち切る。\n"
-            "Claude Codeで環境変数を設定しない場合の上限は2時間。\n"
-            "子session・バックグラウンドタスクの完了待ちの保留は追送では確定しない。\n"
-            "待機表明の保留を確定した結果は`error`の`heldResultFinalized`が真で、再開したturnの結果ではない。\n"
-            "残ったバックグラウンドタスクは`unfinishedBackgroundTasks`、子sessionは\n"
-            "`unobservedSessions`に識別子を持つ。`unobservedSessions`だけでは保留の確定と区別できない。\n"
-            "終了したsessionが空でない`error`を保持する場合は、`error`を返す。失敗の原因と次の操作の判断に使える。\n"
-            "共有の登録簿だけから復元したsessionは`error`を保持しないため返さず、原因は`atk agents wait`の終了行で受け取る。\n"
-            "ただし所有するagents_serverが終了を公開せずに終了し、turnを実行するプロセスも存在しないsessionは、\n"
-            "`status`を`interrupted`とし、`error`の`interruptionReason`が`owner_processes_exited`を示す。\n"
-            "所有するagents_serverの停止で中断したturnは`interruptionReason`が`owner_server_stopped`を示す。\n"
-            "所有するagents_serverが状態を公開しなくなった後も委譲先CLIが生存するsessionは`status`を`running`とし、\n"
-            "`ownership`へ`owner_lost`、`recorded_processes`、`owner_root_session_id`、`stranded_notice_count`と\n"
-            "終了を待つか`kill`の後に`send_message`する`next_action`を返す。旧ルートに残った通知は`notices`で返す。\n"
-            "中断の`error`は`diagnostics`へ、そのturnを所有したサーバー起動単位の終了診断への参照を持つ。\n"
-            "`diagnostics.status`は`collected`（終了の記録あり）、`incomplete`（記録はあるが終了を示す記録が無く原因を判断できない）、\n"
-            "`not_collected`（終了診断の導入前の記録）、`missing`、`unreadable`のいずれかで、`next_action`が読み取り操作を示す。\n"
-            "過去に中断したturnがあるsessionは、再開・解放の後も`interrupted_turns`へturn番号・理由・`diagnostics`の組を返す。\n"
-            "`delivery`には配送状態（`accepted`・`not_delivered`・`reserved`・`unconfirmed`）と`next_action`が入る。\n"
-            "`queried_server_instance`は照会を受け付けたサーバーの起動単位、`owner_server_instance`は所有サーバーの起動単位を示す。\n"
-            "正規の引き取り後も旧世代への移譲が必要な場合、照合できた登録簿の状態を`status_source: registry`で返す。\n"
-            "この時の`updated_at`は登録簿の保存時刻で、照会の現在時刻でも実行所有の移譲完了でもない。\n"
-            "終了済みなら登録簿に残る最後の所有者を示し、識別できない値はnullとする。生存確認には`list`の世代一覧も使う。\n"
-            "終了時の結果本文は返さないため、受領には`atk agents wait`を使う。"
+            "担当が動いているか、追送が届いたか、なぜ止まったかを確かめる時に使う。\n"
+            "停滞の可能性は、最後の活動からの経過秒数`seconds_since_activity`で見る。\n"
+            "次の間は値が増えても停滞ではないため、止めずに待つ。\n"
+            "- `result_held`が真: 委譲先のturnは終わり、バックグラウンドタスク（"
+            "`live_background_tasks`）・子session・利用上限の解除を待って結果を保留している。"
+            "後の結果が不要なら`kill`で保留中の結果を受け取れる。\n"
+            "- `api_error`がある: APIの再試行中か、`type`が`usage_limit`の利用上限の解除待ち（`resets_at`）である。"
+            "利用上限の続け方は`atk agents wait`の`next_action`に従う。\n"
+            "- `active_tool_uses`に同じ呼び出しが続く: 長時間のコマンドの実行中である。\n"
+            "`live_child_sessions`は子の終了を観測するまで残るため、子の状態は子の`session_id`を渡した`show`で確かめる。\n"
+            "`delivery_id`を渡すと、追送の配送状態を`delivery`へ返す。\n"
+            "失敗・中断・所有者の喪失などでは、原因を`error`、次の操作を`next_action`で返すので、それに従う。\n"
+            "結果本文は返さないため、受領には`atk agents wait`を使う。"
         ),
         annotations=ToolAnnotations(read_only_hint=True),
         structured_output=True,

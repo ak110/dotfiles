@@ -420,7 +420,7 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
 @pytest.mark.parametrize("claude_blocked,payg,expected", [(False, False, False), (True, False, True), (True, True, False)])
 def test_execution_exhaustion_follows_the_launch_judgement(monkeypatch, claude_blocked, payg, expected):
     """起動の順と可否は`launch_admission.evaluate`をそのまま使う。従量課金の巡もその結果に含む。  pyfltr: allow-comment"""
-    # 判定の層（`_agents_server`）は前の層の試験からimportできないため、登録された判定から型を取る。  pyfltr: allow-comment
+    # 判定の層（`_agents_server`）は前の層の試験からimportできないため、口が読み込む判定から型を取る。  pyfltr: allow-comment
     launch_admission: typing.Any = launch_admission_port.admissions()
     backends = launch_admission.backends
 

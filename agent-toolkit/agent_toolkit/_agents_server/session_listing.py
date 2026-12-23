@@ -533,7 +533,7 @@ def with_released(
     roots = {root_id for root_id, _ in groups}
     added: dict[str, list[RegistryRow]] = {}
     for path in session_registry.registry_directory().glob("*.json"):
-        if path.stem in listed or not shared_layout.valid_session_id(path.stem):
+        if path.stem in listed or not shared_layout.valid_session_id(path.stem) or agents_db.seat(path.stem) is not None:
             continue
         resolution = session_registry.resolve(path.stem)
         root = resolution.owner_root_session_id

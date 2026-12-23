@@ -188,82 +188,73 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _main(argv: list[str] | None) -> int:
-    parser = _UsageErrorParser(description=__doc__)
+    parser = _UsageErrorParser(
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="指定したcommitのCI（GitHub ActionsかGitLab CI）が終わるまで待つ。\n"
+        "終了0は成功、1は失敗、6は失敗を見つけたがまだ動いている検査がある（同じ引数で再実行すると残りを待つ）、8はCIの対象外。",
+        epilog="実行例:\n"
+        "  atk run-script wait-ci -- --wait-sha <完全OID> --failure-record <新しいJSONの絶対パス> "
+        "--repo <所有者/名前> --forge github --ref refs/heads/<branch> --source-ref HEAD\n"
+        "push前の実行と区別する時は、push前に--write-baseline、push後に--baselineへ同じファイルを渡す。",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--write-baseline", type=pathlib.Path, metavar="PATH", help="push前の実行IDを保存するJSONパス")
-    mode.add_argument("--baseline", type=pathlib.Path, metavar="PATH", help="push前に保存したbaseline JSONパス")
+    mode.add_argument("--write-baseline", type=pathlib.Path, metavar="PATH", help="push前の実行IDを保存する新しいJSON")
+    mode.add_argument(
+        "--baseline", type=pathlib.Path, metavar="PATH", help="--write-baselineで保存したJSON。これにない実行だけを待つ"
+    )
     mode.add_argument(
         "--wait-sha",
         type=_full_sha,
-        help="baselineを使わず待つ完全長commit SHA。--pipeline-idを併用する場合は指定の実行とその子だけを待つ",
+        help="baselineを使わずに待つcommitの完全OID",
     )
     parser.add_argument(
         "--pipeline-id",
         type=int,
-        help="今回の明示起動に対応するGitLabの実行ID。初回の誤指定が確認できた場合は、新しい待機記録か固定前のbaselineを使う",
+        help="自分で起動したGitLabの実行ID。その実行と子だけを待つ",
     )
     parser.add_argument(
         "--failure-record",
         type=pathlib.Path,
         metavar="PATH",
-        help="--wait-shaの報告済み失敗を保存するJSON。同じ引数で終了コード6から待機を再開する",
+        help="--wait-sha用。報告済みの失敗を残すJSON",
     )
     parser.add_argument(
         "--repo",
-        help=(
-            "対象repository。--write-baselineと--wait-shaでは必須。--baselineでは省略するとbaselineの保存値を使い、"
-            "指定するとbaselineの保存値と一致するかを確かめる。GitLabのホスト付き識別子とSSH指定はglabのホスト別API・認証設定を使う。"
-            "明示HTTP(S) URLはscheme・authorityをAPI接続先と認証設定のホストキーに使う。"
-            "ホスト省略のまま待機する場合はGITLAB_HOST・GITLAB_URI・GL_HOSTとglabの設定を使う"
-        ),
+        help=("対象リポジトリ（--baselineでは省略できる）。GitLabはホスト付きで渡す"),
     )
     parser.add_argument(
         "--ref",
-        help=(
-            "対象destination ref（例: refs/heads/main）。--write-baselineと--wait-shaでは必須。"
-            "--baselineでは省略するとbaselineの保存値を使う"
-        ),
+        help=("push先のref（例: refs/heads/main。--baselineでは省略できる）"),
     )
     parser.add_argument(
         "--source-ref",
-        help=(
-            "push元のローカルsource ref（例: HEAD）。--write-baselineと--wait-shaでは必須。"
-            "--baselineでは省略するとbaselineの保存値を使う"
-        ),
+        help=("push元のローカルのref（例: HEAD。--baselineでは省略できる）"),
     )
     parser.add_argument(
         "--sha",
-        help="対象commit SHA（省略時はbaseline作成でsource ref、待機でbaseline保存SHAを使用）",
+        help="対象のcommit。省略すると--source-refかbaselineの値",
     )
+    parser.add_argument("--timeout", type=_positive_float, default=270.0, help="待つ上限の秒数（省略時は270）")
+    parser.add_argument("--poll-interval", type=_positive_float, default=20.0, help="確かめる間隔の秒数（省略時は20）")
     parser.add_argument(
-        "--timeout", type=_positive_float, default=270.0, help="全体タイムアウト秒数。省略時は270秒で打ち切る。"
-    )
-    parser.add_argument(
-        "--poll-interval", type=_positive_float, default=20.0, help="ポーリング間隔秒数。省略時は20秒間隔とする。"
-    )
-    parser.add_argument(
-        "--registration-grace", type=_non_negative_float, default=60.0, help="runが登録されるまで待つ秒数。省略時は60秒とする。"
+        "--registration-grace", type=_non_negative_float, default=60.0, help="実行が登録されるまで待つ秒数（省略時は60）"
     )
     parser.add_argument(
         "--subprocess-timeout",
         type=_positive_float,
         default=60.0,
-        help="個別forge CLI実行のタイムアウト秒数。省略時は60秒で打ち切る。",
+        help="ghやglabの1回の上限の秒数（省略時は60）",
     )
     parser.add_argument(
         "--forge",
         choices=("auto", "github", "gitlab"),
         default="auto",
-        help=(
-            "対象ホスティング種別。省略時はautoとして--repoのホストから自動判定する。"
-            "ホストを含まない場合は、同じプロジェクトパスのGit remoteとリポジトリ登録からホストが一意に決まる場合だけ判定する。"
-            "--baselineで--repoを省略した場合はbaselineの保存値を使う。"
-        ),
+        help=("ホスティングの種類。省略時は--repoのホストから決める"),
     )
     parser.add_argument(
         "--follow-cancelled",
         action="store_true",
-        help="全runがcancelledの場合に、push先のref（--ref）の先端までの後続commitで実行されたrunの成功を追跡する",
+        help="全ての実行が取り消された時に、後のcommitの成功を代わりに確かめる",
     )
     args = parser.parse_args(argv)
     if args.pipeline_id is not None and (args.pipeline_id <= 0 or args.write_baseline is not None):

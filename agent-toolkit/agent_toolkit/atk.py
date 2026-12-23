@@ -10,7 +10,6 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from agent_toolkit._atk import launch_admission_port  # noqa: E402
 from agent_toolkit._atk.environment import is_agent_environment  # noqa: E402
 from agent_toolkit._common import storage_locations
 from agent_toolkit._common.rejection import Check
@@ -18,9 +17,9 @@ from agent_toolkit._common.rejection import Check
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
 lazy from agent_toolkit._agents_server import delivery_records as _delivery_records
-lazy from agent_toolkit._agents_server import launch_admission as _launch_admission
 lazy from agent_toolkit._agents_server import notify as _notify
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
+lazy from agent_toolkit._agents_server import runner_client as _runner_client
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
 lazy from agent_toolkit._agents_server import service_forward as _service_forward
 lazy from agent_toolkit._agents_server import service_transport as _service_transport
@@ -59,13 +58,11 @@ lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 lazy from agent_toolkit._atk.wi import grep as _wi_grep
 lazy from agent_toolkit._atk.wi import show as _wi_show
+lazy from agent_toolkit._common import agents_db as _agents_db
 lazy from agent_toolkit._common import inherited_venv as _inherited_venv
 lazy from agent_toolkit._common import plugin_root_leases as _plugin_root_leases
 lazy from agent_toolkit._common import private_notes as _private_notes  # noqa: E402
 lazy from agent_toolkit._git import command as _git_command
-
-# 表示と監査が起動と同じ判定を使えるよう、判定の取得元を登録する（読み込みは使う時まで遅らせる）。  pyfltr: allow-comment
-launch_admission_port.register(lambda: _launch_admission)
 
 
 def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
@@ -285,7 +282,11 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
-            delivery=lambda root, session, ident: _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident),
+            delivery=lambda root, session, ident: (
+                _runner_client.receipt(session, ident)
+                if _agents_db.is_agent_id(session)
+                else _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident)
+            ),
             scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
             backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )

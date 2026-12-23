@@ -49,18 +49,13 @@ import platformdirs
 import psutil
 import pytest
 
-from agent_toolkit._atk import launch_admission_port  # noqa: E402
 from agent_toolkit._common import isolated_environment, storage_locations
-lazy from agent_toolkit._agents_server import launch_admission as _launch_admission
 lazy from agent_toolkit._agents_server import service_forward
 lazy from agent_toolkit._atk import usage_refresh
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._atk.wi import filenames as wi_filenames
 lazy from agent_toolkit._common import session_activity
-
-# 入口（atk.py）を通らずに表示や監査の関数を呼ぶ試験でも、起動と同じ判定を使う。  pyfltr: allow-comment
-launch_admission_port.register(lambda: _launch_admission)
 
 AGENT_CLI_NAMES = ("codex", "claude", "agy", "opencode")
 

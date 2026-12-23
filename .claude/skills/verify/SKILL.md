@@ -92,7 +92,8 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 6. `atk wi add`の成功は`<S>/private-notes`への保存を示す。
    裏の同期の完了を待たないため、直後の送り先に投入のcommitがなければ、照会時点の未到達として扱う。
    到達が完成条件なら、まだ届いていない場合は`<sandbox> run <S> notes-sync atk wi commit`で隔離先への同期を指示する。
-   `<sandbox> run <S> notes-log git -C <S>/notes-remote.git log`で投入のcommitを確認し、`<sandbox> run <S> notes-body git -C <S>/notes-remote.git show <投入のcommit>:<年>/<月>/<WI名>`で送り先の保存本文を読む。
+   `<sandbox> run <S> notes-log git -C <S>/notes-remote.git log`で投入のcommitを確認する。
+   続けて`<sandbox> run <S> notes-body git -C <S>/notes-remote.git show <投入のcommit>:<年>/<月>/<WI名>`で送り先の保存本文を読む。
    保存では改行などが正規化されるため、原稿のバイト列を送り先で探さない。
    原稿の本文は`<S>/private-notes/<年>/<月>/<WI名>`の保存結果で改行を揃えて確かめ、送り先の保存本文がその保存結果と一致すれば到達とする。
    frontmatterの`target_repo`は識別用の値（`github.com/example/verify`）と一致すること、`target_commit`は`--target-repo`に渡す値が作業ツリーのパスかURLかで期待が異なることを確かめる。
@@ -109,7 +110,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 `.cmd`に記録するのは実行ファイル名だけで、引数は保存しない。
 `.out`は標準出力、`.err`は標準エラー、`.rc`は終了コードである。
 
-- 公開CLI導線の欠陥見逃しを防ぐため検証操作は公開サブコマンドだけで行い、内部関数やテスト補助で得た出力は証拠に数えない。
+- 公開CLI導線の欠陥見逃しを防ぐため、CLIの検証操作は公開サブコマンドだけで行い、内部関数やテスト補助で得た出力はCLIの動作の証拠に数えない。
 - 状態を変えた操作は、`成功:`で始まる行と終了コード0に加えて、送り先の裸のリポジトリの履歴で確かめる。
   WIの投入では「操作」の手順6に従い、ローカル保存、照会時点の未到達、到達を完成条件とする試行の最終結果（送り先の本文、同期の失敗または待機上限）を分けて記録する。
 - `--dry-run`では送り先の履歴が変わらないことを確かめる。
@@ -118,7 +119,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 
 `<sandbox> cleanup <S>`を、成功した後と、失敗した反復の後に実行する。
 環境変数`HOME`か`USERPROFILE`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
-実環境プロセスの誤停止を防ぐため、残ったプロセスは名前一致ではなく起動時に控えたPIDで止めてから再実行する。
+実環境プロセスの誤停止を防ぐため、残ったプロセスは名前一致ではなく、起動時に控えたPIDと起動時刻の両方が一致するものだけを止めてから再実行する。
 残りがなければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
 
 隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）でagents_serverを起動した検証は、試行領域を消す前に次の順で管理サービスを止める（Linux）。
@@ -177,7 +178,17 @@ hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`
 
 ### 委譲先の起動本文とhookの案内の参照の確認
 
-スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えたときは、`.claude/skills/verify/references/startup-body-references.md`を全文読んで従う。
+スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えたときに行う。
+起動本文と案内は実装が組み立てるため、組み立て後に残る古い参照は原本の検索では見つからない。
+隔離はpytestのfixtureが行うため、`<sandbox>`の準備は要らない。
+
+1. 結果の置き場所`<B>`を、セッションのmanaged-tempの中に`mktemp -d`で作る。
+2. 検証対象のworktreeのルートで`VERIFY_OUT=<B> uv run --frozen pytest -p no:cacheprovider .claude/skills/verify/scripts/capture_startup_bodies.py`を実行する。
+3. 全件が成功し、不成立の参照（`NOFILE`・`NOSECTION`・`NOITEM`・`NOPATH`）が0件であることを確かめる。
+   不成立があれば、原本か組み立ての実装を直し、同じコマンドで0件になるまで繰り返す。
+4. 確認を終えたら`rm -r -- <B>`で`<B>`を消す。
+
+採取する対象、結果の読み方、不成立に数えない参照は`.claude/skills/verify/references/startup-body-references.md`にある。
 
 ### WIの処理候補
 
@@ -231,7 +242,12 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 1. `<S>/work/list-source.md`にfrontmatterとH1だけの原稿を置く。
    frontmatterは`launch_route: implement`、`target_repo: <S>/private-notes`、`related_wis: []`とし、`<S>`を隔離領域の絶対パスに替える。
-   `<sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes`で作成する。
+   次のコマンドで作成する。
+
+   ```sh
+   <sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes
+   ```
+
    出力された絶対パスを`<一覧>`とする。
    内容を比べるため、一覧のコピーを`<S>/work/list-original.md`に置く。
 2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。
@@ -306,7 +322,8 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
 2. 付け替えた環境の`session-review-state -- show`の`targets`に、`host`と`session_id`が子と一致する項目があれば登録されたと判定する。
 3. 項目が無い時は、外されたとは判定せず未確認に残す。
    `show`は照会した時点の待ちだけを示し、登録を記録したhookが続けて振り返りのbatchを起動しうるため、登録された後に処理済みになった項目と区別できない。
-   付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
+   付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があるかを見る。
+   行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
 4. 処理済み消化との混同を防ぐため実際の待ちへの非書込は起動前に確かめた隔離で示し、`show`の不在は非書込の証拠に使わない。
 
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」に従い、検証記録は残して状態だけを分ける。
@@ -322,7 +339,11 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    合成のSessionStartを再生する場合も同じ状態ルートの境界で確認する。
 2. 同じ配布版のClaude Code・プラグイン・規範・hookと、資格情報を複製せずに使える同じ認証経路をそろえる。
    認証が必要なら、Linuxの端末で次のように、ログインから比較までを一度に実行する。
-   `atk run-script claude-eval-launch -- --area <評価領域> --cwd <評価領域>/work --login -- claude -p "入力1" --next-trial claude -p "入力2"`
+
+   ```sh
+   atk run-script claude-eval-launch -- --area <評価領域> --cwd <評価領域>/work --login -- claude -p "入力1" --next-trial claude -p "入力2"
+   ```
+
    必要な試行を`--next-trial`で区切り、同じ起動で作った専用ホームにだけログインする。
    認証の案内やコードは記録せず、試行の標準出力と評価領域の起動ログだけを残す。
    未認証や試行失敗では残りを実行せず、中断時を含めて専用ホームを削除する。
@@ -355,6 +376,7 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
      'import json; from agent_toolkit._atk.run_skill_batch import _targets; print(json.dumps(_targets(manual=True, attempted=set())))'
    ```
 
+   この照会は、評価の会話が候補に混ざらないことを見る補助で、CLIの動作の証拠には数えない。
    選定時の同期は行わず、`-B` で対象worktreeへのバイトコードの書き込みを止める。
    候補の出力と診断も試行領域内に保存し、選定前の待ちの `targets[].session_id` と候補の `[].session_id` を起動ログのIDと比べる。
    待ちにあって候補から外れたIDは、診断と選定後の待ちを照会して、未登録と区別する。

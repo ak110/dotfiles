@@ -3,7 +3,7 @@ import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
   resyncWhenVisible, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
 } from "./common.js";
-import {createPlanPreview, planPreviewScroller} from "./plans_preview.js";
+import {createPlanPreview} from "./plans_preview.js";
 import {registerScreen} from "./shell.js";
 
 // ページロード時の初期値は単一HTMLのJSONブロックへ埋め込み、初回の`init`で読み取る。
@@ -523,9 +523,7 @@ async function init() {
   bindScreenEvents();
   const preview = document.getElementById("preview");
   const main = preview.closest("main");
-  attachScrollEdges(main, main.querySelector(".detail-toolbar"), preview, {
-    icons: true, scrollTarget: planPreviewScroller,
-  });
+  attachScrollEdges(main, main.querySelector(".plan-actions"), preview, {icons: true});
   // バックグラウンドthrottling対策。Chromium系のバックグラウンドタブはタイマー・SSEコールバックを
   // 抑制するため、通知のみに依存するとタブ復帰時に溜まったイベントの処理が数秒遅れる。
   resyncWhenVisible(forceResync);

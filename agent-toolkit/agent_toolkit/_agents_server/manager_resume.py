@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import (
     claude,
     codex,
     codex_providers,
+    configured_model,
     launch_prompts,
     launch_requests,
     manager_registry,
@@ -26,6 +27,7 @@ from agent_toolkit._agents_server import (
     service_io,
     service_turns,
     shared_layout,
+    turn_state,
     wait_journal,
 )
 from agent_toolkit._agents_server.claude_channels import ChildCompletionDelivery, child_delivery_error
@@ -53,7 +55,7 @@ from agent_toolkit._agents_server.resume_waits import (
 from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
 from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
-from agent_toolkit._atk import codex_connection
+from agent_toolkit._atk import claude_connection, codex_connection
 from agent_toolkit._common import (
     connection_limit,
     payg_spending,
@@ -322,7 +324,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
             if asyncio.get_running_loop().time() >= session.usage_limit_resume_at:
                 await self._resume_after_usage_limit(session)
             elif resume_waits.payg_check_due(session):
-                await self._recheck_claude_payg(session)
+                await self._recheck_claude_wait(session)
             elif session.engine == "codex":
                 recheck = getattr(self._backend("codex"), "recheck_usage_limit_wait", None)
                 if recheck is not None:
@@ -538,19 +540,22 @@ class ManagerResume(manager_registry.ManagerRegistry):
             finally:
                 prompt.close()
 
-    async def _recheck_claude_payg(self, session: SessionState) -> None:
-        """利用上限の解除を待つClaudeの会話を、従量課金の余地が戻っていれば解除予定の前に再開する。  pyfltr: allow-comment
+    async def _recheck_claude_wait(self, session: SessionState) -> None:
+        """利用上限の解除を待つClaudeの会話を、従量課金か別の候補で続けられれば解除予定の前に続ける。  pyfltr: allow-comment
 
         次の予定を先に進め、確かめている間に待機が変わったら（解除・中断・追送）何もしない。
         """
         resume_waits.schedule_payg_check(session)
         hold = session.hold
         try:
-            selected = await run_file_operation(resume_waits.usable_payg, session)
+            selected = await run_file_operation(resume_waits.next_route, session)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
             _LOG.warning("claude_payg_check_failed session_id=%s error=%s", session.session_id, type(error).__name__)
             return
         if selected is None or session.hold is not hold or session.interrupt_requested:
+            return
+        if not isinstance(selected, claude_connection.Connection):
+            await self._hand_off_claude_wait(session, selected)
             return
         followups = resume_waits.retry_followups(session)
         resume_waits.begin_payg_retry(session, selected)
@@ -562,6 +567,26 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 + "中断前の作業を続け、所定の返却形式を返せ。"
             ),
         )
+
+    async def _hand_off_claude_wait(self, session: SessionState, error: configured_model.ChangedModelError) -> None:
+        """解除待ちのCLIを止めてから、後任へ引き継ぐ失敗として公開する。  pyfltr: allow-comment
+
+        公開を先にすると、後任が始めた後に、解除を待つCLIが同じ作業を再開しうる。
+        """
+        async with session.turn_control_lock:
+            hold = session.hold
+            if session.interrupt_requested or not isinstance(hold, turn_state.UsageLimitWait):
+                return
+            try:
+                await self._backend(session.engine).release_session(session)
+            except Exception as failure:  # noqa: BLE001  # 停止を確かめられない間は公開せず、待ちを続ける
+                _LOG.warning("claude_limit_handoff_deferred session_id=%s error=%s", session.session_id, failure)
+                return
+            if session.interrupt_requested or session.terminal:
+                return
+            session.hold_result(turn_state.UsageLimitWait({**hold.result, "error": dict(error)}, hold.resume_at))
+            self._publish_pending_result(session)
+        await self._notify_waiters()
 
     async def _resume_after_overload(self, session: SessionState) -> None:
         """過負荷の待機を終えたsessionへ、同じ作業を続ける指示を新しいturnとして送る。"""
@@ -635,6 +660,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
             response["elapsed_seconds"] = elapsed_seconds
         return response
 
+    async def _claim_resume(self, resume_state: SessionResumeState) -> bool:
+        return await run_file_operation(
+            session_registry.claim_resume, resume_state.session_id, resume_state.turn_seq, state_root=self._state_root()
+        )
+
     async def _run_resume(
         self,
         resume_state: SessionResumeState,
@@ -648,9 +678,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
         claimed = False
         try:
-            claimed = await run_file_operation(
-                session_registry.claim_resume, session_id, resume_state.turn_seq, state_root=self._state_root()
-            )
+            claimed = await self._claim_resume(resume_state)
             if not claimed:
                 raise ResumeClaimBusy(
                     f"同じsessionの再開が別の処理で進行しています: {session_id}",

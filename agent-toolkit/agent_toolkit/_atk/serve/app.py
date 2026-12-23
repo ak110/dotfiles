@@ -7,6 +7,7 @@ import quart
 
 from agent_toolkit._atk.serve import (
     agent_routes,
+    auth,
     glatasks_routes,
     process_loop_drain,
     process_loop_intervene,
@@ -120,6 +121,9 @@ def create_app(
         app,
         runtime.operations.notification_entries,
     )
+    gate = auth.Gate(app.asgi_app, plans.hostname)
+    auth.register(app, gate)
+    app.asgi_app = gate  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
     _runtime.register_lifecycle(app, runtime, plans, sessions)
 
     plans.state.stop_requested = state.stop_requested

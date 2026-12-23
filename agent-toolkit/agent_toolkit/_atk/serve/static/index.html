@@ -11,7 +11,7 @@
 <body data-screen="__INITIAL_SCREEN__">
   __ICON_SPRITE__
   <div id="update-status" class="update-status ui-notice" data-tone="warning" hidden>
-    <div class="ui-split"><span role="status"></span><button type="button">再取得</button></div>
+    <div class="ui-split"><div><span role="status"></span> <span data-update-advice aria-live="polite"></span></div><button type="button">再取得</button></div>
   </div>
   <section id="screen-wi" class="screen wi-screen" __WI_HIDDEN__>
   <header class="app-header">
@@ -271,7 +271,7 @@
             <button id="reject-button" class="button-secondary" type="button" hidden>却下</button>
             <div id="priority-setting" class="ui-actions" data-together hidden>
               <label for="priority-select">priority</label>
-              <select id="priority-select">
+              <select id="priority-select" data-view-only>
                 <option value="high">high</option>
                 <option value="normal">normal</option>
                 <option value="low">low</option>
@@ -378,7 +378,7 @@
           <dt>title</dt><dd id="delete-summary"></dd>
         </dl>
         <label id="force-delete-row" class="force-confirmation ui-notice" data-tone="warning" hidden>
-          <span class="ui-cluster"><input id="force-delete-confirmation" type="checkbox" aria-describedby="delete-error">処理中の項目を強制的に削除する</span>
+          <span class="ui-cluster"><input id="force-delete-confirmation" type="checkbox" data-view-only aria-describedby="delete-error">処理中の項目を強制的に削除する</span>
         </label>
         <p id="delete-error" class="inline-error" hidden></p>
       </div>
@@ -436,8 +436,12 @@
             <h2 id="plan-title" tabindex="-1">処理対象WI一覧を選ぶ</h2>
             <div id="plan-source-identity" class="secondary-text plan-source-identity"></div>
           </div>
-          <div class="detail-toolbar ui-actions" data-narrow="tight" role="group" aria-label="記録の操作">
+          <div class="detail-toolbar ui-actions">
             <button id="plans-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="plans-sidebar">一覧へ</button>
+          </div>
+        </div>
+        <div class="reading-toolbar ui-pane-column">
+          <div class="plan-actions ui-toolbar ui-actions" data-align="end" role="group" aria-label="記録の操作">
             <button id="copy-btn" class="button-secondary browse-icon-action copy-body" type="button" aria-label="本文をコピー" data-tooltip="本文をコピー" disabled></button>
             <button id="copy-path-btn" class="button-secondary browse-icon-action copy-path" type="button" aria-label="ファイルのパスをコピー" data-tooltip="ファイルのパスをコピー" disabled></button>
             <span id="plan-copy-status" class="visually-hidden" role="status"></span>
@@ -772,7 +776,7 @@
         <h2 id="confirm-dialog-heading" class="page-heading"></h2>
         <button id="confirm-dialog-close" class="dialog-close ui-dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
-      <div class="dialog-body ui-dialog-body"><p id="confirm-dialog-message"></p></div>
+      <div class="dialog-body ui-dialog-body"><p id="confirm-dialog-message" class="ui-notice-text"></p></div>
       <footer class="dialog-footer ui-dialog-footer">
         <button id="confirm-dialog-cancel" class="button-secondary" type="button">キャンセル</button>
         <button id="confirm-dialog-submit" type="submit" value="confirm"></button>

@@ -4,7 +4,7 @@ import {
   isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, refreshKnownEntries, syncNotificationButton
 } from "./wi_list.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, bindSearchScopeTooltip, connectEvents, diagnostic, notifyDelayMs, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
+  SERVE_HOST, WI_ROOT, beginOperation, bindSearchScopeTooltip, connectEvents, diagnostic, notifyDelayMs, readFailure, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
 } from "./common.js";
 import {bindCopyButton} from "./copy_button.js";
 import {
@@ -22,7 +22,7 @@ import {
   syncPriorityButton
 } from "./wi_detail.js";
 import {
-  changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, updateCreateBranchChoices,
+  changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
   updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
@@ -279,6 +279,8 @@ function bindEvents() {
   byId('create-content').addEventListener('input', updateCreateFields);
   byId('create-choices').addEventListener('input', updateCreateChoices);
   byId('create-form').addEventListener('submit', createEntry);
+  byId('create-form').addEventListener('input', () => { storeCreateDraft(); });
+  byId('create-branch').addEventListener('change', () => { delete byId('create-branch').dataset.wanted; });
   byId('delete-form').addEventListener('submit', deleteEntry);
   attachDialogCloseHandlers('detail-dialog', 'detail-close-button', closeDetailDialog);
   attachDialogCloseHandlers('create-dialog', 'create-close-button', closeCreateDialog);
@@ -342,7 +344,8 @@ function initializeApp() {
     })
     .then(() => refreshKnownEntries({notify: false}))
     .catch((error) => {
-      setGlobalError(error.message);
+      // 一時的な取得の失敗は、画面の上の帯が知らせて自動でやり直す。 pyfltr: allow-comment
+      if (error.wiReason === undefined || readFailure(error.status) !== 'temporary') setGlobalError(error.message);
     });
 }
 

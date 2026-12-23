@@ -7,7 +7,7 @@ import pathlib
 import re
 
 from agent_toolkit._common import delegated_session
-from agent_toolkit._common.delegated_session import RECORD_NAME
+from agent_toolkit._common.delegated_session import RECORD_NAME, STARTUP_REQUEST_NAME
 from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
@@ -17,10 +17,8 @@ _LONG_CONTRACT_CHARACTERS = 4_000
 _WRITE_CHECK_KEY = "work_contract_checked_mtime_ns"
 
 RETURN_CRITERION = (
-    "要求・制約・訂正を含む発話を受けたら、成果物を編集する前に、作業が長引いても目的を見失わないよう、作業契約の「目的」「完遂事項」「守る制約」の該当箇所へ反映してください。"
-    "質問、状況照会、継続だけなら更新しない。"
-    "要求の統合と回答後の再開は、`agent-toolkit/skills/work-contract/SKILL.md`「追加入力の統合」に従ってください。\n"
-    "更新と完了判断は、`agent-toolkit/skills/work-contract/SKILL.md`「更新する時点」「工程境界での要求と成果の確認」に従ってください。"
+    "要求・制約が変わったら、成果物を編集する前に作業契約を直してください"
+    "（`agent-toolkit:work-contract/SKILL.md`「追加入力の統合」）。"
 )
 
 
@@ -45,11 +43,17 @@ def record_path(session_id: str) -> pathlib.Path | None:
         except OSError, ValueError:
             resolution = None
         if resolution is not None and (info := resolution.resume_info or resolution.handoff_info) is not None:
-            path = delegated_session.prompt_own_contract_path(info.launch_info.prompt, managed_temp.temp_root_path())
-            if path is not None:
-                return path
+            request = delegated_session.prompt_own_request_path(info.launch_info.prompt, managed_temp.temp_root_path())
+            if request is not None:
+                return request.with_name(RECORD_NAME)
     directory = managed_temp.find_session_temp(session_id)
     return directory / RECORD_NAME if directory is not None else None
+
+
+def own_records(session_id: str) -> list[pathlib.Path]:
+    """委譲先が圧縮後に読み直す、自分の起動依頼と、自分で作った作業契約のうち実在するものを返す。  pyfltr: allow-comment"""
+    record = record_path(session_id)
+    return [] if record is None else [path for path in (record.with_name(STARTUP_REQUEST_NAME), record) if path.is_file()]
 
 
 @dataclasses.dataclass(frozen=True)

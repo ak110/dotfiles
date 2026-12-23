@@ -19,6 +19,7 @@ from agent_toolkit._atk.loop import (
     drain,
     intake_status,
     judgment,
+    neglect,
     orchestrator_identity,
     orchestrator_status,
     periodic,
@@ -57,20 +58,20 @@ def _count_text(value: int | None) -> str:
     return "未確認" if value is None else f"{value}件"
 
 
-def print_throughput(private_notes: pathlib.Path, now: float, *, draining: bool = False) -> None:
+def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     """process-loop画面と同じ定義の採用件数を書く。
 
     オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
     """
     from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
-    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now, judged=True)
+    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
     short, long = counts["windows"]
     print(
         f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
-        f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
-        f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'], draining=draining)}"
+        f"（直近3時間の内訳は{process_loop_status.kinds_text(long['kinds'])}、"
+        f"マージ用AWIを含めると{_count_text(long['adopted'])}）"
     )
 
 
@@ -218,7 +219,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
         print(f"  {line}")
     if private_notes is not None:
         now = time.time()
-        print_throughput(private_notes, now, draining=waiting is not None)
+        print_throughput(private_notes, now)
         entries = snapshot.scan_entries(private_notes)
         if not local:
             from agent_toolkit._atk.loop import publisher_status  # noqa: PLC0415
@@ -227,11 +228,14 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
                 print(notice)
         ready: set[str] = set()
         rows, incomplete = lane_presence.resources()
-        queue = snapshot.scan_queue(private_notes, now, entries, include_backlog=False, actionable=ready, lane_rows=rows)
+        queue = snapshot.scan_queue(private_notes, now, entries, actionable=ready, lane_rows=rows)
         print("リポジトリ・系統:" if queue is not None else "リポジトリ・系統: WIのキューを読めず、区分とレーン数は未取得")
         for row in [] if queue is None else queue["repositories"] or []:
             print(f"- {row['line']}")
         print(snapshot.merge_wait_line(queue, state, now))
+        if waiting is None:
+            observation = snapshot.observe_neglect(directory, entries, queue, rows, now)
+            print(neglect.line(snapshot.neglect_summary(state, observation)))
         if local:
             for line in lane_presence.from_queue(entries, ready, unknown=queue is None or incomplete, rows=rows)[1]:
                 print(line)
@@ -326,8 +330,8 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     引き継ぎをスーパーバイザーの記録へコピーし、オーケストレーターのturnの終了でスーパーバイザーが後任を起動する。
     """
     directory = runner.root()
-    current = _own_session()
-    if state_file.current(directory, current) is None:
+    state = state_file.current(directory, _own_session())
+    if state is None:
         outcome.report_failure(
             "交代を求められるのは今のオーケストレーターのセッションだけ",
             next_action="オーケストレーターのセッションから実行する。"
@@ -341,6 +345,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     except OSError as error:
         outcome.report_failure(f"引き継ぎを読めない: {error}", next_action="引き継ぎを書いたファイルの絶対パスを渡す")
         return USAGE_ERROR
+    current = state["orchestrator"]
     target = directory / "handoffs" / f"{current}.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(target, note)
@@ -353,34 +358,6 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         f"処理が残る間は交代が始まらない（引き継ぎ: {target}）"
     )
     return 0
-
-
-def build_exec_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "argv", nargs=argparse.REMAINDER, metavar="ATK_ARGS", help="スーパーバイザーのセッションIDで実行するatkの引数（--の後）"
-    )
-
-
-def cmd_exec(args: argparse.Namespace) -> int:
-    """オーケストレーターのatkの操作をスーパーバイザーの会話IDで実行する（互換の入口）。  pyfltr: allow-comment
-
-    atkの入口が今のオーケストレーターの呼び出しを同じ形で実行し直すため、通常は付けなくてよい。
-    """
-    argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
-    if not argv:
-        outcome.report_failure(
-            "実行するatkの引数が無い", next_action="exec -- <サブコマンド> ...の形で渡す", check=Check.MISTAKE
-        )
-        return USAGE_ERROR
-    if argv[:2] == ["wi", "process-loop"] or (exit_code := orchestrator_identity.rerun_as_supervisor(argv)) is None:
-        outcome.report_failure(
-            "スーパーバイザーのセッションIDで実行できるのは今のオーケストレーターのセッションからのatkの操作だけ",
-            next_action="オーケストレーターのセッションから実行する。"
-            "今のオーケストレーターはatk wi process-loop statusで確かめる",
-            check=Check.OWNER,
-        )
-        return USAGE_ERROR
-    return exit_code
 
 
 def build_stop_parser(parser: argparse.ArgumentParser) -> None:
@@ -467,16 +444,17 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     )
     value = parser.add_mutually_exclusive_group(required=True)
     value.add_argument("--text", help="lane-reasonの短い本文。記録を置き換える")
-    parser.add_argument("--checked-at", help="reportの点検時刻（時差付きISO 8601）。再試行は同じ時刻を使う")
+    parser.add_argument("--checked-at", help="reportの点検時刻（時差付きISO 8601）。省くと現在の時刻")
     value.add_argument("--file", type=pathlib.Path, help="reportのMarkdown本文（UTF-8、8000文字以内）か、selectionのJSON")
     value.add_argument("--clear", action="store_true", help="lane-reasonの記録を取り消す")
 
 
 def cmd_judgment(args: argparse.Namespace, home: pathlib.Path | None = None) -> int:
     if args.field == "report":
-        if not args.file or not args.checked_at:
-            raise ValueError(Check.MISTAKE.explain("reportは--checked-atと--fileだけを指定する"))
-        checked = datetime.datetime.fromisoformat(args.checked_at)
+        if not args.file:
+            raise ValueError(Check.MISTAKE.explain("reportは本文を--fileで指定する"))
+        now = datetime.datetime.now(datetime.UTC)
+        checked = datetime.datetime.fromisoformat(args.checked_at) if args.checked_at else now
         if checked.tzinfo is None or not 0 < checked.timestamp() <= time.time():
             raise ValueError(Check.MISTAKE.explain("点検時刻は時差付きで現在までの時刻を指定する"))
         text = args.file.read_text(encoding="utf-8").strip()

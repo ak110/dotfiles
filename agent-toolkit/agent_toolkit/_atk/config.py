@@ -69,6 +69,7 @@ from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import config_accounts, git_sync
+lazy from agent_toolkit._atk.serve import auth_store
 lazy from agent_toolkit._atk.wi import background_sync
 
 __all__ = [
@@ -122,6 +123,9 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
             except BaseException as error:
                 _loop_service.undo(restore, error)
                 raise
+    elif updates.get(auth_store.SETTING) == "true":
+        with auth_store.enabling():
+            changed = _save_mutable_settings(updates)
     else:
         changed = _save_mutable_settings(updates)
     if claude_code_mode.SETTING in updates:
@@ -427,6 +431,16 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     if config_defaults.is_default_value(args.key, value):
         following = f"（既定値と同じため保存値を外した）{config_verify.override_note(args.key)}"
     _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}{following}")
+    if args.key == auth_store.SETTING and value == "true":
+        _show_passkeys()
+
+
+def _show_passkeys() -> None:
+    """有効にした時に登録済みのパスキーを示し、覚えのない登録に気付けるようにする。  pyfltr: allow-comment"""
+    print("ログインできるパスキー（覚えのないものがあれば、atk serveの設定画面で削除する）:")
+    for item in auth_store.passkey_list()["items"]:
+        created = display_time.format_display_time(item["created_at"])
+        print(f"  {item['name']}（登録: {created}、開くURLのホスト名: {item['rp_id']}）")
 
 
 def _reject_stage_model_key(key: str) -> None:
@@ -537,10 +551,6 @@ def build_parser(config: argparse.ArgumentParser) -> None:
         help="KEYの保存値（共有設定を含む）を消し、既定値へ戻す。`--account`と組むとその行からKEYの値を消す。",
     )
     config_approvals.build_parser(sub)
-    engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
-    engine_order.add_argument(
-        "engine_order", metavar="NAME", nargs="*", help="受け付けるが使わない（撤去した操作の案内だけを示す）。"
-    )
 
 
 def dispatch(
@@ -582,11 +592,6 @@ def dispatch(
                 _outcome.report_success(f"設定操作を適用した（{error.reason}）")
         elif sub == "get":
             _cmd_config_get(args, home)
-        elif sub == "engine-order":
-            raise _next_action.ActionableError(
-                Check.MISTAKE.explain(f"`atk config engine-order`は撤去した。{_config_settings.STAGE_MODEL_GUIDANCE}"),
-                next_action="`atk config usage`で現在の候補を確認する",
-            )
         elif sub == config_approvals.SUBCOMMAND:
             return config_approvals.cmd_approval_request(args)
         elif sub in {"add", "remove"}:

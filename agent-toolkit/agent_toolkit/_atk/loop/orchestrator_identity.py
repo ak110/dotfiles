@@ -1,7 +1,7 @@
 """今のオーケストレーターの会話を、スーパーバイザーの会話IDと同じ所有者として扱う。  pyfltr: allow-comment
 
 担当・レーン・WIのリースの所有者はスーパーバイザーの会話IDにそろえる（`children.py`）。
-オーケストレーターが`atk wi process-loop exec --`を付け忘れても所有を交代で失わないよう、atkの入口で呼出元を判定し、
+所有を交代で失わないよう、atkの入口で呼出元を判定し、
 スーパーバイザーの会話IDで実行し直す。
 atkの入口を通らないMCPは、所有の照合で`owner_conversations`を使う。
 atkのすべての起動で通るため、判定に要る記録の読み取りだけを置き、子の起動の部品は一致したときだけ読み込む。
@@ -17,7 +17,10 @@ from typing import Any
 
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import delegated_session, state_paths
+lazy from agent_toolkit._common import agents_db, session_launchers
 
+MODEL_TYPE = "orchestrate"
+"""オーケストレーターを起動する時の`model_type`。  pyfltr: allow-comment"""
 WORK_DIRECTORY = "work"
 """オーケストレーターの作業ディレクトリの名前。スーパーバイザーが自分の記録の下に作る。  pyfltr: allow-comment"""
 
@@ -42,6 +45,20 @@ def supervisor_of(state: dict[str, Any] | None) -> str | None:
     return supervisor if isinstance(supervisor, str) and supervisor else None
 
 
+def supervisor() -> str | None:
+    return supervisor_of(state_file.read(supervisor_directory()))
+
+
+def known_sessions(state: dict[str, Any] | None, state_root: pathlib.Path | None = None) -> frozenset[str]:
+    """スーパーバイザーと、今と歴代のオーケストレーターの全ての識別子（担当のIDと会話のID）。  pyfltr: allow-comment"""
+    if state is None:
+        return frozenset()
+    rows = state.get("orchestrators")
+    history = [row.get("session_id") for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    known = (supervisor_of(state), state.get("orchestrator"), *history)
+    return agents_db.with_conversations((value for value in known if isinstance(value, str) and value), state_root)
+
+
 def owner_conversations(session_id: str, state_root: pathlib.Path) -> frozenset[str]:
     """所有の照合で`session_id`と同じ所有者とみなす会話。  pyfltr: allow-comment
 
@@ -49,13 +66,12 @@ def owner_conversations(session_id: str, state_root: pathlib.Path) -> frozenset[
     呼出元がスーパーバイザーか今のオーケストレーターなら、スーパーバイザーと歴代のオーケストレーターの全てを返す。
     担当と、交代した前のオーケストレーターからの呼び出しは、自分の会話だけにする。
     """
-    state = state_file.read(supervisor_directory(state_root))
+    directory = supervisor_directory(state_root)
+    state = state_file.read(directory)
     supervisor = supervisor_of(state)
-    if state is None or supervisor is None or session_id not in (supervisor, state.get("orchestrator")):
+    if supervisor is None or session_id != supervisor and state_file.current(directory, session_id) is None:
         return frozenset({session_id})
-    rows = state.get("orchestrators")
-    history = [row.get("session_id") for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
-    return frozenset({session_id, supervisor, *(value for value in history if isinstance(value, str) and value)})
+    return known_sessions(state, state_root) | {session_id}
 
 
 def supervisor_for(session_id: str, state_root: pathlib.Path) -> str:
@@ -71,16 +87,35 @@ def retired_orchestrators(supervisor: str, state_root: pathlib.Path) -> frozense
     state = state_file.read(supervisor_directory(state_root))
     if state is None or supervisor != supervisor_of(state):
         return frozenset()
-    return owner_conversations(supervisor, state_root) - {supervisor, state.get("orchestrator")}
+    current = state.get("orchestrator")
+    kept = agents_db.with_conversations([current] if isinstance(current, str) else [], state_root)
+    return known_sessions(state, state_root) - {supervisor} - kept
 
 
 def in_process_loop(sessions: Iterable[str | None]) -> bool:
     """会話か所有ルートのどれかが、process-loopのスーパーバイザーか歴代のオーケストレーターかを返す。  pyfltr: allow-comment"""
-    supervisor = supervisor_of(state_file.read(supervisor_directory()))
-    if supervisor is None:
+    state = state_file.read(supervisor_directory())
+    if supervisor_of(state) is None:
         return False
-    owners = owner_conversations(supervisor, state_paths.state_dir())
+    owners = known_sessions(state)
     return any(session in owners for session in sessions if session)
+
+
+def supervisor_of_agent(agent_id: str | None) -> str | None:
+    """runnerの担当がオーケストレーターなら、起動したスーパーバイザーの会話IDを返す。  pyfltr: allow-comment
+
+    起動した直後は、スーパーバイザーの記録にまだ載らないため、担当の起動の記録で見分ける。
+    """
+    if not agent_id or (supervisor := supervisor_of(state_file.read(supervisor_directory()))) is None:
+        return None
+    if session_launchers.launcher_of(agent_id) != supervisor:
+        return None
+    return supervisor if (agents_db.read(agent_id) or {}).get("model_type") == MODEL_TYPE else None
+
+
+def _incoming(agent_id: str | None) -> bool:
+    """起動した直後で、スーパーバイザーがまだ記録していないオーケストレーターか。  pyfltr: allow-comment"""
+    return supervisor_of_agent(agent_id) is not None and agent_id not in known_sessions(state_file.read(supervisor_directory()))
 
 
 def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
@@ -92,8 +127,10 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     if list(argv[:2]) == ["wi", "process-loop"]:
         return None
     caller = own_session()
-    state = state_file.current(supervisor_directory(), caller)
-    if not caller or (supervisor := supervisor_of(state)) is None:
+    supervisor = supervisor_of(state_file.current(supervisor_directory(), caller))
+    if supervisor is None and _incoming(agent_id := os.environ.get(agents_db.AGENT_ENV)):
+        supervisor = supervisor_of_agent(agent_id)
+    if not caller or supervisor is None:
         return None
     # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かったときだけ読み込む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import children  # noqa: PLC0415
@@ -116,4 +153,6 @@ def environment(supervisor: str) -> dict[str, str]:
     caller = {key: value for key, value in os.environ.items() if key not in delegated_session.CURRENT_CONVERSATION_ENVS}
     env = plugin_environment.direct_environment(children.PLUGIN_ROOT, caller)
     env["CLAUDE_CODE_SESSION_ID"] = supervisor
+    # 担当の親もスーパーバイザーにし、交代の後も同じ宛先で結果を受け取る。  # pyfltr: allow-comment
+    env.pop(agents_db.AGENT_ENV, None)
     return env

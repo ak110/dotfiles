@@ -116,7 +116,7 @@ process.stdout.write(JSON.stringify({
     }
 
 
-def test_assets_keep_unsaved_answer_protected_after_switching_mode() -> None:
+def test_assets_close_with_unsaved_answer_without_asking() -> None:
     result = _run_node_ui(
         """
 const entry = {
@@ -139,7 +139,7 @@ process.stdout.write(JSON.stringify({
 }));
 """
     )
-    assert result == {"answerHidden": True, "confirmations": 1, "open": True, "kept": "保持する未保存回答"}
+    assert result == {"answerHidden": True, "confirmations": 0, "open": False, "kept": "保持する未保存回答"}
 
 
 def test_assets_restore_detail_focus_after_origin_row_disappears() -> None:

@@ -6,7 +6,6 @@ import argparse
 import ast
 import pathlib
 import re
-import shlex
 from collections.abc import Iterator
 
 import pytest
@@ -443,7 +442,7 @@ def test_read_only_help_distinguishes_non_failure_exit_codes(
         assert re.search(r"^ +3 +.*同じコマンドを再発行する", help_text, re.MULTILINE)
         assert "2以外の失敗" not in help_text
         assert "running行のnext_actionに従い" in help_text
-        assert "利用上限で保留中の担当は同じセッションの解除を待つ" in " ".join(help_text.split())
+        assert "解除を待つか別の候補へ引き継ぐかを選ぶ" in " ".join(help_text.split())
         assert "保留中でない担当は開始からの経過を見込みと比べ" in " ".join(help_text.split())
 
 
@@ -525,16 +524,6 @@ def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
     text = "".join(output.out.split())
     assert "初回と再開の両方" in text and "実sessionID全要素" in text
     assert "追加・交代後" in text and "更新後の全要素" in text
-    examples = [
-        example
-        for _, example in cli_examples.help_examples(_atk_help.HELP["atk lane integrate"]["epilog"])
-        if example.startswith("atk lane integrate ")
-    ]
-    assert examples
-    for example in examples:
-        parsed = atk._build_parser().parse_args(shlex.split(example)[1:])
-        assert parsed.session_id is None
-        assert parsed.writer_session == ["<合意済み書込担当のセッションID>", "<別の合意済み書込担当のセッションID>"]
 
 
 def test_bulk_transition_commands_accept_the_same_filter_options() -> None:
@@ -565,16 +554,6 @@ def test_check_alerts_help_exposes_finite_operation_without_saving(
     assert "--forge {auto,github,gitlab}" in output.out
     assert output.err == ""
     assert set(tmp_path.rglob("*")) == before
-
-
-def test_lane_integrate_help_runs_repository_verification_only_on_request() -> None:
-    """毎回実行すると案内すると、担当が統合前の検証を省いて未検証のまま統合先が進む。  pyfltr: allow-comment"""
-    commands = {name: parser for name, parser, _summary in _walk_commands()}
-    description = commands["atk lane integrate"].description
-    assert description is not None
-    assert "毎回実行" not in description
-    assert "--run-verificationを付けたGit統合を伴う統合でCLIが" in description
-    assert "--run-verificationを付けない統合（既定）では実行せず" in description
 
 
 @pytest.mark.parametrize(

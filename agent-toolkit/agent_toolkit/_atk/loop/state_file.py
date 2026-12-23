@@ -11,6 +11,7 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._common.process_identity import ProcessIdentity
+lazy from agent_toolkit._common import agents_db
 
 NAME = "state.json"
 HEARTBEAT = "runner.json"
@@ -36,11 +37,16 @@ def read_strict(directory: pathlib.Path) -> dict[str, Any] | None:
 
 
 def current(directory: pathlib.Path, session_id: str | None) -> dict[str, Any] | None:
-    """`session_id`が今のオーケストレーターなら記録を、そうでなければNoneを返す。  pyfltr: allow-comment"""
+    """`session_id`が今のオーケストレーターか、その会話なら記録を、そうでなければNoneを返す。  pyfltr: allow-comment"""
     state = read(directory)
-    if not session_id or state is None or state.get("orchestrator") != session_id:
+    if not session_id or state is None or (orchestrator := state.get("orchestrator")) is None:
         return None
-    return state
+    if orchestrator == session_id:
+        return state
+    # runnerで動くオーケストレーターの記録は担当のIDを持ち、呼出元は会話のIDを示す。  # pyfltr: allow-comment
+    if agents_db.is_agent_id(orchestrator) and agents_db.seat(session_id, directory.parent.parent) == orchestrator:
+        return state
+    return None
 
 
 def read_heartbeat(directory: pathlib.Path) -> dict[str, Any] | None:

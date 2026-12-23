@@ -4,8 +4,18 @@
 
 ## 選定
 
-- 候補は`atk wi list --help`の選定例に従って取得し、選定原本の生成・追加・再開・移管は`atk run-script pick-wi-check`で更新する。
-- 割り当ての順、ツールのWIを入れる基準、`priority`が`high`・`low`のAWIの扱いは、`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
+- 候補は次のコマンドで取り、標準出力をファイルへ保存して`atk run-script pick-wi-check`の`--candidate-file`へ渡す（選定原本の生成・追加・再開・移管もこのスクリプトで行う）。
+  CodexとAntigravityでは、長い出力の代わりに保存先の案内だけがファイルへ届くので、単独で呼び、示された保存先を渡す。
+  新しく着手できるのは、`ready`が`true`で`state`が`inbox`のものだけである。
+  単回の実行の初回だけ、`--snapshot-output <開始時集合のJSON>`を足して、開始の時点の集合を残す。
+
+  ```sh
+  atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象の作業ツリー> --target-branch=auto --pull
+  ```
+
+  process-loopの登録全体では、`--target-repo`と`--target-branch`の代わりに`--configured-repos`を付け、結果を`target_repo`（系統の登録があれば`target_branch`も）で分ける。
+- 候補の出力順（`high`・`normal`・`low`、同じ段では古い順）に上から割り当てる。
+  割り当てから外せる場合とツールのWIを入れる基準は、`agent-toolkit:process-loop/references/judgments.md`「選定」に従う。
   `low`のAWIで新しいレーンを作るか、稼働中のレーンへ足すかは、`normal`のAWIと同じく本書「レーン分けと配分」で決める。
 - 上流依存が未解消の項目は`atk wi set-dependencies`と`atk wi return-to-inbox`で差し戻し、リポジトリ移動済みの項目は`atk wi edit`で`target_repo`を更新してから候補へ含める。
 - `atk lane create`は割り当てと同時に着手する。
@@ -27,13 +37,12 @@
   マージ専用などの`lane-run`に通常のAWIは足さず、追加先がなければ件数か稼働状況が変わったときに再判定する。
   急ぎの修正、マージ用AWIの統合レーン、待つほど競合が増える変更、`high`のAWIは、8件未満でも別レーンにしてよい。
 - 書き込む範囲が重なるAWIは、最も多く重なるレーンへ束ねると競合が減る。
-  ただし重なりは、割り当てや統合を待つ理由にしない（別の場所のレーンに任せる1回の見送りは`agent-toolkit:process-loop/references/judgments.md`「選定」に従う）。
+  ただし重なりは、割り当てや統合を待つ理由にしない（別の場所に1回だけ任せる時は`agent-toolkit:process-loop/references/judgments.md`「選定」に従う）。
   ほかのレーンの統合を待つのは、先行の成果がないと実施できないAWIだけである。
-- 多くのファイルを変えて待つほど競合が増える変更は、重なるほかの変更より先に割り当て、先に統合する。
-- 優先順序や先行着手の判断理由は必要に応じ`atk wi process-loop judgment lane-reason`へ簡潔に残す。
+- 多くのファイルを変えて待つほど競合が増える変更は、重なるほかの変更より先に統合する。
 
 ## レーンの準備
 
 - 専用worktreeでは共有Git設定やフックを書き換える初期化を避け、検査に要る依存と設定だけをそろえる。
 - 方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）で未合意のAWIは実装へ直行させず、通常の`exec`へ渡して方針を確かめる。
-- レーンごとに独立した作業用worktreeとbranchを用意し、`所有登録`（`lane-run`または`pick-wi-check`の出力）と`引き継ぎ記録先`を揃えてレーン担当へ渡す。
+- レーンごとに独立した作業用worktreeとbranchを用意し、`所有登録`（`lane-run`または`pick-wi-check`の出力）をレーン担当へ渡す。
