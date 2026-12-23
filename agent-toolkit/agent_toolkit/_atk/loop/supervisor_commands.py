@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import merge_wait, periodic
+from agent_toolkit._atk.loop import merge_wait, neglect, periodic
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, PendingItem, State
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -132,6 +132,8 @@ class Commands:
                 st.pending[-1].update(queue_counts=counts, previous=st.delivered_queue.get("queue"))
                 if actual is None:
                     st.pending[-1]["last_throughput"] = st.last_throughput
+            if result.neglect is not None:
+                st.neglect = neglect.advance(st.neglect, result.neglect)
             st.merge_wait = (
                 merge_wait.failed(st.merge_wait)
                 if result.merge_wait is None

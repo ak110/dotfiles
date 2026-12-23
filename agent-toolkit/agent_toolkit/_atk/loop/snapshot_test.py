@@ -74,9 +74,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
 
     text = snapshot.format_text(data)
     assert f"スーパーバイザー: このホスト（{data['supervisor']['host']}）で停止（第2世代" in text
-    assert data["backlog_non_merge_3h"] == 0, "窓の中で投入した仕事と冷却期限・依存で待つ仕事は積み残しにしない"
-    assert data["verdict_non_merge_3h"] == "供給分を処理済み"
-    assert "非マージ採用 2件 / 目標60件、積み残し0件（供給分を処理済み）" in text
+    assert "非マージ採用 2件（要望0・不具合0・種別なし2、全採用 3件、" in text
     assert "- github.com/ak110/dotfiles: 未割当1件、レーンに割り当て済み2件。レーン 使用中3/上限1（" in text
     assert "レーンごとの工程:\n- lane-01 " in text
     assert "未達積残 2件（最古 30分前）" in text
@@ -219,13 +217,16 @@ def test_missing_merge_file_keeps_adoption_counts(tmp_path: pathlib.Path, capsys
     window = snapshot.collect(tmp_path / "missing-sup", notes, now=at)["windows"]["3h"]
     assert (window["adopted_non_merge"], window["adopted_total"]) == (1, 2)
     loop_cli.print_throughput(notes, at)
-    assert "直近3時間 1件、直近30分 1件（マージ用AWIを含めると直近3時間 2件）" in capsys.readouterr().out
+    assert (
+        "直近3時間 1件、直近30分 1件（直近3時間の内訳は要望0・不具合0・種別なし1、マージ用AWIを含めると2件）"
+        in capsys.readouterr().out
+    )
 
 
 def test_snapshot_and_status_count_adoptions_with_one_definition(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """同じ採用履歴で、snapshotとstatusの採用件数と目標値が一致する（UWIとマージ用AWIの扱いを含む）。  pyfltr: allow-comment"""
+    """同じ採用履歴で、snapshotとstatusの採用件数と内訳が一致する（UWIとマージ用AWIの扱いを含む）。  pyfltr: allow-comment"""
     now = 1_796_640_000
     notes = init_notes(tmp_path, now)
     monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
@@ -236,10 +237,10 @@ def test_snapshot_and_status_count_adoptions_with_one_definition(
     status_text = capsys.readouterr().out
 
     long, short = data["windows"]["3h"], data["windows"]["30m"]
-    goal = process_loop_status.target_text(long["adopted_non_merge"], data["backlog_non_merge_3h"])
+    kinds = process_loop_status.kinds_text(long["adopted_kinds"])
     assert (
         f"採用（マージ用AWIを除く）: 直近3時間 {long['adopted_non_merge']}件、直近30分 {short['adopted_non_merge']}件"
-        f"（マージ用AWIを含めると直近3時間 {long['adopted_total']}件）、直近3時間の{goal}"
+        f"（直近3時間の内訳は{kinds}、マージ用AWIを含めると{long['adopted_total']}件）"
     ) in status_text
     assert long["adopted_total"] != long["adopted_non_merge"], "マージ用AWIの除外が働く履歴で比べる"
 
