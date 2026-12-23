@@ -2,6 +2,7 @@ import codecs
 import collections.abc
 import json
 import pathlib
+import subprocess
 
 import pytest
 
@@ -362,6 +363,23 @@ class TestEnsureMarketplace:
         assert result is True
         assert repair_called, "repair_marketplace が呼ばれていない"
 
+    def test_registration_left_only_in_settings_is_registered_again(
+        self, monkeypatch: pytest.MonkeyPatch, marketplace_paths: tuple[pathlib.Path, pathlib.Path], dotfiles_root: pathlib.Path
+    ):
+        """`~/.claude/plugins`を消すと、`settings.json`に登録が残っていても登録し直す。  pyfltr: allow-comment"""
+        _known, settings = marketplace_paths
+        entry = _directory_entry(str(dotfiles_root))
+        settings.write_text(json.dumps({"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: entry}}), encoding="utf-8")
+        calls: list[list[str]] = []
+
+        def run_claude(arguments: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(arguments[:3])
+            return subprocess.CompletedProcess(arguments, 0, "[]", "")
+
+        monkeypatch.setattr(_claude_common, "run_claude", run_claude)
+        assert _claude_marketplace.ensure_marketplace()
+        assert calls == [["plugin", "marketplace", "list"], ["plugin", "marketplace", "add"]]
+
     def test_file_check_none_with_marketplace_list_failure(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -510,7 +528,7 @@ def _directory_entry(path: str | None) -> dict[str, object]:
             lambda _root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _directory_entry("home/aki/dotfiles")}},
             False,
         ),
-        (None, lambda root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _directory_entry(str(root))}}, True),
+        (None, lambda root: {"extraKnownMarketplaces": {_claude_common.MARKETPLACE_NAME: _directory_entry(str(root))}}, False),
     ],
 )
 def test_is_directory_type_registered(
