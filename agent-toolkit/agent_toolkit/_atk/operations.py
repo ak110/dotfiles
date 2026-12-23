@@ -78,8 +78,8 @@ def _journal_available(name: str) -> bool:
     if not Path("/run/systemd/system").exists() or not shutil.which("journalctl"):
         return False
     unit = "atk-process-loop.service" if name == "process-loop" else "atk-serve.service"
-    state = _run(["systemctl", "--user", "show", "--property=ActiveState", unit])
-    return any(line in {"ActiveState=active", "ActiveState=reloading", "ActiveState=activating"} for line in split_lines(state))
+    # 止まっているサービスを対象外にすると、前回位置だけが進み、停止の原因の記録を後の点検でも読めない。  pyfltr: allow-comment
+    return "LoadState=not-found" not in split_lines(_run(["systemctl", "--user", "show", "--property=LoadState", unit]))
 
 
 def _run(argv: list[str]) -> str:

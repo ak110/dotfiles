@@ -89,12 +89,31 @@ def test_rotated_log_and_single_warning(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize("name", ["process-loop", "serve"])
-def test_only_running_journals(name, monkeypatch):
+def test_missing_service_has_no_journal(name, monkeypatch):
     monkeypatch.setattr(Path, "exists", lambda _: True)
     monkeypatch.setattr(operations.shutil, "which", lambda _: "journalctl")
-    for state in ["inactive", "active"]:
-        monkeypatch.setattr(operations, "_run", lambda argv, state=state: f"ActiveState={state}\n")
-        assert operations._journal_available(name) == (state == "active")
+    for state in ["not-found", "loaded"]:
+        monkeypatch.setattr(operations, "_run", lambda argv, state=state: f"LoadState={state}\n")
+        assert operations._journal_available(name) == (state == "loaded")
+
+
+def test_failure_of_stopped_service_is_reported(tmp_path, monkeypatch):
+    exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda path: path == Path("/run/systemd/system") or exists(path))
+    monkeypatch.setattr(operations.shutil, "which", lambda _: "journalctl")
+    failure = "atk-process-loop.service: Main process exited, code=exited, status=1/FAILURE"
+
+    def read(argv):
+        if argv[0] == "systemctl":
+            loaded = "loaded" if argv[-1] == "atk-process-loop.service" else "not-found"
+            state = {"ActiveState": "failed", "LoadState": loaded}
+            return "".join(f"{key}={value}\n" for key, value in state.items() if f"--property={key}" in argv)
+        return json.dumps({"__REALTIME_TIMESTAMP": "99000000000", "PRIORITY": "4", "MESSAGE": failure})
+
+    monkeypatch.setattr(operations, "_run", read)
+    loop, serve = operations.check(tmp_path, [], 100000)[:2]
+    assert (loop["status"], [item["kind"] for item in loop["candidates"]]) == ("ok", ["error"])
+    assert serve["status"] == "対象外"
 
 
 def test_update_log_uses_record_time_and_resumes_after_partial_line(tmp_path, monkeypatch):
