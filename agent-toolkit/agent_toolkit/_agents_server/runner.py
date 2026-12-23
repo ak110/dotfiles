@@ -61,6 +61,8 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.runner")
 POLL_SECONDS = 0.2
 SAVE_SECONDS = 2.0
 """進み具合を保存する最短の間隔。出来事ごとに書くと、担当の数だけDBの書き込みが増える。  pyfltr: allow-comment"""
+DELIVERY_SECONDS = 270.0
+"""追送を会話へ渡すまでの期限。同時稼働数の空きを待つ時間は含めない。  pyfltr: allow-comment"""
 MAX_FAILURES = 5
 _REGISTERED_FIELDS = (
     "startup_profile",
@@ -112,6 +114,8 @@ def stop_leftovers(run_id: str | None) -> list[str]:
 
 class RunnerManager(AgentsServerManager):
     """1人の担当だけを持つmanager。登録簿と状態ファイルへは書かない。  pyfltr: allow-comment"""
+
+    WAITS_FOR_SLOT = True
 
     def __init__(self, agent: sqlite3.Row, connection: sqlite3.Connection, environment: Mapping[str, str]) -> None:
         super().__init__(status_writer=None, launcher_environment=environment)
@@ -415,15 +419,25 @@ class Runner:
         agents_db.take(self.connection, message_id, self.run_id)
         if session is None or session.result_available:
             agents_db.update(self.connection, self.agent_id, state="active")
+        token = admission.CALLER_GONE.set(self.gone)
         self.manager.request_id = message_id
         try:
             response = await self.manager.send_message(
                 self.conv_id,
                 body["prompt"],
+                timeout=DELIVERY_SECONDS,
                 contract_changes=body.get("contract_changes"),
                 new_assignment=bool(body.get("new_assignment")),
             )
         except Exception as error:  # noqa: BLE001 -- 失敗は送った側へ返す
+            if isinstance(error.__cause__, admission.CallerGone):
+                error = delivery_class.mark(
+                    ActionableError(
+                        "同時稼働数の空きを待つ間に中断されたため、配送していない",
+                        next_action="中断の理由を確かめ、続ける時だけ同じ本文を送り直す",
+                    ),
+                    delivery_class.RESENDABLE,
+                )
             refusal = {message_id: {"error": error_payload(error)}}
             if self.session is None:
                 agents_db.update(self.connection, self.agent_id, state="done", answers=refusal)
@@ -431,7 +445,9 @@ class Runner:
                 agents_db.answer(self.connection, message_id, refusal[message_id])
             return
         finally:
+            admission.CALLER_GONE.reset(token)
             self.manager.request_id = None
+            self.gone.clear()
         if response.get("delivery") == "reply_handoff_required":
             response["handoff_from"] = self.agent_id
         previous = response.pop("previous_result", None)
@@ -537,8 +553,8 @@ class Runner:
                             agents_db.acknowledge(self.connection, request["id"], {"delivery": "queued"})
                         continue
                     work = self._send(request["id"], body)
-                case "interrupt" | "close" if starting:
-                    # 許可を待つ起動だけを取り消し、始まった起動は成立してから中断する。  # pyfltr: allow-comment
+                case "interrupt" | "close" if starting or self._resuming():
+                    # 許可を待つ起動と再開だけを取り消し、始まったものは成立してから中断する。  # pyfltr: allow-comment
                     self.gone.set()
                     continue
                 case "interrupt" | "close":
@@ -572,6 +588,10 @@ class Runner:
                 and agents_db.pending_reports(self.connection, [identifier])
             ):
                 session.record_child_activity(identifier)
+
+    def _resuming(self) -> bool:
+        """止まっている会話へ追送を渡している途中かを返す。  pyfltr: allow-comment"""
+        return self._busy("send") and (self.session is None or self.session.result_available)
 
     def _opening(self) -> bool:
         return any(self._busy(kind) for kind in agents_db.OPENINGS)

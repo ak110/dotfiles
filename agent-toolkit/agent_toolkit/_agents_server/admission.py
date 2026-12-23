@@ -57,6 +57,8 @@ def exempt(model_type: object) -> bool:
     return model_type == EXEMPT_MODEL_TYPE
 
 
+DELIVERY_LIMIT: contextvars.ContextVar[asyncio.Timeout | None] = contextvars.ContextVar("delivery_limit", default=None)
+"""空きを待つ時間を数えない、配送の期限。送った側が応答を待たないrunnerの追送だけが設定する。  pyfltr: allow-comment"""
 CALLER_GONE: contextvars.ContextVar[asyncio.Event | None] = contextvars.ContextVar("admission_caller_gone", default=None)
 """依頼元が応答を待たなくなった時に設定される事象。受付側が作り、許可を待つ起動だけが見る。  pyfltr: allow-comment"""
 
@@ -226,6 +228,24 @@ def _atomic_write(path: pathlib.Path, payload: manager_types.WaitingTicket | man
 
 
 @contextlib.contextmanager
+def _outside_delivery_limit() -> Generator[None]:
+    """空きを待つ間は配送の期限を止め、待ち終えたら残りの時間から数え直す。  pyfltr: allow-comment"""
+    limit = DELIVERY_LIMIT.get()
+    if limit is None or (deadline := limit.when()) is None:
+        yield
+        return
+    loop = asyncio.get_running_loop()
+    remaining = deadline - loop.time()
+    limit.reschedule(None)
+    try:
+        yield
+    finally:
+        # 送る側が取り消された後は、期限を持つ処理がもうない。  # pyfltr: allow-comment
+        with contextlib.suppress(RuntimeError):
+            limit.reschedule(loop.time() + remaining)
+
+
+@contextlib.contextmanager
 def _locked(directory: pathlib.Path) -> Generator[None]:
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / ".lock").open("a+b") as handle:
@@ -243,6 +263,17 @@ async def acquire(
     state_root: pathlib.Path | None = None,
     sleep: Callable[[float], object] | None = None,
     model_type: str | None = None,
+) -> Admission:
+    with _outside_delivery_limit():
+        return await _acquire(host_session_id, limit, state_root, sleep, model_type)
+
+
+async def _acquire(
+    host_session_id: str | None,
+    limit: Limit | None,
+    state_root: pathlib.Path | None,
+    sleep: Callable[[float], object] | None,
+    model_type: str | None,
 ) -> Admission:
     limit = await asyncio.to_thread(configured_limit) if limit is None else limit
     if limit.value is None or exempt(model_type):

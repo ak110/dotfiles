@@ -8,7 +8,7 @@ import logging
 import pathlib
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from agent_toolkit._agents_server import (
     admission,
@@ -58,6 +58,9 @@ REPLY_DELIVERIES = frozenset({"reply_started", "reply_failed", "reply_ambiguous"
 
 
 class ManagerSend(manager_start.ManagerStart):
+    WAITS_FOR_SLOT: ClassVar[bool] = False
+    """追送が同時稼働数の空きを待つ時間を、配送の期限に数えない。  pyfltr: allow-comment"""
+
     async def send_message(
         self,
         session_id: str,
@@ -101,7 +104,9 @@ class ManagerSend(manager_start.ManagerStart):
         reply_token = _REPLY_AT_TIMEOUT.set(None)
         attempt = wake or (uuid.uuid4().hex if delivery_id is not None else None)
         try:
-            async with asyncio.timeout(float(timeout)):
+            async with asyncio.timeout(float(timeout)) as limit:
+                if self.WAITS_FOR_SLOT:
+                    admission.DELIVERY_LIMIT.set(limit)
                 return dict(
                     await self._send_message_response(
                         session_id,
