@@ -708,3 +708,18 @@ class TestRejectIfInbox:
         assert entry_state_of(inbox) == "inbox"
         assert entry_state_of(processing) == "processing"
         assert not any("commit" in call["cmd"] for call in git_calls)
+
+
+def test_reopening_removes_whole_multiline_note(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_awi_file(notes, "entry.md", body="要求\n")
+    _disable_transition_git(monkeypatch)
+    before = path.read_text(encoding="utf-8")
+    note = "終了\n\n## 確認したこと\n\n- 項目\n\n```text\n## 引用\n```"
+
+    for argv in (["adopt", path.name, f"--note={note}"], ["return-to-inbox", path.name, "--state=adopted"]):
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wi", *argv], home=tmp_path)
+        assert exc_info.value.code == 0
+
+    assert path.read_text(encoding="utf-8").rstrip("\n") == before.rstrip("\n")

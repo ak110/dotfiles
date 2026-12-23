@@ -133,7 +133,8 @@ def _apply_transition(
                 outcome=destination_name,
                 now=now,
                 commit=commit_values[path],
-                note="\n- ".join(value for value in (note, answer_notes.get(path)) if value) or None,
+                note=note,
+                answer_note=answer_notes.get(path),
             )
         parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None

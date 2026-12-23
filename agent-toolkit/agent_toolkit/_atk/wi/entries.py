@@ -109,7 +109,12 @@ def stamp_result(
     now: datetime.datetime,
     commit: CommitMetadata | list[CommitMetadata] | None = None,
     note: str | None = None,
+    answer_note: str | None = None,
 ) -> None:
+    """採否の記録を1つの一覧として足す。
+
+    メモの2行目以降は字下げして同じ項目に収め、メモの中の見出しで節が切れないようにする。  pyfltr: allow-comment
+    """
     body = path.read_text(encoding="utf-8")
     lines = [
         f"- 採否: {outcome}",
@@ -124,7 +129,9 @@ def stamp_result(
             )
         )
     if note:
-        lines.append(f"- メモ: {note}")
+        lines.append("- メモ: " + "\n".join(f"  {line}" if line else line for line in note.splitlines()).removeprefix("  "))
+    if answer_note:
+        lines.append(f"- {answer_note}" if note else f"- メモ: {answer_note}")
     write_entry_text(path, append_result_lines(body, lines))
 
 
