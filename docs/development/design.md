@@ -17,7 +17,7 @@
 | 現行の目的・要求と残工程 | 追加指示を現行の作業契約へ統合し、工程境界の再読と委譲先の記録を接続する | [design-work-contract.md](design-work-contract.md) |
 | 委譲の契約・起動・継続 | 委譲の共通契約、委譲プロンプトと役割文書、起動と分担、プロセス所有と即時通知、担当間の知識境界、継続と待機、多段工程の引き継ぎ記録を扱う | [design-delegation.md](design-delegation.md) |
 | 担当の責務と工程間の知識境界 | 選定・実装・統合の担当間で、入力と結果を渡す境界。レーンは並行して作業する担当単位。選定、レーンの配分と統合、処理中の追加と不良、工程別モデル、待機と終了を扱う | [委譲の設計](design-delegation.md)、[選定とレーン](design-lanes.md)、[反映後の観測と再開](design-release.md#反映後の観測と再開) |
-| ホスト間の規範配置と適用境界 | Claude Code・Codexなどの実行ホストへ、エージェントの指示を配置して適用する仕組み。pluginの生成物と導入、認証情報の扱い、ユーザーとの認識合わせ、規範の集約先と参照方向を扱う | [design-hosts.md](design-hosts.md) |
+| ホスト間の規範配置と適用境界 | Claude Code・Codexなどの実行ホストへ、エージェントの指示を配置して適用する仕組み。pluginの生成物と導入、認証情報の扱い、規範の集約先と参照方向を扱う | [design-hosts.md](design-hosts.md) |
 | 振り返り・知見集約 | review-sessionは作業終了時の振り返り。候補の抽出、完了報告との関係、採用済み対策の効果確認、AWIなどから得た知見の集約、手動の費用指標を扱う | [design-session-review.md](design-session-review.md) |
 | 計画と実行レビューへの受け渡し | 処理対象WIの一覧の中身と保存、レビュー契約、複数レーンの統合を扱う | [design-planning.md](design-planning.md) |
 | レビューと検収 | 実行レビューとUI/UXレビュー、指摘管理表、完成条件の判定、レビューイーの判断、原因分析の形、自動コードレビューの監査を扱う | [design-review.md](design-review.md) |

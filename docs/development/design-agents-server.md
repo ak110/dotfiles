@@ -339,6 +339,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 ### ツールの数と`start`への統合
 
 - 結果の待機: 終了の観測と結果本文の配送はMCPの公開ツールに置かず、`atk agents wait`へ一本化した（2026-09-14の`7a17eaaf5`で公開MCPツールの`wait`を外し、自動再開をmanagerへ集めた）。
+  結果をまとめて返す一本化は、2026年9月のユーザーの提案による。
 - `start`への統合: 統合前の`start`・`start_custom`・`start_explore`・`start_write`・`start_shell`は同じ非同期の開始で、違いは入力・起動区分・モデル・labelだけだった。
   このため`mode`で選ぶ1つの`start`へまとめた（まとめた方がよいという2026-10-01のユーザーの発話を受けた）。
   継続・中断・破棄・一覧・詳細は開始と異なる操作なので統合しない。
@@ -525,7 +526,7 @@ labelが`-review`で終わるsessionの`completed`結果には、受領者が採
 
 ### `explore`と`delegate`の選び方の所在
 
-`explore`と`delegate`を選ぶ目安は`tool_descriptions.py`の`MODE_DESCRIPTION`だけが持ち、`1a80b6b65`でinstructionsとツールの説明を入出力の決まりに限ったとき共有定数`LIGHTWEIGHT_MODE_SELECTION`を除いた。
+`explore`と`delegate`を選ぶ目安は`tool_descriptions.py`の`MODE_DESCRIPTION`だけが持つ。
 起動のたびに共有資料の全文を読む案は、探索や出力分離が節約する量と同程度以上のコンテキストを先に消費するため採らない。
 読了管理表・常設監視と本文の意味からの自動追送は足さず、探索の意味上の完了は委譲元が検収する。
 
