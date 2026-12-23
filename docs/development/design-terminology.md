@@ -32,7 +32,7 @@
 | 作業契約・全体作業契約 | atk-mode「用語」、work-contract | 維持 | 書き手と読み手、置き場所が違う。hookと起動入力が名前で参照する |
 | 引き継ぎ記録 | work-contract | 維持 | 起動入力`引き継ぎ記録先`の名前 |
 | managed-temp | atk-mode「用語」 | 維持 | ディレクトリ名とCLIの識別子 |
-| 処理対象WI一覧（計画） | atk-mode「用語」、write-plan | 維持 | 計画ファイルの書式と検査が名前で参照する |
+| 処理対象WI一覧（計画） | atk-mode「用語」、`agent-toolkit:process-wi/references/lane.md` | 維持 | 計画ファイルの書式と検査が名前で参照する |
 | 委譲元・委譲先 | atk-mode「用語」 | 維持 | 一般的な日本語の組で、親子の向きを明示できる |
 | 役割文書 | atk-mode「用語」 | 維持 | 起動入力`subagent_md_path`と検査が対で扱う |
 | 実行レビュー | atk-mode「用語」、exec-review | 維持 | スキル名`exec-review`と返却値に結び付く。一般語の「コードレビュー」は要求との照合と工程の位置を表さない |

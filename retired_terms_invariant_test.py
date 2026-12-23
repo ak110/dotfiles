@@ -148,8 +148,6 @@ _RETIRED_TERMS = (
         term="近接検証",
         replacement="変更範囲の検証",
         allowed=(
-            # 既存計画の旧名を読み取り互換として受理することを説明する文
-            _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-format.md", "読み取り互換"),
             # 旧形式の計画を読む互換のテスト
             _AllowedLocation("*_test.py"),
         ),
@@ -470,7 +468,7 @@ _RETIRED_TERMS = (
             ("変更契約", "「変更した契約」"),
             ("実行時固有契約", "「実行ホスト別の参照資料の規定」"),
             ("失敗契約", "「失敗した検証が確かめる契約」"),
-            ("CI失敗契約", "「`agent-toolkit:publish-changes/references/ci.md`の規定」"),
+            ("CI失敗契約", "「`agent-toolkit:publish-changes/SKILL.md`の規定」"),
             ("回答欄契約", "「draft-wi/SKILL.mdが定める質問と回答欄の書式」"),
             ("質問・回答欄契約", "「draft-wi/SKILL.mdが定める質問と回答欄の書式」"),
             ("外部可視結果", "外部可視の結果"),
@@ -591,7 +589,7 @@ _RETIRED_TERMS = (
             ("管理CLI", "コマンド名"),
             ("リモート補助処理", "`atk_serve_*_remote_helper.py`"),
             ("スキル補助処理", "ファイル名"),
-            ("計画ファイル基準", "`agent-toolkit:write-plan/references/plan-format.md`"),
+            ("計画ファイル基準", "`agent-toolkit:process-wi/references/lane.md`「複数のWIの一覧を作る時」"),
             ("鮮度情報", "`atk wi list`の`staleness`"),
             ("境界標識", "`atk-auto`"),
             ("AWI処理スキル", "`agent-toolkit:atk-mode`の作業`process-wi`"),
@@ -831,7 +829,7 @@ def test_retired_term_outside_allowed_location_is_reported(tmp_path: pathlib.Pat
         tmp_path,
         {
             ".claude/skills/example/SKILL.md": "# 例\n\nレーンの近接検証へテストを含める。\n",
-            "agent-toolkit/skills/write-plan/references/plan-format.md": "近接検証の1行表を使う。\n",
+            "agent-toolkit/skills/example/references/plan-format.md": "近接検証の1行表を使う。\n",
         },
     )
 
@@ -839,7 +837,7 @@ def test_retired_term_outside_allowed_location_is_reported(tmp_path: pathlib.Pat
 
     assert violations == [
         ".claude/skills/example/SKILL.md:3: 撤去した名称「近接検証」が残っている。正式名「変更範囲の検証」へ置き換える",
-        "agent-toolkit/skills/write-plan/references/plan-format.md:1: "
+        "agent-toolkit/skills/example/references/plan-format.md:1: "
         "撤去した名称「近接検証」が残っている。正式名「変更範囲の検証」へ置き換える",
     ]
 
@@ -894,7 +892,6 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
     _init_repo(
         tmp_path,
         {
-            "agent-toolkit/skills/write-plan/references/plan-format.md": ("旧名「近接検証」の表は読み取り互換で受理する。\n"),
             "agent-toolkit/agent_toolkit/_plan/structure/parsing_test.py": 'LEGACY = "近接検証"\n',
         },
     )

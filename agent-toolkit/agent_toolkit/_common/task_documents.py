@@ -42,18 +42,8 @@ TASK_DOCUMENT_SUFFIX = ".subagent.md"
 TASK_PROMPT_REFERENCES = "\n## 手順・参照資料\n"
 AUTO_PROVIDED_INPUT = "引き継ぎ記録先"
 """必須入力のうち、起動時に省くとサーバーが値を用意するもの。pyfltr: allow-comment"""
-INPUT_CONTRACT_NOTICE = (
-    "入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。\n"
-    "役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。\n"
-    "委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。"
-)
-WHOLE_CONTRACT_PREPARATION = (
-    "通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。\n"
-    "`mode`は省略する（明示する場合は`mode: task`。"
-    "役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。\n"
-    "全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、"
-    "その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。"
-)
+SERVER_LAUNCHED_ROLES = frozenset({"allocation-review", "allocation-reset-check", "process-loop-audit"})
+"""常駐サービスのコードだけが起動して結果を受け取る役割。委譲元が読む起動契約を持たない。  pyfltr: allow-comment"""
 WORKER_PROCEDURE_PATTERN = re.compile(r"(?:返却|返す|返し)(?:の)?前に|てから返|自分(?:で|でも)|自ら")
 """委譲元へコピーする範囲（`## 出力`と`caller-input`）に入った担当の作業手順の手掛かり。pyfltr: allow-comment
 
@@ -152,18 +142,15 @@ def launch_contract_documents(plugin_root: pathlib.Path) -> list[tuple[pathlib.P
 
 
 def input_contract_body(task_document: pathlib.Path) -> str:
-    """共通の宣言と入力節から、呼出側へ配置する入力契約を生成する。
+    """宣言と入力節から、呼出側へ配置する入力の一覧を生成する。
 
-    通常起動の役割には、役割固有の入力とは別の共通の準備（全体作業契約）を加える。
+    全役割に共通する渡し方は`delegate/SKILL.md`の1か所が持つ。  pyfltr: allow-comment
     """
     text = task_document.read_text(encoding="utf-8")
     declaration = read_declaration_unchecked(task_document, text)
     if isinstance(declaration, str):
         raise ValueError(declaration)
-    lines = [INPUT_CONTRACT_NOTICE]
-    if declaration.launch_kind == "delegate":
-        lines.append(WHOLE_CONTRACT_PREPARATION)
-    lines.append("")
+    lines: list[str] = []
     conditional = [
         ("条件付きの必須入力名（" + "、".join(f"`{name}`が`{value}`" for name, value in entry.when) + "の時）", entry.inputs)
         for entry in declaration.required_when
@@ -191,7 +178,6 @@ def input_contract_body(task_document: pathlib.Path) -> str:
         lines.extend((f"  - `{item.instruction}`", f"    - 必須: {required}", f"    - 任意: {optional}"))
     if not declaration.continuations:
         lines.append("  - この役割自身への定型の継続指示はない。")
-        lines.append("  - コンテキストの重複消費を防ぐため再依頼は変更差分だけを`prompt`で送り、初回の入力は再掲しない。")
     start, end = "<!-- caller-input:start -->", "<!-- caller-input:end -->"
     counts = text.splitlines().count(start), text.splitlines().count(end)
     if counts == (0, 0):

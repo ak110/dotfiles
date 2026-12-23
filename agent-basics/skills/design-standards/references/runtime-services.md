@@ -26,7 +26,13 @@
 
 ### 応答と書込の保証
 
-同期確定（受付状態管理を省ける）と受付応答（操作IDと進行・結果照会を保持し確定と区別する）を使い分け、外部に重複抑止も結果照会もない場合はキューだけでは二重更新を防げない前提で設計する。
+- 更新の確定を同期で返す案は、接続の維持時間内に収まり同時接続数を支えられるなら、受付状態の管理を省ける。
+  応答を失った呼出側は、同じ操作IDで結果を照会し、未確定なら再実行せずに待つ。
+  同じIDで再送してよいのは、外部側が重複を抑止する契約がある時だけである。
+- 受付を返して結果を後で照会する案は、接続を早く解放できる代わりに、受付側が操作IDと進行・結果の保持と照会の手段を担い、受付と確定を区別して返す。
+  応答を失った呼出側は、既知の操作IDで照会し、受付済みなら新しい依頼を作らない。
+  外部の更新が不明なら受付側が照会し、重複を抑止できる時だけ再送する。
+- 外部側に重複抑止も結果照会もなければ、キューを置いても実行済みか判別できず、再送による二重更新を防げない。
 
 ### 運用中の検知と回復
 
@@ -80,7 +86,7 @@
 既存の一覧を変えるときは、同じ環境・権限・有効な機能で変更前後の一覧全体の量（ツール数、JSONのバイト数、説明の長さなど）も測る。
 一覧が短くなっても、誤選択や入力の失敗が増えたり、完遂率が下がったりする案は採らない。
 
-対象MCP仕様リビジョン（現行`2026-07-28`、資料索引は`agent-basics:design-standards/references/mcp-server-design.md`）とホスト制限を守る。
+対象MCP仕様リビジョン（現行`2026-07-28`、一次資料は本節の「一次資料」）とホスト制限を守る。
 完遂率と選択精度を保ちながらトークン量と呼出回数を抑える設計にする（Anthropic Directory審査専用条件は一般推奨から除く）。
 
 ### 仕様が要求する契約
@@ -99,3 +105,13 @@
   多数のツール環境では動的ツール検索やコード実行集約を比べ、実課題での完遂率・呼出回数・所要時間と機械可読な入力エラー分類・隔離評価系列での初回成功率と回復率で改善を検証する（秘匿値や生入力は記録しない）。
 - Claude Code固有条件: 初期説明文・instructions上限4,096文字（検索後16,384文字、`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`で変更可）を前提に設計する。
   ツール検索時はserver instructionsへタスク種別・検索場面を書き、`readOnlyHint`/`idempotentHint`ツールの自動再試行と並行呼出、出力25,000トークン上限（10,000超警告、`MAX_MCP_OUTPUT_TOKENS`等で調整可）も考慮する。
+
+### 一次資料
+
+`2025-11-25`以前の仕様との互換は、`basic/versioning`の「Backward Compatibility」にある。
+
+- 仕様（`https://modelcontextprotocol.io/specification/2026-07-28/`配下）: `server/tools`、`schema`、`server/resources`、`server/prompts`、`basic/transports`
+- 開発元の推奨とホスト資料: MCP公式「Security Best Practices」、Anthropic「Writing effective tools for agents」
+- ホスト拡張資料: Anthropic「Introducing advanced tool use」、Claude Code「Connect Claude Code to tools via MCP」
+- 公式プラグイン`mcp-server-dev`（[GitHub公開ツリー](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/mcp-server-dev/skills)）: `tool-design`・`server-capabilities`・`auth`・`remote-http-scaffold`
+- 同プラグインの配備・拡張資料: `deploy-cloudflare-workers`・`build-mcpb`・`build-mcp-app`

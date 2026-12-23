@@ -10,13 +10,6 @@
 
 <!-- input-contract:exec:start -->
 <!-- 生成元: skills/delegate/roles/exec.subagent.mdの入力と継続の宣言。手動編集しない。 -->
-入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
-役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
-委譲元のコンテキスト圧迫を防ぐため起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
-通常起動では`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
-`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
-全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
-
 - 必須入力名: `担当種別`、`引き継ぎ記録先`、`書込担当一覧`
   - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 - 条件付きの必須入力名（`担当種別`が`レーン担当`の時）: `所有登録`、`統合先worktree`、`統合先branch`
@@ -44,7 +37,7 @@
 
 - 相報告（`integrated`・`blocked`）と終了の返却（`統合完了`・`引き渡し完了`）を検収する前は、`agent-toolkit:process-wi/SKILL.md`「進行の観測」を読む。
   `引き渡し完了`は`agent-toolkit:process-wi/references/integration.md`「引き渡しの受領」で確かめる。
-- レビュー修正や局所修正を検収する前は、`agent-toolkit:exec-review/references/fix.md`と`agent-toolkit:exec-review/references/conditions.md`を読む。
+- レビュー修正や局所修正を検収する前は、`agent-toolkit:exec-review/references/fix.md`を読む。
 
 <!-- return-contract:exec:start -->
 <!-- 生成元: skills/delegate/references/exec-worker.md「出力」。手動編集しない。 -->
@@ -53,7 +46,7 @@
 `実装担当`と`CI修正担当`は、すべてのcommitと変更範囲の検証を終えたら次の形式だけを返す。
 `レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/references/fix.md`「修正の完了報告」の形式だけを返す。
 `レーン担当`は、相の区切りを`agent-toolkit:process-wi/references/lane.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
-共通の返却契約は、起動時に届いた「返却形式の受け渡し」に従う（届いていない時だけ`agent-toolkit:delegate/references/subagent.md`を読む）。
+共通の返却契約は、起動時に届いた「返却形式の受け渡し」に従う。
 
 ```text
 実装完了
