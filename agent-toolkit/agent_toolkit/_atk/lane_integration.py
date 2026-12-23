@@ -198,7 +198,8 @@ def _missing_trailers(
                 "処置を終えていないinbox・holdのWIのcommitが統合範囲にある:\n"
                 + "\n".join(f"- {wi.describe()}" for wi in idle)
                 + "\n次の操作: この統合で扱うWIは`atk wi start-processing`で着手し（holdのWIの着手にはユーザーの指示が要る）、"
-                "レーンの割当（`atk lane create --wi`）へ加えて、manifestの行で処置するか反映後の観測の再開記録を保存する。"
+                "レーンの割当（`atk lane create --wi`）へ加えて、manifestの行で処置する"
+                "（公開後の確認だけが残るなら、`atk wi check-after-release <AWI>`で分けてから採用する）。"
                 "扱わないWIのcommitは承認HEADの統合範囲から外して再レビューする。いずれも同じlane integrateを再実行する"
             )
         )

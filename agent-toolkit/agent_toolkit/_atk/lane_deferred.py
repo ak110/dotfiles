@@ -543,7 +543,8 @@ CONTINUING_PROBLEMS_REASON = (
 )
 CONTINUING_PROBLEMS_NEXT_ACTION = (
     "当回で採否を決めるWIなら、manifestの行へ採否のcommandsを書いてprocessed_wisへ入れる。"
-    "延期adoptなら、`atk wi record-observation <AWI>`で反映後の観測だけが残る再開記録を保存する。"
+    "公開後の確認だけが残るWIなら、`atk wi check-after-release <AWI>`で確認を別のAWIに分けてから、"
+    "同じように採用のcommandsを書いてprocessed_wisへ入れる。"
     "途中成果を送って処理を続けるなら、manifestの行に`partial_continue: true`（`commands: []`・`processed_wis`外）を宣言する。"
     "それ以外で処理を続けるなら、そのWIのcommitを承認HEADの統合範囲から外して再レビューし、新しいHEADで実行レビューをやり直す。"
     "いずれも同じlane integrateを再実行する"
