@@ -7,13 +7,13 @@
 いずれかの条件へ該当するとWARNと本文を返す。呼出側は同じ判定結果から、表示・後続操作・終了の前に日本語への書き直しを求める。
 """
 
-import argparse
 import enum
 import json
 import pathlib
 import re
 import sys
 import unicodedata
+lazy import argparse
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))

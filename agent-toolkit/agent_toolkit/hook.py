@@ -21,7 +21,6 @@ import contextlib
 import importlib
 import io
 import json
-import logging
 import os
 import pathlib
 import sys
@@ -29,6 +28,7 @@ import time
 import types
 from typing import TYPE_CHECKING
 lazy import datetime
+lazy import logging
 
 from agent_toolkit._common import inherited_venv
 from agent_toolkit._common.next_action import recover_from_failure

@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import hashlib
 import json
@@ -27,6 +26,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Generator
+lazy import argparse
 
 from agent_toolkit._common import state_paths
 from agent_toolkit._common import transcript as _transcript
