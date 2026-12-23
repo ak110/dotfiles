@@ -42,17 +42,23 @@ def normalize_remote_url(remote_url: str) -> str:
     return f"{host.lower()}/{normalized_path.lower()}"
 
 
+def existing_local_path(value: str) -> pathlib.Path | None:
+    """対象リポジトリの指定が実在するローカルパスなら、`~`を展開したパスを返す。  pyfltr: allow-comment"""
+    try:
+        path = pathlib.Path(value).expanduser()
+        return path if path.exists() else None
+    # 知らないユーザーの`~name`は、`expanduser`が`RuntimeError`にする。  pyfltr: allow-comment
+    except OSError, RuntimeError:
+        return None
+
+
 def resolve_repo_identifier(value: str) -> str | None:
     try:
         return normalize_remote_url(value)
     except ValueError:
         pass
-    try:
-        local_path = pathlib.Path(value).expanduser()
-        if not local_path.exists():
-            return None
-    # 知らないユーザーの`~name`は、`expanduser`が`RuntimeError`にする。  pyfltr: allow-comment
-    except OSError, RuntimeError:
+    local_path = existing_local_path(value)
+    if local_path is None:
         return None
     url = origin_url(local_path)
     if url is None:

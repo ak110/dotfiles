@@ -58,6 +58,23 @@ async def test_add_choice_requires_two_and_keeps_commas(tmp_path: pathlib.Path, 
     assert detail["entry"]["choices"] == ["A案（安い, 遅い）", "B"]
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"messages": ["本文"], "target_repo": "~no-such-user-for-test/repo"},
+        {"messages": ["---\ntarget_repo: ~no-such-user-for-test/repo\n---\n\n本文"]},
+    ],
+    ids=["field", "frontmatter"],
+)
+@pytest.mark.asyncio
+async def test_add_refuses_unknown_user_home_with_next_action(tmp_path: pathlib.Path, payload: dict[str, typing.Any]) -> None:
+    response = await _serve_app(tmp_path).test_client().post("/api/entries", json={"type": "awi", **payload})
+
+    assert response.status_code == 400
+    result = await response.get_json()
+    assert "~no-such-user-for-test/repo" in result["error"] and result["next_action"]
+
+
 @pytest.mark.asyncio
 async def test_add_replaces_half_of_a_cut_emoji(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
@@ -330,7 +347,7 @@ async def test_add_api_resolves_target_repo_into_frontmatter(
     def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
         yield
 
-    monkeypatch.setattr(awi_repo, "resolve_repo_id", resolve)
+    monkeypatch.setattr(awi_repo, "resolve_repo_id_or_raise", resolve)
     monkeypatch.setattr(_wi_sync, "repo_lock", lock)
     monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
     monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)

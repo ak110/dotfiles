@@ -551,6 +551,14 @@ def test_search_splits_terms_at_any_space(tmp_path: pathlib.Path, query: str) ->
     assert [item["filename"] for item in found] == ["20261222-000000-001.md"]
 
 
+@pytest.mark.parametrize("closed_at", ["9999-12-31T23:59:59-10:00", "0001-01-01T00:00:00+14:00"])
+def test_closing_time_beyond_utc_datetime_range_keeps_destinations_readable(tmp_path: pathlib.Path, closed_at: str) -> None:
+    path = write_awi(tmp_path, "closed.md", state="adopted")
+    path.write_text(path.read_text(encoding="utf-8") + f"\n## 処理結果\n\n- 処理日時: {closed_at}\n", encoding="utf-8")
+    write_awi(tmp_path, "other.md", target_repo="github.com/example/other")
+    assert wi_operations.Operations(tmp_path).target_repos() == ["github.com/example/other"]
+
+
 @pytest.mark.parametrize("until", ["9999-12-31T23:59:59-10:00", "0001-01-01T00:00:00+14:00"])
 def test_cooldown_beyond_local_datetime_range_keeps_the_list_readable(tmp_path: pathlib.Path, until: str) -> None:
     write_awi(tmp_path, "forever.md", cooldown_until=until)

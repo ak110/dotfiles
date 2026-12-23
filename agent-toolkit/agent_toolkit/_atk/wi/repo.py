@@ -1,5 +1,4 @@
 import datetime
-import os
 import pathlib
 import re
 import sys
@@ -53,9 +52,8 @@ def resolve_local_worktree(value: str | None) -> pathlib.Path:
     - `value`省略時は`git rev-parse --show-toplevel`の出力を返す。失敗時もexit 2
     """
     if value is not None:
-        expanded = os.path.expanduser(value)
-        local_path = pathlib.Path(expanded)
-        if (value.startswith("~") and expanded == value) or not local_path.exists():
+        local_path = _git_remote.existing_local_path(value)
+        if local_path is None:
             _outcome.report_failure(
                 f"ローカルパスとして存在しない: {value}", next_action="実在するローカルパスを指定する", check=Check.MISTAKE
             )
@@ -133,8 +131,8 @@ def resolve_repo_id_or_raise(value: str | None, *, cwd: pathlib.Path | None = No
       失敗行の出力は呼び出し元が担当する。`warn_non_origin`の警告は標準エラーへ書く
     """
     if value is not None:
-        local_path = pathlib.Path(value).expanduser()
-        if local_path.exists():
+        local_path = _git_remote.existing_local_path(value)
+        if local_path is not None:
             local_path = local_path.resolve()
             try:
                 return _git_remote.normalize_remote_url(_origin_url(local_path))
@@ -186,8 +184,8 @@ def resolve_add_target(value: str | None) -> tuple[str, pathlib.Path | None]:
         local_worktree = resolve_local_worktree(None)
         return resolve_repo_id(None, cwd=local_worktree), local_worktree
 
-    local_path = pathlib.Path(value).expanduser()
-    if local_path.exists():
+    local_path = _git_remote.existing_local_path(value)
+    if local_path is not None:
         local_worktree = local_path.resolve()
         result = _git_command.run(
             ["-C", str(local_worktree), "rev-parse", "--is-inside-work-tree"], capture_output=True, text=True, check=False

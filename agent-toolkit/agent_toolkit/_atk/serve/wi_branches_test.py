@@ -104,7 +104,7 @@ async def test_create_saves_selected_branch_and_defaults_when_omitted(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, registered_repository: str
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.setattr(awi_repo, "resolve_repo_id", lambda value, **_kwargs: value)
+    monkeypatch.setattr(awi_repo, "resolve_repo_id_or_raise", lambda value, **_kwargs: value)
     _patch_single_add_operations(monkeypatch)
     notes = tmp_path / "notes"
     client = _serve_app(notes).test_client()
@@ -130,7 +130,7 @@ async def test_create_rejects_unregistered_branch_and_branch_for_plain_repositor
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, registered_repository: str
 ) -> None:
     monkeypatch.setenv("AI_AGENT", "1")
-    monkeypatch.setattr(awi_repo, "resolve_repo_id", lambda value, **_kwargs: value)
+    monkeypatch.setattr(awi_repo, "resolve_repo_id_or_raise", lambda value, **_kwargs: value)
     _patch_single_add_operations(monkeypatch)
     notes = tmp_path / "notes"
     client = _serve_app(notes).test_client()

@@ -71,9 +71,7 @@ def _terminal_processing_time(text: str) -> datetime.datetime | None:
         parsed = datetime.datetime.fromisoformat(timestamps[0])
     except ValueError:
         return None
-    if parsed.tzinfo is None:
-        return None
-    return parsed.astimezone(datetime.UTC)
+    return parsed if parsed.tzinfo is not None else None
 
 
 def _without_source_frontmatter(message: str) -> str:
