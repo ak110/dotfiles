@@ -724,3 +724,23 @@ def test_bashrc_clears_only_the_previous_shared_mypy_cache(tmp_path: pathlib.Pat
             check=True,
         )
         assert result.stdout == expected
+
+
+def test_prompt_shows_exit_code_of_last_command(tmp_path: pathlib.Path) -> None:
+    result = subprocess.run(
+        [
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-i",
+            "-c",
+            '. "$1"\n(exit 3) | true\neval "$PROMPT_COMMAND"',
+            "bash",
+            str(BASHRC),
+        ],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "TERM": "dumb"},
+        check=False,
+    )
+    assert "Exit code: 3 0" in result.stdout
