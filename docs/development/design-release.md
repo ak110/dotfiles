@@ -216,7 +216,7 @@ GitLabの標準ファイルだけで不在を決める案も、別projectや外�
 設定の構造は[Projects API](https://docs.gitlab.com/api/projects/)、[独自CI設定](https://docs.gitlab.com/ci/pipelines/settings/#specify-a-custom-cicd-configuration-file)、[Auto DevOps](https://docs.gitlab.com/topics/autodevops/)の仕様に従う。
 ローカル検証の成功は照会不能なCIの成功を代替しない。
 
-レーンの変更範囲の検証は、変更を読む側の試験を機構の類型で集める一般則（`agent-basics:check-execution/references/verification-scope.md`）で選ぶ。
+レーンの変更範囲の検証は、変更を読む側の試験を機構の類型で集める一般則（`agent-basics:check-execution/SKILL.md`「直接影響範囲の類型」）で選ぶ。
 対象選定をプロジェクト固有の規定へ事象ごとに追加する運用では、表面構造が異なる次の事象を毎回被覆できなかった。
 手書きの選定規則とエージェントの意味判定で統合前の必須試験を選ぶ方式も、選定漏れのたびに規則と証拠の受け渡しを足し続けたため撤去した（経緯は`git log -i -E --grep='横断検証|利用試験'`）。
 

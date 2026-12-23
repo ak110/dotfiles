@@ -28,7 +28,7 @@ description: >
 5. **実行時**: assertion・不変条件で失敗を隠さず、乱数・時刻・順序固定で結果が揺れず、運用サービスではログ・トレースから失敗区間をたどれる。
    基準は`agent-basics:coding-standards`、`agent-basics:design-standards/references/runtime-services.md`、`agent-basics:testing-standards`である。
 6. **フィードバックループと開発環境**: 1コマンドで環境準備と手元/CI共通検査が速く動き、副作用のない隔離環境と実操作検証手順がある。
-   基準は`agent-basics:testing-standards/references/testing.md`「変異試験と速度の例」、`agent-basics:check-execution`、`agent-basics:verify-skill`である。
+   基準は`agent-basics:testing-standards/SKILL.md`「速度・網羅範囲の継続管理・private関数・簡潔さ」、`agent-basics:check-execution`、`agent-basics:verify-skill`である。
 7. **エージェント向け文書**: 常時読込文書は短くコマンド・完了条件・資料の所在を指し、強制手段も判断理由もない規則が機械検査化または削除されている（基準: `agent-basics:agent-document-standards`）。
 8. **セキュリティ**: 秘匿値混入（公開リポジトリではpush前に検出）と依存パッケージの既知脆弱性を変更時点で検出できる（基準: `agent-basics:coding-standards/references/dependencies.md`「既存依存の見直しと脆弱性監査」）。
 
