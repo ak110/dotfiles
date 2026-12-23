@@ -939,6 +939,8 @@ def _make_clean_repo() -> Callable[[pathlib.Path], pathlib.Path]:
 session_environment = agents_server_fixtures.session_environment
 browser_evidence_root = browser_evidence.browser_evidence_root
 shared_serve_browser = browser_evidence.shared_serve_browser
+shared_notification_browser = browser_evidence.shared_notification_browser
+notification_browser = browser_evidence.notification_browser
 diagnostic_log = agents_server_fixtures._diagnostic_log
 codex_stable_plugin_roots = agents_server_fixtures._isolate_stable_plugin_roots
 provider_environment = agents_server_fixtures._configure_provider_environment

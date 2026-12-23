@@ -8,7 +8,6 @@ import os
 import shutil
 import socket
 import stat
-import tempfile
 import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
@@ -28,7 +27,7 @@ from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
-from agent_toolkit._testing.browser_evidence import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
+from agent_toolkit._testing import browser_evidence
 
 _SERVER_START_TIMEOUT_SEC = 10.0
 _READ_RETRY_TIMEOUT_SEC = 10.0
@@ -472,54 +471,10 @@ async def _browser_fixture(
     if os.name != "posix":
         pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
-    evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
-    request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
-    browser = shared_serve_browser
-    create_context = browser.new_context
-    contexts: list[playwright.async_api.BrowserContext] = []
-
-    async def traced_context(**kwargs: Any) -> playwright.async_api.BrowserContext:
-        context = await create_context(**kwargs)
-        contexts.append(context)
-        request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
-        await context.tracing.start(screenshots=True, snapshots=True, sources=True)
-        close = context.close
-        index = len(contexts)
-
-        async def close_with_evidence(**options: Any) -> None:
-            errors = request.node.stash.setdefault(_BROWSER_SAVE_ERRORS, {})
-            try:
-                for number, page in enumerate(context.pages):
-                    png = f"{index}-{number}.png"
-                    try:
-                        await page.screenshot(path=evidence / png)
-                    except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
-                        errors[png] = str(error)
-                trace = f"{index}-trace.zip"
-                try:
-                    await context.tracing.stop(path=evidence / trace)
-                except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
-                    errors[trace] = str(error)
-                    request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
-            except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、終了を続ける
-                errors["PNG"] = str(error)
-                request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
-            finally:
-                await close(**options)
-            if context in browser.contexts:
-                raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
-
-        monkeypatch.setattr(context, "close", close_with_evidence)
-        return context
-
-    monkeypatch.setattr(browser, "new_context", traced_context)
-    try:
+    async with browser_evidence.recorded(request, shared_serve_browser, browser_evidence_root) as browser:
         yield browser
-    finally:
-        for context in list(browser.contexts):
-            await context.close()
 
 
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:

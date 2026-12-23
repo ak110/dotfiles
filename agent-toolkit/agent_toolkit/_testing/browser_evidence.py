@@ -7,6 +7,7 @@ import shutil
 import stat
 import sys
 import tempfile
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import playwright.async_api
@@ -60,8 +61,16 @@ def clear(item: pytest.Item) -> None:
         del item.stash[_BROWSER_SAVE_ERRORS]
 
 
+def _uses_browser(item: pytest.Item) -> bool:
+    """証拠の対象の試験か。ブラウザーのfixtureの名前には依存させない。  pyfltr: allow-comment
+
+    `browser`の印だけで証拠を取らない試験も対象にし、失敗の一覧の「証拠なし」で気付けるようにする。
+    """
+    return "browser" in getattr(item, "keywords", ()) or "browser_evidence_root" in getattr(item, "fixturenames", ())
+
+
 def finish(item: pytest.Item, tracker_failure: pytest.TestReport | None) -> None:
-    if "browser" in getattr(item, "fixturenames", ()):
+    if _uses_browser(item):
         reports = item.stash.get(_BROWSER_REPORTS, {})
         if tracker_failure is not None:
             _collect_browser_failure(item, tracker_failure)
@@ -95,15 +104,89 @@ async def _shared_serve_browser_fixture() -> Any:
             await browser.close()
 
 
+@pytest_asyncio.fixture(scope="session", loop_scope="session", name="shared_notification_browser")
+async def _shared_notification_browser_fixture() -> AsyncGenerator[playwright.async_api.Browser]:
+    # 通知の権限はChromium Headless Shellでは常にdeniedになる。 pyfltr: allow-comment
+    async with playwright.async_api.async_playwright() as instance:
+        browser = await instance.chromium.launch(channel="chromium")
+        try:
+            yield browser
+        finally:
+            await browser.close()
+
+
+@pytest_asyncio.fixture(loop_scope="session", name="notification_browser")
+async def _notification_browser_fixture(
+    request: pytest.FixtureRequest,
+    shared_notification_browser: playwright.async_api.Browser,
+    browser_evidence_root: pathlib.Path,
+) -> AsyncGenerator[playwright.async_api.Browser]:
+    async with recorded(request, shared_notification_browser, browser_evidence_root) as browser:
+        yield browser
+
+
+@contextlib.asynccontextmanager
+async def recorded(
+    request: pytest.FixtureRequest, browser: playwright.async_api.Browser, root: pathlib.Path
+) -> AsyncGenerator[playwright.async_api.Browser]:
+    """区間の中で`browser`から作ったコンテキストの画像とtraceを、`root`の中の試験ごとの保存先へ残す。  pyfltr: allow-comment
+
+    別に起動したブラウザーを使う試験も、この区間を通せば失敗の一覧に証拠の所在が出る。成功した試験の分は`finish`が消す。
+    """
+    evidence = pathlib.Path(tempfile.mkdtemp(prefix="browser-failure-", dir=root))
+    request.node.stash[_BROWSER_EVIDENCE] = evidence
+    create_context = browser.new_context
+    contexts: list[playwright.async_api.BrowserContext] = []
+
+    with pytest.MonkeyPatch.context() as patch:
+
+        async def traced_context(**kwargs: Any) -> playwright.async_api.BrowserContext:
+            context = await create_context(**kwargs)
+            contexts.append(context)
+            request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
+            await context.tracing.start(screenshots=True, snapshots=True, sources=True)
+            close = context.close
+            index = len(contexts)
+
+            async def close_with_evidence(**options: Any) -> None:
+                errors = request.node.stash.setdefault(_BROWSER_SAVE_ERRORS, {})
+                try:
+                    for number, page in enumerate(context.pages):
+                        png = f"{index}-{number}.png"
+                        try:
+                            await page.screenshot(path=evidence / png)
+                        except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
+                            errors[png] = str(error)
+                    trace = f"{index}-trace.zip"
+                    try:
+                        await context.tracing.stop(path=evidence / trace)
+                    except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
+                        errors[trace] = str(error)
+                        request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
+                except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、終了を続ける
+                    errors["PNG"] = str(error)
+                    request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
+                finally:
+                    await close(**options)
+                if context in browser.contexts:
+                    raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
+
+            patch.setattr(context, "close", close_with_evidence)
+            return context
+
+        patch.setattr(browser, "new_context", traced_context)
+        try:
+            yield browser
+        finally:
+            for context in list(browser.contexts):
+                await context.close()
+
+
 def record(item: pytest.Item, report: pytest.TestReport) -> None:
     assert isinstance(report.when, str)
     reports = item.stash.setdefault(_BROWSER_REPORTS, {})
     reports[report.when] = report
-    if (
-        report.when == "teardown"
-        and "browser" in getattr(item, "fixturenames", ())
-        and any(phase_report.failed for phase_report in reports.values())
-    ):
+    if report.when == "teardown" and _uses_browser(item) and any(phase_report.failed for phase_report in reports.values()):
         _collect_browser_failure(item)
 
 
@@ -120,7 +203,7 @@ def _collect_browser_failure(item: pytest.Item, tracker_failure: pytest.TestRepo
     first = next(iter(failures))
     prefix = f"{item.nodeid}: {labels}（最初: {first}）"
     if evidence is None:
-        rows[item.nodeid] = f"{prefix} / 証拠なし（保存先の作成前に失敗）"
+        rows[item.nodeid] = f"{prefix} / 証拠なし（保存先の作成前に失敗したか、証拠を取らずにブラウザーを使った）"
         return
 
     errors = item.stash.get(_BROWSER_SAVE_ERRORS, {}).copy()
@@ -166,3 +249,5 @@ def summarize(terminalreporter: TerminalReporter) -> None:
 
 browser_evidence_root = _browser_evidence_root_fixture
 shared_serve_browser = _shared_serve_browser_fixture
+shared_notification_browser = _shared_notification_browser_fixture
+notification_browser = _notification_browser_fixture
