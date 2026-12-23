@@ -270,7 +270,6 @@ async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
     接続の表示（`data-connected`）は取り直しの後に真になるが、取り直しが始める基準の取得は待たないため、
     画面を開く前に`_observe_screen_requests`で要求を観測し、処理中の取得がなくなるまで待つ。
     """
-    assert await page.evaluate("() => Boolean(window.__screenRequests)"), "_observe_screen_requests を画面を開く前に呼ぶ"
     await _wait_connected(page)
     await page.wait_for_function("() => window.__screenRequests.pending === 0")
 
