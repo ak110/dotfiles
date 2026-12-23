@@ -202,16 +202,16 @@ def normalize(arguments: Sequence[str], operation: object = None) -> dict[str, A
 
 def _validate_change(tool_input: dict[str, Any]) -> None:
     """実行時に断られる変更について、ユーザーへ承認を求めない。  pyfltr: allow-comment"""
-    operation = tool_input.get("operation")
-    change = operation if isinstance(operation, dict) else tool_input
-    action = change.get("temporary_action") or change.get("action") or tool_input["config_subcommand"]
-    key, value, until = (change.get(name) for name in ("key", "value", "until"))
-    if tool_input["config_subcommand"] == "temporary" or str(action).startswith("temporary"):
+    from agent_toolkit._atk import config as _config
+    from agent_toolkit._atk import config_screen
+
+    key, value, until = (tool_input.get(name) for name in ("key", "value", "until"))
+    if tool_input["config_subcommand"] == "update":
+        config_screen.validate_update(config_screen.settings_operation(tool_input["operation"]))
+    elif tool_input["config_subcommand"] == "temporary":
         config_usage_view.validate_temporary(key, value, until)
-    elif action == "set" and not change.get("clear"):
-        if not isinstance(value, str):
-            raise ValueError(Check.MISTAKE.explain(f"{key}に設定する値を指定してください"))
-        _config_settings.validate_mutable_setting(str(key), value)
+    else:
+        _config.validate_set(str(key), value, account=tool_input.get("account"), clear=bool(tool_input.get("clear")))
 
 
 def build_request(tool_input: dict[str, Any], *, scope: str = "once") -> operation_approvals.OperationRequest:
