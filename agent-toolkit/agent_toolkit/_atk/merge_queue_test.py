@@ -1,12 +1,15 @@
 import json
 import pathlib
+import re
 import sys
 from typing import Any
 
 import pytest
 
 from agent_toolkit._atk import lane_records, merge_queue
-from agent_toolkit._atk.wi import entries, frontmatter
+from agent_toolkit._atk.help_text import HELP
+from agent_toolkit._atk.wi import entries, frontmatter, sync, user_comment
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -97,9 +100,13 @@ def _queue(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Queue:
 def test_queue_orders_reverts_then_high_then_oldest(queue: _Queue) -> None:
     old = queue.add("old", {"a": "1"})
     high = queue.add("high", {"b": "1"}, priority="high")
-    revert = queue.add("revert", {"c": "1"}, extra=f"取り消すcommit: {queue.base}")
+    # ヘルプが示す行のとおりに渡す。  # pyfltr: allow-comment
+    line = re.search("`(取り消すcommit: .*?)`", HELP["atk lane queue"]["description"])
+    assert line is not None
+    revert = queue.add("revert", {"c": "1"}, extra=line[1].replace("<完全OID>", queue.base))
     listed = queue.listed()
     assert [item["branch"] for item in listed["entries"]] == [revert[1], high[1], old[1]]
+    assert [item["revert"] for item in listed["entries"]] == [True, False, False]
     assert listed["base"] == queue.base and not listed["unfit"] and not listed["waiting"]
 
 
@@ -112,6 +119,8 @@ def test_batch_lands_together_and_adopts_every_wi(queue: _Queue) -> None:
     assert queue.tip() == candidate
     assert [queue.wi(item[0])[0]["state"] for item in (first, second)] == ["adopted", "adopted"]
     assert queue.listed()["entries"] == []
+    left = git_repository.git_output(queue.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/handoff")
+    assert left == "", "役目を終えた一時ブランチは残さない"
 
 
 def test_reviewed_branch_on_the_latest_base_lands_without_a_merge(queue: _Queue) -> None:
@@ -219,8 +228,7 @@ def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: 
 
     def commented(*args: Any) -> None:
         verify(*args)
-        _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n")
-        queue.flow.ok("wi", "pull")
+        _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n", pull=False)
 
     monkeypatch.setattr(merge_queue, "verify", commented)
     assert queue.land(branch)[0] == 2
@@ -247,6 +255,26 @@ def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatc
     assert [queue.wi(item[0])[0]["state"] for item in (first, second)] == ["adopted", "adopted"]
 
 
+def test_reopened_change_is_not_adopted_again(queue: _Queue) -> None:
+    """入った後に「直っていない」と開き直したWIを、直さずに採用へ戻さない。  pyfltr: allow-comment"""
+    wi, branch, head = queue.add("first", {"a": "1"})
+    queue.merge(head)
+    assert queue.land(branch)[0] == 0
+    queue.flow.ok("wi", "return-to-inbox", "--state", "adopted", wi, "--target-repo", str(queue.repo))
+    assert queue.wi(wi)[0]["state"] == "inbox"
+    listed = queue.listed()
+    assert listed["entries"] == [] and listed["unfit"] == []
+
+
+def test_failed_return_changes_no_entry(queue: _Queue) -> None:
+    first, branch, _ = queue.add("first", {"a": "1"})
+    second = _add_awi(queue.flow, "second")
+    before = queue.wi(first)
+    with sync.local_save(False), pytest.raises(ActionableError, match=second):
+        merge_queue._edit([first, second], "test: 戻す", lambda data, body: (data, body), branch=branch)
+    assert queue.wi(first) == before
+
+
 def test_returned_branch_leaves_the_queue_with_the_reason(queue: _Queue) -> None:
     wi, branch, head = queue.add("first", {"a": "1"})
     reason = queue.flow.tmp / "reason"
@@ -259,6 +287,22 @@ def test_returned_branch_leaves_the_queue_with_the_reason(queue: _Queue) -> None
     assert branch in body and "test_xが落ちた" in body
     assert git_repository.git_output(queue.origin, "rev-parse", branch) == head
     assert queue.listed()["entries"] == []
+
+
+def test_returned_branch_keeps_the_user_comment_readable(queue: _Queue) -> None:
+    wi, branch, _ = queue.add("first", {"a": "1"})
+    _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nこの色はやめて青にして\n")
+    queue.flow.ok("wi", "pull")
+    text = entries.entry_path(queue.flow.notes, wi).read_text(encoding="utf-8")
+    comment = user_comment.extract_user_comment(text)
+    assert comment and "青にして" in comment
+    reason = queue.flow.tmp / "reason"
+    reason.write_text("ユーザーコメントがある", encoding="utf-8")
+    argv = ["lane", "unqueue", "--worktree", str(queue.repo), "--target-branch", "main", "--branch", branch]
+    queue.flow.ok(*argv, "--reason-file", str(reason))
+    text = entries.entry_path(queue.flow.notes, wi).read_text(encoding="utf-8")
+    assert user_comment.extract_user_comment(text) == comment
+    assert text.index("## 列から戻した変更") < text.index("## ユーザーコメント")
 
 
 def test_observation_waits_after_landing(queue: _Queue) -> None:

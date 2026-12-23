@@ -25,7 +25,7 @@ class _World:
         monkeypatch.setattr(worker.publisher, "get_publisher", lambda _name: self.owner)
         monkeypatch.setattr(worker, "_base_branch", lambda _name: "develop")
         monkeypatch.setattr(merge_queue, "waiting_branches", lambda _name, _branch: list(self.waiting))
-        monkeypatch.setattr(merge_queue, "settings", lambda _tree, _commit: self.config)
+        monkeypatch.setattr(worker.publication_scope, "merge_queue_of", lambda _name: self.config and ("develop", self.config))
 
     def advance(self, seconds: float = 60, **options: Any) -> None:
         self.now += seconds
@@ -71,6 +71,33 @@ def test_no_worker_starts_without_a_reason_to(world: _World, reason: str) -> Non
         world.config = None
     world.advance(draining=reason == "draining")
     assert world.started == 0
+
+
+def test_worker_is_followed_to_its_end_after_the_publisher_moves(world: _World) -> None:
+    world.advance()
+    world.owner = worker.publisher.Publisher("other", "eco", "Linux")
+    world.advance()
+    assert worker.active(world.directory) == [_REPO]
+    world.end()
+    world.advance()
+    world.advance()
+    assert worker.active(world.directory) == [] and world.started == 1
+
+
+def test_accepted_launch_is_followed_while_draining(world: _World) -> None:
+    """空きを待つ起動は、終了待ちが始まっても後で始まる。始まる前に残る仕事なしと数えない。  pyfltr: allow-comment"""
+    started = world.ops.start.side_effect
+    world.ops.start.side_effect = lambda _key, _arguments: supervisor_records.Launch("pending", None)
+    world.advance()
+    first = world.ops.start.call_args
+    world.waiting, world.config = [], None
+    world.advance(draining=True)
+    assert worker.active(world.directory) == [_REPO] and world.ops.start.call_args == first
+    world.ops.start.side_effect = started
+    world.advance(draining=True)
+    world.end()
+    world.advance(draining=True)
+    assert worker.active(world.directory) == []
 
 
 def test_worker_that_leaves_the_queue_unchanged_backs_off_and_is_reported(world: _World) -> None:

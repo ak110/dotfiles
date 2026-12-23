@@ -41,7 +41,7 @@ def _local_checks(base: str) -> list[list[str]]:
         ["git", "diff", "--exit-code", "--stat"],
         [*python, "scripts/removed_paths_check.py", base],
         [*python, "scripts/removed_names_check.py", base],
-        [sys.executable, "-m", "pytest", "-q", "-n", "4", *_CROSS_FILE_TESTS],
+        [sys.executable, "-m", "pytest", "-q", "-rfE", "-n", "4", *_CROSS_FILE_TESTS],
         ["pyfltr", "ci", "--commands=claude-plugin-validate,function-hooks-types"],
     ]
 

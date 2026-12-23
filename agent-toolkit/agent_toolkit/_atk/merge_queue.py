@@ -16,9 +16,19 @@ import tomllib
 import typing
 from collections.abc import Sequence
 
-from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge, publisher_gate
+from agent_toolkit._atk import lane_deferred, lane_records, merge_preflight
 from agent_toolkit._atk.serve import entry_index
-from agent_toolkit._atk.wi import branches, deferred_merge, entries, frontmatter, observation_record, readiness, sync, waits
+from agent_toolkit._atk.wi import (
+    branches,
+    deferred_merge,
+    entries,
+    frontmatter,
+    observation_record,
+    readiness,
+    sync,
+    user_comment,
+    waits,
+)
 from agent_toolkit._atk.wi.constants import (
     WI_ACTIVE_STATES,
     WI_MERGE_KEYS,
@@ -39,6 +49,7 @@ from agent_toolkit._plan import locations
 _HEAD_LINE = re.compile(r"^先端: ([0-9a-f]{40})\s*$", re.MULTILINE)
 _REVERT_LINE = re.compile(r"^取り消すcommit: [0-9a-f]{40}\b", re.MULTILINE)
 _RETURN_HEADING = "## 列から戻した変更"
+_CONTINUED = "続きの枝: `{branch}`"
 _VERIFY_SECONDS = 3600
 _OUTPUT_LENGTH = 3000
 _ERROR_LENGTH = 1000
@@ -115,6 +126,13 @@ def _fetch_base(tree: pathlib.Path, base_branch: str) -> str:
     return lane_records.git(tree, "rev-parse", "FETCH_HEAD")
 
 
+def _require_publisher(repository: str) -> None:
+    # publisher_gateは常駐のコードを読み込み、常駐はこのモジュールを読み込む。  # pyfltr: allow-comment
+    from agent_toolkit._atk import publisher_gate  # noqa: PLC0415
+
+    publisher_gate.require_publisher(repository)
+
+
 def _repository(tree: pathlib.Path) -> str:
     repository = git_remote.resolve_repo_identifier(str(tree))
     if not repository:
@@ -177,7 +195,7 @@ def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
 def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str, str, str]], tip: str) -> str | None:
     for name, _, text in rows:
         try:
-            lane_run_merge.preflight(text, tree, base_branch)
+            merge_preflight.preflight(text, tree, base_branch)
         except ValueError as error:
             return f"{name}: {error}"
         recorded = _recorded_head(text)
@@ -189,8 +207,13 @@ def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str
 
 
 def queue(tree: pathlib.Path, base_branch: str) -> Queue:
-    """入れる順（取り消し、`high`、古い順）に並べた列を返す。何も変えない。  pyfltr: allow-comment"""
+    """入れる順（取り消し、`high`、古い順）に並べた列を返す。何も変えない。  pyfltr: allow-comment
+
+    ほかの場所での取り消しやコメントを見落とさないよう、WIを同期してから読む。
+    """
     repository = _repository(tree)
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(locations.private_notes_root(), push_pending=True):
+        pass
     base = _fetch_base(tree, base_branch)
     groups = _read(repository, base_branch)
     result: Queue = {"base": base, "entries": [], "unfit": [], "waiting": []}
@@ -319,7 +342,7 @@ def verify(tree: pathlib.Path, argv: list[str], candidate: str) -> None:
 def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[str]) -> dict[str, typing.Any]:
     """作業ツリーのHEADを、条件が全部そろう時だけ統合先へ入れ、入れたWIを採用にする。  pyfltr: allow-comment"""
     repository = _repository(tree)
-    publisher_gate.require_publisher(repository)
+    _require_publisher(repository)
     candidate = lane_records.git(tree, "rev-parse", "HEAD")
     if lane_records.git(tree, "status", "--porcelain"):
         raise ValueError(Check.MISTAKE.explain("候補の作業ツリーに未commitの変更がある"))
@@ -346,7 +369,38 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
         ref = f"refs/heads/{base_branch}"
         lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:{base}", "origin", f"{candidate}:{ref}")
         pushed = True
-    return {"landed": candidate, "pushed": pushed, **_settle(tree, repository, base_branch, items)}
+    settled = _settle(tree, repository, base_branch, items)
+    left = [problem for item in items if (problem := _delete_branch(tree, item)) is not None]
+    if (problem := _advance_checkout(tree, base_branch)) is not None:
+        left.append(problem)
+    return {"landed": candidate, "pushed": pushed, **settled, "warnings": left}
+
+
+def _delete_branch(tree: pathlib.Path, item: Entry) -> str | None:
+    """役目を終えた一時ブランチを、先端が渡された時のままの時だけ消す。残した理由を返す。  pyfltr: allow-comment"""
+    ref = f"refs/heads/{item['branch']}"
+    try:
+        if lane_records.git(tree, "ls-remote", "--refs", "origin", ref):
+            lane_records.git(tree, "push", "--no-verify", f"--force-with-lease={ref}:{item['head']}", "origin", f":{ref}")
+    except (ValueError, subprocess.SubprocessError) as error:
+        return f"一時ブランチ{item['branch']}を消せない: {error}"
+    return None
+
+
+def _advance_checkout(tree: pathlib.Path, base_branch: str) -> str | None:
+    """次のレーンが最新から始まるよう、このホストの統合先を進める。進められない理由を返す。  pyfltr: allow-comment"""
+    checkout = next((path for path, branch in lane_records.worktrees(tree).items() if branch == base_branch), None)
+    if checkout is None:
+        return None
+    target = pathlib.Path(checkout)
+    try:
+        with lane_records.target_locked({"common_dir": lane_records.common(target)}, base_branch):
+            tip = _fetch_base(target, base_branch)
+            if not lane_records.is_ancestor(target, tip, "HEAD"):
+                lane_records.git(target, "merge", "--ff-only", tip)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return f"{target}の{base_branch}を進められない（公開は済んでいる）: {error}"
+    return None
 
 
 def _chosen(current: Queue, chosen: Sequence[str]) -> list[Entry]:
@@ -413,7 +467,7 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
     """
     if not reason.strip():
         raise ValueError(Check.MISTAKE.explain("戻す理由を書く"))
-    publisher_gate.require_publisher(_repository(tree))
+    _require_publisher(_repository(tree))
     current = queue(tree, base_branch)
     heads = {item["branch"]: item for item in current["entries"]}
     if (entry := heads.get(branch)) is not None and entry["landed"]:
@@ -426,9 +480,11 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
     def update(data: dict[str, object], body: str) -> tuple[dict[str, object], str]:
         section = (
             f"{_RETURN_HEADING}（{stamp}）\n\n{reason.strip()}\n\n"
-            f"続きの枝: `{branch}`（`origin`に残してある。この枝から直し、レビューと検証を受けて渡し直す）\n"
+            f"{_CONTINUED.format(branch=branch)}（`origin`に残してある。この枝から直し、レビューと検証を受けて渡し直す）\n"
         )
-        return {**data, WI_PRIORITY_KEY: "high"}, f"{body.rstrip()}\n\n{section}"
+        # ユーザーコメントは本文の最後の節でなければ読めない。  # pyfltr: allow-comment
+        before, comment = user_comment.split_before_user_comment(body)
+        return {**data, WI_PRIORITY_KEY: "high"}, f"{before.rstrip()}\n\n{section}{comment and f'\n{comment}'}"
 
     with sync.local_save(False):
         _edit(found[branch], f"chore: {len(found[branch])}件を列から担当へ戻す", update, branch=branch)
@@ -445,7 +501,7 @@ def _edit(
     """`merge_branch`を外す変更を、全件まとめて1つのcommitで保存する。  pyfltr: allow-comment"""
     notes = locations.private_notes_root()
     with sync.DEFAULT_STORAGE.mutation(notes, push_pending=True) as mutation:
-        changed = []
+        updated: dict[pathlib.Path, str] = {}
         for name in names:
             path = entries.entry_path(notes, name)
             data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
@@ -454,6 +510,15 @@ def _edit(
             data, body = update(dict(data), body)
             for key in WI_MERGE_KEYS:
                 data.pop(key, None)
-            path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
-            changed.append(path)
-        mutation.commit(subject, [str(path.relative_to(notes)) for path in changed])
+            updated[path] = frontmatter.serialize_frontmatter(data, body)
+        # 途中の1件で止まっても一部だけを書き換えないよう、全件を確かめてから書く。  # pyfltr: allow-comment
+        for path, text in updated.items():
+            path.write_text(text, encoding="utf-8")
+        mutation.commit(subject, [str(path.relative_to(notes)) for path in updated])
+
+
+def was_returned(text: str, branch: str, head: str) -> bool:
+    """`head`で渡した枝が、その後に列から戻されたか。  pyfltr: allow-comment"""
+    return text.rfind(_CONTINUED.format(branch=branch)) > max(
+        (m.start() for m in _HEAD_LINE.finditer(text) if m[1] == head), default=-1
+    )

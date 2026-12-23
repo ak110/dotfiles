@@ -17,29 +17,16 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 統合時とpush前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選ぶ。
 本節と`.claude/skills/develop-dotfiles/references/verification-publishing.md`の公開前の手順は、dotfilesでその比較に使う事実と、既定の選択を示す。
 
-`atk lane handoff`で公開担当へ渡すレーンは、レーン固有の検証だけを行う（CI全体は`atk lane handoff`が一時ブランチで通す）。
-ほかのレーンは、実行レビューが収束した後に次の順で進める。
-変更モジュールを使う試験は候補のCIが実行するため、手元では実行しない。
+レーンは、実行レビューが収束したら次の2つだけを行い、`develop`へ自分で統合しない。
+変更モジュールを使う試験はCIが実行するため、手元では実行しない。
 
-1. レーン固有の検証（受入の操作、候補のCIを通さない変更での画面試験、`make`・`tmux`・Codex CLIなどが無いCIで省かれる試験の変更など、統合時の検証も候補のCIも覆わないもの。なければ変更ファイルに当てる最も軽い検査）を実行する。
-2. レーンの作業ツリーで候補をCI全体に通す。
+1. レーン固有の検証（受入の操作、CIが動かさない画面試験、`make`・`tmux`・Codex CLIなどが無いCIで省かれる試験の変更など、列の検証コマンドが覆わないもの。なければ変更ファイルに当てる最も軽い検査）を実行する。
+2. `atk lane handoff`で渡す。
+   引き渡しは、列と同じ検証コマンド（`scripts/merge_queue_verify.py`。CI全体と、CIが動かさない検査）で、レーンの先端を確かめる。
+   落ちたら直してcommitし、実行レビューを受けて渡し直す。
 
-   ```sh
-   uv run --frozen python scripts/ci_candidate.py
-   ```
-
-   - 終了0: 成功したか、CI全体が要らない変更である。
-     成功したら、順番を持ったまま手順4まで続けて進める。
-   - 終了2: 順番かCIの判定がまだ来ていないか、統合先が進んでいる。
-     出力の`次の操作`に従い、同じ引数で再実行する（統合先を取り込んだら、先に本書「合成直後の短い検査」と`--review-static`を通す）。
-   - ほか: CIが失敗したか、結果を照会できない。
-     失敗は、直してcommitし、実行レビューを受けてから同じコマンドで並び直す。
-3. 統合の入力を`atk lane integrate --check-only`で確かめる。
-   `project_verification`が空でなければ、そのargvを実行レビュー済みのHEADの作業ツリーで実行する。
-   HEADそのものがCI全体に成功していれば数秒で終わり、成功後に統合先を取り込んだHEADでは、lintと試験が動く（本書「統合時の検証の実装と観測」）。
-   `target_contained`が`false`なら、`project_verification`が空でも検証が不要とは限らないので、`next_action`に従って統合先を取り込み、確かめ直す。
-4. レーン固有の検証、候補のCI、統合時の検証の成功を`integration_ready`の`verification`へ含めて報告し、`atk lane integrate`で統合する。
-   統合先が進んで止まった時は、出力の`next_action`に従う。
+渡した後は、列の担当が`.claude/skills/develop-dotfiles/references/merge-queue.md`に従って、最新の`develop`の上でまとめて検証し、入れる。
+落ちた変更は、理由を付けて`high`で戻る。
 
 統合時の検証を手元で再実行させる`--run-verification`は既定で付けず、生成物・設定・型検査のように合成で初めて失敗しうる対象を変えた候補だけに付ける（レーン固有の検証も実行させる時は`--run-verification '<コマンド>'`で渡す）。
 
@@ -47,7 +34,6 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
   先に`--collect-only`で1件以上選ばれることを確かめる。
 - 更新経路（`update_dotfiles`系、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`など）の修正は、候補のCIの`test-linux`と`update-dotfiles-upgrade (windows)`で確かめる。
   手元の実環境を汚さないため、`scripts/check_update_dotfiles_upgrade.py`は手元で実行しない。
-- `atk run-script lane-run`のレーンでは、`scripts/lane_candidate.py --integration`が`--review-static`と手順2をまとめて実行する。
 - 統合の後に`develop`へpushしたcommitのCIが失敗したら、他のレーンへ取り込まず、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開した変更でCIが失敗したとき」に従う。
 
 ### 合成直後の短い検査

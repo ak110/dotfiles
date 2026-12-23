@@ -346,8 +346,6 @@ dotfilesの`pytools/`へ残すと、agent-toolkit単体のユーザーとdotfile
     - レーン数は「使用中N/上限M」に、担当が動作中・担当停止・回収待ちの内訳を添える。
       使用中は`atk lane create`が空き番号を探す時に使用中とする割当、上限は作成と同じ値とする。
     - atk serveのWI一覧とprocess-loop画面は、未着手・待ち・処理中の3つにまとめた件数を示す。
-  - 未割当のマージ用AWIの件数・最古・経過も書く。
-  - 経過は巡回が初めて未割当を観測した時点から数える。
   - `--json`はprocess-loop画面と同じ集計をJSONで書く（`--at`は集計の時刻。`--previous`は旧版との互換のために受け取り、使わない）。
   - `--at`を付けない時は、リポジトリと系統ごとの`repositories`も書く。
     欄は、区分とレーン数の要約`summary`、atk serveの画面と同じ3つの件数`counts`、レーンの使用中・上限・内訳`lanes`、識別子`repo`・`branch`・`short_name`とする。

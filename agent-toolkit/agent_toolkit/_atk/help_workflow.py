@@ -27,6 +27,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "\n対象と出力: originへpushしてCIの完了を最長30分待ち、成功したら結果とmerge_branchを記録して全件を1回のcommitでinboxへ戻す。"
             "ブランチ名、完全OIDと各WI名をJSONで返す。"
             "\n前提: 未完分の変更をレビュー前に外し、未完のWIは--unfinishedで指定する。未完分は結果と枝を付けずに戻す。"
+            "調査だけのWIと不採用のWIは、先にatk wi adoptかatk wi rejectで終える（渡すWIに数えない）。"
             "\n復元・後始末: 途中で切れたら同じ引数で再実行する（pushを繰り返さず続きを待つ）。成功後は担当が作業を終え、委譲元がatk lane deleteで回収する。"
         ),
         "epilog": "実行例:\n\n  atk lane handoff --record <登録> --reviewed-head <完全OID> --result <結果のファイル>",
@@ -40,6 +41,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "担当へ戻す変更（unfit）、割り当て中・保留・待ちのある変更（waiting）をJSONで返す。"
             "entriesのlandedは、統合先に入ったがWIの採用が残る変更を示し、landで終える。"
             "\n前提: originから取得できる。何も変えない。"
+            "\n取り消しの渡し方: 公開済みの変更を取り消すcommitを専用のAWIで渡す時は、"
+            "atk lane handoffの--resultのファイルに`取り消すcommit: <完全OID>`を行頭から1行で書く。"
+            "列の先頭に並び、revertがtrueになる。レビュー済みの先端（`先端: <完全OID>`の行）はhandoffが書く。"
         ),
         "epilog": "実行例:\n\n  atk lane queue --target-branch develop",
     },
