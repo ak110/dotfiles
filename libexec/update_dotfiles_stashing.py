@@ -16,6 +16,7 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
     title = "worktree-stash " + " ".join(arguments)
     display_title = {
         "save": "未コミット変更の一時保存",
+        "put-back": "一時保存の途中で外れた変更の確認",
         "drop": "復元済みの一時保存データの回収",
         "sweep": "過去の退避データの整理",
     }.get(arguments[0], "退避データの保護")
@@ -106,9 +107,15 @@ def _run_worktree_stash(*arguments: str) -> subprocess.CompletedProcess[str] | N
 
 
 def save_worktree(label: str) -> str | None:
+    """未コミット内容を退避する。途中で止まれば、作業ツリーから外れた変更を戻してNoneを返す。  pyfltr: allow-comment"""
     result = _run_worktree_stash("save", f"--label={label}")
     if result is None:
+        failure = update_dotfiles_runtime.last_stderr_tail
+        if _run_worktree_stash("put-back", f"refs/worktree/{label}") is not None:
+            update_dotfiles_runtime.last_stderr_tail = failure
         return None
+    if result.stderr:
+        sys.stderr.write(result.stderr)
     ref = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
     if not ref.startswith("refs/worktree/"):
         print(
@@ -130,32 +137,45 @@ def restore_worktree(ref: str) -> bool:
             f"未コミット内容の復元に失敗しました。未コミット内容は{ref}から復旧できます。"
             "更新担当はgit statusで適用済みの内容と競合を確認する。"
             "変更の採否がユーザーにしか決められない競合は、退避を保持したまま判断を求める。"
-            "未適用で、作業ツリーを安全に復元できる場合は"
-            f"git stash apply --index {ref}を実行する。"
+            f"未適用で、作業ツリーを安全に復元できる場合は、次を順に実行する: {apply_steps(ref)}"
         )
     return restored
 
 
-def return_unfinished_save(ref: str, previous_stash: str | None) -> None:
-    """途中で止まった退避が作業ツリーから変更を外していれば、戻すか、戻すコマンドを示す。  pyfltr: allow-comment"""
-    if update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", ref) is not None:
-        if restore_worktree(ref):
-            drop_restored_worktree(ref)
-        return
-    stash = update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", "refs/stash")
-    if stash is not None and stash != previous_stash:
-        # 共有の退避は、同じ時に別の作業ツリーが作ったものかもしれないため、自動では戻さない。  pyfltr: allow-comment
-        record_git_recovery(
-            f"退避の途中で止まったため、未コミット内容が作業ツリーから外れ、共有のstash（{stash}）に残っている場合があります。"
-            f"git stash show -p --include-untracked {stash}で自分の変更と確かめてから、"
-            f"git stash apply --index {stash}で戻してください。"
-        )
+def apply_steps(ref: str, *, branch: str | None = None) -> str:
+    return "、".join([*clearing_steps(), *([f"`git switch {branch}`"] if branch else []), f"`git stash apply --index {ref}`"])
 
 
-def record_saved_worktree(ref: str) -> None:
+def clearing_steps() -> list[str]:
+    """今の作業ツリーで別のbranchや退避へ移る前に要るコマンドを、実行する順に返す。
+
+    `git rebase --abort`は加わった編集を捨てるため使わない。
+    pyfltr: allow-comment
+    """
+    git_value = update_dotfiles_process.git_value
+    steps = []
+    if git_value("ls-files", "--unmerged"):
+        steps.append("`git add --update -- :/`")
+    if rebase_in_progress():
+        steps.append("`git rebase --quit`")
+    if git_value("status", "--porcelain=v1", "--untracked-files=all"):
+        steps.append(f"`atk worktree-stash save --label=update-dotfiles-{time.time_ns()}-{os.getpid()}-left`")
+    return steps
+
+
+def git_path_exists(name: str) -> bool:
+    path = update_dotfiles_process.git_value("rev-parse", "--git-path", name)
+    return path is not None and (update_dotfiles_runtime.DOTFILES_ROOT / path).exists()
+
+
+def rebase_in_progress() -> bool:
+    return any(git_path_exists(name) for name in ("rebase-merge", "rebase-apply"))
+
+
+def record_saved_worktree(ref: str, *, branch: str | None = None) -> None:
     record_git_recovery(
         f"未コミット内容は作業ツリーへ戻さず、{ref}に残しています。"
-        f"git statusで進行中の操作がないことを確かめてから、git stash apply --index {ref}で復元してください。"
+        f"ほかのgitが動いていないことを確かめてから、次を順に実行して復元してください: {apply_steps(ref, branch=branch)}"
     )
 
 

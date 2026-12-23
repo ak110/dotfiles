@@ -232,20 +232,6 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
                 stale_lock.release(lock, identity)
 
 
-def _git_path_exists(name: str) -> bool:
-    path = update_dotfiles_process.git_value("rev-parse", "--git-path", name)
-    if path is None:
-        return False
-    candidate = pathlib.Path(path)
-    if not candidate.is_absolute():
-        candidate = update_dotfiles_runtime.DOTFILES_ROOT / candidate
-    return candidate.exists()
-
-
-def _rebase_in_progress() -> bool:
-    return any(_git_path_exists(name) for name in ("rebase-merge", "rebase-apply"))
-
-
 class _InterruptDeferral:
     """退避から復元までに届いた中断を控え、作業ツリーを戻してから届ける。
 
@@ -319,7 +305,7 @@ def _move_worktree(label: str, branch: str, commit: str, *, saved: str | None) -
         if only_conflict and _untracked_tree(edits) in {"", _untracked_tree(saved)}:
             update_dotfiles_stashing.drop_worktree(edits)
             edits = None
-    if _rebase_in_progress() and not run_git_change("rebase", "--quit"):
+    if update_dotfiles_stashing.rebase_in_progress() and not run_git_change("rebase", "--quit"):
         return False, edits
     return run_git_change("checkout", "--quiet", "--no-overwrite-ignore", "--no-track", "-B", branch, commit), edits
 
@@ -336,11 +322,13 @@ def _edits_guidance(edits: str | None) -> str:
 def _restore_after_interrupt(stash_ref: str, *, label: str, branch: str, original_head: str) -> None:
     """取得の中断で更新を終える前に、退避した未コミット内容を作業ツリーへ戻す。  pyfltr: allow-comment"""
     title = update_dotfiles_runtime.current_stage_title
-    moved, edits = _move_worktree(label, branch, original_head, saved=None) if _rebase_in_progress() else (True, None)
+    moved, edits = True, None
+    if update_dotfiles_stashing.rebase_in_progress():
+        moved, edits = _move_worktree(label, branch, original_head, saved=None)
     if edits is not None:
         update_dotfiles_stashing.record_git_recovery(f"取得の競合を片付けました{_edits_guidance(edits)}")
     if not moved:
-        update_dotfiles_stashing.record_saved_worktree(stash_ref)
+        update_dotfiles_stashing.record_saved_worktree(stash_ref, branch=branch)
     elif update_dotfiles_stashing.restore_worktree(stash_ref):
         update_dotfiles_stashing.drop_restored_worktree(stash_ref)
     # 中断した段として、復元の操作でなく取得を案内する。  pyfltr: allow-comment
@@ -575,12 +563,10 @@ def _pull_over_saved_changes(
     """未コミット内容を退避して取得し、作業ツリーへ戻す。中断は取得の間だけ受け付ける。  pyfltr: allow-comment"""
     suffix = f"{time.time_ns()}-{os.getpid()}"
     edits_label = f"update-dotfiles-{suffix}-edits"
-    shared_stash = update_dotfiles_process.git_value("rev-parse", "--verify", "--quiet", "refs/stash") if dirty else None
     stash_ref = update_dotfiles_stashing.save_worktree(f"update-dotfiles-{suffix}") if dirty else None
     if stash_ref is not None:
         print("未コミット変更を一時保存しました。更新後に復元します。")
     elif dirty:
-        update_dotfiles_stashing.return_unfinished_save(f"refs/worktree/update-dotfiles-{suffix}", shared_stash)
         return 1
 
     try:
@@ -593,9 +579,9 @@ def _pull_over_saved_changes(
     except update_dotfiles_process.GitReclaimError:
         # 残ったgitが作業ツリーを書き換えうるため復元せず、所在だけを伝える。  pyfltr: allow-comment
         if stash_ref is not None:
-            update_dotfiles_stashing.record_saved_worktree(stash_ref)
+            update_dotfiles_stashing.record_saved_worktree(stash_ref, branch=branch)
         raise
-    rebase_in_progress = _rebase_in_progress()
+    rebase_in_progress = update_dotfiles_stashing.rebase_in_progress()
     if pull_code != 0 and not rebase_in_progress:
         if stash_ref is not None and update_dotfiles_stashing.restore_worktree(stash_ref):
             update_dotfiles_stashing.drop_restored_worktree(stash_ref)
@@ -620,7 +606,14 @@ def _pull_over_saved_changes(
         update_dotfiles_stashing.record_git_recovery(
             "復旧用branchを保存できなかったため、自動回復を中止します。"
             f"git branch {recovery_branch} {original_head}で元HEADを保存し、git statusで競合を確認してください。"
-            "解消できない場合は、このログをdotfilesの作者へ報告してください。",
+            "解消できない場合は、このログをdotfilesの作者へ報告してください。"
+            + (
+                f"未コミット変更は{stash_ref}にあります。更新前に戻す場合は、次を順に実行してください: "
+                f"`git branch {recovery_branch} {original_head}`、"
+                + update_dotfiles_stashing.apply_steps(stash_ref, branch=recovery_branch)
+                if stash_ref
+                else ""
+            ),
         )
         return 1
     moved, edits = _move_worktree(edits_label, branch, upstream, saved=stash_ref)
@@ -630,10 +623,12 @@ def _pull_over_saved_changes(
         + _edits_guidance(edits)
     )
     if not moved:
+        steps = update_dotfiles_stashing.clearing_steps()
         update_dotfiles_stashing.record_git_recovery(
-            "競合からの回復を中止しました。作業ツリーの内容は残しています。"
-            f"git statusで状態を確かめ、残す変更をcommitか退避してから`git switch {branch}`と"
-            f"`git reset --keep {upstream}`で上流へ合わせてください{return_to_original}"
+            "競合からの回復を中止しました。作業ツリーの今の内容は変えずに残しています。"
+            + (f"先に次を順に実行してください: {'、'.join(steps)}。" if steps else "")
+            + f"上流へ合わせる場合: `git checkout --no-overwrite-ignore --no-track -B {branch} {upstream}`"
+            f"（上書きを拒まれたファイルは、別の場所へ移してから再実行する）{return_to_original}"
         )
         return 1
     update_dotfiles_stashing.record_git_recovery(f"競合から回復し、{branch}を{upstream}へ更新しました{return_to_original}")
