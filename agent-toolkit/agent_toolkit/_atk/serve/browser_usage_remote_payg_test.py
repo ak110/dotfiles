@@ -372,6 +372,39 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     await expect(claude.get_by_text(re.compile("週の起点"))).to_have_count(0)
 
 
+@pytest.mark.asyncio(loop_scope="session")
+async def test_refresh_pressed_during_an_automatic_read_is_not_lost(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CIの失敗（run 51311214384）で、自動の読み直しと重なった「再取得」が捨てられていた。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    button = page.locator("#usage-refresh")
+    await expect(button).to_be_enabled()
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        held.set()
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/usage", hold)
+    try:
+        await page.evaluate("document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'usage'}}))")
+        await held.wait()
+        await expect(button).to_be_enabled()
+        await button.click()
+        await expect(button).to_have_attribute("aria-busy", "true")
+        async with page.expect_request("**/api/usage/refresh"):
+            release.set()
+        await expect(button).to_be_enabled()
+    finally:
+        release.set()
+
+
 _LOADING_NOTE = "peer-aは取得中です。保存済みの使用額で合算しています。"
 
 
