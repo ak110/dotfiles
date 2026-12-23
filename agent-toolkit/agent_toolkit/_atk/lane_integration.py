@@ -76,7 +76,8 @@ def _require_no_queue(target: pathlib.Path, reviewed: str) -> None:
     if merge_queue.settings(target, "HEAD") is not None and not _lane_records.is_ancestor(target, reviewed, "HEAD"):
         raise ActionableError(
             "このリポジトリの変更は、列（マージキュー）が統合先へ入れる",
-            next_action="同じ所有登録とレビュー済みHEADを`atk lane handoff`へ渡し、レーンを終える",
+            next_action="同じ所有登録とレビュー済みHEADを`atk lane handoff`へ渡し、レーンを終える。"
+            "取り込むだけのマージ用AWIを割り当てたレーンは、`atk wi return-to-inbox <WI>`で戻せば、列が入れる",
         )
 
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._atk import merge_queue, publisher
@@ -32,8 +32,12 @@ def read(directory: pathlib.Path) -> dict[str, dict[str, Any]]:
 
 
 def active(directory: pathlib.Path) -> list[str]:
-    """担当が動いているリポジトリ。  pyfltr: allow-comment"""
-    return [name for name, row in read(directory).items() if row.get("session")]
+    """担当が動いているか、起動の空きを待っているリポジトリ。待つ起動も、取り消されず後で始まる。  pyfltr: allow-comment"""
+    return [name for name, row in read(directory).items() if _in_progress(row)]
+
+
+def _in_progress(row: dict[str, Any]) -> bool:
+    return "session" in row or "since" in row
 
 
 def advance(
@@ -46,16 +50,19 @@ def advance(
 ) -> None:
     """列を持つリポジトリごとに、担当の起動・終わり・止まりを1つ進める。  pyfltr: allow-comment
 
-    `draining`（終了待ち）の間は、動いている担当の終わりだけを見る。
+    `draining`（終了待ち）の間と、公開担当か巡回の対象から外れた後は、始めた担当の終わりだけを見る。
     """
     rows = read(directory)
-    for name, item in publication_scope.repositories().items():
-        if publisher.get_publisher(name) != publisher.here():
+    repositories = publication_scope.repositories()
+    for name in {**repositories, **rows}:
+        owned = name in repositories and publisher.get_publisher(name) == publisher.here()
+        row = rows.get(name, {"attempt": 0})
+        if not owned and not _in_progress(row):
             continue
-        row = rows.setdefault(name, {"attempt": 0})
+        rows[name] = row
         before = json.dumps(row)
         try:
-            _advance_one(directory, ops, pathlib.Path(item["path"]), name, row, now, notify, draining=draining)
+            _advance_one(directory, ops, repositories.get(name), name, row, now, notify, draining=draining or not owned)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             _failed(row, name, f"列を確かめられない: {error}", now, notify)
         if json.dumps(row) != before:
@@ -65,7 +72,7 @@ def advance(
 def _advance_one(
     directory: pathlib.Path,
     ops: supervisor_records.Operations,
-    repo: pathlib.Path,
+    item: Mapping[str, Any] | None,
     name: str,
     row: dict[str, Any],
     now: float,
@@ -90,43 +97,29 @@ def _advance_one(
         else:
             row.pop("failures", None)
             row.pop("retry", None)
-    if draining or now < row.get("retry", 0):
-        return
-    signature = _signature(name)
-    if not signature and "since" not in row:
-        row.pop("failures", None)
-        return
-    if (found := publication_scope.merge_queue_of(name)) is None:
-        return
-    branch, config = found
-    key = f"merge-queue-{name.replace('/', '-')}-{row['attempt']}"
-    base = directory / key
+    if "since" not in row:
+        if draining or item is None or now < row.get("retry", 0):
+            return
+        if not _signature(name):
+            row.pop("failures", None)
+            return
+        if (found := publication_scope.merge_queue_of(name)) is None:
+            return
+        row.update(since=now, launch=_launch_arguments(directory, _key(name, row), pathlib.Path(item["path"]), *found))
+    base = pathlib.Path(row["launch"]["record"])
     base.mkdir(exist_ok=True)
-    row.setdefault("since", now)
-    launch = ops.start(
-        key,
-        {
-            "cwd": str(repo),
-            "mode": "delegate",
-            "model_type": "chores_fast",
-            "whole_contract_path": str(directory / "contract.md"),
-            "claude_quota_override": "検証済みの変更を統合先へ入れる起動",
-            "label": "マージキュー",
-            "prompt": (
-                f"{repo / config.guide}に従い、列にある変更を{branch}へ入れる。列が空になったら終える。\n"
-                f"統合先のリポジトリ: {repo}\n記録先: {base}（進むたびに`progress.log`へ1行追記する）\n"
-            ),
-        },
-    )
+    signature = _signature(name)
+    # 受け付けた起動は後で始まるため、公開担当や設定が変わっても、同じ引数で結果まで見届ける。  # pyfltr: allow-comment
+    launch = ops.start(_key(name, row), row["launch"]["arguments"])
     if launch.session_id:
         row.update(session=launch.session_id, record=str(base), queue=signature, started=now)
-        row.pop("since")
+        _forget_launch(row)
         row.pop("notified", None)
     elif launch.state == "pending":
         row["since"] = now
     elif launch.state == "failed" or now - row["since"] >= supervisor_records.LAUNCH_TIMEOUT_SECONDS:
         row["attempt"] += 1
-        row.pop("since")
+        _forget_launch(row)
         reason = supervisor_records.launch_failure_reason(launch)
         waits, engines = supervisor_records.launch_quota(launch, ())
         if waits:
@@ -134,6 +127,34 @@ def _advance_one(
             row["retry"] = min(releases.values(), default=now + _RETRY_MAX_SECONDS)
         else:
             _failed(row, name, f"担当を起動できない: {reason}", now, notify)
+
+
+def _key(name: str, row: Mapping[str, Any]) -> str:
+    return f"merge-queue-{name.replace('/', '-')}-{row['attempt']}"
+
+
+def _launch_arguments(
+    directory: pathlib.Path, key: str, repo: pathlib.Path, branch: str, config: merge_queue.Settings
+) -> dict[str, Any]:
+    base = directory / key
+    prompt = (
+        f"{repo / config.guide}に従い、列にある変更を{branch}へ入れる。列が空になったら終える。\n"
+        f"統合先のリポジトリ: {repo}\n記録先: {base}（進むたびに`progress.log`へ1行追記する）\n"
+    )
+    arguments = {
+        "cwd": str(repo),
+        "mode": "delegate",
+        "model_type": "chores_fast",
+        "whole_contract_path": str(directory / "contract.md"),
+        "claude_quota_override": "検証済みの変更を統合先へ入れる起動",
+        "label": "マージキュー",
+        "prompt": prompt,
+    }
+    return {"record": str(base), "arguments": arguments}
+
+
+def _forget_launch(row: dict[str, Any]) -> None:
+    del row["since"], row["launch"]
 
 
 def _base_branch(name: str) -> str | None:

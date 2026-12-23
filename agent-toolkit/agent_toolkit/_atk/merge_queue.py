@@ -39,6 +39,7 @@ from agent_toolkit._plan import locations
 _HEAD_LINE = re.compile(r"^先端: ([0-9a-f]{40})\s*$", re.MULTILINE)
 _REVERT_LINE = re.compile(r"^取り消すcommit: [0-9a-f]{40}\b", re.MULTILINE)
 _RETURN_HEADING = "## 列から戻した変更"
+_CONTINUED = "続きの枝: `{branch}`"
 _VERIFY_SECONDS = 3600
 _OUTPUT_LENGTH = 3000
 _ERROR_LENGTH = 1000
@@ -189,8 +190,13 @@ def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str
 
 
 def queue(tree: pathlib.Path, base_branch: str) -> Queue:
-    """入れる順（取り消し、`high`、古い順）に並べた列を返す。何も変えない。  pyfltr: allow-comment"""
+    """入れる順（取り消し、`high`、古い順）に並べた列を返す。何も変えない。  pyfltr: allow-comment
+
+    ほかの場所での取り消しやコメントを見落とさないよう、WIを同期してから読む。
+    """
     repository = _repository(tree)
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(locations.private_notes_root(), push_pending=True):
+        pass
     base = _fetch_base(tree, base_branch)
     groups = _read(repository, base_branch)
     result: Queue = {"base": base, "entries": [], "unfit": [], "waiting": []}
@@ -457,7 +463,7 @@ def return_entry(tree: pathlib.Path, base_branch: str, *, branch: str, reason: s
     def update(data: dict[str, object], body: str) -> tuple[dict[str, object], str]:
         section = (
             f"{_RETURN_HEADING}（{stamp}）\n\n{reason.strip()}\n\n"
-            f"続きの枝: `{branch}`（`origin`に残してある。この枝から直し、レビューと検証を受けて渡し直す）\n"
+            f"{_CONTINUED.format(branch=branch)}（`origin`に残してある。この枝から直し、レビューと検証を受けて渡し直す）\n"
         )
         return {**data, WI_PRIORITY_KEY: "high"}, f"{body.rstrip()}\n\n{section}"
 
@@ -476,7 +482,7 @@ def _edit(
     """`merge_branch`を外す変更を、全件まとめて1つのcommitで保存する。  pyfltr: allow-comment"""
     notes = locations.private_notes_root()
     with sync.DEFAULT_STORAGE.mutation(notes, push_pending=True) as mutation:
-        changed = []
+        updated: dict[pathlib.Path, str] = {}
         for name in names:
             path = entries.entry_path(notes, name)
             data, body = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8")) or ({}, "")
@@ -485,6 +491,15 @@ def _edit(
             data, body = update(dict(data), body)
             for key in WI_MERGE_KEYS:
                 data.pop(key, None)
-            path.write_text(frontmatter.serialize_frontmatter(data, body), encoding="utf-8")
-            changed.append(path)
-        mutation.commit(subject, [str(path.relative_to(notes)) for path in changed])
+            updated[path] = frontmatter.serialize_frontmatter(data, body)
+        # 途中の1件で止まっても一部だけを書き換えないよう、全件を確かめてから書く。  # pyfltr: allow-comment
+        for path, text in updated.items():
+            path.write_text(text, encoding="utf-8")
+        mutation.commit(subject, [str(path.relative_to(notes)) for path in updated])
+
+
+def was_returned(text: str, branch: str, head: str) -> bool:
+    """`head`で渡した枝が、その後に列から戻されたか。  pyfltr: allow-comment"""
+    return text.rfind(_CONTINUED.format(branch=branch)) > max(
+        (m.start() for m in _HEAD_LINE.finditer(text) if m[1] == head), default=-1
+    )

@@ -6,7 +6,8 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_records, merge_queue
-from agent_toolkit._atk.wi import entries, frontmatter
+from agent_toolkit._atk.wi import entries, frontmatter, sync
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_flow_support import _add_awi, _edit_elsewhere, _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
@@ -221,8 +222,7 @@ def test_comment_during_verification_stops_the_push(queue: _Queue, monkeypatch: 
 
     def commented(*args: Any) -> None:
         verify(*args)
-        _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n")
-        queue.flow.ok("wi", "pull")
+        _edit_elsewhere(queue.flow, wi, lambda _data, body: f"{body}\n## ユーザーコメント\n\nやめて\n", pull=False)
 
     monkeypatch.setattr(merge_queue, "verify", commented)
     assert queue.land(branch)[0] == 2
@@ -247,6 +247,26 @@ def test_stopped_after_push_resumes_with_adoption_only(queue: _Queue, monkeypatc
     assert code == 0, err
     assert json.loads(out)["pushed"] is False and queue.tip() == candidate
     assert [queue.wi(item[0])[0]["state"] for item in (first, second)] == ["adopted", "adopted"]
+
+
+def test_reopened_change_is_not_adopted_again(queue: _Queue) -> None:
+    """入った後に「直っていない」と開き直したWIを、直さずに採用へ戻さない。  pyfltr: allow-comment"""
+    wi, branch, head = queue.add("first", {"a": "1"})
+    queue.merge(head)
+    assert queue.land(branch)[0] == 0
+    queue.flow.ok("wi", "return-to-inbox", "--state", "adopted", wi, "--target-repo", str(queue.repo))
+    assert queue.wi(wi)[0]["state"] == "inbox"
+    listed = queue.listed()
+    assert listed["entries"] == [] and listed["unfit"] == []
+
+
+def test_failed_return_changes_no_entry(queue: _Queue) -> None:
+    first, branch, _ = queue.add("first", {"a": "1"})
+    second = _add_awi(queue.flow, "second")
+    before = queue.wi(first)
+    with sync.local_save(False), pytest.raises(ActionableError, match=second):
+        merge_queue._edit([first, second], "test: 戻す", lambda data, body: (data, body), branch=branch)
+    assert queue.wi(first) == before
 
 
 def test_returned_branch_leaves_the_queue_with_the_reason(queue: _Queue) -> None:

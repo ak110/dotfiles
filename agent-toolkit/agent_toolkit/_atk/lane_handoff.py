@@ -135,6 +135,13 @@ def _completed(record: dict[str, typing.Any], notes: pathlib.Path) -> bool:
         return all(_head_line(pending["head"]) in p.read_text(encoding="utf-8").splitlines() for p in paths)
 
 
+def _was_returned(previous: dict[str, typing.Any], notes: pathlib.Path) -> bool:
+    """前に渡した変更が、列から担当へ戻されていれば、待たずに渡し直せる。  pyfltr: allow-comment"""
+    with sync.local_save(False), sync.DEFAULT_STORAGE.mutation(notes, push_pending=True):
+        texts = [entries.entry_path(notes, wi).read_text(encoding="utf-8") for wi in previous["finished"]]
+    return any(merge_queue.was_returned(text, previous["merge_branch"], previous["head"]) for text in texts)
+
+
 def _head_line(head: str) -> str:
     return f"先端: {head}"
 
@@ -163,13 +170,13 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
         result = {"head": head, "merge_branch": branch, "finished": sorted(finished), "unfinished": sorted(unfinished)}
         base = record["base_branch"]
         published = _published_base(tree, base)
-        if previous := record.get("handoff"):
+        notes = locations.private_notes_root()
+        if (previous := record.get("handoff")) and not _was_returned(previous, notes):
             if previous == result:
                 return result
             # 区切って渡すレーンは、割当を替えて同じ枝の続きを渡す。  # pyfltr: allow-comment
             if not lane_records.is_ancestor(tree, previous["head"], published):
                 raise ValueError(f"前の引き渡し（{previous['merge_branch']}）が未公開。公開された後に、同じ引数で再実行する")
-        notes = locations.private_notes_root()
         if record.get("handoff_pending") == result and _completed(record, notes):
             record["handoff"] = record.pop("handoff_pending")
             lane_records.save(path, record)
