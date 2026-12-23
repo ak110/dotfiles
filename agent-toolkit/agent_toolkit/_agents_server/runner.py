@@ -92,6 +92,8 @@ _WITHOUT_CREDENTIALS = (
 _WITHOUT_CREDENTIALS_NEXT = (
     "同じ値を持つセッションから`send_message`で同じ依頼を送り直す。値を持つセッションがなければ、新しい担当を起動する"
 )
+_DELIVERED = {"delivery": "reply_started", "label": ""}
+"""会話の記録にある追送の返答。  pyfltr: allow-comment"""
 _LOST_START = "起動の途中で担当のプロセスが止まり、依頼が始まったかを確かめられないため、送り直していない"
 
 
@@ -105,6 +107,16 @@ def error_payload(error: BaseException) -> dict[str, Any]:
     if (evidence := session_errors.start_not_created_evidence(error)) is not None:
         payload[session_errors.START_NOT_CREATED_KEY] = evidence[0]
     return payload
+
+
+def _stopped_send(agent_id: str) -> dict[str, Any]:
+    """中断か破棄で取りやめた追送の返答を作る。  pyfltr: allow-comment"""
+    error = ActionableError(
+        f"担当が中断か破棄を頼まれたため、始まる前の追送を取りやめた。追送は届いていない: {agent_id}",
+        next_action="止めた理由を確かめ、まだ必要な時だけ`send_message`で送り直す",
+    )
+    delivery_class.mark(error, delivery_class.RESENDABLE)
+    return {"error": error_payload(error)}
 
 
 def stop_leftovers(run_id: str | None) -> list[str]:
@@ -487,7 +499,8 @@ class Runner:
                 excludes_admission_wait=True,
             )
         except Exception as error:  # noqa: BLE001 -- 失敗は送った側へ返す
-            refusal = {message_id: {"error": error_payload(error)}}
+            stopped = isinstance(error.__cause__, admission.CallerGone)
+            refusal = {message_id: _stopped_send(self.agent_id) if stopped else {"error": error_payload(error)}}
             if self.session is None:
                 agents_db.update(self.connection, self.agent_id, state="done", answers=refusal)
             else:
@@ -700,7 +713,7 @@ class Runner:
             elif (recorded := self._recorded(request["id"])) is None:
                 raise RuntimeError(f"会話の記録を読めないため、依頼を送り直していない: {self.conv_id}")
             elif recorded:
-                agents_db.answer(self.connection, request["id"], {"delivery": "reply_started", "label": ""})
+                agents_db.answer(self.connection, request["id"], _DELIVERED)
             else:
                 # 会話の記録に入っていない追送だけを送り直す。その入力が続きの指示も兼ねる。  # pyfltr: allow-comment
                 continuing = False
@@ -745,13 +758,22 @@ class Runner:
         self.gone.set()
 
     def _stop_unresumed(self) -> None:
-        """止める依頼が残る担当を、会話を起こさずに中断で終える。  pyfltr: allow-comment"""
+        """止める依頼が残る担当を、会話を起こさずに中断で終える。  pyfltr: allow-comment
+
+        止める依頼より前の追送も同じ書き込みで確定する。残すと、止めたと返した後に会話を開き直す。
+        """
         row = json.loads(self.agent["row"])
         row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
         stops = self._stops()
         for request in stops:
             self.closing |= request["kind"] == "close" or bool(json.loads(request["body"]).get("stop"))
             self.answers[request["id"]] = {"status": "interrupted", "kill_requested": True}
+        for request in agents_db.open_requests(self.connection, self.agent_id):
+            if request["kind"] != "send" or request["id"] > stops[-1]["id"]:
+                continue
+            recorded = request["taken_by"] is not None and self._recorded(request["id"])
+            if recorded is not None:
+                self.answers[request["id"]] = _DELIVERED if recorded else _stopped_send(self.agent_id)
         # 受け付けた旨だけを既に返した中断（`timeout`が0）では、終わりは待機でしか届かない。  # pyfltr: allow-comment
         acknowledged = all(request["response"] is not None for request in stops)
         agents_db.finish_turn(

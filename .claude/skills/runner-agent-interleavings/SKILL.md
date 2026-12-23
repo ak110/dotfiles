@@ -1,5 +1,5 @@
 ---
-verified-digest: 287f55ccfd1a5e605717317304b707e1178dd3345bc5fb41050099e853e345db
+verified-digest: b0ca78e85ff19e291f57ee1d11e8517330a7f100880432a679231208f5d9cbe8
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -39,6 +39,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   この場面は、起動したのと同じ会話が頼む交代だけを扱う。
   結果と所有が別の会話へ移る交代と、前の所有者の待機との重なりは範囲の外である。
   1つの実行で届くのは1件、止まるのは1回で、2件以上の追送と2回以上の強制終了の重なりは範囲の外である。
+  追送、強制終了、中断の順の重なり（落ちた担当を止めた時の、先の追送の取りやめ）は、`runner_admission_test.py`が扱う。
 - 不可分の1手順は、`agents_db.transaction`の1回である。
   状態を変える書き込みを、この関数を通さずに足すと検査が止めない。
 - 模擬のエンジンは、渡された依頼を会話の記録へ書いてから実行する。
