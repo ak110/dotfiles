@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit._atk import config_settings, usage_control, usage_refresh
 from agent_toolkit._common import model_catalog, usage_allocation, usage_demand, usage_observation
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import _main
 from agent_toolkit._testing.limit_policies import review_fields
 from agent_toolkit._testing.run_skill_support import _engine_env, _records, _run
@@ -25,7 +26,7 @@ def _prepare(monkeypatch, weekly, *, reset_in=86400):
         observed_at=now,
         windows=(usage_observation.QuotaWindow("codex", "fixture", "codex:secondary", weekly, now + reset_in, now),),
     )
-    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
+    limit_policies.seed(store, permissions=(), observations=(row,))
     usage_refresh.record_claude_report(
         {
             "rate_limits": {
@@ -50,11 +51,9 @@ def _save(tmp_path, capsys, review, reason, engine, model):
     decision = {
         "reason": reason,
         **review_fields(reserve),
-        "next_review_at": time.time() + 120,
         "candidates": [
             {
                 "engine": engine,
-                "account": "fixture",
                 "stage": "orchestrate",
                 "model": model,
                 "payment": "subscription",
@@ -62,7 +61,7 @@ def _save(tmp_path, capsys, review, reason, engine, model):
             }
         ],
     }
-    source.write_text(json.dumps({"claim": review["claim"], "decision": decision}), encoding="utf-8")
+    source.write_text(json.dumps({"read": review["read"], "decision": decision}), encoding="utf-8")
     saved = _review(tmp_path, capsys, "commit", "--decision-file", str(source))
     assert saved["current"] and saved["reason"] == reason
     assert saved["stage_candidates"][0]["model"] == model
@@ -148,7 +147,7 @@ def test_expiring_quota_does_not_start_work_without_an_invocation(engine_env, tm
     window = review["snapshot"]["observations"][0]["windows"][0]
     assert 0 < window["resets_at"] - time.time() < 180
     _save(tmp_path, capsys, review, "確認前の修正は手戻りが大きい。失効を許容して入力を待つ", "codex", "gpt-6-astra")
-    assert _review(tmp_path, capsys, "claim")["claim"] is None
+    assert not usage_control.review_due()
     assert not _records(engine_env, "session")
     review = _review(tmp_path, capsys, "claim", "--work-revision", "独立して進められる再現試験が到着")
     _save(
@@ -165,18 +164,16 @@ def test_expiring_quota_does_not_start_work_without_an_invocation(engine_env, tm
     assert started["name"] == "codex" and "gpt-6-astra" in started["argv"]
 
 
-def test_standard_team_rejects_fable_charged_as_subscription(engine_env, tmp_path, monkeypatch, capsys):
+def test_standard_team_drops_fable_charged_as_subscription(engine_env, tmp_path, monkeypatch, capsys):
     monkeypatch.setitem(config_settings.MODEL_DEFAULTS, "orchestrate_model", "claude:opus/high,claude:fable/high")
     _prepare(monkeypatch, 100)
     review = _review(tmp_path, capsys, "claim")
     decision = {
         "reason": "Teamの共通枠だけを観測",
         **review_fields(),
-        "next_review_at": time.time() + 120,
         "candidates": [
             {
                 "engine": "claude",
-                "account": "fixture",
                 "stage": "orchestrate",
                 "model": "fable",
                 "payment": "subscription",
@@ -185,7 +182,7 @@ def test_standard_team_rejects_fable_charged_as_subscription(engine_env, tmp_pat
         ],
     }
     source = tmp_path / "decision.json"
-    source.write_text(json.dumps({"claim": review["claim"], "decision": decision}), encoding="utf-8")
-    assert _main(tmp_path, "config", "allocation", "commit", "--decision-file", str(source)) == 2
-    assert "Fable" in capsys.readouterr().err
+    source.write_text(json.dumps({"read": review["read"], "decision": decision}), encoding="utf-8")
+    saved = _review(tmp_path, capsys, "commit", "--decision-file", str(source))
+    assert not saved["stage_candidates"] and "Fable" in saved["dropped"][0]
     assert not _records(engine_env, "session")

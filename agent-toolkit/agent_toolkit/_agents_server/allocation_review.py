@@ -41,16 +41,8 @@ type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
 
 def _begin(process: str) -> bool:
     store = usage_control.local_store()
-    if not usage_control.review_due():
-        return False
-    review = store.automatic_review()
-    now = store.now()
-    if review.failures > 0 and not review.stopped_on and (review.retry_after is None or now >= review.retry_after):
-        usage_materials.refresh_review_inputs()
-        if not usage_control.review_due():
-            return False
-    snapshot = store.snapshot()
-    return store.begin_review(usage_control.review_inputs(snapshot), process, service_transport.process_alive, snapshot)
+    materials = usage_materials.review_materials(usage_materials.synchronize(store))
+    return store.begin_review(materials, process, service_transport.process_alive)
 
 
 def _reset_choice() -> tuple[str, float, bool] | None:
@@ -91,7 +83,7 @@ def _confirmed(before: tuple[str, float, bool], reviewed: int) -> tuple[str, flo
     """確認担当が確かめ終えた選択を返す。確かめた事実が無ければ`None`。  pyfltr: allow-comment
 
     確認担当は判断を保つ時も直す時も保存し直すため、見直しが保存した版の後の保存を確かめた事実とする。
-    自動の見直しは同時に1つしか進まないため、確認中に保存しうるのは手動のclaimとcommitだけで、その保存とは区別しない。
+    自動の見直しは同時に1つしか進まないため、確認中に保存しうるのは手動の保存だけで、その保存とは区別しない。
     確認中に週窓かアカウントが変わった時は、確かめた判断の週窓と今の週窓が違うため記録しない。
     """
     if _revision() <= reviewed:
@@ -125,28 +117,35 @@ def _record_checked(choice: tuple[str, float, bool] | None) -> None:
         _LOG.warning("リセット権の判断の確認を記録できません: %s", type(error).__name__)
 
 
-def _finish(process: str, reason: str, session_id: str | None) -> None:
-    store = usage_control.local_store()
-    store.finish_review(process, usage_control.review_inputs(store.snapshot()), reason, session_id)
+def _finish(process: str, failure: str | None, session_id: str | None) -> None:
+    if failure is not None:
+        _LOG.warning(
+            "期間配分の見直しが判断を保存しませんでした: %s（会話: %s）",
+            diagnostic_redaction.diagnostic_excerpt(failure),
+            session_id or "なし",
+        )
+    usage_control.local_store().finish_review(process, failure, session_id)
 
 
 async def _review(process: str, dispatch: Dispatch) -> None:
     """期間配分を見直させ、保存された判断のリセット権の選択を必要なら確かめさせる。  pyfltr: allow-comment
 
     確かめるのはこの見直しが保存した判断だけにする。
-    保存しなかった見直しの後に確認担当が保存し直すと、前の判断を新しい週窓の確認済みにし、見直しの失敗も成功と数えるためである。
+    保存しなかった見直しの後に確認担当が保存し直すと、前の判断を新しい週窓の確認済みにするためである。
     """
     try:
         if not await asyncio.to_thread(_begin, process):
             return
-        reason = "見直しのプロセスが途中で停止"
+        reason: str | None = "見直しのプロセスが途中で停止"
         session_id = None
         try:
             before = await asyncio.to_thread(_revision)
             result = await _run(dispatch)
             reason, session_id = result.reason, result.session_id
             reviewed = await asyncio.to_thread(_revision)
-            if reviewed == before and result.detail:
+            if reviewed > before:
+                reason = None
+            elif result.detail:
                 reason = f"{reason}: {result.detail}"
             choice = await asyncio.to_thread(_reset_choice)
             if reviewed > before and choice is not None and not _same_choice(choice, await asyncio.to_thread(_checked)):

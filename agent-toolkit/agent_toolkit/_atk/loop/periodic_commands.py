@@ -46,7 +46,6 @@ from agent_toolkit._common import inherited_venv, json_lines, private_notes, ser
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
-lazy from agent_toolkit._atk import usage_control
 lazy from agent_toolkit._atk.loop import lane_presence
 
 _QUERY_SECONDS = 180.0
@@ -291,17 +290,6 @@ def _queue_status_failure(report: _Report, args: list[str], result: subprocess.C
     report.reasons.append(_failure(args, result))
 
 
-def _allocation_review_issue(report: _Report) -> None:
-    """見直しが2回以上続けて失敗した時（3回で止まる前を含む）に、原因をオーケストレーターへ届ける。  pyfltr: allow-comment"""
-    try:
-        automatic = usage_control.projection()["automatic_review"]
-    except ValueError, OSError:
-        return
-    if (automatic["failures"] >= 2 or automatic["stopped"]) and (notice := usage_control.review_notice(before_stop=True)):
-        report.reasons.append("期間配分の見直しが続けて失敗している")
-        report.outputs.append(notice)
-
-
 def _count_adoptions(context: Context, counts: dict[str, int | None], *, revision: str = "HEAD") -> int | None:
     """直近3時間の採用件数と内訳を、参考値として伝言へ渡す。  pyfltr: allow-comment"""
     window = snapshot.regular_adoptions(context.notes, context.now, revision=revision)
@@ -314,7 +302,6 @@ def _count_adoptions(context: Context, counts: dict[str, int | None], *, revisio
 
 def _queue(context: Context) -> CommandResult:
     report = _Report()
-    _allocation_review_issue(report)
     counts: dict[str, int | None] = {}
     args = ["wi", "reconcile-remote"]
     if (remote := _atk(context, args, _ALERTS_SECONDS)).returncode:

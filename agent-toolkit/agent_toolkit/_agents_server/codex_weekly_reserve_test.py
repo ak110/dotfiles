@@ -527,8 +527,6 @@ async def test_check_start_excludes_codex_while_decision_holds_the_right(monkeyp
     _record_limits(weekly, reset_credits=2)
     monkeypatch.setattr(config_resolution, "current_account", lambda engine: f"{engine}:reserve-test")
     store = usage_control.local_store()
-    claim = store.claim(ttl=60)
-    assert claim is not None
     secondary = weekly["codex"]["secondary"]
     assert isinstance(secondary, dict)
     window_end = float(secondary["resetsAt"]) + (0 if same_window else 86400)
@@ -537,7 +535,7 @@ async def test_check_start_excludes_codex_while_decision_holds_the_right(monkeyp
         next_review_at=time.time() + 600,
         reset_hold=usage_allocation.ResetHold(account="reserve-test", window_end=window_end),
     )
-    assert store.commit(claim, decision)
+    store.commit(decision)
     if same_window:
         with pytest.raises(backends.StartCandidateUnavailable, match=codex_reserve.LIMIT_REASON_PREFIX):
             await codex_weekly_reserve.check_start("execute")
@@ -569,13 +567,11 @@ def test_reset_choice_reads_the_current_weekly_window(monkeypatch, auto_reset, c
     window_end = float(secondary["resetsAt"])
     if held:
         store = usage_control.local_store()
-        claim = store.claim(ttl=60, earlier_check_at=time.time())
-        assert claim is not None
         decision = usage_allocation.Decision(
             reason="fixture",
             next_review_at=time.time() + 600,
             reset_hold=usage_allocation.ResetHold(account="reserve-test", window_end=window_end),
         )
-        assert store.commit(claim, decision)
+        store.commit(decision)
     choice = allocation_review._reset_choice()  # noqa: SLF001
     assert choice == (None if expected is None else ("reserve-test", window_end, expected))

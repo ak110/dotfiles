@@ -4,26 +4,24 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import subprocess
+import json
 import time
 from collections.abc import Mapping
-from pathlib import Path
-from typing import Any, NotRequired, TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 from agent_toolkit._atk import (
     config_resolution,
     config_settings,
     config_stage_models,
-    payg_remote,
     usage_refresh,
 )
 from agent_toolkit._atk.usage_store import digest, local_store
 from agent_toolkit._common import (
     antigravity_cli,
+    claude_usage_limit,
     model_catalog,
     payg_budget,
     payg_spending,
-    payg_wallet,
     private_notes,
     unavailable_candidates,
     usage_demand,
@@ -33,11 +31,9 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import usage_allocation as allocation
 from agent_toolkit._common import usage_permissions as permissions
-from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk.serve import entry_index
 lazy from agent_toolkit._atk.wi import constants as wi_constants
 
-_REPUTATION = Path(__file__).resolve().parents[2] / "skills/delegate/references/model-reputation.md"
 CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
 PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}
 
@@ -201,10 +197,8 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
             baseline_permissions=rows,
         )
     if snapshot.cutover != cutover or snapshot.permissions != rows:
-        if not store.update_permissions(
-            snapshot.revisions.permission, lambda current: (cutover, rows) if current.revisions == snapshot.revisions else None
-        ):
-            raise ValueError(Check.AUTHORITY.explain("利用許可または観測が変わりました。最新の状態からやり直してください"))
+        if not store.update_permissions(snapshot.revisions.permission, lambda _: (cutover, rows)):
+            return synchronize(store)
         snapshot = store.snapshot()
     return snapshot
 
@@ -242,53 +236,104 @@ def model_inputs(
     return catalogs, rows
 
 
-def review_basis(
+def review_materials(
     snapshot: allocation.Snapshot,
     inputs: tuple[dict[str, model_catalog.Catalog | None], list[allocation.ModelObservation]] | None = None,
-) -> str:
-    """点検の契機になる照合値。前半は、変わると配分を保存できないアカウント・支払い・上限を表す。  pyfltr: allow-comment
+) -> allocation.Materials:
+    """見直しの契機になる値を集める。  pyfltr: allow-comment
 
-    使用率は通常の利用で動き続けるため、どちらにも含めない。最新の利用枠と予算は保存と起動の時に確かめる。
+    手動の利用の履歴、全体のモデル一覧、5時間枠の切り替わりは、通常の利用で動き続けるため含めない。
     """
-    catalogs, rows = inputs if inputs is not None else model_inputs(snapshot)
-    models = [row.model_dump(exclude={"observed_at"}) for row in rows]
-    windows = [row for rows in quota_windows().values() for row in rows]
-    boundaries = [window.resets_at for row in snapshot.observations for window in row.windows or ()]
-    boundaries.extend(right.expires_at for row in snapshot.observations for right in row.reset_rights or ())
-    boundaries.extend(window["resets_at"] for window in windows)
-    if snapshot.cutover:
-        boundaries.append(snapshot.cutover.temporary_until)
     now = time.time()
-    elapsed = [usage_forecast.reset_mark(stamp) for stamp in boundaries if stamp is not None and stamp <= now]
-    reputation = _REPUTATION.read_text(encoding="utf-8")
-    config = config_settings.load_config()
-    gemini = [
-        credits_available(config.get("gemini_credits_api_key", ""), snapshot),
-        bool(config.get("gemini_payg_api_key")),
-        config_settings.raw_mutable_setting("gemini_payg_weekly_budget_usd", local=setting_sources(), shared={}),
-        config.get("gemini_payg_account"),
-    ]
-    limits = [
-        [
-            row["window_id"],
-            row["scope"],
-            row["rejected"],
-            row["contract"],
-            usage_forecast.window_mark(row["resets_at"], row["used_percent"], rejected=row["rejected"]),
-        ]
-        for row in windows
-    ]
-    accounts = [snapshot.revisions.permission, snapshot.work_revision, [row.limits() for row in snapshot.observations]]
-    return ".".join(
-        (
-            digest([accounts, limits, elapsed, gemini]),
-            digest([catalogs, models, usage_demand.activity(), reputation]),
+    facts: dict[str, str | None] = {
+        "permissions": _fact([row.model_dump(mode="json") for row in snapshot.permissions]),
+        "work": _fact(snapshot.work_revision or ""),
+    }
+    if snapshot.cutover is not None and snapshot.cutover.temporary_until is not None:
+        facts["temporary"] = _fact(snapshot.cutover.temporary_until <= now)
+    for engine in ("claude", "codex"):
+        facts[f"account {engine}"] = config_resolution.current_account(engine)
+    for row in snapshot.observations:
+        name = f"{row.engine} {row.account}"
+        facts[f"contract {name}"] = row.contract
+        facts[f"seat {name}"] = row.seat
+        rights = [right for right in row.reset_rights or () if right.expires_at is None or right.expires_at > now]
+        if row.reset_count is not None or row.reset_rights is not None:
+            facts[f"reset rights {name}"] = _fact([row.reset_count, len(rights)])
+    for engine, account in _window_accounts():
+        if engine == "claude" and (seen := usage_observation.latest_windows(engine, account)):
+            facts[f"contract {engine}"] = max(seen, key=lambda row: row["observed_at"])["contract"] or None
+    catalogs, rows = inputs if inputs is not None else model_inputs(snapshot)
+    for row in rows:
+        catalog = catalogs.get(row.engine if row.connection == "subscription" else f"{row.engine}:{row.connection}")
+        facts[f"models {row.engine}:{row.connection}"] = _usable_models(row, catalog)
+    return allocation.Materials(at=now, facts=facts, windows=_window_materials(now) | _wallet_materials(snapshot, now))
+
+
+def _fact(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _usable_models(row: allocation.ModelObservation, catalog: model_catalog.Catalog | None) -> str | None:
+    """工程の既定の系列のうち、この接続で使えるモデルを返す。一覧を取得できていなければ`None`。  pyfltr: allow-comment"""
+    defaults = {
+        (engine, model)
+        for value in config_settings.MODEL_DEFAULTS.values()
+        for engine, model, _ in map(config_stage_models.parse_stage_model, value.split(","))
+        if engine == row.engine
+    }
+    if row.engine == "claude":
+        names = {model for _, model in defaults}
+    elif catalog is None:
+        return None
+    else:
+        families = {config_resolution.model_family(*default) for default in defaults}
+        names = {name for name in catalog if config_resolution.model_family(row.engine, name) in families}
+    return _fact(sorted(names - set(row.rejected_models)))
+
+
+def _window_materials(now: float) -> dict[str, allocation.WindowMaterial]:
+    latest: dict[str, usage_observation.StoredWindow] = {}
+    for engine, account in _window_accounts():
+        for row in usage_observation.latest_windows(engine, account):
+            if row["used_percent"] is None and not row["rejected"]:
+                continue
+            kind = claude_usage_limit.REPORT_WINDOWS.get(row["window_id"], (row["window_id"],))[0]
+            name = f"window {engine} {account} {kind} {row['scope']}"
+            if name not in latest or latest[name]["observed_at"] < row["observed_at"]:
+                latest[name] = row
+    return {name: _window_material(row, now) for name, row in latest.items()}
+
+
+def _wallet_materials(snapshot: allocation.Snapshot, now: float) -> dict[str, allocation.WindowMaterial]:
+    """上限のある従量課金の週予算を、週の枠と同じ形にする。  pyfltr: allow-comment"""
+    found = {}
+    for engine, status in wallet_rows(snapshot).items():
+        if status.unlimited or not status.budget_usd:
+            continue
+        used = 100 * status.used_usd / status.budget_usd
+        start = status.week_start.timestamp()
+        exhausted = used >= 100
+        found[f"budget {engine}"] = allocation.WindowMaterial(
+            resets_at=start + usage_forecast.WEEK_SECONDS,
+            exhausted=exhausted,
+            pace=None if exhausted else used - 100 * (now - start) / usage_forecast.WEEK_SECONDS,
         )
-    )
+    return found
 
 
-def limits_changed(claimed: str | None, current: str) -> bool:
-    return claimed is None or claimed.partition(".")[0] != current.partition(".")[0]
+def _window_material(row: usage_observation.StoredWindow, now: float) -> allocation.WindowMaterial:
+    used, resets_at = row["used_percent"], row["resets_at"]
+    live = resets_at is None or resets_at > now
+    exhausted = live and (bool(row["rejected"]) or (used is not None and used >= 100))
+    duration = row.get("duration_seconds") or usage_forecast.window_duration_seconds(row["window_id"])
+    long = duration is not None and duration >= usage_forecast.WEEK_SECONDS
+    if not long or resets_at is None or not live or (used == 0 and not exhausted):
+        return allocation.WindowMaterial(exhausted=exhausted)
+    pace = None
+    if used is not None and not exhausted:
+        pace = used - 100 * (1 - (resets_at - row["observed_at"]) / duration)
+    return allocation.WindowMaterial(resets_at=resets_at, exhausted=exhausted, pace=pace)
 
 
 def load_model_catalogs() -> None:
@@ -305,8 +350,16 @@ class DemandWindow(TypedDict):
     contract: str
 
 
+def _window_accounts() -> list[tuple[allocation.Engine, str]]:
+    accounts: tuple[tuple[allocation.Engine, str | None], ...] = (
+        ("claude", usage_settings.read_metadata("claude").get("account")),
+        ("codex", usage_settings.read_metadata("codex").get("billing_account")),
+        ("agy", antigravity_cli.USAGE_ACCOUNT),
+    )
+    return [(engine, account) for engine, account in accounts if account]
+
+
 def quota_windows() -> dict[str, list[DemandWindow]]:
-    account = usage_settings.read_metadata("claude").get("account")
     return {
         engine: [
             {
@@ -317,14 +370,9 @@ def quota_windows() -> dict[str, list[DemandWindow]]:
                 "resets_at": row.get("resets_at"),
                 "contract": row.get("contract"),
             }
-            for row in usage_observation.latest_windows(engine, identity)
+            for row in usage_observation.latest_windows(engine, account)
         ]
-        for engine, identity in (
-            ("claude", account),
-            ("codex", usage_settings.read_metadata("codex").get("billing_account")),
-            ("agy", antigravity_cli.USAGE_ACCOUNT),
-        )
-        if identity
+        for engine, account in _window_accounts()
     }
 
 
@@ -345,31 +393,6 @@ def wallet_rows(snapshot: allocation.Snapshot) -> dict[str, payg_budget.PaygBudg
     return result
 
 
-def account_groups(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> tuple[payg_wallet.Topology, ...]:
-    try:
-        return tuple(
-            payg_remote.review_group(status) for _, status in sorted(statuses.items()) if status.requires_shared_authority
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ValueError(Check.AUTHORITY.explain("共有財布の構成を確認できない")) from exc
-
-
-def shared_resources(groups: tuple[payg_wallet.Topology, ...], statuses: dict[str, payg_budget.PaygBudgetStatus]) -> str | None:
-    facts = []
-    for group in groups:
-        status = statuses[group.wallet.engine]
-        facts.append(
-            (
-                group.model_dump(mode="json"),
-                status.week_start.isoformat(),
-                status.budget_usd,
-                status.used_usd,
-                status.reserved_usd,
-            )
-        )
-    return digest(facts) if facts else None
-
-
 class _DemandForecast(usage_demand.Demand):
     manual_estimate_with_buffer_usd: NotRequired[float | None]
     payg_covers_history: NotRequired[bool]
@@ -387,7 +410,6 @@ class DemandView(TypedDict):
     claude: _DemandForecast
     wallets: dict[str, WalletView]
     windows: dict[str, list[DemandWindow]]
-    shared_decisions: NotRequired[dict[allocation.Engine, dict[str, Any]]]
 
 
 def demand_view(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> DemandView:
@@ -438,14 +460,6 @@ def active_wi_rows() -> list[dict[str, str | None]] | None:
         }
         for entry in sorted(entries, key=lambda item: item.path.name)
     ]
-
-
-def refresh_review_inputs() -> None:
-    """再試行の前に利用枠の観測とモデル一覧を再取得する。片側の失敗でも取得できた入力は保つ。  pyfltr: allow-comment"""
-    if not usage_refresh.refresh_disabled():
-        for action in (lambda: usage_refresh.ensure_fresh(force=True), config_stage_models.refresh_model_catalogs):
-            with contextlib.suppress(OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-                action()
 
 
 def codex_weekly_end(account: str, now: float | None = None) -> float | None:
