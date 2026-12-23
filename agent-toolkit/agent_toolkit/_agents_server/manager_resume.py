@@ -635,6 +635,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
             response["elapsed_seconds"] = elapsed_seconds
         return response
 
+    async def _claim_resume(self, resume_state: SessionResumeState) -> bool:
+        return await run_file_operation(
+            session_registry.claim_resume, resume_state.session_id, resume_state.turn_seq, state_root=self._state_root()
+        )
+
     async def _run_resume(
         self,
         resume_state: SessionResumeState,
@@ -648,9 +653,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         await run_file_operation(connection_limit.require_session_scope, session_id, self._state_root())
         claimed = False
         try:
-            claimed = await run_file_operation(
-                session_registry.claim_resume, session_id, resume_state.turn_seq, state_root=self._state_root()
-            )
+            claimed = await self._claim_resume(resume_state)
             if not claimed:
                 raise ResumeClaimBusy(
                     f"同じsessionの再開が別の処理で進行しています: {session_id}",

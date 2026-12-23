@@ -71,7 +71,8 @@ class Inbox(Audits):
                 if _turn_end(entry):
                     self._receive_audit(entry["seq"], row, now)
             elif (
-                session not in own
+                # 受け付けた後に届かなかった追送の知らせは、オーケストレーター宛てでも残す。  # pyfltr: allow-comment
+                (session not in own or row.get("undelivered_reply"))
                 and session not in st.audit_discarded
                 and entry.get("recipient") == st.supervisor_id
                 and not _turn_end(entry)

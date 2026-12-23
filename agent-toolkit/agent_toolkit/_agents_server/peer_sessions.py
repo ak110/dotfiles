@@ -12,6 +12,7 @@ import json
 import pathlib
 import sqlite3
 from collections.abc import Iterable
+from typing import Any
 
 from agent_toolkit._agents_server import service_state, state
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
@@ -113,4 +114,29 @@ def of_agents(launcher: str | None, state_root: pathlib.Path | None = None, *, e
             continue
         row = json.loads(agent["row"])
         found.append(_peer(resume, agent["id"], row.get("weekly_limit_reset"), failing=row.get("api_error") is not None))
+    return found
+
+
+def launch_records(state_root: pathlib.Path | None = None) -> dict[str, dict[str, Any]]:
+    """runnerの担当の会話ごとに、登録簿と同じ項目の記録を返す。交代の前の会話も含める。  pyfltr: allow-comment
+
+    コストやレビューの回数は会話のIDで記録されるため、担当のIDでなく会話のIDで引く。
+    """
+    if not agents_db.exists(state_root):
+        return {}
+    found: dict[str, dict[str, Any]] = {}
+    with agents_db.connect(state_root) as connection:
+        for agent in connection.execute("SELECT * FROM agents WHERE resume IS NOT NULL ORDER BY created_at").fetchall():
+            replaced = connection.execute(
+                "SELECT body FROM messages WHERE agent_id=? AND kind='replace' ORDER BY id", (agent["id"],)
+            ).fetchall()
+            versions = [json.loads(row["body"])["previous"]["resume"] for row in replaced] + [json.loads(agent["resume"])]
+            chain = {resume.session_id: resume for resume in map(_CODEC.decode, versions)}
+            for (conversation, resume), successor in zip(chain.items(), [*list(chain)[1:], None], strict=True):
+                found[conversation] = {
+                    **dataclasses.asdict(resume),
+                    "launcher_session_id": agent["launcher"],
+                    "owner_root_session_id": agent["owner_root"],
+                    "handoff_successor": successor,
+                }
     return found

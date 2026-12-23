@@ -72,11 +72,7 @@ def _inside(cwd: str, worktree: str) -> bool:
 
 def _orchestrators() -> frozenset[str]:
     """レーン担当を起動しうる会話。CLIからの起動は、スーパーバイザーの会話IDで登録される。  pyfltr: allow-comment"""
-    state = state_file.read(orchestrator_identity.supervisor_directory()) or {}
-    rows = state.get("orchestrators")
-    history = [row.get("session_id") for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
-    known = (orchestrator_identity.supervisor_of(state), state.get("orchestrator"), *history)
-    return frozenset(value for value in known if isinstance(value, str) and value)
+    return orchestrator_identity.known_sessions(state_file.read(orchestrator_identity.supervisor_directory()))
 
 
 def lane_of(launch: Launch, lanes: list[Lane] | None = None) -> Lane | None:
