@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import tarfile
 from collections.abc import Callable, Iterator
 from typing import Literal
@@ -241,6 +242,7 @@ def _reject_identity_constant(value: str) -> object:
 
 
 def serve_running(host: str, port: int, *, strict: bool = False) -> str | None:
+    reason = "応答に版がない"
     connection = http.client.HTTPConnection({"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host), port, timeout=5)
     try:
         connection.request("GET", IDENTITY_PATH)
@@ -258,11 +260,16 @@ def serve_running(host: str, port: int, *, strict: bool = False) -> str | None:
                         return None
                 else:
                     result = json.loads(response.read(4096))
-                return full_oid(result.get("revision")) if isinstance(result, dict) else None
-    except OSError, http.client.HTTPException, ValueError:
-        pass
+                if revision := full_oid(result.get("revision")) if isinstance(result, dict) else None:
+                    return revision
+            else:
+                reason = f"HTTP {response.status}"
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        reason = type(error).__name__
     finally:
         connection.close()
+    if strict:
+        _LOGGER.warning("atk serveの稼働中の版を取得できない: %s", reason)
     return None
 
 
@@ -358,12 +365,16 @@ def comparison_checkout(cwd: pathlib.Path) -> pathlib.Path | None:
 
 
 def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch"] | None:
-    if not checks or any(
-        check.status == "unavailable"
+    """全ての対象を照合した結果。照合できない対象があれば、標準エラーへ理由を書いてNoneを返す。  pyfltr: allow-comment"""
+    unknown = [
+        check
+        for check in checks
+        if check.status == "unavailable"
         or check.contains_published is None
         or (check.contains_published is True and check.at_checkout_head is None)
-        for check in checks
-    ):
+    ]
+    if unknown or not checks:
+        print("、".join(check.message() for check in unknown) or "照合する対象がない", file=sys.stderr)
         return None
     return "mismatch" if any(check.status == "mismatch" for check in checks) else "match"
 

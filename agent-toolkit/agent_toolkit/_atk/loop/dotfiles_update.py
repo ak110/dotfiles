@@ -9,6 +9,7 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Callable
 from typing import Literal
 
@@ -20,6 +21,9 @@ from agent_toolkit._git import remote as git_remote
 _RUN_SEARCH_LIMIT = 30
 _COMMAND_TIMEOUT = 120
 _UPDATE_TIMEOUT = 600
+_VERSION_ATTEMPTS = 3
+_VERSION_RETRY_SECONDS = 10
+"""サービスの入れ替えの途中は稼働中の版を返せないため、間を空けて取り直す。  pyfltr: allow-comment"""
 _EXCERPT_LINES = 30
 _EXCERPT_CHARS = 2000
 
@@ -190,12 +194,20 @@ def _versions_up_to_date(repo: pathlib.Path, candidate: str, branch: str) -> _Ve
     try:
         checkout_root = repo.resolve(strict=True)
         completed = children.atk(argv, session_id=None, timeout=_COMMAND_TIMEOUT, cwd=checkout_root)
+        for _ in range(_VERSION_ATTEMPTS - 1):
+            if completed.returncode == 0:
+                break
+            time.sleep(_VERSION_RETRY_SECONDS)
+            completed = children.atk(argv, session_id=None, timeout=_COMMAND_TIMEOUT, cwd=checkout_root)
     except subprocess.TimeoutExpired:
         return _VersionResult("error", None, "配布物の版の照合が時間切れになった")
     except OSError, subprocess.SubprocessError:
         return _VersionResult("error", None, "配布物の版を照合する子プロセスを実行できない")
     if completed.returncode != 0:
-        return _VersionResult("error", completed.returncode, f"配布物の版を照合できない（終了{completed.returncode}）")
+        detail = _failure_output(completed, "出力なし")
+        return _VersionResult(
+            "error", completed.returncode, f"配布物の版を照合できない（終了{completed.returncode}、{detail}）"
+        )
     try:
         payload = json.loads(completed.stdout, object_pairs_hook=_comparison_object)
     except ValueError, RecursionError:
@@ -253,8 +265,6 @@ def _check_selected_candidate(
         verification = version_probe(repo, head if is_ancestor else candidate, branch)
         if is_ancestor and candidate != head and verification.status == "mismatch":
             verification = version_probe(repo, candidate, branch)
-        if verification.status == "error":
-            return CandidateResult("error", candidate, branch, verification.reason)
         if _checkout_commit(repo, run) != head:
             return CandidateResult("error", candidate, branch, "版の照合中に作業ツリーのHEADが変わったか、確認できなくなった")
     except OSError, subprocess.SubprocessError:
@@ -263,7 +273,9 @@ def _check_selected_candidate(
         return CandidateResult(
             "up_to_date", candidate, branch, "現行の配布物は公開候補か、それを含む作業ツリーのHEADに一致している"
         )
-    return CandidateResult("update", candidate, branch)
+    # 稼働中の版を確かめられない間も公開済みの更新を止めない。  # pyfltr: allow-comment
+    # 同じ候補の更新は、呼び出し元の試行の記録が1回に限る。  # pyfltr: allow-comment
+    return CandidateResult("update", candidate, branch, verification.reason if verification.status == "error" else "")
 
 
 def select_candidate(
@@ -341,7 +353,8 @@ def apply_update(
             "failed",
             candidate=selected.candidate,
             branch=selected.branch,
-            reason=f"候補{selected.candidate[:12]}は既に更新を試行済みのため再実行しない",
+            reason=f"候補{selected.candidate[:12]}は既に更新を試行済みのため再実行しない"
+            + (f"（{selected.reason}）" if selected.reason else ""),
         )
     executable = command or update_command()
     if not executable:
