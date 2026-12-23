@@ -74,7 +74,7 @@ def test_rereview_written_with_instruction_label_checks_the_new_head(tmp_path) -
     session = _session(tmp_path, inputs={"対象HEAD": _HEAD})
 
     def followup(prompt: str) -> str:
-        return launch_requests.continuation_prompt(session.prompt, (), prompt=prompt, cwd=str(tmp_path))
+        return launch_requests.continuation_prompt(session.prompt, prompt=prompt, cwd=str(tmp_path))
 
     labeled = f"instruction: 再レビューせよ\nround: 2\n対象HEAD: {head[:10]}"
     sent = followup(labeled)

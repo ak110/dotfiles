@@ -289,23 +289,23 @@ def test_ui_ux_pass_accepts_reference_to_previous_round_capture() -> None:
     assert _ui_ux_reason(session, message) is None
 
 
-def test_ui_ux_pass_from_legacy_string_input_guides_relaunch_with_array() -> None:
-    session = _ui_ux_session()
-    legacy = json.dumps(_SCREENS[:1], ensure_ascii=False)
-    assert f"変更画面: {legacy}" in session.prompt
-    session.prompt = session.prompt.replace(f"変更画面: {legacy}", "変更画面: (1)/settings (2)/hosts")
-    message = _ui_ux_message("確認済み | 一覧と設定を比較した | 外見: 共通スタイルが一致した")
-    reason = _ui_ux_reason(session, message)
-    assert reason is not None
-    assert "起動し直す" in reason and "1画面1要素のJSON配列" in reason
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ('["/settings", "通知: 完了"]', ["/settings", "通知: 完了"]),
+        ("- /settings（設定を開く）\n- /hosts\n", ["/settings（設定を開く）", "/hosts"]),
+        ("/settings\n設定を開いて保存を押す", ["/settings\n設定を開いて保存を押す"]),
+    ],
+)
+def test_changed_screens_are_read_from_arrays_lists_and_prose(value: str, expected: list[str]) -> None:
+    assert launch_requests_materials.changed_screens(value) == expected
 
 
-@pytest.mark.parametrize("value", ['"/settings"', "/settings", "[]", '["/settings", 1]', '[""]', "{}"])
-def test_ui_ux_launch_rejects_changed_screens_other_than_array(value: str) -> None:
+@pytest.mark.parametrize("value", ["", "[]", '[""]'])
+def test_ui_ux_launch_rejects_an_empty_screen_list(value: str) -> None:
     role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "ui-ux-review")
-    with pytest.raises(ActionableError) as error:
+    with pytest.raises(ActionableError, match="変更画面"):
         launch_requests_materials._check_explore_materials(role, {"変更画面": value})  # noqa: SLF001
-    assert "1画面か1種類の通知を1要素" in str(error.value.next_action)
 
 
 def test_ui_ux_launch_requires_existing_user_persona_file(tmp_path: pathlib.Path) -> None:

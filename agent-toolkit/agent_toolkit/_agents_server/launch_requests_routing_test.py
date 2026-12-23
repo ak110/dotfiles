@@ -330,7 +330,8 @@ async def test_reader_fit_public_start_accepts_declared_review_inputs(
     assert response["session_id"] == "reader"
     manager.start.assert_awaited_once()
     prompt = manager.start.await_args.args[1]
-    assert all(f"{key}: {value}" in prompt for key, value in params.items())
+    delivered = {**params, "成果物": str(tmp_path / "guide.md")}
+    assert all(f"{key}: {value}" in prompt for key, value in delivered.items())
     manager.start.reset_mock()
     missing_scope = {key: value for key, value in params.items() if key != "修正範囲"}
     with pytest.raises(ActionableError, match="修正範囲"):

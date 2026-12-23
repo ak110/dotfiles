@@ -125,7 +125,7 @@ def test_unsent_call_classifies_only_send_message(tool: str, expected: str | Non
 )
 def test_body_construction_input_defect_is_rejected(arguments: dict[str, Any]) -> None:
     with pytest.raises(ActionableError) as raised:
-        continuation_prompt("起動の指示", (), **arguments)
+        continuation_prompt("起動の指示", **arguments)
     assert delivery_class.classify(raised.value) == delivery_class.REJECTED
 
 

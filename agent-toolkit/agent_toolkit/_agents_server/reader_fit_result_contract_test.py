@@ -110,7 +110,6 @@ def test_reader_fit_retarget_continuation_updates_target_set(tmp_path, returned,
     updated = [paths[1], str(added)]
     followup = launch_requests.continuation_prompt(
         prompt,
-        (),
         instruction="対象を更新して再レビューせよ",
         extra_params={"成果物": json.dumps(updated), "レビュー種別": "再レビュー"},
         supplement=supplement,
@@ -142,7 +141,6 @@ def test_newline_separated_targets_are_kept_as_a_set(tmp_path: pathlib.Path, ent
     def retarget(value: str) -> str:
         return launch_requests.continuation_prompt(
             launch(json.dumps(paths)),
-            (),
             instruction="対象を更新して再レビューせよ",
             extra_params={"成果物": value, "レビュー種別": "再レビュー"},
         )
@@ -150,9 +148,8 @@ def test_newline_separated_targets_are_kept_as_a_set(tmp_path: pathlib.Path, ent
     send = launch if entry == "start" else retarget
     (line,) = [line for line in send(lines).splitlines() if line.startswith("成果物: ")]
     assert launch_requests_materials.reader_fit_targets(line.removeprefix("成果物: ")) == paths
-    for rejected in (f"{paths[0]}\n{paths[0]}", f"{paths[0]}\n{tmp_path / 'missing.md'}"):
-        with pytest.raises(result_contract.ActionableError):
-            send(rejected)
+    with pytest.raises(result_contract.ActionableError):
+        send(f"{paths[0]}\n{tmp_path / 'missing.md'}")
 
 
 @pytest.mark.parametrize(
@@ -168,12 +165,6 @@ def test_reader_fit_malformed_targets_name_relaunch_by_delegator(tmp_path, monke
     paths, prompt, kind, blocks = _reader_request(tmp_path)
     if value == "duplicate":
         value = json.dumps([paths[0], paths[0]])
-        # pyfltr: allow-comment 継続の入力は重複を受け付けず、担当へ届く前に委譲元へ直し方を返す。
-        with pytest.raises(result_contract.ActionableError) as raised:
-            launch_requests.continuation_prompt(
-                prompt, (), instruction="対象を更新して再レビューせよ", extra_params={"成果物": value}
-            )
-        assert "重複があります" in str(raised.value) and "重複の無い" in raised.value.next_action
     session = state.SessionState("reader-fit", str(tmp_path), prompt=prompt, launch_kind=kind)
     monkeypatch.setattr(result_contract, "_current_named_input", lambda *_args: value)
     message = "状態: completed\n未解決の指摘数: 0\n対象別の判定と証拠:\n" + "\n".join(blocks)

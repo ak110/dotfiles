@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import pathlib
 import re
+import subprocess
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
-from agent_toolkit._agents_server.session_errors import LaunchInputError, ReviewFormatError
+from agent_toolkit._agents_server.session_errors import LaunchInputError
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._common import private_notes, storage_locations, task_documents
@@ -19,71 +21,107 @@ from agent_toolkit._plan import related_wis, review_contract
 lazy from agent_toolkit._atk import managed_temp
 
 
-def _material_error(name: str, reason: str, *, invalid_input: bool = True, malformed: bool = False) -> ActionableError:
-    error_type = LaunchInputError if invalid_input else ActionableError
-    if name == "未解決事項" and malformed:
-        error_type = ReviewFormatError
-    if name == "根拠の所在":
-        return error_type(
-            f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
-            next_action=(
-                "読取可能なUTF-8の通常ファイルの絶対パスか、取得先を添えた識別子を指定する。"
-                "複数は各要素を絶対パスか取得先を添えた識別子とするJSON配列で渡し、`start`を再発行する"
-            ),
-        )
-    supply = (
-        "`比較資料`の値にはJSON本文を直接渡し、JSON内の各項目に保存物の絶対パスを書いて`start`を再発行する。"
-        if name == "比較資料"
-        else f"`{name}`に必要な本文・差分・証拠をUTF-8の読取可能な通常ファイルへ保存し、絶対パスで補完して`start`を再発行する。"
-    )
-    return error_type(
-        f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
-        next_action=(
-            f"{supply}reader-fit-reviewの`比較資料`は、Git管理の有無を問わず"
-            '`{"比較元本文":"/保存先/旧本文.md","今回差分":"/保存先/差分.patch","現行本文":"/成果物.md"}`'
-            "とし、複数成果物では同じ3項目のオブジェクト配列を渡す。計画別の範囲は`判定範囲差分`に別の保存先を渡す。"
-            "成果物が全てGit管理下でcommit済みなら、"
-            '`{"repository":"<作業ツリーの絶対パス>","base":"<比較元OID>","head":"<現行OID>","paths":["<相対パス>",...]}`'
-            "の1つのオブジェクトで全成果物を渡せる（pathsは成果物と同じ集合）。"
-            "新規成果物だけ比較元本文へ`新規`、今回差分へ`全文`を指定できる。"
-            "再レビューの`未解決事項`は保存ファイルの絶対パス、その絶対パスのJSON配列か`なし`だけを渡し、説明は保存物へ書く"
-        ),
+def _material_error(name: str, reason: str, *, next_action: str | None = None) -> LaunchInputError:
+    return LaunchInputError(
+        f"入力が不成立です: {name}: {reason}。委譲先へは配送していない。",
+        next_action=next_action or f"`{name}`へ、UTF-8で読める実在のファイルの絶対パスを渡して再発行する",
     )
 
 
-def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -> list[pathlib.Path]:
-    value = value.strip()
-    if value.startswith("["):
-        try:
-            items = json.loads(value)
-        except json.JSONDecodeError as error:
-            raise _material_error(name, Check.MISTAKE.explain("パス配列のJSONを読めない"), malformed=True) from error
-        if not isinstance(items, list) or not items or any(not isinstance(item, str) or not item.strip() for item in items):
-            raise _material_error(
-                name, Check.MISTAKE.explain("空でない文字列を要素とする空でないJSON配列が必要"), malformed=True
-            )
-        if allow_identifiers:
-            items = [item for item in items if item.startswith("/") or pathlib.PureWindowsPath(item).is_absolute()]
-            if not items:
-                return []
-    else:
-        if pathlib.Path(value).is_absolute() and pathlib.Path(value).is_file():
-            items = [value]
+_PATH_TOKEN = re.compile(r"`(/[^`\n]+)`|(/[^\s`\"'（）()「」、。，,；;]+)")
+_PROSE = re.compile(r"[`（）「」、。，；;]|\s/")
+_PATH_PLACEHOLDER = re.compile(r"[*?<>{}\[\]$|…]")
+
+
+def _decoded_strings(value: str) -> list[str]:
+    """値がJSONなら中の文字列を全部、JSONでなければ値そのものを返す。  pyfltr: allow-comment"""
+    text = value.strip()
+    try:
+        decoded = json.loads(text) if text.startswith(("[", "{", '"')) else text
+    except json.JSONDecodeError:
+        decoded = text
+    pending: list[Any] = [decoded]
+    strings: list[str] = []
+    while pending:
+        item = pending.pop(0)
+        if isinstance(item, str):
+            strings.append(item.strip())
+        elif isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return strings
+
+
+def _existing_path(token: str, text: str) -> pathlib.Path:
+    """文の中の語が指す実在のパスを返す。見つからなければ語をそのままパスにして返す。  pyfltr: allow-comment
+
+    文では、パスの直後に助詞・行番号・節の名前が続き、名前に空白も入る。語の区切りだけでは名前の終わりが決まらない。
+    """
+    path = pathlib.Path(token)
+    if path.exists():
+        return path
+    name = path.name
+    for end in range(len(name) - 1, 0, -1):
+        if not re.match(r"[A-Za-z0-9_\-]", name[end]) and (shorter := path.with_name(name[:end])).exists():
+            return shorter
+    with contextlib.suppress(OSError):
+        for sibling in path.parent.iterdir():
+            if sibling.name.startswith(name + " ") and str(sibling) in text:
+                return sibling
+    return path
+
+
+def _shown_paths(value: str) -> list[pathlib.Path]:
+    """値が示す絶対パスを、書き方（パスだけ、文の中、JSON）によらず取り出す。  pyfltr: allow-comment"""
+    paths: list[pathlib.Path] = []
+    for text in _decoded_strings(value):
+        whole = pathlib.Path(text) if text and "\n" not in text else None
+        if whole is not None and whole.is_absolute() and (whole.exists() or whole.drive):
+            paths.append(whole)
         else:
-            tokens = re.findall(r"`(/[^`]+)`|(/[^\s`（）()「」、。，,；;]+)", value)
-            items = [quoted or bare for quoted, bare in tokens]
-    if not items:
+            shown = [_existing_path(quoted or bare, text) for quoted, bare in _PATH_TOKEN.findall(text)]
+            # 空白を含むパスだけの値は、途中で切らずに示す。  pyfltr: allow-comment
+            cut = whole is not None and whole.is_absolute() and not _PROSE.search(text) and not any(p.exists() for p in shown)
+            paths.extend([whole] if whole is not None and cut else shown)
+    return list(dict.fromkeys(paths))
+
+
+def check_shown_paths(name: str, value: str) -> list[pathlib.Path]:
+    """値が示すファイルのうち実在しないものを断り、実在するパスを返す。  pyfltr: allow-comment
+
+    書き方は担当が読めばよいため問わない。URLのパスや画面の経路のように、このホストの場所を指さない`/`始まりの語と、
+    `*`などの代用の記号を含む語は、パスとして扱わない。
+    """
+    found: list[pathlib.Path] = []
+    missing: list[str] = []
+    for path in _shown_paths(value):
+        if path.exists():
+            found.append(path)
+        elif (
+            path.is_absolute()
+            and len(path.parts) > 2
+            and not _PATH_PLACEHOLDER.search(str(path))
+            and (path.drive or pathlib.Path(*path.parts[:2]).is_dir())
+        ):
+            missing.append(str(path))
+    if missing:
+        raise _material_error(name, Check.MISTAKE.explain(f"示したファイルを参照できない: {'、'.join(missing)}"))
+    return found
+
+
+def material_paths(name: str, value: str) -> list[pathlib.Path]:
+    """コードか担当が必ず開くファイルを、1件以上のUTF-8の通常ファイルとして返す。  pyfltr: allow-comment"""
+    paths = _shown_paths(value)
+    if not paths:
         raise _material_error(name, Check.MISTAKE.explain("保存ファイルの絶対パスが無い"))
-    paths = [pathlib.Path(item) for item in items]
     errors: list[str] = []
     for path in paths:
         if not path.is_absolute() or not path.is_file():
             errors.append(f"通常ファイルを参照できない: {path}")
             continue
         try:
-            with path.open(encoding="utf-8") as stream:
-                for _line in stream:
-                    pass
+            path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as error:
             errors.append(f"UTF-8で読めない: {path}: {error}")
     if errors:
@@ -91,191 +129,7 @@ def _material_paths(name: str, value: str, *, allow_identifiers: bool = False) -
     return paths
 
 
-def _check_reader_unresolved(
-    params: Mapping[str, str], review_kind: Literal["初回レビュー", "再レビュー", "引き継ぎ再レビュー"]
-) -> None:
-    unresolved = params.get("未解決事項", "なし" if review_kind == "初回レビュー" else "").strip()
-    if unresolved == "なし":
-        return
-    if not unresolved.startswith("[") and not (pathlib.Path(unresolved).is_absolute() and pathlib.Path(unresolved).is_file()):
-        raise _material_error(
-            "未解決事項",
-            Check.MISTAKE.explain("値は保存ファイルの絶対パス、その絶対パスのJSON配列か`なし`だけにし、説明は保存物へ書く"),
-            malformed=not pathlib.Path(unresolved).is_absolute(),
-        )
-    _material_paths("未解決事項", unresolved)
-
-
 CARRIED_SCOPE = "前回の修正範囲の影響先を引き継ぐ"
-
-_HUNK_HEADER = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-
-
-def _apply_unified_diff(before: str, patch: str) -> str | None:
-    lines = patch.splitlines(keepends=True)
-    if sum(1 for line in lines if line.startswith("+++ ")) > 1:
-        return None
-    entries: list[tuple[str, str]] = []
-    for line in lines:
-        if line.startswith("\\"):
-            if not entries:
-                return None
-            tag, text = entries[-1]
-            entries[-1] = (tag, text.removesuffix("\n"))
-        else:
-            entries.append((line[:1], line[1:]))
-    source = before.splitlines(keepends=True)
-    result: list[str] = []
-    position = 0
-    index = 0
-    while index < len(entries) and not (entries[index][0] == "@" and entries[index][1].startswith("@ ")):
-        if entries[index][0] == "@":
-            return None
-        index += 1
-    while index < len(entries):
-        header = _HUNK_HEADER.match("@" + entries[index][1])
-        if header is None:
-            return None
-        old_start, old_count = int(header[1]), int(header[2] if header[2] is not None else 1)
-        new_count = int(header[4] if header[4] is not None else 1)
-        anchor = old_start if old_count == 0 else old_start - 1
-        if anchor < position or anchor > len(source):
-            return None
-        result.extend(source[position:anchor])
-        position = anchor
-        index += 1
-        while old_count or new_count:
-            if index >= len(entries):
-                return None
-            tag, text = entries[index]
-            if tag in {" ", "-"}:
-                if position >= len(source) or source[position] != text or old_count == 0:
-                    return None
-                position += 1
-                old_count -= 1
-            if tag in {" ", "+"}:
-                if new_count == 0:
-                    return None
-                result.append(text)
-                new_count -= 1
-            if tag not in {" ", "-", "+"}:
-                return None
-            index += 1
-    result.extend(source[position:])
-    return "".join(result)
-
-
-def _patch_target_error(patch: str, current: pathlib.Path) -> str | None:
-    for line in patch.splitlines():
-        if not line.startswith("+++ "):
-            continue
-        target = line[4:].split("\t", 1)[0].strip()
-        if target == "/dev/null":
-            return None
-        relative = target.removeprefix("b/") if not pathlib.Path(target).is_absolute() else target
-        if pathlib.Path(relative).is_absolute():
-            matched = pathlib.Path(relative) == current
-        else:
-            matched = current.as_posix().endswith("/" + relative.lstrip("/"))
-        return None if matched else f"差分の対象`{target}`が現行本文`{current}`と異なる成果物を指す"
-    return None
-
-
-def _check_patch_consistency(name: str, before: str, patch_path: pathlib.Path, current: pathlib.Path) -> None:
-    patch = patch_path.read_text(encoding="utf-8")
-    if error := _patch_target_error(patch, current):
-        raise _material_error(name, Check.MISTAKE.explain(error))
-    expected = current.read_text(encoding="utf-8")
-    applied = _apply_unified_diff(before, patch) if patch else before
-    if applied != expected:
-        raise _material_error(
-            name,
-            Check.MISTAKE.explain(
-                "比較元本文へ今回差分を適用した結果が現行本文と一致しない。今回差分は比較元と現行本文の本文間の完全な差分にし、"
-                "計画別の差分は`判定範囲差分`へ分ける。現行本文はレビューHEADの本文を渡す"
-            ),
-        )
-
-
-def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = False) -> None:
-    current = _material_paths("成果物", params["成果物"])
-    if len(set(current)) != len(current):
-        raise _material_error("成果物", Check.MISTAKE.explain("現行本文のパスが重複している"))
-    review_kind = params.get("レビュー種別", "初回レビュー")
-    if review_kind not in {"初回レビュー", "再レビュー", "引き継ぎ再レビュー"}:
-        raise _material_error(
-            "レビュー種別", Check.MISTAKE.explain("初回レビュー・再レビュー・引き継ぎ再レビューのいずれかが必要")
-        )
-    if not continuation or "未解決事項" in params:
-        _check_reader_unresolved(params, review_kind)
-    if "比較資料" in params:
-        try:
-            materials = json.loads(params["比較資料"])
-        except json.JSONDecodeError as error:
-            raise _material_error("比較資料", Check.MISTAKE.explain("JSONオブジェクトまたはその配列を読めない")) from error
-        if isinstance(materials, dict) and set(materials) - {"判定範囲差分"} == {"repository", "base", "head", "paths"}:
-            _check_git_reader_materials(materials, current)
-            return
-        if isinstance(materials, dict) and len(current) == 1:
-            materials = [materials]
-        if not isinstance(materials, list) or not materials:
-            raise _material_error("比較資料", Check.MISTAKE.explain("成果物ごとの比較資料の空でない配列が必要"))
-        keys = {"比較元本文", "今回差分", "現行本文"}
-        covered: set[pathlib.Path] = set()
-        for material in materials:
-            if (
-                not isinstance(material, dict)
-                or set(material) - {"判定範囲差分"} != keys
-                or any(not isinstance(value, str) for value in material.values())
-            ):
-                raise _material_error(
-                    "比較資料", Check.MISTAKE.explain("比較元本文・今回差分・現行本文の3項目（任意で判定範囲差分）が必要")
-                )
-            actual = _material_paths("現行本文", material["現行本文"])
-            if len(actual) != 1 or actual[0] not in current:
-                raise _material_error("現行本文", Check.MISTAKE.explain("成果物のいずれか1件と同じパスが必要"))
-            if actual[0] in covered:
-                raise _material_error("比較資料", Check.MISTAKE.explain(f"現行本文の対応が重複している: {actual[0]}"))
-            covered.add(actual[0])
-            is_new = material["比較元本文"] == "新規"
-            if review_kind != "初回レビュー" and is_new:
-                raise _material_error("比較元本文", Check.MISTAKE.explain("再レビューでは前回確認した本文が必要"))
-            before = ""
-            if not is_new:
-                before = _material_paths("比較元本文", material["比較元本文"])[0].read_text(encoding="utf-8")
-            if not (is_new and material["今回差分"] == "全文"):
-                patch_paths = _material_paths("今回差分", material["今回差分"])
-                if len(patch_paths) != 1:
-                    raise _material_error("今回差分", Check.MISTAKE.explain("成果物ごとに1件の差分ファイルが必要"))
-                _check_patch_consistency("今回差分", before, patch_paths[0], actual[0])
-            if "判定範囲差分" in material:
-                scope_paths = _material_paths("判定範囲差分", material["判定範囲差分"])
-                if len(scope_paths) != 1:
-                    raise _material_error("判定範囲差分", Check.MISTAKE.explain("成果物ごとに1件の差分ファイルが必要"))
-                if error := _patch_target_error(scope_paths[0].read_text(encoding="utf-8"), actual[0]):
-                    raise _material_error("判定範囲差分", Check.MISTAKE.explain(error))
-        if covered != set(current):
-            raise _material_error("比較資料", Check.MISTAKE.explain("全成果物に比較資料を1件ずつ対応付ける必要がある"))
-    else:
-        if len(current) != 1:
-            raise _material_error("比較資料", Check.MISTAKE.explain("複数成果物には比較資料の配列が必要"))
-
-        scope = params["修正範囲"]
-        is_new = scope.startswith("新規") and "全文" in scope
-        if not is_new:
-            paths = _material_paths("修正範囲（比較元本文・今回差分）", scope)
-            saved = list(dict.fromkeys(path for path in paths if path != current[0]))
-            if len(saved) < 2:
-                raise _material_error("比較資料", Check.MISTAKE.explain("比較元本文と今回差分の保存物が必要"))
-
-            patches = [path for path in saved if path.read_text(encoding="utf-8").startswith(("diff --git ", "--- "))]
-            if len(patches) == 1 and len(saved) == 2:
-                before_path = next(path for path in saved if path != patches[0])
-                _check_patch_consistency(
-                    "修正範囲（比較元本文・今回差分）", before_path.read_text(encoding="utf-8"), patches[0], current[0]
-                )
-        if review_kind != "初回レビュー" and is_new:
-            raise _material_error("比較元本文", Check.MISTAKE.explain("再レビューでは前回確認した本文が必要"))
 
 
 def _scope_text(params: Mapping[str, str], *, continuation: bool) -> str:
@@ -289,99 +143,125 @@ def _scope_text(params: Mapping[str, str], *, continuation: bool) -> str:
     return params.get("修正範囲", "")
 
 
-def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = False) -> Mapping[str, str]:
-    comparison = params.get("比較資料")
-    if comparison is None:
-        return params
-    try:
-        materials = json.loads(comparison)
-    except json.JSONDecodeError:
-        return params
-    if not isinstance(materials, dict) or set(materials) - {"判定範囲差分"} != {"repository", "base", "head", "paths"}:
-        return params
-    _check_reader_materials(params, continuation=continuation)
-    repository, base, head = (materials[key] for key in ("repository", "base", "head"))
+_REVISION = re.compile(r"(?:(?<![A-Za-z0-9_/.\-])|(?<=\.\.))(?:[0-9a-f]{7,64}|HEAD(?:[~^]\d*)*)(?![A-Za-z0-9_/\-])")
 
-    def read_git(*args: str, missing_ok: bool = False) -> bytes:
+
+def _git(cwd: pathlib.Path, *args: str) -> bytes | None:
+    try:
         result = git_command.run(
-            ["--literal-pathspecs", *args], cwd=repository, capture_output=True, timeout=PREFLIGHT_TIMEOUT, check=False
+            ["--literal-pathspecs", *args], cwd=cwd, capture_output=True, timeout=PREFLIGHT_TIMEOUT, check=False
         )
-        if result.returncode != 0 and not missing_ok:
-            raise _material_error("比較資料", f"指定コミットのGit資料を取得できない: {args[-1]}")
-        return result.stdout if result.returncode == 0 else b""
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    return result.stdout if result.returncode == 0 else None
 
+
+def _compared_commits(text: str, root: pathlib.Path) -> tuple[str, str] | None:
+    """文章が示す2つのcommitを、比較元と対象の順に返す。2つに決まらなければ`None`とする。  pyfltr: allow-comment"""
+    commits: list[str] = []
+    for token in dict.fromkeys(_REVISION.findall(text)):
+        if output := _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{token}^{{commit}}"):
+            commits.append(output.decode().strip())
+    commits = list(dict.fromkeys(commits))
+    if len(commits) != 2:
+        return None
+    for base, head in (commits, reversed(commits)):
+        if _git(root, "merge-base", "--is-ancestor", base, head) is not None:
+            return base, head
+    return None
+
+
+def _git_materials(current: list[pathlib.Path], base: str, head: str, root: pathlib.Path) -> list[dict[str, str]] | None:
+    """成果物ごとの比較元・差分・現行本文を保存する。作業ツリーの本文が対象commitと違えば作らない。  pyfltr: allow-comment"""
+    contents: list[tuple[str, dict[str, bytes]]] = []
+    for path in current:
+        relative = path.resolve().relative_to(root).as_posix()
+        after = _git(root, "show", f"{head}:{relative}")
+        diff = _git(
+            root,
+            *("-c", "core.quotePath=false", "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--text"),
+            *("--src-prefix=a/", "--dst-prefix=b/", base, head, "--", relative),
+        )
+        if after is None or diff is None or after != path.read_bytes():
+            return None
+        before = _git(root, "show", f"{base}:{relative}") or b""
+        contents.append((relative, {"比較元本文": before, "現行本文": after, "今回差分": diff}))
+    directory = managed_temp.create_managed_temp(managed_temp.READER_MATERIALS_PREFIX)
+    saved: list[dict[str, str]] = []
+    for index, (relative, bodies) in enumerate(contents):
+        files: dict[str, str] = {}
+        for (field, body), kind in zip(bodies.items(), ("base", "head", "diff"), strict=True):
+            target = directory / str(index) / kind / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(body)
+            files[field] = str(target)
+        saved.append(files)
+    return saved
+
+
+def _check_reader_materials(params: Mapping[str, str]) -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+    """reader-fit-reviewの成果物と、`比較資料`が示すファイルを返す。  pyfltr: allow-comment"""
+    current = material_paths("成果物", params["成果物"])
+    shown = check_shown_paths("比較資料", params.get("比較資料", ""))
+    check_shown_paths("未解決事項", params.get("未解決事項", ""))
+    return current, [path for path in shown if path.is_file()]
+
+
+def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = False) -> Mapping[str, str]:
+    """比べる2つのcommitが分かり、資料のファイルがなければ、比較元・差分・現行本文をGitから作る。  pyfltr: allow-comment
+
+    作れない時は、渡された文章をそのまま担当へ渡す。足りない資料は担当が作業ツリーから取る。
+    """
+    current, shown = _check_reader_materials(params)
+    targets = [str(path) for path in current]
+    prepared = {**params, "成果物": targets[0] if len(targets) == 1 else json.dumps(targets, ensure_ascii=False)}
+    comparison = params.get("比較資料", "").strip()
+    if any(path not in current for path in shown):
+        return prepared
+    top = _git(current[0].parent, "rev-parse", "--show-toplevel")
+    if top is None:
+        return prepared
+    root = pathlib.Path(os.fsdecode(top).rstrip("\r\n")).resolve()
+    if not all(path.resolve().is_relative_to(root) for path in current):
+        return prepared
+    commits = _compared_commits(comparison or params.get("修正範囲", ""), root)
+    if commits is None:
+        return prepared
     try:
-        directory = managed_temp.create_managed_temp(managed_temp.READER_MATERIALS_PREFIX)
-        saved = []
-        for index, path in enumerate(materials["paths"]):
-            files = {}
-            destination = directory / str(index)
-            for field, subdir, contents in (
-                ("比較元本文", "base", read_git("show", f"{base}:{path}", missing_ok=True)),
-                ("現行本文", "head", read_git("show", f"{head}:{path}")),
-                (
-                    "今回差分",
-                    "diff",
-                    read_git(
-                        "-c",
-                        "core.quotePath=false",
-                        "diff",
-                        "--no-renames",
-                        "--no-ext-diff",
-                        "--no-textconv",
-                        "--no-color",
-                        "--text",
-                        "--src-prefix=a/",
-                        "--dst-prefix=b/",
-                        base,
-                        head,
-                        "--",
-                        path,
-                    ),
-                ),
-            ):
-                saved_path = destination / subdir / path
-                saved_path.parent.mkdir(parents=True, exist_ok=True)
-                saved_path.write_bytes(contents)
-                files[field] = str(saved_path)
-            if scope := materials.get("判定範囲差分", {}).get(path):
-                files["判定範囲差分"] = scope
-            saved.append(files)
-    except (OSError, managed_temp.ManagedTempError) as error:
-        raise _material_error("比較資料", f"指定コミットの資料を保存できない: {error}", invalid_input=False) from error
-    prepared = {
-        **params,
+        saved = _git_materials(current, *commits, root)
+    except OSError, managed_temp.ManagedTempError:
+        return prepared
+    if saved is None:
+        return prepared
+    scope = f"{_scope_text(params, continuation=continuation)}（比較元: {commits[0]}、対象コミット: {commits[1]}）"
+    if comparison and not comparison.startswith("{"):
+        scope += f"\n委譲元の比較資料: {comparison}"
+    return {
+        **prepared,
         "成果物": json.dumps([row["現行本文"] for row in saved], ensure_ascii=False),
         "比較資料": json.dumps(saved, ensure_ascii=False),
-        "修正範囲": f"{_scope_text(params, continuation=continuation)}（比較元: {base}、対象コミット: {head}）",
+        "修正範囲": scope,
     }
-    _check_reader_materials(prepared, continuation=continuation)
-    return prepared
 
 
 def changed_screens(value: str) -> list[str]:
-    """ui-ux-reviewの入力`変更画面`を、1画面か1種類の通知を1要素とする配列として読む。  pyfltr: allow-comment"""
+    """ui-ux-reviewの入力`変更画面`を、画面か通知の一覧として読む。  pyfltr: allow-comment
+
+    JSONの配列か、全部の行が箇条書きか番号で始まる文章は1項目を1画面とし、ほかの文章は全体で1画面とする。
+    """
+    text = value.strip()
     try:
-        screens = json.loads(value)
-    except json.JSONDecodeError as error:
-        raise ValueError(Check.MISTAKE.explain(f"JSONの配列として読めない: {error}")) from error
-    if not isinstance(screens, list) or not screens or any(not isinstance(item, str) or not item.strip() for item in screens):
-        raise ValueError(Check.MISTAKE.explain("空でない文字列を要素とする空でないJSON配列ではない"))
+        decoded = json.loads(text)
+    except json.JSONDecodeError:
+        lines = [line for line in text.splitlines() if line.strip()]
+        items = [re.sub(r"^\s*(?:[-*+・]|\d+[.)）])\s+", "", line) for line in lines]
+        screens = items if all(item != line for item, line in zip(items, lines, strict=True)) else [text]
+    else:
+        items = decoded if isinstance(decoded, list) else [decoded]
+        screens = [item if isinstance(item, str) else json.dumps(item, ensure_ascii=False) for item in items]
+    if not (screens := [screen.strip() for screen in screens if screen.strip()]):
+        raise ValueError(Check.MISTAKE.explain("画面か通知が1つも書かれていない"))
     return screens
-
-
-def _check_changed_screens(params: Mapping[str, str]) -> None:
-    try:
-        changed_screens(params.get("変更画面", ""))
-    except ValueError as error:
-        raise LaunchInputError(
-            f"ui-ux-reviewの起動入力が不成立です。委譲先は起動していない。`変更画面`: {error}",
-            next_action=(
-                '`変更画面`は1画面か1種類の通知を1要素とするJSON配列で渡す（1画面でも`["/settings（設定を開く）"]`）。'
-                "各要素は画面のパスかURLとその表示状態を出す操作手順、または通知の種類と文面の所在と発火させる条件の文字列とし、"
-                "1つの要素に複数の画面や通知を書かずに`start`を再発行する"
-            ),
-        ) from error
 
 
 WI_DRAFT_REVIEW_STAGE_MATERIALS = {"方針": "方針", "本文": "原稿", "投入不要": "判定の記録"}
@@ -390,42 +270,38 @@ WI_DRAFT_REVIEW_STAGE_MATERIALS = {"方針": "方針", "本文": "原稿", "投�
 def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, str]) -> None:
     role = task_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
     if role == "ui-ux-review":
-        _check_changed_screens(params)
-    if role == "wi-draft-review":
-        stage = params.get("確認段階", "本文")
+        try:
+            changed_screens(params.get("変更画面", ""))
+        except ValueError as error:
+            raise _material_error(
+                "変更画面", str(error), next_action="`変更画面`へ、画面を出す操作か通知の種類を1つ以上書いて再発行する"
+            ) from error
+        check_shown_paths("ユーザー像", params.get("ユーザー像", ""))
+    elif role == "wi-draft-review":
+        stage = params.get("確認段階", "本文").strip()
+        stage = next((item for item in WI_DRAFT_REVIEW_STAGE_MATERIALS if stage.startswith(item)), stage)
         if stage not in WI_DRAFT_REVIEW_STAGE_MATERIALS:
+            stages = "・".join(WI_DRAFT_REVIEW_STAGE_MATERIALS)
             raise _material_error(
                 "確認段階",
-                Check.MISTAKE.explain(f"{'・'.join(WI_DRAFT_REVIEW_STAGE_MATERIALS)}のどれかを指定する。省略時は本文"),
+                Check.MISTAKE.explain(f"{stages}のどれでもない: {stage}"),
+                next_action=f"`確認段階`へ{stages}のどれかを渡して再発行する。省略時は本文",
             )
         name = WI_DRAFT_REVIEW_STAGE_MATERIALS[stage]
         if not params.get(name):
             raise _material_error(name, Check.MISTAKE.explain(f"{stage}段階で必要"))
-        for material in (name, "要求原本", "調査原本", "ユーザー向け部分", "dry-run出力"):
-            if material not in params:
-                continue
-            path = pathlib.Path(params[material])
-            if not path.is_absolute() or not path.is_file():
-                raise _material_error(material, Check.MISTAKE.explain("実在するファイルの絶対パスが必要"))
-            _material_paths(material, params[material])
-        return
-    if role == "exec-review":
+        material_paths(name, params[name])
+        for material in ("要求原本", "調査原本", "ユーザー向け部分", "dry-run出力"):
+            check_shown_paths(material, params.get(material, ""))
+    elif role == "exec-review":
         _check_exec_review_materials(params)
-        return
-    if role == "reader-fit-review":
+    elif role == "reader-fit-review":
         _check_reader_materials(params)
-        return
-    required_files = {
-        "external-write-review": ("文面ファイル",),
-        "bulk-replace-review": ("差分ファイル",),
-        "ui-ux-review": ("ユーザー像",),
-    }
-    for name in required_files.get(role, ()):
-        _material_paths(name, params[name])
-    if role == "external-write-review":
-        evidence = params["根拠の所在"].strip()
-        if evidence.startswith(("/", "`/", "[")) or pathlib.PureWindowsPath(evidence).is_absolute():
-            _material_paths("根拠の所在", evidence, allow_identifiers=True)
+    elif role == "external-write-review":
+        material_paths("文面ファイル", params["文面ファイル"])
+        check_shown_paths("根拠の所在", params["根拠の所在"])
+    elif role == "bulk-replace-review":
+        material_paths("差分ファイル", params["差分ファイル"])
 
 
 def _lane_input_error(name: str, reason: str) -> LaunchInputError:
@@ -532,8 +408,8 @@ def prepare_exec_review_head(document: pathlib.Path, params: Mapping[str, str], 
 
 
 _REVIEW_BASES = ("計画", "CI記録", "WI")
-_REVIEW_BASIS_SEPARATOR = re.compile(r"[、,，､]")
-_REVIEW_WI_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
+_REVIEW_BASIS_SEPARATOR = re.compile(r"[、,，､・\s\[\]\"'`]+")
+_REVIEW_WI_NAME = re.compile(r"(?<![0-9])[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
 _REVIEW_WI_SEPARATOR = re.compile(r"\s*[,、，､;；]\s*|\s+")
 _REVIEW_WI_TARGET = "対象WI:"
 
@@ -542,6 +418,10 @@ _REVIEW_BASIS_INPUTS: dict[str, tuple[str, ...]] = {
     "CI記録": ("CI記録", "修正系列の開始時のHEAD", "原因commitOID"),
     "WI": ("WI記録", "開始時のHEAD"),
 }
+
+
+def _review_bases(value: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(item for item in _REVIEW_BASIS_SEPARATOR.split(value) if item))
 
 
 def _review_basis_error(reason: str) -> LaunchInputError:
@@ -561,13 +441,11 @@ def _review_basis_error(reason: str) -> LaunchInputError:
 
 def _check_review_bases(params: Mapping[str, str]) -> None:
     value = params.get("レビュー基準", "").strip()
-    items = [item.strip() for item in _REVIEW_BASIS_SEPARATOR.split(value)]
+    items = _review_bases(value)
     unknown = [item for item in items if item not in _REVIEW_BASES]
     if not value or unknown:
         shown = "、".join(f"`{item}`" for item in unknown) or "空の値"
         raise _review_basis_error(f"`レビュー基準`に基準名以外の値があります: {shown}")
-    if len(set(items)) != len(items):
-        raise _review_basis_error("`レビュー基準`に同じ基準名が重複しています")
     for basis in items:
         if basis == "WI" and "計画" in items:
             continue
@@ -576,53 +454,43 @@ def _check_review_bases(params: Mapping[str, str]) -> None:
             names = "、".join(f"`{name}`" for name in missing)
             raise _review_basis_error(f"`レビュー基準`の`{basis}`に必要な入力がありません: {names}")
     if "計画" in items:
-        _material_paths("計画", params["計画"])
+        material_paths("計画", params["計画"])
 
 
 def _review_wi_record_error(reason: str) -> LaunchInputError:
     return LaunchInputError(
         f"exec-reviewの起動入力が不成立です: `WI記録`: {reason}。委譲先は起動していない。",
-        next_action=(
-            "`WI記録`の値または絶対パスで渡すUTF-8の記録に、対象のWIのファイル名か絶対パスだけを書く。"
-            "複数の名前は読点か空白で区切る。説明を併記する場合は行頭に `対象WI:` を置いた1行に"
-            "対象のファイル名だけを書き、説明は別の行に置いて `start` を再発行する"
-        ),
+        next_action="`WI記録`へ、対象のWIのファイル名を書いて`start`を再発行する。対象のWIがなければ`記録なし`と書く",
     )
 
 
-def _review_wi_record_names(record: str, *, allow_notes: bool) -> set[str]:
+def _review_wi_record_names(record: str, *, planned: bool) -> set[str]:
+    """`WI記録`が示す対象のWIを返す。  pyfltr: allow-comment
+
+    計画があれば、対象を狭めるのは`対象WI:`の行か、名前だけの列挙に限る。説明の文に出た名前は、参考や除外のこともある。
+    計画がなければ、説明の文に出た名前を全部対象にする。
+    """
     value = record.strip()
     path = pathlib.Path(value)
-    if (
-        "\n" not in value
-        and "\r" not in value
-        and path.is_absolute()
-        and not any(_REVIEW_WI_NAME.fullmatch(pathlib.Path(item).name) for item in _REVIEW_WI_SEPARATOR.split(value))
-    ):
+    if "\n" not in value and path.is_absolute() and not _REVIEW_WI_NAME.search(value):
         if not path.is_file():
             raise _review_wi_record_error(f"通常ファイルを参照できない: {path}")
         try:
             record = path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as error:
             raise _review_wi_record_error(f"記録ファイルをUTF-8で読めない: {path}: {error}") from error
-    if record.strip() == "記録なし":
+    lines = [line.strip() for line in record.splitlines()]
+    targets = "\n".join(line for line in lines if line.startswith(_REVIEW_WI_TARGET))
+    if names := set(_REVIEW_WI_NAME.findall(targets)):
+        return names
+    items = [item for item in _REVIEW_WI_SEPARATOR.split(record.strip()) if item]
+    only_names = all(_REVIEW_WI_NAME.fullmatch(pathlib.Path(item).name) for item in items)
+    if planned and not only_names:
         return set()
-    targets = [
-        line.removeprefix(_REVIEW_WI_TARGET).strip() for line in record.splitlines() if line.startswith(_REVIEW_WI_TARGET)
-    ]
-    if len(targets) > 1:
-        raise _review_wi_record_error(Check.MISTAKE.explain("`対象WI:` の行が重複している"))
-    if targets and not targets[0]:
-        raise _review_wi_record_error(Check.MISTAKE.explain("`対象WI:` の行が空"))
-    names = [
-        path.name if (path := pathlib.Path(item)).is_absolute() else item
-        for item in _REVIEW_WI_SEPARATOR.split(targets[0] if targets else record.strip())
-    ]
-    if any(_REVIEW_WI_NAME.fullmatch(name) is None for name in names):
-        if allow_notes and not targets:
-            return set()
-        raise _review_wi_record_error(Check.MISTAKE.explain("`対象WI:` の行または記録全体がWIファイル名だけの列挙ではない"))
-    return set(names)
+    names = set(_REVIEW_WI_NAME.findall(record))
+    if not names and not planned and not record.strip().startswith("記録なし"):
+        raise _review_wi_record_error(Check.MISTAKE.explain("WIのファイル名が1つもない"))
+    return names
 
 
 def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
@@ -631,18 +499,18 @@ def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
     `WI記録`が計画の関連WIを1件以上名指しするときは部分統合とみなし、計画からは名指ししたWIだけを対象にする。
     `WI記録`の計画にないWIは、計画と併用しても対象へ加える。
     `レビュー基準`が`計画`だけでも、渡された`WI記録`を読む（無視すると部分統合の指定が黙って失われる）。
-    その時、対象を明示しない説明だけの記録は名指しなしとして扱い、計画の全件を対象にする。
+    計画の対象が決まる時、`対象WI:`の行も名前だけの列挙もない説明の記録は、計画の全件を対象にする。
     """
     basis = params.get("レビュー基準")
-    bases = _REVIEW_BASES if basis is None else tuple(item.strip() for item in _REVIEW_BASIS_SEPARATOR.split(basis))
+    bases = _REVIEW_BASES if basis is None else _review_bases(basis)
     planned: set[str] = set()
     if "計画" in bases and (plan := params.get("計画")):
-        for path in _material_paths("計画", plan):
+        for path in material_paths("計画", plan):
             with contextlib.suppress(ActionableError):
                 planned.update(related_wis.plan_related_wis(path.read_text(encoding="utf-8"), path))
     recorded: set[str] = set()
     if ("計画" in bases or "WI" in bases) and (record := params.get("WI記録")):
-        recorded = _review_wi_record_names(record, allow_notes="WI" not in bases)
+        recorded = _review_wi_record_names(record, planned=bool(planned) or "WI" not in bases)
     if planned & recorded:
         return recorded
     return planned | recorded
@@ -654,7 +522,7 @@ def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.
         try:
             if not pathlib.Path(original).is_absolute() or "\n" in original:
                 raise ValueError(Check.MISTAKE.explain("一覧ファイル1件の絶対パスが必要"))
-            originals = _material_paths("評価用WI原本", original)
+            originals = material_paths("評価用WI原本", original)
             return review_contract.read_wi_originals(originals[0], names)
         except ValueError as error:
             raise _material_error("評価用WI原本", Check.MISTAKE.explain(str(error))) from error
@@ -683,61 +551,6 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
             review_contract.contract_text(value)
         except (OSError, ValueError) as error:
             raise _material_error("review_contract", str(error)) from error
-
-
-def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib.Path]) -> None:
-    repository = materials["repository"]
-    paths = materials["paths"]
-    if not isinstance(repository, str) or not pathlib.Path(repository).is_absolute():
-        raise _material_error("比較資料", Check.MISTAKE.explain("repositoryにGit作業ツリーの絶対パスが必要"))
-    if (
-        not isinstance(paths, list)
-        or not paths
-        or any(
-            not isinstance(path, str) or pathlib.Path(path).is_absolute() or ".." in pathlib.Path(path).parts for path in paths
-        )
-    ):
-        raise _material_error("比較資料", Check.MISTAKE.explain("pathsに空でないリポジトリ相対パス配列が必要"))
-    if len(paths) != len(current) or {pathlib.Path(repository) / path for path in paths} != set(current):
-        raise _material_error("比較資料", Check.MISTAKE.explain("pathsが成果物の集合と一致しない"))
-    # 計画別の判定範囲は、委譲元が`git diff`などで保存した差分ファイルをパスごとに任意で受け取る。
-    # 探索担当は読み取り専用のため、契約から帰属を計算させず、保存済みの差分で走査範囲を1通りに決める。
-    scopes = materials.get("判定範囲差分", {})
-    if not isinstance(scopes, dict) or set(scopes) - set(paths) or any(not isinstance(value, str) for value in scopes.values()):
-        raise _material_error(
-            "比較資料",
-            Check.MISTAKE.explain("判定範囲差分にはpathsのリポジトリ相対パスから保存ファイルの絶対パスへのオブジェクトが必要"),
-        )
-    for path, scope in scopes.items():
-        scope_paths = _material_paths("判定範囲差分", scope)
-        if len(scope_paths) != 1:
-            raise _material_error("判定範囲差分", Check.MISTAKE.explain("成果物ごとに1件の差分ファイルが必要"))
-        if error := _patch_target_error(scope_paths[0].read_text(encoding="utf-8"), pathlib.Path(repository) / path):
-            raise _material_error("判定範囲差分", Check.MISTAKE.explain(error))
-    for key in ("base", "head"):
-        revision = materials[key]
-        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{7,40}", revision):
-            raise _material_error("比較資料", Check.MISTAKE.explain(f"{key}にcommitの一意なOIDが必要"))
-        checked = git_command.run(
-            ["rev-parse", "--verify", f"{revision}^{{commit}}"],
-            cwd=repository,
-            capture_output=True,
-            text=True,
-            timeout=PREFLIGHT_TIMEOUT,
-            check=False,
-        )
-        if checked.returncode != 0:
-            raise _material_error("比較資料", Check.MISTAKE.explain(f"{key}のcommitを参照できない: {revision}"))
-    for path in paths:
-        shown = git_command.run(
-            ["show", f"{materials['head']}:{path}"],
-            cwd=repository,
-            capture_output=True,
-            timeout=PREFLIGHT_TIMEOUT,
-            check=False,
-        )
-        if shown.returncode != 0 or shown.stdout != (pathlib.Path(repository) / path).read_bytes():
-            raise _material_error("比較資料", Check.MISTAKE.explain(f"現行本文が指定のheadの内容と一致しない: {path}"))
 
 
 READER_FIT_TARGETS_FORM = "reader-fitの`成果物`は、実在するファイルの絶対パス1件か、重複の無いその空でないJSON配列で渡す"

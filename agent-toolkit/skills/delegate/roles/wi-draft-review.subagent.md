@@ -21,12 +21,14 @@ continuations:
 - instruction: 本文確認
   required: [原稿, 要求原本]
   optional: [起動発話の位置, 調査原本, ユーザー向け部分, dry-run出力, 追加条件の候補, 判定の記録]
-  paths: [原稿, 要求原本, 調査原本, ユーザー向け部分, dry-run出力, 判定の記録]
+  paths: [原稿, 判定の記録]
+  references: [要求原本, 調査原本, ユーザー向け部分, dry-run出力]
   condition: 方針検収と呼び出し元が定める承認条件を満たして本文を起草した後
 - instruction: 再判定せよ
   required: [指摘の扱い]
   optional: [原稿, 方針, ユーザー向け部分, dry-run出力, 要求識別子, 再判定の対象範囲, 追加条件の候補, 判定の記録]
-  paths: [指摘の扱い, 原稿, 方針, ユーザー向け部分, dry-run出力, 判定の記録]
+  paths: [原稿, 方針, 判定の記録]
+  references: [指摘の扱い, ユーザー向け部分, dry-run出力]
   condition: 指摘ごとの扱いを確定した後、または前回の指摘が0件で改稿した後
 ---
 

@@ -67,10 +67,6 @@ async def test_new_request_and_handoff_preserve_required_context(
         for _ in range(2):
             await mcp_tools.send_message(started["session_id"], "現在の作業を続行する")
         assert backend.send_calls == 3
-        document = launch_requests.resolve_task_document_path("exec-review")
-        with pytest.raises(ValueError, match="役割文書が全文再掲"):
-            await mcp_tools.send_message(started["session_id"], document.read_text(encoding="utf-8"))
-        assert backend.send_calls == 3
         _complete(manager.sessions[started["session_id"]])
         successor = await mcp_tools.start(handoff_from=started["session_id"])
         received = manager.sessions[successor["session_id"]].prompt
@@ -307,7 +303,7 @@ async def test_named_continuation_delivers_supplement_once_without_using_it_as_i
             ({**named, "extra_params": {"round": "2", "未宣言": "値"}, "supplement": extra}, "宣言外"),
             (
                 {**named, "extra_params": {"round": "2", "rewrite_map": str(tmp_path / "absent")}, "supplement": extra},
-                "パス入力",
+                "rewrite_map: 通常ファイルを参照できない",
             ),
         )
         for args, reason in rejected:
@@ -497,8 +493,8 @@ async def test_followup_preserves_required_and_updated_inputs(monkeypatch: pytes
         before = backend.send_calls
         for params in (
             {},
-            {"round": "8", "rewrite_map": str(contract) + " 説明"},
-            {"round": "8", "review_contract": str(contract) + " 説明"},
+            {"round": "8", "rewrite_map": str(tmp_path / "missing.json")},
+            {"round": "8", "review_contract": str(tmp_path / "missing.yaml") + " 説明"},
             {"round": "8", "対象HEAD": target_head, "検証結果の返却原本": "relative.md"},
             {"round": "8", "対象HEAD": target_head, "検証結果の返却原本": str(tmp_path / "missing.md")},
         ):
@@ -573,6 +569,7 @@ async def test_continuation_recovery_without_readable_declaration(
             True,
         ),
         ("前回指摘: なし\n差分と直接の影響範囲: 原稿A・Bを改稿\n", True),
+        ("2節の指摘は直した。3節は要求のとおりなので残す\n", False),
     ],
     ids=[
         "same-line",
@@ -581,6 +578,7 @@ async def test_continuation_recovery_without_readable_declaration(
         "no-previous-findings",
         "mixed-requests",
         "missing-identifiers-reach-reviewer",
+        "prose",
     ],
 )
 async def test_wi_policy_review_continues_to_draft_in_same_session(
@@ -637,16 +635,6 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
                     "send_message",
                     {"session_id": session_id, "instruction": "再判定せよ", "extra_params": params},
                 )
-        with pytest.raises(ToolError, match="検収結果が無い"):
-            pathlib.Path(materials["指摘の扱い"]).write_text("- 扱い: 修正済み\n  直した箇所: 2節\n", encoding="utf-8")
-            await mcp_tools.mcp.call_tool(
-                "send_message",
-                {
-                    "session_id": session_id,
-                    "instruction": "再判定せよ",
-                    "extra_params": {"指摘の扱い": materials["指摘の扱い"], "原稿": materials["原稿"]},
-                },
-            )
         assert len(manager.sessions[session_id].followup_prompts) == 1
         for path in draft_paths:
             path.write_text(f"# 改稿した原稿 {path.stem}\n", encoding="utf-8")

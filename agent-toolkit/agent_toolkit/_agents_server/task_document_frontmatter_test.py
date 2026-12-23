@@ -46,11 +46,11 @@ def test_new_role_launches_without_role_name_mapping(tmp_path: Path) -> None:
     assert "対象: 今回の成果物" in prompt and "観点: 参照の到達性" in prompt
     assert 'kind="work-contract"' not in prompt and "引き継ぎ記録先:" not in prompt
     assert (
-        launch_requests.continuation_prompt(prompt, (), instruction="追加確認", extra_params={"追加の対象": "追加成果物"})
+        launch_requests.continuation_prompt(prompt, instruction="追加確認", extra_params={"追加の対象": "追加成果物"})
         == "追加確認\n追加の対象: 追加成果物"
     )
     with pytest.raises(ValueError, match="必須欠落"):
-        launch_requests.continuation_prompt(prompt, (), instruction="追加確認", extra_params={})
+        launch_requests.continuation_prompt(prompt, instruction="追加確認", extra_params={})
 
 
 def test_continuation_rejection_names_required_and_optional_inputs(tmp_path: Path) -> None:
@@ -59,7 +59,7 @@ def test_continuation_rejection_names_required_and_optional_inputs(tmp_path: Pat
     path = _document(tmp_path, "followup-fields", settings)
     _, prompt, _, _ = launch_requests.task_document_request(str(path), {"対象": "成果"})
     with pytest.raises(ActionableError, match="宣言外の項目・行=.*未定義") as rejected:
-        launch_requests.continuation_prompt(prompt, (), instruction="追加確認", extra_params={"未定義": "説明"})
+        launch_requests.continuation_prompt(prompt, instruction="追加確認", extra_params={"未定義": "説明"})
     assert "追加の対象" in rejected.value.next_action
     assert "任意で渡せる項目: 任意の観点" in rejected.value.next_action
 
@@ -184,6 +184,6 @@ def test_legacy_role_rejects_launch_and_keeps_saved_continuation_readable(tmp_pa
         launch_requests.task_document_request(str(path), {"対象プロンプト": "評価対象", "シナリオ": "単発評価"})
     saved_prompt = task_documents.task_prompt_header(path)
     assert (
-        launch_requests.continuation_prompt(saved_prompt, (), instruction="追加確認", extra_params={"対象": "追加"})
+        launch_requests.continuation_prompt(saved_prompt, instruction="追加確認", extra_params={"対象": "追加"})
         == "追加確認\n対象: 追加"
     )
