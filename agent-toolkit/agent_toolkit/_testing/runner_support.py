@@ -7,6 +7,7 @@ import contextlib
 import os
 import pathlib
 import threading
+import time
 from collections.abc import AsyncGenerator, Generator
 from typing import Any, override
 from unittest.mock import AsyncMock, Mock
@@ -93,6 +94,8 @@ class Place:
         """CLIが入っていないengine。  pyfltr: allow-comment"""
         self.waits_for_child = False
         self.takes = True
+        self.skips_backoff = True
+        """実際の常駐と違い、再試行の時刻を待たずに始める。  pyfltr: allow-comment"""
         self.crashes = False
         """会話を始めた後のrunnerを、例外で止める。  pyfltr: allow-comment"""
         self.threads: list[threading.Thread] = []
@@ -105,7 +108,7 @@ class Place:
         if not self.takes or not agents_db.exists():
             return
         with agents_db.connect() as connection:
-            waiting = [row["id"] for row in agents_db.runnable(connection, float("inf"))]
+            waiting = [row["id"] for row in agents_db.runnable(connection, float("inf") if self.skips_backoff else time.time())]
         for agent_id in waiting:
             if not agents_db.held(agents_db.lock_name(agent_id)):
                 self.run(agent_id)

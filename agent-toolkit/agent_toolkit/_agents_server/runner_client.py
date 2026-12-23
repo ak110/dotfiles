@@ -180,7 +180,7 @@ async def start(
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
     launch_kind = cast(state.LaunchKind, mode)
     payload, withheld = await asyncio.to_thread(caller_credentials.split, caller)
-    await asyncio.to_thread(_require_parent_credentials, parent, caller, withheld)
+    await asyncio.to_thread(_require_credentials_of, parent or place.orchestrator, caller, withheld)
     if place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
     engine = await asyncio.to_thread(_first_engine, resolved, launch_kind)
@@ -301,22 +301,23 @@ def refuse_child() -> ActionableError:
     )
 
 
-def _require_parent_credentials(
-    parent: str | None, caller: runtime_environment.CallerContext, withheld: Mapping[str, str]
-) -> None:
-    """親の課金先を決める値が途中のエンジンで失われた時に、子を別の課金先で始めない。  pyfltr: allow-comment"""
-    if parent is None:
+def _require_credentials_of(source: str | None, caller: runtime_environment.CallerContext, withheld: Mapping[str, str]) -> None:
+    """前任か、頼んだ側の担当の課金先を決める値がない時に、新しい会話を別の課金先で始めない。  pyfltr: allow-comment"""
+    if source is None or (agent_id := agents_db.seat(source)) is None:
         return
     with agents_db.connect() as connection:
-        selected = agents_db.agent(connection, parent)
+        selected = agents_db.agent(connection, agent_id)
     if selected is None or not (lost := caller_credentials.lost(json.loads(selected["caller"]), caller, withheld)):
         return
     raise ActionableError(
         Check.OWNER.explain(
-            f"この担当を起動した側のClaudeの認証（{'、'.join(lost)}）がこの担当に届いておらず、"
-            "子が別の課金先で動くため、起動していません"
+            f"担当{agent_id}の課金先を決めるClaudeの認証（{'、'.join(lost)}）が、起動を頼んだセッションになく、"
+            "新しい会話が別の課金先で動くため、起動していません"
         ),
-        next_action="作業を自分で行うか、必要な担当と理由を結果に書いて起動した側へ返す",
+        next_action=(
+            "同じ値を持つセッションから頼む。担当の中から頼んだ時は、作業を自分で行うか、"
+            "必要な担当と理由を結果に書いて起動した側へ返す"
+        ),
     )
 
 
@@ -327,7 +328,8 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
     caller = runtime_environment.current()
     payload, withheld = (None, {}) if caller is None else await asyncio.to_thread(caller_credentials.split, caller)
     if caller is not None:
-        await asyncio.to_thread(_require_parent_credentials, place.parent_id, caller, withheld)
+        for source in (agent_id, place.parent_id or place.orchestrator):
+            await asyncio.to_thread(_require_credentials_of, source, caller, withheld)
     if payload is not None and place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
 
@@ -464,6 +466,17 @@ def _resupplied(agent: sqlite3.Row, environment: Mapping[str, str]) -> dict[str,
     return caller_credentials.resupplied(json.loads(agent["caller"]), environment, runtime_environment.current())
 
 
+def _holds_credentials(agent_id: str) -> bool:
+    with agents_db.connect() as connection:
+        selected = agents_db.agent(connection, agent_id)
+    if selected is None or selected["state"] != "done":
+        return False
+    return (
+        caller_credentials.required(json.loads(selected["caller"]))
+        <= _resupplied(selected, runtime_environment.environment()).keys()
+    )
+
+
 def _stop_requested(agent_id: str) -> bool:
     with agents_db.connect() as connection:
         return agents_db.stop_requested(connection, agent_id)
@@ -564,6 +577,14 @@ async def send(
     message_id = await asyncio.to_thread(_post, agent_id, "send", body, key)
     try:
         response = await _response(message_id, timeout)
+        if (
+            key is None
+            and caller_credentials.MISSING in (response.get("error") or {})
+            and await asyncio.to_thread(_holds_credentials, agent_id)
+        ):
+            # 担当の終わり際に届いた追送は、値を渡せないまま次のrunnerが受ける。終わった後なら渡せる。  # pyfltr: allow-comment
+            message_id = await asyncio.to_thread(_post, agent_id, "send", body)
+            response = await _response(message_id, timeout)
     except TimeoutError:
         # 追送は残っているので失われない。後で配送できなければ、DBに残すこの答えを見て通知が作られる。  # pyfltr: allow-comment
         queued: dict[str, Any] = {

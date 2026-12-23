@@ -662,6 +662,7 @@ async def test_agent_never_changes_who_pays_after_its_process_stops(
         place.ensure()
         await until(lambda: (agents_db.read(agent_id) or {})["status"] == "failed")
         await ended(agent_id)
+        place.skips_backoff = False
         assert len(place.prompts) == 1, "値のない再開で会話を動かした"
         with agents_db.connect() as connection:
             (report,) = agents_db.pending_reports(connection, [agent_id])
@@ -860,3 +861,104 @@ async def test_send_while_waiting_for_a_child_does_not_report_the_waiting_reply(
             reports = agents_db.pending_reports(connection, [agent_id])
     messages = [json.loads(report["body"])["agent_message"] for report in reports]
     assert "待機中: a2-child" not in messages and "渡す間に終わった返答" in messages, messages
+
+
+@pytest.mark.asyncio
+async def test_handoff_never_changes_who_pays(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: False)
+    place.skips_backoff = False
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
+    place.release.set()
+
+    def saved(agent_id: str) -> str:
+        with agents_db.connect() as connection:
+            selected = agents_db.agent(connection, agent_id)
+            assert selected is not None
+            return selected["caller"]
+
+    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+        await ended(agent_id)
+        before = saved(agent_id)
+        place.start_error = RuntimeError("始められない")
+        with pytest.raises(ActionableError):
+            await mcp_tools.start(handoff_from=agent_id)
+        place.start_error = None
+        await ended(agent_id)
+        assert saved(agent_id) == before
+    started = len(place.prompts)
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
+            await mcp_tools.start(handoff_from=agent_id)
+        with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
+            await mcp_tools.send_message(agent_id, "値を持たないセッションから続ける")
+        monkeypatch.setattr(orchestrator_identity, "supervisor_of_agent", lambda _agent: "supervisor")
+        with pytest.raises(ActionableError, match="ANTHROPIC_API_KEY"):
+            await _start_child(manager, caller, agent_id)
+    assert saved(agent_id) == before and len(place.prompts) == started
+
+
+@pytest.mark.asyncio
+async def test_send_that_meets_the_end_of_the_agent_keeps_who_pays(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: False)
+    place.skips_backoff = False
+    closing, proceed = threading.Event(), threading.Event()
+    close = runner.RunnerManager.close
+
+    async def slow_close(self: runner.RunnerManager) -> None:
+        closing.set()
+        await asyncio.to_thread(proceed.wait)
+        await close(self)
+
+    monkeypatch.setattr(runner.RunnerManager, "close", slow_close)
+    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value") as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+        place.release.set()
+        await asyncio.to_thread(closing.wait)
+        sending = asyncio.create_task(mcp_tools.send_message(agent_id, "続けて"))
+        with agents_db.connect() as connection:
+            await until(lambda: agents_db.open_requests(connection, agent_id))
+        proceed.set()
+        assert (await sending)["delivery"] == "reply_started"
+        await ended(agent_id)
+    assert len(place.prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_send_during_a_failed_handoff_continues_with_the_previous_credentials(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """交代を頼んだ側の値を、戻した前の会話の続きに使わない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(caller_credentials.claude_settings, "managed", lambda: False)
+    place.skips_backoff = False
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda _predecessor, **_options: "前任からの引き継ぎ")
+    place.release.set()
+    paid: list[str | None] = []
+    resume = runner.RunnerManager.send_message
+
+    async def record(self: runner.RunnerManager, *arguments: Any, **options: Any) -> Any:
+        paid.append(runtime_environment.environment().get("ANTHROPIC_API_KEY"))
+        return await resume(self, *arguments, **options)
+
+    async def refuse(self: runner.RunnerManager, *_arguments: Any, **_options: Any) -> Any:
+        with agents_db.connect() as connection:
+            assert agents_db.post(connection, agent_id, "send", {"prompt": "続けて"}) is not None
+        raise RuntimeError("始められない")
+
+    monkeypatch.setattr(runner.RunnerManager, "send_message", record)
+    monkeypatch.setattr(runner.RunnerManager, "start_handoff", refuse)
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await _start(manager, caller, _Legacy()))["session_id"]
+        await ended(agent_id)
+    async with conversation(tmp_path, monkeypatch, ANTHROPIC_API_KEY="dummy-value"):
+        with pytest.raises(ActionableError):
+            await mcp_tools.start(handoff_from=agent_id)
+        await ended(agent_id)
+        place.ensure()
+        await until(lambda: len(place.prompts) == 2)
+        await ended(agent_id)
+    assert paid == [None]

@@ -63,6 +63,7 @@ POLL_SECONDS = 0.2
 SAVE_SECONDS = 2.0
 """進み具合を保存する最短の間隔。出来事ごとに書くと、担当の数だけDBの書き込みが増える。  pyfltr: allow-comment"""
 MAX_FAILURES = 5
+HANDOVER_SECONDS = 30.0
 _REGISTERED_FIELDS = (
     "startup_profile",
     "model_override_record",
@@ -86,7 +87,7 @@ _WITHOUT_CREDENTIALS = (
     "値はDBに残さないため、起動した側から受け取れない再開では使えない。別の課金先へ替えずに止めた"
 )
 _WITHOUT_CREDENTIALS_NEXT = (
-    "同じ値を持つセッションから`send_message`で続きを頼む。値を持つセッションがなければ、新しい担当を起動する"
+    "同じ値を持つセッションから`send_message`で同じ依頼を送り直す。値を持つセッションがなければ、新しい担当を起動する"
 )
 _LOST_START = "起動の途中で担当のプロセスが止まり、依頼が始まったかを確かめられないため、送り直していない"
 
@@ -242,6 +243,8 @@ class Runner:
         self.tasks: dict[int, asyncio.Task[None]] = {}
         self.gone = asyncio.Event()
         self.closing = False
+        self.yields = False
+        """交代を取り消したか、値がなくて断ったか。残りの依頼は、正しい値で始める次のrunnerに任せる。  pyfltr: allow-comment"""
         self.answers: dict[int, dict[str, Any]] = {}
         """中断と破棄の返答。担当の状態と同じ書き込みで確定するまで預かる。  pyfltr: allow-comment"""
         self.returned_turn: int | None = None
@@ -353,9 +356,12 @@ class Runner:
         delivery_class.mark(error, delivery_class.REJECTED)
         return error
 
+    def _refusal(self, error: ActionableError) -> dict[str, Any]:
+        return {**error_payload(error), caller_credentials.MISSING: self.absent}
+
     async def _start(self, message_id: int, launch: Mapping[str, Any]) -> None:
         if (refused := self._missing_credentials()) is not None:
-            self._close({message_id: {"error": error_payload(refused)}})
+            self._close({message_id: {"error": self._refusal(refused)}})
             return
         agents_db.take(self.connection, message_id, self.run_id)
         token = admission.CALLER_GONE.set(self.gone)
@@ -407,7 +413,7 @@ class Runner:
         previous = self.conv_id
         assert previous is not None
         if (refused := self._missing_credentials()) is not None:
-            self._revert(message_id, body, error_payload(refused))
+            self._revert(message_id, body, self._refusal(refused))
             return
         agents_db.take(self.connection, message_id, self.run_id)
         token = admission.CALLER_GONE.set(self.gone)
@@ -437,13 +443,15 @@ class Runner:
             answers={message_id: {"error": error}},
             **body["previous"],
         )
+        self.yields = True
         self.agent = agents_db.agent(self.connection, self.agent_id) or self.agent
 
     async def _send(self, message_id: int, body: Mapping[str, Any]) -> None:
         self._restore()
         assert self.conv_id is not None
         if (refused := self._missing_credentials()) is not None:
-            agents_db.answer(self.connection, message_id, {"error": error_payload(refused)})
+            self.yields = True
+            agents_db.answer(self.connection, message_id, {"error": self._refusal(refused)})
             return
         self._settle()
         session = self.session
@@ -564,6 +572,8 @@ class Runner:
                     work = self._start(request["id"], body)
                 case "replace":
                     work = self._replace(request["id"], body)
+                case "send" | "effort" if self.yields:
+                    continue
                 case "effort" if not starting and not self.closing and not self._busy("send") and not self._busy("effort"):
                     work = self._effort(request["id"], body)
                 case "send" if not starting and not self.closing and not self._busy("send") and not self._busy("effort"):
@@ -725,7 +735,7 @@ class Runner:
         if session is not None and not session.result_available:
             return False
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
-        if waiting and not self.closing:
+        if waiting and not self.closing and not self.yields:
             if session is not None:
                 self.finish(session)
             return False
@@ -744,6 +754,11 @@ class Runner:
 
 
 def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
+    if withheld:
+        # 終わりかけのrunnerがロックを放すまで待つ。待たずに終わると、渡された値がなくなる。  # pyfltr: allow-comment
+        deadline = time.monotonic() + HANDOVER_SECONDS
+        while agents_db.held(agents_db.lock_name(agent_id)) and time.monotonic() < deadline:
+            time.sleep(POLL_SECONDS)
     with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect() as connection:
         if handle is None:
             return 0

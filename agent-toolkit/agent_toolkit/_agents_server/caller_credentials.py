@@ -25,6 +25,8 @@ from agent_toolkit._common import (
 
 SETTINGS = "--settings"
 """起動引数`--settings`のJSONを、環境変数と並べて渡す時の名前。  pyfltr: allow-comment"""
+MISSING = "missing_credentials"
+"""値がないために断った返答の印。値を持つ側が送り直せるかの判定に使う。  pyfltr: allow-comment"""
 _OAUTH = "CLAUDE_CODE_OAUTH_TOKEN"
 _CREDENTIAL_WORDS = frozenset({"auth", "authorization", "cookie", "cookies", "credential", "credentials", "jwt", "pass", "pat"})
 _PLAIN_NAMES = frozenset({"PWD", "OLDPWD", "SSH_AUTH_SOCK"})
@@ -89,14 +91,27 @@ def resupplied(
 
 
 def lost(saved: Mapping[str, Any], caller: runtime_environment.CallerContext, withheld: Mapping[str, str]) -> list[str]:
-    """親の課金先を決めた値のうち、親の中から子を起動する側に届いていないものの名前を返す。  pyfltr: allow-comment
+    """前の会話か親の課金先を決めた値のうち、新しい会話を頼む側が持たないものの名前を返す。  pyfltr: allow-comment
 
     接続を設定したホストでは、子の接続を設定から選び直すため、値を要しない。
     """
     if claude_settings.managed():
         return []
-    present = {*withheld, *([SETTINGS] if caller.parent_settings else [])}
-    return sorted(required(saved) - present)
+    missing = required(saved).difference(withheld)
+    if SETTINGS in missing and _names_authentication(caller):
+        missing -= {SETTINGS}
+    return sorted(missing)
+
+
+def _names_authentication(caller: runtime_environment.CallerContext) -> bool:
+    """設定ファイルが課金先を決めるかを返す。担当のClaudeは、受けたJSONをファイルにして持つ。  pyfltr: allow-comment"""
+    settings = _settings(caller)
+    if settings is None or settings.startswith("{"):
+        return False
+    try:
+        return _authenticates(_parsed(pathlib.Path(settings).read_text(encoding="utf-8")))
+    except OSError, UnicodeError:
+        return False
 
 
 def _plain_routing(name: str) -> bool:
