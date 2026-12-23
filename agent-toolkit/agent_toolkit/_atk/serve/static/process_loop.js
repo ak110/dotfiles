@@ -859,6 +859,7 @@ async function refresh() {
   try {
     const page = await fetchPage(null, REFRESH_SIZE);
     if (current !== generation || loading) return;
+    recordUpdateSuccess(SCREEN, "refresh");
     if ((page.host ?? "") !== shownHost || !acceptable(page)) {
       switchHost(wantedHost ?? page.host);
       return;
@@ -876,7 +877,6 @@ async function refresh() {
     transcript.append(renderEvents(fresh));
     newest = fresh.at(-1).position;
     if (followingTail) followTail();
-    recordUpdateSuccess(SCREEN, "refresh");
   } catch (error) {
     if (current === generation) setDisplayedReadError(SCREEN, "refresh", error.message, refresh);
   } finally {

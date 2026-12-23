@@ -345,7 +345,7 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_lost_connection_notice_is_readable(
+async def test_lost_connection_notice_is_readable_and_clears_without_new_utterances(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
@@ -361,6 +361,8 @@ async def test_lost_connection_notice_is_readable(
         notice = page.locator("#update-status")
         await expect(notice).to_contain_text("から応答がありませんでした。", timeout=15_000)
         await expect(notice).not_to_contain_text("fetch")
+        await page.unroute(pattern)
+        await expect(notice).to_be_hidden(timeout=15_000)
 
 
 @pytest.mark.asyncio(loop_scope="session")
