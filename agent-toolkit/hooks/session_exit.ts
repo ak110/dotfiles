@@ -1,4 +1,5 @@
-import type { EngineInterface, On } from "claude-code";
+import type { EngineInterface, On, PromptOrigin } from "claude-code";
+import { exitCancelledNotice } from "./automated_message.ts";
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 
@@ -75,11 +76,41 @@ async function completeAndExit(
   }
 }
 
+// 人か別のセッションが、担当に扱わせるために送った入力。バックグラウンドの完了通知などを含めると、 pyfltr: allow-comment
+// 終了を要求した無人のセッションが、通知のたびに終わらずに残る。 pyfltr: allow-comment
+const INPUT_ORIGINS: ReadonlySet<PromptOrigin["kind"]> = new Set([
+  "composer", "bridge", "sdk", "peer", "peer-send-message", "projects-relay", "channel", "coordinator", "slack-ping",
+]);
+
+async function pendingExit($: EngineInterface): Promise<string | undefined> {
+  const request = await statePath($, await $.session.id(), "request");
+  if (!request) return undefined;
+  try {
+    return await $.fs.read(request) === "requested" ? request : undefined;
+  } catch (error) {
+    if (isMissing(error)) return undefined;
+    throw error;
+  }
+}
+
 export function register(on: On): void {
   let inputSequence = 0;
+  let exitCancellations = 0;
   on("prompt.submit", { text: /^/ }, async ($, e, next) => {
     inputSequence++;
     await cancelCompletion($, await completionPath($));
+    if (INPUT_ORIGINS.has(e.origin.kind)) {
+      exitCancellations++;
+      try {
+        const request = await pendingExit($);
+        if (request) {
+          await $.fs.write(request, "consumed");
+          $.ui.toast(exitCancelledNotice);
+        }
+      } catch {
+        // 取り消しに失敗しても、届いた入力は必ず担当へ渡す。 pyfltr: allow-comment
+      }
+    }
     return next(e);
   });
   on("turn.start", { turnId: /^/ }, async ($, e, next) => {
@@ -91,24 +122,17 @@ export function register(on: On): void {
   });
   on("turn.complete", async ($, e, next) => {
     const sequence = inputSequence;
+    const cancellations = exitCancellations;
     const result = await next(e);
     if (e.agentId !== undefined) return result;
-    const sessionId = await $.session.id();
-    const request = await statePath($, sessionId, "request");
-    if (!request) return result;
-    let content: string;
-    try {
-      content = await $.fs.read(request);
-    } catch (error) {
-      if (isMissing(error)) content = "consumed";
-      else throw error;
-    }
-    if (content !== "requested") {
-      await completeAndExit($, sessionId, e.isAborted, () => inputSequence === sequence);
+    const request = await pendingExit($);
+    if (!request) {
+      await completeAndExit($, await $.session.id(), e.isAborted, () => inputSequence === sequence);
       return result;
     }
     await $.fs.write(request, "consumed");
-    await $.command.run({ command: "exit" });
+    if (e.isAborted || exitCancellations !== cancellations) $.ui.toast(exitCancelledNotice);
+    else await $.command.run({ command: "exit" });
     return result;
   });
 }

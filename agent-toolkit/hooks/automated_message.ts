@@ -32,6 +32,8 @@ export const compactionRequestNotices = {
   reserved: "圧縮を予約しました。完了ではないため、現在のターンを終え、ホストから圧縮結果が届くのを待ってください。",
 };
 
+export const exitCancelledNotice = "セッションの自動終了を取り消しました。";
+
 export function uiRequestCleanupNotice({ error }: { error: string }): string {
   const characters = Array.from(error);
   const diagnostic = characters.length > 400 ? characters.slice(0, 400).join("") + "（残りは省略）" : error;
