@@ -84,6 +84,9 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
 5. 初回候補: 判断がまだない工程、利用許可を変えて判断が古くなった工程、判断の候補がすべて許可外の工程では、初回候補を使う。
    初回候補に無い既定の系列も、同じく末尾に補う
 
+レビュー（`review_model`・`review_fast_model`）、軽い雑務（`chores_fast_model`）、執筆（`write_model`）では、4と5の候補に残る`agy:gemini-4-hydrogen`を、同じeffortの`agy:gemini-helium`として扱う。
+Hydrogenを使い続けるには、`atk config set review_models agy:gemini-4-hydrogen/medium`のように、1から3のどれかで指定する。
+
 特定のモデルを使わせたいときは、委譲の依頼でそのモデルを指定する（手順は[ユーザー指定による上書き](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)を参照）。
 
 初回候補は、以前に`atk config set`で保存した工程別の候補列（共有設定を含む）があればそれを参考値とし、なければ次の値を使う。
