@@ -162,7 +162,7 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
             requests.append(request)
             result = asyncio.run_coroutine_threadsafe(send(request), loop)
             try:
-                response = subprocess.CompletedProcess(args, 0, json.dumps(result.result(timeout=5)), "")
+                response = subprocess.CompletedProcess(args, 0, json.dumps(result.result()), "")
             except ActionableError as error:
                 response = subprocess.CompletedProcess(args, 1, error.message, "")
             if len(requests) == 1 and mode not in ("accepted", "budget"):

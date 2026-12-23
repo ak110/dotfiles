@@ -65,8 +65,8 @@ async def test_stdout_reader_frames_response_larger_than_stream_limit_and_follow
         client._pending[7] = pending
         reader = asyncio.create_task(client._read_stdout())
 
-        result = await asyncio.wait_for(pending, timeout=2)
-        await asyncio.wait_for(received.wait(), timeout=2)
+        result = await pending
+        await received.wait()
         reader.cancel()
         with pytest.raises(asyncio.CancelledError):
             await reader

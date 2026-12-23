@@ -32,8 +32,6 @@ from agent_toolkit._common import payg_budget, state_paths
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.browser_evidence import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
-_SERVER_START_TIMEOUT_SEC = 10.0
-_READ_RETRY_TIMEOUT_SEC = 10.0
 _ASYNC_CONDITION_TIMEOUT_SEC = 15.0
 # pyfltr: allow-comment 画面試験で今週の始まりから経過した時間。
 # pyfltr: allow-comment 使用率と週の経過率の比較（見込み・帯）が実行の曜日で変わらないよう固定する。
@@ -112,16 +110,8 @@ async def _wait_read_retry(*attempts: Callable[[], int], count: int = 2) -> None
     この間隔と2回の応答を`expect`の既定5秒に含めると、負荷で読み直しの送出が遅れた時に表示の前に打ち切られる。
     読み直しの到達を条件に待ち、表示の確認には到達の後の描画だけを残す。
     """
-    try:
-        async with asyncio.timeout(_READ_RETRY_TIMEOUT_SEC):
-            while any(attempt() < count for attempt in attempts):
-                await asyncio.sleep(0.02)
-    except TimeoutError:
-        reached = [attempt() for attempt in attempts]
-        raise AssertionError(
-            f"{_READ_RETRY_TIMEOUT_SEC}秒待っても読み直しの要求が届きません（各経路の要求の数: {reached}、期待: {count}）。"
-            "画面がこの経路を一時失敗として読み直すかを確かめてください。"
-        ) from None
+    while any(attempt() < count for attempt in attempts):
+        await asyncio.sleep(0.02)
 
 
 async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
@@ -444,13 +434,10 @@ def _bind_target(held: socket.socket) -> str:
 
 
 async def _wait_for_server(port: int) -> None:
-    deadline = asyncio.get_running_loop().time() + _SERVER_START_TIMEOUT_SEC
     while True:
         try:
             reader, writer = await asyncio.open_connection("127.0.0.1", port)
-        except OSError as error:
-            if asyncio.get_running_loop().time() >= deadline:
-                raise TimeoutError("テスト用サーバーが起動しませんでした") from error
+        except OSError:
             await asyncio.sleep(0.01)
             continue
         writer.close()

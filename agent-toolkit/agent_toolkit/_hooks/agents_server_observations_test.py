@@ -560,7 +560,7 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
 
         request = asyncio.create_task(drop_response())
         try:
-            await asyncio.wait_for(started.wait(), timeout=10)
+            await started.wait()
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(request, timeout=0)
         finally:

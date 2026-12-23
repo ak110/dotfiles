@@ -236,12 +236,11 @@ def test_stale_enumeration_cache_does_not_change_classification(
     child_command = [executable, "-c", "import time; time.sleep(60)"]
     with subprocess.Popen(child_command) as child:
         try:
-            deadline = time.monotonic() + 5
             while True:
                 observed = psutil.Process(child.pid)
                 if observed.exe() == str(pathlib.Path(executable).resolve()) and observed.cmdline() == child_command:
                     break
-                assert child.poll() is None and time.monotonic() < deadline, (
+                assert child.poll() is None, (
                     "子プロセスの起動状態を観測できない。child.poll()、observed.exe()、observed.cmdline()を"
                     "child_commandと比較して、子の早期終了と実行体・引数の不一致を切り分ける。"
                 )

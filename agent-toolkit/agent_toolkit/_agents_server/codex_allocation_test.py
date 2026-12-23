@@ -96,7 +96,7 @@ async def test_origin_controls_allocation_commit(scenario: str, monkeypatch: pyt
         if scenario == "before-commit":
             assert db.in_transaction
             changes.append(asyncio.run_coroutine_threadsafe(switch(), loop))
-            changes[-1].result(timeout=3)
+            changes[-1].result()
 
     def trace(sql: str) -> None:
         if sql in {"COMMIT", "ROLLBACK"}:

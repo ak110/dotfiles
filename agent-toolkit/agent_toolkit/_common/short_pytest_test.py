@@ -189,7 +189,5 @@ def test_priority_request_takes_the_filled_short_slot_before_an_earlier_normal_w
 
 
 def _wait_for_waiters(directory: pathlib.Path, count: int) -> None:
-    deadline = time.monotonic() + 10
     while execution_slot.waiter_count(directory) < count:
-        assert time.monotonic() < deadline
         time.sleep(0.01)

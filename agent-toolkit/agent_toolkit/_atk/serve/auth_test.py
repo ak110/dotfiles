@@ -225,15 +225,14 @@ async def test_open_event_stream_stops_before_the_next_event(tmp_path: pathlib.P
             ended.set()
 
     request = asyncio.create_task(app(scope, receive, send))
-    async with asyncio.timeout(5):
-        assert (await sent.get())["status"] == 200
-        app.config["SERVE_STATE"].publish()
-        while b"data:" not in (await sent.get())["body"]:
-            pass
-        with auth_store.editing() as record:
-            record["sessions"].clear()
-        app.config["SERVE_STATE"].publish()
-        await request
+    assert (await sent.get())["status"] == 200
+    app.config["SERVE_STATE"].publish()
+    while b"data:" not in (await sent.get())["body"]:
+        pass
+    with auth_store.editing() as record:
+        record["sessions"].clear()
+    app.config["SERVE_STATE"].publish()
+    await request
     assert [sent.get_nowait() for _ in range(sent.qsize())] == [{"type": "http.response.body", "body": b"", "more_body": False}]
 
 

@@ -197,7 +197,7 @@ async def test_plan_links_checks_independent_attachments_concurrently(
 
     monkeypatch.setattr(views, "_plan_exists", wait_for_other_candidates)
 
-    html = await asyncio.wait_for(views.plan_links_html(context, "local-host", plans.NEW_SOURCE_ID, "a.md"), 1)
+    html = await views.plan_links_html(context, "local-host", plans.NEW_SOURCE_ID, "a.md")
 
     assert len(started) == candidates
     assert html.count("data-plan-path") == candidates

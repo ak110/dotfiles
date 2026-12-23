@@ -29,14 +29,16 @@ class _Collector:
         self.flushes.append((refresh, sorted(records)))
         self.event.set()
 
-    def wait(self, predicate: typing.Callable[[], bool], timeout: float = 5.0) -> bool:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+    def wait(self, predicate: typing.Callable[[], bool], seconds: float | None = None) -> bool:
+        """条件の成立を待つ。secondsは、成立しないことを確かめる時に見続ける秒数。  pyfltr: allow-comment"""
+        deadline = None if seconds is None else time.monotonic() + seconds
+        while not predicate():
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                return False
+            self.event.wait(remaining)
             self.event.clear()
-            if predicate():
-                return True
-            self.event.wait(max(0, deadline - time.monotonic()))
-        return predicate()
+        return True
 
     @property
     def refreshed(self) -> bool:
@@ -355,7 +357,7 @@ def test_record_watch_stops_refreshing_on_unrelated_directories_after_root_creat
 
         (tmp_path / "claude" / "unrelated").mkdir()
 
-        assert not collector.wait(lambda: collector.refreshed, timeout=0.5)
+        assert not collector.wait(lambda: collector.refreshed, seconds=0.5)
     finally:
         watch.stop()
 

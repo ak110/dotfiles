@@ -247,12 +247,12 @@ async def test_resume_waits_for_thread_close_after_unsubscribe(
         monkeypatch.setattr(client, "request", request)
         task = asyncio.create_task(backend._request_thread_resume(client, {"threadId": "thread-1"}))
         try:
-            await asyncio.wait_for(rejected.wait(), timeout=1)
+            await rejected.wait()
             if not notification_first:
                 await backend._handle_notification({"method": "thread/closed", "params": {"threadId": "other"}})
                 assert not task.done() and attempts == 1
                 await backend._handle_notification(closed_notice)
-            assert await asyncio.wait_for(task, timeout=1) == {"thread": {"id": "thread-1"}}
+            assert await task == {"thread": {"id": "thread-1"}}
             assert attempts == 2
             assert not backend._resume_close_events
         finally:

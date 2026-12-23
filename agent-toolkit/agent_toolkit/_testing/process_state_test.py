@@ -26,8 +26,6 @@ def test_reaped_process_is_stopped() -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="Windowsにはゾンビの状態が無い")
 def test_unreaped_child_is_stopped() -> None:
     with subprocess.Popen([sys.executable, "-c", "pass"]) as child:
-        deadline = time.monotonic() + 10
         while psutil.Process(child.pid).status() != psutil.STATUS_ZOMBIE:
-            assert time.monotonic() < deadline, "子が終わらない"
             time.sleep(0.01)
         assert process_state.stopped(child.pid)

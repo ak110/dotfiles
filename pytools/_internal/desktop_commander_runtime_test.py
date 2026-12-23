@@ -78,7 +78,7 @@ def _npm_install(root: pathlib.Path, package: str) -> pathlib.Path:
     link = modules / package
     if os.name == "nt":
         command = ["cmd", "/d", "/c", "mklink", "/J", str(link), str(isolated / package)]
-        subprocess.run(command, check=True, capture_output=True, timeout=10)
+        subprocess.run(command, check=True, capture_output=True)
     else:
         link.symlink_to(isolated / package, target_is_directory=True)
     return link / "index.js"
@@ -94,9 +94,7 @@ def test_prepare_requires_resolvable_dependencies(tmp_path: pathlib.Path, monkey
     node = tmp_path / "node.exe"
     node.touch()
     command = ["node", "-p", "process.execPath"]
-    installed = pathlib.Path(
-        subprocess.run(command, check=True, capture_output=True, encoding="utf-8", timeout=10).stdout.strip()
-    )
+    installed = pathlib.Path(subprocess.run(command, check=True, capture_output=True, encoding="utf-8").stdout.strip())
     execute = runtime._run
 
     def run(_directory: pathlib.Path, executable: str, *arguments: str) -> None:

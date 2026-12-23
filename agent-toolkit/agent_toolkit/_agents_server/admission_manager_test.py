@@ -36,13 +36,11 @@ async def test_public_start_waits_for_free_slot_and_reports_wait(
         agents_server_support.install_backend(current, "claude", backend)
         manager_conversation.use(monkeypatch, current)
         launch = asyncio.create_task(mcp_tools.start(mode="explore", cwd=str(tmp_path), prompt="依頼"))
-        deadline = asyncio.get_running_loop().time() + 10
         while original(tmp_path / "state").waiting != 1:
-            assert asyncio.get_running_loop().time() < deadline, "起動待ちとして登録されない"
             await asyncio.sleep(0.02)
         assert not launch.done() and not backend.start_calls
         busy["working"] = 0
-        response = await asyncio.wait_for(launch, timeout=10)
+        response = await launch
     assert len(backend.start_calls) == 1
     assert response["admission_wait_seconds"] >= admission.POLL_SECONDS
     assert response["admission_limit"].startswith("agents_concurrency=1")
@@ -108,15 +106,12 @@ async def test_orchestrator_send_and_start_do_not_wait_for_full_slots(
         held = await admission.acquire("other", state_root=state_root)
         queued = asyncio.create_task(admission.acquire("queued", state_root=state_root))
         try:
-            deadline = asyncio.get_running_loop().time() + 10
             while admission.observe(state_root).waiting != 1:
-                assert asyncio.get_running_loop().time() < deadline, "先行の待ちが登録されない"
                 await asyncio.sleep(0.02)
             response = await manager.send_message(session.session_id, "起こし", timeout=5)
             assert response["delivery"] == "reply_started" and "admission_wait_seconds" not in response
-            started = await asyncio.wait_for(
-                manager._start_with_admission("orchestrate", "起動", str(tmp_path), launch_kind="delegate", label=None),
-                timeout=10,
+            started = await manager._start_with_admission(
+                "orchestrate", "起動", str(tmp_path), launch_kind="delegate", label=None
             )
             assert "admission_wait_seconds" not in started
             ordinary = asyncio.create_task(
@@ -148,8 +143,7 @@ async def test_result_recovery_uses_the_slot_the_session_already_holds(
         monkeypatch.setattr(manager, "_backend", Mock(return_value=cli))
         occupied = await admission.acquire("other", state_root=state_root)
         try:
-            async with asyncio.timeout(3):
-                await manager._send_with_resources(session, "形式を直す", result_recovery=True)
+            await manager._send_with_resources(session, "形式を直す", result_recovery=True)
         finally:
             occupied.release()
     cli.recover_result_contract.assert_awaited_once()

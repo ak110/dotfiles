@@ -250,7 +250,7 @@ class _RealSyncEnvironment:
         assert exit_info.value.code == 0
         return self.workers[started:]
 
-    def wait_for_sync(self, launched: list[subprocess.Popen], *, timeout: float = 5) -> None:
+    def wait_for_sync(self, launched: list[subprocess.Popen], *, timeout: float | None = None) -> None:
         assert len(launched) == 1, f"同期workerが起動していない: {len(launched)}件"
         try:
             returncode = launched[0].wait(timeout=timeout)

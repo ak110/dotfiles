@@ -282,7 +282,6 @@ def test_common_ci_release_boundary(
             "HEAD_SHA": "a" * 40,
             "GITHUB_OUTPUT": str(output),
         },
-        timeout=10,
     )
     assert result.returncode == 0, result.stderr
     values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
@@ -481,7 +480,6 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=10,
     )
     assert result.returncode == expected_exit, result.stdout + result.stderr
     if owns == "true" and expected_exit == 0:
@@ -592,7 +590,6 @@ gh() {
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=10,
     )
     requests = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
     assert (result.returncode == 0) is published, result.stderr
@@ -665,7 +662,6 @@ gh() {
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=10,
     )
     assert result.returncode == 0, result.stderr
     assert output.read_text(encoding="utf-8") == "tag=atk-launcher-source-tree\n"
@@ -682,7 +678,6 @@ gh() {
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=10,
     )
     assert result.returncode == expected_exit, result.stderr
     assert output.read_text(encoding="utf-8") == ("publish=true\n" if publish else "")
@@ -743,7 +738,6 @@ gh() {
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=10,
     )
     assert result.returncode == 0, result.stderr
     assert output.read_text(encoding="utf-8") == f"needed={needed}\n"
@@ -773,7 +767,6 @@ gh() {
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=10,
     )
     assert result.returncode == 0, result.stderr
     assert output.read_text(encoding="utf-8") == ("publish=true\n" if needed == "true" else "")

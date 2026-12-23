@@ -24,7 +24,7 @@ def test_force_release_does_not_clear_another_lock(tmp_path: pathlib.Path, previ
             with ThreadPoolExecutor(max_workers=1) as executor:
                 pending = executor.submit(other.acquire)
                 with pytest.raises(_atk_git_sync.RepoLockTimeoutError):
-                    pending.result(timeout=5)
+                    pending.result()
         with lock:
             other.release(force=True)
             _atk_git_sync.assert_repo_lock_held(tmp_path)

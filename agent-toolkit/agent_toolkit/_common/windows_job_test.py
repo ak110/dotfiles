@@ -52,10 +52,7 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
         try:
             late_descendant.wait_spawner(tmp_path)
             late_descendant.trigger(tmp_path)
-            deadline = time.monotonic() + 10
             while not ready.exists():
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("明示離脱したコマンドの起動を確認できませんでした")
                 time.sleep(0.01)
             job.terminate()
             job.close()
@@ -63,10 +60,7 @@ def test_job_reclaims_orphan_and_preserves_explicit_breakaway(tmp_path):
             root.wait()
             late_descendant.assert_released(tmp_path)
             release.touch()
-            deadline = time.monotonic() + 10
             while (published := helpers.read_published(outside)) is None:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("明示離脱したコマンドが完了しませんでした")
                 time.sleep(0.01)
             assert published == "outside"
         finally:

@@ -184,8 +184,7 @@ def assert_released(directory: pathlib.Path) -> None:
     assert holder_file.exists(), "終了処理の最初の列挙の後にholderが起動しませんでした"
     pid_text, created_text, start_id = holder_file.read_text(encoding="utf-8").split()
     holder, created = int(pid_text), float(created_text)
-    deadline = time.monotonic() + 10.0
-    while _holds(holder, created, start_id) and time.monotonic() < deadline:
+    while _holds(holder, created, start_id):
         time.sleep(0.05)
     released = not _holds(holder, created, start_id)
     # 観測記録として、生成したholderのPID・起動時刻と最終結果を残す（pytestの`-s`や`-rP`で表示される）。

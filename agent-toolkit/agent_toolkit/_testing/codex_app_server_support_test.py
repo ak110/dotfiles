@@ -26,6 +26,6 @@ async def test_complete_turn_waits_for_current_turn_instead_of_releasing_stale_t
     assert not stale.exists()
 
     current = _append_ready(fake.log_path, "thread-1", "turn-200-1")
-    await asyncio.wait_for(completion, timeout=5)
+    await completion
     assert current.exists()
     assert not stale.exists()

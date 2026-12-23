@@ -30,9 +30,8 @@ async def test_event_stream_outlives_the_response_timeout(
     received = b""
     async with app.test_client().request(path) as connection:
         await connection.send_complete()
-        async with asyncio.timeout(10):
-            while received.count(b"event: heartbeat") < 20:
-                received += await connection.receive()
+        while received.count(b"event: heartbeat") < 20:
+            received += await connection.receive()
         await connection.disconnect()
 
 

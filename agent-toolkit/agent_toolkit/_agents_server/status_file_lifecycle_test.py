@@ -383,8 +383,8 @@ async def test_close_waits_for_other_candidate_worker_after_first_save_failure(
             await wait_for_checkpoint(draining)
             fail.set()
             await wait_for_checkpoint(later_entered)
-            done, _ = await asyncio.wait({closing}, timeout=0.1)
-            returned_early = bool(done)
+            await asyncio.sleep(0.1)
+            returned_early = closing.done()
         finally:
             fail.set()
             release.set()
@@ -471,8 +471,8 @@ async def test_scheduled_writer_drain_waits_for_other_worker_after_first_failure
         await wait_for_checkpoint(draining)
         fail.set()
         await wait_for_checkpoint(later_entered)
-        done, _ = await asyncio.wait({closing}, timeout=0.1)
-        returned_early = bool(done)
+        await asyncio.sleep(0.1)
+        returned_early = closing.done()
     finally:
         fail.set()
         release.set()

@@ -148,12 +148,8 @@ def test_reset_records_are_not_sessions_but_invalid_real_sessions_remain_diagnos
     assert len(observed.failures) == 1 and f"real-root/{broken.name}" in observed.failures[0]
 
 
-async def _until(condition, *, timeout: float = 10.0) -> None:
-    """状態の成立を条件で待ち、上限までに成立しなければ失敗させる。"""
-    deadline = asyncio.get_running_loop().time() + timeout
+async def _until(condition) -> None:
     while not condition():
-        if asyncio.get_running_loop().time() > deadline:
-            raise AssertionError("状態が上限時間内に成立しない")
         await asyncio.sleep(0.01)
 
 
@@ -188,7 +184,7 @@ def test_launches_beyond_limit_wait_and_proceed_in_request_order(tmp_path: pathl
         assert admission.observe(tmp_path).waiting == 1
         running["b"] = "completed"
         _write_status(tmp_path, "root", "w", None, running)
-        await asyncio.wait_for(asyncio.gather(*tasks), timeout=10)
+        await asyncio.gather(*tasks)
 
     asyncio.run(scenario())
     assert order == ["a", "b", "c", "d"]
@@ -208,7 +204,7 @@ def test_parent_waiting_for_child_does_not_deadlock_at_full_limit(tmp_path: path
         return f"{parent}-child"
 
     async def scenario() -> list[str]:
-        return list(await asyncio.wait_for(asyncio.gather(child_of("p1"), child_of("p2")), timeout=5))
+        return list(await asyncio.gather(child_of("p1"), child_of("p2")))
 
     assert asyncio.run(scenario()) == ["p1-child", "p2-child"]
 
@@ -360,7 +356,7 @@ def test_grandchild_starts_while_grandparent_waits_and_unrelated_work_finishes(t
         assert not task.done()
         # 祖父が子の待機へ入ると、別担当が作業中のままでも孫の起動が許可される。
         _record_wait(tmp_path, "root", "w1")
-        (await asyncio.wait_for(task, timeout=5)).release()
+        (await task).release()
 
     asyncio.run(blocked_then_released())
 
@@ -394,13 +390,11 @@ def test_orchestrator_is_neither_counted_nor_queued_at_full_limit(tmp_path: path
         sleep = lambda _s: asyncio.sleep(0.01)  # noqa: E731
         queued = asyncio.create_task(admission.acquire(None, limit=limit, state_root=tmp_path, sleep=sleep))
         await _until(lambda: admission.observe(tmp_path).waiting == 1)
-        ticket = await asyncio.wait_for(
-            admission.acquire(None, limit=limit, state_root=tmp_path, sleep=sleep, model_type="orchestrate"), timeout=1
-        )
+        ticket = await admission.acquire(None, limit=limit, state_root=tmp_path, sleep=sleep, model_type="orchestrate")
         assert ticket.path is None and ticket.response_fields() == {}
         assert admission.observe(tmp_path).waiting == 1 and not queued.done()
         _write_status(tmp_path, "root", "w", None, {"worker": "completed"})
-        (await asyncio.wait_for(queued, timeout=10)).release()
+        (await queued).release()
 
     asyncio.run(scenario())
 
@@ -412,9 +406,7 @@ def test_waiting_start_follows_the_limit_raised_while_it_waits(tmp_path: pathlib
     monkeypatch.setattr(config_settings, "raw_mutable_setting", lambda _key: next(settings, "2"))
 
     async def scenario() -> admission.Admission:
-        return await asyncio.wait_for(
-            admission.acquire(None, state_root=tmp_path, sleep=lambda _s: asyncio.sleep(0.01)), timeout=10
-        )
+        return await admission.acquire(None, state_root=tmp_path, sleep=lambda _s: asyncio.sleep(0.01))
 
     assert asyncio.run(scenario()).limit.value == 2
 

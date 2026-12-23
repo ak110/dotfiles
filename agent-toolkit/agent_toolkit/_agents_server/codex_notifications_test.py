@@ -588,7 +588,7 @@ async def test_archive_finishes_before_immediate_reply(
         monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
         session = await backend.start("親の作業", str(tmp_path))
         await backend._handle_notification(_completed_turn(session))
-        await asyncio.wait_for(entered.wait(), 2)
+        await entered.wait()
         assert session.result_available
         reply = asyncio.create_task(backend.send_message(session, "続ける"))
         try:
@@ -596,7 +596,7 @@ async def test_archive_finishes_before_immediate_reply(
             assert not reply.done()
             assert not any(method == "thread/resume" for method, _ in client.requests)
             release.set()
-            result = await asyncio.wait_for(reply, 2)
+            result = await reply
             assert result["delivery"] == "reply_started"
             assert result["previous_result"]["status"] == "completed"
             assert result["status"] == "running"

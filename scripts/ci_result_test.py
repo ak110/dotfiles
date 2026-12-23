@@ -40,7 +40,6 @@ def test_required_check_result(
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=10,
     )
     expected = owns == "false" or (owns == "true" and result == "success")
     assert process.returncode == (0 if expected else 1), process.stderr

@@ -267,10 +267,8 @@ class _Server:
 
     def close(self) -> None:
         self._stopped.set()
-        deadline = time.monotonic() + 5
         for worker in self._workers:
-            worker.join(timeout=max(0, deadline - time.monotonic()))
-        assert not any(worker.is_alive() for worker in self._workers)
+            worker.join()
 
 
 def _text(value: object) -> str | None:

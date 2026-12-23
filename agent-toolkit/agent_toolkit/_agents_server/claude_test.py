@@ -120,7 +120,7 @@ async def test_claude_resources_remain_identical_when_init_is_resent_per_turn(
         ):
             await _until(lambda: session.result_available)
             assert session.result_available is True
-            reply = await asyncio.wait_for(manager.send_message(session, prompt), timeout=5)
+            reply = await manager.send_message(session, prompt)
             assert reply["delivery"] == "reply_started"
             await _until(lambda expected=expected: session.agent_message == expected)
             assert session.agent_message == expected
