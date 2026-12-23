@@ -131,8 +131,6 @@ def _candidate_evidence_events(
             "text_limit": None if untruncated else _CANDIDATE_EVIDENCE_LENGTH,
             "events": details,
         }
-        if candidate["candidate_kind"] in {"definition-body-read", "definition-read-unresolved"}:
-            item["definition_reads"] = candidate["calls"]
         if budget.omitted:
             item["omitted"] = True
         evidence.append(item)

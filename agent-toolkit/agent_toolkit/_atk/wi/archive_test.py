@@ -59,7 +59,7 @@ def test_readiness_from_index_and_files(tmp_path: Path, legacy: bool) -> None:
         assert not warnings
         queue = snapshot.scan_queue(notes, 1797705997, rows)
         assert queue is not None
-        return entry["ready"], entry["blocked_reason"], queue["unassigned"], operations.process_loop_queue()
+        return entry["ready"], entry["blocked_reason"], queue["unassigned"], queue["neglect_candidates"]
 
     observed = consumers()
     assert observed[:2] == (True, None)

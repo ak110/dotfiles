@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from agent_toolkit._atk.loop import (
     drain,
     lane_timeline,
+    neglect,
 )
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import display_time
@@ -84,8 +85,7 @@ def _timeline_lines(timeline: lane_timeline.Timeline) -> list[str]:
 def _throughput_lines(data: Snapshot) -> list[str]:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
-    draining = data["supervisor"].get("drain") is not None
-    goal = process_loop_status.target_text(win3h["adopted_non_merge"], data.get("backlog_non_merge_3h"), draining=draining)
+    kinds = process_loop_status.kinds_text(win3h["adopted_kinds"])
     w3_nm = _fmt_count(win3h["adopted_non_merge"], "件")
     w3_all = _fmt_count(win3h["adopted_total"], "件")
     w3_add = _fmt_count(win3h["added"], "件")
@@ -95,8 +95,9 @@ def _throughput_lines(data: Snapshot) -> list[str]:
     w30_add = _fmt_count(win30["added"], "件")
     w30_rot = _fmt_count(win30["rotations"], "回")
     return [
-        f"処理量(3時間): 非マージ採用 {w3_nm} / {goal}（全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
+        f"処理量(3時間): 非マージ採用 {w3_nm}（{kinds}、全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
         f"処理量(30分): 非マージ採用 {w30_nm}（全採用 {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
+        *([] if data["supervisor"].get("drain") else [neglect.line(neglect.from_json(data["neglect"]))]),
     ]
 
 

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -35,6 +36,11 @@ RESCAN_SECONDS = 5.0
 IDLE_EXIT_SECONDS = 60.0
 RESPAWN_SECONDS = 30.0
 """起動したrunnerがロックを取るまで待つ時間。過ぎれば、起動に失敗したものとして起動し直す。  pyfltr: allow-comment"""
+
+_INHERITED_JOB = (
+    "起動元のWindows Jobが離脱を許可していないため、そのJobに所属したまま起動した。"
+    "起動元（端末・IDE・サービス）が終わると、このプロセスも止まることがある。"
+)
 
 
 def _environment() -> dict[str, str]:
@@ -68,7 +74,8 @@ def spawn(
     log = agents_db.directory() / f"{module}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as stderr:
-        return windows_job.start_independent_process(
+        start = functools.partial(
+            windows_job.start_independent_process,
             command,
             windows=os.name == "nt",
             cwd=agents_db.directory(),
@@ -77,6 +84,15 @@ def spawn(
             stdout=subprocess.DEVNULL,
             stderr=stderr,
         )
+        try:
+            return start()
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            # 離脱を許さないJobの中では、管理サービスの起動と同じく、Jobに所属したまま動かす。  # pyfltr: allow-comment
+            process = start(breakaway=False)
+        stderr.write(f"{_INHERITED_JOB} module={module} pid={process.pid} launcher={os.getpid()}\n".encode())
+        return process
 
 
 def ensure() -> None:

@@ -177,6 +177,51 @@ def test_credit_shortage_moves_to_subscription_in_the_runner(tmp_path: pathlib.P
     assert not options_seen[1].env.get("ANTHROPIC_API_KEY") and options_seen[1].resume == _state()["conv_id"]
 
 
+_CALLER = {"environment": {}, "cwd": "/", "withheld": ["ANTHROPIC_API_KEY"], "required": ["ANTHROPIC_API_KEY"]}
+
+
+@pytest.mark.parametrize(("engine", "refused"), [("claude", True), ("codex", False)])
+def test_only_claude_conversations_need_the_claude_credentials(tmp_path: pathlib.Path, engine: str, refused: bool) -> None:
+    _create(tmp_path, state="active", conv_id="conversation", caller=json.dumps(_CALLER), row=json.dumps({"engine": engine}))
+    with agents_db.connect() as connection:
+        without = runner.Runner(connection, _state(), "R1")
+        assert (without._missing_credentials() is not None) is refused
+        assert runner.Runner(connection, _state(), "R1", {"ANTHROPIC_API_KEY": "dummy"})._missing_credentials() is None
+
+
+@pytest.mark.parametrize("kind", ["start", "replace"])
+def test_opening_without_the_claude_credentials_is_refused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    async def forbidden(*_arguments: Any, **_options: Any) -> None:
+        pytest.fail("値がないまま会話を始めた")
+
+    monkeypatch.setattr(runner.RunnerManager, "start", forbidden)
+    monkeypatch.setattr(runner.RunnerManager, "start_handoff", forbidden)
+    monkeypatch.setattr(runner.Runner, "_restore", lambda _self: None)
+    message_id: int | None = _create(tmp_path, caller=json.dumps({**_CALLER, "cwd": str(tmp_path)}))
+    with agents_db.connect() as connection:
+        if kind == "replace":
+            assert message_id is not None
+            agents_db.update(connection, _AGENT, conv_id="previous", opening=message_id, resume={}, state="done")
+            agents_db.answer(connection, message_id, {})
+            message_id = agents_db.request_replacement(
+                connection,
+                _AGENT,
+                {},
+                owner_root="root",
+                owner_writer="root.json",
+                launcher=None,
+                parent_id=None,
+                caller=None,
+                plugin_root="",
+            )
+        assert message_id is not None and runner.run(_AGENT) == 0
+        response = json.loads(agents_db.message(connection, message_id)["response"])
+    assert "ANTHROPIC_API_KEY" in response["error"]["message"]
+    assert _state()["state"] == ("closed" if kind == "start" else "done")
+
+
 @pytest.mark.usefixtures("subscription_only_backend")
 def test_limited_conversation_is_handed_to_another_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     limit_policies.use(monkeypatch, "claude", wait="never", continue_with="candidate")

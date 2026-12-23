@@ -7841,23 +7841,6 @@
     "失敗が示す上限で再実行すると、同じ失敗を繰り返さずに要約を作れる。": 1,
     "文書全体が予算に収まる間は、長いユーザー発話も末尾の制約まで全文を示す。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/session_definition_launch_check_test.py": {
-    "Codexの同じセルで手順書を読み、同じ役割を`start(`で起動した読取は、前後を決められないため疑いありに残す。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/session_definition_reads_codex_test.py": {
-    "Codex rust-v0.164.0のprotocol/src/protocol.rsは、TurnStartedをtask_startedへ": 1,
-    "https://github.com/openai/codex/blob/rust-v0.164.0/codex-rs/protocol/src/protocol.rs": 1,
-    "serializeし、TurnStartedEventがsnake_caseのturn_idを持つと定義する。": 1,
-    "静的に読取を含まないセルは、内側実行が無くても必須候補にならない。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/session_definition_reads_test.py": {
-    "コマンド置換と複合コマンドの内側の読取も、外側と同じ基準で読込と判定する。": 1,
-    "同じ語を含むデータと別操作の対象を、読取引数から分離する。": 1,
-    "同一入力で解決した手順書も、公開prepareの読込候補とする。": 1,
-    "手順書を読み得る動的な操作と、前置語の値境界や実行コマンドが未知の区間は、読込未確定に残す。": 1,
-    "手順書を読む可能性が無いと静的に言える操作。実記録で多い代入、作業ファイル、環境の表示、構文語を並べる。": 1,
-    "手順書を読む可能性が無い操作は、読込とも読込未確定とも扱わず、評価必須の候補にしない。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_agy_test.py": {
     "Antigravityの対話・委譲先ログを証拠抽出の公開照会で検証する。": 1,
     "委譲先公開JSONストリームの失敗標識と使用量を引き続き取得する。": 1
@@ -8223,12 +8206,6 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_tool_calls.py": {
     "`tool-call`イベントを時刻の昇順に並べる。同時刻と時刻を持たないイベントは収集順と行番号の順を保つ。 時刻を持たないイベントは最後に置く。入力のイベント列は記録の収集順と行番号の順に並んでいる前提とする。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/session_evidence_tool_calls_definitions.py": {
-    "動的展開を含む読取対象が、`.subagent.md`で終わるパスになり得るかを返す。 最後の動的展開より後ろの固定の末尾が`.subagent.md`で終わるか、`.subagent.md`の末尾部分（空、`.md`など）であれば 読み得るとする。`$d/test-linux.log`のように固定の末尾から手順書になり得ない対象を未確定へ出さないためである。": 1,
-    "役割名、`<役割名>.subagent.md`のファイル名、そのパスのいずれからも役割名を返す。": 1,
-    "役割文書を置くディレクトリの末尾。移行前の記録は`share/`の役割文書を読むため、旧所在も含める。": 1,
-    "読取対象やコマンド名を静的に確定できない展開を示す文字。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_tool_calls_records.py": {
     "中身を表示する照会用に、Claudeの退避された結果を復元する。": 1,

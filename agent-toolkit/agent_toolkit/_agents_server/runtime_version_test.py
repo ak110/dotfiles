@@ -1,4 +1,5 @@
 import asyncio
+import pathlib
 
 import pytest
 
@@ -28,6 +29,15 @@ async def test_agents_version_comes_from_live_accepting_generation(tmp_path, mon
         stop.set()
         await server
     assert runtime_version.observe()[1] is None
+
+
+def test_unreadable_generation_record_is_reported(tmp_path, monkeypatch, caplog):
+    def denied(_path, **_options):
+        raise PermissionError
+
+    monkeypatch.setattr(pathlib.Path, "stat", denied)
+    assert runtime_version._observe(tmp_path) == (True, None)
+    assert "PermissionError" in caplog.text
 
 
 def test_version_observation_selects_normal_namespace_separately(tmp_path, monkeypatch):

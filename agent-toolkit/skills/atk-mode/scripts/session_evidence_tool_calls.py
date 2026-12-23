@@ -15,7 +15,6 @@ from session_evidence_extract import (
     _unresolved_events,
     _UnresolvedRecord,
 )
-from session_evidence_tool_calls_definitions import definition_body_read_events
 from session_evidence_tool_calls_records import (
     _conversation_tool_calls,
     _persisted_result_metrics,
@@ -175,4 +174,4 @@ def _tool_call_collection_events(
     return [*events, *_unresolved_events(unresolved), summary]
 
 
-__all__ = ["_conversation_tool_calls", "definition_body_read_events", "resource_usage_events"]
+__all__ = ["_conversation_tool_calls", "resource_usage_events"]
