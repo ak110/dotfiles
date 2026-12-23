@@ -31,6 +31,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
     schema_text,
 )
 from agent_toolkit._common import (
+    agents_db,
     delegated_session,
     function_hook_requests,
     mcp_environment,
@@ -48,6 +49,7 @@ from agent_toolkit._common.send_to_user import (
     normalize_completion_message,
     requests_decision,
 )
+lazy from agent_toolkit._atk.loop import orchestrator_identity
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import completion_exit, send_misdetection, sent_warnings
@@ -162,6 +164,12 @@ _DELEGATED_INSTRUCTIONS = (
     "起動した担当は、`wait`で終了を受け取るか`kill`で止めてからターンを終える。"
 )
 
+_ORCHESTRATOR_INSTRUCTIONS = (
+    "委譲は`atk agents start`・`atk agents send-message`で行う。"
+    "起動した担当の終了と結果は、スーパーバイザーが本文つきの伝言で届ける。"
+    "`atk agents wait`で待たず、要る起動と記録を済ませたらターンを終える。結果が不要な担当は`kill`で止める。"
+)
+
 _MAIN_INSTRUCTIONS = (
     "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
     "担当交代は、終了した前任のIDを`start(handoff_from=前任ID)`へ渡す。前任の作業場・依頼・進捗から後任を起動する。\n"
@@ -182,7 +190,14 @@ _MAIN_INSTRUCTIONS = (
 
 def instructions_for(environment: Mapping[str, str]) -> str:
     """接続した会話に合う説明を返す。  pyfltr: allow-comment"""
-    text = _DELEGATED_INSTRUCTIONS if delegated_session.is_delegated(environment) else _MAIN_INSTRUCTIONS
+    if not delegated_session.is_delegated(environment):
+        text = _MAIN_INSTRUCTIONS
+    elif orchestrator_identity.ends_are_delivered(
+        delegated_session.current_conversation_session_id(environment), environment.get(agents_db.AGENT_ENV)
+    ):
+        text = _ORCHESTRATOR_INSTRUCTIONS
+    else:
+        text = _DELEGATED_INSTRUCTIONS
     return schema_text(text, kind=KIND_MCP_INSTRUCTIONS)
 
 

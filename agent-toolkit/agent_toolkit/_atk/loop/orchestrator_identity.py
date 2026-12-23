@@ -113,6 +113,17 @@ def supervisor_of_agent(agent_id: str | None) -> str | None:
     return supervisor if (agents_db.read(agent_id) or {}).get("model_type") == MODEL_TYPE else None
 
 
+def ends_are_delivered(session_id: str | None, agent_id: str | None = None) -> bool:
+    """呼出元が今のオーケストレーターで、担当の終了を、動いているスーパーバイザーが本文つきの伝言で届けるか。
+
+    会話のIDか担当のIDのどちらかで見分ける。確かめられない時は偽を返し、呼出元に自分で待たせる。  pyfltr: allow-comment
+    """
+    directory = supervisor_directory()
+    if not state_file.is_running(directory):
+        return False
+    return state_file.current(directory, session_id) is not None or supervisor_of_agent(agent_id) is not None
+
+
 def _incoming(agent_id: str | None) -> bool:
     """起動した直後で、スーパーバイザーがまだ記録していないオーケストレーターか。  pyfltr: allow-comment"""
     return supervisor_of_agent(agent_id) is not None and agent_id not in known_sessions(state_file.read(supervisor_directory()))

@@ -22,6 +22,8 @@ agents_serverのClaude・Codex委譲先である場合は除く。agents_server�
 全終了後に同じセッションを自動再開するため、結果を回収する主体が残る。
 継続を担う主体を確認できない起動形態（`atk run-skill`の単一入力起動やメインなど）では、待機表明だけでは除かない。
 Antigravityの委譲先は子の起動結果を追跡へ接続しないため、委譲先であっても除かない。
+第3に、呼出元が今のオーケストレーターで、スーパーバイザーが動いている時は、未観測の作業を除く。
+担当の終了は、スーパーバイザーが本文つきの伝言で届けるためである。
 
 警告は`hookSpecificOutput.additionalContext`でそのターンを継続させる。
 `stop_hook_active`が真の再呼び出し、payload不正、状態不在・破損時は何も出力せず
@@ -38,6 +40,7 @@ from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText, resolve_notice, s
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
 lazy from agent_toolkit._agents_server.result_contract import wait_statement_target
+lazy from agent_toolkit._atk.loop import orchestrator_identity
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common.completion_exit import conversation_tool_blocks
 lazy from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX, reference_path
@@ -96,6 +99,8 @@ def _observation_status(
 def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
     """圧縮後に、自分の待機と他の主体の待機を取り違えないようにする。"""
     pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id, session_id)
+    if pending and not owner_agent_id and orchestrator_identity.ends_are_delivered(session_id):
+        pending = []
     if not pending and not awaiting:
         return ""
     wait_targets = [identifier for identifier in pending if identifier not in awaiting]
@@ -228,6 +233,8 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[NoticeText |
             # 観測・破棄の証拠でだけ解除し、下の一時的な観測所有・待機表明では保持する。
             resolve_notice(session_id, _HOOK_ID, "evaluate", subject=owner_agent_id)
         return None, {}
+    if pending_session_ids and not owner_agent_id and orchestrator_identity.ends_are_delivered(session_id):
+        pending_session_ids = []
     observed = _observations.actively_waited_session_ids(pending_session_ids)
     if _continuation_owned(payload):
         observed |= _declared_waiting_target_ids(payload.get("last_assistant_message")) & set(pending_session_ids)
