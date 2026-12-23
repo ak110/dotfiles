@@ -129,7 +129,7 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
     if document is None or reported or wait_statement_target(message) is not None:
         return None
     if document.name == "exec-review.subagent.md":
-        return _missing_review_aspects(message)
+        return _missing_reader_check(message)
     if document.name == "reader-fit-review.subagent.md":
         return _missing_reader_fit_targets(session, document, message)
     if document.name == "ui-ux-review.subagent.md":
@@ -137,8 +137,8 @@ def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str 
     return None
 
 
-def _missing_review_aspects(message: str) -> str | None:
-    """実行レビューの返却か、それが指す原本に、行っていない観点があれば示す。  pyfltr: allow-comment"""
+def _missing_reader_check(message: str) -> str | None:
+    """実行レビューの返却か、それが指す原本に、読者別探索の結果がなければ示す。  pyfltr: allow-comment"""
     text = message
     for line in result_lines(message):
         if line.startswith("正式原本:"):
@@ -146,12 +146,11 @@ def _missing_review_aspects(message: str) -> str | None:
                 text += "\n" + pathlib.Path(line.removeprefix("正式原本:").strip()).read_text(encoding="utf-8")
     if "レビューHEAD" not in text:
         return None
-    undone = [
-        aspect
-        for aspect in ("読者別探索", "再発防止観点")
-        if aspect not in text or re.search(rf"(?m)^\W*{aspect}\W*[:：]\W*(?:未実施|未確認|行ってい?ない|行っていません)", text)
-    ]
-    return f"実行レビューの返却に、行った結果が書かれていない観点があります: {'、'.join(undone)}" if undone else None
+    if "読者別探索" in text and not re.search(
+        r"(?m)^\W*読者別探索\W*[:：]\W*(?:未実施|未確認|行ってい?ない|行っていません)", text
+    ):
+        return None
+    return "実行レビューの返却に、行った結果が書かれていない観点があります: 読者別探索"
 
 
 def _missing_reader_fit_targets(session: SessionState, document: pathlib.Path, message: str) -> str | None:

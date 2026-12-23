@@ -14,11 +14,18 @@ from typing import Any
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import direct, legacy_service, runner_client, runner_wait, service_start_requests, steward
+from agent_toolkit._agents_server import (
+    direct,
+    legacy_service,
+    runner_client,
+    runner_wait,
+    service_start_requests,
+    steward,
+)
 from agent_toolkit._atk import usage_control
 from agent_toolkit._common import agents_db, runtime_environment, session_activity, state_paths
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
-from agent_toolkit._testing.runner_support import HAIKU, Place, ended
+from agent_toolkit._testing.runner_support import HAIKU, Place, ended, until
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation", "place")
@@ -83,6 +90,21 @@ async def test_an_agent_outlives_the_connection_that_started_it(
         assert (await _call(second, "show", session_id=agent_id))["status"] == "completed"
         await _call(second, "stop", session_id=agent_id)
         assert (await _call(second, "list"))["sessions"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("conversation_id")
+async def test_an_accepted_start_is_listed_before_anyone_runs_it(place: Place, tmp_path: pathlib.Path) -> None:
+    """応答を失った呼び出し元は、一覧を見て、同じ依頼を出し直すかを決める。  pyfltr: allow-comment"""
+    place.takes = False
+    async with _tools(tmp_path) as first, _tools(tmp_path) as second:
+        start = asyncio.create_task(_call(first, "start", **_launch(tmp_path)))
+        await until(agents_db.rows)
+        [listed] = (await _call(second, "list"))["sessions"]
+        assert agents_db.is_agent_id(listed["session_id"]) and listed["status"] == "starting"
+        start.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await start
 
 
 @pytest.mark.asyncio
