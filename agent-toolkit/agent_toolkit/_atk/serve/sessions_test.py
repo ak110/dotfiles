@@ -400,6 +400,8 @@ async def test_remote_change_notifications_are_relayed_to_subscribers(tmp_path: 
 
     await client._process_stream(stream)
 
+    # 接続し直すまでの変更は届いていないため、記録の更新より先に一覧を取り直させる。  pyfltr: allow-comment
+    assert json.loads(queue.get_nowait()) == {"type": "refresh"}
     assert json.loads(queue.get_nowait()) == {
         "type": "record",
         "host": "remote-host",
