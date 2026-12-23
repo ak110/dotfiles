@@ -12,4 +12,6 @@ class Check(StrEnum):
     SECRET = "動かせない制約: 秘匿値の漏えいを防ぎます。"
 
     def explain(self, reason: str) -> str:
-        return f"{reason}\n{self.value}"
+        # 検査済みの理由を包み直しても、同じ説明を重ねない。  pyfltr: allow-comment
+        explanation = f"\n{self.value}"
+        return reason.replace(explanation, "") + explanation
