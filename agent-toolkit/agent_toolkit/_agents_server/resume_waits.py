@@ -77,6 +77,14 @@ PAYG_FAILED_CHECK_SECONDS = 1800.0
 """従量課金の接続そのものが拒否された後の間隔。残高不足などの間に起動と失敗を繰り返さない長さにする。  pyfltr: allow-comment"""
 
 
+RECOVERED_BELOW_PERCENT = 95.0
+"""上限に達した枠が回復したとみなす使用率の境目。  pyfltr: allow-comment
+
+拒否より先に始まった応答の通知は、拒否の後に99%などの値で届く。100%未満を回復とすると、待つ会話を起こしてまた拒否される。
+枠のリセットでは使用率が0%の近くへ戻るため、解除予定が変わらない早いリセットもこの値で見分けられる。
+"""
+
+
 @dataclasses.dataclass(frozen=True)
 class HeldTurn:
     """追送が拒否された場合に戻す保留結果。待機対象は現在の集合を維持し、観測済みの完了を取り消さない。"""
@@ -670,11 +678,11 @@ def _connection_detail(
 
 
 def usage_recovered(limit_type: str | None, since: float) -> bool:
-    """同じアカウントの該当する利用枠が、再試行待ちに入った後の観測で上限未満に戻ったかを返す。  pyfltr: allow-comment
+    """同じアカウントの該当する利用枠が、`since`より後の観測で回復したかを返す。  pyfltr: allow-comment
 
     窓はSDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`、モデル別の`weekly_scoped`など）で
     名前と範囲の書き方が異なるため、表示と同じ正規化で照合し、別モデルの窓と混同しない。
-    再試行待ちに入った後の観測だけを根拠にし、使用率を測っていない観測は上限未満に数えない。
+    待ちに入った後の観測だけを根拠にし、使用率を測っていない観測は上限未満に数えない。
     動いているturnを無用に止めないためである。
     """
     if limit_type not in claude_usage_limit.REPORT_WINDOWS:
@@ -690,7 +698,7 @@ def usage_recovered(limit_type: str | None, since: float) -> bool:
     if latest is None or (latest.get("observed_at") or 0.0) <= since or latest.get("rejected"):
         return False
     used = latest.get("used_percent")
-    return isinstance(used, (int, float)) and used < 100.0
+    return isinstance(used, (int, float)) and used < RECOVERED_BELOW_PERCENT
 
 
 def resume_on_usage_recovery(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> bool:

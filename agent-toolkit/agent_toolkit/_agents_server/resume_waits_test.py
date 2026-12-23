@@ -126,6 +126,7 @@ def test_clearing_wait_only_removes_the_matching_reason(clear_overload: bool, ho
         ),
         ("seven_day", {"kind": "weekly_all", "percent": 20}, None, 1, True),
         ("seven_day", {"kind": "weekly_all", "percent": 100}, None, 1, False),
+        ("seven_day", {"kind": "weekly_all", "percent": 99}, None, 1, False),
         ("seven_day", {"kind": "weekly_all"}, None, 1, False),
         ("seven_day", {"kind": "weekly_all", "percent": 20}, "other-account", 1, False),
         ("seven_day", {"kind": "weekly_all", "percent": 20}, None, -1, False),
