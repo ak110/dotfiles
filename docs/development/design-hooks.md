@@ -54,7 +54,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 
 ### 事前に防ぐ型と遮断後に対処する型
 
-費用の比べ方は`agent-basics/skills/agent-hook-design/references/claude-hooks-block-warn.md`にある。
+費用の比べ方は`agent-basics:agent-hook-design/SKILL.md`「設計の型」にある。
 CodexのBash全文取得では、閾値が出力上限から導かれていなかった間、読む前に`wc -l`・`wc -c`で測る事前工程が操作のたびに生じていた。
 事前計測の呼び出しは失敗しないため振り返りの候補にも現れず、費用が観測されなかった。
 閾値を出力上限から48KiBへ導いて遮断後に対処する型にそろえ、規範から事前計測を外した。
