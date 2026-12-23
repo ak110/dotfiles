@@ -19,16 +19,8 @@ def _capacity(weekly: Sequence[Mapping[str, Any]], hits: dict[float, float], dur
     stamps = [row["observed_at"] for row in values]
     increases = []
     for reset, hit in sorted(hits.items(), reverse=True):
-        start = reset - duration
-        first = bisect.bisect_left(stamps, start)
+        first = bisect.bisect_left(stamps, reset - duration)
         last = bisect.bisect_right(stamps, hit) - 1
-        # 履歴は値が変わらない観測を省く。開始の直前の行の値が、次の行まで続いている。  pyfltr: allow-comment
-        if (
-            0 < first <= last
-            and start - stamps[first - 1] <= usage_observation.HISTORY_SLOT_SECONDS
-            and _same(values[first - 1]["resets_at"], values[last]["resets_at"])
-        ):
-            first -= 1
         if first >= last or not _same(values[first]["resets_at"], values[last]["resets_at"]):
             continue
         increase = values[last]["used_percent"] - values[first]["used_percent"]

@@ -86,15 +86,14 @@ def estimate(slots: list[int], history: Sequence[Mapping[str, Any]], now: float)
     manual: dict[int, float] = {}
     other = 0.0
     measured = False
-    for after, before in zip(history, history[1:], strict=False):
+    # 使用率のない通知は消費を示さない。使用率のある観測どうしの間隔で、途切れを判定する。  pyfltr: allow-comment
+    known = [row for row in history if row.get("used_percent") is not None]
+    for after, before in zip(known, known[1:], strict=False):
         stamp = after["observed_at"]
         if (
-            # 値が変わらない間の履歴は、区切りごとの最初の観測だけになる。次の観測までの間隔も見込む。  pyfltr: allow-comment
-            not 0 < stamp - before["observed_at"] <= _SLOT + usage_observation.FRESH_SECONDS
+            not 0 < stamp - before["observed_at"] <= _SLOT
             or not after.get("resets_at")
             or after["resets_at"] != before.get("resets_at")
-            or before.get("used_percent") is None
-            or after.get("used_percent") is None
             or after.get("contract") != latest.get("contract")
             or before.get("contract") != latest.get("contract")
         ):

@@ -571,13 +571,10 @@ def weekly_quota_percent_by_account(
                     "観測履歴が残っている期間に絞って再集計してください。"
                 )
                 return {}
-            # 履歴は値が変わらない観測を省くため、期間の開始の時点の値は、開始の直前の行が持つ。  pyfltr: allow-comment
-            start = since.timestamp()
+            # 期間より前に始まった行も、まとめた最後の観測が期間に入ることがある。  pyfltr: allow-comment
             rows = db.execute(
-                """SELECT identity, payload FROM history WHERE stamp <= ? AND (stamp >= ? OR seq IN (
-                       SELECT MAX(seq) FROM history WHERE stamp >= ? AND stamp < ? GROUP BY identity
-                   )) ORDER BY stamp ASC, seq ASC""",
-                (until.timestamp(), start, start - usage_observation.HISTORY_SLOT_SECONDS, start),
+                "SELECT identity, payload FROM history WHERE stamp >= ? AND stamp <= ? ORDER BY stamp ASC, seq ASC",
+                (since.timestamp() - usage_observation.HISTORY_SLOT_SECONDS, until.timestamp()),
             ).fetchall()
     except sqlite3.Error, OSError:
         return {}
@@ -595,7 +592,11 @@ def weekly_quota_percent_by_account(
             continue
         resets_at = window.get("resets_at")
         reset_val = float(resets_at) if isinstance(resets_at, int | float) and not isinstance(resets_at, bool) else None
-        series[(bucket, str(window.get("account")), str(identity))].append((reset_val, float(used)))
+        series[(bucket, str(window.get("account")), str(identity))] += [
+            (reset_val, float(used))
+            for seen in usage_observation.observed_windows(payload)
+            if since.timestamp() <= seen["observed_at"] <= until.timestamp()
+        ]
     by_account: dict[tuple[str, str], float] = {}
     for (bucket, account, _identity), points in series.items():
         if len(points) < 2:
