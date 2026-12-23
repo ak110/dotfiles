@@ -1,4 +1,4 @@
-import {BASE_PATH, ENCRYPTED_TRANSPORT, setBusy} from "./common.js";
+import {BASE_PATH, ENCRYPTED_TRANSPORT, LEAVING_TRANSPORT, isTransportWorker, setBusy} from "./common.js";
 import {api, setGlobalError} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
@@ -34,7 +34,7 @@ export function initializePush() {
 async function setup() {
   const subscribe = byId('push-subscribe-button');
   const unsubscribe = byId('push-unsubscribe-button');
-  if (!subscribe || !unsubscribe || !window.isSecureContext ||
+  if (LEAVING_TRANSPORT || !subscribe || !unsubscribe || !window.isSecureContext ||
       !('Notification' in window) || !('serviceWorker' in navigator)) return;
 
   if (ENCRYPTED_TRANSPORT) {
@@ -44,8 +44,7 @@ async function setup() {
     // 暗号化を無効へ戻した端末に残った暗号化のService Workerは、自前の登録で置き換えずに登録を解除して読み直す。 pyfltr: allow-comment
     // 置き換えると、Push用のService Workerは暗号化のService Workerが制御する画面を閉じるまで待機したままになる。 pyfltr: allow-comment
     const current = await navigator.serviceWorker.getRegistration();
-    const script = current?.active?.scriptURL;
-    if (script && new URL(script).pathname === `${BASE_PATH}/__transport/sw.js`) {
+    if (isTransportWorker(current?.active)) {
       if (await current.unregister()) location.reload();
       return;
     }

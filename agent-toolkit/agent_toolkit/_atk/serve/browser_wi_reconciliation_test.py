@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
+    _wait_connected,
     _wait_read_retry,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _set_entry_state, _wait_for_detail_reload_deferred
@@ -70,7 +71,7 @@ async def test_sse_reconciliation_preserves_identity_and_owned_dialogs(
     processing_same.write_text("---\ntype: awi\nstate: processing\n---\n\n処理中の同名本文\n", encoding="utf-8")
     moving.write_text("---\ntype: awi\nstate: inbox\n---\n\n移動対象\n", encoding="utf-8")
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await playwright.async_api.expect(page.locator("#connection-status")).to_be_hidden()
 
     processing_row = page.locator('.entry-select[data-key="processing-same.md"]')
@@ -307,7 +308,7 @@ async def test_selecting_deleted_entry_refreshes_list_without_error(
     path = _entry_path(harness.root, "stale.md")
     path.write_text("---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n外部で変わる本文\n", encoding="utf-8")
     await page.goto(harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     stale_row = page.locator('.entry-select[data-key="stale.md"]')
     await stale_row.wait_for(state="visible")
 

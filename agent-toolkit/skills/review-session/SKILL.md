@@ -11,8 +11,7 @@ description: >
 ## 目的
 
 セッション記録からユーザー介入・手戻り・停滞・無駄なコストの根本原因を特定し、規範の簡素化や決定論的ガードへの置き換えなど実効性のある再発防止策（AWIまたは報告UWI）へ結びつける。
-`batch`モードは`agent-toolkit:review-session/references/batch.md`、時間とコスト分析は`agent-toolkit:review-session/references/cost.md`を参照する。
-報告形式は`agent-toolkit:review-session/references/report-formats-retrospective.md`を参照する。
+`batch`モードは`agent-toolkit:review-session/references/batch.md`を参照する。
 
 ## 主な手順
 
@@ -26,6 +25,11 @@ description: >
    AWIにするかは`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」で決め、見送りは理由を残す。
    必要な確認をせずユーザー固有の値を推測し、誤り・未実施・是正を招いた場合も含める。
    必要な確認への回答と、以上に当たらない実害のない軽微な揺れは除く。
+
+### コストと所要時間の分析
+
+- `atk run-script session-review-evidence -- --stats`で、入力トークンの急増、大きなツール出力の繰り返しの読込、不要な担当の起動を探し、出力の予算や委譲の粒度の改善につなげる。
+- 実作業の時間と待ち（CI・委譲・利用制限）を分けて数え、直列になっている独立の工程と、不要な往復を探す。
 
 ### 定義本文の読込の判定
 
@@ -49,6 +53,13 @@ description: >
 ```text
 atk run-script session-review-state -- complete --prepared <準備結果JSONの絶対パス>
 ```
+
+### 報告の形
+
+- **対象と要約**: 対象のセッションか期間、主な問題の件数、最優先の改善点1〜3件。
+- **課題と原因**: 事象（記録上の位置）、根本原因、既存の対策との重複。
+- **対策**: 採った対策と登録したAWIのファイル名、見送った対策と理由。
+- **コスト・所要時間の所見**: 顕著な無駄がある時だけ、数値を添えて書く。
 
 ### 週次点検（meta・research・architecture・ablation）
 

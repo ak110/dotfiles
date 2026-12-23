@@ -30,9 +30,9 @@
   - 現行環境を再検証するときは、対象ホストの`/api/v4/version`で`version`と`revision`を確認し、その版のAPI資料と対応する実装をたどる。
     当時のcommitの結果とは区別して記録する。
 
-## agent-basics/skills/writing-standards/references/textlint-violations.md：逐語引用の検出範囲：2026年9月5日
+## agent-basics/skills/writing-standards/references/text-checks.md：チェックの対象範囲と逐語引用の検出範囲：2026年9月5日
 
-本表は2026年9月5日に実際に動かして確かめた結果である。
+検出範囲は、2026年9月5日に実際に動かして確かめた結果である。
 次の1文を地の文、引用ブロック、フェンス付きコードブロックへ置いた3つのサンプルファイルを作成し、pyfltr 3.17.8の`textlint`・`colloquial-check`にかけた。
 
 ```text
@@ -88,7 +88,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`agent-toolkit/agent_tool
   [`$effect`の依存の説明](https://svelte.dev/docs/svelte/$effect#Understanding-dependencies)で、同期的に読む値と`await`の後などで読む値の扱いを比べる。
   [Svelte 5.29.0の`attachments.js`](https://github.com/sveltejs/svelte/blob/svelte%405.29.0/packages/svelte/src/internal/client/dom/elements/attachments.js)の`attach`で、関数の取得と実行が`effect`の内側にあることを確かめる。
 
-## agent-basics/skills/agent-document-standards/references/sub-agents.md：Agentツールの起動入力：2026年9月13日
+## agent-basics/skills/agent-document-standards/references/agent-skills.md：サブエージェント定義の登録と配送：2026年9月13日
 
 2026年9月13日時点で、`main`と名前付きエージェントを列挙した名簿はClaude Code v2.1.206以降で付くことを確認した。
 再検証は`tools`に`SendMessage`を含む定義を、ほかの名前付きエージェントが稼働するセッションから起動し、サブエージェントの記録に名簿が現れるかと`claude --version`のバージョンを確認する。

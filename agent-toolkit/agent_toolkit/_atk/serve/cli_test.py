@@ -189,6 +189,7 @@ def test_serve_logs_reads_atk_serve_journal(monkeypatch: pytest.MonkeyPatch, fol
         return subprocess.CompletedProcess(command, 7)
 
     monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(serve, "_journal_available", lambda: True)
 
     assert serve.show_logs(follow=follow) == 7
     assert len(commands) == 1

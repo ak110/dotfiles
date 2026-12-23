@@ -13,7 +13,7 @@ import sys
 from typing import Any, NotRequired, TypedDict
 
 import review_eval_changes
-from agent_toolkit._agents_server import draft_review_responses, launch_requests_materials
+from agent_toolkit._agents_server import launch_requests_materials
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
 from agent_toolkit._atk.managed_temp import cleanup_managed_temp, resources
 from agent_toolkit._atk.managed_temp import paths as trial_paths
@@ -513,7 +513,6 @@ def _prepare_recheck(case: _Case, case_dir: pathlib.Path, params: dict[str, str]
     _draft_findings(previous)
     shutil.copyfile(case.material.root / case.recheck["responses"], responses)
     shutil.copyfile(case.material.root / case.recheck["revised"], revised)
-    draft_review_responses.require_draft_responses(responses)
     return {
         "previous": str(previous),
         "send_message": {

@@ -21,6 +21,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserHarness,
     _serve,
+    _wait_connected,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -291,7 +292,7 @@ async def test_edit_conflict_keeps_attachments_and_can_be_retried(browser_harnes
     latest = _BODY + "\n別の担当の追記\n"
     path.write_text(latest, encoding="utf-8")
     if notified:
-        await _expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        await _wait_connected(page)
         harness.current_state.publish()
     else:
         await dialog.get_by_role("button", name="保存", exact=True).click()
@@ -357,7 +358,7 @@ async def test_encrypted_transport_saves_an_item_sized_upload(
             [{"name": f"{n}.bin", "mimeType": "", "buffer": data} for n in range(4)]
         )
         await dialog.get_by_role("button", name="追加", exact=True).click()
-        # 上限いっぱいの添付の保存は、負荷の高い時に15秒を超える。  # pyfltr: allow-comment
+        # 約20MBの暗号化と保存は、負荷が高いと20秒を超える。止まった時は試験ごとの上限が検出する。 pyfltr: allow-comment
         await _expect(dialog).to_be_hidden(timeout=60000)
         (folder,) = (path for path in (tmp_path / "attachments").iterdir() if path.is_dir())
         await page.locator(f'.entry-select[data-key="{folder.name}.md"]').click()

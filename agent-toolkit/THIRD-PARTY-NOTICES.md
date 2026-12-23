@@ -19,18 +19,15 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/poteto-mode/playbooks/eval.md`、`skills/poteto-mode/playbooks/authoring-a-skill.md`の評価に関する文。
   - `skills/poteto-mode/playbooks/bug-fix.md`、`feature.md`、`refactoring.md`、`perf-issue.md`、`hillclimb.md`、`prototype.md`、`visual-parity.md`。
 - 取り込み先:
-  - `skills/atk-mode/SKILL.md`（入口が作業の種類から手順書を1つ選ぶ構成）。
+  - `skills/atk-mode/SKILL.md`（入口が作業の種類から手順書を1つ選ぶ構成、調査だけの依頼の成果物の境界）。
   - `skills/confirm-with-user/SKILL.md`（認可された範囲の可逆な技術判断は先に進めてから示す）。
-  - `skills/interpret-user-input/SKILL.md`（通じなかった説明を平易に言い直す、調査だけの依頼の成果物の境界）。
   - `skills/draft-wi/SKILL.md`（最も元に近い資料へ戻る、第三者が合否を判定できる条件を置く）。
   - `skills/intake-request/SKILL.md`（問題の候補と見分ける兆候、専門用語での言い直し、隣接分野、依頼を広げずに深める問い、実験で決まる選択の試作）。
-  - `skills/write-plan/SKILL.md`（調査だけの依頼は計画もcommitも作らずに終える）。
-  - `skills/write-plan/`（`SKILL.md`・`references/plan-format.md`）（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
-  - `skills/report-to-user/`（`SKILL.md`・`references/progress.md`・`references/transition.md`）（進捗・判断・報告の原本を1つの作業記録にする）。
-  - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`・`references/evidence-and-uwi.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
-  - `skills/verify-changes/SKILL.md`（簡単に成功しすぎたときは観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
-  - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
-  - `skills/publish-changes/`（`SKILL.md`・`references/ci.md`）（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
+  - `skills/process-wi/references/lane.md`「複数のWIの一覧を作る時」（記録の原本を1つにする）。
+  - `skills/report-to-user/`（`SKILL.md`・`references/progress.md`）（進捗・判断・報告の原本を1つの作業記録にする）。
+  - `skills/report-to-user/`（`SKILL.md`・`references/evidence-and-uwi.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
+  - `skills/exec-review/SKILL.md`「証拠を残す」（検証結果の3値）。
+  - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする、既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
   - `skills/refine-prompt/`（`SKILL.md`・`references/trials.md`・`references/refine-prompt-trials.md`）。
     評価の入力に評価と分かる語や他の候補の存在を含めない。
     成果物から採点する。
@@ -42,7 +39,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
     速くする作業は実測の基準値から始める。
     繰り返して改善する作業は、1回に1つだけ変えて1回測る。
     試作は、決める問いがあるときだけ作る。
-  - `skills/verify-changes/SKILL.md`「見た目の完全一致の検収」（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
+  - `skills/exec-review/SKILL.md`「証拠を残す」（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
 - 改変: 該当の文を日本語へ翻訳し、既存の規範の手順へ要約・再構成して組み込んだ。
   目的の変更と公開の操作に事前の承認を求める条件を加えた。
 - 許諾: [MIT License](https://github.com/cursor/plugins/blob/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE)。
@@ -80,7 +77,7 @@ SOFTWARE.
     取り込み先は`skills/delegate/SKILL.md`である。
     1単位を検収まで通してから並行に広げる、委譲の仕組みの費用を数える。
   - `skills/poteto-mode/playbooks/session-pickup.md`。
-    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/`（`SKILL.md`・`references/continuation.md`）である。
+    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/`（`SKILL.md`・`references/wait.md`）である。
     再開の起点を自分で持ち、前の記録を読んでやり直さない。
     残る作業に関わる主張だけを確かめ直し、前の自己申告の成功を証拠にしない。
     引き継いだものとやり直したものを分けて報告する。
