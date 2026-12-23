@@ -216,15 +216,15 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/technical-writing/SKILL.md`「Pick the mode first」「One document, one mode.」。
     取り込み先は`skills/writing-standards/references/writing-genres.md`と同じスキルの`SKILL.md`。
   - `skills/principle-build-the-lever/SKILL.md`「Do the first unit by hand…」。
-    取り込み先は`skills/coding-standards/references/file-editing.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/coding-standards/SKILL.md`。
   - `skills/principle-type-system-discipline/SKILL.md`「Brand semantic primitives.」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/coding-standards/SKILL.md`。
   - `skills/typescript-best-practices/SKILL.md`「Simplest total type」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/coding-standards/SKILL.md`。
   - `skills/no-comments/SKILL.md`「Offer the cheapest in-scope…」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/coding-standards/SKILL.md`。
   - `agents/comment-sicko.md`「Surprises in our own code…」。
-    取り込み先は`skills/coding-standards/references/implementation-time.md`と同じスキルの`SKILL.md`。
+    取り込み先は`skills/coding-standards/SKILL.md`。
   - `skills/principle-boundary-discipline/SKILL.md`「Do not re-export transport…」。
     取り込み先は`skills/design-standards/SKILL.md`。
   - `skills/principle-foundational-thinking/SKILL.md`「DRY the structure, not every line」。

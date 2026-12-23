@@ -217,7 +217,7 @@
 - 当てはまる条件: 自前でWebAuthnの登録・認証を受け付ける。
   外部IdPへの委任だけなら対象外
 - 適用方法: 通常登録・追加・自動作成・認証・管理・復旧を分け、各操作のセッションと対象アカウント、単回のchallenge、受理するorigin・RP ID・署名方式・UVの条件を設定と検証処理で照合する
-- 参照先: `agent-basics:design-standards/references/webauthn.md`
+- 参照先: `agent-basics:design-standards/references/data-contracts.md`「パスキーの登録・認証・復旧」
 - 適用済みの見分け方: 各経路に必要な検証を現物で確認でき、失効した鍵や端末紛失から正しい所有者が復旧できる。
   条件付き登録に限った例外は通常登録・認証には適用されない
 

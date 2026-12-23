@@ -20,30 +20,28 @@ description: >
 - Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-standardsが扱う。
 - 言語・フレームワーク・CI・依存管理の対象を扱う時は、次の表から該当する参照資料だけを読む。
 
-| 対象 | 読む時点 | 参照資料 |
-| --- | --- | --- |
-| 依存とバージョン番号 | 依存（パッケージ・処理系・ベースイメージ・CI action）の追加・更新・削除・固定・公開待機・脆弱性監査、pnpm導入、バージョン付番の時 | `agent-basics:coding-standards/references/dependencies.md` |
-| Python（pytest・静的解析を含む） | Pythonのコード・テスト・CLIを書く・直す時、静的解析の診断を抑える時 | `agent-basics:coding-standards/references/python.md` |
-| pytilpack | pytilpackを使う時、または依存プロジェクトでPythonの汎用処理を新規実装する前 | `agent-basics:coding-standards/references/pytilpack.md` |
-| TypeScript（vitestを含む） | TypeScriptのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/typescript.md` |
-| Rust | Rustのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/rust.md` |
-| C# | C#のコードとテストを書く・直す時 | `agent-basics:coding-standards/references/csharp.md` |
-| Bash | Bashのスクリプトを書く・直す時（外部入力を扱う処理や削除を含む） | `agent-basics:coding-standards/references/bash.md` |
-| PowerShell | `.ps1`などを書く・直す時、改行・BOMを決める時、COMを操作する時 | `agent-basics:coding-standards/references/powershell.md` |
-| Windowsバッチ | Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時、`.cmd`・`.bat`を書く・直す時 | `agent-basics:coding-standards/references/windows-batch.md` |
-| Dockerfile | Dockerfileとコンテナーの実行設定を書く・直す時 | `agent-basics:coding-standards/references/dockerfiles.md` |
-| GitHub Actions | GitHub Actionsのworkflowを書く・直す時、CI・公開の構成を決める時 | `agent-basics:coding-standards/references/github-actions.md` |
-| GitLab CI | `.gitlab-ci.yml`を書く・直す・検証する時、私設GitLabへの`glab`照会がTLS検証エラーになった時 | `agent-basics:coding-standards/references/gitlab-ci.md` |
-| Alpine.js | Alpine.jsを使うかを選ぶ時、使うコードを書く・直す時 | `agent-basics:coding-standards/references/alpinejs.md` |
-| Tailwind CSS | Tailwind CSSの設定とクラスを書く・直す時 | `agent-basics:coding-standards/references/tailwindcss.md` |
-| Svelte／SvelteKit | Svelte／SvelteKitのコンポーネント・load関数・サーバー処理を書く・直す時 | `agent-basics:coding-standards/references/svelte.md` |
-| React | Reactのコンポーネントを書く・直す時 | `agent-basics:coding-standards/references/react.md` |
-| SQLAlchemy | SQLAlchemyで問い合わせや属性の更新を書く・直す時 | `agent-basics:coding-standards/references/sqlalchemy.md` |
-| Drizzle ORM／Drizzle Kit | Drizzleのスキーマ・マイグレーション・クエリを書く・直す時 | `agent-basics:coding-standards/references/drizzle.md` |
+| 対象 | 読む時点 | 参照資料 | 標準ツール（プロジェクトの指定がない時） |
+| --- | --- | --- | --- |
+| 依存とバージョン番号 | 依存（パッケージ・処理系・ベースイメージ・CI action）の追加・更新・削除・固定・公開待機・脆弱性監査、pnpm導入、バージョン付番の時 | `agent-basics:coding-standards/references/dependencies.md` | - |
+| Python（pytest・静的解析を含む） | Pythonのコード・テスト・CLIを書く・直す時、静的解析の診断を抑える時 | `agent-basics:coding-standards/references/python.md` | 依存管理は`uv`、lintは`pyfltr`、共通処理は`pytilpack` |
+| pytilpack | pytilpackを使う時、または依存プロジェクトでPythonの汎用処理を新規実装する前 | `agent-basics:coding-standards/references/pytilpack.md` | - |
+| TypeScript（vitestを含む） | TypeScriptのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/typescript.md` | 依存管理は`pnpm`（単発の実行は`pnpx`）、lint・formatは`Biome`（未対応のルールが要る時だけESLint・Prettierを併用） |
+| Rust | Rustのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/rust.md` | `cargo`、`cargo clippy -D warnings`、`cargo fmt` |
+| C# | C#のコードとテストを書く・直す時 | `agent-basics:coding-standards/references/csharp.md` | `dotnet` CLI、`dotnet format`、Roslynアナライザー、`Microsoft.CodeAnalysis.NetAnalyzers` |
+| Bash | Bashのスクリプトを書く・直す時（外部入力を扱う処理や削除を含む） | `agent-basics:coding-standards/references/bash.md` | `shellcheck`、`shfmt` |
+| PowerShell | `.ps1`などを書く・直す時、改行・BOMを決める時、COMを操作する時 | `agent-basics:coding-standards/references/powershell.md` | PSScriptAnalyzer |
+| Windowsバッチ | Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時、`.cmd`・`.bat`を書く・直す時 | `agent-basics:coding-standards/references/windows-batch.md` | - |
+| Dockerfile | Dockerfileとコンテナーの実行設定を書く・直す時 | `agent-basics:coding-standards/references/dockerfiles.md` | - |
+| GitHub Actions | GitHub Actionsのworkflowを書く・直す時、CI・公開の構成を決める時 | `agent-basics:coding-standards/references/github-actions.md` | - |
+| GitLab CI | `.gitlab-ci.yml`を書く・直す・検証する時、私設GitLabへの`glab`照会がTLS検証エラーになった時 | `agent-basics:coding-standards/references/gitlab-ci.md` | - |
+| Alpine.js | Alpine.jsを使うかを選ぶ時、使うコードを書く・直す時 | `agent-basics:coding-standards/references/alpinejs.md` | - |
+| Tailwind CSS | Tailwind CSSの設定とクラスを書く・直す時 | `agent-basics:coding-standards/references/tailwindcss.md` | - |
+| Svelte／SvelteKit | Svelte／SvelteKitのコンポーネント・load関数・サーバー処理を書く・直す時 | `agent-basics:coding-standards/references/svelte.md` | - |
+| React | Reactのコンポーネントを書く・直す時 | `agent-basics:coding-standards/references/react.md` | - |
+| SQLAlchemy | SQLAlchemyで問い合わせや属性の更新を書く・直す時 | `agent-basics:coding-standards/references/sqlalchemy.md` | - |
+| Drizzle ORM／Drizzle Kit | Drizzleのスキーマ・マイグレーション・クエリを書く・直す時 | `agent-basics:coding-standards/references/drizzle.md` | - |
 
 ## 実装の共通基準
-
-仕様と標準ツールの対応表は`agent-basics:coding-standards/references/implementation-time.md`にある。
 
 ### 編集前の読解
 
@@ -160,13 +158,18 @@ description: >
 
 ## 既存ファイルの編集
 
-他者の変更の上書き消失や一括変換での途中破損を防ぐ（仕様と例は`agent-basics:coding-standards/references/file-editing.md`）。
+他者の変更の上書き消失や一括変換での途中破損を防ぐ。
 
 ### ファイル更新時の編集ツールの前提
 
-1. 書く担当自身が現在の内容と前提を確かめる（Claude Codeの`Edit`と既存への`Write`は同じ会話で対象絶対パスの`Read`を先に行う）。
+1. 書く担当自身が現在の内容と前提を確かめる。
+   Claude Codeの`Edit`と既存ファイルへの`Write`は、同じ会話で対象の絶対パスを`Read`した状態を要求する。
+   Bashでの表示、別パスの`Read`、他担当の読取、過去の`Write`、`cp`・`sed -i`などの書込では、その状態にならない。
    前に読んだ値を前提に書くときは直前に値の一致を確かめ、変わっていれば書かずに読み直して判断し直す（ユーザーが直した値を変える必要があるときは上書き前に確認する）。
 2. スクリプト置換では対象の入力と一致件数を確かめてから書き込む。
+   ユーザーも同時に編集しうる設定をシェルで書き換える時は、変換に使う入力そのもので前提の値を確かめる。
+   一致しなければ書かずに非0で終える（`jq`なら`if .key == "前提の値" then .key = "新しい値" else error("前提の値が変わった") end`）。
+   相手が編集中と分かっているファイルは、保存の完了を確かめてから書き、書込後に読み直して他の値が残ったことを確かめる。
 3. 終了状態と差分で意図した変更の成立を確かめる。
 
 ### 複数ファイルの機械変換

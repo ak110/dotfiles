@@ -213,7 +213,7 @@
 ### 工程の所有者と親子の重複
 
 - 原則: 委譲の分担は、各工程の調査・判断の所有者を1つにし、次の担当へ確定した成果と原本の所在を渡す形にそろえる。
-  基準は`agent-basics:agent-document-standards/references/sub-agents.md`と`agent-basics:design-standards/SKILL.md`「案の採否と実施順の判定」にある。
+  基準は`agent-basics:agent-document-standards/references/sub-agents.md`と`agent-basics:design-standards/SKILL.md`「存在意義の点検」にある。
   親子の重複を避ける結果はユーザーの要求で、説明担当の撤去と保存済み結果をパスのまま渡すことはエージェントの具体化である（2026年11月の棚卸し）。
 - レーン: レーン数によらず各レーンの同じ担当が計画から実装・実行レビューの調整・指摘対応・統合か引き渡しまでを返事を待たずに続け、メインはWIの選定・割り当てと公開・CI修正・反映の判断を持つ。
   統合の順番はレーンどうしが`atk lane integrate`で1本ずつ通ることで決まり、計画と統合準備へのメインの返事は差し戻しがほぼなく待ちとコストだけを生んだため撤去した（`6271892808`、2026-12-21）。
