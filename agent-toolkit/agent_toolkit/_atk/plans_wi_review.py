@@ -112,16 +112,7 @@ def checkout_wi_review(
             raise WebInputError(
                 f"保存済みレビュー表を読めません: {relative}", next_action="保存済みの年月とファイル名を指定する"
             )
-        root.mkdir(parents=True, exist_ok=True)
-        copied: list[pathlib.Path] = []
-        try:
-            for source in plans_bundle.with_similar_review(saved):
-                content = source.read_bytes()
-                destination = root / source.name
-                plans_bundle.write_exclusive_private_bytes(destination, content)
-                copied.append(destination)
-        except Exception:
-            for path in copied:
-                path.unlink()
-            raise
-        return tuple(copied)
+        sources = plans_bundle.with_similar_review(saved)
+        destinations = tuple(root / source.name for source in sources)
+        with plans_bundle.copied_files(sources, destinations):
+            return destinations

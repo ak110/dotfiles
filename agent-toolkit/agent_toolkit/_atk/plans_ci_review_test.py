@@ -298,3 +298,23 @@ def test_explicit_wi_review_save_keeps_other_work_and_retries_conflict(
     assert git_repository.run_git(notes, "rev-list", "--count", "@{u}..HEAD").stdout.strip() == "1"
     assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working, record)
     assert working.read_bytes() == b"" and record.read_bytes() == content
+
+
+def _checked_out_wi_review(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path, pathlib.Path]:
+    home, notes = tmp_path / "home", tmp_path / "private-notes"
+    _init_local_notes(notes)
+    saved = notes / "plans/2020/01/wi-b0529ce-20200107-171647-001.exec-review.tsv"
+    saved.parent.mkdir(parents=True)
+    saved.write_bytes(b"saved")
+    git_repository.commit_all(notes, "レビュー表を保存")
+    (working,) = _atk_plans.checkout_plan(notes, str(saved), home=home)
+    return home, notes, saved, working
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_wi_review_checkout_keeps_the_table_already_checked_out(tmp_path: pathlib.Path) -> None:
+    home, notes, saved, working = _checked_out_wi_review(tmp_path)
+    working.write_bytes(b"edited")
+    with pytest.raises(_wi_web_input.WebInputError, match="作業先に同名ファイルがあります"):
+        _atk_plans.checkout_plan(notes, str(saved), home=home)
+    assert working.read_bytes() == b"edited"
