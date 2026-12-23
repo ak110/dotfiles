@@ -32,24 +32,34 @@ _CREDENTIAL_WORDS = frozenset({"auth", "authorization", "cookie", "cookies", "cr
 _PLAIN_NAMES = frozenset({"PWD", "OLDPWD", "SSH_AUTH_SOCK"})
 
 
+def without_agent(environment: Mapping[str, str]) -> dict[str, str]:
+    """runnerの担当の印と、担当の接続（従量課金など）が足した認証を除いた環境を返す。  pyfltr: allow-comment
+
+    課金の接続を設定したホストでは、担当の接続が環境変数の認証を必ず置き換えるので、担当の中の認証は次に起動する担当へ渡さない。
+    設定していないホストでは、環境変数の認証がそのまま課金先になるので残す。
+    オーケストレーターの`atk`は担当の印を外して起動し直されるため、起動し直した会話がrunnerの担当かでも見分ける。
+    """
+    rerun_caller = environment.get(delegated_session.RERUN_CALLER)
+    in_runner = agents_db.AGENT_ENV in environment or rerun_caller is not None and agents_db.seat(rerun_caller) is not None
+    removed = {agents_db.AGENT_ENV, agents_db.RUN_ENV}
+    if in_runner and claude_settings.managed():
+        removed |= _authentication_names()
+    return {name: value for name, value in environment.items() if name not in removed}
+
+
+def _authentication_names() -> frozenset[str]:
+    return claude_connection.api_environment_keys(claude_settings.isolation_env_files())
+
+
 def split(caller: runtime_environment.CallerContext) -> tuple[dict[str, Any], dict[str, str]]:
     """DBへ残す呼出元の情報と、残さずrunnerへ直接渡す値を返す。  pyfltr: allow-comment
 
-    課金の接続を設定したホストでは、担当の接続が環境変数の認証を必ず置き換える。
-    そこで動くrunnerの担当の中の認証は、その担当の接続（従量課金など）が足した値なので、除いて子の接続を選び直す。
-    オーケストレーターの`atk`は担当の印を外して起動し直されるため、起動し直した会話がrunnerの担当かでも見分ける。
-    設定していないホストでは、環境変数の認証がそのまま課金先になる。
+    runnerの担当の中の認証は、`without_agent`で除いて子の接続を選び直す。
     """
-    environment = dict(caller.environment)
-    rerun_caller = environment.get(delegated_session.RERUN_CALLER)
-    in_runner = agents_db.AGENT_ENV in environment or rerun_caller is not None and agents_db.seat(rerun_caller) is not None
-    for name in (agents_db.AGENT_ENV, agents_db.RUN_ENV):
-        environment.pop(name, None)
+    environment = without_agent(caller.environment)
     mcp_environment.strip_conversation_context(environment)
     managed = claude_settings.managed()
-    keys = claude_connection.api_environment_keys(claude_settings.isolation_env_files())
-    if managed and in_runner:
-        environment = {name: value for name, value in environment.items() if name not in keys}
+    keys = _authentication_names()
     withheld = {
         name: value
         for name, value in environment.items()

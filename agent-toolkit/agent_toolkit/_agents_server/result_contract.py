@@ -1,16 +1,19 @@
 from __future__ import annotations
 
-import itertools
+import contextlib
 import pathlib
 import re
 from collections.abc import Iterable
 from typing import Any
 
 from agent_toolkit._agents_server.launch_requests_continuation import named_followup_body
-from agent_toolkit._agents_server.launch_requests_materials import READER_FIT_TARGETS_FORM, changed_screens, reader_fit_targets
-from agent_toolkit._agents_server.result_contract_exec_review import exec_review_reason
-from agent_toolkit._agents_server.result_projection import CONTEXT_HANDOFF_CLASSIFICATION
-from agent_toolkit._agents_server.result_projection import visible_result_lines as _visible_result_lines
+from agent_toolkit._agents_server.launch_requests_materials import changed_screens, reader_fit_targets
+from agent_toolkit._agents_server.result_projection import (
+    CONTEXT_HANDOFF_CLASSIFICATION,
+    RESULT_MARKER,
+    reported_classifications,
+    result_lines,
+)
 from agent_toolkit._agents_server.runtime_result_evidence import has_runtime_evidence
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._agents_server.tool_descriptions import FREEFORM_RESULT_CONTRACT_KINDS
@@ -21,9 +24,7 @@ from agent_toolkit._common.next_action import ActionableError
 _REASON_PREFIX = "続行できない理由:"
 _CLASSIFICATION_PREFIX = "続行できない区分:"
 
-_STATE_PREFIX = "状態:"
-_STATE_HEAD = f"{_STATE_PREFIX} completed"
-_WAIT_PREFIX = "待機中:"
+_STATE_HEAD = "状態: completed"
 
 INITIAL_FREEFORM_RESULT_GUIDANCE = (
     "初回依頼の返却書式:\n"
@@ -53,41 +54,37 @@ def has_completed_line(visible_lines: Iterable[str]) -> bool:
     return any(line.rstrip() == _STATE_HEAD for line in visible_lines)
 
 
-def _has_result_lines(lines: list[str], result_heads: tuple[str, ...]) -> bool:
-    return any(
-        line.startswith((_STATE_PREFIX, _REASON_PREFIX, _CLASSIFICATION_PREFIX))
-        or any(_head_matches(line, head) for head in result_heads)
-        for raw in lines
-        if (line := raw.strip().removeprefix("- "))
-    )
+def wait_statement_target(message: object) -> str | None:
+    """待機表明が示す待機対象を返す。
 
-
-def wait_statement_target(message: object, result_heads: tuple[str, ...] = ()) -> str | None:
-    if not isinstance(message, str) or _WAIT_PREFIX not in message:
+    結果の行と混ざっていても、待つかは対象が残っているかで呼び出し側が決める。  pyfltr: allow-comment
+    """
+    if not isinstance(message, str) or "待機" not in message:
         return None
-    lines = [line for line in _visible_result_lines(message) if line.strip()]
-    if not lines or not lines[-1].startswith(_WAIT_PREFIX + " ") or _has_result_lines(lines[:-1], result_heads):
-        return None
-    return lines[-1].removeprefix(_WAIT_PREFIX).strip() or None
+    targets = [match[1] for line in result_lines(message) if (match := re.match(r"待機中?[:：]\s*(.*[0-9A-Za-z].*)", line))]
+    return targets[-1] if targets else None
 
 
 def is_wait_statement(message: object, result_heads: tuple[str, ...] = ()) -> bool:
-    return wait_statement_target(message, result_heads) is not None
+    """待機だけを示し、完了・判定・続行不能のどれも示さない返却かを返す。  pyfltr: allow-comment"""
+    if not isinstance(message, str) or wait_statement_target(message) is None:
+        return False
+    rest = [line for line in result_lines(message) if not re.match(r"待機中?[:：]", line)]
+    return not _has_result(rest, result_heads)
 
 
 def is_session_wait_statement(session: SessionState, message: object) -> bool:
-    if not isinstance(message, str) or _WAIT_PREFIX not in message:
-        return False
     return is_wait_statement(message, declared_result_heads(task_documents.launched_task_document(session.prompt)))
 
 
+def _has_result(lines: list[str], heads: tuple[str, ...]) -> bool:
+    return bool(RESULT_MARKER.search("\n".join(lines))) or any(leading_head(line, heads) for line in lines)
+
+
 RECOVERY_NEXT_ACTION = (
-    "agents_server.send_messageのsession_idにこの結果のsession_idを指定し、promptで同じsessionへ、"
-    "診断に従い、正常返却は所定の成功行、続行不能は同じインデントの有効な区分と非空の理由の"
-    "連続する2行を用い、成果と追加報告を保持して再提出するよう指示する。"
-    "送信できない場合は、session_id・返却本文・診断を委譲元へ報告する。"
+    "返却の本文を読む。求めた結果がそろっていれば、そのまま受け取る。"
+    "途中の報告なら、この結果のsession_idへ`atk agents send-message`で残りを続けるよう指示する。"
 )
-_UI_UX_VERDICTS = {"合格", "不合格", "未確定"}
 _VALID_CLASSIFICATIONS = frozenset(
     {
         "user_decision",
@@ -103,207 +100,124 @@ _VALID_CLASSIFICATIONS = frozenset(
 
 
 def invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str | None:
-    reason = _invalid_result_reason(session, result)
-    message = result.get("agent_message")
-    if reason is None or not isinstance(message, str) or _WAIT_PREFIX not in message:
-        return reason
-    lines = [line for line in _visible_result_lines(message) if line.strip()]
-    if not any(line.startswith(_WAIT_PREFIX) for line in lines):
-        return reason
-    heads = declared_result_heads(task_documents.launched_task_document(session.prompt))
-    if _has_result_lines(lines, heads):
-        conflict = "返却の固定行または続行できない区分・理由と待機表明が混ざっています。"
-    elif not lines[-1].startswith(_WAIT_PREFIX):
-        conflict = "待機表明が最後の行にありません。"
-    elif not lines[-1].removeprefix(_WAIT_PREFIX).strip():
-        conflict = "待機表明に実行識別子がありません。"
-    elif not lines[-1].startswith(_WAIT_PREFIX + " "):
-        conflict = "コロンと実行識別子の間に半角空白が必要です。"
-    else:
-        return reason
-    return (
-        f"{reason}。{conflict}"
-        "待機を続けるなら、返却の固定行や続行できない区分・理由と混ぜず、"
-        "最後の行を「待機中: <実行識別子>」にしてください"
-    )
-
-
-def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str | None:
-    if result.get("status") != "completed":
-        return None
-    message = result.get("agent_message")
-    if isinstance(message, str) and session.launch_kind in FREEFORM_RESULT_CONTRACT_KINDS:
-        unavailable = re.finditer(
-            r"(?m)^(?P<indent>[ \t]*)続行できない区分:[ \t]*runtime_unavailable[ \t]*\r?\n"
-            r"(?P=indent)続行できない理由:[ \t]*(?P<reason>[^\r\n]*)",
-            message,
-        )
-        visible_lines = _visible_result_lines(message)
-        for claim in unavailable:
-            if not visible_lines[len(message[: claim.start()].splitlines())]:
-                continue
-            reason_parts = [claim["reason"]]
-
-            for line in message[claim.end() :].splitlines():
-                if not line.strip():
-                    continue
-                if not (line.startswith(claim["indent"] + " ") or line.startswith(claim["indent"] + "- ")):
-                    break
-                reason_parts.append(line.strip())
-            if not has_runtime_evidence(session, "\n".join(reason_parts)):
-                return (
-                    "runtime_unavailableの理由に対応する当turnの実行診断を確認できません。"
-                    "続けられる作業を続けるか、当turnの失敗した呼出しの結果から"
-                    "空白正規化後24文字以上の逐語診断を引用して再提出してください。"
-                    "予算・時間枠・ツール回数枠の自己推定は実行不能の証拠になりません"
-                )
+    """担当に1回だけ続きを求める理由を返す。書き方の違いは理由にせず、終わっていない仕事だけを示す。  pyfltr: allow-comment"""
     document = task_documents.launched_task_document(session.prompt)
-    freeform_checked = session.launch_kind in FREEFORM_RESULT_CONTRACT_KINDS and document is None
-    if not freeform_checked and (document is None or not task_documents.is_agent_toolkit_task_document(document)):
+    freeform = session.launch_kind in FREEFORM_RESULT_CONTRACT_KINDS
+    role = document is not None and task_documents.is_agent_toolkit_task_document(document)
+    if result.get("status") != "completed" or not (role or freeform):
         return None
+    message = result.get("agent_message")
     if not isinstance(message, str):
-        return "委譲の返却本文が必要です"
-    if is_session_wait_statement(session, message):
+        return "返却の本文がありません" if role or document is None else None
+    reported = reported_classifications(message)
+    if freeform and "runtime_unavailable" in reported and not has_runtime_evidence(session, message):
+        return (
+            "runtime_unavailableに対応する、このturnの失敗した呼び出しを確認できません。"
+            "続けられる作業を続けるか、失敗した呼び出しの結果の文を24文字以上そのまま引用してください。"
+            "予算・時間枠・ツール回数枠の自己推定は実行不能の証拠になりません"
+        )
+    # process-loopのオーケストレーターは常駐で、turnの終わりは仕事の終わりを示さない。  # pyfltr: allow-comment
+    if not role and (document is not None or session.model_type == "orchestrate"):
         return None
-    lines = _visible_result_lines(message)
-    has_reason = False
-    for index, line in enumerate(lines):
-        match = re.fullmatch(r"(?P<indent>\s*)" + re.escape(_REASON_PREFIX) + r".*", line)
-        if match is None:
-            continue
-        has_reason = True
-        if not line.removeprefix(match.group("indent") + _REASON_PREFIX).strip() and (
-            document is None or document.name != "reader-fit-review.subagent.md"
-        ):
-            return f"{index + 1}行目の続行できない理由が空です"
-        if index == 0:
-            return f"{index + 1}行目の続行できない理由の直前に同じインデントの続行できない区分がありません"
-        expected = match.group("indent") + _CLASSIFICATION_PREFIX
-        previous = lines[index - 1]
-        if not previous.startswith(expected):
-            return f"{index + 1}行目の続行できない理由の直前に同じインデントの続行できない区分がありません"
-        classification = previous.removeprefix(expected).strip()
-        if classification not in _VALID_CLASSIFICATIONS:
-            return f"{index}行目の続行できない区分が閉集合外です: {classification}"
-    if freeform_checked and not has_reason and not has_completed_line(lines):
-        return f"{session.launch_kind}の返却が完了を示しません。コードブロックと引用の外に、状態: completedだけの行が必要です"
-    if document is not None and document.name == "reader-fit-review.subagent.md":
-        return _reader_fit_reason(session, document, message)
-    if (
-        document is not None
-        and document.name == "ui-ux-review.subagent.md"
-        and (not has_reason or any(line.startswith("判定:") for line in lines))
-    ):
-        return _ui_ux_result_reason(session, document, message)
-    if (
-        document is not None
-        and document.name == "external-write-review.subagent.md"
-        and any(line.startswith("再レビュー:") for line in lines)
-    ):
-        for label in ("再レビュー", "対象", "根拠", "理由"):
-            values = [line.removeprefix(f"{label}:").strip() for line in lines if line.startswith(f"{label}:")]
-            if len(values) != 1 or not values[0] or (label == "再レビュー" and values[0] not in {"要", "不要"}):
-                return f"投稿前レビューの要否回答に有効な{label}の行が1行必要です"
+    if not _has_result(result_lines(message), declared_result_heads(document)):
+        return (
+            "仕事が終わったのか途中なのかを示す行が、返却のどこにもありません。"
+            f"途中なら残りを終えてから、完了なら`{_STATE_HEAD}`"
+            + "".join(f"か`{head}`" for head in declared_result_heads(document))
+            + "の行を付けて、結果の全文を返してください"
+        )
+    if document is None or reported or wait_statement_target(message) is not None:
         return None
-    if document is not None and not has_reason:
-        reason = _role_head_reason(document, message)
-        if reason is None and document.name == "exec-review.subagent.md":
-            return exec_review_reason(message, cwd=session.cwd or None, inputs=_exec_review_inputs(session))
-        return reason
+    if document.name == "exec-review.subagent.md":
+        return _missing_reader_check(message)
+    if document.name == "reader-fit-review.subagent.md":
+        return _missing_reader_fit_targets(session, document, message)
+    if document.name == "ui-ux-review.subagent.md":
+        return _missing_renderings(session, document, message)
     return None
 
 
-def _exec_review_inputs(session: SessionState) -> dict[str, str] | None:
-    """配送した再レビューの指定を順に反映し、最後に受理した対象と返却を照合する。  pyfltr: allow-comment"""
-    try:
-        inputs = task_documents.task_prompt_inputs(session.prompt)
-    except ActionableError:
+def _missing_reader_check(message: str) -> str | None:
+    """実行レビューの返却か、それが指す原本に、読者別探索の結果がなければ示す。  pyfltr: allow-comment"""
+    text = message
+    for line in result_lines(message):
+        if line.startswith("正式原本:"):
+            with contextlib.suppress(OSError, UnicodeDecodeError, ValueError):
+                text += "\n" + pathlib.Path(line.removeprefix("正式原本:").strip()).read_text(encoding="utf-8")
+    if "レビューHEAD" not in text:
         return None
-    for followup in session.followup_prompts:
-        lines = named_followup_body(followup).strip().splitlines()
-        if lines and lines[0] == "再レビューせよ":
-            params = task_documents.parse_named_inputs(lines[1:])
-            inputs["round"] = params.get("round", "2")
-            if head := params.get("対象HEAD", "").strip():
-                inputs["対象HEAD"] = head
-            if "review_contract" in params:
-                inputs["review_contract"] = params["review_contract"]
-    return inputs
+    if "読者別探索" in text and not re.search(
+        r"(?m)^\W*読者別探索\W*[:：]\W*(?:未実施|未確認|行ってい?ない|行っていません)", text
+    ):
+        return None
+    return "実行レビューの返却に、行った結果が書かれていない観点があります: 読者別探索"
 
 
-def _ui_ux_result_reason(session: SessionState, document: pathlib.Path, message: str) -> str | None:
-    raw = message.splitlines()
-    lines = _visible_result_lines(message)
-    verdicts = [line.removeprefix("判定:").strip() for line in lines if line.startswith("判定:")]
-    if len(verdicts) != 1 or verdicts[0] not in _UI_UX_VERDICTS:
-        in_code = any(line.startswith("判定:") for line in raw) and not verdicts
-        return "UI/UXレビューの返却には、有効な判定の行が1行必要です" + (_UI_UX_IN_CODE_HINT if in_code else "")
-    if verdicts[0] != "合格":
+def _missing_reader_fit_targets(session: SessionState, document: pathlib.Path, message: str) -> str | None:
+    """依頼した成果物のうち、返却のどこにも名前がないものを示す。  pyfltr: allow-comment
+
+    担当は写しの場所や相対パスでも書くため、依頼した集合の中で区別できる末尾だけを照合する。
+    """
+    try:
+        targets = reader_fit_targets(_current_named_input(session, document, "成果物"))
+    except ActionableError, KeyError, ValueError:
+        return None
+    missing = []
+    for target in targets:
+        parts = pathlib.PurePath(target).parts
+        tails = ["/".join(parts[-size:]) for size in range(1, len(parts) + 1)]
+        others = ["/" + "/".join(pathlib.PurePath(other).parts) for other in targets if other != target]
+        tail = next((tail for tail in tails if not any(other.endswith("/" + tail) for other in others)), target)
+        if tail not in message.replace("\\", "/"):
+            missing.append(target)
+    return f"返却に、依頼した成果物の判定がありません: {'、'.join(missing)}" if missing else None
+
+
+def _missing_renderings(session: SessionState, document: pathlib.Path, message: str) -> str | None:
+    """合格の返却に、保存したキャプチャーのない変更画面があれば示す。  pyfltr: allow-comment
+
+    番号の行がどこにもなければ、書き方の違いとみなして返却の全体から所在を探す。
+    """
+    lines = message.replace("*", "").replace("`", "").splitlines()
+    if not any(re.search(r"判定[:：]\s*合格", line) for line in lines):
         return None
     try:
         screens = changed_screens(_current_named_input(session, document, "変更画面"))
-    except (ActionableError, KeyError, ValueError) as error:
-        return (
-            f"UI/UXレビューの入力`変更画面`を復元できません: {error}。"
-            "この返却は直しても受理されないため、委譲元が`変更画面`を1画面1要素のJSON配列"
-            '（例: `["/settings（設定を開く）"]`）にしてレビューを起動し直す'
-        )
-    missing: list[str] = []
-    for number, screen in enumerate(screens, start=1):
-        row = re.compile(rf"{re.escape(_UI_UX_RENDERING)}:[ \t]*{number}[ \t]*\|([^|]*)")
-        captures = [match[1].strip().strip("`") for line in lines if (match := row.match(line))]
-        if any(_is_saved_capture(capture) for capture in captures):
-            continue
-        if captures:
-            cause = f"（保存したファイルがありません: {captures[0] or '所在なし'}）"
-        else:
-            cause = _UI_UX_IN_CODE if any(map(row.match, raw)) else "（行がありません）"
-        missing.append(f"番号{number}（{screen[:40]}）{cause}")
+    except ActionableError, KeyError, ValueError:
+        return None
+    rows: dict[int, list[str]] = {}
+    for line in lines:
+        if match := re.search(r"変更画面の実描画[:：]?\s*(\d+)", line):
+            rows.setdefault(int(match[1]), []).append(line)
+    others = [line for line in lines if not re.search(r"記録[:：]", line)]
+    missing = [
+        f"番号{number}（{screen[:40]}）"
+        for number, screen in enumerate(screens, start=1)
+        if not any(map(_shows_saved_file, rows.get(number, []) if rows else others))
+    ]
     if not missing:
         return None
     return (
-        f"UI/UXレビューの合格に必要な{_UI_UX_RENDERING}がありません: "
-        + "、".join(missing)
-        + f"。`変更画面`の要素ごとに「{_UI_UX_RENDERING}: <番号> | <保存したキャプチャーの絶対パス> | <観測>」を"
-        "1行ずつ書いてください。"
-        "round 2以降で修正の範囲に掛からない要素は、前回のroundのキャプチャーを指せます。"
-        "描画できない画面がある時は判定を`合格`にしないでください。"
-        + (_UI_UX_IN_CODE_HINT if any(_UI_UX_IN_CODE in item for item in missing) else "")
+        f"合格とした変更画面に、保存したキャプチャーがありません: {'、'.join(missing)}。"
+        "実際に描画して保存したファイルの絶対パスを画面ごとに書いてください（修正の範囲外なら前回のものでよい）。"
+        "描画できない画面がある時は合格にしないでください"
     )
 
 
-_UI_UX_RENDERING = "変更画面の実描画"
-_UI_UX_IN_CODE = "（コードブロックの中にだけあります）"
-_UI_UX_IN_CODE_HINT = "判定の行と実描画の行は、コードブロックの外へ書いてください。コードブロックの中の行は検査が読みません。"
-
-
-def _is_saved_capture(value: str) -> bool:
-    path = pathlib.Path(value)
-    try:
-        return path.is_absolute() and path.is_file()
-    except OSError, ValueError:
-        return False
-
-
-def _role_head_reason(document: pathlib.Path, message: str) -> str | None:
-    heads = (_STATE_HEAD, *declared_result_heads(document))
-    lines = [line.strip().removeprefix("- ") for line in _visible_result_lines(message)]
-    if any(line.startswith(_WAIT_PREFIX) for line in lines):
-        return "返却の固定行と待機表明は同じ最終応答に書けません"
-    if any(_head_matches(line, head) for line in lines for head in heads):
-        return None
-    accepted = "、".join(f"`{head}`" for head in heads)
-    return (
-        "役割文書の返却形式の固定行も、続行できない区分と理由の2行もありません。"
-        f"担当内の作業を完遂して固定行（{accepted}）で返すか、続行不能の単位を区分と理由の2行で返してください"
-    )
+def _shows_saved_file(line: str) -> bool:
+    candidates = [cell.strip() for cell in line.split("|")]
+    candidates += re.findall(r"(?:/|[A-Za-z]:[\\/])[^\s|、。（）()「」]+", line)
+    for candidate in candidates:
+        with contextlib.suppress(OSError, ValueError):
+            path = pathlib.Path(candidate)
+            if path.is_absolute() and path.is_file():
+                return True
+    return False
 
 
 def _head_matches(line: str, head: str) -> bool:
-    if head.endswith(":"):
+    if ":" in head:
         return line.startswith(head)
-    if head.startswith("状態:"):
-        return line == head
     return line == head or line.startswith((head + "（", head + ":", head + "："))
 
 
@@ -333,124 +247,39 @@ def _current_named_input(session: SessionState, document: pathlib.Path, name: st
     return task_documents.task_prompt_inputs(session.prompt)[name]
 
 
-_MULTILINE_VALUE_HINT = "値は欄名と同じ行の`:`の後に書くか、次行へ3文字以上字下げするか先頭2空白の`  - `で続けてください"
-
-_READER_FIT_FIELD = re.compile(r"^  ([^\s:-][^:\n]*):(?: (.*))?$")
-
-
-def _field_continuation(line: str, *, indent: int) -> bool:
-    prefix = " " * indent
-    return bool(line.strip()) and line.startswith((prefix + " ", prefix + "- "))
-
-
-def _reader_fit_fields(item_lines: list[str]) -> list[tuple[str, str, str]]:
-    entries: list[tuple[str, str, str]] = []
-    for line in item_lines:
-        field = _READER_FIT_FIELD.match(line)
-        if field is not None:
-            inline = field[2] or ""
-            entries.append((field[1], inline, inline))
-        elif entries and _field_continuation(line, indent=2):
-            key, inline, value = entries[-1]
-            entries[-1] = (key, inline, value + "\n" + line.strip())
-    return entries
-
-
-def _reader_fit_reason(session: SessionState, document: pathlib.Path, message: str) -> str | None:
-    # pyfltr: allow-comment 入力の不整合は担当には直せないため、委譲元が入力を直して起動し直す操作を示す。
-    relaunch = (
-        f"担当の返却ではなく起動入力の不整合です。委譲元が`成果物`を直して`start`で起動し直す（{READER_FIT_TARGETS_FORM}）"
-    )
-    try:
-        targets = reader_fit_targets(_current_named_input(session, document, "成果物"))
-    except (ActionableError, KeyError) as error:
-        return f"reader-fitの入力成果物を復元できません: {error}。{relaunch}"
-    except ValueError as error:
-        return f"{error}。{relaunch}"
-
-    message = "\n".join(line.rstrip() for line in message.splitlines())
-    blocks = list(re.finditer(r"(?m)^- 成果物: (.+)$", message))
-    paths = [match[1] for match in blocks]
-    if len(paths) != len(set(paths)):
-        return "reader-fitの返却成果物に重複があります"
-    if set(paths) != set(targets):
-        missing = sorted(set(targets) - set(paths))
-        extra = sorted(set(paths) - set(targets))
-        return f"reader-fitの対象集合が一致しません。欠落: {missing}、依頼外: {extra}。各成果物を個別に返してください"
-    blocked = False
-    for index, match in enumerate(blocks):
-        block = message[match.end() : blocks[index + 1].start() if index + 1 < len(blocks) else len(message)]
-
-        item_lines = []
-        for line in block.splitlines():
-            if line.strip() and not line.startswith("  "):
-                break
-            item_lines.append(line)
-        entries = _reader_fit_fields(item_lines)
-        if len(entries) != len({key for key, _, _ in entries}):
-            return f"{match[1]}: 対象別の項目に重複があります"
-
-        inline = {key: value for key, value, _ in entries}
-        values = {key: value for key, _, value in entries}
-        state = inline.get("完了状態")
-        if state not in {"completed", "blocked"}:
-            return f"{match[1]}: 完了状態はcompletedまたはblockedを1つ記載してください"
-        for field in ("比較資料", "根拠"):
-            if not values.get(field, "").strip():
-                return f"{match[1]}: {field}が不足しています。{_MULTILINE_VALUE_HINT}"
-        if state == "completed" and not values.get("判定", "").strip():
-            return f"{match[1]}: 完了した対象の判定が不足しています。{_MULTILINE_VALUE_HINT}"
-        if state == "completed" and ("続行できない区分" in inline or "続行できない理由" in inline):
-            return f"{match[1]}: 続行不能の対象は完了状態をblockedにしてください"
-        if state == "blocked":
-            blocked = True
-            if inline.get("続行できない区分") not in _VALID_CLASSIFICATIONS or not values.get("続行できない理由", "").strip():
-                return f"{match[1]}: blockedには有効な区分と非空の理由が必要です。{_MULTILINE_VALUE_HINT}"
-    overall = re.findall(r"(?m)^状態: (.+)$", message)
-    if blocked and overall:
-        return "reader-fitの個別未完了対象がある返却へ全体の状態: completedを付けないでください"
-    if not blocked and overall != ["completed"]:
-        return "reader-fitの全対象完了時には全体の状態: completedが1行必要です"
-    return None
-
-
-def _reported_classifications(message: str) -> set[str]:
-    """形式に適合した返却の、理由の行を伴う区分を返す。不足の申告がなければ空とする。  pyfltr: allow-comment"""
-    lines = _visible_result_lines(message)
-    return {
-        classification.strip().removeprefix(_CLASSIFICATION_PREFIX).strip()
-        for classification, reason in itertools.pairwise(lines)
-        if reason.lstrip().startswith(_REASON_PREFIX)
-    }
-
-
 def hold_invalid_result(session: SessionState, result: dict[str, Any], *, allow_hold: bool = True) -> bool:
+    """続きを求めるなら結果を保留して真を返す。
+
+    求めるのは1つの指示につき1回で、2回目からは注記を付けて渡す。  pyfltr: allow-comment
+    """
     reason = invalid_result_reason(session, result)
     if reason is None:
-        message = result.get("agent_message")
-        document = task_documents.launched_task_document(session.prompt)
-        role = document is not None and task_documents.is_agent_toolkit_task_document(document)
-        if (
-            (session.launch_kind != "explore" and not role)
-            or result.get("status") != "completed"
-            or not isinstance(message, str)
-            # 容量の区切りで交代する担当に、満杯に近い会話で作業を再開させない。  pyfltr: allow-comment
-            or _reported_classifications(message) <= {CONTEXT_HANDOFF_CLASSIFICATION}
-            or session.result_contract_recovery_consumed
-        ):
+        if session.result_contract_recovery_consumed or not _needs_recheck(session, result):
             return False
         reason = "不足の前提を再確認し、担当内で補える残工程を完遂してください"
     if not allow_hold or session.result_contract_recovery_consumed:
         error = result.get("error")
-        details = dict(error) if isinstance(error, dict) else {}
-        details["resultContract"] = reason
-        if allow_hold:
-            details["nextAction"] = RECOVERY_NEXT_ACTION
-            result["status"] = "failed"
-        result["error"] = details
+        result["error"] = {
+            **(error if isinstance(error, dict) else {}),
+            "resultContract": reason,
+            "nextAction": RECOVERY_NEXT_ACTION,
+        }
         return False
     session.hold_result(ResultContractWait(result, reason))
     session.status = "running"
     session.record_turn_completed()
     session.touch()
     return True
+
+
+def _needs_recheck(session: SessionState, result: dict[str, Any]) -> bool:
+    document = task_documents.launched_task_document(session.prompt)
+    role = document is not None and task_documents.is_agent_toolkit_task_document(document)
+    message = result.get("agent_message")
+    return (
+        (session.launch_kind == "explore" or role)
+        and result.get("status") == "completed"
+        and isinstance(message, str)
+        # 容量の区切りで交代する担当に、満杯に近い会話で作業を再開させない。  pyfltr: allow-comment
+        and not reported_classifications(message) <= {CONTEXT_HANDOFF_CLASSIFICATION}
+    )

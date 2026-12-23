@@ -156,7 +156,6 @@ def test_only_a_newly_submitted_orchestrator_gets_the_boot_state(
         collected.append(now)
         return boot_state.HEADING
 
-    monkeypatch.setattr(children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(children, "atk", atk)
     monkeypatch.setattr(private_notes, "default_private_notes", lambda: notes)
     monkeypatch.setattr(boot_state, "text", text)

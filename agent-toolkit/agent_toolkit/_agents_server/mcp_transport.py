@@ -37,7 +37,6 @@ from agent_toolkit._agents_server.session_errors import (
     CandidatesQuotaExhausted,
     DelegateBackendError,
     LaunchInputError,
-    ReviewFormatError,
     SessionInitializationTimeoutError,
     StartInputError,
     confirm_before_creation,
@@ -74,10 +73,8 @@ def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Resu
         isinstance(error, ActionableError) and isinstance(error.__cause__, PermissionError)
     ):
         return "authorization_denied"
-    if tool == "send_message" and isinstance(error, ReviewFormatError):
-        return "invalid_input"
     if (isinstance(error, ValidationError) and not sdk_unexpected) or (
-        tool == "start" and isinstance(error, ActionableError) and _start_input_error(error)
+        tool in {"start", "send_message"} and isinstance(error, ActionableError) and _start_input_error(error)
     ):
         return "invalid_input"
     if isinstance(error, anyio.get_cancelled_exc_class()):

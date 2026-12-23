@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import functools
 import json
 import logging
 import pathlib
@@ -42,6 +43,8 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
+lazy from agent_toolkit._agents_server import allocation_trigger, plugin_root
+lazy from agent_toolkit._atk import managed_temp
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -61,7 +64,7 @@ NEW_STARTS = "new_starts"
 POLL_SECONDS = 0.2
 SEND_TIMEOUT_SECONDS = 60.0
 TAKE_SECONDS = 60.0
-"""runnerが起動を引き受けるまで待つ時間。過ぎれば取り下げて今の側で始める。  pyfltr: allow-comment"""
+"""runnerが起動を引き受けるまで待つ時間。過ぎれば取り下げる。  pyfltr: allow-comment"""
 EFFORT_SECONDS = 30.0
 DIRECT_SECONDS = 10.0
 """起動した側が始めたrunnerを、常駐が待つ時間。過ぎても引き受けられていなければ、常駐が始める。  pyfltr: allow-comment"""
@@ -71,7 +74,29 @@ _CHILD_NEXT_ACTION = (
     "しばらく待って同じ依頼で1回だけ起動し直す。続けて失敗する時は、作業を自分で行うか、"
     "必要な担当と理由を結果に書いて起動した側へ返す"
 )
-_OWN_ROOT = str(pathlib.Path(__file__).resolve().parents[2])
+_USER_NEXT_ACTION = (
+    "しばらく待って同じ依頼で1回だけ起動し直す。続けて失敗する時は、ログの末尾の原因を除くか、"
+    "`update-dotfiles`で配布物を入れ直してから起動する"
+)
+_DISTRIBUTION = pathlib.Path(__file__).resolve().parents[2]
+
+
+@functools.cache
+def _retained_root() -> pathlib.Path:
+    try:
+        return plugin_root.resolve_stable_plugin_root(_DISTRIBUTION, independent=True)
+    except (OSError, ValueError, ActionableError, managed_temp.ManagedTempError) as error:
+        _LOG.warning("runner_root_not_retained error=%s", error)
+        return _DISTRIBUTION
+
+
+def _own_root() -> str:
+    """担当を動かす配布物の場所を返す。  pyfltr: allow-comment
+
+    ホストのプラグインの置き場所は更新で消えるため、保持する複製を使う。
+    """
+    root = _retained_root()
+    return str(root if root.is_dir() else _DISTRIBUTION)
 
 
 class _Place(NamedTuple):
@@ -110,23 +135,23 @@ def _place(manager: ManagerBase, environment: Mapping[str, str]) -> _Place | Non
     return _Place(supervisor, "root.json", supervisor, None, caller)
 
 
-async def _requester(manager: ManagerBase) -> _Place | None:
+async def _requester(manager: ManagerBase, *, only_side: bool) -> _Place | None:
     """新しい側で担当を動かす依頼なら、担当の置き場所を返す。今の側で動かす依頼ならNoneを返す。  pyfltr: allow-comment"""
     if runtime_environment.current() is None:
         return None
     environment = runtime_environment.environment()
     place = await asyncio.to_thread(_place, manager, environment)
-    if place is None or place.parent_id is not None:
+    if only_side or place is None or place.parent_id is not None:
         return place
     if delegated_session.is_delegated(environment) and place.orchestrator is None:
         return None
     return None if await asyncio.to_thread(_starts_legacy) else place
 
 
-async def adopt(manager: ManagerBase, session_id: str) -> str | None:
+async def adopt(manager: ManagerBase, session_id: str, *, only_side: bool = True) -> str | None:
     """今の側で終わった担当へ依頼を渡す前に、会話を新しい側へ取り込む。取り込まない時はNoneを返す。  pyfltr: allow-comment"""
     caller = runtime_environment.current()
-    if caller is None or (place := await _requester(manager)) is None:
+    if caller is None or (place := await _requester(manager, only_side=only_side)) is None:
         return None
     payload, _withheld = await asyncio.to_thread(caller_credentials.split, caller)
     if place.orchestrator is not None:
@@ -139,7 +164,7 @@ async def adopt(manager: ManagerBase, session_id: str) -> str | None:
         launcher=place.launcher,
         parent_id=place.parent_id,
         caller=payload,
-        plugin_root=_OWN_ROOT,
+        plugin_root=await asyncio.to_thread(_own_root),
     )
 
 
@@ -159,13 +184,13 @@ async def start(
     *,
     label: str | None,
     model_type: str | None,
-    legacy: Callable[[], Awaitable[manager_types.Started]],
+    legacy: Callable[[], Awaitable[manager_types.Started]] | None = None,
     startup_document: pathlib.Path | None = None,
     startup_inputs: Mapping[str, str] | None = None,
     explicit_role_model: bool = False,
     excluded_candidates: Mapping[state.ModelCandidate, str] | None = None,
 ) -> manager_types.Started:
-    """対話のセッションか新しい側の担当からの起動をrunnerで始め、対象でない起動は今の側へ渡す。  pyfltr: allow-comment
+    """担当をrunnerで始める。`legacy`を渡せば、runnerで始めない起動をその処理へ渡す。  pyfltr: allow-comment
 
     `mode`は起動の種別（`LaunchKind`）である。
     """
@@ -173,9 +198,11 @@ async def start(
 
     async def start_legacy() -> manager_types.Started:
         _accepted()
+        if legacy is None:
+            raise refuse_start(None)
         return await legacy()
 
-    if caller is None or (place := await _requester(manager)) is None:
+    if caller is None or (place := await _requester(manager, only_side=legacy is None)) is None:
         return await start_legacy()
     parent = place.parent_id
     resolved = model_type or tool_names.START_MODE_MODEL_TYPES[mode]
@@ -222,6 +249,7 @@ async def start(
         "started_at": moment,
         "updated_at": moment,
     }
+    root = await asyncio.to_thread(_own_root)
     creation = asyncio.ensure_future(
         asyncio.to_thread(
             _create,
@@ -233,13 +261,18 @@ async def start(
             parent_id=parent,
             cwd=cwd,
             caller=payload,
-            plugin_root=_OWN_ROOT,
+            plugin_root=root,
             launch=launch,
             row=row,
         )
     )
     try:
         message_id = await asyncio.shield(creation)
+        if legacy is None:
+            role = None if startup_document is None else startup_document.name
+            await asyncio.to_thread(allocation_trigger.after_start, caller, role, pathlib.Path(root))
+        # 答えた直後に受付のプロセスが終わっても担当が始まるよう、常駐を先に始める。  # pyfltr: allow-comment
+        await asyncio.to_thread(steward.ensure)
         _accepted()
         try:
             response = await _response(message_id, TAKE_SECONDS)
@@ -248,8 +281,8 @@ async def start(
                 _LOG.warning("runner_not_started agent=%s", agent_id)
                 if await asyncio.to_thread(_stop_requested, agent_id):
                     raise _interrupted(agent_id) from None
-                if parent is not None:
-                    raise refuse_child() from None
+                if parent is not None or legacy is None:
+                    raise refuse_start(parent) from None
                 return await start_legacy()
             # runnerが引き受けた後は、同時に動く数の空きを待つ間も含めて返答を待つ。  # pyfltr: allow-comment
             response = await _response(message_id)
@@ -296,10 +329,11 @@ async def _cancel_start(creation: asyncio.Future[int], agent_id: str) -> None:
     await asyncio.to_thread(_post, agent_id, "close", {})
 
 
-def refuse_child() -> ActionableError:
+def refuse_start(parent: str | None) -> ActionableError:
+    log = agents_db.directory() / "steward.log"
     return ActionableError(
-        Check.OWNER.explain("この担当の子を動かすプロセスを始められなかったため、起動していません"),
-        next_action=_CHILD_NEXT_ACTION,
+        f"担当を動かすプロセスを{TAKE_SECONDS:.0f}秒以内に始められなかったため、起動していません（ログ: {log}）",
+        next_action=_USER_NEXT_ACTION if parent is None else _CHILD_NEXT_ACTION,
     )
 
 
@@ -337,6 +371,7 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
     options["reply_awaited"] = admission.REPLY_AWAITED.get()
 
     def request() -> int:
+        root = _own_root()
         with agents_db.connect() as connection:
             message_id = agents_db.request_replacement(
                 connection,
@@ -347,13 +382,13 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
                 launcher=place.launcher,
                 parent_id=place.parent_id,
                 caller=payload,
-                plugin_root=_OWN_ROOT,
+                plugin_root=root,
                 steward_after=_steward_after(withheld, payload) or time.time() + DIRECT_SECONDS,
             )
             if message_id is None:
                 raise _not_replaceable(connection, agent_id)
         # 更新の前から残る常駐は交代の依頼を知らず、見つけられない。  # pyfltr: allow-comment
-        _spawn_directly(agent_id, _OWN_ROOT, withheld)
+        _spawn_directly(agent_id, root, withheld)
         return message_id
 
     message_id = await asyncio.to_thread(request)
@@ -437,7 +472,7 @@ def _post(agent_id: str, kind: agents_db.Kind, body: Mapping[str, Any], dedup_ke
         root = None
         if agent is not None and (body.get("contract_changes") or body.get("new_assignment")):
             # 会話の一覧を書かない版のrunnerは、この2つを読まずに本文だけを渡す。  # pyfltr: allow-comment
-            root = _OWN_ROOT if agent["state"] == "done" else None
+            root = _own_root() if agent["state"] == "done" else None
             if agent["state"] == "active" and not agents_db.records_conversations(connection, agent):
                 raise delivery_class.mark(
                     ActionableError(
@@ -557,7 +592,6 @@ def _compose(agent_id: str, arguments: Mapping[str, Any]) -> str:
     resume = peer_sessions.decode_resume(agent)
     prompt = launch_requests.continuation_prompt(
         resume.prompt if resume is not None else json.loads(agent["row"])["prompt"],
-        resume.followup_prompts if resume is not None else (),
         prompt=arguments.get("prompt") if arguments.get("prompt") is not None else arguments.get("message"),
         instruction=arguments.get("instruction"),
         extra_params=arguments.get("extra_params"),
@@ -648,13 +682,13 @@ async def change_effort(agent_id: str, direction: str, environment: Mapping[str,
             if own.isdisjoint({agent_id, selected["parent_id"], selected["launcher"]}):
                 raise ValueError(Check.OWNER.explain("effortを変更できるのは自身と直接の親だけ"))
             ended = selected["state"] == "done"
-            root = _OWN_ROOT if ended else None
+            root = _own_root() if ended else None
             # 同じrunnerが続く追送も受けるため、段の変更でも渡し直す。  # pyfltr: allow-comment
             withheld = _resupplied(selected, environment)
             body = {"direction": direction, "actor": caller, "deadline": time.time() + EFFORT_SECONDS}
             message_id = agents_db.post(connection, agent_id, "effort", body, plugin_root=root)
-        if ended and message_id is not None:
-            _spawn_directly(agent_id, _OWN_ROOT, withheld)
+        if root is not None and message_id is not None:
+            _spawn_directly(agent_id, root, withheld)
         return message_id
 
     if (message_id := await asyncio.to_thread(request)) is None:

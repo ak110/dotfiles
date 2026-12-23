@@ -27,9 +27,10 @@ from agent_toolkit._testing.agents_server_support import (
 )
 
 
-def _reader_request(tmp_path):
-    paths = [str(tmp_path / name) for name in ("first.md", "second.md")]
+def _reader_request(tmp_path, names=("first.md", "second.md")):
+    paths = [str(tmp_path / name) for name in names]
     for path in paths:
+        pathlib.Path(path).parent.mkdir(exist_ok=True)
         pathlib.Path(path).write_text("# 対象\n本文\n", encoding="utf-8")
     role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "reader-fit-review")
     _, prompt, kind, _ = launch_requests.task_document_request(
@@ -49,56 +50,34 @@ def _reader_request(tmp_path):
     return paths, prompt, kind, blocks
 
 
-@pytest.mark.parametrize(
-    "case",
-    ["valid", "hard-break", "missing", "duplicate", "collection", "unknown", "no-state", "blocked", "blocked-overall"],
-)
+@pytest.mark.parametrize("case", ["valid", "short-name", "table", "missing", "blocked"])
 @pytest.mark.asyncio
-async def test_reader_fit_requires_individual_completion(tmp_path, case):
+async def test_reader_fit_asks_again_only_for_targets_without_a_verdict(tmp_path, case):
     paths, prompt, kind, blocks = _reader_request(tmp_path)
     session = state.SessionState("reader-fit", str(tmp_path), prompt=prompt, launch_kind=kind)
-    if case == "blocked":
+    message = "状態: completed\n対象別の判定と証拠:\n" + "\n".join(blocks)
+    if case == "short-name":
+        message = message.replace(str(tmp_path) + "/", "")
+    elif case == "table":
+        message = "状態: completed\n| 成果物 | 判定 |\n| `first.md` | 指摘なし |\n| `second.md` | 指摘1件 |"
+    elif case == "missing":
+        message = "状態: completed\n" + blocks[0]
+    elif case == "blocked":
+        message = "続行できない区分: inaccessible_input\n続行できない理由: 比較資料を読めない"
         session.result_contract_recovery_consumed = True
-    if case == "missing":
-        blocks.pop()
-    elif case == "duplicate":
-        blocks.append(blocks[0])
-    elif case == "collection":
-        blocks = ["- 成果物: " + json.dumps(paths) + "\n  完了状態: completed\n  判定: 全件確認済み"]
-    elif case == "unknown":
-        blocks[1] = blocks[1].replace(paths[1], str(tmp_path / "outside.md"))
-    elif case == "no-state":
-        blocks[1] = blocks[1].replace("  完了状態: completed\n", "")
-    elif case.startswith("blocked"):
-        blocks[1] = (
-            blocks[1]
-            .replace("完了状態: completed", "完了状態: blocked")
-            .replace(
-                "  判定: 指摘なし",
-                "  続行できない区分: inaccessible_input\n  続行できない理由: 比較資料の提供元へ再取得を求める",
-            )
-        )
-    overall = "" if case == "blocked" else "状態: completed\n"
-    message = overall + "未解決の指摘数: 0\n対象別の判定と証拠:\n" + "\n".join(blocks) + "\n新しい要件: なし"
-    if case == "hard-break":
-        message = "\n".join(line + "  " for line in message.splitlines())
     result: dict[str, Any] = {"status": "completed", "agent_message": message, "error": None}
-    valid = case in {"valid", "hard-break", "blocked"}
-    assert result_contract.hold_invalid_result(session, result) is not valid
-    if valid:
-        assert session.pending_result is None
-    else:
-        assert session.pending_result == result
-        assert session.result_contract_recovery_reason
-        session.result_contract_recovery_consumed = True
-        session.clear_hold()
-        assert not result_contract.hold_invalid_result(session, result)
-        assert result["status"] == "failed"
-        assert result["agent_message"] == message
-        error = result["error"]
-        assert isinstance(error, dict)
+    assert result_contract.hold_invalid_result(session, result) is (case == "missing")
+    if case == "missing":
+        reason = session.result_contract_recovery_reason
+        assert reason is not None and paths[1] in reason and paths[0] not in reason
 
-        assert "resultContract" in error
+
+def test_reader_fit_distinguishes_targets_with_the_same_file_name(tmp_path):
+    paths, prompt, kind, _ = _reader_request(tmp_path, names=("a/SKILL.md", "b/SKILL.md"))
+    session = state.SessionState("reader-fit", str(tmp_path), prompt=prompt, launch_kind=kind)
+    result = {"status": "completed", "agent_message": "状態: completed\n- a/SKILL.md: 指摘なし"}
+    reason = result_contract.invalid_result_reason(session, result)
+    assert reason is not None and paths[1] in reason and paths[0] not in reason
 
 
 @pytest.mark.parametrize("supplement", [None, "補足にある欄名は入力にしない。\n成果物: 対象外"])
@@ -110,7 +89,6 @@ def test_reader_fit_retarget_continuation_updates_target_set(tmp_path, returned,
     updated = [paths[1], str(added)]
     followup = launch_requests.continuation_prompt(
         prompt,
-        (),
         instruction="対象を更新して再レビューせよ",
         extra_params={"成果物": json.dumps(updated), "レビュー種別": "再レビュー"},
         supplement=supplement,
@@ -142,7 +120,6 @@ def test_newline_separated_targets_are_kept_as_a_set(tmp_path: pathlib.Path, ent
     def retarget(value: str) -> str:
         return launch_requests.continuation_prompt(
             launch(json.dumps(paths)),
-            (),
             instruction="対象を更新して再レビューせよ",
             extra_params={"成果物": value, "レビュー種別": "再レビュー"},
         )
@@ -150,36 +127,8 @@ def test_newline_separated_targets_are_kept_as_a_set(tmp_path: pathlib.Path, ent
     send = launch if entry == "start" else retarget
     (line,) = [line for line in send(lines).splitlines() if line.startswith("成果物: ")]
     assert launch_requests_materials.reader_fit_targets(line.removeprefix("成果物: ")) == paths
-    for rejected in (f"{paths[0]}\n{paths[0]}", f"{paths[0]}\n{tmp_path / 'missing.md'}"):
-        with pytest.raises(result_contract.ActionableError):
-            send(rejected)
-
-
-@pytest.mark.parametrize(
-    ("value", "reason"),
-    [
-        ("[]", "空でないパス配列ではありません"),
-        ("[1]", "空でないパス配列ではありません"),
-        ("duplicate", "重複があります"),
-        ("[壊れたJSON", "JSONを読めません"),
-    ],
-)
-def test_reader_fit_malformed_targets_name_relaunch_by_delegator(tmp_path, monkeypatch, value, reason):
-    paths, prompt, kind, blocks = _reader_request(tmp_path)
-    if value == "duplicate":
-        value = json.dumps([paths[0], paths[0]])
-        # pyfltr: allow-comment 継続の入力は重複を受け付けず、担当へ届く前に委譲元へ直し方を返す。
-        with pytest.raises(result_contract.ActionableError) as raised:
-            launch_requests.continuation_prompt(
-                prompt, (), instruction="対象を更新して再レビューせよ", extra_params={"成果物": value}
-            )
-        assert "重複があります" in str(raised.value) and "重複の無い" in raised.value.next_action
-    session = state.SessionState("reader-fit", str(tmp_path), prompt=prompt, launch_kind=kind)
-    monkeypatch.setattr(result_contract, "_current_named_input", lambda *_args: value)
-    message = "状態: completed\n未解決の指摘数: 0\n対象別の判定と証拠:\n" + "\n".join(blocks)
-    returned = result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message, "error": None})
-    assert returned is not None and reason in returned
-    assert "委譲元が`成果物`を直して`start`で起動し直す" in returned
+    with pytest.raises(result_contract.ActionableError):
+        send(f"{paths[0]}\n{tmp_path / 'missing.md'}")
 
 
 @pytest.mark.parametrize("idle_after_result", [False, True])

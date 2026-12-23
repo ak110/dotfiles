@@ -478,7 +478,7 @@ async def test_finished_review_is_discarded_by_its_owner(tmp_path, monkeypatch, 
 
 
 def _fail_reviews(monkeypatch, outcomes):
-    """(理由, 会話ID)の順に見直しを失敗させる。理由が無ければ管理サービスが途中で終了したことにする。  pyfltr: allow-comment"""
+    """(理由, 会話ID)の順に見直しを失敗させる。理由が無ければ途中で終了したことにする。  pyfltr: allow-comment"""
     now = [time.time() - 7200]
     store = usage_control.local_store()
     monkeypatch.setattr(store, "_clock", lambda: now[0])
@@ -517,7 +517,8 @@ def test_notice_tells_each_failure_before_and_after_the_stop(tmp_path, monkeypat
     notice = _queue_notice()
     assert "3回続けて失敗して止まっている" in notice and "再開する" in notice
     parts = [
-        notice.index(text) for text in ("start要求が拒否された", "（completed）」（会話 session-2）", "管理サービスが終了」")
+        notice.index(text)
+        for text in ("start要求が拒否された", "（completed）」（会話 session-2）", "見直しのプロセスが終了」")
     ]
     assert parts == sorted(parts)
     assert "hidden-value" not in notice
