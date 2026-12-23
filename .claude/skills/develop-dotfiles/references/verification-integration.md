@@ -48,11 +48,8 @@
    実行レビューの後に候補が変わる（統合先が進んで統合のときにmergeが入る）と、CLIは新HEADの検証を求めて止まる。
    `--run-verification`を付けると、CLIが統合のときに統合先と合成した候補でmanifestの`verification`と`project_verification`を再実行する。
    付けなければ、CLIの`next_action`に従う。
-   `--run-verification`の所要（試験範囲は本書「統合時の検証の実装と観測」）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を統合のときに直す再レビューと比べる。
+   `--run-verification`の所要（試験範囲は本書「統合時の検証の実装と観測」）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（全体の型検査など。`--review-static`は合成前の候補で確かめる）の失敗を統合のときに直す再レビューと比べる。
    生成物、設定、合成で初めて失敗しうる検査の対象を変えた候補では付け、変更範囲の検証が対象を覆った候補では付けず、選んだ理由を引き継ぎ記録へ残す。
-   レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たるときは、比較に依らず`integration_ready`の前に次を済ませる。
-   そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
-   その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。
    `atk run-script lane-run`のレーンでは、手順2と、その前の`--review-static`を`scripts/lane_candidate.py --integration`がまとめて実行する。
 2. 実行レビューが収束したら、`integration_ready`の報告の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py`を実行する。
    このコマンドは、変更にCI全体が要るかを判定し、要るレーンを統合先ごとに1本ずつ通す。
@@ -66,7 +63,7 @@
      取り込んでから同じコマンドを再実行すると、変更ファイルが重ならない取り込みでは成功を引き継ぐ。
    - 順番は、統合先へ入った時、CIが失敗した時、候補を直すcommitを足した時、`blocked`を報告した時、担当が終わった時に、次のレーンへ移る。
      競合を手で解いた取り込みも、候補を直すcommitに数える。
-     手編集のない取り込みと、`.claude/skills/*/SKILL.md`だけの変更（`verified-digest`の更新など）では移らない。
+     手編集のない取り込みでは移らない。
      直した時は、commitして実行レビューを受けてから、同じコマンドで並び直す。
    更新経路は`update_dotfiles`系、`bin/update-dotfiles`、`scripts/check_update_dotfiles_upgrade.py`、`.chezmoiroot`、`.chezmoi-source/`直下の`.chezmoi*`と`run_*`を指す。
    手元の実環境汚染を防ぐため更新経路の修正は手元で`scripts/check_update_dotfiles_upgrade.py`を実行せず、候補CIの`test-linux (upgrade)`と`update-dotfiles-upgrade (windows)`で確かめる。

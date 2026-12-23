@@ -39,7 +39,7 @@
 - 横断テスト: 通常の`pyfltr`実行に`pytest-always-targets`で加わり、横断テストだけなら`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
   レーンとimplementでは`.claude/skills/develop-dotfiles/references/verification-execution.md`「実行の記録と検証範囲」の手順6の`--review-static`が全件実行するため選び直さない。
   同じパッケージ内の複数のモジュールから呼び出し元などを列挙する試験は名前で選ばれないため、列挙範囲が変われば含める。
-- コミットフックはステージ済みファイルの整形・軽量なlint・構文チェック・秘密鍵検出に加え、変更ファイルのtextlint・行数上限（file-lines）と、変更に当たる形式検証の記録を照合する。
+- コミットフックはステージ済みファイルの整形・軽量なlint・構文チェック・秘密鍵検出に加え、変更ファイルのtextlint・行数上限（file-lines）を確かめる。
   pytestとリポジトリ全体の検査は変更範囲の`pyfltr run`とCIが担う。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確かめる。
 - 重要経路の一覧（`scripts/golden_paths.json`）の`tests`はルートからの相対のnode IDのため、ルートをcwdにして実行する。

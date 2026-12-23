@@ -1,16 +1,10 @@
 ---
-verified-digest: 80fd5edab2f3f2540f97cc921173d3be2f6df0b81721b68ccb5aa26e09880a38
 name: operation-approval-interleavings
 user-invocable: false
 description: >
   WIの操作承認（`agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py`、`agent-toolkit/agent_toolkit/_common/operation_approvals.py`）の
   照合、消費、取消、保存の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、
   並行する要求と取消の全ての順序で、承認の範囲を超える許可と承認済みの操作の拒否が起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_atk/wi/operation_permissions.py
-  - agent-toolkit/agent_toolkit/_common/operation_approvals.py
-  - agent-toolkit/agent_toolkit/_common/session_state.py
-  - agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py
 ---
 
 # 操作承認の照合・消費・取消の網羅検査
@@ -114,6 +108,6 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 
 ## 追従
 
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - 永続状態への新しい読取・書込の経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。

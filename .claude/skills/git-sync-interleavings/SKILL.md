@@ -1,5 +1,4 @@
 ---
-verified-digest: 4a6f711f488a7e9b4536b39aa0f33168cba026f1bfcb3edd18c88667bb14bbce
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -9,33 +8,6 @@ description: >
   `_atk/wi/filenames.py`の新しいWIの連番の決め方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、
   並行する複数の実行主体の全ての順序で更新が失われないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_atk/git_sync.py
-  - agent-toolkit/agent_toolkit/_atk/git_sync_lock.py
-  - agent-toolkit/agent_toolkit/_atk/config_shared_merge.py
-  - agent-toolkit/agent_toolkit/_atk/wi/entry_merge.py
-  - agent-toolkit/agent_toolkit/_atk/wi/attachments.py
-  - agent-toolkit/agent_toolkit/_atk/git_sync_diagnostics.py
-  - agent-toolkit/agent_toolkit/_atk/wi/sync.py
-  - agent-toolkit/agent_toolkit/_atk/wi/background_sync.py
-  - agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py
-  - agent-toolkit/agent_toolkit/_atk/wi/archive.py
-  - agent-toolkit/agent_toolkit/_atk/wi/archive_writer.py
-  - agent-toolkit/agent_toolkit/_atk/wi/archive_writer_test.py
-  - agent-toolkit/agent_toolkit/_atk/wi/restore.py
-  - agent-toolkit/agent_toolkit/_atk/wi/restore_test.py
-  - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync.py
-  - agent-toolkit/agent_toolkit/_atk/wi/bulk_sync_test.py
-  - agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions.py
-  - agent-toolkit/agent_toolkit/_atk/wi/mutations/targets.py
-  - agent-toolkit/agent_toolkit/_atk/wi/legacy.py
-  - agent-toolkit/agent_toolkit/_atk/wi/filenames.py
-  - agent-toolkit/agent_toolkit/_atk/wi/mutations/transition_preflight.py
-  - agent-toolkit/agent_toolkit/_git/command.py
-  - agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
-  - agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py
-  - agent-toolkit/agent_toolkit/_atk/loop/message_box.py
-  - agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py
 ---
 
 # private-notesのGit同期の網羅検査
@@ -69,7 +41,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 - 値を`first`にすると、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
-  変数がなければすべて`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
+  変数がなければすべて`skip`になり、通常のテスト（`make test`、CIのpytest）はこの検査を省いて進む。
+  対象を変えた候補のCIは短く終わるシナリオだけを、毎日のAuditは全シナリオを動かす（`scripts/interleaving_checks.py`）。
 - 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
   改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」が定める。
   全シナリオは約40分かかり、3つのプロセスへ分けて同時に起動すると約15〜25分になる（ホストの負荷で変わる）。
@@ -269,12 +242,12 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を5つ（配達の印�
 
 ## 追従
 
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - 完了WIの退避は`wi/archive_writer.py`で共有済みの先端から別のindexで月単位のcommitを作り、通常のpushで先着を優先する。
   再開は`wi/restore.py`で現物と台帳を同じ状態遷移に含める。
   退避の前後の競合と再開は一般の同期順序の列挙とは別に、実Gitで`wi/archive_writer_test.py`と`wi/restore_test.py`を実行して確かめる。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
-  境界と実Gitの補助試験は`verifies`の対象に含める。
+  境界と実Gitの補助試験は`scripts/interleaving_checks.py`の`targets`に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。
   `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定を渡す方法を変えるときは、同期境界の変更として検証する。
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。

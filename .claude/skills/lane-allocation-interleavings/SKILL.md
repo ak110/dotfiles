@@ -1,5 +1,4 @@
 ---
-verified-digest: 011477b6c9f32f10b68ff03894bd408d815308bda2e5ea4e1980e1e8f57d2a05
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -8,29 +7,6 @@ description: >
   統合の順番（`scripts/integration_turn.py`）、作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、統合の順番の重複や停止が起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_atk/lane_create.py
-  - agent-toolkit/agent_toolkit/_atk/lane_claims.py
-  - agent-toolkit/agent_toolkit/_atk/lane_merge_groups.py
-  - agent-toolkit/agent_toolkit/_atk/publisher.py
-  - agent-toolkit/agent_toolkit/_atk/publisher_gate.py
-  - agent-toolkit/agent_toolkit/_atk/lane_records.py
-  - agent-toolkit/agent_toolkit/_atk/lane_cleanup.py
-  - agent-toolkit/agent_toolkit/_atk/loop/retired_lane_metrics.py
-  - agent-toolkit/agent_toolkit/_atk/lane_worktree_cleanup.py
-  - agent-toolkit/agent_toolkit/_atk/lane_retirement.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration.py
-  - agent-toolkit/agent_toolkit/_atk/lane_publication.py
-  - agent-toolkit/agent_toolkit/_atk/lane_deferred.py
-  - agent-toolkit/agent_toolkit/_atk/wi/deferred_merge.py
-  - agent-toolkit/agent_toolkit/_atk/wi/partial_record.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration_steps.py
-  - agent-toolkit/agent_toolkit/_atk/lane_plan_save.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration_input.py
-  - agent-toolkit/agent_toolkit/_atk/lane_activity.py
-  - agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
-  - scripts/integration_turn.py
-  - scripts/integration_turn_interleaving_test.py
 ---
 
 # レーンの割当・統合・回収の網羅検査
@@ -225,7 +201,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 
 ## 追従
 
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - 登録・排他・Gitの状態へ新しい読み書きの経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
 - 新しい回収・作成の経路（`atk lane recover`の再開、`--integration-worktree`の作成など）を性質の範囲へ入れるときは、シナリオを足し、上の変異で反例が出ることを確かめる。

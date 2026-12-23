@@ -1,5 +1,4 @@
 ---
-verified-digest: 81808ca8f885befa24cdb9633a56ac08e7695dcbc5330504c8def1c9133c7eca
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -12,16 +11,6 @@ description: >
   取り消し通知の処理や接続切替（redirect）のACKの後の`Forwarder.receive`の抜け方を変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
   退役した旧コードの再予約、接続口を閉じた公開先からの復旧の失敗、取り消した要求の応答待ちが残る問題を確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_agents_server/service_forward.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_generations.py
-  - agent-toolkit/agent_toolkit/_common/agents_generation_index.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_acceptance.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_adoption.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_session_move.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ---
 
 # 転送プロセスの再接続と受付世代の切替の網羅検査
@@ -213,7 +202,7 @@ uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/age
 
 ## 追従
 
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - `forward`か`ensure_service`へ新しい待ち・接続・ロックを足したときは、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。
 - 取り消しの処理に状態や出来事を足したときは、`test_cancel_orders`の初期状態と列挙する順序を見直し、性質9の判定と検査範囲を合わせる。

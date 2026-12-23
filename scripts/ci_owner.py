@@ -46,8 +46,10 @@ _MASTER_ONLY_SKIPPED = frozenset({"plugin-version"})
 _STATUSLINE_VERSION_CHECK = "statusline-version"
 _COMPARE_BASE_STEP = re.compile(r"共通CI比較元: ([0-9a-f]{40}) \(attempt (\d+)\)")
 _COMPARE_BASE_STEP_PREFIX = "共通CI比較元: "
-_RELEASE_OPTIONAL_BUILDS = frozenset(
+# 変更に当たる時だけ動くjob。動かない時はskippedになる。  pyfltr: allow-comment
+_OPTIONAL_CHECKS = frozenset(
     {
+        "interleaving",
         "statusline-build (ubuntu-latest)",
         "statusline-build (windows-latest)",
         "statusline-build (${{ matrix.os }})",
@@ -121,8 +123,8 @@ def _has_required_checks(jobs: typing.Iterable[dict[str, typing.Any]], *, releas
         if name in seen or job["status"] != "completed":
             return False
         seen.add(name)
-        if name in expected_skips or name in _RELEASE_OPTIONAL_BUILDS:
-            allowed = {"skipped", "success"} if name in _RELEASE_OPTIONAL_BUILDS else {"skipped"}
+        if name in expected_skips or name in _OPTIONAL_CHECKS:
+            allowed = {"skipped", "success"} if name in _OPTIONAL_CHECKS else {"skipped"}
             if job["conclusion"] not in allowed:
                 return False
             continue

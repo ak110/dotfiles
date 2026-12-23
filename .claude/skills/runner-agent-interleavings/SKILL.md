@@ -1,5 +1,4 @@
 ---
-verified-digest: 428fdd02f4dfe98e4333a0e3bc54a5617c9579708918290f779e4e3c0b4074f4
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -7,12 +6,6 @@ description: >
   担当のプロセス（`agent-toolkit/agent_toolkit/_agents_server/runner.py`）、会話の記録の照合（`conversation_inputs.py`）、結果の受け取り（`runner_wait.py`）の書き込みの順序か照合の判定を変える時と、
   それらへ触れた変更を検査せずに統合した後に、追送・交代・中断・破棄・待機とプロセスの強制終了がどこで重なっても、
   依頼の二重の実行、依頼と結果の喪失、止めた担当の再開が起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_common/agents_db.py
-  - agent-toolkit/agent_toolkit/_agents_server/runner.py
-  - agent-toolkit/agent_toolkit/_agents_server/conversation_inputs.py
-  - agent-toolkit/agent_toolkit/_agents_server/runner_wait.py
-  - agent-toolkit/agent_toolkit/_agents_server/runner_interleaving_test.py
 ---
 
 # runnerで動く担当の、強制終了と依頼の重なりの網羅検査
@@ -86,7 +79,8 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
 
 ## 追従
 
-対象を変えたら、上の全範囲を実行する。
-反例の扱いと、記録の更新・対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+書き込みの順序か照合の判定を変えたら、上の全範囲を実行する。
+候補のCIは通常の範囲だけを、毎日のAuditは全範囲を動かす。
+反例の扱いと対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例は、「届く位置」と「止める位置」をコードの書き込みの順に置き換えて読む。
 書き込みを足した時は`agents_db.transaction`を通し、依頼の種類を足した時は場面を加える。

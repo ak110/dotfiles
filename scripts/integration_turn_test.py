@@ -125,7 +125,7 @@ def test_fix_after_success_returns_the_turn_and_queues_again(place: _Place) -> N
     assert place.runs == ["lane-01", "lane-02", "lane-01"]
 
 
-@pytest.mark.parametrize(("fixed", "result"), [(None, _TIMEOUT), (".claude/skills/example/SKILL.md", _TIMEOUT), ("a.py", 0)])
+@pytest.mark.parametrize(("fixed", "result"), [(None, _TIMEOUT), (".claude/skills/example/SKILL.md", 0), ("a.py", 0)])
 def test_only_a_fix_after_taking_in_the_target_returns_the_turn(place: _Place, fixed: str | None, result: int) -> None:
     first, second, other = place.lane("lane-01", "a.py"), place.lane("lane-02", "b.py"), place.lane("lane-03", "README.md")
     place.integrate(other)

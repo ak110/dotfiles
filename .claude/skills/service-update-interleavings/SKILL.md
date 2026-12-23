@@ -1,5 +1,4 @@
 ---
-verified-digest: b3eefd824fc0f0a26aa87f6120ce385eeae39cc888255950daa29505ae3f752c
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -7,13 +6,6 @@ description: >
   `prepare`・`_freeze_turns`・`_supervise`・`abort_update`・`commit_update`・`cancel_preparations`と、
   `service_turns.py`の`TurnGate`）の静止、期限、取消、公開、確定の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、
   全ての順序で書き込み所有者の二重化、受理済みのturnの消失、静止の解除漏れが起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_acceptance.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_adoption.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_session_move.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_turns.py
-  - agent-toolkit/agent_toolkit/_agents_server/service_update_interleaving_test.py
 ---
 
 # 旧世代の更新準備の受理・静止・取消・公開・確定の網羅検査
@@ -151,6 +143,6 @@ WI 20261129-171031-001の完成条件も根拠にした。
 
 ## 追従
 
-- 記録の更新と対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+- 対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - 準備・監視へ新しい待ちや取消の経路を足したときは、外から与える出来事として手順へ加える。
   手順にしない待ちは、その中の順序が列挙されない。
