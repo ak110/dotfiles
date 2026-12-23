@@ -510,7 +510,6 @@
   "agent-toolkit/agent_toolkit/_atk/serve/browser_process_loop_hosts_test.py::test_switching_the_supervisor_host_replaces_the_utterances": 3.523,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_process_loop_hosts_test.py::test_switching_to_the_screen_shows_prepared_content_without_waiting": 1.317,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_process_loop_hosts_test.py::test_utterances_follow_the_latest_status_host_across_consecutive_switches": 1.88,
-  "agent-toolkit/agent_toolkit/_atk/serve/browser_process_loop_intervene_test.py::test_launch_from_the_screen_goes_to_the_launch_guard_without_a_real_process": 1.175,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_process_loop_status_test.py::test_overview_shows_the_latest_report_and_keeps_history_separate": 5.277,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_process_loop_status_test.py::test_status_updates_at_boundary_without_new_utterances": 1.004,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_process_loop_tell_test.py::test_a_late_delivery_check_does_not_overwrite_a_newer_result": 2.048,
