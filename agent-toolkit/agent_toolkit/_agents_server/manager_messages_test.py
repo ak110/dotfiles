@@ -16,7 +16,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import review_table
 from agent_toolkit._common import codex_models, delivery_class, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing import git_repository, review_bodies
+from agent_toolkit._testing import git_repository, manager_conversation, review_bodies
 from agent_toolkit._testing.agents_server_support import (
     BlockingContinuationClaudeClient,
     FailedResumeBackend,
@@ -334,7 +334,7 @@ async def test_send_message_omits_previous_result_after_wait_returned_result(tmp
         _complete(session, message="回収済み結果")
         manager.sessions[session.session_id] = session
 
-        assert (await manager.wait())["agent_message"] == "回収済み結果"
+        assert (await manager_conversation.wait(manager))["agent_message"] == "回収済み結果"
         response = await manager.send_message(session.session_id, "続行")
 
         assert "previous_result" not in response
@@ -364,7 +364,7 @@ async def test_send_message_keeps_previous_result_for_unwaited_second_turn(
         _complete(session, message="結果A")
         manager.sessions[session.session_id] = session
 
-        await manager.wait()
+        await manager_conversation.wait(manager)
         first = await manager.send_message(session.session_id, "1回目")
         assert "previous_result" not in first
 
@@ -379,7 +379,7 @@ async def test_send_message_keeps_previous_result_after_wait_without_result(tmp_
         session = state.SessionState("thread-1", str(tmp_path), engine="codex")
         manager.sessions[session.session_id] = session
 
-        assert "agent_message" not in await manager.wait()
+        assert "agent_message" not in await manager_conversation.wait(manager)
         _complete(session, message="未回収結果")
         response = await manager.send_message(session.session_id, "続行")
 

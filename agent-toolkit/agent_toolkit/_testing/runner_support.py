@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import functools
 import os
 import pathlib
 import threading
@@ -15,8 +14,18 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import cli_turn, mcp_tools, runner, runner_client, state, steward
+from agent_toolkit._agents_server import (
+    cli_turn,
+    direct,
+    direct_context,
+    runner,
+    runner_client,
+    service_start_requests,
+    state,
+    steward,
+)
 from agent_toolkit._common import agents_db, runtime_environment
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _service
 
@@ -134,7 +143,6 @@ def _place(monkeypatch: pytest.MonkeyPatch) -> Generator[Place]:
     monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
     monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(runner_client, "POLL_SECONDS", 0.01)
-    monkeypatch.setattr(runner_client, "_starts_legacy", lambda *_arguments: False)
     monkeypatch.setattr(steward, "ensure", place.ensure)
     monkeypatch.setattr(steward, "ensure_for_open_agents", place.ensure)
     monkeypatch.setattr(steward, "spawn", lambda _module, agent_id, *, withheld, **_options: place.run(agent_id, withheld))
@@ -151,10 +159,12 @@ async def conversation(
     """対話のセッションが、MCPのツールを呼べる状態を作る。`environment`は呼出元だけに足す変数。  pyfltr: allow-comment"""
     async with _service(tmp_path) as (manager, _writer, backend):
         install_backend(manager, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         kept = {name: os.environ[name] for name in ("PATH", "HOME", "CLAUDE_CODE_SESSION_ID") if name in os.environ}
         caller = runtime_environment.CallerContext(kept | environment, tmp_path)
-        with runtime_environment.bind(caller):
+        requests = service_start_requests.StartRequests(tmp_path / "start-requests", "runner-test")
+        current = direct.Conversation("root-session", manager, requests)
+        with runtime_environment.bind(caller), direct_context.CURRENT.set(current):
             yield manager, backend
 
 
@@ -167,19 +177,5 @@ async def ended(agent_id: str) -> None:
     await until(lambda: not agents_db.held(agents_db.lock_name(agent_id)))
 
 
-class Legacy:
-    """runnerで始めない起動を受ける、管理サービスの側の代役。  pyfltr: allow-comment"""
-
-    def __init__(self) -> None:
-        self.calls = 0
-        self.response = {"session_id": "current-side"}
-
-    async def __call__(self) -> Any:
-        self.calls += 1
-        return self.response
-
-
-async def start_explore(manager: Any, cwd: pathlib.Path, legacy: Legacy, model_type: str = HAIKU) -> Any:
-    return await runner_client.start(
-        manager, "explore", _REQUEST, str(cwd), label=None, model_type=model_type, legacy=functools.partial(legacy)
-    )
+async def start_explore(manager: Any, cwd: pathlib.Path, model_type: str = HAIKU) -> Any:
+    return await runner_client.start(manager, "explore", _REQUEST, str(cwd), label=None, model_type=model_type)

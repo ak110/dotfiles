@@ -20,7 +20,7 @@ from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
 from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._atk.loop.neglect import History as NeglectHistory
 from agent_toolkit._atk.loop.neglect import Observation as NeglectObservation
-from agent_toolkit._common import claude_quota_guard, quota_failure, service_load
+from agent_toolkit._common import claude_quota_guard, quota_failure
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, redact_diagnostic_values
 
 if TYPE_CHECKING:
@@ -289,7 +289,6 @@ class WakeAttempt(TypedDict):
     periodic: dict[str, float | None]
     rotation: str | None
     cutoff: float | None
-    load_seen: dict[str, int]
     token_notice: bool
     merge_wait_text: NotRequired[str]
     merge_wait_in_turn: NotRequired[Literal["only", "mixed"]]
@@ -350,7 +349,6 @@ class Operations(Protocol):
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def open_failure(self, proposal: str, title: str, *, context: Mapping[str, Any] | None = None) -> str: ...
     def close_failure(self, proposal: str, name: str | None) -> None: ...
-    def read_service_load(self) -> service_load.Snapshot | None: ...
     def registered_lanes(self) -> set[str] | None:
         """レーンの登録にある割当識別子。登録を読めなければNone。  pyfltr: allow-comment"""
 
@@ -694,7 +692,6 @@ class State:
     """定期のキュー再判定で積んだ、進められるのに担当がいない時間。  pyfltr: allow-comment"""
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
-    load_seen: dict[str, int] = dataclasses.field(default_factory=dict)
     reported: list[str] = dataclasses.field(default_factory=list)
     """通知で取り込んだレーンの報告ファイルのパスの直近分。同じ報告を繰り返す終了の判定に使う。  pyfltr: allow-comment"""
     periodic_origin: float | None = None
@@ -808,7 +805,6 @@ def load(directory: pathlib.Path) -> State:
             periodic={},
             rotation=None,
             cutoff=None,
-            load_seen={},
             token_notice=False,
         )
     return state

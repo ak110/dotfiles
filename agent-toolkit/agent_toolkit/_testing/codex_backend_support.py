@@ -20,7 +20,7 @@ from agent_toolkit._agents_server import shared_roots, state, status_file
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import codex_app_server_support, git_repository
+from agent_toolkit._testing import codex_app_server_support, git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 from agent_toolkit._testing.lane_support import _create_args, settle
 
@@ -292,7 +292,7 @@ async def _fake_app_server_manager(
         ) as backend,
     ):
         install_backend(manager, "codex", backend)
-        await manager.activate_async()
+        manager_conversation.activate(manager)
         try:
             yield manager, backend, fake
         finally:

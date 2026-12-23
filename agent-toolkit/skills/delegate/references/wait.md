@@ -6,9 +6,8 @@
 
 | 待機対象 | 待機手段 |
 | --- | --- |
-| 自分が`agents_server`で起動または引き取った子 | `atk agents wait`（単独コマンドで実行） |
+| 自分が`agents_server`で起動したか、`handoff_from`か引き取りで受け継いだ子 | `atk agents wait`（単独コマンドで実行） |
 | 常駐の`process-loop`のオーケストレーターが起動した子 | 待たずにturnを終え、スーパーバイザーの通知で再開する |
-| `handoff_from`で引き継いだ子 | `collect_handoff`（`expired`でも前任の子が残る時は「後任の起動と子の回収」） |
 | Claude Code `Agent` / バックグラウンドタスク | 完了通知（必要に応じ`atk wait-background`） |
 | Codex組み込み委譲 / `exec_command` | `wait_agent` / 同一ターン内の`write_stdin`・`functions.wait` |
 | ユーザー回答待ちUWI | 背景での`atk wi wait --uwi <ファイル名> --timeout <秒>` |
@@ -61,5 +60,5 @@ CIは`agent-toolkit:publish-changes`の`wait-ci`で待ち、その他は完了�
 ## 後任の起動と子の回収
 
 - 前任へ未達となった`reply_handoff_required`の指示は候補適合を確認して後任へ1回送り、終了済み担当から別作業を引き継ぐ時だけ`new_assignment=true`を付ける。
-- `handoff_from`で引き継いだ直属の子は`collect_handoff`、自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完了条件を満たしていれば再起動せず引き取る。
-  `collect_handoff`が`expired`を返しても前任の未回収の子が残る時は、MCPの`transfer_ownership`に`predecessor_session_id`（前任のID）を渡して引き取り、`atk agents wait`で受け取る。
+- `handoff_from`で引き継いだ子と自分が起動した子は`atk agents wait`で回収し、停止担当の成果が既に完了条件を満たしていれば再起動せず引き取る。
+  別の会話として始まった後任に前任の子が見えない時は、MCPの`transfer_ownership`に`predecessor_session_id`（前任のID）を渡して引き取り、`atk agents wait`で受け取る。

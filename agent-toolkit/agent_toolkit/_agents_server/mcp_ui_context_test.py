@@ -11,10 +11,11 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolRequestParams, CallToolResult
 
-from agent_toolkit._agents_server import mcp_tools, service_context
+from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import function_hook_requests, runtime_environment, send_misdetection, session_record_paths
 from agent_toolkit._common.send_to_user import DELIVERED_NEXT_ACTION
+from agent_toolkit._testing import manager_conversation
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -24,8 +25,7 @@ async def test_ui_authorization_uses_bound_caller(monkeypatch: pytest.MonkeyPatc
     """前置拒否と共通UI境界の両方で、逆のglobal値による権限漏れを防ぐ。"""
     request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed"})
     monkeypatch.setattr(function_hook_requests, "request", request)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
 
     for delegated in (True, False):
         # global判定への退行は、拒否側でも許可側でも失敗として観測する。
@@ -59,8 +59,7 @@ async def test_send_to_user_carries_tool_use_id_from_request_meta(
 ) -> None:
     request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed"})
     monkeypatch.setattr(function_hook_requests, "request", request)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     params = CallToolRequestParams.model_validate(
         {"name": "send_to_user", "arguments": {"message": "確認が完了した。"}, **({"_meta": meta} if meta else {})}
@@ -88,8 +87,7 @@ async def test_send_to_user_delivers_message_without_improvement_format_nag(
 ) -> None:
     request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed"})
     monkeypatch.setattr(function_hook_requests, "request", request)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     monkeypatch.chdir(tmp_path)
     caller_cwd = tmp_path / "caller"
@@ -139,8 +137,7 @@ async def test_ui_timeout_returns_caller_host_recovery(
     timeout = TimeoutError("会話内modの確認応答が期限内にない。表示・予約は成功として扱わない。")
     request = AsyncMock(side_effect=timeout)
     monkeypatch.setattr(function_hook_requests, "request", request)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, manager)
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     caller = runtime_environment.CallerContext(environment, tmp_path)
 
@@ -150,9 +147,6 @@ async def test_ui_timeout_returns_caller_host_recovery(
 
     async with contextlib.AsyncExitStack() as stack:
         if bound:
-            pool = service_context.ServiceManagers(state_root=tmp_path)
-            monkeypatch.setattr(service_context, "_manager_lifespan", no_lifespan)
-            monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", pool)
             stack.enter_context(runtime_environment.bind(caller))
             metadata = {"_meta": {"threadId": codex_id}} if host == "codex" else {}
             params = CallToolRequestParams.model_validate({"name": operation, "arguments": inputs, **metadata})
@@ -185,8 +179,7 @@ async def test_conversation_mod_rejection_returns_operation_recovery(
 
     manager = AgentsServerManager(None, launcher_environment={})
     monkeypatch.setattr(manager, "launcher_session_id", lambda: "launcher-main")
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, manager)
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     monkeypatch.setattr(
         function_hook_requests,
@@ -217,10 +210,7 @@ async def test_send_delivery_outcome_controls_public_recovery(monkeypatch, respo
     sid, body = "retry-delivery-outcome", "確認した結果を報告します。"
     check = "response-language"
     assert send_misdetection.remember_rejection(sid, check, body, "original-call")
-    monkeypatch.setattr(
-        mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: sid, launcher_is_codex=lambda _: False)
-    )
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: sid, launcher_is_codex=lambda _: False))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     enqueue = function_hook_requests.enqueue
 
@@ -252,8 +242,7 @@ async def test_send_rejection_preserves_body_only_when_resend_can_recover(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, case: str
 ) -> None:
 
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", case == "delegated")
 
     def resolve(session_id: str) -> pathlib.Path:
@@ -313,8 +302,7 @@ async def test_send_to_user_keeps_warnings_in_result_when_stash_fails(
     warning = '<atk-auto source="send-to-user" kind="warn">\n本文は表示済みである。\n</atk-auto>'
     request = AsyncMock(side_effect=lambda *_args: {"status": "confirmed", "warnings": [warning]})
     monkeypatch.setattr(function_hook_requests, "request", request)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "launcher-main"))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     calls: list[tuple[str, str, list[str]]] = []
 
@@ -348,8 +336,7 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
     rejected = function_hook_requests.HookRequestRejected("判定名は `response-language`。", resend=True)
     request = AsyncMock(side_effect=[rejected, {"ok": True, "id": identifier}])
     monkeypatch.setattr(function_hook_requests, "request", request)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "misdetection-mcp"))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "misdetection-mcp"))
     monkeypatch.setattr(session_record_paths, "stop_log_path", lambda sid: tmp_path / f"{sid}.log")
     monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
     monkeypatch.setattr(managed_temp, "create_session_temp", lambda *_args: tmp_path)
@@ -407,8 +394,7 @@ async def test_invalid_misdetection_is_ignored_without_blocking_message(monkeypa
     identifier = "a" * 32
     request = AsyncMock(return_value={"ok": True, "id": identifier})
     monkeypatch.setattr(function_hook_requests, "request", request)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "misdetection-warning"))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "misdetection-warning"))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     message = "元の本文を表示する。"
     result = await mcp_tools.mcp.call_tool("send_to_user", {"message": message, "misdetection": [claim]})

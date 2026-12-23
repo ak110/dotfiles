@@ -6,7 +6,6 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
 import os
 import pathlib
@@ -17,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import admission, service_rpc
+from agent_toolkit._agents_server import admission
 from agent_toolkit._agents_server.admission_test import _write_status
 from agent_toolkit._common import delivery_class, storage_locations
 
@@ -231,8 +230,7 @@ def test_waiting_start_reports_the_reason_before_the_caller_gives_up(host: _Host
     assert "もう一度出せる" in raised.value.next_action and "`start_submit`" in raised.value.next_action
     assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
     assert admission.observe(host.root, now=host.now).waiting == 0
-    timeout = inspect.signature(service_rpc.request).parameters["timeout"].default
-    assert admission.LOAD_INTERVAL_SECONDS < admission.START_WAIT_SECONDS < timeout - 30
+    assert admission.LOAD_INTERVAL_SECONDS < admission.START_WAIT_SECONDS
 
 
 @pytest.mark.parametrize(("platform", "expected"), [("linux", (99.0, 8)), ("darwin", None), ("win32", None)])

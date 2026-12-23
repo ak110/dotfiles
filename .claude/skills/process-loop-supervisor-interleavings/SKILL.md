@@ -1,5 +1,5 @@
 ---
-verified-digest: 0cc45bf0d36e8baf6597d92d5fb2bfd7fc1cbfbf3ff4590645c736c364079546
+verified-digest: 3e91c882dc401850556cb1d01ec63637b08ee3adaf7b424fdbd066b83cbb377d
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -107,7 +107,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   - キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
     配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`World`に持たせる。
-  - 状態の照会は代用の外にあり、`runner_operations_test.py`の`test_supervisor_reads_the_ended_orchestrator_then_wakes_it`が実際の`atk agents show`で確かめる。
+  - 状態の照会は代用の外にあり、`runner_test.py`が実際の`atk agents show`で確かめる。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定したときに残っている項目を除くことだけを確かめる。
   - 候補を再点検できる時間が経過した点検で、他エンジンの候補が復帰した場合は起動を試す（性質12）。

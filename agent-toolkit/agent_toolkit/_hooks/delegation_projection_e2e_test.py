@@ -26,6 +26,7 @@ from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks import agents_server_observations, posttooluse, pretooluse
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _conversation_records, _finish, _service, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 
@@ -83,7 +84,7 @@ async def test_wait_receives_result_that_hook_and_http_only_project(
     pyfltr: allow-comment
     """
     async with _service(tmp_path) as (manager, writer, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         _conversation_records(monkeypatch, tmp_path)
         identifiers = []
         for index in range(2):

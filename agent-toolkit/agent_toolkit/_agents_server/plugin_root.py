@@ -147,16 +147,5 @@ def _resolve_shared_root(root: Path) -> Path:
         return destination
 
 
-def retain_existing_copies() -> None:
-    """更新前の版が終了時に消す既存の実体も、担当のために期限の掃引まで残す。 pyfltr: allow-comment"""
-    try:
-        for area in _managed_temp.list_managed_temp(plugin_root_leases.SHARED_PLUGIN_ROOT_PREFIX):
-            with plugin_root_leases.plugin_root_lock(area):
-                if plugin_root_leases.completed_plugin_copy(area) is not None:
-                    plugin_root_leases.retain_from_previous_versions(area)
-    except (OSError, ValueError, _managed_temp.ManagedTempError) as error:
-        _LOG.warning("既存の保持配布物を更新前の版の回収から守れません: %s", error)
-
-
 SERVER_RUNTIME_CODE = role_runtime.RuntimeCode.capture(Path(__file__).resolve().parents[2])
 SERVER_PLUGIN_ROOT = resolve_stable_plugin_root()

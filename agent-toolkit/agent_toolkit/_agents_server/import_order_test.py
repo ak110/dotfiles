@@ -1,7 +1,8 @@
 """各モジュールを新しいプロセスで最初に読み込んでも循環importで失敗しないことを確かめる。
 
 同じプロセスの試験は先に読み込まれたモジュールの順序に依存し、起動するモジュールごとの初期化順の循環を見逃す
-（2026-11-17、codexを最初に読み込む管理サービスの起動だけが失敗した）。
+（2026-11-17、codexを最初に読み込む当時の管理サービスの起動だけが失敗した）。
+pyfltr: allow-comment
 """
 
 import subprocess
@@ -9,10 +10,11 @@ import sys
 
 import pytest
 
-# 起動経路が最初に読み込むモジュール（管理サービス・転送・MCP・CLI・各backend）。
+# 起動経路が最初に読み込むモジュール（担当のプロセス・常駐・MCP・CLI・各backend）。  # pyfltr: allow-comment
 _ENTRY_MODULES = (
-    "service",
-    "service_forward",
+    "runner",
+    "steward",
+    "direct",
     "mcp_tools",
     "commands",
     "manager",

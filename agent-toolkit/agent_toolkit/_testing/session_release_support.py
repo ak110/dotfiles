@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import agents_wait, shared_roots, status_file
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import process_tree, session_registry, state_paths
+from agent_toolkit._testing import legacy_service_requests, manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
 
@@ -81,8 +82,13 @@ async def retained_executor(
                 backend.release_calls.append(owned_session.session_id)
 
             monkeypatch.setattr(backend, "release_session", release)
-            await manager.activate_async()
-            yield RetainedExecutor(session.session_id, root, executor, backend.release_calls, manager)
+            manager_conversation.activate(manager)
+            responder = asyncio.create_task(legacy_service_requests.answer_releases(manager, root))
+            try:
+                yield RetainedExecutor(session.session_id, root, executor, backend.release_calls, manager)
+            finally:
+                responder.cancel()
+                await asyncio.gather(responder, return_exceptions=True)
 
 
 @contextlib.contextmanager

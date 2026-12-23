@@ -86,7 +86,6 @@ class SessionState:
     effort_history: tuple[tuple[str, str, str, str], ...] = ()
     effort_levels: tuple[str, ...] = ()
     _effort_resume: turn_state.EffortResumePending | turn_state.EffortResumeRunning | None = None
-    effort_request_results: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict, repr=False)
     claude_applied_effort: str | None = None
     announced: bool = False
 

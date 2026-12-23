@@ -12,10 +12,10 @@ from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import (
     antigravity,
+    caller_identity,
     engine_types,
     launch_prompts,
     mcp_tools,
-    service_context,
     session_errors,
     shared_roots,
 )
@@ -498,11 +498,7 @@ def test_start_reply_and_resume_share_writer(tmp_path: pathlib.Path, monkeypatch
     )
 
 
-@pytest.mark.parametrize("shell_first", [False, True])
-@pytest.mark.asyncio
-async def test_agy_mcp_and_shell_share_service_scope(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, shell_first: bool
-) -> None:
+def test_agy_mcp_and_shell_are_one_conversation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     mcp_env = {
         "AGENT_TOOLKIT_OWNER_SESSION": "manager-root",
@@ -514,16 +510,8 @@ async def test_agy_mcp_and_shell_share_service_scope(
     identity = shared_roots.StatusFileIdentity("manager-root", "writer.json", "writer")
     for env in (mcp_env, shell):
         assert shared_roots.resolve_status_owner_identity(env, tmp_path) == identity
-    params = CallToolRequestParams(name="list")
-    async with service_context.ServiceManagers(state_root=tmp_path) as managers:
-        first, second = (shell, mcp_env) if shell_first else (mcp_env, shell)
-        with runtime_environment.bind(runtime_environment.CallerContext(first, tmp_path)):
-            async with managers.scope(params) as original:
-                assert original.launcher_session_id() == "conv"
-        with runtime_environment.bind(runtime_environment.CallerContext(second, tmp_path)):
-            async with managers.scope(params) as repeat:
-                assert repeat is original
-        assert list(managers.conversations) == ["writer"]
+        caller = runtime_environment.CallerContext(env, tmp_path)
+        assert caller_identity.resolve(caller, CallToolRequestParams(name="list"))[0] == "writer"
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "shell", "write"])

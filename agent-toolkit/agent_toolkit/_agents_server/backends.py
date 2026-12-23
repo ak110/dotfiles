@@ -41,8 +41,6 @@ class Backend(typing.Protocol):
     """中断の要求にturnの識別子を要するか。"""
     ACCEPTS_INPUT_WHILE_RUNNING: typing.ClassVar[bool]
     """実行中のturnへ追送を足せるか。足せなければ、runnerはturnの終わりまで追送をDBに残す。  pyfltr: allow-comment"""
-    ORPHAN_TAKEOVER: typing.ClassVar[bool]
-    """所有者のいない登録簿の記録を、委譲先CLIの記録から終了として引き継げるか。"""
 
     @staticmethod
     def unavailable_reason(session: SessionState) -> str | None:
@@ -100,12 +98,6 @@ class Backend(typing.Protocol):
         ...
 
     async def close(self) -> None: ...
-
-
-class TurnHistory(typing.Protocol):
-    """委譲先CLIの記録からturnの一覧を読めるbackend。`ORPHAN_TAKEOVER`が真のbackendが満たす。"""
-
-    async def read_thread_turns(self, session_id: str) -> list[tuple[str, str]]: ...
 
 
 class ModelCatalog(typing.Protocol):
@@ -215,11 +207,6 @@ def start_dependency_failure(engine: str, error: ImportError) -> str | None:
 def interrupt_requires_turn_id(engine: str) -> bool:
     backend_type = backend_class(engine)
     return backend_type is not None and backend_type.INTERRUPT_REQUIRES_TURN_ID
-
-
-def turn_history(backend: Backend) -> TurnHistory:
-    """`ORPHAN_TAKEOVER`が真のengineのbackendを、turnの一覧を読めるbackendとして返す。"""
-    return typing.cast(TurnHistory, backend)
 
 
 def model_catalog(backend: Backend) -> ModelCatalog:
