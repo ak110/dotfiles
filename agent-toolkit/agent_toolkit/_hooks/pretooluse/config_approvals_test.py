@@ -354,3 +354,19 @@ def test_release_past_the_reset_shows_the_command_without_approval(
     suggested = re.search(r"`(atk config temporary set claude_weekly_reserve off --until [^`]+)`", reason)
     assert suggested is not None
     assert "permissionDecision" not in _decide(capsys, suggested[1], attempt="3")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "reason"),
+    [
+        (("set", _KEY, "abc"), "0以上の数値"),
+        (("set", _KEY), "設定する値"),
+        (("temporary", "set", _KEY, "abc"), "0以上の数値"),
+        (("temporary", "set", _KEY, _VALUE, "--until", "2020-01-01T12:00:00+09:00"), "期限が過ぎている"),
+    ],
+)
+def test_change_rejected_on_execution_is_not_asked_to_the_user(tmp_path, notes, capsys, arguments, reason) -> None:
+    before = git_repository.git_output(notes, "rev-parse", "HEAD")
+    assert _main(tmp_path, "config", config_approvals.SUBCOMMAND, "--reason", "理由", "--", *arguments) == 2
+    assert reason in capsys.readouterr().err
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
