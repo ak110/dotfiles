@@ -353,13 +353,17 @@ class Result:
     unleased: tuple[Unleased, ...] = ()
 
 
+type _Entries = list[tuple[pathlib.Path, dict[str, object]]]
+
+
 def _processing(private_notes: pathlib.Path) -> Iterable[tuple[pathlib.Path, dict[str, object]]]:
     for path in iter_entry_paths(private_notes):
         try:
-            text = path.read_text(encoding="utf-8")
+            text = normalize_newlines(path.read_bytes().decode("utf-8"))
         except OSError:
             continue
-        if WI_STATE_PROCESSING not in text:
+        # 照会のたびに全項目を読むため、本文だけに語がある項目は解析しない。  # pyfltr: allow-comment
+        if WI_STATE_PROCESSING not in text.partition("\n---\n")[0]:
             continue
         parsed = parse_frontmatter(text)
         if parsed is not None and parsed[0].get("state") == WI_STATE_PROCESSING:
@@ -405,8 +409,8 @@ def last_start_times(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> 
     return {name: started for name, (started, _updated) in _commit_times(private_notes, paths).items() if started is not None}
 
 
-def unleased(private_notes: pathlib.Path) -> tuple[Unleased, ...]:
-    paths = sorted(path for path, data in _processing(private_notes) if holder_of(data) is None)
+def _unleased(private_notes: pathlib.Path, entries: _Entries) -> tuple[Unleased, ...]:
+    paths = sorted(path for path, data in entries if holder_of(data) is None)
     if not paths:
         return ()
     times = _commit_times(private_notes, paths)
@@ -446,8 +450,11 @@ def _last_update(notes: pathlib.Path, path: pathlib.Path, ref: str = "HEAD") -> 
 
 
 def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer) -> list[Change]:
+    return _plan(private_notes, list(_processing(private_notes)), now=now, observer=observer)
+
+
+def _plan(private_notes: pathlib.Path, entries: _Entries, *, now: datetime.datetime, observer: Observer) -> list[Change]:
     """未commitの編集がある項目は書き換えず、次の照会へ回す。  pyfltr: allow-comment"""
-    entries = list(_processing(private_notes))
     edited = _uncommitted(private_notes, [path for path, _ in entries])
     changes = []
     for path, data in entries:
@@ -530,8 +537,19 @@ def _commit_message(changes: list[Change]) -> str:
 
 
 def _reconcile(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer, storage: _wi_sync.Storage) -> Result:
-    if not plan(private_notes, now=now, observer=observer):
-        return Result()
+    entries = list(_processing(private_notes))
+    if _plan(private_notes, entries, now=now, observer=observer):
+        # 書き換えは同期を伴い、項目の状態も変わりうるため読み直す。  # pyfltr: allow-comment
+        result = _apply_changes(private_notes, now=now, observer=observer, storage=storage)
+        entries = list(_processing(private_notes))
+    else:
+        result = Result()
+    return dataclasses.replace(result, unleased=_unleased(private_notes, entries))
+
+
+def _apply_changes(
+    private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer, storage: _wi_sync.Storage
+) -> Result:
     with storage.mutation(private_notes) as mutation:
         changes = plan(private_notes, now=now, observer=observer)
         if not changes:
@@ -559,9 +577,7 @@ def reconcile(
     pyfltr: allow-comment
     """
     try:
-        result = dataclasses.replace(
-            _reconcile(private_notes, now=now, observer=observer, storage=storage), unleased=unleased(private_notes)
-        )
+        result = _reconcile(private_notes, now=now, observer=observer, storage=storage)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         _outcome.report_warning(
             f"processingの所有を確かめられなかった（{type(error).__name__}: {error}）",

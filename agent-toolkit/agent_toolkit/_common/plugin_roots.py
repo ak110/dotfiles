@@ -6,15 +6,15 @@ import json
 import os
 import pathlib
 import re
-import runpy
 import shlex
-import shutil
 import subprocess
 from collections.abc import Generator, Iterable
 from typing import Any
+lazy import runpy
+lazy import shutil
 
-from agent_toolkit._common import plugin_manifest, process_tree, runtime_environment, storage_locations
-lazy from agent_toolkit._common import service_distribution
+from agent_toolkit._common import plugin_manifest, runtime_environment, storage_locations
+lazy from agent_toolkit._common import process_tree, service_distribution
 
 _VERSION_COMPONENT = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?\Z")
 

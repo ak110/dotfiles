@@ -175,3 +175,27 @@ def test_terminated_queries_status_only_on_posix(monkeypatch: pytest.MonkeyPatch
     else:
         assert result is (state != psutil.STATUS_RUNNING)
         assert calls == ["status"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linuxの/procだけで探す経路を、psutilの結果と比べる")
+def test_nearest_linux_ancestor_matches_psutil() -> None:
+    """hookが毎回使う`/proc`だけの探索が、祖先ごとに`psutil`と同じ名前と識別を返す。  pyfltr: allow-comment"""
+    ancestors = process_identity.parents(psutil.Process())
+    assert ancestors
+    seen: list[set[str]] = []
+
+    for depth, expected in enumerate(ancestors):
+        try:
+            os.readlink(f"/proc/{expected.pid}/exe")
+        except PermissionError:
+            assert process_identity.nearest_linux_ancestor(lambda _names: None) is None
+            break
+        names = {expected.name(), pathlib.Path(expected.exe()).name, pathlib.Path(expected.cmdline()[0]).name}
+        seen.clear()
+
+        def match(candidate: set[str], limit: int = depth) -> str | None:
+            seen.append(candidate)
+            return "found" if len(seen) > limit else None
+
+        assert process_identity.nearest_linux_ancestor(match) == ("found", process_identity.ProcessIdentity.capture(expected))
+        assert seen[-1] == {name.lower() for name in names}

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import logging
 import pathlib
 import uuid
 from collections.abc import Mapping
@@ -411,6 +410,3 @@ def write_host_alias(
         hosts_directory(root_session_id, state_root) / f"{writer_session_id}.json",
         json.dumps(payload, ensure_ascii=False) + "\n",
     )
-
-
-_LOG = logging.getLogger("agent-toolkit.agents-server.status-file")

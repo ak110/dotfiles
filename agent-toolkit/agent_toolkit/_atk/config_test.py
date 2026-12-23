@@ -29,6 +29,7 @@ from agent_toolkit._testing.config_support import (
     _saved,
     _write_config,
 )
+from agent_toolkit._testing.user_directories import replace_user_directories
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
@@ -58,7 +59,7 @@ def test_shared_config_reaches_second_clone_and_local_duplicate_moves_to_shared(
     assert capsys.readouterr().out == override + "\n"
     with monkeypatch.context() as other_host:
         other_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(first))
-        other_host.setattr(platformdirs, "user_state_dir", lambda *_args, **_kw: str(tmp_path / "first-state"))
+        replace_user_directories(other_host, state=tmp_path / "first-state")
         assert _main(tmp_path, "config", "get", "claude_code_mode") == 0
         assert capsys.readouterr().out == model + "\n"
     assert _main(tmp_path, "config", "temporary", "clear") == 0

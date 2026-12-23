@@ -7,7 +7,8 @@
     "agent-toolkit/agent_toolkit/_common/state_paths.py",
     "scripts/golden_paths.py",
     "scripts/ci_pytest_select.py",
-    "scripts/ci_pytest_impact.sh"
+    "scripts/ci_pytest_impact.sh",
+    "agent-toolkit/agent_toolkit/_agents_server/launch_runtime.py"
   ],
   "paths": {
     "process-loop-supervisor": {

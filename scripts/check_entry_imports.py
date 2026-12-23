@@ -164,7 +164,7 @@ _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
     ("agent_toolkit.agents_server_mcp", "agent_toolkit._agents_server.mcp_tools"): (
         "`--check-dependencies`の時だけ読み込む。launch.pyは引数付きの起動を転送せず、共有依存環境のPythonで実行する"
     ),
-    ("launch", "agent_toolkit._agents_server.plugin_root"): (
+    ("agent_toolkit._agents_server.launch_runtime", "agent_toolkit._agents_server.plugin_root"): (
         "`--agents-service`の分岐だけが読み込む。この起動はservice_forward.ensure_serviceが共有依存環境のPythonで行う"
     ),
     ("agent_toolkit._agents_server.logging_config", "psutil"): (
