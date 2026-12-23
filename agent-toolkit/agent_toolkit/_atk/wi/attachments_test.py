@@ -1,4 +1,5 @@
 import pathlib
+import re
 import time
 
 import pytest
@@ -173,3 +174,12 @@ def test_total_limit_guides_to_the_remaining_capacity(tmp_path: pathlib.Path) ->
     with replaced.applied(tmp_path, _NAME):
         pass
     assert [path.name for path in attachments.paths(tmp_path, _NAME)] == ["new.txt"]
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_unreadable_source_explains_reason(tmp_path: pathlib.Path, directory: bool) -> None:
+    source = tmp_path / "log.txt"
+    if directory:
+        source.mkdir()
+    with pytest.raises(WebInputError, match=f"添付を読めない: {re.escape(str(source))}"):
+        attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
