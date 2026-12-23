@@ -160,6 +160,16 @@ def test_priority_and_repetition():
     assert [item["kind"] for item in operations._candidates(events)] == ["error", "error", "warning", "restart"]
 
 
+def test_same_cause_with_different_identifiers_is_one_candidate():
+    messages = [
+        "接続に失敗: session=218d22d9-05b7-4e2f-961e-17aa178b4ef4 log=20261223T043452674144-a.log model=opus[1m] 230秒待った",
+        "接続に失敗: session=cd72617a-d294-440b-81d2-6d454118d5ee log=20261223T175648634745-a.log model=opus[1m] 9秒待った",
+    ]
+    (warning,) = operations._candidates([(float(stamp), 4, text) for stamp, text in enumerate(messages, 1)])
+    assert (warning["kind"], warning["count"]) == ("warning", 2)
+    assert warning["cause"] == "接続に失敗: session=# log=#-a.log model=opus[1m] #秒待った"
+
+
 def test_loop_failure_prefix_is_scoped_to_its_journal(monkeypatch, capsys):
     from agent_toolkit._atk.loop import runner
 

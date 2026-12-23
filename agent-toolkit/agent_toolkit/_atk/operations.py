@@ -37,6 +37,8 @@ _EXIT = re.compile(r"異常終了|Main process exited, code=(?:killed|dumped|exi
 _UPDATE_FAILURE = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 [1-9]\d* 件")
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
 _LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?:run=\S+ )?(\w+) (.*)")
+# 件ごとに変わる識別子（ハッシュ・UUID・日時）と数。原因の比較から外す。  pyfltr: allow-comment
+_VARIABLE = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{8,}(?:-[0-9a-f]{4,})*|\d{8}T\d+|\d+)(?![0-9A-Za-z])")
 
 
 class _LogPosition(TypedDict, total=False):
@@ -197,7 +199,7 @@ def _candidates(events: list[tuple[float, int, str]]) -> list[_Candidate]:
             kind = "warning"
         else:
             continue
-        cause = re.sub(r"\b\d+\b", "#", message)
+        cause = _VARIABLE.sub("#", message)
         groups[kind, cause].append(stamp)
     result: list[_Candidate] = []
     for (kind, cause), stamps in groups.items():
