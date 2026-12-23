@@ -362,7 +362,7 @@ async def test_continuing_failures_do_not_create_another_request(
             "logged": True,
             "label": "オーケストレーターの起動",
             "last": now - 60,
-            "hint": "atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+            "hint": "理由のengineを使えるかと、状態ディレクトリのagents-runner/runner.logとsteward.logを確かめる",
         },
         "stops": {
             "reason": "起動しても止まる",

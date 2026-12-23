@@ -121,6 +121,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）で担当を起動した検証は、試行領域を消す前に次の順で終わりを確かめる（Linux）。
 
 1. 起動した担当を、起動した会話から`atk agents wait`で受け取るか`atk agents kill`で止める。
+   起動した会話が残っていなければ、別のシェルの`atk agents kill`でも止められる。
    どちらも`<R>`を指定した環境で実行する。
    指定しない実行は実環境の担当へ向かう。
    期間配分の見直しの担当（`allocation-review`）は、隔離した保存先では既定で起動しない（`AGENT_TOOLKIT_ALLOW_ISOLATED_ALLOCATION_REVIEW=1`を明示したときだけ起動する）。

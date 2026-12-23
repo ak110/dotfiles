@@ -1,5 +1,5 @@
 ---
-verified-digest: 98aa272570ca5a0548a75097a1a3a641e715027cb2e605cb995f054bd3670f36
+verified-digest: 2ec8b32a3ede71b1b59e9f4cb484cd05318eb71d5bed71dc39b8c1132c2d6777
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >

@@ -416,6 +416,14 @@ def show_versions(
         other = _matching_other_publication(repo, published, branch, check) if published is not None else None
         print(check.message(explain_serve_oid=True, other_publication=other))
         unresolved |= check.status != "match" and other is None
+    if not checks:
+        # 比べるサービスがないホストでも、反映の確認が何も比べずに成り立たないようにする。  # pyfltr: allow-comment
+        status = _checkout_status(repo, target)
+        labels = {"match": "公開commitを含む", "mismatch": "公開commitを含まない", None: "確認不能"}
+        print(f"作業ツリー（{repo}）: {labels[status]}")
+        if status != "match":
+            print("`update-dotfiles`で公開commitを反映した後に、同じコマンドで再確認してください。")
+            unresolved = True
     if published is not None and branch is not None:
         tracking = _publication_branch(_origin_tracking_ref(repo))
         if tracking != branch:
@@ -437,4 +445,4 @@ def show_versions(
         else:
             print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1
-    return 0
+    return 1 if unresolved else 0

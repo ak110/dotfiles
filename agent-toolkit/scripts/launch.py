@@ -165,7 +165,8 @@ def main() -> int:
         # 中継は標準ライブラリだけで動き、依存環境の使用ロックは、ツールのプロセスだけが持つ。  # pyfltr: allow-comment
         from agent_toolkit._agents_server import mcp_door
 
-        return mcp_door.run([sys.executable, str(Path(__file__).resolve()), "--project", str(root), str(target), "--serve"])
+        command = [sys.executable, str(Path(__file__).resolve()), "--project", str(root), str(target), "--serve"]
+        return mcp_door.run(command, root)
     try:
         with environment_usage.lock(selected) as usage_lock:
             if plugin_environment.project_environment(root, caller_environment) != selected:

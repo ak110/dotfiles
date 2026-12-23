@@ -108,6 +108,7 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
    1件目のレーン担当の起動を観測したら、同じ別のシェルから`"$ATK" wi add --body-file="$R/two.md" --target-repo="$R/alpha" --source=agent`で2件目を投入する。
    レーンが生きている間（担当の起動から`integrated`の報告まで）に`"$ATK" lane delete --list --session-id <スーパーバイザーの会話ID>`も記録する。
 6. 2件目の選定を観測するか60分たったら、同じ別のシェルから`"$ATK" wi process-loop stop`で止める。
+   止めた後も動いている担当は、同じ別のシェルから`"$ATK" agents kill`で止める。
    担当のプロセスは、一時領域を消す前に`.claude/skills/verify/SKILL.md`「後始末」の隔離した保存先の手順で終わりを確かめる。
    その手順の`<R>`には、この節の`$R`ではなく`$AGENT_TOOLKIT_STORAGE_ROOT`の値（`$R/state`）を入れる。
 
@@ -116,8 +117,8 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
 1. スーパーバイザーの状態（状態領域の`process-loop/supervisor/state.json`）の`orchestrator`にオーケストレーターの会話IDがあり、オーケストレーターがスーパーバイザーの起動で動いた。
 2. レーンが生きている間に記録した`atk lane delete --list --session-id <スーパーバイザーの会話ID>`に1件目のWIのレーンがある。
    `$R/notes`（private-notes）のcommit履歴で、そのWIの所有がレーン作成直後はスーパーバイザーの会話ID、担当の着手後は担当の会話ID（`kind: delegate`）である。
-3. 担当の登録（状態領域の`agents-server/sessions/<担当の会話ID>.json`）の`launcher_session_id`が、起動の経路と合う。
-   `atk agents start`ならスーパーバイザーの会話ID、MCPならその時のオーケストレーターの会話IDである。
+3. 担当の起動元がスーパーバイザーの会話IDである。
+   `AI_AGENT=1 CLAUDE_CODE_SESSION_ID=<スーパーバイザーの会話ID> "$ATK" agents list --include-terminated`に担当のIDがあることで確かめる（`atk agents start`とMCPのどちらでも同じ）。
    どちらの担当へもオーケストレーターが追送できる。
 4. 担当のturn終了が待機記録に連番Nの行（`recipient`がスーパーバイザーの会話ID）として出て、オーケストレーターの発話記録（`atk agents logs <オーケストレーター> --verbose`）のスーパーバイザーの伝言に`[end-N]`が1回だけある。
    同じ`[end-N]`が再び届いたときにオーケストレーターが処理を重ねていない。
@@ -169,7 +170,6 @@ CLIの応答の区別は`runner_test.py`、外部の失敗と点検順の組合�
 - **照会の失敗と時間切れ**: 両OSで、偽の更新コマンドと届かないoriginを使い、どちらも失敗としてオーケストレーターへ渡ることを確かめた。
 
 隔離した環境で配布物の更新を試す時は、配布物だけを替えればよい。
-`pytools/_internal/warmup_agents_server.py`の`run()`は、登録済みの主checkoutと導入済みの配布物を対象に選ぶので使わない。
 
 ## 利用枠の配分の実例（2026年12月8日）
 

@@ -50,18 +50,26 @@ _WORKER = textwrap.dedent(
 class _Host:
     """中継を実プロセスで動かすMCPホスト。  pyfltr: allow-comment"""
 
-    def __init__(self, directory: pathlib.Path, *, idle: float = 300.0) -> None:
+    def __init__(self, directory: pathlib.Path, *, idle: float = 300.0, environment: dict[str, str] | None = None) -> None:
         self.record = directory / "worker.jsonl"
         self.directory = directory
         worker = directory / "worker.py"
         worker.write_text(_WORKER, encoding="utf-8")
         command = [sys.executable, str(worker), str(self.record)]
+        self.code = directory / "plugin" / "agent_toolkit" / "tools.py"
+        if not self.code.exists():
+            self.code.parent.mkdir(parents=True)
+            self.code.write_text("", encoding="utf-8")
+            (directory / "plugin" / "scripts").mkdir()
+            (directory / "plugin" / "scripts" / "launch.py.lock").write_text("", encoding="utf-8")
         code = (
-            "import json, sys; from agent_toolkit._agents_server import mcp_door; "
-            "sys.exit(mcp_door.Door(json.loads(sys.argv[1]), idle_seconds=float(sys.argv[2])).run())"
+            "import json, pathlib, sys; from agent_toolkit._agents_server import mcp_answers, mcp_door; "
+            "place = pathlib.Path(sys.argv[3]); "
+            "answers = mcp_answers.Answers(place / 'plugin', json.loads(sys.argv[4]), place / 'answers.json'); "
+            "sys.exit(mcp_door.Door(json.loads(sys.argv[1]), answers=answers, idle_seconds=float(sys.argv[2])).run())"
         )
         self.process = subprocess.Popen(
-            [sys.executable, "-S", "-c", code, json.dumps(command), str(idle)],
+            [sys.executable, "-S", "-c", code, json.dumps(command), str(idle), str(directory), json.dumps(environment or {})],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             cwd=_PLUGIN_ROOT,
@@ -125,6 +133,41 @@ def test_a_worker_is_started_only_by_the_first_message(tmp_path: pathlib.Path) -
         assert not host.record.exists()
         first = host.initialize()
         assert host.call(2)["result"]["pid"] == first
+
+
+def test_a_later_conversation_opens_without_the_tool_implementation(tmp_path: pathlib.Path) -> None:
+    """開いただけの会話は、ツールの実装を読み込むプロセスを始めない。  pyfltr: allow-comment"""
+
+    def opened(host: _Host) -> list[Any]:
+        initialized = host.initialize()
+        host.send("tools/list", 2)
+        listed = host.receive()
+        assert listed["id"] == 2
+        host.send("ping", 3)
+        assert host.receive()["id"] == 3
+        return [initialized, listed["result"]]
+
+    def workers(host: _Host) -> int:
+        return sum("start" in row for row in host.records())
+
+    with _Host(tmp_path) as host:
+        first = opened(host)
+        assert workers(host) == 1
+    with _Host(tmp_path) as host:
+        assert opened(host) == first
+        assert workers(host) == 1
+        answer = host.call(4)["result"]
+        assert answer["initialized"] and workers(host) == 2
+        sent = [row["message"]["method"] for row in host.records() if row.get("pid") == answer["pid"]]
+        assert sent == ["initialize", "notifications/initialized", "tools/call"]
+        # 配布物の中身が替わった後と、委譲先の会話では、別の応答になりうる。  # pyfltr: allow-comment
+        host.code.write_text("changed = True", encoding="utf-8")
+    with _Host(tmp_path) as host:
+        assert opened(host) != first
+        assert workers(host) == 3
+    with _Host(tmp_path, environment={"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}) as host:
+        opened(host)
+        assert workers(host) == 4
 
 
 def test_an_idle_worker_stops_and_the_next_request_sees_an_initialized_one(tmp_path: pathlib.Path) -> None:

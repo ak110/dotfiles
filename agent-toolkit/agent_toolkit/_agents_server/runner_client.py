@@ -269,6 +269,8 @@ async def start(
         if legacy is None:
             role = None if startup_document is None else startup_document.name
             await asyncio.to_thread(allocation_trigger.after_start, caller, role, pathlib.Path(root))
+        # 答えた直後に受付のプロセスが終わっても担当が始まるよう、常駐を先に始める。  # pyfltr: allow-comment
+        await asyncio.to_thread(steward.ensure)
         _accepted()
         try:
             response = await _response(message_id, TAKE_SECONDS)

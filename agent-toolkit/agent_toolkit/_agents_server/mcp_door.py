@@ -2,6 +2,7 @@
 
 ツールの実装は読み込みだけで約70MBを使い、開いている会話の数だけ増えるため、使わない間は止める。
 担当は別のプロセスで動き、状態はDBにあるので、ツールのプロセスが終わっても担当と結果は失われない。
+会話を開いた時の初期化と一覧には保存した応答（`mcp_answers.py`）を返し、最初のツールの呼び出しまで実装を読み込まない。
 本モジュールは標準ライブラリだけで動く。
 """
 
@@ -10,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import pathlib
 import signal
 import subprocess
 import threading
@@ -18,6 +20,8 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
+from agent_toolkit._agents_server.mcp_answers import Answers
+
 IDLE_SECONDS = 300.0
 """処理中の要求がないまま、ツールのプロセスを残す時間。  pyfltr: allow-comment"""
 _EXIT_SECONDS = 10.0
@@ -25,8 +29,14 @@ _EXIT_SECONDS = 10.0
 
 class _Request(NamedTuple):
     worker: _Worker
-    method: str
-    tool: str | None
+    message: Mapping[str, Any]
+    key: str | None
+
+    @property
+    def label(self) -> str:
+        params = self.message.get("params")
+        tool = params.get("name") if isinstance(params, dict) else None
+        return f"{self.message['method']}({tool})" if tool else str(self.message["method"])
 
 
 class _Worker:
@@ -60,8 +70,9 @@ class _Worker:
 
 
 class Door:
-    def __init__(self, command: Sequence[str], *, idle_seconds: float = IDLE_SECONDS) -> None:
+    def __init__(self, command: Sequence[str], *, answers: Answers, idle_seconds: float = IDLE_SECONDS) -> None:
         self._command = command
+        self._answers = answers
         self._idle_seconds = idle_seconds
         self._state = threading.Condition()
         self._output = threading.Lock()
@@ -116,23 +127,34 @@ class Door:
         params = message.get("params")
         params = params if isinstance(params, dict) else {}
         expects_answer = isinstance(method, str) and isinstance(identifier, (str, int)) and not isinstance(identifier, bool)
+        key = self._answers.key(message) if expects_answer else None
         with self._state:
+            if method == "initialize":
+                self._initialize = message
+            elif method == "notifications/initialized":
+                self._initialized = message
+            idle = self._worker is None or self._worker.process.poll() is not None
+            if key is not None and (result := self._answers.find(key)) is not None:
+                self._reply(identifier, result)
+                return
+            if idle and method == "ping" and expects_answer:
+                self._reply(identifier, {})
+                return
+            if idle and not expects_answer:
+                # 初期化の通知は実装を始める時に送り、ほかの通知は届ける相手の処理がない。  # pyfltr: allow-comment
+                return
             self._used_at = time.monotonic()
             try:
                 worker = self._running(replay=method != "initialize")
                 if expects_answer:
-                    self._pending[identifier] = _Request(worker, str(method), params.get("name"))
+                    self._pending[identifier] = _Request(worker, message, key)
                 worker.send(message)
             except OSError as error:
                 self._pending.pop(identifier, None)
                 failure = f"{type(error).__name__}: {error}"
             else:
                 failure = None
-                if method == "initialize":
-                    self._initialize = message
-                elif method == "notifications/initialized":
-                    self._initialized = message
-                elif method == "notifications/cancelled":
+                if method == "notifications/cancelled":
                     self._pending.pop(params.get("requestId"), None)
         if failure is not None and expects_answer:
             self._answer(
@@ -159,14 +181,20 @@ class Door:
         with contextlib.suppress(OSError, ValueError):
             for line in worker.process.stdout:
                 worker.answered = True
-                identifier = _answered(line)
+                answer = _answered(line)
+                identifier = answer.get("id")
                 if identifier in worker.replayed:
                     continue
                 self._write(line)
                 with self._state:
                     self._used_at = time.monotonic()
-                    self._pending.pop(identifier, None)
+                    request = self._pending.pop(identifier, None)
                     self._state.notify_all()
+                if request is None or request.key is None or not isinstance(result := answer.get("result"), dict):
+                    continue
+                # 応答を作る間に配布物が替わっていれば、どちらの中身の応答か分からない。  # pyfltr: allow-comment
+                if self._answers.key(request.message) == request.key:
+                    self._answers.save(request.key, result)
         code = worker.process.wait()
         with self._state:
             if self._worker is worker:
@@ -178,7 +206,7 @@ class Door:
             if self._closed:
                 return
         for identifier, request in lost.items():
-            label = f"{request.method}({request.tool})" if request.tool else request.method
+            label = request.label
             if not worker.answered:
                 # 初期化の応答も出さずに終わったプロセスは、どの要求も始めていない。  # pyfltr: allow-comment
                 self._answer(identifier, -32000, _not_executed(label, f"終了コード{code}"))
@@ -204,6 +232,10 @@ class Door:
                 worker.close_input()
             worker.stop()
 
+    def _reply(self, identifier: Any, result: Mapping[str, Any]) -> None:
+        payload = {"jsonrpc": "2.0", "id": identifier, "result": result}
+        self._write(json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n")
+
     def _answer(self, identifier: str | int | None, code: int, message: str) -> None:
         payload = {"jsonrpc": "2.0", "id": identifier, "error": {"code": code, "message": message}}
         self._write(json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n")
@@ -222,13 +254,13 @@ def _not_executed(label: str, reason: str) -> str:
     )
 
 
-def _answered(line: bytes) -> str | int | None:
+def _answered(line: bytes) -> dict[str, Any]:
     try:
         message = json.loads(line)
     except ValueError:
-        return None
-    return message.get("id") if isinstance(message, dict) and "method" not in message else None
+        return {}
+    return message if isinstance(message, dict) and "method" not in message else {}
 
 
-def run(command: Sequence[str]) -> int:
-    return Door(command).run()
+def run(command: Sequence[str], root: pathlib.Path) -> int:
+    return Door(command, answers=Answers(root, os.environ)).run()

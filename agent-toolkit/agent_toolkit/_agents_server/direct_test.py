@@ -158,6 +158,14 @@ async def test_a_new_conversation_takes_over_the_agents_of_an_ended_one(
     await ended(agent_id)
     assert runner_wait.targets(conversation_id, "root.json", None) == []
     assert runner_wait.targets(successor, "root.json", None) == [agent_id]
+    received: list[Any] = []
+    monkeypatch.setattr(runner_wait.steward, "ensure_for_open_agents", lambda: None)
+    assert (
+        runner_wait.collect([agent_id], lambda identifier, result, _notices: {"id": identifier, **result}, received.extend) == 1
+    )
+    [(_keys, row)] = received
+    assert (row["id"], row["status"]) == (agent_id, "completed")
+    assert runner_wait.targets(successor, "root.json", None) == []
 
 
 @pytest.mark.asyncio
