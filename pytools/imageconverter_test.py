@@ -1,3 +1,4 @@
+import errno
 import io
 import pathlib
 import struct
@@ -431,3 +432,46 @@ def test_palette_transparency_is_saved_as_rgba(
         assert transparent_pixel[3] == 0
         actual_color = _rgb_pixel(saved)
     _assert_color_preserved(actual_color, expected_color, 0 if output_type == "png" else _LOSSY_COLOR_TOLERANCE)
+
+
+def test_existing_output_name_keeps_both_images(tmp_path: pathlib.Path) -> None:
+    _make_png(tmp_path / "a.png")
+    PIL.Image.new("RGB", (30, 30), color=(0, 0, 255)).save(tmp_path / "a.jpg")
+
+    result = imageconverter.convert_directory(tmp_path)
+
+    assert {path.name for path in tmp_path.iterdir()} == {"a.png", "a.jpg"}
+    with PIL.Image.open(tmp_path / "a.jpg") as image:
+        assert image.size == (30, 30)
+    assert [(path.name, severity) for path, severity, _ in result.events] == [("a.png", "warning")]
+    assert result.success_count == 1
+
+
+@pytest.mark.parametrize("stage", ["open", "save"])
+def test_system_failure_keeps_image(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str) -> None:
+    source = tmp_path / "a.png"
+    _make_png(source)
+    original = source.read_bytes()
+
+    def fail(target: typing.Any, *args: typing.Any, **_kwargs: typing.Any) -> typing.Any:
+        if stage == "save":
+            pathlib.Path(args[0]).write_bytes(b"partial")
+        raise OSError(errno.ENOSPC if stage == "save" else errno.EACCES, "OSの失敗", str(target))
+
+    monkeypatch.setattr(*((PIL.Image, "open") if stage == "open" else (PIL.Image.Image, "save")), fail)
+    result = imageconverter.convert_directory(tmp_path, remove_failed=True)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["a.png"]
+    assert source.read_bytes() == original
+    assert [severity for _, severity, _ in result.events] == ["error"]
+    assert "原本を保持" in result.events[0][2]
+
+
+def test_repack_png_without_imagemagick_changes_nothing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _make_png(tmp_path / "a.png")
+    monkeypatch.setitem(sys.modules, "wand.image", None)
+
+    with pytest.raises(RuntimeError, match="ImageMagick"):
+        imageconverter.convert_directory(tmp_path, repack_png=True, remove_failed=True)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["a.png"]

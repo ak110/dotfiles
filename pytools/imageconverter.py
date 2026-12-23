@@ -250,6 +250,8 @@ def convert_paths(
     sorted_paths = list(natsort.natsorted(paths))
     events: list[ConvertEvent] = []
     success_count = 0
+    if repack_png:
+        _require_wand()
     with (
         contextlib.nullcontext(progress)
         if progress is not None
@@ -319,12 +321,15 @@ def _convert_one(
         - 非画像と判定されてスキップした場合: `(None, False)`、拡張子が画像のものなら`(warning_event, False)`
         - 画像認識後の変換失敗時: `(error_event, False)`
     """
+    save_path = path.with_suffix(suffix)
+    temp_path = path.parent / f"{secrets.token_urlsafe(8)}{suffix}"
+    temp_png_path = path.parent / f"{secrets.token_urlsafe(8)}.png"
     try:
+        # 大文字小文字を区別しない環境では、拡張子の表記だけが違う出力先は変換元自身を指す。  pyfltr: allow-comment
+        in_place = save_path.exists() and save_path.samefile(path)
         if repack_png and path.suffix.lower() == ".png":
-            temp_png_path = path.parent / f"{secrets.token_urlsafe(8)}.png"
             _repack_png(path, temp_png_path)
-            path.unlink()
-            temp_png_path.rename(path)
+            temp_png_path.replace(path)
 
         try:
             img, used_fallback = open_image_with_exif(path)
@@ -340,6 +345,14 @@ def _convert_one(
             return (path, "warning", message), False
         with contextlib.ExitStack() as images:
             images.enter_context(img)
+            if save_path.exists() and not in_place:
+                message = (
+                    f"変換後の名前の{save_path.name}が既にあるため変換していない。"
+                    "両方を保持します。"
+                    "変換が必要ならどちらかの名前を変えて再実行してください。"
+                )
+                tqdm.tqdm.write(f"{_format_log_path(path, log_root)}: warning ({message})")
+                return (path, "warning", message), False
             normalized = _normalize_mode(img, output_type)
             if normalized is not img:
                 images.enter_context(normalized)
@@ -350,12 +363,16 @@ def _convert_one(
                 img = images.enter_context(img.resize(size, resample=PIL.Image.Resampling.LANCZOS))
 
             with PIL.Image.fromarray(np.asarray(img)) as img2:
-                temp_path = path.parent / f"{secrets.token_urlsafe(8)}{suffix}"
                 if output_type == "jpeg":
                     img2.save(temp_path, format="JPEG", quality=jpeg_quality)
                 else:
                     img2.save(temp_path)
     except Exception as e:  # noqa: BLE001  # 変換失敗を記録して失敗件数へ数える
+        temp_path.unlink(missing_ok=True)
+        temp_png_path.unlink(missing_ok=True)
+        # 権限や空き容量などOSの失敗は画像の破損ではないため、`remove_failed`でも原本を残す。  pyfltr: allow-comment
+        if isinstance(e, OSError) and e.errno is not None:
+            remove_failed = False
         # Pillowが画像と認識したファイルのみ変換失敗扱いで`remove_failed`に従って削除する。
         disposition = ("原本を削除します。バックアップから復元してください。") if remove_failed else "原本を保持します。"
         message = (
@@ -368,9 +385,9 @@ def _convert_one(
             path.unlink()
         return (path, "error", message), False
 
-    path.unlink()
-    save_path = path.with_suffix(suffix)
-    temp_path.rename(save_path)
+    temp_path.replace(save_path)
+    if not in_place:
+        path.unlink()
     tqdm.tqdm.write(_format_log_path(save_path, log_root))
     if used_fallback:
         message = (
@@ -397,16 +414,21 @@ def _format_log_path(path: pathlib.Path, log_root: pathlib.Path | None) -> str:
         return str(path)
 
 
-def _repack_png(input_path: pathlib.Path, output_path: pathlib.Path) -> None:
+def _require_wand() -> None:
     try:
-        import wand.color
-        import wand.image
+        import wand.image  # noqa: F401
     except ImportError:
         raise RuntimeError(
             "--repack-png を使用するには wand パッケージと ImageMagick のインストールが必要です。\n"
             "  pip install wand  # または uv pip install wand\n"
             "  # ImageMagick: https://imagemagick.org/script/download.php"
         ) from None
+
+
+def _repack_png(input_path: pathlib.Path, output_path: pathlib.Path) -> None:
+    import wand.color
+    import wand.image
+
     with wand.image.Image(filename=str(input_path)) as img:
         assert img.options is not None
         img.options["png:exclude-chunk"] = "all"
