@@ -8,12 +8,33 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk import short_operations
 from agent_toolkit._atk.loop import message_box
 from agent_toolkit._common.private_notes import PRIVATE_NOTES_ENV
 from agent_toolkit._testing.atk_support import _assert_review_table_recovery_error, _isolate_agent_and_managed_temp_environment
 from agent_toolkit._testing.message_box_support import clone
 
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ("wi show 20260101-000000-001.md", True),
+        ("agents list", True),
+        ("wi process-loop status", True),
+        ("agents list --watch", False),
+        ("agents logs --follow", False),
+        ("agents wait", False),
+        ("wi wait --timeout 60", False),
+        ("wi process-loop run", False),
+        ("serve", False),
+        ("run-skill process-wi", False),
+        ("", False),
+    ],
+)
+def test_only_short_operations_defer_all_imports(arguments: str, expected: bool) -> None:
+    assert short_operations.defers_all_imports(arguments.split()) is expected
 
 
 def test_process_loop_commands_only_accept_the_current_orchestrator(

@@ -1,12 +1,18 @@
 # PYTHON_ARGCOMPLETE_OK
 
+import sys
+
+from agent_toolkit._atk import short_operations
+
+if __name__ == "__main__" and short_operations.defers_all_imports(sys.argv[1:]):
+    sys.set_lazy_imports("all")
+
 import argparse
 import dataclasses
 import datetime
 import os
 import pathlib
 import subprocess
-import sys
 from collections.abc import Callable
 from typing import Any
 
