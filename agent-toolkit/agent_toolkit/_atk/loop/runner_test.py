@@ -567,3 +567,21 @@ def test_a_new_start_retries_the_launch_at_once_and_an_update_keeps_the_pause(
     assert runner.run() == 0
 
     assert seen == ([(until, True)] if restarted else [(None, False)])
+
+
+def test_a_file_changed_while_reading_the_distribution_does_not_end_the_supervisor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers: list[Any] = [ValueError("読取中に配布物が変化した"), tmp_path / "next"]
+
+    def target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path:
+        del running, current, launched_code
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(runner, "restart_target", target)
+
+    assert _run_loop(monkeypatch, tmp_path, runner._ROOT, [], launched_code=True)[0] == tmp_path / "next"
+    assert "読取中に配布物が変化した" in capsys.readouterr().out

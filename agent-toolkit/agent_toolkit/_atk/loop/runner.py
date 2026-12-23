@@ -741,8 +741,14 @@ class _Loop:
                         _report_failure(f"定時便の確認を再試行する: {error}")
                 if now - last_generation >= _GENERATION_SECONDS:
                     last_generation = now
-                    if (target := restart_target(_ROOT, current, launched_code=self.launched_code)) is not None:
-                        return 0, target
+                    try:
+                        target = restart_target(_ROOT, current, launched_code=self.launched_code)
+                    except (OSError, ValueError) as error:
+                        # 読む間に配布物のファイルが書き換わると失敗する。  # pyfltr: allow-comment
+                        _report_failure(f"配布物の変化を確かめられないため、次の確認で読み直す: {error}")
+                    else:
+                        if target is not None:
+                            return 0, target
                 time.sleep(_TICK_SECONDS)
             print(f"{self.stop_signal or 'シグナル'}を受けたためスーパーバイザーを止める", flush=True)
             return 0, None
