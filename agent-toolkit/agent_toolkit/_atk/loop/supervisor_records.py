@@ -358,6 +358,10 @@ class Operations(Protocol):
         """Claudeの週次枠が、新規の起動を止めているか、リセット前に尽きる見込みか。  pyfltr: allow-comment"""
         ...
 
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        """`since`に拒否されたClaudeの利用枠が、解除予定より前に回復したか。  pyfltr: allow-comment"""
+        ...
+
     def publishing_place(self) -> bool:
         """この場所が、場所の間で1回でよい定期の仕事を担うか（`publication_scope.publishing_place`）。
 
@@ -640,6 +644,11 @@ class State:
     """利用上限・残高不足で拒否されたengineと、後任の起動で外しておく期限（epoch秒）。  pyfltr: allow-comment
 
     期限は拒否された接続のどれかが回復しうる最も早い時刻（解除予定、取れなければ`USAGE_LIMIT_WAIT_SECONDS`後）。
+    """
+    claude_rejection: dict[str, Any] | None = None
+    """Claudeの利用上限で会話を待たせるか交代した時の、時刻（`at`）と枠の種類（`limit_type`）。  pyfltr: allow-comment
+
+    期限より前に枠が回復したかを確かめるために使う。
     """
     exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)

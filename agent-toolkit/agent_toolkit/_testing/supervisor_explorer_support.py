@@ -61,6 +61,7 @@ class Explorer:
         }
         # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
         self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001
+        self.supervisor._recovery_checked_at = float("-inf")  # noqa: SLF001
         outcome = self.supervisor.step(node.world.now, "gen")
         node.state = self.supervisor.state
         return outcome
@@ -121,6 +122,10 @@ class Explorer:
 
         if st.launch_wait_until is not None and st.launch_wait_candidates == [] and world.other_candidate:
             self.violate("性質12: 他エンジンの候補が復帰しても起動を試さなかった", node)
+
+        rejection = st.claude_rejection
+        if world.claude_back and rejection is not None and world.now - rejection["at"] >= supervisor_payg.CHECK_SECONDS:
+            self.violate("性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった", node)
 
         if (
             world.forwarded_held_item
@@ -313,6 +318,7 @@ def fingerprint(node: Node) -> str:
             world.conflicting_launch,
             world.wrong_audit_payg,
             world.other_candidate,
+            world.claude_back,
             relative(world.periodic_done),
             undelivered,
             world.overlapping_command,

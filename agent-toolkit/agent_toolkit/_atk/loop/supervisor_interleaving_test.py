@@ -46,6 +46,7 @@ _MUTANT = interleaving_mutants.selected(
         "launch-query-uncaught",
         "stop-ignored",
         "stage-candidate-return-ignored",
+        "claude-recovery-ignored",
         "command-result-dropped",
         "wake-timeout-ignored",
         "remote-audit-ignored",
@@ -161,6 +162,10 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
     elif _MUTANT == "stage-candidate-return-ignored":
         interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_stage_candidates", _MUTANT, lambda _real: lambda *_args: [])
+    elif _MUTANT == "claude-recovery-ignored":
+        interleaving_mutants.replace(
+            monkeypatch, sv.Supervisor, "_release_recovered_claude", _MUTANT, lambda _real: lambda *_args: None
+        )
     elif _MUTANT == "drain-starts-audit":
 
         def with_audit(real: Any) -> Any:
@@ -243,6 +248,43 @@ def test_sequences_from_caller_only_wait_check_candidate_recovery(
                         visited.update(label.split()[0] for label, _, _ in choices.taken)
     assert not explorer.violations, _report(explorer)
     assert "start" in visited
+
+
+@pytest.mark.parametrize("wait", ["launch", "conversation"])
+def test_early_recovery_ends_the_claude_wait(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, wait: str) -> None:
+    """後任を起動できずに待つ時と、止まった会話の解除を待つ時の、回復の前後の2点検を列挙する。  pyfltr: allow-comment"""
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: False)
+    explorer = Explorer(tmp_path / "supervisor")
+    _mock_stage_candidates(explorer, monkeypatch)
+    if _MUTANT == "claude-recovery-ignored":
+        _mutate(monkeypatch)
+    state = explorer.supervisor.state
+    state.claude_rejection = {"at": NOW, "limit_type": "seven_day"}
+    world = World()
+    world.state = state
+    if wait == "launch":
+        state.rejected_engines = {"claude": NOW + 4 * _LIMIT_RELEASE}
+        state.launch_wait_until = NOW + 4 * _LIMIT_RELEASE
+    else:
+        state.usage_limit_until = NOW + 4 * _LIMIT_RELEASE
+        state.usage_wait_claude = True
+        state.orchestrator = world._launch("orchestrator:0")  # noqa: SLF001
+        world.sessions[state.orchestrator].status = "failed"
+        state.launch_attempt = 1
+    node = Node(state, world, ())
+    recovery = {"なし", "Claudeの枠が早く回復"}
+    launched = set()
+    for first in sorted(events(world).keys() & recovery):
+        for child, _outcome, _choices in explorer.branches(node, supervisor_payg.CHECK_SECONDS, first):
+            explorer.judge(child)
+            for second in sorted(events(child.world).keys() & recovery):
+                for outcome, _status, choices in explorer.branches(child, supervisor_payg.CHECK_SECONDS, second):
+                    explorer.judge(outcome)
+                    if any(label.startswith("start orchestrator") for label, _, _ in choices.taken):
+                        launched.add((first, second))
+    assert not explorer.violations, _report(explorer)
+    assert ("なし", "Claudeの枠が早く回復") in launched
+    assert ("なし", "なし") not in launched
 
 
 def _explore(

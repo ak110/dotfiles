@@ -81,6 +81,8 @@ class World:
         """点検中のスーパーバイザーの状態。起動を受け付けた時点の従量課金の判定と照らす。  pyfltr: allow-comment"""
         self.wrong_audit_payg = False
         self.other_candidate = False
+        self.claude_back = False
+        """Claudeの枠が、解除予定より前に回復したか。  pyfltr: allow-comment"""
         self.periodic_done: dict[str, float] = {}
         self.commands: dict[str, str] = {}
         """起動を求められたコマンドの実行と、その結末。  pyfltr: allow-comment"""
@@ -292,6 +294,10 @@ class World:
     def quota_pressed(self, now: float) -> bool:
         return False
 
+    def claude_recovered(self, limit_type: str | None, since: float) -> bool:
+        del limit_type, since
+        return self.claude_back
+
     def publishing_place(self) -> bool:
         return True
 
@@ -384,6 +390,12 @@ def events(world: World) -> dict[str, Callable[[World], None]]:
 
     def restore_candidate(target: World) -> None:
         target.other_candidate = True
+
+    def restore_claude(target: World) -> None:
+        target.claude_back = True
+
+    if world.state is not None and world.state.claude_rejection is not None and not world.claude_back:
+        found["Claudeの枠が早く回復"] = restore_claude
 
     if world.state is not None and world.state.launch_wait_candidates is not None and not world.other_candidate:
         found["他エンジンの候補が復帰"] = restore_candidate

@@ -251,6 +251,13 @@ MUTANTS = (
     Mutant(
         f"{_ATK}/loop/supervisor_interleaving_test.py",
         "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "claude-recovery-ignored",
+        "性質18: Claudeの枠が回復しても、除外と起動の待ちを終えなかった",
+        ("test_early_recovery_ends_the_claude_wait",),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
         "wake-timeout-ignored",
         "性質14: 起こしの失敗が期限で交代に至らない",
         ("test_wake_deadline",),

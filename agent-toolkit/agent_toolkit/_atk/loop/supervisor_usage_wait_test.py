@@ -95,6 +95,50 @@ def test_long_wait_keeps_predecessor_until_a_successor_can_start(tmp_path: pathl
     assert ops.stopped == [orchestrator] and ops.arguments[-1]["excluded_engines"] == ["claude"]
 
 
+@pytest.mark.parametrize("successor", ["none", "codex"])
+def test_early_recovery_returns_claude_before_the_reset(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, successor: str
+) -> None:
+    """2026-12-24、週の解除まで数日残してリセット権を使うと、枠が戻っても巡回が止まり続ける形だった。  pyfltr: allow-comment"""
+    monkeypatch.setattr(sv.supervisor_payg, "usable", lambda *_args: [])
+    supervisor, predecessor = _started(tmp_path, ops)
+    now = NOW + 10
+    release = now + 4 * 86400
+    ops.quota[predecessor] = _waiting(release)
+    if successor == "none":
+        ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "opus", "呼出元が外した"))
+    supervisor.step(now, "gen-1")
+    assert supervisor.state.rejected_engines == {"claude": release}
+    interval = sv.supervisor_payg.CHECK_SECONDS
+    ops.server_start = None
+    starts = len(ops.arguments)
+    supervisor.step(now + interval, "gen-1")
+    supervisor.step(now + interval + 30, "gen-1")
+    assert ops.recovery_checks == [("five_hour", now)], "間隔を空けて、拒否より後の観測だけで確かめる"
+    assert supervisor.state.rejected_engines == {"claude": release} and len(ops.arguments) == starts
+
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    ops.recovered = True
+    supervisor.step(now + 2 * interval, "gen-1")
+    assert not supervisor.state.rejected_engines and supervisor.state.launch_wait_until is None
+    if successor == "none":
+        assert supervisor.state.orchestrator not in (None, predecessor) and "excluded_engines" not in ops.arguments[-1]
+    supervisor.step(now + 4 * interval, "gen-1")
+    assert len(ops.recovery_checks) == 2, "回復の後は確かめない"
+
+
+def test_early_recovery_ends_the_wait_of_a_stopped_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, predecessor = _started(tmp_path, ops)
+    now = NOW + 10
+    ops.status[predecessor] = "failed"
+    ops.quota[predecessor] = _waiting(now + 4 * 86400)
+    supervisor.step(now, "gen-1")
+    assert supervisor.state.usage_limit_until == now + 4 * 86400
+    ops.recovered = True
+    supervisor.step(now + sv.supervisor_payg.CHECK_SECONDS, "gen-1")
+    assert supervisor.state.orchestrator not in (None, predecessor) and supervisor.state.usage_limit_until is None
+
+
 def test_long_wait_after_lost_wake_response_does_not_block_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")

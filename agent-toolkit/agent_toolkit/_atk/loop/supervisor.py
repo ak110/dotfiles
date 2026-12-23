@@ -152,6 +152,7 @@ class Supervisor(Commands, Drains):
         self.box = box
         self._box_polled_at = None
         self._payg_checked_at = float("-inf")
+        self._recovery_checked_at = float("-inf")
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = load(directory)
@@ -290,6 +291,7 @@ class Supervisor(Commands, Drains):
         self._stamp_pending(now)
         if self._without_turn() and (self._take_stop() or self._drained(now, reachable=False)):
             return "stop"
+        self._release_recovered_claude(now)
         if st.failure_pause_until is not None and (paused := self._await_failure_pause(now)) is not None:
             return paused
         if (
@@ -409,12 +411,14 @@ class Supervisor(Commands, Drains):
             return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
         if quota.waits or quota.engine is None:
             supervisor_records.record_exhaustion(st, now, [f"{quota.engine}: {label}"])
+            self._note_claude_rejection(now, quota)
             st.usage_wait_claude = quota.engine == "claude" and "payg" not in quota.connections
             st.usage_limit_until = until
             self._save()
             print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
             return "continue"
         st.rejected_engines[quota.engine] = max(until, st.rejected_engines.get(quota.engine, 0.0))
+        self._note_claude_rejection(now, quota)
         supervisor_payg.record_failure(st, quota, until)
         self._save()
         kept = "従量課金の接続だけを残して" if quota.engine in supervisor_payg.usable(st, now) else "外して"
@@ -445,6 +449,7 @@ class Supervisor(Commands, Drains):
             until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
             rejected = self.state.rejected_engines
             rejected[engine] = max(until, rejected.get(engine, 0.0))
+            self._note_claude_rejection(now, quota)
             supervisor_payg.record_failure(self.state, quota, until)
             return self._begin_handoff(
                 now, distribution, f"利用上限の解除まで15分以上または予定不明（{engine}）", kind=HANDOFF_USAGE
@@ -453,6 +458,38 @@ class Supervisor(Commands, Drains):
             return None
         print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
         return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない", kind=HANDOFF_USAGE)
+
+    def _note_claude_rejection(self, now: float, quota: quota_failure.Failure) -> None:
+        if quota.engine == "claude" and quota.kind == quota_failure.USAGE_LIMIT:
+            self.state.claude_rejection = {"at": now, "limit_type": quota.limit_type}
+
+    def _release_recovered_claude(self, now: float) -> None:
+        """Claudeの枠が解除予定より前に回復したら、除外と起動の待ちを終える。  pyfltr: allow-comment
+
+        ユーザーがリセット権を使うと、解除予定の時刻は変わらずに枠だけが戻る。
+        期限だけを見ると、枠が残るのに週の解除まで巡回が止まる。
+        """
+        st = self.state
+        rejection = st.claude_rejection
+        if rejection is None:
+            return
+        if max(st.rejected_engines.get("claude", 0.0), st.usage_limit_until or 0.0) <= now:
+            st.claude_rejection = None
+            self._save()
+            return
+        if now - max(rejection["at"], self._recovery_checked_at) < supervisor_payg.CHECK_SECONDS:
+            return
+        self._recovery_checked_at = now
+        if not self.ops.claude_recovered(rejection["limit_type"], rejection["at"]):
+            return
+        st.claude_rejection = None
+        st.rejected_engines.pop("claude", None)
+        st.rejected_payg.pop("claude", None)
+        st.launch_wait_until = st.launch_wait_candidates = None
+        if st.usage_limit_until is not None:
+            st.usage_limit_until = now
+        self._save()
+        print("Claudeの利用枠が解除予定より前に回復した。除外と起動の待ちを終える", flush=True)
 
     def _handoff_requested(self) -> bool:
         """今のオーケストレーターが交代を求めたか。求めた後の伝言はturnの途中で届けない。  pyfltr: allow-comment"""
