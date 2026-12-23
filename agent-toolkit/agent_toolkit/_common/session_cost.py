@@ -9,6 +9,7 @@ from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common import display_time, model_pricing
 from agent_toolkit._common.agy_records import usage_tokens
+from agent_toolkit._common.compaction_copies import original_id
 
 
 def _number(value: Any) -> int:
@@ -103,7 +104,7 @@ def _claude_usages(
 ) -> list[tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
     latest: dict[str, tuple[int, dict[str, Any], str | None, dict[str, Any]]] = {}
     for line, entry in enumerate(entries):
-        if entry.get("type") != "assistant":
+        if entry.get("type") != "assistant" or original_id(entry) is not None:
             continue
         message = entry.get("message")
         if not isinstance(message, dict):

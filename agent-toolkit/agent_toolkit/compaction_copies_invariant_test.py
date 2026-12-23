@@ -5,9 +5,11 @@
 pyfltr: allow-comment
 """
 
+import datetime
 import json
 import pathlib
 import typing
+import zlib
 
 import pytest
 
@@ -16,7 +18,7 @@ from agent_toolkit._atk.completion_correction import claim_unresolved_correction
 from agent_toolkit._atk.managed_temp.creation import resolve_session_temp
 from agent_toolkit._atk.serve.process_loop_transcript import read_page
 from agent_toolkit._atk.session_record_format import claude_events, parse_records, parsed_records
-from agent_toolkit._common import host_homes
+from agent_toolkit._common import host_homes, payg_budget, payg_ledgers, session_cost, session_cost_records, session_cost_slim
 from agent_toolkit._common.correction_evidence import latest_turn, source_lines_match
 from agent_toolkit._common.session_record_data import _load_records_checked
 from agent_toolkit._common.transcript import read_transcript_entries
@@ -144,3 +146,78 @@ def test_unresolved_correction_holds_completion_once_across_compaction(tmp_path:
     _write(path, _RECORD)
     assert claim_unresolved_correction_hold(_SESSION, str(path)) is True
     assert claim_unresolved_correction_hold(_SESSION, str(path)) is False
+
+
+def _response(identifier: str, message_id: str, tokens: int) -> _Row:
+    usage = {"input_tokens": tokens, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 5}
+    row = _message("assistant", identifier, [{"type": "text", "text": "調べる"}])
+    return {**row, "message": {**row["message"], "id": message_id, "model": "claude-opus-4-5", "usage": usage}}
+
+
+def _without_usage(row: _Row) -> _Row:
+    return {**row, "message": {**row["message"], "usage": dict.fromkeys(row["message"]["usage"], 0)}}
+
+
+_SPLIT_RESPONSE = [_response("text", "msg_0", 99_000), _response("call", "msg_0", 99_000)]
+_REWRITTEN = [{**_without_usage(row), "uuid": f"copy-{row['uuid']}", "copyOf": row["uuid"]} for row in _SPLIT_RESPONSE]
+_NEXT_RESPONSE = _response("answer", "msg_1", 3_000)
+_EXPECTED_USD = pytest.approx((102_000 * 5 + 10 * 25) / 1_000_000)
+_PERIOD = (datetime.datetime(2026, 12, 20, tzinfo=datetime.UTC), datetime.datetime(2026, 12, 27, tzinfo=datetime.UTC))
+
+
+def _slim_cost(path: pathlib.Path, directory: pathlib.Path) -> session_cost.FamilyCost:
+    records = session_cost_slim.SlimRecordStore(directory).records(str(path))
+    assert records is not None
+    entries = [record.entry for record in records]
+    return session_cost_records.estimate_detail_cost("claude", path, entries, include_descendants=False)
+
+
+def _itemized_usd(path: pathlib.Path) -> float:
+    entries, complete = payg_ledgers.read_record(path)
+    assert complete
+    record = session_cost.CostRecord(_SESSION, "claude", entries)
+    ledger = session_cost.weekly_record_ledger(record, *_PERIOD, itemize_untimed=True)
+    assert not ledger.unseparated
+    return sum(amount for _, amount in ledger.charges.values())
+
+
+@pytest.mark.parametrize("cost_state", ["none", "before-compaction", "end"])
+def test_rewritten_responses_do_not_erase_their_cost(tmp_path: pathlib.Path, cost_state: str) -> None:
+    state = {"type": "cost-state", "totalCostUSD": 0.7}
+    before = [*_SPLIT_RESPONSE, *([state] if cost_state == "before-compaction" else [])]
+    after = [_NEXT_RESPONSE, *([state] if cost_state == "end" else [])]
+    projects = host_homes.claude_config_dir() / "projects" / "-cost"
+    plain = _write(tmp_path / "plain.jsonl", [*before, *after])
+    record = _write(projects / f"{_SESSION}.jsonl", [*before, _AFTER[0], *_REWRITTEN, *after])
+
+    slim = _slim_cost(record, tmp_path / "slim")
+    assert slim == _slim_cost(plain, tmp_path / "slim")
+    assert (
+        slim["known_usd"]
+        == {
+            "none": _EXPECTED_USD,
+            "before-compaction": pytest.approx(0.7 + (3_000 * 5 + 5 * 25) / 1_000_000),
+            "end": 0.7,
+        }[cost_state]
+    )
+    assert _itemized_usd(record) == _itemized_usd(plain) == _EXPECTED_USD
+    charges = payg_budget.session_charges_usd("claude", _SESSION, *_PERIOD)
+    assert charges is not None and sum(charges.values()) == _EXPECTED_USD
+
+
+def test_fork_does_not_count_rewritten_responses(tmp_path: pathlib.Path) -> None:
+    fork = _write(tmp_path / "fork.jsonl", [_AFTER[0], *_REWRITTEN, _NEXT_RESPONSE])
+    entries, _ = payg_ledgers.read_record(fork)
+    assert [price.identity for price in session_cost.response_prices("claude", entries)] == [("response", "msg_1")]
+
+
+def test_slim_record_saved_by_older_version_is_rebuilt(tmp_path: pathlib.Path) -> None:
+    record = _write(tmp_path / "record.jsonl", [*_SPLIT_RESPONSE, _AFTER[0], *_REWRITTEN, _NEXT_RESPONSE])
+    directory = tmp_path / "slim"
+    _slim_cost(record, directory)
+    (saved,) = directory.iterdir()
+    payload = json.loads(zlib.decompress(saved.read_bytes()))
+    for _, entry in payload["entries"]:
+        entry.pop("copyOf", None)
+    saved.write_bytes(zlib.compress(json.dumps({**payload, "version": 1}).encode()))
+    assert _slim_cost(record, directory)["known_usd"] == _EXPECTED_USD
