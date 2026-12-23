@@ -86,7 +86,11 @@ function syncUnloadWarning() {
 }
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
-  const response = await nativeFetch(...args);
+  // 応答が届かない時の理由はブラウザーごとの英語の文なので、読める文に替える。 pyfltr: allow-comment
+  const response = await nativeFetch(...args).catch(error => {
+    if (error.name === "AbortError") throw error;
+    throw new Error(`${SERVE_HOST}から応答がありませんでした。`, {cause: error});
+  });
   const served = response.headers.get("X-Atk-Assets");
   if (bootstrap.assets && served && served !== bootstrap.assets) {
     assetsChanged = true;
@@ -300,7 +304,7 @@ function renderUpdateStatus() {
   const status = updateStatus.querySelector("[role=status]");
   const message = retrying ? "再取得しています。" :
     failures.length > 1 && !failures.some(item => item.stale) ? "一部の情報を更新できません。" :
-    failures.map(error => error.message).join(" ");
+    [...new Set(failures.map(error => error.message))].join(" ");
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
   // 再取得の間に消すと欄が縮み、押したボタンが動くため、失敗が解消するまで残す。 pyfltr: allow-comment

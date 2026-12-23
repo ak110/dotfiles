@@ -345,6 +345,25 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_lost_connection_notice_is_readable(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
+    expect = playwright.async_api.expect
+    pattern = "**/api/process-loop/transcript*"
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
+        await expect(page.locator("#process-loop-transcript .event").last).to_contain_text(texts[-1])
+        await page.route(pattern, lambda route: route.abort())
+        refresh = "document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'loop-log'}}))"
+        await page.evaluate(refresh)
+        notice = page.locator("#update-status")
+        await expect(notice).to_contain_text("から応答がありませんでした。", timeout=15_000)
+        await expect(notice).not_to_contain_text("fetch")
+
+
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("failure_host", [None, "fixture-remote"])
 async def test_continuing_failures_do_not_create_another_request(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure_host: str | None
