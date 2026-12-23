@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import stat
 import sys
 import typing
@@ -17,6 +18,7 @@ from agent_toolkit._common import delegated_session, next_action
 
 AUTO_SAVE_THRESHOLD_BYTES = 48 * 1024
 _PREVIEW_REASON_CHARS = 160
+_CLAUDE_OUTPUT_FILE = re.compile(r"/tasks/[^/]+\.output$")
 _PROGRESS_STREAM: contextvars.ContextVar[TextIO | None] = contextvars.ContextVar("progress_stream", default=None)
 
 
@@ -168,16 +170,39 @@ def _show_saved_failure(reason: str, action: str, remaining: int) -> None:
         sys.stderr.write(preview)
 
 
-def _streams_in_full(stream: TextIO) -> bool:
-    """Claude Codeのシェルでパイプへつないだ出力かを返す。  pyfltr: allow-comment
+def _open_file_path(descriptor: int) -> str:
+    """開いている通常ファイルのパスを返す。取得できないOSと失敗では`OSError`を送出する。  pyfltr: allow-comment"""
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
 
-    Claude Codeの直接の標準出力は通常ファイルで、パイプだけがFIFOになる。CodexとAntigravityでは直接の標準出力も
-    パイプのため、同じ方法では後段の有無を区別できない。
+        buffer = ctypes.create_unicode_buffer(32768)
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(descriptor))
+        if not ctypes.windll.kernel32.GetFinalPathNameByHandleW(handle, buffer, len(buffer), 0):
+            raise ctypes.WinError()
+        return buffer.value
+    import fcntl
+
+    if (get_path := getattr(fcntl, "F_GETPATH", None)) is not None:
+        return os.fsdecode(fcntl.fcntl(descriptor, get_path, bytes(1024)).split(b"\0", 1)[0])
+    return os.readlink(f"/proc/self/fd/{descriptor}")
+
+
+def _streams_in_full(stream: TextIO) -> bool:
+    """Claude Codeのシェルで、会話ではなく担当が選んだ送り先（パイプ、ファイル、`/dev/null`）への出力かを返す。
+    pyfltr: allow-comment
+
+    Claude Codeは標準出力と標準エラーを`tasks/<ID>.output`で受けて会話へ渡すため、そこへ書く時だけ保存先の案内に替える。
+    送り先を確かめられない通常ファイルは、会話への長い出力を防ぐため受け皿として扱う。
+    CodexとAntigravityでは会話への出力もパイプのため、同じ方法では送り先を区別できない。
     """
     if not delegated_session.is_claude_shell(os.environ):
         return False
     try:
-        return stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode)
+        descriptor = stream.fileno()
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return True
+        return _CLAUDE_OUTPUT_FILE.search(_open_file_path(descriptor).replace("\\", "/")) is None
     except OSError, ValueError:
         return False
 
@@ -196,7 +221,7 @@ def auto_save(
     `direct_stdout`の呼び出しは標準出力を受け取らずに呼び出し元へ直接書き、標準エラーだけを扱う。
     出力が届いた後に状態を確定する処理（待機の案内の記録）が、届く前の停止で出力を失わないようにする。  pyfltr: allow-comment
 
-    Claude Codeでパイプへつないだ出力は、後段が全文を受け取れるよう保存先へ置き換えない。
+    Claude Codeでパイプかファイルへ送った出力は、送り先が全文を受け取れるよう保存先へ置き換えない。
     """
     stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
     stdout_in_full, stderr_in_full = _streams_in_full(sys.stdout), _streams_in_full(sys.stderr)

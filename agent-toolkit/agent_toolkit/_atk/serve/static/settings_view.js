@@ -860,8 +860,7 @@ export function createSettingsView({content, navigation, actions}) {
     const keys = Object.keys(local.settings);
     const payg = keys.filter(key => /_payg_(account|weekly_budget_usd)$/.test(key)).sort();
     for (const key of [...payg, ...keys.filter(key => !payg.includes(key))]) {
-      if (local.settings[key].account_setting || resetSettings.has(key) || key === "repositories" ||
-          ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
+      if (local.settings[key].account_setting || resetSettings.has(key) || key === "repositories") continue;
       reconcileSetting(key);
     }
     reconcileAccounts();

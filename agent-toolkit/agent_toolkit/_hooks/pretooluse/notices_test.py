@@ -36,16 +36,16 @@ class TestCodexApplyPatchEditChecks:
 
     def test_multiple_warnings_are_merged_into_single_json(self, tmp_path: pathlib.Path) -> None:
         patch_text = _patch(
-            "*** Add File: one/uv.lock\n+version = 1\n",
-            "*** Add File: two/uv.lock\n+version = 1\n",
+            "*** Add File: one/a.md\n+hello � world\n",
+            "*** Add File: two/b.md\n+hello � world\n",
         )
         result = _run(_codex_payload(patch_text, tmp_path), env_overrides=self._ready_env(tmp_path))
 
         assert result.returncode == 0
         assert len(result.stdout.strip().splitlines()) == 1
         context = _additional_context(result)
-        assert context.count("uv add") == 1
-        assert "one/uv.lock" in context and "two/uv.lock" in context
+        assert context.count("<atk-auto") == 1
+        assert context.count("U+FFFD") >= 2
         assert "この通知は同一セッションで2件目である" not in context
         assert result.stderr == ""
 
@@ -61,13 +61,6 @@ class TestCodexApplyPatchEditChecks:
 
         assert result.returncode == 0
         assert result.stdout == ""
-
-    def test_lockfile_path_in_patch_warns(self, tmp_path: pathlib.Path) -> None:
-        patch_text = _patch("*** Update File: uv.lock\n@@\n-old\n+new\n")
-        result = _run(_codex_payload(patch_text, tmp_path), env_overrides=self._ready_env(tmp_path))
-
-        assert result.returncode == 0
-        assert "uv.lock" in _additional_context(result)
 
     def test_delete_of_unprotected_file_passes(self, tmp_path: pathlib.Path) -> None:
         target = tmp_path / "docs" / "old.md"

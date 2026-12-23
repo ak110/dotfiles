@@ -348,9 +348,7 @@ def test_lightweight_launch_kinds_match_hook_copy() -> None:
 
 
 def test_explore_prohibition_excludes_own_work_contract_and_named_record() -> None:
-    exception = (
-        "起動の通知が示す自分の作業契約の1ファイルと、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない"
-    )
+    exception = "起動の通知が示す自分の起動依頼と作業契約、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない"
     launch_prompts._playbook_lines.cache_clear()
     delivered = launch_prompts.launch_prompt("explore")
     capabilities = launch_prompts.EXPLORE_CAPABILITIES

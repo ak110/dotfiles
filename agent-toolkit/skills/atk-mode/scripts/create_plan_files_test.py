@@ -305,7 +305,7 @@ def test_public_plan_create_owner_reaches_listing(
     source = _source(repo, tmp_path)
     arguments = ["--main-source", str(source), "--name", "所有会話", "--home", str(home), "--work-dir", str(repo)]
     with pytest.raises(SystemExit) as created:
-        atk.main(["run-script", "plan-create", "--", *arguments], home=home)
+        atk.main(["run-script", "wi-processing-list-create", "--", *arguments], home=home)
     assert created.value.code == 0
     (main,) = _locations.working_lists_root(home, _locations.CREATION_DIRECTORY).glob("*_所有会話.md")
 

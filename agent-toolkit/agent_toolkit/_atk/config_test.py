@@ -312,7 +312,6 @@ class TestConfigSet:
             ("set", "claude_payg_env", 'FOO="open'),
             ("set", "codex_payg_account", "1" * 200),
             ("set", "ops_sources", "invalid"),
-            ("set", "progress_report_argv", "invalid"),
             ("set", "agents_concurrency", "badx"),
             ("set", "agents_concurrency", "9" * 400),
         ],
@@ -330,7 +329,6 @@ class TestConfigSet:
         ("agents_concurrency", "1.50x"),
         ("serve_port", "0" + config_settings.MUTABLE_KEY_DEFAULTS["serve_port"]),
         ("remote_hosts", "[ ]"),
-        ("progress_report_minutes", "00"),
     ],
 )
 def test_other_notation_of_the_default_is_not_pinned(tmp_path, key, variant):
