@@ -4,6 +4,7 @@ import gc
 import json
 import logging
 import warnings
+from typing import Any
 
 import pytest
 import quart
@@ -274,7 +275,7 @@ def test_payload_never_discloses_title_repository_or_body():
 async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_path):
     """2026-12-12、画面試験の終了でService Workerの取得が取り消され、未クローズの警告で落ちた。  pyfltr: allow-comment"""
     app = quart.Quart(__name__)
-    web_push.register(app, lambda: ([], []), directory=tmp_path)
+    web_push.register(app, lambda: ([], []), lambda: None, directory=tmp_path)
     await app.startup()
     try:
         client = app.test_client()
@@ -297,7 +298,7 @@ async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_pa
 @pytest.mark.asyncio
 async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_path, monkeypatch):
     app = quart.Quart(__name__)
-    web_push.register(app, lambda: ([], []), directory=tmp_path)
+    web_push.register(app, lambda: ([], []), lambda: None, directory=tmp_path)
     await app.startup()
     try:
         client = app.test_client()
@@ -390,3 +391,33 @@ def test_send_tells_no_subscription_apart_from_all_failures(tmp_path, monkeypatc
     monkeypatch.setattr(web_push, "_send", send)
     assert web_push.send("process-loopのオーケストレーターの起動が30分失敗し続けている", "/process-loop") == delivery
     assert delivery.failed == (delivery.subscribed > 0 and delivery.delivered == 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [201, 403, 410])
+async def test_open_pages_are_told_after_each_result_is_decided(tmp_path, monkeypatch, status):
+    """サーバー自身の走査と、別のプロセスからの送信の両方で、結果が決まった後に知らせる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(web_push, "_SCAN_INTERVAL_SECONDS", 0.01)
+    monkeypatch.setattr(web_push, "_send", lambda *_args: status)
+    push = web_push.WebPush(tmp_path)
+    push.scan([])
+    push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
+    entries: list[Any] = []
+    told: asyncio.Queue[dict] = asyncio.Queue()
+    app = quart.Quart(__name__)
+    web_push.register(app, lambda: (entries, []), lambda: told.put_nowait(push.outcomes()), directory=tmp_path)
+    expected = {201: {ENDPOINT: "ok"}, 403: {ENDPOINT: 403}, 410: {}}[status]
+    async with asyncio.timeout(10):
+        await app.startup()
+        try:
+            assert await told.get() == {ENDPOINT: "ok"}
+            entries = [{**UWI, "filename": "new.md"}]
+            assert await told.get() == expected
+            push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT, "keys": {}})
+            if status != 201:
+                assert await told.get() == {ENDPOINT: "ok"}
+                web_push.WebPush(tmp_path).notify("題名", "./")
+                assert await told.get() == expected
+        finally:
+            await app.shutdown()
+    assert told.empty()

@@ -189,6 +189,11 @@ class WebPush:
         except FileNotFoundError:
             return {}
 
+    def outcomes(self) -> dict[str, object]:
+        """購読ごとの、最後の送信の結果を返す。断られていなければ番号の代わりに`"ok"`にする。  pyfltr: allow-comment"""
+        with self.lock:
+            return {endpoint: item.get("refused", "ok") for endpoint, item in self._subscriptions().items()}
+
     def _recipients(self) -> dict:
         """送ってよい購読を返す。`serve_auth`が有効な間は、続いているログインの購読だけにする。  pyfltr: allow-comment"""
         subscriptions = self._subscriptions()
@@ -272,11 +277,12 @@ class WebPush:
             delivered += bool(outcome)
         return Delivery(subscribed, delivered)
 
-    def scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]] | None = None) -> None:
+    def scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]] | None = None) -> bool:
+        """新しいUWIを送り、届いたか断られたかが決まった宛先があったかを返す。  pyfltr: allow-comment"""
         with self.scan_lock:
-            self._scan(entries, warnings or [])
+            return self._scan(entries, warnings or [])
 
-    def _scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]]) -> None:
+    def _scan(self, entries: Sequence[Mapping[str, Any]], warnings: list[dict[str, str]]) -> bool:
         with self.lock:
             try:
                 stored = json.loads(self.known_path.read_text(encoding="utf-8"))
@@ -339,6 +345,7 @@ class WebPush:
             known.update((observed | settled) - targets.keys())
             added = [(name, entry) for name, entry in targets.items() if name not in known]
             subscriptions = self._recipients() if added else {}
+        decided = False
         for name, entry in added:
             payload = _payload(entry, name)
             sent = pending.get(name, set())
@@ -351,6 +358,7 @@ class WebPush:
                     # 断られた宛先には送り直さない。購読し直す画面の一覧に、未回答のUWIが出ている。 pyfltr: allow-comment
                     if self._deliver(endpoint, payload) is not None:
                         sent.add(recipient)
+                        decided = True
                 except _DeliveryPending:
                     remaining = True
             if remaining:
@@ -371,6 +379,7 @@ class WebPush:
             state["baseline_unknown"] = sorted(baseline_unknown)
         if state != stored:
             atomic_write(self.known_path, json.dumps(state), fsync=True)
+        return decided
 
 
 def default_directory() -> Path:
@@ -404,6 +413,7 @@ def send(title: str, path: str) -> Delivery:
 def register(
     app: quart.Quart,
     load_entries: Callable[[], tuple[list[wi_operations.NotificationEntry], list[dict[str, str]]]],
+    publish: Callable[[], None],
     *,
     directory: Path | None = None,
 ) -> None:
@@ -456,15 +466,30 @@ def register(
     async def scan_for_new_entries():
         stop = asyncio.Event()
 
-        def scan():
+        outcomes: dict[str, object] = {}
+
+        def scan() -> bool:
+            """開いている画面が、届くかを調べ直す時かを返す。  pyfltr: allow-comment"""
+            nonlocal outcomes
+            decided = False
             try:
-                push.scan(*load_entries())
+                decided = push.scan(*load_entries())
             except Exception:  # noqa: BLE001  # 定期走査の境界。失敗を警告に残して継続する
                 _LOGGER.warning("Web Pushの通知対象を取得できませんでした")
+            try:
+                # process-loopなど別のプロセスの送信の結果も、購読の記録から分かる。 pyfltr: allow-comment
+                latest = push.outcomes()
+            except Exception:  # noqa: BLE001  # 定期走査の境界。失敗を警告に残して継続する
+                _LOGGER.warning("Web Pushの購読情報を読めませんでした")
+                return decided
+            changed = latest != outcomes
+            outcomes = latest
+            return decided or changed
 
         async def run():
             while not stop.is_set():
-                await asyncio.to_thread(scan)
+                if await asyncio.to_thread(scan):
+                    publish()
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=_SCAN_INTERVAL_SECONDS)
 

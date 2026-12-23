@@ -1,4 +1,4 @@
-import {initializePush} from "./wi_push.js";
+import {initializePush, recheckPush} from "./wi_push.js";
 import {
   beginUserListOperation, cancelSearchTimer, clearFilters, enableNotifications, endUserListOperation,
   isCurrentUserListOperation, loadBranchRegistry, loadEntries, loadTargetRepos, movePage, prepareOtherLists, refreshKnownEntries,
@@ -315,6 +315,7 @@ function subscribeEvents() {
         });
         return;
       }
+      void recheckPush();
       void initialization.then(async () => {
         await reloadFromExternalChange('reconnect');
         byId('connection-status').dataset.connected = 'true';
@@ -327,6 +328,7 @@ function subscribeEvents() {
     changed: (event) => {
       void initialization.then(() => reloadFromExternalChange('sse', event));
     },
+    'web-push': () => { void recheckPush(); },
     'sync-error': () => {
       syncFailures += 1;
       if (syncFailures >= 2) setUpdateError('wi', 'sync', 'WIを同期できません。', synchronizeAndLoad);
