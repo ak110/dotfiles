@@ -302,6 +302,8 @@ def _bash_tokens(command: str) -> list[_BashToken]:
 
         redirect = None if masked[index : index + 2] in {"<(", ">("} else _BASH_REDIRECTION.match(masked, index)
         operator = next((value for value in _BASH_OPERATORS if masked.startswith(value, index)), None)
+        if operator in {"{", "}"} and not _is_brace_group_boundary(masked, index, tokens):
+            operator = None
         if redirect is not None or operator is not None:
             value = redirect.group() if redirect is not None else operator
             assert value is not None
@@ -312,6 +314,17 @@ def _bash_tokens(command: str) -> list[_BashToken]:
         word, index = _bash_word(command, index)
         tokens.append(word)
     return tokens
+
+
+def _is_brace_group_boundary(command: str, index: int, tokens: Sequence[_BashToken]) -> bool:
+    """波括弧がグループの境界かを返す。`{}`や`{a,b}`のような引数の語では偽を返す。  pyfltr: allow-comment"""
+    following = command[index + 1 : index + 2]
+    if command[index] == "{":
+        return not following or following.isspace()
+    previous = tokens[-1] if tokens else None
+    return (not following or following in " \t\r\n;&|()<>") and (
+        previous is None or previous.operator or previous.reserved and previous.value in {"done", "fi", "esac"}
+    )
 
 
 def _bash_word(command: str, start: int) -> tuple[_BashToken, int]:
