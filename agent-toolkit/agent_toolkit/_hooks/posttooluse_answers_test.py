@@ -106,3 +106,20 @@ def test_free_text_guidance_is_not_repeated_for_new_answers(tmp_path: pathlib.Pa
     else:
         assert not updated
     assert not context(changed)
+
+
+@pytest.mark.parametrize(
+    ("answer", "free_text"),
+    [("A, B, C", False), ("A, C", False), ("C, A, B", False), ("A, B, 例えば設定も", True), ("A, B, C, 自由記述, 続き", True)],
+)
+def test_multi_select_label_containing_separator_is_not_free_text(
+    tmp_path: pathlib.Path, answer: str, *, free_text: bool
+) -> None:
+    response = {
+        "questions": [
+            {"question": _MULTI_QUESTION, "multiSelect": True, "options": [{"label": label} for label in ("A", "A, B", "C")]}
+        ],
+        "answers": {_MULTI_QUESTION: answer},
+    }
+    result = _run(_ask_user_question_payload("label-with-separator", response), state_dir=tmp_path)
+    assert ("自由記述の回答" in result.stdout) is free_text
