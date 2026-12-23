@@ -34,7 +34,7 @@ def test_agents_server_forwards_only_when_root_has_shared_service(
     共有の管理サービスを持たない配布rootへ転送すると、そのrootのlauncherが`--agents-service`を受け付けず管理サービスの起動が失敗する
     （2026-11-18のupdate-dotfilesの更新元からの更新検証で観測）。
     """
-    launch = _load_launch()
+    launch_runtime = _load_launch()
     root = tmp_path / "root"
     target = root / "agent_toolkit" / "agents_server_mcp.py"
     target.parent.mkdir(parents=True)
@@ -72,16 +72,16 @@ def test_agents_server_forwards_only_when_root_has_shared_service(
         return "uv"
 
     monkeypatch.setattr(service_forward, "forward", fake_forward)
-    monkeypatch.setattr(launch, "_run_agents_server", fake_run)
-    monkeypatch.setattr(launch.environment_usage, "lock", fake_lock)
-    monkeypatch.setattr(launch.plugin_environment, "launch_environment", fake_environment)
-    monkeypatch.setattr(launch.plugin_environment, "direct_environment", fake_environment)
-    monkeypatch.setattr(launch.plugin_environment, "prepared_environment_python", fake_prepared_python)
-    monkeypatch.setattr(launch.plugin_environment, "project_environment", fake_prepared_python)
-    monkeypatch.setattr(launch.shutil, "which", fake_which)
-    monkeypatch.setattr(sys, "argv", ["launch.py", "--project", str(root), "agent_toolkit/agents_server_mcp.py"])
+    monkeypatch.setattr(launch_runtime, "_run_agents_server", fake_run)
+    monkeypatch.setattr(launch_runtime.environment_usage, "lock", fake_lock)
+    monkeypatch.setattr(launch_runtime.plugin_environment, "launch_environment", fake_environment)
+    monkeypatch.setattr(launch_runtime.plugin_environment, "direct_environment", fake_environment)
+    monkeypatch.setattr(launch_runtime.plugin_environment, "prepared_environment_python", fake_prepared_python)
+    monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", fake_prepared_python)
+    monkeypatch.setattr(launch_runtime.shutil, "which", fake_which)
+    monkeypatch.setattr(sys, "argv", ["launch_runtime.py", "--project", str(root), "agent_toolkit/agents_server_mcp.py"])
 
-    assert launch.main() == 0
+    assert launch_runtime.main() == 0
     assert calls == (["forward"] if has_service else [f"direct:{target.resolve()}"])
 
 
@@ -90,7 +90,7 @@ def test_hook_starts_prepared_python_under_monitor(monkeypatch: pytest.MonkeyPat
     """再入せずにhookを起動し、監視と回収が終わるまで共有ロックを保つ。"""
     if case == "cancel" and os.name == "nt":
         pytest.skip("Windowsの取消は所有Jobが担う")
-    launch = _load_launch()
+    launch_runtime = _load_launch()
     target = tmp_path / "agent_toolkit" / "hook.py"
     target.parent.mkdir()
     target.touch()
@@ -165,19 +165,21 @@ def test_hook_starts_prepared_python_under_monitor(monkeypatch: pytest.MonkeyPat
         assert selected == tmp_path
         return direct_env
 
-    monkeypatch.setattr(launch.plugin_environment, "prepared_environment_python", python_for_key)
-    monkeypatch.setattr(launch.plugin_environment, "project_environment", lambda *_: next(keys))
-    monkeypatch.setattr(launch.plugin_environment, "direct_environment", environment_for_key)
-    monkeypatch.setattr(launch.environment_usage, "lock", fake_lock)
-    monkeypatch.setattr(launch.shutil, "which", lambda *_: "uv")
-    monkeypatch.setattr(launch, "_server_lifetime", fake_lifetime)
-    monkeypatch.setattr(launch, "_stop_server_process", stop)
+    monkeypatch.setattr(launch_runtime.plugin_environment, "prepared_environment_python", python_for_key)
+    monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", lambda *_: next(keys))
+    monkeypatch.setattr(launch_runtime.plugin_environment, "direct_environment", environment_for_key)
+    monkeypatch.setattr(launch_runtime.environment_usage, "lock", fake_lock)
+    monkeypatch.setattr(launch_runtime.shutil, "which", lambda *_: "uv")
+    monkeypatch.setattr(launch_runtime, "_server_lifetime", fake_lifetime)
+    monkeypatch.setattr(launch_runtime, "_stop_server_process", stop)
     if case == "timeout":
-        monkeypatch.setattr(launch, "_HOOK_TIMEOUT", 0)
-    monkeypatch.setattr(sys, "argv", ["launch.py", "--project", str(tmp_path), str(target), *subcommand])
+        monkeypatch.setattr(launch_runtime, "_HOOK_TIMEOUT", 0)
+    monkeypatch.setattr(sys, "argv", ["launch_runtime.py", "--project", str(tmp_path), str(target), *subcommand])
     with input_path.open("r", encoding="utf-8") as input_stream:
         monkeypatch.setattr(sys, "stdin", input_stream)
-        assert launch.main() == {"pre": 17, "agy": 17, "timeout": 124, "cancel": 128 + signal.SIGTERM, "changed": 1}[case]
+        assert (
+            launch_runtime.main() == {"pre": 17, "agy": 17, "timeout": 124, "cancel": 128 + signal.SIGTERM, "changed": 1}[case]
+        )
     assert next(keys) == changed
     if case == "changed":
         assert events == ["lock", "unlock"]
@@ -187,18 +189,18 @@ def test_hook_starts_prepared_python_under_monitor(monkeypatch: pytest.MonkeyPat
 
 @pytest.mark.parametrize("event", ["PreToolUse", "PostToolUse", "UserPromptSubmit"])
 def test_unprepared_hook_returns_context(monkeypatch, tmp_path, capsys, event):
-    launch = _load_launch()
+    launch_runtime = _load_launch()
     target = tmp_path / "agent_toolkit" / "hook.py"
     target.parent.mkdir()
     target.touch()
     raw = io.BytesIO(json.dumps({"hook_event_name": event}).encode())
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(raw))
-    monkeypatch.setattr(sys, "argv", ["launch.py", "--project", str(tmp_path), str(target)])
-    monkeypatch.setattr(launch.plugin_environment, "project_environment", lambda *_: tmp_path)
-    monkeypatch.setattr(launch.plugin_environment, "prepared_environment_python", lambda *_: None)
-    monkeypatch.setattr(launch.shutil, "which", lambda *_: "uv")
+    monkeypatch.setattr(sys, "argv", ["launch_runtime.py", "--project", str(tmp_path), str(target)])
+    monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", lambda *_: tmp_path)
+    monkeypatch.setattr(launch_runtime.plugin_environment, "prepared_environment_python", lambda *_: None)
+    monkeypatch.setattr(launch_runtime.shutil, "which", lambda *_: "uv")
 
-    assert launch.main() == 1
+    assert launch_runtime.main() == 1
     captured = capsys.readouterr()
     response = json.loads(captured.out)["hookSpecificOutput"]
     assert response["hookEventName"] == event
@@ -208,7 +210,7 @@ def test_unprepared_hook_returns_context(monkeypatch, tmp_path, capsys, event):
 
 @pytest.mark.parametrize("changes_before_sync", [False, True])
 def test_prepare_does_not_publish_changed_environment(monkeypatch, tmp_path, capsys, changes_before_sync):
-    launch = _load_launch()
+    launch_runtime = _load_launch()
     target = tmp_path / "selected"
     changed = tmp_path / "changed-by-update"
     keys = iter((changed,) if changes_before_sync else (target, changed))
@@ -219,15 +221,19 @@ def test_prepare_does_not_publish_changed_environment(monkeypatch, tmp_path, cap
         syncs.append(kwargs["environment"]["VIRTUAL_ENV"])
         yield types.SimpleNamespace(wait=lambda **_kwargs: 0)
 
-    monkeypatch.setattr(launch, "_server_lifetime", sync)
-    monkeypatch.setattr(launch.plugin_environment, "launch_environment", lambda *_: {"UV_PROJECT_ENVIRONMENT": str(target)})
-    monkeypatch.setattr(launch.plugin_environment, "project_environment", lambda *_: next(keys))
-    monkeypatch.setattr(launch.plugin_environment, "prepared_environment_python", lambda *_: None)
+    monkeypatch.setattr(launch_runtime, "_server_lifetime", sync)
     monkeypatch.setattr(
-        launch.plugin_environment, "publish_prepared_environment", lambda *_args, **_kwargs: pytest.fail("公開してはならない")
+        launch_runtime.plugin_environment, "launch_environment", lambda *_: {"UV_PROJECT_ENVIRONMENT": str(target)}
+    )
+    monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", lambda *_: next(keys))
+    monkeypatch.setattr(launch_runtime.plugin_environment, "prepared_environment_python", lambda *_: None)
+    monkeypatch.setattr(
+        launch_runtime.plugin_environment,
+        "publish_prepared_environment",
+        lambda *_args, **_kwargs: pytest.fail("公開してはならない"),
     )
 
-    assert launch._prepare(tmp_path, "uv", {}) == 1
+    assert launch_runtime._prepare(tmp_path, "uv", {}) == 1
     assert syncs == ([] if changes_before_sync else [str(target)])
     assert "依存の固定内容が変更された" in capsys.readouterr().err
 
@@ -256,18 +262,20 @@ def test_exit_paths_release_own_lease_and_keep_services_copy(tmp_path, monkeypat
         monkeypatch.setattr(service, "cmdline", lambda: ["python", str(root / path.relative_to(source))])
         monkeypatch.setattr(plugin_root_leases, "_current_processes", lambda: [service])
 
-    launch = _load_launch()
+    launch_runtime = _load_launch()
     monkeypatch.setattr(plugin_root, "SERVER_PLUGIN_ROOT", root)
-    monkeypatch.setattr(launch.environment_usage, "lock", contextlib.nullcontext)
-    monkeypatch.setattr(launch.shutil, "which", lambda _name: "uv")
-    monkeypatch.setattr(launch.plugin_environment, "project_environment", lambda *_args: tmp_path)
-    monkeypatch.setattr(launch.plugin_environment, "prepared_environment_python", lambda *_args: pathlib.Path(sys.executable))
-    monkeypatch.setattr(launch.plugin_environment, "direct_environment", lambda *_args, **_kwargs: {})
-    monkeypatch.setattr(launch, "_run_agents_server", lambda *_args, **_kwargs: 17)
+    monkeypatch.setattr(launch_runtime.environment_usage, "lock", contextlib.nullcontext)
+    monkeypatch.setattr(launch_runtime.shutil, "which", lambda _name: "uv")
+    monkeypatch.setattr(launch_runtime.plugin_environment, "project_environment", lambda *_args: tmp_path)
     monkeypatch.setattr(
-        sys, "argv", ["launch.py", "--project", str(source), "--agents-service", str(path), str(tmp_path), "G1"]
+        launch_runtime.plugin_environment, "prepared_environment_python", lambda *_args: pathlib.Path(sys.executable)
     )
-    assert launch.main() == 17
+    monkeypatch.setattr(launch_runtime.plugin_environment, "direct_environment", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(launch_runtime, "_run_agents_server", lambda *_args, **_kwargs: 17)
+    monkeypatch.setattr(
+        sys, "argv", ["launch_runtime.py", "--project", str(source), "--agents-service", str(path), str(tmp_path), "G1"]
+    )
+    assert launch_runtime.main() == 17
 
     assert not own.exists()
     assert (root / path.relative_to(source)).is_file()
@@ -297,13 +305,13 @@ sys.exit(int(sys.argv[2]))
 _DRIVER = """
 import importlib.util, json, pathlib, sys
 spec = importlib.util.spec_from_file_location("launch_under_test", sys.argv[1])
-launch = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(launch)
-launch._HOOK_TIMEOUT = float(sys.argv[2])
+launch_runtime = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launch_runtime)
+launch_runtime._HOOK_TIMEOUT = float(sys.argv[2])
 selected = pathlib.Path(sys.prefix) if sys.argv[3] == "fork" else None
 probe = sys.argv[4]
 environment = {"PATH": "/usr/bin:/bin", "PYTHONPATH": sys.argv[5], "PROBE_MARKER": "環境"}
-sys.exit(launch._run_hook([sys.executable, probe, *sys.argv[6:]], environment, pass_fds=(), selected=selected))
+sys.exit(launch_runtime._run_hook([sys.executable, probe, *sys.argv[6:]], environment, pass_fds=(), selected=selected))
 """
 
 
