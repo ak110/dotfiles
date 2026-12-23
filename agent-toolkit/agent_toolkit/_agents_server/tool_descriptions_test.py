@@ -99,26 +99,9 @@ async def test_draft_review_guidance_example_reaches_assigned_review_on_first_se
     tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
     description = tools["send_message"].description
     assert description is not None
-    assert all(
-        keyword in description
-        for keyword in (
-            "`指摘の扱い`",
-            "`扱い: 修正済み|不採用|解釈相違`",
-            "`検収結果:`",
-            "`根拠:`",
-            "値は欄名と同じ行",
-            "`要求識別子: <識別子>`",
-            "`前回指摘: なし`",
-            "`再レビューせよ`",
-            "`round`",
-            "`レビュー指摘の対応をせよ`",
-            "`atk review-table respond --decision-file`",
-        )
-    )
-    examples = re.findall(r"  ```text\n(.*?)  ```", description, re.DOTALL)
-    assert len(examples) == 1
+    assert "`atk run-script delegation-prompt -- --kind inputs <役割名>`" in description
     response_file = tmp_path / "response.md"
-    response_file.write_text("\n".join(line.strip() for line in examples[0].splitlines()) + "\n", encoding="utf-8")
+    response_file.write_text("扱い: 修正済み\n検収結果: 修正版の2節に元の検収手順を当てて続行できた\n", encoding="utf-8")
     draft = tmp_path / "draft.md"
     request = tmp_path / "request.md"
     for path in (draft, request):

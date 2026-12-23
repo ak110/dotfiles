@@ -109,7 +109,13 @@ def test_session_start_carries_no_rule_bodies_and_only_expected_document_referen
     rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": source}), host=host)
     output = _output(capsys)
     assert 'kind="rules-' not in output
-    assert _document_references(output) <= {"agent-toolkit:run-commands/SKILL.md", str(rules_context.SUBAGENT_PLAYBOOK_PATH)}
+    assert _document_references(output) <= {
+        "agent-toolkit:run-commands/SKILL.md",
+        "agent-toolkit:confirm-with-user/SKILL.md",
+        "agent-toolkit:confirm-with-user/references/presentation.md",
+        "agent-toolkit:host-codex/SKILL.md",
+        str(rules_context.SUBAGENT_PLAYBOOK_PATH),
+    }
     assert plugin_environment.cli_instructions(rules_context.PLUGIN_ROOT) in output
 
 
@@ -155,7 +161,7 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     without_screen = run_skill or entrypoint == "sdk-cli"
     interactive = host == "claude" and not delegated and not without_screen
     assert ("send_to_user" in output) == interactive
-    assert ("最後の回答は通常のテキスト" in output) == interactive
+    assert ("「確認要否の判定」だけで決め" in output) == interactive
     assert (re.search(r"操作の承認[^。]*AskUserQuestion", output) is not None) == interactive
     assert ("ユーザー向けの本文は最終応答に書いてください" in output) == (host == "claude" and not delegated and without_screen)
     assert output.count(notice_text.DELEGATED_COMPACT_NOTICE) == (1 if delegated and source == "compact" else 0)
@@ -264,7 +270,7 @@ def test_session_start_guides_main_to_entry_with_one_line(
     )
     for notice in (rules_context.ENTRY_START_NOTICE, rules_context.ENTRY_COMPACT_NOTICE):
         assert output.count(notice) == (1 if notice == expected else 0)
-    reading_guidance = ("1件ずつ別のセルで取得", "範囲を分け", "指定せず既定に任せ", "両方に20,000", "届いていない部分だけ")
+    reading_guidance = ("範囲を分けて別のセルで読み", "上限に収まる範囲でまとめて", "「出力の上限と省略時の取り直し」")
     for requirement in reading_guidance:
         assert (requirement in output) is (expected is not None and host == "codex")
     if expected is None:

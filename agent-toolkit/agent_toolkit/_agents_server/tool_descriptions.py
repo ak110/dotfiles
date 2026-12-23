@@ -39,22 +39,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中の担当へ追加指示を送るか、�
 
 本文は`prompt`、役割文書が宣言する定型指示は`instruction`と`extra_params`で渡す。委譲先が他から得られない情報だけを送る。
 
-レビューの定型指示を送る前に、次の入力をそろえる。
-- WI原稿の`再判定せよ`: `extra_params`の`指摘の扱い`に記録ファイルの絶対パスを指定する。
-  指摘ごとに`扱い: 修正済み|不採用|解釈相違`から1つを選ぶ。
-  修正済みは`検収結果:`に元の検収を確かめた箇所かコマンドと観測結果を書く。
-  不採用・解釈相違は`根拠:`に理由を書く。値は欄名と同じ行に置く。
-  複数原稿は`要求識別子: <識別子>`で分け、前回の指摘が0件の原稿には`前回指摘: なし`と差分を書く。
-  例（修正済みの指摘1件）:
-  ```text
-  扱い: 修正済み
-  検収結果: 元の検収手順を修正版の2節に適用し、指定の再開条件で続行できた
-  ```
-  欄の定義は`agent-toolkit:review-wi-draft/SKILL.md`「初回と再判定・差戻し」を参照する。
-- 実行レビューの`再レビューせよ`: `round`に今回の1以上の番号を渡す。
-  指摘管理表がある場合は前回の対象行に`atk review-table respond`で応答を記録する。
-- `レビュー指摘の対応をせよ`: 渡す`レビュー指摘管理表`に、修正に先立つ採否を記録する。
-  採否の記録には`atk review-table respond --decision-file`を使う。
+定型指示（`再レビューせよ`・`再判定せよ`など）の入力は`atk run-script delegation-prompt -- --kind inputs <役割名>`で確かめる。
 
 完了した担当へ別の仕事を頼む時も、`new_assignment`を付けなければ同じ会話を続ける。
 会話を続けず、後任に記録から引き継がせる時だけ`new_assignment=true`を指定する。
@@ -206,8 +191,8 @@ WHOLE_CONTRACT_PATH_DESCRIPTION = parameter_description(
     "task・delegateで使う。自由本文のexplore・write・shellでは無視して警告し、handoff_fromとの併用は受理しない。"
     "担当へ参照を配送する全体作業契約の記録の絶対パス。"
     "役割指定taskでは内部の起動設定を判別せず渡せ、軽量役割のtaskは指定値を参照せず、契約本文・専用記録を追加しない。"
-    "初回を含む通常起動では、呼出側が保持する現行の全体作業契約の絶対パスを指定する。"
-    "省略時は互換のためサーバーが、直接の委譲元が受領済みの参照、委譲元の会話のmanaged-tempの`work-contract.md`の順に解決する。"
+    "全体作業契約がある時だけ渡す。"
+    "省略すると、直接の委譲元が受領済みの参照、委譲元の会話のmanaged-tempの`work-contract.md`の順に探す。"
     "委譲先がさらに委譲する場合も受領済みの参照を継承する。"
     "明示したパスは自動解決より優先し、不在・ディレクトリ・UTF-8で読めないパスは起動前に拒否する。"
     "既知の現行契約と自動解決が別の記録を指す場合にも指定する。"
@@ -224,25 +209,9 @@ SUMMARY_POLICY_DESCRIPTION = parameter_description(
 
 
 LABEL_DESCRIPTION = parameter_description(
-    "そのsessionを人が識別する短い名前。`show`・`atk agents list`・statuslineへ現れる。"
-    "32文字以内のASCII小文字・数字・ひらがな・カタカナ・漢字・長音符・繰返し記号を使い、語はASCIIハイフンで区切る。"
-    "ASCIIの大文字は小文字へ、語の間の空白はハイフンへ変えて受理し、不可視文字・空の語・句読点は受理しない。"
-    "`<…1〜2語>`は英小文字・数字・日本語の語をハイフンで連結した1〜2語とし、依頼本文や文章をそのまま使わない。"
-    "modeごとの形式と省略時の値は次のとおり。"
-    "taskは省略してよく、`extra_params`に`レーン識別子`があれば`<レーン識別子>-<役割名>`、"
-    "無ければ`<役割名>`を生成する"
-    "（役割名はファイル名から`.subagent.md`を除いた名前。例: `lane-01-exec`、`pick-wi`）。形式外なら`task`とする。"
-    "delegateは役割を表す短い語（例: `audit`）とし、省略時は`delegate`を使う。"
-    "exploreは`explore-<調査対象を示す1〜2語>`（例: `explore-pyfltr`）、"
-    "writeは`write-<起草対象を示す1〜2語>`（例: `write-awi`）、"
-    "shellは`shell-<コマンド名など1〜2語>`（例: `shell-make-test`）とする。"
-    "レビューを目的とするdelegateとexploreは`<レビュー対象を表す語>-review`（例: `pr-body-review`）とする。"
-    "explore・write・shellの省略時はそれぞれ`explore`、`write`、`shell-<コマンドの最初の語のbasename>`を使う。"
-    "shellの生成値が形式外なら`shell`とする。"
-    "レーンの作業ツリーでのdelegate・writeは、指定した名前に今のレーンの表示番号を付けて`lane-NN-<名前>`とし、"
-    "省略時は`lane-NN-exec`とする（WIのファイル名の形の名前はそのまま保つ）。"
-    "labelが`-review`で終わるsessionの完了結果には、指摘の採否を確定する手順を示す`next_action`が付く。"
-    "`start`と`send_message`の応答は、そのsessionが保持する担当名（省略時は生成した値）を`label`で返す。"
+    "人が見分けるための32文字以内の短い名前（英小文字・数字・日本語の語をハイフンでつなぐ。文章は使わない）。"
+    "省略すると役割名・レーン・コマンド名などから作る。"
+    "レビューの担当は`-review`で終える（完了結果に、指摘の採否を確定する手順の`next_action`が付く）。"
 )
 
 
@@ -291,19 +260,13 @@ START_NORMAL_TASK_EXAMPLE = (
 """全体作業契約を配送する通常taskの公開例。"""
 
 
-START_LIGHTWEIGHT_TASK_EXAMPLE = (
-    '`{"cwd": "<絶対パス>", "subagent_md_path": "<軽量起動の役割名>", "extra_params": {...}, '
-    '"whole_contract_path": "<全体作業契約の絶対パス>"}`'
-)
-"""全体作業契約の指定を受理し、参照を省く軽量taskの公開例。"""
+START_LIGHTWEIGHT_TASK_EXAMPLE = '`{"cwd": "<絶対パス>", "subagent_md_path": "<軽量起動の役割名>", "extra_params": {...}}`'
+"""軽量taskの公開例。pyfltr: allow-comment"""
 
 
 START_MODE_EXAMPLES = {
     "task": START_LIGHTWEIGHT_TASK_EXAMPLE,
-    "delegate": (
-        '`{"cwd": "<絶対パス>", "mode": "delegate", "prompt": "<依頼本文>", "model_type": "chores", '
-        '"whole_contract_path": "<全体作業契約の絶対パス>"}`'
-    ),
+    "delegate": ('`{"cwd": "<絶対パス>", "mode": "delegate", "prompt": "<依頼本文>", "model_type": "chores"}`'),
     "explore": '`{"cwd": "<絶対パス>", "mode": "explore", "prompt": "<質問と調べる範囲>", "label": "explore-<対象>"}`',
     "write": '`{"cwd": "<絶対パス>", "mode": "write", "prompt": "<起草の依頼>"}`',
     "shell": (

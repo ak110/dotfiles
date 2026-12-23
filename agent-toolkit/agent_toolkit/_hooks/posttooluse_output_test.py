@@ -44,7 +44,7 @@ def test_persisted_shell_output_excerpt_is_replaced_by_unread_notice(tmp_path: p
     updated = output["updatedToolOutput"]
     assert excerpt not in updated["stdout"]
     assert saved in updated["stdout"] and "50000" in updated["stdout"]
-    assert "全量取得" in updated["stdout"]
+    assert "絞って読んで" in updated["stdout"]
     assert "allow_large" not in updated["stdout"] and "file_path" not in updated["stdout"]
     assert {key: value for key, value in updated.items() if key != "stdout"} == {
         key: value for key, value in payload["tool_response"].items() if key != "stdout"
@@ -196,11 +196,11 @@ def test_completion_report_warns_about_unread_output_without_blocking(tmp_path, 
 @pytest.mark.parametrize("host", [{}, {"agent_id": "reviewee-child"}, {"runtime": "agy"}])
 def test_review_receipt_names_documents_from_wait_envelope(tmp_path, capsys, envelope, host):
     root = tmp_path / "agent-basics"
-    subject = root / "skills/reviewee-standards/references/reviewee.md"
+    subject = root / "skills/reviewee-standards/SKILL.md"
     subject.parent.mkdir(parents=True)
     (root / "plugin.json").write_text('{"name":"agent-basics"}', encoding="utf-8")
     subject.write_text("レビューの本文\n", encoding="utf-8")
-    required = ["agent-basics:review-standards/SKILL.md", "agent-basics:reviewee-standards/references/reviewee.md"]
+    required = ["agent-basics:review-standards/SKILL.md", "agent-basics:reviewee-standards/SKILL.md"]
     end = f"終了行: session_id=proof label=test-review status=completed read_requirements={json.dumps(required)}"
     if envelope == "child-body":
         end = f"本文開始: session_id=proof\n{end}\n本文終了: session_id=proof"

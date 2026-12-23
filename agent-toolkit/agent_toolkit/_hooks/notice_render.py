@@ -271,9 +271,7 @@ def task_launch_extra_lines(
     )
 
 
-def example_scope(
-    *, sentences: Sequence[str], urls: Sequence[int], materials: Sequence[int], is_investigation: bool
-) -> NoticeText:
+def example_scope(*, sentences: Sequence[str], urls: Sequence[int], materials: Sequence[int]) -> NoticeText:
     candidates = []
     for key, lines in (("EXAMPLE_SCOPE_URL", urls), ("EXAMPLE_SCOPE_MATERIAL", materials)):
         if lines:
@@ -282,8 +280,6 @@ def example_scope(
     body = templates.ASSEMBLY["EXAMPLE_SCOPE_BODY"].format(sentences="\n".join(sentences))
     if candidates:
         body += templates.ASSEMBLY["EXAMPLE_SCOPE_CANDIDATES"].format(candidates="、".join(candidates))
-    if is_investigation:
-        body += templates.ASSEMBLY["EXAMPLE_SCOPE_PART"]
     return NoticeText(body)
 
 

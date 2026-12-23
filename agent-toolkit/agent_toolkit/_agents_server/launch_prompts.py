@@ -53,21 +53,16 @@ CODEX_COMPLETION_GUIDANCE = (
 EXPLORE_CAPABILITIES = (
     "explore: 全文読取と所在探索を完成条件で分ける。"
     "出力が切り詰められたら、対象や範囲を分けて末尾まで取り直す。"
-    "対象ごとに取得した根拠が結果を裏付けるか確かめる。未読や省略を不在・件数・網羅性の根拠にせず、未確認を残して完了としない。"
-    "行数は取得単位の選択にだけ使い、本文の有無・内容・読了は読んだ本文で判定する。"
-    "読む前に空かだけ確かめる場合はwc -cかtest -sを使う。"
-    "wc -lは改行文字の数であり、改行で終わらない最終行を数えない。"
-    "最後の取得範囲はsed -n '<開始行>,$p' -- <絶対パス>のように末尾まで指定する。"
+    "未読や省略を不在・件数・網羅性の根拠にせず、未確認を残して完了としない。"
     "外部の前提が不足する単位は、試した許可済みの代替手段と各結果を返す。環境作成・権限拡大・再委譲は禁止。"
-    "確定した操作はshell、自由な判断を伴う書込はdelegateへ渡す。"
-    "shellとdelegateは書込を拒否せず、対象と許可する操作は委譲元が定める。"
-    "全backendでGitの読取照会（git grep・git show・git diff）、本文・属性検索（rg・find）、"
-    "標準の読取（ハーネスのRead、cat、sed -n '<開始行>,<終了行>p' -- <絶対パス>、JSONはjq）と"
-    "pyfltr grepなどの読取コマンドを使える。"
-    "cat・sed・jqはPOSIXシェル向け。シェルを指定しないコマンドがPowerShellで動くなら全文は"
-    "Get-Content -LiteralPath '<絶対パス>' -Encoding utf8 -ErrorAction Stopで読み、"
-    "行範囲には | Select-Object -Skip <開始行-1> -First <行数>を続ける。"
-    "Codexの出力の上限と取り直しはagent-toolkit:host-codex/SKILL.md「出力の上限と省略時の取り直し」に従う。"
+    + (
+        "シェルを指定しないコマンドがPowerShellで動くなら、全文は"
+        "Get-Content -LiteralPath '<絶対パス>' -Encoding utf8 -ErrorAction Stopで読み、"
+        "行範囲には | Select-Object -Skip <開始行-1> -First <行数>を続ける。"
+        if sys.platform == "win32"
+        else ""
+    )
+    + "Codexの出力の上限と取り直しはagent-toolkit:host-codex/SKILL.md「出力の上限と省略時の取り直し」に従う。"
     "対象成果物・委譲入力・ユーザーデータは読むだけにし、作成・変更・削除は禁止。"
     "起動の通知が示す自分の作業契約の1ファイルと、依頼が絶対パスで名指しした記録先への書き込みは、この禁止に含まない。"
     "実行環境が管理するキャッシュ・状態・保存出力はこの変更禁止対象と区別する。"
@@ -315,8 +310,7 @@ def _reading_ranges(root: pathlib.Path, _version: str) -> str:
 
 def _reading_notice(toolkit: pathlib.Path, basics: pathlib.Path) -> str:
     lines = [
-        "初読は短い資料・契約・原稿・CLI出力も各1件ずつ別のfunctions.execで取得する。"
-        "長いskills/*/SKILL.mdの区間末尾行を示す。1行目から各末尾まで順に、"
+        "長いskills/*/SKILL.mdの区間末尾行を示す。短い資料は出力の上限に収まる範囲でまとめてよい。1行目から各末尾まで順に、"
         "次はその翌行から別セルで読む。指定節だけなら必要部分に限り、既に届いた本文は除く。"
         "表にない資料や省略時はhost-codex「出力の上限と省略時の取り直し」に従う。"
     ]

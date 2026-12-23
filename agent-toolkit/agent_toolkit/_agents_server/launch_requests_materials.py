@@ -554,7 +554,7 @@ def _review_basis_error(reason: str) -> LaunchInputError:
             "`計画`を含まない`WI`は`WI記録`・`開始時のHEAD`を渡す"
             "（例: `レビュー基準: 計画`と`計画: /abs/plan.md`）。"
             "計画・WI・CI記録の無い作業は`レビュー基準: WI`・`WI記録: 記録なし`・`開始時のHEAD`を渡す。"
-            "入力の定義は`skills/delegate/roles/exec-review.subagent.md`「入力」にある"
+            "入力の定義は`agent-toolkit:delegate/roles/exec-review.parent.md`「入力」にある"
         ),
     )
 
