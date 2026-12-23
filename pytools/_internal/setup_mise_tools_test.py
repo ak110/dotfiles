@@ -432,7 +432,7 @@ def _link_identity(link: Path) -> tuple[int, int, int, Path]:
 def _link_directory(link: Path, target: Path) -> None:
     """既存の接続を、Windowsでは特権の要らないジャンクションで、他ではシンボリックリンクで用意する。"""
     if os.name == "nt":
-        subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True, timeout=10)
+        subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
     else:
         link.symlink_to(target, target_is_directory=True)
 

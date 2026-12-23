@@ -127,7 +127,7 @@ async def test_reserve_refresh_does_not_share_different_state_directories(monkey
             await codex_weekly_reserve.refresh()
 
     monkeypatch.setattr(codex_weekly_reserve, "_fetch", fetch)
-    await asyncio.wait_for(asyncio.gather(call(tmp_path / "left"), call(tmp_path / "right")), timeout=5)
+    await asyncio.gather(call(tmp_path / "left"), call(tmp_path / "right"))
     assert sorted(launched) == [tmp_path / "left", tmp_path / "right"]
 
 

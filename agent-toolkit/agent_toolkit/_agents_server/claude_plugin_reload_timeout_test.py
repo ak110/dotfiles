@@ -136,7 +136,7 @@ async def test_messages_are_read_while_reload_waits(monkeypatch: pytest.MonkeyPa
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(tmp_path))
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         changed.set()
-        await asyncio.wait_for(drained.wait(), timeout=5)
+        await drained.wait()
         assert session.cli_turn_state == "running"

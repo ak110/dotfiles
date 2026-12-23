@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable, Generator, Iterator
 from multiprocessing import resource_tracker
 from types import FrameType
-from typing import Any
+from typing import Any, cast
 
 import psutil
 import pytest
@@ -98,6 +98,7 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_teardown(item: pytest.Item) -> Generator[None, object, object]:
+    timeout_delivery.restart_after_failure(item)
     with timeout_delivery.phase("teardown"):
         return (yield from pytest_cpu_budget.measure(item, "teardown"))
 
@@ -122,13 +123,18 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> Generator[None
 
     pyfltr: allow-comment
     """
-    del item
+    timeout_delivery.remember(item, settings)
     result = yield
     if settings.method == "signal":
         _report_awaited_tasks_on_timeout()
-        timeout_delivery.defer_outside_phases()
+        timeout_delivery.defer_outside_phases(settings.timeout)
         cpu_accounting.defer_timeout_alarm_outside_gc()
     return result
+
+
+def pytest_exception_interact(node: pytest.Item | pytest.Collector) -> None:
+    if isinstance(node, pytest.Item):
+        timeout_delivery.stopped_by_failure(node)
 
 
 def _report_awaited_tasks_on_timeout() -> None:
@@ -436,7 +442,11 @@ def pytest_cmdline_main(config: pytest.Config) -> Generator[None, object, object
         config.option.numprocesses = 0
     if getattr(config.option, "maxprocesses", "absent") is None:
         config.option.maxprocesses = worker_budget.host_worker_limit()
-    return (yield)
+    nested = timeout_delivery.in_phase()
+    code = yield
+    if not nested:
+        timeout_delivery.leave_waiting_threads(cast(int, code))
+    return code
 
 
 def _fix_time_zone() -> None:

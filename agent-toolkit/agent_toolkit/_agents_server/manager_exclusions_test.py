@@ -520,9 +520,8 @@ async def test_changed_model_failure_on_every_candidate_stops_after_each_candida
         assert started["status"] == "running" and started["engine"] == "codex"
         release.set()
         session = manager.sessions[started["session_id"]]
-        async with asyncio.timeout(10):
-            while (successor := await _switched(manager, session.session_id)) is not None:
-                session = successor
+        while (successor := await _switched(manager, session.session_id)) is not None:
+            session = successor
         assert session.status == "failed" and session.error["configuredModelChanged"] is True
         assert len(codex.start_calls) + len(claude.start_calls) <= len(candidates)
 

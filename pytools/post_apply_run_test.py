@@ -97,13 +97,13 @@ class TestRun:
             record("first-start")
             first_started.set()
             # 2番目のステップが同時に動いていなければ、待機が上限に達して失敗する。
-            assert second_started.wait(timeout=5)
+            assert second_started.wait()
             record("first-end")
             return post_apply_outcome.PostApplyOutcome()
 
         def second() -> post_apply_outcome.PostApplyOutcome:
             second_started.set()
-            assert first_started.wait(timeout=5)
+            assert first_started.wait()
             return post_apply_outcome.PostApplyOutcome()
 
         def successor() -> post_apply_outcome.PostApplyOutcome:
@@ -163,7 +163,7 @@ class TestRun:
         fast_done = threading.Event()
 
         def slow() -> post_apply_outcome.PostApplyOutcome:
-            assert fast_done.wait(timeout=5)
+            assert fast_done.wait()
             finished.append("slow")
             return post_apply_outcome.PostApplyOutcome()
 
@@ -190,7 +190,7 @@ class TestRun:
         second_done = threading.Event()
 
         def first() -> post_apply_outcome.PostApplyOutcome:
-            assert second_done.wait(timeout=5)
+            assert second_done.wait()
             logging.getLogger("order-test").info("一のログ")
             return post_apply_outcome.PostApplyOutcome()
 

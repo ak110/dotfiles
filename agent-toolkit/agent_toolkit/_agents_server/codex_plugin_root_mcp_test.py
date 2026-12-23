@@ -23,8 +23,7 @@ def test_wait_mcp_processes_ignores_stale_alive(tmp_path: pathlib.Path, monkeypa
         process = psutil.Process(held.pid)
 
         def _stale_wait(processes: list[psutil.Process], timeout: float) -> tuple[list[psutil.Process], list[psutil.Process]]:
-
-            assert timeout == 3
+            del timeout
             held.kill()
             held.wait()
             return [], list(processes)

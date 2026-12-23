@@ -95,7 +95,7 @@ async def test_large_jsonl_event_is_preserved_through_backend(
     async with manager_type(condition=condition, log_directory=log_directory) as manager:
         session = await manager.start("固定入力", str(tmp_path), "test-model", "low")
         async with condition:
-            await asyncio.wait_for(condition.wait_for(lambda: session.terminal), timeout=10)
+            await condition.wait_for(lambda: session.terminal)
         assert session.status == "completed", session.error
         assert session.agent_message == final_message
     records = [json.loads(line) for line in (log_directory / "large-conversation.jsonl").read_text().splitlines()]

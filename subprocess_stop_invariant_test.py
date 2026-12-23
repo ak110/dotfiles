@@ -17,6 +17,10 @@ _ALLOWED: dict[tuple[str, str], str] = {
         "_end_acceptor",
     ): "子ではない古い管理サービスへ、PIDと起動時刻を確かめて終了を1回求める（担当の終わりは管理サービス自身が待つ）",
     (
+        "agent-toolkit/agent_toolkit/_agents_server/steward.py",
+        "replace_older",
+    ): "子ではない古い版の常駐だけに終了を求める。それが始めた担当は子孫でも動かし続ける",
+    (
         "agent-toolkit/agent_toolkit/_agents_server/mcp_door.py",
         "run",
     ): "標準ライブラリだけの中継が、担当を子に持たないツールのプロセスを止め、Popenの終了待機で回収する",

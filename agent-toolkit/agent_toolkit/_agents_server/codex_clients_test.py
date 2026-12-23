@@ -109,7 +109,7 @@ async def test_close_starts_all_clients_before_waiting(
             await asyncio.sleep(0)
         closing = asyncio.create_task(manager.close())
         try:
-            await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started)), 2)
+            await asyncio.gather(*(event.wait() for event in started))
         finally:
             release.set()
             await closing

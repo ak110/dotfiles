@@ -87,9 +87,9 @@ def test_command_survives_retirement_of_spawning_thread(
     thread.join()
     with started[0] as process:
         if not cleared:
-            assert process.wait(timeout=5) == returncode
+            assert process.wait() == returncode
             return
-        process.communicate("\n", timeout=5)
+        process.communicate("\n")
         assert process.returncode == returncode
 
 

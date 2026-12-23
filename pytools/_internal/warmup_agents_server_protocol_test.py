@@ -117,7 +117,7 @@ def test_parallel_checks_keep_order_and_collect_other_roots(monkeypatch, failed)
             observed.append((name, "dependency"))
             if len(observed) == 3:
                 all_started.set()
-            await asyncio.wait_for(all_started.wait(), 5)
+            await all_started.wait()
             if name == "second" and failed == "exception":
                 raise RuntimeError("確認の例外")
             code = 7 if name == "second" and failed == "dependency" else 0

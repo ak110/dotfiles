@@ -688,6 +688,36 @@ def leaves_user_post_unanswered(body: str) -> bool:
     return last.body.strip() not in {choice.label for choice in choices}
 
 
+def last_user_post(text: str) -> Post | None:
+    """WIファイルの全文から、最後のユーザーの投稿を返す。旧形式と投稿がない時は`None`。  pyfltr: allow-comment"""
+    thread = parse_or_none(body_of(text)) if is_thread(text) else None
+    return next((post for post in reversed(thread.posts) if post.is_user), None) if thread is not None else None
+
+
+def unread_user_posts(text: str, read_id: str | None) -> tuple[Post, ...]:
+    """`read_id`まで読んだエージェントが、まだ読んでいないユーザーの投稿を返す。
+
+    投稿は書き直すとIDが変わる。IDの指定がないか、もう無いIDなら、最後のエージェントの投稿より後を読んでいないものとする。
+    pyfltr: allow-comment
+    """
+    last = last_user_post(text)
+    if last is None or last.id == read_id:
+        return ()
+    posts = parse(body_of(text)).posts
+    index = next((index for index, post in enumerate(posts) if post.id == read_id), None)
+    if index is None:
+        index = max((index for index, post in enumerate(posts) if not post.is_user), default=-1)
+    return tuple(post for post in posts[index + 1 :] if post.is_user) or (last,)
+
+
+def unread_message(filename: str, posts: Sequence[Post]) -> str:
+    """読んでいないユーザーの投稿の本文とIDを、拒否の表示に使う文にする。  pyfltr: allow-comment"""
+    shown = "\n\n".join(
+        f"- {display_time.format_display_iso(post.at, seconds=True)}（ID: {post.id}）\n\n{post.body.strip()}" for post in posts
+    )
+    return f"{filename} のユーザーの投稿:\n\n{shown}"
+
+
 def add_closing_post(text: str, message: str, *, now: datetime.datetime | None = None) -> str:
     """閉じる一言をスレッドへ足した全文を返す。スレッド形式でないUWIには足せない。  pyfltr: allow-comment"""
     from agent_toolkit._atk.wi import frontmatter as _frontmatter

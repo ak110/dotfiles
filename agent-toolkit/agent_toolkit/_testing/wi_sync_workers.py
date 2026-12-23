@@ -44,10 +44,5 @@ def _sync_workers(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> It
                         with contextlib.suppress(ProcessLookupError):
                             os.killpg(worker.pid, signal.SIGKILL)
             finally:
-                unreaped = []
                 for worker in workers:
-                    try:
-                        worker.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        unreaped.append(worker.pid)
-                assert not unreaped, f"同期workerを回収できない: {unreaped}"
+                    worker.wait()

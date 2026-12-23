@@ -88,7 +88,7 @@ def _received(capture: pathlib.Path) -> list[dict[str, Any]]:
 async def _finished(manager: opencode.OpenCodeManager, session: SessionState) -> None:
     """backendの終了通知を、有限の待機で受け取る。"""
     async with manager._condition:
-        await asyncio.wait_for(manager._condition.wait_for(lambda: session.terminal), timeout=10)
+        await manager._condition.wait_for(lambda: session.terminal)
 
 
 @pytest.mark.asyncio

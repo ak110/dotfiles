@@ -75,7 +75,7 @@ async def _start_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pyte
     store = retained.for_app(app)
     store.sources = {"usage": store.sources["usage"]}
     await app.startup()
-    await asyncio.wait_for(read.started.wait(), 5)
+    await read.started.wait()
     response = await app.test_client().post("/api/usage/remote", json={"host": _HOST, "force": False})
     assert (await response.get_json())["pending"]
 
@@ -119,7 +119,7 @@ async def test_shutdown_waits_for_remote_reads_started_apart_from_requests(
     app = _app(tmp_path)
     try:
         await _STARTS[route](app, read, monkeypatch)
-        await asyncio.wait_for(read.started.wait(), 5)
+        await read.started.wait()
     finally:
         await app.shutdown()
     assert read.finished.is_set(), "停止処理が遠隔取得を打ち切らずに戻った"
@@ -138,7 +138,7 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
     app = _app(tmp_path)
     try:
         await _start_settings_read(app, read, monkeypatch)
-        await asyncio.wait_for(read.started.wait(), 5)
+        await read.started.wait()
         started = time.monotonic()
         await app.shutdown()
         elapsed = time.monotonic() - started

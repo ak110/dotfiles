@@ -170,9 +170,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
 
 
 async def _until(condition: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
-        while not condition():
-            await asyncio.sleep(0.02)
+    while not condition():
+        await asyncio.sleep(0.02)
 
 
 @pytest.mark.asyncio(loop_scope="session")

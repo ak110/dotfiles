@@ -150,18 +150,18 @@ async def test_cli_reloads_at_its_original_launch_path(
     async with claude.ClaudeServerManager(client_factory=Client) as backend:
         session = await backend.start("初回", str(tmp_path))
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         installed = new_source
         reloaders[0].mark_changed()
-        await asyncio.wait_for(checked.wait(), timeout=5)
+        await checked.wait()
         assert "claude_plugin_reload_failed" not in caplog.text
-        assert await asyncio.wait_for(reloaded.get(), timeout=5) == f"{started_version + 1}.0.0"
+        assert await reloaded.get() == f"{started_version + 1}.0.0"
         installed = later_source
         reloaders[0].mark_changed()
-        assert await asyncio.wait_for(reloaded.get(), timeout=5) == f"{started_version + 2}.0.0"
+        assert await reloaded.get() == f"{started_version + 2}.0.0"
         assert (await backend.send_message(session, "後続"))["delivery"] == "reply_started"
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         assert session.agent_message == "状態: completed\n結果: 後続"
         assert "claude_plugin_reload_failed" not in caplog.text
     assert len(reloaders) == 1
@@ -268,11 +268,11 @@ async def test_plugin_reload_waits_for_idle_and_precedes_reply(
         if versioned_input:
             assert f"agent-toolkit plugin root: {generation}\n" in client.queries[0]
         changed.set()
-        await asyncio.wait_for(observed.wait(), timeout=2)
+        await observed.wait()
         assert order == ["query"]
         client.messages.put_nowait(ResultMessage("状態: completed\n結果: 初回完了"))
         client.messages.put_nowait(claude_agent_sdk.SystemMessage("session_state_changed", {"state": "idle"}))
-        await asyncio.wait_for(reloaded.wait(), timeout=2)
+        await reloaded.wait()
         response = await backend.send_message(session, "後続")
         assert response["delivery"] == "reply_started"
         assert order == ["query", "reload", "query"]
@@ -345,7 +345,7 @@ async def test_reload_failure_keeps_connection_and_completes_followup(
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(tmp_path))
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         reloader = reloaders[0]
         mirror = pathlib.Path(reloader.options["plugins"][0]["path"])
         broken = True
@@ -355,12 +355,12 @@ async def test_reload_failure_keeps_connection_and_completes_followup(
             monkeypatch.setattr(claude_plugins.shutil, "copytree", copy_failure)
         reloader.mark_changed()
         changed.set()
-        await asyncio.wait_for(attempted.wait(), timeout=5)
+        await attempted.wait()
         assert reloader.dirty and not reloader.updated
         assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "旧入力"
         assert (await backend.send_message(session, "後続"))["delivery"] == "reply_started"
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         assert session.status == "completed" and session.agent_message == "状態: completed\n結果: 完了"
         assert session.session_id == "reload-failure" and len(client.queries) == 2
     assert client.disconnected and client.readers == 0
@@ -676,7 +676,7 @@ async def test_collected_session_reloads_when_work_directory_returns(monkeypatch
     async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
         session = await backend.start("初回", str(cwd))
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         assert session.agent_message.endswith("旧版")
         session.result_delivered = True
         reloader = reloaders[0]
@@ -692,7 +692,7 @@ async def test_collected_session_reloads_when_work_directory_returns(monkeypatch
             cwd.mkdir()
         assert (await backend.send_message(session, "後続"))["delivery"] == "reply_started"
         async with backend._condition:
-            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+            await backend._condition.wait_for(lambda: session.result_available)
         assert session.agent_message.endswith("新版")
         assert not reloader.pending
     for _ in range(2):

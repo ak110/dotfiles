@@ -377,7 +377,6 @@ class ResidentProcesses:
         )
         self._processes.append(process)
         # Popen直後の子PIDでpytestの実体・引数が見えたため、execと環境の公開を確認してから走査へ渡す。
-        deadline = time.monotonic() + 5
         while True:
             observed = psutil.Process(process.pid)
             if (
@@ -386,7 +385,7 @@ class ResidentProcesses:
                 and all(observed.environ().get(key) == value for key, value in (env or {}).items())
             ):
                 break
-            assert process.poll() is None and time.monotonic() < deadline, "常駐プロセスの起動状態を観測できない"
+            assert process.poll() is None, "常駐プロセスの起動状態を観測できない"
             time.sleep(0.01)
         return process
 

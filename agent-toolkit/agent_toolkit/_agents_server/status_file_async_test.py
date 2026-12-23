@@ -436,8 +436,8 @@ async def test_kill_waits_for_terminal_save_started_after_initial_drain(
         killing = asyncio.create_task(owner.kill(session.session_id, timeout=0))
         try:
             await wait_for_checkpoint(entered)
-            done, _ = await asyncio.wait({killing}, timeout=0.1)
-            returned_early = bool(done)
+            await asyncio.sleep(0.1)
+            returned_early = killing.done()
         finally:
             release.set()
             response = await killing

@@ -645,7 +645,7 @@ async def test_remote_account_setting_is_not_shown_with_a_read_started_before_sa
     monkeypatch.setattr(usage_routes, "_remote_usage", remote_usage)
     monkeypatch.setattr(settings_routes, "_remote_update", remote_update)
     before = asyncio.create_task(_tick(usage_client, "usage", host))
-    await asyncio.wait_for(started.wait(), 5)
+    await started.wait()
     request = {"action": "account-setting", "engine": "codex", "account_key": "k", "key": "codex_auto_reset", "value": "false"}
     try:
         assert (await usage_client.post(f"/api/settings?host={host}", json=request)).status_code == 200

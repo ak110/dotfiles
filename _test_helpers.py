@@ -11,7 +11,6 @@ import json
 import os
 import pathlib
 import re
-import select
 import shlex
 import shutil
 import socketserver
@@ -19,7 +18,6 @@ import stat
 import subprocess
 import sys
 import threading
-import time
 import typing
 from pathlib import Path
 
@@ -256,11 +254,7 @@ def run_installer(
 
 def read_pty_output(master: int) -> bytes:
     output = bytearray()
-    deadline = time.monotonic() + 2
     while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
-            raise TimeoutError("疑似端末の出力が終わらなかった")
         try:
             chunk = os.read(master, 16)
         except OSError as error:

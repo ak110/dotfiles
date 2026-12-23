@@ -161,7 +161,6 @@ def test_process_entrypoint_and_multiple_files(tmp_path: pathlib.Path) -> None:
         [sys.executable, str(script), str(good), str(bad)],
         capture_output=True,
         encoding="utf-8",
-        timeout=10,
         check=False,
     )
     assert result.returncode == 1
@@ -185,7 +184,6 @@ def test_fix_prepares_all_inputs_before_writing(tmp_path: pathlib.Path, second_i
         [sys.executable, check_markdown_structure.__file__, "--fix", str(first), str(second), str(third)],
         capture_output=True,
         encoding="utf-8",
-        timeout=10,
         check=False,
     )
     assert result.returncode == 2
@@ -223,7 +221,6 @@ def test_cli_table_positions_and_following_paragraph(tmp_path: pathlib.Path, sou
         [sys.executable, check_markdown_structure.__file__, str(path)],
         capture_output=True,
         encoding="utf-8",
-        timeout=10,
         check=False,
     )
     assert result.returncode == int(bool(locations))

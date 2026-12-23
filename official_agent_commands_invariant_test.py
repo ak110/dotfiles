@@ -62,7 +62,6 @@ printf 'startup-checked\n'
         capture_output=True,
         encoding="utf-8",
         errors="replace",
-        timeout=10,
         check=True,
     )
     lines = result.stdout.splitlines()

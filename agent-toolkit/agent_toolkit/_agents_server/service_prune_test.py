@@ -552,8 +552,7 @@ def test_use_appearing_after_previous_check_stops_the_next_signal(
                     clients.append(client)
                 else:
                     os.kill(process.pid, signal.SIGUSR1)
-                    deadline = time.monotonic() + 10
-                    while not psutil.Process(process.pid).children() and time.monotonic() < deadline:
+                    while not psutil.Process(process.pid).children():
                         time.sleep(0.05)
             return original(*args)
 

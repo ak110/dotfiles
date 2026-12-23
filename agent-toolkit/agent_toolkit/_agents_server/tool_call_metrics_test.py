@@ -107,7 +107,7 @@ async def test_registered_tool_records_only_known_values(
     params = CallToolRequestParams(name=name, arguments=arguments)
     if expected == "cancelled":
         task = asyncio.create_task(server._call_registered_tool(None, params))
-        await asyncio.wait_for(entered.wait(), 5)
+        await entered.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
