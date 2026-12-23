@@ -30,7 +30,7 @@ description: >
   それでも足りない時だけ、資料が必要な作業を止めてユーザーに提供を依頼する。
 - 方針確認の対象のAWI（本書「方針確認の印」）は、詳細化・実装の前に既存の合意を確かめる。
   未合意なら、`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」の方針確認UWIで変更・対象外・補った前提も示し、UWIをAWIの`depends_on`へ加える。
-  本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の配置を変える時の試作を含む）に従い、変える部分と変えない部分、理由を会話の文章で示す。
+  本文は`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」（画面の使い方を大きく変える時の試作を含む）に従い、変える部分と変えない部分、理由を会話の文章で示す。
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。
   異論や方針変更があれば同じスレッドで改訂案を確かめ直す。
 - 未詳細化のAWIは現物調査（不具合は`agent-basics:bugfix`）のうえ`atk wi edit <ファイル名> --body-file <原稿> --detail`で更新する。

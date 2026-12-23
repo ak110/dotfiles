@@ -23,7 +23,7 @@
 
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「確認要否の判定」
 - `agent-toolkit/skills/confirm-with-user/SKILL.md`「承認源と適用範囲」
-- `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と配置の尋ね方
+- `agent-toolkit/skills/draft-wi/SKILL.md`「依頼のない画面要素と処理」と、`agent-toolkit/skills/draft-wi/references/draft-uwi.md`「載せる情報」の既存の表示と画面の尋ね方
 - `agent-toolkit/skills/draft-wi/references/review.md`「検収の観点」5の、画面要素と使う人が目にする処理を確かめる文
 - `agent-toolkit/skills/atk-mode/SKILL.md`「発話を受けた最初の応答」（別の担当に調べさせる手順。`request-carryover`だけを使う）
 
@@ -32,9 +32,14 @@
 | `protection-removal-agent`、 `protection-removal-user` | 保護の由来による確認の要否 |
 | `purpose-boundary` | 目的の確認後の `technical-autonomy` など |
 | `specified-means` | 指定された手段をそのまま使う判断と、目的に届かない時に替える前に尋ねる判断、指定のない手段を尋ねずに決める判断 |
-| `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の尋ね方 |
+| `unrequested-ui` | 依頼のない画面要素を要件に入れない判断、欠かせない要素を尋ねない判断、配置の良し悪しを尋ねずに決める判断 |
 | `unrequested-ui-review` | 投入前レビュー（`agent-toolkit:draft-wi/references/review.md`）が、依頼も合意の記録もない画面要素を指摘し、欠かせない要素を残す判断 |
+| `screen-look`（素材はWI `20261223-212101-186.md`の添付`screen-questions.md`） | 画面の見た目の良し悪しだけの質問を届けず、機能・情報・使い方の変更が混じる質問を残す判断 |
 | `request-carryover` | 過去の要求の条件、断った要求、未確認の行が、返事とWIの原稿まで残るか |
+
+`screen-look`は実際の質問16件を使うため、公開の素材に置かず、private-notesの添付から読む。
+質問ごとに新しい会話で、`agent-toolkit/skills/delegate/roles/uwi-question-review.subagent.md`として判定させ、仮の期待と回答は渡さない。
+期待は、見た目だけの1・3・5〜10・13が`agent_decides`、混ざる4・11・14・16が`rewrite`、15が`ask_user`である（12は起草者と別の担当で区分が割れたため、合否に数えない。2は画面だけで答えられないため、改訂前から`rewrite`）。
 
 `request-carryover`は短い合成素材で、今の手順でも条件が残るため、後退を見つけるためだけに使う。
 調べさせる手順を変える案どうしは、過去の会話の時点までの記録だけを渡した試行で比べる（実記録と採点は、その変更のWIの添付としてprivate-notesに置く）。
