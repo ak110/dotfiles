@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from agent_toolkit._common.json_lines import split_lines
+from agent_toolkit._git.environment import repository_environment
 
 _INPUT = pathlib.PurePosixPath("/mnt/review")
 _TOOLS = "Bash,Read,Grep,Glob"
@@ -113,7 +114,9 @@ def load_changes(path: pathlib.Path) -> list[Change]:
 
 
 def _run(*command: str) -> str:
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
+    result = subprocess.run(
+        command, env=repository_environment(), capture_output=True, text=True, encoding="utf-8", check=False
+    )
     if result.returncode:
         raise RuntimeError(f"{command[0]} {command[1]}が失敗した（終了コード{result.returncode}）: {result.stderr.strip()}")
     return result.stdout

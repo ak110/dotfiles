@@ -174,7 +174,6 @@ def test_retired_lane_metrics_through_cleanup_and_cli(
     record = json.loads(path.read_text(encoding="utf-8"))
     lane_id = record["lane"]
     record.update(
-        selection_file=None,
         wis=[_WI],
         processed_wis=[_WI],
         lane_started_at=datetime.datetime.fromtimestamp(now - 1200, tz=datetime.UTC).isoformat(),

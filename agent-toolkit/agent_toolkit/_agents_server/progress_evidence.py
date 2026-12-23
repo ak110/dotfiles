@@ -6,8 +6,8 @@ import dataclasses
 import json
 import pathlib
 import re
-from collections.abc import Callable, Mapping
-from functools import cache, partial
+from collections.abc import Mapping
+from functools import partial
 from typing import TYPE_CHECKING
 
 from agent_toolkit._agents_server import delegation_ownership, progress_evidence_lifecycle
@@ -37,15 +37,12 @@ _START_LINE = re.compile(r"^(\S+) (着手待ち|実着手|実再開): (\S+)$")
 _MENTIONED_WI = re.compile(rf"(?<![\w.-]){DATED_NAME.pattern}(?![\w.-])")
 
 type RepositoryIdentity = tuple[pathlib.Path, pathlib.Path, str]
-type SelectionReader = Callable[[pathlib.Path, str], object]
 
 
 @dataclasses.dataclass(frozen=True)
 class LaneEvidence:
     label: str
     pending: frozenset[str]
-    processed: frozenset[str]
-    integrated: bool | None = None
     initial_head: str | None = None
 
 
@@ -56,9 +53,6 @@ class Assignments:
     ended_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     failed_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     selection: set[tuple[str, str]] = dataclasses.field(default_factory=set)
-    integrated_marks: set[tuple[str, str]] = dataclasses.field(default_factory=set)
-    integrations: dict[tuple[str, str], tuple[str, str]] = dataclasses.field(default_factory=dict)
-    integration_times: dict[tuple[str, str], float] = dataclasses.field(default_factory=dict)
     selected_by: dict[tuple[str, str], float] = dataclasses.field(default_factory=dict)
     observation_only: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     uncertain: set[str] = dataclasses.field(default_factory=set)
@@ -82,9 +76,6 @@ class Assignments:
     lane_verification: dict[tuple[str, str], tuple[pathlib.Path, str, str]] = dataclasses.field(default_factory=dict)
     pending_handoffs: dict[tuple[str, str], str] = dataclasses.field(default_factory=dict)
     publication_results: dict[pathlib.Path, tuple[float, str | None, str | None]] = dataclasses.field(default_factory=dict)
-    priority_publication: dict[tuple[str, str, str], tuple[float, str, str]] = dataclasses.field(default_factory=dict)
-    retired_priority_integrations: dict[tuple[str, str, str], tuple[str, float]] = dataclasses.field(default_factory=dict)
-    selections: set[pathlib.Path] = dataclasses.field(default_factory=set)
 
     def for_wi(self, target: str, name: str) -> bool | None:
         if (target, name) in self.wis:
@@ -94,51 +85,11 @@ class Assignments:
         return None
 
 
-def _selection_document(root: pathlib.Path, path: str) -> object:
-    import yaml
-
-    try:
-        return yaml.safe_load(read_owned_evidence(root, path))
-    except OSError, ValueError, yaml.YAMLError:
-        return None
-
-
-def priority_selections(path: pathlib.Path) -> list[tuple[str, str, str, str, str | None, str | None]] | None:
-    from agent_toolkit._plan import selection as wi_selection
-
-    rows = wi_selection.decisions(_selection_document(path.parent, str(path)))
-    if rows is None:
-        return None
-    selected = []
-    for row in rows:
-        if not isinstance(row, dict) or wi_selection.PRIORITY_PUBLICATION_KEY not in row:
-            continue
-        priority = wi_selection.priority_target(row[wi_selection.PRIORITY_PUBLICATION_KEY])
-        if priority is None:
-            return None
-        repo, branch, head, check = priority
-        name, lane = row.get(wi_selection.WI_KEY), row.get(wi_selection.LANE_KEY)
-        if (
-            not isinstance(name, str)
-            or not DATED_NAME.fullmatch(name)
-            or not isinstance(lane, str)
-            or not wi_selection.LANE_ID.fullmatch(lane)
-        ):
-            return None
-        selected.append((repo, branch, name, lane, head, check))
-    return selected
-
-
 @dataclasses.dataclass(frozen=True)
-class _LaneSelection:
+class _LaneAssignment:
     common_dir: pathlib.Path
     pending: frozenset[str]
-    observations: frozenset[str]
-    integrated: frozenset[str]
-    selected_by: dict[str, float]
-    integrated_at: dict[str, tuple[str, str, str | None]]
     verification: tuple[str, str] | None
-    integrated_lane: bool | None = None
     initial_head: str | None = None
 
 
@@ -168,11 +119,8 @@ def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] |
     return (head, unknown) if missing else None
 
 
-def _current_lane(
-    info: ResumeInfo, inputs: dict[str, str], root: pathlib.Path, selection_document: SelectionReader
-) -> _LaneSelection | None:
-    from agent_toolkit._atk import lane_integration_input, lane_records
-    from agent_toolkit._plan import selection as wi_selection
+def _current_lane(info: ResumeInfo, inputs: dict[str, str]) -> _LaneAssignment | None:
+    from agent_toolkit._atk import lane_records
 
     lane = inputs.get("レーン識別子", "")
     path = pathlib.Path(inputs.get("所有登録", ""))
@@ -188,96 +136,26 @@ def _current_lane(
     if (
         record["lane"] != lane
         or record["base_branch"] != inputs.get("統合先branch")
-        or record.get("selection_file") != inputs.get("選定結果の出力先ファイル")
         or pathlib.Path(record["worktree"]).resolve() != pathlib.Path(info.cwd).resolve()
     ):
         return None
-    saved = {"lane_wis": record.get("wis", []), "processed_wis": record.get("processed_wis", [])}
-    document = selection_document(root, record["selection_file"]) if record.get("selection_file") else None
-    decisions = wi_selection.decisions(document)
-    if decisions is not None:
-        saved = lane_records.selection_snapshot(document, lane)
-    selected, finished = saved["lane_wis"], saved["processed_wis"]
+    selected, finished = record.get("wis", []), record.get("processed_wis", [])
     if (
         not isinstance(selected, list)
         or not isinstance(finished, list)
         or not all(isinstance(name, str) and DATED_NAME.fullmatch(name) for name in [*selected, *finished])
     ):
         return None
-    pending = frozenset(selected) - frozenset(finished)
-    observation = frozenset(
-        row[wi_selection.WI_KEY]
-        for row in decisions or ()
-        if isinstance(row, dict)
-        and row.get(wi_selection.LANE_KEY) == lane
-        and isinstance(row.get(wi_selection.WI_KEY), str)
-        and DATED_NAME.fullmatch(row[wi_selection.WI_KEY])
-        and str(row.get("再開位置", "")).startswith("反映後の観測だけが残る")
-    )
-    integrated = frozenset(finished) if decisions is not None else frozenset()
-    raw_start = record.get("lane_started_at", inputs.get("レーン開始時刻"))
-    lane_start = checked(partial(read_timestamp, raw_start, float("inf")), None)
-    initial_names = _initial_lane_wis(document, decisions, lane)
-    selected_by = {name: lane_start for name in (pending | integrated) & initial_names} if lane_start is not None else {}
-    integrated_at: dict[str, tuple[str, str, str | None]] = {}
-    integration = record.get("integration")
-    identity = integration.get("input") if isinstance(integration, dict) else None
-    if (
-        isinstance(integration, dict)
-        and integration.get("phase") == "finalized"
-        and isinstance(identity, dict)
-        and identity.get("no_merge") is False
-        and isinstance(manifest := identity.get("manifest"), dict)
-        and isinstance(head := integration.get("integrated_head"), str)
-        and OID.fullmatch(head)
-        and isinstance(branch := record.get("base_branch"), str)
-        and branch
-    ):
-        processed: list[str] = checked(partial(lane_integration_input.processed_wis, manifest), [])
-        integrated_at = {
-            name: (head, branch, integration.get("finalization_values", {}).get("completed_at"))
-            for name in processed
-            if name in integrated
-        }
-    return _LaneSelection(
+    return _LaneAssignment(
         pathlib.Path(record["common_dir"]).resolve(),
-        pending,
-        observation,
-        integrated,
-        selected_by,
-        integrated_at,
+        frozenset(selected) - frozenset(finished),
         _verification_failure(record, path.with_name(f"{lane}-integration")),
-        saved.get("integrated") if isinstance(saved.get("integrated"), bool) else None,
         record.get("initial_head") if isinstance(record.get("initial_head"), str) else None,
     )
 
 
-def _initial_lane_wis(document: object, decisions: list[object] | None, lane: str) -> set[str]:
-    from agent_toolkit._plan import selection as wi_selection
-
-    if not isinstance(document, dict):
-        return set()
-    if wi_selection.compact_lane_candidate_count(document) is not None:
-        added = document.get(wi_selection.ADDED_WIS_KEY, [])
-        if not isinstance(added, list):
-            return set()
-        return {
-            name
-            for row in decisions or ()
-            if isinstance(row, dict)
-            and isinstance(name := row.get(wi_selection.WI_KEY), str)
-            and name not in added
-            and not row.get(wi_selection.TRANSFERRED_FROM_KEY)
-        }
-    initial = document.get(wi_selection.INITIAL_ALLOCATION_KEY)
-    members = initial.get("レーン割当") if isinstance(initial, dict) else None
-    if not isinstance(members, dict):
-        return set()
-    return {name for name, assigned in members.items() if isinstance(name, str) and assigned == lane}
-
-
 def _starts(
-    root: pathlib.Path, inputs: dict, pending: frozenset[str], now: float, *, integrated: frozenset[str]
+    root: pathlib.Path, inputs: dict, pending: frozenset[str], now: float
 ) -> tuple[dict[str, tuple[float, bool]], dict[str, float]]:
     events: dict[str, tuple[float, bool]] = {}
     selected: dict[str, float] = {}
@@ -292,11 +170,7 @@ def _starts(
             for name in names.split(","):
                 previous = events.get(name)
                 started = event != "着手待ち"
-                if (
-                    name in pending
-                    and (name not in integrated or event != "実着手")
-                    and (previous is None or stamp >= previous[0])
-                ):
+                if name in pending and (previous is None or stamp >= previous[0]):
                     events[name] = (stamp, started)
                 if name in pending and not started:
                     selected[name] = max(stamp, selected.get(name, stamp))
@@ -339,7 +213,7 @@ def assignments(
     plans, result.plan_missing = checked(partial(_owned_plan_wis, owned), missing_plans) if live else ({}, False)
     result.complete = result.complete and not result.plan_missing
     target_keys = tuple((scope.repository.common_dir.resolve(), scope.repository.key) for scope in snapshot.repositories)
-    assign = _AssignmentScan(result, owned, live, by_wi, now, cache(_selection_document), plans, target_keys)
+    assign = _AssignmentScan(result, owned, live, by_wi, now, plans, target_keys)
     grants = {grant.session_id: grant for grant in delegation_ownership.children(session_id)}
     outgoing = {grant.session_id for grant in delegation_ownership.physical_children(session_id) if grant.owner != session_id}
     covered_records = tracked.keys() - outgoing - grants.keys()
@@ -394,7 +268,6 @@ class _AssignmentScan:
     live: dict[str, str | None] | None
     by_wi: dict[str, list[RepositoryIdentity]]
     now: float
-    selection_document: SelectionReader
     plans: dict[pathlib.Path, set[str]] = dataclasses.field(default_factory=dict)
     target_keys: tuple[tuple[pathlib.Path, str], ...] = ()
 
@@ -441,36 +314,6 @@ def _assign_freeform(scan: _AssignmentScan, info: ResumeInfo) -> None:
             scan.result.wis.update((key, name) for name in names)
             return
     scan.result.unassigned_sessions += 1
-
-
-def _retired_priority_lane(scan: _AssignmentScan, info: ResumeInfo, inputs: dict[str, str], selection: pathlib.Path) -> None:
-    if inputs.get("担当種別") != "レーン担当" or info.status != "completed" or not info.launch_info.final_responses:
-        return
-    turn, body = info.launch_info.final_responses[-1]
-    if turn != info.turn_seq:
-        return
-    picked = priority_selections(selection)
-    lane_label = inputs.get("レーン識別子")
-    belonging = [(branch, name) for _, branch, name, lane, _, _ in picked or () if lane == lane_label]
-    cwd = pathlib.Path(inputs.get("統合先worktree", ""))
-    stamp = checked(partial(read_timestamp, info.session_updated_at, scan.now), None)
-    if not belonging or not cwd.is_absolute() or stamp is None:
-        return
-    common = progress_evidence_lifecycle.publication_common(cwd)
-    receipt = checked(partial(progress_evidence_lifecycle.integrated_receipt, body.splitlines(), cwd), None)
-    if common is None or receipt is None:
-        return
-    head, names = receipt
-    for branch, name in belonging:
-        if name not in names:
-            continue
-        keys = {key for _, directory, key in scan.by_wi.get(name, ()) if directory == common}
-        if len(keys) != 1:
-            continue
-        identity = next(iter(keys)), branch, name
-        observed = scan.result.retired_priority_integrations.get(identity)
-        if observed is None or stamp >= observed[1]:
-            scan.result.retired_priority_integrations[identity] = head, stamp
 
 
 def _assigned_session(
@@ -540,27 +383,17 @@ def _assigned_session(
     if role != "exec":
         uncertain()
         return
-    selection = pathlib.Path(inputs.get("選定結果の出力先ファイル", ""))
-    owned_selection = selection.is_absolute() and selection.resolve().is_relative_to(root.resolve())
-    lane = checked(partial(_current_lane, info, inputs, root, scan.selection_document), None)
+    lane = checked(partial(_current_lane, info, inputs), None)
     if lane is None:
-        if terminal and owned_selection:
-            result.selections.add(selection)
-            _retired_priority_lane(scan, info, inputs, selection)
         if active:
             uncertain()
         return
-    if owned_selection:
-        result.selections.add(selection)
-    observations, integrated = lane.observations, lane.integrated
     planned = scan.plans.get(pathlib.Path(info.cwd).resolve(), set()) if active else set()
-    pending = lane.pending | (planned - integrated)
-    names = pending | observations | integrated
+    pending = lane.pending | planned
     handoff = terminal_handoff(scan.owner, session, info, scan.now) if terminal and pending else None
-    received = read_receipt(record, session, current, root, names)
+    received = read_receipt(record, session, current, root, pending)
     missing_starts: tuple[dict[str, tuple[float, bool]], dict[str, float]] = ({}, {})
-    starts, selected_by = checked(partial(_starts, root, inputs, names, scan.now, integrated=integrated), missing_starts)
-    selected_by.update(lane.selected_by)
+    starts, selected_by = checked(partial(_starts, root, inputs, pending, scan.now), missing_starts)
     lane_targets = {key for common, key in scan.target_keys if common == lane.common_dir}
     if active and len(lane_targets) == 1:
         key = next(iter(lane_targets))
@@ -572,55 +405,41 @@ def _assigned_session(
         if (label := inputs.get("レーン識別子")) is None:
             continue
         target_names = (
-            names
+            pending
             if len(lane_targets) == 1
-            else frozenset(name for name in names if any(key == target for _, _, key in scan.by_wi.get(name, ())))
+            else frozenset(name for name in pending if any(key == target for _, _, key in scan.by_wi.get(name, ())))
         )
         if target_names or len(lane_targets) == 1:
-            result.lane_records[(target, session)] = LaneEvidence(
-                label, pending & target_names, integrated & target_names, lane.integrated_lane, lane.initial_head
-            )
-    for name in names:
-        restarted = name in integrated and name in starts and starts[name][1]
+            result.lane_records[(target, session)] = LaneEvidence(label, target_names, lane.initial_head)
+    for name in pending:
         keys = [key for _, directory, key in scan.by_wi.get(name, ()) if directory == lane.common_dir]
         if len(keys) != 1:
-            if active and name in pending:
+            if active:
                 uncertain()
             continue
         key = keys[0]
         identity = (key, name)
         if active:
             result.lane_worktrees[(key, session)] = pathlib.Path(info.cwd)
-            remaining = result.lane_pending.setdefault((key, session), set())
-            if name in pending:
-                remaining.add(name)
+            result.lane_pending.setdefault((key, session), set()).add(name)
             if lane.verification is not None:
                 result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
-        if name in integrated:
-            result.integrated_marks.add(identity)
-            if name in lane.integrated_at:
-                head, branch, completed_at = lane.integrated_at[name]
-                result.integrations[identity] = head, branch
-                if (integration_time := checked(partial(read_timestamp, completed_at, scan.now), None)) is not None:
-                    result.integration_times[identity] = integration_time
         if (selected_at := selected_by.get(name)) is not None and selected_at <= scan.now:
             result.selected_by[identity] = min(selected_at, result.selected_by.get(identity, selected_at))
-        if name in observations:
-            result.observation_only.add(identity)
-        if name in pending and active:
+        if active:
             result.selection.add(identity)
-        if name in received and (name not in integrated or name in observations or restarted or not active):
+        if name in received:
             if active:
                 result.wis.add(identity)
                 result.receipts.add((session, key, name))
                 result.targets.add(key)
             elif terminal:
                 result.ended_wis.add(identity)
-                if handoff is not None and name in pending:
+                if handoff is not None:
                     result.pending_handoffs[identity] = handoff
                 if info.status in {"failed", "interrupted"}:
                     result.failed_wis.add(identity)
-        elif active and name in pending:
+        elif active:
             result.uncertain.add(key)
         if name in starts:
             previous = result.started.get(identity)

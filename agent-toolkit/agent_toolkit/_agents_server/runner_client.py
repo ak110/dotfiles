@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from agent_toolkit._agents_server import (
+    admission,
     adoption,
     caller_credentials,
     launch_requests,
@@ -224,6 +225,7 @@ async def start(
         "excluded_candidates": [[*candidate, reason] for candidate, reason in (excluded_candidates or {}).items()],
         "claude_quota_override": manager_start_lifecycle.CLAUDE_QUOTA_OVERRIDE.get(),
         "payg_only_engines": sorted(manager_start_lifecycle.PAYG_ONLY_ENGINES.get()),
+        "reply_awaited": admission.REPLY_AWAITED.get(),
     }
     moment = agents_db.now()
     submitted = REQUEST_ID.get()
@@ -366,6 +368,7 @@ async def hand_off(manager: AgentsServerManager, agent_id: str, **options: Any) 
             await asyncio.to_thread(_require_credentials_of, source, caller, withheld)
     if payload is not None and place.orchestrator is not None:
         payload["environment"][delegated_session.RERUN_CALLER] = place.orchestrator
+    options["reply_awaited"] = admission.REPLY_AWAITED.get()
 
     def request() -> int:
         root = _own_root()

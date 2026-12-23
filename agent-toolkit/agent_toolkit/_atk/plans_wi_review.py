@@ -6,6 +6,7 @@ from agent_toolkit._atk import git_sync, plans_bundle, plans_storage
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes
 from agent_toolkit._common.rejection import Check
+from agent_toolkit._git import command as git
 from agent_toolkit._plan import locations
 
 _NAME = re.compile(r"wi-([0-9a-f]{7,64})-([0-9]{8}-[0-9]{6}-[0-9]{3})\.exec-review\.tsv")
@@ -75,6 +76,12 @@ def archive_review(
         if sync:
             git_sync.push_pending_commits(notes)
             git_sync.pull(notes)
+        # 次の統合で変わった表は更新する。未commitの版は履歴に残らないため、下の複写が断る。  # pyfltr: allow-comment
+        destination = locations.saved_plan_path(notes, directory, relative).parent
+        present = tuple(path for source in sources if (path := destination / source.name).is_file() and not path.is_symlink())
+        pathspecs = [plans_bundle.as_relative_notes_path(path, notes) for path in present]
+        if present and not git.output(["--literal-pathspecs", "status", "--porcelain", "--", *pathspecs], notes):
+            plans_storage.update_saved_bundle(destination, present, plans_storage.bundle_contents(sources))
         saved, snapshots = plans_storage.copy_working_bundle(notes, relative, sources, directory=directory)
         paths = tuple(plans_bundle.as_relative_notes_path(path, notes) for path in saved)
         git_sync.commit_and_push(notes, f"chore: update WI review {match[2]}", paths, skip_push=skip_push)

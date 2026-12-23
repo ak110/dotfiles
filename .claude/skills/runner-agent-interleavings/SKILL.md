@@ -1,5 +1,5 @@
 ---
-verified-digest: f9c6ba22d3e7e4e5b8cf7a149cfbea2ea05eb37e6cdd91de5b009f1a60e6eb53
+verified-digest: 2492b5722ef3e15144184c2cac15e2790c8c7f530d25d40839cf7553becf7618
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -57,7 +57,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   `withdraw`は`run_id`が空で`state`が`starting`であることを、`begin_run`は破棄済みでなく仕事が残ることを、それぞれ1回のトランザクションで確かめる。
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 候補の枠切れなどで失敗した交代と、続けて失敗した担当・落ちている間に中断した担当の交代と追送は、`runner_client_test.py`が扱う。
-- 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`と`steward_test.py`が扱う。
+- 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`・`runner_client_delivery_test.py`・`steward_test.py`が扱う。
 
 ## 性質と害
 

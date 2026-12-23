@@ -149,7 +149,7 @@ def _receive_environment(objects: pathlib.Path, quarantine: pathlib.Path) -> dic
     # 元のGitディレクトリとHEADで条件付きincludeを解決し、受信物だけを分離する。  # pyfltr: allow-comment
     (quarantine / "info").mkdir()
     (quarantine / "info" / "alternates").write_bytes(os.fsencode(objects.as_posix()) + b"\n")
-    return {**os.environ, "GIT_OBJECT_DIRECTORY": str(quarantine)}
+    return git.repository_environment(GIT_OBJECT_DIRECTORY=str(quarantine))
 
 
 def _quote_alternate_directory(path: pathlib.Path) -> str:
@@ -161,14 +161,9 @@ def _quote_alternate_directory(path: pathlib.Path) -> str:
 
 def _pack_environment(objects: pathlib.Path, quarantine: pathlib.Path) -> dict[str, str]:
     """一時packを移し先のobjects配下で作らせ、別ファイルシステムの一時領域からの改名を防ぐ。  pyfltr: allow-comment"""
-    alternate = _quote_alternate_directory(quarantine)
-    existing = os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
-    alternates = f"{alternate}{os.pathsep}{existing}" if existing else alternate
-    return {
-        **os.environ,
-        "GIT_OBJECT_DIRECTORY": str(objects),
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES": alternates,
-    }
+    return git.repository_environment(
+        GIT_OBJECT_DIRECTORY=str(objects), GIT_ALTERNATE_OBJECT_DIRECTORIES=_quote_alternate_directory(quarantine)
+    )
 
 
 def _receive(notes: pathlib.Path, remote: str, ref: str, before: str, env: dict[str, str]) -> str:

@@ -4,6 +4,8 @@ import contextlib
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 import types
 
 import psutil
@@ -238,6 +240,57 @@ def test_windows_defers_only_for_codex_sessions(
     assert bool(result.deferred) is deferred
     assert old.exists() is deferred
     assert busy.exists() is (role is not None)
+
+
+@pytest.mark.parametrize(
+    ("executable", "deferred"),
+    [
+        ("WindowsApps/OpenAI.Codex/app/resources/codex", False),
+        ("WindowsApps/OpenAI.Codex/codex-computer-use-swift", False),
+        (None, True),
+    ],
+)
+def test_windows_prunes_while_only_the_desktop_app_is_running(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, executable: str | None, deferred: bool
+) -> None:
+    """整理先の外と確認できた実行体は延期の理由にせず、所在を読めない実行体では延期する。  pyfltr: allow-comment"""
+    current = _release(tmp_path, "standalone", "0.162.1")
+    old = _release(tmp_path, "standalone", "0.150.0")
+    (current.parent.parent / "current").symlink_to(current, target_is_directory=True)
+    monkeypatch.setattr(prune_codex_packages, "_install_lock", lambda *args, **kwargs: contextlib.nullcontext())
+    path = None if executable is None else str(tmp_path / executable)
+    monkeypatch.setattr(
+        codex_processes, "codex_processes", lambda: (codex_processes.CodexProcess(1, "codex", "session", path),)
+    )
+
+    result = prune_codex_packages.prune(home=tmp_path, windows=True)
+
+    assert not result.failures
+    assert bool(result.deferred) is deferred
+    assert result.removed == ([] if deferred else [old])
+    assert current.is_dir()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="実行中の実行ファイルを書き込みで開けないのはWindowsだけ")
+def test_windows_keeps_every_file_of_a_release_whose_executable_is_running(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    current = _release(tmp_path, "standalone", "0.162.1")
+    old = _release(tmp_path, "standalone", "0.150.0")
+    (current.parent.parent / "current").symlink_to(current, target_is_directory=True)
+    monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
+    bundled = old / "codex-path" / "rg.exe"
+    shutil.copy(pathlib.Path(os.environ["SYSTEMROOT"]) / "System32" / "PING.EXE", bundled)
+    before = sorted(old.rglob("*"))
+    with subprocess.Popen([bundled, "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL) as process:
+        try:
+            result = prune_codex_packages.prune(home=tmp_path)
+        finally:
+            process.kill()
+    assert not result.failures
+    assert not result.removed
+    assert sorted(old.rglob("*")) == before
+    assert prune_codex_packages.prune(home=tmp_path).removed == [old]
 
 
 @pytest.mark.parametrize("package", ["standalone", "app-server-daemon"])

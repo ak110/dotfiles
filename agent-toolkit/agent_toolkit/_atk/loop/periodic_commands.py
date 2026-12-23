@@ -25,6 +25,7 @@ from agent_toolkit._atk.loop import (
     boot_state,
     children,
     dotfiles_update,
+    glatasks_request,
     merge_wait,
     neglect,
     publication_scope,
@@ -50,7 +51,7 @@ lazy from agent_toolkit._atk.loop import lane_presence
 
 _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
-_PUBLICATION_ISSUES = frozenset({"integrated_not_published", "publication_pending"})
+_PUBLICATION_ISSUES = frozenset({"publication_pending"})
 """`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
@@ -438,9 +439,8 @@ def _glatasks(context: Context) -> CommandResult:
     report = _Report(outputs=[_output(result)])
     if result.returncode:
         report.reasons.append("照会に失敗したか、再連携が必要")
-    elif tasks := children.json_output(result)["tasks"]:
-        running = sum(task["status"] == "running" for task in tasks)
-        report.reasons.append(f"未完了タスクが{len(tasks)}件ある（未着手{len(tasks) - running}件、処理中{running}件）")
+    elif reason := glatasks_request.report(children.json_output(result)):
+        report.reasons.append(reason)
     return report.result()
 
 

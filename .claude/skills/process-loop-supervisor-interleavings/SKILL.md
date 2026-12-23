@@ -1,5 +1,5 @@
 ---
-verified-digest: 6cfa452e5f143985f5e0bc54a71351634e0880ec509ae054a653165d0b71f430
+verified-digest: 0cc45bf0d36e8baf6597d92d5fb2bfd7fc1cbfbf3ff4590645c736c364079546
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -11,6 +11,7 @@ description: >
 verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/audit_requests.py
   - agent-toolkit/agent_toolkit/_atk/loop/drain.py
+  - agent-toolkit/agent_toolkit/_atk/loop/glatasks_request.py
   - agent-toolkit/agent_toolkit/_atk/loop/merge_wait.py
   - agent-toolkit/agent_toolkit/_atk/loop/neglect.py
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
@@ -195,6 +196,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 - 作業契約の段取りと`judgment.json`の失敗時の案内（`supervisor_messages_test.py`）。
 - 出力の伏せ字と失敗の抜粋（`failure_redaction_test.py`、`runner_test.py`）。
 - UWIの実際の保存・応答喪失と復旧時の終了（`failure_questions_test.py`）。
+- その場で始めたGLATasksの取り込みの依頼（`glatasks_request.py`）と、定期の回・未配送の結果・終了待ち・途中の異常終了の重なり（`supervisor_commands_test.py`、`glatasks_cli_test.py`）。
 - 終了待ちで残る仕事の集め方（`drain_remains.py`）、CLI、レーンと着手の拒否、伝言の受け取り、起動し直し（`drain_test.py`、`supervisor_drain_test.py`）。
 - 待機記録の作り直し、受理を確かめている伝言の取り消しと置き換え、状態を読めない時の扱い（`supervisor_recovery_test.py`、`supervisor_journal_sweep_test.py`、`supervisor_messages_test.py`）。
 - 効率の点検のWI名の保存とキュー再判定への掲載（`snapshot_queue_test.py`）。

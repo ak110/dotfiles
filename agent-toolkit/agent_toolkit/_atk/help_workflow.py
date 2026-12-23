@@ -47,7 +47,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": (
             "レビュー済みレーンを統合し最終化する。\n"
             "\n"
-            "目的: レーンの変更を統合先へ取り込み、計画の保存・WIの採否・選定の更新まで行う（止まっても再開できる）。"
+            "目的: レーンの変更を統合先へ取り込み、WIの採否・割当の記録の更新まで行う（止まっても再開できる）。"
             "\n"
             "利用場面: レーンのレビューと検証が終わったとき。--check-onlyは、レビューを頼む前と統合の直前に使う。"
             "公開担当の制限で統合できない場合はatk lane handoffで渡す。"
@@ -294,7 +294,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop run": {
         "summary": "process-loopのスーパーバイザーを前景で起動する",
-        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を制御する。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターのセッションIDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事の結果を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事のうち、自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定、画面への点検報告（前回からの変化の確認）は30分、ログ点検は3時間、GLATasksの取り込みは12時間、追従一覧の確認は24時間ごとにスーパーバイザーがコマンドで進め、判断か処置が要る時だけ出力を渡す。効率の点検は24時間ごとに期日を渡す。オーケストレーターが止まったとき、`handoff`で交代を求めたとき、配布物が更新されたとき、コンテキスト使用量が上限を超えたときは後任を起動する。スーパーバイザーと、スーパーバイザーが起動するagents_serverは、update-dotfilesが作るローカル導入用marketplace（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。作業ツリーから起動したときは公開中の配布物で起動し直し、`source`が別の配布物へ変わったときだけ自分を起動し直す（作業ツリーの変化では起動し直さない）。ローカル導入用marketplaceがないか`source`を読めない時と`--launched-code`を指定したときは、起動したコードのまま動き、その配布物の世代が変わったら自分を起動し直す。`stop`かシグナル（SIGTERM・SIGINT）で終了コード0で終わる。オーケストレーターの停止・起動失敗が1時間に3回に達すると、スーパーバイザーは終了せず、30分休んでから再試行する。休止だけでは通知せず、`status`が理由と再開予定を示す。起動失敗など、スーパーバイザーが追跡する失敗が同じ理由で30分続く場合は、Web Pushで一度知らせる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
+        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を制御する。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターのセッションIDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事の結果を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事のうち、自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定、画面への点検報告（前回からの変化の確認）は30分、ログ点検は3時間、GLATasksの取り込みは6時間、追従一覧の確認は24時間ごとにスーパーバイザーがコマンドで進め、判断か処置が要る時だけ出力を渡す。効率の点検は24時間ごとに期日を渡す。オーケストレーターが止まったとき、`handoff`で交代を求めたとき、配布物が更新されたとき、コンテキスト使用量が上限を超えたときは後任を起動する。スーパーバイザーと、スーパーバイザーが起動するagents_serverは、update-dotfilesが作るローカル導入用marketplace（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。作業ツリーから起動したときは公開中の配布物で起動し直し、`source`が別の配布物へ変わったときだけ自分を起動し直す（作業ツリーの変化では起動し直さない）。ローカル導入用marketplaceがないか`source`を読めない時と`--launched-code`を指定したときは、起動したコードのまま動き、その配布物の世代が変わったら自分を起動し直す。`stop`かシグナル（SIGTERM・SIGINT）で終了コード0で終わる。オーケストレーターの停止・起動失敗が1時間に3回に達すると、スーパーバイザーは終了せず、30分休んでから再試行する。休止だけでは通知せず、`status`が理由と再開予定を示す。起動失敗など、スーパーバイザーが追跡する失敗が同じ理由で30分続く場合は、Web Pushで一度知らせる。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  agent-toolkit/scripts/atk wi process-loop run --launched-code  # 作業ツリーのコードのまま試走する",
     },
     "atk wi process-loop status": {
@@ -376,6 +376,21 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "自ホストのdotfilesの追跡系統から検収済みの公開候補（完全OID）を選び、現行の配布物と照合する。\n\n目的: 定期の自ホスト更新とスーパーバイザーの自動更新で、developの初回CI成功祖先とmasterの追跡先端を同じ基準で選定する。\n利用場面: オーケストレーターが定期の`dotfiles-update`で更新候補を調べるとき、または手動で更新候補を確かめるとき。\n対象と出力: 追跡先を`git fetch`し、developはpushイベントのCI初回試行が完了・成功した追跡refの最新の祖先、masterは追跡refの先端を選ぶ。`atk serve versions`で現行配布物と照合し、状態（update・up_to_date・no_candidate・error）、系統、候補OID、理由を標準出力へ書く（`--json`でJSON出力）。リポジトリの作業ツリーと配布物は変更しない。\n前提: 対象の作業ツリーにupstreamが設定され、develop系統では`gh`でGitHub Actionsを照会できること。\n復元・後始末: 読み取り専用（fetchのみ）のため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop dotfiles-candidate\n  atk wi process-loop dotfiles-candidate --json",
     },
+    "atk wi process-loop glatasks": {
+        "summary": "定期の回を待たずに、GLATasksのタスクの取り込みを始める",
+        "description": "定期の回を待たずに、GLATasksのタスクの取り込みを始める。\n\n"
+        "目的: リストに入れたタスクを、6時間ごとの定期の回より早く取り込ませる。\n"
+        "利用場面: 急ぐタスクを入れた時と、atk serveのprocess-loop画面で「GLATasks連携」を押した時。\n"
+        "対象と出力: 公開担当の場所（全体で1か所）で実行する。未完了のタスクの件数を調べて示し、未着手があれば、動いているprocess-loopへ渡す。"
+        "オーケストレーターはturnの区切りで受け取り、担当へ渡す。未完了がないか、取り込み中だけなら、オーケストレーターを起こさずに終わる。"
+        "どちらも実施として記録し、次の定期の回はここから6時間後になる。"
+        "前の結果が届く前と、照会の途中では重ねて始めず、その旨を示して終了コード0で終わる。"
+        "未設定、公開担当でない場所、process-loopの停止中・終了待ち、未連携・認証切れでは、理由と次の操作を示して終了コード2で終わる。"
+        "GLATasksからタスクを取得できない時は1で終わる。始められなかった時は実施を記録しない。\n"
+        "前提: glatasks_urlとglatasks_list_nameを設定し、公開担当の場所のatk serveでGLATasksと連携してある。\n"
+        "復元・後始末: 渡した取り込みをやめるには、`tell`でオーケストレーターに伝える。",
+        "epilog": "実行例:\n\n  atk wi process-loop glatasks",
+    },
     "atk wi process-loop stop": {
         "summary": "process-loopのスーパーバイザーとオーケストレーターを止める",
         "description": "process-loopのスーパーバイザーとオーケストレーターを止める。\n\n目的: オーケストレーターを区切りで止め、スーパーバイザーも終える。担当とリースは残り、次のrunで続く。\n利用場面: WI処理の常駐を止めるとき。\n対象と出力: 引数なしでは停止の求めを書く。スーパーバイザーはオーケストレーターのturnの区切りか、担当の終了などを待って結果を保留した時に止まる。止まるまでの間は、常駐の側からの新しい`atk lane create`を断り、既存のレーンの続きは通す。このホストのスーパーバイザーが止まっていれば何もせず終了コード0で終わる（別のホストのスーパーバイザーは止めない。止めるには`tell`でオーケストレーターに頼むか、そのホストで`stop`を実行する）。サービスとして常駐させている場合、サービスは有効のまま残り、PCの再起動後に再び起動する。`--drain`は、このホストを終了待ちにする。新しいWIとレーンを受け付けず、着手済みの仕事が統合か受け渡しまで終わり、担当とpushの途中のものがなくなったら止まる。サービスは無効にし、設定`process_loop_service`も`false`にするため、PCの再起動後も起動しない。動いていなければ記録を書かず終了コード2で終わる。残りの担当の数と待っている理由は`status`・`snapshot`と`atk serve`のprocess-loop画面が示す。`--resume`は終了待ちを解除して通常の巡回に戻す（止まり始めた後は終了コード1）。`--drain`と`--resume`は、常駐のオーケストレーターとその担当からは受け付けない。終了待ちの間に引数なしで実行すると、仕上げを待たずに止まる。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。\n復元・後始末: 次の`atk wi process-loop run`で再開する。サービスは`systemctl --user start atk-process-loop.service`か、設定`process_loop_service`の`true`の再保存で再開する。",
@@ -454,7 +469,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "実行例:\n"
             "\n"
             "  atk lane create --integration-worktree <統合先の作業ツリー> --lane lane-<先頭のWIのID> --wi <WI1> --wi <WI2>\n"
-            "  atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-01 --selection-file <選定YAMLの絶対パス>"
+            "  atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-01 --wi <WI1> --wi <WI2>"
         ),
     },
     "atk lane merge-release": {
@@ -478,7 +493,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane recover": {
         "summary": "部分統合済みのレーンを中断して番号を空ける",
-        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当について、成果（branch）と所有登録・統合の記録を残したまま作業ツリーだけを外し、上限内の番号を空ける。\n利用場面: レーン数が満枠でCI修正や新しいレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にあるときは--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先を占有しない。`atk lane delete`は、保持の理由（未処置のWIなど）がある間は中断した登録を残し、全WIを処置して成果が統合先に入れば再開を待たずに旧登録と旧branchだけを回収する。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを同一ホストの別のセッションがリース中でないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更がないこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 未処置WIが残るレーンの再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --selection-file <同じ選定YAML>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
+        "description": "部分統合済みのレーンを中断して番号を空ける。\n\n目的: 一部のWIを統合・最終化済みで未処置のWIが残る割当について、成果（branch）と所有登録・統合の記録を残したまま作業ツリーだけを外し、上限内の番号を空ける。\n利用場面: レーン数が満枠でCI修正や新しいレーンを先に作る必要があるとき。\n対象と出力: --laneで1割当を指定し（同じ割当識別子が複数のリポジトリ・統合先にあるときは--repo <統合先worktree>で限定する）、元branchとHEADを登録の`recovery`へ記録してから作業ツリーを解放し、recoveredとretainedの理由をJSONで返す。中断した登録は固定作成先を占有しない。`atk lane delete`は、保持の理由（未処置のWIなど）がある間は中断した登録を残し、全WIを処置して成果が統合先に入れば再開を待たずに旧登録と旧branchだけを回収する。保持した登録がある場合は終了1、入力不正は2。\n前提: 割当のWIを同一ホストの別のセッションがリース中でないこと、Git共通ディレクトリの一致、担当と外部プロセスの終了、未commit・未追跡の変更がないこと。中断前に、そのレーンで書き込む担当を止め、計画・再開位置とbranchのHEADを記録しておく。\n復元・後始末: 未処置WIが残るレーンの再開は`atk lane create --integration-worktree <同じ統合先> --lane <同じ割当識別子> --wi <割当の全件>`で、上限内の空き番号へ作業ツリーを作り直す（branchのHEADが中断時から変わっていれば拒否する）。途中で失敗した登録は到達点を保持し、同じlane recoverで続ける。",
         "epilog": "実行例:\n\n  atk lane recover --lane lane-01",
     },
     "atk lane report": {

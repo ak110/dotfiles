@@ -134,6 +134,10 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 
 ## 統合
 
+計画を作ったレーンは、統合か引き渡しの前に、`atk wi-processing-lists commit <計画の絶対パス>`で計画と指摘管理表を保存する（統合のコマンドは計画を保存しない）。
+保存した後に計画か表を変える時は、`atk wi-processing-lists checkout <private-notesに保存された計画の絶対パス>`で取り直して直し、もう一度`commit`する。
+計画を作ったディレクトリ（`~/.claude/plans`など）に変更済みの計画か表が残っていれば、取り直す前にそのディレクトリの外へ移し、要る差分だけを写す。
+
 固有指示に従い、指示がなければ`atk config repos list`で公開担当を、`atk wi process-loop status`で稼働を確かめる。
 次のどちらかなら「公開担当へ渡す」へ進み、ほかは統合する。
 
@@ -147,13 +151,12 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
    atk lane integrate --record <所有登録> --reviewed-head <レビュー済みHEAD> --check-only
    ```
 
-   採用しないWIか、保存済みの計画がある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
+   採用しないWIがある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
    WIは割当の全件を並べ、`processed_wis`には今回で採否を終えるものだけを入れる。
 
    - 不採用: `adopt`を`reject`に替える。
    - 手を付けていないWI、反映後の観測だけが残るWI: `"commands":[]`にし、`processed_wis`に入れない。
    - 途中成果のcommitを統合して続けるWI: 同じ形に`"partial_continue":true`を足す。
-   - 保存済みの計画: `"plans":[{"name":"<名前>","commands":[],"saved":"<絶対パス>"}]`を足す。
 
    ```sh
    echo '{"wis":[{"name":"<WI>","commands":[["atk","wi","adopt","<WI>","--note=<採用の根拠>"]]}],"processed_wis":["<WI>"]}' > <統合の入力>
