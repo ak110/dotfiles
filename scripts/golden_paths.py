@@ -10,8 +10,11 @@
 
 import argparse
 import dataclasses
+import functools
+import glob
 import json
 import pathlib
+import re
 import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
@@ -76,7 +79,13 @@ def _strings(value: object) -> bool:
 
 def matches(path: str, pattern: str) -> bool:
     """リポジトリルートからの相対パスがglob（`**`を含む）に当たるか。  pyfltr: allow-comment"""
-    return pathlib.PurePosixPath(path).full_match(pattern)
+    return _compiled(pattern).fullmatch(path.removeprefix("./")) is not None
+
+
+@functools.cache
+def _compiled(pattern: str) -> re.Pattern[str]:
+    # 追跡ファイルとglobの全ての組を調べるため、`PurePosixPath.full_match`と同じ変換を1回だけ行う。  pyfltr: allow-comment
+    return re.compile(glob.translate(pattern, recursive=True, include_hidden=True, seps="/"))
 
 
 def matched_paths(ledger: Ledger, changed: Iterable[str]) -> dict[str, str]:

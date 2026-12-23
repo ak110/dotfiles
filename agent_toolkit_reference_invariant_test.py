@@ -281,6 +281,10 @@ def _docstrings(content: str) -> str:
     )
 
 
+# 解釈後のdocstringに、本文に無い文字の並びを生じうるエスケープ。  pyfltr: allow-comment
+_ESCAPE_PATTERN = re.compile(r"\\[xuUN0-7]")
+
+
 def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list[tuple[str, pathlib.Path]]:
     references: list[tuple[str, pathlib.Path]] = []
     for relative in sources:
@@ -289,6 +293,9 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
             continue
         content = (root / relative).read_text(encoding="utf-8")
         if _is_test_code(relative):
+            # 参照は必ずプラグイン名を含む。本文にも文字列のエスケープにも現れなければ、構文解析を省く。  pyfltr: allow-comment
+            if _PLUGIN_PREFIX not in content.replace("\\\n", "") and _ESCAPE_PATTERN.search(content) is None:
+                continue
             # テストは架空の配置を作るため、本文のパスは検査せず、説明（docstring）の参照だけを検査する。
             content = _docstrings(content)
         if _PLUGIN_PREFIX not in content:
