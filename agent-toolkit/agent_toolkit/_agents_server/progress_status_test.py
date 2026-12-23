@@ -931,3 +931,14 @@ def test_processing_held_at_another_place_changes_neither_the_limit_nor_the_atte
     alone = attention(adopted + inbox)
     assert attention(adopted + inbox + held) == alone
     assert alone[0] == 1
+
+
+def test_status_shows_why_the_queue_cannot_be_read(tmp_path, monkeypatch):
+    missing = tmp_path / "missing"
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps({"example.test/team/repo": {"edit": "allow", "path": str(missing), "process_loop": True}}),
+    )
+    report = progress_status.collect(_setup_notes(tmp_path), None, pull=False, home=tmp_path, now=1.0)
+    (reason,) = [item["reason"] for item in report.unconfirmed if item["source"] == "wi_queue"]
+    assert "example.test/team/repo" in reason and "path" in reason

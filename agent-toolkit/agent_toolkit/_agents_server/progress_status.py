@@ -595,7 +595,8 @@ def collect(
         if isinstance(error, git_sync_lock.RepoLockTimeoutError):
             _report_queue_lock(report, target, phase, error)
         else:
-            report.unknown("wi_queue", f"候補を取得できない（{type(error).__name__}）", target)
+            action = f"。次の操作: {error.next_action}" if isinstance(error, ActionableError) else ""
+            report.unknown("wi_queue", f"候補を取得できない: {error}{action}", target)
         _released_leftovers(report)
         _resources(report, now)
         return report
