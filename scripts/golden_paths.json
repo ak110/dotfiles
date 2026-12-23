@@ -194,13 +194,10 @@
         "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_handoff_replaces_the_conversation_and_keeps_the_agent",
         "agent-toolkit/agent_toolkit/_agents_server/runner_client_test.py::test_process_loop_agents_belong_to_the_supervisor",
         "agent-toolkit/agent_toolkit/_agents_server/adoption_test.py::test_ended_conversation_continues_on_the_new_side",
-        "agent-toolkit/agent_toolkit/_agents_server/mcp_stdio_test.py::test_stdio_lists_tools_and_returns_tool_results",
-        "agent-toolkit/agent_toolkit/_agents_server/tool_commands_test.py::test_cli_passes_mcp_arguments_and_prints_mcp_result"
+        "agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_mcp_serves_tools_without_a_management_service",
+        "agent-toolkit/agent_toolkit/_agents_server/direct_test.py::test_an_agent_outlives_the_connection_that_started_it"
       ],
       "formal_verification": [
-        "rotation-receipt-interleavings",
-        "forward-reconnect-interleavings",
-        "service-update-interleavings",
         "runner-agent-interleavings"
       ]
     },

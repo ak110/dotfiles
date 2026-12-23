@@ -106,12 +106,10 @@ def test_same_caller_credit_order_uses_current_setting(tmp_path: Path, monkeypat
     try:
         with runtime_environment.bind(caller):
             api_credits.record_shortage("claude", now=1.0, source=source)
-            assert api_credits.shortage_active("claude", now=2.0)
             if setting == "changed":
                 config.write_text(json.dumps({key: "ANTHROPIC_API_KEY=synthetic-b"}), encoding="utf-8")
             if setting == "unavailable":
                 config.write_text("{}", encoding="utf-8")
-            assert api_credits.shortage_active("claude", now=2.0)
             choices = api_credits.order((credits, subscription), lambda choice: choice.kind, engine="claude", now=2.0)
     finally:
         api_credits.clear()

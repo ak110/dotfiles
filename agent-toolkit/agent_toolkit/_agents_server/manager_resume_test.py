@@ -24,6 +24,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _LAUNCH_VALUES,
     ConcurrentOwnerGoneBackend,
@@ -314,7 +315,7 @@ async def test_resumed_session_keeps_every_launch_info_item(
         projected = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
         entry = next(item for item in projected if item["session_id"] == session.session_id)
         assert {name: entry[name] for name in expected_launch} == expected_launch
-        shown = await manager.show_session(session.session_id)
+        shown = await manager_conversation.show(manager, session.session_id)
         assert (shown["label"], shown["prompt"]) == (label, expected_launch["prompt"])
         assert "task_role" not in shown
         resume_info = session_registry.resolve(session.session_id).resume_info

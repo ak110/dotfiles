@@ -21,6 +21,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._atk.managed_temp import finished_sessions
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import agents_db, effort, session_registry
+from agent_toolkit._testing import legacy_service_requests
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _finish, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended, until
@@ -36,12 +37,6 @@ async def _legacy(manager: Any, cwd: pathlib.Path) -> str:
     session.touch()
     await session.drain_registration()
     return started["session_id"]
-
-
-async def _release_requests(manager: Any) -> None:
-    while True:
-        await manager._process_auto_resume()
-        await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
@@ -63,7 +58,7 @@ async def test_ended_conversation_continues_on_the_new_side(
         assert await runner_client.adopt(manager, previous) is None, "受け取っていない結果がある担当を取り込んだ"
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and "前の成果" in out
-        polling = asyncio.create_task(_release_requests(manager))
+        polling = asyncio.create_task(legacy_service_requests.answer_releases(manager, tmp_path))
         try:
             agent_id = await runner_client.adopt(manager, previous)
         finally:
@@ -141,7 +136,7 @@ async def test_agent_keeps_its_work_while_and_after_it_is_taken_over(
         await _finish(manager, manager._status_writer, previous, "状態: completed\n結果: 前の成果")
         monkeypatch.setattr(adoption.registry_index, "pending_session_ids", lambda _root: set())
         observed.append(observe(previous))
-        polling = asyncio.create_task(_release_requests(manager))
+        polling = asyncio.create_task(legacy_service_requests.answer_releases(manager, tmp_path))
         try:
             agent_id = await runner_client.adopt(manager, previous)
         finally:

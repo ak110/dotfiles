@@ -18,7 +18,6 @@ from agent_toolkit._agents_server import (
     service_transport,
     shared_layout,
 )
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.loop import lane_presence
 from agent_toolkit._atk.wi import lease, listing, listing_candidates
@@ -28,6 +27,7 @@ from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing import git_repository, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
+from agent_toolkit._testing.service_index_support import OldRegistry
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -190,8 +190,8 @@ def test_quiet_lane_distinguishes_live_commands_from_a_stall(tmp_path, monkeypat
     assert report.sessions == [{"model": "model", "session_id": lane[1], "seconds_since_activity": 1880}]
 
 
-@pytest.mark.parametrize(("branch", "version"), [("develop", "1.2.3.1"), ("master", "1.2.3")])
-def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch, version):
+@pytest.mark.parametrize("branch", ["develop", "master"])
+def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch):
     repo_id = "github.com/ak110/dotfiles"
     checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch=branch)
     _setup_notes(tmp_path)
@@ -213,7 +213,6 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: published)
-    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
 
     with pytest.raises(SystemExit) as result:
         atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
@@ -226,8 +225,7 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
         for item in observed.values()
     )
     assert observed["atk serve"]["status"] == "match"
-    assert observed["agents_server"]["status"] == "mismatch"
-    assert observed["agents_server"]["published"].partition("/")[0] == version
+    assert "agents_server" not in observed
 
 
 def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, monkeypatch, capsys):
@@ -259,7 +257,6 @@ def test_dotfiles_status_compares_with_the_version_the_update_applied(tmp_path, 
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("AI_AGENT", "1")
     monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: applied)
-    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
 
     with pytest.raises(SystemExit) as result:
         atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
@@ -281,7 +278,7 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
     process = session_registry.ProcessIdentity.of(os.getpid())
     assert process is not None
     if source == "legacy":
-        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+        registry = OldRegistry(tmp_path / "services" / "agents-server")
         registry.reserve("fixture", tmp_path, "2.355.0.13619")
         registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(process.pid))
 

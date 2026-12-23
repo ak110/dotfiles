@@ -1,4 +1,4 @@
-"""`_agents_server/mcp_transport.py`の振る舞いを検証する。"""
+"""`scripts/launch.py`から始めたMCPの、起動・応答・終了を実プロセスで検証する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -13,42 +13,21 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import Generator
 from types import SimpleNamespace
-from typing import Any, TextIO
+from typing import Any
 
 import psutil
 import pytest
-from mcp import ClientSession
-from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from agent_toolkit._agents_server import (
-    logging_config,
-    service_forward,
-    service_transport,
-)
-from agent_toolkit._common import (
-    delegated_session,
-    process_identity,
-    process_tree,
-    runtime_environment,
-    service_distribution,
-    service_processes,
-)
-from agent_toolkit._testing import late_descendant, service_lifetime
+from agent_toolkit._agents_server import logging_config, tool_call_metrics
+from agent_toolkit._common import process_tree, service_processes
+from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_NAMES
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
 
 pytestmark = [pytest.mark.usefixtures("agents_server_isolation"), pytest.mark.real_host]
-
-
-def _publish_test_distribution(environment: dict[str, str], cwd: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
-    environment.pop(service_distribution.SCOPE_ENV, None)
-    environment.pop(delegated_session.CALLER_PLUGIN_ROOT_ENV, None)
-    directory = service_transport.namespace(runtime_environment.CallerContext(environment, cwd))
-    directory.mkdir(parents=True, exist_ok=True)
-    service_distribution.publish(directory, service_distribution.identity(root))
-    return directory
 
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -68,24 +47,6 @@ def _launcher_environment(launcher_runtime: pathlib.Path, share_package_caches: 
     environment.pop("UV_FROZEN", None)
     prepare_plugin_environment(_PLUGIN_ROOT, environment)
     return environment
-
-
-@contextlib.asynccontextmanager
-async def _mcp_at(
-    root: pathlib.Path, tmp_path: pathlib.Path, environment: dict[str, str], *, errlog: TextIO | None = None
-) -> AsyncGenerator[ClientSession]:
-    parameters = StdioServerParameters(
-        command=sys.executable,
-        args=[str(root / "scripts" / "launch.py"), "agent_toolkit/agents_server_mcp.py"],
-        cwd=tmp_path,
-        env=environment,
-    )
-    async with (
-        stdio_client(parameters, errlog=errlog or sys.stderr) as (reader, writer),
-        ClientSession(reader, writer) as client,
-    ):
-        await client.initialize()
-        yield client
 
 
 class _LaunchedServer:
@@ -109,8 +70,6 @@ class _LaunchedServer:
             LOCALAPPDATA=str(tmp_path),
             TMPDIR=str(tmp_path / "tmp"),
         )
-        # pyfltr: allow-comment 負荷で延びた起動がreadyの期限で失敗しないよう期限を外す。ハングはpytestの打ち切りで止める。
-        env[service_forward.READY_UNBOUNDED_ENV] = "1"
         (tmp_path / "tmp").mkdir(parents=True, exist_ok=True)
         search_path = os.pathsep.join(
             directory for directory in os.get_exec_path(host_environment) if pathlib.Path(directory).name != "shims"
@@ -118,7 +77,7 @@ class _LaunchedServer:
         env["PATH"] = search_path
         target = str(_PLUGIN_ROOT / "agent_toolkit" / "agents_server_mcp.py")
         command = (
-            [sys.executable, target, *arguments]
+            [sys.executable, target, "--serve", *arguments]
             if direct
             else [sys.executable, str(_PLUGIN_ROOT / "scripts" / "launch.py"), "agent_toolkit/agents_server_mcp.py", *arguments]
         )
@@ -127,14 +86,10 @@ class _LaunchedServer:
 
         self._owner = contextlib.ExitStack()
         self._closed = False
-        self._services: list[tuple[psutil.Process, process_identity.ProcessIdentity, list[str]]] = []
         self._lines: queue.Queue[bytes] = queue.Queue()
         self.stderr = b""
         self._readers: list[threading.Thread] = []
         try:
-            if "--check-dependencies" not in arguments:
-                _publish_test_distribution(env, tmp_path, _PLUGIN_ROOT)
-                self._owner.enter_context(service_lifetime.guard(tmp_path))
             self.process = self._owner.enter_context(
                 process_tree.process_scope(
                     command,
@@ -203,7 +158,7 @@ class _LaunchedServer:
         self.process.stdin.write(json.dumps(payload).encode() + b"\n")
         self.process.stdin.flush()
 
-    def initialize(self, *, capture_services: bool = True) -> None:
+    def initialize(self) -> None:
         """initializeの応答を同期点とし、シグナルの記録handlerの設置後に操作を始める。"""
         response = self.request(
             1,
@@ -215,32 +170,6 @@ class _LaunchedServer:
 
         listed = self.request(10, "tools/call", {"name": "list", "arguments": {}})
         assert "result" in listed and not listed["result"].get("isError", False)
-        if not capture_services:
-            return
-        [path] = list(self.state_dir.rglob("generations.json"))
-        registry = json.loads(path.read_text(encoding="utf-8"))
-        target = registry["generations"][registry["current"]]
-        process = psutil.Process(int(target["process"].split(":", 1)[0]))
-        parent = process.parent()
-        assert parent is not None
-        for member in (process, parent):
-            arguments = member.cmdline()
-            assert str(path.parent) in arguments
-            self._services.append((member, process_identity.ProcessIdentity.capture(member), arguments))
-
-    def service_process(self) -> psutil.Process:
-        process, identity, arguments = self._services[0]
-        assert identity.matches(process) and process.cmdline() == arguments
-        return process
-
-    def supervisor_process(self) -> psutil.Process:
-        process, identity, arguments = self._services[1]
-        assert identity.matches(process) and process.cmdline() == arguments
-        return process
-
-    def wait_for_supervisor_exit(self) -> None:
-        supervisor, _, _ = self._services[1]
-        assert not process_tree.wait_until_released([supervisor], timeout=_LAUNCH_TIMEOUT), "supervisorが終了しませんでした"
 
     def wait(self) -> int:
         returncode = self.process.wait(timeout=_LAUNCH_TIMEOUT)
@@ -262,43 +191,52 @@ class _LaunchedServer:
         return next(event["pid"] for event in self.events() if event["event"] == "started")
 
 
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=(
-        "実MCPのinitialize/tools-listとstdin終了を通し、両主体の終了記録と一時資源回収を検証する（Linux "
-        "CI CPU合計最大0.862秒）。"
-    ),
-)
-@pytest.mark.timeout(20)
-def test_launcher_records_stdin_close_exit(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
+@pytest.mark.cpu_limit(3.0, reason="中継とツールの2つの実プロセスで、初期化から終了の記録までを確かめる。")
+@pytest.mark.timeout(60)
+def test_mcp_serves_tools_without_a_management_service(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
+    """新しいセッションのMCPは、管理サービスを起動せず、世代の記録も作らない。  pyfltr: allow-comment"""
     with _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize()
-        tools = server.request(2, "tools/list", {})["result"]["tools"]
-        assert {tool["name"] for tool in tools} == EXPECTED_TOOL_NAMES
+        tools = {tool["name"]: tool for tool in server.request(2, "tools/list", {})["result"]["tools"]}
+        assert tools.keys() == EXPECTED_TOOL_NAMES
+        for tool in tools.values():
+            assert tool["description"]
+            assert tool["inputSchema"]["type"] == "object"
+            assert all(field.get("description") for field in tool["inputSchema"]["properties"].values())
+        for identifier, (name, arguments) in enumerate(
+            [
+                ("show", {"session_id": "missing"}),
+                ("start", {}),
+                ("send_message", {"session_id": "missing", "prompt": "追加の指示"}),
+                ("send_message", {"session_id": "missing", "prompt": "追加の指示", "timeout": 5}),
+            ],
+            3,
+        ):
+            result = server.request(identifier, "tools/call", {"name": name, "arguments": arguments})["result"]
+            assert result["isError"]
+            assert NEXT_ACTION_PREFIX in "\n".join(part["text"] for part in result["content"])
         assert server.process.stdin is not None
         server.process.stdin.close()
-        assert server.process.wait(timeout=_LAUNCH_TIMEOUT) == 0
-        assert server.service_process().is_running()
-        # POSIXはgraceful停止、Windowsは強制停止の結果をsupervisorに観測させる。
-        server.service_process().terminate()
-        server.wait_for_supervisor_exit()
         assert server.wait() == 0
         events = server.events()
         names = [event["event"] for event in events]
-        assert names[0] == "started" and "bound" in names
+        assert names[0] == "started"
+        assert next(event for event in events if event["event"] == "exited")["outcome"] == "normal"
         exited = next(event for event in events if event["event"] == "process_exited")
-        assert exited["writer"] == "launcher"
-        if os.name != "nt":
-            assert next(event for event in events if event["event"] == "exited")["outcome"] == "normal"
-            assert exited["returncode"] == 0 and exited["signal"] is None
-            log = (server.state_dir / "agents-server.log").read_text(encoding="utf-8")
-            assert "manager closeが完了しました" in log
-        else:
-            assert "exited" not in names
-            assert exited["returncode"] != 0 and "stderr_tail" in exited
-            assert server.diagnostics_status() == "collected"
-        assert all(event["at"] for event in events)
+        assert exited["writer"] == "launcher" and exited["returncode"] == 0
+        assert not list(server.state_dir.rglob("generations.json"))
+        assert not service_processes.targets(tmp_path)
         assert not list(server.temporary.glob("agent-toolkit-agents-server-launch-*"))
+    log = (server.state_dir / "agents-server.log").read_text(encoding="utf-8")
+    assert "MCP initializeを受信しました" in log
+    assert "MCP initialize応答が完了しました" in log
+    rows = [json.loads(line) for line in (server.state_dir / tool_call_metrics.FILE_NAME).read_text("utf-8").splitlines()]
+    start, end = [row for row in rows if row["tool"] == "list"][:2]
+    assert (start["phase"], end["phase"], end["result"]) == ("start", "end", "success")
+    assert start["call_id"] == end["call_id"]
+    assert (server.state_dir / logging_config.INSTANCE_DIRECTORY_NAME / f"{start['instance_id']}.jsonl").is_file()
+    [rejected] = [row for row in rows if row["tool"] == "start" and row["phase"] == "end"]
+    assert rejected["result"] == "invalid_input"
 
 
 @pytest.mark.cpu_limit(
@@ -365,115 +303,42 @@ def test_recovery_checks_status_only_for_processes_owned_by_the_test(
     assert checked == [2, 3, 4]
 
 
-@pytest.mark.cpu_limit(2.0, reason="実MCPの管理サービスを起動し、試験例外後に独立した起動元と本体の終了を待つ。")
-@pytest.mark.timeout(40)
-def test_launcher_reclaims_service_after_test_failure(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
-    observed: list[psutil.Process] = []
-    roles: dict[int, dict[int, int]] = {}
-    with pytest.raises(RuntimeError, match="試験本体の失敗"), _LaunchedServer(tmp_path, launcher_environment) as server:
-        server.initialize(capture_services=False)
-        # pyfltr: allow-comment 回収の検査側が起動引数を観測し、通信試験の世代情報には触れない。
-        targets = service_processes.targets(tmp_path)
-        for priority, process, identity in targets:
-            assert identity.matches(process)
-            observed.append(process)
-            if priority > 0:
-                roles.setdefault(priority, {})[process.pid] = process.ppid()
-        raise RuntimeError("試験本体の失敗")
-
-    assert roles.keys() == {1, 2}
-    for role in roles.values():
-        assert len([parent for parent in role.values() if parent not in role]) == 1
-    assert not process_tree.wait_until_released(observed, timeout=1)
-    assert not service_processes.targets(tmp_path)
-
-
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのシグナル転送と終了状態を検証する")
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
-@pytest.mark.cpu_limit(
-    3.0,
-    reason=(
-        "実旧入口とlauncherへSIGTERM/SIGINTを送り、公開終了状態を同じ入力で比較する必要がある（Linux CI CPU合計最大1.353秒）。"
-    ),
-)
-@pytest.mark.timeout(55)
-def test_launcher_preserves_signal_exit_status(
-    tmp_path: pathlib.Path,
-    signum: signal.Signals,
-    launcher_environment: dict[str, str],
+@pytest.mark.cpu_limit(3.0, reason="中継とツールの2つの実プロセスへシグナルを送り、終了の順序を確かめる。")
+@pytest.mark.timeout(60)
+def test_a_signal_ends_the_relay_and_its_tool_process(
+    tmp_path: pathlib.Path, signum: signal.Signals, launcher_environment: dict[str, str]
 ) -> None:
-
-    def deliver(launched: _LaunchedServer) -> None:
-        launched.process.send_signal(signum)
-
-    # 起動の待ち時間を重ねるため、対照とランチャーを同時に起動する。
-    with (
-        _LaunchedServer(tmp_path / "control", launcher_environment, direct=True) as control,
-        _LaunchedServer(tmp_path / "launcher", launcher_environment) as server,
-    ):
-        for launched in (control, server):
-            launched.initialize()
-        for launched in (control, server):
-            deliver(launched)
-
-        expected = server.process.wait(timeout=_LAUNCH_TIMEOUT)
-        assert expected == control.process.wait(timeout=_LAUNCH_TIMEOUT)
-        assert expected == 128 + signum
-        assert server.service_process().is_running() and control.service_process().is_running()
-        server.service_process().terminate()
-        server.wait_for_supervisor_exit()
-        events = server.events()
-        exited = next(event for event in events if event["event"] == "process_exited")
-        assert exited["returncode"] == 0
+    with _LaunchedServer(tmp_path, launcher_environment) as server:
+        server.initialize()
+        members = psutil.Process(server.process.pid).children(recursive=True)
+        assert members
+        server.process.send_signal(signum)
+        assert server.process.wait(timeout=_LAUNCH_TIMEOUT) == 128 + signum
+        assert not process_tree.wait_until_released(members, timeout=_LAUNCH_TIMEOUT)
+        assert any(event["event"] == "process_exited" for event in server.events())
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIXのSIGKILLを使う")
-@pytest.mark.cpu_limit(
-    3.0,
-    reason=("実launcher/MCPのserverをSIGKILLし、終了ログとreader回収を検証する（Linux CI CPU合計最大1.339秒）。"),
-)
-@pytest.mark.timeout(30)
-def test_launcher_records_server_kill(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
+@pytest.mark.cpu_limit(4.0, reason="ツールの実プロセスを強制終了し、次の要求で作り直されることを確かめる。")
+@pytest.mark.timeout(60)
+def test_a_killed_tool_process_is_replaced_and_recorded(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     with _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize()
-        server.service_process().kill()
-        assert server.process.stdin is not None
-        server.process.stdin.close()
-        server.wait_for_supervisor_exit()
-        server.wait()
-
-        names = [event["event"] for event in server.events()]
-        assert "exited" not in names
-        exited = next(event for event in server.events() if event["event"] == "process_exited")
-        assert exited["returncode"] != 0
-        assert "stderr_tail" in exited
-        assert server.diagnostics_status() == "collected"
-
-
-@pytest.mark.skipif(os.name == "nt", reason="POSIXのSIGKILLを使う")
-@pytest.mark.cpu_limit(
-    2.25,
-    reason=("実launcherとMCPを起動しSIGKILL後の終了記録と子孫回収を確認する境界（Linux CI CPU合計最大0.926秒）。"),
-)
-@pytest.mark.timeout(30)
-def test_launcher_and_server_kill_is_incomplete(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
-    with _LaunchedServer(tmp_path, launcher_environment) as server:
-        server.initialize()
-        server_process = server.service_process()
-
-        supervisor = server.supervisor_process()
-        supervisor.kill()
-        assert not process_tree.wait_until_released([supervisor], timeout=5)
-        server_process.kill()
-        assert server.process.stdin is not None
-        server.process.stdin.close()
-        server.wait()
-
-        assert not process_tree.wait_until_released([server_process], timeout=_LAUNCH_TIMEOUT)
-
-        names = {event["event"] for event in server.events()}
-        assert not names & logging_config.TERMINATION_EVENTS
-        assert server.diagnostics_status() == "incomplete"
+        psutil.Process(server.server_pid()).kill()
+        listed = server.request(11, "tools/call", {"name": "list", "arguments": {}})
+        while "error" in listed:
+            # 終わりを見る前に渡した要求は、成否が分からないと答える。  # pyfltr: allow-comment
+            assert "再送せず" in listed["error"]["message"]
+            listed = server.request(12, "tools/call", {"name": "list", "arguments": {}})
+        assert not listed["result"].get("isError", False)
+        paths = list((server.state_dir / logging_config.INSTANCE_DIRECTORY_NAME).glob("*.jsonl"))
+        assert len(paths) == 2
+        records = [[json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] for path in paths]
+        [killed] = [events for events in records if any(event["event"] == "process_exited" for event in events)]
+        assert next(event for event in killed if event["event"] == "process_exited")["returncode"] != 0
+        assert "exited" not in {event["event"] for event in killed}
 
 
 @pytest.mark.parametrize("failure", ["start-reader", "body", "wait"])

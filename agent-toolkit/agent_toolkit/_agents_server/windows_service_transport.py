@@ -6,10 +6,7 @@ import contextlib
 import ctypes
 import errno
 import os
-import threading
-import time
 from ctypes import wintypes as w
-from multiprocessing import connection
 from typing import Any
 
 from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
@@ -18,8 +15,6 @@ from agent_toolkit._common.rejection import Check
 # Windows専用属性はLinuxの型情報にないため、OS境界内で動的に解決する。
 _windows: Any = ctypes
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-# 接続した相手が受理の前に閉じたinstanceでConnectNamedPipeが返すERROR_NO_DATA。  pyfltr: allow-comment
-_ERROR_NO_DATA = 232
 _SYNCHRONIZE = 0x100000
 
 
@@ -32,9 +27,7 @@ def _api() -> tuple[Any, Any]:
         "GetProcessTimes": ([w.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p], w.BOOL),
         "CloseHandle": ([w.HANDLE], w.BOOL),
         "LocalFree": ([ctypes.c_void_p], ctypes.c_void_p),
-        "GetNamedPipeClientProcessId": ([w.HANDLE, ctypes.POINTER(w.ULONG)], w.BOOL),
         "GetNamedPipeServerProcessId": ([w.HANDLE, ctypes.POINTER(w.ULONG)], w.BOOL),
-        "CreateNamedPipeW": ([w.LPCWSTR, w.DWORD, w.DWORD, w.DWORD, w.DWORD, w.DWORD, w.DWORD, ctypes.c_void_p], w.HANDLE),
     }
     for name, (args, result) in signatures.items():
         function = getattr(kernel, name)
@@ -43,12 +36,6 @@ def _api() -> tuple[Any, Any]:
         "OpenProcessToken": [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)],
         "GetTokenInformation": [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)],
         "ConvertSidToStringSidW": [ctypes.c_void_p, ctypes.POINTER(w.LPWSTR)],
-        "ConvertStringSecurityDescriptorToSecurityDescriptorW": [
-            w.LPCWSTR,
-            w.DWORD,
-            ctypes.POINTER(ctypes.c_void_p),
-            ctypes.c_void_p,
-        ],
     }.items():
         function = getattr(security, name)
         function.argtypes, function.restype = args, w.BOOL
@@ -186,167 +173,12 @@ def _sid(handle: int) -> str:
         _check(kernel.CloseHandle(token))
 
 
-def authenticate(peer: Any, *, server: bool, expected_process: str | None = None) -> int:
+def authenticate(peer: Any, expected_process: str) -> None:
     kernel, _ = _api()
     pid = w.ULONG(0)
-    function = kernel.GetNamedPipeClientProcessId if server else kernel.GetNamedPipeServerProcessId
-    _check(function(peer.fileno(), ctypes.byref(pid)))
+    _check(kernel.GetNamedPipeServerProcessId(peer.fileno(), ctypes.byref(pid)))
     with _process(pid.value) as remote, _process(os.getpid()) as local:
         if _sid(remote) != _sid(local):
             raise PermissionError(Check.OWNER.explain("管理サービスの接続相手のSIDが一致しません"))
-        if expected_process is not None and _identity(remote, pid.value) != expected_process:
+        if _identity(remote, pid.value) != expected_process:
             raise ProcessIdentityMismatch("管理サービスの接続相手の起動世代が一致しません")
-    return pid.value
-
-
-class PeerDisconnected(TimeoutError):
-    """受理の前に相手が閉じた接続を片付けた。  pyfltr: allow-comment
-
-    受付は続けられるため、時間切れと同じく呼出側の待機へ戻す。
-    """
-
-
-class _Attributes(ctypes.Structure):
-    _fields_ = [("size", w.DWORD), ("descriptor", ctypes.c_void_p), ("inherit", w.BOOL)]
-
-
-class _Listener:
-    def __init__(self, address: str) -> None:
-        self.address = address
-        self.handle = None
-        self.closed = False
-        self.lock = threading.Lock()
-        self.accepting = False
-        # 時間切れで返った受付を次のacceptへ引き継ぐ。取り消すと待受instanceが一時的に消え、
-        # 接続側のWaitNamedPipeが即座にFileNotFoundErrorで失敗する。
-        self.pending = None
-        self._create()
-
-    def _create(self) -> None:
-        kernel, security = _api()
-        with _process(os.getpid()) as process:
-            sid = _sid(process)
-        descriptor = ctypes.c_void_p()
-        _check(
-            security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                f"D:P(A;;GA;;;{sid})", 1, ctypes.byref(descriptor), None
-            )
-        )
-        try:
-            attributes = _Attributes(ctypes.sizeof(_Attributes), descriptor, False)
-
-            flags = 3 | 0x40000000 | (0x00080000 if not hasattr(self, "created") else 0)
-            handle = kernel.CreateNamedPipeW(self.address, flags, 4 | 2 | 8, 255, 65536, 65536, 0, ctypes.byref(attributes))
-            if handle == ctypes.c_void_p(-1).value:
-                raise _windows.WinError(_windows.get_last_error())
-            self.handle = handle
-            self.created = True
-        finally:
-            kernel.LocalFree(descriptor)
-
-    def accept(self, timeout: float = 0.5):
-        """接続を受理する。`timeout`秒で受理がなければ受付を保ったまま`TimeoutError`を送出する。
-
-        POSIXのsocket listenerと同じく呼出側へ定期的に戻り、退出条件を再確認させる。
-        """
-        import _winapi
-
-        native: Any = _winapi
-
-        with self.lock:
-            if self.closed:
-                raise OSError("listenerは終了しています")
-            if self.handle is None:
-                self._create()
-            handle = self.handle
-            self.accepting = True
-        operation = self.pending
-        released = False
-        try:
-            if operation is None:
-                try:
-                    operation = native.ConnectNamedPipe(handle, overlapped=True)
-                except OSError as error:
-                    if getattr(error, "winerror", None) != _ERROR_NO_DATA:
-                        raise
-                    released = True
-                    self._replace_disconnected(handle, native)
-                    raise PeerDisconnected("受理の前に接続相手が切断しました") from error
-                self.pending = operation
-            deadline = time.monotonic() + timeout
-            while native.WaitForSingleObject(operation.event, 100) == 258:
-                if self.closed:
-                    raise OSError("listenerは終了しています")
-                if time.monotonic() >= deadline:
-                    with self.lock:
-                        self.accepting = False
-                    raise TimeoutError("接続待ちの時間切れ")
-            self.pending = None
-            _, error = operation.GetOverlappedResult(True)
-            if error == _ERROR_NO_DATA:
-                released = True
-                self._replace_disconnected(handle, native)
-                raise PeerDisconnected("受理の前に接続相手が切断しました")
-            if error:
-                raise _windows.WinError(error)
-            with self.lock:
-                if self.closed:
-                    raise OSError("listenerは終了しています")
-                self.handle = None
-                self._create()
-                self.accepting = False
-            pipe_connection: Any = connection
-            return pipe_connection.PipeConnection(handle)
-        except TimeoutError:
-            raise
-        except BaseException:
-            self.pending = None
-            if operation is not None:
-                operation.cancel()
-                operation.GetOverlappedResult(True)
-            with self.lock:
-                if not released:
-                    native.CloseHandle(handle)
-                if self.handle == handle:
-                    self.handle = None
-                self.accepting = False
-            raise
-
-    def _replace_disconnected(self, handle: Any, native: Any) -> None:
-        """切断したinstanceを閉じ、次の受付のinstanceに置き換える。  pyfltr: allow-comment
-
-        先に次のinstanceを作ってから閉じ、待受instanceが無い間に接続側のWaitNamedPipeが失敗しないようにする。
-        """
-        self.pending = None
-        with self.lock:
-            try:
-                if self.closed:
-                    raise OSError("listenerは終了しています")
-                self.handle = None
-                self._create()
-            finally:
-                native.CloseHandle(handle)
-                self.accepting = False
-
-    def close(self) -> None:
-        with self.lock:
-            self.closed = True
-            if self.handle is not None and not self.accepting:
-                import _winapi
-
-                native: Any = _winapi
-                if self.pending is not None:
-                    self.pending.cancel()
-                    self.pending.GetOverlappedResult(True)
-                    self.pending = None
-                native.CloseHandle(self.handle)
-                self.handle = None
-
-
-@contextlib.contextmanager
-def listen(address: str):
-    listener = _Listener(address)
-    try:
-        yield listener
-    finally:
-        listener.close()

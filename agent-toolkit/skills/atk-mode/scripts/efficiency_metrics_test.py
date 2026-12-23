@@ -35,7 +35,6 @@ def test_efficiency_uses_only_headers(tmp_path: Path) -> None:
         return name
 
     add(1, "cooldown_count: 1", "inbox")
-    add(2, "kind: bug\nmerge_branch: merge")
     assert not report()["stalled"] and not report()["bugs_exceed_features"]
     add(3, "")
     assert report()["bugs_exceed_features"]
@@ -48,6 +47,24 @@ def test_efficiency_uses_only_headers(tmp_path: Path) -> None:
     assert result["bugs_exceed_features"]
     assert result["stalled"] == [{"wi": name, "state": "inbox", "cooldown_count": 2}]
     assert {"source": "process-loop", "component": "toolkit", "count": 1} in result["top_bug_groups_including_unknown"]
+
+
+def test_a_bundled_request_is_counted_once_and_a_solo_merge_counts(tmp_path: Path) -> None:
+    directory = tmp_path / "2026" / "12"
+    directory.mkdir(parents=True)
+    until = datetime.datetime(2026, 12, 8, tzinfo=datetime.UTC)
+    bundle = "20261202-000000-002.md"
+    for name, extra in {
+        "20261202-000000-001.md": f"depends_on: [{bundle}]",
+        bundle: "source: implement\nmerge_branch: bundle",
+        "20261202-000000-003.md": "source: implement\nmerge_branch: solo",
+        # 引き渡した通常のAWIと、それに後から依存したAWIは、束ねた組ではない。  pyfltr: allow-comment
+        "20261202-000000-004.md": "source: agent\nmerge_branch: handoff/lane-01",
+        "20261202-000000-005.md": "depends_on: [20261202-000000-003.md, 20261202-000000-004.md]",
+    }.items():
+        (directory / name).write_text(f"---\ntype: awi\nstate: adopted\nkind: bug\n{extra}\n---\n", encoding="utf-8")
+    result = metrics(tmp_path, tmp_path / "missing", until - datetime.timedelta(days=7), until)
+    assert result["adopted"]["bug"] == 4
 
 
 def test_legacy_names_and_deferral_states(tmp_path: Path) -> None:

@@ -9,21 +9,17 @@ from scripts.verification_scan_rules import scan_files
 
 _ALLOWED: dict[tuple[str, str], str] = {
     (
-        "agent-toolkit/agent_toolkit/_agents_server/service_forward.py",
-        "_scope_command",
-    ): "標準ライブラリだけの起動経路でsystemd-run --scopeと直ちに終了するtrueだけを実行し、時間切れは直接の子を回収する",
-    (
-        "agent-toolkit/agent_toolkit/_agents_server/service_forward.py",
-        "_ensure_service_once",
-    ): "準備失敗時だけ、生成前に作った所有Jobを共通WindowsJob APIで全所属回収する。一般Popenの単独停止ではない",
-    (
         "agent-toolkit/agent_toolkit/_agents_server/service_prune.py",
         "_signal",
     ): "子ではない旧世代の管理サービスを、世代索引のロックの内側でPIDと起動時刻を確かめて止める（子を持つ世代は止めない）",
     (
-        "agent-toolkit/agent_toolkit/_agents_server/service_forward_link.py",
-        "stop_discovery",
-    ): "標準ライブラリだけの転送側が、子孫を起動しないMCP発見用の子を停止し、Popenの終了待機で回収する",
+        "agent-toolkit/agent_toolkit/_agents_server/service_prune.py",
+        "_end_acceptor",
+    ): "子ではない古い管理サービスへ、PIDと起動時刻を確かめて終了を1回求める（担当の終わりは管理サービス自身が待つ）",
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/mcp_door.py",
+        "run",
+    ): "標準ライブラリだけの中継が、担当を子に持たないツールのプロセスを止め、Popenの終了待機で回収する",
     (
         "agent-toolkit/scripts/launch.py",
         "_stop_server_process",

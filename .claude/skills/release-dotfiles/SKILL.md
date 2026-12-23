@@ -164,8 +164,8 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
-   - 完了条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービスで一致を返す。
-     同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`、受付が未起動の`agents_server`など）は理由を記録する。
+   - 完了条件: 各対象ホスト（同節の手順3で見送ったホストを除く）で、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービス（ない時は作業ツリー）で一致を返す。
+     同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`など）は理由を記録する。
      旧世代残留の見逃しを防ぐため、`update-dotfiles`の終了0だけでは反映成功と扱わず`atk serve versions`の一致まで確認する。
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
@@ -183,4 +183,4 @@ CIの検証だけでは、masterとのmerge-baseを基点にするため、リ�
    - 完了条件: 下の報告の項目がすべて埋まっている。
 
 返す報告に含める項目: 便と締切、候補のOIDとCIのrun、release branchと採番の結果、PRのURL、マージコミットの完全OID、`master`のCIとReleaseのrunの結果、統合先への取り込みの結果。
-環境別の公開OIDと両サービスの確認結果、登録した案内UWIとユーザーにしかできない残作業も含める。
+環境別の公開OIDと`atk serve versions`の確認結果、登録した案内UWIとユーザーにしかできない残作業も含める。

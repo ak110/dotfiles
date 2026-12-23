@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import functools
 import json
 import pathlib
@@ -9,12 +8,16 @@ import subprocess
 from collections.abc import Callable, Mapping
 
 from agent_toolkit._agents_server.launch_requests_inputs import (
-    _PLUGIN_ROOT_VARIABLE,
     input_file_list,
     named_input_lines,
     path_lines_to_json,
 )
-from agent_toolkit._agents_server.launch_requests_materials import full_review_head, prepare_reader_materials
+from agent_toolkit._agents_server.launch_requests_materials import (
+    check_shown_paths,
+    full_review_head,
+    material_paths,
+    prepare_reader_materials,
+)
 from agent_toolkit._common import delivery_class, storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
@@ -68,7 +71,6 @@ def _rejected_unless_marked[**P, R](build: Callable[P, R]) -> Callable[P, R]:
 @_rejected_unless_marked
 def continuation_prompt(
     launch_prompt: str,
-    followup_prompts: tuple[str, ...],
     *,
     prompt: str | None = None,
     instruction: str | None = None,
@@ -105,38 +107,6 @@ def continuation_prompt(
                 Check.MISTAKE.explain(f"宣言された継続指示ではありません: {instruction}"),
                 next_action=_continuation_recovery(declaration),
             )
-        if isinstance(declaration, task_documents.TaskDocumentDeclaration):
-            known_lines = set(launch_prompt.splitlines())
-            for followup in followup_prompts:
-                first_line = followup.partition("\n")[0]
-                body = (
-                    named_followup_body(followup) if any(item.instruction == first_line for item in continuations) else followup
-                )
-                known_lines.update(body.splitlines())
-            controls = frozenset(name for item in continuations for name in item.accepted)
-            for line in text.splitlines():
-                name, separator, value = line.partition(": ")
-                if (
-                    separator
-                    and name in declaration.accepted - controls
-                    and line in known_lines
-                    and not pathlib.Path(value).is_file()
-                ):
-                    raise ActionableError(
-                        Check.MISTAKE.explain(f"保持済みの初回入力が再掲されています: {name}"),
-                        next_action="新しい要求と変更した入力だけをpromptへ渡す。参照先の更新は定型継続の名前付き入力で指定する",
-                    )
-
-        if documents and text.lstrip().startswith(("#", "---")):
-            with contextlib.suppress(OSError, UnicodeError):
-                root = str(task_documents.document_plugin_root(documents[0]))
-                body = documents[0].read_text(encoding="utf-8").replace(_PLUGIN_ROOT_VARIABLE, root)
-                candidate = text.replace(_PLUGIN_ROOT_VARIABLE, root)
-                if candidate.strip() == body.strip() and body in launch_prompt:
-                    raise ActionableError(
-                        Check.MISTAKE.explain("保持済みの役割文書が全文再掲されています。配送していません。"),
-                        next_action="今回の指示と新しい入力だけをpromptへ渡す",
-                    )
         if (
             documents
             and documents[0].name == "exec-review.subagent.md"
@@ -193,18 +163,11 @@ def continuation_prompt(
         if contract.instruction == "レビュー指摘の対応をせよ" and name == "レビュー指摘管理表":
             for path in paths:
                 table_inputs.require_repair_decisions(path)
-    for name in (*contract.paths, *contract.references):
-        if name not in params:
-            continue
-        value = params[name]
-        path = pathlib.Path(value)
-        if name in contract.references and not (path.is_absolute() or pathlib.PureWindowsPath(value).is_absolute()):
-            continue
-        if not path.is_absolute() or not path.is_file():
-            raise ActionableError(
-                Check.MISTAKE.explain(f"パス入力{name}を受理できません: {value}"),
-                next_action=f"{name}へ実在するファイルの絶対パスだけを渡す。空白を含むファイル名はそのまま指定する",
-            )
+    for name in contract.paths:
+        if name in params:
+            material_paths(name, params[name])
+    for name in contract.references:
+        check_shown_paths(name, params.get(name, ""))
     if contract.instruction == "再レビューせよ" and documents[0].name == "exec-review.subagent.md":
         _check_review_responses(launch_prompt, documents[0], params["round"], cwd)
         if params.get("対象HEAD", "").strip():

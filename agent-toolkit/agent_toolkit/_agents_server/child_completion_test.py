@@ -13,6 +13,7 @@ from claude_agent_sdk import SystemMessage as SdkSystemMessage
 from agent_toolkit._agents_server import claude, manager, wait_output_tracking
 from agent_toolkit._atk import config
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -53,7 +54,7 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         async with owner._condition:
             await owner._condition.wait_for(lambda: parent.awaiting_auto_resume)
         session_registry.publish("first-child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-        await owner.wait()
+        await manager_conversation.wait(owner)
         async with owner._condition:
             await owner._condition.wait_for(lambda: len(client.queries) == 2 and not parent.awaiting_auto_resume)
 
@@ -68,17 +69,17 @@ async def test_consumed_resume_waits_for_uncollected_child_result(tmp_path, monk
         client.messages.put_nowait(ResultMessage("待機中: second-child"))
         async with owner._condition:
             await owner._condition.wait_for(lambda: parent.pending_result is not None or parent.result_available)
-        shown = await owner.show_session(parent.session_id)
+        shown = await manager_conversation.show(owner, parent.session_id)
         assert shown["status"] == "running" and shown["result_held"]
         assert not parent.result_available
-        assert (await owner.wait())["status"] == "running"
+        assert (await manager_conversation.wait(owner))["status"] == "running"
         assert len(client.queries) == 2
         session_registry.publish("second-child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-        result = await owner.wait()
+        result = await manager_conversation.wait(owner)
         if result["status"] == "running":
             async with owner._condition:
                 await owner._condition.wait_for(lambda: parent.result_available)
-            result = await owner.wait()
+            result = await manager_conversation.wait(owner)
         assert result["status"] == "completed" and result["agent_message"] == "状態: completed\n結果: 全工程を確認した最終結果"
         assert len(client.queries) == 3
         assert not parent.live_child_session_ids and not parent.terminal_child_session_ids

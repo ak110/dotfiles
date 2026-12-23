@@ -17,7 +17,6 @@ import pytest
 from agent_toolkit._agents_server import (
     antigravity,
     backends,
-    cli_turn,
     engine_availability,
     launch_admission,
     session_errors,
@@ -129,20 +128,6 @@ def test_reset_time_reads_days_and_rejects_a_notice_without_units() -> None:
 )
 def test_model_text_that_mentions_the_notice_is_not_a_quota_failure(message: str) -> None:
     assert _quota_session(message).status == "completed"
-
-
-def test_result_contract_failure_reason_names_the_contract_without_the_body() -> None:
-    session = shared_state.SessionState(
-        session_id="conv-1",
-        cwd=".",
-        engine="agy",
-        status="failed",
-        agent_message="途中まで調べた\n最後の出力",
-        error={"resultContract": "状態の行がありません", "nextAction": "形式を直す"},
-    )
-    reason = cli_turn.CliTurnManager.unavailable_reason(session)
-    assert reason == "agyの返却が形式を満たさない: 状態の行がありません"
-    assert not candidate_exclusions.quota_exclusion("agy", reason)
 
 
 def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chunks: list[str]) -> None:

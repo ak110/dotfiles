@@ -10,6 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import resume_waits
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
     AssistantMessage,
@@ -167,7 +168,7 @@ async def test_resumed_turn_is_not_finalized_by_previous_held_deadline(
 
         assert wait_task.done() is False
         assert session.pending_result is None
-        assert (await manager.show_session(session.session_id))["status"] == "running"
+        assert (await manager_conversation.show(manager, session.session_id))["status"] == "running"
         client.finish_turn(ResultMessage("状態: completed\n結果: RESUMED", origin={"kind": "task-notification"}))
         result = await wait_task
 

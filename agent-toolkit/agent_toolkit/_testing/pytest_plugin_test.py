@@ -80,6 +80,9 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
                         raise OSError("保存失敗")
                     path.write_text("complete")
 
+                async def evaluate(self, _script):
+                    return []
+
                 async def screenshot(self, *, path):
                     self.save(path)
 

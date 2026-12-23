@@ -7,7 +7,7 @@ import datetime
 import json
 import logging
 import pathlib
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -87,19 +87,9 @@ class ManagerBase:
         )
         self.stopped_sessions: dict[str, SessionResumeState] = {}
         self._pending_resumes: dict[str, PendingResume] = {}
-        self._service_paused: set[str] = set()
-        self._outgoing_moves: set[str] = set()
-        self.release_by_owner: Callable[[str, session_registry.SessionResolution | None], Awaitable[bool]] | None = None
-        self._recovery_initialized = False
-        self._recovery_targets: set[str] = set()
-        self._recovery_attempts: dict[str, asyncio.Task[SessionState]] = {}
-        self._recovery_errors: dict[str, Exception] = {}
         self._condition = asyncio.Condition()
         self._resume_locks: dict[str, asyncio.Lock] = {}
         self._backends: dict[str, backends.Backend] = {}
-        self._wait_timeouts: dict[str, float] = {}
-        self._heartbeat_task: asyncio.Task[None] | None = None
-        self._auto_resume_task: asyncio.Task[None] | None = None
         self._auto_resume_in_flight: set[str] = set()
         self._retention_timers: dict[str, asyncio.TimerHandle] = {}
         self._resource_release_tasks: dict[str, asyncio.Task[None]] = {}
@@ -140,22 +130,6 @@ class ManagerBase:
         if timer is not None:
             timer.cancel()
 
-    async def save_control_state(self) -> None:
-        if self._status_writer is not None:
-            await self._status_writer.flush_async()
-        else:
-            await asyncio.gather(*(session.drain_registration() for session in tuple(self.sessions.values())))
-
-    async def save_session_state(self, identifiers: set[str]) -> None:
-        if self._status_writer is not None:
-            await self._status_writer.flush_sessions(identifiers)
-        else:
-            await asyncio.gather(*(self.sessions[key].drain_registration() for key in identifiers if key in self.sessions))
-
-    async def refresh_control_heartbeat(self) -> None:
-        if self._status_writer is not None:
-            await self._status_writer.flush_heartbeat()
-
     def _cancel_expiry_on_start(self, session: SessionState, event: LifecycleEvent) -> None:
         """同じsessionで次のturnを始めたら、旧turnの保持期限を取り消す。"""
         if event == "start" and self.sessions.get(session.session_id) is session:
@@ -174,7 +148,7 @@ class ManagerBase:
         """期限通知が指す同じ終了状態だけを解放し、再開後のturnを解放しない。"""
         if self.sessions.get(session.session_id) is not session:
             return
-        if session.reply_start_pending or session.session_id in self._outgoing_moves:
+        if session.reply_start_pending:
             self._retention_timers[session.session_id] = asyncio.get_running_loop().call_later(
                 1.0, self._expire_retained_session, session
             )
@@ -229,19 +203,6 @@ class ManagerBase:
             if isinstance(result, BaseException):
                 raise result
 
-    async def _refresh_heartbeat(self) -> None:
-        assert self._status_writer is not None
-        while True:
-            await asyncio.sleep(status_file.HEARTBEAT_INTERVAL_SECONDS)
-            try:
-                await self._status_writer.flush_async()
-            except OSError:
-                _LOG.exception(
-                    "heartbeatの保存に失敗しました。次回の更新で再試行します: writer=%s sessions=%s",
-                    self._status_writer.path,
-                    sorted(self.sessions),
-                )
-
     def _record_held_reply_undelivered(self, session_id: str, delivery_id: str, stage: str, reason: str) -> None:
         del session_id, delivery_id, stage, reason
 
@@ -267,11 +228,8 @@ class ManagerBase:
             or session.turn_control_lock.locked()
             or session.effort_resuming
             or session.effort_resume_turn is not None
-            or identifier in self._service_paused
-            or identifier in self._outgoing_moves
             or identifier in self._active_sends
             or identifier in self._pending_resumes
-            or identifier in self._recovery_attempts
             or identifier in self._auto_resume_in_flight
             or self.has_held_replies(identifier)
         ):
@@ -282,16 +240,6 @@ class ManagerBase:
             return False
         return (result_projection.elapsed_seconds(session.updated_at) or 0) >= 1 and (
             session.executor_process is None or not session.executor_process.exists()
-        )
-
-    def needs_retention(self) -> bool:
-        return bool(self.expired_sessions or self.stopped_sessions) or any(
-            session.live_child_session_ids
-            or session.terminal
-            and not session.result_delivered
-            or session.executor_process is not None
-            and session.executor_process.exists()
-            for session in self.sessions.values()
         )
 
     def interrupt_abandoned_turn(self, session: SessionState) -> None:
@@ -326,8 +274,6 @@ class ManagerBase:
 
     def _expire_session(self, session_id: str) -> None:
         """期限に到達したsession本体を解放し、再開状態と未回収結果を保持する。"""
-        if session_id in self._outgoing_moves:
-            return
         self._cancel_retention_timer(session_id)
         session = self.sessions.pop(session_id, None)
         if session is not None:

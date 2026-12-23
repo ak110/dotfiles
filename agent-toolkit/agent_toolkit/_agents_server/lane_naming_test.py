@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._agents_server import lane_naming, mcp_tools, result_projection, session_handoff
 from agent_toolkit._atk import lane_records
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, manager_conversation
 from agent_toolkit._testing.agents_server_support import _observed_input_params
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
@@ -77,7 +77,7 @@ async def test_public_start_names_lane_role_from_owner_record_even_with_explicit
     data.update(branch="lane-02", common_dir=lane_records.common(repo), ready=True)
     lane_records.save(record, data)
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "s", "status": "running", "label": "x"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     inputs = {**_observed_input_params("exec.subagent.md", tmp_path), "所有登録": str(record)}
     inputs["レーン識別子"] = "lane-20261201-100000-001"
     inputs["統合先worktree"] = str(repo)
@@ -106,7 +106,7 @@ async def test_public_delegate_in_lane_worktree_keeps_the_given_name_with_the_la
     else:
         worktree.mkdir()
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "s", "status": "running", "label": "x"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     await mcp_tools.start(str(worktree), mode="delegate", prompt="実装する", model_type="execute", label=given)
     assert manager.start.await_args.kwargs["label"] == expected
 

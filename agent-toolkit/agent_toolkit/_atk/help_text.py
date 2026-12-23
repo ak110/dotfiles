@@ -303,7 +303,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents start": {
         "summary": "MCPツールstartと同じ操作で委譲先を起動する",
-        "description": "MCPツールstartと同じ操作で委譲先を起動する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先を起動できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`start`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。結果は`atk agents wait`で受け取る。\n前提: 引数の定義は`--schema`で確かめる。呼出元のセッションと管理領域は、MCPの転送プロセスと同じ規則で、このCLIの環境と配布物から決まる。管理サービスが起動していなければ実行しない。\n復元・後始末: 応答を失ったときは再発行せず、`atk agents list`で起動の有無を確かめる。",
+        "description": "MCPツールstartと同じ操作で委譲先を起動する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先を起動できるようにする。\n利用場面: MCPの接続を失ったか、MCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`start`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。結果は`atk agents wait`で受け取る。\n前提: 引数の定義は`--schema`で確かめる。呼出元のセッションは、MCPと同じ規則で、このCLIの環境から決まる。\n復元・後始末: 応答を失ったときは再発行せず、`atk agents list`で起動の有無を確かめる。",
         "epilog": "実行例:\n\n  atk agents start --schema\n  atk agents start --arguments-file /abs/start.json",
     },
     "atk agents start-submit": {
@@ -318,17 +318,17 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk agents send-message": {
         "summary": "MCPツールsend_messageと同じ操作で委譲先へ追送する",
-        "description": "MCPツールsend_messageと同じ操作で委譲先へ追送する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先へ指示を送れるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`send_message`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。呼出元のセッションと管理領域は、MCPの転送プロセスと同じ規則で決まる。\n復元・後始末: 配送の成否が未確定と表示されたときは、`atk agents show <session_id> --delivery-id <delivery_id>`で配送結果を確かめ、未配送なら同じ宛先・本文に同じ`delivery_id`を付けて出し直す。",
+        "description": "MCPツールsend_messageと同じ操作で委譲先へ追送する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先へ指示を送れるようにする。\n利用場面: MCPの接続を失ったか、MCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`send_message`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。呼出元のセッションは、MCPと同じ規則で決まる。\n復元・後始末: 配送の成否が未確定と表示されたときは、`atk agents show <session_id> --delivery-id <delivery_id>`で配送結果を確かめ、未配送なら同じ宛先・本文に同じ`delivery_id`を付けて出し直す。",
         "epilog": "実行例:\n\n  atk agents send-message --arguments-file /abs/message.json",
     },
     "atk agents kill": {
         "summary": "MCPツールkillと同じ操作で実行中turnを中断する",
-        "description": "MCPツールkillと同じ操作で実行中turnを中断する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先の実行中turnを中断できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`kill`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 中断した担当の結果は`atk agents wait`で受け取る。",
+        "description": "MCPツールkillと同じ操作で実行中turnを中断する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先の実行中turnを中断できるようにする。\n利用場面: MCPの接続を失ったか、MCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`kill`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 中断した担当の結果は`atk agents wait`で受け取る。",
         "epilog": '実行例:\n\n  atk agents kill --arguments=\'{"session_id": "<session_id>"}\'',
     },
     "atk agents stop": {
         "summary": "MCPツールstopと同じ操作で終了済みsessionを破棄する",
-        "description": "MCPツールstopと同じ操作で終了済みsessionを破棄する。\n\n目的: agents_serverのMCPにつながらない間も、終了済みの委譲sessionを破棄できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`stop`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 破棄したsessionは継続できず、未受領の終了結果も破棄される。結果は先に`atk agents wait`で受け取る。",
+        "description": "MCPツールstopと同じ操作で終了済みsessionを破棄する。\n\n目的: agents_serverのMCPにつながらない間も、終了済みの委譲sessionを破棄できるようにする。\n利用場面: MCPの接続を失ったか、MCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`stop`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 破棄したsessionは継続できず、未受領の終了結果も破棄される。結果は先に`atk agents wait`で受け取る。",
         "epilog": '実行例:\n\n  atk agents stop --arguments=\'{"session_id": "<session_id>"}\'',
     },
     "atk agents transfer-ownership": {
@@ -429,10 +429,9 @@ HELP["atk agents"]["description"] += (
     "操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、"
     "表示前の確認はsend_to_user_preflight、"
     "セッションの圧縮の予約はcompact_conversation、同一セッションへの変更反映予約はapply_runtime_changesを使う。"
-    "`handoff_from`で一時操作を引き継いだ子の通知・終了結果はcollect_handoffで回収する（所有を引き取った子は対象外）。"
     "終了した前任の子や孫の所有の引き取りはtransfer_ownershipで行う。"
     "これらはMCPにつながっているセッションそのものに作用するため、CLIから実行できない。"
-    "CLIはwaitで自分が起動した子と所有を引き取った子の待機・回収、notifyで委譲元への通知、"
+    "CLIはwaitで自分が起動した子と、引き継いだか引き取った子の待機・回収、notifyで委譲元への通知、"
     "listで一覧、showで詳細、logsで記録を表示する。"
 )
 HELP["atk worktree-stash save"]["description"] += (

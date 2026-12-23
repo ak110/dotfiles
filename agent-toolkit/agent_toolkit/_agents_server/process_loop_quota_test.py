@@ -40,7 +40,7 @@ from agent_toolkit._atk.loop import children, orchestrator_status, runner, super
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import quota_failure, state_paths, usage_settings
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.status_file_checkpoints import StartedBackend
@@ -182,7 +182,6 @@ class _ServedOps(FakeOps):
         self.server = server
         self.real = runner.AgentsOperations(tmp_path / "supervisor")
         monkeypatch.setattr(children, "atk", server.atk)
-        monkeypatch.setattr(children, "ensure_service", lambda _session_id: None)
         self.server_start = self._serve
         self.served: dict[str, str] = {}
         """起動の鍵から、実際のagents_serverが起動した会話ID。  pyfltr: allow-comment"""
@@ -212,8 +211,8 @@ async def _served(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", models)
     monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
     async with server_manager.AgentsServerManager() as manager:
-        await manager.activate_async()
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.activate(manager)
+        manager_conversation.use(monkeypatch, manager)
         server = _Server(manager, asyncio.get_running_loop(), tmp_path)
         try:
             yield server, _ServedOps(tmp_path, server, monkeypatch)

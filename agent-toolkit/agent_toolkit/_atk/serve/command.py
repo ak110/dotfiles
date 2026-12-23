@@ -44,7 +44,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--published-branch", choices=("develop", "master"), help="--publishedの配布経路")
     parser.add_argument("--skip-serve", action="store_true", help="atk serveが未導入のホストでversionsの対象から外す")
     parser.add_argument(
-        "--skip-agents-server", action="store_true", help="agents_serverが未導入のホストでversionsの対象から外す"
+        "--skip-agents-server",
+        action="store_true",
+        help="versionsの表示から、agents_serverの行と残っている古い管理サービスの行を省く",
     )
     parser.add_argument("--comparison-json", action="store_true", help=argparse.SUPPRESS)
     parser.set_defaults(serve_parser=parser)
@@ -92,7 +94,7 @@ def dispatch(
     if args.follow:
         args.serve_parser.error("--followは`atk serve logs`で指定してください。")
     try:
-        serve_cli.run(host=args.host, port=args.port, home=home, agent_listing=agent_listing, agents_version=agents_version)
+        serve_cli.run(host=args.host, port=args.port, home=home, agent_listing=agent_listing)
     except ValueError as error:
         _cli_support.report_rejected(args, error)
         return 1

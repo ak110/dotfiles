@@ -19,7 +19,7 @@ from claude_agent_sdk._internal.message_parser import parse_message
 from agent_toolkit._agents_server import claude, manager, result_contract, resume_waits, state
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import host_homes
-from agent_toolkit._testing import late_descendant, limit_policies
+from agent_toolkit._testing import late_descendant, limit_policies, manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeBackend,
@@ -60,9 +60,9 @@ async def test_started_claude_keeps_wait_target_despite_stage_model_change(
             cli.messages.put_nowait(ResultMessage("API Error: 429", is_error=True, api_error_status=429))
         else:
             cli.messages.put_nowait(_retry())
-        owner._wait_timeouts["main"] = 5
+        manager_conversation.WAIT_SECONDS[owner] = 5
         if route in {"changed", "result"} and kind == "seven_day_overage_included":
-            result = await owner.wait()
+            result = await manager_conversation.wait(owner)
             assert result["status"] == "failed", result
             assert result["error"]["configuredModelChanged"] is True
             assert "handoff_from" in result["next_action"]
@@ -77,11 +77,11 @@ async def test_started_claude_keeps_wait_target_despite_stage_model_change(
                 session = owner.sessions[started["session_id"]]
                 assert session.usage_limit is not None
                 assert resume_waits.resume_on_usage_recovery(session, session.usage_limit)
-                await owner.activate_async()
+                manager_conversation.activate(owner)
                 while not resumed.queries:
                     await asyncio.sleep(0.01)
                 resumed.messages.put_nowait(ResultMessage("状態: completed\n結果: 再開後の結果"))
-                result = await owner.wait()
+                result = await manager_conversation.wait(owner)
                 assert result["status"] == "completed" and result["session_id"] == started["session_id"]
             elif route == "changed":
                 stopped = await owner.kill(started["session_id"], timeout=5)
@@ -176,7 +176,7 @@ def _limit(kind: str) -> Any:
 
 async def _wait_reason(owner: manager.AgentsServerManager, session_id: str) -> dict[str, Any]:
     while True:
-        shown = await owner.show_session(session_id)
+        shown = await manager_conversation.show(owner, session_id)
         if shown.get("api_error"):
             return shown
         await asyncio.sleep(0.01)
@@ -226,7 +226,7 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
         if model_type == "review":
             install_backend(owner, "codex", FakeBackend(owner.sessions, "codex"))
         started = await owner.start(model_type, "作業を継続する", str(tmp_path))
-        await owner.activate_async()
+        manager_conversation.activate(owner)
         session_id = started["session_id"]
         assert owner.sessions[session_id].claude_connection == "credits"
         initial.messages.put_nowait(ResultMessage("Credit balance is too low", is_error=True, api_error_status=400))
@@ -307,7 +307,7 @@ async def test_weekly_retry_continues_same_session_on_api(
     ):
         install_backend(owner, "claude", backend)
         started = await owner.start("claude:opus/medium", "残る作業を完遂する", str(tmp_path), launch_kind=launch_kind)
-        await owner.activate_async()
+        manager_conversation.activate(owner)
         session_id = started["session_id"]
         if source == "record":
             record = host_homes.claude_config_dir() / "projects" / "fixture" / f"{session_id}.jsonl"
@@ -339,8 +339,8 @@ async def test_weekly_retry_continues_same_session_on_api(
         assert owner.sessions[session_id].claude_connection == "payg"
         completed = "状態: completed\n結果: APIで残る作業を完了した"
         resumed.messages.put_nowait(ResultMessage(completed))
-        owner._wait_timeouts["main"] = 5
-        result = await owner.wait()
+        manager_conversation.WAIT_SECONDS[owner] = 5
+        result = await manager_conversation.wait(owner)
         assert (result["session_id"], result["agent_message"]) == (session_id, completed)
 
 
@@ -402,11 +402,11 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
             await asyncio.sleep(0)
         assert (await owner.send_message(session.session_id, followup))["delivery"] == "steered"
         assert len(clients[0].queries) == 2
-        await owner.activate_async()
+        manager_conversation.activate(owner)
         clients[0].messages.put_nowait(_limit("seven_day"))
         clients[0].messages.put_nowait(_retry())
-        owner._wait_timeouts["main"] = 5
-        result = await owner.wait()
+        manager_conversation.WAIT_SECONDS[owner] = 5
+        result = await manager_conversation.wait(owner)
         assert len(clients) == 2
         assert clients[0].disconnected
         resumed = clients[1]
@@ -478,7 +478,7 @@ async def test_unclassified_retry_is_published_and_cleared_on_response(
                 }
             )
         )
-        while (await owner.show_session(started["session_id"])).get("api_error"):
+        while (await manager_conversation.show(owner, started["session_id"])).get("api_error"):
             await asyncio.sleep(0.01)
         assert not cli.disconnected
 
@@ -533,12 +533,12 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
     ):
         install_backend(owner, "claude", backend)
         started = await owner.start("claude:opus/medium", "処理", str(tmp_path))
-        await owner.activate_async()
+        manager_conversation.activate(owner)
         cli.messages.put_nowait(_limit("seven_day"))
         cli.messages.put_nowait(_retry())
         await connect_started.wait()
         if switch_fails:
-            owner._wait_timeouts["main"] = math.inf
+            manager_conversation.WAIT_SECONDS[owner] = math.inf
             session = owner.sessions[started["session_id"]]
             terminal_during_init_log: list[bool] = []
             original_public = claude._InitializationDiagnostic.public_async
@@ -549,7 +549,7 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
 
             monkeypatch.setattr(claude._InitializationDiagnostic, "public_async", inspect_during_init_log)
             release_connect.set()
-            result = await owner.wait()
+            result = await manager_conversation.wait(owner)
             assert terminal_during_init_log == [False]
             assert result["status"] == "failed"
             assert "初期化失敗" in result["error"]["message"]
@@ -636,7 +636,7 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
     ):
         install_backend(owner, "claude", backend)
         started = await owner.start("claude:opus/medium", "作業を継続する", str(tmp_path))
-        await owner.activate_async()
+        manager_conversation.activate(owner)
         session = owner.sessions[started["session_id"]]
         initial.messages.put_nowait(ResultMessage("Credit balance is too low", is_error=True, api_error_status=400))
         while not sleeping.queries:
@@ -647,7 +647,7 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
         while not checks:
             await asyncio.sleep(0.01)
         assert session.usage_limit_resume_at is not None
-        assert (await owner.show_session(session.session_id))["api_error"]["limit_type"] == limit_type
+        assert (await manager_conversation.show(owner, session.session_id))["api_error"]["limit_type"] == limit_type
         sleeping.messages.put_nowait(_retry())
         while len(checks) < 2:
             await asyncio.sleep(0.01)

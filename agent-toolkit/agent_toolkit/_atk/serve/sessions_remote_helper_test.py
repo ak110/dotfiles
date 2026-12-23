@@ -739,7 +739,7 @@ async def test_search_retries_only_timed_out_records_and_keeps_other_matches(tmp
 async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, caplog, rpc, failure, status, kind):
     helper = _load_remote_helper()
 
-    def read(_path, *, compress=None):
+    def read(_path, **_options):
         raise failure("診断対照 token=synthetic-test-value")
 
     monkeypatch.setattr(helper, "_read_payload", read)

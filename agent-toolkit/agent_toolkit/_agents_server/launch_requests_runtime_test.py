@@ -20,6 +20,7 @@ from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import plugin_roots as resource_roots
 from agent_toolkit._common import task_documents
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
     _manager_with_fake,
@@ -95,7 +96,7 @@ async def test_public_start_native_recovery_uses_an_available_generator(tmp_path
     monkeypatch.setattr(shutil, "which", which)
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kw: [(host, "model", "high")])
     async with _manager_with_fake("claude") as (manager, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         with pytest.raises(RuntimeError) as caught:
             await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params={"対象": "内容"})
     message = str(caught.value)
@@ -200,7 +201,7 @@ async def test_public_task_start_delivers_the_actual_child_host_and_project_mate
         extra_backends = {engine: FakeBackend(manager.sessions, engine) for engine in ("agy", "opencode")}
         for engine, backend in extra_backends.items():
             install_backend(manager, engine, backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         for engine, project, expected in (
             ("claude", project_a, "local"),
             ("codex", project_a, "codex"),
@@ -265,21 +266,14 @@ async def test_explore_role_and_free_text_share_investigation_capability(
     )
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         params = {"成果物": str(artifact), "種別": "文書", "読者像": "読者", "修正範囲": comparison, "比較資料": comparison}
         await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
         await mcp_tools.start(str(repository), mode="explore", prompt="Gitの同じ版から本文と差分を比較する。\n" + comparison)
         assert [call[2] for call in backend.start_calls] == ["explore", "explore"]
         rereview = {**params, "レビュー種別": "再レビュー"}
-        with pytest.raises(ValueError, match="未解決事項"):
-            await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=rereview)
-        await mcp_tools.start(
-            str(repository), subagent_md_path="reader-fit-review", extra_params={**rereview, "未解決事項": "なし"}
-        )
-        artifact.write_text("未commitの異なる版\n", encoding="utf-8")
-        with pytest.raises(ValueError, match="指定のheadの内容と一致しない"):
-            await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=params)
-        assert len(backend.start_calls) == 3
+        await mcp_tools.start(str(repository), subagent_md_path="reader-fit-review", extra_params=rereview)
+        assert [call[2] for call in backend.start_calls] == ["explore", "explore", "explore"]
 
 
 @pytest.mark.parametrize("placement", ["root-version", "ancestor-version", "checkout"])

@@ -10,6 +10,7 @@ import pytest
 from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._common import plugin_roots, startup_documents, task_documents
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import _manager_with_fake, _observed_input_params, _recording_candidates
 from agent_toolkit._testing.launch_requests_support import _prepare_exec_review_plan
 
@@ -51,7 +52,7 @@ async def _delivered(
     contract.write_text("# 全体作業契約\n目的: 起動時の配送の検証\n", encoding="utf-8")
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         await mcp_tools.start(
             str(tmp_path),
             subagent_md_path=role,

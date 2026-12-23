@@ -26,19 +26,15 @@ from agent_toolkit._agents_server import (
     status_file,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import registry_forwarding, service_alive, session_registry, state_paths
+from agent_toolkit._common import publication_identity, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
-    ThreadReadBackend,
-    _complete,
     _install_backend,
     _manager_with_fake,
-    _publish_orphaned_codex,
-    _show_through_tool,
     exited_process_identity,
 )
+from agent_toolkit._testing.service_index_support import OldRegistry, hold_alive, own_as
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -79,52 +75,10 @@ async def test_close_publishes_running_session_as_interrupted_for_restart(
         assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "root-session"}, state_root=tmp_path) == 0
 
         async with _manager_with_fake(engine) as (restarted, backend):
-            assert (await _show_through_tool(monkeypatch, restarted, session_id))["status"] == "interrupted"
             response = await restarted.send_message(session_id, "続行")
             assert response["delivery"] == "reply_started"
             assert backend.resume_calls == [session_id]
             await restarted.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("turn_id", "turns", "status"),
-    [
-        ("turn-2", [("turn-1", "completed"), ("turn-2", "interrupted")], "interrupted"),
-        ("turn-1", [("turn-1", "completed")], "completed"),
-        (None, [("turn-1", "completed"), ("turn-2", "interrupted")], "running"),
-    ],
-    ids=["recorded-turn", "single-turn", "legacy-record-all-terminal"],
-)
-async def test_orphaned_codex_record_is_taken_over_when_turn_has_ended(
-    turn_id: str | None,
-    turns: list[tuple[str, str]],
-    status: str,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    session_id = "01a0f920-43f0-7cb3-b1e6-e06cd9bb7cad"
-    _publish_orphaned_codex(monkeypatch, tmp_path, session_id, turn_id)
-    async with server_manager.AgentsServerManager(None) as manager:
-        backend = ThreadReadBackend(manager.sessions, turns)
-        _install_backend(manager, "codex", backend)
-
-        if turn_id is None:
-            with pytest.raises(ActionableError, match="still running"):
-                await _show_through_tool(monkeypatch, manager, session_id)
-            resolution = session_registry.resolve(session_id)
-            assert resolution.state is session_registry.Resolution.RUNNING
-            assert not backend.resume_calls
-            return
-        assert (await _show_through_tool(monkeypatch, manager, session_id))["status"] == status
-        resolution = session_registry.resolve(session_id)
-        assert resolution.state is session_registry.Resolution.TERMINAL
-        assert resolution.resume_info is not None and resolution.resume_info.status == status
-
-        response = await manager.send_message(session_id, "続行")
-        assert response["delivery"] == "reply_started"
-        assert backend.resume_calls == [session_id]
-        await manager.close()
 
 
 _ORPHANED_SESSION_ID = "a0278936-c56f-4a22-9f34-2a5683019a57"
@@ -164,7 +118,7 @@ def test_cli_list_projects_interruption_without_publishing_it(
     writer = session_registry.owner_process()
     assert writer is not None
     if projection == "legacy-aggregate":
-        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+        registry = OldRegistry(tmp_path / "services" / "agents-server")
         registry.reserve("fixture", tmp_path, "2.355.0.13619")
         registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(writer.pid))
     writer_alive = projection == "direct"
@@ -217,8 +171,8 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
         ended = session_registry.ProcessIdentity(ended.pid, ended.create_time, "linux:fixture:987")
     owner = session_registry.owner_process()
     assert owner is not None
-    prior_owner = registry_forwarding.PublicationIdentity(ended, "old-server", None)
-    with registry_forwarding.bind(None, owner=prior_owner):
+    prior_owner = publication_identity.PublicationIdentity(ended, "old-server")
+    with publication_identity.CURRENT.set(prior_owner):
         _publish_record_with_processes(monkeypatch, tmp_path, "claude", (ended, ended), root="old-owner-root")
     with contextlib.ExitStack() as marks:
         async with server_manager.AgentsServerManager(None) as manager:
@@ -228,7 +182,7 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
                 if race == "claim":
                     assert session_registry.claim_resume(_ORPHANED_SESSION_ID, 2)
                 elif race == "next-turn" or race == "executor":
-                    with registry_forwarding.bind(None):
+                    with publication_identity.CURRENT.set(None):
                         session_registry.publish(
                             _ORPHANED_SESSION_ID,
                             state=session_registry.PublicationState.PENDING_RUNNING,
@@ -239,7 +193,7 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
                         )
                 elif race in ("writer", "legacy-aggregate"):
                     if race == "legacy-aggregate":
-                        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+                        registry = OldRegistry(tmp_path / "services" / "agents-server")
                         registry.reserve("fixture", tmp_path, "2.355.0.13619")
                         registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(owner.pid))
                     directory = shared_layout.status_directory("old-owner-root")
@@ -255,13 +209,11 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
                         encoding="utf-8",
                     )
                 elif race == "marker":
-                    marks.enter_context(
-                        service_alive.hold(tmp_path / "services" / "agents-server-isolated-test", f"{ended.pid}:987")
-                    )
+                    marks.enter_context(hold_alive(tmp_path / "services" / "agents-server-isolated-test", f"{ended.pid}:987"))
                 return release(identifier, **kwargs)
 
             monkeypatch.setattr(session_registry, "release", before_release)
-            with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(owner, "new-server", None)):
+            with publication_identity.CURRENT.set(publication_identity.PublicationIdentity(owner, "new-server")):
                 if race in (None, "legacy-aggregate"):
                     assert await manager.stop(_ORPHANED_SESSION_ID) == {}
                 else:
@@ -306,24 +258,6 @@ async def test_record_whose_owner_and_executor_exited_is_interrupted_on_every_pa
         assert any(f"終了したsession/thread: {_ORPHANED_SESSION_ID}" in prompt for prompt in parent_backend.prompts)
         await parent_manager.close()
 
-        async with server_manager.AgentsServerManager(None) as manager:
-            backend = ThreadReadBackend(manager.sessions, None) if engine == "codex" else FakeBackend(manager.sessions, engine)
-            _install_backend(manager, engine, backend)
-
-            shown = await _show_through_tool(monkeypatch, manager, _ORPHANED_SESSION_ID)
-            assert shown["status"] == "interrupted"
-            assert shown["error"]["interruptionReason"] == session_registry.OWNER_PROCESSES_EXITED
-            published = json.loads(record.read_text(encoding="utf-8"))
-            assert published["terminal"] is True and published["status"] == "interrupted"
-            assert published["interruption"] == session_registry.OWNER_PROCESSES_EXITED
-
-            response = await manager.send_message(_ORPHANED_SESSION_ID, "続行")
-            assert response["delivery"] == "reply_started"
-            assert backend.resume_calls == [_ORPHANED_SESSION_ID]
-            if isinstance(backend, ThreadReadBackend):
-                assert not backend.read_calls
-            await manager.close()
-
 
 @pytest.mark.asyncio
 async def test_record_with_a_live_recorded_process_keeps_running_on_every_path(
@@ -354,9 +288,6 @@ async def test_record_with_a_live_recorded_process_keeps_running_on_every_path(
         async with server_manager.AgentsServerManager(None) as manager:
             backend = FakeBackend(manager.sessions, "claude")
             _install_backend(manager, "claude", backend)
-            shown = await _show_through_tool(monkeypatch, manager, _ORPHANED_SESSION_ID)
-            assert shown["status"] == "running"
-            assert shown["ownership"] == "owner_lost"
             with pytest.raises(ValueError, match="error.recovery=owner_lost"):
                 await manager.send_message(_ORPHANED_SESSION_ID, "続行")
             assert session_registry.resolve(_ORPHANED_SESSION_ID).state is session_registry.Resolution.RUNNING
@@ -379,7 +310,7 @@ def _record_dead_server_diagnostics(tmp_path: pathlib.Path) -> pathlib.Path:
 
 def _publish_dead_owner_record(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", _DEAD_SERVER)
+    own_as(monkeypatch, _DEAD_SERVER)
     session_registry.publish(
         _ORPHANED_SESSION_ID,
         state=session_registry.PublicationState.PENDING_RUNNING,
@@ -389,7 +320,7 @@ def _publish_dead_owner_record(monkeypatch: pytest.MonkeyPatch, tmp_path: pathli
         processes=(exited_process_identity(), exited_process_identity()),
         launch_info=session_registry.LaunchInfo(label="worker", prompt="作業する"),
     )
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", _NEXT_SERVER)
+    own_as(monkeypatch, _NEXT_SERVER)
 
 
 def _cli_show(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
@@ -398,9 +329,8 @@ def _cli_show(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     return json.loads(capsys.readouterr().out)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
-async def test_interrupted_show_references_server_diagnostics(
+def test_interrupted_show_references_server_diagnostics(
     engine: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     diagnostics_path = _record_dead_server_diagnostics(tmp_path)
@@ -417,18 +347,9 @@ async def test_interrupted_show_references_server_diagnostics(
     assert {key: by_cli["diagnostics"][key] for key in expected} == expected
     assert f"sed -n '1,200p' -- {diagnostics_path}" in by_cli["diagnostics"]["next_action"]
 
-    async with server_manager.AgentsServerManager(None) as manager:
-        backend = ThreadReadBackend(manager.sessions, None) if engine == "codex" else FakeBackend(manager.sessions, engine)
-        _install_backend(manager, engine, backend)
-        by_mcp = (await _show_through_tool(monkeypatch, manager, _ORPHANED_SESSION_ID))["error"]
-        assert by_mcp["interruptionReason"] == session_registry.OWNER_PROCESSES_EXITED
-        assert {key: by_mcp["diagnostics"][key] for key in expected} == expected
-        await manager.close()
 
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
-async def test_interrupted_turn_reference_survives_resume_and_release(
+def test_interrupted_turn_reference_survives_resume_and_release(
     engine: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     diagnostics_path = _record_dead_server_diagnostics(tmp_path)
@@ -445,42 +366,30 @@ async def test_interrupted_turn_reference_survives_resume_and_release(
             for turn in turns
         ]
 
-    async with server_manager.AgentsServerManager(None) as manager:
-        backend = ThreadReadBackend(manager.sessions, None) if engine == "codex" else FakeBackend(manager.sessions, engine)
-        backend.publish_registry = True
-        _install_backend(manager, engine, backend)
-        await _show_through_tool(monkeypatch, manager, _ORPHANED_SESSION_ID)
-        response = await manager.send_message(_ORPHANED_SESSION_ID, "続行")
-        assert response["delivery"] == "reply_started"
-        resumed = manager.sessions[_ORPHANED_SESSION_ID]
-        await resumed.drain_registration()
-        assert session_registry.resolve(_ORPHANED_SESSION_ID).server_instance == _NEXT_SERVER
+    def publish(status: str, turn_seq: int, **options: Any) -> None:
+        session_registry.publish(
+            _ORPHANED_SESSION_ID,
+            state=session_registry.PublicationState.from_status(status, result_available=status != "running"),
+            engine=engine,
+            cwd=str(tmp_path),
+            turn_seq=turn_seq,
+            **options,
+        )
 
-        shown = await _show_through_tool(monkeypatch, manager, _ORPHANED_SESSION_ID)
-        assert summary(shown["interrupted_turns"]) == expected
-        assert shown["interrupted_turns"][0]["diagnostics"]["path"] == str(diagnostics_path)
-        assert summary(_cli_show(capsys)["interrupted_turns"]) == expected
-
-        _complete(resumed, message="再開後の結果")
-        resumed.touch()
-        await resumed.drain_registration()
-        await manager.stop(_ORPHANED_SESSION_ID)
-        assert session_registry.resolve(_ORPHANED_SESSION_ID).state is session_registry.Resolution.RELEASED
-        assert summary(_cli_show(capsys)["interrupted_turns"]) == expected
-
-        async with server_manager.AgentsServerManager(None) as restarted:
-            restored = await _show_through_tool(monkeypatch, restarted, _ORPHANED_SESSION_ID)
-            assert summary(restored["interrupted_turns"]) == expected
-            assert restored["interrupted_turns"][0]["diagnostics"]["path"] == str(diagnostics_path)
-            await manager.close()
-            await restarted.close()
+    publish("interrupted", 2, interruption=session_registry.OWNER_PROCESSES_EXITED, preserve_server_instance=True)
+    publish("running", 3)
+    assert session_registry.resolve(_ORPHANED_SESSION_ID).server_instance == _NEXT_SERVER
+    publish("completed", 3)
+    shown = _cli_show(capsys)["interrupted_turns"]
+    assert summary(shown) == expected and shown[0]["diagnostics"]["path"] == str(diagnostics_path)
+    assert session_registry.release(_ORPHANED_SESSION_ID, reason="stopped")
+    assert summary(_cli_show(capsys)["interrupted_turns"]) == expected
 
 
-@pytest.mark.asyncio
-async def test_legacy_interruption_reports_not_collected(
+def test_legacy_interruption_reports_not_collected(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", None)
+    own_as(monkeypatch, None)
     _publish_record_with_processes(monkeypatch, tmp_path, "claude", (exited_process_identity(),))
     legacy = _cli_show(capsys)["error"]["diagnostics"]
     assert legacy["status"] == "not_collected"
@@ -505,7 +414,6 @@ async def test_force_kill_finalizes_dead_executor_record_with_live_shared_server
     async with _manager_with_fake("claude") as (manager, backend):
         response = await manager.kill(_ORPHANED_SESSION_ID, force=True)
         assert response["status"] == "interrupted"
-        assert (await manager.show_session(_ORPHANED_SESSION_ID))["status"] == "interrupted"
         assert (await manager.send_message(_ORPHANED_SESSION_ID, "続行"))["delivery"] == "reply_started"
         assert backend.resume_calls == [_ORPHANED_SESSION_ID]
         assert owner.exists()
@@ -515,8 +423,8 @@ async def test_force_kill_finalizes_dead_executor_record_with_live_shared_server
 @pytest.mark.parametrize("terminal", [False, True])
 async def test_stop_after_kill_of_exited_generation(tmp_path: pathlib.Path, terminal: bool) -> None:
     ended = exited_process_identity()
-    prior = registry_forwarding.PublicationIdentity(ended, "old-server", None)
-    with registry_forwarding.bind(None, owner=prior):
+    prior = publication_identity.PublicationIdentity(ended, "old-server")
+    with publication_identity.CURRENT.set(prior):
         session_registry.publish(
             _ORPHANED_SESSION_ID,
             state=(
@@ -529,8 +437,8 @@ async def test_stop_after_kill_of_exited_generation(tmp_path: pathlib.Path, term
             turn_seq=2,
             processes=(ended, ended),
         )
-    identity = registry_forwarding.PublicationIdentity(session_registry.owner_process(), "new-server", None)
-    with registry_forwarding.bind(None, owner=identity):
+    identity = publication_identity.PublicationIdentity(session_registry.owner_process(), "new-server")
+    with publication_identity.CURRENT.set(identity):
         async with server_manager.AgentsServerManager(None) as manager:
             response = await manager.kill(_ORPHANED_SESSION_ID)
             assert response["status"] == ("completed" if terminal else "interrupted")

@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import backends, engine_availability, manager, state
 from agent_toolkit._agents_server.codex_protocol import AppServerError, StartCandidateUnavailable
-from agent_toolkit._common import codex_models, session_registry
+from agent_toolkit._common import codex_models
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
 
@@ -102,35 +102,6 @@ async def test_start_exception_only_advances_cli_candidates(
             with pytest.raises(RuntimeError, match="開始境界の失敗"):
                 await owner.start(candidates, "調査", str(tmp_path))
             assert not fallback.start_calls
-
-
-@pytest.mark.parametrize("engine", ["claude", "codex", "agy", "opencode"])
-@pytest.mark.asyncio
-async def test_orphan_takeover_only_publishes_confirmed_codex_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, engine: str
-) -> None:
-    identifier = "a0278936-c56f-4a22-9f34-2a5683019a57"
-    session_registry.publish(
-        identifier,
-        state=session_registry.PublicationState.PENDING_RUNNING,
-        engine=engine,
-        cwd=str(tmp_path),
-        turn_seq=3,
-        turn_id="turn-1",
-    )
-    async with manager.AgentsServerManager(None) as owner:
-        backend = owner._backend(engine)  # noqa: SLF001
-        read_turns = AsyncMock(return_value=[("turn-1", "completed")])
-        monkeypatch.setattr(backend, "read_thread_turns", read_turns, raising=False)
-        await owner.take_over_orphaned_session(identifier)
-        resolution = session_registry.resolve(identifier)
-        if engine == "codex":
-            assert resolution.state is session_registry.Resolution.TERMINAL
-            assert (await owner.show_session(identifier))["status"] == "completed"
-            read_turns.assert_awaited_once_with(identifier)
-        else:
-            assert resolution.state is session_registry.Resolution.RUNNING
-            read_turns.assert_not_awaited()
 
 
 @pytest.mark.asyncio

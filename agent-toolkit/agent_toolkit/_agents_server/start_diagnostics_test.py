@@ -10,7 +10,7 @@ from mcp.types import CallToolResult
 from agent_toolkit._agents_server import antigravity, codex, launch_requests, manager, mcp_tools
 from agent_toolkit._common import display_time, unavailable_candidates
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, manager_conversation
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -29,7 +29,7 @@ async def test_public_start_agy_missing_cli(tmp_path: pathlib.Path, monkeypatch:
     _missing_agy(monkeypatch)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "agy:gemini-test/medium")
     async with manager.AgentsServerManager(None) as current:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         with pytest.raises(ToolError) as error:
             await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
         reason, action = str(error.value).split(NEXT_ACTION_PREFIX, 1)
@@ -81,7 +81,7 @@ async def test_public_start_usage_limit_and_mixed_causes(
 
         monkeypatch.setattr(limited, "_ensure_client", ensure_client)
         agents_server_support.install_backend(current, "codex", limited)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         with pytest.raises(ToolError) as error:
             await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
         reason, action = str(error.value).split(NEXT_ACTION_PREFIX, 1)
@@ -128,7 +128,7 @@ async def test_public_start_unknown_reason_is_not_a_retry_or_authentication_diag
 
         monkeypatch.setattr(backend, "start", fail)
         agents_server_support.install_backend(current, "agy", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         with pytest.raises(ToolError) as error:
             await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
         reason, action = str(error.value).split(NEXT_ACTION_PREFIX, 1)
@@ -150,7 +150,7 @@ async def test_public_start_preserves_successful_fallback_and_prelaunch_denial(
     async with manager.AgentsServerManager(None) as current:
         selected = agents_server_support.OutputObservedBackend(current.sessions, "claude", current._condition)
         agents_server_support.install_backend(current, "claude", selected)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         if denied:
 
             async def reject(_cwd: str, **_kwargs: Any) -> None:

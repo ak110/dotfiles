@@ -7,16 +7,15 @@ import datetime
 import functools
 import logging
 import pathlib
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
-from typing import cast
+from collections.abc import AsyncGenerator, Mapping
 
 from agent_toolkit._agents_server import (
     backends,
     engine_availability,
     launch_models,
     launch_requests,
+    manager_resume,
     manager_types,
-    manager_wait,
     peer_sessions,
     session_handoff,
     state,
@@ -37,7 +36,6 @@ from agent_toolkit._agents_server.session_errors import (
     attach_start_failure,
     confirm_before_creation,
     mark_start_not_created,
-    start_not_created_evidence,
 )
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import candidate_exclusions, lane_workers
@@ -51,24 +49,11 @@ from agent_toolkit._common import (
     task_documents,
     unavailable_candidates,
 )
-from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
-START_RESOURCE_GUARD: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
-    "START_RESOURCE_GUARD", default=None
-)
-HANDOFF_RESERVE: contextvars.ContextVar[Callable[[str], Awaitable[None]] | None] = contextvars.ContextVar(
-    "HANDOFF_RESERVE", default=None
-)
-HANDOFF_FINISH: contextvars.ContextVar[Callable[[manager_types.HandoffOutcome], Awaitable[None]] | None] = (
-    contextvars.ContextVar("HANDOFF_FINISH", default=None)
-)
-HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
-    "HANDOFF_CANDIDATE", default=None
-)
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
 FINISHING_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("FINISHING_LAUNCH", default=False)
 """着手済みの作業を仕上げる起動（後任、未開始の候補の切り替え、レーンの続きの工程）の間だけ真にする。  pyfltr: allow-comment
@@ -91,33 +76,6 @@ class NoResolvedCandidates(ActionableError):
         super().__init__("no model candidates remain: " + "; ".join(excluded.values()), next_action=MODEL_TYPE_NEXT_ACTION)
         self.excluded = excluded
         attach_start_failure(self, "no_candidates", excluded_candidate_payload(excluded))
-
-
-async def _finish_unstarted_handoff(
-    excluded: list[manager_types.ExcludedCandidate] | None = None, *, error: Exception | None = None
-) -> None:
-    if finish := HANDOFF_FINISH.get():
-        failure: manager_types.HandoffFailed = {"status": "failed", "excluded_candidates": excluded or []}
-        if error is not None:
-            stage, name = start_not_created_evidence(error) or ("handoff_preparation", type(error).__name__)
-            reason = error.message if isinstance(error, ActionableError) else str(error)
-            failure["reason"] = redact_secrets(f"stage={stage} ({name}): {reason}")
-        await finish(failure)
-
-
-@contextlib.asynccontextmanager
-async def _confirm_prelaunch_failure(*, confirmed: bool = True) -> AsyncGenerator[None]:
-    try:
-        yield
-    except Exception as error:
-        if confirmed:
-            excluded = (
-                cast(list[manager_types.ExcludedCandidate], excluded_candidate_payload(error.excluded))
-                if isinstance(error, NoResolvedCandidates)
-                else None
-            )
-            await _finish_unstarted_handoff(excluded, error=error)
-        raise
 
 
 def _selects_configured_candidates(model_type: str, phase: str | None, launch_kind: LaunchKind) -> bool:
@@ -253,7 +211,7 @@ def effective_recorded_exclusions(
     return {} if all(item in excluded for item in candidates) else excluded
 
 
-class ManagerStartLifecycle(manager_wait.ManagerWait):
+class ManagerStartLifecycle(manager_resume.ManagerResume):
     async def _start_with_admission(
         self,
         model_type: str,
@@ -308,9 +266,8 @@ class ManagerStartLifecycle(manager_wait.ManagerWait):
                 reserved = True
 
         try:
-            async with _confirm_prelaunch_failure():
-                with confirm_before_creation("lane_worker"):
-                    await run_file_operation(reserve)
+            with confirm_before_creation("lane_worker"):
+                await run_file_operation(reserve)
             yield
         finally:
             # 予約のない起動・再開で待ちを足さず、去った呼び出し元の扱いを遅らせない。  # pyfltr: allow-comment
@@ -463,21 +420,16 @@ class ManagerStartLifecycle(manager_wait.ManagerWait):
             if record_only
             else session_handoff.prepare_prompt
         )
-        if reserve := HANDOFF_RESERVE.get():
-            # 所有の確認と要求IDの予約を会話抽出より先に済ませる。非同期受付は予約で応答し、  # pyfltr: allow-comment
-            # 抽出の失敗は同じ要求IDの未起動の失敗として記録する。  # pyfltr: allow-comment
-            await reserve(cwd)
-        async with _confirm_prelaunch_failure():
-            prompt = await run_file_operation(prepare, predecessor)
-            if instruction is not None:
-                prompt = launch_requests.append_handoff_instruction(prompt, instruction)
-            if predecessor.launch_kind != "shell":
-                # 作業契約の通知は本文の末尾にだけ認めるため、指示より後に足す。  # pyfltr: allow-comment
-                prompt = await subagent_contract.prepare_handoff(prompt, predecessor.prompt, warnings)
-            if isinstance(current, SessionState):
-                # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
-                await self._backend(current.engine).release_session(current)
-            label = await run_file_operation(session_handoff.successor_label, cwd, predecessor.label or None)
+        prompt = await run_file_operation(prepare, predecessor)
+        if instruction is not None:
+            prompt = launch_requests.append_handoff_instruction(prompt, instruction)
+        if predecessor.launch_kind != "shell":
+            # 作業契約の通知は本文の末尾にだけ認めるため、指示より後に足す。  # pyfltr: allow-comment
+            prompt = await subagent_contract.prepare_handoff(prompt, predecessor.prompt, warnings)
+        if isinstance(current, SessionState):
+            # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
+            await self._backend(current.engine).release_session(current)
+        label = await run_file_operation(session_handoff.successor_label, cwd, predecessor.label or None)
         with (
             startup_features.selection(predecessor.startup_profile),
             state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
@@ -498,10 +450,6 @@ class ManagerStartLifecycle(manager_wait.ManagerWait):
         response: manager_types.HandoffStarted = {**started, "cwd": cwd}
         if warnings:
             response.setdefault("warnings", []).extend(warnings)
-        if finish := HANDOFF_FINISH.get():
-            if response["status"] not in {"running", "completed"} and (failed := self.sessions.get(response["session_id"])):
-                await self._backend(failed.engine).release_session(failed)
-            await finish(response)
         return response
 
     async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:
@@ -583,8 +531,6 @@ class ManagerStartLifecycle(manager_wait.ManagerWait):
                 model_type,
                 launch_kind,
             )
-            if guard := START_RESOURCE_GUARD.get():
-                await guard(None)
             try:
                 session = await self._backend(engine).start(
                     prompt,

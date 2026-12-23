@@ -16,85 +16,66 @@ from agent_toolkit._agents_server import (
     retained_results,
     service_prune,
     service_rpc,
-    service_shutdown_order_test,
     service_transport,
-    service_types,
 )
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import agents_generation_index, file_lock, service_alive, session_layout, session_registry
-from agent_toolkit._testing import service_lifetime
+from agent_toolkit._common import agents_generation_index, file_lock, session_layout, session_registry
+from agent_toolkit._testing.service_index_support import OldRegistry, hold_alive, own_as
 
 pytestmark = pytest.mark.real_host
 
 _DEAD = "999999999:1"
 
 
-def _hello(environment: dict[str, str], tmp_path: pathlib.Path, connection_id: str) -> dict[str, Any]:
-    return {"environment": environment, "cwd": str(tmp_path), "connection_id": connection_id}
+@pytest.mark.timeout(60)
+def test_idle_accepting_service_is_ended(tmp_path: pathlib.Path) -> None:
+    directory = _area(tmp_path)
+    process = _spawn("import time; print('ready', flush=True); time.sleep(120)")
+    try:
+        registry = OldRegistry(directory)
+        registry.reserve("current", directory, "1.0.0")
+        identity = service_transport.process_identity(process.pid)
+        registry.publish("current", endpoint="unused", process=identity, server_instance=_instance(process.pid))
+
+        report = service_prune.prune(directory, wait_seconds=5.0, signal_wait_seconds=5.0, candidates=[])
+
+        assert len(report.stopped) == 1 and not report.kept
+        process.wait()
+    finally:
+        process.kill()
+        process.wait()
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.skipif(os.name == "nt", reason="記録から外れた起動を起動形で見つける経路をLinuxの実プロセスで確かめる")
-def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
+@pytest.mark.skipif(os.name == "nt", reason="Windowsは担当を持つ受付先へシグナルを送らない")
+def test_accepting_service_with_a_running_agent_is_asked_to_end_and_kept(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """記録から外れ、アイドル終了も遠い起動は、MCP接続を持つ間は残り、接続が終わると終了する。  pyfltr: allow-comment
-
-    2026-12-05のeuryaleで、受付先でない旧世代がSIGTERMを受けても終了せず、何を保持していたかも記録に無かった。
-    2026-12-15のCIで、終了したプロセスで上書きした受付を常駐の巡回が取り戻し、「現在の受付先」として残って失敗した。
-    """
-    state_root, environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001
-    source, _retained, processes = service_shutdown_order_test._launchable_source(  # noqa: SLF001
-        tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0"
+    """担当を持つ受付先には終了を求めるだけにし、SIGKILLを送らない。  pyfltr: allow-comment"""
+    directory = _area(tmp_path)
+    asked = tmp_path / "asked"
+    process = _spawn(
+        "import pathlib, signal, time;"
+        f" signal.signal(signal.SIGTERM, lambda *_: pathlib.Path({str(asked)!r}).touch());"
+        " print('ready', flush=True)\nwhile True: time.sleep(0.1)"
     )
-    # pyfltr: allow-comment 上書きした起動は生存させる。
-    # pyfltr: allow-comment 終了した起動の上書きは、常駐の巡回が受付を取り戻す（_reclaim_acceptance）。
-    overwriter = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])  # noqa: S603
     try:
-        with service_lifetime.guard(state_root):
-            owner = service_forward_start(caller, source)
-            with service_transport.connect(owner["endpoint"], owner["process"]) as peer:
-                service_transport.send(peer, _hello(environment, tmp_path, "prune-test"))
-                assert peer.poll(None) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
-                service_shutdown_order_test._initialize_mcp(peer, "prune-test")  # noqa: SLF001
-                with agents_generation_index.locked_index(directory) as data:
-                    data["generations"][owner["generation"]].update(process=service_transport.process_identity(overwriter.pid))
-                (directory / f"{owner['generation']}.json").unlink()
+        instance = _instance(process.pid)
+        registry = OldRegistry(directory)
+        registry.reserve("current", directory, "1.0.0")
+        identity = service_transport.process_identity(process.pid)
+        registry.publish("current", endpoint="unused", process=identity, server_instance=instance)
+        _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.PENDING_RUNNING)
 
-                report = service_prune.prune(directory, wait_seconds=1.0)
+        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])
 
-                assert not report.stopped
-                assert len(report.kept) == 1
-                assert report.kept[0][1] == "外部からの接続1件"
-                assert processes[0].poll() is None
-            # 最初の要求で予約された退役が、接続の終了後に完了する。  pyfltr: allow-comment
-            assert processes[0].wait() == 0
+        assert not report.stopped and len(report.kept) == 1
+        assert report.kept[0][1].startswith("実行中か自動再開を待つ担当")
+        while not asked.exists():
+            time.sleep(0.01)
+        assert process.poll() is None
     finally:
-        overwriter.kill()
-        overwriter.wait()
-
-
-def service_forward_start(caller: Any, source: pathlib.Path) -> service_types.GenerationTarget:
-    from agent_toolkit._agents_server import service_forward
-
-    return service_forward.ensure_service(caller, source)
-
-
-@pytest.mark.timeout(30)
-def test_current_generation_refuses_retire_request(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    state_root, _environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001
-    source, _retained, processes = service_shutdown_order_test._launchable_source(  # noqa: SLF001
-        tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0"
-    )
-    with service_lifetime.guard(state_root):
-        owner = service_forward_start(caller, source)
-        assert service_rpc.request_sync(owner, "request_retire", {}, timeout=5) == {
-            "accepted": False,
-            "held": ["現在の受付先"],
-        }
-        assert service_prune.prune(directory, wait_seconds=0.5).summary() is None
-        with pytest.raises(subprocess.TimeoutExpired):
-            processes[0].wait(timeout=1.0)
+        process.kill()
+        process.wait()
 
 
 def test_prune_reports_a_generation_after_accepted_retirement(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,32 +116,13 @@ def test_forget_exited_removes_only_discovery_files_of_exited_processes(tmp_path
     (tmp_path / "killed.load.json").write_text("{}", encoding="utf-8")
     (tmp_path / "killed.stderr.log").write_text("diagnostics", encoding="utf-8")
 
-    registry = GenerationRegistry(tmp_path)
+    registry = OldRegistry(tmp_path)
     assert registry.forget_exited() == 1
     assert registry.forget_exited() == 0
 
     assert registry.generations() == {name: {**entry} for name, entry in generations.items()}
     assert not (tmp_path / "killed.json").exists() and not (tmp_path / "killed.load.json").exists()
     assert (tmp_path / "killed.stderr.log").exists()
-
-
-def test_forgotten_generation_is_not_reserved_again_from_its_retained_copy(tmp_path: pathlib.Path) -> None:
-    """同じ版の旧世代が退役を記録せず終了しても、片付けの後に旧内容から受付先へ戻らない。  pyfltr: allow-comment"""
-    alive = service_transport.process_identity(os.getpid())
-    generations = {
-        "old": {"epoch": 1, "ready": True, "process": _DEAD, "version": "1"},
-        "new": {"epoch": 2, "ready": True, "process": alive, "version": "1"},
-    }
-    for name, entry in generations.items():
-        entry.update(generation=name, root=str(tmp_path), endpoint="unused")
-    with agents_generation_index.locked_index(tmp_path) as data:
-        data.update(current="new", next_epoch=3, generations=generations)
-    (tmp_path / "old.json").write_text(json.dumps({"process": _DEAD}), encoding="utf-8")
-    registry = GenerationRegistry(tmp_path)
-
-    assert registry.forget_exited() == 1
-
-    assert registry.reserve("old", tmp_path, "1")["generation"] == "new"
 
 
 def test_old_version_without_retire_request_reports_reason_without_signal(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,7 +167,7 @@ def _old_generation(directory: pathlib.Path, process: subprocess.Popen[str]) -> 
     """応答しない（旧版や接続できない）受付先でない旧世代と、生きている現行の受付を世代索引へ置く。  pyfltr: allow-comment"""
     identity = service_transport.process_identity(process.pid)
     instance = _instance(process.pid)
-    registry = GenerationRegistry(directory)
+    registry = OldRegistry(directory)
     registry.reserve("old", directory, "1.0.0")
     registry.publish("old", endpoint="\0agent-toolkit-prune-test-unreachable", process=identity, server_instance=instance)
     registry.reserve("current", directory, "1.0.1")
@@ -218,9 +180,9 @@ def _record(
 ) -> str:
     """その世代を所有者とする登録簿の記録を、管理サービスと同じ`session_registry.publish`で書く。  pyfltr: allow-comment"""
     session_id = "prune-test-session"
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", instance)
-    session_registry.publish(session_id, state=state, turn_seq=1, state_root=state_root)
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", None)
+    with monkeypatch.context() as patch:
+        own_as(patch, instance)
+        session_registry.publish(session_id, state=state, turn_seq=1, state_root=state_root)
     return session_id
 
 
@@ -250,7 +212,7 @@ def test_unused_old_generation_that_ignores_termination_is_stopped(tmp_path: pat
         assert report.stopped == report.forced == [f"1.0.0（pid {process.pid}）"]
         assert not report.kept
         assert "終了1件（うち強制終了1件）" in (report.summary() or "")
-        current = GenerationRegistry(directory).current()
+        current = OldRegistry(directory).current()
         assert current is not None and current["generation"] == "current"
     finally:
         process.kill()
@@ -295,7 +257,7 @@ def test_old_generation_in_use_is_kept(
         assert process.poll() is None
         assert not report.stopped
         assert len(report.kept) == 1 and report.kept[0][1].startswith(reason)
-        assert not GenerationRegistry(directory).generations()["old"].get("retired")
+        assert not OldRegistry(directory).generations()["old"].get("retired")
     finally:
         for child in psutil.Process(process.pid).children(recursive=True):
             child.kill()
@@ -388,7 +350,7 @@ def _isolated(tmp_path: pathlib.Path, name: str = "a" * 64) -> tuple[pathlib.Pat
     base = tmp_path / "services" / "agents-server"
     base.mkdir(parents=True, exist_ok=True)
     directory = base.with_name(f"{base.name}-isolated-{name}")
-    registry = GenerationRegistry(directory)
+    registry = OldRegistry(directory)
     registry.reserve("old", tmp_path / "gone", "1.0.0")
     registry.publish("old", endpoint="unused", process=_DEAD, server_instance=_instance(999999999))
     (directory / "old.json").write_text(json.dumps({"process": _DEAD}), encoding="utf-8")
@@ -427,7 +389,7 @@ def test_used_up_isolated_area_is_removed(tmp_path: pathlib.Path, monkeypatch: p
 def test_isolated_area_with_live_service_or_recent_start_is_kept(tmp_path: pathlib.Path) -> None:
     """生存の印・稼働中の記録・直近の予約・起動ロックの保持がある隔離領域は消さない。  pyfltr: allow-comment"""
     base, directory = _isolated(tmp_path)
-    with service_alive.hold(directory, "4242:1"):
+    with hold_alive(directory, "4242:1"):
         assert service_prune.remove_unused(directory, []) == "生存の印を持つ管理サービスがある"
     with agents_generation_index.locked_index(directory) as data:
         data["generations"]["old"]["process"] = service_transport.process_identity(os.getpid())
@@ -466,12 +428,11 @@ def test_index_lock_taken_across_area_removal_is_retaken_in_recreated_area(
         original(handle, **kwargs)
 
     monkeypatch.setattr(file_lock, "acquire_lock", acquire)
-    registry = GenerationRegistry(directory)
-    entry = registry.reserve("new", tmp_path, "2.0.0")
+    registry = OldRegistry(directory)
+    registry.reserve("new", tmp_path, "2.0.0")
 
     assert removed == [None]
-    assert entry["epoch"] == 1
-    assert GenerationRegistry(directory).generations()["new"]["epoch"] == 1
+    assert OldRegistry(directory).generations()["new"]["epoch"] == 1
 
 
 def _registry_file(state_root: pathlib.Path, name: str) -> pathlib.Path:
@@ -522,7 +483,7 @@ def test_unverifiable_registry_or_result_keeps_old_generation(
         assert process.poll() is None
         assert not report.stopped
         assert report.kept == [(f"1.0.0（pid {process.pid}）", expected)]
-        assert not GenerationRegistry(directory).generations()["old"].get("retired")
+        assert not OldRegistry(directory).generations()["old"].get("retired")
     finally:
         for path in session_registry.registry_directory(tmp_path).glob("*.json"):
             path.chmod(0o600)
@@ -671,9 +632,9 @@ def test_reused_pid_receives_no_signal(tmp_path: pathlib.Path, monkeypatch: pyte
         time.sleep(0.2)
         assert process.poll() is None and not marker.exists()
         assert not report.forced
-        current = GenerationRegistry(directory).current()
+        current = OldRegistry(directory).current()
         assert current is not None and current["generation"] == "current" and not current.get("retired")
-        assert GenerationRegistry(directory).generations()["old"]["process"] == identity
+        assert OldRegistry(directory).generations()["old"]["process"] == identity
     finally:
         process.kill()
         process.wait()
