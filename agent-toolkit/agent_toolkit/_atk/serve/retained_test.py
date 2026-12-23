@@ -15,13 +15,13 @@ from agent_toolkit._atk.serve import (
     process_loop_remote,
     process_loop_status,
     process_loop_transcript,
+    resident_client,
     retained,
     sessions,
     settings_routes,
     usage_routes,
 )
 from agent_toolkit._atk.serve.config import ServeConfig
-from agent_toolkit._atk.serve.plans.remote import RemoteWatcher
 from agent_toolkit._testing.serve_sessions_support import _context
 
 
@@ -144,8 +144,7 @@ async def test_changed_hosts_keep_connections_for_unchanged_hosts(
     async def stay(_self):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(sessions.RemoteSessionClient, "run", stay)
-    monkeypatch.setattr(RemoteWatcher, "run", stay)
+    monkeypatch.setattr(resident_client.ResidentHelperClient, "run", stay)
     app = quart.Quart(__name__)
     records = app.config["SESSIONS_CONTEXT"] = _context(tmp_path)
     documents = app.config["PLANS_CONTEXT"] = plans.create_context(root=tmp_path, hostname=records.hostname)
