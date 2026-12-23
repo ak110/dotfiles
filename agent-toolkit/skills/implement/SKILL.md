@@ -47,9 +47,10 @@ description: >
 入力の先頭に`--uwi`がある時は、ユーザーが端末を離れて`atk serve`から答えられるように、方針の事前確認の後の質問と完了報告を、1つのUWIに続けて書く。
 方針の事前確認は、指定がない時と同じく端末で行う。
 
-1. 最初の質問か報告でUWIを作り（`atk wi add --type=uwi --source=implement`）、その後は`atk wi reply <UWI>`で同じUWIに足す。
+1. 最初の質問か報告でUWIを作り（`atk wi add --type=uwi --source=implement`）、その後は`atk wi reply <UWI>`で同じUWIに足す（ユーザーの投稿がある時は、`atk wi show`で読んだ最後の投稿のIDを`--post <ID>`で渡す）。
    質問は`--question-file`で1問ずつ渡し、前の問いが未回答なら、回答を受けてから次を足す（先に足すと、前の問いへの回答が承認として扱われない）。
-   完了報告は、`atk wi adopt <UWI> --reply-file <報告> --answer-dispositions <JSON>`で最後の投稿として残して閉じる（画面に「未確認の返事」と出る）。
+   完了報告は、`atk wi adopt <UWI> --reply-file <報告>`で最後の投稿として残して閉じる（画面に「未確認の返事」と出る）。
+   ユーザーの投稿がある時だけ`--answer-dispositions <JSON>`も要り、`post`に最後の投稿のIDを書く。
    この投稿は、`agent-toolkit:report-to-user`の見出しの書式を使わず、会話の文章で書く。
    質問が1度もなかった時は、`atk wi add`の`--question-type=report --body-file`で作る（本文の1行目は`# 報告: <結果>`。閉じるのは読んだユーザーで、`adopt`しない）。
    本文は、端末の会話を読んでいない人が読むものとして、`agent-toolkit:draft-wi/references/draft-uwi.md`「載せる情報」に従って書く。
@@ -65,4 +66,4 @@ description: >
 ### 中止と後始末
 
 途中で中止する場合は未統合の押さえAWIを`atk wi return-to-inbox`へ戻し（新規起票のみで不要になったAWIは`atk wi rm`、ユーザー`hold`は維持）、隔離worktreeとローカル一時ブランチを回収する。
-`--uwi`で作ったUWIがあれば、中止したことと理由を最後の投稿にして閉じる。
+`--uwi`で始めた時は、中止したことと理由を完了報告と同じ方法で知らせる（UWIがあれば最後の投稿として閉じ、なければ`--question-type=report`で作る）。
