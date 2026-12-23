@@ -6,8 +6,8 @@
 
 - `atk wi process-loop candidates --pull`で新規・回答済み・待ち期限到来のWIを含む全候補を取り直す。
   `agent-toolkit:process-wi/references/selection.md`に従って空きレーンへ配分し、伝言にある未仕分けの改善点も処置して、`judgment selection`を更新する。
-- `processing`のまま観測を待つ延期adoptのWI（frontmatterの`observation`の`resume`が`observe`のもの。確認期限超過や期限未記録を含む）は、前回と同数でも放置を防ぐため項目ごとに確認する。
-  `agent-toolkit:process-wi/references/integration.md`「反映後の観測と効果記録」に従い、観測担当の割当・待ち条件と確認期限の再記録・`inbox`への差し戻し・採用完了のいずれかを同じturnで決める。
+- 期日の来た「公開後の確認」のAWIは、レーンの空きを待たず、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」でまとめて1つの担当に渡す。
+  frontmatterの`observation`が`resume: observe`のまま終わっていないAWIは、同じ節の終わりの手順で、残るのが確認だけか実装もあるかを見て処置する。
 - `atk status`の要対応は同じturnで項目ごとに処置し、続けるか、止めるか、取り下げるかを決める。
   二重起動や作業破壊を防ぐため、所有者を確かめられないもの（所有不明、他ホスト、照会失敗）はリースを保って選定対象から外し、動かさない。
   ユーザー自身が着手した`user`項目などユーザーにしか決められない事項に限り、意図しない状態変更を避けるため`agent-toolkit:confirm-with-user`に基づきUWIで確認する。

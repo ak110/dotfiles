@@ -187,6 +187,9 @@ def reject_appended_observation(message: str, filename: str) -> None:
         raise WebInputError(
             Check.MISTAKE.explain("再開記録は本文の追記では保存しない。判定は値だけを読む"),
             next_action=(
+                f"公開後の確認だけが残るなら、`atk wi check-after-release {filename} "
+                "--body-file <確かめる条件と手段のファイル> --at <時差付きISO 8601>`で別のAWIに分ける。"
+                "既にある旧い形の再開記録を直すなら、"
                 f"`atk wi record-observation {filename} --commit <完全OID> --remaining-file <残る条件のファイル> "
                 "--earliest <時差付きISO 8601かunknown> "
                 "--deadline <時差付きISO 8601> --plan <ファイル名か計画なし>`で保存する。"

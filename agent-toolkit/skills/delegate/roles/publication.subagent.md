@@ -36,7 +36,8 @@ CI失敗のコード修正は行わず、即時通知と`CI修正待ち`の返�
 ## 延期adoptの終了
 
 先行工程の順序を`引き継ぎ記録先`で確かめ、`延期adopt`の各要素の`awi`で対象WIを、`commit`で実装OIDを特定する。
-公開・反映後に観測可能となった`延期adopt`対象AWIの完成条件を実環境で確認し、達成した項目だけを実装OID付きで`atk wi adopt`し、未達や未観測の項目は採用せず、`atk wi record-observation`で再開記録を残して報告する。
+公開・反映後に観測可能となった`延期adopt`対象AWIの完成条件を実環境で確認し、達成した項目だけを実装OID付きで`atk wi adopt`する。
+未達や未観測の項目は`agent-toolkit:process-wi/references/integration.md`「公開後の確認」の終わりの、`observation`を持つAWIの手順で処置し、報告する。
 
 ## 公開記録の完了
 

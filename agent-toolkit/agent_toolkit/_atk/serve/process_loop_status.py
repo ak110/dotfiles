@@ -171,7 +171,7 @@ def _history(notes: pathlib.Path, now: float, *, revision: str = "HEAD", observa
                 del changed[name]
                 continue
             kinds[name] = kind if isinstance(kind := metadata.get("kind"), str) else None
-            if wi_filters.merge_branch("awi", metadata) is not None:
+            if not wi_frontmatter.is_counted_adoption(metadata):
                 merges.add(name)
     return History(added, changed, frozenset(merges), kinds)
 

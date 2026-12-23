@@ -12,7 +12,13 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
-from agent_toolkit._atk.wi.constants import WI_STATES, WI_TYPES, normalized_wi_type, unrepairable_entry_next_action
+from agent_toolkit._atk.wi.constants import (
+    WI_ACTIVE_STATES,
+    WI_STATES,
+    WI_TYPES,
+    normalized_wi_type,
+    unrepairable_entry_next_action,
+)
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_source, parse_target_repo
 from agent_toolkit._atk.wi.frontmatter import write_entry_text
@@ -31,6 +37,7 @@ __all__ = [
     "entry_state_of",
     "entry_type_from_metadata",
     "entry_type_of",
+    "is_active",
     "iter_entries",
     "iter_entry_paths",
     "read_named_entries",
@@ -122,6 +129,11 @@ def stamp_result(
     if note:
         lines.append(f"- メモ: {note}")
     write_entry_text(path, append_result_lines(body, lines))
+
+
+def is_active(private_notes: pathlib.Path, name: str) -> bool:
+    """名前のWIが、終わっておらず、削除もされていないかを返す。  pyfltr: allow-comment"""
+    return any(path.name == name and entry_state_of(path) in WI_ACTIVE_STATES for path in iter_entry_paths(private_notes))
 
 
 def canonical_repo(value: str, cache: dict[str, str | None]) -> str | None:

@@ -39,6 +39,7 @@ lazy from agent_toolkit._atk.wi import wait as _wait
 lazy from agent_toolkit._atk.wi.mutations import content as _mutation_content
 lazy from agent_toolkit._atk.wi.mutations import dependencies as _mutation_dependencies
 lazy from agent_toolkit._atk.wi.mutations import observation as _mutation_observation
+lazy from agent_toolkit._atk.wi.mutations import release_check as _mutation_release_check
 lazy from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
 lazy from agent_toolkit._common import private_notes as _private_notes
@@ -481,6 +482,7 @@ def dispatch(
         "edit": lambda: _mutation_content.cmd_edit(args, private_notes),
         "verify-merge": lambda: _merge_verification.cmd_verify_merge(args, private_notes),
         "set-dependencies": lambda: _mutation_dependencies.cmd_set_dependencies(args, private_notes),
+        "check-after-release": lambda: _mutation_release_check.cmd_check_after_release(args, private_notes, now),
         "record-observation": lambda: _mutation_observation.cmd_record_observation(args, private_notes, now),
         "grep": lambda: _grep.cmd_grep(args, private_notes),
         "answer": lambda: _uwi.cmd_answer(args, private_notes),
@@ -501,6 +503,7 @@ def dispatch(
             "reject",
             "rm",
             "set-dependencies",
+            "check-after-release",
             "record-observation",
             "reply",
         }

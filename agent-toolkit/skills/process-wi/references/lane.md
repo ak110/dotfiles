@@ -22,7 +22,7 @@
 | 画面・通知を変えた（統合の前と、確認用の試作も含めてユーザーに画面を見せる前） | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出たか、ユーザーが指定した手段を替えたくなった | `agent-toolkit:confirm-with-user/SKILL.md` |
-| 差し戻し・途中成果・`延期adopt`・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
+| 差し戻し・途中成果・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
 | `merge_branch`を持つマージ用AWIを取り込む | `agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
 
@@ -144,7 +144,8 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 - 常駐（process-loop）が起動したレーンで、公開担当が別の場所に設定されている。
 - 会話が起動したレーンで、公開担当が設定され、その常駐の停止を確かめられない（応答がないことは停止の根拠にしない）。
 
-1. 統合先を取り込んで検証し、事前に検査する。
+1. 公開後にしか確かめられない完成条件が残るWIがあれば、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
+   統合先を取り込んで検証し、事前に検査する。
    出力の`treatments`に、割当のWIごとの扱いが1件1行で出る。
 
    ```sh
@@ -176,7 +177,8 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 
 完了したWIが1件もなければ引き渡さず、未完の理由に応じて続行不能を報告するか、WIを差し戻す。
 
-1. 未完のWIの変更を外し、残りの全件をまとめて検証し、実行レビューを収束させる。
+1. 公開後にしか確かめられない完成条件が残るWIは、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を分ける。
+   未完のWIの変更を外し、残りの全件をまとめて検証し、実行レビューを収束させる。
 2. `integration_ready`を`"merge":true`、`"wis":[<完了分>]`で報告する。
    `summary`は「公開担当へ引き渡し。未完: <WI名かなし>」で始める。
 3. 引き渡す。

@@ -266,7 +266,7 @@ def _awaiting_observation(kind: str, state: str, metadata: dict[str, typing.Any]
     if kind != wi_constants.WI_TYPE_AWI or state not in wi_constants.WI_PROCESSABLE_STATES:
         return False
     value = wi_observation_record.of(metadata)
-    return value is not None and value.observing
+    return frontmatter.is_observation(metadata) or (value is not None and value.observing)
 
 
 def _json_sort_key(value: typing.Any) -> str:

@@ -43,7 +43,8 @@ PLANNED: dict[Treatment, lane_deferred.Disposition] = {
 _FINISHED: dict[str, Treatment] = {WI_STATE_ADOPTED: "adopt", WI_STATE_REJECTED: "reject"}
 
 CHOICES = (
-    "終えたWIは`--adopt <WI>`、途中成果として続けるWIは`--continue <WI>`、"
+    "終えたWIは`--adopt <WI>`（公開後の確認だけが残るなら、先に`atk wi check-after-release <WI>`で分ける）、"
+    "途中成果として続けるWIは`--continue <WI>`、"
     "戻すWIは`--return <WI>`（上流を待つなら`=<上流WI>`）、行わないWIは`--reject <WI>=<理由>`、今回は扱わないWIは`--leave <WI>`"
 )
 

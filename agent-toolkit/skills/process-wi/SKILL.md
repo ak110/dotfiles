@@ -61,7 +61,7 @@ dotfilesでは`docs/development/design-release.md`「定時便の開始と記録
 
 公開担当の手順は`agent-toolkit:publish-changes/SKILL.md`に置き、CIの失敗は同書「CI修正」に従って直してから再投入する。
 公開担当とレーン担当が`ユーザー操作依頼:`を返したら、`agent-toolkit:process-loop/SKILL.md`の操作依頼UWIの手順でそのturnに通知する。
-公開後にしか確かめられない条件が残るAWIは、`agent-toolkit:process-wi/references/integration.md`「反映後の観測と効果記録」に従う。
+公開後にしか確かめられない条件が残るAWIは、`agent-toolkit:process-wi/references/integration.md`「公開後の確認」で確認を別のAWIに分けて採用する。
 
 ## 注意点
 

@@ -18,7 +18,7 @@ UWI回答処理は`agent-toolkit:manage-wi/references/records.md`を参照する
 - **押さえと解放**: 着手・本文更新・マージ用更新時は`atk wi start-processing`（新規は`atk wi add --start-processing`）で所有を押さえ、中断や待機設定後は`atk wi return-to-inbox`で戻す。
   レーンへの割り当てでは`atk lane create`が着手し、担当が`atk wi start-processing`で所有を引き継ぐ。
   操作した会話が所有するWIのうち、準備失敗では今回着手した分、`--wi`の縮小では除外分、`atk lane delete`の`--discard`か`--force`では未処置分を`inbox`へ戻す。
-  公開後の観測待ちは戻さない。
+  ただし、frontmatterの`observation`が`resume: observe`の`processing`のWI（2026年12月23日までの形の観測待ち）は戻さない。
   ユーザーの保留（`hold`）はユーザー明示指示時の`--user-instruction`を除きエージェント側で設定・解除しない。
 - **承認型UWIと元項目**:
   - 事後承認型UWIは元項目を留めずに終了させる（肯定単独回答は自動`adopted`、是正回答はそのUWI自体を作業要求として処理する）。

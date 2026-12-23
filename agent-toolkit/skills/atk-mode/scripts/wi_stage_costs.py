@@ -142,6 +142,8 @@ def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetim
         if since - _ATTRIBUTION_BEFORE <= at <= until + _ATTRIBUTION_BEFORE:
             repo = re.search(r"^target_repo: (\S+)$", text, re.MULTILINE)
             parsed = wi_frontmatter.parse_frontmatter(text)
+            if parsed is not None and wi_frontmatter.is_observation(parsed[0]):
+                continue
             merge = parsed is not None and wi_frontmatter.has_merge_branch(parsed[0])
             found.append({"name": path.name, "state": state[1], "at": at, "repo": repo[1] if repo else None, "merge": merge})
     return found

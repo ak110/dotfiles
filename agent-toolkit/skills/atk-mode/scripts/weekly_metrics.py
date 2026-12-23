@@ -22,7 +22,7 @@ DESCRIPTION = """週次meta用に、前週と対象週を同じ私用ホスト�
 入力日時で数える。自動挿入、非対話起動、引数なしの操作、再開時の転載を除く。
 どちらかの期間にセッション記録がないホストは両期間から外す。仕事の環境は含めない。
 会話に全状態のUWIのユーザー投稿を投稿日時で足し、全リポジトリの採用AWI数で割る。
-採用AWI・ユーザー起点・中央値に、マージ用AWI（merge_branchを持つAWI）を数えない。
+採用AWI・ユーザー起点・中央値に、マージ用AWI（merge_branchを持つAWI）と公開後の確認のAWI（observesを持つAWI）を数えない。
 前週より前のGit記録ですでに採用済みのWIは採用日時がなくても除ける。
 採用はadopted_at、なければ処理結果の処理日時。ユーザー起点（source未設定、human、
 add-awi-by-user、implement、intervene、glatasks、process-user-comments、または
@@ -166,7 +166,11 @@ def work_items(root: pathlib.Path, bounds: Bounds) -> list[dict[str, Any]]:
                         if index is not None:
                             posts[index] += 1
             continue
-        if kind != "awi" or metadata.get("state", path.parent.name) != "adopted" or frontmatter.has_merge_branch(metadata):
+        if (
+            kind != "awi"
+            or metadata.get("state", path.parent.name) != "adopted"
+            or not frontmatter.is_counted_adoption(metadata)
+        ):
             continue
         at = filters.closed_timestamp(text, "adopted", kind)
         if at is None:

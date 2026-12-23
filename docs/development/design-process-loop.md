@@ -43,9 +43,9 @@ process-loop（`atk wi process-loop run`）でWIが登録から振り返りま�
 | 6 担当の起動 | agents_server | 工程別モデルの候補、利用枠 | セッションの登録 | `atk agents list` | `agent-toolkit:delegate` |
 | 7 実装とレビュー | レーン担当 | WIの本文、実行レビューの指摘 | commit、レーンの報告 | `atk wi process-loop snapshot` | `agent-toolkit:process-wi/references/lane.md`、`agent-toolkit:exec-review` |
 | 8 統合か引き渡し | レーン担当、オーケストレーター | この場所が公開担当か | 統合用の作業ツリー、またはマージ用AWI | `atk wi process-loop snapshot`、`atk wi list` | `agent-toolkit:process-wi` |
-| 9 採用 | 統合するレーン担当 | 完成条件 | WIの`adopted`（公開後の確認だけが残るWIは延期`adopt`と反映後の観測の再開記録） | `atk wi show <WI>` | `agent-toolkit:process-wi`、`agent-toolkit:manage-wi` |
+| 9 採用 | 統合するレーン担当 | 完成条件 | WIの`adopted`（公開後の確認が残るWIは、期日付きの確認のAWIを分けてから） | `atk wi show <WI>` | `agent-toolkit:process-wi`、`agent-toolkit:manage-wi` |
 | 10 公開 | 公開担当のオーケストレーター | 統合の結果、未処置のWIと未統合の差分がないこと | リモートの対象ブランチ | 公開担当が記録した送信OIDを`git ls-remote <公開先> refs/heads/<対象ブランチ>`の結果と照合し、その送信OIDのCIを確認する（GitHubなら`gh run list --commit <送信OID>`） | `agent-toolkit:publish-changes` |
-| 11 反映後の観測 | 延期`adopt`のWIを再開する担当 | 公開した配布物での完成条件 | WIの観測の記録 | `atk wi show <WI>` | `agent-toolkit:process-wi`、`agent-toolkit:report-to-user` |
+| 11 公開後の確認 | 期日の来た確認のAWIを受け取った担当 | 公開した配布物での完成条件 | 確認のAWIの採否 | `atk wi show <WI>` | `agent-toolkit:process-wi`、`agent-toolkit:report-to-user` |
 | 12 振り返り | 定期の起動 | セッションの記録 | 報告用のUWI、AWI | `atk wi list` | `agent-toolkit:review-session`（自動の起動は`atk config`の`session_review_auto_start`・`weekly_*_auto_start`） |
 
 ## 起動の形と巡回の単位

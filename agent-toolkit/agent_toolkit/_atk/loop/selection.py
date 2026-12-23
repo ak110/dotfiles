@@ -21,6 +21,7 @@ from agent_toolkit._atk.loop import assignment, drain, judgment, periodic, selec
 from agent_toolkit._atk.wi import filters, listing_candidates, sections, sync
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING, WI_TYPE_UWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
+from agent_toolkit._atk.wi.frontmatter import is_observation
 from agent_toolkit._atk.wi.listing_candidates import RepositorySnapshot
 from agent_toolkit._common import display_time
 from agent_toolkit._common.atomic_file import atomic_write
@@ -295,6 +296,8 @@ def _row(
         labels.append("UWI")
     if _is_merge(entry):
         labels.append("マージ用")
+    if _is_check(entry):
+        labels.append("公開後の確認")
     if state == WI_STATE_PROCESSING:
         labels.append("再開")
     if wait:
@@ -307,6 +310,10 @@ def _row(
 
 def _is_merge(entry: tuple[pathlib.Path, str, str, str, str | None]) -> bool:
     return filters.merge_branch(entry[4], (parse_frontmatter(entry[2]) or ({}, ""))[0]) is not None
+
+
+def _is_check(entry: tuple[pathlib.Path, str, str, str, str | None]) -> bool:
+    return is_observation((parse_frontmatter(entry[2]) or ({}, ""))[0])
 
 
 def _unmarked(labels: str) -> str:
@@ -382,7 +389,7 @@ class _Table:
 
     queue: list[_Row]
     immediate: list[_Row]
-    """回答済みUWI、マージ用AWI、担当がいない処理中のWI。列を待たずに処置する。  pyfltr: allow-comment"""
+    """回答済みUWI、マージ用AWI、公開後の確認のAWI、担当がいない処理中のWI。列を待たずに処置する。  pyfltr: allow-comment"""
     entrusted: list[_Row]
     waiting: list[_Row]
     waiting_for: list[str]
@@ -413,6 +420,9 @@ def _arrange(
         if entry[4] == WI_TYPE_UWI or entry[3] == WI_STATE_PROCESSING or _is_merge(entry)
     }
     prerequisites = {name: names for item in snapshots for name, names in item.readiness.internal_prerequisites}
+    # 公開後の確認はレーンに割り当てない。元のAWIが終わるまでは、列にも入れずに待たせる。  # pyfltr: allow-comment
+    checks = {entry[0].name for _snapshot, entry in entries if _is_check(entry)}
+    immediate |= checks - prerequisites.keys()
     own = {item.repository.key: selection_lanes.own_lanes(item.repository, supervisor_id) for item in snapshots}
     targets = [
         assignment.Target(
@@ -424,7 +434,7 @@ def _arrange(
                     prerequisites.get(entry[0].name, ()),
                 )
                 for snapshot, entry in entries
-                if snapshot is item and entry[0].name not in immediate | away
+                if snapshot is item and entry[0].name not in immediate | away | checks
             ),
             tuple(own[item.repository.key]),
             selection_lanes.full(item),
