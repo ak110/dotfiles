@@ -58,7 +58,13 @@ class BranchRepository:
 @pytest.fixture(name="branch_repo")
 def _branch_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> BranchRepository:
     origin = git.init_bare_repository(tmp_path / "origin.git")
-    seed = git.init_repository(tmp_path / "seed", initial_branch="main", origin=str(origin), commit_message="base")
+    seed = git.init_repository(
+        tmp_path / "seed",
+        initial_branch="main",
+        origin=str(origin),
+        files={"docs/guide.md": "手引き\n"},
+        commit_message="base",
+    )
     git.run_git(seed, "push", "--quiet", "-u", "origin", "main")
     git.run_git(seed, "switch", "--quiet", "-c", "release")
     git.commit_all(seed, "保守ブランチだけの修正")
@@ -105,11 +111,11 @@ def _write(notes: pathlib.Path, name: str, repo_id: str, extra: str = "") -> Non
     path.write_text(f"---\ntarget_repo: {repo_id}\n{extra}type: awi\nstate: inbox\n---\n\n# {name}\n", encoding="utf-8")
 
 
-def _add(tmp_path: pathlib.Path, *arguments: str) -> int:
-    body = tmp_path / "body.md"
-    body.write_text(AGENT_AWI_BODY, encoding="utf-8")
+def _add(tmp_path: pathlib.Path, *arguments: str, body: str = AGENT_AWI_BODY) -> int:
+    path = tmp_path / "body.md"
+    path.write_text(body, encoding="utf-8")
     with pytest.raises(SystemExit) as result:
-        atk.main(["wi", "add", "--body-file", str(body), "--source", "add-awi-by-user", *arguments], home=tmp_path, now=_NOW)
+        atk.main(["wi", "add", "--body-file", str(path), "--source", "add-awi-by-user", *arguments], home=tmp_path, now=_NOW)
     return int(result.value.code or 0)
 
 
@@ -158,6 +164,40 @@ def test_add_defaults_to_default_branch_and_rejects_unknown(
     assert _add(tmp_path, "--target-repo", str(branch_repo.repo), "--target-branch", "unknown") == 1
     assert "登録した系統: release, main" in capsys.readouterr().err
     assert len(_saved(branch_repo.notes)) == 2
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_draft_base_follows_the_destination_branch(
+    branch_repo: BranchRepository, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    release = git.git_output(branch_repo.repo, "rev-parse", "origin/release")
+    git.run_git(branch_repo.repo, "branch", "work", release)
+    destination = ("--target-repo", str(branch_repo.repo))
+    preview = ("--dry-run",) if dry_run else ()
+
+    for form in ("origin/release", "refs/remotes/origin/release"):
+        capsys.readouterr()
+        assert _add(tmp_path, *destination, "--draft-base", form, release, *preview) == 1
+        assert "--target-branch release" in capsys.readouterr().err
+    assert not _saved(branch_repo.notes)
+
+    draft = f"{AGENT_AWI_BODY}\n\n`docs/guide.md`を直す。\n"
+    body = f"---\ntarget_branch: release\n---\n\n{draft}"
+    assert _add(tmp_path, *destination, "--draft-base", "origin/release", release, *preview, body=body) == 0
+    assert "保存時は拒否される" not in capsys.readouterr().err
+    assert _add(tmp_path, *destination, *preview, body=body) == 0
+    if not dry_run:
+        for saved in _saved(branch_repo.notes):
+            assert "target_branch: release" in saved
+            assert f"target_commit: {release}" in saved
+    count = len(_saved(branch_repo.notes))
+
+    for options in (("work", release), ("origin/release", release, "--target-branch", "main")):
+        capsys.readouterr()
+        assert _add(tmp_path, *destination, "--draft-base", *options, *preview, body=draft) == 0
+        assert "保存時は拒否される" not in capsys.readouterr().err
+    if not dry_run:
+        assert len(_saved(branch_repo.notes)) == count + 2
 
 
 def test_list_filters_and_shows_branches(

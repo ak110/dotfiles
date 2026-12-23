@@ -13,7 +13,6 @@ from agent_toolkit._atk.wi import add
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import attachment_references as _attachment_references
 from agent_toolkit._atk.wi import attachments as _attachments
-from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import lease as _lease
@@ -300,9 +299,10 @@ def _cmd_add(
         sys.exit(1)
     target_branch = getattr(args, "target_branch", None)
     try:
-        commit_branch = (
-            _wi_branches.resolve_for_save(target_repo, target_branch, _wi_branches.registry()) if target_repo else None
-        )
+        destinations: list[tuple[dict[str, object], str]] = [
+            parse_frontmatter(message) or ({}, message) for message in messages
+        ]
+        commit_branch = add.resolve_item_branches(destinations, target_repo, target_branch)[1] if target_repo else None
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
@@ -319,6 +319,7 @@ def _cmd_add(
             draft_basis = _add_drafts.DraftBasis(
                 target_repo, local_worktree, draft[0], draft[1], force=getattr(args, "force", False)
             )
+            _add_drafts.reject_unspecified_branch(draft_basis, destinations, target_branch)
             try:
                 draft_basis.verify(commit_branch)
             except _add_drafts.BasisMismatch as error:
