@@ -15,6 +15,7 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.loop import drain
 from agent_toolkit._atk.wi import deferred_merge, entries
 from agent_toolkit._common import worktree_hooks
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as git_remote
@@ -418,7 +419,10 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                         f"既存の割当（{len(previous_wis)}件）を全て--wiへ含めて足すと、branchを動かさずに割当だけを増やせる"
                     )
                 if isinstance(error, ValueError):
-                    raise ValueError("。".join([str(error).rstrip("。"), *filter(None, notes)])) from error
+                    reason = "。".join([str(error).rstrip("。"), *filter(None, notes)])
+                    if isinstance(error, ActionableError):
+                        raise ActionableError(reason, next_action=error.next_action) from error
+                    raise ValueError(reason) from error
                 raise
             returned = _lane_claims.release(removed, callers)
             return {**result, **claims.result(), "returned_wis": returned}
@@ -529,6 +533,28 @@ def _drop_taken(record: dict[str, typing.Any], claims: _lane_claims.Claims) -> b
     return bool(taken)
 
 
+def _keep_detached_commits(repo: pathlib.Path, existing: dict[str, typing.Any]) -> None:
+    """消えた作業ツリーの登録だけが指すcommitがあれば、残し方を示して止める。  pyfltr: allow-comment
+
+    登録を外すと、どの枝にも含まれないcommitへ辿れなくなる。
+    """
+    rows = _lane_records.git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0")
+    fields = [dict(line.partition(" ")[::2] for line in row.split("\0")) for row in rows]
+    head = next(
+        (row["HEAD"] for row in fields if str(pathlib.Path(row.get("worktree", "")).resolve()) == existing["worktree"]), None
+    )
+    if head is None:
+        raise ValueError(f"消えた作業ツリーのHEADを読めないため、登録を外さない: {existing['worktree']}")
+    if _lane_records.git(repo, "for-each-ref", "--count=1", f"--contains={head}", "refs/heads", "refs/remotes"):
+        return
+    kept = shlex.join(["git", "-C", str(repo), "branch", f"{existing['branch']}-detached", head])
+    raise ActionableError(
+        f"作業ツリーが消えたレーンのHEADが、どの枝にも含まれないcommitを指している: {head}",
+        next_action=f"`{kept}`でcommitを残してから、同じ引数で再実行する。"
+        f"作業ツリーは{existing['branch']}の成果から作り直すため、要る変更は残した枝から取り込む",
+    )
+
+
 def _reuse(
     args: argparse.Namespace,
     callers: frozenset[str],
@@ -548,7 +574,9 @@ def _reuse(
     if recovery.get("suspended") and recovery.get("phase") == "started":
         raise ValueError("中断でworktreeの解放が未完了。同じlane recoverを再実行する")
     registered = _lane_records.worktrees(repo).get(existing["worktree"])
-    if registered == existing["branch"] and _lane_records.path_absent(pathlib.Path(existing["worktree"])):
+    if registered in (existing["branch"], "") and _lane_records.path_absent(pathlib.Path(existing["worktree"])):
+        if not registered:
+            _keep_detached_commits(repo, existing)
         # 実体の無い登録が残ると、branchの成果から作業ツリーを作り直せない。  # pyfltr: allow-comment
         _lane_records.git(repo, "worktree", "remove", "--force", existing["worktree"])
         registered = None
