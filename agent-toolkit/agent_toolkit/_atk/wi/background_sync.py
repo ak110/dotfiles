@@ -24,7 +24,7 @@ from agent_toolkit._atk.wi import sync
 from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
-from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
+from agent_toolkit._common.windows_job import start_detached_process
 from agent_toolkit._git import command as git
 
 PERIODIC_STOP: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar("periodic_stop", default=None)
@@ -506,14 +506,10 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
     previous = environment.get("PYTHONPATH")
     environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
     inherited_venv.record_launch_value(environment, "PYTHONPATH", previous)
-    worker = subprocess.Popen(  # noqa: SIM115
+    worker, _ = start_detached_process(
         [sys.executable, "-P", "-m", __name__, str(notes.resolve()), *(["--once"] if wait_for_worker else [])],
+        windows=os.name == "nt",
         env=environment,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=os.name != "nt",
-        creationflags=HIDDEN_DETACHED_CREATIONFLAGS if os.name == "nt" else 0,
     )
     if wait_for_worker:
         worker.wait()
