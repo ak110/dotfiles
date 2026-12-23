@@ -98,6 +98,7 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
             _module_body(assets.SCRIPTS[name])
             for name in (
                 "copy_button.js",
+                "drafts.js",
                 "wi_state.js",
                 "wi_feedback.js",
                 "wi_list_render.js",
@@ -108,6 +109,8 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
             _module_body(assets.SCRIPTS[name])
             for name in (
                 "wi_attachments.js",
+                "wi_metadata.js",
+                "wi_drafts.js",
                 "wi_detail.js",
                 "wi_waiting.js",
                 "wi_mutations.js",
@@ -165,6 +168,7 @@ class Element {{
       }}
     }};
   }}
+  dispatchEvent(event) {{ this.listeners[event.type]?.(event); return true; }}
   // DOMと同じく、子を持つ要素の`textContent`は子孫の文字列を連結し、代入は子を取り除く。
   get textContent() {{ return this.ownText + this.children.map(child => child.textContent).join(''); }}
   set textContent(value) {{

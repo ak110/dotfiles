@@ -272,6 +272,10 @@ def _batch_analysis_notice() -> NoticeText | None:
 def _compaction_notice(session_id: str, transcript_path: object) -> str:
     purpose = "当初の目的と現行の要求を見失わないよう、"
     scope = "その他の資料は次の操作・判断に該当するときに読んでください。"
+    contract = "作業契約"
+    if work_contract.exists(session_id):
+        contract += f"`{work_contract.record_path(session_id)}`"
+        scope = f"{work_contract.RETURN_CRITERION}{scope}"
     resolved = _resolve_transcript(session_id, transcript_path)
     source = ["--claude-session-id", session_id] if resolved is None else ["--transcript", resolved]
     search = shlex.join(["run-script", "session-review-evidence", "--", *source, "--grep", "<正規表現>"])
@@ -283,14 +287,14 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
         arguments = ["run-script", "session-review-evidence", "--", *source, "--user-events"]
         return (
             f"セッションが圧縮された。起動部分へ`{shlex.join(arguments)}`を続けて実行し、"
-            f"{purpose}作業契約と取得したユーザー発話の原文を読んでください。{exact}{scope}"
+            f"{purpose}{contract}と取得したユーザー発話の原文を読んでください。{exact}{scope}"
         )
     command = shlex.join(
         ["run-script", "session-review-prepare", "--", "--transcript", resolved, "--conversation-only", "--conversation-digest"]
     )
     return (
         f"セッションが圧縮された。起動部分へ`{command}`を続けて実行し、"
-        f"{purpose}作業契約と、出力のconversation_pathが示す要約ファイルを読んでください。"
+        f"{purpose}{contract}と、出力のconversation_pathが示す要約ファイルを読んでください。"
         "ユーザー発話の返答の印を先に見て、残っている応答とその原文を確かめてください。"
         f"上限超過時はコマンドが示す上限で再実行してください。{exact}{scope}"
     )
@@ -404,6 +408,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 and not delegated
                 and subject == MAIN_AGENT_ID
                 and (contract_notice := work_contract.notice(session_id))
+                # `Claude Code`では、読める契約の所在を`_compaction_notice`が1回で示す。  # pyfltr: allow-comment
+                and (host != "claude" or contract_notice[1])
             ):
                 context = _llm_notice(contract_notice[0], details=contract_notice[1])
                 content = f"{content}\n\n{context}" if content else context

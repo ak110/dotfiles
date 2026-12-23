@@ -11,7 +11,7 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import plugin_root, retained_results, service_transport, turn_state
+from agent_toolkit._agents_server import retained_results, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
 from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
 lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
@@ -259,13 +259,11 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
         environment.pop(key, None)
     owner_root_id = str(uuid.uuid4())
     environment["CODEX_THREAD_ID"] = owner_root_id
-    document = plugin_root.SERVER_PLUGIN_ROOT / f"skills/delegate/roles/{role}.subagent.md"
     request = CallToolRequestParams(
         name="start",
         arguments={
             "cwd": str(caller.cwd),
             "subagent_md_path": role,
-            "whole_contract_path": str(document),
         },
     )
     owner = dataclasses.replace(caller, environment=environment, connection_id=None, host_process=None)

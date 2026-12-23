@@ -6,7 +6,7 @@ import logging
 import shutil
 import time
 from collections.abc import Callable, Mapping
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
 from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -37,12 +37,17 @@ class ChangedModelError(TypedDict):
 class ConfiguredModelChanged(Exception):
     """下位CLIの再試行を終了し、turnを`error`の失敗で確定する。
 
-    工程設定の変更で委譲元へ引き継ぎ起動を返す時と、設定が待たない利用上限で保留しない時に使う。  pyfltr: allow-comment
+    工程設定の変更か、期間配分の待たない方針で、委譲元へ引き継ぎ起動を返す時に使う。  pyfltr: allow-comment
     """
 
     def __init__(self, error: ChangedModelError) -> None:
         super().__init__(error["message"])
         self.error = error
+
+
+def is_handoff_error(error: object) -> TypeGuard[ChangedModelError]:
+    """後任へ引き継いで続ける失敗かを返す。  pyfltr: allow-comment"""
+    return isinstance(error, dict) and error.get("configuredModelChanged") is True
 
 
 async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | None = None) -> ChangedModelError | None:
@@ -53,7 +58,8 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
     除外の理由と解除時刻までの保持を元の失敗と同じに判定させる。
     別engineの候補は、paygへ移るかの判定（`has_other_pass1_candidate`）と同じ1巡目の可否で数える。
     同じengineの別モデルは、1巡目の可否によらず工程設定の変更として扱う。
-    自身の候補は1巡目に起動できなくても選び、待機とpaygへの移行を`resume_waits.begin_usage_limit_wait`へ任せる。
+    自身の候補は1巡目に起動できなくても選び、待機・paygへの移行・方針による引き継ぎを`resume_waits.begin_usage_limit_wait`へ任せる。
+    作業を始めたClaudeの会話は、工程設定の変更だけでは切り替えない。
     """
     if (
         session.engine == "claude"
@@ -214,6 +220,7 @@ def _engine_pass1_available(engine: str, model_type: str, *, model: str | None =
 def has_other_pass1_candidate(session: SessionState) -> bool:
     """別engineが1巡目で起動できるかを返す。  pyfltr: allow-comment
 
+    期間配分の方針で利用上限の作業を別の候補へ引き継ぐ先の有無も、この判定で決める。
     Claudeの`credits`が失敗して次が`payg`だけ残る時と、Codexがサブスクリプションから代替接続へ移る時に呼び、
     使えれば`payg`や代替へ移らない。最初から次が`payg`の場合は呼ばない。
     """

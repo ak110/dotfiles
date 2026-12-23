@@ -189,8 +189,8 @@ def _failure_response(
             tag="warn",
             removable_cause=False,
             fix=(
-                "元の操作と自動処理の成否を分けて確認してください。再発を待たずに`agent-basics:bugfix`の初動を適用し、"
-                "原因と影響を調べてください。認可の範囲内で自ら是正し、担当外の是正だけを委譲元へ渡してください。"
+                "元の操作は、成否を確かめて続けてください。自動処理の不具合は、直せる範囲ならその場で直し、"
+                "直せなければ`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従ってください。"
             ),
         )
         _append_warning(result, warning_event, warning)

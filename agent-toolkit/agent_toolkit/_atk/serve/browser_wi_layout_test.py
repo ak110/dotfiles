@@ -389,6 +389,21 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_entry_counts_scroll_with_the_list(browser_harness: _BrowserHarness) -> None:
+    """件数の行は一覧と一緒に流れ、画面の切替だけが残る。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    await page.set_viewport_size({"width": 1280, "height": 360})
+    await page.goto(browser_harness.base_url + "/")
+    last = page.locator("#entry-list .entry-select").last
+    counts = page.locator("#screen-wi .entry-columns")
+    await playwright.async_api.expect(counts).to_be_in_viewport()
+    await last.scroll_into_view_if_needed()
+    await playwright.async_api.expect(last).to_be_in_viewport()
+    await playwright.async_api.expect(counts).not_to_be_in_viewport()
+    await playwright.async_api.expect(page.get_by_role("navigation", name="画面")).to_be_in_viewport()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_long_unknown_metadata_key_wraps_at_narrow_viewport(
     browser_harness: _BrowserHarness,
 ) -> None:

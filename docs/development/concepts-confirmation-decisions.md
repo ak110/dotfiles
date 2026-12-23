@@ -138,7 +138,6 @@ process-loopのClaudeのオーケストレーターも`AskUserQuestion`を使え
 2026年11月26日の決定は自律処理をユーザーに問えないため外したが、11月28日に採否をエージェントが決める進め方へ改めた後は、外す理由が当たらなかった。
 2026年12月9日、ユーザーは「`add-awi-by-user`・`implement`で入れた簡単な要求と、AWIとして直接入れた要求は、確認が起きなければ最終的な成果がほぼ同じになるようにしてほしい」と求めたため、詳細化にも当てた。
 
-ユーザーは複数のリポジトリに少数のWIがある状態で使うことが多く、2026年10月9日には単一レーンの処理を当面維持すると判断した。
 2026年10月30日のユーザー承認で、単一レーンの処理と`process-wi`の起動スキルを統合し、単一処理は`process-wi single-lane`、登録全体は`process-wi all-repos`で選ぶ。
 
 ### 既存不良の即時対応と範囲外の不足
@@ -230,8 +229,3 @@ Claude Codeの対話では材料を`send_to_user`で届け、方針の事前確�
 新規目的の確認条件は`agent-toolkit/skills/intake-request/SKILL.md`「依頼の種類と確認」にある。
 追加の発話の処置は`agent-toolkit/skills/add-awi-by-user/SKILL.md`「指摘の分類と処置」で扱う。
 実装中の方針変更は`agent-toolkit/skills/confirm-with-user/SKILL.md`「要件と技術判断を分ける」で区別し、未決の要件と認可を確認する。
-
-### 確認の規範の集約
-
-確認の規範は1つのスキル（`agent-toolkit:confirm-with-user`）へ集め、認識合わせの手順も同じスキルが持つ（2026年10月6日のユーザーの要望と確認回答）。
-独立したスキル`realign-with-user`は廃止し、手動起動がなくなることも同じ回答で了承済みである。

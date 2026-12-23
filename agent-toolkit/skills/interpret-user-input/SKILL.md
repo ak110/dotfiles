@@ -36,7 +36,3 @@ description: >
 既存の認可範囲内で応急処置と再発防止を進め、残工程がある場合はWIまたは作業契約へ引き継ぐ（無断で認可外の編集へ広げない）。
 調査限定の依頼や起票専用スキルでは、無断で本体実装へ踏み込まない。
 完成条件外の外部仕様変更や認可対象操作は、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」に従う。
-
-### ユーザー介入と確認の判定
-
-振り返り等で介入・確認を評価する際は、`single-inquiry`・`non-changing-request`・`unexplained-refusal`・`credential-report`・`necessary-confirmation`だけを除外区分とする。

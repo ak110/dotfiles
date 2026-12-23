@@ -391,12 +391,12 @@ def test_codex_role_launches_receive_the_reading_unit_notice_once(role: str) -> 
     text = launch_prompts.plugin_resource_instructions(
         _SERVER_ROOT, "codex", str(_SERVER_ROOT), starting=True, launch_kind=declaration.launch_kind
     )
-    assert text.count("初読は短い資料・契約・原稿・CLI出力も各1件ずつ別のfunctions.execで取得する") == 1
+    assert text.count("長いskills/*/SKILL.mdの区間末尾行を示す") == 1
     for host in ("claude", "agy"):
         other = launch_prompts.plugin_resource_instructions(
             _SERVER_ROOT, host, str(_SERVER_ROOT), starting=True, launch_kind=declaration.launch_kind
         )
-        assert "初読は" not in other
+        assert "区間末尾行" not in other
 
 
 def test_reading_ranges_follow_installed_versions_with_bounded_storage(

@@ -172,14 +172,15 @@ async def test_creation_accepts_paste_drop_and_picker_and_shows_the_image(browse
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_creation_cancel_and_batch_keep_no_attachment(browser_harness: _BrowserHarness) -> None:
+async def test_discarded_creation_and_batch_keep_no_attachment(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     dialog = await _open_create(page, harness.base_url)
     content = dialog.locator("#create-content")
-    await _paste_image(page, content)
-    page.once("dialog", lambda confirmation: confirmation.accept())
+    image = await _paste_image(page, content)
     await dialog.get_by_role("button", name="キャンセル").click()
     await page.get_by_role("button", name="新規追加").click()
+    await _expect(_rows(dialog)).to_have_text([image])
+    await dialog.get_by_role("button", name="書きかけを捨てる").click()
     await _expect(content).to_have_value("")
     await _expect(_rows(dialog)).to_have_count(0)
 
@@ -243,7 +244,7 @@ async def test_limits_and_rejected_saves_keep_the_input(browser_harness: _Browse
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_edit_adds_and_removes_attachments_and_cancel_discards(browser_harness: _BrowserHarness) -> None:
+async def test_edit_adds_and_removes_attachments_and_draft_can_be_discarded(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page
     path = _write_target(harness.root)
     dialog = await _open_edit(page, harness.base_url)
@@ -251,13 +252,16 @@ async def test_edit_adds_and_removes_attachments_and_cancel_discards(browser_har
     await _expect(_rows(dialog)).to_have_text(["old.txt"])
     await _paste_image(page, content)
     await dialog.get_by_role("button", name="old.txtを外す", exact=True).click()
-    with _dialogs(page) as messages:
-        await dialog.get_by_role("button", name="キャンセル", exact=True).click()
-        await _expect(dialog.locator("#edit-panel")).to_be_hidden()
-    assert messages == ["変更した入力を破棄しますか？"]
+    draft = await content.input_value()
+    added = await _rows(dialog).all_inner_texts()
+    await dialog.get_by_role("button", name="キャンセル", exact=True).click()
+    await _expect(dialog.locator("#edit-panel")).to_be_hidden()
     assert path.read_text(encoding="utf-8") == _BODY and _names(harness.root) == ["history.md", "old.txt"]
 
     await dialog.locator("#edit-button").click()
+    await _expect(content).to_have_value(draft)
+    await _expect(_rows(dialog)).to_have_text(added)
+    await dialog.get_by_role("button", name="書きかけを捨てる").click()
     await _expect(content).to_have_value(_BODY)
     await _expect(_rows(dialog)).to_have_text(["old.txt"])
     image = await _paste_image(page, content)
@@ -409,42 +413,6 @@ async def test_reloading_the_latest_body_keeps_removed_attachments(browser_harne
     await save.click()
     await _expect(dialog).to_be_hidden()
     assert _names(harness.root) == ["history.md"]
-
-
-@pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("close", ["button", "Escape"])
-async def test_closing_a_filled_creation_asks_before_discarding(browser_harness: _BrowserHarness, close: str) -> None:
-    page = browser_harness.page
-    dialog = await _open_create(page, browser_harness.base_url)
-    await dialog.evaluate(_DROP, [["a.txt", "a"]])
-    await dialog.locator("#create-content").fill("")
-    answers = [False, True]
-    messages: list[str] = []
-
-    async def answer(confirmation: playwright.async_api.Dialog) -> None:
-        messages.append(confirmation.message)
-        await (confirmation.accept() if answers.pop(0) else confirmation.dismiss())
-
-    page.on("dialog", answer)
-
-    async def press() -> None:
-        if close == "button":
-            await dialog.get_by_role("button", name="閉じる").click()
-        else:
-            await page.keyboard.press("Escape")
-
-    await press()
-    await _expect(dialog).to_be_visible()
-    await _expect(_rows(dialog)).to_have_text(["a.txt"])
-    await dialog.locator("#create-content").click()
-    await press()
-    await _expect(dialog).to_be_hidden()
-    assert messages == ["変更した入力を破棄しますか？"] * 2
-
-    await page.get_by_role("button", name="新規追加").click()
-    await press()
-    await _expect(dialog).to_be_hidden()
-    assert len(messages) == 2
 
 
 @pytest.mark.asyncio(loop_scope="session")

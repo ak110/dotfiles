@@ -180,6 +180,10 @@ class ClaudeTurns(ClaudeRuntime):
             return
         if resume_waits.begin_usage_limit_wait(session, cast(dict[str, Any], result)):
             return
+        if configured_model.is_handoff_error(result["error"]):
+            # 残るバックグラウンドの処理が同じ作業を再開しないよう、CLIを止めて失敗で確定する。  # pyfltr: allow-comment
+            session.agent_message = result["agent_message"]
+            raise configured_model.ConfiguredModelChanged(result["error"])
         # 自動再開したturnもバックグラウンドタスクを残して待機を表明し得るため、`origin`によらず保留を判定する。
         # 完了通知は`ResultMessage`より前にも届く。Stop hookの実行中にバックグラウンドタスクが終わると、
         # その通知で追跡集合は空になるが、CLIは`ResultMessage`の後に通知の再開turnを開始する。

@@ -17,7 +17,6 @@ from agent_toolkit._testing import dependency_only_python, subprocess_diagnostic
     "args",
     [
         pytest.param(["serve", "versions", "--help"], id="entry"),
-        pytest.param(["wi", "process-loop", "exec", "--", "serve", "versions", "--help"], id="exec"),
     ],
 )
 def test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath(tmp_path: pathlib.Path, args: list[str]) -> None:

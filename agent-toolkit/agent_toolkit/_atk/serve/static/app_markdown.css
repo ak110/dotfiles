@@ -329,40 +329,35 @@
 
 /* 計画の本文に描く審査の表と図。サーバーが描くHTML（plans/views.py・plans/rendering.py）のクラスに当てる。 pyfltr: allow-comment */
 @layer components {
-.review-scroll {
-  max-inline-size: 100%;
-  overflow: auto;
-}
+/* 縦に積む幅で隠す列見出しが文書の高さを増やさないよう、位置の基準を表に置く。 pyfltr: allow-comment */
 .review-table {
+  position: relative;
   table-layout: fixed;
   inline-size: 100%;
-  min-inline-size: 30rem;
   margin-block-start: 0;
   border-collapse: separate;
   border-spacing: 0;
 }
 .review-location { inline-size: 22%; }
 .review-issue { inline-size: 39%; }
-@media (width <= 48rem) {
-  .review-location { inline-size: 28%; }
-  .review-issue { inline-size: 36%; }
-}
 .review-table :is(th, td) {
   vertical-align: top;
 }
-.review-table th {
-  position: sticky;
-  z-index: var(--layer-raised);
-  inset-block-start: 0;
-  background: var(--color-surface);
-  white-space: nowrap;
-}
+.review-table th { white-space: nowrap; }
 .review-table td {
   overflow-wrap: anywhere;
   line-height: var(--line-height-body);
   white-space: pre-wrap;
 }
 .review-table td:not(:first-child) { overflow-wrap: break-word; }
+/* 狭い幅では1件を縦に積み、横スクロールせずに全文を読めるようにする。 pyfltr: allow-comment */
+@media (width <= 48rem) {
+  .review-table, .review-table > tbody, .review-table > tbody > tr, .review-table > tbody > tr > td { display: block; inline-size: auto; }
+  .review-table > thead { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
+  .markdown-body .review-table > tbody > tr { border-block-end: 1px solid var(--color-border); padding-block: var(--space-2); }
+  .markdown-body .review-table > tbody > tr > td { border: 0; padding: var(--space-1) 0; }
+  .review-table > tbody > tr > td:last-child::before { content: "対応"; display: block; color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
+}
 .review-location-text { font-family: var(--font-family-code); font-size: var(--font-size-secondary); }
 .review-meta {
   margin-block-start: var(--space-1);

@@ -169,7 +169,7 @@ def test_cli_reports_missing_service(monkeypatch: pytest.MonkeyPatch, capsys: py
 
     error = capsys.readouterr().err
     assert "管理サービスが起動していない" in error
-    assert "agent-basics:bugfix" in error
+    assert "受付中の世代とそのプロセスの生存を確かめて" in error
     assert "MCPサーバーagents_serverへ接続" not in error
 
 

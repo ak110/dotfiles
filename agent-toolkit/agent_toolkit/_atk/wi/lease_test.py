@@ -517,23 +517,21 @@ def _atk(notes: pathlib.Path, session: str, monkeypatch: pytest.MonkeyPatch, tmp
 
 
 def _assert_guidance_order(err: str) -> None:
-    """案内が照会、着手、所有者の状態ごとの操作、ユーザーの選択肢の順に並ぶことを確かめる。  pyfltr: allow-comment"""
+    """案内が照会、所有者の状態ごとの操作、ユーザーの選択肢の順に並ぶことを確かめる。  pyfltr: allow-comment"""
     guidance = err.split("次の操作: ", 1)[1]
-    steps = [
-        "`atk wi list`で現在の状態と所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を照会する",
-        "`atk wi start-processing`",
-        "other_hostなら所有者のホストで判定する",
-        "aliveは動かせない制約",
-        "強制せず、AWIは`atk wi edit --append`",
-        "終了・停止を確かめても処理中なら、うっかり防止",
-        "`--force-lease <理由>`",
-        "所有者のホストでもunknown",
-        "ユーザーがそのWIを閉じると決めている時だけ",
-        "理由に決定の所在",
-        "それ以外の判定不能時は稼働中",
-        "UWIの内部連絡は追記でユーザーに返信せず",
-        "ユーザーが自分で引き取ると決めた時",
-    ]
+    steps = ["`atk wi list`", "UWIの内部連絡は追記でユーザーに返信せず", "ユーザーが自分で引き取ると決めた時"]
+    if "別のホスト" in guidance:
+        steps[1:1] = ["稼働中とみなし", "`atk wi edit --append`"]
+    elif "inboxに戻っていれば" in guidance:
+        steps[1:1] = ["`atk wi start-processing`"]
+    else:
+        steps[1:1] = [
+            "aliveは動かせない制約",
+            "endedなら、うっかり防止",
+            "`--force-lease <理由>`",
+            "unknownは稼働中とみなし",
+            "理由に決定の所在",
+        ]
     positions = [guidance.index(step) for step in steps]
     assert positions == sorted(positions)
     assert "担当からユーザーへこの操作を依頼しない" in guidance

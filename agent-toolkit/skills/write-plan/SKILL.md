@@ -23,7 +23,8 @@ description: >
 ### 詳細化と方針確認
 
 - 方針の根拠に指定された外部資料は、案を作る前に`agent-basics:fetch-sources`で本文を確かめる。
-  本文を取得できなければ、例や見出しだけで判断せず、資料が必要な作業だけを止めてユーザーに提供を依頼する。
+  本文を取得できなければ、例や見出しだけで判断せず、別の取得手段と残る記録で補う。
+  それでも足りない時だけ、資料が必要な作業を止めてユーザーに提供を依頼する。
 - 方針確認の対象のAWI（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）は、詳細化・実装の前に既存の合意を確かめる。
   未合意なら、`agent-toolkit:confirm-with-user/references/presentation.md`「手段の選択」の方針確認UWIで変更・対象外・補った前提も示し、UWIをAWIの`depends_on`へ加える。
   選択肢は「この方針で進めて」「直してほしい点がある」とし、最新のユーザー回答で合意を確かめる。

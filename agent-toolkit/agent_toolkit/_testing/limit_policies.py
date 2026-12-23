@@ -13,6 +13,7 @@ def use(
     engine: str,
     *,
     wait: str | None = None,
+    continue_with: str | None = None,
     reserve_percent: int | None | object = _UNSET,
 ) -> None:
     current = config_resolution._allocation_snapshot() or usage_allocation.Snapshot()
@@ -25,6 +26,7 @@ def use(
     updates: dict[str, object] = {}
     if wait is not None:
         updates["wait"] = wait
+        updates["continue_with"] = continue_with
     if reserve_percent is not _UNSET:
         updates["reserve_percent"] = reserve_percent
     limits[engine] = usage_allocation.LimitPolicy.model_validate(base.model_dump() | updates)

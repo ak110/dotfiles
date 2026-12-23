@@ -19,7 +19,7 @@ __all__ = ["_isolate_agent_and_managed_temp_environment"]
 def test_process_loop_commands_only_accept_the_current_orchestrator(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """オーケストレーターの会話でない呼出元からのhandoffとexecは拒む。  pyfltr: allow-comment
+    """オーケストレーターの会話でない呼出元からのhandoffは拒む。  pyfltr: allow-comment
 
     停止中のスーパーバイザーへのstopは何もしない。
     """
@@ -29,7 +29,6 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
     for argv, code, expected in (
         (["status"], 0, "では停止"),
         (["handoff", "--file", str(note)], 2, "今のオーケストレーターのセッションだけ"),
-        (["exec", "--", "lane", "list"], 2, "今のオーケストレーターのセッションからのatkの操作だけ"),
         (["stop"], 0, "このホストのスーパーバイザーは止まっている"),
     ):
         with pytest.raises(SystemExit) as exc_info:

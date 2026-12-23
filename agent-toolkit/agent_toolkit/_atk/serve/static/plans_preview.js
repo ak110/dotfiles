@@ -2,10 +2,6 @@ import {BASE_PATH, beginOperation, diagnostic, readFailure, recordUpdateSuccess,
 import {bindCopyButton, resetCopyButton} from "./copy_button.js";
 import {decorateWiReferences} from "./wi_reference.js";
 
-export function planPreviewScroller() {
-  return document.querySelector("#preview .review-scroll") ?? document.querySelector("#screen-plans main");
-}
-
 export function createPlanPreview({
   filePageUrl, fileQuery, fileSelectionFromUrl, fileSource, getFiles, getRootDirs,
   isMobileViewport, refreshFiles, renderFiles, showPlanList,
@@ -75,25 +71,15 @@ export function createPlanPreview({
     if (generation !== previewGeneration) return;
     revokePreviewObjectUrls();
     const preview = document.getElementById("preview");
-    const position = scrollTop ?? planPreviewScroller().scrollTop;
+    const scroller = preview.closest("main");
+    const position = scrollTop ?? scroller.scrollTop;
     preview.innerHTML = html;
-    const review = preview.querySelector(":scope > .review-table");
-    preview.classList.toggle("review-preview", Boolean(review));
-    if (review) {
-      const region = document.createElement("div");
-      region.className = "review-scroll";
-      region.tabIndex = 0;
-      region.setAttribute("role", "region");
-      region.setAttribute("aria-label", "レビュー指摘一覧");
-      review.before(region);
-      region.append(review);
-    }
     decorateWiReferences(preview);
     appliedPreviewHtml = null;
     for (const link of preview.querySelectorAll("a[data-plan-path]")) {
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
-    planPreviewScroller().scrollTop = position;
+    scroller.scrollTop = position;
     renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));
     const mermaid = preview.querySelectorAll(".mermaid-output");
     // 待つ図がない本文は、待っていた再取得が同じ本文を描き直して読む位置を戻さないよう、すぐ適用済みにする。 pyfltr: allow-comment
@@ -161,7 +147,7 @@ export function createPlanPreview({
       } catch (_) {
         if (generation !== previewGeneration) return;
         node.textContent = source;
-        showDiagramError(node.closest("figure"), "Mermaid図を描画できませんでした");
+        showDiagramError(node.closest("figure"), "Mermaid図を描画できませんでした。元の記述を文字のまま表示しています。");
       }
     }
   }
@@ -189,7 +175,7 @@ export function createPlanPreview({
       image.onerror = () => {
         // 同じHTMLの再同期では画像DOMとURLを再利用し、プレビュー更新の世代だけが進む。 pyfltr: allow-comment
         if (figure.isConnected && target === fileQuery(selection.host, selection.path, selection.source)) {
-          showDiagramError(figure, "SVG図を描画できませんでした");
+          showDiagramError(figure, "SVG図を描画できませんでした。「ソース」で元の記述を読めます。");
         }
       };
       image.src = url;
@@ -243,7 +229,7 @@ export function createPlanPreview({
     document.getElementById("preview").replaceChildren();
     appliedPreviewHtml = null;
     const status = document.getElementById("plans-selection-status");
-    status.textContent = failure === "unknown" ? "処理対象WI一覧の取得で予期しない失敗が起きました。サーバーの診断を確認してください。" :
+    status.textContent = failure === "unknown" ? "本文を読む処理に不具合があり、表示できません。「atk serve」のログに原因が残っています。" :
       code === 403 ? "処理対象WI一覧の本文を読む権限がありません。" : "処理対象WI一覧の本文を取得できません。";
     status.hidden = false;
     const alert = document.createElement("p");
@@ -252,7 +238,7 @@ export function createPlanPreview({
     document.getElementById("preview").append(alert);
   }
 
-  // 本文を読み進めていても見えるよう、上端に留まる見出しの中に出す。 pyfltr: allow-comment
+  // 本文を読み進めていても見えるよう、上端に留まる操作の行の中に出す。 pyfltr: allow-comment
   function showCopyError(message) {
     const alert = document.getElementById("plan-copy-alert");
     alert.textContent = message;
@@ -339,7 +325,6 @@ export function createPlanPreview({
       setUpdateError("plans", "preview");
       clearCopyResult();
       document.getElementById("preview").replaceChildren();
-      document.getElementById("preview").classList.remove("review-preview");
       appliedPreviewHtml = null;
     }
     selection.host = host;

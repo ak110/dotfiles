@@ -22,12 +22,9 @@ WARNING_PREFIX = "警告: "
 
 def recover_from_failure(*, component: str, evidence: str, first_step: str, retry: str) -> str:
     return (
-        f"{component}の証拠（{evidence}）を保全し、{first_step}。原因を確かめてください。"
-        "不具合なら `agent-basics:bugfix` を起動し、認可の範囲で回復してください。"
-        "配布元の作業ツリーなら配布物の不具合も同じ作業で直し、元の方法で確かめてください。"
-        "配布先でも認可済みの更新・設定修復・再接続で回復できるなら行ってください。"
-        f"{retry}。"
-        "回復結果を伝え、回復できない分だけ影響・試した手段・再開の条件を委譲元またはユーザーへ返してください。"
+        f"{component}の証拠（{evidence}）を残し、{first_step}。{retry}。"
+        "本題は続け、直せない不具合は`agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」に従い、"
+        "影響と試した手段を報告してください。"
     )
 
 

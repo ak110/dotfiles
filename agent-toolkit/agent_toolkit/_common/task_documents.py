@@ -40,6 +40,8 @@ _TASK_PROMPT_HEADER_SUFFIX = "）。"
 INPUT_NAME_PATTERN = re.compile(r"^[^`\s:，、](?:[^`\s，、]*[^`\s:，、])?$")
 TASK_DOCUMENT_SUFFIX = ".subagent.md"
 TASK_PROMPT_REFERENCES = "\n## 手順・参照資料\n"
+AUTO_PROVIDED_INPUT = "引き継ぎ記録先"
+"""必須入力のうち、起動時に省くとサーバーが値を用意するもの。pyfltr: allow-comment"""
 INPUT_CONTRACT_NOTICE = (
     "入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。\n"
     "役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。\n"
@@ -180,6 +182,8 @@ def input_contract_body(task_document: pathlib.Path) -> str:
                 line = prefix
             line += ("、" if line != prefix else "") + token
         lines.append(line)
+        if label == "必須入力名" and AUTO_PROVIDED_INPUT in names:
+            lines.append(f"  - サーバーが用意する入力: `{AUTO_PROVIDED_INPUT}`（本書が置き場所を指定しない限り省略できる）")
     lines.extend(("", "- 定型の継続指示（`send_message`）:"))
     for item in declaration.continuations:
         required = "、".join(f"`{name}`" for name in item.required) or "なし"

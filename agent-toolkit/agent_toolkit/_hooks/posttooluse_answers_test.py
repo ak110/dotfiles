@@ -68,7 +68,6 @@ def test_free_text_content_notices_match_prompt(tmp_path: pathlib.Path, field: s
         assert "URL（1行目）" in context
     has_example = not text.startswith("`") and "例えば" in text
     assert ("「原文の保持と取り込み」" in context) == has_example
-    assert ("`explore`へ分担する案" in context) == (has_example and "調査" in text)
 
 
 # test-copy-contract: 同じ案内の再送を抑え、例示の文が変わったときだけ新しい文を案内する契約。
@@ -86,7 +85,7 @@ def test_free_text_guidance_is_not_repeated_for_new_answers(tmp_path: pathlib.Pa
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
     first = context(payload)
-    for marker in ("自由記述の回答", "原文の対象と例示の関係"):
+    for marker in ("自由記述の回答", "例の外にも対象があるか"):
         assert marker in first
     assert not context(payload)
 

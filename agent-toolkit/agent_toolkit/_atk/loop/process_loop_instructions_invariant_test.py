@@ -22,16 +22,12 @@ _SKILLS = [*sorted((_ROOT / "process-loop").rglob("*.md")), _AUDIT]
 
 
 def _commands(text: str) -> list[list[str]]:
-    """本文の`atk ...`を引数の列にする。`exec -- <atkの引数>`は後ろの操作も別のコマンドとして返す。  pyfltr: allow-comment"""
+    """本文の`atk ...`を引数の列にする（`--`の後は渡し先の引数なので除く）。  pyfltr: allow-comment"""
     commands = []
     for match in re.findall(r"`(atk [^`]+)`", text):
         words = shlex.split(re.sub(r"<[^>]+>", "PLACEHOLDER", match.strip()))[1:]
         if "--" in words:
-            prefix = words[: words.index("--")]
-            commands.append(prefix)
-            words = words[words.index("--") + 1 :]
-            if prefix[:3] != ["wi", "process-loop", "exec"] or not words or words[0] == "PLACEHOLDER":
-                continue
+            words = words[: words.index("--")]
         commands.append(words)
     return commands
 
