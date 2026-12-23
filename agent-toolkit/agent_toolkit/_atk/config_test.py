@@ -380,3 +380,11 @@ def test_restoring_the_default_reports_only_the_saved_value_and_an_active_overri
     else:
         assert code == 2
         assert f"実効値は別の設定を優先している: {source}" in captured.err
+
+
+def test_get_is_not_blocked_by_an_unrelated_invalid_setting(tmp_path, capsys):
+    _write_config(tmp_path, {"serve_port": "99999", "agents_concurrency": "3"})
+    assert _main(tmp_path, "config", "get", "private_notes", "agents_concurrency") == 0
+    assert capsys.readouterr().out.splitlines()[1] == "3"
+    assert _main(tmp_path, "config", "get", "serve_port") == 2
+    assert "serve_port" in capsys.readouterr().err

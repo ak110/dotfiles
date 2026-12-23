@@ -200,19 +200,11 @@ def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
     return config_shared_migration.update_shared_settings(path, lambda current: current | updates)
 
 
-def resolved_settings(home: pathlib.Path) -> dict[str, str]:
-    return {
-        **setting_paths(home),
-        **{
-            key: env_values.public(
-                key,
-                resolve_for_current_account(key)
-                if key in _config_settings.ACCOUNT_SETTING_ENGINE
-                else resolve_mutable_setting(key),
-            )
-            for key in _config_settings.MUTABLE_KEY_DEFAULTS
-        },
-    }
+def _public_setting(key: str) -> str:
+    return env_values.public(
+        key,
+        resolve_for_current_account(key) if key in _config_settings.ACCOUNT_SETTING_ENGINE else resolve_mutable_setting(key),
+    )
 
 
 def _warn_private_notes_typo() -> None:
@@ -334,17 +326,20 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
             sys.exit(2)
         return
     requested_keys = cast(list[str], args.key)
-    settings = resolved_settings(home)
+    settings = setting_paths(home)
     if "gemini_api_key" in requested_keys:
         raise ValueError(Check.MISTAKE.explain(env_values.GEMINI_MIGRATION))
-    unknown_keys = [key for key in requested_keys if key not in settings and key not in _config_settings.MODEL_DEFAULTS]
+    available = [*settings, *_config_settings.MUTABLE_KEY_DEFAULTS, *_config_settings.MODEL_DEFAULTS]
+    unknown_keys = [key for key in requested_keys if key not in available]
     if unknown_keys:
         _outcome.report_failure(
             f"未知の設定キーを指定した: {', '.join(unknown_keys)}",
-            next_action=f"利用可能なキーから選び直す: {', '.join([*settings, *_config_settings.MODEL_DEFAULTS])}",
+            next_action=f"利用可能なキーから選び直す: {', '.join(available)}",
             check=Check.MISTAKE,
         )
         sys.exit(2)
+    # 指定のないキーの不正な値で、指定したキーの取得を止めない。  pyfltr: allow-comment
+    settings.update({key: _public_setting(key) for key in requested_keys if key in _config_settings.MUTABLE_KEY_DEFAULTS})
     # 工程別モデルのキーは設定ではなく、その工程の現在の候補列を返す。  pyfltr: allow-comment
     settings.update(
         {
