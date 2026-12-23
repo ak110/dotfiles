@@ -204,7 +204,7 @@ def test_unprepared_hook_returns_context(monkeypatch, tmp_path, capsys, event):
     assert "未準備" in captured.err
 
 
-@pytest.mark.parametrize(("value", "status"), [('"1行目\n100%OS%"', 5), ('"say "x" y"', 2), ("R&D", 22222)])
+@pytest.mark.parametrize(("value", "status"), [('"1行目\n100%OS%"', 5), ('"say "x" y"', 22222), ("R&D", 22222)])
 def test_batch_launch_restores_or_refuses_cut_arguments(monkeypatch, tmp_path, capsys, value, status):
     launch_runtime = _load_launch()
     target = tmp_path / "agent_toolkit" / "atk.py"

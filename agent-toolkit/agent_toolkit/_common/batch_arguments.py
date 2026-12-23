@@ -24,11 +24,11 @@ _WRITTEN_OPERATOR = re.compile(
 )
 
 STOP_CMD = 22222
-"""`atk.cmd`が受け取ると、値の一部だった`&`の後ろを実行させずに、cmd.exeごと終了2で終える。  pyfltr: allow-comment"""
+"""`atk.cmd`が受け取ると、値の中の`&`の後ろを実行させずに、cmd.exeごと終了2で終える。  pyfltr: allow-comment"""
 
 
-class SplitCommandError(next_action.ActionableError):
-    """Windowsが置き換えた命令で、値の中の記号をcmd.exeが命令の区切りとして扱った。  pyfltr: allow-comment"""
+class WrappedCommandError(next_action.ActionableError):
+    """Windowsが置き換えた命令で、値の区切りを決められない。値の後ろが命令として動きうる。  pyfltr: allow-comment"""
 
 
 def recover(arguments: list[str], command_line: str) -> list[str]:
@@ -126,14 +126,14 @@ def _split(text: str) -> list[str] | None:
             continue
         if char == '"':
             if quoted and text[index + 1 : index + 2] not in {"", " ", "\t"}:
-                raise _refusal('値の中の`"`を起動した側が区別できる形で渡しておらず、値の区切りが分からない')
+                raise _wrapped_refusal('値の中の`"`を起動した側が区別できる形で渡しておらず、値の区切りが分からない')
             quoted = not quoted
             cmd_quoted = not cmd_quoted
         else:
             word.append(char)
         index += 1
     if quoted:
-        raise _refusal('値の中の`"`か末尾の`\\`を起動した側が区別できる形で渡しておらず、値の区切りが分からない')
+        raise _wrapped_refusal('値の中の`"`か末尾の`\\`を起動した側が区別できる形で渡しておらず、値の区切りが分からない')
     if word is not None:
         words.append("".join(word))
     return None if written else words
@@ -149,8 +149,12 @@ def _refusal(reason: str) -> next_action.ActionableError:
     return next_action.ActionableError(_explain(reason), next_action=_NEXT_ACTION)
 
 
-def _split_command() -> SplitCommandError:
-    return SplitCommandError(
+def _wrapped_refusal(reason: str) -> WrappedCommandError:
+    return WrappedCommandError(_explain(reason), next_action=_NEXT_ACTION)
+
+
+def _split_command() -> WrappedCommandError:
+    return WrappedCommandError(
         _explain("引数にある`&`・`|`・`<`・`>`が、値の一部かcmd.exeの記号か分からない"),
         next_action=f"{_NEXT_ACTION}。cmd.exeの記号として書いた時は、`> ファイル`・`& 命令`のように前後へ空白を置く",
     )

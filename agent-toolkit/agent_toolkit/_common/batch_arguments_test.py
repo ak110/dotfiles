@@ -89,6 +89,8 @@ def test_ambiguous_or_cut_values_are_refused(command_line: str) -> None:
     with pytest.raises(ActionableError) as caught:
         batch_arguments.recover(_CUT, command_line)
     assert "--note-file" in caught.value.next_action
+    # Windowsが置き換えた命令では、断る理由によらずcmd.exeごと終える。  # pyfltr: allow-comment
+    assert isinstance(caught.value, batch_arguments.WrappedCommandError) is command_line.startswith(f'{_CMD} /c ""{_ATK}"')
 
 
 def _shells() -> list[str]:
@@ -107,7 +109,7 @@ def _plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "from agent_toolkit._common import batch_arguments\n"
         "arguments, line = sys.argv[3:], os.environ.get('AGENT_TOOLKIT_BATCH_COMMAND_LINE')\n"
         "try:\n    if line is not None: arguments = batch_arguments.recover(arguments, line)\n"
-        "except batch_arguments.SplitCommandError: raise SystemExit(batch_arguments.STOP_CMD)\n"
+        "except batch_arguments.WrappedCommandError: raise SystemExit(batch_arguments.STOP_CMD)\n"
         "except ValueError: raise SystemExit(2)\n"
         "stdin = sys.stdin.buffer.read().decode() if '--stdin' in arguments else None\n"
         "print('診断', file=sys.stderr)\n"
@@ -164,7 +166,8 @@ def test_batch_entry_keeps_values_given_by_powershell(plugin: Path, tmp_path: Pa
 def test_batch_entry_never_runs_with_a_cut_value_and_leaves_cmd_syntax_alone(plugin: Path, tmp_path: Path) -> None:
     atk = f"{plugin}\\scripts\\atk.cmd"
     # 値の`&`から後ろは実行されず、断ったことが終了コードで呼び出し元へ届く。  # pyfltr: allow-comment
-    assert _run("powershell.exe", f"& '{atk}' wi '100&hostname'", tmp_path) == (2, [])
+    for value in ("100&hostname", 'say "x & hostname & rem " y', '{"prompt": "a & echo RAN & rem "}', 'say "x" y'):
+        assert _run("powershell.exe", f"& '{atk}' wi '{value}'", tmp_path) == (2, [])
     for command in (f'cmd /c "`"{atk}`" wi \'a`nb\' --last"', f'cmd /c "cd . && `"{atk}`" wi a`nb"'):
         assert _run("powershell.exe", command, tmp_path) == (2, [])
     status, lines = _run("powershell.exe", f'cmd /c "`"{atk}`" wi list > out.txt & echo next"', tmp_path)
