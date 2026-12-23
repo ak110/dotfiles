@@ -9,9 +9,9 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 - 原典: [pbakaus/impeccable](https://github.com/pbakaus/impeccable/tree/5e745ace7e151feb2a93d360d0281fe39448b857)（確認commit `5e745ace7e151feb2a93d360d0281fe39448b857`）。
 - 取り込んだ資料: `skill/reference/critique.md`、`skill/reference/craft-floor.md`、`skill/reference/operate.md`。
 - 取り込み先:
-  - `skills/review-standards/references/reviewer-ui-ux.md`と同じスキルの`SKILL.md`。
+  - `skills/review-standards/references/execution-review.md`と同じスキルの`SKILL.md`。
   - `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
-  - `skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`。
+  - `skills/ui-ux-standards/references/web-ui.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。
 - 許諾: [Apache License 2.0](https://github.com/pbakaus/impeccable/blob/5e745ace7e151feb2a93d360d0281fe39448b857/LICENSE)。
 
@@ -383,7 +383,7 @@ SOFTWARE.
 ## GoogleChrome Modern Web Guidance
 
 - 参考資料: [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance)。
-- 参照先: `skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`の技術選択基準。
+- 参照先: `skills/ui-ux-standards/references/web-ui.md`と同じスキルの`SKILL.md`の技術選択基準。
 - 詳細ガイド、コード、文章の転載・翻訳は含めず、必要時に外部skillから取得する。
   外部skill自体の利用には、配布元のライセンスと第三者表示を適用する。
 
@@ -402,7 +402,7 @@ SOFTWARE.
 - 原典: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines/tree/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1)（確認commit `e3d624baaf29dc1fc645aff3e38f03e564d2d6b1`）。
 - 取り込んだ資料: `command.md`。
 - 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
-- Web実装の取り込み先: `skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`。
+- Web実装の取り込み先: `skills/ui-ux-standards/references/web-ui.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。
 - 許諾: [MIT License](https://github.com/vercel-labs/web-interface-guidelines/blob/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1/LICENSE)。
 
@@ -467,7 +467,7 @@ SOFTWARE.
 
 - 原典: [jakubkrehel/make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better/tree/7e2fab591128e6d41fa03e04f4a4926136c0b3cf)（確認commit `7e2fab591128e6d41fa03e04f4a4926136c0b3cf`）。
 - 取り込んだ資料: 原典の `skills/make-interfaces-feel-better/` 配下の `SKILL.md`、`typography.md`、`surfaces.md`、`animations.md`、`icons.md`、`performance.md`。
-- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`。
+- 取り込み先: `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/web-ui.md`と同じスキルの`SKILL.md`。
 - 改変: コード例と固定値を除き、判断基準を選んで日本語へ再構成した。
 - 許諾: [MIT License](https://github.com/jakubkrehel/make-interfaces-feel-better/blob/7e2fab591128e6d41fa03e04f4a4926136c0b3cf/LICENSE)。
 

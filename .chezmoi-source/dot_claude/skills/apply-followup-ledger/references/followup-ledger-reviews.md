@@ -235,7 +235,7 @@
 - 適用方法: 対象の部品と状態を限定し、通常幅・狭幅、値の更新や操作の反復で実際に確かめる。
   問題を観測した箇所だけ直す
 - 参照先: `agent-basics:ui-ux-standards/SKILL.md`「作成時の判断」「画面の主題別設計」「完了前の実描画確認」。
-  `agent-basics:ui-ux-standards/references/ui-ux-topics.md`「判断に寄与しない場合の装飾例」と`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`
+  `agent-basics:ui-ux-standards/references/ui-ux-topics.md`「判断に寄与しない場合の装飾例」と`agent-basics:ui-ux-standards/references/web-ui.md`
 - 適用済みの見分け方: 点検した製品のバージョンと画面・状態を特定でき、適用対象の規則に未修正の違反がない。
   適用条件を満たさないか任意の指定を見送った箇所には、その根拠を残す。
   違反の修正を先送りした場合は未適用とし、必要な状態を表示できない場合は判定不能とする
@@ -328,7 +328,7 @@
 - 当てはまる条件: エンドユーザーが操作する画面を持つ
 - 適用方法: 操作群・ダイアログ・通知の配置部品が無ければ用意し、画面の側の間隔の指定を部品へ置き換える。
   置き換えた画面は点検表の観点で通常と変更後を描いて比べ、群の間隔は座標で測る
-- 参照先: `agent-basics:ui-ux-standards/SKILL.md`「作成時の判断」「完了前の実描画確認」と`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`「実装例」
+- 参照先: `agent-basics:ui-ux-standards/SKILL.md`「作成時の判断」「完了前の実描画確認」と`agent-basics:ui-ux-standards/references/web-ui.md`「実装例」
 - 適用済みの見分け方: 画面ごとのコードに間隔の値が残らないか、残す理由が記録されている。
   同じ群の隣り合う操作の間隔が等しく、処理中と失敗の状態で部品の外寸と位置が変わらない
 

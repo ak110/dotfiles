@@ -21,11 +21,9 @@ description: >
 
 ## 読込表
 
-- HTML・CSS・クライアントJSによるWeb画面・単体HTMLの実装とWeb性能（CWV）改善は、`agent-basics:ui-ux-standards/references/web-ui.md`を読む。
-  WCAG規格表と実装例は`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`にある。
+- HTML・CSS・クライアントJSによるWeb画面・単体HTMLの実装とWeb性能（CWV）改善は、`agent-basics:ui-ux-standards/references/web-ui.md`を読む（WCAGの規格表と実装例を含む）。
 - 不要な装飾例・UI設計用語・WCAG/CWV基準値は`agent-basics:ui-ux-standards/references/ui-ux-topics.md`を読む。
-- 画面を作る前に開く資料は`agent-basics:ui-ux-standards/references/ui-ux.md`にある。
-- 外部類例の出典と業務画面の文字・余白・遷移時間の起点は`agent-basics:ui-ux-standards/references/ui-ux.md`、ロゴ描画条件の例は`agent-basics:ui-ux-standards/references/logo-quality.md`を読む。
+- 画面を作る前に開く資料、外部類例の出典、業務画面の文字・余白・遷移時間の起点は、`agent-basics:ui-ux-standards/references/ui-ux.md`を読む。
 
 ## 作成時の判断
 
@@ -111,7 +109,9 @@ description: >
 
 ## ロゴの制作・改訂・レビュー
 
-媒体や縮小で識別性を失わないロゴ・アイコンを納品する状態を守る（例は`agent-basics:ui-ux-standards/references/logo-quality.md`）。
+媒体や縮小で識別性を失わないロゴ・アイコンを納品する状態を守る。
 
 - 対象者・用途・媒体・識別資産と改訂での維持要素を定め、形と意味の異なる複数案と他ブランド非類似を確かめる。
-- 用途上の最小サイズ・単色・明暗背景・反転を実描画して輪郭・余白・光学的中心を確認し、細部が潰れるサイズには単純縮小ではなく簡略版やアイコン用形状を用意する（SVGの`viewBox`・外部依存排除・アウトライン化・フォント許諾と未確認納品条件の区別も行う）。
+- 用途上の最小サイズ・単色・明暗背景・反転を実描画して輪郭・余白・光学的中心を確認し、細部が潰れるサイズには単純縮小ではなく簡略版やアイコン用形状を用意する。
+  16pxのfaviconではワードマークの文字が判読しにくくなる場合がある。
+  単色・背景の明暗・反転では、文字の読み違い、意図しない図形、接合部の隙間、線の重さ、光学的な中心のずれを見る（SVGの`viewBox`・外部依存排除・アウトライン化・フォント許諾と未確認納品条件の区別も行う）。
