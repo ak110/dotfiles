@@ -92,6 +92,7 @@ def test_install_sh_deploys_distribution(tmp_path: pathlib.Path):
     fake_dotfiles = fake_home / "dotfiles"
     _copy_repo(REPO_ROOT, fake_dotfiles)
     _disable_codex_cli_setup(fake_dotfiles)
+    _init_repo_with_all_files(fake_dotfiles)
 
     # 2. システムの chezmoi と uv を fake_home/.local/bin に配置（ダウンロード分岐を回避）。
     # uv は run_after_post-apply.sh.tmpl が `uv tool install` で dotfiles-post-apply を導入する際に必要だが、
@@ -185,7 +186,7 @@ def _copy_repo(src: pathlib.Path, dst: pathlib.Path) -> None:
     無視対象（仮想環境、検査のキャッシュ、`.claude/worktrees`配下の作業ツリーなど）まで複製すると、
     開発中の作業ツリーでは数GBのコピーで所要とCPU上限を超え、CIの新しいcheckoutとも条件が変わる。
     テストモジュールはCodex向け投影でも複製されるため、隔離領域に持ち込まない。
-    `.git`はinstall.shとchezmoiが使わないため複製しない。
+    `.git`は大きいため複製せず、配布物の生成に要るcommitは`_init_repo_with_all_files`で作る。
     """
     listed = subprocess.run(
         ["git", "-C", str(src), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -300,17 +301,19 @@ def _make_git_mirror(base: pathlib.Path, rel_path: str, *, tag: str | None) -> s
     """
     repo = base / rel_path
     repo.mkdir(parents=True)
+    (repo / "README.md").write_text("stub\n", encoding="utf-8")
+    _init_repo_with_all_files(repo)
+    if tag:
+        subprocess.run(["git", "-C", str(repo), "tag", tag], check=True)
+    return _rev_parse_head(repo)
+
+
+def _init_repo_with_all_files(repo: pathlib.Path) -> None:
     subprocess.run(["git", "init", "--initial-branch=master", str(repo)], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True)
     subprocess.run(["git", "-C", str(repo), "config", "user.name", "test"], check=True)
-    (repo / "README.md").write_text("stub\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "--all"], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-m", "stub"], check=True, capture_output=True)
-    if tag:
-        subprocess.run(["git", "-C", str(repo), "tag", tag], check=True)
-    return subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-    ).stdout.strip()
 
 
 def _external_reachability_env() -> dict[str, str]:
