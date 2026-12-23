@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import functools
 import logging
 import sqlite3
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -49,7 +51,7 @@ from agent_toolkit._agents_server.resume_waits import (
 from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
 from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
-from agent_toolkit._atk import claude_connection, codex_connection
+from agent_toolkit._atk import claude_connection, codex_connection, launch_admission_port
 from agent_toolkit._common import (
     connection_limit,
     payg_spending,
@@ -306,6 +308,8 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if session.usage_limit_resume_at is not None:
             if asyncio.get_running_loop().time() >= session.usage_limit_resume_at:
                 await self._resume_after_usage_limit(session)
+            elif self._checking_recovery(session):
+                pass
             elif resume_waits.payg_check_due(session):
                 await self._recheck_claude_wait(session)
             elif session.engine == "codex":
@@ -522,6 +526,45 @@ class ManagerResume(manager_registry.ManagerRegistry):
                     raise
             finally:
                 prompt.close()
+
+    def _checking_recovery(self, session: SessionState) -> bool:
+        """解除を待つClaudeの会話で、枠の早い回復を間隔ごとに確かめ始め、確かめている間は真を返す。  pyfltr: allow-comment
+
+        観測の取り直しは秒単位でかかるため、中断と追送の受け付けを止めないよう、周回とは別に進める。
+        確かめ終わるまでは従量課金と別の候補へ移さない。枠が戻ったのに課金しないためである。
+        """
+        limit_type = resume_waits.waited_limit_type(session)
+        hold = session.hold
+        if limit_type is None or not isinstance(hold, turn_state.UsageLimitWait):
+            return False
+        checked_at, check = self._recovery_checks.get(session.session_id, (0.0, None))
+        if check is not None and not check.done():
+            return True
+        now = time.time()
+        if now - max(checked_at, hold.since) < resume_waits.RECOVERY_CHECK_SECONDS:
+            return False
+        check = asyncio.create_task(self._release_on_recovery(session, hold, limit_type))
+        self._recovery_checks[session.session_id] = (now, check)
+        return True
+
+    async def _release_on_recovery(self, session: SessionState, hold: turn_state.UsageLimitWait, limit_type: str) -> None:
+        """回復を観測したら待機を今へ繰り上げる。次の周回が、解除予定を迎えた時と同じ処理で続ける。  pyfltr: allow-comment"""
+        try:
+            recovered = await run_file_operation(
+                launch_admission_port.admissions().claude_usage_recovered,
+                limit_type,
+                hold.since,
+                session.model_type or "delegate",
+            )
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
+            _LOG.warning("claude_recovery_check_failed session_id=%s error=%s", session.session_id, type(error).__name__)
+            return
+        if not recovered or session.hold is not hold or session.interrupt_requested:
+            return
+        session.hold_result(dataclasses.replace(hold, resume_at=asyncio.get_running_loop().time()))
+        _LOG.info(
+            "claude_usage_recovered session_id=%s turn=%s limit_type=%s", session.session_id, session.turn_seq, limit_type
+        )
 
     async def _recheck_claude_wait(self, session: SessionState) -> None:
         """利用上限の解除を待つClaudeの会話を、従量課金か別の候補で続けられれば解除予定の前に続ける。  pyfltr: allow-comment
