@@ -176,7 +176,7 @@ def test_legacy_state_is_collected_individually() -> None:
     orphan_reference.write_text(json.dumps({"path": str(paths.temp_root() / "gone-session")}), encoding="utf-8")
     (sessions / f"{'c' * 64}.lock").write_text("", encoding="utf-8")
 
-    unused, current = (state.parent / name for name in ("wi-policies-v2", "wi-policies-v3"))
+    unused, current = (state.parent / name for name in ("wi-policies-v3", "wi-policies-v4"))
     for directory in (unused, current):
         directory.mkdir()
         (directory / "record.json").write_text("{}", encoding="utf-8")

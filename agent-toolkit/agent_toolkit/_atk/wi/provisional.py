@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from agent_toolkit._common import atomic_file, state_paths, wi_layout
 from agent_toolkit._git import command, remote
-lazy from agent_toolkit._atk.wi import constants, frontmatter, user_comment
+lazy from agent_toolkit._atk.wi import constants, frontmatter, observation_record, user_comment
 lazy from agent_toolkit._common import markdown_headings
 lazy from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 
@@ -42,8 +42,11 @@ def _policy(text: str) -> Policy | None:
     if not parsed:
         return None
     meta, body = parsed
-    # 採用した方針は正式版が後を継ぐため、全会話が読む一覧に残さない。 pyfltr: allow-comment
+    # 採用か反映を確かめた方針は正式版が後を継ぐため、全会話が読む一覧に残さない。 pyfltr: allow-comment
     if meta.get("type") != "awi" or meta.get("state") not in ("inbox", "processing"):
+        return None
+    observation = observation_record.of(meta)
+    if observation is not None and observation.observing and observation.reflection is not None:
         return None
     repo = meta.get("target_repo")
     if not isinstance(repo, str) or not repo or user_comment.has_user_comment(text):
@@ -142,7 +145,7 @@ def _index(root: pathlib.Path) -> dict[str, Policy]:
     # 作業中や保存失敗の本文を読まない。保存とpullのどちらも同じcommitを版に使う。 pyfltr: allow-comment
     head = _git(root, "rev-parse", "--verify", "HEAD").strip()
     key = hashlib.sha256(str(root).encode()).hexdigest()
-    cache = state_paths.state_dir() / "wi-policies-v3" / f"{key}.json"
+    cache = state_paths.state_dir() / "wi-policies-v4" / f"{key}.json"
     items: dict[str, Policy] = {}
     try:
         previous, records = json.loads(cache.read_text(encoding="utf-8"))

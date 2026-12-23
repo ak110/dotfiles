@@ -17,7 +17,7 @@ from agent_toolkit._common import file_lock
 
 _OLD_SCHEDULE_NAME = ".sweep/schedule"
 _LEGACY_REGISTRY_SUFFIX = ".json"
-_UNUSED_STATE_NAMES = ("wi-policies-v1", "wi-policies-v2", "wi-submit")
+_UNUSED_STATE_NAMES = ("wi-policies-v1", "wi-policies-v2", "wi-policies-v3", "wi-submit")
 """今の版が読まない状態。先行適用の照合の旧世代のキャッシュと、撤去した`atk wi submit`の台帳。  pyfltr: allow-comment"""
 _LEGACY_CLEANUP_LOCK_SUFFIX = ".json.cleanup.lock"
 
