@@ -246,7 +246,8 @@ def review_materials(
     """
     now = time.time()
     facts: dict[str, str | None] = {
-        "permissions": _fact([row.model_dump(mode="json") for row in snapshot.permissions]),
+        "permissions": _fact([_steady_permission(row) for row in snapshot.permissions]),
+        "payg gemini": _fact(_gemini_payg_left()),
         "work": _fact(snapshot.work_revision or ""),
     }
     if snapshot.cutover is not None and snapshot.cutover.temporary_until is not None:
@@ -268,6 +269,23 @@ def review_materials(
         catalog = catalogs.get(row.engine if row.connection == "subscription" else f"{row.engine}:{row.connection}")
         facts[f"models {row.engine}:{row.connection}"] = _usable_models(row, catalog)
     return allocation.Materials(at=now, facts=facts, windows=_window_materials(now) | _wallet_materials(snapshot, now))
+
+
+def _steady_permission(row: allocation.Permission) -> dict[str, object]:
+    """仮計上で変わるGeminiの従量課金の接続を除いて、許可を表す。  pyfltr: allow-comment"""
+    fields = row.model_dump(mode="json")
+    if row.account.account.product == "agy":
+        fields["connection_refs"] = [kind for kind in row.connection_refs if kind != "payg"]
+    return fields
+
+
+def _gemini_payg_left() -> bool:
+    """起動と終了のたびに増減する仮計上を除いて、Geminiの従量課金を使えるかを返す。  pyfltr: allow-comment"""
+    if not config_resolution.resolve_mutable_setting("gemini_payg_api_key"):
+        return False
+    status = config_resolution.payg_budget_status("gemini")
+    # 仮計上は、それを除けば許可される時だけ状態に入る。  # pyfltr: allow-comment
+    return (status.allowed or status.reserved_usd > 0) and not payg_spending.default().exhausted(status)
 
 
 def _fact(value: object) -> str:
@@ -313,7 +331,7 @@ def _wallet_materials(snapshot: allocation.Snapshot, now: float) -> dict[str, al
             continue
         used = 100 * status.used_usd / status.budget_usd
         start = status.week_start.timestamp()
-        exhausted = used >= 100
+        exhausted = payg_spending.default().exhausted(status)
         found[f"budget {engine}"] = allocation.WindowMaterial(
             resets_at=start + usage_forecast.WEEK_SECONDS,
             exhausted=exhausted,

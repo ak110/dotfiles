@@ -439,6 +439,17 @@ class Spending:
         needed = _micro(status.used_usd) + _micro(status.reserved_usd) + _micro(status.margin_usd)
         return needed + _micro(estimate) + _micro(reserve) <= _micro(status.budget_usd)
 
+    def exhausted(self, status: payg_budget.PaygBudgetStatus) -> bool:
+        """確定した使用額だけで、週予算に次のturnが収まらなくなったかを返す。 pyfltr: allow-comment
+
+        仮計上は起動と終了のたびに増減するため含めない。
+        """
+        if status.unlimited or status.budget_usd is None:
+            return False
+        spent = _micro(status.used_usd) + _micro(status.margin_usd)
+        budget = _micro(status.budget_usd)
+        return spent >= budget or spent + _micro(self.estimate_usd(status.engine, None, "delegate") or 0.0) > budget
+
     def bind(self, turn: Turn, session_id: str) -> None:
         """起動後に分かったsession IDを結び付け、そのturnの明細を確定額から外す。 pyfltr: allow-comment"""
         with self._write() as db:

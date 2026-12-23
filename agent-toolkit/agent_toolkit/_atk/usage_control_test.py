@@ -718,19 +718,25 @@ def test_each_change_of_a_payg_budget_starts_one_review(tmp_path, monkeypatch, w
     }
     _write_config(tmp_path, reference[wallet] | {f"{wallet}_payg_weekly_budget_usd": "100"})
     start = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=3)
-    state: dict = {"used": 40.0, "start": start}
+    state: dict = {"used": 40.0, "start": start, "reserved": 0.0}
 
     def status(engine):
         assert engine == wallet
-        return payg_budget.PaygBudgetStatus(engine, "100", 100, False, state["used"], state["start"], state["used"] < 100)
+        spent = state["used"] + state["reserved"] + 5
+        return payg_budget.PaygBudgetStatus(
+            engine, "100", 100, False, state["used"], state["start"], spent < 100, reserved_usd=state["reserved"], margin_usd=5
+        )
 
     monkeypatch.setattr(config_resolution, "payg_budget_status", status)
     submit(tmp_path, usage_control.claim())
     for used in (42.0, 50.0):
         state["used"] = used
         assert not usage_control.review_due()
-    changes = ({"used": 60.0}, {"used": 100.0}, {"used": 0.0, "start": start + datetime.timedelta(days=7)})
+    changes = ({"used": 60.0}, {"used": 96.0}, {"used": 0.0, "start": start + datetime.timedelta(days=7)})
     for change in changes:
+        for reserved in (50.0, 0.0):
+            state["reserved"] = reserved
+            assert not usage_control.review_due(), "仮計上の増減だけでは始めない"
         state |= change
         assert usage_control.review_due(), change
         submit(tmp_path, usage_control.claim())

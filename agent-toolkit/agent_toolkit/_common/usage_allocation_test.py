@@ -193,6 +193,19 @@ def test_state_saved_by_an_older_version_is_read(tmp_path: Path) -> None:
     assert store.snapshot() == expected
 
 
+def test_state_with_a_read_mark_has_only_fields_an_older_version_knows(tmp_path: Path) -> None:
+    """2026-12-23までの版は、判断の保存に知らない欄があると委譲の許可を確かめられない。  pyfltr: allow-comment"""
+    store = allocation.Store(tmp_path, "test")
+    _seed(store)
+    store.commit(_DECISION, base=0, read_id="read")
+    with usage_observation.allocation_database(tmp_path, write=False) as db:
+        assert db is not None
+        (raw,) = db.execute("SELECT state FROM allocation_state").fetchone()
+    saved = json.loads(raw)["snapshot"]["last_decision"]
+    assert set(saved) == {"revisions", "revision", "updated_at", "decision"}
+    assert store.review_state().read_id == "read"
+
+
 _FAR = _NOW + 604_800
 
 

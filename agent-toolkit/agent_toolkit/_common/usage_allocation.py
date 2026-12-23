@@ -181,8 +181,6 @@ class SavedDecision(_Record):
     revision: pydantic.PositiveInt
     updated_at: pydantic.FiniteFloat
     decision: Decision
-    read_id: str | None = pydantic.Field(default=None, exclude_if=lambda value: value is None)
-    """この判断の温存を決めた読み取り。同じ読み取りからの保存し直しを、別の判断と区別する。  pyfltr: allow-comment"""
 
 
 class Cutover(_Record):
@@ -276,13 +274,19 @@ class ReviewState(_Record):
     """最後に始めた見直しか、最後に保存した判断が読んだ材料。同じ材料では見直しを始めない。  pyfltr: allow-comment"""
     process: str | None = None
     failure: ReviewFailure | None = None
+    read_id: str | None = None
+    """最後の判断の温存を決めた読み取り。同じ読み取りからの保存し直しを、別の判断と区別する。  pyfltr: allow-comment
+
+    以前の版は`allocation_state`の知らない欄を拒むため、以前の版が読まないこの表に置く。
+    """
 
     def observed(self, alive: Callable[[str], bool]) -> ReviewState:
         """プロセスが途中で止まった見直しを、失敗として返す。  pyfltr: allow-comment"""
         if self.process is None or alive(self.process):
             return self
         at = self.materials.at if self.materials is not None else 0.0
-        return ReviewState(materials=self.materials, failure=ReviewFailure(at=at, reason="見直しのプロセスが途中で止まった"))
+        failure = ReviewFailure(at=at, reason="見直しのプロセスが途中で止まった")
+        return self.model_copy(update={"process": None, "failure": failure})
 
     def due(self, saved: SavedDecision | None, current: Materials) -> bool:
         if self.materials is None:
@@ -373,7 +377,7 @@ class Store:
                 return False
             if not review.due(_read(db, self._environment).snapshot.last_decision, current):
                 return False
-            started = ReviewState(materials=current.over(review.materials), process=process, failure=review.failure)
+            started = review.model_copy(update={"materials": current.over(review.materials), "process": process})
             _write_review(db, self._environment, started)
             return True
 
@@ -387,7 +391,7 @@ class Store:
                 if failure is not None
                 else None
             )
-            _write_review(db, self._environment, ReviewState(materials=review.materials, failure=failed))
+            _write_review(db, self._environment, review.model_copy(update={"process": None, "failure": failed}))
 
     def record_observation(self, observation: Observation, *, commit_guard: Callable[[], AbstractContextManager[bool]]) -> None:
         if not 0 <= self._now() - observation.observed_at <= usage_observation.FRESH_SECONDS:
@@ -467,19 +471,23 @@ class Store:
         with self._writing() as db:
             snapshot = _read(db, self._environment).snapshot
             last = snapshot.last_decision
-            if last is not None and base is not None and last.revision != base and (read_id is None or last.read_id != read_id):
+            review = _read_review(db, self._environment)
+            if (
+                last is not None
+                and base is not None
+                and last.revision != base
+                and (read_id is None or review.read_id != read_id)
+            ):
                 decision = decision.model_copy(update={"reset_hold": last.decision.reset_hold})
-                read_id = last.read_id
+                read_id = review.read_id
             saved = SavedDecision(
                 revisions=snapshot.revisions,
                 revision=last.revision + 1 if last is not None else 1,
                 updated_at=self._now(),
                 decision=decision,
-                read_id=read_id,
             )
             _write(db, self._environment, snapshot.model_copy(update={"last_decision": saved}))
             if materials is not None:
-                review = _read_review(db, self._environment)
-                read = review.model_copy(update={"materials": materials.over(review.materials)})
-                _write_review(db, self._environment, read)
+                review = review.model_copy(update={"materials": materials.over(review.materials)})
+            _write_review(db, self._environment, review.model_copy(update={"read_id": read_id}))
             return saved
