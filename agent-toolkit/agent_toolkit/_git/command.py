@@ -35,6 +35,7 @@ import time
 import typing
 from collections.abc import Generator, Mapping, Sequence
 
+from agent_toolkit._git.environment import repository_environment
 lazy import agent_toolkit._git.ssh as ssh
 lazy from agent_toolkit._common import network_failures, network_retry, process_tree
 
@@ -142,6 +143,10 @@ def _command_index(args: Sequence[str]) -> int | None:
     return None
 
 
+def _selects_repository(options: Sequence[str]) -> bool:
+    return any(option == "-C" or option.partition("=")[0] == "--git-dir" for option in options)
+
+
 def timeout_cwd(error: subprocess.TimeoutExpired) -> str | None:
     return getattr(error, _CWD_ATTRIBUTE, None)
 
@@ -203,9 +208,12 @@ def run(
     stderr: _Stream = None,
     recover_stale_lock: bool = True,
 ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
-    r"""`git`へ引数列を渡して起動し、完了した結果を返す。
+    r"""`git`へ引数列を渡して起動し、完了した結果を返す。  pyfltr: allow-comment
 
     `cwd`を省略すると呼び出し元の作業ディレクトリで起動する。
+    `cwd`・`-C`・`--git-dir`のどれかで対象を指定した呼び出しは、`GIT_DIR`など呼び出し元のリポジトリの指定を引き継がない。
+    どれも指定しない呼び出しは今いるリポジトリが対象のため引き継ぐ。`env`を渡すと、その内容をそのまま使う。
+    `env`へ変数を足すだけなら`repository_environment`で作り、hookのindexを読む検査は`env=os.environ`を渡す。
     `check`・`timeout`・`input`・`env`・`stdout`・`stderr`は`subprocess.run`と同じ意味で、
     終了コードの扱いと時間切れの例外は呼び出し側が決める。
     `timeout`を省略し`timeout_scope`の期限もない場合は、`default_timeout`の値を上限にする。
@@ -218,6 +226,9 @@ def run(
     raw_input = input.encode("utf-8") if isinstance(input, str) else input
     index = _command_index(args)
     command = args[index] if index is not None else ""
+    if env is None and (cwd is not None or _selects_repository(args[:index])):
+        environment = repository_environment()
+        env = None if environment == os.environ else environment
     if index is not None and command in {"fetch", "ls-remote", "clone", "pull", "push"} and raw_input is None:
         limit = default_timeout(args) if timeout is None else timeout
         if (outer := _DEADLINE.get()) is not None:

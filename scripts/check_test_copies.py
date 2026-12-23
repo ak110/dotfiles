@@ -68,7 +68,7 @@ def _exceptions(functions: list[_test_copies_python.Function], comments: dict[in
 
 
 def _git(root: pathlib.Path, *args: str) -> bytes:
-    result = git_command.run(["-C", str(root), *args], capture_output=True, check=False, timeout=60)
+    result = git_command.run(["-C", str(root), *args], env=os.environ, capture_output=True, check=False, timeout=60)
     if result.returncode:
         raise ValueError(f"Git照会失敗: {result.stderr.decode('utf-8', 'replace').strip()} (exit {result.returncode})")
     return result.stdout

@@ -172,6 +172,7 @@ def _staged_changes() -> list[str]:
     output = git_command.run(
         ["diff", "--cached", "--no-renames", "--name-only", "-z"],
         pathlib.Path.cwd(),
+        env=os.environ,
         capture_output=True,
         check=True,
         timeout=_QUERY_TIMEOUT_SECONDS,

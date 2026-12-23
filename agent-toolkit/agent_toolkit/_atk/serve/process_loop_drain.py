@@ -45,10 +45,10 @@ pyfltr: allow-comment
 """
 
 
-def execute(action: str) -> str:
-    """このホストの場所を操作し、CLIの報告を返す。  pyfltr: allow-comment"""
+def run_cli(*arguments: str) -> str:
+    """このホストの`atk`をユーザーの操作として動かし、報告を返す。拒否は`LaunchError`にする。  pyfltr: allow-comment"""
     result = run_with_timeout(
-        process_loop_intervene.atk_command("wi", "process-loop", "stop", _OPTIONS[action]),
+        process_loop_intervene.atk_command(*arguments),
         capture_output=True,
         timeout=_SECONDS,
         text=True,
@@ -60,6 +60,10 @@ def execute(action: str) -> str:
         detail = redact_secrets(result.stderr.strip()[-800:]) or f"終了コード{result.returncode}"
         raise process_loop_intervene.LaunchError(detail)
     return result.stdout.strip()
+
+
+def execute(action: str) -> str:
+    return run_cli("wi", "process-loop", "stop", _OPTIONS[action])
 
 
 def payload(args: Mapping[str, typing.Any]) -> dict[str, typing.Any]:

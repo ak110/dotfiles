@@ -8,6 +8,7 @@ import argparse
 import dataclasses
 import datetime
 import json
+import os
 import pathlib
 import sys
 
@@ -17,6 +18,7 @@ if __name__ == "__main__":
 from agent_toolkit._atk import outcome, worktree_stash  # noqa: E402
 from agent_toolkit._common import atomic_file, file_lock, private_notes  # noqa: E402
 from agent_toolkit._git import command as git_command  # noqa: E402
+from agent_toolkit._git import environment as git_environment  # noqa: E402
 
 RETENTION = datetime.timedelta(days=7)
 
@@ -190,11 +192,13 @@ def sweep(*, cwd: pathlib.Path | None = None, now: datetime.datetime | None = No
 def main(argv: list[str] | None = None) -> int:
     outcome.force_utf8_stdio()
     arguments = sys.argv[1:] if argv is None else argv
-    if arguments == ["sweep"]:
-        return sweep()
-    parser = argparse.ArgumentParser(description=__doc__)
-    worktree_stash.build_parser(parser)
-    return worktree_stash.dispatch(parser.parse_args(arguments), private_notes=private_notes.default_private_notes())
+    # 更新の間は標準のindexを保護し、更新本体が渡した複製を使う。  # pyfltr: allow-comment
+    with git_environment.index_scope(os.environ.get("GIT_INDEX_FILE")):
+        if arguments == ["sweep"]:
+            return sweep()
+        parser = argparse.ArgumentParser(description=__doc__)
+        worktree_stash.build_parser(parser)
+        return worktree_stash.dispatch(parser.parse_args(arguments), private_notes=private_notes.default_private_notes())
 
 
 if __name__ == "__main__":
