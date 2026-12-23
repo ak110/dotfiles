@@ -19,6 +19,8 @@ agent-toolkitとpytoolsはPython 3.15の`lazy`構文で多くのimportを遅延�
   pytoolsのCLI、pre-commitの静的検査。開発環境の仮想環境のPythonで、入口の環境にない配布物のimportを拒否して読み込む。
   hookとCLIは処理するモジュールを実行時に選ぶため、パッケージは全モジュールを入口とみなして1つのプロセスで読み込む。
   循環importの失敗は最初に読み込んだモジュールで決まるため、循環の一部をなすモジュールはそれぞれ読み込み直して調べる。
+- 全importを遅延させるhookと`atk`のすぐ終わる操作では、遅延が外部パッケージの内部にも及ぶ。
+  agent-toolkitが使う外部パッケージを、全importの遅延の下で初期化して使い、壊れるものと`_DEFERRED_PROBES`にないものを失敗にする。
 - `lazy`構文を使うファイルが上のどの入口にも属さなければ失敗にし、入口の追加を求める。
 
 2026-12-04に当時の転送側が`send_message`のたびに`psutil`を読み込もうとして終了し、ホストのMCP接続が切断された。
@@ -508,6 +510,105 @@ def _check_eager_load() -> list[str]:
     return list(dict.fromkeys(problems))
 
 
+_DEFERRED_PACKAGE = "agent-toolkit/agent_toolkit"
+_DEFERRED_PROBES = {
+    "anyio": "import anyio\nasync def f(): await anyio.sleep(0)\nanyio.run(f)",
+    "argcomplete": "import argcomplete\nargcomplete.CompletionFinder()",
+    "claude_agent_sdk": "import claude_agent_sdk\nclaude_agent_sdk.ClaudeAgentOptions()",
+    "cryptography": (
+        "from cryptography.hazmat.primitives.asymmetric import ec\nec.generate_private_key(ec.SECP256R1()).public_key()"
+    ),
+    "fido2": (
+        "import fido2.server, fido2.webauthn\n"
+        "fido2.server.Fido2Server(fido2.webauthn.PublicKeyCredentialRpEntity(name='x', id='example.com'))"
+    ),
+    "filelock": (
+        "import filelock, os, tempfile\nwith tempfile.TemporaryDirectory() as directory:\n"
+        "    with filelock.FileLock(os.path.join(directory, 'lock')): pass"
+    ),
+    "hypercorn": "import hypercorn.asyncio, hypercorn.config\nhypercorn.config.Config()\nhypercorn.asyncio.serve",
+    "markdown_it": "import markdown_it\nmarkdown_it.MarkdownIt('gfm-like').render('https://example.com/')",
+    "mcp": "import mcp.server, mcp.types\nmcp.types.TextContent(type='text', text='x')\nmcp.server.Server('x')",
+    "mdit_py_plugins": (
+        "import markdown_it\nfrom mdit_py_plugins.front_matter import front_matter_plugin\n"
+        "markdown_it.MarkdownIt().use(front_matter_plugin).render('---\\na: 1\\n---\\n')"
+    ),
+    "platformdirs": "import platformdirs\nplatformdirs.user_cache_path('x')",
+    "psutil": "import psutil\npsutil.Process().create_time()",
+    "pydantic": "import pydantic\nclass Model(pydantic.BaseModel):\n    a: int\nModel.model_validate({'a': 1})",
+    "pyfltr": "from pyfltr.command import execution_slot\nfrom pyfltr.colloquial import check\nexecution_slot, check",
+    "pygments": (
+        "import pygments, pygments.formatters, pygments.lexers\n"
+        "pygments.highlight('a = 1', pygments.lexers.PythonLexer(), pygments.formatters.HtmlFormatter())"
+    ),
+    "pytilpack": (
+        "import pytilpack.jsonc, pytilpack.quart, pytilpack.secrets, pytilpack.sse\nfrom pytilpack import functools, http\n"
+        "pytilpack.jsonc.loads('{}')\npytilpack.quart, pytilpack.secrets, pytilpack.sse, functools, http"
+    ),
+    "pywebpush": "import pywebpush\npywebpush.webpush",
+    "quart": "import quart\nquart.Quart('x')",
+    "requests": "import requests\nrequests.Session().close()",
+    "tomlkit": "import tomlkit\ntomlkit.parse('a = 1')",
+    "watchdog": (
+        "from watchdog.observers import Observer\nobserver = Observer()\nobserver.start()\nobserver.stop()\nobserver.join()"
+    ),
+    "werkzeug": "import werkzeug.exceptions\nwerkzeug.exceptions.NotFound('x').get_response()",
+    "yaml": "import yaml\nyaml.safe_load(yaml.safe_dump({'a': 1}))",
+}
+_NEVER_DEFERRED = {
+    "httpx": ("agent_toolkit._atk.glatasks",),
+}
+
+
+def _external_packages() -> dict[str, set[str]]:
+    users: dict[str, set[str]] = {}
+    for module, path in _package_modules(_DEFERRED_PACKAGE).items():
+        if module.endswith("_test_support"):
+            continue
+        visitor = _RuntimeImportVisitor()
+        visitor.visit(ast.parse(path.read_text(encoding="utf-8")))
+        for reference in visitor.references:
+            package = reference.name.partition(".")[0]
+            if package != "agent_toolkit" and package not in sys.stdlib_module_names:
+                users.setdefault(package, set()).add(module)
+    return users
+
+
+def _check_deferred_use() -> list[str]:
+    problems = []
+    for package, modules in sorted(_external_packages().items()):
+        if package in _NEVER_DEFERRED:
+            if extra := sorted(modules - set(_NEVER_DEFERRED[package])):
+                problems.append(
+                    f"{'、'.join(extra)}: {package}は全importの遅延の下で壊れる。次の操作: 使う操作を"
+                    "`_atk/short_operations.py`に登録していないことを確かめ、`_NEVER_DEFERRED`へ加える"
+                )
+        elif package not in _DEFERRED_PROBES:
+            problems.append(
+                f"{'、'.join(sorted(modules))}: {package}が全importの遅延の下で動くかを確かめていない。"
+                "次の操作: 代表的な使い方を`_DEFERRED_PROBES`へ加える"
+            )
+        else:
+            result = subprocess.run(  # noqa: S603
+                [
+                    str(_project_python()),
+                    "-I",
+                    "-c",
+                    f"import sys\nsys.set_lazy_imports('all')\n{_DEFERRED_PROBES[package]}",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            if result.returncode:
+                problems.append(
+                    f"{package}: 全importの遅延の下で失敗する（{result.stderr.strip()[-500:]}）。次の操作: 使う操作を"
+                    "`_atk/short_operations.py`の登録から外し、`_NEVER_DEFERRED`へ移す"
+                )
+    return problems
+
+
 _LAZY_SYNTAX = re.compile(r"^\s*lazy\s+(?:import|from)\s", re.MULTILINE)
 
 
@@ -547,7 +648,7 @@ def _check_lazy_files_have_entry() -> list[str]:
 
 
 def main() -> int:
-    problems = _check_stdlib_entry_points() + _check_eager_load() + _check_lazy_files_have_entry()
+    problems = _check_stdlib_entry_points() + _check_eager_load() + _check_deferred_use() + _check_lazy_files_have_entry()
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     if problems:
