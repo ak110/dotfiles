@@ -8,7 +8,7 @@ import json
 import pathlib
 import subprocess
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -258,7 +258,7 @@ def test_a_failed_update_hands_over_the_redacted_output(hosts, tmp_path: pathlib
     home = tmp_path / "home"
     (home / "dotfiles" / ".git").mkdir(parents=True)
     monkeypatch.setattr(storage_locations, "home", lambda: home)
-    monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, *, attempted: result)
+    monkeypatch.setattr(dotfiles_update, "apply_update", lambda _repo, **_known: result)
     context = periodic_commands.Context(tmp_path / "loop", "supervisor", NOW, NOW, tmp_path / "notes")
     handed = periodic_commands.execute("dotfiles-update", context)
     assert handed.handoff
@@ -303,7 +303,9 @@ def test_dotfiles_candidate_cli_reports_failure_on_stderr(
 @pytest.mark.parametrize(
     "case", ["nonzero", "empty", "wrong-oid", "wrong-branch", "wrong-checkout", "duplicate", "complex", "timeout", "launch"]
 )
-def test_version_error_does_not_start_the_updater(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+def test_version_error_does_not_hold_back_the_published_update(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
     published = "a" * 40
     mismatch = {"status": "mismatch", "published": published, "branch": "master", "checkout": str(tmp_path.resolve())}
 
@@ -330,12 +332,31 @@ def test_version_error_does_not_start_the_updater(tmp_path: pathlib.Path, monkey
             return _completed(argv)
         if argv[:3] == ["git", "rev-parse", "--verify"]:
             return _completed(argv, stdout=published)
-        raise AssertionError(argv)
+        assert argv == ["fixture-update", "--published-head", published]
+        updates.append(published)
+        return _completed(argv)
 
+    updates: list[str] = []
     monkeypatch.setattr(dotfiles_update.children, "atk", failed_probe)
+    monkeypatch.setattr(dotfiles_update, "_VERSION_RETRY_SECONDS", 0)
     selection = dotfiles_update.select_candidate(tmp_path, run=git_only)
-    assert selection.status == "error" and selection.candidate == published and selection.reason
-    assert dotfiles_update.apply_update(tmp_path, attempted=set(), command="never", run=git_only).status == "no_candidate"
+    assert selection.status == "update" and selection.candidate == published and selection.reason
+    result = dotfiles_update.apply_update(tmp_path, attempted=set(), command="fixture-update", run=git_only)
+    assert (result.status, result.versions, updates) == ("updated", "error", [published])
+    again = dotfiles_update.apply_update(tmp_path, attempted={published}, command="fixture-update", run=git_only)
+    assert again.status == "failed" and selection.reason in again.reason and updates == [published]
+
+
+def test_versions_are_read_again_while_a_service_is_being_replaced(
+    checkout: tuple[pathlib.Path, str, str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _old, head, _divergent = checkout
+    matched = json.dumps({"status": "match", "published": head, "branch": "develop", "checkout": str(repo.resolve())})
+    results = [_completed([], 1, stderr="atk serve: バージョンを取得できません"), _completed([], 0, matched)]
+    monkeypatch.setattr(dotfiles_update.children, "atk", lambda *_args, **_kwargs: results.pop(0))
+    monkeypatch.setattr(dotfiles_update, "_VERSION_RETRY_SECONDS", 0)
+    result = dotfiles_update.select_candidate(repo, run=_fixture_ci(repo, head, head))
+    assert result.status == "up_to_date" and not results
 
 
 def test_updater_exit_and_failed_post_probe_remain_distinct(tmp_path: pathlib.Path) -> None:
@@ -499,8 +520,8 @@ def test_periodic_update_keeps_attempt_record_and_does_not_handoff_for_verified_
         status = "match" if target == head else "mismatch"
         return dotfiles_update._VersionResult(status, 0, status)  # noqa: SLF001
 
-    def apply(path: pathlib.Path, *, attempted: set[str]) -> dotfiles_update.UpdateResult:
-        return real_apply(path, attempted=attempted, run=_fixture_ci(repo, head, old), command="never", version_probe=probe)
+    def apply(path: pathlib.Path, **known: Any) -> dotfiles_update.UpdateResult:
+        return real_apply(path, **known, run=_fixture_ci(repo, head, old), command="never", version_probe=probe)
 
     monkeypatch.setattr(dotfiles_update, "apply_update", apply)
     for _ in range(2):
@@ -511,7 +532,43 @@ def test_periodic_update_keeps_attempt_record_and_does_not_handoff_for_verified_
     assert probes == [head, head]
 
 
-@pytest.mark.parametrize(("running", "status"), [("old", "up_to_date"), ("head", "up_to_date"), ("missing", "error")])
+def test_periodic_update_runs_once_for_a_candidate_whose_versions_cannot_always_be_read(
+    checkout: tuple[pathlib.Path, str, str, str], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, old, head, _divergent = checkout
+    monkeypatch.setattr(storage_locations, "home", lambda: tmp_path)
+    context = periodic_commands.Context(tmp_path / "supervisor", "fixture", NOW - 1800, NOW, tmp_path / "private-notes")
+    (context.directory / "commands").mkdir(parents=True)
+    real_apply = dotfiles_update.apply_update
+    published = [head]
+    probes: list[str] = []
+    updates: list[str] = []
+
+    def run(argv: list[str], cwd: pathlib.Path, timeout: float) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "fixture-update":
+            updates.append(argv[-1])
+            return _completed(argv)
+        return _fixture_ci(repo, head, published[0])(argv, cwd, timeout)
+
+    def probe(*_args: object) -> dotfiles_update._VersionResult:  # noqa: SLF001
+        reason = probes.pop(0)
+        return dotfiles_update._VersionResult(cast(Any, reason), 0, reason)  # noqa: SLF001
+
+    def apply(path: pathlib.Path, **known: Any) -> dotfiles_update.UpdateResult:
+        return real_apply(path, run=run, command="fixture-update", version_probe=probe, **known)
+
+    monkeypatch.setattr(dotfiles_update, "apply_update", apply)
+    for observed in (["mismatch", "match"], ["match"], ["error"], ["match"], ["error"]):
+        probes[:] = observed
+        assert periodic_commands.execute("dotfiles-update", context).handoff is False and not probes
+    assert updates == [head]
+    published[0] = old
+    probes[:] = ["error", "match"]
+    assert periodic_commands.execute("dotfiles-update", context).handoff is False
+    assert updates == [head, old], "まだ反映していない候補は、照合できなくても更新する"
+
+
+@pytest.mark.parametrize(("running", "status"), [("old", "up_to_date"), ("head", "up_to_date"), ("missing", "update")])
 def test_selected_ancestor_uses_versions_comparison_json(
     checkout: tuple[pathlib.Path, str, str, str], monkeypatch: pytest.MonkeyPatch, running: str, status: str
 ) -> None:
@@ -526,7 +583,7 @@ def test_selected_ancestor_uses_versions_comparison_json(
         assert published in (head, old)
         assert argv == ["serve", "versions", "--published", published, "--published-branch", "develop", "--comparison-json"]
         output = io.StringIO()
-        with contextlib.redirect_stdout(output):
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors := io.StringIO()):
             exit_code = versions.show_versions(
                 cwd,
                 published=published,
@@ -535,11 +592,13 @@ def test_selected_ancestor_uses_versions_comparison_json(
                 published_branch="develop",
                 comparison_json=True,
             )
-        return _completed(argv, exit_code, output.getvalue())
+        return _completed(argv, exit_code, output.getvalue(), errors.getvalue())
 
     monkeypatch.setattr(dotfiles_update.children, "atk", child)
+    monkeypatch.setattr(dotfiles_update, "_VERSION_RETRY_SECONDS", 0)
     result = dotfiles_update.select_candidate(repo, run=_fixture_ci(repo, head, old))
     assert (result.status, result.candidate) == (status, old)
+    assert ("atk serve: バージョンを取得できません" in result.reason) is (running == "missing")
 
 
 def test_an_updated_candidate_is_not_updated_again_while_an_unpushed_integration_remains(
