@@ -35,14 +35,25 @@ runs:
         if-no-files-found: error
         # 週ごとの振り返りで前期の開始より7日前まで遡れるよう、保存時刻と期限のずれを見込んで21日に1日足す。
         retention-days: 22
-    - name: 性能回帰の測定記録を保存
+    - name: 性能回帰を測定した分割かを確認
+      # 性能回帰検査は一方の分割だけが実行する。実行した分割では、記録が無ければ次の保存で失敗させる。
+      # どの分割も実行しない状態（改名やmarkerの脱落）は、ci_workflow_windows_test.pyが検出する。
+      id: perf
       if: always()
+      shell: bash
+      env:
+        JUNIT: ${{ runner.temp }}/${{ steps.pytest.outputs.name }}.xml
+      run: |
+        if [ -f "$JUNIT" ] && grep -qF 'name="test_entry_work_matches_its_scale[' "$JUNIT"; then
+          echo 'measured=true' >> "$GITHUB_OUTPUT"
+        fi
+    - name: 性能回帰の測定記録を保存
+      if: ${{ always() && steps.perf.outputs.measured == 'true' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: perf-work-windows-${{ github.run_attempt }}
         path: ${{ runner.temp }}/perf-work-windows.jsonl
-        # 性能回帰検査は一方の分割だけが実行する。
-        if-no-files-found: ignore
+        if-no-files-found: error
     - name: 失敗時の診断ログを保存
       # 時間上限で止まったjobはcancelledで終わるため、その場合も原因調査用のログを残す。
       if: ${{ failure() || cancelled() }}
