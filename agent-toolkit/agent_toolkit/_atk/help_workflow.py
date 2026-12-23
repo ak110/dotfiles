@@ -264,7 +264,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk wi reply": {
         "summary": "UWIのスレッドへ返事か聞き直しを投稿する",
         "description": "UWIのスレッドへ返事か聞き直しを投稿する。\n\n目的: ユーザーの回答・異論・追加の質問に、同じUWIの中で答えて会話を続ける。\n利用場面: ユーザーの判断・回答を待つとき（質問や異論に答えた上で判断を待つときと、回答を受けて改めて選んでもらうとき）は`--question-file`の選択肢付きの聞き直し。待たずに伝える説明・経過だけのときは`--body-file`の返事。ユーザーの投稿は質問だけでも回答に数えるため、返事だけでは依存するAWIが止まらない。話がついて閉じるときは`atk wi adopt`・`atk wi reject`の`--reply`で最後の一言を残す。\n対象と出力: private-notesの対象UWIのスレッドの末尾へエージェントの投稿を足してcommit・pushする。聞き直しの入力は`question`・`choices`（2つ以上）・`reason`・`verification`・`body`だけで、`frontmatter`・`question_type`は拒否する。聞き直しはUWIを回答待ちへ戻して、依存するAWIを再び止める。聞き直しより前のユーザーの回答は新しい問いへの承認に使われない。返事は回答待ちを変えない。旧形式のUWIへの返事は`## 経過`へ足し、聞き直しは拒否する。\n前提: 対象がinbox、processing、holdのいずれかにあること。本文は見出しを使わない会話の文章で書く。\n復元・後始末: 投稿はprivate-notesのGit履歴に残る。",
-        "epilog": "実行例:\n\n  atk wi reply <UWIのファイル名> --body-file=<返事の絶対パス>\n  atk wi reply <UWIのファイル名> --question-file=<聞き直しのJSONの絶対パス>\n\n実値の取得:\n\n  atk wi list --type=uwi --summary-only",
+        "epilog": "実行例:\n\n  atk wi reply <UWIのファイル名> --post=<最後のユーザーの投稿のID> --body-file=<返事の絶対パス>\n  atk wi reply <UWIのファイル名> --post=<最後のユーザーの投稿のID> --question-file=<聞き直しのJSONの絶対パス>\n\nIDは`atk wi show <UWIのファイル名>`が本文の後に示す。ユーザーの投稿がまだなければ--postは要らない。\n\n実値の取得:\n\n  atk wi list --type=uwi --summary-only",
     },
     "atk wi commit": {
         "summary": "外部編集後の未コミット変更を確定してpushする",

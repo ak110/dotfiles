@@ -6,7 +6,7 @@
 
 - **報告・通知UWI**: 報告は`--question-type=post-approval --body-file`、回答不要の通知は`--question-type=report --body-file`で1行目を`# 報告: <要点>`として保存する。
 - **質問UWI**: `atk wi add --type=uwi --question-file <JSON絶対パス> --source=<source>`で1問1件のJSON（`question`・2択以上の`choices`・`[出所: ...]`付きの`reason`・`verification`・任意の`body`）を渡す。
-- **スレッドでの往復**: 追加確認は`atk wi reply <UWI> --question-file`、連絡は`atk wi reply <UWI> --body-file`を使う。
+- **スレッドでの往復**: 追加確認は`atk wi reply <UWI> --question-file`、連絡は`atk wi reply <UWI> --body-file`を使う（ユーザーの投稿があれば`--post`も要る）。
   完了時は`atk wi adopt <UWI> --reply "<一言>" --answer-dispositions <JSON>`で閉じる。
   ユーザーの質問への答えは、残る判断がなければ閉じる時の`--reply`で、続きがあれば`atk wi reply`で返す。
   詳細は`agent-toolkit:manage-wi/references/records.md`「回答後の状態遷移」に従う。
