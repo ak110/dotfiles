@@ -132,8 +132,6 @@ def test_hook_timeout_takes_precedence_over_caller_timeout(
             return super().communicate(input, timeout=timeout)
 
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
-    # Git Bashは、引数に続く2つの`\`を1つにして子へ渡す。  # pyfltr: allow-comment
-    late_descendant.held_source(release).replace("\\\\", "/")
     # Git Bashは、引数の中で続く2つの`\`を1つにして子へ渡す。  # pyfltr: allow-comment
     source = late_descendant.held_source(release).replace("\\\\", "/")
     argv = [
