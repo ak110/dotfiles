@@ -212,10 +212,9 @@ def _publication(context: Context) -> CommandResult:
     ahead_refs, unknown = unpublished_refs()
     report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
     failed = bool(report.reasons)
-    worktrees = {name: worktree for name, (worktree, _) in _published_refs().items()}
-    unpublished = [
-        f"{name} {ahead}件" for name, ahead in ahead_refs if not publication_workers.covers(publishers, worktrees[name])
-    ]
+    published = _published_refs()
+    refs = {name: published[name] for name, _ in ahead_refs if not publication_workers.covers(publishers, published[name][0])}
+    unpublished = [f"{name} {ahead}件" for name, ahead in ahead_refs if name in refs]
     if unpublished:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
     records = boot_state.publication_records(context.directory.parent)
@@ -242,6 +241,8 @@ def _publication(context: Context) -> CommandResult:
     subject = {
         "publishers": sorted(str(publisher.cwd) for publisher in publishers),
         "unpublished": sorted(unpublished),
+        # 点検の間に公開が済んで同じ件数の別の変更が入っても、変化と分かるようにする。  # pyfltr: allow-comment
+        "heads": {name: _git_text(worktree, "rev-parse", f"refs/heads/{branch}") for name, (worktree, branch) in refs.items()},
         "unfinished": sorted(map(str, unfinished)),
         "lanes": sorted([str(row.get(name)) for name in _LANE_SUBJECT] for row in left),
     }
