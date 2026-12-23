@@ -4,7 +4,6 @@ import http.client
 import http.server
 import io
 import json
-import os
 import pathlib
 import shlex
 import subprocess
@@ -18,13 +17,15 @@ from agent_toolkit._common import worktree_hooks
 from agent_toolkit._testing import git_repository, late_descendant
 
 
+@pytest.mark.windows
+@pytest.mark.timeout(60)
 def test_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
     """公式仕様の入力どおりにcommand hookへ対象のcwd、名前、所有sessionを渡し、作成時の返却先を撤去の入力へ引き継ぐ。"""
     # Claude Code hooks referenceのWorktreeCreate/Remove input/output（2026-10-13取得）。
-    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
+    repo = git_repository.init_repository(tmp_path / "repo dir", initial_branch="main", commit_message="基準")
     destination = tmp_path / "hook-worktree"
     captured = tmp_path / "captured.json"
-    script = tmp_path / "hook.py"
+    script = repo / "hook.py"
     script.write_text(
         "import json,pathlib,subprocess,sys,os\n"
         "p=json.load(sys.stdin)\n"
@@ -38,8 +39,7 @@ def test_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
         " subprocess.run(['git','worktree','remove',sys.argv[1]],check=True)\n",
         encoding="utf-8",
     )
-    argv = [sys.executable, str(script), str(destination), str(captured)]
-    command = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+    command = f'"{sys.executable}" "$CLAUDE_PROJECT_DIR/hook.py" {shlex.join([str(destination), str(captured)])}'
     settings = repo / ".claude/settings.local.json"
     settings.parent.mkdir()
     settings.write_text(
@@ -63,6 +63,24 @@ def test_project_hook_lifecycle(tmp_path: pathlib.Path) -> None:
     assert not destination.exists()
 
 
+@pytest.mark.parametrize(
+    ("windows", "shell", "bash", "expected"),
+    [
+        (False, None, None, ["sh", "-c"]),
+        (True, None, "bash.exe", ["bash.exe", "-c"]),
+        (True, None, None, ["pwsh", "-NoProfile", "-NonInteractive", "-Command"]),
+        (True, "powershell", "bash.exe", ["pwsh", "-NoProfile", "-NonInteractive", "-Command"]),
+    ],
+)
+def test_command_hook_uses_the_shell_of_claude_code(
+    monkeypatch: pytest.MonkeyPatch, windows: bool, shell: str | None, bash: str | None, expected: list[str]
+) -> None:
+    monkeypatch.setattr(worktree_hooks, "_git_bash", lambda: bash)
+    monkeypatch.setattr(worktree_hooks.shutil, "which", lambda name: name)
+    hook = {"command": '"a b" c'} | ({"shell": shell} if shell else {})
+    assert worktree_hooks._command_line(hook, windows=windows) == [*expected, '"a b" c']
+
+
 def test_hook_failure_preserves_diagnostic_and_partial_resource(tmp_path: pathlib.Path) -> None:
     """作成途中でhookが失敗してもGitによる作成へ切り替えず、作成済みの実体を残す。"""
     repo = tmp_path / "repo"
@@ -70,7 +88,7 @@ def test_hook_failure_preserves_diagnostic_and_partial_resource(tmp_path: pathli
     settings.parent.mkdir(parents=True)
     partial = tmp_path / "partial"
     argv = [sys.executable, "-c", "import pathlib,sys;pathlib.Path(sys.argv[1]).mkdir();raise SystemExit(3)", str(partial)]
-    command = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+    command = shlex.join(argv)
     settings.write_text(
         json.dumps({"hooks": {"WorktreeCreate": [{"hooks": [{"type": "command", "command": command}]}]}}), encoding="utf-8"
     )
@@ -93,6 +111,8 @@ def test_hook_timeout_takes_precedence_over_caller_timeout(
     settings = repo / ".claude/settings.local.json"
     settings.parent.mkdir(parents=True)
     release = tmp_path / "hook.release"
+    bash = worktree_hooks._git_bash()
+    monkeypatch.setattr(worktree_hooks, "_git_bash", lambda: bash)
 
     class ReadyPopen(subprocess.Popen):
         timed_calls = 0
@@ -112,15 +132,19 @@ def test_hook_timeout_takes_precedence_over_caller_timeout(
             return super().communicate(input, timeout=timeout)
 
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
+    # Git Bashは、引数に続く2つの`\`を1つにして子へ渡す。  # pyfltr: allow-comment
+    late_descendant.held_source(release).replace("\\\\", "/")
+    # Git Bashは、引数の中で続く2つの`\`を1つにして子へ渡す。  # pyfltr: allow-comment
+    source = late_descendant.held_source(release).replace("\\\\", "/")
     argv = [
         sys.executable,
         "-c",
-        late_descendant.held_source(release) + "; import sys; pathlib.Path(sys.argv[1]).mkdir(); print(sys.argv[1])",
+        source + "; import sys; pathlib.Path(sys.argv[1]).mkdir(); print(sys.argv[1])",
         str(destination),
     ]
     hook: dict[str, object] = {
         "type": "command",
-        "command": subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv),
+        "command": shlex.join(argv),
     }
     if hook_timeout is not None:
         hook["timeout"] = hook_timeout
@@ -197,7 +221,7 @@ def test_remove_nonzero_uses_resource_presence_and_preserves_diagnostic(
         encoding="utf-8",
     )
     argv = [sys.executable, str(script), str(calls), str(permit), "remove" if removes_on_failure else "keep"]
-    command = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+    command = shlex.join(argv)
     settings.write_text(
         json.dumps({"hooks": {"WorktreeRemove": [{"hooks": [{"type": "command", "command": command}]}]}}),
         encoding="utf-8",
@@ -306,6 +330,7 @@ def test_truncated_http_response_is_recorded_as_hook_failure(tmp_path: pathlib.P
 
 
 def test_diagnostic_redacts_command_response_without_changing_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(worktree_hooks, "_git_bash", lambda: None)
     monkeypatch.setattr(worktree_hooks, "_hooks", lambda *_args: [{"type": "command", "command": "unused", "_environment": {}}])
     monkeypatch.setattr(
         worktree_hooks.process_tree,
