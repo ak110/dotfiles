@@ -396,7 +396,7 @@ def test_publication_keeps_a_branch_moved_after_the_check(site: _Site, monkeypat
 
 
 @pytest.mark.cpu_limit(4.0, reason="実Gitで引き渡し前後のWIと公開先の先端を照合する。")
-@pytest.mark.parametrize("case", ["ready", "running", "old", "unknown"])
+@pytest.mark.parametrize("case", ["ready", "adopted", "running", "old", "unknown"])
 def test_released_handoff_requires_the_whole_observation_group(site: _Site, case: str) -> None:
     head = site.candidate
     branch = f"handoff/lane-03-{head}"
@@ -419,9 +419,14 @@ def test_released_handoff_requires_the_whole_observation_group(site: _Site, case
         paths[1].write_text(paths[1].read_text(encoding="utf-8").replace(head, site.base), encoding="utf-8")
     elif case == "unknown":
         paths[1].unlink()
+    elif case == "adopted":
+        paths[1].write_text(
+            paths[1].read_text(encoding="utf-8").replace("state: processing", "state: adopted"), encoding="utf-8"
+        )
     code, _, err = site.publish()
-    assert code == 0 and (branch in _remaining(site)) == (case != "ready"), err
-    assert (branch in err) == (case != "ready")
+    kept = case not in {"ready", "adopted"}
+    assert code == 0 and (branch in _remaining(site)) == kept, err
+    assert (branch in err) == kept
 
 
 def test_unpublished_and_unrecorded_handoffs_stay_with_warnings(site: _Site) -> None:

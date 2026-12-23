@@ -28,7 +28,7 @@ from agent_toolkit._atk import (
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.outcome import report_failure, report_warning
 from agent_toolkit._atk.wi import deferred_merge, entries, frontmatter
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_STATES
+from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_PROCESSING, WI_STATE_REJECTED, WI_STATES
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
@@ -261,7 +261,7 @@ def _released_handoff(args: argparse.Namespace, work: pathlib.Path, branch: str,
         observed = deferred_merge.observed_commit(text)
         if (
             kind != "awi"
-            or state != "processing"
+            or state not in {WI_STATE_PROCESSING, *_SETTLED_STATES}
             or data.get("merge_branch")
             or not observed
             or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", observed)
