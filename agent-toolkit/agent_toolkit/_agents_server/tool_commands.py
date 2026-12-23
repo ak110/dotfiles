@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import pathlib
+import sys
 import uuid
 from collections.abc import Mapping
 from typing import Any
@@ -12,7 +13,6 @@ from typing import Any
 from agent_toolkit._agents_server import (
     host_observation,
     managed_interrupt,
-    runner_client,
     service_forward_delivery,
     service_rpc,
     service_transport,
@@ -83,6 +83,7 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
             reserved = send_delivery_ids.reserve(conversation, arguments, "cli") if conversation else None
             arguments = reserved or {**arguments, "delivery_id": f"cli-{uuid.uuid4().hex}"}
             send_delivery_id = arguments["delivery_id"]
+    conversation = delegated_session.current_conversation_session_id(environment)
     if agents_db.is_agent_id(arguments.get("session_id")) and tool in {"send_message", "kill", "stop"}:
         return _runner_call(tool, arguments)
     if tool == "kill" and (owner := managed_interrupt.target(arguments, environment)) is not None:
@@ -142,20 +143,23 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         )
         return 1
     _print_result(result)
-    conversation = delegated_session.current_conversation_session_id(environment)
     if tool == "send_message" and not result.get("isError") and conversation:
         send_delivery_ids.release(conversation, "cli", arguments)
     return 1 if result.get("isError") else 0
 
 
 def _runner_call(tool: str, arguments: Mapping[str, Any]) -> int:
-    """runnerの担当の操作は、管理サービスが動いていなくても行える。  pyfltr: allow-comment"""
-    try:
-        response = asyncio.run(runner_client.call(tool, arguments))
-    except ActionableError as error:
-        report_failure(str(error), next_action=error.next_action)
+    """runnerの担当の操作は、管理サービスが動いていなくても行える。  pyfltr: allow-comment
+
+    引数の検査と誤りの本文は、MCPからの呼び出しと同じにする。
+    """
+    from agent_toolkit._agents_server.mcp_tools import mcp
+
+    result = asyncio.run(mcp.call_local_tool(tool, arguments))
+    if result.is_error:
+        print("\n".join(item.text for item in result.content if item.type == "text"), file=sys.stderr)
         return 1
-    print(json.dumps(response, ensure_ascii=False))
+    print(json.dumps(result.structured_content, ensure_ascii=False))
     return 0
 
 

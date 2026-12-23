@@ -1,0 +1,91 @@
+"""runnerで動く担当を、`atk agents`のコマンドで操作する試験。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import pathlib
+from typing import Any
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._common import delivery_class
+from agent_toolkit._testing.delegation_flow_support import _REQUEST
+from agent_toolkit._testing.delegation_flow_support import _caller as _caller
+from agent_toolkit._testing.runner_support import HAIKU, Place, conversation, ended
+from agent_toolkit._testing.runner_support import _place as _place
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+async def _ended_agent(caller: pathlib.Path, place: Place) -> str:
+    place.release.set()
+    started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
+    await ended(started["session_id"])
+    return started["session_id"]
+
+
+async def _atk(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[object, str, str]:
+    def run() -> object:
+        with pytest.raises(SystemExit) as stopped:
+            atk.main(["agents", *arguments])
+        return stopped.value.code
+
+    capsys.readouterr()
+    code = await asyncio.to_thread(run)
+    printed = capsys.readouterr()
+    return code, printed.out, printed.err
+
+
+async def _operate(capsys: pytest.CaptureFixture[str], command: str, **arguments: Any) -> tuple[object, str, str]:
+    return await _atk(capsys, command, "--arguments", json.dumps(arguments))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("command", "arguments", "reason"),
+    [
+        pytest.param("send-message", {"prompt": "本文", "message": "別の本文"}, "同時には指定できません", id="both-texts"),
+        pytest.param("send-message", {"prompt": "本文", "contract_changes": ["変更"]}, "contract_changes", id="wrong-type"),
+        pytest.param("kill", {"timeout": "すぐ"}, "timeout", id="not-a-number"),
+    ],
+)
+async def test_invalid_arguments_are_refused_without_acting(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    arguments: dict[str, Any],
+    reason: str,
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        code, _out, err = await _operate(capsys, command, session_id=agent_id, **arguments)
+        await ended(agent_id)
+    assert code == 1 and reason in err and "次の操作: " in err
+    assert len(place.prompts) == 1
+
+
+@pytest.mark.asyncio
+async def test_kill_reads_the_text_false_as_false_and_refusals_tell_the_delivery_class(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        assert (await _operate(capsys, "kill", session_id=agent_id, stop="false"))[0] == 0
+        await ended(agent_id)
+        assert (await _operate(capsys, "send-message", session_id=agent_id, prompt="続けて"))[0] == 0
+        await ended(agent_id)
+        assert (await _operate(capsys, "stop", session_id=agent_id))[0] == 0
+        await ended(agent_id)
+        # process-loopのスーパーバイザーは、この行で続けられない担当を見分ける。  # pyfltr: allow-comment
+        code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="まだ続ける")
+    assert code == 1 and delivery_class.parse(err) == delivery_class.REJECTED

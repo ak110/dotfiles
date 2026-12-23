@@ -534,23 +534,6 @@ def register_session_tools(
             refer_long_previous_result,
         )
 
-        if agents_db.is_agent_id(session_id):
-            return await _classified_send(
-                runner_client.call(
-                    "send_message",
-                    {
-                        "session_id": session_id,
-                        "prompt": prompt if prompt is not None else message,
-                        "timeout": timeout,
-                        "instruction": instruction,
-                        "extra_params": extra_params,
-                        "contract_changes": contract_changes,
-                        "supplement": supplement,
-                        "new_assignment": new_assignment,
-                        "delivery_id": delivery_id,
-                    },
-                )
-            )
         if message is not None:
             if prompt is not None:
                 raise delivery_class.annotate(
@@ -565,6 +548,23 @@ def register_session_tools(
                     )
                 )
             prompt = message
+        if agents_db.is_agent_id(session_id):
+            return await _classified_send(
+                runner_client.call(
+                    "send_message",
+                    {
+                        "session_id": session_id,
+                        "prompt": prompt,
+                        "timeout": timeout,
+                        "instruction": instruction,
+                        "extra_params": extra_params,
+                        "contract_changes": contract_changes,
+                        "supplement": supplement,
+                        "new_assignment": new_assignment,
+                        "delivery_id": delivery_id,
+                    },
+                )
+            )
         if (
             instruction is None
             and extra_params is None

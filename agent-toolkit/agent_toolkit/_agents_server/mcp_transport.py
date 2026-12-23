@@ -7,7 +7,7 @@ import functools
 import inspect
 import logging
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
@@ -281,6 +281,13 @@ def _error_result(text: str, error: BaseException) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True, structured_content=detail or None)
 
 
+def _refusal(error: ActionableError | ToolError) -> CallToolResult:
+    text = error.message if isinstance(error, ActionableError) else str(error)
+    if "次の操作:" not in text:
+        text = with_next_action(text, "ツールの説明で引数の受理形式を確かめて再発行する")
+    return _error_result(text, error)
+
+
 def _actionable_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(fn)
@@ -356,6 +363,13 @@ class AgentsServerMCP(MCPServer[None]):
 
         metadata.arg_model = type(argument_model.__name__, (argument_model,), {"model_validate": validate_arguments})
 
+    async def call_local_tool(self, name: str, arguments: Mapping[str, Any]) -> CallToolResult:
+        """接続と会話のmanagerを使わないツールを、接続を経る呼び出しと同じ検査と誤りの形で呼ぶ。  pyfltr: allow-comment"""
+        try:
+            return typing.cast(CallToolResult, await self.call_tool(name, dict(arguments)))
+        except ToolError as error:
+            return _refusal(error)
+
     async def _list_registered_tools(
         self, _context: ServerRequestContext[None], _params: PaginatedRequestParams | None
     ) -> ListToolsResult:
@@ -412,13 +426,8 @@ class AgentsServerMCP(MCPServer[None]):
                         redact_secrets(str(error) or exception_type),
                     )
                 raise
-        except ActionableError as error:
-            return _error_result(error.message, error)
-        except ToolError as error:
-            text = str(error)
-            if "次の操作:" not in text:
-                text = with_next_action(text, "ツールの説明で引数の受理形式を確かめて再発行する")
-            return _error_result(text, error)
+        except (ActionableError, ToolError) as error:
+            return _refusal(error)
         finally:
             if call is not None:
                 with contextlib.suppress(Exception):
