@@ -1,4 +1,5 @@
-import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, requireAnswer, setBusy, textWithIdentifiers, unansweredText, writeRequest} from "./common.js";
+import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {bindFormDraft} from "./drafts.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment

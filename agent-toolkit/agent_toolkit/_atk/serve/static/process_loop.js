@@ -1,4 +1,5 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, requireAnswer, setBusy, setDisplayedReadError, setUpdateError, textWithIdentifiers, unansweredText, writeRequest} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, requireAnswer, setBusy, setDisplayedReadError, setUpdateError, textWithIdentifiers, unansweredText} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";

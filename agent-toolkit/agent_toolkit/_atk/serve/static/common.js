@@ -2,6 +2,7 @@
 // 画面ごとの差（取得するAPI、一覧の項目の描画、画面固有の操作）は、各画面が引数の関数として渡す。
 
 import {focusScreenContent} from "./shell.js";
+import {writeRequest} from "./write_request.js";
 
 // 要求ごとに変わる値はHTMLへ埋め込んだJSONブロックから読む。資産ファイルは要求ごとに変わらないためである。
 const bootstrap = readBootstrap();
@@ -818,21 +819,6 @@ export function beginOperation(screen, operation, {startedAt, ...fields} = {}) {
 // 所要を記録する`fetch`。`timing.operation`を省くとqueryを除いたパスを操作名にする。
 // `timing.trigger`は契機（`click`・`sse`など）、`timing.notify_delay_ms`は変更通知の配信から受信まで、
 // `timing.operation_id`は`beginOperation`が返す操作の識別子を渡す。
-// 書き込みの応答を待つ上限。途絶えた接続に乗った要求は、上限がないとブラウザーが切断に気付くまで終わらない。 pyfltr: allow-comment
-const WRITE_TIMEOUT_MS = 120_000;
-const UPLOAD_BYTES_PER_MS = 8;
-const MAX_UPLOAD_MS = 600_000;
-
-// 書き込みの要求。二重に行うと困るため送り直さず、上限を過ぎたら応答が届かなかった時の失敗にする。 pyfltr: allow-comment
-// 遅い回線で添付を送り終えるまでの時間は、本文の大きさに合わせて上限へ足す。 pyfltr: allow-comment
-export function writeRequest(url, {timeoutMs = WRITE_TIMEOUT_MS, ...options} = {}) {
-  const upload = Math.min(MAX_UPLOAD_MS, (options.body?.length ?? 0) / UPLOAD_BYTES_PER_MS);
-  // ブラウザーの時間切れの例外は、画面が文を書き換えられない。 pyfltr: allow-comment
-  return fetch(url, {...options, signal: AbortSignal.timeout(Math.ceil(timeoutMs + upload))}).catch(error => {
-    throw new Error("応答がありません。", {cause: error});
-  });
-}
-
 export async function timedFetch(screen, url, {timeoutMs, ...options} = {}, timing = {}) {
   const requestId = newRequestId();
   const headers = {...(options.headers || {}), "X-Atk-Request-Id": requestId};

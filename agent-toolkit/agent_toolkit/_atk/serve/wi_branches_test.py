@@ -225,7 +225,7 @@ fetchHandler = async (url) => {
 };
 await createEntry({preventDefault() {}});
 const call = fetchCalls.find(item => item.url.endsWith('/api/entries'));
-process.stdout.write(JSON.stringify({body: {...JSON.parse(call.options.body), request_id: undefined}}));
+process.stdout.write(JSON.stringify({body: JSON.parse(call.options.body)}));
 """
     )
     assert result["body"] == {

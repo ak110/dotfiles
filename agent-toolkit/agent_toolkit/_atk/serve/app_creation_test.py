@@ -75,8 +75,8 @@ async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatc
     client = _serve_app(tmp_path).test_client()
     content = {"type": "awi", "messages": ["本文"]} if path == "/api/entries" else {"text": "本文"}
 
-    async def send(request_id: str) -> list[str]:
-        response = await client.post(path, json={**content, "request_id": request_id})
+    async def send(creation_id: str) -> list[str]:
+        response = await client.post(path, json=content, headers={"X-Atk-Creation-Id": creation_id})
         assert response.status_code == 201
         return (await response.get_json())["filenames"]
 
@@ -89,8 +89,15 @@ async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatc
     assert await resent == ["1.md"]
     assert await send("first") == ["1.md"]
     assert await send("second") == ["2.md"], "別の追加まで同じ結果にする"
-    invalid = await client.post(path, json={**content, "request_id": "a b"})
-    assert invalid.status_code == 400 and len(calls) == 2
+
+    # 記録の消えた再起動の後は、済んだ追加を繰り返さず、確かめ方を返す。  pyfltr: allow-comment
+    restarted = (
+        await _serve_app(tmp_path)
+        .test_client()
+        .post(path, json=content, headers={"X-Atk-Creation-Id": "first", "X-Atk-Creation-Age": "20000"})
+    )
+    assert restarted.status_code == 409 and (await restarted.get_json())["code"] == "shutdown"
+    assert len(calls) == 2
 
 
 @pytest.mark.asyncio
@@ -376,7 +383,6 @@ const call = fetchCalls.find(item => item.url.endsWith('/api/entries'));
 process.stdout.write(JSON.stringify({body: JSON.parse(call.options.body)}));
 """
     )
-    assert result["body"].pop("request_id")
     assert result == {
         "body": {
             "type": "awi",

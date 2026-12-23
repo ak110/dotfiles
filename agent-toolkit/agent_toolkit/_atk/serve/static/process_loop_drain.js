@@ -1,4 +1,5 @@
-import {BASE_PATH, interruptedByShutdown, requireAnswer, setBusy, textWithIdentifiers, unansweredText, writeRequest} from "./common.js";
+import {BASE_PATH, interruptedByShutdown, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 // 「介入・停止」の欄の終了待ちの操作。表示中の場所だけを、新しい仕事を受け付けずに仕上げてから止まる状態にする。  // pyfltr: allow-comment

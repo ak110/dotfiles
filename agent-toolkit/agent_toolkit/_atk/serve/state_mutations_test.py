@@ -208,7 +208,6 @@ process.stdout.write(JSON.stringify({
 }));
 """
     )
-    assert result["body"].pop("request_id")
     assert result == {
         "hiddenRepoFields": True,
         "contentLabel": "show形式テキスト",

@@ -1,4 +1,5 @@
-import {BASE_PATH, SERVE_HOST, interruptedByShutdown, requireAnswer, setBusy, unansweredText, valueLabel, writeRequest} from "./common.js";
+import {BASE_PATH, SERVE_HOST, interruptedByShutdown, requireAnswer, setBusy, unansweredText, valueLabel} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {forgetDraft} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {

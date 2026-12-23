@@ -272,7 +272,7 @@ async def test_creation_on_a_stalled_line_is_resent_or_gives_up(browser_harness:
         if route.request.method != "POST":
             await route.fallback()
             return
-        sent.append((route.request.post_data_json or {})["request_id"])
+        sent.append(route.request.headers["x-atk-creation-id"])
         if recovers and len(sent) == 1:
             # サーバーは追加を終えたが、応答は届かない。  # pyfltr: allow-comment
             await route.fetch()

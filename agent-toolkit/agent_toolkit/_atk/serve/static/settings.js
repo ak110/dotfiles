@@ -1,4 +1,5 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError, unansweredText, writeRequest} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError, unansweredText} from "./common.js";
+import {writeRequest} from "./write_request.js";
 import {registerScreen} from "./shell.js";
 import {isProtectionSetting, rowDirty, rowSavable, storeRowDraft, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
@@ -37,7 +38,9 @@ async function request(host, {payload, selection, preload = false, wait = false,
     throw new Error(payload ? unansweredText("保存できた", "入力は残っています。もう一度保存してください。") : "設定を取得できません。");
   };
   const url = BASE_PATH + "/api/settings" + query;
+  // SSH先の共有設定とprocess-loopのサービスは、サーバーが最大370秒待ってから理由を返す。 pyfltr: allow-comment
   const response = await (payload ? writeRequest(url, {
+    timeoutMs: 400_000,
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
   }) : fetch(url, {
     headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000),
