@@ -39,7 +39,7 @@ process-loopが2か所以上で動く時も、3時間60件と週900件は全部�
    1件のWIに結び付く残り・期限・注意はそのWIへ追記し、待つ条件をWIに付ける。
    複数のWIやレーンに及ぶ指示は、外す条件になるWIの先行適用へ書く。
    そのWIがなければ指示を規範にするAWIを作ってその先行適用へ書く（1つのWIに1件なので、足す時は同じ指示へまとめる）。
-   先行適用の対象は、オーケストレーターだけが従うなら`process-loop`、担当も従うなら`agent-toolkit`にする（`agent-toolkit:draft-wi/references/awi-specification.md`「先行適用」）。
+   先行適用の対象は、オーケストレーターだけが従うなら`process-loop`、担当も従うなら`agent-toolkit`にする（`agent-toolkit:draft-wi/SKILL.md`「先行適用」）。
    既存のWIへ追記する時も同じで、オーケストレーターはリポジトリの外で動くため`target_repo`の指示は届かない。
 
 ### 交代とturnの返却

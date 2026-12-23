@@ -17,7 +17,7 @@ startup_documents:
 
 自律モードで保存前の`質問原稿`と`根拠の所在`を独立点検する。
 `agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」「要件と技術判断を分ける」に従い、AWIの作成元ではなく、回答で何が変わるかを判定する。
-まず、方針確認の対象のAWI（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）の質問かを見る。
+まず、方針確認の対象のAWI（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）の質問かを見る。
 これから変えることの未合意の方針を、エージェントが決めた一案で示して追加提案を受けるだけの質問は、方針の内容によらず`ask_user`とする。
 それ以外は、同資料「確認要否の判定」がエージェントの決める事項とした例と、「要件と技術判断を分ける」の技術判断に当たるかを見る。
 当たれば、方針確認の対象かどうかや画面の分かりやすさによらず`agent_decides`とする。

@@ -155,7 +155,7 @@ Git管理外で新規発見した有効な秘匿値だけを値を伏せて所�
 - **完成条件**: WIや計画が満たすべき外から観測可能な結果（draft-wi）。
 - **作業契約**: 長い作業や圧縮後に見返すmanaged-temp直下の簡潔な現在状態記録であり、メインの記録を「全体作業契約」と呼ぶ（work-contract）。
 - **managed-temp**: セッション専用の一時領域（run-commands）。
-- **処理対象WI一覧（計画）**: 複数WIや複雑な作業で対象WIと方針を整理する任意の計画文書（write-plan）。
+- **処理対象WI一覧（計画）**: 複数WIや複雑な作業で対象WIと方針を整理する任意の計画文書（作り方は`agent-toolkit:process-wi/references/lane.md`）。
 - **委譲元・委譲先**: 担当を起動した主体と起動された主体（delegate）。
 - **役割文書**: 委譲元が読む`<役割名>.parent.md`と委譲先へ届く`<役割名>.subagent.md`の対（delegate）。
 - **実行レビュー**: 実装者から独立した担当が完成物を要求・完成条件と見比べる工程（exec-review）。
@@ -187,7 +187,7 @@ Claude Codeの委譲先は`agent-toolkit:delegate/references/subagent.md`「返�
 | --- | --- | --- |
 | その場の操作、設定の変更 | 操作した対象、設定が決める動作 | 操作はすぐ。工程別モデルなどの起動設定は次に始めるセッションや担当からで、稼働中の担当は変わらない |
 | process-loopへの伝言 | オーケストレーターの判断だけ | 次に動いた時（数分） |
-| AWIの先行適用（`agent-toolkit:draft-wi/references/awi-specification.md`「先行適用」） | セッションの判断だけ。コードの動作は変わらない | private-notesを同期する環境で、保存後の操作から |
+| AWIの先行適用（`agent-toolkit:draft-wi/SKILL.md`「先行適用」） | セッションの判断だけ。コードの動作は変わらない | private-notesを同期する環境で、保存後の操作から |
 | マージ用AWI（このセッションで実装） | コードと規範 | 取り込み・CI・公開・各ホストの更新の後（数時間から1日） |
 | 通常のAWI | コードと規範 | さらに着手の順番を待つ（1日以上かかることもある） |
 

@@ -51,7 +51,7 @@
   `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
   通常1件の`lane-run`は統合できる場所（そのリポジトリの公開担当の場所）に限る。
   ほかの場所では始める前に断るので、`exec`で起動し、レーン担当がレビューの後に自分で`atk lane handoff`で渡す。
-  方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
+  方針確認の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
   `kind: bug`の通常のAWIも、`lane-run`のレビューは困りごとが残る経路を追わず、モデルも`review_models`に従わないため、`lane-run`を使わず`exec`へ渡す。
   ユーザーコメントのある通常のAWIも、`lane-run`の担当には是正の原因と再発防止を調べる手順が届かないため、`exec`へ渡す。
   常駐・定期の仕組みを新しく足すか、仕組みが動く数・場所・主体を変える通常のAWIも、`lane-run`の担当には`agent-toolkit:implement/SKILL.md`「手戻りの大きい判断の事前確認」の案を見せない洗い出しが届かないため、`lane-run`を使わず`exec`へ渡す。
@@ -78,7 +78,7 @@
   前回値がない、枠が戻った、候補のエンジンが変わった、のいずれかなら同じturnで`lane_reason`のうち枠の都合の部分だけを消すか書き直し、残りの段取りは保つ。
   枠のために見送ったWIと「順番待ち」の全件を、〔済〕も含めて割り当ての対象に戻し、空いたレーンへ割り当てる。
   利用枠の残りや回復だけを待つWIも「順番待ち」とし、枠の都合はWIごとに書かず`lane_reason`に一度だけ書く。
-- `agent-toolkit:draft-wi/SKILL.md`「作業中の不具合の登録区分」の登録の区分3に当たる不具合だけは、判断を`low`で始める。
+- `agent-toolkit:manage-wi/references/wi-fields.md`「優先度」の`low`に当たる不具合だけは、判断を`low`で始める。
   記録と同時にWIの`priority`が`low`になる。
   変わらなかった理由が返ったら確認し、ユーザー由来や機能追加を自動で`low`にしない。
   後から操作の負担や損失が分かったら、`atk wi edit`で`priority: normal`に戻す。

@@ -32,7 +32,7 @@
 
 1. `uv run --frozen python scripts/review_eval.py prepare --case <ID> --out <managed-tempの絶対パス>` の出力を保存する。
    評価条件の混入を防ぐため起動には `start` の出力だけを使い、起動側は候補の `agent-toolkit/skills/delegate/roles/wi-draft-review.parent.md` の起動・配送形式だけを使う。
-   担当側の `agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md` と検収基準の `agent-toolkit/skills/review-wi-draft/SKILL.md` の版を記録する。
+   担当側の `agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md` と検収基準の `agent-toolkit/skills/draft-wi/references/review.md` の版を記録する。
    起動と継続の入力配送に使った実装の版も、セッションの配送本文と読込記録に照らして残す。
    役割名は稼働版を指す。
    誤評価を防ぐため、旧版混在や版未確認の結果は参考値にとどめて候補全体の採否結果には含めない。

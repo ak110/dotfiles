@@ -16,7 +16,7 @@
 
 | 条件 | 読む資料 |
 | --- | --- |
-| 複数のWIをまとめる計画か、方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」） | `agent-toolkit:write-plan/SKILL.md` |
+| WIを詳細化するか、方針確認の対象かを確かめる | `agent-toolkit:draft-wi/SKILL.md`（「詳細化と方針確認」「方針確認の印」） |
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
 | 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
@@ -30,10 +30,29 @@
 1. 計画の前（計画を省く時は実装の前）に、未処置のWIを`atk wi start-processing <WI>...`で引き継ぎ、`atk wi show <WI>`で最新の本文を読む。
    `inbox`のままなら`atk wi list`で待ち（冷却期限、未回答のUWI、別リポジトリの先行）を確かめる。
    待ちがあれば着手せず、割り当てに残して理由を委譲元へ伝える。
-2. 方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」）は、方針の合意まで詳細化・分割・実装に進まない。
+2. 方針確認の対象（エージェントが範囲を具体化した、エンドユーザーの観測する挙動の変更）は、方針の合意まで詳細化・分割・実装に進まない。
    未詳細化のWIは現物を調べ、`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
-   保存前の独立検収（`wi-draft-review`）は、`agent-toolkit:draft-wi/SKILL.md`「直接起草と独立した検収の選択」に当たる時に通す。
+   保存前の独立検収（`wi-draft-review`）は、同書「直接起草と独立した検収の選択」に当たる時に通す。
 3. `plan_ready`を報告し、返事を待たずに進む（実装のない計画は統合へ進む）。
+
+### 複数のWIの一覧を作る時
+
+複数のWIをまとめて追跡するか設計の整理が要る時だけ、処理対象WI一覧（計画）を作る（1件ならWIの本文を基準にし、作らない）。
+WIの本文と二重に管理しないよう、中身は次のfrontmatterとH1だけにする。
+
+```md
+---
+launch_route: <skillまたは起動経路>
+target_repo: /absolute/repository/path
+related_wis:
+  - 20260831-000000-001.md
+---
+
+# <計画の主題>
+```
+
+`atk run-script wi-processing-list-create -- --main-source <原稿> --name <名称> --work-dir <対象リポジトリ>`で作る。
+実行レビューの収束後に`atk wi-processing-lists commit <一覧の絶対パス>`で保存する。
 
 ## 実装
 

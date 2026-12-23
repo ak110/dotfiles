@@ -552,7 +552,7 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 
 入力ファイル群とプロンプトは [inputs.md](inputs.md)「外部資料の段の流れと失敗記録の比較」にある。
 比べる2版は、変更前を条文変更の基点 `82b3f26d`、変更後を改訂を含むコミットとする。
-対象規範は `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」と `agent-toolkit/skills/intake-request/SKILL.md`「資料起点の比較」である。
+対象規範は `agent-basics/skills/design-standards/SKILL.md`「外部資料に基づく改善案の評価」と `agent-toolkit/skills/draft-wi/references/review.md`「資料起点の比較」である。
 
 試行は同じホスト・モデル・隔離条件（外部アクセスなし、対象2規範の該当版と作業場ファイルだけを渡す独立した会話）で行う。
 順序と効果判定は次のとおりとする（`agent-toolkit/skills/refine-prompt/SKILL.md`「実セッション由来の小課題による比較」に従う）。
