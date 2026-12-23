@@ -53,6 +53,8 @@ _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
 _PUBLICATION_ISSUES = frozenset({"publication_pending"})
 """`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
+_LANE_SUBJECT = ("lane", "repo", "delete_action", "reason", "integration_phase")
+"""レーンの一覧のうち、片付けの判断を変えうる項目。  pyfltr: allow-comment"""
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)
 _LEDGER_ID = re.compile(r"^- 項目ID: (\S+)", re.MULTILINE)
@@ -209,6 +211,7 @@ def _publication(context: Context) -> CommandResult:
     publishers = _running_publishers(context, report)
     ahead_refs, unknown = unpublished_refs()
     report.reasons += [f"{name}の未公開の変更を照会できない" for name in unknown]
+    failed = bool(report.reasons)
     worktrees = {name: worktree for name, (worktree, _) in _published_refs().items()}
     unpublished = [
         f"{name} {ahead}件" for name, ahead in ahead_refs if not publication_workers.covers(publishers, worktrees[name])
@@ -216,10 +219,10 @@ def _publication(context: Context) -> CommandResult:
     if unpublished:
         report.reasons.append(f"未公開の変更があるのに公開の担当がいない: {'、'.join(unpublished)}")
     records = boot_state.publication_records(context.directory.parent)
-    unfinished = list(boot_state.publications(path for path in records if not publication_workers.holds(publishers, path)))
+    unfinished = [path for path in records if not publication_workers.holds(publishers, path)]
     if unfinished:
         report.reasons.append(f"前回の反映が終わっていない公開が{len(unfinished)}件ある")
-        report.outputs += unfinished
+        report.outputs += boot_state.publications(unfinished)
     lanes = _atk(context, ["lane", "delete", "--list", "--summary"])
     try:
         rows = [json.loads(line) for line in json_lines.split_lines(lanes.stdout) if line.strip()]
@@ -232,7 +235,17 @@ def _publication(context: Context) -> CommandResult:
     if left:
         report.reasons.append(f"片付いていないレーンが{len(left)}件ある")
         report.outputs += [json.dumps(row, ensure_ascii=False) for row in left]
-    return report.result()
+    result = report.result()
+    if failed or not result.handoff:
+        return result
+    # 公開の記録の本文は、オーケストレーターが判断を書き足すたびに変わるため、比べる対象に入れない。  # pyfltr: allow-comment
+    subject = {
+        "publishers": sorted(str(publisher.cwd) for publisher in publishers),
+        "unpublished": sorted(unpublished),
+        "unfinished": sorted(map(str, unfinished)),
+        "lanes": sorted([str(row.get(name)) for name in _LANE_SUBJECT] for row in left),
+    }
+    return dataclasses.replace(result, subject=json.dumps(subject, ensure_ascii=False))
 
 
 def _cooldowns(entries: list[entry_index.IndexedEntry], context: Context) -> tuple[list[str], list[str]]:

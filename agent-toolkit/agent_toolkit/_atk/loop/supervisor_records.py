@@ -262,6 +262,8 @@ class CommandResult:
     merge_wait: MergeWaitObservation | None = None
     neglect: NeglectObservation | None = None
     queue_counts: dict[str, int | None] | None = None
+    subject: str | None = None
+    """渡す理由と対象を表す値。前に渡した時と同じ間は、見直しの期限まで渡さない。`None`は毎回渡す。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -686,6 +688,8 @@ class State:
     """
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     """動かしている定期の仕事のコマンド。実行のID、開始と前回の実施の時刻、やり直しかを持つ。  pyfltr: allow-comment"""
+    periodic_handed: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    """定期の仕事ごとに、最後に渡すと決めた結果の理由と対象（`subject`）と時刻（`at`）。  pyfltr: allow-comment"""
     merge_wait: MergeWaitHistory | None = None
     """定期のキュー再判定で連続観測した、未割当のマージ用AWIの履歴。  pyfltr: allow-comment"""
     neglect: NeglectHistory | None = None
