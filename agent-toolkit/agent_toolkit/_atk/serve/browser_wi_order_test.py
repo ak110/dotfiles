@@ -7,6 +7,7 @@ import typing
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
@@ -237,6 +238,39 @@ async def test_reopened_entry_waits_for_its_answer_and_shows_the_result(browser_
     await _expect(detail.locator("#detail-content")).to_contain_text("自由記述の回答")
     await _expect(detail.locator("#answer-input")).to_be_editable()
     assert harness.operations.answer_calls == 1
+
+
+@pytest.mark.parametrize("action", ["confirm", "adopt", "reject"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unread_update_is_shown_before_closing_the_entry(browser_harness: _BrowserHarness, action: str) -> None:
+    harness, page = browser_harness, browser_harness.page
+    confirm = action == "confirm"
+    path = _write(harness, "target.md", _REPORT if confirm else _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    await _wait_connected(page)
+    detail = await _open(page, "target.md")
+    marker = "読んでいない追記"
+    path.write_text(path.read_text(encoding="utf-8").replace("\n\n##", f"\n\n{marker}\n\n##", 1), encoding="utf-8")
+    if not confirm:
+        await _open_detail_more_if_needed(page, f"#{action}-button")
+        await page.locator(f"#{action}-button").click()
+        await page.locator("#decision-note").fill("判断の理由")
+        await page.locator(f"#confirm-{action}-button").click()
+    else:
+        await page.locator("#confirm-report-button").click()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("最新の内容を表示しました")
+    await _expect(detail.locator("#detail-content")).to_contain_text(marker)
+    assert wi_entries.entry_state_of(path) == "inbox"
+
+    if confirm:
+        await page.locator("#confirm-report-button").click()
+    else:
+        await _open_detail_more_if_needed(page, f"#{action}-button")
+        await page.locator(f"#{action}-button").click()
+        await _expect(page.locator("#decision-note")).to_have_value("判断の理由")
+        await page.locator(f"#confirm-{action}-button").click()
+    await _expect(detail).to_be_hidden()
+    assert wi_entries.entry_state_of(path) == ("rejected" if action == "reject" else "adopted")
 
 
 @pytest.mark.asyncio(loop_scope="session")

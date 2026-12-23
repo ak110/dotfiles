@@ -157,12 +157,12 @@ process.stdout.write(JSON.stringify({visibility, sent}));
             },
         },
         "sent": {
-            "adopt-inbox": {"filenames": ["entry.md"]},
-            "adopt-processing": {"filenames": ["entry.md"]},
-            "adopt-hold": {"filenames": ["entry.md"], "state": "hold"},
-            "reject-inbox": {"filenames": ["entry.md"]},
-            "reject-processing": {"filenames": ["entry.md"]},
-            "reject-hold": {"filenames": ["entry.md"], "state": "hold"},
+            "adopt-inbox": {"filenames": ["entry.md"], "expected_content": "本文"},
+            "adopt-processing": {"filenames": ["entry.md"], "expected_content": "本文"},
+            "adopt-hold": {"filenames": ["entry.md"], "state": "hold", "expected_content": "本文"},
+            "reject-inbox": {"filenames": ["entry.md"], "expected_content": "本文"},
+            "reject-processing": {"filenames": ["entry.md"], "expected_content": "本文"},
+            "reject-hold": {"filenames": ["entry.md"], "state": "hold", "expected_content": "本文"},
             "return-to-inbox-processing": {"filenames": ["entry.md"]},
         },
     }
@@ -213,8 +213,8 @@ process.stdout.write(JSON.stringify({view, modes, sent}));
             "reject": {"panel": True, "heading": "却下", "focused": "decision-note", "confirm": True, "otherButtons": []},
         },
         "sent": {
-            "adopt": {"filenames": ["entry.md"], "note": "adoptのメモ"},
-            "reject": {"filenames": ["entry.md"], "note": "rejectのメモ"},
+            "adopt": {"filenames": ["entry.md"], "note": "adoptのメモ", "expected_content": "本文"},
+            "reject": {"filenames": ["entry.md"], "note": "rejectのメモ", "expected_content": "本文"},
         },
     }
 

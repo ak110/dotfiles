@@ -301,7 +301,7 @@ def transition_entries(
         # 同期で所有や依存が変わった時は、待ちを無視して着手せず割り当てからやり直す。  # pyfltr: allow-comment
         if validate_start is not None and not validate_start():
             raise ValueError("割り当ての条件が変わったため、着手するWIを選び直す")
-        missing_is_conflict = action == "remove" and expected_content is not None
+        missing_is_conflict = expected_content is not None
         paths = _preflight.resolve_transition_paths(
             private_notes,
             action,

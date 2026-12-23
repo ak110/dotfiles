@@ -169,10 +169,10 @@ def validate_transition_options(
                 else "stateの指定を外して再実行する"
             ),
         )
-    if expected_content is not None and (action != "remove" or len(filenames) != 1):
+    if expected_content is not None and (action not in {"adopt", "reject", "remove"} or len(filenames) != 1):
         raise WebInputError(
-            Check.MISTAKE.explain("expected_contentはremoveで1件を指定する場合に限り使用できます"),
-            next_action="expected_contentの指定を外すか、removeで対象を1件だけ指定して再実行する",
+            Check.MISTAKE.explain("expected_contentはadopt・reject・removeで1件を指定する場合に限り使用できます"),
+            next_action="expected_contentの指定を外すか、adopt・reject・removeで対象を1件だけ指定して再実行する",
         )
 
 
@@ -284,7 +284,7 @@ def validate_transition_targets(
     force: bool,
 ) -> str | None:
     current_content: str | None = None
-    if action == "remove" and expected_content is not None:
+    if expected_content is not None:
         try:
             current_content = paths[0].read_text(encoding="utf-8")
         except (OSError, UnicodeError) as error:

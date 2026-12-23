@@ -53,6 +53,18 @@ async function reloadUserCommentAfterConflict(key, sessionGeneration, matchesSav
   return true;
 }
 
+// 読んだ後に更新された項目は、確認や採否を保存せず、最新の内容を見せて読み直しを求める。 pyfltr: allow-comment
+async function showUnreadUpdate(key, sessionGeneration, error, note = '') {
+  if (error.payload?.code !== 'edit_conflict') return false;
+  const entry = await readCurrentMutationEntry(key, sessionGeneration);
+  if (!entry) return false;
+  displayArrivedEntry(entry, {unsent: true});
+  deliverOperationMessage(`${key}は読んだ後に更新されたため、まだ処理していません。最新の内容を表示しました。` +
+    `読んでから、もう一度操作してください。${note && '書いたメモは残っています。'}`, true);
+  byId('detail-dialog-body').focus({preventScroll: true});
+  return true;
+}
+
 const CHECK_STATE = '一覧でいまの状態を確かめてから、必要ならもう一度操作してください。';
 
 function reportUnconfirmedSave(key, error, button) {
@@ -351,7 +363,7 @@ export async function confirmReport() {
   const replied = entry.unconfirmed_reply === true;
   const payload = replied
     ? {filename: entry.filename, expected_content: entry.content}
-    : {filenames: [entry.filename], ...(entry.state === 'hold' ? {state: 'hold'} : {})};
+    : {filenames: [entry.filename], expected_content: entry.content, ...(entry.state === 'hold' ? {state: 'hold'} : {})};
   clearDialogMessages('detail');
   // 判断待ちでは続けて次の項目へ移れるよう、閉じずに状態の変化を見せる。 pyfltr: allow-comment
   const showConfirmed = wiState.displayMode !== 'waiting' ? null : message => shownInOpenDetail(key, sessionGeneration, message, async () => {
@@ -366,6 +378,7 @@ export async function confirmReport() {
       timing => api(`/api/entries/${replied ? 'confirm-reply' : 'adopt'}`, {method: 'POST', body: JSON.stringify(payload), timing}),
       `${key}を確認済みにしました。`, showConfirmed));
   } catch (error) {
+    if (await showUnreadUpdate(key, sessionGeneration, error)) return;
     const failed = `${key}を確認済みにできませんでした。`;
     const unanswered = unansweredText(`${key}を確認済みにできた`, CHECK_STATE);
     if (!failureStaysInDetail({key, sessionGeneration, failed, unanswered}, error)) return;
@@ -427,7 +440,10 @@ export async function transitionDetail(action) {
   if (terminal && (action === 'return-to-inbox' || action === 'hold')) payload.state = wiState.currentEntry.state;
   if ((action === 'adopt' || action === 'reject') && wiState.currentEntry.state === 'hold') payload.state = 'hold';
   const note = byId('decision-note').value.trim();
-  if (note && (action === 'adopt' || action === 'reject')) payload.note = note;
+  if (action === 'adopt' || action === 'reject') {
+    payload.expected_content = wiState.currentEntry.content;
+    if (note) payload.note = note;
+  }
   const completedAction = {
     adopt: '採用しました', reject: '却下しました', hold: '保留しました', unhold: '保留解除しました',
     'return-to-inbox': 'inboxへ戻しました'
@@ -440,6 +456,7 @@ export async function transitionDetail(action) {
       timing => draft.send(() => api(`/api/entries/${action}`, {method: 'POST', body: JSON.stringify(payload), timing})),
       `${key}を${completedAction}。`));
   } catch (error) {
+    if (await showUnreadUpdate(key, sessionGeneration, error, payload.note)) return;
     const failed = `${key}を処理できませんでした。`;
     const unanswered = unansweredText(`${key}を処理できた`, CHECK_STATE);
     if (!failureStaysInDetail({key, sessionGeneration, failed, unanswered, draft: Boolean(payload.note)}, error)) return;
