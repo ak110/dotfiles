@@ -74,10 +74,10 @@ def test_status_and_periodic_queue_share_actual_unassigned_merge_waits(
     monkeypatch.setattr(snapshot, "shortfall_lines", lambda *_args, **_kwargs: [])
     result = periodic_commands.execute("queue", periodic_commands.Context(directory, "test", now - 3600, now - 900, notes))
     assert result.handoff and not result.urgent and expected in result.text
-    if failed_query is None:
-        assert result.merge_wait == {"at": now, "entries": {oldest: "feat/oldest", second: "feat/second"}}
-    else:
-        assert "失敗した" in result.text and result.merge_wait is None
+    assert ("失敗した" in result.text) is (failed_query is not None)
+    # 続きうる別ホストの照合の失敗では、30分を超えた取り込み待ちの通知を止めない。  # pyfltr: allow-comment
+    observed = {"at": now, "entries": {oldest: "feat/oldest", second: "feat/second"}}
+    assert result.merge_wait == (None if failed_query == "--pull" else observed)
     assert json.loads((directory / state_file.NAME).read_text(encoding="utf-8")) == {"merge_wait": history}
 
 
