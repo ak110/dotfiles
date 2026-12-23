@@ -208,6 +208,30 @@ def limit_reached(*, now: float | None = None) -> Limit | None:
     )
 
 
+def recovered_since(recorded_at: float, *, now: float | None = None) -> bool:
+    """`recorded_at`より後の観測が、今のアカウントのどの窓も上限に達していないと示すかを返す。  pyfltr: allow-comment
+
+    上限に当たった窓を特定できないため、モデル別の枠も含めて1つでも上限か未確認の窓があれば、回復したとしない。
+    """
+    current = time.time() if now is None else now
+    if (observation := _observation()) is None:
+        return False
+    latest: dict[tuple[str, str], usage_forecast.MatchedWindow] = {}
+    for window in usage_forecast.codex_windows(*observation):
+        latest.setdefault((str(window.get("window_id") or ""), str(window.get("scope", "all"))), window)
+    live = [
+        window
+        for window in latest.values()
+        if (end := usage_forecast.finite_number(window.get("resets_at"))) is None or end > current
+    ]
+    return bool(live) and all(
+        (usage_forecast.finite_number(window.get("observed_at")) or 0.0) > recorded_at
+        and usage_forecast.finite_number(window.get("used_percent")) is not None
+        and usage_forecast.forecast(window, now=current).kind != "reached"
+        for window in live
+    )
+
+
 def _limit_type(window: Mapping[str, Any], *, weekly: bool) -> LimitType | None:
     if weekly:
         return "seven_day"

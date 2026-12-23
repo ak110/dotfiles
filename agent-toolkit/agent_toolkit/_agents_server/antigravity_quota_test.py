@@ -31,7 +31,7 @@ from agent_toolkit._atk import (
     config_screen,
     config_stage_models,
 )
-from agent_toolkit._common import antigravity_cli, quota_failure, unavailable_candidates, usage_observation
+from agent_toolkit._common import antigravity_cli, quota_failure, stop_reasons, usage_observation
 from agent_toolkit._testing import isolation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 
@@ -174,7 +174,7 @@ async def test_start_at_the_agy_limit_reports_a_quota_failure_and_records_it(
         failure = quota_failure.classify(session.error, engine="agy")
         assert failure is not None and failure.kind == quota_failure.USAGE_LIMIT and failure.resets_at is not None
     later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
-    recorded = unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=later)
+    recorded = stop_reasons.load("execute", "delegate", now=later)
     assert candidate_exclusions.quota_exclusion("agy", recorded[candidate]), "解除まで次の起動の前に外す"
 
 
@@ -231,9 +231,7 @@ async def test_observed_exhausted_agy_group_is_not_started(
             assert datetime.datetime.fromisoformat(item["resets_at"]).timestamp() == pytest.approx(resets_at)
     assert bool(agy.start_calls) is starts
     if not starts:
-        before_reset = datetime.datetime.fromtimestamp(resets_at - 60, datetime.UTC)
-        recorded = unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=before_reset)
-        assert candidate in recorded, "解除の時刻まで記録を保つ"
+        assert not stop_reasons.load("execute", "delegate", now=datetime.datetime.now(datetime.UTC)), "観測の結果は残さない"
 
 
 @pytest.mark.parametrize("action", ["set", "temporary"])

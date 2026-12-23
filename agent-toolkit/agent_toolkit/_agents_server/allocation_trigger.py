@@ -28,7 +28,7 @@ def enabled() -> bool:
 
 
 def after_start(caller: runtime_environment.CallerContext, role: str | None, root: pathlib.Path) -> None:
-    """担当の起動を受け付けた後、見直しの期限を過ぎていれば、別のプロセスで見直す。  pyfltr: allow-comment
+    """担当の起動を受け付けた後、配分の材料が変わっていれば、別のプロセスで見直す。  pyfltr: allow-comment
 
     見直しの成否は、起動した担当へ影響させない。
     """

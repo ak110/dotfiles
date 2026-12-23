@@ -8,7 +8,6 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 import datetime
-import hashlib
 import json
 import secrets
 import subprocess
@@ -30,23 +29,17 @@ class PinReply(TypedDict):
     pin: dict[str, Any] | None
 
 
-class ReviewReply(TypedDict):
-    topology: dict[str, Any]
-    review: dict[str, Any]
-    accepted: bool
-    reused: dict[str, Any] | None
-
-
 class _Message(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True)
-    op: Literal["review", "reserve", "inspect", "pin", "handoff"]
+    op: Literal["reserve", "inspect", "pin", "handoff"]
     topology: wallet.Topology
     nonce: str
     requests: tuple[wallet.Request, ...] = ()
 
 
 class _Observation(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="forbid", strict=True)
+    # 以前の版の端末は、撤去した欄`review`も返す。  pyfltr: allow-comment
+    model_config = pydantic.ConfigDict(extra="ignore", strict=True)
     host: str
     topology: wallet.Topology
     week: datetime.date
@@ -56,7 +49,6 @@ class _Observation(pydantic.BaseModel):
     outside_holds: wallet.MicroUSD
     reports: dict[str, wallet.Report]
     claim: wallet.Request | None
-    review: wallet.Review | None = None
 
 
 def _hosts() -> tuple[str, ...]:
@@ -163,7 +155,7 @@ def _same_turn(first: wallet.Request, second: wallet.Request) -> bool:
     return first.key == second.key and first.estimate == second.estimate
 
 
-def _exchange(group: wallet.Topology, request: wallet.Request | wallet.Review) -> Mapping[str, Any]:
+def _exchange(group: wallet.Topology, request: wallet.Request) -> Mapping[str, Any]:
     nonce = secrets.token_hex(32)
     root = state_paths.state_dir()
     with usage_observation.allocation_database(root, write=True) as db:
@@ -175,33 +167,11 @@ def _exchange(group: wallet.Topology, request: wallet.Request | wallet.Review) -
             (nonce, group.model_dump_json(), request.model_dump_json(), time.time() + 90),
         )
     try:
-        return _call(
-            group.representative,
-            _Message(op="reserve" if isinstance(request, wallet.Request) else "review", topology=group, nonce=nonce),
-        )
+        return _call(group.representative, _Message(op="reserve", topology=group, nonce=nonce))
     finally:
         with usage_observation.allocation_database(root, write=True) as db:
             assert db is not None
             db.execute("DELETE FROM payg_pending WHERE nonce=?", (nonce,))
-
-
-def review_group(status: payg_budget.PaygBudgetStatus) -> wallet.Topology:
-    return _plan(_group(status))[0]
-
-
-def review(group: wallet.Topology, request: wallet.Review) -> bool | wallet.SharedDecision:
-    try:
-        response = _exchange(group, request)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ValueError(Check.AUTHORITY.explain("共有財布の見直しを確認できない")) from exc
-    if response.get("topology") != group.model_dump(mode="json") or response.get("review") != request.model_dump(mode="json"):
-        raise ValueError(Check.AUTHORITY.explain("共有財布の見直しが要求と一致しない"))
-    if response.get("reused") is not None:
-        saved = wallet.SharedDecision.model_validate_json(json.dumps(response["reused"]))
-        if request.action not in ("claim", "confirm") or (saved.limit and saved.limit.engine != group.wallet.engine):
-            raise ValueError(Check.AUTHORITY.explain("共有財布の決定が要求と一致しない"))
-        return saved
-    return response.get("accepted") is True
 
 
 def reserve(status: payg_budget.PaygBudgetStatus, request: wallet.Request) -> wallet.Receipt:
@@ -220,9 +190,6 @@ def reserve(status: payg_budget.PaygBudgetStatus, request: wallet.Request) -> wa
         raise payg_spending.Refused(Check.AUTHORITY.explain("登録済み代表で共有財布の仮計上を確認できない")) from exc
 
 
-_PENDING = pydantic.TypeAdapter(wallet.Request | wallet.Review)
-
-
 def _inspect(msg: _Message, own: payg_budget.PaygBudgetStatus, provider: str) -> _Observation:
     spending = payg_spending.default()
     observed, confirmed, outside_holds, reports = spending.member_observation(own, provider, msg.requests)
@@ -234,7 +201,7 @@ def _inspect(msg: _Message, own: payg_budget.PaygBudgetStatus, provider: str) ->
                 (msg.nonce, msg.topology.model_dump_json(), time.time()),
             ).fetchone()
             if row is not None:
-                claim = _PENDING.validate_json(row[0])
+                claim = wallet.Request.model_validate_json(row[0])
     return _Observation(
         host=_id(spending.host),
         topology=msg.topology,
@@ -244,8 +211,7 @@ def _inspect(msg: _Message, own: payg_budget.PaygBudgetStatus, provider: str) ->
         confirmed=confirmed,
         outside_holds=outside_holds,
         reports=reports,
-        claim=claim if isinstance(claim, wallet.Request) else None,
-        review=claim if isinstance(claim, wallet.Review) else None,
+        claim=claim,
     )
 
 
@@ -288,7 +254,7 @@ def _handoff(msg: _Message, week: datetime.date, source: wallet.Topology | None)
     return transfer
 
 
-def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -> ReviewReply | dict[str, Any]:
+def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -> dict[str, Any]:
     group = msg.topology
     here = _id(payg_spending.default().host)
     ledger = wallet.Ledger(state_paths.state_dir(), here)
@@ -306,26 +272,6 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
         raise ValueError(Check.AUTHORITY.explain("共有財布の発行は終了した"))
     _pin(group, install=True)
     observations, remaining = _collect(msg, week, ledger, active, group)
-    if msg.op == "review":
-        reviews = [(item.host, item.review) for item in observations if item.review]
-        if len(reviews) != 1:
-            raise ValueError(Check.AUTHORITY.explain("登録先で見直し要求を確認できない"))
-        host, request = reviews[0]
-        bound = request.model_copy(update={"owner": json.dumps([host, request.owner])})
-        # 端末ごとの仕事や候補でなく、代表が照合した財布の状態で再利用を決める。 pyfltr: allow-comment
-        facts = [
-            week.isoformat(),
-            [(item.host, item.budget, item.observed, item.confirmed, item.outside_holds) for item in observations],
-            sorted((item.request.key, item.request.estimate) for item in remaining),
-        ]
-        result = ledger.review(group, bound, basis=hashlib.sha256(json.dumps(facts).encode()).hexdigest())
-        reply: ReviewReply = {
-            "topology": group.model_dump(mode="json"),
-            "review": request.model_dump(mode="json"),
-            "accepted": result is True,
-            "reused": result.model_dump(mode="json") if isinstance(result, wallet.SharedDecision) else None,
-        }
-        return reply
     claims = [item.claim for item in observations if item.claim is not None]
     if len(claims) != 1:
         raise ValueError(Check.AUTHORITY.explain("登録先で発行要求を確認できない"))
@@ -356,7 +302,7 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
     return issued.model_dump(mode="json")
 
 
-def dispatch(payload: dict[str, Any]) -> PinReply | ReviewReply | dict[str, Any]:
+def dispatch(payload: dict[str, Any]) -> PinReply | dict[str, Any]:
     msg = _Message.model_validate_json(json.dumps(payload))
     engine = msg.topology.wallet.engine
     account = payg_budget.parse_account(config_resolution.resolve_mutable_setting(payg_budget.account_setting_key(engine)))

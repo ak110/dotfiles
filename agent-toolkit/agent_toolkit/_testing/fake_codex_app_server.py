@@ -174,6 +174,8 @@ class _Server:
         self.record({"event": "turn/start", "thread": thread_id, "turn": turn_id, "text": text})
         started: dict[str, object] = {"method": "turn/started", "params": {"threadId": thread_id, "turn": {"id": turn_id}}}
         scenario = self.reply_scenario()
+        if scenario == "exit":
+            os._exit(1)
         if scenario == "rpc_rejection":
             self.send({"id": request_id, "error": {"code": -32600, "message": "turn/start rejected"}})
             return []

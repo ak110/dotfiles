@@ -90,25 +90,28 @@ def build_parser(sub: Any) -> None:
         "action",
         type=lambda value: "snapshot" if value == "show" else value,
         choices=("snapshot", "claim", "commit"),
-        help="snapshot（showでも同じ）は読むだけ、claimは見直しの所有を取る、commitは判断を保存する",
+        help="snapshot（showでも同じ）は読むだけ、claimは判断の材料を集める、commitは判断を保存する",
     )
     allocation.add_argument(
         "--save-claim",
         action="store_true",
         help="claim用。材料（materials）と、decisionの原稿を入れた提出用（submission）のファイルを作り、パスだけを返す",
     )
-    allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
+    allocation.add_argument(
+        "--work-revision",
+        help=("claim用。締切・優先度・見込みを変えた仕事の版。前と違う値なら、次の担当の起動時に配分を見直す"),
+    )
     allocation.add_argument(
         "--reset-check",
         action="store_true",
-        help="claim用。役割allocation-reset-checkだけが使う",
+        help="claim用。役割allocation-reset-checkだけが使う。読んだことを配分の見直しとして記録しない",
     )
     allocation.add_argument(
         "--decision-file",
         type=pathlib.Path,
         help=(
-            "commit用。claimとdecisionの組のJSON。claimは受け取ったまま変えず、decisionのreasonは必ず書く。"
-            "next_review_atは30分以内のUnix時刻（秒）"
+            "commit用。claimが返したreadとdecisionの組のJSON。readは受け取ったまま変えず、decisionのreasonは必ず書く。"
+            "使えない候補は外して保存し、理由をdroppedで返す"
         ),
     )
     temporary = help_text.add_command(
@@ -336,20 +339,20 @@ def dispatch(
                 next_action="atk config allocation --helpで引数を確認する",
             )
         try:
-            if args.save_claim:
-                print(
-                    json.dumps(
-                        usage_control.save_claim(work_revision=args.work_revision, reset_check=args.reset_check),
-                        ensure_ascii=False,
-                    )
-                )
-                return
-            result = usage_control.review(
-                args.action, args.decision_file, work_revision=args.work_revision, reset_check=args.reset_check
-            )
+            if args.action == "commit":
+                result: Any = usage_control.commit(args.decision_file)
+            elif args.action == "snapshot":
+                result = usage_control.read_snapshot()
+            else:
+                read = usage_control.save_claim if args.save_claim else usage_control.claim
+                result = read(work_revision=args.work_revision, reset_check=args.reset_check)
         except (ValueError, OSError) as error:
             raise ActionableError(
-                str(error), next_action="atk config allocation snapshotで前提を確認し、最新のclaimで見直す"
+                str(error),
+                next_action=(
+                    "示された項目を直して同じファイルを保存し直す。"
+                    "直せなければatk config allocation claim --save-claimで材料を読み直す"
+                ),
             ) from error
         print(json.dumps(result, ensure_ascii=False))
         return

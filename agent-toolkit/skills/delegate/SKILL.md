@@ -146,7 +146,8 @@ Codex CLIを直接起動する時は標準入力待ちを防ぐため`< /dev/nul
 
 #### 利用枠の配分
 
-候補の順と並行数は、`agents_server`が定期に起動する`allocation-review`が、許可された枠の中で決める（基準は`agent-toolkit:delegate/roles/allocation-review.subagent.md`「配分の基準」）。
+候補の順と支払い方は、枠や許可が変わった時に`agents_server`が起動する`allocation-review`が、許可された枠の中で決める（基準は`agent-toolkit:delegate/roles/allocation-review.subagent.md`「配分の基準」）。
+締切や急ぐ仕事で配分を変えたい時は、`atk config allocation claim --save-claim --work-revision <仕事の版>`を実行すると、次の委譲の時に見直される。
 Claudeの従量課金の週予算がない場所では、Claudeの枠を対話・オーケストレーター・難しい実装や手直しに残し、使用率が週の経過の割合を超えない並行数で委譲する。
 
 着手済みの作業の仕上げは`claude_quota_override`で完遂させる。

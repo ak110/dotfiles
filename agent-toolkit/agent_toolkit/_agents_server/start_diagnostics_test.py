@@ -8,7 +8,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import antigravity, codex, launch_requests, manager, mcp_tools
-from agent_toolkit._common import display_time, unavailable_candidates
+from agent_toolkit._common import display_time, stop_reasons
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 from agent_toolkit._testing import agents_server_support, manager_conversation
 
@@ -111,7 +111,7 @@ async def test_public_start_unknown_reason_is_not_a_retry_or_authentication_diag
     candidates = "agy:unknown/medium" + (",agy:recorded/high" if recorded else "")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", candidates)
     if recorded:
-        unavailable_candidates.record_unavailable_candidate(
+        stop_reasons.record(
             "write",
             "write",
             ("agy", "recorded", "high"),

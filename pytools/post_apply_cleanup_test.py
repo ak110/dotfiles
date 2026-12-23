@@ -8,7 +8,7 @@ from pytools._internal.post_apply_test_helpers import _isolate_sync_report as _i
 from pytools._internal.post_apply_test_helpers import _isolate_update_log as _isolate_update_log
 
 
-# test-copy-contract: 全撤去表の削除基点を配布先rootへ限定し、作業ツリーを削除対象へ含めない。
+# test-copy-contract: 全撤去表の削除基点を配布先と状態の置き場所へ限定し、作業ツリーを削除対象へ含めない。
 def test_removed_paths_bases_are_distribution_targets() -> None:
     startup = Path("AppData") / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
     allowed = {
@@ -20,6 +20,8 @@ def test_removed_paths_bases_are_distribution_targets() -> None:
             Path(".ipython"),
             Path("bin"),
             Path(".local") / "bin",
+            Path(".local") / "state" / "agent-toolkit",
+            Path("AppData") / "Local" / "agent-toolkit",
             startup,
         )
     }
