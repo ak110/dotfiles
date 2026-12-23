@@ -203,7 +203,7 @@ def save(
                     failed_oid = _stash_oid(worktree)
                     _report_failure(
                         f"git stash pushに失敗しました: {stash_push.stderr.strip()}",
-                        stash_oid=failed_oid,
+                        stash_oid=None if failed_oid == before else failed_oid,
                         ref=ref,
                         ref_recorded=False,
                         cwd=worktree,
