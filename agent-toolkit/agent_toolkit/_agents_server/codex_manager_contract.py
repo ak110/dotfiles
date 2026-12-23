@@ -221,6 +221,8 @@ class CodexManager(typing.Protocol):
         self, session: SessionState, error: BaseException, client: Any, *, notified_sent: bool | None = None
     ) -> None: ...
 
+    async def _fail_stopped_start(self, session: SessionState, client: Any) -> None: ...
+
     async def _start_turn(
         self,
         session: SessionState,

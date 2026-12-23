@@ -555,7 +555,7 @@ class CodexNotificationsMixin:
                 self._schedule_reply_completion(session, client)
                 continue
             if session.codex_reply_start is not None or (
-                not session.turn_id and (session.codex_start_requested or session.turn_start_ambiguous)
+                not session.turn_id and session.codex_start_requested and not session.turn_start_ambiguous
             ):
                 continue
             if not session.terminal or session.failure_pending_completion:

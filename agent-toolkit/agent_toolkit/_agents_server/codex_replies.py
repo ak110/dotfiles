@@ -332,6 +332,7 @@ class CodexRepliesMixin:
             if session.codex_start_requested:
                 begin_reply(session, preserve_waits=held is not None)
                 await self._mark_turn_start_ambiguous(session, exc, client, notified_sent=reply.notified_sent)
+                await self._fail_stopped_start(session, client)
             elif held is not None:
                 held.restore(session)
             elif switched:
@@ -355,6 +356,7 @@ class CodexRepliesMixin:
             await self._mark_turn_start_ambiguous(session, exc, client, notified_sent=reply.notified_sent)
             turn = await self._read_started_reply(session, client, reply.correlation, prompt)
             if turn is None:
+                await self._fail_stopped_start(session, client)
                 return "reply_ambiguous", _reply_status(session), None
             await self._record_started_reply(session, client, reply, turn["id"], turn)
         else:

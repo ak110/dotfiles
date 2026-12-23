@@ -100,12 +100,7 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
             elif not rpc:
                 started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
                 shown = await manager_conversation.show(root, "thread-codex")
-                assert shown["status"] == "running"
-                session = root.sessions["thread-codex"]
-                assert session.codex_turn_start_fields() == {
-                    "turn_start": "ambiguous",
-                    "turn_id_known": False,
-                }
+                assert shown["status"] == "failed", "接続を失ったturnが終わらない"
                 public = json.dumps([started, await manager_conversation.listed(root), shown])
                 assert "authentication denied" not in public
             else:
