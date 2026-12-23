@@ -18,7 +18,7 @@ from collections.abc import Generator
 
 import filelock
 
-from agent_toolkit._atk import git_sync, outcome
+from agent_toolkit._atk import git_sync, interrupted_save, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._common import display_time, inherited_venv, network_failures, process_tree, state_paths
@@ -240,6 +240,7 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
                     )
             stack.enter_context(_worker_lock(notes, stop))
             sync.ensure_mutation_allowed(notes)
+            interrupted_save.settle(notes)
             if _upstream_refs(notes) != (remote, ref, tracking) or git.output(["rev-parse", tracking], notes) != before:
                 _report(status, "pending", last_fetch=last_fetch)
                 return True

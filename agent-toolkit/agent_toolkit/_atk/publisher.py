@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agent_toolkit._atk import config_repositories, config_settings, environment, place
 from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._atk import config_shared_migration, git_sync
+lazy from agent_toolkit._atk import config_shared_migration, git_sync, interrupted_save
 lazy from agent_toolkit._atk.loop import place_status
 lazy from agent_toolkit._atk.wi import background_sync, sync
 lazy from agent_toolkit._git import command as git
@@ -109,6 +109,7 @@ def _save(settings: Path, repo: str, owner: Publisher, *, initial: bool) -> Publ
     tracked = path.relative_to(notes).as_posix()
     with background_sync.exclusive(notes), sync.repo_lock(notes):
         sync.ensure_mutation_allowed(notes)
+        interrupted_save.settle(notes)
         remote = git_sync.has_remote(notes)
         if remote:
             git_sync.pull(notes)

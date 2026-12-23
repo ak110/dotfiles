@@ -54,6 +54,7 @@ CHECKS = (
             f"{_ATK}/git_sync.py",
             f"{_ATK}/git_sync_lock.py",
             f"{_ATK}/config_shared_merge.py",
+            f"{_ATK}/interrupted_save.py",
             f"{_ATK}/wi/entry_merge.py",
             f"{_ATK}/wi/attachments.py",
             f"{_ATK}/git_sync_diagnostics.py",

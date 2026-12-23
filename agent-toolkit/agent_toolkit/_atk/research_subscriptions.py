@@ -5,10 +5,9 @@ import pathlib
 import re
 from collections.abc import Iterable
 
-from agent_toolkit._atk import git_sync
+from agent_toolkit._atk import git_sync, interrupted_save
 from agent_toolkit._atk.wi import sync
 from agent_toolkit._common import storage_locations
-from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git
@@ -61,14 +60,17 @@ def read(private_notes: pathlib.Path) -> Subscriptions:
 
 
 def _save(private_notes: pathlib.Path, subscriptions: Subscriptions) -> None:
-    atomic_write(private_notes / FILENAME, json.dumps(subscriptions, ensure_ascii=False, indent=2) + "\n")
+    interrupted_save.write(
+        private_notes, private_notes / FILENAME, json.dumps(subscriptions, ensure_ascii=False, indent=2) + "\n"
+    )
 
 
 def _require_clean(private_notes: pathlib.Path) -> None:
+    interrupted_save.settle(private_notes)
     if git.output(["status", "--porcelain", "--ignored=matching", "--", FILENAME], private_notes):
         raise ActionableError(
             Check.DATA.explain(f"{FILENAME}に未保存の変更がある"),
-            next_action=f"private-notesの作業ツリーで{FILENAME}の変更を確認し、解消してから再実行する",
+            next_action=interrupted_save.edited_next_action(private_notes, FILENAME),
         )
 
 
