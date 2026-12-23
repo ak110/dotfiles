@@ -29,6 +29,7 @@ _SESSIONS = (
     "33333333-0000-4000-8000-000000000003",
 )
 _PER_GENERATION = 130
+_REFRESH_LOG = "document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'loop-log'}}))"
 
 
 def _write_orchestrators(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, running: bool) -> list[str]:
@@ -356,11 +357,39 @@ async def test_lost_connection_notice_is_readable_and_clears_without_new_utteran
         await page.locator("#process-loop-log-button").click()
         await expect(page.locator("#process-loop-transcript .event").last).to_contain_text(texts[-1])
         await page.route(pattern, lambda route: route.abort())
-        refresh = "document.dispatchEvent(new CustomEvent('atk-observation', {detail: {kind: 'loop-log'}}))"
-        await page.evaluate(refresh)
+        await page.evaluate(_REFRESH_LOG)
         notice = page.locator("#update-status")
         await expect(notice).to_contain_text("から応答がありませんでした。", timeout=15_000)
         await expect(notice).not_to_contain_text("fetch")
+        await page.unroute(pattern)
+        await expect(notice).to_be_hidden(timeout=15_000)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [("application/json", '{"events": ['), ("text/html", "<!doctype html><title>login</title>")],
+    ids=["cut-json", "proxy-page"],
+)
+async def test_unreadable_answer_is_explained_in_japanese_until_it_is_readable(
+    browser: playwright.async_api.Browser,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    content_type: str,
+    body: str,
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=False)
+    expect = playwright.async_api.expect
+    pattern = "**/api/process-loop/transcript*"
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
+        await page.locator("#process-loop-transcript .event").last.wait_for()
+        await page.route(pattern, lambda route: route.fulfill(content_type=content_type, body=body))
+        await page.evaluate(_REFRESH_LOG)
+        notice = page.locator("#update-status")
+        await expect(notice).to_contain_text("からの応答を読み取れませんでした。", timeout=15_000)
+        await expect(notice).not_to_contain_text(re.compile("JSON|token"))
         await page.unroute(pattern)
         await expect(notice).to_be_hidden(timeout=15_000)
 

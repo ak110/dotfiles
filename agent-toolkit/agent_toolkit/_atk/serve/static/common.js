@@ -117,6 +117,16 @@ globalThis.fetch = async (...args) => {
   }
   return response;
 };
+// 途中で切れた応答や、前段のプロキシが返すHTMLを読めない時の理由も、同じく読める文に替える。 pyfltr: allow-comment
+for (const kind of ["json", "text"]) {
+  const read = Response.prototype[kind];
+  Response.prototype[kind] = async function () {
+    return read.call(this).catch(error => {
+      if (error.name === "AbortError") throw error;
+      throw new Error(`${SERVE_HOST}からの応答を読み取れませんでした。通信が途中で切れたか、ログインなど別の画面が返っています。`, {cause: error});
+    });
+  };
+}
 document.addEventListener("visibilitychange", reloadForNewAssets);
 
 const repositoryOrderKey = `atk:${BASE_PATH}:repository-order`;

@@ -80,6 +80,20 @@ async def test_external_work_item_refresh_keeps_existing_list(browser_harness: _
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_proxy_page_instead_of_the_list_is_not_shown_as_an_empty_list(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    expect = playwright.async_api.expect
+    pattern = "**/api/entries?*"
+    await page.route(pattern, lambda route: route.fulfill(content_type="text/html", body="<!doctype html><title>login</title>"))
+    await page.goto(browser_harness.base_url + "/")
+    notice = page.locator("#update-status")
+    await expect(notice).to_contain_text("WI一覧を取得できません。", timeout=15_000)
+    await page.unroute(pattern)
+    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    await expect(notice).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_manual_sync_refreshes_work_items_without_page_reload(browser_harness: _BrowserHarness) -> None:
     """同期後の一覧取得で新着がページ再読込なしに現れる。"""
     page = browser_harness.page
