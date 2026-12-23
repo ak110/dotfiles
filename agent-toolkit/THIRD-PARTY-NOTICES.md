@@ -28,7 +28,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/write-plan/`（`SKILL.md`・`references/plan-format.md`）（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
   - `skills/report-to-user/`（`SKILL.md`・`references/progress.md`・`references/transition.md`）（進捗・判断・報告の原本を1つの作業記録にする）。
   - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`・`references/evidence-and-uwi.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
-  - `skills/verify-changes/SKILL.md`（簡単に成功しすぎたときは観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
+  - `skills/exec-review/SKILL.md`「証拠を残す」（検証結果の3値）。
   - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
   - `skills/publish-changes/`（`SKILL.md`・`references/ci.md`）（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
   - `skills/refine-prompt/`（`SKILL.md`・`references/trials.md`・`references/refine-prompt-trials.md`）。
@@ -42,7 +42,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
     速くする作業は実測の基準値から始める。
     繰り返して改善する作業は、1回に1つだけ変えて1回測る。
     試作は、決める問いがあるときだけ作る。
-  - `skills/verify-changes/SKILL.md`「見た目の完全一致の検収」（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
+  - `skills/exec-review/SKILL.md`「証拠を残す」（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
 - 改変: 該当の文を日本語へ翻訳し、既存の規範の手順へ要約・再構成して組み込んだ。
   目的の変更と公開の操作に事前の承認を求める条件を加えた。
 - 許諾: [MIT License](https://github.com/cursor/plugins/blob/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE)。

@@ -53,7 +53,7 @@ process-loopの`judgment lane-reason`とAWIの先行適用は後任への引き�
 
 ### 検証結果と実行記録
 
-`agent-toolkit:verify-changes`の判定（検証済み・未検証・判定不能）に、実際の`run_id`・終了コードと、保存出力・CI runのURLや手動観測の所在を対応付ける。
+`agent-toolkit:exec-review/SKILL.md`「検証結果の書き方」の判定（検証済み・未検証・判定不能）に、実際の`run_id`・終了コードと、保存出力・CI runのURLや手動観測の所在を対応付ける。
 公開先や`private-notes`添付には秘匿値や個人専用パスを含めない。
 
 ### 進捗報告

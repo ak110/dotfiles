@@ -3,13 +3,9 @@
 from agent_toolkit._common import skill_modes
 from agent_toolkit._review import table_inputs
 from agent_toolkit._review.review_table_format import (
-    ACCEPTANCE_RESULT_LABEL,
-    CAUSE_AXES_LABEL,
-    DECISION_LABELS,
     DISPOSITION_VALUES,
-    LEGACY_RESPONSE_LABELS,
-    METHOD_REVIEW_LABELS,
     NO_RESPONSE_REASON_LABELS,
+    RESPONSE_LABELS,
 )
 
 
@@ -424,7 +420,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "単数形の3オプションと配列入力は併用できない。"
         "新しい指摘には問題と`検収:`を書く。2回目からは`区分:`も書く。"
         "前回から残存する指摘はaddで重ねず、`atk review-table recheck`で登録する。"
-        "区分の意味は`agent-toolkit:exec-review-reviewer/SKILL.md`「主な手順」を参照する。"
+        "区分の意味は`agent-toolkit:exec-review/references/reviewer.md`「指摘の登録と再レビュー」を参照する。"
         "不正な入力は表を変更せず終了する。"
         "\n復元・後始末: 追加した行の応答は`atk review-table respond`で更新する。",
         "epilog": "実行例:\n\n  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<対象箇所の絶対パス> --issue-file=<指摘原稿の絶対パス>",
@@ -437,11 +433,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "採否の記録がなくても応答できる。記録済みなら採否と応答を一致させる。"
         "採用は`--response-file`、不採用・移管は`--no-response-reason-file`を使い、移管時だけ`移管先: <WIファイル名>`を1行添える。"
         "判定前に記録済みの採否と応答を訂正するときは、`--decision-file`と訂正後の応答を同時に指定する。"
-        "\n標準ラベル（採否の値以外は内容に応じて使う）: "
-        f"採否は{_labels(DECISION_LABELS)}、方式の見直しは{_labels(METHOD_REVIEW_LABELS)}、"
-        f"対応内容は{_labels((*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL, CAUSE_AXES_LABEL))}、"
-        f"対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
-        "詳細は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
+        "\n標準ラベル: "
+        f"対応内容は{_labels(RESPONSE_LABELS)}、対応不要理由は{_labels(NO_RESPONSE_REASON_LABELS)}。"
+        "詳細は`agent-toolkit:exec-review/references/fix.md`「採否と応答の記録」を参照する。\n復元・後始末: 判定前の応答は上書きできる。判定後の修正は次の再レビューで前回のレビューHEADとの差分を確かめる。",
         "epilog": "実行例:\n\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"

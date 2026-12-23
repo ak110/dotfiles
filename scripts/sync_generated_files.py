@@ -32,7 +32,7 @@ QUALITY_SKILL = "agent-basics/skills/quality-principles/SKILL.md"
 QUALITY_SOURCES = {
     "result": QUALITY_SKILL,
     "principles": QUALITY_SKILL,
-    "verification-result": "agent-toolkit/skills/verify-changes/SKILL.md",
+    "verification-result": "agent-toolkit/skills/exec-review/SKILL.md",
     "review-response": "agent-toolkit/skills/exec-review/references/fix.md",
 }
 GENERATORS = (
@@ -43,7 +43,6 @@ GENERATORS = (
 )
 RETURN_TARGETS = (
     ("exec", "skills/delegate/roles/exec.parent.md", "レーン担当の返却契約", 2),
-    ("exec-review", "skills/delegate/roles/exec-review.parent.md", "実行レビューの返却契約", 2),
     ("reader-fit-review", "skills/delegate/roles/reader-fit-review.parent.md", "読者別探索の返却契約", 2),
     ("wi-draft-review", "skills/delegate/roles/wi-draft-review.parent.md", "投入前レビューの返却契約", 2),
     ("uwi-question-review", "skills/draft-wi/references/draft-uwi.md", "質問の事前判定の返却契約", 3),

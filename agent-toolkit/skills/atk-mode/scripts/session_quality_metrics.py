@@ -541,15 +541,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                         r"([\s\S]*?前回確認版HEAD: [^\n]+)"
                     )
                     for match in re.finditer(pattern, review_body):
-                        initial = all(
-                            label in match[3]
-                            for label in (
-                                "読者別探索:",
-                                "レビュー開始時点:",
-                                "前回確認版の開始時点: なし",
-                                "前回確認版HEAD: なし",
-                            )
-                        )
+                        initial = all(label in match[3] for label in ("読者別探索:", "前回確認版HEAD: なし"))
                         tail = review_body[match.end() :].split("本文終了:", 1)[0].split("\n状態: completed", 1)[0]
                         outcome = _condition_outcome(tail, int(match[2]))
                         previous = re.search(r"(?m)^前回確認版HEAD: ([0-9a-f]{40})$", match[3])

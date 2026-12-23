@@ -400,11 +400,12 @@ def test_return_targets_cover_all_roles_and_declared_callers() -> None:
     sources = {path.name.removesuffix(".subagent.md"): path for path in task_documents.role_documents(plugin)}
     targets = {role: relative for role, relative, _title, _level in subject.RETURN_TARGETS}
     assert len(targets) == len(subject.RETURN_TARGETS)
-    assert targets.keys() == sources.keys()
+    # 実行レビューは、返却を本文で受け取れば形が分かるため写しを置かない。  pyfltr: allow-comment
+    assert targets.keys() == sources.keys() - {"exec-review"}
     declared: dict[str, list[str]] = {}
     for contract, role in task_documents.launch_contract_documents(plugin):
         declared.setdefault(role, []).append(contract.relative_to(plugin).as_posix())
-    for role in sources:
+    for role in targets:
         assert declared.get(role) == [targets[role]], role
 
 
@@ -495,7 +496,7 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
         assert generated.strip(), role
         assert "required_inputs:" not in generated, role
 
-    role = "exec-review"
+    role = "ui-ux-review"
     source = task_documents.require_role_document(plugin, role)
     target = targets[role]
     original = source.read_text(encoding="utf-8")

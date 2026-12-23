@@ -59,7 +59,7 @@ NUL区切りにより、空白を含むファイル名も分割しない。
 
 ### 実行の記録と検証範囲
 
-シェルからの起動は`agent-toolkit:verify-changes/SKILL.md`「統合実行ツール経由の起動」に従う。
+シェルからの起動は`agent-toolkit:exec-review/SKILL.md`「証拠を残す」に従う。
 Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実行専用のprefixに出力と終了コードを残す。
 起動応答を失っても再起動せず、`.exit`がなければ終了未確定、0以外は成功としない。
 

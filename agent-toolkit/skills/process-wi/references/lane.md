@@ -18,7 +18,7 @@
 | --- | --- |
 | 複数のWIをまとめる計画か、方針確認の対象（`agent-toolkit:draft-wi/references/awi-specification.md`「方針確認の印」） | `agent-toolkit:write-plan/SKILL.md` |
 | ユーザー原文のWI（`source`なしか`user`） | `agent-toolkit:intake-request/SKILL.md` |
-| 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/references/conditions.md` |
+| 複数の計画や、WIにない認可条項をレビューする | `agent-toolkit:exec-review/SKILL.md`「複数の計画やWI外の条項を基準にする時」 |
 | 画面・通知を変えた | `agent-toolkit:delegate/roles/ui-ux-review.parent.md` |
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た | `agent-toolkit:confirm-with-user/SKILL.md` |
@@ -53,12 +53,12 @@
 
 ### 検証結果の書き方
 
-<!-- verify-changes:verification-result:start -->
-<!-- 生成元: agent-toolkit/skills/verify-changes/SKILL.md「検証結果の書き方」。手動編集しない。 -->
+<!-- exec-review:verification-result:start -->
+<!-- 生成元: agent-toolkit/skills/exec-review/SKILL.md「検証結果の書き方」。手動編集しない。 -->
 実行したコマンド・終了コード・対象HEADの完全OID（未commitなら差分の保存先）・ログの絶対パスを書く。
 実施していない項目は`未検証`、出力が欠けた項目は`判定不能`と理由を書く。
 不具合を直した時は、再発防止策も書く。
-<!-- verify-changes:verification-result:end -->
+<!-- exec-review:verification-result:end -->
 
 ## 実行レビュー
 
@@ -70,9 +70,9 @@ atk agents wait
 ```
 
 引き継ぎ記録先とモデルは省く（サーバーが用意し、設定の候補から選ぶ）。
-受け取ったら、`レビューHEAD`が対象HEADと一致し、`読者別探索`と`再発防止観点`が実施済みかを確かめる。
+受け取ったら、`レビューHEAD`が対象HEADと一致し、`読者別探索`に結果か省いた理由があることを確かめる。
 不具合を直した時は、不具合ごとの`残る経路`の行があることも確かめる。
-判定行は、全て`達成`か正当な区分（`agent-toolkit:exec-review/references/review-record.md`「条件別判定の区分」）であることを確かめる。
+完成条件とユーザーの要求の全部に判定があり、`達成`でない行には、未解決の指摘か、満たさなくてよい区分（`失効`・`割当外`・`延期`・`公開後`など）と理由があることを確かめる。
 `任意の判断材料`の動作確認は、ユーザーに操作も認可も求めず、未確認としてWIの`## 処理結果`に書いて先へ進む（`atk wi edit <WI> --append --body-file <追記>`）。
 未解決の指摘がなくなるまで次を繰り返す。
 
@@ -103,7 +103,7 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 採否のファイルは`採否: <採用|不採用|移管>`を1行とし、理由を別の行に書く。
 採用した指摘の応答には`採用する修正範囲:`と`検収結果: <修正後の短縮OID> <コマンドと結果>`を書く。
 不採用・移管の理由には`根拠の所在:`と`判断主体:`、移管ではさらに`移管先: <WI>`を書く。
-同じ論点の指摘が2回出たら、部分的な修正を重ねずに方式を見直す。
+同じ論点の指摘が2回出たら、部分的な修正を重ねずに方式を見直し、その結論と理由を書く。
 <!-- references:review-response:end -->
 
 ## 統合
