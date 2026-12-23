@@ -89,6 +89,18 @@ def test_year_month_folder_keeps_files_with_same_name(tmp_path: Path, monkeypatc
     assert (tmp_path / "b/001.bin").is_file()
 
 
+def test_delete_empty_folders_ignores_links(tmp_path: Path) -> None:
+    (tmp_path / "outside").mkdir()
+    base = tmp_path / "base"
+    base.mkdir()
+    try:
+        (base / "link").symlink_to(tmp_path / "outside", target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"実リンク作成権限なし: {exc}")
+    assert delete_empty_folders([str(base)]) == 0
+    assert (base / "link").is_symlink()
+
+
 def test_delete_empty_folders(tmp_path: Path):
     base = tmp_path / "src"
     (base / "empty").mkdir(parents=True)
@@ -421,7 +433,7 @@ class TestMainExitCode:
 
         def mock_client(*args: typing.Any, **kwargs: typing.Any) -> httpx.Client:
             del args
-            return real_client(transport=httpx.MockTransport(handler), timeout=kwargs.get("timeout"))
+            return real_client(transport=httpx.MockTransport(handler), **kwargs)
 
         monkeypatch.setattr(httpx, "Client", mock_client)
 
@@ -491,6 +503,21 @@ class TestMainExitCode:
             if request.url.path == "/index.html":
                 return httpx.Response(200, text='<a href="/img/ok.jpg">a</a>')
             return httpx.Response(200, content=b"OK")
+
+        self._use_mock_client(monkeypatch, handler)
+
+        assert self._run_main(monkeypatch, "DownloadCustom", str(sites)) == 0
+        assert (dl / "img" / "ok.jpg").read_bytes() == b"OK"
+
+    def test_download_custom_follows_redirects(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        dl = tmp_path / "dl"
+        sites = tmp_path / "Sites.xml"
+        self._write_sites(sites, dl, [r"/img/.*\.jpg"])
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.scheme == "http":
+                return httpx.Response(301, headers={"Location": str(request.url.copy_with(scheme="https"))})
+            return httpx.Response(200, text='<a href="/img/ok.jpg">a</a>' if request.url.path == "/index.html" else "OK")
 
         self._use_mock_client(monkeypatch, handler)
 

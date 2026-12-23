@@ -17,7 +17,7 @@ from pathlib import Path
 import pydantic
 lazy import httpx
 
-from pytools._internal import ecoutilities_args
+from pytools._internal import common, ecoutilities_args
 
 _RANDOM_TAKE = 64
 _BLOCK_SIZE = 256
@@ -94,7 +94,7 @@ def delete_empty_folders(dirs: list[str]) -> int:
     failures = 0
     for dir_str in dirs:
         base = Path(dir_str)
-        subdirs = [p for p in base.rglob("*") if p.is_dir()]
+        subdirs = [p for p in base.rglob("*") if p.is_dir() and not common.is_link_like(p)]
         subdirs.sort(key=str, reverse=True)
         for d in subdirs:
             try:
@@ -195,7 +195,7 @@ def run_download_custom(sites_file: str) -> int:
         )
         return 0
     sites = load_sites(path)
-    with httpx.Client(timeout=_HTTP_TIMEOUT) as client:
+    with httpx.Client(timeout=_HTTP_TIMEOUT, follow_redirects=True) as client:
         return download_custom_sites(sites, client)
 
 
