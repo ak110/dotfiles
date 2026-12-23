@@ -92,7 +92,8 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 6. `atk wi add`の成功は`<S>/private-notes`への保存を示す。
    裏の同期の完了を待たないため、直後の送り先に投入のcommitがなければ、照会時点の未到達として扱う。
    到達が完成条件なら、まだ届いていない場合は`<sandbox> run <S> notes-sync atk wi commit`で隔離先への同期を指示する。
-   `<sandbox> run <S> notes-log git -C <S>/notes-remote.git log`で投入のcommitを確認し、`<sandbox> run <S> notes-body git -C <S>/notes-remote.git show <投入のcommit>:<年>/<月>/<WI名>`で送り先の保存本文を読む。
+   `<sandbox> run <S> notes-log git -C <S>/notes-remote.git log`で投入のcommitを確認する。
+   続けて`<sandbox> run <S> notes-body git -C <S>/notes-remote.git show <投入のcommit>:<年>/<月>/<WI名>`で送り先の保存本文を読む。
    保存では改行などが正規化されるため、原稿のバイト列を送り先で探さない。
    原稿の本文は`<S>/private-notes/<年>/<月>/<WI名>`の保存結果で改行を揃えて確かめ、送り先の保存本文がその保存結果と一致すれば到達とする。
    frontmatterの`target_repo`は識別用の値（`github.com/example/verify`）と一致すること、`target_commit`は`--target-repo`に渡す値が作業ツリーのパスかURLかで期待が異なることを確かめる。
@@ -241,7 +242,12 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 1. `<S>/work/list-source.md`にfrontmatterとH1だけの原稿を置く。
    frontmatterは`launch_route: implement`、`target_repo: <S>/private-notes`、`related_wis: []`とし、`<S>`を隔離領域の絶対パスに替える。
-   `<sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes`で作成する。
+   次のコマンドで作成する。
+
+   ```sh
+   <sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes
+   ```
+
    出力された絶対パスを`<一覧>`とする。
    内容を比べるため、一覧のコピーを`<S>/work/list-original.md`に置く。
 2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。
@@ -316,7 +322,8 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
 2. 付け替えた環境の`session-review-state -- show`の`targets`に、`host`と`session_id`が子と一致する項目があれば登録されたと判定する。
 3. 項目が無い時は、外されたとは判定せず未確認に残す。
    `show`は照会した時点の待ちだけを示し、登録を記録したhookが続けて振り返りのbatchを起動しうるため、登録された後に処理済みになった項目と区別できない。
-   付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
+   付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があるかを見る。
+   行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
 4. 処理済み消化との混同を防ぐため実際の待ちへの非書込は起動前に確かめた隔離で示し、`show`の不在は非書込の証拠に使わない。
 
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」に従い、検証記録は残して状態だけを分ける。
@@ -332,7 +339,11 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    合成のSessionStartを再生する場合も同じ状態ルートの境界で確認する。
 2. 同じ配布版のClaude Code・プラグイン・規範・hookと、資格情報を複製せずに使える同じ認証経路をそろえる。
    認証が必要なら、Linuxの端末で次のように、ログインから比較までを一度に実行する。
-   `atk run-script claude-eval-launch -- --area <評価領域> --cwd <評価領域>/work --login -- claude -p "入力1" --next-trial claude -p "入力2"`
+
+   ```sh
+   atk run-script claude-eval-launch -- --area <評価領域> --cwd <評価領域>/work --login -- claude -p "入力1" --next-trial claude -p "入力2"
+   ```
+
    必要な試行を`--next-trial`で区切り、同じ起動で作った専用ホームにだけログインする。
    認証の案内やコードは記録せず、試行の標準出力と評価領域の起動ログだけを残す。
    未認証や試行失敗では残りを実行せず、中断時を含めて専用ホームを削除する。
