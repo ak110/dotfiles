@@ -75,6 +75,20 @@ class TestYearMonthFolder256:
         assert existing.exists()
 
 
+def test_year_month_folder_keeps_files_with_same_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, when in (("a", 1), ("b", 2)):
+        (tmp_path / name).mkdir()
+        _make_file(tmp_path / name / "001.bin", datetime.datetime(2020, 1, when))
+    monkeypatch.setattr(sys, "argv", ["EcoUtilities", "YearMonthFolder256", str(tmp_path)])
+
+    with pytest.raises(SystemExit) as exit_info:
+        ecoutilities.main()
+
+    assert exit_info.value.code == 1
+    assert (tmp_path / "2020/2020-01-00/001.bin").is_file()
+    assert (tmp_path / "b/001.bin").is_file()
+
+
 def test_delete_empty_folders(tmp_path: Path):
     base = tmp_path / "src"
     (base / "empty").mkdir(parents=True)
