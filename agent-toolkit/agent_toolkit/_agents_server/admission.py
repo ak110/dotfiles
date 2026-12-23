@@ -244,7 +244,13 @@ async def acquire(
     sleep: Callable[[float], object] | None = None,
     model_type: str | None = None,
 ) -> Admission:
-    limit = await asyncio.to_thread(configured_limit) if limit is None else limit
+    """起動の許可を得るまで待つ。
+
+    `limit`を渡さなければ、待つ間も設定を読み直す。待ち始めた時の値を使い続けると、上限を上げた後も
+    先頭の待ちが古い上限のまま残り、後ろの起動を全部止める（2026年12月23日に約6分）。  pyfltr: allow-comment
+    """
+    fixed = limit
+    limit = await asyncio.to_thread(configured_limit) if fixed is None else fixed
     if limit.value is None or exempt(model_type):
         return Admission(None, 0.0, limit)
     directory = admission_directory(state_root)
@@ -263,8 +269,10 @@ async def acquire(
                 # 許可されうるのは依頼順の先頭だけなので、全rootの状態ファイルは先頭の待機だけが読む。
                 # 待機の全員が毎秒読むと、待つ起動の数だけ全rootの走査が重なる。
                 if waiting and waiting[0] == ticket:
+                    if fixed is None:
+                        limit = configured_limit()
                     observation = observe(state_root, now=now)
-                    if observation.working + observation.admitted < limit.value:
+                    if limit.value is None or observation.working + observation.admitted < limit.value:
                         _atomic_write(
                             ticket,
                             {"pid": os.getpid(), "host_session_id": host_session_id, "admitted_at": now},
