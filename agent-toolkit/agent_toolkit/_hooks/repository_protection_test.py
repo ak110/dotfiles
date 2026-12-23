@@ -416,3 +416,20 @@ def test_writes_follow_registration(tmp_path, monkeypatch):
         "tool_input": {"command": "git merge --ff-only HEAD"},
     }
     assert _decision(merge) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "denied"),
+    [
+        ("git commit --help", False),
+        ("git commit -h", False),
+        ("git commit --dry-run -am text", False),
+        ("git commit -m --dry-run", True),
+        ("git commit -m text -- --help", True),
+    ],
+)
+def test_commit_that_records_nothing_is_not_an_edit(tmp_path, monkeypatch, command, denied):
+    repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "{}")
+    payload = {"cwd": str(repository), "tool_name": "Bash", "tool_input": {"command": command}}
+    assert bool(_decision(payload)) is denied

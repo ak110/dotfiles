@@ -17,6 +17,7 @@ lazy from agent_toolkit._hooks.notice_render import repository_edit_restriction
 lazy from agent_toolkit._hooks.notice_text import REPOSITORY_AUTHORIZATION_UNAVAILABLE
 
 _block = block_formatter("repository-protection")
+_READ_ONLY_COMMIT_OPTIONS = frozenset({"--help", "-h", "--dry-run"})
 
 
 def path_restriction(
@@ -108,6 +109,8 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
                 modified_scopes.add(invocation.cwd_scope)
             parsed = git_subcommand_tokens(invocation.segment)
             if parsed is None or parsed[0] != "commit":
+                continue
+            if any(option in _READ_ONLY_COMMIT_OPTIONS for option, _ in git_invocation.git_commit_options(parsed[1])):
                 continue
             # 行き先を読めないcommitは止めず、実際の作業ツリーが分かるcommitのhookで判定する。 pyfltr: allow-comment
             if any(value.partition("=")[0] in repository_variables for value in invocation.environment_assignments) or any(
