@@ -28,6 +28,7 @@ __all__ = ["_isolate_agent_and_managed_temp_environment"]
         ("agents wait", False),
         ("wi wait --timeout 60", False),
         ("wi process-loop run", False),
+        ("wi process-loop dotfiles-candidate --json", False),
         ("wi process-loop tell --status msg-1 --wait 5", False),
         ("wi process-loop tell --status msg-1 --wait=5", False),
         ("agents start --arguments {}", False),

@@ -40,7 +40,6 @@ _SHORT_OPERATIONS = {
     ("wi", "process-loop"): frozenset(
         {
             "candidates",
-            "dotfiles-candidate",
             "handoff",
             "judgment",
             "logs",
