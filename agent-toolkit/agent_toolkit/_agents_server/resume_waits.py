@@ -682,8 +682,9 @@ def usage_recovered(limit_type: str | None, since: float) -> bool:
 
     窓はSDKの利用枠通知（`seven_day`など）と`/usage`の読取（`weekly_all`、モデル別の`weekly_scoped`など）で
     名前と範囲の書き方が異なるため、表示と同じ正規化で照合し、別モデルの窓と混同しない。
-    待ちに入った後の観測だけを根拠にし、使用率を測っていない観測は上限未満に数えない。
-    動いているturnを無用に止めないためである。
+    待ちに入った後の観測だけを根拠にする。動いているturnを無用に止めないためである。
+    使用率も拒否も示さない観測は読まない。5時間枠の通知は使用率を持たないことが多く、
+    数えると、直前の`/usage`が示した回復を隠す。
     """
     if limit_type not in claude_usage_limit.REPORT_WINDOWS:
         return False
@@ -692,7 +693,9 @@ def usage_recovered(limit_type: str | None, since: float) -> bool:
     windows = [
         window
         for window in usage_observation.latest_windows("claude", account)
-        if (normalized := config_usage.normalized_window(window))["window_id"] == target[0] and normalized["scope"] == target[1]
+        if (window.get("rejected") or window.get("used_percent") is not None)
+        and (normalized := config_usage.normalized_window(window))["window_id"] == target[0]
+        and normalized["scope"] == target[1]
     ]
     latest = max(windows, key=lambda window: window.get("observed_at") or 0.0, default=None)
     if latest is None or (latest.get("observed_at") or 0.0) <= since or latest.get("rejected"):

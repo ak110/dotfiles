@@ -150,3 +150,15 @@ def test_usage_recovery_ignores_a_rejected_window(monkeypatch) -> None:
         {"status": "rejected", "rateLimitType": "seven_day", "utilization": 0.5, "resetsAt": 2000000000}
     )
     assert not resume_waits.usage_recovered("seven_day", 0.0)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_usage_recovery_is_not_hidden_by_a_later_notice_without_usage(monkeypatch) -> None:
+    """ほかの担当が動く間、使用率のない5時間枠の通知が届き続けても、`/usage`が示した回復を読む。  pyfltr: allow-comment"""
+    monkeypatch.setattr(usage_settings, "read_metadata", lambda _engine: {"account": "fixture", "contract": "max"})
+    rows = [{"kind": "session", "percent": 0}]
+    usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account="fixture", contract="max")
+    usage_refresh.record_claude_event({"status": "allowed", "rateLimitType": "five_hour", "resetsAt": 2000000000})
+    assert resume_waits.usage_recovered("five_hour", 0.0)
+    usage_refresh.record_claude_event({"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 2000000000})
+    assert not resume_waits.usage_recovered("five_hour", 0.0)
