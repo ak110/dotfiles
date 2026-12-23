@@ -564,12 +564,7 @@ class Operations:
                 )
             if question_type != "choice" and choices is not None:
                 raise WebApiInputError("choicesはchoice形式でのみ指定できます")
-        resolved_target_repo: str | None = None
-        if target_repo is not None:
-            try:
-                resolved_target_repo = awi_repo.resolve_repo_id(target_repo)
-            except SystemExit as error:
-                raise WebApiInputError("target_repoを解決できません") from error
+        resolved_target_repo = awi_repo.resolve_repo_id_or_raise(target_repo) if target_repo is not None else None
         return awi_add.add_entries(
             self.private_notes,
             messages=[_without_source_frontmatter(message) for message in messages],
@@ -579,7 +574,7 @@ class Operations:
             entry_type=entry_type,
             scope=scope,
             question_type=question_type,
-            choices=",".join(choices) if choices else None,
+            choices=choices or None,
             storage=self._storage,
             target_branch=target_branch,
             confirm_plan=confirm_plan,

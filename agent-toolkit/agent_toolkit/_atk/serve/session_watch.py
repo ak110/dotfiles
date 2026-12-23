@@ -342,7 +342,7 @@ class RecordSummaryIndex:
             }
             self._dirty = False
             self._saved_at = time.monotonic()
-        content = json.dumps({"version": self._CACHE_VERSION, "records": records}, ensure_ascii=False, separators=(",", ":"))
+        content = json.dumps({"version": self._CACHE_VERSION, "records": records}, separators=(",", ":"))
         try:
             atomic_write(path, content)
         except OSError as error:
@@ -730,6 +730,11 @@ class RecordWatch:
     def handle(self, event: typing.Any) -> None:
         events = self._event_types
         if isinstance(event, (events.FileOpenedEvent, events.FileClosedNoWriteEvent)):
+            return
+        if isinstance(event, events.EventsLostEvent):
+            # 取りこぼしの中に、監視の対象にする保存先の作成が含まれることがある。  pyfltr: allow-comment
+            self._schedule_roots()
+            self.tracker.structure_changed()
             return
         if event.is_directory:
             if isinstance(event, (events.DirCreatedEvent, events.DirMovedEvent)) and not self._in_watched_root(

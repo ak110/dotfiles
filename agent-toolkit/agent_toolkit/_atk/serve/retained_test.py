@@ -21,6 +21,7 @@ from agent_toolkit._atk.serve import (
     usage_routes,
 )
 from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.serve.notice_queue import NoticeQueue
 from agent_toolkit._atk.serve.plans.remote import RemoteWatcher
 from agent_toolkit._testing.serve_sessions_support import _context
 
@@ -207,7 +208,7 @@ async def test_initial_reads_share_inflight_local_samples(tmp_path: pathlib.Path
 @pytest.mark.asyncio
 async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeypatch: pytest.MonkeyPatch) -> None:
     app = quart.Quart(__name__)
-    subscribers: set[asyncio.Queue[str]] = set()
+    subscribers: set[NoticeQueue] = set()
     app.config["SESSIONS_CONTEXT"] = types.SimpleNamespace(
         state=types.SimpleNamespace(subscribers=subscribers, lock=asyncio.Lock())
     )
@@ -230,7 +231,7 @@ async def test_watched_only_observation_stops_while_no_screen_subscribes(monkeyp
         await asyncio.sleep(0.4)
         assert calls["watched"] == 1
         assert calls["always"] >= 4
-        subscribers.add(asyncio.Queue())
+        subscribers.add(NoticeQueue())
         while calls["watched"] < 3:
             await asyncio.sleep(0.01)
         subscribers.clear()

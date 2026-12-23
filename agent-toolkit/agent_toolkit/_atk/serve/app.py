@@ -1,9 +1,11 @@
 import pathlib
+import typing
 
 import pytilpack.quart
 import pytilpack.secrets
 import pytilpack.sse
 import quart
+import quart.json.provider
 
 from agent_toolkit._atk.serve import (
     agent_routes,
@@ -33,6 +35,28 @@ from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.serve import wi_routes as _wi_routes
 from agent_toolkit._common import state_paths as _state_paths
+
+
+def _well_formed(value: typing.Any) -> typing.Any:
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, list):
+        return [_well_formed(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _well_formed(item) for key, item in value.items()}
+    return value
+
+
+class JsonProvider(quart.json.provider.DefaultJSONProvider):
+    """途中で切れた絵文字の片割れを、ブラウザーのフォーム送信と同じくU+FFFDに替える。
+
+    片割れはUTF-8で保存できず、書き込みの途中で失敗する。
+
+    pyfltr: allow-comment
+    """
+
+    def loads(self, s: str | bytes, **kwargs: typing.Any) -> typing.Any:
+        return _well_formed(super().loads(s, **kwargs))
 
 
 def secret_key_path() -> pathlib.Path:
@@ -83,6 +107,7 @@ def create_app(
     agent_listing: agent_routes.AgentListing | None = None,
 ) -> quart.Quart:
     app = quart.Quart(__name__)
+    app.json = JsonProvider(app)
     app.request_class = _wi_routes.UploadRequest  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
     # 暗号化の鍵を導く値。無効な時も作り、解除モードが有効だった時の要求を同じ鍵で処理する。  pyfltr: allow-comment
     app.secret_key = pytilpack.secrets.generate_secret_key(secret_key_path())

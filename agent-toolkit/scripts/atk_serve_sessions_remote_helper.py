@@ -18,6 +18,7 @@
 import base64
 import concurrent.futures
 import contextlib
+import io
 import json
 import pathlib
 import socket
@@ -466,6 +467,9 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
 
 
 def main() -> int:
+    # 会話の記録にはUTF-8にできない絵文字の片割れが入ることがあり、1件のために応答の全体を失わない。  pyfltr: allow-comment
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="replace")
     if len(sys.argv) < 2:
         sys.stderr.write("missing operation\n")
         return 2

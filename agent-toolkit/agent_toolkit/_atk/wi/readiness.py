@@ -582,7 +582,7 @@ def calculate_readiness(
         parsed_cooldown = applicable_cooldown_until(entry.kind, entry.cooldown_until)
         if parsed_cooldown is None:
             invalid_cooldowns.add(entry.filename)
-        elif parsed_cooldown.astimezone(datetime.UTC) > now_utc:
+        elif parsed_cooldown > now_utc:
             cooldown_pending.add(entry.filename)
             assert isinstance(entry.cooldown_until, str)
             cooldown_values[entry.filename] = entry.cooldown_until

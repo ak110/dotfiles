@@ -774,6 +774,8 @@ function acceptable(page) {
 
 async function loadLatest() {
   const current = ++generation;
+  // pyfltr: allow-comment 前の表示の続きを読む再取得を残すと、読み直した発話へ重ねて足す。
+  setUpdateError(SCREEN, "older");
   loading = true;
   transcript.setAttribute("aria-busy", "true");
   try {
@@ -864,6 +866,7 @@ async function refresh() {
   try {
     const page = await fetchPage(null, REFRESH_SIZE);
     if (current !== generation || loading) return;
+    recordUpdateSuccess(SCREEN, "refresh");
     if ((page.host ?? "") !== shownHost || !acceptable(page)) {
       switchHost(wantedHost ?? page.host);
       return;
@@ -881,7 +884,6 @@ async function refresh() {
     transcript.append(renderEvents(fresh));
     newest = fresh.at(-1).position;
     if (followingTail) followTail();
-    recordUpdateSuccess(SCREEN, "refresh");
   } catch (error) {
     if (current === generation) setDisplayedReadError(SCREEN, "refresh", error.message, refresh);
   } finally {
