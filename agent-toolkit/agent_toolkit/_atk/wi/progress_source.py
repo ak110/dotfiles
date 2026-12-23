@@ -36,7 +36,7 @@ def _run(notes: pathlib.Path, args: list[str], *, request: bytes | None = None) 
         capture_output=True,
         input=request,
         check=True,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     ).stdout
 

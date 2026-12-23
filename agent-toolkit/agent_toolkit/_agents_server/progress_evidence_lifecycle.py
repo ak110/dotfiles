@@ -62,7 +62,7 @@ def _published(repo: pathlib.Path, integrated: str | None, public: str | None) -
         cwd=repo,
         capture_output=True,
         timeout=2.0,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     )
     if result.returncode == 0:
@@ -360,7 +360,7 @@ def _last_commit(worktree: pathlib.Path, now: float) -> float | None:
         capture_output=True,
         text=True,
         timeout=2.0,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env=git.repository_environment(GIT_NO_LAZY_FETCH="1"),
         recover_stale_lock=False,
     )
     value = result.stdout.strip()

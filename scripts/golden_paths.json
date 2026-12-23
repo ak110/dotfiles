@@ -163,10 +163,13 @@
         "agent-toolkit/agent_toolkit/_atk/wi/sync*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/background_sync*.py",
         "agent-toolkit/agent_toolkit/_atk/wi/bulk_sync*.py",
-        "agent-toolkit/agent_toolkit/_atk/git_sync*.py"
+        "agent-toolkit/agent_toolkit/_atk/git_sync*.py",
+        "agent-toolkit/agent_toolkit/_git/command.py",
+        "agent-toolkit/agent_toolkit/_git/environment.py"
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/git_sync_test.py::test_notes_cli_with_upstream_states",
+        "agent-toolkit/agent_toolkit/_atk/git_environment_test.py::test_worker_sends_private_notes_only_to_their_remote",
         "agent-toolkit/agent_toolkit/_atk/wi/background_sync_test.py::test_worker_pushes_locally_committed_changes_without_holding_git_lock_during_network"
       ],
       "formal_verification": [

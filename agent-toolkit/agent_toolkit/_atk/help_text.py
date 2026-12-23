@@ -471,7 +471,7 @@ HELP["atk wi glatasks"] = {
     "summary": "GLATasksの対象リストの未完了タスク照会と状態更新を行う",
     "description": (
         "目的: 設定されたGLATasksの対象リストから未完了のタスク（activeとrunning）を取得し、取り込みの開始・完了時に状態を更新する。\n"
-        "利用場面: process-loopの12時間ごとの定期巡回や手動確認で、GLATasksのタスクを取り込み、方針をUWIで確かめるとき。"
+        "利用場面: process-loopの6時間ごとの定期巡回や手動確認で、GLATasksのタスクを取り込み、方針をUWIで確かめるとき。"
     ),
     "epilog": "実行例:\n\n  atk wi glatasks check --json\n  atk wi glatasks update --list-id 1 --task-id 10 --status running",
 }

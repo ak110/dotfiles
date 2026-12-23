@@ -15,6 +15,7 @@ lazy from agent_toolkit._atk import git_sync as _atk_git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.loop import cli as _loop_cli
+lazy from agent_toolkit._atk.loop import glatasks_cli as _loop_glatasks_cli
 lazy from agent_toolkit._atk.loop import tell_cli as _tell_cli
 lazy from agent_toolkit._atk.wi import add_cli
 lazy from agent_toolkit._atk.wi import add_validation as _add_validation
@@ -445,6 +446,7 @@ def dispatch(
             "dotfiles-candidate": lambda: _loop_cli.cmd_dotfiles_candidate(args),
             "handoff": lambda: _loop_cli.cmd_handoff(args),
             "stop": lambda: _loop_cli.cmd_stop(args),
+            "glatasks": lambda: _loop_glatasks_cli.cmd_glatasks(),
         }
         try:
             return process_loop_dispatch[args.process_loop_subcommand]()

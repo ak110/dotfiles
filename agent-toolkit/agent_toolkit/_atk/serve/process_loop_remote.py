@@ -52,6 +52,8 @@ class RunningPlace:
     """伝言の宛先に使う`<ユーザー>@<ホスト>`。  pyfltr: allow-comment"""
     answered: bool = True
     """偽なら、前回は動いていて、今回の照会に応答しない。  pyfltr: allow-comment"""
+    system: str | None = None
+    """OSの種類。同じPCのWindowsとWSLは同じ名前を名乗る。古い版は返さない。  pyfltr: allow-comment"""
 
 
 async def running_places(
@@ -77,8 +79,10 @@ async def running_places(
             return lost
         if not response.get("ok") or not isinstance(response.get("running"), bool):
             return lost
-        address = response.get("place")
-        return RunningPlace(host, address if isinstance(address, str) else host) if response["running"] else None
+        if not response["running"]:
+            return None
+        address, system = (value if isinstance(value := response.get(key), str) else None for key in ("place", "system"))
+        return RunningPlace(host, address or host, system=system)
 
     found = await asyncio.gather(*(ask(host) for host in context.remote_hosts))
     local = (RunningPlace("", str(place.current())),) if local_running else ()

@@ -13,6 +13,7 @@ import platformdirs
 import update_dotfiles_report
 from agent_toolkit._common import inherited_venv, process_tree
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._git.environment import repository_environment
 
 from pytools._internal import sync_report, update_log
 
@@ -256,7 +257,7 @@ def child_env() -> dict[str, str]:
     post-apply工程が実行する明示的な`mise install`はこの設定の影響を受けないため、
     ツールの導入自体は従来どおり行われる。
     """
-    env = os.environ.copy()
+    env = repository_environment()
     env.pop("VIRTUAL_ENV", None)
     env.pop("VIRTUAL_ENV_PROMPT", None)
     # 会話のシェルに残った配布物の`PYTHONPATH`で、post-applyが旧い版から生成物を書き戻さないようにする。  pyfltr: allow-comment

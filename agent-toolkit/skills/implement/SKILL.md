@@ -2,7 +2,8 @@
 name: implement
 argument-hint: "[入力]"
 description: >
-  対話で今の実装が要ると判断した時や、ユーザーが`/atk-mode implement [入力]`か`/implement`で名指しした時に、
+  対話で受けた変更のうち、通常のAWIの反映を待てない、この会話の残りの作業に要る、またはprocess-loopに任せられない場合や、
+  ユーザーが`/atk-mode implement [入力]`か`/implement`で名指しした時に、
   自分の担当にしたAWI（`processing`）を基準に隔離worktreeで実装・検証・実行レビューし、マージ用AWIにする。
 ---
 
@@ -10,7 +11,7 @@ description: >
 
 ## 目的
 
-この会話で結果が要る変更を、主作業ツリーを汚さない隔離worktreeで実装・検証・独立コンテキストの実行レビューまで完遂し、稼働中の`process-loop`へ安全に引き渡す（停止時は公開まで完遂する）。
+`agent-toolkit:atk-mode/SKILL.md`「手段の選び方」でこのセッションでの実装を選んだ変更を、主作業ツリーを汚さない隔離worktreeで実装・検証・独立コンテキストの実行レビューまで完遂し、稼働中の`process-loop`へ安全に引き渡す（停止時は公開まで完遂する）。
 
 ## 主な手順
 

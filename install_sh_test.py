@@ -229,7 +229,12 @@ def _disable_codex_cli_setup(repo: pathlib.Path) -> None:
         "from pytools._internal import post_apply_outcome\n\n\n"
         "def run() -> post_apply_outcome.PostApplyOutcome:\n"
         '    """外部取得を行わず未変更として返す。"""\n'
-        "    return post_apply_outcome.PostApplyOutcome()\n",
+        "    return post_apply_outcome.PostApplyOutcome()\n\n\n"
+        "update = run\n\n\n"
+        "def is_installed() -> bool:\n"
+        '    """導入済みとして返す。"""\n'
+        "    return True\n\n\n"
+        "is_usable = is_installed\n",
         encoding="utf-8",
     )
 
