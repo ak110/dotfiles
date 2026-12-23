@@ -40,6 +40,12 @@ export function createPlanPreview({
     reading = {position, shown: scroller.scrollTop};
   }
 
+  // 画面が位置を動かした時のイベントでは値が`shown`と一致する。一致しなければ読者が動かしたので、覚えた位置を捨てる。 pyfltr: allow-comment
+  function followReader() {
+    const {scrollTop} = previewScroller();
+    if (scrollTop !== reading.shown) reading = {position: scrollTop, shown: scrollTop};
+  }
+
   function rootEntries(host) {
     const value = getRootDirs()[host];
     if (!value) return {};
@@ -441,7 +447,7 @@ export function createPlanPreview({
   return {
     selection,
     get generation() { return previewGeneration; },
-    beginPreviewLoading, bindCopyButtons, openFile,
+    beginPreviewLoading, bindCopyButtons, followReader, openFile,
     planTarget, updateCopyPathButton, updatePlanIdentity, updatePreview,
   };
 }

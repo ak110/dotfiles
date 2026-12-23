@@ -553,7 +553,10 @@ async def test_plan_unreadable_during_an_update_keeps_the_reading_position(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_position_moved_in_a_shortened_plan_is_not_overridden(screen_harness: _ScreenHarness) -> None:
+@pytest.mark.parametrize("returns_to_end", [False, True])
+async def test_position_moved_in_a_shortened_plan_is_not_overridden(
+    screen_harness: _ScreenHarness, returns_to_end: bool
+) -> None:
     page = screen_harness.page
     screen_harness.plan_path.write_text("# 初回\n\n" + "段落\n\n" * 200, encoding="utf-8")
     await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
@@ -564,12 +567,23 @@ async def test_position_moved_in_a_shortened_plan_is_not_overridden(screen_harne
     await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * 50)
     await playwright.async_api.expect(page.locator("#preview p")).to_have_count(50)
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
-    await page.evaluate(f"{_READING_POSITION} = 300")
+    shortened_end = await page.evaluate(_READING_POSITION)
+    assert 300 < shortened_end < 2500
+    positions = [300, shortened_end] if returns_to_end else [300]
+    for position in positions:
+        await page.evaluate(
+            """position => new Promise(resolve => {
+                const main = document.querySelector("#screen-plans main");
+                main.addEventListener("scroll", () => requestAnimationFrame(resolve), {once: true});
+                main.scrollTop = position;
+            })""",
+            position,
+        )
 
     await screen_harness.notify_file_update("# 更新\n\n" + "段落\n\n" * 200)
     await playwright.async_api.expect(page.locator("#preview p")).to_have_count(200)
     await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
-    assert await page.evaluate(_READING_POSITION) == 300
+    assert await page.evaluate(_READING_POSITION) == positions[-1]
 
 
 @pytest.mark.asyncio(loop_scope="session")
