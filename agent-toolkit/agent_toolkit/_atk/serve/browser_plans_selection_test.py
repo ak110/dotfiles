@@ -445,6 +445,6 @@ async def test_plan_masthead_actions_are_one_evenly_spaced_group(
     await page.goto(screen_harness.base_url + "/plans")
     await page.locator("#files .file").first.click()
     await playwright.async_api.expect(page.locator("#copy-btn")).to_be_enabled()
-    gaps = await page.locator("#screen-plans .detail-toolbar").evaluate(_TOOLBAR_GAPS_SCRIPT)
+    gaps = await page.locator("#screen-plans .plan-actions").evaluate(_TOOLBAR_GAPS_SCRIPT)
     assert len(gaps) >= 2, gaps
     assert set(gaps) == {8}, gaps

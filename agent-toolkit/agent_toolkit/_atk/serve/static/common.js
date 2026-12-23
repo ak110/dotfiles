@@ -857,7 +857,6 @@ export function setBusy(button, busy) {
 }
 
 export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
-  const activeScroller = () => options.scrollTarget?.() ?? scroller;
   const group = document.createElement("span");
   // 呼び出し元の操作群（ui-actions）へ入れ子の操作群として足し、呼び出し元の操作と同じ間隔で並べる。 pyfltr: allow-comment
   group.className = "ui-actions";
@@ -880,8 +879,7 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-disabled") === "true") return;
       if (bottom) options.beforeEnd?.();
-      const target = activeScroller();
-      target.scrollTop = bottom ? target.scrollHeight : 0;
+      scroller.scrollTop = bottom ? scroller.scrollHeight : 0;
     });
     group.append(button);
   };
@@ -889,8 +887,7 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   move("末尾へ", true);
   toolbar.append(group);
   const update = () => {
-    const target = activeScroller();
-    const disabled = !target.clientHeight || !(options.hasMore?.() || target.scrollHeight > target.clientHeight + 1);
+    const disabled = !scroller.clientHeight || !(options.hasMore?.() || scroller.scrollHeight > scroller.clientHeight + 1);
     for (const button of group.children) button.setAttribute("aria-disabled", String(disabled));
   };
   const resize = new ResizeObserver(update);

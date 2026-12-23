@@ -225,7 +225,7 @@ async def test_plan_and_session_panes_share_the_768px_boundary(screen_harness: _
         await playwright.async_api.expect(copy.locator("svg use[data-copy-ready]")).to_have_attribute("href", "#icon-copy")
         assert await page.locator("#plans-menu-btn").is_visible() is mobile
 
-        toolbar = page.locator("#screen-plans .detail-toolbar")
+        toolbar = page.get_by_role("main").get_by_role("group", name="記録の操作")
         for control in ("#copy-btn", "#copy-path-btn"):
             assert await toolbar.evaluate(
                 """(toolbar, selector) => {
@@ -256,14 +256,12 @@ async def test_plan_toolbar_keeps_actions_in_view_while_scrolling(screen_harness
     screen_harness.plan_path.write_text("# 先頭\n\n" + "計画の段落\n\n" * 100 + "最後の段落\n", encoding="utf-8")
     await page.goto(screen_harness.base_url + "/plans")
     main = page.locator("#screen-plans main")
-    toolbar = main.locator(".browse-masthead")
+    toolbar = main.locator(".reading-toolbar")
     first = toolbar.get_by_role("button", name="先頭へ", exact=True)
     last = toolbar.get_by_role("button", name="末尾へ", exact=True)
     controls = [toolbar.locator(f"#{name}") for name in ("copy-btn", "copy-path-btn")]
     if width <= 768:
-        menu = toolbar.locator("#plans-menu-btn")
         await page.locator("#files .file").first.click()
-        controls.append(menu)
     controls.extend((first, last))
     expect = playwright.async_api.expect
     await expect(last).to_be_enabled()
@@ -289,6 +287,7 @@ async def test_plan_toolbar_keeps_actions_in_view_while_scrolling(screen_harness
     await check_toolbar()
     await last.click()
     await expect(main.get_by_text("最後の段落")).to_be_in_viewport()
+    await expect(main.locator("#plan-title")).not_to_be_in_viewport()
     pane_box = await main.bounding_box()
     assert pane_box is not None
     assert await check_toolbar() == pytest.approx(pane_box["y"], abs=1)
@@ -355,16 +354,16 @@ async def test_detail_toolbars_use_the_same_tokens(screen_harness: _ScreenHarnes
     for result in observed.values():
         result.pop("edgeOffset")
     assert observed["plans"] == observed["sessions"]
-    # 広い幅では操作列を右端へ寄せる。セッション画面の操作列は狭い幅の一覧へ戻るボタンだけを持つ。 pyfltr: allow-comment
+    # 広い幅では操作の行を右端へ寄せる。 pyfltr: allow-comment
     await page.set_viewport_size({"width": 1280, "height": 800})
     await page.goto(screen_harness.base_url + "/plans")
-    toolbar = page.locator("#screen-plans .detail-toolbar")
-    await toolbar.wait_for()
-    edge = await toolbar.evaluate(
-        """toolbar => {
-            const masthead = toolbar.closest('.browse-masthead');
-            return masthead.getBoundingClientRect().right - toolbar.getBoundingClientRect().right
-                - parseFloat(getComputedStyle(masthead).paddingRight);
+    last = page.get_by_role("main").get_by_role("button", name="末尾へ")
+    await last.wait_for()
+    edge = await last.evaluate(
+        """button => {
+            const row = button.closest('.reading-toolbar');
+            return row.getBoundingClientRect().right - button.getBoundingClientRect().right
+                - parseFloat(getComputedStyle(row).paddingRight);
         }"""
     )
     assert edge == pytest.approx(0, abs=1)
