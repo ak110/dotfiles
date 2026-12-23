@@ -1,8 +1,8 @@
 """`atk run-skill`が起動したセッションの報告保存Stopフック。  pyfltr: allow-comment
 
 環境変数`AGENT_TOOLKIT_RUN_SKILL_ID`と起動入力（`AGENT_TOOLKIT_SESSION_START_INPUT`のskill）を持つ最上位のセッションを対象とする。
-対象セッションで、この実行の報告用UWIが、起動元の検収と同じ基準（`has_synced_run_report`）で保存されていなければ、
-警告だけを出し、会話を続行させない。起動元が未保存を失敗として扱う。
+対象セッションで、この実行の報告用UWIがリモートまで送られたことを確かめられなければ、警告だけを出し、会話を続行させない。
+起動元は手元のcommitだけを確かめ（`has_committed_run_report`）、なければ失敗として扱う。
 
 判定順序は以下のとおり。
 
