@@ -5,6 +5,7 @@ async function post(url, payload) {
   try {
     response = await fetch(url, {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(60_000),
     });
   } catch {
     throw new Error("atk serveに接続できませんでした。動いているかを確かめて、もう一度やり直してください。");
