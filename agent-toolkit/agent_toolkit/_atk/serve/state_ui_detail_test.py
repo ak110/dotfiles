@@ -385,9 +385,10 @@ process.stdout.write(JSON.stringify({before, after:snapshot()}));
 """.replace("OPERATION", repr(operation)).replace("NEXT_DETAIL", repr(next_detail))
     )
     assert result["before"]["entry"] == {"closed": None, "different": "b.md", "reopened": "a.md"}[next_detail]
-    # 失敗は操作通知に出し、詳細を開いていればその中にも出す。今の項目・入力・操作の可否は変えない。  # pyfltr: allow-comment
-    failure = result["after"].pop("toast")
+    # 失敗は、開いている詳細の中か、閉じていれば操作通知に出す。今の項目・入力・操作の可否は変えない。  # pyfltr: allow-comment
+    toast, alert = result["after"].pop("toast"), result["after"].pop("alert")
+    failure, elsewhere = (toast, alert) if next_detail == "closed" else (alert, toast)
     assert failure.startswith("a.md") and "競合" in failure and "書きかけは残っています" in failure
-    assert result["after"].pop("alert") == ("" if next_detail == "closed" else failure)
+    assert elsewhere == ""
     assert (result["before"].pop("toast"), result["before"].pop("alert")) == ("", "")
     assert result["after"] == result["before"]
