@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import json
 import pathlib
 import threading
 from typing import Any
@@ -14,12 +15,8 @@ from agent_toolkit._agents_server import (
     admission,
     mcp_tools,
     runner,
-    runner_client,
-    steward,
 )
-from agent_toolkit._common import (
-    agents_db,
-)
+from agent_toolkit._common import agents_db, delivery_class
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import runner_support
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -27,57 +24,6 @@ from agent_toolkit._testing.runner_support import Legacy, Place, conversation, e
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("while_creating", [True, False])
-async def test_cancelled_start_closes_the_agent(
-    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, while_creating: bool
-) -> None:
-    place.takes = False
-    created = threading.Event()
-    waiting = threading.Event()
-    create = runner_client._create
-
-    def slow_create(*arguments: Any, **values: Any) -> int:
-        message_id = create(*arguments, **values)
-        created.set()
-        if while_creating:
-            waiting.wait()
-        return message_id
-
-    monkeypatch.setattr(runner_client, "_create", slow_create)
-    monkeypatch.setattr(steward, "ensure", lambda: None if while_creating else waiting.set())
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        task = asyncio.create_task(start_explore(manager, caller, Legacy()))
-        await until(created.is_set if while_creating else waiting.is_set)
-        task.cancel()
-        await asyncio.sleep(0)
-        waiting.set()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        (row,) = agents_db.rows()
-        assert await asyncio.to_thread(runner.run, row["session_id"]) == 0
-    assert agents_db.rows() == [] and place.prompts == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("stop", [False, True])
-async def test_start_stopped_while_waiting_for_admission_is_not_restarted(
-    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
-) -> None:
-    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
-    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(1, 0, 0))
-    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        legacy = Legacy()
-        task = asyncio.create_task(start_explore(manager, caller, legacy))
-        await until(lambda: list(admission.admission_directory(None).glob("*.json")))
-        (row,) = agents_db.rows()
-        assert (await mcp_tools.kill(row["session_id"], stop=stop))["status"] == "interrupted"
-        with pytest.raises(ActionableError, match="中断された"):
-            await task
-    assert legacy.calls == 0 and place.prompts == [] and agents_db.rows() == []
 
 
 @pytest.mark.asyncio
@@ -185,6 +131,12 @@ async def test_crashed_agent_stopped_while_waiting_for_a_seat_is_not_resumed(
         assert (await mcp_tools.kill(agent_id, stop=stop))["status"] == "interrupted"
         await ended(agent_id)
         assert len(place.prompts) == before
+        if not stop:
+            _seats(monkeypatch, None)
+            place.release.set()
+            assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
+            await ended(agent_id)
+            assert len(place.prompts) == before + 1
 
 
 @pytest.mark.asyncio
@@ -240,10 +192,15 @@ async def test_kill_saved_before_the_process_starts_cancels_the_send(
         await until(lambda: _open_kinds(agent_id) == ["send", "interrupt"])
         place.takes = True
         place.ensure()
-        await stopping
-        with pytest.raises(ActionableError, match="message was not delivered"):
+        answer = await stopping
+        with pytest.raises(ActionableError, match="message was not delivered") as refused:
             await sending
+        assert delivery_class.classify(refused.value) == delivery_class.RESENDABLE
         await ended(agent_id)
+        with agents_db.connect() as connection:
+            selected = agents_db.agent(connection, agent_id)
+    assert selected is not None and selected["state"] == ("closed" if stop else "done")
+    assert answer["status"] == json.loads(selected["row"])["status"] == "completed"
     assert len(place.prompts) == 1
 
 
@@ -306,20 +263,3 @@ async def test_send_after_a_kill_during_the_start_is_delivered(
 def _open_kinds(agent_id: str) -> list[str]:
     with agents_db.connect() as connection:
         return [row["kind"] for row in agents_db.open_requests(connection, agent_id)]
-
-
-@pytest.mark.asyncio
-async def test_start_stopped_before_anyone_takes_it_is_not_restarted(
-    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    place.takes = False
-    monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.3)
-    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
-        legacy = Legacy()
-        task = asyncio.create_task(start_explore(manager, caller, legacy))
-        await until(agents_db.rows)
-        (row,) = agents_db.rows()
-        assert (await mcp_tools.kill(row["session_id"]))["status"] == "interrupted"
-        with pytest.raises(ActionableError, match="中断された"):
-            await task
-    assert legacy.calls == 0

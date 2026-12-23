@@ -288,14 +288,17 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
     if interrupted_turns:
         public["interrupted_turns"] = interrupted_turns
     if getattr(args, "delivery_id", None):
-        delivery_root = (
-            transfer.source_root
-            if transfer is not None
-            else (root_session_id or shared_roots.find_root_session_id_for_session(args.session_id))
-        )
-        public["delivery"] = delivery_records.DeliveryRecords.under(delivery_root, None).lookup(
-            args.session_id, args.delivery_id
-        )
+        if agents_db.is_agent_id(args.session_id):
+            public["delivery"] = runner_client.delivery(args.session_id, args.delivery_id)
+        else:
+            delivery_root = (
+                transfer.source_root
+                if transfer is not None
+                else (root_session_id or shared_roots.find_root_session_id_for_session(args.session_id))
+            )
+            public["delivery"] = delivery_records.DeliveryRecords.under(delivery_root, None).lookup(
+                args.session_id, args.delivery_id
+            )
     print(_dump(public, env))
     return 0
 
@@ -482,7 +485,9 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_sinc
 
 def _show_session(session_id: str, root: str | None) -> session_listing.ListingRow | None:
     if agents_db.is_agent_id(session_id):
-        return cast("session_listing.ListingRow | None", agents_db.read(session_id))
+        if (row := agents_db.read(session_id)) is not None:
+            session_listing.add_output_activity(row)
+        return cast("session_listing.ListingRow | None", row)
     selected = (
         next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
         if root is not None

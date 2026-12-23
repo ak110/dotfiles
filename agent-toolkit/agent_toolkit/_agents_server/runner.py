@@ -65,6 +65,8 @@ SAVE_SECONDS = 2.0
 """進み具合を保存する最短の間隔。出来事ごとに書くと、担当の数だけDBの書き込みが増える。  pyfltr: allow-comment"""
 MAX_FAILURES = 5
 HANDOVER_SECONDS = 30.0
+WRITE_WAIT_SECONDS = 300.0
+"""DBの書き込みの順番を待つ上限。待ち切れずに終わると、動作中のエンジンとその作業を失う。  pyfltr: allow-comment"""
 _REGISTERED_FIELDS = (
     "startup_profile",
     "model_override_record",
@@ -330,12 +332,7 @@ class Runner:
                 self._revert(request["id"], json.loads(request["body"]), refusal["error"])
         row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
         row.update(status="failed", updated_at=agents_db.now(), finalized_at=agents_db.now(), turn_seq=row["turn_seq"] + 1)
-        payload = {
-            **{key: row.get(key) for key in ("status", "turn_seq", "finalized_at", "engine", "model", "effort", "model_type")},
-            "agent_message": "",
-            "label": row.get("label", ""),
-            "error": {"message": message},
-        }
+        payload = {**self._result_without_session(row), "error": {"message": message}}
         agents_db.finish_turn(
             self.connection,
             self.agent_id,
@@ -344,6 +341,15 @@ class Runner:
             result=payload,
             answers={request["id"]: refusal for request in agents_db.open_requests(self.connection, self.agent_id)},
         )
+
+    @staticmethod
+    def _result_without_session(row: Mapping[str, Any]) -> dict[str, Any]:
+        """会話を動かさずに終える担当の結果を、保存した行から作る。  pyfltr: allow-comment"""
+        return {
+            **{key: row.get(key) for key in ("status", "turn_seq", "finalized_at", "engine", "model", "effort", "model_type")},
+            "agent_message": "",
+            "label": row.get("label", ""),
+        }
 
     def _missing_credentials(self) -> ActionableError | None:
         """今の会話か新しい会話を、起動した側と同じ課金先で動かせない時の誤りを返す。  pyfltr: allow-comment
@@ -541,6 +547,11 @@ class Runner:
             agents_db.answer(self.connection, message_id, {"error": error_payload(error)})
             return
         self.closing |= close
+        if response["status"] not in state.TERMINAL_STATUSES:
+            # 終わりを待たない中断（`timeout`が0）は結果を持たないため、結果は待機で届ける。  # pyfltr: allow-comment
+            # 依頼は終わりまで残し、途中で落ちても中断を続ける。  # pyfltr: allow-comment
+            self.returned_turn = None
+            agents_db.acknowledge(self.connection, message_id, response)
         self.answers[message_id] = dict(response)
 
     async def _effort(self, message_id: int, body: Mapping[str, Any]) -> None:
@@ -711,6 +722,8 @@ class Runner:
             except ActionableError as error:
                 if not isinstance(error.__cause__, admission.CallerGone):
                     raise
+                # 次に追送を受けた時は、中断で終えた状態から続ける。  # pyfltr: allow-comment
+                self.manager.expired_sessions.pop(self.conv_id, None)
                 self._stop_unresumed()
                 return
             finally:
@@ -723,7 +736,7 @@ class Runner:
             self.save(force=True)
 
     def _stops(self) -> list[sqlite3.Row]:
-        return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in {"interrupt", "close"}]
+        return [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["kind"] in agents_db.STOPS]
 
     async def _watch_stops(self) -> None:
         """再開の許可を待つ間に止める依頼が届いたら、待つのをやめさせる。  pyfltr: allow-comment"""
@@ -735,15 +748,18 @@ class Runner:
         """止める依頼が残る担当を、会話を起こさずに中断で終える。  pyfltr: allow-comment"""
         row = json.loads(self.agent["row"])
         row.update(status="interrupted", updated_at=agents_db.now(), finalized_at=agents_db.now())
-        for request in self._stops():
+        stops = self._stops()
+        for request in stops:
             self.closing |= request["kind"] == "close" or bool(json.loads(request["body"]).get("stop"))
             self.answers[request["id"]] = {"status": "interrupted", "kill_requested": True}
+        # 受け付けた旨だけを既に返した中断（`timeout`が0）では、終わりは待機でしか届かない。  # pyfltr: allow-comment
+        acknowledged = all(request["response"] is not None for request in stops)
         agents_db.finish_turn(
             self.connection,
             self.agent_id,
             turn_seq=row["turn_seq"],
             row=row,
-            result=None,
+            result=self._result_without_session(row) if acknowledged else None,
             state="closed" if self.closing else "done",
             answers=self._take_answers(),
         )
@@ -813,7 +829,7 @@ def run(agent_id: str, withheld: Mapping[str, str] | None = None) -> int:
         deadline = time.monotonic() + HANDOVER_SECONDS
         while agents_db.held(agents_db.lock_name(agent_id)) and time.monotonic() < deadline:
             time.sleep(POLL_SECONDS)
-    with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect() as connection:
+    with agents_db.hold(agents_db.lock_name(agent_id)) as handle, agents_db.connect(wait=WRITE_WAIT_SECONDS) as connection:
         if handle is None:
             return 0
         agent = agents_db.agent(connection, agent_id)
