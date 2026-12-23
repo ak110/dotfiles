@@ -110,7 +110,7 @@ def test_digest_shows_input_kept_across_compaction_once(tmp_path: pathlib.Path, 
     entries = [
         user("a", 1, "圧縮の直前の依頼"),
         {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-24T00:00:03.000Z"},
-        user("b", 1, "圧縮の直前の依頼"),
+        {**user("b", 1, "圧縮の直前の依頼"), "copyOf": "a"},
         {
             "type": "assistant",
             "timestamp": "2026-12-24T00:00:04.000Z",
