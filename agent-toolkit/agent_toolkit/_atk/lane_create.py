@@ -548,13 +548,21 @@ def _reuse(
     if recovery.get("suspended") and recovery.get("phase") == "started":
         raise ValueError("中断でworktreeの解放が未完了。同じlane recoverを再実行する")
     registered = _lane_records.worktrees(repo).get(existing["worktree"])
-    if bounded and registered is None and not recovery and existing.get("ready") and _has_pending(current):
-        state = _lane_records.resource_state(existing)
-        if _only_owned_branch(existing, state):
-            head = _lane_records.git(repo, "rev-parse", f"refs/heads/{existing['branch']}")
-            existing["recovery"] = {"phase": "done", "head": head}
+    if registered == existing["branch"] and _lane_records.path_absent(pathlib.Path(existing["worktree"])):
+        # 実体の無い登録が残ると、branchの成果から作業ツリーを作り直せない。  # pyfltr: allow-comment
+        _lane_records.git(repo, "worktree", "remove", "--force", existing["worktree"])
+        registered = None
+    lost_worktree = (
+        registered is None
+        and not recovery
+        and _has_pending(current)
+        and _only_owned_branch(existing, _lane_records.resource_state(existing))
+    )
+    if lost_worktree:
+        head = _lane_records.git(repo, "rev-parse", f"refs/heads/{existing['branch']}")
+        existing["recovery"] = {"phase": "done", "head": head}
     if _lane_records.recovered(existing):
-        if not bounded:
+        if not bounded and not lost_worktree:
             raise ValueError(Check.MISTAKE.explain("中断したレーンは--integration-worktreeで再開する"))
         _resume_suspended(repo, scope, existing, path, limit)
     if not existing.get("ready"):

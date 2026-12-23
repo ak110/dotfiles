@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 import typing
 
 import pytest
@@ -95,6 +96,20 @@ def test_integrated_lane_is_removed_with_leftover_content_without_backup(tmp_pat
     assert code == 0 and result["removed"] == ["lane-01"], stderr
     assert not worktree.exists()
     _assert_no_backup(repo, before, record["branch"], result)
+
+
+def test_discard_of_a_lane_without_its_worktree_shows_the_lost_commit(tmp_path, monkeypatch, capsys):
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    _leave_content(repo, worktree, "unmerged")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    shutil.rmtree(worktree)
+
+    code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01", "--discard")
+
+    assert code == 0 and result["removed"] == ["lane-01"], stderr
+    assert result["missing"][0]["last_head"] == head != record["initial_head"]
+    assert f"last_head={head}" in stderr
 
 
 @pytest.mark.parametrize("guard", ["in-use", "upstream", "locked"])

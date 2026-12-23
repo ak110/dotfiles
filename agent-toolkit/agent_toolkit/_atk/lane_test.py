@@ -163,18 +163,34 @@ def test_fixed_creation_reclaims_missing_previous_resource(
     assert pathlib.Path(created["worktree"]).is_dir()
 
 
-@pytest.mark.cpu_limit(
-    1.5,
-    reason=(
-        "実Gitの登録だけ残したworktree消失を、同じ登録の再利用拒否と回復案内で検収する。"
-        "同じ実Git資源群の所有CPU観測と起動数から有限上限を設定する。"
-    ),
-)
-def test_reuse_rejects_record_whose_worktree_is_missing(
+@pytest.mark.parametrize("pruned", [False, True], ids=["registered", "pruned"])
+@pytest.mark.cpu_limit(2.0, reason="実Gitの作業ツリーの消失とbranchの成果からの再開を、公開CLIで確かめる最小の状態列。")
+def test_missing_worktree_is_rebuilt_from_the_lane_commits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pruned: bool
+) -> None:
+    """作業ツリーの実体だけが消えた割当は、回収を求めず、同じcreateでcommit済みの成果から再開する。  pyfltr: allow-comment"""
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "result.txt").write_text("commit済みの成果\n", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果")
+    shutil.rmtree(worktree)
+    if pruned:
+        git_repository.run_git(repo, "worktree", "prune", "--expire", "now")
+
+    code, resumed, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
+
+    assert code == 0 and resumed["reused"] and resumed["branch"] == record["branch"], stderr
+    assert git_repository.git_output(resumed["worktree"], "rev-parse", "HEAD") == head
+    assert (pathlib.Path(resumed["worktree"]) / "result.txt").is_file()
+
+
+@pytest.mark.cpu_limit(1.5, reason="実Gitのbranchごと失った割当の拒否を、公開CLIで確かめる最小の状態列。")
+def test_reuse_rejects_record_whose_worktree_and_branch_are_missing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    shutil.rmtree(record["worktree"])
+    git_repository.run_git(repo, "worktree", "remove", "--force", record["worktree"])
+    git_repository.run_git(repo, "branch", "-D", record["branch"])
 
     code, _created, stderr = _create_in(capsys, monkeypatch, "next-session", repo)
 
