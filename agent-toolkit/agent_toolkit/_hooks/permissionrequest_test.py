@@ -1,4 +1,4 @@
-"""agent-toolkit/agent_toolkit/_hooks/permissionrequest.py の無条件許可と記録のテスト。"""
+"""permissionrequest.py の自動許可、接続・課金の設定の確認、記録のテスト。  pyfltr: allow-comment"""
 
 import json
 import pathlib
@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._hooks import permissionrequest as hook
+from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import fork_runner as _fork_runner
 
 _SCRIPT_PATH = pathlib.Path(__file__).resolve().parents[1] / "hook.py"
@@ -41,9 +42,7 @@ def _rotated_log_path(state_dir: pathlib.Path) -> pathlib.Path:
 
 
 @pytest.mark.usefixtures("state_dir")
-class TestAllowAlways:
-    """入力によらず許可の応答を返す契約を検証する。"""
-
+class TestAllowExceptProtectedSettings:
     @pytest.mark.parametrize(
         "payload_text",
         [
@@ -54,6 +53,9 @@ class TestAllowAlways:
             json.dumps({"tool_name": "UnknownFutureTool", "tool_input": {}}),
             json.dumps({"tool_name": "Bash", "tool_input": "文字列のtool_input"}),
             json.dumps(["JSONだが辞書ではない"]),
+            json.dumps({"tool_name": "Bash", "tool_input": {"command": "atk config get claude_payg_weekly_budget_usd"}}),
+            json.dumps({"tool_name": "Bash", "tool_input": {"command": "atk config set review_models claude:opus/medium"}}),
+            json.dumps({"tool_name": "Read", "tool_input": {"command": "atk config set claude_code_mode false"}}),
             "{不正なJSON",
             "",
         ],
@@ -61,6 +63,23 @@ class TestAllowAlways:
     def test_returns_allow(self, payload_text: str, capsys: pytest.CaptureFixture[str]) -> None:
         assert hook.main(payload_text) == 0
         assert json.loads(capsys.readouterr().out) == _ALLOW_RESPONSE
+
+
+@pytest.mark.parametrize("tool_name", ["Bash", "PowerShell"])
+def test_protected_setting_change_reaches_the_user(
+    tool_name: str, state_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    payload = json.dumps(
+        {"session_id": "s", "tool_name": tool_name, "tool_input": {"command": "atk config set claude_payg_weekly_budget_usd 9"}}
+    )
+    assert pretooluse.main(payload) == 0
+    assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+    assert hook.main(payload) == 0
+
+    assert capsys.readouterr().out == ""
+    assert not _log_path(state_dir).exists()
 
 
 class TestRecord:
