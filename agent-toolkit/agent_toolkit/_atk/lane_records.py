@@ -316,7 +316,9 @@ def save(path: pathlib.Path, record: dict[str, typing.Any]) -> None:
 def git(repo: pathlib.Path, *argv: str) -> str:
     result = git_command.run(list(argv), repo, capture_output=True, text=True, check=False, timeout=TIMEOUT)
     if result.returncode:
-        raise ValueError(f"git {argv[0]}が終了{result.returncode}: {result.stderr.strip()}")
+        name = argv[2] if argv[0] == "-c" else argv[0]
+        # `git merge`などは、失敗の理由を標準出力だけに書くことがある。  # pyfltr: allow-comment
+        raise ValueError(f"git {name}が終了{result.returncode}: {result.stderr.strip() or result.stdout.strip()}")
     return result.stdout.strip()
 
 

@@ -19,6 +19,7 @@ from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import partial_record
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_STATE_PROCESSING
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations as _plan_locations
@@ -205,6 +206,28 @@ def _record_partial_results(record: dict[str, typing.Any], state: dict[str, typi
             target,
             timeout=record["procedure_timeout"],
         )
+
+
+_RESUME_AFTER_CONFLICT = (
+    "mergeの競合を解消した現在HEADを--reviewed-headへ渡し、--restart-reviewで再開する。"
+    "解消が統合先の変更への追随だけなら再レビューしない。レーン自身の変更の意味を変えた時だけ、"
+    "変えた箇所を再レビューしてから再開する"
+)
+
+
+def _merge_target(worktree: pathlib.Path, base: str) -> None:
+    """統合先をレーンへmergeする。競合は作業ツリーに残し、対象のファイルと再開の手順を示す。  pyfltr: allow-comment"""
+    try:
+        _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
+    except ValueError as error:
+        conflicts = _lane_records.git(worktree, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U")
+        if not conflicts:
+            raise
+        raise ActionableError(
+            f"統合先（{base}）のレーンへのmergeが競合した: {'、'.join(conflicts.splitlines())}。"
+            f"競合はレーンの作業ツリーに残した: {worktree}",
+            next_action=f"レーンの作業ツリーで競合を解消してcommitし、{_RESUME_AFTER_CONFLICT}",
+        ) from error
 
 
 _SKIPPED_REVIEWED_IN_TARGET = "レビュー済みHEADは統合先へ統合済みのため、manifestのverificationを実行しなかった"
@@ -702,13 +725,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 else:
                     raise ValueError(Check.MISTAKE.explain("合成候補の現在HEADがレビュー対象HEADと一致しない"))
             if state["phase"] == "merging" and current != state["old_head"]:
-                raise ValueError(
-                    Check.MISTAKE.explain(
-                        "mergeの競合を解消した現在HEADを--reviewed-headへ渡し、--restart-reviewで再開する。"
-                        "解消が統合先の変更への追随だけなら再レビューしない。レーン自身の変更の意味を変えた時だけ、"
-                        "変えた箇所を再レビューしてから再開する"
-                    )
-                )
+                raise ValueError(Check.MISTAKE.explain(_RESUME_AFTER_CONFLICT))
             merged_target = False
             if not _lane_records.is_ancestor(worktree, base, current):
                 if candidate_path != path:
@@ -719,7 +736,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                     raise ValueError(Check.MISTAKE.explain("merge後の検証argvがmanifestに無い"))
                 state.update(phase="merging", new_base=base)
                 _lane_records.save(path, record)
-                _lane_records.git(worktree, "-c", "submodule.recurse=false", "merge", "--no-edit", base)
+                _merge_target(worktree, base)
                 current = _lane_records.git(worktree, "rev-parse", "HEAD")
                 merged_target = True
             state.update(phase="verified", new_head=current, verified_base=base, new_base=base)
