@@ -34,6 +34,8 @@ FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", 
 # 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
 # live_agentsは実backendを使うため除く。  pyfltr: allow-comment
 _MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
+# 候補のCIが`browser`・`perf_controls`の印の試験を実行する場所。ほかの場所の試験はどのjobも実行しない。  pyfltr: allow-comment
+_CI_MARKED_TESTS = ("agent-toolkit/agent_toolkit/_atk/serve/", "agent-toolkit/agent_toolkit/perf_regression_controls_test.py")
 # 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
 _WHOLE_TREE_LINTERS = ("arid", "ty")
 WHOLE_TREE_ENV = "DOTFILES_PYFLTR_WHOLE_TREE"
@@ -67,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
             "変わった試験（browser・perf_controlsの印を含む）と常時対象の試験を実行する。"
             f"環境変数{rerun.PREVIOUS_RECORD_ENV}で前回の失敗した実行記録を受けた時は、条件を満たせば試験を"
             "前回の失敗とその後に変わった試験と常時対象に絞る。"
+            "HEADそのものが候補のCI全体に成功し、統合先を含み、未commitの変更が無い時は、"
+            "statuslineの版の検査と、CIが実行しない印付きの試験の変更だけを確かめる。"
         ),
     )
     parser.add_argument(
@@ -275,12 +279,14 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         .stdout.strip()
         .decode("ascii")
     )
+    ci_record = None
     if tests:
         import _pyfltr_precommit_statusline  # noqa: PLC0415
         import verification_records  # noqa: PLC0415
 
+        ci_record = verification_records.exact_ci_record(root, commit)
         if listing.active():
-            listing.add_preconditions(root, commit, timeout=_QUERY_TIMEOUT_SECONDS)
+            listing.add_preconditions(root, commit, ci_passed=ci_record is not None, timeout=_QUERY_TIMEOUT_SECONDS)
         elif statusline := _pyfltr_precommit_statusline.check(root, commit, timeout=_QUERY_TIMEOUT_SECONDS):
             return statusline
         elif impact_error := verification_records.check_integration_impact_record(root, commit):
@@ -293,6 +299,9 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         timeout=_QUERY_TIMEOUT_SECONDS,
     ).stdout
     paths = [str(path) for name in changes.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
+    if ci_record is not None:
+        print(f"{label}: HEADは候補のCI全体に成功済みのため、CIが実行した検査を省く（成功記録: {ci_record}）", flush=True)
+        return _run_tests_outside_ci(root, executable, paths, label=label)
     deleted = False
     lint_paths = paths
     if tests:
@@ -337,10 +346,7 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
     print(f"{rerun.INPUTS_LINE}{rerun.inputs_identity()}", flush=True)
     narrowed = rerun.narrowed_tests(root, os.environ.get(rerun.PREVIOUS_RECORD_ENV), label=label)
     # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
-    slot = execution_slot.hold(
-        label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
-    )
-    with contextlib.nullcontext() if listing.active() else slot:
+    with _integration_slot(label):
         # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
         same_head = narrowed is not None and rerun.previous_head() == rerun.head(root)
         others = [name for name in config.commands if name != "pytest"]
@@ -363,6 +369,25 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
             *(path for path in selection.screen_browser_tests(root, paths) if path not in changed_tests),
         ]
         return _run_marked_tests(root, executable, others, marked_tests, label=label)
+
+
+def _integration_slot(label: str) -> contextlib.AbstractContextManager[object]:
+    if listing.active():
+        return contextlib.nullcontext()
+    return execution_slot.hold(
+        label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
+    )
+
+
+def _run_tests_outside_ci(root: pathlib.Path, executable: str, paths: list[str], *, label: str) -> int:
+    """候補のCIに成功したHEADで、変わった試験のうちCIが実行しない印付きの試験だけを実行する。  pyfltr: allow-comment"""
+    outside = [path for path in paths if not pathlib.Path(path).relative_to(root).as_posix().startswith(_CI_MARKED_TESTS)]
+    # 印の名前を本文に含むだけの試験の変更で共有枠を待たないよう、該当する試験がある時だけ枠を取る。  pyfltr: allow-comment
+    if not (targets := _marked_tests(root, outside, label=label)):
+        return 1 if targets is None else 0
+    others = [name for name in load_config(config_dir=root).commands if name != "pytest"]
+    with _integration_slot(label):
+        return _launch_marked_tests(root, executable, others, targets, label=label)
 
 
 def _run_review_static(
@@ -443,19 +468,27 @@ def _run_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], 
     `live_agents`は実backendを使うため実行しない。
     pyfltr: allow-comment
     """
+    if not (targets := _marked_tests(root, paths, label=label)):
+        return 1 if targets is None else 0
+    return _launch_marked_tests(root, executable, excluded, targets, label=label)
+
+
+def _marked_tests(root: pathlib.Path, paths: list[str], *, label: str) -> list[str] | None:
+    """`browser`・`perf_controls`の印の試験を持つファイルを返す。収集に失敗したらNoneを返す。  pyfltr: allow-comment"""
     # 印の名前を本文に含まないファイルは収集しない（収集の所要を、印を持ちうるファイルに限る）。  pyfltr: allow-comment
     tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
     if not tests:
-        return 0
+        return []
     # 式は収集と実行の両方に使い、実backendの試験を実行しない。  pyfltr: allow-comment
     collected = _collected_files(root, tests, [f"-m={_MARKED_EXPRESSION}"])
     # 収集の失敗（時間切れ・異常終了）は該当なしと区別し、統合時検証の失敗とする。  pyfltr: allow-comment
     if collected is None:
         print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を収集できなかった: {', '.join(tests)}", file=sys.stderr)
-        return 1
-    targets = sorted(collected)
-    if not targets:
-        return 0
+        return None
+    return sorted(collected)
+
+
+def _launch_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], targets: list[str], *, label: str) -> int:
     print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を実行する: {', '.join(targets)}")
     print(rerun.MARKED_STAGE_LINE, flush=True)
     env = _integration_test_environment()
