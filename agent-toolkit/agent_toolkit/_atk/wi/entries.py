@@ -244,12 +244,18 @@ def _read_entries(
     for path in iter_entry_paths(private_notes):
         try:
             text = texts.read(path)
-        except UnicodeDecodeError:
+        except UnicodeDecodeError as error:
             if on_undecodable is None:
-                raise
+                raise ActionableError(
+                    Check.DATA.explain(f"UTF-8として読み取れないWIがある: {path}"), next_action=_undecodable_next_action(path)
+                ) from error
             on_undecodable(path)
             continue
         yield path, text
+
+
+def _undecodable_next_action(path: pathlib.Path) -> str:
+    return f"{path}を別名で複製して元の内容を保全し、内容をUTF-8として保存し直す"
 
 
 def warn_undecodable(paths: Iterable[pathlib.Path]) -> None:
@@ -257,7 +263,7 @@ def warn_undecodable(paths: Iterable[pathlib.Path]) -> None:
     for path in paths:
         _outcome.report_warning(
             f"一覧から除外したファイル: UTF-8として読み取れません: {path}",
-            next_action=f"{path}を別名で複製して元の内容を保全し、内容をUTF-8として保存し直す",
+            next_action=_undecodable_next_action(path),
         )
 
 
