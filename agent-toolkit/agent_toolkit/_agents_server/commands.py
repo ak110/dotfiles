@@ -482,7 +482,9 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_sinc
 
 def _show_session(session_id: str, root: str | None) -> session_listing.ListingRow | None:
     if agents_db.is_agent_id(session_id):
-        return cast("session_listing.ListingRow | None", agents_db.read(session_id))
+        if (row := agents_db.read(session_id)) is not None:
+            session_listing.add_output_activity(row)
+        return cast("session_listing.ListingRow | None", row)
     selected = (
         next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
         if root is not None

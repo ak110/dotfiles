@@ -481,9 +481,16 @@ class _Route:
             ),
             ordered_ids[0] if ordered_ids else None,
         )
-        response = wait_status.running_response(
-            selected, {} if selected is None else wait_status.session_output_activity(status_paths, selected)
-        )
+        # runnerの担当の行は、状態ファイルでなくDBにある。  # pyfltr: allow-comment
+        agent = agents_db.read(selected, self.state_root) if agents_db.is_agent_id(selected) and selected is not None else None
+        if agent is not None:
+            response = wait_status.running_response(selected, wait_status.row_activity(agent))
+            if agent.get("label"):
+                response["label"] = agent["label"]
+        else:
+            response = wait_status.running_response(
+                selected, {} if selected is None else wait_status.session_output_activity(status_paths, selected)
+            )
         elapsed = {
             session_id: wait_status.seconds_since_start(status_paths, session_id, self.state_root) for session_id in ordered_ids
         }

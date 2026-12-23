@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import pathlib
+import time
 from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import allocation_review, mcp_tools
+from agent_toolkit._agents_server import agents_wait, allocation_review, mcp_tools
 from agent_toolkit._common import delivery_class
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -109,6 +110,22 @@ async def test_kill_reads_the_text_false_as_false_and_refusals_tell_the_delivery
 
 
 @pytest.mark.asyncio
+async def test_show_of_a_running_agent_tells_how_long_it_has_been_silent(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU)
+        shown = json.loads((await _atk(capsys, "show", started["session_id"]))[1])
+        place.release.set()
+        await ended(started["session_id"])
+    assert shown["seconds_since_activity"] >= 0
+
+
+@pytest.mark.asyncio
 async def test_failed_allocation_review_keeps_the_answer_of_its_agent(
     caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,3 +133,22 @@ async def test_failed_allocation_review_keeps_the_answer_of_its_agent(
         agent_id = await _ended_agent(caller, place)
         detail = allocation_review._completion_detail("root", agent_id, {"status": "completed"})  # noqa: SLF001
     assert detail == "結果: 依頼1件"
+
+
+@pytest.mark.asyncio
+async def test_wait_that_reached_its_limit_describes_the_agent(
+    caller: pathlib.Path,
+    place: Place,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        started = await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU, label="調べ")
+        capsys.readouterr()
+        await asyncio.to_thread(lambda: agents_wait.wait_for_result(deadline=time.monotonic()))
+        waited = json.loads(capsys.readouterr().out)
+        place.release.set()
+        await ended(started["session_id"])
+    assert (waited["session_id"], waited["label"]) == (started["session_id"], "調べ")
+    assert waited["seconds_since_activity"] >= 0
