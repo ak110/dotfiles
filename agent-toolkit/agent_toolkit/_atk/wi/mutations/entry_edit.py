@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import dataclasses
+import io
+import itertools
 import pathlib
 import sys
 from collections.abc import Callable, Mapping
@@ -39,6 +41,7 @@ from agent_toolkit._atk.wi.repo import (
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import frontmatter as _raw_frontmatter
+from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._common.quotation_heading import QUOTATION_HEADING
 from agent_toolkit._common.rejection import Check
@@ -96,22 +99,14 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
 """`atk wi edit`が変更を受け付けない予約キーと、代わりに行う操作の対応。"""
 
 
-def _outside_fence_heading_offset(content: str, heading: str) -> int | None:
-    offset = 0
-    fence: str | None = None
-    for line in content.splitlines(keepends=True):
-        stripped = line.rstrip("\r\n")
-        marker = stripped.lstrip(" ")
-        if marker.startswith(("```", "~~~")):
-            token = marker[:3]
-            if fence is None:
-                fence = token
-            elif token == fence:
-                fence = None
-        elif fence is None and stripped == heading:
-            return offset
-        offset += len(line.encode("utf-8"))
-    return None
+def result_heading_offset(content: str) -> int | None:
+    """最初の`## 処理結果`の位置をバイト数で返す。改行の形は保存済みのまま数える。  pyfltr: allow-comment"""
+    line = next(
+        (token.map[0] for token, title in top_level_atx_headings(content, 2) if title == "処理結果" and token.map), None
+    )
+    if line is None:
+        return None
+    return len("".join(itertools.islice(io.StringIO(content, newline=""), line)).encode("utf-8"))
 
 
 def _message_starts_result_heading(message: str) -> bool:

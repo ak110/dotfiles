@@ -233,7 +233,6 @@ def _cmd_add(
     _wi_cli_input.reject_bare_repo_path_override(repo_path_override, messages, args.subparser)
     target_value = repo_path_override if repo_path_override is not None else args.target_repo
     target_repo, local_worktree = add.resolve_add_target(target_value)
-    collected_via_editor = not messages
     if not messages:
         message = _wi_cli_input.collect_message_via_editor()
         if message is None:
@@ -286,9 +285,6 @@ def _cmd_add(
         attachment_changes = _attachment_changes(bodies, body_files)
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
-        if collected_via_editor:
-            print("---", file=sys.stderr)
-            print(messages[0], file=sys.stderr)
         sys.exit(1)
     if args.type == WI_TYPE_UWI and args.depends_on:
         _outcome.report_failure(
@@ -336,16 +332,6 @@ def _cmd_add(
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
-    except SystemExit:
-        if collected_via_editor:
-            _outcome.report_failure(
-                "HEADコミットの取得に失敗した。確定済みの本文を以下に再表示する",
-                next_action="再表示した本文を保存してから再投入する",
-            )
-            for message in messages:
-                print("---", file=sys.stderr)
-                print(message, file=sys.stderr)
-        raise
     dependency_dir = private_notes / WI_STATE_INBOX
     canonical_dependencies = add.normalize_dependencies(args.depends_on, dependency_dir)
     choices = None
@@ -481,15 +467,13 @@ def _cmd_add(
     except subprocess.CalledProcessError:
         _outcome.report_failure(
             "remote同期に失敗した。確定済みの本文を以下に再表示する",
-            next_action=(
-                f"`git -C {private_notes} status`と既存の項目を確認する。"
-                "重複登録を防ぐため保存先に項目が残っていれば再投入せず`atk wi commit`等で同期する"
-            ),
+            next_action=_wi_cli_input.unsynced_next_action(private_notes),
         )
         for message in messages:
             print("---", file=sys.stderr)
             print(message, file=sys.stderr)
         sys.exit(1)
+    _wi_cli_input.discard_draft()
     count = len(generated)
     inbox_dir = private_notes
     for warning in add.missing_dependency_warnings(private_notes, inbox_dir, generated, canonical_dependencies):

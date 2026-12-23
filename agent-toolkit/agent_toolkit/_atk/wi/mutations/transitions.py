@@ -121,6 +121,8 @@ def _apply_transition(
         for path in paths:
             path.unlink()
         return
+    if action == "adopt" and not actor_is_agent:
+        _reject_report_with_pending_reply(paths)
     _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown, actor_is_agent=actor_is_agent)
     for path in paths:
         if action in {"adopt", "reject"} and closing_reply is not None:
@@ -133,7 +135,8 @@ def _apply_transition(
                 outcome=destination_name,
                 now=now,
                 commit=commit_values[path],
-                note="\n- ".join(value for value in (note, answer_notes.get(path)) if value) or None,
+                note=note,
+                answer_note=answer_notes.get(path),
             )
         parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
@@ -332,8 +335,6 @@ def transition_entries(
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
-        if action == "adopt" and not actor_is_agent:
-            _reject_report_with_pending_reply(paths)
         if closing_reply is not None:
             for path in paths:
                 _uwi_thread.add_closing_post(path.read_text(encoding="utf-8"), closing_reply)

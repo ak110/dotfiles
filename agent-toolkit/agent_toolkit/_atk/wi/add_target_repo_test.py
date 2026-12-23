@@ -1,4 +1,5 @@
 import pathlib
+import re
 import subprocess
 from typing import Any
 
@@ -431,7 +432,6 @@ def test_editor_body_is_preserved_when_head_resolution_fails(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """エディター確定後のHEAD取得失敗時に本文を標準エラーへ再表示する。"""
     notes = _setup_notes(tmp_path)
     monkeypatch.setenv("EDITOR", "fake-editor")
     myrepo = tmp_path / "myrepo"
@@ -462,8 +462,9 @@ def test_editor_body_is_preserved_when_head_resolution_fails(
 
     assert exc_info.value.code == 2
     captured = capsys.readouterr()
-    assert "確定済みの本文" in captured.err
-    assert "失いたくない本文" in captured.err
+    kept = re.search(r"編集内容の控えを(.+\.md)に残した", captured.err)
+    assert kept is not None
+    assert pathlib.Path(kept[1]).read_text(encoding="utf-8") == "失いたくない本文"
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 

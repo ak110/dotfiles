@@ -111,3 +111,24 @@ def test_append_horizontal_rule_without_frontmatter(notes: pathlib.Path, tmp_pat
     draft.write_text("---\n通常の追記。", encoding="utf-8")
     assert _run(["entry.md", "--append", "--body-file", str(draft)], tmp_path) == 0
     assert "---\n通常の追記。" in _body(path)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("agent", [False, True])
+def test_append_ignores_result_heading_inside_nested_fence(
+    notes: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, agent: bool, newline: str
+) -> None:
+    if not agent:
+        monkeypatch.delenv("AI_AGENT")
+    quoted = "````markdown\n```\n## 処理結果\n````"
+    path = _write_awi_file(notes, "entry.md", body=f"{_BODY}\n\n{quoted}\n\n## 処理結果\n\n既存の記録\n")
+    path.write_bytes(path.read_bytes().replace(b"\n", newline.encode()))
+    draft = tmp_path / "append.md"
+    draft.write_text("## 追記: 補足\n\n足した内容\n", encoding="utf-8")
+
+    assert _run(["entry.md", "--append", "--body-file", str(draft)], tmp_path) == 0
+
+    saved = path.read_text(encoding="utf-8")
+    assert quoted in saved
+    before, _, after = saved.partition(quoted)[2].partition("## 処理結果")
+    assert "足した内容" in (after if agent else before)
