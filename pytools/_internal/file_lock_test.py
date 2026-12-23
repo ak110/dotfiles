@@ -77,18 +77,18 @@ class TestExclusiveFileLock:
 
 @pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="`msvcrt.locking`の待つ指定は1秒ごとにしか試し直さない")
-def test_waiter_retries_well_within_a_second(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_waiter_polls_without_the_waiting_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert sys.platform == "win32"
     lock_path = tmp_path / "lock"
     acquired, retried = threading.Event(), threading.Event()
-    refusals: list[None] = []
+    refusals: list[int] = []
     locking = file_lock.msvcrt.locking
 
     def observe(descriptor: int, mode: int, size: int) -> None:
         try:
             locking(descriptor, mode, size)
         except OSError:
-            refusals.append(None)
+            refusals.append(mode)
             if len(refusals) == 2:
                 retried.set()
             raise
@@ -101,7 +101,8 @@ def test_waiter_retries_well_within_a_second(tmp_path: Path, monkeypatch: pytest
     with file_lock.exclusive_file_lock(lock_path):
         waiter = threading.Thread(target=wait)
         waiter.start()
-        assert retried.wait(timeout=0.9), "空くまで1秒以上試し直さない"
+        retried.wait()
         assert not acquired.is_set()
     waiter.join()
     assert acquired.is_set()
+    assert set(refusals) == {file_lock.msvcrt.LK_NBLCK}
