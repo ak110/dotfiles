@@ -97,7 +97,7 @@
 - 組で定める: 観点・読者像・返却項目・権限を毎回同じ内容で定める委譲は、役割文書の組（`.parent.md`と`.subagent.md`）で定める。
   対象は`external-write-review`、`copilot-review-audit`、`reader-fit-review`、`bulk-replace-review`である。
   委譲元の規範に契約を置くと、起動のたびに委譲プロンプトへ書き直されて長くなり表現も揺れる。
-  委譲先へ届く規範も限られる（`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」）ため、判定基準は`<役割名>.subagent.md`の中で完結させる。
+  委譲先へ届く規範も限られる（`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」）ため、判定基準は`<役割名>.subagent.md`の中で完結させる。
   新しい委譲境界に組を設けない案は、恒常の手順が委譲プロンプトだけになり起動のたびに複製するため採らない。
 - 自由本文に残す: 成果物・読者・対象コマンドが毎回違う単発の`write`・`shell`・探索は自由本文の起動に残す。
   契約の大半が起動ごとの値で、組へ移しても委譲プロンプトが短くならないためである。

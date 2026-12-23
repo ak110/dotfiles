@@ -29,11 +29,11 @@ description: >
 | hook、自動チェック、永続状態、配送経路など新しい仕組みを足す計画を起草する、その変更を実行レビューする | `.claude/skills/edit-dotfiles-norms/SKILL.md`、本書「運用上の不変条件」 |
 | `atk`のサブコマンドや出力を新設・変更する、またはtoolkitのコード、起動・配布処理・依存、MCPの名前、権限、計画の構造、`atk serve`の共有資産を設計・編集する | `.claude/skills/agent-toolkit-edit/references/implementation.md` の配置と層、出力など対象の節、本書「運用上の不変条件」 |
 | 設定キーやWIのfrontmatter項目を加える変更を計画・実行レビューする | `.claude/skills/agent-toolkit-edit/references/implementation.md`「設定キーとWIのfrontmatterを増やす判断」 |
-| サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | `.claude/skills/agent-toolkit-edit/references/roles.md` の宣言・接続と入出力の契約。コンテキスト境界の判断は`agent-toolkit:atk-mode/references/agent-documents.md` |
+| サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | `.claude/skills/agent-toolkit-edit/references/roles.md` の宣言・接続と入出力の契約。コンテキスト境界の判断は`.claude/skills/agent-toolkit-edit/references/agent-documents.md` |
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | `.claude/skills/agent-toolkit-edit/references/documents.md` の付帯作業と対象の節 |
 | 読込表の行を書く・直す | `agent-basics:agent-document-standards/SKILL.md`「読込表」 |
 | 文書や役割の本文・読込表に実行例、説明用のパス、別プラグインの資料への参照を書く、hook登録の`command`を編集する、MCP定義をCodex向けに変換する | `.claude/skills/agent-toolkit-edit/references/implementation.md`「プラグイン内リソースの参照書式」 |
-| WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わるときだけ対応する`docs/guide/`の節も読む |
+| WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `docs/development/design-process-loop.md`「要求の登録から公開・振り返りまで」を読む。ユーザーの判断、操作、観測結果が変わるときだけ対応する`docs/guide/`の節も読む |
 | process-loop（`atk wi process-loop`）を変える | `docs/development/design-process-loop.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーが決めた目的と制約は`docs/development/concepts-process-loop.md` |
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
 | `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
@@ -62,7 +62,8 @@ description: >
   入口`agent-toolkit/skills/atk-mode/SKILL.md`にすべての作業に当てはまる原則・方針・用語を置く。
   場面ごとのスキル（`delegate`、`process-wi`など）の`SKILL.md`に起動時の判断基準と手順を、各スキルの`references/`に条件付きの細則と形式定義を、`delegate/roles/`に役割文書を置く。
   メインはSessionStartのhookの案内（OpenCodeは設定の`instructions`の案内）で入口を起動し、委譲先は`agents_server`が`agent-toolkit/skills/delegate/references/subagent.md`から組み立てた起動の本文で受け取る。
-  置き場所と各起動区分への配送は`agent-toolkit:atk-mode/references/agent-documents.md`「置き場所と配送」、振り分けの基準は`agent-basics:agent-document-standards/SKILL.md`「規範追記時の判定」にある。
+  置き場所と各起動区分への配送は`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「置き場所と配送」にある。
+  振り分けの基準は`agent-basics:agent-document-standards/SKILL.md`「規範追記時の判定」にある。
 - 環境変数の接頭辞は、配布物の中で完結するものを`AGENT_TOOLKIT_<PURPOSE>`、個人の環境で完結するものを`DOTFILES_`とする。
 
 配布物単体での解決破綻を防ぐため、参照の方向はdotfilesリポジトリからプラグインへの一方向だけを許し、プラグインからリポジトリ固有ファイルへは参照させない。

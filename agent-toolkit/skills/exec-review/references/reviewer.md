@@ -46,7 +46,7 @@
 読者像ごとにまとめ、1人が全文を読み切れる量にする。
 
 ```sh
-atk agents start --arguments '{"cwd":"<対象worktree>","subagent_md_path":"reader-fit-review","extra_params":{"成果物":"<絶対パスの一覧>","種別":"<文書の種類>","読者像":"<想定する読者>","修正範囲":"<比較元と差分>"}}'
+atk agents start --arguments '{"cwd":"<対象worktree>","subagent_md_path":"reader-fit-review","extra_params":{"成果物":"<絶対パスの一覧>","種別":"<エージェント向け文書か人が読む文書>","読者像":"<想定する読者>","修正範囲":"<比較元と差分>"}}'
 atk agents wait
 ```
 

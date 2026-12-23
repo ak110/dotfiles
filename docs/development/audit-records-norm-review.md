@@ -39,7 +39,7 @@ Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/
 | Codex 0.171.0 | prepared child base/developer instructions・圧縮の追加文脈 → `host-codex.md` 109–125、`work-contract.md` 163–189、`precompact.py` `main`、`rules_context_codex.py` 8–10 | 維持。ホストの命令階層と仕事の成果・認可を保存する責務は別。SessionStart案内は原本の代替とせず、配送済みと読了を区別。ホストが作る子と圧縮前後の文脈配送は未観測。 |
 | Codex 0.171.0 | V2空成功／idleへの案内／スレッド単位の保留 → `host-codex.md` 123–125, 167以降、`agent-toolkit:delegate/references/wait.md`「待機区間の構成」、`agent-toolkit:delegate/references/wait.md`「継続と新規起動」 | 維持。既存は `send_message` のJSON本文に依存せず、稼働中に限って追加、終了/待機中は `followup_task`、開始または結果の観測で成立とする。公式 #61894 はidle宛の起こし方、#62093は空成功であり、「空なら未送達」とはしない。V2個別のidle/queued/emptyは未観測。 |
 | Codex 0.171.0 | `codex exec --remote`／cwd変更時の権限プロファイル／旧ターンの承認取消防止 → `host-codex.md` 109–140、`confirmation.md`「承認源と適用範囲」「回答の受領」 | 維持。Remote app-serverに切り替えても対象・権限は現在のホストから確認し、元の質問と実回答が一致して初めて承認とする。remote接続・cwd移動・遅着イベントは未観測。 |
-| Codex 0.171.0（条件付） | Cloudのplugin/skillカタログ・同梱hook信頼/配送・モデル要求hook → `agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」（記録時に指した資料は2026年12月に削除）、`agent-basics:agent-hook-design/references/claude-hooks.md` 31–35、`rules_context_codex.py` 8–10 | 維持。配送表の未確認欄をCloudカタログ変更だけで埋めない。同梱hookも信頼確認、現在の登録はモデル要求hookへ依存しない。Cloudカタログ・信頼ダイアログ・モデルhook発火は未観測。 |
+| Codex 0.171.0（条件付） | Cloudのplugin/skillカタログ・同梱hook信頼/配送・モデル要求hook → `.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」（記録時に指した資料は2026年12月に削除）、`agent-basics:agent-hook-design/references/claude-hooks.md` 31–35、`rules_context_codex.py` 8–10 | 維持。配送表の未確認欄をCloudカタログ変更だけで埋めない。同梱hookも信頼確認、現在の登録はモデル要求hookへ依存しない。Cloudカタログ・信頼ダイアログ・モデルhook発火は未観測。 |
 | Codex 0.172.0 | 任意stdio初回起動 → `host-codex.md`「MCPツールの呼び出し」に反映。gRPC統一・ネストしたApps結果・JS preload・異OSルート → `host-codex.md` 68–107, 109–125、`operations.md` 31–38, 48–69 | 維持。手順は公開ツール名・スキーマと、診断＋構造化結果に従いgRPC設定やpreloadへ依存しない。Apps固有部分の消去や異OSのローカルパス変換を仮定しない。通信・Appsと異OS接続は未観測。 |
 | Codex 0.172.0 | `codex exec resume` の権限・cwd・root、prepared forkで親の承認証拠を渡さない、Apps別承認 → `host-codex.md` 109–140、`confirmation.md` 153–169、`agent-toolkit:delegate/references/subagent.md` 22–34、`agent-basics:evidence-standards/SKILL.md`「実行結果の検証」 | 維持。保存状態の復元は現行の認可ではなく、forkでも依頼と許可された対象・外部作用を判断する。承認レビュー担当の設定もユーザー承認の代わりではない。resume・prepared fork・個別Apps承認は未観測。 |
 | Codex 0.172.0 | 親中断とメールボックス → `agent-toolkit:delegate/references/wait.md`「継続と新規起動」、`work-contract.md` 163–189、`rules_context_codex.py` 8–10 | 維持。公式 #62348 は中断された親が子から受け取る待ちメッセージを親の次turnに残す修正（親から送った追送が次の子turnに届く保証という意味ではない）。#62292のホスト側メール配送も認可と受領の証明にしない。中断後の親の次turn、メールボックス注入と初期文脈の多重化は未観測。 |
@@ -174,7 +174,7 @@ Linuxで`claude --version`は2.1.346。
 | 版 | 変更と利用条件 | 照合先と判断 |
 | --- | --- | --- |
 | 2.1.333 | 圧縮後に保存済みの結果や添付を再添付しない。ツール説明も圧縮時に更新する | `work-contract`の復元と`host-claude-code`の資料取得を維持。必要な本文を原本から再取得し、以前の説明だけで利用可能とは判定しない |
-| 2.1.334 | 遅れて読み込んだプラグインのSessionStartが発火し、modには重複し得る | `host-claude-code`のセッション識別と`agent-toolkit:atk-mode/references/agent-documents.md`を維持。最新通知のIDと実体で識別し、発火回数で新しい依頼と数えない |
+| 2.1.334 | 遅れて読み込んだプラグインのSessionStartが発火し、modには重複し得る | `host-claude-code`のセッション識別と`.claude/skills/agent-toolkit-edit/references/agent-documents.md`を維持。最新通知のIDと実体で識別し、発火回数で新しい依頼と数えない |
 | 2.1.335 | クラウドでリポジトリ内のプラグインとmodを読み込む。初回の非対話起動で取得したものは再起動まで使えない場合がある | `agent-toolkit/hooks/hooks.json`の起点と`host-claude-code`の再読込を確認。プラグイン外への相対参照や、導入だけでの利用可能性に依存しないので維持 |
 | 2.1.336 | 再読込後のhook欠落を修正し、auto modeの審査対象が拡大 | `host-claude-code`の反映結果の確認を維持。再読込の受付や審査の通過は実行成功ではない |
 | 2.1.337 | DesktopのMCP情報に`built_in`が加わり、自動審査不能時の非対話実行が失敗を返す | `agent-basics:agent-hook-design/references/claude-hooks.md`と`host-claude-code`を維持。追加情報を認可とせず、失敗と成功は終了結果から区別する |
@@ -182,7 +182,7 @@ Linuxで`claude --version`は2.1.346。
 | 2.1.340 | プロジェクトとプラグインで64 KB超のfrontmatterを読まない。accept editsで移動前に確認する | 対象の両プラグインと`.claude`の直下スキルを計測し、最大1,605バイト。読み込みの前提と`confirm-with-user`を維持し、自動許可は追加しない |
 | 2.1.340・341 | WindowsのBashがGit Bashの引用規則に従い、hookがバックスラッシュを倍にしたコマンドの多くを拒否する | `host-claude-code`の「単一引用符でも縮める」という説明を改めた。曖昧なコードはファイル経由とし、入力を機械的に二重化しない |
 | 2.1.345 | 管理設定でWebFetchの確認を省略可能。hookにモデルと容量が加わり、auto modeはスキル等の承認を無視する | `agent-basics:agent-hook-design/references/claude-hooks.md`と`confirm-with-user`を維持。設定やプラグインのhookとスキルのhookを区別し、追加の入力や確認の省略で認可を広げない |
-| 2.1.346 | 同名の組み込みコマンドのメニュー選択、移動後のAGENTS.md、forkの失敗表示、背景MCPの大きい結果の保存を変更 | `agent-toolkit:atk-mode/references/agent-documents.md`と`host-claude-code`を維持。メニューとSkillの解決を同一視せず、必要な文書と保存結果を読み、担当の結果を確認する |
+| 2.1.346 | 同名の組み込みコマンドのメニュー選択、移動後のAGENTS.md、forkの失敗表示、背景MCPの大きい結果の保存を変更 | `.claude/skills/agent-toolkit-edit/references/agent-documents.md`と`host-claude-code`を維持。メニューとSkillの解決を同一視せず、必要な文書と保存結果を読み、担当の結果を確認する |
 
 バージョン照会以外は静的な比較で、各版の起動、Windows、クラウド、Desktop、管理設定、hookの実発火や対話は未観測。
 履歴から外部資料や破壊的な操作に関する組み込み指示の本文の差は確定できず、`design-agents-server.md`「規範配送」の委譲先の指示は変更していない。

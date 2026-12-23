@@ -20,7 +20,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した目的・要
 | 作業・条件 | 読む資料 |
 | --- | --- |
 | 成果物の品質基準を新設・強化する変更の追従（起草・実装・実行レビュー・採用） | 本書「品質基準を変えた時の規範の追従」 |
-| 規範を追記・新設・移動する置き場所を選ぶ時と、置き場所を実行レビューで判定する時 | `.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`と`agent-basics:agent-document-standards/SKILL.md`「置き場所の選定」、`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」 |
+| 規範を追記・新設・移動する置き場所を選ぶ時と、置き場所を実行レビューで判定する時 | `.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`と`agent-basics:agent-document-standards/SKILL.md`「置き場所の選定」、`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「配送範囲表」 |
 | 不具合の原因が過去の対策と同じかを分類する、同じ原因と判定して記録する | 本書「再発の記録」 |
 | 規範を編集する作業を始める（モデルIDとホストのバージョンの点検） | 本書「モデルとホストの更新時の点検」 |
 | 外部スキル・手順書を参考に規範を改訂する | `agent-basics:agent-document-standards/SKILL.md`「条件付きで扱う作業」。取り込む改訂は、既存の比較記録・AWIか実装の変更理由と検証記録へ判断を残し、既存の配布単位の `THIRD-PARTY-NOTICES.md` など必要な表示を同じ差分で直す |

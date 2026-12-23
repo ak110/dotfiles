@@ -41,7 +41,7 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
 
 ## 各ホストへの反映までの状態の見方
 
-リリースから各ホストへの反映までの段と、今の状態の見方を示す（登録から公開までは`agent-toolkit:atk-mode/references/workflow-overview.md`「要求の登録から公開・振り返りまでの定義元」）。
+リリースから各ホストへの反映までの段と、今の状態の見方を示す（登録から公開までは`docs/development/design-process-loop.md`「要求の登録から公開・振り返りまで」）。
 
 表の定時便と緊急便の起動は常駐の場合を示す。
 オーケストレーターのいない協調モードでは「便」に従い、公開担当が自分で工程1から始める。

@@ -48,7 +48,7 @@ hookが未信頼で、PreToolUseが受け取る入力は記録できず、hook�
 `fork_turns`だけでは正規のforkと区別できないため、起動前の遮断は置かない（WI `20261130-041509-001.md`、到達点B）。
 再検証はhookを信頼した状態で`AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP`を指定して同じ合成依頼を`codex exec`で実行し、`spawn_agent`のPreToolUseの入力に平文の`message`と`fork_turns`があるかを確かめる。
 
-## agent-toolkit/skills/atk-mode/references/agent-documents.md：コンテキスト境界：2026年9月27日
+## .claude/skills/agent-toolkit-edit/references/agent-documents.md：コンテキスト境界：2026年9月27日
 
 2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>とCodex CLI 0.157.1の`spawn_agent`公開スキーマで、通常起動とforkの履歴入力が異なることを確認した。
 再検証は同じ起動文で通常起動と全履歴forkを行い、委譲先に渡る会話履歴の有無を比較する。

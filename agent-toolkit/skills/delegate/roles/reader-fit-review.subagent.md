@@ -11,6 +11,11 @@ optional_inputs:
 - 未解決事項
 - 比較資料
 writes_worktree: false
+startup_documents:
+- agent-basics:writing-standards/SKILL.md
+- document: agent-basics:agent-document-standards/SKILL.md
+  when:
+    種別: エージェント向け文書
 continuations:
 - instruction: 対象を更新して再レビューせよ
   required:
@@ -31,6 +36,12 @@ continuations:
 
 - 情報の充足と到達性: 初回から、変更が及ぶ範囲で読者の判断が分かれる条件ごとに、入口から参照先までたどる。
   目的と対象、誰が次に何をするかが本文と参照先で食い違わず、操作や検証に要る根拠の出所（作業メモ、処理中のWI一覧、セッションのログを含む）へ読者が到達できること。
+
+## 入力
+
+<!-- caller-input:start -->
+- `種別`: `エージェント向け文書`か`人が読む文書`のどちらか（文書の内訳は`読者像`へ書く）
+<!-- caller-input:end -->
 
 ## 出力
 
