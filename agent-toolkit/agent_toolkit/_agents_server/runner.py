@@ -152,7 +152,11 @@ class RunnerManager(AgentsServerManager):
         """エンジンへ渡している依頼の番号。渡す本文の末尾にだけ印を付ける。  pyfltr: allow-comment"""
         self.on_started: Callable[[SessionState], None] | None = None
         self.absent: tuple[str, ...] = ()
-        """起動した側が渡し、この実行に届いていない環境変数の名前。担当へ伝えたら空にする。  pyfltr: allow-comment"""
+        """起動した側が渡し、この実行に届いていない環境変数の名前。
+
+        この実行が渡す本文には毎回添える。1回で済ませると、届かなかった追送や候補を替えた始め直しの後に、
+        作業する担当へ伝わらない。  pyfltr: allow-comment
+        """
         self._absent_logged = False
 
     def _with_absent(self, prompt: str) -> str:
@@ -169,16 +173,11 @@ class RunnerManager(AgentsServerManager):
 
     @override
     async def _start_until_initialized(self, engine: str, prompt: str, *args: Any, **kwargs: Any) -> SessionState:
-        session = await super()._start_until_initialized(engine, self._marked(self._with_absent(prompt)), *args, **kwargs)
-        self.absent = ()
-        return session
+        return await super()._start_until_initialized(engine, self._marked(self._with_absent(prompt)), *args, **kwargs)
 
     @override
     async def _deliver_message(self, session_id: str, prompt: str, **kwargs: Any) -> manager_types.Delivered:
-        delivered = await super()._deliver_message(session_id, self._marked(self._with_absent(prompt)), **kwargs)
-        if delivered["delivery"] not in {"reply_failed", "reply_ambiguous"}:
-            self.absent = ()
-        return delivered
+        return await super()._deliver_message(session_id, self._marked(self._with_absent(prompt)), **kwargs)
 
     @override
     async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:

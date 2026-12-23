@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import manager_send, mcp_tools, runner, runner_client, steward
+from agent_toolkit._agents_server import manager_send, manager_start_lifecycle, mcp_tools, runner, runner_client, steward
 from agent_toolkit._common import agents_db
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
 from agent_toolkit._testing.runner_support import Place, conversation, ended, start_explore, until
@@ -55,7 +55,7 @@ async def test_absent_values_are_named_to_the_agent_until_they_are_supplied(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """復旧と値のない追送では、届いていない変数の名前を1回だけ担当へ伝え、値が届けば伝えない。  pyfltr: allow-comment"""
+    """復旧と値のない追送では、届いていない変数の名前を担当へ伝え、値が届けば伝えない。  pyfltr: allow-comment"""
     monkeypatch.setattr("agent_toolkit._agents_server.conversation_inputs.recorded", lambda *_arguments: True)
     place.skips_backoff = False
     place.release.set()
@@ -95,7 +95,7 @@ async def test_a_start_without_the_values_names_them_to_the_agent(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """起動した側が渡した値を持たないrunnerが始めた担当にも、最初の依頼で名前を1回だけ伝える。  pyfltr: allow-comment"""
+    """起動した側が渡した値を持たないrunnerが始めた担当にも、最初の依頼で名前を伝える。  pyfltr: allow-comment"""
     monkeypatch.setattr(steward, "spawn", lambda _module, agent_id, **_options: place.run(agent_id))
     place.skips_backoff = False
     place.release.set()
@@ -106,18 +106,20 @@ async def test_a_start_without_the_values_names_them_to_the_agent(
     _assert_not_stored(caplog)
 
 
-async def test_absent_values_are_named_again_after_a_message_that_was_not_delivered(monkeypatch: pytest.MonkeyPatch) -> None:
-    """届いたと確かめられない追送の後は、次の追送でも名前を伝える。  pyfltr: allow-comment"""
-    outcomes = iter(("reply_failed", "reply_ambiguous", "reply_started", "reply_started"))
+async def test_absent_values_are_named_in_every_text_the_run_hands_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    """届かなかった追送の後も、最初の候補が断られて次の候補で始め直す時も、作業する担当へ伝わる。  pyfltr: allow-comment"""
     prompts: list[str] = []
 
-    async def deliver(_self: Any, _session_id: str, prompt: str, **_arguments: Any) -> dict[str, Any]:
+    async def take(_self: Any, _target: str, prompt: str, **_arguments: Any) -> dict[str, Any]:
         prompts.append(prompt)
-        return {"delivery": next(outcomes), "label": None}
+        return {"delivery": "reply_failed", "label": None}
 
-    monkeypatch.setattr(manager_send.ManagerSend, "_deliver_message", deliver)
+    monkeypatch.setattr(manager_send.ManagerSend, "_deliver_message", take)
+    monkeypatch.setattr(manager_start_lifecycle.ManagerStartLifecycle, "_start_until_initialized", take)
     manager = object.__new__(runner.RunnerManager)
     manager._agent_id, manager.request_id, manager.absent, manager._absent_logged = "a2-test", None, (_NAME,), False  # noqa: SLF001
-    for _ in range(4):
+    for engine in ("codex", "claude"):
+        await manager._start_until_initialized(engine, "始める")  # noqa: SLF001
+    for _ in range(2):
         await manager._deliver_message("conversation", "続ける")  # noqa: SLF001
-    assert [_NAME in prompt for prompt in prompts] == [True, True, True, False]
+    assert [prompt.count(_NAME) for prompt in prompts] == [1, 1, 1, 1]
