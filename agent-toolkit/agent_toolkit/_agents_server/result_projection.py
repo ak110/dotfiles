@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any, NotRequired, TypedDict
 
 from agent_toolkit._agents_server import logging_config, turn_state
-from agent_toolkit._common import delivery_class, runtime_inserted, session_registry, task_documents
+from agent_toolkit._common import delivery_class, display_time, runtime_inserted, session_registry, task_documents
 from agent_toolkit._common.diagnostic_redaction import redact_diagnostic_values
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.output_policy import guidance_text, guidance_variant, has_read_review_guidance
@@ -353,13 +353,7 @@ def action_detail(payload: Any, exclude: tuple[str, ...] = ()) -> str:
 
 
 def elapsed_seconds(value: str | None) -> int | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        timestamp = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if timestamp.utcoffset() is None:
+    if (timestamp := display_time.parse_aware(value)) is None:
         return None
     return max(0, int((datetime.datetime.now(datetime.UTC) - timestamp).total_seconds()))
 

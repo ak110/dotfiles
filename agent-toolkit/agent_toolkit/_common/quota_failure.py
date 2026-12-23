@@ -11,10 +11,11 @@ process-loopのスーパーバイザーはそのどちらか（なければ`erro
 from __future__ import annotations
 
 import dataclasses
-import datetime
 import re
 from collections.abc import Mapping
 from typing import Final, Literal, NotRequired, TypedDict, cast
+
+from agent_toolkit._common import display_time
 
 USAGE_LIMIT: Final = "usage_limit"
 """利用上限（Claudeの5時間・週次の枠、Codexの`usageLimitExceeded`）。  pyfltr: allow-comment"""
@@ -365,10 +366,5 @@ def _text(value: object) -> str | None:
 
 
 def _epoch(stamp: str | None) -> float | None:
-    if stamp is None:
-        return None
-    try:
-        parsed = datetime.datetime.fromisoformat(stamp)
-    except ValueError:
-        return None
-    return parsed.timestamp() if parsed.tzinfo is not None else None
+    parsed = display_time.parse_aware(stamp)
+    return None if parsed is None else parsed.timestamp()

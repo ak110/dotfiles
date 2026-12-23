@@ -21,7 +21,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import peer_sessions
 from agent_toolkit._atk.loop import supervisor_lines
-from agent_toolkit._common import session_cost, session_record_paths
+from agent_toolkit._common import display_time, session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
 from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
 from wi_stage_costs_history import historical_records
@@ -244,16 +244,6 @@ def _non_cache(tokens: dict[str, int]) -> int:
     return _total(tokens) - int(tokens.get("cache_read_input_tokens", 0))
 
 
-def _parse_time(value: object) -> datetime.datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
-
-
 def _iso(value: datetime.datetime | None) -> str | None:
     return None if value is None else value.astimezone().isoformat()
 
@@ -305,7 +295,7 @@ def load_registry(state_dir: pathlib.Path) -> dict[str, _Session]:
             engine=info.get("engine") if isinstance(info.get("engine"), str) else None,
             role=_LANE_RUN_ROLE if runs_lane else role_of(info.get("task_role"), label),
             label=label,
-            created_at=_parse_time(info.get("created_at")),
+            created_at=display_time.parse_or_utc(info.get("created_at")),
             launcher=launcher if isinstance(launcher, str) else None,
             prompts=prompts,
             successor=successor if isinstance(successor, str) else None,

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import collections.abc
-import io
 import json
 import os
 import pathlib
@@ -18,15 +17,14 @@ import subprocess
 import sys
 
 import pytest
+from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
 
 from pytools._internal.common import format_cli_error
 
 
 def main(argv: collections.abc.Sequence[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="miseのshim経由でruntimeが解決されることを確かめてpytestを実行する。",
         epilog="pytestには-v -n 0 -p no:cacheproviderを先に渡す。以降のpytest引数は順序を保って渡す。",

@@ -143,149 +143,128 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str], *, st
         print(f"受領時の操作: {user_utterance.CORRECTION_GUIDANCE}")
 
 
-def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
+def _transition(
+    args: argparse.Namespace,
+    private_notes: pathlib.Path,
+    now: datetime.datetime,
+    *,
+    action: str,
+    completed: str,
+    named_options: typing.Callable[[], dict[str, typing.Any]],
+    list_paths: bool = False,
+    lease: _lease.Owner | None = None,
+) -> None:
     if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="adopt")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をadoptedへ移した")
-            for filename in filenames:
-                print(_wi_entries.entry_path(private_notes, filename))
-            _report_user_fields(private_notes, filenames)
-        return
-    args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "adopt")
-    local_worktree = candidate_local_worktree(_single_target_repo(args.target_repo))
-    inbox_with_commit: list[str] = []
-    filenames = transition_entries(
+        filenames = _bulk_transition(args, private_notes, now, action=action, lease=lease)
+        if not filenames:
+            return
+    else:
+        args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, action)
+        inbox_with_commit: list[str] = []
+        filenames = transition_entries(
+            private_notes,
+            action=action,
+            actor_is_agent=is_agent_environment(),
+            filenames=args.filenames,
+            now=now,
+            target_repo=args.target_repo,
+            lease=lease,
+            inbox_with_commit=inbox_with_commit if action == "adopt" else None,
+            **named_options(),
+        )
+        _warn_skipped_processing(inbox_with_commit)
+    if lease is not None:
+        _lease.remember(private_notes, filenames, lease.id)
+    _outcome.report_success(f"{len(filenames)}件を{completed}" + ("" if list_paths else f": {', '.join(filenames)}"))
+    if list_paths:
+        for filename in filenames:
+            print(_wi_entries.entry_path(private_notes, filename))
+    _report_user_fields(private_notes, filenames, starting=action == "start-processing")
+
+
+def _closing_options(args: argparse.Namespace, *, resolve_worktree: bool) -> dict[str, typing.Any]:
+    return {
+        "note": args.note,
+        "commit": args.commit,
+        "local_worktree": candidate_local_worktree(_single_target_repo(args.target_repo)) if resolve_worktree else None,
+        "skip_push": args.skip_push,
+        "answer_dispositions": getattr(args, "answer_dispositions", None),
+        "closing_reply": getattr(args, "reply", None),
+        "force_lease_reason": getattr(args, "force_lease", None),
+    }
+
+
+def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
+    _transition(
+        args,
         private_notes,
+        now,
         action="adopt",
-        actor_is_agent=is_agent_environment(),
-        filenames=args.filenames,
-        now=now,
-        target_repo=args.target_repo,
-        note=args.note,
-        commit=args.commit,
-        local_worktree=local_worktree,
-        skip_push=args.skip_push,
-        inbox_with_commit=inbox_with_commit,
-        answer_dispositions=getattr(args, "answer_dispositions", None),
-        closing_reply=getattr(args, "reply", None),
-        force_lease_reason=getattr(args, "force_lease", None),
+        completed="adoptedへ移した",
+        list_paths=True,
+        named_options=lambda: _closing_options(args, resolve_worktree=True),
     )
-    _warn_skipped_processing(inbox_with_commit)
-    _outcome.report_success(f"{len(filenames)}件をadoptedへ移した")
-    for filename in filenames:
-        print(_wi_entries.entry_path(private_notes, filename))
-    _report_user_fields(private_notes, filenames)
 
 
 def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="reject")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
-            for filename in filenames:
-                print(_wi_entries.entry_path(private_notes, filename))
-            _report_user_fields(private_notes, filenames)
-        return
-    args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "reject")
-    local_worktree = candidate_local_worktree(_single_target_repo(args.target_repo)) if args.commit is not None else None
-    filenames = transition_entries(
+    _transition(
+        args,
         private_notes,
+        now,
         action="reject",
-        actor_is_agent=is_agent_environment(),
-        filenames=args.filenames,
-        now=now,
-        target_repo=args.target_repo,
-        note=args.note,
-        commit=args.commit,
-        state=WI_STATE_INBOX if args.if_inbox else None,
-        local_worktree=local_worktree,
-        skip_push=args.skip_push,
-        answer_dispositions=getattr(args, "answer_dispositions", None),
-        closing_reply=getattr(args, "reply", None),
-        force_lease_reason=getattr(args, "force_lease", None),
+        completed="rejectedへ移した",
+        list_paths=True,
+        named_options=lambda: {
+            **_closing_options(args, resolve_worktree=args.commit is not None),
+            "state": WI_STATE_INBOX if args.if_inbox else None,
+        },
     )
-    _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
-    for filename in filenames:
-        print(_wi_entries.entry_path(private_notes, filename))
-    _report_user_fields(private_notes, filenames)
 
 
 def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
     lease = _lease.acquire(now)
-    if args.all:
-        if _drain.refusing() is not None:
-            raise ValueError(Check.AUTHORITY.explain("process-loopの終了待ちの間は、着手済みのWIだけを名前で指定する"))
-        filenames = _bulk_transition(args, private_notes, now, action="start-processing", lease=lease)
-        if filenames:
-            _lease.remember(private_notes, filenames, lease.id)
-            _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames, starting=True)
-        return
-    args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "start-processing")
+    if args.all and _drain.refusing() is not None:
+        raise ValueError(Check.AUTHORITY.explain("process-loopの終了待ちの間は、着手済みのWIだけを名前で指定する"))
 
     def startable() -> bool:
         _drain.require_startable(private_notes, args.filenames)
         return True
 
-    filenames = transition_entries(
+    _transition(
+        args,
         private_notes,
+        now,
         action="start-processing",
+        completed="processingへ移した",
         lease=lease,
-        actor_is_agent=is_agent_environment(),
-        filenames=args.filenames,
-        now=now,
-        target_repo=args.target_repo,
-        user_instruction=getattr(args, "user_instruction", False),
-        validate_start=startable,
+        named_options=lambda: {"user_instruction": getattr(args, "user_instruction", False), "validate_start": startable},
     )
-    _lease.remember(private_notes, filenames, lease.id)
-    _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
-    _report_user_fields(private_notes, filenames, starting=True)
 
 
 def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="hold")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をholdへ移した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames)
-        return
-    args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "hold")
-    filenames = transition_entries(
+    _transition(
+        args,
         private_notes,
+        now,
         action="hold",
-        filenames=args.filenames,
-        now=now,
-        target_repo=args.target_repo,
-        state=args.state,
-        actor_is_agent=is_agent_environment(),
-        user_instruction=getattr(args, "user_instruction", False),
-        force_lease_reason=getattr(args, "force_lease", None),
+        completed="holdへ移した",
+        named_options=lambda: {
+            "state": args.state,
+            "user_instruction": getattr(args, "user_instruction", False),
+            "force_lease_reason": getattr(args, "force_lease", None),
+        },
     )
-    _outcome.report_success(f"{len(filenames)}件をholdへ移した: {', '.join(filenames)}")
-    _report_user_fields(private_notes, filenames)
 
 
 def cmd_unhold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="unhold")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をholdからinboxへ戻した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames)
-        return
-    args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "unhold")
-    filenames = transition_entries(
+    _transition(
+        args,
         private_notes,
+        now,
         action="unhold",
-        filenames=args.filenames,
-        now=now,
-        target_repo=args.target_repo,
-        actor_is_agent=is_agent_environment(),
-        user_instruction=getattr(args, "user_instruction", False),
+        completed="holdからinboxへ戻した",
+        named_options=lambda: {"user_instruction": getattr(args, "user_instruction", False)},
     )
-    _outcome.report_success(f"{len(filenames)}件をholdからinboxへ戻した: {', '.join(filenames)}")
-    _report_user_fields(private_notes, filenames)
 
 
 def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
@@ -293,28 +272,19 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
 
     保留判定でprocessing化済みの対象を未処理状態へ戻す用途で使う
     （`agent-toolkit:process-wi/SKILL.md`「処理中の取り込みと追加」参照）。
-    位置引数の重複は`_wi_filenames.dedup_positional_filenames`で除去し、除去件数が0より大きい場合は警告する。
     """
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="return-to-inbox")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames)
-        return
-    args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "return-to-inbox")
-    filenames = transition_entries(
+    _transition(
+        args,
         private_notes,
+        now,
         action="return-to-inbox",
-        actor_is_agent=is_agent_environment(),
-        filenames=args.filenames,
-        now=now,
-        target_repo=args.target_repo,
-        state=args.state,
-        cooldown=_cooldown(args),
-        force_lease_reason=getattr(args, "force_lease", None),
+        completed="inboxへ差し戻した",
+        named_options=lambda: {
+            "state": args.state,
+            "cooldown": _cooldown(args),
+            "force_lease_reason": getattr(args, "force_lease", None),
+        },
     )
-    _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
-    _report_user_fields(private_notes, filenames)
 
 
 def cmd_rm(args: argparse.Namespace, private_notes: pathlib.Path) -> None:

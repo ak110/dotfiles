@@ -116,7 +116,8 @@ def test_session_start_carries_no_rule_bodies_and_only_expected_document_referen
         "agent-toolkit:host-codex/SKILL.md",
         str(rules_context.SUBAGENT_PLAYBOOK_PATH),
     }
-    assert plugin_environment.cli_instructions(rules_context.PLUGIN_ROOT) in output
+    announced = plugin_environment.cli_instructions(rules_context.PLUGIN_ROOT) in output
+    assert announced is not (delegated and host == "claude")
 
 
 _DELEGATED_ENVIRONMENTS = [None, ("AGENT_TOOLKIT_DELEGATED_SESSION", "1"), ("AGENT_TOOLKIT_OWNER_SESSION", "owner")]
@@ -165,6 +166,9 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     assert (re.search(r"操作の承認[^。]*AskUserQuestion", output) is not None) == interactive
     assert ("ユーザー向けの本文は最終応答に書いてください" in output) == (host == "claude" and not delegated and without_screen)
     assert output.count(notice_text.DELEGATED_COMPACT_NOTICE) == (1 if delegated and source == "compact" else 0)
+    # 組み込みの子はシステムプロンプトで受け取らないため、SessionStartで届ける。  # pyfltr: allow-comment
+    in_system_prompt = host == "claude" and environment is not None and agent_id is None
+    assert ("起動部分: " in output) is not in_system_prompt
     if delegated:
         assert rules_context.ENTRY_START_NOTICE not in output
         assert rules_context.ENTRY_COMPACT_NOTICE not in output

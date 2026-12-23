@@ -1,7 +1,6 @@
 #!/usr/bin/env -S uv run --frozen python
 import argparse
 import dataclasses
-import io
 import json
 import os
 import stat
@@ -11,7 +10,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Literal
 
-from agent_toolkit._atk import lane_cleanup
+from agent_toolkit._atk import lane_cleanup, outcome
 from agent_toolkit._common.rejection import Check
 
 from pytools._internal import antigravity_plugin, codex_plugin_manifests, common
@@ -423,7 +422,5 @@ def _print_status(target: PluginTarget, current: str, base: str, base_ref: str, 
 
 
 if __name__ == "__main__":
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     sys.exit(main())

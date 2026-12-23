@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import io
 import math
 import os
 import pathlib
@@ -15,6 +14,7 @@ from collections.abc import Sequence
 lazy import asyncio
 
 lazy import psutil
+lazy from agent_toolkit._atk import outcome
 lazy from agent_toolkit._common import process_identity, process_tree, startup_features
 
 from pytools._internal import codex_runtime
@@ -223,9 +223,7 @@ async def _run(binary: pathlib.Path, arguments: list[str], *, timeout: float, fu
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     arguments = list(sys.argv[1:] if argv is None else argv)
     full_index = 0
     if arguments[:2] in (["--config", "model_reasoning_effort=medium"], ["--config", "model_reasoning_effort=xhigh"]):

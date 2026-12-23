@@ -1,5 +1,7 @@
 """非同期起動の識別子収集。"""
 
+from collections.abc import Iterator
+
 lazy from agent_toolkit._hooks.background_tasks_constants import (
     _AGENT_ASYNC_LAUNCH_MARKER,
     _AGENT_ASYNC_LAUNCH_STATUS,
@@ -109,28 +111,29 @@ def background_task_id_from_notice(value: object) -> str | None:
     return None
 
 
-def _collect_task_id_tool_use_ids(entries: list[dict], *, include_sidechain: bool = False) -> dict[str, set[str]]:
-    result: dict[str, set[str]] = {}
+def _tool_results(entries: list[dict], id_key: str, *, include_sidechain: bool) -> Iterator[tuple[str, str | None]]:
     for entry in entries:
-        if entry.get("type") != "user" or not entry_in_scan_scope(
-            entry,
-            include_sidechain=include_sidechain,
-        ):
+        if entry.get("type") != "user" or not entry_in_scan_scope(entry, include_sidechain=include_sidechain):
             continue
         tool_use_result = entry.get("toolUseResult")
-        if not isinstance(tool_use_result, dict):
-            continue
-        agent_id = tool_use_result.get("agentId")
-        if not isinstance(agent_id, str) or not agent_id:
-            continue
         message = entry.get("message")
-        if not isinstance(message, dict):
+        if not isinstance(tool_use_result, dict) or not isinstance(message, dict):
             continue
-        tool_use_id = extract_tool_result_id(message)
-        if tool_use_id is None:
-            continue
-        result.setdefault(agent_id, set()).add(tool_use_id)
+        identifier = tool_use_result.get(id_key)
+        if isinstance(identifier, str) and identifier:
+            yield identifier, extract_tool_result_id(message)
+
+
+def _tool_use_ids_by(entries: list[dict], id_key: str, *, include_sidechain: bool) -> dict[str, set[str]]:
+    result: dict[str, set[str]] = {}
+    for identifier, tool_use_id in _tool_results(entries, id_key, include_sidechain=include_sidechain):
+        if tool_use_id is not None:
+            result.setdefault(identifier, set()).add(tool_use_id)
     return result
+
+
+def _collect_task_id_tool_use_ids(entries: list[dict], *, include_sidechain: bool = False) -> dict[str, set[str]]:
+    return _tool_use_ids_by(entries, "agentId", include_sidechain=include_sidechain)
 
 
 def collect_background_task_id_tool_use_ids(
@@ -138,26 +141,7 @@ def collect_background_task_id_tool_use_ids(
     *,
     include_sidechain: bool = False,
 ) -> dict[str, set[str]]:
-    result: dict[str, set[str]] = {}
-    for entry in entries:
-        if entry.get("type") != "user" or not entry_in_scan_scope(
-            entry,
-            include_sidechain=include_sidechain,
-        ):
-            continue
-        tool_use_result = entry.get("toolUseResult")
-        if not isinstance(tool_use_result, dict):
-            continue
-        task_id = tool_use_result.get("backgroundTaskId")
-        if not isinstance(task_id, str) or not task_id:
-            continue
-        message = entry.get("message")
-        if not isinstance(message, dict):
-            continue
-        tool_use_id = extract_tool_result_id(message)
-        if tool_use_id is not None:
-            result.setdefault(task_id, set()).add(tool_use_id)
-    return result
+    return _tool_use_ids_by(entries, "backgroundTaskId", include_sidechain=include_sidechain)
 
 
 def _collect_monitor_task_ids(entries: list[dict], *, include_sidechain: bool = False) -> set[str]:
@@ -188,26 +172,8 @@ def _collect_monitor_task_ids(entries: list[dict], *, include_sidechain: bool = 
 
     monitor_task_ids: set[str] = set()
     non_monitor_task_ids: set[str] = set()
-    for entry in entries:
-        if entry.get("type") != "user" or not entry_in_scan_scope(
-            entry,
-            include_sidechain=include_sidechain,
-        ):
-            continue
-        tool_use_result = entry.get("toolUseResult")
-        if not isinstance(tool_use_result, dict):
-            continue
-        task_id = tool_use_result.get("taskId")
-        if not isinstance(task_id, str) or not task_id:
-            continue
-        message = entry.get("message")
-        if not isinstance(message, dict):
-            continue
-        tool_use_id = extract_tool_result_id(message)
-        if tool_use_id is not None and tool_use_id in monitor_tool_use_ids:
-            monitor_task_ids.add(task_id)
-        else:
-            non_monitor_task_ids.add(task_id)
+    for task_id, tool_use_id in _tool_results(entries, "taskId", include_sidechain=include_sidechain):
+        (monitor_task_ids if tool_use_id in monitor_tool_use_ids else non_monitor_task_ids).add(task_id)
     return monitor_task_ids - non_monitor_task_ids
 
 
