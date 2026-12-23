@@ -23,6 +23,7 @@
 | 公開インターフェースを新設した（起動の要否は`agent-toolkit:exec-review/SKILL.md`「起動と受領確認」で決める） | `agent-toolkit:delegate/roles/usage-trial.parent.md` |
 | ユーザーだけが決める事項が出た | `agent-toolkit:confirm-with-user/SKILL.md` |
 | 差し戻し・途中成果・`延期adopt`・処置しないWIがある | `agent-toolkit:process-wi/references/integration.md`「AWI終了区分」 |
+| `merge_branch`を持つマージ用AWIを取り込む | `agent-toolkit:process-wi/references/integration.md`「マージ用AWIの処理」 |
 | 履歴を書き換える | `agent-toolkit:commit-changes/SKILL.md` |
 
 ## 着手と詳細化
@@ -30,9 +31,10 @@
 1. 計画の前（計画を省く時は実装の前）に、未処置のWIを`atk wi start-processing <WI>...`で引き継ぎ、`atk wi show <WI>`で最新の本文を読む。
    `inbox`のままなら`atk wi list`で待ち（冷却期限、未回答のUWI、別リポジトリの先行）を確かめる。
    待ちがあれば着手せず、割り当てに残して理由を委譲元へ伝える。
-2. 方針確認の対象（エージェントが範囲を具体化した、エンドユーザーの観測する挙動の変更）は、方針の合意まで詳細化・分割・実装に進まない。
+2. 方針確認の対象は、方針の合意まで詳細化・分割・実装に進まない。
+   `confirm_plan: true`のWIは内容によらず対象で、印がなくても、エンドユーザーの観測する挙動の変更の範囲をエージェントが具体化したWIは対象になる（除く条件は`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）。
    未詳細化のWIは現物を調べ、`atk wi edit <WI> --detail --body-file <原稿>`で保存する。
-   保存前の独立検収（`wi-draft-review`）は、同書「直接起草と独立した検収の選択」に当たる時に通す。
+   保存前の独立検収（`wi-draft-review`）は、`agent-toolkit:draft-wi/SKILL.md`「直接起草と独立した検収の選択」に当たる時に通す。
 3. `plan_ready`を報告し、返事を待たずに進む（実装のない計画は統合へ進む）。
 
 ### 複数のWIの一覧を作る時
