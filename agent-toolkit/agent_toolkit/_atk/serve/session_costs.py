@@ -107,6 +107,9 @@ class FamilyCostCache:
         self.request_prices(entry["cost"])
         return entry["cost"]
 
+    def public_prices(self) -> public_model_prices.Prices:
+        return self._prices.current()
+
     def request_prices(self, cost: dict[str, typing.Any]) -> None:
         """単価不明のモデルがあれば公開の単価を背景で取り直し、増えた後の`get`は古い費用を返さない。  pyfltr: allow-comment"""
         self._prices.request(cost.get("unknown_models") or ())
