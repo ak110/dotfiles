@@ -1,5 +1,5 @@
 ---
-verified-digest: 0b3698f4611e80332471f11e1ab4ab2d36b81e432b9805f6e4005ff9fe044db7
+verified-digest: 26d1cacaddcce63acdf3081f791b62bed86bfcdd3bb10d10fbfcc1d28e826fb0
 name: runner-agent-interleavings
 user-invocable: false
 description: >
@@ -55,6 +55,7 @@ AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS=all uv run --frozen pytest -n0 -s agent
   `begin_run`は前の`run_id`を確かめないため、二重の引き受けは担当のOSロックが防ぐ。
 - 候補の枠切れなどで失敗した交代と、続けて失敗した担当・落ちている間に中断した担当の交代と追送は、`runner_client_test.py`が扱う。
 - 常駐（`steward.py`）の起動、資格情報を渡すための直接の起動、起動・操作する側（`runner_client.py`）は、`runner_client_test.py`・`runner_client_delivery_test.py`・`steward_test.py`が扱う。
+- 起動枠を待つ間と、会話を開き直す間に届く中断は、`runner_admission_test.py`が扱う（この検査は枠の上限を使わない）。
 
 ## 性質と害
 

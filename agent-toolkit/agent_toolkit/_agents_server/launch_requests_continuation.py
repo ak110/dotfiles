@@ -145,6 +145,11 @@ def continuation_prompt(
         ):
             _check_review_responses(launch_prompt, documents[0], None, cwd)
         return text
+    if prompt is not None:
+        # 呼び出し側で組み立てた本文を、担当のプロセスがもう一度確かめる。補足は入力の行でない。  # pyfltr: allow-comment
+        named, boundary, attached = text.partition(_SUPPLEMENT_BOUNDARY)
+        if boundary:
+            lines, supplement = named.strip().splitlines(), attached
     minimal_form = json.dumps(
         {"instruction": contract.instruction, "extra_params": {name: f"<{name}>" for name in contract.required}},
         ensure_ascii=False,
