@@ -60,7 +60,8 @@
 
 ## UI/UXレビューの判定
 
-参考: `agent-basics:review-standards/references/reviewer-ui-ux.md`
+参考資料: [Impeccableのユーザビリティ確認](https://github.com/pbakaus/impeccable/blob/5e745ace7e151feb2a93d360d0281fe39448b857/skill/reference/critique.md)を日本語へ翻訳・再構成した。
+Apache License 2.0の著作権・許諾表示は[第三者表示](../../../THIRD-PARTY-NOTICES.md)を参照。
 
 1. 実装者の説明より先に原要求と画面方針から使う人の像・代表作業・初期データ・表示環境を決める。
    使う人の像が未定なら不足を返す。

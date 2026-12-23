@@ -1,14 +1,9 @@
 ---
 name: improve-agent-readiness
 description: >
-  プロジェクト全体が、エージェントにとって誤りを入れにくく、入れてもすぐ気付ける状態かを点検し、不足を改善する時と、
-  新しいプロジェクトの足回りを決める時に起動する。
-  「このコードベースでエージェントが間違えにくくして」「agent readinessを上げて」などの依頼を受けた時も起動する。
-  普段の作業の途中で次の出来事に出会った時も起動し、該当する層だけを読む:
-  同じ誤りやレビューの指摘が繰り返された、検査や試験が目安を超えて遅い、環境の準備に手作業が要った、
-  変更を操作で確かめる手段が無かった、手本にした既存の書き方が正規でないか同じ実装が複数あった、ライブラリで済む処理の自作があった、置き場所をパスから決められなかった、
-  開始文書へ規則を文章で足そうとしている、秘匿値や脆弱な依存を手作業で見つけた、試験やCIの結果が再実行で変わった。
-  1つの層の作業（履歴からの再発防止、重要経路の固定、形式検証、verifyスキルの生成）と1件の不具合は、各スキルとbugfixが扱う。
+  プロジェクト全体を、エージェントが誤りを入れにくく、入れてもすぐ気付ける状態へ点検・改善する時と、新しいプロジェクトの足回りを決める時に起動する。
+  「このコードベースでエージェントが間違えにくくして」「agent readinessを上げて」などの依頼を受けた時も使う。
+  作業中に、同じ誤りや指摘の反復、遅い検査、手作業の準備や秘匿値の発見、非正規の手本や重複、開始文書への規則の追加、再実行で変わる試験結果に出会った時も使う。
 ---
 
 # エージェントが作業しやすいプロジェクト
@@ -28,7 +23,7 @@ description: >
 5. **実行時**: assertion・不変条件で失敗を隠さず、乱数・時刻・順序固定で結果が揺れず、運用サービスではログ・トレースから失敗区間をたどれる。
    基準は`agent-basics:coding-standards`、`agent-basics:design-standards/references/runtime-services.md`、`agent-basics:testing-standards`である。
 6. **フィードバックループと開発環境**: 1コマンドで環境準備と手元/CI共通検査が速く動き、副作用のない隔離環境と実操作検証手順がある。
-   基準は`agent-basics:testing-standards/references/testing.md`「変異試験と速度の例」、`agent-basics:check-execution`、`agent-basics:verify-skill`である。
+   基準は`agent-basics:testing-standards/SKILL.md`「速度・網羅範囲の継続管理・private関数・簡潔さ」、`agent-basics:check-execution`、`agent-basics:verify-skill`である。
 7. **エージェント向け文書**: 常時読込文書は短くコマンド・完了条件・資料の所在を指し、強制手段も判断理由もない規則が機械検査化または削除されている（基準: `agent-basics:agent-document-standards`）。
 8. **セキュリティ**: 秘匿値混入（公開リポジトリではpush前に検出）と依存パッケージの既知脆弱性を変更時点で検出できる（基準: `agent-basics:coding-standards/references/dependencies.md`「既存依存の見直しと脆弱性監査」）。
 

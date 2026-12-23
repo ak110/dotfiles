@@ -14,6 +14,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _hold_route,
     _observe_screen_requests,
     _open_filters,
+    _wait_connected,
     _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -82,7 +83,7 @@ async def test_manual_sync_stays_busy_until_entries_render(browser_harness: _Bro
     """一覧の新着が描画されるまで同期ボタンと結果表示を完了させない。"""
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
     (_entry_path(browser_harness.root, "delayed-sync.md")).write_text(
         "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n遅延した同期結果\n",

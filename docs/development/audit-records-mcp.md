@@ -27,7 +27,7 @@ v2.1.296: Changed the default limit on MCP tool descriptions sent up front and o
 再検証は同じコマンドで後続のバージョンのリリースノートからMCPの説明とinstructionsの上限の変更項目を探し、公式MCPガイドの「For MCP server authors」と比べる。
 値が変わった場合は同書の「ホスト固有の条件」、`tool_descriptions.py`の`START_DESCRIPTION`直前のコメントと説明長のテストを改める。
 
-## agent-basics/skills/design-standards/references/mcp-server-design.md：MCPサーバーの設計指針の仕様資料：2026年10月29日
+## agent-basics/skills/design-standards/references/runtime-services.md：一次資料：2026年10月29日
 
 2026年10月29日、公式マーケットプレイス`anthropics/claude-plugins-official`の複製`~/.claude/plugins/marketplaces/claude-plugins-official/`から`mcp-server-dev`の資料を読んだ。
 複製のコミットは、同ディレクトリの`.gcs-sha`が`f8c5e7a1dcb71b10cb74586224b5401f3de5db28`、`~/.claude/plugins/known_marketplaces.json`の`lastUpdated`が`2026-10-29T07:27:00.345Z`である。

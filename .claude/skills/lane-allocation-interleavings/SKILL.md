@@ -16,7 +16,7 @@ description: >
 `agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py`は有界の網羅検査である。
 実際の`lane_create.create`・`lane_integration.integrate`・`lane_cleanup.cleanup`と実Gitで、2つの主体の手順の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
-検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 `scripts/integration_turn_interleaving_test.py`は、レーンがCI全体と統合を1本ずつ通す順番（`scripts/integration_turn.py`）を確かめる、もう1つの網羅検査である。
 重要経路の一覧`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
 
@@ -32,10 +32,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
   2行目は、環境変数なしで、通常の試験とCIでも動く。
   次の3項目は1行目について述べる。
 - 変数がないときは全シナリオが`skip`になる。
-  割当・統合・回収の13シナリオは計155通りで約53秒（2026年12月20日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
-- 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
-  ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
-  ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
+  シナリオごとに実Gitの作業ツリーを作り直すため約1分かかり、通常の試験から外している。
 - 出力はシナリオごとに、順序の数、所要、主体ごとの結果（作成・再利用・拒否・回収・保持・統合の相、未統合のcommitの有無）の分布、違反した性質、性質ごとの最初の反例（主体と手順の列）である。
 - 既知の誤りの版は`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT=conversation-owner`を足して実行する（下の「検査が働く証拠」）。
 
@@ -95,7 +92,6 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 ## 性質と害
 
 性質は、`docs/development/design-lanes.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
-代表AWI（20261207-114819-001.md、20261207-014301-001.md）の完成条件も根拠にした。
 
 | 性質 | 破れたときの害 | シナリオ |
 | --- | --- | --- |
@@ -114,7 +110,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 | 性質13: 順番を持つレーンがなければ、先頭で待つレーンが順番を得る | 途中で終わった担当の順番が残り、統合が止まる | 同上 |
 | 停止: どの順序でも、すべての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | すべて |
 
-## シナリオと結果
+## シナリオと範囲外
 
 全シナリオで違反はない。
 次は検査していないか、列挙の外で試験が確かめる。
@@ -145,44 +141,41 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
   `released_delegate_leftovers`と`_orphaned_executors`の区分は試験で確かめていない。
 - 回収した登録の集計（統合の組の識別、共有登録の分離、回収の中断と再試行、強制解放と24時間の保持）は`retired_lane_metrics_test.py`で確かめる。
 
-| シナリオ | 主体 | 順序 | 結果の分布 |
-| --- | --- | --- | --- |
-| `limit`（上限1） | A: `lane-<X>`を`--wi X`で作成、B: `lane-<Y>`を`--wi Y`で作成 | 4通り | どちらか一方だけが作成 |
-| `same-wi`（上限2） | A: `lane-<X>`を`--wi X`、B: `lane-<Y>`を`--wi Y --wi X`で作成 | 6通り | どちらか一方だけが作成 |
-| `reuse-vs-delete` | 開始HEADのままの`lane-<X>`（Aが作成、WIは未処置）を、Aが同じ割当識別子で再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
-| `partial-reuse-vs-delete` | `--wi X --wi Y`の`lane-<X>`で、Xだけを統合・最終化した枠を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
-| `handover` | Aが作り全WIを統合・最終化した`lane-<X>`を、BとCが並行して通常回収 | 6通り | どちらか一方だけが回収 |
-| `handover-early` | 同上で、BとCが送信の引き渡し後に早期回収 | 6通り | どちらか一方だけが回収 |
-| `handover-leased` | `handover`と同じ通常回収で、XのリースをAが持つ | 6通り | 両方とも保持 |
-| `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 3通り | 統合の後の回収 2通り、回収の判定が先で保持 1通り |
-| `integrate-vs-publish` | `integrate-vs-delete`と同じ統合と並行して、Bが統合先の先端を読んで公開前の照合を行う | 91通り | 採用の後の照合が通る 33通り、統合前・採用前・候補が古い照合を拒否 58通り |
-| `failed-reuse-vs-create` | `--wi X --wi Y`でXだけを統合・最終化し、branchが統合先より先行した`lane-<X>`を、Aが`--wi Z`で再開して早送りで失敗し、Bが`lane-<Y>`を`--wi Z`で作成 | 4通り | Aは拒否、Bの作成 3通り、Aが先に保存したZのためBも拒否 1通り（Aの失敗後の再実行で作成できる） |
-| `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 3通り | 再利用・commit・保持 2通り、回収の後にAが新しく作成 1通り |
-| `start-vs-elsewhere` | Aが`lane-<X>`を`--wi X --wi Y`で作成し、別の場所のCが、割り当ての登録を見ずにXへ着手 | 3通り | Cの着手が先で、AはXを外してYだけで作成 2通り、Aの着手が先でCは拒否 1通り |
-| `discard-vs-create` | Aが作った`lane-<X>`（X）を、Aが`--discard`で回収し、Bが`lane-<Y>`を`--wi X`で作成 | 9通り | Aの回収とBの作成 3通り、Aの回収だけでBは拒否 6通り（Xは`inbox`へ戻り、Bの再実行で作成できる） |
+| シナリオ | 主体 | 結果 |
+| --- | --- | --- |
+| `limit`（上限1） | A: `lane-<X>`を`--wi X`で作成、B: `lane-<Y>`を`--wi Y`で作成 | どちらか一方だけが作成 |
+| `same-wi`（上限2） | A: `lane-<X>`を`--wi X`、B: `lane-<Y>`を`--wi Y --wi X`で作成 | どちらか一方だけが作成 |
+| `reuse-vs-delete` | 開始HEADのままの`lane-<X>`（Aが作成、WIは未処置）を、Aが同じ割当識別子で再利用して未commitの変更を書いてcommitし、Bが回収 | 再利用・commit・保持 |
+| `partial-reuse-vs-delete` | `--wi X --wi Y`の`lane-<X>`で、Xだけを統合・最終化した枠を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 再利用・commit・保持 |
+| `handover` | Aが作り全WIを統合・最終化した`lane-<X>`を、BとCが並行して通常回収 | どちらか一方だけが回収 |
+| `handover-early` | 同上で、BとCが送信の引き渡し後に早期回収 | どちらか一方だけが回収 |
+| `handover-leased` | `handover`と同じ通常回収で、XのリースをAが持つ | 両方とも保持 |
+| `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 統合の後の回収か、回収の判定が先で保持 |
+| `integrate-vs-publish` | `integrate-vs-delete`と同じ統合と並行して、Bが統合先の先端を読んで公開前の照合を行う | 採用の後の照合だけが通り、統合前・採用前・候補が古い照合を拒否 |
+| `failed-reuse-vs-create` | `--wi X --wi Y`でXだけを統合・最終化し、branchが統合先より先行した`lane-<X>`を、Aが`--wi Z`で再開して早送りで失敗し、Bが`lane-<Y>`を`--wi Z`で作成 | Aは拒否、Bは作成。Aが先にZを保存した順序ではBも拒否（Aの失敗後の再実行で作成できる） |
+| `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 再利用・commit・保持か、回収の後にAが新しく作成 |
+| `start-vs-elsewhere` | Aが`lane-<X>`を`--wi X --wi Y`で作成し、別の場所のCが、割り当ての登録を見ずにXへ着手 | Cの着手が先ならAはXを外してYだけで作成、Aの着手が先ならCは拒否 |
+| `discard-vs-create` | Aが作った`lane-<X>`（X）を、Aが`--discard`で回収し、Bが`lane-<Y>`を`--wi X`で作成 | Aの回収とBの作成か、Aの回収だけでBは拒否（Xは`inbox`へ戻り、Bの再実行で作成できる） |
 
 検査の場所には終了待ちの記録がなく、終了待ちの間の拒否は通らない。
 拒否する組は`agent-toolkit/agent_toolkit/_atk/loop/drain_test.py`で直接確かめる。
 
 ## 検査が働く証拠
 
-変異の適用と、対象か検査を変えた時の確認・登録は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
-
 変異は、変数`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
 - `conversation-owner`: `lane_records.processing_wis`を、操作する会話がレーンを作った会話と違えば保持の理由を返す版（持ち主を作った会話のIDで判定する版）へ差し替える。
   期待する失敗は、`handover`で本書「性質と害」の性質5が破れる（BもCも回収できない）ことである。
-  通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲（`AGENT_TOOLKIT_LANE_INTERLEAVINGS=all`）で`handover`だけを実行する（共有枠の待ちを除いて約2秒、2026年12月13日、Linux）。
+  通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲（`AGENT_TOOLKIT_LANE_INTERLEAVINGS=all`）で`handover`だけを実行する。
 - `publication-ignores-state`: `lane_publication._settlement`を、WIの状態と記録を読まずに全て採用済みとする版へ差し替える。
   期待する失敗は、`integrate-vs-publish`で性質6が破れる（採用の前の照合が通る）ことである。
-  `integrate-vs-publish`だけを実行する（約38秒、2026年12月17日、Linux）。
+  `integrate-vs-publish`だけを実行する。
 - `claim-ignores-holder`: `lane_records.foreign_holders`を、別の会話や場所の所有を返さない版へ差し替える。
   期待する失敗は、`start-vs-elsewhere`で性質7が破れる（別の場所が処理中のWIを割り当てに残す）ことである。
-  `start-vs-elsewhere`だけを実行する（約2秒、2026年12月20日、Linux）。
+  `start-vs-elsewhere`だけを実行する。
 - `discard-keeps-started`: `lane_claims.release`を、何も戻さない版へ差し替える。
   期待する失敗は、`discard-vs-create`で性質7が破れる（回収した割り当てのWIが処理中のまま残る）ことである。
-  `discard-vs-create`だけを実行する（約5秒、2026年12月20日、Linux）。
-
+  `discard-vs-create`だけを実行する。
 - `claim-local`: 初回登録後に共有先を無視し自分の場所を返すと、`claim`で性質8が破れる。
 - `stale-publisher`: 移転後も旧担当を返すと、`move`で性質9が破れる。
 - `partial-group`: 不足を常に空とすると、`group`で性質10が破れる。
@@ -190,18 +183,15 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 - `fix-keeps-turn`: 候補を直したレーンにも順番を残すと、性質13が破れる（変数は同上）。
 - `newcomer-goes-first`: 前にいるレーンの数を常に0とすると、性質11が破れる（変数は同上）。
 
-## 欠陥と検証の誤りの区別
+## 反例の読み方
 
-反例の扱いは、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 反例の各行は、主体と、その主体が止まった手順の名前である。
 手順の名前は、`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`write`、`commit`と、WIの状態を扱う`read-queue`、`start-processing`、`return-to-inbox`、`start-elsewhere`である。
 統合の順番の反例は`lane-01:enter → lane-02:enter`の形で、`enter`（並ぶか確かめる）、`integrate`（統合）、`fail`（CIの失敗）、`block`（`blocked`の報告）、`fix`（候補の直し）、`die`（担当の終了）を使う。
-検査の枠組みは`_World`である。
 起こらない手順がある時に疑う検査の枠組みは、統合の順番では`_World`、ほかは`_instrument`の差し替え、`_restore`の作り直し、前提である。
 
 ## 追従
 
-- 対象変更後の追従は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 - 登録・排他・Gitの状態へ新しい読み書きの経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
 - 新しい回収・作成の経路（`atk lane recover`の再開、`--integration-worktree`の作成など）を性質の範囲へ入れるときは、シナリオを足し、上の変異で反例が出ることを確かめる。

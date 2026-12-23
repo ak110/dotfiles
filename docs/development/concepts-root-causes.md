@@ -83,6 +83,6 @@
 
 規範（基準、規約、手順）を足す変更では、dotfiles自身と姉妹プロジェクトの既存の成果物も併せて点検し、見つけた違反を直す。
 点検の目標や手法の候補を足す変更も対象とする。
-`agent-basics:quality-principles/SKILL.md`「9つの原則」の原則9と、`.claude/skills/edit-dotfiles-norms/SKILL.md`「3つの追従」「工程と担当」に従う。
+`agent-basics:quality-principles/SKILL.md`「9つの原則」の原則9と、`.claude/skills/edit-dotfiles-norms/SKILL.md`「品質基準を変えた時の規範の追従」に従う。
 dotfilesの違反は原則として同じ変更で直す。
 姉妹プロジェクトは統合前に追従の要否を判定し、必要な修正は各プロジェクトの追従AWIで行う。

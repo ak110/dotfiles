@@ -306,17 +306,15 @@ def test_snapshot_counts_long_formal_review_originals(tmp_path, monkeypatch, pro
     readers = {"files": {f"docs/{i:04}.md": {"sessions": ["reviewer"]} for i in range(600)}, "external": {}}
     base = _return_body()
     if problem == "missing":
-        base = base.replace(f"レビュー開始時点: {HEAD}\n", "")
+        base = base.replace("再レビュー: 不要", "再レビューの要否: 不要")
     elif problem == "wrong-head":
         base = base.replace(f"レビューHEAD: {HEAD}", f"レビューHEAD: {'b' * 40}")
     body = base.replace("レビュー開始時点:", f"読者別探索: {json.dumps(readers)}\nレビュー開始時点:", 1)
     if problem == "duplicate":
         body += f"\nレビューHEAD: {HEAD}"
-    if problem == "missing":
-        body = f"読者別探索: {json.dumps(readers)}\n{body}"
     if problem != "unreadable":
         long.write_text(body, encoding="utf-8")
-        assert body.encode().index("再レビュー:".encode()) > 16 * 1024
+        assert body.encode().index("再レビュー".encode()) > 16 * 1024
     formal = _review_session(2)
     formal["final_responses"] = [[n, f"状態: completed\n正式原本: {path}"] for n, path in enumerate((short, long), 1)]
 
@@ -369,7 +367,7 @@ def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, 
     for incomplete in [
         f"レビューHEAD: {HEAD}\n未解決の指摘数: 0",
         _return_body() + "\n続行できない区分: 対象がない",
-        _return_body().replace("レビュー開始時点:", "別の欄:"),
+        _return_body().replace("再レビュー:", "別の欄:"),
     ]:
         if file_result:
             original.write_text(incomplete, encoding="utf-8")

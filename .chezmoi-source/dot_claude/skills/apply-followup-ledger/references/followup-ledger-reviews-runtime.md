@@ -59,7 +59,7 @@
 - 検索の目安: 自動試験と試験用ヘルパーで、同じ項目の「当てはまる条件」にある呼出回数の語を探す
 - 当てはまる条件: 自動試験に、呼出回数（`call_count`、`toHaveBeenCalledTimes`、`vi.getTimerCount()`など）の検証がある
 - 適用方法: 外部コマンドの起動回数、再試行回数、キャッシュ、資源の解放など公開契約の回数は残し、機能の結果の検証と同じ試験に混ざった内部の回数は独立した性能契約の試験へ分けるか外す
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/testing-standards/references/testing-design.md`
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/testing-standards/references/test-scope.md`
 - 適用済みの見分け方: 呼出回数の検証が、公開契約の回数か、名前と説明に性能契約と書いた独立の試験にだけある
 
 ## 時刻に依存する試験へ基準時刻を渡す

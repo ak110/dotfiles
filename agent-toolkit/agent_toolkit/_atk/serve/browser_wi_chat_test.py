@@ -14,7 +14,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _browser_harness_fixture,
     _screen_harness_fixture,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, _BrowserHarness, _wait_connected  # noqa: F401
 from agent_toolkit._testing.serve_browser_wi_support import (
     _entry_path,
     _set_entry_state,
@@ -59,7 +59,7 @@ async def _open(harness: _BrowserHarness, path: pathlib.Path, *, waiting: bool =
     await page.goto(harness.base_url + "/")
     if waiting:
         await page.get_by_role("radio", name="判断待ち", exact=True).check()
-    await _expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _wait_connected(page)
     await page.locator(f'.entry-select[data-key="{path.name}"]').click()
     detail = page.locator("#detail-dialog")
     await _expect(detail.locator("#detail-filename")).to_have_text(path.name)

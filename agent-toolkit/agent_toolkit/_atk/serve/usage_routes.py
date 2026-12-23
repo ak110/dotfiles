@@ -321,8 +321,8 @@ def register_usage_routes(app: quart.Quart) -> None:
                 "pending": entry.value is None
                 and entry.failures < 3
                 and not isinstance(entry.error, settings_routes._ReadOnlyUnsupported),
-                "legacy": isinstance(entry.error, settings_routes._ReadOnlyUnsupported),
-                "error": settings_routes._read_failure_reason(entry.error) if entry.error else None,
+                "legacy": isinstance(entry.shown_error, settings_routes._ReadOnlyUnsupported),
+                "error": settings_routes._read_failure_reason(entry.shown_error) if entry.shown_error else None,
             }
         display["remote_budgets"] = remote_budgets
         snapshot = dict(store.get("budget").value or {})
