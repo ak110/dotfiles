@@ -26,20 +26,6 @@ export function automatedMessage(source: string, kind: string, body: string): st
     : `<atk-auto source="hook" kind="notice">\n${OVER_LIMIT}通知の配送標識が長すぎる。\n</atk-auto>`;
 }
 
-// 可変長の診断や一覧は末尾に置く。上限で省略しても次の操作を残すため。 pyfltr: allow-comment
-export const languageNotices = {
-  unavailable: ({ diagnostic }: { diagnostic: string }) =>
-    automatedMessage("response-language", "warn",
-      "記述言語を判定できず、元の操作を続けた。\n次の操作: 二重実行を防ぐため元の操作は再発行せず、診断を保全して検査スクリプトの配置と終了状態を調べてください。" +
-      "不具合なら agent-basics:bugfix で認可内の配布物・設定を修復し、不要な再操作を避けるため言語検査だけを確かめてください（正常なら修復は不要）。" +
-      "回復結果か、回復できない分の影響・試した手段・再開の条件を伝えてください。" +
-      `\n診断: ${diagnostic}。`),
-  englishInput: () => automatedMessage("response-language", "block",
-    "送信する入力本文を英語主体と判定し、表示を止めた。" +
-    "地の文が日本語主体でも、冒頭が`Now`・`Next`・`Then`などの英語の語で始まる本文は同じ判定になる。" +
-    "内容と引用・入力素材を保ち、説明を日本語で書き直して同じ呼び出しを再発行してください。"),
-};
-
 const COMPACT_RETRY = "圧縮が必要ならcompact_conversationを引数なしで再予約してください。";
 export const compactionRequestNotices = {
   requiresTerminal: "圧縮後の自動再開は、対話画面がある時だけ予約できます。圧縮だけが必要なら`compact_conversation`を引数なしで再実行してください。",
@@ -131,42 +117,6 @@ export function permissionRequestNotice({ requestId, display }: { requestId: str
   const readRequest = JSON.stringify({ action: "get", request_id: requestId });
   const reference = `要求全文は通知の上限を超えた。agents_serverのpermissionsで ${readRequest} を取得し、保留中の要求と既存UWIの回答原文・出所を確認してください。未確認の承認を防ぐため、全文を取得できない場合は確認を進めないでください。\n` + instructions;
   return automatedMessage("permissions-panel", "notice", fitsNotice(inline) ? inline : reference);
-}
-
-export const reportNotices = {
-  missingStatus: ({ lines }: { lines: readonly string[] }) => {
-    const targets = lines.join(" / ").replaceAll("<", "&lt;");
-    const shown = targets.length > 1200 ? targets.slice(0, 1200) + "…" : targets;
-    return automatedMessage("send-to-user", "warn",
-      `次の改善点に\`AWI化ステータス:\`がない: ${shown}\n` +
-      "次の操作: 採らない案は報告に載せず、各項目の行頭に`気付いた改善点:`を置き、同じ行の`AWI化ステータス:`に" +
-      "`済 <WI名>`・`予定 <区分>`・`修正`・`不要 <区分>`のどれかを付けてください。" +
-      "根拠: `agent-toolkit:report-to-user/SKILL.md`「完了報告前の次の一手と改善点の回収」「進捗報告」。");
-  },
-  status: ({ value, categories, form }: { value: "不要" | "予定"; categories: readonly string[]; form: string }) => {
-    const listed = categories.map((name) => `\`${name}\``).join("・");
-    const detail = value === "不要"
-      ? "`見送り`の理由には`作り込み側の候補:`・`見逃し側の候補:`・`比較結論:`をセミコロンで区切って書いてください。"
-      : "";
-    return automatedMessage("send-to-user", "warn",
-      `本文は表示済みである。\`AWI化ステータス: ${value}\`の直後に区分名が無い行がある。` +
-      `以後の該当行は\`AWI化ステータス: ${value} <区分> ${form}\`とし、区分は${listed}から選んでください。${detail}`);
-  },
-  uninvestigated: () => automatedMessage("send-to-user", "warn",
-    "`AWI化ステータス: 不要`の理由が、原因を調べていないことを見送りの根拠にしている箇所がある。本文は表示済みである。" +
-    "担当と処置を決めるために必要な範囲を調べ、該当する理由を調査・処置の結果に基づいて更新してください。"),
-  maskedTime: () => automatedMessage("send-to-user", "warn",
-    "本文は表示済みである。時刻の一部が伏せ字になっている。観測値か、推定と分かる時間帯を示してください。"),
-  incompleteComparison: ({ missing }: { missing: readonly string[] }) => automatedMessage("send-to-user", "warn",
-    `見送り報告の比較項目が空または欠落している: ${missing.join("、")}。` +
-    "同じ報告行に`作り込み側の候補:`・`見逃し側の候補:`・`比較結論:`を、セミコロンで区切って記録してください。"),
-};
-
-export function reportMisdetectionGuidance({ check, deliveryId }: { check: string; deliveryId: string }): string {
-  const claim = JSON.stringify([{ check, reason: "誤検出と判断した理由", delivery_id: deliveryId }]);
-  return `次の操作: 誤検出なら表示済みの本文は再掲せず、次のsend_to_userに \`misdetection=${claim}\` を付けてください。` +
-    "同じ送達に誤検出が複数あれば、それぞれの判定名と送達IDの組を1つのmisdetection配列にまとめてください。" +
-    '次が質問だけなら、質問の前に `message: "…"` とその申告を付けたsend_to_userを1回呼んでください。';
 }
 
 // 本文を次のターンの入力として会話へ投入する。Claude Codeはpluginのpromptを会話がidleになってから実行するため、
