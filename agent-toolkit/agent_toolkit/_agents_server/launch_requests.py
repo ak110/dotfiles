@@ -630,7 +630,7 @@ def builtin_task_prompt(subagent_md_path: str, extra_params: Mapping[str, str], 
     return "\n".join([f"{document}の手順を実行せよ。", *named_input_lines(extra_params)])
 
 
-_HANDOFF_INPUT_NAME = "引き継ぎ記録先"
+_HANDOFF_INPUT_NAME = task_documents.AUTO_PROVIDED_INPUT
 
 _HANDOFF_TEMP_PREFIX = "handoff"
 

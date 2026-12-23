@@ -1,6 +1,7 @@
 import asyncio
 import functools
 import json
+import typing
 import urllib.parse
 from pathlib import Path
 
@@ -313,13 +314,16 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
     await page.set_viewport_size({"width": width, "height": 800})
     links = page.locator(".screen:not([hidden]) nav.app-nav a")
 
-    direct: dict[str, object] = {}
+    direct: dict[str, list[dict[str, typing.Any]]] = {}
     for path in ("/", "/wi-processing-lists", "/agents", "/sessions", "/usage", "/settings"):
         await page.goto(screen_harness.base_url + path)
         await links.first.wait_for(state="visible")
         direct[path] = await links.evaluate_all(_NAV_LINK_METRICS)
     for path, metrics in direct.items():
-        assert metrics == direct["/"], path
+        assert len(metrics) == len(direct["/"]), path
+        for link, reference in zip(metrics, direct["/"], strict=True):
+            # pyfltr: allow-comment エージェントだけは、余白の基準のvwがスクロールバーの幅を除き、0.5px未満ずれる。
+            assert link == {**reference, "x": pytest.approx(reference["x"], abs=0.5)}, path
 
     clicked: dict[str, object] = {}
     await page.goto(screen_harness.base_url + "/")

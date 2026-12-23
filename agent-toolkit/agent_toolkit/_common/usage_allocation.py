@@ -134,8 +134,19 @@ class LimitPolicy(_Record):
     engine: Literal["claude", "codex"]
     wait: Literal["never", "five-hour", "always"] = pydantic.Field(
         description=(
-            "利用上限に達した時に回復を待つ範囲。neverは待たずに別の許可経路へ移るか失敗にし、"
-            "five-hourは5時間枠の上限だけ回復を待ち、Claudeはalwaysだけを許し、週次・5時間の拒否時は別接続がなければ回復を待つ。"
+            "利用上限に達した時に回復を待つ範囲。neverは待たずにcontinue_withの順で続け、five-hourは5時間枠の上限だけ回復を待ち、"
+            "alwaysはどの上限でも待つ。待つ上限では、許可済みの別の接続（従量課金を含む）があっても移らない。"
+            "待たない上限で続ける先がなければ、Claudeは回復を待ち、Codexは失敗にする。"
+        ),
+    )
+    continue_with: Literal["connection", "candidate"] | None = pydantic.Field(
+        default=None,
+        # pyfltr: allow-comment 指定が無い時は欄を出力せず、この欄を知らない旧世代も保存済みの判断を読めるようにする。
+        exclude_if=lambda value: value is None,
+        description=(
+            "待たない上限で先に試す続け方。connectionは同じ会話を別の許可済み接続（従量課金は週予算の内）で続け、"
+            "candidateは工程の別の製品の候補へ作業を引き継ぐ。先の続け方が使えなければもう一方を試す。"
+            "省略するとClaudeはconnection、Codexはcandidateを先に試す。waitがalwaysの時は指定しない。"
         ),
     )
     reserve_percent: Annotated[int, pydantic.Field(ge=0, le=100)] | None = pydantic.Field(
@@ -149,9 +160,9 @@ class LimitPolicy(_Record):
     )
 
     @pydantic.model_validator(mode="after")
-    def _validate_wait(self) -> LimitPolicy:
-        if self.engine == "claude" and self.wait != "always":
-            raise ValueError("Claudeの週次と5時間の上限にはalwaysを指定する")
+    def _validate_continuation(self) -> LimitPolicy:
+        if self.continue_with is not None and self.wait == "always":
+            raise ValueError("すべての上限で待つ（wait=always）時はcontinue_withを指定しない")
         return self
 
 
@@ -166,7 +177,7 @@ class Decision(_Record):
         exclude_if=lambda value: value is None,
         description=(
             "Codexのリセット権の温存。省略すると、自動使用を許可したアカウントは週次の上限に届いた時に使う。"
-            "温存はwindow_endで特定した今の週の期間の間だけ効く。判断の前提は役割文書allocation-reviewの手順4にある。"
+            "温存はwindow_endで特定した今の週の期間の間だけ効く。判断の前提は役割文書allocation-reviewの手順3にある。"
         ),
     )
     concurrency: pydantic.PositiveInt | None = None

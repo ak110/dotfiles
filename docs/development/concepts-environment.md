@@ -31,9 +31,8 @@
   構文の移行と依存の選別はエージェントが決める。
 - Claude Codeの応答の終了で鳴らす端末ベルはすべてのOSで鳴らし、鳴らすかどうかの設定を設けない（2026年12月1日のユーザーの要望）。
 
-- `update-dotfiles`のAntigravity CLIの導入ステップ（`pytools/_internal/setup_agy_cli.py`）は、取得・導入の失敗を警告に留め、更新全体を失敗にしない（ユーザーが確定）。
-  導入のステップを見直す作業は、この決定を根拠として扱う。
-  理由は`setup_agy_cli.py`のdocstringにある。
+- Antigravity CLIが無くても、dotfilesの更新は使えるようにする（元の発話は未確認）。
+  導入の失敗の扱いは、`pytools/_internal/setup_agy_cli.py`のdocstringにある。
 
 ## 公式の Claude Code・Codex 起動コマンド
 

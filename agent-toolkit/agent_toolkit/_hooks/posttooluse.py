@@ -102,7 +102,6 @@ def _executable_name(token: str) -> str:
 
 
 _EXAMPLE_WORDS = ("例えば", "たとえば", "例として", "その手の", "に限らず", "だけじゃない")
-_INVESTIGATION_WORDS = re.compile(r"確認|調査|調べ|見直|点検|洗(?:い)?出|探し|チェック|レビュー")
 
 
 def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | None:
@@ -126,9 +125,7 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
         elif line.strip() and (_QUOTED_MATERIAL_RE.search(line) or not any(word in line for word in words)):
             materials.append(number)
     return _notice_formatter(source)(
-        example_scope(
-            sentences=sentences, urls=urls, materials=materials, is_investigation=bool(_INVESTIGATION_WORDS.search(text))
-        ),
+        example_scope(sentences=sentences, urls=urls, materials=materials),
         tag="notice",
         subject=subject,
     )

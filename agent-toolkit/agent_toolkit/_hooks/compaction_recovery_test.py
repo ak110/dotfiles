@@ -140,7 +140,7 @@ def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, cap
     )
     assert compact.returncode == 0
     context = json.loads(compact.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert work_contract.short_notice(contract) in context
+    assert context.count(str(contract)) == 1
     assert "目的: 作業を完了する" not in context
     assert contract.read_text(encoding="utf-8") == "目的: 作業を完了する\n"
     body = _prepare_from_notice(context, tmp_path / "manual", capsys).read_text(encoding="utf-8")

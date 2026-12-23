@@ -7,8 +7,6 @@
 1件以上か取得・解釈失敗なら下記の契約で選定と並行して起動し、公開候補に影響し得る監査は公開前に処置を確定する。
 返却の却下結果はAPI成功・番号一致・`state=dismissed`を照合し、要修正は同じ実行で直すかAWIへつなぐ。
 
-不要なアラートを今後も他プロジェクトでも閉じるよう指示したユーザーの監査対象では、その既存認可を使う。
-
 ## 監査担当の起動契約
 
 ```text
@@ -27,6 +25,7 @@
 全体作業契約（`agent-toolkit:work-contract/SKILL.md`）がある場合のみ、その絶対パスを`extra_params`の外の`whole_contract_path`に渡す（省略可能）。
 
 - 必須入力名: `pending取得結果`、`引き継ぎ記録先`
+  - サーバーが用意する入力: `引き継ぎ記録先`（本書が置き場所を指定しない限り省略できる）
 
 - 定型の継続指示（`send_message`）:
   - この役割自身への定型の継続指示はない。
@@ -35,7 +34,6 @@
 <!-- input-contract:copilot-review-audit:end -->
 
 - `pending取得結果`: 事前取得した未判定指摘JSONの絶対パス、または`なし`。
-- `引き継ぎ記録先`: managed-temp配下の記録ファイル絶対パス。
 
 <!-- return-contract:copilot-review-audit:start -->
 <!-- 生成元: skills/delegate/roles/copilot-review-audit.subagent.md「出力」。手動編集しない。 -->

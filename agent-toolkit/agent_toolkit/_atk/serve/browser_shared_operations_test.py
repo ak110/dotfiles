@@ -1,4 +1,4 @@
-"""同じ働きの操作（戻る・閉じる・コピー・URL・確認・離脱の警告）が、どの画面でも同じ動きをする。  pyfltr: allow-comment"""
+"""同じ働きの操作（戻る・閉じる・コピー・URL・確認）が、どの画面でも同じ動きをする。  pyfltr: allow-comment"""
 
 import json
 import pathlib
@@ -32,19 +32,11 @@ async def _is_same_document(page: playwright.async_api.Page) -> bool:
     return bool(await page.evaluate("window.__sameDocument === true"))
 
 
-@pytest.mark.cpu_limit(1.5, reason="新規追加の戻る・キャンセル・破棄の確認を実ブラウザーで続けて操作する")
+@pytest.mark.cpu_limit(1.5, reason="新規追加の戻る・キャンセル・開き直しを実ブラウザーで続けて操作する")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_back_and_cancel_treat_the_create_dialog_like_escape(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
-    accept = True
-    messages: list[str] = []
-
-    async def answer(dialog: playwright.async_api.Dialog) -> None:
-        messages.append(dialog.message)
-        await (dialog.accept() if accept else dialog.dismiss())
-
-    page.on("dialog", answer)
     await page.goto(screen_harness.base_url + "/settings")
     navigation = page.locator("nav.app-nav")
     await navigation.get_by_role("link", name="ワークアイテム").click()
@@ -60,43 +52,18 @@ async def test_back_and_cancel_treat_the_create_dialog_like_escape(screen_harnes
     await navigation.get_by_role("link", name="ワークアイテム").click()
     await expect(page.locator("#screen-wi")).to_be_visible()
 
-    # pyfltr: allow-comment 書きかけを残すと答えたら、画面もURLも変えない。
+    # pyfltr: allow-comment 書きかけがあっても戻れ、開き直すと続きから書ける。
     await opener.click()
-    await dialog.locator("#create-content").fill("書きかけ")
-    accept = False
-    url = page.url
+    content = dialog.locator("#create-content")
+    await content.fill("書きかけ")
     await page.go_back()
-    await expect(dialog).to_be_visible()
-    await expect(page.locator("#screen-wi")).to_be_visible()
-    await expect(page).to_have_url(url)
-    await dialog.get_by_role("button", name="キャンセル").click()
-    await expect(dialog.locator("#create-content")).to_have_value("書きかけ")
-    accept = True
+    await expect(page.locator("#screen-settings")).to_be_visible()
+    await expect(dialog).to_be_hidden()
+    await navigation.get_by_role("link", name="ワークアイテム").click()
+    await opener.click()
+    await expect(content).to_have_value("書きかけ")
     await dialog.get_by_role("button", name="キャンセル").click()
     await expect(dialog).to_be_hidden()
-    assert messages == ["変更した入力を破棄しますか？"] * 3
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_unsaved_input_is_confirmed_before_leaving_the_page(browser_harness: _BrowserHarness) -> None:
-    page = browser_harness.page
-    expect = playwright.async_api.expect
-    types: list[str] = []
-
-    async def stay(dialog: playwright.async_api.Dialog) -> None:
-        types.append(dialog.type)
-        await dialog.dismiss()
-
-    await page.goto(browser_harness.base_url + "/")
-    await page.get_by_role("button", name="新規追加").click()
-    content = page.locator("#create-content")
-    await content.press_sequentially("書きかけ")
-    page.on("dialog", stay)
-    await page.close(run_before_unload=True)
-    await expect(content).to_have_value("書きかけ")
-    assert types == ["beforeunload"]
-    await content.fill("")
-    assert await page.evaluate("dispatchEvent(new Event('beforeunload', {cancelable: true}))"), "書きかけがなければ確かめない"
 
 
 @pytest.mark.asyncio(loop_scope="session")

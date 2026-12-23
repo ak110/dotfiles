@@ -499,7 +499,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     alert.setAttribute("role", "status");
     const failure = readFailure(status, kind);
     const message = failure === "missing" ? `記録が見つかりません。${MISSING_REASON}` :
-      failure === "unknown" ? "取得処理で予期しない失敗が起きました。サーバーの診断を確認してください。" :
+      failure === "unknown" ? "記録を読む処理に不具合があり、表示できません。「atk serve」のログに原因が残っています。" :
       status === 403 ? "アクセスが拒否されました。接続先の認証または読み取り権限を確認してください。" :
       "記録を取得できません。";
     alert.textContent = `${message} ${sessionDiagnostic(selected, "")}`;

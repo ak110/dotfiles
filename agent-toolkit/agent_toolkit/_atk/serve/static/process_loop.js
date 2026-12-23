@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, setBusy, setDisplayedReadError, setUpdateError, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, requireAnswer, setBusy, setDisplayedReadError, setUpdateError, textWithIdentifiers, unansweredText} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
@@ -383,10 +383,10 @@ async function releaseKeptDirective(id, button) {
   setBusy(button, true);
   setDirectivesResult("", "");
   try {
-    const response = await fetch(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
+    const response = requireAnswer(await fetch(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-    });
+    }));
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       setDirectivesResult(data.error ?? `解除の伝言を送れません（HTTP ${response.status}）。`, "error");
@@ -401,7 +401,7 @@ async function releaseKeptDirective(id, button) {
     directivesResult.focus();
     void refreshDirectives(wantedHost);
   } catch {
-    setDirectivesResult("解除の伝言を送信できませんでした。", "error");
+    setDirectivesResult(unansweredText("解除の伝言を送れた", "一覧を見て、指示が残り続けるならもう一度押してください。"), "error");
     setBusy(button, false);
     button.focus();
   }

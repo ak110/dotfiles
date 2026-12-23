@@ -8,7 +8,7 @@ import datetime
 import logging
 import time
 from collections.abc import Iterable
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from agent_toolkit._agents_server import (
     api_credits,
@@ -21,7 +21,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.result_projection import nonempty_error
 from agent_toolkit._agents_server.state import SessionState, local_now
-from agent_toolkit._atk import claude_connection, config_resolution, config_usage
+from agent_toolkit._atk import claude_connection, config_resolution, config_usage, usage_limit_policy
 from agent_toolkit._common import (
     claude_usage_limit,
     connection_limit,
@@ -66,12 +66,11 @@ OVERLOAD_ERROR_INFO = "serverOverloaded"
 
 
 # Claude CodeのWeekly limitと5時間の利用上限の解除待ちを`api_error`の`type`で示す値。
-# 解除まで待ち、別の候補には切り替えない。pyfltr: allow-comment
 USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 
 
 PAYG_CHECK_SECONDS = 300.0
-"""利用上限の解除待ちの間に、従量課金で再開できるかを確かめる間隔。  pyfltr: allow-comment"""
+"""利用上限の解除待ちの間に、従量課金での再開か別の候補への引き継ぎができるかを確かめる間隔。  pyfltr: allow-comment"""
 
 
 PAYG_FAILED_CHECK_SECONDS = 1800.0
@@ -302,9 +301,16 @@ class ConnectionFailureFields(TypedDict):
 
 
 def _connection_failure_fields(session: SessionState) -> ConnectionFailureFields:
+    """接続ごとの失敗を公開する形にする。`waits`は、期間配分の方針でも解除を待つ接続だけを真にする。  pyfltr: allow-comment"""
     return {
         "connectionFailures": dict(session.claude_connection_failures),
-        quota_failure.CONNECTION_DETAILS_KEY: dict(session.claude_connection_failure_details),
+        quota_failure.CONNECTION_DETAILS_KEY: {
+            kind: {
+                **detail,
+                "waits": detail["waits"] and usage_limit_policy.should_wait("claude", detail.get("limitType")),
+            }
+            for kind, detail in session.claude_connection_failure_details.items()
+        },
     }
 
 
@@ -313,9 +319,11 @@ def _default_role(session: SessionState) -> Literal["orchestrator", "delegate"]:
 
 
 def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> bool:
-    """利用枠・API残高・認証の失敗を、次の接続または解除待ちへ進める。
+    """利用枠・API残高・認証の失敗を、次の接続・解除待ち・別の候補への引き継ぎへ進める。  pyfltr: allow-comment
 
     最後に報告された利用枠が待機の対象でなければ保留せずに連鎖を終えて偽を返し、呼び出し元は従来どおり扱う。
+    利用上限の続け方は`usage_limit_policy.routes`の順に試し、別の候補へ引き継ぐ時は`result["error"]`を
+    引き継ぎの失敗（`configured_model.is_handoff_error`）に替えて偽を返す。呼び出し元はCLIを止めて結果を確定する。
     通常の委譲先は役割別の後続接続を選び、その接続とAPI環境ファイルの所在だけを保持して再開を予定する。
     解除待ちでは結果の`error.usageLimit`と`api_error`へ種類と解除予定時刻を記録し、状態の読者へ公開する。
     待機は`auto_resume_deadline`と`retention_deadline`の対象にせず、回数でも打ち切らない。
@@ -397,6 +405,14 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         if following and following[0].kind == "payg" and configured_model.has_other_pass1_candidate(session):
             payg_reason = "同じ工程に従量課金なしで起動できる別候補がある"
             following = ()
+    routes = usage_limit_policy.routes("claude", limit.limit_type) if reason == "usage_limit" and limit is not None else ()
+    if routes[:1] == ("candidate",) and (handoff := _candidate_handoff(session, limit, original_error)) is not None:
+        clear_usage_limit_wait(session)
+        result["error"] = handoff
+        return False
+    if wait_for_subscription and routes and "connection" not in routes:
+        payg_reason = "期間配分の方針が、別の接続へ移らずに解除を待つ"
+        following = ()
     if following and (role == "delegate" or wait_for_subscription):
         selected = following[0]
         if (
@@ -451,12 +467,42 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
     if credit_error and limit is None:
         limit = claude_usage_limit.UsageLimitState("rejected", "api_credits", None)
     assert limit is not None
+    if (handoff := _candidate_handoff(session, limit, original_error)) is not None:
+        clear_usage_limit_wait(session)
+        result["error"] = handoff
+        return False
     hold = _usage_limit_hold(result, limit)
     session.hold_result(hold)
     session.advance_usage_limit_retry()
     _record_usage_limit_error(session, limit, hold.result["error"], payg_reason=payg_reason)
     schedule_payg_check(session)
     return True
+
+
+def _candidate_handoff(
+    session: SessionState, limit: claude_usage_limit.UsageLimitState | None, cause: Any
+) -> configured_model.ChangedModelError | None:
+    """期間配分が待たない方針で、別の製品の候補を起動できる時だけ、後任へ引き継ぐ失敗を返す。  pyfltr: allow-comment
+
+    接続を固定した起動は、ユーザーが選んだ接続の外へ移さない。
+    """
+    if (
+        limit is None
+        or "candidate" not in usage_limit_policy.routes("claude", limit.limit_type)
+        or connection_limit.current() is not None
+        or not configured_model.has_other_pass1_candidate(session)
+    ):
+        return None
+    _LOG.info("claude_limit_handoff session_id=%s limit_type=%s", session.session_id, limit.limit_type)
+    message = cause.get("message") if isinstance(cause, dict) else cause
+    error: configured_model.ChangedModelError = {
+        "message": "利用上限で拒否され、期間配分の方針が解除を待たないため、別の候補の後任へ引き継ぐ"
+        + (f"（{message}）" if message else ""),
+        "apiErrorStatus": 429,
+        "configuredModelChanged": True,
+        "usageLimit": {"type": limit.limit_type, "resetsAt": limit.resets_at_iso()},
+    }
+    return cast(configured_model.ChangedModelError, {**error, **_connection_failure_fields(session)})
 
 
 def _return_to_subscription_wait(session: SessionState, limit: claude_usage_limit.UsageLimitState) -> None:
@@ -477,24 +523,28 @@ def _usage_limit_hold(result: dict[str, Any], limit: claude_usage_limit.UsageLim
 
 
 def schedule_payg_check(session: SessionState) -> None:
-    """次に従量課金の可否を確かめる時刻を決め、状態の読者へ示す。確かめない待ちでは予定を消す。  pyfltr: allow-comment"""
+    """待ちの途中で続け方を確かめ直す時刻を決め、状態の読者へ示す。確かめない待ちでは予定を消す。  pyfltr: allow-comment"""
     error = session.api_error or {}
     error.pop("payg_check_at", None)
     session.claude_payg_check_at = None
     if _waits_for_subscription(session):
         delay = PAYG_FAILED_CHECK_SECONDS if "payg" in session.claude_connection_failures else PAYG_CHECK_SECONDS
         session.claude_payg_check_at = asyncio.get_running_loop().time() + delay
-        error["payg_check_at"] = datetime.datetime.fromtimestamp(time.time() + delay).astimezone().isoformat(timespec="seconds")
+        if session.claude_connection == "subscription":
+            error["payg_check_at"] = (
+                datetime.datetime.fromtimestamp(time.time() + delay).astimezone().isoformat(timespec="seconds")
+            )
     state_publication.notify_touch_listeners(session)
 
 
 def _waits_for_subscription(session: SessionState) -> bool:
+    kind = session.claude_connection or "inherit"
     return (
         session.engine == "claude"
         and not session.interrupt_requested
         and isinstance(session.hold, turn_state.UsageLimitWait)
-        and session.claude_connection == "subscription"
-        and session.claude_connection_failure_details.get("subscription", {}).get("waits") is True
+        and kind in {"subscription", "inherit"}
+        and session.claude_connection_failure_details.get(kind, {}).get("waits") is True
     )
 
 
@@ -509,15 +559,35 @@ def payg_check_due(session: SessionState) -> bool:
     return due is None or asyncio.get_running_loop().time() >= due
 
 
+def next_route(session: SessionState) -> claude_connection.Connection | configured_model.ChangedModelError | None:
+    """解除待ちの会話を、今の期間配分の方針の順で、待たずに続けられる接続か引き継ぎの失敗を返す。  pyfltr: allow-comment
+
+    待ち始めた後に、方針か、従量課金・別の候補の余地が変わった時に使う。
+    """
+    limit = session.usage_limit
+    if limit is None:
+        return None
+    for route in usage_limit_policy.routes("claude", limit.limit_type):
+        if route == "connection" and (selected := usable_payg(session)) is not None:
+            return selected
+        cause = session.pending_result["error"] if session.pending_result is not None else None
+        if route == "candidate" and (handoff := _candidate_handoff(session, limit, cause)) is not None:
+            return handoff
+    return None
+
+
 def usable_payg(session: SessionState) -> claude_connection.Connection | None:
     """解除待ちの会話を続けられる従量課金の接続を返す。設定・週予算・見込み額のどれかが許さなければNoneを返す。
 
-    従量課金なしで起動できる別の候補がある委譲先は、失敗時の選択と同じく従量課金へ移さない。  pyfltr: allow-comment
+    判断がない間の既定では、従量課金なしで起動できる別の候補がある委譲先を従量課金へ移さない。
+    待たない方針では、別の候補との順番を方針が決める。  pyfltr: allow-comment
     """
-    if connection_limit.current() is not None:
+    if connection_limit.current() is not None or session.claude_connection != "subscription":
         return None
     role = session.claude_role or _default_role(session)
-    if role == "delegate" and configured_model.has_other_pass1_candidate(session):
+    limit = session.usage_limit
+    waits = limit is None or usage_limit_policy.should_wait("claude", limit.limit_type)
+    if role == "delegate" and waits and configured_model.has_other_pass1_candidate(session):
         return None
     choices = claude_connection.candidates(role, env=child_environment.inherited(), payg_mode="all")
     selected = next((choice for choice in choices.connections if choice.kind == "payg"), None)
@@ -582,7 +652,7 @@ def _connection_detail(
 ) -> ConnectionDetail:
     """接続ごとの拒否の判定を、失敗の時点で確定する。本文は含めない。
 
-    待機の対象を拒否時に判定し、スーパーバイザーへ渡す。
+    `waits`は、解除を待てば同じ接続で続けられる種類の上限かを示す。
     pyfltr: allow-comment
     """
     detail: ConnectionDetail = {"reason": reason, "waits": False}

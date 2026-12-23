@@ -52,11 +52,11 @@ def error_info_reason(error: Mapping[str, Any]) -> _UnavailableInfo | None:
 
 
 def waits_for_usage_limit(error: Mapping[str, Any]) -> bool:
-    """利用上限による失敗かを返す。解除まで待ち、候補を変えない。  pyfltr: allow-comment
+    """解除を待っていた利用上限による失敗かを返す。候補の不良ではないため、候補から外さない。  pyfltr: allow-comment
 
-    Weekly limitと5時間の利用上限を区別せず、どちらも待機の対象にする。
+    別の候補へ引き継ぐと決めた失敗（`configuredModelChanged`）は含めない。
     """
-    return isinstance(error.get("usageLimit"), dict)
+    return isinstance(error.get("usageLimit"), dict) and error.get("configuredModelChanged") is not True
 
 
 def usage_limit_reason(session: SessionState) -> str:

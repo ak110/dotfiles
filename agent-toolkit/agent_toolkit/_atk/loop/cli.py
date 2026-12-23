@@ -356,34 +356,6 @@ def cmd_handoff(args: argparse.Namespace) -> int:
     return 0
 
 
-def build_exec_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "argv", nargs=argparse.REMAINDER, metavar="ATK_ARGS", help="スーパーバイザーのセッションIDで実行するatkの引数（--の後）"
-    )
-
-
-def cmd_exec(args: argparse.Namespace) -> int:
-    """オーケストレーターのatkの操作をスーパーバイザーの会話IDで実行する（互換の入口）。  pyfltr: allow-comment
-
-    atkの入口が今のオーケストレーターの呼び出しを同じ形で実行し直すため、通常は付けなくてよい。
-    """
-    argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
-    if not argv:
-        outcome.report_failure(
-            "実行するatkの引数が無い", next_action="exec -- <サブコマンド> ...の形で渡す", check=Check.MISTAKE
-        )
-        return USAGE_ERROR
-    if argv[:2] == ["wi", "process-loop"] or (exit_code := orchestrator_identity.rerun_as_supervisor(argv)) is None:
-        outcome.report_failure(
-            "スーパーバイザーのセッションIDで実行できるのは今のオーケストレーターのセッションからのatkの操作だけ",
-            next_action="オーケストレーターのセッションから実行する。"
-            "今のオーケストレーターはatk wi process-loop statusで確かめる",
-            check=Check.OWNER,
-        )
-        return USAGE_ERROR
-    return exit_code
-
-
 def build_stop_parser(parser: argparse.ArgumentParser) -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(

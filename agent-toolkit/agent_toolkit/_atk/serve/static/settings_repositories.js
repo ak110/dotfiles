@@ -1,5 +1,6 @@
 import {orderedRepositories, repositoryShortName, saveRepositoryOrder, setBusy} from "./common.js";
 import {confirmAction} from "./confirm_dialog.js";
+import {bindFormDraft} from "./drafts.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
 // pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
@@ -81,6 +82,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     sharedFields.dataset.density = "compact";
     const shared = createRow(record, "", sharedFields);
     shared.result.id = `settings-row-result-${nextFieldId()}`;
+    shared.draftKey += ":shared";
     for (const [name, choices] of REPOSITORY_SHARED) {
       const wrapper = element("div", "", "settings-field ui-field ui-field-inline");
       const input = control(choices);
@@ -93,6 +95,8 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     }
     const field = element("div", "", "settings-field ui-field ui-field-inline");
     const destination = control([]);
+    // pyfltr: allow-comment 選んだだけの担当は、離れる前に確かめない。
+    destination.dataset.viewOnly = "";
     const label = element("label", "publisher");
     label.htmlFor = destination.id;
     const outcome = element("p", "", "settings-row-result");
@@ -313,6 +317,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     output.className = "settings-item-result";
     footer.append(output, submit);
     form.append(footer);
+    const draft = bindFormDraft({key: "repository-add", controls: Object.values(fields), before: footer});
     form.addEventListener("submit", event => {
       event.preventDefault();
       const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};
@@ -323,6 +328,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       void actions.run("", payload, output).then(saved => {
         if (!saved) return;
         for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
+        draft.store();
         addRepository.open = false;
       });
     });

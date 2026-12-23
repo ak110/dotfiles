@@ -321,7 +321,6 @@ async def test_moving_keeps_buttons_in_place_and_drops_old_notice(
         await release.wait()
         await route.continue_()
 
-    page.once("dialog", lambda dialog: dialog.accept())
     await page.route(f"**/api/entries/{second.name}", hold)
     await following.press("Enter")
     await started.wait()

@@ -37,9 +37,8 @@ def test_denied_repl_provides_approval_guidance_before_next_user_facing_call(tmp
     assert output.get("permissionDecision") != "deny"
     guidance = output["additionalContext"]
     assert "前の`REPL`の呼び出しをホストが拒否した" in guidance
-    assert "handle-permission-denial/SKILL.md" in guidance and "共通判断" in guidance and "具体的な承認" in guidance
-    assert "同じ操作を再試行せず" in guidance and "拒否の事実と偽陽性の根拠" in guidance
-    assert "承認を得て実行した後は、回答の種類によらず同種の誤拒否を減らす対策" in guidance, "実行後の再発防止まで案内する"
+    assert "handle-permission-denial/SKILL.md" in guidance and "共通判断" in guidance
+    assert "偽陽性と判断できる拒否への対応" in guidance, "再試行の可否と、実行後の再発防止を定める節を指す"
     for choice in ("偽陽性として実行を承認する", "該当の操作を撤回する", "サブエージェント側でレビューを終えてから判断する"):
         assert choice not in guidance, "選択肢はスキルの1か所だけに置き、通知へ写さない"
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
@@ -99,7 +98,7 @@ def test_stop_handles_denial_once_and_ignores_ordinary_output(
     if delegated:
         assert "委譲元へ報告してください" in stopped["systemMessage"] and "AskUserQuestion" not in stopped["systemMessage"]
     else:
-        assert "同種の誤拒否を減らす対策" in stopped["systemMessage"]
+        assert "偽陽性と判断できる拒否への対応" in stopped["systemMessage"]
     assert _SOURCE not in str(_hook("stop", tmp_path, hook_event_name="Stop", stop_hook_active=True))
 
 
@@ -128,7 +127,9 @@ def test_cancelled_classifier_review_guides_a_single_isolated_retry(tmp_path, mo
     assert "この呼び出しへの拒否ではない" in warning
     assert "単独の応答で1回だけ" in warning
     assert "既に出し直した場合は追加の操作は不要" in warning
-    assert not any(text in warning for text in ("同じ操作を再試行せず", "委譲元へ報告してください", "AskUserQuestion"))
+    assert not any(
+        text in warning for text in ("偽陽性と判断できる拒否への対応", "委譲元へ報告してください", "AskUserQuestion")
+    )
     assert _SOURCE not in str(_hook("pretooluse", tmp_path, **payload))
 
 
@@ -214,7 +215,7 @@ def test_reissuable_response_guides_one_identical_retry(tmp_path, monkeypatch, d
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {}, "transcript_path": str(transcript)}
     warning = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]["additionalContext"]
     assert "前の`REPL`の呼び出し" in warning
-    prohibition = "再試行をしないでください" if delegated else "同じ操作を再試行せず"
+    prohibition = "再試行をしないでください" if delegated else "偽陽性と判断できる拒否への対応"
     assert (prohibition in warning) is not reissue
     assert ("同じ呼び出しを変えずに1回だけ出し直してください" in warning) is reissue
     assert ("通常の拒否として扱ってください" in warning) is reissue

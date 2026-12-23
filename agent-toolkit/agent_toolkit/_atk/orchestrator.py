@@ -94,6 +94,8 @@ class ProbeContext:
 
     role: typing.Literal["cli", "orchestrate"] = "orchestrate"
     subscription_only: bool = False
+    wait_for_limits: bool = True
+    """偽なら、全候補が上限でも解除を待たずに`NoAvailableCandidateError`を送出する。  pyfltr: allow-comment"""
     cancelled: threading.Event | None = None
 
 
@@ -213,11 +215,13 @@ def select_available(
 def select_available_with_provider(
     candidates: list[tuple[str, str, str]], env: dict[str, str], cwd: pathlib.Path, context: ProbeContext
 ) -> tuple[str, str, str, str | None, _connection.Connection | None]:
-    """候補を先頭から事前に試し、最初に可用な3つ組と、Codexで判定したprovider IDを返す。
+    """候補を先頭から事前に試し、最初に可用な3つ組と、Codexで判定したprovider IDを返す。  pyfltr: allow-comment
 
     `context.codex_providers`を渡したCodexの候補は、providerごとに使用順で判定し、最初に成功したproviderを返す。
-    engine別の設定が待機対象とする上限では解除後に候補を試し直す。
-    Codexの上限は次候補を先に試し、全候補失敗時に最も早い解除まで待って先頭から判定する。
+    期間配分の方針が待つClaudeの上限では、同じClaudeの接続だけを試し、解除後に候補を試し直す。
+    `run-skill`は、別の接続へ移らない方針なら残る接続も試さず、週予算に見込み額が収まらない従量課金も試さない。
+    待たないClaudeの上限とCodexの上限は次候補を先に試し、全候補失敗時に最も早い解除まで待って先頭から判定する。
+    待たないCodexの上限は失敗とし、待つ対象に数えない。
     待機の回数と総時間に上限を置かない。上限を含まない全候補の失敗は`NoAvailableCandidateError`を送出する。
     """
     if context.subscription_only:
@@ -333,7 +337,7 @@ def select_available_with_provider(
     while True:
         last_failure = (candidates[-1][0], 1, "")
         claude_limits: list[tuple[str, UsageLimitState]] = []
-        codex_limits: list[tuple[str, UsageLimitState]] = []
+        deferred_limits: list[tuple[str, UsageLimitState]] = []
         retry_claude = False
         for pass_index, (_payg_mode, pass_candidates, claude_connections, codex_providers) in enumerate(pass_configs):
             has_later_claude = any(
@@ -348,6 +352,7 @@ def select_available_with_provider(
                 if orchestrator == "codex" and not providers:
                     continue
                 candidate_claude_limits: list[tuple[str, UsageLimitState]] = []
+                stays = False
                 for connection, provider in ((connection, provider) for connection in connections for provider in providers):
                     if (
                         role == "cli"
@@ -356,6 +361,14 @@ def select_available_with_provider(
                         and not _connection.payg_budget_status("claude").allowed
                     ):
                         _report_connection("excluded", "payg_budget", ("payg",))
+                        continue
+                    if (
+                        role == "orchestrate"
+                        and connection is not None
+                        and connection.kind == "payg"
+                        and not config_resolution.payg_turn_fits("claude", model=model, role=role)
+                    ):
+                        last_failure = (orchestrator, 1, "従量課金の見込み額が週予算の残りに収まらない")
                         continue
                     candidate = f"{orchestrator}:{model}/{effort}"
                     if connection is not None:
@@ -376,14 +389,26 @@ def select_available_with_provider(
                             "excluded", "usage_limit" if usage_limit is not None else "unavailable", (connection.kind,)
                         )
                     if usage_limit is not None:
-                        limits = candidate_claude_limits if orchestrator == "claude" else codex_limits
+                        waits_now = (
+                            orchestrator == "claude"
+                            and context.wait_for_limits
+                            and usage_limit_policy.should_wait(orchestrator, usage_limit.limit_type)
+                        )
+                        limits = candidate_claude_limits if waits_now else deferred_limits
                         limits.append((candidate, usage_limit))
                         last_failure = (orchestrator, 1, usage_limit.describe())
+                        stays = (
+                            waits_now
+                            and role == "orchestrate"
+                            and "connection" not in usage_limit_policy.routes(orchestrator, usage_limit.limit_type)
+                        )
+                        if stays:
+                            break
                     else:
                         assert failure is not None
                         last_failure = failure
                 if candidate_claude_limits:
-                    if not has_later_claude:
+                    if stays or not has_later_claude:
                         # 同じClaude会話を保つ。接続候補をすべて評価した後だけ解除を待つ。
                         now = time.time()
 
@@ -406,10 +431,10 @@ def select_available_with_provider(
             candidate, usage_limit = min(claude_limits, key=lambda item: item[1].delay_seconds(now))
             _wait_for_usage_limit(candidate, usage_limit, context)
             continue
-        if not codex_limits:
+        if not deferred_limits or not context.wait_for_limits:
             raise NoAvailableCandidateError(*last_failure)
         now = time.time()
-        candidate, usage_limit = min(codex_limits, key=lambda item: item[1].delay_seconds(now))
+        candidate, usage_limit = min(deferred_limits, key=lambda item: item[1].delay_seconds(now))
         _wait_for_usage_limit(candidate, usage_limit, context)
         if role == "cli":
             pass_configs = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
@@ -533,11 +558,17 @@ def _probe_usage_limit(
     return usage_limit if usage_limit is not None and usage_limit.is_wait_target else None
 
 
-def _claude_limit_diagnostic(limit: _claude_usage_limit.UsageLimitState) -> str:
-    return (
-        f"Claude Codeの利用上限（{limit.limit_type}）。解除予定: {_display_time.format_display_time(limit.resets_at)}。"
-        "設定に従い解除を待たず次の候補を評価する"
-    )
+def _claude_limited(
+    limit: _claude_usage_limit.UsageLimitState, candidate: str, context: ProbeContext
+) -> tuple[UsageLimitState, None]:
+    """上限の状態を呼び出し元へ返す。待たない方針では、次の候補へ進むことだけを知らせる。  pyfltr: allow-comment"""
+    if not usage_limit_policy.should_wait("claude", limit.limit_type):
+        _notify(
+            context,
+            f"Claude Codeの利用上限（{limit.limit_type}）。解除予定: {_display_time.format_display_time(limit.resets_at)}。"
+            f"期間配分の方針に従い解除を待たず次の候補を評価する: {candidate}",
+        )
+    return limit, None
 
 
 def _wait_for_usage_limit(candidate: str, usage_limit: UsageLimitState, context: ProbeContext) -> None:
@@ -654,11 +685,7 @@ def _probe_candidate_owned(
                 output = output.decode("utf-8", errors="replace")
             limit = _claude_usage_limit.from_stream_lines(split_lines(output))
             if limit is not None and limit.is_wait_target:
-                if usage_limit_policy.should_wait(orchestrator, limit.limit_type):
-                    return limit, None
-                diagnostic = _claude_limit_diagnostic(limit)
-                _notify(context, f"モデル候補の可用性判定に失敗しました（{diagnostic}）: {candidate}")
-                return None, (orchestrator, 1, diagnostic)
+                return _claude_limited(limit, candidate, context)
         _notify(
             context,
             f"モデル候補の可用性判定が{_PROBE_TIMEOUT_SECONDS:.0f}秒で終わらなかったため打ち切りました: {candidate}",
@@ -681,13 +708,13 @@ def _probe_candidate_owned(
         _notify(context, f"本作業へ採用するモデル候補: {candidate}")
         return None
     usage_limit = _probe_usage_limit(orchestrator, result, env)
+    if isinstance(usage_limit, _claude_usage_limit.UsageLimitState):
+        return _claude_limited(usage_limit, candidate, context)
     if usage_limit is not None and usage_limit_policy.should_wait(orchestrator, usage_limit.limit_type):
         return usage_limit, None
     failure_code = result.returncode or 1
     diagnostic = (result.stderr or "").strip()
-    if isinstance(usage_limit, _claude_usage_limit.UsageLimitState):
-        diagnostic = _claude_limit_diagnostic(usage_limit)
-    elif usage_limit is not None:
+    if usage_limit is not None:
         diagnostic = (
             f"{orchestrator}の利用上限（{usage_limit.limit_type or '種類不明'}）。設定に従い解除を待たず次の候補を評価する"
         )

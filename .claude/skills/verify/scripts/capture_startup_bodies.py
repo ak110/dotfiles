@@ -1,6 +1,6 @@
 """委譲先の起動本文とhookの案内を偽のCLIで採取し、本文中の参照の実在を検証対象のworktreeで確かめる。  pyfltr: allow-comment
 
-verifyスキルの`references/startup-body-references.md`からだけ、pytestへ本ファイルを明示して起動する。
+`.claude/skills/verify/SKILL.md`「委譲先の起動本文とhookの案内の参照の確認」の手順からだけ、pytestへ本ファイルを明示して起動する。
 名前を`*_test.py`にしないことで、通常のpytestの収集とCIから外す。
 agent-toolkitのpytestのfixture（`agents_server_isolation`、`engine_env`など）と隔離を使うため、pytestで動かす。
 
@@ -331,6 +331,8 @@ def _task_inputs(role: str, tmp_path: pathlib.Path) -> dict[str, str]:
                 "比較資料": json.dumps({"比較元本文": "新規", "今回差分": "全文", "現行本文": str(dummy)}, ensure_ascii=False),
             }
         )
+    if role == "ui-ux-review":
+        values["変更画面"] = json.dumps(["設定画面: 検証用"], ensure_ascii=False)
     if role == "wi-draft-review":
         values.update({"確認段階": "本文", "原稿": str(dummy)})
     return values

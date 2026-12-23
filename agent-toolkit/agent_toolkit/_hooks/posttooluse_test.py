@@ -327,7 +327,7 @@ def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(t
         recipient,
         lambda state: {
             **state,
-            "exec_review_receipt_sources": {"main": {"read": {"SKILL.md": True, "reviewee.md": True}}},
+            "exec_review_receipt_sources": {"main": {"read": {"SKILL.md": True, "reviewee-standards": True}}},
         },
     )
     assert result_projection.concise_review_receipt(first, recipient) == first
@@ -358,7 +358,7 @@ def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(t
     assert _POSTTOOLUSE_MODULE.main(json.dumps(payload)) == 0
     short = result_projection.concise_review_receipt(first, recipient)
     assert short["agent_message"] == item["agent_message"]
-    assert "reviewee.md" not in short["next_action"]
+    assert "reviewee-standards" not in short["next_action"]
     assert item["next_action"] in short["next_action"]
     assert short["read_requirements"] == first["read_requirements"]
     assert result_projection.concise_review_receipt(first, None) == first

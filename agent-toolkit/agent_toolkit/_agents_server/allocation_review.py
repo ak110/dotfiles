@@ -16,7 +16,6 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 from agent_toolkit._agents_server import (
     allocation_trigger,
     logging_config,
-    plugin_root,
     retained_results,
     service_transport,
     turn_state,
@@ -260,13 +259,11 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
         environment.pop(key, None)
     owner_root_id = str(uuid.uuid4())
     environment["CODEX_THREAD_ID"] = owner_root_id
-    document = plugin_root.SERVER_PLUGIN_ROOT / f"skills/delegate/roles/{role}.subagent.md"
     request = CallToolRequestParams(
         name="start",
         arguments={
             "cwd": str(caller.cwd),
             "subagent_md_path": role,
-            "whole_contract_path": str(document),
         },
     )
     owner = dataclasses.replace(caller, environment=environment, connection_id=None, host_process=None)

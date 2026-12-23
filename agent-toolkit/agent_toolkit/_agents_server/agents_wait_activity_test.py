@@ -356,7 +356,7 @@ def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
         "resets_at": display_time.local_iso("2026-12-12T05:00:00+00:00"),
     }
     assert "`atk agents wait`を再実行する" in response["next_action"]
-    assert "ユーザーが切替を明示した場合に限り" in response["next_action"]
+    assert "同じ作業を二重に動かさないよう`kill`で止めてから" in response["next_action"]
 
     with pytest.raises(SystemExit, match="3"):
         atk.main(["agents", "wait"])
@@ -366,7 +366,7 @@ def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
     assert row["status"] == "running"
     assert "usage_limit" not in row
     assert f"{display_time.format_display_iso('2026-12-12T05:00:00+00:00')}に解除予定" in row["next_action"]
-    assert "ユーザーが切替を明示した場合に限り" in row["next_action"]
+    assert "同じ作業を二重に動かさないよう`kill`で止めてから" in row["next_action"]
     assert "成果物の側" not in row["next_action"]
 
     _write_own_status(wait_environment, [_usage_limited(wait_environment.parent, _seconds_ago(0))])
@@ -403,7 +403,7 @@ def test_timeout_guides_waiting_and_active_sessions_without_basing_hold_on_elaps
     action = row["next_action"]
     assert "session-2: Codexの利用上限" in action
     assert "解除予定は不明" in action and "同じセッションで解除を待つ" in action
-    assert "ユーザーが切替を明示した場合に限り" in action
+    assert "同じ作業を二重に動かさないよう`kill`で止めてから" in action
     assert "保留中以外の担当（session-1）" in action and "成果物の側" in action
     assert re.search(r"session-1 6\d\d秒", action) and not re.search(r"session-2 \d+秒", action)
 

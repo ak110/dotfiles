@@ -728,7 +728,7 @@ async def test_session_list_remote_warning_and_recovery(screen_harness: _ScreenH
         else:
             notice = page.locator("#warnings")
             await expect(notice).to_contain_text(host)
-            await expect(notice).to_contain_text("権限を確認" if failure == "permission" else "サーバーの診断を確認")
+            await expect(notice).to_contain_text("権限を確認" if failure == "permission" else "「atk serve」のログに原因")
         assert await notice.evaluate("(el) => el.scrollWidth <= el.clientWidth")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=Path(directory) / f"093627-session-list-{failure}-{width}.png")
