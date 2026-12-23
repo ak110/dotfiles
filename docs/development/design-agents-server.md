@@ -208,9 +208,14 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 - 戻し方: 配布元の作業ツリーで次を実行すると、そのホストの新しい起動が管理サービスの側に戻り、取り込みも止まる。
   動作中の担当と取り込み済みの担当は、runnerの側のままである。
   runnerの担当が親になる子には効かない。
+  切り替えるコマンドは次のとおり。
+
+  ```sh
+  uv run --frozen python -c 'from agent_toolkit._common import agents_db as d; c = d.connect(); d.set_setting(c.__enter__(), "new_starts", "legacy")'
+  ```
+
   `"legacy"`を`"runner"`に替えて実行すると、runnerの側に戻る。
   一時の逃げ道なので、`atk config`の項目にはしない。
-  コマンドは`uv run --frozen python -c 'from agent_toolkit._common import agents_db as d; c = d.connect(); d.set_setting(c.__enter__(), "new_starts", "legacy")'`である。
 - 保持: 終わって30日を過ぎた担当は、常駐が始まる時に依頼と結果ごと消す。
 - 対象外: `transfer_ownership`と`collect_handoff`は扱わない。
   交代しても子の持ち主が変わらないため、要らない。

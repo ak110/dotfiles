@@ -1,0 +1,232 @@
+"""ログインしていない要求を全ての経路で断ることと、設定の切り替えの条件を確かめる。  pyfltr: allow-comment"""
+
+import asyncio
+import pathlib
+import time
+import typing
+
+import pytest
+
+from agent_toolkit._atk import config, config_settings
+from agent_toolkit._atk.serve import auth, auth_store, versions, web_push
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.serve_app_support import _serve_app
+
+
+def _passkey(name: str = "試験の端末", host: str = "localhost") -> auth_store.Passkey:
+    return {
+        "id": name.encode().hex(),
+        "credential": "",
+        "rp_id": host,
+        "name": name,
+        "created_at": time.time(),
+        "last_used_at": None,
+        "sign_count": 0,
+        "transports": [],
+    }
+
+
+def _signed_in() -> str:
+    with auth_store.editing() as record:
+        passkey = _passkey()
+        record["passkeys"].append(passkey)
+        token = auth_store.start_session(record, passkey["id"])
+        return f"{auth_store.cookie_name(record)}={token}"
+
+
+def _enable() -> None:
+    config.save_mutable_settings({"serve_auth": "true"})
+
+
+def test_enabling_needs_a_passkey() -> None:
+    with pytest.raises(ActionableError, match="登録されていない"):
+        _enable()
+    assert not auth_store.enabled()
+    _signed_in()
+    _enable()
+    assert auth_store.enabled()
+
+
+def test_last_passkey_stays_while_enabled() -> None:
+    _signed_in()
+    _enable()
+    only = auth_store.passkey_list()["items"][0]["id"]
+    with pytest.raises(ActionableError, match="最後のパスキー"):
+        auth_store.delete_passkey(only)
+    config.save_mutable_settings({"serve_auth": "false"})
+    auth_store.delete_passkey(only)
+    assert auth_store.passkey_list()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_every_route_needs_login_without_restart(tmp_path: pathlib.Path) -> None:
+    app = _serve_app(tmp_path)
+    cookie = _signed_in()
+    client = app.test_client(use_cookies=False)
+    assert (await client.get("/api/repos")).status_code == 200
+    _enable()
+    rules = [rule for rule in app.url_map.iter_rules() if "<" not in rule.rule]
+    for rule in rules:
+        for method in typing.cast(set[str], rule.methods) - {"HEAD", "OPTIONS"}:
+            response = await client.open(rule.rule, method=method)
+            refused = response.headers.get("X-Atk-Login") == "required"
+            assert refused is (rule.rule not in auth._PUBLIC_PATHS), (rule.rule, method)  # noqa: SLF001
+    assert (await client.get(versions.IDENTITY_PATH)).status_code != 401
+    page = await client.get("/", headers={"Accept": "text/html", "Host": "localhost"})
+    assert page.status_code == 401
+    assert "パスキーでログイン" in await page.get_data(as_text=True)
+    assert (await client.get("/api/repos", headers={"Cookie": cookie})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_logout_and_expiry_end_the_login(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _serve_app(tmp_path)
+    cookie = _signed_in()
+    _enable()
+    client = app.test_client(use_cookies=False)
+    headers = {"Cookie": cookie}
+    now = time.time()
+    monkeypatch.setattr(auth_store.time, "time", lambda: now + 29 * 86400)
+    renewed = await client.get("/api/repos", headers=headers)
+    assert renewed.status_code == 200
+    assert "Max-Age=2592000" in renewed.headers["Set-Cookie"]
+    monkeypatch.setattr(auth_store.time, "time", lambda: now + 58 * 86400)
+    assert (await client.get("/api/repos", headers=headers)).status_code == 200
+    assert (await client.post("/api/auth/logout", headers=headers)).status_code == 200
+    assert (await client.get("/api/repos", headers=headers)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_registration_needs_recent_login(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _serve_app(tmp_path)
+    cookie = _signed_in()
+    _enable()
+    client = app.test_client(use_cookies=False)
+    headers = {"Cookie": cookie, "Host": "localhost"}
+    assert (await client.post("/api/auth/passkeys/options", headers=headers, json={"name": "a"})).status_code == 200
+    now = time.time()
+    monkeypatch.setattr(auth.time, "time", lambda: now + 600)
+    refused = await client.post("/api/auth/passkeys/options", headers=headers, json={"name": "a"})
+    assert refused.status_code == 403
+    assert (await refused.get_json())["code"] == "reauthenticate"
+
+
+@pytest.mark.asyncio
+async def test_open_event_stream_stops_before_the_next_event(tmp_path: pathlib.Path) -> None:
+    app = _serve_app(tmp_path)
+    cookie = _signed_in()
+    _enable()
+    sent: asyncio.Queue[dict[str, typing.Any]] = asyncio.Queue()
+    connected, ended = asyncio.Event(), asyncio.Event()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/api/events",
+        "raw_path": b"/api/events",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"localhost"), (b"cookie", cookie.encode())],
+        "client": ("127.0.0.1", 1),
+        "server": ("127.0.0.1", 28766),
+        "extensions": {},
+    }
+
+    async def receive() -> dict[str, typing.Any]:
+        if not connected.is_set():
+            connected.set()
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await ended.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, typing.Any]) -> None:
+        await sent.put(message)
+        if message["type"] == "http.response.body" and not message["more_body"]:
+            ended.set()
+
+    request = asyncio.create_task(app(scope, receive, send))
+    async with asyncio.timeout(5):
+        assert (await sent.get())["status"] == 200
+        app.config["SERVE_STATE"].publish()
+        while b"data:" not in (await sent.get())["body"]:
+            pass
+        with auth_store.editing() as record:
+            record["sessions"].clear()
+        app.config["SERVE_STATE"].publish()
+        await request
+    assert [sent.get_nowait() for _ in range(sent.qsize())] == [{"type": "http.response.body", "body": b"", "more_body": False}]
+
+
+@pytest.mark.asyncio
+async def test_unreadable_setting_keeps_login_required(tmp_path: pathlib.Path) -> None:
+    app = _serve_app(tmp_path)
+    _signed_in()
+    _enable()
+    client = app.test_client(use_cookies=False)
+    assert (await client.get("/api/repos")).status_code == 401
+    config_settings.config_file_path().write_text("{", encoding="utf-8")
+    assert (await client.get("/api/repos")).status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["127.0.0.1:28766", "[::1]:28766", "192.0.2.1"])
+async def test_address_cannot_register(tmp_path: pathlib.Path, host: str) -> None:
+    client = _serve_app(tmp_path).test_client()
+    refused = await client.post("/api/auth/passkeys/options", headers={"Host": host}, json={"name": "a"})
+    assert refused.status_code == 400
+    assert "IPアドレス" in (await refused.get_json())["error"]
+
+
+@pytest.mark.asyncio
+async def test_websocket_needs_login() -> None:
+    cookie = _signed_in()
+    _enable()
+    reached: list[str] = []
+    sent: list[dict[str, typing.Any]] = []
+
+    async def inner(scope: dict[str, typing.Any], _receive: object, _send: object) -> None:
+        reached.append(scope["path"])
+
+    async def send(message: dict[str, typing.Any]) -> None:
+        sent.append(message)
+
+    gate = auth.Gate(inner, "試験")
+    await gate({"type": "websocket", "path": "/new", "headers": []}, None, send)
+    assert (reached, sent) == ([], [{"type": "websocket.close", "code": 1008}])
+    await gate({"type": "websocket", "path": "/new", "headers": [(b"cookie", cookie.encode())]}, None, send)
+    assert reached == ["/new"]
+
+
+@pytest.mark.asyncio
+async def test_web_push_reaches_only_signed_in_browsers(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _serve_app(tmp_path)
+    client = app.test_client(use_cookies=False)
+    push = web_push.WebPush(web_push.default_directory())
+    own, other = (f"https://fcm.googleapis.com/fcm/send/{name}" for name in ("own", "other"))
+    for endpoint in (own, other):
+        push.update_subscription(endpoint, {"endpoint": endpoint, "keys": {}})
+    received: list[str] = []
+
+    def deliver(subscription: dict[str, typing.Any], *_args: object) -> int:
+        received.append(subscription["endpoint"])
+        return 201
+
+    monkeypatch.setattr(web_push, "_send", deliver)
+    cookie = _signed_in()
+    assert push.notify("題", "./").subscribed == 2
+    _enable()
+    received.clear()
+    assert push.notify("題", "./").subscribed == 0
+    # ログインした画面が購読を確かめると、そのブラウザーだけに再び届く。 pyfltr: allow-comment
+    checked = await client.post("/api/web-push", headers={"Cookie": cookie}, json={"endpoint": own, "check": True})
+    assert await checked.get_json() == {"subscribed": True}
+    assert push.notify("題", "./").delivered == 1
+    assert received == [own]
+    # 確認し直してCookieの値が替わっても、同じログインとして届く。 pyfltr: allow-comment
+    with auth_store.editing() as record:
+        token = auth_store.start_session(record, record["passkeys"][0]["id"], replaces=cookie.partition("=")[2])
+    assert push.notify("題", "./").subscribed == 1
+    auth_store.end_session(token)
+    assert push.notify("題", "./").subscribed == 0

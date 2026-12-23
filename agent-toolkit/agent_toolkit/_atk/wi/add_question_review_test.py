@@ -92,7 +92,7 @@ def test_agent_identifier_reads_the_current_conversation(tmp_path, monkeypatch, 
     """担当のIDでも、交代の後の会話の判定を1回で取り込む。別の役割の担当は断る。  pyfltr: allow-comment"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
     previous = _record(tmp_path, "codex", ["判定: rewrite\n理由: 前の会話の判定。"], role)
-    current = _record(tmp_path, "claude", ["判定: ask_user\n理由: 利用者だけが知っている。"], role)
+    current = _record(tmp_path, "claude", ["判定: ask_user\n理由: ユーザーだけが知っている。"], role)
     columns = {"owner_root": "root", "owner_writer": "root.json", "cwd": "/", "plugin_root": "/", "launcher": "root"}
     with agents_db.connect() as connection:
         agent_id = agents_db.adopt(connection, current, caller={}, resume={}, row={"turn_seq": 1}, **columns)
@@ -103,7 +103,7 @@ def test_agent_identifier_reads_the_current_conversation(tmp_path, monkeypatch, 
     if status:
         assert reviews == [] and "uwi-question-review.subagent.md`を起動し" in capsys.readouterr().err
     else:
-        assert reviews == [{"status": "ask_user", "reason": "利用者だけが知っている。", "session": agent_id}]
+        assert reviews == [{"status": "ask_user", "reason": "ユーザーだけが知っている。", "session": agent_id}]
 
 
 @pytest.mark.parametrize(
