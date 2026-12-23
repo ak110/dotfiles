@@ -234,6 +234,9 @@ Claude・Codex・Antigravity・OpenCodeの相互切替に対応する。
 
 `agents_server`は、マシン全体で作業中の委譲先数（役割・エンジン・起動ディレクトリを合算。process-loopのオーケストレーターは除外）が上限に達すると、新規起動と停止中委譲先への追送を空きが出るまで待機させる。
 既定は論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`により係数（例: `3x`）、絶対値（例: `12`）、`off`（無制限）で変更できる（詳細は[起動契約の設計](../development/design-agents-server.md#同時に動かす委譲先の上限)）。
+Linuxでは、ホストの負荷（1分の負荷平均）が論理CPU数の1.5倍以上の間、上限に空きがあっても新しい委譲先の起動を待たせる（`off`では待たせない）。
+動いている委譲先は止めず、追送と後任への引き継ぎもこの理由では待たせない。
+Agentツールとワークフローで作る子は、この上限と待ちの対象外である。
 `agents_concurrency`は端末ごとの設定である。
 既定値へ戻すには、戻したい端末で`atk config set agents_concurrency --clear`を実行するか、`atk serve`の「設定」→「環境」の`agents_concurrency`で、「既定値:」の値をその端末の欄に入力して「保存」を押す。
 欄の値が既に同じなら、`--clear`を使う。

@@ -639,14 +639,17 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
     assert "再確認の待ち直しが続く（待ち続けるか取り下げるかを判断する） " in summary and "（待ち直し7回）" in summary
 
 
-def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("gated", [True, False])
+def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch, gated: bool) -> None:
     """CPUの飽和の要対応は、見送る処置を本文に示す。  pyfltr: allow-comment"""
     monkeypatch.setattr(progress_status.status_resources, "load_pressure", lambda: (25.0, 6))
     monkeypatch.setattr(progress_status.status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(progress_status.admission, "gates_load", lambda: gated)
     report = progress_status.Report()
     progress_status._resources(report, 0.0)
     [issue] = [item for item in report.attention if item["kind"] == "cpu_saturated"]
     assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
+    assert ("新しい担当の起動は、負荷が論理CPU数の1.5倍を下回るまで自動で待つ" in issue["description"]) == gated
     report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
     assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)
 
