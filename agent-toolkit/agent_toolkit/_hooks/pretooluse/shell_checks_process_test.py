@@ -219,6 +219,8 @@ class TestBashProcessKillByPattern:
             'printf "%s\\n" pkill "$HOME"',
             "x=pkill",
             "echo ok; echo pkill",
+            "git commit -m \"件名\n\n本文\"; cat <<'EOF'\npkill -f worker\nEOF",
+            "git commit -m \"$(cat <<'EOF'\npkill -f worker\nEOF\n)\"",
         ],
     )
     def test_data_arguments_are_allowed(self, command: str) -> None:
