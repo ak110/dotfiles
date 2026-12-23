@@ -8,10 +8,11 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, TypedDict
 
-from agent_toolkit._atk import status_resources
+from agent_toolkit._atk import config_usage_view, status_resources
 from agent_toolkit._atk.loop import (
     drain,
     merge_wait,
+    neglect,
     periodic,
     publication_scope,
     release_items,
@@ -28,11 +29,11 @@ from agent_toolkit._atk.loop.snapshot_lanes import _active_wis as _active_wis
 from agent_toolkit._atk.loop.snapshot_lanes import _age_seconds as _age_seconds
 from agent_toolkit._atk.loop.snapshot_lanes import _collect_lanes as _collect_lanes
 from agent_toolkit._atk.loop.snapshot_lanes import _lane_row as _lane_row
-from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
+from agent_toolkit._atk.serve import entry_index, process_loop_status
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import deferred_merge, lease, lease_owner, listing_candidates
 from agent_toolkit._atk.wi import filters as wi_filters
-from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._common import private_notes as wi_private_notes
@@ -71,6 +72,8 @@ class SupervisorSummary(TypedDict):
 class Window(TypedDict):
     adopted_total: int | None
     adopted_non_merge: int | None
+    adopted_kinds: dict[str, int] | None
+    """`adopted_non_merge`の、要望・不具合・種別なしごとの件数。  pyfltr: allow-comment"""
     added: int | None
     rotations: int | None
 
@@ -93,7 +96,6 @@ class RepositoryRow(TypedDict):
 
 class QueueSummary(TypedDict):
     repositories: list[RepositoryRow] | None
-    backlog_regular: int | None
     unassigned: dict[str, Unassigned] | None
     merge_wait_entries: dict[str, str] | None
     merge_elsewhere: Unassigned
@@ -107,6 +109,8 @@ class QueueSummary(TypedDict):
     unanswered_uwi: int
     high: dict[str, str]
     """着手できる`priority: high`のAWIと、その区分。  pyfltr: allow-comment"""
+    neglect_candidates: dict[str, str]
+    """担当がいなければ放置に数えるAWIと、その区分。  pyfltr: allow-comment"""
 
 
 class VerificationQueue(TypedDict):
@@ -127,9 +131,8 @@ class Resources(TypedDict):
 
 class Snapshot(TypedDict):
     at: float
-    target_non_merge_3h: int
-    backlog_non_merge_3h: int | None
-    verdict_non_merge_3h: process_loop_status.Verdict | None
+    neglect: neglect.View | None
+    """進められるのに担当がいない時間が6時間以上のWIと、枠待ちのWI。読めない時と終了待ちの間はNone。  pyfltr: allow-comment"""
     supervisor: SupervisorSummary
     windows: dict[str, Window]
     queue: QueueSummary | None
@@ -193,12 +196,29 @@ def scan_entries(notes: pathlib.Path, *, cache_path: pathlib.Path | None = None)
     return None if warnings else entries
 
 
+def _may_be_neglected(row: entry_index.IndexedEntry, *, published_here: bool) -> bool:
+    """この場所のprocess-loopが、担当がいない間を放置に数えるAWIか。
+
+    処理中のWIは持っている場所が、未着手と所有の記録がないWIは公開担当の場所だけが数え、同じWIを2か所から知らせない。
+    pyfltr: allow-comment
+    """
+    if (
+        row.kind != wi_constants.WI_TYPE_AWI
+        or wi_filters.merge_branch(row.kind, row.metadata) is not None
+        or wi_constants.priority_of(row.metadata, row.kind) == "low"
+        or deferred_merge.observation_only(row.text)
+    ):
+        return False
+    if row.state == wi_constants.WI_STATE_PROCESSING and lease_owner.holder_of(row.metadata) is not None:
+        return lease_owner.held_by_process_loop(row.metadata)
+    return published_here
+
+
 def scan_queue(
     notes: pathlib.Path,
     now: float,
     entries: list[entry_index.IndexedEntry] | None,
     *,
-    include_backlog: bool = True,
     actionable: set[str] | None = None,
     lane_rows: list[dict[str, Any]] | None = None,
 ) -> QueueSummary | None:
@@ -238,11 +258,14 @@ def scan_queue(
         return None
     repositories: list[RepositoryRow] = []
     division_of: dict[str, str] = {}
+    published_here: set[str] = set()
     for scope in scopes:
         if scope.problem is not None:
             continue
         divisions = here.divisions(scope)
         division_of.update(divisions.of)
+        if listing_candidates.publishable_here(scope.repository.repo_id):
+            published_here.update(divisions.of)
         usage = None if lane_rows is None else lane_presence.usage(scope, lane_rows)
         summary = selection.repository_summary(divisions, "未取得" if usage is None else usage.text())
         repositories.append(
@@ -261,6 +284,8 @@ def scan_queue(
     hold_count = 0
     unanswered_uwi = 0
     high: dict[str, str] = {}
+    neglect_candidates: dict[str, str] = {}
+    startable = {*readiness.ready, *readiness.startable_together}
     for row in entries:
         if row.state not in wi_constants.WI_ACTIVE_STATES:
             continue
@@ -274,6 +299,12 @@ def scan_queue(
             and wi_constants.priority_of(row.metadata, row.kind) == "high"
         ):
             high[row.path.name] = division
+        if (
+            division is not None
+            and row.path.name in startable
+            and _may_be_neglected(row, published_here=row.path.name in published_here)
+        ):
+            neglect_candidates[row.path.name] = division
         if row.kind == wi_constants.WI_TYPE_AWI:
             if row.state == "hold":
                 hold_count += 1
@@ -299,15 +330,6 @@ def scan_queue(
             unanswered_uwi += 1
     return {
         "repositories": repositories,
-        "backlog_regular": (
-            process_loop_status.backlog_of(
-                notes,
-                [wi_operations.queue_row(row, ready_set) for row in entries if row.state in wi_constants.WI_ACTIVE_STATES],
-                now,
-            )
-            if include_backlog
-            else None
-        ),
         "unassigned": None
         if not here.lanes_readable
         else {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
@@ -318,6 +340,7 @@ def scan_queue(
         "cooldown": len(readiness.cooldown_pending),
         "unanswered_uwi": unanswered_uwi,
         "high": high,
+        "neglect_candidates": neglect_candidates,
     }
 
 
@@ -463,7 +486,8 @@ def collect(
     # lane_presenceはこのモジュールを読み込むため、使う時に読み込んで循環を避ける。  pyfltr: allow-comment
     from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
 
-    queue = scan_queue(resolved_notes, resolved_now, entries, lane_rows=lane_presence.resources()[0])
+    lane_rows = lane_presence.resources()[0]
+    queue = scan_queue(resolved_notes, resolved_now, entries, lane_rows=lane_rows)
     changes = history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
     added_times = None if changes is None else [float(stamp) for stamp in changes[0].values()]
@@ -473,6 +497,7 @@ def collect(
         label: {
             "adopted_total": None if adoptions is None else adoptions[label]["adopted"],
             "adopted_non_merge": None if adoptions is None else adoptions[label]["adopted_regular"],
+            "adopted_kinds": None if adoptions is None else adoptions[label]["kinds"],
             "added": _count_window(added_times, resolved_now, duration),
             "rotations": _count_window(rotations, resolved_now, duration),
         }
@@ -484,13 +509,8 @@ def collect(
     load = status_resources.load_pressure()
     return {
         "at": resolved_now,
-        "target_non_merge_3h": process_loop_status.TARGET_REGULAR_3H,
-        "backlog_non_merge_3h": None if queue is None else queue["backlog_regular"],
-        # 終了待ちの場所は新しい仕事を始めないため、処理量の不足を不具合と判定しない。  # pyfltr: allow-comment
-        "verdict_non_merge_3h": None
-        if supervisor["drain"] is not None
-        else process_loop_status.verdict(
-            windows["3h"]["adopted_non_merge"], None if queue is None else queue["backlog_regular"]
+        "neglect": neglect.as_json(
+            neglect_summary(state, observe_neglect(resolved_dir, entries, queue, lane_rows, resolved_now))
         ),
         "supervisor": supervisor,
         "windows": windows,
@@ -507,9 +527,6 @@ def collect(
             "cpu_load": None if load is None else {"load1": load[0], "cpus": load[1]},
         },
     }
-
-
-SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
 
 
 def _efficiency_wi_line(directory: pathlib.Path, entries: list[entry_index.IndexedEntry]) -> str | None:
@@ -558,63 +575,40 @@ def merge_wait_line(queue: QueueSummary | None, state: Mapping[str, Any] | None,
     return merge_wait.line(merge_wait.summarize(entries, previous, now))
 
 
-def regular_adoptions(notes: pathlib.Path, now: float, *, revision: str = "HEAD") -> int | None:
+def regular_adoptions(
+    notes: pathlib.Path, now: float, *, revision: str = "HEAD"
+) -> process_loop_status.ThroughputWindow | None:
     adoptions = _adoptions(now, history(notes, now, revision=revision))
-    return None if adoptions is None else adoptions["3h"]["adopted_regular"]
+    return None if adoptions is None else adoptions["3h"]
 
 
-def shortfall_lines(
+def observe_neglect(
     directory: pathlib.Path,
-    private_notes: pathlib.Path,
-    *,
+    entries: list[entry_index.IndexedEntry] | None,
+    queue: QueueSummary | None,
+    lane_rows: list[dict[str, Any]],
     now: float,
-    queue: QueueSummary | None = None,
-    counts: dict[str, int | None] | None = None,
-) -> list[str]:
-    """3時間の非マージ採用が目標に届かないときに、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
+) -> neglect.Observation | None:
+    """担当がいないWIと、新しい作業を始められるかの観測。キューかレーンを読めない時と、終了待ちの間はNone。
 
-    件数は`_adoptions`、判定は積み残しを見る`process_loop_status.verdict`、レーンは`_collect_lanes`、
-    工程の行は`_timeline_lines`を使い、同じ入力の`snapshot`と同じ値を示す。
-    `queue`は呼び出し元が同じ時刻に読んだ`scan_queue`の結果で、省くとここで読む。
-    対象は直近に統合したレーン、なければ最長稼働中のレーンとする。
-    終了待ちの間は、新しい仕事を始めないため不足を示さず空を返す。
-    目標を満たすときはレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
+    終了待ちの場所は新しい仕事を始めないため、担当がいないことを放置に数えない。  pyfltr: allow-comment
     """
-    if drain.read(directory) is not None:
-        return []
-    target = process_loop_status.TARGET_REGULAR_3H
-    actual = regular_adoptions(private_notes, now)
-    if counts is not None:
-        counts["処理量"] = actual
-    if actual is None:
-        return [f"  - 処理量: 3時間の非マージ採用を取得できず、目標{target}件と比べられない。{SNAPSHOT_GUIDE}。"]
-    if queue is None:
-        queue = scan_queue(private_notes, now, scan_entries(private_notes))
-    waiting = None if queue is None else queue["backlog_regular"]
-    result = process_loop_status.verdict(actual, waiting)
-    if counts is not None:
-        counts["未達"] = None if result is None else int(result == "未達")
-    if result is None:
-        return [
-            f"  - 処理量: 3時間の非マージ採用 {actual}件 / 目標{target}件。積み残しを取得できず、"
-            f"供給分を処理済みかを判定できない。{SNAPSHOT_GUIDE}。"
-        ]
-    if result != "未達":
-        return []
-    head = f"  - 処理量: 3時間の非マージ採用 {actual}件 / {process_loop_status.target_text(actual, waiting)}。"
-    supervisor_id = (state_file.read(directory) or {}).get("supervisor_id")
-    if not isinstance(supervisor_id, str) or not supervisor_id:
-        return [f"{head}スーパーバイザーの状態を読めず、対象レーンと工程別の所要は未取得。{SNAPSHOT_GUIDE}。"]
-    lanes, recent = _collect_lanes(supervisor_id, now, directory)
-    if lanes is None or recent is None:
-        return [f"{head}レーンの登録を読めず、工程別の所要は未取得。{SNAPSHOT_GUIDE}。"]
-    if recent:
-        lane, kind = recent[0], "直近に統合したレーン"
-    elif lanes:
-        lane, kind = lanes[0], "直近3時間の統合が無いため最長稼働中のレーン"
-    else:
-        return [f"{head}直近3時間に統合したレーンも稼働中のレーンも無い。"]
-    return [f"{head}{kind}: {lane['lane']}", *(f"  {line}" for line in _timeline_lines(lane["timeline"]))]
+    from agent_toolkit._atk.loop import lane_presence  # noqa: PLC0415
+
+    if entries is None or queue is None or queue["unassigned"] is None or drain.read(directory) is not None:
+        return None
+    return {
+        "at": now,
+        "startable": config_usage_view.startable("execute"),
+        "names": lane_presence.unattended(entries, queue["neglect_candidates"], lane_rows),
+    }
+
+
+def neglect_summary(state: Mapping[str, Any] | None, observation: neglect.Observation | None) -> neglect.Summary | None:
+    """保存した履歴を、今の観測で進めた結果。伝言・`status`・`snapshot`が同じ値を示す。  pyfltr: allow-comment"""
+    if observation is None:
+        return None
+    return neglect.summarize(neglect.advance(None if state is None else state.get("neglect"), observation))
 
 
 def dumps_json(data: Snapshot) -> str:

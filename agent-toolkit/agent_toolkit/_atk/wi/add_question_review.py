@@ -8,11 +8,11 @@ from agent_toolkit._atk import run_skill_state
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi.constants import QUESTION_TYPE_POST_APPROVAL, QUESTION_TYPE_REPORT, WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import delegated_session, session_state
+from agent_toolkit._common import agents_db, delegated_session, session_state
 from agent_toolkit._common.rejection import Check
 lazy from agent_toolkit._atk import session_record_format
 lazy from agent_toolkit._atk.loop import orchestrator_identity
-lazy from agent_toolkit._common import agents_db, message_format, session_record_paths, task_documents
+lazy from agent_toolkit._common import message_format, session_record_paths, task_documents
 
 _AUTONOMOUS_SOURCES = ("process-loop", "process-loop-audit", "process-wi", "run-skill")
 _AUTONOMOUS_SCOPES = ("agent-toolkit:process-loop", "agent-toolkit:process-wi")
@@ -58,18 +58,33 @@ def _is_review_launch(text: str) -> bool:
     return document is not None and document.name == _REVIEW_ROLE + task_documents.TASK_DOCUMENT_SUFFIX
 
 
-def _recorded_verdict(session_id: str) -> tuple[str, str]:
-    """判定担当のセッションの記録から、最後の判定と理由を読む。  pyfltr: allow-comment
+def _conversations(session_id: str) -> tuple[str, frozenset[str]]:
+    """会話のIDか担当のIDから、今の会話と、担当が交代する前の会話のIDを返す。  pyfltr: allow-comment"""
+    if not agents_db.is_agent_id(session_id):
+        return session_id, frozenset()
+    current = (agents_db.read(session_id) or {}).get("conversation_id") or session_id
+    return current, agents_db.with_conversations([session_id]) - {session_id, current}
 
-    判定は`atk agents wait`で受け取ると結果ファイルから消えるため、残るセッションの記録を使う。
-    """
-    record = session_record_paths.find_session_record(agents_db.current_conversation(session_id))
+
+def _recorded_events(conversation_id: str) -> list[session_record_format.SessionEvent]:
+    record = session_record_paths.find_session_record(conversation_id)
     events: list[session_record_format.SessionEvent] = []
     if record is not None:
         for path in record.paths:
             entries, _ = session_record_format.parse_records(path.read_text(encoding="utf-8", errors="replace"))
             events += session_record_format.record_events(record.engine, entries)
-    if not any(event.kind in ("user", "developer", "injected") and _is_review_launch(event.text or "") for event in events):
+    return events
+
+
+def _recorded_verdict(session_id: str) -> tuple[str, str]:
+    """判定担当のセッションの記録から、最後の判定と理由を読む。  pyfltr: allow-comment
+
+    判定は`atk agents wait`で受け取ると結果ファイルから消えるため、残るセッションの記録を使う。
+    """
+    current, previous = _conversations(session_id)
+    events = _recorded_events(current)
+    launches = [event for conversation in previous for event in _recorded_events(conversation)] + events
+    if not any(event.kind in ("user", "developer", "injected") and _is_review_launch(event.text or "") for event in launches):
         raise WebInputError(
             Check.MISTAKE.explain(f"question_reviewのsessionは、{_REVIEW_ROLE}の担当の記録ではありません: {session_id}"),
             next_action=_REVIEW_NEXT_ACTION,

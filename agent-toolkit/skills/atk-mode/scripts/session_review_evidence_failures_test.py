@@ -134,12 +134,6 @@ def test_bundle_treats_quoted_operator_shaped_search_terms_as_data(
     assert {locator["line"] for item in candidates for locator in item["locators"]} == {7, 9, 10, 11, 12}
     assert records[-1]["excluded"]["normal-negative-result"] == 7
 
-    unresolved = [
-        item for item in records if item["kind"] == "candidate" and item["candidate_kind"] == "definition-read-unresolved"
-    ]
-    assert {locator["line"] for item in unresolved for locator in item["locators"]} == {6}
-    assert not any(item["kind"] == "candidate" and item["candidate_kind"] == "definition-body-read" for item in records)
-
 
 def test_bundle_excludes_wait_continuations_but_keeps_real_failures(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]

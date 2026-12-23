@@ -18,6 +18,8 @@ from agent_toolkit._agents_server import (
     runner_client,
     session_handoff,
 )
+from agent_toolkit._atk.managed_temp import finished_sessions
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import agents_db, effort, session_registry
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _finish, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -111,6 +113,71 @@ async def test_conversation_kept_by_the_current_side_is_not_adopted(
             # 取り込みを知らない版は担当のDBを見ず、登録の後任だけを読んで追送と交代を断る。  # pyfltr: allow-comment
             assert session_registry.handoff_successor(previous) == agent_id is not None
             assert session_registry.claim_handoff(previous) == ("started", agent_id)
+
+
+@pytest.mark.asyncio
+async def test_agent_keeps_its_work_while_and_after_it_is_taken_over(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """着手したWIの所有と一時領域の回収は、どちらも会話の状態で決まる。  pyfltr: allow-comment"""
+    observed: list[tuple[str, bool]] = []
+    area = tmp_path / "area"
+
+    def observe(session_id: str) -> tuple[str, bool]:
+        finished, by_registry = finished_sessions.session_finished(area, dict, lambda: {area: session_id})
+        assert by_registry
+        return lease._registry_state(session_id), finished
+
+    save = agents_db.adopt
+
+    def adopt(*arguments: Any, **options: Any) -> str:
+        observed.append(observe(arguments[1]))
+        assert session_registry.resolve(arguments[1]).phase is session_registry.Phase.STOPPED
+        return save(*arguments, **options)
+
+    monkeypatch.setattr(agents_db, "adopt", adopt)
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        previous = await _legacy(manager, caller)
+        await _finish(manager, manager._status_writer, previous, "状態: completed\n結果: 前の成果")
+        monkeypatch.setattr(adoption.registry_index, "pending_session_ids", lambda _root: set())
+        observed.append(observe(previous))
+        polling = asyncio.create_task(_release_requests(manager))
+        try:
+            agent_id = await runner_client.adopt(manager, previous)
+        finally:
+            polling.cancel()
+        assert agent_id is not None
+        observed.append(observe(previous))
+        assert observed == [("terminal", True)] * 3, "取り込みの前、手放した後、取り込んだ後で判定が変わった"
+        await mcp_tools.send_message(agent_id, "続きの指示")
+        await until(lambda: len(place.prompts) == 1)
+        assert observe(previous) == ("running", False)
+        place.release.set()
+        await ended(agent_id)
+        assert observe(previous) == ("terminal", True)
+        await runner_client.stop(agent_id)
+        await until(lambda: observe(previous) == ("stopped", True))
+
+
+@pytest.mark.asyncio
+async def test_a_failed_takeover_leaves_no_reservation(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        previous = await _legacy(manager, caller)
+        await _finish(manager, manager._status_writer, previous, "状態: completed\n結果: 前の成果")
+        await manager.stop(previous)
+        monkeypatch.setattr(adoption.registry_index, "pending_session_ids", lambda _root: set())
+
+        def fail(*_arguments: Any, **_options: Any) -> str:
+            raise OSError("書けない")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(agents_db, "adopt", fail)
+            with pytest.raises(OSError, match="書けない"):
+                await runner_client.adopt(manager, previous)
+        assert lease._registry_state(previous) == "stopped" and place.prompts == []
+        assert await runner_client.adopt(manager, previous) is not None
 
 
 @pytest.mark.asyncio
