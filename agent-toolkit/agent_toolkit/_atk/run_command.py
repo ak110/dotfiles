@@ -404,7 +404,16 @@ def execute(
             # 少数の試験だけを指定したpytestは専用の枠を取る。最終の判定は子のpytestプラグインが行う。  pyfltr: allow-comment
             pytest_arguments = short_pytest.pytest_arguments(argv)
             short_pytest_run = pytest_arguments is not None and short_pytest.arguments_are_short(pytest_arguments, cwd)
-            if short_pytest.uses_short_slot(short_pytest_run):
+            if short_pytest.uses_exhaustive_slot(short_pytest.launches_exhaustive_run(argv, child_env)):
+                ownership = short_pytest.hold(
+                    label="atk run-command",
+                    on_wait=_notify_slot_wait,
+                    should_abort=wait_expired,
+                    on_wait_interval=record_wait,
+                    priority=priority,
+                    directory=short_pytest.exhaustive_lock_dir(),
+                )
+            elif short_pytest.uses_short_slot(short_pytest_run):
                 ownership = short_pytest.hold(
                     label="atk run-command",
                     on_wait=_notify_slot_wait,

@@ -16,6 +16,7 @@ from typing import Any
 import yaml
 
 from agent_toolkit._agents_server import (
+    admission,
     progress_evidence,
     progress_evidence_lifecycle,
     progress_findings,
@@ -314,7 +315,12 @@ def _resources(report: Report, now: float) -> None:
                 "cpu_saturated",
                 load_1m=round(load[0], 2),
                 cores=load[1],
-                description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る（担当の起動数は負荷だけでは減らさない）",
+                description="長い試行・計測・分析スクリプトの開始を負荷が下がるまで見送る"
+                + (
+                    f"（新しい担当の起動は、負荷が論理CPU数の{admission.LOAD_FACTOR}倍を下回るまで自動で待つ。動いている担当は止めない）"
+                    if admission.gates_load()
+                    else ""
+                ),
             )
     else:
         report.unknown("cpu", "OSの負荷を確認できない")

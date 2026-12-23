@@ -7,11 +7,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import logging
 import os
 import pathlib
+import sqlite3
 import subprocess
 import sys
 import time
@@ -20,9 +22,11 @@ from collections.abc import Mapping
 from agent_toolkit._agents_server import logging_config
 from agent_toolkit._common import (
     agents_db,
+    background_priority,
     loop_cgroup,
     mcp_environment,
     plugin_root_leases,
+    process_tree,
     runtime_environment,
     storage_locations,
     windows_job,
@@ -69,7 +73,12 @@ def spawn(
     own_root = pathlib.Path(__file__).resolve().parents[2]
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else own_root
     command = [sys.executable, "-m", f"agent_toolkit._agents_server.{module}", *arguments]
-    if loop_cgroup.in_service(os.getpid()):
+    environment = {**_environment(), **extra, "PYTHONPATH": str(root)}
+    yields = module == "runner" and _yields_cpu(arguments[0])
+    if yields and _agent_scopes_work(environment):
+        command = [*loop_cgroup.AGENT_SCOPE, *command]
+    elif loop_cgroup.in_service(os.getpid()) or loop_cgroup.in_agent_scope(os.getpid()):
+        # 担当の中から始めた常駐とオーケストレーターを、その担当の重みの下に置かない。  # pyfltr: allow-comment
         command = [*loop_cgroup.SCOPE, *command]
     log = agents_db.directory() / f"{module}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -79,20 +88,56 @@ def spawn(
             command,
             windows=os.name == "nt",
             cwd=agents_db.directory(),
-            env={**_environment(), **extra, "PYTHONPATH": str(root)},
+            env=environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=stderr,
         )
         try:
-            return start()
+            process = start()
         except PermissionError:
             if os.name != "nt":
                 raise
             # 離脱を許さないJobの中では、管理サービスの起動と同じく、Jobに所属したまま動かす。  # pyfltr: allow-comment
             process = start(breakaway=False)
-        stderr.write(f"{_INHERITED_JOB} module={module} pid={process.pid} launcher={os.getpid()}\n".encode())
-        return process
+            stderr.write(f"{_INHERITED_JOB} module={module} pid={process.pid} launcher={os.getpid()}\n".encode())
+    if yields:
+        background_priority.lower_delegate(process.pid)
+    return process
+
+
+def _agent_scopes_work(environment: Mapping[str, str]) -> bool:
+    """担当をscopeで始められるか。ユーザーのsystemdがないホストでは、scopeなしで始める。  pyfltr: allow-comment"""
+    if not sys.platform.startswith("linux"):
+        return False
+    with contextlib.suppress(OSError, subprocess.SubprocessError, process_tree.ReclaimError):
+        process_tree.run_with_timeout(
+            [*loop_cgroup.AGENT_SCOPE, "true"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=True,
+            env=dict(environment),
+        )
+        return True
+    return False
+
+
+def _yields_cpu(agent_id: str) -> bool:
+    """niceとscopeの重みを下げる担当か。優先度を下げる相手は、ここだけで決める。  pyfltr: allow-comment
+
+    担当の終了を取り込んで枠を空けるオーケストレーターと、Linux以外は下げない。
+    読めない時は下げずに続ける。優先度のために、始めた担当を失敗にしない。
+    """
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        with agents_db.connect() as connection:
+            agent = agents_db.agent(connection, agent_id)
+        return agent is not None and json.loads(agent["row"] or "{}").get("model_type") != "orchestrate"
+    except sqlite3.Error, OSError, ValueError:
+        return False
 
 
 def ensure() -> None:
