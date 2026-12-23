@@ -1,17 +1,25 @@
 // WIの詳細の入力欄（回答・ファイル全体・ユーザーコメント・採否のメモ）の書きかけを、WIと欄ごとに残す。 pyfltr: allow-comment
 import {markDraftKept} from "./common.js";
-import {createDraftNotice, draftKeys, draftSent, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
+import {createDraftNotice, draftKeys, draftSent, draftUndo, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
 import {byId, wiState} from "./wi_state.js";
 
 // `key`は今の入力の保存先（なければ空）、`base`は書き始めた時の保存済みの内容、`changed`は保存済みの内容との違いの有無、 pyfltr: allow-comment
-// `reset`は欄を保存済みの内容へ戻す処理を返す。 pyfltr: allow-comment
-export function bindFieldDraft({control, before = control, attachments = null, key, base, changed, reset}) {
+// `reset`は欄を保存済みの内容へ戻す処理、`resume`は残した書きかけを欄へ戻す処理を渡す。 pyfltr: allow-comment
+export function bindFieldDraft({control, before = control, attachments = null, key, base, changed, reset, resume}) {
   let filesKept = true;
   let filesGeneration = 0;
-  const notice = createDraftNotice(before, () => {
-    forgetDraft(key());
-    reset();
+  const notice = createDraftNotice(before, async () => {
+    const target = key();
+    const undo = draftUndo(target, () => {
+      // 待つ間に別のWIか欄へ移っていたら、次に開いた時に戻す。 pyfltr: allow-comment
+      if (key() !== target) return;
+      resume();
+      control.focus();
+    });
+    forgetDraft(target);
+    await reset();
     control.focus();
+    return key() === target && !changed() ? undo : null;
   });
   function store() {
     const target = key();
@@ -21,6 +29,7 @@ export function bindFieldDraft({control, before = control, attachments = null, k
       forgetDraft(target);
       return;
     }
+    notice.written();
     const kept = writeDraft(target, {text: control.value, base: base(), ...attachments?.draft()});
     markDraftKept(control, kept && filesKept);
   }
@@ -124,7 +133,8 @@ export const commentDraft = bindFieldDraft({
   key: () => wiState.currentEntry && !byId('user-comment-panel').hidden ? `comment:${wiState.currentEntry.filename}` : '',
   base: () => wiState.currentEntry.user_comment || '',
   changed: () => byId('user-comment-input').value !== (wiState.currentEntry.user_comment || ''),
-  reset: () => { byId('user-comment-input').value = wiState.currentEntry.user_comment || ''; }
+  reset: () => { byId('user-comment-input').value = wiState.currentEntry.user_comment || ''; },
+  resume: restoreCommentDraft
 });
 
 export const decisionDraft = bindFieldDraft({
@@ -133,7 +143,8 @@ export const decisionDraft = bindFieldDraft({
     ? `${byId('decision-panel').dataset.action}:${wiState.currentEntry.filename}` : '',
   base: () => '',
   changed: () => byId('decision-note').value !== '',
-  reset: () => { byId('decision-note').value = ''; }
+  reset: () => { byId('decision-note').value = ''; },
+  resume: restoreDecisionDraft
 });
 
 export function restoreCommentDraft() {

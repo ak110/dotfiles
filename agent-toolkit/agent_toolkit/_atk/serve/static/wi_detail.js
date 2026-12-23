@@ -60,9 +60,11 @@ export const editDraft = bindFieldDraft({
   base: () => wiState.currentEntry.content,
   changed: editInputChanged,
   reset: () => {
-    if (wiState.detailRefreshRequired) void reloadEditFromLatest({discard: true});
-    else resetEditInput();
-  }
+    if (wiState.detailRefreshRequired) return reloadEditFromLatest({discard: true});
+    resetEditInput();
+    return undefined;
+  },
+  resume: () => restoreEditDraft()
 });
 
 export const answerDraft = bindFieldDraft({
@@ -74,7 +76,8 @@ export const answerDraft = bindFieldDraft({
     resetAnswerInput();
     restoreAnswerDraft();
     syncDetailMutationAvailability();
-  }
+  },
+  resume: () => restoreAnswerDraft()
 });
 
 // 書き換え中の投稿だけが参照する添付の名前を返す。エージェントやほかの投稿の添付は含めない。 pyfltr: allow-comment

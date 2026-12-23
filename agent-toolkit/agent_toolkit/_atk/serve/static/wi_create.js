@@ -14,7 +14,7 @@ import {
 import {
   createAttachmentInput
 } from "./wi_attachments.js";
-import {createDraftNotice, draftSent, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
+import {createDraftNotice, draftSent, draftUndo, forgetDraft, readDraft, readDraftFiles, writeDraft, writeDraftFiles} from "./drafts.js";
 
 const createAttachments = createAttachmentInput({
   prefix: 'create', dropZone: byId('create-dialog'),
@@ -33,9 +33,15 @@ const CREATE_DRAFT = 'create';
 const CREATE_FIELDS = ['create-kind', 'create-content', 'create-target', 'create-branch', 'create-scope',
   'create-question-type', 'create-choices'];
 const createNotice = createDraftNotice(byId('create-kind').closest('.dialog-field'), () => {
+  const undo = draftUndo(CREATE_DRAFT, () => {
+    if (!byId('create-dialog').open) return;
+    restoreCreateDraft();
+    byId('create-content').focus();
+  });
   forgetDraft(CREATE_DRAFT);
   resetCreateForm();
   byId('create-content').focus();
+  return undo;
 });
 let createFilesGeneration = 0;
 let createFilesKept = true;
@@ -49,6 +55,7 @@ export function storeCreateDraft({sending = false} = {}) {
     forgetDraft(CREATE_DRAFT);
     return;
   }
+  createNotice.written();
   const values = Object.fromEntries(CREATE_FIELDS.map(id => [id, byId(id).value]));
   const kept = writeDraft(CREATE_DRAFT, {values, confirmPlan, sending, ...createAttachments.draft()}) && createFilesKept;
   for (const id of [...CREATE_FIELDS, 'create-confirm-plan']) markDraftKept(byId(id), kept);

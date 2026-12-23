@@ -108,7 +108,19 @@ function sweep() {
 }
 sweep();
 
+// 今の書きかけを控え、捨てた後に保存し直してから`resume`で欄へ戻す処理を返す。 pyfltr: allow-comment
+export function draftUndo(key, resume) {
+  const draft = readDraft(key);
+  const files = readDraftFiles(key);
+  return draft && (async () => {
+    writeDraft(key, draft);
+    await writeDraftFiles(key, await files).catch(() => {});
+    resume();
+  });
+}
+
 // 書きかけを戻したことと、元の値へ戻す操作を、`before`の前に出す。 pyfltr: allow-comment
+// `discard`が処理を返した時は、次に書き始めるか案内を消すまで、捨てた書きかけを元に戻せる。 pyfltr: allow-comment
 export function createDraftNotice(before, discard) {
   const element = document.createElement("div");
   element.className = "ui-split";
@@ -120,20 +132,39 @@ export function createDraftNotice(before, discard) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "button-secondary";
-  button.textContent = "書きかけを捨てる";
-  button.addEventListener("click", () => {
+  let undo = null;
+  const hide = () => {
+    undo = null;
     element.hidden = true;
-    discard();
+  };
+  button.addEventListener("click", async () => {
+    const back = undo;
+    hide();
+    if (back) {
+      back();
+      return;
+    }
+    const restore = await discard();
+    // 捨てた後に別の書きかけを出していれば、その案内を残す。 pyfltr: allow-comment
+    if (!restore || !element.hidden) return;
+    undo = restore;
+    text.textContent = "書きかけを捨てました。";
+    button.textContent = "元に戻す";
+    element.hidden = false;
   });
   element.append(text, button);
   before.before(element);
   return {
     show(detail = "") {
+      undo = null;
       element.hidden = false;
       text.textContent = RESTORED + detail;
+      button.textContent = "書きかけを捨てる";
     },
-    hide() {
-      element.hidden = true;
+    hide,
+    // 捨てた後に新しく書き始めたら、上書きしないよう元に戻す操作を消す。 pyfltr: allow-comment
+    written() {
+      if (undo) hide();
     },
   };
 }
@@ -175,8 +206,17 @@ export function bindFormDraft({key, controls, before, changed = () => {}}) {
   const store = () => {
     storeValues(key, controls);
     if (controls.every(control => valueOf(control) === initialOf(control))) notice.hide();
+    else notice.written();
+  };
+  const restore = () => {
+    if (restoreValues(key, controls)) notice.show();
+    changed();
   };
   const notice = createDraftNotice(before, () => {
+    const undo = draftUndo(key, () => {
+      restore();
+      controls[0].focus();
+    });
     for (const control of controls) {
       if (control.type === "checkbox") control.checked = control.defaultChecked;
       else control.value = initialOf(control);
@@ -184,9 +224,9 @@ export function bindFormDraft({key, controls, before, changed = () => {}}) {
     store();
     changed();
     controls[0].focus();
+    return undo;
   });
   for (const control of controls) control.addEventListener("input", store);
-  if (restoreValues(key, controls)) notice.show();
-  changed();
+  restore();
   return {store};
 }
