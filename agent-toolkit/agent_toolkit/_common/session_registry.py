@@ -430,15 +430,29 @@ def resolve(
     return resolution
 
 
-def resolve_conversation(session_id: str, *, state_root: pathlib.Path | None = None) -> SessionResolution:
+def resolve_conversation(
+    session_id: str, *, state_root: pathlib.Path | None = None, include_recorded_at: bool = False
+) -> SessionResolution:
     """会話のIDから、どちらの側の担当の状態も解決する。会話を再開する処理では使わない。  pyfltr: allow-comment
 
     runnerの担当は会話のIDでは登録簿に現れない。`resolve`で解決すると、管理サービスが同じ会話を別に再開できてしまう。
+    取り込んだ会話の登録には、管理サービスが手放した時の「停止」が残るため、登録より担当の状態を優先する。
+    手放してから担当か後任が決まるまでは、起動を予約したプロセスが生きている間、手放す前と同じ「終了」とする。
     """
-    resolution = resolve(session_id, state_root=state_root)
-    if resolution.state is not Resolution.MISSING or (agent_id := agents_db.seat(session_id, state_root)) is None:
-        return resolution
-    return _resolve_runner_agent(agent_id, state_root)
+    payload: object = None
+
+    def load(path: pathlib.Path) -> object:
+        nonlocal payload
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return payload
+
+    # 登録を先に読む。担当を足してから登録に後任を書くため、逆の順では取り込みの途中を見落とす。  # pyfltr: allow-comment
+    resolution = resolve(session_id, state_root=state_root, load_payload=load, include_recorded_at=include_recorded_at)
+    if (agent_id := agents_db.seat(session_id, state_root)) is not None:
+        return _resolve_runner_agent(agent_id, state_root)
+    if resolution.phase is Phase.STOPPED and isinstance(payload, dict) and _handoff_pending(payload):
+        return dataclasses.replace(resolution, state=Resolution.TERMINAL, released_reason=None, released_at=None)
+    return resolution
 
 
 def _resolve_runner_agent(agent_id: str, state_root: pathlib.Path | None) -> SessionResolution:
@@ -587,6 +601,7 @@ def claim_handoff(predecessor: str, *, state_root: pathlib.Path | None = None) -
     確定済みなら`("started", 後任ID)`、別のプロセスが予約中なら`("busy", None)`を返す。
     登録のない前任は記録先がないため`("unregistered", None)`を返し、予約しない。
     予約は起動中に登録ロックを保持せずに直列化するためのもので、予約したプロセスが消失すれば次の要求が取り直せる。
+    runnerへの取り込みも、管理サービスに会話を手放させる前に同じ予約を取り、途中の「停止」を担当の終わりと取り違えさせない。
     予約と確定は前任の登録に置き、公開・解放で登録を置き換えても引き継ぐため、管理サービスの名前空間をまたいで同じ判定になる。
     2026-11-29、交代の確定を会話のメモリーだけで判定していたため、同じ前任から後任が2件起動した。
     """
