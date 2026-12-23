@@ -40,6 +40,8 @@ continuations:
 ## 入力
 
 <!-- caller-input:start -->
+- `成果物`: 絶対パスのJSON配列
+- `比較資料`: 成果物が複数なら必須で、`{"repository":"<作業ツリー>","base":"<OID>","head":"<OID>","paths":["<成果物と同じファイルの相対パス>"]}`のJSON
 - `種別`: `エージェント向け文書`か`人が読む文書`のどちらか（文書の内訳は`読者像`へ書く）
 <!-- caller-input:end -->
 
