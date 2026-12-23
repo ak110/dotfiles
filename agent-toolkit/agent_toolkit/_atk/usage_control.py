@@ -491,7 +491,12 @@ def decision_draft(snapshot: allocation.Snapshot) -> dict[str, Any]:
         "next_review_at": int(time.time()) + 1500,
         "candidates": [
             row.model_dump(mode="json", exclude_none=True)
-            for row in (saved.candidates if saved is not None else ())
+            for row in (
+                candidate.model_copy(
+                    update={"model": config_resolution.replacement_model(candidate.stage, candidate.engine, candidate.model)}
+                )
+                for candidate in (saved.candidates if saved is not None else ())
+            )
             if _accepted(lambda row=row: _validate_candidate(snapshot, row))
         ],
         "concurrency": (saved.concurrency if saved is not None else None) or 1,

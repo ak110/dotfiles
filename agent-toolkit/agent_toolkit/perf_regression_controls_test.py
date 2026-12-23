@@ -103,6 +103,20 @@ def _base_revision() -> str:
     ).stdout.strip()
 
 
+def test_each_tree_runs_its_own_code(trees: Callable[[str], pathlib.Path], tmp_path: pathlib.Path) -> None:
+    """基点の測定が候補のコードを読むと、悪化があっても差が出ない。  pyfltr: allow-comment"""
+    tree = trees(_base_revision())
+    shown = subprocess.run(
+        [sys.executable, "-c", "from agent_toolkit._atk import environment; print(environment.__file__)"],
+        env=work_entries.tree_environment(tree, tmp_path),
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert pathlib.Path(shown).is_relative_to(tree), shown
+
+
 @pytest.mark.parametrize("entry", work_entries.ENTRIES, ids=lambda entry: entry.name)
 def test_candidate_does_not_worsen_unit_cost_against_base(
     entry: work_entries.Entry, trees: Callable[[str], pathlib.Path], tmp_path: pathlib.Path
