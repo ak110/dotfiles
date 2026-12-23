@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import pathlib
+import threading
 from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import claude, configured_model, runner
+from agent_toolkit._agents_server import admission, claude, configured_model, manager, runner
 from agent_toolkit._agents_server.claude_retry_flow_test import _limit
+from agent_toolkit._atk import config
 from agent_toolkit._common import agents_db, session_record_paths
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import AssistantMessage, FakeClaudeClient, ResultMessage, SystemMessage
+from agent_toolkit._testing.agents_server_support_backends import DelayedUnavailableBackend, FakeBackend
+from agent_toolkit._testing.agents_server_support_common import _complete
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -21,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 _AGENT = "a2-one"
 
 
-def _create(cwd: pathlib.Path, **columns: Any) -> int:
+def _create(cwd: pathlib.Path, *, model_type: str = "claude:haiku/low", **columns: Any) -> int:
     with agents_db.connect() as connection:
         message_id = agents_db.create(
             connection,
@@ -33,14 +38,14 @@ def _create(cwd: pathlib.Path, **columns: Any) -> int:
             cwd=str(cwd),
             caller={"environment": dict(os.environ), "cwd": str(cwd)},
             plugin_root="",
-            launch={"mode": "explore", "prompt": "作業", "model_type": "claude:haiku/low", "label": "l"},
+            launch={"mode": "explore", "prompt": "作業", "model_type": model_type, "label": "l"},
             row={
                 "turn_seq": 1,
                 "status": "running",
                 "engine": "claude",
                 "model": "haiku",
                 "effort": "low",
-                "model_type": "claude:haiku/low",
+                "model_type": model_type,
                 "label": "l",
             },
         )
@@ -250,3 +255,111 @@ def test_limited_conversation_is_handed_to_another_candidate(tmp_path: pathlib.P
     body = json.loads(report["body"])
     assert body["status"] == "failed" and configured_model.is_handoff_error(body["error"]), body
     assert len(started) == 1
+
+
+class _LateRefusal(DelayedUnavailableBackend):
+    async def _fail_after_response(self, session: Any) -> None:
+        await asyncio.sleep(0.05)
+        await super()._fail_after_response(session)
+
+
+class _CompletingBackend(FakeBackend):
+    async def start(self, *args: Any, **kwargs: Any) -> Any:
+        session = await super().start(*args, **kwargs)
+        _complete(session, message="状態: completed\n結果: 完了")
+        return session
+
+
+def _refuse_the_first_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """最初の候補は始まる前に利用上限で断り、次の候補は1回で終える。  pyfltr: allow-comment"""
+    limited = {"message": "上限", "codexErrorInfo": "usageLimitExceeded", "configuredModelChanged": True}
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    monkeypatch.setattr(runner, "stop_leftovers", lambda _run_id: [])
+    monkeypatch.setattr(runner, "POLL_SECONDS", 0.01)
+
+    def backend(self: runner.RunnerManager, engine: str) -> Any:
+        backends: dict[str, Any] = self._backends
+        if engine not in backends:
+            backends[engine] = (
+                _LateRefusal(self.sessions, engine, self._condition, error=limited)
+                if engine == "codex"
+                else _CompletingBackend(self.sessions, engine)
+            )
+        return backends[engine]
+
+    monkeypatch.setattr(runner.RunnerManager, "_backend", backend)
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+def test_first_turn_refused_before_any_work_moves_to_the_next_candidate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """起動した側は、始まらずに断られた担当の失敗を受け取らず、次の候補の結果だけを受け取る。  pyfltr: allow-comment"""
+    _refuse_the_first_candidate(monkeypatch)
+    message_id = _create(tmp_path, model_type="plan")
+    assert runner.run(_AGENT) == 0
+    with agents_db.connect() as connection:
+        (report,) = agents_db.pending_reports(connection, [_AGENT])
+        response = json.loads(agents_db.message(connection, message_id)["response"])
+    body = json.loads(report["body"])
+    assert response["status"] == "running" and response["engine"] == "codex", response
+    assert (body["status"], body["engine"], body["agent_message"]) == ("completed", "claude", "状態: completed\n結果: 完了")
+    assert [item["engine"] for item in body["excluded_candidates"]] == ["codex"]
+    assert _state()["conv_id"] == "claude-session"
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("stop", [False, True])
+def test_agent_stopped_just_before_the_switch_does_not_start_the_next_candidate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
+) -> None:
+    _refuse_the_first_candidate(monkeypatch)
+    accept = runner.Runner._accept
+    requests: list[int | None] = []
+
+    def stopped_after_the_refusal(self: runner.Runner) -> None:
+        if not requests and self.session is not None and self.session.result_available:
+            assert self.switching is None
+            requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"stop": stop}))
+        accept(self)
+
+    monkeypatch.setattr(runner.Runner, "_accept", stopped_after_the_refusal)
+    _create(tmp_path, model_type="plan")
+    assert runner.run(_AGENT) == 0
+    with agents_db.connect() as connection:
+        (request,) = requests
+        assert request is not None
+        assert json.loads(agents_db.message(connection, request)["response"])["status"] == "failed"
+        assert agents_db.open_requests(connection, _AGENT) == []
+    assert _state()["state"] == ("closed" if stop else "done") and _state()["conv_id"] == "codex-session"
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+@pytest.mark.parametrize("stop", [False, True])
+def test_agent_can_be_stopped_while_the_next_candidate_waits_for_admission(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
+) -> None:
+    _refuse_the_first_candidate(monkeypatch)
+    refused = threading.Event()
+    monkeypatch.setattr(admission, "configured_limit", lambda: admission.Limit(1, "試験"))
+    monkeypatch.setattr(admission, "observe", lambda *_args, **_kwargs: admission.Observation(int(refused.is_set()), 0, 0))
+    monkeypatch.setattr(admission, "POLL_SECONDS", 0.01)
+    switch = runner.Runner._switch
+    requests: list[int | None] = []
+
+    async def stopped_while_waiting(self: runner.Runner, session: Any) -> None:
+        refused.set()
+        requests.append(agents_db.post(self.connection, _AGENT, "interrupt", {"stop": stop}))
+        await switch(self, session)
+
+    monkeypatch.setattr(runner.Runner, "_switch", stopped_while_waiting)
+    _create(tmp_path, model_type="plan")
+    assert runner.run(_AGENT) == 0
+    with agents_db.connect() as connection:
+        (request,) = requests
+        assert request is not None
+        assert json.loads(agents_db.message(connection, request)["response"])["status"] == "failed"
+        assert agents_db.open_requests(connection, _AGENT) == []
+    assert _state()["state"] == ("closed" if stop else "done") and _state()["conv_id"] == "codex-session"

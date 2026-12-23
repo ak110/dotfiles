@@ -24,6 +24,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import ResumePrompt
 from agent_toolkit._atk import config, config_env, config_resolution, usage_refresh
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeClaudeClient,
@@ -266,7 +267,7 @@ async def test_usage_limit_api_migration_and_cold_resume(
 
     async def terminal(manager: server_manager.AgentsServerManager, identifier: str) -> dict[str, Any]:
         for _ in range(200):
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
             if result["status"] in {"completed", "failed", "interrupted"}:
                 assert result["session_id"] == identifier
                 return result
@@ -311,9 +312,9 @@ async def test_usage_limit_api_migration_and_cold_resume(
         session = manager.sessions["api-session"]
         assert session.api_error is None
         assert session.claude_api_env_file == config_env.reference("claude_payg_env")
-        shown = json.dumps((await manager.show_session("api-session", verbose=True)), ensure_ascii=False)
+        shown = json.dumps((await manager_conversation.show(manager, "api-session", verbose=True)), ensure_ascii=False)
         assert "dummy-secret" not in shown and "claude_api_env_file" not in shown
-        public = json.dumps([result, (await manager.list_sessions(include_terminated=True))], ensure_ascii=False)
+        public = json.dumps([result, (await manager_conversation.listed(manager, include_terminated=True))], ensure_ascii=False)
         assert "dummy-secret" not in public and "claude_api_env_file" not in public
         await manager.send_message("api-session", "追送")
         assert session.claude_connection == "payg"
@@ -404,14 +405,14 @@ async def test_api_migration_holds_result_until_old_connection_closes(
         claude.ClaudeServerManager(manager.sessions, client_factory=factory) as backend,
     ):
         install_backend(manager, "claude", backend)
-        manager.activate()
+        manager_conversation.activate(manager)
         waiting: asyncio.Task[dict[str, Any]] | None = None
         try:
             await manager.start("claude:sonnet/high", "作業する", str(tmp_path))
             await disconnecting.wait()
-            shown = await manager.show_session("migration")
-            assert shown["status"] == "running" and shown["result_held"]
-            waiting = asyncio.create_task(manager.wait())
+            assert (await manager_conversation.show(manager, "migration"))["status"] == "running"
+            assert not manager.sessions["migration"].result_available
+            waiting = asyncio.create_task(manager_conversation.wait(manager))
             await asyncio.sleep(0)
             assert not waiting.done()
             release.set()
@@ -461,7 +462,7 @@ async def test_api_switched_delegate_returns_to_subscription_after_reset(
 
     async def terminal(manager: server_manager.AgentsServerManager) -> dict[str, Any]:
         for _ in range(200):
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
             if result["status"] in {"completed", "failed", "interrupted"}:
                 return result
             await asyncio.sleep(0)
@@ -543,7 +544,7 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
             install_backend(manager, "claude", backend)
             session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
             # 公開待機が呼ばれるかによらず、上限からのAPI移行と孫sessionの終了による自動再開を常駐監視で進める。
-            manager.activate()
+            manager_conversation.activate(manager)
             try:
                 await manager.start("claude:sonnet/high", "作業する", str(tmp_path))
                 await _until(lambda: len(options_seen) == 2 and "auto-session" in manager.sessions and bool(api_client.queries))
@@ -573,9 +574,9 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
                 if after_reset:
                     clock["now"] += 150
                 session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-                result = await manager.wait()
+                result = await manager_conversation.wait(manager)
                 while result["status"] == "running":
-                    result = await manager.wait()
+                    result = await manager_conversation.wait(manager)
                 assert result["status"] == "completed"
                 if mode == "after-reset":
                     assert result["agent_message"] == "状態: completed\n結果: サブスクの最終結果"

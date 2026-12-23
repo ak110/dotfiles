@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex, manager, resume_waits, state
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
@@ -59,7 +60,7 @@ async def test_native_children_hold_and_resume_once(tmp_path: pathlib.Path, monk
             await _item(backend, session, activity)
         await _complete(backend, session, started)
         assert session.awaiting_auto_resume and not session.result_available
-        assert (await owner.show_session(session.session_id))["result_held"]
+        assert (await manager_conversation.show(owner, session.session_id))["result_held"]
         await _item(backend, session, _activity("child-1", "completed", "end-1"))
         await owner._advance_child_session_wait(session)
         assert len([r for r in client.requests if r[0] == "turn/start"]) == 1
@@ -95,7 +96,7 @@ async def test_native_children_hold_and_resume_once(tmp_path: pathlib.Path, monk
         final_message = "状態: completed\n結果: 回収後の全文"
         await _item(backend, session, {"id": "answer", "type": "agentMessage", "text": final_message})
         await _complete(backend, session)
-        assert (await owner.wait())["agent_message"] == final_message
+        assert (await manager_conversation.wait(owner))["agent_message"] == final_message
 
         state.initialize_turn(session)
         await _item(backend, session, _activity("child-3", "started", "start-3"))
@@ -168,7 +169,7 @@ async def test_self_message_repairs_final_response_once(tmp_path: pathlib.Path, 
         completed = "状態: completed\n結果: 修復後の全文"
         await _item(backend, session, {"id": "answer", "type": "agentMessage", "text": completed})
         await _complete(backend, session)
-        assert (await owner.wait())["agent_message"] == completed
+        assert (await manager_conversation.wait(owner))["agent_message"] == completed
         assert len([r for r in client.requests if r[0] == "turn/start"]) == 2
 
 

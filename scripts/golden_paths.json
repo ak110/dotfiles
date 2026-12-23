@@ -201,9 +201,6 @@
         "agent-toolkit/agent_toolkit/_agents_server/direct_test.py::test_an_agent_outlives_the_connection_that_started_it"
       ],
       "formal_verification": [
-        "rotation-receipt-interleavings",
-        "forward-reconnect-interleavings",
-        "service-update-interleavings",
         "runner-agent-interleavings"
       ]
     },

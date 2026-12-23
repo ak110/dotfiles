@@ -12,7 +12,7 @@
 | 品質基準と作業運用の分離 | agent-basicsの品質スキルとagent-toolkitの運用の分離の理由 | [design-hosts.md](design-hosts.md#品質基準と作業運用のプラグイン分離) |
 | WIキューと要求本文 | WIは依頼・確認を記録する項目。AWIはエージェントが処理する作業項目で、キューは項目の状態と順序を管理する。保存と同期、状態と依存、一覧、一括取り込み、原因分析の節、起草の分担を扱う | [design-wi.md](design-wi.md) |
 | 継続処理の起動・隔離・制御 | process-loopは作業項目の処理を繰り返し起動する機構。オーケストレーター（LLM）とスーパーバイザーの分担、起こし方、交代、伝言、監査役、画面を扱う | [design-process-loop.md](design-process-loop.md) |
-| 委譲サーバーの構造・公開ツール・エンジン | agents_serverは別のエージェントへ作業を委譲するサーバー。MCPと`atk agents`の構成、担当ごとのプロセス、古い版の管理サービスの世代移譲、backend、公開ツール、識別子と所有、委譲先へ渡す指示、エンジン別の利用枠・起動・配布を扱う | [agents_serverの設計](design-agents-server.md)、[エンジン別の設計](design-agents-server-engines.md)、[製品・席種別の利用枠とリセット権の仕様](design-usage-vendor-rules.md) |
+| 委譲サーバーの構造・公開ツール・エンジン | agents_serverは別のエージェントへ作業を委譲するサーバー。MCPと`atk agents`の構成、担当ごとのプロセス、更新の前から残る管理サービスの扱い、backend、公開ツール、識別子と所有、委譲先へ渡す指示、エンジン別の利用枠・起動・配布を扱う | [agents_serverの設計](design-agents-server.md)、[エンジン別の設計](design-agents-server-engines.md)、[製品・席種別の利用枠とリセット権の仕様](design-usage-vendor-rules.md) |
 | 委譲先の稼働状態・起動診断・通知 | 委譲先の状態ファイル、結果の回収と保留・自動再開、statusline、接続選択とAPI失敗・利用上限の待機、引き継ぎ起動、起動前確認、上り通知を扱う | [委譲先の実行時の状態と回復](design-agents-server-runtime.md) |
 | 現行の目的・要求と残工程 | 追加指示を現行の作業契約へ統合し、工程境界の再読と委譲先の記録を接続する | [design-work-contract.md](design-work-contract.md) |
 | 委譲の契約・起動・継続 | 委譲の共通契約、委譲プロンプトと役割文書、起動と分担、プロセス所有と即時通知、担当間の知識境界、継続と待機、多段工程の引き継ぎ記録を扱う | [design-delegation.md](design-delegation.md) |

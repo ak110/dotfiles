@@ -15,11 +15,9 @@ import pytest
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import (
     codex_notifications,
-    codex_providers,
     codex_quota,
     codex_rpc,
     responses,
-    service_io,
     service_start_requests,
     service_types,
     state,
@@ -28,8 +26,8 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.codex_manager_contract import CodexManager
-from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import session_registry, usage_observation, usage_settings
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, ServerRequestClient, install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _item_started
 
@@ -70,108 +68,6 @@ async def test_registration_publishes_turn_identity_even_when_turn_sequence_and_
     current = session_registry.resolve(session.session_id)
     assert current.recorded_turn_seq == previous.recorded_turn_seq
     assert current.resume_info is not None and current.resume_info.turn_id == "current"
-
-
-@pytest.mark.parametrize("stamp", [True, float("nan"), float("inf"), 10**400])
-def test_quota_notification_wire_rejects_invalid_timestamps(stamp: object) -> None:
-    assert codex_quota.Position.from_wire([0, 1, stamp]) is None
-    assert codex_quota.Position.from_wire([0, 1, 100.0]) == codex_quota.Position(0, 1, 100.0)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("adopted", [False, True])
-@pytest.mark.parametrize("switched", [False, True])
-async def test_quota_read_and_notification_share_origin_order(adopted: bool, switched: bool) -> None:
-    sent: asyncio.Queue[dict] = asyncio.Queue()
-    observed: asyncio.Queue[tuple[dict, Any, bool | None]] = asyncio.Queue()
-    delivering = asyncio.Event()
-    release = asyncio.Event()
-
-    async def drain() -> None:
-        pass
-
-    class Raw(codex_rpc.JsonRpcProcess):
-        async def start(self) -> None:
-            self.process = cast(
-                "asyncio.subprocess.Process",
-                SimpleNamespace(
-                    pid=1, stdin=SimpleNamespace(write=lambda data: sent.put_nowait(json.loads(data)), drain=drain)
-                ),
-            )
-
-        async def close(self) -> list[str]:
-            return []
-
-    async def receive(message: dict) -> None:
-        if message["method"] == "account/rateLimits/updated" and message["params"]["which"] == "old":
-            delivering.set()
-            await release.wait()
-        position = client.quota_notification_position
-        admitted = (
-            await client.admit_quota_notification(position.generation)
-            if message["method"] == "account/rateLimits/updated" and position is not None
-            else None
-        )
-        observed.put_nowait((message, position, admitted))
-
-    async def unexpected(_value: Any) -> None:
-        pytest.fail("合成peerは通知とread応答だけを送る")
-
-    raw: Raw | None = None
-
-    def factory(*callbacks: Any) -> Raw:
-        nonlocal raw
-        raw = Raw(*callbacks)
-        return raw
-
-    broker = ResourceBroker("origin")
-    runtime = service_io.Runtime("origin", {"generation": "origin"}, broker)
-    client = service_io.CodexResource.create(runtime, factory, receive, unexpected, unexpected)
-
-    async def feed(value: dict) -> None:
-        assert raw is not None
-        await raw._dispatch_stdout_line(json.dumps(value).encode())
-
-    async def read(method: str, result: dict) -> Any:
-        request = asyncio.create_task(client.request_quota(method, {}))
-        outgoing = await sent.get()
-        assert outgoing["method"] == method
-        await feed({"id": outgoing["id"], "result": result})
-        return await request
-
-    await client.start()
-    if adopted:
-        descriptor = await client.detach()
-        client = service_io.CodexResource.attach(runtime, descriptor, receive, unexpected, unexpected)
-    try:
-        auth = await read("account/read", {"account": {"type": "chatgpt", "planType": "pro", "email": "fixture@invalid"}})
-        await feed({"method": "account/rateLimits/updated", "params": {"which": "old"}})
-        await delivering.wait()
-        if switched:
-            await feed({"method": "account/updated", "params": {}})
-        limits = await read("account/rateLimits/read", {"rateLimits": {"limitId": "codex"}})
-        await feed({"method": "account/rateLimits/updated", "params": {"which": "new"}})
-        assert observed.empty()
-        release.set()
-        old_message, old_position, old_admitted = await observed.get()
-        assert old_message["params"]["which"] == "old"
-        assert old_admitted is not switched
-        if switched:
-            change, _pos, _admitted = await observed.get()
-            assert change["method"] == "account/updated"
-        new_message, new_position, new_admitted = await observed.get()
-        assert new_message["params"]["which"] == "new"
-        assert new_admitted is True
-        assert old_position.sequence < limits.completed.sequence < new_position.sequence
-        binding = codex_providers.binding_from_reads(auth, limits)
-        if switched:
-            assert binding is None
-        else:
-            assert binding is not None and binding.accepts(new_position)
-            assert not binding.accepts(old_position)
-    finally:
-        release.set()
-        await client.close()
 
 
 @pytest.mark.asyncio
@@ -333,10 +229,10 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
                 completion = _completed_turn(session)
                 completion["params"]["turn"]["items"] = [item, stopped, final_item]
                 await backend._handle_notification(completion)
-                result = await manager.wait()
+                result = await manager_conversation.wait(manager)
                 assert result["status"] == "completed"
                 assert result["agent_message"] == "状態: completed\n結果: 親の最終結果"
-                assert (await manager.wait())["status"] == "expired"
+                assert (await manager_conversation.wait(manager))["status"] == "expired"
                 assert not session.live_child_session_ids and not session.terminal_child_session_ids
                 return
             session.agent_message = "待機中: child"
@@ -350,15 +246,14 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
             )
             await backend._handle_notification(completion)
             assert not backend._archive_tasks
-            shown = await manager.show_session(session.session_id)
-            assert shown["status"] == "running" and shown["result_held"]
-            assert shown["live_child_sessions"] == [{"session_id": "child", "cwd": str(tmp_path)}]
+            assert (await manager_conversation.show(manager, session.session_id))["status"] == "running"
+            assert session.live_child_session_ids == {"child"}
             assert not session.result_available
             session_registry.publish("child", state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-            pending = await manager.wait()
+            pending = await manager_conversation.wait(manager)
             assert pending["status"] in {"starting", "running"}
             await backend._handle_notification(_completed_turn(session))
-            result = await manager.wait()
+            result = await manager_conversation.wait(manager)
             assert result["status"] == "completed"
             assert not session.awaiting_auto_resume
         finally:
@@ -426,20 +321,20 @@ async def test_async_start_results_hold_parent_until_both_children_finish(
         original_turns = sum(method == "turn/start" for method, _ in client.requests)
 
         session_registry.publish(finish_first, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-        await manager._process_auto_resume(process_controls=False)
+        await manager._process_auto_resume()
         assert parent.awaiting_auto_resume and not parent.result_available
         assert sum(method == "turn/start" for method, _ in client.requests) == original_turns
 
         await observe("start_submit" if finish_first == "child-a" else "start_status", finish_first, "started")
         finish_last = "child-b" if finish_first == "child-a" else "child-a"
         session_registry.publish(finish_last, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
-        await manager._process_auto_resume(process_controls=False)
-        await manager._process_auto_resume(process_controls=False)
+        await manager._process_auto_resume()
+        await manager._process_auto_resume()
         assert sum(method == "turn/start" for method, _ in client.requests) == original_turns + 1
 
         parent.agent_message = "状態: completed\n結果: 子2件を確認した"
         await backend._handle_notification(_completed_turn(parent))
-        result = await manager.wait()
+        result = await manager_conversation.wait(manager)
         assert result["status"] == "completed"
         assert result["agent_message"] == "状態: completed\n結果: 子2件を確認した"
         assert not parent.awaiting_auto_resume

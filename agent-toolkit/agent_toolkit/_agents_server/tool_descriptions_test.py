@@ -16,6 +16,7 @@ from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import manager_send, mcp_tools, state
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _manager_with_fake,
     _observed_input_params,
@@ -38,7 +39,7 @@ async def test_start_description_selects_mode_and_lists_minimal_calls(
     contract.write_text("# 全体作業契約\n", encoding="utf-8")
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         for name, example in examples.items():
             arguments = json.loads(example.replace("{...}", "{}"))
             if name == "write":
@@ -54,7 +55,7 @@ async def test_start_description_selects_mode_and_lists_minimal_calls(
             response = await mcp_tools.mcp.call_tool("start", arguments)
             assert isinstance(response, CallToolResult)
             assert response.structured_content is not None
-            shown = await manager.show_session(response.structured_content["session_id"])
+            shown = await manager_conversation.show(manager, response.structured_content["session_id"])
             assert shown["launch_kind"] == ({"通常task": "delegate", "軽量task": "explore"}.get(name, name))
 
 
@@ -109,7 +110,7 @@ async def test_draft_review_guidance_example_reaches_assigned_review_on_first_se
 
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await mcp_tools.start(
             str(tmp_path),
             subagent_md_path="wi-draft-review",
@@ -177,7 +178,7 @@ async def test_public_timeout_description_matches_effective_wait(
         }
     )
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         session = state.SessionState("timeout-contract", str(tmp_path), engine="codex", turn_id="turn")
         manager.sessions[session.session_id] = session
         async with session.turn_control_lock:

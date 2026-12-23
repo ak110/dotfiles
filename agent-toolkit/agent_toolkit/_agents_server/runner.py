@@ -19,7 +19,7 @@ import sqlite3
 import sys
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import Any, override
 
 import psutil
@@ -40,6 +40,7 @@ from agent_toolkit._agents_server import (
     session_errors,
     state,
     status_rows,
+    unstarted_switch,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.resume_waits import has_pending_auto_resume_targets
@@ -161,10 +162,6 @@ class RunnerManager(AgentsServerManager):
         return self._agent_id
 
     @override
-    async def take_over_orphaned_session(self, session_id: str) -> None:
-        """会話の持ち主は、担当のロックを持つこのプロセスだけである。  pyfltr: allow-comment"""
-
-    @override
     async def _claim_resume(self, resume_state: SessionResumeState) -> bool:
         return True
 
@@ -242,6 +239,8 @@ class Runner:
         """今の会話を始めている依頼の番号。  pyfltr: allow-comment"""
         self.conv_id: str | None = agent["conv_id"]
         self.tasks: dict[int, asyncio.Task[None]] = {}
+        self.switching: asyncio.Task[None] | None = None
+        """始まる前に断られた担当を、次の候補で始め直す処理。  pyfltr: allow-comment"""
         self.gone = asyncio.Event()
         self.closing = False
         self.yields = False
@@ -293,6 +292,8 @@ class Runner:
 
     def finish(self, session: SessionState) -> None:
         payload = {**terminal_result_payload(session), "label": session.label}
+        if session.switched_from_candidates:
+            payload["excluded_candidates"] = session.switched_from_candidates
         agents_db.update(
             self.connection,
             self.agent_id,
@@ -360,17 +361,29 @@ class Runner:
     def _refusal(self, error: ActionableError) -> dict[str, Any]:
         return {**error_payload(error), caller_credentials.MISSING: self.absent}
 
+    @contextlib.contextmanager
+    def _new_conversation(self, message_id: int | None) -> Generator[None]:
+        """会話を始める間、同時に動く数の空きを待つ起動を中断の依頼で取り消せるようにする。  pyfltr: allow-comment"""
+        token = admission.CALLER_GONE.set(self.gone)
+        self.manager.request_id = message_id
+        try:
+            yield
+        finally:
+            admission.CALLER_GONE.reset(token)
+            self.manager.request_id = None
+            self.gone.clear()
+
     async def _start(self, message_id: int, launch: Mapping[str, Any]) -> None:
         if (refused := self._missing_credentials()) is not None:
             self._close({message_id: {"error": self._refusal(refused)}})
             return
         agents_db.take(self.connection, message_id, self.run_id)
-        token = admission.CALLER_GONE.set(self.gone)
         profile = launch.get("startup_profile")
         document = launch.get("startup_document")
-        self.opening = self.manager.request_id = message_id
+        self.opening = message_id
         try:
             with (
+                self._new_conversation(message_id),
                 startup_features.selection(profile),
                 state.MODEL_OVERRIDE_RECORD.set(launch.get("model_override_record")),
                 manager_start.CLAUDE_QUOTA_OVERRIDE.set(launch.get("claude_quota_override")),
@@ -395,9 +408,6 @@ class Runner:
             _LOG.warning("runner_start_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._close({message_id: {"error": error_payload(error)}})
             return
-        finally:
-            admission.CALLER_GONE.reset(token)
-            self.manager.request_id = None
         self._opened(message_id, response, self.agent["cwd"])
 
     def _opened(self, message_id: int, response: Mapping[str, Any], cwd: str) -> None:
@@ -418,20 +428,18 @@ class Runner:
             self._revert(message_id, body, self._refusal(refused))
             return
         agents_db.take(self.connection, message_id, self.run_id)
-        token = admission.CALLER_GONE.set(self.gone)
-        self.opening = self.manager.request_id = message_id
+        self.opening = message_id
         try:
             options = dict(body["options"])
-            with admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)):
+            with (
+                self._new_conversation(message_id),
+                admission.REPLY_AWAITED.set(options.pop("reply_awaited", True)),
+            ):
                 response = await self.manager.start_handoff(previous, **options)
         except Exception as error:  # noqa: BLE001 -- 失敗は交代を頼んだ側へ返す
             _LOG.warning("runner_replacement_failed agent=%s error=%s", self.agent_id, type(error).__name__)
             self._revert(message_id, body, error_payload(error))
             return
-        finally:
-            admission.CALLER_GONE.reset(token)
-            self.manager.request_id = None
-            self.gone.clear()
         self.manager.expired_sessions.pop(previous, None)
         self._opened(message_id, response, response["cwd"])
 
@@ -507,9 +515,14 @@ class Runner:
     async def _interrupt(self, message_id: int, body: Mapping[str, Any], *, close: bool) -> None:
         session = self.session
         if session is None or session.result_available:
-            row = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])
+            if session is None:
+                status = json.loads((agents_db.agent(self.connection, self.agent_id) or self.agent)["row"])["status"]
+            else:
+                status = session.status
+                # 利用上限で断られた後、次の候補で始め直す前に届いた中断でも、始め直さない。  # pyfltr: allow-comment
+                session.unstarted_switch_attempted = True
             self.closing |= close
-            self.answers[message_id] = {"status": row["status"], "kill_requested": False}
+            self.answers[message_id] = {"status": status, "kill_requested": False}
             return
         turn = session.turn_seq
         self.returned_turn = turn
@@ -568,7 +581,9 @@ class Runner:
 
     def _accept(self) -> None:
         requests = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.tasks]
-        starting = any(row["kind"] in agents_db.OPENINGS for row in agents_db.open_requests(self.connection, self.agent_id))
+        starting = self.switching is not None or any(
+            row["kind"] in agents_db.OPENINGS for row in agents_db.open_requests(self.connection, self.agent_id)
+        )
         for request in requests:
             body = json.loads(request["body"])
             match request["kind"]:
@@ -713,10 +728,14 @@ class Runner:
                     await asyncio.sleep(POLL_SECONDS)
         finally:
             remove_touch_listener(listener)
-            for task in self.tasks.values():
+            tasks = self._all_tasks()
+            for task in tasks:
                 task.cancel()
-            await asyncio.gather(*self.tasks.values(), return_exceptions=True)
+            await asyncio.gather(*tasks, return_exceptions=True)
             await self.manager.close()
+
+    def _all_tasks(self) -> list[asyncio.Task[None]]:
+        return [*self.tasks.values(), *([] if self.switching is None else [self.switching])]
 
     def _dirty_listener(self) -> None:
         self._dirty = True
@@ -728,15 +747,20 @@ class Runner:
             # 起動の応答より先に会話IDを残し、直後に落ちても同じ会話を続けられるようにする。  # pyfltr: allow-comment
             self.conv_id = next(iter(self.manager.sessions))
         self._track_children()
-        await self.manager._process_auto_resume(process_controls=False)
+        await self.manager._process_auto_resume()
         self.save()
-        if any(not task.done() for task in self.tasks.values()):
+        if any(not task.done() for task in self._all_tasks()):
             return False
-        for task in self.tasks.values():
+        for task in self._all_tasks():
             task.result()
+        self.switching = None
         self.tasks = {key: task for key, task in self.tasks.items() if self._unanswered(key)}
         session = self.session
         if session is not None and not session.result_available:
+            return False
+        if session is not None and self._switchable(session):
+            # 空きを待つ間も中断の依頼を受け付けるよう、周回を止めずに始め直す。  # pyfltr: allow-comment
+            self.switching = asyncio.create_task(self._switch(session))
             return False
         waiting = [row for row in agents_db.open_requests(self.connection, self.agent_id) if row["id"] not in self.answers]
         if waiting and not self.closing and not self.yields:
@@ -752,6 +776,18 @@ class Runner:
         elif self.answers:
             agents_db.update(self.connection, self.agent_id, state="done", answers=self._take_answers())
         return True
+
+    def _switchable(self, session: SessionState) -> bool:
+        return not (self.closing or self.yields or self.returned_turn == session.turn_seq) and unstarted_switch.applies(session)
+
+    async def _switch(self, session: SessionState) -> None:
+        """始まる前に利用上限で断られた最初のturnを、結果にせず次の候補で始め直す。  pyfltr: allow-comment"""
+        # 失敗した会話を作業中に数えたまま、次の会話の許可を待たない。  # pyfltr: allow-comment
+        self.save(force=True)
+        with self._new_conversation(self.opening):
+            successor = await unstarted_switch.switch(self.manager, session)
+        self.conv_id = (successor or session).session_id
+        self.save(force=True)
 
     def _unanswered(self, message_id: int) -> bool:
         return agents_db.message(self.connection, message_id)["consumed_at"] is None

@@ -24,6 +24,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._atk import config
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -73,7 +74,7 @@ async def test_resource_snapshot_follows_public_session_lifecycle(
             await manager.send_message(session.session_id, "保持状態から再開")
             resumed = manager.sessions[session.session_id]
             _complete(resumed)
-            await manager.wait()
+            await manager_conversation.wait(manager)
             session_registry.publish(
                 "restored",
                 state=session_registry.PublicationState.RESULT_COMPLETED,
@@ -85,7 +86,7 @@ async def test_resource_snapshot_follows_public_session_lifecycle(
             )
             await manager.send_message("restored", "登録簿から再開")
             _complete(manager.sessions["restored"])
-            await manager.wait()
+            await manager_conversation.wait(manager)
             await manager.close()
             snapshots = [
                 json.loads(line.split("resource_snapshot ", 1)[1])
@@ -203,7 +204,7 @@ async def test_resource_snapshot_failure_does_not_fail_session(
         monkeypatch.setattr(resource_snapshot.psutil, "virtual_memory", Mock(side_effect=OSError("memory unavailable")))
         started = await manager.start("plan", "調査", str(tmp_path))
         _complete(manager.sessions[started["session_id"]])
-        assert (await manager.wait())["status"] == "completed"
+        assert (await manager_conversation.wait(manager))["status"] == "completed"
         await manager.close()
         rows = _snapshots(caplog)
         assert len(rows) == 2

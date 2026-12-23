@@ -10,6 +10,7 @@ from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import backends, launch_requests, mcp_tools, session_handoff
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _complete,
     _manager_with_fake,
@@ -29,7 +30,7 @@ async def test_configured_review_candidate_can_be_selected_without_override(monk
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
     inputs: dict[str, object] = {"cwd": str(tmp_path), "model_type": "claude:haiku/medium"}
     async with _manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         if route == "task":
             role = "external-write-review"
             inputs.update(subagent_md_path=role, extra_params=_observed_input_params(f"{role}.subagent.md", tmp_path))
@@ -60,7 +61,7 @@ async def test_rejection_lists_the_configured_candidates_that_can_be_passed(monk
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:sol/medium,claude:opus[1m]/medium")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:opus/high,codex:sol/high")
     async with _manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         with pytest.raises(ToolError) as raised:
             await mcp_tools.mcp.call_tool(
                 "start", {"cwd": str(tmp_path), "mode": mode, "prompt": "レビューする", "model_type": "claude:unknown/high"}
@@ -82,7 +83,7 @@ async def test_reader_fit_review_accepts_review_candidate_without_override(monke
         "extra_params": _observed_input_params(f"{role}.subagent.md", tmp_path),
     }
     async with _manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         with pytest.raises(ToolError, match="候補外の起動"):
             await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": "claude:haiku/medium"})
         await mcp_tools.mcp.call_tool("start", inputs)
@@ -103,7 +104,7 @@ async def test_public_start_accepts_user_override_without_conversation_or_wi(tmp
     else:
         setup.update(mode=route, prompt="このレビューだけ指定のモデルを使う")
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         first = await mcp_tools.mcp.call_tool("start", setup)
         assert isinstance(first, CallToolResult) and first.structured_content is not None
         child = manager.sessions[first.structured_content["session_id"]]
@@ -123,7 +124,7 @@ async def test_public_handoff_accepts_new_user_override_without_evidence(tmp_pat
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:configured/medium")
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         first = await mcp_tools.start(cwd=str(tmp_path), mode="delegate", model_type="review", prompt="依頼")
         _complete(manager.sessions[first["session_id"]], message="残作業")
         await mcp_tools.mcp.call_tool(
@@ -141,7 +142,7 @@ async def test_unrecorded_fallback_does_not_start_or_release(
     inputs = {"cwd": str(tmp_path), "mode": "delegate", "prompt": "調査"}
     phase = {"task": "execute", "explore": "chores_fast"}.get(route, "review")
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         match route:
             case "task":
                 inputs = {
@@ -180,7 +181,7 @@ async def test_dependency_failure_does_not_authorize_override(monkeypatch: pytes
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_FAST_MODEL", "codex:configured/high")
     inputs = {"cwd": str(tmp_path), "mode": "delegate", "prompt": "画面の品質を判定する"}
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         original_start = backend.start
         monkeypatch.setattr(
             backend, "start", AsyncMock(side_effect=backends.StartCandidateUnavailable("candidateDependencyUnavailable"))
@@ -204,7 +205,7 @@ async def test_failed_handoff_does_not_change_phase_without_authority(monkeypatc
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{another_phase.upper()}_MODEL", "codex:other/high")
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         started = await mcp_tools.start(cwd=str(tmp_path), mode=mode, prompt="前の作業", model_type=phase)
         child = manager.sessions[started["session_id"]]
         _complete(child, error={"codexErrorInfo": "serverOverloaded"})
@@ -225,7 +226,7 @@ async def test_observation_can_use_configured_phase_but_not_override_it(monkeypa
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", "codex:configured/high")
     inputs = {"cwd": str(tmp_path), "mode": "explore", "prompt": "実機確認"}
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         with pytest.raises(ToolError, match="週間上限.*起動していない"):
             await mcp_tools.mcp.call_tool(
                 "start",
@@ -248,7 +249,7 @@ async def test_public_fallback_checks_weekly_evidence_for_every_candidate(monkey
     alternate.mkdir()
     now = datetime.datetime.now(datetime.UTC)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         for candidate in ("configured-a", "configured-b"):
             monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", f"codex:{candidate}/high")
             monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_FAST_MODEL", f"codex:{candidate}/high")
@@ -290,7 +291,7 @@ async def test_claude_fallback_combines_rejection_and_weekly_report(monkeypatch,
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "claude:sonnet/high")
     inputs = {"cwd": str(tmp_path), "mode": "delegate", "prompt": "作業を再開"}
     async with _manager_with_fake("claude") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         result = await mcp_tools.start(cwd=str(tmp_path), mode="delegate", prompt=inputs["prompt"], model_type="review")
         session = manager.sessions[result["session_id"]]
         session.status = "failed"

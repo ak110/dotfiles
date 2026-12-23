@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import logging_config, shared_layout, shared_sweep
 from agent_toolkit._common import session_registry
+from agent_toolkit._testing.service_index_support import own_as
 
 _DAY = 24 * 60 * 60
 
@@ -64,7 +65,7 @@ def test_instance_diagnostics_follow_references(monkeypatch: pytest.MonkeyPatch,
     by_result = _diagnostics(tmp_path, "srv-result", age_days=9, now=now)
     unreferenced_old = _diagnostics(tmp_path, "srv-old", age_days=8, now=now)
     unreferenced_new = _diagnostics(tmp_path, "srv-new", age_days=6, now=now)
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", "srv-registry")
+    own_as(monkeypatch, "srv-registry")
     session_registry.publish(
         "held", state=session_registry.PublicationState.RESULT_INTERRUPTED, turn_seq=3, state_root=tmp_path
     )
@@ -97,7 +98,7 @@ def test_instance_diagnostics_capacity_keeps_referenced(monkeypatch: pytest.Monk
     newest = _diagnostics(tmp_path, "srv-newest", age_days=1, now=now, size=4000)
     current = _diagnostics(tmp_path, "srv-current", age_days=6, now=now, size=4000)
     monkeypatch.setattr(logging_config, "_CURRENT_INSTANCE", logging_config.ServerInstance("srv-current", current))
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", "srv-referenced")
+    own_as(monkeypatch, "srv-referenced")
     session_registry.publish("held", state=session_registry.PublicationState.RESULT_COMPLETED, state_root=tmp_path)
     size = referenced.stat().st_size
 

@@ -9,12 +9,13 @@ import uuid
 from typing import Any
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import legacy_service, service_owner_lookup, service_rpc, service_transport, tool_commands
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import delegated_session, delivery_class, runtime_environment, session_registry
+from agent_toolkit._testing.service_index_support import own_as
 
 _TARGET: Any = {"endpoint": "endpoint", "process": "1:1", "generation": "g1"}
 _OWNER: Any = {"endpoint": "old", "process": "2:2", "generation": "g0"}
@@ -113,43 +114,6 @@ def test_unsent_operation_is_reported_as_not_executed(
     assert delivery_class.parse(capsys.readouterr().out) == expected
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("tool", "operation", "check_delivery"),
-    [
-        ("send_message", "public_call", True),
-        ("send_message", "owned_call", True),
-        ("kill", "public_call", False),
-        ("send_message", "recover_owner", False),
-        ("stop", "recover_owner", False),
-    ],
-)
-async def test_forwarded_operation_with_lost_reply_is_not_resent(
-    tool: str, operation: str, check_delivery: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    requests = []
-
-    async def lose(*args: Any, **_kwargs: Any) -> Any:
-        requests.append(args[1])
-        raise TimeoutError("応答喪失")
-
-    monkeypatch.setattr(service_rpc, "request", lose)
-    params = CallToolRequestParams(name=tool, arguments={})
-    with pytest.raises(service_rpc.ActionableError) as error:
-        await service_rpc.forward_tool_call(_TARGET, operation, params, {})
-    action = error.value.next_action
-    assert requests == [operation]
-    if check_delivery:
-        assert "同じIDでも別IDでも送り直さない" in action
-        assert "`agent-toolkit:delegate/references/wait.md`「追送の配送が未確定の場合」" in action
-        assert "`atk agents wait`で正式な終了または失敗" in action and "根拠が不足する間は保留" in action
-    else:
-        assert "同じ操作を再送せず、`show`で成否を確かめる" in action
-        assert "追送の配送が未確定の場合" not in action and "受信側の記録" not in action
-        if operation == "recover_owner":
-            assert "所有元での操作の成否は未確定" in error.value.message
-
-
 def test_cli_does_not_resend_when_response_is_lost(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     def lose(_arguments: dict[str, Any]) -> Any:
         raise TimeoutError("管理サービスの内部操作が未確定: public_call")
@@ -212,7 +176,7 @@ def test_schema_shows_mcp_tool_definition(command: str, tool: str, capsys: pytes
 
 
 def _register(monkeypatch: pytest.MonkeyPatch, *, alive: set[str], current: Any) -> None:
-    monkeypatch.setattr(session_registry, "owner_server_instance", lambda: "owner")
+    own_as(monkeypatch, "owner")
     session_registry.publish(
         _SESSION,
         state=session_registry.PublicationState.PENDING_RUNNING,

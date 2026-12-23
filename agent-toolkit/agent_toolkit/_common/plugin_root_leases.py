@@ -181,12 +181,6 @@ def release_plugin_root_use(area: Path) -> None:
         (_directory() / f"{_key(area)}-{os.getpid()}.json").unlink(missing_ok=True)
 
 
-def reserve_start(area: Path) -> None:
-    if (area / SHARED_PLUGIN_ROOT_MARKER).is_file():
-        with plugin_root_lock(area):
-            (_directory() / f"{_key(area)}.start").touch()
-
-
 def _record_is_live(record: typing.Any) -> bool:
     if (
         not isinstance(record, dict)

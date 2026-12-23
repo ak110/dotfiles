@@ -49,21 +49,6 @@ _SHORT_MESSAGE_BOX = ("tell-two-supervisors", "addressed-two-supervisors", "keep
 
 CHECKS = (
     Check(
-        "forward-reconnect",
-        targets=(
-            f"{_SERVER}/service_forward.py",
-            f"{_SERVER}/service_forward_link.py",
-            f"{_SERVER}/service_generations.py",
-            "agent-toolkit/agent_toolkit/_common/agents_generation_index.py",
-            f"{_SERVER}/service_coordinator.py",
-            f"{_SERVER}/service_acceptance.py",
-            f"{_SERVER}/service_adoption.py",
-            f"{_SERVER}/service_session_move.py",
-            f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
-        ),
-        candidate=(Run((f"{_SERVER}/service_forward_reconnect_interleaving_test.py",)),),
-    ),
-    Check(
         "git-sync",
         targets=(
             f"{_ATK}/git_sync.py",
@@ -186,30 +171,6 @@ CHECKS = (
         audit=(Run((f"{_ATK}/loop/supervisor_interleaving_test.py",), ("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS", "all")),),
     ),
     Check(
-        "rotation-receipt",
-        targets=(
-            f"{_SERVER}/delegation_ownership.py",
-            f"{_SERVER}/service_handoff.py",
-            "agent-toolkit/agent_toolkit/_common/session_registry.py",
-            f"{_SERVER}/service_context.py",
-            f"{_SERVER}/service_session_control.py",
-            f"{_SERVER}/service_session_local.py",
-            f"{_SERVER}/service_start_requests.py",
-            f"{_SERVER}/agents_wait.py",
-            f"{_SERVER}/wait_journal.py",
-            f"{_SERVER}/wait_journal_test.py",
-            f"{_SERVER}/wait_origins.py",
-            f"{_SERVER}/retained_results.py",
-            f"{_SERVER}/wait_summary.py",
-            f"{_SERVER}/delegation_ownership_test.py",
-            f"{_SERVER}/service_handoff_lineage_test.py",
-            f"{_SERVER}/service_handoff_successor_test.py",
-            f"{_SERVER}/rotation_receipt_model_test.py",
-            f"{_SERVER}/agents_wait_journal_test.py",
-        ),
-        candidate=(Run((f"{_SERVER}/rotation_receipt_model_test.py",)),),
-    ),
-    Check(
         "runner-agent",
         targets=(
             "agent-toolkit/agent_toolkit/_common/agents_db.py",
@@ -220,23 +181,6 @@ CHECKS = (
         ),
         candidate=(Run((f"{_SERVER}/runner_interleaving_test.py",)),),
         audit=(Run((f"{_SERVER}/runner_interleaving_test.py",), ("AGENT_TOOLKIT_RUNNER_AGENT_INTERLEAVINGS", "all")),),
-    ),
-    Check(
-        "service-update",
-        targets=(
-            f"{_SERVER}/service_coordinator.py",
-            f"{_SERVER}/service_acceptance.py",
-            f"{_SERVER}/service_adoption.py",
-            f"{_SERVER}/service_session_move.py",
-            f"{_SERVER}/service_turns.py",
-            f"{_SERVER}/service_update_interleaving_test.py",
-        ),
-        candidate=(
-            Run(
-                (f"{_SERVER}/service_update_interleaving_test.py",),
-                ("AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS", "all"),
-            ),
-        ),
     ),
 )
 

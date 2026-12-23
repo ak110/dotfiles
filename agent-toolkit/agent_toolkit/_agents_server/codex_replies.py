@@ -17,8 +17,6 @@ from agent_toolkit._agents_server import (
     launch_requests,
     result_projection,
     resume_waits,
-    service_io,
-    service_turns,
     turn_state,
 )
 from agent_toolkit._agents_server import (
@@ -194,7 +192,7 @@ class CodexRepliesMixin:
             raise
         except AppServerError as exc:
             if getattr(client, "reader_failure", None) is None:
-                # 管理サービス経由では接続障害の通知より先に要求の失敗が届くことがあり、配送を確定できない。
+                # 読取の失敗ではない接続の終了では、中断が届いたかを確定できない。  # pyfltr: allow-comment
                 raise ActionableError(str(exc), next_action=KILL_NOT_DELIVERED_NEXT_ACTION) from exc
             await self._wait_failure_published(session)
             return
@@ -202,7 +200,7 @@ class CodexRepliesMixin:
             # killの配送期限による取消。止まった段階と接続の状態がないと、配送未確定の原因を切り分けられない。
             _LOG.warning(
                 "Codexのturn/interruptを完了前に取り消しました: session_id=%s turn_id=%s stage=%s connection=%s。"
-                "backlogが上限なら受信処理が停滞している。送出確認待ちだけでは配送の有無は分からない",
+                "送出確認待ちだけでは配送の有無は分からない",
                 session.session_id,
                 turn_id,
                 stage,
@@ -235,14 +233,12 @@ class CodexRepliesMixin:
         )
         if archive := self._archive_tasks.get(session.session_id):
             await asyncio.shield(archive)
-        gate = service_turns.current()
         session.reply_start_pending = True
         prior_retention = session.retention_deadline
         prior_turn = session.turn_seq
         session.retention_deadline = None
         try:
-            async with gate.admit(new_turn=True, session_id=session.session_id) if gate else contextlib.nullcontext():
-                return await self._start_reply_accepted(session, prompt, provider_retry=provider_retry)
+            return await self._start_reply_accepted(session, prompt, provider_retry=provider_retry)
         finally:
             session.reply_start_pending = False
             if session.turn_seq == prior_turn and session.terminal:
@@ -400,9 +396,6 @@ class CodexRepliesMixin:
         session.error = None
         session.record_turn_started(turn_id)
         session.codex_reply_reconciled = observed is not None
-        runtime = service_io.current()
-        if runtime is not None and runtime.started is not None:
-            runtime.started(session)
         while reply.notifications:
             message = reply.notifications.popleft()
             if self._notification_turn_id(message["params"]) != turn_id:
@@ -418,8 +411,6 @@ class CodexRepliesMixin:
             self._schedule_reply_completion(session, client)
         elif getattr(client, "reader_failure", None) is not None and not session.turn_completed:
             await self._handle_client_failure(client.reader_failure, client)
-        if runtime is not None and runtime.boundary is not None and session.turn_completed:
-            runtime.boundary(session, client)
         session.touch()
         await self._notify_waiters()
 
@@ -453,12 +444,9 @@ class CodexRepliesMixin:
                             break
                         turn = codex_reply_evidence.completed_turn(evidence, session.session_id, turn_id)
                         if turn is not None and current():
-                            affected = await self._handle_notification(
+                            await self._handle_notification(
                                 {"method": "turn/completed", "params": {"threadId": session.session_id, "turn": turn}}
                             )
-                            runtime = service_io.current()
-                            if session.session_id in affected and session.turn_completed and runtime and runtime.boundary:
-                                runtime.boundary(session, client)
                             return
                         await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
                 finally:

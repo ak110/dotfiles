@@ -70,7 +70,7 @@ pyfltr: allow-comment
 START_WAIT_SECONDS = 230.0
 """応答を待つ依頼元がいる起動（`REPLY_AWAITED`）が、許可を待つ上限。
 
-依頼元が管理サービスの応答を待つ上限（`service_rpc.request`の270秒）より先に、理由を返す。
+依頼元（会話のツールの呼び出し）が応答を待ち切れずに打ち切る前に、理由を返す。
 
 pyfltr: allow-comment
 """

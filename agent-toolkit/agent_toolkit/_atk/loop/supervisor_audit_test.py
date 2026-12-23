@@ -402,7 +402,6 @@ def test_only_exhausted_periodic_wakes_extend_the_interval(tmp_path, ops, monkey
             periodic={},
             rotation=None,
             cutoff=None,
-            load_seen={},
             token_notice=False,
         )
         supervisor._accept_wake(attempt)  # noqa: SLF001

@@ -15,6 +15,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _actionable_message,
     _manager_with_fake,
@@ -68,7 +69,7 @@ async def test_start_prepares_handoff_path_when_omitted(monkeypatch: pytest.Monk
         prompts.append(prompt)
         return {"session_id": "session", "status": "running", "label": "担当"}
 
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=fake_start))
+    manager_conversation.use(monkeypatch, TaskManager(start=fake_start))
     monkeypatch.setattr(launch_requests, "_HANDOFF_SESSION", None, raising=False)
     mcp_tools._prepare_child_environment()
     assert "CLAUDE_CODE_SESSION_ID" not in launch_requests.os.environ
@@ -94,7 +95,7 @@ async def test_start_keeps_given_handoff_path_and_rejects_other_missing_inputs(
         prompts.append(prompt)
         return {"session_id": "session", "status": "running", "label": "担当"}
 
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=fake_start))
+    manager_conversation.use(monkeypatch, TaskManager(start=fake_start))
 
     response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
 
@@ -134,7 +135,7 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
         resume_waits.begin_auto_resume_wait(
             session, {"status": "completed", "agent_message": "待機中: child-session", "error": None}
         )
-        await manager.wait()
+        await manager_conversation.wait(manager)
 
         payloads = [delivery_payload(value) for value in backend.prompts]
 
@@ -183,7 +184,7 @@ def _plugin_task_document(plugin_root: pathlib.Path, text: str, *, plugin: str =
 
 def _start_manager(monkeypatch: pytest.MonkeyPatch, task_document: pathlib.Path) -> TaskManager:
     manager = TaskManager(start=AsyncMock(return_value=dict(_STARTED)))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     return manager
 
 

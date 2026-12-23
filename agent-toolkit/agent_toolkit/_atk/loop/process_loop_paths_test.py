@@ -29,7 +29,7 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
 )
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._common import delegated_session, service_load, status_reader
+from agent_toolkit._common import delegated_session, status_reader
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing.message_box_support import clone
 
@@ -85,9 +85,6 @@ class _Agents:
         # スーパーバイザーの会話IDは起動後に決まるため、読む時に補う。  pyfltr: allow-comment
         supervisor = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
         return [{"recipient": supervisor, **entry} for entry in self.entries]
-
-    def read_service_load(self) -> service_load.Snapshot | None:
-        return None
 
     def registered_lanes(self) -> set[str] | None:
         return set()

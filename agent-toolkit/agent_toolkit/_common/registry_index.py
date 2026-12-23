@@ -101,18 +101,6 @@ def delegation_children(*, state_root: pathlib.Path | None = None) -> dict[str, 
     return children
 
 
-def child_session_ids(launcher_session_id: str, *, state_root: pathlib.Path | None = None) -> tuple[str, ...]:
-    if not session_layout.valid_session_id(launcher_session_id):
-        raise ValueError(f"invalid session id: {launcher_session_id!r}")
-    return tuple(
-        sorted(
-            sid
-            for sid, entry in entries(state_root).items()
-            if session_layout.valid_session_id(sid) and entry.launcher == launcher_session_id
-        )
-    )
-
-
 def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
     """期限の掃引から守る会話（未完了・所有元の停止による中断・再開予約・未回収の結果）。  pyfltr: allow-comment
 
@@ -152,25 +140,6 @@ def result_collected(session_id: str, turn_seq: int, *, state_root: pathlib.Path
     """
     state_root = _state_paths.state_dir() if state_root is None else state_root
     return session_id not in pending_session_ids(state_root) and _result_consumed(session_id, turn_seq, state_root)
-
-
-def interrupted_result_collected(session_id: str, turn_seq: int, *, state_root: pathlib.Path | None = None) -> bool:
-    """所有者の喪失で中断したturnの結果が、公開した後に回収されたと観測できるときだけ真を返す。  pyfltr: allow-comment
-
-    この中断は再開の候補として保留の対象に残るため、`result_collected`では回収を判定できない。
-    自動再開が引き取っただけの結果は、委譲元へ届いていないため回収済みにしない。
-    """
-    root = _state_paths.state_dir() if state_root is None else state_root
-    return _result_consumed(session_id, turn_seq, root) and not _taken_for_resume(session_id, turn_seq, root)
-
-
-def _taken_for_resume(session_id: str, turn_seq: int, state_root: pathlib.Path) -> bool:
-    for root in session_layout.list_root_session_ids(state_root, strict=True):
-        results = session_layout.results_directory(root, state_root)
-        for marker in session_layout.published_markers_directory(results, session_id).glob(f"{turn_seq}-*"):
-            if marker.read_text(encoding="utf-8") == session_layout.AUTO_RESUME_COLLECTOR:
-                return True
-    return False
 
 
 def _result_consumed(session_id: str, turn_seq: int, state_root: pathlib.Path) -> bool:

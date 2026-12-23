@@ -16,6 +16,7 @@ from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
 from agent_toolkit._common.send_to_user import DELIVERED_NEXT_ACTION
 from agent_toolkit._hooks.pretooluse import dispatch, user_facing_checks
+from agent_toolkit._testing import manager_conversation
 
 
 def _input(tool: str, text: str) -> dict:
@@ -73,8 +74,7 @@ async def test_saved_report_uses_one_validated_snapshot(monkeypatch, tmp_path, c
     saved.parent.mkdir()
     visible = "検査した長文を一度だけ表示する。\n" * 100
     saved.write_bytes(visible.encode("utf-8"))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: session))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: session))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     delivery_id = "4" * 32
     confirmed = {"ok": True, "id": delivery_id}
@@ -155,8 +155,7 @@ async def test_decision_request_rejected_before_display(monkeypatch, tmp_path, c
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     request = AsyncMock(return_value={"ok": True, "id": "a" * 32})
     monkeypatch.setattr(function_hook_requests, "request", request)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "report-main"))
-    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    manager_conversation.use(monkeypatch, SimpleNamespace(launcher_session_id=lambda: "report-main"))
     monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
     message = (
         "**あなたに判断してほしいこと**: process-loopの処理量の目標（3時間に60件）は、不具合を直すWIも1件に数えている。"

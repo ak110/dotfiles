@@ -14,7 +14,6 @@ from agent_toolkit._common.rejection import Check
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager import AgentsServerManager
-    from agent_toolkit._agents_server.service_context import ServiceManagers
     from agent_toolkit._agents_server.service_start_requests import StartRequests
 
 
@@ -37,21 +36,20 @@ class _HandoffResponse(TypedDict):
 
 
 class ServiceHandoff:
-    if TYPE_CHECKING:
-        directory: pathlib.Path
-        managers: ServiceManagers
-        start_requests: StartRequests
+    """引き取りの記録だけを書く。所有はファイルに残るため、担当を持つプロセスを要しない。  pyfltr: allow-comment"""
+
+    def __init__(self, directory: pathlib.Path, requests: StartRequests) -> None:
+        self.directory = directory
+        self.start_requests = requests
 
     async def _require_predecessor(self, previous: str) -> None:
-        conversation = self.managers.conversations.get(previous)
-        local_hosts = tuple(conversation.hosts.values()) if conversation is not None else ()
         status = await run_file_operation(session_activity.root_activity, previous, state_root=self.directory.parent.parent)
-        if any(host.exists() for host in local_hosts) or status["status"] == "稼働中":
+        if status["status"] == "稼働中":
             raise ActionableError(
                 Check.OWNER.explain(f"前任の会話 {previous} が稼働中です"),
                 next_action="前任の会話を終了し、同じ前任を指定して再実行する",
             )
-        if not local_hosts and status["status"] != "終了":
+        if status["status"] != "終了":
             raise ActionableError(
                 Check.OWNER.explain(f"前任の会話 {previous} の終了を確認できません"),
                 next_action="前任の会話の終了を確かめ、同じ前任を指定して再実行する",
@@ -60,20 +58,9 @@ class ServiceHandoff:
     def _physical_parent(self, identifier: str) -> str | None:
         root = self.directory.parent.parent
         path = session_registry.registry_directory(root) / f"{identifier}.json"
-        parent = session_launchers.read_launcher(path)
-        if parent is not None:
-            return parent
-        return next(
-            (name for name, origin in self.managers.conversations.items() if identifier in origin.started_children),
-            None,
-        )
+        return session_launchers.read_launcher(path)
 
     def _wait_source(self, parent: str, identifier: str) -> tuple[str, str]:
-        origin = self.managers.conversations.get(parent)
-        if origin is not None:
-            root, writer = origin.manager.status_owner()
-            if root and writer:
-                return root, writer
         state_root = self.directory.parent.parent
         record = session_registry.resolve(identifier, state_root=state_root)
         if record.owner_root_session_id is not None:
@@ -85,7 +72,7 @@ class ServiceHandoff:
                 return root, f"{parent}.json"
         return parent, "root.json"
 
-    async def _check_grandchild(self, successor: str, previous: str, manager: AgentsServerManager) -> None:
+    async def _check_grandchild(self, successor: str, previous: str) -> None:
         logical = await run_file_operation(ownership.lookup, previous, self.directory.parent.parent)
         parent = logical.owner if logical is not None else await run_file_operation(self._physical_parent, previous)
         if not await self.start_requests.same_owner(parent, successor):
@@ -93,15 +80,8 @@ class ServiceHandoff:
                 Check.OWNER.explain(f"{previous} は呼出元の子ではありません"),
                 next_action="前任の会話からの引き取りなら predecessor_session_id を指定して再実行する",
             )
-        middle = manager.sessions.get(previous)
-        if middle is not None and not middle.terminal and not middle.turn_completed:
-            active = True
-        elif middle is None:
-            resolution = await run_file_operation(session_registry.resolve, previous, state_root=self.directory.parent.parent)
-            active = resolution.phase in session_registry.ACTIVE_PHASES
-        else:
-            active = False
-        if active:
+        resolution = await run_file_operation(session_registry.resolve, previous, state_root=self.directory.parent.parent)
+        if resolution.phase in session_registry.ACTIVE_PHASES:
             raise ActionableError(
                 Check.OWNER.explain(f"中間の子 {previous} がturnを実行中です"),
                 next_action="中間の子のturn終了を待つか、認可済みならkillしてから再実行する",
@@ -120,10 +100,7 @@ class ServiceHandoff:
         # 退いた世代の活動記録は保持期限で消える。退いたことはスーパーバイザーの記録で分かるため、  # pyfltr: allow-comment
         # 稼働中の会話だけを除く。  # pyfltr: allow-comment
         activity = await run_file_operation(session_activity.root_activity, predecessor, state_root=root)
-        conversation = self.managers.conversations.get(predecessor)
-        if activity["status"] == "稼働中" or (
-            conversation is not None and any(host.exists() for host in conversation.hosts.values())
-        ):
+        if activity["status"] == "稼働中":
             await self._require_predecessor(predecessor)
         return retired
 
@@ -166,10 +143,8 @@ class ServiceHandoff:
             recorded = await run_file_operation(registry_index.delegation_children, state_root=root)
             found: set[str] = set()
             for former in predecessors:
-                old = self.managers.conversations.get(former)
-                local = set() if old is None else old.started_children - old.manager.stopped_sessions.keys()
                 assigned = await run_file_operation(ownership.children, former, root)
-                found |= {*recorded.get(former, ()), *local, *(row.session_id for row in assigned)}
+                found |= {*recorded.get(former, ()), *(row.session_id for row in assigned)}
             found -= predecessors
             if await run_file_operation(orchestrator_identity.retired_orchestrators, successor, root):
                 found = {target for target in found if await run_file_operation(self._outstanding, target)}
@@ -199,7 +174,7 @@ class ServiceHandoff:
                             skipped.append({"session_id": target, "reason": "自分が起動した子"})
                         continue
                     if predecessor is None:
-                        await self._check_grandchild(successor, previous, manager)
+                        await self._check_grandchild(successor, previous)
                     elif previous not in predecessors:
                         skipped.append({"session_id": target, "reason": "別の会話へ移譲済み", "owner": previous})
                         continue

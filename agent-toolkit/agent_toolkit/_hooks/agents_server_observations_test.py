@@ -23,7 +23,7 @@ from agent_toolkit._hooks import (
     pretooluse,
 )
 from agent_toolkit._hooks.pretooluse import dispatch
-from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing import agents_server_support, manager_conversation
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
@@ -123,7 +123,7 @@ async def test_public_start_after_projection_failure_reaches_hook_records_and_se
     async with manager.AgentsServerManager(writer) as current:
         backend = _RegisteredBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         writer.path.unlink(missing_ok=True)
         original_replace = _refuse_replace_into(monkeypatch, writer.path)
@@ -211,7 +211,7 @@ async def _observe_public_list_response(
     )
     writer = status_file.StatusFileWriter({}, identity, state_root=tmp_path, aggregate_seconds=0)
     async with manager.AgentsServerManager(writer) as current:
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         listed = await mcp_tools.list_sessions()
     assert listed["root_session_id"] == identity.root_session_id
@@ -375,7 +375,7 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
     async with manager.AgentsServerManager(writer) as current:
         backend = _RegisteredBackend(current.sessions, "claude")
         agents_server_support.install_backend(current, "claude", backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         started = await mcp_tools.start(
             str(tmp_path),
@@ -548,7 +548,7 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
     )
     async with manager.AgentsServerManager(writer) as current:
         agents_server_support.install_backend(current, "claude", _RegisteredBackend(current.sessions, "claude"))
-        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        manager_conversation.use(monkeypatch, current)
         writer.activate()
         started = asyncio.Event()
 
@@ -568,7 +568,7 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
                 request.cancel()
                 await asyncio.gather(request, return_exceptions=True)
         child = next(iter(current.sessions))
-        shown = await current.show_session(child)
+        shown = await manager_conversation.show(current, child)
     error = {"isError": True, "content": [{"type": "text", "text": "tools/callの応答が時間切れ"}]}
     assert (
         _hook(

@@ -13,6 +13,7 @@ from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_support import FakeBackend, _install_backend, exited_process_identity
 from agent_toolkit._testing.agents_wait_support import _STOPPED_SERVER
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
+from agent_toolkit._testing.service_index_support import own_as
 
 
 def test_wait_absent_reports_interrupted_diagnostics(
@@ -25,7 +26,7 @@ def test_wait_absent_reports_interrupted_diagnostics(
     diagnostics_path = logging_config.instance_path(_STOPPED_SERVER, state_root)
     logging_config.append_instance_event(diagnostics_path, writer="launcher", event="process_exited", returncode=-15)
     wait_targets.retain_wait_targets("root-session", "root.json", ["session-1"], state_root)
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", _STOPPED_SERVER)
+    own_as(monkeypatch, _STOPPED_SERVER)
     session_registry.publish(
         "session-1",
         state=session_registry.PublicationState.PENDING_RUNNING,
@@ -53,7 +54,7 @@ async def test_wait_returns_stopped_interruption_diagnostics(
 ) -> None:
     monkeypatch.setattr(logging_config, "_CURRENT_INSTANCE", None)
     instance = logging_config.start_server_instance(environment={}, state_root=tmp_path)
-    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", instance.instance_id)
+    own_as(monkeypatch, instance.instance_id)
     writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity("root-session", "root.json", None))
     async with server_manager.AgentsServerManager(writer) as manager:
         _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
