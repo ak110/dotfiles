@@ -303,7 +303,8 @@ function renderUpdateStatus() {
     failures.map(error => error.message).join(" ");
   if (status.textContent !== message) status.textContent = message;
   const advice = updateStatus.querySelector("[data-update-advice]");
-  if (advice) advice.textContent = retrying || !failures.length ? "" : updateAdvice([...updateErrors.get(screen).keys()]);
+  // 再取得の間に消すと欄が縮み、押したボタンが動くため、失敗が解消するまで残す。 pyfltr: allow-comment
+  if (advice) advice.textContent = !failures.length ? "" : updateAdvice([...updateErrors.get(screen).keys()]);
   button.onclick = () => {
     if (retrying) return;
     rememberRetryFocus();
