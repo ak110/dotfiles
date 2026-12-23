@@ -333,8 +333,13 @@ def read_diagnostic_tail(stream: BinaryIO, *, limit: int) -> DiagnosticExcerpt:
     return tail.excerpt()
 
 
-def exception_excerpt(error: BaseException, *, chars: int = 300) -> str:
-    """例外の理由を伏せて1行にする。子プロセスの失敗では、終了コードだけでなく標準エラーを理由とする。  pyfltr: allow-comment"""
+def exception_excerpt(error: BaseException, *, chars: int = 600) -> str:
+    """例外の理由を伏せて1行にする。子プロセスの失敗では、終了コードだけでなく標準エラーを理由とする。  pyfltr: allow-comment
+
+    標準エラーは、警告やTracebackの後に原因が出るため末尾を残す。
+    """
     raw = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
-    detail = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-    return diagnostic_excerpt((detail or "").strip() or str(error), prefix_chars=chars, collapse_whitespace=True)
+    detail = (raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw or "").strip()
+    if detail:
+        return diagnostic_excerpt(detail, tail_chars=chars, omission="…", collapse_whitespace=True)
+    return diagnostic_excerpt(str(error), prefix_chars=chars, collapse_whitespace=True)

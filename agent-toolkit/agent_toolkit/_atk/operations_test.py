@@ -85,6 +85,31 @@ def test_failed_source_shows_the_reason(tmp_path, monkeypatch):
     assert "接続を拒否された" in row.get("error", "") and "himitsu" not in row.get("error", "")
 
 
+@pytest.mark.parametrize(
+    ("command", "cause"),
+    [
+        ("import urllib.request; urllib.request.urlopen('http://127.0.0.1:1')", "refused"),
+        (
+            "def a(): raise ConnectionError('host refused the connection')\ndef b(): a()\ndef c(): b()\ndef d(): c()\nd()",
+            "host refused the connection",
+        ),
+        (
+            "import sys\nfor i in range(6): print(f'Warning: Permanently added host{i} (ED25519) to the list of known hosts.'"
+            " + ' ' + 'x' * 80, file=sys.stderr)\nsys.exit('fatal: Permission denied password=himitsu-no-atai')",
+            "fatal: Permission denied",
+        ),
+    ],
+    ids=["connection-refused", "nested-traceback", "warnings-first"],
+)
+def test_reason_at_the_end_of_long_stderr_is_shown(tmp_path, monkeypatch, command, cause):
+    monkeypatch.setattr(operations, "_journal_available", lambda _: False)
+    script = tmp_path / "source.py"
+    script.write_text(command, encoding="utf-8")
+    source: config_settings.OpsSource = {"name": "app", "repo": "example.org/team/app", "argv": [sys.executable, str(script)]}
+    error = operations.check(tmp_path, [source], 100000)[-1].get("error", "")
+    assert cause in error and "himitsu" not in error
+
+
 def test_rotated_log_and_single_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(operations, "_journal_available", lambda _: False)
     log = tmp_path / "agents-server.log"
