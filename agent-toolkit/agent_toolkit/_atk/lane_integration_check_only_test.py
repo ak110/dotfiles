@@ -447,6 +447,23 @@ def test_omitted_manifest_adopts_the_allocation_and_resumes_with_the_saved_input
     assert f"--note=実行レビューを通した変更を{head[:7]}" in finalized[0][4]
 
 
+def test_omitted_manifest_without_merge_does_not_record_an_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, worktree, _manifest = _prepare(tmp_path, monkeypatch, capsys)
+    _commit(worktree, f"実装\n\nWI: {_WI}")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    finalized: list[list[str]] = []
+    monkeypatch.setattr(lane_integration_steps, "integration_command", lambda *args, **_: finalized.append(args[3]))
+
+    rc, _, stderr = _invoke(capsys, *_without_manifest(record, repo, "--reviewed-head", head), "--no-merge")
+
+    assert rc == 0, stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
+    assert "統合した" not in finalized[0][4] and head[:10] in finalized[0][4]
+
+
 @pytest.mark.parametrize("recorded", ["observation", "partial"])
 def test_omitted_manifest_is_rejected_for_partly_integrated_wi(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], recorded: str

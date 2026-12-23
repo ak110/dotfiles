@@ -143,7 +143,7 @@ def _check_plans(record: dict[str, typing.Any], manifest: dict[str, typing.Any],
     )
 
 
-def _default_manifest(record: dict[str, typing.Any], reviewed: str) -> dict[str, typing.Any]:
+def _default_manifest(record: dict[str, typing.Any], reviewed: str, *, no_merge: bool) -> dict[str, typing.Any]:
     """`--manifest`を省いた統合の入力を返す。割当のうち前回までに処置していない全件を採用する。
 
     途中で止まった統合では、不採用・未完の指定を落とさないよう、段階を問わず保存した入力を使う。
@@ -166,7 +166,11 @@ def _default_manifest(record: dict[str, typing.Any], reviewed: str) -> dict[str,
                 "今回で終えるWIは採否のコマンドを書き、残すWIはcommands: []としてprocessed_wisへ入れない入力を--manifestで渡す"
             )
         )
-    note = "--note=実行レビューを通した変更を{{integrated_head_short}}で統合した"
+    note = (
+        f"--note=統合先を変えずに完了した（レーンの先端 {reviewed[:10]}）"
+        if no_merge
+        else "--note=実行レビューを通した変更を{{integrated_head_short}}で統合した"
+    )
     return {
         "plans": [],
         "wis": [
@@ -196,7 +200,9 @@ def integration_input(
     pyfltr: allow-comment
     """
     manifest = (
-        _default_manifest(record, reviewed) if args.manifest is None else json.loads(args.manifest.read_text(encoding="utf-8"))
+        _default_manifest(record, reviewed, no_merge=args.no_merge)
+        if args.manifest is None
+        else json.loads(args.manifest.read_text(encoding="utf-8"))
     )
     if not isinstance(manifest, dict):
         raise ValueError(Check.MISTAKE.explain("manifestはwisを持つobjectで指定する"))
