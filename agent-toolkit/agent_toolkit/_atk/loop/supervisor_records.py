@@ -330,7 +330,13 @@ class AuditArguments(_StartArguments):
     extra_params: dict[str, str]
 
 
-type LaunchArguments = OrchestratorArguments | AuditArguments
+class QueueArguments(_StartArguments):
+    mode: Literal["delegate"]
+    model_type: Literal["chores_fast"]
+    prompt: str
+
+
+type LaunchArguments = OrchestratorArguments | AuditArguments | QueueArguments
 
 
 class Operations(Protocol):

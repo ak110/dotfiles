@@ -1,0 +1,99 @@
+"""マージキューの候補（HEAD）を、CI全体とCIが動かさない検査に通す。  pyfltr: allow-comment
+
+`atk lane land`と`atk lane handoff`が、`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`に従って呼ぶ。
+終了コードは、0が合格、1が不合格、75がまだ終わっていない、3が判定できない（CIの障害など、変更が原因と言えない）。
+短い手元の検査を先に行い、落ちる候補でCIを動かさない。
+"""
+
+import argparse
+import pathlib
+import subprocess
+import sys
+
+import ci_candidate
+import pyfltr_precommit
+from agent_toolkit import wait_ci
+from agent_toolkit._git import command as git
+
+PASSED, FAILED, UNKNOWN, PENDING = 0, 1, 3, 75
+_PREFIX = "ci-candidate/"
+_CI_SECONDS = 1200.0
+"""1回に待つ秒数。列の担当がこの間隔で進みを記録できるようにする。  pyfltr: allow-comment"""
+_CI_RESULTS = {
+    wait_ci.EXIT_SUCCESS: PASSED,
+    wait_ci.EXIT_CI_FAILED: FAILED,
+    wait_ci.EXIT_NEW_FAILURE: FAILED,
+    wait_ci.EXIT_TIMEOUT: PENDING,
+}
+_CROSS_FILE_TESTS = (
+    "skill_reference_form_invariant_test.py",
+    "agent_toolkit_reference_invariant_test.py",
+    "agent_toolkit_reference_headings_invariant_test.py",
+)
+
+
+def _local_checks(base: str) -> list[list[str]]:
+    """別々の変更が合わさって初めて落ちる検査と、CIのどのjobも動かさない検査。  pyfltr: allow-comment"""
+    python = [sys.executable, "-E"]
+    return [
+        [*python, "scripts/check_file_lines.py", "--integration-base", base],
+        [*python, "scripts/sync_generated_files.py"],
+        ["git", "diff", "--exit-code", "--stat"],
+        [*python, "scripts/removed_paths_check.py", base],
+        [*python, "scripts/removed_names_check.py", base],
+        [sys.executable, "-m", "pytest", "-q", "-n", "4", *_CROSS_FILE_TESTS],
+        ["pyfltr", "ci", "--commands=claude-plugin-validate,function-hooks-types"],
+    ]
+
+
+def _failed_local_check(root: pathlib.Path, base: str) -> bool:
+    for argv in _local_checks(base):
+        code = subprocess.run(argv, cwd=root, check=False).returncode
+        if code:
+            print(f"merge-queue: 手元の検査に落ちた（終了{code}）: {' '.join(argv)}", flush=True)
+            return True
+    return False
+
+
+def _lacks_release(candidate: str) -> bool:
+    if (released := ci_candidate._missing_released(candidate)) is None:
+        return False
+    print(
+        f"merge-queue: developがorigin/master（{released}）を含まないため、CIで確かめられない。"
+        "リリースの戻しのmergeがdevelopへ入るのを待つ。"
+    )
+    return True
+
+
+def verify(root: pathlib.Path, candidate: str) -> int:
+    if git.output(["rev-parse", "HEAD"], root) != candidate:
+        print(f"merge-queue: HEADが候補{candidate}でない。候補をcheckoutした作業ツリーで実行する。")
+        return UNKNOWN
+    git.run(["fetch", "--quiet", "origin", "develop"], root, check=True, timeout=60)
+    base = git.output(["merge-base", candidate, "origin/develop"], root)
+    if _lacks_release(candidate):
+        return UNKNOWN
+    if _failed_local_check(root, base):
+        return FAILED
+    changed = git.output(["diff", "--name-only", "--no-renames", base, candidate], root).splitlines()
+    if ci_candidate.required_reasons(changed):
+        code = ci_candidate.verify(None, prefix=_PREFIX, timeout=_CI_SECONDS)
+        if (result := _CI_RESULTS.get(code, UNKNOWN)) != PASSED:
+            # 手元の検査の間にリリースが入った候補は、待っても終わらない。  # pyfltr: allow-comment
+            return UNKNOWN if result == PENDING and _lacks_release(candidate) else result
+    return PASSED if pyfltr_precommit.main(["--integration", base]) == 0 else FAILED
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("candidate", help="候補の完全OID。HEADと同じでなければならない。")
+    args = parser.parse_args(argv)
+    try:
+        return verify(pathlib.Path.cwd(), args.candidate)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f"merge-queue: 候補を確かめられない: {error}", file=sys.stderr)
+        return UNKNOWN
+
+
+if __name__ == "__main__":
+    sys.exit(main())

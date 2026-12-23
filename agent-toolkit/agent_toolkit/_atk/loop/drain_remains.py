@@ -11,7 +11,15 @@ import subprocess
 from collections.abc import Callable, Iterable
 
 from agent_toolkit._atk import lane_records, lane_run, place
-from agent_toolkit._atk.loop import children, drain, periodic_commands, scheduled_release, snapshot, state_file
+from agent_toolkit._atk.loop import (
+    children,
+    drain,
+    merge_queue_worker,
+    periodic_commands,
+    scheduled_release,
+    snapshot,
+    state_file,
+)
 from agent_toolkit._atk.loop.supervisor_records import ACTIVE_STATUSES, Remains
 from agent_toolkit._atk.wi import lease_owner
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
@@ -111,6 +119,7 @@ def collect(directory: pathlib.Path, notes: pathlib.Path, supervisor_id: str, re
 
     def releases() -> None:
         working.extend(f"進行中の定時便: {slot}" for slot in scheduled_release.active(directory))
+        working.extend(f"進行中のマージキュー: {name}" for name in merge_queue_worker.active(directory))
 
     def wis() -> None:
         judgments.extend(f"処理中のWI: {name}" for name in sorted(processing(notes, residents)))
