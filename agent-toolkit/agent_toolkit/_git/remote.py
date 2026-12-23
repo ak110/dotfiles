@@ -47,11 +47,12 @@ def resolve_repo_identifier(value: str) -> str | None:
         return normalize_remote_url(value)
     except ValueError:
         pass
-    local_path = pathlib.Path(value).expanduser()
     try:
+        local_path = pathlib.Path(value).expanduser()
         if not local_path.exists():
             return None
-    except OSError:
+    # 知らないユーザーの`~name`は、`expanduser`が`RuntimeError`にする。  pyfltr: allow-comment
+    except OSError, RuntimeError:
         return None
     url = origin_url(local_path)
     if url is None:
