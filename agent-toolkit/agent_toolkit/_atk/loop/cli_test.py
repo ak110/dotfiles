@@ -6,11 +6,12 @@ import argparse
 import json
 import os
 import pathlib
+import re
 from unittest import mock
 
 import pytest
 
-from agent_toolkit._atk import config, place
+from agent_toolkit._atk import config, help_text, place
 from agent_toolkit._atk.loop import cli, orchestrator_status, runner, service, state_file
 from agent_toolkit._atk.serve import entry_index, process_loop_remote, process_loop_status
 from agent_toolkit._atk.wi import frontmatter
@@ -346,3 +347,9 @@ def test_publisher_status_groups_repositories_by_owner_and_state(
     assert f"publisher {owner_stopped} 停止、取り込み待ち 1件。" in single
     assert "atk config repos set github.com/ak110/glatasks --publisher here" in single
     assert all("smpr" not in line for line in notices)
+
+
+def test_help_names_only_existing_subcommands() -> None:
+    text = help_text.HELP["atk wi process-loop"]["description"]
+    named = set(re.findall(r"（([a-z-]+)(?: [a-z]+)?）", text))
+    assert named and {f"atk wi process-loop {name}" for name in named} <= set(help_text.HELP)

@@ -288,7 +288,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop": {
         "summary": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える",
-        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、次のリリースに入るAWIや処理量・滞留・レーン・負荷の集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターがatkの操作をスーパーバイザーのセッションIDで行うとき（exec）、オーケストレーターが判断を記録するとき（judgment）、点検報告をprocess-loop画面の概要に表示するとき（judgment report）、オーケストレーターが効率の点検の実施を記録するとき（periodic-done）、自ホストのdotfilesの更新候補を確認するとき（dotfiles-candidate）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、次のリリースに入るAWIや処理量・滞留・レーン・負荷の集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターが判断を記録するとき（judgment）、点検報告をprocess-loop画面の概要に表示するとき（judgment report）、オーケストレーターが効率の点検の実施を記録するとき（periodic-done）、自ホストのdotfilesの更新候補を確認するとき（dotfiles-candidate）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status\n  atk wi process-loop logs\n"
         "  atk wi process-loop snapshot",
     },

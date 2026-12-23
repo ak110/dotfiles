@@ -1,6 +1,6 @@
 """`atk wi process-loop`のスーパーバイザーの操作。  pyfltr: allow-comment
 
-`run`・`status`・`snapshot`・`candidates`・`handoff`・`exec`・`judgment`・`periodic-done`・`stop`を扱う。
+`run`・`status`・`snapshot`・`candidates`・`handoff`・`judgment`・`periodic-done`・`stop`を扱う。
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def _count_text(value: int | None) -> str:
 def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     """process-loop画面と同じ定義の採用件数を書く。
 
-    オーケストレーターと監査役が`exec`なしで読めるようにする。  pyfltr: allow-comment
+    オーケストレーターと監査役が読む。  pyfltr: allow-comment
     """
     from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415
 
