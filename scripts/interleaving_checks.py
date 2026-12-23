@@ -127,12 +127,14 @@ CHECKS = (
             f"{_ATK}/lane_treatments.py",
             f"{_ATK}/lane_activity.py",
             f"{_ATK}/lane_allocation_interleaving_test.py",
-            "scripts/integration_turn.py",
-            "scripts/integration_turn_interleaving_test.py",
+            f"{_ATK}/merge_queue.py",
+            f"{_ATK}/merge_queue_interleaving_test.py",
         ),
         candidate=(
-            Run((f"{_ATK}/lane_allocation_interleaving_test.py",), ("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all")),
-            Run(("scripts/integration_turn_interleaving_test.py",)),
+            Run(
+                (f"{_ATK}/lane_allocation_interleaving_test.py", f"{_ATK}/merge_queue_interleaving_test.py"),
+                ("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),
+            ),
         ),
     ),
     Check(
@@ -156,7 +158,6 @@ CHECKS = (
             f"{_ATK}/loop/audit_requests.py",
             f"{_ATK}/loop/drain.py",
             f"{_ATK}/loop/glatasks_request.py",
-            f"{_ATK}/loop/merge_wait.py",
             f"{_ATK}/loop/neglect.py",
             f"{_ATK}/loop/periodic.py",
             f"{_ATK}/loop/supervisor.py",

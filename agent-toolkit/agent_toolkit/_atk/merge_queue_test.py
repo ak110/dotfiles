@@ -112,6 +112,8 @@ def test_batch_lands_together_and_adopts_every_wi(queue: _Queue) -> None:
     assert queue.tip() == candidate
     assert [queue.wi(item[0])[0]["state"] for item in (first, second)] == ["adopted", "adopted"]
     assert queue.listed()["entries"] == []
+    left = git_repository.git_output(queue.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/handoff")
+    assert left == "", "役目を終えた一時ブランチは残さない"
 
 
 def test_reviewed_branch_on_the_latest_base_lands_without_a_merge(queue: _Queue) -> None:

@@ -12,6 +12,8 @@
 
 `process-wi`・`process-loop`（または巡回停止時のメイン）が`merge_branch`付きAWIを取り込む時は次を守る。
 手動で取り込む前に、自分が進めてよいかを`agent-toolkit:process-wi/SKILL.md`「統合・公開を行える場所」で確かめる。
+列（`pyproject.toml`の`[tool.agent-toolkit.merge-queue]`）を使うリポジトリでは、列の担当だけが取り込むため、この手順を使わない。
+公開担当の場所の常駐が止まっている時だけ、公開してよい会話が、設定の`guide`の手順書に従う担当を1人起動する。
 
 1. 共有系統（ベース・デフォルト・`main`・`master`・`develop`・登録した系統）や`release/*`は取り込まない。
    同じ`merge_branch`の未終了WIを全て集め、`git fetch origin <merge_branch>`で得た先端の完全OIDで各WIに`atk wi verify-merge`を実行する。

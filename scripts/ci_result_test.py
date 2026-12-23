@@ -11,7 +11,6 @@ from typing import Any
 import ci_owner
 import pytest
 import yaml
-from agent_toolkit._atk.wi import merge_verification
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 
@@ -78,12 +77,6 @@ def _result_job_names() -> dict[str, str]:
     workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     names = [job["name"] for job_id, job in workflow["jobs"].items() if job_id.endswith("-result")]
     return {name.rsplit("'", 2)[1]: name.removeprefix("${{ ").removesuffix(" }}") for name in names}
-
-
-def test_merge_verification_recognizes_the_jobs_that_only_summarize() -> None:
-    skipped = set(_result_job_names().values())
-    assert len(skipped) == 5
-    assert all(merge_verification._SKIPPED_RESULT_JOB.fullmatch(name) for name in skipped)
 
 
 def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:

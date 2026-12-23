@@ -3,6 +3,7 @@ import dataclasses
 import datetime
 import json
 import pathlib
+import subprocess
 import sys
 from collections.abc import Callable, Collection
 from typing import Literal, NotRequired, TypedDict
@@ -80,14 +81,22 @@ class Divisions:
         return "、".join(f"{division}{count}件" for division, count in self.counts().items() if count or division == UNASSIGNED)
 
 
+def responsible_here(repo: str) -> bool:
+    """この場所が公開を担当するか。公開担当を読めない時は、待ちを見落とさないよう担当に数える。  pyfltr: allow-comment"""
+    try:
+        return _publication_scope.responsible(repo)
+    except OSError, ValueError:
+        return True
+
+
 def publishable_here(repo: str) -> bool:
-    """この場所のprocess-loopがマージ用AWIを取り込むか。公開担当を読めない時は、取り込み待ちを見落とさないよう取り込む側に数える。
+    """この場所のprocess-loopがマージ用AWIをレーンに割り当てて取り込むか。列を使うリポジトリでは、列の担当が取り込む。
 
     pyfltr: allow-comment
     """
     try:
-        return _publication_scope.responsible(repo)
-    except OSError, ValueError:
+        return responsible_here(repo) and _publication_scope.merge_queue_of(repo) is None
+    except OSError, ValueError, subprocess.SubprocessError:
         return True
 
 

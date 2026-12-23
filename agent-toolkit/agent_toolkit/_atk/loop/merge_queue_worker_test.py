@@ -25,7 +25,7 @@ class _World:
         monkeypatch.setattr(worker.publisher, "get_publisher", lambda _name: self.owner)
         monkeypatch.setattr(worker, "_base_branch", lambda _name: "develop")
         monkeypatch.setattr(merge_queue, "waiting_branches", lambda _name, _branch: list(self.waiting))
-        monkeypatch.setattr(merge_queue, "settings", lambda _tree, _commit: self.config)
+        monkeypatch.setattr(worker.publication_scope, "merge_queue_of", lambda _name: self.config and ("develop", self.config))
 
     def advance(self, seconds: float = 60, **options: Any) -> None:
         self.now += seconds

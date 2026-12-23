@@ -55,8 +55,7 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   原因分析と起票は、どの場所も自分のレーンについてだけ行い、起票の前に既存のWIと重ならないか確かめる。
   対処しても止まるなら`agent-basics:bugfix`で分析し直す。
 - 通常のAWIを複数まとめるときは、レーン担当（`exec`）を起動する。
-  `atk run-script lane-run -- --record <所有登録>`を使えるのは全件がマージ用のとき（`--model`なし）か、通常1件のとき（`--model`を指定）に限る。
-  通常1件の`lane-run`は統合できる場所（そのリポジトリの公開担当の場所）に限る。
+  `atk run-script lane-run -- --record <所有登録> --model <モデル>`を使えるのは、列（マージキュー）を使わないリポジトリの通常1件を、統合できる場所（そのリポジトリの公開担当の場所）で進めるときに限る。
   ほかの場所では始める前に断るので、`exec`で起動し、レーン担当がレビューの後に自分で`atk lane handoff`で渡す。
   方針確認の対象（`agent-toolkit:draft-wi/SKILL.md`「方針確認の印」）で未合意のAWIは`lane-run`を使わず`exec`へ渡し、`agent-toolkit:process-wi/references/lane.md`「着手と詳細化」で合意を確かめる。
   `kind: bug`の通常のAWIも、`lane-run`のレビューは困りごとが残る経路を追わず、モデルも`review_models`に従わないため、`lane-run`を使わず`exec`へ渡す。
@@ -69,7 +68,7 @@ process-loopが2か所以上で動く時も、週900件は全部の場所の合�
   起動の`固有指示`に、`followup-procedure.md`に従い、作業の前に確認記録を読み、全項目の判定を`atk run-script followup-record`で保存して同期するまでが担当の範囲だと書く。
   担当が`followup-record`の読み取りか保存の失敗を報告した時は、オーケストレーターが記録を読んで渡し、返った判定を自分で保存・同期してから統合へ進ませる。
 - Claudeの週次枠のペース保護が働く間も、待たせるのは新しい作業だけとし、着手済みの作業の仕上げは解除を待たずに起動する。
-  取り込み待ちのマージ用AWI、統合待ちのレーン、公開は仕上げに当たる。
+  統合待ちのレーン、列（マージキュー）の担当、公開は仕上げに当たる。
   `high`のAWIは新しい作業でも待たせず、Claude以外の候補があればそれで、なければ仕上げと同じ指定で始める。
   起動には`claude_quota_override="<理由>"`（`lane-run`では`--quota-override <理由>`）を付ける。
   基準は`agent-toolkit:delegate/SKILL.md`「利用枠の配分」にあり、枠の上限に達した時はこの指定でも起動できない。

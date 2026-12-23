@@ -96,9 +96,9 @@ def _advance_one(
     if not signature and "since" not in row:
         row.pop("failures", None)
         return
-    branch = _base_branch(name)
-    if branch is None or (config := merge_queue.settings(repo, f"origin/{branch}")) is None:
+    if (found := publication_scope.merge_queue_of(name)) is None:
         return
+    branch, config = found
     key = f"merge-queue-{name.replace('/', '-')}-{row['attempt']}"
     base = directory / key
     base.mkdir(exist_ok=True)

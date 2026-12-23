@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 from typing import TYPE_CHECKING
 
-from agent_toolkit._atk.loop import glatasks_request, merge_wait, neglect, periodic
+from agent_toolkit._atk.loop import glatasks_request, neglect, periodic
 from agent_toolkit._atk.loop.supervisor_records import CommandResult, CommandState, Operations, PendingItem, State
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -39,7 +39,6 @@ class Commands:
         """終わったコマンドの結果を受け取り、期日の来た仕事のコマンドを起動する。  pyfltr: allow-comment
 
         前の結果が届いていない仕事は、届くまで次を動かさない（同じ仕事の項目を溜めないため）。
-        30分超のマージ待ち候補は現在のキューで確かめるため、定期の期日を待たずにキューを再確認する。
         """
         st = self.state
         for key in list(st.periodic_runs):
@@ -47,11 +46,6 @@ class Commands:
         self._take_glatasks_request()
         waiting = {item["periodic"] for item in st.pending if "periodic" in item}
         done = self._periodic_done()
-        merge_due = (
-            merge_wait.overdue(st.merge_wait, now) is not None
-            and st.drain is None
-            and not (self.directory / "stop.json").exists()
-        )
         due = [
             item.job.key
             for item in periodic.due_jobs(
@@ -65,14 +59,9 @@ class Commands:
             )
             if item.job.command
         ]
-        if merge_due and "queue" not in due:
-            due.append("queue")
         for key in due:
-            merge_check_only = key == "queue" and merge_due and key in waiting
-            if key not in st.periodic_runs and (key not in waiting or merge_check_only):
-                self._start_command(
-                    key, now, done.get(key, st.periodic_origin or now), lost=False, merge_check_only=merge_check_only
-                )
+            if key not in st.periodic_runs and key not in waiting:
+                self._start_command(key, now, done.get(key, st.periodic_origin or now), lost=False)
 
     def _take_glatasks_request(self) -> None:
         """その場で始めた取り込みを、急ぐ定期の結果として項目にする。  pyfltr: allow-comment
@@ -100,12 +89,10 @@ class Commands:
         self.state.pending.append(item)
         return item
 
-    def _start_command(self, key: str, now: float, since: float, *, lost: bool, merge_check_only: bool = False) -> None:
+    def _start_command(self, key: str, now: float, since: float, *, lost: bool) -> None:
         ident = f"{key}-{int(now)}"
         # 起動の直後に落ちても、起動し直した後に結果を受け取れるよう先に記録する。  # pyfltr: allow-comment
         self.state.periodic_runs[key] = {"id": ident, "at": now, "since": since, "lost": lost}
-        if merge_check_only:
-            self.state.periodic_runs[key]["merge_check_only"] = True
         self._save()
         try:
             self.ops.start_command(ident, key, since)
@@ -123,7 +110,7 @@ class Commands:
         if result is CommandState.LOST:
             # 実行中のホストかサービスの停止で消えた分は1回だけやり直し、続けて消えたら失敗として渡す。  # pyfltr: allow-comment
             if not run["lost"]:
-                self._start_command(key, now, run["since"], lost=True, merge_check_only=run.get("merge_check_only", False))
+                self._start_command(key, now, run["since"], lost=True)
                 return
             result = CommandResult(True, "コマンドが結果を残さずに2回続けて終わった。")
         elif result is CommandState.RUNNING:
@@ -138,10 +125,8 @@ class Commands:
         """実施を記録してから、渡す結果を項目にする。途中で落ちても、同じ実行から同じ項目を作り直す。  pyfltr: allow-comment"""
         st = self.state
         run = st.periodic_runs[key]
-        merge_check_only = run.get("merge_check_only", False)
-        if not merge_check_only:
-            self._record_command(key, run["at"])
-        if result.handoff and not merge_check_only:
+        self._record_command(key, run["at"])
+        if result.handoff:
             item = self._queue_result(key, run["id"], result.text)
             if result.urgent:
                 item["urgent"] = True
@@ -150,24 +135,11 @@ class Commands:
             actual, observed = counts.get("処理量"), counts.get("観測時刻")
             if actual is not None and observed is not None:
                 st.last_throughput = {"count": actual, "at": observed}
-            if result.handoff and not merge_check_only:
+            if result.handoff:
                 st.pending[-1].update(queue_counts=counts, previous=st.delivered_queue.get("queue"))
                 if actual is None:
                     st.pending[-1]["last_throughput"] = st.last_throughput
             if result.neglect is not None:
                 st.neglect = neglect.advance(st.neglect, result.neglect)
-            st.merge_wait = (
-                merge_wait.failed(st.merge_wait)
-                if result.merge_wait is None
-                else merge_wait.advance(st.merge_wait, result.merge_wait)
-            )
-            if st.merge_wait is not None and (notice := merge_wait.notice(st.merge_wait)) is not None:
-                ident = f"merge-wait-{run['id']}"
-                body = self.directory / "events" / f"{ident}.md"
-                body.parent.mkdir(exist_ok=True)
-                atomic_write(body, notice)
-                st.pending.append({"id": ident, "body": str(body), "urgent": True, "merge_wait": True})
-                if result.queue_counts is not None:
-                    st.pending[-1].update(queue_counts=result.queue_counts, previous=st.delivered_queue.get("merge_wait"))
         del st.periodic_runs[key]
         self._save()

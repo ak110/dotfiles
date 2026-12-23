@@ -78,9 +78,6 @@ uv run --frozen python scripts/interleaving_checks.py run --full process-loop-su
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
   - コマンドで進める定期の仕事は、どれも同じ処理で動くため、`queue`だけを代表として動かす。
     仕事ごとの渡す条件は`periodic_*_test.py`、実際の子プロセスの結果の受け取りは`runner_test.py`で確かめる。
-  - 未割当のマージ用AWIの滞留の知らせは、進行中のturnへ送信キューで渡し、定期の配達時刻や公開の締切を進めない。
-    滞留の知らせを含む送信は配送IDを保存し、再起動後は最初に受理を照会し、成否が不明なら同じ配送IDの予約に従って再提出する。
-    前倒しの条件、観測の途絶、再起動、再試行と重複の抑止は`merge_wait_test.py`と`supervisor_commands_test.py`で確かめる。
   - キューの直近の集計成功値と時刻は伝言の表示にだけ使うため、状態を区別する鍵から外す。
     配送しない回の成功、再起動、連続失敗、復旧は`supervisor_notices_test.py`で確かめる。
   - 実施の記録（`periodic.json`）は状態の外にあり枝の間で混ざるため、`World`に持たせる。

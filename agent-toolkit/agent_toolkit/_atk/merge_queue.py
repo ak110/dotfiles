@@ -16,7 +16,7 @@ import tomllib
 import typing
 from collections.abc import Sequence
 
-from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge, publisher_gate
+from agent_toolkit._atk import lane_deferred, lane_records, merge_preflight, publisher_gate
 from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import branches, deferred_merge, entries, frontmatter, observation_record, readiness, sync, waits
 from agent_toolkit._atk.wi.constants import (
@@ -177,7 +177,7 @@ def _waits(groups: dict[str, list[tuple[str, str, str]]]) -> dict[str, str]:
 def _unfit_reason(tree: pathlib.Path, base_branch: str, rows: Sequence[tuple[str, str, str]], tip: str) -> str | None:
     for name, _, text in rows:
         try:
-            lane_run_merge.preflight(text, tree, base_branch)
+            merge_preflight.preflight(text, tree, base_branch)
         except ValueError as error:
             return f"{name}: {error}"
         recorded = _recorded_head(text)
@@ -346,7 +346,38 @@ def land(tree: pathlib.Path, base_branch: str, *, base: str, chosen: Sequence[st
         ref = f"refs/heads/{base_branch}"
         lane_records.git(tree, "push", "--no-follow-tags", f"--force-with-lease={ref}:{base}", "origin", f"{candidate}:{ref}")
         pushed = True
-    return {"landed": candidate, "pushed": pushed, **_settle(tree, repository, base_branch, items)}
+    settled = _settle(tree, repository, base_branch, items)
+    left = [problem for item in items if (problem := _delete_branch(tree, item)) is not None]
+    if (problem := _advance_checkout(tree, base_branch)) is not None:
+        left.append(problem)
+    return {"landed": candidate, "pushed": pushed, **settled, "warnings": left}
+
+
+def _delete_branch(tree: pathlib.Path, item: Entry) -> str | None:
+    """役目を終えた一時ブランチを、先端が渡された時のままの時だけ消す。残した理由を返す。  pyfltr: allow-comment"""
+    ref = f"refs/heads/{item['branch']}"
+    try:
+        if lane_records.git(tree, "ls-remote", "--refs", "origin", ref):
+            lane_records.git(tree, "push", "--no-verify", f"--force-with-lease={ref}:{item['head']}", "origin", f":{ref}")
+    except (ValueError, subprocess.SubprocessError) as error:
+        return f"一時ブランチ{item['branch']}を消せない: {error}"
+    return None
+
+
+def _advance_checkout(tree: pathlib.Path, base_branch: str) -> str | None:
+    """次のレーンが最新から始まるよう、このホストの統合先を進める。進められない理由を返す。  pyfltr: allow-comment"""
+    checkout = next((path for path, branch in lane_records.worktrees(tree).items() if branch == base_branch), None)
+    if checkout is None:
+        return None
+    target = pathlib.Path(checkout)
+    try:
+        with lane_records.target_locked({"common_dir": lane_records.common(target)}, base_branch):
+            tip = _fetch_base(target, base_branch)
+            if not lane_records.is_ancestor(target, tip, "HEAD"):
+                lane_records.git(target, "merge", "--ff-only", tip)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return f"{target}の{base_branch}を進められない（公開は済んでいる）: {error}"
+    return None
 
 
 def _chosen(current: Queue, chosen: Sequence[str]) -> list[Entry]:

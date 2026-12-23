@@ -173,8 +173,6 @@ def test_merge_items_of_another_publisher_wait_apart(tmp_path: pathlib.Path, mon
     assert before is not None and after is not None
     assert before["unassigned"] is not None and after["unassigned"] is not None
     assert after["unassigned"]["マージ用"]["count"] == before["unassigned"]["マージ用"]["count"] + 1
-    assert after["merge_wait_entries"] is not None and "20261207-140000-001.md" not in after["merge_wait_entries"]
-    assert "20261207-140000-002.md" in after["merge_wait_entries"]
     assert after["merge_elsewhere"] == {"count": 1, "oldest": "20261207-140000-001.md"}
     assert "公開担当の取り込み待ち: マージ用 1件（最古 20261207-140000-001.md）" in snapshot.format_text(data)
 

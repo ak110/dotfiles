@@ -11,7 +11,7 @@ import time
 import typing
 from collections.abc import Iterable
 
-from agent_toolkit._atk import lane_deferred, lane_records, lane_run_merge, merge_queue, outcome
+from agent_toolkit._atk import lane_deferred, lane_records, merge_preflight, merge_queue, outcome
 from agent_toolkit._atk.help_workflow import REVIEWED_HEAD_RULE
 from agent_toolkit._atk.wait_ci_records import RunListError
 from agent_toolkit._atk.wi import entries, frontmatter, merge_verification, sync
@@ -197,7 +197,7 @@ def handoff(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, typi
                 raise ValueError(f"同じリポジトリで処理中の通常AWIだけを渡せる: {wi}")
             if wi in finished:
                 text = frontmatter.serialize_frontmatter({**data, "merge_branch": branch}, body)
-                lane_run_merge.preflight(f"{text}\n\n{report}\n", tree, base)
+                merge_preflight.preflight(f"{text}\n\n{report}\n", tree, base)
                 inputs = merge_verification.merge_input(text)
                 assert inputs is not None
                 _, _, local, workflow = merge_verification.validate_input(inputs)

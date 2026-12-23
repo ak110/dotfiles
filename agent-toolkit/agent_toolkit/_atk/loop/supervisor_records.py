@@ -16,8 +16,6 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, Required,
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import place_status, state_file
-from agent_toolkit._atk.loop.merge_wait import History as MergeWaitHistory
-from agent_toolkit._atk.loop.merge_wait import Observation as MergeWaitObservation
 from agent_toolkit._atk.loop.neglect import History as NeglectHistory
 from agent_toolkit._atk.loop.neglect import Observation as NeglectObservation
 from agent_toolkit._common import claude_quota_guard, quota_failure
@@ -259,7 +257,6 @@ class CommandResult:
     """オーケストレーターの判断が要る。偽なら実施の記録だけで終える。  pyfltr: allow-comment"""
     text: str = ""
     urgent: bool = False
-    merge_wait: MergeWaitObservation | None = None
     neglect: NeglectObservation | None = None
     queue_counts: dict[str, int | None] | None = None
 
@@ -290,9 +287,6 @@ class WakeAttempt(TypedDict):
     rotation: str | None
     cutoff: float | None
     token_notice: bool
-    merge_wait_text: NotRequired[str]
-    merge_wait_in_turn: NotRequired[Literal["only", "mixed"]]
-    merge_wait_replayed: NotRequired[bool]
     policies: NotRequired[str]
 
 
@@ -524,7 +518,6 @@ class PendingItem(TypedDict, total=False):
     quiet: bool
     periodic: str
     urgent: bool
-    merge_wait: bool
     queue_counts: dict[str, int | None]
     previous: dict[str, int | None] | None
     last_throughput: dict[str, int] | None
@@ -692,8 +685,6 @@ class State:
     """
     periodic_runs: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     """動かしている定期の仕事のコマンド。実行のID、開始と前回の実施の時刻、やり直しかを持つ。  pyfltr: allow-comment"""
-    merge_wait: MergeWaitHistory | None = None
-    """定期のキュー再判定で連続観測した、未割当のマージ用AWIの履歴。  pyfltr: allow-comment"""
     neglect: NeglectHistory | None = None
     """定期のキュー再判定で積んだ、進められるのに担当がいない時間。  pyfltr: allow-comment"""
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
