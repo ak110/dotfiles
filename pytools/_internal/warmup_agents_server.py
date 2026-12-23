@@ -18,8 +18,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from agent_toolkit._agents_server import plugin_root, steward
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import dotfiles_mode, process_tree
+from agent_toolkit._common import dotfiles_mode, process_tree, windows_security
 from agent_toolkit._git import command as git
 
 from pytools._internal import (
@@ -136,7 +137,17 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         )
     post_apply_cache.save("agents-server-startup", key)
     plugin_warmup.cleanup_prepared(prepared, approved_commands=commands)
+    _replace_steward([command[command.index("--project") + 1] for command in commands])
     return post_apply_outcome.PostApplyOutcome()
+
+
+def _replace_steward(roots: Sequence[str]) -> None:
+    """担当が途切れないホストでも、更新の後の担当を新しい版の常駐に始めさせる。  pyfltr: allow-comment"""
+    if windows_security.is_elevated_above_user_processes() or (release := steward.newest_release(roots)) is None:
+        return
+    # 配布先の古い版は次の更新で消えるため、担当と同じく保持する複製から始める。  # pyfltr: allow-comment
+    if steward.replace_older(plugin_root.resolve_stable_plugin_root(release)):
+        logger.info(log_format.format_status(_TAG, f"担当を始める常駐を{release.name}へ交代"), extra=log_format.SHOW)
 
 
 @dataclass(frozen=True)
