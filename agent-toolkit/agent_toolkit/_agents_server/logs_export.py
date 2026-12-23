@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import datetime
 import os
 import pathlib
 import re
@@ -129,7 +128,7 @@ def _bulk_targets(project_dir: pathlib.Path | None) -> list[RecordTarget]:
         if project is not None and _first_codex_cwd(path) != project:
             continue
         targets.append(_target("codex", path, session_record_format.codex_session_id(path)))
-    targets.sort(key=lambda item: (_timestamp(item.started_at), item.session_id), reverse=True)
+    targets.sort(key=lambda item: (display_time.iso_sort_key(item.started_at), item.session_id), reverse=True)
     return targets
 
 
@@ -167,21 +166,11 @@ def _first_codex_cwd(path: pathlib.Path) -> str | None:
     return cwd if isinstance(cwd, str) else None
 
 
-def _timestamp(value: str | None) -> datetime.datetime:
-    if value is None:
-        return datetime.datetime.min.replace(tzinfo=datetime.UTC)
-    try:
-        parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return datetime.datetime.min.replace(tzinfo=datetime.UTC)
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
-
-
 def _destinations(output_dir: pathlib.Path, targets: list[RecordTarget]) -> list[pathlib.Path]:
     destinations: list[pathlib.Path] = []
     chosen: set[pathlib.Path] = set()
     for target in targets:
-        started = _timestamp(target.started_at)
+        started = display_time.iso_sort_key(target.started_at)
         stem = (
             started.astimezone().strftime("%Y%m%d_%H%M%S")
             if target.started_at and started.year > 1

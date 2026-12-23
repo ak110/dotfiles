@@ -199,63 +199,26 @@ def _add_wi_add_parser(sub: Any) -> None:
 
 
 def _add_mq_transition_parsers(sub: Any) -> None:
-    start_processing = _atk_help.add_command(sub, "start-processing", **_atk_help.HELP["atk wi start-processing"])
-    start_processing.add_argument(
-        "filenames",
-        metavar="FILENAME",
-        nargs="*",
-        help="処理開始するAWIまたはUWIのファイル名。--allと併用せず、個別指定では1個以上を指定する。",
-    ).completer = _inbox_filename_completer  # type: ignore[attr-defined]
+    start_processing = _arguments.begin_transition_parser(
+        sub, "start-processing", "処理開始するAWIまたはUWIの", _inbox_filename_completer
+    )
     _arguments.add_bulk_transition_args(start_processing, action_label="処理開始")
     _add_user_instruction_arg(start_processing, "保留した項目の着手")
-    _arguments.add_target_repo_arg(
-        start_processing,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
-        multiple=True,
-    )
-    start_processing.set_defaults(subparser=start_processing)
+    _arguments.finish_transition_parser(start_processing)
 
-    hold = _atk_help.add_command(sub, "hold", **_atk_help.HELP["atk wi hold"])
-    hold.add_argument(
-        "filenames",
-        metavar="FILENAME",
-        nargs="*",
-        help="保留するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
-    ).completer = _holdable_filename_completer
+    hold = _arguments.begin_transition_parser(sub, "hold", "保留する", _holdable_filename_completer)
     _add_user_instruction_arg(hold, "保留")
     _arguments.add_force_lease_arg(hold)
     _arguments.add_bulk_transition_args(hold, action_label="保留")
     hold.set_defaults(state=None)
-    _arguments.add_target_repo_arg(
-        hold,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
-        multiple=True,
-    )
-    hold.set_defaults(subparser=hold)
+    _arguments.finish_transition_parser(hold)
 
-    unhold = _atk_help.add_command(sub, "unhold", **_atk_help.HELP["atk wi unhold"])
-    unhold.add_argument(
-        "filenames",
-        metavar="FILENAME",
-        nargs="*",
-        help="保留を解除するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
-    ).completer = _hold_filename_completer
+    unhold = _arguments.begin_transition_parser(sub, "unhold", "保留を解除する", _hold_filename_completer)
     _add_user_instruction_arg(unhold, "保留の解除")
     _arguments.add_bulk_transition_args(unhold, action_label="保留解除")
-    _arguments.add_target_repo_arg(
-        unhold,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
-        multiple=True,
-    )
-    unhold.set_defaults(subparser=unhold)
+    _arguments.finish_transition_parser(unhold)
 
-    return_to_inbox = _atk_help.add_command(sub, "return-to-inbox", **_atk_help.HELP["atk wi return-to-inbox"])
-    return_to_inbox.add_argument(
-        "filenames",
-        metavar="FILENAME",
-        nargs="*",
-        help="差し戻すファイル名。--allと併用せず、個別指定では1個以上を指定する。",
-    ).completer = _returnable_filename_completer  # type: ignore[attr-defined]
+    return_to_inbox = _arguments.begin_transition_parser(sub, "return-to-inbox", "差し戻す", _returnable_filename_completer)
     return_to_inbox.add_argument(
         "--cooldown-until",
         metavar="DATETIME",
@@ -272,22 +235,11 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     _arguments.add_force_lease_arg(return_to_inbox)
     _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
     return_to_inbox.set_defaults(state=None)
-    _arguments.add_target_repo_arg(
-        return_to_inbox,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
-        multiple=True,
-    )
-    return_to_inbox.set_defaults(subparser=return_to_inbox)
+    _arguments.finish_transition_parser(return_to_inbox)
 
     _arguments.add_adopt_parser(sub)
 
-    reject = _atk_help.add_command(sub, "reject", **_atk_help.HELP["atk wi reject"])
-    reject.add_argument(
-        "filenames",
-        metavar="FILENAME",
-        nargs="*",
-        help="不採用とするファイル名。--allと併用せず、個別指定では1個以上を指定する。",
-    ).completer = _active_filename_completer  # type: ignore[attr-defined]
+    reject = _arguments.begin_transition_parser(sub, "reject", "不採用とする", _active_filename_completer)
     _arguments.add_note_args(
         reject,
         help_text="不採用理由のメモ（本文末尾の`## 処理結果`節へ追記する）。--note=VALUE形式で渡すことを推奨。",
@@ -322,20 +274,9 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     reject.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
     _arguments.add_force_lease_arg(reject)
     _arguments.add_bulk_transition_args(reject, action_label="不採用")
-    _arguments.add_target_repo_arg(
-        reject,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
-        multiple=True,
-    )
-    reject.set_defaults(subparser=reject)
+    _arguments.finish_transition_parser(reject)
 
-    rm = _atk_help.add_command(sub, "rm", **_atk_help.HELP["atk wi rm"])
-    rm.add_argument(
-        "filenames",
-        metavar="FILENAME",
-        nargs="*",
-        help="削除するファイル名。--allと併用せず、個別削除では1個以上を指定する。",
-    ).completer = _removable_filename_completer  # type: ignore[attr-defined]
+    rm = _arguments.begin_transition_parser(sub, "rm", "削除する", _removable_filename_completer, single="個別削除")
     _arguments.add_bulk_transition_args(rm, action_label="削除")
     rm.set_defaults(state=None)
     rm.add_argument(
@@ -347,12 +288,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         rm,
         help_text="削除の理由を記録するメモ。`--note=VALUE`の形式で渡すことを推奨する。",
     )
-    _arguments.add_target_repo_arg(
-        rm,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は削除対象を限定する。",
-        multiple=True,
-    )
-    rm.set_defaults(subparser=rm)
+    _arguments.finish_transition_parser(rm, all_scope="削除対象")
 
 
 def _add_mq_edit_parsers(sub: Any) -> None:

@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import atomic_file, usage_observation
+from agent_toolkit._common import atomic_file, json_file, usage_observation
 
 _LOG = logging.getLogger(__name__)
 
@@ -87,11 +87,8 @@ def _cache_path() -> Path:
 
 
 def _cached(now: float) -> tuple[bool, dict[str, Any] | None]:
-    try:
-        saved = json.loads(_cache_path().read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return False, None
-    fetched_at = _number(saved.get("fetched_at")) if isinstance(saved, dict) else None
+    saved = json_file.read_object(_cache_path()) or {}
+    fetched_at = _number(saved.get("fetched_at"))
     if fetched_at is None or not 0 <= now - fetched_at < _REUSE_SECONDS:
         return False, None
     value = saved.get("value")

@@ -29,18 +29,22 @@ def import_msvcrt() -> typing.Any:
     return importlib.import_module("msvcrt")
 
 
-def read_user_env_var(name: str) -> tuple[str | None, int]:
-    r"""`HKCU\\Environment` からユーザー環境変数を読み取る。
-
-    戻り値は `(値, 値型)` のタプル。値が存在しない場合は `(None, winreg.REG_SZ)`。
-    """
+def _read_env_var(root: str, key_path: str, name: str) -> tuple[str | None, int]:
     wr = import_winreg()
-    with wr.OpenKey(wr.HKEY_CURRENT_USER, "Environment", 0, wr.KEY_READ) as key:
+    with wr.OpenKey(getattr(wr, root), key_path, 0, wr.KEY_READ) as key:
         try:
             value, reg_type = wr.QueryValueEx(key, name)
         except FileNotFoundError:
             return None, wr.REG_SZ
     return value, reg_type
+
+
+def read_user_env_var(name: str) -> tuple[str | None, int]:
+    r"""`HKCU\\Environment` からユーザー環境変数を読み取る。
+
+    戻り値は `(値, 値型)` のタプル。値が存在しない場合は `(None, winreg.REG_SZ)`。
+    """
+    return _read_env_var("HKEY_CURRENT_USER", "Environment", name)
 
 
 # システム側環境変数の格納先。Windows のセッションマネージャーが起動時に参照する。
@@ -53,13 +57,7 @@ def read_system_env_var(name: str) -> tuple[str | None, int]:
     戻り値は `(値, 値型)` のタプル。値が存在しない場合は `(None, winreg.REG_SZ)`。
     通常ユーザーでも読み取りは可能（書き込みは管理者権限が必要）。
     """
-    wr = import_winreg()
-    with wr.OpenKey(wr.HKEY_LOCAL_MACHINE, _SYSTEM_ENV_KEY, 0, wr.KEY_READ) as key:
-        try:
-            value, reg_type = wr.QueryValueEx(key, name)
-        except FileNotFoundError:
-            return None, wr.REG_SZ
-    return value, reg_type
+    return _read_env_var("HKEY_LOCAL_MACHINE", _SYSTEM_ENV_KEY, name)
 
 
 def read_git_install_path() -> str | None:

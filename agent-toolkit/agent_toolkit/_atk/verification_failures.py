@@ -14,7 +14,7 @@ from typing import TypedDict
 
 import psutil
 
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import json_file, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -139,11 +139,8 @@ def unstable_note(directory: pathlib.Path, observed: Mapping[str, object]) -> st
     for path in directory.glob("*/record.json"):
         if str(path) == observed.get("record_path"):
             continue
-        try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
-        except OSError, ValueError:
-            continue
-        if not isinstance(saved, dict) or any(saved.get(key) != observed.get(key) for key in ("git_head", "argv_digest")):
+        saved = json_file.read_object(path)
+        if saved is None or any(saved.get(key) != observed.get(key) for key in ("git_head", "argv_digest")):
             continue
         failed = saved.get("failed_tests")
         if saved.get("timed_out") is not False or (saved.get("child_exit_code") != 0 and not failed):

@@ -18,13 +18,6 @@ STALE_SECONDS = usage_observation.FRESH_SECONDS
 type Reading = tuple[usage_forecast.MatchedWindow | None, usage_forecast.ForecastResult]
 
 
-def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    result = float(value)
-    return result if math.isfinite(result) else None
-
-
 def parse_margin_percent(value: str) -> float:
     try:
         margin = float(value)
@@ -54,8 +47,8 @@ def evaluate(prediction: usage_forecast.ForecastResult, *, window: Mapping[str, 
     次回リセットより前に尽きる見込みは、使用率が経過の割合を超えていることと同じである。
     尽きる見込みで止めるかは`blocks_new_work`が決める。
     """
-    used = _number(window.get("used_percent")) if window is not None else None
-    reset = _number(window.get("resets_at")) if window is not None else None
+    used = usage_forecast.finite_number(window.get("used_percent")) if window is not None else None
+    reset = usage_forecast.finite_number(window.get("resets_at")) if window is not None else None
     exhausted_at = prediction.at if prediction.kind == "exhausted" else None
     if prediction.kind == "reached":
         return GuardDecision(True, "reached", used, exhausted_at, reset)
@@ -108,11 +101,11 @@ def released_at(window: Mapping[str, Any], *, now: float) -> float | None:
 
     リセットの時刻か使用率を観測できなければNone。
     """
-    resets_at = _number(window.get("resets_at"))
-    used = _number(window.get("used_percent"))
+    resets_at = usage_forecast.finite_number(window.get("resets_at"))
+    used = usage_forecast.finite_number(window.get("used_percent"))
     if resets_at is None or resets_at <= now or used is None:
         return None
-    duration = _number(window.get("duration_seconds"))
+    duration = usage_forecast.finite_number(window.get("duration_seconds"))
     if duration is None or duration <= 0:
         fallback = usage_forecast.window_duration_seconds(window.get("window_id"))
         duration = WEEK_SECONDS if fallback is None else float(fallback)
@@ -153,7 +146,7 @@ def limit_reached_reset(*, now: float | None = None) -> float | None:
         resets_at
         for window in (usage_forecast.claude_weekly_window(*observation), usage_forecast.claude_five_hour_window(*observation))
         if window is not None
-        and (resets_at := _number(window.get("resets_at"))) is not None
+        and (resets_at := usage_forecast.finite_number(window.get("resets_at"))) is not None
         and usage_forecast.forecast(window, now=current).kind == "reached"
     ]
     return max(resets, default=None)
@@ -163,10 +156,10 @@ def stale(window: Mapping[str, Any] | None, *, now: float | None = None) -> bool
     if window is None:
         return True
     current = time.time() if now is None else now
-    observed_at = _number(window.get("observed_at"))
+    observed_at = usage_forecast.finite_number(window.get("observed_at"))
     if observed_at is None or current - observed_at > STALE_SECONDS:
         return True
-    resets_at = _number(window.get("resets_at"))
+    resets_at = usage_forecast.finite_number(window.get("resets_at"))
     return resets_at is not None and resets_at <= current
 
 
@@ -196,8 +189,8 @@ def status(*, enabled: bool, blocked: bool, now: float | None = None, include_re
         now = time.time()
     window, prediction = observed(now=now)
     decision = evaluate(prediction, window=window)
-    used_percent = _number(window.get("used_percent")) if window is not None else None
-    resets_at = _number(window.get("resets_at")) if window is not None else None
+    used_percent = usage_forecast.finite_number(window.get("used_percent")) if window is not None else None
+    resets_at = usage_forecast.finite_number(window.get("resets_at")) if window is not None else None
     result: GuardStatus = {
         "enabled": enabled,
         "forecast_kind": prediction.kind,

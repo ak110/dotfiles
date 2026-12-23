@@ -15,7 +15,7 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Callable
-from typing import NoReturn
+from typing import NoReturn, TypedDict, Unpack
 
 from agent_toolkit._common import connection_limit, startup_features
 lazy from agent_toolkit._atk import claude_connection as claude_selection
@@ -324,18 +324,27 @@ def _run_model(
     return run([command_bin, *model_args, *argv])
 
 
+class _LaunchOptions(TypedDict, total=False):
+    os_name: str
+    home: pathlib.Path | None
+    which: CommandResolver
+    resolve: ExecutableResolver
+    run: CommandRunner
+    isatty: agent_launcher_arguments.TerminalChecker
+
+
 def _main(
     command_name: str,
     model_args: tuple[str, ...],
     argv: list[str] | None,
     *,
     wrapper: str,
-    os_name: str,
-    home: pathlib.Path | None,
-    which: CommandResolver,
-    resolve: ExecutableResolver,
-    run: CommandRunner,
-    isatty: agent_launcher_arguments.TerminalChecker,
+    os_name: str = os.name,
+    home: pathlib.Path | None = None,
+    which: CommandResolver = shutil.which,
+    resolve: ExecutableResolver = _resolve_executable,
+    run: CommandRunner = _run_command,
+    isatty: agent_launcher_arguments.TerminalChecker = os.isatty,
     family: str | None = None,
 ) -> NoReturn:
     _enable_model_completion(command_name)
@@ -375,54 +384,14 @@ def _main(
     )
 
 
-def main_sonnet(
-    argv: list[str] | None = None,
-    *,
-    os_name: str = os.name,
-    home: pathlib.Path | None = None,
-    which: CommandResolver = shutil.which,
-    resolve: ExecutableResolver = _resolve_executable,
-    run: CommandRunner = _run_command,
-    isatty: agent_launcher_arguments.TerminalChecker = os.isatty,
-) -> NoReturn:
+def main_sonnet(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
     """SonnetモデルでClaude Codeを起動する。"""
-    _main(
-        "claude",
-        ("--permission-mode=auto", "--model=sonnet[1m]"),
-        argv,
-        wrapper="sonnet",
-        os_name=os_name,
-        home=home,
-        which=which,
-        resolve=resolve,
-        run=run,
-        isatty=isatty,
-    )
+    _main("claude", ("--permission-mode=auto", "--model=sonnet[1m]"), argv, wrapper="sonnet", **options)
 
 
-def main_opus(
-    argv: list[str] | None = None,
-    *,
-    os_name: str = os.name,
-    home: pathlib.Path | None = None,
-    which: CommandResolver = shutil.which,
-    resolve: ExecutableResolver = _resolve_executable,
-    run: CommandRunner = _run_command,
-    isatty: agent_launcher_arguments.TerminalChecker = os.isatty,
-) -> NoReturn:
+def main_opus(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
     """OpusモデルでClaude Codeを起動する。"""
-    _main(
-        "claude",
-        ("--permission-mode=auto", "--model=opus[1m]"),
-        argv,
-        wrapper="opus",
-        os_name=os_name,
-        home=home,
-        which=which,
-        resolve=resolve,
-        run=run,
-        isatty=isatty,
-    )
+    _main("claude", ("--permission-mode=auto", "--model=opus[1m]"), argv, wrapper="opus", **options)
 
 
 # poteto-modeではagent-basics・agent-toolkitを無効にし、pstackを有効にする。
@@ -443,118 +412,31 @@ _POTETO_MODE_SETTINGS = json.dumps(
 )
 
 
-def main_poteto_mode(
-    argv: list[str] | None = None,
-    *,
-    os_name: str = os.name,
-    home: pathlib.Path | None = None,
-    which: CommandResolver = shutil.which,
-    resolve: ExecutableResolver = _resolve_executable,
-    run: CommandRunner = _run_command,
-    isatty: agent_launcher_arguments.TerminalChecker = os.isatty,
-) -> NoReturn:
+def main_poteto_mode(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
     """agent-basics・agent-toolkitを無効にしpstackを有効にしてClaude Codeを起動する。"""
-    _main(
-        "claude",
-        ("--permission-mode=auto", "--model=opus[1m]", f"--settings={_POTETO_MODE_SETTINGS}"),
-        argv,
-        wrapper="poteto-mode",
-        os_name=os_name,
-        home=home,
-        which=which,
-        resolve=resolve,
-        run=run,
-        isatty=isatty,
-    )
+    model_args = ("--permission-mode=auto", "--model=opus[1m]", f"--settings={_POTETO_MODE_SETTINGS}")
+    _main("claude", model_args, argv, wrapper="poteto-mode", **options)
 
 
-def main_fable(
-    argv: list[str] | None = None,
-    *,
-    os_name: str = os.name,
-    home: pathlib.Path | None = None,
-    which: CommandResolver = shutil.which,
-    resolve: ExecutableResolver = _resolve_executable,
-    run: CommandRunner = _run_command,
-    isatty: agent_launcher_arguments.TerminalChecker = os.isatty,
-) -> NoReturn:
+def main_fable(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
     """FableモデルでClaude Codeを起動する。
 
     `--fallback-model`は`--print`を伴う実行でだけ有効である。
     """
-    _main(
-        "claude",
-        (
-            "--permission-mode=auto",
-            "--model=fable",
-            "--fallback-model=opus[1m]",
-        ),
-        argv,
-        wrapper="fable",
-        os_name=os_name,
-        home=home,
-        which=which,
-        resolve=resolve,
-        run=run,
-        isatty=isatty,
-    )
+    model_args = ("--permission-mode=auto", "--model=fable", "--fallback-model=opus[1m]")
+    _main("claude", model_args, argv, wrapper="fable", **options)
 
 
-def _main_codex(
-    family: str,
-    argv: list[str] | None,
-    *,
-    os_name: str,
-    home: pathlib.Path | None,
-    resolve: ExecutableResolver,
-    run: CommandRunner,
-) -> NoReturn:
-    _main(
-        "codex",
-        (),
-        argv,
-        wrapper=family,
-        os_name=os_name,
-        home=home,
-        which=shutil.which,
-        resolve=resolve,
-        run=run,
-        isatty=os.isatty,
-        family=family,
-    )
-
-
-def main_astra(
-    argv: list[str] | None = None,
-    *,
-    os_name: str = os.name,
-    home: pathlib.Path | None = None,
-    resolve: ExecutableResolver = _resolve_executable,
-    run: CommandRunner = _run_command,
-) -> NoReturn:
+def main_astra(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
     """AstraモデルでCodexを起動する。"""
-    _main_codex("astra", argv, os_name=os_name, home=home, resolve=resolve, run=run)
+    _main("codex", (), argv, wrapper="astra", family="astra", **options)
 
 
-def main_sol(
-    argv: list[str] | None = None,
-    *,
-    os_name: str = os.name,
-    home: pathlib.Path | None = None,
-    resolve: ExecutableResolver = _resolve_executable,
-    run: CommandRunner = _run_command,
-) -> NoReturn:
+def main_sol(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
     """SolモデルでCodexを起動する。"""
-    _main_codex("sol", argv, os_name=os_name, home=home, resolve=resolve, run=run)
+    _main("codex", (), argv, wrapper="sol", family="sol", **options)
 
 
-def main_terra(
-    argv: list[str] | None = None,
-    *,
-    os_name: str = os.name,
-    home: pathlib.Path | None = None,
-    resolve: ExecutableResolver = _resolve_executable,
-    run: CommandRunner = _run_command,
-) -> NoReturn:
+def main_terra(argv: list[str] | None = None, **options: Unpack[_LaunchOptions]) -> NoReturn:
     """TerraモデルでCodexを起動する。"""
-    _main_codex("terra", argv, os_name=os_name, home=home, resolve=resolve, run=run)
+    _main("codex", (), argv, wrapper="terra", family="terra", **options)

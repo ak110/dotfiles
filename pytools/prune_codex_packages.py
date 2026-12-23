@@ -1,19 +1,17 @@
 """Codexの完成済み旧パッケージを整理するCLI。"""
 
 import argparse
-import io
 import sys
 
 import argcomplete
+from agent_toolkit._atk import outcome
 
 from pytools._internal import prune_codex_packages
 
 
 def main(argv: list[str] | None = None) -> int:
     """実効CODEX_HOMEの選択中・使用中のCodexパッケージを保持して整理する。"""
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description="CODEX_HOME（未設定時は~/.codex）のCodex旧パッケージを整理する")
     parser.add_argument("--dry-run", action="store_true", help="保持理由と削除候補を表示し、パッケージを保持する")
     argcomplete.autocomplete(parser)

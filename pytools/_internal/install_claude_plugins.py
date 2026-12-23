@@ -646,20 +646,16 @@ def _in_plugin_cache(directory: Path, plugin_dir: Path) -> bool:
     return root in plugin_dir.parents and directory.parent.resolve() == plugin_dir and directory.resolve().parent == plugin_dir
 
 
-def _install_plugin(name: str) -> bool:
+def _change_plugin(name: str, operation: str, completed: str, *options: str) -> bool:
     plugin_dir = _plugin_cache_parent(name)
+    command = ["plugin", operation, f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user"]
     with claude_plugin_references.cache_lock(plugin_dir):
-        result = claude_common.run_claude(
-            ["plugin", "install", f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user", "-y"],
-            timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
-        )
+        result = claude_common.run_claude([*command, *options], timeout=claude_common.PLUGIN_OPERATION_TIMEOUT)
         if result is None or result.returncode != 0:
             logger.warning(
                 log_format.format_status(
                     name,
-                    f"install に失敗: {common.format_cli_error(result)}。"
-                    f"`claude plugin install {name}@{claude_common.MARKETPLACE_NAME} "
-                    "--scope=user`を実行する",
+                    f"{operation} に失敗: {common.format_cli_error(result)}。`claude {' '.join(command)}`を実行する",
                 ),
                 extra=log_format.SHOW,
             )
@@ -667,33 +663,16 @@ def _install_plugin(name: str) -> bool:
         current = _plugin_cache_directory(name)
         if current is not None and _in_plugin_cache(current, plugin_dir):
             claude_plugin_references.mark_current(current)
-        logger.info(log_format.format_status(name, "インストールしました"))
+        logger.info(log_format.format_status(name, completed))
         return True
+
+
+def _install_plugin(name: str) -> bool:
+    return _change_plugin(name, "install", "インストールしました", "-y")
 
 
 def _update_plugin(name: str) -> bool:
-    plugin_dir = _plugin_cache_parent(name)
-    with claude_plugin_references.cache_lock(plugin_dir):
-        result = claude_common.run_claude(
-            ["plugin", "update", f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user"],
-            timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
-        )
-        if result is None or result.returncode != 0:
-            logger.warning(
-                log_format.format_status(
-                    name,
-                    f"update に失敗: {common.format_cli_error(result)}。"
-                    f"`claude plugin update {name}@{claude_common.MARKETPLACE_NAME} "
-                    "--scope=user`を実行する",
-                ),
-                extra=log_format.SHOW,
-            )
-            return False
-        current = _plugin_cache_directory(name)
-        if current is not None and _in_plugin_cache(current, plugin_dir):
-            claude_plugin_references.mark_current(current)
-        logger.info(log_format.format_status(name, "更新しました"))
-        return True
+    return _change_plugin(name, "update", "更新しました")
 
 
 def _plugin_cache_directory(name: str) -> Path | None:

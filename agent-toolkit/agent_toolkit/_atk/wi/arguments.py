@@ -182,14 +182,32 @@ def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
     )
 
 
-def add_adopt_parser(sub: Any) -> None:
-    adopt = _atk_help.add_command(sub, "adopt", **_atk_help.HELP["atk wi adopt"])
-    adopt.add_argument(
+def begin_transition_parser(
+    sub: Any, name: str, files: str, completer: Any, *, single: str = "個別指定"
+) -> argparse.ArgumentParser:
+    parser = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk wi {name}"])
+    parser.add_argument(
         "filenames",
         metavar="FILENAME",
         nargs="*",
-        help="採用するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
-    ).completer = _wi_filenames.make_filename_completer(_wi_constants.WI_ACTIVE_STATES)  # type: ignore[attr-defined]
+        help=f"{files}ファイル名。--allと併用せず、{single}では1個以上を指定する。",
+    ).completer = completer  # type: ignore[attr-defined]
+    return parser
+
+
+def finish_transition_parser(parser: argparse.ArgumentParser, *, all_scope: str = "対象") -> None:
+    add_target_repo_arg(
+        parser,
+        help_extra=f"個別指定時はfrontmatterと一致するか検証し、--all指定時は{all_scope}を限定する。",
+        multiple=True,
+    )
+    parser.set_defaults(subparser=parser)
+
+
+def add_adopt_parser(sub: Any) -> None:
+    adopt = begin_transition_parser(
+        sub, "adopt", "採用する", _wi_filenames.make_filename_completer(_wi_constants.WI_ACTIVE_STATES)
+    )
     add_note_args(
         adopt,
         help_text="採否結果のメモ（本文末尾の`## 処理結果`節へ追記する）。--note=VALUE形式で渡すことを推奨。",
@@ -219,9 +237,4 @@ def add_adopt_parser(sub: Any) -> None:
     # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     adopt.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
     add_bulk_transition_args(adopt, action_label="採用")
-    add_target_repo_arg(
-        adopt,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
-        multiple=True,
-    )
-    adopt.set_defaults(subparser=adopt)
+    finish_transition_parser(adopt)

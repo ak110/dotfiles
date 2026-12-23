@@ -14,13 +14,13 @@ from __future__ import annotations
 import argparse
 import ast
 import dataclasses
-import io
 import os
 import pathlib
 import re
 import subprocess
 import sys
 
+from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as git_command
 
@@ -526,9 +526,7 @@ def render(report: Report, *, all_candidates: bool = False) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(
         description=(
             "基点からHEADまでに撤去・改名した定義名への、残った参照を探す。"

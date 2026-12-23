@@ -1,9 +1,10 @@
 # PYTHON_ARGCOMPLETE_OK
 
 import argparse
-import io
 import pathlib
 import sys
+
+from agent_toolkit._atk import outcome
 
 from pytools._internal.cli import enable_completion
 from pytools._internal.dirsize_report import write_report
@@ -12,9 +13,7 @@ _MIB = 1024 * 1024
 
 
 def main() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="ディレクトリサイズを集計する",
         epilog=(

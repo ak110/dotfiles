@@ -7,22 +7,12 @@ import math
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Literal, TypedDict
 
-from agent_toolkit._common import model_pricing
+from agent_toolkit._common import display_time, model_pricing
 from agent_toolkit._common.agy_records import usage_tokens
 
 
 def _number(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
-
-
-def _timestamp(value: Any) -> datetime.datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        result = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return result if result.tzinfo is not None else result.replace(tzinfo=datetime.UTC)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -104,7 +94,7 @@ def _snapshot(entries: list[dict[str, Any]]) -> _Snapshot | None:
             and math.isfinite(value)
             and value >= 0
         ):
-            latest = _Snapshot(line, float(value), _timestamp(entry.get("timestamp")))
+            latest = _Snapshot(line, float(value), display_time.parse_or_utc(entry.get("timestamp")))
     return latest
 
 
@@ -255,7 +245,11 @@ def _covered_until(entries: list[dict[str, Any]], snapshot: _Snapshot) -> dateti
     if snapshot.timestamp is not None:
         return snapshot.timestamp
     return max(
-        (stamp for entry in entries[: snapshot.line] if (stamp := _timestamp(entry.get("timestamp"))) is not None),
+        (
+            stamp
+            for entry in entries[: snapshot.line]
+            if (stamp := display_time.parse_or_utc(entry.get("timestamp"))) is not None
+        ),
         default=None,
     )
 
@@ -285,7 +279,7 @@ def _identified_samples(
 ) -> Iterator[tuple[int, datetime.datetime | None, str | None, Mapping[str, Any] | None, _ChargeIdentity]]:
     occurrences: collections.Counter[_ChargeIdentity] = collections.Counter()
     for line, entry, model, usage in samples:
-        moment = _timestamp(entry.get("timestamp"))
+        moment = display_time.parse_or_utc(entry.get("timestamp"))
         yield line, moment, model, usage, _weekly_charge_identity(engine, entry, moment, model, usage, occurrences)
 
 
@@ -308,7 +302,7 @@ def weekly_record_ledger(
         elif snapshot.timestamp >= start:
             prefix = record.entries[: snapshot.line + 1]
             first = min(
-                (stamp for entry in prefix if (stamp := _timestamp(entry.get("timestamp"))) is not None),
+                (stamp for entry in prefix if (stamp := display_time.parse_or_utc(entry.get("timestamp"))) is not None),
                 default=snapshot.timestamp,
             )
             if first < start or (first < end <= snapshot.timestamp):
@@ -380,7 +374,7 @@ def estimate_record(
         _identified_samples(record.engine, samples)
         if ledger is not None
         else (
-            (line, _timestamp(entry.get("timestamp")) if covered_by is not None else None, model, usage, ())
+            (line, display_time.parse_or_utc(entry.get("timestamp")) if covered_by is not None else None, model, usage, ())
             for line, entry, model, usage in samples
         )
     )

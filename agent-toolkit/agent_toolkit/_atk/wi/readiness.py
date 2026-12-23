@@ -24,7 +24,7 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.uwi_scan import is_report as _is_uwi_report
 from agent_toolkit._atk.wi.uwi_scan import is_uwi_answered as _is_uwi_answered
-from agent_toolkit._common import wi_archive
+from agent_toolkit._common import display_time, wi_archive
 from agent_toolkit._git import remote as _git_remote
 
 type RepairKind = Literal["frontmatter"]
@@ -218,7 +218,7 @@ def _dependency_names(
         hold_reason = legacy.get("hold_reason")
         if (
             not all(isinstance(value, str) and value for value in (recheck_after, condition, hold_reason))
-            or _parse_legacy_recheck_after(recheck_after) is None
+            or display_time.parse_aware(recheck_after) is None
         ):
             return None
         return ()
@@ -232,16 +232,6 @@ def _has_explicit_dependencies(entry: QueueEntry) -> bool:
     return parsed is not None and "depends_on" in parsed[0]
 
 
-def _parse_legacy_recheck_after(value: object) -> datetime.datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
-
-
 def applicable_cooldown_until(kind: str | None, value: object) -> datetime.datetime | None:
     """保存された再処理抑制期限のうち、冷却期限として適用できる日時を返す。
 
@@ -249,13 +239,7 @@ def applicable_cooldown_until(kind: str | None, value: object) -> datetime.datet
     AWI以外の種別、空・解析不能・タイムゾーンなしの値では`None`を返す。
     着手可否判定と`atk serve`の画面用の期限はこの判定を共有し、日時の解析だけを再利用して種別の条件を省かない。
     """
-    if kind != WI_TYPE_AWI or not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
+    return display_time.parse_aware(value) if kind == WI_TYPE_AWI else None
 
 
 def _can_become_candidate(entry: QueueEntry) -> bool:
@@ -364,7 +348,7 @@ def _legacy_dependency_is_satisfied(
         )
         return target is not None and target.kind == WI_TYPE_UWI and target.uwi_answered is True
     if kind == "external-upstream":
-        recheck_after = _parse_legacy_recheck_after(legacy.get("recheck_after"))
+        recheck_after = display_time.parse_aware(legacy.get("recheck_after"))
         return recheck_after is not None and recheck_after <= now
     if kind == "inbox-empty":
         return not any(candidate.filename != entry.filename for candidate in target_active)

@@ -12,12 +12,11 @@ commitのpre-commit hook（prekなど）は未stageの変更を退避し、hook�
 from __future__ import annotations
 
 import dataclasses
-import json
 import pathlib
 import sqlite3
 from collections.abc import Mapping
 
-from agent_toolkit._common import agents_db, session_layout, session_registry
+from agent_toolkit._common import agents_db, json_file, session_layout, session_registry
 
 _SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
 _CHAIN_LIMIT = 32
@@ -30,11 +29,7 @@ class Finding:
 
 
 def _parent(session_id: str, directory: pathlib.Path) -> str | None:
-    try:
-        payload = json.loads((directory / f"{session_id}.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return None
-    parent = payload.get("launcher_session_id") if isinstance(payload, dict) else None
+    parent = (json_file.read_object(directory / f"{session_id}.json") or {}).get("launcher_session_id")
     return parent if isinstance(parent, str) and parent else None
 
 
