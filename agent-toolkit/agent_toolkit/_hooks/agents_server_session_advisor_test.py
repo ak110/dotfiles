@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import continuation_wait
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
-from agent_toolkit._common import session_registry, session_state, state_paths, task_documents
+from agent_toolkit._common import agents_db, session_registry, session_state, state_paths, task_documents
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._hooks import agents_server_observations, notice, stop
 from agent_toolkit._hooks import agents_server_session_advisor as advisor
@@ -156,6 +156,20 @@ def test_the_orchestrator_is_not_asked_to_wait_for_ends_the_supervisor_delivers(
     decision, _warning = advisor.evaluate(json.dumps({"session_id": session_id}))
     assert (decision == "notify") is warned
     assert ("child" in advisor.compact_wait_notice(session_id, "main")) is warned
+
+
+def test_a_just_started_orchestrator_is_recognized_by_its_agent_id(monkeypatch):
+    """スーパーバイザーがまだ記録していない間も、担当のIDで見分ける。  pyfltr: allow-comment"""
+    seen = []
+    monkeypatch.setenv(agents_db.AGENT_ENV, "a2-next")
+    monkeypatch.setattr(
+        orchestrator_identity, "ends_are_delivered", lambda session, agent=None: seen.append((session, agent)) or True
+    )
+    monkeypatch.setattr(advisor, "read_state", lambda _: {})
+    monkeypatch.setattr(agents_server_observations, "pending_session_ids", lambda *_, **_kwargs: ["child"])
+    assert advisor.evaluate(json.dumps({"session_id": "new"}))[0] != "notify"
+    assert advisor.compact_wait_notice("new", "main") == ""
+    assert set(seen) == {("new", "a2-next")}
 
 
 def _record_start(state_directory: pathlib.Path, local_session_id: str, remote_session_id: str) -> None:

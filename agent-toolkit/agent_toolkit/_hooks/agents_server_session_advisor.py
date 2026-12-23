@@ -41,6 +41,7 @@ from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
 lazy from agent_toolkit._agents_server.result_contract import wait_statement_target
 lazy from agent_toolkit._atk.loop import orchestrator_identity
+lazy from agent_toolkit._common import agents_db
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common.completion_exit import conversation_tool_blocks
 lazy from agent_toolkit._common.persisted_output_reference import PERSISTED_OUTPUT_PREFIX, reference_path
@@ -96,10 +97,15 @@ def _observation_status(
     return pending_session_ids, continued, awaiting
 
 
+def _ends_are_delivered(session_id: str) -> bool:
+    """起動した直後のオーケストレーターは会話のIDで見分けられないため、担当のIDも渡す。  pyfltr: allow-comment"""
+    return orchestrator_identity.ends_are_delivered(session_id, os.environ.get(agents_db.AGENT_ENV))
+
+
 def compact_wait_notice(session_id: str, owner_agent_id: str) -> str:
     """圧縮後に、自分の待機と他の主体の待機を取り違えないようにする。"""
     pending, _, awaiting = _observation_status(read_state(session_id), owner_agent_id, session_id)
-    if pending and owner_agent_id == MAIN_AGENT_ID and orchestrator_identity.ends_are_delivered(session_id):
+    if pending and owner_agent_id == MAIN_AGENT_ID and _ends_are_delivered(session_id):
         pending = []
     if not pending and not awaiting:
         return ""
@@ -233,7 +239,7 @@ def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[NoticeText |
             # 観測・破棄の証拠でだけ解除し、下の一時的な観測所有・待機表明では保持する。
             resolve_notice(session_id, _HOOK_ID, "evaluate", subject=owner_agent_id)
         return None, {}
-    if pending_session_ids and owner_agent_id == MAIN_AGENT_ID and orchestrator_identity.ends_are_delivered(session_id):
+    if pending_session_ids and owner_agent_id == MAIN_AGENT_ID and _ends_are_delivered(session_id):
         pending_session_ids = []
     observed = _observations.actively_waited_session_ids(pending_session_ids)
     if _continuation_owned(payload):

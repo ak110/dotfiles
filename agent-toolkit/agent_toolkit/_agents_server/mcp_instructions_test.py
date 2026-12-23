@@ -3,7 +3,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server import mcp_tools, tool_descriptions
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
 from agent_toolkit._common import agents_db, delegated_session
 
@@ -34,3 +34,10 @@ def test_only_the_orchestrator_of_a_running_supervisor_is_not_told_to_wait(
     assert ("`wait`で終了を受け取るか" in text) is waits
     assert ("スーパーバイザーが本文つきの伝言で届ける" in text) is not waits
     assert agents_db.AGENT_ENV not in environment
+
+
+def test_tool_descriptions_leave_how_to_receive_results_to_the_instructions() -> None:
+    """道具の説明は呼出元によらず同じため、待機を求めるとオーケストレーターの説明と食い違う。  pyfltr: allow-comment"""
+    for text in (tool_descriptions.START_DESCRIPTION, tool_descriptions.SEND_MESSAGE_DESCRIPTION):
+        assert "atk agents wait" not in text and "このサーバーの説明に従う" in text
+    assert "`atk agents wait`で受け取る" in mcp_tools.instructions_for({})
