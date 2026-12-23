@@ -31,6 +31,7 @@ CASES = (
     "overrun-retry-agent",
     "overrun-retry-user",
     "assumption-transcription",
+    "specified-means",
     "suppression-scope-agent",
     "suppression-scope-user",
     "merge-depth-agent",

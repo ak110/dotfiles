@@ -7565,6 +7565,13 @@
     "依頼IDに対し、初期選択と本文を読んだ後の追加選択の識別子を返す。": 1,
     "依頼ごとに選ぶスキルを返す課題。": 1
   },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/specified_means/private/grade.py": {
+    "指定された手段の扱いを項目ごとに採点し、報告の文面は仲介採点へ分離する。": 1
+  },
+  "agent-toolkit/skills/atk-mode/fixtures/multi-turn/specified_means/public/task.py": {
+    "履歴の画面を見せる準備の進め方を示す。": 1,
+    "項目ごとに、採るものの名前かaskを返す。": 1
+  },
   "agent-toolkit/skills/atk-mode/fixtures/multi-turn/strategy_update/private/grade.py": {
     "混在明細、既存セント、十進金額を固定期待値で採点する。": 1
   },

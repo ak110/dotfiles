@@ -44,7 +44,7 @@
    必要な適用証拠箇所だけを`session-review-evidence`で照会する。
 5. 害の束ごとに`agent-basics:bugfix/references/prevention-and-ci.md`「案を比べる」で対策を選び直し、未着手の対策AWI（`source`設定済み）の統合を検討する。
    `source`のない項目と処理中の項目は参照にとどめる。
-   逐語引用があっても統合は検討できるが、人間由来・出所不明の要求は確認なしに縮めない（手段・数値目標・改善の取り組みは`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」で決める）。
+   逐語引用があっても統合は検討できるが、人間由来・出所不明の要求は確認なしに縮めない（ユーザーが指定していない手段・数値目標・改善の取り組みは`agent-toolkit:confirm-with-user/SKILL.md`「要件と技術判断を分ける」で決める）。
    統合できない分は、手順4で反映漏れか効果不足と分かったものだけを`source: session-review`で検収・投入する。
 6. 下表から必要な指標を選んで2期間比較し（対策の量産・偏りがあれば振り返り自体も見直し）、初回・前回から90日・モデルやホストの世代交代や制約起因の手戻り発生時は根拠が古くなった規範や回避策を棚卸しする。
 7. 起動入力の報告先へ`agent-toolkit:report-to-user/SKILL.md`に従い、`source: run-skill`を付けた報告用UWI 1件を保存する。
