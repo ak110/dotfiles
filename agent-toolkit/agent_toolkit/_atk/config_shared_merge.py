@@ -30,10 +30,12 @@ _MARKER = re.compile(rb"^(?:<<<<<<< HEAD\r?$|>>>>>>> [0-9a-f]{4,64} \()", re.MUL
 
 # 退避で消えたWIと、似た内容の新しいWIをGitが改名とみなすと、手元の変更を別のWIへ書き込む。  # pyfltr: allow-comment
 # 競合時にGitが出す手の`rebase --continue`の案内は、`atk wi commit`で続ける案内と食い違うため出さない。  # pyfltr: allow-comment
-REBASE = (
+_REBASE = (
     *("-c", "submodule.recurse=false", "-c", "merge.renames=false"),
     *("-c", "advice.mergeConflict=false", "rebase"),
 )
+# 既定の`ort`は、Git 2.47.3では改名の検出を止める指定を読まない。`recursive`はどの版でも読む。  # pyfltr: allow-comment
+REBASE = (*_REBASE, "-s", "recursive")
 
 # JSON文字列の1キーに表を入れる設定と、合成する入れ子の深さ。  pyfltr: allow-comment
 # リポジトリの登録はリポジトリ単位、アカウントの設定はアカウントの行と設定キーの単位で合成する。  pyfltr: allow-comment
@@ -194,7 +196,7 @@ def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], b
         edited = False
         try:
             git_command.run(
-                [*REBASE, "--continue"],
+                [*_REBASE, "--continue"],
                 env=git_command.repository_environment(GIT_EDITOR="true"),
                 cwd=notes,
                 check=True,

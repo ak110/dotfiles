@@ -66,7 +66,7 @@ def save_interrupted(notes: Path) -> None:
     書き終えた変更は保存し、元のパスへ戻しただけのファイルは消す。読めない台帳などは残し、対象を使う操作が理由を示す。
     pyfltr: allow-comment
     """
-    if not (notes / ".git").exists():
+    if not (notes / ".git").exists() or not (notes / "wi-archive").is_dir():
         return
     status = command.run(
         ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], notes, capture_output=True, text=True

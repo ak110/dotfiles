@@ -477,7 +477,7 @@ def test_mq_pull_reports_rebase_failure_and_preserves_state(
     assert "`atk wi commit`" in next(line for line in stderr.splitlines() if line.startswith("次の操作: "))
     commands = [shlex.split(text) for text in re.findall(r"`(git -C [^`]+)`", stderr)]
     assert commands and all(argv[:3] == ["git", "-C", str(local)] for argv in commands)
-    assert [argv[-1] for argv in commands] == ["--abort"]
+    assert [argv[-1] for argv in commands] == ["<ファイル>", "--abort"]
     peer_head = git_repository.git_output(peer, "rev-parse", "HEAD")
     git_repository.run_git(peer, *commands[-1][1:])
     assert not _atk_git_sync.is_rebase_in_progress(local)
