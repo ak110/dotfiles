@@ -121,9 +121,9 @@ def test_install_privilege_failure_preserves_error_and_guides_developer_mode(mis
 
 
 @pytest.mark.windows
-@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("existing", [None, "usable", "empty"])
 def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privilege_returns(
-    mise, monkeypatch: pytest.MonkeyPatch, caplog, existing: bool
+    mise, monkeypatch: pytest.MonkeyPatch, caplog, existing: str | None
 ) -> None:
     calls, responses, config = mise
     monkeypatch.setattr(setup_mise_common, "is_windows", lambda: True)
@@ -133,6 +133,11 @@ def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privileg
     data = Path(os.environ["MISE_DATA_DIR"])
     node = {"installed": True, "version": "24", "install_path": str(data / "installs/node/24"), "source": {"path": str(config)}}
     old = {"installed": True, "version": "590", "install_path": str(data / "installs/gcloud/590"), "source": None}
+    monkeypatch.setenv("PATH", str(data / "shims"))
+    for entry in (node, old) if existing == "usable" else (node,):
+        (Path(str(entry["install_path"])) / "bin").mkdir(parents=True)
+    if existing == "empty":
+        Path(str(old["install_path"])).mkdir(parents=True)
     request = {"installed": False, "version": "594", "source": {"path": str(config)}}
     inventory = {"node": [node], "gcloud": [old, request] if existing else [request]}
     responses["ls --json"] = subprocess.CompletedProcess([], 0, json.dumps(inventory), "")
@@ -162,9 +167,14 @@ def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privileg
         assert not post_apply_cache.record_path("mise-tools").exists()
 
     assert len(attempts) == 2 and all(not attempt.parent.exists() for attempt in attempts)
-    assert ("miseで導入済みのgcloudを保持" if existing else "miseでは未導入のまま") in caplog.text
-    assert ("mise ls --installed gcloud" in caplog.text) is existing
-    assert ("mise exec gcloud@導入済みのバージョン -- gcloud --version" in caplog.text) is existing
+    status = {
+        None: "miseでは未導入のまま",
+        "usable": "miseで導入済みの590を保持",
+        "empty": "導入先が空の590だけがあり、miseのgcloudは使えない",
+    }
+    assert status[existing] in caplog.text
+    assert ("mise exec gcloud@590 -- gcloud --version" in caplog.text) is (existing == "usable")
+    assert ("シンボリックリンクを作れるようにすると" in caplog.text) is (existing != "usable")
     assert "組織管理端末" in caplog.text
     blocked = False
     calls.clear()
@@ -175,6 +185,56 @@ def test_windows_update_keeps_other_tools_and_retries_gcloud_only_after_privileg
         for command, env in zip(calls, responses["environment"], strict=True)
     )
     assert post_apply_cache.record_path("mise-tools").exists()
+
+
+@pytest.mark.parametrize("works", [False, True])
+def test_gcloud_outside_mise_needs_no_guidance_only_when_it_works(
+    mise, monkeypatch: pytest.MonkeyPatch, caplog, tmp_path: Path, works: bool
+) -> None:
+    _calls, responses, config = mise
+    monkeypatch.setattr(setup_mise_common, "is_windows", lambda: True)
+    monkeypatch.setattr(setup_mise_gcloud.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(setup_mise_gcloud, "_lacks_symlink_privilege", lambda: True)
+    request = {"installed": False, "version": "594", "source": {"path": str(config)}}
+    responses["ls --json"] = subprocess.CompletedProcess([], 0, json.dumps({"gcloud": [request]}), "")
+    shims, outside = Path(os.environ["MISE_DATA_DIR"]) / "shims", tmp_path / "google-cloud-sdk" / "bin"
+    outside.mkdir(parents=True)
+    for directory in (shims, outside):
+        executable = directory / ("gcloud.exe" if os.name == "nt" else "gcloud")
+        executable.write_bytes(b"")
+        executable.chmod(0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join((str(shims), str(outside))))
+    started: list[Path] = []
+
+    def is_usable(launcher: Path, *, tag: str) -> bool:
+        del tag
+        started.append(launcher.parent)
+        return works
+
+    monkeypatch.setattr(setup_mise_gcloud.setup_cli_common, "is_usable", is_usable)
+
+    skipped = setup_mise_gcloud.skip_install(tmp_path / "mise", cwd=None)
+
+    assert skipped is not None and "gcloud" not in skipped.enabled_tools
+    assert started == [outside]
+    assert any(record.levelname == "WARNING" for record in caplog.records) is not works
+
+
+def test_empty_install_directory_is_not_an_installed_version(mise, tmp_path: Path) -> None:
+    """展開に失敗して空の導入先が残っても、使える古い版を残し、新しい版は未導入として扱う。  pyfltr: allow-comment"""
+    _calls, responses, _config = mise
+    empty, usable = tmp_path / "594", tmp_path / "592"
+    empty.mkdir()
+    (usable / "bin").mkdir(parents=True)
+    new = {"version": "594", "installed": True, "install_path": str(empty)}
+    old = {"version": "592", "installed": True, "install_path": str(usable)}
+    responses["ls --current --json"] = subprocess.CompletedProcess([], 0, json.dumps({"gcloud": [new]}), "")
+    responses["ls --installed --json"] = subprocess.CompletedProcess([], 0, json.dumps({"gcloud": [old, new]}), "")
+
+    missing = setup_mise.setup_mise_tools.missing_tools(tmp_path / "mise", cwd=None)
+
+    assert missing is not None and missing.outdated == {"gcloud": ["592"]}
+    assert setup_mise.setup_mise_tools.prune_arguments(tmp_path / "mise") == ["prune", "-y", "--configs"]
 
 
 @pytest.mark.parametrize("change", ["config", "lock", "installed", "shim"])

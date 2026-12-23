@@ -190,10 +190,17 @@ def missing_tools(mise_bin: Path, *, cwd: Path | None) -> MissingTools | None:
     missing = [
         name
         for name, entries in current.items()
-        if any(not entry.get("installed") for entry in entries)
+        if any(not entry.get("installed") or not setup_mise_common.is_installed(entry) for entry in entries)
         and (not dotfiles_mode.is_minimal() or name in setup_mise_common.LIGHTWEIGHT_TOOLS)
     ]
-    versions = {name: [str(entry["version"]) for entry in installed.get(name, []) if entry.get("version")] for name in missing}
+    versions = {
+        name: [
+            str(entry["version"])
+            for entry in installed.get(name, [])
+            if entry.get("version") and setup_mise_common.is_installed(entry)
+        ]
+        for name in missing
+    }
     return MissingTools(
         tuple(name for name in missing if not versions[name]), {name: versions[name] for name in missing if versions[name]}
     )
