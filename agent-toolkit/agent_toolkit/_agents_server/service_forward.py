@@ -17,7 +17,6 @@ from collections.abc import Iterator, Mapping
 from typing import Any, TypedDict
 
 from agent_toolkit._agents_server import (
-    codex_spawn_diagnostics,
     service_forward_link,
     service_rpc,
     service_transport,
@@ -444,7 +443,6 @@ def _ensure_service_once(
             env = mcp_environment.shared_service_environment(
                 caller.environment,
                 retained=(
-                    codex_spawn_diagnostics.ENV,
                     plugin_environment.RUNTIME_DATA_ENV,
                     "CLAUDE_PLUGIN_DATA",
                     "PLUGIN_DATA",
