@@ -362,7 +362,7 @@ async def test_switching_keeps_screen_and_web_push(
                         """async ([script, controlled]) => {
                           const registrations = await navigator.serviceWorker.getRegistrations();
                           return registrations.length === 1 &&
-                            new URL(registrations[0].active?.scriptURL ?? '').pathname === script &&
+                            new URL(registrations[0].active?.scriptURL ?? location.href).pathname === script &&
                             Boolean(navigator.serviceWorker.controller) === controlled;
                         }""",
                         arg=[worker, encrypted],
@@ -471,7 +471,7 @@ async def test_changed_subscription_is_registered_without_screen(
                 await _wait_async_condition(
                     page,
                     """async script => (await navigator.serviceWorker.getRegistrations()).some(
-                      registration => new URL(registration.active?.scriptURL ?? '').pathname === script)""",
+                      registration => new URL(registration.active?.scriptURL ?? location.href).pathname === script)""",
                     arg=worker_script,
                 )
                 assert await page.evaluate(check, _ENDPOINT) is False
