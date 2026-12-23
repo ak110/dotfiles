@@ -172,7 +172,8 @@ branchの設計と便の締切の根拠は`docs/development/design-release.md`�
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
-   - 実際に使い方が変わる場合だけ、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従って回答不要の通知UWI（`--question-type=report`）を登録する。
+   - 実際に使い方が変わる場合と、画面の見た目を変えたAWIが便に含まれる場合だけ、`agent-toolkit:draft-wi/references/draft-uwi.md`「構成」に従って回答不要の通知UWI（`--question-type=report`）を1件登録する。
+     見た目の変更は、AWIに添付された変更前後の画像（`atk wi attachments <AWI>`）と、何が変わったかの1行を載せる。
      自動で更新される環境に`update-dotfiles`の実行を頼まない。
    - ユーザーにしかできない作業が必須なら、試験・CI・認可済みの環境で代替できない理由と残る操作だけを、`agent-toolkit:draft-wi/references/draft-uwi.md`「ユーザーへ操作を依頼する場合」で依頼する。
    - 途中で止まった場合は、止まった工程、外部の状態（branch、PR、run）と再開に必要な情報を記録する。
