@@ -356,6 +356,14 @@ Codexはオーケストレーターだけが区切りで交代し、それ以外
   `PASSWORD=postgres`や`MYCORP_ENV=production`を伏せると、関係のない出力まで読めなくなるためである。
   変数名をそのまま登録すれば、除外に当たる値も伏せる。
 - 形式で一致させるのは、今の保存値と一致しない古いキーや他の環境のキーを補うためである。
+- Webhook URLは、知っている人が誰でも投稿できるため、変数名や登録によらず形式で伏せる。
+  形の根拠は2026年12月23日に確かめた。
+  - 公式資料にある形: Slackの[`/services/`](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)と[`/triggers/`](https://docs.slack.dev/tools/slack-github-action/sending-data-webhook-slack-workflow)、[Discord](https://docs.discord.com/developers/topics/oauth2)（旧ドメイン`discordapp.com`は[変更履歴](https://docs.discord.com/developers/change-log)）、`logic.azure.com`の[`sig=`の署名](https://learn.microsoft.com/en-us/power-automate/regenerate-sas-key)。
+  - 公式資料に全体の説明がない形: Slackの`/workflows/`（要望で指定された形）と、`api.powerplatform.com`の`sig=`（[ホスト名](https://learn.microsoft.com/en-us/power-platform/admin/online-requirements)は公式資料、署名は[Microsoft Q&Aへの投稿](https://learn.microsoft.com/en-us/answers/questions/5600533/power-automate-http-triggered-new-url-again-change)）。
+    漏れた時の害が、余分に伏せる害より大きいため含める。
+  - 含めない形: Teamsの旧コネクタ（`webhook.office.com`）。
+    公式資料に形の説明がなく、提供元が後継のWorkflowsへ移しているためである。
+  名前に`URL`を含む変数を全て伏せる案は、秘密でないURLまで読めなくなるため採らなかった。
 - 形式の一致から`test`・`example`などの語を含む文字列を除く。
   試験用のダミーのキーまで伏せると、表示と編集が止まるためである。
 - 名前は自動の対象なのに伏せていない環境変数も、設定画面に理由を付けて出す。
