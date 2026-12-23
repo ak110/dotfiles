@@ -8,7 +8,6 @@ from collections.abc import Callable, Collection
 from typing import Literal, NotRequired, TypedDict
 
 from agent_toolkit._atk import config as _config
-from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import deferred_merge
@@ -39,8 +38,10 @@ from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._plan import selection as _plan_selection
 lazy from agent_toolkit._atk import place as _place
+lazy from agent_toolkit._atk.loop import judgment as _judgment
 lazy from agent_toolkit._atk.loop import publication_scope as _publication_scope
 lazy from agent_toolkit._atk.wi import lease as _lease
+lazy from agent_toolkit._atk.wi import unattended_returns as _unattended_returns
 
 UNASSIGNED = "未割当"
 RESUME = "再開"
@@ -312,28 +313,6 @@ def configured_repo_snapshot(
     return tuple(results)
 
 
-def selection_target(worktree: pathlib.Path) -> _config.ConfiguredRepository:
-    location = config_repositories.locate(worktree)
-    if location is None:
-        raise ValueError(f"候補の対象worktreeを解決できない: {worktree}")
-    try:
-        branch = _wi_branches.resolve_filter(_wi_branches.AUTO, location.repo_id, worktree, _wi_branches.registry())
-    except _wi_branches.WebInputError as error:
-        # pyfltr: allow-comment 選定の検査には系統を指定する引数がないため、対象の作業ツリーで系統を選ばせる。
-        raise _wi_branches.WebInputError(
-            error.reason,
-            next_action=(
-                "登録した系統のブランチを追跡する作業ツリー（`git worktree add <パス> -b <名前> --track origin/<系統>`など）を"
-                "対象worktree（pick-wi-checkの`--work-dir`）に指定して再実行する"
-            ),
-        ) from error
-    return _config.ConfiguredRepository(location.repo_id, location.worktree, location.common_dir, branch)
-
-
-def selection_snapshot(private_notes: pathlib.Path, worktree: pathlib.Path) -> RepositorySnapshot:
-    return configured_repo_snapshot(private_notes, (selection_target(worktree),))[0]
-
-
 def configured_entries(
     entries: tuple[_wi_entries.EntryRecord, ...],
     repository: _config.ConfiguredRepository,
@@ -401,6 +380,7 @@ def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
     for record in sorted(records, key=lambda row: (WI_PRIORITIES.index(row.get("priority", "normal")), row["filename"])):
         public = {key: value for key, value in record.items() if key != "body"}
         print(json.dumps(public, ensure_ascii=False, separators=(",", ":")))
+    _unattended_returns.warn(snapshots, frozenset().union(*(_judgment.lane_wis() or {}).values()))
 
 
 def validate_candidate_branch(args: argparse.Namespace) -> None:

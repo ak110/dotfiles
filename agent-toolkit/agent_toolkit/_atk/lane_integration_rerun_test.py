@@ -12,7 +12,7 @@ from agent_toolkit._atk import verification_failures
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -49,8 +49,8 @@ def _project(worktree: pathlib.Path, argv: list[str]) -> str:
 def test_rerun_skips_passed_stage_and_reports_changing_failures(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], restart: bool
 ) -> None:
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     calls = tmp_path / "calls"
     head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", _TWO_STAGES, str(calls)])
     manifest = _write_empty_finalization_manifest(tmp_path)
@@ -78,8 +78,8 @@ def test_rerun_skips_passed_stage_and_reports_changing_failures(
 def test_timeout_names_running_tests_or_remaining_processes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], verbose: bool
 ) -> None:
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     output = "a_test.py::test_done\n[gw0] [ 50%] PASSED a_test.py::test_done\nb_test.py::test_stuck" if verbose else "開始"
     source = f"import time; print({output!r}, flush=True); time.sleep(60)"
     head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", source, "secret-token"])
@@ -127,8 +127,8 @@ def test_summary_shows_exit_code_of_each_verification_on_failure_and_success(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """統合の出力だけで、検査ごとの終了コードを統合自体の終了コードと分けて読める。  pyfltr: allow-comment"""
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     calls = tmp_path / "calls"
     source = "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.write_text(p.read_text() + 'x' if p.exists() else 'x'); "
     source += "raise SystemExit(3 if p.read_text() == 'x' else 0)"
@@ -148,8 +148,8 @@ def test_summary_tells_empty_range_apart_from_project_verification_that_ran(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """統合先が候補を含み差分が空なら、差分は検査なしと示し、起動した検査の終了コードは別の行に示す。  pyfltr: allow-comment"""
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     calls = tmp_path / "calls"
     source = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])"
     head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", source, str(calls)])

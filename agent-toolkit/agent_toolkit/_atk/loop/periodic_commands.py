@@ -50,7 +50,7 @@ lazy from agent_toolkit._atk.loop import lane_presence
 
 _QUERY_SECONDS = 180.0
 _ALERTS_SECONDS = 1200.0
-_PUBLICATION_ISSUES = frozenset({"integrated_not_published", "publication_pending"})
+_PUBLICATION_ISSUES = frozenset({"publication_pending"})
 """`atk status`の要対応のうち、`queue`でなく`publication`が確かめるもの。  pyfltr: allow-comment"""
 FOLLOWUP_TITLE = "追従一覧の未適用項目を適用する"
 _LEDGER_SKILLS = ("apply-followup-ledger",)

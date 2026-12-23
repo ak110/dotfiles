@@ -14,8 +14,8 @@ from agent_toolkit._atk import lane, lane_activity, lane_deferred
 from agent_toolkit._atk.loop import judgment, snapshot
 from agent_toolkit._atk.wi import deferred_merge, frontmatter, lease, readiness, sync
 from agent_toolkit._testing import git_repository, wi_entry_files
-from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _plan_operation
-from agent_toolkit._testing.lane_support import _create, _invoke
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_setup
+from agent_toolkit._testing.lane_support import _create, _create_args, _invoke
 
 _WI = "20261023-000000-001.md"
 _OTHER = "20261023-000000-002.md"
@@ -86,13 +86,12 @@ def _unassigned(queue: snapshot.QueueSummary) -> int:
 
 
 @pytest.mark.parametrize(
-    ("selected", "interruption", "already_integrated"),
+    ("interruption", "already_integrated"),
     [
-        (True, None, False),
-        (False, None, False),
-        (False, "before-save", False),
-        (False, "after-commit", False),
-        (False, None, True),
+        (None, False),
+        ("before-save", False),
+        ("after-commit", False),
+        (None, True),
     ],
 )
 def test_finalize_observation_before_both_handoffs(
@@ -100,22 +99,16 @@ def test_finalize_observation_before_both_handoffs(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     *,
-    selected: bool,
     interruption: str | None,
     already_integrated: bool,
 ) -> None:
-    selection: pathlib.Path | None = None
-    if selected:
-        repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-        _integration_selection(selection, monkeypatch, repo)
-    else:
-        repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-        _integration_selection(tmp_path / "unused-selection.yaml", monkeypatch, repo)
-        monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
-        code, record, stderr = _invoke(
-            capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI
-        )
-        assert code == 0, stderr
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    _integration_setup(tmp_path, monkeypatch, repo)
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
+    code, record, stderr = _invoke(
+        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI
+    )
+    assert code == 0, stderr
     _test_owner(monkeypatch)
     monkeypatch.setattr(judgment, "lane_wis", dict)
     monkeypatch.setattr(lane_activity, "process_activity", lambda _tree: None)
@@ -189,21 +182,8 @@ def test_finalize_observation_before_both_handoffs(
     assert parsed_after[0]["cooldown_until"] == _WAIT
     assert _queue(notes, before)["merge"] == {"processing": 1, "ready": 0, "hold": 0}
 
-    if selection is not None:
-        _plan_operation(
-            capsys,
-            "pick-wi-check",
-            str(selection),
-            "--handoff-observation",
-            _WI,
-            "--work-dir",
-            str(repo),
-            "--output",
-            str(selection),
-        )
-    else:
-        code, _, error = _invoke(capsys, "delete", "--record", record["record_path"], "--handoff-observation", _WI)
-        assert code == 0, error
+    code, _, error = _invoke(capsys, "delete", "--record", record["record_path"], "--handoff-observation", _WI)
+    assert code == 0, error
     assert frontmatter.parse_frontmatter(wi_path.read_text(encoding="utf-8")) == parsed_after
 
     _wi(capsys, tmp_path, "return-to-inbox", _WI, "--target-repo=github.com/test/repo")
@@ -320,8 +300,8 @@ def test_concurrent_notes_update_invalidates_old_observation(
 def test_replay_old_finalization_only_with_original_owned_observation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], proof: str
 ) -> None:
-    repo, selection, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selection, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     notes = tmp_path / "notes"
     wi_path = wi_entry_files.entry_path(notes, _WI)
     source = wi_path.read_text(encoding="utf-8").replace("source: test\n", f"source: test\nmerge_branch: {_BRANCH}\n")
@@ -401,12 +381,11 @@ def test_replay_old_finalization_only_with_original_owned_observation(
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_head
 
 
-def test_selection_and_new_allocation_recheck_deleted_merge_branch(
+def test_new_allocation_rechecks_deleted_merge_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="統合済みの実装")
-    selected = tmp_path / "selection.yaml"
-    _integration_selection(selected, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo)
     _test_owner(monkeypatch)
     head = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
     git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", head)
@@ -420,16 +399,12 @@ def test_selection_and_new_allocation_recheck_deleted_merge_branch(
     original = wi.read_bytes()
     git_repository.init_repository(notes, initial_branch="main", commit_message="観測待ち")
     assert _WI not in _listed(capsys, tmp_path, "--selection-candidates")
-    code, _record, error = _invoke(
-        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
-    )
+    code, _record, error = _invoke(capsys, *_create_args(repo, "lane-01", _WI))
     assert code != 0 and "統合済みで観測だけが残る" in error
     assert wi.read_bytes() == original
     git_repository.run_git(repo, "update-ref", f"refs/remotes/origin/{_BRANCH}", head)
     assert _WI in _listed(capsys, tmp_path, "--selection-candidates")
-    code, _record, error = _invoke(
-        capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--selection-file", str(selected)
-    )
+    code, _record, error = _invoke(capsys, *_create_args(repo, "lane-01", _WI))
     assert code == 0, error
 
 
@@ -437,7 +412,7 @@ def test_missing_promisor_commit_stays_a_candidate_without_lazy_fetch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="手元の実装")
-    _integration_selection(tmp_path / "selection.yaml", monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo)
     local = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
     git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", local)
     git_repository.run_git(repo, "branch", "--set-upstream-to", "origin/main", "main")

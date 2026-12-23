@@ -7,15 +7,14 @@ import subprocess
 import sys
 
 import pytest
-import yaml
 
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
-    _integration_selection,
+    _integration_setup,
     _write_empty_finalization_manifest,
 )
-from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke, allow_lanes, assign_wis
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -31,12 +30,9 @@ def _configure_publication(repo, tmp_path):
     return remote
 
 
-def _both_adoptions(selected, manifest):
-    selection = yaml.safe_load(selected.read_text(encoding="utf-8"))
-    row = selection["選定"][0]
-    selection["選定"].append({**row, "WI": _SECOND_WI})
-    selected.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
-    original = next((selected.parent / "notes").rglob(_FIRST_WI))
+def _both_adoptions(tmp_path, record, manifest):
+    assign_wis(record, _FIRST_WI, _SECOND_WI)
+    original = next((tmp_path / "notes").rglob(_FIRST_WI))
     original.with_name(_SECOND_WI).write_bytes(original.read_bytes())
     data = json.loads(manifest.read_text(encoding="utf-8"))
     data["wis"] = [{"name": wi, "commands": [["atk", "wi", "adopt", wi]]} for wi in (_FIRST_WI, _SECOND_WI)]
@@ -44,13 +40,13 @@ def _both_adoptions(selected, manifest):
 
 
 def test_check_only_rejects_message_violations_from_composed_candidate(tmp_path, monkeypatch, capsys):
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     source = pathlib.Path(record["worktree"])
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
     remote = _configure_publication(repo, tmp_path)
     allow_lanes(monkeypatch, 3)
-    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, selected, lane_id="lane-02")
+    code, candidate, stderr = _create_in(capsys, monkeypatch, "lane-test-session", repo, lane_id="lane-03")
     assert code == 0, stderr
     tree = pathlib.Path(candidate["worktree"])
     first = git_repository.commit_all(
@@ -61,7 +57,7 @@ def test_check_only_rejects_message_violations_from_composed_candidate(tmp_path,
     )
     without_trailer = git_repository.commit_all(source, f"fix: 別の成果\n\n{_STAMP}")
     manifest = _write_empty_finalization_manifest(tmp_path)
-    _both_adoptions(selected, manifest)
+    _both_adoptions(tmp_path, record, manifest)
     code, _, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, without_trailer), "--check-only")
     assert code == 2 and "WI: trailerが無い" in stderr and _FIRST_WI in stderr and _SECOND_WI in stderr
 
@@ -111,8 +107,8 @@ def test_check_only_rejects_message_violations_from_composed_candidate(tmp_path,
 @pytest.mark.parametrize("auto", [False, True])
 @pytest.mark.parametrize("upstream_status", ["valid", "bad", "unknown-base"])
 def test_recomposed_candidate_checks_publication_before_verification(tmp_path, monkeypatch, capsys, auto, upstream_status):
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
+    repo, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_setup(tmp_path, monkeypatch, repo)
     tree = pathlib.Path(record["worktree"])
     _configure_publication(repo, tmp_path)
     reviewed = git_repository.commit_all(tree, f"fix: 検収済み\n\n{_STAMP}")

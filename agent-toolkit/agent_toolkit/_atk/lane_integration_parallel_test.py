@@ -16,13 +16,13 @@ import time
 from typing import Any
 
 import pytest
-import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane, lane_integration_steps, lane_records
 from agent_toolkit._common import file_lock
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args
+from agent_toolkit._testing.lane_support import _create_args
 
 _SESSION = "lane-parallel-session"
 
@@ -58,42 +58,9 @@ def _prepare(
             encoding="utf-8",
         )
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    selected = tmp_path / "selection.yaml"
-    selected.write_text(
-        yaml.safe_dump(
-            {
-                "選定": [
-                    {"WI": wi, "レーン": lane_id, "鮮度": {"status": "current", "later_commit_count": 0}}
-                    for lane_id, wis in _WIS.items()
-                    for wi in wis
-                ],
-                "見込みの補正": {"係数": 1, "参照した記録": [], "除外した記録": []},
-                "レーンの所要時間": [
-                    {
-                        "レーン": lane_id,
-                        "統合状態": "未統合",
-                        "実装秒数": 60,
-                        "統合秒数": 60,
-                        "補正前の実装秒数": 60,
-                        "補正前の統合秒数": 60,
-                        "根拠": "隔離した観測試験",
-                    }
-                    for lane_id in _WIS
-                ],
-                "初回配分": {
-                    "候補WI": [wi for wis in _WIS.values() for wi in wis],
-                    "レーン割当": {wi: lane_id for lane_id, wis in _WIS.items() for wi in wis},
-                    "不可分成分": [{"WI": [wi], "結合条件": []} for wis in _WIS.values() for wi in wis],
-                },
-            },
-            allow_unicode=True,
-        ),
-        encoding="utf-8",
-    )
     records: dict[str, dict[str, Any]] = {}
     for lane_id in _WIS:
-        args = ("create", "--repo", str(repo), "--base-branch", "main", "--lane", lane_id, "--selection-file", str(selected))
-        code, record, stderr = _invoke(capsys, *args)
+        code, record, stderr = _invoke(capsys, *_create_args(repo, lane_id, *_WIS[lane_id]))
         assert code == 0, stderr
         worktree = pathlib.Path(record["worktree"])
         (worktree / f"{lane_id}.txt").write_text(lane_id, encoding="utf-8")
@@ -253,11 +220,9 @@ def test_second_lane_updates_target_while_first_lane_finalizes(
         assert records[lane_id]["reviewed_head"] in included
         assert result["integrated_head"] in included
 
-    selected = yaml.safe_load(pathlib.Path(records["lane-01"]["selection_file"]).read_text(encoding="utf-8"))
-    assert {row["レーン"]: row["統合状態"] for row in selected["レーンの所要時間"]} == {
-        "lane-01": "統合済み",
-        "lane-02": "統合済み",
-    }
+    for lane_id, record in records.items():
+        stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+        assert stored["integration"]["phase"] == "finalized" and stored["processed_wis"] == sorted(_WIS[lane_id])
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
