@@ -1,4 +1,4 @@
-import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {orderedRepositories, BASE_PATH, formatDisplayTime, interruptedByShutdown, repositoryShortName, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
 import {bindFormDraft} from "./drafts.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
@@ -127,11 +127,11 @@ async function launch() {
   let level = "error";
   const text = request.value;
   try {
-    const response = await fetch(API, {
+    const response = requireAnswer(await fetch(API, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({path: repository.value, text, ...(launchHost === null ? {} : {place: launchHost})}),
-    });
+    }));
     const body = await response.json().catch(() => ({}));
     if (response.status === 202) {
       message = "起動を受け付けました。";
@@ -230,11 +230,11 @@ async function tell() {
   const target = !keepValue && place?.name ? place : null;
   const listed = Boolean(place?.name);
   try {
-    const response = await fetch(TELL_API, {
+    const response = requireAnswer(await fetch(TELL_API, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({text, keep: keepValue, ...(target ? {to: target.address} : {})}),
-    });
+    }));
     const body = await response.json().catch(() => ({}));
     if (response.status === 202) {
       const entry = {id: body.id, hasRemote: body.has_remote, pushed: body.pushed, keep: keepValue, listed, destination: target?.name, checking: false};

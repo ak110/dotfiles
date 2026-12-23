@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError, unansweredText} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError, unansweredText} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {isProtectionSetting, rowDirty, rowSavable, storeRowDraft, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
@@ -33,12 +33,13 @@ async function request(host, {payload, selection, preload = false, wait = false,
   if (wait) parameters.set("wait", "1");
   if (retry) parameters.set("retry", "1");
   const query = parameters.size ? "?" + parameters : "";
+  const unanswered = () => {
+    throw new Error(payload ? unansweredText("保存できた", "入力は残っています。もう一度保存してください。") : "設定を取得できません。");
+  };
   const response = await fetch(BASE_PATH + "/api/settings" + query, payload ? {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  } : {headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000)}).catch(() => {
-    throw new Error(payload ? unansweredText("保存できた", "入力は残っています。もう一度保存してください。") : "設定を取得できません。");
-  });
-  const data = await response.json();
+  } : {headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000)}).then(requireAnswer).catch(unanswered);
+  const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
   if (!response.ok) {
     const invalid = response.status === 400 && isProtectionSetting(payload?.key) && data.error;
     const error = new Error(invalid ? data.error : [data.error, data.next_action].filter(Boolean).join(" "));

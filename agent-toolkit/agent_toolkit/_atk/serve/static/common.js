@@ -250,6 +250,14 @@ export function unansweredText(action, check) {
   return `${action}か確かめられません。${SERVE_HOST}から応答がありませんでした。${check}`;
 }
 
+// リバースプロキシが返す、`atk serve`のJSONでない502・503・504を、応答が届かなかった時と同じ失敗にする。 pyfltr: allow-comment
+export function requireAnswer(response) {
+  if ([502, 503, 504].includes(response.status) && !response.headers.get("Content-Type")?.includes("json")) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return response;
+}
+
 export async function runUpdateRetry(screen, retrieve) {
   if (updateRetriesInProgress.has(screen)) return;
   updateRetriesInProgress.add(screen);

@@ -138,7 +138,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const removal = element("div", "", "form-actions settings-form-actions");
       removal.append(remove);
       form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
-      // pyfltr: allow-comment 値と期限の書きかけを、選んだkeyとともに残す。
+      // pyfltr: allow-comment 値と期限の書きかけを、選んだkeyと、書き始めた時の値とともに残す。
       const draftKey = `temporary:${host}`;
       const dirty = () => [valueField, until].some(input => input.value !== input.dataset.initialValue);
       const draftNotice = createDraftNotice(footer, () => {
@@ -147,16 +147,23 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         valueField.focus();
       });
       const store = () => {
-        storeValues(draftKey, [valueField, until], keyField.value);
+        storeValues(draftKey, [valueField, until], {
+          key: keyField.value, saved: [valueField, until].map(input => input.dataset.initialValue),
+        });
         showWarning();
         if (!dirty()) draftNotice.hide();
       };
       form.addEventListener("input", store);
       const draft = readDraft(draftKey);
-      if (draft && keys.includes(draft.base)) {
-        keyField.value = draft.base;
+      if (draft && keys.includes(draft.base.key)) {
+        keyField.value = draft.base.key;
         renderValue();
-        if (restoreValues(draftKey, [valueField, until])) draftNotice.show();
+        // pyfltr: allow-comment 書いた欄だけを比べる。書いていない欄は、今の値のまま保存する。
+        const latest = [valueField, until].flatMap((input, index) =>
+          String(index) in draft.values && input.dataset.initialValue !== draft.base.saved[index] ?
+            [`${["value", "until"][index]}: ${(input === until ? input.dataset.initialValue.replace("T", " ") : input.dataset.initialValue) || "なし"}`] : []);
+        const changed = latest.length ? `保存値が変わりました（最新: ${latest.join("、")}）。保存すると入力した値で上書きします。` : "";
+        if (restoreValues(draftKey, [valueField, until])) draftNotice.show(changed);
         showWarning();
       }
       form.addEventListener("submit", async event => {

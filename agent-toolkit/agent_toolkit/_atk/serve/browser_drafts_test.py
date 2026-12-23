@@ -7,7 +7,7 @@ import typing
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_settings, config_usage
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, isolate_observation_refresh  # noqa: F401
 from agent_toolkit._atk.wi import uwi_thread
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
@@ -220,14 +220,19 @@ async def test_reply_already_posted_does_not_come_back(browser_harness: _Browser
     await _expect(detail.locator("#answer-input")).to_have_value("")
 
 
+async def _fail_at_proxy(route: playwright.async_api.Route) -> None:
+    await route.fulfill(status=502, content_type="text/html", body="<!DOCTYPE html><h1>Bad Gateway</h1>")
+
+
+@pytest.mark.parametrize("lost", ["connection", "proxy"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _BrowserHarness) -> None:
+async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _BrowserHarness, lost: str) -> None:
     """追加の応答だけを失った時に、追加できなかったと言い切らず、確かめ方を示す。  pyfltr: allow-comment"""
     page = browser_harness.page
 
     async def lose(route: playwright.async_api.Route) -> None:
         await route.fetch()
-        await route.abort()
+        await (_fail_at_proxy(route) if lost == "proxy" else route.abort())
 
     await page.goto(browser_harness.base_url + "/")
     await page.get_by_role("button", name="新規追加").click()
@@ -240,6 +245,53 @@ async def test_unanswered_creation_does_not_claim_a_failure(browser_harness: _Br
     await _expect(alert).to_contain_text("一覧にないことを確かめてから")
     await _expect(alert).not_to_contain_text("できませんでした")
     await _expect(dialog.locator("#create-content")).to_have_value("---\ntarget_repo: example/repo\n---\n\n本文")
+    await page.reload()
+    await page.get_by_role("button", name="新規追加").click()
+    await _expect(_notice(dialog)).to_contain_text("追加できたか確かめられていません。")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_proxy_error_leaves_adoption_unconfirmed(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    _entry_path(browser_harness.root, "target.md").write_text(_AWI, encoding="utf-8")
+    detail = await _open_target(browser_harness)
+    await page.route("**/api/entries/adopt", _fail_at_proxy)
+    await detail.locator("#detail-more").evaluate("node => node.open = true")
+    await detail.locator("#adopt-button").click()
+    await detail.locator("#confirm-adopt-button").click()
+    await _expect(detail.locator("#detail-alert")).to_contain_text("処理できたか確かめられません。")
+    await _expect(detail.locator("#detail-alert")).to_contain_text("一覧でいまの状態を確かめてから")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_attachment_kept_after_adding_does_not_revive_the_draft(
+    browser_harness: _BrowserHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """添付を残し終える前に追加しても、追加済みの文を書きかけとして出さない。  pyfltr: allow-comment"""
+    monkeypatch.setenv(
+        config_settings.config_env_name("repositories"), json.dumps({"github.com/example/repo": {"edit": "awi"}})
+    )
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    opener = page.get_by_role("button", name="新規追加")
+    dialog = page.locator("#create-dialog")
+    await opener.click()
+    await dialog.locator("#create-target").select_option("github.com/example/repo")
+    await dialog.locator("#create-content").fill("本文 ")
+    await page.evaluate(
+        """() => {
+          const input = document.querySelector('#create-attachment-input');
+          const files = new DataTransfer();
+          files.items.add(new File(['x'], 'a.txt'));
+          input.files = files.files;
+          input.dispatchEvent(new Event('change', {bubbles: true}));
+          document.querySelector('#create-submit-button').click();
+        }"""
+    )
+    await _expect(dialog).to_be_hidden()
+    await opener.click()
+    await _expect(dialog.locator("#create-content")).to_have_value("")
+    await _expect(_notice(dialog)).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -299,3 +351,54 @@ async def test_setting_draft_comes_back_but_secret_is_never_stored(screen_harnes
     assert "fake-secret" not in typing.cast(str, await page.evaluate("JSON.stringify(localStorage)"))
     await page.reload()
     assert prompts == ["beforeunload"]
+
+
+@pytest.mark.cpu_limit(2.0, reason="一時指定の値と期限を、外での変更の前後で実ブラウザーで開き直して確かめる。")
+@pytest.mark.parametrize("changed", ["", "value", "until"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_temporary_draft_reports_values_changed_elsewhere(screen_harness: _ScreenHarness, changed: str) -> None:
+    """一時指定の書きかけを戻した時に、書いた欄の保存値が外で変わっていれば、上書きする前に知らせる。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    key = "codex_payg_weekly_budget_usd"
+    before, after = "2099-01-02T03:04:05+00:00", "2099-02-03T04:05:06+00:00"
+    config_usage.update_temporary(key, "5", before)
+    await screen_harness.prepare_values()
+    row = page.locator('[data-temporary-host=""]')
+    until = row.locator("input[type=datetime-local]")
+    value = row.locator(".settings-temporary-form input:not([type=datetime-local])").first
+
+    async def show() -> None:
+        await page.goto(screen_harness.base_url + "/settings?group=temporary")
+        await row.locator(":scope > summary").click()
+        await _expect(value).to_be_visible()
+
+    await show()
+    await (until.fill("2099-03-04T05:06:07") if changed == "until" else value.fill("7"))
+    await page.goto(screen_harness.base_url + "/usage")
+    if changed:
+        config_usage.update_temporary(key, "20" if changed == "value" else "5", after if changed == "until" else before)
+        await screen_harness.prepare_values()
+    await show()
+    await _expect(_notice(row)).to_contain_text(_RESTORED)
+    if changed:
+        latest = "value: 20" if changed == "value" else "until: 2099-02-03 "
+        await _expect(_notice(row)).to_contain_text(f"保存値が変わりました（最新: {latest}")
+        await _expect(_notice(row)).to_contain_text("保存すると入力した値で上書きします。")
+    else:
+        await _expect(_notice(row)).not_to_contain_text("保存値が変わりました")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_explain_a_proxy_error(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings?group=serve")
+    port = page.locator('[data-setting="serve_port"]')
+    await _open_setting(port)
+    await port.locator("input").first.fill("54003")
+    await page.route("**/api/settings*", _fail_at_proxy)
+    await port.get_by_role("button", name="保存", exact=True).click()
+    await _expect(port.locator(".settings-row-result")).to_contain_text("保存できたか確かめられません。")
+    await page.reload()
+    await _expect(page.locator("#update-status")).to_contain_text("設定を取得できません。")
+    await _expect(page.locator("body")).not_to_contain_text("Unexpected token")

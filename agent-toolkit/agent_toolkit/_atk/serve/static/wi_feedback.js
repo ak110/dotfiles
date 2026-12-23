@@ -1,6 +1,6 @@
 // WI画面のAPI呼出し・通知・ダイアログと送信中表示。
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, interruptedByShutdown, setBusy, timedFetch
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, interruptedByShutdown, requireAnswer, setBusy, timedFetch
 } from "./common.js";
 import {
   byId, wiState
@@ -40,7 +40,7 @@ export async function api(path, {timing = {}, ...options} = {}) {
     headers: {'Content-Type': 'application/json', ...(options.headers || {})}
   };
   try {
-    const response = await timedFetch('wi', BASE_PATH + path, request, timing);
+    const response = requireAnswer(await timedFetch('wi', BASE_PATH + path, request, timing));
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       // 次の操作をmessageへ含め、同期・一括登録など各操作の失敗通知がそのまま表示できるようにする。

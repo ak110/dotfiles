@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST, interruptedByShutdown, setBusy, unansweredText, valueLabel} from "./common.js";
+import {BASE_PATH, SERVE_HOST, interruptedByShutdown, requireAnswer, setBusy, unansweredText, valueLabel} from "./common.js";
 import {forgetDraft} from "./drafts.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
@@ -124,11 +124,11 @@ export function createSettingsView({content, navigation, actions}) {
       setGlatasksBusy(connectButton);
       setGlatasksMessage("", "");
       try {
-        const response = await fetch(`${BASE_PATH}/api/glatasks/oauth/start`, {
+        const response = requireAnswer(await fetch(`${BASE_PATH}/api/glatasks/oauth/start`, {
           method: "POST",
           headers: {"Content-Type": "application/json"},
           body: JSON.stringify({}),
-        });
+        }));
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.authorize_url) {
           setGlatasksMessage(payload.error ?? `連携を始められませんでした（HTTP ${response.status}）。もう一度押してください。`, "error");
@@ -147,7 +147,7 @@ export function createSettingsView({content, navigation, actions}) {
       setGlatasksBusy(disconnectButton);
       setGlatasksMessage("", "");
       try {
-        const response = await fetch(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"});
+        const response = requireAnswer(await fetch(`${BASE_PATH}/api/glatasks/oauth/disconnect`, {method: "POST"}));
         if (!response.ok) {
           const payload = await response.json().catch(() => ({}));
           setGlatasksMessage(interruptedByShutdown(payload) ? payload.error : `連携を解除できませんでした（HTTP ${response.status}）。連携は残っています。もう一度押してください。`, "error");

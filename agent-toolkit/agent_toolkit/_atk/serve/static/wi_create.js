@@ -45,6 +45,7 @@ const createNotice = createDraftNotice(byId('create-kind').closest('.dialog-fiel
 });
 let createFilesGeneration = 0;
 let createFilesKept = true;
+let createTextKept = false;
 
 // `sending`は追加の要求を送ってから結果を受け取るまで真にし、その間に閉じた書きかけを、追加済みかもしれないものとして戻す。 pyfltr: allow-comment
 export function storeCreateDraft({sending = false} = {}) {
@@ -57,7 +58,11 @@ export function storeCreateDraft({sending = false} = {}) {
   }
   createNotice.written();
   const values = Object.fromEntries(CREATE_FIELDS.map(id => [id, byId(id).value]));
-  const kept = writeDraft(CREATE_DRAFT, {values, confirmPlan, sending, ...createAttachments.draft()}) && createFilesKept;
+  createTextKept = writeDraft(CREATE_DRAFT, {values, confirmPlan, sending, ...createAttachments.draft()});
+  markCreateKept(createTextKept && createFilesKept);
+}
+
+function markCreateKept(kept) {
   for (const id of [...CREATE_FIELDS, 'create-confirm-plan']) markDraftKept(byId(id), kept);
 }
 
@@ -72,7 +77,8 @@ createAttachments.onEdit(async () => {
   }
   if (generation !== createFilesGeneration) return;
   createFilesKept = true;
-  if (byId('create-dialog').open) storeCreateDraft();
+  // 残している間に追加を終えていることがあるため、文は書き直さない。 pyfltr: allow-comment
+  if (byId('create-dialog').open) markCreateKept(createTextKept);
 });
 
 function restoreCreateDraft() {
@@ -90,7 +96,7 @@ function restoreCreateDraft() {
   byId('create-confirm-plan').checked = draft.confirmPlan;
   updateCreateFields();
   createAttachments.restore(null, draft, readDraftFiles(CREATE_DRAFT));
-  for (const id of [...CREATE_FIELDS, 'create-confirm-plan']) markDraftKept(byId(id), true);
+  markCreateKept(true);
   createNotice.show(draft.sending ? '追加できたか確かめられていません。一覧にないことを確かめてから、追加してください。' : '');
 }
 

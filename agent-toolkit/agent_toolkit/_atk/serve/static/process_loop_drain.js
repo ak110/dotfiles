@@ -1,4 +1,4 @@
-import {BASE_PATH, interruptedByShutdown, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
+import {BASE_PATH, interruptedByShutdown, requireAnswer, setBusy, textWithIdentifiers, unansweredText} from "./common.js";
 import {closeDialog, openDialog} from "./wi_feedback.js";
 
 // 「介入・停止」の欄の終了待ちの操作。表示中の場所だけを、新しい仕事を受け付けずに仕上げてから止まる状態にする。  // pyfltr: allow-comment
@@ -47,11 +47,11 @@ async function send(host, action, failure, done) {
   if (sending) return null;
   setSending(true);
   try {
-    const response = await fetch(`${BASE_PATH}/api/process-loop/drain`, {
+    const response = requireAnswer(await fetch(`${BASE_PATH}/api/process-loop/drain`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({place: host, action}),
-    });
+    }));
     const body = await response.json().catch(() => ({}));
     if (response.ok) return {message: body.message};
     return {error: interruptedByShutdown(body) ? body.error : `${failure}: ${body.error ?? `HTTP ${response.status}`}`};
