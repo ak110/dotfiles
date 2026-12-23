@@ -6,9 +6,6 @@ import {
   byId, wiState
 } from "./wi_state.js";
 import {linkWiReferences} from "./wi_reference.js";
-import {
-  syncDetailMutationAvailability
-} from "./wi_detail.js";
 
 // 理由の後へ次の操作を続ける。APIの応答と一覧の警告は理由と次の操作を別項目で持つため、表示の直前に合わせる。
 export function withNextAction(reason, nextAction) {
@@ -314,6 +311,7 @@ export function firstInvalid(inputs) {
   return invalid;
 }
 
+// 欄の元の状態を控えて戻すため、同じ`container`を使う操作は、`key`を1つにして重ねない。 pyfltr: allow-comment
 export async function runPending(key, {container, button}, operation) {
   if (wiState.pendingOperations.has(key)) return undefined;
   wiState.pendingOperations.add(key);
@@ -339,7 +337,6 @@ export async function runPending(key, {container, button}, operation) {
     return await Promise.resolve().then(operation);
   } finally {
     restorePendingState();
-    syncDetailMutationAvailability();
     restoreRefreshFocus();
   }
 }

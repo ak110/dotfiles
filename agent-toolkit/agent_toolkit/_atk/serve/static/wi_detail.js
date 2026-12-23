@@ -2,14 +2,12 @@ import {readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, MUTABLE_STATES, PROCESSABLE_STATES,
-  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, wiState
+  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, pendingDetailButton, wiState
 } from "./wi_state.js";
 import {
   entrySelectionFromUrl, entryStateText, refreshCooldownDisplays, stateLabel
 } from "./wi_list_render.js";
-import {
-  renderWaitingNavigation
-} from "./wi_waiting.js";
+import {reportAwaitingReply, syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   api, clearDetailInputFailure, clearDialogMessages, closeDialog, deliverOperationMessage, detailFailureMessage,
   openDetailDialog, setFieldError, setGlobalError,
@@ -336,33 +334,6 @@ export function syncPriorityButton() {
     byId('priority-select').value === (wiState.currentEntry?.priority || 'normal');
 }
 
-export function syncDetailMutationAvailability() {
-  for (const id of [
-    'edit-button', 'user-comment-button', 'delete-button',
-    'save-entry-button', 'save-answer-button', 'save-user-comment-button',
-    'confirm-report-button',
-    'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button', 'priority-button',
-    'confirm-adopt-button', 'confirm-reject-button'
-  ]) {
-    const button = byId(id);
-    const userCommentUnavailable = id === 'save-user-comment-button' && wiState.currentEntry?.user_comment_editable !== true;
-    const confirmUnavailable = id === 'confirm-report-button' && reportAwaitingReply(wiState.currentEntry);
-    button.disabled = !button.hidden && (wiState.waitingMovePending || wiState.detailRefreshRequired || userCommentUnavailable ||
-      confirmUnavailable);
-  }
-  byId('reload-edit-button').hidden = byId('edit-panel').hidden || !wiState.detailRefreshRequired;
-  // 前後の項目への移動は、保存を止めた後にも使える。 pyfltr: allow-comment
-  renderWaitingNavigation();
-}
-
-// 会話形式の報告で、最後の投稿がユーザーの返信（エージェントが未処理）の間は確認させない。 pyfltr: allow-comment
-// 確認すると返信がエージェントの処理候補から外れるため。 pyfltr: allow-comment
-export function reportAwaitingReply(entry) {
-  if (entry?.report !== true || entry.thread !== true || !Array.isArray(entry.posts)) return false;
-  const last = entry.posts.at(-1);
-  return last?.author === 'user' && last.kind === 'answer';
-}
-
 // 返事のない報告は開いている間、返事は閉じた後も、ユーザーの確認を受け付ける。 pyfltr: allow-comment
 export function confirmableEntry(entry) {
   return entry?.unconfirmed_reply === true || entry?.report === true && MUTABLE_STATES.has(entry.state);
@@ -615,7 +586,7 @@ function detailInputChanged() {
 // 通知の対象を開く前に、入力も送信中の操作も無い閲覧だけの詳細を閉じる。閉じない詳細は残り、画面は新しいウィンドウでの表示へ回す。 pyfltr: allow-comment
 export function closeIdleDetailForNotification() {
   if (!byId('detail-dialog').open || document.querySelectorAll('dialog[open]').length !== 1) return;
-  if (wiState.detailMutationPending || wiState.waitingMovePending || detailInputChanged()) return;
+  if (pendingDetailButton() || wiState.waitingMovePending || detailInputChanged()) return;
   closeDetailDialog({updateUrl: false});
 }
 
@@ -680,7 +651,7 @@ export function refreshUserCommentMode(entry, message) {
 // その間に届く更新通知には操作自身の書込みが含まれ、外部更新として比べると成功した操作に警告を表示する。
 // 操作によっては項目の状態も変わり、詳細の表示が書き換わる。保留した再読込は失敗時にだけ実行する。
 function deferDetailReloadWhileMutating() {
-  if (!wiState.detailMutationPending) return false;
+  if (!pendingDetailButton() && !wiState.waitingMovePending) return false;
   wiState.detailReloadDeferred = true;
   return true;
 }
@@ -928,7 +899,7 @@ export function answerSavedIn(entry, base = wiState.currentEntry) {
 
 function enterAnswerEdit() {
   const entry = wiState.currentEntry;
-  if (!entry || entry.answer_editable !== true || wiState.detailRefreshRequired || wiState.detailMutationPending) return;
+  if (!entry || entry.answer_editable !== true || wiState.detailRefreshRequired || pendingDetailButton()) return;
   wiState.editingPostId = entry.posts.at(-1).id;
   resetAnswerInput();
   restoreAnswerDraft();

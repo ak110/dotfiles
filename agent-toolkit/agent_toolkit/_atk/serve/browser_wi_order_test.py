@@ -84,6 +84,85 @@ async def _submit(page: playwright.async_api.Page, operation: str) -> str:
     return case.field[1] if case.field is not None else ""
 
 
+async def _answer_then_hold_next(harness: _BrowserHarness) -> tuple[playwright.async_api.Locator, _Held, _Held]:
+    """1件目へ回答して応答を待たずに閉じ、2件目を保留して、2つの応答を止めたまま返す。  pyfltr: allow-comment"""
+    page = harness.page
+    _write(harness, "first.md", _FREE_FORM_UWI)
+    _write(harness, "second.md", _AGENT_AWI)
+    await page.goto(harness.base_url + "/")
+    detail = await _open(page, "first.md")
+    first, second = _Held("POST"), _Held("POST")
+    await page.route("**/api/entries/answer", first)
+    await page.route("**/api/entries/hold", second)
+    await _submit(page, "answer")
+    await first.started.wait()
+    await detail.locator("#detail-close-button").click()
+    await _open(page, "second.md")
+    await _submit(page, "hold")
+    await second.started.wait()
+    return detail, first, second
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_inputs_are_usable_after_overlapping_operations_on_two_entries(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    detail, first, second = await _answer_then_hold_next(browser_harness)
+    first.release.set()
+    await _expect(page.locator("#operation-notice")).to_contain_text("first.mdへ回答しました。")
+    second.release.set()
+    await _expect(detail).to_be_hidden()
+    await _open(page, "second.md")
+    await _open_detail_more_if_needed(page, "#edit-button")
+    await page.locator("#edit-button").click()
+    await _expect(detail.locator("#edit-content")).to_be_editable()
+    await _expect(detail.locator("#priority-select")).to_be_enabled()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_only_the_entry_being_sent_is_locked(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    detail, first, second = await _answer_then_hold_next(browser_harness)
+    await _expect(detail.locator("#priority-select")).to_be_disabled()
+    first.release.set()
+    await _expect(page.locator("#operation-notice")).to_contain_text("first.mdへ回答しました。")
+    # 1件目が終わっても、送信中の2件目は止めたままにし、ほかの項目は使える。  pyfltr: allow-comment
+    await _expect(detail.locator("#priority-select")).to_be_disabled()
+    await _expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
+    await detail.locator("#detail-close-button").click()
+    await _open(page, "awi.md")
+    await _expect(detail.locator("#priority-select")).to_be_enabled()
+    await _expect(detail.locator("#hold-button")).not_to_have_attribute("aria-busy", "true")
+    second.release.set()
+    await _expect(page.locator("#operation-notice")).to_contain_text("second.mdを保留しました。")
+    await _expect(detail.locator("#detail-filename")).to_have_text("awi.md")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_reopened_entry_waits_for_its_answer_and_shows_the_result(browser_harness: _BrowserHarness) -> None:
+    harness, page = browser_harness, browser_harness.page
+    path = _write(harness, "first.md", _FREE_FORM_UWI)
+    before = path.read_text(encoding="utf-8")
+    await page.goto(harness.base_url + "/")
+    detail = await _open(page, "first.md")
+    held = _Held("POST")
+    await page.route("**/api/entries/answer", held)
+    await _submit(page, "answer")
+    await held.started.wait()
+    saved = path.read_text(encoding="utf-8")
+    assert saved != before
+    await detail.locator("#detail-close-button").click()
+    # 応答より先に開き直した画面は、保存の前の内容を受け取ることがある。  pyfltr: allow-comment
+    path.write_text(before, encoding="utf-8")
+    await _open(page, "first.md")
+    path.write_text(saved, encoding="utf-8")
+    await _expect(detail.locator("#answer-input")).to_be_disabled()
+    await _expect(detail.locator("#save-answer-button")).to_have_attribute("aria-busy", "true")
+    held.release.set()
+    await _expect(detail.locator("#detail-content")).to_contain_text("自由記述の回答")
+    await _expect(detail.locator("#answer-input")).to_be_editable()
+    assert harness.operations.answer_calls == 1
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_reload_after_a_change_does_not_reuse_an_earlier_read(browser_harness: _BrowserHarness) -> None:
     harness, page = browser_harness, browser_harness.page

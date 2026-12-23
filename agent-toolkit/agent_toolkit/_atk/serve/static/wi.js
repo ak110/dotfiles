@@ -18,9 +18,9 @@ import {
 } from "./wi_list_render.js";
 import {
   closeDeleteDialog, closeDetailDialog, closeIdleDetailForNotification, enterDecision, enterEdit, enterUserComment,
-  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncDetailMutationAvailability,
-  syncPriorityButton
+  reloadEditFromLatest, reloadOpenDetailFromExternalChange, restoreEntryFromUrl, syncPriorityButton
 } from "./wi_detail.js";
+import {syncDetailMutationAvailability} from "./wi_detail_controls.js";
 import {
   changeCreateKind, clearCreateTargetError, closeCreateDialog, createEntry, openCreateDialog, storeCreateDraft, updateCreateBranchChoices,
   updateCreateChoices, updateCreateFields

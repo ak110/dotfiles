@@ -54,8 +54,9 @@ export const wiState = {
   // 詳細を閉じるか別の項目を開くと`detailSessionGeneration`が変わり、案内は表示されなくなる。
   syncIncompleteNotice: null,
   unconfirmedDetailSave: null,
-  // 詳細ダイアログから送信した変更操作の応答を待つ間か、その間に詳細の再読込を保留したか。
-  detailMutationPending: false,
+  // 詳細から送信し、応答を待っている変更操作。項目のファイル名から、押したボタンへの対応。 pyfltr: allow-comment
+  detailMutations: new Map(),
+  // 開いている詳細の再読込を、操作の応答か詳細の取得を待つ間、保留したか。 pyfltr: allow-comment
   detailReloadDeferred: false,
   deleteDialogEntrySnapshot: '',
   searchTimer: null,
@@ -88,6 +89,8 @@ export function repositoryName(value, original = value, names = wiState.repoName
 }
 
 export const entryKey = entry => entry ? entry.filename : '';
+// 開いている項目へ送信中の操作のボタン。なければ`undefined`。 pyfltr: allow-comment
+export const pendingDetailButton = () => wiState.detailMutations.get(entryKey(wiState.currentEntry));
 export const isPlainPrimaryClick = event =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 export const deleteEntrySnapshot = entry => entry ? JSON.stringify([

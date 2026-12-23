@@ -114,6 +114,7 @@ def _run_node_ui(scenario: str, *, environment: typing.Mapping[str, str] | None 
                 "wi_metadata.js",
                 "wi_drafts.js",
                 "wi_detail.js",
+                "wi_detail_controls.js",
                 "wi_waiting.js",
                 "wi_mutations.js",
                 "wi_create.js",
