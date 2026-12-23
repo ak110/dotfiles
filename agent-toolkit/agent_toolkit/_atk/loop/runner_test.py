@@ -15,11 +15,13 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import types
 from typing import Any, cast
 
 import pytest
 
+from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.loop import runner, supervisor_handoff, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
 from agent_toolkit._common import (
@@ -32,7 +34,7 @@ from agent_toolkit._common import (
     storage_locations,
 )
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing import subprocess_diagnostics
+from agent_toolkit._testing import process_loop_snapshot_support, subprocess_diagnostics
 
 
 class _Restarted(Exception):
@@ -953,3 +955,37 @@ def test_periodic_command_left_by_the_previous_supervisor_is_watched_and_stopped
         operations.stop_command("run-1")
         assert child.wait(timeout=60) != 0
     assert operations.command_result("run-1") is supervisor_records.CommandState.LOST
+
+
+@pytest.mark.cpu_limit(12.0, reason="定時のキュー点検を、CLIを呼ぶ孫まで実プロセスで通す。")
+@pytest.mark.timeout(90)
+def test_the_queue_check_reads_lane_reviews_in_its_own_process(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """レーンが残り、処理量が目標に届かない時も、`atk.py`を通らずに始まる定時の点検が最後まで動く。  pyfltr: allow-comment"""
+    now = int(time.time())
+    (repo,) = process_loop_snapshot_support.configure_repository(tmp_path, monkeypatch)
+    notes = tmp_path / "private-notes"
+    process_loop_snapshot_support.write_wi(
+        notes / "2026" / "12" / "20261207-100000-001.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: inbox",
+        body="# 古い仕事",
+    )
+    process_loop_snapshot_support.git(notes, "init", "-b", "main")
+    process_loop_snapshot_support.git(notes, "add", ".")
+    stamp = f"@{now - 4 * 3600}"
+    process_loop_snapshot_support.git(
+        notes, "commit", "-m", "古い仕事", env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    record = lane_records.lanes_root() / "fixture" / "lane-01.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    lane_records.save(record, {"lane": "lane-01", "repo": str(repo), "common_dir": str(repo / ".git"), "wis": []})
+    (tmp_path / "supervisor").mkdir()
+    (tmp_path / "supervisor" / "state.json").write_text('{"supervisor_id": "sup"}', encoding="utf-8")
+    operations = runner.AgentsOperations(tmp_path / "supervisor")
+    operations.supervisor_id = "sup"
+    operations.start_command("run-1", "queue", now - 1800)
+    code = operations._commands["run-1"].wait(timeout=80)  # noqa: SLF001
+    log = (tmp_path / "supervisor" / "commands" / "run-1.log").read_text(encoding="utf-8")
+    result = operations.command_result("run-1")
+    assert code == 0, log
+    assert isinstance(result, supervisor_records.CommandResult) and "3時間の非マージ採用 0件" in result.text, (result, log)
