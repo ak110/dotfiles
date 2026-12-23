@@ -213,7 +213,7 @@ def _resolve_note_file(args: argparse.Namespace, parser: argparse.ArgumentParser
     if note_file is None:
         return
     try:
-        args.note = note_file.read_text(encoding="utf-8")
+        args.note = note_file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as error:
         detail = (
             f"--note-fileをUTF-8として読み込めません: {note_file}: {error}。"
@@ -229,7 +229,7 @@ def _resolve_reply_file(args: argparse.Namespace, parser: argparse.ArgumentParse
     if reply_file is None:
         return
     try:
-        args.reply = reply_file.read_text(encoding="utf-8")
+        args.reply = reply_file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as error:
         detail = (
             f"--reply-fileをUTF-8として読み込めません: {reply_file}: {error}。"

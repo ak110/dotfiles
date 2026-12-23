@@ -746,7 +746,7 @@ def read_body_files(paths: list[str], *, option: str = "--body-file") -> list[st
     for raw in paths:
         path = pathlib.Path(raw).expanduser()
         try:
-            with path.open(encoding="utf-8", newline="") as stream:
+            with path.open(encoding="utf-8-sig", newline="") as stream:
                 bodies.append(stream.read())
         except OSError as error:
             raise WebInputError(
