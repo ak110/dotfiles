@@ -21,49 +21,6 @@ from agent_toolkit._testing.lane_integration_support import (
 from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, lane_wi
 
 
-def test_progress_dates_waiting_assignments_from_the_handoff_record(tmp_path: pathlib.Path) -> None:
-    lane = "lane-01"
-    first, added = [f"20261023-000001-00{number}.md" for number in (1, 2)]
-    later = "2026-10-23T00:02:00+00:00"
-    owner = lane_records.record_directory(str(tmp_path), "develop")
-    owner.mkdir(parents=True)
-    path = owner / f"{lane}.json"
-    handoff = tmp_path / "handoff.md"
-    handoff.write_text(f"{later} 着手待ち: {added}\n", encoding="utf-8")
-    record = {
-        "lane": lane,
-        "base_branch": "develop",
-        "worktree": str(tmp_path),
-        "common_dir": str(tmp_path),
-        "lane_started_at": "2026-10-23T00:01:00+00:00",
-        "wis": [first, added],
-    }
-    inputs = {
-        "担当種別": "レーン担当",
-        "所有登録": str(path),
-        "統合先branch": "develop",
-        "レーン識別子": lane,
-        "引き継ぎ記録先": str(handoff),
-    }
-    path.write_text(json.dumps(record), encoding="utf-8")
-    info = session_registry.ResumeInfo(
-        engine="codex",
-        cwd=str(tmp_path),
-        model=None,
-        effort=None,
-        model_type=None,
-        launch_kind="delegate",
-        turn_seq=1,
-        status="running",
-    )
-    evidence = progress_evidence._current_lane(info, inputs)
-    assert evidence is not None and evidence.pending == {first, added}
-    events, selected = progress_evidence._starts(tmp_path, inputs, evidence.pending, float("inf"))
-    timestamp = datetime.datetime.fromisoformat(later).timestamp()
-    assert selected == {added: timestamp}
-    assert events == {added: (timestamp, False)}
-
-
 def test_progress_reads_allocation_from_the_lane_registration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

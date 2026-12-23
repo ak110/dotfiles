@@ -131,7 +131,6 @@ def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypa
         lane_records={lane: progress_evidence.LaneEvidence("lane-01", frozenset())},
         session_rows={lane[1]: {"status": "running", "engine": "codex", "context_tokens": 1234}},
         latest_review={one: (20, local_head, "完了返却が未回収")},
-        review_history_missing=True,
         uncertain={two_id},
     )
     monkeypatch.setattr(progress_status, "_coordinator", lambda: ("fixture-coordinator", {}))
@@ -156,10 +155,9 @@ def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypa
         "review_unresolved",
     }
     assert not any(row.get("target") == two_id for row in structured["attention"])
-    assert any(row["source"] == "review" for row in structured["unconfirmed"])
     monkeypatch.delenv("AI_AGENT")
     summary = invoke()
-    assert "実行レビュー未収束" in summary and "未確認:" in summary
+    assert "実行レビュー未収束" in summary
     assert "agents_serverをprocess-loopのサービスから分離できません" in summary
     assert f"{two_id}: 未割当0件。レーン 使用中0/上限1（担当が動作中0・担当停止0・回収待ち0）" in summary
 

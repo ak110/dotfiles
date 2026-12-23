@@ -11,7 +11,6 @@ from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 from agent_toolkit._hooks import progress_self_check
-from agent_toolkit._plan import locations, owner_records
 from agent_toolkit._testing import git_repository
 
 
@@ -68,9 +67,9 @@ def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
         ReadinessResult(ready=names[3:]),
         tmp_path,
     )
-    result = progress_self_check.time_overruns(snapshot, starts, {(target, names[4]): 3200.0, (target, names[5]): 1.0}, 4000.0)
-    assert result == (((names[4], 800.0, 600.0, 3, True), (names[5], 3999.0, 600.0, 3, True)), (names[6],))
-    assert progress_self_check.time_overruns(snapshot, None, {}, 4000.0) is None
+    result = progress_self_check.time_overruns(snapshot, {**starts, names[4]: 3200.0}, 4000.0)
+    assert result == (((names[4], 800.0, 600.0, 3),), (names[6],))
+    assert progress_self_check.time_overruns(snapshot, None, 4000.0) is None
 
 
 @pytest.mark.parametrize(
@@ -155,57 +154,10 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
     assert not progress_evidence_lifecycle.review_problems(assigned)
 
 
-@pytest.mark.parametrize(
-    ("same_head", "initial_round", "supplement"),
-    [(False, 2, ""), (True, 1, ""), (True, 2, ""), (True, 1, "between"), (True, 1, "after")],
-)
-def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, same_head, initial_round, supplement):
-    from agent_toolkit._common import session_record_paths
-
-    first_head = "a" * 40
-    final_head = first_head if same_head else "b" * 40
-    failed = f"レビューHEAD: {first_head}\n未解決の指摘数: 2"
-    repeated = same_head and initial_round == 2
-    first = failed if repeated else f"レビューHEAD: {first_head}\n未解決の指摘数: 3"
-    passed = f"レビューHEAD: {final_head}\n未解決の指摘数: 0"
-    record = tmp_path / "review.jsonl"
-    monkeypatch.setattr(session_record_paths, "find_codex_records", lambda _session: (record,))
-
-    def entry(stamp, body):
-        return (
-            json.dumps(
-                {
-                    "timestamp": stamp,
-                    "type": "response_item",
-                    "payload": {
-                        "role": "assistant",
-                        "phase": "final_answer",
-                        "content": [{"type": "output_text", "text": body}],
-                    },
-                }
-            )
-            + "\n"
-        )
-
-    record.write_text(
-        entry("1970-01-01T00:30:00+00:00", first) + entry("1970-01-01T00:50:00+00:00", failed),
-        encoding="utf-8",
-    )
-    followups = (
-        f"再レビューせよ\nround: {initial_round + 1}\n対象HEAD: {first_head}",
-        f"再レビューせよ\nround: {initial_round + 2}\n対象HEAD: {final_head}",
-    )
-    first_turns = ((1, first),) if same_head else ()
-    if supplement == "between":
-        followups = ("補足: 先ほどの根拠を確認", *followups)
-        first_turns += ((2, "根拠を確認した。"),)
-    failure_turn = 3 if supplement == "between" else 2
-    final_body = passed
-    if supplement == "after":
-        followups = (*followups[:-1], "補足: 先ほどの結論を再掲")
-        final_body = failed
-        with record.open("a", encoding="utf-8") as stream:
-            stream.write(entry("1970-01-01T01:00:00+00:00", final_body))
+@pytest.mark.parametrize("supplement", [(), ("補足: 先ほどの結論を再掲",)])
+def test_review_result_is_read_from_the_last_requested_round(tmp_path, supplement):
+    """レビューを頼まない追送の応答は、最後に頼んだレビューの結果を変えない。  pyfltr: allow-comment"""
+    first_head, final_head = "a" * 40, "b" * 40
     info = ResumeInfo(
         "codex",
         str(tmp_path),
@@ -213,47 +165,26 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         None,
         "review",
         "delegate",
-        failure_turn + 1,
+        3 + len(supplement),
         "completed",
         LaunchInfo(
-            final_responses=first_turns + ((failure_turn, failed), (failure_turn + 1, final_body)),
-            followup_prompts=followups,
+            final_responses=(
+                (1, f"レビューHEAD: {first_head}\n未解決の指摘数: 3"),
+                (2, f"レビューHEAD: {first_head}\n未解決の指摘数: 2"),
+                (3, f"レビューHEAD: {final_head}\n未解決の指摘数: 1"),
+                *(((4, f"レビューHEAD: {first_head}\n未解決の指摘数: 2"),) if supplement else ()),
+            ),
+            followup_prompts=(
+                f"再レビューせよ\nround: 2\n対象HEAD: {first_head}",
+                f"再レビューせよ\nround: 3\n対象HEAD: {final_head}",
+                *supplement,
+            ),
         ),
         session_updated_at="1970-01-01T01:00:00+00:00",
     )
     assigned = progress_evidence.Assignments()
-    review_kind = "引き継ぎ再レビュー" if repeated else "初回レビュー"
-    progress_evidence_lifecycle.read_review(
-        assigned,
-        "review",
-        info,
-        {"対象HEAD": first_head, "round": str(initial_round), "レビュー種別": review_kind},
-        False,
-        4000.0,
-    )
-    expected = {("review", failure_turn): 3000.0}
-    if repeated:
-        expected[("review", 1)] = 1800.0
-    assert assigned.review_failures == expected
-    if supplement == "after":
-        assert assigned.latest_review[tmp_path] == (3000.0, first_head, "実行レビュー第2回の未解決2件")
-    else:
-        assert assigned.latest_review[tmp_path] == (3600.0, final_head, None)
-    assert not assigned.review_history_missing
-
-    if repeated:
-        record.write_text(entry("1970-01-01T00:50:00+00:00", failed), encoding="utf-8")
-        missing = progress_evidence.Assignments()
-        progress_evidence_lifecycle.read_review(
-            missing,
-            "review",
-            info,
-            {"対象HEAD": first_head, "round": str(initial_round), "レビュー種別": review_kind},
-            False,
-            4000.0,
-        )
-        assert not missing.review_failures
-        assert missing.review_history_missing
+    progress_evidence_lifecycle.read_review(assigned, "review", info, {"対象HEAD": first_head}, False, 4000.0)
+    assert assigned.latest_review == {tmp_path: (3600.0, final_head, "実行レビュー第3回の未解決1件")}
 
 
 def test_publication_progress_distinguishes_ci_correction_from_interruption(tmp_path):
@@ -297,25 +228,8 @@ def test_wi_elapsed_uses_same_target_median_without_write_size_bucketing(tmp_pat
     scope = RepositorySnapshot(
         ConfiguredRepository(key, tmp_path, tmp_path / ".git"), (*records, *pending), ReadinessResult(), tmp_path
     )
-    result = progress_self_check.time_overruns(scope, starts, {}, 1800.0, waiting=frozenset({names[6]}))
-    assert result == (((names[4], 800.0, 300.0, 4, False), (names[5], 800.0, 300.0, 4, False)), ())
-
-
-def test_owned_plan_assignment_uses_current_related_wis_not_title(tmp_path, monkeypatch):
-    monkeypatch.setattr(locations, "working_plans_root", lambda: tmp_path)
-    lane = tmp_path / "lane"
-    wi = "20261129-111054-001.md"
-    unrelated = "20261129-111054-002.md"
-    current = tmp_path / "plan.md"
-    current.write_text(
-        f"---\nlaunch_route: process-wi\ntarget_repo: {lane.as_posix()}\nrelated_wis:\n  - {wi}\n---\n# {unrelated}\n",
-        encoding="utf-8",
-    )
-    owner_records.write_owner_record(current, session_id="root")
-    assert progress_evidence._owned_plan_wis("root") == ({lane: {wi}}, False)
-    assert progress_evidence._owned_plan_wis("unrelated") == ({}, False)
-    current.write_text("# plan", encoding="utf-8")
-    assert progress_evidence._owned_plan_wis("root") == ({}, True)
+    result = progress_self_check.time_overruns(scope, starts, 1800.0, waiting=frozenset({names[6]}))
+    assert result == (((names[4], 800.0, 300.0, 4), (names[5], 800.0, 300.0, 4)), ())
 
 
 def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_path, monkeypatch):
@@ -370,7 +284,7 @@ def test_progress_detail_script_returns_all_categories(tmp_path, monkeypatch, ca
     assigned = progress_evidence.Assignments(complete=True)
     assigned.targets.add(repo.key)
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
-    overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(overrun_names))
+    overdue = tuple((name, 10000.0 + index * 60, 600.0, 3) for index, name in enumerate(overrun_names))
     monkeypatch.setattr(progress_findings, "time_overruns", lambda *_args, **_kwargs: (overdue, ("長い未確認理由" * 200,) * 42))
     scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(old_names)), tmp_path)
     snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))

@@ -16,6 +16,7 @@ from typing import Any
 import yaml
 
 from agent_toolkit._agents_server import (
+    progress_agents,
     progress_evidence,
     progress_evidence_lifecycle,
     progress_findings,
@@ -143,7 +144,7 @@ def _repository(
         report.unknown("duration", "採用実績が不足し、見込み超過を判定できない", key)
     else:
         overdue, missing = observed.overruns
-        for wi, elapsed, median, samples, fallback in overdue:
+        for wi, elapsed, median, samples in overdue:
             lanes = [
                 {"lane": lane.label, "session_id": session, "state": "active"}
                 for (target, session), lane in assigned.lane_records.items()
@@ -156,7 +157,6 @@ def _repository(
                 elapsed_seconds=int(elapsed),
                 median_seconds=int(median),
                 samples=samples,
-                since="selection" if fallback else "processing",
                 lanes=lanes,
             )
         if missing:
@@ -269,14 +269,15 @@ def _sessions(
         if filter_targets is not None and session not in related:
             continue
         row = {key: source[key] for key in session_fields if isinstance(source.get(key), str | bool)}
-        saved = progress_history.checked(partial(progress_history.read_timestamp, source.get("updated_at"), now), None)
-        row.update(session_id=session, seconds_since_activity=int(now - saved) if saved is not None else None)
+        # 照会の間に動いた担当は、照会を始めた時刻より後に記録される。  # pyfltr: allow-comment
+        saved = progress_history.checked(
+            partial(progress_history.read_timestamp, source.get("updated_at"), now, future=True), None
+        )
+        row.update(session_id=session, seconds_since_activity=int(max(now - saved, 0)) if saved is not None else None)
         started = progress_history.checked(partial(progress_history.read_timestamp, source.get("started_at"), now), None)
         if started is not None:
             row["elapsed_seconds"] = int(now - started)
         report.sessions.append(row)
-    if assigned.review_history_missing or assigned.plan_missing:
-        report.unknown("review", "管理表または対応する計画を確認できない")
     for target, session, description in progress_evidence_lifecycle.review_problems(assigned):
         report.issue("review_unresolved", target, session_id=session, description=description)
     for (target, wi), description in sorted(assigned.pending_handoffs.items()):
@@ -412,13 +413,19 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
 
 def _coordinator() -> tuple[str | None, Mapping[str, str]]:
     identity = shared_roots.resolve_conversation_root(os.environ)
-    if identity is not None and identity.mapping_confirmed:
+    owners = progress_history.checked(progress_agents.owners, {})
+    if identity is not None and (identity.mapping_confirmed or identity.current_session_id in owners):
         return identity.current_session_id, os.environ
     roots = [
         session
         for session in session_activity.living_root_session_ids()
         if progress_history.checked(partial(snapshot.progress_sources, session), {})
     ]
+    if not roots:
+        # 会話の外からの照会では、動作中のrunnerの担当を起動した会話を使う。  # pyfltr: allow-comment
+        roots = [session for session, running in owners.items() if running]
+    if not roots and identity is not None:
+        roots = [identity.current_session_id]
     if len(roots) != 1:
         return None, os.environ
     (session,) = roots

@@ -16,7 +16,6 @@ from agent_toolkit._agents_server.progress_history import (
     evidence_field,
     read_timestamp,
     review_requests,
-    review_response_times,
 )
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -95,6 +94,10 @@ def _wait_receipt_names(reference: str, session: str, current: SessionResolution
     return frozenset(names)
 
 
+_COUNT = re.compile(r"[0-9]{1,6}(?![0-9])")
+"""件数の後に、指摘管理表のパスなどの補足が続く返却もある。  pyfltr: allow-comment"""
+
+
 def _review_fields(session: str, response: str) -> tuple[str, int] | None:
     from agent_toolkit._atk.managed_temp import find_session_temp
 
@@ -105,72 +108,48 @@ def _review_fields(session: str, response: str) -> tuple[str, int] | None:
         lines = review.splitlines() if review is not None else []
     head = evidence_field(lines, "レビューHEAD", bullet=False) or ""
     count = evidence_field(lines, "未解決の指摘数", bullet=False) or ""
-    if not OID.fullmatch(head) or not re.fullmatch(r"[0-9]{1,6}", count):
+    if not OID.fullmatch(head) or (found := _COUNT.match(count)) is None:
         return None
-    return head, int(count)
+    return head, int(found[0])
 
 
-def read_review(result: Assignments, session: str, info: ResumeInfo, inputs: dict[str, str], active: bool, now: float) -> None:
+def read_review(
+    result: Assignments,
+    session: str,
+    info: ResumeInfo,
+    inputs: dict[str, str],
+    active: bool,
+    now: float,
+    *,
+    conversation: str | None = None,
+) -> None:
+    """作業ディレクトリごとに、最後に頼んだレビューの結果を残す。  pyfltr: allow-comment
+
+    `conversation`は、`session`が担当のIDの時に、担当の一時領域を持つ会話である。
+    """
     cwd = pathlib.Path(info.cwd)
     when = checked(partial(read_timestamp, info.session_updated_at, now), None)
     if not cwd.is_absolute() or when is None:
         return
-    previous = result.latest_review.get(cwd)
-    if "\n## 前任からの引き継ぎ\n" in info.launch_info.prompt:
-        result.handoffs[session] = info.launch_info.created_at
-    problem = None
-    rounds, requests, (expected_head, round_number) = review_requests(
-        inputs.get("対象HEAD", ""), inputs.get("round", "1"), info.launch_info.followup_prompts
-    )
-    inherited_review = inputs.get("レビュー種別") in {"再レビュー", "引き継ぎ再レビュー"}
-    repeat_requests = {item for item in requests[0 if inherited_review else 1 :] if item is not None}
-    if not inherited_review and (initial := requests[0]) is not None:
-        repeat_requests.discard(initial)
+    requests = review_requests(inputs.get("対象HEAD", ""), inputs.get("round", "1"), info.launch_info.followup_prompts)
+    # 動作中のturnへ足した補足はturnを増やさないため、数が合わない時は今のturnを最後の依頼とする。  # pyfltr: allow-comment
     exact = len(requests) == info.turn_seq
-    latest = max(turn for turn, request in enumerate(requests, 1) if request) if exact else info.turn_seq
-    if latest == info.turn_seq and not active and info.status in {"failed", "interrupted"}:
-        problem = "実行レビューの終了を確認（結果なし）"
-    history: set[int] = set()
-    earlier_result: tuple[str, str | None] | None = None
-    for turn, response in info.launch_info.final_responses:
-        candidate = requests[turn - 1] if exact and 1 <= turn <= info.turn_seq else None
-        if (exact and candidate is None) or (fields := _review_fields(session, response)) is None:
-            continue
-        reviewed_head, remaining = fields
-        review_round = candidate[1] if candidate else round_number
-        failure = f"実行レビュー第{review_round}回の未解決{remaining}件"
-        repeated = (turn > 1 or inherited_review) if candidate else (reviewed_head, review_round) in repeat_requests
-        if turn == info.turn_seq and not active and info.status == "completed":
-            expected_head = reviewed_head
-            if remaining and repeated and re.fullmatch(r"[0-9]{1,6}", review_round):
-                problem = failure
-                result.review_failures[(session, turn)] = when
-        elif turn < info.turn_seq:
-            candidates = (
-                ({review_round} if candidate[0] == reviewed_head else set()) if candidate else rounds.get(reviewed_head, set())
-            )
-            later = {
-                value
-                for value in candidates
-                if re.fullmatch(r"[0-9]{1,6}", value) and (repeated if candidate else (reviewed_head, value) in repeat_requests)
-            }
-            if remaining and later and candidates == later:
-                history.add(turn)
-            elif remaining and (later or not candidates):
-                result.review_history_missing = True
-            if turn == latest and candidates:
-                earlier_result = reviewed_head, failure if remaining and later else None
-    if history or earlier_result is not None:
-        wanted = history | {latest} if earlier_result is not None else history
-        timestamps = review_response_times(session, info.engine, wanted, info.launch_info.final_responses, now)
-        result.review_failures.update({(session, turn): timestamps[turn] for turn in history & timestamps.keys()})
-        result.review_history_missing |= not history <= timestamps.keys()
-        if earlier_result is not None and latest in timestamps:
-            when, (expected_head, problem) = timestamps[latest], earlier_result
-        elif latest != info.turn_seq:
-            return
-    elif latest != info.turn_seq:
+    turn = max(number for number, request in enumerate(requests, 1) if request) if exact else info.turn_seq
+    expected_head, round_number = next(request for request in reversed(requests) if request)
+    repeated = inputs.get("レビュー種別") in {"再レビュー", "引き継ぎ再レビュー"} or sum(map(bool, requests)) > 1
+    response = dict(info.launch_info.final_responses).get(turn)
+    current = turn == info.turn_seq
+    fields = None if response is None or current and active else _review_fields(conversation or session, response)
+    problem = None
+    if fields is not None:
+        expected_head, remaining = fields
+        if remaining and repeated:
+            problem = f"実行レビュー第{round_number}回の未解決{remaining}件"
+    elif not current:
         return
+    elif not active and info.status in {"failed", "interrupted"}:
+        problem = "実行レビューの終了を確認（結果なし）"
+    previous = result.latest_review.get(cwd)
     if previous is None or previous[0] < when:
         result.latest_review[cwd] = (when, expected_head, problem)
 
@@ -199,9 +178,7 @@ def review_problems(assigned: Assignments) -> tuple[tuple[str, str, str], ...]:
     )
 
 
-def terminal_handoff(owner: str, session: str, info: ResumeInfo, now: float) -> str | None:
-    from agent_toolkit._agents_server import retained_results
-
+def terminal_handoff(result_waiting: Callable[[], bool], info: ResumeInfo, now: float) -> str | None:
     stamp = checked(partial(read_timestamp, info.session_updated_at, now), None)
     responses = info.launch_info.final_responses
     if info.status != "completed" or stamp is None or now - stamp < 1800.0 or not responses:
@@ -209,7 +186,7 @@ def terminal_handoff(owner: str, session: str, info: ResumeInfo, now: float) -> 
     first = responses[-1][1].split("\n", 1)[0]
     if first not in {"実装完了", "統合準備完了", "引き渡し完了"}:
         return None
-    if retained_results.read_retained_result(owner, session, expected_turn_seq=info.turn_seq) is not None:
+    if result_waiting():
         return "完了返却が未回収"
     return "次工程の担当未確認"
 
@@ -336,11 +313,11 @@ def publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
 
 
 def read_receipt(
-    record: dict, session: str, current: SessionResolution, root: pathlib.Path, wanted: frozenset[str]
+    record: dict, session: str, current: SessionResolution, root: pathlib.Path | None, wanted: frozenset[str]
 ) -> frozenset[str]:
     raw = record.get("progress_receipt")
     bindings = raw.get("wis") if isinstance(raw, dict) else None
-    if not isinstance(bindings, dict):
+    if not isinstance(bindings, dict) or root is None:
         return frozenset()
     by_source: dict[str, set[str]] = {}
     for name in wanted:
