@@ -348,8 +348,7 @@ def note_placeholder_problem(note: str) -> str | None:
     listed = "、".join(f"{number}行目の{text}" for number, text in found)
     return (
         f"採否のメモに置き換わっていない参照が残っている: {listed}。保存していない。"
-        "atk lane integrateのmanifestで採否を行うなら--note-file={{expand-file:<絶対パス>}}でテンプレートを渡し、"
-        "直接実行するなら実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
+        "実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
     )
 
 

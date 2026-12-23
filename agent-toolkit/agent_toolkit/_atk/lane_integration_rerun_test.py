@@ -13,7 +13,6 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
-    _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
 
@@ -53,8 +52,7 @@ def test_rerun_skips_passed_stage_and_reports_changing_failures(
     _integration_setup(tmp_path, monkeypatch, repo)
     calls = tmp_path / "calls"
     head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", _TWO_STAGES, str(calls)])
-    manifest = _write_empty_finalization_manifest(tmp_path)
-    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
+    args = (*_integration_args(record, repo, head), "--run-verification")
     again = (*args, "--restart-review") if restart else args
 
     code, first, stderr = _invoke(capsys, *args)
@@ -72,32 +70,6 @@ def test_rerun_skips_passed_stage_and_reports_changing_failures(
     assert code == 0 and last["phase"] == "finalized", stderr
     assert calls.read_text() == "lint tests tests tests tests"
     assert "今回 失敗なし / 前の回 b_test.py::test_b" in stderr
-
-
-@pytest.mark.parametrize("verbose", [True, False])
-def test_timeout_names_running_tests_or_remaining_processes(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], verbose: bool
-) -> None:
-    repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
-    output = "a_test.py::test_done\n[gw0] [ 50%] PASSED a_test.py::test_done\nb_test.py::test_stuck" if verbose else "開始"
-    source = f"import time; print({output!r}, flush=True); time.sleep(60)"
-    head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", source, "secret-token"])
-    manifest = _write_empty_finalization_manifest(tmp_path)
-    data = json.loads(manifest.read_text(encoding="utf-8"))
-    manifest.write_text(json.dumps({**data, "verification_timeout": 1}), encoding="utf-8")
-
-    code, state, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
-
-    running = state["results"]["verification-project-0"]["running"]
-    assert code != 0, stderr
-    if verbose:
-        assert running == {"tests": ["b_test.py::test_stuck"], "processes": []}
-        assert "止めた時に実行中だった試験: b_test.py::test_stuck" in state["error"]
-    else:
-        assert running["tests"] == [] and running["processes"][0]["cpu_seconds"] >= 0
-        assert "残っていたプロセス: " in state["error"]
-    assert "secret-token" not in json.dumps(state, ensure_ascii=False)
 
 
 def test_failed_tests_are_read_from_pytest_vitest_and_pyfltr(tmp_path: pathlib.Path) -> None:
@@ -133,10 +105,10 @@ def test_summary_shows_exit_code_of_each_verification_on_failure_and_success(
     source = "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.write_text(p.read_text() + 'x' if p.exists() else 'x'); "
     source += "raise SystemExit(3 if p.read_text() == 'x' else 0)"
     head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", source, str(calls)])
-    args = (*_integration_args(record, repo, _write_empty_finalization_manifest(tmp_path), head), "--run-verification")
+    args = (*_integration_args(record, repo, head), "--run-verification")
 
     code, failed, stderr = _invoke(capsys, *args)
-    assert code == 2 and failed["verification_summary"] == ["verification-0: rc=0", "verification-project-0: rc=3"], stderr
+    assert code == 2 and failed["verification_summary"] == ["verification-project-0: rc=3"], stderr
 
     code, passed, stderr = _invoke(capsys, *args)
     assert code == 0 and passed["phase"] == "finalized", stderr
@@ -154,7 +126,7 @@ def test_summary_tells_empty_range_apart_from_project_verification_that_ran(
     source = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])"
     head = _project(pathlib.Path(record["worktree"]), [sys.executable, "-c", source, str(calls)])
     git_repository.git_output(repo, "merge", "--ff-only", head)
-    args = (*_integration_args(record, repo, _write_empty_finalization_manifest(tmp_path), head), "--run-verification")
+    args = (*_integration_args(record, repo, head), "--run-verification")
 
     code, state, stderr = _invoke(capsys, *args)
 
@@ -162,7 +134,6 @@ def test_summary_tells_empty_range_apart_from_project_verification_that_ran(
     assert calls.read_text(encoding="utf-8") == head
     assert state["verification_summary"] == [
         f"差分（{head}..{head}）: 対象が空で検査なし。差分によらない検査は各行のrcで示す",
-        "verification-0: rc=0",
         "verification-project-0: rc=0",
     ]
     assert "verification-skipped" not in state["results"]

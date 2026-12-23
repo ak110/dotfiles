@@ -23,7 +23,6 @@ from agent_toolkit._testing.process_flow_publication_support import _publication
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
 from agent_toolkit._testing.process_flow_publication_support import _track as _track
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
-from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
@@ -93,7 +92,7 @@ def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
     lane = _publication_lane(flow, wi)
     _start(flow, wi)
     head = _implement(flow, lane, wi)
-    candidate = _finalize(flow, lane, head, [{"name": wi, "commands": [_adopt(flow, wi, head)]}])
+    candidate = _finalize(flow, lane, head)
     bare = git_repository.init_bare_repository(flow.tmp / "origin.git")
     git_repository.run_git(flow.repo, "remote", "set-url", "origin", str(bare))
     git_repository.run_git(flow.repo, "push", "--quiet", "origin", f"{base}:refs/heads/main")

@@ -82,7 +82,7 @@ related_wis:
 ## 実行レビュー
 
 先に、`WI:`の行の不足など、commitをやり直す誤りがないかを確かめる（ここでは`--reviewed-head`は要らない）。
-今回で採用しないWIがあれば、本書「統合」の入力を先に書き、`--manifest <統合の入力>`を足す（省くと全件の採用として調べ、実施していないWIにも`WI:`の行を求める）。
+出力のWIごとの扱いが違えば、本書「統合」の指定を足す。
 
 ```sh
 atk lane integrate --record <所有登録> --check-only
@@ -145,24 +145,26 @@ atk agents send-message --arguments '{"session_id":"<レビュー担当>","instr
 - 会話が起動したレーンで、公開担当が設定され、その常駐の停止を確かめられない（応答がないことは停止の根拠にしない）。
 
 1. 統合先を取り込んで検証し、事前に検査する。
-   `--manifest`を省くと、割当の未処置の全件を採用する。
+   出力の`treatments`に、割当のWIごとの扱いが1件1行で出る。
 
    ```sh
    atk lane integrate --record <所有登録> --reviewed-head <レビュー済みHEAD> --check-only
    ```
 
-   採用しないWIがある時だけ、次の入力を書いて`--manifest <統合の入力>`を足す。
-   WIは割当の全件を並べ、`processed_wis`には今回で採否を終えるものだけを入れる。
+   扱いは`WI:`の行を持つcommitとWIの状態から決まる。
+   実際と違うWIだけを次で指定し、合うまで同じ検査をやり直す（反復でき、統合の時も同じ指定を付ける）。
 
-   - 不採用: `adopt`を`reject`に替える。
-   - 手を付けていないWI、反映後の観測だけが残るWI: `"commands":[]`にし、`processed_wis`に入れない。
-   - 途中成果のcommitを統合して続けるWI: 同じ形に`"partial_continue":true`を足す。
+   - `--adopt <WI>`: `WI:`の行を持つcommitがないWI（調査だけのWI）か、途中成果の残りを終えたWIを採用する。
+     ほかのcommitで済んだWIは`--adopt <WI>=<commit>`とする。
+     採用の根拠を残す時は`--note <WI>=<文>`を足す。
+   - `--reject '<WI>=<理由>'`: 不採用にする。
+   - `--continue <WI>`: 途中成果を統合し、処理中のまま続ける。
+   - `--return <WI>=<上流WI>`: 差し戻す（待つ上流がなければ`--return <WI>`）。
+   - `--leave <WI>`: 今回は扱わない。
 
-   ```sh
-   echo '{"wis":[{"name":"<WI>","commands":[["atk","wi","adopt","<WI>","--note=<採用の根拠>"]]}],"processed_wis":["<WI>"]}' > <統合の入力>
-   ```
+   どの指定でも、レビュー済みHEADのcommitは全て統合先に入る。
+   不採用か差し戻しにするWIの成果を入れない時は、先にそのcommitを除いて検証と実行レビューをやり直す。
 
-   対応commitは`WI:`の行から記録される。
    出力の`project_verification`が空でなければ、そのargvを実行して成功を確かめる。
 2. `integration_ready`を報告し、返事を待たずに、同じコマンドから`--check-only`を外して統合する。
    ほかに書き込んだ担当がいれば、`--writer-session <session_id>`を1件ずつ足す。

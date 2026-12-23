@@ -7,7 +7,7 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.process_flow_support import _Flow, _integrate, _manifest
+from agent_toolkit._testing.process_flow_support import _Flow, _integrate
 
 
 def _check_publication(flow: _Flow, base: str, candidate: str, *args: str) -> tuple[int, str, str]:
@@ -37,10 +37,9 @@ def _start(flow: _Flow, *wis: str) -> None:
     flow.ok("wi", "commit")
 
 
-def _finalize(flow: _Flow, lane: dict[str, Any], head: str, rows: list[dict[str, Any]], *args: str) -> str:
-    """`commands`を持つ行だけを処置済みとして統合・最終化し、統合結果のOIDを返す。  pyfltr: allow-comment"""
-    manifest = _manifest(flow, rows, processed_wis=[row["name"] for row in rows if row["commands"]])
-    code, result, err = _integrate(flow, lane, head, manifest, *args)
+def _finalize(flow: _Flow, lane: dict[str, Any], head: str, *options: str) -> str:
+    """統合・最終化し、統合結果のOIDを返す。  pyfltr: allow-comment"""
+    code, result, err = _integrate(flow, lane, head, *options)
     assert code == 0 and result["phase"] == "finalized", err
     return result["integrated_head"]
 

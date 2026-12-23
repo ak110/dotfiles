@@ -103,7 +103,7 @@ def test_finalize_observation_before_both_handoffs(
     already_integrated: bool,
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     monkeypatch.setenv(lane.SESSION_ENV, "lane-test-session")
     code, record, stderr = _invoke(
         capsys, "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-01", "--wi", _WI
@@ -135,14 +135,10 @@ def test_finalize_observation_before_both_handoffs(
         git_repository.run_git(notes, "push", "-u", "origin", "main")
     else:
         git_repository.init_repository(notes, initial_branch="main", commit_message="初回")
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps({"plans": [], "wis": [{"name": _WI, "commands": []}], "processed_wis": []}), encoding="utf-8"
-    )
     before = _FUTURE - datetime.timedelta(seconds=1)
     assert _queue(notes, before)["merge"] == {"processing": 2, "ready": 0, "hold": 0}
 
-    args = _integration_args(record, repo, manifest, head)
+    args = _integration_args(record, repo, head)
     if already_integrated:
         git_repository.run_git(repo, "merge", "--ff-only", head)
         args = (*args, "--no-merge")
@@ -301,7 +297,7 @@ def test_replay_old_finalization_only_with_original_owned_observation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], proof: str
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     notes = tmp_path / "notes"
     wi_path = wi_entry_files.entry_path(notes, _WI)
     source = wi_path.read_text(encoding="utf-8").replace("source: test\n", f"source: test\nmerge_branch: {_BRANCH}\n")
@@ -317,11 +313,7 @@ def test_replay_old_finalization_only_with_original_owned_observation(
     git_repository.run_git(work, "branch", _BRANCH, head)
     wi_entry_files.append_observation_resume(notes, _WI, head, earliest=_WAIT)
     git_repository.init_repository(notes, initial_branch="main", commit_message="初回")
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps({"plans": [], "wis": [{"name": _WI, "commands": []}], "processed_wis": []}), encoding="utf-8"
-    )
-    args = _integration_args(record, repo, manifest, head)
+    args = _integration_args(record, repo, head)
     transfer = lease.transfer_deferred_owners
 
     def delayed_transfer(*actual_args, now, **kwargs):
@@ -385,7 +377,7 @@ def test_new_allocation_rechecks_deleted_merge_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="統合済みの実装")
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     _test_owner(monkeypatch)
     head = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
     git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", head)
@@ -412,7 +404,7 @@ def test_missing_promisor_commit_stays_a_candidate_without_lazy_fetch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="手元の実装")
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     local = git_repository.run_git(repo, "rev-parse", "HEAD").stdout.strip()
     git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", local)
     git_repository.run_git(repo, "branch", "--set-upstream-to", "origin/main", "main")

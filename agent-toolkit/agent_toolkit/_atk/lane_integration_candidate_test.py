@@ -18,11 +18,10 @@ from agent_toolkit._atk import (
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
-    _cleanup_integration_manifest,
     _integration_args,
     _integration_setup,
     _merged_integration,
-    _write_empty_finalization_manifest,
+    _verify_with,
 )
 from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, assign_wis, hold_leases, lane_wi
 
@@ -44,11 +43,8 @@ def test_integration_and_reuse_protect_dirty_submodules(
     git_repository.run_git(repo, "config", "diff.ignoreSubmodules", "all")
     (worktree / "feature").write_text("成果\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, "統合する成果")
-    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
     old_start = record["lane_started_at"]
-    old_input = json.loads(manifest.read_text(encoding="utf-8"))
-    manifest.write_text(json.dumps({**old_input, "lane_started_at": old_start}), encoding="utf-8")
-    integrate_args = _integration_args(record, repo, manifest, head)
+    integrate_args = _integration_args(record, repo, head)
 
     lane_change = worktree / "sub" / "tracked"
     target_change = repo / "sub" / "untracked"
@@ -114,7 +110,6 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
     git_repository.run_git(repo / name, "fetch", "origin")
     git_repository.run_git(repo / name, "checkout", "--detach", updated)
     target = git_repository.commit_all(repo, "統合先で子を更新")
-    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
     script = "from pathlib import Path; assert Path('feature').read_text(encoding='utf-8') == '成果'"
     if scenario == "dirty":
         script += f"; Path({name!r}, 'tracked').write_text('未保存', encoding='utf-8')"
@@ -124,13 +119,10 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
             f"; counter = Path({str(counter)!r}); n = int(counter.read_text()) if counter.exists() else 0;"
             " counter.write_text(str(n + 1)); raise SystemExit(42 if n < 2 else 0)"
         )
-    data = json.loads(manifest.read_text(encoding="utf-8"))
-    data["verification"] = [[sys.executable, "-c", script]]
-    manifest.write_text(json.dumps(data), encoding="utf-8")
     assert all(
         not git_repository.git_output(tree, "status", "--porcelain=v1", "--ignore-submodules=none") for tree in (worktree, repo)
     )
-    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
+    args = _integration_args(record, repo, head, *_verify_with([sys.executable, "-c", script]))
     code, result, stderr = _invoke(capsys, *args)
 
     assert git_repository.git_output(worktree / name, "rev-parse", "HEAD") == original
@@ -148,7 +140,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
             assert result["record_path"] == record["record_path"] and result["error"] in stderr
             assert result["results"]["verification-0"]["child_exit_code"] == 42
             assert "execution_conditions" not in json.dumps(result)
-            args = (*_integration_args(record, repo, manifest, current), "--restart-review", "--run-verification")
+            args = _integration_args(record, repo, current, "--restart-review", *_verify_with([sys.executable, "-c", script]))
 
             git_repository.run_git(worktree / name, "commit", "--allow-empty", "-m", "別の子HEAD")
             alternate = git_repository.git_output(worktree / name, "rev-parse", "HEAD")
@@ -161,7 +153,7 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
             assert git_repository.git_output(repo, "rev-parse", "HEAD") == target
             code, result, stderr = _invoke(capsys, *args)
             assert git_repository.git_output(worktree / name, "rev-parse", "HEAD") == alternate
-            args = (*_integration_args(record, repo, manifest, current), "--run-verification")
+            args = _integration_args(record, repo, current, *_verify_with([sys.executable, "-c", script]))
         assert code == 0 and result["phase"] == "finalized" and "verification-0" in result["completed"], stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == result["integrated_head"]
         assert (repo / "feature").read_text(encoding="utf-8") == "成果"
@@ -179,12 +171,6 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
     old_head = git_repository.git_output(worktree, "rev-parse", "HEAD")
     git_repository.commit_all(worktree, "成果")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    handoff = tmp_path / "handoff.md"
-    handoff.touch()
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps({"plans": [], "wis": [{"name": lane_wi(), "commands": []}], "verification": []}), encoding="utf-8"
-    )
     if condition == "dirty":
         (worktree / "unfinished").touch()
     elif condition == "review-head":
@@ -194,7 +180,7 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
         hold_leases(monkeypatch, {"20261023-000000-001.md": "foreign"})
     else:
         session_registry.publish("child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
-    code, _result, _stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, _result, _stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 2
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == old_head
     assert worktree.exists() and pathlib.Path(record["record_path"]).exists()
@@ -203,39 +189,23 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
 @pytest.mark.cpu_limit(
     3.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.419秒。"
 )
-@pytest.mark.parametrize("empty_processed", [False, True])
 def test_integrate_additional_wi_uses_current_review_and_collection(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], empty_processed: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
     _integration_setup(tmp_path, monkeypatch, repo)
-    worktree = pathlib.Path(record["worktree"])
-    handoff = tmp_path / "handoff.md"
-    handoff.touch()
-    manifest = tmp_path / "integration.json"
-    wis = [{"name": "20261023-000000-001.md", "commands": []}]
-    payload = {"plans": [], "wis": wis, "verification": [], **({"processed_wis": []} if empty_processed else {})}
-    first_head = ""
-    for index in range(2):
+    worktree, notes = pathlib.Path(record["worktree"]), tmp_path / "notes"
+    wis = ["20261023-000000-001.md", "20261023-000000-002.md"]
+    for index, wi in enumerate(wis):
         if index:
-            assign_wis(record, "20261023-000000-001.md", "20261023-000000-002.md")
-            notes = tmp_path / "notes"
-            wi_entry_files.entry_path(notes, "20261023-000000-002.md", state="processing").write_bytes(
-                wi_entry_files.entry_path(notes, "20261023-000000-001.md", state="processing").read_bytes()
-            )
-            wis.append({"name": "20261023-000000-002.md", "commands": []})
-        manifest.write_text(json.dumps(payload), encoding="utf-8")
-        if index and empty_processed:
-            code, resumed, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first_head))
-            assert code == 0 and resumed["phase"] == "finalized", stderr
-            assert resumed["input"]["manifest"]["wis"] == wis[:1]
+            assign_wis(record, *wis)
+            finished = wi_entry_files.entry_path(notes, wis[0], state="adopted").read_bytes()
+            wi_entry_files.entry_path(notes, wi, state="adopted").write_bytes(finished)
         (worktree / f"feature-{index}").write_text("成果", encoding="utf-8")
         head = git_repository.commit_all(worktree, "成果")
-        if not index:
-            first_head = head
-        code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+        code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
         assert code == 0 and result["phase"] == "finalized", stderr
-        assert result["input"]["manifest"]["wis"] == wis
+        assert [row["name"] for row in result["input"]["wis"]] == wis[: index + 1]
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert (repo / "feature-0").exists() and (repo / "feature-1").exists()
 
@@ -257,8 +227,9 @@ def test_integrate_refreshes_publication_before_rewriting(
     git_repository.run_git(repo, "update-ref", "-d", f"refs/remotes/publication/{record['branch']}")
     (repo / "upstream").write_text("先行統合", encoding="utf-8")
     before = git_repository.commit_all(repo, "先行統合")
-    manifest = _write_empty_finalization_manifest(tmp_path)
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
+    code, _result, stderr = _invoke(
+        capsys, *_integration_args(record, repo, head, *_verify_with([sys.executable, "-c", "pass"]))
+    )
     assert code == 0, stderr
     git_repository.run_git(repo, "merge-base", "--is-ancestor", head, "HEAD")
     git_repository.run_git(repo, "merge-base", "--is-ancestor", before, "HEAD")
@@ -270,13 +241,11 @@ def test_integrate_refreshes_publication_before_rewriting(
 def test_integrate_restarts_after_reviewed_correction(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo, record, manifest, value, _original = _merged_integration(tmp_path, monkeypatch, capsys, failed=True)
+    repo, record, _original = _merged_integration(tmp_path, monkeypatch, capsys, failed=True)
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature").write_text("是正済み", encoding="utf-8")
     reviewed = git_repository.commit_all(worktree, "是正")
-    value["verification"] = [[sys.executable, "-c", "pass"]]
-    manifest.write_text(json.dumps(value), encoding="utf-8")
-    args = (*_integration_args(record, repo, manifest, reviewed), "--run-verification")
+    args = _integration_args(record, repo, reviewed, *_verify_with([sys.executable, "-c", "pass"]))
     code, _result, stderr = _invoke(capsys, *args)
     assert code == 2 and "--restart-review" in stderr
     code, result, stderr = _invoke(capsys, *args, "--restart-review")
@@ -298,19 +267,6 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     worktree = pathlib.Path(record["worktree"])
     (worktree / "reviewed").write_text("受理済み", encoding="utf-8")
     head = git_repository.commit_all(worktree, "レビュー済み")
-    handoff = tmp_path / "handoff.md"
-    handoff.touch()
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "plans": [],
-                "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-                "verification": [],
-            }
-        ),
-        encoding="utf-8",
-    )
     real_run = lane.git_command.run
 
     def advancing_run(argv: list[str], cwd: pathlib.Path | None = None, *extra: Any, **kwargs: Any) -> Any:
@@ -320,7 +276,7 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
         return real_run(argv, cwd, *extra, **kwargs)
 
     monkeypatch.setattr(lane.git_command, "run", advancing_run)
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     assert code == 0 and result["integrated_head"] == head, stderr
     assert not (repo / "unreviewed").exists()
     assert (worktree / "unreviewed").exists()
@@ -335,8 +291,7 @@ def test_integrate_defaults_target_worktree_and_branch_from_record(
     worktree = pathlib.Path(record["worktree"])
     (worktree / "feature.txt").write_text("成果", encoding="utf-8")
     head = git_repository.commit_all(worktree, "成果")
-    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
-    arguments = _integration_args(record, repo, manifest, head)
+    arguments = _integration_args(record, repo, head)
     branch = record["base_branch"]
     target = repo
     original = git_repository.git_output(repo, "rev-parse", "HEAD")
@@ -376,10 +331,7 @@ def test_integrate_finalizes_in_each_ref_format(
         pytest.skip("このGitはreftable形式のリポジトリを作れない")
     _integration_setup(tmp_path, monkeypatch, repo)
     head = git_repository.commit_all(pathlib.Path(record["worktree"]), "成果")
-    manifest = tmp_path / "integration.json"
-    wis = [{"name": "20261023-000000-001.md", "commands": [["atk", "--help"]]}]
-    manifest.write_text(json.dumps({"plans": [], "wis": wis, "verification": [["atk", "--help"]]}), encoding="utf-8")
-    args = (*_integration_args(record, repo, manifest, head), "--run-verification")
+    args = _integration_args(record, repo, head, *_verify_with(["atk", "--help"]))
     monkeypatch.setattr(lane_integration_input, "_PACKED_REFS_WAIT_SECONDS", 0.0)
     name = f"refs/heads/{record['branch']}.lock" if ref_format == "files" else "reftable/tables.list.lock"
     lock = pathlib.Path(record["common_dir"], name)
@@ -403,7 +355,6 @@ def test_integrate_waits_only_for_shared_packed_refs_lock(
     _integration_setup(tmp_path, monkeypatch, repo)
     worktree = pathlib.Path(record["worktree"])
     head = git_repository.commit_all(worktree, "成果")
-    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
     behavior, _, timing = lock_case.partition("-") if lock_case.endswith("-late") else (lock_case, "", "")
     lock_name = "packed-refs.lock" if behavior in {"released", "persistent"} else lock_case
     lock = pathlib.Path(git_repository.git_output(worktree, "rev-parse", "--path-format=absolute", "--git-path", lock_name))
@@ -431,7 +382,7 @@ def test_integrate_waits_only_for_shared_packed_refs_lock(
         "time",
         SimpleNamespace(monotonic=lambda: sum(calls), time=lambda: lock.stat().st_mtime + 5.0, sleep=sleep),
     )
-    code, integrated, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, integrated, stderr = _invoke(capsys, *_integration_args(record, repo, head))
     if behavior == "released":
         assert code == 0 and integrated["phase"] == "finalized", stderr
         assert calls == [lane_integration_input._PACKED_REFS_POLL_SECONDS]

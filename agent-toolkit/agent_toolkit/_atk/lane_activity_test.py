@@ -371,12 +371,7 @@ def test_integrate_ignores_session_outside_the_lane_worktree(
     if location == "nested-worktree":
         git_repository.run_git(repo, "worktree", "add", "-b", "other", str(cwd))
     session_registry.publish("other-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(cwd))
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]}),
-        encoding="utf-8",
-    )
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["initial_head"]))
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, record["initial_head"]))
     assert code == 0 and result["phase"] == "finalized", stderr
 
 

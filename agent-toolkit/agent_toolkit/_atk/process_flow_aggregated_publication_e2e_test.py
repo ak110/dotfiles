@@ -17,12 +17,10 @@ from agent_toolkit._testing.process_flow_publication_support import _published a
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
 from agent_toolkit._testing.process_flow_publication_support import _track as _track
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
-from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
 from agent_toolkit._testing.process_flow_support import _integrate as _integrate
-from agent_toolkit._testing.process_flow_support import _manifest as _manifest
 from agent_toolkit._testing.process_flow_support import _state as _state
 
 # 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
@@ -36,14 +34,15 @@ def test_aggregate_is_published_after_every_lane_is_finalized(flow: _Flow, monke
     base = _track(flow)
     primary, member = _publication_lane(flow, first), _publication_lane(flow, second)
     _start(flow, first, second)
-    first_head, second_head = _implement(flow, primary, first), _implement(flow, member, second)
+    _implement(flow, primary, first)
+    second_head = _implement(flow, member, second)
     work = pathlib.Path(primary["worktree"])
     git_repository.run_git(work, "merge", "--no-ff", "-m", "レーンを集約", second_head)
     candidate = git_repository.git_output(work, "rev-parse", "HEAD")
-    _finalize(flow, primary, candidate, [{"name": first, "commands": [_adopt(flow, first, first_head)]}])
+    _finalize(flow, primary, candidate)
     code, out, err = _check_publication(flow, base, candidate)
     assert code == 1 and not out and f"- {second}（状態 processing）: {second_head}" in err and f"- {first}" not in err, err
-    _finalize(flow, member, second_head, [{"name": second, "commands": [_adopt(flow, second, second_head)]}], "--no-merge")
+    _finalize(flow, member, second_head, "--no-merge")
     assert _published(flow, base, candidate) == {first: "adopted", second: "adopted"}
 
 
@@ -58,15 +57,14 @@ def test_ci_fix_of_settled_wi_is_published(flow: _Flow, settlement: str, sent: b
     head = _implement(flow, lane, wi)
     if settlement == "observation":
         _observation_resume(flow, wi, head)
-    commands = [_adopt(flow, wi, head)] if settlement == "adopted" else []
-    _finalize(flow, lane, head, [{"name": wi, "commands": commands}])
+    _finalize(flow, lane, head)
     if sent:
         base = _track(flow)
     fixed = _fix(lane, wi)
     if settlement == "observation":
         # 統合前の検査は、未公開の範囲にある実装commitを記録が示すことを求める。  pyfltr: allow-comment
         _observation_resume(flow, wi, fixed)
-    _finalize(flow, lane, fixed, [{"name": wi, "commands": []}])
+    _finalize(flow, lane, fixed)
     assert _published(flow, base, fixed) == {wi: settlement}
 
 
@@ -80,11 +78,11 @@ def test_ci_fix_lane_covering_wis_of_other_lanes_is_published(flow: _Flow, monke
         lane = _publication_lane(flow, wi)
         _start(flow, wi)
         head = _implement(flow, lane, wi)
-        _finalize(flow, lane, head, [{"name": wi, "commands": [_adopt(flow, wi, head)]}])
+        _finalize(flow, lane, head)
         flow.ok("lane", "delete", "--lane", lane["lane"])
     base = _track(flow)
     fixer = _publication_lane(flow, failure)
     _start(flow, failure)
     head = _fix(fixer, first, second, failure)
-    _finalize(flow, fixer, head, [{"name": failure, "commands": [_adopt(flow, failure, head)]}])
+    _finalize(flow, fixer, head)
     assert _published(flow, base, head) == dict.fromkeys((first, second, failure), "adopted")

@@ -38,11 +38,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "\n"
             "  atk lane integrate --record <所有登録の絶対パス> --check-only\n"
             "  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <レビュー済みHEAD>\n"
-            "  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <レビュー済みHEAD> --manifest <統合入力の絶対パス>\n"
-            "\n"
-            "--manifestを書く例（採用・不採用・未完を1件ずつ。未完はcommandsを空にし、processed_wisに入れない）:\n"
-            "\n"
-            '  {"wis": [{"name": "<WI1>", "commands": [["atk", "wi", "adopt", "<WI1>", "--note=<根拠>"]]}, {"name": "<WI2>", "commands": [["atk", "wi", "reject", "<WI2>", "--note=<理由>"]]}, {"name": "<WI3>", "commands": []}], "processed_wis": ["<WI1>", "<WI2>"]}'
+            "  atk lane integrate --record <所有登録の絶対パス> --reviewed-head <レビュー済みHEAD> --reject '<WI1>=<理由>' --continue <WI2>\n"
         ),
         "description": (
             "レビュー済みレーンを統合し最終化する。\n"
@@ -52,7 +48,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "利用場面: レーンのレビューと検証が終わったとき。--check-onlyは、レビューを頼む前と統合の直前に使う。"
             "公開担当の制限で統合できない場合はatk lane handoffで渡す。"
             "\n"
-            "対象と出力: --recordと--reviewed-headだけで、割当の未処置の全件を採用する。"
+            "対象と出力: 割当のWIごとの扱いを、commitのWI:の行とWIの状態から決める。--check-onlyで一覧を見て、違うWIだけをオプションで指定する。"
             "工程・HEAD・実行記録をJSONで返す。\n"
             "前提: レーンの作業ツリーに未commitの変更と未追跡ファイルがなく、レビューしたHEADが今のHEADと一致する。"
             "\n"
