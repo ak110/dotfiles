@@ -18,7 +18,6 @@ from agent_toolkit._agents_server import (
     service_transport,
     shared_layout,
 )
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.loop import lane_presence
@@ -31,6 +30,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._testing import git_repository, subprocess_diagnostics
 from agent_toolkit._testing.atk_support import _setup_notes, _setup_notes_with_pending_commit, _write_awi_file
+from agent_toolkit._testing.service_index_support import OldRegistry
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -281,7 +281,7 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
     process = session_registry.ProcessIdentity.of(os.getpid())
     assert process is not None
     if source == "legacy":
-        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+        registry = OldRegistry(tmp_path / "services" / "agents-server")
         registry.reserve("fixture", tmp_path, "2.355.0.13619")
         registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(process.pid))
 

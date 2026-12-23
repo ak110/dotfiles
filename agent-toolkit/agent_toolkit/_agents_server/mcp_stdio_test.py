@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import contextlib
-import os
 import pathlib
-import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,13 +14,12 @@ from mcp.types import CallToolRequestParams, CallToolResult, ErrorData, JSONRPCE
 
 from agent_toolkit._agents_server import codex as codex_backend
 from agent_toolkit._agents_server import (
+    direct_context,
     logging_config,
     mcp_tools,
     mcp_transport,
-    service_transport,
     session_errors,
 )
-from agent_toolkit._agents_server import service as agents_service
 from agent_toolkit._agents_server.mcp_transport_test import (
     _launcher_environment as _launcher_environment,
 )
@@ -30,7 +27,6 @@ from agent_toolkit._agents_server.mcp_transport_test import (
     _launcher_runtime as _launcher_runtime,
 )
 from agent_toolkit._common import (
-    runtime_environment,
     state_paths,
 )
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
@@ -41,10 +37,10 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_registered_tool_processing_exception(monkeypatch: pytest.MonkeyPatch) -> None:
 
-    def fail_list(**_kwargs: Any) -> dict[str, Any]:
+    def fail_list(*_args: Any) -> dict[str, Any]:
         raise RuntimeError("injected processing failure")
 
-    monkeypatch.setattr(mcp_tools._default_manager(), "list_sessions", fail_list)
+    monkeypatch.setattr(direct_context, "current", lambda: SimpleNamespace(listing=fail_list))
     result = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name="list", arguments={}))
     assert isinstance(result, CallToolResult) and result.is_error
     assert any(
@@ -69,7 +65,6 @@ class _FailingSend:
 async def test_initialization_streams_persist_initialize_diagnostics(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """共有管理サービスの接続と同じ組み立てで、initializeの受信、応答完了および失敗を永続ログへ記録する。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     logging_config.configure_logging()
     # SDK 2.3.0のJSON-RPC型から、受信と送信の公式構造を生成する。
@@ -132,12 +127,7 @@ async def test_tool_error_body_carries_next_action(
     def raise_error(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         raise error
 
-    async def keep_registry(_session_id: str) -> None:
-        return None
-
-    monkeypatch.setattr(
-        mcp_tools, "_MANAGER", SimpleNamespace(take_over_orphaned_session=keep_registry, show_session=raise_error)
-    )
+    monkeypatch.setattr(direct_context, "current", lambda: SimpleNamespace(show=raise_error))
 
     with pytest.raises(ToolError) as raised:
         await mcp_tools.mcp.call_tool("show", {"session_id": "3468feae-b2bf-4d67-ac55-3c40207e8b5b"})
@@ -155,22 +145,6 @@ def test_candidate_unavailable_next_action_follows_its_cause() -> None:
     assert mcp_transport._unexpected_error_next_action(limited) == waiting
     plain = codex_backend.StartCandidateUnavailable("candidateDependencyUnavailable")
     assert "導入と認証" in mcp_transport._unexpected_error_next_action(plain)
-
-
-@pytest.mark.asyncio
-async def test_peer_eof_before_first_request(monkeypatch, tmp_path, caplog):
-    from multiprocessing import Pipe
-
-    server, caller = Pipe()
-    monkeypatch.setattr(service_transport, "authenticate", lambda *_args, **_kwargs: 123)
-    caller.close()
-    caplog.set_level("INFO")
-    state = agents_service._PeerState()
-    unused: Any = None
-    await agents_service.serve_peer(server, tmp_path, unused, unused, unused, unused, state, unused)
-    assert server.closed and not state.pending
-    assert "初回要求前" in caplog.text
-    assert "接続が失敗" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -193,40 +167,3 @@ async def test_initialize_cancel_and_required_send_failure(caplog):
     assert "未完了" not in caplog.text
     assert tracker.reported(ExceptionGroup("wrapper", [caught.value]))
     assert not tracker.reported(ExceptionGroup("mixed", [caught.value, OSError()]))
-
-
-@pytest.mark.parametrize("extra", [None, "notifications/initialized", "tools/list", "initialize"])
-def test_input_eof_only_discards_locally_answered_initialization(monkeypatch, extra):
-    from agent_toolkit._agents_server import service_forward_link
-
-    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
-    initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize"}
-    bridge.startup_messages = [(initialize, True)]
-    if extra:
-        queued = {"jsonrpc": "2.0", "method": extra}
-        if extra != "notifications/initialized":
-            queued["id"] = 2
-        bridge.startup_messages.append((queued, False))
-    expected = list(bridge.startup_messages)
-    waiting = threading.Event()
-    wait_for = bridge.condition.wait_for
-
-    def wait(condition):
-        waiting.set()
-        return wait_for(condition)
-
-    monkeypatch.setattr(bridge.condition, "wait_for", wait)
-    os.close(bridge._stdin)
-    bridge._stdin, writer = os.pipe()
-    os.close(writer)
-    bridge.reader.start()
-    try:
-        assert waiting.wait()
-        with bridge.condition:
-            assert bridge.startup_messages == (expected if extra else [])
-            assert bridge.input_closed is (extra is None)
-            assert bridge.failure is None
-    finally:
-        bridge.close()
-        bridge.reader.join()
-    assert not bridge.reader.is_alive()

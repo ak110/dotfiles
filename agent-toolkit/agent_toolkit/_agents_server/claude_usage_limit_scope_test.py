@@ -9,6 +9,7 @@ from agent_toolkit._agents_server import claude_stream, launch_admission, resume
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import _rate_limit_event
 
@@ -151,8 +152,8 @@ async def test_wait_explains_connections_and_uses_available_payg(tmp_path, monke
     assert session.usage_limit_resume_at is not None
     async with manager.AgentsServerManager() as service:
         service.sessions[session.session_id] = session
-        public = (await service.show_session(session.session_id))["api_error"]
-        [listed] = (await service.list_sessions())["sessions"]
+        public = (await manager_conversation.show(service, session.session_id))["api_error"]
+        [listed] = (await manager_conversation.listed(service))["sessions"]
         assert listed["api_error"] == public
     assert public["payg_reason"] == "payg: 週予算に到達"
     assert public["connection_failures"]["credits"]["reason"] == "api_credits"

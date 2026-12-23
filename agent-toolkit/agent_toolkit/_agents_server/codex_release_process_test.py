@@ -217,7 +217,7 @@ async def test_force_kill_reclaims_grandchild_and_resumes_thread(
                 assert session.terminal and not session.turn_completed
             result = await manager.kill(session_id, force=True)
             assert result["status"] == "interrupted"
-            assert (await manager.show_session(child_id))["status"] == "interrupted"
+            assert session_registry.resolve(child_id).phase is session_registry.Phase.INFERRED_END
             assert not fake.alive(server_pid) and not any(fake.alive(pid) for pid in mcp_pids)
             assert not grandchild.is_running() or grandchild.status() == psutil.STATUS_ZOMBIE
         finally:

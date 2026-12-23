@@ -18,6 +18,7 @@ from agent_toolkit._agents_server.role_runtime import RuntimeCode
 from agent_toolkit._agents_server.session_errors import StartInputError
 from agent_toolkit._common import startup_documents, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import (
     _actionable_message,
     _manager_with_fake,
@@ -69,7 +70,7 @@ async def test_public_start_distinguishes_loaded_code_from_updated_role(
     role = "declared" if form == "role-name" else str(document)
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         if stage == "valid":
             result = await mcp_tools.start(
                 str(tmp_path), subagent_md_path=role, extra_params=params, whole_contract_path=str(contract)
@@ -109,7 +110,7 @@ async def test_start_rejects_prompt_missing_required_input(
         called = True
         return {"session_id": "session", "status": "running", "label": "担当"}
 
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=fake_start))
+    manager_conversation.use(monkeypatch, TaskManager(start=fake_start))
 
     with pytest.raises(ValueError, match=rf"目的.*{re.escape(str(task_document))}"):
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"対象": "値"})
@@ -131,7 +132,7 @@ async def test_start_accepts_exec_review_prompt_with_documented_input_names(
         called = True
         return {"session_id": "session", "status": "running", "label": "担当"}
 
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=fake_start))
+    manager_conversation.use(monkeypatch, TaskManager(start=fake_start))
     extra_params = _observed_input_params(task_document.name, tmp_path)
 
     response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
@@ -148,7 +149,7 @@ async def test_start_rejects_undeclared_input_name(monkeypatch: pytest.MonkeyPat
     """
     task_document = launch_requests.resolve_task_document_path("exec")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     extra_params = _observed_input_params(task_document.name, tmp_path) | {"追加指示": "検証はpytestで行う"}
 
     with pytest.raises(ValueError, match="`<役割名>.subagent.md`が宣言していない入力です: 追加指示") as raised:
@@ -199,7 +200,7 @@ async def test_start_input_rejection_points_to_owning_contract(
     else:
         params["宣言外の項目"] = "補足"
     backend = TaskManager(start=AsyncMock())
-    monkeypatch.setattr(mcp_tools, "_MANAGER", backend)
+    manager_conversation.use(monkeypatch, backend)
 
     with pytest.raises(ActionableError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
@@ -241,7 +242,7 @@ async def test_start_rejects_invalid_task_document_request_with_next_action(
     tmp_path: pathlib.Path,
 ) -> None:
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     path = str(launch_requests.resolve_task_document_path("exec")) if document == "exec.subagent.md" else document
 
     with pytest.raises(ValueError) as raised:
@@ -268,7 +269,7 @@ async def test_start_resolves_role_name_to_own_plugin_root(
     """
     task_document = (launch_requests.resolve_task_document_path("add-wi")).resolve()
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     subagent_md_path = "add-wi" if form == "role-name" else str(task_document)
 
     response = await mcp_tools.start(
@@ -301,7 +302,7 @@ async def test_start_rejects_unresolvable_role_name_with_accepted_roles(
     tmp_path: pathlib.Path,
 ) -> None:
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
 
     with pytest.raises(ValueError) as raised:
         await mcp_tools.start(str(tmp_path), subagent_md_path=subagent_md_path, extra_params={})
@@ -322,7 +323,7 @@ async def test_start_reports_missing_model_type_declaration_as_defect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     (tmp_path / ".claude-plugin").mkdir()
     (tmp_path / ".claude-plugin/plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
     task_document = task_documents.role_document_directory(tmp_path) / "exec.subagent.md"
@@ -391,7 +392,7 @@ def test_role_request_front_loads_all_inputs_before_references(
 async def test_start_accepts_declared_optional_inputs(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     task_document = launch_requests.resolve_task_document_path("exec")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    manager_conversation.use(monkeypatch, manager)
     extra_params = _observed_input_params(task_document.name, tmp_path) | {"環境構築": "完了済み"}
 
     await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params=extra_params)
@@ -421,7 +422,7 @@ async def test_add_wi_start_rejects_unsettled_destination_before_backend(
 
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         params = {"投入する要求": request("調査で確定"), "引き継ぎ記録先": str(tmp_path / "handoff.md")}
         with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL") as rejected:
             await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
@@ -448,7 +449,7 @@ async def test_add_wi_requires_destination_for_each_request_or_shared_input(
     params = {"投入する要求": text, "引き継ぎ記録先": str(tmp_path / "handoff.md")}
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL"):
             await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)
         assert not backend.start_calls
@@ -473,7 +474,7 @@ async def test_add_wi_start_ignores_requirements_and_destinations_in_examples(
 ) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         text = "## 要求 本文\n- 種別: AWI\n\n" + example
         params = {"投入する要求": text, "引き継ぎ記録先": str(tmp_path / "handoff.md")}
         with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL"):
@@ -489,7 +490,7 @@ async def test_add_wi_start_requires_unfenced_compact_input(tmp_path: pathlib.Pa
     compact = "request=github.com/example/repository=awi=検証する"
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         params = {"投入する要求": f"```text\n{compact}\n```", "引き継ぎ記録先": str(tmp_path / "handoff.md")}
         with pytest.raises(ActionableError, match="投入先に絶対パスか正規化したリモートURL"):
             await mcp_tools.start(str(tmp_path), subagent_md_path="add-wi", extra_params=params)

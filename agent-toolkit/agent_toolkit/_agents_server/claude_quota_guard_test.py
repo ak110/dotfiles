@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import types
 
 import pytest
 
@@ -13,7 +14,7 @@ from agent_toolkit._atk import config_env as atk_config_env
 from agent_toolkit._atk import config_settings as atk_config_settings
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import claude_quota_guard, codex_reserve, runtime_environment, usage_settings
-from agent_toolkit._testing import isolation, limit_policies
+from agent_toolkit._testing import isolation, limit_policies, manager_conversation
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -73,7 +74,7 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
     monkeypatch.setattr(claude_connection, "candidates", choices)
     monkeypatch.setattr(claude_connection, "managed", lambda: True)
     now = 1000.0
-    monkeypatch.setattr(api_credits.time, "monotonic", lambda: now)
+    monkeypatch.setattr(api_credits, "time", types.SimpleNamespace(time=lambda: now))
     api_credits.clear()
     try:
         first = runtime_environment.CallerContext(os.environ.copy(), tmp_path)
@@ -84,7 +85,6 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
             assert source is not None
             api_credits.record_shortage("claude", source=source)
         with runtime_environment.bind(other):
-            assert not api_credits.shortage_active("claude")
             with pytest.raises(backends.StartCandidateUnavailable, match="Claudeの週の利用枠の保護により"):
                 launch_admission.check_claude_quota("execute", new_work=True)
             now += api_credits.CREDIT_SHORTAGE_TTL_SECONDS
@@ -544,7 +544,7 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         agy_backend = FakeBackend(owner.sessions, "agy")
         install_backend(owner, "claude", claude_backend)
         install_backend(owner, "agy", agy_backend)
-        monkeypatch.setattr(mcp_tools, "_MANAGER", owner)
+        manager_conversation.use(monkeypatch, owner)
 
         # 役割文書起動へ工程名executeを明示しても、期間配分と週次枠の保護によりcreditsへ進まない。  pyfltr: allow-comment
         role_started = await mcp_tools.start(
@@ -618,7 +618,7 @@ async def test_finishing_orchestrator_start_submit_requery_creates_one_session(t
     start_attempts = 0
 
     async with _manager_with_fake("claude") as (manager, claude_backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        manager_conversation.use(monkeypatch, manager)
         orig_start = claude_backend.start
 
         async def _slow_start(*args, **kwargs):

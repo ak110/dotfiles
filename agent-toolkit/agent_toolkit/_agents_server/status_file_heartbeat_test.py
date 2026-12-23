@@ -11,10 +11,8 @@ import typing
 
 import pytest
 
-from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import shared_layout, shared_roots, state
 from agent_toolkit._agents_server import status_file as subject
-from agent_toolkit._testing.agents_server_status_file_support import _until
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
@@ -146,25 +144,6 @@ async def test_writer_preserves_state_file_without_heartbeat(tmp_path: pathlib.P
     writer.deactivate()
 
     assert legacy.exists()
-
-
-@pytest.mark.asyncio
-async def test_manager_refreshes_heartbeat_until_close(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setattr(subject, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
-    writer = subject.StatusFileWriter(
-        {},
-        shared_roots.StatusFileIdentity("root", "root.json", None),
-        state_root=tmp_path,
-        aggregate_seconds=0,
-    )
-    async with server_manager.AgentsServerManager(writer) as manager:
-        manager.activate()
-        initial = json.loads(writer.path.read_text(encoding="utf-8"))["heartbeat_at"]
-
-        await _until(lambda: json.loads(writer.path.read_text(encoding="utf-8"))["heartbeat_at"] > initial)
-
-        await manager.close()
-        assert manager._heartbeat_task is None
 
 
 @pytest.mark.asyncio

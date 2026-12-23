@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import shared_roots, state, status_file
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support import claude_manager, install_backend
 
 _STREAM_END = object()
@@ -36,8 +37,8 @@ def _wait_with_timeout(manager: server_manager.AgentsServerManager, timeout: flo
 
     `wait`は待機上限を入力として受け取らないため、上限の導出結果だけをテスト用の値へ差し替える。
     """
-    manager._wait_timeouts["main"] = timeout
-    return manager.wait()
+    manager_conversation.WAIT_SECONDS[manager] = timeout
+    return manager_conversation.wait(manager)
 
 
 class SystemMessage:

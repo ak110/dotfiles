@@ -7,14 +7,13 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import manager, retained_results, status_file, status_results
+from agent_toolkit._agents_server import manager, retained_results, status_file
 from agent_toolkit._agents_server.shared_roots import StatusFileIdentity
 from agent_toolkit._atk import config
-from agent_toolkit._common import session_registry, unavailable_candidates
-from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._common import unavailable_candidates
 
 
-@pytest.mark.parametrize("operation", ["activate", "claim", "notices", "candidates", "registry"])
+@pytest.mark.parametrize("operation", ["activate", "claim", "candidates"])
 @pytest.mark.parametrize("wait_kind", ["lock", "event", "join", "io"])
 @pytest.mark.asyncio
 async def test_blocking_waits_do_not_stall_event_loop(
@@ -40,9 +39,7 @@ async def test_blocking_waits_do_not_stall_event_loop(
         else:
             release.wait()
         observed.append(progressed.is_set() and threading.get_ident() != loop_thread)
-        if operation == "registry":
-            return session_registry.SessionResolution(session_registry.Resolution.MISSING)
-        return None if operation == "claim" else ([] if operation == "notices" else {})
+        return None if operation == "claim" else {}
 
     def controller() -> None:
         if entered.wait():
@@ -67,20 +64,12 @@ async def test_blocking_waits_do_not_stall_event_loop(
             elif operation == "claim":
                 monkeypatch.setattr(retained_results, "_oldest_owned", blocking)
                 await writer.take_result_async("child", collector="test")
-            elif operation == "notices":
-                monkeypatch.setattr(status_results, "read_notices", blocking)
-                await writer.take_notices_async("child")
-            elif operation == "candidates":
+            else:
                 monkeypatch.setattr(
                     config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", None, None)]
                 )
                 monkeypatch.setattr(unavailable_candidates, "load_unavailable_candidates", blocking)
                 await server._resolve_start_candidates("plan", launch_kind="delegate")  # noqa: SLF001
-            else:
-                monkeypatch.setattr(session_registry, "resolve", blocking)
-                with pytest.raises(ActionableError, match="unknown session: a0278936") as raised:
-                    await server.show_session("a0278936-c56f-4a22-9f34-2a5683019a57")
-                assert "no agents_server on this host has a record" in str(raised.value)
             await heartbeat_task
             assert observed == [True]
         finally:

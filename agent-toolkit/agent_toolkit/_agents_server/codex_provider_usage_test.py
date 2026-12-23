@@ -7,7 +7,7 @@ import json
 import pytest
 
 from agent_toolkit._agents_server import manager, state, turn_state
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing import limit_policies, manager_conversation
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
     backend_with_client,
@@ -147,5 +147,5 @@ async def test_provider_recovery_delivery_failure_publishes_original_result(monk
         monkeypatch.setattr(owner, "_send_with_resources", unavailable)
         await owner._advance_child_session_wait(session)
         assert session.result_available and not session.codex_provider_resume_pending
-        result = await owner.wait()
+        result = await manager_conversation.wait(owner)
         assert result["status"] == "failed" and result["agent_message"] == original["agent_message"]

@@ -216,7 +216,7 @@ async def test_turn_stopped_at_the_limit_continues_after_a_reset(tmp_path, monke
             ),
         )
         assert _count(client, "account/rateLimitResetCredit/consume") == 1
-        await owner._process_auto_resume(process_controls=False)
+        await owner._process_auto_resume()
         assert _count(client, "turn/start") == 2
         assert session.status == "running" and not session.result_available
 
@@ -390,7 +390,7 @@ async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, 
         if recovered:
             client.weekly_usage, client.weekly_resets_at = 0, scheduled + 4 * 86400
         earlier = set(backend._background_tasks)
-        await owner._process_auto_resume(process_controls=False)
+        await owner._process_auto_resume()
         (recheck,) = backend._background_tasks - earlier
         await recheck
         assert _count(client, "account/rateLimitResetCredit/consume") == 0
@@ -398,10 +398,10 @@ async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, 
         released = session.usage_limit_resume_at is not None and session.usage_limit_resume_at <= loop.time()
         assert released is recovered
         reads = _count(client, "account/rateLimits/read")
-        await owner._process_auto_resume(process_controls=False)
+        await owner._process_auto_resume()
         assert _count(client, "account/rateLimits/read") == reads, "照会は鮮度の間隔ごとに1回"
         if recovered:
-            await owner._process_auto_resume(process_controls=False)
+            await owner._process_auto_resume()
             assert _count(client, "turn/start") == 2
             assert session.status == "running"
 

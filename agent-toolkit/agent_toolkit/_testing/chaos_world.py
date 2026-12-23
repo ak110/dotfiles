@@ -183,8 +183,6 @@ class World:
                 "UV_CACHE_DIR": _host("uv", "cache", "dir"),
                 "UV_PYTHON_INSTALL_DIR": _host("uv", "python", "dir"),
                 **{f"AGENT_TOOLKIT_CONFIG_{stage}_MODEL": "codex:chaos/low" for stage in _STAGES},
-                # ほかの作業の負荷で起動が遅れても、場面の失敗と取り違えないようにする。  # pyfltr: allow-comment
-                "AGENT_TOOLKIT_SERVICE_READY_UNBOUNDED": "1",
                 "CHAOS_LOG": str(self.logs / "engine.jsonl"),
                 "CHAOS_FAULTS": str(self.faults),
             }

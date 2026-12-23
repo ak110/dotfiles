@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import launch_requests, manager_types, mcp_too
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import task_documents
+from agent_toolkit._testing import manager_conversation
 from agent_toolkit._testing.agents_server_support_backends import DelayedUnavailableBackend
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend
 
@@ -159,7 +160,7 @@ async def _carry_over_late_unavailability(
 ) -> AsyncGenerator[tuple[server_manager.AgentsServerManager, FakeBackend]]:
     """開始確認の上限後に候補が失敗した状態まで進め、利用できるbackendへ差し替える。"""
     async with _start_late_unavailability(monkeypatch, tmp_path, candidates) as (manager, _):
-        assert (await manager.wait())["status"] == "failed"
+        assert (await manager_conversation.wait(manager))["status"] == "failed"
         available = FakeBackend(manager.sessions, "codex")
         _install_backend(manager, "codex", available)
         yield manager, available

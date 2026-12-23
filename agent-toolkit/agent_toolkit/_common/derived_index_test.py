@@ -104,7 +104,7 @@ def test_code_version_covers_every_module_the_derivation_imports(
         path.write_bytes(original + b"\n# edited\n")
         assert _version(package, monkeypatch, module) != base, name
         path.write_bytes(original)
-    (package / "agent_toolkit" / "_agents_server" / "service_forward.py").write_text("# 無関係な編集\n", encoding="utf-8")
+    (package / "agent_toolkit" / "_agents_server" / "runner.py").write_text("# 無関係な編集\n", encoding="utf-8")
     assert _version(package, monkeypatch, module) == base
 
 
