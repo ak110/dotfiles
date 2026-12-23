@@ -62,13 +62,13 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
    process-loopのオーケストレーター（スーパーバイザーが起こす常駐のオーケストレーター）自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の処理が止まるため）。
    更新後のプラグインとMCPは、スーパーバイザーが配布物の更新で交代させた後任の会話で使う（[process-loopの設計記録](design-process-loop.md#配布物の更新による交代)）。
-   公開担当が反映後に`atk`で観測する時（公開後の確認のAWIなど）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
+   反映後に`atk`で観測する担当（公開担当と、公開後の確認のAWIの担当）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
    `~/dotfiles/bin/atk`（Windowsでは`~/dotfiles/bin/atk.cmd`）はcwdが同じリポジトリの別の作業ツリーならその作業ツリーへ転送するため、dotfilesの作業ツリーの外（ホームディレクトリなど）をcwdにして起動する。
    版の文字列は別の内容のcheckoutでも同じになりうるため、次をすべて観測の結果に残す。
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
-   `git -C ~/dotfiles rev-parse HEAD`が公開OIDと一致する。
+   `git -C ~/dotfiles rev-parse HEAD`が、公開担当の検収では公開OIDと一致し、公開後の確認では元のAWIの実装commitを含む（`git -C ~/dotfiles merge-base --is-ancestor <実装commit> HEAD`が終了0）。
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
-   HEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
+   公開担当の検収でHEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。
    照会に失敗しただけのサービスは外さない。
