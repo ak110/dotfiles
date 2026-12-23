@@ -43,6 +43,10 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
     return _install(client)
 
 
+def is_installed() -> bool:
+    return codex_runtime.find_standalone_launcher() is not None
+
+
 def is_usable() -> bool:
     return setup_cli_common.is_usable(codex_runtime.find_standalone_launcher(), tag="codex")
 

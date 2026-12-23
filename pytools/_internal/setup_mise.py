@@ -96,10 +96,33 @@ def update() -> post_apply_outcome.PostApplyOutcome:
         return post_apply_outcome.PostApplyOutcome()
     setup_mise_tools.restore_shipped_lock()
     try:
-        return post_apply_outcome.PostApplyOutcome(changed=_maintain(mise_bin))
+        changed = _maintain(mise_bin)
     finally:
         with common.deadline(None):
             setup_mise_tools.keep_installed_versions(mise_bin)
+    return post_apply_outcome.PostApplyOutcome(changed=changed, notices=working_tree_notices())
+
+
+def working_tree_notices() -> tuple[post_apply_outcome.PostApplyNotice, ...]:
+    """dotfilesの作業ツリーの設定だけが選び、更新が済むまで起動しないツールを伝える。  pyfltr: allow-comment
+
+    作業ツリーのlockはGitで管理するため、導入済みの版へ替えない。
+    """
+    mise_bin = find_mise_binary()
+    names = () if mise_bin is None else setup_mise_tools.unusable_working_tree_tools(mise_bin)
+    if not names:
+        return ()
+    return (
+        post_apply_outcome.PostApplyNotice(
+            f"dotfilesの作業ツリーの中でmiseから使う開発用のツール（{'、'.join(names)}）は、新しい版が未導入のため起動しない。"
+            "次回の`update-dotfiles`で導入する。",
+            warning=False,
+        ),
+    )
+
+
+def is_installed() -> bool:
+    return find_mise_binary() is not None
 
 
 def is_usable() -> bool:

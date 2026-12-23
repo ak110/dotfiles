@@ -37,16 +37,18 @@ def _launcher_path() -> Path:
     return Path.home() / ".local" / "bin" / "agy"
 
 
+def is_installed() -> bool:
+    return _launcher_path().is_file()
+
+
 def is_usable() -> bool:
     return setup_cli_common.is_usable(_launcher_path(), tag=_TAG)
 
 
 def update() -> post_apply_outcome.PostApplyOutcome:
-    """Windowsで導入済みの時だけ、`agy update`で更新する。  pyfltr: allow-comment"""
-    launcher = _launcher_path()
-    if not dotfiles_mode.is_minimal() and sys.platform == "win32":
-        if launcher.is_file():
-            _update(launcher)
+    """導入済みの時だけ、`agy update`で更新する。  pyfltr: allow-comment"""
+    if not dotfiles_mode.is_minimal() and is_installed():
+        _update(_launcher_path())
     return post_apply_outcome.PostApplyOutcome()
 
 

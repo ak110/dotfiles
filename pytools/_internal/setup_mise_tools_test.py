@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from pytools._internal import common, setup_mise_tools
+from pytools._internal import common, prune_installation, setup_mise_tools
 from pytools._internal import setup_mise as _setup_mise
 from pytools._internal.setup_mise_test_helpers import (
     _EXPECTED_ENV_OVERRIDES,
@@ -651,3 +651,51 @@ specifiers = ["6"]
         _setup_mise.update()
     assert seen == [shipped]
     assert lock.read_text(encoding="utf-8") == held
+
+
+@pytest.mark.parametrize("current_place", ["home", "working-tree"])
+@pytest.mark.parametrize("stage", ["update", "after-update"])
+def test_prune_keeps_the_only_usable_versions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mise_stub: _MiseSubprocessStub, current_place: str, stage: str
+) -> None:
+    """設定が選ぶ版が未導入なら、更新の中でも後でも、古い版を整理しない。  pyfltr: allow-comment"""
+    root = tmp_path / "dotfiles"
+    root.mkdir()
+    (root / "mise.toml").write_text("[tools]\n", encoding="utf-8")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(common, "find_dotfiles_root", lambda: root)
+    outdated = {"shfmt": [{"version": "3.14.1", "installed": False}]}
+    installed = {"jq": [{"version": "1.8.2"}], "shfmt": [{"version": "3.12.0"}]}
+
+    def current(_cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        place = "home" if mise_stub.records[-1]["cwd"] == tmp_path else "working-tree"
+        return _ls_response({"jq": [{"version": "1.8.2", "installed": True}]} | (outdated if place == current_place else {}))
+
+    mise_stub.handlers[("ls", "--current", "--json")] = current
+    mise_stub.handlers[("ls", "--installed", "--json")] = _ls_response(installed)
+    mise_stub.handlers[("install",)] = _completed(returncode=1, stderr="通信の失敗")
+
+    if stage == "update":
+        notices = _setup_mise.update().notices
+        assert ["shfmt" in notice.message for notice in notices] == ([True] if current_place == "working-tree" else [])
+    else:
+        assert prune_installation._remove_installation().failure is None  # noqa: SLF001
+    prunes = [record["args"] for record in mise_stub.calls_for("prune")]
+    assert prunes == [["prune", "-y", "--tools", "jq"]]
+
+    outdated.clear()
+    mise_stub.records.clear()
+    if stage == "update":
+        _setup_mise.update()
+    else:
+        prune_installation._remove_installation()  # noqa: SLF001
+    assert [record["args"] for record in mise_stub.calls_for("prune")] == [["prune", "-y"]]
+
+
+def test_prune_is_skipped_when_selected_versions_are_unknown(
+    mise_stub: _MiseSubprocessStub, caplog: pytest.LogCaptureFixture
+) -> None:
+    mise_stub.handlers[("ls", "--current", "--json")] = _completed(returncode=1)
+    _setup_mise.update()
+    assert not mise_stub.calls_for("prune")
+    assert "使わない版を残した" in caplog.text

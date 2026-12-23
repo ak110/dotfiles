@@ -70,6 +70,7 @@ class TestDefaultSteps:
         "Windowsレジストリ設定",
         "SendTo ショートカット (Windows)",
         "メディアリモコン自動起動 (Windows/media_remote)",
+        "Antigravity CLI の更新",
         "Git の更新 (Windows)",
         "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
         "ユーザー PATH 整理 (Windows)",
@@ -155,7 +156,8 @@ class TestDefaultSteps:
             "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
             "ユーザー PATH 整理 (Windows)",
         ]
-        assert after == [*self._UPDATE_STEPS, *(windows_only if platform == "win32" else [])]
+        updates = [step for step in self._UPDATE_STEPS if platform == "win32" or step not in self._WINDOWS_STEPS]
+        assert after == [*updates, *(windows_only if platform == "win32" else [])]
 
     def test_platform_declarations(self) -> None:
         steps = post_apply.DEFAULT_STEPS  # noqa: SLF001

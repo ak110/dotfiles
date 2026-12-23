@@ -216,6 +216,43 @@ def _list_tools(mise_bin: Path, options: list[str], cwd: Path | None) -> dict[st
     }
 
 
+def _dotfiles_config_directory() -> Path | None:
+    root = common.find_dotfiles_root()
+    return root if root is not None and not dotfiles_mode.is_minimal() and (root / "mise.toml").is_file() else None
+
+
+def unusable_working_tree_tools(mise_bin: Path) -> tuple[str, ...]:
+    root = _dotfiles_config_directory()
+    missing = missing_tools(mise_bin, cwd=root) if root is not None else None
+    return tuple(missing.outdated) if missing is not None else ()
+
+
+def prune_arguments(mise_bin: Path, *, tools: tuple[str, ...] | None = None) -> list[str] | None:
+    """使わない版を消す`mise`の引数を返す。設定が選ぶ版を確かめられない時は`None`を返す。  pyfltr: allow-comment
+
+    設定が選ぶ版が未導入のツールは、`mise prune`が「使わない版」とみなす古い版しか使えないため、対象から外す。
+    `tools`は対象をそのツールに限る。
+    """
+    kept: set[str] = set()
+    for directory in (Path.home(), _dotfiles_config_directory()):
+        if directory is None:
+            continue
+        missing = missing_tools(mise_bin, cwd=directory)
+        if missing is None:
+            return None
+        kept |= missing.outdated.keys()
+    if kept:
+        if tools is None:
+            installed = _list_tools(mise_bin, ["--installed"], Path.home())
+            if installed is None:
+                return None
+            tools = tuple(installed)
+        tools = tuple(name for name in tools if name not in kept)
+    if tools is None:
+        return ["prune", "-y"]
+    return ["prune", "-y", "--tools", *tools] if tools else ["prune", "-y", "--configs"]
+
+
 def _global_lock_path() -> Path:
     return Path.home() / ".config" / "mise" / "mise.lock"
 
@@ -589,11 +626,17 @@ def _owning_tool(directory: Path, installs: dict[Path, tuple[str, str]]) -> tupl
 
 
 def ensure_orphan_shims_removed(mise_bin: Path, *, prune_tools: tuple[str, ...] | None = None) -> bool:
-    arguments = ["prune", "-y"]
+    arguments = prune_arguments(mise_bin, tools=prune_tools)
+    if arguments is None:
+        setup_mise_common.logger.warning(
+            log_format.format_status(
+                "mise", "設定が選ぶ版を確かめられないため、使わない版を残した（処理は継続した）。`update-dotfiles`を再実行する"
+            )
+        )
+        return False
     operation = "`prune -y` "
     next_action = f"`mise prune -y`を手動実行する。{_MISE_REPORT_FALLBACK}"
     if prune_tools is not None:
-        arguments.extend(("--tools", *prune_tools) if prune_tools else ("--configs",))
         operation = "gcloudを除いた整理"
         next_action = "導入済みのgcloudを残すには対象を限定しない整理を行わず、次回の通常更新で再試行する。"
     prune = setup_mise_common.run_mise(mise_bin, arguments, timeout=setup_mise_common.MISE_INSTALL_TIMEOUT)

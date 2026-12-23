@@ -31,9 +31,10 @@ mise経由で導入される一部ツール（`jq`・`actionlint`・`pinact`な�
 
 ## 回線が遅い時のツールの更新
 
-`update-dotfiles`は、プラグインと設定を反映した後に導入済みのツール（Codex・Claude Code・Antigravity・HerdrのCLI、miseとmiseが管理するツール）を更新する。
+`update-dotfiles`は、プラグインと設定を反映した後に導入済みのツール（Codex・Claude Code・HerdrのCLI、miseとmiseが管理するツール。WindowsではAntigravity CLIとGit for Windowsも）を更新する。
 時間内に終わらない更新は途中で止め、最後に「時間内に終わらないため更新を見送ったツール」として名前を示す。
 見送ったツールは今の版のまま使え、次回の`update-dotfiles`で更新する（見送りだけなら成功で終わる）。
+dotfilesの作業ツリーの中でmiseから使う開発用のツールだけは、新しい版を導入するまで起動しないことがあり、その時は名前を示す。
 
 ## Antigravity CLI
 

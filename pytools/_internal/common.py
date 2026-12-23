@@ -259,6 +259,10 @@ def deadline(at: float | None) -> Generator[None]:
         _deadline.reset(token)
 
 
+def current_deadline() -> float | None:
+    return _deadline.get()
+
+
 def check_deadline() -> None:
     limit = _deadline.get()
     if limit is not None and time.monotonic() >= limit:

@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import traceback
+import types
 from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
@@ -267,36 +268,49 @@ def _update_deadline() -> float | None:
     return time.monotonic() + float(value) - time.time() - _AFTER_UPDATES_SECONDS
 
 
-def _run_update(
-    target: str, update: Callable[[], post_apply_outcome.PostApplyOutcome], is_usable: Callable[[], bool]
-) -> post_apply_outcome.PostApplyOutcome:
-    """導入済みのツールを期限まで更新し、終わらなければ次回へ見送る。  pyfltr: allow-comment"""
+def _no_notices() -> tuple[post_apply_outcome.PostApplyNotice, ...]:
+    return ()
+
+
+@dataclass(frozen=True)
+class _Update:
+    """期限までに終わらなければ次回へ見送る、導入済みのツールの更新。  pyfltr: allow-comment"""
+
+    target: str
+    update: Callable[[], post_apply_outcome.PostApplyOutcome]
+    is_installed: Callable[[], bool]
+    is_usable: Callable[[], bool]
+    postponed_notices: Callable[[], tuple[post_apply_outcome.PostApplyNotice, ...]] = _no_notices
+    """見送った時だけ添える、使えない範囲の案内。  pyfltr: allow-comment"""
+
+
+def _run_update(spec: _Update) -> post_apply_outcome.PostApplyOutcome:
+    installed = spec.is_installed()
     started = False
     try:
         with common.deadline(_update_deadline()):
             started = True
-            return update()
+            return spec.update()
     except common.DeadlineError:
-        if started and not is_usable():
+        if not installed:
+            return post_apply_outcome.PostApplyOutcome()
+        if started and not spec.is_usable():
             return post_apply_outcome.PostApplyOutcome(
-                failure=f"時間内に終わらず更新を止めた後、{target}を使えることを確かめられない",
+                failure=f"時間内に終わらず更新を止めた後、{spec.target}を使えることを確かめられない",
                 next_action="通信が安定してから`update-dotfiles`を再実行する",
             )
-    logger.info("    時間内に終わらないため、%sの更新を次回へ見送った", target)
-    return post_apply_outcome.PostApplyOutcome(postponed=target)
+    logger.info("    時間内に終わらないため、%sの更新を次回へ見送った", spec.target)
+    return post_apply_outcome.PostApplyOutcome(postponed=spec.target, notices=spec.postponed_notices())
 
 
-def _update_step(
-    name: str,
-    target: str,
-    update: Callable[[], post_apply_outcome.PostApplyOutcome],
-    is_usable: Callable[[], bool],
-    *,
-    full_only: bool = True,
-) -> _StepSpec:
+def _update_step(name: str, spec: _Update, *, platforms: tuple[str, ...] = (), full_only: bool = True) -> _StepSpec:
     return _StepSpec(
-        name, functools.partial(_run_update, target, update, is_usable), after_all_preceding=True, full_only=full_only
+        name, functools.partial(_run_update, spec), after_all_preceding=True, platforms=platforms, full_only=full_only
     )
+
+
+def _cli_update(target: str, module: types.ModuleType) -> _Update:
+    return _Update(target, module.update, module.is_installed, module.is_usable)
 
 
 _WINDOWS = ("win32",)
@@ -414,17 +428,29 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("dotfilesプラグインの反映", apply_dotfiles_plugins.run, after_all_preceding=True),
     # 導入済みのツールの更新は、回線が遅い日にも上の工程が終わるよう、最後に1つずつ期限付きで行う。  pyfltr: allow-comment
     # 1つずつ行うのは、npmとmiseの管理領域を同時に書き換えないためである。  pyfltr: allow-comment
-    _update_step(_CODEX_CLI_UPDATE, "Codex CLI", setup_codex_cli.update, setup_codex_cli.is_usable),
-    _update_step("Claude Code CLI の更新", "Claude Code CLI", setup_claude_cli.update, setup_claude_cli.is_usable),
-    _update_step("Antigravity CLI の更新", "Antigravity CLI", setup_agy_cli.update, setup_agy_cli.is_usable),
-    _update_step("Herdr CLI の更新", "Herdr CLI", setup_herdr_cli.update, setup_herdr_cli.is_usable),
-    _update_step(_MISE_UPDATE, "miseとmiseが管理するツール", setup_mise.update, setup_mise.is_usable, full_only=False),
+    _update_step(_CODEX_CLI_UPDATE, _cli_update("Codex CLI", setup_codex_cli)),
+    _update_step("Claude Code CLI の更新", _cli_update("Claude Code CLI", setup_claude_cli)),
+    # Linuxの更新は、Antigravity CLI自身が行う。  pyfltr: allow-comment
+    _update_step("Antigravity CLI の更新", _cli_update("Antigravity CLI", setup_agy_cli), platforms=_WINDOWS),
+    _update_step("Herdr CLI の更新", _cli_update("Herdr CLI", setup_herdr_cli)),
+    _update_step(
+        _MISE_UPDATE,
+        replace(_cli_update("miseとmiseが管理するツール", setup_mise), postponed_notices=setup_mise.working_tree_notices),
+        full_only=False,
+    ),
     # 作業ツリーのlockが指す版のprekを使う。  pyfltr: allow-comment
     _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE_UPDATE,)),
     # codex deleteは稼働中のCodexと数えられるため、稼働判定を使うplugin工程とCLIの更新の後に起動する。 pyfltr: allow-comment
     _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_PLUGIN, _CODEX_CLI_UPDATE), full_only=True),
     # Gitを使う他の工程が全て終わってから更新する。  pyfltr: allow-comment
-    _StepSpec("Git の更新 (Windows)", setup_git_windows.run, after_all_preceding=True, platforms=_WINDOWS),
+    # 確認の後に動くGitのインストーラーは管理者の権限を持つため、  pyfltr: allow-comment
+    # 期限で`winget`を止めても、そのまま終わりうる。  pyfltr: allow-comment
+    _update_step(
+        "Git の更新 (Windows)",
+        _Update("Git for Windows", setup_git_windows.run, setup_git_windows.is_installed, setup_git_windows.is_usable),
+        platforms=_WINDOWS,
+        full_only=False,
+    ),
     # bootstrapが止めたタスクを、miseの更新（mise.exeの`winget upgrade`）を含む他の工程の後に再開する。  pyfltr: allow-comment
     _StepSpec(
         "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",

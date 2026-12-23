@@ -31,6 +31,10 @@ def _launcher_path() -> Path:
     return Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
 
 
+def is_installed() -> bool:
+    return _launcher_path().is_file()
+
+
 def is_usable() -> bool:
     return setup_cli_common.is_usable(_launcher_path(), tag="claude")
 
