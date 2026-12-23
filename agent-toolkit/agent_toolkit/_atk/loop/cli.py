@@ -200,7 +200,7 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     if state.get("orchestrator") or state.get("pending_handoff"):
         status, entry = orchestrator_status.session_state(state)
         usage_wait = None if entry is None else orchestrator_status.usage_wait(entry)
-        print(orchestrator_line(state, status, usage_wait))
+        print(orchestrator_line(state, status, usage_wait, supervised=running))
         if (line := handoff_request_line(directory, state)) is not None:
             print(line)
     if state.get("audit_deferred_to") or isinstance(state.get("audit_started_at"), (int, float)):
@@ -210,8 +210,9 @@ def print_status(private_notes: pathlib.Path | None = None, *, local: bool = Fal
     try:
         stopped = json.loads((directory / "stopped.json").read_text(encoding="utf-8"))
         if isinstance(resume := stopped.get("resume_at"), (int, float)):
-            resume_text = display_time.format_display_time(resume)
-            print(f"オーケストレーターの起動を休止中: {stopped.get('detail')}（{resume_text}に再び試す）")
+            if running:
+                resume_text = display_time.format_display_time(resume)
+                print(f"オーケストレーターの起動を休止中: {stopped.get('detail')}（{resume_text}に再び試す）")
         else:
             print(f"止まった理由: {stopped.get('detail')}")
     except OSError, ValueError, AttributeError:
@@ -289,7 +290,9 @@ def audit_status_line(state: dict[str, Any], directory: pathlib.Path) -> str:
     return f"監査役: {running}（{'、'.join(parts)}）"
 
 
-def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str | None = None) -> str:
+def orchestrator_line(
+    state: dict[str, Any], status: str | None, usage_wait: str | None = None, *, supervised: bool = True
+) -> str:
     """オーケストレーターが動いているか、動いていなければ待っている理由と次に起動を試す時刻を1行で示す。  pyfltr: allow-comment
 
     交代の途中や起動の待ちでは、記録上のオーケストレーターの会話が終わっていても後任はまだいない。
@@ -302,6 +305,8 @@ def orchestrator_line(state: dict[str, Any], status: str | None, usage_wait: str
         return f"オーケストレーター: {name}、{usage_wait}"
     if phase == "動作中":
         return f"オーケストレーター: {name}、動作中（turnを実行中）"
+    if not supervised and phase is not None:
+        return f"オーケストレーター: 動いていない（スーパーバイザーが停止中）。直前のセッション: {name}"
     if phase == "起動待ち":
         return f"オーケストレーター: 動いていない（{'。'.join(waits)}）。直前のセッション: {name}"
     if phase == "待機中" and status is not None:

@@ -233,6 +233,25 @@ def test_status_shows_when_a_waiting_orchestrator_resumes(monkeypatch: pytest.Mo
     assert "turnを実行中" not in line
 
 
+@pytest.mark.parametrize("wait", [{}, {"failure_pause_until": 1_800_000_000.0}], ids=["idle", "paused"])
+def test_status_of_a_stopped_supervisor_promises_no_next_launch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wait: dict[str, float]
+) -> None:
+    """止まったスーパーバイザーの記録に残る再開の予定を、これから起きることとして示さない。  pyfltr: allow-comment"""
+    _status(tmp_path, monkeypatch, running=False, answers={})
+    monkeypatch.setattr(state_file, "read", lambda _directory: {**_ORCHESTRATOR, **wait})
+    monkeypatch.setattr(orchestrator_status, "session_state", lambda _state: ("completed", {"status": "completed"}))
+    (tmp_path / "stopped.json").write_text(
+        json.dumps({"at": 1, "detail": "起動できない", "resume_at": 1_800_000_000.0}), encoding="utf-8"
+    )
+
+    cli.print_status(local=True)
+
+    output = capsys.readouterr().out
+    assert "オーケストレーター: 動いていない（スーパーバイザーが停止中）。直前のセッション: orch-1（第344世代）" in output
+    assert not any(promise in output for promise in ("に再び試す", "再開する", "休止中"))
+
+
 def test_status_shows_the_launch_wait_of_an_ended_orchestrator(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
