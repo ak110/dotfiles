@@ -96,7 +96,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
    `invalid.md`はUTF-8として読めず警告付きで一覧から除かれるので残す。
    終了コード0で、`example.test/team/alpha`宛てのWIが`"ready":true`で出る。
 
-手動の起動は`timeout <秒> uv run ...`で包んで背景で起動し、同じシェルで直後に`$!`でその`timeout`のPIDを控える。
+手動の起動は`env -u PYTHONPATH timeout <秒> uv run ...`で包んで背景で起動し（委譲先の`PYTHONPATH`は、作業ツリーでなく導入済みの版を指す）、同じシェルで直後に`$!`でその`timeout`のPIDを控える。
 止める前に`ps`でそのPIDの子孫（`uv`、`python`、`--isolated-child`付きの`python`）のPIDも控え、`timeout`のPIDだけへ`kill`を送り、控えた全PIDが終わったことを確かめてから一時領域を回収する。
 パターン一致の`pkill`・`killall`はhookが遮断する。
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。

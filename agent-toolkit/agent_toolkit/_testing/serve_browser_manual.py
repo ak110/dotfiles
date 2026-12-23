@@ -75,6 +75,16 @@ def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]
 _BROWSER_SUPPORT_MODULE = "agent_toolkit._testing.serve_browser_manual"
 
 
+def _other_checkout(cwd: Path) -> Path | None:
+    """作業ツリーと別の場所の`agent_toolkit`を読み込んでいれば、その場所を返す。
+
+    委譲先の`PYTHONPATH`は導入済みの版を指すため、そのままでは変更前の画面を配信する。  pyfltr: allow-comment
+    """
+    loaded = Path(__file__).resolve().parents[1]
+    here = cwd / "agent-toolkit" / "agent_toolkit"
+    return loaded if here.is_dir() and here.resolve() != loaded else None
+
+
 def _manual_browser_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="隔離した子プロセスでブラウザーの手動確認を起動する。")
     parser.add_argument("mode", choices=("cli", "fixture", "atk"))
@@ -83,6 +93,8 @@ def _manual_browser_main(argv: list[str]) -> int:
     parser.add_argument("--isolated-child", action="store_true", help=argparse.SUPPRESS)
     split = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_args(argv[:split])
+    if (loaded := _other_checkout(Path.cwd())) is not None:
+        parser.error(f"作業ツリーと別の版を読み込んでいる: {loaded}。`env -u PYTHONPATH uv run ...`で起動し直す")
     root = args.root.resolve()
     marker = root / ".manual-cli"
     if args.mode == "atk":
