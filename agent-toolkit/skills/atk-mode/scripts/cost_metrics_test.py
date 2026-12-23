@@ -290,10 +290,15 @@ def test_adoption_counts_rename_into_adopted(dataset: tuple[Path, Path, Path], c
     source.write_text("---\ntype: awi\n---\n# 採用の移動\n", encoding="utf-8")
     _commit(repo, "2026-10-06T13:00:00Z")
     source.rename(repo / "adopted/moved.md")
-    (repo / "adopted/merge.md").write_text("---\ntype: awi\nmerge_branch: work\n---\n# 取り込み\n", encoding="utf-8")
+    for name, extra in {
+        "origin": "depends_on: [topic.md]",
+        "topic": "source: implement\nmerge_branch: bundle",
+        "solo": "source: implement\nmerge_branch: solo",
+    }.items():
+        (repo / f"adopted/{name}.md").write_text(f"---\ntype: awi\n{extra}\n---\n# 採用\n", encoding="utf-8")
     _commit(repo, "2026-10-07T13:00:00Z")
     week = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")[0]
-    assert week["adopted_awi_count"] == 2
+    assert week["adopted_awi_count"] == 4
 
 
 def test_current_adoption_ignores_migration_and_body_edits(
