@@ -48,6 +48,18 @@ def test_git_find_big_lists_objects_from_any_directory(tmp_path: pathlib.Path, p
 
 
 @_POSIX
+def test_countfiles_follows_given_link_and_reports_missing_path(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real/a").touch()
+    (tmp_path / "link").symlink_to("real")
+    result = _run("countfiles", "link", "real", cwd=tmp_path)
+    assert (result.returncode, result.stdout) == (0, "link: 1\nreal: 1\n")
+    result = _run("countfiles", "missing", "real", cwd=tmp_path)
+    assert (result.returncode, result.stdout) == (1, "real: 1\n")
+    assert "missing" in result.stderr
+
+
+@_POSIX
 @pytest.mark.parametrize(
     "url",
     [
