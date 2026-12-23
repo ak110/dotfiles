@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import pathlib
 import time
@@ -343,10 +344,10 @@ def test_background_wait_reads_same_size_rewrite_in_coarse_timestamp_window(
     monkeypatch.setattr(wait_output_tracking, "time", SimpleNamespace(time_ns=lambda: second))
 
     output.write_text('{"session_id":"first-child","status":"completed"}\n', encoding="utf-8")
-    wait_output_tracking.consume_agents_wait_background_outputs(session)
+    asyncio.run(wait_output_tracking.consume_agents_wait_background_outputs_async(session))
     assert session.live_child_session_ids == {"other-child"}
     output.write_text('{"session_id":"other-child","status":"completed"}\n', encoding="utf-8")
-    wait_output_tracking.consume_agents_wait_background_outputs(session)
+    asyncio.run(wait_output_tracking.consume_agents_wait_background_outputs_async(session))
     assert not session.live_child_session_ids
 
 

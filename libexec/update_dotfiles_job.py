@@ -31,10 +31,6 @@ from update_stopped_services import resume as resume_stopped_services  # noqa: E
 
 _TIMEOUT = 7200
 _RETENTION = 7 * 24 * 60 * 60
-_WARNING = (
-    "uvの自己更新に失敗しました。既存のuvでdotfiles更新を実行し、次回のupdate-dotfiles起動時に自己更新を再試行します。"
-    "対応不要（dotfilesの更新処理は継続しました）。"
-)
 
 
 def state_root(platform: str = sys.platform) -> pathlib.Path:

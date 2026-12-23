@@ -599,12 +599,6 @@ def build_dotfiles_candidate_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="dotfilesのローカル作業ツリーのパス（省略時は~/dotfiles）",
     )
-    parser.add_argument("--no-fetch", action="store_true", help="git fetchを省略して手元の追跡refから選定する")
-    parser.add_argument(
-        "--no-versions",
-        action="store_true",
-        help="atk serve versionsによる現行配布物との比較を省略する（省略時、候補があれば状態はupdateになる）",
-    )
     parser.add_argument("--json", action="store_true", help="機械可読なJSONで出力する")
 
 
@@ -614,11 +608,7 @@ def cmd_dotfiles_candidate(args: argparse.Namespace) -> int:
     from agent_toolkit._common import storage_locations  # noqa: PLC0415
 
     repo = (args.repo or (storage_locations.home() / "dotfiles")).expanduser()
-    result = dotfiles_update.select_candidate(
-        repo,
-        fetch=not args.no_fetch,
-        check_versions=not args.no_versions,
-    )
+    result = dotfiles_update.select_candidate(repo)
     if args.json:
         print(
             json.dumps(

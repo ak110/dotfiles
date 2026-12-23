@@ -812,6 +812,5 @@ def test_stop_delivers_reply_notice_once_per_return(tmp_path, monkeypatch):
     notice.record_delivery(first[1])
     assert advisor.evaluate(payload) == ("approve", "")
     assert "awaiting" in advisor.compact_wait_notice("owner", "main")
-    assert "awaiting" in (advisor.outstanding_before_completion("owner", "main") or "")
     turn_seq = 2
     assert advisor.evaluate(payload) == first

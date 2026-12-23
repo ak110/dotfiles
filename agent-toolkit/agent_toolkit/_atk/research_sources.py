@@ -327,6 +327,7 @@ _X_POST = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 _ZENN_ARTICLE = re.compile(r"https?://zenn\.dev/([a-z0-9_-]+)/(?:articles|books)/([a-z0-9_-]+)", re.IGNORECASE | re.ASCII)
+_MAX_CANDIDATES = 10
 _NORM_PATHS = (
     "AGENTS.md",
     "CLAUDE.md",
@@ -352,12 +353,8 @@ def _norm_paths(registered: config_repositories.Repositories) -> Iterator[tuple[
             yield from ((root, root / path) for path in result.stdout.split("\0") if path.endswith(".md"))
 
 
-def _reference_texts(notes: pathlib.Path, registered: config_repositories.Repositories, *, year: int | None) -> Iterator[str]:
-    wi_paths = (
-        (notes, path)
-        for path in layout.iter_entry_paths(notes)
-        if year is None or path.relative_to(notes).parts[0] == str(year)
-    )
+def _reference_texts(notes: pathlib.Path, registered: config_repositories.Repositories) -> Iterator[str]:
+    wi_paths = ((notes, path) for path in layout.iter_entry_paths(notes))
     for root, path in itertools.chain(wi_paths, _norm_paths(registered)):
         if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root):
             continue
@@ -371,9 +368,7 @@ def _reference_texts(notes: pathlib.Path, registered: config_repositories.Reposi
             yield text
 
 
-def subscription_candidates(
-    texts: Iterable[str], accounts: tuple[str, ...] = (), *, limit: int | None = 10
-) -> list[SubscriptionCandidate]:
+def subscription_candidates(texts: Iterable[str], accounts: tuple[str, ...]) -> list[SubscriptionCandidate]:
     already = research_subscriptions.account_identities(accounts)
     documents: Counter[tuple[Literal["x", "zenn"], str]] = Counter()
     references: dict[tuple[Literal["x", "zenn"], str], set[str]] = defaultdict(set)
@@ -394,23 +389,18 @@ def subscription_candidates(
             "references": len(references[source, author]),
             "documents": documents[source, author],
         }
-        for source, author in ranked[:limit]
+        for source, author in ranked[:_MAX_CANDIDATES]
     ]
 
 
 def subscription_evidence(
     registered: config_repositories.Repositories,
-    *,
-    year: int | None = None,
-    limit: int | None = 10,
-    include_subscribed: bool = False,
 ) -> tuple[research_subscriptions.Subscriptions, list[SubscriptionCandidate]]:
     notes = research_subscriptions.root()
     with sync.repo_lock(notes):
         sync.pull_with_recent_reuse(notes)
         subscriptions = research_subscriptions.read(notes)
-        accounts = () if include_subscribed else subscriptions.get("accounts", ())
-        return subscriptions, subscription_candidates(_reference_texts(notes, registered, year=year), accounts, limit=limit)
+        return subscriptions, subscription_candidates(_reference_texts(notes, registered), subscriptions.get("accounts", ()))
 
 
 def select_x_sources(

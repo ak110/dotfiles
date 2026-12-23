@@ -281,9 +281,7 @@ def _check_selected_candidate(
 def select_candidate(
     repo: pathlib.Path,
     *,
-    fetch: bool = True,
     run: CommandRunner = _default_run,
-    check_versions: bool = True,
     version_probe: VersionProbe = _versions_up_to_date,
 ) -> CandidateResult:
     """追跡系統の検収済み公開候補の完全OIDを選び、現行配布物より新しいかを返す。  pyfltr: allow-comment"""
@@ -294,11 +292,10 @@ def select_candidate(
     remote_name, _, branch = upstream.partition("/")
     if not remote_name or not branch:
         return CandidateResult("error", reason=f"追跡refの形式が不正: {upstream}")
-    if fetch:
-        fetched = run(["git", "fetch", remote_name, branch], repo, _COMMAND_TIMEOUT)
-        if fetched.returncode != 0:
-            detail = _failure_output(fetched, f"終了コード{fetched.returncode}")
-            return CandidateResult("error", branch=branch, reason=f"git fetchに失敗: {detail}")
+    fetched = run(["git", "fetch", remote_name, branch], repo, _COMMAND_TIMEOUT)
+    if fetched.returncode != 0:
+        detail = _failure_output(fetched, f"終了コード{fetched.returncode}")
+        return CandidateResult("error", branch=branch, reason=f"git fetchに失敗: {detail}")
 
     if branch == "develop":
         slug = _github_repo_slug(repo, run)
@@ -312,9 +309,7 @@ def select_candidate(
 
     if candidate is None:
         return CandidateResult("no_candidate", branch=branch, reason=reason)
-    if check_versions:
-        return _check_selected_candidate(repo, candidate, branch, run, version_probe)
-    return CandidateResult("update", candidate=candidate, branch=branch)
+    return _check_selected_candidate(repo, candidate, branch, run, version_probe)
 
 
 def update_command() -> str | None:
@@ -345,7 +340,7 @@ def apply_update(
 
     `applied`は、前に版の一致を確かめた候補とする。今の版を照合できないだけなら、その候補の更新は繰り返さない。
     """
-    selected = select_candidate(repo, fetch=True, run=run, version_probe=version_probe)
+    selected = select_candidate(repo, run=run, version_probe=version_probe)
     if selected.status == "up_to_date":
         return UpdateResult("up_to_date", candidate=selected.candidate, branch=selected.branch, reason=selected.reason)
     if selected.status != "update" or selected.candidate is None or selected.branch is None:

@@ -113,10 +113,3 @@ def waiting_quota(
     failure = quota_failure.classify(waiting_error(monkeypatch, cwd, resets_at=resets_at), engine="claude")
     assert failure is not None and failure.waits
     return failure
-
-
-def rejecting_quota(monkeypatch: pytest.MonkeyPatch, cwd: pathlib.Path) -> quota_failure.Failure:
-    """待たない上限と残高不足だけの失敗（観測した形）の判定。  pyfltr: allow-comment"""
-    failure = quota_failure.classify(compound_error(monkeypatch, cwd), engine="claude")
-    assert failure is not None and not failure.waits
-    return failure

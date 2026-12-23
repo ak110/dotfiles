@@ -5,13 +5,10 @@
 """
 
 import argparse
-import logging
 import pathlib
 import sys
 
 from pytools._internal.cli import setup_logging
-
-logger = logging.getLogger(__name__)
 
 _HIVES = {
     "HKCR": "HKEY_CLASSES_ROOT",

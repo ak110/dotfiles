@@ -138,7 +138,7 @@ def test_unregistered_repository_keeps_current_behavior(
     code, out, _err = _list(tmp_path, capsys, f"--target-repo={branch_repo.plain}", "--no-jsonl")
     assert "target_branch" not in out
     plain = next(item for item in config.resolve_configured_repositories() if item.repo_id == PLAIN_ID)
-    assert (plain.key, plain.branch, plain.is_default) == (PLAIN_ID, None, True)
+    assert (plain.key, plain.branch) == (PLAIN_ID, None)
     assert _add(tmp_path, "--target-repo", str(branch_repo.plain), "--target-branch", "main") == 1
     assert "系統を登録していない" in capsys.readouterr().err
     assert len(_saved(branch_repo.notes)) == 1

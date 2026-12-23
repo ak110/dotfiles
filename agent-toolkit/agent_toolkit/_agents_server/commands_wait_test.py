@@ -28,18 +28,6 @@ from agent_toolkit._testing.agents_server_commands_support import _write_root_se
 from agent_toolkit._testing.agents_wait_support import _short_wait as _short_wait
 
 
-def _publish(results: pathlib.Path, session_id: str, **fields: Any) -> None:
-    results.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "status": "completed",
-        "turn_seq": 1,
-        "finalized_at": "2026-12-05T00:00:00+00:00",
-        "owner_status_file": "root.json",
-        **fields,
-    }
-    (results / f"{session_id}.json").write_text(json.dumps(payload), encoding="utf-8")
-
-
 def _summary(output: str) -> list[str]:
     return output.splitlines()
 

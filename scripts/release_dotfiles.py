@@ -29,7 +29,6 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._common.rejection import Check
 from agent_toolkit._git import release_content, remote
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 _BUMP_KINDS = ("patch", "minor", "major")
 _WI_LINE = re.compile(r"^WI:\s*(\S+)", re.MULTILINE)
 _LAUNCHER_DIR = "rust/atk-launcher"

@@ -6,16 +6,6 @@ from agent_toolkit._hooks import work_contract
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 
 
-def _denial_reason(captured) -> str:
-    assert not captured.err
-    response = json.loads(captured.out) if captured.out else {}
-    specific = response.get("hookSpecificOutput", {})
-    reason = specific.get("permissionDecisionReason", "")
-    if reason:
-        assert specific["permissionDecision"] == "deny"
-    return reason
-
-
 @pytest.fixture(autouse=True)
 def _existing_work_contract(tmp_path, monkeypatch):
     """個別チェックの通知契約を、作業契約を作成済みの状態で検証する。"""

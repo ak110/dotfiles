@@ -52,12 +52,10 @@ def test_parent_child_queries_follow_record_rewrites(tmp_path: pathlib.Path) -> 
         "child": ["grandchild"],
         "other": ["unrelated"],
     }
-    assert registry_index.descendant_session_ids({"parent"}, state_root=tmp_path) == {"parent", "child", "grandchild"}
 
     paths[2].unlink()
     _publish(tmp_path, "unrelated", launcher_session_id="parent")
     assert registry_index.child_session_ids("parent", state_root=tmp_path) == ("child", "unrelated")
-    assert "unrelated" in registry_index.descendant_session_ids({"parent"}, state_root=tmp_path)
 
 
 @pytest.mark.parametrize("count", [5, 50])

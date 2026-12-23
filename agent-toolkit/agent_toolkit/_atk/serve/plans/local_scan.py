@@ -22,8 +22,6 @@ from agent_toolkit._atk.serve.plans.roots import (
 )
 from agent_toolkit._plan import viewer_files as _viewer_files
 
-_STATIC_DIR = pathlib.Path(__file__).with_name("static")
-
 # リモート側で実行する短いPython bootstrap。組み立ての制約は`_atk_serve_remote`が定める。
 REMOTE_BOOTSTRAP = _atk_serve_remote.remote_bootstrap("atk_serve_plans_remote_helper.py")
 

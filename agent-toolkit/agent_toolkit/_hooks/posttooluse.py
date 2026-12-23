@@ -97,10 +97,6 @@ _HOOK_ID = "posttooluse"
 _llm_notice = _notice_formatter(_HOOK_ID)
 
 
-def _executable_name(token: str) -> str:
-    return token.replace("\\", "/").rsplit("/", 1)[-1]
-
-
 _EXAMPLE_WORDS = ("例えば", "たとえば", "例として", "その手の", "に限らず", "だけじゃない")
 
 

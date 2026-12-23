@@ -507,11 +507,6 @@ def resolve_available_catalog(
     return [candidate for _original, candidate in resolved], excluded
 
 
-def resolve_model_candidates(model_type: str, *, catalog: list[dict[str, Any]] | None = None) -> list[tuple[str, str, str]]:
-    """Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。"""
-    return resolve_catalog(parse_unresolved_model_candidates(model_type), catalog=catalog)
-
-
 _ACCOUNT_HELP = (
     "アカウントごとの値を読み書きする。`codex:<識別子>`か、そのキーのengineで直近に観測したアカウントを指す`current`。"
     "対象キー: " + "、".join(_config_settings.ACCOUNT_SETTING_ENGINE)

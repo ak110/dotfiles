@@ -24,8 +24,8 @@ def test_existing_repair_prevents_duplicate_request(tmp_path: pathlib.Path, repa
 def test_pending_count_filters_repositories(tmp_path: pathlib.Path) -> None:
     write_awi(tmp_path, "local.md")
     write_awi(tmp_path, "other.md", target_repo="github.com/example/other")
-    assert _wi_readiness.count_pending_entries(tmp_path, "github.com/example/repo") == 1
-    assert _wi_readiness.count_pending_entries(tmp_path) == 2
+    assert _wi_readiness.calculate_readiness(tmp_path, "github.com/example/repo").actionable_count == 1
+    assert _wi_readiness.calculate_readiness(tmp_path, None).actionable_count == 2
 
 
 @pytest.mark.parametrize("legacy", [False, True])

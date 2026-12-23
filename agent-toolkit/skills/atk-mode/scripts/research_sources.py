@@ -40,13 +40,6 @@ def main(argv: list[str] | None = None) -> int:
         metavar=("SOURCE", "REASON"),
         help="試しても読めなかった情報源と、試した操作・結果を回の保留へ加える。複数指定できる。",
     )
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument(
-        "--subscription-candidates",
-        action="store_true",
-        help="WIと規範で参照された発信者の全候補をX APIを呼ばずに集計する。",
-    )
-    group.add_argument("--candidate-year", type=int, metavar="YEAR", help="指定年のWIと規範から発信者の全候補を集計する。")
     for action, label in (("add", "追加"), ("remove", "削除")):
         for kind, subject in (("account", "Xアカウント"), ("query", "検索語")):
             parser.add_argument(
@@ -57,11 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     remove = {
         key: tuple(values) for key, values in (("accounts", args.remove_account), ("queries", args.remove_query)) if values
     }
-    audit = args.subscription_candidates or args.candidate_year is not None
-    if sum(map(bool, (audit, add or remove, args.mark_read or args.mark_unreadable))) > 1:
-        parser.error("候補の集計、購読の変更、読了の記録は別々に実行する")
+    if (add or remove) and (args.mark_read or args.mark_unreadable):
+        parser.error("購読の変更と読了の記録は別々に実行する")
     try:
-        result = _run(args, add, remove, audit=audit)
+        result = _run(args, add, remove)
     except ActionableError as error:
         print(f"失敗: {error.message}", file=sys.stderr)
         return 1
@@ -83,16 +75,9 @@ def _run(
     args: argparse.Namespace,
     add: research_subscriptions.Subscriptions,
     remove: research_subscriptions.Subscriptions,
-    *,
-    audit: bool,
 ) -> dict[str, object] | research_sources.Collection:
     if add or remove:
         return {"x_subscriptions": research_subscriptions.update(add=add, remove=remove)}
-    if audit:
-        _, candidates = research_sources.subscription_evidence(
-            research_sources.repositories(), year=args.candidate_year, limit=None, include_subscribed=True
-        )
-        return {"subscription_candidates": candidates}
     slot = args.slot or os.environ.get(weekly_schedule.SLOT_ENV)
     if not slot:
         slot = weekly_schedule.slot_id("research", weekly_schedule.manual_slot(datetime.datetime.now(datetime.UTC)))

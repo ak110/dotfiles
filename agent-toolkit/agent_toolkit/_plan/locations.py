@@ -553,8 +553,4 @@ def to_portable_plan_file(
     return str(resolved)
 
 
-plan_root = new_plans_root
-work_plan_root = working_plans_root
 portable_path = to_portable_plan_file
-resolve_stored_plan_file = resolve_plan_file
-is_valid_plan_relative_path = validate_plan_relative_path

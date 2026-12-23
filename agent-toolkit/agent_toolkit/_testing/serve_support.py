@@ -550,15 +550,6 @@ def _stub_state(
     monkeypatch.setattr(serve, "_atk_serve_state", types.SimpleNamespace(ServeState=lambda root: current))
 
 
-def _recorder(calls: list[str], label: str, *, result: object) -> typing.Callable[[pathlib.Path], typing.Any]:
-
-    def record(_path: pathlib.Path) -> typing.Any:
-        calls.append(label)
-        return result
-
-    return record
-
-
 def _write_repo_entry(
     root: pathlib.Path, state_name: str, filename: str, target_repo: str, *, legacy_layout: bool = False
 ) -> None:
