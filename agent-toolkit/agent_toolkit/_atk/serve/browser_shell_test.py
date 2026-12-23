@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import urllib.parse
 
 import playwright.async_api
@@ -378,3 +379,45 @@ async def test_read_recovery_does_not_offer_an_action_after_one_failure(
     await playwright.async_api.expect(page.locator(resolved).first).to_be_visible()
     assert attempts >= 2
     await playwright.async_api.expect(status).to_be_hidden()
+
+
+@pytest.mark.cpu_limit(1.5, reason="読み込みの失敗か遅れと、その後の操作を実サーバーとブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_controls_accept_presses_only_after_scripts_load(screen_harness: _ScreenHarness) -> None:
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route("**/static/wi_create.js", functools.partial(_hold_route, started=started, release=release))
+    await page.goto(screen_harness.base_url + "/", wait_until="commit")
+    await started.wait()
+    create = page.locator("#create-button")
+    await expect(create).to_have_css("opacity", "0.55")
+    waiting = await create.bounding_box()
+    assert waiting is not None
+    await page.mouse.click(waiting["x"] + waiting["width"] / 2, waiting["y"] + waiting["height"] / 2)
+    release.set()
+    await expect(create).to_have_css("opacity", "1")
+    await expect(page.locator("#create-dialog")).to_be_hidden()
+    await create.click()
+    await expect(page.locator("#create-dialog")).to_be_visible()
+    await expect(page.locator("[data-starting]")).to_have_count(0)
+
+
+@pytest.mark.cpu_limit(1.5, reason="読み込みの失敗か遅れと、その後の操作を実サーバーとブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_screen_whose_script_failed_is_not_pressable(screen_harness: _ScreenHarness) -> None:
+    expect = playwright.async_api.expect
+    page = screen_harness.page
+    await page.route("**/static/usage.js", lambda route: route.abort())
+    await page.goto(screen_harness.base_url + "/usage")
+    await expect(page.locator("#load-error")).to_be_visible()
+    await expect(page.locator("#usage-refresh")).to_have_css("opacity", "0.55")
+    # 読み込めた画面は、そのまま使える。 pyfltr: allow-comment
+    await page.locator("#screen-usage").get_by_role("link", name="ワークアイテム").click()
+    await page.locator("#create-button").click()
+    await expect(page.locator("#create-dialog")).to_be_visible()
+    await page.unroute("**/static/usage.js")
+    await page.locator("#create-close-button").click()
+    await page.get_by_role("link", name="画面を読み直してください").click()
+    await expect(page.locator("#load-error")).to_be_hidden()
+    await expect(page.locator("[data-starting]")).to_have_count(0)

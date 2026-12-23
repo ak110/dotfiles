@@ -363,6 +363,11 @@ button[aria-busy="true"]:not(:has(> .app-icon))::before {
 form > .form-actions { margin-block-start: var(--space-2); }
 .form-actions > .form-actions-start { margin-inline-end: auto; }
 
+/* 動作を付けるスクリプトの読み込みを待つ範囲。HTMLで`inert`と一緒に付け、動作を付けた後に両方を外す。
+   すぐ終わる読み込みでは点滅に見えるため、少し遅らせて薄くする。ui-segmentedのラジオは見えない部品なので、枠ごと薄くする。 pyfltr: allow-comment */
+[data-starting] :is(button, select, input:not([type="radio"]), .ui-segmented) { animation: starting-controls 0s 150ms forwards; }
+@keyframes starting-controls { to { opacity: 0.55; } }
+
 /* 画面の上端に出す読み込み失敗の帯。文と再取得の操作をui-splitで並べる。 pyfltr: allow-comment */
 .update-status:not([hidden]) {
   flex: none;

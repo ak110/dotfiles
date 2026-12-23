@@ -16,10 +16,18 @@
       </div>
       <p id="login-guide" class="ui-notice" data-tone="warning" hidden></p>
       <p id="login-result" class="ui-notice" data-tone="error" role="alert"></p>
-      <div id="login-actions" class="ui-actions"><button id="login-button" class="button-primary" type="button">パスキーでログイン</button></div>
+      <div id="login-actions" class="ui-actions" inert data-starting><button id="login-button" class="button-primary" type="button">パスキーでログイン</button></div>
+      <p id="login-load-error" class="ui-notice" data-tone="error" role="alert" hidden>ログインに使う部品を読み込めませんでした。通信を確かめて、<a href="">画面を読み直してください</a>。</p>
       <p id="login-recovery" class="secondary-text" hidden>パスキーを使えない時は、このホストで <code class="identifier">atk config set serve_auth false</code> を実行すると、ログインなしで開けます。</p>
     </section>
   </main>
+  <script>
+    addEventListener("error", event => {
+      if (!(event.target instanceof HTMLScriptElement)) return;
+      document.getElementById("login-actions").hidden = true;
+      document.getElementById("login-load-error").hidden = false;
+    }, true);
+  </script>
   <script id="login-bootstrap" type="application/json">__LOGIN_BOOTSTRAP_JSON__</script>
   <script type="module" src="__BASE_PATH_HTML__/static/login.js"></script>
 </body>
