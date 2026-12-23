@@ -161,7 +161,7 @@ _ENTRIES: tuple[_Entry, ...] = (
 
 # pyfltr: allow-comment 許容一覧。値は辺の先を読み込む関数と、起動部分・中継がそれを呼ばない根拠。
 _STDLIB_ALLOWED_EDGES: dict[tuple[str, str], str] = {
-    ("launch", "agent_toolkit._agents_server.plugin_root"): (
+    ("agent_toolkit._agents_server.launch_runtime", "agent_toolkit._agents_server.plugin_root"): (
         "`--agents-service`の分岐だけが読み込む。この版は管理サービスを起動しない"
     ),
     ("agent_toolkit._agents_server.logging_config", "psutil"): (

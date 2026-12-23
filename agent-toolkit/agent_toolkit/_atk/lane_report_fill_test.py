@@ -32,7 +32,7 @@ def test_reports_take_registered_values_from_the_lane(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], ending: str
 ) -> None:
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     worktree = pathlib.Path(record["worktree"])
     (worktree / _DOCUMENT).parent.mkdir(parents=True)
     (worktree / _DOCUMENT).write_text("# 手順\n", encoding="utf-8")
@@ -42,18 +42,16 @@ def test_reports_take_registered_values_from_the_lane(
     planned = _reported(tmp_path, capsys, record, phase="plan_ready", merge=True)
     assert (planned.lane_id, planned.head, planned.wis) == (record["lane"], head, (_WI,))
 
-    row: dict[str, Any] = {"name": _WI, "commands": [["atk", "wi", ending, _WI]] if ending in {"adopt", "reject"} else []}
     if ending == "deferred":
         wi_entry_files.append_observation_resume(tmp_path / "notes", _WI, head)
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(json.dumps({"wis": [row], "processed_wis": [_WI] if row["commands"] else []}), encoding="utf-8")
+    options = ("--reject", f"{_WI}=効果がない") if ending == "reject" else ()
     run = lane_integration_steps.integration_command
     monkeypatch.setattr(
         lane_integration_steps,
         "integration_command",
         lambda *args, **kwargs: None if args[2].startswith("wis:") else run(*args, **kwargs),
     )
-    code, integrated, error = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, integrated, error = _invoke(capsys, *_integration_args(record, repo, head, *options))
     assert code == 0 and integrated["phase"] == "finalized", error
 
     report = _reported(tmp_path, capsys, record, phase="integrated", merge=True)

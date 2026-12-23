@@ -44,8 +44,6 @@ KIND_DELETE = "delete"
 KIND_MOVE = "move"
 
 
-_WHOLE_WRITE_KINDS: frozenset[str] = frozenset({KIND_WRITE, KIND_ADD})
-
 _PATCH_BEGIN = "*** Begin Patch"
 _PATCH_END = "*** End Patch"
 _ADD_PREFIX = "*** Add File: "
@@ -86,23 +84,13 @@ class EditOperation:
     line_based: bool = False
 
     @property
-    def is_whole_write(self) -> bool:
-        return self.kind in _WHOLE_WRITE_KINDS
-
-    @property
     def exists_after_apply(self) -> bool:
         return self.kind != KIND_DELETE
-
-    @property
-    def display_paths(self) -> list[str]:
-        paths = [self.display_path, self.source_display_path]
-        return [path for path in paths if path]
 
 
 @dataclasses.dataclass(frozen=True)
 class MaterializedEdit:
     operation: EditOperation
-    before_image: str
     after_image: str
 
 
@@ -152,29 +140,28 @@ def new_content_fields(tool_name: str, tool_input: object, cwd: str = "") -> lis
 
 
 def materialize(operation: EditOperation) -> MaterializedEdit | None:
-    """操作記録へ現在のファイル内容を適用し、変更前後の全文像を返す。
+    """操作記録へ現在のファイル内容を適用し、変更後の全文像を返す。
 
     現在内容の取得に失敗した場合、またはpatchのhunkを現在内容へ適用できない場合はNoneを返す。
+    `Write`は、対象が存在しないと確定した場合にも全文像を返す。  pyfltr: allow-comment
     """
     if operation.kind == KIND_ADD:
-        return MaterializedEdit(operation, "", operation.whole_after_text or "")
+        return MaterializedEdit(operation, operation.whole_after_text or "")
     read_path = operation.source_path if operation.kind == KIND_MOVE else operation.path
     if operation.kind == KIND_WRITE:
-        # Claudeの`Write`は変更後全文が入力で確定するが、変更前像の確定には既存ファイルの読み取りが必要となる。
-        # 対象が存在しないと確定した場合だけ空の変更前像とし、他の読み取り失敗は判定不能として返す。
         before_text, missing = _read_text_for_overwrite(read_path)
         if before_text is None and not missing:
             return None
-        return MaterializedEdit(operation, before_text or "", operation.whole_after_text or "")
+        return MaterializedEdit(operation, operation.whole_after_text or "")
     before = _read_text(read_path)
     if before is None:
         return None
     if operation.kind == KIND_DELETE:
-        return MaterializedEdit(operation, before, "")
+        return MaterializedEdit(operation, "")
     after = _apply_fragments(before, operation.fragments, line_based=operation.line_based)
     if after is None:
         return None
-    return MaterializedEdit(operation, before, after)
+    return MaterializedEdit(operation, after)
 
 
 def _read_text(path: str | None) -> str | None:

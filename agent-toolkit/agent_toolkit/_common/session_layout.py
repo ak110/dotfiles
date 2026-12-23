@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import pathlib
 import re
 
@@ -120,9 +119,6 @@ def notices_directory(root_session_id: str, state_root: pathlib.Path | None = No
 
 def hosts_directory(root_session_id: str, state_root: pathlib.Path | None = None) -> pathlib.Path:
     return status_directory(root_session_id, state_root) / "hosts"
-
-
-_LOG = logging.getLogger("agent-toolkit.agents-server.status-file")
 
 
 def result_session_id(path: pathlib.Path) -> str | None:

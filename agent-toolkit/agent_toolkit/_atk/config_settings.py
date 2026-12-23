@@ -6,6 +6,7 @@ import json
 import math
 import pathlib
 import re
+import socket
 import sys
 from collections.abc import Generator, Mapping
 from typing import Any, Literal, TypedDict
@@ -739,7 +740,9 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         if key == "serve_port" and not 1 <= number <= 65535:
             raise ValueError(Check.MISTAKE.explain(diagnostic))
     elif key in SERVE_HOSTS_KEYS:
-        parse_remote_hosts(value)
+        # 保存すると`atk serve`が次から起動できない。保存済みの値の読み取りと、外す操作は妨げない。  pyfltr: allow-comment
+        if (own := socket.gethostname()) in parse_remote_hosts(value) and not stored:
+            raise ValueError(Check.MISTAKE.explain(f"このホスト自身（{own}）を除き、ほかのホストだけを指定する"))
     elif key == "repositories":
         config_repositories.parse_local(value)
     elif key == "agents_concurrency":
@@ -778,10 +781,6 @@ class ConfiguredRepository:
     @property
     def key(self) -> str:
         return target_key(self.repo_id, self.branch)
-
-    @property
-    def is_default(self) -> bool:
-        return self.branch is None or self.branch == self.default_branch
 
 
 def target_key(repo_id: str, branch: str | None) -> str:

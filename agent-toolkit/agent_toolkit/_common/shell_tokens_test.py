@@ -46,6 +46,11 @@ def test_posix_instructions_name_atk_on_path_instead_of_release_path(
     assert str(root) not in instructions
 
 
+@pytest.mark.parametrize("option", ["-h", "--help"])
+def test_agents_wait_help_is_not_a_wait(option: str) -> None:
+    assert not shell_tokens.is_agents_wait_command(("atk", "agents", "wait", option))
+
+
 @pytest.mark.parametrize("name", ["atk", "atk.ps1", "atk.cmd", "atk.py"])
 @pytest.mark.parametrize("prefix", ["", "C:/Users/x/", "C:\\Users\\x\\"])
 def test_atk_launchers_accept_windows_paths(name: str, prefix: str) -> None:

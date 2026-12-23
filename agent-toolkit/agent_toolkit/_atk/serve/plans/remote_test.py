@@ -20,6 +20,35 @@ from agent_toolkit._testing.serve_plans_support import _context, _plan, _read_pa
 
 
 @pytest.mark.asyncio
+async def test_reconnected_host_notifies_list_and_every_state(tmp_path: pathlib.Path) -> None:
+    context = _context(tmp_path, remote_hosts=["remote-host"])
+    watcher = plans_remote.RemoteWatcher("remote-host", context.state)
+    queue = await plans.subscribe(context.state)
+    status = {"new": {"status": "ok"}}
+    await watcher._handle_event(
+        {
+            "type": "snapshot",
+            "entries": [],
+            "host_info": {"root": "/r"},
+            "root_info": {"new": {"root": "/r"}},
+            "root_status": status,
+        }
+    )
+    received = [json.loads(queue.get_nowait()) for _ in range(queue.qsize())]
+    assert [item["type"] for item in received] == [
+        "host-status",
+        "refresh",
+        "host_info_update",
+        "root_info_update",
+        "root-status",
+    ]
+    await watcher._set_status("disconnected")
+    await watcher._set_status("connecting")
+    received = [json.loads(queue.get_nowait()) for _ in range(queue.qsize())]
+    assert [item["status"] for item in received if item["type"] == "host-status"] == ["connecting"]
+
+
+@pytest.mark.asyncio
 async def test_watch_restores_long_snapshot_and_rpc_response(tmp_path: pathlib.Path) -> None:
     context = _context(tmp_path, remote_hosts=["remote-host"])
     watcher = plans_remote.RemoteWatcher("remote-host", context.state)

@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
-from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve
+from agent_toolkit._agents_server import codex_weekly_reserve
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import (
@@ -83,9 +83,7 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
             catalog: list[dict[str, Any]] = []
             catalog_error = None
             try:
-                catalog = await codex_models.list_models_from_app_server(
-                    on_spawn=codex_spawn_diagnostics.observe("limit_model_catalog")
-                )
+                catalog = await codex_models.list_models_from_app_server()
             except (OSError, ValueError) as error:
                 catalog_error = str(error)
             resolved, excluded = codex_models.resolve_available(candidates, catalog, catalog_error=catalog_error)

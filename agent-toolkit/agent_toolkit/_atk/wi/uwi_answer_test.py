@@ -84,6 +84,25 @@ class TestUwiAnswer:
         assert commit_calls == []
 
 
+class TestUwiAnswerReport:
+    def test_report_is_not_opened(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        notes = _setup_notes(tmp_path)
+        _fixed_path(notes, "report.md").write_text(
+            "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\nquestion_type: report\n---\n\n# 報告: 完了\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("EDITOR", "false")
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wi", "answer", "--target-repo=github.com/example/foo"], home=tmp_path)
+
+        assert exc_info.value.code == 0
+        assert capsys.readouterr().out.startswith("成功: 未回答のUWIが無いため")
+
+
 class TestUwiAnswerEditorFailure:
     def test_nonzero_editor_exit_is_treated_as_failure(
         self,

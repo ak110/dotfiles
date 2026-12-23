@@ -148,7 +148,7 @@ def _identity(record: dict[str, Any]) -> tuple[str, str, str, float, float | Non
     started = _stamp(record.get("lane_started_at"))
     if completed is None or (started is not None and started > completed):
         return None
-    generation = hashlib.sha256(json.dumps([*heads, completed, started, state.get("input_digest")]).encode()).hexdigest()
+    generation = hashlib.sha256(json.dumps([*heads, completed, started]).encode()).hexdigest()
     return generation, *heads, completed, started
 
 

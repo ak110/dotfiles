@@ -1,35 +1,12 @@
 ---
-verified-digest: 6a0b0bf286311ef2a024398142c2f2e331edb5717324162fe37618a24833a78a
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
   レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
-  統合（`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`）、
+  統合（`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`・`lane_treatments.py`）、
   統合の順番（`scripts/integration_turn.py`）、作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、統合の順番の重複や停止が起きないかを確かめる時に起動する。
-verifies:
-  - agent-toolkit/agent_toolkit/_atk/lane_create.py
-  - agent-toolkit/agent_toolkit/_atk/lane_claims.py
-  - agent-toolkit/agent_toolkit/_atk/lane_merge_groups.py
-  - agent-toolkit/agent_toolkit/_atk/publisher.py
-  - agent-toolkit/agent_toolkit/_atk/publisher_gate.py
-  - agent-toolkit/agent_toolkit/_atk/lane_records.py
-  - agent-toolkit/agent_toolkit/_atk/lane_cleanup.py
-  - agent-toolkit/agent_toolkit/_atk/loop/retired_lane_metrics.py
-  - agent-toolkit/agent_toolkit/_atk/lane_worktree_cleanup.py
-  - agent-toolkit/agent_toolkit/_atk/lane_retirement.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration.py
-  - agent-toolkit/agent_toolkit/_atk/lane_publication.py
-  - agent-toolkit/agent_toolkit/_atk/lane_deferred.py
-  - agent-toolkit/agent_toolkit/_atk/wi/deferred_merge.py
-  - agent-toolkit/agent_toolkit/_atk/wi/partial_record.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration_steps.py
-  - agent-toolkit/agent_toolkit/_atk/lane_integration_input.py
-  - agent-toolkit/agent_toolkit/_atk/lane_activity.py
-  - agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
-  - scripts/integration_turn.py
-  - scripts/integration_turn_interleaving_test.py
 ---
 
 # レーンの割当・統合・回収の網羅検査
@@ -39,7 +16,7 @@ verifies:
 `agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py`は有界の網羅検査である。
 実際の`lane_create.create`・`lane_integration.integrate`・`lane_cleanup.cleanup`と実Gitで、2つの主体の手順の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
-変異の適用、反例の扱い、記録の更新、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
+変異の適用、反例の扱い、対象を変えた後の追従、重いシナリオの打ち切りの解除は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「網羅検査の変異と記録」に従う。
 `scripts/integration_turn_interleaving_test.py`は、レーンがCI全体と統合を1本ずつ通す順番（`scripts/integration_turn.py`）を確かめる、もう1つの網羅検査である。
 重要経路の一覧`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
 
@@ -146,9 +123,11 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 - `returned-reuse-vs-delete`は着手時刻の履歴の取得を差し替える（返却時刻との比較は実行する）。
   履歴の読み取りは`lane_cleanup_test.py`で確かめる。
 - WIの採用は、private-notesの同期を伴わない状態の書き換えで表す。
-- 部分統合の後も処理を続けるWIの拒否はどのシナリオも通らない。
+- 指定した扱いと、扱いを決められないWIの拒否はどのシナリオも通らない。
+  条件の全ての組は`lane_treatments_test.py`、混ざったレーンの通しと差し戻したWIの着手し直しは`process_flow_treatments_e2e_test.py`で確かめる。
+- 今回は扱わないWIのcommitと、中身の足りない観測の記録の拒否はどのシナリオも通らない。
   分岐は`process_flow_deferred_publication_e2e_test.py`の次の2件で確かめる。
-  `test_partial_integration_rejects_continuing_wi_commit_apart_from_deferred`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。
+  `test_integration_rejects_commit_of_left_wi`と`test_malformed_observation_record_is_reported_as_deferred_mismatch`である。
 - 延期観測の照合（`wi/deferred_merge.py`）は、部分クローンでは手元のGitオブジェクトだけを読み、replace参照と旧graftsを無視して祖先を判定する。
   この判定は`lane_deferred_metadata_test.py`で確かめる。
 - 公開済みの系統を複数持つ構成（`lane_integration_published_test.py`）、残ったCLIを持つ構成（`lane_leftover_test.py`）、終わった担当が持つWI（`lane_claims_test.py`）はシナリオにない。

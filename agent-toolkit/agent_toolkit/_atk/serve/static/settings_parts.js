@@ -70,6 +70,9 @@ export function withSaved(data, payload, publicValue) {
       value === null ? {...item, value: data.settings[key]?.default, origin: "default"} : {...item, value, origin: "account"});
     return {...data, usage_display: {...usage, account_settings: {...usage.account_settings, [payload.engine]: items}}};
   }
+  if (action === "repo" && payload.operation === "publisher") {
+    return {...data, publishers: {...data.publishers, [payload.repo]: value}};
+  }
   if (action === "repo" && payload.operation === "set") {
     const {action: _action, operation: _operation, repo, ...changes} = payload;
     for (const name of ["platforms", "branches"]) if (name in changes) changes[name] = changes[name].split(",").filter(Boolean);

@@ -12,7 +12,6 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_setup,
-    _write_empty_finalization_manifest,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
 
@@ -46,8 +45,7 @@ def _check_only(
     (worktree / "pyproject.toml").write_text(_policy(lister), encoding="utf-8")
     (worktree / changed).write_text("x = 1\n", encoding="utf-8")
     head = git_repository.commit_all(worktree, "実装")
-    manifest = _write_empty_finalization_manifest(tmp_path)
-    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--check-only", *options)
+    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--check-only", *options)
     assert rc == 0, stderr
     return result, git_repository.git_output(repo, "rev-parse", "HEAD")
 

@@ -606,7 +606,7 @@ def test_other_result_lines_are_unchanged():
     [
         ["lane", "delete", "--discard"],
         ["lane", "recover", "--lane", "lane-99"],
-        ["lane", "integrate", "--record", "absent", "--reviewed-head", "0" * 40, "--manifest", "absent", "--reason", "確認"],
+        ["lane", "integrate", "--record", "absent", "--reviewed-head", "0" * 40, "--reason", "確認"],
         ["run-skill", "--timeout", "0", "--args", "batch", "agent-toolkit:review-session"],
     ],
 )

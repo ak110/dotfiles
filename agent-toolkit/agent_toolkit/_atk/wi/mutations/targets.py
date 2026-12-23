@@ -93,8 +93,8 @@ def entry_target_repo(path: pathlib.Path, text: str) -> str:
 
 def candidate_local_worktree(target_repo: str | None) -> pathlib.Path | None:
     if target_repo is not None:
-        path = pathlib.Path(target_repo).expanduser()
-        if path.exists():
+        path = _git_remote.existing_local_path(target_repo)
+        if path is not None:
             return path.resolve()
     try:
         result = _git_command.run(

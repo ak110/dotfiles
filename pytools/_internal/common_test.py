@@ -269,7 +269,7 @@ def test_stop_process_tree_reaps_child_whose_leader_is_zombie(tmp_path: Path) ->
             assert psutil.Process(process.pid).status() == psutil.STATUS_ZOMBIE, "リーダーがzombie表示にならなかった"
             assert process.poll() is None
 
-            assert common.stop_process_tree(process) == []
+            assert common.stop_owned_process(process)[0] == []
             assert process.poll() is not None
         finally:
             if process.poll() is None:

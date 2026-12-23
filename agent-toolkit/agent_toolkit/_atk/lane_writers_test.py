@@ -2,26 +2,23 @@
 
 from __future__ import annotations
 
-import datetime
 import json
 import pathlib
 import sys
 
 import pytest
 
-from agent_toolkit._atk import lane_create
-from agent_toolkit._common import display_time, session_registry
+from agent_toolkit._atk import lane_treatments
+from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _caller,
-    _finalization_manifest,
     _integration_args,
     _integration_setup,
     _role_document,
     _running,
-    _write_args,
 )
-from agent_toolkit._testing.lane_support import _create, _create_args, _invoke, lane_wi
+from agent_toolkit._testing.lane_support import _create, _invoke, lane_wi
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -61,9 +58,7 @@ def test_integrate_does_not_count_non_writers_or_caller_chain(
         _running("codex-caller", worktree, role="exec", launcher="main")
         _running("main", repo)
 
-    code, result, stderr = _invoke(
-        capsys, *_integration_args(record, repo, _finalization_manifest(tmp_path), record["initial_head"])
-    )
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, record["initial_head"]))
 
     assert code == 0 and result["phase"] == "finalized", stderr
 
@@ -95,20 +90,15 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     _running(sessions[1], worktree, role="exec")
     _running(sessions[2], repo)
     assert all(session_registry.resolve(identity).state is session_registry.Resolution.RUNNING for identity in sessions)
+    # 採否の操作の代わりに印を書く。  # pyfltr: allow-comment
     finalized = tmp_path / "finalized"
-    manifest = _finalization_manifest(tmp_path)
-    value = json.loads(manifest.read_text(encoding="utf-8"))
-    value["wis"][0]["commands"] = [
-        [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('finalized')", str(finalized)]
-    ]
-    manifest.write_text(json.dumps(value), encoding="utf-8")
+    finalize = [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('finalized')", str(finalized)]
+    monkeypatch.setattr(lane_treatments, "commands", lambda *_args: [finalize])
     writer_input = json.dumps(sessions)
     writers = [argument for identity in json.loads(writer_input) for argument in ("--writer-session", identity)]
     assert "integration" not in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
 
-    code, result, stderr = _invoke(
-        capsys, *_integration_args(record, repo, manifest, head), "--session-id", sessions[0], *writers
-    )
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, head), "--session-id", sessions[0], *writers)
 
     assert code == 0, stderr
     assert result["phase"] == "finalized" and result["integrated_head"] == head
@@ -117,7 +107,7 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
     assert finalized.read_text(encoding="utf-8") == "finalized"
     persisted = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert "session_id" not in persisted
-    assert persisted["integration"]["phase"] == "finalized" and persisted["processed_wis"] == [lane_wi()]
+    assert persisted["integration"]["phase"] == "finalized" and persisted["treatments"] == {lane_wi(): "done"}
 
 
 @pytest.mark.cpu_limit(
@@ -160,7 +150,7 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
     outside.mkdir(parents=True)
     _running("outside-reader", outside)
     args = (
-        *_integration_args(record, repo, _finalization_manifest(tmp_path), record["initial_head"]),
+        *_integration_args(record, repo, record["initial_head"]),
         "--writer-session",
         "agreed",
     )
@@ -207,223 +197,67 @@ def test_integrate_rejects_unresolvable_registration(
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "broken.json").write_text("{", encoding="utf-8")
 
-    code, _result, stderr = _invoke(
-        capsys, *_integration_args(record, repo, _finalization_manifest(tmp_path), record["initial_head"])
-    )
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, record["initial_head"]))
 
     assert code == 2 and "担当登録を読めない" in stderr
     assert str((directory / "broken.json").resolve()) in stderr and "atk agents show broken" in stderr
 
 
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=(
-        "計画2件の保存とAWI本文の追記へ、同じ統合後HEAD・完了時刻・稼働"
-        + "秒数を渡す。 実Gitの所有worktreeと保存状態でwriterの"
-        + "拒否/合意後再開を確認する。Linux同群CPU最大0.581秒。"
-    ),
-)
-@pytest.mark.parametrize("no_merge", [False, True])
-def test_integrate_passes_confirmed_values_to_every_consumer(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_merge: bool
-) -> None:
-    started = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=100)
-    monkeypatch.setattr(lane_create, "_initial_launch_time", started.isoformat)
-    repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
-    worktree = pathlib.Path(record["worktree"])
-    _caller(monkeypatch)
-    if not no_merge:
-        (worktree / "feature.txt").write_text("成果", encoding="utf-8")
-        git_repository.commit_all(worktree, "成果")
-    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    template = tmp_path / "record-template.md"
-    template.write_text("予測補正記録: {{integrated_head_short}} {{completed_at}} {{lane_seconds}} {{other}}", encoding="utf-8")
-    outputs = [tmp_path / name for name in ("first", "second", "awi-body")]
-    copy = [sys.executable, "-c", "import shutil,sys;shutil.copy(sys.argv[1],sys.argv[2])"]
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "plans": [],
-                "wis": [
-                    {
-                        "name": "20261023-000000-001.md",
-                        "commands": [
-                            _write_args(outputs[0]),
-                            _write_args(outputs[1]),
-                            [*copy, "{{expand-file:" + str(template) + "}}", str(outputs[2])],
-                        ],
-                    }
-                ],
-                "lane_started_at": started.isoformat(),
-            }
-        ),
-        encoding="utf-8",
-    )
-    args = _integration_args(record, repo, manifest, head)
-    if no_merge:
-        args = (*args, "--no-merge")
-
-    code, result, stderr = _invoke(capsys, *args)
-
-    assert code == 0 and result["phase"] == "finalized", stderr
-    values = result["finalization_values"]
-    short = values["integrated_head_short"]
-    assert git_repository.git_output(repo, "rev-parse", short) == git_repository.git_output(repo, "rev-parse", "HEAD")
-    completed = datetime.datetime.fromisoformat(values["completed_at"])
-    assert completed.tzinfo is not None
-
-    assert abs(int(values["lane_seconds"]) - (completed - started).total_seconds()) <= 1
-    assert int(values["lane_seconds"]) >= 100
-    expected = f"{short} {values['completed_at']} {values['lane_seconds']}"
-    assert outputs[0].read_text(encoding="utf-8") == outputs[1].read_text(encoding="utf-8") == expected
-    assert outputs[2].read_text(encoding="utf-8") == f"予測補正記録: {expected} {{{{other}}}}"
-
-
-@pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=(
-        "途中失敗の再開では確定値を再計算せず、成功済み操作を繰り返さず、開始時"
-        + "刻の変更を拒否する。 実Gitの所有worktreeと保存状態で"
-        + "writerの拒否/合意後再開を確認する。Linux同群CPU最大0."
-        + "581秒。"
-    ),
-)
-def test_integrate_reuses_confirmed_values_after_failed_finalization(
+@pytest.mark.cpu_limit(2.0, reason="旧い版が書いた統合の記録を、実Gitと採否の操作の失敗から2回で終える。")
+def test_saved_commands_of_old_version_resume_with_the_confirmed_values(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """途中失敗の再開では確定値を再計算せず、成功済み操作を繰り返さず、開始時刻の変更を拒否する。"""
+    """旧い記録のargvの参照を確定値へ置き換え、再開では再計算も、成功済みの操作の繰り返しもしない。  pyfltr: allow-comment"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_setup(tmp_path, monkeypatch, repo)
-    worktree = pathlib.Path(record["worktree"])
+    _integration_setup(tmp_path, monkeypatch, repo, state="processing")
     _caller(monkeypatch)
-    git_repository.commit_all(worktree, "成果")
-    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    first, second, calls, permit = (tmp_path / name for name in ("first", "second", "calls", "permit"))
-    count = [
-        sys.executable,
-        "-c",
-        "import pathlib,sys;p=pathlib.Path(sys.argv[1]);p.write_text(p.read_text()+'s' if p.exists() else 's')",
-        str(calls),
+    worktree = pathlib.Path(record["worktree"])
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    head = git_repository.commit_all(worktree, "成果")
+    git_repository.run_git(repo, "merge", "--ff-only", head)
+    first, second, permit = (tmp_path / name for name in ("first", "second", "permit"))
+    template = tmp_path / "record-template.md"
+    template.write_text("記録: {{integrated_head_short}} {{completed_at}} {{lane_seconds}} {{other}}", encoding="utf-8")
+    append = "import pathlib,sys;p=pathlib.Path(sys.argv[2]);p.open('a').write(pathlib.Path(sys.argv[1]).read_text())"
+    gated = "import pathlib,sys;p=pathlib.Path;a=sys.argv;sys.exit(4) if not p(a[1]).exists() else p(a[2]).write_text(a[3])"
+    commands = [
+        [sys.executable, "-c", append, "{{expand-file:" + str(template) + "}}", str(first)],
+        [sys.executable, "-c", gated, str(permit), str(second), "{{completed_at}} {{lane_seconds}}"],
     ]
-    gated = [
-        sys.executable,
-        "-c",
-        "import pathlib,sys;p=pathlib.Path;a=sys.argv;sys.exit(4) if not p(a[1]).exists() else p(a[2]).write_text(a[3])",
-        str(permit),
-        str(second),
-        "{{completed_at}} {{lane_seconds}}",
-    ]
-    started = record["lane_started_at"]
+    wi = lane_wi()
+    path = pathlib.Path(record["record_path"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    manifest = {"plans": [], "wis": [{"name": wi, "commands": commands}], "verification": []}
+    identity = {"reviewed_head": head, "target": str(repo), "branch": "main", "no_merge": False, "manifest": manifest}
+    heads = {"old_head": head, "new_head": head, "target_head": base, "verified_base": base, "integrated_head": head}
+    stored["integration"] = {"phase": "git-integrated", "input": identity, "input_digest": "旧", "completed": [], **heads}
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    args = _integration_args(record, repo, head)
 
-    def manifest(lane_started_at: str) -> pathlib.Path:
-        path = tmp_path / "integration.json"
-        path.write_text(
-            json.dumps(
-                {
-                    "plans": [],
-                    "wis": [{"name": "20261023-000000-001.md", "commands": [_write_args(first), count, gated]}],
-                    "lane_started_at": lane_started_at,
-                }
-            ),
-            encoding="utf-8",
-        )
-        return path
-
-    args = _integration_args(record, repo, manifest(started), head)
-    code, _result, stderr = _invoke(capsys, *args)
-    assert code == 2 and "終了4" in stderr
-    stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
-    assert stored["integration"]["phase"] == "git-integrated"
+    code, stopped, stderr = _invoke(capsys, *args)
+    assert code == 2 and "終了4" in stderr and stopped["failed_step"] == f"wis:{wi}:1"
+    stored = json.loads(path.read_text(encoding="utf-8"))
     values = stored["integration"]["finalization_values"]
-
-    other = (datetime.datetime.fromisoformat(started) - datetime.timedelta(hours=1)).isoformat()
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest(other), head))
-    assert code == 2 and "最初のレーン開始時刻と異なる" in stderr
+    code, _, stderr = _invoke(capsys, *args, "--leave", wi)
+    assert code == 2 and "統合後の操作の一部を済ませた" in stderr
 
     permit.touch()
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest(started), head))
+    code, result, stderr = _invoke(capsys, *args)
     assert code == 0 and result["phase"] == "finalized", stderr
     assert result["finalization_values"] == values
-    assert calls.read_text(encoding="utf-8") == "s"
-    assert second.read_text(encoding="utf-8") == f"{values['completed_at']} {values['lane_seconds']}"
-    assert first.read_text(encoding="utf-8").endswith(f"{values['completed_at']} {values['lane_seconds']}")
+    expected = f"{values['completed_at']} {values['lane_seconds']}"
+    assert first.read_text(encoding="utf-8") == f"記録: {head[:7]} {expected} {{{{other}}}}"
+    assert second.read_text(encoding="utf-8") == expected
 
 
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=(
-        "未知の参照、時差の無い開始時刻、未来の開始時刻、開始時刻の欠落、相対パ"
-        + "スのテンプレートはGit統合前に拒否する。 実Gitの所有"
-        + "worktreeと保存状態でwriterの拒否/合意後再開を確認する。"
-        + "Linux同群CPU最大0.581秒。"
-    ),
-)
-@pytest.mark.parametrize(
-    ("extra", "command", "reason"),
-    [
-        (
-            {"lane_started_at": "2026-10-19T00:00:00+09:00"},
-            "{{unknown}}",
-            "最終化argvの参照が不明: {{unknown}}。受理する参照は",
-        ),
-        (
-            {"lane_started_at": "2999-01-01T00:00:00+09:00"},
-            "{{lane_seconds}}",
-            "lane_started_atが現在時刻より後にある: 受け取った値="
-            + display_time.format_display_iso("2999-01-01T00:00:00+09:00", seconds=True),
-        ),
-        ({"lane_started_at": "2026-10-19T00:00:00"}, "{{lane_seconds}}", "時差付きISO 8601"),
-        ({}, "{{lane_seconds}}", "所有登録にlane_started_atが必要"),
-        ({"lane_started_at": "2026-10-19T00:00:00+09:00"}, "{{expand-file:relative.md}}", "実在する絶対パス"),
-    ],
-)
-def test_integrate_rejects_invalid_finalization_references(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    extra: dict[str, str],
-    command: str,
-    reason: str,
+def test_integrate_rejects_future_start_time_before_git(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """未知の参照、時差の無い開始時刻、未来の開始時刻、開始時刻の欠落、相対パスのテンプレートはGit統合前に拒否する。"""
     repo, record = _create(tmp_path, monkeypatch, capsys)
-    if not extra:
-        owner = pathlib.Path(record["record_path"])
-        saved = json.loads(owner.read_text(encoding="utf-8"))
-        del saved["lane_started_at"]
-        owner.write_text(json.dumps(saved), encoding="utf-8")
     _integration_setup(tmp_path, monkeypatch, repo)
-    _caller(monkeypatch)
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "plans": [],
-                "wis": [{"name": "20261023-000000-001.md", "commands": [["true", command]]}],
-                **extra,
-            }
-        ),
-        encoding="utf-8",
-    )
-    target_head = git_repository.git_output(repo, "rev-parse", "HEAD")
-
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["initial_head"]))
-
-    assert code == 2 and reason in stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
-    if not extra:
-        assert "atk lane create" in stderr
-        code, recovered, stderr = _invoke(capsys, *_create_args(repo))
-        assert code == 0 and recovered["lane_started_at"], stderr
-        tree = pathlib.Path(record["worktree"])
-        (tree / "feature").write_text("成果", encoding="utf-8")
-        head = git_repository.commit_all(tree, "成果")
-        code, finalized, stderr = _invoke(capsys, *_integration_args(recovered, repo, manifest, head))
-        assert code == 0 and finalized["phase"] == "finalized", stderr
-        assert "lane_seconds" in finalized["finalization_values"]
-    if "現在時刻より後" in reason:
-        assert "現在時刻=" in stderr and "起動時刻を時差付きISO 8601" in stderr
-        assert "integration" not in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    path = pathlib.Path(record["record_path"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**stored, "lane_started_at": "2999-01-01T00:00:00+09:00"}), encoding="utf-8")
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, record["initial_head"]))
+    assert code == 2 and "lane_started_atが現在時刻より後にある" in stderr and "起動時刻を時差付きISO 8601" in stderr
+    assert "integration" not in json.loads(path.read_text(encoding="utf-8"))

@@ -11,7 +11,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import lane, lane_records
-from agent_toolkit._testing import git_repository, lane_support
+from agent_toolkit._testing import git_repository, lane_support, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args
 from agent_toolkit._testing.lane_support import _invoke
 
@@ -48,12 +48,12 @@ def _integrate(
     wis: list[str],
     processed: list[str],
 ) -> tuple[int, dict, str]:
-    manifest = tmp_path / f"integration-{head[:8]}.json"
-    rows = [{"name": name, "commands": []} for name in wis]
-    manifest.write_text(
-        json.dumps({"plans": [], "wis": rows, "processed_wis": processed, "verification": []}), encoding="utf-8"
-    )
-    return _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    for name in processed:
+        wi_entry_files.entry_path(tmp_path / "notes", name, state="adopted").write_text(
+            "---\ntype: awi\nstate: adopted\n---\n\n# 終えたWI\n", encoding="utf-8"
+        )
+    left = [option for name in wis if name not in processed for option in ("--leave", name)]
+    return _invoke(capsys, *_integration_args(record, repo, head, *left))
 
 
 def _ready_lane(
@@ -64,6 +64,7 @@ def _ready_lane(
     pyfltr: allow-comment
     """
     monkeypatch.setenv(lane.SESSION_ENV, "owner")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
     lane_support.allow_lanes(monkeypatch, 2)
     repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
     code, created, stderr = _create(capsys, repo, _LANE, _DONE, _PENDING)
@@ -125,7 +126,7 @@ def test_adding_wis_to_a_lane_waiting_for_integration_keeps_branch_and_integrati
     assert lane_records.is_ancestor(repo, head, "main")
     final = _stored(created)
     assert _ADDED in final["wis"]
-    assert _ADDED not in final.get("processed_wis", [])
+    assert _ADDED not in final["treatments"]
     assert _ADDED in lane_records.allocation(final)["lane_wis"]
 
 

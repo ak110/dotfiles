@@ -431,7 +431,7 @@ def array_setting_update(key: str, item: str, *, remove: bool) -> str | None:
     if not isinstance(value, str):
         raise ValueError(f"{key}の保存値はJSON文字列配列を表す文字列で指定する")
     items = list(_config_settings.parse_remote_hosts(value))
-    _config_settings.validate_mutable_setting(key, json.dumps([item]))
+    _config_settings.validate_mutable_setting(key, json.dumps([item]), stored=remove)
     if remove:
         if item not in items:
             raise ValueError(f"要素が存在しない: {item}。現在の一覧: {json.dumps(items, ensure_ascii=False)}")

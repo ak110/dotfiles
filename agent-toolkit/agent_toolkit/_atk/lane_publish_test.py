@@ -23,7 +23,6 @@ from agent_toolkit._testing.process_flow_publication_support import _publication
 from agent_toolkit._testing.process_flow_publication_support import _start as _start
 from agent_toolkit._testing.process_flow_publication_support import _track as _track
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
-from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _Flow as _Flow
 from agent_toolkit._testing.process_flow_support import _flow as _flow
 from agent_toolkit._testing.process_flow_support import _implement as _implement
@@ -93,7 +92,7 @@ def _site(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> _Site:
     lane = _publication_lane(flow, wi)
     _start(flow, wi)
     head = _implement(flow, lane, wi)
-    candidate = _finalize(flow, lane, head, [{"name": wi, "commands": [_adopt(flow, wi, head)]}])
+    candidate = _finalize(flow, lane, head)
     bare = git_repository.init_bare_repository(flow.tmp / "origin.git")
     git_repository.run_git(flow.repo, "remote", "set-url", "origin", str(bare))
     git_repository.run_git(flow.repo, "push", "--quiet", "origin", f"{base}:refs/heads/main")
@@ -396,7 +395,7 @@ def test_publication_keeps_a_branch_moved_after_the_check(site: _Site, monkeypat
 
 
 @pytest.mark.cpu_limit(4.0, reason="実Gitで引き渡し前後のWIと公開先の先端を照合する。")
-@pytest.mark.parametrize("case", ["ready", "running", "old", "unknown"])
+@pytest.mark.parametrize("case", ["ready", "adopted", "running", "old", "unknown"])
 def test_released_handoff_requires_the_whole_observation_group(site: _Site, case: str) -> None:
     head = site.candidate
     branch = f"handoff/lane-03-{head}"
@@ -419,9 +418,14 @@ def test_released_handoff_requires_the_whole_observation_group(site: _Site, case
         paths[1].write_text(paths[1].read_text(encoding="utf-8").replace(head, site.base), encoding="utf-8")
     elif case == "unknown":
         paths[1].unlink()
+    elif case == "adopted":
+        paths[1].write_text(
+            paths[1].read_text(encoding="utf-8").replace("state: processing", "state: adopted"), encoding="utf-8"
+        )
     code, _, err = site.publish()
-    assert code == 0 and (branch in _remaining(site)) == (case != "ready"), err
-    assert (branch in err) == (case != "ready")
+    kept = case not in {"ready", "adopted"}
+    assert code == 0 and (branch in _remaining(site)) == kept, err
+    assert (branch in err) == kept
 
 
 def test_unpublished_and_unrecorded_handoffs_stay_with_warnings(site: _Site) -> None:

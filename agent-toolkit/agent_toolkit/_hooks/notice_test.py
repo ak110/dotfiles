@@ -7,7 +7,6 @@ from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks.notice import (
     begin_delivery,
     block_formatter,
-    consume_warning_blocks,
     emit_response,
     formatter,
     mark_treated,
@@ -72,15 +71,11 @@ def test_warning_formatter_never_escalates_repetition(monkeypatch: pytest.Monkey
     first = format_warning(
         "warning", fix="retry", cause="same-cause", session_id="session-1", removable_cause=True, escalate_on_repeat=True
     )
-    first_blocks = consume_warning_blocks()
     record_delivery(first)
     second = format_warning(
         "warning", fix="retry", cause="same-cause", session_id="session-1", removable_cause=True, escalate_on_repeat=True
     )
-    second_blocks = consume_warning_blocks()
 
-    assert not first_blocks
-    assert not second_blocks
     assert "retry" in first
     assert second == ""
 
@@ -122,11 +117,9 @@ def test_repeated_warning_keeps_action_in_the_first_notice_only(monkeypatch: pyt
         message = _check_same()
         messages.append(message)
         record_delivery(message)
-    blocks = consume_warning_blocks()
 
     assert "\n対象を直して再実行する。\n" in messages[0]
     assert messages[1:] == ["", ""]
-    assert not blocks
 
 
 def test_warning_formatter_separates_causes_and_sessions(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
@@ -137,7 +130,6 @@ def test_warning_formatter_separates_causes_and_sessions(monkeypatch: pytest.Mon
         record_delivery(
             format_warning("warning", fix="retry", cause="first-cause", session_id="session-1", removable_cause=True)
         )
-        consume_warning_blocks()
     other_cause = format_warning("warning", fix="retry", cause="second-cause", session_id="session-1", removable_cause=True)
     other_session = format_warning("warning", fix="retry", cause="first-cause", session_id="session-2", removable_cause=True)
     record_delivery(other_cause)
@@ -170,12 +162,10 @@ def test_warning_formatter_omits_repeat_note_for_irremovable_cause(monkeypatch: 
     assert messages[1:] == ["", ""]
     assert "この通知は同一セッションで" not in removable_messages[0]
     assert removable_messages[1:] == ["", ""]
-    assert not consume_warning_blocks()
 
 
 def test_removable_warning_does_not_escalate_without_explicit_choice(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    consume_warning_blocks()
     format_warning = warning_formatter("test/hook")
 
     messages = []
@@ -185,7 +175,6 @@ def test_removable_warning_does_not_escalate_without_explicit_choice(monkeypatch
         record_delivery(message)
 
     assert messages[1] == ""
-    assert not consume_warning_blocks()
 
 
 def test_formatter_rejects_warn_without_removability() -> None:

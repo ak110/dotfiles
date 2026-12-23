@@ -1,4 +1,5 @@
 import pathlib
+import re
 
 import pytest
 
@@ -8,8 +9,9 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import entry_text, formatters
 from agent_toolkit._atk.wi.mutations import content as _mutations_content
 from agent_toolkit._atk.wi.mutations import targets as _mutations_targets
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_entry_files import write_uwi
+from agent_toolkit._testing.wi_entry_files import entry_path, write_uwi
 
 
 class TestIterEntriesRepoFilter:
@@ -176,3 +178,14 @@ def test_acquired_text_preserves_literal_scalars_and_typed_schedule(tmp_path: pa
         },
         "\n本文\n",
     )
+
+
+def test_undecodable_entry_is_named(tmp_path: pathlib.Path) -> None:
+    broken = entry_path(tmp_path, "20261201-000000-001.md")
+    broken.parent.mkdir(parents=True, exist_ok=True)
+    broken.write_bytes(b"\xff\xfe\x00")
+
+    with pytest.raises(ActionableError, match=f"UTF-8として読み取れないWIがある: {re.escape(str(broken))}") as error:
+        list(_wi_entries.iter_entries(tmp_path, _wi_constants.WI_STATES, None))
+
+    assert str(broken) in error.value.next_action

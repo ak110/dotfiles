@@ -112,7 +112,7 @@ def released_at(window: Mapping[str, Any], *, now: float) -> float | None:
     return max(now, min(resets_at, resets_at - duration + duration * min(used, 100.0) / 100.0))
 
 
-def _observed_windows(current: float) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+def _observed_windows() -> tuple[Mapping[str, Any], Mapping[str, Any]]:
     try:
         profile = usage_settings.read_metadata("claude")
         account = profile.get("account")
@@ -135,13 +135,13 @@ def _weekly_reading(snapshot: Mapping[str, Any], profile: Mapping[str, Any], cur
 
 def observed(*, now: float | None = None) -> Reading:
     current = time.time() if now is None else now
-    return _weekly_reading(*_observed_windows(current), current)
+    return _weekly_reading(*_observed_windows(), current)
 
 
 def limit_reached_reset(*, now: float | None = None) -> float | None:
     """週次か5時間の全体の枠の上限到達を観測していれば、到達した枠のうち最も遅いリセット時刻を返す。  pyfltr: allow-comment"""
     current = time.time() if now is None else now
-    observation = _observed_windows(current)
+    observation = _observed_windows()
     resets = [
         resets_at
         for window in (usage_forecast.claude_weekly_window(*observation), usage_forecast.claude_five_hour_window(*observation))

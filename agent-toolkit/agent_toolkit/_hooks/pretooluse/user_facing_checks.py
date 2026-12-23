@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import re
 
-from agent_toolkit._common import response_language_check as _response_language_check
 from agent_toolkit._hooks.pretooluse.content_checks import _warn_mojibake
 from agent_toolkit._hooks.pretooluse.decision import Decision
 from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 from agent_toolkit._hooks.pretooluse.warning_context import format_warning_context
+lazy from agent_toolkit._common import response_language_check as _response_language_check
 lazy from agent_toolkit._hooks.notice_render import user_facing_language
 
 USER_FACING_TEXT_TOOL_NAMES: frozenset[str] = frozenset({"AskUserQuestion", "ExitPlanMode"})

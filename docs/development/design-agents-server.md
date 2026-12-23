@@ -103,7 +103,7 @@ process-loopと`atk run-skill`は最後に移した（WI 20261223-033842-322）�
 
 - 状態の置き場所: 担当の状態・依頼・結果は、ホストに1つのSQLite（`_common/agents_db.py`、`state_dir()/agents-runner/state.db`）だけに置き、登録簿や状態ファイルへ写さない。
   写すと、管理サービスの復旧処理が動作中の担当を「持ち主のない会話」とみなし、止めて再開する。
-  読む側（一覧、`atk serve`、statusLine、同時数、commitの保護、Stop hook）は、IDが`a2-`で始まる担当をDBから読む。
+  読む側（一覧、`atk serve`、statusLine、同時数、`atk status`と進捗点検の判定、commitの保護、Stop hook）は、IDが`a2-`で始まる担当をDBから読む。
 - 書く主体: 担当の状態を変えるのは、その担当のOSロックを持つrunnerだけとする。
   例外は次の4つで、どれも前提の状態を同じトランザクションで確かめる。
   - どのrunnerも引き受けていない起動の取り下げ（`agents_db.withdraw`）: `run_id`が空で`starting`なら閉じる。

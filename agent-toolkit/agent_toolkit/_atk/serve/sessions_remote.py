@@ -8,7 +8,7 @@ import typing
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import process_loop_remote, resident_client
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
-from agent_toolkit._atk.serve.sessions_events import _relay_remote_notification
+from agent_toolkit._atk.serve.sessions_events import _relay_remote_notification, deliver_refresh
 from agent_toolkit._atk.serve.sessions_models import (
     _NO_FALLBACK_ON_RPC_TIMEOUT,
     BACKOFF_INITIAL_SEC,
@@ -29,9 +29,6 @@ logger = logging.getLogger("agent_toolkit._atk.serve.sessions")
 
 # 単発SSHの失敗の表現と標準エラー出力の整形は計画ファイル画面と共通の契約とする。
 RemoteHelperError = _atk_serve_remote.RemoteHelperError
-
-
-_stderr_excerpt = _atk_serve_remote.stderr_excerpt
 
 
 async def default_ssh_runner(host: str, op: str, args: list[str]) -> str:
@@ -81,6 +78,8 @@ class RemoteSessionClient(resident_client.ResidentHelperClient):
                 await self._set_status("connected")
                 if self.state.record_changed is not None:
                     self.state.record_changed(self.host)
+                # 切断中の変更は通知されないため、一覧を取り直させる。  pyfltr: allow-comment
+                await deliver_refresh(self.state)
                 continue
             if event.get("type") == "response":
                 self._resolve_response(event)

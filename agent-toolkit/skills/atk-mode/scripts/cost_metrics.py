@@ -277,7 +277,12 @@ def _queue_metrics(
                 except ActionableError as error:
                     raise ValueError(f"AWI履歴の状態が不正: {path} (commit={commit}): {error}") from error
                 name = location.name
-                if state == "adopted" and states.get(name) != "adopted" and since <= timestamp <= until:
+                if (
+                    state == "adopted"
+                    and states.get(name) != "adopted"
+                    and since <= timestamp <= until
+                    and not wi_frontmatter.is_observation(metadata)
+                ):
                     adopted[_week(timestamp)].add(name)
                 states[name] = state
                 headers[name] = metadata

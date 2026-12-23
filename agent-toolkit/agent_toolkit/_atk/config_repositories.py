@@ -110,10 +110,16 @@ def normalize_path(value: str) -> str:
     if not value:
         return ""
     caller = runtime_environment.current()
-    if caller is None:
-        return str(pathlib.Path(value).expanduser().resolve())
     parts = pathlib.Path(value).parts
-    path = storage_locations.home().joinpath(*parts[1:]) if parts[0] == "~" else pathlib.Path(value).expanduser()
+    if caller is not None and parts[0] == "~":
+        path = storage_locations.home().joinpath(*parts[1:])
+    else:
+        try:
+            path = pathlib.Path(value).expanduser()
+        except RuntimeError as error:
+            raise ValueError(Check.MISTAKE.explain(f"`~`の後のユーザーがこのホストにいない: {value}")) from error
+    if caller is None:
+        return str(path.resolve())
     return str((path if path.is_absolute() else caller.cwd / path).resolve())
 
 
@@ -179,10 +185,10 @@ def local_bare_repository(origin: str) -> pathlib.Path | None:
 def identifier(value: str) -> tuple[str, str | None]:
     if not value.strip():
         raise ValueError(Check.MISTAKE.explain("repository識別子または実在するGit作業ツリーを指定する"))
-    path = pathlib.Path(value).expanduser()
-    if path.exists() or path.is_absolute() or value.startswith((".", "~")):
+    local_path = remote.existing_local_path(value)
+    if local_path is not None or pathlib.Path(value).is_absolute() or value.startswith((".", "~")):
         normalized = normalize_path(value)
-        if not path.exists():
+        if local_path is None:
             return normalized, None
         location = locate(pathlib.Path(normalized))
         if location is None:

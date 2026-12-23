@@ -147,7 +147,8 @@ class _WorkflowRunsResponse(io.BytesIO):
 
 def test_container_jobs_start_containers_only_when_owning(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
-    container_jobs = [name for name, job in jobs.items() if "container" in workflow_mapping(job)]
+    # 変更に当たる時だけ動くjobは、所有しないrunでは起動自体を省く。  pyfltr: allow-comment
+    container_jobs = [name for name, job in jobs.items() if "container" in workflow_mapping(job) and name != "interleaving"]
     assert container_jobs
     assert set(container_jobs) <= set(_common_job_names(workflow_data))
     for name in container_jobs:

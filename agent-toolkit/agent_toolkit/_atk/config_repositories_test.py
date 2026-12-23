@@ -23,6 +23,14 @@ def test_repositories_terminal_summary_preserves_json(tmp_path, monkeypatch, cap
     assert json.loads(capsys.readouterr().out)[repo] == {"edit": "awi", "process_loop": False, "platforms": ["linux"]}
 
 
+def test_unknown_user_home_is_refused_with_a_reason(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    unknown = "~no-such-user-for-test/repo"
+    stored = json.dumps({unknown: {"edit": "awi"}})
+    for arguments in (["repos", "add", unknown, "--edit", "awi"], ["set", "repositories", stored]):
+        assert _main(tmp_path, "config", *arguments) == 2
+        assert f"ユーザーがこのホストにいない: {unknown}" in capsys.readouterr().err
+
+
 def test_repository_cli_round_trip(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     repo_id = "example.test/team/repo"
     assert _main(tmp_path, "config", "repos", "add", "git@example.test:team/repo.git", "--edit", "awi") == 0
