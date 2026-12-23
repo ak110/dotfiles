@@ -524,10 +524,9 @@ def register_session_tools(
                     delivery_class.REJECTED,
                 )
             )
-        conversation = direct_context.current()
         agent_id = session_id
         if not agents_db.is_agent_id(session_id):
-            agent_id = await delivery_class.classified(conversation.adopt(session_id)) or session_id
+            agent_id = await delivery_class.classified(direct_context.current().adopt(session_id)) or session_id
         arguments = {
             "session_id": agent_id,
             "prompt": prompt if prompt is not None else message,
@@ -542,7 +541,7 @@ def register_session_tools(
         if agents_db.is_agent_id(agent_id):
             return await runner_client.call("send_message", arguments)
         return await delivery_class.classified(
-            conversation.forward(
+            direct_context.current().forward(
                 "send_message",
                 {**arguments, "new_assignment": new_assignment or None, "previous_result_body": previous_result_body},
             )

@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import pathlib
 import time
 from typing import Any
+from unittest import mock
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, allocation_review, mcp_tools
+from agent_toolkit._agents_server import agents_wait, allocation_review, direct_context, mcp_tools
 from agent_toolkit._common import agents_db, delivery_class
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
@@ -31,12 +33,13 @@ async def _ended_agent(caller: pathlib.Path, place: Place) -> str:
 
 async def _atk(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[object, str, str]:
     def run() -> object:
-        with pytest.raises(SystemExit) as stopped:
+        with mock.patch.object(direct_context, "current", direct_context.CURRENT.get), pytest.raises(SystemExit) as stopped:
             atk.main(["agents", *arguments])
         return stopped.value.code
 
     capsys.readouterr()
-    code = await asyncio.to_thread(run)
+    # コマンドは別のプロセスで動くため、操作を頼んだ会話も、試験が差し替えた会話も使えない。  # pyfltr: allow-comment
+    code = await asyncio.get_running_loop().run_in_executor(None, contextvars.Context().run, run)
     printed = capsys.readouterr()
     return code, printed.out, printed.err
 
