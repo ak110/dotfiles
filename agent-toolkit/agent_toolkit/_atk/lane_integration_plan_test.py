@@ -107,6 +107,52 @@ def test_lane_with_saved_plan_integrates_twice(
     assert git_repository.git_output(notes, "show", f"HEAD:{relative}") == expected
 
 
+@pytest.mark.parametrize("lane", ["plan", "wi-only"])
+@pytest.mark.cpu_limit(5.0, reason="レビューの記録から表の取り直しを経て、同じレーンを実Gitで2回統合する。")
+def test_findings_added_after_save_keep_earlier_findings(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lane: str
+) -> None:
+    """保存した後の指摘の記録は、空の表を作らずに取り直しを案内し、前回の指摘を失わせない。  pyfltr: allow-comment"""
+    repo, record, notes, working = _prepare(tmp_path, monkeypatch, capsys)
+    if lane == "plan":
+        source, table = _working_plan(working, record["worktree"])
+        table.unlink()
+    else:
+        working.mkdir(parents=True)
+        table = working / f"wi-{record['initial_head'][:12]}-{pathlib.Path(_WI).stem}.exec-review.tsv"
+        source = table
+
+    def add(finding: str) -> tuple[object, str]:
+        location, issue = tmp_path / "location", tmp_path / "issue"
+        location.write_text(finding, encoding="utf-8")
+        issue.write_text(finding, encoding="utf-8")
+        argv = ["review-table", "add", str(table), "--round=1", "--track=exec-review"]
+        with pytest.raises(SystemExit) as ended:
+            atk.main([*argv, f"--location-file={location}", f"--issue-file={issue}"])
+        return ended.value.code, capsys.readouterr().err
+
+    for index, wi in enumerate((_WI, _OTHER_WI)):
+        finding = ("初回の指摘", "二回目の指摘")[index]
+        code, stderr = add(finding)
+        if index:
+            [saved] = notes.glob(f"plans/*/*/{source.name}")
+            assert code == 1 and f"atk wi-processing-lists checkout {saved}" in stderr
+            assert not table.exists()
+            _lists(capsys, "checkout", saved)
+            code, stderr = add(finding)
+        assert code == 0, stderr
+        if lane == "plan":
+            _lists(capsys, "commit", source)
+        head = _commit(record, wi)
+        manifest = _write(tmp_path, {wi: [_transition(repo, "adopt", wi)]}, [wi])
+        code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+        assert (code, result.get("phase")) == (0, "finalized"), stderr
+    assert not table.exists()
+    [saved] = notes.glob(f"plans/*/*/{table.name}")
+    content = git_repository.git_output(notes, "show", f"HEAD:{saved.relative_to(notes).as_posix()}")
+    assert "初回の指摘" in content and "二回目の指摘" in content
+
+
 @pytest.mark.cpu_limit(3.0, reason="未保存の計画を残した統合を、事前の検査と本実行の両方で通す。")
 def test_unsaved_plan_is_reported_without_stopping(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -119,6 +165,9 @@ def test_unsaved_plan_is_reported_without_stopping(
     before = source.read_bytes(), review.read_bytes()
     head = _commit(record, _WI)
     args = _integration_args(record, repo, _write(tmp_path, {_WI: [_transition(repo, "adopt", _WI)]}, [_WI]), head)
+    before_review = [value for value in args if value not in {"--reviewed-head", head}]
+    code, _, stderr = _invoke(capsys, *before_review, "--check-only")
+    assert code == 0 and "計画が保存されずに残っている" not in stderr, "レビューの前は保存を求めない"
     for options in (("--check-only",), ()):
         code, result, stderr = _invoke(capsys, *args, *options)
         assert code == 0, stderr

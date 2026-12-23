@@ -512,6 +512,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         "読み取りだけの補助の担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい"
                     )
                 )
+        # レビュー前の検査では保存を求めない。先に保存すると、レビューの記録のたびに取り直しが要る。  # pyfltr: allow-comment
+        after_review = args.reviewed_head is not None
         if args.reviewed_head is None:
             args.reviewed_head = _lane_records.git(worktree, "rev-parse", "HEAD")
         if not re.fullmatch(r"[0-9a-fA-F]{7,64}", args.reviewed_head):
@@ -563,7 +565,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 attempted.update(state.get("completed", []), state.get("results", {}))
             used_wis = _lane_integration_steps.prior_finalization(prior, manifest, attempted=attempted)
         adoptions = _lane_integration_input.implementation_adoptions(manifest, reused=used_wis)
-        if unsaved := _lane_integration_input.unsaved_plans(record):
+        if after_review and (unsaved := _lane_integration_input.unsaved_plans(record)):
             outcome.report_warning(
                 f"レーンの計画が保存されずに残っている: {'、'.join(map(str, unsaved))}",
                 next_action="統合は続くため、`atk wi-processing-lists commit <計画の絶対パス>`で計画を保存してください",
