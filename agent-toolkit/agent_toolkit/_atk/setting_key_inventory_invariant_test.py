@@ -11,7 +11,7 @@ from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
 __all__ = ["_isolate_platformdirs"]
 
 
-_MODEL_CONSUMER = "config.resolve_model_candidatesとorchestratorの候補解決"
+_MODEL_CONSUMER = "config.parse_unresolved_model_candidatesとorchestratorの候補解決"
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
 
 _SETTING_USES = {

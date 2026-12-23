@@ -26,12 +26,6 @@ AUTO_ELEMENT_NAME_PATTERN = "|".join(re.escape(element) for element in AUTO_ELEM
 """`AUTO_ELEMENTS`のいずれかの要素名に一致する正規表現（グループを持たない選択）。"""
 # ツール結果の秘匿値を置き換える印の先頭。印の全体は_atk/secret_values.pyのmarkerが作る。  # pyfltr: allow-comment
 SECRET_MARKER_PREFIX = "[伏せた秘匿値: "
-FORWARDED_USER_INPUT_ELEMENT = "forwarded-user-input"
-"""自動生成本文の内側で、ユーザー自身が入力した範囲を囲む要素。
-
-受信側はこの要素の内側だけをユーザーの発話として扱う。配送する手段ごとに別の綴りを持つと、
-受信側の判定が配送する手段によって分かれるため、要素名を本モジュールで1つに保つ。
-"""
 
 
 DELEGATE_NOTICE_HEADING = "委譲を受けた担当であることの通知"

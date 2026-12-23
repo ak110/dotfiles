@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import re
 from typing import Any
 
 from agent_toolkit._common import display_time
@@ -33,12 +32,6 @@ def _parse_jsonl(text: str, source: str) -> list[dict[str, Any]]:
             raise ValueError(f"{source}:{number}（物理行）: {error}") from error
         events.append(event)
     return events
-
-
-def _fence(body: str, info: str = "text") -> list[str]:
-    longest = max((len(run) for run in re.findall(r"`+", body)), default=0)
-    fence = "`" * max(3, longest + 1)
-    return [f"{fence}{info}", body, fence]
 
 
 def _one_line(text: str, limit: int = _SUMMARY_LENGTH) -> str:

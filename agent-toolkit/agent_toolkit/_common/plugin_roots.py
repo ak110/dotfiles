@@ -28,7 +28,7 @@ def installed_plugin_version(root: pathlib.Path, name: str) -> str | None:
     return plugin_manifest.text(manifest, "version") if plugin_manifest.text(manifest, "name") == name else None
 
 
-def agent_basics_runtime_notice(root: pathlib.Path, host: str) -> str:
+def agent_basics_runtime_notice(root: pathlib.Path) -> str:
     root_line = f"agent-basics plugin root: {root}"
     if _VERSION_COMPONENT.fullmatch(root.name):
         return root_line

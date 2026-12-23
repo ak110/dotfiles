@@ -7,7 +7,6 @@
 """
 
 import argparse
-import logging
 import pathlib
 import secrets
 import sys
@@ -15,8 +14,6 @@ import sys
 lazy import tqdm
 
 from pytools._internal.cli import enable_completion
-
-logger = logging.getLogger(__name__)
 
 _CHUNK = 1 << 20
 

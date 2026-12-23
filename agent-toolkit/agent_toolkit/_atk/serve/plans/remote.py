@@ -39,9 +39,7 @@ from agent_toolkit._atk.serve.plans.roots import (
 from agent_toolkit._common import stream_lines
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
 
-# 単発SSHの失敗の表現と標準エラー出力の整形はセッション画面と共通の契約とする。
 RemoteHelperError = _atk_serve_remote.RemoteHelperError
-_stderr_excerpt = _atk_serve_remote.stderr_excerpt
 
 
 async def default_ssh_runner(host: str, op: str, args: list[str]) -> str:

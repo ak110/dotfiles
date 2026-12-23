@@ -60,7 +60,6 @@ _DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、この単回�
 def _resolve_process_wi_timing(
     args: argparse.Namespace,
     data: dict[str, object],
-    target_repo: str | None,
     draft: str | None = None,
 ) -> str | None:
     timing = getattr(args, "process_wi_timing", None)
@@ -257,7 +256,7 @@ def _cmd_add(
             )
             if review is not None and (parsed := parse_frontmatter(message)) is not None:
                 messages[index] = serialize_frontmatter({**parsed[0], REVIEW_KEY: review}, parsed[1])
-            if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, draft)) is not None:
+            if (timing := _resolve_process_wi_timing(args, frontmatter, draft)) is not None:
                 timings.add(timing)
             print_body_length(body, draft)
             bodies.append(body)

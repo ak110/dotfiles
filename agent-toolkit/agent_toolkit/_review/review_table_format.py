@@ -25,16 +25,6 @@ COLUMNS = (
     "response",
     "no-response-reason",
 )
-COLUMN_LABELS = (
-    "ラウンド",
-    "系統",
-    "箇所",
-    "指摘内容",
-    "指摘レベル",
-    "対応内容",
-    "対応不要理由",
-)
-"""`COLUMNS`の各列を画面へ表示する日本語の列名。"""
 _COLUMN_COUNT = len(COLUMNS)
 
 _LEGACY_WIDE_COLUMN_COUNT = 8
@@ -62,7 +52,6 @@ RESPONSE_LABELS = (*LEGACY_RESPONSE_LABELS, ACCEPTANCE_RESULT_LABEL)
 NO_RESPONSE_REASON_LABELS = ("根拠の所在:", "判断主体:")
 DECISION_MAKER_VALUES = ("メイン", "レーン担当", "統括", "ユーザー", "レビュー担当")
 _TRANSFER_TARGET_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
-_LABEL_DEFINITION = "`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」"
 CLASSIFICATION_LABEL = "区分:"
 CLASSIFICATION_VALUES = ("前回から残存", "修正に起因", "前回の見落とし", "新しい変更", "要求追加")
 _OWN_RECORD_PREFIX = "担当の記録:"

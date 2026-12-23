@@ -743,16 +743,6 @@ class Metrics:
         """「当該」の出現数を返す。"""
         return self.subject_word.count
 
-    @property
-    def negative_ending_ratio(self) -> float:
-        """否定形で終わる文の割合を返す。"""
-        return self.negative_ending.ratio
-
-    @property
-    def subject_word_ratio(self) -> float:
-        """文数に対する「当該」の出現率を返す。"""
-        return self.subject_word.ratio
-
     def exceeded_metrics(self) -> list[DensityMetric]:
         """閾値を超えた密度の指標を返す。"""
         return [metric for metric in self.density_metrics if metric.exceeded()]

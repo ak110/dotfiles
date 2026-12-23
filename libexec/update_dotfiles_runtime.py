@@ -46,15 +46,6 @@ GIT_TIMEOUT_ENV = "UPDATE_DOTFILES_GIT_TIMEOUT_SEC"
 
 LOG_STAGE_TOTAL = 5
 
-# 公式READMEが定める停止猶予`shutdownGraceSeconds`の上限300秒に、強制終了と応答の余裕を加える。
-CODEX_DAEMON_STOP_TIMEOUT_SEC = 360
-
-CODEX_DAEMON_COMMAND_TIMEOUT_SEC = 120
-
-CODEX_DAEMON_START_COMMAND = "codex app-server daemon start"
-
-CODEX_DAEMON_STAGE_TITLE = "Codex管理daemonの一時停止と再起動"
-
 logger = logging.getLogger(__name__)
 
 current_run_id: str | None = None

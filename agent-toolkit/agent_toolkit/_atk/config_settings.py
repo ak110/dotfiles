@@ -772,10 +772,6 @@ class ConfiguredRepository:
     def key(self) -> str:
         return target_key(self.repo_id, self.branch)
 
-    @property
-    def is_default(self) -> bool:
-        return self.branch is None or self.branch == self.default_branch
-
 
 def target_key(repo_id: str, branch: str | None) -> str:
     return repo_id if branch is None else f"{repo_id}@{branch}"

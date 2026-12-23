@@ -797,12 +797,6 @@ def session_record(state: dict, remote_session_id: object) -> dict | None:
     return record if isinstance(record, dict) else None
 
 
-def session_cwd(state: dict, remote_session_id: str) -> str | None:
-    cwd_map = state.get(_AGENTS_SERVER_SESSION_CWD_KEY)
-    cwd = cwd_map.get(remote_session_id) if isinstance(cwd_map, dict) else None
-    return cwd if isinstance(cwd, str) and _is_nonempty_absolute_cwd(cwd) else None
-
-
 def has_pending_owned_observation(state: object, owner_agent_id: str, *, conversation_id: str | None = None) -> bool:
     if not isinstance(state, dict):
         return False

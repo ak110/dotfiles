@@ -31,9 +31,6 @@ logger = logging.getLogger("agent_toolkit._atk.serve.sessions")
 RemoteHelperError = _atk_serve_remote.RemoteHelperError
 
 
-_stderr_excerpt = _atk_serve_remote.stderr_excerpt
-
-
 async def default_ssh_runner(host: str, op: str, args: list[str]) -> str:
     """SSH経由でこの画面のリモートヘルパーを単発実行し、stdoutをUTF-8文字列で返す。
 

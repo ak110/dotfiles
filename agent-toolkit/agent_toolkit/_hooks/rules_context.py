@@ -161,7 +161,7 @@ def compose_session_start(
     if not delegated and host in {"claude", "codex"}:
         with contextlib.suppress(plugin_roots.PluginRootError):
             basics_root = plugin_roots.resolve_plugin_root("agent-basics", toolkit_root, host)
-            cli = f"{cli}\n{plugin_roots.agent_basics_runtime_notice(basics_root, host)}"
+            cli = f"{cli}\n{plugin_roots.agent_basics_runtime_notice(basics_root)}"
     if host == "claude" and wait_schedule.background_tasks_disabled():
         cli = f"{cli}\n\n{BACKGROUND_TASKS_DISABLED_NOTICE}"
     parts.append(_llm_notice(cli))

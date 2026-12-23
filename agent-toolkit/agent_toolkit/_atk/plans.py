@@ -225,8 +225,6 @@ checkout = _plans_checkout.checkout_plan
 
 progress = plan_progress
 
-checkout_review = _plans_checkout.checkout_ci_review
-
 
 def dispatch_command(args: argparse.Namespace, *, home: pathlib.Path) -> int:
     private_notes = _wi_sync.ensure_environment(home)
