@@ -14,6 +14,7 @@ from pytools._internal.codex_plugin_manifests_test_helpers import (
     _CODEX_HOOK_PREFIX,
     _CODEX_PLUGIN_VALIDATOR,
     _CODEX_PLUGIN_VALIDATOR_AVAILABLE,
+    _install,
 )
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
@@ -21,20 +22,20 @@ from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_
 
 @pytest.mark.windows
 def test_local_catalog_is_repaired_without_rewriting_release(manifest_root: Path) -> None:
-    assert subject.sync(manifest_root, for_install=True)
-    assert not subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
+    assert not _install(manifest_root)
     release = subject.local_release(manifest_root)
     assert release is not None
     target = manifest_root / subject.LOCAL_MARKETPLACE / subject.MARKETPLACE_SOURCE
     original = target.read_bytes()
     target.write_bytes(b"!" + original[1:])
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     assert target.read_bytes() == original
     target.unlink()
-    assert subject.sync(manifest_root, for_install=True)
+    assert _install(manifest_root)
     assert target.read_bytes() == original
     assert subject.local_release(manifest_root) == release
-    assert not subject.sync(manifest_root, for_install=True)
+    assert not _install(manifest_root)
 
 
 def test_codex_interface_descriptions_and_prompts(manifest_root: Path) -> None:

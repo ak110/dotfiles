@@ -139,6 +139,16 @@ def manifest_root_fixture(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _install(root: Path) -> bool:
+    """作業ツリーの内容をcommitし、そのcommitから配布物を公開する。変わったかを返す。  pyfltr: allow-comment"""
+    git = ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "add", "--all", "--", ".", f":!{subject.LOCAL_MARKETPLACE}"], cwd=root, check=True)  # noqa: S603
+    subprocess.run(  # noqa: S603
+        [*git, "commit", "--quiet", "--allow-empty", "-m", "配布元"], cwd=root, check=True, capture_output=True
+    )
+    return subject.sync_install(root).changed
+
+
 async def _codex_hooks(codex_home: Path, root: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def ignore(_message: dict[str, Any]) -> None:
         return None
