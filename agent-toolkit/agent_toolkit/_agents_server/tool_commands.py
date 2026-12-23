@@ -66,6 +66,8 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         print(json.dumps(_tool_definition(tool), ensure_ascii=False, indent=2))
         return 0
     arguments = _load_arguments(args)
+    if tool != "transfer_ownership" and isinstance(target := arguments.get("session_id"), str):
+        arguments = {**arguments, "session_id": agents_db.seat(target) or target}
     send_delivery_id: str | None = None
     send_session_id: str | None = None
     if tool == "send_message":

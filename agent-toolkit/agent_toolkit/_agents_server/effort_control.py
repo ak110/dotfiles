@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import pathlib
@@ -10,7 +11,7 @@ from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from agent_toolkit._agents_server import engine_types
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.state import SessionState, local_now
+from agent_toolkit._agents_server.state import SessionResumeState, SessionState, local_now
 from agent_toolkit._common import effort, effort_requests, message_format, session_registry
 from agent_toolkit._common.rejection import Check
 
@@ -24,7 +25,7 @@ class _PendingRequest(TypedDict):
     direction: NotRequired[object]
 
 
-class _AppliedEffort(TypedDict):
+class AppliedEffort(TypedDict):
     previous_effort: str | None
     effort: str
     changed: bool
@@ -75,43 +76,12 @@ async def _process_session(
             record = json.loads(await run_file_operation(record_path.read_text, encoding="utf-8"))
             if not isinstance(record, dict) or not effort_requests.authorized(actor, session.session_id, record):
                 raise ValueError(Check.OWNER.explain("effortを変更できるのは自身と直接の親だけ"))
-            if session.launch_kind != "delegate" or session.model_type == "cli":
-                raise ValueError(Check.MISTAKE.explain("effort操作はcliを除くtask/delegateだけが対象"))
-            levels = session.effort_levels
-            if not levels:
-                async with asyncio.timeout(max(0.0, payload["deadline"] - time.monotonic())):
-                    levels = (
-                        effort.catalog_levels(session.model or "", await catalog(session.engine))
-                        if session.engine == "codex"
-                        else await run_file_operation(effort.cli_levels, session.engine, session.model)
-                    )
+            deadline = payload["deadline"]
+            levels = await supported_levels(session, catalog, deadline)
             async with session.turn_control_lock:
-                if time.monotonic() >= payload["deadline"] or not await run_file_operation(path.exists):
+                if time.monotonic() >= deadline or not await run_file_operation(path.exists):
                     continue
-                previous = session.effort
-                direction = payload.get("direction")
-                if not isinstance(direction, str):
-                    raise ValueError(Check.MISTAKE.explain("effort操作はupかdownを指定する"))
-                updated = effort.relative(previous, direction, levels)
-                session.effort_levels = levels
-                if updated != previous:
-                    async with asyncio.timeout(max(0.0, payload["deadline"] - time.monotonic())):
-                        await apply(session, updated)
-                    session.effort = updated
-                    session.effort_history += ((local_now(), previous or "", updated, actor),)
-                    if actor == session.session_id:
-                        session.reserve_effort_resume(session.turn_seq)
-                    session.touch()
-                response.update(
-                    _AppliedEffort(
-                        previous_effort=previous,
-                        effort=updated,
-                        changed=updated != previous,
-                        at_boundary=updated == previous,
-                        applies="next_turn",
-                        auto_resume=actor == session.session_id and updated != previous,
-                    )
-                )
+                response.update(await change(session, payload.get("direction"), actor, levels, apply, deadline))
             warning = await session.publish_registration_async()
             if warning is not None:
                 raise OSError(f"effort変更後の登録を保存できない: {warning}")
@@ -125,6 +95,73 @@ async def _process_session(
             await run_file_operation(effort_requests.respond, path, response)
         except OSError:
             _LOG.exception("effort応答を保存できない。次の監視で保存だけ再試行する: path=%s", path)
+
+
+async def supported_levels(
+    session: SessionState | SessionResumeState, catalog: Callable[[str], Awaitable[list[dict[str, Any]]]], deadline: float
+) -> tuple[str, ...]:
+    if session.launch_kind != "delegate" or session.model_type == "cli":
+        raise ValueError(Check.MISTAKE.explain("effort操作はcliを除くtask/delegateだけが対象"))
+    if session.effort_levels:
+        return session.effort_levels
+    async with asyncio.timeout(max(0.0, deadline - time.monotonic())):
+        return (
+            effort.catalog_levels(session.model or "", await catalog(session.engine))
+            if session.engine == "codex"
+            else await run_file_operation(effort.cli_levels, session.engine, session.model)
+        )
+
+
+async def change(
+    session: SessionState,
+    direction: object,
+    actor: str,
+    levels: tuple[str, ...],
+    apply: Callable[[SessionState, str], Awaitable[None]],
+    deadline: float,
+) -> AppliedEffort:
+    """会話の段を次のturnから変える。`session.turn_control_lock`を持って呼ぶ。  pyfltr: allow-comment"""
+    previous = session.effort
+    updated = _relative(previous, direction, levels)
+    session.effort_levels = levels
+    if updated != previous:
+        async with asyncio.timeout(max(0.0, deadline - time.monotonic())):
+            await apply(session, updated)
+        session.effort = updated
+        session.effort_history += ((local_now(), previous or "", updated, actor),)
+        if actor == session.session_id:
+            session.reserve_effort_resume(session.turn_seq)
+        session.touch()
+    return applied(previous, updated, auto_resume=actor == session.session_id)
+
+
+def change_ended(
+    resume: SessionResumeState, direction: object, actor: str, levels: tuple[str, ...]
+) -> tuple[SessionResumeState, AppliedEffort]:
+    """終わった会話を次に再開する時の段を変える。  pyfltr: allow-comment"""
+    updated = _relative(resume.effort, direction, levels)
+    history = resume.effort_history
+    if updated != resume.effort:
+        history += ((local_now(), resume.effort or "", updated, actor),)
+    changed = dataclasses.replace(resume, effort=updated, effort_levels=levels, effort_history=history)
+    return changed, applied(resume.effort, updated, auto_resume=False)
+
+
+def _relative(previous: str | None, direction: object, levels: tuple[str, ...]) -> str:
+    if not isinstance(direction, str):
+        raise ValueError(Check.MISTAKE.explain("effort操作はupかdownを指定する"))
+    return effort.relative(previous, direction, levels)
+
+
+def applied(previous: str | None, updated: str, *, auto_resume: bool) -> AppliedEffort:
+    return {
+        "previous_effort": previous,
+        "effort": updated,
+        "changed": updated != previous,
+        "at_boundary": updated == previous,
+        "applies": "next_turn",
+        "auto_resume": auto_resume and updated != previous,
+    }
 
 
 async def resume_changed(

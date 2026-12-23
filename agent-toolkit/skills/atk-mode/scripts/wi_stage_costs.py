@@ -22,7 +22,7 @@ from typing import Any
 import draft_review_rounds
 import wi_review_findings
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
-from agent_toolkit._common import background_priority, display_time, host_homes, private_notes, session_record_paths
+from agent_toolkit._common import agents_db, background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_lane_run import integrated_wis, load_lane_runs, merge_shares
@@ -431,7 +431,13 @@ def _period_costs(args: argparse.Namespace, homes: _RecordSources) -> dict[str, 
         )
     sessions = load_registry(args.state_dir)
     cache: dict[str, _Usage] = {}
-    orchestrator_rows = [(str(entry.get("session_id")), entry) for entry in supervisor.get("orchestrators") or []]
+    # 記録は会話のIDでたどるため、runnerの担当のIDを、その担当の会話のIDへ替える。  # pyfltr: allow-comment
+    orchestrator_rows = [
+        (conversation, entry)
+        for entry in supervisor.get("orchestrators") or []
+        for conversation in sorted(agents_db.with_conversations([str(entry.get("session_id"))], args.state_dir))
+        if not agents_db.is_agent_id(conversation)
+    ]
     if (args.table or args.summary) and not args.self_reviews and args.private_notes is None:
         homes.table_since = args.since
         homes.lanes = {sid for sid, item in sessions.items() if item.role == _LANE_ROLE}

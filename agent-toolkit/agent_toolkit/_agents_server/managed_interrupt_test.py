@@ -25,7 +25,15 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
-from agent_toolkit._common import runtime_environment, service_distribution, session_layout, session_registry, state_paths
+from agent_toolkit._common import (
+    agents_db,
+    runtime_environment,
+    service_distribution,
+    session_layout,
+    session_registry,
+    state_paths,
+)
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import service_ready
 from agent_toolkit._testing.agents_server_support import FakeBackend, _install_backend
 
@@ -308,3 +316,51 @@ def test_the_supervisor_keeps_its_own_route(environment: None) -> None:
     _publish(_ORCHESTRATOR, _SUPERVISOR)
     arguments = {"session_id": _ORCHESTRATOR}
     assert managed_interrupt.target(arguments, {"CLAUDE_CODE_SESSION_ID": _SUPERVISOR}) is None
+
+
+def _runner_agent(conversation: str, launcher: str) -> str:
+    columns = {"owner_root": _SUPERVISOR, "owner_writer": "root.json", "cwd": "/work", "plugin_root": "/plugin"}
+    with agents_db.connect() as connection:
+        return agents_db.adopt(
+            connection,
+            conversation,
+            caller={},
+            resume={},
+            row={"turn_seq": 1, "status": "completed", "model_type": "execute"},
+            launcher=launcher,
+            **columns,
+        )
+
+
+@pytest.mark.usefixtures("environment")
+def test_runner_agents_of_the_loop_are_stopped_only_by_their_launchers_or_an_interactive_interrupt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lane, child, other = (
+        _runner_agent(conversation, launcher)
+        for conversation, launcher in (("lane-talk", _SUPERVISOR), ("child-talk", "lane-talk"), ("other-talk", _CALLER))
+    )
+
+    def allowed(session_id: str, environment: dict[str, str], **options: bool) -> bool:
+        try:
+            managed_interrupt.check_agent({"session_id": session_id, **options}, environment)
+        except ActionableError:
+            return False
+        return True
+
+    interactive = {"CLAUDE_CODE_SESSION_ID": _CALLER}
+    delegated = {**interactive, "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}
+    for target in (lane, child, "child-talk"):
+        # hookは、この判定が真の会話へのサブエージェントからの中断を止める。  # pyfltr: allow-comment
+        assert managed_interrupt.covers({"session_id": target})
+        assert allowed(target, interactive) and not allowed(target, delegated)
+        assert not allowed(target, interactive, stop=True) and not allowed(target, interactive, force=True)
+        assert allowed(target, {"CLAUDE_CODE_SESSION_ID": _SUPERVISOR}, stop=True)
+        assert allowed(target, {**delegated, agents_db.AGENT_ENV: lane}, stop=True)
+    assert not allowed(lane, {**delegated, agents_db.AGENT_ENV: child})
+    assert not managed_interrupt.covers({"session_id": other}) and allowed(other, delegated, stop=True)
+    monkeypatch.setenv(agents_db.AGENT_ENV, child)
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["agents", "kill", "--arguments", json.dumps({"session_id": lane})])
+    assert ended.value.code == 1

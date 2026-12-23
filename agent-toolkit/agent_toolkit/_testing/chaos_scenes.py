@@ -19,7 +19,7 @@ import psutil
 from agent_toolkit._testing.chaos_world import NotReady, SceneFailed, World, until, world
 
 CPU_LIMIT = 0.5
-"""担当10人で管理サービスが使ってよいCPUのコア数。  pyfltr: allow-comment"""
+"""担当10人で、管理サービス、常駐、担当ごとのプロセスの合計が使ってよいCPUのコア数。  pyfltr: allow-comment"""
 _WORKERS = 10
 _MEASURE_SECONDS = 60
 
@@ -60,8 +60,8 @@ def double_start(w: World) -> str:
         first = pool.submit(host.tool, "start", _launch(tree))
         second = pool.submit(w.atk, "agents", "start", "--arguments", other, session=orchestrator)
         answer, (code, out) = first.result(), second.result()
-    lanes = {row["thread"] for row in w.engine("thread") if row["cwd"] == tree}
-    running = sorted(lanes & {row["thread"] for row in w.engine("turn")})
+    lanes = {row["worker"] for row in w.engine("thread") if row["cwd"] == tree}
+    running = sorted(lanes & {row["worker"] for row in w.engine("turn")})
     if not running:
         raise NotReady("どちらの経路でも担当が動かなかった")
     if len(running) > 1:
@@ -74,36 +74,41 @@ def double_start(w: World) -> str:
 
 
 def crash(w: World) -> str:
-    """管理サービスと担当のCLIが強制終了した後、待っている委譲元へ中断が届くこと（条件1）。  pyfltr: allow-comment"""
+    """全部のプロセスが強制終了した後、担当が同じ会話を続け、結果が届くこと（条件1）。  pyfltr: allow-comment"""
     host = w.host()
     worker = _started(host.tool("start", _launch(w.work)))
+    until(lambda: w.turns(worker), 60, "担当のturnの開始")
     w.kill_all(host)
     began = time.monotonic()
     code, out = w.atk("agents", "wait", session=host.session, seconds=290)
     seconds = time.monotonic() - began
-    if worker not in out or "interrupted" not in out:
-        raise SceneFailed(f"{seconds:.0f}秒待っても中断が届かない（終了{code}）: {out[-500:]}")
-    return f"{seconds:.0f}秒で中断が届いた"
+    if worker not in out or "completed" not in out:
+        raise SceneFailed(f"{seconds:.0f}秒待っても結果が届かない（終了{code}）: {out[-500:]}")
+    turns = w.turns(worker)
+    if len({row["thread"] for row in turns}) != 1 or len([row for row in turns if "CHAOS" in row["text"]]) != 1:
+        raise SceneFailed(f"別の会話になったか、同じ依頼が2回始まった: {turns}")
+    return f"{seconds:.0f}秒で、続けた会話の結果が届いた"
 
 
-def collected_restart(w: World) -> str:
-    """中断の結果を受け取った担当が、管理サービスの入れ替わりの後に動き直さないこと（条件1・2）。  pyfltr: allow-comment"""
+def service_restart(w: World) -> str:
+    """管理サービスが入れ替わっても担当が途切れず、受け取った後に動き直さないこと（条件1・2）。  pyfltr: allow-comment"""
     host = w.host()
     worker = _started(host.tool("start", _launch(w.work)))
-    until(lambda: [row for row in w.engine("turn") if row["thread"] == worker], 60, "担当のturnの開始")
-    w.interrupt_service(host)
-    _, out = w.atk("agents", "wait", session=host.session, seconds=290)
-    if worker not in out or "interrupted" not in out:
-        raise NotReady(f"中断の結果を受け取れない: {out[-1000:]}")
-    collected = time.time()
+    until(lambda: w.turns(worker), 60, "担当のturnの開始")
     for _ in range(2):
+        w.interrupt_service(host)
         host = w.host(host.session)
         host.tool("list", {})
-        time.sleep(60)
-        if again := [row for row in w.engine("turn") if row["thread"] == worker and row["at"] > collected]:
-            raise SceneFailed(f"結果を受け取った担当が{again[0]['at'] - collected:.0f}秒後に動き直した")
-        w.interrupt_service(host)
-    return "2回入れ替えても動き直さなかった"
+    w.finish(worker)
+    _, out = w.atk("agents", "wait", session=host.session, seconds=290)
+    if worker not in out or "completed" not in out:
+        raise SceneFailed(f"入れ替わりの後に終わった担当の結果が届かない: {out[-1000:]}")
+    w.interrupt_service(host)
+    w.host(host.session).tool("list", {})
+    time.sleep(60)
+    if len(turns := w.turns(worker)) != 1:
+        raise SceneFailed(f"担当が動き直した: {turns}")
+    return "3回入れ替えても途切れず、動き直さなかった"
 
 
 def rotation(w: World) -> str:
@@ -122,7 +127,7 @@ def rotation(w: World) -> str:
 
     def delivered() -> list[dict[str, Any]]:
         rows = (row for row in w.engine() if row["event"] in {"turn", "steer"} and row["at"] > ended)
-        return [row for row in rows if row["thread"] != worker and worker in row["text"]]
+        return [row for row in rows if row["worker"] != worker and worker in row["text"]]
 
     until(delivered, 660, "担当の結果の受け渡し", SceneFailed)
     seconds = delivered()[0]["at"] - ended
@@ -187,7 +192,7 @@ def two_hosts(w: World) -> str:
 
 
 def load(w: World) -> str:
-    """途中経過を送り続ける担当10人で、管理サービスのCPUが0.5コア以下であること（条件4）。  pyfltr: allow-comment
+    """途中経過を送り続ける担当10人で、エンジンを除くCPUの合計が0.5コア以下であること（条件4）。  pyfltr: allow-comment
 
     エンジンの子は除く。担当は1人につき毎秒5件の途中経過を送る。
     """
@@ -198,20 +203,20 @@ def load(w: World) -> str:
     time.sleep(20)
 
     def used() -> dict[psutil.Process, float]:
-        return {process: sum(process.cpu_times()[:2]) for process in w.services()}
+        return {process: sum(process.cpu_times()[:2]) for process in (*w.services(), *w.runners())}
 
     before, began = used(), time.monotonic()
     time.sleep(_MEASURE_SECONDS)
     after, seconds = used(), time.monotonic() - began
-    if not before or before.keys() != after.keys():
-        raise NotReady(f"計測の間に管理サービスが入れ替わったか、見つからない: {list(before)} → {list(after)}")
+    if len(before) <= _WORKERS or before.keys() != after.keys():
+        raise NotReady(f"計測の間にプロセスが入れ替わったか、見つからない: {list(before)} → {list(after)}")
     cores = (sum(after.values()) - sum(before.values())) / seconds
     if cores > CPU_LIMIT:
-        raise SceneFailed(f"担当{_WORKERS}人で管理サービスが{cores:.2f}コアを使った（上限{CPU_LIMIT}）")
-    return f"担当{_WORKERS}人で{cores:.2f}コア"
+        raise SceneFailed(f"担当{_WORKERS}人で合計{cores:.2f}コアを使った（上限{CPU_LIMIT}）")
+    return f"担当{_WORKERS}人、プロセス{len(before)}個で{cores:.2f}コア"
 
 
 SCENES: dict[str, Callable[[World], str]] = {
     scene.__name__.replace("_", "-"): scene
-    for scene in (double_start, crash, collected_restart, rotation, orphaned_item, two_hosts, load)
+    for scene in (double_start, crash, service_restart, rotation, orphaned_item, two_hosts, load)
 }

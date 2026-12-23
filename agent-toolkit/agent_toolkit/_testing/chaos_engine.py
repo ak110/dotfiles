@@ -1,7 +1,8 @@
 """モデルを呼ばず、決めた時間だけ待って決めた結果を返す偽の`codex`。  pyfltr: allow-comment
 
 `chaos_world.py`が隔離した環境のPATHの先頭に`codex`の名前で置き、管理サービスが実プロセスとして起動する。
-どの版の製品からも同じものを使えるよう、標準ライブラリだけを使い、agent_toolkitを読み込まない。
+標準ライブラリだけを使い、agent_toolkitを読み込まない。
+本物と同じく、会話の記録（ロールアウト）を`CODEX_HOME`へ書く。落ちた担当を続けてよいかは、この記録で決まる。
 
 依頼文に`CHAOS{...}`のJSONがあれば従う。最後の1つを使い、欄を省けば既定の値になる。
 
@@ -9,11 +10,11 @@
 - `result`: 結果の本文（既定`状態: completed`と`結果: ok`）
 - `delta`: 1秒あたりに送る途中経過の数（既定0）
 
-`CHAOS_LOG`のファイルへ、受けた操作とPIDをJSON Linesで追記する。
+`CHAOS_LOG`のファイルへ、受けた操作、担当のID、PIDをJSON Linesで追記する。
 `CHAOS{...}`がない依頼（オーケストレーターの起動など）は、`CHAOS_FAULTS`の`plan`のJSONに従う。
 `CHAOS_FAULTS`のディレクトリに操作名（`/`は`-`）のファイルがある間、その操作を次のとおり乱す。
 
-`CHAOS_FAULTS`に`end-<thread>`のファイルを置くと、その会話のturnはすぐ終わる。
+`CHAOS_FAULTS`に`end-<担当のID>`のファイルを置くと、その担当のturnはすぐ終わる。
 
 - 本文が`fail`: エラーを返す
 - 本文が`hang`: 応答しない
@@ -31,11 +32,12 @@ import time
 import uuid
 
 _WRITE = threading.Lock()
+_WORKER = os.environ.get("AGENT_TOOLKIT_RUNNER_AGENT")
 _CHAOS = re.compile(r"CHAOS(\{.*?\})")
 
 
 def _record(event: str, **values: object) -> None:
-    row = {"at": time.time(), "event": event, "pid": os.getpid(), **values}
+    row = {"at": time.time(), "event": event, "worker": _WORKER, "pid": os.getpid(), **values}
     with open(os.environ["CHAOS_LOG"], "a", encoding="utf-8") as stream:
         stream.write(json.dumps(row, ensure_ascii=False) + "\n")
 
@@ -63,6 +65,22 @@ def _plan(text: str) -> dict[str, object]:
 def _text(params: dict[str, object]) -> str:
     items = params.get("input")
     return "\n".join(str(item.get("text", "")) for item in items if isinstance(item, dict)) if isinstance(items, list) else ""
+
+
+def _write_rollout(thread: str, kind: str, payload: dict[str, object]) -> None:
+    sessions = pathlib.Path(os.environ["CODEX_HOME"]) / "sessions"
+    path = next(sessions.glob(f"*/*/*/rollout-*-{thread}.jsonl"), None)
+    if path is None:
+        path = sessions / time.strftime("%Y/%m/%d") / f"rollout-{time.strftime('%Y-%m-%dT%H-%M-%S')}-{thread}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_line(path, "session_meta", {"id": thread, "cwd": os.getcwd(), "model_provider": "openai"})
+    _write_line(path, kind, payload)
+
+
+def _write_line(path: pathlib.Path, kind: str, payload: dict[str, object]) -> None:
+    row = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "type": kind, "payload": payload}
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def _inner_mcp(params: dict[str, object]) -> object:
@@ -153,6 +171,8 @@ class _Server:
         }
         record: dict[str, object] = {"id": turn, "status": "inProgress", "error": None, "items": [user]}
         self.turns.setdefault(thread, []).append(record)
+        content = [{"type": "input_text", "text": text}]
+        _write_rollout(thread, "response_item", {"type": "message", "role": "user", "content": content})
         _record("turn", thread=thread, turn=turn, text=text)
         _send({"id": ident, "result": {"turn": {"id": turn}}})
         _send({"method": "turn/started", "params": {"threadId": thread, "turn": {"id": turn}}})
@@ -169,7 +189,7 @@ class _Server:
     ) -> None:
         deadline = time.monotonic() + float(str(plan.get("sleep", 0.2)))
         rate = float(str(plan.get("delta", 0)))
-        released = pathlib.Path(os.environ["CHAOS_FAULTS"]) / f"end-{thread}"
+        released = pathlib.Path(os.environ["CHAOS_FAULTS"]) / f"end-{_WORKER}"
         while (remaining := deadline - time.monotonic()) > 0 and not stop.wait(min(remaining, 1 / rate if rate else 0.2)):
             if released.exists():
                 released.unlink()
