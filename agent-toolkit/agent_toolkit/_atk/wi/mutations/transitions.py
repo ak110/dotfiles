@@ -16,11 +16,13 @@ from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import restore
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi import unattended_returns as _unattended_returns
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     WI_NEXT_STEP_KEY,
+    WI_NEXT_STEP_MISSING_KEY,
     WI_OBSERVED_BY_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
@@ -168,8 +170,9 @@ def _apply_transition(
         if action == "return-to-inbox":
             if next_step is not None:
                 data[WI_NEXT_STEP_KEY] = next_step
+                data.pop(WI_NEXT_STEP_MISSING_KEY, None)
             elif not unassigned and data.get("state") == WI_STATE_PROCESSING:
-                _frontmatter.note_missing_next_step(data)
+                _unattended_returns.flag(data, private_notes, now)
         data["state"] = destination_name
         if action in {"adopt", "reject"} and not actor_is_agent:
             data.pop("unconfirmed_reply", None)

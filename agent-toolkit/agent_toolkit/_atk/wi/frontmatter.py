@@ -15,8 +15,6 @@ from agent_toolkit._atk.wi.constants import (
     WI_PRIORITY_KEY,
     WI_PROCESSABLE_STATES,
     WI_STATE_PROCESSING,
-    WI_TYPE_AWI,
-    normalized_wi_type,
 )
 from agent_toolkit._common import frontmatter
 from agent_toolkit._common.frontmatter import normalize_newlines
@@ -27,7 +25,6 @@ __all__ = [
     "has_merge_branch",
     "is_counted_adoption",
     "is_observation",
-    "note_missing_next_step",
     "normalize_newlines",
     "parse_frontmatter",
     "serialize_frontmatter",
@@ -82,19 +79,11 @@ def is_counted_adoption(metadata: typing.Mapping[str, typing.Any]) -> bool:
     return not has_merge_branch(metadata) and not is_observation(metadata)
 
 
-_CONTINUATION_KEYS = (WI_NEXT_STEP_KEY, OBSERVATION_KEY, "depends_on", "cooldown_until", WI_COOLDOWN_RECHECK_KEY)
-
-
-def note_missing_next_step(data: dict[str, typing.Any]) -> None:
-    if normalized_wi_type(data.get("type")) == WI_TYPE_AWI and not has_merge_branch(data):
-        data[WI_NEXT_STEP_MISSING_KEY] = True
-
-
 def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> str:
     """WIを保存する唯一の書き出しで、役目を終えた付随の記録を削除する。
 
     processing以外の項目から所有を、冷却期限のない項目から根拠を、冷却期限のないprocessing以外の項目から再確認の回数を、すべての項目から撤去した記録を除く。
-    次の一手が未記録の印は、続きか待ちが書かれた時と、保留か採否を終えた時に、次の一手は採否を終えた時に除く。
+    次の一手が未記録の印は、観測の再開記録がある時と、保留か採否を終えた時に、次の一手は採否を終えた時に除く。
     状態や期限を変える経路ごとに消すと、消し忘れた経路で役目を終えた記録が残る。
     pyfltr: allow-comment
     """
@@ -105,7 +94,7 @@ def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> s
         stale.add(WI_COOLDOWN_REASON_KEY)
         if data.get("state") != WI_STATE_PROCESSING:
             stale.add(WI_COOLDOWN_RECHECK_KEY)
-    if data.get("state") not in WI_PROCESSABLE_STATES or any(data.get(key) for key in _CONTINUATION_KEYS):
+    if data.get("state") not in WI_PROCESSABLE_STATES or data.get(OBSERVATION_KEY):
         stale.add(WI_NEXT_STEP_MISSING_KEY)
     if data.get("state") not in WI_ACTIVE_STATES:
         stale.add(WI_NEXT_STEP_KEY)

@@ -114,10 +114,9 @@ def test_return_keeps_the_next_step_and_flags_only_missing_ones(
     assert flagged() == set()
 
     _atk("start-processing", _NORMAL)
-    capsys.readouterr()
     _atk("return-to-inbox", _NORMAL)
-    assert "案Aは不成立。次は案Bを試す" in capsys.readouterr().out
-    assert flagged() == set()
+    assert "案Aは不成立。次は案Bを試す" in _text(notes, _NORMAL)
+    assert flagged() == {_NORMAL}
 
     _atk("start-processing", _NORMAL)
     _atk("adopt", _NORMAL, "--note=済み")
@@ -128,8 +127,8 @@ def test_return_keeps_the_next_step_and_flags_only_missing_ones(
     "metadata",
     [
         {"observation": {"resume": "observe"}},
-        {"cooldown_until": "2000-01-01T00:00:00+00:00", "cooldown_reason": "回復時刻"},
-        {"depends_on": [_MERGE]},
+        {"cooldown_until": "2999-01-01T00:00:00+00:00", "cooldown_reason": "回復時刻"},
+        {"depends_on": [_ASSIGNED]},
         {"merge_branch": "proposal"},
     ],
     ids=["observation", "deadline", "dependency", "merge"],
@@ -150,11 +149,38 @@ def test_recorded_continuation_is_not_flagged(
     assert flagged() == set()
 
 
-def test_release_of_an_ended_owner_is_flagged_unless_a_next_step_remains(notes: pathlib.Path, flagged: Flagged) -> None:
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"cooldown_until": "2000-01-01T00:00:00+00:00", "cooldown_reason": "回復時刻"},
+        {"depends_on": [_MERGE]},
+        {"next_step": "前の回の案"},
+    ],
+    ids=["deadline", "dependency", "next-step"],
+)
+def test_finished_wait_does_not_count_as_a_next_step(
+    notes: pathlib.Path, flagged: Flagged, metadata: dict[str, object]
+) -> None:
+    _write(notes, _MERGE, state="adopted")
+    _rewrite(notes, _URGENT, **metadata)
+    _atk("start-processing", _URGENT)
+    _atk("return-to-inbox", _URGENT)
+    assert flagged() == {_URGENT}
+
+
+def test_dependency_kept_at_the_return_is_not_flagged_after_it_ends(notes: pathlib.Path, flagged: Flagged) -> None:
+    _atk("start-processing", _URGENT)
+    _rewrite(notes, _URGENT, depends_on=[_ASSIGNED])
+    _atk("return-to-inbox", _URGENT)
+    _rewrite(notes, _ASSIGNED, state="adopted")
+    assert flagged() == set()
+
+
+def test_release_of_an_ended_owner_is_flagged_unless_it_waits(notes: pathlib.Path, flagged: Flagged) -> None:
     now = datetime.datetime(2026, 12, 5, tzinfo=datetime.UTC)
     process = ProcessIdentity(4242, 1000.0)
     owner = lease.Owner("a" * 32, lease.host_name(), lease.Kind.CONVERSATION, "ended", process, now)
-    records: dict[str, dict[str, object]] = {_URGENT: {}, _NORMAL: {"next_step": "案Bを試す"}}
+    records: dict[str, dict[str, object]] = {_URGENT: {}, _NORMAL: {"depends_on": [_ASSIGNED]}}
     for name, metadata in records.items():
         _rewrite(notes, name, state="processing", owner=owner.to_frontmatter(), **metadata)
     observer = lease.Observer(lease.host_name(), frozenset(), lambda _session: "missing", alive=lambda _process: False)

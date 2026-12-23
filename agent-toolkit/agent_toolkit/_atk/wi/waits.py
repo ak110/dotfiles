@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_COOLDOWN_COUNT_KEY,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
+    WI_NEXT_STEP_MISSING_KEY,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.rejection import Check
@@ -109,6 +110,7 @@ def set_known_deadline(data: MutableMapping[str, object], until: str, reason: st
     for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
         data.pop(key, None)
     data["cooldown_until"] = until
+    data.pop(WI_NEXT_STEP_MISSING_KEY, None)
     data[WI_COOLDOWN_REASON_KEY] = reason
 
 
@@ -120,6 +122,7 @@ def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: da
         data.pop(key, None)
     deadline = now.astimezone(datetime.UTC).replace(microsecond=0) + datetime.timedelta(hours=RECHECK_INTERVAL_HOURS)
     data["cooldown_until"] = deadline.isoformat()
+    data.pop(WI_NEXT_STEP_MISSING_KEY, None)
     data[WI_COOLDOWN_RECHECK_KEY] = str(count)
 
 
