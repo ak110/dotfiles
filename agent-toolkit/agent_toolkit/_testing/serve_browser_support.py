@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import contextlib
 import dataclasses
 import datetime
@@ -11,6 +12,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
 from typing import Any
@@ -506,6 +508,7 @@ async def _browser_fixture(
     guard_process_launch(tmp_path_factory.mktemp("launch-guard"), monkeypatch)
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
+    _SERVED_REQUESTS.clear()
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(antigravity_usage, "read_antigravity_usage", lambda: [])
     # pyfltr: allow-comment process-loop画面は表示時に介入の対象リポジトリを読む。実ホストのatkを起動せず、登録なしとして返す。
@@ -526,12 +529,20 @@ async def _browser_fixture(
         async def close_with_evidence(**options: Any) -> None:
             errors = request.node.stash.setdefault(_BROWSER_SAVE_ERRORS, {})
             try:
+                images = []
                 for number, page in enumerate(context.pages):
+                    # pyfltr: allow-comment evaluateには期限がなく、画面が確認の窓などで止まっていると戻らない。
+                    with contextlib.suppress(playwright.async_api.Error, TimeoutError):
+                        images.append(await asyncio.wait_for(page.evaluate(_IMAGE_STATE_SCRIPT), 30))
                     png = f"{index}-{number}.png"
                     try:
                         await page.screenshot(path=evidence / png)
                     except Exception as error:  # noqa: BLE001  # 証拠の保存失敗は記録し、残りの証拠の保存と終了を続ける
                         errors[png] = str(error)
+                (evidence / f"{index}-requests.json").write_text(
+                    json.dumps({"served": list(_SERVED_REQUESTS), "pages": images}, ensure_ascii=False, indent=1),
+                    encoding="utf-8",
+                )
                 trace = f"{index}-trace.zip"
                 try:
                     await context.tracing.stop(path=evidence / trace)
@@ -555,6 +566,56 @@ async def _browser_fixture(
     finally:
         for context in list(browser.contexts):
             await context.close()
+
+
+_SERVED_REQUESTS: collections.deque[dict[str, Any]] = collections.deque(maxlen=2000)
+"""試験用サーバーが受けた要求の送信の記録。画面の遅れが、サーバー・接続・ブラウザーのどこで起きたかを分ける。
+pyfltr: allow-comment"""
+
+# pyfltr: allow-comment 画像の状態と、画像の要求の時刻。時刻はサーバーの記録と同じepochミリ秒にそろえる。
+_IMAGE_STATE_SCRIPT = """() => ({
+  images: [...document.images].map(image => ({
+    src: image.currentSrc || image.src, loading: image.loading, complete: image.complete,
+    naturalWidth: image.naturalWidth, visible: image.checkVisibility(), box: image.getBoundingClientRect().toJSON(),
+  })),
+  requests: performance.getEntriesByType("resource").filter(entry => entry.initiatorType === "img").map(entry => ({
+    url: entry.name, ...Object.fromEntries(["startTime", "requestStart", "responseStart", "responseEnd"].map(
+      key => [key, entry[key] && performance.timeOrigin + entry[key]])),
+  })),
+})"""
+
+
+def _record_served_requests(app: Any) -> None:
+    """要求ごとに、開始・応答の先頭・本文の送信の終わりの時刻と、開始時に応答中だった要求を記録する。  pyfltr: allow-comment"""
+    respond = app.asgi_app
+    active: dict[int, str] = {}
+
+    async def recorded(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await respond(scope, receive, send)
+            return
+        row: dict[str, Any] = {
+            "path": scope["path"],
+            "client": scope.get("client"),
+            "active": list(active.values()),
+            "started": time.time() * 1000,
+        }
+        _SERVED_REQUESTS.append(row)
+        active[id(row)] = scope["path"]
+
+        async def send_recorded(message: Any) -> None:
+            await send(message)
+            if message["type"] == "http.response.start":
+                row["head_sent"] = time.time() * 1000
+            elif message["type"] == "http.response.body" and not message.get("more_body", False):
+                row["body_sent"] = time.time() * 1000
+
+        try:
+            await respond(scope, receive, send_recorded)
+        finally:
+            del active[id(row)]
+
+    app.asgi_app = recorded
 
 
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:
@@ -695,7 +756,7 @@ def _browser_app(
             **{f"計画{index}": spec.path for index, spec in enumerate(plan_roots)},
         },
     )
-    return serve_app.create_app(
+    app = serve_app.create_app(
         tmp_path,
         config.ServeConfig("127.0.0.1", 28766, encrypted_transport=encrypted_transport),
         current_state if current_state is not None else serve_state.ServeState(tmp_path),
@@ -710,6 +771,8 @@ def _browser_app(
             **sessions_options,
         ),
     )
+    _record_served_requests(app)
+    return app
 
 
 async def watch_retry_presses(page: playwright.async_api.Page) -> None:
