@@ -75,6 +75,7 @@ export function createPlanPreview({
     if (generation !== previewGeneration) return;
     revokePreviewObjectUrls();
     const preview = document.getElementById("preview");
+    const position = scrollTop ?? planPreviewScroller().scrollTop;
     preview.innerHTML = html;
     const review = preview.querySelector(":scope > .review-table");
     preview.classList.toggle("review-preview", Boolean(review));
@@ -92,6 +93,7 @@ export function createPlanPreview({
     for (const link of preview.querySelectorAll("a[data-plan-path]")) {
       link.href = filePageUrl(selection.host, link.dataset.planPath, selection.source);
     }
+    planPreviewScroller().scrollTop = position;
     renderSvgDiagrams(preview.querySelectorAll(".diagram-svg"));
     const mermaid = preview.querySelectorAll(".mermaid-output");
     // 待つ図がない本文は、待っていた再取得が同じ本文を描き直して読む位置を戻さないよう、すぐ適用済みにする。 pyfltr: allow-comment
@@ -100,7 +102,6 @@ export function createPlanPreview({
       if (generation !== previewGeneration) return;
     }
     appliedPreviewHtml = html;
-    planPreviewScroller().scrollTop = scrollTop;
   }
 
   function loadMermaid() {
@@ -301,7 +302,6 @@ export function createPlanPreview({
   async function updatePreview(timing = {}) {
     while (previewRead) await previewRead;
     if (!selection.path || !selection.host) return;
-    const scrollTop = planPreviewScroller().scrollTop;
     const generation = ++previewGeneration;
     const finishRead = beginPreviewRead();
     beginPreviewLoading(generation);
@@ -324,7 +324,7 @@ export function createPlanPreview({
       finishRead();
       document.getElementById("plans-selection-status").hidden = true;
       if (html === appliedPreviewHtml) return;
-      await (applyPreviewHtml(html, scrollTop, generation));
+      await (applyPreviewHtml(html, null, generation));
     } catch (error) {
       if (generation === previewGeneration) showPreviewError(updatePreview);
     } finally {
