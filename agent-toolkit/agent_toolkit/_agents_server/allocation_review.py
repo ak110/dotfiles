@@ -13,7 +13,7 @@ from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit._agents_server import retained_results, service_transport, turn_state
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
+from agent_toolkit._common import agents_db, atomic_file, delegated_session, runtime_environment, storage_locations
 lazy from agent_toolkit._agents_server import runner_client
 lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
 lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
@@ -232,6 +232,10 @@ def _completion_detail(owner_root_id: str, session_id: str | None, details: Mapp
         return _extract_failure_detail(err)
     if isinstance(err, Mapping) and err:
         return json.dumps(dict(err), ensure_ascii=False)[:_REJECTION_LIMIT]
+    if session_id is not None and agents_db.is_agent_id(session_id):
+        with agents_db.connect() as connection:
+            results = [row for row in agents_db.pending_reports(connection, [session_id]) if row["kind"] == "result"]
+        return _extract_failure_detail(json.loads(results[-1]["body"]).get("agent_message") or "") if results else None
     if not session_id or not retained_results.valid_session_id(session_id):
         return None
     try:

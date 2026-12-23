@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import mcp_tools
+from agent_toolkit._agents_server import allocation_review, mcp_tools
 from agent_toolkit._common import delivery_class
 from agent_toolkit._testing.delegation_flow_support import _REQUEST
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
@@ -106,3 +106,13 @@ async def test_kill_reads_the_text_false_as_false_and_refusals_tell_the_delivery
         # process-loopのスーパーバイザーは、この行で続けられない担当を見分ける。  # pyfltr: allow-comment
         code, _out, err = await _operate(capsys, "send-message", session_id=agent_id, prompt="まだ続ける")
     assert code == 1 and delivery_class.parse(err) == delivery_class.REJECTED
+
+
+@pytest.mark.asyncio
+async def test_failed_allocation_review_keeps_the_answer_of_its_agent(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = await _ended_agent(caller, place)
+        detail = allocation_review._completion_detail("root", agent_id, {"status": "completed"})  # noqa: SLF001
+    assert detail == "結果: 依頼1件"
