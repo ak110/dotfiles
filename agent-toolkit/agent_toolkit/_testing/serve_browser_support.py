@@ -544,10 +544,12 @@ async def _browser_fixture(
                 errors["PNG"] = str(error)
                 request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             finally:
-                # 残った差し替えの失敗は、ブラウザーを共有する次の試験の操作で例外になる。  pyfltr: allow-comment
                 try:
+                    # 残った差し替えの失敗は、ブラウザーを共有する次の試験の操作で例外になる。  pyfltr: allow-comment
                     for target in (*context.pages, context):
                         await target.unroute_all(behavior="ignoreErrors")
+                except Exception as error:  # noqa: BLE001  # 差し替えを外せなくても記録し、終了と残りのcontextの後始末を続ける
+                    request.node.add_report_section("teardown", "通信の差し替えの解除", str(error))
                 finally:
                     await close(**options)
             if context in browser.contexts:
