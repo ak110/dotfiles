@@ -14,7 +14,7 @@ import pathlib
 from collections.abc import Callable, Mapping
 from typing import Any, NotRequired, TypedDict
 
-from agent_toolkit._common import json_file, model_catalog
+from agent_toolkit._common import display_time, json_file, model_catalog
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
@@ -60,21 +60,10 @@ def _unavailable_entry_is_live(entry: Mapping[str, Any], now: datetime.datetime)
         return False
     if excluded_at.tzinfo is None:
         return False
-    retain_until = _retain_until(entry)
+    retain_until = display_time.parse_aware(entry.get("retain_until"))
     if retain_until is not None and retain_until > excluded_at:
         return now < retain_until
     return (now - excluded_at).total_seconds() < UNAVAILABLE_CANDIDATES_RETENTION_SECONDS
-
-
-def _retain_until(entry: Mapping[str, Any]) -> datetime.datetime | None:
-    value = entry.get("retain_until")
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
 
 
 def load_unavailable_candidates(

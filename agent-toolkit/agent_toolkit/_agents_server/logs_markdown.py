@@ -38,7 +38,7 @@ def metadata_from_records(
     timestamps: list[str] = []
     for record in records:
         timestamp = record.get("timestamp")
-        if isinstance(timestamp, str) and _parse_timestamp(timestamp) is not None:
+        if isinstance(timestamp, str) and display_time.parse_or_utc(timestamp) is not None:
             timestamps.append(timestamp)
         if engine == "claude":
             cwd = cwd or _optional_text(record.get("cwd"))
@@ -59,7 +59,7 @@ def metadata_from_records(
             elif record.get("type") == "turn_context":
                 cwd = cwd or _optional_text(payload.get("cwd"))
     ordered = sorted(
-        timestamps, key=lambda value: _parse_timestamp(value) or datetime.datetime.min.replace(tzinfo=datetime.UTC)
+        timestamps, key=lambda value: display_time.parse_or_utc(value) or datetime.datetime.min.replace(tzinfo=datetime.UTC)
     )
     return RecordMetadata(
         session_id=session_id,
@@ -400,16 +400,8 @@ def _period(started_at: str | None, ended_at: str | None) -> str | None:
 
 
 def _format_timestamp(value: str) -> str:
-    parsed = _parse_timestamp(value)
+    parsed = display_time.parse_or_utc(value)
     return display_time.format_display_time(parsed, seconds=True) if parsed is not None else value
-
-
-def _parse_timestamp(value: str) -> datetime.datetime | None:
-    try:
-        parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
 
 
 def _optional_text(value: typing.Any) -> str | None:

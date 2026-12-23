@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi import observation_record as _record
 from agent_toolkit._atk.wi import partial_record as _partial_record
 from agent_toolkit._atk.wi.mutations import content as _content
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import display_time
 from agent_toolkit._common.rejection import Check
 
 UNKNOWN = "unknown"
@@ -25,11 +26,7 @@ def _rejected(reason: str, next_action: str = _USAGE) -> WebInputError:
 
 
 def _timestamp(option: str, value: str) -> str:
-    try:
-        parsed = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        parsed = None
-    if parsed is None or parsed.tzinfo is None:
+    if (parsed := display_time.parse_aware(value)) is None:
         raise _rejected(f"{option}はタイムゾーン付きISO 8601日時で指定する: {value}")
     return parsed.isoformat()
 

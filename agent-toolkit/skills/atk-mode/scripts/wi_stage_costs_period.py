@@ -17,7 +17,6 @@ from wi_stage_costs_records import (
     _LANE_RUN_ROLE,
     _cached,
     _children,
-    _parse_time,
     _RecordSources,
     _Session,
     _Usage,
@@ -223,7 +222,7 @@ def period_price(
         if sid in lanes:
             positions: dict[str, list[dict[str, Any]]] = {"auto": [], "manual": [], "unknown": []}
             for event in usage.compactions:
-                moment = _parse_time(event.get("timestamp"))
+                moment = display_time.parse_or_utc(event.get("timestamp"))
                 if moment and since <= moment < until:
                     trigger = event.get("trigger")
                     positions[trigger if trigger in ("manual", "auto") else "unknown"].append(event)
