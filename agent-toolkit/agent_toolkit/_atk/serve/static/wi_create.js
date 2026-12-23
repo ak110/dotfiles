@@ -6,7 +6,7 @@ import {
   focusBelowAlert, openDialog, runPending, setFieldError
 } from "./wi_feedback.js";
 import {
-  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, unansweredText
+  SERVE_HOST, WI_ROOT, beginOperation, diagnostic, markDraftKept, newRequestId, pause, recoveryDelay, unansweredText
 } from "./common.js";
 import {
   clearFilters
@@ -227,6 +227,35 @@ function createResultMessage(isBatch, result) {
   return warnings.length ? diagnostic('WI', SERVE_HOST, `${WI_ROOT} / 項目登録`, `${summary} 警告: ${warnings.join('、')}`) : summary;
 }
 
+const CREATE_ATTEMPTS = 4;
+const CREATE_TIMEOUT_MS = 30_000;
+// 応答が届いていない追加。同じ内容の送り直しへ同じIDを付け、サーバーに二重の追加を防がせる。 pyfltr: allow-comment
+let unansweredCreation = null;
+
+async function sendCreation(path, payload, timing) {
+  const content = JSON.stringify([path, payload]);
+  if (unansweredCreation?.content !== content) unansweredCreation = {content, id: newRequestId()};
+  const body = JSON.stringify({...payload, request_id: unansweredCreation.id});
+  const notice = byId('create-retry');
+  try {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const result = await api(path, {method: 'POST', body, timing, timeoutMs: CREATE_TIMEOUT_MS});
+        unansweredCreation = null;
+        return result;
+      } catch (error) {
+        if (error.status !== undefined) unansweredCreation = null;
+        if (error.status !== undefined || attempt === CREATE_ATTEMPTS) throw error;
+        notice.textContent = `${SERVE_HOST}から応答がないため、自動で送り直しています。追加が二重になることはありません。`;
+        notice.hidden = false;
+        await pause(recoveryDelay(attempt));
+      }
+    }
+  } finally {
+    notice.hidden = true;
+  }
+}
+
 export async function createEntry(event) {
   event.preventDefault();
   if (wiState.pendingOperations.has('create')) return;
@@ -277,9 +306,8 @@ export async function createEntry(event) {
   try {
     const result = await (runPending('create', {
       container: byId('create-form'), button: byId('create-submit-button')
-    }, async () => api(isBatch ? '/api/entries/batch' : '/api/entries', {
-      method: 'POST', body: JSON.stringify({...payload, ...await createAttachments.payload()}), timing: operation.timing
-    })));
+    }, async () => sendCreation(isBatch ? '/api/entries/batch' : '/api/entries',
+      {...payload, ...await createAttachments.payload()}, operation.timing)));
     forget();
     closeDialog(byId('create-dialog'));
     await (clearFilters({timing: operation.timing}));

@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError, unansweredText} from "./common.js";
+import {bindSearchScopeTooltip, INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, requireAnswer, setDisplayedReadError, unansweredText, writeRequest} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {isProtectionSetting, rowDirty, rowSavable, storeRowDraft, withSaved} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
@@ -36,9 +36,12 @@ async function request(host, {payload, selection, preload = false, wait = false,
   const unanswered = () => {
     throw new Error(payload ? unansweredText("保存できた", "入力は残っています。もう一度保存してください。") : "設定を取得できません。");
   };
-  const response = await fetch(BASE_PATH + "/api/settings" + query, payload ? {
+  const url = BASE_PATH + "/api/settings" + query;
+  const response = await (payload ? writeRequest(url, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  } : {headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000)}).then(requireAnswer).catch(unanswered);
+  }) : fetch(url, {
+    headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000),
+  })).then(requireAnswer).catch(unanswered);
   const data = await response.json().catch(() => response.ok ? unanswered() : {error: `サーバーが処理できませんでした（HTTP ${response.status}）。`});
   if (!response.ok) {
     const invalid = response.status === 400 && isProtectionSetting(payload?.key) && data.error;
@@ -50,7 +53,7 @@ async function request(host, {payload, selection, preload = false, wait = false,
 }
 
 async function readRemote(host, retry) {
-  if (retry) await fetch(BASE_PATH + "/api/settings/refresh?host=" + encodeURIComponent(host), {method: "POST"});
+  if (retry) await writeRequest(BASE_PATH + "/api/settings/refresh?host=" + encodeURIComponent(host), {method: "POST"});
   const data = await request(host, {selection: true, retry});
   if (data.settings_state === "pending") return null;
   if (data.settings_state === "legacy") throw new Error(LEGACY_REASON);

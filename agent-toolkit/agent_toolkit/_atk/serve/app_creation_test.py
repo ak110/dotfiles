@@ -1,12 +1,14 @@
+import asyncio
 import contextlib
 import datetime
 import pathlib
+import threading
 import typing
 
 import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, state
+from agent_toolkit._atk.serve import config, state, wi_operations
 from agent_toolkit._atk.wi import repo as awi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_path
@@ -54,6 +56,41 @@ async def test_add_choice_requires_two_options(tmp_path: pathlib.Path, monkeypat
     filename = (await accepted.get_json())["filenames"][0]
     detail = await (await client.get(f"/api/entries/inbox/{filename}")).get_json()
     assert detail["entry"]["choices"] == ["A", "B", "C"]
+
+
+@pytest.mark.parametrize("path", ["/api/entries", "/api/entries/batch"])
+@pytest.mark.asyncio
+async def test_resent_creation_adds_only_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    """応答を受け取れずに送り直した追加は、処理中でも終わった後でも、1回目の結果を返す。  pyfltr: allow-comment"""
+    started, release = threading.Event(), threading.Event()
+    calls: list[str] = []
+
+    def add(_operations: object, content: typing.Any, **_options: object) -> typing.Any:
+        calls.append(str(content))
+        started.set()
+        assert release.wait(20)
+        return [f"{len(calls)}.md"] if path == "/api/entries" else {"filenames": [f"{len(calls)}.md"]}
+
+    monkeypatch.setattr(wi_operations.Operations, "add" if path == "/api/entries" else "add_batch", add)
+    client = _serve_app(tmp_path).test_client()
+    content = {"type": "awi", "messages": ["本文"]} if path == "/api/entries" else {"text": "本文"}
+
+    async def send(request_id: str) -> list[str]:
+        response = await client.post(path, json={**content, "request_id": request_id})
+        assert response.status_code == 201
+        return (await response.get_json())["filenames"]
+
+    first = asyncio.create_task(send("first"))
+    await asyncio.to_thread(started.wait, 20)
+    first.cancel()
+    resent = asyncio.create_task(send("first"))
+    await asyncio.sleep(0)
+    release.set()
+    assert await resent == ["1.md"]
+    assert await send("first") == ["1.md"]
+    assert await send("second") == ["2.md"], "別の追加まで同じ結果にする"
+    invalid = await client.post(path, json={**content, "request_id": "a b"})
+    assert invalid.status_code == 400 and len(calls) == 2
 
 
 @pytest.mark.asyncio
@@ -339,6 +376,7 @@ const call = fetchCalls.find(item => item.url.endsWith('/api/entries'));
 process.stdout.write(JSON.stringify({body: JSON.parse(call.options.body)}));
 """
     )
+    assert result["body"].pop("request_id")
     assert result == {
         "body": {
             "type": "awi",

@@ -1,5 +1,6 @@
 """WI画面のAPI（一覧・詳細・同期・変更）のルートの登録と、要求の検証。"""
 
+import asyncio
 import base64
 import json
 import logging
@@ -39,6 +40,9 @@ _ENTRY_PAGE_SIZE = 300
 
 
 _DECIMAL_INTEGER_RE = re.compile(r"[0-9]+")
+
+
+_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
 async def _request_json() -> typing.Any:
@@ -389,8 +393,47 @@ async def _transition_request(runtime: _runtime.ServeRuntime, action: str, allow
     return quart.jsonify(filenames=result)
 
 
+class _Creations:
+    """画面が応答を受け取れずに送り直した追加へ、1回目の結果を返す。  pyfltr: allow-comment
+
+    同じ要求IDの追加は、処理中なら終わりを待ち、終わっていれば成否によらず同じ結果を返す。
+    """
+
+    _LIMIT = 200
+
+    def __init__(self) -> None:
+        self._tasks: dict[str, asyncio.Task[typing.Any]] = {}
+
+    async def run[**P, R](
+        self,
+        workers: _runtime.BoundedWorkers,
+        request_id: str | None,
+        function: typing.Callable[P, R],
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> R:
+        if request_id is None:
+            return await workers.run(function, *args, **kwargs)
+        if (task := self._tasks.get(request_id)) is None:
+            task = self._tasks[request_id] = asyncio.create_task(workers.run(function, *args, **kwargs))
+            # 要求が切れて誰も結果を待たない時の例外は、`BoundedWorkers`が記録する。  # pyfltr: allow-comment
+            task.add_done_callback(lambda done: done.cancelled() or done.exception())
+            finished = [key for key, value in self._tasks.items() if value.done()]
+            for key in finished[: max(0, len(self._tasks) - self._LIMIT)]:
+                del self._tasks[key]
+        return await asyncio.shield(task)
+
+
+def _creation_id(data: dict[str, typing.Any]) -> str | None:
+    value = _specified_string(data, "request_id")
+    if value is not None and not _REQUEST_ID_RE.fullmatch(value):
+        raise _wi_operations.WebApiInputError("request_idは英数字と`_.-`の64文字以内で指定してください")
+    return value
+
+
 def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> None:
     ops, workers = runtime.operations, runtime.workers
+    creations = _Creations()
 
     @app.after_request
     async def log_wi_mutation(response: quart.Response) -> quart.Response:
@@ -501,6 +544,7 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
                 "raw_text",
                 "confirm_plan",
                 "attachments",
+                "request_id",
             },
             required={"type", "messages"},
         )
@@ -513,11 +557,12 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
         if not isinstance(confirm_plan, bool):
             raise _wi_operations.WebApiInputError("confirm_planはbooleanで指定してください")
 
+        request_id = _creation_id(data)
         attachment_changes = _attachment_changes(data)
         if raw_text is not None and awi_batch.is_show_batch_format(raw_text):
             if attachment_changes is not None:
                 raise _wi_operations.WebApiInputError("一括登録では添付を保存できません。添付を外してください")
-            result = await workers.run(ops.add_batch, raw_text)
+            result = await creations.run(workers, request_id, ops.add_batch, raw_text)
             return quart.jsonify(batch=True, ignored_fields=_ignored_single_fields(data), **result), 201
         messages = _strings(data["messages"], "messages")
         if attachment_changes is not None and len(messages) != 1:
@@ -526,7 +571,9 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             if key in data and (not isinstance(data[key], str) or not data[key]):
                 raise _wi_operations.WebApiInputError(f"{key}は空でない文字列で指定してください")
         question_type = data.get("question_type")
-        filenames = await workers.run(
+        filenames = await creations.run(
+            workers,
+            request_id,
             ops.add,
             messages,
             entry_type=data["type"],
@@ -542,10 +589,10 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
 
     @app.post("/api/entries/batch")
     async def add_batch() -> tuple[quart.Response, int]:
-        data = _json_object(await _request_json(), allowed={"text"}, required={"text"})
+        data = _json_object(await _request_json(), allowed={"text", "request_id"}, required={"text"})
         if not isinstance(data["text"], str) or not data["text"].strip():
             raise _wi_operations.WebApiInputError("textは空でない文字列で指定してください")
-        result = await workers.run(ops.add_batch, data["text"])
+        result = await creations.run(workers, _creation_id(data), ops.add_batch, data["text"])
         return quart.jsonify(**result), 201
 
     @app.post("/api/entries/answer")

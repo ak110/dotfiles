@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, requireAnswer, setBusy, setDisplayedReadError, setUpdateError, textWithIdentifiers, unansweredText} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, identifierElement, orderedRepositories, recordUpdateSuccess, recoverRead, repositoryShortName, requireAnswer, setBusy, setDisplayedReadError, setUpdateError, textWithIdentifiers, unansweredText, writeRequest} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
@@ -383,7 +383,7 @@ async function releaseKeptDirective(id, button) {
   setBusy(button, true);
   setDirectivesResult("", "");
   try {
-    const response = requireAnswer(await fetch(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
+    const response = requireAnswer(await writeRequest(`${BASE_PATH}/api/process-loop/tell/${encodeURIComponent(id)}/release`, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
     }));

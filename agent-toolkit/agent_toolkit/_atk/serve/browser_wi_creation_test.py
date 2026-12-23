@@ -118,7 +118,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     async with page.expect_request("**/api/entries/batch") as batch_request_info:
         await create_dialog.get_by_role("button", name="追加").click()
     batch_request = await batch_request_info.value
-    assert batch_request.post_data_json == {"text": batch_text}
+    assert (batch_request.post_data_json or {})["text"] == batch_text
     await create_dialog.wait_for(state="hidden")
     await page.get_by_role("status").filter(has_text="1件を取り込みました").wait_for(state="visible")
     await page.locator('.entry-select[data-key="imported.md"]').wait_for(state="visible")
