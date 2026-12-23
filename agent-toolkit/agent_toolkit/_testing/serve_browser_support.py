@@ -522,7 +522,9 @@ async def _browser_fixture(
         context = await create_context(**kwargs)
         contexts.append(context)
         request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
-        await context.tracing.start(screenshots=True, snapshots=True, sources=True)
+        # 連続した画像の記録は試験のCPU時間の約3分の1を使う。  pyfltr: allow-comment
+        # 操作ごとのDOMの写しと終了時の画面が残るため、画像は記録しない。  pyfltr: allow-comment
+        await context.tracing.start(snapshots=True, sources=True)
         close = context.close
         index = len(contexts)
 
@@ -553,7 +555,14 @@ async def _browser_fixture(
                 errors["PNG"] = str(error)
                 request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             finally:
-                await close(**options)
+                try:
+                    # 残った差し替えの失敗は、ブラウザーを共有する次の試験の操作で例外になる。  pyfltr: allow-comment
+                    for target in (*context.pages, context):
+                        await target.unroute_all(behavior="ignoreErrors")
+                except Exception as error:  # noqa: BLE001  # 差し替えを外せなくても記録し、終了と残りのcontextの後始末を続ける
+                    request.node.add_report_section("teardown", "通信の差し替えの解除", str(error))
+                finally:
+                    await close(**options)
             if context in browser.contexts:
                 raise RuntimeError("終了したはずのブラウザーコンテキストが残っています。")
 
@@ -616,6 +625,19 @@ def _record_served_requests(app: Any) -> None:
             del active[id(row)]
 
     app.asgi_app = recorded
+
+
+async def press_usage_refresh(page: playwright.async_api.Page) -> None:
+    """利用枠の「再取得」を、受け付けられる時に1回だけ押す。
+
+    画面は自動更新の間の押下を受け付けない。
+    `click()`は押せるかの確認と押下の間に自動更新が始まると、押下が失われたまま成功する。
+
+    pyfltr: allow-comment
+    """
+    button = page.locator("#usage-refresh")
+    while not await button.evaluate("node => node.getAttribute('aria-disabled') !== 'true' && (node.click(), true)"):
+        await asyncio.sleep(0.02)
 
 
 async def _open_question(page: playwright.async_api.Page) -> playwright.async_api.Locator:

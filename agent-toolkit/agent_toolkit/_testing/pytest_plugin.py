@@ -8,8 +8,6 @@ import asyncio
 import contextlib
 import datetime
 import functools
-import json
-import math
 import os
 import pathlib
 import re
@@ -56,6 +54,7 @@ from agent_toolkit._testing import (
     agents_server_fixtures,
     browser_evidence,
     cpu_accounting,
+    file_shards,
     isolation,
     pytest_cpu_budget,
     pytest_timeout_floor,
@@ -343,15 +342,20 @@ _notify_slot_wait = slot_wait_notice.notifier("pytest", "試験を実行する",
 
 
 def pytest_ignore_collect(collection_path: pathlib.Path, config: pytest.Config) -> bool | None:
-    """`-m windows`の実行では、`windows` markerを書いていない試験モジュールを読み込まない。
+    """他の分割の試験ファイルと、`-m windows`・`-m browser`の実行でそのmarkerを書いていない試験モジュールを読み込まない。
 
+    pyfltr: allow-comment
     Windows CIの「Windows境界テスト」はリポジトリ全体から`windows` markerの試験を選ぶ。
     選ばれない試験モジュールにはPOSIX専用の値をimport時に使うものがあり、Windowsでは読み込むだけで収集が失敗するため、
     markerによる選択の前に、本文にmarkerの記述があるモジュールだけを読み込む。
+    ブラウザーの試験でも、選ばれないモジュールを読み込む時間を省く。
     """
-    if config.getoption("markexpr") != "windows" or not collection_path.name.endswith("_test.py"):
+    if file_shards.belongs_to_other_shard(collection_path, config):
+        return True
+    marker = config.getoption("markexpr")
+    if marker not in {"windows", "browser"} or not collection_path.name.endswith("_test.py"):
         return None
-    return "pytest.mark.windows" not in collection_path.read_text(encoding="utf-8")
+    return f"pytest.mark.{marker}" not in collection_path.read_text(encoding="utf-8")
 
 
 def reclaim_stale_pytest_fixtures() -> list[pathlib.Path]:
@@ -487,9 +491,10 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(xdist_stop, "dotfiles-xdist-stop")
     if not config.pluginmanager.is_registered(pytest_timeout_floor):
         config.pluginmanager.register(pytest_timeout_floor, "dotfiles-timeout-floor")
+    if not config.pluginmanager.is_registered(file_shards):
+        config.pluginmanager.register(file_shards, "dotfiles-file-shards")
     # 不正な分割指定は、xdistのworkerが収集を始める前に1回だけ報告する。
-    if (shard := config.getoption("test_shard")) is not None:
-        _parse_test_shard(shard)
+    file_shards.configure(config, pathlib.Path(__file__).with_name("test_file_seconds.json"))
     os.environ.setdefault(plugin_environment.RUNTIME_DATA_ENV, str(plugin_environment.runtime_data(os.environ)))
     # 試験が起動する子プロセスの`atk`が、実ディスクの空き不足で他の試験の領域を回収しないよう、環境変数で継承させて止める。
     os.environ.setdefault(sweep.MIN_FREE_RATIO_ENV, "0")
@@ -590,59 +595,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--test-shard",
         metavar="INDEX/COUNT",
         default=None,
-        help="収集した試験を記録所要でCOUNT個へ均衡配分し、INDEX番目（1始まり）だけを実行する",
+        help="試験ファイルを記録所要でCOUNT個へ均衡配分し、INDEX番目（1始まり）だけを読み込んで実行する",
     )
-
-
-def _parse_test_shard(value: str) -> tuple[int, int]:
-    index_text, separator, count_text = value.partition("/")
-    if separator and index_text.isdecimal() and count_text.isdecimal():
-        index, count = int(index_text), int(count_text)
-        if 1 <= index <= count:
-            return index - 1, count
-    raise pytest.UsageError(
-        f"--test-shardの値が不正です: {value!r}。1以上COUNT以下のINDEXを`--test-shard=INDEX/COUNT`の形で指定してください"
-    )
-
-
-def _assign_test_shards(nodeids: list[str], durations: dict[str, float], count: int) -> dict[str, int]:
-    if not isinstance(durations, dict) or any(
-        not isinstance(nodeid, str)
-        or not nodeid
-        or isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value <= 0
-        for nodeid, value in durations.items()
-    ):
-        raise pytest.UsageError("test_durations.jsonの所要が不正です。正の有限値で再生成してください")
-    default = sum(durations.values()) / len(durations) if durations else 1.0
-    totals = [0.0] * count
-    assignments: dict[str, int] = {}
-    for nodeid in sorted(nodeids, key=lambda nodeid: (-durations.get(nodeid, default), nodeid)):
-        shard = min(range(count), key=lambda index: (totals[index], index))
-        assignments[nodeid] = shard
-        totals[shard] += durations.get(nodeid, default)
-    return assignments
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     pytest_cpu_budget.set_limits(config, items)
-    value = config.getoption("test_shard")
-    if value is None:
-        return
-    index, count = _parse_test_shard(value)
-    path = pathlib.Path(__file__).with_name("test_durations.json")
-    durations = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    assignments = _assign_test_shards([item.nodeid for item in items], durations, count)
-    selected: list[pytest.Item] = []
-    deselected: list[pytest.Item] = []
-    for item in items:
-        shard = assignments[item.nodeid]
-        (selected if shard == index else deselected).append(item)
-    if deselected:
-        config.hook.pytest_deselected(items=deselected)
-        items[:] = selected
 
 
 @pytest.hookimpl(wrapper=True)

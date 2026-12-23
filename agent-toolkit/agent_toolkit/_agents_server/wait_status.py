@@ -70,18 +70,21 @@ def session_output_activity(paths: list[pathlib.Path], session_id: str) -> resul
         if sessions is None:
             continue
         for session in sessions:
-            if session["session_id"] != session_id:
-                continue
-            updated_at = session.get("updated_at")
-            output_updated_at = session.get("output_updated_at")
-            started_at = session.get("started_at")
-            return result_projection.activity_projection(
-                updated_at=updated_at if isinstance(updated_at, str) else None,
-                output_updated_at=output_updated_at if isinstance(output_updated_at, str) else None,
-                started_at=started_at if isinstance(started_at, str) else None,
-                api_error=api_error if isinstance(api_error := session.get("api_error"), dict) else None,
-            )
+            if session["session_id"] == session_id:
+                return row_activity(session)
     return {}
+
+
+def row_activity(session: Mapping[str, Any]) -> result_projection.Activity:
+    updated_at = session.get("updated_at")
+    output_updated_at = session.get("output_updated_at")
+    started_at = session.get("started_at")
+    return result_projection.activity_projection(
+        updated_at=updated_at if isinstance(updated_at, str) else None,
+        output_updated_at=output_updated_at if isinstance(output_updated_at, str) else None,
+        started_at=started_at if isinstance(started_at, str) else None,
+        api_error=api_error if isinstance(api_error := session.get("api_error"), dict) else None,
+    )
 
 
 def seconds_since_start(paths: list[pathlib.Path], session_id: str, state_root: pathlib.Path | None) -> int | None:

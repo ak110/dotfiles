@@ -48,7 +48,7 @@ SCRIPT_PATHS = {
     "progress-check-detail": pathlib.Path("skills/atk-mode/scripts/progress_check_detail.py"),
 }
 
-# 長く動く分析・計測が検証とCPUを奪い合って検証を時間切れにしないよう、POSIXで優先度を下げる。  pyfltr: allow-comment
+# 長く動く分析・計測が、検証とCPUを奪い合って検証を時間切れにしないようにする。  pyfltr: allow-comment
 # 2026年12月7日に`wi-stage-costs`が0.56CPUを40分以上使った。  pyfltr: allow-comment
 BACKGROUND_SCRIPTS = frozenset(
     {
@@ -122,7 +122,7 @@ def registered_script_path(script_name: str) -> pathlib.Path:
 def dispatch(args: argparse.Namespace) -> int:
     target = registered_script_path(args.script_name)
     if args.script_name in BACKGROUND_SCRIPTS and hasattr(os, "setpriority") and _dedicated_process():
-        background_priority.lower()
+        background_priority.lower_after_grace()
     script_args = list(args.script_args)
     if script_args[:1] == ["--"]:
         script_args.pop(0)

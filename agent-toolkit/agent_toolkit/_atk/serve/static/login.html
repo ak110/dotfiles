@@ -18,7 +18,7 @@
       <p id="login-result" class="ui-notice" data-tone="error" role="alert"></p>
       <div id="login-actions" class="ui-actions" inert data-starting><button id="login-button" class="button-primary" type="button">パスキーでログイン</button></div>
       <p id="login-load-error" class="ui-notice" data-tone="error" role="alert" hidden>ログインに使う部品を読み込めませんでした。通信を確かめて、<a href="">画面を読み直してください</a>。</p>
-      <p id="login-recovery" class="secondary-text" hidden>パスキーを使えない時は、このホストで <code class="identifier">atk config set serve_auth false</code> を実行すると、ログインなしで開けます。</p>
+      <p id="login-recovery" class="secondary-text" hidden>パスキーを使えない時は、このホストで設定を無効にすると、ログインなしで開けます。その間はこのURLを開ける人が誰でも操作できるので、外へ公開しているなら、先に開ける人を自分だけに絞ってください。無効にするコマンド: <code class="identifier">atk config set serve_auth false</code></p>
     </section>
   </main>
   <script>

@@ -11,7 +11,6 @@ from __future__ import annotations
 import collections
 import dataclasses
 import datetime
-import json
 import pathlib
 
 from agent_toolkit._atk import config_repositories, config_settings, public_model_prices
@@ -23,7 +22,7 @@ from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX, WI_TYPE_AWI
 from agent_toolkit._atk.wi.formatters import parse_alert_keys
 from agent_toolkit._atk.wi.mutations import entry_edit as _entry_edit
-from agent_toolkit._common import model_pricing, state_paths
+from agent_toolkit._common import json_file, model_pricing, state_paths
 
 DOTFILES_REPO = "github.com/ak110/dotfiles"
 KEY_PREFIX = "model-price:"
@@ -52,11 +51,8 @@ def session_costs_path() -> pathlib.Path:
 
 
 def unknown_models(path: pathlib.Path) -> dict[str, int] | None:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return None
-    if not isinstance(payload, dict) or payload.get("price_table") != model_pricing.PRICE_TABLE_ID:
+    payload = json_file.read_object(path)
+    if payload is None or payload.get("price_table") != model_pricing.PRICE_TABLE_ID:
         return None
     families = payload.get("families")
     if not isinstance(families, dict):

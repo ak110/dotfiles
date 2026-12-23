@@ -20,7 +20,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -79,7 +79,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(screen.locator("#usage-attention")).to_have_count(0)
     await expect(screen.locator("#usage-content .metric-row")).not_to_contain_text("観測")
     try:
-        await screen.get_by_role("button", name="再取得").click()
+        await press_usage_refresh(page)
         button = screen.locator("#usage-refresh")
         await expect(button).to_have_text("再取得")
         await expect(button).to_be_disabled()
@@ -523,7 +523,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(card).to_have_count(0)
 
     mode = "available"
-    await refresh.click()
+    await press_usage_refresh(page)
     await expect(card).to_be_visible()
     await expect(headings).to_have_text(["Claude", "Antigravity"])
     await expect(card.locator(".metric-row h5")).to_have_text("週")
@@ -535,7 +535,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
 
     mode = "failed"
     try:
-        await refresh.click()
+        await press_usage_refresh(page)
         assert await asyncio.to_thread(blocked.wait, 5)
         await expect(refresh).to_be_enabled()
         await expect(page.get_by_role("progressbar", name="Antigravityを再取得中")).to_be_visible()
@@ -553,7 +553,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(page.locator("#update-status")).to_be_hidden()
 
     mode = "available"
-    await refresh.click()
+    await press_usage_refresh(page)
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
 
 

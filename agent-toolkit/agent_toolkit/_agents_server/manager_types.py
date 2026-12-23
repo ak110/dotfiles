@@ -77,6 +77,7 @@ type LauncherRecord = Unresolved | Missing | Unreadable | Ambiguous | Resolved
 class WaitingTicket(TypedDict):
     pid: int
     host_session_id: str | None
+    agent_id: str | None
     requested_at: float
     new: bool
     """担当を増やす起動。追送・再開・交代では偽。  pyfltr: allow-comment"""
@@ -87,6 +88,7 @@ class WaitingTicket(TypedDict):
 class AdmittedTicket(TypedDict):
     pid: int
     host_session_id: str | None
+    agent_id: str | None
     admitted_at: float
 
 

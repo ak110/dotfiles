@@ -556,16 +556,7 @@ async def stop_local_watchers_async(context: PlansContext) -> None:
 
 
 def _stop_local_observer(observer: watchdog.observers.api.BaseObserver) -> None:
-    errors: list[BaseException] = []
-    try:
-        observer.stop()
-    except BaseException as error:  # noqa: BLE001  # 停止の失敗を集めてまとめて再送出する
-        errors.append(error)
-    if observer.ident is not None:
-        try:
-            observer.join()
-        except BaseException as error:  # noqa: BLE001  # 停止の失敗を集めてまとめて再送出する
-            errors.append(error)
+    errors = _watch_observer.stop_observer(observer)
     if len(errors) == 1:
         raise errors[0]
     if errors:

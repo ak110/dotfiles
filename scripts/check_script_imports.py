@@ -60,11 +60,15 @@ importが解決できない状態は起動時に確実に失敗する致命的�
 from __future__ import annotations
 
 import ast
+import collections
 import dataclasses
+import functools
+import gc
 import pathlib
 import re
 import sys
 import tomllib
+from collections.abc import Iterator
 
 from check_rejection import Check
 
@@ -171,10 +175,35 @@ def _catches_optional_import(handler: ast.ExceptHandler) -> bool:
     return any(isinstance(name, ast.Name) and name.id in {"ImportError", "ModuleNotFoundError"} for name in names)
 
 
+@functools.cache
+def _parse(path: pathlib.Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
+def _child_statements(node: ast.AST) -> Iterator[ast.AST]:
+    """import文は文の中にしか現れないため、件数の大半を占める式へは降りない。  pyfltr: allow-comment"""
+    for field in node._fields:
+        value = getattr(node, field, None)
+        if isinstance(value, list) and value and isinstance(value[0], ast.stmt | ast.excepthandler | ast.match_case):
+            yield from value
+
+
+def _walk_statements(tree: ast.Module) -> Iterator[ast.AST]:
+    pending: collections.deque[ast.AST] = collections.deque([tree])
+    while pending:
+        node = pending.popleft()
+        pending.extend(_child_statements(node))
+        yield node
+
+
 class _ImportVisitor(ast.NodeVisitor):
     def __init__(self, *, include_optional: bool = False) -> None:
         self.include_optional = include_optional
         self.references: list[_ImportReference] = []
+
+    def generic_visit(self, node: ast.AST) -> None:
+        for child in _child_statements(node):
+            self.visit(child)
 
     def visit_Import(self, node: ast.Import) -> None:  # noqa: N802
         self.references.extend(_ImportReference(alias.name, lineno=node.lineno) for alias in node.names)
@@ -198,6 +227,7 @@ class _ImportVisitor(ast.NodeVisitor):
             self.visit(statement)
 
 
+@functools.cache
 def _extract_imports(tree: ast.Module, *, include_optional: bool = False) -> tuple[_ImportReference, ...]:
     visitor = _ImportVisitor(include_optional=include_optional)
     visitor.visit(tree)
@@ -342,7 +372,6 @@ def _problem(entry_path: pathlib.Path, source_path: pathlib.Path, detail: str) -
 def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathlib.Path | None = None) -> list[str]:
     dependencies = _read_pep723_dependencies(text)
     search_paths = list(dict.fromkeys((entry_path.parent, scripts_root))) if scripts_root is not None else [entry_path.parent]
-    sources = {entry_path: text}
     imports: dict[pathlib.Path, tuple[_ImportReference, ...]] = {}
     queued = [entry_path]
     scheduled = {entry_path}
@@ -350,11 +379,8 @@ def _check_entry_script(entry_path: pathlib.Path, text: str, scripts_root: pathl
 
     while queued:
         source_path = queued.pop(0)
-        source = sources.pop(source_path, None)
-        if source is None:
-            source = source_path.read_text(encoding="utf-8")
         try:
-            tree = ast.parse(source, filename=str(source_path))
+            tree = ast.parse(text, filename=str(source_path)) if source_path == entry_path else _parse(source_path)
         except SyntaxError as exc:
             problems.append(
                 _problem(
@@ -429,8 +455,8 @@ def _check_agent_toolkit_layers() -> list[str]:
         for source_path in sorted(layer_root.rglob("*.py")):
             if "__pycache__" in source_path.parts:
                 continue
-            tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
-            for node in ast.walk(tree):
+            tree = _parse(source_path)
+            for node in _walk_statements(tree):
                 if isinstance(node, ast.ImportFrom) and node.level:
                     problems.append(
                         f"{_display_path(source_path)}:{node.lineno}: 相対importを使っている。"
@@ -486,7 +512,7 @@ def _agent_toolkit_sources() -> tuple[list[_AgentToolkitSource], list[str]]:
                 continue
             text = path.read_text(encoding="utf-8")
             try:
-                tree = ast.parse(text, filename=str(path))
+                tree = _parse(path)
             except SyntaxError as exc:
                 problems.append(
                     f"{_display_path(path)}: 構文解析に失敗: {exc}。Python構文を修正し、"
@@ -770,7 +796,7 @@ def _check_project_scripts() -> list[str]:
 
 def _static_import_names(tree: ast.Module) -> set[str]:
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _walk_statements(tree):
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
@@ -798,7 +824,7 @@ def _check_import_boundaries(boundaries: tuple[_ImportBoundary, ...] | None = No
                 continue
             if _within(_module_of(path, package_root), boundary.importers) is None:
                 continue
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            tree = _parse(path)
             for name in _static_import_names(tree):
                 internal = _within(name, boundary.internals)
                 if internal is not None:
@@ -836,4 +862,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # 構文木を最後まで保持するため、循環参照の回収は木全体を何度も調べるだけになる。  pyfltr: allow-comment
+    gc.disable()
     sys.exit(main())

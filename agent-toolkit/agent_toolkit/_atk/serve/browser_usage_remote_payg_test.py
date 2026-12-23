@@ -15,7 +15,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401
+from agent_toolkit._testing.serve_browser_support import _browser_fixture, press_usage_refresh  # noqa: F401
 
 pytestmark = [pytest.mark.browser]
 
@@ -111,7 +111,7 @@ async def test_weekly_payg_remote_observation_states(
         if destination:
             await page.locator("#usage-payg").screenshot(path=pathlib.Path(destination) / f"{width}-failed.png")
         recover = True
-        await refresh.click()
+        await press_usage_refresh(page)
         await expect(_row(page, "claude", delayed_host)).to_contain_text(re.compile(r"USD\s+2\s*/"))
         await expect(_row(page, "claude", delayed_host)).not_to_contain_text("取得時刻")
         await expect(_row(page, "claude", ready_host)).to_contain_text(re.compile(r"USD\s+0\s*/"))
@@ -120,7 +120,7 @@ async def test_weekly_payg_remote_observation_states(
             await page.screenshot(path=pathlib.Path(destination) / f"{width}-usage.png")
             await page.locator("#usage-payg").screenshot(path=pathlib.Path(destination) / f"{width}-recovered.png")
         fail_ready = True
-        await refresh.click()
+        await press_usage_refresh(page)
         await expect(_status(page, ready_host)).to_be_empty()
         await expect(_row(page, "claude", ready_host)).not_to_contain_text("前回")
         release_ready.set()
@@ -184,7 +184,7 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
 
         await check_period()
         assert fetches == 1
-        await page.locator("#usage-refresh").click()
+        await press_usage_refresh(page)
         while fetches < 2:
             await asyncio.sleep(0.01)
         await check_period()
@@ -225,13 +225,12 @@ async def test_weekly_payg_rereads_host_list_after_failure(
     await expect(notice).to_have_text("登録済み端末を取得できません。再取得を試してください。")
     fail = False
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-old"]'})
-    refresh = page.locator("#usage-refresh")
-    await refresh.click()
+    await press_usage_refresh(page)
     old = _row(page, "claude", "remote-old")
     await expect(old).to_contain_text(re.compile(r"USD\s+5\s*/"))
     await expect(notice).to_be_empty()
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-mid"]'})
-    await refresh.click()
+    await press_usage_refresh(page)
     middle = _row(page, "claude", "remote-mid")
     await expect(middle).to_contain_text(re.compile(r"USD\s+5\s*/"))
     await expect(old).to_have_count(0)
@@ -346,7 +345,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
         if reload:
             await page.reload()
         else:
-            await page.locator("#usage-refresh").click()
+            await press_usage_refresh(page)
         await expect(_status(page, "peer-a")).to_contain_text("取得できません", timeout=10_000)
         await expect(team).to_contain_text(re.compile(r"120%\s*USD\s+12\s*/\s*10"))
         await expect(
@@ -355,19 +354,19 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
         await expect(claude.locator(".payg-host-row")).to_have_count(2)
 
     down = False
-    await page.locator("#usage-refresh").click()
+    await press_usage_refresh(page)
     await expect(team.get_by_text(re.compile("確認不能"))).to_have_count(0)
     await expect(team).to_contain_text(re.compile(r"USD\s+12\s*/\s*10"))
 
     current = period
     period = (payg_budget.week_start_jst() + datetime.timedelta(days=1)).isoformat()
-    await page.locator("#usage-refresh").click()
+    await press_usage_refresh(page)
     await expect(team.locator(".payg-share-note")).to_have_text(["peer-aは週の起点が異なるため、合計に含めていません。"])
     await expect(team).to_contain_text(re.compile(r"USD\s+6\s*/\s*10"))
     await expect(_status(page, "peer-a")).to_be_empty()
     await expect(_row(page, "claude", "peer-b")).to_contain_text("週の起点が異なります。")
     period = current
-    await page.locator("#usage-refresh").click()
+    await press_usage_refresh(page)
     await expect(team).to_contain_text(re.compile(r"USD\s+12\s*/\s*10"))
     await expect(claude.get_by_text(re.compile("週の起点"))).to_have_count(0)
 

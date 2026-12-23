@@ -3,7 +3,6 @@
 import argparse
 import contextlib
 import functools
-import io
 import json
 import os
 import pathlib
@@ -12,6 +11,7 @@ import shutil
 import subprocess
 import sys
 
+from agent_toolkit._atk import outcome
 from agent_toolkit._common.rejection import Check
 lazy import _pyfltr_precommit_listing as listing
 lazy import _pyfltr_precommit_rerun as rerun
@@ -41,9 +41,7 @@ _FAST_ENTRY = str(pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py"))
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    outcome.force_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*")
     parser.add_argument(

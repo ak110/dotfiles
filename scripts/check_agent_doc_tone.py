@@ -267,14 +267,20 @@ def _python_fragments(text: str, *, detector_data: bool = False) -> Iterator[tup
     for token in comments:
         if token.type == tokenize.COMMENT:
             yield token.start[0], token.string
+    # 木全体の走査は1ファイルで何度も要るため、節の並びと親を1回の走査で作る。  pyfltr: allow-comment
+    nodes: list[ast.AST] = [tree]
+    parents: dict[int, ast.AST] = {}
+    for node in nodes:
+        for child in ast.iter_child_nodes(node):
+            parents[id(child)] = node
+            nodes.append(child)
     standalone_strings = {
         id(node.value)
-        for node in ast.walk(tree)
+        for node in nodes
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
     }
     consumed: set[int] = set()
     displayed: set[int] = set()
-    parents = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
 
     def scope(node: ast.AST) -> ast.AST:
         while id(node) in parents:
@@ -284,7 +290,7 @@ def _python_fragments(text: str, *, detector_data: bool = False) -> Iterator[tup
         return tree
 
     assignments: dict[tuple[int, str], list[ast.AST]] = {}
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if node.value is not None:
@@ -309,7 +315,7 @@ def _python_fragments(text: str, *, detector_data: bool = False) -> Iterator[tup
         for child in ast.iter_child_nodes(node):
             mark_usage(child, destination)
 
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Raise) and node.exc is not None:
             mark_usage(node.exc, displayed)
         if isinstance(node, ast.Assert):
@@ -362,7 +368,7 @@ def _python_fragments(text: str, *, detector_data: bool = False) -> Iterator[tup
                 for target in node.targets
             ):
                 consumed.update(id(child) for child in ast.walk(node.value))
-    for node in ast.walk(tree):
+    for node in nodes:
         if id(node) in consumed or not isinstance(node, ast.expr):
             continue
         if test_data and id(node) not in standalone_strings and id(node) not in displayed:

@@ -87,9 +87,12 @@ def _result(response: service_wire.RpcReply) -> Any:
     return response["result"]
 
 
-def request_sync(target: Mapping[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270) -> Any:
+def request_sync(
+    target: Mapping[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270, mark_unsent: bool = False
+) -> Any:
     """同期の登録処理を現行writerへ渡し、応答喪失後の変更を再送しない。"""
-    with service_transport.connect(target["endpoint"], target["process"]) as peer:
+    with contextlib.ExitStack() as stack:
+        peer = _connected(stack, target, mark_unsent)
         service_transport.send(peer, service_wire.rpc_request(operation, arguments))
         if not peer.poll(timeout):
             raise TimeoutError(f"管理サービスの内部操作が未確定: {operation}")
@@ -97,16 +100,21 @@ def request_sync(target: Mapping[str, Any], operation: str, arguments: dict[str,
     return _result(response)
 
 
+def _connected(stack: contextlib.ExitStack[Any], target: Mapping[str, Any], mark_unsent: bool) -> Any:
+    """接続する。`mark_unsent`なら、接続できず要求を送っていないことを例外の型で示す。  pyfltr: allow-comment"""
+    try:
+        return stack.enter_context(service_transport.connect(target["endpoint"], target["process"]))
+    except (OSError, EOFError, RuntimeError) as error:
+        if not mark_unsent:
+            raise
+        raise RequestNotSentError(f"{type(error).__name__}: {error}") from error
+
+
 async def request(
     target: Mapping[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float = 270, mark_unsent: bool = False
 ) -> Any:
     with contextlib.ExitStack() as stack:
-        try:
-            peer = stack.enter_context(service_transport.connect(target["endpoint"], target["process"]))
-        except (OSError, EOFError, RuntimeError) as error:
-            if not mark_unsent:
-                raise
-            raise RequestNotSentError(f"{type(error).__name__}: {error}") from error
+        peer = _connected(stack, target, mark_unsent)
         async with service_transport.AsyncPeer(peer) as owned:
             await owned.call(service_transport.send, service_wire.rpc_request(operation, arguments))
 

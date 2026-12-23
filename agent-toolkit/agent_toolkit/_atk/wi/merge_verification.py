@@ -24,7 +24,8 @@ _SHA = re.compile(r"[a-f0-9]{40}")
 _TIMEOUT = 15.0
 # 条件付きのジョブのskipは許し、試験のジョブのskipは検証の欠落として拒否する。  pyfltr: allow-comment
 _TEST_JOB = re.compile(r"test", re.IGNORECASE)
-# dotfilesのCIは、結果をまとめるだけの次の6件をmasterへのリリース以外で飛ばし、その名前は式のまま返る。  pyfltr: allow-comment
+# dotfilesのCIは、結果をまとめるだけの次のjobをmasterへのリリース以外で飛ばし、名前は式のまま返る。  pyfltr: allow-comment
+# `test-linux`は1つのjobへまとめて飛ばさなくなったが、まとめる前のrunを読むために残す。  pyfltr: allow-comment
 # まとめる元のjobは同じ一覧に別にあるため、検証の欠落にも非所有のrunにも数えない。  pyfltr: allow-comment
 _SKIPPED_RESULT_JOB = re.compile(
     r"needs\.[\w-]+\.outputs\.\w+ == 'false' && '(?P<name>"
@@ -39,6 +40,18 @@ _RETRY = (
 
 type MergeInput = tuple[object, object, object, object]
 _PUBLISH_CI = "取り込み先ブランチへのpush後、公開工程のCI成功を確認する"
+
+
+class PendingCiError(ActionableError):
+    """CIの結果がまだ出ていない。後で同じ照合をすれば決まる。  pyfltr: allow-comment"""
+
+    def __init__(self, reason: str, *, registered: bool) -> None:
+        super().__init__(reason, next_action=_RETRY)
+        self.registered = registered
+
+
+class FailedCiError(ActionableError):
+    """対象OIDのCIが終わり、失敗した実行がある。  pyfltr: allow-comment"""
 
 
 class Verification(NamedTuple):
@@ -270,7 +283,7 @@ def _no_run_verification(
                     f"{target_branch}: {_PUBLISH_CI}",
                 )
         return None
-    raise ActionableError(Check.MISTAKE.explain(f"対象OID {sha} のpush CIが未確認"), next_action=_RETRY)
+    raise PendingCiError(f"対象OID {sha} のpush CIが未確認", registered=False)
 
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
@@ -367,11 +380,11 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
         members = [run for group in groups for run in group]
         if any(run.get("status") != "completed" or run.get("conclusion") != "success" for run in members):
             states = ", ".join(f"{run['databaseId']}:{run.get('status')}/{run.get('conclusion')}" for run in members)
+            if all(run.get("status") != "completed" or run.get("conclusion") == "success" for run in members):
+                raise PendingCiError(f"対象OID {sha} のCIが終わっていない: {states}", registered=True)
             jobs_of = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list
             detail = merge_ci_failures.describe(forge, location, members, jobs_of, _TIMEOUT)
-            raise ActionableError(
-                Check.MISTAKE.explain(f"対象OID {sha} のCIが成功していない: {states}{detail}"), next_action=_RETRY
-            )
+            raise FailedCiError(f"対象OID {sha} のCIが成功していない: {states}{detail}", next_action=_RETRY)
         jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list
         if not all(
             _configured_checks_executed([job for run in group for job in jobs(location, run, _TIMEOUT)]) for group in groups

@@ -16,6 +16,7 @@ from typing import Any
 
 import draft_review_rounds
 import yaml
+from agent_toolkit._common import display_time
 from agent_toolkit._review import review_table_format as format_table
 from cost_metrics import SavedReviewTable, _history, saved_review_tables
 from wi_stage_costs_records import (
@@ -24,7 +25,6 @@ from wi_stage_costs_records import (
     _TOKEN_KEYS,
     _add,
     _non_cache,
-    _parse_time,
     _Session,
     _total,
     _Usage,
@@ -100,8 +100,10 @@ def _matches(mentions: set[str], name: str) -> bool:
 
 def _active(lane: dict[str, Any], at: datetime.datetime) -> bool:
     """表を保存した時刻が、レーンの起動から最後の統合の後`INTEGRATION_SLACK`までに入るか。  pyfltr: allow-comment"""
-    launched = _parse_time(lane.get("launched_at"))
-    ends = [stamp for event in lane.get("integrations", []) if (stamp := _parse_time(event.get("at"))) is not None]
+    launched = display_time.parse_or_utc(lane.get("launched_at"))
+    ends = [
+        stamp for event in lane.get("integrations", []) if (stamp := display_time.parse_or_utc(event.get("at"))) is not None
+    ]
     return (launched is None or launched <= at) and (not ends or at <= max(ends) + INTEGRATION_SLACK)
 
 

@@ -513,14 +513,14 @@ def _remove_legacy_links(root: Path) -> bool:
         return False
     source_root = (root / "agent-toolkit/skills").resolve()
     for path in skills.iterdir():
-        if not codex_plugin_cache.is_link(path):
+        if not common.is_link_like(path):
             continue
         try:
             target = path.resolve(strict=False)
             target.relative_to(source_root)
         except OSError, ValueError:
             continue
-        codex_plugin_cache.unlink(path)
+        common.remove_link_like(path)
         changed = True
     return changed
 

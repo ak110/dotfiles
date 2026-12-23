@@ -9,8 +9,8 @@ from typing import Any, cast
 import pytest
 
 from pytools._internal import (
-    codex_plugin_cache,
     codex_processes,
+    common,
     install_codex_plugins,
 )
 from pytools._internal.install_codex_plugins_test_helpers import (
@@ -737,8 +737,8 @@ def test_windows_junction_detection_and_removal_use_rmdir() -> None:
     junction = JunctionPath()
     path = cast("Path", junction)
 
-    assert codex_plugin_cache.is_link(path) is True
-    codex_plugin_cache.unlink(path)
+    assert common.is_link_like(path) is True
+    common.remove_link_like(path)
     assert junction.removed is True
 
 

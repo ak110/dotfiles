@@ -10,6 +10,7 @@ import asyncio
 import json
 import pathlib
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -33,7 +34,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.delegation_flow_support import _REQUEST, _wait
 from agent_toolkit._testing.delegation_flow_support import _caller as _caller
-from agent_toolkit._testing.runner_support import HAIKU, Legacy, Place, conversation, ended, start_explore
+from agent_toolkit._testing.runner_support import HAIKU, Engine, Legacy, Place, conversation, ended, start_explore, until
 from agent_toolkit._testing.runner_support import _place as _place
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -71,7 +72,7 @@ async def test_start_followup_wait_and_stop(
         await ended(agent_id)
         code, out = await asyncio.to_thread(_wait, capsys)
         assert code == 0 and "依頼2件" in out and "依頼1件" not in out, out
-        assert (await mcp_tools.show_session(agent_id, delivery_id="d1"))["delivery"] == {"status": "accepted"}
+        assert (await mcp_tools.show_session(agent_id, delivery_id="d1"))["delivery"]["mark"] == "accepted"
 
         assert await runner_client.stop(agent_id) == {}
         with pytest.raises(ActionableError, match="stopped"):
@@ -96,6 +97,67 @@ async def test_kill_returns_to_the_caller_and_the_agent_can_continue(
         assert (await mcp_tools.send_message(agent_id, "続けて"))["delivery"] == "reply_started"
         await ended(agent_id)
         assert runner_wait.targets("root-session", "root.json", None) == [agent_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True])
+async def test_kill_without_waiting_leaves_the_result_to_the_wait(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stop: bool
+) -> None:
+    monkeypatch.setattr(Engine, "interrupt", AsyncMock())
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        assert (await mcp_tools.kill(agent_id, timeout=0, stop=stop))["status"] == "running"
+        place.release.set()
+        await ended(agent_id)
+    assert runner_wait.targets("root-session", "root.json", None) == [agent_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout", [0, 30])
+async def test_kill_result_survives_a_runner_that_stops_before_the_end(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, timeout: int
+) -> None:
+    """落ちた後の担当の終わりは、応答を待つ中断へ返すか、待機で1回だけ届ける。  pyfltr: allow-comment"""
+    monkeypatch.setattr(Engine, "interrupt", AsyncMock())
+    async with conversation(tmp_path, monkeypatch):
+        agent_id = (await mcp_tools.start(str(caller), prompt=_REQUEST, mode="explore", model_type=HAIKU))["session_id"]
+        killing = asyncio.create_task(mcp_tools.kill(agent_id, timeout=timeout))
+        if timeout:
+            with agents_db.connect() as connection:
+                await until(lambda: any(row["kind"] == "interrupt" for row in agents_db.open_requests(connection, agent_id)))
+        else:
+            assert (await killing)["status"] == "running"
+        place.crashes = True
+        await ended(agent_id)
+        place.crashes = False
+        place.ensure()
+        with agents_db.connect() as connection:
+            await until(lambda: not agents_db.open_requests(connection, agent_id))
+        await ended(agent_id)
+        assert (await killing)["status"] == ("interrupted" if timeout else "running")
+    with agents_db.connect() as connection:
+        reports = [json.loads(row["body"])["status"] for row in agents_db.pending_reports(connection, [agent_id])]
+    assert reports == ([] if timeout else ["interrupted"])
+
+
+@pytest.mark.asyncio
+async def test_agent_survives_a_long_write_of_another_process(
+    caller: pathlib.Path, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agents_db, "WRITE_WAIT_SECONDS", 0.3)
+    async with conversation(tmp_path, monkeypatch) as (manager, _backend):
+        agent_id = (await start_explore(manager, caller, Legacy()))["session_id"]
+        with agents_db.connect() as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            place.release.set()
+            await asyncio.sleep(1.0)
+            writer.execute("ROLLBACK")
+        await ended(agent_id)
+        with agents_db.connect() as connection:
+            selected = agents_db.agent(connection, agent_id)
+    assert selected is not None and (selected["state"], selected["fail_count"]) == ("done", 0)
+    assert len(place.prompts) == 1
 
 
 @pytest.mark.asyncio
@@ -274,7 +336,7 @@ async def test_send_to_a_busy_engine_is_answered_at_once_and_delivered_next(
         place.release.set()
         await ended(agent_id)
         assert len(place.prompts) == 2 and "追加" in place.prompts[1]
-        assert (await mcp_tools.show_session(agent_id, delivery_id="d"))["delivery"] == {"status": "accepted"}
+        assert (await mcp_tools.show_session(agent_id, delivery_id="d"))["delivery"]["mark"] == "accepted"
 
 
 @pytest.mark.asyncio

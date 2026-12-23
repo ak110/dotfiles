@@ -10,7 +10,7 @@ import pathlib
 from collections.abc import Iterator
 from typing import Any, NamedTuple
 
-from agent_toolkit._common import session_record_paths
+from agent_toolkit._common import display_time, session_record_paths
 lazy from agent_toolkit._common import derived_index, model_pricing, session_cost, session_cost_records, state_paths
 
 
@@ -357,14 +357,7 @@ def codex_measured_zero(entry: dict[str, Any]) -> datetime.datetime | None:
         or any(type(n) is not int or n != 0 for n in usage.values())
     ):
         return None
-    stamp = entry.get("timestamp")
-    if not isinstance(stamp, str):
-        return None
-    try:
-        moment = datetime.datetime.fromisoformat(stamp)
-    except ValueError:
-        return None
-    return moment if moment.tzinfo is not None else None
+    return display_time.parse_aware(entry.get("timestamp"))
 
 
 def gemini_usage_models(entries: list[dict[str, Any]]) -> set[str] | None:
