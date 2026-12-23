@@ -1,10 +1,10 @@
 ---
-verified-digest: 780e2baf391551cc1d3ae396d2fb1a92e7b214c35aeaa2f949b2f979b1c1a32d
+verified-digest: 3701e3d8873a30d7b7a369793c67aa2a99ed87b1852884c74c23a1e93f10fe42
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
   レーンの割当（`agent-toolkit/agent_toolkit/_atk/lane_create.py`・`lane_records.py`の番号と上限、割当のWI、排他）、割り当てたWIの着手と返却（`lane_claims.py`）、
-  統合（`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・計画保存・入力差替え（`lane_integration_steps.py`・`lane_plan_save.py`・`lane_integration_input.py`）、
+  統合（`lane_integration.py`）、公開前の照合（`lane_publication.py`・`lane_deferred.py`・`wi/partial_record.py`）、統合工程・入力差替え（`lane_integration_steps.py`・`lane_integration_input.py`）、
   統合の順番（`scripts/integration_turn.py`）、作業ツリーの使用判定（`lane_activity.py`）と回収（`lane_cleanup.py`・`lane_worktree_cleanup.py`・`lane_retirement.py`）の扱いを変える時と、
   それらへ触れた変更を検査せずに統合した後に、並行する作成・統合・回収・持ち主の交代の全ての順序で、
   WIの二重の割当、上限外の配置、成果の喪失、使い終えた枠の取り残し、処置を終えていないWIの公開、割り当てと処理中の食い違い、統合の順番の重複や停止が起きないかを確かめる時に起動する。
@@ -25,7 +25,6 @@ verifies:
   - agent-toolkit/agent_toolkit/_atk/wi/deferred_merge.py
   - agent-toolkit/agent_toolkit/_atk/wi/partial_record.py
   - agent-toolkit/agent_toolkit/_atk/lane_integration_steps.py
-  - agent-toolkit/agent_toolkit/_atk/lane_plan_save.py
   - agent-toolkit/agent_toolkit/_atk/lane_integration_input.py
   - agent-toolkit/agent_toolkit/_atk/lane_activity.py
   - agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
@@ -162,7 +161,7 @@ uv run --frozen pytest -s -n0 -p no:cacheprovider scripts/integration_turn_inter
 - 待ちのあるWI、準備の失敗と縮小での返却は`lane_claims_test.py`で確かめる。
 - 途中成果の記録から照合までは`process_flow_returned_publication_e2e_test.py`、延期は`process_flow_deferred_publication_e2e_test.py`で確かめる。
 - 後続のレーンが統合した後に手前の候補を公開するシナリオはなく、`lane_publish_test.py`と`process_flow_publication_e2e_test.py`で確かめる。
-- 公開のコマンドの工程の順と再開は`lane_publish_test.py`、計画の最終化は`lane_integration_plan_test.py`、必須検査の再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
+- 公開のコマンドの工程の順と再開は`lane_publish_test.py`、保存した計画と未保存の計画があるレーンの統合は`lane_integration_plan_test.py`、必須検査の再実行の範囲は`lane_integration_rerun_test.py`で確かめる。
 - 中断したレーンの番号の再利用と旧登録の回収は`lane_recover_reuse_test.py`、未送信のレーンの強制回収は`process_flow_publication_e2e_test.py`で確かめる。
 - WI 1件の処置の区分（`lane_deferred.disposition`）は、どのシナリオも途中成果の宣言を通らないため`lane_disposition_test.py`で確かめる。
 - 担当の終了の判定は、`lane_activity._exited_and_collected`を`session_registry_phase_test.py`、`worktree_activity`を`lane_activity_test.py`で確かめる。

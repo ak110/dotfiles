@@ -11,7 +11,7 @@ import typing
 import uuid
 
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk import lane_deferred, lane_publication, plans_wi_review
+from agent_toolkit._atk import lane_deferred, lane_publication, outcome, plans_wi_review
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
@@ -556,15 +556,18 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
         prior = (
             state if restart is not None else (state or {}).get("prior_finalization", record.get("previous_integration"))
         ) or {}
-        used_plans, used_wis = {}, {}
+        used_wis: dict[str, dict[str, typing.Any]] = {}
         if prior.get("phase") == "finalized" and (state is None or state.get("phase") != "finalized" or restart is not None):
             attempted = set()
             if state is not None and state.get("phase") == "git-integrated":
-                attempted.update(state.get("completed", []), state.get("results", {}), state.get("plan_saves", {}))
-            used_plans, used_wis = _lane_integration_steps.prior_finalization(record, prior, manifest, attempted=attempted)
+                attempted.update(state.get("completed", []), state.get("results", {}))
+            used_wis = _lane_integration_steps.prior_finalization(prior, manifest, attempted=attempted)
         adoptions = _lane_integration_input.implementation_adoptions(manifest, reused=used_wis)
-        if state is None or restart is not None or (state["phase"] not in {"git-integrated", "finalized"}):
-            _lane_integration_input.check_initial_plan_paths(manifest, reused=used_plans)
+        if unsaved := _lane_integration_input.unsaved_plans(record):
+            outcome.report_warning(
+                f"レーンの計画が保存されずに残っている: {'、'.join(map(str, unsaved))}",
+                next_action="統合は続くため、`atk wi-processing-lists commit <計画の絶対パス>`で計画を保存してください",
+            )
         if check_only:
             return _check_input(
                 args,
@@ -581,7 +584,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 bypass_warnings=bypass_warnings,
             )
         if state is not None and restart is not None:
-            if restart == "reopened" or used_plans or used_wis:
+            if restart == "reopened" or used_wis:
                 record["previous_integration"] = _lane_records.integration_receipt(state)
             state = None
         if state is not None and args.restart_review:
@@ -667,12 +670,11 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             }
             if integrated_elsewhere:
                 state["reviewed_in_target"] = True
-            if used_plans or used_wis:
+            if used_wis:
                 receipt = _lane_records.integration_receipt(prior)
                 state["prior_finalization"] = {
                     "phase": receipt["phase"],
-                    "plan_save_checks": receipt.get("plan_save_checks", {}),
-                    "results": {key: result for key, result in receipt["results"].items() if key.startswith(("plans:", "wis:"))}
+                    "results": {key: result for key, result in receipt["results"].items() if key.startswith("wis:")}
                     | {key: {"wi_transition": transition} for key, transition in used_wis.items()},
                 }
             if force and force_reason is not None:
@@ -791,13 +793,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         reason += "。--forceを指定していた"
                 _record_verification_skipped(state, reason)
                 _lane_records.save(path, record)
-            if (used_plans or used_wis) and _lane_integration_steps.prior_finalization(record, prior, manifest) != (
-                used_plans,
-                used_wis,
-            ):
-                raise ValueError(
-                    Check.DATA.explain("検証中に前回の計画保存または採否の前提が変わった。--check-onlyで入力を確認する")
-                )
+            if used_wis and _lane_integration_steps.prior_finalization(prior, manifest) != used_wis:
+                raise ValueError(Check.DATA.explain("検証中に前回の採否の前提が変わった。--check-onlyで入力を確認する"))
             if "deferred_observations" not in state and not force:
                 _freeze_observations(record, state, worktree, reviewed, manifest)
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
@@ -823,31 +820,25 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 record.setdefault("lane_started_at", manifest.get("lane_started_at"))
                 _lane_records.save(path, record)
             _record_partial_results(record, state, target)
-            for group in ("plans", "wis"):
-                for row in manifest[group]:
-                    for index, argv in enumerate(row["commands"]):
-                        key = f"{group}:{row['name']}:{index}"
-                        if key in used_wis:
-                            state.setdefault("results", {})[key] = {
-                                "wi_transition": used_wis[key],
-                                "skipped": "同じレーンの前回の採否を確認済み",
-                            }
-                            state["completed"].append(key)
-                            _lane_records.save(path, record)
-                            continue
-                        if key in used_plans:
-                            _lane_integration_steps.finish_prior_plan(record, state, key, argv, used_plans[key])
-                            continue
-                        expanded = _lane_integration_steps.expand(record, state.get("finalization_values"), argv, key=key)
-                        cwd = worktree if group == "plans" else target
-                        _lane_integration_steps.integration_command(
-                            record,
-                            state,
-                            key,
-                            expanded,
-                            cwd,
-                            timeout=record["procedure_timeout"],
-                        )
+            for row in manifest["wis"]:
+                for index, argv in enumerate(row["commands"]):
+                    key = f"wis:{row['name']}:{index}"
+                    if key in used_wis:
+                        state.setdefault("results", {})[key] = {
+                            "wi_transition": used_wis[key],
+                            "skipped": "同じレーンの前回の採否を確認済み",
+                        }
+                        state["completed"].append(key)
+                        _lane_records.save(path, record)
+                        continue
+                    _lane_integration_steps.integration_command(
+                        record,
+                        state,
+                        key,
+                        _lane_integration_steps.expand(record, state.get("finalization_values"), argv),
+                        target,
+                        timeout=record["procedure_timeout"],
+                    )
             processed = _lane_integration_input.processed_wis(manifest)
             if not force and _OBSERVATION_STAGE not in state["completed"]:
                 _finalize_observations(record, state, target, reviewed, manifest)
@@ -873,7 +864,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                     state.setdefault("results", {})["deferred-owner-transfer"] = {"transferred": list(transferred)}
                 state["completed"].append("deferred-owner-transfer")
                 _lane_records.save(path, record)
-            if processed and not manifest["plans"] and "wi-review-archive" not in state["completed"]:
+            if processed and "wi-review-archive" not in state["completed"]:
                 plans_wi_review.archive_lane_review(record["initial_head"], [row["name"] for row in manifest["wis"]])
                 state["completed"].append("wi-review-archive")
                 _lane_records.save(path, record)

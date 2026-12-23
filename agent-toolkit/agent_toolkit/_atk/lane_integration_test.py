@@ -132,7 +132,7 @@ def test_verify_command_runs_only_builtin_diff_check_without_slot(
 
 
 @pytest.mark.parametrize(
-    ("planned", "mixed", "late", "expand_manifest"),
+    ("finalizes", "mixed", "late", "expand_manifest"),
     [
         (False, False, False, False),
         (True, False, False, False),
@@ -148,7 +148,7 @@ def test_integrate_public_lifecycle(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    planned: bool,
+    finalizes: bool,
     mixed: bool,
     late: bool,
     expand_manifest: bool,
@@ -169,13 +169,13 @@ def test_integrate_public_lifecycle(
     git_repository.commit_all(worktree, "成果")
     head = git_repository.git_output(worktree, "rev-parse", "HEAD")
     manifest = tmp_path / "integration.json"
-    saved = tmp_path / "saved-plan"
+    saved = tmp_path / "saved"
     argv = [sys.executable, "-c", "import pathlib,sys;pathlib.Path(sys.argv[1]).open('x').close()", str(saved)]
     manifest.write_text(
         json.dumps(
             {
-                "plans": [{"name": "plan.md", "commands": [argv]}] if planned else [],
-                "wis": [{"name": name, "commands": []} for name in [done, *pending]],
+                "plans": [],
+                "wis": [{"name": name, "commands": [argv] if finalizes and name == done else []} for name in [done, *pending]],
                 **({"processed_wis": [done]} if mixed else {}),
                 "verification": [],
             }
@@ -188,7 +188,7 @@ def test_integrate_public_lifecycle(
         execute = lane_integration_steps.integration_command
 
         def interrupt(_record, state, key, *_args, **_kwargs):
-            assert key.startswith("plans:")
+            assert key.startswith("wis:")
             assert state["phase"] == "git-integrated"
             if expand_manifest:
                 execute(_record, state, key, *_args, **_kwargs)
@@ -219,7 +219,7 @@ def test_integrate_public_lifecycle(
     assert result["phase"] == "finalized" and result["integrated_head"] == head
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert (repo / "feature.txt").read_text(encoding="utf-8") == "成果"
-    assert saved.exists() is planned
+    assert saved.exists() is finalizes
     record_path = pathlib.Path(record["record_path"])
     previous = json.loads(record_path.read_text(encoding="utf-8")).get("previous_integration")
     code, repeated, stderr = _invoke(capsys, *args)
@@ -291,7 +291,7 @@ def test_integrate_uses_registered_composed_candidate(
     manifest.write_text(
         json.dumps(
             {
-                "plans": [{"name": "plan.md", "commands": [[sys.executable, "-c", "pass"]]}],
+                "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
                 "verification": [["git", "diff", "--check", target_base, "HEAD"]],
             }
@@ -454,8 +454,8 @@ def test_integrate_resume_and_preservation(
     manifest.write_text(
         json.dumps(
             {
-                "plans": [{"name": "plan.md", "commands": [save]}],
-                "wis": [{"name": "20261023-000000-001.md", "commands": [terminal]}],
+                "plans": [],
+                "wis": [{"name": "20261023-000000-001.md", "commands": [save, terminal]}],
                 "verification": [],
             }
         ),
@@ -464,9 +464,9 @@ def test_integrate_resume_and_preservation(
     args = _integration_args(record, repo, manifest, head)
     code, result, stderr = _invoke(capsys, *args)
     assert code == 2 and "終了4" in stderr
-    key = "wis:20261023-000000-001.md:0"
+    key = "wis:20261023-000000-001.md:1"
     assert result["phase"] == "git-integrated" and result["failed_step"] == key
-    assert result["completed"] == ["verification-skipped", "plans:plan.md:0"] and result["error"] in stderr
+    assert result["completed"] == ["verification-skipped", "wis:20261023-000000-001.md:0"] and result["error"] in stderr
     assert result["old_head"] == result["new_head"] == result["integrated_head"] == head
     assert result["record_path"] == record["record_path"]
     assert "execution_conditions" not in json.dumps(result) + stderr
