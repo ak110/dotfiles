@@ -46,7 +46,7 @@ def test_versions_command_passes_published_oid(monkeypatch, tmp_path):
         assert published == "1" * 40
         assert published_branch is None
         assert serve_address is None
-        assert agents == (True, None)
+        assert agents == (False, None)
         assert isolated_agents is None
         return 1
 
@@ -94,8 +94,24 @@ def test_stopped_agents_server_is_not_a_version_failure(publication, monkeypatch
     result = command.dispatch(args, home=checkout, agents_version=lambda: (False, None))
     out = capsys.readouterr().out
     assert result == 0
-    assert "agents_server: 未起動" in out
+    assert "agents_server: 担当ごとに起動した時の版で動き" in out
     assert "バージョンを取得できません" not in out
+
+
+@pytest.mark.parametrize("applied", (True, False))
+def test_comparison_without_a_resident_service_uses_the_checkout(publication, monkeypatch, capsys, applied):
+    """`atk serve`を動かさないホストでも、自動更新が更新の要否を判定できる。  pyfltr: allow-comment"""
+    origin, checkout, published = publication
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_INSTALLED", "false")
+    monkeypatch.setattr(versions, "comparison_checkout", lambda _cwd: checkout)
+    if not applied:
+        published = publish(origin, "1.0.1")
+        git(checkout, "fetch", "origin")
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    argv = ["versions", "--published", published, "--published-branch", "develop", "--comparison-json"]
+    assert command.dispatch(parser.parse_args(argv), home=checkout) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == ("match" if applied else "mismatch")
 
 
 @pytest.mark.parametrize("shared_status", ("match", "older", "unavailable"))

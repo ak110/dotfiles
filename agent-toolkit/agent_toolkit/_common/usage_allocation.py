@@ -435,7 +435,7 @@ class Store:
                 if alive(review.process):
                     return False
                 review = self._finish(
-                    db, review, inputs, "判断を保存する前に管理サービスが終了", review.started_at or self._now()
+                    db, review, inputs, "判断を保存する前に見直しのプロセスが終了", review.started_at or self._now()
                 )
             now = self._now()
             review = review.resolved(state.snapshot, inputs)

@@ -6,8 +6,7 @@ atkの操作はスーパーバイザーと同じ配布物のコードで動か�
 `releases/<ID>/agent-toolkit`）へ移って動くので（`runner.py`）、`PLUGIN_ROOT`とagents_serverの導入元もその配布物になる。
 オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID
 （`supervisor_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
-子へ渡すagents_serverの管理領域は、スーパーバイザーが記録した値（`pin_service_scope`）に固定する。
-管理領域を呼出元のコードの位置から決めると、作業ツリーから公開中の配布物へ移ったときに、同じ会話の状態を持たない領域へつながるためである。
+前の版のスーパーバイザーが管理領域を記録していれば（`pin_service_scope`）、子へ渡し、その領域で動く古い管理サービスの担当を続けて扱う。
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ from typing import Any
 from agent_toolkit._atk import orchestrator
 from agent_toolkit._common import plugin_environment, process_tree, service_distribution
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
-from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
@@ -121,11 +119,8 @@ def outcome(result: subprocess.CompletedProcess[str], limit: int = 300) -> tuple
 class AgentsServer:
     """agents_serverの層の部品。`_atk`からimportできないため、起動層（`atk.py`）が渡す。  pyfltr: allow-comment"""
 
-    ensure: Callable[[CallerContext], object]
     journal: Callable[[str], Iterable[Mapping[str, Any]]]
     delivery: Callable[[str, str, str], dict[str, str] | None]
-    scope: Callable[[CallerContext], str]
-    """呼出元が今つながる管理領域の値（通常領域は`service_distribution.NORMAL_SCOPE`）。  pyfltr: allow-comment"""
     backlog: Callable[[str, str], tuple[str, ...]]
     """rootと書込主体を受け、その書込主体の宛先に残る待機の材料の識別を返す（空なら待っても回収できない）。
 
@@ -150,12 +145,3 @@ def agents_server() -> AgentsServer:
     if _server is None:
         raise RuntimeError("agents_serverの部品が渡されていない（atk wi process-loop runから起動する）")
     return _server
-
-
-def current_scope(session_id: str) -> str:
-    """固定する前に、子のatkが今つながる管理領域の値を求める。  pyfltr: allow-comment"""
-    return agents_server().scope(CallerContext(environment(session_id), pathlib.Path.cwd()))
-
-
-def ensure_service(session_id: str) -> None:
-    agents_server().ensure(CallerContext(environment(session_id), pathlib.Path.cwd()))

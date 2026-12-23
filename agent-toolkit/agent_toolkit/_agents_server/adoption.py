@@ -44,7 +44,7 @@ def adopt(session_id: str, *, state_root: pathlib.Path | None = None, **owner: A
     """終わった会話の担当のIDを返す。取り込めない会話ではNoneを返す。  pyfltr: allow-comment"""
     if (existing := agents_db.seat(session_id, state_root)) is not None:
         return existing
-    if not ready(session_id, state_root) or not _released(
+    if not ready(session_id, state_root) or not released(
         session_id, session_registry.resolve(session_id, state_root=state_root), state_root
     ):
         return None
@@ -73,7 +73,7 @@ def adopt(session_id: str, *, state_root: pathlib.Path | None = None, **owner: A
     return agent_id
 
 
-def _released(session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None) -> bool:
+def released(session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None = None) -> bool:
     """会話を持つ管理サービスに手放させる。持ち主が消えていれば、代わりに登録を閉じる。  pyfltr: allow-comment"""
     if resolution.phase in session_registry.RELEASED_PHASES:
         return True

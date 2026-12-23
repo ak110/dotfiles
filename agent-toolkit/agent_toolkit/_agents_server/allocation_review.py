@@ -4,6 +4,8 @@ import asyncio
 import dataclasses
 import json
 import logging
+import os
+import sys
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
@@ -11,14 +13,26 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from agent_toolkit._agents_server import plugin_root, retained_results, service_transport, turn_state
+from agent_toolkit._agents_server import (
+    allocation_trigger,
+    logging_config,
+    plugin_root,
+    retained_results,
+    service_transport,
+    turn_state,
+)
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import atomic_file, delegated_session, runtime_environment, storage_locations
+from agent_toolkit._common import (
+    atomic_file,
+    delegated_session,
+    inherited_venv,
+    runtime_environment,
+)
+lazy from agent_toolkit._agents_server import direct
 lazy from agent_toolkit._atk import config_resolution, usage_control, usage_materials
 lazy from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
-_ROLE = "allocation-review"
-_CHECK_ROLE = "allocation-reset-check"
+_ROLE, _CHECK_ROLE = allocation_trigger.ROLES
 _CHECKED_NAME = "allocation-reset-check.json"
 _COMPLETED = "判断を保存せずに終了（completed）"
 _LOG = logging.getLogger(__name__)
@@ -26,24 +40,11 @@ _REJECTION_LIMIT = 2000
 type Dispatch = Callable[[Any, CallToolRequestParams], Awaitable[Any]]
 
 
-def _auto_review_enabled() -> bool:
-    """要求の呼出元に、期間配分の自動見直しを起動してよいかを返す。  pyfltr: allow-comment
-
-    保存先を隔離した呼出元（`AGENT_TOOLKIT_STORAGE_ROOT`）では、検証の要求にない自動の担当で
-    実ユーザーの利用枠を使わないよう既定で無効とし、明示指定がある時だけ有効にする。
-    管理サービス自身の環境は、起動時に`AGENT_TOOLKIT_`で始まる名前が除かれるため判定に使わない。
-    """
-    environment = runtime_environment.environment()
-    if environment.get(storage_locations.STORAGE_ROOT_ENV):
-        return environment.get(storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV) == "1"
-    return True
-
-
 def on_start(starts: StartRequests, dispatch: Dispatch) -> Callable[[str | None], None]:
     def schedule(role: str | None) -> None:
         if role and Path(role).name.removesuffix(".subagent.md") in (_ROLE, _CHECK_ROLE):
             return
-        if not _auto_review_enabled():
+        if not allocation_trigger.enabled():
             return
         task = asyncio.create_task(_review(starts.process, dispatch))
         starts.tasks.add(task)
@@ -104,7 +105,7 @@ def _confirmed(before: tuple[str, float, bool], reviewed: int) -> tuple[str, flo
     """確認担当が確かめ終えた選択を返す。確かめた事実が無ければ`None`。  pyfltr: allow-comment
 
     確認担当は判断を保つ時も直す時も保存し直すため、見直しが保存した版の後の保存を確かめた事実とする。
-    自動の見直しは同じ管理サービスで1つずつ進むため、確認中に保存しうるのは手動のclaimとcommitだけで、その保存とは区別しない。
+    自動の見直しは同時に1つしか進まないため、確認中に保存しうるのは手動のclaimとcommitだけで、その保存とは区別しない。
     確認中に週窓かアカウントが変わった時は、確かめた判断の週窓と今の週窓が違うため記録しない。
     """
     if _revision() <= reviewed:
@@ -152,7 +153,7 @@ async def _review(process: str, dispatch: Dispatch) -> None:
     try:
         if not await asyncio.to_thread(_begin, process):
             return
-        reason = "見直し中に管理サービスが停止"
+        reason = "見直しのプロセスが途中で停止"
         session_id = None
         try:
             before = await asyncio.to_thread(_revision)
@@ -283,9 +284,30 @@ async def _run(dispatch: Dispatch, role: str = _ROLE) -> _Result:
             await asyncio.sleep(5)
 
 
+async def _main(caller: runtime_environment.CallerContext) -> None:
+    tools = direct.Tools(caller)
+    try:
+        with runtime_environment.bind(caller):
+            await _review(service_transport.process_identity(os.getpid()), tools.call)
+    finally:
+        await tools.close()
+
+
+def main() -> int:
+    logging_config.configure_logging()
+    inherited_venv.strip_inherited_venv(os.environ)
+    settings = os.environ.pop(allocation_trigger.PARENT_SETTINGS_ENV, None)
+    asyncio.run(_main(runtime_environment.CallerContext(dict(os.environ), Path(sys.argv[1]), parent_settings=settings)))
+    return 0
+
+
 def _rejection(result: Any) -> str:
     """拒否の診断本文（除外した候補とその理由）を失敗の理由へ添える。  pyfltr: allow-comment"""
     if not isinstance(result, CallToolResult):
         return ""
     text = " ".join(" ".join(item.text.split()) for item in result.content if isinstance(item, TextContent)).strip()
     return f": {text[:_REJECTION_LIMIT]}" if text else ""
+
+
+if __name__ == "__main__":
+    sys.exit(main())

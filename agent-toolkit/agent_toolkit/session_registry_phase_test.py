@@ -190,7 +190,6 @@ def _writerless(alive: bool) -> _Observe:
 
 
 def _predecessor_release(scene: _Scene) -> object:
-    scene.set(runner.children, "ensure_service", lambda _id: None)
     stopped: list[object] = []
 
     def stop(*args: object, **_kwargs: object) -> object:

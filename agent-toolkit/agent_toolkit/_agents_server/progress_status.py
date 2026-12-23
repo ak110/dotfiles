@@ -20,7 +20,6 @@ from agent_toolkit._agents_server import (
     progress_evidence_lifecycle,
     progress_findings,
     progress_history,
-    runtime_version,
     shared_roots,
 )
 from agent_toolkit._atk import git_sync_lock, lane_records, status_resources
@@ -375,7 +374,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
             published_branch=branch,
             serve_revision=serve_revision,
             include_serve=True,
-            agents=runtime_version.observe(),
+            agents=(False, None),
         )
         for check in observed:
             if check.status == "mismatch":

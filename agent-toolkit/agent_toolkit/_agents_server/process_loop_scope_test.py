@@ -1,27 +1,21 @@
-"""スーパーバイザーがコードの位置を移っても、会話の状態を持つagents_serverの管理領域を使い続けること。  pyfltr: allow-comment
-
-2026-12-07 19:29のeuryaleでは、作業ツリー（公開前の配布物で隔離領域）から公開中の配布物（通常領域）へ起動し直した後、
-子のatkが通常領域の管理サービスへつながり、隔離領域の管理サービスが持つ同じ会話の状態に触れられず止まった。
-"""
+"""スーパーバイザーが使う、古い管理サービスの領域と、起こしの配送の記録。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
+import os
 import pathlib
 import subprocess
-from types import SimpleNamespace
-from typing import Any, cast
-from unittest.mock import AsyncMock
+from typing import Any
 
 import pytest
-from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import delivery_records, manager, mcp_tools, service, service_transport, service_wire
+from agent_toolkit._agents_server import delivery_records, legacy_service, manager, mcp_tools
 from agent_toolkit._atk.loop import children, runner, supervisor, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids
 from agent_toolkit._common import (
-    delegated_session,
     payg_spending,
     runtime_environment,
     service_distribution,
@@ -29,8 +23,6 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
-
-_REAL_ROOT = children.PLUGIN_ROOT
 
 
 @pytest.fixture(name="home")
@@ -42,137 +34,37 @@ def _home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(children, "_service_scope", None)
     server = children.AgentsServer(
-        ensure=lambda caller: None,
         journal=lambda root: [],
         delivery=lambda root, session, ident: None,
-        scope=lambda caller: service_transport.current_scope(caller, children.PLUGIN_ROOT),
         backlog=lambda _root, _writer: (),
     )
     monkeypatch.setattr(children, "_server", server)
     return home
 
 
-def _distribution(tmp_path: pathlib.Path, name: str) -> pathlib.Path:
-    root = tmp_path / name
-    (root / "agent_toolkit").mkdir(parents=True)
-    (root / "agent_toolkit" / "atk.py").write_text(f"# {name}\n", encoding="utf-8")
-    # pyfltr: allow-comment 子の環境（`plugin_environment.direct_environment`）は依存の固定内容から依存環境を選ぶ。
-    (root / "scripts").mkdir()
-    lock = _REAL_ROOT / "scripts" / "launch.py.lock"
-    (root / "scripts" / "launch.py.lock").write_bytes(lock.read_bytes())
-    return root
+def _child_directory(loop: runner._Loop) -> pathlib.Path:
+    """子のatkが、古い管理サービスと起動の受付の記録を探す領域。  pyfltr: allow-comment"""
+    environment = children.environment(loop.supervisor.supervisor_id)
+    return legacy_service.directory(runtime_environment.CallerContext(environment, pathlib.Path.cwd()))
 
 
-def _child_caller(session_id: str) -> runtime_environment.CallerContext:
-    """子のatk（`tool_commands._caller`）が管理サービスへ渡す呼出元。配布物は子のコードのroot。  pyfltr: allow-comment"""
-    caller = runtime_environment.CallerContext(children.environment(session_id), pathlib.Path.cwd())
-    return service_transport.plugin_caller(caller, children.PLUGIN_ROOT)
+def test_a_recorded_scope_is_kept_and_a_new_supervisor_uses_the_normal_scope(
+    tmp_path: pathlib.Path, home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """前の版のスーパーバイザーが隔離した領域で始めた担当を、更新の後も同じ領域で見つける。  pyfltr: allow-comment"""
+    del home
+    normal = service_distribution.normal_namespace(runtime_environment.CallerContext(os.environ, tmp_path))
+    loop = runner._Loop(tmp_path / "new", launched_code=False)
+    assert loop.supervisor.state.service_scope is None
+    assert _child_directory(loop) == normal
 
-
-def _normal(home: pathlib.Path) -> pathlib.Path:
-    environment = {"HOME": str(home), "XDG_STATE_HOME": str(home), service_distribution.UPDATE_ENV: "1"}
-    return service_transport.namespace(runtime_environment.CallerContext(environment, home))
-
-
-def _start_loop(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, root: pathlib.Path) -> runner._Loop:
-    """起動し直しを表す。コードのrootを`root`にし、プロセスの中の固定を消して`_Loop`を作る。  pyfltr: allow-comment"""
-    monkeypatch.setattr(children, "PLUGIN_ROOT", root)
+    scope = f"{service_distribution.DISTRIBUTION_SCOPE_PREFIX}{tmp_path / 'worktree'}"
+    state = supervisor_records.State(supervisor_id="supervisor", service_scope=scope)
+    (tmp_path / "old").mkdir()
+    (tmp_path / "old" / "state.json").write_text(json.dumps(dataclasses.asdict(state)), encoding="utf-8")
     monkeypatch.setattr(children, "_service_scope", None)
-    return runner._Loop(directory, launched_code=False)
-
-
-async def _start_orchestrator(caller: runtime_environment.CallerContext, directory: pathlib.Path) -> dict[str, Any]:
-    """`directory`の管理サービスへオーケストレーターの起動（`start`）を転送し、応答を返す。  pyfltr: allow-comment"""
-    peer = SimpleNamespace(call=AsyncMock())
-    start = AsyncMock(return_value=CallToolResult(content=[]))
-    cleanup = SimpleNamespace(call=None, transfer=None, events=None, acknowledge=None, release=None, discard=None)
-    await service._rpc(
-        cast(Any, peer),
-        service_wire.rpc_request(
-            "public_call",
-            {
-                "parent": "supervisor",
-                "caller": {"environment": dict(caller.environment), "cwd": str(caller.cwd), "connection_id": "child"},
-                "params": {"name": "start", "arguments": {"cwd": str(caller.cwd)}},
-            },
-        ),
-        cast(Any, cleanup),
-        cast(Any, None),
-        cast(Any, None),
-        cast(Any, SimpleNamespace(directory=directory, call_tool=start, recover_owner=AsyncMock())),
-    )
-    return cast(dict[str, Any], peer.call.await_args.args[1])
-
-
-@pytest.mark.asyncio
-async def test_moving_from_the_worktree_to_the_published_distribution_keeps_the_isolated_scope(
-    tmp_path: pathlib.Path, home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    worktree = _distribution(tmp_path, "worktree")
-    published = _distribution(tmp_path, "published")
-    normal = _normal(home)
-    normal.mkdir(parents=True)
-    service_distribution.publish(normal, service_distribution.identity(published))
-    directory = tmp_path / "supervisor"
-
-    first = _start_loop(directory, monkeypatch, worktree)
-    isolated = service_transport.namespace(_child_caller(first.supervisor.supervisor_id))
-    assert isolated != normal, "公開前の作業ツリーで動く間は隔離領域を使う"
-    assert first.supervisor.state.service_scope == service_distribution.isolated_scope(normal, worktree)
-
-    # pyfltr: allow-comment 修正前の決まり方: 公開中の配布物へ移ると子は通常領域へつながり、隔離領域の状態に触れられない。
-    monkeypatch.setattr(children, "PLUGIN_ROOT", published)
-    monkeypatch.setattr(children, "_service_scope", None)
-    assert service_transport.namespace(_child_caller(first.supervisor.supervisor_id)) == normal
-
-    restarted = _start_loop(directory, monkeypatch, published)
-    assert restarted.supervisor.supervisor_id == first.supervisor.supervisor_id
-    caller = _child_caller(restarted.supervisor.supervisor_id)
-    assert service_transport.namespace(caller) == isolated
-    assert caller.environment[delegated_session.CALLER_PLUGIN_ROOT_ENV] == str(published)
-    response = await _start_orchestrator(caller, isolated)
-    assert "error" not in response, "会話の状態を持つ隔離領域の管理サービスがオーケストレーターの起動を受け付ける"
-
-
-def test_a_supervisor_recorded_in_the_normal_scope_stays_there_on_unpublished_code(
-    tmp_path: pathlib.Path, home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    published = _distribution(tmp_path, "published")
-    unpublished = _distribution(tmp_path, "unpublished")
-    normal = _normal(home)
-    normal.mkdir(parents=True)
-    service_distribution.publish(normal, service_distribution.identity(published))
-    directory = tmp_path / "supervisor"
-
-    first = _start_loop(directory, monkeypatch, published)
-    assert first.supervisor.state.service_scope == service_distribution.NORMAL_SCOPE
-    restarted = _start_loop(directory, monkeypatch, unpublished)
-    assert service_transport.namespace(_child_caller(restarted.supervisor.supervisor_id)) == normal
-
-
-def test_an_inherited_scope_is_recorded_and_kept_after_it_is_removed(
-    tmp_path: pathlib.Path, home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """euryaleの一時回避（unitの`Environment=`で領域を固定）が有効な間に起動したら、その領域を記録する。  pyfltr: allow-comment
-
-    回避を外した後もその領域を使う。
-    """
-    published = _distribution(tmp_path, "published")
-    normal = _normal(home)
-    normal.mkdir(parents=True)
-    service_distribution.publish(normal, service_distribution.identity(published))
-    pinned = f"{service_distribution.DISTRIBUTION_SCOPE_PREFIX}{tmp_path / 'worktree'}"
-    directory = tmp_path / "supervisor"
-
-    monkeypatch.setenv(service_distribution.SCOPE_ENV, pinned)
-    first = _start_loop(directory, monkeypatch, published)
-    assert first.supervisor.state.service_scope == pinned
-    monkeypatch.delenv(service_distribution.SCOPE_ENV)
-    restarted = _start_loop(directory, monkeypatch, published)
-    assert children.environment(restarted.supervisor.supervisor_id)[service_distribution.SCOPE_ENV] == pinned
-    assert service_transport.namespace(_child_caller(restarted.supervisor.supervisor_id)) == (
-        service_distribution.scoped_namespace(normal, pinned)
-    )
+    loop = runner._Loop(tmp_path / "old", launched_code=False)
+    assert _child_directory(loop) == service_distribution.scoped_namespace(normal, scope)
 
 
 def test_wake_checks_the_existing_receipt_without_sending_again(
@@ -191,10 +83,8 @@ def test_wake_checks_the_existing_receipt_without_sending_again(
         return delivery_records.DeliveryRecords.under(root, tmp_path).receipt(session, ident)
 
     server = children.AgentsServer(
-        ensure=lambda _caller: pytest.fail("照会から起動しない"),
         journal=lambda _: [],
         delivery=delivery,
-        scope=lambda _: "isolated",
         backlog=lambda _root, _writer: (),
     )
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: pytest.fail("照会から送信しない"))
@@ -285,10 +175,8 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
         monkeypatch.setattr(children, "atk", command)
         with children.bind_agents_server(
             children.AgentsServer(
-                ensure=lambda _: None,
                 journal=lambda _: [],
                 delivery=delivery,
-                scope=lambda _: "test",
                 backlog=lambda _r, _w: (),
             )
         ):

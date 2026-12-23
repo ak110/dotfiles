@@ -11,6 +11,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from agent_toolkit._agents_server import (
+    direct_context,
     lane_naming,
     manager_types,
     result_projection,
@@ -101,6 +102,15 @@ async def _classified_send[T](call: Awaitable[T]) -> T:
                 classification,
             )
         ) from error
+
+
+def nothing_to_collect() -> dict:
+    """引き継いだ子がない時の応答。引き継ぎの記録から漏れた子の受け取り方も示す。  pyfltr: allow-comment"""
+    return {
+        "status": "expired",
+        "next_action": "引き継いだ未回収の子はない。前任が起動した子の結果がまだ要るなら、transfer_ownershipに"
+        "predecessor_session_id=<前任のsession_id>を渡して引き取り、`atk agents wait`で受け取る",
+    }
 
 
 def _excluded_engine_candidates(model_type: str, engines: Iterable[str]) -> dict[ModelCandidate, str] | None:
@@ -233,7 +243,9 @@ def register_session_tools(
                     ),
                     next_action="引き継ぎと他のmodeではexcluded_enginesとpayg_only_enginesを省く",
                 )
-            if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
+            if handoff_retry_failed is not None and (
+                handoff_from is None or HANDOFF_RESERVE.get() is None and direct_context.current() is None
+            ):
                 raise ActionableError(
                     Check.MISTAKE.explain("管理サービスで前任の失敗を確認した引き継ぎだけを再試行できます"),
                     next_action="前任のshowとstart_statusで要求IDとfailedを確認してから、handoff_fromと共に指定する",
@@ -254,6 +266,14 @@ def register_session_tools(
                     model_type=model_type,
                     whole_contract_path=whole_contract_path,
                 )
+                override = {
+                    "model_override": model_override,
+                    "model_override_evidence": model_override_evidence,
+                    "handoff_record_only": handoff_record_only or None,
+                    "handoff_retry_failed": handoff_retry_failed,
+                    "cwd": cwd,
+                    "prompt": prompt,
+                }
                 override_args: _HandoffOptions = {}
                 if model_override is not None:
                     override_args["model_override"] = model_override
@@ -265,9 +285,17 @@ def register_session_tools(
                     override_args["cwd"] = cwd
                 if prompt is not None:
                     override_args["instruction"] = prompt
+                predecessor = handoff_from
+                if (conversation := direct_context.current()) is not None and not agents_db.is_agent_id(predecessor):
+                    predecessor = await conversation.adopt(predecessor) or predecessor
+                    if not agents_db.is_agent_id(predecessor):
+                        # 取り込めない担当の交代は、担当を持つ古い管理サービスが行う。  # pyfltr: allow-comment
+                        return functools.partial(
+                            conversation.forward, "start", {"handoff_from": predecessor, "model_type": model_type, **override}
+                        )
                 operation: Callable[[], Awaitable[manager_types.HandoffStarted]] = (
-                    functools.partial(runner_client.hand_off, _manager(), handoff_from, model_type=model_type, **override_args)
-                    if agents_db.is_agent_id(handoff_from)
+                    functools.partial(runner_client.hand_off, _manager(), predecessor, model_type=model_type, **override_args)
+                    if agents_db.is_agent_id(predecessor)
                     else functools.partial(_manager().start_handoff, handoff_from, model_type=model_type, **override_args)
                 )
 
@@ -341,7 +369,11 @@ def register_session_tools(
                 resolved: str, body: str, *, launch_kind: state.LaunchKind, **options: Any
             ) -> Callable[[], Awaitable[manager_types.Started]]:
                 manager = _manager()
-                legacy = functools.partial(manager.start, resolved, body, cwd, launch_kind=launch_kind, **options)
+                legacy = (
+                    functools.partial(manager.start, resolved, body, cwd, launch_kind=launch_kind, **options)
+                    if direct_context.current() is None
+                    else None
+                )
                 return functools.partial(
                     runner_client.start, manager, launch_kind, body, cwd, model_type=resolved, legacy=legacy, **options
                 )
@@ -534,12 +566,16 @@ def register_session_tools(
             refer_long_previous_result,
         )
 
-        if agents_db.is_agent_id(session_id):
+        conversation = direct_context.current()
+        agent_id = session_id
+        if conversation is not None and not agents_db.is_agent_id(session_id):
+            agent_id = await _classified_send(conversation.adopt(session_id)) or session_id
+        if agents_db.is_agent_id(agent_id):
             return await _classified_send(
                 runner_client.call(
                     "send_message",
                     {
-                        "session_id": session_id,
+                        "session_id": agent_id,
                         "prompt": prompt if prompt is not None else message,
                         "timeout": timeout,
                         "instruction": instruction,
@@ -565,6 +601,24 @@ def register_session_tools(
                     )
                 )
             prompt = message
+        if conversation is not None:
+            return await _classified_send(
+                conversation.forward(
+                    "send_message",
+                    {
+                        "session_id": session_id,
+                        "prompt": prompt,
+                        "timeout": timeout,
+                        "instruction": instruction,
+                        "extra_params": extra_params,
+                        "contract_changes": contract_changes,
+                        "supplement": supplement,
+                        "new_assignment": new_assignment or None,
+                        "delivery_id": delivery_id,
+                        "previous_result_body": previous_result_body,
+                    },
+                )
+            )
         if (
             instruction is None
             and extra_params is None
@@ -628,8 +682,8 @@ def register_session_tools(
         ] = None,
     ) -> dict[str, Any]:
         service = service_managers()
-        if service is None:
-            return dict(manager_types.Expired(status="expired"))
+        if service is None or direct_context.current() is not None:
+            return nothing_to_collect()
         deadline = asyncio.get_running_loop().time() + timeout
         return await service.poll_handoff_children(_manager(), deadline, collection_seq)
 
@@ -677,6 +731,8 @@ def register_session_tools(
             return await runner_client.call(
                 "kill", {"session_id": session_id, "timeout": timeout, "stop": stop, "force": force}
             )
+        if (conversation := direct_context.current()) is not None:
+            return await conversation.kill(session_id, timeout, stop=stop, force=force)
         result = (
             await _manager().kill(session_id, timeout, stop, force=True)
             if force
@@ -705,6 +761,8 @@ def register_session_tools(
     async def stop_session(session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)]) -> dict[str, Any]:
         if agents_db.is_agent_id(session_id):
             return await runner_client.call("stop", {"session_id": session_id})
+        if (conversation := direct_context.current()) is not None:
+            return await conversation.release(session_id)
         return dict(await _manager().stop(session_id))
 
     @mcp.tool(
@@ -713,7 +771,6 @@ def register_session_tools(
         description=(
             "保持中のsessionの状態を開始順に返す。\n"
             "\n"
-            "所有する`root_session_id`を常に返す。\n"
             "各sessionの`session_id`・`status`と現在の`engine`・`model`・`effort`を返す。\n"
             "稼働中のsessionへ最終活動時刻からの経過秒数`seconds_since_activity`を加える。\n"
             "ClaudeとCodexのAPI再試行中は`api_error`に種別、HTTPステータスと経過秒を返す。\n"
@@ -723,12 +780,9 @@ def register_session_tools(
             "解除待ちのsessionは解除後に同じsessionで作業を続ける。\n"
             "起動条件は`show`で取得する。\n"
             "結果本文は返さないため、終了の観測と結果の受領には`atk agents wait`を使う。\n"
-            "表示範囲を指定しない場合は未回収結果を持たない終了済みまたは`expired`のsessionを除き、除いた件数を`omitted`へ返す。\n"
-            "全件が必要な場合は`include_terminated`へ真を渡す。除いた件数が0なら`omitted`は省く。\n"
-            "保持していた`session_id`を失った場合の回復と、並行する委譲先の残作業の把握へ用いる。\n"
-            "照会したサーバーの起動単位を`queried_server_instance`へ、各sessionを所有するサーバーの起動単位を`owner_server_instance`へ返す。\n"
-            "共有管理サービスでは退出しておらずプロセスが生存している世代を`server_generations`へ返し、受付中の世代（`current`）と照会した世代（`queried`）を示す。\n"
-            "同じ親会話のうち別の世代がまだ所有するsessionも一覧へ含め、応答しなかった世代は`unreachable_generations`へ次の操作（`next_action`）とともに返す。"
+            "表示範囲を指定しない場合は、未回収結果を持たない終了済みまたは`expired`のsessionを除く。\n"
+            "全件が必要な場合は`include_terminated`へ真を渡す。破棄してから日が経ったため省いた件数は`released_omitted`へ返す。\n"
+            "保持していた`session_id`を失った場合の回復と、並行する委譲先の残作業の把握へ用いる。"
         ),
         # pyfltr: allow-comment -- 保持期限の失効を先に観測するだけなので、接続断後の再照会を許せる。
         annotations=ToolAnnotations(read_only_hint=True),
@@ -737,14 +791,14 @@ def register_session_tools(
     async def list_sessions(
         include_terminated: Annotated[
             bool,
-            Field(
-                description=parameter_description(
-                    "真のとき、未回収結果を持たない終了済みと`expired`のsessionも返す。除いた件数があるときだけ`omitted`へ返す。"
-                )
-            ),
+            Field(description=parameter_description("真のとき、未回収結果を持たない終了済みと`expired`のsessionも返す。")),
         ] = False,
         predecessor_session_id: Annotated[str | None, Field(description="指定時は引き取り可能な前任の子を調べる。")] = None,
     ) -> dict[str, Any]:
+        if (conversation := direct_context.current()) is not None:
+            if predecessor_session_id is not None:
+                return await conversation.transfer(predecessor_session_id, None, inspect=True)
+            return await conversation.listing(include_terminated)
         if predecessor_session_id is not None:
             raise ActionableError("前任の照会には共有管理サービスが必要です", next_action="agents_serverへの接続を確認する")
         manager = _manager()
@@ -812,10 +866,6 @@ def register_session_tools(
             "`not_collected`（終了診断の導入前の記録）、`missing`、`unreadable`のいずれかで、`next_action`が読み取り操作を示す。\n"
             "過去に中断したturnがあるsessionは、再開・解放の後も`interrupted_turns`へturn番号・理由・`diagnostics`の組を返す。\n"
             "`delivery`には配送状態（`accepted`・`not_delivered`・`reserved`・`unconfirmed`）と`next_action`が入る。\n"
-            "`queried_server_instance`は照会を受け付けたサーバーの起動単位、`owner_server_instance`は所有サーバーの起動単位を示す。\n"
-            "正規の引き取り後も旧世代への移譲が必要な場合、照合できた登録簿の状態を`status_source: registry`で返す。\n"
-            "この時の`updated_at`は登録簿の保存時刻で、照会の現在時刻でも実行所有の移譲完了でもない。\n"
-            "終了済みなら登録簿に残る最後の所有者を示し、識別できない値はnullとする。生存確認には`list`の世代一覧も使う。\n"
             "終了時の結果本文は返さないため、受領には`atk agents wait`を使う。"
         ),
         annotations=ToolAnnotations(read_only_hint=True),
@@ -842,6 +892,8 @@ def register_session_tools(
     ) -> dict[str, Any]:
         if agents_db.is_agent_id(session_id):
             return await run_file_operation(runner_client.shown, session_id, verbose, delivery_id)
+        if (conversation := direct_context.current()) is not None:
+            return await conversation.show(session_id, delivery_id)
         await _manager().take_over_orphaned_session(session_id)
         if delivery_id is None:
             return await _manager().show_session(session_id, verbose=verbose)

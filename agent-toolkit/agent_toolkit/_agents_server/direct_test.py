@@ -1,0 +1,180 @@
+"""管理サービスを通さずに、MCPと`atk agents`のツールから担当を起動・操作する。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import pathlib
+import uuid
+from collections.abc import AsyncGenerator
+from typing import Any
+
+import pytest
+from mcp.types import CallToolRequestParams, CallToolResult
+
+from agent_toolkit._agents_server import direct, legacy_service, runner_client, runner_wait, service_start_requests, steward
+from agent_toolkit._atk import usage_control
+from agent_toolkit._common import agents_db, runtime_environment, session_activity, state_paths
+from agent_toolkit._testing.delegation_flow_support import _REQUEST
+from agent_toolkit._testing.runner_support import HAIKU, Place, ended
+from agent_toolkit._testing.runner_support import _place as _place
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation", "place")
+
+
+@pytest.fixture(name="conversation_id")
+def _conversation_id(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> str:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CODEX_THREAD_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(usage_control, "review_due", lambda: False)
+    monkeypatch.setattr(legacy_service, "targets", lambda _caller, _session_id: [])
+    monkeypatch.setattr(legacy_service, "directory", lambda _caller: tmp_path / "state" / "services" / "agents-server")
+    identifier = str(uuid.uuid4())
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", identifier)
+    return identifier
+
+
+@contextlib.asynccontextmanager
+async def _tools(tmp_path: pathlib.Path, **environment: str) -> AsyncGenerator[direct.Tools]:
+    """1つのMCP接続か、1回の`atk agents`。  pyfltr: allow-comment"""
+    kept = {name: os.environ[name] for name in ("PATH", "HOME", "CLAUDE_CODE_SESSION_ID")}
+    tools = direct.Tools(runtime_environment.CallerContext(kept | environment, tmp_path))
+    try:
+        yield tools
+    finally:
+        await tools.close()
+
+
+async def _call(tools: direct.Tools, name: str, **arguments: Any) -> dict[str, Any]:
+    result = await tools.call(None, CallToolRequestParams(name=name, arguments=arguments))
+    assert isinstance(result, CallToolResult)
+    assert not result.is_error, result.content
+    assert isinstance(result.structured_content, dict)
+    return result.structured_content
+
+
+async def _refused(tools: direct.Tools, name: str, **arguments: Any) -> str:
+    result = await tools.call(None, CallToolRequestParams(name=name, arguments=arguments))
+    assert isinstance(result, CallToolResult) and result.is_error
+    return "\n".join(item.text for item in result.content if item.type == "text")
+
+
+def _launch(cwd: pathlib.Path) -> dict[str, Any]:
+    return {"cwd": str(cwd), "prompt": _REQUEST, "mode": "explore", "model_type": HAIKU}
+
+
+@pytest.mark.asyncio
+async def test_an_agent_outlives_the_connection_that_started_it(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path
+) -> None:
+    async with _tools(tmp_path) as first:
+        started = await _call(first, "start", **_launch(tmp_path))
+        agent_id = started["session_id"]
+        assert agents_db.is_agent_id(agent_id) and started["root_session_id"] == conversation_id
+    async with _tools(tmp_path) as second:
+        [listed] = (await _call(second, "list"))["sessions"]
+        assert (listed["session_id"], listed["status"]) == (agent_id, "running")
+        assert (await _call(second, "send_message", session_id=agent_id, prompt="続けて"))["delivery"]
+        place.release.set()
+        await ended(agent_id)
+        assert (await _call(second, "show", session_id=agent_id))["status"] == "completed"
+        await _call(second, "stop", session_id=agent_id)
+        assert (await _call(second, "list"))["sessions"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("conversation_id")
+async def test_a_submitted_start_is_answered_by_another_process(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同時に始まる期間配分の見直しは別のプロセスで動き、起動の要求IDを使わない。  pyfltr: allow-comment"""
+    spawned: list[tuple[str, ...]] = []
+    monkeypatch.setattr(usage_control, "review_due", lambda: True)
+    monkeypatch.setattr(steward, "spawn", lambda *arguments, **_options: spawned.append(arguments))
+    request_id = str(uuid.uuid4())
+    async with _tools(tmp_path) as first:
+        submit = {"request_id": request_id, "arguments": _launch(tmp_path)}
+        accepted = await first.call(None, CallToolRequestParams(name="start_submit", arguments=submit))
+        assert isinstance(accepted, CallToolResult) and not accepted.is_error, accepted
+    # 受け付けたプロセスは、もう終わっている。  # pyfltr: allow-comment
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: False)
+    async with _tools(tmp_path) as second:
+        while True:
+            answer = await second.call(None, CallToolRequestParams(name="start_status", arguments={"request_id": request_id}))
+            assert isinstance(answer, CallToolResult) and not answer.is_error, answer
+            [content] = answer.content
+            assert content.type == "text"
+            value = json.loads(content.text)
+            if value["request_status"] == "started":
+                break
+            await asyncio.sleep(0.05)
+        [listed] = (await _call(second, "list"))["sessions"]
+        assert listed["session_id"] == value["session_id"] == runner_client.submitted_agent_id(request_id)
+    assert spawned == [("allocation_review", str(tmp_path))]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("conversation_id")
+async def test_a_start_nobody_takes_is_refused(place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """始められない時は、管理サービスへ回さずに理由を示して断る。  pyfltr: allow-comment"""
+    place.takes = False
+    monkeypatch.setattr(runner_client, "TAKE_SECONDS", 0.05)
+    async with _tools(tmp_path) as tools:
+        text = await _refused(tools, "start", **_launch(tmp_path))
+        assert "起動していません" in text and "次の操作: " in text
+        assert (await _call(tools, "list"))["sessions"] == []
+    assert place.prompts == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finished", [False, True], ids=["running", "uncollected-result"])
+@pytest.mark.parametrize("named", [False, True], ids=["all", "one"])
+async def test_a_new_conversation_takes_over_the_agents_of_an_ended_one(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, finished: bool, named: bool
+) -> None:
+    """引き取る前に終わった担当の結果も、引き取った後に終わる担当の結果も、引き取った側へ1回だけ届く。  pyfltr: allow-comment"""
+    activity = {"status": "稼働中"}
+    monkeypatch.setattr(session_activity, "root_activity", lambda _session_id, **_options: activity)
+    successor = str(uuid.uuid4())
+    async with _tools(tmp_path) as tools:
+        agent_id = (await _call(tools, "start", **_launch(tmp_path)))["session_id"]
+    if finished:
+        place.release.set()
+        await ended(agent_id)
+    request = {"session_id": agent_id} if named else {"predecessor_session_id": conversation_id}
+    async with _tools(tmp_path, CLAUDE_CODE_SESSION_ID=successor) as other:
+        assert (await _call(other, "list"))["sessions"] == []
+        assert "稼働中" in await _refused(other, "transfer_ownership", **request)
+        activity["status"] = "終了"
+        inspected = await _call(other, "list", predecessor_session_id=conversation_id)
+        assert inspected["sessions"] == [{"session_id": agent_id, "owner": conversation_id}]
+        taken = await _call(other, "transfer_ownership", **request)
+        assert taken["sessions"] == [{"session_id": agent_id, "owner": successor}]
+        assert [row["session_id"] for row in (await _call(other, "list"))["sessions"]] == [agent_id]
+    place.release.set()
+    await ended(agent_id)
+    assert runner_wait.targets(conversation_id, "root.json", None) == []
+    assert runner_wait.targets(successor, "root.json", None) == [agent_id]
+
+
+@pytest.mark.asyncio
+async def test_one_connection_keeps_the_conversations_of_codex_apart(
+    conversation_id: str, place: Place, tmp_path: pathlib.Path
+) -> None:
+    """Codexは1つの接続で、会話ごとに違う`threadId`を付けて呼ぶ。  pyfltr: allow-comment"""
+    del conversation_id, place
+    async with _tools(tmp_path, CLAUDE_CODE_SESSION_ID="") as tools:
+
+        async def call(thread: str, name: str, **arguments: Any) -> dict[str, Any]:
+            params = CallToolRequestParams.model_validate({"name": name, "arguments": arguments, "_meta": {"threadId": thread}})
+            result = await tools.call(None, params)
+            assert isinstance(result, CallToolResult) and isinstance(result.structured_content, dict), result
+            return result.structured_content
+
+        first, second = str(uuid.uuid4()), str(uuid.uuid4())
+        agent_id = (await call(first, "start", **_launch(tmp_path)))["session_id"]
+        assert (await call(second, "list"))["sessions"] == []
+        assert [row["session_id"] for row in (await call(first, "list"))["sessions"]] == [agent_id]

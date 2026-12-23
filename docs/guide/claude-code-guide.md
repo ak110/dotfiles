@@ -60,7 +60,10 @@
 
 ### 更新後に委譲先が残る場合
 
-旧管理サービスは、実行や再開待ち、結果の引き継ぎなどが済むと自動で終了する。
+委譲先は1つずつ別のプロセスで動き、更新の後も最後まで進む。
+古い版の管理サービスが動かしている委譲先も同じで、管理サービスは委譲先が終わると自動で終了する。
+更新の前から開いているセッションを使い続けると、古い管理サービスがまた起動することがある。
+そのセッションを閉じるか、次に`update-dotfiles`を実行すると終了する。
 委譲先が一覧に残る場合は、`atk agents show <session-id>`で状態を確認する。
 所有元だけが終了しても、委譲先CLIは動いていることがある。
 `atk agents kill`は生きている委譲先CLIを停止するため、状態の確認には使わない。
@@ -82,7 +85,6 @@ Linuxでは、エラーに示された所有元のPID・起動時刻と実行コ
   作業を指定するなら`/agent-toolkit:atk-mode <作業>`（Codexは`$atk-mode <作業>`）または同名の直接スキルで起動する。
   `atk run-skill agent-toolkit:review-session --args batch`も継続利用できる。
   スキルディレクトリを手作業で複製した環境では、古い`wi-standards`と`user-confirmation-and-report`を削除し、再独立した5スキル（`refine-prompt`・`review-external-writes`・`add-awi-by-user`・`review-session`・`export-session`）を複製し直す
-- 共有管理サービスへの初回移行: 接続単位管理からの初回移行時のみ、起動中のセッションは終了まで旧接続を使い次の通常起動から共有サービスへ切り替わる（導入後の通常更新では進行中turn終了後の次入力から新サービスが処理。理由は[寿命と自動終了](../development/design-agents-server.md#寿命と自動終了)）
 - 旧MCP定義`codex`の除去: 過去のUser scope定義`codex`（`codex mcp-server`）は自動除去されるが、残った場合は内容を確認してから次で削除する
 
 ```bash

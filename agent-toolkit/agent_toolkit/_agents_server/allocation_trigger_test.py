@@ -1,0 +1,67 @@
+"""期間配分の見直しを、担当の起動から始める条件を検証する。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+import pytest
+
+from agent_toolkit._agents_server import allocation_trigger, steward
+from agent_toolkit._atk import usage_control
+from agent_toolkit._common import agents_db, runtime_environment, storage_locations
+
+
+@pytest.fixture(name="spawned")
+def _spawned(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple[str, ...], dict[str, Any]]]:
+    calls: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+    monkeypatch.setattr(steward, "spawn", lambda *arguments, **options: calls.append((arguments, options)))
+    monkeypatch.setattr(usage_control, "review_due", lambda: True)
+    return calls
+
+
+def _start(environment: dict[str, str], role: str | None = None) -> None:
+    caller = runtime_environment.CallerContext(environment, pathlib.Path("/work"), parent_settings=json.dumps({"model": "x"}))
+    with runtime_environment.bind(caller):
+        allocation_trigger.after_start(caller, role, pathlib.Path("/kept"))
+
+
+def test_a_due_review_runs_outside_the_starting_process(spawned: list[Any]) -> None:
+    _start({"HOME": "/home/x", agents_db.AGENT_ENV: "a2-1", agents_db.RUN_ENV: "run"}, "explore.subagent.md")
+    [(arguments, options)] = spawned
+    assert arguments == ("allocation_review", str(pathlib.Path("/work")))
+    assert options["plugin_root"] == pathlib.Path("/kept")
+    environment = options["environment"]
+    assert environment["HOME"] == "/home/x"
+    assert environment[allocation_trigger.PARENT_SETTINGS_ENV] == json.dumps({"model": "x"})
+    assert not environment.keys() & {agents_db.AGENT_ENV, agents_db.RUN_ENV}, "見直しの担当が、起動した担当の子になる"
+
+
+@pytest.mark.parametrize("role", allocation_trigger.ROLES)
+def test_the_review_does_not_start_another_review(spawned: list[Any], role: str) -> None:
+    _start({}, f"{role}.subagent.md")
+    assert not spawned
+
+
+def test_an_isolated_store_does_not_spend_the_real_limits(spawned: list[Any]) -> None:
+    isolated = {storage_locations.STORAGE_ROOT_ENV: "/isolated"}
+    _start(isolated)
+    assert not spawned
+    _start({**isolated, storage_locations.ALLOW_ISOLATED_ALLOCATION_REVIEW_ENV: "1"})
+    assert len(spawned) == 1
+
+
+def test_a_review_that_is_not_due_starts_nothing(spawned: list[Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(usage_control, "review_due", lambda: False)
+    _start({})
+    assert not spawned
+
+
+def test_a_failing_review_does_not_fail_the_start(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    def fail() -> bool:
+        raise OSError("読めない")
+
+    monkeypatch.setattr(usage_control, "review_due", fail)
+    _start({})
+    assert "見直しを始められません" in caplog.text

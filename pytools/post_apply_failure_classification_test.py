@@ -261,7 +261,6 @@ def test_missing_current_dependency_lock_fails_after_later_step(monkeypatch, tmp
     lock.unlink()
     monkeypatch.setattr(warmup_agents_server, "_targets", lambda: [failed, other] if other_target else [failed])
     monkeypatch.setattr(warmup_agents_server.post_apply_cache, "matches", lambda *_args: False)
-    monkeypatch.setattr(warmup_agents_server.windows_security, "is_elevated_above_user_processes", lambda: False)
     monkeypatch.setattr(
         common, "run_subprocess", lambda command, **_kwargs: _completed(0, stdout=str(python) if "find" in command else "")
     )

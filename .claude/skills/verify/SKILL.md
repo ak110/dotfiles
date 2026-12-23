@@ -35,12 +35,9 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
 
 ### 隔離保存先でagents_serverを起動する場合の前提
 
-隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）でagents_serverを起動する検証では、起動前に次の2点を守る。
+隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）では、担当の状態も`<R>`の中だけに置かれ、実環境の担当と混ざらない。
 
-- 別配布物との管理サービス混在を防ぐため、検証対象の配布物だけを動かすときは`AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE`を指定せず既定の配布物別領域を使う。
-  未指定時は配布物別の領域（`distribution:<配布元>`）となり、同じ保存先へ別の配布物（主作業ツリーのagy用など）がつないでも、別の配布物は自分の世代を予約せず検証対象の配布物の管理サービスだけが会話を扱う。
-  任意の名前を指定すると、同じ名前を渡した他の配布物とも管理サービスを共有し、新しい版へ切り替わる。
-- 実認証のClaude Code委譲を起動して実環境と同じ週次ペース保護の判定にする場合は、隔離先の管理サービスを起動する前に観測DBを写す。
+- 実認証のClaude Code委譲を起動して実環境と同じ週次ペース保護の判定にする場合は、担当を起動する前に観測DBを写す。
   実環境の`usage-observations.sqlite3`（`~/.local/state/agent-toolkit/usage-observations.sqlite3`など）を`<R>/state/agent-toolkit/usage-observations.sqlite3`へ複製する。
   複製は元DBへ書き込まずWALも取り込めるSQLiteのbackup APIで行う。
   複製しないと隔離先のDBに使用率の観測が無いため、実環境と異なるペース保護の判定になり得る（観測が無ければ止めない）。
@@ -121,30 +118,17 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 実環境プロセスの誤停止を防ぐため、残ったプロセスは名前一致ではなく起動時に控えたPIDで止めてから再実行する。
 残りがなければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
 
-隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）でagents_serverを起動した検証は、試行領域を消す前に次の順で管理サービスを止める（Linux）。
+隔離した保存先（`AGENT_TOOLKIT_STORAGE_ROOT=<R>`）で担当を起動した検証は、試行領域を消す前に次の順で終わりを確かめる（Linux）。
 
-1. 隔離した側の担当の作業がすべて終わったことを確かめる。
-   `grep -rl '"terminal": *false' <R>/state/agent-toolkit/agents-server/sessions`が、作業中（実行中のturnか自動再開待ち）の担当の記録を示す。
-   出力がなくなるまで待つ。
-   隔離した保存先では、期間配分の見直しの担当（`allocation-review`）は既定で起動しない（`AGENT_TOOLKIT_ALLOW_ISOLATED_ALLOCATION_REVIEW=1`を明示したときだけ起動する）。
-   自分が起動した担当を待たずに止めるときは、その担当を起動したMCPのクライアントから`kill`を呼ぶ。
-   別の会話やシェルの`atk agents kill`では止められず、`<R>`を指定しない実行は実環境の担当へ向かう。
-   作業中の担当があると、管理サービスはSIGTERMの後もその終了を待つ（正常な動作）。
-2. 検証で起動したMCPのクライアント（`agents_server_mcp.py`の転送側を起動したもの）を、起動時のPIDで終える。
-   動き続ける転送側は、止めた管理サービスを起動し直す。
-3. `pgrep -af '<R>/state/agent-toolkit/services/agents-serve[r]'`の出力を控える。
-   `--agents-service`を含む行が起動元、含まない行が管理サービスである。
-   任意の名前を領域に指定して別の配布物と共有した場合を含め、表示されたすべての組を対象にする。
-   検索を実行するシェル自身が一致しないよう、`[r]`の形のまま使う。
-   `ps -o pid=,lstart=,comm= --ppid <管理サービスのPID>`で、組ごとに担当のCLIのPIDと開始時刻も控える。
-   管理サービスの行がなければ既に終了しており、手順4と5は要らない。
-4. 起動元と管理サービスのPIDへ`kill -TERM`を送り、10秒以内に、控えた全PIDが`ps -o pid=,lstart=,comm= -p <PIDのコンマ区切り>`から消えたことを確かめる。
-5. 残ったら不具合として観測を記録する。
-   どの配布物の世代が残ったかは、起動元の`--project`で分かる。
-   続けて、検証対象のworktreeの`agent-toolkit`で`uv run --frozen python -m agent_toolkit._testing.service_lifetime <R>/state < /dev/null`を実行する。
-   この回収は、同じ保存先の起動元、管理サービス、転送側とその子孫を止める（SIGTERMで終わらなければSIGKILL）。
-   管理サービスが先に終わって残った担当のCLIは対象にならないため、手順4の`ps`をもう一度実行する。
-   残ったPIDは、開始時刻と名前が控えと同じ場合だけ`kill -TERM <PID>`で止め、消えたことを確かめる。
+1. 起動した担当を、起動した会話から`atk agents wait`で受け取るか`atk agents kill`で止める。
+   どちらも`<R>`を指定した環境で実行する。
+   指定しない実行は実環境の担当へ向かう。
+   期間配分の見直しの担当（`allocation-review`）は、隔離した保存先では既定で起動しない（`AGENT_TOOLKIT_ALLOW_ISOLATED_ALLOCATION_REVIEW=1`を明示したときだけ起動する）。
+2. 検証で起動したMCPのクライアントを、起動時のPIDで終える。
+3. `pgrep -af 'agent_toolkit[.]_agents_server[.](runner|steward)'`で担当と常駐のプロセスを探す。
+   `/proc/<PID>/environ`に`AGENT_TOOLKIT_STORAGE_ROOT=<R>`があるものだけを対象とし、なくなるまで待つ。
+   常駐は、仕事がなくなって60秒で自分で終わる。
+4. 2分たっても残るものは不具合として記録し、手順3の対象のPIDだけを`kill -TERM <PID>`で止める。
 
 ## 機能一覧
 
@@ -161,16 +145,16 @@ CLI以外を確かめる場合は、次の表のうち該当する入口で、�
 | `atk status` | `agent-toolkit/agent_toolkit/_agents_server/progress_status_test.py` の公開コマンドの試験を使う。試験内で隔離キューと2つの登録先を作り、対象別件数、オーケストレーターが未確認の理由、既定のローカル読取と対象絞り込みを確かめる |
 | `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「atk serveの画面と実ブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
-| MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と転送・管理サービスの回収を確かめる |
+| MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と、終わった後にプロセスが残らないことを確かめる |
 | 委譲先の起動本文とhookの案内の参照 | 下記「委譲先の起動本文とhookの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |
 
 MCPの代表操作は、リポジトリルートで次を実行する。
 
 ```bash
-uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_launcher_records_stdin_close_exit
+uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_test.py::test_mcp_serves_tools_without_a_management_service
 ```
 
-公開ランチャーの`initialize`と`tools/list`、標準入力を閉じた後の転送の終了、管理サービスを停止した後の終了記録を確かめるテストである。
+公開ランチャーの`initialize`と`tools/list`、管理サービスを起動しないこと、標準入力を閉じた後の終了を確かめるテストである。
 モデルや業務ツールの実行はこのテストの対象外とする。
 
 hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`session_id`、`cwd`として`<S>/work`を持つJSONオブジェクトを使う。

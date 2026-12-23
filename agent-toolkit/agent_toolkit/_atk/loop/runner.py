@@ -24,7 +24,6 @@ import pathlib
 import signal
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Iterable, Mapping
 from typing import Any, TypeGuard
@@ -54,7 +53,6 @@ from agent_toolkit._common import (
     plugin_environment,
     process_tree,
     progress_service_load,
-    service_distribution,
     service_load,
     session_registry,
     state_paths,
@@ -75,7 +73,6 @@ _TICK_SECONDS = 2.0
 _CHECK_SECONDS = 30.0
 """契機が無い時にオーケストレーターの状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
-_WAIT_NOTICE_SECONDS = 20.0
 
 
 def _claim_publishers() -> None:
@@ -235,7 +232,6 @@ class AgentsOperations:
         self._commands: dict[str, subprocess.Popen[bytes]] = {}
 
     def start(self, key: str, arguments: supervisor_records.LaunchArguments) -> supervisor_records.Launch:
-        self._ensure_service()
         launch = launches.ensure(self.supervisor_id, key, lambda: self._submission(arguments), self.directory / "launch")
         return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
 
@@ -280,17 +276,6 @@ class AgentsOperations:
                 submission["prompt"] += f"\n\n## AWIの先行適用（全件）\n{policies}"
         return submission
 
-    def _ensure_service(self) -> None:
-        """管理サービスが終了していれば起動し直す。受付中なら何もしない。  pyfltr: allow-comment
-
-        管理サービスは接続も保持する作業もない状態が5分続くと終了するため、起動を休む間（30分）に消える。
-        起動と送信の`atk agents`は管理サービスを起動しない。
-        """
-        try:
-            children.ensure_service(self.supervisor_id)
-        except RuntimeError as error:
-            raise ValueError(f"管理サービスを起動できない: {error}") from error
-
     def stop(self, session_id: str) -> None:
         # 前任の会話を破棄する（turn中なら先に中断する）。失敗しても後任は動けるので記録だけ残す。  # pyfltr: allow-comment
         for command in ("kill", "stop"):
@@ -317,7 +302,6 @@ class AgentsOperations:
         if record.resume_info is None or record.resume_info.status not in ("completed", "failed", "interrupted"):
             return False
         try:
-            self._ensure_service()
             result = children.atk(
                 ["agents", "stop", "--arguments", json.dumps({"session_id": session_id})],
                 session_id=self.supervisor_id,
@@ -333,7 +317,6 @@ class AgentsOperations:
             return None
         arguments = json.dumps({"predecessor_session_id": predecessor})
         try:
-            self._ensure_service()
             result = children.atk(
                 ["agents", "transfer-ownership", "--arguments", arguments], session_id=self.supervisor_id, timeout=120
             )
@@ -441,16 +424,7 @@ class AgentsOperations:
             if mark == "accepted":
                 return "reply_duplicate"
             return sv.SEND_FAILED if mark in (None, "not_delivered") else None
-        if (
-            classification is None
-            and result.returncode == 1
-            and (
-                result.stdout.startswith("追送は未配送です: ")
-                or result.stderr.startswith(
-                    "失敗: 管理サービスが起動していないため、send_messageを実行していません。管理領域: "
-                )
-            )
-        ):
+        if classification is None and result.returncode == 1 and result.stdout.startswith("追送は未配送です: "):
             return sv.SEND_FAILED
         return None
 
@@ -461,11 +435,6 @@ class AgentsOperations:
         path = self.directory / "launch" / "send.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(path, json.dumps(arguments, ensure_ascii=False))
-        try:
-            self._ensure_service()
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            _report_failure(f"オーケストレーターへ送れない: {error}")
-            return sv.SEND_FAILED
         try:
             result = children.atk(
                 ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
@@ -654,12 +623,9 @@ class _Loop:
             directory, self.ops, state_dir=state_paths.state_dir(), box=_private_notes.default_private_notes()
         )
         self.ops.supervisor_id = self.supervisor.supervisor_id
-        # 会話の状態を持つ管理領域を初回に記録し、コードの位置が変わった後もその領域を使う。  # pyfltr: allow-comment
-        scope = self.supervisor.state.service_scope
-        if scope is None:
-            scope = children.current_scope(self.supervisor.supervisor_id)
-            self.supervisor.record_service_scope(scope)
-        children.pin_service_scope(scope)
+        # 更新の前に隔離した領域で始めた担当と起動の受付の記録を、続けて見つける。  # pyfltr: allow-comment
+        if scope := self.supervisor.state.service_scope:
+            children.pin_service_scope(scope)
         # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動するが、  # pyfltr: allow-comment
         # agents_serverがその会話の状態を書く書込主体は`root.json`とは限らず、  # pyfltr: allow-comment
         # `<スーパーバイザーの会話ID>.json`にもなる。  # pyfltr: allow-comment
@@ -682,14 +648,6 @@ class _Loop:
         )
         (self.directory / "stopped.json").unlink(missing_ok=True)
         self._continue_drain()
-        started = time.monotonic()
-        try:
-            if not self._ensure_service(started):
-                print("管理サービスの起動待ちを止める", flush=True)
-                return 0, None
-        except KeyboardInterrupt:
-            print(f"管理サービスの起動待ちを中断した（{time.monotonic() - started:.0f}秒経過）", flush=True)
-            return 130, None
         for name in ("SIGTERM", "SIGINT"):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), self._signal)
@@ -772,45 +730,6 @@ class _Loop:
         result = leases.reconcile(self.supervisor.supervisor_id, datetime.datetime.now(datetime.UTC))
         if result is not None and result.updated:
             print(f"WIの所有の記録を更新した: {', '.join(result.updated)}", flush=True)
-
-    def _ensure_service(self, started: float) -> bool:
-        print("管理サービスの起動を確かめている", flush=True)
-        done = threading.Event()
-
-        def remind() -> None:
-            while not done.wait(_WAIT_NOTICE_SECONDS):
-                print(f"管理サービスの起動を待っている（{time.monotonic() - started:.0f}秒経過）", flush=True)
-
-        reminder = threading.Thread(target=remind, daemon=True)
-        reminder.start()
-        try:
-            try:
-                children.ensure_service(self.supervisor.supervisor_id)
-            except service_distribution.AcceptanceOutsideNamespace as error:
-                _report_failure(f"別名前空間にある管理サービスの受付を利用できないため、起動できるまで待つ: {error}")
-            else:
-                return not self.stopping
-        finally:
-            done.set()
-            reminder.join()
-        if hasattr(signal, "SIGTERM"):
-            signal.signal(signal.SIGTERM, self._signal)
-        stop = self.directory / "stop.json"
-        deadline = time.monotonic() + _CHECK_SECONDS
-        while not self.stopping:
-            if stop.exists():
-                drain.clear(self.directory)
-                stop.unlink(missing_ok=True)
-                return False
-            if time.monotonic() >= deadline:
-                try:
-                    children.ensure_service(self.supervisor.supervisor_id)
-                except service_distribution.AcceptanceOutsideNamespace:
-                    deadline = time.monotonic() + _CHECK_SECONDS
-                else:
-                    return not self.stopping
-            time.sleep(_TICK_SECONDS)
-        return False
 
     def _signal(self, number: int, _frame: object) -> None:
         self.stop_signal = signal.Signals(number).name

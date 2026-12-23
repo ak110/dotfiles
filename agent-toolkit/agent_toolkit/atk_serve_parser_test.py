@@ -11,7 +11,6 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.serve.agent_routes import AgentListing
-from agent_toolkit._atk.serve.versions import AgentsVersion
 from agent_toolkit._testing.atk_support import _isolate_agent_and_managed_temp_environment
 
 __all__ = ["_isolate_agent_and_managed_temp_environment"]
@@ -41,11 +40,8 @@ class TestServeParser:
             port: int | None,
             home: pathlib.Path,
             agent_listing: AgentListing,
-            agents_version: AgentsVersion,
         ) -> None:
-            calls.append(
-                {"host": host, "port": port, "home": home, "agent_listing": agent_listing, "agents_version": agents_version}
-            )
+            calls.append({"host": host, "port": port, "home": home, "agent_listing": agent_listing})
 
         serve = types.ModuleType("agent_toolkit._atk.serve.cli")
         serve.__dict__["run"] = run
@@ -59,7 +55,6 @@ class TestServeParser:
                 "port": 28766,
                 "home": tmp_path,
                 "agent_listing": atk.serve_agent_listing,
-                "agents_version": atk.serve_agents_version,
             }
         ]
 

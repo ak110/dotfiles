@@ -326,7 +326,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(
         _AGENTS_WARMUP, warmup_agents_server.run, after=(_CLAUDE_PLUGIN, _CODEX_PLUGIN, _AGY_PLUGIN, _ATK_ACL), full_only=True
     ),
-    # 新しい世代を受付先として公開した後に、受付先でない世代へ終了を求める。 pyfltr: allow-comment
+    # 新しい版のMCPが動くことを確かめた後に、古い版の管理サービスへ終了を求める。 pyfltr: allow-comment
     _StepSpec("agents_server 旧世代の片付け", prune_agents_generations.run, after=(_AGENTS_WARMUP,), full_only=True),
     # 旧世代の片付けの後に、旧版の読み手が残っていないかを判定する。 pyfltr: allow-comment
     _StepSpec(

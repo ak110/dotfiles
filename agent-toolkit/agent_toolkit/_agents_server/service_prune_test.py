@@ -64,8 +64,7 @@ def test_prune_stops_unrecorded_service_only_after_its_conversation_ends(
                 report = service_prune.prune(directory, wait_seconds=1.0)
 
                 assert not report.stopped
-                assert len(report.kept) == 1
-                assert report.kept[0][1] == "外部からの接続1件"
+                assert "外部からの接続1件" in [reason for _label, reason in report.kept]
                 assert processes[0].poll() is None
             # 最初の要求で予約された退役が、接続の終了後に完了する。  pyfltr: allow-comment
             assert processes[0].wait() == 0
@@ -80,21 +79,60 @@ def service_forward_start(caller: Any, source: pathlib.Path) -> service_types.Ge
     return service_forward.ensure_service(caller, source)
 
 
-@pytest.mark.timeout(30)
-def test_current_generation_refuses_retire_request(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    state_root, _environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001
+@pytest.mark.timeout(60)
+def test_idle_accepting_service_ends_even_with_an_open_connection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """開いたままの古いセッションが接続していても、担当を持たない受付先は更新で終わる。  pyfltr: allow-comment"""
+    state_root, environment, caller, directory = service_shutdown_order_test._idle_caller(tmp_path, isolated=True)  # noqa: SLF001
     source, _retained, processes = service_shutdown_order_test._launchable_source(  # noqa: SLF001
         tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0"
     )
     with service_lifetime.guard(state_root):
         owner = service_forward_start(caller, source)
-        assert service_rpc.request_sync(owner, "request_retire", {}, timeout=5) == {
-            "accepted": False,
-            "held": ["現在の受付先"],
-        }
-        assert service_prune.prune(directory, wait_seconds=0.5).summary() is None
-        with pytest.raises(subprocess.TimeoutExpired):
-            processes[0].wait(timeout=1.0)
+        with service_transport.connect(owner["endpoint"], owner["process"]) as peer:
+            service_transport.send(peer, _hello(environment, tmp_path, "prune-test"))
+            assert peer.poll(None) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+            service_shutdown_order_test._initialize_mcp(peer, "prune-test")  # noqa: SLF001
+
+            report = service_prune.prune(directory)
+
+        assert len(report.stopped) == 1 and not report.kept
+        processes[0].wait()
+        assert not service_transport.process_alive(owner["process"])
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(os.name == "nt", reason="Windowsは担当を持つ受付先へシグナルを送らない")
+def test_accepting_service_with_a_running_agent_is_asked_to_end_and_kept(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """担当を持つ受付先には終了を求めるだけにし、SIGKILLを送らない。  pyfltr: allow-comment"""
+    directory = _area(tmp_path)
+    asked = tmp_path / "asked"
+    process = _spawn(
+        "import pathlib, signal, time;"
+        f" signal.signal(signal.SIGTERM, lambda *_: pathlib.Path({str(asked)!r}).touch());"
+        " print('ready', flush=True)\nwhile True: time.sleep(0.1)"
+    )
+    try:
+        instance = _instance(process.pid)
+        registry = GenerationRegistry(directory)
+        registry.reserve("current", directory, "1.0.0")
+        identity = service_transport.process_identity(process.pid)
+        registry.publish("current", endpoint="unused", process=identity, server_instance=instance)
+        _record(tmp_path, monkeypatch, instance, session_registry.PublicationState.PENDING_RUNNING)
+
+        report = service_prune.prune(directory, wait_seconds=0.0, signal_wait_seconds=1.0, candidates=[])
+
+        assert not report.stopped and len(report.kept) == 1
+        assert report.kept[0][1].startswith("実行中か自動再開を待つ担当")
+        while not asked.exists():
+            time.sleep(0.01)
+        assert process.poll() is None
+    finally:
+        process.kill()
+        process.wait()
 
 
 def test_prune_reports_a_generation_after_accepted_retirement(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

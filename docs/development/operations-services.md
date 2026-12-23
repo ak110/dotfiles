@@ -54,8 +54,6 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    実施済みの工程と他ホストの結果を保持し、同系統の次の検収済み公開へ未達ホストを引き継ぐ。
    引き継いだ候補も元の接続元と同じ実体・認可を確かめてその公開で反映する。
    新しいOIDはその公開のCI・必要なリリースを検収してから使う。
-   `agents_server` の公開が延期されたか、指定した版が共有受付にないため更新が失敗した場合は、旧受付で受理された処理の終了を確認してから、この手順の先頭に戻って再試行する。
-   同じ公開OIDでも別系統が受付に残っていれば成功ではない。
    `atk serve`の異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 4. `atk serve versions --published <そのホスト向け公開OID> --published-branch <developまたはmaster>` が、対象サービスのすべてで一致を返すことを確かめる。
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
@@ -69,9 +67,9 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
    HEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
-   設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。
+   設定がないホストで手動で除外するには`--skip-serve`を使う。
    照会に失敗しただけのサービスは外さない。
-   `agents_server`が未起動と表示されるのは、MCP接続を持つ会話がない間のアイドル終了のためであり、反映の未達とみなさない（次の接続で更新後の配布物から起動する）。
+   `agents_server`は常駐せず、担当ごとに起動した時の版で動くため、照合の対象外と表示される（更新後に起動した担当から新しい版になる）。
 5. Codexプラグインを更新した公開担当は、自分がCodex以外で作業していても、更新先の共有daemonを確認する。
    [daemonの再起動](../guide/codex-guide.md#daemonの再起動)に従って反映し、接続中の作業を失う場合はその手順で延期する。
    developのみの公開とmasterへのリリースの両方に適用する。
@@ -83,8 +81,8 @@ unitやランチャーの内容はソース（`pytools/_internal/setup_atk_serve
 照合の結果は次の基準で読む。
 
 - `atk serve`のOIDが一致していても、稼働プロセスの配布系統はこの応答からは確認できない。
-- `agents_server`が別系統との一致を表示して終了1を返した場合は、コードを更新する前に、指定した系統と対象ホストの追跡系統を見直す。
-- CLIが選んだ配布物別の隔離領域のプロセスだけが古いバージョンでも、共有側の判定は変わらず、その領域の実行資源は共有側の更新では置き換わらない。
+- 更新の前から残る古い管理サービスは、持っている担当が終わると自分で終了する。
+  残っていても反映の未達とみなさない。
 - オーケストレーターのMCPが接続できているかは、バージョンの照会とは別に確かめる。
 - 正規の引き取り後も旧世代に担当が残る場合、MCPの `show` が `status_source: registry` を返すことがある。
   これは保存済みの状態（記録に時刻があれば `updated_at` で読める）で、実行の所有はまだ移っていない。

@@ -368,6 +368,18 @@ def _comparison_status(checks: list[VersionCheck]) -> Literal["match", "mismatch
     return "mismatch" if any(check.status == "mismatch" for check in checks) else "match"
 
 
+def _checkout_status(repo: pathlib.Path, target: str | None) -> Literal["match", "mismatch"] | None:
+    """`atk serve`を動かさないホストでは、作業ツリーが公開commitを含むかで判定する。  pyfltr: allow-comment"""
+    try:
+        head = full_oid(_git(repo, "rev-parse", "--verify", "HEAD"))
+    except _GIT_ERRORS:
+        return None
+    if head is None or target is None:
+        return None
+    contained = True if head == target else _contains_published(repo, head, target)
+    return None if contained is None else "match" if contained else "mismatch"
+
+
 def show_versions(
     repo: pathlib.Path,
     *,
@@ -395,7 +407,7 @@ def show_versions(
         agents=agents,
     )
     if comparison_json:
-        match = _comparison_status(checks)
+        match = _comparison_status(checks) if checks else _checkout_status(repo, target)
         print(json.dumps({"status": match, "published": target, "branch": branch, "checkout": str(repo)}))
         return 0 if match is not None else 1
     print(f"公開バージョン: {revision_version(repo, target, branch) or '取得不能'}")

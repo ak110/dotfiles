@@ -19,6 +19,7 @@ from pydantic import Field
 
 from agent_toolkit._agents_server import (
     child_environment,
+    direct_context,
     lifetime,
     logging_config,
     manager_types,
@@ -353,7 +354,8 @@ async def transfer_ownership(
         str | None, Field(description="対象のsession_id。前任のみを指定した場合はその子をすべて引き取る。")
     ] = None,
 ) -> dict[str, Any]:
-    del predecessor_session_id, session_id
+    if (conversation := direct_context.current()) is not None:
+        return await conversation.transfer(predecessor_session_id, session_id)
     raise ActionableError(
         "所有の引き取りには共有管理サービスが必要です",
         next_action="agents_serverへの接続を確認してから再実行する",
@@ -558,7 +560,12 @@ async def permissions(
             scope="once" if scope is None else scope,
         )
     elif action == "adopt":
-        owned = await manager.list_sessions(include_terminated=True)
+        conversation = direct_context.current()
+        owned = (
+            await manager.list_sessions(include_terminated=True)
+            if conversation is None
+            else await conversation.listing(include_terminated=True)
+        )
         if source_session is None or not any(child["session_id"] == source_session for child in owned["sessions"]):
             raise ValueError(Check.OWNER.explain("source_sessionが現在のManagerの所有する子ではない"))
         request = await run_file_operation(operation_permissions.adopt_request, identifier, source_session, request_id)

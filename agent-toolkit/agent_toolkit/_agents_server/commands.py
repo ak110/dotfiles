@@ -11,19 +11,14 @@ import sys
 import time
 import unicodedata
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
 from agent_toolkit._agents_server import (
-    context_usage,
-    delivery_records,
     logs_export,
     logs_since,
     record_paths,
-    result_projection,
     session_listing,
-    shared_layout,
     shared_roots,
-    state,
     tool_commands,
     wait_exit,
 )
@@ -31,10 +26,9 @@ from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import agents_db, delegated_session, effort_requests, session_registry
-from agent_toolkit._common.next_action import recover_from_failure, report, report_failure, with_next_action
-from agent_toolkit._common.rejection import Check
-lazy from agent_toolkit._agents_server import agents_wait, delegation_ownership, runner_client
+from agent_toolkit._common import agents_db, effort_requests
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report, report_failure, with_next_action
+lazy from agent_toolkit._agents_server import agents_wait, runner_client, session_views
 
 _WATCH_INTERVAL_SECONDS = 2.0
 """`atk agents list --watch`が一覧を描き替える間隔（秒）。"""
@@ -166,13 +160,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         return 1 if response.get("error") else 0
     if args.agents_subcommand == "show":
         args.session_id = agents_db.seat(args.session_id) or args.session_id
-    root_resolution = shared_roots.resolve_conversation_root(env)
-    root_session_id = None if root_resolution is None else root_resolution.root_session_id
-    logical_owner = (
-        delegated_session.current_conversation_session_id(env)
-        or env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
-        or (root_resolution.current_session_id if root_resolution is not None else None)
-    )
+    viewer = session_views.viewer(env)
     if args.agents_subcommand == "list":
         human = not (args.json or is_agent_environment(env))
         if args.watch:
@@ -191,22 +179,14 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                     )
                 )
             return _watch_list(include_terminated=args.include_terminated)
-        groups = session_listing.list_groups(
-            human=human,
-            root_session_id=root_session_id,
-            include_terminated=args.include_terminated,
-            logical_owner=logical_owner,
-        )
-        omitted = 0
-        if args.include_terminated:
-            groups, omitted = session_listing.with_released(groups)
+        groups, omitted = session_views.groups(viewer, human=human, include_terminated=args.include_terminated)
         if (
             not human
             and not any(sessions for _, sessions in groups)
-            and root_resolution is not None
-            and not root_resolution.mapping_confirmed
+            and viewer.resolution is not None
+            and not viewer.resolution.mapping_confirmed
         ):
-            reason, next_action = shared_roots.unconfirmed_root_recovery(root_resolution, "atk agents list")
+            reason, next_action = shared_roots.unconfirmed_root_recovery(viewer.resolution, "atk agents list")
             report_failure(reason, next_action=next_action)
             return 4
         if human:
@@ -214,10 +194,7 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             if omitted:
                 print(f"解放が古い委譲先{omitted}件を省いた。{session_listing.RELEASED_OMITTED_NEXT_ACTION}")
         else:
-            listing: dict[str, Any] = {"sessions": [_public_session(session) for _, sessions in groups for session in sessions]}
-            if omitted:
-                listing["released_omitted"] = {"count": omitted, "next_action": session_listing.RELEASED_OMITTED_NEXT_ACTION}
-            print(_dump(listing, env))
+            print(_dump(session_views.listing(groups, omitted), env))
         return 0
     if args.agents_subcommand == "logs":
         if agents_db.is_agent_id(args.session_id):
@@ -265,90 +242,15 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             tool_details=not args.no_tool_details,
             verbose=args.verbose,
         )
-    transfer = delegation_ownership.lookup(args.session_id) if logical_owner is not None else None
-    if transfer is not None and transfer.owner != logical_owner:
-        error = delegation_ownership.transferred_error(args.session_id, transfer.owner)
+    try:
+        public = session_views.details(
+            viewer, args.session_id, delivery_id=getattr(args, "delivery_id", None), human=not is_agent_environment(env)
+        )
+    except ActionableError as error:
         report_failure(str(error), next_action=error.next_action)
         return 2
-    if transfer is not None:
-        selected = session_listing.transferred_session(transfer)
-    else:
-        selected = _show_session(args.session_id, root_session_id)
-    if selected is None:
-        report_failure(
-            Check.MISTAKE.explain(f"unknown session: {args.session_id}"),
-            next_action=(
-                "`atk agents list --include-terminated`で保持中のsession_idを確かめる。"
-                "結果が必要なら`atk agents wait`を試し、無ければ検証済みの状態から新規に起動する"
-            ),
-        )
-        return 2
-    public = _public_session(selected, detailed=True, human=not is_agent_environment(env))
-    interrupted_turns = _registry_interrupted_turns(args.session_id)
-    if interrupted_turns:
-        public["interrupted_turns"] = interrupted_turns
-    if getattr(args, "delivery_id", None):
-        delivery_root = (
-            transfer.source_root
-            if transfer is not None
-            else (root_session_id or shared_roots.find_root_session_id_for_session(args.session_id))
-        )
-        public["delivery"] = delivery_records.DeliveryRecords.under(delivery_root, None).lookup(
-            args.session_id, args.delivery_id
-        )
     print(_dump(public, env))
     return 0
-
-
-def _public_session(session: Mapping[str, Any], *, detailed: bool = False, human: bool = False) -> dict[str, Any]:
-    fields = (
-        "session_id",
-        "status",
-        "label",
-        "engine",
-        "model",
-        "effort",
-        "last_action",
-        "result_available",
-        "created_at",
-        "started_at",
-        "seconds_since_activity",
-        "api_error",
-        "quota_failure",
-        "released",
-    )
-    if detailed:
-        fields += ("cwd", "model_type", "launch_kind", "prompt", "progress", "agent_message", "turn_start", "turn_id_known")
-        fields += ("result_held",)
-    result = {key: session[key] for key in fields if key in session}
-    if idle := session_listing.idle_status(session):
-        result["display_status"] = idle
-    if detailed:
-        preference = session.get("launch_preference")
-        result["launch_preference"] = preference if isinstance(preference, dict) else {"reason": "unknown"}
-    if human:
-        result.update(context_usage.fields(session.get("context_tokens"), session.get("context_window")))
-    if detailed:
-        result.update(state.fast_mode_fields(session.get("engine"), session.get("fast_mode")))
-    if isinstance(result.get("api_error"), dict):
-        result["api_error"] = {
-            key: result["api_error"][key] for key in result_projection.API_ERROR_PUBLIC_KEYS if key in result["api_error"]
-        }
-    if (detailed or session.get("status") == "interrupted") and session.get("error"):
-        result["error"] = result_projection.refresh_error_diagnostics(session["error"])
-    if detailed:
-        result.update((key, session[key]) for key in _OWNER_LOST_FIELDS if key in session)
-    return result
-
-
-_OWNER_LOST_FIELDS = ("ownership", "recorded_processes", "owner_root_session_id", "stranded_notice_count", "next_action")
-"""所有サーバーを失った実行中のsessionだけが持つ診断と案内の項目。"""
-
-
-def _registry_interrupted_turns(session_id: str) -> list[result_projection.InterruptedTurn]:
-    if not shared_layout.valid_session_id(session_id):
-        return []
-    return result_projection.interrupted_turns_projection(session_registry.resolve(session_id).interrupted_turns)
 
 
 def _watch_list(*, include_terminated: bool) -> int:
@@ -478,21 +380,3 @@ def _show_logs(session_id: str, *, follow: bool, verbose: bool, since: logs_sinc
     except KeyboardInterrupt:
         pass
     return 0
-
-
-def _show_session(session_id: str, root: str | None) -> session_listing.ListingRow | None:
-    if agents_db.is_agent_id(session_id):
-        return cast("session_listing.ListingRow | None", agents_db.read(session_id))
-    selected = (
-        next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
-        if root is not None
-        else None
-    )
-    if selected is None:
-        resolved = shared_roots.find_root_session_id_for_session(session_id)
-        if resolved is not None and resolved != root:
-            root = resolved
-            selected = next((row for row in session_listing.load_sessions(root) if row["session_id"] == session_id), None)
-    if selected is None and root is not None:
-        selected = session_listing.retained_session(root, session_id)
-    return selected if selected is not None else session_listing.registry_session(session_id, root)

@@ -63,8 +63,12 @@ def spawn(
     *arguments: str,
     plugin_root: pathlib.Path | None = None,
     withheld: Mapping[str, str] | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> subprocess.Popen[bytes]:
-    """起動した側の終了・端末・サービスの停止に巻き込まれないプロセスを始める。  pyfltr: allow-comment"""
+    """起動した側の終了・端末・サービスの停止に巻き込まれないプロセスを始める。  pyfltr: allow-comment
+
+    `environment`を渡さなければ、呼出元の会話の値を除いた環境で始める。
+    """
     extra = {agents_db.WITHHELD_ENV: json.dumps(withheld)} if withheld else {}
     own_root = pathlib.Path(__file__).resolve().parents[2]
     root = plugin_root if plugin_root is not None and (plugin_root / "agent_toolkit").is_dir() else own_root
@@ -79,7 +83,7 @@ def spawn(
             command,
             windows=os.name == "nt",
             cwd=agents_db.directory(),
-            env={**_environment(), **extra, "PYTHONPATH": str(root)},
+            env={**(_environment() if environment is None else environment), **extra, "PYTHONPATH": str(root)},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=stderr,
