@@ -340,6 +340,34 @@ def test_commit_continues_after_editing_the_conflict(clones: tuple[Path, Path], 
     assert "さらに返事" in _live(second)[_UWI]
 
 
+@pytest.mark.parametrize("attachment", [True, False], ids=["image", "quoted-marker"])
+def test_guidance_finishes_a_conflict_that_cannot_be_judged_by_markers(clones: tuple[Path, Path], attachment: bool) -> None:
+    """競合の印で直したかを見分けられないファイルは、知らせてから、案内の操作で残した内容を送る。  pyfltr: allow-comment"""
+    first, second = clones
+    quoted = "\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> 0123abc (件名)\n"
+    name = f"attachments/{_name(1)[:-3]}/image.png" if attachment else f"2026/01/{_name(1)}"
+    upstream, local = (
+        b"\x89PNG\0" + text.encode() if attachment else _awi(1).replace("本文1", text + quoted).encode()
+        for text in ("上流", "手元")
+    )
+    for notes, content in ((first, upstream), (second, local)):
+        (notes / name).parent.mkdir(parents=True, exist_ok=True)
+        (notes / name).write_bytes(content)
+        commit_all(notes, "変更")
+    run_git(first, "push")
+    assert not background_sync.run(second)
+    (second / name).write_bytes(local)
+
+    with pytest.raises(git_sync.RebaseInProgressError, match="image.png" if attachment else _name(1)) as caught:
+        targets.commit_entries(second)
+    assert " add -- '<ファイル>'" in caught.value.next_action
+    run_git(second, "add", "--", name)
+    targets.commit_entries(second)
+
+    _assert_shared(first, second)
+    assert (first / name).read_bytes() == local
+
+
 def test_commit_keeps_the_text_edited_before_the_ledger_was_merged(clones: tuple[Path, Path]) -> None:
     """人が手のrebaseで直していた途中の内容を、競合の印で上書きしない。  pyfltr: allow-comment"""
     first, second = clones

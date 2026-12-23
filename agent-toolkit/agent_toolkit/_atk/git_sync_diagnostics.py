@@ -123,10 +123,13 @@ def rebase_next_action(private_notes: pathlib.Path) -> str:
     pyfltr: allow-comment
     """
     abort = _recovery_command(private_notes, "-c", "submodule.recurse=false", "rebase", "--abort")
+    add = _recovery_command(private_notes, "add", "--", "<ファイル>")
     return (
         f"{private_notes}の競合したファイルを残す内容に直し、競合の印（`<<<<<<<`から`>>>>>>>`まで）を消してから"
         "`atk wi commit`を実行してください（取り込みの続きと送信まで行います）。"
         "削除と競合したファイルは、残すならそのまま、残さないなら削除してください。\n"
+        "競合の印が付かない画像などと、本文に印を引用したWIは、残す内容にしてから"
+        f"{add}を実行し、その後に`atk wi commit`を実行してください。\n"
         "WIの回答・コメントが競合したら、現行の本文と状態・処理結果を一緒に確認し、適用できない旧結果は採らないでください。\n"
         f"中止する場合は{abort}を実行し、元の`atk`操作を再実行してください。"
     )
